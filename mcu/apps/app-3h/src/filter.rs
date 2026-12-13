@@ -6,7 +6,8 @@
 //! [`SAVE_PASSES`] running seconds and at once after a reset (`nv.rs`), as v17 does.
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use embassy_time::{Duration, Ticker, Timer};
-use purifier_core::{FilterAccount, FilterLife, Wear, WearBands, curve};
+use purifier_core::{FilterLife, Wear, WearBands, curve};
+use purifier_sensors::filter::{Accounting, accept_replacement_or_newer};
 
 const VALID: u32 = 1 << 31;
 /// Running seconds between EEPROM saves and tag checks (v17 `0x0800F274`: every 300 passes).
@@ -92,21 +93,15 @@ fn publish(life: FilterLife) {
 /// v17 `0x0800F358`..`0x0800F37A`, every [`SAVE_PASSES`] running seconds: the purified volume
 /// grows by the clean air delivery of the speed the fan is asked for (nothing at a speed outside
 /// the stock list), and the PM2.5 reading joins the AQI mean (13:2, 13:3).
-fn add_statistics() {
+fn volume(seconds: u32, hz: u32) -> u32 {
     use link_service::stock::{FAVORITE_RPM, Stock};
-    let hz = u32::from(crate::DEMAND_HZ.load(Ordering::Relaxed));
     // The speed list is in rpm, four per hertz, rounded down to the clock (390 rpm -> 97 Hz).
     let rpm = FAVORITE_RPM
         .iter()
         .copied()
         .find(|rpm| rpm / u32::from(board_3h::RPM_PER_HZ) == hz)
         .unwrap_or(0);
-    crate::nv::add(
-        crate::nv::Cell::PURIFY_VOLUME,
-        Stock::volume_for(SAVE_PASSES, rpm),
-    );
-    crate::nv::add(crate::nv::Cell::AQI_SUM, latest_pm().map_or(0, u32::from));
-    crate::nv::add(crate::nv::Cell::AQI_SAMPLES, 1);
+    Stock::volume_for(seconds, rpm)
 }
 
 /// Seed the account at startup and count each second of applied fan drive.
@@ -123,55 +118,36 @@ pub async fn filter_task() {
     } else {
         used
     };
-    let mut account = FilterAccount::from_stored(used, max);
+    let mut account = Accounting::<SAVE_PASSES>::from_stored(used, max);
     publish(account.life());
     let mut ticker = Ticker::every(Duration::from_secs(1));
-    // v17 keeps the last tag UID in RAM only, so the first tag after a start is always new.
-    let mut last_uid: Option<[u8; 7]> = None;
-    // The tag whose stored use seeded the account; only that tag is written back.
-    let mut seeded_by: Option<[u8; 7]> = None;
-    let mut passes = 0u32;
     loop {
         ticker.next().await;
         if let Some(tag) = crate::rfid::TAG.try_take()
-            && last_uid != Some(tag.uid)
+            && let Some(decision) =
+                account.reconcile(tag, crate::nv::filter_uid(), accept_replacement_or_newer)
         {
-            last_uid = Some(tag.uid);
-            seeded_by = None;
-            if let Some(used) = tag.use_s {
-                // The EEPROM remembers which filter its use belongs to. A different filter
-                // brings its own use, as in v17 (`0x0800D04A`). For the same filter, or the
-                // first tag after v17 (which keeps no UID), the tag counts only when it is not
-                // behind the EEPROM: v17 may not have updated it (owner, 2026-12-05: a filter
-                // at 56 % came back at 99 %), and the EEPROM is then written to the tag.
-                let known = crate::nv::filter_uid();
-                let other_filter = known.is_some_and(|uid| uid != tag.uid);
-                if other_filter || used >= account.stored_use() {
-                    defmt::info!(
-                        "filter: tag use {} s taken (other filter: {})",
-                        used,
-                        other_filter
-                    );
-                    account = FilterAccount::from_stored(used, u32::from(account.max_hours()));
-                    // v17 stores the tag's value through the EEPROM setter at once.
-                    crate::nv::save_filter_use(account.stored_use());
-                } else {
-                    defmt::warn!(
-                        "filter: tag use {} s is behind the EEPROM ({} s); keeping the EEPROM",
-                        used,
-                        account.stored_use()
-                    );
-                }
-                crate::nv::save_filter_uid(tag.uid);
-                seeded_by = Some(tag.uid);
+            if decision.adopted {
+                defmt::info!(
+                    "filter: tag use {} s taken (other filter: {})",
+                    decision.tag_s,
+                    decision.other_filter
+                );
+                crate::nv::save_filter_use(account.stored_use());
+            } else {
+                defmt::warn!(
+                    "filter: tag use {} s is behind the EEPROM ({} s); keeping the EEPROM",
+                    decision.tag_s,
+                    account.stored_use()
+                );
             }
+            crate::nv::save_filter_uid(tag.uid);
         }
         if RESET.swap(false, Ordering::Relaxed) {
             defmt::info!("filter: reset");
-            account = FilterAccount::from_stored(0, u32::from(account.max_hours()));
-            passes = 0;
+            account.reset();
             crate::nv::save_filter_use(0);
-            if let Some(uid) = seeded_by {
+            if let Some((uid, _)) = account.write_back() {
                 crate::rfid::note_use(uid, 0);
                 crate::rfid::write_now();
             }
@@ -179,41 +155,39 @@ pub async fn filter_task() {
         if SET_USE_PENDING.swap(false, Ordering::Acquire) {
             let used = SET_USE.load(Ordering::Relaxed);
             defmt::info!("filter: use set to {} s", used);
-            account = FilterAccount::from_stored(used, u32::from(account.max_hours()));
+            account.set_use(used);
             crate::nv::save_filter_use(used);
-            if let Some(uid) = seeded_by {
+            if let Some((uid, _)) = account.write_back() {
                 crate::rfid::note_use(uid, used);
                 crate::rfid::write_now();
             }
         }
         let max = SET_MAX.swap(0, Ordering::Relaxed);
         if max != 0 {
-            account = FilterAccount::from_stored(account.stored_use(), max);
+            account.set_max_hours(max);
         }
         let running = crate::APPLIED_HZ.load(Ordering::Relaxed) > 0;
         // The "good" threshold can change over MIIO (13:6).
-        let mut wear = bands().classify(running, latest_pm());
+        let pm25 = latest_pm();
+        let mut wear = bands().classify(running, pm25);
         if cfg!(feature = "mutant-filter-counts-stopped") && wear.is_none() {
             wear = Some(Wear::Light);
         }
         if cfg!(feature = "mutant-filter-flat-wear") && wear.is_some() {
             wear = Some(Wear::Light);
         }
-        if let Some(wear) = wear {
-            account.second(wear);
-            passes = passes.saturating_add(1);
-            if passes >= SAVE_PASSES {
-                // v17 `0x0800F336`..`0x0800F478`: running time, then the tag check (write-back)
-                // and the EEPROM save of the use.
-                passes = 0;
-                crate::nv::add_use_time(SAVE_PASSES);
-                add_statistics();
-                crate::nv::save_filter_use(account.stored_use());
-                crate::rfid::write_now();
-            }
+        let demand = u32::from(crate::DEMAND_HZ.load(Ordering::Relaxed));
+        if let Some(stats) = account.tick(wear.map(Wear::half_seconds), pm25, demand, volume) {
+            // v17 0x0800F336..0x0800F478, after 300 running passes.
+            crate::nv::add_use_time(stats.running_s);
+            crate::nv::add(crate::nv::Cell::PURIFY_VOLUME, stats.volume);
+            crate::nv::add(crate::nv::Cell::AQI_SUM, stats.aqi);
+            crate::nv::add(crate::nv::Cell::AQI_SAMPLES, 1);
+            crate::nv::save_filter_use(account.stored_use());
+            crate::rfid::write_now();
         }
-        if let Some(uid) = seeded_by {
-            crate::rfid::note_use(uid, account.stored_use());
+        if let Some((uid, used)) = account.write_back() {
+            crate::rfid::note_use(uid, used);
         }
         publish(account.life());
     }
