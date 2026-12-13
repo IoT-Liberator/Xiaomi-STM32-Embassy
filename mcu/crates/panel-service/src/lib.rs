@@ -7,3 +7,10 @@ pub use screen::Screen;
 
 mod input;
 pub use input::{KeyInput, SerialGestures};
+
+#[cfg(feature = "embassy")]
+mod outputs;
+#[cfg(feature = "embassy")]
+pub use outputs::{BeepRequest, BuzzerRequests, IndicatorRequests};
+mod mailbox;
+pub use mailbox::Mailbox;

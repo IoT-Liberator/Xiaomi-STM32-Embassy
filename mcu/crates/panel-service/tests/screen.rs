@@ -166,3 +166,39 @@ fn qr_cannot_resurface_after_a_door_event_during_outage() {
     panel.tick(&mut screen, &st, 1000).unwrap();
     assert!(!screen.ui.qr_shown(1000));
 }
+
+#[test]
+fn the_latest_status_persists_but_transient_requests_are_taken_once() {
+    use embassy_futures::poll_once;
+    use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+    use panel_service::Mailbox;
+    use purifier_ui::{Note, Overlay};
+
+    let inbox = Mailbox::<&str, NoopRawMutex>::new();
+    let mut ui = Ui::new();
+    let st = status();
+    inbox.publish(st);
+    assert!(poll_once(inbox.changed()).is_ready());
+    inbox.publish(st);
+    assert!(poll_once(inbox.changed()).is_pending());
+    inbox.identify(3);
+    inbox.note(Note::ChildLock);
+    inbox.input();
+    inbox.qr("show");
+    inbox.qr("hide");
+    let mut delivered = Vec::new();
+    assert_eq!(
+        inbox.apply(&mut ui, 100, |_, request| delivered.push(request)),
+        Some(st)
+    );
+    assert!(ui.identifying(101));
+    assert_eq!(ui.overlay(101), Some(Overlay::Note(Note::ChildLock)));
+    ui.clear();
+    assert_eq!(
+        inbox.apply(&mut ui, 200, |_, request| delivered.push(request)),
+        Some(st)
+    );
+    assert_eq!(ui.overlay(201), None);
+    assert_eq!(delivered, ["hide"]);
+    assert!(!ui.identifying(3100));
+}

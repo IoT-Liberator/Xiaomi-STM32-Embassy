@@ -8,39 +8,22 @@
 //!
 //! A transfer error sets the panel up again after a pause, so a missing or failing panel (the
 //! bench board may have none) cannot hold the task in a tight loop.
-use core::cell::RefCell;
 use drv_ssd1327::{Interface, Ssd1327};
 use embassy_futures::select::{Either3, select3};
-use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
-use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use link_service::QrRequest;
-use panel_service::Screen;
+use panel_service::{Mailbox, Screen};
 use ui_3h::input::{Effect, Key, Panel};
-use ui_3h::{Edge, Note, Overlay, Status, Ui};
+use ui_3h::{Edge, Note, Status, Ui};
 
 /// Pause before a new set-up after a transfer error, in milliseconds.
 const RETRY_MS: u64 = 1_000;
 /// Frame period: blinking icons, timers and the burn-in shift need no faster.
 const TICK_MS: u64 = 100;
 
-struct Shared {
-    status: Option<Status>,
-    qr: Option<QrRequest>,
-    identify: Option<u16>,
-    input: bool,
-    note: Option<Note>,
-}
-
-static SHARED: Mutex<CriticalSectionRawMutex, RefCell<Shared>> = Mutex::new(RefCell::new(Shared {
-    status: None,
-    qr: None,
-    identify: None,
-    input: false,
-    note: None,
-}));
-static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static SHARED: Mailbox<QrRequest> = Mailbox::new();
 /// Debounced key edges: time in milliseconds since boot, key, pressed.
 static KEY_EDGES: Channel<CriticalSectionRawMutex, Edge<Key>, 8> = Channel::new();
 /// What the gestures ask of the control task.
@@ -56,39 +39,27 @@ pub fn key(edge: Edge<Key>) {
 /// Publish the state to draw. Network changes arrive here too and change the screen without
 /// waking the panel.
 pub fn publish(status: Status) {
-    let changed = SHARED.lock(|s| {
-        let mut s = s.borrow_mut();
-        let changed = s.status != Some(status);
-        s.status = Some(status);
-        changed
-    });
-    if changed {
-        CHANGED.signal(());
-    }
+    SHARED.publish(status);
 }
 
 /// Hand over a pairing-code request from the link (already checked there).
 pub fn qr(request: QrRequest) {
-    SHARED.lock(|s| s.borrow_mut().qr = Some(request));
-    CHANGED.signal(());
+    SHARED.qr(request);
 }
 
 /// Hand over an identify request from the link: seconds to blink, 0 to stop.
 pub fn identify(seconds: u16) {
-    SHARED.lock(|s| s.borrow_mut().identify = Some(seconds));
-    CHANGED.signal(());
+    SHARED.identify(seconds);
 }
 
 /// A local input (touch, button, door): wakes the panel for a while.
 pub fn local_input() {
-    SHARED.lock(|s| s.borrow_mut().input = true);
-    CHANGED.signal(());
+    SHARED.input();
 }
 
 /// Show a short note, such as the filter life at power on.
 pub fn note(note: Note) {
-    SHARED.lock(|s| s.borrow_mut().note = Some(note));
-    CHANGED.signal(());
+    SHARED.note(note);
 }
 
 struct Bus(board_3h::OledBus);
@@ -126,18 +97,8 @@ async fn reset(bus: &mut Bus) {
 
 /// Apply what the other tasks handed over; returns the status to draw.
 fn take_shared(ui: &mut Ui, now: u64) -> Option<Status> {
-    let (status, qr, identify, input, note) = SHARED.lock(|s| {
-        let mut s = s.borrow_mut();
-        (
-            s.status,
-            s.qr.take(),
-            s.identify.take(),
-            core::mem::take(&mut s.input),
-            s.note.take(),
-        )
-    });
-    match qr {
-        Some(QrRequest::Show(show)) => {
+    SHARED.apply(ui, now, |ui, qr| match qr {
+        QrRequest::Show(show) => {
             // The link checked the request with the same encoder, so this does not fail.
             let timeout = u32::from(show.timeout_s);
             if ui
@@ -147,20 +108,9 @@ fn take_shared(ui: &mut Ui, now: u64) -> Option<Status> {
                 defmt::warn!("oled: pairing code refused");
             }
         }
-        Some(QrRequest::Window(timeout_s)) => ui.show_window(u32::from(timeout_s), now),
-        Some(QrRequest::Hide) => ui.hide_qr(),
-        None => {}
-    }
-    if let Some(seconds) = identify {
-        ui.identify(u32::from(seconds), now);
-    }
-    if input {
-        ui.input(now);
-    }
-    if let Some(n) = note {
-        ui.show(Overlay::Note(n), now);
-    }
-    status
+        QrRequest::Window(timeout_s) => ui.show_window(u32::from(timeout_s), now),
+        QrRequest::Hide => ui.hide_qr(),
+    })
 }
 
 /// Feed the gesture engine the key edges that arrived, then its timers; hand the effects to
@@ -208,7 +158,7 @@ pub async fn oled_task(bus: board_3h::OledBus) {
         }
         if let Either3::Third(e) = select3(
             Timer::after(Duration::from_millis(TICK_MS)),
-            CHANGED.wait(),
+            SHARED.changed(),
             KEY_EDGES.receive(),
         )
         .await

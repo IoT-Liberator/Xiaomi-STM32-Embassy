@@ -1078,6 +1078,8 @@ version = "0.1.0"
 dependencies = [
  "display-core",
  "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
  "purifier-core",
  "purifier-ui",
 ]
