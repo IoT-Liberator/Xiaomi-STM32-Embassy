@@ -36,6 +36,8 @@ TIM2 is the Embassy time driver; TIM5 CH2 supplies the fan clock. See `../sim/re
 
 ## Selecting a board
 
+See [product profiles and shared drivers](../docs/rust-rewrite/PURIFIER_PROFILES.md) for the application boundaries and measured 3H builds.
+
 `cargo xtask build --release` still builds the 3H. The explicit board name is `--board mb3`.
 Use `cargo xtask check-board --board meb1` for a type-only Elite check, or substitute
 `mb3`, `mb5`, `vb4` or `za1`. Build each in its own Cargo invocation. The GD32 probes use
