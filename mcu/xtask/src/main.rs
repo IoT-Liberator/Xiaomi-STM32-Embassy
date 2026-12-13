@@ -262,6 +262,7 @@ fn main() -> Result<()> {
                     "purifier-core",
                     "-p",
                     "link-service",
+                    "purifier-runtime",
                     "-p",
                     "slot-image",
                     "-p",

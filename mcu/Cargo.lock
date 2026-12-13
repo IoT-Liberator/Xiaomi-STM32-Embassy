@@ -102,6 +102,7 @@ dependencies = [
  "embedded-io-async 0.7.0",
  "link-service",
  "purifier-core",
+ "purifier-runtime",
  "ui-3h",
 ]
 
@@ -1082,6 +1083,16 @@ version = "0.1.0"
 dependencies = [
  "libm",
  "proptest",
+]
+
+[[package]]
+name = "purifier-runtime"
+version = "0.1.0"
+dependencies = [
+ "board-3h",
+ "embassy-futures",
+ "link-service",
+ "purifier-core",
 ]
 
 [[package]]
