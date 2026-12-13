@@ -1,0 +1,158 @@
+//! Interrupt-driven PM sensor reception in thread mode.
+use core::cell::Cell;
+use drv_pms::{
+    Kind,
+    cubic::{self, AnswerParser, Identity},
+};
+use embassy_stm32::{gpio::Output, usart::BufferedUart};
+use embassy_sync::{
+    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
+    signal::Signal,
+};
+use embassy_time::{Duration, Timer, with_timeout};
+use embedded_io_async::{Read, Write};
+
+/// Latest valid reading: (reception time in ms since boot, PM2.5 in µg/m³ as reported, see
+/// `report`). The time is taken when the frame completes, so a late consumer cannot make an old
+/// reading look fresh.
+pub static PM_READING: Signal<CriticalSectionRawMutex, (u64, u16)> = Signal::new();
+
+/// Identity of a header-0x43 sensor, read once after start-up and kept until the next restart;
+/// `None` until then and for other kinds. Its serial number is MIIO 91:13.
+pub static PM_IDENTITY: Mutex<CriticalSectionRawMutex, Cell<Option<Identity>>> =
+    Mutex::new(Cell::new(None));
+
+/// PM1.0, PM10 and the sensor's own fan speed from the latest frame (MIIO 91:10–91:12); each
+/// `None` where this kind of sensor does not send it.
+pub static PM_EXTRA: Mutex<CriticalSectionRawMutex, Cell<Extra>> =
+    Mutex::new(Cell::new((None, None, None)));
+
+/// PM1.0, PM10 and the sensor fan speed.
+type Extra = (Option<u16>, Option<u16>, Option<u16>);
+
+/// What the sensor reports beyond PM2.5, for a fresh reading.
+pub fn particles() -> link_service::Particles {
+    let (pm1, pm10, fan) = PM_EXTRA.lock(Cell::get);
+    link_service::Particles {
+        pm1,
+        pm10,
+        fan,
+        serial: PM_IDENTITY.lock(Cell::get).and_then(|id| id.serial),
+    }
+}
+
+/// How long to wait for each identity answer.
+const ANSWER_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long SET is held low to bring the sensor back to its frame stream.
+const SET_PULSE: Duration = Duration::from_secs(1);
+
+/// The value reported for a reading: the v17 correction for header 0x42 and, for header 0x43,
+/// the sensor's own calibration coefficient divided out when it was read (owner decision
+/// 2026-12-04, DRIVER_PMS.md).
+fn report(reading: &drv_pms::Reading, calibration: Option<u8>) -> u16 {
+    match (reading.kind(), calibration) {
+        (Kind::H43, Some(c)) => cubic::uncalibrate(reading.reported_pm25(), c),
+        _ => reading.reported_pm25(),
+    }
+}
+
+/// Ask a header-0x43 sensor for its version, serial number and calibration, then pulse SET low so
+/// that it streams frames again: its first request stops the stream (PM2008M_UART.md).
+async fn identify(uart: &mut BufferedUart<'static>, set: &mut Output<'static>) -> Identity {
+    let mut identity = Identity::default();
+    let mut parser = AnswerParser::new();
+    let mut buf = [0u8; 32];
+    for (request, cmd) in [
+        (cubic::REQ_VERSION, cubic::CMD_VERSION),
+        (cubic::REQ_SERIAL, cubic::CMD_SERIAL),
+        (cubic::REQ_CALIBRATION, cubic::CMD_CALIBRATION),
+    ] {
+        if uart.write_all(&request).await.is_err() {
+            defmt::warn!("pm: identity request failed");
+            continue;
+        }
+        let answered = with_timeout(ANSWER_TIMEOUT, async {
+            loop {
+                match uart.read(&mut buf).await {
+                    Ok(n) => {
+                        for &b in buf.get(..n).unwrap_or(&[]) {
+                            if let Some(answer) = parser.push(b) {
+                                identity.take(&answer);
+                                if answer.cmd == cmd {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    Err(_) => parser.reset(),
+                }
+            }
+        })
+        .await;
+        if answered.is_err() {
+            defmt::warn!("pm: no answer to identity request {=u8:#x}", cmd);
+        }
+    }
+    set.set_low();
+    Timer::after(SET_PULSE).await;
+    set.set_high();
+    identity
+}
+
+#[embassy_executor::task]
+pub async fn pm_task(mut uart: BufferedUart<'static>, mut set: Output<'static>) {
+    let mut parser = drv_pms::Parser::new();
+    let mut buf = [0u8; 32];
+    let mut errors = 0u32;
+    let mut first = true;
+    let mut calibration = None;
+    loop {
+        match uart.read(&mut buf).await {
+            Ok(n) => {
+                for &byte in &buf[..n] {
+                    if let Some(reading) = parser.push(byte) {
+                        let pm25 = report(&reading, calibration);
+                        PM_EXTRA.lock(|c| {
+                            c.set((reading.pm1(), reading.pm10(), reading.fan_speed()));
+                        });
+                        PM_READING.signal((embassy_time::Instant::now().as_millis(), pm25));
+                        if !first {
+                            continue;
+                        }
+                        first = false;
+                        defmt::info!(
+                            "pm: first reading {} (raw {}, header {=u8:#x}, version {=u8:#x})",
+                            pm25,
+                            reading.pm25(),
+                            reading.kind().header(),
+                            reading.version()
+                        );
+                        // The kind of each frame sets its own reading (correction, extra fields); only the identity
+                        // is read once, from the first frame, and kept until a restart.
+                        if reading.kind() == Kind::H43 {
+                            let id = identify(&mut uart, &mut set).await;
+                            calibration = id.calibration;
+                            PM_IDENTITY.lock(|c| c.set(Some(id)));
+                            defmt::info!(
+                                "pm: sensor {=[u8]:a}, serial {}, calibration {}",
+                                id.version.as_ref().map_or(&[][..], |v| v.as_bytes()),
+                                id.serial.as_ref().map_or(&[][..], |s| &s[..]),
+                                calibration
+                            );
+                            parser.reset();
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(_) => {
+                parser.reset();
+                errors = errors.saturating_add(1);
+                if errors.is_power_of_two() {
+                    defmt::warn!("pm UART read errors: {}", errors);
+                }
+                Timer::after(Duration::from_millis(10)).await;
+            }
+        }
+    }
+}

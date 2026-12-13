@@ -1,0 +1,18 @@
+[package]
+name = "ui-3h"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "OLED screens of the 3H: fonts, shapes, QR and the layer stack, drawn into a 4-bit frame"
+
+[dependencies]
+drv-ssd1327.workspace = true
+qrcodegen-no-heap.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

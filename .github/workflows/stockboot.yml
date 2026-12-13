@@ -1,0 +1,34 @@
+name: Stock bootloader emulation
+on:
+  pull_request:
+    paths: ['sim/stock-bootloader/**', 'docs/rust-rewrite/STOCK_BOOTLOADER.md', '.github/workflows/stockboot.yml']
+  push:
+    branches: [main]
+    paths: ['sim/stock-bootloader/**', '.github/workflows/stockboot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stockboot-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  model-tests:
+    name: harness model tests (stock tests skip, no private bundle on CI)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: sim/stock-bootloader
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --require-hashes --no-deps -r requirements.txt
+      # The harness must import (Unicorn present) and the bundle-free tests must pass.
+      - run: python -c "import stockboot.machine, stockboot.host"
+      - run: python -m pytest -q -rs
+        env:
+          AP3H_EVIDENCE_SEARCH: '0'

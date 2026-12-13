@@ -1,0 +1,25 @@
+[package]
+name = "purifier-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+[features]
+mutant-beep-identify-never-ends = []
+mutant-auto-no-hysteresis = []
+mutant-button-no-debounce = []
+mutant-button-short-after-long = []
+mutant-button-held-at-start = []
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+[lints.clippy]
+pedantic = "warn"
+
+[dependencies]
+libm = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

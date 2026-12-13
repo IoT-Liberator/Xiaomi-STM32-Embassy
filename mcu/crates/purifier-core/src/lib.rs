@@ -1,0 +1,37 @@
+//! Pure, hardware-independent purifier control.
+#![no_std]
+#![forbid(unsafe_code)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
+pub mod beep;
+pub mod button;
+pub mod curve;
+pub mod door;
+pub mod indicator;
+pub use curve::{CurveParams, CurveSet};
+pub mod layer;
+pub mod mean;
+pub use mean::Pm25Mean;
+pub mod rpm;
+pub use rpm::RpmMeter;
+pub mod panel;
+
+pub mod supervisor;
+pub use supervisor::*;
+
+pub mod control;
+pub use control::*;
+
+pub mod air;
+pub use air::{Fresh, Pm25Tracker};
+
+pub mod standstill;
+pub use standstill::Standstill;
+
+pub mod filter;
+pub use filter::{FilterAccount, FilterLife, Wear, WearBands};

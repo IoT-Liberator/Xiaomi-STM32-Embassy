@@ -1,0 +1,93 @@
+use anyhow::{Context, Result, bail};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+pub const TARGET: &str = "thumbv7em-none-eabihf";
+
+#[derive(Clone, Copy)]
+pub struct CargoOpts {
+    pub offline: bool,
+    pub locked: bool,
+}
+
+pub fn root() -> Result<PathBuf> {
+    Ok(Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .context("workspace root")?
+        .to_path_buf())
+}
+
+pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
+    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
+    cmd.current_dir(root()?);
+    if opts.offline {
+        cmd.arg("--offline");
+    }
+    if opts.locked && args.first() != Some(&"fmt") {
+        cmd.arg("--locked");
+    }
+    let status = cmd.args(args).status().context("run cargo")?;
+    if !status.success() {
+        bail!("cargo command failed: {status}");
+    }
+    Ok(())
+}
+
+/// Run cargo and require it to fail with `expect` in its error output.
+pub fn must_fail(args: &[&str], expect: &str, opts: CargoOpts) -> Result<()> {
+    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
+    cmd.current_dir(root()?);
+    if opts.offline {
+        cmd.arg("--offline");
+    }
+    if opts.locked {
+        cmd.arg("--locked");
+    }
+    let out = cmd.args(args).output().context("run cargo")?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if out.status.success() {
+        bail!("cargo {} succeeded but must fail", args.join(" "));
+    }
+    if !stderr.contains(expect) {
+        bail!(
+            "cargo {} failed without \"{expect}\":\n{stderr}",
+            args.join(" ")
+        );
+    }
+    Ok(())
+}
+
+pub fn build(release: bool, sim: bool, opts: CargoOpts) -> Result<(PathBuf, Option<PathBuf>)> {
+    let mut app = vec!["build", "-p", "app-3h", "--target", TARGET];
+    if release {
+        app.push("--release");
+    }
+    if sim {
+        app.extend([
+            "--no-default-features",
+            "--features",
+            "sim",
+            "--target-dir",
+            "target/sim",
+        ]);
+    }
+    run(&app, opts)?;
+    if !sim {
+        let mut boot = vec!["build", "-p", "boot-3h", "--target", TARGET];
+        if release {
+            boot.push("--release");
+        }
+        run(&boot, opts)?;
+    }
+    let dir = root()?
+        .join(if sim { "target/sim" } else { "target" })
+        .join(TARGET)
+        .join(if release { "release" } else { "debug" });
+    Ok((
+        dir.join("app-3h"),
+        if sim { None } else { Some(dir.join("boot-3h")) },
+    ))
+}

@@ -1,0 +1,131 @@
+name: Renode simulation
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: renode-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  RENODE_VERSION: '1.16.1'
+  # SHA-256 of renode-1.16.1.linux-portable.tar.gz as published on the Renode GitHub release (recorded 2026-11-12).
+  RENODE_SHA256: '1a532d4b5b82de0dd154970c401e0c7b0e498d17304b2cecc007e306c8f9617c'
+  XTASK_LOCKED: '1'
+jobs:
+  # The simulation takes hours. On a pull request (opened, reopened or a new push) it runs only when the pull
+  # request as a whole, from its merge base with the target branch, changes the firmware, the simulation or this
+  # workflow; Markdown files under `mcu/` and `sim/` do not count. Comparing with the merge base rather than with
+  # the previous push means a docs-only push cannot cancel the only run of an earlier firmware change and then
+  # skip. The label `final-validation`, a push to main and a start by hand always run it, and so does a pull
+  # request whose merge base cannot be found.
+  changes:
+    name: Does this push touch the firmware or the simulation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: decide
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          LABEL: ${{ github.event.label.name }}
+        run: |
+          run=true
+          if [ "$EVENT" = pull_request ] \
+             && ! { [ "$ACTION" = labeled ] && [ "$LABEL" = final-validation ]; } \
+             && git cat-file -e "$BASE^{commit}" 2>/dev/null \
+             && git cat-file -e "$HEAD^{commit}" 2>/dev/null \
+             && from=$(git merge-base "$BASE" "$HEAD"); then
+            if git diff --quiet "$from" "$HEAD" -- mcu sim .github/workflows/renode.yml ':(exclude)*.md'; then run=false; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "simulation needed: $run"
+  # Hosted jobs have six hours each. Split the final mutant check by
+  # registered names, keeping each variant and its matching baseline together.
+  sim:
+    name: Renode ${{ matrix.batch }}
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: >-
+          ${{ fromJSON(
+            (github.event_name == 'workflow_dispatch'
+              || contains(github.event.pull_request.labels.*.name, 'final-validation'))
+            && '["sim","mutants-1","mutants-2","mutants-3","mutants-4"]'
+            || '["sim"]'
+          ) }}
+    defaults:
+      run:
+        working-directory: mcu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: mcu
+          key: ${{ matrix.batch }}
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: flip-link@0.1.12
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: defmt-cache
+        with:
+          path: ~/.cargo/bin/defmt-print
+          key: defmt-print-1.2.0-${{ runner.os }}
+      - if: steps.defmt-cache.outputs.cache-hit != 'true'
+        run: cargo install defmt-print --locked --version 1.2.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: renode-cache
+        with:
+          path: ${{ runner.temp }}/renode
+          key: renode-${{ env.RENODE_VERSION }}-${{ env.RENODE_SHA256 }}-${{ runner.os }}
+      - name: Install Renode
+        if: steps.renode-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/renode"
+          curl -fsSL -o "$RUNNER_TEMP/renode.tar.gz" "https://github.com/renode/renode/releases/download/v${RENODE_VERSION}/renode-${RENODE_VERSION}.linux-portable.tar.gz"
+          # Verify before anything from the archive is unpacked or executed.
+          echo "${RENODE_SHA256}  $RUNNER_TEMP/renode.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/renode.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/renode"
+      # Our own hash-pinned copy of the archive's requirement set, not the file inside the archive.
+      - run: python3 -m pip install --require-hashes --no-deps -r ../sim/renode/requirements.txt
+      - name: Run Renode suites
+        shell: bash
+        run: |
+          if [[ "$BATCH" == sim ]]; then
+            cargo xtask sim
+          else
+            cargo xtask sim-mutants --shard "${BATCH#mutants-}/4"
+          fi
+        env:
+          BATCH: ${{ matrix.batch }}
+          RENODE_TEST: ${{ runner.temp }}/renode/renode-test
+          # The mutant builds do not fit on the runner's disk together.
+          XTASK_PRUNE_MUTANT_TARGETS: '1'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: renode-${{ matrix.batch }}-results
+          path: sim/renode/results/
+          retention-days: 7
