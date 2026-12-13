@@ -10,12 +10,14 @@
 mod diff;
 pub mod fields;
 mod record;
+mod settings;
 mod slot;
 mod value;
 
 pub use diff::PageWrite;
 pub use fields::{Confidence, Field, FieldInfo, Region, UNKNOWN_REGIONS};
 pub use record::Record;
+pub use settings::{Cell, filter_uid, uid_words};
 pub use slot::{Location, SLOT_COUNT, Slot, location};
 pub use value::*;
 
@@ -28,6 +30,15 @@ pub const I2C_ADDRESS: u8 = 0x50;
 /// Model marker v17 expects at [`fields::MARKER`], followed by a NUL. If it is absent v17
 /// re-initialises the EEPROM at boot.
 pub const MODEL_MARKER: [u8; 15] = *b"smartmi_air_ma4";
+/// Recognise a verified v17 buffer without copying the entire image onto the stack.
+#[must_use]
+pub fn recognises(bytes: &[u8]) -> bool {
+    bytes.len() == SIZE
+        && bytes
+            .get(fields::MARKER.range())
+            .is_some_and(|field| Marker::decode(field).is_v17_model())
+}
+
 /// Value v17 keeps in [`fields::STORED_VERSION`]; at boot it rewrites the field when it differs.
 pub const V17_STORED_VERSION: u32 = 17;
 
@@ -150,10 +161,16 @@ mod tests {
         let mut image = Image::blank();
         image.set(fields::MARKER, &Marker::v17_model());
         assert!(image.has_model_marker());
+        assert!(recognises(image.as_bytes()));
+        assert!(!recognises(&image.as_bytes()[..SIZE - 1]));
         assert_eq!(&image.as_bytes()[0x20..0x2F], &MODEL_MARKER);
         assert_eq!(image.as_bytes()[0x2F], 0);
         let mut bytes = image.into_bytes();
         bytes[0x2F] = b'x';
         assert!(!Image::from_array(bytes).has_model_marker());
+        assert!(!recognises(&bytes));
+        bytes[0x2F] = 0;
+        bytes[0x2E] = b'5';
+        assert!(!recognises(&bytes));
     }
 }
