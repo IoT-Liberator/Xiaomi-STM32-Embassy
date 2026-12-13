@@ -75,7 +75,7 @@ ui-3h.workspace = true
 panel-service = { workspace = true, features = ["embassy"] }
 embedded-io-async = "=0.7.0"
 embassy-futures.workspace = true
-embassy-sync.workspace = true
+embassy-sync = { workspace = true, features = ["defmt"] }
 board-3h = { workspace = true, features = ["hal"] }
 embassy-executor.workspace = true
 embassy-time.workspace = true
