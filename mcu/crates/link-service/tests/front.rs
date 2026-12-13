@@ -599,3 +599,101 @@ fn service_91_negotiates_independently_on_all_profiles() {
         );
     }
 }
+
+fn with_snapshot(link: &mut Front, ctl: &Controller, now: u64, snap: Snapshot) -> String {
+    let mut out = [0; LINE_OUT];
+    let bytes = link
+        .poll_tx(now, ctl.settings(), snap, &mut out)
+        .unwrap_or_default();
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+fn running(rpm: u16) -> Snapshot {
+    Snapshot {
+        motor: Some(link_service::Motor {
+            rpm,
+            target_rpm: 1200,
+        }),
+        ..Snapshot::default()
+    }
+}
+
+#[test]
+fn acknowledged_changes_follow_the_product_report_fields() {
+    for p in [&MEB1, &MB5, &VB4, &ZA1] {
+        let (mut link, mut ctl) = product(p);
+        link.on_bytes(1, b"down none\r", &mut ctl);
+        let first = with_snapshot(&mut link, &ctl, 2, running(2950));
+        assert!(first.starts_with("properties_changed"));
+        if std::ptr::eq(p, &ZA1) {
+            assert!(!first.contains(" 10 10 "));
+        }
+        link.on_bytes(3, b"ok\r", &mut ctl);
+        let changed = with_snapshot(&mut link, &ctl, 4, running(3000));
+        assert!(changed.contains(" 3000"), "{changed:?}");
+        link.on_bytes(5, b"ok\r", &mut ctl);
+        assert!(
+            !with_snapshot(&mut link, &ctl, 6, running(3000)).starts_with("properties_changed")
+        );
+    }
+    let (mut link, mut ctl) = product(&MB5);
+    link.on_bytes(1, b"down none\r", &mut ctl);
+    let mut snap = running(800);
+    assert!(with_snapshot(&mut link, &ctl, 2, snap).contains(" 9 4 1200"));
+    link.on_bytes(3, b"ok\r", &mut ctl);
+    snap.motor.as_mut().unwrap().target_rpm = 1450;
+    assert!(with_snapshot(&mut link, &ctl, 4, snap).contains(" 9 4 1450"));
+    link.on_bytes(5, b"ok\r", &mut ctl);
+    snap.door_open = true;
+    assert!(with_snapshot(&mut link, &ctl, 6, snap).contains(" 9 6 true"));
+}
+
+#[test]
+fn smartmi_tach_limit_is_not_a_global_limit() {
+    for (p, query, reply) in [
+        (&ZA1, "down get_properties 10 11\r", "result 10 11 -4004\r"),
+        (&MB5, "down get_properties 9 1\r", "result 9 1 0 3001\r"),
+    ] {
+        let (mut link, mut ctl) = product(p);
+        link.on_bytes(1, query.as_bytes(), &mut ctl);
+        assert_eq!(with_snapshot(&mut link, &ctl, 1, running(3001)), reply);
+    }
+}
+
+#[test]
+fn rpm_read_mode_action_and_stall_event_share_no_state() {
+    for p in [&MEB1, &MB5, &VB4] {
+        let (mut link, mut ctl) = product(p);
+        link.on_bytes(1, b"down get_properties 9 1\r", &mut ctl);
+        assert_eq!(
+            with_snapshot(&mut link, &ctl, 1, running(470)),
+            "result 9 1 0 470\r"
+        );
+        link.on_bytes(2, b"ok\r", &mut ctl);
+        assert_eq!(pull(&mut link, &ctl, 201), b"get_down\r");
+        link.on_bytes(202, b"down action 9 1\r", &mut ctl);
+        assert_eq!(pull(&mut link, &ctl, 202), b"result 9 1 0\r");
+        assert_eq!(ctl.settings().mode, Mode::Sleep);
+        link.on_bytes(203, b"ok\r", &mut ctl);
+        for (now, latched, expect) in [
+            (204, true, true),
+            (206, true, false),
+            (208, false, false),
+            (210, true, true),
+        ] {
+            let reply = with_snapshot(
+                &mut link,
+                &ctl,
+                now,
+                Snapshot {
+                    latched,
+                    ..Snapshot::default()
+                },
+            );
+            assert_eq!(reply == "event_occured 9 1\r", expect, "{reply:?}");
+            if !reply.is_empty() {
+                link.on_bytes(now + 1, b"ok\r", &mut ctl);
+            }
+        }
+    }
+}

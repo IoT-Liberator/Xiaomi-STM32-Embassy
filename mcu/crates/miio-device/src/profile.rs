@@ -61,6 +61,10 @@ pub struct Profile {
     pub startup: Startup,
     /// Report order and get/set bindings.
     pub properties: Properties,
+    /// Addresses available to GET or SET but excluded from notifications.
+    pub quiet: Bindings,
+    /// Maximum valid tachometer reading on the stock wire.
+    pub rpm_limit: u16,
     /// Wire brightness decreases as light output increases.
     pub inverted_brightness: bool,
     /// Maximum reported PM2.5.
@@ -87,6 +91,7 @@ impl Profile {
             Properties::Mapped(base, extra) => base
                 .iter()
                 .chain(extra)
+                .chain(self.quiet)
                 .find(|(key, _)| *key == id)
                 .map(|(_, f)| *f),
         }
@@ -102,11 +107,15 @@ impl Profile {
         }
     }
     pub(super) fn read(&self, id: Address, v: &View) -> Result<Spell, i32> {
+        let field = self.field(id).ok_or(code::NOT_FOUND)?;
+        self.value(field, v).ok_or(code::FAILED)
+    }
+
+    pub(super) fn value(&self, field: Field, v: &View) -> Option<Spell> {
         use Field::{
             Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife,
             Humidity, Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
         };
-        let field = self.field(id).ok_or(code::NOT_FOUND)?;
         match field {
             Power => Some(Spell::Bool(v.power)),
             Fault => Some(Spell::Num(v.fault.into())),
@@ -133,11 +142,13 @@ impl Profile {
             Buzzer => Some(Spell::Bool(v.buzzer)),
             ChildLock => Some(Spell::Bool(v.child_lock)),
             Brightness => Some(Spell::Num(v.brightness.into())),
-            MotorRpm => v.motor_rpm.map(Spell::Num),
+            MotorRpm => v
+                .motor_rpm
+                .filter(|&rpm| rpm <= self.rpm_limit)
+                .map(Spell::Num),
             TargetRpm => v.motor_set_rpm.filter(|&rpm| rpm <= 2000).map(Spell::Num),
             Door => Some(Spell::Bool(v.door_open)),
         }
-        .ok_or(code::FAILED)
     }
 }
 
@@ -146,6 +157,8 @@ pub static MB3: Profile = Profile {
     model: "zhimi.airpurifier.mb3",
     startup: Startup::Legacy(super::BLE_PRODUCT),
     properties: Properties::V17,
+    quiet: &[],
+    rpm_limit: 3000,
     inverted_brightness: true,
     pm_limit: 600,
     hours_limit: 10000,

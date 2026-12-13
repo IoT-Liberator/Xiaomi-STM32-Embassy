@@ -449,7 +449,7 @@ enum Owe {
     Unknown,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Spell {
     Bool(bool),
     Num(u16),
@@ -1447,14 +1447,31 @@ impl Device {
     }
 
     fn send_report(&mut self, now_ms: u64, view: &View, out: &mut [u8]) -> Option<usize> {
-        let part = view.report_part();
         if !matches!(self.step, Step::Ready) || now_ms < self.report_retry_at {
             return None;
         }
         self.report_retry_owed = false;
-        if self.reported == Some(part) {
-            return None;
-        }
+        // Compare only the values the peer actually acknowledged. A mapped
+        // tachometer, for example, is reported even though v17 only reads it.
+        let part = match self.profile.properties {
+            Properties::V17 => {
+                let part = view.report_part();
+                if self.reported == Some(part) {
+                    return None;
+                }
+                part
+            }
+            Properties::Mapped(base, extra) => {
+                if let Some(previous) = &self.reported
+                    && base.iter().chain(extra).all(|&(_, field)| {
+                        self.profile.value(field, previous) == self.profile.value(field, view)
+                    })
+                {
+                    return None;
+                }
+                *view
+            }
+        };
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
             if !write_report(w, view, self.profile)? {
@@ -1652,8 +1669,8 @@ fn write_set(
 
 fn write_report(writer: &mut Writer<'_>, view: &View, profile: &Profile) -> Result<bool, ()> {
     let mut any = false;
-    let mut push = |(siid, piid)| -> Result<(), ()> {
-        if let Ok(spell) = lookup(siid, piid, view, profile) {
+    let mut push = |(siid, piid), value: Option<Spell>| -> Result<(), ()> {
+        if let Some(spell) = value {
             writer.sp()?;
             writer.u16(siid)?;
             writer.sp()?;
@@ -1665,12 +1682,13 @@ fn write_report(writer: &mut Writer<'_>, view: &View, profile: &Profile) -> Resu
         Ok(())
     };
     match profile.properties {
-        Properties::V17 => mb3::FIELDS.into_iter().try_for_each(&mut push)?,
+        Properties::V17 => mb3::FIELDS
+            .into_iter()
+            .try_for_each(|id| push(id, mb3::lookup(id.0, id.1, view).ok()))?,
         Properties::Mapped(base, extra) => base
             .iter()
             .chain(extra)
-            .map(|(key, _)| *key)
-            .try_for_each(&mut push)?,
+            .try_for_each(|&(key, field)| push(key, profile.value(field, view)))?,
     }
     Ok(any)
 }
