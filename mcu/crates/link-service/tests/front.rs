@@ -201,18 +201,18 @@ fn garbage_does_not_change_settings() {
 fn miio_net_change_reaches_the_display() {
     let mut ctl = ctl();
     let mut link = front(false);
-    assert_eq!(link.net_ui(), ui_3h::NetUi::Unknown);
+    assert_eq!(link.network(), None);
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"down MIIO_net_change uap\r", &mut ctl);
-    assert_eq!(link.net_ui(), ui_3h::NetUi::Commissioning);
+    assert_eq!(link.network(), Some(link_service::NetState::Uap));
     let mut now = 3;
     for (token, want) in [
-        (&b"unprov"[..], ui_3h::NetUi::Unprovisioned),
-        (b"offline", ui_3h::NetUi::Connecting),
-        (b"local", ui_3h::NetUi::Local),
-        (b"cloud", ui_3h::NetUi::Online),
-        (b"updating", ui_3h::NetUi::Updating),
+        (&b"unprov"[..], Some(link_service::NetState::Unprov)),
+        (b"offline", Some(link_service::NetState::Offline)),
+        (b"local", Some(link_service::NetState::Local)),
+        (b"cloud", Some(link_service::NetState::Cloud)),
+        (b"updating", Some(link_service::NetState::Updating)),
     ] {
         // Answer reports until the device polls again, then deliver the change.
         loop {
@@ -229,7 +229,7 @@ fn miio_net_change_reaches_the_display() {
         line.extend_from_slice(token);
         line.push(b'\r');
         link.on_bytes(now, &line, &mut ctl);
-        assert_eq!(link.net_ui(), want, "{}", String::from_utf8_lossy(token));
+        assert_eq!(link.network(), want, "{}", String::from_utf8_lossy(token));
     }
     assert!(!link.extended());
 }
@@ -268,19 +268,19 @@ fn update_percent_keeps_the_maximum_and_a_boot_step_back_turns_red() {
     ] {
         deliver_down(&mut link, &mut ctl, &mut now, line);
         let p = link.update_progress();
-        seen.push((link.net_ui(), p.shown(), p.red()));
+        seen.push((link.network(), p.shown(), p.red()));
     }
-    use ui_3h::NetUi::{Connecting, Updating};
+    use link_service::NetState::{Offline, Updating};
     assert_eq!(
         seen,
         [
-            (Updating, Some(50), false),
-            (Updating, Some(51), false),
-            (Updating, Some(72), false),
-            (Connecting, Some(72), false),
-            (Updating, Some(72), true),
-            (Updating, Some(72), true),
-            (Updating, Some(80), true),
+            (Some(Updating), Some(50), false),
+            (Some(Updating), Some(51), false),
+            (Some(Updating), Some(72), false),
+            (Some(Offline), Some(72), false),
+            (Some(Updating), Some(72), true),
+            (Some(Updating), Some(72), true),
+            (Some(Updating), Some(80), true),
         ]
     );
     // The confirmation ends the session and releases the LED.
@@ -308,7 +308,7 @@ fn legacy_updating_without_a_percent_shows_an_empty_bar() {
         &mut now,
         b"down MIIO_net_change updating\r",
     );
-    assert_eq!(link.net_ui(), ui_3h::NetUi::Updating);
+    assert_eq!(link.network(), Some(link_service::NetState::Updating));
     assert_eq!(link.update_progress().shown(), None);
     assert!(!link.update_progress().red());
     // Out of range or malformed values are refused like an unknown token.
@@ -327,7 +327,7 @@ fn legacy_updating_without_a_percent_shows_an_empty_bar() {
             String::from_utf8_lossy(bad)
         );
     }
-    assert_eq!(link.net_ui(), ui_3h::NetUi::Updating);
+    assert_eq!(link.network(), Some(link_service::NetState::Updating));
 }
 
 fn ready_to_poll(link: &mut Front, ctl: &mut Controller) {
@@ -468,4 +468,134 @@ fn mb3_mode_and_preset_keys_keep_their_meanings_in_a_split_batch() {
     assert_eq!(pull(&mut link, &ctl, 4), b"result 2 4 0 2 5 0\r");
     assert_eq!(ctl.settings().mode, Mode::Manual);
     assert_eq!(ctl.settings().fan_level, 1);
+}
+
+use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
+
+fn product(p: &'static Product) -> (Front, Controller) {
+    let (mut link, mut ctl) = Front::for_product(
+        Identity {
+            fw: fw(),
+            ..Identity::default()
+        },
+        0,
+        ctl().settings(),
+        p,
+    )
+    .unwrap();
+    let lines: &[&[u8]] = match p.wire.model {
+        "zhimi.airp.meb1" => &[
+            b"echo off\r",
+            b"model zhimi.airp.meb1\r",
+            b"mcu_version 0100\r",
+            b"ble_config set 7979 0100\r",
+        ],
+        "zhimi.airp.mb5" => &[
+            b"model zhimi.airp.mb5\r",
+            b"mcu_version 0100\r",
+            b"ble_config set 5318 0100\r",
+        ],
+        "zhimi.airp.vb4" => &[
+            b"model zhimi.airp.vb4\r",
+            b"mcu_version 0100\r",
+            b"ble_config set 4589 0100\r",
+        ],
+        "zhimi.airpurifier.za1" => &[b"model zhimi.airpurifier.za1\r", b"mcu_version 0100\r"],
+        _ => unreachable!(),
+    };
+    for line in lines {
+        assert_eq!(pull(&mut link, &ctl, 0), *line);
+        link.on_bytes(0, b"ok\r", &mut ctl);
+    }
+    assert_eq!(pull(&mut link, &ctl, 0), b"get_down\r");
+    (link, ctl)
+}
+
+#[test]
+fn the_same_batch_selects_sleep_on_modern_products_and_is_invalid_on_smartmi() {
+    for p in [&MEB1, &MB5, &VB4, &ZA1] {
+        let (mut link, mut ctl) = product(p);
+        link.on_bytes(1, b"down set_properties 2 4 1 2 5 3\r", &mut ctl);
+        let reply = pull(&mut link, &ctl, 1);
+        let settings = ctl.settings();
+        if p.speeds.manual_rpm.is_none() {
+            assert_eq!(reply, b"result 2 4 -4003 2 5 -4005\r");
+            assert_eq!((settings.mode, settings.fan_level), (Mode::Auto, 1));
+        } else {
+            assert_eq!(reply, b"result 2 4 0 2 5 0\r");
+            assert_eq!((settings.mode, settings.fan_level), (Mode::Sleep, 3));
+        }
+    }
+}
+
+#[test]
+fn pro_aliases_share_storage_and_a_read_only_target_cannot_drive_the_fan() {
+    let (mut link, mut ctl) = product(&VB4);
+    link.on_bytes(1, b"down set_properties 9 5 6 15 1 12 9 4 1200\r", &mut ctl);
+    assert_eq!(
+        pull(&mut link, &ctl, 1),
+        b"result 9 5 0 15 1 -4005 9 4 -4002\r"
+    );
+    assert_eq!(ctl.settings().favorite_level, 6);
+    assert_eq!(link.take_motor_set(), None);
+    let mut now = 1;
+    for (set, level) in [
+        (b"down set_properties 15 1 8\r".as_slice(), 8),
+        (b"down set_properties 9 5 3\r", 3),
+    ] {
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        deliver_down(&mut link, &mut ctl, &mut now, set);
+        assert!(pull(&mut link, &ctl, now).ends_with(b" 0\r"));
+        assert_eq!(ctl.settings().favorite_level, level);
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        deliver_down(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down get_properties 9 5 15 1 10 10\r",
+        );
+        assert_eq!(
+            pull(&mut link, &ctl, now),
+            format!("result 9 5 0 {level} 15 1 0 {level} 10 10 -4001\r").as_bytes()
+        );
+    }
+}
+
+#[test]
+fn modern_addresses_have_their_own_access_brightness_and_report_order() {
+    let (mut link, mut ctl) = product(&MB5);
+    link.on_bytes(
+        1,
+        b"down set_properties 2 1 true 13 2 0 6 1 false 9 5 12 15 1 3\r",
+        &mut ctl,
+    );
+    assert_eq!(
+        pull(&mut link, &ctl, 1),
+        b"result 2 1 0 13 2 0 6 1 0 9 5 -4005 15 1 -4003\r"
+    );
+    assert!(ctl.settings().power);
+    assert!(!ctl.settings().buzzer);
+    assert_eq!(ctl.settings().brightness, 0);
+    link.on_bytes(2, b"ok\r", &mut ctl);
+    let line = String::from_utf8(pull(&mut link, &ctl, 2)).unwrap();
+    assert!(
+        line.starts_with("properties_changed 2 1 true 2 2 0 2 4 0 2 5 1"),
+        "{line:?}"
+    );
+    assert!(line.contains(" 13 2 0 "));
+    assert!(!line.contains(" 91 "));
+}
+
+#[test]
+fn service_91_negotiates_independently_on_all_profiles() {
+    for p in [&MEB1, &MB5, &VB4, &ZA1] {
+        let (mut link, mut ctl) = product(p);
+        assert!(!link.extended());
+        link.on_bytes(1, b"down get_properties 91 1 2 1 2 2\r", &mut ctl);
+        assert!(link.extended());
+        assert_eq!(
+            pull(&mut link, &ctl, 1),
+            b"result 91 1 0 1 2 1 0 false 2 2 0 0\r"
+        );
+    }
 }

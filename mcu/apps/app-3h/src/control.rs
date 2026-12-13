@@ -285,7 +285,7 @@ async fn run(mut uart: impl Read + Write) {
         crate::oled::publish(ui_status(
             settings,
             &snap,
-            link.net_ui(),
+            network_icon(link.network()),
             hold,
             link.update_progress().shown(),
             link.extended(),
@@ -366,7 +366,7 @@ fn apply_panel(
                 crate::beep::request(crate::beep::BeepRequest::Chirp);
             }
         }
-        Effect::NextMode => apply_requests(ctl, panel::next_mode(ctl.settings()).requests()),
+        Effect::NextMode => apply_requests(ctl, panel::next_mode_for(ctl).requests()),
         Effect::LockedTouch => link.child_lock_trigger(),
         Effect::NextBrightness => {
             apply_requests(ctl, panel::next_brightness(ctl.settings()).requests());
@@ -463,5 +463,20 @@ fn ui_status(
         brightness,
         sound: settings.buzzer,
         matter: extended,
+    }
+}
+
+fn network_icon(state: Option<link_service::NetState>) -> ui_3h::NetUi {
+    use ui_3h::NetUi;
+    match state {
+        None => NetUi::Unknown,
+        Some(link_service::NetState::Unprov) => NetUi::Unprovisioned,
+        Some(link_service::NetState::Uap) => NetUi::Commissioning,
+        Some(link_service::NetState::Offline) => NetUi::Connecting,
+        Some(link_service::NetState::Local) => NetUi::Local,
+        Some(link_service::NetState::Cloud) => NetUi::Online,
+        Some(link_service::NetState::Updating) => NetUi::Updating,
+        // `stop`: the ESP32 turned its network off.
+        Some(link_service::NetState::Stop) => NetUi::Unknown,
     }
 }

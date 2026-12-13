@@ -12,6 +12,9 @@
 #![forbid(unsafe_code)]
 
 mod line;
+mod mb3;
+pub mod profile;
+use profile::{Profile, Properties, Startup};
 mod progress;
 mod text;
 
@@ -46,7 +49,6 @@ pub const EXT_SIID: u16 = 91;
 /// Fields of 91:30 that change on their own and are read by GET, not reported.
 const CURVE_RUNNING: usize = 3;
 
-const MODEL: &str = "zhimi.airpurifier.mb3";
 /// Sends of a `restore` before giving up without an `ok`.
 pub const RESTORE_TRIES: u8 = 3;
 
@@ -374,6 +376,7 @@ pub enum Pending {
 
 #[derive(Clone, Copy)]
 enum Step {
+    Echo,
     Model,
     BleConfig,
     Version,
@@ -395,6 +398,7 @@ enum Ack {
     Commission,
     /// `properties_changed` of service 91.
     Report16,
+    Echo,
     Model,
     Restore,
     BleConfig,
@@ -475,6 +479,7 @@ enum Spell {
 /// Sans-I/O MIIO device. The caller owns the clock and the UART.
 #[allow(clippy::struct_excessive_bools)]
 pub struct Device {
+    profile: &'static Profile,
     rx: [u8; LINE_MAX],
     rx_len: usize,
     discard: bool,
@@ -562,6 +567,23 @@ impl Device {
     /// Start on MIIO. `version` is the four digits of `mcu_version`; a non-digit skips that line.
     #[must_use]
     pub fn new(now_ms: u64, version: [u8; 4]) -> Self {
+        Self::with_profile(now_ms, version, &profile::MB3)
+    }
+
+    /// Current product binding.
+    pub const fn profile(&self) -> &'static Profile {
+        self.profile
+    }
+
+    fn first(startup: Startup) -> Step {
+        match startup {
+            Startup::VersionFirst { echo_off: true, .. } => Step::Echo,
+            _ => Step::Model,
+        }
+    }
+
+    /// Start a session for one statically selected product.
+    pub fn with_profile(now_ms: u64, version: [u8; 4], profile: &'static Profile) -> Self {
         let version = version.iter().all(u8::is_ascii_digit).then_some(version);
         Self {
             rx: [0; LINE_MAX],
@@ -587,7 +609,8 @@ impl Device {
             commission: None,
             commission_at: now_ms,
             commission_outcome: None,
-            step: Step::Model,
+            profile,
+            step: Self::first(profile.startup),
             identity_at: now_ms,
             reported: None,
             pending_report: None,
@@ -858,6 +881,13 @@ impl Device {
         if let Some(n) = self.send_owed(now_ms, view, out) {
             return n;
         }
+        if matches!(self.step, Step::Echo) && now_ms >= self.identity_at {
+            let Some(n) = write_line(out, |w| w.str("echo off")) else {
+                return 0;
+            };
+            self.arm_ack(now_ms, Ack::Echo);
+            return n;
+        }
         if let Some(n) = self.send_model(now_ms, out) {
             return n;
         }
@@ -931,7 +961,7 @@ impl Device {
             self.disarm();
             // Announce again, as after a restart: the host takes a new `model` line for one
             // and probes 91:1 again, so the extension re-arms once it answers.
-            self.step = Step::Model;
+            self.step = Self::first(self.profile.startup);
             self.announce = Announce::Full;
             self.identity_at = now_ms;
         }
@@ -1179,13 +1209,23 @@ impl Device {
                     self.note_exchange();
                 }
             }
-            Ack::Model | Ack::BleConfig | Ack::Version => {
+            Ack::Echo | Ack::Model | Ack::BleConfig | Ack::Version => {
                 if good {
                     // Each identity line advances only on its own `ok`.
-                    self.step = match kind {
-                        _ if self.announce == Announce::One => Step::Ready,
-                        Ack::Model => Step::BleConfig,
-                        Ack::BleConfig if self.version.is_some() => Step::Version,
+                    self.step = match (self.announce, kind, self.profile.startup) {
+                        (Announce::One, _, _) => Step::Ready,
+                        (_, Ack::Echo, _) => Step::Model,
+                        (_, Ack::Model, Startup::Legacy(_)) => Step::BleConfig,
+                        (_, Ack::Model, _) | (_, Ack::BleConfig, Startup::Legacy(_))
+                            if self.version.is_some() =>
+                        {
+                            Step::Version
+                        }
+                        (
+                            _,
+                            Ack::Model | Ack::Version,
+                            Startup::VersionFirst { ble: Some(_), .. },
+                        ) => Step::BleConfig,
                         _ => Step::Ready,
                     };
                     if matches!(self.step, Step::Ready) {
@@ -1292,7 +1332,7 @@ impl Device {
             writer.str("result").ok()?;
         }
         match self.owe {
-            Owe::Get { n, id } => write_get(&mut writer, n, &id, view).ok()?,
+            Owe::Get { n, id } => write_get(&mut writer, n, &id, view, self.profile).ok()?,
             Owe::Set { n, prop, code, .. } => write_set(&mut writer, n, &prop, &code).ok()?,
             Owe::Action {
                 siid, aiid, code, ..
@@ -1351,7 +1391,7 @@ impl Device {
         }
         let n = write_line(out, |w| {
             w.str("model ")?;
-            w.str(MODEL)
+            w.str(self.profile.model)
         })?;
         self.arm_ack(now_ms, Ack::Model);
         Some(n)
@@ -1366,7 +1406,10 @@ impl Device {
         let version = self.version;
         let n = write_line(out, |w| {
             w.str("ble_config set ")?;
-            w.u16(BLE_PRODUCT)?;
+            w.u16(match self.profile.startup {
+                Startup::Legacy(id) | Startup::VersionFirst { ble: Some(id), .. } => id,
+                _ => return Err(()),
+            })?;
             if let Some(digits) = version {
                 w.sp()?;
                 w.digits(digits)?;
@@ -1413,7 +1456,7 @@ impl Device {
         }
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
-            if !write_report(w, view)? {
+            if !write_report(w, view, self.profile)? {
                 return Err(());
             }
             Ok(())
@@ -1545,12 +1588,13 @@ fn write_get(
     n: u8,
     id: &[(u16, u16); BATCH],
     view: &View,
+    profile: &Profile,
 ) -> Result<(), ()> {
     let mut index = 0usize;
     while index < usize::from(n) {
         let (siid, piid) = *id.get(index).ok_or(())?;
         let mark = writer.len();
-        let written = write_get_one(writer, siid, piid, view);
+        let written = write_get_one(writer, siid, piid, view, profile);
         // One byte stays free for the CR. Entries that do not fit are left out; the ESP32
         // keeps its own pending status (-4004) for them, as with the stock 300-byte buffer.
         if written.is_err() || writer.room() == 0 {
@@ -1562,13 +1606,19 @@ fn write_get(
     Ok(())
 }
 
-fn write_get_one(writer: &mut Writer<'_>, siid: u16, piid: u16, view: &View) -> Result<(), ()> {
+fn write_get_one(
+    writer: &mut Writer<'_>,
+    siid: u16,
+    piid: u16,
+    view: &View,
+    profile: &Profile,
+) -> Result<(), ()> {
     writer.sp()?;
     writer.u16(siid)?;
     writer.sp()?;
     writer.u16(piid)?;
     writer.sp()?;
-    match lookup(siid, piid, view) {
+    match lookup(siid, piid, view, profile) {
         Ok(spell) => {
             writer.i32(code::OK)?;
             writer.sp()?;
@@ -1599,32 +1649,10 @@ fn write_set(
     Ok(())
 }
 
-fn write_report(writer: &mut Writer<'_>, view: &View) -> Result<bool, ()> {
-    const FIELDS: [(u16, u16); 20] = [
-        (2, 2),
-        (2, 5),
-        (2, 4),
-        (10, 10),
-        (3, 6),
-        (3, 7),
-        (3, 8),
-        (2, 1),
-        (4, 3),
-        (4, 5),
-        (7, 1),
-        (6, 1),
-        (5, 1),
-        (12, 1),
-        (13, 1),
-        (13, 6),
-        (14, 1),
-        (15, 9),
-        (15, 10),
-        (15, 12),
-    ];
+fn write_report(writer: &mut Writer<'_>, view: &View, profile: &Profile) -> Result<bool, ()> {
     let mut any = false;
-    for (siid, piid) in FIELDS {
-        if let Some(spell) = known(siid, piid, view) {
+    let mut push = |(siid, piid)| -> Result<(), ()> {
+        if let Ok(spell) = lookup(siid, piid, view, profile) {
             writer.sp()?;
             writer.u16(siid)?;
             writer.sp()?;
@@ -1633,6 +1661,15 @@ fn write_report(writer: &mut Writer<'_>, view: &View) -> Result<bool, ()> {
             write_value(writer, spell)?;
             any = true;
         }
+        Ok(())
+    };
+    match profile.properties {
+        Properties::V17 => mb3::FIELDS.into_iter().try_for_each(&mut push)?,
+        Properties::Mapped(base, extra) => base
+            .iter()
+            .chain(extra)
+            .map(|(key, _)| *key)
+            .try_for_each(&mut push)?,
     }
     Ok(any)
 }
@@ -1725,20 +1762,15 @@ fn hex_list(writer: &mut Writer<'_>, bytes: impl Iterator<Item = u8>) -> Result<
     writer.byte(b'"')
 }
 
-fn known(siid: u16, piid: u16, view: &View) -> Option<Spell> {
-    lookup(siid, piid, view).ok()
-}
-
-/// The value of a property this device lists, [`code::FAILED`] when it has none now, or
-/// [`code::NOT_FOUND`] for a property it does not list.
-fn lookup(siid: u16, piid: u16, view: &View) -> Result<Spell, i32> {
-    if !listed(siid, piid) {
-        return Err(code::NOT_FOUND);
+/// Service 91 is shared. Only a v17 product can access the EEPROM-backed namespace.
+fn lookup(siid: u16, piid: u16, view: &View, profile: &Profile) -> Result<Spell, i32> {
+    if siid == EXT_SIID && ext16_listed(piid) {
+        return ext16_value(siid, piid, &view.ext16).ok_or(code::FAILED);
     }
-    value_of(siid, piid, view)
-        .or_else(|| ext_value(siid, piid, &view.ext))
-        .or_else(|| ext16_value(siid, piid, &view.ext16))
-        .ok_or(code::FAILED)
+    match profile.properties {
+        Properties::V17 => mb3::lookup(siid, piid, view),
+        Properties::Mapped(..) => profile.read((siid, piid), view),
+    }
 }
 
 /// A counter as MIIO carries it: the stock grammar's integers stop at `i32::MAX`, so a larger
@@ -1790,133 +1822,4 @@ pub const fn ext16_listed(piid: u16) -> bool {
 #[must_use]
 pub const fn ext16_writable(piid: u16) -> bool {
     matches!(piid, 20 | 21 | 31..=33)
-}
-
-/// The v17 property list (GET cache keys of `0x08010168` and `0x08010470`).
-const fn listed(siid: u16, piid: u16) -> bool {
-    matches!(
-        (siid, piid),
-        (2, 1 | 2 | 4 | 5)
-            | (3, 6..=8)
-            | (4, 3 | 5)
-            | (5 | 7 | 12, 1)
-            | (6, 1 | 6)
-            | (9, 1 | 2)
-            | (10, 1..=10)
-            | (13, 1..=9)
-            | (14, 1..=5)
-            | (15, 1..=6 | 8..=12)
-    ) || (siid == EXT_SIID && ext16_listed(piid))
-}
-
-/// Values from [`Ext`], in the v17 formats.
-fn ext_value(siid: u16, piid: u16, ext: &Ext) -> Option<Spell> {
-    match (siid, piid) {
-        (9, 1) => ext.filter_max_h.and_then(big),
-        (9, 2) => ext.filter_use_h.and_then(big),
-        (10, 1..=7) => {
-            let speeds = ext.speeds?;
-            speeds
-                .get(usize::from(piid).checked_sub(1)?)
-                .copied()
-                .and_then(big)
-        }
-        (12, 1) => ext.use_time_s.and_then(big),
-        (13, 1) => ext.purify_volume.and_then(big),
-        (13, 2) => {
-            let samples = ext.aqi_samples?;
-            big(ext.aqi_sum?.checked_div(samples).unwrap_or(0))
-        }
-        (13, 3) => ext.aqi_samples.and_then(big),
-        (13, 4) => ext.aqi_bands.map(Spell::Bands),
-        (13, 5) => Some(Spell::Word(if ext.aqi_level.is_some() {
-            "ready"
-        } else {
-            "waiting"
-        })),
-        (13, 6) => ext
-            .aqi_bands
-            .map(|[_, good, ..]| good)
-            .filter(|good| (36..=114).contains(good))
-            .map(Spell::Num),
-        (13, 7) => Some(Spell::Num(u16::from(ext.aqi_level.is_none()))),
-        (13, 8) => Some(Spell::Num(u16::from(ext.aqi_level.unwrap_or(0)))),
-        (13, 9) => Some(Spell::Int(ext.aqi_heartbeat)),
-        (14, 1) => ext.tag_uid.map(Spell::Uid),
-        (14, 2..=5) => {
-            let Some(pages) = ext.tag_pages else {
-                // v17 starts these at "0:0:0:0" until a tag is read.
-                return Some(Spell::Page([0; 4]));
-            };
-            let start = usize::from(piid.checked_sub(2)?).checked_mul(4)?;
-            let page: [u8; 4] = pages.get(start..start.checked_add(4)?)?.try_into().ok()?;
-            Some(Spell::Page(page))
-        }
-        (15, 1) => ext.app_extra.map(Spell::Int),
-        (15, 2 | 11) => ext.country.map(Spell::Int),
-        (15, 3) => Some(Spell::Int(ext.channel)),
-        (15, 4) => ext.cola.map(Spell::Cola),
-        (15, 6) => Some(Spell::Num(u16::from(ext.reboot_cause))),
-        (15, 8) => ext.hw_version.map(Spell::Int),
-        (15, 9) => ext.i2c_errors.and_then(big),
-        // Out-of-range words (an erased EEPROM) are no value: the host refuses them.
-        (15, 12) => ext
-            .temp_unit
-            .filter(|unit| (0..=1).contains(unit))
-            .map(Spell::Int),
-        _ => None,
-    }
-}
-
-fn value_of(siid: u16, piid: u16, view: &View) -> Option<Spell> {
-    match (siid, piid) {
-        // Display on: anything but brightness 2 (off).
-        (6, 6) if view.brightness <= 2 => Some(Spell::Bool(view.brightness != 2)),
-        // The hosts take 0–3000 rpm; a reading beyond it (a tach glitch) is no value.
-        (10, 8) => view.motor_rpm.filter(|rpm| *rpm <= 3000).map(Spell::Num),
-        (10, 9) => view
-            .motor_set_rpm
-            .filter(|rpm| *rpm <= 3000)
-            .map(Spell::Num),
-        (15, 5) => Some(Spell::Bool(view.door_open)),
-        (2, 2) => Some(Spell::Bool(view.power)),
-        (2, 5) if view.mode <= 3 => Some(Spell::Num(u16::from(view.mode))),
-        // 15:10, the manual level, is the same number.
-        (2, 4) | (15, 10) if (1..=3).contains(&view.preset) => {
-            Some(Spell::Num(u16::from(view.preset)))
-        }
-        // v17 says 15 for a favorite speed that is not in the list; the hosts take 0–14 only and
-        // refuse the whole report, so the controller's level stands in for it.
-        (10, 10) => match view.ext.favorite_index {
-            Some(index) if index <= 14 => Some(Spell::Num(u16::from(index))),
-            _ if view.favorite <= 14 => Some(Spell::Num(u16::from(view.favorite))),
-            _ => None,
-        },
-        // Stock reports 0–600; a higher reading goes out as 600, with success. An extended host
-        // takes the sensor's whole range.
-        (3, 6) => view
-            .pm25
-            .map(|value| Spell::Num(value.min(if view.pm25_wide { 1000 } else { 600 }))),
-        (3, 7) => view
-            .humidity
-            .filter(|value| *value <= 100)
-            .map(|value| Spell::Num(u16::from(value))),
-        (3, 8) => view
-            .temp_deci
-            .filter(|value| (-400..=1250).contains(value))
-            .map(Spell::Deci),
-        (2, 1) if view.fault <= 5 => Some(Spell::Num(u16::from(view.fault))),
-        (4, 3) => view
-            .filter_life
-            .filter(|value| *value <= 100)
-            .map(|value| Spell::Num(u16::from(value))),
-        (4, 5) => view
-            .filter_hours
-            .filter(|value| *value <= 10_000)
-            .map(Spell::Num),
-        (7, 1) => Some(Spell::Bool(view.child_lock)),
-        (6, 1) if view.brightness <= 2 => Some(Spell::Num(u16::from(view.brightness))),
-        (5, 1) => Some(Spell::Bool(view.buzzer)),
-        _ => None,
-    }
 }

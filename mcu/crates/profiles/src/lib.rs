@@ -90,3 +90,4 @@ pub static ZA1: SpeedProfile = SpeedProfile {
     hysteresis: 0,
     hold_ms: 0,
 };
+pub mod wire;

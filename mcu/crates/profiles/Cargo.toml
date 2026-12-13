@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 purifier-core.workspace = true
+miio-device.workspace = true
 
 [lints]
 workspace = true

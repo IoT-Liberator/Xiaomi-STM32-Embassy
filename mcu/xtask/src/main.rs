@@ -262,6 +262,7 @@ fn main() -> Result<()> {
                     "miio-device",
                     "-p",
                     "purifier-core",
+                    "purifier-profiles",
                     "-p",
                     "link-service",
                     "purifier-runtime",
