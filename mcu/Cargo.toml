@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/purifier-runtime", "boards/pin-probe", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask", "crates/profiles"]
-default-members = ["crates/purifier-runtime", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "xtask", "crates/profiles"]
+members = ["crates/purifier-runtime", "boards/pin-probe", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask", "crates/profiles", "crates/pairing-qr"]
+default-members = ["crates/purifier-runtime", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "xtask", "crates/profiles", "crates/pairing-qr"]
 
 [workspace.package]
 version = "0.1.0"
@@ -39,6 +39,7 @@ drv-ee24 = { path = "crates/drivers/ee24" }
 drv-pms = { path = "crates/drivers/pms" }
 drv-ssd1327 = { path = "crates/drivers/ssd1327" }
 ui-3h = { path = "crates/ui-3h" }
+pairing-qr = { path = "crates/pairing-qr" }
 # MIT; no heap, no unsafe. QR codes of the pairing screen.
 qrcodegen-no-heap = "=1.8.1"
 eeprom-3h = { path = "crates/eeprom-3h" }

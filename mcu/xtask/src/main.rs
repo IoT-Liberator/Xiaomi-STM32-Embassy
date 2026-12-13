@@ -257,6 +257,8 @@ fn main() -> Result<()> {
                     "-p",
                     "ui-3h",
                     "-p",
+                    "pairing-qr",
+                    "-p",
                     "miio-device",
                     "-p",
                     "purifier-core",

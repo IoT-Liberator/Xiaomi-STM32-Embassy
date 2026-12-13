@@ -1034,6 +1034,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
+name = "pairing-qr"
+version = "0.1.0"
+dependencies = [
+ "qrcodegen-no-heap",
+]
+
+[[package]]
 name = "pin-probe"
 version = "0.1.0"
 dependencies = [
@@ -1475,8 +1482,8 @@ name = "ui-3h"
 version = "0.1.0"
 dependencies = [
  "drv-ssd1327",
+ "pairing-qr",
  "proptest",
- "qrcodegen-no-heap",
 ]
 
 [[package]]

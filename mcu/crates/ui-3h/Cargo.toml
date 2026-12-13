@@ -9,7 +9,7 @@ description = "OLED screens of the 3H: fonts, shapes, QR and the layer stack, dr
 
 [dependencies]
 drv-ssd1327.workspace = true
-qrcodegen-no-heap.workspace = true
+pairing-qr.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

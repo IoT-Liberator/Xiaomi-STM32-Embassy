@@ -4,6 +4,15 @@
 //! A payload that does not fit version 1 at level L moves to version 2 at level M and 2 px per
 //! module; anything longer is refused, never cut.
 
+#![no_std]
+#![forbid(unsafe_code)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
 use qrcodegen_no_heap::{QrCode, QrCodeEcc, Version};
 
 /// Largest version drawn.
@@ -91,5 +100,24 @@ impl Qr {
                 .rows
                 .get(usize::from(y))
                 .is_some_and(|row| row & (1 << x) != 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn v1_fallback_and_capacity_use_the_same_encoder() {
+        let v1 = Qr::encode("TEST").unwrap_or_else(|_| Qr::blank());
+        assert_eq!((v1.side(), v1.scale()), (21, 3));
+        let v2 = Qr::encode("ABCDEFGHIJKLMNOPQRSTUVWXYZ").unwrap_or_else(|_| Qr::blank());
+        assert_eq!((v2.side(), v2.scale()), (25, 2));
+        assert_eq!(
+            Qr::encode("abcdefghijklmnopqrstuvwxyz0123456789"),
+            Err(TooLarge)
+        );
+        assert!(!v2.dark(v2.side(), 0));
+        assert!(!Qr::blank().dark(0, 0));
     }
 }

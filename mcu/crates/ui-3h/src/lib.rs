@@ -23,7 +23,7 @@ pub mod assets;
 pub mod fmt;
 pub mod gfx;
 pub mod input;
-pub mod qr;
+pub use pairing_qr as qr;
 pub mod ring;
 pub mod screens;
 pub mod ui;
