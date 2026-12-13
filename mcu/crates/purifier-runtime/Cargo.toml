@@ -13,11 +13,13 @@ mutant-nv-demand-early = []
 mutant-link-loss-stops-fan = []
 
 [dependencies]
+purifier-sensors.workspace = true
 link-service.workspace = true
 purifier-core.workspace = true
 embassy-futures.workspace = true
 
 [dev-dependencies]
+purifier-profiles.workspace = true
 board-3h.workspace = true
 
 [lints]

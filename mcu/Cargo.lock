@@ -1152,6 +1152,8 @@ dependencies = [
  "embassy-futures",
  "link-service",
  "purifier-core",
+ "purifier-profiles",
+ "purifier-sensors",
 ]
 
 [[package]]

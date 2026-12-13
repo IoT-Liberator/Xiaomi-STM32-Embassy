@@ -81,3 +81,35 @@ fn update_wins_over_a_running_request() {
     assert!(link.update_hold());
     assert_eq!(cycle.step(ready(4), &mut ctl, &mut link).hz, 0);
 }
+
+#[test]
+fn nominal_cycle_preserves_elite_rpm_and_expires_the_coarse_index_independently() {
+    use purifier_core::{Mode, profile::Rpm};
+    use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
+    use purifier_sensors::pm::CoarseIndex;
+    for (product, sleep) in [(&MEB1, 470), (&MB5, 450), (&VB4, 490), (&ZA1, 420)] {
+        let mut initial = board_3h::boot_settings();
+        initial.mode = Mode::Sleep;
+        let (link, mut ctl) = Front::for_product(Identity::default(), 0, initial, product).unwrap();
+        let mut cycle =
+            purifier_runtime::NominalCycle::new(board_3h::PM_STALE_MS, board_3h::TH_STALE_MS);
+        assert!(
+            cycle
+                .step(Inputs::default(), None, &mut ctl, &link)
+                .rpm
+                .is_none()
+        );
+        let index = CoarseIndex::from_raw(40);
+        let request = cycle.step(ready(10), Some((10, index)), &mut ctl, &link);
+        assert_eq!(request.rpm.map(Rpm::get), Some(sleep));
+        let mut pulse = ready(100);
+        pulse.supervisor.seen.door_open = true;
+        pulse.pm = Some((100, 25));
+        assert!(cycle.step(pulse, None, &mut ctl, &link).rpm.is_none());
+        assert_eq!(cycle.deadline(Instant::from_millis(100), 9999), 5000);
+        let out = cycle.step(ready(5010), None, &mut ctl, &link);
+        assert_eq!(out.air.coarse, None);
+        assert_eq!(out.air.pm25, Some(25));
+        assert_eq!(out.rpm.map(Rpm::get), Some(sleep));
+    }
+}

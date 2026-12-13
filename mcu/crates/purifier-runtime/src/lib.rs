@@ -77,10 +77,7 @@ pub struct Cycle {
     motor: Option<MotorParams>,
     rpm_per_hz: NonZeroU16,
     motor_override: Option<(u16, u16)>,
-    tracker: Pm25Tracker,
-    th_tracker: Fresh<(i16, u16)>,
-    last: Option<u16>,
-    th_last: Option<(i16, u16)>,
+    sensors: Sensors,
     curve_layer: layer::Layer,
     pm_mean: Pm25Mean,
     mean_next_ms: u64,
@@ -99,10 +96,7 @@ impl Cycle {
             motor,
             rpm_per_hz,
             motor_override: None,
-            tracker: Pm25Tracker::new(pm_stale_ms),
-            th_tracker: Fresh::new(th_stale_ms),
-            last: None,
-            th_last: None,
+            sensors: Sensors::new(pm_stale_ms, th_stale_ms),
             curve_layer: layer::Layer::new(),
             pm_mean: Pm25Mean::new(),
             mean_next_ms: now_ms.saturating_add(mean::TICK_MS),
@@ -113,17 +107,10 @@ impl Cycle {
     /// Earliest protocol, curve, mean or expiry deadline.
     #[must_use]
     pub fn deadline(&self, now: Instant, link_deadline_ms: u64) -> u64 {
-        let stale = self.tracker.next_change(now).map(|t| t.as_millis());
-        let th_stale = self.th_tracker.next_change(now).map(|t| t.as_millis());
-        let stale = match (stale, th_stale) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
-        let deadline = match stale {
-            Some(at) => link_deadline_ms.min(at),
-            None => link_deadline_ms,
-        }
-        .min(self.mean_next_ms);
+        let deadline = self
+            .sensors
+            .deadline(now, link_deadline_ms)
+            .min(self.mean_next_ms);
         self.curve_layer
             .next_tick_ms()
             .map_or(deadline, |at| deadline.min(at))
@@ -135,28 +122,17 @@ impl Cycle {
             now_ms,
             nv_handed_over,
             supervisor,
-            pm: reading,
-            climate,
+            ..
         } = input;
-        if let Some((at_ms, value)) = reading {
-            self.tracker.update(Instant::from_millis(at_ms), value);
+        let Readings {
+            pm,
+            th,
+            pm_fault,
+            th_fault,
+        } = self.sensors.update(input);
+        if let Some((at_ms, value)) = input.pm {
             self.pm_mean.reading(at_ms, value);
-            self.last = Some(value);
         }
-        if let Some((at_ms, value)) = climate {
-            self.th_tracker.update(Instant::from_millis(at_ms), value);
-            self.th_last = Some(value);
-        }
-        let th = if cfg!(feature = "mutant-th-stale-ignored") {
-            self.th_last
-        } else {
-            self.th_tracker.current(Instant::from_millis(now_ms))
-        };
-        let pm = if cfg!(feature = "mutant-pm-stale-ignored") {
-            self.last
-        } else {
-            self.tracker.current(Instant::from_millis(now_ms))
-        };
 
         // One mean entry per second; a long gap starts the schedule again from now.
         if now_ms.saturating_sub(self.mean_next_ms) > 10 * mean::TICK_MS {
@@ -173,12 +149,7 @@ impl Cycle {
         let step = self.curve_layer.step(&layer::Inputs {
             now_ms,
             // Row 1, including a condition that came and went since the previous pass.
-            inhibit: supervisor.now.latched
-                || supervisor.now.door_open
-                || supervisor.now.stall_backoff
-                || supervisor.seen.latched
-                || supervisor.seen.door_open
-                || supervisor.seen.stall_backoff,
+            inhibit: supervisor.inhibits(),
             off: ctl.take_power_dip(),
             update_hold: link.update_hold(),
             set,
@@ -247,8 +218,175 @@ impl Cycle {
             curve_out,
             led,
             duty,
+            pm_fault,
+            th_fault,
+        }
+    }
+}
+
+impl Supervisor {
+    fn inhibits(self) -> bool {
+        self.now.latched
+            || self.now.door_open
+            || self.now.stall_backoff
+            || self.seen.latched
+            || self.seen.door_open
+            || self.seen.stall_backoff
+    }
+}
+
+struct Sensors {
+    tracker: Pm25Tracker,
+    th_tracker: Fresh<(i16, u16)>,
+    last: Option<u16>,
+    th_last: Option<(i16, u16)>,
+}
+
+struct Readings {
+    pm: Option<u16>,
+    th: Option<(i16, u16)>,
+    pm_fault: bool,
+    th_fault: bool,
+}
+
+impl Sensors {
+    fn new(pm_stale_ms: NonZeroU32, th_stale_ms: NonZeroU32) -> Self {
+        Self {
+            tracker: Pm25Tracker::new(pm_stale_ms),
+            th_tracker: Fresh::new(th_stale_ms),
+            last: None,
+            th_last: None,
+        }
+    }
+
+    fn deadline(&self, now: Instant, link_deadline_ms: u64) -> u64 {
+        let stale = self.tracker.next_change(now).map(|t| t.as_millis());
+        let th_stale = self.th_tracker.next_change(now).map(|t| t.as_millis());
+        let stale = match (stale, th_stale) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        match stale {
+            Some(at) => link_deadline_ms.min(at),
+            None => link_deadline_ms,
+        }
+    }
+
+    fn update(&mut self, input: Inputs) -> Readings {
+        let Inputs {
+            now_ms,
+            pm: reading,
+            climate,
+            ..
+        } = input;
+        if let Some((at_ms, value)) = reading {
+            self.tracker.update(Instant::from_millis(at_ms), value);
+            self.last = Some(value);
+        }
+        if let Some((at_ms, value)) = climate {
+            self.th_tracker.update(Instant::from_millis(at_ms), value);
+            self.th_last = Some(value);
+        }
+        let th = if cfg!(feature = "mutant-th-stale-ignored") {
+            self.th_last
+        } else {
+            self.th_tracker.current(Instant::from_millis(now_ms))
+        };
+        let pm = if cfg!(feature = "mutant-pm-stale-ignored") {
+            self.last
+        } else {
+            self.tracker.current(Instant::from_millis(now_ms))
+        };
+
+        Readings {
+            pm,
+            th,
             pm_fault: self.tracker.silent(Instant::from_millis(now_ms)),
             th_fault: self.th_tracker.silent(Instant::from_millis(now_ms)),
+        }
+    }
+}
+
+use purifier_core::profile::{AirSample, Rpm};
+use purifier_sensors::pm::CoarseIndex;
+
+/// Thread-mode state for nominal RPM products. The board converts only after
+/// independent motor supervision. No integer Hz conversion or v17 overrides.
+pub struct NominalCycle {
+    sensors: Sensors,
+    coarse: Fresh<CoarseIndex>,
+}
+
+/// Fresh measurements and a request in the same units as the product table.
+pub struct NominalEffects {
+    /// None means stop.
+    pub rpm: Option<Rpm>,
+    /// Independent observations used by Auto.
+    pub air: AirSample,
+    /// Temperature in tenths of a degree and relative humidity in permille.
+    pub th: Option<(i16, u16)>,
+    /// PM silence timeout.
+    pub pm_fault: bool,
+    /// Climate silence timeout.
+    pub th_fault: bool,
+}
+
+impl NominalCycle {
+    /// Both particulate channels use the particulate sensor's expiry interval.
+    #[must_use]
+    pub fn new(pm_stale_ms: NonZeroU32, th_stale_ms: NonZeroU32) -> Self {
+        Self {
+            sensors: Sensors::new(pm_stale_ms, th_stale_ms),
+            coarse: Fresh::new(pm_stale_ms),
+        }
+    }
+
+    /// Earliest protocol or measurement transition.
+    #[must_use]
+    pub fn deadline(&self, now: Instant, link_deadline_ms: u64) -> u64 {
+        let at = self.sensors.deadline(now, link_deadline_ms);
+        self.coarse
+            .next_change(now)
+            .map_or(at, |t| at.min(t.as_millis()))
+    }
+
+    /// Use the same mailbox and interlock contract as the legacy clock cycle.
+    pub fn step(
+        &mut self,
+        input: Inputs,
+        coarse: Option<(u64, CoarseIndex)>,
+        ctl: &mut Controller,
+        link: &Front,
+    ) -> NominalEffects {
+        let Readings {
+            pm,
+            th,
+            pm_fault,
+            th_fault,
+        } = self.sensors.update(input);
+        if let Some((at, value)) = coarse {
+            self.coarse.update(Instant::from_millis(at), value);
+        }
+        let air = AirSample {
+            pm25: pm,
+            coarse: self
+                .coarse
+                .current(Instant::from_millis(input.now_ms))
+                .map(|v| u16::from(v.get())),
+        };
+        let off = ctl.take_power_dip();
+        let rpm =
+            if off || input.supervisor.inhibits() || !input.nv_handed_over || link.update_hold() {
+                None
+            } else {
+                ctl.demand_rpm(input.now_ms, air)
+            };
+        NominalEffects {
+            rpm,
+            air,
+            th,
+            pm_fault,
+            th_fault,
         }
     }
 }
