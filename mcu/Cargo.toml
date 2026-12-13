@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask"]
+members = ["boards/pin-probe", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask"]
 default-members = ["crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "xtask"]
 
 [workspace.package]
@@ -11,8 +11,8 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-# TIM2 supplies Embassy time; TIM5 CH2 drives the fan clock.
-embassy-stm32 = { version = "=0.6.0", features = ["stm32f412re", "time-driver-tim2", "exti", "defmt", "unstable-pac"] }
+# Each ARM build selects its chip and time driver in its own package graph.
+embassy-stm32 = { version = "=0.6.0", features = ["exti", "defmt", "unstable-pac"] }
 embassy-executor = { version = "=0.10.0", features = ["platform-cortex-m", "executor-thread", "executor-interrupt", "defmt"] }
 embassy-time = { version = "=0.5.1", features = ["defmt", "defmt-timestamp-uptime"] }
 embassy-sync = { version = "=0.8.0", features = ["defmt"] }
@@ -24,7 +24,7 @@ critical-section = "=1.2.0"
 cortex-m = "=0.7.10"
 cortex-m-rt = "=0.7.7"
 # Same PAC embassy-stm32 0.6.0 resolves to; used directly only for the F412 interrupt table in boot-3h.
-stm32-metapac = { version = "=21.0.0", features = ["stm32f412re", "rt"] }
+stm32-metapac = { version = "=21.0.0", features = ["rt"] }
 anyhow = "=1.0.104"
 clap = { version = "=4.6.7", features = ["derive"] }
 # Read-only ELF parsing: no compression features (keeps ruzstd/flate2 out of the tree).
