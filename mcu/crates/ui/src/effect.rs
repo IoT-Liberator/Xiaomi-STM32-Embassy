@@ -34,3 +34,15 @@ pub enum Effect {
     /// A short touch while the child lock is on (MIIO event 8:1, child-lock trigger).
     LockedTouch,
 }
+
+/// A debounced key transition. A key is a board's logical role, independent
+/// of the sampling method, pin polarity and identifier used for diagnostics.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Edge<K> {
+    /// Time of the qualified transition in milliseconds since boot.
+    pub at_ms: u64,
+    /// Product-specific key role.
+    pub key: K,
+    /// True on press, false on release.
+    pub down: bool,
+}

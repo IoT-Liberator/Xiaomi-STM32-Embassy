@@ -72,6 +72,7 @@ embedded-hal = "=1.0.0"
 link-service.workspace = true
 purifier-runtime.workspace = true
 ui-3h.workspace = true
+panel-service.workspace = true
 embedded-io-async = "=0.7.0"
 embassy-futures.workspace = true
 embassy-sync.workspace = true

@@ -101,6 +101,7 @@ dependencies = [
  "embedded-hal-async",
  "embedded-io-async 0.7.0",
  "link-service",
+ "panel-service",
  "purifier-core",
  "purifier-runtime",
  "purifier-sensors",
@@ -1072,6 +1073,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "panel-service"
+version = "0.1.0"
+dependencies = [
+ "display-core",
+ "embassy-futures",
+ "purifier-core",
+ "purifier-ui",
+]
+
+[[package]]
 name = "pin-probe"
 version = "0.1.0"
 dependencies = [
@@ -1539,6 +1550,8 @@ name = "ui-3h"
 version = "0.1.0"
 dependencies = [
  "drv-ssd1327",
+ "embassy-futures",
+ "panel-service",
  "proptest",
  "purifier-ui",
 ]

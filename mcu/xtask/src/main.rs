@@ -269,6 +269,8 @@ fn main() -> Result<()> {
                     "-p",
                     "purifier-ui",
                     "-p",
+                    "panel-service",
+                    "-p",
                     "pairing-qr",
                     "-p",
                     "miio-device",

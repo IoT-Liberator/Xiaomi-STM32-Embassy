@@ -9,15 +9,16 @@
 //! A transfer error sets the panel up again after a pause, so a missing or failing panel (the
 //! bench board may have none) cannot hold the task in a tight loop.
 use core::cell::RefCell;
-use drv_ssd1327::{Brightness, Framebuffer, Interface, Ssd1327};
+use drv_ssd1327::{Interface, Ssd1327};
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use link_service::QrRequest;
-use ui_3h::input::{Effect, Effects, Key, Panel};
-use ui_3h::{Note, Overlay, Status, Ui};
+use panel_service::Screen;
+use ui_3h::input::{Effect, Key, Panel};
+use ui_3h::{Edge, Note, Overlay, Status, Ui};
 
 /// Pause before a new set-up after a transfer error, in milliseconds.
 const RETRY_MS: u64 = 1_000;
@@ -41,13 +42,13 @@ static SHARED: Mutex<CriticalSectionRawMutex, RefCell<Shared>> = Mutex::new(RefC
 }));
 static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Debounced key edges: time in milliseconds since boot, key, pressed.
-static KEY_EDGES: Channel<CriticalSectionRawMutex, (u64, Key, bool), 8> = Channel::new();
+static KEY_EDGES: Channel<CriticalSectionRawMutex, Edge<Key>, 8> = Channel::new();
 /// What the gestures ask of the control task.
 pub static PANEL_EFFECTS: Channel<CriticalSectionRawMutex, Effect, 8> = Channel::new();
 
 /// A debounced key edge from the button or touch task.
-pub fn key(key: Key, down: bool, at_ms: u64) {
-    if KEY_EDGES.try_send((at_ms, key, down)).is_err() {
+pub fn key(edge: Edge<Key>) {
+    if KEY_EDGES.try_send(edge).is_err() {
         defmt::warn!("panel: key edge dropped");
     }
 }
@@ -123,13 +124,6 @@ async fn reset(bus: &mut Bus) {
     Timer::after(Duration::from_millis(board_3h::OLED_RESET_WAIT_MS)).await;
 }
 
-/// FNV-1a of the frame, to skip sending an unchanged one.
-fn hash(frame: &Framebuffer) -> u32 {
-    frame.bytes().iter().fold(0x811c_9dc5, |h, &b| {
-        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
-    })
-}
-
 /// Apply what the other tasks handed over; returns the status to draw.
 fn take_shared(ui: &mut Ui, now: u64) -> Option<Status> {
     let (status, qr, identify, input, note) = SHARED.lock(|s| {
@@ -171,26 +165,15 @@ fn take_shared(ui: &mut Ui, now: u64) -> Option<Status> {
 
 /// Feed the gesture engine the key edges that arrived, then its timers; hand the effects to
 /// the control task.
-fn run_panel(
-    input: &mut Panel,
-    ui: &mut Ui,
-    status: &Status,
-    first: Option<(u64, Key, bool)>,
-    now: u64,
-) {
-    let send = |effects: Effects| {
-        for e in effects.iter() {
-            if PANEL_EFFECTS.try_send(e).is_err() {
-                defmt::warn!("panel: effect dropped");
-            }
+fn run_panel(input: &mut Panel, ui: &mut Ui, status: &Status, first: Option<Edge<Key>>, now: u64) {
+    let edges = first
+        .into_iter()
+        .chain(core::iter::from_fn(|| KEY_EDGES.try_receive().ok()));
+    input.dispatch(ui, status, edges, now, |effect| {
+        if PANEL_EFFECTS.try_send(effect).is_err() {
+            defmt::warn!("panel: effect dropped");
         }
-    };
-    let mut edge = first.or_else(|| KEY_EDGES.try_receive().ok());
-    while let Some((at, key, down)) = edge {
-        send(input.key(key, down, at, status, ui));
-        edge = KEY_EDGES.try_receive().ok();
-    }
-    send(input.tick(now, status, ui));
+    });
 }
 
 #[embassy_executor::task]
@@ -198,55 +181,29 @@ pub async fn oled_task(bus: board_3h::OledBus) {
     let mut bus = Bus(bus);
     reset(&mut bus).await;
     let mut panel = Ssd1327::new(bus);
-    let mut ui = Ui::new();
+    let mut screen = Screen::new(Ui::new());
     let mut input = Panel::new();
-    let mut frame = Framebuffer::new();
-    ui.boot(Instant::now().as_millis());
-    let mut ready = false;
-    let mut retry_at = 0u64;
-    // Hash of the frame on the panel; `None` forces the next frame out.
-    let mut sent: Option<u32> = None;
+    let now = || Instant::now().as_millis();
+    screen.ui.boot(now());
     let mut errors = 0u32;
     let mut edge = None;
     loop {
-        let now = Instant::now().as_millis();
-        let status = take_shared(&mut ui, now);
-        // Keys work without a panel (the bench board may have none).
-        if let Some(status) = status.as_ref() {
-            run_panel(&mut input, &mut ui, status, edge.take(), now);
-        }
-        if !ready && now >= retry_at {
-            ready = panel.init().await.is_ok();
-            sent = None;
-            if !ready {
-                errors = errors.saturating_add(1);
-                if errors.is_power_of_two() {
-                    defmt::warn!("oled: SPI2 errors: {}", errors);
-                }
-                retry_at = now.saturating_add(RETRY_MS);
-            }
-        }
-        if ready && let Some(status) = status {
-            let brightness = ui.render(now, &status, &mut frame).brightness;
-            let h = hash(&frame);
-            let result = if brightness == Brightness::Off {
-                // Dark: switch off; the frame goes out when the panel comes back.
-                sent = None;
-                panel.set_brightness(Brightness::Off).await
-            } else if sent == Some(h) {
-                panel.set_brightness(brightness).await
-            } else {
-                match panel.flush(&frame).await {
-                    Ok(()) => {
-                        sent = Some(h);
-                        panel.set_brightness(brightness).await
-                    }
-                    Err(e) => Err(e),
-                }
-            };
-            ready = result.is_ok();
-            if !ready {
-                retry_at = Instant::now().as_millis().saturating_add(RETRY_MS);
+        let status = take_shared(&mut screen.ui, now());
+        let result = screen
+            .tick(
+                &mut panel,
+                status.as_ref(),
+                now,
+                RETRY_MS,
+                |ui, status, at| {
+                    run_panel(&mut input, ui, status, edge.take(), at);
+                },
+            )
+            .await;
+        if result.is_err() {
+            errors = errors.saturating_add(1);
+            if errors.is_power_of_two() {
+                defmt::warn!("oled: SPI2 errors: {}", errors);
             }
         }
         if let Either3::Third(e) = select3(

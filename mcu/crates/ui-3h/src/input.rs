@@ -145,6 +145,24 @@ const fn next_brightness(b: BrightnessView) -> BrightnessView {
 }
 
 impl Panel {
+    /// Deliver each edge at its original timestamp, then advance held gestures
+    /// to the current tick. Every effect goes through the same sink.
+    pub fn dispatch(
+        &mut self,
+        ui: &mut Ui,
+        status: &Status,
+        edges: impl IntoIterator<Item = purifier_ui::Edge<Key>>,
+        now: u64,
+        mut send: impl FnMut(Effect),
+    ) {
+        for edge in edges {
+            self.key(edge.key, edge.down, edge.at_ms, status, ui)
+                .iter()
+                .for_each(&mut send);
+        }
+        self.tick(now, status, ui).iter().for_each(send);
+    }
+
     /// Both keys up, nothing pending.
     #[must_use]
     pub const fn new() -> Self {

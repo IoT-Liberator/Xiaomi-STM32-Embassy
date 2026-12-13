@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/purifier-runtime", "boards/pin-probe", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask", "crates/profiles", "crates/pairing-qr", "crates/purifier-sensors", "crates/drivers/sht4x", "crates/drivers/sensirion", "crates/drivers/ssd1320", "crates/display-core", "crates/ui"]
-default-members = ["crates/purifier-runtime", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "xtask", "crates/profiles", "crates/pairing-qr", "crates/purifier-sensors", "crates/drivers/sht4x", "crates/drivers/sensirion", "crates/drivers/ssd1320", "crates/display-core", "crates/ui"]
+members = ["crates/purifier-runtime", "boards/pin-probe", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask", "crates/profiles", "crates/pairing-qr", "crates/purifier-sensors", "crates/drivers/sht4x", "crates/drivers/sensirion", "crates/drivers/ssd1320", "crates/display-core", "crates/ui", "crates/panel-service"]
+default-members = ["crates/purifier-runtime", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "xtask", "crates/profiles", "crates/pairing-qr", "crates/purifier-sensors", "crates/drivers/sht4x", "crates/drivers/sensirion", "crates/drivers/ssd1320", "crates/display-core", "crates/ui", "crates/panel-service"]
 
 [workspace.package]
 version = "0.1.0"
@@ -43,6 +43,7 @@ drv-pms = { path = "crates/drivers/pms" }
 display-core = { path = "crates/display-core" }
 drv-ssd1320 = { path = "crates/drivers/ssd1320" }
 drv-ssd1327 = { path = "crates/drivers/ssd1327" }
+panel-service = { path = "crates/panel-service" }
 purifier-ui = { path = "crates/ui" }
 ui-3h = { path = "crates/ui-3h" }
 pairing-qr = { path = "crates/pairing-qr" }

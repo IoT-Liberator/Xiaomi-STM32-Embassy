@@ -558,14 +558,15 @@ impl Ui {
         }
     }
 
-    /// Draw the top layer into `fb` and decide the panel brightness.
-    pub fn render(&mut self, now: u64, st: &Status, fb: &mut Framebuffer) -> Frame {
+    /// Keep timeouts and fault transitions current even without a working display.
+    pub fn maintain(&mut self, now: u64, status: Option<&Status>) {
         if self.pairing.as_ref().is_some_and(|p| now >= p.until_ms) {
             self.wipe_pairing();
         }
         if self.window_left(now).is_none() {
             self.window_until = None;
         }
+        let Some(st) = status else { return };
         let blocked = st.fault.is_some() || st.door_open;
         if blocked && !self.blocked {
             // The code goes for good; the mark of a window without a code comes back with the
@@ -576,6 +577,11 @@ impl Ui {
             }
         }
         self.blocked = blocked;
+    }
+
+    /// Draw the top layer into `fb` and decide the panel brightness.
+    pub fn render(&mut self, now: u64, st: &Status, fb: &mut Framebuffer) -> Frame {
+        self.maintain(now, Some(st));
         let band = self.update_band(st.pm25);
         let updating = st.update.is_some() || st.net == NetUi::Updating;
         let layer = if updating {

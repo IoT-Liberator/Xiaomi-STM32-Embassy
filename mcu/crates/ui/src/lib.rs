@@ -22,7 +22,7 @@ pub mod assets;
 mod effect;
 pub mod fmt;
 pub mod gfx;
-pub use effect::Effect;
+pub use effect::{Edge, Effect};
 mod profile;
 pub use pairing_qr as qr;
 pub use profile::{Hints, Profile};

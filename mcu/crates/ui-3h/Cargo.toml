@@ -11,6 +11,8 @@ description = "3H front-panel gestures and compatibility exports for the shared 
 purifier-ui.workspace = true
 
 [dev-dependencies]
+panel-service.workspace = true
+embassy-futures.workspace = true
 drv-ssd1327.workspace = true
 proptest.workspace = true
 
