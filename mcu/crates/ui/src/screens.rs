@@ -1,7 +1,8 @@
 //! The screens, each drawn whole into a cleared frame. Positions and gray levels follow the
 //! mockups of the OLED specification (Inter, 16 gray levels, 128×96).
 
-use drv_ssd1327::{Framebuffer, WHITE};
+use crate::Profile;
+use display_core::{Framebuffer, WHITE};
 
 use crate::assets as a;
 use crate::fmt::{Buf, mm_ss};
@@ -163,6 +164,10 @@ pub use level::{NET_CONNECTING, NET_LOCAL};
 
 /// Main screen: Wi-Fi, mode and lock on top, PM2.5 in large digits, the band bar, climate.
 pub fn main_screen(fb: &mut Framebuffer, v: &MainView) {
+    main_screen_for(fb, v, Profile::THREE_H);
+}
+
+pub(crate) fn main_screen_for(fb: &mut Framebuffer, v: &MainView, profile: Profile) {
     fb.clear(0);
     if let NetIcon::Shown(l) = v.net {
         bitmap(fb, &a::WIFI, l);
@@ -172,7 +177,7 @@ pub fn main_screen(fb: &mut Framebuffer, v: &MainView) {
         &a::REGULAR_10,
         CX2,
         1,
-        v.mode.label().as_str(),
+        profile.label(v.mode).as_str(),
         level::LABEL,
     );
     if v.lock {
@@ -236,14 +241,19 @@ fn band_bar(fb: &mut Framebuffer, band: u8, y: i32) {
 /// Mode list shown on a short touch: the previous, current and next mode in the cycle, the
 /// current one framed.
 pub fn mode_list(fb: &mut Framebuffer, cur: ModeView) {
+    mode_list_for(fb, cur, Profile::THREE_H);
+}
+
+pub(crate) fn mode_list_for(fb: &mut Framebuffer, cur: ModeView, profile: Profile) {
     fb.clear(0);
     text_centred(fb, &a::REGULAR_10, CX2, 4, "Mode", level::HEADING);
-    let n = ModeView::CYCLE.len();
-    let i = cur.index();
+    let cycle = profile.cycle();
+    let n = cycle.len();
+    let i = profile.index(cur);
     let rows = [(i + n - 1) % n, i, (i + 1) % n];
     for (row, &m) in rows.iter().enumerate() {
         let y = 22 + 24 * i32::try_from(row).unwrap_or(0);
-        let name = ModeView::CYCLE.get(m).map_or("", |m| m.name());
+        let name = cycle.get(m).map_or("", |m| m.name());
         if row == 1 {
             bitmap_at(
                 fb,

@@ -4,7 +4,7 @@
 //! scales the coverage by a gray level and keeps the lighter of the old and new pixel, as the
 //! mockups do, so overlapping shapes never darken each other.
 
-use drv_ssd1327::{Framebuffer, HEIGHT, WHITE, WIDTH};
+use display_core::{Framebuffer, HEIGHT, WHITE, WIDTH};
 
 /// One glyph: 4-bit coverage rows, left pixel in the high nibble.
 #[derive(Debug)]

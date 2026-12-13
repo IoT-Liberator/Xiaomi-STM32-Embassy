@@ -2,7 +2,7 @@
 //! clockwise, with round ends. Coverage and the angular span of every pixel come from build-time
 //! tables, so filling needs only integer arithmetic.
 
-use drv_ssd1327::Framebuffer;
+use display_core::Framebuffer;
 
 use crate::assets::{RING_BG, RING_CAPS, RING_DISCS, RING_PIXELS, RING_STEPS};
 use crate::gfx::{coverage, lighten, put};

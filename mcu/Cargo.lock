@@ -1159,6 +1159,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "purifier-ui"
+version = "0.1.0"
+dependencies = [
+ "display-core",
+ "pairing-qr",
+]
+
+[[package]]
 name = "qrcodegen-no-heap"
 version = "1.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1531,8 +1539,8 @@ name = "ui-3h"
 version = "0.1.0"
 dependencies = [
  "drv-ssd1327",
- "pairing-qr",
  "proptest",
+ "purifier-ui",
 ]
 
 [[package]]

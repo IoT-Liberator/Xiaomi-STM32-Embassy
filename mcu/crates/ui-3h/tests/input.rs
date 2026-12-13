@@ -437,3 +437,30 @@ fn every_press_chirps_and_the_keys_keep_their_numbers() {
     assert_eq!(Key::Touch.id(), 0);
     assert_eq!(Key::Back.id(), 1);
 }
+
+#[test]
+fn touch_power_cutoff_is_three_seconds_on_release() {
+    for (held, expected) in [
+        (2_000, vec![]),
+        (2_999, vec![]),
+        (3_000, vec![Effect::SetPower(false)]),
+    ] {
+        let mut rig = Rig::new(st());
+        rig.hold(Key::Touch, held);
+        assert_eq!(rig.actions(), expected);
+    }
+}
+
+#[test]
+fn next_mode_preview_uses_the_renderers_profile() {
+    let mut rig = Rig::new(st());
+    rig.st.mode = ModeView::Sleep;
+    rig.ui = Ui::with_profile(ui_3h::Profile::new(false, 15));
+    rig.ui.input(T0);
+    rig.hold(Key::Touch, 100);
+    assert_eq!(rig.actions(), [Effect::NextMode]);
+    assert_eq!(
+        rig.overlay(),
+        Some(Overlay::ModeList(ModeView::Favorite(0)))
+    );
+}
