@@ -224,3 +224,11 @@ proptest! {
      prop_assert_eq!(encode(r), f);
  }
 }
+
+#[test]
+fn mb3_rust_calibration_before_profile_extraction() {
+    // Characterize the deployed Rust equation independently of other calibration policies.
+    for (raw, expected) in [(75, 44), (300, 160)] {
+        assert_eq!(reading(Kind::H42, raw).reported_pm25(), expected);
+    }
+}

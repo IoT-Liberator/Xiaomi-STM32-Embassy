@@ -455,3 +455,17 @@ fn motor_write_and_reboot_cause_follow_v17() {
     link.on_bytes(now + 1, b"down get_properties 15 6\r", &mut ctl);
     assert_eq!(pull(&mut link, &ctl, now + 1), b"result 15 6 0 3\r");
 }
+
+#[test]
+fn mb3_mode_and_preset_keys_keep_their_meanings_in_a_split_batch() {
+    let mut ctl = ctl();
+    let mut link = front(true);
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(3, b"down set_properties 2 4 1 2 5 ", &mut ctl);
+    assert_eq!(ctl.settings().mode, Mode::Auto);
+    link.on_bytes(4, b"3\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 4), b"result 2 4 0 2 5 0\r");
+    assert_eq!(ctl.settings().mode, Mode::Manual);
+    assert_eq!(ctl.settings().fan_level, 1);
+}

@@ -52,9 +52,9 @@ Logs Hello Over Defmt
     ${id}=    Evaluate    uuid.uuid4().hex    modules=uuid
     ${log}=    Join Path    ${TEMPDIR}    ac-m6-b01-defmt-${id}.log
     Remove File    ${log}
-    Execute Command    sysbus.usart2 CreateFileBackend @${log} true
+    Execute File Command    sysbus.usart2 CreateFileBackend    ${log}    true
     Execute Command    emulation RunFor "1.2"
-    Execute Command    sysbus.usart2 CloseFileBackend @${log}
+    Execute File Command    sysbus.usart2 CloseFileBackend    ${log}
     ${result}=    Run Process    sh    -c    "$1" -e "$2" < "$3"    sh    %{DEFMT_PRINT=defmt-print}    ${ELF}    ${log}
     Should Be Equal As Integers    ${result.rc}    0
     Should Contain    ${result.stdout}    app-3h hello

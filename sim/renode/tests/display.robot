@@ -37,7 +37,7 @@ Snapshot
     [Arguments]    ${name}
     ${id}=    Evaluate    uuid.uuid4().hex    modules=uuid
     ${path}=    Set Variable    ${TEMPDIR}/oled-${id}-${name}.bin
-    Execute Command    sysbus.spi2.oled Snapshot @${path}
+    Execute File Command    sysbus.spi2.oled Snapshot    ${path}
     RETURN    ${path}
 
 Set Ok
