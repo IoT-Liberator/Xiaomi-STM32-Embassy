@@ -5,3 +5,5 @@
 
 pub mod bus;
 pub mod climate;
+pub mod pm;
+pub mod rfid;
