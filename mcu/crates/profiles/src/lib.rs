@@ -2,6 +2,7 @@
 //! Tables describe reference firmware, before overrides from individual units.
 #![no_std]
 #![forbid(unsafe_code)]
+pub mod motor;
 
 use purifier_core::profile::SpeedProfile;
 

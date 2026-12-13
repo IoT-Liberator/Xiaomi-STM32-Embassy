@@ -6,6 +6,11 @@ use core::num::NonZeroU16;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Rpm(NonZeroU16);
 
+impl From<NonZeroU16> for Rpm {
+    fn from(value: NonZeroU16) -> Self {
+        Self(value)
+    }
+}
 impl Rpm {
     /// A zero request has no running speed.
     #[must_use]

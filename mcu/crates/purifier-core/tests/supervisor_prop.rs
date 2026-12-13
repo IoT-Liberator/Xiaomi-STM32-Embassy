@@ -74,7 +74,7 @@ fn check_sequence(
     let mut s = Supervisor::new(present.then_some(p));
     let mut now = 0_u64;
     let mut last_change = None;
-    let mut previous = Drive::Stop;
+    let mut previous: Drive = Drive::Stop;
     let mut latched = false;
     let mut observed = Observed::default();
     for &(advance, d, pulses, request, clear) in sequence {
@@ -164,7 +164,7 @@ proptest! {
     fn p6_dead_tach_has_bounded_run_episodes(config in settings()) {
         let p = params(config.0, config.1, config.2, config.3, config.4, config.5, config.6);
         let mut s = Supervisor::new(Some(p)); s.request(p.stall_threshold_hz());
-        let mut episodes = 0_u8; let mut previous = Drive::Stop;
+        let mut episodes = 0_u8; let mut previous: Drive = Drive::Stop;
         let mut now = 0_u64;
         loop {
             let o = s.step(Instant::from_millis(now), Inputs { door: Door::Closed, tach_pulses: 0 });
@@ -205,7 +205,7 @@ proptest! {
         let bound = (u64::from(p.max_retries()) + 1) * (budget + 1000);
         let mut total = 0_u64;
         let mut now = 0_u64;
-        let mut previous = Drive::Stop;
+        let mut previous: Drive = Drive::Stop;
         for (delta, d, request) in sequence {
             if matches!(previous, Drive::Run(hz) if hz.get() >= p.stall_threshold_hz()) { total += u64::from(delta); }
             now += u64::from(delta);
@@ -252,7 +252,7 @@ proptest! {
         let mut s = Supervisor::new(Some(p));
         let mut total = 0_u64;
         let mut now = 0_u64;
-        let mut previous = Drive::Stop;
+        let mut previous: Drive = Drive::Stop;
         for (delta, d, request) in sequence {
             if s.clear_fault() { total = 0; }
             if matches!(previous, Drive::Run(hz) if hz.get() >= p.stall_threshold_hz()) { total += u64::from(delta); }

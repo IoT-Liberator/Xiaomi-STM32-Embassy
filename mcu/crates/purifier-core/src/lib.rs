@@ -11,7 +11,9 @@
 pub mod beep;
 pub mod button;
 pub mod curve;
+pub mod deadline;
 pub mod door;
+pub mod fan;
 pub mod indicator;
 pub use curve::{CurveParams, CurveSet};
 pub mod layer;
@@ -22,6 +24,7 @@ pub use rpm::RpmMeter;
 pub mod panel;
 pub mod profile;
 
+pub mod motor;
 pub mod supervisor;
 pub use supervisor::*;
 
