@@ -29,14 +29,14 @@ pub static PM_EXTRA: Mutex<CriticalSectionRawMutex, Cell<Extra>> =
     Mutex::new(Cell::new((None, None, None)));
 
 /// PM1.0, PM10 and the sensor fan speed.
-type Extra = (Option<u16>, Option<u16>, Option<u16>);
+type Extra = (Option<u16>, Option<Secondary>, Option<u16>);
 
 /// What the sensor reports beyond PM2.5, for a fresh reading.
 pub fn particles() -> link_service::Particles {
-    let (pm1, pm10, fan) = PM_EXTRA.lock(Cell::get);
+    let (pm1, secondary, fan) = PM_EXTRA.lock(Cell::get);
     link_service::Particles {
         pm1,
-        pm10,
+        pm10: secondary.and_then(Secondary::pm10),
         fan,
         serial: PM_IDENTITY.lock(Cell::get).and_then(|id| id.serial),
     }
@@ -114,13 +114,7 @@ pub async fn pm_task(mut uart: BufferedUart<'static>, mut set: Output<'static>) 
                 let reading = sample.raw;
                 let pm25 = report(&reading, calibration);
                 let secondary = reading.pm10().map(Secondary::Pm10);
-                PM_EXTRA.lock(|c| {
-                    c.set((
-                        reading.pm1(),
-                        secondary.and_then(Secondary::pm10),
-                        reading.fan_speed(),
-                    ))
-                });
+                PM_EXTRA.lock(|c| c.set((reading.pm1(), secondary, reading.fan_speed())));
                 PM_READING.signal((sample.at_ms, pm25));
                 if sample.first {
                     defmt::info!(

@@ -171,3 +171,26 @@ fn sensor_is_not_starved_when_load_is_polled_first() {
         assert_eq!(transfers[5], (0x50, vec![0, 16]));
     });
 }
+
+#[test]
+fn failed_read_cannot_refresh_an_older_climate_sample() {
+    use core::num::NonZeroU32;
+    use purifier_core::{Fresh, Instant};
+    let bus = bus();
+    let mut sensor = Climate::default();
+    let mut tracker = Fresh::new(NonZeroU32::new(2000).unwrap());
+    block_on(async {
+        assert_eq!(sensor.periodic(&bus, || panic!()).await, Step::Started);
+        let Step::Sample((received_ms, reading)) = sensor.periodic(&bus, || 110).await else {
+            panic!("expected a climate sample");
+        };
+        tracker.update(Instant::from_millis(received_ms), reading);
+        bus.lock().await.0.frame[5] ^= 1;
+        assert_eq!(
+            sensor.periodic(&bus, || panic!()).await,
+            Step::Failure(Error::Frame(FrameError::Crc), false)
+        );
+        assert_eq!(tracker.current(Instant::from_millis(2109)), Some(reading));
+        assert_eq!(tracker.current(Instant::from_millis(2110)), None);
+    });
+}
