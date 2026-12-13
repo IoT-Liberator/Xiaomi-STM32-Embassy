@@ -80,6 +80,7 @@ impl Front {
 
     /// Select protocol and speed table together. The original constructor remains
     /// available for a 3H controller using its calibrated clock and EEPROM.
+    #[must_use]
     pub fn for_product(
         identity: Identity,
         now_ms: u64,
@@ -553,7 +554,7 @@ fn action_code(profile: &Profile, ctl: &mut Controller, id: (u16, u16)) -> i32 {
 }
 
 fn mapped_code(ctl: &mut Controller, profile: &Profile, prop: SetProp) -> i32 {
-    use Field::*;
+    use Field::{Brightness, Buzzer, ChildLock, Favorite, Mode, Power, Preset};
     let Some(field) = profile.field((prop.siid, prop.piid)) else {
         return code::UNKNOWN;
     };

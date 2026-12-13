@@ -1,7 +1,14 @@
 //! Host-testable MIIO bindings for the shared controls. A board supplies its own
 //! hardware-specific capabilities and storage. No automatic OTA commands are issued.
 use miio_device::profile::{
-    Bindings, Field::*, Profile, Properties::Mapped, Startup::VersionFirst,
+    Bindings,
+    Field::{
+        Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife, Humidity,
+        Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
+    },
+    Profile,
+    Properties::Mapped,
+    Startup::VersionFirst,
 };
 use purifier_core::profile::SpeedProfile;
 

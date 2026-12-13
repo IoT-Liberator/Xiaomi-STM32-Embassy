@@ -80,6 +80,7 @@ pub struct Profile {
 }
 impl Profile {
     /// Resolve aliases for both reads and writes.
+    #[must_use]
     pub fn field(&self, id: Address) -> Option<Field> {
         match self.properties {
             Properties::V17 => None,
@@ -92,6 +93,7 @@ impl Profile {
     }
 
     /// The same mapping converts brightness in either direction.
+    #[must_use]
     pub const fn brightness(&self, level: u8) -> u8 {
         if self.inverted_brightness {
             2u8.saturating_sub(level)
@@ -100,7 +102,10 @@ impl Profile {
         }
     }
     pub(super) fn read(&self, id: Address, v: &View) -> Result<Spell, i32> {
-        use Field::*;
+        use Field::{
+            Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife,
+            Humidity, Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
+        };
         let field = self.field(id).ok_or(code::NOT_FOUND)?;
         match field {
             Power => Some(Spell::Bool(v.power)),

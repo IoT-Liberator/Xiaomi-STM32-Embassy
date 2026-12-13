@@ -571,6 +571,7 @@ impl Device {
     }
 
     /// Current product binding.
+    #[must_use]
     pub const fn profile(&self) -> &'static Profile {
         self.profile
     }
@@ -1408,7 +1409,7 @@ impl Device {
             w.str("ble_config set ")?;
             w.u16(match self.profile.startup {
                 Startup::Legacy(id) | Startup::VersionFirst { ble: Some(id), .. } => id,
-                _ => return Err(()),
+                Startup::VersionFirst { ble: None, .. } => return Err(()),
             })?;
             if let Some(digits) = version {
                 w.sp()?;

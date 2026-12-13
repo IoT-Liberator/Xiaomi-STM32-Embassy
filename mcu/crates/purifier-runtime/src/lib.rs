@@ -111,6 +111,7 @@ impl Cycle {
     }
 
     /// Earliest protocol, curve, mean or expiry deadline.
+    #[must_use]
     pub fn deadline(&self, now: Instant, link_deadline_ms: u64) -> u64 {
         let stale = self.tracker.next_change(now).map(|t| t.as_millis());
         let th_stale = self.th_tracker.next_change(now).map(|t| t.as_millis());
