@@ -1,0 +1,353 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
+//! Service 91 through [`Front`] (`docs/MIIO_EXTENSIONS.md`): the pairing code, the curve writes
+//! with their result codes, the fault mask and the capability bits.
+use link_service::{
+    CurveOutput, Front, FwVersion, Identity, LINE_OUT, Particles, QrRequest, Snapshot, curve_state,
+};
+use miio_device::POLL_MS;
+use purifier_core::{Controller, Mode, Settings, curve};
+
+const Y: [u16; 6] = [390, 770, 1300, 1600, 1900, 2150];
+const CODE: &str = "MT:Y.K9042C00KA0648G00";
+
+fn controller(active: bool) -> Controller {
+    Controller::new(
+        Settings {
+            power: true,
+            mode: Mode::Auto,
+            fan_level: 1,
+            favorite_level: 0,
+            child_lock: false,
+            buzzer: true,
+            brightness: 2,
+        },
+        None,
+    )
+    .with_curve(curve::STOCK_X, active.then_some(Y))
+}
+
+struct Rig {
+    front: Front,
+    ctl: Controller,
+    now: u64,
+    snap: Snapshot,
+}
+
+impl Rig {
+    fn new(active: bool) -> Self {
+        let mut rig = Self {
+            front: Front::new(
+                Identity {
+                    fw: FwVersion {
+                        major: 0,
+                        minor: 1,
+                        patch: 0,
+                        build: 0,
+                    },
+                    image: Some((1000, 0xdead_beef)),
+                    uid: None,
+                },
+                0,
+            ),
+            ctl: controller(active),
+            now: 0,
+            snap: Snapshot::default(),
+        };
+        // Identity lines, then the probe.
+        for _ in 0..3 {
+            let line = rig.pull();
+            assert!(!line.is_empty());
+            rig.feed("ok");
+        }
+        assert_eq!(rig.ask("down get_properties 91 1"), "result 91 1 0 1\r");
+        assert!(rig.front.extended());
+        rig
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            curve: Some(curve_state(&self.ctl, CurveOutput::default())),
+            ..self.snap
+        }
+    }
+
+    fn pull(&mut self) -> String {
+        let mut out = [0u8; LINE_OUT];
+        let snap = self.snapshot();
+        let line = self
+            .front
+            .poll_tx(self.now, self.ctl.settings(), snap, &mut out)
+            .unwrap_or_default()
+            .to_vec();
+        String::from_utf8(line).unwrap()
+    }
+
+    fn feed(&mut self, line: &str) {
+        self.front
+            .on_bytes(self.now, format!("{line}\r").as_bytes(), &mut self.ctl);
+    }
+
+    /// Wait for the next poll (acknowledging anything else), answer it with `down`, and return
+    /// the result line.
+    fn ask(&mut self, down: &str) -> String {
+        loop {
+            self.now += POLL_MS;
+            let line = self.pull();
+            if line == "get_down\r" {
+                break;
+            }
+            if !line.is_empty() {
+                self.feed("ok");
+            }
+        }
+        self.feed(down);
+        let result = self.pull();
+        self.feed("ok");
+        result
+    }
+
+    fn set(&mut self, piid: u16, value: &str) -> String {
+        self.ask(&format!("down set_properties 91 {piid} \"{value}\""))
+    }
+}
+
+#[test]
+fn pairing_code_is_shown_hidden_and_checked() {
+    let mut rig = Rig::new(true);
+    let manual = "34970112332";
+    assert_eq!(
+        rig.set(20, &format!("600,{manual},{CODE}")),
+        "result 91 20 0\r"
+    );
+    match rig.front.take_qr() {
+        Some(QrRequest::Show(show)) => {
+            assert_eq!(show.timeout_s, 600);
+            assert_eq!(show.manual(), manual);
+            assert_eq!(show.payload(), CODE);
+        }
+        other => panic!("expected a code, got {other:?}"),
+    }
+    assert_eq!(rig.set(20, ""), "result 91 20 0\r");
+    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    for bad in [
+        format!("0,{manual},{CODE}"),
+        format!("901,{manual},{CODE}"),
+        format!("600,1234,{CODE}"),
+        format!("600,{manual}"),
+        format!("x,{manual},{CODE}"),
+        format!("600,{manual},{}", "M".repeat(65)),
+    ] {
+        assert_eq!(rig.set(20, &bad), "result 91 20 -4005\r", "{bad}");
+    }
+    assert_eq!(rig.front.take_qr(), None);
+    assert_eq!(
+        rig.ask("down set_properties 91 20 5"),
+        "result 91 20 -4005\r",
+        "not a string"
+    );
+    // The code is never readable.
+    assert_eq!(rig.ask("down get_properties 91 20"), "result 91 20 -4004\r");
+}
+
+#[test]
+fn a_timeout_alone_marks_a_window_without_a_code() {
+    let mut rig = Rig::new(true);
+    assert_eq!(rig.set(20, "180"), "result 91 20 0\r");
+    assert_eq!(rig.front.take_qr(), Some(QrRequest::Window(180)));
+    for bad in ["0", "901", "x", "180,"] {
+        assert_eq!(rig.set(20, bad), "result 91 20 -4005\r", "{bad}");
+    }
+    assert_eq!(rig.front.take_qr(), None);
+    assert_eq!(rig.set(20, ""), "result 91 20 0\r");
+    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    rig.set(20, "900");
+    assert_eq!(rig.front.take_qr(), Some(QrRequest::Window(900)));
+    for _ in 0..40 {
+        rig.now += 100;
+        let _ = rig.pull();
+    }
+    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+}
+
+#[test]
+fn a_lost_host_hides_the_code() {
+    let mut rig = Rig::new(true);
+    rig.set(20, &format!("600,34970112332,{CODE}"));
+    assert!(matches!(rig.front.take_qr(), Some(QrRequest::Show(_))));
+    // No more answers.
+    for _ in 0..40 {
+        rig.now += 100;
+        let _ = rig.pull();
+    }
+    assert!(!rig.front.extended());
+    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    assert_eq!(
+        rig.front.take_identify(),
+        Some(0),
+        "identify stops with the host"
+    );
+}
+
+#[test]
+fn identify_takes_whole_seconds_up_to_600() {
+    let mut rig = Rig::new(true);
+    assert_eq!(rig.front.take_identify(), None);
+    assert_eq!(rig.ask("down set_properties 91 21 30"), "result 91 21 0\r");
+    assert_eq!(rig.front.take_identify(), Some(30));
+    assert_eq!(rig.front.take_identify(), None, "taken once");
+    assert_eq!(rig.ask("down set_properties 91 21 0"), "result 91 21 0\r");
+    assert_eq!(rig.front.take_identify(), Some(0));
+    assert_eq!(rig.ask("down set_properties 91 21 600"), "result 91 21 0\r");
+    assert_eq!(rig.front.take_identify(), Some(600));
+    for bad in ["601", "-1", "\"30\"", "true"] {
+        assert_eq!(
+            rig.ask(&format!("down set_properties 91 21 {bad}")),
+            "result 91 21 -4005\r",
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        rig.front.take_identify(),
+        None,
+        "refused values change nothing"
+    );
+    assert_eq!(
+        rig.ask("down get_properties 91 21"),
+        "result 91 21 -4004\r",
+        "write only"
+    );
+}
+
+#[test]
+fn curve_writes_follow_the_controller_with_miio_codes() {
+    let mut rig = Rig::new(true);
+    assert_eq!(rig.set(31, "0,3,120,5,4"), "result 91 31 0\r");
+    assert_eq!(rig.ctl.curve(purifier_core::CurveSet::Auto).rev, 3);
+    // The accepted write owes a report of 91:30.
+    let mut seen = false;
+    for _ in 0..20 {
+        rig.now += 50;
+        let line = rig.pull();
+        if line.starts_with("properties_changed 91 ") && line.contains(" 91 30 ") {
+            assert!(line.contains(",3,120,5,4,"), "{line}");
+            seen = true;
+            rig.feed("ok");
+            break;
+        }
+        if line == "get_down\r" {
+            rig.feed("down none");
+        } else if !line.is_empty() {
+            rig.feed("ok");
+        }
+    }
+    assert!(seen, "91:30 report missing");
+    for (bad, code) in [
+        ("0,0,120,5,4", -4005),
+        ("2,4,120,5,4", -4005),
+        ("0,4,120,5", -4005),
+        ("0,4,abc,5,4", -4005),
+        ("0,4,120,200,4", -4005),
+    ] {
+        assert_eq!(rig.set(31, bad), format!("result 91 31 {code}\r"), "{bad}");
+    }
+    // Set mode if: a stale generation is -4006, the current one is taken.
+    let generation = rig.ctl.mode_gen();
+    assert_eq!(
+        rig.set(32, &format!("0,{},0,3,0", generation.wrapping_add(1))),
+        "result 91 32 -4006\r"
+    );
+    assert_eq!(
+        rig.set(32, &format!("0,{generation},0,3,0")),
+        "result 91 32 0\r"
+    );
+    // Power and mode writes over 2:2 and 2:5 move the generation.
+    rig.ask("down set_properties 2 5 1");
+    assert_eq!(rig.ctl.mode_gen(), generation.wrapping_add(1));
+    let generation = rig.ctl.mode_gen();
+    assert_eq!(
+        rig.set(33, &format!("{generation},0,-")),
+        "result 91 33 0\r"
+    );
+    assert!(!rig.ctl.settings().power);
+    assert_eq!(
+        rig.set(33, &format!("{generation},1,-")),
+        "result 91 33 -4006\r",
+        "the accepted write moved the generation"
+    );
+    let generation = rig.ctl.mode_gen();
+    assert_eq!(
+        rig.set(33, &format!("{generation},-,-")),
+        "result 91 33 -4005\r",
+        "nothing to set"
+    );
+    assert_eq!(
+        rig.set(33, &format!("{generation},2,-")),
+        "result 91 33 -4005\r"
+    );
+}
+
+#[test]
+fn without_an_active_curve_the_curve_writes_are_unknown() {
+    let mut rig = Rig::new(false);
+    assert_eq!(rig.set(31, "0,3,120,5,4"), "result 91 31 -4003\r");
+    assert_eq!(rig.set(32, "1,0,1,0,0"), "result 91 32 -4003\r");
+    let line = rig.ask("down get_properties 91 2");
+    assert_eq!(line, "result 91 2 0 97\r");
+}
+
+#[test]
+fn read_only_and_unknown_ids_have_the_stock_codes() {
+    let mut rig = Rig::new(true);
+    assert_eq!(rig.ask("down set_properties 91 3 1"), "result 91 3 -4002\r");
+    assert_eq!(rig.ask("down set_properties 91 7 1"), "result 91 7 -4003\r");
+    assert_eq!(rig.ask("down get_properties 91 7"), "result 91 7 -4001\r");
+    assert_eq!(
+        rig.ask("down get_properties 91 4"),
+        "result 91 4 0 \"1000,deadbeef\"\r"
+    );
+}
+
+#[test]
+fn faults_and_particles_reach_service_16() {
+    let mut rig = Rig::new(true);
+    rig.snap.latched = true;
+    rig.snap.th_fault = true;
+    rig.snap.particles = Particles {
+        pm1: Some(4),
+        pm10: Some(20),
+        fan: Some(620),
+        serial: None,
+    };
+    assert_eq!(
+        rig.ask("down get_properties 91 2 91 3 91 10 91 11 91 12 91 13"),
+        "result 91 2 0 111 91 3 0 10 91 10 0 4 91 11 0 20 91 12 0 620 91 13 -4004\r"
+    );
+}
+
+#[test]
+fn panel_commissioning_goes_out_as_event_16_1() {
+    let mut rig = Rig::new(true);
+    assert!(rig.front.request_commissioning());
+    rig.now += 1;
+    assert_eq!(rig.pull(), "event_occured 91 1\r");
+    rig.feed("error");
+    assert_eq!(
+        rig.front.take_commissioning(),
+        Some(link_service::Commission::Refused)
+    );
+}
+
+#[test]
+fn an_extended_host_gets_pm25_above_600() {
+    let mut rig = Rig::new(true);
+    rig.snap.pm25 = Some(900);
+    assert_eq!(rig.ask("down get_properties 3 6"), "result 3 6 0 900\r");
+    rig.snap.pm25 = Some(1200);
+    assert_eq!(rig.ask("down get_properties 3 6"), "result 3 6 0 1000\r");
+}

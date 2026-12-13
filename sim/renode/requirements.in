@@ -1,0 +1,9 @@
+# Robot Framework environment for renode-test: the set of tests/requirements.txt and the two tools/ requirement files of the
+# Renode 1.16.1 portable archive, with the two wildcard pins (pyyaml 6.0.*, telnetlib3 2.0.*) fixed to one release.
+robotframework==6.1
+robotframework-retryfailed==0.2.0
+psutil==5.9.3
+pyyaml==6.0.2
+telnetlib3==2.0.4
+construct==2.10.68
+pyelftools==0.30

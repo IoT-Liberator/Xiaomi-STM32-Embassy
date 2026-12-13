@@ -1,0 +1,237 @@
+//! Pack a hardware ELF into the stock bootloader slot format.
+use anyhow::{Context, Result, bail};
+use object::read::elf::ProgramHeader;
+use slot_image::Layout;
+use std::{fs, path::Path};
+
+/// Assemble, seal and validate a slot image from physical load segments.
+pub fn slot_from_segments(
+    segments: &[(u32, &[u8])],
+    layout: &Layout,
+    app_base: u32,
+) -> Result<Vec<u8>> {
+    if layout.slot_base.checked_add(layout.vector_offset) != Some(app_base) {
+        bail!("APP_BASE must match the slot vector offset");
+    }
+    let slot_end = layout
+        .slot_base
+        .checked_add(layout.max_len)
+        .context("slot end overflow")?;
+    let mut segments: Vec<_> = segments
+        .iter()
+        .copied()
+        .filter(|(_, data)| !data.is_empty())
+        .collect();
+    segments.sort_by_key(|(address, _)| *address);
+    for (address, data) in &segments {
+        if *address < app_base {
+            bail!("segment below APP_BASE");
+        }
+        let len = u32::try_from(data.len()).context("segment length overflow")?;
+        let end = address.checked_add(len).context("segment end overflow")?;
+        if end > slot_end {
+            bail!("segment beyond slot");
+        }
+    }
+    if segments
+        .first()
+        .is_none_or(|(address, _)| *address != app_base)
+    {
+        bail!("first segment must start at APP_BASE");
+    }
+    let mut last_end = app_base;
+    for (address, data) in &segments {
+        if *address < last_end {
+            bail!("segments overlap");
+        }
+        last_end = address
+            .checked_add(u32::try_from(data.len())?)
+            .context("segment end overflow")?;
+    }
+    let len = last_end
+        .checked_sub(layout.slot_base)
+        .context("APP_BASE below slot")?
+        .max(slot_image::MIN_LEN)
+        .checked_add(3)
+        .context("image length overflow")?
+        & !3;
+    if len > layout.max_len {
+        bail!("padded image beyond slot");
+    }
+    let mut image = vec![0xff; usize::try_from(len)?];
+    for (address, data) in &segments {
+        let offset = usize::try_from(
+            address
+                .checked_sub(layout.slot_base)
+                .context("segment below slot")?,
+        )?;
+        image[offset..offset + data.len()].copy_from_slice(data);
+    }
+    slot_image::seal(&mut image, layout).context("seal slot image")?;
+    let vector = usize::try_from(layout.vector_offset)?;
+    let reset = u32::from_le_bytes(image[vector + 4..vector + 8].try_into()?) & !1;
+    if !segments.iter().any(|(address, data)| {
+        let end = address + u32::try_from(data.len()).expect("segment length already checked");
+        (*address..end).contains(&reset)
+    }) {
+        bail!("reset vector must point into file-backed segment bytes");
+    }
+    Ok(image)
+}
+
+pub fn run(elf_path: &Path, out: &Path) -> Result<()> {
+    let bytes = fs::read(elf_path).with_context(|| format!("read {}", elf_path.display()))?;
+    let elf = object::read::elf::ElfFile32::<object::Endianness>::parse(bytes.as_slice())
+        .context("parse ELF32")?;
+    let endian = elf.endian();
+    let mut segments = Vec::new();
+    for p in elf.elf_program_headers() {
+        if p.p_type(endian) != object::elf::PT_LOAD || p.p_filesz(endian) == 0 {
+            continue;
+        }
+        let start = usize::try_from(p.p_offset(endian))?;
+        let end = start
+            .checked_add(usize::try_from(p.p_filesz(endian))?)
+            .context("segment file range overflow")?;
+        let data = bytes
+            .get(start..end)
+            .context("segment file range outside ELF")?;
+        segments.push((p.p_paddr(endian), data));
+    }
+    let layout = &board_3h::flash_map::SLOT_LAYOUT;
+    let image = slot_from_segments(&segments, layout, board_3h::flash_map::APP_BASE)?;
+    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(out, &image).with_context(|| format!("write {}", out.display()))?;
+    let written = fs::read(out).with_context(|| format!("read back {}", out.display()))?;
+    let header = slot_image::verify(&written, layout).context("verify written image")?;
+    let vector = usize::try_from(layout.vector_offset)?;
+    let sp = u32::from_le_bytes(written[vector..vector + 4].try_into()?);
+    let reset = u32::from_le_bytes(written[vector + 4..vector + 8].try_into()?);
+    println!("path: {}", out.display());
+    println!("length: {:#x} ({})", header.len, header.len);
+    println!("CRC: {:#010x}", header.crc);
+    println!("initial SP: {sp:#010x}");
+    println!("reset vector: {reset:#010x}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use board_3h::flash_map::{APP_BASE, SLOT_LAYOUT};
+    fn vectors() -> [u8; 12] {
+        let mut bytes = [0u8; 12];
+        bytes[..4].copy_from_slice(&0x2004_0000u32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&(APP_BASE + 9).to_le_bytes());
+        bytes
+    }
+    fn pack(segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
+        slot_from_segments(segments, &SLOT_LAYOUT, APP_BASE)
+    }
+    #[test]
+    fn happy_path() {
+        let bytes = vectors();
+        let img = pack(&[(APP_BASE, &bytes)]).unwrap();
+        assert_eq!(&img[0x200..0x20c], &bytes);
+    }
+    #[test]
+    fn fills_gaps_with_ff() {
+        let bytes = vectors();
+        let data = [1, 2, 3];
+        let img = pack(&[(APP_BASE, &bytes), (APP_BASE + 64, &data)]).unwrap();
+        assert!(img[8..0x200].iter().all(|&b| b == 0xff));
+        assert!(img[0x20c..0x240].iter().all(|&b| b == 0xff));
+    }
+    #[test]
+    fn places_data_style_second_segment_at_load_address() {
+        let bytes = vectors();
+        let data = [1, 2, 3];
+        let img = pack(&[(APP_BASE + 64, &data), (APP_BASE, &bytes)]).unwrap();
+        assert_eq!(&img[0x240..0x243], &data);
+    }
+    #[test]
+    fn rejects_segment_below_app_base() {
+        assert!(
+            pack(&[(APP_BASE - 1, &vectors())])
+                .unwrap_err()
+                .to_string()
+                .contains("below APP_BASE")
+        );
+    }
+    #[test]
+    fn rejects_segment_beyond_slot() {
+        assert!(
+            pack(&[
+                (APP_BASE, &vectors()),
+                (SLOT_LAYOUT.slot_base + SLOT_LAYOUT.max_len - 1, &[1, 2])
+            ])
+            .unwrap_err()
+            .to_string()
+            .contains("beyond slot")
+        );
+    }
+    #[test]
+    fn rejects_overlapping_segments() {
+        assert!(
+            pack(&[(APP_BASE, &vectors()), (APP_BASE + 4, &[1])])
+                .unwrap_err()
+                .to_string()
+                .contains("overlap")
+        );
+    }
+    #[test]
+    fn rejects_first_segment_not_at_app_base() {
+        assert!(
+            pack(&[(APP_BASE + 4, &vectors())])
+                .unwrap_err()
+                .to_string()
+                .contains("first segment")
+        );
+    }
+    #[test]
+    fn pads_short_image_to_minimum() {
+        let img = pack(&[(APP_BASE, &vectors())]).unwrap();
+        assert_eq!(img.len(), 0x1004);
+        assert!(img[0x20c..].iter().all(|&b| b == 0xff));
+    }
+    #[test]
+    fn rounds_length_up_to_four() {
+        let img = pack(&[(APP_BASE, &vectors()), (APP_BASE + 0x1000, &[1, 2, 3])]).unwrap();
+        assert_eq!(img.len(), 0x1204);
+        assert_eq!(img[0x1203], 0xff);
+    }
+    #[test]
+    fn rejects_reset_vector_in_segment_gap() {
+        let mut bytes = vectors();
+        bytes[4..8].copy_from_slice(&(APP_BASE + 0x21).to_le_bytes());
+        let err = pack(&[(APP_BASE, &bytes), (APP_BASE + 64, &[1, 2])]).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("reset vector must point into file-backed segment bytes")
+        );
+    }
+    #[test]
+    fn rejects_reset_vector_in_minimum_padding() {
+        let mut bytes = vectors();
+        bytes[4..8].copy_from_slice(&(APP_BASE + 0x21).to_le_bytes());
+        let err = pack(&[(APP_BASE, &bytes)]).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("reset vector must point into file-backed segment bytes")
+        );
+    }
+    #[test]
+    fn accepts_reset_vector_in_second_segment() {
+        let mut bytes = vectors();
+        bytes[4..8].copy_from_slice(&(APP_BASE + 0x41).to_le_bytes());
+        let img = pack(&[(APP_BASE, &bytes), (APP_BASE + 64, &[1, 2])]).unwrap();
+        assert!(slot_image::verify(&img, &SLOT_LAYOUT).is_ok());
+    }
+    #[test]
+    fn output_verifies() {
+        let img = pack(&[(APP_BASE, &vectors())]).unwrap();
+        assert!(slot_image::verify(&img, &SLOT_LAYOUT).is_ok());
+    }
+}

@@ -1,0 +1,348 @@
+//! One MIIO line, already stripped of its CR. Total over any byte string.
+
+use crate::{NetState, Scalar, SetProp};
+
+/// Two leading tokens plus 32 set triples.
+const TOKENS: usize = 2 + 3 * BATCH;
+const BATCH: usize = crate::BATCH;
+
+#[derive(Clone, Copy)]
+struct Span {
+    start: u16,
+    end: u16,
+}
+
+// No heap here: the batch arrays stay inline.
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Parsed {
+    /// Bare `ok`. Acknowledges model, version, a report, or a result. Not an upgrade.
+    Ok,
+    Error,
+    DownNone,
+    DownNet(NetState),
+    /// `MIIO_net_change updating <percent>`, 0–100 (an extension; see `progress`).
+    DownUpdating(u8),
+    DownGet {
+        n: u8,
+        id: [(u16, u16); BATCH],
+    },
+    DownSet {
+        n: u8,
+        prop: [SetProp; BATCH],
+        /// Bytes of the first quoted value, without the quotes, and the index of its property
+        /// (`u8::MAX` when there is none).
+        text: (u16, u16, u8),
+    },
+    DownAction {
+        siid: u16,
+        aiid: u16,
+    },
+    /// `down update_fw`: the stock request to enter the bootloader's update window.
+    DownUpdateFw,
+    /// `down MIIO_model_req`: the ESP32 asks for the model line again.
+    DownModelReq,
+    /// `down MIIO_mcu_version_req`: the ESP32 asks for the version line again.
+    DownVersionReq,
+    /// `down <kind>` with a kind the stock MCU does not list. It answers
+    /// `error "command error" -5001`.
+    DownUnknown,
+    Other,
+}
+
+pub(crate) fn parse(line: &[u8]) -> Parsed {
+    let Ok((spans, count)) = tokens(line) else {
+        return Parsed::Other;
+    };
+    let Some(verb) = piece(line, &spans, count, 0) else {
+        return Parsed::Other;
+    };
+    if verb == b"ok" {
+        return if count == 1 {
+            Parsed::Ok
+        } else {
+            Parsed::Other
+        };
+    }
+    if verb == b"error" {
+        return if count == 1 {
+            Parsed::Error
+        } else {
+            Parsed::Other
+        };
+    }
+    if verb != b"down" {
+        return Parsed::Other;
+    }
+    let Some(kind) = piece(line, &spans, count, 1) else {
+        return Parsed::Other;
+    };
+    if kind == b"none" {
+        return if count == 2 {
+            Parsed::DownNone
+        } else {
+            Parsed::Other
+        };
+    }
+    if kind == b"update_fw" {
+        return if count == 2 {
+            Parsed::DownUpdateFw
+        } else {
+            Parsed::Other
+        };
+    }
+    if kind == b"MIIO_net_change" {
+        return net(line, &spans, count);
+    }
+    if kind == b"MIIO_model_req" {
+        return if count == 2 {
+            Parsed::DownModelReq
+        } else {
+            Parsed::Other
+        };
+    }
+    if kind == b"MIIO_mcu_version_req" {
+        return if count == 2 {
+            Parsed::DownVersionReq
+        } else {
+            Parsed::Other
+        };
+    }
+    if kind == b"get_properties" {
+        return get(line, &spans, count);
+    }
+    if kind == b"set_properties" {
+        return set(line, &spans, count);
+    }
+    if kind == b"action" {
+        return action(line, &spans, count);
+    }
+    Parsed::DownUnknown
+}
+
+fn net(line: &[u8], spans: &[Span], count: usize) -> Parsed {
+    if count == 4 {
+        // `updating <percent>`: only that token takes a value, only 0–100 in plain digits.
+        return match (piece(line, spans, count, 2), piece(line, spans, count, 3)) {
+            (Some(b"updating"), Some(value)) => unsigned(value)
+                .and_then(|v| u8::try_from(v).ok())
+                .filter(|&v| v <= crate::progress::DONE)
+                .map_or(Parsed::Other, Parsed::DownUpdating),
+            _ => Parsed::Other,
+        };
+    }
+    if count != 3 {
+        return Parsed::Other;
+    }
+    piece(line, spans, count, 2).map_or(Parsed::Other, net_token)
+}
+
+/// One network token, as `MIIO_net_change` and the answer to `net` carry it.
+pub(crate) fn net_token(token: &[u8]) -> Parsed {
+    match token {
+        b"unprov" => Parsed::DownNet(NetState::Unprov),
+        b"uap" => Parsed::DownNet(NetState::Uap),
+        b"offline" => Parsed::DownNet(NetState::Offline),
+        b"local" => Parsed::DownNet(NetState::Local),
+        b"cloud" => Parsed::DownNet(NetState::Cloud),
+        b"updating" => Parsed::DownNet(NetState::Updating),
+        b"stop" => Parsed::DownNet(NetState::Stop),
+        _ => Parsed::Other,
+    }
+}
+
+/// A whole line that is one decimal `u32` (the answer to `time posix`).
+pub(crate) fn decimal(line: &[u8]) -> Option<u32> {
+    unsigned(line)
+}
+
+fn get(line: &[u8], spans: &[Span], count: usize) -> Parsed {
+    let Some(pairs) = batch_len(count, 2) else {
+        return Parsed::Other;
+    };
+    let mut id = [(0u16, 0u16); BATCH];
+    let mut index = 0usize;
+    while index < pairs {
+        let base = index.saturating_mul(2).saturating_add(2);
+        let Some(siid) = ident(piece(line, spans, count, base)) else {
+            return Parsed::Other;
+        };
+        let Some(piid) = ident(piece(line, spans, count, base.saturating_add(1))) else {
+            return Parsed::Other;
+        };
+        if let Some(slot) = id.get_mut(index) {
+            *slot = (siid, piid);
+        }
+        index = index.saturating_add(1);
+    }
+    let Ok(n) = u8::try_from(pairs) else {
+        return Parsed::Other;
+    };
+    Parsed::DownGet { n, id }
+}
+
+fn set(line: &[u8], spans: &[Span], count: usize) -> Parsed {
+    let Some(triples) = batch_len(count, 3) else {
+        return Parsed::Other;
+    };
+    let mut prop = [SetProp::EMPTY; BATCH];
+    let mut text = (0u16, 0u16, u8::MAX);
+    let mut index = 0usize;
+    while index < triples {
+        let base = index.saturating_mul(3).saturating_add(2);
+        let Some(siid) = ident(piece(line, spans, count, base)) else {
+            return Parsed::Other;
+        };
+        let Some(piid) = ident(piece(line, spans, count, base.saturating_add(1))) else {
+            return Parsed::Other;
+        };
+        let Some(raw) = piece(line, spans, count, base.saturating_add(2)) else {
+            return Parsed::Other;
+        };
+        let value = scalar(raw);
+        if value == Scalar::Text
+            && text.2 == u8::MAX
+            && let Some(span) = spans.get(base.saturating_add(2))
+            && let Ok(at) = u8::try_from(index)
+        {
+            text = (span.start.saturating_add(1), span.end.saturating_sub(1), at);
+        }
+        if let Some(slot) = prop.get_mut(index) {
+            *slot = SetProp { siid, piid, value };
+        }
+        index = index.saturating_add(1);
+    }
+    let Ok(n) = u8::try_from(triples) else {
+        return Parsed::Other;
+    };
+    Parsed::DownSet { n, prop, text }
+}
+
+fn action(line: &[u8], spans: &[Span], count: usize) -> Parsed {
+    if count != 4 {
+        return Parsed::Other;
+    }
+    let Some(siid) = ident(piece(line, spans, count, 2)) else {
+        return Parsed::Other;
+    };
+    let Some(aiid) = ident(piece(line, spans, count, 3)) else {
+        return Parsed::Other;
+    };
+    Parsed::DownAction { siid, aiid }
+}
+
+/// `count` includes the two leading tokens. `width` is 2 (get) or 3 (set).
+fn batch_len(count: usize, width: usize) -> Option<usize> {
+    let body = count.checked_sub(2)?;
+    if width == 0 || !body.is_multiple_of(width) {
+        return None;
+    }
+    let n = body.checked_div(width)?;
+    (1..=BATCH).contains(&n).then_some(n)
+}
+
+fn ident(token: Option<&[u8]>) -> Option<u16> {
+    let value = integer(token?)?;
+    u16::try_from(value).ok().filter(|id| *id >= 1)
+}
+
+fn scalar(token: &[u8]) -> Scalar {
+    if token == b"true" {
+        Scalar::Bool(true)
+    } else if token == b"false" {
+        Scalar::Bool(false)
+    } else if let Some(value) = integer(token) {
+        Scalar::Int(value)
+    } else if token.len() >= 2 && token.starts_with(b"\"") && token.ends_with(b"\"") {
+        Scalar::Text
+    } else {
+        Scalar::Unsupported
+    }
+}
+
+/// Decimal `u32`. No sign. Leading zeros are the same value. Overflow is `None`.
+fn unsigned(token: &[u8]) -> Option<u32> {
+    if token.is_empty() {
+        return None;
+    }
+    let mut value: u32 = 0;
+    for &byte in token {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        let digit = u32::from(byte.saturating_sub(b'0'));
+        value = value.checked_mul(10)?.checked_add(digit)?;
+    }
+    Some(value)
+}
+
+fn integer(token: &[u8]) -> Option<i32> {
+    let (negative, digits) = if let Some(rest) = token.strip_prefix(b"-") {
+        (true, rest)
+    } else {
+        (false, token)
+    };
+    if digits.is_empty() {
+        return None;
+    }
+    let mut value: i32 = 0;
+    for &byte in digits {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        let digit = i32::from(byte.saturating_sub(b'0'));
+        value = value.checked_mul(10)?.checked_add(digit)?;
+    }
+    if negative {
+        value.checked_neg()
+    } else {
+        Some(value)
+    }
+}
+
+fn piece<'a>(line: &'a [u8], spans: &[Span], count: usize, index: usize) -> Option<&'a [u8]> {
+    if index >= count {
+        return None;
+    }
+    let span = spans.get(index)?;
+    line.get(usize::from(span.start)..usize::from(span.end))
+}
+
+fn tokens(line: &[u8]) -> Result<([Span; TOKENS], usize), ()> {
+    let mut spans = [Span { start: 0, end: 0 }; TOKENS];
+    let mut count = 0usize;
+    let mut index = 0usize;
+    while index < line.len() {
+        while line.get(index) == Some(&b' ') {
+            index = index.saturating_add(1);
+        }
+        if index >= line.len() {
+            break;
+        }
+        let start = index;
+        let mut quoted = false;
+        let mut escaped = false;
+        while index < line.len() {
+            let byte = *line.get(index).ok_or(())?;
+            if !quoted && byte == b' ' {
+                break;
+            }
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' && quoted {
+                escaped = true;
+            } else if byte == b'"' {
+                quoted = !quoted;
+            }
+            index = index.saturating_add(1);
+        }
+        if quoted || escaped || count >= TOKENS {
+            return Err(());
+        }
+        let start = u16::try_from(start).map_err(|_| ())?;
+        let end = u16::try_from(index).map_err(|_| ())?;
+        *spans.get_mut(count).ok_or(())? = Span { start, end };
+        count = count.saturating_add(1);
+    }
+    Ok((spans, count))
+}

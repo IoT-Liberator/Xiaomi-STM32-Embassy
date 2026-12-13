@@ -1,0 +1,20 @@
+# cargo-deny policy for the MCU workspace. Checked in CI (rust.yml, job supply-chain).
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "0BSD"]
+
+[advisories]
+ignore = [
+    # `bare-metal` is archived; it is a transitive dependency of cortex-m 0.7.x, which every
+    # Cortex-M crate we use (embassy-*, stm32-metapac) still depends on. No upgrade
+    # exists. Not a vulnerability. Re-check when cortex-m 0.8 is adopted by embassy.
+    { id = "RUSTSEC-2026-0110", reason = "unmaintained transitive dep of cortex-m 0.7; no replacement yet" },
+]
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

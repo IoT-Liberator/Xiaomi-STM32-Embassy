@@ -1,0 +1,27 @@
+[package]
+name = "link-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Simulation mutation for S5 tests only.
+mutant-level-unchecked = []
+mutant-th-fault-dropped = []
+mutant-nvm-fault-dropped = []
+mutant-door-event-dropped = []
+mutant-update-fan-running = []
+
+[dependencies]
+eeprom-3h.workspace = true
+miio-device.workspace = true
+purifier-core.workspace = true
+ui-3h.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,69 @@
+[workspace]
+resolver = "3"
+members = ["crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask"]
+default-members = ["crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# TIM2 supplies Embassy time; TIM5 CH2 drives the fan clock.
+embassy-stm32 = { version = "=0.6.0", features = ["stm32f412re", "time-driver-tim2", "exti", "defmt", "unstable-pac"] }
+embassy-executor = { version = "=0.10.0", features = ["platform-cortex-m", "executor-thread", "executor-interrupt", "defmt"] }
+embassy-time = { version = "=0.5.1", features = ["defmt", "defmt-timestamp-uptime"] }
+embassy-sync = { version = "=0.8.0", features = ["defmt"] }
+defmt = "=1.2.0"
+defmt-rtt = "=1.3.1"
+critical-section = "=1.2.0"
+# No `critical-section-single-core`: board-3h provides the implementation (BASEPRI, so that
+# critical sections cannot mask the supervisor deadline interrupt).
+cortex-m = "=0.7.10"
+cortex-m-rt = "=0.7.7"
+# Same PAC embassy-stm32 0.6.0 resolves to; used directly only for the F412 interrupt table in boot-3h.
+stm32-metapac = { version = "=21.0.0", features = ["stm32f412re", "rt"] }
+anyhow = "=1.0.104"
+clap = { version = "=4.6.7", features = ["derive"] }
+# Read-only ELF parsing: no compression features (keeps ruzstd/flate2 out of the tree).
+object = { version = "=0.37.3", default-features = false, features = ["read_core", "elf", "std"] }
+embedded-hal-async = "=1.0.0"
+# `powf` for the Auto and Sleep curves; pure Rust, no default features.
+libm = { version = "=0.2.16", default-features = false }
+drv-sht3x = { path = "crates/drivers/sht3x" }
+drv-clrc663 = { path = "crates/drivers/clrc663" }
+drv-ee24 = { path = "crates/drivers/ee24" }
+drv-pms = { path = "crates/drivers/pms" }
+drv-ssd1327 = { path = "crates/drivers/ssd1327" }
+ui-3h = { path = "crates/ui-3h" }
+# MIT; no heap, no unsafe. QR codes of the pairing screen.
+qrcodegen-no-heap = "=1.8.1"
+eeprom-3h = { path = "crates/eeprom-3h" }
+slot-image = { path = "crates/slot-image" }
+purifier-core = { path = "crates/purifier-core" }
+link-service = { path = "crates/link-service" }
+embassy-futures = "=0.1.2"
+board-3h = { path = "boards/board-3h", default-features = false }
+miio-device = { path = "crates/miio-device" }
+serde = { version = "=1.0.229", default-features = false, features = ["derive"] }
+postcard = { version = "=1.1.3", default-features = false }
+cobs = { version = "=0.5.1", default-features = false }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+serde_json = "=1.0.157"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = 2
+panic = "abort"
+overflow-checks = true
+
+[profile.dev]
+opt-level = 1

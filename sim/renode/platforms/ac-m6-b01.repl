@@ -1,0 +1,63 @@
+// STM32F412 simulation of the AC-M6-B01 board (docs/rust-rewrite/PINMAP_AC-M6-B01.md).
+using "platforms/cpus/stm32f412.repl"
+
+// Clock tree as the firmware sets it (board_3h::clocks): HSE 16 MHz, PLL to 56 MHz, APB1 /2,
+// APB2 /1, so every timer counts at 56 MHz. The timer models do not follow RCC; these must match.
+timer5:
+    frequency: 56000000
+
+// Embassy time driver.
+timer2:
+    frequency: 56000000
+
+// Dedicated supervisor tick.
+timer4:
+    frequency: 56000000
+
+door: Miscellaneous.Button @ gpioPortB 4
+    -> gpioPortB@4 | exti@4
+
+// PC12: button, inferred active-low polarity [V] (PINMAP row PC12).
+button: Miscellaneous.Button @ gpioPortC 12
+    invert: true
+    -> gpioPortC@12
+
+fan: Mocks.FanModel @ sysbus 0x50000000
+    timerBase: 0x40000C00
+    timerFrequency: 56000000
+    deadlineFrequency: 56000000
+    FG -> gpioPortA@0 | exti@0
+
+// PC2: fan-driver control line, candidate BRK [V] (PINMAP row PC2)
+gpioPortC:
+    2 -> fan@0
+
+// usart1 (MIIO host link, PA9/PA10) comes from the included stm32f4 platform.
+
+// PM sensor on USART6 (PA11/PA12, PINMAP §4.2). The model only feeds the UART receiver.
+pms: Mocks.PmsModel @ sysbus 0x50001000
+    uart: usart6
+
+// Temperature/humidity sensor on I2C1 (PB6/PB7, PINMAP §4.3).
+th: Mocks.Sht3xModel @ i2c1 0x44
+
+// Settings EEPROM on I2C1 (PINMAP §4.3, EEPROM_LAYOUT.md).
+nv: Mocks.Ee24Model @ i2c1 0x50
+
+// Touch controller on I2C3 (SCL PA8, SDA PC9) at 0x10; its interrupt drives PC7 (EXTI7).
+touch: Mocks.TouchModel @ i2c3 0x10
+    IRQ -> gpioPortC@7 | exti@7
+
+// Repair for Renode 1.16.1 never matching a timer compare value of 0 (SIMULATION.md): watches the
+// time-driver timer (TIM2, channel 2). Not a device on the board.
+timefix: Mocks.CompareZeroFix @ sysbus 0x50002000
+
+// TIM8 channel 3 on PC8: buzzer (PINMAP rows PC8 and TIM8, [C]). The suites read its registers.
+timer8:
+    frequency: 56000000
+
+// OLED controller on SPI2, D/C on PB14 (PINMAP rows PB12-PB15).
+oled: Mocks.Ssd1327Model @ spi2
+
+gpioPortB:
+    14 -> oled@0

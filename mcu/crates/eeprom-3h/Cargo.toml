@@ -1,0 +1,25 @@
+[package]
+name = "eeprom-3h"
+description = "Typed, byte-preserving model of the Air Purifier 3H settings EEPROM as laid out by stock firmware v17. Layout: docs/rust-rewrite/EEPROM_LAYOUT.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# defmt::Format on the public types, for the firmware.
+defmt = ["dep:defmt"]
+
+[dependencies]
+defmt = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = "warn"

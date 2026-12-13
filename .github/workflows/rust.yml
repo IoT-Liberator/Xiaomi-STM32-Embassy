@@ -1,0 +1,82 @@
+name: Rust MCU workspace
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  XTASK_LOCKED: '1'
+defaults:
+  run:
+    working-directory: mcu
+jobs:
+  check:
+    name: fmt, clippy, tests, thumbv7em build, size
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: mcu
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: flip-link@0.1.12
+      - name: Format
+        run: cargo xtask fmt --check
+      - name: Clippy
+        run: cargo xtask lint
+      - name: Tests
+        run: cargo xtask test
+      - name: Release build
+        run: cargo xtask build --release
+      - name: Size
+        run: cargo xtask size
+      - name: Pack slot image
+        run: cargo xtask pack
+      - name: Fault vectors
+        run: cargo xtask faults
+      # The packer and the start-up table are checked against the bootloader harness on every MCU
+      # change. Tests that need the stock image (the owner's local bundle) skip here; they are a
+      # required local gate before merging start-up, memory-map or packer changes (CI.md).
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Packed image against the bootloader harness
+        working-directory: sim/stock-bootloader
+        env:
+          AP3H_EVIDENCE_SEARCH: '0'
+          AP3H_PACKED_IMAGE: ${{ github.workspace }}/mcu/target/pack/app-3h.slot.bin
+        run: |
+          python -m pip install --require-hashes --no-deps -r requirements.txt
+          python -m pytest -q -rs tests/test_packed_image.py tests/test_boot_attempt.py
+      # Unsigned development ELFs use placeholder pins; they are not production firmware.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcu-elf-unsigned-dev
+          retention-days: 7
+          path: |
+            mcu/target/thumbv7em-none-eabihf/release/app-3h
+            mcu/target/thumbv7em-none-eabihf/release/boot-3h
+  supply-chain:
+    name: cargo-deny, cargo-audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-deny@0.20.2,cargo-audit@0.23.0
+      - run: cargo deny --locked check
+      - run: cargo audit

@@ -1,0 +1,37 @@
+# Stand-ins for the two manufacturer images of the STM32 that are not in this repository:
+# the bootloader and the application. Written from docs/rust-rewrite/STOCK_BOOTLOADER.md;
+# see README.md. Simulation only: never package, never flash.
+[package]
+name = "standin"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "boot-standin"
+path = "src/bin/boot.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "stock-app-standin"
+path = "src/bin/stock_app.rs"
+test = false
+bench = false
+
+[lib]
+test = false
+bench = false
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+debug = true
+codegen-units = 1
+
+[profile.dev]
+panic = "abort"
+
+# Its own workspace: no dependency, and not a member of mcu/.
+[workspace]
