@@ -107,6 +107,6 @@ the 5 s refresh deadlines of `Status` and `Air`, so a refresh can no longer slip
 - Auto steps use falling hysteresis; the supervisor applies a minimum change interval.
 - Reception is interrupt-driven, not DMA; v17 uses DMA2 stream 1.
 
-A missing valid PM reading for PM_STALE_MS (5 s placeholder) sets the PmSensor fault level; valid readings clear it. The Status fault bit reports the level. A `Fault{PmSensor}` event is sent only for a change after the first Status of a link establishment and may be coalesced or abandoned; see [Events](LINK_SERVICE.md#events).
+A missing valid PM reading for PM_STALE_MS (5 s placeholder) sets the PmSensor fault level; valid readings clear it. The Status fault bit reports the level. A `Fault{PmSensor}` event is sent only for a change after the first Status of a link establishment and may be coalesced or abandoned; see [the service 91 fault mask](LINK_SERVICE.md#service-91).
 
 Auto uses falling-only hysteresis of 5 µg/m³ in the simulation table, a PLACEHOLDER pending WP-0.4. The remembered step resets on no reading and on an applied mode or power change.
