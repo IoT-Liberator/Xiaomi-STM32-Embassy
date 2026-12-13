@@ -1,0 +1,17 @@
+[package]
+name = "drv-ssd1320"
+description = "SSD1320 driver for a 128 by 96 pixel window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+display-core.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true
+
+[lints]
+workspace = true
