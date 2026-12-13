@@ -60,6 +60,7 @@ mutant-auto-no-hysteresis = ["purifier-core/mutant-auto-no-hysteresis"]
 mutant-level-unchecked = ["link-service/mutant-level-unchecked"]
 [dependencies]
 purifier-core.workspace = true
+purifier-sensors.workspace = true
 drv-pms.workspace = true
 drv-sht3x.workspace = true
 drv-clrc663.workspace = true

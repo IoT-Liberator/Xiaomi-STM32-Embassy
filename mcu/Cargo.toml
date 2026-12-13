@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/purifier-runtime", "boards/pin-probe", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask", "crates/profiles", "crates/pairing-qr"]
-default-members = ["crates/purifier-runtime", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "xtask", "crates/profiles", "crates/pairing-qr"]
+members = ["crates/purifier-runtime", "boards/pin-probe", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask", "crates/profiles", "crates/pairing-qr", "crates/purifier-sensors", "crates/drivers/sht4x", "crates/drivers/sensirion"]
+default-members = ["crates/purifier-runtime", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "xtask", "crates/profiles", "crates/pairing-qr", "crates/purifier-sensors", "crates/drivers/sht4x", "crates/drivers/sensirion"]
 
 [workspace.package]
 version = "0.1.0"
@@ -33,6 +33,9 @@ object = { version = "=0.37.3", default-features = false, features = ["read_core
 embedded-hal-async = "=1.0.0"
 # `powf` for the Auto and Sleep curves; pure Rust, no default features.
 libm = { version = "=0.2.16", default-features = false }
+drv-sensirion = { path = "crates/drivers/sensirion" }
+drv-sht4x = { path = "crates/drivers/sht4x" }
+purifier-sensors = { path = "crates/purifier-sensors" }
 drv-sht3x = { path = "crates/drivers/sht3x" }
 drv-clrc663 = { path = "crates/drivers/clrc663" }
 drv-ee24 = { path = "crates/drivers/ee24" }

@@ -103,6 +103,7 @@ dependencies = [
  "link-service",
  "purifier-core",
  "purifier-runtime",
+ "purifier-sensors",
  "ui-3h",
 ]
 
@@ -461,11 +462,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "drv-sensirion"
+version = "0.1.0"
+
+[[package]]
 name = "drv-sht3x"
 version = "0.1.0"
 dependencies = [
+ "drv-sensirion",
  "embedded-hal-async",
  "proptest",
+]
+
+[[package]]
+name = "drv-sht4x"
+version = "0.1.0"
+dependencies = [
+ "drv-sensirion",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -1107,6 +1121,23 @@ dependencies = [
  "board-3h",
  "embassy-futures",
  "link-service",
+ "purifier-core",
+]
+
+[[package]]
+name = "purifier-sensors"
+version = "0.1.0"
+dependencies = [
+ "drv-clrc663",
+ "drv-ee24",
+ "drv-pms",
+ "drv-sht3x",
+ "drv-sht4x",
+ "embassy-futures",
+ "embassy-sync",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-io-async 0.7.0",
  "purifier-core",
 ]
 
