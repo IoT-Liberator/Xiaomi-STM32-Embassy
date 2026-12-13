@@ -20,6 +20,7 @@ pub use mean::Pm25Mean;
 pub mod rpm;
 pub use rpm::RpmMeter;
 pub mod panel;
+pub mod profile;
 
 pub mod supervisor;
 pub use supervisor::*;

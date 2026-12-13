@@ -1086,6 +1086,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "purifier-profiles"
+version = "0.1.0"
+dependencies = [
+ "purifier-core",
+]
+
+[[package]]
 name = "purifier-runtime"
 version = "0.1.0"
 dependencies = [

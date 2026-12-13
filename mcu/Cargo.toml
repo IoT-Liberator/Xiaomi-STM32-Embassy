@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/purifier-runtime", "boards/pin-probe", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask"]
-default-members = ["crates/purifier-runtime", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "xtask"]
+members = ["crates/purifier-runtime", "boards/pin-probe", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "crates/link-service", "boards/board-3h", "apps/app-3h", "apps/boot-3h", "xtask", "crates/profiles"]
+default-members = ["crates/purifier-runtime", "crates/slot-image", "crates/drivers/pms", "crates/drivers/sht3x", "crates/drivers/clrc663", "crates/drivers/ee24", "crates/drivers/ssd1327", "crates/ui-3h", "crates/eeprom-3h", "crates/miio-device", "crates/purifier-core", "xtask", "crates/profiles"]
 
 [workspace.package]
 version = "0.1.0"
@@ -44,6 +44,7 @@ qrcodegen-no-heap = "=1.8.1"
 eeprom-3h = { path = "crates/eeprom-3h" }
 slot-image = { path = "crates/slot-image" }
 purifier-core = { path = "crates/purifier-core" }
+purifier-profiles = { path = "crates/profiles" }
 link-service = { path = "crates/link-service" }
 embassy-futures = "=0.1.2"
 board-3h = { path = "boards/board-3h", default-features = false }
