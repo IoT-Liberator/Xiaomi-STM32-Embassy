@@ -145,7 +145,7 @@ impl Interface for Oled {
 #[cfg(feature = "meb1")]
 pub(super) fn finish_pins() {
     use hal::pac::{
-        GPIOA, GPIOB, USART2,
+        GPIOA, GPIOB, GPIOC, USART2,
         gpio::vals::{Ospeedr, Pupdr},
     };
     GPIOA.ospeedr().modify(|w| {
@@ -160,6 +160,7 @@ pub(super) fn finish_pins() {
         w.set_pupdr(12, Pupdr::PULL_UP);
         w.set_pupdr(13, Pupdr::FLOATING);
     });
+    GPIOC.pupdr().modify(|w| w.set_pupdr(14, Pupdr::PULL_UP));
     // The Elite particulate sensor link only receives.
     USART2.cr1().modify(|w| w.set_te(false));
 }

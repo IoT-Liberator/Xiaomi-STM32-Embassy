@@ -2,6 +2,7 @@ mod clocks;
 #[cfg(feature = "vb4")]
 mod deadline;
 mod fan;
+mod idle;
 mod interrupts;
 mod io;
 
@@ -50,6 +51,7 @@ pub struct Ports {
     #[cfg(feature = "vb4")]
     deadline: purifier_core::deadline::Deadline<deadline::Tim3>,
     _tach: Line,
+    _reserved: idle::Reserved,
     contact: Line,
     lid: Option<Line>,
     key: Line,
@@ -175,6 +177,72 @@ impl Ports {
 /// Call once, before scheduling any timer or using a bus.
 pub fn init() -> Ports {
     let p = clocks::take();
+    use Level::{High, Low};
+    use idle::{af, latch};
+    // Unused GPIO assignments are confined to the emulator. These are
+    // initial latches only. No UV, plasma or ionization control is exposed.
+    #[cfg(feature = "meb1")]
+    let reserved = [
+        af(p.PA11, 8),
+        af(p.PA12, 8), // USART6
+        af(p.PA7, 9),  // TIM14 tone
+        af(p.PA9, 1),
+        af(p.PA15, 1),
+        af(p.PB10, 1),
+        af(p.PC7, 3),
+        af(p.PC8, 3),
+        latch(p.PA0, Low),
+        latch(p.PA1, Low),
+        latch(p.PB1, High),
+        latch(p.PC0, High),
+        latch(p.PC10, High),
+        latch(p.PC13, High),
+        latch(p.PC14, High),
+        latch(p.PD2, Low),
+        // PB3 (UV) and PC11 (plasma) deliberately remain untouched.
+    ];
+    #[cfg(feature = "mb5")]
+    let reserved = [
+        af(p.PA2),
+        idle::rx(p.PA3), // USART2
+        af(p.PA6),
+        af(p.PA7),
+        af(p.PB0),
+        af(p.PC8), // TIM3, TIM8
+        latch(p.PA5, High),
+        latch(p.PA11, High),
+        latch(p.PA15, Low),
+        latch(p.PC3, High),
+        latch(p.PC7, High),
+        latch(p.PC13, Low),
+    ];
+    #[cfg(feature = "vb4")]
+    let reserved = [
+        af(p.PC12),
+        idle::rx(p.PD2), // UART5
+        af(p.PA9),
+        af(p.PA10),
+        af(p.PA11),
+        af(p.PC9), // TIM1, TIM8
+        latch(p.PA1, Low),
+        latch(p.PA15, High),
+        latch(p.PC8, High),
+        latch(p.PB4, High),
+        latch(p.PB5, High),
+        latch(p.PB14, Low),
+        latch(p.PC13, Low),
+    ];
+    #[cfg(feature = "za1")]
+    let reserved = [
+        af(p.PA6),
+        af(p.PA7),
+        af(p.PB0),
+        af(p.PB1),
+        af(p.PC8), // TIM3, TIM8
+        latch(p.PA15, Low),
+        latch(p.PC2, High),
+        latch(p.PC12, High),
+    ];
     let pwm_pin = PwmPinConfig {
         #[cfg(feature = "meb1")]
         pull: Pull::None,
@@ -343,6 +411,7 @@ pub fn init() -> Ports {
         #[cfg(feature = "vb4")]
         deadline: deadline::new(p.TIM3),
         _tach: tach,
+        _reserved: reserved,
         contact,
         lid,
         key,
