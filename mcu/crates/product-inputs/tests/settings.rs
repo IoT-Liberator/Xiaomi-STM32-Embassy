@@ -1,0 +1,166 @@
+//! Round-trip synthetic settings through product slots and check all untouched bytes.
+use product_inputs::{
+    Model::{self, *},
+    nv::{FOUR_MARKER, Layout, Stored},
+};
+use purifier_core::{Mode, Settings};
+
+const DEFAULT: Stored = Stored {
+    settings: Settings {
+        power: false,
+        mode: Mode::Auto,
+        fan_level: 1,
+        favorite_level: 0,
+        child_lock: false,
+        buzzer: true,
+        brightness: 2,
+    },
+    gestures: false,
+    plasma: false,
+    uv: false,
+    ionizer: false,
+};
+
+fn unknown(model: Model) -> [u8; 0x300] {
+    let mut image = [0xa5; 0x300];
+    if matches!(model, Mb5 | Vb4) {
+        image[0x20..0x30].copy_from_slice(&FOUR_MARKER);
+    }
+    image
+}
+fn requested(model: Model) -> Stored {
+    let manual = model != Za1;
+    Stored {
+        settings: Settings {
+            power: true,
+            mode: if manual { Mode::Manual } else { Mode::Favorite },
+            fan_level: if manual { 3 } else { 1 },
+            favorite_level: 6,
+            child_lock: manual,
+            buzzer: false,
+            brightness: 0,
+        },
+        gestures: model == Za1,
+        plasma: model == Meb1,
+        uv: model == Meb1,
+        ionizer: matches!(model, Mb5 | Vb4),
+    }
+}
+#[test]
+fn unchanged_fields_keep_unknown_values_and_unsupported_commands_are_ignored() {
+    for model in [Meb1, Mb5, Vb4, Za1] {
+        let mut image = unknown(model);
+        let before = Stored::decode(model, &image, DEFAULT).unwrap();
+        assert_eq!(before, DEFAULT);
+        assert!(!before.update(model, &mut image, &before));
+        let mut next = before;
+        match model {
+            Meb1 => next.ionizer = true,
+            Mb5 | Vb4 => {
+                next.settings.fan_level = 3;
+                next.uv = true;
+            }
+            Za1 => {
+                next.settings.child_lock = true;
+                next.plasma = true;
+            }
+        }
+        assert!(!next.update(model, &mut image, &before));
+        assert_eq!(image, unknown(model));
+    }
+}
+
+#[test]
+fn model_settings_round_trip_and_exact_fields_change() {
+    for model in [Meb1, Mb5, Vb4, Za1] {
+        let mut image = unknown(model);
+        let mut expected = image;
+        let next = requested(model);
+        assert!(next.update(model, &mut image, &DEFAULT));
+        match model {
+            Meb1 => {
+                expected[..4].copy_from_slice(&[1, 3, 6, 3]);
+                for (offset, value) in [(0x20, 0), (0x40, 0), (0x60, 1), (0x80, 1), (0x81, 1)] {
+                    expected[offset] = value;
+                }
+            }
+            Mb5 | Vb4 => {
+                expected[0x40] = 3;
+                let rpm: u32 = if model == Mb5 { 1450 } else { 1280 };
+                for (addr, v) in [
+                    (0x44, 0),
+                    (0x4c, 1),
+                    (0x54, 1),
+                    (0x74, rpm),
+                    (0xc0, 0),
+                    (0xc4, 1),
+                ] {
+                    expected[addr..addr + 4].copy_from_slice(&v.to_le_bytes());
+                }
+            }
+            Za1 => {
+                for (offset, value) in [
+                    (0x40, 2),
+                    (0x44, 6),
+                    (0x45, 1),
+                    (0x46, 0),
+                    (0x1e0, 1),
+                    (0x2a4, 2),
+                ] {
+                    expected[offset] = value;
+                }
+            }
+        }
+        assert_eq!(image, expected, "{model:?}");
+        assert_eq!(Stored::decode(model, &image, DEFAULT), Some(next));
+        assert!(!next.update(model, &mut image, &DEFAULT));
+        assert!(DEFAULT.update(model, &mut image, &next));
+        assert_eq!(Stored::decode(model, &image, DEFAULT), Some(DEFAULT));
+    }
+}
+#[test]
+fn manual_level_rewrites_the_compound_mode_only_in_manual() {
+    for model in [Mb5, Vb4] {
+        let mut image = unknown(model);
+        let before = requested(model);
+        assert!(before.update(model, &mut image, &DEFAULT));
+        let mut next = before;
+        next.settings.fan_level = 1;
+        let mut expected = image;
+        expected[0x40] = 5;
+        assert!(next.update(model, &mut image, &before));
+        assert_eq!(expected, image);
+        assert_eq!(Stored::decode(model, &image, DEFAULT), Some(next));
+    }
+}
+#[test]
+fn invalid_scalars_fall_back_independently_no_other_fields_are_repaired() {
+    let mut image = unknown(Vb4);
+    let map = Layout::new(Vb4);
+    assert!(map.write(&mut image, 0, 6));
+    assert!(map.write(&mut image, 1, 77));
+    assert!(map.write(&mut image, 5, 1));
+    assert!(map.write(&mut image, 15, 1450)); // valid only for the other model
+    assert!(map.write(&mut image, 34, 8));
+    let before = Stored::decode(Vb4, &image, DEFAULT).unwrap();
+    assert_eq!(
+        before.settings,
+        Settings {
+            mode: Mode::Favorite,
+            power: true,
+            ..DEFAULT.settings
+        }
+    );
+    let mut next = before;
+    next.ionizer = true;
+    let mut expected = image;
+    expected[0xc4..0xc8].copy_from_slice(&1u32.to_le_bytes());
+    assert!(next.update(Vb4, &mut image, &before));
+    assert_eq!(image, expected);
+    image[0x2f] = 1;
+    assert!(Stored::decode(Vb4, &image, DEFAULT).is_none());
+    assert!(!DEFAULT.update(Vb4, &mut image, &next));
+    let mut bad = DEFAULT;
+    bad.settings.mode = Mode::Manual;
+    assert!(!bad.update(Za1, &mut unknown(Za1), &DEFAULT));
+}

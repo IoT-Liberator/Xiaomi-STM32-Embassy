@@ -13,6 +13,8 @@ drv-sht3x.workspace = true
 drv-sht4x.workspace = true
 drv-sensirion.workspace = true
 purifier-sensors.workspace = true
+purifier-core.workspace = true
+purifier-profiles.workspace = true
 libm.workspace = true
 
 [lints]

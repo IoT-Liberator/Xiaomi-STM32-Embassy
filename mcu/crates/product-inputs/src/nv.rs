@@ -2,8 +2,10 @@
 //! board. A view needs only the occupied prefix and never clears unknown bytes.
 //! Elite and Smartmi have no verified on-wire identity marker here, so their
 //! selection must come from the board profile. Never use them for autodetection.
+mod settings;
 use crate::Model;
 use purifier_sensors::storage::{Codec, Field};
+pub use settings::Stored;
 
 /// 4 and 4 Pro use the same marker, including its terminating NUL.
 pub const FOUR_MARKER: [u8; 16] = *b"smartmi_air_va2\0";
@@ -155,8 +157,8 @@ impl Codec for Layout {
                 2 => ("favorite_index", 2, 1, true),
                 3 => ("manual_level", 3, 1, true),
                 4 => ("brightness", 0x40, 1, true),
-                5 => ("setting_20", 0x20, 1, false),
-                6 => ("setting_60", 0x60, 1, false),
+                5 => ("beep", 0x20, 1, true),
+                6 => ("child_lock", 0x60, 1, true),
                 7 => ("setting_140", 0x140, 1, false),
                 8 => ("setting_e0", 0xe0, 1, false),
                 9 => ("plasma", 0x81, 1, true),
@@ -192,6 +194,8 @@ impl Codec for Layout {
                 3 => ("favorite_index", 0x44, 1, true),
                 GESTURE_ENABLE => ("gestures", 0x45, 1, true),
                 0x1c => ("brightness", 0x2a4, 1, true),
+                0x1d => ("beep", 0x46, 1, true),
+                0x3f => ("power", 0x1e0, 1, true),
                 0x38 | 0x3a..=0x3e => {
                     let index = GAS_SLOTS.iter().position(|&s| s == slot)?;
                     ("gas_state", (GAS_OFFSET + 4 * index) as u16, 4, true)
