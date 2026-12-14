@@ -1,4 +1,4 @@
-// The board as the end-to-end update suite uses it (docs/rust-rewrite/END_TO_END_SIMULATION.md):
+// The board as the end-to-end update suite uses it (docs/END_TO_END_SIMULATION.md):
 // the same machine, started from its reset vector by a bootloader in sectors 0-1.
 using "./ac-m6-b01.repl"
 

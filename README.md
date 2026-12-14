@@ -1,107 +1,113 @@
 # Xiaomi-STM32-Embassy
 
-One Rust and Embassy workspace supports five air purifier controllers.
-The **Mi Air Purifier 3H** has a firmware build for its STM32F412RE and
-a simulator. **Elite, 4, 4 Pro and Smartmi** have emulator builds only.
-Each board needs its own binary because the pins, clocks and boot addresses differ.
+Rust and Embassy firmware for five air purifier controllers. The MCU reads
+sensors, controls the fan, drives the OLED and handles local input. A separate
+Wi-Fi processor communicates with the MCU over MIIO UART.
 
-| Purifier | MIIO model | Build selector | Clock | OLED | Output |
+**The 3H has a firmware build and a simulator. Elite, 4, 4 Pro and Smartmi
+are emulator targets only.** Each board has its own pin assignments, clocks
+and image layout. Select one model per build.
+
+| Xiaomi 3H · Auto | Rust · Auto | ESP32 update | Factory reset | Pairing demo |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Xiaomi 3H showing PM2.5 of 12](docs/images/3h/xiaomi/auto-12.png) | ![Rust showing the same reading](sim/renode/golden/ui/main_pm12.png) | ![Update at 42 percent](sim/renode/golden/ui/update.png) | ![Two-key hold and factory reset countdown](docs/images/3h/factory-reset.gif) | ![Illustrative QR with an all-zero manual code](docs/images/3h/pairing.png) |
+
+[**Open the OLED gallery**](docs/UI_GALLERY.md) for side-by-side 3H screens,
+animated button holds and examples of the pairing and update screens.
+The example QR contains `0000 0000 000` and cannot commission a device.
+
+## Supported boards
+
+| Purifier | MIIO model | Selector | CPU clock | OLED | Pin map |
 | --- | --- | --- | ---: | --- | --- |
-| 3H | `zhimi.airpurifier.mb3` | `mb3` (default) | 56 MHz | SSD1327 | 3H slot and simulator |
-| Elite | `zhimi.airp.meb1` | `meb1` | 72 MHz | SSD1327 | Simulator |
-| 4 | `zhimi.airp.mb5` | `mb5` | 72 MHz | SSD1327 | Simulator |
-| 4 Pro | `zhimi.airp.vb4` | `vb4` | 72 MHz | SSD1327 | Simulator |
-| Smartmi | `zhimi.airpurifier.za1` | `za1` | 120 MHz | SSD1320 | Simulator |
+| 3H | `zhimi.airpurifier.mb3` | `mb3` (default) | 56 MHz | SSD1327 | [AC-M6-B01](docs/PINMAP_AC-M6-B01.md) |
+| Elite | `zhimi.airp.meb1` | `meb1` | 72 MHz | SSD1327 | [Elite](docs/PINMAP_MEB1.md) |
+| 4 | `zhimi.airp.mb5` | `mb5` | 72 MHz | SSD1327 | [4](docs/PINMAP_MB5.md) |
+| 4 Pro | `zhimi.airp.vb4` | `vb4` | 72 MHz | SSD1327 | [4 Pro](docs/PINMAP_VB4.md) |
+| Smartmi | `zhimi.airpurifier.za1` | `za1` | 120 MHz | SSD1320 | [Smartmi](docs/PINMAP_ZA1.md) |
 
-The controller reads sensors, drives the fan and OLED, handles buttons
-and exchanges MIIO messages with a Wi-Fi processor over UART. The
-[controller profiles](docs/rust-rewrite/PURIFIER_PROFILES.md) describe
-shared code, hardware assumptions and what the tests exercise.
+The pin maps distinguish assignments confirmed by inference from electrical
+measurements. The 3H firmware has run on a physical purifier. See the
+[board comparison](docs/PURIFIER_PROFILES.md) for what has been tested
+on each target.
 
-| What you want to do | Where to start |
-| --- | --- |
-| Build a controller or run host tests | [Rust workspace](mcu/README.md) |
-| Run a virtual purifier without hardware | [Renode setup](sim/renode/README.md) |
-| Inspect pins and motor supervision | [Four emulator boards](mcu/boards/purifier-ports/PORTS.md) · [3H pin map](docs/rust-rewrite/PINMAP_AC-M6-B01.md) · [Supervisor](docs/rust-rewrite/SUPERVISOR.md) |
-| Add Matter or build the Wi-Fi firmware | [IoT-Liberator/Xiaomi-ESP32-Matter](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter) |
+## What changes with the Rust firmware
 
-The two processors have separate firmware images. The 3H can keep its
-original STM32 application when using the companion ESP32 firmware.
-The **Mi Robot Vacuum-Mop Essential (MJSTG1)** keeps its original Amicro
-controller. Its ESP32 support lives in the companion repository.
+- **[AutoCurve](docs/AUTO_CURVE.md)** can replace the 3H's six Auto bands and
+  fixed Sleep speed with a continuous response to the one-minute PM2.5 average.
+  Auto and Sleep each have a curve, offset and speed cap. The default 3H
+  build keeps the original response. The `sim-curve-forced` variant exercises
+  the continuous curve in Renode.
+- **[Update progress](docs/UI_GALLERY.md#update-progress)** adds a bar and
+  the highest percentage reported by the ESP32. Without a percentage the
+  bar stays empty. The MCU's own firmware transfer has no percentage.
+- **[MIIO extensions by board and sensor](docs/MIIO_EXTENSIONS.md#applicability)**
+  cover pairing, diagnostics, extra particle readings and conditional controls.
+  A compatible host probes `91:1` and reads `91:2` to discover capabilities.
+  The table lists prerequisites and effects for every service 91 property.
 
-## Start with the host tests
+## Run the host tests
 
-Install Rust through rustup. From a checkout of this repository, run
+Install Rust through rustup. The [toolchain file](mcu/rust-toolchain.toml)
+selects the compiler and Arm target. From the repository root, run
 
 ```sh
 cd mcu
 cargo xtask test --locked
 ```
 
-The [toolchain file](mcu/rust-toolchain.toml) selects Rust 1.99.1 and the
-Arm target. The tests run locally without a purifier or an ESP32 SDK.
-Tests that compare against private device captures skip those comparisons
-when the files are absent.
+Host tests run without a purifier or ESP32 SDK. Tests against private
+captures skip those comparisons when the files are absent.
 
-## Simulate Elite, 4, 4 Pro or Smartmi
+## Build a controller
 
-Install [Renode and its test tools](sim/renode/README.md) and flip-link.
-Run these commands in `mcu/`. Substitute any selector from the four simulator
-rows above.
+Run the remaining commands in `mcu/`. Install the linker once.
 
 ```sh
 cargo install flip-link --version 0.1.12 --locked
 export XTASK_LOCKED=1
-cargo xtask build --release --board meb1
+cargo xtask build --release --board mb3
+cargo xtask size --board mb3
+```
+
+Replace `mb3` with any selector in the table for a different build.
+The [workspace guide](mcu/README.md) lists output paths and feature choices.
+Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original
+bootloader. **Do not flash an ELF, `boot-3h` or a `*.sim.bin` transfer.**
+
+## Run a virtual purifier
+
+Install [Renode and its test tools](docs/LOCAL_VALIDATION.md#renode-simulation).
+For example, to pack and verify Elite and run its local tests, use
+
+```sh
 cargo xtask pack --board meb1
 cargo xtask verify --board meb1 target/pack/meb1.sim.bin
 cargo xtask sim --board meb1
 ```
 
-The local suite boots the ELF and the payload extracted from a verified
-transfer. It uses a simulated MIIO host. The ESP32 firmware for the 3H
-only accepts the 3H identity. The other four boards have no installation
-or update implementation. **Keep the `*.sim.bin` files in the emulator.**
-A valid checksum cannot establish acceptance by a physical bootloader.
+For the 3H suites, run `cargo xtask sim --board mb3`. The four other targets
+boot both the ELF and the payload from a verified transfer, using a simulated
+MIIO peer. These tests do not establish that a physical bootloader accepts
+the image.
 
-## Build the 3H controller
+## Documentation
 
-Continue in `mcu/`. The Arm build uses flip-link. Install it once, then
-build the firmware and check its memory budget.
+- [Documentation index](docs/README.md) groups the hardware, driver, control,
+  protocol and test references by task and model.
+- [Motor supervision](docs/SUPERVISOR.md) explains how door contacts, speed
+  limits and tachometer feedback affect a fan request.
+- [Local validation](docs/LOCAL_VALIDATION.md) covers the host, emulator and
+  [3H bootloader harness](sim/stock-bootloader/README.md).
+- [MIIO and service 91](docs/LINK_SERVICE.md) describe the serial connection.
+  [Xiaomi-ESP32-Matter](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
+  contains the Wi-Fi and Matter firmware. The 3H can retain its original
+  MCU application. [Two-processor tests](docs/END_TO_END_SIMULATION.md)
+  currently cover the 3H.
 
-```sh
-cargo install flip-link --version 0.1.12 --locked
-export XTASK_LOCKED=1
-cargo xtask build --release
-cargo xtask size
-```
-
-The application ELF is `target/thumbv7em-none-eabihf/release/app-3h`.
-The original bootloader stays on the device. It expects a [packed slot
-image](docs/rust-rewrite/IMAGE_FORMAT.md) with a 512-byte header.
-**Do not flash the ELF or the experimental `boot-3h` placeholder.**
-The commands above only build and inspect local files.
-
-## Test the 3H update path
-
-- [Local validation](docs/rust-rewrite/LOCAL_VALIDATION.md) covers the host
-  suite, the packed application and Renode. The [bootloader harness](sim/stock-bootloader/README.md)
-  can use [stand-in firmware](sim/standin/) without a manufacturer dump.
-- The [MIIO extensions](docs/MIIO_EXTENSIONS.md) describe service 91, which
-  the ESP32 probes to discover the additional controller features.
-- The [two-processor simulation](docs/rust-rewrite/END_TO_END_SIMULATION.md#8-the-real-esp32-image-in-esp-emu-joined-to-the-simulated-mcu)
-  runs the ESP32 image in esp-emu and the STM32 application in Renode.
-  The ESP32 repository [pins the controller revision](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/mcu-revision.txt)
-  for that test. Use its [setup instructions](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/e2e/README.md)
-  when testing both processors together.
-
-## Project history and licensing
-
-This workspace started from `AirPurifier3H-Matter` revision
-`6292c31868fa5671063a2ea09a850d2fd9d341e9`. The [implementation notes](docs/rust-rewrite/PROGRESS.md)
-describe the components and the hardware tests performed during development.
+## License
 
 The Rust workspace uses the [Apache License 2.0](LICENSE).
-The display includes glyphs generated from Inter. See the [font notice](mcu/crates/ui-3h/assets/LICENSE-OFL-copyright.txt)
-and [display asset notes](docs/rust-rewrite/UI_OLED.md).
+The display includes glyphs generated from Inter. See the
+[font notice](mcu/crates/ui-3h/assets/LICENSE-OFL-copyright.txt) and
+[display asset notes](docs/UI_OLED.md).

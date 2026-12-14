@@ -2,7 +2,7 @@
 //!
 //! The MCU polls with `get_down` and answers the property set in `main/miot_map_3h.c`, with
 //! the stock v17 grammar and result codes so the stock ESP32 works too
-//! (`docs/rust-rewrite/MIIO_PARITY.md`).
+//! (`docs/MIIO_PARITY.md`).
 //! Our extensions live in MIIO service 91 (`docs/MIIO_EXTENSIONS.md`); nothing of it goes out
 //! before the host has read 91:1 (the extension is *armed*).
 //!
@@ -70,7 +70,7 @@ pub const TIME_QUERY_MS: u64 = 3_600_000;
 /// Retry of the `time posix` query while the ESP32 has no time.
 pub const TIME_RETRY_MS: u64 = 60_000;
 
-/// Stock result codes (v17, `docs/rust-rewrite/MIIO_PARITY.md`).
+/// Stock result codes (v17, `docs/MIIO_PARITY.md`).
 pub mod code {
     /// Accepted.
     pub const OK: i32 = 0;

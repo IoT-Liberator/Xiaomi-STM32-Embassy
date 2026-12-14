@@ -27,7 +27,7 @@ pub const fn brake_params() -> Option<BrakeParams> {
 }
 
 // Simulation-only placeholder: v17 leaves PC2 low at init, then high when the
-// motor clock runs [V]. Bench WP-0.4 decides its actual role and polarity.
+// motor clock runs [V]. Its electrical role and polarity require a bench measurement.
 #[cfg(any(feature = "sim", test))]
 const fn sim_brake_params() -> BrakeParams {
     BrakeParams {

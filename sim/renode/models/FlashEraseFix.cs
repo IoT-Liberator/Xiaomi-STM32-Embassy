@@ -1,5 +1,5 @@
 // Simulation-only repair for a defect of Renode 1.16.1's STM32F4 flash controller model
-// (docs/rust-rewrite/SIMULATION.md, "sector erase clears too little of sectors 4 and 5").
+// (docs/SIMULATION.md, "sector erase clears too little of sectors 4 and 5").
 //
 // The part's sectors are 4 x 16 KiB, 1 x 64 KiB, then 128 KiB each. In this Renode release an erase of
 // sector 4 clears its first 16 KiB only and an erase of sector 5 its first 64 KiB only; sectors 0 to 3, 6

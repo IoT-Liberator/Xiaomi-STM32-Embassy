@@ -117,7 +117,7 @@ async fn run(mut uart: impl Read + Write) {
         if !nv_handed_over && !matches!(crate::nv::state(), crate::nv::NvState::Pending) {
             nv_handed_over = true;
             // v17 keeps its settings and speeds in the EEPROM: a recognised image gives
-            // them back (`docs/rust-rewrite/MIIO_PARITY.md`).
+            // them back (`docs/MIIO_PARITY.md`).
             if let Some(stock) = load_stock() {
                 restore_settings(&mut ctl, &stock);
                 apply_speeds(&mut ctl, &stock);

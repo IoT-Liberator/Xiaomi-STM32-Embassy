@@ -117,6 +117,10 @@ impl Session {
                 || tx.starts_with(b"model ")
                 || tx.starts_with(b"ble_config ")
                 || tx.starts_with(b"mcu_version ")
+                // Timed queries depend on elapsed time, not the accepted lines.
+                // An unrecognized answer leaves network and time unchanged.
+                || tx == b"net\r"
+                || tx == b"time posix\r"
             {
                 self.dev.push(now, b"ok\r");
                 continue;

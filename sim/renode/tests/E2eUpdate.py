@@ -4,7 +4,7 @@ The MCU is the Renode machine; its USART1 is connected to a Renode socket termin
 side is the process built by sim/e2e/build-host.sh from the firmware's own sources. This library
 is the wire between them and the clock for both: it lets the machine run for one step of
 virtual time, gives the bytes the UART produced to the process together with that time, and
-writes the process's answer to the UART. See docs/rust-rewrite/END_TO_END_SIMULATION.md.
+writes the process's answer to the UART. See docs/END_TO_END_SIMULATION.md.
 """
 import re
 import select

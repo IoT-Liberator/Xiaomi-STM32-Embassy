@@ -1,0 +1,95 @@
+# Settings EEPROM
+
+All five [purifier profiles](PURIFIER_PROFILES.md) use the same I²C transport.
+The build selects the [field layout](EEPROM_LAYOUT.md) and the application decides
+which changes to persist. The four targets running `app-purifier` are simulator
+targets. Their read lengths describe the mapped settings area, without implying
+a physical chip capacity.
+
+| Profile | Storage bus, SCL/SDA | Rate | Bytes read per pass | Recognition at `0x0020` |
+| --- | --- | ---: | ---: | --- |
+| [3H](PINMAP_AC-M6-B01.md) | I2C1 PB6/PB7 | 100 kHz | 8192 | `smartmi_air_ma4` + NUL |
+| [Elite](PINMAP_MEB1.md) | I2C1 PB8/PB9 | 400 kHz | 368 | Selected by board |
+| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | 100 kHz | 256 | `smartmi_air_va2` + NUL |
+| [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | 100 kHz | 256 | `smartmi_air_va2` + NUL |
+| [Smartmi](PINMAP_ZA1.md) | I2C1 PB6/PB7 | 100 kHz | 768 | Selected by board |
+
+The [RFID reader](DRIVER_RFID.md) shares this bus on each board. On 3H, 4 and
+4 Pro the [climate sensor](DRIVER_TH.md) shares it too.
+
+## Shared transfers
+
+[`drv-ee24`](../mcu/crates/drivers/ee24/src/lib.rs) uses 7-bit address `0x50`
+and two address bytes, high first. A random read writes the starting address
+then reads data in the same transaction. `load_verified` reads the configured
+region twice in 16-byte chunks, with up to three attempts per chunk on bus
+errors. It reports the first mismatching offset. A matching second pass checks
+repeatability. The application still has to recognise the layout.
+
+`write_page` sends the address followed by up to 32 data bytes. A write crossing
+a 32-byte page or the configured end returns `Range` without bus traffic.
+An empty write sends nothing. Both applications keep requested and confirmed
+values separately, so a change arriving during read-back can still be saved.
+A successful MIIO setter acknowledges a change in RAM before EEPROM confirmation.
+
+## 3H
+
+The [I2C1 task](../mcu/apps/app-3h/src/i2c1.rs) interleaves EEPROM chunks,
+climate steps and reader accesses. A clean boot read takes 1024 transactions,
+about two seconds at 100 kHz. A blocking transfer has a 5 ms timeout and yields
+afterwards. The motor supervisor runs on a separate interrupt executor.
+
+The [3H loader](../mcu/apps/app-3h/src/nv.rs) makes up to three verified loads,
+100 ms apart on the board and 700 ms apart in the simulator. The controller
+requests zero speed until this finishes. A recognised image supplies the
+[stored settings and RPM values](../mcu/apps/app-3h/src/control/mb3.rs).
+An unreadable image or a verified image with a missing marker leaves the
+boot defaults in effect (power on, Auto), disables EEPROM writes and sets
+bit 5 of the [service 91 fault mask](MIIO_EXTENSIONS.md) at `91:3`.
+A blank device follows the missing-marker path. The firmware retains a
+verified startup snapshot and logs its digest. MIIO has no full-image readout.
+
+The [storage service](../mcu/crates/purifier-sensors/src/storage.rs) writes
+changed four-byte cells. For each of up to three write attempts it polls for
+read-back every 2 ms, up to ten reads. A mismatching reply ends that attempt.
+The task scans pending changes on request and every five seconds. It keeps
+the original startup snapshot separate from the live cells.
+
+Settings, speeds and MIIO-backed fields change on demand. The
+[filter task](FILTER_LIFE.md) queues running statistics and filter use every
+300 running seconds. It also queues use on a tag change that supplies a new
+value, a reset or an accepted use override. No host backup acknowledgement
+participates in the write path.
+
+## Elite, 4, 4 Pro and Smartmi
+
+[Simulator storage](../mcu/apps/app-purifier/src/storage.rs) verifies a prefix
+rounded up to a 16-byte boundary before processing operator inputs. It rejects
+the 3H marker on all four targets. Elite and Smartmi also reject the 4 family
+marker. Neither has a verified positive identity marker here, so an erased
+prefix can supply defaults on those two boards. On 4 and 4 Pro a matching
+marker is required even on a synthetic blank image.
+
+A failed load or rejected image leaves the application stopped by default.
+It accepts subsequent operator commands in RAM with writes disabled. This
+application does not publish the 3H storage fault bit.
+
+Each pass handles a due reader operation or one EEPROM transfer. A changed
+field is written at its mapped width, then read back at least 6 ms later,
+even if the write reported a bus error. A mismatch leaves the field pending.
+An unreadable pending write can delay later changes. Smartmi checkpoints
+its 24-byte gas record as one page-local write on a power-off transition.
+The [settings codec](../mcu/crates/product-inputs/src/nv/settings.rs) leaves
+unknown values and neighbouring bytes intact when a setting is unchanged.
+
+## Simulation coverage
+
+- [Driver tests](../mcu/crates/drivers/ee24/tests/driver.rs) cover addressing,
+  range checks, bus errors and page boundaries.
+- [3H EEPROM scenarios](../sim/renode/tests/nv.robot) exercise both passes,
+  blank and inconsistent images, climate polling and delayed motor start.
+- [Product scenarios](../sim/renode/tests/products.robot) seed model-specific
+  prefixes and check persisted byte counts, selected values and saved power.
+- The [Renode EEPROM model](../sim/renode/models/Ee24Model.cs) counts written
+  bytes and supports injected read errors. It cannot reproduce a missing
+  acknowledgement or the physical programming interval.

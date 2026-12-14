@@ -1,5 +1,5 @@
 //! Typed, byte-preserving model of the settings EEPROM (FT24C64A, 8 KiB, I2C1) of the Air Purifier 3H,
-//! as laid out by stock firmware v17. Layout and evidence: `docs/rust-rewrite/EEPROM_LAYOUT.md`.
+//! as laid out by stock firmware v17. Layout and evidence: `docs/EEPROM_LAYOUT.md`.
 //!
 //! The crate is pure data: no I/O, no allocation. [`Image`] owns the raw bytes and is the single
 //! source of truth; every typed item is a view onto it, so bytes we do not understand survive any

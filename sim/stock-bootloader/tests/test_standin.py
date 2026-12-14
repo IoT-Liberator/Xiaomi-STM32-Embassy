@@ -1,7 +1,7 @@
 """The stand-in bootloader of ``sim/standin`` against the stock one.
 
 The stand-in takes the stock bootloader's place where the private capture is not available:
-on CI, and in the Renode end-to-end update suite (docs/rust-rewrite/END_TO_END_SIMULATION.md).
+on CI, and in the Renode end-to-end update suite (docs/END_TO_END_SIMULATION.md).
 It is held to the stock bootloader's behaviour in three ways:
 
 1. ``test_stock_test_body_holds_for_the_standin`` runs the bodies of the tests that pin the stock

@@ -1,4 +1,4 @@
-//! Motor safety supervisor; see `docs/rust-rewrite/SUPERVISOR.md`.
+//! Motor safety supervisor; see `docs/SUPERVISOR.md`.
 //!
 //! `door_params_gate` implements R1–R2; `rate_limit` R3–R5;
 //! `monitor_stall`, `record_stall`, `clear_fault`, `expire_backoff`, and `update_monitoring`

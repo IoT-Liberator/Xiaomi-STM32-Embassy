@@ -40,7 +40,7 @@ NVIC_ISER, NVIC_ICER = 0xE000E100, 0xE000E180
 IWDG_KR = 0x40003000
 EXC_RETURN = 0xFFFFFFF9
 
-# Facts about the stock bootloader (addresses only), see docs/rust-rewrite/STOCK_BOOTLOADER.md.
+# Facts about the stock bootloader (addresses only), see docs/STOCK_BOOTLOADER.md.
 STOCK = {
     'busy_loop': 0x0800410C,        # r0 = iteration count; three instructions, eight bytes
     'busy_loop_units': 4,           # units per iteration under this model's clock

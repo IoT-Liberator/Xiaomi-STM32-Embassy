@@ -1,7 +1,7 @@
 //! STAND-IN for the manufacturer's application of the STM32. Simulation only; never flash it.
 //!
 //! The real application is not in this repository and how it enters its bootloader is not
-//! known (`docs/rust-rewrite/STOCK_BOOTLOADER.md`, question Q1). This image does what
+//! known (`docs/STOCK_BOOTLOADER.md`, question Q1). This image does what
 //! `docs/MCU_UPDATE.md` hopes for and what the host model `MCU_APP_ENTERS` of
 //! `tests/support/stm32_update/bootloader_model.h` does: it polls with `get_down` every 200 ms,
 //! and when the reply offers `update_fw` it answers with a `result` line, writes the mode flag
