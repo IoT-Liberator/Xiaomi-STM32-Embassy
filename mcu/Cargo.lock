@@ -1161,6 +1161,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "purifier-ports"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "display-core",
+ "embassy-embedded-hal",
+ "embassy-stm32",
+ "embassy-time",
+ "embedded-io 0.7.1",
+ "purifier-core",
+ "purifier-profiles",
+]
+
+[[package]]
 name = "purifier-profiles"
 version = "0.1.0"
 dependencies = [

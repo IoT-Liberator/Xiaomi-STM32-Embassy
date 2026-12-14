@@ -1,0 +1,122 @@
+//! HAL transports. Keep drivers private to avoid a later reconfiguration
+//! using the F103 bootstrap frequencies on GD32 internal-PLL targets.
+use super::clocks::CLOCKS;
+use display_core::Interface;
+use embassy_embedded_hal::adapter::BlockingAsync;
+use embassy_stm32::{
+    self as hal,
+    gpio::{Level, Output, Speed},
+    i2c,
+    mode::Blocking,
+    spi,
+    time::Hertz,
+    usart,
+};
+use embedded_io::{Read, ReadReady};
+
+/// Async sensor API backed by a blocking I2C V1 master.
+pub type Bus = BlockingAsync<i2c::I2c<'static, Blocking, i2c::Master>>;
+pub(super) type Serial = usart::BufferedUart<'static>;
+
+pub(super) fn byte(uart: &mut Serial) -> Option<u8> {
+    if !uart.read_ready().ok()? {
+        return None;
+    }
+    let mut dst = [0];
+    (uart.read(&mut dst).ok()? == 1).then_some(dst[0])
+}
+
+pub(super) fn serial_config(baud: u32) -> usart::Config {
+    let mut c = usart::Config::default();
+    c.baudrate = baud;
+    c.eager_reads = Some(1);
+    c
+}
+
+pub(super) fn i2c_config(hz: u32) -> i2c::Config {
+    let mut c = i2c::Config::default();
+    c.frequency = Hertz(hz);
+    c.gpio_speed = Speed::Low;
+    #[cfg(feature = "meb1")]
+    {
+        c.scl_pullup = true;
+        c.sda_pullup = true;
+    }
+    c
+}
+
+pub(super) fn spi_config() -> spi::Config {
+    let mut c = spi::Config::default();
+    c.gpio_speed = Speed::Low;
+    // Ask HAL for a divider, not an absolute rate in its old clock domain.
+    let kernel = hal::rcc::frequency::<hal::peripherals::SPI2>();
+    c.frequency = Hertz(kernel.0 / CLOCKS.spi_div);
+    #[cfg(feature = "za1")]
+    {
+        c.mode = spi::MODE_3;
+    }
+    c
+}
+
+/// Recalibrate V1 I2C and USART at the actual GD32 rates before the first
+/// transfer. F103 HAL timing only covers 2..=50 MHz and would compute
+/// TRISE=61 at 60 MHz. No runtime frequency changes are supported.
+#[cfg(any(feature = "vb4", feature = "za1"))]
+pub(super) fn retime() {
+    use hal::pac;
+    fn uart(regs: pac::usart::Usart, apb2: bool, baud: u32) {
+        regs.cr1().modify(|w| w.set_ue(false));
+        regs.brr().write(|w| w.set_brr(CLOCKS.brr(apb2, baud)));
+        regs.cr1().modify(|w| w.set_ue(true));
+    }
+    fn i2c(regs: pac::i2c::I2c) {
+        let (freq, ccr, trise) = CLOCKS.standard_i2c();
+        regs.cr1().modify(|w| w.set_pe(false));
+        regs.cr2().modify(|w| w.set_freq(freq));
+        regs.ccr().modify(|w| w.set_ccr(ccr));
+        regs.trise().modify(|w| w.set_trise(trise));
+        regs.cr1().modify(|w| w.set_pe(true));
+    }
+    i2c(pac::I2C2);
+    #[cfg(feature = "vb4")]
+    {
+        uart(pac::UART4, false, 115_200);
+        uart(pac::USART2, false, 9600);
+    }
+    #[cfg(feature = "za1")]
+    {
+        i2c(pac::I2C1);
+        uart(pac::USART1, true, 9600);
+        uart(pac::USART2, false, 115_200);
+        uart(pac::UART4, false, 9600);
+    }
+}
+
+/// SPI2 with explicit D/C and active-low chip select. No DMA channel is
+/// reserved by this emulator transport. RX interrupts remain enabled.
+pub struct Oled {
+    pub(super) spi: spi::Spi<'static, Blocking, spi::mode::Master>,
+    pub(super) cs: Output<'static>,
+    pub(super) dc: Output<'static>,
+}
+impl Oled {
+    fn transfer(&mut self, level: Level, bytes: &[u8]) -> Result<(), spi::Error> {
+        self.dc.set_level(level);
+        self.cs.set_low();
+        let result = self.spi.blocking_write(bytes);
+        self.cs.set_high();
+        result
+    }
+}
+impl Interface for Oled {
+    type Error = spi::Error;
+    async fn command(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+        self.transfer(Level::Low, bytes)
+    }
+    async fn data(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+        self.transfer(Level::High, bytes)
+    }
+    async fn delay_ms(&mut self, ms: u32) {
+        embassy_time::Timer::after_millis(u64::from(ms)).await;
+    }
+}

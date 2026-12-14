@@ -6,6 +6,7 @@ members = [
     "apps/boot-3h",
     "boards/board-3h",
     "boards/pin-probe",
+    "boards/purifier-ports",
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
@@ -31,6 +32,7 @@ members = [
     "xtask",
 ]
 default-members = [
+    "boards/purifier-ports",
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
@@ -63,6 +65,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+purifier-ports = { path = "boards/purifier-ports", default-features = false }
 purifier-runtime = { path = "crates/purifier-runtime" }
 # Each ARM build selects its chip and time driver in its own package graph.
 embassy-stm32 = { version = "=0.6.0", features = ["exti", "defmt", "unstable-pac"] }
