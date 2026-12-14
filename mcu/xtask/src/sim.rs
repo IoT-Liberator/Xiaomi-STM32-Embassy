@@ -63,7 +63,7 @@ pub fn run(opts: crate::cargo::CargoOpts, args: &[String]) -> Result<()> {
     let (elf, _) = crate::cargo::build(crate::board::MB3, true, true, opts)?;
     let root = repo()?;
     let results = root.join("sim/renode/results");
-    if !run_suite(&root, &results, &elf, "smoke.robot", args)?.success() {
+    if !run_suite(&root, &results.join("smoke"), &elf, "smoke.robot", args)?.success() {
         bail!("smoke.robot failed");
     }
     let mut safety_args = args.to_vec();
