@@ -1,5 +1,5 @@
 //! Product-selected UI, transport and link notifications. The bus stays in the board.
-use crate::Screen;
+use crate::{Effect, Screen};
 use display_core::{Brightness, Framebuffer, Interface, Panel, Window};
 use drv_ssd1320::Ssd1320;
 use drv_ssd1327::{Ssd1327, Variant};
@@ -7,7 +7,7 @@ use link_service::{Commission, Front, NetState, QrRequest, Snapshot};
 use purifier_core::{Mode, Settings};
 use purifier_profiles::wire::Product;
 use purifier_ui::{
-    Effect, NetUi, Note, Overlay, Profile, Status, Ui,
+    NetUi, Note, Overlay, Profile, Status, Ui,
     screens::{BrightnessView, ModeView, TempUnit},
 };
 
@@ -118,22 +118,24 @@ impl ProductPanel {
         }
         let ui = &mut self.screen.ui;
         ui.input(now_ms);
+        self.preview = None;
         match effect {
             Effect::LockedTouch => {
                 link.child_lock_trigger();
                 ui.show(Overlay::Note(Note::ChildLock), now_ms);
             }
-            Effect::MatterCode | Effect::Pairing { .. } => {
+            Effect::Pairing => {
                 if ui.qr_shown(now_ms) {
                     ui.toggle_qr_page();
                 } else if !link.request_commissioning() {
                     ui.show(Overlay::Note(Note::NoControllerSlot), now_ms);
                 }
             }
-            Effect::NextBrightness | Effect::NextMode => self.preview = Some(effect),
-            Effect::SetSound(on) => ui.show(Overlay::Note(Note::Sound { on }), now_ms),
-            Effect::SetPower(_) => ui.clear(),
-            _ => {}
+            Effect::NextBrightness | Effect::NextMode | Effect::FilterLife => {
+                self.preview = Some(effect)
+            }
+            Effect::SetPower(_) | Effect::Main | Effect::ChildLock(_) => ui.clear(),
+            Effect::Plasma => {}
         }
     }
 
@@ -203,6 +205,12 @@ impl ProductPanel {
         match self.preview.take() {
             Some(Effect::NextBrightness) => ui.show(Overlay::Brightness(st.brightness), now_ms),
             Some(Effect::NextMode) => ui.show(Overlay::ModeList(st.mode), now_ms),
+            Some(Effect::FilterLife) => {
+                let note = snap
+                    .filter
+                    .map_or(Note::FilterUnknown, |f| Note::FilterLife(f.life_pct));
+                ui.show(Overlay::Note(note), now_ms);
+            }
             _ => {}
         }
         ui.maintain(now_ms, Some(&st));

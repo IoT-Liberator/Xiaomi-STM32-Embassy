@@ -53,16 +53,20 @@ impl SerialGestures {
         id: Option<u8>,
         action: impl FnOnce(u8) -> Option<Effect>,
     ) -> Option<Effect> {
+        self.qualify(enabled, id).and_then(action)
+    }
+
+    pub(crate) fn qualify(&mut self, enabled: bool, id: Option<u8>) -> Option<u8> {
         match (enabled, id) {
             (true, Some(id @ 1..=4)) => {
                 self.repeats = 0;
-                action(id)
+                Some(id)
             }
             (true, Some(5)) => {
                 self.repeats = self.repeats.saturating_add(1);
                 if self.repeats == 8 {
                     self.repeats = 0;
-                    action(5)
+                    Some(5)
                 } else {
                     None
                 }
