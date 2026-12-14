@@ -1,0 +1,19 @@
+[package]
+name = "product-inputs"
+description = "Sensor interpretation and persistent settings for purifier board profiles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+drv-pms.workspace = true
+drv-sht3x.workspace = true
+drv-sht4x.workspace = true
+drv-sensirion.workspace = true
+purifier-sensors.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

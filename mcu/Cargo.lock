@@ -1113,6 +1113,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "product-inputs"
+version = "0.1.0"
+dependencies = [
+ "drv-pms",
+ "drv-sensirion",
+ "drv-sht3x",
+ "drv-sht4x",
+ "libm",
+ "purifier-sensors",
+]
+
+[[package]]
 name = "proptest"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
