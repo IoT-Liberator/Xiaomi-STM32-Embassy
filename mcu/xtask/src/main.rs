@@ -49,12 +49,12 @@ enum Task {
         #[arg(long)]
         budget_kib: Option<u32>,
     },
-    /// Pack the application ELF for the stock bootloader.
+    /// Pack the 3H slot or a model-specific emulator transfer.
     Pack {
         /// Use an existing ELF instead of building.
         #[arg(long)]
         elf: Option<std::path::PathBuf>,
-        /// Output slot image path.
+        /// Output slot or simulated transfer path.
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
@@ -252,6 +252,14 @@ fn main() -> Result<()> {
             cargo::run(
                 &[
                     "test",
+                    "-p",
+                    "app-purifier",
+                    "-p",
+                    "product-inputs",
+                    "-p",
+                    "purifier-ports",
+                    "--features",
+                    "panel-service/products",
                     "-p",
                     "eeprom-3h",
                     "-p",

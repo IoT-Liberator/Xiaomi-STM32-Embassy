@@ -34,7 +34,7 @@ workspace = true
 meb1 = ["sim", "purifier-ports/meb1"]
 mb5 = ["sim", "purifier-ports/mb5"]
 vb4 = ["sim", "purifier-ports/vb4"]
-za1 = ["sim", "purifier-ports/za1"]
+za1 = ["sim", "purifier-ports/za1-dma"]
 sim = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-ports", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:panel-service", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors"]
 
 [build-dependencies]

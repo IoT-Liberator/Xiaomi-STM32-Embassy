@@ -3,13 +3,15 @@
 #![no_std]
 #![no_main]
 
+mod storage;
+
 use app_purifier::{Appliance, product};
 use defmt_rtt as _;
 use embassy_executor::Spawner;
 use embassy_time::{Instant, Timer};
 use embedded_hal_async::i2c::I2c;
 use link_service::{FwVersion, Identity, LINE_OUT};
-use panel_service::ProductPanel;
+use panel_service::{Controls, ProductPanel};
 use product_inputs::{Model, gas};
 use purifier_ports::Ports;
 
@@ -107,6 +109,28 @@ async fn gas_read(
     Some(result.tvoc)
 }
 
+async fn sample_keys(ports: &mut Ports) -> u8 {
+    let mask = ports.buttons();
+    if MODEL != Model::Meb1 || mask & 1 == 0 {
+        return mask;
+    }
+    let mut raw = [0];
+    if ports
+        .climate()
+        .write_read(
+            product_inputs::ELITE_TOUCH_ADDRESS,
+            &[product_inputs::ELITE_TOUCH_STATUS],
+            &mut raw,
+        )
+        .await
+        .is_ok()
+    {
+        (mask & !1) | product_inputs::elite_keys(raw[0])
+    } else {
+        mask & !1
+    }
+}
+
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
     let mut ports = purifier_ports::init();
@@ -123,7 +147,8 @@ async fn main(_spawner: Spawner) {
         },
         ms(),
     );
-    ports.drive(None);
+    let mut keys = Controls::new(product(MODEL));
+    let mut gestures = product_inputs::Gestures::new();
     let mut panel = ProductPanel::new(product(MODEL));
     ports.oled_reset(true);
     Timer::after_millis(10).await;
@@ -138,8 +163,9 @@ async fn main(_spawner: Spawner) {
     } else {
         None
     };
-    let mut gas_state = product_inputs::Gas::new();
-    app.restore(None);
+    let mut store = storage::Storage::new();
+    store.load(&mut ports, &mut app).await;
+    let mut gas_state = store.gas();
     let mut tx = [0; LINE_OUT];
     let mut next_climate = 0;
     let mut next_frame = 0;
@@ -154,13 +180,40 @@ async fn main(_spawner: Spawner) {
             let Some(b) = ports.pm_read() else { break };
             app.particle_byte(now, b);
         }
+        let enabled = app.link.product.gestures && !app.link.update_hold();
+        if !enabled {
+            gestures = product_inputs::Gestures::new();
+            keys.gesture(false, None, &mut app.ctl);
+        }
+        while let Some(b) = ports.gesture_read() {
+            if let Some(id) = gestures.push(b, enabled)
+                && let Some(effect) = keys.gesture(enabled, Some(id), &mut app.ctl)
+            {
+                panel.feedback(now, effect, &mut app.link);
+            }
+        }
+        if !app.link.update_hold() {
+            if let Some(effect) = keys.sample(now, sample_keys(&mut ports).await, &mut app.ctl) {
+                panel.feedback(now, effect, &mut app.link);
+            }
+            if keys.take_plasma_toggle() {
+                app.link.product.plasma ^= true;
+            }
+        }
         let decision = app.step(now, ports.interlocks(), ports.pulses());
         ports.drive(decision.speed);
-        let snap = decision.snapshot;
+        let mut snap = decision.snapshot;
+        if ports.deadline_missed() {
+            snap.latched = true;
+            if let Some(motor) = snap.motor.as_mut() {
+                motor.target_rpm = 0;
+            }
+        }
         let settings = app.ctl.settings();
         if let Some(frame) = app.link.poll_tx(now, settings, snap, &mut tx) {
             ports.uart_write(frame);
         }
+        store.tick(&mut ports, &mut app, ms()).await;
         if now >= next_climate {
             next_climate = now.saturating_add(1000);
             let reading = climate(&mut ports).await;
@@ -170,6 +223,9 @@ async fn main(_spawner: Spawner) {
             if let Some(compensate) = gas_feature {
                 app.link.product.gas =
                     gas_read(&mut ports, &mut gas_state, reading.filter(|_| compensate)).await;
+                if app.link.product.gas.is_some() {
+                    store.note_gas(&gas_state);
+                }
             }
         }
         if now >= next_frame {
