@@ -40,10 +40,19 @@ fn run_suite(
         .status()
         .context("run renode-test")
 }
-pub fn product(elf: &Path, id: &str, args: &[String]) -> Result<()> {
+pub fn product(elf: &Path, id: &str, payload: &[u8], args: &[String]) -> Result<()> {
     let root = repo()?;
     let dir = root.join("sim/renode/results").join(id);
-    let mut options = vec!["--variable".to_owned(), format!("PRODUCT:{id}")];
+    fs::create_dir_all(&dir)?;
+    // A second boot exercises the verified payload without ELF loader metadata.
+    let path = dir.join("verified-payload.bin");
+    fs::write(&path, payload)?;
+    let mut options = vec![
+        "--variable".to_owned(),
+        format!("PRODUCT:{id}"),
+        "--variable".to_owned(),
+        format!("PAYLOAD:{}", path.display()),
+    ];
     options.extend_from_slice(args);
     if !run_suite(&root, &dir, elf, "products.robot", &options)?.success() {
         bail!("{id} simulation failed");

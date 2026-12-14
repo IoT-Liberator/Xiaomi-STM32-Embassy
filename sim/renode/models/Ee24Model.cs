@@ -8,7 +8,12 @@ namespace Antmicro.Renode.Peripherals.Mocks
 {
     public sealed class Ee24Model : II2CPeripheral
     {
-        public Ee24Model() { Reset(); }
+        public Ee24Model(bool separateReadAddress = false)
+        {
+            this.separateReadAddress = separateReadAddress;
+            Reset();
+        }
+        private readonly bool separateReadAddress;
         public ulong Reads { get; private set; }
         // Reading the counter first takes in a written transfer the master has not yet ended.
         public ulong DataWrites { get { Commit(); return dataWrites; } }
@@ -33,6 +38,16 @@ namespace Antmicro.Renode.Peripherals.Mocks
         public void FinishTransmission() { Commit(); }
         public byte[] Read(int count = 1)
         {
+            // The product app uses addressed reads only. If the I2C model
+            // omitted STOP after a write, the last two bytes belong to the
+            // following random read. Preserve the 3H transfer model by default.
+            if(separateReadAddress && pending.Count > 2)
+            {
+                var address = pending.GetRange(pending.Count - 2, 2);
+                pending.RemoveRange(pending.Count - 2, 2);
+                Commit();
+                pending.AddRange(address);
+            }
             Commit();
             Reads++;
             var result = new byte[Math.Max(count, 64)];

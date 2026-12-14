@@ -182,8 +182,10 @@ pub fn run(t: Target, command: Task, opts: CargoOpts) -> Result<()> {
         Task::Verify { image } => verify(t, &image)?,
         Task::Sim { args } => {
             let elf = build(t, true, opts)?;
-            audit(t, &fs::read(&elf)?, None)?;
-            sim::product(&elf, t.id(), &args)?;
+            let bytes = fs::read(&elf)?;
+            audit(t, &bytes, None)?;
+            let transfer = from_segments(t, &crate::pack::segments(&bytes)?)?;
+            sim::product(&elf, t.id(), t.verify(&transfer)?, &args)?;
         }
         Task::Lint => cargo::run(
             &[
