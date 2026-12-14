@@ -3,7 +3,7 @@
 From mcu, first build each product with xtask. Run
     python3 boards/purifier-ports/check_elf.py meb1 mb5 vb4 za1
 with Unicorn 2.1 and the Rust llvm-tools component. Only application ELFs
-are needed. The probe executes startup until the first drive(None), then
+are needed. The probe executes startup through board initialization, then
 calls the linked drive function and IRQ handlers synchronously. It assumes
 the Rust release ABI of this workspace. No scheduler, oscillator timing,
 actual GPIO electronics or motor dynamics are simulated here.
@@ -91,6 +91,7 @@ EXTICR = {
     "za1": (0, 0x2001, 0),
 }
 
+INIT = "purifier_ports::board::init"
 DRIVE = "<purifier_ports::board::Ports>::drive"
 EVENTS = "purifier_ports::board::interrupts::EVENTS"
 
@@ -255,11 +256,21 @@ class Probe:
                 u.mem_write(pa, raw[offset : offset + size])
         assert self.rd(self.base + 4) == entry
         u.reg_write(UC_ARM_REG_SP, self.rd(self.base))
-        u.emu_start(entry, self.symbols[DRIVE], count=2_000_000)
-        assert u.reg_read(UC_ARM_REG_PC) == self.symbols[DRIVE], (
-            "boot did not reach drive"
+        # Ports is returned indirectly. Capture the caller's destination at
+        # init entry and stop upon return before the first bus transaction.
+        start = self.symbols[INIT]
+        u.emu_start(entry, start, count=2_000_000)
+        assert u.reg_read(UC_ARM_REG_PC) == start, (
+            "boot did not reach port initialization"
         )
         self.ports = u.reg_read(UC_ARM_REG_R0)
+        after_init = u.reg_read(UC_ARM_REG_LR) & ~1
+        u.emu_start(start | 1, after_init, count=2_000_000)
+        assert u.reg_read(UC_ARM_REG_PC) == after_init, (
+            "port initialization did not return"
+        )
+        if model == "vb4":
+            assert not self.rd(T3) & 1, "deadline armed before first drive"
 
     def rd(self, addr):
         return int.from_bytes(self.cpu.mem_read(addr, 4), "little")
@@ -328,8 +339,16 @@ class Probe:
             assert self.rd(self.gpio + 0x400) >> 6 & 3 != 1
             assert self.rd(self.gpio + 0x800) >> 22 & 3 != 1
 
+    def vector(self, irq, symbol):
+        handler = self.symbols[symbol]
+        assert handler != self.symbols["DefaultHandler"], symbol
+        assert self.rd(self.base + 4 * (16 + irq)) == handler | 1, symbol
+
     def divisors(self):
         p = self.product
+        self.vector(50, "TIM5")
+        if self.model == "za1":
+            self.vector(15, "DMA1_CHANNEL5")
         assert self.rd(self.cfgr) == p.rcc, hex(self.rd(self.cfgr))
         if self.f4:
             assert self.rd(self.rcc + 4) == 0x22002410
@@ -341,8 +360,16 @@ class Probe:
         assert self.rd(T5 + 40) == (119 if self.model == "za1" else 71)
         assert self.rd(T5) & 1
         assert self.rd(0x40003800) == p.spi2
+        uart_irqs = {
+            0x40011000: (37, "USART1"),
+            U1: (37, "USART1"),
+            U2: (38, "USART2"),
+            U4: (52, "UART4"),
+        }
         for uart, brr in p.uart_brr.items():
+            self.vector(*uart_irqs[uart])
             assert self.rd(uart + 8) == brr
+            assert self.rd(uart + 12) & 0x20, "RXNE interrupt disabled"
         for bus in p.i2c:
             expected = (60, 300, 60) if self.model == "za1" else (36, 180, 37)
             if self.f4 and bus == I1:
@@ -371,7 +398,7 @@ class Probe:
             else (40, "15_10")
         )
         symbol = "EXTI" + suffix
-        assert self.rd(self.base + 4 * (16 + irq)) == self.symbols[symbol] | 1
+        self.vector(irq, symbol)
         self.wr(self.exti + 20, (1 << line) | others)
         self.call(symbol)
         assert self.rd(self.exti + 20) == (1 << line) | others
@@ -435,7 +462,7 @@ class Probe:
         if self.model == "vb4":
             assert self.rd(T3 + 40) == 7199 and self.rd(T3 + 44) == 1499
             assert self.rd(T3) & 9 == 9 and self.rd(T3 + 12) & 1
-            assert self.rd(self.base + 4 * (16 + 29)) == self.symbols["TIM3"] | 1
+            self.vector(29, "TIM3")
             self.wr(T3 + 16, 1)
             self.wr(T3, self.rd(T3) & ~1)
             self.call("TIM3")
