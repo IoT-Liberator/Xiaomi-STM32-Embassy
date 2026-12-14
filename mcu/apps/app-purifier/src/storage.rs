@@ -1,0 +1,294 @@
+//! Settings and read-only filter detection for the simulator boards.
+//! One bus owner serializes all transactions, including climate on 4/4 Pro.
+use crate::MODEL;
+use app_purifier::Appliance;
+use drv_clrc663::{Clrc663, reg, select};
+use drv_ee24::{CHUNK, Ee24, PAGE};
+use embassy_time::{Delay, Duration, Instant, with_timeout};
+use product_inputs::{
+    Gas, Model, Reader,
+    nv::{FOUR_MARKER, GAS_OFFSET, GAS_SLOTS, Layout, MARKER_OFFSET, Stored},
+    reader,
+};
+use purifier_ports::Ports;
+use purifier_sensors::storage::Codec;
+
+const LAYOUT: Layout = Layout::new(MODEL);
+// Read just the occupied prefix, rounded to the verified driver's chunk size.
+// The physical capacity of these boards has not been established.
+const LEN: usize = LAYOUT.prefix_len().div_ceil(CHUNK) * CHUNK;
+const EEPROM: Ee24 = match Ee24::new(0x50, LEN) {
+    Some(device) => device,
+    None => panic!("invalid EEPROM prefix"),
+};
+
+fn requested(app: &Appliance) -> Stored {
+    let extra = app.link.product;
+    Stored {
+        settings: app.ctl.settings(),
+        gestures: extra.gestures,
+        plasma: extra.plasma,
+        uv: extra.uv,
+        ionizer: extra.ionizer,
+    }
+}
+
+/// Keep only the selected board's prefix. The confirmed copy changes after
+/// successful read-back. The target copy can accept newer settings meanwhile.
+pub(super) struct Storage {
+    confirmed: [u8; LEN],
+    target: [u8; LEN],
+    snapshot: Option<Stored>,
+    fahrenheit: bool,
+    pending: Option<(core::ops::Range<usize>, u64)>,
+    gas: Option<[u8; 24]>,
+    reader: Probe,
+}
+
+impl Storage {
+    pub(super) const fn new() -> Self {
+        Self {
+            confirmed: [0; LEN],
+            target: [0; LEN],
+            snapshot: None,
+            fahrenheit: false,
+            pending: None,
+            gas: None,
+            reader: Probe {
+                phase: Phase::Reset,
+                due: 0,
+            },
+        }
+    }
+
+    /// Resolve settings before enabling operator input. An unreadable image
+    /// leaves writes disabled while the controller uses its stopped defaults.
+    pub(super) async fn load(&mut self, ports: &mut Ports, app: &mut Appliance) {
+        let verified = EEPROM
+            .load_verified(ports.storage(), &mut self.confirmed)
+            .await
+            .is_ok();
+        let marker = &self.confirmed[MARKER_OFFSET..MARKER_OFFSET + 16];
+        // Never reinterpret another board's known marker as Elite byte settings.
+        let foreign = marker == b"smartmi_air_ma4\0"
+            || (matches!(MODEL, Model::Meb1 | Model::Za1) && marker == FOUR_MARKER);
+        if verified
+            && !foreign
+            && let Some(s) = Stored::decode(MODEL, &self.confirmed, requested(app))
+        {
+            self.target = self.confirmed;
+            self.snapshot = Some(s);
+            let extra = &mut app.link.product;
+            extra.gestures = s.gestures;
+            extra.plasma = s.plasma;
+            extra.uv = s.uv;
+            extra.ionizer = s.ionizer;
+            if matches!(MODEL, Model::Mb5 | Model::Vb4)
+                && let Some(unit @ 1..=2) = LAYOUT.read(&self.confirmed, 40)
+            {
+                extra.fahrenheit = unit == 2;
+            }
+            self.fahrenheit = extra.fahrenheit;
+        }
+        app.restore(self.snapshot.map(|s| s.settings));
+    }
+
+    /// Restore the six Smartmi words only after a verified boot read.
+    pub(super) fn gas(&self) -> Gas {
+        self.snapshot
+            .and_then(|_| LAYOUT.gas_state(&self.confirmed))
+            .and_then(|state| Gas::restore(&state))
+            .unwrap_or_default()
+    }
+
+    /// Cache live gas history in RAM. The simulator has no stock restart
+    /// handoff, so checkpoint once at power-off instead of on each reading.
+    pub(super) fn note_gas(&mut self, gas: &Gas) {
+        if MODEL == Model::Za1 && self.snapshot.is_some() {
+            self.gas = Some(gas.state());
+        }
+    }
+
+    fn observe(&mut self, app: &Appliance) {
+        let Some(previous) = self.snapshot else {
+            return;
+        };
+        let next = requested(app);
+        if previous.settings.power
+            && !next.settings.power
+            && let Some(state) = self.gas.take()
+        {
+            let _ = LAYOUT.write_gas_state(&mut self.target, &state);
+        }
+        if next != previous {
+            next.update(MODEL, &mut self.target, &previous);
+            self.snapshot = Some(next);
+        }
+        let unit = app.link.product.fahrenheit;
+        if matches!(MODEL, Model::Mb5 | Model::Vb4) && unit != self.fahrenheit {
+            let _ = LAYOUT.write(&mut self.target, 40, if unit { 2 } else { 1 });
+            self.fahrenheit = unit;
+        }
+    }
+
+    /// Only write whole, individually mapped fields. Adjacent settings can
+    /// share a page without reprogramming each other. The six gas words
+    /// occupy one 24-byte record at the beginning of a single page.
+    fn dirty(&self) -> Option<core::ops::Range<usize>> {
+        if self.snapshot.is_none() || self.target == self.confirmed {
+            return None;
+        }
+        for slot in 0..=0x3f {
+            let Some(field) = LAYOUT.field(slot) else {
+                continue;
+            };
+            if !field.writable {
+                continue;
+            }
+            let start = usize::from(field.address);
+            let range = if MODEL == Model::Za1 && GAS_SLOTS.contains(&slot) {
+                GAS_OFFSET..GAS_OFFSET + 24
+            } else {
+                start..start + usize::from(field.width)
+            };
+            if self.target[range.clone()] != self.confirmed[range.clone()] {
+                return Some(range);
+            }
+        }
+        None
+    }
+
+    /// One transfer per pass. A read-back runs after the programming delay,
+    /// leaving the controller free in between. The read-back becomes the
+    /// confirmed copy even when the target changed again before this pass.
+    async fn save(&mut self, ports: &mut Ports, now_ms: u64) {
+        if let Some((range, due)) = self.pending.as_ref() {
+            if now_ms >= *due {
+                let mut check = [0; PAGE];
+                let bytes = &mut check[..range.len()];
+                if EEPROM
+                    .read(ports.storage(), range.start, bytes)
+                    .await
+                    .is_ok()
+                {
+                    // A mismatch leaves the field dirty for the next pass.
+                    self.confirmed[range.clone()].copy_from_slice(bytes);
+                    self.pending = None;
+                }
+            }
+            return;
+        }
+        let Some(range) = self.dirty() else {
+            return;
+        };
+        let data = &self.target[range.clone()];
+        // Even a reported bus failure can leave some bytes programmed.
+        // Confirm the actual contents before attempting another write.
+        let _ = EEPROM.write_page(ports.storage(), range.start, data).await;
+        self.pending = Some((range, Instant::now().as_millis().saturating_add(6)));
+    }
+
+    /// Reset, protocol start, tag selection and field shutdown share the loop
+    /// with the motor. Never combine a timed RF exchange and a write cycle.
+    pub(super) async fn tick(&mut self, ports: &mut Ports, app: &mut Appliance, now_ms: u64) {
+        self.observe(app);
+        if now_ms >= self.reader.due {
+            self.reader.step(ports, app).await;
+        } else {
+            self.save(ports, now_ms).await;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Phase {
+    Reset,
+    AlternateRelease,
+    AlternateVersion,
+    Release,
+    Version,
+    Start,
+    Select,
+}
+struct Probe {
+    phase: Phase,
+    due: u64,
+}
+
+impl Probe {
+    fn schedule(&mut self, phase: Phase, delay: u64) {
+        self.phase = phase;
+        self.due = Instant::now().as_millis().saturating_add(delay);
+    }
+
+    async fn step(&mut self, ports: &mut Ports, app: &mut Appliance) {
+        let mut chip = Clrc663::new(Delay);
+        match self.phase {
+            Phase::Reset => {
+                let elite = MODEL == Model::Meb1;
+                ports.rfid_reset(!elite);
+                self.schedule(
+                    if elite {
+                        Phase::AlternateRelease
+                    } else {
+                        Phase::Release
+                    },
+                    10,
+                );
+            }
+            Phase::AlternateRelease => {
+                ports.rfid_reset(true);
+                self.schedule(Phase::AlternateVersion, 10);
+            }
+            Phase::AlternateVersion => {
+                let id = chip.read(ports.storage(), 0x37).await.ok();
+                if reader(MODEL, id, None) == Reader::Alternate {
+                    // Inverse reset polarity and FIFO 0x09 require another
+                    // driver. Leave that reader in reset and never send CLRC
+                    // register writes to it.
+                    ports.rfid_reset(false);
+                    app.tag_present(false);
+                    self.due = u64::MAX;
+                } else {
+                    self.schedule(Phase::Release, 0);
+                }
+            }
+            Phase::Release => {
+                ports.rfid_reset(false);
+                self.schedule(Phase::Version, 10);
+            }
+            Phase::Version => {
+                let version = chip.read(ports.storage(), reg::VERSION).await.ok();
+                if reader(MODEL, None, version) == Reader::Clrc663 {
+                    self.schedule(Phase::Start, 0);
+                } else {
+                    app.tag_present(false);
+                    self.schedule(Phase::Reset, 5000);
+                }
+            }
+            Phase::Start => {
+                let bus = ports.storage();
+                if matches!(
+                    with_timeout(Duration::from_millis(35), chip.start(bus)).await,
+                    Ok(Ok(_))
+                ) {
+                    self.schedule(Phase::Select, 0);
+                } else {
+                    let _ = chip.field(bus, false).await;
+                    app.tag_present(false);
+                    self.schedule(Phase::Reset, 5000);
+                }
+            }
+            Phase::Select => {
+                let bus = ports.storage();
+                // Version detection alone cannot indicate a filter. Require
+                // a completed anticollision cascade with a seven-byte UID.
+                let selected =
+                    with_timeout(Duration::from_millis(45), select(&mut chip, bus)).await;
+                let _ = chip.field(bus, false).await;
+                app.tag_present(matches!(selected, Ok(Ok(tag)) if tag.sak == 0 && tag.len == 7));
+                self.schedule(Phase::Start, 5000);
+            }
+        }
+    }
+}

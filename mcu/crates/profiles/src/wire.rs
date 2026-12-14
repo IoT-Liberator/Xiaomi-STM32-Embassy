@@ -10,6 +10,8 @@ use miio_device::profile::{
     Properties::Mapped,
     Startup::VersionFirst,
 };
+#[cfg(feature = "product-io")]
+use miio_device::profile::{Extra, Field::Product as Aux};
 use purifier_core::profile::SpeedProfile;
 
 /// Wire and controller data selected as one unit.
@@ -40,8 +42,39 @@ const FOUR: Bindings = &[
     ((9, 5), Favorite),
     ((9, 6), Door),
     ((9, 9), Preset),
+    #[cfg(feature = "product-io")]
+    ((2, 6), Aux(Extra::Ionizer)),
+    #[cfg(feature = "product-io")]
+    ((14, 1), Aux(Extra::Units)),
 ];
-const PRO: Bindings = &[FOUR[0], FOUR[1], FOUR[2], FOUR[3], ((15, 1), Favorite)];
+const PRO: Bindings = &[
+    FOUR[0],
+    FOUR[1],
+    FOUR[2],
+    FOUR[3],
+    ((15, 1), Favorite),
+    #[cfg(feature = "product-io")]
+    ((2, 6), Aux(Extra::Ionizer)),
+    #[cfg(feature = "product-io")]
+    ((14, 1), Aux(Extra::Units)),
+    #[cfg(feature = "product-io")]
+    ((3, 8), Aux(Extra::Index)),
+    #[cfg(feature = "product-io")]
+    ((3, 9), Aux(Extra::Band)),
+];
+const ELITE: Bindings = &[
+    ((14, 1), Favorite),
+    #[cfg(feature = "product-io")]
+    ((3, 8), Aux(Extra::Index)),
+    #[cfg(feature = "product-io")]
+    ((3, 9), Aux(Extra::Band)),
+    #[cfg(feature = "product-io")]
+    ((2, 6), Aux(Extra::Plasma)),
+    #[cfg(feature = "product-io")]
+    ((2, 7), Aux(Extra::Uv)),
+    #[cfg(feature = "product-io")]
+    ((15, 1), Aux(Extra::Units)),
+];
 
 const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> Profile {
     Profile {
@@ -57,6 +90,8 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
         pm_limit: 1000,
         hours_limit: 65000,
         door: if elite { None } else { Some((9, 3)) },
+        #[cfg(feature = "product-io")]
+        grille: if elite { None } else { Some((9, 4)) },
         locked: (9, 2),
         spent: (9, 5),
         stalled: Some((9, 1)),
@@ -65,7 +100,7 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
 }
 /// Xiaomi Elite.
 pub static MEB1: Product = Product {
-    wire: modern("zhimi.airp.meb1", 7979, &[((14, 1), Favorite)], true),
+    wire: modern("zhimi.airp.meb1", 7979, ELITE, true),
     speeds: &super::MEB1,
 };
 /// Xiaomi 4.
@@ -100,6 +135,12 @@ pub static ZA1: Product = Product {
                 ((6, 1), Brightness),
                 ((7, 1), ChildLock),
                 ((10, 11), MotorRpm),
+                #[cfg(feature = "product-io")]
+                ((3, 1), Aux(Extra::Gas)),
+                #[cfg(feature = "product-io")]
+                ((15, 13), Aux(Extra::Gestures)),
+                #[cfg(feature = "product-io")]
+                ((16, 1), Aux(Extra::Units)),
             ],
             &[],
         ),
@@ -109,6 +150,8 @@ pub static ZA1: Product = Product {
         pm_limit: 600,
         hours_limit: 15000,
         door: Some((9, 2)),
+        #[cfg(feature = "product-io")]
+        grille: None,
         spent: (9, 1),
         locked: (8, 1),
         stalled: None,

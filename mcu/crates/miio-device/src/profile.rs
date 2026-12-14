@@ -39,6 +39,90 @@ pub enum Field {
     MotorRpm,
     TargetRpm,
     Door,
+    #[cfg(feature = "product-io")]
+    Product(Extra),
+}
+
+/// Additional values kept out of the v17 wire cache.
+#[cfg(feature = "product-io")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extra {
+    /// Coarse particle index, no mass unit.
+    Index,
+    /// PM classification (0..5).
+    Band,
+    /// Smartmi gas quality index.
+    Gas,
+    /// Local Smartmi gesture control.
+    Gestures,
+    /// Display temperature units.
+    Units,
+    /// Simulated Elite plasma request.
+    Plasma,
+    /// Simulated Elite UV request.
+    Uv,
+    /// Simulated 4/4 Pro ionizer request.
+    Ionizer,
+}
+
+/// Only the application owns device I/O. Auxiliary requests are simulation
+/// state and never touch electrical outputs.
+#[cfg(feature = "product-io")]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct ProductData {
+    /// Top contact, independent of the lower filter door on 4 and 4 Pro.
+    pub grille_open: bool,
+    /// Latest fresh unitless coarse index.
+    pub coarse: Option<u16>,
+    /// Current classification, independent of the motor's transition delay.
+    pub band: Option<u8>,
+    /// Smartmi gas index, when available.
+    pub gas: Option<u16>,
+    /// Local gesture control.
+    pub gestures: bool,
+    /// Display Fahrenheit when set.
+    pub fahrenheit: bool,
+    /// Simulated plasma request.
+    pub plasma: bool,
+    /// Simulated UV request.
+    pub uv: bool,
+    /// Simulated ionizer request.
+    pub ionizer: bool,
+}
+
+#[cfg(feature = "product-io")]
+impl ProductData {
+    /// Apply a typed write from the selected profile.
+    pub fn write(&mut self, field: Extra, value: super::Scalar) -> i32 {
+        use super::Scalar;
+        match (field, value) {
+            (Extra::Index | Extra::Band | Extra::Gas, _) => return code::NOT_WRITABLE,
+            (Extra::Gestures, Scalar::Bool(b)) => self.gestures = b,
+            (Extra::Units, Scalar::Int(n @ 1..=2)) => self.fahrenheit = n == 2,
+            (Extra::Plasma, Scalar::Bool(b)) => self.plasma = b,
+            (Extra::Uv, Scalar::Bool(b)) => self.uv = b,
+            (Extra::Ionizer, Scalar::Bool(b)) => self.ionizer = b,
+            _ => return code::BAD_VALUE,
+        }
+        code::OK
+    }
+
+    fn value(self, field: Extra) -> Option<Spell> {
+        match field {
+            Extra::Index => self
+                .coarse
+                .filter(|n| (1..=100).contains(n))
+                .map(Spell::Num),
+            Extra::Band => self.band.filter(|&b| b <= 5).map(|b| Spell::Num(b.into())),
+            Extra::Gas => self.gas.filter(|&v| v <= 500).map(Spell::Num),
+            Extra::Gestures => Some(Spell::Bool(self.gestures)),
+            Extra::Units => Some(Spell::Num(if self.fahrenheit { 2 } else { 1 })),
+            Extra::Plasma => Some(Spell::Bool(self.plasma)),
+            Extra::Uv => Some(Spell::Bool(self.uv)),
+            Extra::Ionizer => Some(Spell::Bool(self.ionizer)),
+        }
+    }
 }
 
 /// Product-specific properties in report order. A field may have multiple addresses.
@@ -73,6 +157,9 @@ pub struct Profile {
     pub hours_limit: u16,
     /// Door open event where supported.
     pub door: Option<Address>,
+    /// Top-grille opening event on boards with a confirmed separate input.
+    #[cfg(feature = "product-io")]
+    pub grille: Option<Address>,
     /// Filter exhausted event.
     pub spent: Address,
     /// Child lock notification.
@@ -148,6 +235,8 @@ impl Profile {
                 .map(Spell::Num),
             TargetRpm => v.motor_set_rpm.filter(|&rpm| rpm <= 2000).map(Spell::Num),
             Door => Some(Spell::Bool(v.door_open)),
+            #[cfg(feature = "product-io")]
+            Field::Product(extra) => v.product.value(extra),
         }
     }
 }
@@ -163,6 +252,8 @@ pub static MB3: Profile = Profile {
     pm_limit: 600,
     hours_limit: 10000,
     door: Some((9, 2)),
+    #[cfg(feature = "product-io")]
+    grille: None,
     spent: (9, 1),
     locked: (8, 1),
     stalled: None,

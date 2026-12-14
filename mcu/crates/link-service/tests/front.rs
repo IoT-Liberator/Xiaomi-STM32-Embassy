@@ -697,3 +697,42 @@ fn rpm_read_mode_action_and_stall_event_share_no_state() {
         }
     }
 }
+
+#[test]
+#[cfg(feature = "product-io")]
+fn elite_and_pro_report_indices_without_claiming_mass() {
+    for profile in [&MEB1, &VB4] {
+        let (mut link, mut ctl) = product(profile);
+        link.product.coarse = Some(39);
+        link.product.band = Some(4);
+        link.on_bytes(1, b"down get_properties 3 4 3 8 3 9 91 11\r", &mut ctl);
+        let snap = Snapshot {
+            pm25: Some(20),
+            ..Snapshot::default()
+        };
+        assert_eq!(
+            with_snapshot(&mut link, &ctl, 1, snap),
+            "result 3 4 0 20 3 8 0 39 3 9 0 4 91 11 -4004\r"
+        );
+    }
+}
+#[test]
+#[cfg(feature = "product-io")]
+fn auxiliary_requests_have_board_local_meanings() {
+    for p in [&MEB1, &MB5, &VB4, &ZA1] {
+        let (mut link, mut ctl) = product(p);
+        link.on_bytes(
+            1,
+            b"down set_properties 2 6 true 2 7 true 15 13 true 16 1 2\r",
+            &mut ctl,
+        );
+        assert_eq!(link.product.plasma, std::ptr::eq(p, &MEB1));
+        assert_eq!(link.product.uv, link.product.plasma);
+        assert_eq!(link.product.gestures, std::ptr::eq(p, &ZA1));
+        assert_eq!(link.product.fahrenheit, link.product.gestures);
+        assert_eq!(
+            link.product.ionizer,
+            std::ptr::eq(p, &MB5) || std::ptr::eq(p, &VB4)
+        );
+    }
+}

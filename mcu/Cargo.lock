@@ -109,6 +109,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-purifier"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt-rtt",
+ "drv-clrc663",
+ "drv-ee24",
+ "drv-pms",
+ "embassy-executor",
+ "embassy-time",
+ "embedded-hal-async",
+ "link-service",
+ "panel-service",
+ "product-inputs",
+ "purifier-core",
+ "purifier-ports",
+ "purifier-profiles",
+ "purifier-runtime",
+ "purifier-sensors",
+ "slot-image",
+]
+
+[[package]]
 name = "as-slice"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1077,10 +1101,14 @@ name = "panel-service"
 version = "0.1.0"
 dependencies = [
  "display-core",
+ "drv-ssd1320",
+ "drv-ssd1327",
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
+ "link-service",
  "purifier-core",
+ "purifier-profiles",
  "purifier-ui",
 ]
 
@@ -1113,6 +1141,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "product-inputs"
+version = "0.1.0"
+dependencies = [
+ "drv-pms",
+ "drv-sensirion",
+ "drv-sht3x",
+ "drv-sht4x",
+ "libm",
+ "purifier-core",
+ "purifier-profiles",
+ "purifier-sensors",
+]
+
+[[package]]
 name = "proptest"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1134,6 +1176,20 @@ version = "0.1.0"
 dependencies = [
  "libm",
  "proptest",
+]
+
+[[package]]
+name = "purifier-ports"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "display-core",
+ "embassy-embedded-hal",
+ "embassy-stm32",
+ "embassy-time",
+ "embedded-io 0.7.1",
+ "purifier-core",
+ "purifier-profiles",
 ]
 
 [[package]]

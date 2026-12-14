@@ -24,3 +24,6 @@ arithmetic_side_effects = "deny"
 todo = "deny"
 unimplemented = "deny"
 unreachable = "deny"
+
+[features]
+product-io = []

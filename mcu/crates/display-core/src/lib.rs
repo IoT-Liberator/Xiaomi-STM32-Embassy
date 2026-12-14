@@ -179,6 +179,25 @@ pub trait Interface {
     async fn command(&mut self, bytes: &[u8]) -> Result<(), Self::Error>;
     /// Send display data.
     async fn data(&mut self, bytes: &[u8]) -> Result<(), Self::Error>;
+
+    /// Wait between initialization commands. Physical transports for panels
+    /// with timed sequences provide an asynchronous timer. Untimed transports
+    /// and recorders may use the default.
+    async fn delay_ms(&mut self, _ms: u32) {}
+}
+
+/// Borrow the board's bus for one update, including any DMA transfers.
+impl<I: Interface + ?Sized> Interface for &mut I {
+    type Error = I::Error;
+    async fn command(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+        (**self).command(bytes).await
+    }
+    async fn data(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+        (**self).data(bytes).await
+    }
+    async fn delay_ms(&mut self, ms: u32) {
+        (**self).delay_ms(ms).await;
+    }
 }
 
 /// Nonempty address range within the visible area. Both upper bounds are

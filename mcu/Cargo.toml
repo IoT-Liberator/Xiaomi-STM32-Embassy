@@ -1,10 +1,12 @@
 [workspace]
 resolver = "3"
 members = [
+    "apps/app-purifier",
     "apps/app-3h",
     "apps/boot-3h",
     "boards/board-3h",
     "boards/pin-probe",
+    "boards/purifier-ports",
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
@@ -19,6 +21,7 @@ members = [
     "crates/miio-device",
     "crates/pairing-qr",
     "crates/panel-service",
+    "crates/product-inputs",
     "crates/profiles",
     "crates/purifier-core",
     "crates/purifier-runtime",
@@ -29,6 +32,8 @@ members = [
     "xtask",
 ]
 default-members = [
+    "apps/app-purifier",
+    "boards/purifier-ports",
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
@@ -42,6 +47,7 @@ default-members = [
     "crates/miio-device",
     "crates/pairing-qr",
     "crates/panel-service",
+    "crates/product-inputs",
     "crates/profiles",
     "crates/purifier-core",
     "crates/purifier-runtime",
@@ -60,6 +66,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+purifier-ports = { path = "boards/purifier-ports", default-features = false }
 purifier-runtime = { path = "crates/purifier-runtime" }
 # Each ARM build selects its chip and time driver in its own package graph.
 embassy-stm32 = { version = "=0.6.0", features = ["exti", "defmt", "unstable-pac"] }
@@ -101,6 +108,7 @@ qrcodegen-no-heap = "=1.8.1"
 eeprom-3h = { path = "crates/eeprom-3h" }
 slot-image = { path = "crates/slot-image" }
 purifier-core = { path = "crates/purifier-core" }
+product-inputs = { path = "crates/product-inputs" }
 purifier-profiles = { path = "crates/profiles" }
 link-service = { path = "crates/link-service" }
 embassy-futures = "=0.1.2"

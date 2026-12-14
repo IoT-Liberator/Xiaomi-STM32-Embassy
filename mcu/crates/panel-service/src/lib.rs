@@ -14,3 +14,14 @@ mod outputs;
 pub use outputs::{BeepRequest, BuzzerRequests, IndicatorRequests};
 mod mailbox;
 pub use mailbox::Mailbox;
+
+#[cfg(feature = "products")]
+mod controls;
+#[cfg(feature = "products")]
+mod product;
+#[cfg(feature = "products")]
+pub use controls::{Controls, Effect};
+#[cfg(feature = "products")]
+pub use product::{ProductPanel, status};
+#[cfg(feature = "products")]
+pub use purifier_ui::{Status, screens::TempUnit};

@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+product-io = ["miio-device/product-io", "purifier-profiles/product-io"]
 # Simulation mutation for S5 tests only.
 mutant-level-unchecked = []
 mutant-th-fault-dropped = []
