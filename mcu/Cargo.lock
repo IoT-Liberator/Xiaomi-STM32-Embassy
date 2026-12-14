@@ -1089,10 +1089,14 @@ name = "panel-service"
 version = "0.1.0"
 dependencies = [
  "display-core",
+ "drv-ssd1320",
+ "drv-ssd1327",
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
+ "link-service",
  "purifier-core",
+ "purifier-profiles",
  "purifier-ui",
 ]
 
