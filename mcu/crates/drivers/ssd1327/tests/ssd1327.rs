@@ -178,3 +178,27 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn three_h_clock_and_linear_grayscale_are_preserved() {
+    assert!(INIT.contains(&&[0xb3, 0xf0][..]));
+    assert!(INIT.contains(&&[0xb9][..]));
+}
+
+#[test]
+fn odd_bounds_include_neighbors_without_the_intervening_row_gaps() {
+    let mut panel = Ssd1327::new(Recorder::default());
+    let mut frame = Framebuffer::new();
+    assert!(frame.blit(4, 9, 4, 2, &[0x12, 0x34, 0x56, 0x78]));
+    let area = Window::from_pixels(5, 9, 2, 2).unwrap();
+    block_on(panel.flush_window(&frame, area)).unwrap();
+    assert_eq!(
+        panel.interface().log,
+        [
+            Xfer::Cmd(vec![0x15, 2, 3]),
+            Xfer::Cmd(vec![0x75, 9, 10]),
+            Xfer::Data(vec![0x12, 0x34]),
+            Xfer::Data(vec![0x56, 0x78]),
+        ]
+    );
+}

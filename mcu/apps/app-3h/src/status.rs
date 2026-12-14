@@ -21,14 +21,7 @@ pub fn levels(door: Door, stall: StallState) -> SupervisorLevels {
     }
 }
 
-/// What the link task gets from [`take`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Taken {
-    /// Levels at the time of the call.
-    pub now: SupervisorLevels,
-    /// Conditions that became asserted since the previous call.
-    pub seen: SupervisorLevels,
-}
+pub use purifier_runtime::Supervisor as Taken;
 
 /// Supervisor side: publish the levels of the step just taken.
 pub fn publish(levels: SupervisorLevels) {

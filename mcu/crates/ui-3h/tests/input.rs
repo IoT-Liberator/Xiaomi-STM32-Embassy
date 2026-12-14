@@ -437,3 +437,85 @@ fn every_press_chirps_and_the_keys_keep_their_numbers() {
     assert_eq!(Key::Touch.id(), 0);
     assert_eq!(Key::Back.id(), 1);
 }
+
+#[test]
+fn touch_power_cutoff_is_three_seconds_on_release() {
+    for (held, expected) in [
+        (2_000, vec![]),
+        (2_999, vec![]),
+        (3_000, vec![Effect::SetPower(false)]),
+    ] {
+        let mut rig = Rig::new(st());
+        rig.hold(Key::Touch, held);
+        assert_eq!(rig.actions(), expected);
+    }
+}
+
+#[test]
+fn next_mode_preview_uses_the_renderers_profile() {
+    let mut rig = Rig::new(st());
+    rig.st.mode = ModeView::Sleep;
+    rig.ui = Ui::with_profile(ui_3h::Profile::new(false, 15));
+    rig.ui.input(T0);
+    rig.hold(Key::Touch, 100);
+    assert_eq!(rig.actions(), [Effect::NextMode]);
+    assert_eq!(
+        rig.overlay(),
+        Some(Overlay::ModeList(ModeView::Favorite(0)))
+    );
+}
+
+#[test]
+fn missing_transport_does_not_block_keys_or_duplicate_actions() {
+    use drv_ssd1327::{Interface, Ssd1327};
+    use embassy_futures::block_on;
+    use panel_service::Screen;
+    use ui_3h::Edge;
+
+    struct Absent(usize);
+    impl Interface for Absent {
+        type Error = ();
+        async fn command(&mut self, _: &[u8]) -> Result<(), ()> {
+            self.0 += 1;
+            Err(())
+        }
+        async fn data(&mut self, _: &[u8]) -> Result<(), ()> {
+            panic!("a failed init cannot transfer a frame")
+        }
+    }
+    let mut panel = Ssd1327::new(Absent(0));
+    let mut input = Panel::new();
+    let mut screen = Screen::new(Ui::new());
+    let mut effects = Vec::new();
+    let st = st();
+    screen.ui.input(T0);
+    // The failed transport observes only three init attempts. Press duration
+    // comes from the source timestamps, including a queued release.
+    for (delta, edges, failed) in [
+        (0, vec![], true),
+        (150, vec![(20, true), (120, false)], false),
+        (1000, vec![(200, true)], true),
+        (1100, vec![], false),
+        (3300, vec![(3200, false)], true),
+        (3500, vec![], false),
+    ] {
+        let edges = edges.into_iter().map(|(at, down)| Edge {
+            at_ms: T0 + at,
+            key: Key::Touch,
+            down,
+        });
+        let result = block_on(screen.tick(
+            &mut panel,
+            Some(&st),
+            || T0 + delta,
+            1000,
+            |ui, st, now| {
+                input.dispatch(ui, st, edges, now, |e| effects.push(e));
+            },
+        ));
+        assert_eq!(result.is_err(), failed);
+    }
+    assert_eq!(panel.interface().0, 3);
+    effects.retain(|e| !matches!(e, Effect::Chirp | Effect::Beep));
+    assert_eq!(effects, [Effect::NextMode, Effect::SetPower(false)]);
+}

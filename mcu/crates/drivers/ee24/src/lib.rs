@@ -1,6 +1,6 @@
 //! Settings EEPROM driver for FT24C64A-class devices: 8192 bytes, two address
 //! bytes high first, seven-bit address 0x50 on I2C1.
-//! See `docs/rust-rewrite/EEPROM_LAYOUT.md` §1. The only write is one page write
+//! See `docs/EEPROM_LAYOUT.md` §1. The only write is one page write
 //! ([`Ee24::write_page`]); when a write is allowed is the caller's decision
 //! (`app-3h/src/nv.rs`: only into a recognised v17 image).
 #![no_std]

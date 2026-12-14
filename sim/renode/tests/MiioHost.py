@@ -1,4 +1,4 @@
-"""A MIIO host on USART1, standing in for the ESP32 (docs/MIIO_EXTENSIONS.md).
+"""A MIIO host on the selected UART, standing in for the ESP32 (docs/MIIO_EXTENSIONS.md).
 
 It answers the MCU the way our ESP32 does: `ok` to the identity lines, reports, results and
 events, its network token to `net`, `0` to `time posix`, and a queued `down` line (or
@@ -45,7 +45,16 @@ class MiioHost:
 
     def _write(self, text):
         for byte in (text + "\r").encode("latin-1"):
-            self._exec(f"sysbus.usart1 WriteChar 0x{byte:02x}")
+            self._exec(f"sysbus.{self.uart} WriteChar 0x{byte:02x}")
+
+    def send_particle_sample(self, product, flag=0, index=8):
+        """One synthetic H44 frame, 20 PM2.5 and 80 in the third word."""
+        uart = "usart2" if product in ("meb1", "vb4") else "uart4"
+        data = bytearray([0x44, 0x4D, 0, 28]) + bytearray(26)
+        data[7], data[9], data[11], data[29] = 20, 80, int(index), int(flag)
+        data.extend(sum(data).to_bytes(2, "big"))
+        for byte in data:
+            self._exec(f"sysbus.{uart} WriteChar 0x{byte:02x}")
 
     def _read(self):
         with open(self.path, "rb") as handle:
@@ -60,16 +69,17 @@ class MiioHost:
         """Presses recognised between two Key Counts readings, as {id, action}."""
         return key_events_between(before, after)
 
-    def host_start(self, path):
-        """Capture USART1 into `path` and start with an empty host state."""
+    def host_start(self, path, uart="usart1"):
+        """Capture the selected UART into `path` and start with an empty host state."""
         self._clear()
         self.path = path
+        self.uart = uart
         open(path, "wb").close()
-        self._exec(f"sysbus.usart1 CreateFileBackend @{path} true")
+        BuiltIn().run_keyword("Execute File Command", f"sysbus.{self.uart} CreateFileBackend", path, "true")
 
     def host_stop(self):
         if self.path:
-            self._exec(f"sysbus.usart1 CloseFileBackend @{self.path}")
+            BuiltIn().run_keyword("Execute File Command", f"sysbus.{self.uart} CloseFileBackend", self.path)
             self.path = None
 
     def host_started(self):
@@ -129,7 +139,7 @@ class MiioHost:
     def _answer(self, line):
         words = line.split(" ")
         verb = words[0]
-        if verb in ("model", "ble_config", "mcu_version", "restore"):
+        if line == "echo off" or verb in ("model", "ble_config", "mcu_version", "restore"):
             return "ok"
         if verb == "properties_changed":
             self._take_values(words[1:], with_code=False)

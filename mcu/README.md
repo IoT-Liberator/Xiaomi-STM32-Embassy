@@ -1,52 +1,86 @@
 # MCU Rust workspace
 
-`crates/` contains host-testable protocols, drivers and control logic, `boards/` the BSP, `apps/` firmware binaries, and `xtask/` development commands. Set `XTASK_OFFLINE=1` or pass `--offline` to xtask for offline cargo operations.
+[Board selectors and output paths](../docs/BUILD_TARGETS.md) ·
+[Hardware and drivers](../docs/README.md) · [Local validation](../docs/LOCAL_VALIDATION.md)
 
-Set `XTASK_LOCKED=1` or pass `--locked` to require the existing Cargo lockfile for dependency-resolving operations.
+Run these commands from `mcu/`. The [toolchain file](rust-toolchain.toml)
+selects the compiler and Arm target. Install [flip-link](../README.md#build-a-controller)
+once for linked builds. Use `XTASK_LOCKED=1` or `--locked` to use the
+existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo operations.
 
-| Sector(s) | Address | Size | Use |
-|---|---|---|---|
-| 0–1 | 0x0800_0000 | 32 KiB | Stock bootloader, untouched |
-| 2 | 0x0800_8000 | 16 KiB | Stock mode flag; untouched except through the stock-defined update entry |
-| 3–5 | 0x0800_C000 | 208 KiB | Primary slot: 512-byte stock header and app at 0x0800_C200 |
-| 6–7 | 0x0804_0000 | 256 KiB | Stock-format staging slot |
+## Workspace layout
 
-RAM starts at 0x2000_0000 and is 256 KiB. The application release budget is 196 KiB, which leaves 11.5 KiB of the 207.5 KiB primary slot free.
+| Directory | Role |
+| --- | --- |
+| [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
+| [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
+| [apps/app-3h/](apps/app-3h/) | 3H hardware and simulator entry points |
+| [apps/app-purifier/](apps/app-purifier/) | One simulator application for Elite, 4, 4 Pro and Smartmi |
+| [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
 
-| Feature | Crate | Meaning |
-|---|---|---|
-| `rtt` | app-3h | Default RTT logger |
-| `sim` | app-3h, board-3h | Renode USART2 defmt logger and simulation-only parameters; mutually exclusive with `rtt` |
-| `sim-params-unknown` | app-3h | Simulation-only S7 variant with absent motor parameters; requires `sim` |
-| `fan-brake` | app-3h, board-3h | Enable optional PC2 brake stop; unknown hardware polarity prevents running |
-| `hal` | board-3h | Enable hardware initialization: stock clock tree (HSE 16 MHz, PLL 56 MHz) and the PINMAP pins |
+`cargo xtask test` runs host tests across the five profiles. `cargo xtask fmt --check`
+checks formatting. `cargo xtask lint` covers the host workspace and 3H
+variants. Use `cargo xtask lint --board <selector>` for each other Arm target.
 
-Run from `mcu/`:
+## Selecting a board
 
-- `cargo xtask build [--release] [--sim]`: build firmware; sim builds only the app separately.
-- `cargo xtask size [--budget-kib N]`: build release ELFs and check flash bounds and app budget.
-- `cargo xtask fmt [--check]`: format or check formatting.
-- `cargo xtask lint`: run host and firmware clippy checks.
-- `cargo xtask test`: run host tests.
-- Lint covers brake firmware variants; test covers the brake board feature; faults checks both default and brake release ELFs.
-- `cargo xtask sim [-- extra-args]`: run the Renode smoke, safety, link, PM and fault suites, including the unknown-parameters S7 variant.
-- `cargo xtask sim-mutants`: require the baselines to pass and registered simulation mutants to fail their named tests.
+The default is `mb3`. Build one board per Cargo invocation. Each selector
+links a separate binary with its own [clock and pin assignments](../docs/PURIFIER_PROFILES.md).
+The [MIIO link](../docs/LINK_SERVICE.md) is shared. [Extensions](../docs/MIIO_EXTENSIONS.md#applicability)
+depend on the model, sensor and negotiated capabilities.
 
-TIM2 is the Embassy time driver; TIM5 CH2 supplies the fan clock. See `../sim/renode/README.md` for prerequisites.
+### Elite, 4, 4 Pro and Smartmi
 
-## Link to the ESP32
+The four [simulator ports](boards/purifier-ports/PORTS.md) use TIM5 for
+Embassy time. They always select simulation, even without `--sim`.
+After installing [Renode](../docs/LOCAL_VALIDATION.md#renode-simulation),
+run the following locally.
 
-Stock MIIO on USART1, plus service 91 for a host that probes it: [MIIO_EXTENSIONS.md](../docs/MIIO_EXTENSIONS.md),
-[LINK_SERVICE.md](../docs/rust-rewrite/LINK_SERVICE.md). The simulation-only `sim-curve-forced` feature turns the
-curve on with a synthetic EEPROM for host end-to-end tests.
+```sh
+export XTASK_LOCKED=1
+for board in meb1 mb5 vb4 za1
+do
+    cargo xtask lint --board "$board"
+    cargo xtask build --board "$board" --release
+    cargo xtask size --board "$board"
+    cargo xtask pack --board "$board"
+    cargo xtask verify --board "$board" "target/pack/$board.sim.bin"
+    cargo xtask sim --board "$board"
+done
+```
 
-Never flash from automation. The probe-rs runner writes only the primary slot region; an image without the stock 512-byte header will not boot. The experimental `boot-3h` target remains a placeholder. Never package or flash it.
+`check-board` checks pin traits. The linked builds also check vector and
+memory placement. A valid [emulator transfer](../docs/IMAGE_FORMAT.md)
+is not suitable for installation on hardware.
 
-## eeprom-3h
+### 3H
 
-Typed, byte-preserving model of the settings EEPROM as laid out by stock v17 (`crates/eeprom-3h`, layout in
-`docs/rust-rewrite/EEPROM_LAYOUT.md`). Pure data, no I/O. `cargo xtask test` runs its unit and property tests; the
-captured-image tests additionally run when the private evidence bundle is present (`AP3H_EVIDENCE_DIR`, or a `.evidence/`
-directory above the crate) and otherwise print a `SKIP:` line and pass.
+The 3H uses TIM2 for Embassy time and TIM5 channel 2 for the fan clock.
 
-The simulation also runs separate `fan-brake` safety and fault-injection variants. The fan model exposes `BrakeEnabled`, `BrakeActiveLow`, `BrakeLevel`, `BrakeAsserted`, `BrakeEdges`, `LastBrakeAssertVirtualUs`, `LastBrakeReleaseVirtualUs`, and `BrakeOrderViolations` for checking PC2 and its ordering with TIM5.
+```sh
+export XTASK_LOCKED=1
+cargo xtask build --release
+cargo xtask size
+cargo xtask pack
+cargo xtask verify target/pack/app-3h.slot.bin
+cargo xtask faults
+```
+
+The application budget is 200 KiB. [The flash map](boards/board-3h/memory.x)
+and [bootloader reference](../docs/STOCK_BOOTLOADER.md) distinguish the
+208 KiB primary slot from staging and the boot flag. The 3H retains its
+original bootloader. **Never install `boot-3h` or an ELF.** No hardware
+runner is selected by default.
+
+| Feature | Use |
+| --- | --- |
+| `rtt` | Default 3H RTT logging |
+| `sim` | Renode, synthetic parameters and USART2 logs. Mutually exclusive with `rtt`. |
+| `sim-params-unknown` | Simulation test of stopped behavior when motor parameters are unavailable |
+| `sim-curve-forced` | Activate [AutoCurve](../docs/AUTO_CURVE.md) in a simulation with synthetic EEPROM values |
+| `fan-brake` | Optional PC2 policy. Unknown brake polarity inhibits hardware operation. |
+
+The [Renode guide](../sim/renode/README.md) describes the default suites
+and mutation tests. The [EEPROM tests](../docs/EEPROM_LAYOUT.md) that
+need a local capture use `AP3H_EVIDENCE_DIR` and skip those comparisons
+when no fixture is available.

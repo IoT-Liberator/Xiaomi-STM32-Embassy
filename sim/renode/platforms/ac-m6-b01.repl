@@ -1,4 +1,4 @@
-// STM32F412 simulation of the AC-M6-B01 board (docs/rust-rewrite/PINMAP_AC-M6-B01.md).
+// STM32F412 simulation of the AC-M6-B01 board (docs/PINMAP_AC-M6-B01.md).
 using "platforms/cpus/stm32f412.repl"
 
 // Clock tree as the firmware sets it (board_3h::clocks): HSE 16 MHz, PLL to 56 MHz, APB1 /2,

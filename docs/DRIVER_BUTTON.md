@@ -1,0 +1,60 @@
+# Button and touch inputs
+
+The input path depends on the [board profile](PURIFIER_PROFILES.md). GPIO and
+touch drivers convert electrical levels into logical presses. [Panel input](PANEL_INPUT.md)
+describes which gestures change settings. MIIO reports the resulting properties
+and selected events. It has no raw key stream.
+
+| Product | Input source | Logical order |
+|---|---|---|
+| 3H (mb3) | PC7 rising edge, I²C3 address `0x10`, register `0x15` bit 0. PC12 polled low | Touch, back |
+| Elite (meb1) | PA10 active low, I²C3 address `0x15`, register `0x22` low nibble | Power, mode, plasma, rear |
+| 4 (mb5) | PB10, PB11, PC12 active low | Power, mode, rear |
+| 4 Pro (vb4) | PB7, PB6, PB0 active low | Power, mode, rear |
+| Smartmi (za1) | PC7 active high, PC15 active low. Separate gesture receiver on USART1 PA10 | Front, rear |
+
+## 3H sampling and debounce
+
+The [back button task](../mcu/apps/app-3h/src/button.rs) treats PC12 as active
+low, an inferred [3H polarity](PINMAP_AC-M6-B01.md). It samples PC12 with a
+10 ms delay after each sample. A change must remain stable for 30 ms. Returning
+to the old level cancels a pending change. The [touch task](../mcu/apps/app-3h/src/touch.rs)
+reads an initial state, then waits for a rising edge. While held, another edge
+or a 50 ms timer triggers a read. Touch has no additional debounce. The bus
+timeout is 5 ms. A failed read counts as released. The task waits 1 s after a
+read error in the loop.
+
+[KeyInput](../mcu/crates/panel-service/src/input.rs) adopts the first stable
+level silently. A key held at startup produces no action on release. There are
+two outputs from each sample.
+
+- Timestamped transitions drive the gesture engine through `KEY_EDGES`. The
+  queue holds eight edges and drops an incoming edge if full.
+- [Button](../mcu/crates/purifier-core/src/button.rs) classifies a press as
+  long once while held, or short on release. Long thresholds are 1500 ms for
+  back and 2000 ms for touch, measured from the qualified down edge. The
+  four-entry `BUTTON_PRESSES` queue feeds simulator observations. These
+  thresholds do not control the power gesture.
+
+## Elite, 4, 4 Pro and Smartmi sampling
+
+[Ports::buttons](../mcu/boards/purifier-ports/src/board.rs) combines the level
+of the first input with a latched EXTI event and samples the remaining GPIOs.
+On Elite the first bit signals a pending touch read. [The application](../mcu/apps/app-purifier/src/main.rs)
+replaces it with the controller's four status bits, or clears it if the read
+fails. Bit 0 in the resulting active-high mask is the first key in the table.
+
+[Controls::sample](../mcu/crates/panel-service/src/controls.rs) measures elapsed
+time between observations. It waits for all keys to be up initially and after
+an ambiguous overlap. Sampling shares the main loop with sensor and display I/O,
+so the loop's 5 ms delay does not guarantee a 5 ms sampling period.
+
+[Smartmi gesture frames](../mcu/crates/product-inputs/src/lib.rs) contain five
+bytes, `1A 00 id 00 check`. The check bytes for IDs 1–5 are `BF 92 66 C8 3C`,
+respectively. A new `1A` restarts framing. Only validated IDs reach the gesture
+qualifier. Disabling gestures clears the decoder and the pending repeat count.
+
+The [button](../sim/renode/tests/button.robot) and [touch](../sim/renode/tests/touch.robot)
+suites exercise the 3H path. [Product tests](../mcu/crates/panel-service/tests/products.rs)
+cover timing and actions for the other boards. Electrical polarity and timing
+on those boards still require physical verification.

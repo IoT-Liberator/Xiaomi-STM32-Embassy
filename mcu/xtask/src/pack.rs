@@ -79,10 +79,9 @@ pub fn slot_from_segments(
     Ok(image)
 }
 
-pub fn run(elf_path: &Path, out: &Path) -> Result<()> {
-    let bytes = fs::read(elf_path).with_context(|| format!("read {}", elf_path.display()))?;
-    let elf = object::read::elf::ElfFile32::<object::Endianness>::parse(bytes.as_slice())
-        .context("parse ELF32")?;
+pub(super) fn segments(bytes: &[u8]) -> Result<Vec<(u32, &[u8])>> {
+    let elf =
+        object::read::elf::ElfFile32::<object::Endianness>::parse(bytes).context("parse ELF32")?;
     let endian = elf.endian();
     let mut segments = Vec::new();
     for p in elf.elf_program_headers() {
@@ -98,6 +97,12 @@ pub fn run(elf_path: &Path, out: &Path) -> Result<()> {
             .context("segment file range outside ELF")?;
         segments.push((p.p_paddr(endian), data));
     }
+    Ok(segments)
+}
+
+pub fn run(elf_path: &Path, out: &Path) -> Result<()> {
+    let bytes = fs::read(elf_path).with_context(|| format!("read {}", elf_path.display()))?;
+    let segments = segments(&bytes)?;
     let layout = &board_3h::flash_map::SLOT_LAYOUT;
     let image = slot_from_segments(&segments, layout, board_3h::flash_map::APP_BASE)?;
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {

@@ -1,11 +1,11 @@
-// Simulation-only particulate sensor model for the AC-M6-B01 board (WP-4.1b).
+// Simulation-only particulate sensor model for the AC-M6-B01 board.
 //
 // Streams 32-byte active-mode frames into the MCU's sensor UART: header byte (0x42 by default), 0x4D,
 // big-endian length 28, thirteen big-endian data words and a 16-bit sum over the first 30 bytes. The PM2.5
 // value is data word 2 (bytes 6..7); the other words are zero. This is the public Plantower PMS frame
-// layout, which is also what the stock firmware accepts (docs/rust-rewrite/DRIVER_PMS.md).
+// layout, which is also what the stock firmware accepts (docs/DRIVER_PMS.md).
 // PLACEHOLDER behaviour: the frame period and the one-byte-per-millisecond pacing (about 9600 baud) are
-// not measured on the real sensor (WP-0.4). The sensor's SET/RESET lines and its command channel are not
+// not measured on the real sensor. The sensor's SET/RESET lines and its command channel are not
 // modelled; the model only transmits.
 using System.Collections.Generic;
 using Antmicro.Renode.Core;

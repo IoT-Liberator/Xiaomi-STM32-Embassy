@@ -1,4 +1,4 @@
-// Simulation-only repair for a defect of Renode 1.16.1's STM32 timer model (docs/rust-rewrite/SIMULATION.md).
+// Simulation-only repair for a defect of Renode 1.16.1's STM32 timer model (docs/SIMULATION.md).
 //
 // The model never reports a compare match for the value 0. The HAL's time driver programs the low 16 bits of
 // the next alarm time into channel 2 of its timer, so about one alarm in 65 536 asks for exactly that value; in

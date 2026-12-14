@@ -40,8 +40,27 @@ fn run_suite(
         .status()
         .context("run renode-test")
 }
+pub fn product(elf: &Path, id: &str, payload: &[u8], args: &[String]) -> Result<()> {
+    let root = repo()?;
+    let dir = root.join("sim/renode/results").join(id);
+    fs::create_dir_all(&dir)?;
+    // A second boot exercises the verified payload without ELF loader metadata.
+    let path = dir.join("verified-payload.bin");
+    fs::write(&path, payload)?;
+    let mut options = vec![
+        "--variable".to_owned(),
+        format!("PRODUCT:{id}"),
+        "--variable".to_owned(),
+        format!("PAYLOAD:{}", path.display()),
+    ];
+    options.extend_from_slice(args);
+    if !run_suite(&root, &dir, elf, "products.robot", &options)?.success() {
+        bail!("{id} simulation failed");
+    }
+    Ok(())
+}
 pub fn run(opts: crate::cargo::CargoOpts, args: &[String]) -> Result<()> {
-    let (elf, _) = crate::cargo::build(true, true, opts)?;
+    let (elf, _) = crate::cargo::build(crate::board::MB3, true, true, opts)?;
     let root = repo()?;
     let results = root.join("sim/renode/results");
     if !run_suite(&root, &results, &elf, "smoke.robot", args)?.success() {
@@ -197,7 +216,7 @@ pub(crate) fn build_variant(
             "build",
             "--release",
             "-p",
-            "app-3h",
+            crate::board::MB3.app,
             "--target",
             crate::cargo::TARGET,
             "--no-default-features",
@@ -211,7 +230,8 @@ pub(crate) fn build_variant(
     Ok(crate::cargo::root()?
         .join(target)
         .join(crate::cargo::TARGET)
-        .join("release/app-3h"))
+        .join("release")
+        .join(crate::board::MB3.app))
 }
 // Robot's final status is the last status element inside each test; nested
 // keyword failures do not establish the test outcome.
@@ -965,7 +985,7 @@ pub fn mutants(
     expanded.retain(|case| selected.contains(&case.mutant));
     let needed = |suite: &str| !filtered || expanded.iter().any(|case| case.suite == suite);
     let root = repo()?;
-    let (baseline, _) = crate::cargo::build(true, true, opts)?;
+    let (baseline, _) = crate::cargo::build(crate::board::MB3, true, true, opts)?;
     let baseline_results = root.join("sim/renode/results/mutants/baseline");
     let baseline_args = [
         "--exclude".to_owned(),

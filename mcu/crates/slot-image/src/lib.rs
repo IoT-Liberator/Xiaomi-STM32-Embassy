@@ -350,3 +350,5 @@ mod tests {
         assert!(verify(&img, &LAYOUT).is_ok());
     }
 }
+
+pub mod product;

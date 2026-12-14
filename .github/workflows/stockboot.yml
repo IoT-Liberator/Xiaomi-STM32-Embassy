@@ -1,7 +1,7 @@
 name: Stock bootloader emulation
 on:
   pull_request:
-    paths: ['sim/stock-bootloader/**', 'docs/rust-rewrite/STOCK_BOOTLOADER.md', '.github/workflows/stockboot.yml']
+    paths: ['sim/stock-bootloader/**', 'docs/STOCK_BOOTLOADER.md', '.github/workflows/stockboot.yml']
   push:
     branches: [main]
     paths: ['sim/stock-bootloader/**', '.github/workflows/stockboot.yml']

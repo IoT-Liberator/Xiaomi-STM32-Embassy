@@ -1,0 +1,30 @@
+[package]
+name = "panel-service"
+description = "Board-independent panel refresh and input services"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+products = ["dep:drv-ssd1320", "dep:drv-ssd1327", "dep:purifier-profiles", "dep:link-service"]
+embassy = ["dep:embassy-futures", "dep:embassy-time"]
+
+[dependencies]
+drv-ssd1320 = { workspace = true, optional = true }
+drv-ssd1327 = { workspace = true, optional = true }
+purifier-profiles = { workspace = true, optional = true }
+link-service = { workspace = true, optional = true }
+embassy-futures = { workspace = true, optional = true }
+embassy-sync.workspace = true
+embassy-time = { workspace = true, optional = true }
+display-core.workspace = true
+purifier-core.workspace = true
+purifier-ui.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true
+
+[lints]
+workspace = true

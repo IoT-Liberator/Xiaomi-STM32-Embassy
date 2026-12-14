@@ -1,4 +1,4 @@
-//! Filter tag on I2C1 (WP-0.6). Read only: the UID, then, after the password v17 derives from
+//! 3H filter tag on I2C1. Read the UID, then, after the password v17 derives from
 //! it ([`drv_clrc663::xiaomi::password`]), pages 4–7 (for the host, uninterpreted) and the
 //! filter use stored on the tag (page 8, weighted seconds, as v17 reads it at `0x0800CE28`).
 //!
@@ -17,18 +17,7 @@ pub const USE_PAGE: u8 = 8;
 /// First of the four NTAG pages sent to the host as they are (maker, product, date, serial).
 pub const INFO_PAGE: u8 = 4;
 
-/// One read of the tag in the filter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, defmt::Format)]
-pub struct TagRead {
-    /// Seven-byte UID.
-    pub uid: [u8; 7],
-    /// Filter use stored on the tag, weighted seconds; `None` when the tag refused the password
-    /// or the read.
-    pub use_s: Option<u32>,
-    /// Pages 4–7 as stored; `None` when they could not be read.
-    pub pages: Option<[u8; 16]>,
-}
-
+use purifier_sensors::rfid::{self, TagRead, WriteStatus};
 /// The latest read, for the filter account.
 pub static TAG: Signal<CriticalSectionRawMutex, TagRead> = Signal::new();
 /// The latest read, for telemetry.
@@ -70,11 +59,27 @@ pub async fn poll<B: I2c>(mut bus: B, mut reset: Output<'static>) -> ! {
     let mut errors = 0u32;
     let mut last: Option<TagRead> = None;
     loop {
-        let result = read(&mut reader, &mut bus).await;
-        // The field stays off between reads.
-        let _ = reader.field(&mut bus, false).await;
-        match result {
-            Ok(tag) => {
+        let target = WRITE_BACK.lock(Cell::get);
+        match rfid::scan(
+            &mut reader,
+            &mut bus,
+            protected,
+            target.map(|(uid, value)| rfid::Update {
+                uid,
+                value,
+                page: USE_PAGE,
+            }),
+        )
+        .await
+        {
+            Ok((tag, status)) => {
+                match status {
+                    WriteStatus::Unchanged => {}
+                    WriteStatus::Confirmed { stored, value } => {
+                        defmt::info!("rfid: wrote use {} s to the tag (was {})", value, stored)
+                    }
+                    WriteStatus::Failed => defmt::warn!("rfid: writing the use to the tag failed"),
+                }
                 if last != Some(tag) {
                     defmt::info!(
                         "rfid: tag {=[u8]:02x} use={} pages={}",
@@ -102,52 +107,6 @@ pub async fn poll<B: I2c>(mut bus: B, mut reset: Output<'static>) -> ! {
             }
         }
         READ_NOW.wait().await;
-    }
-}
-
-async fn read<B: I2c>(
-    reader: &mut drv_clrc663::Clrc663<Delay>,
-    bus: &mut B,
-) -> Result<TagRead, drv_clrc663::Error<B::Error>> {
-    let target = WRITE_BACK.lock(Cell::get);
-    reader.start(bus).await?;
-    let tag = drv_clrc663::select(reader, bus).await?;
-    let uid: [u8; 7] = tag
-        .uid()
-        .try_into()
-        .map_err(|_| drv_clrc663::Error::Frame)?;
-    if tag.sak != 0x00 {
-        return Err(drv_clrc663::Error::Frame);
-    }
-    let (pages, mut use_s) = protected(reader, bus, &uid).await;
-    // Same tag as the account's, authenticated, and a different value: write it back.
-    if let (Some(stored), Some((for_uid, value))) = (use_s, target)
-        && for_uid == uid
-        && stored != value
-    {
-        match write_use(reader, bus, value).await {
-            Ok(()) => {
-                defmt::info!("rfid: wrote use {} s to the tag (was {})", value, stored);
-                use_s = Some(value);
-            }
-            Err(_) => defmt::warn!("rfid: writing the use to the tag failed"),
-        }
-    }
-    Ok(TagRead { uid, use_s, pages })
-}
-
-/// Write `value` to page 8 and read it back.
-async fn write_use<B: I2c>(
-    reader: &mut drv_clrc663::Clrc663<Delay>,
-    bus: &mut B,
-    value: u32,
-) -> Result<(), drv_clrc663::Error<B::Error>> {
-    let bytes = value.to_le_bytes();
-    drv_clrc663::ntag::write(reader, bus, USE_PAGE, bytes).await?;
-    let back = drv_clrc663::ntag::read(reader, bus, USE_PAGE).await?;
-    match back.split_first_chunk::<4>() {
-        Some((word, _)) if *word == bytes => Ok(()),
-        _ => Err(drv_clrc663::Error::Frame),
     }
 }
 

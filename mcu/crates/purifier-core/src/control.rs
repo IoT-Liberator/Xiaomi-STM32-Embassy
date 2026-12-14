@@ -3,6 +3,7 @@
 
 use crate::MotorParams;
 use crate::curve::{self, ANCHORS, CurveParams, CurveSet};
+use crate::profile::{AirSample, AutoState, Rpm, SpeedProfile, UnitSpeeds};
 
 /// Operating mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,10 +167,19 @@ pub const CAUSE_INTENT: u8 = 0;
 /// A mode change by a context switch (`SetModeIf` without start).
 pub const CAUSE_CONTEXT: u8 = 1;
 
+// Existing 3H applications and curves use whole Hz. New products keep RPM
+// through the control step, with only one active table per controller.
+#[derive(Clone, Copy)]
+enum Speeds {
+    Clock(Option<SpeedTable>),
+    Nominal(&'static SpeedProfile, UnitSpeeds),
+}
+
 /// Owns requested settings and a validated speed table.
 pub struct Controller {
     settings: Settings,
-    table: Option<SpeedTable>,
+    speeds: Speeds,
+    auto_band: AutoState,
     auto_step: Option<usize>,
     mode_gen: u16,
     last_mode_cause: u8,
@@ -201,7 +211,8 @@ impl Controller {
         }
         Self {
             settings: initial,
-            table,
+            speeds: Speeds::Clock(table),
+            auto_band: AutoState::new(),
             auto_step: None,
             mode_gen: 0,
             last_mode_cause: CAUSE_INTENT,
@@ -219,10 +230,72 @@ impl Controller {
             favorite_hz: None,
         }
     }
-    /// Replace the speed table, for speeds stored per unit (the stock EEPROM) or changed at run
+    /// Restore settings for a product without coercing unsupported levels or modes.
+    #[must_use]
+    pub fn for_profile(initial: Settings, profile: &'static SpeedProfile) -> Option<Self> {
+        if !profile.accepts(initial) {
+            return None;
+        }
+        let mut controller = Self::new(initial, None);
+        controller.speeds = Speeds::Nominal(profile, profile.speeds()?);
+        Some(controller)
+    }
+
+    /// The product attached to this controller, or None for the legacy 3H Hz path.
+    #[must_use]
+    pub const fn profile(&self) -> Option<&'static SpeedProfile> {
+        match self.speeds {
+            Speeds::Nominal(p, _) => Some(p),
+            Speeds::Clock(_) => None,
+        }
+    }
+
+    /// Whether this controller supports the three-level Manual mode.
+    #[must_use]
+    pub fn has_manual(&self) -> bool {
+        self.profile()
+            .is_none_or(|profile| profile.manual_rpm.is_some())
+    }
+
+    /// Apply a complete unit calibration. On rejection the current table and
+    /// classification remain unchanged.
+    #[must_use]
+    pub fn set_unit_speeds(&mut self, table: UnitSpeeds) -> bool {
+        let Some(profile) = self.profile() else {
+            return false;
+        };
+        if !table.valid_for(profile) {
+            return false;
+        }
+        self.speeds = Speeds::Nominal(profile, table);
+        self.auto_band = AutoState::new();
+        true
+    }
+
+    /// Nominal demand before safety and quantization. No RPM is reconstructed
+    /// from a legacy Hz request. Missing air samples use the sleep target.
+    #[must_use]
+    pub fn demand_rpm(&mut self, now_ms: u64, sample: AirSample) -> Option<Rpm> {
+        let Speeds::Nominal(profile, table) = &self.speeds else {
+            return None;
+        };
+        if !self.settings.power {
+            return None;
+        }
+        let band = if self.settings.mode == Mode::Auto {
+            self.auto_band.step(profile, now_ms, sample)
+        } else {
+            None
+        };
+        table.demand(self.settings, band)
+    }
+
+    /// Replace the legacy speed table, for speeds stored per unit (the stock EEPROM) or changed at run
     /// time. `None` stops the fan, as at start without a table.
     pub fn set_table(&mut self, table: Option<SpeedTable>) {
-        self.table = table;
+        if let Speeds::Clock(current) = &mut self.speeds {
+            *current = table;
+        }
         self.auto_step = None;
     }
     /// Run Favorite at `hz` instead of the level's entry; `None` goes back to the entry. The
@@ -252,11 +325,19 @@ impl Controller {
         let mut next = self.settings;
         match r {
             Request::SetPower(v) => next.power = v,
-            Request::SetMode(v) => next.mode = v,
-            Request::SetFanLevel(v) if (FAN_LEVEL_MIN..=FAN_LEVEL_MAX).contains(&v) => {
+            Request::SetMode(v) if v != Mode::Manual || self.has_manual() => next.mode = v,
+            Request::SetFanLevel(v)
+                if self.has_manual() && (FAN_LEVEL_MIN..=FAN_LEVEL_MAX).contains(&v) =>
+            {
                 next.fan_level = v;
             }
-            Request::SetFavoriteLevel(v) if v <= FAVORITE_LEVEL_MAX => next.favorite_level = v,
+            Request::SetFavoriteLevel(v)
+                if self.profile().map_or(v <= FAVORITE_LEVEL_MAX, |p| {
+                    usize::from(v) < p.favorite_rpm.len()
+                }) =>
+            {
+                next.favorite_level = v;
+            }
             Request::SetChildLock(v) => next.child_lock = v,
             Request::SetBuzzer(v) => next.buzzer = v,
             Request::SetBrightness(v) if v <= BRIGHTNESS_MAX => next.brightness = v,
@@ -271,6 +352,7 @@ impl Controller {
     fn commit(&mut self, next: Settings, cause: u8) -> bool {
         if next.power != self.settings.power || next.mode != self.settings.mode {
             self.auto_step = None;
+            self.auto_band = AutoState::new();
         }
         if next.mode != self.settings.mode {
             self.last_mode_cause = cause;
@@ -317,7 +399,10 @@ impl Controller {
     /// Speed of Auto without a PM2.5 reading, from the speed table.
     #[must_use]
     pub fn auto_no_reading_hz(&self) -> Option<u16> {
-        self.table.map(|SpeedTable(t)| t.auto_no_reading_hz)
+        match self.speeds {
+            Speeds::Clock(table) => table.map(|SpeedTable(t)| t.auto_no_reading_hz),
+            Speeds::Nominal(..) => None,
+        }
     }
     /// One curve set.
     #[must_use]
@@ -410,7 +495,8 @@ impl Controller {
     /// Power is applied first, then the mode; the generation grows by exactly one.
     ///
     /// # Errors
-    /// `OutOfRange` when both are `None`; `Stale` when the generation differs.
+    /// `OutOfRange` when both are `None`, `Unsupported` for absent Manual mode,
+    /// or `Stale` when the generation differs.
     pub fn set_if_gen(
         &mut self,
         expect_gen: u16,
@@ -419,6 +505,9 @@ impl Controller {
     ) -> Result<bool, CurveReject> {
         if power.is_none() && mode.is_none() {
             return Err(CurveReject::OutOfRange);
+        }
+        if mode == Some(Mode::Manual) && !self.has_manual() {
+            return Err(CurveReject::Unsupported);
         }
         if self.mode_gen != expect_gen {
             return Err(CurveReject::Stale);
@@ -441,7 +530,7 @@ impl Controller {
     /// Compute requested Hz; unknown tables fail closed.
     #[must_use]
     pub fn demand_hz(&mut self, pm25: Option<u16>) -> u16 {
-        let Some(SpeedTable(t)) = self.table else {
+        let Speeds::Clock(Some(SpeedTable(t))) = self.speeds else {
             self.auto_step = None;
             return 0;
         };

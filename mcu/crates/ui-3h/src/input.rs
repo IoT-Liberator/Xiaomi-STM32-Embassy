@@ -13,7 +13,7 @@
 //! [`Effect`]s for the control task to apply. Pure logic over a millisecond clock.
 
 use crate::ring::steps_for;
-use crate::screens::{BrightnessView, ModeView};
+use crate::screens::BrightnessView;
 use crate::ui::{ConfirmAction, HoldAction, Note, Overlay, Status, Ui};
 
 /// A release before this is a short press; the ring appears from here.
@@ -57,42 +57,7 @@ impl Key {
     }
 }
 
-/// What the control task does for a gesture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Effect {
-    /// Key pressed: a chirp when key sounds are on.
-    Chirp,
-    /// Both keys reached 5 s: a beep when key sounds are on.
-    Beep,
-    /// Next mode in the stock cycle.
-    NextMode,
-    /// Next brightness: bright → dim → off → bright.
-    NextBrightness,
-    /// Power on or off.
-    SetPower(bool),
-    /// Key sounds on or off.
-    SetSound(bool),
-    /// Ask the ESP32 for a pairing window and its code (MIIO extensions).
-    MatterCode,
-    /// Ask the ESP32 for a pairing window (MIIO extensions); `unlock` takes the child lock off first.
-    Pairing {
-        /// Child lock off too.
-        unlock: bool,
-    },
-    /// Send `restore` to the ESP32 (MIIO); `unlock` takes the child lock off first.
-    NetworkReset {
-        /// Child lock off too.
-        unlock: bool,
-    },
-    /// Factory reset: child lock off, defaults, and the ESP32 told (`restore`).
-    FactoryReset,
-    /// Filter life back to 100 %.
-    ResetFilter,
-    /// Clear the motor fault latch.
-    RestartFan,
-    /// A short touch while the child lock is on (MIIO event 8:1, child-lock trigger).
-    LockedTouch,
-}
+pub use purifier_ui::Effect;
 
 /// The effects of one call, in order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -171,11 +136,6 @@ fn secs_until(now: u64, until: u64) -> u8 {
     u8::try_from(until.saturating_sub(now).div_ceil(1000)).unwrap_or(u8::MAX)
 }
 
-fn next_mode(m: ModeView) -> ModeView {
-    let i = (m.index() + 1) % ModeView::CYCLE.len();
-    ModeView::CYCLE.get(i).copied().unwrap_or(ModeView::Sleep)
-}
-
 const fn next_brightness(b: BrightnessView) -> BrightnessView {
     match b {
         BrightnessView::Bright => BrightnessView::Dim,
@@ -185,6 +145,24 @@ const fn next_brightness(b: BrightnessView) -> BrightnessView {
 }
 
 impl Panel {
+    /// Deliver each edge at its original timestamp, then advance held gestures
+    /// to the current tick. Every effect goes through the same sink.
+    pub fn dispatch(
+        &mut self,
+        ui: &mut Ui,
+        status: &Status,
+        edges: impl IntoIterator<Item = purifier_ui::Edge<Key>>,
+        now: u64,
+        mut send: impl FnMut(Effect),
+    ) {
+        for edge in edges {
+            self.key(edge.key, edge.down, edge.at_ms, status, ui)
+                .iter()
+                .for_each(&mut send);
+        }
+        self.tick(now, status, ui).iter().for_each(send);
+    }
+
     /// Both keys up, nothing pending.
     #[must_use]
     pub const fn new() -> Self {
@@ -347,7 +325,8 @@ impl Panel {
                 out.push(Effect::LockedTouch);
             } else if st.powered {
                 out.push(Effect::NextMode);
-                self.show(ui, Overlay::ModeList(next_mode(st.mode)), now);
+                let next = ui.profile().next_mode(st.mode);
+                self.show(ui, Overlay::ModeList(next), now);
             }
             return;
         }

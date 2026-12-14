@@ -1,5 +1,5 @@
 # Stand-ins for the two manufacturer images of the STM32 that are not in this repository:
-# the bootloader and the application. Written from docs/rust-rewrite/STOCK_BOOTLOADER.md;
+# the bootloader and the application. Written from docs/STOCK_BOOTLOADER.md;
 # see README.md. Simulation only: never package, never flash.
 [package]
 name = "standin"

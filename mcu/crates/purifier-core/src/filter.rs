@@ -13,6 +13,18 @@ pub enum Wear {
     Heavy,
 }
 
+impl Wear {
+    /// 3H v17 coefficients expressed as half seconds per running second.
+    #[must_use]
+    pub const fn half_seconds(self) -> u32 {
+        match self {
+            Self::Light => 2,
+            Self::Medium => 3,
+            Self::Heavy => 4,
+        }
+    }
+}
+
 /// PM2.5 classes that decide the wear of a running second, as v17 does: its class byte is the
 /// PM2.5 band of the six-band table (`0x0800DE6A`..`0x0800DEF2`, thresholds read through
 /// `0x08018174`), and its periodic pass counts classes 0–1 as light, 2–3 as medium and 4–5 as
@@ -88,13 +100,13 @@ impl FilterAccount {
             max_hours,
         }
     }
-    /// Accounts for one running second.
+    /// Accounts for one running second using the 3H v17 coefficients.
     pub fn second(&mut self, wear: Wear) {
-        self.half_seconds = self.half_seconds.saturating_add(match wear {
-            Wear::Light => 2,
-            Wear::Medium => 3,
-            Wear::Heavy => 4,
-        });
+        self.weighted_second(wear.half_seconds());
+    }
+    /// Accumulate the product's weight for one running second.
+    pub fn weighted_second(&mut self, half_seconds: u32) {
+        self.half_seconds = self.half_seconds.saturating_add(half_seconds);
     }
     /// Returns whole weighted seconds.
     #[must_use]

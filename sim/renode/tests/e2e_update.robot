@@ -3,7 +3,7 @@ Documentation     The MCU's update end to end: the ESP32's own update code (sim/
 ...               sources) drives the simulated MCU over its UART, through the application's update entry and a
 ...               bootloader, to the new image running. The bootloader and the stock application are STAND-INS
 ...               (sim/standin), because the manufacturer's images are not in this repository.
-...               docs/rust-rewrite/END_TO_END_SIMULATION.md says what this shows and what it cannot.
+...               docs/END_TO_END_SIMULATION.md says what this shows and what it cannot.
 Resource          ${RENODEKEYWORDS}
 Library           ${CURDIR}/E2eUpdate.py
 Test Tags         e2e

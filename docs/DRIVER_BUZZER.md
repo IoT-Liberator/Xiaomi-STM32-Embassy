@@ -1,0 +1,34 @@
+# Buzzer and identify feedback
+
+All five profiles carry a buzzer preference. Only [app-3h](../mcu/apps/app-3h/src/beep.rs)
+connects the [shared scheduler](../mcu/crates/panel-service/src/outputs.rs) to a
+physical output. Elite, 4, 4 Pro and Smartmi implement the [identify blink](UI_OLED.md)
+in simulation. `ProductPanel::take_chirp` exposes a pending identify tone, but
+[app-purifier](../mcu/apps/app-purifier/src/main.rs) has no buzzer task.
+
+## 3H behavior
+
+- Each key down and the 5 s threshold of the two-key gesture request a 60 ms
+  chirp if key sounds are enabled. See [panel input](PANEL_INPUT.md).
+- A positive [identify request](MIIO_EXTENSIONS.md#4a-identify) requests one
+  chirp even with key sounds disabled. The 500 ms on/off cycle is visual.
+  The application uses `Beeper::chirp` for this request. The separate repeating
+  `Beeper::identify` pattern is available in [purifier-core](../mcu/crates/purifier-core/src/beep.rs).
+- The queue holds four chirp requests and drops additional requests when full.
+  A new chirp during a tone resets its end time. `Silence` has a separate signal
+  and clears the active tone and queued chirps. [Update hold](LINK_SERVICE.md)
+  requests silence and suppresses further chirps.
+
+## Electrical output and limits
+
+The [3H driver](../mcu/boards/board-3h/src/buzzer.rs) configures PC8 as AF3
+push-pull and TIM8 channel 3 in PWM mode 1. The target frequency is 3100 Hz
+and the duty cycle is 50%. The timer runs at the APB2 timer clock with a
+period of `floor(clock / 3100)` ticks. Compare preload is disabled. Writing
+zero to CCR3 drives the pin low while the timer keeps running.
+
+[Fault handlers](FAULT_STOP.md) stop the fan before silencing the buzzer. A
+CPU stall without a handler can leave a tone active. The [fan deadline](SUPERVISOR_DEADLINE.md)
+does not gate TIM8. The [Renode suite](../sim/renode/tests/buzzer.robot)
+observes timer registers. It cannot establish the output stage's current,
+the sound level or whether the low level is electrically silent.

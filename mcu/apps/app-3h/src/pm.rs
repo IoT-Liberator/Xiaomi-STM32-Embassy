@@ -11,6 +11,7 @@ use embassy_sync::{
 };
 use embassy_time::{Duration, Timer, with_timeout};
 use embedded_io_async::{Read, Write};
+use purifier_sensors::pm::{Protocol, Receiver, Secondary};
 
 /// Latest valid reading: (reception time in ms since boot, PM2.5 in µg/m³ as reported, see
 /// `report`). The time is taken when the frame completes, so a late consumer cannot make an old
@@ -28,14 +29,14 @@ pub static PM_EXTRA: Mutex<CriticalSectionRawMutex, Cell<Extra>> =
     Mutex::new(Cell::new((None, None, None)));
 
 /// PM1.0, PM10 and the sensor fan speed.
-type Extra = (Option<u16>, Option<u16>, Option<u16>);
+type Extra = (Option<u16>, Option<Secondary>, Option<u16>);
 
 /// What the sensor reports beyond PM2.5, for a fresh reading.
 pub fn particles() -> link_service::Particles {
-    let (pm1, pm10, fan) = PM_EXTRA.lock(Cell::get);
+    let (pm1, secondary, fan) = PM_EXTRA.lock(Cell::get);
     link_service::Particles {
         pm1,
-        pm10,
+        pm10: secondary.and_then(Secondary::pm10),
         fan,
         serial: PM_IDENTITY.lock(Cell::get).and_then(|id| id.serial),
     }
@@ -46,7 +47,7 @@ const ANSWER_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long SET is held low to bring the sensor back to its frame stream.
 const SET_PULSE: Duration = Duration::from_secs(1);
 
-/// The value reported for a reading: the v17 correction for header 0x42 and, for header 0x43,
+/// The value reported for a reading: the existing Rust correction for header 0x42 and, for header 0x43,
 /// the sensor's own calibration coefficient divided out when it was read (owner decision
 /// 2026-12-04, DRIVER_PMS.md).
 fn report(reading: &drv_pms::Reading, calibration: Option<u8>) -> u16 {
@@ -101,52 +102,43 @@ async fn identify(uart: &mut BufferedUart<'static>, set: &mut Output<'static>) -
 
 #[embassy_executor::task]
 pub async fn pm_task(mut uart: BufferedUart<'static>, mut set: Output<'static>) {
-    let mut parser = drv_pms::Parser::new();
-    let mut buf = [0u8; 32];
+    let mut receiver = Receiver::new(Protocol::AutoWithCubic);
     let mut errors = 0u32;
-    let mut first = true;
     let mut calibration = None;
     loop {
-        match uart.read(&mut buf).await {
-            Ok(n) => {
-                for &byte in &buf[..n] {
-                    if let Some(reading) = parser.push(byte) {
-                        let pm25 = report(&reading, calibration);
-                        PM_EXTRA.lock(|c| {
-                            c.set((reading.pm1(), reading.pm10(), reading.fan_speed()));
-                        });
-                        PM_READING.signal((embassy_time::Instant::now().as_millis(), pm25));
-                        if !first {
-                            continue;
-                        }
-                        first = false;
-                        defmt::info!(
-                            "pm: first reading {} (raw {}, header {=u8:#x}, version {=u8:#x})",
-                            pm25,
-                            reading.pm25(),
-                            reading.kind().header(),
-                            reading.version()
-                        );
-                        // The kind of each frame sets its own reading (correction, extra fields); only the identity
-                        // is read once, from the first frame, and kept until a restart.
-                        if reading.kind() == Kind::H43 {
-                            let id = identify(&mut uart, &mut set).await;
-                            calibration = id.calibration;
-                            PM_IDENTITY.lock(|c| c.set(Some(id)));
-                            defmt::info!(
-                                "pm: sensor {=[u8]:a}, serial {}, calibration {}",
-                                id.version.as_ref().map_or(&[][..], |v| v.as_bytes()),
-                                id.serial.as_ref().map_or(&[][..], |s| &s[..]),
-                                calibration
-                            );
-                            parser.reset();
-                            break;
-                        }
-                    }
+        match receiver
+            .receive(&mut uart, || embassy_time::Instant::now().as_millis())
+            .await
+        {
+            Ok(Some(sample)) => {
+                let reading = sample.raw;
+                let pm25 = report(&reading, calibration);
+                let secondary = reading.pm10().map(Secondary::Pm10);
+                PM_EXTRA.lock(|c| c.set((reading.pm1(), secondary, reading.fan_speed())));
+                PM_READING.signal((sample.at_ms, pm25));
+                if sample.first {
+                    defmt::info!(
+                        "pm: first reading {} (raw {}, header {=u8:#x}, version {=u8:#x})",
+                        pm25,
+                        reading.pm25(),
+                        reading.kind().header(),
+                        reading.version()
+                    );
+                }
+                if sample.identify {
+                    let id = identify(&mut uart, &mut set).await;
+                    calibration = id.calibration;
+                    PM_IDENTITY.lock(|c| c.set(Some(id)));
+                    defmt::info!(
+                        "pm: sensor {=[u8]:a}, serial {}, calibration {}",
+                        id.version.as_ref().map_or(&[][..], |v| v.as_bytes()),
+                        id.serial.as_ref().map_or(&[][..], |s| &s[..]),
+                        calibration
+                    );
                 }
             }
+            Ok(None) => {}
             Err(_) => {
-                parser.reset();
                 errors = errors.saturating_add(1);
                 if errors.is_power_of_two() {
                     defmt::warn!("pm UART read errors: {}", errors);

@@ -25,6 +25,7 @@ compile_error!("select exactly one of `rtt` and `sim`");
 // `test_variant` is set by `build.rs` for every `mutant-*` and `sim-*` feature.
 #[cfg(all(not(feature = "sim"), test_variant))]
 compile_error!("simulation variants and mutants require sim");
+use core::num::NonZeroU16;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 #[cfg(feature = "rtt")]
 use defmt_rtt as _;
@@ -35,7 +36,9 @@ use embassy_stm32::{
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Timer};
 use purifier_core::{
-    Door, Drive, Inputs, Instant, MotorParams, StallState, Supervisor, door::DoorFilter,
+    Door, Drive, Instant, MotorParams, Output, StallState, Supervisor,
+    door::DoorFilter,
+    motor::{MotorIo, MotorLoop},
 };
 pub(crate) static STANDSTILL: AtomicBool = AtomicBool::new(false);
 pub(crate) static APPLIED_HZ: AtomicU16 = AtomicU16::new(0);
@@ -132,24 +135,20 @@ pub fn request_fault_clear() {
     CLEAR_FAULT.store(true, Ordering::Relaxed);
 }
 
-#[embassy_executor::task]
-async fn supervisor_task(
-    mut door: ExtiInput<'static, Async>,
-    mut fan: board_3h::fan_clock::FanClock,
-    mut tick: board_3h::sup_tick::SupTick,
-) {
-    let mut sup = Supervisor::new(motor_params());
-    let mut standstill = purifier_core::Standstill::new(board_3h::STANDSTILL_QUIET_MS);
-    let mut filter = DoorFilter::new(
-        board_3h::DOOR_CLOSE_STABLE_MS,
-        board_3h::DOOR_MAX_SAMPLE_GAP_MS,
-    );
-    let mut previous = None;
-    let mut mismatch_reported = false;
-    let mut rpm = purifier_core::RpmMeter::new(board_3h::TACH_PULSES_PER_REV);
-    feed_deadline(&mut tick);
-    loop {
-        embassy_futures::select::select(door.wait_for_any_edge(), SUP_TICK.wait()).await;
+// Only the application owns the physical I/O, ISR wiring and fault injection.
+// Pulse accounting, safety and deadline feed ordering live in MotorLoop.
+struct MotorPort {
+    door: ExtiInput<'static, Async>,
+    filter: DoorFilter,
+    fan: board_3h::fan_clock::FanClock,
+    tick: board_3h::sup_tick::SupTick,
+    previous: Option<Output>,
+    mismatch_reported: bool,
+}
+
+impl MotorIo<NonZeroU16> for MotorPort {
+    async fn wait(&mut self) -> Instant {
+        embassy_futures::select::select(self.door.wait_for_any_edge(), SUP_TICK.wait()).await;
         #[cfg(feature = "sim-fault-inject")]
         if fault::SUPERVISOR_PANIC.swap(false, Ordering::Relaxed) {
             panic!("injected supervisor panic");
@@ -160,37 +159,52 @@ async fn supervisor_task(
                 core::hint::spin_loop();
             }
         }
-        let now = Instant::from_millis(embassy_time::Instant::now().as_millis());
-        let observed = filter.sample(now, door.is_high());
-        // The mutant blinds the firmware to the door at its source: the supervisor and the
-        // control path (which also stops the fan through the curve inhibit) both see it closed.
-        let observed = if cfg!(feature = "mutant-door-ignored") {
+
+        Instant::from_millis(embassy_time::Instant::now().as_millis())
+    }
+
+    fn door(&mut self, now: Instant) -> Door {
+        let observed = self.filter.sample(now, self.door.is_high());
+        if cfg!(feature = "mutant-door-ignored") {
             Door::Closed
         } else {
             observed
-        };
-        let pulses = TACH.swap(0, Ordering::Relaxed);
-        if let Some(value) = rpm.add(now.as_millis(), pulses) {
-            MOTOR_RPM.store(u32::from(value) | 1 << 16, Ordering::Relaxed);
         }
-        let inputs = Inputs {
-            door: observed,
-            tach_pulses: if cfg!(feature = "mutant-tach-dropped") {
-                0
-            } else if cfg!(feature = "mutant-stall-ignored") {
-                1
-            } else {
-                pulses
-            },
-        };
-        sup.request(DEMAND_HZ.load(Ordering::Relaxed));
-        // Only a latched fault clears; the door and the other inhibits stay in force.
-        if CLEAR_FAULT.swap(false, Ordering::Relaxed) && sup.clear_fault() {
-            defmt::info!("motor: fault cleared from the panel");
+    }
+
+    fn pulses(&mut self) -> u32 {
+        TACH.swap(0, Ordering::Relaxed)
+    }
+
+    fn measured(&mut self, rpm: u16) {
+        MOTOR_RPM.store(u32::from(rpm) | 1 << 16, Ordering::Relaxed);
+    }
+
+    fn stall_pulses(&self, count: u32) -> u32 {
+        if cfg!(feature = "mutant-tach-dropped") {
+            0
+        } else if cfg!(feature = "mutant-stall-ignored") {
+            1
+        } else {
+            count
         }
-        let out = sup.step(now, inputs);
+    }
+
+    fn requested(&self) -> Option<NonZeroU16> {
+        NonZeroU16::new(DEMAND_HZ.load(Ordering::Relaxed))
+    }
+
+    fn take_clear(&mut self) -> bool {
+        CLEAR_FAULT.swap(false, Ordering::Relaxed)
+    }
+
+    fn cleared(&mut self) {
+        defmt::info!("motor: fault cleared from the panel");
+    }
+
+    fn apply(&mut self, observed: Door, out: Output) -> Drive {
         status::publish(status::levels(observed, out.stall));
-        let applied = fan.apply(out.drive);
+        let applied = self.fan.apply(out.drive);
         APPLIED_HZ.store(
             match applied {
                 Drive::Run(hz) => hz.get(),
@@ -198,15 +212,18 @@ async fn supervisor_task(
             },
             Ordering::Relaxed,
         );
-        let stopped = standstill.step(now, applied != Drive::Stop, pulses);
+        applied
+    }
+
+    fn report(&mut self, out: Output, applied: Drive, stopped: bool) {
         if STANDSTILL.swap(stopped, Ordering::Relaxed) != stopped {
             status::wake();
         }
-        if applied != out.drive && !mismatch_reported {
+        if applied != out.drive && !self.mismatch_reported {
             defmt::error!("motor: requested drive could not be applied");
         }
-        mismatch_reported = applied != out.drive;
-        if previous != Some(out) {
+        self.mismatch_reported = applied != out.drive;
+        if self.previous != Some(out) {
             let hz = match out.drive {
                 Drive::Stop => 0,
                 Drive::Run(hz) => hz.get(),
@@ -222,10 +239,39 @@ async fn supervisor_task(
                 out.inhibit.bits(),
                 stall
             );
-            previous = Some(out);
+            self.previous = Some(out);
         }
-        feed_deadline(&mut tick);
     }
+
+    fn feed(&mut self) {
+        feed_deadline(&mut self.tick);
+    }
+}
+
+#[embassy_executor::task]
+async fn supervisor_task(
+    door: ExtiInput<'static, Async>,
+    fan: board_3h::fan_clock::FanClock,
+    tick: board_3h::sup_tick::SupTick,
+) {
+    let port = MotorPort {
+        door,
+        fan,
+        tick,
+        previous: None,
+        mismatch_reported: false,
+        filter: DoorFilter::new(
+            board_3h::DOOR_CLOSE_STABLE_MS,
+            board_3h::DOOR_MAX_SAMPLE_GAP_MS,
+        ),
+    };
+    MotorLoop::new(
+        Supervisor::new(motor_params()),
+        board_3h::TACH_PULSES_PER_REV,
+        board_3h::STANDSTILL_QUIET_MS,
+    )
+    .run(port)
+    .await
 }
 #[embassy_executor::task]
 async fn heartbeat() {

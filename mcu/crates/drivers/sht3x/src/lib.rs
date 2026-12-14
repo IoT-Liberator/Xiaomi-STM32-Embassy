@@ -18,53 +18,9 @@ pub const ADDRESS: u8 = 0x44;
 pub const CMD_START_PERIODIC: [u8; 2] = [0x21, 0x26];
 /// Fetch a measurement.
 pub const CMD_FETCH: [u8; 2] = [0xE0, 0x00];
-/// Measurement frame length.
-pub const FRAME_LEN: usize = 6;
+pub use drv_sensirion::{Error, FRAME_LEN, FrameError, Reading, crc8, encode};
 /// Consecutive invalid frames after which the start command is sent again.
 pub const RESTART_AFTER_INVALID: u8 = 3;
-/// Converted sensor reading.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Reading {
-    /// Temperature in 0.1 °C.
-    pub temp_decic: i16,
-    /// Relative humidity in 0.1 %.
-    pub rh_permille: u16,
-}
-/// Invalid measurement frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FrameError {
-    /// CRC mismatch.
-    Crc,
-    /// Sentinel raw value.
-    Invalid,
-}
-/// Sensor operation failure.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error<E> {
-    /// I2C failure.
-    Bus(E),
-    /// Invalid frame.
-    Frame(FrameError),
-}
-/// CRC-8 over two bytes.
-#[must_use]
-pub const fn crc8(data: [u8; 2]) -> u8 {
-    let [a, b] = data;
-    let mut crc = 0xff ^ a;
-    let mut i = 0u8;
-    while i < 16 {
-        if i == 8 {
-            crc ^= b;
-        }
-        crc = if crc & 0x80 != 0 {
-            (crc << 1) ^ 0x31
-        } else {
-            crc << 1
-        };
-        i = i.saturating_add(1u8);
-    }
-    crc
-}
 /// Decode and validate a frame.
 pub fn decode(frame: &[u8; FRAME_LEN]) -> Result<Reading, FrameError> {
     let &[a, b, c, d, e, f] = frame;
@@ -82,13 +38,6 @@ pub fn decode(frame: &[u8; FRAME_LEN]) -> Result<Reading, FrameError> {
         temp_decic: i16::try_from(temp).unwrap_or_default().saturating_sub(450),
         rh_permille: u16::try_from(humidity).unwrap_or_default(),
     })
-}
-/// Encode raw words with valid CRCs for tests and tools.
-#[must_use]
-pub const fn encode(raw_t: u16, raw_rh: u16) -> [u8; FRAME_LEN] {
-    let [a, b] = raw_t.to_be_bytes();
-    let [d, e] = raw_rh.to_be_bytes();
-    [a, b, crc8([a, b]), d, e, crc8([d, e])]
 }
 /// State of the periodic sensor.
 #[derive(Default)]

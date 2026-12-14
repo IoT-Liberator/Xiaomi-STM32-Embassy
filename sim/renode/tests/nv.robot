@@ -12,7 +12,7 @@ Nv Value
     RETURN    ${value}
 
 Decode Nv Log
-    Execute Command    sysbus.usart2 CloseFileBackend @${FAULT_LOG}
+    Execute File Command    sysbus.usart2 CloseFileBackend    ${FAULT_LOG}
     ${result}=    Run Process    sh    -c    "$1" -e "$2" < "$3"    sh    %{DEFMT_PRINT=defmt-print}    ${ELF}    ${FAULT_LOG}
     Should Be Equal As Integers    ${result.rc}    0    msg=nv: defmt decoding failed
     RETURN    ${result.stdout}

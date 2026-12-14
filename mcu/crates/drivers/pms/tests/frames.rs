@@ -92,11 +92,8 @@ proptest! {
  #[test] fn arbitrary_no_panic(s in prop::collection::vec(any::<u8>(), 0..2048)) { let _ = parse(&s); }
 }
 
-/// The v17 computation at 0x0801FE28: an f32 widened to f64, `0.62 / x`, minus -0.0003, its
-/// reciprocal, times 0.38, truncated toward zero. The constants are the literal pool's doubles.
-/// v17's clamp of the raw field to 999 and its 0 for raw 0 and 1 are left out, and the result is
-/// capped at 999 (see `Reading::reported_pm25`).
-fn v17_h42(raw: u16) -> u16 {
+/// Independent floating-point reference for the established Rust curve.
+fn rust_h42_reference(raw: u16) -> u16 {
     if raw < 2 {
         return raw;
     }
@@ -107,9 +104,13 @@ fn v17_h42(raw: u16) -> u16 {
     ((1.0 / (c1 / x - c2) * c4) as u16).min(999)
 }
 #[test]
-fn h42_correction_matches_v17_for_every_raw_value() {
+fn h42_correction_matches_rust_policy_for_every_raw_value() {
     for raw in 0..=u16::MAX {
-        assert_eq!(drv_pms::correct_h42(raw), v17_h42(raw), "raw {raw}");
+        assert_eq!(
+            drv_pms::correct_h42(raw),
+            rust_h42_reference(raw),
+            "raw {raw}"
+        );
     }
 }
 #[test]
@@ -223,4 +224,38 @@ proptest! {
      prop_assert_eq!(r.words(), &words);
      prop_assert_eq!(encode(r), f);
  }
+}
+
+#[test]
+fn mb3_rust_calibration_before_profile_extraction() {
+    // Characterize the deployed Rust equation independently of other calibration policies.
+    for (raw, expected) in [(75, 44), (300, 160)] {
+        assert_eq!(reading(Kind::H42, raw).reported_pm25(), expected);
+    }
+}
+
+/// Keep the replay evidence separate from the calibration actually shipped.
+/// Synthetic H42 frames in stock parsers mb3 0017, mb5 0023 and vb4 0027
+/// yielded the same values through autodetection and fixed mode.
+#[test]
+fn h42_stock_parser_and_rust_calibration_are_distinct() {
+    for (raw, stock, rust) in [
+        (0, 0, 0),
+        (1, 0, 1),
+        (40, 24, 24),
+        (75, 47, 44),
+        (300, 215, 160),
+        (496, 399, 245),
+        (800, 799, 353),
+        (999, 1185, 412),
+        (1000, 999, 413),
+    ] {
+        let stock_curve = match raw {
+            0 | 1 => 0,
+            1000.. => 999,
+            _ => ((1.0 / (0.62 / f64::from(raw) - 0.0003)) * 0.38) as u16,
+        };
+        assert_eq!(stock_curve, stock);
+        assert_eq!(drv_pms::correct_h42(raw), rust);
+    }
 }

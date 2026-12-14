@@ -60,8 +60,13 @@ pub fn must_fail(args: &[&str], expect: &str, opts: CargoOpts) -> Result<()> {
     Ok(())
 }
 
-pub fn build(release: bool, sim: bool, opts: CargoOpts) -> Result<(PathBuf, Option<PathBuf>)> {
-    let mut app = vec!["build", "-p", "app-3h", "--target", TARGET];
+pub fn build(
+    fw: crate::board::Firmware,
+    release: bool,
+    sim: bool,
+    opts: CargoOpts,
+) -> Result<(PathBuf, Option<PathBuf>)> {
+    let mut app = vec!["build", "-p", fw.app, "--target", TARGET];
     if release {
         app.push("--release");
     }
@@ -76,7 +81,7 @@ pub fn build(release: bool, sim: bool, opts: CargoOpts) -> Result<(PathBuf, Opti
     }
     run(&app, opts)?;
     if !sim {
-        let mut boot = vec!["build", "-p", "boot-3h", "--target", TARGET];
+        let mut boot = vec!["build", "-p", fw.boot, "--target", TARGET];
         if release {
             boot.push("--release");
         }
@@ -87,7 +92,7 @@ pub fn build(release: bool, sim: bool, opts: CargoOpts) -> Result<(PathBuf, Opti
         .join(TARGET)
         .join(if release { "release" } else { "debug" });
     Ok((
-        dir.join("app-3h"),
-        if sim { None } else { Some(dir.join("boot-3h")) },
+        dir.join(fw.app),
+        if sim { None } else { Some(dir.join(fw.boot)) },
     ))
 }

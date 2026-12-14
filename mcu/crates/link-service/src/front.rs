@@ -3,6 +3,7 @@
 //! The link is not a safety input. A missing peer or a garbage byte stream leaves the
 //! controller's last settings in place. The touch panel does not go through here.
 
+use miio_device::profile::{Field, Profile, Properties};
 use miio_device::{
     BATCH, Commission, Device, Ext, Ext16, Pending, Scalar, SetProp, View, caps, code,
 };
@@ -33,6 +34,9 @@ pub struct Identity {
 
 /// The one owner of the MCU UART.
 pub struct Front {
+    /// Model-specific telemetry and requested settings for the simulated boards.
+    #[cfg(feature = "product-io")]
+    pub product: miio_device::profile::ProductData,
     miio: Device,
     identity: Identity,
     /// The wire changed: a pairing code shown belongs to a host that is gone.
@@ -47,8 +51,11 @@ pub struct Front {
     standstill: bool,
     /// Door state at the last [`Self::poll_tx`], for the MIIO door event.
     door_was_open: bool,
+    #[cfg(feature = "product-io")]
+    grille_was_open: bool,
     /// Filter life was 0 at the last [`Self::poll_tx`], for the MIIO filter event.
     filter_was_spent: bool,
+    was_stalled: bool,
     /// EEPROM-backed stock values; `None` without a recognised image.
     stock: Option<Stock>,
     /// A MIIO write changed [`Self::stock`] since [`Self::take_stock_changed`].
@@ -73,8 +80,27 @@ impl Front {
     /// Start on MIIO.
     #[must_use]
     pub fn new(identity: Identity, now_ms: u64) -> Self {
+        Self::start(identity, now_ms, &miio_device::profile::MB3)
+    }
+
+    /// Select protocol and speed table together. The original constructor remains
+    /// available for a 3H controller using its calibrated clock and EEPROM.
+    #[must_use]
+    pub fn for_product(
+        identity: Identity,
+        now_ms: u64,
+        initial: Settings,
+        product: &'static purifier_profiles::wire::Product,
+    ) -> Option<(Self, Controller)> {
+        let ctl = Controller::for_profile(initial, product.speeds)?;
+        Some((Self::start(identity, now_ms, &product.wire), ctl))
+    }
+
+    fn start(identity: Identity, now_ms: u64, profile: &'static Profile) -> Self {
         Self {
-            miio: Device::new(now_ms, version_digits(identity.fw)),
+            #[cfg(feature = "product-io")]
+            product: miio_device::profile::ProductData::default(),
+            miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
             identity,
             qr: None,
             identify: None,
@@ -82,7 +108,10 @@ impl Front {
             miio_update_silence: false,
             standstill: false,
             door_was_open: false,
+            #[cfg(feature = "product-io")]
+            grille_was_open: false,
             filter_was_spent: false,
+            was_stalled: false,
             stock: None,
             stock_changed: false,
             filter_use_set: None,
@@ -156,21 +185,10 @@ impl Front {
         self.miio.update_progress()
     }
 
-    /// Network state for the display, from `MIIO_net_change`.
+    /// Last MIIO network state, before presentation-specific mapping.
     #[must_use]
-    pub fn net_ui(&self) -> ui_3h::NetUi {
-        use ui_3h::NetUi;
-        match self.miio.network() {
-            None => NetUi::Unknown,
-            Some(miio_device::NetState::Unprov) => NetUi::Unprovisioned,
-            Some(miio_device::NetState::Uap) => NetUi::Commissioning,
-            Some(miio_device::NetState::Offline) => NetUi::Connecting,
-            Some(miio_device::NetState::Local) => NetUi::Local,
-            Some(miio_device::NetState::Cloud) => NetUi::Online,
-            Some(miio_device::NetState::Updating) => NetUi::Updating,
-            // `stop`: the ESP32 turned its network off.
-            Some(miio_device::NetState::Stop) => NetUi::Unknown,
-        }
+    pub const fn network(&self) -> Option<miio_device::NetState> {
+        self.miio.network()
     }
 
     /// Send `restore` to the ESP32 (the panel's network reset or factory reset).
@@ -180,7 +198,8 @@ impl Front {
 
     /// A key touched while the child lock is on: event 8:1 (child-lock trigger).
     pub fn child_lock_trigger(&mut self) {
-        let _ = self.miio.push_event(8, 1);
+        let (s, e) = self.miio.profile().locked;
+        let _ = self.miio.push_event(s, e);
     }
 
     /// Whether the host speaks our extension (it read 91:1 and still answers): the pairing
@@ -256,7 +275,7 @@ impl Front {
         self.tag_present = snap.filter_tag.is_some();
         self.curve_active = snap.curve.is_some_and(|c| c.active);
         let view = self.view_of(settings, snap);
-        self.miio_events(settings, &view);
+        self.miio_events(settings, &view, snap.latched);
         let n = self.miio.poll_tx(now_ms, &view, out);
         if n == 0 {
             return None;
@@ -282,7 +301,15 @@ impl Front {
 
     /// Stock MIIO events (v17): 9:2 when the door opens while the purifier is on, 9:1 when the
     /// filter life reaches 0. Only the first poll after a change counts.
-    fn miio_events(&mut self, settings: Settings, view: &View) {
+    fn miio_events(&mut self, settings: Settings, view: &View, stalled: bool) {
+        let profile = self.miio.profile();
+        if stalled
+            && !self.was_stalled
+            && let Some((s, e)) = profile.stalled
+        {
+            let _ = self.miio.push_event(s, e);
+        }
+        self.was_stalled = stalled;
         let spent = view.filter_life == Some(0);
         if !self.miio.ready() {
             // A door already open when the host comes up is no opening.
@@ -292,11 +319,25 @@ impl Front {
             && !self.door_was_open
             && settings.power
             && !cfg!(feature = "mutant-door-event-dropped")
+            && let Some((s, e)) = profile.door
         {
-            let _ = self.miio.push_event(9, 2);
+            let _ = self.miio.push_event(s, e);
+        }
+        #[cfg(feature = "product-io")]
+        {
+            if self.miio.ready()
+                && settings.power
+                && view.product.grille_open
+                && !self.grille_was_open
+                && let Some((s, e)) = profile.grille
+            {
+                let _ = self.miio.push_event(s, e);
+            }
+            self.grille_was_open = view.product.grille_open;
         }
         if spent && !self.filter_was_spent {
-            let _ = self.miio.push_event(9, 1);
+            let (s, e) = profile.spent;
+            let _ = self.miio.push_event(s, e);
         }
         self.door_was_open = view.door_open;
         self.filter_was_spent = spent;
@@ -304,7 +345,7 @@ impl Front {
 
     fn settle(&mut self, ctl: &mut Controller) {
         if let Some((siid, aiid)) = self.miio.action() {
-            let result = action_code(ctl, siid, aiid);
+            let result = action_code(self.miio.profile(), ctl, (siid, aiid));
             self.miio.settle_action(result);
             return;
         }
@@ -510,18 +551,49 @@ fn humidity_percent(rh_permille: Option<u16>) -> Option<u8> {
     u8::try_from(rounded.min(100)).ok()
 }
 
-/// The stock action table (v17): 8:1 toggles power, 8:2 steps the mode as the touch key does.
-/// The schema's 4:1 (reset filter) is not in it.
-fn action_code(ctl: &mut Controller, siid: u16, aiid: u16) -> i32 {
+/// Actions and properties have independent namespaces, even at the same address.
+fn action_code(profile: &Profile, ctl: &mut Controller, id: (u16, u16)) -> i32 {
     let settings = ctl.settings();
-    let applied = match (siid, aiid) {
-        (8, 1) => ctl.apply(Request::SetPower(!settings.power)).is_ok(),
-        (8, 2) => panel::next_mode(settings)
+    let [power, mode, level] = profile.actions;
+    let applied = if Some(id) == power {
+        ctl.apply(Request::SetPower(!settings.power)).is_ok()
+    } else if Some(id) == mode {
+        panel::next_mode_for(ctl)
             .requests()
-            .all(|request| ctl.apply(request).is_ok()),
-        _ => return code::UNKNOWN,
+            .all(|request| ctl.apply(request).is_ok())
+    } else if Some(id) == level {
+        let next = if settings.fan_level >= 3 {
+            1
+        } else {
+            settings.fan_level.saturating_add(1)
+        };
+        ctl.apply(Request::SetFanLevel(next)).is_ok()
+    } else {
+        return code::UNKNOWN;
     };
     if applied { code::OK } else { code::FAILED }
+}
+
+fn mapped_code(ctl: &mut Controller, profile: &Profile, prop: SetProp) -> i32 {
+    use Field::{Brightness, Buzzer, ChildLock, Favorite, Mode, Power, Preset};
+    let Some(field) = profile.field((prop.siid, prop.piid)) else {
+        return code::UNKNOWN;
+    };
+    let request = match (field, prop.value) {
+        (Power, Scalar::Bool(on)) => Some(Request::SetPower(on)),
+        (Mode, Scalar::Int(n)) => mode_from_code(n).map(Request::SetMode),
+        (Preset, Scalar::Int(n)) => u8::try_from(n).ok().map(Request::SetFanLevel),
+        (Favorite, Scalar::Int(n)) => u8::try_from(n).ok().map(Request::SetFavoriteLevel),
+        (Brightness, Scalar::Int(n)) => u8::try_from(n)
+            .ok()
+            .filter(|&n| n <= 2)
+            .map(|n| Request::SetBrightness(profile.brightness(n))),
+        (Buzzer, Scalar::Bool(on)) => Some(Request::SetBuzzer(on)),
+        (ChildLock, Scalar::Bool(on)) => Some(Request::SetChildLock(on)),
+        (Power | Mode | Preset | Favorite | Brightness | Buzzer | ChildLock, _) => None,
+        _ => return code::NOT_WRITABLE,
+    };
+    request.map_or(code::BAD_VALUE, |r| apply_code(ctl, r, code::BAD_VALUE))
 }
 
 /// Longest identify 91:21 accepts, in seconds.
@@ -596,6 +668,8 @@ impl Front {
             temp_unit: self.stock.map(|s| s.temp_unit),
         };
         View {
+            #[cfg(feature = "product-io")]
+            product: self.product,
             power: settings.power,
             mode: mode_code(settings.mode),
             preset: settings.fan_level,
@@ -604,11 +678,23 @@ impl Front {
             pm25_wide: self.miio.armed(),
             humidity: humidity_percent(snap.rh),
             temp_deci: snap.temp,
-            fault: stock_fault(&snap),
+            fault: if self.miio.profile().stalled.is_some() {
+                if snap.pm_fault {
+                    1
+                } else if snap.th_fault {
+                    2
+                } else {
+                    0
+                }
+            } else {
+                stock_fault(&snap)
+            },
             filter_life: snap.filter.map(|life| life.life_pct),
-            filter_hours: snap.filter.map(|life| life.used_hours.min(10_000)),
+            filter_hours: snap
+                .filter
+                .map(|life| life.used_hours.min(self.miio.profile().hours_limit)),
             child_lock: settings.child_lock,
-            brightness: miio_brightness(settings.brightness),
+            brightness: self.miio.profile().brightness(settings.brightness),
             buzzer: settings.buzzer,
             motor_rpm: snap.motor.map(|motor| motor.rpm),
             motor_set_rpm: snap.motor.map(|motor| motor.target_rpm),
@@ -621,9 +707,24 @@ impl Front {
     /// One property of a `set_properties`, with the v17 checks and result codes (the SET
     /// table at RAM `0x20014704`).
     fn code_for(&mut self, ctl: &mut Controller, index: usize, prop: SetProp) -> i32 {
+        let siid = prop.siid;
+        if siid == miio_device::EXT_SIID {
+            return self.ext16_code(ctl, index, prop);
+        }
+        let profile = self.miio.profile();
+        if let Properties::Mapped(..) = profile.properties {
+            #[cfg(feature = "product-io")]
+            if let Some(Field::Product(extra)) = profile.field((siid, prop.piid)) {
+                return self.product.write(extra, prop.value);
+            }
+            return mapped_code(ctl, profile, prop);
+        }
+        self.mb3_code(ctl, index, prop)
+    }
+
+    fn mb3_code(&mut self, ctl: &mut Controller, index: usize, prop: SetProp) -> i32 {
         let (siid, piid) = (prop.siid, prop.piid);
         match (siid, piid, prop.value) {
-            (miio_device::EXT_SIID, _, _) => self.ext16_code(ctl, index, prop),
             // 3:6 is in the stock set table with no handler.
             (3, 6, _) => code::NOT_WRITABLE,
             // 13:9: the ESP32 writes 60 every 60 s as a keep-alive. Stored for the GET; the

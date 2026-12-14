@@ -20,6 +20,13 @@ ${ISER0}          0xE000E100
 ${PLATFORM}       ${CURDIR}/../platforms/ac-m6-b01.repl
 
 *** Keywords ***
+Execute File Command
+    [Documentation]    Escape spaces only in the monitor argument. Keep ordinary paths for Python and Process.
+    [Arguments]    ${command}    ${path}    ${suffix}=${EMPTY}
+    ${escaped}=    Evaluate    $path.replace(" ", chr(92) + " ")
+    ${tail}=    Evaluate    " " + $suffix if $suffix else ""
+    Execute Command    ${command} @${escaped}${tail}
+
 Preset Stock Hand-Off State
     [Documentation]    State the stock bootloader leaves behind (STOCK_BOOTLOADER.md 4.3): interrupt lines 15, 57, 58 and 70
     ...    enabled, SysTick counting with its interrupt off, both USARTs enabled; plus the unused line (see Variables).
@@ -51,16 +58,16 @@ Install Loader Epilogue
     Execute Command    cpu PC 0x08000100
 
 Prepare Machine
-    Execute Command    include @${MODEL}
-    Execute Command    include @${PMS_MODEL}
-    Execute Command    include @${TH_MODEL}
-    Execute Command    include @${NV_MODEL}
-    Execute Command    include @${TOUCH_MODEL}
-    Execute Command    include @${TIMEFIX_MODEL}
-    Execute Command    include @${OLED_MODEL}
+    Execute File Command    include    ${MODEL}
+    Execute File Command    include    ${PMS_MODEL}
+    Execute File Command    include    ${TH_MODEL}
+    Execute File Command    include    ${NV_MODEL}
+    Execute File Command    include    ${TOUCH_MODEL}
+    Execute File Command    include    ${TIMEFIX_MODEL}
+    Execute File Command    include    ${OLED_MODEL}
     Execute Command    mach create
-    Execute Command    machine LoadPlatformDescription @${PLATFORM}
-    Execute Command    sysbus LoadELF @${ELF}
+    Execute File Command    machine LoadPlatformDescription    ${PLATFORM}
+    Execute File Command    sysbus LoadELF    ${ELF}
     # As the stock bootloader does before it calls the reset entry: select the slot's vector table.
     Execute Command    cpu VectorTableOffset 0x0800C200
     IF    ${BRAKE}
@@ -124,12 +131,12 @@ Start Fault Log
     ${id}=    Evaluate    uuid.uuid4().hex    modules=uuid
     ${log}=    Join Path    ${TEMPDIR}    fault-defmt-${id}.log
     Remove File    ${log}
-    Execute Command    sysbus.usart2 CreateFileBackend @${log} true
+    Execute File Command    sysbus.usart2 CreateFileBackend    ${log}    true
     Set Test Variable    ${FAULT_LOG}    ${log}
 
 Fault Log Should Contain
     [Arguments]    @{expected}
-    Execute Command    sysbus.usart2 CloseFileBackend @${FAULT_LOG}
+    Execute File Command    sysbus.usart2 CloseFileBackend    ${FAULT_LOG}
     ${result}=    Run Process    sh    -c    "$1" -e "$2" < "$3"    sh    %{DEFMT_PRINT=defmt-print}    ${ELF}    ${FAULT_LOG}
     Should Be Equal As Integers    ${result.rc}    0    msg=fault: defmt decoding failed
     FOR    ${text}    IN    @{expected}
