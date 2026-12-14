@@ -3,6 +3,7 @@ mod board;
 mod cargo;
 mod faults;
 mod pack;
+mod product;
 mod sim;
 mod size;
 mod startup;
@@ -16,7 +17,7 @@ use std::{env, fs};
 /// Build and inspect the MCU workspace.
 #[derive(Parser)]
 struct Args {
-    /// Select a board. Unported boards support only check-board.
+    /// Select a board. Only mb3 produces the 3H stock slot.
     #[arg(long, global = true, value_enum, default_value = "mb3")]
     board: board::Board,
     /// Disable network access for cargo.
@@ -57,6 +58,8 @@ enum Task {
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
+    /// Validate a local transfer or 3H slot image without installing it.
+    Verify { image: std::path::PathBuf },
     /// Check release fault handlers.
     Faults,
     /// Format the workspace.
@@ -94,6 +97,9 @@ fn main() -> Result<()> {
     };
     if matches!(args.command, Task::CheckBoard) {
         return args.board.check(opts);
+    }
+    if let Some(t) = args.board.product() {
+        return product::run(t, args.command, opts);
     }
     let fw = args.board.firmware()?;
     match args.command {
@@ -145,6 +151,10 @@ fn main() -> Result<()> {
                     .join(format!("{}.slot.bin", fw.app)),
             };
             pack::run(&app, &out)?;
+        }
+        Task::Verify { image } => {
+            let header = slot_image::verify(&fs::read(image)?, &flash_map::SLOT_LAYOUT)?;
+            println!("mb3 length={} CRC={:#010x}", header.len, header.crc);
         }
         Task::Faults => {
             let (app, _) = cargo::build(fw, true, false, opts)?;

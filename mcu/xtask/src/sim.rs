@@ -40,6 +40,16 @@ fn run_suite(
         .status()
         .context("run renode-test")
 }
+pub fn product(elf: &Path, id: &str, args: &[String]) -> Result<()> {
+    let root = repo()?;
+    let dir = root.join("sim/renode/results").join(id);
+    let mut options = vec!["--variable".to_owned(), format!("PRODUCT:{id}")];
+    options.extend_from_slice(args);
+    if !run_suite(&root, &dir, elf, "products.robot", &options)?.success() {
+        bail!("{id} simulation failed");
+    }
+    Ok(())
+}
 pub fn run(opts: crate::cargo::CargoOpts, args: &[String]) -> Result<()> {
     let (elf, _) = crate::cargo::build(crate::board::MB3, true, true, opts)?;
     let root = repo()?;
