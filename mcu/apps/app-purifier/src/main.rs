@@ -1,0 +1,186 @@
+//! Emulator application for the four nominal-RPM boards. No flash writer,
+//! boot flag, update entry point or direct auxiliary output is linked here.
+#![no_std]
+#![no_main]
+
+use app_purifier::{Appliance, product};
+use defmt_rtt as _;
+use embassy_executor::Spawner;
+use embassy_time::{Instant, Timer};
+use embedded_hal_async::i2c::I2c;
+use link_service::{FwVersion, Identity, LINE_OUT};
+use panel_service::ProductPanel;
+use product_inputs::{Model, gas};
+use purifier_ports::Ports;
+
+#[cfg(feature = "meb1")]
+const MODEL: Model = Model::Meb1;
+#[cfg(feature = "mb5")]
+const MODEL: Model = Model::Mb5;
+#[cfg(feature = "vb4")]
+const MODEL: Model = Model::Vb4;
+#[cfg(feature = "za1")]
+const MODEL: Model = Model::Za1;
+
+// Kept by build.rs for xtask. The 4 and 4 Pro envelopes alone cannot tell
+// whether a binary was linked for the correct set of peripherals.
+#[unsafe(no_mangle)]
+static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
+    *env!("PRODUCT").as_bytes().as_array().unwrap();
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+    stop()
+}
+
+#[cortex_m_rt::exception]
+unsafe fn HardFault(_frame: &cortex_m_rt::ExceptionFrame) -> ! {
+    stop()
+}
+
+#[cortex_m_rt::exception]
+unsafe fn DefaultHandler(_irq: i16) {
+    stop()
+}
+
+fn stop() -> ! {
+    cortex_m::interrupt::disable();
+    purifier_ports::emergency_stop();
+    loop {
+        cortex_m::asm::wfi()
+    }
+}
+
+fn ms() -> u64 {
+    Instant::now().as_millis()
+}
+
+async fn climate(ports: &mut Ports) -> Option<product_inputs::Reading> {
+    let (cmd, delay) = product_inputs::climate_request(MODEL);
+    let mut buf = [0; 6];
+    ports.climate().write(0x44, cmd).await.ok()?;
+    if delay > 0 {
+        Timer::after_millis(delay.into()).await;
+    }
+    ports.climate().read(0x44, &mut buf).await.ok()?;
+    product_inputs::climate(MODEL, &buf).ok()
+}
+
+async fn init_gas(ports: &mut Ports) -> Option<bool> {
+    let mut serial = [0; 9];
+    let mut features = [0; 3];
+    for (cmd, len) in gas::STARTUP {
+        ports.climate().write(gas::ADDRESS, &cmd).await.ok()?;
+        Timer::after_millis(10).await;
+        match len {
+            9 => ports.climate().read(gas::ADDRESS, &mut serial).await.ok()?,
+            3 => ports
+                .climate()
+                .read(gas::ADDRESS, &mut features)
+                .await
+                .ok()?,
+            _ => {}
+        }
+    }
+    Some(gas::supports_compensation(
+        gas::identify(&serial, &features).ok()?,
+    ))
+}
+
+async fn gas_read(
+    ports: &mut Ports,
+    state: &mut product_inputs::Gas,
+    reading: Option<product_inputs::Reading>,
+) -> Option<u16> {
+    ports
+        .climate()
+        .write(gas::ADDRESS, &gas::MEASURE)
+        .await
+        .ok()?;
+    Timer::after_millis(gas::DELAY_MS.into()).await;
+    let mut frame = [0; 6];
+    ports.climate().read(gas::ADDRESS, &mut frame).await.ok()?;
+    let result = state.sample(&frame, reading).ok()?;
+    if let Some(cmd) = result.compensate {
+        let _ = ports.climate().write(gas::ADDRESS, &cmd).await;
+    }
+    Some(result.tvoc)
+}
+
+#[embassy_executor::main]
+async fn main(_spawner: Spawner) {
+    let mut ports = purifier_ports::init();
+    let mut app = Appliance::new(
+        MODEL,
+        Identity {
+            fw: FwVersion {
+                major: env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap(),
+                minor: env!("CARGO_PKG_VERSION_MINOR").parse().unwrap(),
+                patch: env!("CARGO_PKG_VERSION_PATCH").parse().unwrap(),
+                build: 0,
+            },
+            ..Default::default()
+        },
+        ms(),
+    );
+    ports.drive(None);
+    let mut panel = ProductPanel::new(product(MODEL));
+    ports.oled_reset(true);
+    Timer::after_millis(10).await;
+    ports.oled_reset(false);
+    Timer::after_millis(20).await;
+    panel.ui().boot(ms());
+    if let Some(cmd) = product_inputs::climate_start(MODEL) {
+        let _ = ports.climate().write(0x44, &cmd).await;
+    }
+    let gas_feature = if MODEL == Model::Za1 {
+        init_gas(&mut ports).await
+    } else {
+        None
+    };
+    let mut gas_state = product_inputs::Gas::new();
+    app.restore(None);
+    let mut tx = [0; LINE_OUT];
+    let mut next_climate = 0;
+    let mut next_frame = 0;
+    loop {
+        let now = ms();
+        // Drain a bounded chunk from each RX ring even on a permanently busy link.
+        for _ in 0..128 {
+            let Some(b) = ports.uart_read() else { break };
+            app.receive(now, &[b]);
+        }
+        for _ in 0..64 {
+            let Some(b) = ports.pm_read() else { break };
+            app.particle_byte(now, b);
+        }
+        let decision = app.step(now, ports.interlocks(), ports.pulses());
+        ports.drive(decision.speed);
+        let snap = decision.snapshot;
+        let settings = app.ctl.settings();
+        if let Some(frame) = app.link.poll_tx(now, settings, snap, &mut tx) {
+            ports.uart_write(frame);
+        }
+        if now >= next_climate {
+            next_climate = now.saturating_add(1000);
+            let reading = climate(&mut ports).await;
+            if let Some(r) = reading {
+                app.climate(ms(), r);
+            }
+            if let Some(compensate) = gas_feature {
+                app.link.product.gas =
+                    gas_read(&mut ports, &mut gas_state, reading.filter(|_| compensate)).await;
+            }
+        }
+        if now >= next_frame {
+            let mut status = panel.status_from_link(now, &mut app.link, settings, &snap);
+            if app.link.product.fahrenheit {
+                status.temp_unit = panel_service::TempUnit::Fahrenheit;
+                status.temp = snap.temp.map(|v| status.temp_unit.from_tenths_c(v));
+            }
+            let _ = panel.tick(now, &status, &mut ports.oled).await;
+            next_frame = ms().saturating_add(50);
+        }
+        Timer::after_millis(5).await;
+    }
+}
