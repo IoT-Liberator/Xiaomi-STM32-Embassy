@@ -17,6 +17,9 @@
     clippy::arithmetic_side_effects
 )]
 
+mod variant;
+pub use variant::Variant;
+
 pub use display_core::{
     BLACK, Brightness, FRAME_BYTES, Framebuffer, HEIGHT, Interface, ROW_BYTES, WHITE, WIDTH, Window,
 };
