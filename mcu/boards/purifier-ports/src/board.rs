@@ -152,6 +152,8 @@ impl Ports {
 
     /// Apply a nominal RPM without rounding to whole Hz in the caller.
     /// The EXTI stop and the task must not interleave register writes.
+    // Keep this boundary callable from the linked ELF register probe.
+    #[inline(never)]
     pub fn drive(&mut self, rpm: Option<Rpm>) {
         cortex_m::interrupt::free(|_| {
             let inhibited = EVENTS.inhibited()
@@ -175,6 +177,8 @@ impl Ports {
 
 /// Claim pins, set clocks and start with the fan command disabled.
 /// Call once, before scheduling any timer or using a bus.
+// Retain the initialization boundary in optimized simulator builds.
+#[inline(never)]
 pub fn init() -> Ports {
     let p = clocks::take();
     use Level::{High, Low};
