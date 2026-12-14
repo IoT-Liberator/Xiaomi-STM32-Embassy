@@ -139,3 +139,60 @@ impl Interface for Oled {
         embassy_time::Timer::after_millis(u64::from(ms)).await;
     }
 }
+
+/// Embassy defaults to medium-speed UART TX and a pull on SPI SCK.
+/// Match each product's observed GPIO settings after the HAL claims the pins.
+#[cfg(feature = "meb1")]
+pub(super) fn finish_pins() {
+    use hal::pac::{
+        GPIOA, GPIOB, USART2,
+        gpio::vals::{Ospeedr, Pupdr},
+    };
+    GPIOA.ospeedr().modify(|w| {
+        w.set_ospeedr(2, Ospeedr::VERY_HIGH_SPEED);
+        w.set_ospeedr(3, Ospeedr::VERY_HIGH_SPEED);
+    });
+    GPIOB.ospeedr().modify(|w| {
+        w.set_ospeedr(6, Ospeedr::VERY_HIGH_SPEED);
+        w.set_ospeedr(7, Ospeedr::VERY_HIGH_SPEED);
+    });
+    GPIOB.pupdr().modify(|w| {
+        w.set_pupdr(12, Pupdr::PULL_UP);
+        w.set_pupdr(13, Pupdr::FLOATING);
+    });
+    // The Elite particulate sensor link only receives.
+    USART2.cr1().modify(|w| w.set_te(false));
+}
+
+#[cfg(not(feature = "meb1"))]
+pub(super) fn finish_pins() {
+    use hal::pac::{AFIO, GPIOA, GPIOC, gpio::vals::Mode};
+    // PA2 on 4 is reserved for its diagnostic UART.
+    #[cfg(not(feature = "mb5"))]
+    GPIOA.cr(0).modify(|w| w.set_mode(2, Mode::OUTPUT2MHZ));
+    #[cfg(not(feature = "vb4"))]
+    GPIOA.cr(1).modify(|w| {
+        w.set_mode(
+            1,
+            if cfg!(feature = "za1") {
+                Mode::OUTPUT50MHZ
+            } else {
+                Mode::OUTPUT2MHZ
+            },
+        )
+    });
+    GPIOC.cr(1).modify(|w| {
+        w.set_mode(
+            2,
+            if cfg!(feature = "za1") {
+                Mode::OUTPUT50MHZ
+            } else {
+                Mode::OUTPUT2MHZ
+            },
+        )
+    });
+    // Subsequent F1 remaps can write reserved SWJ_CFG bits. Return to
+    // SWD-only, freeing PB4 for the application.
+    AFIO.mapr()
+        .modify(|w| w.set_swj_cfg(hal::gpio::SwjCfg::SwdOnly.into()));
+}

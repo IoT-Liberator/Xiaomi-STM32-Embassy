@@ -326,12 +326,7 @@ pub fn init() -> Ports {
 
     #[cfg(any(feature = "vb4", feature = "za1"))]
     io::retime();
-    // Remapping in F1 HAL can write reserved SWJ_CFG bits. Return the final
-    // pin assignment to SWD-only, freeing PB4 for the application.
-    #[cfg(not(feature = "meb1"))]
-    hal::pac::AFIO
-        .mapr()
-        .modify(|w| w.set_swj_cfg(hal::gpio::SwjCfg::SwdOnly.into()));
+    io::finish_pins();
 
     Ports {
         oled,
