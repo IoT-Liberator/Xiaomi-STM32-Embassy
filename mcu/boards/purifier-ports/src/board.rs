@@ -340,6 +340,7 @@ pub fn init() -> Ports {
     let storage = I2c::new_blocking(p.I2C2, p.PB10, p.PB11, i2c_config(100_000));
     #[cfg(feature = "za1")]
     let climate = I2c::new_blocking(p.I2C2, p.PB10, p.PB11, i2c_config(100_000));
+    io::mask_blocking_i2c_irqs();
 
     #[cfg(feature = "meb1")]
     let (dc, rst, rfid) = (p.PC6, p.PB14, p.PC12);

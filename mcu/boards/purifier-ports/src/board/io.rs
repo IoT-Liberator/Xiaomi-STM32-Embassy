@@ -36,6 +36,8 @@ pub(super) fn serial_config(baud: u32) -> usart::Config {
 pub(super) fn i2c_config(hz: u32) -> i2c::Config {
     let mut c = i2c::Config::default();
     c.frequency = Hertz(hz);
+    // Shared Ee24 reads 16-byte chunks and uses the 3H transfer budget.
+    c.timeout = embassy_time::Duration::from_millis(5);
     c.gpio_speed = Speed::Low;
     #[cfg(feature = "meb1")]
     {
@@ -43,6 +45,28 @@ pub(super) fn i2c_config(hz: u32) -> i2c::Config {
         c.sda_pullup = true;
     }
     c
+}
+
+/// As on 3H, blocking I2C owns no IRQ handlers. The HAL enables EV and ER
+/// on construction even for blocking buses, so mask those lines again.
+pub(super) fn mask_blocking_i2c_irqs() {
+    use cortex_m::peripheral::NVIC;
+    use hal::interrupt;
+    #[cfg(not(feature = "vb4"))]
+    {
+        NVIC::mask(interrupt::I2C1_EV);
+        NVIC::mask(interrupt::I2C1_ER);
+    }
+    #[cfg(any(feature = "vb4", feature = "za1"))]
+    {
+        NVIC::mask(interrupt::I2C2_EV);
+        NVIC::mask(interrupt::I2C2_ER);
+    }
+    #[cfg(feature = "meb1")]
+    {
+        NVIC::mask(interrupt::I2C3_EV);
+        NVIC::mask(interrupt::I2C3_ER);
+    }
 }
 
 pub(super) fn spi_config() -> spi::Config {

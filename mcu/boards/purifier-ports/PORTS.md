@@ -66,8 +66,11 @@ serial traffic, sensor reads and display transfers.
   Its IRQ stops PWM and latches a failure at 150 ms. Masking the IRQ can
   delay that stop. No independent hardware gate has been demonstrated
   for these four boards.
-- I²C uses blocking HAL transfers behind the async sensor interface.
-  Smartmi SPI2 mode 3 can use `za1-dma` on DMA1 channel 5. USART1 gestures
+- I²C uses blocking HAL transfers with the same 5 ms transaction timeout
+  and masked event/error interrupt lines as 3H. The shared EEPROM driver
+  reads 16-byte chunks. A full 32-byte page write takes about 3.2 ms at
+  100 kHz before the device's separate programming interval.
+- Smartmi SPI2 mode 3 can use `za1-dma` on DMA1 channel 5. USART1 gestures
   use interrupt buffering. Other panels use polled SPI2 mode 0.
 - Reserved alternate functions keep diagnostic UARTs and indicator and
   tone timers idle. Simulated initial GPIO levels do not establish the
