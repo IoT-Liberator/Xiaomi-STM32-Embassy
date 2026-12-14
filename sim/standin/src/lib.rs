@@ -1,6 +1,6 @@
 //! What the two stand-in images share: registers, the UART, the flash controller, a millisecond
 //! tick. Our own code, written from the reference manual of the part and from
-//! `docs/rust-rewrite/STOCK_BOOTLOADER.md`. Nothing here comes from a manufacturer image.
+//! `docs/STOCK_BOOTLOADER.md`. Nothing here comes from a manufacturer image.
 //!
 //! STAND-IN, simulation only. It has never run on a device and must never be flashed.
 #![no_std]

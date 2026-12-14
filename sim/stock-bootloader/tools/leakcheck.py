@@ -8,10 +8,10 @@ import sys
 PACKAGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE))
 # Documents written from this package's results are checked with it.
-EXTRA = [PACKAGE.parents[1] / 'docs' / 'rust-rewrite' / name
+EXTRA = [PACKAGE.parents[1] / 'docs' / name
          for name in ('STOCK_BOOTLOADER.md', 'END_TO_END_SIMULATION.md')]
-# So are the stand-in images' sources and the end-to-end simulation, which are written from those documents.
-EXTRA_TREES = [PACKAGE.parent / 'standin', PACKAGE.parent / 'e2e']
+# The stand-in sources are local. The ESP32 end-to-end sender lives in the companion repository.
+EXTRA_TREES = [PACKAGE.parent / 'standin']
 from stockboot.evidence import Absent, Found, Misconfigured, locate
 
 

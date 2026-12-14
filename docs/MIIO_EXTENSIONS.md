@@ -1,213 +1,274 @@
 # MIIO extensions
 
-Status: draft 1, 2026-12-09. Shared contract for the STM32 firmware
-(`mcu/crates/miio-device`, `link-service`) and the ESP32 firmware (`main/miot_protocol.c`,
-`miot_map_3h.c`, `autocurve_link.c`). A change to this file is agreed by both sides before either
-implements it.
+The MCU and a compatible host use ordinary MIIO lines for pairing, identify,
+diagnostics, additional sensor readings and conditional controls. **Service 91**
+is shared by all five [profiles](PURIFIER_PROFILES.md). Which values are
+available depends on the application, the installed sensor and the current
+readings. A host should read the capabilities after [probing](#2-probe-and-reconnect).
 
-Decisions behind it (owner, 2026-12-09): an earlier binary link between the two firmwares was
-replaced by these extensions before 1.0; losing its frame CRC and retransmission is accepted.
+See [the UART session](LINK_SERVICE.md) for line framing and timing,
+[standard properties](MIIO_PARITY.md) for each product's normal controls and
+[the OLED gallery](UI_GALLERY.md) for the corresponding screens.
 
-Service number (owner, 2026-12-11): the extensions live in MIoT service **91**, not 16, so that
-they keep clear of the services of the other devices we will support. Property, action and event
-ids are unchanged; only the service moved. An MCU or ESP32 of service 16 and one of service 91
-do not arm with each other: each falls back to stock MIIO.
+## Applicability
 
-## 1. Principles
+The table describes what [app-3h](../mcu/apps/app-3h/src/control.rs) and the
+four [app-purifier simulations](../mcu/apps/app-purifier/src/lib.rs) actually
+supply. **R** means GET, **W** means SET and **N** means change notification
+while armed. A dash means the application supplies no value or action.
+Properties and events have separate namespaces.
 
-1. The stock grammar is the only grammar: `get_down`, `down get_properties`, `down set_properties`,
-   `down action`, `result`, `properties_changed`, `event_occured`, `ok`, `error`. No new verb, no
-   new `down` kind, no binary framing. Everything new is a property, an action or an event of
-   **service 91**, which the stock v17 MCU and the `zhimi.airpurifier.mb3` schema do not use.
-2. A stock peer sees stock traffic. Until the extension is *armed* (§2) the MCU sends nothing of
-   service 91, so the stock ESP32 next to our STM32 is unaffected. The stock v17 MCU answers a
-   service 91 id with its usual not-found code, so our ESP32 next to it is unaffected too.
-3. [AUTO_CURVE.md](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/docs/AUTO_CURVE.md) section "The curve writes on the wire" is the normative text
-   for the checks of the curve writes and their order; this document defines only their encoding.
-4. Existing MIIO lines keep their meaning: MIIO_PARITY.md stays valid in full.
+| Extension | Access | 3H (mb3) | Elite (meb1) | 4 (mb5) | 4 Pro (vb4) | Smartmi (za1) | Effect or condition |
+|---|---|---|---|---|---|---|---|
+| `91:1` version | R | 1 | 1 | 1 | 1 | 1 | Arms unsolicited service 91 traffic |
+| `91:2` capabilities | R | Dynamic | 97 | 97 | 97 | 97 | [Bit mask](#capability-bits) at the current snapshot |
+| `91:3` faults | R N | Bits 0–3, 5 | Bits 0–3 | Bits 0–3 | Bits 0–3 | Bits 0–3 | [Motor, sensors and storage](#faults-and-identity) |
+| `91:4` running image | R | Plausible slot header | — | — | — | — | Running length and CRC-32 |
+| `91:5` firmware | R | Image or package | Package | Package | Package | Package | Full MCU version and build |
+| `91:6` MCU ID | R | Yes | — | — | — | — | Hardware identifier, separate from the sensor serial |
+| `91:10` PM1.0 | R N | H42, H44 | — | — | — | — | Fresh CF=1 concentration in µg/m³ |
+| `91:11` PM10 | R N | H42, H44 | — | — | — | — | Fresh CF=1 concentration in µg/m³ |
+| `91:12` sensor fan | R | H42 | — | — | — | — | Raw speed word of the particle sensor's internal fan |
+| `91:13` sensor serial | R | H43 | — | — | — | — | Requires a successful sensor identity reply |
+| `91:20` pairing code | W | Both pages | Both pages | Both pages | Both pages | QR page only | [QR and manual digits](#4-pairing-and-window-timer) on the OLED |
+| `91:20` window only | W | Yes | Yes | Yes | Yes | Yes | Main-screen countdown without disclosing a code |
+| `91:21` identify | W | Blink and chirp | Blink | Blink | Blink | Blink | [Visual identification](#4a-identify) for up to 600 s |
+| `91:30` curve state | R N | Yes | — | — | — | — | Includes generation even with inactive curves |
+| `91:31` set curve | W | Active only | — | — | — | — | Replace one Auto or Sleep curve in RAM |
+| `91:32` conditional mode | W | Active only | — | — | — | — | Match generation, curve revision and starting state |
+| `91:33` conditional settings | W | Yes | Yes | Yes | Yes | No Manual | [Generation required](#5-curves-and-conditional-settings). Only 3H exposes its current value |
+| `event_occured 91 1` | Event | Both keys or back | Rear hold | Rear hold | Rear hold | — | Ask the armed host to open commissioning |
+| Wider PM2.5 after probe | R N | `3:6` to 1000 | — | — | — | — | Only 3H changes its existing wire limit |
+| `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |
 
-## 2. Capability probe and arming
+A missing readable value returns `-4004`. The wire parser can recognize an
+extension even when the application supplies no matching data. In particular,
+a connected H44 sensor alone does not imply PM10 support.
 
-- The ESP32 reads `91 1` (`down get_properties 91 1`) after every `model` line it accepts from
-  the MCU and once after its own start.
-- Our MCU answers `result 91 1 0 <ext>` with `<ext>` = 1 for this document. Any other answer
-  (negative code, `error`, no answer within the normal reply timeout) means plain MIIO: the ESP32
-  uses no other id of service 91 and reports the features of §3–§6 as unavailable.
-- The MCU is **armed** from the moment it answers that read. It is disarmed by its own reset and
-  after 3 s without any reply to `get_down` (peer lost); then it sends its identity lines again
-  (`model` first), as after a restart, so the ESP32 probes again and re-arms it. Disarmed, it sends no `91 x` in
-  `properties_changed`, sends no `event_occured 91 x`, and hides a pairing code it shows.
-  Reads and writes of service 91 are answered whether armed or not.
-- The ESP32 treats a new `model` line as an MCU restart: it probes again and repeats state the
-  MCU holds only in RAM (pairing code of an open window, network state, update percentage).
-- An older STM32 build may offer the earlier binary link with a line of its own. A new ESP32
-  answers that line with `error`, which the older build takes as a refusal and stays on MIIO. A
-  new STM32 never sends it.
+## 1. Wire format
 
-## 3. Service 91 properties
+Use the usual CR-terminated MIIO lines. On the wire, `91:2` becomes
+`91 2`. A GET result contains service, property, status and a value on
+success. A SET result omits the value. The following two independent
+exchanges read the base capability mask and a clear fault mask, then
+request three seconds of identify feedback.
 
-R = GET answers a value, W = SET applies it, N = in `properties_changed` while armed.
-Integers are `%d`; strings are quoted. A quoted value never contains `"` or a control byte.
+```text
+get_down
+down get_properties 91 2 91 3
+result 91 2 0 97 91 3 0 0
+ok
 
-| Id | Name | Access | Value |
-|---|---|---|---|
-| 91:1 | extension version | R | `1` |
-| 91:2 | capabilities | R | bit mask: 1 pairing code, 2 curves, 4 PM1.0/PM10, 8 sensor fan speed, 16 sensor serial, 32 window timer (§4), 64 identify (§4a) |
-| 91:3 | fault mask | R N | 0–65535, bit *n* = `FaultCode` *n* active (numbering: 0 MotorStall, 1 MotorLatched, 2 PmSensor, 3 ThSensor, 4 FilterTag, 5 Nvm, 6 WatchdogReset, 7 Internal) |
-| 91:4 | running image | R | `"<len>,<crc32>"`: decimal length and 8 lower-case hex digits, from the header of the primary slot |
-| 91:5 | firmware version | R | `"<major>.<minor>.<patch>+<build>"`, `build` as 8 lower-case hex digits |
-| 91:6 | MCU unique id | R | 24 lower-case hex digits |
-| 91:10 | PM1.0, µg/m³ | R N | -4004 without a reading or on a sensor that has none |
-| 91:11 | PM10, µg/m³ | R N | as 91:10 |
-| 91:12 | particle sensor fan speed, rpm | R | -4004 where the sensor does not report it |
-| 91:13 | particle sensor serial | R | string, -4004 until the sensor answered |
-| 91:20 | pairing code | W | §4 |
-| 91:21 | identify | W | §4a |
-| 91:30 | curve state | R N | §5 |
-| 91:31 | set curve | W | §5 |
-| 91:32 | set mode if | W | §5 |
-| 91:33 | set if generation | W | §5 |
-
-A GET of a W-only id answers -4004. A SET of an R-only id answers -4002. An id of service 91
-not in this table answers -4001 (GET) or -4003 (SET).
-
-Result codes are the stock ones (MIIO_PARITY.md) plus one:
-
-| Refusal | MIIO code |
-|---|---|
-| `Unsupported` | -4003 |
-| `OutOfRange`, `TooLarge` | -4005 |
-| `Busy`, `BadState`, `Denied`, `NotReady` | -4004 |
-| `Stale` | **-4006** (new) |
-
-Sizes. Every service 91 value fits the ESP32's `MIOT_VALUE_MAX` (127 bytes with the quotes), so
-no buffer grows there. The quoted value the MCU keeps for a SET rises from 32 to 96 bytes
-(`TEXT_MAX`), for 91:20.
-
-Reports. The N properties of service 91 go out in a `properties_changed` line of their own, never
-mixed into the stock line (which already carries 20 properties; the ESP32 accepts 21 per line).
-
-## 4. Pairing code
-
-- Show: `down set_properties 91 20 "<timeout_s>,<manual>,<payload>"`.
-  `timeout_s` 1–900; `manual` 11 or 21 digits; `payload` the `MT:` string, at most 64 bytes
-  (the standard code is 22), which contains no comma. The checks are those of `link-service/src/qr.rs`: a bad timeout or
-  manual code is -4005, a payload the screen cannot draw is -4005.
-- Timer alone: `down set_properties 91 20 "<timeout_s>"`, to an MCU with capability 32 only.
-  An admin opened the window ("turn on pairing mode" in Apple Home, for one) with a passcode it
-  drew and shows itself; the unit does not know it. The MCU keeps its normal screen and shows the
-  time left under a Matter mark: no pairing screen, no code (the owner's choice, 2026-12-09).
-  `timeout_s` 1–900; the ESP32 sends 900, the longest an admin may ask for, and hides it when
-  the window closes. An MCU without capability 32 is sent nothing for such a window, and a code
-  it shows is hidden. A code and a timer replace each other. An open door or a fault removes a
-  code for good; the timer comes back with the main screen while its time lasts.
-- Hide: `down set_properties 91 20 ""`. Always 0. It hides a code or a timer.
-- The MCU hides and wipes the code by itself when the time runs out, when it is disarmed (§2)
-  and on reset. There is no session id: the ESP32 sends the code again after an MCU restart
-  (§2) with the time that is left.
-- The code is never readable and never logged (S10).
-
-## 4a. Identify
-
-- `down set_properties 91 21 <seconds>`, a plain integer 0–600, to an MCU with capability 64.
-  Anything else (out of range, a string, a bool) is -4005; a read is -4004.
-- N > 0 starts identify, or starts it again, for N seconds: one short beep at the start, even
-  with the buzzer off in the settings (it is an explicit request to find the unit), then the
-  panel blinks, 0.5 s lit and 0.5 s dark, also where the setting, Sleep or power off keep it
-  dark. Mode and fan do not change. The update, fault and door screens keep their own brightness
-  and do not blink; the blinking comes back with the other screens while its time lasts.
-- 0 stops at once. Disarming (§2) and reset stop it too.
-- The MCU does not report the time left. The ESP32 keeps its own count for Matter `IdentifyTime`
-  and sends the controller's `IdentifyTime` on each write or `Identify` command, 0 when it
-  ends or on `StopEffect`; a `TriggerEffect` sends 1–2 s.
-
-## 5. Curves
-
-Modes use the MIIO 2:5 codes (0 Auto, 1 Sleep, 2 Favorite, 3 Manual). Sets: 0 Auto, 1 Sleep.
-Booleans are 0/1. An absent optional value is `-`.
-
-| Id | Value |
-|---|---|
-| 91:31 W | `"<set>,<rev>,<gamma_x100>,<offset>,<cap>"` |
-| 91:32 W | `"<mode>,<expect_gen>,<require_set>,<require_rev>,<start>"` |
-| 91:33 W | `"<expect_gen>,<power>,<mode>"`, `power` and `mode` may be `-` |
-| 91:30 R N | `"<power>,<mode>,<mode_gen>,<last_mode_cause>,<curve_active>,<auto_rev>,<auto_gamma_x100>,<auto_offset>,<auto_cap>,<sleep_rev>,<sleep_gamma_x100>,<sleep_offset>,<sleep_cap>,<pm25_avg_x10>,<curve_target>,<ramp_cmd>"`, `pm25_avg_x10` may be `-` |
-
-- Checks, their order and their effects are those of [AUTO_CURVE.md](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/docs/AUTO_CURVE.md) section
-  "The curve writes on the wire", with the code table of §3. A value that does not parse is -4005.
-- Every accepted write of 2:2 (power) and 2:5 (mode) adds 1 to `mode_gen`.
-- 91:30 goes into `properties_changed` when any field other than `pm25_avg_x10`, `curve_target`
-  and `ramp_cmd` changes and after every accepted 91:31, never closer than 200 ms. The three
-  running values are read by GET; the ESP32 reads 91:30 at least every 10 s while a curve is
-  active.
-- An MCU without an active curve answers 91:31 and 91:32 with -4003 and leaves bit 2 of 91:2 clear.
-
-## 6. Panel requests
-
-- Open commissioning: `event_occured 91 1`, only while armed, one at a time, sent again after
-  1 s without an answer, three sends at most.
-  The ESP32 answers `ok` when it admits the request and `error` when it refuses it (no controller
-  slot left, another window or reset pending, Matter not started). The MCU shows the refusal on
-  the panel. The reasons are no longer told apart.
-- Factory reset from the panel stays the stock `restore` line.
-
-## 7. Firmware update of the MCU
-
-- Entry is the stock path for every image: `down update_fw`, the stock bootloader hand-over and
-  XMODEM.
-- After the transfer the ESP32 waits for the `model` and `mcu_version` lines, probes (§2) and
-  compares 91:4 with the length and CRC of the image it sent, and 91:5 with its version. A stock
-  image answers the probe with a negative code: then `mcu_version` alone decides.
-- Progress on the screen stays `down MIIO_net_change updating <0-100>`.
-
-## 8. Carried by existing MIIO, no change
-
-Power, mode, levels, favourite, child lock, buzzer, brightness (2:2, 2:5, 2:4, 10:10, 7:1, 5:1,
-6:1); PM2.5, humidity, temperature (3:6–3:8); filter life and hours, filter reset as a write of
-0 to 9:2; motor speed and target (10:8, 10:9); door (15:5); filter tag (14:1–14:5); network state
-and update percentage (`MIIO_net_change`); time (`time posix`); model and version lines; events
-9:1, 9:2, 8:1; `restore`.
-
-## 9. Not carried over
-
-What the earlier binary link had and these extensions do not:
-
-| Feature | Reason |
-|---|---|
-| Handshake, acknowledgements, heartbeat, sessions, link negotiation | the poll every 200 ms is the liveness; §2 replaces capabilities |
-| EEPROM backup query | the ESP32 application never used it |
-| Button events | the ESP32 application never used it |
-| Factory reset command | the MCU acknowledged it and changed nothing |
-| Chunked transfer of firmware | was reserved |
-
-## 10. Examples
-
+get_down
+down set_properties 91 21 3
+result 91 21 0
+ok
 ```
+
+### Result codes and payload limits
+
+| Code | Meaning |
+|---:|---|
+| 0 | Accepted or value follows |
+| -4001 | Unknown property on GET |
+| -4002 | Read-only property on SET |
+| -4003 | Unknown SET or unsupported operation |
+| -4004 | Missing reading, unavailable state or GET of a write-only property |
+| -4005 | Invalid type, format, range or QR capacity |
+| -4006 | Stale generation, revision or starting state |
+
+The [line parser](../mcu/crates/miio-device/src/line.rs) retains only the
+first quoted SET value in a batch. Send text writes separately. The retained
+value can hold 96 bytes excluding quotes. A service 91 text write requires
+the entire value to fit.
+
+## 2. Probe and reconnect
+
+After startup and after accepting a new `model` announcement, the host can
+probe with this exchange. Each line ends in CR.
+
+```text
 get_down
 down get_properties 91 1
 result 91 1 0 1
 ok
-get_down
-down set_properties 91 20 "600,34970112332,MT:Y.K9042C00KA0648G00"
-result 91 20 0
-ok
-get_down
-down set_properties 91 32 "0,7,0,3,0"
-result 91 32 -4006
-ok
-properties_changed 91 30 "1,0,8,1,1,3,100,0,5,1,100,0,5,123,640,640"
-ok
-event_occured 91 1
-error
 ```
 
-Stock v17 MCU: `down get_properties 91 1` → `result 91 1 -4001`.
+An accepted GET containing `91:1` arms the MCU. A host receiving an unsupported
+version, a negative result, `error` or no reply should continue with the
+[ordinary MIIO profile](MIIO_PARITY.md). The stock 3H v17 MCU returns
+`result 91 1 -4001`. Direct GET and SET requests are parsed even before the
+probe. Arming controls unsolicited reports and commissioning requests.
 
-## 11. Order of work
+After 3 s without a reply to `get_down`, the armed MCU disarms, restarts the
+profile's identity sequence and cancels pending pairing display and identify
+state. MCU reset also starts disarmed. A host can resend the remaining duration
+of an open window, network state and progress after reconnect.
 
-1. Both sides add §2–§7, with host tests on these lines.
-2. Simulation: Renode (STM32) and the ESP32 emulator run the curve, pairing and update suites
-   over MIIO.
-3. Both sides delete the earlier binary link, its code and its documents; its rules for the
-   curve writes move into AUTO_CURVE.md.
-4. Either firmware may be installed first: old with new stays on plain MIIO.
+Notifications use a separate `properties_changed` line at least 200 ms apart.
+Only changed, available values are included. Loss of a reading does not send
+a fabricated zero. Check `91:3` and refresh `91:2` if a sensor becomes stale.
+
+## 3. Service 91 properties
+
+### Capability bits
+
+[Front::view_of](../mcu/crates/link-service/src/front.rs) builds the mask from
+the current snapshot. The common value is **97** (1 + 32 + 64).
+
+| Mask value | Meaning | Availability |
+|---:|---|---|
+| 1 | Pairing display | All five, subject to the available pages |
+| 2 | Curve writes `91:31` and `91:32` enabled | Active 3H curve only |
+| 4 | PM1.0 or PM10 available | Fresh 3H H42 or H44 frame |
+| 8 | Particle sensor fan reading | Fresh 3H H42 frame |
+| 16 | Particle sensor serial | Identified 3H H43 sensor |
+| 32 | Timer-only pairing window | All five |
+| 64 | Identify | All five |
+
+With curves inactive, typical 3H values are 109 for H42, 113 for H43 after
+identification and 101 for H44. A stale sample removes the reading-dependent
+flags. A cached serial remains available until MCU restart.
+
+### Particle readings
+
+H42, H43 and H44 refer to the first UART header byte (`42`, `43` or `44` hex).
+The [3H particle task](../mcu/apps/app-3h/src/pm.rs) exports the [sensor
+driver's](../mcu/crates/drivers/pms/src/lib.rs) CF=1 words 0 and 2 as PM1.0
+and PM10. H42 also supplies word 3 as the sensor fan reading in the sensor's
+own units. The purifier's main motor has a separate [RPM property](MIIO_PARITY.md).
+On H43 the [identity exchange](PM2008M_UART.md) supplies five 16-bit words,
+encoded for `91:13` as 20 quoted lower-case hex digits in big-endian word order.
+
+The four simulated boards [decode PM2.5](../mcu/crates/product-inputs/src/particles.rs)
+without filling the service 91 particle fields. Elite and 4 Pro can supply
+a **unitless** coarse-particle index on `3:8` and a band on `3:9`. Smartmi's
+gas reading is a separate property, `3:1`. None of these is a PM10 concentration.
+
+On 3H the ordinary `3:6` PM2.5 ceiling rises from 600 to 1000 µg/m³ while
+armed. On Elite, 4 and 4 Pro the wire ceiling for `3:4` is always 1000,
+subject to the [model's sensor conversion](DRIVER_PMS.md). Smartmi keeps
+`3:6` capped at 600.
+
+### Faults and identity
+
+[The fault mask](../mcu/crates/link-service/src/lib.rs) combines independent
+conditions. Bit 0 indicates stall backoff, bit 1 a latched motor stop, bit 2
+stale PM data and bit 3 stale [temperature or humidity](DRIVER_TH.md).
+The applications use 5 s freshness limits. Only 3H supplies bit 5 for an
+unreadable or unrecognized settings EEPROM. Door and grille states are
+separate. No other bits are currently populated.
+
+| Property | Quoted result | Source |
+|---|---|---|
+| `91:4` | `"<decimal length>,<8 hex digits>"` | Length and CRC-32 from the running 3H [slot](IMAGE_FORMAT.md) |
+| `91:5` | `"<major>.<minor>.<patch>+<8 hex digits>"` | Running image version if available on 3H, otherwise package version and build zero |
+| `91:6` | 24 lower-case hex digits | 96-bit MCU ID on 3H |
+
+The [3H slot reader](../mcu/boards/board-3h/src/update_entry.rs) checks that
+the stored length fits the slot and the CRC is nonzero. It returns these
+header fields without recalculating the CRC. The [version decoder](../mcu/crates/slot-image/src/lib.rs)
+uses a recognized `MSIG` block with a matching length. A host can compare
+`91:4` and `91:5` after a [3H update](UPDATE_ENTRY.md). The simulated
+applications provide no bootloader handover.
+
+## 4. Pairing and window timer
+
+| SET line | Display effect |
+|---|---|
+| `down set_properties 91 20 "<timeout_s>,<manual>,<payload>"` | Show the pairing page with the supplied code |
+| `down set_properties 91 20 "<timeout_s>"` | Show the Matter mark and time remaining on the main screen |
+| `down set_properties 91 20 ""` | Hide either form |
+
+The [parser](../mcu/crates/link-service/src/qr.rs) requires 1–900 s in decimal
+and 11 or 21 contiguous manual-code digits for a full request. The host supplies the
+Matter onboarding payload. The MCU checks length (at most 64 bytes) and
+[QR capacity](../mcu/crates/pairing-qr/src/lib.rs). It does not verify the
+payload's commissioning semantics. A code that does not fit is refused with
+`-4005`. The display never truncates it.
+
+The [QR page](UI_OLED.md#pairing-and-identify) shows 11-digit codes next to
+the QR. A 21-digit code needs the large-code page. Smartmi accepts that
+request and displays the QR, but has no gesture to reveal the 21 digits.
+
+Showing a code or timer replaces the previous one. Expiry, an empty write,
+loss of the armed host or reset dismisses either. Entering a door-open or
+fault state removes a displayed code. A timer can reappear when the main
+screen returns. Pairing data is write-only, kept in RAM and excluded from
+the request's debug output.
+
+## 4a. Identify
+
+`down set_properties 91 21 <seconds>` takes a decimal integer 0–600.
+A positive value starts or restarts the timer. Zero stops it. The OLED
+alternates 500 ms Bright and 500 ms Off over the main, boot and feedback
+screens, including when power or brightness is off. Update, fault, door and
+pairing pages retain their own brightness. Fan demand and mode stay unchanged.
+
+3H requests one [chirp](DRIVER_BUZZER.md) at the start even with key sounds
+disabled, except during MCU update hold. The other four applications have no
+buzzer output. The host tracks remaining time locally. GET returns `-4004`.
+
+## 5. Curves and conditional settings
+
+The [3H curve state](AUTO_CURVE.md) is readable even when its active flag
+is zero. Current 3H builds leave `CURVE_QUALIFIED` false. The simulated
+`sim-curve-forced` configuration can activate the curve with synthetic anchors.
+The four nominal-RPM applications supply no curve state.
+
+All four records use quoted comma-separated decimal fields. `-` denotes an
+absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,
+2 Favorite and 3 Manual. Curve sets are 0 Auto and 1 Sleep.
+
+| Property | Fields in wire order |
+|---|---|
+| `91:30` | `power,mode,mode_gen,last_mode_cause,curve_active,auto_rev,auto_gamma_x100,auto_offset,auto_cap,sleep_rev,sleep_gamma_x100,sleep_offset,sleep_cap,pm25_avg_x10,curve_target,ramp_cmd` |
+| `91:31` | `set,rev,gamma_x100,offset,cap` |
+| `91:32` | `mode,expect_gen,require_set,require_rev,start` |
+| `91:33` | `expect_gen,power,mode` |
+
+- `91:30` reports changes to the first 13 fields and every accepted `91:31`.
+  Changes to the last three fields alone do not trigger a report. A GET
+  returns the current values. The one-minute PM2.5 mean may be absent.
+- `91:31` replaces a set. Revision must be 1–65535, gamma × 100 must be
+  60–200, offset −20 to 40 and cap 0–5 (5 means uncapped). Shifted anchors
+  must remain valid. A well-formed write with no active curve returns `-4003`.
+- `91:32` requires matching Auto/Auto or Sleep/Sleep, a nonzero revision
+  and an active curve. Generation and set revision must match. A switch
+  (`start=0`) requires power on in Auto or Sleep and preserves the generation.
+  A start (`start=1`) requires power off and increments the generation.
+- `91:33` applies power and/or mode when the generation matches. At least
+  one of those fields must be present. This handler is independent of the
+  curve capability. All five controllers implement it, but only 3H exposes
+  the generation through `91:30`. Use the ordinary product properties where
+  the host has no generation source. Smartmi rejects Manual with `-4003`.
+
+The [controller](../mcu/crates/purifier-core/src/control.rs) increments its
+16-bit wrapping generation on every accepted ordinary power or mode request,
+including an unchanged value. A successful `91:33` increments it once.
+`last_mode_cause` records the last effective mode change, 0 for an operator
+request and 1 for a context switch.
+
+## 6. Panel requests
+
+[Local gestures](PANEL_INPUT.md) can issue `event_occured 91 1` while armed.
+One request can be pending. The MCU sends it up to three times, at least
+1 s apart, until `ok` (accepted) or `error` (refused). Refusal shows the
+controller-slot notice. The protocol does not distinguish reasons. Smartmi
+accepts incoming display requests but has no local commissioning gesture.
+The 3H factory-reset gesture uses the ordinary `restore` line.
+
+## 7. Host update progress
+
+`down MIIO_net_change updating <percent>` adds an optional 0–100 value to
+the existing network notification. The [display](UI_OLED.md#update-progress)
+shows the highest step in the session. Zero starts a new session and 100
+finishes it. On 3H a regression after a step in 51–99 lights the red AQI
+LED until the session ends or restarts. This reports a host update. The separate
+`down update_fw` command requests an MCU update hold.
+
+## Tests
+
+The [wire tests](../mcu/crates/miio-device/tests/ext16.rs) and
+[application-facing tests](../mcu/crates/link-service/tests/ext16.rs) cover
+the probe, reports, replies, controls and reconnect behavior.

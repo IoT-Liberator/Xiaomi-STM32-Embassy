@@ -1,8 +1,14 @@
 # Emulator board bindings
 
-The four targets use one Rust application and separate ARM feature graphs.
-Only the simulator claims these pins. The bindings have no installation
-path and make no claims about physical motors, power rails or bootloaders.
+[Documentation](../../../docs/README.md) · [Board comparison](../../../docs/PURIFIER_PROFILES.md) · [3H pin map](../../../docs/PINMAP_AC-M6-B01.md)
+
+Elite, 4, 4 Pro and Smartmi share [app-purifier](../../apps/app-purifier/src/main.rs).
+Each target selects a separate [peripheral configuration](Cargo.toml).
+The pin maps below cover all GPIOs inferred from the stock firmware,
+including pins deliberately left untouched by the simulator. The Rust
+application uses the [board bindings](src/board.rs) for emulation only.
+These tests establish register behavior. Electrical loads, motor dynamics
+and physical bootloader compatibility require separate evidence.
 
 ## Reproduce the register checks
 
@@ -28,17 +34,21 @@ an update to the probe.
 
 | Profile | Checked pins | Positive requests | Falling FG edges | Contact stops | First PSC / ARR / CCR |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Elite meb1 | 34 | 25 | 225 | 1 | 71 / 8509 / 4255 |
-| 4 mb5 | 31 | 22 | 225 | 2 | 71 / 8927 / 4463 |
-| 4 Pro vb4 | 32 | 22 | 225 | 2 | 576 / 1023 / 511 |
-| Smartmi za1 | 29 | 22 | 225 | 1 | 960 / 1189 / 594 |
+| [Elite (meb1)](../../../docs/PINMAP_MEB1.md) | 34 | 25 | 225 | 1 | 71 / 8509 / 4255 |
+| [4 (mb5)](../../../docs/PINMAP_MB5.md) | 31 | 22 | 225 | 2 | 71 / 8927 / 4463 |
+| [4 Pro (vb4)](../../../docs/PINMAP_VB4.md) | 32 | 22 | 225 | 2 | 576 / 1023 / 511 |
+| [Smartmi (za1)](../../../docs/PINMAP_ZA1.md) | 29 | 22 | 225 | 1 | 960 / 1189 / 594 |
+
+The Elite map lists 36 stock assignments. The probe checks 34 claimed
+pins and verifies that PB3 and PC11 are not configured as GPIO outputs.
+For the other three boards all listed GPIOs are checked.
 
 Repeated nominal speeds are intentional. Each table includes Auto, Sleep,
 Favorite and any Manual entries. The probe checks disabled output on
 startup and stop, PWM mode, polarity, pin assignment, IRQ vectors and
 latched contact stops. It also checks the Pro deadline before arming and
-after a synthetic expiry. Use the Renode suite for application interaction,
-serial traffic, sensor reads and display transfers.
+after a synthetic expiry. Use [Renode](../../../sim/renode/tests/products.robot)
+for application interaction, serial traffic, sensor reads and display transfers.
 
 ## Clock and interrupt ownership
 
@@ -70,9 +80,11 @@ serial traffic, sensor reads and display transfers.
   and masked event/error interrupt lines as 3H. The shared EEPROM driver
   reads 16-byte chunks. A full 32-byte page write takes about 3.2 ms at
   100 kHz before the device's separate programming interval.
-- Smartmi SPI2 mode 3 can use `za1-dma` on DMA1 channel 5. USART1 gestures
-  use interrupt buffering. Other panels use polled SPI2 mode 0.
-- Reserved alternate functions keep diagnostic UARTs and indicator and
+- The [Smartmi application](../../apps/app-purifier/Cargo.toml) selects
+  `za1-dma` for SPI2 mode 3 TX on DMA1 channel 5. USART1 gestures use
+  interrupt buffering. The standalone `za1` binding also permits polled
+  mode 3. Other [panels](../../../docs/DRIVER_OLED.md) use polled SPI2 mode 0.
+- [Reserved alternate functions](src/board/idle.rs) keep diagnostic UARTs and indicator and
   tone timers idle. Simulated initial GPIO levels do not establish the
   electrical function of a pin. Elite PB3 and PC11 stay untouched.
   Ionization stays low on the 4 and 4 Pro. No UV, plasma or ionization

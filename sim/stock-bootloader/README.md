@@ -1,70 +1,100 @@
-# Stock bootloader emulation (WP-0.5)
+# 3H bootloader and packed-image tests
 
-Runs the **unmodified** stock bootloader of the AC-M6-B01 board (STM32F412) in Unicorn and pins
-its behaviour down with tests. The findings are written up in
-[`docs/rust-rewrite/STOCK_BOOTLOADER.md`](../../docs/rust-rewrite/STOCK_BOOTLOADER.md); every
-claim there names a test in this directory or a bootloader address.
+This Python harness uses Unicorn to model the Cortex-M4, memory, flash
+controller, serial peer and SysTick of the AC-M6-B01. It can exercise the
+[3H stand-ins](../standin/README.md), a locally packed Rust application
+and, when supplied separately, a private 3H flash capture. The repository
+contains no manufacturer firmware. All tests run locally in memory and
+require no device connection.
 
-Everything here is our own code. The bootloader itself is **not** in the repository: tests read
-sectors 0–1 from the owner's private flash capture at run time and build every other part of the
-flash image (slots, flag) synthetically.
+The [bootloader reference](../../docs/STOCK_BOOTLOADER.md) documents the
+observed 3H behaviour. The [Renode suites](../renode/README.md) cover the
+five application builds. Elite, 4, 4 Pro and Smartmi have separate
+[image formats](../../docs/IMAGE_FORMAT.md) and do not use this harness.
 
-| File | Purpose |
-|---|---|
-| `stockboot/machine.py` | Cortex-M4 machine: flash, RAM, MMIO models, SysTick exceptions, virtual time, reboot, power cut |
-| `stockboot/flash.py` | STM32F412 flash controller and sector map, with an event log |
-| `stockboot/image.py` | Slot header, CRC, synthetic application images, scenario flash builder |
-| `stockboot/host.py` | The ESP32 side: MIIO poll replies and an XMODEM sender with fault injection |
-| `stockboot/evidence.py` | Finds the private capture |
-| `stockboot/standin.py` | Finds, loads and packs the stand-in images of `sim/standin` |
-| `tests/test_boot_decision.py` | Flag semantics, primary × secondary matrix, hand-off state, watchdog |
-| `tests/test_update_mode.py` | Update window, XMODEM receiver, power-cut sweeps, the app's update entry |
-| `tests/test_standin.py` | The stand-in bootloader of `sim/standin`: the stock bootloader's test bodies run on it; with the capture, both side by side |
-| `tools/leakcheck.py` | Proves no file here, in `sim/standin` or in `sim/e2e` contains a 12-byte window of the private image |
+## Run locally
 
-## Running
+Use an active Python 3.11 virtual environment and the Arm tools described
+in [local validation](../../docs/LOCAL_VALIDATION.md). The following
+commands start at the repository root and include the synthetic images
+and the 3H application. [Dependencies](requirements.txt) are pinned by hash.
 
 ```sh
-python -m venv .venv && .venv/bin/pip install --require-hashes --no-deps -r requirements.txt
-.venv/bin/python -m pytest -q          # about 3 minutes with the bundle, under a second without
+python3 -m pip install --require-hashes --no-deps -r sim/stock-bootloader/requirements.txt
+(cd mcu && cargo xtask pack)
+(cd sim/standin && cargo build --release --locked)
+(cd sim/stock-bootloader && AP3H_EVIDENCE_SEARCH=0 python3 -m pytest -q -rs)
 ```
 
-`requirements.txt` is hash-pinned and generated from `requirements.in`.
+`pytest -rs` shows why tests skipped. For a minimal check of the Python
+models alone, run the following after installing the dependencies.
 
-Finding the capture: `AP3H_STOCK_FLASH` (path to the 512 KiB image), else `AP3H_EVIDENCE_DIR`
-(bundle root), else `.evidence/` in this directory or a parent up to the repository root.
-`AP3H_EVIDENCE_SEARCH=0` turns the upward search off. Without a capture the `stock` tests
-**skip**; a variable that points at something missing is a **failure**, so a typo cannot pass
-as a skip. CI has no capture: it runs the model tests and skips the rest.
+```sh
+(cd sim/stock-bootloader && python3 -m pytest -q tests/test_models.py)
+```
 
-The stand-in tests need the images of `sim/standin` (`cargo build --release` there, or
-`AP3H_STANDIN_DIR`); without them they skip, and a configured directory without them is a failure.
-The workflow `End-to-end update simulation` builds them and runs `tests/test_standin.py`.
+The [fixtures](tests/conftest.py) select inputs independently. Paths below
+are relative to the repository root unless supplied through the environment.
+Use absolute paths for overrides if invoking pytest from different directories.
 
-## Rules
+| Input | Default | Override and missing-input behaviour |
+| --- | --- | --- |
+| 3H packed slot | `mcu/target/pack/app-3h.slot.bin` | `AP3H_PACKED_IMAGE`. Tests needing an absent slot skip. |
+| Matching release ELF | `mcu/target/thumbv7em-none-eabihf/release/app-3h` | `AP3H_PACKED_ELF`. Update-entry cases skip if the default is missing and fail for a missing explicit override. |
+| Stand-in ELFs | `sim/standin/target/thumbv7em-none-eabihf/release/` | `AP3H_STANDIN_DIR`. Missing default images skip dependent tests. A configured directory missing a required image fails. |
+| Private 512 KiB 3H flash capture | Optional | `AP3H_STOCK_FLASH` or `AP3H_EVIDENCE_DIR`. A configured missing file or bundle fails. |
 
-- Never commit bytes, instructions, disassembly or strings from the stock image. Facts
-  (addresses, lengths, register values, public protocol keywords) are fine.
-- Test failures must not print stock bytes; assert on addresses, counts and hashes.
-- Nothing here talks to hardware.
+### Optional capture
 
-## Model limits (read before trusting a result)
+[Evidence lookup](stockboot/evidence.py) checks the direct flash file,
+then the bundle root, then `.evidence/` from the harness directory up to
+the repository root. `AP3H_EVIDENCE_SEARCH=0` disables only the automatic
+directory search. Explicit overrides still apply. Without any capture,
+tests marked `stock` skip. See [CI coverage](../../docs/CI.md) for what runs
+without private inputs.
 
-- Virtual time counts executed code bytes / 2 ("units"), not CPU cycles. Millisecond figures are
-  HAL ticks as counted by the bootloader's own SysTick handler. `tick_scale` shortens the tick
-  period in units so that timeouts cost fewer emulated instructions; tick counts are unaffected.
-- The busy loop at `0x0800410C` is fast-forwarded; one test runs it for real and compares.
-  During a fast-forward only one SysTick is delivered.
-- Flash operations are instantaneous and atomic. A power cut lands *between* operations; a torn
-  sector erase or a half-programmed byte is not modelled.
-- UART receive has an unbounded queue: overrun and line noise are not modelled. Baud rate and
-  pins are read from register writes, not exercised.
-- `wfi` skips virtual time to the next SysTick exception, or to the end of the run when its interrupt is
-  off. The stock bootloader executes none; the stand-in waits this way.
-- Only SysTick is delivered as an exception. The bootloader enables four NVIC lines (DMA) but
-  no modelled peripheral raises them; `test_peripherals_touched_are_the_modelled_set` fails if
-  it starts using a peripheral the model does not know.
-- `tools/leakcheck.py` finds raw 12-byte windows of the image and runs of hex pairs. It cannot
-  find shorter excerpts, re-encoded bytes or paraphrased disassembly; review still applies. It
-  needs the bundle, so it runs locally, not on CI.
-- Option bytes, RDP/WRP and the hardware watchdog option are outside the capture and the model.
+Most stock scenarios use only the first 32 KiB of the capture (sectors
+0 and 1) and construct the slots and flag synthetically. The original slot
+startup and isolated original application entry cases use the full capture.
+Keep capture files outside version control. Test failures should report
+offsets, counts or digests without printing captured bytes.
+
+## Test coverage
+
+| Tests | Behaviour |
+| --- | --- |
+| [Models](tests/test_models.py) | Evidence selection, synthetic images, CRC, flash operations and RAM retention |
+| [Stand-ins](tests/test_standin.py) | Shared loader scenarios, handoff and window timing, synthetic application and optional side-by-side comparisons |
+| [Boot decision](tests/test_boot_decision.py) | Mode flag, primary/staging combinations, reset behaviour, [handoff](../../docs/HANDOFF.md) and peripheral use |
+| [Update receiver](tests/test_update_mode.py) | MIIO polls, XMODEM responses, retries, transfer and copy interruptions, original application's flag operation |
+| [Packed image](tests/test_packed_image.py) | Length, CRC and startup vectors. With the loader, primary and staged boot, stack restoration, interrupt masking and clock cleanup. |
+| [Boot attempts](tests/test_boot_attempt.py) | [Retained boot record](../../docs/BOOT_ATTEMPT.md), healthy mark and return to the update window |
+| [Fault reset](tests/test_fault_reset.py) | Early handler entries, [stop and reset ordering](../../docs/FAULT_STOP.md), post-mark halt and consecutive failed starts |
+| [Update entry](tests/test_update_entry.py) | Match the entry symbol against the packed slot, then check [flag writes and restart](../../docs/UPDATE_ENTRY.md) with the captured loader |
+
+The local [capture comparison](tools/leakcheck.py) checks this harness,
+the [stand-in sources](../standin/), the [stock loader reference](../../docs/STOCK_BOOTLOADER.md)
+and [end-to-end simulation document](../../docs/END_TO_END_SIMULATION.md).
+It compares selected 12-byte windows and hexadecimal byte sequences,
+reporting file names and offsets. It cannot establish that every possible
+representation of captured material is absent.
+
+## Model boundaries
+
+- [Machine](stockboot/machine.py) counts one virtual unit per two bytes of
+  executed code. These units do not measure processor cycles. SysTick
+  supplies millisecond ticks. `tick_scale` shortens the instruction interval
+  between ticks. A fast-forwarded busy loop delivers one SysTick and has a
+  separate comparison against execution without that shortcut.
+- The model delivers SysTick exceptions only. `wfi` advances to the next
+  tick or the run limit when interrupts are off. Direct fault-handler entry
+  bypasses exception stacking. A handoff observation establishes that
+  control reached the application entry, without exercising all its tasks.
+- [Flash](stockboot/flash.py) records ordered operations. A simulated
+  power cut occurs between atomic operations. No test reproduces a torn
+  physical erase or program operation, option bytes or hardware watchdog
+  configuration.
+- The [serial host](stockboot/host.py) provides poll replies and a simulated
+  sender. Receive buffering is unbounded, so line noise and UART overrun
+  are outside the model. The [image builder](stockboot/image.py) and
+  [ELF loader](stockboot/standin.py) supply deterministic synthetic inputs.

@@ -1,6 +1,6 @@
 [package]
 name = "eeprom-3h"
-description = "Typed, byte-preserving model of the Air Purifier 3H settings EEPROM as laid out by stock firmware v17. Layout: docs/rust-rewrite/EEPROM_LAYOUT.md"
+description = "Typed, byte-preserving model of the Air Purifier 3H settings EEPROM as laid out by stock firmware v17. Layout: docs/EEPROM_LAYOUT.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

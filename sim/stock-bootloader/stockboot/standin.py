@@ -1,6 +1,6 @@
 """The stand-in images of ``sim/standin``: found, loaded from their ELF files, packed.
 
-The stand-in bootloader is our own code written from docs/rust-rewrite/STOCK_BOOTLOADER.md. It
+The stand-in bootloader is our own code written from docs/STOCK_BOOTLOADER.md. It
 takes the place of the stock bootloader where the private capture is not available (CI), and
 ``tests/test_standin.py`` holds it to the same test bodies as the stock one.
 """
@@ -50,7 +50,7 @@ def bootloader(elf: bytes) -> bytes:
 
 
 def slot(elf: bytes) -> bytes:
-    """A slot image (docs/rust-rewrite/IMAGE_FORMAT.md) of an application linked at the primary
+    """A slot image (docs/IMAGE_FORMAT.md) of an application linked at the primary
     slot's vector address: 0x200 header bytes, the code, padding to the shortest length the
     bootloader copies, CRC and length."""
     body, end = flat(elf, image.PRIMARY + 0x200, 0x34000 - 0x200)

@@ -1,0 +1,93 @@
+# Filter RFID reader
+
+The [five profiles](PURIFIER_PROFILES.md) share a CLRC663-compatible reader
+driver at I²C address `0x28` on the [EEPROM bus](DRIVER_EEPROM.md).
+The 3H application uses the filter tag for [wear accounting](FILTER_LIFE.md).
+The four simulator profiles use a read-only presence check.
+
+| Profile | Bus | Reader reset | Application behaviour |
+| --- | --- | --- | --- |
+| [3H](PINMAP_AC-M6-B01.md) | I2C1 PB6/PB7 | PB8 | Read tag identity, product fields and use. Write and verify page 8. |
+| [Elite](PINMAP_MEB1.md) | I2C1 PB8/PB9 | PC12 | Probe reader type, then select a tag only on the CLRC663 path. |
+| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | PB8 | Select a tag for the maximum Favorite rule. |
+| [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | PB2 | Same selection and Favorite rule as 4. |
+| [Smartmi](PINMAP_ZA1.md) | I2C1 PB6/PB7 | PB8 | Select a tag. Filter data remains unavailable. |
+
+## Reader protocol
+
+The [CLRC663 driver](../mcu/crates/drivers/clrc663/src/lib.rs) writes a
+register number, issues STOP and then reads one byte in a separate transfer.
+This matches 3H v17 at `0x0801B204`. A combined write/read returned incorrect
+values on the observed 3H reader. Its Version register (`0x7F`) returned
+`0x18` and it acknowledged only with PB8 low.
+
+`Clrc663::start` resets the chip, loads its ISO/IEC 14443 Type A protocol
+at 106 kbit/s, disables hardware CRC and enables the RF field. Exchanges
+flush the FIFO, clear interrupt flags and poll IRQ0 up to 60 times with a
+500 µs delay between unsuccessful polls. Bus transfer time is additional.
+The driver handles CRC_A in software. Selection uses REQA and anticollision
+through the cascade levels, checking the block check character and SAK CRC.
+The applications expect a seven-byte UID and a final SAK of zero.
+
+A 3H bench filter matched an NTAG213 with ATQA `00 44` and capability
+container `E1 10 12 00`. Its four-bit write acknowledgement can raise
+`MinFrameErr` on the reader. The driver checks the nibble left in the FIFO.
+The [3H scan service](../mcu/crates/purifier-sensors/src/rfid.rs) also reads
+the page back before confirming a write.
+
+## 3H tag contents and schedule
+
+The [3H reader task](../mcu/apps/app-3h/src/rfid.rs) holds reset high for
+10 ms, drives it low and waits 20 ms. It scans at boot, after the filter
+door closes and on request from the filter task, normally every 300 running
+seconds. It asks the reader to turn the field off after each scan.
+
+| Tag data | Use on 3H |
+| --- | --- |
+| UID | Associates the filter with the EEPROM wear counter. |
+| Pages 4–7 | Sixteen bytes of product information. The 3H wire mapping exposes the UID and product fields at `14:1…14:5`. |
+| Page 8 | Little-endian `u32` of weighted seconds. This is the only page written. |
+
+The filter's protected fields require successful tag authentication. A
+selected tag can supply a UID even when these fields are unavailable.
+The application caches the last successful selection. A subsequent failed
+scan does not establish that the previously observed tag is still present.
+The MCU passes product codes to the host without assigning filter names.
+Code `11` was observed on a grey filter. Other colour and product mappings
+are unconfirmed.
+
+Stock 3H v17 (`0x0800CE28`) remembers the previous UID only in RAM.
+The Rust application also keeps a UID in [two EEPROM words](EEPROM_LAYOUT.md#7-3h-application-writes).
+The [reconciliation rule](FILTER_LIFE.md#3h-tag-reconciliation) prevents a
+lagging counter on the same filter from reducing the recorded use.
+A page update requires a matching UID, a successful page read and a changed
+value. A write failure leaves the previously read value available. The 3H
+bench observed page 8 advance from 40 to 60 to 80 weighted seconds with
+a shortened interval and retain 80 after restart.
+
+## Simulator profiles
+
+The [probe state machine](../mcu/apps/app-purifier/src/storage.rs) advances
+one step at a time alongside the motor and settings loop. A CLRC663 probe
+asserts reset high, releases it low and checks register `0x7F` for `0x18`
+or `0x1A`. The FIFO register is `0x05`. Elite first probes the opposite
+reset polarity. A value of `0xA1` at `0x37` identifies an alternate layout
+with FIFO `0x09`. That path leaves the reader in reset and reports no tag.
+No driver for this alternate layout is active.
+
+The application gives startup and selection separate 35 ms and 45 ms
+timeouts. After selection it disables the RF field and schedules another
+scan five seconds later. Identifying a reader alone never counts as finding
+a tag. Only 4 and 4 Pro use the result in [motor demand](../mcu/apps/app-purifier/src/lib.rs).
+After the initial 500 ms, maximum Favorite without a selected tag requests
+600 RPM. These four profiles neither read protected tag contents nor write
+filter pages.
+
+## Verification
+
+[Reader tests](../mcu/crates/drivers/clrc663/tests/reader.rs) exercise
+register traffic and frame handling. [Scan tests](../mcu/crates/purifier-sensors/tests/rfid.rs)
+cover UID matching and write verification. [Product tests](../mcu/crates/product-inputs/tests/profiles.rs)
+cover reader selection, and [Renode](../sim/renode/tests/products.robot)
+exercises the no-tag motor rule. No simulator result establishes electrical
+compatibility with the reader fitted to a particular unit.

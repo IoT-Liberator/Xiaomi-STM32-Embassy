@@ -1,80 +1,76 @@
-# Connecting a panel
+# Panel service
 
-The board configures reset, SPI clock and mode, chip select, command/data
-selection and DMA. Its `display_core::Interface` must keep the slice
-borrowed until the transfer has completed. Pass the resulting controller to
-`Screen::tick`. That service owns the only 6144-byte frame. It redraws the
-full screen on wake and after a transport failure. A driver can also flush
-a `Window` using the same frame. Narrow windows transfer each selected row
-segment separately, including the other half of an odd pixel pair.
+[Display wiring and commands](../../../docs/DRIVER_OLED.md) · [UI and fonts](../../../docs/UI_OLED.md) · [Panel actions](../../../docs/PANEL_INPUT.md)
 
-The 3H application uses `drv-ssd1327` with its existing reset and SPI timing.
-`drv-ssd1320` supports a 128 by 96 viewport starting at byte column 16.
-It requires board-specific timing and hardware verification before deployment.
-Its startup clears the caller's frame and turns on the display. Pixel and
-command tests use synthetic images and recording transports.
+This crate coordinates rendering, input and display transfers. Boards own
+the GPIOs, SPI configuration, reset timing and any DMA channel. The
+[renderer](../ui/) and [QR encoder](../pairing-qr/) are shared across
+all five products.
 
-The application builds `purifier_ui::Profile` from the presence of the manual
-speed table and the number of usable favorite levels. The renderer never needs
-RPM values. The default `Ui::new()` retains 3H gesture hints. Other profiles
-start with empty hints and may supply their own. The original 3H public paths,
-gesture engine, golden comparisons and font generator remain under
-[`ui-3h`](../ui-3h). The renderer and generated assets live under
-[`ui`](../ui). QR validation and rendering share [`pairing-qr`](../pairing-qr).
-
-Feed active-high logical samples to `KeyInput`. Send its timestamped edges to
-the gesture engine. The separate press result is for observations only. The
-3H engine emits one action stream, including a power change on release after
-at least 3000 ms. Input runs even if panel initialization fails. A serial
-sensor supplies validated IDs to `SerialGestures` and maps accepted IDs to
-effects using the product's policy. UART framing, policy and the choice of
-physical keys remain product responsibilities.
-
-Use `Mailbox` to coalesce display updates. The application maps link-specific
-pairing requests to show, window and hide actions. The callback runs outside
-the lock. Keep payloads out of diagnostics. The `embassy` feature adds the
-buzzer scheduler and indicator task, which take board-provided output functions.
-
-## Product panels
-
-The `products` feature adds `ProductPanel` and `Controls`. Supply the same
-product selected for the controller and link. Call `status_from_link` before
-each refresh. It consumes the pending QR and identify requests in that order.
-Host loss dismisses both. An identify request supplies one chirp through
-`take_chirp`. The caller maps any non-default temperature unit.
-
-| Panel | Addressing and startup | Active-high input bits, lowest first |
+| Feature | Interfaces | Application |
 |---|---|---|
-| Elite | SSD1327, offset before remap, 18 commands | I2C status bits for power, mode, simulated plasma, rear key |
-| 4 and 4 Pro | SSD1327, remap before offset, 18 commands | Power, mode, rear key |
-| Smartmi | SSD1320, 25 transfers including the 6144-byte black frame | Front and rear keys |
+| Base | `Screen`, `KeyInput`, `SerialGestures`, `Mailbox` | Common components |
+| `embassy` | `BuzzerRequests`, `IndicatorRequests` | 3H tone and AQI indicator tasks |
+| `products` | `Controls`, `ProductPanel`, `status` | Elite, 4, 4 Pro and Smartmi simulations |
 
-For the newer SSD1327 variants the board supplies `Interface::delay_ms` for
-the pause after the grayscale table. The SSD1320 uses byte columns 16–79.
-`ProductPanel::tick` borrows the SPI transport for one refresh. The transfer
-future must run to completion. A single task awaiting a full frame can spend
-22–53 ms on the wire, even if a DMA implementation leaves the CPU available
-for other tasks. Unchanged frames and brightness generate no transfers.
+## Display contract
 
-Seed `Controls::sample` with the initial mask. A held key must be released
-before a new press is recognized. Pass each returned effect to
-`ProductPanel::feedback` once. The control handler has already applied any
-settings change. Only `take_plasma_toggle` signals a simulated auxiliary
-change. The rear key cycles brightness. Holding it on Elite or the 4 family
-requests the companion's commissioning flow. Holding the mode key toggles
-the child lock. These are local UI choices and need physical verification.
+Implement [display_core::Interface](../display-core/src/lib.rs) for the board
+transport. Keep the byte slice borrowed until the transfer completes.
+Supply `delay_ms` for the Elite and 4 family startup sequences. Release
+reset before initializing the controller.
 
-On Smartmi the front key starts the unit or advances the mode. Holding it for
-two seconds switches the unit off. Call `Controls::gesture` with validated
-serial IDs. An incomplete byte sequence is still the transport's responsibility.
-ID 1 returns to the main reading, ID 2 shows the filter estimate, and IDs 3
-and 4 advance or reverse the mode cycle. Eight consecutive ID 5 frames switch
-off the unit. Disabling gestures clears the pending count. There is no Manual
-mode in this profile.
+[Screen::tick](src/screen.rs) owns one 6144-byte frame and a hash of the
+last visible frame. It processes input before attempting panel I/O when a
+status is available. It retries initialization after the caller's delay,
+keeps pairing expiry active and refreshes the full visible frame on wake
+or recovery. Both controller drivers can also flush a smaller `Window`
+from the same framebuffer. The service uses full frames.
 
-The host tests use synthetic state and recording transports. They verify the
-startup packets and command ordering, identical visible pixels, input actions,
-pairing and recovery. Hardware timing and optical appearance remain unverified.
+## 3H tasks
+
+[app-3h](../../apps/app-3h/src/oled.rs) supplies the [SSD1327](../drivers/ssd1327/)
+driver and `Ui::new()` with the 3H hints. Pass normalized samples to
+[KeyInput](src/input.rs) and dispatch its timestamped edges to the
+[3H gesture engine](../ui-3h/src/input.rs). The separate press result is
+for simulator observations. The control task applies each resulting effect.
+
+[Mailbox](src/mailbox.rs) coalesces status, pairing, identify, local input
+and notices. `apply` retains the last status and takes pending notifications
+once. It runs the pairing callback outside the lock. The [output services](src/outputs.rs)
+take board callbacks for tones and indicator brightness.
+
+## Product loop
+
+[app-purifier](../../apps/app-purifier/src/main.rs) uses the same
+[product](../profiles/src/wire.rs) for the controller, link, `Controls`
+and `ProductPanel`. The UI needs only the availability of Manual mode
+and the number of Favorite levels.
+
+1. Supply the actual initial active-high key mask to [Controls::sample](src/controls.rs).
+   The service waits until it sees all keys released.
+   A held key at startup or an overlapping press is ignored until release.
+   For Smartmi, feed validated [serial IDs](../product-inputs/src/lib.rs)
+   separately through `gesture`. Disabling gestures clears pending repeats.
+2. Forward each returned effect once to [ProductPanel::feedback](src/product.rs).
+   `Controls` has already applied the controller request. Elite's
+   `take_plasma_toggle` signals a simulated setting change.
+3. Before refresh, call `status_from_link` to consume pairing, identify
+   and commissioning state. Host loss cancels both pairing and identify.
+   Apply the selected temperature unit and any grille-open indication.
+   `take_chirp` exposes an optional identify tone. These simulator
+   applications have no physical buzzer task.
+4. Await `panel.tick(now_ms, &status, &mut ports.oled)`. The borrow lasts
+   one refresh. Smartmi uses [SSD1320](../drivers/ssd1320/) with DMA.
+   Elite and the 4 family use timed SSD1327 variants with blocking SPI.
+   A full frame takes about 22–52 ms on the wire depending on the clock.
+
+## Host tests
+
+From the [MCU workspace](../../README.md), the [tests](tests/) use synthetic
+state and recording transports for startup ordering, pixel output, controls,
+pairing and error recovery. Electrical timing and optical appearance require
+hardware measurements.
 
 ```sh
 cargo test --features panel-service/products -p display-core -p drv-ssd1327 -p drv-ssd1320 -p pairing-qr -p purifier-ui -p panel-service -p ui-3h -p link-service

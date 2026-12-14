@@ -13,7 +13,7 @@
 //!
 //! No run-time handler can run before RAM is initialised, whenever a request arrives.
 //!
-//! Decision D3 (SITE_PLAN §10): the boot-attempt stage goes at the top of
+//! Boot recovery (docs/BOOT_ATTEMPT.md): the boot-attempt stage goes at the top of
 //! `__early_reset`, before the stack pointer is replaced; returning to the loader needs its
 //! stack, registers and link register intact, and until `__pre_init` they are.
 

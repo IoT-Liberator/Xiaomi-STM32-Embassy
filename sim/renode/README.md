@@ -1,66 +1,112 @@
-# Renode simulation
+# Run the purifier boards in Renode
 
-Install Renode 1.16.1 and its Robot dependencies (`pip install --require-hashes --no-deps -r sim/renode/requirements.txt`), plus `defmt-print` 1.2.0. For the 3H, from `mcu/` run `cargo xtask sim` for smoke, normal safety, link, PM sensor, the separately built unknown-parameters S7 variant, and the fault-injection suite (panic, undefined instruction, unexpected interrupt, direct HardFault entry with exhausted MSP, supervisor panic and door-open recovery), and `cargo xtask sim-mutants` to require attributable failures for the registered fault, door, stall, tach, link, level, PM checksum and PM stale mutants. Set `RENODE_TEST` or `DEFMT_PRINT` to override executable paths. Reports are in `sim/renode/results/`, mutant reports under `mutants/`.
+The [simulation guide](../../docs/SIMULATION.md) explains what the models
+can establish. Tests use virtual time, synthetic peripherals and a
+[MIIO serial peer](tests/MiioHost.py). Run Renode locally on the integration
+branch. See [local validation](../../docs/LOCAL_VALIDATION.md) for toolchain
+setup and [CI coverage](../../docs/CI.md) for the automated checks.
 
-## Four additional purifier emulators
+## Run a board
 
-From `mcu/` run `cargo xtask sim --board meb1` for Elite, `mb5` for the 4,
-`vb4` for the 4 Pro or `za1` for Smartmi. Each invocation builds a release
-ELF and stores its report under `sim/renode/results/<board>/`. Run Renode
-locally during integration. The [Robot suite](tests/products.robot) uses
-three fresh machines per board.
+Use Renode 1.16.1 and an active Python 3.11 virtual environment. From the
+repository root, install the [Robot dependencies](requirements.txt) and
+the 3H log decoder if needed.
 
-1. Boot the ELF, establish MIIO on the product UART, select Sleep and check
-   the actual timer registers, display traffic, EEPROM writes and contact
-   stops. The 4 and 4 Pro distinguish the filter door and top grille.
-2. Feed H44 bytes while MIIO is active. Exercise the Elite layout bit and
-   touch controller, the 4 family Favorite values and the Pro aliases, or
-   Smartmi gestures, TVOC and humidity compensation.
-3. Build a transfer from ELF load segments, verify it, extract the payload
-   and load it with `LoadBinary` at the product vector address. Start with
-   saved power enabled. A simulated update request stops the fan and leaves
-   the MCU in hold until reset. There is no bootloader in these four tests.
+```sh
+python3 -m pip install --require-hashes --no-deps -r sim/renode/requirements.txt
+cargo install defmt-print --locked --version 1.2.0
+```
 
-[MiioHost](tests/MiioHost.py) answers as a serial peer. The [device models](models/ProductDevices.cs)
-provide synthetic sensor readings and count display bytes. The RFID stub
-reports an absent reader. The Elite platform routes PA5 to EXTI5 separately
-from PB5 fan PWM. The GD32 model supplies RCC readiness and explicit timer
-frequencies. [Smartmi DMA](models/ProductDma.cs) forwards channel 5 bytes
-to SPI2 and signals transfer completion. It approximates wire time and
-omits bus arbitration. Use the independent [register probe](../../mcu/boards/purifier-ports/PORTS.md)
-for pin mux, PWM polarity, feedback counts and interrupt checks.
+Set `RENODE_TEST` to the `renode-test` executable if it is outside `PATH`
+and `/opt/renode/renode-test`. `DEFMT_PRINT` overrides the log decoder path.
+Choose one command below, or run them in sequence from the repository root.
 
-## 3H platform and suites
+```sh
+(cd mcu && cargo xtask sim)
+(cd mcu && cargo xtask sim --board meb1)
+(cd mcu && cargo xtask sim --board mb5)
+(cd mcu && cargo xtask sim --board vb4)
+(cd mcu && cargo xtask sim --board za1)
+```
 
-The interactive entry point is `renode sim/renode/ac-m6-b01.resc` after `cargo xtask build --sim --release`. The script compiles `models/FanModel.cs`, `models/PmsModel.cs` and `models/Sht3xModel.cs` before loading the platform. The model watches 32-bit TIM5 CR1, CCER, PSC, and ARR writes (its shadow is cross-checked against the timer registers every 1 ms; the suites require zero mismatches) and drives PA0 FG. Its constructor takes `timerBase`, `timerFrequency`, and `channel` (default 2); it exposes `Stalled`, `SpinUpMs`, `FgPerClockNumerator`, `FgPerClockDenominator`, `ClockHz`, `RunEpisodes`, `FgPulses`, `LastStartVirtualUs`, `LastStopVirtualUs`, `LongestRunUs`, and `NowVirtualUs`, plus `PulseFG` for injected pulses. The microsecond timestamps share the emulation-time origin; watchpoints count even sub-millisecond run episodes. The owner measured the first start at 55.035 ms and EXTI-path door reaction at 102 µs. PB4 is an active-high door button. `SpinUpMs=100` and FG/clock ratio 1/10 are simulation placeholders, not measurements. The model requires both CEN and CC2E; their stored values were verified in Renode 1.16.1. Inputs are wired directly to both GPIO and EXTI because the GPIO model does not forward input changes to EXTI; SYSCFG port selection needs hardware verification. Tests use virtual time. Door closure is sampled qualification: short open pulses can be missed, and gaps over 20 ms restart qualification.
+| Product | Platform | MIIO / particles | Reports relative to this directory |
+| --- | --- | --- | --- |
+| 3H, default `mb3` | [AC-M6-B01](platforms/ac-m6-b01.repl) | USART1 / USART6 | `results/` and suite subdirectories |
+| Elite `meb1` | [Elite](platforms/meb1.repl) | USART1 / USART2 | `results/meb1/` |
+| 4 `mb5` | [4](platforms/mb5.repl) | USART1 / UART4 | `results/mb5/` |
+| 4 Pro `vb4` | [4 Pro](platforms/vb4.repl) | UART4 / USART2 | `results/vb4/` |
+| Smartmi `za1` | [Smartmi](platforms/za1.repl) | USART2 / UART4 | `results/za1/` |
 
-The T/RH model answers on I2C1 at address 0x44 with scriptable values; the `climate.robot` suite checks telemetry, CRC rejection, the silent-sensor fault and the restart of the measurement (docs/rust-rewrite/DRIVER_TH.md).
+The [runner](../../mcu/xtask/src/sim.rs) builds a release ELF and launches
+Robot Framework. Extra `renode-test` arguments go after `--`. For the 3H
+interactive monitor, build the simulation ELF and open the [machine
+script](ac-m6-b01.resc) from the repository root.
 
-The PMS model feeds USART6 with scriptable, paced frames. The `pm.robot` suite checks telemetry, Auto steps, stale and corrupt frames, parser recovery, Manual mode, and door safety during a sensor flood. Timing and freshness are placeholders pending WP-0.4; see `docs/rust-rewrite/DRIVER_PMS.md`.
+```sh
+(cd mcu && cargo xtask build --sim --release)
+renode sim/renode/ac-m6-b01.resc
+```
 
-The firmware runs from the PLL at 56 MHz (HSE 16 MHz) and every timer counts at 56 MHz; TIM2 is the Embassy time driver and TIM5 CH2 generates the fan clock. The USART2 defmt transport is simulation-only. GPIO EXTI counting may miss closely spaced tach pulses; physical stop behavior and all motor parameters require WP-0.4 bench work. No physical safety claim follows from simulation alone.
+The script loads the 3H ELF, selects its startup vectors at `0x0800C200`
+and leaves execution under monitor control. The Robot suites add their
+own host traffic and assertions.
 
-Renode delivers UDF as UsageFault rather than escalating it, and does not fault stack accesses below RAM. The HardFault test jumps directly to its handler; it does not simulate exception entry or a real stack overflow. See `docs/rust-rewrite/FAULT_STOP.md`.
+## Elite, 4, 4 Pro and Smartmi
 
-The `events.robot` suite covers reliable door and fault events. The door-event-dropped and auto-no-hysteresis mutants are checked against their named scenarios.
+The [product runner](../../mcu/xtask/src/product.rs) checks the board marker,
+vector table and memory regions. It builds and verifies the selected
+[transfer format](../../docs/IMAGE_FORMAT.md), then writes the extracted
+payload to `results/<board>/verified-payload.bin`. The [product suite](tests/products.robot)
+creates a fresh machine for each of three scenarios.
 
-The simulation also runs separate `fan-brake` safety and fault-injection variants. The fan model exposes `BrakeEnabled`, `BrakeActiveLow`, `BrakeLevel`, `BrakeAsserted`, `BrakeEdges`, `LastBrakeAssertVirtualUs`, `LastBrakeReleaseVirtualUs`, and `BrakeOrderViolations` for checking PC2 and its ordering with TIM5.
+1. Boot the ELF, establish MIIO, select Sleep and compare timer registers,
+   display traffic, saved settings and contact stops. On 4 and 4 Pro the
+   filter door and top grille emit distinct events.
+2. Feed H44 sensor frames while MIIO is active. Check Elite touch and the
+   coarse-index calculation, 4 family Favorite settings and 4 Pro aliases,
+   or Smartmi gestures, gas readings and humidity compensation.
+3. Load the verified payload directly at the product vector address, restore
+   saved power and offer `down update_fw`. Check that the motor stops, the
+   sampled flash word at `0x08008000` is unchanged and no second model
+   announcement appears. These targets remain in update hold until reset.
 
-The deadline tests run in both fault builds; the three deadline mutants must fail their named tests.
-See [SUPERVISOR_DEADLINE.md](../../docs/rust-rewrite/SUPERVISOR_DEADLINE.md).
+The four machines use [synthetic device responses](models/ProductDevices.cs).
+The RFID stub reports an unrecognised reader. Display checks count data
+bytes. Smartmi also checks the command prefix, I²C timing registers and
+[DMA completion](models/ProductDma.cs). The [board register probe](../../mcu/boards/purifier-ports/PORTS.md)
+covers additional pin, timer, feedback and interrupt behaviour. None of the
+four scenarios runs a manufacturer bootloader.
 
-The `bootattempt.robot` suite checks the boot-attempt stage (docs/rust-rewrite/BOOT_ATTEMPT.md): count, healthy mark, return to a stand-in loader.
+## 3H suites
 
-The `handoff.robot` suite presets the bootloader hand-off and checks startup; the `mutant-handoff-not-cleaned` variant must fail the startup test.
+| Topic | Robot suites | What to inspect |
+| --- | --- | --- |
+| Startup | [Smoke](tests/smoke.robot), [handoff](tests/handoff.robot), [boot attempts](tests/bootattempt.robot) | Startup and runtime vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
+| Motor | [Safety](tests/safety.robot), [fault injection](tests/fault.robot) | Door response, stall retries, latch, clock gating, missing supervisor ticks and faults before and after the healthy mark |
+| Host | [Link](tests/link.robot), [events](tests/events.robot), [update](tests/update.robot) | MIIO identity, [service 91](../../docs/MIIO_EXTENSIONS.md), host loss, door events, stall mask, update flag and reset request |
+| Sensing | [Particles](tests/pm.robot), [climate](tests/climate.robot) | Frame integrity, freshness, recovery, Auto demand and interlocks during a sensor flood |
+| Storage | [EEPROM](tests/nv.robot), [filter](tests/filter.robot) | Two-pass reads, delayed start, bad images, wear rates and exhausted filters |
+| Panel | [Button](tests/button.robot), [touch](tests/touch.robot), [input](tests/input.robot), [buzzer](tests/buzzer.robot), [display](tests/display.robot) | Key timing, lock and reset gestures, tones, panel startup, pixel comparisons, pairing and identify |
+| AutoCurve | [Curve](tests/curve.robot) | [Forced simulation](../../docs/AUTO_CURVE.md) with synthetic anchors and MIIO curve writes |
 
-The `Ee24Model` supplies an 8192-byte settings EEPROM for `nv.robot`, which checks verified reads, faults and the absence of writes. It does not model NACK or write-cycle time, and its read pointer does not advance because the master’s consumption is unknown. Absence cannot be simulated; an absent device would read 0xFF, covered by the blank-image test.
+The standard 3H run also builds variants for unknown motor parameters,
+fault injection and the optional brake. Both brake configurations exercise
+motor and fault behaviour. The [3H end-to-end update suite](tests/e2e_update.robot)
+runs separately with the ESP32 companion. See [end-to-end simulation](../../docs/END_TO_END_SIMULATION.md)
+for its setup.
 
-The `Ssd1327Model` sits on SPI2 with D/C on PB14 and keeps the controller's 128×128 4-bit RAM and state; `display.robot` uses it. See [DRIVER_OLED.md](../../docs/rust-rewrite/DRIVER_OLED.md).
+## 3H mutation tests
 
-The `buzzer.robot` suite samples TIM8 for identify, button, update and fan behavior; `fault.robot` checks fault silence in both stop variants.
+Run the whole suite, one named change or a numbered group from `mcu/`.
 
-The `e2e_update.robot` suite is separate from `cargo xtask sim`: `sim/e2e/run.sh` builds what it needs and runs it.
-It joins the ESP32's update code (host build) to this machine through USART1 on a socket terminal, starts the
-machine from a stand-in bootloader and follows resets (docs/rust-rewrite/END_TO_END_SIMULATION.md). It loads
-`models/FlashEraseFix.cs`, a repair for the sector erase of this Renode release, and `models/WriteTrap.cs`, which
-stops the processor in the middle of the bootloader's copy for the power-cut test (SIMULATION.md).
+```sh
+cargo xtask sim-mutants
+cargo xtask sim-mutants --only mutant-button-no-debounce
+cargo xtask sim-mutants --shard 1/4
+```
+
+The runner checks the relevant baseline suites, then builds each selected
+variant. It checks `robot_output.xml` for the expected failing test and
+message. A setup error cannot establish that the test detected the change.
+Results are under `results/mutants/baseline/` and `results/mutants/<variant>/`.
+`--only` accepts comma-separated names and cannot be combined with `--shard`.

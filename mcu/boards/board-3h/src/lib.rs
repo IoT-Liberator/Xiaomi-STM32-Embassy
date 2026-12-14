@@ -164,7 +164,7 @@ pub const OLED_SPI_HZ: u32 = 7_000_000;
 pub const OLED_RESET_MS: u64 = 1;
 /// Wait after releasing the OLED reset before the first command, in milliseconds.
 pub const OLED_RESET_WAIT_MS: u64 = 10;
-/// Button timings, sim-only placeholders pending WP-0.4.
+/// Button timings, provisional debounce and hold intervals.
 pub const BUTTON: purifier_core::button::ButtonConfig = purifier_core::button::ButtonConfig {
     debounce_ms: 30,
     long_press_ms: 1500,
@@ -199,7 +199,7 @@ pub const TOUCH: purifier_core::button::ButtonConfig = purifier_core::button::Bu
     long_press_ms: 2_000,
 };
 
-/// Simulation PLACEHOLDER standstill quiet interval, pending WP-0.4.
+/// Quiet interval used as the standstill heuristic.
 pub const STANDSTILL_QUIET_MS: u32 = 500;
 
 /// Whether this board has a bench qualification table for the Auto and Sleep curves (curve
@@ -217,34 +217,34 @@ pub const TACH_PULSES_PER_REV: u32 = 15;
 /// (390 rpm → 97 Hz).
 pub const RPM_PER_HZ: u16 = 4;
 
-/// Simulation PLACEHOLDER PM freshness timeout, pending WP-0.4.
+/// Particle reading expiry interval.
 pub const PM_STALE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(5000) {
     Some(value) => value,
     None => core::num::NonZeroU32::MIN,
 };
 
-/// T/RH polling interval, sim-only placeholder (WP-0.4).
+/// T/RH polling interval, configured board value.
 pub const TH_POLL_MS: u32 = 1000;
-/// T/RH freshness timeout, sim-only placeholder (WP-0.4).
+/// T/RH freshness timeout, configured board value.
 pub const TH_STALE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(5000) {
     Some(value) => value,
     None => core::num::NonZeroU32::MIN,
 };
-/// T/RH bus timeout, sim-only placeholder (WP-0.4).
+/// T/RH bus timeout, configured board value.
 pub const TH_BUS_TIMEOUT_MS: u32 = 5;
 
-/// Complete verified EEPROM load attempts at start-up, sim-only placeholder (WP-0.4).
+/// Complete verified EEPROM load attempts at start-up, configured board value.
 pub const NV_LOAD_ATTEMPTS: u8 = 3;
-/// Pause between failed EEPROM load attempts, sim-only placeholder (WP-0.4).
+/// Pause between failed EEPROM load attempts, configured board value.
 pub const NV_RETRY_MS: u32 = 100;
 
-/// PLACEHOLDER close qualification, pending WP-0.4.
+/// Continuous closed samples needed before allowing a start.
 pub const DOOR_CLOSE_STABLE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(50) {
     Some(value) => value,
     None => core::num::NonZeroU32::MIN,
 };
 
-/// PLACEHOLDER maximum gap between door samples, pending WP-0.4.
+/// Maximum gap between door samples during qualification.
 pub const DOOR_MAX_SAMPLE_GAP_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(20) {
     Some(value) => value,
     None => core::num::NonZeroU32::MIN,
@@ -398,7 +398,7 @@ pub fn speed_table() -> Option<purifier_core::SpeedTableRaw> {
     }
 }
 
-/// Simulation PLACEHOLDER values pending WP-0.4.
+/// Synthetic values used in simulation.
 #[cfg(any(feature = "sim", test))]
 const fn sim_speed_table() -> purifier_core::SpeedTableRaw {
     use purifier_core::{AutoStep, SpeedTableRaw};

@@ -1,5 +1,5 @@
-// Simulation-only fan model for the AC-M6-B01 board (WP-4.1a).
-// PLACEHOLDER physics: the FG/clock ratio and the spin-up delay are not measured (WP-0.4).
+// Simulation-only fan model for the AC-M6-B01 board.
+// PLACEHOLDER physics: the FG/clock ratio and the spin-up delay are not measured.
 //
 // The model follows 32- and 16-bit firmware writes (the PAC writes PSC as 16 bits) to the fan timer's CR1, CCER, PSC and ARR registers through
 // system-bus watchpoints, so a clock that is enabled for less than the 1 ms pulse tick is still recorded

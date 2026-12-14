@@ -1,0 +1,106 @@
+# OLED drivers and transport
+
+All five [purifier profiles](PURIFIER_PROFILES.md) use the same 128 × 96 grayscale
+frame. The [renderer](UI_OLED.md) sees logical pixels. The board owns reset and
+SPI2, and the controller driver translates a visible rectangle to RAM addresses.
+The table describes the implemented profiles. Elite, 4, 4 Pro and Smartmi run in
+simulation. Their command sets describe compatible interfaces and do not establish
+the exact controller marking on every panel revision.
+
+## Board connections
+
+SPI2 transmits 8-bit bytes on PB15 with PB13 as clock. PB12 selects the display
+active low for each transfer. D/C is low for commands and high for pixels.
+Reset is active low. The time column is the minimum wire time for **6144 pixel
+bytes** at the configured clock, excluding commands, setup and scheduling.
+
+| Product | Controller path | D/C | Reset | Mode | SPI clock | Frame | Transfer |
+|---|---|---|---|---:|---:|---:|---|
+| 3H (mb3) | SSD1327 | PB14 | PC6 | 0 | 7 MHz | 7.02 ms | Blocking |
+| Elite (meb1) | SSD1327 Elite | PC6 | PB14 | 0 | 2.25 MHz | 21.85 ms | Blocking |
+| 4 (mb5) | SSD1327 Fourth | PB14 | PC6 | 0 | 1.125 MHz | 43.69 ms | Blocking |
+| 4 Pro (vb4) | SSD1327 Fourth | PC6 | PC7 | 0 | 1.125 MHz | 43.69 ms | Blocking |
+| Smartmi (za1) | SSD1320 | PB14 | PC6 | 3 | 937.5 kHz | 52.43 ms | DMA1 channel 5 |
+
+The [3H task](../mcu/apps/app-3h/src/oled.rs) holds reset low for 1 ms and
+waits 10 ms after release. The [other application](../mcu/apps/app-purifier/src/main.rs)
+uses 10 ms low and 20 ms after release. Its `za1` feature selects `za1-dma` in
+[purifier-ports](../mcu/boards/purifier-ports/src/board/io.rs). DMA frees the CPU
+during transmission. The application still awaits completion before reusing the
+frame or advancing its loop.
+
+The [3H board](PINMAP_AC-M6-B01.md) has been observed with flex markings
+`OEL1M6034FPC-A1-E` and `XL-C 19371`. J6 exposes no frame-sync signal.
+
+## Framebuffer and addressing
+
+[display-core](../mcu/crates/display-core/src/lib.rs) supplies `Framebuffer`,
+`Window`, `Interface` and `Panel`. Each row has 64 bytes. Gray levels run from 0
+to 15 and the left pixel occupies the high nibble. Drawing operations clip to
+the visible area. `Window::from_pixels` rounds the horizontal bounds outward
+to pixel pairs. A narrow transfer includes the existing neighbor pixel and
+writes one segment per row. A full-width band is contiguous.
+
+| Driver | Column command for a full frame | Row command | Visible byte columns |
+|---|---|---|---|
+| [SSD1327](../mcu/crates/drivers/ssd1327/src/lib.rs) and [variants](../mcu/crates/drivers/ssd1327/src/variant.rs) | `15 00 3F` | `75 00 5F` | 0–63 |
+| [SSD1320](../mcu/crates/drivers/ssd1320/src/lib.rs) | `21 10 4F` | `22 00 5F` | 16–79 |
+
+Both endpoints are inclusive. Smartmi adds 16 to each byte column, leaving the
+frame and the renderer unchanged. The tables and sequences below use hexadecimal.
+
+## Controller startup
+
+The SSD1327 paths share the prefix `AE`, `15 00 3F`, `75 00 5F`, `81 80`,
+`A1 00`. This turns the panel off, selects the visible window, sets the initial
+contrast and starts at line zero.
+
+| Step | 3H | Elite | 4 and 4 Pro |
+|---|---|---|---|
+| Remap and display offset | `A0 42`, `A2 60` | `A2 60`, `A0 42` | `A0 42`, `A2 60` |
+| Normal display, multiplex, supply, phase | `A4`, `A8 5F`, `AB 01`, `B1 A2` | Same | Same |
+| Oscillator | `B3 F0` | `B3 00` | `B3 00` |
+| Precharge, VCOMH, function selection | `B6 04`, `BE 05`, `D5 62` | Same | Same |
+| Grayscale | `B9` linear table | `B8` table below | Same as Elite |
+| Finish | Clear 96 rows, remain off | Wait 10 ms, `AF`, `CB` | Wait 10 ms, `AF`, `CB`, wait 1 ms |
+
+The 3H raises the oscillator setting to reduce camera banding. After its 16
+configuration commands it selects the full window again and sends 96 black rows.
+The first visible frame precedes display enable. Elite and the 4 family issue
+18 command transfers, including `B8 02 04 07 0B 0F 13 17 1C 20 25 2A 2F 35 3A 3F`.
+The board implements `Interface::delay_ms` for these timed sequences.
+
+Smartmi uses horizontal addressing. Its 25 startup transfers consist of these
+21 command groups, the two full-frame window commands again, one 6144-byte black
+frame and `AF`. The driver reuses the caller's framebuffer for the clear.
+
+```text
+FD 12 | AE | 20 00 | 21 10 4F | 22 00 5F | 25 00 | A1 | A2 00
+A4 | A6 | A8 5F | AD 10 | 81 AF | BC 1E | C0 | D3 80 | D5 11
+D9 72 | DA 32 | DB 20 | BF
+```
+
+## Brightness and recovery
+
+All drivers send `AE` for Off. The [UI](UI_OLED.md) selects the effective level
+for the top layer. The command order for an enabled display depends on the panel.
+
+| Product | Dim | Bright |
+|---|---|---|
+| 3H | `81 10`, `AF` | `81 80`, `AF` |
+| Elite | `AF`, `81 40` | `AF`, `81 FF` |
+| 4 and 4 Pro | `AF`, `81 10` | `AF`, `81 80` |
+| Smartmi | `AF`, `81 50`, `A4` | `AF`, `81 FF`, `A4` |
+
+[Screen](../mcu/crates/panel-service/src/screen.rs) hashes the rendered bytes
+with 32-bit FNV-1a. A changed visible frame is sent in full. An unchanged frame
+can still need a contrast change. Switching off invalidates the hash, so waking
+sends fresh pixels before the brightness commands. On a transfer error the
+service schedules reinitialization after 1 s. Input and pairing expiry continue
+during the pause. A disconnected panel can stay dark without reporting any error
+on this transmit-only bus.
+
+[Panel tests](../mcu/crates/panel-service/tests) cover command order, frame
+contents and recovery. The [3H display suite](../sim/renode/tests/display.robot)
+and [other product simulations](../sim/renode/tests/products.robot) exercise
+the board paths. Wire timing and optical appearance need physical measurements.

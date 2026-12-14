@@ -3,7 +3,7 @@
 //! no longer gates the writes). The backup messages serve the image loaded at start, which
 //! stays as it was read.
 //!
-//! The written fields are v17's own (`docs/rust-rewrite/MIIO_PARITY.md`): each [`Cell`] keeps
+//! The written fields are v17's own (`docs/MIIO_PARITY.md`): each [`Cell`] keeps
 //! the stored word and the word the firmware wants there, and the writer brings the device to
 //! the wanted words, one page write per word, each read back. Only into a recognised image.
 use core::sync::atomic::{AtomicU8, Ordering};

@@ -21,7 +21,7 @@ sim/**/report.html
 sim/**/robot_output.xml
 sim/**/*.log
 
-# Private evidence bundle (WP-0.1): never commit, never publish
+# Private evidence bundle: never commit, never publish
 .evidence/
 # Private derived analysis artefacts (listings, traces): never commit, never publish
 .evidence-derived/
