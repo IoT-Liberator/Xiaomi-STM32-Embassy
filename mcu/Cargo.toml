@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "apps/app-purifier",
     "apps/app-3h",
     "apps/boot-3h",
     "boards/board-3h",
