@@ -2,8 +2,8 @@
 
 Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 [Renode guide](../sim/renode/README.md) for commands, suites and reports.
-Renode runs locally on the integration branch. [CI coverage](CI.md) lists
-the automated checks.
+[CI coverage](CI.md) explains when GitHub runs the 3H suites and how to
+run the other four boards locally.
 
 ## Choose a test
 

@@ -12,12 +12,12 @@ supports manual dispatch. For developer commands and dependencies, see
 
 ## Renode coverage
 
-The [Renode branch filter](../.github/workflows/renode.yml) excludes PRs
-targeting the purifier integration branch. Run Renode locally for that branch. On other PRs,
-the workflow considers non-Markdown changes under `mcu/` and `sim/`
-and changes to the Renode workflow itself. Manual dispatch and the
-`final-validation` label on an eligible PR select both the regular suite
-and four mutation shards. Each job has a six-hour limit.
+The [Renode workflow](../.github/workflows/renode.yml) runs the regular
+suite on every push to `main`. On pull requests to any branch, it checks
+the full PR diff for changes to non-Markdown files under `mcu/` or `sim/`
+or to the workflow itself. Manual dispatch and adding the `final-validation`
+label to a PR run the regular suite and four mutation shards. Each job
+has a six-hour limit.
 
 The default CI invocation of `cargo xtask sim` selects 3H. The four
 other products have host coverage in the Rust workflow. Their [board

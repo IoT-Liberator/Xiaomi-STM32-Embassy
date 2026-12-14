@@ -1,8 +1,6 @@
 name: Renode simulation
 on:
   pull_request:
-    # Run the multi-board refactor simulations locally during integration.
-    branches-ignore: [integration/purifier-p0-p7]
     types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
