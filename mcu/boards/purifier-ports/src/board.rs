@@ -280,6 +280,16 @@ pub fn init() -> Ports {
     let oled = Oled {
         cs: Output::new(p.PB12, Level::High, Speed::Low),
         dc: Output::new(dc, Level::Low, Speed::Low),
+        #[cfg(feature = "za1-dma")]
+        spi: Spi::new_txonly(
+            p.SPI2,
+            p.PB13,
+            p.PB15,
+            p.DMA1_CH5,
+            interrupts::DisplayIrq,
+            spi_config(),
+        ),
+        #[cfg(not(feature = "za1-dma"))]
         spi: Spi::new_blocking_txonly(p.SPI2, p.PB13, p.PB15, spi_config()),
     };
 

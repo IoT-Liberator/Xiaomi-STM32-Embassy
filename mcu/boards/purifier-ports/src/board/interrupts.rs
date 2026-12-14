@@ -21,6 +21,12 @@ embassy_stm32::bind_interrupts!(pub(super) struct UartIrqs {
     UART4 => usart::BufferedInterruptHandler<peripherals::UART4>;
 });
 
+// USART1 uses its RX interrupt for gestures. It never claims this channel.
+#[cfg(feature = "za1-dma")]
+embassy_stm32::bind_interrupts!(pub(super) struct DisplayIrq {
+    DMA1_CHANNEL5 => embassy_stm32::dma::InterruptHandler<peripherals::DMA1_CH5>;
+});
+
 fn handle(group: u32) {
     let owned = LINES.fg | LINES.door | LINES.lid | LINES.key;
     let pending = pac::EXTI.pr(0).read().0 & owned & group;

@@ -92,29 +92,48 @@ pub(super) fn retime() {
     }
 }
 
-/// SPI2 with explicit D/C and active-low chip select. No DMA channel is
-/// reserved by this emulator transport. RX interrupts remain enabled.
+#[cfg(feature = "za1-dma")]
+type SpiMode = hal::mode::Async;
+#[cfg(not(feature = "za1-dma"))]
+type SpiMode = Blocking;
+
+/// SPI2 with explicit D/C and active-low chip select. Smartmi can use
+/// DMA1 channel 5 with `za1-dma`. Other targets use polled transfers.
 pub struct Oled {
-    pub(super) spi: spi::Spi<'static, Blocking, spi::mode::Master>,
+    pub(super) spi: spi::Spi<'static, SpiMode, spi::mode::Master>,
     pub(super) cs: Output<'static>,
     pub(super) dc: Output<'static>,
 }
+struct Selected<'a>(&'a mut Output<'static>);
+impl Drop for Selected<'_> {
+    fn drop(&mut self) {
+        self.0.set_high();
+    }
+}
+
 impl Oled {
-    fn transfer(&mut self, level: Level, bytes: &[u8]) -> Result<(), spi::Error> {
+    async fn transfer(&mut self, level: Level, bytes: &[u8]) -> Result<(), spi::Error> {
         self.dc.set_level(level);
         self.cs.set_low();
-        let result = self.spi.blocking_write(bytes);
-        self.cs.set_high();
-        result
+        // Release CS even if the caller cancels an outstanding DMA transfer.
+        let _selected = Selected(&mut self.cs);
+        #[cfg(feature = "za1-dma")]
+        {
+            self.spi.write(bytes).await
+        }
+        #[cfg(not(feature = "za1-dma"))]
+        {
+            self.spi.blocking_write(bytes)
+        }
     }
 }
 impl Interface for Oled {
     type Error = spi::Error;
     async fn command(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
-        self.transfer(Level::Low, bytes)
+        self.transfer(Level::Low, bytes).await
     }
     async fn data(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
-        self.transfer(Level::High, bytes)
+        self.transfer(Level::High, bytes).await
     }
     async fn delay_ms(&mut self, ms: u32) {
         embassy_time::Timer::after_millis(u64::from(ms)).await;
