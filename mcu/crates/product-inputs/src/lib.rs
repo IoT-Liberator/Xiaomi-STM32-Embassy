@@ -3,8 +3,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod gas;
 mod particles;
 pub use drv_sensirion::{FrameError, Reading};
+pub use gas::{Gas, GasSample};
 pub use particles::{Particles, Sample, stock_h42};
 
 /// Board family selected by the application.
