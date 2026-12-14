@@ -93,6 +93,7 @@ the image.
 
 ## Documentation
 
+- [Release notes](CHANGELOG.md) list the supported targets, version fields and hardware limits.
 - [Documentation index](docs/README.md) groups the hardware, driver, control,
   protocol and test references by task and model.
 - [Motor supervision](docs/SUPERVISOR.md) explains how door contacts, speed

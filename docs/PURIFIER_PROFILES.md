@@ -79,8 +79,9 @@ combination of board, firmware and bootloader works.
 Elite, 4, 4 Pro and Smartmi have [register-level tests](../mcu/boards/purifier-ports/PORTS.md)
 and [Renode tests](../sim/renode/tests/products.robot). The latter boot both
 an ELF and the payload from a [verified transfer](IMAGE_FORMAT.md).
-The [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
-expects the 3H identity. The other targets use a simulated MIIO host.
+These four suites use a scripted MIIO host. The [paired update tests](END_TO_END_SIMULATION.md)
+with the [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
+exercise the 3H bootloader path.
 
 For current build sizes use `cargo xtask size --board <selector>` from
 `mcu/`. See [local validation](LOCAL_VALIDATION.md) for the commands
