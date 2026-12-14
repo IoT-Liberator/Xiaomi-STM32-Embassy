@@ -11,7 +11,8 @@ use embassy_stm32::{
     mode::{Async, Blocking},
 };
 use embassy_time::{Duration, Timer};
-use purifier_core::button::{Button, Press};
+use panel_service::KeyInput;
+use purifier_core::button::Press;
 
 /// Back-off after a bus error, in milliseconds.
 const ERROR_BACKOFF_MS: u64 = 1_000;
@@ -32,14 +33,11 @@ pub async fn touch_task(
     mut i2c: I2c<'static, Blocking, Master>,
     mut irq: ExtiInput<'static, Async>,
 ) {
-    let mut key = Button::new(board_3h::TOUCH);
+    let mut key = KeyInput::new(ui_3h::input::Key::Touch, board_3h::TOUCH);
     let mut errors = 0u32;
     // The first sample only sets the starting state, so a key held at start is not a press.
     let start = read_touched(&mut i2c).unwrap_or(false);
-    let _ = key.sample(
-        purifier_core::Instant::from_millis(embassy_time::Instant::now().as_millis()),
-        start,
-    );
+    let _ = key.sample(embassy_time::Instant::now().as_millis(), start);
     let mut held = start;
     loop {
         if held {
@@ -65,12 +63,9 @@ pub async fn touch_task(
             }
         };
         held = touched;
-        let before = key.level();
-        let press = key.sample(purifier_core::Instant::from_millis(now_ms), touched);
-        if let (Some(was), Some(now)) = (before, key.level())
-            && was != now
-        {
-            crate::oled::key(ui_3h::input::Key::Touch, now, now_ms);
+        let (edge, press) = key.sample(now_ms, touched);
+        if let Some(edge) = edge {
+            crate::oled::key(edge);
         }
         if let Some(press) = press {
             match press {

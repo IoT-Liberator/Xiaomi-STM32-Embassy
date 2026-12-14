@@ -1,0 +1,170 @@
+//! Product-selected identity, report order and property semantics. The parser and
+//! service 91 never need to infer a product from the incoming property numbers.
+use super::{Spell, View, code};
+
+/// Wire addresses. Properties, actions and events have separate namespaces.
+pub type Address = (u16, u16);
+
+/// Boot announcement sequence. A missing version skips only the version line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Startup {
+    /// Model, BLE product ID, MCU version.
+    Legacy(u16),
+    /// Optional preamble, model, MCU version, optional BLE product ID.
+    VersionFirst {
+        /// Emit the echo control line before the model.
+        echo_off: bool,
+        /// Some modules have no BLE announcement.
+        ble: Option<u16>,
+    },
+}
+
+/// Common logical fields. Unimplemented addresses have no binding.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(missing_docs)]
+pub enum Field {
+    Power,
+    Fault,
+    Mode,
+    Preset,
+    Favorite,
+    Pm25,
+    Humidity,
+    Temperature,
+    FilterLife,
+    FilterHours,
+    Buzzer,
+    ChildLock,
+    Brightness,
+    MotorRpm,
+    TargetRpm,
+    Door,
+}
+
+/// Product-specific properties in report order. A field may have multiple addresses.
+pub type Bindings = &'static [(Address, Field)];
+
+/// The stock 3H has extra EEPROM-backed values and its own read/write conventions.
+#[derive(Clone, Copy)]
+pub enum Properties {
+    /// Legacy 3H compatibility.
+    V17,
+    /// Product bindings, followed by any product-specific additions.
+    Mapped(Bindings, Bindings),
+}
+
+/// A static MIIO description supplied by the application.
+pub struct Profile {
+    /// Argument of the model announcement.
+    pub model: &'static str,
+    /// Identity lines.
+    pub startup: Startup,
+    /// Report order and get/set bindings.
+    pub properties: Properties,
+    /// Addresses available to GET or SET but excluded from notifications.
+    pub quiet: Bindings,
+    /// Maximum valid tachometer reading on the stock wire.
+    pub rpm_limit: u16,
+    /// Wire brightness decreases as light output increases.
+    pub inverted_brightness: bool,
+    /// Maximum reported PM2.5.
+    pub pm_limit: u16,
+    /// Maximum used filter hours.
+    pub hours_limit: u16,
+    /// Door open event where supported.
+    pub door: Option<Address>,
+    /// Filter exhausted event.
+    pub spent: Address,
+    /// Child lock notification.
+    pub locked: Address,
+    /// Stalled motor event.
+    pub stalled: Option<Address>,
+    /// Toggle power, mode and fan level actions.
+    pub actions: [Option<Address>; 3],
+}
+impl Profile {
+    /// Resolve aliases for both reads and writes.
+    #[must_use]
+    pub fn field(&self, id: Address) -> Option<Field> {
+        match self.properties {
+            Properties::V17 => None,
+            Properties::Mapped(base, extra) => base
+                .iter()
+                .chain(extra)
+                .chain(self.quiet)
+                .find(|(key, _)| *key == id)
+                .map(|(_, f)| *f),
+        }
+    }
+
+    /// The same mapping converts brightness in either direction.
+    #[must_use]
+    pub const fn brightness(&self, level: u8) -> u8 {
+        if self.inverted_brightness {
+            2u8.saturating_sub(level)
+        } else {
+            level
+        }
+    }
+    pub(super) fn read(&self, id: Address, v: &View) -> Result<Spell, i32> {
+        let field = self.field(id).ok_or(code::NOT_FOUND)?;
+        self.value(field, v).ok_or(code::FAILED)
+    }
+
+    pub(super) fn value(&self, field: Field, v: &View) -> Option<Spell> {
+        use Field::{
+            Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife,
+            Humidity, Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
+        };
+        match field {
+            Power => Some(Spell::Bool(v.power)),
+            Fault => Some(Spell::Num(v.fault.into())),
+            Mode => Some(Spell::Num(v.mode.into())),
+            Preset => Some(Spell::Num(v.preset.into())),
+            Favorite => Some(Spell::Num(v.favorite.into())),
+            Pm25 => v.pm25.map(|pm| Spell::Num(pm.min(self.pm_limit))),
+            Humidity => v
+                .humidity
+                .filter(|&h| h <= 100)
+                .map(|h| Spell::Num(h.into())),
+            Temperature => v
+                .temp_deci
+                .filter(|t| (-300..=1000).contains(t))
+                .map(Spell::Deci),
+            FilterLife => v
+                .filter_life
+                .filter(|&n| n <= 100)
+                .map(|n| Spell::Num(n.into())),
+            FilterHours => v
+                .filter_hours
+                .filter(|&h| h <= self.hours_limit)
+                .map(Spell::Num),
+            Buzzer => Some(Spell::Bool(v.buzzer)),
+            ChildLock => Some(Spell::Bool(v.child_lock)),
+            Brightness => Some(Spell::Num(v.brightness.into())),
+            MotorRpm => v
+                .motor_rpm
+                .filter(|&rpm| rpm <= self.rpm_limit)
+                .map(Spell::Num),
+            TargetRpm => v.motor_set_rpm.filter(|&rpm| rpm <= 2000).map(Spell::Num),
+            Door => Some(Spell::Bool(v.door_open)),
+        }
+    }
+}
+
+/// Compatibility profile used by the original constructors.
+pub static MB3: Profile = Profile {
+    model: "zhimi.airpurifier.mb3",
+    startup: Startup::Legacy(super::BLE_PRODUCT),
+    properties: Properties::V17,
+    quiet: &[],
+    rpm_limit: 3000,
+    inverted_brightness: true,
+    pm_limit: 600,
+    hours_limit: 10000,
+    door: Some((9, 2)),
+    spent: (9, 1),
+    locked: (8, 1),
+    stalled: None,
+    actions: [Some((8, 1)), Some((8, 2)), None],
+};

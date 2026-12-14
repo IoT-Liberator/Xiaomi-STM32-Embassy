@@ -65,11 +65,11 @@ class MiioHost:
         self._clear()
         self.path = path
         open(path, "wb").close()
-        self._exec(f"sysbus.usart1 CreateFileBackend @{path} true")
+        BuiltIn().run_keyword("Execute File Command", "sysbus.usart1 CreateFileBackend", path, "true")
 
     def host_stop(self):
         if self.path:
-            self._exec(f"sysbus.usart1 CloseFileBackend @{self.path}")
+            BuiltIn().run_keyword("Execute File Command", "sysbus.usart1 CloseFileBackend", self.path)
             self.path = None
 
     def host_started(self):

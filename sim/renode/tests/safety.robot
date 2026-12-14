@@ -72,7 +72,7 @@ S2 Stall Stops, Retries Are Bounded, Then Latches
     [Tags]    S2
     ${id}=    Evaluate    uuid.uuid4().hex    modules=uuid
     ${log}=    Join Path    ${TEMPDIR}    safety-${id}.log
-    Execute Command    sysbus.usart2 CreateFileBackend @${log} true
+    Execute File Command    sysbus.usart2 CreateFileBackend    ${log}    true
     Execute Command    sysbus.fan Stalled true
     FOR    ${attempt}    IN RANGE    3
         Assert First Stall Stops
@@ -84,7 +84,7 @@ S2 Stall Stops, Retries Are Bounded, Then Latches
     Clock Should Be    0
     ${episodes}=    Fan Value    RunEpisodes
     Should Be Equal As Integers    ${episodes}    3
-    Execute Command    sysbus.usart2 CloseFileBackend @${log}
+    Execute File Command    sysbus.usart2 CloseFileBackend    ${log}
     ${result}=    Run Process    sh    -c    "$1" -e "$2" < "$3"    sh    %{DEFMT_PRINT=defmt-print}    ${ELF}    ${log}
     Should Be Equal As Integers    ${result.rc}    0
     Should Contain    ${result.stdout}    stall=2
@@ -171,12 +171,12 @@ S7 Unknown Parameters Never Run
     [Tags]    S7    variant-params-unknown
     ${id}=    Evaluate    uuid.uuid4().hex    modules=uuid
     ${log}=    Join Path    ${TEMPDIR}    unknown-params-${id}.log
-    Execute Command    sysbus.usart2 CreateFileBackend @${log} true
+    Execute File Command    sysbus.usart2 CreateFileBackend    ${log}    true
     Run Ms    10000
     ${episodes}=    Fan Value    RunEpisodes
     Should Be Equal As Integers    ${episodes}    0
     Clock Should Be    0
-    Execute Command    sysbus.usart2 CloseFileBackend @${log}
+    Execute File Command    sysbus.usart2 CloseFileBackend    ${log}
     ${result}=    Run Process    sh    -c    "$1" -e "$2" < "$3"    sh    %{DEFMT_PRINT=defmt-print}    ${ELF}    ${log}
     Should Be Equal As Integers    ${result.rc}    0
     Should Match Regexp    ${result.stdout}    motor: hz=0 inhibit=8 stall=0

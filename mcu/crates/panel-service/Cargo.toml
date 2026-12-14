@@ -1,0 +1,25 @@
+[package]
+name = "panel-service"
+description = "Board-independent panel refresh and input services"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+embassy = ["dep:embassy-futures", "dep:embassy-time"]
+
+[dependencies]
+embassy-futures = { workspace = true, optional = true }
+embassy-sync.workspace = true
+embassy-time = { workspace = true, optional = true }
+display-core.workspace = true
+purifier-core.workspace = true
+purifier-ui.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true
+
+[lints]
+workspace = true

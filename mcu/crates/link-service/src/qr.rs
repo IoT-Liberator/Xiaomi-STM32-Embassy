@@ -96,7 +96,7 @@ pub fn parse(value: &[u8]) -> Result<QrRequest, i32> {
         return Err(code::BAD_VALUE);
     }
     let text = core::str::from_utf8(payload).map_err(|_| code::BAD_VALUE)?;
-    if payload.len() > PAYLOAD_MAX || ui_3h::qr::Qr::encode(text).is_err() {
+    if payload.len() > PAYLOAD_MAX || pairing_qr::Qr::encode(text).is_err() {
         return Err(code::BAD_VALUE);
     }
     let mut show = QrShow {

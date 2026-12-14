@@ -7,7 +7,8 @@
 //! carries a Matter mark and the time left. A fault or an open door clears the pairing QR for good (it comes
 //! back only with a new request) and any feedback that does not belong on those screens.
 
-use drv_ssd1327::{Brightness, Framebuffer};
+use crate::Profile;
+use display_core::{Brightness, Framebuffer};
 
 use crate::fmt::Buf;
 use crate::gfx;
@@ -313,6 +314,7 @@ struct Pairing {
 
 /// The screen state.
 pub struct Ui {
+    profile: Profile,
     overlay: Option<(Overlay, u64)>,
     pairing: Option<Pairing>,
     window_until: Option<u64>,
@@ -342,7 +344,20 @@ impl Ui {
     /// Nothing shown yet.
     #[must_use]
     pub const fn new() -> Self {
+        Self::with_profile(Profile::THREE_H)
+    }
+
+    /// The same capabilities drive the mode preview and its screen.
+    #[must_use]
+    pub const fn profile(&self) -> Profile {
+        self.profile
+    }
+
+    /// Start with a product's supported modes, values and gesture hints.
+    #[must_use]
+    pub const fn with_profile(profile: Profile) -> Self {
         Self {
+            profile,
             overlay: None,
             pairing: None,
             window_until: None,
@@ -543,14 +558,15 @@ impl Ui {
         }
     }
 
-    /// Draw the top layer into `fb` and decide the panel brightness.
-    pub fn render(&mut self, now: u64, st: &Status, fb: &mut Framebuffer) -> Frame {
+    /// Keep timeouts and fault transitions current even without a working display.
+    pub fn maintain(&mut self, now: u64, status: Option<&Status>) {
         if self.pairing.as_ref().is_some_and(|p| now >= p.until_ms) {
             self.wipe_pairing();
         }
         if self.window_left(now).is_none() {
             self.window_until = None;
         }
+        let Some(st) = status else { return };
         let blocked = st.fault.is_some() || st.door_open;
         if blocked && !self.blocked {
             // The code goes for good; the mark of a window without a code comes back with the
@@ -561,13 +577,18 @@ impl Ui {
             }
         }
         self.blocked = blocked;
+    }
+
+    /// Draw the top layer into `fb` and decide the panel brightness.
+    pub fn render(&mut self, now: u64, st: &Status, fb: &mut Framebuffer) -> Frame {
+        self.maintain(now, Some(st));
         let band = self.update_band(st.pm25);
         let updating = st.update.is_some() || st.net == NetUi::Updating;
         let layer = if updating {
             screens::update(fb, st.update.flatten());
             Layer::Update
         } else if let Some(o) = self.overlay(now) {
-            draw_overlay(fb, o);
+            draw_overlay(fb, o, self.profile);
             Layer::Overlay
         } else if let Some(code) = st.fault {
             let line = Buf::<12>::format(format_args!("Fault {code}"));
@@ -576,7 +597,7 @@ impl Ui {
                 Some(Icon::Warning),
                 "Fan stopped",
                 line.as_str(),
-                ["Close door, hold touch 3 s", "to restart the fan"],
+                self.profile.hints.fault,
             );
             Layer::Fault
         } else if st.door_open {
@@ -585,7 +606,7 @@ impl Ui {
                 Some(Icon::Door),
                 "Filter door open",
                 "Close it to resume",
-                ["Hold rear button 5 s", "to reset filter life"],
+                self.profile.hints.door,
             );
             Layer::Door
         } else if let Some(p) = self.pairing.as_ref() {
@@ -600,7 +621,7 @@ impl Ui {
             screens::boot(fb);
             Layer::Boot
         } else {
-            screens::main_screen(
+            screens::main_screen_for(
                 fb,
                 &MainView {
                     pm25: st.pm25,
@@ -613,6 +634,7 @@ impl Ui {
                     rh: st.rh,
                     window: self.window_left(now),
                 },
+                self.profile,
             );
             Layer::Main
         };
@@ -659,15 +681,15 @@ pub fn net_icon(net: NetUi, now: u64) -> NetIcon {
         NetUi::Unknown | NetUi::Unprovisioned | NetUi::Updating => NetIcon::Hidden,
         NetUi::Commissioning if (now / 500) % 2 == 1 => NetIcon::Hidden,
         NetUi::Connecting if (now / 2_000) % 2 == 1 => NetIcon::Hidden,
-        NetUi::Commissioning | NetUi::Online => NetIcon::Shown(drv_ssd1327::WHITE),
+        NetUi::Commissioning | NetUi::Online => NetIcon::Shown(display_core::WHITE),
         NetUi::Connecting => NetIcon::Shown(screens::NET_CONNECTING),
         NetUi::Local => NetIcon::Shown(screens::NET_LOCAL),
     }
 }
 
-fn draw_overlay(fb: &mut Framebuffer, o: Overlay) {
+fn draw_overlay(fb: &mut Framebuffer, o: Overlay, profile: Profile) {
     match o {
-        Overlay::ModeList(m) => screens::mode_list(fb, m),
+        Overlay::ModeList(m) => screens::mode_list_for(fb, m, profile),
         Overlay::Brightness(b) => screens::brightness(fb, b),
         Overlay::Hold {
             action,

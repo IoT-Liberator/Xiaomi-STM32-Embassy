@@ -11,7 +11,7 @@ Set `XTASK_LOCKED=1` or pass `--locked` to require the existing Cargo lockfile f
 | 3–5 | 0x0800_C000 | 208 KiB | Primary slot: 512-byte stock header and app at 0x0800_C200 |
 | 6–7 | 0x0804_0000 | 256 KiB | Stock-format staging slot |
 
-RAM starts at 0x2000_0000 and is 256 KiB. The application release budget is 196 KiB, which leaves 11.5 KiB of the 207.5 KiB primary slot free.
+RAM starts at 0x2000_0000 and is 256 KiB. The application release budget is 200 KiB, which leaves 7.5 KiB of the 207.5 KiB primary slot free.
 
 | Feature | Crate | Meaning |
 |---|---|---|
@@ -34,13 +34,25 @@ Run from `mcu/`:
 
 TIM2 is the Embassy time driver; TIM5 CH2 supplies the fan clock. See `../sim/renode/README.md` for prerequisites.
 
+## Selecting a board
+
+See [product profiles and shared drivers](../docs/rust-rewrite/PURIFIER_PROFILES.md) for the application boundaries and measured 3H builds.
+
+`cargo xtask build --release` still builds the 3H. The explicit board name is `--board mb3`.
+Use `cargo xtask check-board --board meb1` for a type-only Elite check, or substitute
+`mb3`, `mb5`, `vb4` or `za1`. Build each in its own Cargo invocation. The GD32 probes use
+STM32F103 peripheral descriptions on the M4F target. They select TIM5 for Embassy time.
+They do not initialize clocks or pins, link a firmware binary or qualify the hardware.
+Only mb3 currently has an application, a linker layout, a packer and Renode suites.
+The workspace has no default hardware runner.
+
 ## Link to the ESP32
 
 Stock MIIO on USART1, plus service 91 for a host that probes it: [MIIO_EXTENSIONS.md](../docs/MIIO_EXTENSIONS.md),
 [LINK_SERVICE.md](../docs/rust-rewrite/LINK_SERVICE.md). The simulation-only `sim-curve-forced` feature turns the
 curve on with a synthetic EEPROM for host end-to-end tests.
 
-Never flash from automation. The probe-rs runner writes only the primary slot region; an image without the stock 512-byte header will not boot. The experimental `boot-3h` target remains a placeholder. Never package or flash it.
+Never flash from automation. The optional 3H runner configuration in `boards/board-3h/runner.toml` writes only the primary slot region; an image without the stock 512-byte header will not boot. The experimental `boot-3h` target remains a placeholder. Never package or flash it.
 
 ## eeprom-3h
 

@@ -1,8 +1,27 @@
 use anyhow::{Context, Result, bail};
 use object::{Object, ObjectSection, ObjectSymbol};
 
+// These are target data. Do not reuse the 3H handler list for another product
+// merely because it has the same number of external interrupts.
+#[derive(Clone, Copy)]
+pub(crate) struct VectorLayout {
+    pub(crate) external: usize,
+    pub(crate) reserved: &'static [u16],
+    pub(crate) bound: &'static [(u16, &'static str)],
+}
+
+impl VectorLayout {
+    pub(crate) const fn words(self) -> usize {
+        16 + self.external
+    }
+}
+
 // stm32-metapac 21.0.0 chips/stm32f412re/pac.rs defines 97 external vectors.
-const VECTOR_WORDS: usize = 16 + 97;
+pub(crate) const MB3: VectorLayout = VectorLayout {
+    external: 97,
+    reserved: RESERVED_IRQS,
+    bound: BOUND_IRQS,
+};
 const RESERVED_IRQS: &[u16] = &[
     48, 52, 53, 74, 75, 76, 77, 78, 79, 82, 83, 86, 87, 88, 89, 90, 91, 93, 94,
 ];
@@ -33,13 +52,13 @@ struct VectorCounts {
 }
 
 fn check_vectors(
+    layout: VectorLayout,
     vectors: &[u32],
     reset: u64,
     default: u64,
     hard: u64,
     bound: &[(u16, &str, Option<u64>)],
-    default_runtime: Option<u64>,
-    hard_runtime: Option<u64>,
+    [default_runtime, hard_runtime]: [Option<u64>; 2],
 ) -> Result<VectorCounts> {
     let address = |n: u64| n & !1;
     if reset == 0 || default == 0 || hard == 0 {
@@ -50,9 +69,18 @@ fn check_vectors(
     {
         bail!("fault handler aliases a cortex-m-rt default");
     }
-    if vectors.len() != VECTOR_WORDS {
+    if !layout
+        .bound
+        .iter()
+        .copied()
+        .eq(bound.iter().map(|(irq, name, _)| (*irq, *name)))
+    {
+        bail!("resolved handler list differs from target allowlist");
+    }
+    let words = layout.words();
+    if vectors.len() != words {
         bail!(
-            "vector table must contain {VECTOR_WORDS} words, got {}",
+            "vector table must contain {words} words, got {}",
             vectors.len()
         );
     }
@@ -90,7 +118,7 @@ fn check_vectors(
         zero: 0,
     };
     for (irq, &value) in vectors[16..].iter().enumerate() {
-        if RESERVED_IRQS.contains(&(irq as u16)) {
+        if layout.reserved.contains(&(irq as u16)) {
             if value != 0 {
                 bail!("reserved IRQ {irq} must be zero");
             }
@@ -175,6 +203,10 @@ fn check_hardfault_entry(
 }
 
 pub fn check(bytes: &[u8]) -> Result<()> {
+    check_layout(bytes, MB3)
+}
+
+pub(crate) fn check_layout(bytes: &[u8], layout: VectorLayout) -> Result<()> {
     let elf = object::File::parse(bytes).context("parse app ELF")?;
     let symbol = |name: &str| {
         elf.symbols()
@@ -218,18 +250,22 @@ pub fn check(bytes: &[u8]) -> Result<()> {
         .iter()
         .map(|b| u32::from_le_bytes(*b))
         .collect();
-    let bound: Vec<_> = BOUND_IRQS
+    let bound: Vec<_> = layout
+        .bound
         .iter()
         .map(|&(irq, name)| (irq, name, symbol(name).map(|s| s.address())))
         .collect();
     let counts = check_vectors(
+        layout,
         &vectors,
         reset,
         default,
         hard_addr,
         &bound,
-        symbol("DefaultHandler_").map(|s| s.address()),
-        symbol("HardFault_").map(|s| s.address()),
+        [
+            symbol("DefaultHandler_").map(|s| s.address()),
+            symbol("HardFault_").map(|s| s.address()),
+        ],
     )?;
     println!(
         "external vectors: {} default, {} bound, {} zero",
@@ -248,8 +284,8 @@ mod tests {
     const HALT: u64 = 0x0801_5400;
 
     type TestBound = Vec<(u16, &'static str, Option<u64>)>;
-    fn test_vectors() -> (Vec<u32>, TestBound) {
-        let mut v = vec![0; VECTOR_WORDS];
+    fn test_vectors(layout: VectorLayout) -> (Vec<u32>, TestBound) {
+        let mut v = vec![0; layout.words()];
         for i in [2, 4, 5, 6, 11, 12, 14, 15] {
             v[i] = DEFAULT as u32 | 1;
         }
@@ -258,10 +294,11 @@ mod tests {
         for value in &mut v[16..] {
             *value = DEFAULT as u32 | 1;
         }
-        for &irq in RESERVED_IRQS {
+        for &irq in layout.reserved {
             v[16 + usize::from(irq)] = 0;
         }
-        let bound: Vec<_> = BOUND_IRQS
+        let bound: Vec<_> = layout
+            .bound
             .iter()
             .enumerate()
             .map(|(i, &(irq, name))| {
@@ -273,11 +310,11 @@ mod tests {
         (v, bound)
     }
     fn verify(v: &[u32], b: &[(u16, &str, Option<u64>)]) -> Result<VectorCounts> {
-        check_vectors(v, RESET, DEFAULT, HARD, b, Some(0x500), Some(0x600))
+        check_vectors(MB3, v, RESET, DEFAULT, HARD, b, [Some(0x500), Some(0x600)])
     }
     #[test]
     fn validates_core_and_external_allowlist() {
-        let (v, b) = test_vectors();
+        let (v, b) = test_vectors(MB3);
         assert_eq!(
             verify(&v, &b).unwrap(),
             VectorCounts {
@@ -319,8 +356,33 @@ mod tests {
         let mut missing = b.clone();
         missing[0].2 = None;
         assert!(verify(&v, &missing).is_err());
-        assert!(check_vectors(&v, RESET, DEFAULT, HARD, &b, Some(DEFAULT), None).is_err());
-        assert!(check_vectors(&v, RESET, DEFAULT, HARD, &b, None, Some(HARD)).is_err());
+        assert!(check_vectors(MB3, &v, RESET, DEFAULT, HARD, &b, [Some(DEFAULT), None]).is_err());
+        assert!(check_vectors(MB3, &v, RESET, DEFAULT, HARD, &b, [None, Some(HARD)]).is_err());
+    }
+
+    #[test]
+    fn short_table_is_valid_only_with_its_own_layout() {
+        // Synthetic fixture, not a binding for a new hardware port.
+        const SHORT: VectorLayout = VectorLayout {
+            external: 60,
+            reserved: &[],
+            bound: &[(6, "EXTI0"), (23, "EXTI9_5")],
+        };
+        let (mut words, bound) = test_vectors(SHORT);
+        let validate =
+            |v: &[u32]| check_vectors(SHORT, v, RESET, DEFAULT, HARD, &bound, [None, None]);
+        assert_eq!(
+            validate(&words).unwrap(),
+            VectorCounts {
+                default: 58,
+                bound: 2,
+                zero: 0
+            }
+        );
+        assert!(verify(&words, &bound).is_err());
+        assert!(validate(&words[..75]).is_err());
+        words[16 + 52] = 0;
+        assert!(validate(&words).is_err());
     }
 
     fn stub(entry: u64) -> Vec<u8> {

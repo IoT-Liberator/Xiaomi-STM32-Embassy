@@ -247,6 +247,62 @@ impl<D: DelayNs> Clrc663<D> {
     }
 }
 
+/// Operations used by the tag protocol, independent of the front-end register layout.
+/// Access is local to the bus owner. Its futures need not implement Send.
+#[allow(async_fn_in_trait)]
+pub trait Reader<B: I2c> {
+    /// Enable the field and prepare for ISO 14443A selection.
+    async fn begin(&mut self, bus: &mut B) -> Result<(), Error<B::Error>>;
+    /// Return the reader to the idle state, including after a failed scan.
+    async fn idle(&mut self, bus: &mut B) -> Result<(), Error<B::Error>>;
+    /// Receive the reply to a frame with last_bits valid bits in its final byte (0 means 8).
+    async fn exchange(
+        &mut self,
+        bus: &mut B,
+        tx: &[u8],
+        last_bits: u8,
+        rx: &mut [u8],
+    ) -> Result<Len, Error<B::Error>>;
+    /// Retrieve the four-bit reply to a write, including controller-specific short-frame handling.
+    async fn write_reply(&mut self, bus: &mut B, tx: &[u8]) -> Result<u8, Error<B::Error>>;
+}
+
+impl<B: I2c, D: DelayNs> Reader<B> for Clrc663<D> {
+    async fn begin(&mut self, bus: &mut B) -> Result<(), Error<B::Error>> {
+        self.start(bus).await.map(|_| ())
+    }
+
+    async fn idle(&mut self, bus: &mut B) -> Result<(), Error<B::Error>> {
+        self.field(bus, false).await
+    }
+
+    async fn exchange(
+        &mut self,
+        bus: &mut B,
+        tx: &[u8],
+        last_bits: u8,
+        rx: &mut [u8],
+    ) -> Result<Len, Error<B::Error>> {
+        self.transceive(bus, tx, last_bits, rx).await
+    }
+
+    async fn write_reply(&mut self, bus: &mut B, tx: &[u8]) -> Result<u8, Error<B::Error>> {
+        let mut ans = [0u8; 1];
+        match self.transceive(bus, tx, 0, &mut ans).await {
+            Ok(1) => Ok(ans[0]),
+            // On CLRC663 a four-bit reply raises MinFrameErr but is present in the FIFO.
+            Err(Error::Rx(MIN_FRAME_ERR)) => {
+                if self.read(bus, reg::FIFO_LENGTH).await? != 1 {
+                    return Err(Error::Frame);
+                }
+                self.read(bus, reg::FIFO_DATA).await
+            }
+            Ok(_) => Err(Error::Frame),
+            Err(e) => Err(e),
+        }
+    }
+}
+
 /// A selected tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tag {
@@ -288,12 +344,12 @@ pub fn select_frame(sel: u8, part: &[u8; 5]) -> [u8; 9] {
 ///
 /// # Errors
 /// [`Error::Timeout`] when no tag answers; [`Error::Frame`] on a bad answer.
-pub async fn select<B: I2c, D: DelayNs>(
-    reader: &mut Clrc663<D>,
+pub async fn select<B: I2c, R: Reader<B>>(
+    reader: &mut R,
     bus: &mut B,
 ) -> Result<Tag, Error<B::Error>> {
     let mut atqa = [0u8; 2];
-    if reader.transceive(bus, &[0x26], 7, &mut atqa).await? != 2 {
+    if reader.exchange(bus, &[0x26], 7, &mut atqa).await? != 2 {
         return Err(Error::Frame);
     }
     let mut tag = Tag {
@@ -305,12 +361,12 @@ pub async fn select<B: I2c, D: DelayNs>(
     let mut len = 0usize;
     for sel in [0x93u8, 0x95, 0x97] {
         let mut part = [0u8; 5];
-        if reader.transceive(bus, &[sel, 0x20], 0, &mut part).await? != 5 || !bcc_ok(&part) {
+        if reader.exchange(bus, &[sel, 0x20], 0, &mut part).await? != 5 || !bcc_ok(&part) {
             return Err(Error::Frame);
         }
         let mut ans = [0u8; 3];
         if reader
-            .transceive(bus, &select_frame(sel, &part), 0, &mut ans)
+            .exchange(bus, &select_frame(sel, &part), 0, &mut ans)
             .await?
             != 3
             || crc_a(&ans[..1]) != [ans[1], ans[2]]
@@ -335,21 +391,21 @@ pub async fn select<B: I2c, D: DelayNs>(
 
 /// NTAG/Ultralight commands.
 pub mod ntag {
-    use super::{Clrc663, DelayNs, Error, I2c, MIN_FRAME_ERR, crc_a, reg};
+    use super::{Error, I2c, MIN_FRAME_ERR, Reader, crc_a};
 
     /// READ: four pages (16 bytes) from `page`.
     ///
     /// # Errors
     /// [`Error::Frame`] on a NAK (a protected page before authentication) or a bad CRC.
-    pub async fn read<B: I2c, D: DelayNs>(
-        reader: &mut Clrc663<D>,
+    pub async fn read<B: I2c, R: Reader<B>>(
+        reader: &mut R,
         bus: &mut B,
         page: u8,
     ) -> Result<[u8; 16], Error<B::Error>> {
         let crc = crc_a(&[0x30, page]);
         let mut ans = [0u8; 18];
         if reader
-            .transceive(bus, &[0x30, page, crc[0], crc[1]], 0, &mut ans)
+            .exchange(bus, &[0x30, page, crc[0], crc[1]], 0, &mut ans)
             .await
             .map_err(nak)?
             != 18
@@ -379,36 +435,17 @@ pub mod ntag {
     ///
     /// # Errors
     /// [`Error::Frame`] on a NAK or an answer that is not the 4-bit ACK.
-    pub async fn write<B: I2c, D: DelayNs>(
-        reader: &mut Clrc663<D>,
+    pub async fn write<B: I2c, R: Reader<B>>(
+        reader: &mut R,
         bus: &mut B,
         page: u8,
         data: [u8; 4],
     ) -> Result<(), Error<B::Error>> {
         let [d0, d1, d2, d3] = data;
         let crc = crc_a(&[0xA2, page, d0, d1, d2, d3]);
-        let mut ans = [0u8; 1];
-        let answer = reader
-            .transceive(
-                bus,
-                &[0xA2, page, d0, d1, d2, d3, crc[0], crc[1]],
-                0,
-                &mut ans,
-            )
-            .await;
-        let nibble = match answer {
-            Ok(1) => ans[0],
-            // A 4-bit answer is shorter than the chip's minimum frame: it reports MinFrameErr
-            // and leaves the bits in the FIFO (v17 reads them the same way, `0x0801B7C0`).
-            Err(Error::Rx(MIN_FRAME_ERR)) => {
-                if reader.read(bus, reg::FIFO_LENGTH).await? != 1 {
-                    return Err(Error::Frame);
-                }
-                reader.read(bus, reg::FIFO_DATA).await?
-            }
-            Ok(_) => return Err(Error::Frame),
-            Err(e) => return Err(e),
-        };
+        let nibble = reader
+            .write_reply(bus, &[0xA2, page, d0, d1, d2, d3, crc[0], crc[1]])
+            .await?;
         if nibble & 0x0F == ACK {
             Ok(())
         } else {
@@ -420,8 +457,8 @@ pub mod ntag {
     ///
     /// # Errors
     /// [`Error::Frame`] on a NAK (wrong password) or a bad CRC.
-    pub async fn pwd_auth<B: I2c, D: DelayNs>(
-        reader: &mut Clrc663<D>,
+    pub async fn pwd_auth<B: I2c, R: Reader<B>>(
+        reader: &mut R,
         bus: &mut B,
         pwd: [u8; 4],
     ) -> Result<[u8; 2], Error<B::Error>> {
@@ -431,7 +468,7 @@ pub mod ntag {
         frame[6] = crc[1];
         let mut ans = [0u8; 4];
         if reader
-            .transceive(bus, &frame, 0, &mut ans)
+            .exchange(bus, &frame, 0, &mut ans)
             .await
             .map_err(nak)?
             != 4

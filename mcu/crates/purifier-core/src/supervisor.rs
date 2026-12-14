@@ -29,11 +29,11 @@ impl Instant {
 }
 /// Abstract board action.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Drive {
+pub enum Drive<S = NonZeroU16> {
     /// Abstract safe stop: no clock, with board-defined stop action (R1–R3, R6, R12).
     Stop,
-    /// Clock command in Hz.
-    Run(NonZeroU16),
+    /// Positive command in the controller’s native unit. Legacy callers use whole Hz.
+    Run(S),
 }
 /// Door observation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -227,9 +227,9 @@ pub struct Inputs {
 }
 /// Supervisor decision.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Output {
+pub struct Output<S = NonZeroU16> {
     /// Board command.
-    pub drive: Drive,
+    pub drive: Drive<S>,
     /// Active inhibits.
     pub inhibit: Inhibit,
     /// Stall status.

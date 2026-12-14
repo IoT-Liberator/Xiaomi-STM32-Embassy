@@ -9,6 +9,6 @@ publish.workspace = true
 board-3h.workspace = true
 cortex-m.workspace = true
 cortex-m-rt.workspace = true
-stm32-metapac.workspace = true
+stm32-metapac = { workspace = true, features = ["stm32f412re"] }
 [lints]
 workspace = true

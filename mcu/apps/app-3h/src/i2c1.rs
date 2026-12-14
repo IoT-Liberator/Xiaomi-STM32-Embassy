@@ -7,44 +7,7 @@ use embassy_stm32::{
     mode::Blocking,
 };
 
-/// Each call blocks thread mode for at most the bus timeout and then yields, so the two
-/// transfers of one fetch never hold the other thread-mode tasks for more than one timeout at
-/// a time. The supervisor runs on the interrupt executor and is not affected. Replace this
-/// with the DMA driver on hardware.
-struct BlockingBus<B>(B);
-impl<B: embedded_hal::i2c::I2c> embedded_hal_async::i2c::ErrorType for BlockingBus<B> {
-    type Error = B::Error;
-}
-impl<B: embedded_hal::i2c::I2c> embedded_hal_async::i2c::I2c for BlockingBus<B> {
-    async fn transaction(
-        &mut self,
-        address: u8,
-        operations: &mut [embedded_hal::i2c::Operation<'_>],
-    ) -> Result<(), Self::Error> {
-        let result = self.0.transaction(address, operations);
-        embassy_futures::yield_now().await;
-        result
-    }
-}
-
-/// The EEPROM's handle on the shared bus: each transaction (address bytes and read in one)
-/// takes the bus for itself, so the T/RH steps come in between the chunks of a read-out.
-struct Shared<'a, B>(
-    &'a embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::NoopRawMutex, B>,
-);
-impl<B: embedded_hal_async::i2c::I2c> embedded_hal_async::i2c::ErrorType for Shared<'_, B> {
-    type Error = B::Error;
-}
-impl<B: embedded_hal_async::i2c::I2c> embedded_hal_async::i2c::I2c for Shared<'_, B> {
-    async fn transaction(
-        &mut self,
-        address: u8,
-        operations: &mut [embedded_hal::i2c::Operation<'_>],
-    ) -> Result<(), Self::Error> {
-        let mut bus = self.0.lock().await;
-        bus.transaction(address, operations).await
-    }
-}
+use purifier_sensors::bus::{BlockingBus, Shared};
 
 /// Load the EEPROM while polling the sensor on the same bus.
 #[embassy_executor::task]

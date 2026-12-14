@@ -3,21 +3,16 @@
 //! at 10 % duty when the display is bright and 3 % when dim; nothing while the purifier is off,
 //! the display is off or there is no reading (`purifier_core::indicator`). With the curve
 //! active the LED follows the curve's three bands of the one-minute mean (spec §3.7).
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use panel_service::IndicatorRequests;
 
-/// LED and duty in percent; `None` for all off.
-static WANT: Signal<CriticalSectionRawMutex, (Option<u8>, u8)> = Signal::new();
+static LEDS: IndicatorRequests = IndicatorRequests::new();
 
-/// Ask for `led` at `duty_pct`. Cheap: the task writes the timers only on a change.
+/// Select a channel and duty cycle for the board.
 pub fn show(led: Option<u8>, duty_pct: u8) {
-    WANT.signal((led, duty_pct));
+    LEDS.show(led, duty_pct);
 }
 
-/// Owns the LED timers.
 #[embassy_executor::task]
 pub async fn aqi_led_task(mut leds: board_3h::aqi_led::AqiLeds) {
-    loop {
-        let (led, duty) = WANT.wait().await;
-        leds.show(led, duty);
-    }
+    LEDS.drive(|led, duty| leds.show(led, duty)).await
 }

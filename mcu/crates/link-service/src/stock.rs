@@ -4,15 +4,7 @@
 //! image, [`crate::Front`] changes them on a MIIO `set_properties`, and the application writes
 //! the changes back and applies the speeds.
 
-/// The stock favorite speed list (v17 RAM `0x20000000`), rpm. MIIO 10:10 is a position in it.
-pub const FAVORITE_RPM: [u32; 15] = [
-    390, 660, 770, 1200, 1250, 1300, 1360, 1410, 1510, 1560, 1600, 1700, 1900, 1980, 2150,
-];
-/// Clean air delivery per favorite speed (v17 RAM `0x2000003C`): the purified volume grows by
-/// `seconds × CADR / 3600` while the fan runs at that speed (`0x08018CFC`).
-pub const CADR: [u32; 15] = [
-    36, 49, 108, 185, 204, 209, 230, 251, 268, 282, 288, 319, 336, 376, 405,
-];
+pub use purifier_profiles::{MB3_CADR as CADR, MB3_FAVORITE_RPM as FAVORITE_RPM};
 /// Range a MIIO 10:x speed write accepts (v17 `0x08018514`), rpm.
 pub const SPEED_RPM: core::ops::RangeInclusive<i32> = 300..=2200;
 /// Range of MIIO 9:1, the filter lifetime in hours (v17 `0x08018B9C`).

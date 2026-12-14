@@ -11,6 +11,7 @@ mutant-crc-ignored = []
 mutant-no-restart = []
 
 [dependencies]
+drv-sensirion.workspace = true
 embedded-hal-async.workspace = true
 
 [dev-dependencies]

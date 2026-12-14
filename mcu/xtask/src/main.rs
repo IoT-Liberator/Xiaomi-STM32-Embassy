@@ -1,4 +1,5 @@
 //! Workspace development commands.
+mod board;
 mod cargo;
 mod faults;
 mod pack;
@@ -15,6 +16,9 @@ use std::{env, fs};
 /// Build and inspect the MCU workspace.
 #[derive(Parser)]
 struct Args {
+    /// Select a board. Unported boards support only check-board.
+    #[arg(long, global = true, value_enum, default_value = "mb3")]
+    board: board::Board,
     /// Disable network access for cargo.
     #[arg(long, global = true)]
     offline: bool,
@@ -27,6 +31,8 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Task {
+    /// Check HAL peripheral and timer types without linking or running firmware.
+    CheckBoard,
     /// Build firmware ELFs.
     Build {
         /// Build optimized firmware.
@@ -86,16 +92,21 @@ fn main() -> Result<()> {
         offline: args.offline || env::var("XTASK_OFFLINE").is_ok_and(|v| v == "1"),
         locked: args.locked || env::var("XTASK_LOCKED").is_ok_and(|v| v == "1"),
     };
+    if matches!(args.command, Task::CheckBoard) {
+        return args.board.check(opts);
+    }
+    let fw = args.board.firmware()?;
     match args.command {
+        Task::CheckBoard => unreachable!(),
         Task::Build { release, sim } => {
-            let (app, boot) = cargo::build(release, sim, opts)?;
+            let (app, boot) = cargo::build(fw, release, sim, opts)?;
             println!("{}", app.display());
             if let Some(boot) = boot {
                 println!("{}", boot.display());
             }
         }
         Task::Size { budget_kib } => {
-            let (app, boot) = cargo::build(true, false, opts)?;
+            let (app, boot) = cargo::build(fw, true, false, opts)?;
             let region = Region {
                 start: flash_map::APP_BASE,
                 len: flash_map::PRIMARY_SLOT.end() - flash_map::APP_BASE,
@@ -125,16 +136,18 @@ fn main() -> Result<()> {
         Task::Pack { elf, out } => {
             let app = match elf {
                 Some(path) => path,
-                None => cargo::build(true, false, opts)?.0,
+                None => cargo::build(fw, true, false, opts)?.0,
             };
             let out = match out {
                 Some(path) => path,
-                None => cargo::root()?.join("target/pack/app-3h.slot.bin"),
+                None => cargo::root()?
+                    .join("target/pack")
+                    .join(format!("{}.slot.bin", fw.app)),
             };
             pack::run(&app, &out)?;
         }
         Task::Faults => {
-            let (app, _) = cargo::build(true, false, opts)?;
+            let (app, _) = cargo::build(fw, true, false, opts)?;
             let brake = sim::build_variant(opts, "sim,fan-brake", "target/sim-fan-brake")?;
             for elf in [app, brake] {
                 let bytes = fs::read(&elf).with_context(|| format!("read {}", elf.display()))?;
@@ -156,11 +169,11 @@ fn main() -> Result<()> {
                     "clippy",
                     "--workspace",
                     "--exclude",
-                    "app-3h",
+                    fw.app,
                     "--exclude",
-                    "boot-3h",
+                    fw.boot,
                     "--exclude",
-                    "board-3h",
+                    fw.board,
                     "--all-targets",
                     "--",
                     "-D",
@@ -172,7 +185,7 @@ fn main() -> Result<()> {
                 &[
                     "clippy",
                     "-p",
-                    "board-3h",
+                    fw.board,
                     "--target",
                     cargo::TARGET,
                     "--features",
@@ -185,9 +198,9 @@ fn main() -> Result<()> {
                 ],
                 opts,
             )?;
-            for package in ["board-3h", "app-3h", "boot-3h"] {
+            for package in [fw.board, fw.app, fw.boot] {
                 let mut a = vec!["clippy", "-p", package, "--target", cargo::TARGET];
-                if package == "board-3h" {
+                if package == fw.board {
                     a.extend(["--features", "hal"]);
                 }
                 a.extend(["--", "-D", "warnings"]);
@@ -210,7 +223,7 @@ fn main() -> Result<()> {
                     &[
                         "clippy",
                         "-p",
-                        "app-3h",
+                        fw.app,
                         "--target",
                         cargo::TARGET,
                         "--no-default-features",
@@ -236,30 +249,50 @@ fn main() -> Result<()> {
                     "-p",
                     "drv-sht3x",
                     "-p",
+                    "purifier-sensors",
+                    "-p",
+                    "drv-sht4x",
+                    "-p",
+                    "drv-sensirion",
+                    "-p",
                     "drv-clrc663",
                     "-p",
                     "drv-ee24",
                     "-p",
                     "drv-ssd1327",
                     "-p",
+                    "drv-ssd1320",
+                    "-p",
+                    "display-core",
+                    "-p",
                     "ui-3h",
+                    "-p",
+                    "purifier-ui",
+                    "-p",
+                    "panel-service",
+                    "-p",
+                    "pairing-qr",
                     "-p",
                     "miio-device",
                     "-p",
                     "purifier-core",
                     "-p",
+                    "purifier-profiles",
+                    "-p",
                     "link-service",
+                    "-p",
+                    "purifier-runtime",
                     "-p",
                     "slot-image",
                     "-p",
                     "xtask",
                     "-p",
-                    "board-3h",
+                    fw.board,
                     "--no-default-features",
                 ],
                 opts,
             )?;
-            cargo::run(&["test", "-p", "board-3h", "--features", "fan-brake"], opts)?;
+            cargo::run(&["test", "-p", fw.board, "--features", "fan-brake"], opts)?;
         }
         Task::Sim { args } => sim::run(opts, &args)?,
         Task::SimMutants { only, shard } => sim::mutants(opts, only.as_deref(), shard.as_deref())?,

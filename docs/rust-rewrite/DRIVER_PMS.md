@@ -19,24 +19,30 @@ column assumes the layout in the manual. Word 3 of the `0x42` sensor was identif
 0 → 26 → 398 → 645 after power-up and fell to 0 while the fan was held still. Only PM2.5 is used by the controller and sent over the link for now. Which of
 these values the link carries: PM1.0 and PM10 go out as 91:10 and 91:11, the sensor fan speed as 91:12 ([MIIO_EXTENSIONS.md](../MIIO_EXTENSIONS.md)).
 
-USART6 receives on PA12 and transmits on PA11, which is used only for the header-`0x43` identity requests below. The parser publishes the latest reading to the controller as v17 reports it (below). A five-second freshness tracker supplies Auto demand and `Telemetry::Air`; a stale or absent value is reported as no reading. Manual modes do not use PM demand.
+USART6 receives on PA12 and transmits on PA11, which is used only for the header-`0x43` identity requests below. The receiver timestamps each validated raw frame. The 3H application applies the calibration below before publishing it to the controller. A five-second freshness tracker supplies Auto demand and `Telemetry::Air`; a stale or absent value is reported as no reading. Manual modes do not use PM demand.
 
-## v17 correction
+## Header-0x42 calibration
 
-For header-`0x42` sensors v17 does not report the raw field (`0x0801FE28`–`0x0801FE98`; the header selects variant 4 at
-`0x0801FCAE`). A raw value of 1000 or more becomes 999, one below 2 becomes 0, and otherwise the value is
-`(int)(0.38 / (0.62 / raw + 0.0003))` in double precision, that is `0.38·raw / (0.62 + 0.0003·raw)`. Examples: 10 → 6,
-35 → 21, 75 → 44, 100 → 58, 300 → 160, 999 and above → 412. The raw field is 1.6 to 2.4 times the reported value. The
-stock band thresholds (35/75/115/150/250) apply to the reported value, so the controller, the display, `Telemetry::Air` and
-the Matter and MIIO values all use it. `Reading::reported_pm25` computes it in integers as `3800·raw / (6200 + 3·raw)`; a
-host test checks it against the IEEE-754 computation for every 16-bit raw value. Headers `0x43` and `0x44` are reported
-raw, as in v17.
+Replaying synthetic H42 frames through the stock MCU parsers in mb3 0017, mb5 0023 and vb4 0027 gave the same
+values in fixed mode and autodetection. The v17 routine at `0x0801FE28`–`0x0801FE98` returns 0 below 2 and
+999 at or above 1000. Between those limits it truncates `(1 / (0.62 / raw - 0.0003)) × 0.38`.
+The parser output can exceed 999. Those results describe the parser in emulation, before any display formatting.
 
-Two deliberate differences, decided by the owner on 2026-12-04:
+The 3H Rust application preserves its existing calibration. `Reading::reported_pm25` keeps raw 0 and 1 and otherwise
+computes `3800 × raw / (6200 + 3 × raw)` with integer division, capping only the result at 999. The low-end behavior
+and output cap follow the owner's 2026-12-04 decision. The denominator also differs from the original parser.
+Changing the curve requires a separate calibration decision because Auto thresholds, telemetry and display use this value.
 
-- No clamp of the raw field: the formula is applied over the whole 16-bit range (2300 → 667), and only the result is capped
-  at 999 (from raw 7750), the most the display and MIIO show. v17 never shows more than 412.
-- Raw 0 and 1 are reported as they are (v17 shows 0 for both), so the lowest readings are not hidden.
+| Raw | Stock parser | 3H Rust |
+|---|---|---|
+| 1 | 0 | 1 |
+| 75 | 47 | 44 |
+| 300 | 215 | 160 |
+| 999 | 1185 | 412 |
+| 1000 | 999 | 413 |
+
+[Host tests](../../mcu/crates/drivers/pms/tests/frames.rs) keep these comparisons separate from the exhaustive
+check of the Rust curve over all 16-bit inputs. Headers `0x43` and `0x44` bypass H42 calibration.
 
 ## Header-0x43 identity and calibration
 
@@ -57,7 +63,7 @@ the identity stays until the next restart. A sensor swapped while powered is fol
 (`0x42` or `0x43`) sets the correction, the extra fields and the reported capabilities of each reading (checked on a
 unit on 2026-12-11). The serial number and calibration of a `0x43` sensor fitted later are read only at the next start. No request that changes the sensor is ever sent.
 
-Third deliberate difference from v17, decided by the owner on 2026-12-04: the header-`0x43` value is reported with the
+Since the owner’s 2026-12-04 decision, the header-`0x43` value is reported with the
 sensor's calibration divided out, `value · 100 / coefficient` truncated (2300 → 2000 at 1.15). v17 reports it as sent. A
 coefficient that was not read, or one outside 70 to 150, leaves the value as sent.
 

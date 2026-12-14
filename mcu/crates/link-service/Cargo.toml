@@ -15,10 +15,10 @@ mutant-door-event-dropped = []
 mutant-update-fan-running = []
 
 [dependencies]
-eeprom-3h.workspace = true
+purifier-profiles.workspace = true
 miio-device.workspace = true
 purifier-core.workspace = true
-ui-3h.workspace = true
+pairing-qr.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

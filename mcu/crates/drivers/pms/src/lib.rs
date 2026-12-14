@@ -1,6 +1,6 @@
 //! Streaming PM sensor frames. v17 fact: variant selection at 0x0800E06E,
 //! frame parser at 0x0801FBFC; kind 42 correction at 0x0801FE28…0x0801FE98,
-//! reproduced by [`Reading::reported_pm25`].
+//! [`Reading::reported_pm25`] retains the established 3H Rust calibration.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -111,7 +111,7 @@ impl Reading {
         matches!(self.kind, Kind::H42 | Kind::H44)
     }
     /// Raw PM2.5 at CF=1 (word 1, bytes 6–7), µg/m³; every kind sends it and v17 reads it. Use
-    /// [`Reading::reported_pm25`] for the value v17 shows.
+    /// [`Reading::reported_pm25`] for the 3H Rust reporting policy.
     #[must_use]
     pub fn pm25(&self) -> u16 {
         self.word(1)
@@ -177,17 +177,13 @@ impl Reading {
         self.word(12).to_be_bytes()[1]
     }
 
-    /// PM2.5 with the v17 correction, µg/m³.
+    /// Established 3H Rust reading in µg/m³. The H42 policy computes
+    /// `0.38 × raw / (0.62 + 0.0003 × raw)` for raw values of 2 or more,
+    /// capped at 999. H43 and H44 return the raw concentration.
     ///
-    /// For header-0x42 sensors v17 (`0x0801FE28`…`0x0801FE98`) computes
-    /// `(int)(0.38 / (0.62 / raw + 0.0003))` in double precision, which is
-    /// `0.38·raw / (0.62 + 0.0003·raw)`: 10 → 6, 75 → 44, 300 → 160, 2300 → 667. The integer form
-    /// below gives the same result for every raw value from 2 up (checked on the host against the
-    /// IEEE-754 computation). Two deliberate differences, decided by the owner: v17 first clamps
-    /// the raw field to 999 (so it never shows more than 412) and maps raw 0 and 1 to 0; here the
-    /// whole raw range is corrected, raw 0 and 1 are reported as they are, and the result is
-    /// capped at 999 (reached from raw 7750), the most the display and MIIO show. The other kinds
-    /// report the raw field.
+    /// Replaying the original MCU parser at 0x0801FE28 gives a different
+    /// denominator and different boundary handling. See the separate H42
+    /// comparison in tests/frames.rs. Changing calibration is a product decision.
     #[must_use]
     pub fn reported_pm25(&self) -> u16 {
         match self.kind {

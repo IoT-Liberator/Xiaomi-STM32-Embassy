@@ -55,8 +55,9 @@ impl Action {
 }
 
 /// The step of the stock mode cycle the settings are on.
-fn next_in_cycle(s: Settings) -> Action {
+fn next_in_cycle(s: Settings, manual: bool) -> Action {
     match s.mode {
+        Mode::Sleep if !manual => Action::one(Request::SetMode(Mode::Favorite)),
         Mode::Sleep => Action::two(
             Request::SetMode(Mode::Manual),
             Request::SetFanLevel(FAN_LEVEL_MIN),
@@ -73,7 +74,13 @@ fn next_in_cycle(s: Settings) -> Action {
 /// Next step of the stock mode cycle (short touch).
 #[must_use]
 pub fn next_mode(s: Settings) -> Action {
-    next_in_cycle(s)
+    next_in_cycle(s, true)
+}
+
+/// Cycle only through modes supported by the selected product.
+#[must_use]
+pub fn next_mode_for(ctl: &crate::Controller) -> Action {
+    next_in_cycle(ctl.settings(), ctl.has_manual())
 }
 
 /// Next brightness, bright → dim → off → bright (short press of the back button).
@@ -88,10 +95,20 @@ pub fn next_brightness(s: Settings) -> Action {
 /// Settings requests for a qualified key action.
 #[must_use]
 pub fn action(key: Key, press: Press, s: Settings) -> Action {
+    key_action(key, press, s, true)
+}
+
+/// Resolve the same physical gesture for the selected product.
+#[must_use]
+pub fn action_for(key: Key, press: Press, ctl: &crate::Controller) -> Action {
+    key_action(key, press, ctl.settings(), ctl.has_manual())
+}
+
+fn key_action(key: Key, press: Press, s: Settings, manual: bool) -> Action {
     match (key, press) {
         (Key::Touch, Press::Long) => Action::one(Request::SetPower(!s.power)),
         (Key::Touch, Press::Short) if s.child_lock || !s.power => Action::NONE,
-        (Key::Touch, Press::Short) => next_in_cycle(s),
+        (Key::Touch, Press::Short) => next_in_cycle(s, manual),
         // Settings brightness: 2 bright, 1 dim, 0 off.
         (Key::Rear, Press::Short) => Action::one(Request::SetBrightness(match s.brightness {
             0 => 2,
