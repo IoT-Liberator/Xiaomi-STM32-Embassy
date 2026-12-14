@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod gas;
+pub mod nv;
 mod particles;
 pub use drv_sensirion::{FrameError, Reading};
 pub use gas::{Gas, GasSample};
