@@ -14,7 +14,7 @@ Both run the compiled Rust 3H application. The original bootloader and
 stock application are represented by [behavioral stand-ins](../sim/standin/README.md).
 Separately, [Unicorn](../sim/stock-bootloader/README.md) can run the
 original bootloader with a local capture to check its behavior against
-the model. The real ESP32 companion expects the 3H identity. The
+the model. Both update scenarios require the 3H identity. The
 [other purifier tests](../sim/renode/tests/products.robot) exercise
 a scripted MIIO host and have no installation path.
 
