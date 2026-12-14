@@ -12,3 +12,6 @@ miio-device.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+product-io = ["miio-device/product-io"]

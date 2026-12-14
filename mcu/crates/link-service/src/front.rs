@@ -34,6 +34,9 @@ pub struct Identity {
 
 /// The one owner of the MCU UART.
 pub struct Front {
+    /// Model-specific telemetry and requested settings for the simulated boards.
+    #[cfg(feature = "product-io")]
+    pub product: miio_device::profile::ProductData,
     miio: Device,
     identity: Identity,
     /// The wire changed: a pairing code shown belongs to a host that is gone.
@@ -93,6 +96,8 @@ impl Front {
 
     fn start(identity: Identity, now_ms: u64, profile: &'static Profile) -> Self {
         Self {
+            #[cfg(feature = "product-io")]
+            product: miio_device::profile::ProductData::default(),
             miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
             identity,
             qr: None,
@@ -647,6 +652,8 @@ impl Front {
             temp_unit: self.stock.map(|s| s.temp_unit),
         };
         View {
+            #[cfg(feature = "product-io")]
+            product: self.product,
             power: settings.power,
             mode: mode_code(settings.mode),
             preset: settings.fan_level,
@@ -690,6 +697,10 @@ impl Front {
         }
         let profile = self.miio.profile();
         if let Properties::Mapped(..) = profile.properties {
+            #[cfg(feature = "product-io")]
+            if let Some(Field::Product(extra)) = profile.field((siid, prop.piid)) {
+                return self.product.write(extra, prop.value);
+            }
             return mapped_code(ctl, profile, prop);
         }
         self.mb3_code(ctl, index, prop)

@@ -93,6 +93,9 @@ pub mod code {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct View {
+    /// Readings and simulated controls on the new boards.
+    #[cfg(feature = "product-io")]
+    pub product: profile::ProductData,
     /// Power, MIIO 2:2.
     pub power: bool,
     /// Mode 2:5. 0 auto, 1 sleep, 2 favorite, 3 manual.

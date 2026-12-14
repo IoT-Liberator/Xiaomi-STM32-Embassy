@@ -80,8 +80,8 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
         }
     }
     let raw = table.data()?;
-    for (idx, word) in raw.chunks_exact(4).enumerate().skip(1) {
-        let addr = u32::from_le_bytes(word.try_into()?);
+    for (idx, word) in raw.as_chunks::<4>().0.iter().enumerate().skip(1) {
+        let addr = u32::from_le_bytes(*word);
         ensure!(
             addr == 0 || addr & 1 == 1 && region.contains(addr & !1, 2),
             "invalid handler in vector {idx}"
