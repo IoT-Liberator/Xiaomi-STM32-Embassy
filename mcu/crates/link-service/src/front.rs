@@ -51,6 +51,8 @@ pub struct Front {
     standstill: bool,
     /// Door state at the last [`Self::poll_tx`], for the MIIO door event.
     door_was_open: bool,
+    #[cfg(feature = "product-io")]
+    grille_was_open: bool,
     /// Filter life was 0 at the last [`Self::poll_tx`], for the MIIO filter event.
     filter_was_spent: bool,
     was_stalled: bool,
@@ -106,6 +108,8 @@ impl Front {
             miio_update_silence: false,
             standstill: false,
             door_was_open: false,
+            #[cfg(feature = "product-io")]
+            grille_was_open: false,
             filter_was_spent: false,
             was_stalled: false,
             stock: None,
@@ -318,6 +322,18 @@ impl Front {
             && let Some((s, e)) = profile.door
         {
             let _ = self.miio.push_event(s, e);
+        }
+        #[cfg(feature = "product-io")]
+        {
+            if self.miio.ready()
+                && settings.power
+                && view.product.grille_open
+                && !self.grille_was_open
+                && let Some((s, e)) = profile.grille
+            {
+                let _ = self.miio.push_event(s, e);
+            }
+            self.grille_was_open = view.product.grille_open;
         }
         if spent && !self.filter_was_spent {
             let (s, e) = profile.spent;

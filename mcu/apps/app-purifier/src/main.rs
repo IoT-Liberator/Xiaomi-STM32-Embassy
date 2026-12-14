@@ -230,6 +230,7 @@ async fn main(_spawner: Spawner) {
         }
         if now >= next_frame {
             let mut status = panel.status_from_link(now, &mut app.link, settings, &snap);
+            status.door_open |= app.link.product.grille_open;
             if app.link.product.fahrenheit {
                 status.temp_unit = panel_service::TempUnit::Fahrenheit;
                 status.temp = snap.temp.map(|v| status.temp_unit.from_tenths_c(v));

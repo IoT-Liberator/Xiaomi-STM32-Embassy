@@ -90,6 +90,8 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
         pm_limit: 1000,
         hours_limit: 65000,
         door: if elite { None } else { Some((9, 3)) },
+        #[cfg(feature = "product-io")]
+        grille: if elite { None } else { Some((9, 4)) },
         locked: (9, 2),
         spent: (9, 5),
         stalled: Some((9, 1)),
@@ -148,6 +150,8 @@ pub static ZA1: Product = Product {
         pm_limit: 600,
         hours_limit: 15000,
         door: Some((9, 2)),
+        #[cfg(feature = "product-io")]
+        grille: None,
         spent: (9, 1),
         locked: (8, 1),
         stalled: None,

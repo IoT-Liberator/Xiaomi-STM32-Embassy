@@ -221,8 +221,9 @@ impl Appliance {
         }
         let standstill = self.standstill.step(now, speed.is_some(), pulses);
         self.link.observe_standstill(now_ms, standstill);
+        self.link.product.grille_open = contacts & 2 != 0;
         let snapshot = Snapshot {
-            door_open: contacts != 0,
+            door_open: contacts & 1 != 0,
             stall_backoff: matches!(result.stall, StallState::Backoff { .. }),
             latched: result.stall == StallState::Latched,
             standstill,

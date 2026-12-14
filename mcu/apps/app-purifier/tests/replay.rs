@@ -89,7 +89,13 @@ fn fourth_generation_startup_and_maximum_without_tag() {
         assert!(a.step(1005, 1, 225).speed.is_none());
         assert!(a.step(1010, 0, 225).speed.is_none());
         assert!(a.step(1510, 0, 225).speed.is_some());
-        assert!(a.step(1515, 2, 225).speed.is_none());
+        let lid = a.step(1515, 2, 225);
+        assert!(lid.speed.is_none());
+        assert!(!lid.snapshot.door_open);
+        assert!(a.link.product.grille_open);
+        let both = a.step(1520, 3, 225);
+        assert!(both.speed.is_none());
+        assert!(both.snapshot.door_open && a.link.product.grille_open);
     }
 }
 #[test]

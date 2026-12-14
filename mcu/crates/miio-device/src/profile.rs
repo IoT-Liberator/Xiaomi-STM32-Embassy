@@ -71,6 +71,8 @@ pub enum Extra {
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct ProductData {
+    /// Top contact, independent of the lower filter door on 4 and 4 Pro.
+    pub grille_open: bool,
     /// Latest fresh unitless coarse index.
     pub coarse: Option<u16>,
     /// Current classification, independent of the motor's transition delay.
@@ -155,6 +157,9 @@ pub struct Profile {
     pub hours_limit: u16,
     /// Door open event where supported.
     pub door: Option<Address>,
+    /// Top-grille opening event on boards with a confirmed separate input.
+    #[cfg(feature = "product-io")]
+    pub grille: Option<Address>,
     /// Filter exhausted event.
     pub spent: Address,
     /// Child lock notification.
@@ -247,6 +252,8 @@ pub static MB3: Profile = Profile {
     pm_limit: 600,
     hours_limit: 10000,
     door: Some((9, 2)),
+    #[cfg(feature = "product-io")]
+    grille: None,
     spent: (9, 1),
     locked: (8, 1),
     stalled: None,

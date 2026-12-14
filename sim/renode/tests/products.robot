@@ -94,6 +94,10 @@ Board Boots And Exchanges MIIO
     Execute Command    sysbus.gpioPort${pin}.guard Press
     Host Run    20
     Register Equals    ${TIMER}    0    1
+    IF    $PRODUCT in ("mb5","vb4")
+        Host Wait Event    9    3    2000    0
+        Property Equals    9    6    true
+    END
     Execute Command    sysbus.gpioPort${pin}.guard Release
     IF    $PRODUCT in ("mb5","vb4")
         Host Run    600
@@ -102,6 +106,10 @@ Board Boots And Exchanges MIIO
         Execute Command    sysbus.gpioPort${lid}.lid Press
         Host Run    20
         Register Equals    ${TIMER}    0    1
+        Host Wait Event    9    4    2000    0
+        Property Equals    9    6    false
+        ${doors}=    Host Events    9    3
+        Length Should Be    ${doors}    1
         Execute Command    sysbus.gpioPort${lid}.lid Release
     END
 
