@@ -1,4 +1,6 @@
 mod clocks;
+#[cfg(feature = "vb4")]
+mod deadline;
 mod fan;
 mod interrupts;
 mod io;
@@ -45,6 +47,8 @@ pub struct Ports {
     #[cfg(any(feature = "meb1", feature = "za1"))]
     climate: Bus,
     fan: fan::Motor,
+    #[cfg(feature = "vb4")]
+    deadline: purifier_core::deadline::Deadline<deadline::Tim3>,
     _tach: Line,
     contact: Line,
     lid: Option<Line>,
@@ -131,6 +135,19 @@ impl Ports {
         EVENTS.pulses()
     }
 
+    /// Latched expiry of the independent Pro deadline. Other emulator
+    /// bindings do not claim independent deadline supervision.
+    pub fn deadline_missed(&self) -> bool {
+        #[cfg(feature = "vb4")]
+        {
+            deadline::missed()
+        }
+        #[cfg(not(feature = "vb4"))]
+        {
+            false
+        }
+    }
+
     /// Apply a nominal RPM without rounding to whole Hz in the caller.
     /// The EXTI stop and the task must not interleave register writes.
     pub fn drive(&mut self, rpm: Option<Rpm>) {
@@ -143,6 +160,12 @@ impl Ports {
             } else {
                 rpm.map_or(Drive::Stop, Drive::Run)
             };
+            #[cfg(feature = "vb4")]
+            if self.deadline.feed().is_err() {
+                deadline::trip();
+                self.fan.apply(Drive::Stop);
+                return;
+            }
             self.fan.apply(request);
         });
     }
@@ -312,6 +335,8 @@ pub fn init() -> Ports {
         #[cfg(any(feature = "meb1", feature = "za1"))]
         climate: Bus::new(climate),
         fan,
+        #[cfg(feature = "vb4")]
+        deadline: deadline::new(p.TIM3),
         _tach: tach,
         contact,
         lid,

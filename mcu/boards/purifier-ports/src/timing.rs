@@ -54,6 +54,9 @@ pub const VB4: Timing = Timing::new(motor::VB4.timer_hz, 2, 32);
 /// Smartmi IRC8 / 2 * 30.
 pub const ZA1: Timing = Timing::new(motor::ZA1.timer_hz, 2, 64);
 
+/// Pro simulation deadline at 10 kHz, in PSC and ARR register units.
+pub const PRO_DEADLINE: (u16, u16) = ((VB4.timer / 10_000 - 1) as u16, 150 * 10 - 1);
+
 /// GD32 RCU_CFG0 PLLMF[4:0] is split across bit 27 and bits 21:18.
 /// Both internal-source variants use the high range (multiply by code + 1).
 #[cfg(any(test, feature = "vb4", feature = "za1"))]
@@ -78,6 +81,15 @@ mod tests {
         assert_eq!(ZA1.standard_i2c(), (60, 300, 60));
         assert_eq!(irc_pll_config(VB4), 0x0804_0400);
         assert_eq!(irc_pll_config(ZA1), 0x0834_0400);
+    }
+
+    #[test]
+    fn pro_interrupt_deadline_is_150_ms() {
+        let (psc, arr) = PRO_DEADLINE;
+        assert_eq!(
+            (u32::from(psc) + 1) * (u32::from(arr) + 1),
+            VB4.timer / 1000 * 150
+        );
     }
 
     #[test]
