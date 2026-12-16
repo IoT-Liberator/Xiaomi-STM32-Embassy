@@ -88,8 +88,9 @@ cargo xtask sim --board meb1
 
 For the 3H suites, run `cargo xtask sim --board mb3`. The four other targets
 boot both the ELF and the payload from a verified transfer, using a simulated
-MIIO peer. These tests do not establish that a physical bootloader accepts
-the image.
+MIIO peer. You can also [verify a signed transfer](docs/IMAGE_FORMAT.md#signed-simulator-transfers)
+or [boot it from a Matter OTA simulator file](docs/IMAGE_FORMAT.md#matter-ota-containers-for-renode).
+These tests do not establish that a physical bootloader accepts the image.
 
 ## Documentation
 

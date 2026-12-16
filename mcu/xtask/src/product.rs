@@ -180,11 +180,18 @@ pub fn run(t: Target, command: Task, opts: CargoOpts) -> Result<()> {
             println!("emulator transfer: {}", out.display());
         }
         Task::Verify { image } => verify(t, &image)?,
-        Task::Sim { args } => {
+        Task::Sim { transfer, args } => {
             let elf = build(t, true, opts)?;
             let bytes = fs::read(&elf)?;
             audit(t, &bytes, None)?;
-            let transfer = from_segments(t, &crate::pack::segments(&bytes)?)?;
+            let built = from_segments(t, &crate::pack::segments(&bytes)?)?;
+            let transfer = if let Some(path) = transfer {
+                let received = fs::read(path)?;
+                ensure!(received == built, "transfer differs from selected firmware");
+                received
+            } else {
+                built
+            };
             sim::product(&elf, t.id(), t.verify(&transfer)?, &args)?;
         }
         Task::Lint => cargo::run(

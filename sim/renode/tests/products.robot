@@ -3,6 +3,9 @@ Resource          common.resource
 Test Setup        Start Product
 Test Teardown     Run Keywords    Link Teardown    AND    Test Teardown
 
+*** Variables ***
+${FW_VERSION}    ${EMPTY}
+
 *** Keywords ***
 Start Product
     [Arguments]    ${packed}=${False}
@@ -188,6 +191,12 @@ Verified Transfer Boots With Saved Power And Holds On Update
     END
     ${before}=    Execute Command    sysbus ReadDoubleWord 0x08008000
     Establish Link
+    IF    $FW_VERSION
+        ${wire}=    Evaluate    "".join(f"{min(int(i),99):02d}" for i in $FW_VERSION.split(".")[1:])
+        ${text}=    Host Text
+        Should Contain    ${text}    mcu_version ${wire}
+        Property Equals    91    5    "${FW_VERSION}+00000000"
+    END
     Property Equals    2    1    true
     Host Run    550
     Register Equals    ${TIMER}    1    1
