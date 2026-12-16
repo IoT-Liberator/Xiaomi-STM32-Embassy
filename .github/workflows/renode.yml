@@ -17,7 +17,7 @@ env:
   XTASK_LOCKED: '1'
 jobs:
   # The simulation takes hours. On a pull request (opened, reopened or a new push) it runs only when the pull
-  # request as a whole, from its merge base with the target branch, changes the firmware, the simulation or this
+  # request as a whole, from its merge base with the target branch, changes the firmware, simulator, transfer tools or this
   # workflow; Markdown files under `mcu/` and `sim/` do not count. Comparing with the merge base rather than with
   # the previous push means a docs-only push cannot cancel the only run of an earlier firmware change and then
   # skip. The label `final-validation`, a push to main and a start by hand always run it, and so does a pull
@@ -48,7 +48,7 @@ jobs:
              && git cat-file -e "$BASE^{commit}" 2>/dev/null \
              && git cat-file -e "$HEAD^{commit}" 2>/dev/null \
              && from=$(git merge-base "$BASE" "$HEAD"); then
-            if git diff --quiet "$from" "$HEAD" -- mcu sim .github/workflows/renode.yml ':(exclude)*.md'; then run=false; fi
+            if git diff --quiet "$from" "$HEAD" -- mcu sim tools/product_transfer.py tools/product_matter.py tools/test_product_transfer.py .github/workflows/renode.yml ':(exclude)*.md'; then run=false; fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "simulation needed: $run"
@@ -67,8 +67,8 @@ jobs:
           ${{ fromJSON(
             (github.event_name == 'workflow_dispatch'
               || contains(github.event.pull_request.labels.*.name, 'final-validation'))
-            && '["sim","mutants-1","mutants-2","mutants-3","mutants-4"]'
-            || '["sim"]'
+            && '["sim","products","mutants-1","mutants-2","mutants-3","mutants-4"]'
+            || '["sim","products"]'
           ) }}
     defaults:
       run:
@@ -115,6 +115,8 @@ jobs:
         run: |
           if [[ "$BATCH" == sim ]]; then
             cargo xtask sim
+          elif [[ "$BATCH" == products ]]; then
+            SIMULATE_PRODUCTS=1 python3 ../tools/test_product_transfer.py -v
           else
             cargo xtask sim-mutants --shard "${BATCH#mutants-}/4"
           fi

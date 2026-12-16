@@ -74,6 +74,9 @@ enum Task {
     Test,
     /// Run the Renode simulation suites.
     Sim {
+        /// Boot a received family transfer that matches the selected application.
+        #[arg(long)]
+        transfer: Option<std::path::PathBuf>,
         /// Extra arguments passed to renode-test after `--`.
         #[arg(last = true)]
         args: Vec<String>,
@@ -312,7 +315,10 @@ fn main() -> Result<()> {
             )?;
             cargo::run(&["test", "-p", fw.board, "--features", "fan-brake"], opts)?;
         }
-        Task::Sim { args } => sim::run(opts, &args)?,
+        Task::Sim { transfer, args } => {
+            anyhow::ensure!(transfer.is_none(), "--transfer requires a family board");
+            sim::run(opts, &args)?;
+        }
         Task::SimMutants { only, shard } => sim::mutants(opts, only.as_deref(), shard.as_deref())?,
     }
     Ok(())

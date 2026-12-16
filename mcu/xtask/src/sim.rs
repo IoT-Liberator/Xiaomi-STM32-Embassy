@@ -51,6 +51,8 @@ pub fn product(elf: &Path, id: &str, payload: &[u8], args: &[String]) -> Result<
         "--variable".to_owned(),
         format!("PRODUCT:{id}"),
         "--variable".to_owned(),
+        format!("FW_VERSION:{}", env!("CARGO_PKG_VERSION")),
+        "--variable".to_owned(),
         format!("PAYLOAD:{}", path.display()),
     ];
     options.extend_from_slice(args);
