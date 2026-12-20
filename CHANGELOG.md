@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.1 (unreleased)
+
+- Elite, 4, 4 Pro and Smartmi [simulator transfers](docs/IMAGE_FORMAT.md#signed-simulator-transfers)
+  support detached ECDSA signatures. The host checks both the selected model
+  and the payload, including the distinct 4 and 4 Pro images.
+- Renode boots the verified bytes and checks the default version responses
+  `0.9.1+00000000` on property `91:5` and `0901` on `mcu_version`.
+- [Matter OTA containers for Renode](docs/IMAGE_FORMAT.md#matter-ota-containers-for-renode)
+  carry the signed manifests and the unchanged model-specific transfers.
+  Their test IDs and application format are reserved for the simulator.
+- Physical OTA installation on these four controllers remains unsupported.
+  Their transfer layouts and the 3H slot format are unchanged.
+
 ## 0.9.0
 
 This release covers five air purifier controllers. The [board comparison](docs/PURIFIER_PROFILES.md)
