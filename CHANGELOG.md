@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.9.1 (unreleased)
+## 0.9.1
+
+- The [0.9.1 release](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/releases/tag/v0.9.1) includes the signed 3H controller application and its public verification key. The 3H slot keeps the original bootloader layout.
 
 - Elite, 4, 4 Pro and Smartmi [simulator transfers](docs/IMAGE_FORMAT.md#signed-simulator-transfers)
   support detached ECDSA signatures. The host checks both the selected model

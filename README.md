@@ -8,6 +8,11 @@ Wi-Fi processor communicates with the MCU over MIIO UART.
 are emulator targets only.** Each board has its own pin assignments, clocks
 and image layout. Select one model per build.
 
+The [0.9.1 downloads](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/releases/tag/v0.9.1)
+include `app-3h.signed.slot.bin` for the 3H and a separate archive for Renode.
+Check the files against `SHA256SUMS`. See [image formats](docs/IMAGE_FORMAT.md)
+for the difference between a 3H slot and a simulator transfer.
+
 | Xiaomi 3H · Auto | Rust · Auto | ESP32 update | Factory reset | Pairing demo |
 | :---: | :---: | :---: | :---: | :---: |
 | ![Xiaomi 3H showing PM2.5 of 12](docs/images/3h/xiaomi/auto-12.png) | ![Rust showing the same reading](sim/renode/golden/ui/main_pm12.png) | ![Update at 42 percent](sim/renode/golden/ui/update.png) | ![Two-key hold and factory reset countdown](docs/images/3h/factory-reset.gif) | ![Illustrative QR with an all-zero manual code](docs/images/3h/pairing.png) |
