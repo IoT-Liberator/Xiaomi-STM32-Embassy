@@ -19,8 +19,8 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "cortexsim-core"
-version = "0.1.0"
-source = "git+https://github.com/IoT-Liberator/CortexSim?rev=77cd69660ed7052664f790e4e06d15ee8a402813#77cd69660ed7052664f790e4e06d15ee8a402813"
+version = "0.2.0"
+source = "git+https://github.com/IoT-Liberator/CortexSim?rev=b4ab255dd893e9b861e02f2adf5feb9cb06c0ee8#b4ab255dd893e9b861e02f2adf5feb9cb06c0ee8"
 dependencies = [
  "log",
  "svd-parser",
@@ -28,8 +28,8 @@ dependencies = [
 
 [[package]]
 name = "cortexsim-purifier"
-version = "0.1.0"
-source = "git+https://github.com/IoT-Liberator/CortexSim?rev=77cd69660ed7052664f790e4e06d15ee8a402813#77cd69660ed7052664f790e4e06d15ee8a402813"
+version = "0.2.0"
+source = "git+https://github.com/IoT-Liberator/CortexSim?rev=b4ab255dd893e9b861e02f2adf5feb9cb06c0ee8#b4ab255dd893e9b861e02f2adf5feb9cb06c0ee8"
 dependencies = [
  "cortexsim-core",
 ]
