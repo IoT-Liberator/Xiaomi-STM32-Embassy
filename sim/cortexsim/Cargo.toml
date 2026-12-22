@@ -14,8 +14,8 @@ test = false
 doctest = false
 
 [dependencies]
-cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "939b131" }
-cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "939b131" }
+cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "567d946b281e0cfe0e72fa57205c750b13cb679f" }
+cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "567d946b281e0cfe0e72fa57205c750b13cb679f" }
 
 [profile.release]
 opt-level = 3

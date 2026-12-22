@@ -86,6 +86,8 @@ pub fn run(opts: crate::cargo::CargoOpts, args: &[String]) -> Result<()> {
 
 pub fn mutants(opts: crate::cargo::CargoOpts, cases: &[Case<'_>]) -> Result<()> {
     let mut checked: Vec<(&str, &str)> = Vec::new();
+    // Every case runs, so one wrong verdict does not hide the next.
+    let mut wrong: Vec<&str> = Vec::new();
     for case in cases {
         let (_, target, var) = variant(case.extra)?;
         let file = test_file(case.suite)?;
@@ -102,18 +104,23 @@ pub fn mutants(opts: crate::cargo::CargoOpts, cases: &[Case<'_>]) -> Result<()> 
         let elf = build_variant(opts, &features(&[case.extra, case.mutant]), &target)?;
         let out = command(&[(var, elf)])?.args(["--test", file]).output()?;
         let text = String::from_utf8_lossy(&out.stdout);
-        if out.status.success() {
-            bail!("surviving mutant {}", case.mutant);
+        let verdict = if out.status.success() {
+            Err(anyhow::anyhow!("no scenario failed"))
+        } else {
+            verify(&text, case.expected, case.exact)
+        };
+        match verdict {
+            Ok(()) => println!("{} rejected by CortexSim", case.mutant),
+            Err(e) => {
+                println!("{} NOT rejected: {e:#}\n{text}", case.mutant);
+                println!("{}", String::from_utf8_lossy(&out.stderr));
+                wrong.push(case.mutant);
+            }
         }
-        verify(&text, case.expected, case.exact).with_context(|| {
-            format!(
-                "unexpected {} results:\n{text}\n{}",
-                case.mutant,
-                String::from_utf8_lossy(&out.stderr)
-            )
-        })?;
-        println!("{} rejected by CortexSim", case.mutant);
         crate::sim::prune(&target)?;
+    }
+    if !wrong.is_empty() {
+        bail!("not rejected, or for another reason: {}", wrong.join(", "));
     }
     Ok(())
 }
