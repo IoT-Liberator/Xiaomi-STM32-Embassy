@@ -139,5 +139,22 @@ fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
     s.b.sht.borrow_mut().temp_deci_c = 250;
     wait_for_climate_or(&mut s, 250, 400, 10_000, "restart: readings did not resume");
     assert_eq!(s.b.sht.borrow().start_commands, 2, "restart: unexpected start count");
+    // The part refuses a read while it has no result, and the driver starts
+    // over after any bus error. Renode's model answers with a frame that
+    // fails its checksum instead, until it is started again: the driver's
+    // other way to a restart, and the one its mutant removes.
+    {
+        let mut th = s.b.sht.borrow_mut();
+        th.corrupt_crc = true;
+        th.temp_deci_c = 215;
+    }
+    let t0 = s.host_now();
+    while s.b.sht.borrow().start_commands == 2 {
+        assert!(s.host_now() - t0 < 10_000, "restart: readings did not resume: no new start after bad frames");
+        s.host_run(100);
+    }
+    s.b.sht.borrow_mut().corrupt_crc = false;
+    wait_for_climate_or(&mut s, 215, 400, 10_000, "restart: readings did not resume");
+    assert_eq!(s.b.sht.borrow().start_commands, 3, "restart: unexpected start count");
 }
 
