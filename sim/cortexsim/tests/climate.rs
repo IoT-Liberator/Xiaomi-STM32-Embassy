@@ -18,6 +18,10 @@ fn climate_now(s: &mut Sim) -> (String, String) {
 }
 
 fn wait_for_climate(s: &mut Sim, temp: i32, rh: u32, limit: u64) {
+    wait_for_climate_or(s, temp, rh, limit, "climate: reading not reported");
+}
+
+fn wait_for_climate_or(s: &mut Sim, temp: i32, rh: u32, limit: u64, failure: &str) {
     let want = expected(temp, rh);
     let mut now = (String::new(), String::new());
     let t0 = s.host_now();
@@ -29,7 +33,7 @@ fn wait_for_climate(s: &mut Sim, temp: i32, rh: u32, limit: u64) {
         }
         s.host_run(100);
     }
-    panic!("climate: reading not reported (3:8 {}, 3:7 {})", now.0, now.1);
+    panic!("{failure} (3:8 {}, 3:7 {})", now.0, now.1);
 }
 
 fn climate_state(s: &mut Sim) -> (bool, bool) {
@@ -49,7 +53,9 @@ fn wait_for_climate_fault(s: &mut Sim, active: bool, limit: u64) {
         }
         s.host_run(100);
     }
-    panic!("climate fault {active}: state (null, fault) = {st:?}");
+    assert!(!active || st.0, "stale: reading kept after the sensor went silent");
+    assert!(active || !st.0, "climate: reading not reported");
+    panic!("fault: 91:3 bit 3 is {}", st.1);
 }
 
 fn climate_stays(s: &mut Sim, null: bool, fault: bool, duration: u64, failure: &str) {
@@ -131,7 +137,7 @@ fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
     wait_for_climate(&mut s, 215, 400, 5000);
     s.b.sht.borrow_mut().lose_mode();
     s.b.sht.borrow_mut().temp_deci_c = 250;
-    wait_for_climate(&mut s, 250, 400, 10_000);
+    wait_for_climate_or(&mut s, 250, 400, 10_000, "restart: readings did not resume");
     assert_eq!(s.b.sht.borrow().start_commands, 2, "restart: unexpected start count");
 }
 
