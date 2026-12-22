@@ -180,7 +180,11 @@ pub fn run(t: Target, command: Task, opts: CargoOpts) -> Result<()> {
             println!("emulator transfer: {}", out.display());
         }
         Task::Verify { image } => verify(t, &image)?,
-        Task::Sim { transfer, args } => {
+        Task::Sim {
+            transfer,
+            cortexsim,
+            args,
+        } => {
             let elf = build(t, true, opts)?;
             let bytes = fs::read(&elf)?;
             audit(t, &bytes, None)?;
@@ -192,7 +196,12 @@ pub fn run(t: Target, command: Task, opts: CargoOpts) -> Result<()> {
             } else {
                 built
             };
-            sim::product(&elf, t.id(), t.verify(&transfer)?, &args)?;
+            let payload = t.verify(&transfer)?;
+            if cortexsim {
+                crate::cortexsim::product(&elf, t.id(), &transfer, &args)?;
+            } else {
+                sim::product(&elf, t.id(), payload, &args)?;
+            }
         }
         Task::Lint => cargo::run(
             &[

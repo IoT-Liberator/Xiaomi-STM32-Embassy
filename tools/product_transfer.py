@@ -136,7 +136,7 @@ def receive(board, chunks, metadata, signature, public_key):
     return image
 
 
-def simulate(board, image):
+def simulate(board, image, simulator="renode"):
     # Pass a snapshot of the verified bytes, never reopen the caller's path.
     with tempfile.TemporaryDirectory() as work:
         transfer = Path(work) / f"{board}.sim.bin"
@@ -151,6 +151,7 @@ def simulate(board, image):
                 board,
                 "--transfer",
                 transfer,
+                *(["--cortexsim"] if simulator == "cortexsim" else []),
             ],
             check=True,
             cwd=MCU,

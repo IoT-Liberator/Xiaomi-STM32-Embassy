@@ -66,8 +66,13 @@ class ProductTransfer(unittest.TestCase):
                 fragments = (data[i : i + 137] for i in range(0, len(data), 137))
                 received = receive(board, fragments, metadata, signature, self.public)
                 self.assertEqual(received, data)
-                if os.environ.get("SIMULATE_PRODUCTS") == "1":
+                # 1: Renode; cortexsim: the same scenarios on CortexSim.
+                if (simulator := os.environ.get("SIMULATE_PRODUCTS")) == "1":
                     simulate(board, received)
+                elif simulator == "cortexsim":
+                    simulate(board, received, simulator)
+                else:
+                    self.assertIsNone(simulator, "unknown simulator")
 
     def test_truncated_or_damaged_transfer(self):
         for board, (data, metadata, signature) in self.inputs.items():

@@ -1,0 +1,31 @@
+# The firmware scenarios on CortexSim (https://github.com/IoT-Liberator/CortexSim),
+# started by `cargo xtask`. Simulation only.
+[package]
+name = "firmware-scenarios"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+autotests = true
+
+[lib]
+path = "lib.rs"
+test = false
+doctest = false
+
+# One board per run: `cargo xtask sim --cortexsim --board meb1`.
+[[test]]
+name = "products"
+test = false
+
+[dependencies]
+# v0.2.0
+cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "b4ab255dd893e9b861e02f2adf5feb9cb06c0ee8" }
+cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "b4ab255dd893e9b861e02f2adf5feb9cb06c0ee8" }
+
+[profile.release]
+opt-level = 3
+debug = 1
+
+# Its own workspace: the simulator is not a dependency of the firmware.
+[workspace]

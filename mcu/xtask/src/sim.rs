@@ -15,7 +15,7 @@ fn executable() -> PathBuf {
                 .unwrap_or_else(|| PathBuf::from("/opt/renode/renode-test"))
         })
 }
-fn repo() -> Result<PathBuf> {
+pub(crate) fn repo() -> Result<PathBuf> {
     Ok(crate::cargo::root()?
         .parent()
         .context("repository root")?
@@ -335,12 +335,22 @@ fn shard_names<'a>(shard: &str, valid: &[&'a str]) -> Result<Vec<&'a str>> {
     Ok(names[start..end].to_vec())
 }
 
-pub fn mutants(
-    opts: crate::cargo::CargoOpts,
-    only: Option<&str>,
-    shard: Option<&str>,
-) -> Result<()> {
-    type ExpectedTest = (&'static str, &'static str);
+type ExpectedTest = (&'static str, &'static str);
+/// One mutant in one firmware variant: the suite that must reject it, and how.
+pub(crate) struct Case<'a> {
+    pub mutant: &'a str,
+    /// Features besides `sim` and the mutant's.
+    pub extra: &'a str,
+    pub suffix: &'a str,
+    pub suite: &'a str,
+    /// Arguments for renode-test.
+    pub args: Vec<String>,
+    pub expected: &'a [ExpectedTest],
+    /// Nothing but `expected` may fail.
+    pub exact: bool,
+}
+/// The registered mutants that are selected, the same for both simulators.
+pub(crate) fn cases(only: Option<&str>, shard: Option<&str>) -> Result<Vec<Case<'static>>> {
     type MutantCase = (
         &'static str,
         &'static str,
@@ -348,7 +358,7 @@ pub fn mutants(
         &'static str,
         &'static [ExpectedTest],
     );
-    let cases: &[MutantCase] = &[
+    const CASES: &[MutantCase] = &[
         (
             "mutant-beep-ignores-setting",
             "buzzer.robot",
@@ -902,16 +912,7 @@ pub fn mutants(
             &[("S5 Commands Are Requests", "S5: expected -4005 for level 9")],
         ),
     ];
-    struct Case<'a> {
-        mutant: &'a str,
-        extra: &'a str,
-        suffix: &'a str,
-        suite: &'a str,
-        args: Vec<String>,
-        expected: &'a [ExpectedTest],
-        exact: bool,
-    }
-    let mut expanded: Vec<Case<'_>> = cases
+    let mut expanded: Vec<Case<'static>> = CASES
         .iter()
         .map(|&(mutant, suite, tag, extra, expected)| Case {
             mutant,
@@ -983,8 +984,17 @@ pub fn mutants(
         Some(shard) => shard_names(shard, &valid)?,
         None => select_names(only, &valid)?,
     };
-    let filtered = only.is_some() || shard.is_some();
     expanded.retain(|case| selected.contains(&case.mutant));
+    Ok(expanded)
+}
+
+pub fn mutants(
+    opts: crate::cargo::CargoOpts,
+    only: Option<&str>,
+    shard: Option<&str>,
+) -> Result<()> {
+    let filtered = only.is_some() || shard.is_some();
+    let expanded = cases(only, shard)?;
     let needed = |suite: &str| !filtered || expanded.iter().any(|case| case.suite == suite);
     let root = repo()?;
     let (baseline, _) = crate::cargo::build(crate::board::MB3, true, true, opts)?;
@@ -1204,12 +1214,17 @@ pub fn mutants(
             "{mutant} rejected (renode-test exit code {})",
             status.code().unwrap_or(1)
         );
-        // Each mutant is a full build in its own target directory. A hosted CI runner does not
-        // have the disk for all of them at once, so the directory can be dropped once judged.
-        if env::var("XTASK_PRUNE_MUTANT_TARGETS").is_ok_and(|v| v == "1") {
-            let dir = crate::cargo::root()?.join(&target);
-            fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()))?;
-        }
+        prune(&target)?;
+    }
+    Ok(())
+}
+
+/// Each mutant is a full build in its own target directory. A hosted CI runner does not have the
+/// disk for all of them at once, so the directory can be dropped once judged.
+pub(crate) fn prune(target: &str) -> Result<()> {
+    if env::var("XTASK_PRUNE_MUTANT_TARGETS").is_ok_and(|v| v == "1") {
+        let dir = crate::cargo::root()?.join(target);
+        fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()))?;
     }
     Ok(())
 }
