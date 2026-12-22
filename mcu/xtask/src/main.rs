@@ -1,6 +1,7 @@
 //! Workspace development commands.
 mod board;
 mod cargo;
+mod cortexsim;
 mod faults;
 mod pack;
 mod product;
@@ -77,7 +78,10 @@ enum Task {
         /// Boot a received family transfer that matches the selected application.
         #[arg(long)]
         transfer: Option<std::path::PathBuf>,
-        /// Extra arguments passed to renode-test after `--`.
+        /// Run the scenarios on CortexSim instead of Renode.
+        #[arg(long)]
+        cortexsim: bool,
+        /// Extra arguments passed to renode-test (or the CortexSim tests) after `--`.
         #[arg(last = true)]
         args: Vec<String>,
     },
@@ -89,6 +93,9 @@ enum Task {
         /// Run a contiguous group of registered mutants, e.g. 1/4 through 4/4.
         #[arg(long, conflicts_with = "only")]
         shard: Option<String>,
+        /// Run the scenarios on CortexSim instead of Renode.
+        #[arg(long)]
+        cortexsim: bool,
     },
 }
 
@@ -315,11 +322,26 @@ fn main() -> Result<()> {
             )?;
             cargo::run(&["test", "-p", fw.board, "--features", "fan-brake"], opts)?;
         }
-        Task::Sim { transfer, args } => {
+        Task::Sim {
+            transfer,
+            cortexsim,
+            args,
+        } => {
             anyhow::ensure!(transfer.is_none(), "--transfer requires a family board");
-            sim::run(opts, &args)?;
+            if cortexsim {
+                cortexsim::run(opts, &args)?;
+            } else {
+                sim::run(opts, &args)?;
+            }
         }
-        Task::SimMutants { only, shard } => sim::mutants(opts, only.as_deref(), shard.as_deref())?,
+        Task::SimMutants {
+            only,
+            shard,
+            cortexsim: true,
+        } => cortexsim::mutants(opts, &sim::cases(only.as_deref(), shard.as_deref())?)?,
+        Task::SimMutants { only, shard, .. } => {
+            sim::mutants(opts, only.as_deref(), shard.as_deref())?
+        }
     }
     Ok(())
 }

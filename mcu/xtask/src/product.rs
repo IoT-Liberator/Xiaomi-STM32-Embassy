@@ -180,7 +180,12 @@ pub fn run(t: Target, command: Task, opts: CargoOpts) -> Result<()> {
             println!("emulator transfer: {}", out.display());
         }
         Task::Verify { image } => verify(t, &image)?,
-        Task::Sim { transfer, args } => {
+        Task::Sim {
+            transfer,
+            cortexsim,
+            args,
+        } => {
+            ensure!(!cortexsim, "--cortexsim has only the 3H so far");
             let elf = build(t, true, opts)?;
             let bytes = fs::read(&elf)?;
             audit(t, &bytes, None)?;

@@ -1,0 +1,53 @@
+name: CortexSim simulation
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cortexsim-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  XTASK_LOCKED: '1'
+jobs:
+  # The same scenarios and mutants as renode.yml, on the simulator pinned in sim/cortexsim/Cargo.toml.
+  sim:
+    name: CortexSim ${{ matrix.batch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: [sim, mutants-1, mutants-2, mutants-3, mutants-4]
+    defaults:
+      run:
+        working-directory: mcu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            mcu
+            sim/cortexsim
+          key: ${{ matrix.batch }}
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: flip-link@0.1.12
+      - name: Run the scenarios
+        shell: bash
+        run: |
+          if [[ "$BATCH" == sim ]]; then
+            cargo xtask sim --cortexsim
+          else
+            cargo xtask sim-mutants --cortexsim --shard "${BATCH#mutants-}/4"
+          fi
+        env:
+          BATCH: ${{ matrix.batch }}
+          # The mutant builds do not fit on the runner's disk together.
+          XTASK_PRUNE_MUTANT_TARGETS: '1'
