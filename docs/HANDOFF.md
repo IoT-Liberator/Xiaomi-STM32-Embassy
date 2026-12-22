@@ -67,7 +67,7 @@ The boot-attempt stage ([boot recovery](BOOT_ATTEMPT.md)) is the first code of `
 intact, and until `__pre_init` they are. It reads and writes two words at the top of RAM, outside the linked RAM
 region; when it returns to the loader it also writes VTOR and the SysTick control register. The early fault stub also reads flash literals and writes AIRCR.
 
-The emulator and Renode are not the device. The emulator does not model peripheral
+Neither simulator is the device. The Unicorn harness does not model peripheral
 reset or RCC reset effects. On the 3H's STM32 the stock bootloader hands over to this firmware (2026-12-11).
 
 ## Tests
@@ -93,7 +93,7 @@ reset or RCC reset effects. On the 3H's STM32 the stock bootloader hands over to
   requests a system reset with interrupts masked before RAM initialisation.
 - `...::test_slot_vector_table_is_the_start_up_table` (needs only a packed image): one stub for all requests, one for
   all faults, the reset entry, zeros in the reserved positions; all within a few bytes of each other.
-- Renode `handoff.robot`, three tests. (1) The hand-off state is written into the simulator before the first
+- Simulation `handoff.rs`, three tests. (1) The hand-off state is written into the simulator before the first
   instruction (enabled lines, SysTick, USART enables); the firmware must start and keep the fan clock running, also when
   interrupt line 5 (RCC, for which this firmware has no handler, a stand-in for any left-over line) is raised 1 ms
   later. (2) A stand-in for the bootloader's last instructions (four no-ops, then the call through the slot's reset
@@ -104,7 +104,5 @@ reset or RCC reset effects. On the 3H's STM32 the stock bootloader hands over to
 - Mutants: `mutant-handoff-not-cleaned` must fail tests 1 and 2 (it ends in the unhandled-interrupt fault stop);
   `mutant-early-irq-not-silenced` (the stub returns without masking) must fail test 2.
 
-Renode 1.16.1 note: a request asserted before the simulated processor has started at all is taken, but no interrupt
-is delivered afterwards, whatever the firmware does (observed with every variant of the stub). The second test
-therefore starts the processor in the stand-in and raises the requests after two instructions, which is also what
-happens on the device.
+The second test starts the processor in the stand-in and raises the requests after two instructions, which is also
+what happens on the device.

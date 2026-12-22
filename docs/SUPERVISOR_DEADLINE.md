@@ -73,14 +73,11 @@ subject to the frozen-level limitation below.
 
 ## Simulation evidence
 
-Renode 1.16.1 does not model timer slave modes. The fan model applies the gate from
-TIM5 SMCR and TIM4 CR1, CR2, CNT, PSC and ARR writes, including 16- and 32-bit writes.
-Every 1 ms it cross-checks its counting shadow against Renode's one-pulse timer via
-`ShadowMismatches`. It exposes `Gated`, `GateOpen`, `GateStops`, `Feeds`,
-`LastFeedVirtualUs` and `TimerEnabled`. Renode re-arms compare only when CCR1 is
-written after CNT, so each feed rewrites CCR1; this is harmless on hardware.
+CortexSim models the TIM4 trigger output and the TIM5 gate input from their registers.
+The fan follows the resulting output wave. The tests also watch the firmware's writes to
+TIM4 and TIM5, so that they can count feeds and tell a gate stop from an interrupt stop.
 
-The `fault.robot` deadline tests run in clock-only and fan-brake fault builds:
+The `fault.rs` deadline tests run in clock-only and fan-brake fault builds:
 
 - `Fan Timer Is Gated By The Deadline Timer` checks configuration.
 - `S3b Lost Supervisor Tick Stops The Clock And Halts` checks the interrupt stop.
@@ -93,8 +90,8 @@ The `fault.robot` deadline tests run in clock-only and fan-brake fault builds:
 - `S3b Masked Interrupts Close The Hardware Gate` sets PRIMASK and spins, with timer registers
   untouched: only the gate acts.
 
-Each fault test steps 1 ms at a time until Renode's own TIM4 (its one-pulse implementation, not the
-fan model) has cleared CR1.CEN: until then the fan clock must still run, and within 1 ms after it
+Each fault test steps 1 ms at a time until TIM4 in its one-pulse mode
+has cleared CR1.CEN: until then the fan clock must still run, and within 1 ms after it
 the model must report a stop at a time that agrees with the observation. On top of that the tests
 assert a stop within 20.1 ms of the last feed (a check of the configured deadline: the model
 computes the stop from the firmware's register writes), exactly one count write to a stopped

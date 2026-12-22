@@ -7,7 +7,7 @@ controller, serial identity, linker map and packaging rules.
 
 | Selector | Application | Peripheral definitions | Embassy timer | Fan output | Build type |
 | --- | --- | --- | --- | --- | --- |
-| [mb3](PINMAP_AC-M6-B01.md) | `app-3h` | STM32F412RE | TIM2 | TIM5 CH2 | 3H release or Renode |
+| [mb3](PINMAP_AC-M6-B01.md) | `app-3h` | STM32F412RE | TIM2 | TIM5 CH2 | 3H release or simulation |
 | [meb1](PINMAP_MEB1.md) | `app-purifier` | STM32F412RE | TIM5 | TIM3 CH2 | Emulator |
 | [mb5](PINMAP_MB5.md) | `app-purifier` | STM32F103RC | TIM5 | TIM2 CH2 | Emulator |
 | [vb4](PINMAP_VB4.md) | `app-purifier` | STM32F103RC | TIM5 | TIM4 CH3 | Emulator |

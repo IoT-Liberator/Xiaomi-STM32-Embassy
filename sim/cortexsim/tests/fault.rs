@@ -1,4 +1,4 @@
-//! sim/renode/tests/fault.robot: injected faults (the sim-fault-inject
+//! fault.robot: injected faults (the sim-fault-inject
 //! build), the fault stop, the boot-attempt record across resets, and the
 //! supervisor deadline (TIM4 one-pulse, gating TIM5 through ITR2).
 //!
@@ -417,7 +417,7 @@ fn s3a_panic_stops_the_clock_and_it_stays_stopped() {
 
 /// Renode delivers UsageFault (-10) through DefaultHandler; hardware
 /// escalates the disabled UsageFault to HardFault, and so does this core:
-/// the log names the HardFault (RENODE_COMPARISON.md).
+/// the log names the HardFault (CortexSim's RENODE_COMPARISON.md).
 #[test]
 fn s3a_undefined_instruction_stops_the_clock_and_it_stays_stopped() {
     fault_stops_and_remains_stopped(2, &["fault: HardFault"]);
@@ -449,7 +449,7 @@ fn s3a_hardfault_entry_with_an_exhausted_stack_stops_the_clock_on(image: &str) {
     // The robot sets PC and SP in thread mode, where a pending interrupt
     // may enter first and stack below SRAM. Here the core is put at the
     // HardFault's own level (IPSR 3, priority -1, no frame pushed), as on
-    // entry: nothing preempts the handler (RENODE_COMPARISON.md).
+    // entry: nothing preempts the handler (CortexSim's RENODE_COMPARISON.md).
     s.b.mcu.sys.p.nvic.borrow_mut().push_active(-13);
     s.b.mcu.sys.vect_active.set(3);
     s.b.mcu.cpu.ipsr = 3;

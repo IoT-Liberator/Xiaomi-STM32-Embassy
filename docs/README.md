@@ -10,11 +10,11 @@ API does not imply interchangeable binaries.
 
 | Board | Pin assignments | Implementation | Available tests |
 | --- | --- | --- | --- |
-| 3H · `mb3` | [AC-M6-B01](PINMAP_AC-M6-B01.md) | [board-3h](../mcu/boards/board-3h/src/) and [app-3h](../mcu/apps/app-3h/src/) | [Renode](../sim/renode/README.md), [bootloader](STOCK_BOOTLOADER.md), [paired ESP32](END_TO_END_SIMULATION.md) |
-| Elite · `meb1` | [Elite](PINMAP_MEB1.md) | [F412 binding](../mcu/boards/purifier-ports/PORTS.md) | [Register probe](../mcu/boards/purifier-ports/check_elf.py) and [Renode](../sim/renode/tests/products.robot) |
-| 4 · `mb5` | [4](PINMAP_MB5.md) | [F103RC binding](../mcu/boards/purifier-ports/PORTS.md) | Register probe and Renode |
-| 4 Pro · `vb4` | [4 Pro](PINMAP_VB4.md) | [F103RC binding](../mcu/boards/purifier-ports/PORTS.md) | Register probe and Renode |
-| Smartmi · `za1` | [Smartmi](PINMAP_ZA1.md) | [F103RE binding](../mcu/boards/purifier-ports/PORTS.md) | Register probe and Renode |
+| 3H · `mb3` | [AC-M6-B01](PINMAP_AC-M6-B01.md) | [board-3h](../mcu/boards/board-3h/src/) and [app-3h](../mcu/apps/app-3h/src/) | [CortexSim](../sim/cortexsim/README.md), [bootloader](STOCK_BOOTLOADER.md), [paired ESP32](END_TO_END_SIMULATION.md) |
+| Elite · `meb1` | [Elite](PINMAP_MEB1.md) | [F412 binding](../mcu/boards/purifier-ports/PORTS.md) | [Register probe](../mcu/boards/purifier-ports/check_elf.py) and [CortexSim](../sim/cortexsim/tests/products.rs) |
+| 4 · `mb5` | [4](PINMAP_MB5.md) | [F103RC binding](../mcu/boards/purifier-ports/PORTS.md) | Register probe and CortexSim |
+| 4 Pro · `vb4` | [4 Pro](PINMAP_VB4.md) | [F103RC binding](../mcu/boards/purifier-ports/PORTS.md) | Register probe and CortexSim |
+| Smartmi · `za1` | [Smartmi](PINMAP_ZA1.md) | [F103RE binding](../mcu/boards/purifier-ports/PORTS.md) | Register probe and CortexSim |
 
 Elite, 4, 4 Pro and Smartmi share [app-purifier](../mcu/apps/app-purifier/src/).
 Their tests use a serial host model. GPIO and timer replay can confirm
@@ -27,7 +27,7 @@ board or the response of its motor.
 | --- | --- |
 | Select the application and inspect outputs | [Build targets](BUILD_TARGETS.md) · [Workspace commands](../mcu/README.md) · [Dependencies](DEPENDENCIES.md) |
 | Pack or check a transfer | [Image formats and vector addresses](IMAGE_FORMAT.md) |
-| Run a test or interpret a failure | [Local validation](LOCAL_VALIDATION.md) · [Renode suites](../sim/renode/README.md) · [Simulation limits](SIMULATION.md) · [CI coverage](CI.md) |
+| Run a test or interpret a failure | [Local validation](LOCAL_VALIDATION.md) · [Simulation scenarios](../sim/cortexsim/README.md) · [Simulation limits](SIMULATION.md) · [CI coverage](CI.md) |
 
 ## Controls, sensors and display
 

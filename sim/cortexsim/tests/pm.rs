@@ -1,4 +1,4 @@
-//! sim/renode/tests/pm.robot: the particulate sensor on USART6 through Air
+//! pm.robot: the particulate sensor on USART6 through Air
 //! telemetry (3:6), the Auto speed table, the parser and the 91:3 bit 2
 //! fault.
 
@@ -59,7 +59,7 @@ fn set_pm(s: &Sim, raw: u16) {
 }
 
 // The first motor start is ~1.98 s after boot here (EEPROM read-out at
-// 100 kHz, docs/RENODE_COMPARISON.md); waits that span it get 2 s more.
+// 100 kHz, CortexSim's docs/RENODE_COMPARISON.md); waits that span it get 2 s more.
 const BOOT_EXTRA_MS: u64 = 2000;
 
 #[test]

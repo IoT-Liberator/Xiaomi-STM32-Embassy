@@ -29,6 +29,6 @@ zero to CCR3 drives the pin low while the timer keeps running.
 
 [Fault handlers](FAULT_STOP.md) stop the fan before silencing the buzzer. A
 CPU stall without a handler can leave a tone active. The [fan deadline](SUPERVISOR_DEADLINE.md)
-does not gate TIM8. The [Renode suite](../sim/renode/tests/buzzer.robot)
+does not gate TIM8. The [simulation suite](../sim/cortexsim/tests/buzzer.rs)
 observes timer registers. It cannot establish the output stage's current,
 the sound level or whether the low level is electrically silent.

@@ -11,7 +11,7 @@ Which boards, shared components or tools are affected? For changes to the contro
 List the commands you ran and their results. Keep only the relevant lines and note any gaps.
 
 - Host tests:
-- Renode or two-processor simulation (board and scenario):
+- CortexSim or two-processor simulation (board and scenario):
 - Physical observations (model and setup):
 
 <!-- Keep security reports private. Redact identifiers, keys, pairing codes and QR codes from logs and screenshots. Do not attach raw captures or firmware dumps. -->

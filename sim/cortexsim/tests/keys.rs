@@ -1,4 +1,4 @@
-//! sim/renode/tests/touch.robot and button.robot: the touch key (I2C3
+//! touch.robot and button.robot: the touch key (I2C3
 //! 0x10, IRQ on PC7) and the rear button (PC12), through the firmware's
 //! SIM_KEY_EVENTS counters (key 0 touch, key 1 button).
 

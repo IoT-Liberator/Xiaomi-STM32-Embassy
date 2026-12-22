@@ -13,7 +13,7 @@ path = "lib.rs"
 test = false
 doctest = false
 
-# One board per run: `cargo xtask sim --cortexsim --board meb1`.
+# One board per run: `cargo xtask sim --board meb1`.
 [[test]]
 name = "products"
 test = false

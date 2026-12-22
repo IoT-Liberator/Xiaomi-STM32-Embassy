@@ -33,8 +33,8 @@ depend on the model, sensor and negotiated capabilities.
 
 The four [simulator ports](boards/purifier-ports/PORTS.md) use TIM5 for
 Embassy time. They always select simulation, even without `--sim`.
-After installing [Renode](../docs/LOCAL_VALIDATION.md#renode-simulation),
-run the following locally.
+Run the following locally. The [simulation](../docs/LOCAL_VALIDATION.md#simulation)
+needs nothing beyond the Rust toolchain.
 
 ```sh
 export XTASK_LOCKED=1
@@ -75,12 +75,12 @@ runner is selected by default.
 | Feature | Use |
 | --- | --- |
 | `rtt` | Default 3H RTT logging |
-| `sim` | Renode, synthetic parameters and USART2 logs. Mutually exclusive with `rtt`. |
+| `sim` | Simulation, synthetic parameters and USART2 logs. Mutually exclusive with `rtt`. |
 | `sim-params-unknown` | Simulation test of stopped behavior when motor parameters are unavailable |
 | `sim-curve-forced` | Activate [AutoCurve](../docs/AUTO_CURVE.md) in a simulation with synthetic EEPROM values |
 | `fan-brake` | Optional PC2 policy. Unknown brake polarity inhibits hardware operation. |
 
-The [Renode guide](../sim/renode/README.md) describes the default suites
+The [scenario guide](../sim/cortexsim/README.md) describes the default suites
 and mutation tests. The [EEPROM tests](../docs/EEPROM_LAYOUT.md) that
 need a local capture use `AP3H_EVIDENCE_DIR` and skip those comparisons
 when no fixture is available.

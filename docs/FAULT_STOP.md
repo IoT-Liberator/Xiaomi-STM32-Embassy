@@ -31,10 +31,9 @@ logger can lose the message.
 
 ## Simulation coverage
 
-Renode delivers the injected undefined instruction as UsageFault (-10),
-without escalating it to HardFault as hardware does with UsageFault disabled.
-It does not raise a bus fault below RAM, so a real stack overflow cannot be
-simulated. The HardFault test jumps to the handler with an exhausted MSP; it
+The injected undefined instruction escalates to HardFault, because UsageFault
+is disabled, as on hardware. The scenarios do not provoke a real stack
+overflow. The HardFault test jumps to the handler with an exhausted MSP; it
 exercises the handler code, not CPU exception entry.
 
 The real stack-overflow path (flip-link to HardFault with invalid MSP, then

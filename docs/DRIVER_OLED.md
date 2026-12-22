@@ -101,6 +101,6 @@ during the pause. A disconnected panel can stay dark without reporting any error
 on this transmit-only bus.
 
 [Panel tests](../mcu/crates/panel-service/tests) cover command order, frame
-contents and recovery. The [3H display suite](../sim/renode/tests/display.robot)
-and [other product simulations](../sim/renode/tests/products.robot) exercise
+contents and recovery. The [3H display suite](../sim/cortexsim/tests/display.rs)
+and [other product simulations](../sim/cortexsim/tests/products.rs) exercise
 the board paths. Wire timing and optical appearance need physical measurements.

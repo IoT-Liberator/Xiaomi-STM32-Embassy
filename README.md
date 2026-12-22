@@ -9,13 +9,13 @@ are emulator targets only.** Each board has its own pin assignments, clocks
 and image layout. Select one model per build.
 
 The [0.9.1 downloads](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/releases/tag/v0.9.1)
-include `app-3h.signed.slot.bin` for the 3H and a separate archive for Renode.
+include `app-3h.signed.slot.bin` for the 3H and a separate archive for the simulator.
 Check the files against `SHA256SUMS`. See [image formats](docs/IMAGE_FORMAT.md)
 for the difference between a 3H slot and a simulator transfer.
 
 | Xiaomi 3H · Auto | Rust · Auto | ESP32 update | Factory reset | Pairing demo |
 | :---: | :---: | :---: | :---: | :---: |
-| ![Xiaomi 3H showing PM2.5 of 12](docs/images/3h/xiaomi/auto-12.png) | ![Rust showing the same reading](sim/renode/golden/ui/main_pm12.png) | ![Update at 42 percent](sim/renode/golden/ui/update.png) | ![Two-key hold and factory reset countdown](docs/images/3h/factory-reset.gif) | ![Illustrative QR with an all-zero manual code](docs/images/3h/pairing.png) |
+| ![Xiaomi 3H showing PM2.5 of 12](docs/images/3h/xiaomi/auto-12.png) | ![Rust showing the same reading](sim/golden/ui/main_pm12.png) | ![Update at 42 percent](sim/golden/ui/update.png) | ![Two-key hold and factory reset countdown](docs/images/3h/factory-reset.gif) | ![Illustrative QR with an all-zero manual code](docs/images/3h/pairing.png) |
 
 [**Open the OLED gallery**](docs/UI_GALLERY.md) for side-by-side 3H screens,
 animated button holds and examples of the pairing and update screens.
@@ -42,7 +42,7 @@ on each target.
   fixed Sleep speed with a continuous response to the one-minute PM2.5 average.
   Auto and Sleep each have a curve, offset and speed cap. The default 3H
   build keeps the original response. The `sim-curve-forced` variant exercises
-  the continuous curve in Renode.
+  the continuous curve in the simulator.
 - **[Update progress](docs/UI_GALLERY.md#update-progress)** adds a bar and
   the highest percentage reported by the ESP32. Without a percentage the
   bar stays empty. The MCU's own firmware transfer has no percentage.
@@ -82,8 +82,9 @@ bootloader. **Do not flash an ELF, `boot-3h` or a `*.sim.bin` transfer.**
 
 ## Run a virtual purifier
 
-Install [Renode and its test tools](docs/LOCAL_VALIDATION.md#renode-simulation).
-For example, to pack and verify Elite and run its local tests, use
+The tests run on [CortexSim](https://github.com/IoT-Liberator/CortexSim), which Cargo
+builds from a pinned revision. For example, to pack and verify Elite and run
+its local tests, use
 
 ```sh
 cargo xtask pack --board meb1
@@ -94,7 +95,7 @@ cargo xtask sim --board meb1
 For the 3H suites, run `cargo xtask sim --board mb3`. The four other targets
 boot both the ELF and the payload from a verified transfer, using a simulated
 MIIO peer. You can also [verify a signed transfer](docs/IMAGE_FORMAT.md#signed-simulator-transfers)
-or [boot it from a Matter OTA simulator file](docs/IMAGE_FORMAT.md#matter-ota-containers-for-renode).
+or [boot it from a Matter OTA simulator file](docs/IMAGE_FORMAT.md#matter-ota-containers-for-the-simulator).
 These tests do not establish that a physical bootloader accepts the image.
 
 ## Documentation

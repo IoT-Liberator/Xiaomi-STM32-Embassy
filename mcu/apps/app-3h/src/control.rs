@@ -325,7 +325,7 @@ async fn run(mut uart: impl Read + Write) {
 }
 
 /// Simulation only: the presses that reached this task, per key (0 touch, 1 rear button), short at
-/// `2 * key` and long at `2 * key + 1`. The Renode suites read it by its symbol.
+/// `2 * key` and long at `2 * key + 1`. The simulation scenarios read it by its symbol.
 #[cfg(feature = "sim")]
 #[unsafe(no_mangle)]
 pub static SIM_KEY_EVENTS: [core::sync::atomic::AtomicU32; 4] =

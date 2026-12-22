@@ -1,4 +1,4 @@
-//! sim/renode/tests/buzzer.robot. Renode samples the TIM8 registers; here
+//! buzzer.robot. Renode samples the TIM8 registers; here
 //! the buzzer is the waveform on PC8 (TIM8_CH3): sounding = the pin
 //! toggles.
 
@@ -85,7 +85,7 @@ fn update_hold_silences_the_panel() {
     // Renode starts at once. Here the EEPROM read-out (blocking, at the
     // 100 kHz bus rate, the first ~2 s) keeps the control task from the
     // line for ~18 ms, past the first silent sample: start after it
-    // (docs/RENODE_COMPARISON.md, EEPROM read-out bus time).
+    // (CortexSim's docs/RENODE_COMPARISON.md, EEPROM read-out bus time).
     s.host_run(BOOT_EXTRA_MS);
     set_ok(&mut s, 5, 1, "true");
     s.host_silent(true);
@@ -95,7 +95,7 @@ fn update_hold_silences_the_panel() {
     let mut sounding = false;
     // Renode: 20 x 2 ms. The press is seen after the 30 ms debounce at a
     // 10 ms poll, so the chirp starts 30-40 ms after the press plus the
-    // panel's reaction; here 43 ms (docs/RENODE_COMPARISON.md).
+    // panel's reaction; here 43 ms (CortexSim's docs/RENODE_COMPARISON.md).
     for _ in 0..30 {
         s.run_ms(2);
         sounding = s.buzzer_sounding();
@@ -108,7 +108,7 @@ fn update_hold_silences_the_panel() {
     // Renode: 10 ms. The press redraws the panel, a 6 KiB frame sent with
     // blocking SPI at 7 MHz (SPI2 BR=/4 of 28 MHz), which holds the beep
     // task for ~10 ms; the tone stops ~14.4 ms after the line here. Renode's
-    // SPI takes no time (docs/RENODE_COMPARISON.md).
+    // SPI takes no time (CortexSim's docs/RENODE_COMPARISON.md).
     s.run_ms(20);
     silent(&mut s, 30, 2, "buzzer: tone during update hold");
     s.button(false);

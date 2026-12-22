@@ -47,8 +47,8 @@ prevent the timeout and reset.
 
 - [Unicorn tests](../sim/stock-bootloader/tests/test_update_entry.py)
   cover the flag writes, reset, offer, installation and interruption points.
-- [3H Renode tests](../sim/renode/tests/update.robot) exercise both
+- [3H simulation tests](../sim/cortexsim/tests/update.rs) exercise both
   ordinary and extension-aware hosts.
-- [Other models](../sim/renode/tests/products.robot) boot a verified
+- [Other models](../sim/cortexsim/tests/products.rs) boot a verified
   payload, restore saved power, receive the request and verify a stopped
   timer and unchanged word at the 3H flag address.

@@ -39,7 +39,7 @@ From `mcu/` run `cargo xtask pack --board mb5` and then
 [ELF inspector](../mcu/xtask/src/product.rs) checks the selected
 `PURIFIER_MODEL` symbol, vector layout, reset entry, segment placement
 and memory limits. Once the ELF metadata is gone, a raw transfer alone
-cannot identify which 4 family pinout it belongs to. [Renode](../sim/renode/README.md)
+cannot identify which 4 family pinout it belongs to. [The simulation](../sim/cortexsim/README.md)
 boots the verified payload directly, bypassing any vendor loader.
 
 ### Signed simulator transfers
@@ -48,7 +48,9 @@ The [host tool](../tools/product_transfer.py) binds one of `meb1`, `mb5`,
 `vb4` or `za1` to an exact transfer. The binary keeps the layout above.
 The signature covers a separate JSON manifest with the model, workspace
 version, vector address and offset, key ID and SHA-256 digests of both the
-complete file and the payload Renode boots. The target is always `renode`.
+complete file and the payload the simulator boots. The target is always `renode`,
+a fixed name in the format that says simulator only. It dates from the first
+simulator and stays, so that existing files remain valid.
 Neither the Xiaomi updater nor the Matter companion can install these files
 on the four physical controllers.
 
@@ -82,7 +84,7 @@ all four suites with a temporary test key. The host tests also cover
 fragmented input, corruption, truncation, changed manifests, a different
 signer and swapping images between the 4 and 4 Pro.
 
-### Matter OTA containers for Renode
+### Matter OTA containers for the simulator
 
 [The simulator packer](../tools/product_matter.py) uses the official CHIP
 `src/app/ota_image_tool.py` to create and extract a Matter OTA file. Its
@@ -114,7 +116,8 @@ python3 tools/product_matter.py verify mb5 matter/mb5.renode-mcu.ota \
 
 Verification works offline without CHIP. It checks the fixed header, the
 exact test identity, the version, lengths and SHA-256 of the entire Matter
-payload. The inner data starts with `RENODE-MCU` followed by bytes `00 01`,
+payload. The names `renode` and `RENODE-MCU` are part of the format, as above.
+The inner data starts with `RENODE-MCU` followed by bytes `00 01`,
 a little-endian 32-bit manifest length and a little-endian 16-bit signature
 length. The remainder contains the exact JSON, DER signature and native
 transfer, in that order. The ECDSA signature covers the manifest with the
@@ -123,7 +126,7 @@ only. Replacing the product ID cannot change the signed controller model.
 
 With `--native`, verification also compares all three embedded files byte
 for byte with the originals. With `--simulate`, the verified transfer
-boots in the same Renode test as the native image. This checks packaging
+boots in the same simulation test as the native image. This checks packaging
 and simulated startup. It does not exercise a Matter network, device-side
 installation or a physical bootloader. Set `CHIP_OTA_TOOL` when running
 the host test suite to compare its synthetic containers with CHIP output.

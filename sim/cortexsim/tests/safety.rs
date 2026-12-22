@@ -1,4 +1,4 @@
-//! sim/renode/tests/safety.robot of the firmware repository, step by step,
+//! safety.robot of the firmware repository, step by step,
 //! on this emulator (fan model in its Renode-compatible profile).
 //!
 //! One deliberate difference, reported: "Start Healthy Fan" waits up to

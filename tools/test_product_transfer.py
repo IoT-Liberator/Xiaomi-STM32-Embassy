@@ -66,13 +66,8 @@ class ProductTransfer(unittest.TestCase):
                 fragments = (data[i : i + 137] for i in range(0, len(data), 137))
                 received = receive(board, fragments, metadata, signature, self.public)
                 self.assertEqual(received, data)
-                # 1: Renode; cortexsim: the same scenarios on CortexSim.
-                if (simulator := os.environ.get("SIMULATE_PRODUCTS")) == "1":
+                if os.environ.get("SIMULATE_PRODUCTS") == "1":
                     simulate(board, received)
-                elif simulator == "cortexsim":
-                    simulate(board, received, simulator)
-                else:
-                    self.assertIsNone(simulator, "unknown simulator")
 
     def test_truncated_or_damaged_transfer(self):
         for board, (data, metadata, signature) in self.inputs.items():
@@ -132,7 +127,7 @@ class ProductTransfer(unittest.TestCase):
             matter.verify("vb4", self.simulator_ota("mb5", body), self.public)
         with self.assertRaisesRegex(ValueError, "wrong board"):
             matter.verify("vb4", self.simulator_ota("vb4", body), self.public)
-        with self.assertRaisesRegex(ValueError, "Renode controller envelope"):
+        with self.assertRaisesRegex(ValueError, "simulator controller envelope"):
             matter.verify(
                 "mb5", self.simulator_ota("mb5", b"!" + body[1:]), self.public
             )

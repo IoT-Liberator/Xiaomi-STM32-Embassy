@@ -1,4 +1,4 @@
-//! sim/renode/tests/climate.robot: the SHT3x on I2C1 through the MIIO
+//! climate.robot: the SHT3x on I2C1 through the MIIO
 //! link (3:8 temperature, 3:7 humidity, 91:3 bit 3 climate fault).
 
 mod common;

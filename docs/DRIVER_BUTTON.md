@@ -54,7 +54,7 @@ bytes, `1A 00 id 00 check`. The check bytes for IDs 1–5 are `BF 92 66 C8 3C`,
 respectively. A new `1A` restarts framing. Only validated IDs reach the gesture
 qualifier. Disabling gestures clears the decoder and the pending repeat count.
 
-The [button](../sim/renode/tests/button.robot) and [touch](../sim/renode/tests/touch.robot)
+The [button](../sim/cortexsim/tests/keys.rs) and [touch](../sim/cortexsim/tests/keys.rs)
 suites exercise the 3H path. [Product tests](../mcu/crates/panel-service/tests/products.rs)
 cover timing and actions for the other boards. Electrical polarity and timing
 on those boards still require physical verification.

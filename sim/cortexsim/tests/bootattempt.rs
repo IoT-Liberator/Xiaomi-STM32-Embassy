@@ -1,4 +1,4 @@
-//! sim/renode/tests/bootattempt.robot: the boot-attempt record in the
+//! bootattempt.robot: the boot-attempt record in the
 //! last SRAM words and the hand-back to the loader after three unhealthy
 //! starts.
 //!
