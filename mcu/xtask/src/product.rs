@@ -185,7 +185,6 @@ pub fn run(t: Target, command: Task, opts: CargoOpts) -> Result<()> {
             cortexsim,
             args,
         } => {
-            ensure!(!cortexsim, "--cortexsim has only the 3H so far");
             let elf = build(t, true, opts)?;
             let bytes = fs::read(&elf)?;
             audit(t, &bytes, None)?;
@@ -197,7 +196,12 @@ pub fn run(t: Target, command: Task, opts: CargoOpts) -> Result<()> {
             } else {
                 built
             };
-            sim::product(&elf, t.id(), t.verify(&transfer)?, &args)?;
+            let payload = t.verify(&transfer)?;
+            if cortexsim {
+                crate::cortexsim::product(&elf, t.id(), &transfer, &args)?;
+            } else {
+                sim::product(&elf, t.id(), payload, &args)?;
+            }
         }
         Task::Lint => cargo::run(
             &[

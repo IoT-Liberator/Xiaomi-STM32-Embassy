@@ -1,4 +1,4 @@
-# The 3H firmware scenarios on CortexSim (https://github.com/IoT-Liberator/CortexSim),
+# The firmware scenarios on CortexSim (https://github.com/IoT-Liberator/CortexSim),
 # started by `cargo xtask`. Simulation only.
 [package]
 name = "firmware-scenarios"
@@ -13,9 +13,14 @@ path = "lib.rs"
 test = false
 doctest = false
 
+# One board per run: `cargo xtask sim --cortexsim --board meb1`.
+[[test]]
+name = "products"
+test = false
+
 [dependencies]
-cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "567d946b281e0cfe0e72fa57205c750b13cb679f" }
-cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "567d946b281e0cfe0e72fa57205c750b13cb679f" }
+cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "77cd69660ed7052664f790e4e06d15ee8a402813" }
+cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "77cd69660ed7052664f790e4e06d15ee8a402813" }
 
 [profile.release]
 opt-level = 3

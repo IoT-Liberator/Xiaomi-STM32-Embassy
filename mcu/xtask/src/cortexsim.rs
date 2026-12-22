@@ -1,8 +1,12 @@
-//! The 3H scenarios on CortexSim (sim/cortexsim): the same scenarios, the same mutants and the
-//! same expected failures as in Renode (sim.rs), run as the Rust tests of that crate.
+//! The firmware scenarios on CortexSim (sim/cortexsim): the same scenarios, the same mutants and
+//! the same expected failures as in Renode (sim.rs), run as the Rust tests of that crate.
 use crate::sim::{Case, build_variant, repo};
-use anyhow::{Context, Result, bail};
-use std::{path::PathBuf, process::Command};
+use anyhow::{Context, Result, bail, ensure};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// The firmware variants: extra features, target directory, the variable the scenarios read.
 const VARIANTS: &[(&str, &str, &str)] = &[
@@ -28,6 +32,14 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         "target/sim-params-unknown",
         "SIM_PARAMS_UNKNOWN_ELF",
     ),
+];
+
+/// What the scenarios of another board read (tests/products.rs).
+const PRODUCT: [&str; 4] = [
+    "SIM_PRODUCT",
+    "SIM_PRODUCT_ELF",
+    "SIM_PRODUCT_TRANSFER",
+    "SIM_PRODUCT_VERSION",
 ];
 
 fn features(parts: &[&str]) -> String {
@@ -59,13 +71,44 @@ fn command(images: &[(&str, PathBuf)]) -> Result<Command> {
         .env("RUST_BACKTRACE", "0");
     // This crate has its own workspace and builds for the host.
     c.env_remove("CARGO_TARGET_DIR").env_remove("RUSTFLAGS");
-    for (_, _, var) in VARIANTS {
+    for var in VARIANTS.iter().map(|v| v.2).chain(PRODUCT) {
         c.env_remove(var);
     }
     for (var, elf) in images {
         c.env(var, elf);
     }
     Ok(c)
+}
+
+/// The scenarios of the Elite, 4, 4 Pro or Smartmi, from the ELF and from the verified transfer.
+pub fn product(elf: &Path, id: &str, transfer: &[u8], args: &[String]) -> Result<()> {
+    let path = crate::cargo::root()?.join(format!("target/sim-{id}/verified-transfer.bin"));
+    fs::write(&path, transfer)?;
+    let elf = fs::canonicalize(elf)?;
+    let out = command(&[])?
+        .args(["--test", "products"])
+        .args(args)
+        .args(["--", id])
+        .env("SIM_PRODUCT", id)
+        .env("SIM_PRODUCT_ELF", elf)
+        .env("SIM_PRODUCT_TRANSFER", &path)
+        .env("SIM_PRODUCT_VERSION", env!("CARGO_PKG_VERSION"))
+        .output()
+        .context("run the CortexSim scenarios")?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    print!("{text}");
+    if !out.status.success() {
+        bail!(
+            "{id} simulation failed\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    // The board is chosen by name: a wrong one would run nothing and pass.
+    ensure!(
+        text.contains(&format!("test {id}::board_boots_and_exchanges_miio ... ok")),
+        "no {id} scenario ran"
+    );
+    Ok(())
 }
 
 pub fn run(opts: crate::cargo::CargoOpts, args: &[String]) -> Result<()> {
