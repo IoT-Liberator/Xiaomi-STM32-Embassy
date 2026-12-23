@@ -213,6 +213,15 @@ fn s1_door_open_is_caught_by_the_poll_without_an_edge_interrupt_on(image: &str) 
     // NVIC_ICER0 bit 10 = EXTI4 (the door line).
     s.write32(0xE000_E180, 0x400);
     assert_eq!(s.read32(0xE000_E100) & 0x400, 0, "EXTI4 still enabled");
+    // Each 5 ms pass masks the line (EXTI_IMR bit 4) for about 11 us while it re-arms its wait. An edge in
+    // that gap leaves nothing pending, so open the door outside it.
+    let mut waited = 0;
+    while s.read32(0x4001_3C00) & 0x10 == 0 {
+        assert!(waited < 1000, "the door line stayed masked for 1 ms");
+        let next = s.b.mcu.ns() + 1000;
+        s.b.run_until_ns(next);
+        waited += 1;
+    }
     let before = s.episodes();
     let opened = s.now_us();
     s.b.set_door(true);
