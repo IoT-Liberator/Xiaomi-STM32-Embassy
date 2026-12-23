@@ -58,7 +58,7 @@ the ESP32 the same interval on its simulation clock.
    can report the running header through [service 91](MIIO_EXTENSIONS.md#applicability).
    A return to v17 requires a separate backup. Staging is reused during transfer.
 
-The [host scenarios](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/cortexsim/test_update.py) covers upgrade,
+The [host scenarios](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/cortexsim/test_update.py) cover upgrade,
 downgrade, a round trip without a power cycle, a signing-key mismatch,
 an MCU power cut during transfer or copy, and an ESP32 restart during
 transfer. The [esp-emu scenarios](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/cortexsim/test_emu.py)
