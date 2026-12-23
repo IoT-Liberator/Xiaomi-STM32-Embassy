@@ -1,4 +1,4 @@
-//! sim/renode/tests/handoff.robot: starting from the state the stock
+//! handoff.robot: starting from the state the stock
 //! bootloader leaves behind.
 
 mod common;

@@ -118,7 +118,7 @@ fault latched in one start is not remembered by the next (it is not remembered a
   starts without the mark, then the fourth returns and the bootloader runs its full window (100 polls, its own flag
   handling, reset), with no flash operation and no RAM write below `0x20001000` from our code, and the next start
   counts 1 again; an image offered in that window is received, installed and entered.
-- Renode `bootattempt.robot`: a fresh start counts 1 and is marked after about 3 s (not before 2.5 s); a count of 2
+- Simulation `bootattempt.rs`: a fresh start counts 1 and is marked after about 3 s (not before 2.5 s); a count of 2
   becomes 3, then 0; a damaged record is a fresh start; with a count of 3 and a stand-in loader, control is back in
   the stand-in with its stack pointer, the bootloader's table selected, SysTick interrupt on, interrupts unmasked, the
   record cleared, the fan clock never started and the hand-off state not cleaned up.
@@ -135,11 +135,11 @@ fault latched in one start is not remembered by the next (it is not remembered a
   one the stage wrote, RAM kept over each reset) are followed by a fourth start that returns to the bootloader, which
   runs its full window and resets, and the next start counts 1. The handlers are entered by setting the program
   counter after the firmware selected its run-time table; exception entry itself is not exercised.
-- Faults before the mark, Renode `fault.robot` (both stop variants): a panic, an undefined instruction, an unexpected
+- Faults before the mark, simulation `fault.rs` (both stop variants): a panic, an undefined instruction, an unexpected
   interrupt, a supervisor panic, a supervisor stall and a critical-section stall 1 s after the start each end with the
   fan clock at 0 within 50 ms, a reset request and the count unchanged; three faulting starts through the stand-in
   loader count 1, 2, 3 and the fourth returns to the stand-in; a fault with a damaged record halts; tests of faults after the mark
-  inject only after that mark and also require that no reset was requested. Renode cannot show that the stop
+  inject only after that mark and also require that no reset was requested. This suite does not show that the stop
   came before the reset (the reset clears the timer and the fan model); the emulator test above shows the order.
 - Mutants: `mutant-fault-always-halts` must fail the seven tests that expect the reset; `mutant-fault-always-resets`
   must fail the after-mark tests and the damaged-record test. Both features are refused in a build without `sim`.

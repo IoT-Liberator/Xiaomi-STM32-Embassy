@@ -75,7 +75,7 @@ The [3H settings adapter](../mcu/apps/app-3h/src/control/mb3.rs) checks
 the [EEPROM](DRIVER_EEPROM.md), the speed table and board qualification.
 All six converted speeds must be within motor limits, nondecreasing and
 start at the board sleep speed. A setting change can refresh the anchors.
-The synthetic Renode build supplies a threshold of 75 and six evenly
+The synthetic simulation build supplies a threshold of 75 and six evenly
 spaced clock commands for this check.
 
 The [indicator](../mcu/crates/purifier-core/src/indicator.rs) uses the mean
@@ -155,6 +155,6 @@ rotation for faults and leaves the clock command open-loop, like v17
   formula with a reference and exercise activation, ramp and mode changes.
 - [Wire tests](../mcu/crates/link-service/tests/ext16.rs) exercise accepted
   writes, inactive curves and stale generations.
-- [3H Renode scenario](../sim/renode/tests/curve.robot) checks the active
+- [3H simulation scenario](../sim/cortexsim/tests/curve.rs) checks the active
   simulation path. [Nominal control tests](../mcu/apps/app-purifier/tests/replay.rs)
   exercise Elite and 4 Pro band selection separately.

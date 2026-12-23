@@ -50,7 +50,7 @@ Return to the repository root for the Python examples.
 ## Test the packed 3H application
 
 Activate a Python 3.11 virtual environment. Use the same environment
-for the Renode tests below. Use the pinned Unicorn version from the
+for the transfer tests below. Use the pinned Unicorn version from the
 [requirements file](../sim/stock-bootloader/requirements.txt).
 
 ```sh
@@ -71,22 +71,19 @@ bundle is absent. To exercise the synthetic bootloader too, run
 (cd sim/stock-bootloader && AP3H_EVIDENCE_SEARCH=0 python3 -m pytest -q -rs tests/test_standin.py)
 ```
 
-## Renode simulation
+## Simulation
 
-Install Renode 1.16.1 and point `RENODE_TEST` at its `renode-test`
-executable if needed. The [simulation guide](../sim/renode/README.md)
-lists the supported suites and the report locations.
+The [scenarios](../sim/cortexsim/README.md) are Rust tests. Cargo fetches
+CortexSim at the pinned revision on the first run. Nothing else is installed.
 
 ```sh
-python3 -m pip install --require-hashes --no-deps -r sim/renode/requirements.txt
-cargo install defmt-print --locked --version 1.2.0
 (cd mcu && XTASK_LOCKED=1 cargo xtask sim --board mb3)
 (cd mcu && XTASK_LOCKED=1 cargo xtask sim --board meb1)
 ```
 
 Substitute `mb5`, `vb4` or `za1` for `meb1` to run each other model.
-The longer 3H mutation suite runs with `cargo xtask sim-mutants` from
-`mcu/`. To reproduce a single CI shard, pass `--shard 1/4`, `--shard 2/4`,
+The 3H mutation suite runs with `cargo xtask sim-mutants` from `mcu/`.
+To reproduce a single CI shard, pass `--shard 1/4`, `--shard 2/4`,
 `--shard 3/4` or `--shard 4/4`.
 
 ## ESP32 sender and esp-emu
@@ -104,5 +101,5 @@ cat mcu-revision.txt
 
 For the test using esp-emu, the ESP32 checkout supplies the Python
 runtime, the ESP-IDF project and the firmware signing tools. The STM32
-checkout supplies the Renode models and stand-ins. See [the scenarios](END_TO_END_SIMULATION.md#serial-timing-and-image-handoff)
+checkout supplies the application and the stand-ins. See [the scenarios](END_TO_END_SIMULATION.md#serial-timing-and-image-handoff)
 for the scope of the simulation.

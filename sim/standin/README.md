@@ -3,7 +3,7 @@
 **Simulation only. Never flash or distribute these binaries as device firmware.**
 These two Rust programs let the [3H end-to-end simulation](../../docs/END_TO_END_SIMULATION.md)
 exercise updates without manufacturer binaries. They model the AC-M6-B01
-only. Elite, 4, 4 Pro and Smartmi use [direct payload startup](../renode/README.md)
+only. Elite, 4, 4 Pro and Smartmi use [direct payload startup](../cortexsim/README.md)
 in their own simulations.
 
 | Image | Target region | Role |

@@ -79,7 +79,7 @@ def manifest(board, image, key_id):
     profile = BOARDS[board]
     fields = {
         "format": "iot-liberator-mcu-transfer-v1",
-        "target": "renode",
+        "target": "renode",  # fixed name in the format: simulator only
         "board": board,
         "model": profile.model,
         "version": VERSION,
@@ -136,7 +136,7 @@ def receive(board, chunks, metadata, signature, public_key):
     return image
 
 
-def simulate(board, image, simulator="renode"):
+def simulate(board, image):
     # Pass a snapshot of the verified bytes, never reopen the caller's path.
     with tempfile.TemporaryDirectory() as work:
         transfer = Path(work) / f"{board}.sim.bin"
@@ -151,7 +151,6 @@ def simulate(board, image, simulator="renode"):
                 board,
                 "--transfer",
                 transfer,
-                *(["--cortexsim"] if simulator == "cortexsim" else []),
             ],
             check=True,
             cwd=MCU,

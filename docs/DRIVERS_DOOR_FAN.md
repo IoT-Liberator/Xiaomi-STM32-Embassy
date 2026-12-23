@@ -30,7 +30,7 @@ observed feedback rate at this setting is about 97 pulses/s.
 The supervisor wakes on door edges and a TIM4 compare approximately
 5 ms after each feed. A high sample opens the door immediately. Closed
 samples must span 50 ms with no gap above 20 ms. An opening that fits
-inside an interrupt re-arm gap can go unseen. The [Renode door tests](../sim/renode/tests/safety.robot)
+inside an interrupt re-arm gap can go unseen. The [simulated door tests](../sim/cortexsim/tests/safety.rs)
 also check the poll path with the edge interrupt disabled. Their 50 ms
 limit is a simulation criterion, not a physical stopping time.
 

@@ -86,10 +86,10 @@ unknown values and neighbouring bytes intact when a setting is unchanged.
 
 - [Driver tests](../mcu/crates/drivers/ee24/tests/driver.rs) cover addressing,
   range checks, bus errors and page boundaries.
-- [3H EEPROM scenarios](../sim/renode/tests/nv.robot) exercise both passes,
+- [3H EEPROM scenarios](../sim/cortexsim/tests/nv.rs) exercise both passes,
   blank and inconsistent images, climate polling and delayed motor start.
-- [Product scenarios](../sim/renode/tests/products.robot) seed model-specific
+- [Product scenarios](../sim/cortexsim/tests/products.rs) seed model-specific
   prefixes and check persisted byte counts, selected values and saved power.
-- The [Renode EEPROM model](../sim/renode/models/Ee24Model.cs) counts written
-  bytes and supports injected read errors. It cannot reproduce a missing
-  acknowledgement or the physical programming interval.
+- The [EEPROM model](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ee24.rs)
+  withholds its acknowledgement during a write cycle, wraps writes inside a page
+  and supports injected read errors. Its write time is a datasheet value.

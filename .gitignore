@@ -15,7 +15,6 @@ __pycache__/
 # Generated LLVM host-test coverage profiles
 *.profraw
 *.profdata
-sim/renode/results/
 sim/**/log.html
 sim/**/report.html
 sim/**/robot_output.xml

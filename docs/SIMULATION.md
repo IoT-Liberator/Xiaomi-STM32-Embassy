@@ -1,16 +1,15 @@
 # Purifier simulation coverage and limits
 
 Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
-[Renode guide](../sim/renode/README.md) for commands, suites and reports.
-[CI coverage](CI.md) explains when GitHub runs the 3H suites and how to
-run the other four boards locally.
+[scenario guide](../sim/cortexsim/README.md) for commands and scenarios.
+[CI coverage](CI.md) explains what GitHub runs.
 
 ## Choose a test
 
 | Question | Environment | Coverage |
 | --- | --- | --- |
 | Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
-| Does the linked application start and react to peripheral events? | [Renode](../sim/renode/README.md) | Five boards with a simulated MIIO peer and board-specific peripherals |
+| Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five boards with a simulated MIIO peer and board-specific peripherals |
 | Are the clocks, GPIO selections and timer encodings correct in the linked simulator ELFs? | [Register probe](../mcu/boards/purifier-ports/PORTS.md) | Elite, 4, 4 Pro and Smartmi, using Unicorn |
 | Does a 3H image satisfy the loader's boot and handoff rules? | [Bootloader harness](../sim/stock-bootloader/README.md) | 3H slots, startup, reset, interrupted transfers and optional comparisons with a private capture |
 | Does an ESP32 sender complete a transfer through a simulated restart? | [End-to-end simulation](END_TO_END_SIMULATION.md) | Companion ESP32 project with the 3H [stand-ins](../sim/standin/README.md) |
@@ -22,128 +21,111 @@ board. Timing figures below are in virtual time unless stated otherwise.
 
 ## Board models
 
-Renode 1.16.1 uses explicit timer frequencies in the platform descriptions.
-RCC writes alone do not set those frequencies. GPIO and EXTI inputs are
-wired separately where the test needs a level and an interrupt. This lets
-a scenario check both paths while leaving physical pin routing and port
-selection to separate checks.
+[CortexSim](https://github.com/IoT-Liberator/CortexSim) runs the linked
+image on a model of the chip and wires board devices to its pins. Clock
+frequencies follow from the firmware's RCC writes, pins from its GPIO
+configuration, and interrupts from the EXTI and peripheral registers. A
+scenario fails when the firmware reaches a register or an address that is
+not modelled.
 
-| Platform | Clock model | Fan command | Update behaviour |
+| Board | Chip and clock | Fan command | Update behaviour |
 | --- | --- | --- | --- |
-| [3H](../sim/renode/platforms/ac-m6-b01.repl) | F412, 56 MHz, Embassy TIM2 | TIM5 CH2 clock, modelled feedback | 3H flag and reset request |
-| [Elite](../sim/renode/platforms/meb1.repl) | F412, 72 MHz, Embassy TIM5 | TIM3 CH2 | Stop and hold |
-| [4](../sim/renode/platforms/mb5.repl) | GD32, 72 MHz, Embassy TIM5 | TIM2 CH2 | Stop and hold |
-| [4 Pro](../sim/renode/platforms/vb4.repl) | GD32, 72 MHz, Embassy TIM5 | TIM4 CH3 | Stop and hold |
-| [Smartmi](../sim/renode/platforms/za1.repl) | GD32, 120 MHz, Embassy TIM5 | TIM2 CH2 | Stop and hold |
+| 3H | F412, 56 MHz, Embassy TIM2 | TIM5 CH2 clock, modelled feedback | 3H flag and reset request |
+| Elite | F412, 72 MHz, Embassy TIM5 | TIM3 CH2 | Stop and hold |
+| 4 | GD32, 72 MHz, Embassy TIM5 | TIM2 CH2 | Stop and hold |
+| 4 Pro | GD32, 72 MHz, Embassy TIM5 | TIM4 CH3 | Stop and hold |
+| Smartmi | GD32, 120 MHz, Embassy TIM5 | TIM2 CH2 | Stop and hold |
 
-The [GD32 model](../sim/renode/platforms/gd32-purifier.repl) combines a
-Cortex-M4F with an F1-style peripheral map and
-[register responses](../sim/renode/models/ProductDevices.cs) for the clock
-and power controllers. It models oscillator status flags and clock
-switch acknowledgements. Oscillator startup, PLL lock and bus timing on silicon
-remain unmeasured. Elite routes the PA5 contact to EXTI5 independently of
-the PB5 PWM output.
+The wiring of the last four is in the [pin maps](README.md) and not measured
+on a board. The Smartmi's exact chip is an assumption. The simulator's [board notes](https://github.com/IoT-Liberator/CortexSim/blob/main/docs/BOARDS.md)
+list what is weak or unknown, and its [chip notes](https://github.com/IoT-Liberator/CortexSim/blob/main/docs/chips/STM32F412.md)
+list the registers and their gaps. Oscillator startup and PLL lock on
+silicon remain unmeasured.
 
 ### Application startup
 
-The [3H smoke suite](../sim/renode/tests/smoke.robot) starts at the primary
-slot's vector table (`0x0800C200`) and checks that the application selects
-its runtime table (`0x0800C400`). It also checks the HSE-derived PLL setup
+The [3H smoke scenarios](../sim/cortexsim/tests/smoke.rs) start at the primary
+slot's vector table (`0x0800C200`) and check that the application selects
+its runtime table (`0x0800C400`). They also check the HSE-derived PLL setup
 (16 MHz input, M = 8, N = 56, P = Q = 2, APB1 divided by two, APB2 undivided).
-TIM2, TIM4, TIM5 and TIM8 each use 56 MHz in this model.
 
-The [3H simulation logger](../mcu/boards/board-3h/src/sim_log.rs) routes raw `defmt` frames over USART2 to a file
-backend for `defmt-print`. The smoke test checks the startup log and second
-500 ms heartbeat. The [Cargo configuration](../mcu/.cargo/config.toml)
-defaults `DEFMT_LOG` to `info`. The logger requires no simulated pin mux.
-USART2 has other assignments on the simulator profiles.
+The [3H simulation logger](../mcu/boards/board-3h/src/sim_log.rs) sends raw
+`defmt` frames over USART2, which the tests decode. The smoke scenario checks
+the startup log and the second 500 ms heartbeat. The
+[Cargo configuration](../mcu/.cargo/config.toml) defaults `DEFMT_LOG` to
+`info`. The logger requires no pin. It blocks inside a critical section, so
+the simulated USART2 sends in no time. At a real baud rate it would delay
+interrupts enough to lose MIIO bytes.
 
-The [product suite](../sim/renode/tests/products.robot) runs Elite, 4,
-4 Pro and Smartmi as separate ELFs. It also starts each verified binary
-payload directly at its own [vector address](IMAGE_FORMAT.md). This checks
-the extracted image without ELF loader metadata. It exercises no bootloader,
+The [product scenarios](../sim/cortexsim/tests/products.rs) run Elite, 4,
+4 Pro and Smartmi as separate ELFs. They also start each verified binary
+payload at its own [vector address](IMAGE_FORMAT.md). This checks the
+extracted image without ELF loader metadata. It exercises no bootloader,
 installation or rollback on those four boards.
 
 ## Motor and timing observations
 
 ### 3H fan and deadline
 
-[FanModel](../sim/renode/models/FanModel.cs) watches 16-bit and 32-bit
-writes to TIM5 CR1, CCER, PSC and ARR. A run requires CEN, CC2E and an open
-timer gate. The model records each start and stop in microseconds, even for
-a run shorter than its 1 ms feedback tick. Its 100 ms spin-up and one FG
-pulse per ten clock periods are synthetic defaults. `Stalled` suppresses
-feedback and `PulseFG` injects an edge.
+The [fan model](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/fan.rs) follows the output wave of TIM5 channel 2,
+including the gate that TIM4 closes for the [3H deadline](SUPERVISOR_DEADLINE.md).
+It records each start and stop. Its spin-up time and one FG pulse per ten
+clock periods in the safety scenarios are synthetic. A stall suppresses the
+feedback.
 
-Renode lacks the timer slave mode used by the [3H deadline](SUPERVISOR_DEADLINE.md).
-The fan model applies gating from the TIM5 SMCR write and TIM4 trigger
-state, tracking the one-pulse deadline. The release's SMCR readback is
-zero. Every millisecond the model compares its other tracked registers
-with Renode. A nonzero `ShadowMismatches` indicates model disagreement.
-`ShadowMismatchMask` identifies TIM4 counting state (1), TIM5 CR1 (4),
-CCER (8), PSC (16) or ARR (32). Byte writes, output waveform shape and
-full preload behaviour are outside the model.
-
-The [safety suite](../sim/renode/tests/safety.robot) opens PB4 with EXTI4
-disabled and checks that the 5 ms poll stops the clock within 50 ms.
+The [safety scenarios](../sim/cortexsim/tests/safety.rs) open PB4 with EXTI4
+disabled and check that the 5 ms poll stops the clock within 50 ms.
 The pending interrupt must remain unserviced. The optional brake variant
-checks PC2 ordering against TIM5 using `BrakeOrderViolations`. A stopped
-clock cannot tell the test when the rotor stopped.
+checks PC2 ordering against TIM5. A stopped clock cannot tell the test when
+the rotor stopped.
 
 The other four profiles compare commanded timer registers and exercise
-contact stops. They have no continuous fan model. Among these four, only
-4 Pro uses an independent TIM3 deadline interrupt. The 3H timer-gate
-results apply only to 3H.
+contact stops. Their fan models use placeholder delay and inertia. Among
+these four, only 4 Pro uses an independent TIM3 deadline interrupt. The 3H
+timer-gate results apply only to 3H.
 
-### Timer comparisons in Renode 1.16.1
+### Time on buses and in flash
 
-A thread-mode alarm near a half-period boundary can arrive one 16-bit
-counter wrap late, about 65.5 ms at 1 MHz. The 3H supervisor uses a dedicated
-TIM4 compare interrupt, independent of the Embassy alarm queue.
-
-The pinned timer model also misses a compare value of zero. If no earlier
-alarm is scheduled, thread-mode timers can stall while UART interrupts
-still wake the link. [CompareZeroFix](../sim/renode/models/CompareZeroFix.cs)
-checks channel 2 of the relevant time-driver timer once per millisecond.
-When the compare interrupt is enabled and the low 16 bits are zero, it
-writes 1 and increments `Repairs`. The [3H button test](../sim/renode/tests/button.robot)
-disables this repair to demonstrate the stall, then re-enables it and
-checks recovery. The repair changes only the simulator.
+I²C, SPI and UART transfers take the time that the configured rates give.
+The two full EEPROM reads before the first 3H motor start therefore take
+about 1.9 s, and a panel frame about 10 ms. Flash erase and program take
+the datasheet's typical times. None of these times was compared with a
+capture from a board.
 
 ## Sensors, storage and display
 
 | Model | What it exercises | Limit |
 | --- | --- | --- |
-| [PMS](../sim/renode/models/PmsModel.cs) | Paced 3H USART6 frames, selectable header, checksum corruption and silence | No [Cubic identity exchange](DRIVER_PMS.md#h43-identity-and-calibration). Other boards receive synthetic H44 frames from the serial peer. |
-| [SHT3x](../sim/renode/models/Sht3xModel.cs) | Periodic measurements on 3H and Smartmi. The 3H suite exercises CRC rejection, expiry and restart. | Invalid data models a silent sensor. Host tests exercise bus errors. |
-| [Product devices](../sim/renode/models/ProductDevices.cs) | SHT4x, Elite touch and Smartmi [gas compensation](DRIVER_TH.md#smartmi-gas-compensation) | Synthetic values. The [reader](DRIVER_RFID.md) stub cannot select a tag. |
-| [EEPROM](../sim/renode/models/Ee24Model.cs) | 8192-byte backing store, injected read errors and counts of bytes written. [Layout](EEPROM_LAYOUT.md) varies by model. | No NACK or programming delay. The model cannot infer how many bytes the master consumed and leaves its read pointer unchanged. |
-| [3H touch](../sim/renode/models/TouchModel.cs) | Scripted I2C3 responses and PC7 interrupt | [Gesture tests](PANEL_INPUT.md) use synthetic edges and durations. |
-| [3H OLED](../sim/renode/models/Ssd1327Model.cs) | SSD1327 command state and 128 × 128 four-bit RAM on SPI2, D/C on PB14 | [Pixel comparison](../sim/renode/tests/OledFrame.py) covers the visible 128 × 96 boot and pairing frames against [reference PNGs](../sim/renode/golden/ui/). |
-| [Other OLEDs](../sim/renode/models/ProductDevices.cs) | Command prefix and data byte counts. Smartmi checks [DMA1 channel 5](../sim/renode/models/ProductDma.cs) through SPI2. | No full panel RAM comparison. DMA duration uses SPI bit periods without bus arbitration. |
+| [PMS](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/pms.rs) | Paced frames, selectable header, checksum corruption, silence and the [Cubic identity exchange](DRIVER_PMS.md#h43-identity-and-calibration) | The serial number is synthetic. |
+| [SHT3x](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/sht3x.rs) | Periodic measurements on 3H and Smartmi. The 3H scenarios exercise CRC rejection, bus errors, expiry and restart. | Synthetic values |
+| [SHT4x](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/sht4x.rs), [gas sensor](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/sgp30.rs) | Climate on the other boards and Smartmi [gas compensation](DRIVER_TH.md#smartmi-gas-compensation) | The fitted parts are inferred. Synthetic values |
+| [Reader](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/clrc663.rs) | [Reader](DRIVER_RFID.md) commands and a synthetic tag, off by default | Radio behaviour is not modelled. |
+| [EEPROM](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ee24.rs) | 8192-byte store, page wrap, busy time after a write and injected read errors. [Layout](EEPROM_LAYOUT.md) varies by model. | The write time is a datasheet value. |
+| [3H touch](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/touch.rs), [Elite touch](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/touch_keys.rs) | Scripted responses and interrupt lines | [Gesture tests](PANEL_INPUT.md) use synthetic edges and durations. |
+| [3H OLED and the other SSD1327 panels](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ssd1327.rs) | Command state and panel memory | The pixel comparison covers the visible 128 × 96 boot and pairing frames of the 3H against [reference PNGs](../sim/golden/ui/). |
+| [Smartmi OLED](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ssd1320.rs) | Command prefix and data by DMA1 channel 5 through SPI2 | No pixel comparison |
 
-The [3H buzzer test](../sim/renode/tests/buzzer.robot) reads TIM8 CR1, CCER,
-ARR and CCR3. The timer model does not retain BDTR. These checks cover
-tone commands only. See the [UI gallery](UI_GALLERY.md) for the rendered
-screens and [display driver](DRIVER_OLED.md) for controller differences.
+The [3H buzzer scenarios](../sim/cortexsim/tests/buzzer.rs) follow the TIM8
+output. These checks cover tone commands only. See the [UI gallery](UI_GALLERY.md)
+for the rendered screens and [display driver](DRIVER_OLED.md) for controller
+differences.
 
 ## Faults and reset
 
-The [3H fault suite](../sim/renode/tests/fault.robot) covers failures before
+The [3H fault scenarios](../sim/cortexsim/tests/fault.rs) cover failures before
 and after the healthy mark, damaged records and multiple unsuccessful
-starts. Renode delivers an undefined instruction as UsageFault. Its
-exhausted-stack test enters HardFault directly, without modelling exception
-stacking or a physical stack overflow.
+starts. The exhausted-stack test enters HardFault directly, without
+exercising exception stacking or a physical stack overflow.
 
-On the ordinary 3H platform a reset request leaves the processor halted
-with VTOR zero, retains RAM and clears timer and fan counters. The test
+In these scenarios a reset request leaves the processor halted with its
+peripherals at their reset values and RAM retained. The test
 supplies a new [loader handoff](HANDOFF.md) without rewriting the retained
 [boot-attempt record](BOOT_ATTEMPT.md). The [packed-image fault tests](../sim/stock-bootloader/tests/test_fault_reset.py)
 separately observe the order of writes before reset. See [fault handling](FAULT_STOP.md).
 
 ## Update paths
 
-The [3H update suite](../sim/renode/tests/update.robot) answers `get_down`
+The [3H update scenarios](../sim/cortexsim/tests/update.rs) answer `get_down`
 with `down update_fw`, with and without a [service 91](MIIO_EXTENSIONS.md)
 probe. The MCU stops the fan command, falls silent and waits for standstill
 or the one-second limit. The test checks the flag in sector 2, sample bytes
@@ -151,19 +133,10 @@ outside it, the boot-attempt record and the reset request. Subsequent
 transfer and boot use a separate harness. The [other four profiles](UPDATE_ENTRY.md)
 remain silent and stopped until reset, without writing the 3H flag.
 
-The [paired 3H platform](../sim/renode/platforms/ac-m6-b01-e2e.repl) adds
-three facilities for the [companion update scenarios](END_TO_END_SIMULATION.md).
+For the [companion update scenarios](END_TO_END_SIMULATION.md) the 3H boots
+from its own flash, through the [stand-in loader](../sim/standin/README.md),
+and keeps its flash over simulated restarts.
 
-- A 32 KiB boot alias at address zero supplies the initial stack and reset
-  vector after a simulated restart.
-- [FlashEraseFix](../sim/renode/models/FlashEraseFix.cs) completes erases
-  of sectors 4 and 5. The release model otherwise clears only the first
-  16 KiB of sector 4 and 64 KiB of sector 5, leaving stale bytes after
-  replacing a longer image with a shorter one.
-- [WriteTrap](../sim/renode/models/WriteTrap.cs) pauses the simulated copy
-  on a selected byte write. The suite arms it after reset because the
-  watchpoint does not survive reset.
-
-Flash operations are instantaneous in these models. An interruption between
-two operations cannot reproduce a partially programmed cell or a power loss
-during a physical erase.
+An erase that a reset or a power cut interrupts leaves the part it had
+reached. What silicon leaves behind is undefined, so this is a choice for
+fault injection and not a measurement.

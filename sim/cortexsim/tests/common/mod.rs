@@ -1,5 +1,5 @@
 //! Shared harness of the scenarios: the board around a firmware image, with
-//! the observations and stimuli of `sim/renode/tests/common.resource`, so
+//! the observations and stimuli of `common.resource`, so
 //! each scenario reads the same in both simulators and has the same name.
 //!
 //! The firmware variants come from the environment; `cargo xtask` builds
@@ -401,9 +401,9 @@ pub fn key_events_between(before: [u32; 4], after: [u32; 4]) -> Vec<(u32, bool)>
     v
 }
 
-/// A golden screen, sim/renode/golden/ui.
+/// A golden screen, sim/golden/ui.
 pub fn golden(name: &str) -> Vec<u8> {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../renode/golden/ui");
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../golden/ui");
     let data = std::fs::read(format!("{dir}/{name}.png")).unwrap_or_else(|e| panic!("golden {name}: {e}"));
     let (w, h, px) = cortexsim_purifier::devices::ssd1327::read_png_gray8(&data).expect("golden: unexpected PNG encoding");
     assert_eq!((w, h), (128, 96), "golden {name}: size");
@@ -433,6 +433,6 @@ pub fn is_version(v: &str) -> bool {
 /// The first fan start may take up to 3000 ms where a robot allows 1000:
 /// the firmware reads the 8 KiB EEPROM twice before it runs the motor, at
 /// 100 kHz here (about 1.9 s, as on the board) and at once in Renode
-/// (RENODE_COMPARISON.md, safety.rs). Only waits for the first start use
+/// (CortexSim's RENODE_COMPARISON.md, safety.rs). Only waits for the first start use
 /// it; the robot's own limit is kept when it is larger.
 pub const FIRST_START_MS: u64 = 3000;

@@ -144,7 +144,7 @@ at 3 px per module, then version 2-M at 2 px. The QR has dark modules on a
 white field with a 4 px margin. Oversized payloads are refused.
 
 The [pixel comparisons](../mcu/crates/ui-3h/tests/golden.rs) check the
-[reference frames](../sim/renode/golden/ui/). [Profile tests](../mcu/crates/ui/tests/profile.rs)
-cover available labels and hints. [Renode](../sim/renode/tests/display.robot)
-captures the 3H display through the controller model. The [four-product suite](../sim/renode/tests/products.robot)
+[reference frames](../sim/golden/ui/). [Profile tests](../mcu/crates/ui/tests/profile.rs)
+cover available labels and hints. [Simulation](../sim/cortexsim/tests/display.rs)
+captures the 3H display through the controller model. The [four-product suite](../sim/cortexsim/tests/products.rs)
 exercises the simulated ports.

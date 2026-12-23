@@ -9,7 +9,7 @@
   and the payload, including the distinct 4 and 4 Pro images.
 - Renode boots the verified bytes and checks the default version responses
   `0.9.1+00000000` on property `91:5` and `0901` on `mcu_version`.
-- [Matter OTA containers for Renode](docs/IMAGE_FORMAT.md#matter-ota-containers-for-renode)
+- [Matter OTA containers for Renode](docs/IMAGE_FORMAT.md#matter-ota-containers-for-the-simulator)
   carry the signed manifests and the unchanged model-specific transfers.
   Their test IDs and application format are reserved for the simulator.
 - Physical OTA installation on these four controllers remains unsupported.

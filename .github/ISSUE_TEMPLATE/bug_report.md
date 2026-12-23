@@ -1,6 +1,6 @@
 ---
 name: Controller or simulator bug
-about: Report unexpected behavior in the purifier firmware, Renode or host tools
+about: Report unexpected behavior in the purifier firmware, simulation or host tools
 ---
 
 <!-- For security concerns, see the repository's Security tab and keep details private. -->
@@ -13,7 +13,7 @@ Describe what you expected and what you observed instead.
 
 - Purifier model or board selector and hardware revision, if known:
 - STM32 commit or version and build options:
-- Environment (host test, Renode, bench or assembled purifier):
+- Environment (host test, CortexSim, bench or assembled purifier):
 - Companion firmware and revision, if relevant:
 
 ### How can we reproduce it?

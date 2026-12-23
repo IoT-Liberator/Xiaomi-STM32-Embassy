@@ -13,7 +13,7 @@ env:
   CARGO_TERM_COLOR: always
   XTASK_LOCKED: '1'
 jobs:
-  # The same scenarios and mutants as renode.yml, on the simulator pinned in sim/cortexsim/Cargo.toml.
+  # The simulator is pinned in sim/cortexsim/Cargo.toml.
   sim:
     name: CortexSim ${{ matrix.batch }}
     runs-on: ubuntu-24.04
@@ -47,11 +47,11 @@ jobs:
         shell: bash
         run: |
           if [[ "$BATCH" == sim ]]; then
-            cargo xtask sim --cortexsim
+            cargo xtask sim
           elif [[ "$BATCH" == products ]]; then
-            SIMULATE_PRODUCTS=cortexsim python3 ../tools/test_product_transfer.py -v
+            SIMULATE_PRODUCTS=1 python3 ../tools/test_product_transfer.py -v
           else
-            cargo xtask sim-mutants --cortexsim --shard "${BATCH#mutants-}/4"
+            cargo xtask sim-mutants --shard "${BATCH#mutants-}/4"
           fi
         env:
           BATCH: ${{ matrix.batch }}

@@ -27,7 +27,8 @@ impl DeadlineHw for Tim4Hw {
         let tim = embassy_stm32::pac::TIM4;
         tim.cnt()
             .write_value(embassy_stm32::pac::timer::regs::CntCore(0));
-        // Renode 1.16.1 re-arms compare only when CCR1 is written after CNT; harmless on hardware.
+        // Kept from the Renode simulation, which re-armed the compare only when CCR1 was written after CNT;
+        // harmless on hardware.
         let ccr = tim.ccr(0).read();
         tim.ccr(0).write_value(ccr);
     }

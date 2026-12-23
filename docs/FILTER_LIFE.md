@@ -88,6 +88,6 @@ write-back when an associated UID is available. The link's success reply
 does not confirm either physical write.
 
 [Accounting tests](../mcu/crates/purifier-sensors/tests/filter.rs) cover
-tag and counter policy. The [3H filter simulation](../sim/renode/tests/filter.robot)
+tag and counter policy. The [3H filter simulation](../sim/cortexsim/tests/filter.rs)
 covers restored values, the three wear rates, stopped operation, invalid
 lifetime and missing storage. The [OLED reference](UI_OLED.md) describes the display.

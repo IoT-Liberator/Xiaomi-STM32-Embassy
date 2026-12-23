@@ -104,7 +104,7 @@ pub fn delay(ms: u32) {
 }
 
 /// A 1 ms tick from a 16 MHz core clock: the reload value the hand-off leaves (section 4.3 as
-/// the Renode suites preset it).
+/// the simulation scenarios preset it).
 pub fn tick_start() {
     TICKS.store(0, Ordering::Relaxed);
     wr(SYST_RVR, 15_999);

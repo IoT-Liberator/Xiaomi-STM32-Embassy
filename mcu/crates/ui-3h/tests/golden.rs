@@ -1,5 +1,5 @@
-//! Every screen against its golden PNG in `sim/renode/golden/ui/`, pixel for pixel. The same
-//! files are the reference for the firmware frames captured in Renode (display.robot).
+//! Every screen against its golden PNG in `sim/golden/ui/`, pixel for pixel. The same
+//! files are the reference for the firmware frames captured in the simulation (sim/cortexsim/tests/display.rs).
 //!
 //! `UI_GOLDEN_UPDATE=1 cargo test -p ui-3h --test golden` rewrites the goldens; review the
 //! images before committing them.
@@ -314,7 +314,7 @@ fn to_gray8(fb: &Framebuffer) -> Vec<u8> {
 }
 
 fn golden_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../sim/renode/golden/ui")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../sim/golden/ui")
 }
 
 #[test]

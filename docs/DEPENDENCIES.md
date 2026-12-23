@@ -14,7 +14,7 @@ See [local validation](LOCAL_VALIDATION.md) for setup commands.
 | [Shared simulator application](../mcu/apps/app-purifier/Cargo.toml) | Thread executor, Cortex-M runtime, selected board, controller, link and panel services |
 | [Display](../mcu/crates/ui/Cargo.toml) | Shared grayscale renderer and [heapless QR encoder](../mcu/crates/pairing-qr/Cargo.toml). The compiled font data is in the repository. |
 | [Build tools](../mcu/xtask/Cargo.toml) | Host CLI, ELF inspection and image packing. [Cargo configuration](../mcu/.cargo/config.toml) selects flip-link for Arm. |
-| [Renode](../sim/renode/requirements.txt) | Robot Framework dependencies for board tests. The 3H simulator also uses defmt-print. |
+| [CortexSim](../sim/cortexsim/Cargo.toml) | Simulator for the board tests, pinned by revision in a workspace of its own. It is not a dependency of the firmware. |
 | [Unicorn](../sim/stock-bootloader/requirements.txt) | Pinned Python dependencies for the 3H boot harness. [Register replay](../mcu/boards/purifier-ports/PORTS.md) uses Unicorn and LLVM tools. |
 
 ## Inspect one build

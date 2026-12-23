@@ -1,7 +1,7 @@
 //! Fan clock and optional brake sequencing. PC2 polarity remains unverified.
 pub use purifier_core::fan::{BrakeParams, Divider, FanDrive, FanHw, Level, StopPolicy, WholeHz};
 
-/// TIM5 kernel clock (APB1 timers). Keep in sync with the Renode platform.
+/// TIM5 kernel clock (APB1 timers). CortexSim derives it from RCC.
 pub const FAN_TIMER_HZ: u32 = crate::clocks::APB1_TIMER_HZ;
 
 #[cfg(feature = "hal")]

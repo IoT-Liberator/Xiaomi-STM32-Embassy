@@ -1,5 +1,5 @@
-//! sim/renode/tests/display.robot: the SSD1327 panel on SPI2. Frames are
-//! compared with the goldens of sim/renode/golden/ui pixel
+//! display.robot: the SSD1327 panel on SPI2. Frames are
+//! compared with the goldens of sim/golden/ui pixel
 //! for pixel, as OledFrame.py does, and written as PNG for review.
 
 mod common;

@@ -122,5 +122,5 @@ does not initiate an MCU update.
 
 [Device tests](../mcu/crates/miio-device/tests/) exercise parsing, deadlines
 and acknowledgment handling. [Front tests](../mcu/crates/link-service/tests/)
-exercise controller effects and service 91. Renode has separate [3H link](../sim/renode/tests/link.robot)
-and [other product](../sim/renode/tests/products.robot) suites.
+exercise controller effects and service 91. The simulation has separate [3H link](../sim/cortexsim/tests/link.rs)
+and [other product](../sim/cortexsim/tests/products.rs) suites.

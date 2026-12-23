@@ -1,10 +1,10 @@
-//! sim/renode/tests/nv.robot: the settings EEPROM (24C64 on I2C1) read
+//! nv.robot: the settings EEPROM (24C64 on I2C1) read
 //! twice at start-up, never written, faults on 91:3 bit 5.
 //!
 //! Same steps and checks; the waits differ where the read-out takes bus
 //! time here (about 0.9 s per 8 KiB pass at 100 kHz) and none in Renode.
 //! Each such wait is marked and the measured time printed; see
-//! docs/RENODE_COMPARISON.md.
+//! CortexSim's docs/RENODE_COMPARISON.md.
 
 mod common;
 use common::*;

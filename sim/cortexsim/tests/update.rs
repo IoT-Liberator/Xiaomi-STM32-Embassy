@@ -1,4 +1,4 @@
-//! sim/renode/tests/update.robot: service 91's image description and the
+//! update.robot: service 91's image description and the
 //! stock update path (`down update_fw`: stop, flag, reset).
 
 mod common;
@@ -106,7 +106,7 @@ fn the_same_path_works_for_a_host_that_never_probed_service_91() {
     s.b.host.poll_update = true;
     // Renode erases the flag sector at once; the part takes up to 400 ms
     // (16 KiB sector, x8), and so does this flash model. The robot's
-    // 1500 ms is the budget without the erase (RENODE_COMPARISON.md).
+    // 1500 ms is the budget without the erase (CortexSim's RENODE_COMPARISON.md).
     let erase_ms = cortexsim_core::f4::flash::erase_us(2, 0) / 1000;
     s.host_run(1500 + erase_ms);
     assert_eq!(s.clock(), 0, "update: fan running after update_fw");

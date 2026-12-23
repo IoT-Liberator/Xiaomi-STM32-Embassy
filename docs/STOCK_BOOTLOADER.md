@@ -347,5 +347,5 @@ These [harness limitations](../sim/stock-bootloader/README.md) apply to the test
 | Q5 | No sampled boot path uses a GPIO to enter the window. Untested startup paths and reset causes remain possible. |
 | Q6 | Flash operations are atomic in the harness. Power loss during a single erase or program is unmodeled. |
 | Q7 | Delayed replies split over successive polls are outside the UART timing model. |
-| Q8 | Unicorn runs the original loader with a local capture. Renode runs the [stand-in](../sim/standin/README.md). Results are specific to those models. |
+| Q8 | Unicorn runs the original loader with a local capture. CortexSim runs the [stand-in](../sim/standin/README.md). Results are specific to those models. |
 | Q9 | Reset tests assume peripheral reset values. Other inherited peripheral states remain unverified. |

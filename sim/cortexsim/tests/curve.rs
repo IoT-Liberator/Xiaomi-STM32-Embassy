@@ -1,4 +1,4 @@
-//! sim/renode/tests/curve.robot: the curves over service 91 (91:30-91:33)
+//! curve.robot: the curves over service 91 (91:30-91:33)
 //! on the sim-curve-forced build (a synthetic EEPROM and a qualified
 //! board), SIM_CURVE_ELF.
 

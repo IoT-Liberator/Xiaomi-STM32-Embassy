@@ -8,7 +8,7 @@ contains no manufacturer firmware. All tests run locally in memory and
 require no device connection.
 
 The [bootloader reference](../../docs/STOCK_BOOTLOADER.md) documents the
-observed 3H behaviour. The [Renode suites](../renode/README.md) cover the
+observed 3H behaviour. The [CortexSim scenarios](../cortexsim/README.md) cover the
 five application builds. Elite, 4, 4 Pro and Smartmi have separate
 [image formats](../../docs/IMAGE_FORMAT.md) and do not use this harness.
 

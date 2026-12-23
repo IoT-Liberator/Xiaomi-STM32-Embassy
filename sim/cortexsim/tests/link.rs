@@ -1,4 +1,4 @@
-//! sim/renode/tests/link.robot: the MIIO link with a host standing in for
+//! link.robot: the MIIO link with a host standing in for
 //! the ESP32 (identity, the service 91 probe, S5 requests, S4 host loss,
 //! S1 under line garbage).
 

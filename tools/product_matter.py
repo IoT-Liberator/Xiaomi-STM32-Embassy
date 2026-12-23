@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wrap or verify a signed controller transfer for Renode in a Matter OTA file.
+"""Wrap or verify a signed controller transfer for the simulator in a Matter OTA file.
 
 The official CHIP tool writes and extracts the Matter container. An offline
 receiver checks this simulator's exact header and the embedded signed transfer.
@@ -22,6 +22,7 @@ VENDOR = 0xFFF4
 PRODUCTS = {"meb1": 0xC101, "mb5": 0xC102, "vb4": 0xC103, "za1": 0xC104}
 MAGIC = 0x1BEEF11E
 FIXED = struct.Struct("<IQI")
+# The names in the format date from the first simulator and stay.
 MARKER = b"RENODE-MCU\x00\x01"
 PREFIX = struct.Struct("<12sIH")
 
@@ -76,7 +77,7 @@ def frame(metadata, signature, transfer):
 
 
 def verify(board, ota, public_key, compare=None):
-    """Return only the native bytes authenticated by the signed Renode manifest."""
+    """Return only the native bytes authenticated by the signed simulator manifest."""
     if len(ota) < FIXED.size:
         raise ValueError("truncated Matter header")
     magic, total, tlv_size = FIXED.unpack_from(ota)
@@ -92,7 +93,7 @@ def verify(board, ota, public_key, compare=None):
     end_meta = PREFIX.size + meta_len
     end_sig = end_meta + sig_len
     if marker != MARKER or end_sig >= len(body) or not meta_len or not sig_len:
-        raise ValueError("invalid Renode controller envelope")
+        raise ValueError("invalid simulator controller envelope")
     metadata, signature, transfer = (
         body[PREFIX.size : end_meta],
         body[end_meta:end_sig],

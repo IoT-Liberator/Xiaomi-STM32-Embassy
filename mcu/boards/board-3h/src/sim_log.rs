@@ -1,4 +1,4 @@
-//! Renode-only USART2 defmt transport. No GPIO is configured or claimed: the
+//! Simulation-only USART2 defmt transport. No GPIO is configured or claimed: the
 //! simulator UART needs no pin mux. Never enabled in hardware builds.
 use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_stm32::pac;
@@ -50,7 +50,7 @@ unsafe impl defmt::Logger for SimLogger {
 
 /// APB1 clock feeding USART2 once the clock tree is up (see `board_3h::init`).
 const PCLK1_HZ: u32 = crate::clocks::PCLK1_HZ;
-/// Nominal baud rate; Renode ignores it, a real UART would need it.
+/// Nominal baud rate; the simulator sends at once, a real UART would need it.
 const BAUD: u32 = 115_200;
 
 /// Rounded divider (oversampling by 16).
