@@ -7,9 +7,14 @@
 //! SIM_PRODUCT, SIM_PRODUCT_ELF, SIM_PRODUCT_TRANSFER and SIM_PRODUCT_VERSION.
 //! The tests of the other boards then stay out of the run.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use cortexsim_core::cpu::Memory;
 use cortexsim_core::mcu::Stop;
-use cortexsim_purifier::devices::Password;
+use cortexsim_core::f4::I2cDevice;
+use cortexsim_core::system::System;
+use cortexsim_purifier::devices::{Clrc663, Password};
 use cortexsim_purifier::miio::tokens;
 use cortexsim_purifier::product::{Display, Product, ProductBoard, ProductOptions};
 
@@ -453,6 +458,82 @@ fn four_leaves_a_silent_tag_alone(id: &str) {
     assert!(!r.field_on());
 }
 
+/// The filter tag's reader, silent while it hangs.
+struct Hanging {
+    reader: Rc<RefCell<Clrc663>>,
+    hangs: Rc<Cell<bool>>,
+    refused: Rc<Cell<u32>>,
+}
+impl I2cDevice for Hanging {
+    fn start(&mut self, sys: &System, read: bool) -> bool {
+        if self.hangs.get() {
+            self.refused.set(self.refused.get() + 1);
+            return false;
+        }
+        self.reader.borrow_mut().start(sys, read)
+    }
+    fn write(&mut self, sys: &System, byte: u8) -> bool {
+        self.reader.borrow_mut().write(sys, byte)
+    }
+    fn read(&mut self, sys: &System) -> u8 {
+        self.reader.borrow_mut().read(sys)
+    }
+    fn stop(&mut self, sys: &System) {
+        self.reader.borrow_mut().stop(sys);
+    }
+}
+
+fn four_resets_a_hanging_reader(id: &str) {
+    // A hang that a reset ends, one that it does not, and one with a door.
+    for (cured, door) in [(true, false), (false, false), (true, true)] {
+        let Some(mut s) = four(id, |_| {}) else { return };
+        let reader = s.b.rfid.clone().unwrap();
+        let (hangs, refused) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0)));
+        let reset = s.b.product.reader_reset;
+        for bus in s.b.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut() {
+            for d in bus.iter_mut().filter(|d| d.0 == 0x28) {
+                d.1 = Rc::new(RefCell::new(Hanging { reader: reader.clone(), hangs: hangs.clone(), refused: refused.clone() }));
+            }
+        }
+        let used = || reader.borrow().tag.as_ref().unwrap().word(8);
+        // Fine steps: the reset pulse takes 10 ms.
+        let watch = |s: &mut Sim, ms: u64| {
+            for _ in 0..ms / 5 {
+                s.run(5);
+                if cured && s.b.mcu.sys.p.f4.level(reset.0, reset.1) {
+                    hangs.set(false);
+                }
+            }
+        };
+        s.establish();
+        s.set(2, 1, "true");
+        s.run(3000);
+        hangs.set(true);
+        if door {
+            s.b.set_guard(true);
+            s.run(300);
+            s.b.set_guard(false);
+            watch(&mut s, 1500);
+            assert!(!hangs.get());
+            s.property(4, 1, "100");
+            s.property(2, 2, "0");
+            continue;
+        }
+        s.run(290_000);
+        assert_eq!(used(), 0);
+        watch(&mut s, 15_000);
+        // Written at once after the reset, or left for the next time.
+        assert_eq!(used() > 400, cured, "{}", used());
+        assert_eq!(hangs.get(), !cured);
+        s.property(2, 2, "0");
+        s.property(4, 1, "100");
+        let before = refused.get();
+        s.run(20_000);
+        assert!(refused.get() <= before, "no search: {} starts refused", refused.get() - before);
+        assert!(!reader.borrow().field_on());
+    }
+}
+
 fn four_stays_off_after_an_open_door(id: &str) {
     let rail = if id == "vb4" { (1, 5) } else { (2, 3) };
     let Some(mut s) = four(id, |_| {}) else { return };
@@ -577,6 +658,10 @@ macro_rules! fours {
             #[test]
             fn notices_a_dead_sensor_in_the_dark() {
                 crate::four_notices_a_dead_sensor_in_the_dark(ID);
+            }
+            #[test]
+            fn resets_a_hanging_reader() {
+                crate::four_resets_a_hanging_reader(ID);
             }
             #[test]
             fn leaves_a_silent_tag_alone() {

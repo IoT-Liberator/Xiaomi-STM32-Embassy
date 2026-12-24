@@ -246,3 +246,30 @@ fn a_header_0x43_sensor_is_identified_and_streams_again() {
     s.b.pms.borrow_mut().pm25 = 300;
     s.host_wait_value(3, 6, "260", 2500, 200).expect("identity: readings did not resume");
 }
+
+/// Plugging in another sensor while running: the serial number and the
+/// calibration of the old one go, and a header-0x43 sensor that comes later is
+/// identified too.
+#[test]
+fn a_sensor_swapped_while_running_is_noticed() {
+    let Some(mut s) = prepare_link(SIM) else { return };
+    let swap = |s: &Sim, header: u8| s.b.pms.borrow_mut().header = header;
+    let serial_bit = |s: &mut Sim| s.host_get(91, 2).parse::<u32>().unwrap() >> 4 & 1;
+    swap(&s, 0x43);
+    set_pm(&s, 300);
+    s.establish();
+    s.host_wait_value(3, 6, "260", 9000, 200).expect("swap: the first sensor was not calibrated");
+    assert_eq!(s.host_get(91, 13), "\"00000001000200030004\"");
+    assert_eq!(serial_bit(&mut s), 1);
+    swap(&s, 0x44);
+    s.host_run(5000);
+    assert_eq!(s.host_get(3, 6), "300", "swap: the old calibration stayed");
+    assert_eq!(s.host_get(91, 13), "-4004", "swap: the old serial number stayed");
+    assert_eq!(serial_bit(&mut s), 0);
+    let requests = s.b.pms.borrow().requests;
+    swap(&s, 0x43);
+    s.host_wait_value(3, 6, "260", 9000, 200).expect("swap: the sensor was not identified again");
+    assert_eq!(s.host_get(91, 13), "\"00000001000200030004\"");
+    s.host_run(10_000);
+    assert_eq!(s.b.pms.borrow().requests, requests + 3, "swap: identified once");
+}

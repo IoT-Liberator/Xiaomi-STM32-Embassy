@@ -71,10 +71,22 @@ Plantower active-mode command restored it on that unit.
 
 Later H43 readings use `raw * 100 / coefficient`, truncated, when the
 coefficient is in 70…150. At 115, a raw 2300 becomes 2000. A missing or
-invalid coefficient leaves the raw value unchanged. The identification
-sequence runs once per startup. Switching sensor types changes frame
-interpretation immediately but leaves the cached identity until restart.
+invalid coefficient leaves the raw value unchanged.
+
+Another header changes how a frame is read at once. Three frames in a row
+with it count as another sensor: the serial number and the coefficient of the
+old one are dropped, and an H43 sensor is identified. This runs once per
+change, also when the sensor does not answer. Exchanging one H43 sensor for
+another while running goes unnoticed until a restart.
+
 The 4 and 4 Pro accept raw H43 PM2.5 without sending Cubic requests.
+
+## Sensors of other models
+
+The sensor fitted in a 4 Pro sends H44. The particle sensors of the 3H and
+the 4 Pro fit each other mechanically and electrically: one 3H and one 4 Pro
+with exchanged sensors both read theirs. With an H43 sensor the 4 Pro has no
+coarse index, and its air band comes from PM2.5 alone.
 
 ## H44 secondary channel
 
@@ -112,7 +124,12 @@ here follows the manual and is separate from the Elite and 4 Pro layouts.
 On the 3H bench sensor, bytes 10–11 rose through 0, 26, 398 and 645 after
 power-up, then fell to zero when its fan stopped. The [3H snapshot](../mcu/apps/app-3h/src/control.rs)
 offers PM1.0, PM10 and sensor fan speed at `91:10`, `91:11` and `91:12`
-when present and fresh. The cached H43 serial at `91:13` survives PM expiry.
+when present and fresh. The cached H43 serial at `91:13` survives PM expiry,
+up to another kind of sensor.
+
+A 3H with an H44 sensor reported PM1.0 0, PM2.5 0 and PM10 5 to 11 µg/m³ in
+clean air. The order is plausible. Whether these words are PM1.0 and PM10 is
+not confirmed in dusty air.
 
 ## Reference behaviour and tests
 

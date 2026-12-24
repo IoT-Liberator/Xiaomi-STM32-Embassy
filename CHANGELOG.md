@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **3H**: a particle sensor exchanged while running is noticed. The serial number
+  and calibration of the old one are dropped, a Cubic sensor is identified.
 - **Elite**: a held key counts as held. The controller signals each change once,
   and every key looked like a very short tap.
 - **4 and 4 Pro**, in simulation: the particle sensor is switched on, an open door

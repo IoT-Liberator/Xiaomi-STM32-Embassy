@@ -94,6 +94,9 @@ are the same on both boards:
 - It writes page 8, and nothing else, after every 300 seconds switched on. The
   page is read first at each write and compared, so a write that went wrong
   is corrected by the next one.
+- A reader that does not start is reset once and tried again. If that is in
+  vain, a known filter does not count as missing. The next try comes with the
+  next write or when a door closes.
 
 A real filter of these two models has not been read or written with this
 firmware. Keep a copy of pages 4 to 8 before the first write on hardware.

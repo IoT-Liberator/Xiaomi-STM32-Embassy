@@ -18,8 +18,8 @@ use purifier_sensors::pm::{Protocol, Receiver, Secondary};
 /// reading look fresh.
 pub static PM_READING: Signal<CriticalSectionRawMutex, (u64, u16)> = Signal::new();
 
-/// Identity of a header-0x43 sensor, read once after start-up and kept until the next restart;
-/// `None` until then and for other kinds. Its serial number is MIIO 91:13.
+/// Identity of a header-0x43 sensor, read when its first frames arrive and kept until another
+/// kind of sensor replaces it; `None` until then and for other kinds. Its serial number is MIIO 91:13.
 pub static PM_IDENTITY: Mutex<CriticalSectionRawMutex, Cell<Option<Identity>>> =
     Mutex::new(Cell::new(None));
 
@@ -112,6 +112,14 @@ pub async fn pm_task(mut uart: BufferedUart<'static>, mut set: Output<'static>) 
         {
             Ok(Some(sample)) => {
                 let reading = sample.raw;
+                if sample.changed {
+                    calibration = None;
+                    PM_IDENTITY.lock(|c| c.set(None));
+                    defmt::info!(
+                        "pm: another sensor, header {=u8:#x}",
+                        reading.kind().header()
+                    );
+                }
                 let pm25 = report(&reading, calibration);
                 let secondary = reading.pm10().map(Secondary::Pm10);
                 PM_EXTRA.lock(|c| c.set((reading.pm1(), secondary, reading.fan_speed())));

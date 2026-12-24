@@ -68,3 +68,46 @@ fn index_is_not_a_physical_concentration() {
     assert_eq!(CoarseIndex::from_raw(0).get(), 1);
     assert_eq!(CoarseIndex::from_raw(101).get(), 100);
 }
+
+#[test]
+fn another_kind_counts_after_three_frames_in_a_row() {
+    use Kind::{H42, H43, H44};
+    let run = |kinds: &[Kind]| -> Vec<(bool, bool)> {
+        let mut rx = Receiver::new(Protocol::AutoWithCubic);
+        kinds
+            .iter()
+            .map(|&k| {
+                let frame = encode(Reading::new(k, 20));
+                let s = block_on(rx.receive(&mut frame.as_slice(), || 1))
+                    .unwrap()
+                    .unwrap();
+                (s.changed, s.identify)
+            })
+            .collect()
+    };
+    const NO: (bool, bool) = (false, false);
+    // From H43 to H44 and back: identified at the start and after the return.
+    assert_eq!(
+        run(&[H43, H43, H44, H44, H44, H44, H43, H43, H43, H43]),
+        [
+            (false, true),
+            NO,
+            NO,
+            NO,
+            (true, false),
+            NO,
+            NO,
+            NO,
+            (true, true),
+            NO
+        ]
+    );
+    // Odd frames, in between or of different kinds, change nothing.
+    assert!(
+        run(&[H44, H43, H43, H44, H43, H43, H42, H43, H44])
+            .iter()
+            .all(|r| *r == NO)
+    );
+    // A wrong first frame does not stick.
+    assert_eq!(run(&[H42, H43, H43, H43])[3], (true, true));
+}

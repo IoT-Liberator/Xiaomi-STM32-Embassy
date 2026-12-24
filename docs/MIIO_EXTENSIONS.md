@@ -128,7 +128,8 @@ the current snapshot. The common value is **97** (1 + 32 + 64).
 
 With curves inactive, typical 3H values are 109 for H42, 113 for H43 after
 identification and 101 for H44. A stale sample removes the reading-dependent
-flags. A cached serial remains available until MCU restart.
+flags. A cached serial remains available until another kind of sensor replaces the
+identified one, or MCU restart.
 
 ### Particle readings
 
