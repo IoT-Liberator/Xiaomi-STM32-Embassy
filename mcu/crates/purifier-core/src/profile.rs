@@ -85,6 +85,34 @@ impl SpeedProfile {
         Some(seconds.saturating_mul(cadr) / 3600)
     }
 
+    /// Whole cubic metres at any speed: between two favorite levels the delivery of
+    /// both in proportion, outside of them that of the nearest. 0 where it is not
+    /// known.
+    #[must_use]
+    pub fn volume_at(&self, seconds: u32, rpm: u16) -> u32 {
+        let Some(cadr) = self.cadr else { return 0 };
+        let rpm = u32::from(rpm);
+        let mut points = self.favorite_rpm.iter().zip(cadr).map(|(r, c)| (*r, *c));
+        let Some(mut below) = points.next() else {
+            return 0;
+        };
+        if rpm == 0 {
+            return 0;
+        }
+        for above in points {
+            if rpm < above.0 {
+                let part = rpm
+                    .saturating_sub(below.0)
+                    .saturating_mul(above.1.saturating_sub(below.1))
+                    .checked_div(above.0.saturating_sub(below.0));
+                below.1 = below.1.saturating_add(part.unwrap_or(0));
+                break;
+            }
+            below = above;
+        }
+        seconds.saturating_mul(below.1) / 3600
+    }
+
     /// Settings decoded from persistent storage are checked before committing them.
     #[must_use]
     pub fn accepts(&self, settings: Settings) -> bool {

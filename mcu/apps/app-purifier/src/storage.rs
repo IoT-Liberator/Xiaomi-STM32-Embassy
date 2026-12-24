@@ -1,7 +1,7 @@
-//! Settings and read-only filter detection.
+//! Settings, and the use of the filter on its tag.
 //! One bus owner serializes all transactions, including climate on 4/4 Pro.
 use crate::MODEL;
-use app_purifier::Appliance;
+use app_purifier::{Appliance, Stats};
 use drv_clrc663::{Clrc663, ntag, reg, select, xiaomi};
 use drv_ee24::{CHUNK, Ee24, PAGE};
 use embassy_time::{Delay, Duration, Instant, with_timeout};
@@ -42,6 +42,7 @@ pub(super) struct Storage {
     snapshot: Option<Stored>,
     fahrenheit: bool,
     country: Option<i32>,
+    stats: Option<Stats>,
     pending: Option<(core::ops::Range<usize>, u64)>,
     gas: Option<[u8; 24]>,
     reader: Probe,
@@ -55,6 +56,7 @@ impl Storage {
             snapshot: None,
             fahrenheit: false,
             country: None,
+            stats: None,
             pending: None,
             gas: None,
             reader: Probe {
@@ -99,6 +101,17 @@ impl Storage {
                     .read(&self.confirmed, COUNTRY_SLOT)
                     .map(u32::cast_signed);
                 self.country = extra.country;
+            }
+            let word = |slot: Option<usize>| LAYOUT.read(&self.confirmed, slot?);
+            if let [Some(volume), Some(pm25_sum), Some(samples)] = STATS_SLOTS.map(word) {
+                let stats = Stats {
+                    volume,
+                    pm25_sum,
+                    samples,
+                    running_s: word(USE_TIME_SLOT).unwrap_or_default(),
+                };
+                self.stats = Some(stats);
+                app.restore_stats(stats);
             }
         }
         if self.snapshot.is_none() {
@@ -145,6 +158,22 @@ impl Storage {
         if matches!(MODEL, Model::Mb5 | Model::Vb4) && unit != self.fahrenheit {
             let _ = LAYOUT.write(&mut self.target, 40, if unit { 2 } else { 1 });
             self.fahrenheit = unit;
+        }
+        if let Some(stats) = app.stats()
+            && self.stats != Some(stats)
+        {
+            let [volume, sum, samples] = STATS_SLOTS;
+            for (slot, value) in [
+                (volume, stats.volume),
+                (sum, stats.pm25_sum),
+                (samples, stats.samples),
+                (USE_TIME_SLOT, stats.running_s),
+            ] {
+                if let Some(slot) = slot {
+                    let _ = LAYOUT.write(&mut self.target, slot, value);
+                }
+            }
+            self.stats = Some(stats);
         }
         let country = app.link.product.country;
         if FOUR
@@ -217,7 +246,7 @@ impl Storage {
     /// with the motor. Never combine a timed RF exchange and a write cycle.
     pub(super) async fn tick(&mut self, ports: &mut Ports, app: &mut Appliance, now_ms: u64) {
         self.observe(app);
-        if FOUR && self.reader.phase == Phase::Start && app.take_scan() {
+        if self.reader.phase == Phase::Start && app.take_scan() {
             self.reader.tries = 0;
             self.reader.due = now_ms;
         }
@@ -229,8 +258,19 @@ impl Storage {
     }
 }
 
-/// These need the filter's tag, not just its presence.
+/// What only the 4 and 4 Pro store and do.
 const FOUR: bool = matches!(MODEL, Model::Mb5 | Model::Vb4);
+/// Slots with cleaned air, the sum of the PM2.5 samples and their number.
+const STATS_SLOTS: [Option<usize>; 3] = match MODEL {
+    Model::Mb5 | Model::Vb4 => [Some(28), Some(29), Some(30)],
+    Model::Za1 => [Some(6), Some(7), Some(8)],
+    Model::Meb1 => [None; 3],
+};
+/// Slot with the seconds switched on.
+const USE_TIME_SLOT: Option<usize> = match MODEL {
+    Model::Za1 => Some(5),
+    _ => None,
+};
 /// EEPROM slot of the country on 4 and 4 Pro.
 const COUNTRY_SLOT: usize = 23;
 /// NTAG page with the filter's use in weighted seconds.
@@ -268,21 +308,17 @@ struct Probe {
 const EXCHANGE: Duration = Duration::from_millis(45);
 
 impl Probe {
-    /// The reader does not answer. On 4 and 4 Pro it is reset once, which ends
+    /// The reader does not answer. It is reset once, which ends
     /// a hang. With that in vain a known tag waits for the next write or an
     /// opened door; otherwise the search goes on.
     fn failed(&mut self, app: &mut Appliance) {
-        if FOUR && !core::mem::replace(&mut self.restarted, true) {
+        if !core::mem::replace(&mut self.restarted, true) {
             self.schedule(Phase::Reset, 0);
         } else if app.tag_known() {
             self.rest(app);
         } else {
             self.restarted = false;
-            if FOUR {
-                app.tag_missing();
-            } else {
-                app.tag_present(false);
-            }
+            app.tag_missing();
             self.schedule(Phase::Reset, 5000);
         }
     }
@@ -296,11 +332,6 @@ impl Probe {
     /// its use is to be written; a missing one is looked for again.
     async fn finish(&mut self, ports: &mut Ports, app: &mut Appliance, found: bool) {
         let _ = Clrc663::new(Delay).field(ports.storage(), false).await;
-        if !FOUR {
-            app.tag_present(found);
-            self.schedule(Phase::Start, 5000);
-            return;
-        }
         if found || app.tag_known() {
             // Also after a scan that failed: with no door opened the filter is
             // still there. Its use goes on counting and is written next time.
@@ -391,8 +422,8 @@ impl Probe {
                     _ => None,
                 };
                 match uid {
-                    Some(uid) if FOUR => self.schedule(Phase::Read(uid), 0),
-                    found => self.finish(ports, app, found.is_some()).await,
+                    Some(uid) => self.schedule(Phase::Read(uid), 0),
+                    None => self.finish(ports, app, false).await,
                 }
             }
             Phase::Read(uid) => {

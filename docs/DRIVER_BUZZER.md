@@ -1,9 +1,8 @@
 # Buzzer and identify feedback
 
-All five profiles carry a buzzer preference. [app-3h](../mcu/apps/app-3h/src/beep.rs)
+All five models drive their buzzer. [app-3h](../mcu/apps/app-3h/src/beep.rs)
 connects the [shared scheduler](../mcu/crates/panel-service/src/outputs.rs) to its
-output, and the 4 Pro plays [notes](#4-pro). Elite, 4 and Smartmi do not drive
-their buzzer yet and only [blink](UI_OLED.md).
+output. The other four play [notes](#elite-4-4-pro-and-smartmi).
 
 ## 3H behavior
 
@@ -18,24 +17,37 @@ their buzzer yet and only [blink](UI_OLED.md).
   and clears the active tone and queued chirps. [Update hold](LINK_SERVICE.md)
   requests silence and suppresses further chirps.
 
-## 4 Pro
+## Elite, 4, 4 Pro and Smartmi
 
-The [driver](../mcu/boards/purifier-ports/src/board/buzzer.rs) uses TIM8 channel 4
-on PC9 at 50% duty. The timer's interrupt counts the periods of each note, so
-that drawing the display does not stretch it. PB14 goes high with the first
-tone and stays high.
+One [driver](../mcu/boards/purifier-ports/src/board/buzzer.rs) serves the four
+boards. The timer's interrupt counts the periods of each note, so that drawing
+the display does not stretch it. The duty cycle is 50%.
 
-| Cause | [Notes](../mcu/crates/profiles/src/tone.rs) in Hz |
+| Model | Output |
 | --- | --- |
-| Changed mode, level or brightness, identify | 1760 for 122 ms |
-| Door or lid closed | 1318, 1046 for 122 ms each |
-| Switched off, started switched off, opened while off | 1568, 1760, 1976 for 122 ms each |
-| Switched on | 1318, 1568, 2093, 1976, pause, 1568 for 153 ms each |
-| Child lock on or off | 1976 three times for 61 ms, 61 ms apart |
-| Controller update offered | 1976 twice for 61 ms, 61 ms apart |
+| Elite | A chime. TIM14 channel 1 on PA7 carries the pitch, a pulse of 6 ms on PA1 strikes it. The note begins as the pulse ends and dies away by itself |
+| 4, Smartmi | TIM8 channel 3 on PC8 |
+| 4 Pro | TIM8 channel 4 on PC9. PB14 goes high with the first tone and stays high |
 
-The buzzer preference mutes all of them except the child lock's. A new tone
-replaces the one that sounds. Faults silence it.
+[Each model](../mcu/crates/profiles/src/tone.rs) has the tones of its original
+firmware. The table gives pitch in Hz and length in ms.
+
+| Cause | Elite | 4 | 4 Pro | Smartmi |
+| --- | --- | --- | --- | --- |
+| Key, identify | 2445 | 3171, 100 | 1760, 122 | 2494, 100 |
+| Mode, level or brightness changed by the host | 2445 | 3171, 100 | 1760, 122 | silent |
+| Switched on | 1832, 2179, 2907, 2747, 2179 | 3171, 100 | 1318, 1568, 2093, 1976, pause, 1568, 153 each | silent |
+| Switched off | 2179, 2445, 2747 | 3171, 300 | 1568, 1760, 1976, 122 each | silent |
+| Started on | as switched on | as switched on | as switched on | 2494, 100 |
+| Started off | as switched off | as switched off | as switched off | 2494, 200 |
+| Door or lid opened | 2747 three times | 3171, 300 | as switched off | 2494, 300 |
+| Door or lid closed | 2445 | 3171, twice 100 | 1318, 1046, 122 each | 2494, twice 100, 50 apart |
+| Child lock on or off | 2445 | 3171, three times 100 | 1976, three times 61 | silent |
+| Controller update offered | 2445 | 3171, twice 100 | 1976, twice 61 | silent |
+
+The buzzer preference mutes all of them. On 4 and 4 Pro the child lock's tone
+sounds nevertheless. A new tone replaces the one that sounds. Faults silence it.
+The identify chirp sounds on every model whatever the preference.
 
 ## Electrical output and limits
 

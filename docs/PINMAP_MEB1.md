@@ -8,9 +8,8 @@ Firmware inference confirms 36 configured GPIOs. The reset trace covers
 PA8/PC9 in isolated execution. All 19 alternate functions match the
 STM32F412RE HAL. The package marking remains unverified.
 
-The simulator checks **34 pins**. It leaves PB3 and PC11 untouched.
-Their stock assignments describe the UV and plasma control paths. A
-simulated setting change cannot energize either output.
+PB3 and PC11 drive the UV lamp and the plasma stage. They are high only
+[while the fan runs behind a closed door](MIIO_PARITY.md#ionizer-plasma-and-uv).
 
 ## Pin table
 
@@ -26,12 +25,12 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 
 | Pin | Direction | GPIO mode | Signal | Role | Stock init |
 | --- | --- | --- | --- | --- | --- |
-| PA0 | Out | GPIO PP | `GPIO` | Particle sensor control, held low in simulation | `0x0801C0AE` |
-| PA1 | Out | GPIO PP | `GPIO` | Tone sequence auxiliary output, held low | `0x0801C0AE` |
+| PA0 | Out | GPIO PP | `GPIO` | Particle sensor control, high while the unit is on | `0x0801C0AE` |
+| PA1 | Out | GPIO PP | `GPIO` | Strikes the chime, 6 ms high for each note | `0x0801C0AE` |
 | PA2 | Out | AF7 PP, very high | `USART2_TX` | Particle sensor TX mux, transmitter disabled | `0x0801CB7C` |
 | PA3 | In | AF7 PP, very high | `USART2_RX` | Particle sensor frames, 9600 baud | `0x0801CB7C` |
 | PA5 | In | Input, pull-up | `EXTI5` | Open contact, high = stop. Both edges in stock, rising in Rust | `0x0801C0C4` |
-| PA7 | Out | AF9 PP | `TIM14_CH1` | Buzzer, reserved | `0x0801C950` |
+| PA7 | Out | AF9 PP | `TIM14_CH1` | Pitch of the [chime](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi) | `0x0801C950` |
 | PA8 | I/O | AF4 OD, pull-up | `I2C3_SCL` | Climate sensor and touch clock | `0x080139BA` |
 | PA9 | Out | AF1 PP | `TIM1_CH2` | Air-quality indicator, reserved | `0x0801C820` |
 | PA10 | In | Input | `EXTI10` | Touch interrupt, falling edge | `0x0801C124` |
@@ -39,7 +38,7 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 | PA12 | In | AF8 PP, very high | `USART6_RX` | Diagnostic RX, reserved | `0x0801CC24` |
 | PA15 | Out | AF1 PP | `TIM2_CH1` | Backlight, reserved | `0x0801C894` |
 | PB1 | Out | GPIO PP | `GPIO` | Probable touch reset, held high | `0x0801C0DE` |
-| PB3 | Out | GPIO PP, pull-down | `GPIO` | UV control in stock. Rust leaves pin untouched | `0x0801C110` |
+| PB3 | Out | GPIO PP, pull-down | `GPIO` | UV lamp, high = on | `0x0801C110` |
 | PB4 | In | Input | `EXTI4` | Fan feedback (FG), falling edge | `0x0801C14E` |
 | PB5 | Out | AF2 PP | `TIM3_CH2` | Fan clock, active low | `0x0801C8D2` |
 | PB6 | Out | AF7 PP, very high | `USART1_TX` | MIIO to Wi-Fi module, 115200 baud | `0x0801CAD6` |
@@ -51,17 +50,17 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 | PB13 | Out | AF5 PP | `SPI2_SCK` | OLED serial clock | `0x0801C34C` |
 | PB14 | Out | GPIO PP | `GPIO` | OLED reset, active low | `0x0801C0DE` |
 | PB15 | Out | AF5 PP | `SPI2_MOSI` | OLED commands and pixels | `0x0801C34C` |
-| PC0 | Out | GPIO PP | `GPIO` | Motor auxiliary output, held high | `0x0801C05E` |
+| PC0 | Out | GPIO PP | `GPIO` | Release of the motor, low from an open door until the motor runs again | `0x0801C05E` |
 | PC6 | Out | GPIO PP | `GPIO` | OLED D/C, low for commands and high for data | `0x0801C05E` |
 | PC7 | Out | AF3 PP | `TIM8_CH2` | Air-quality indicator, reserved | `0x0801C912` |
 | PC8 | Out | AF3 PP | `TIM8_CH3` | Air-quality indicator, reserved | `0x0801C912` |
 | PC9 | I/O | AF4 OD, pull-up | `I2C3_SDA` | Climate sensor and touch data | `0x0801399C` |
 | PC10 | Out | GPIO PP | `GPIO` | Held high, load unknown | `0x0801C05E` |
-| PC11 | Out | GPIO PP | `GPIO` | Plasma control in stock. Rust leaves pin untouched | `0x0801C05E` |
+| PC11 | Out | GPIO PP | `GPIO` | Plasma stage, high = on | `0x0801C05E` |
 | PC12 | Out | GPIO PP | `GPIO` | RFID reset, reader-dependent polarity | `0x0801C05E` |
 | PC13 | Out | GPIO PP | `GPIO` | Held high, load unknown | `0x0801C05E` |
 | PC14 | Out | GPIO PP, pull-up | `GPIO` | Follows a stored option in stock, held high, load unknown | `0x0801C078` |
-| PD2 | Out | GPIO PP | `GPIO` | Motor auxiliary output, held low | `0x0801C13C` |
+| PD2 | Out | GPIO PP | `GPIO` | Supply of the motor, high 300 ms before the clock starts, low after it stops | `0x0801C13C` |
 
 ## Clocks and motor
 
@@ -95,7 +94,7 @@ belongs to the backlight pin pair.
   is recognized and left in reset.
 - I2C3 at 100 kHz serves [SHT4x-compatible sensing](DRIVER_TH.md) at
   `0x44` and CKS05T-compatible [touch input](PANEL_INPUT.md) at `0x15`.
-  The low nibble of register `0x22` gives power, mode, simulated plasma
+  The low nibble of register `0x22` gives power, mode, plasma
   and brightness in bit order. PA10 signals a change on the falling edge.
   All addresses here are seven-bit values.
 - The [SSD1327-compatible OLED](DRIVER_OLED.md) uses SPI2 mode 0 at

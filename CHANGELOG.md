@@ -13,6 +13,18 @@
   host writes. Until then Auto and Sleep keep the original steps.
 - **All models**: `91:14` names the kind of particle sensor and `91:5` the commit.
 - **4 and 4 Pro**: a Cubic particle sensor is identified and its calibration taken out.
+- **Elite, 4 and 4 Pro**: the [ionizer, the plasma stage and the UV lamp](docs/MIIO_PARITY.md#ionizer-plasma-and-uv)
+  run with the fan and go off at once at an open door.
+- **Elite and Smartmi**: the particle sensor is switched on, and the filter life comes
+  from the filter's tag. An open door switches the unit off for good.
+- **Elite**: the motor has its supply before the clock.
+- **Elite, 4 and Smartmi**: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
+- **Elite, 4, 4 Pro and Smartmi**: the host sets the used filter hours. On 4, 4 Pro and
+  Smartmi cleaned air and mean PM2.5 are counted.
+- **Elite, 4, 4 Pro and Smartmi**: [two keys held](docs/PANEL_INPUT.md#two-keys) ask for
+  pairing or reset the unit.
+- **3H**: the network reset at the keys goes only to a host known to be an original one.
+- **3H**: a counter in a memory that was never written counts.
 
 ## 0.9.3
 
@@ -27,7 +39,7 @@
   and every key looked like a very short tap.
 - **4 and 4 Pro**, in simulation: the particle sensor is switched on, an open door
   or lid switches the unit off for good, no mode runs above 600 RPM without a
-  readable filter tag, the [filter life](docs/FILTER_LIFE.md#4-and-4-pro) comes from
+  readable filter tag, the [filter life](docs/FILTER_LIFE.md#elite-4-4-pro-and-smartmi) comes from
   the tag, and the air-quality light works. The tag's identity is on service 12,
   the favorite speed on `9:2`, and `2:5` names the band of the requested speed.
   `9:8`, `9:10`, `11:3`, `11:4` and on 4 Pro `9:12` answer as on the original.
@@ -42,7 +54,7 @@
   of the controller ended.
 - **Elite, 4, 4 Pro and Smartmi**: the waits for the display and for the host line
   have a limit.
-- **4 Pro**, in simulation: [tones](docs/DRIVER_BUZZER.md#4-pro), a 3 s watchdog and
+- **4 Pro**, in simulation: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi), a 3 s watchdog and
   the [fault policy of the 3H](docs/FAULT_STOP.md#4-pro). An optional build
   [hands over to the original loader](docs/UPDATE_ENTRY.md#4-pro), checked on one
   unit. Hardware installation remains unsupported.

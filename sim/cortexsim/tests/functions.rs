@@ -78,7 +78,7 @@ impl Unit {
         } else {
             let o = ProductOptions {
                 filter_tag: true,
-                pms_control: matches!(id, "mb5" | "vb4"),
+                pms_control: true,
                 after_reset: AfterReset::Halt,
                 ..Default::default()
             };
@@ -152,6 +152,109 @@ impl Unit {
             self.frame() != before
         })
     }
+    /// The pin is high.
+    fn level(&mut self, pin: (u8, u8)) -> bool {
+        both!(self, b => b.mcu.sys.p.f4.level(pin.0, pin.1))
+    }
+    fn door(&mut self, open: bool) {
+        match &mut self.board {
+            ThreeH(s) => s.b.set_door(open),
+            Other(b) => b.set_guard(open),
+        }
+    }
+    /// The power key, or the button of the 3H, goes down or up.
+    fn key(&mut self, down: bool) {
+        match &mut self.board {
+            ThreeH(s) => s.b.set_button(down),
+            Other(b) if b.touch.is_some() => b.set_touch(u8::from(down)),
+            Other(b) => b.set_key(0, down),
+        }
+    }
+    /// Hold the pair of keys that resets, for `ms`. The lines sent since.
+    fn hold_pair(&mut self, ms: u64) -> Vec<String> {
+        let from = self.host().lines.len();
+        for down in [true, false] {
+            match &mut self.board {
+                ThreeH(s) => {
+                    s.b.set_touch(down);
+                    s.b.set_button(down);
+                }
+                Other(b) if b.touch.is_some() => b.set_touch(if down { 6 } else { 0 }),
+                Other(b) => {
+                    b.set_key(0, down);
+                    b.set_key(1, down);
+                }
+            }
+            self.run(if down { ms } else { 1500 });
+        }
+        self.host().lines[from..].iter().map(|l| l.1.clone()).collect()
+    }
+    /// Press it for 200 ms: whether that gives a sound.
+    fn press_sounds(&mut self) -> bool {
+        self.key(true);
+        let down = self.sounds(200);
+        self.key(false);
+        self.sounds(500) || down
+    }
+    /// An output that charges the air: with the unit and its setting, and with
+    /// nothing else.
+    fn follows(id: &'static str, pin: (u8, u8), setting: (u32, u32)) -> Option<bool> {
+        let mut u = Self::silent(id, Setup::default())?;
+        for _ in 0..700 {
+            u.run(5);
+            assert!(!u.level(pin), "on during the start");
+        }
+        if !u.keeps(setting, "false") {
+            return Some(false);
+        }
+        u.on();
+        assert!(!u.level(pin), "on although switched off");
+        u.run(3000);
+        // Started with the unit on and the setting off: never a pulse.
+        let stored = both!(u, b => b.ee.borrow().memory.clone());
+        let mut again = Self::silent(id, Setup::default())?;
+        both!(again, b => b.ee.borrow_mut().memory = stored);
+        for _ in 0..2000 {
+            again.run(5);
+            assert!(!again.level(pin), "a pulse although stored as off");
+        }
+        let power = again.ids().power;
+        assert_eq!(again.get(power.0, power.1), "true", "the settings were not read");
+        // On and off with the setting.
+        let works = u.keeps(setting, "true") && {
+            u.run(100);
+            u.level(pin)
+        };
+        // An open door wins at once, and closing it switches nothing on.
+        u.door(true);
+        u.run(1);
+        assert!(!u.level(pin), "on behind an open door");
+        for _ in 0..400 {
+            u.run(5);
+            assert!(!u.level(pin), "on behind an open door");
+        }
+        u.door(false);
+        u.run(3000);
+        assert!(!u.level(pin), "on after the door was closed");
+        u.on();
+        assert!(u.level(pin));
+        // A motor that does not turn stops them, too.
+        both!(u, b => b.fan.borrow_mut().stalled = true);
+        u.run(50_000);
+        assert!(!u.level(pin), "on with a stopped fan");
+        both!(u, b => b.fan.borrow_mut().stalled = false);
+        u.set(power.0, power.1, "false");
+        u.on();
+        assert!(u.level(pin));
+        u.set(power.0, power.1, "false");
+        u.run(100);
+        assert!(!u.level(pin), "on with the unit off");
+        u.on();
+        u.host().queue.push_back("down update_fw".into());
+        u.run(300);
+        assert!(!u.level(pin), "on during an update");
+        Some(works)
+    }
     /// Whether the buzzer sounds within `ms`.
     fn sounds(&mut self, ms: u64) -> bool {
         (0..ms / 20).any(|_| {
@@ -204,6 +307,24 @@ impl Unit {
     }
 }
 
+/// Use of the filter on its tag, whichever way the board holds its reader.
+trait Tagged {
+    fn seconds(&self) -> u32;
+}
+impl Tagged for std::rc::Rc<std::cell::RefCell<cortexsim_purifier::devices::Clrc663>> {
+    fn seconds(&self) -> u32 {
+        self.borrow().tag.as_ref().map_or(0, |t| u32::from_le_bytes(t.pages[8]))
+    }
+}
+impl<T: Tagged> Tagged for Option<T> {
+    fn seconds(&self) -> u32 {
+        self.as_ref().map_or(0, Tagged::seconds)
+    }
+}
+fn tag_use(reader: &impl Tagged) -> u32 {
+    reader.seconds()
+}
+
 type Check = fn(&'static str) -> Option<bool>;
 
 /// A row of the table and what tries it. None: not the board of this run.
@@ -231,6 +352,38 @@ const CHECKS: &[(&str, Check)] = &[
         u.on();
         let i = u.ids();
         Some(u.number(i.life).is_some() && u.number(i.hours).is_some())
+    }),
+    ("Used filter hours, set and reset by the host", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        let hours = u.ids().hours;
+        let set = if matches!(id, "mb3" | "za1") { (9, 2) } else { (10, 1) };
+        for h in [100u32, 0] {
+            if !u.set(set.0, set.1, &h.to_string()) {
+                return Some(false);
+            }
+            u.run(4000);
+            if u.number(hours) != Some(f64::from(h)) {
+                return Some(false);
+            }
+            // It is on the tag, in seconds, and the seconds since may be too.
+            let tag = both!(u, b => tag_use(&b.rfid));
+            assert!(tag >= h * 3600 && tag < h * 3600 + 60, "{h} h: the tag has {tag} s");
+        }
+        Some(true)
+    }),
+    ("Cleaned air and mean PM2.5", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        let [air, mean] = if matches!(id, "mb3" | "za1") { [(13, 1), (13, 2)] } else { [(11, 1), (11, 2)] };
+        let before = u.get(air.0, air.1);
+        u.run(310_000);
+        let after = u.get(air.0, air.1);
+        let ran = after.parse::<i64>().is_ok_and(|a| a > before.parse::<i64>().unwrap_or(-1));
+        u.run(300_000);
+        let mean = u.number(mean);
+        // The simulated memory starts empty, at -1: the first sample is lost.
+        Some(ran && mean.is_some_and(|m| (59.0..=120.0).contains(&m)))
     }),
     ("Model line on request, in every state", |id| {
         // Before the start sequence is through, running, off, after a fault.
@@ -401,6 +554,59 @@ const CHECKS: &[(&str, Check)] = &[
         let power = u.ids().power;
         let done = (0..8).any(|gen_| u.set(91, 33, &format!("\"{gen_},1,1\"")));
         Some(done && u.get(power.0, power.1) == "true" && !u.set(91, 33, "\"999,0,-\""))
+    }),
+    ("Ionizer, on Elite its plasma stage", |id| {
+        Unit::follows(id, if id == "meb1" { (2, 11) } else { (2, 13) }, (2, 6))
+    }),
+    ("UV lamp", |id| Unit::follows(id, (1, 3), (2, 7))),
+    ("Sound for a key", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.run(3000);
+        let on = u.press_sounds();
+        u.run(3000);
+        let sound = u.ids().sound;
+        assert!(u.keeps(sound, "false"));
+        u.run(3000);
+        Some(on && !u.press_sounds())
+    }),
+    ("A change at a key reported to the host", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.run(3000);
+        // The key switches the unit on, on the 3H it dims the display.
+        let (s, p) = if id == "mb3" { (6, 1) } else { u.ids().power };
+        let from = u.host().lines.len();
+        u.press_sounds();
+        u.run(2000);
+        let report = format!(" {s} {p} {}", u.get(s, p));
+        let lines = &u.host().lines[from..];
+        Some(lines.iter().any(|l| l.1.starts_with("properties_changed") && format!("{} ", l.1).contains(&format!("{report} "))))
+    }),
+    ("Two keys held: pairing with our companion, factory reset at 15 s", |id| {
+        let sent = |lines: &[String], line: &str| lines.iter().any(|l| l == line);
+        let mut u = Unit::new(id, Setup::default())?;
+        let sound = u.ids().sound;
+        assert!(u.keeps(sound, "false"));
+        // The Elite's original wants ten seconds, the others less than seven.
+        let short = if id == "meb1" { 10_500 } else { 8000 };
+        for ms in [8000, short] {
+            let lines = u.hold_pair(ms);
+            assert!(!sent(&lines, "restore"), "restore after {ms} ms");
+            assert_eq!(sent(&lines, "event_occured 91 1"), ms == short, "{ms} ms: {lines:?}");
+        }
+        assert_eq!(u.get(sound.0, sound.1), "false");
+        u.run(3000);
+        let lines = u.hold_pair(15_500);
+        let reset = sent(&lines, "restore") && u.get(sound.0, sound.1) == "true";
+        // A companion that has just started may be ours.
+        let mut unknown = Unit::silent(id, Setup::default())?;
+        unknown.run(5000);
+        let lines = unknown.hold_pair(short);
+        assert!(!sent(&lines, "restore"), "restore to an unknown companion");
+        // An original one gets it as from the original firmware.
+        let mut plain = Unit::silent(id, Setup::default())?;
+        plain.run(36_000);
+        let lines = plain.hold_pair(short);
+        Some(reset && sent(&lines, "restore"))
     }),
     ("Hand-over to the loader for an update", |id| {
         let mut u = Unit::new(id, Setup::default())?;

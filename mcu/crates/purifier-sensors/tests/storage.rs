@@ -127,6 +127,10 @@ fn one_four_twenty_preserve_neighbors_and_boot_image() {
             .await;
         assert!(storage.add(0, 200));
         assert_eq!(storage.value(0), Some(255));
+        // A word that was never written counts on from -1.
+        assert!(storage.want(1, u32::MAX));
+        assert!(storage.add(1, 20));
+        assert_eq!(storage.value(1), Some(19));
     })
 }
 

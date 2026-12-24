@@ -10,8 +10,7 @@ the implemented applications. Only the 3H column targets the v17 wire contract.
 ## Common property lookup
 
 **R** denotes GET and **W** denotes SET. A dash means the profile has no
-binding. A listed value can still be unavailable. Bracketed entries mark the
-filter fields for which the application has no computed value.
+binding. A listed value can still be unavailable.
 
 | Field | Access | 3H (mb3) | Elite (meb1) | 4 (mb5) | 4 Pro (vb4) | Smartmi (za1) |
 |---|---|---|---|---|---|---|
@@ -24,8 +23,8 @@ filter fields for which the application has no computed value.
 | Relative humidity | R | 3:7 | 3:1 | 3:1 | 3:1 | 3:7 |
 | Temperature | R | 3:8 | 3:7 | 3:7 | 3:7 | 3:8 |
 | Display unit | R W | 15:12 | 15:1 | 14:1 | 14:1 | 16:1 |
-| Filter life (%) | R | 4:3 | [4:1] | 4:1 | 4:1 | [4:3] |
-| Used filter hours | R | 4:5 | [4:3] | 4:3 | 4:3 | [4:5] |
+| Filter life (%) | R | 4:3 | 4:1 | 4:1 | 4:1 | 4:3 |
+| Used filter hours | R | 4:5 | 4:3 | 4:3 | 4:3 | 4:5 |
 | Buzzer preference | R W | 5:1 | 6:1 | 6:1 | 6:1 | 5:1 |
 | Brightness | R W | 6:1 | 13:2 | 13:2 | 13:2 | 6:1 |
 | Child lock | R W | 7:1 | 8:1 | 8:1 | 8:1 | 7:1 |
@@ -56,10 +55,10 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
   4 and 4 Pro report 1 for the particle sensor or 2 for climate, with a
   separate stalled-motor event. 4 and 4 Pro add 4 for a missing filter tag. Zero means no listed condition. [Service 91](MIIO_EXTENSIONS.md#faults-and-identity)
   can report several conditions together.
-- [app-purifier](../mcu/apps/app-purifier/src/lib.rs) supplies the filter life
-  on 4 and 4 Pro from the [filter tag](DRIVER_RFID.md#4-and-4-pro). On Elite and
-  Smartmi, and without a readable tag, these reads return `-4004` and do not
-  appear in reports. This also prevents a spent-filter transition.
+- [app-purifier](../mcu/apps/app-purifier/src/lib.rs) takes the filter life
+  from the [filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi). Without a
+  readable tag these reads return `-4004` and do not appear in reports. This also
+  prevents a spent-filter transition.
 
 ## Additional product properties
 
@@ -67,10 +66,10 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 |---|---|---|---|
 | Elite, 4 Pro | 3:8 | R | Coarse particle index, 1–100, unitless |
 | Elite, 4 Pro | 3:9 | R | Air-quality band, 0–5 |
-| 4, 4 Pro | 4:4 | R | Days until the [filter](FILTER_LIFE.md#4-and-4-pro) is worn |
+| 4, 4 Pro | 4:4 | R | Days until the [filter](FILTER_LIFE.md#elite-4-4-pro-and-smartmi) is worn |
 | 4, 4 Pro | 2:5 | R W | Band of the requested speed, 1 up to that of manual level 1, 2 up to level 2, 3 above. It stays when the unit goes off. A write selects Manual at that level, as on 9:9 |
 | 4, 4 Pro | 9:2 | R W | Favorite speed, 200–2300 RPM. It need not be in the list. The motor keeps to its own range |
-| 4, 4 Pro | 12:1 | R | [Filter tag](DRIVER_RFID.md#4-and-4-pro) UID, last byte first |
+| 4, 4 Pro | 12:1 | R | [Filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi) UID, last byte first |
 | 4, 4 Pro | 12:2, 12:4, 12:5 | R | Tag pages 4, 6 and 7, four hex bytes each. Not in reports |
 | 4 Pro | 12:3 | R | Tag page 5 as a decimal number, one digit per byte. A byte that is no ASCII digit counts as 0 |
 | 4 | 12:3 | R | Tag page 5, four hex bytes. Not in reports |
@@ -79,14 +78,30 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 | 4 Pro | 9:12 | R | Areas in m² for the twelve favorite levels, another list for filters with product number 50 |
 | 4, 4 Pro | 11:3 | R | Band of PM2.5 alone, 0–5 |
 | 4, 4 Pro | 11:4 | R W | Counts down in seconds from what the host wrote |
-| Elite | 2:6, 2:7 | R W | Simulated plasma and UV preferences |
-| 4, 4 Pro | 2:6 | R W | Simulated ionizer preference |
+| 4, 4 Pro | 10:1 | R W | Used filter hours, 0–10000. A write goes onto the tag |
+| 4, 4 Pro | 11:1 | R | Cleaned air in m³ |
+| 4, 4 Pro | 11:2 | R | Mean of the PM2.5 samples, one every five minutes switched on |
+| Elite | 2:6, 2:7 | R W | [Plasma stage and UV lamp](#ionizer-plasma-and-uv) may run |
+| 4, 4 Pro | 2:6 | R W | [Ionizer](#ionizer-plasma-and-uv) may run |
+| Elite | 9:8, 11:4 | | As on 4 and 4 Pro |
+| Elite | 9:12 | R | Areas in m² for the fifteen favorite levels |
+| Elite | 10:1 | W | Used filter hours, 0–10000 |
+| Elite | 12:1, 12:3 | R | Filter tag UID, first byte first, and tag page 5 as on 4 Pro |
+| Smartmi | 9:1 | R | Hours a filter lasts, 3500 |
+| Smartmi | 9:2 | R W | Used filter hours, 0–10000 |
+| Smartmi | 12:1 | R | Seconds switched on |
+| Smartmi | 13:1, 13:2 | R | Cleaned air in m³ and mean of the PM2.5 samples. The original counts 25 m³ an hour at any speed |
+| Smartmi | 13:4, 13:8 | R | Band limits of PM2.5 as text, and the band, 0–5 |
+| Smartmi | 14:1–14:5 | R | Tag UID, last byte first, and pages 4 to 7, last byte first |
+| Smartmi | 15:6 | R | Why the controller started, as `9:8` |
 | Smartmi | 3:1 | R | [Gas](../mcu/crates/product-inputs/src/gas.rs) reading, 0–500 |
 | Smartmi | 15:13 | R W | [Serial gestures](PANEL_INPUT.md#smartmi) enabled |
 
-The original also counts cleaned air on `11:1` and a statistic on `11:2` in its
-EEPROM. This firmware does not provide them. `9:8` to `9:12` and service 11 are
-not in reports.
+Used hours can be set and reset only with a readable tag. Without one the write
+returns `-4004`. The counters of 4, 4 Pro and Smartmi are stored every five
+minutes. A new memory reads as −1 and the counters go on from there, as in the
+original. `9:8` to `9:12` and the services 10 and 11 are not in reports, on
+Smartmi nor are 9 and 12 to 14.
 
 The original controllers of Elite, 4 and 4 Pro announce `set_mcu_auto_ota on` at
 their start. This firmware does not.
@@ -94,8 +109,7 @@ their start. This firmware does not.
 Service 12 values are quoted. Without a tag they read as zeros and are not
 reported. The original firmware of both models takes any number on `9:2`.
 
-The auxiliary settings are booleans. The simulated applications never drive
-plasma, UV or ionizer outputs. The [coarse index](DRIVER_PMS.md) has no
+The [coarse index](DRIVER_PMS.md) has no
 mass unit and remains separate from PM10.
 
 ## Actions and events
@@ -105,11 +119,12 @@ mass unit and remains separate from PM10.
 | Action, toggle power | 8:1 | 2:1 | 2:1 | 2:1 | — |
 | Action, next mode | 8:2 | 9:1 | 9:1 | 9:1 | — |
 | Action, next manual level | — | 9:2 | 9:2 | 9:2 | — |
+| Action, filter use back to 0 | — | — | 4:1 | 4:1 | — |
 | Event, locked input | 8:1 | 9:2 | 9:2 | 9:2 | 8:1 |
 | Event, motor latch | — | 9:1 | 9:1 | 9:1 | — |
 | Event, door opening | 9:2 | — | 9:3 | 9:3 | 9:2 |
 | Event, grille opening | — | — | 9:4 | 9:4 | — |
-| Event, filter spent | 9:1 | [9:5] | [9:5] | [9:5] | [9:1] |
+| Event, filter spent | 9:1 | 9:5 | 9:5 | 9:5 | 9:1 |
 
 The next-mode action follows the [local cycle](PANEL_INPUT.md). The level
 action wraps 3 to 1. Opening events require power on and a transition while
@@ -117,6 +132,35 @@ the link is ready. A door already open at identification does not emit an
 opening event. A motor event uses the rising edge of the latch. A spent-filter
 event requires filter life to reach zero. The [link](LINK_SERVICE.md) queues
 up to four ordinary events. Commissioning uses a separate [request](MIIO_EXTENSIONS.md#6-panel-requests).
+
+## Ionizer, plasma and UV
+
+| Model | Setting | Output |
+|---|---|---|
+| 4, 4 Pro | 2:6 | Ionizer on PC13 |
+| Elite | 2:6 | Plasma stage on PC11 |
+| Elite | 2:7 | UV lamp on PB3 |
+
+An output is high while the unit is on, the fan runs and the setting is true,
+in every mode. The settings are true until the host changes them, also when the
+settings memory cannot be read. The outputs are low from the first instructions
+until the settings are known. They go off at once, from the interrupt that stops
+the fan, at an open door or lid, on a fault and on 4 Pro when the
+[deadline](SUPERVISOR_DEADLINE.md) is missed. They are also off during a stall
+pause and the update hold. The originals keep them on during a stall pause.
+Opening a contact switches the unit off, so closing it switches nothing on.
+
+## Differences from the original firmware
+
+| Model | Original | This firmware |
+|---|---|---|
+| All four | An action it does not know gets an empty `result` | `-4003` |
+| 4, 4 Pro, Elite | `9:11` reads −1 or 0 | Not provided, its meaning is not known |
+| 4, 4 Pro, Elite | A favorite speed that was never stored reads −1, its index 12 | The speed and index in use |
+| 4, 4 Pro | A display unit that was never stored reads −1 | 1, Celsius |
+| Elite | `9:10`, `12:2`, `12:4` and `12:5` read constants | Not provided |
+| Smartmi | `13:5`, `13:7`, `15:8`–`15:12` read constants | Not provided |
+| Smartmi | A property it does not know gets no answer | `-4001` |
 
 ## 3H v17 compatibility
 

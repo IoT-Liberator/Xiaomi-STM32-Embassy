@@ -4,16 +4,20 @@
 #![forbid(unsafe_code)]
 
 mod four;
-pub use four::Outputs;
-use four::{Filter, SensorPower, light};
+use four::{Account, Filter, Lifetime, SensorPower, light};
+pub use four::{Outputs, Stats};
 use link_service::{Front, Identity, Motor, Snapshot};
 use product_inputs::{Model, Particles, Reading, Sample};
 use purifier_core::{
-    Controller, Door, Drive, Instant, Mode, RpmMeter, Settings, StallState, Standstill,
+    Controller, Door, Drive, Instant, Mode, Request, RpmMeter, Settings, StallState, Standstill,
     motor::{RpmLimits, RpmSupervisor, Safety},
     profile::Rpm,
 };
-use purifier_profiles::{motor, tone::Tone, wire};
+use purifier_profiles::{
+    motor,
+    tone::{Speaker, Tone, Voice},
+    wire,
+};
 use purifier_runtime::{Inputs, NominalCycle, Supervisor};
 
 /// Select controller, link and UI data together.
@@ -38,6 +42,24 @@ pub const fn motor(model: Model) -> motor::MotorProfile {
     }
 }
 
+/// What the originals allow without stored settings.
+fn outputs_allowed(model: Model, link: &mut Front) {
+    link.product.ionizer = matches!(model, Model::Mb5 | Model::Vb4);
+    link.product.plasma = matches!(model, Model::Meb1);
+    link.product.uv = matches!(model, Model::Meb1);
+}
+
+/// The buzzer's tones of each model.
+#[must_use]
+pub const fn voice(model: Model) -> Voice {
+    match model {
+        Model::Meb1 => Voice::Elite,
+        Model::Mb5 => Voice::Four,
+        Model::Vb4 => Voice::Pro,
+        Model::Za1 => Voice::Smartmi,
+    }
+}
+
 /// Fallback in the absence of a recognised settings image.
 pub const DEFAULTS: Settings = Settings {
     power: false,
@@ -55,7 +77,7 @@ pub struct Decision {
     pub speed: Option<Rpm>,
     /// Sensor, interlock and motor telemetry for this pass.
     pub snapshot: Snapshot,
-    /// The other outputs, on the 4 and 4 Pro.
+    /// The other outputs.
     pub outputs: Outputs,
 }
 
@@ -74,6 +96,8 @@ pub struct Appliance {
     meter: RpmMeter,
     standstill: Standstill,
     rpm: Option<u16>,
+    /// Speed of the last pass.
+    speed: Option<Rpm>,
     started: Option<u64>,
     previous_pulses: u32,
     powered: bool,
@@ -85,13 +109,16 @@ pub struct Appliance {
     extra: link_service::Particles,
     storage_fault: bool,
     filter: Filter,
+    account: Account,
     rescan: bool,
     /// The open contact was reported: switch off in this pass.
     shut: bool,
     rail: bool,
+    motor: four::Motor,
     contacts: u8,
     before: Option<Settings>,
     held_for_update: bool,
+    key_pressed: bool,
     next_second: u64,
 }
 
@@ -100,9 +127,10 @@ impl Appliance {
     /// pending per-board qualification. No settings have been applied yet.
     pub fn new(model: Model, identity: Identity, now: u64) -> Self {
         let p = product(model);
-        let (link, ctl) = Front::for_product(identity, now, DEFAULTS, p).unwrap();
+        let (mut link, ctl) = Front::for_product(identity, now, DEFAULTS, p).unwrap();
         let minimum = Rpm::new(p.speeds.sleep_rpm).unwrap();
         let maximum = Rpm::new(*p.speeds.auto_rpm.last().unwrap()).unwrap();
+        outputs_allowed(model, &mut link);
         let safety = RpmSupervisor::new(Some(RpmLimits {
             minimum,
             maximum,
@@ -128,24 +156,49 @@ impl Appliance {
             meter: RpmMeter::new(motor(model).pulses_per_rev),
             standstill: Standstill::new(1000),
             rpm: None,
+            speed: None,
             started: None,
             previous_pulses: 0,
             powered: false,
             settled: false,
             tag_present: false,
-            sensor: SensorPower::new(now),
+            sensor: SensorPower::new(model, now),
             held: None,
             extra: link_service::Particles::default(),
             storage_fault: false,
-            filter: Filter::default(),
+            filter: Filter::new(Lifetime::of(model)),
+            account: Account::default(),
             rescan: false,
             shut: false,
             rail: true,
+            motor: four::Motor::default(),
             contacts: 0,
             before: None,
             held_for_update: false,
+            key_pressed: false,
             next_second: 0,
         }
+    }
+
+    /// Default settings. Each is stored as any change is. The Elite goes on running
+    /// if it was on, as with its original firmware. Counters and the filter stay.
+    pub fn factory_reset(&mut self) {
+        let d = DEFAULTS;
+        let power = self.model == Model::Meb1 && self.ctl.settings().power;
+        for request in [
+            Request::SetChildLock(d.child_lock),
+            Request::SetMode(d.mode),
+            Request::SetFanLevel(d.fan_level),
+            Request::SetFavoriteLevel(d.favorite_level),
+            Request::SetBuzzer(d.buzzer),
+            Request::SetBrightness(d.brightness),
+            Request::SetPower(power),
+        ] {
+            // Smartmi has no fan levels.
+            let _ = self.ctl.apply(request);
+        }
+        outputs_allowed(self.model, &mut self.link);
+        self.link.product.gestures = false;
     }
 
     /// Resolve storage exactly once, before enabling operator inputs.
@@ -199,6 +252,17 @@ impl Appliance {
         self.filter.lost();
     }
 
+    /// The counters of the 4 and 4 Pro as they were stored.
+    pub fn restore_stats(&mut self, stats: Stats) {
+        self.account.stats = Some(stats);
+    }
+
+    /// The counters to store. None without a memory for them.
+    #[must_use]
+    pub fn stats(&self) -> Option<Stats> {
+        self.account.stats
+    }
+
     /// Weighted use of the filter in seconds.
     #[must_use]
     pub fn filter_use(&self) -> u32 {
@@ -225,7 +289,9 @@ impl Appliance {
     /// An open door or lid switches the unit off, once the link has seen it
     /// open while on. Closing it changes nothing.
     fn contacts(&mut self, contacts: u8) {
-        self.link.product.power_refused = contacts != 0;
+        // The 4 and 4 Pro refuse to switch on with a result of their own. The others
+        // accept it and stay off.
+        self.link.product.power_refused = contacts != 0 && self.four();
         if contacts == 0 {
             if self.contacts != 0 {
                 self.filter.forget();
@@ -248,33 +314,46 @@ impl Appliance {
 
     /// The tone for what has changed since the last pass.
     fn tone(&mut self, contacts: u8) -> Option<Tone> {
+        let speaker = Speaker::new(voice(self.model));
         let now = self.ctl.settings();
         let opened = contacts & !self.contacts != 0;
         let closed = contacts == 0 && self.contacts != 0;
         let update = self.link.update_hold();
         let offered = update && !self.held_for_update;
         self.held_for_update = update;
+        let key = core::mem::take(&mut self.key_pressed);
         let Some(before) = self.before.replace(now) else {
             return now
                 .buzzer
                 .then_some(if now.power { Tone::Up } else { Tone::Down });
         };
-        if now.child_lock != before.child_lock {
+        if now.child_lock != before.child_lock && speaker.lock_is_loud() {
             return Some(Tone::Lock);
         }
         if !now.buzzer {
             return None;
         }
+        let power = now.power != before.power;
         if offered {
             Some(Tone::Update)
         } else if update {
             None
-        } else if now.power != before.power {
-            Some(if now.power { Tone::Up } else { Tone::Down })
+        } else if speaker.announces_opening() && opened {
+            Some(Tone::Open)
+        } else if power && speaker.follows_settings() {
+            match (now.power, speaker.announces_opening() && contacts != 0) {
+                (true, _) => Some(Tone::Up),
+                (false, true) => None,
+                (false, false) => Some(Tone::Down),
+            }
         } else if opened && !now.power {
-            Some(Tone::Down)
+            Some(Tone::Open)
         } else if closed {
             Some(Tone::Closed)
+        } else if !speaker.follows_settings() {
+            key.then_some(Tone::Key)
+        } else if now.child_lock != before.child_lock {
+            Some(Tone::Lock)
         } else if (now.mode, now.fan_level, now.favorite_level, now.brightness)
             != (
                 before.mode,
@@ -287,6 +366,11 @@ impl Appliance {
         } else {
             None
         }
+    }
+
+    /// A key had an effect. Only the Smartmi has a tone for that.
+    pub fn key_pressed(&mut self) {
+        self.key_pressed = true;
     }
 
     /// Process a complete or fragmented MIIO line.
@@ -319,28 +403,26 @@ impl Appliance {
         self.previous_pulses = total;
         let mut supervisor = Supervisor::default();
         supervisor.now.door_open = contacts != 0;
-        if self.four() && self.settled {
+        if self.settled {
             self.contacts(contacts);
         }
         let set = self.ctl.settings();
         let line = self.pm.line(now_ms);
-        let sensor = self.four()
-            && line
-                .hold
-                .unwrap_or(self.sensor.step(now_ms, set.power, set.brightness > 0));
+        let scheduled = self
+            .sensor
+            .step(now_ms, self.settled && set.power, set.brightness > 0);
+        let sensor = line.hold.unwrap_or(scheduled);
         self.extra.serial = self.pm.serial();
         self.extra.kind = self.pm.kind().map(drv_pms::Kind::header);
         let mut reading = self.latest.take();
-        if self.four() {
-            if let Some((_, sample)) = reading {
-                self.held = Some(sample);
-                self.sensor.frame();
-            } else if self.sensor.dead() {
-                self.held = None;
-            } else if !self.sensor.awaited(now_ms) {
-                // Asleep, or just awake: the last reading stands.
-                reading = self.held.map(|sample| (now_ms, sample));
-            }
+        if let Some((_, sample)) = reading {
+            self.held = Some(sample);
+            self.sensor.frame();
+        } else if self.sensor.dead() {
+            self.held = None;
+        } else if !self.sensor.awaited(now_ms) {
+            // Asleep, or just awake: the last reading stands.
+            reading = self.held.map(|sample| (now_ms, sample));
         }
         let inputs = Inputs {
             now_ms,
@@ -370,6 +452,10 @@ impl Appliance {
             self.next_second = now_ms.saturating_add(1000);
             let hold = &mut self.link.product.air_hold;
             *hold = hold.saturating_sub(1).max(0);
+            if set.power {
+                let rpm = self.speed.map_or(0, Rpm::get);
+                self.account.second(p, rpm, effect.air.pm25);
+            }
         }
         let settings = self.ctl.settings();
         if settings.power && !self.powered {
@@ -409,42 +495,63 @@ impl Appliance {
                 tach_pulses: pulses,
             },
         );
-        let speed = match result.drive {
+        let mut speed = match result.drive {
             Drive::Stop => {
                 self.started = None;
                 None
             }
             Drive::Run(rpm) => Some(rpm),
         };
+        let (mut supply, mut release) = (false, false);
+        if self.model == Model::Meb1 {
+            let ready;
+            (supply, release, ready) = self.motor.step(now_ms, speed.is_some(), contacts != 0);
+            speed = speed.filter(|_| ready);
+        }
         if let Some(rpm) = self.meter.add(now_ms, pulses) {
             self.rpm = Some(rpm);
         }
+        self.speed = speed;
         let standstill = self.standstill.step(now, speed.is_some(), pulses);
         self.link.observe_standstill(now_ms, standstill);
         self.link.product.grille_open = contacts & 2 != 0;
-        let mut outputs = Outputs::default();
+        let extra = &self.link.product;
+        // Only with a running fan behind closed covers, whatever the original allows.
+        let charged = self.settled
+            && settings.power
+            && speed.is_some()
+            && contacts == 0
+            && !self.link.update_hold();
+        let mut outputs = Outputs {
+            ionizer: charged && (extra.ionizer || extra.plasma),
+            uv: charged && extra.uv,
+            sensor,
+            rail: supply,
+            release,
+            ..Outputs::default()
+        };
+        if let Some(hours) = self.link.product.filter_set.take() {
+            self.filter.set_hours(hours);
+        }
+        let band = self.link.product.band.unwrap_or_default();
+        self.filter.step(now_ms, settings.power, band);
+        self.link.product.filter_days = self.filter.days_left();
+        self.link.product.tag = self.filter.tag();
+        self.link.product.running_s = self.account.running_s();
+        self.link.product.cleaned = self.account.stats.map(|s| (s.volume, s.mean()));
+        if self.settled {
+            outputs.tone = self.tone(contacts);
+        }
+        self.contacts = contacts;
         if self.four() {
             let band = self.link.product.band;
-            self.filter
-                .step(now_ms, settings.power, band.unwrap_or_default());
             self.link.product.filter_missing = self.filter.missing();
-            self.link.product.filter_days = self.filter.days_left();
-            self.link.product.tag = self.filter.tag();
             if settings.power {
                 self.rail = true;
             }
-            outputs = Outputs {
-                sensor,
-                rail: self.rail,
-                ask: line.send,
-                light: light(settings.power, settings.brightness, band),
-                tone: if self.settled {
-                    self.tone(contacts)
-                } else {
-                    None
-                },
-            };
-            self.contacts = contacts;
+            outputs.rail = self.rail;
+            outputs.ask = line.send;
+            outputs.light = light(settings.power, settings.brightness, band);
         }
         let snapshot = Snapshot {
             door_open: contacts & 1 != 0,
@@ -452,8 +559,7 @@ impl Appliance {
             latched: result.stall == StallState::Latched,
             standstill,
             pm25: effect.air.pm25,
-            pm_fault: effect.pm_fault
-                && (!self.four() || self.sensor.awaited(now_ms) || self.sensor.dead()),
+            pm_fault: effect.pm_fault && (self.sensor.awaited(now_ms) || self.sensor.dead()),
             filter: self.filter.life(),
             temp: effect.th.map(|t| t.0),
             rh: effect.th.map(|t| t.1),

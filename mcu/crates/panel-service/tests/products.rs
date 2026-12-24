@@ -200,7 +200,7 @@ fn host_notifications_reach_the_screen_and_disconnect_clears_the_code() {
     }
 }
 
-use panel_service::{Controls, Effect};
+use panel_service::{Controls, Effect, HeldKey, Host};
 use purifier_core::{FilterLife, Request};
 use purifier_ui::{HoldAction, Note, Overlay};
 
@@ -582,4 +582,88 @@ fn the_rear_key_resets_the_network_of_an_original_host_only() {
         let (ring, sent) = hold(&mut link, &mut ctl, 54_000);
         assert!(!reset(ring) && sent == 0);
     }
+}
+
+/// Hold a pair of keys for `ms`, one key 100 ms ahead of the other. What came of it.
+fn hold_pair(
+    product: &'static Product,
+    host: Host,
+    locked: bool,
+    ms: u64,
+) -> (Option<Effect>, bool) {
+    let pair = if product.wire.model == MEB1.wire.model {
+        6
+    } else {
+        3
+    };
+    let first = pair & !(pair - 1);
+    let mut initial = settings();
+    initial.child_lock = locked;
+    let (_, mut ctl) = Front::for_product(Identity::default(), 0, initial, product).unwrap();
+    let mut keys = Controls::new(product);
+    keys.set_host(host);
+    keys.sample(0, 0, &mut ctl);
+    keys.sample(10, first, &mut ctl);
+    let mut effects = Vec::new();
+    for at in (110..=110 + ms).step_by(10) {
+        effects.extend(keys.sample(at, pair, &mut ctl));
+    }
+    // They go up one after the other, and nothing more happens.
+    effects.extend(keys.sample(120 + ms, first, &mut ctl));
+    effects.extend(keys.sample(130 + ms, 0, &mut ctl));
+    assert!(effects.len() <= 1, "{effects:?}");
+    (effects.pop(), ctl.settings().child_lock)
+}
+
+#[test]
+fn two_keys_pair_with_our_companion_and_reset_with_an_original_one() {
+    for (product, short) in [(&MEB1, 9900), (&MB5, 6600), (&VB4, 6600), (&ZA1, 6100)] {
+        let elite = short == 9900;
+        for host in [Host::Unknown, Host::Extended, Host::Original] {
+            assert_eq!(hold_pair(product, host, false, short - 100).0, None);
+            let early = match host {
+                Host::Unknown => None,
+                Host::Extended => Some(Effect::Pairing),
+                Host::Original => Some(Effect::FactoryReset),
+            };
+            assert_eq!(hold_pair(product, host, false, short).0, early);
+            assert_eq!(hold_pair(product, host, false, 14_900).0, early);
+            let full = hold_pair(product, host, false, 15_000).0;
+            assert_eq!(full, Some(Effect::FactoryReset));
+            // The lock keeps the Elite from it. Elsewhere it comes off to pair.
+            let (effect, locked) = hold_pair(product, host, true, 15_000);
+            let expected = if elite {
+                Effect::LockedTouch
+            } else {
+                Effect::FactoryReset
+            };
+            assert_eq!((effect, locked), (Some(expected), true));
+        }
+        let (effect, locked) = hold_pair(product, Host::Extended, true, short);
+        let expected = if elite {
+            Effect::LockedTouch
+        } else {
+            Effect::Pairing
+        };
+        assert_eq!((effect, locked), (Some(expected), elite));
+    }
+}
+
+#[test]
+fn the_ring_of_two_keys_says_what_comes() {
+    let shown = |host, at| {
+        let (_, mut ctl) = Front::for_product(Identity::default(), 0, settings(), &VB4).unwrap();
+        let mut keys = Controls::new(&VB4);
+        keys.set_host(host);
+        keys.sample(0, 0, &mut ctl);
+        keys.sample(0, 3, &mut ctl);
+        keys.held(at, ctl.settings()).map(|h| h.action)
+    };
+    let pairing = Some(HeldKey::Pairing { unlock: false });
+    let reset = |seconds| Some(HeldKey::FactoryReset { seconds });
+    assert_eq!(shown(Host::Extended, 900), None);
+    assert_eq!(shown(Host::Extended, 6000), pairing);
+    assert_eq!(shown(Host::Extended, 7000), reset(8));
+    assert_eq!(shown(Host::Original, 5600), reset(1));
+    assert_eq!(shown(Host::Unknown, 2000), reset(13));
 }

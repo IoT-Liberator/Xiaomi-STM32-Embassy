@@ -151,13 +151,18 @@ fn a_filter_reset_without_the_tap_does_nothing() {
     never_was(&mut s, 4, 3, "100", since, "input: filter reset without confirmation");
 }
 
-/// A host that never probed service 91 gets the stock `restore` line
-/// instead of the event.
+/// A host that never probed service 91 gets the stock `restore` line instead of
+/// the event, but not before it had the time to probe: ours takes the line for a
+/// factory reset.
 #[test]
 fn to_a_stock_host_both_keys_five_seconds_send_restore() {
     let Some(mut s) = prepare_link() else { return };
     s.host_wait_line("get_down", 4000, Some(0)).unwrap();
     let since = s.host_now();
+    both(&mut s, 6000);
+    s.host_run(2000);
+    assert!(s.b.host.lines_since("restore", since).is_empty(), "input: restore to an unknown host");
+    s.host_run(28_000);
     both(&mut s, 6000);
     s.host_wait_line("restore", 3000, Some(since)).unwrap();
     assert!(s.b.host.events_since(91, 1, since).is_empty(), "input: an unprobed host got event 91 1");

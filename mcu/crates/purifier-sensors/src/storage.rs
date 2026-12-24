@@ -104,7 +104,9 @@ impl<C: Codec, const N: usize> Storage<C, N> {
             && target.swap(value, Ordering::Relaxed) != value
     }
 
-    /// Saturating increment of an unsigned counter, within the mapped width.
+    /// Saturating increment of an unsigned counter, within the mapped width. A word
+    /// that was never written holds only ones, which is -1: it counts on from there,
+    /// where saturating would keep it there for good.
     pub fn add(&self, index: usize, amount: u32) -> bool {
         let Some((target, width)) = self.writable_scalar(index) else {
             return false;
@@ -112,7 +114,11 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         let max = u32::MAX >> (8 * (4 - width));
         target
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                let new = v.saturating_add(amount).min(max);
+                let new = if v == u32::MAX {
+                    v.wrapping_add(amount)
+                } else {
+                    v.saturating_add(amount).min(max)
+                };
                 self.codec
                     .encode(index, new, &mut [0u8; 4][..width])
                     .then_some(new)

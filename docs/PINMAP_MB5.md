@@ -51,11 +51,11 @@ the pad driver, independently of the bus bit rate.
 | PC3 | Out | GPIO PP | `GPIO` | Motor auxiliary output, low after the lid switched the unit off | `0x08018914` |
 | PC6 | Out | GPIO PP | `GPIO` | OLED reset, active low | `0x080188D8` |
 | PC7 | Out | GPIO PP | `GPIO` | Motor auxiliary output, held high | `0x0801884E` |
-| PC8 | Out | AF PP | `TIM8_CH3` | Buzzer, reserved | `0x08018868` |
+| PC8 | Out | AF PP | `TIM8_CH3` | [Buzzer](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi) | `0x08018868` |
 | PC10 | Out | AF PP | `UART4_TX` | Particle sensor TX, 9600 baud | `0x08018E92` |
 | PC11 | In | Floating | `UART4_RX` | Particle sensor frames | `0x08018EA0` |
 | PC12 | In | Pull-up | `GPIO` | Key 2, display brightness, active low, polled | `0x0801898C` |
-| PC13 | Out | GPIO PP | `GPIO` | Ionization in stock, held low in simulation | `0x080189B8` |
+| PC13 | Out | GPIO PP | `GPIO` | [Ionizer](MIIO_PARITY.md#ionizer-plasma-and-uv), high = on | `0x080189B8` |
 | PD2 | In | Pull-up | `EXTI2` | Upper lid, high = open | `0x080189A8` |
 
 ## Clocks, motor and contacts
@@ -93,7 +93,7 @@ APB1 at 36 MHz. TIM5 supplies the 1 MHz Embassy tick.
   uncertain.
 - The [key handler](PANEL_INPUT.md) maps PB10, PB11 and PC12 to IDs
   0, 1 and 2. Rust latches the falling edge of PB10 and polls the other
-  two. PC13 is an ionization control in stock. Rust keeps it low.
+  two. PC13 is the ionizer.
 
 ## Verification
 

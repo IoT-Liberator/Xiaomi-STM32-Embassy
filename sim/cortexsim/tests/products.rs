@@ -36,7 +36,8 @@ fn start(id: &str) -> Option<Sim> {
 
 fn start_with(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
     let p = Product::by_id(id).unwrap();
-    let mut o = ProductOptions::default();
+    // The sensor sleeps until the firmware raises its line, as on a unit.
+    let mut o = ProductOptions { pms_control: true, ..Default::default() };
     f(&mut o);
     Some(Sim { b: image::board(p, o)?, id: p.id, now: 0 })
 }
@@ -258,8 +259,9 @@ fn uarts_climate_and_controls(id: &str) {
         s.run(100);
         s.b.set_touch(0);
         s.run(60);
-        s.property(2, 6, "true");
-        assert_eq!(s.saved(0x81), 1);
+        // It was on, as in the original without stored settings.
+        s.property(2, 6, "false");
+        assert_eq!(s.saved(0x81), 0);
         // The line signals the touch once: held, the key is not a tap.
         let mode = s.get(2, 4);
         for locked in ["true", "false"] {
@@ -371,10 +373,10 @@ fn top_favorite_needs_a_tag(id: &str) {
     }
 }
 
-/// The 4 and 4 Pro with the sensor's supply under control, as on a board.
+/// The 4 and 4 Pro with a filter tag.
 fn four(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
     start_with(id, |o| {
-        (o.pms_control, o.filter_tag) = (true, true);
+        o.filter_tag = true;
         f(o);
     })
 }
@@ -420,9 +422,90 @@ fn describes_its_program(id: &str) {
     s.property(91, 6, &format!("\"{uid}\""));
 }
 
+/// Ionizer, plasma and UV go off within a millisecond of an opening door.
+fn stops_charging_at_an_open_door(id: &str) {
+    let Some(mut s) = start(id) else { return };
+    let pins: &[(u8, u8)] = if id == "meb1" { &[(2, 11), (1, 3)] } else { &[(2, 13)] };
+    let on = |s: &Sim| pins.iter().filter(|p| s.b.mcu.sys.p.f4.level(p.0, p.1)).count();
+    s.establish();
+    s.set(2, 1, "true");
+    s.run(2000);
+    assert_eq!(on(&s), pins.len(), "outputs of a running unit");
+    s.b.set_guard(true);
+    s.run(1);
+    assert_eq!(on(&s), 0, "outputs behind an open door");
+}
+
+/// Two keys held for eight seconds: our companion never gets `restore`, which it
+/// takes for a factory reset.
+fn two_keys_leave_our_companion_alone(id: &str) {
+    let Some(mut s) = start(id) else { return };
+    s.establish();
+    assert_eq!(s.get(91, 1), "1");
+    let press = |s: &mut Sim, down: bool| {
+        if s.b.touch.is_some() {
+            s.b.set_touch(if down { 6 } else { 0 });
+        } else {
+            s.b.set_key(0, down);
+            s.b.set_key(1, down);
+        }
+    };
+    press(&mut s, true);
+    s.run(8000);
+    press(&mut s, false);
+    s.run(2000);
+    assert!(s.b.host.lines_since("restore", 0).is_empty(), "restore to our companion");
+}
+
+/// Elite and Smartmi: the particle sensor runs with the unit, and the Elite's motor
+/// has its supply before the clock and loses its release at an open door.
+fn powers_its_sensor_and_motor(id: &str) {
+    let Some(mut s) = start_with(id, |o| o.filter_tag = true) else { return };
+    let elite = id == "meb1";
+    let sensor = if elite { (0, 0) } else { (0, 15) };
+    let level = |s: &Sim, pin: (u8, u8)| s.b.mcu.sys.p.f4.level(pin.0, pin.1);
+    let (supply, release) = ((3, 2), (2, 0));
+    s.establish();
+    s.run(3000);
+    assert!(!level(&s, sensor), "the sensor runs with the unit off");
+    s.set(2, 1, "true");
+    let (mut supplied, mut clocked) = (None, None);
+    for ms in 0..1000 {
+        s.run(1);
+        if level(&s, supply) {
+            supplied.get_or_insert(ms);
+        }
+        if s.b.fan.borrow().clock_hz() > 0 {
+            clocked.get_or_insert(ms);
+        }
+    }
+    assert!(level(&s, sensor), "the sensor sleeps with the unit on");
+    if elite {
+        let lead = clocked.unwrap() - supplied.unwrap();
+        assert!((270..=350).contains(&lead), "supply {lead} ms ahead of the clock");
+        assert!(level(&s, release));
+        s.b.set_guard(true);
+        s.run(60);
+        assert!(!level(&s, release) && level(&s, supply));
+        assert_eq!(s.b.fan.borrow().clock_hz(), 0);
+        s.b.set_guard(false);
+        s.run(1000);
+        assert!(!level(&s, release), "released although the unit is off");
+        s.set(2, 1, "true");
+        s.run(1000);
+        assert!(level(&s, release) && level(&s, supply));
+    }
+    s.set(2, 1, "false");
+    s.run(500);
+    assert_eq!(level(&s, sensor), !elite, "only the Smartmi lets it run on");
+    assert!(!elite || !level(&s, supply));
+    s.run(2500);
+    assert!(!level(&s, sensor));
+}
+
 /// PM1.0, PM10, the sensor's fan and its kind. The 4 and 4 Pro take all three kinds.
 fn names_its_particle_sensor(id: &str) {
-    let Some(mut s) = start_with(id, |o| (o.pms_control, o.filter_tag) = (matches!(id, "mb5" | "vb4"), true)) else { return };
+    let Some(mut s) = start_with(id, |o| o.filter_tag = true) else { return };
     {
         let mut p = s.b.pms.borrow_mut();
         (p.header, p.pm1, p.pm25, p.pm10, p.words[0]) = (0x44, 7, 12, 21, 9);
@@ -1005,6 +1088,10 @@ macro_rules! products {
                 super::describes_its_program(ID);
             }
             #[test]
+            fn two_keys_leave_our_companion_alone() {
+                super::two_keys_leave_our_companion_alone(ID);
+            }
+            #[test]
             fn names_its_particle_sensor() {
                 super::names_its_particle_sensor(ID);
             }
@@ -1017,6 +1104,26 @@ macro_rules! products {
 }
 products!(meb1, mb5, vb4, za1);
 
+#[test]
+fn meb1_powers_its_sensor_and_motor() {
+    powers_its_sensor_and_motor("meb1");
+}
+#[test]
+fn meb1_stops_charging_at_an_open_door() {
+    stops_charging_at_an_open_door("meb1");
+}
+#[test]
+fn mb5_stops_charging_at_an_open_door() {
+    stops_charging_at_an_open_door("mb5");
+}
+#[test]
+fn vb4_stops_charging_at_an_open_door() {
+    stops_charging_at_an_open_door("vb4");
+}
+#[test]
+fn za1_powers_its_sensor() {
+    powers_its_sensor_and_motor("za1");
+}
 #[test]
 fn mb5_describes_its_filter() {
     four_describes_its_filter("mb5");

@@ -1,5 +1,4 @@
-//! Only the fan command line is driven. Auxiliary rails, brakes and high-voltage
-//! functions are intentionally left alone.
+//! The fan command line. What charges the air goes off with every emergency stop.
 use embassy_stm32::{pac, peripherals, timer::simple_pwm::SimplePwm};
 use purifier_core::fan::{Divider, FanDrive, FanHw, RpmTimer};
 
@@ -29,7 +28,7 @@ pub(super) fn new(pwm: SimplePwm<'static, Timer>) -> Motor {
 
 impl FanHw for Fan {
     fn clock_stop(&mut self) {
-        emergency_stop();
+        stop_clock();
     }
 
     fn clock_start(&mut self, d: Divider) {
@@ -47,6 +46,12 @@ impl FanHw for Fan {
 /// Stop the fan command without waiting for locks, timers or interrupts.
 /// A panic path must halt after this call. It does not update task state.
 pub fn emergency_stop() {
+    stop_clock();
+    #[cfg(not(feature = "za1"))]
+    super::charge::off();
+}
+
+fn stop_clock() {
     TIMER.ccer().modify(|w| w.set_cce(CHANNEL, false));
     TIMER.cr1().modify(|w| w.set_cen(false));
 }

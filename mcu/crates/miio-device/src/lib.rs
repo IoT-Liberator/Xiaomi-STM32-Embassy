@@ -483,6 +483,8 @@ enum Spell {
     Bands([u16; 5]),
     /// `"%x:%x:%x:%x:%x:%x:%x"` of the UID, last byte first (v17 `0x0800CECA`).
     Uid([u8; 7]),
+    /// `"%02X:…"` of the UID, first byte first.
+    UidText([u8; 7]),
     /// `"%x:%x:%x:%x"` of one tag page.
     Page([u8; 4]),
     /// A decimal number in quotes.
@@ -1771,6 +1773,18 @@ fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), ()> {
             writer.byte(b'"')
         }
         Spell::Uid(uid) => hex_list(writer, uid.iter().rev().copied()),
+        Spell::UidText(uid) => {
+            writer.byte(b'"')?;
+            for (index, byte) in uid.into_iter().enumerate() {
+                if index > 0 {
+                    writer.byte(b':')?;
+                }
+                for digit in [byte >> 4, byte & 15] {
+                    writer.byte(*b"0123456789ABCDEF".get(usize::from(digit)).ok_or(())?)?;
+                }
+            }
+            writer.byte(b'"')
+        }
         Spell::Page(page) => hex_list(writer, page.into_iter()),
         Spell::Quoted(value) => {
             writer.byte(b'"')?;
