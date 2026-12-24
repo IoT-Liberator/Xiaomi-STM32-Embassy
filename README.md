@@ -17,7 +17,8 @@ for the difference between a 3H slot and a simulator transfer.
 | :---: | :---: | :---: | :---: | :---: |
 | ![Xiaomi 3H showing PM2.5 of 12](docs/images/3h/xiaomi/auto-12.png) | ![Rust showing the same reading](sim/golden/ui/main_pm12.png) | ![Update at 42 percent](sim/golden/ui/update.png) | ![Two-key hold and factory reset countdown](docs/images/3h/factory-reset.gif) | ![Illustrative QR with an all-zero manual code](docs/images/3h/pairing.png) |
 
-[**Open the OLED gallery**](docs/UI_GALLERY.md) for side-by-side 3H screens,
+[**Open the OLED gallery**](docs/UI_GALLERY.md) for the original screens
+of all five models beside the Rust UI,
 animated button holds and examples of the pairing and update screens.
 The example QR contains `0000 0000 000` and cannot commission a device.
 
