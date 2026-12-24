@@ -111,6 +111,18 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     Ok(())
 }
 
+/// The linked image can hand over to the original loader.
+fn hands_over(bytes: &[u8]) -> Result<()> {
+    ensure!(
+        object::File::parse(bytes)?
+            .symbol_by_name(HANDS_OVER)
+            .is_some(),
+        "built without the stock-loader feature: only SWD could replace it on a unit"
+    );
+    Ok(())
+}
+const HANDS_OVER: &str = "PURIFIER_HANDS_OVER";
+
 fn from_segments(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
     let mut parts: Vec<_> = segments
         .iter()
@@ -171,21 +183,31 @@ pub fn run(t: Target, command: Task, opts: CargoOpts) -> Result<()> {
         }
         Task::Size { budget_kib } => audit(t, &fs::read(build(t, true, opts)?)?, budget_kib)?,
         Task::Faults => audit(t, &fs::read(build(t, true, opts)?)?, None)?,
-        Task::Pack { elf, out } => {
+        Task::Pack { elf, out, unit } => {
+            ensure!(!unit || t == Target::Vb4, "--unit is for --board vb4");
             let path = match elf {
                 Some(p) => p,
+                None if unit => build_as(t, "stock-loader", true, opts)?,
                 None => build(t, true, opts)?,
             };
             let bytes = fs::read(path)?;
             audit(t, &bytes, None)?;
+            if unit {
+                hands_over(&bytes)?;
+            }
             let image = from_segments(t, &crate::pack::segments(&bytes)?)?;
-            let out = out.unwrap_or(cargo::root()?.join(format!("target/pack/{}.sim.bin", t.id())));
+            let out = out.unwrap_or(cargo::root()?.join(format!(
+                "target/pack/{}.{}.bin",
+                t.id(),
+                if unit { "unit" } else { "sim" }
+            )));
             if let Some(parent) = out.parent() {
                 fs::create_dir_all(parent)?;
             }
             fs::write(&out, image)?;
             verify(t, &out)?;
-            println!("emulator transfer: {}", out.display());
+            let kind = if unit { "unit" } else { "emulator" };
+            println!("{kind} transfer: {}", out.display());
         }
         Task::Verify { image } => verify(t, &image)?,
         Task::Sim { transfer, args } => {
