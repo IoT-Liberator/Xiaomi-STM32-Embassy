@@ -21,6 +21,9 @@
 - **Elite, 4 and 4 Pro**: with an original Wi-Fi processor the brightness key, held
   for 7 s, [resets the network](docs/PANEL_INPUT.md#elite-4-and-4-pro).
 - **4 Pro**: a start of the controller no longer takes the Wi-Fi module down.
+- **4 Pro**: after a fault or a hang the application [starts again](docs/FAULT_STOP.md#4-pro)
+  in the saved mode. The third one without ten good minutes in between stays
+  stopped until a power cycle.
 - **All models**: [`91:7`](docs/MIIO_EXTENSIONS.md#last-stop) tells how the previous run
   of the controller ended.
 - **Elite, 4, 4 Pro and Smartmi**: the waits for the display and for the host line

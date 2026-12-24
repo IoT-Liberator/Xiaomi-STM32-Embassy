@@ -4,6 +4,8 @@ use purifier_core::boot::HealthyGate;
 use purifier_ports::start;
 
 const SLICE_MS: u64 = 500;
+/// Good running that clears the count of late stops.
+const GOOD_MS: u64 = 600_000;
 /// Without an answer from the host for this long a start counts as failed, so
 /// that the loader, which the host can talk to, comes up in the end.
 #[cfg(feature = "stock-loader")]
@@ -20,7 +22,9 @@ pub(super) struct Health {
     passes: u32,
     next: u64,
     supervised: bool,
-    marked: bool,
+    /// The application runs, since when.
+    marked: Option<u64>,
+    cleared: bool,
 }
 
 impl Health {
@@ -30,7 +34,8 @@ impl Health {
             passes: 0,
             next: SLICE_MS,
             supervised: false,
-            marked: false,
+            marked: None,
+            cleared: false,
         }
     }
 
@@ -38,14 +43,21 @@ impl Health {
     pub(super) fn pass(&mut self, now: u64, app: &Appliance) {
         start::feed_watchdog();
         self.passes = self.passes.wrapping_add(1);
-        if self.marked || now < self.next {
+        if let Some(since) = self.marked {
+            if !self.cleared && now.saturating_sub(since) >= GOOD_MS {
+                start::forget_late_stops();
+                self.cleared = true;
+            }
+            return;
+        }
+        if now < self.next {
             return;
         }
         self.next = now.saturating_add(SLICE_MS);
         self.supervised = self.supervised || self.gate.slice(self.passes);
         if self.supervised && self.host_answered(now, app) {
             start::mark_healthy();
-            self.marked = true;
+            self.marked = Some(now);
         }
     }
 
