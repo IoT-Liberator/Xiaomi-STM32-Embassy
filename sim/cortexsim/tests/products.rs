@@ -428,12 +428,17 @@ fn stops_charging_at_an_open_door(id: &str) {
     let pins: &[(u8, u8)] = if id == "meb1" { &[(2, 11), (1, 3)] } else { &[(2, 13)] };
     let on = |s: &Sim| pins.iter().filter(|p| s.b.mcu.sys.p.f4.level(p.0, p.1)).count();
     s.establish();
-    s.set(2, 1, "true");
-    s.run(2000);
-    assert_eq!(on(&s), pins.len(), "outputs of a running unit");
-    s.b.set_guard(true);
-    s.run(1);
-    assert_eq!(on(&s), 0, "outputs behind an open door");
+    // At different moments of the main loop, which would be too late in most of them.
+    for shift in 0..8 {
+        s.set(2, 1, "true");
+        s.run(2000 + shift);
+        assert_eq!(on(&s), pins.len(), "outputs of a running unit");
+        s.b.set_guard(true);
+        s.run(1);
+        assert_eq!(on(&s), 0, "outputs behind an open door");
+        s.b.set_guard(false);
+        s.run(1000);
+    }
 }
 
 /// Two keys held for eight seconds: our companion never gets `restore`, which it
