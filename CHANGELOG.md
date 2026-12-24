@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.3
 
 - **3H**: a particle sensor exchanged while running is noticed. The serial number
   and calibration of the old one are dropped, a Cubic sensor is identified.
@@ -9,7 +9,9 @@
 - **4 and 4 Pro**, in simulation: the particle sensor is switched on, an open door
   or lid switches the unit off for good, no mode runs above 600 RPM without a
   readable filter tag, the [filter life](docs/FILTER_LIFE.md#4-and-4-pro) comes from
-  the tag, and the air-quality light works.
+  the tag, and the air-quality light works. The tag's identity is on service 12,
+  the favorite speed on `9:2`, and `2:5` names the band of the requested speed.
+  A manual level selects Manual.
 - **4 Pro**, in simulation: [tones](docs/DRIVER_BUZZER.md#4-pro), a 3 s watchdog and
   the [fault policy of the 3H](docs/FAULT_STOP.md#4-pro). An optional build
   [hands over to the original loader](docs/UPDATE_ENTRY.md#4-pro). It was never

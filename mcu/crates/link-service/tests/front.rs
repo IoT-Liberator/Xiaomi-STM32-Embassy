@@ -512,7 +512,7 @@ fn product(p: &'static Product) -> (Front, Controller) {
 }
 
 #[test]
-fn the_same_batch_selects_sleep_on_modern_products_and_is_invalid_on_smartmi() {
+fn a_manual_level_selects_manual_on_4_and_4_pro_only_and_is_invalid_on_smartmi() {
     for p in [&MEB1, &MB5, &VB4, &ZA1] {
         let (mut link, mut ctl) = product(p);
         link.on_bytes(1, b"down set_properties 2 4 1 2 5 3\r", &mut ctl);
@@ -523,7 +523,9 @@ fn the_same_batch_selects_sleep_on_modern_products_and_is_invalid_on_smartmi() {
             assert_eq!((settings.mode, settings.fan_level), (Mode::Auto, 1));
         } else {
             assert_eq!(reply, b"result 2 4 0 2 5 0\r");
-            assert_eq!((settings.mode, settings.fan_level), (Mode::Sleep, 3));
+            let four = core::ptr::eq(p, &raw const MB5) || core::ptr::eq(p, &raw const VB4);
+            let mode = if four { Mode::Manual } else { Mode::Sleep };
+            assert_eq!((settings.mode, settings.fan_level), (mode, 3));
         }
     }
 }
@@ -579,10 +581,11 @@ fn modern_addresses_have_their_own_access_brightness_and_report_order() {
     link.on_bytes(2, b"ok\r", &mut ctl);
     let line = String::from_utf8(pull(&mut link, &ctl, 2)).unwrap();
     assert!(
-        line.starts_with("properties_changed 2 1 true 2 2 0 2 4 0 2 5 1"),
+        line.starts_with("properties_changed 2 1 true 2 2 0 2 4 0 "),
         "{line:?}"
     );
     assert!(line.contains(" 13 2 0 "));
+    assert!(line.contains(" 2 5 1 ") && line.contains(" 9 9 1 "));
     assert!(!line.contains(" 91 "));
 }
 

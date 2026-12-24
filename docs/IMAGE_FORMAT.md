@@ -94,14 +94,14 @@ and real OTA providers.** The ESP32 firmware has no receiver for this format.
 
 The simulator uses CHIP's `TestVendor4` (`0xFFF4`) and local test product
 IDs. They represent no physical products. The version number uses
-`major × 1000000 + minor × 1000 + patch`, or `9001` for `0.9.1`.
+`major × 1000000 + minor × 1000 + patch`, or `9003` for `0.9.3`.
 
-| Board | Test product ID | Version string for 0.9.1 |
+| Board | Test product ID | Version string for 0.9.3 |
 |---|---|---|
-| Elite | `0xC101` | `0.9.1-renode-meb1` |
-| 4 | `0xC102` | `0.9.1-renode-mb5` |
-| 4 Pro | `0xC103` | `0.9.1-renode-vb4` |
-| Smartmi | `0xC104` | `0.9.1-renode-za1` |
+| Elite | `0xC101` | `0.9.3-renode-meb1` |
+| 4 | `0xC102` | `0.9.3-renode-mb5` |
+| 4 Pro | `0xC103` | `0.9.3-renode-vb4` |
+| Smartmi | `0xC104` | `0.9.3-renode-za1` |
 
 From the repository root, set `CHIP_OTA_TOOL` to the official Python tool
 and `PUBLIC_KEY` to a trusted PEM public key. The `out/` directory should

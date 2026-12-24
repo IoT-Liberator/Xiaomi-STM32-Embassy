@@ -3,7 +3,7 @@
 //! field neither discards its neighbors nor causes it to be rewritten.
 use super::{GESTURE_ENABLE, Layout, decode_four_mode, encode_four_mode};
 use crate::Model;
-use purifier_core::{Mode, Settings};
+use purifier_core::{FAVORITE_RPM, Mode, Settings};
 use purifier_profiles::wire::{self, Product};
 
 /// Persistent settings and model-specific switches, before interlocks.
@@ -19,6 +19,8 @@ pub struct Stored {
     pub uv: bool,
     /// 4 and 4 Pro negative-ion request.
     pub ionizer: bool,
+    /// 4 and 4 Pro favorite speed, also one that no level has.
+    pub favorite_rpm: Option<u16>,
 }
 
 struct Slots {
@@ -113,6 +115,12 @@ impl Stored {
             if let Some(index) = speeds.favorite_index(favorite) {
                 settings.favorite_level = index;
             }
+            if let Some(rpm) = u16::try_from(favorite)
+                .ok()
+                .filter(|rpm| FAVORITE_RPM.contains(rpm))
+            {
+                out.favorite_rpm = Some(rpm);
+            }
         } else if (favorite as usize) < speeds.favorite_rpm.len() {
             settings.favorite_level = favorite as u8;
         }
@@ -183,13 +191,14 @@ impl Stored {
             );
         }
         let four = matches!(model, Model::Mb5 | Model::Vb4);
-        if next.favorite_level != old.favorite_level {
-            let value = if four {
-                slots.product.speeds.favorite_rpm[usize::from(next.favorite_level)]
-            } else {
-                u32::from(next.favorite_level)
-            };
-            set(slots.favorite, value);
+        if four {
+            if let Some(rpm) = self.favorite_rpm
+                && self.favorite_rpm != before.favorite_rpm
+            {
+                set(slots.favorite, u32::from(rpm));
+            }
+        } else if next.favorite_level != old.favorite_level {
+            set(slots.favorite, u32::from(next.favorite_level));
         }
         if next.mode != old.mode
             || (four && next.mode == Mode::Manual && next.fan_level != old.fan_level)

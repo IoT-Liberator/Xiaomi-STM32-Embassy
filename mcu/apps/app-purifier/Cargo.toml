@@ -23,6 +23,7 @@ purifier-runtime.workspace = true
 purifier-profiles.workspace = true
 product-inputs.workspace = true
 link-service = { workspace = true, features = ["product-io"] }
+miio-device = { workspace = true, features = ["product-io"] }
 
 [dev-dependencies]
 drv-pms.workspace = true

@@ -185,9 +185,15 @@ fn boots_and_exchanges_miio(id: &str, from: Image) {
         s.ask("down set_properties 2 1 true 2 5 1");
         s.property(2, 5, "1");
     } else {
-        s.ask("down set_properties 2 1 true 2 4 1 2 5 3");
+        // On 4 and 4 Pro a manual level selects Manual, and 2:5 then names
+        // the band of the speed. Elite keeps the two apart.
+        s.ask("down set_properties 2 1 true 2 5 3 2 4 1");
         s.property(2, 4, "1");
-        s.property(2, 5, "3");
+        let four = s.four();
+        s.property(2, 5, if four { "1" } else { "3" });
+        if four {
+            s.property(9, 9, "3");
+        }
     }
     s.run(550);
     let (psc, arr, ccr) = match id {
@@ -621,6 +627,94 @@ fn four_counts_the_filter_on_its_tag(id: &str) {
     s.property(4, 3, "700");
 }
 
+/// The tag's UID and description, as read and as reported.
+fn four_describes_its_filter(id: &str) {
+    let Some(mut s) = four(id, |_| {}) else { return };
+    let pages = [[0xA1, 0x02, 0x0C, 0xFF], *b"0011", [0x17, 0x0B, 0x05, 0x00], [0, 1, 0xFE, 0x20]];
+    s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().pages[4..8].copy_from_slice(&pages);
+    s.establish();
+    s.run(2000);
+    let uid = s.b.rfid.as_ref().unwrap().borrow().tag.as_ref().unwrap().uid();
+    let hex = |b: &mut dyn Iterator<Item = u8>| b.map(|b| format!("{b:x}")).collect::<Vec<_>>().join(":");
+    let uid = hex(&mut uid.into_iter().rev());
+    // 4 Pro reads page 5 as a number, 4 gives its bytes.
+    let product = if id == "vb4" { "11" } else { "30:30:31:31" };
+    for (piid, value) in [(1, uid.as_str()), (2, "a1:2:c:ff"), (3, product), (4, "17:b:5:0"), (5, "0:1:fe:20")] {
+        s.property(12, piid, &format!("\"{value}\""));
+    }
+    assert!(s.ask("down set_properties 12 3 5").ends_with("12 3 -4003"));
+    let sent = s.b.host.lines_since("properties_changed", 0).join(" ");
+    assert!(sent.contains(&format!(" 12 1 \"{uid}\"")), "{sent}");
+    assert_eq!(sent.contains(" 12 3 "), id == "vb4", "{sent}");
+    for quiet in [" 12 2 ", " 12 4 ", " 12 5 "] {
+        assert!(!sent.contains(quiet), "{quiet} in {sent}");
+    }
+    // Another filter, then none.
+    s.b.set_guard(true);
+    s.run(500);
+    s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().pages[5] = *b"0050";
+    s.b.set_guard(false);
+    s.run(3000);
+    s.property(12, 3, if id == "vb4" { "\"50\"" } else { "\"30:30:35:30\"" });
+    s.b.set_guard(true);
+    s.run(500);
+    s.b.rfid.as_ref().unwrap().borrow_mut().tag = None;
+    s.b.set_guard(false);
+    s.run(3000);
+    s.property(12, 1, "\"0:0:0:0:0:0:0\"");
+    s.property(12, 2, "\"0:0:0:0\"");
+    s.property(12, 3, if id == "vb4" { "\"0\"" } else { "\"0:0:0:0\"" });
+}
+
+/// 9:2 is the speed of Favorite, 9:5 its level or 12, 2:5 the band of the
+/// requested speed, 9:9 the manual level.
+fn four_runs_at_a_favorite_speed(id: &str) {
+    let Some(mut s) = four(id, |_| {}) else { return };
+    s.establish();
+    let vb4 = id == "vb4";
+    let (low, medium, level4, top) = if vb4 { (860, 1050, 1050, 1650) } else { (900, 1250, 1250, 2000) };
+    s.ask("down set_properties 2 1 true 2 4 2 9 5 4");
+    s.run(1500);
+    s.property(9, 2, &level4.to_string());
+    for (rpm, level, band) in [(low, "2", "1"), (low + 1, "12", "2"), (medium, "4", "2"), (medium + 1, "12", "3"), (1111, "12", if vb4 { "3" } else { "2" })] {
+        s.set(9, 2, &rpm.to_string());
+        s.run(700);
+        s.property(9, 2, &rpm.to_string());
+        s.property(9, 5, level);
+        s.property(2, 5, band);
+        s.property(9, 4, &rpm.to_string());
+        s.property(2, 4, "2");
+    }
+    // It is saved, and other modes leave it alone.
+    let saved = u32::from_le_bytes(std::array::from_fn(|i| s.saved(0x74 + i)));
+    assert_eq!(saved, 1111);
+    s.set(9, 9, "1");
+    s.run(700);
+    for (siid, piid, value) in [(2, 4, "3"), (2, 5, "1"), (9, 9, "1"), (9, 2, "1111")] {
+        s.property(siid, piid, value);
+    }
+    s.ask("down set_properties 2 4 2");
+    s.run(700);
+    s.set(2, 5, "2");
+    s.run(700);
+    s.property(2, 4, "3");
+    s.property(9, 9, "2");
+    // The motor keeps to its own range.
+    s.set(2, 4, "2");
+    s.set(9, 2, "2300");
+    s.run(700);
+    s.property(9, 2, "2300");
+    s.property(9, 4, &top.to_string());
+    for bad in ["199", "2301", "-5", "70000", "true"] {
+        assert!(s.ask(&format!("down set_properties 9 2 {bad}")).ends_with("9 2 -4005"), "{bad}");
+    }
+    // The band stays when the unit goes off.
+    s.set(2, 1, "false");
+    s.run(700);
+    s.property(2, 5, "3");
+    s.property(9, 2, "2300");
+}
+
 fn four_shows_the_air_in_two_lights(id: &str) {
     let Some(mut s) = four(id, |_| {}) else { return };
     let duty = |s: &Sim| {
@@ -729,8 +823,24 @@ macro_rules! products {
 products!(meb1, mb5, vb4, za1);
 
 #[test]
+fn mb5_describes_its_filter() {
+    four_describes_its_filter("mb5");
+}
+#[test]
+fn mb5_runs_at_a_favorite_speed() {
+    four_runs_at_a_favorite_speed("mb5");
+}
+#[test]
 fn mb5_top_favorite_needs_a_tag() {
     top_favorite_needs_a_tag("mb5");
+}
+#[test]
+fn vb4_describes_its_filter() {
+    four_describes_its_filter("vb4");
+}
+#[test]
+fn vb4_runs_at_a_favorite_speed() {
+    four_runs_at_a_favorite_speed("vb4");
 }
 #[test]
 fn vb4_top_favorite_needs_a_tag() {

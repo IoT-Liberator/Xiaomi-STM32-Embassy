@@ -18,7 +18,7 @@ filter fields for which the simulator applications have no computed value.
 | Power | R W | 2:2 | 2:1 | 2:1 | 2:1 | 2:1 |
 | Fault number | R | 2:1 | 2:2 | 2:2 | 2:2 | 2:2 |
 | Mode | R W | 2:5 | 2:4 | 2:4 | 2:4 | 2:5 |
-| Manual level | R W | 2:4 | 2:5 | 2:5, 9:9 | 2:5, 9:9 | — |
+| Manual level | R W | 2:4 | 2:5 | 9:9 | 9:9 | — |
 | Favorite index | R W | 10:10 | 14:1 | 9:5 | 9:5, 15:1 | 10:10 |
 | PM2.5 | R | 3:6 | 3:4 | 3:4 | 3:4 | 3:6 |
 | Relative humidity | R | 3:7 | 3:1 | 3:1 | 3:1 | 3:7 |
@@ -34,8 +34,8 @@ filter fields for which the simulator applications have no computed value.
 | Filter door open | R | 15:5 | — | 9:6 | 9:6 | — |
 
 The 3H also accepts a direct speed request on `10:8`. Its `15:10` is a
-read-only alias of `2:4`. The 4 and 4 Pro aliases in the table accept
-writes to the same underlying setting. Smartmi `10:10` is readable and
+read-only alias of `2:4`. The two favorite addresses of 4 Pro share one
+setting. Smartmi `10:10` is readable and
 writable but omitted from notifications. Measured speed above 3000 RPM is
 unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 2000 RPM.
@@ -43,6 +43,7 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 - Power, lock and buzzer use `true` or `false`. Mode codes are 0 Auto,
   1 Sleep, 2 Favorite and 3 Manual. Smartmi rejects Manual. Manual levels
   run from 1 to 3. Favorite indices are 0–11 on 4 and 4 Pro, 0–14 elsewhere.
+  4 and 4 Pro read 12 when the favorite speed is not in the list.
 - Brightness codes 0, 1, 2 mean Bright, Dim, Off on 3H and Smartmi.
   Elite, 4 and 4 Pro use Off, Dim, Bright. The [display unit](UI_OLED.md)
   uses 0/1 for Celsius/Fahrenheit on 3H and 1/2 on all other boards.
@@ -67,10 +68,19 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 | Elite, 4 Pro | 3:8 | R | Coarse particle index, 1–100, unitless |
 | Elite, 4 Pro | 3:9 | R | Air-quality band, 0–5 |
 | 4, 4 Pro | 4:4 | R | Days until the [filter](FILTER_LIFE.md#4-and-4-pro) is worn |
+| 4, 4 Pro | 2:5 | R W | Band of the requested speed, 1 up to that of manual level 1, 2 up to level 2, 3 above. It stays when the unit goes off. A write selects Manual at that level, as on 9:9 |
+| 4, 4 Pro | 9:2 | R W | Favorite speed, 200–2300 RPM. It need not be in the list. The motor keeps to its own range |
+| 4, 4 Pro | 12:1 | R | [Filter tag](DRIVER_RFID.md#4-and-4-pro) UID, last byte first |
+| 4, 4 Pro | 12:2, 12:4, 12:5 | R | Tag pages 4, 6 and 7, four hex bytes each. Not in reports |
+| 4 Pro | 12:3 | R | Tag page 5 as a decimal number |
+| 4 | 12:3 | R | Tag page 5, four hex bytes. Not in reports |
 | Elite | 2:6, 2:7 | R W | Simulated plasma and UV preferences |
 | 4, 4 Pro | 2:6 | R W | Simulated ionizer preference |
 | Smartmi | 3:1 | R | [Gas](../mcu/crates/product-inputs/src/gas.rs) reading, 0–500 |
 | Smartmi | 15:13 | R W | [Serial gestures](PANEL_INPUT.md#smartmi) enabled |
+
+Service 12 values are quoted. Without a tag they read as zeros and are not
+reported. The original firmware of both models takes any number on `9:2`.
 
 The auxiliary settings are booleans. The simulated applications never drive
 plasma, UV or ionizer outputs. The [coarse index](DRIVER_PMS.md) has no

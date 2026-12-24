@@ -467,6 +467,9 @@ enum Spell {
     Uid([u8; 7]),
     /// `"%x:%x:%x:%x"` of one tag page.
     Page([u8; 4]),
+    /// A decimal number in quotes.
+    #[cfg(feature = "product-io")]
+    Quoted(u16),
     /// `"%s%s"` of the two cola fields.
     Cola([u8; 32]),
     /// 91:30.
@@ -1721,6 +1724,12 @@ fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), ()> {
         }
         Spell::Uid(uid) => hex_list(writer, uid.iter().rev().copied()),
         Spell::Page(page) => hex_list(writer, page.into_iter()),
+        #[cfg(feature = "product-io")]
+        Spell::Quoted(value) => {
+            writer.byte(b'"')?;
+            writer.u16(value)?;
+            writer.byte(b'"')
+        }
         Spell::Csv(fields) => write_csv(writer, &fields),
         Spell::Image(len, crc) => {
             writer.byte(b'"')?;

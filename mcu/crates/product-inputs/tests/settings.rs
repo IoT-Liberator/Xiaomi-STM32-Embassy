@@ -19,6 +19,7 @@ const DEFAULT: Stored = Stored {
     plasma: false,
     uv: false,
     ionizer: false,
+    favorite_rpm: None,
 };
 
 fn unknown(model: Model) -> [u8; 0x300] {
@@ -44,6 +45,11 @@ fn requested(model: Model) -> Stored {
         plasma: model == Meb1,
         uv: model == Meb1,
         ionizer: matches!(model, Mb5 | Vb4),
+        favorite_rpm: match model {
+            Mb5 => Some(1450),
+            Vb4 => Some(1280),
+            _ => None,
+        },
     }
 }
 #[test]
@@ -114,8 +120,36 @@ fn model_settings_round_trip_and_exact_fields_change() {
         assert_eq!(image, expected, "{model:?}");
         assert_eq!(Stored::decode(model, &image, DEFAULT), Some(next));
         assert!(!next.update(model, &mut image, &DEFAULT));
-        assert!(DEFAULT.update(model, &mut image, &next));
-        assert_eq!(Stored::decode(model, &image, DEFAULT), Some(DEFAULT));
+        let back = Stored {
+            favorite_rpm: match model {
+                Mb5 => Some(450),
+                Vb4 => Some(490),
+                _ => None,
+            },
+            ..DEFAULT
+        };
+        assert!(back.update(model, &mut image, &next));
+        assert_eq!(Stored::decode(model, &image, DEFAULT), Some(back));
+    }
+}
+#[test]
+fn favorite_speed_outside_the_range_is_ignored() {
+    for (stored, kept) in [
+        (199, None),
+        (200, Some(200)),
+        (2300, Some(2300)),
+        (2301, None),
+        (70_000, None),
+        (u32::MAX, None),
+    ] {
+        let mut image = unknown(Vb4);
+        assert!(Layout::new(Vb4).write(&mut image, 15, stored));
+        let read = Stored::decode(Vb4, &image, DEFAULT).unwrap();
+        assert_eq!(read.favorite_rpm, kept, "{stored}");
+        assert_eq!(
+            read.settings.favorite_level,
+            DEFAULT.settings.favorite_level
+        );
     }
 }
 #[test]
@@ -151,6 +185,8 @@ fn invalid_scalars_fall_back_independently_no_other_fields_are_repaired() {
             ..DEFAULT.settings
         }
     );
+    // A speed that is no level of this model is still the favorite speed.
+    assert_eq!(before.favorite_rpm, Some(1450));
     let mut next = before;
     next.ionizer = true;
     let mut expected = image;

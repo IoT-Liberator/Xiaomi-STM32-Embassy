@@ -170,6 +170,17 @@ impl Appliance {
         self.filter.read(uid, use_s)
     }
 
+    /// Whether the tag's pages 4 to 7 still have to be read.
+    #[must_use]
+    pub fn tag_unnamed(&self) -> bool {
+        self.filter.tag().is_some_and(|tag| tag.pages.is_none())
+    }
+
+    /// Pages 4 to 7 of the tag that was read last.
+    pub fn tag_pages(&mut self, pages: [u8; 16]) {
+        self.filter.describe(pages);
+    }
+
     /// No tag, or none that can be read.
     pub fn tag_missing(&mut self) {
         self.tag_present = false;
@@ -332,6 +343,17 @@ impl Appliance {
         }
         self.powered = settings.power;
         let mut requested = effect.rpm;
+        if self.four() {
+            // The band stays while the unit is off.
+            if let Some((rpm, [low, medium, _])) = requested.zip(p.manual_rpm) {
+                self.link.product.speed_band = Some(match rpm.get() {
+                    v if v <= low => 1,
+                    v if v <= medium => 2,
+                    _ => 3,
+                });
+            }
+            self.link.product.favorite_rpm = self.ctl.favorite_rpm();
+        }
         if matches!(self.model, Model::Mb5 | Model::Vb4) && requested.is_some() {
             // The first half-second uses Favorite 0 on both boards. Without a
             // readable tag no mode runs faster than 600.
@@ -373,6 +395,7 @@ impl Appliance {
                 .step(now_ms, settings.power, band.unwrap_or_default());
             self.link.product.filter_missing = self.filter.missing();
             self.link.product.filter_days = self.filter.days_left();
+            self.link.product.tag = self.filter.tag();
             if settings.power {
                 self.rail = true;
             }

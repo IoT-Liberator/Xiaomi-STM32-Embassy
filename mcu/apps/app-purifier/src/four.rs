@@ -1,6 +1,7 @@
 //! What the 4 and 4 Pro do beside the common control path: contacts that switch
 //! the unit off, power of the particle sensor and of the motor, the filter tag,
 //! the air-quality light and the tones.
+use miio_device::profile::Tag;
 use purifier_core::FilterLife;
 use purifier_profiles::tone::Tone;
 
@@ -115,6 +116,8 @@ type Uid = [u8; 7];
 #[derive(Default)]
 pub(crate) struct Filter {
     uid: Option<Uid>,
+    /// Pages 4 to 7 of that tag.
+    pages: Option<[u8; 16]>,
     /// Weighted use in half seconds.
     half_s: u64,
     since_write: u16,
@@ -133,10 +136,12 @@ impl Filter {
     /// A door was open: the filter may be another one.
     pub(crate) fn forget(&mut self) {
         self.uid = None;
+        self.pages = None;
         self.missing = false;
     }
     pub(crate) fn lost(&mut self) {
         self.uid = None;
+        self.pages = None;
         self.missing = true;
     }
     /// A tag was read. True: its use is to be written.
@@ -146,9 +151,20 @@ impl Filter {
             return self.write_due() && self.use_s() != use_s;
         }
         self.uid = Some(uid);
+        self.pages = None;
         self.half_s = u64::from(use_s).saturating_mul(2);
         self.since_write = 0;
         false
+    }
+    /// Pages 4 to 7 of the known tag.
+    pub(crate) fn describe(&mut self, pages: [u8; 16]) {
+        self.pages = Some(pages);
+    }
+    pub(crate) fn tag(&self) -> Option<Tag> {
+        self.uid.map(|uid| Tag {
+            uid,
+            pages: self.pages,
+        })
     }
     /// The value on the tag was confirmed, or writing it failed: the next try
     /// is due after the usual time.
