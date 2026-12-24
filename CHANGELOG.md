@@ -28,6 +28,9 @@
   stopped until a power cycle. `91:7` tells how the last run ended.
 - **Elite, 4 and Smartmi**: the fan stops when the main loop is 150 ms late. On these
   and on 4 Pro the controller starts again then, as on the 3H.
+- **4 and Smartmi**, in simulation: an update offer and three failed starts
+  [hand over to the original loader](docs/UPDATE_ENTRY.md#4-4-pro-and-smartmi), as on 4 Pro.
+- **Elite**: an update offer no longer stops the unit.
 - **3H**: the network reset at the keys goes only to a host known to be an original one.
 - **3H**: a counter in a memory that was never written counts.
 
@@ -61,7 +64,7 @@
   have a limit.
 - **4 Pro**, in simulation: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi), a 3 s watchdog and
   the [fault policy of the 3H](docs/FAULT_STOP.md#after-a-stop-on-all-five). An optional build
-  [hands over to the original loader](docs/UPDATE_ENTRY.md#4-pro), checked on one
+  [hands over to the original loader](docs/UPDATE_ENTRY.md#4-4-pro-and-smartmi), checked on one
   unit. Hardware installation remains unsupported.
 
 ## 0.9.1

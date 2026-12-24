@@ -2,14 +2,16 @@
 
 The MCU polls the host with `get_down`. An exact `down update_fw`
 reply stops normal MIIO traffic and removes fan demand. The application
-ignores an unsolicited command or a command with extra words. Only the 4 Pro
-also takes `down update_fw auto` and `down update_fw force`. See
+ignores an unsolicited command or a command with extra words. 4, 4 Pro and
+Smartmi also take `down update_fw auto` and `down update_fw force`. Elite
+[ignores the command](#elite). See
 [the link service](LINK_SERVICE.md) for normal polling.
 
 | Controller | After the request |
 | --- | --- |
 | 3H | The MCU waits for standstill or the one-second limit, writes the boot flag and resets. The stock loader polls the sender. |
-| Elite, 4, 4 Pro and Smartmi | The simulator stops the motor and stays silent until reset. It does not erase flash or enter a loader. The 4 Pro can be [built to do so](#4-pro). |
+| 4, 4 Pro and Smartmi | The MCU waits for standstill or the one-second limit, writes a mark below or behind the application and resets into the [original loader](#4-4-pro-and-smartmi). |
+| Elite | It runs on. |
 
 This request updates the MCU. The [percentage screen](UI_GALLERY.md#update-progress)
 shows progress for a separate ESP32 update. A transfer of the MCU firmware
@@ -36,25 +38,85 @@ when the [stock loader](STOCK_BOOTLOADER.md) polls. That loader answers
 and receives the transfer. This path has also been used on a 3H to
 restore the original MCU firmware.
 
-## 4 Pro
+## 4, 4 Pro and Smartmi
 
-Every image of the 4 Pro has the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs)
-and contains the text `vb4 stock-loader`. `cargo xtask pack` refuses an ELF
-without it.
+Every image of these three has the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs)
+and contains the text `stock-loader` behind the name of its board. `cargo xtask pack`
+refuses an ELF without it. **An application without the hand-over could be replaced
+only over SWD.**
 
-On one 4 Pro with its original ESP32 firmware the loader took such an image, and
-later the original image from it, both over `miIO.ota` with `mcu_url`. The hand-over after failed starts, and a power cut between
-erase and write, have not been tried on a unit. **An application without
-the hand-over could be replaced only over SWD.**
+The controller stops the fan and what charges the air, waits for standstill or one
+second and masks interrupts. It erases one page of 2 KiB, programs `01 ff ff ff` at its
+start and resets, as the original firmware does.
 
-The controller stops the fan, waits for standstill or one
-second and masks interrupts. It erases the 2 KiB page at `0x08007800`, below the
-application, programs `01 ff ff ff` there and resets. The 3H's flag address would
-hit the application's vector table. On request, only a mark that reads back
-clears the count of failed starts. After three failed starts the same hand-over
-follows by itself. The count begins again there, so a mark that could not be
-written leads to three more starts. A start without any answer from the host
-for 60 s counts as failed.
+| Board | Page of the mark | Place |
+| --- | --- | --- |
+| 4, 4 Pro | `0x08007800` | Below the application |
+| Smartmi | `0x0807F800` | Last page of the flash, behind the largest application |
+
+The 3H's flag address would hit the application's vector table on 4 and 4 Pro. The
+build fails if the page could be part of the image.
+
+On request, only a mark that reads back clears the count of failed starts. After three
+failed starts the same hand-over follows by itself. The count begins again there, so a
+mark that could not be written leads to three more starts. A start without any answer
+from the host for 60 s counts as failed.
+
+| Board | What was seen |
+| --- | --- |
+| 4 Pro | On one unit with its original ESP32 firmware the loader took such an image, and later the original image from it, both over `miIO.ota` with `mcu_url`. The hand-over after failed starts, and a power cut between erase and write, have not been tried |
+| 4, Smartmi | The original firmware writes this mark in the simulation. **No unit has taken a file this way yet** |
+
+## Elite
+
+The original application receives the file itself. In the simulation, with its own file:
+
+1. At the command it answers `result "ready"`, erases `0x08040000` to `0x0807FFFF` and,
+   after an `ok` from the host, asks for the file with XMODEM. It took blocks of 128
+   bytes with CRC and refused one of 1024.
+2. It writes the file with its header and checksum, as sent, from `0x08040000` on.
+3. If the checksum is right, it writes `0xAAAAAAAA` to `0x08004000` and resets. If not, it
+   sends `mcu_boot fail` and resets without the mark. Without an `ok` it gives up and
+   resets as well.
+
+The application's own area does not change, so installing the copy is left to the loader.
+What the loader does with it has not been seen.
+
+A host that goes silent in the middle gets a request about seven times a second, 20 in
+all, then three `CAN`, and the old application starts again. The original application
+also takes a file of this firmware.
+
+This firmware has no such receiver. It ignores the command and does not stop the unit
+for a file that nothing would take. An application on this board can be replaced only
+over SWD.
+
+## The file for each model
+
+What an updater on the ESP32 has to know. **Unit**: seen on a real unit. **Sim**: seen
+in the simulation with the original application. **File**: read from the layout of an
+original file. All numbers are little-endian. The CRC is CRC-32 with the reflected
+polynomial `0xEDB88320`, start value 0 and no final inversion.
+
+| | 4 | 4 Pro | Smartmi | Elite |
+| --- | --- | --- | --- | --- |
+| Length on the line | 227330 (File) | 227330 (Unit) | 236695 (File) | Code + 12, at most 229388 (Sim) |
+| Code | 0, 227324 bytes, filled with `ff` | 0, 227324 bytes, filled with `ff` | 0, 236689 bytes, filled with `ff` | 8, as long as it is |
+| Before the code | — | — | — | CRC of the code, length of the code |
+| Behind the code | 1 byte sum, 1 byte XOR of the code | 1 byte sum, 1 byte XOR of the code | 1 byte sum, 1 byte XOR of the code | — |
+| Last 4 bytes | CRC of all before | CRC of all before | CRC of all before | CRC of all before |
+| Load address | `0x08008000` | `0x08008000` | `0x08002000` | `0x08008000` |
+| First word, stack | `0x20000000` to `0x2000C000` | `0x20000000` to `0x2000C000` | `0x20000000` to `0x20010000` | `0x20000000` to `0x20040000` |
+| Second word, reset | Odd, inside the code | Odd, inside the code | Odd, inside the code | Odd, inside the code |
+| Who takes it | The loader, not seen | The loader (Unit) | The loader, not seen | The application (Sim) |
+| A transfer that breaks off | Not known. Expect no application | Not known here. Expect no application | Not known. Expect no application | The old application starts again (Sim) |
+
+The limits of the first two words are those of [our packer](../mcu/crates/slot-image/src/product.rs).
+Whether the loaders check them is not known. 4 and 4 Pro have the same envelope and
+address: **the file does not say for which of the two it is.** Text inside the code
+does, in our images the name of the board in front of `stock-loader`.
+
+These files have no number for the model. The kind in the header of a
+[signed 3H image](IMAGE_FORMAT.md) is 1 for an application and names no model either.
 
 ## Interruption and coverage
 
@@ -70,8 +132,8 @@ prevent the timeout and reset.
   cover the flag writes, reset, offer, installation and interruption points.
 - [3H simulation tests](../sim/cortexsim/tests/update.rs) exercise both
   ordinary and extension-aware hosts.
-- [4 Pro start tests](../sim/cortexsim/tests/pro.rs) check the page, its
-  neighbours, the order of fan stop, erase and reset, and failed starts.
-- [Other models](../sim/cortexsim/tests/products.rs) boot a verified
-  payload, restore saved power, receive the request and verify a stopped
-  timer and unchanged word at the 3H flag address.
+- [Restart tests](../sim/cortexsim/tests/restart.rs) check on 4, 4 Pro and Smartmi
+  the page, its neighbours, the order of fan stop, erase and reset, the way
+  back after three failed starts and without a host.
+- [Product tests](../sim/cortexsim/tests/products.rs) check that the Elite
+  runs on and that the word at the 3H flag address never changes.

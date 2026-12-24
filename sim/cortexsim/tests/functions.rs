@@ -250,9 +250,12 @@ impl Unit {
         u.run(100);
         assert!(!u.level(pin), "on with the unit off");
         u.on();
-        u.host().queue.push_back("down update_fw".into());
-        u.run(300);
-        assert!(!u.level(pin), "on during an update");
+        // The Elite ignores the offer.
+        if id != "meb1" {
+            u.host().queue.push_back("down update_fw".into());
+            u.run(300);
+            assert!(!u.level(pin), "on during an update");
+        }
         Some(works)
     }
     /// Whether the buzzer sounds within `ms`.

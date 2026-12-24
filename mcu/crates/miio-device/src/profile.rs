@@ -339,6 +339,9 @@ pub struct Profile {
     pub actions: [Option<Address>; 4],
     /// `down update_fw auto` and `down update_fw force` count as `down update_fw`.
     pub update_words: bool,
+    /// `down update_fw` leads into the loader. Without that it is ignored: the unit would
+    /// wait for a file that nothing receives.
+    pub updates: bool,
 }
 impl Profile {
     /// Resolve aliases for both reads and writes.
@@ -433,4 +436,5 @@ pub static MB3: Profile = Profile {
     stalled: None,
     actions: [Some((8, 1)), Some((8, 2)), None, None],
     update_words: false,
+    updates: true,
 };

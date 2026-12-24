@@ -74,12 +74,17 @@ impl Unit {
     }
     /// At power-on.
     fn fresh() -> Option<Self> {
+        Self::with_host(20)
+    }
+    /// With a host that answers every so many ms, 0: never.
+    fn with_host(host_step_ms: u64) -> Option<Self> {
         let id = std::env::var("SIM_BOARD").ok()?;
         let board = if id == "mb3" {
-            ThreeH(Box::new(common::prepare_with(|o| (o.filter_tag, o.after_reset) = (true, AfterReset::Boot))?))
+            ThreeH(Box::new(common::prepare_with(|o| (o.filter_tag, o.after_reset, o.host_step_ms) = (true, AfterReset::Boot, host_step_ms))?))
         } else {
             let o = ProductOptions {
                 pms_control: true,
+                host_step_ms,
                 filter_tag: true,
                 after_reset: AfterReset::Boot,
                 ..Default::default()
@@ -289,6 +294,72 @@ fn tells_how_the_last_run_ended() {
     }
 }
 
+/// The page with the loader's mark and the first word of the application.
+fn mark(id: &str) -> Option<(u32, u32)> {
+    match id {
+        "mb5" | "vb4" => Some((0x0800_7800, 0x0800_8000)),
+        "za1" => Some((0x0807_F800, 0x0800_2000)),
+        _ => None,
+    }
+}
+
+/// What the original firmware of 4, 4 Pro and Smartmi does at an update offer: the fan
+/// stops, one page is erased, the mark is written, and a reset gives way to the loader.
+#[test]
+fn hands_over_to_the_loader() {
+    for how in ["request", "failed starts", "no host"] {
+        let Some(mut u) = Unit::with_host(if how == "no host" { 0 } else { 20 }) else { return };
+        let Some((page, vectors)) = mark(&u.id) else { return };
+        let id = u.id.clone();
+        let Other(b) = &mut u.board else { return };
+        for at in (page - 4..page + 0x800).step_by(4) {
+            b.mcu.load(&(0xA500_0000 | at).to_le_bytes(), at);
+        }
+        let first = b.mcu.mem.read32(vectors);
+        let word = |u: &Unit, at: u32| match &u.board {
+            Other(b) => b.mcu.mem.read32(at),
+            ThreeH(_) => 0,
+        };
+        let expected = match how {
+            "request" => {
+                u.run(8000);
+                let (s, p, v) = u.ids()[0];
+                u.set(s, p, v);
+                u.run(2000);
+                assert!(u.clock() > 0);
+                both!(u, b => b.host.queue.push_back("down update_fw auto".into()));
+                1
+            }
+            "failed starts" => {
+                for _ in 0..3 {
+                    u.run(1500);
+                    u.end(End::Fault);
+                    u.run(10);
+                }
+                4
+            }
+            _ => {
+                // Three starts of 60 s without an answer.
+                u.run(183_000);
+                4
+            }
+        };
+        for _ in 0..500 {
+            if word(&u, page) == 0xFFFF_FF01 && u.resets() == expected {
+                break;
+            }
+            u.run(10);
+        }
+        assert_eq!((word(&u, page), u.resets()), (0xFFFF_FF01, expected), "{id}, {how}: the mark");
+        assert!((1..0x200).all(|i| word(&u, page + 4 * i) == u32::MAX), "{id}: one page erased");
+        assert_eq!((word(&u, page - 4), word(&u, vectors)), (0xA500_0000 | (page - 4), first), "{id}: nothing else");
+        if how == "request" {
+            let Other(b) = &u.board else { return };
+            assert!(b.fan.borrow().last_stop_us + 40_000 < b.reset_log[0].0 / 1000, "the fan stops first");
+        }
+    }
+}
+
 /// The hand-over to the loader hangs, after two stops that counted: it is not the third.
 #[test]
 fn a_stop_during_the_hand_over_does_not_count() {
@@ -298,7 +369,7 @@ fn a_stop_during_the_hand_over_does_not_count() {
         ThreeH(s) => s.b.mcu.mem.read32(0x2003_FFF8) >> 12 & 7,
         Other(b) => b.mcu.sys.p.probe_read(&b.mcu.sys, 0x4000_6C20, 4),
     };
-    if !matches!(u.id.as_str(), "mb3" | "vb4") {
+    if u.id == "meb1" {
         return;
     }
     for n in 1..=2 {

@@ -80,7 +80,8 @@ scenarios runs a manufacturer bootloader.
 Each file in [`mutants/`](mutants/) is a patch with one defect. Its header names
 the board, the suite, and the scenarios that must fail with their messages.
 `sim-mutants` copies the sources into `target/defects`, applies the patch, builds
-the copy with the ordinary command and runs the suite. Another failure or a setup
+the copy with the ordinary command and runs the scenarios the header names. They
+must pass without the defect first. A name that no scenario has, another failure or a setup
 error does not count. A patch that no longer applies stops the run. The copy is
 marked, and `pack` refuses it.
 `--only` accepts comma-separated names and cannot be combined with `--shard`.

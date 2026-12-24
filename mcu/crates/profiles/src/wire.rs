@@ -136,7 +136,9 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
             Some((9, 2)),
             if elite { None } else { Some((4, 1)) },
         ],
-        update_words: false,
+        update_words: !elite,
+        // Its application takes the file itself. This firmware has no such receiver.
+        updates: !elite,
     }
 }
 /// Xiaomi Elite.
@@ -158,7 +160,6 @@ pub static MB5: Product = Product {
 /// Xiaomi 4 Pro. Both favorite indices address the same controller field.
 pub static VB4: Product = Product {
     wire: Profile {
-        update_words: true,
         quiet: PRO_QUIET,
         ..modern("zhimi.airp.vb4", 4589, PRO, false)
     },
@@ -218,7 +219,8 @@ pub static ZA1: Product = Product {
         locked: (8, 1),
         stalled: None,
         actions: [None; 4],
-        update_words: false,
+        update_words: true,
+        updates: true,
     },
     speeds: &super::ZA1,
 };

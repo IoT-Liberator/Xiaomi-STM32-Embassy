@@ -13,7 +13,7 @@ use clap::ValueEnum;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
 };
 
 /// A patch and what its header says.
@@ -182,6 +182,37 @@ fn build(copy: &Path, board: Board, opts: CargoOpts) -> Result<PathBuf> {
         .join(app))
 }
 
+/// The names of a suite's scenarios.
+fn tests_of(board: Board, elf: &Path, suite: &str) -> Result<Vec<String>> {
+    let out = sim::command(board, elf, None, Some(suite))?
+        .args(["--", "--list", "--format", "terse"])
+        .output()?;
+    ensure!(
+        out.status.success(),
+        "{suite} does not build:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Ok(String::from_utf8(out.stdout)?
+        .lines()
+        .filter_map(|l| l.strip_suffix(": test"))
+        .map(str::to_owned)
+        .collect())
+}
+
+/// Run these scenarios only. The others say nothing about the defect, and every one
+/// runs on the packed file of its board anyway.
+fn scenarios<'a>(
+    board: Board,
+    elf: &Path,
+    suite: &str,
+    names: impl Iterator<Item = &'a String>,
+) -> Result<Output> {
+    Ok(sim::command(board, elf, None, Some(suite))?
+        .args(["--", "--exact"])
+        .args(names)
+        .output()?)
+}
+
 pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<()> {
     let root = cargo::root()?;
     let repository = root.parent().context("repository")?;
@@ -191,24 +222,48 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
     // Not below `mcu`: Cargo would add its configuration to the copy's own.
     let tree = repository.join("sim/cortexsim/target/defects");
     copy(repository, &tree)?;
-    let mut checked: Vec<(Board, &str)> = Vec::new();
+    // The scenarios that judge, each found to pass without a defect.
+    let mut passed: Vec<(Board, &str, String)> = Vec::new();
     // Every one runs, so one wrong verdict does not hide the next.
     let mut wrong: Vec<&str> = Vec::new();
-    for mutant in selected {
+    for mutant in &selected {
         let suite = mutant.suite.as_str();
-        if !checked.contains(&(mutant.board, suite)) {
+        if !passed
+            .iter()
+            .any(|(b, s, _)| (*b, *s) == (mutant.board, suite))
+        {
+            // All that the defects of this suite name, in one run.
+            let wanted: Vec<&str> = selected
+                .iter()
+                .filter(|m| (m.board, m.suite.as_str()) == (mutant.board, suite))
+                .flat_map(|m| m.fails.iter().map(|f| f.0.as_str()))
+                .collect();
             let elf = build(&tree, mutant.board, opts)?;
-            let out = sim::command(mutant.board, &elf, None, Some(suite))?.output()?;
+            let tests = tests_of(mutant.board, &elf, suite)?;
+            for name in wanted {
+                let test = tests
+                    .iter()
+                    .find(|t| same(t, name))
+                    .with_context(|| format!("{suite} has no scenario {name}"))?;
+                passed.push((mutant.board, suite, test.clone()));
+            }
+            let judges = passed
+                .iter()
+                .filter(|p| (p.0, p.1) == (mutant.board, suite))
+                .map(|p| &p.2);
+            let out = scenarios(mutant.board, &elf, suite, judges)?;
             if !out.status.success() {
                 print!("{}", String::from_utf8_lossy(&out.stdout));
                 bail!("{suite} fails without a defect: it cannot judge one");
             }
-            checked.push((mutant.board, suite));
         }
+        let judges = passed.iter().filter(|(b, s, test)| {
+            (*b, *s) == (mutant.board, suite) && mutant.fails.iter().any(|f| same(test, &f.0))
+        });
         let file = dir.join(format!("{}.patch", mutant.name));
         patch(&tree, &file, false)?;
         let result = build(&tree, mutant.board, opts)
-            .and_then(|elf| Ok(sim::command(mutant.board, &elf, None, Some(suite))?.output()?));
+            .and_then(|elf| scenarios(mutant.board, &elf, suite, judges.map(|p| &p.2)));
         patch(&tree, &file, true)?;
         let out = result.with_context(|| mutant.name.clone())?;
         let text = String::from_utf8_lossy(&out.stdout);

@@ -40,12 +40,12 @@ model does without one.
 | Sound for a key | yes | yes | yes | yes | yes |
 | A change at a key reported to the host | yes | yes | yes | yes | yes |
 | Two keys held: pairing with our companion, factory reset at 15 s | yes | yes | yes | yes | yes |
-| Hand-over to the loader for an update | yes | L | L | yes | L |
+| Hand-over to the loader for an update | yes | L | yes | yes | yes |
 | Start again after a hang | yes | yes | yes | yes | yes |
 
 - **I** This model has no ionizer.
-- **L** What the original loader of this model expects is not established. It has
-  no image for a unit.
+- **L** The original application of this model [receives the file itself](UPDATE_ENTRY.md#elite).
+  This firmware has no such receiver, so it ignores the offer and runs on.
 - **N** The original of this model does not look at coarse particles.
 - **S** The sensor of this model sends neither. It takes H44 frames only.
 - **T** The original of this model does not count them.

@@ -71,7 +71,7 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     Ok(())
 }
 
-/// The 4 Pro image can hand over to the original loader.
+/// The image can hand over to the original loader.
 fn hands_over(bytes: &[u8]) -> Result<()> {
     ensure!(
         object::File::parse(bytes)?
@@ -138,7 +138,7 @@ pub fn verify(t: Target, path: &Path) -> Result<()> {
 fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     audit(t, &bytes, None)?;
-    if t == Target::Vb4 {
+    if t != Target::Meb1 {
         hands_over(&bytes)?;
     }
     from_segments(t, &crate::pack::segments(&bytes)?)

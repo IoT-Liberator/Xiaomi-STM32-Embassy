@@ -8,7 +8,6 @@ from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_A
                                UC_ARM_REG_R8, UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_R11)
 from stockboot import image
 from stockboot.host import ACK, CRC_REQ, Host
-from stockboot.machine import RAM_BASE, RAM_SIZE
 from scenario import (BIG, LIMIT, OFFER, PRIMARY_SECTORS, RECORD_ADDR, STAGING_SECTORS,
                       assert_exact, assert_s9, encode, erased, flag, flag_writes, machine,
                       programmed, silent)
@@ -117,20 +116,16 @@ def test_three_unhealthy_boots_then_the_loader_gets_its_window(boot, packed_imag
         m.reboot(keep_ram=True)
         assert record(m) == record_bytes(count)
 
-    # Hooks belong to a particular Unicorn instance, so install them after the last reset.
-    app_ram_writes, app_flash_writes = [], []
-
-    def observe_ram(uc, access, address, size, value, _):
-        pc = uc.reg_read(UC_ARM_REG_PC)
-        if image.PRIMARY <= pc < image.PRIMARY + len(packed_image):
-            app_ram_writes.append((pc, address, size, value))
+    # No hook on RAM writes here: with one, even if it does nothing, Unicorn 2.1.4 runs the bootloader
+    # differently. test_stage_follows_the_host_model lists every write of the stage for this record.
+    # Hooks belong to a particular Unicorn instance, so install this one after the last reset.
+    app_flash_writes = []
 
     def observe_flash(uc, access, address, size, value, _):
         pc = uc.reg_read(UC_ARM_REG_PC)
         if image.PRIMARY <= pc < image.PRIMARY + len(packed_image):
             app_flash_writes.append((pc, address, size, value))
 
-    m.uc.hook_add(UC_HOOK_MEM_WRITE, observe_ram, begin=RAM_BASE, end=RAM_BASE + RAM_SIZE - 1)
     m.uc.hook_add(UC_HOOK_MEM_WRITE, observe_flash, begin=image.FLASH_BASE,
                   end=image.FLASH_BASE + image.FLASH_SIZE - 1)
     first_poll_records = []
@@ -148,8 +143,6 @@ def test_three_unhealthy_boots_then_the_loader_gets_its_window(boot, packed_imag
     assert host.lines == [b'get_down'] * 100 and host.polls == 100
     assert first_poll_records == [record_bytes(0)] and record(m) == record_bytes(0)
     assert erased(m.boot_events()) == [2] and flag_writes(m.boot_events()) == [0] and flag(m) == 0
-    assert {address for _, address, _, _ in app_ram_writes} == {RECORD_ADDR}
-    assert all(address >= RAM_BASE + 0x1000 for _, address, _, _ in app_ram_writes)
     assert not app_flash_writes
     assert not [e for e in m.boot_events()
                 if e.kind in ('erase', 'program', 'rejected')

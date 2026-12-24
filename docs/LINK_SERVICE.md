@@ -116,7 +116,7 @@ The [stock bootloader](STOCK_BOOTLOADER.md) handles the transfer. After
 restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 
 On **Elite, 4 and Smartmi** the application stays in the quiet hold until
-restart. The **4 Pro** [hands over to its loader](UPDATE_ENTRY.md#4-pro). The independent [host update screen](UI_OLED.md#update-progress)
+restart. **4, 4 Pro and Smartmi** [hand over to their loader](UPDATE_ENTRY.md#4-4-pro-and-smartmi). **Elite** ignores the request. The independent [host update screen](UI_OLED.md#update-progress)
 does not initiate an MCU update.
 
 ## Tests

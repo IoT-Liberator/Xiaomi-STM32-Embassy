@@ -1,7 +1,7 @@
-//! Hand over to the loader of the 4 Pro, the way its original firmware does:
-//! erase the page below the application, write a mark there and reset.
+//! Hand over to the loader of 4, 4 Pro and Smartmi, the way their original firmware
+//! does: erase one page, write a mark there and reset.
 //!
-//! On one unit the loader then took the original image. Its content is not known,
+//! On one 4 Pro the loader then took the original image. Its content is not known,
 //! so what follows a power cut between erase and write stays open.
 use super::start;
 use core::ptr;
@@ -9,9 +9,25 @@ use cortex_m::peripheral::SCB;
 use embassy_stm32::pac::FLASH;
 use purifier_core::boot::{encode, why};
 
-/// The last page below the application's vector table. On the 3H the mark is
-/// at the application's first address; here that would erase the vectors.
-const PAGE: u32 = 0x0800_7800;
+/// The last page below the application's vector table, on Smartmi the last one of the
+/// flash. On the 3H the mark is at the application's first address; here that would
+/// erase the vectors.
+const PAGE: u32 = if cfg!(feature = "za1") {
+    0x0807_f800
+} else {
+    0x0800_7800
+};
+/// The page is neither in our own image, whatever its size, nor in the vectors.
+const _: () = {
+    use slot_image::product::Target;
+    let own = if cfg!(feature = "za1") {
+        Target::Za1
+    } else {
+        Target::Vb4
+    };
+    let end = own.base() + own.payload_limit() as u32;
+    assert!(PAGE + 0x800 <= own.base() || PAGE >= end);
+};
 const MARK: [u16; 2] = [0xff01, 0xffff];
 const WAIT: usize = 20_000_000;
 

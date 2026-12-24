@@ -16,7 +16,7 @@ pub mod timing;
 
 #[cfg(feature = "hal")]
 mod board;
-#[cfg(feature = "vb4")]
+#[cfg(all(feature = "hal", not(feature = "meb1")))]
 pub use board::loader;
 #[cfg(feature = "hal")]
 pub use board::start;
