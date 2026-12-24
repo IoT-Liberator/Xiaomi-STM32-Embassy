@@ -16,6 +16,14 @@ use purifier_core::boot::{Action, AfterFault, after_fault, decode, encode, on_bo
 /// The attempt record, in the last 16 bytes of RAM. They are not linked.
 const RECORD: *mut u32 = 0x2000_bff0 as *mut u32;
 
+/// The reset flags this start has found, next to the record.
+const FLAGS: *mut u32 = 0x2000_bff4 as *mut u32;
+
+pub(super) fn reset_flags() -> u32 {
+    // SAFETY: as for the record. Written before the application starts.
+    unsafe { ptr::read_volatile(FLAGS) }
+}
+
 /// 3 s: the 40 kHz clock divided by 32.
 const WATCHDOG_RELOAD: u16 = 3750;
 
@@ -56,7 +64,10 @@ extern "C" fn prepare() {
     let ready = unsafe { clean_up() };
     let word = read_record();
     // The flags stay until they are cleared, also over later resets.
-    let watchdog = RCC.csr().read().iwdgrstf();
+    let flags = RCC.csr().read();
+    let watchdog = flags.iwdgrstf();
+    // SAFETY: as for the record.
+    unsafe { ptr::write_volatile(FLAGS, flags.0) };
     RCC.csr().modify(|w| w.set_rmvf(true));
     if watchdog && decode(word) == Some(0) {
         // The main loop hung after the healthy mark.

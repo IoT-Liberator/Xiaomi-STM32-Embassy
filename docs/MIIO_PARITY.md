@@ -72,12 +72,21 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 | 4, 4 Pro | 9:2 | R W | Favorite speed, 200–2300 RPM. It need not be in the list. The motor keeps to its own range |
 | 4, 4 Pro | 12:1 | R | [Filter tag](DRIVER_RFID.md#4-and-4-pro) UID, last byte first |
 | 4, 4 Pro | 12:2, 12:4, 12:5 | R | Tag pages 4, 6 and 7, four hex bytes each. Not in reports |
-| 4 Pro | 12:3 | R | Tag page 5 as a decimal number |
+| 4 Pro | 12:3 | R | Tag page 5 as a decimal number, one digit per byte. A byte that is no ASCII digit counts as 0 |
 | 4 | 12:3 | R | Tag page 5, four hex bytes. Not in reports |
+| 4, 4 Pro | 9:8 | R | Why the controller started: 0 power, 1 software, 3 watchdog |
+| 4, 4 Pro | 9:10 | R W | Dialling code of the country as the host wrote it, −1 before. Saved at EEPROM `0x98`. The original restarts after a write, this firmware has no setting that depends on it |
+| 4 Pro | 9:12 | R | Areas in m² for the twelve favorite levels, another list for filters with product number 50 |
+| 4, 4 Pro | 11:3 | R | Band of PM2.5 alone, 0–5 |
+| 4, 4 Pro | 11:4 | R W | Counts down in seconds from what the host wrote |
 | Elite | 2:6, 2:7 | R W | Simulated plasma and UV preferences |
 | 4, 4 Pro | 2:6 | R W | Simulated ionizer preference |
 | Smartmi | 3:1 | R | [Gas](../mcu/crates/product-inputs/src/gas.rs) reading, 0–500 |
 | Smartmi | 15:13 | R W | [Serial gestures](PANEL_INPUT.md#smartmi) enabled |
+
+The original also counts cleaned air on `11:1` and a statistic on `11:2` in its
+EEPROM. This firmware does not provide them. `9:8` to `9:12` and service 11 are
+not in reports.
 
 Service 12 values are quoted. Without a tag they read as zeros and are not
 reported. The original firmware of both models takes any number on `9:2`.

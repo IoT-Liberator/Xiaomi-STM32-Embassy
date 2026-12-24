@@ -104,20 +104,33 @@ const ELITE: Bindings = &[
     ((15, 1), Aux(Extra::Units)),
 ];
 
-/// Tag pages that are read but never reported. On 4, page 5 is hex as well.
+/// Read but never reported. On 4, tag page 5 is hex as well.
 #[cfg(feature = "product-io")]
-const FOUR_TAG: Bindings = &[
+const FOUR_QUIET: Bindings = &[
     ((12, 2), Aux(Extra::TagPage(0))),
     ((12, 3), Aux(Extra::TagPage(1))),
     ((12, 4), Aux(Extra::TagPage(2))),
     ((12, 5), Aux(Extra::TagPage(3))),
+    ((9, 8), Aux(Extra::ResetCause)),
+    ((9, 10), Aux(Extra::Country)),
+    ((11, 3), Aux(Extra::PmBand)),
+    ((11, 4), Aux(Extra::AirHold)),
 ];
 #[cfg(feature = "product-io")]
-const PRO_TAG: Bindings = &[FOUR_TAG[0], FOUR_TAG[2], FOUR_TAG[3]];
+const PRO_QUIET: Bindings = &[
+    FOUR_QUIET[0],
+    FOUR_QUIET[2],
+    FOUR_QUIET[3],
+    FOUR_QUIET[4],
+    FOUR_QUIET[5],
+    FOUR_QUIET[6],
+    FOUR_QUIET[7],
+    ((9, 12), Aux(Extra::Areas)),
+];
 #[cfg(not(feature = "product-io"))]
-const FOUR_TAG: Bindings = &[];
+const FOUR_QUIET: Bindings = &[];
 #[cfg(not(feature = "product-io"))]
-const PRO_TAG: Bindings = &[];
+const PRO_QUIET: Bindings = &[];
 
 const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> Profile {
     Profile {
@@ -150,7 +163,7 @@ pub static MEB1: Product = Product {
 /// Xiaomi 4.
 pub static MB5: Product = Product {
     wire: Profile {
-        quiet: FOUR_TAG,
+        quiet: FOUR_QUIET,
         ..modern("zhimi.airp.mb5", 5318, FOUR, false)
     },
     speeds: &super::MB5,
@@ -159,7 +172,7 @@ pub static MB5: Product = Product {
 pub static VB4: Product = Product {
     wire: Profile {
         update_words: true,
-        quiet: PRO_TAG,
+        quiet: PRO_QUIET,
         ..modern("zhimi.airp.vb4", 4589, PRO, false)
     },
     speeds: &super::VB4,
