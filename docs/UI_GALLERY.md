@@ -2,13 +2,14 @@
 
 [Board comparison](PURIFIER_PROFILES.md) · [Display driver](DRIVER_OLED.md) · [How to use the buttons](PANEL_INPUT.md) · [Rendering details](UI_OLED.md)
 
-These are **128 × 96 pixel display frames** from the Mi Air Purifier 3H.
+These are **128 × 96 pixel display frames** from the Mi Air Purifier 3H. The
+original screens of the 4, 4 Pro, Elite and Smartmi are [further down](#original-screens-on-the-other-models).
 The left column shows Xiaomi firmware 0017 in an emulator. The right
 column shows the 3H Rust renderer for the same reading or the corresponding task. Images are enlarged
 for reading. The pixels show the information sent to the panel. Actual
 brightness, contrast and panel wear depend on the display.
 
-[Readings](#readings) · [Modes](#mode-selection) · [Filter and alerts](#filter-and-alerts) · [Updates](#update-progress) · [Pairing](#pairing) · [Animated gestures](#animated-gestures)
+[Readings](#readings) · [Modes](#mode-selection) · [Filter and alerts](#filter-and-alerts) · [Updates](#update-progress) · [Other models](#original-screens-on-the-other-models) · [Pairing](#pairing) · [Animated gestures](#animated-gestures)
 
 ## Readings
 
@@ -76,6 +77,34 @@ bar just because time has passed.
 The companion reports 0–49 during writing, 50 before restart, 51–99 for
 boot checks and 100 once the image is confirmed. These values describe
 the ESP32 update. [MCU handoff](UPDATE_ENTRY.md) is a different operation.
+
+## Original screens on the other models
+
+These frames come from Xiaomi firmware 0023 on the 4, 0027 on the 4 Pro and
+0057 on the Elite, and from Smartmi firmware 0021, each running in an emulator.
+A dash marks a screen that was not captured on that model. Smartmi has no Manual levels, and the 4
+shows no second reading.
+
+| Screen | 4 | 4 Pro | Elite | Smartmi |
+| --- | :---: | :---: | :---: | :---: |
+| **Startup** | <img src="images/4/xiaomi/startup.png" alt="4 · Startup" width="192"> | <img src="images/4-pro/xiaomi/startup.png" alt="4 Pro · Startup" width="192"> | <img src="images/elite/xiaomi/startup.png" alt="Elite · Startup" width="192"> | <img src="images/smartmi/xiaomi/startup.png" alt="Smartmi · Startup" width="192"> |
+| **Filter life at power-on** | <img src="images/4/xiaomi/filter-life.png" alt="4 · Filter life at power-on" width="192"> | <img src="images/4-pro/xiaomi/filter-life.png" alt="4 Pro · Filter life at power-on" width="192"> | <img src="images/elite/xiaomi/filter-life.png" alt="Elite · Filter life at power-on" width="192"> | <img src="images/smartmi/xiaomi/filter-life.png" alt="Smartmi · Filter life at power-on" width="192"> |
+| **Auto** | <img src="images/4/xiaomi/auto.png" alt="4 · Auto" width="192"> | <img src="images/4-pro/xiaomi/auto.png" alt="4 Pro · Auto" width="192"> | <img src="images/elite/xiaomi/auto.png" alt="Elite · Auto" width="192"> | <img src="images/smartmi/xiaomi/auto.png" alt="Smartmi · Auto" width="192"> |
+| **Sleep** | <img src="images/4/xiaomi/sleep.png" alt="4 · Sleep" width="192"> | <img src="images/4-pro/xiaomi/sleep.png" alt="4 Pro · Sleep" width="192"> | <img src="images/elite/xiaomi/sleep.png" alt="Elite · Sleep" width="192"> | <img src="images/smartmi/xiaomi/sleep.png" alt="Smartmi · Sleep" width="192"> |
+| **Favorite** | <img src="images/4/xiaomi/favorite.png" alt="4 · Favorite" width="192"> | <img src="images/4-pro/xiaomi/favorite.png" alt="4 Pro · Favorite" width="192"> | <img src="images/elite/xiaomi/favorite.png" alt="Elite · Favorite" width="192"> | <img src="images/smartmi/xiaomi/favorite.png" alt="Smartmi · Favorite" width="192"> |
+| **Manual · level 3** | <img src="images/4/xiaomi/level-3.png" alt="4 · Manual · level 3" width="192"> | <img src="images/4-pro/xiaomi/level-3.png" alt="4 Pro · Manual · level 3" width="192"> | <img src="images/elite/xiaomi/level-3.png" alt="Elite · Manual · level 3" width="192"> | — |
+| **More coarse particles, or TVOC on Smartmi** | — | <img src="images/4-pro/xiaomi/second-reading.png" alt="4 Pro · More coarse particles, or TVOC on Smartmi" width="192"> | <img src="images/elite/xiaomi/second-reading.png" alt="Elite · More coarse particles, or TVOC on Smartmi" width="192"> | <img src="images/smartmi/xiaomi/second-reading.png" alt="Smartmi · More coarse particles, or TVOC on Smartmi" width="192"> |
+| **PM2.5 at 400** | <img src="images/4/xiaomi/high-pm.png" alt="4 · PM2.5 at 400" width="192"> | <img src="images/4-pro/xiaomi/high-pm.png" alt="4 Pro · PM2.5 at 400" width="192"> | <img src="images/elite/xiaomi/high-pm.png" alt="Elite · PM2.5 at 400" width="192"> | <img src="images/smartmi/xiaomi/high-pm.png" alt="Smartmi · PM2.5 at 400" width="192"> |
+| **Wi-Fi unprovisioned** | <img src="images/4/xiaomi/network-unprovisioned.png" alt="4 · Wi-Fi unprovisioned" width="192"> | <img src="images/4-pro/xiaomi/network-unprovisioned.png" alt="4 Pro · Wi-Fi unprovisioned" width="192"> | <img src="images/elite/xiaomi/network-unprovisioned.png" alt="Elite · Wi-Fi unprovisioned" width="192"> | <img src="images/smartmi/xiaomi/network-unprovisioned.png" alt="Smartmi · Wi-Fi unprovisioned" width="192"> |
+| **Mode selection** | <img src="images/4/xiaomi/mode-favorite.png" alt="4 · Mode selection" width="192"> | <img src="images/4-pro/xiaomi/mode-favorite.png" alt="4 Pro · Mode selection" width="192"> | <img src="images/elite/xiaomi/mode-favorite.png" alt="Elite · Mode selection" width="192"> | <img src="images/smartmi/xiaomi/mode-favorite.png" alt="Smartmi · Mode selection" width="192"> |
+| **Child lock** | <img src="images/4/xiaomi/lock.png" alt="4 · Child lock" width="192"> | <img src="images/4-pro/xiaomi/lock.png" alt="4 Pro · Child lock" width="192"> | <img src="images/elite/xiaomi/lock.png" alt="Elite · Child lock" width="192"> | <img src="images/smartmi/xiaomi/lock.png" alt="Smartmi · Child lock" width="192"> |
+| **Open cover** | — | — | <img src="images/elite/xiaomi/cover-open.png" alt="Elite · Open cover" width="192"> | — |
+| **Fan fault** | <img src="images/4/xiaomi/fan-fault.png" alt="4 · Fan fault" width="192"> | <img src="images/4-pro/xiaomi/fan-fault.png" alt="4 Pro · Fan fault" width="192"> | <img src="images/elite/xiaomi/fan-fault.png" alt="Elite · Fan fault" width="192"> | <img src="images/smartmi/xiaomi/fan-fault.png" alt="Smartmi · Fan fault" width="192"> |
+| **Unrecognized filter** | <img src="images/4/xiaomi/filter-unrecognized.png" alt="4 · Unrecognized filter" width="192"> | <img src="images/4-pro/xiaomi/filter-unrecognized.png" alt="4 Pro · Unrecognized filter" width="192"> | <img src="images/elite/xiaomi/filter-unrecognized.png" alt="Elite · Unrecognized filter" width="192"> | <img src="images/smartmi/xiaomi/filter-unrecognized.png" alt="Smartmi · Unrecognized filter" width="192"> |
+
+- **4 Pro and Elite:** the dotted bar shows a coarse-particle index without a unit.
+- **Elite:** the icons beside Wi-Fi are plasma and UV.
+- **Smartmi:** the PM2.5 label pulses when the reading is high.
 
 ## Pairing
 
