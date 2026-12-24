@@ -90,7 +90,22 @@ extern "C" fn prepare() {
 /// Every block of this part that a firmware of this board uses, in the
 /// peripheral reset registers.
 const APB1_BLOCKS: u32 = 0x187e_c83f;
-const APB2_BLOCKS: u32 = 0x0000_fffd;
+/// Not GPIOC: PC8 stays high from the loader on.
+const APB2_BLOCKS: u32 = 0x0000_ffed;
+
+/// PC8 most likely feeds the Wi-Fi module: low even for a moment, it starts
+/// again. Drive it before anything else, and put the other pins of the port
+/// back to inputs, as their reset does.
+fn hold_wifi() {
+    RCC.apb2enr().modify(|w| w.set_gpiocen(true));
+    pac::GPIOC.bsrr().write(|w| w.set_bs(8, true));
+    pac::GPIOC
+        .cr(1)
+        .write_value(pac::gpio::regs::Cr(0x4444_4442));
+    pac::GPIOC
+        .cr(0)
+        .write_value(pac::gpio::regs::Cr(0x4444_4444));
+}
 
 /// Put back to reset what the stage before may have left running: SysTick,
 /// interrupts, the clock, DMA channels and the peripherals. The watchdog
@@ -106,6 +121,7 @@ unsafe fn clean_up() -> bool {
         .iter()
         .take(2)
         .for_each(|r| unsafe { r.write(u32::MAX) });
+    hold_wifi();
     // The clock first: a reset of the power block ends the mode that the
     // fastest clocks need.
     if !on_internal_clock() {

@@ -52,7 +52,7 @@ the pad driver, independently of the bus bit rate.
 | PC4 | In | Pull-up | `EXTI4` | Filter door, high = open | `0x08019F9E` |
 | PC6 | Out | GPIO PP | `GPIO` | OLED D/C, low for commands and high for data | `0x08019ECA` |
 | PC7 | Out | GPIO PP | `GPIO` | OLED reset, active low | `0x08019ED8` |
-| PC8 | Out | GPIO PP | `GPIO` | Held high, load unknown | `0x08019E38` |
+| PC8 | Out | GPIO PP | `GPIO` | Held high from the first instructions on. Most likely the supply of the Wi-Fi module | `0x08019E38` |
 | PC9 | Out | AF PP | `TIM8_CH4` | Buzzer | `0x08019E6C` |
 | PC10 | Out | AF PP | `UART4_TX` | MIIO to Wi-Fi module, 115200 baud | `0x0801A48C` |
 | PC11 | In | Floating | `UART4_RX` | MIIO from Wi-Fi module | `0x0801A49A` |
