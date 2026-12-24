@@ -262,11 +262,13 @@ fn a_sensor_swapped_while_running_is_noticed() {
     s.host_wait_value(3, 6, "260", 9000, 200).expect("swap: the first sensor was not calibrated");
     assert_eq!(s.host_get(91, 13), "\"00000001000200030004\"");
     assert_eq!(serial_bit(&mut s), 1);
+    assert_eq!(s.host_get(91, 14), "\"H43\"");
     swap(&s, 0x44);
     s.host_run(5000);
     assert_eq!(s.host_get(3, 6), "300", "swap: the old calibration stayed");
     assert_eq!(s.host_get(91, 13), "-4004", "swap: the old serial number stayed");
     assert_eq!(serial_bit(&mut s), 0);
+    assert_eq!(s.host_get(91, 14), "\"H44\"");
     let requests = s.b.pms.borrow().requests;
     swap(&s, 0x43);
     s.host_wait_value(3, 6, "260", 9000, 200).expect("swap: the sensor was not identified again");

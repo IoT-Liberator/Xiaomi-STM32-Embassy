@@ -33,6 +33,17 @@ pub struct FwVersion {
     pub build: u32,
 }
 
+/// The build number of 91:5 from `FIRMWARE_BUILD`, eight hex digits that xtask
+/// takes from the commit. 0 without one.
+#[must_use]
+pub const fn build(hex: Option<&str>) -> u32 {
+    let Some(text) = hex else { return 0 };
+    match u32::from_str_radix(text, 16) {
+        Ok(number) => number,
+        Err(_) => 0,
+    }
+}
+
 /// Measured and target fan speed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Motor {
@@ -62,6 +73,21 @@ pub struct Particles {
     pub fan: Option<u16>,
     /// Serial number.
     pub serial: Option<[u16; 5]>,
+    /// Header byte of its frames, 0x42, 0x43 or 0x44.
+    pub kind: Option<u8>,
+}
+
+impl Particles {
+    /// What stays known of the sensor without a fresh reading.
+    #[must_use]
+    pub const fn stale(self) -> Self {
+        Self {
+            pm1: None,
+            pm10: None,
+            fan: None,
+            ..self
+        }
+    }
 }
 
 /// Safety state sampled from the supervisor.

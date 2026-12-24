@@ -38,7 +38,7 @@ const FW_VERSION: link_service::FwVersion = link_service::FwVersion {
     major: version_component(env!("CARGO_PKG_VERSION_MAJOR")),
     minor: version_component(env!("CARGO_PKG_VERSION_MINOR")),
     patch: version_component(env!("CARGO_PKG_VERSION_PATCH")),
-    build: 0,
+    build: link_service::build(option_env!("FIRMWARE_BUILD")),
 };
 
 #[embassy_executor::task]
@@ -228,10 +228,7 @@ async fn run(mut uart: impl Read + Write) {
             particles: if pm.is_some() {
                 crate::pm::particles()
             } else {
-                link_service::Particles {
-                    serial: crate::pm::particles().serial,
-                    ..link_service::Particles::default()
-                }
+                crate::pm::particles().stale()
             },
         };
         // The gestures run in the panel task; the host is not told about presses.

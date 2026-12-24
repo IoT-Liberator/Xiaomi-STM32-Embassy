@@ -101,6 +101,9 @@ impl Storage {
                 self.country = extra.country;
             }
         }
+        if self.snapshot.is_none() {
+            app.storage_failed();
+        }
         app.restore(self.snapshot.map(|s| s.settings));
         if FOUR && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm) {
             let _ = app.ctl.apply(purifier_core::Request::SetFavoriteRpm(rpm));

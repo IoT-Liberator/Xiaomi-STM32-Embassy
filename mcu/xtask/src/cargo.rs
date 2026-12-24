@@ -3,6 +3,7 @@ use std::{
     env,
     path::{Path, PathBuf},
     process::Command,
+    sync::OnceLock,
 };
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
@@ -20,9 +21,33 @@ pub fn root() -> Result<PathBuf> {
         .to_path_buf())
 }
 
+/// The first eight digits of the commit, for `91:5`. Empty with uncommitted
+/// changes or without Git: such an image is not named after a commit.
+fn commit() -> &'static str {
+    static COMMIT: OnceLock<String> = OnceLock::new();
+    COMMIT.get_or_init(|| {
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(root().ok()?)
+                .output()
+                .ok()?;
+            out.status
+                .success()
+                .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        };
+        match git(&["status", "--porcelain", "--untracked-files=no"]) {
+            Some(changes) if changes.is_empty() => git(&["rev-parse", "HEAD"])
+                .and_then(|id| id.get(..8).map(str::to_owned))
+                .unwrap_or_default(),
+            _ => String::new(),
+        }
+    })
+}
+
 pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
     let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
-    cmd.current_dir(root()?);
+    cmd.current_dir(root()?).env("FIRMWARE_BUILD", commit());
     if opts.offline {
         cmd.arg("--offline");
     }

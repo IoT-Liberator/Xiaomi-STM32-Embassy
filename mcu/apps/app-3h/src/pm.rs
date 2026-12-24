@@ -28,6 +28,9 @@ pub static PM_IDENTITY: Mutex<CriticalSectionRawMutex, Cell<Option<Identity>>> =
 pub static PM_EXTRA: Mutex<CriticalSectionRawMutex, Cell<Extra>> =
     Mutex::new(Cell::new((None, None, None)));
 
+/// Header byte of the sensor in use, once a frame came (MIIO 91:14).
+static PM_KIND: Mutex<CriticalSectionRawMutex, Cell<Option<u8>>> = Mutex::new(Cell::new(None));
+
 /// PM1.0, PM10 and the sensor fan speed.
 type Extra = (Option<u16>, Option<Secondary>, Option<u16>);
 
@@ -39,6 +42,7 @@ pub fn particles() -> link_service::Particles {
         pm10: secondary.and_then(Secondary::pm10),
         fan,
         serial: PM_IDENTITY.lock(Cell::get).and_then(|id| id.serial),
+        kind: PM_KIND.lock(Cell::get),
     }
 }
 
@@ -112,6 +116,9 @@ pub async fn pm_task(mut uart: BufferedUart<'static>, mut set: Output<'static>) 
         {
             Ok(Some(sample)) => {
                 let reading = sample.raw;
+                if sample.first || sample.changed {
+                    PM_KIND.lock(|c| c.set(Some(reading.kind().header())));
+                }
                 if sample.changed {
                     calibration = None;
                     PM_IDENTITY.lock(|c| c.set(None));

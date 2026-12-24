@@ -320,14 +320,15 @@ fn faults_and_particles_reach_service_16() {
     rig.snap.latched = true;
     rig.snap.th_fault = true;
     rig.snap.particles = Particles {
+        kind: Some(0x42),
         pm1: Some(4),
         pm10: Some(20),
         fan: Some(620),
         serial: None,
     };
     assert_eq!(
-        rig.ask("down get_properties 91 2 91 3 91 10 91 11 91 12 91 13"),
-        "result 91 2 0 111 91 3 0 10 91 10 0 4 91 11 0 20 91 12 0 620 91 13 -4004\r"
+        rig.ask("down get_properties 91 2 91 3 91 10 91 11 91 12 91 13 91 14"),
+        "result 91 2 0 111 91 3 0 10 91 10 0 4 91 11 0 20 91 12 0 620 91 13 -4004 91 14 0 \"H42\"\r"
     );
 }
 

@@ -1191,6 +1191,7 @@ dependencies = [
  "embedded-io 0.7.1",
  "purifier-core",
  "purifier-profiles",
+ "slot-image",
 ]
 
 [[package]]
