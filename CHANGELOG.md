@@ -19,6 +19,9 @@
   `9:8`, `9:10`, `11:3`, `11:4` and on 4 Pro `9:12` answer as on the original.
   A manual level selects Manual.
 - **4 Pro**: a start of the controller no longer takes the Wi-Fi module down.
+- **4 Pro**: after a fault or a hang the application [starts again](docs/FAULT_STOP.md#4-pro)
+  in the saved mode. The third one without ten good minutes in between stays
+  stopped until a power cycle.
 - **All models**: [`91:7`](docs/MIIO_EXTENSIONS.md#last-stop) tells how the previous run
   of the controller ended.
 - **Elite, 4, 4 Pro and Smartmi**: the waits for the display and for the host line
