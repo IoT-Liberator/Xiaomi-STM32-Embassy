@@ -688,6 +688,7 @@ impl Front {
             pm10: particles.pm10,
             sensor_fan: particles.fan,
             sensor_serial: particles.serial,
+            sensor_kind: particles.kind,
             curve: snap.curve.map(|c| c.fields),
         };
         let bands = self.stock.map_or(stock::STOCK_BANDS, |s| s.bands());

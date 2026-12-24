@@ -60,7 +60,10 @@ fn four_and_pro_keep_original_h42_floating_point_boundaries() {
                 feed(&mut rx, frame(Kind::H42, raw, 50, 1)).unwrap(),
                 Sample {
                     pm25: pm,
-                    coarse: None
+                    coarse: None,
+                    pm1: Some(0),
+                    pm10: Some(80),
+                    fan: Some(50),
                 }
             );
         }
@@ -90,7 +93,10 @@ fn smartmi_requires_complete_valid_h44_and_floors_zero() {
             feed(&mut rx, frame(Kind::H44, raw, 10, 1)),
             Some(Sample {
                 pm25: raw.max(1),
-                coarse: None
+                coarse: None,
+                pm1: Some(0),
+                pm10: Some(80),
+                fan: None,
             })
         );
     }
@@ -196,4 +202,71 @@ fn a_failed_elite_touch_read_is_repeated() {
     assert_eq!(t.read(None), None, "a failure is not a release");
     assert!(t.due(false));
     assert_eq!(t.read(Some(0)), Some(0));
+}
+
+/// An answer of an H43 sensor with this command and data.
+fn answer(cmd: u8, data: &[u8]) -> Vec<u8> {
+    let mut f = vec![0x16, data.len() as u8 + 1, cmd];
+    f.extend(data);
+    let sum = f.iter().fold(0u8, |a, b| a.wrapping_add(*b));
+    f.push(sum.wrapping_neg());
+    f
+}
+
+#[test]
+fn an_h43_sensor_is_asked_once_and_its_calibration_taken_out() {
+    for model in [Mb5, Vb4] {
+        let mut rx = Particles::new(model);
+        assert_eq!((rx.kind(), rx.line(0)), (None, Line::default()));
+        let v = feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap();
+        assert_eq!((v.pm25, v.pm1, v.pm10, v.fan), (2300, None, None, None));
+        let hold = |hold, send| Line { hold, send };
+        assert_eq!(rx.line(10), hold(Some(true), Some([0x11, 1, 0x1E, 0xD0])));
+        assert_eq!(rx.line(15), hold(Some(true), None));
+        assert!(
+            answer(0x1E, b"PM V3")
+                .into_iter()
+                .all(|b| rx.push(b).is_none())
+        );
+        assert_eq!(rx.line(20), hold(Some(true), Some([0x11, 1, 0x1F, 0xCF])));
+        // No answer: the next question after half a second.
+        assert_eq!(rx.line(519), hold(Some(true), None));
+        assert_eq!(rx.line(520), hold(Some(true), Some([0x11, 1, 7, 0xE7])));
+        assert!(answer(7, &[115]).into_iter().all(|b| rx.push(b).is_none()));
+        assert_eq!(rx.line(600), hold(Some(false), None));
+        assert_eq!(rx.line(1699), hold(Some(false), None));
+        assert_eq!(rx.line(1700), Line::default());
+        assert_eq!(
+            feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap().pm25,
+            2000
+        );
+        assert_eq!((rx.serial(), rx.line(1750)), (None, Line::default()));
+        // Another sensor: three frames in a row, then what was known goes.
+        for _ in 0..3 {
+            assert_eq!(rx.kind(), Some(Kind::H43));
+            feed(&mut rx, frame(Kind::H44, 9, 0, 0)).unwrap();
+        }
+        assert_eq!(
+            (rx.kind(), rx.line(1800)),
+            (Some(Kind::H44), Line::default())
+        );
+        for _ in 0..3 {
+            feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap();
+        }
+        assert!(rx.line(1900).send.is_some());
+    }
+}
+
+#[test]
+fn elite_and_smartmi_know_one_kind_and_ask_nothing() {
+    for model in [Meb1, Za1] {
+        let mut rx = Particles::new(model);
+        for kind in [Kind::H43, Kind::H42, Kind::H43, Kind::H43] {
+            assert!(feed(&mut rx, frame(kind, 9, 0, 0)).is_none());
+        }
+        assert_eq!((rx.kind(), rx.line(0)), (None, Line::default()));
+        let v = feed(&mut rx, frame(Kind::H44, 9, 0, 0)).unwrap();
+        assert_eq!((v.pm1, v.pm10, v.fan), (Some(0), Some(80), None));
+        assert_eq!(rx.kind(), Some(Kind::H44));
+    }
 }

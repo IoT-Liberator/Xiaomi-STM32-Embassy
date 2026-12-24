@@ -52,6 +52,7 @@ fn view() -> View {
             pm10: None,
             sensor_fan: None,
             sensor_serial: Some([0x0102, 0x0304, 0xa0b0, 0x0000, 0xffff]),
+            sensor_kind: Some(0x44),
             curve: Some([
                 Some(1),
                 Some(0),
@@ -136,13 +137,13 @@ fn values_have_the_specified_spelling() {
         &mut device,
         &view,
         now,
-        "91 2 91 3 91 4 91 5 91 6 91 10 91 11 91 12 91 13",
+        "91 2 91 3 91 4 91 5 91 6 91 10 91 11 91 12 91 13 91 14",
     );
     assert_eq!(
         line,
         "result 91 2 0 3 91 3 0 0 91 4 0 \"171728,0a1b2c3d\" 91 5 0 \"0.1.0+0000002a\" \
          91 6 0 \"001f003a3432510d32333831\" 91 10 0 7 91 11 -4004 91 12 -4004 \
-         91 13 0 \"01020304a0b00000ffff\"\r"
+         91 13 0 \"01020304a0b00000ffff\" 91 14 0 \"H44\"\r"
     );
     let line = get(&mut device, &view, now + POLL_MS, "91 30 91 20 91 8 91 31");
     assert_eq!(

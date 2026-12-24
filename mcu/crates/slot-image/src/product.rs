@@ -54,6 +54,16 @@ impl Target {
         }
     }
 
+    /// Length of the executable region for a program of this size, padding
+    /// included.
+    #[must_use]
+    pub const fn program_len(self, used: usize) -> usize {
+        match self {
+            Self::Meb1 => used,
+            _ => self.payload_limit(),
+        }
+    }
+
     /// Number of bytes to allocate before filling an envelope.
     pub fn transfer_len(self, used: usize) -> Result<usize, Error> {
         if used < 8 {

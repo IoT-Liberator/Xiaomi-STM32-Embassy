@@ -81,6 +81,9 @@ pub struct Appliance {
     tag_present: bool,
     sensor: SensorPower,
     held: Option<Sample>,
+    /// Values beside PM2.5 of the latest frame.
+    extra: link_service::Particles,
+    storage_fault: bool,
     filter: Filter,
     rescan: bool,
     /// The open contact was reported: switch off in this pass.
@@ -132,6 +135,8 @@ impl Appliance {
             tag_present: false,
             sensor: SensorPower::new(now),
             held: None,
+            extra: link_service::Particles::default(),
+            storage_fault: false,
             filter: Filter::default(),
             rescan: false,
             shut: false,
@@ -154,6 +159,11 @@ impl Appliance {
             self.ctl = valid;
         }
         self.settled = true;
+    }
+
+    /// The settings memory cannot be read or holds nothing this board knows.
+    pub fn storage_failed(&mut self) {
+        self.storage_fault = true;
     }
 
     /// A responding reader alone does not establish that a tag is present.
@@ -287,6 +297,12 @@ impl Appliance {
     /// Timestamp at checksum completion, independently of host polling.
     pub fn particle_byte(&mut self, now: u64, byte: u8) {
         if let Some(value) = self.pm.push(byte) {
+            self.extra = link_service::Particles {
+                pm1: value.pm1,
+                pm10: value.pm10,
+                fan: value.fan,
+                ..self.extra
+            };
             self.latest = Some((now, value));
         }
     }
@@ -307,7 +323,13 @@ impl Appliance {
             self.contacts(contacts);
         }
         let set = self.ctl.settings();
-        let sensor = self.four() && self.sensor.step(now_ms, set.power, set.brightness > 0);
+        let line = self.pm.line(now_ms);
+        let sensor = self.four()
+            && line
+                .hold
+                .unwrap_or(self.sensor.step(now_ms, set.power, set.brightness > 0));
+        self.extra.serial = self.pm.serial();
+        self.extra.kind = self.pm.kind().map(drv_pms::Kind::header);
         let mut reading = self.latest.take();
         if self.four() {
             if let Some((_, sample)) = reading {
@@ -414,6 +436,7 @@ impl Appliance {
             outputs = Outputs {
                 sensor,
                 rail: self.rail,
+                ask: line.send,
                 light: light(settings.power, settings.brightness, band),
                 tone: if self.settled {
                     self.tone(contacts)
@@ -435,6 +458,12 @@ impl Appliance {
             temp: effect.th.map(|t| t.0),
             rh: effect.th.map(|t| t.1),
             th_fault: effect.th_fault,
+            nvm_fault: self.storage_fault,
+            particles: if effect.air.pm25.is_some() {
+                self.extra
+            } else {
+                self.extra.stale()
+            },
             motor: self.rpm.map(|rpm| Motor {
                 rpm,
                 target_rpm: speed.map_or(0, Rpm::get),

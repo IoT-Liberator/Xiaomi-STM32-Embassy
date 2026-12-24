@@ -36,6 +36,13 @@ const MODEL: Model = Model::Za1;
 #[cfg(feature = "za1")]
 use panel_service::art::SMARTMI as ART;
 
+const TARGET: slot_image::product::Target = match MODEL {
+    Model::Meb1 => slot_image::product::Target::Meb1,
+    Model::Mb5 => slot_image::product::Target::Mb5,
+    Model::Vb4 => slot_image::product::Target::Vb4,
+    Model::Za1 => slot_image::product::Target::Za1,
+};
+
 // Kept by build.rs for xtask. The 4 and 4 Pro envelopes alone cannot tell
 // whether a binary was linked for the correct set of peripherals.
 #[unsafe(no_mangle)]
@@ -172,13 +179,14 @@ async fn main(_spawner: Spawner) {
                 major: env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap(),
                 minor: env!("CARGO_PKG_VERSION_MINOR").parse().unwrap(),
                 patch: env!("CARGO_PKG_VERSION_PATCH").parse().unwrap(),
-                build: 0,
+                build: link_service::build(option_env!("FIRMWARE_BUILD")),
             },
+            image: Some(purifier_ports::program(TARGET)),
+            uid: Some(purifier_ports::unique_id()),
             last_stop: Some(link_service::LastStop {
                 cause,
                 note: note::last(),
             }),
-            ..Default::default()
         },
         ms(),
     );
@@ -258,6 +266,10 @@ async fn main(_spawner: Spawner) {
             decision.outputs.rail,
             decision.outputs.light,
         );
+        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        if let Some(bytes) = decision.outputs.ask {
+            ports.pm_write(&bytes);
+        }
         #[cfg(feature = "vb4")]
         if let Some(tone) = decision.outputs.tone {
             ports.tone(tone);

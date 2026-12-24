@@ -14,6 +14,8 @@ pub struct Outputs {
     pub rail: bool,
     /// Duty of the green and of the red light, percent.
     pub light: (u8, u8),
+    /// Bytes for the particle sensor.
+    pub ask: Option<[u8; 4]>,
     /// A tone that starts now.
     pub tone: Option<Tone>,
 }

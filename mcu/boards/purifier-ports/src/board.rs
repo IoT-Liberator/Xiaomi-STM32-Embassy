@@ -132,6 +132,13 @@ impl Ports {
         io::byte(&mut self.pm)
     }
 
+    /// Send a question to the particle sensor. One is out at a time and fits the
+    /// buffer, so this does not wait.
+    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    pub fn pm_write(&mut self, bytes: &[u8; 4]) {
+        let _ = self.pm.write_all(bytes);
+    }
+
     /// Take one gesture byte on Smartmi. Other products have no such port.
     pub fn gesture_read(&mut self) -> Option<u8> {
         #[cfg(feature = "za1")]
@@ -246,6 +253,41 @@ pub fn take_reset_cause() -> u8 {
     } else {
         0
     }
+}
+
+/// The unique ID of the controller, in address order.
+#[must_use]
+pub fn unique_id() -> [u8; 12] {
+    const AT: usize = if cfg!(feature = "meb1") {
+        0x1FFF_7A10
+    } else {
+        0x1FFF_F7E8
+    };
+    // SAFETY: twelve bytes of read-only system memory from AT.
+    core::array::from_fn(|i| unsafe { core::ptr::read_volatile((AT as *const u8).add(i)) })
+}
+
+/// Length and CRC-32 of the running application, as its transfer file has them:
+/// the program with its padding, without the file's own checksums.
+#[must_use]
+pub fn program(target: slot_image::product::Target) -> (u32, u32) {
+    unsafe extern "C" {
+        static __sidata: u32;
+        static __sdata: u32;
+        static __edata: u32;
+    }
+    let at = |symbol: *const u32| symbol as usize;
+    let used = at(&raw const __sidata)
+        .wrapping_add(at(&raw const __edata))
+        .wrapping_sub(at(&raw const __sdata))
+        .wrapping_sub(target.base() as usize);
+    let len = target.program_len(used);
+    // SAFETY: flash from the application's base to the end of its region, which
+    // nothing writes while it runs.
+    let bytes = unsafe { core::slice::from_raw_parts(target.base() as *const u8, len) };
+    let mut crc = slot_image::Crc::new();
+    crc.update(bytes);
+    (len as u32, crc.finish())
 }
 
 /// Claim pins, set clocks and start with the fan command disabled.

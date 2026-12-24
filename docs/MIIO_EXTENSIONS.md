@@ -21,16 +21,17 @@ Properties and events have separate namespaces.
 | Extension | Access | 3H (mb3) | Elite (meb1) | 4 (mb5) | 4 Pro (vb4) | Smartmi (za1) | Effect or condition |
 |---|---|---|---|---|---|---|---|
 | `91:1` version | R | 1 | 1 | 1 | 1 | 1 | Arms unsolicited service 91 traffic |
-| `91:2` capabilities | R | Dynamic | 97 | 97 | 97 | 97 | [Bit mask](#capability-bits) at the current snapshot |
-| `91:3` faults | R N | Bits 0–3, 5 | Bits 0–3 | Bits 0–3 | Bits 0–3 | Bits 0–3 | [Motor, sensors and storage](#faults-and-identity) |
-| `91:4` running image | R | Plausible slot header | — | — | — | — | Running length and CRC-32 |
+| `91:2` capabilities | R | Dynamic | Dynamic | Dynamic | Dynamic | Dynamic | [Bit mask](#capability-bits) at the current snapshot |
+| `91:3` faults | R N | Bits 0–3, 5 | Bits 0–3, 5 | Bits 0–3, 5 | Bits 0–3, 5 | Bits 0–3, 5 | [Motor, sensors and storage](#faults-and-identity) |
+| `91:4` running image | R | Plausible slot header | Yes | Yes | Yes | Yes | Running length and CRC-32 |
 | `91:5` firmware | R | Image or package | Package | Package | Package | Package | Full MCU version and build |
-| `91:6` MCU ID | R | Yes | — | — | — | — | Hardware identifier, separate from the sensor serial |
+| `91:6` MCU ID | R | Yes | Yes | Yes | Yes | Yes | Hardware identifier, separate from the sensor serial |
 | `91:7` last stop | R | Cause | Cause | Cause | Cause, step, stop | Cause | [How the previous run ended](#last-stop) |
-| `91:10` PM1.0 | R N | H42, H44 | — | — | — | — | Fresh CF=1 concentration in µg/m³ |
-| `91:11` PM10 | R N | H42, H44 | — | — | — | — | Fresh CF=1 concentration in µg/m³ |
-| `91:12` sensor fan | R | H42 | — | — | — | — | Raw speed word of the particle sensor's internal fan |
-| `91:13` sensor serial | R | H43 | — | — | — | — | Requires a successful sensor identity reply |
+| `91:10` PM1.0 | R N | H42, H44 | H44 | H42, H44 | H42, H44 | H44 | Fresh CF=1 concentration in µg/m³ |
+| `91:11` PM10 | R N | H42, H44 | H44 | H42, H44 | H42, H44 | H44 | Fresh CF=1 concentration in µg/m³ |
+| `91:12` sensor fan | R | H42 | — | H42 | H42 | — | Raw speed word of the particle sensor's internal fan |
+| `91:13` sensor serial | R | H43 | — | H43 | H43 | — | Requires a successful sensor identity reply |
+| `91:14` sensor kind | R | Yes | Yes | Yes | Yes | Yes | `"H42"`, `"H43"` or `"H44"` |
 | `91:20` pairing code | W | Both pages | Both pages | Both pages | Both pages | QR page only | [QR and manual digits](#4-pairing-and-window-timer) on the OLED |
 | `91:20` window only | W | Yes | Yes | Yes | Yes | Yes | Main-screen countdown without disclosing a code |
 | `91:21` identify | W | Blink and chirp | Blink | Blink | Blink | Blink | [Visual identification](#4a-identify) for up to 600 s |
@@ -43,8 +44,7 @@ Properties and events have separate namespaces.
 | `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |
 
 A missing readable value returns `-4004`. The wire parser can recognize an
-extension even when the application supplies no matching data. In particular,
-a connected H44 sensor alone does not imply PM10 support.
+extension even when the application supplies no matching data.
 
 ## 1. Wire format
 
@@ -121,13 +121,13 @@ the current snapshot. The common value is **97** (1 + 32 + 64).
 |---:|---|---|
 | 1 | Pairing display | All five, subject to the available pages |
 | 2 | Curve writes `91:31` and `91:32` enabled | Active 3H curve only |
-| 4 | PM1.0 or PM10 available | Fresh 3H H42 or H44 frame |
-| 8 | Particle sensor fan reading | Fresh 3H H42 frame |
-| 16 | Particle sensor serial | Identified 3H H43 sensor |
+| 4 | PM1.0 or PM10 available | Fresh H42 or H44 frame |
+| 8 | Particle sensor fan reading | Fresh H42 frame |
+| 16 | Particle sensor serial | Identified H43 sensor |
 | 32 | Timer-only pairing window | All five |
 | 64 | Identify | All five |
 
-With curves inactive, typical 3H values are 109 for H42, 113 for H43 after
+With curves inactive, typical values are 109 for H42, 113 for H43 after
 identification and 101 for H44. A stale sample removes the reading-dependent
 flags. A cached serial remains available until another kind of sensor replaces the
 identified one, or MCU restart.
@@ -135,15 +135,19 @@ identified one, or MCU restart.
 ### Particle readings
 
 H42, H43 and H44 refer to the first UART header byte (`42`, `43` or `44` hex).
-The [3H particle task](../mcu/apps/app-3h/src/pm.rs) exports the [sensor
+All five boards export the [sensor
 driver's](../mcu/crates/drivers/pms/src/lib.rs) CF=1 words 0 and 2 as PM1.0
-and PM10. H42 also supplies word 3 as the sensor fan reading in the sensor's
+and PM10. Elite and Smartmi accept H44 alone. H42 also supplies word 3 as the sensor fan reading in the sensor's
 own units. The purifier's main motor has a separate [RPM property](MIIO_PARITY.md).
 On H43 the [identity exchange](PM2008M_UART.md) supplies five 16-bit words,
 encoded for `91:13` as 20 quoted lower-case hex digits in big-endian word order.
 
-The four simulated boards [decode PM2.5](../mcu/crates/product-inputs/src/particles.rs)
-without filling the service 91 particle fields. Elite and 4 Pro can supply
+`91:14` names the header byte. It has no value before the first valid frame,
+then stays through a silence of the sensor and follows three frames in a row of
+another kind. While the sensor of a 4 or 4 Pro sleeps, these values stand like
+their PM2.5.
+
+Elite and 4 Pro can supply
 a **unitless** coarse-particle index on `3:8` and a band on `3:9`. Smartmi's
 gas reading is a separate property, `3:1`. None of these is a PM10 concentration.
 
@@ -157,15 +161,15 @@ subject to the [model's sensor conversion](DRIVER_PMS.md). Smartmi keeps
 [The fault mask](../mcu/crates/link-service/src/lib.rs) combines independent
 conditions. Bit 0 indicates stall backoff, bit 1 a latched motor stop, bit 2
 stale PM data and bit 3 stale [temperature or humidity](DRIVER_TH.md).
-The applications use 5 s freshness limits. Only 3H supplies bit 5 for an
-unreadable or unrecognized settings EEPROM. Door and grille states are
+The applications use 5 s freshness limits. Bit 5 is an unreadable or
+unrecognized settings EEPROM. Door and grille states are
 separate. No other bits are currently populated.
 
 | Property | Quoted result | Source |
 |---|---|---|
-| `91:4` | `"<decimal length>,<8 hex digits>"` | Length and CRC-32 from the running 3H [slot](IMAGE_FORMAT.md) |
-| `91:5` | `"<major>.<minor>.<patch>+<8 hex digits>"` | Running image version if available on 3H, otherwise package version and build zero |
-| `91:6` | 24 lower-case hex digits | 96-bit MCU ID on 3H |
+| `91:4` | `"<decimal length>,<8 hex digits>"` | 3H: from the running [slot](IMAGE_FORMAT.md). Others: the program in the [transfer file](IMAGE_FORMAT.md) with its padding, without the checksums of the file |
+| `91:5` | `"<major>.<minor>.<patch>+<8 hex digits>"` | Version of the running image on 3H if it is signed, otherwise the package version with the first eight digits of the commit. Zero for a build with uncommitted changes |
+| `91:6` | 24 lower-case hex digits | 96-bit MCU ID |
 
 The [3H slot reader](../mcu/boards/board-3h/src/update_entry.rs) checks that
 the stored length fits the slot and the CRC is nonzero. It returns these

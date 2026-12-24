@@ -7,11 +7,11 @@ secondary readings and UART commands depend on the product.
 
 | Profile | UART, RX/TX | Accepted headers | PM2.5 property | Additional readings |
 | --- | --- | --- | --- | --- |
-| [3H](PINMAP_AC-M6-B01.md) | USART6 PA12/PA11 | H42, H43, H44 | `3:6` | Optional `91:10…13` |
-| [Elite](PINMAP_MEB1.md) | USART2 PA3/PA2 | H44 | `3:4` | Coarse index `3:8`, air band `3:9` |
-| [4](PINMAP_MB5.md) | UART4 PC11/PC10 | H42, H43, H44 | `3:4` | PM2.5 only |
-| [4 Pro](PINMAP_VB4.md) | USART2 PA3/PA2 | H42, H43, H44 | `3:4` | Coarse index `3:8`, air band `3:9` |
-| [Smartmi](PINMAP_ZA1.md) | UART4 PC11/PC10 | H44 | `3:6` | Separate [gas sensor](DRIVER_TH.md#smartmi-gas-compensation) |
+| [3H](PINMAP_AC-M6-B01.md) | USART6 PA12/PA11 | H42, H43, H44 | `3:6` | `91:10…14` |
+| [Elite](PINMAP_MEB1.md) | USART2 PA3/PA2 | H44 | `3:4` | `91:10…14`, coarse index `3:8`, air band `3:9` |
+| [4](PINMAP_MB5.md) | UART4 PC11/PC10 | H42, H43, H44 | `3:4` | `91:10…14` |
+| [4 Pro](PINMAP_VB4.md) | USART2 PA3/PA2 | H42, H43, H44 | `3:4` | `91:10…14`, coarse index `3:8`, air band `3:9` |
+| [Smartmi](PINMAP_ZA1.md) | UART4 PC11/PC10 | H44 | `3:6` | `91:10…14`, separate [gas sensor](DRIVER_TH.md#smartmi-gas-compensation) |
 
 ## Frame and freshness
 
@@ -79,7 +79,10 @@ old one are dropped, and an H43 sensor is identified. This runs once per
 change, also when the sensor does not answer. Exchanging one H43 sensor for
 another while running goes unnoticed until a restart.
 
-The 4 and 4 Pro accept raw H43 PM2.5 without sending Cubic requests.
+The 4 and 4 Pro ask the same three questions and take the coefficient out in
+the same way. Their [receiver](../mcu/crates/product-inputs/src/particles.rs)
+keeps the sensor awake for it and then holds its line low for 1.1 s. Elite and
+Smartmi accept no H43 sensor.
 
 ## Sensors of other models
 
@@ -108,10 +111,10 @@ PM10 concentration may occupy `91:11`. Elite and 4 Pro publish the higher
 of the available fine and coarse bands as `3:9`, even while a motor change
 is waiting for its transition delay.
 
-## Additional 3H fields
+## Additional fields
 
-The 3H task uses the generic `Reading` accessors. The interpretation of H44
-here follows the manual and is separate from the Elite and 4 Pro layouts.
+All boards use the generic `Reading` accessors for service 91. The
+interpretation of H44 follows the manual, beside the coarse index above.
 
 | Reading | H42 | H43 | H44 on 3H |
 | --- | --- | --- | --- |
@@ -122,9 +125,8 @@ here follows the manual and is separate from the Elite and 4 Pro layouts.
 | Bytes 28–29 | Observed `9A 00` | Observed `80 00` | Version and error accessors |
 
 On the 3H bench sensor, bytes 10–11 rose through 0, 26, 398 and 645 after
-power-up, then fell to zero when its fan stopped. The [3H snapshot](../mcu/apps/app-3h/src/control.rs)
-offers PM1.0, PM10 and sensor fan speed at `91:10`, `91:11` and `91:12`
-when present and fresh. The cached H43 serial at `91:13` survives PM expiry,
+power-up, then fell to zero when its fan stopped. The boards offer PM1.0, PM10 and sensor fan speed at `91:10`, `91:11` and
+`91:12` when present and fresh, and the kind of sensor at `91:14`. The cached H43 serial at `91:13` survives PM expiry,
 up to another kind of sensor.
 
 On one real H44 sensor in a 3H, PM1.0 ≤ PM2.5 ≤ PM10 held in every sample, in

@@ -164,6 +164,8 @@ pub struct Ext16 {
     pub sensor_fan: Option<u16>,
     /// 91:13, serial number of the particle sensor.
     pub sensor_serial: Option<[u16; 5]>,
+    /// 91:14, header byte of the particle sensor's frames, which names its kind.
+    pub sensor_kind: Option<u8>,
     /// 91:30, the curve state; `None` stands for an absent optional field (`-`).
     pub curve: Option<[Option<i32>; CURVE_FIELDS]>,
 }
@@ -499,6 +501,8 @@ enum Spell {
     Version(u16, u16, u16, u32),
     /// 91:6 (12 bytes) and 91:13 (five words), as quoted lower-case hex with leading zeros.
     Hex([u8; 12], u8),
+    /// 91:14, `"H"` and the header byte in hex.
+    Kind(u8),
 }
 
 /// Sans-I/O MIIO device. The caller owns the clock and the UART.
@@ -1814,6 +1818,11 @@ fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), ()> {
             hex_fixed(writer, bytes.get(..usize::from(len)).unwrap_or_default())?;
             writer.byte(b'"')
         }
+        Spell::Kind(header) => {
+            writer.str("\"H")?;
+            hex_fixed(writer, &[header])?;
+            writer.byte(b'"')
+        }
         Spell::Cola(cola) => {
             writer.byte(b'"')?;
             let (first, second) = cola.split_at(16);
@@ -1899,6 +1908,7 @@ fn ext16_value(siid: u16, piid: u16, ext: &Ext16) -> Option<Spell> {
             }
             Spell::Hex(bytes, 10)
         }),
+        14 => ext.sensor_kind.map(Spell::Kind),
         30 => ext.curve.map(Spell::Csv),
         _ => None,
     }
@@ -1907,7 +1917,7 @@ fn ext16_value(siid: u16, piid: u16, ext: &Ext16) -> Option<Spell> {
 /// Whether a service 91 id is in `MIIO_EXTENSIONS.md` §3.
 #[must_use]
 pub const fn ext16_listed(piid: u16) -> bool {
-    matches!(piid, 1..=7 | 10..=13 | 20 | 21 | 30..=33)
+    matches!(piid, 1..=7 | 10..=14 | 20 | 21 | 30..=33)
 }
 
 /// Whether a service 91 id is written (91:20, 91:21 and 91:31–91:33).

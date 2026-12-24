@@ -25,8 +25,8 @@ product-inputs.workspace = true
 link-service = { workspace = true, features = ["product-io"] }
 miio-device = { workspace = true, features = ["product-io"] }
 
-[dev-dependencies]
 drv-pms.workspace = true
+slot-image = { workspace = true, optional = true }
 
 [lints]
 workspace = true
@@ -39,7 +39,7 @@ vb4 = ["sim", "purifier-ports/vb4", "cortex-m-rt?/set-sp"]
 # original loader.
 stock-loader = ["vb4", "purifier-ports/stock-loader"]
 za1 = ["sim", "purifier-ports/za1-dma"]
-sim = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-ports", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:panel-service", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors"]
+sim = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-ports", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:panel-service", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors", "dep:slot-image"]
 
 [build-dependencies]
 slot-image.workspace = true

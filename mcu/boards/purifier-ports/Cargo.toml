@@ -16,9 +16,10 @@ za1 = ["hal", "embassy-stm32/stm32f103re"]
 stock-loader = ["vb4"]
 # Requires DMA1 channel 5 completion interrupts from the emulator.
 za1-dma = ["za1"]
-hal = ["dep:embassy-stm32", "dep:embassy-embedded-hal", "dep:embassy-time", "dep:embedded-io", "dep:cortex-m", "dep:display-core"]
+hal = ["dep:embassy-stm32", "dep:embassy-embedded-hal", "dep:embassy-time", "dep:embedded-io", "dep:cortex-m", "dep:display-core", "dep:slot-image"]
 
 [dependencies]
+slot-image = { workspace = true, optional = true }
 purifier-core.workspace = true
 purifier-profiles.workspace = true
 display-core = { workspace = true, optional = true }

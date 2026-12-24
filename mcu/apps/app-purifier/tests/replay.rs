@@ -217,3 +217,69 @@ fn only_the_4_pro_takes_an_update_request_with_a_word() {
         );
     }
 }
+
+/// A property of service 91 as the host reads it.
+fn ext(a: &mut Appliance, now: u64, snap: Snapshot, piid: u16) -> String {
+    let mut out = [0; LINE_OUT];
+    for at in now..now + 400 {
+        let settings = a.ctl.settings();
+        let Some(line) = a.link.poll_tx(at, settings, snap, &mut out) else {
+            continue;
+        };
+        let line = String::from_utf8(line.to_vec()).unwrap();
+        if let Some(value) = line.strip_prefix(&format!("result 91 {piid} ")) {
+            return value.trim_end().to_owned();
+        }
+        let reply = if line.starts_with("get_down") {
+            format!("down get_properties 91 {piid}\r")
+        } else {
+            "ok\r".into()
+        };
+        a.receive(at, reply.as_bytes());
+    }
+    panic!("no answer for 91:{piid}");
+}
+
+#[test]
+fn every_board_tells_what_its_particle_sensor_sends() {
+    for model in [Meb1, Mb5, Vb4, Za1] {
+        let mut a = unit(model, Mode::Auto, 0, 1);
+        let snap = a.step(0, 0, 0).snapshot;
+        assert_eq!(ext(&mut a, 1000, snap, 14), "-4004");
+        frame(&mut a, 2000, 20, 8, 0);
+        let snap = a.step(2000, 0, 0).snapshot;
+        assert_eq!(ext(&mut a, 2000, snap, 14), "0 \"H44\"");
+        assert_eq!(ext(&mut a, 3000, snap, 10), "0 0");
+        assert_eq!(ext(&mut a, 4000, snap, 11), "0 80");
+        assert_eq!(ext(&mut a, 5000, snap, 12), "-4004");
+        assert_eq!(ext(&mut a, 6000, snap, 2), "0 101");
+        // Silent for good: the values go, the kind stays.
+        let mut snap = snap;
+        for s in 7..30 {
+            snap = a.step(s * 1000, 0, s as u32 * 200).snapshot;
+        }
+        assert_eq!(snap.pm25, None, "{model:?}");
+        assert_eq!(ext(&mut a, 31_000, snap, 10), "-4004");
+        assert_eq!(ext(&mut a, 32_000, snap, 14), "0 \"H44\"");
+    }
+}
+
+#[test]
+fn values_stay_while_the_sensor_sleeps() {
+    for model in [Mb5, Vb4] {
+        let mut a = unit(model, Mode::Auto, 0, 1);
+        a.ctl
+            .apply(purifier_core::Request::SetPower(false))
+            .unwrap();
+        frame(&mut a, 0, 20, 8, 0);
+        for s in 0..60 {
+            let d = a.step(s * 1000, 0, 0);
+            let p = d.snapshot.particles;
+            assert_eq!(
+                (d.snapshot.pm25, p.pm10, p.kind),
+                (Some(20), Some(80), Some(0x44))
+            );
+            assert_eq!(d.outputs.sensor, s < 5, "{model:?} at {s} s");
+        }
+    }
+}

@@ -67,29 +67,32 @@ pub enum Protocol {
 /// Frames in a row of another kind that count as another sensor.
 const CHANGE_FRAMES: u8 = 3;
 
-/// Streaming receiver. Only the optional identification routine needs a transmitter.
-pub struct Receiver {
-    parser: Parser,
-    protocol: Protocol,
+/// Which kind of sensor is plugged in.
+#[derive(Default)]
+pub struct Plugged {
     /// Kind of the sensor in use, `None` before the first frame.
     kind: Option<Kind>,
     /// Another kind and how many frames of it came in a row.
     other: Option<(Kind, u8)>,
 }
-impl Receiver {
-    /// Start a new sensor session.
+impl Plugged {
+    /// No frame yet.
     #[must_use]
-    pub const fn new(protocol: Protocol) -> Self {
+    pub const fn new() -> Self {
         Self {
-            parser: Parser::new(),
-            protocol,
             kind: None,
             other: None,
         }
     }
 
-    /// Whether this frame begins the session or, after a few of its kind, changes the sensor.
-    fn track(&mut self, kind: Kind) -> (bool, bool) {
+    /// The sensor in use.
+    #[must_use]
+    pub const fn kind(&self) -> Option<Kind> {
+        self.kind
+    }
+
+    /// Whether this frame is the first of all or, after a few of its kind, changes the sensor.
+    pub fn track(&mut self, kind: Kind) -> (bool, bool) {
         let Some(known) = self.kind else {
             self.kind = Some(kind);
             return (true, false);
@@ -109,6 +112,24 @@ impl Receiver {
         self.kind = Some(kind);
         self.other = None;
         (false, true)
+    }
+}
+
+/// Streaming receiver. Only the optional identification routine needs a transmitter.
+pub struct Receiver {
+    parser: Parser,
+    protocol: Protocol,
+    plugged: Plugged,
+}
+impl Receiver {
+    /// Start a new sensor session.
+    #[must_use]
+    pub const fn new(protocol: Protocol) -> Self {
+        Self {
+            parser: Parser::new(),
+            protocol,
+            plugged: Plugged::new(),
+        }
     }
 
     /// Consume one UART batch. At most one frame can complete in FRAME_LEN bytes.
@@ -132,7 +153,7 @@ impl Receiver {
                 if matches!(self.protocol, Protocol::H44) && raw.kind() != Kind::H44 {
                     continue;
                 }
-                let (first, changed) = self.track(raw.kind());
+                let (first, changed) = self.plugged.track(raw.kind());
                 let identify = (first || changed)
                     && matches!(self.protocol, Protocol::AutoWithCubic)
                     && raw.kind() == Kind::H43;
