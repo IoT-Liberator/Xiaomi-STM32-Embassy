@@ -30,6 +30,7 @@ Paths are relative to `mcu/`. In this table, `<target>` is
 | `cargo xtask build --release --board <board>` | `target/sim-<board>/<target>/release/app-purifier` |
 | `cargo xtask pack` | `target/pack/app-3h.slot.bin` |
 | `cargo xtask pack --board <board>` | `target/pack/<board>.sim.bin` |
+| `cargo xtask pack --board vb4 --unit` | `target/pack/vb4.unit.bin`, for a [real 4 Pro](UPDATE_ENTRY.md#4-pro) |
 
 Omitting the selector chooses `mb3`. The other targets always build for
 simulation. `check-board` checks [pin traits](../mcu/boards/pin-probe/)

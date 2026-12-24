@@ -10,7 +10,7 @@ mod size;
 mod startup;
 mod variants;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use board_3h::flash_map::{self, Region};
 use clap::{Parser, Subcommand};
 use std::{env, fs};
@@ -58,6 +58,10 @@ enum Task {
         /// Output slot or simulated transfer path.
         #[arg(long)]
         out: Option<std::path::PathBuf>,
+        /// With --board vb4: for a real unit. The image must be able to hand
+        /// over to the original loader, or nothing could replace it later.
+        #[arg(long)]
+        unit: bool,
     },
     /// Validate a local transfer or 3H slot image without installing it.
     Verify { image: std::path::PathBuf },
@@ -143,7 +147,8 @@ fn main() -> Result<()> {
                 println!("{:<24}          {:>8}", "total", report.total);
             }
         }
-        Task::Pack { elf, out } => {
+        Task::Pack { elf, out, unit } => {
+            ensure!(!unit, "--unit is for --board vb4");
             let app = match elf {
                 Some(path) => path,
                 None => cargo::build(fw, true, false, opts)?.0,

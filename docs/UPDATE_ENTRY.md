@@ -39,8 +39,10 @@ restore the original MCU firmware.
 ## 4 Pro
 
 The `stock-loader` feature of [app-purifier](../mcu/apps/app-purifier/Cargo.toml)
-adds the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs). It is
-off in every build that `cargo xtask` packs.
+adds the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs).
+`cargo xtask pack --board vb4 --unit` builds with it and refuses an ELF without.
+The packed file then contains the text `vb4 stock-loader`. Every other build
+leaves it off.
 
 On one 4 Pro with its original ESP32 firmware the loader took an image built
 with this feature, and later the original image from it, both over `miIO.ota`

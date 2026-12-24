@@ -42,6 +42,12 @@ use panel_service::art::SMARTMI as ART;
 static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
     *env!("PRODUCT").as_bytes().as_array().unwrap();
 
+/// Marks an image that can go back to the original loader, in the ELF and in
+/// the packed file.
+#[cfg(feature = "stock-loader")]
+#[unsafe(no_mangle)]
+static PURIFIER_HANDS_OVER: [u8; 16] = *b"vb4 stock-loader";
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     stop(note::PANIC)
