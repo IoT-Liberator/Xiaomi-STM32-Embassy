@@ -41,9 +41,9 @@ fn status() -> Status {
 fn encode(path: &Path, frames: &[u8]) -> io::Result<()> {
     let mut command = Command::new("magick");
     command.args(["-size", &format!("{WIDTH}x{HEIGHT}"), "-depth", "8"]);
-    command.args([
-        "-delay", "10", "gray:-", "-loop", "0", "-layers", "Optimize",
-    ]);
+    // The 16 grays of the panel are kept as they are: no dithering, one palette for all frames.
+    command.args(["-delay", "10", "gray:-", "+dither", "+remap", "-loop", "0"]);
+    command.args(["-layers", "OptimizeFrame"]);
     let mut child = command.arg(path).stdin(Stdio::piped()).spawn()?;
     child
         .stdin
@@ -52,6 +52,14 @@ fn encode(path: &Path, frames: &[u8]) -> io::Result<()> {
         .write_all(frames)?;
     if !child.wait()?.success() {
         return Err(io::Error::other("could not encode gallery image"));
+    }
+    // What a viewer shows must be what the firmware draws.
+    let decoded = Command::new("magick")
+        .arg(path)
+        .args(["-coalesce", "-depth", "8", "gray:-"])
+        .output()?;
+    if !decoded.status.success() || decoded.stdout != frames {
+        return Err(io::Error::other("the animation differs from the frames"));
     }
     Ok(())
 }
