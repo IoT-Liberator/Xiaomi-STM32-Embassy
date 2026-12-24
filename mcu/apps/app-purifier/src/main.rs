@@ -109,13 +109,18 @@ async fn gas_read(
     Some(result.tvoc)
 }
 
-async fn sample_keys(ports: &mut Ports) -> u8 {
+/// The keys that are down, or None when that is not known.
+async fn sample_keys(ports: &mut Ports, touch: &mut product_inputs::EliteTouch) -> Option<u8> {
     let mask = ports.buttons();
-    if MODEL != Model::Meb1 || mask & 1 == 0 {
-        return mask;
+    if MODEL != Model::Meb1 {
+        return Some(mask);
+    }
+    // The only input of this board is the controller's signal.
+    if !touch.due(mask & 1 != 0) {
+        return Some(0);
     }
     let mut raw = [0];
-    if ports
+    let status = ports
         .climate()
         .write_read(
             product_inputs::ELITE_TOUCH_ADDRESS,
@@ -123,12 +128,9 @@ async fn sample_keys(ports: &mut Ports) -> u8 {
             &mut raw,
         )
         .await
-        .is_ok()
-    {
-        (mask & !1) | product_inputs::elite_keys(raw[0])
-    } else {
-        mask & !1
-    }
+        .ok()
+        .map(|()| raw[0]);
+    touch.read(status)
 }
 
 #[embassy_executor::main]
@@ -148,6 +150,7 @@ async fn main(_spawner: Spawner) {
         ms(),
     );
     let mut keys = Controls::new(product(MODEL));
+    let mut touch = product_inputs::EliteTouch::new();
     let mut gestures = product_inputs::Gestures::new();
     let mut panel = ProductPanel::new(product(MODEL));
     ports.oled_reset(true);
@@ -193,7 +196,9 @@ async fn main(_spawner: Spawner) {
             }
         }
         if !app.link.update_hold() {
-            if let Some(effect) = keys.sample(now, sample_keys(&mut ports).await, &mut app.ctl) {
+            if let Some(mask) = sample_keys(&mut ports, &mut touch).await
+                && let Some(effect) = keys.sample(now, mask, &mut app.ctl)
+            {
                 panel.feedback(now, effect, &mut app.link);
             }
             if keys.take_plasma_toggle() {
