@@ -69,15 +69,24 @@ including on release. The following actions describe the emulator application.
 | Power | Toggle power | None | None |
 | Mode | Advance the mode | Toggle child lock at 7001 ms | Toggle child lock at 7000 ms |
 | Plasma, Elite only | Toggle the simulated setting | None | — |
-| Rear | Cycle brightness | Request pairing at 7001 ms | Request pairing at 7000 ms |
+| Rear | Cycle brightness | Pairing or network reset at 7001 ms | Pairing or network reset at 7000 ms |
 
 From 1 s on a hold shows its ring with the action inside. Releasing early removes
 it.
 
 Elite accepts taps lasting 21–499 ms. The 4 family requires at least 30 ms
 and checks holds first. A pairing hold switches pages if a code is already
-visible. Otherwise it asks the host to open commissioning. A failed request
-shows the controller-slot notice. There is no fallback to `restore` here.
+visible. Otherwise it asks a host with the extension to open commissioning. A
+failed request shows the controller-slot notice.
+
+An original host does not know that request. For it the same key sends `restore`,
+which makes it forget its network, and the ring says so. The host counts as an
+original one after answering for 30 s without a gap and without ever reading
+`91:1`. Our ESP32 firmware takes `restore` for a factory reset, so it never gets
+one from here: once `91:1` was read, this lasts until the controller starts again.
+After replacing our ESP32 firmware by the original one, unplug the unit once. The
+original controllers of 4 and 4 Pro send `restore` after about nine seconds.
+
 The plasma setting does not drive a physical output.
 
 ## Smartmi
