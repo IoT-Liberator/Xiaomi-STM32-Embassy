@@ -29,7 +29,7 @@ The gesture engine works during display recovery.
 | Back, release before 1 s | Cycle brightness |
 | Back, release from 3 s to under 6 s | Toggle key sounds |
 | Back, release from 6 s to under 10 s | Request a pairing code if service 91 is armed. Otherwise cycle brightness |
-| Both keys, release from 5 s to under 15 s | Clear child lock if set. Request commissioning if armed, otherwise send `restore` |
+| Both keys, release from 5 s to under 15 s | Clear child lock if set. Request commissioning if armed. An [original host](#two-keys) gets `restore`, one that is not known yet nothing |
 | Both keys, hold for 15 s | Restore default settings and request `restore` without waiting for release |
 | Door open, back held at least 5 s, then released | Offer filter reset |
 | Latched fault, door closed, touch held at least 3 s, then released | Offer fan restart |
@@ -68,7 +68,7 @@ including on release. The following actions describe the application of the othe
 |---|---|---|---|
 | Power | Toggle power | None | None |
 | Mode | Advance the mode | Toggle child lock at 7001 ms | Toggle child lock at 7000 ms |
-| Plasma, Elite only | Toggle the simulated setting | None | — |
+| Plasma, Elite only | Toggle the [plasma stage](MIIO_PARITY.md#ionizer-plasma-and-uv) | None | — |
 | Rear | Cycle brightness | Pairing or network reset at 7001 ms | Pairing or network reset at 7000 ms |
 
 From 1 s on a hold shows its ring with the action inside. Releasing early removes
@@ -88,7 +88,23 @@ After replacing our ESP32 firmware by the original one, unplug the unit once. Th
 same applies after a LAN client has read `91:1` through an original host. The
 original controllers of 4 and 4 Pro send `restore` after about nine seconds.
 
-The plasma setting does not drive a physical output.
+### Two keys
+
+Power and Mode on 4 and 4 Pro, Mode and Plasma on Elite and both keys on Smartmi
+have a hold of their own. What it does depends on the host:
+
+| Host | Held for the short time | Held for 15 s |
+|---|---|---|
+| Ours, `91:1` was read | Asks for commissioning, on release | Factory reset |
+| Original | Factory reset, without waiting for release | — |
+| Not known yet | Nothing | Factory reset |
+
+The short time is that of the original firmware: 6.6 s on 4 and 4 Pro, 9.9 s on
+Elite and 6.1 s on Smartmi. A factory reset restores the default settings and
+sends `restore`. The unit goes off, only the Elite goes on running. Counters,
+filter, country and display unit stay. The ring shows what comes, for a factory
+reset with the seconds left. The child lock blocks the two keys on Elite. On the
+others it does not, and it comes off.
 
 ## Smartmi
 
@@ -103,7 +119,7 @@ the link is outside update hold. The control handler also requires power on.
 | ID | Effect |
 |---|---|
 | 1 | Clear feedback and return to the main reading |
-| 2 | Show filter life if supplied. The simulator currently shows the unavailable notice |
+| 2 | Show filter life, or a notice without a readable tag |
 | 3 | Advance the mode |
 | 4 | Reverse the mode cycle |
 | 5 | Switch off after eight consecutive validated ID 5 observations |
@@ -111,10 +127,10 @@ the link is outside update hold. The control handler also requires power on.
 IDs 1–4 clear the repeat count. Disabling gestures clears it too. Incomplete
 frames do not generate observations.
 
-## Shared rules for the four simulated boards
+## Shared rules for Elite, 4, 4 Pro and Smartmi
 
 Child lock blocks all local actions except the mode-key lock toggle where
-available. A blocked action requests the profile's lock event and shows a
+available and the [two keys](#two-keys). A blocked action requests the profile's lock event and shows a
 notice with a padlock. On Elite, 4 and 4 Pro hold Mode as specified above to
 unlock. On Smartmi clear `7:1` from the host.
 

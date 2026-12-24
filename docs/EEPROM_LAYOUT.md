@@ -185,7 +185,10 @@ decimal.
 | 5 | `0x004C` | 4 | Power |
 | 7 | `0x0054` | 4 | Child lock |
 | 15 | `0x0074` | 4 | Favorite RPM |
-| 27 | `0x00A0` | 4 | Filter-use field, unused by simulator accounting |
+| 23 | `0x0098` | 4 | Country |
+| 27 | `0x00A0` | 4 | Filter use of the original firmware. This firmware keeps it on the tag |
+| 28 | `0x00A4` | 4 | Cleaned air in m³ |
+| 29, 30 | `0x00A8`, `0x00AC` | 4 each | Sum and number of the PM2.5 samples |
 | 34 | `0x00C0` | 4 | Brightness, 0 off through 2 bright |
 | 35 | `0x00C4` | 4 | Ionizer request |
 | 37 | `0x00E0` | 20 | Serial field, read-only |

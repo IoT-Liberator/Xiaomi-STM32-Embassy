@@ -347,7 +347,12 @@ impl Front {
 
     fn settle(&mut self, ctl: &mut Controller) {
         if let Some((siid, aiid)) = self.miio.action() {
-            let result = action_code(self.miio.profile(), ctl, (siid, aiid));
+            let profile = self.miio.profile();
+            let result = if matches!(profile.actions, [.., Some(reset)] if reset == (siid, aiid)) {
+                self.product.write(Extra::UsedHours, Scalar::Int(0))
+            } else {
+                action_code(profile, ctl, (siid, aiid))
+            };
             self.miio.settle_action(result);
             return;
         }
@@ -556,7 +561,7 @@ fn humidity_percent(rh_permille: Option<u16>) -> Option<u8> {
 /// Actions and properties have independent namespaces, even at the same address.
 fn action_code(profile: &Profile, ctl: &mut Controller, id: (u16, u16)) -> i32 {
     let settings = ctl.settings();
-    let [power, mode, level] = profile.actions;
+    let [power, mode, level, _] = profile.actions;
     let applied = if Some(id) == power {
         ctl.apply(Request::SetPower(!settings.power)).is_ok()
     } else if Some(id) == mode {

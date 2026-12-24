@@ -17,6 +17,6 @@ pub use mailbox::Mailbox;
 
 mod controls;
 mod product;
-pub use controls::{Controls, Effect, HeldKey, Hold};
+pub use controls::{Controls, Effect, HeldKey, Hold, Host};
 pub use product::{ProductPanel, status};
 pub use purifier_ui::{Status, art, screens::TempUnit};

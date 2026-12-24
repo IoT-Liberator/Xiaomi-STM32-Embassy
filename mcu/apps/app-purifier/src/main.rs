@@ -1,6 +1,5 @@
 //! Application of the four nominal-RPM boards. It writes no flash and has no way
-//! into a loader, except on the 4 Pro. No UV, plasma or ionizer output is linked
-//! here.
+//! into a loader, except on the 4 Pro.
 #![no_std]
 #![no_main]
 
@@ -15,7 +14,7 @@ use embassy_executor::Spawner;
 use embassy_time::{Instant, Timer};
 use embedded_hal_async::i2c::I2c;
 use link_service::{FwVersion, Identity, LINE_OUT};
-use panel_service::{Controls, ProductPanel};
+use panel_service::{Controls, Effect, Host, ProductPanel};
 use product_inputs::{Model, gas};
 use purifier_ports::Ports;
 
@@ -247,7 +246,18 @@ async fn main(_spawner: Spawner) {
             match sample_keys(&mut ports, &mut touch).await {
                 None => keys.unknown(now),
                 Some(mask) => {
+                    keys.set_host(if app.link.extended() {
+                        Host::Extended
+                    } else if app.link.plain_host(now) {
+                        Host::Original
+                    } else {
+                        Host::Unknown
+                    });
                     if let Some(effect) = keys.sample(now, mask, &mut app.ctl) {
+                        app.key_pressed();
+                        if effect == Effect::FactoryReset {
+                            app.factory_reset();
+                        }
                         panel.feedback(now, effect, &mut app.link);
                     }
                 }
@@ -260,19 +270,19 @@ async fn main(_spawner: Spawner) {
         note::step(note::CONTROL);
         let decision = app.step(now, ports.interlocks(), ports.pulses());
         ports.drive(decision.speed);
+        ports.sensor(decision.outputs.sensor);
+        #[cfg(feature = "meb1")]
+        ports.motor(decision.outputs.rail, decision.outputs.release);
         #[cfg(any(feature = "mb5", feature = "vb4"))]
-        ports.aux(
-            decision.outputs.sensor,
-            decision.outputs.rail,
-            decision.outputs.light,
-        );
+        ports.aux(decision.outputs.rail, decision.outputs.light);
         #[cfg(any(feature = "mb5", feature = "vb4"))]
         if let Some(bytes) = decision.outputs.ask {
             ports.pm_write(&bytes);
         }
-        #[cfg(feature = "vb4")]
+        #[cfg(not(feature = "za1"))]
+        ports.charge(decision.outputs.ionizer, decision.outputs.uv);
         if let Some(tone) = decision.outputs.tone {
-            ports.tone(tone);
+            ports.tone(tone.notes(app_purifier::voice(MODEL)));
         }
         #[cfg(feature = "vb4")]
         if app.link.handover_due(now) {
@@ -315,9 +325,8 @@ async fn main(_spawner: Spawner) {
                 status.temp = snap.temp.map(|v| status.temp_unit.from_tenths_c(v));
             }
             let _ = panel.tick(now, &status, &mut ports.oled).await;
-            #[cfg(feature = "vb4")]
             if panel.take_chirp() {
-                ports.tone(purifier_profiles::tone::Tone::Key);
+                ports.tone(purifier_profiles::tone::Tone::Key.notes(app_purifier::voice(MODEL)));
             }
             next_frame = ms().saturating_add(50);
         }

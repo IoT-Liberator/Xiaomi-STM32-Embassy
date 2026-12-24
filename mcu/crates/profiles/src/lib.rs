@@ -83,7 +83,8 @@ pub static ZA1: SpeedProfile = SpeedProfile {
     favorite_rpm: &[
         420, 640, 850, 960, 1030, 1250, 1360, 1410, 1510, 1560, 1660, 1700, 1850, 1980, 2150,
     ],
-    cadr: None,
+    // The original counts 25 m³/h at every speed.
+    cadr: Some(&[25; 15]),
     manual_rpm: None,
     sleep_rpm: 420,
     auto_rpm: [420, 640, 1250, 1410, 1700, 2150],

@@ -65,7 +65,7 @@ value. A write failure leaves the previously read value available. The 3H
 bench observed page 8 advance from 40 to 60 to 80 weighted seconds with
 a shortened interval and retain 80 after restart.
 
-## Simulator profiles
+## Start of the reader
 
 The [probe state machine](../mcu/apps/app-purifier/src/storage.rs) advances
 one step at a time alongside the motor and settings loop. A CLRC663 probe
@@ -78,17 +78,18 @@ No driver for this alternate layout is active.
 The application gives startup and selection separate 35 ms and 45 ms
 timeouts. After selection it disables the RF field and schedules another
 scan five seconds later. Identifying a reader alone never counts as finding
-a tag. Elite and Smartmi do nothing more with the result.
+a tag. The original firmware keeps the reader in reset between scans. This
+firmware leaves it running with the field off.
 
-### 4 and 4 Pro
+### Elite, 4, 4 Pro and Smartmi
 
 The tag counts when it takes the password and page 8 can be read. Without
-such a tag no mode runs faster than 600 RPM. The [tag rules](../mcu/apps/app-purifier/src/four.rs)
-are the same on both boards:
+such a tag no mode runs faster than 600 RPM on 4 and 4 Pro. The
+[tag rules](../mcu/apps/app-purifier/src/four.rs) are the same on the four boards:
 
 - It is read at the start and after a door or the lid closes. Ten failed
-  scans, 100 ms apart, make the filter count as missing: fault 4 on `2:2`
-  and no filter life. The search goes on every five seconds.
+  scans, 100 ms apart, make the filter count as missing: no filter life, and
+  on 4 and 4 Pro fault 4 on `2:2`. The search goes on every five seconds.
 - Page 8 holds the use in weighted seconds, as on 3H. What the tag says
   counts after a start or an open door. From then on the application counts.
 - Pages 4 to 7 are read once per tag, in an exchange of their own, so that the

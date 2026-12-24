@@ -31,13 +31,15 @@ fn elite_layout_flag_changes_air_band_then_demand() {
     frame(&mut a, 0, 20, 8, 0);
     let first = a.step(0, 0, 0);
     assert_eq!(first.snapshot.pm25, Some(20));
-    assert_eq!(first.speed.map(Rpm::get), Some(470));
+    // The motor has its supply first.
+    assert!(first.speed.is_none() && first.outputs.rail && first.outputs.release);
     assert_eq!(
         (a.link.product.coarse, a.link.product.band),
         (Some(8), Some(0))
     );
-    frame(&mut a, 1, 20, 8, 1);
-    assert_eq!(a.step(1, 0, 0).speed.map(Rpm::get), Some(470));
+    assert_eq!(a.step(300, 0, 0).speed.map(Rpm::get), Some(470));
+    frame(&mut a, 301, 20, 8, 1);
+    assert_eq!(a.step(301, 0, 0).speed.map(Rpm::get), Some(470));
     assert_eq!(
         (a.link.product.coarse, a.link.product.band),
         (Some(39), Some(4))
@@ -45,8 +47,8 @@ fn elite_layout_flag_changes_air_band_then_demand() {
     for i in 1..=5 {
         a.step(i * 1000, 0, i as u32 * 45);
     }
-    frame(&mut a, 5002, 20, 8, 1);
-    assert_eq!(a.step(5002, 0, 225).speed.map(Rpm::get), Some(1400));
+    frame(&mut a, 5302, 20, 8, 1);
+    assert_eq!(a.step(5302, 0, 225).speed.map(Rpm::get), Some(1400));
 }
 #[test]
 fn elite_all_25_motor_commands() {
@@ -64,7 +66,8 @@ fn elite_all_25_motor_commands() {
         if i < 6 {
             frame(&mut a, 0, [10, 21, 36, 56, 101, 151][i], 1, 0);
         }
-        let speed = a.step(0, 0, 0).speed.unwrap();
+        assert!(a.step(0, 0, 0).speed.is_none());
+        let speed = a.step(300, 0, 0).speed.unwrap();
         assert_eq!(speed.get(), want);
         let divider = motor(Meb1).codec.divider(speed).unwrap();
         let period = 4_000_000 / u32::from(want);

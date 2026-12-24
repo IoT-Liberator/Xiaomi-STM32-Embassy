@@ -4,24 +4,23 @@ The [3H application](../mcu/apps/app-3h/src/filter.rs) tracks weighted
 running time, reconciles it with the filter tag and reports remaining life.
 The [counter](../mcu/crates/purifier-core/src/filter.rs) and
 [accounting service](../mcu/crates/purifier-sensors/src/filter.rs) are reusable.
-3H keeps its account in the EEPROM and on the tag, 4 and 4 Pro on the tag
-alone. Elite and Smartmi have none.
+3H keeps its account in the EEPROM and on the tag, the other four on the tag
+alone.
 
 | Profile | Life / used hours on MIIO | Source |
 | --- | --- | --- |
 | 3H | `4:3` / `4:5` | Recognised EEPROM, with tag reconciliation |
-| 4 and 4 Pro | `4:1` / `4:3` | [Filter tag](DRIVER_RFID.md#4-and-4-pro), days left on `4:4` |
-| Elite | `4:1` / `4:3` | Unavailable in the simulator |
-| Smartmi | `4:3` / `4:5` | Unavailable in the simulator |
+| 4 and 4 Pro | `4:1` / `4:3` | [Filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi), days left on `4:4` |
+| Elite | `4:1` / `4:3` | Filter tag |
+| Smartmi | `4:3` / `4:5` | Filter tag |
 
-An unavailable value returns `-4004` on GET and is omitted from reports.
-The [reader presence check](DRIVER_RFID.md#simulator-profiles) on Elite and
-Smartmi cannot determine the age or remaining life of a filter.
+An unavailable value returns `-4004` on GET and is omitted from reports. An
+Elite with the [other reader](DRIVER_RFID.md#start-of-the-reader) has none.
 
-## 4 and 4 Pro
+## Elite, 4, 4 Pro and Smartmi
 
-A filter lasts 7000 hours at the lowest wear. Each second switched on
-counts, whether the fan turns or not:
+A filter lasts 8200 hours on Elite, 7000 on 4 and 4 Pro and 3500 on Smartmi, at
+the lowest wear. Each second switched on counts, whether the fan turns or not:
 
 | Air-quality band | Weighted seconds per second |
 | --- | ---: |
@@ -31,14 +30,16 @@ counts, whether the fan turns or not:
 
 ```text
 used_hours = weighted_seconds / 3600
-remaining_percent = 100 - used_hours * 100 / 7000
-days_left = (7000 - used_hours) / 24
+remaining_percent = 100 - used_hours * 100 / life
+remaining_percent = (life - used_hours) * 100 / life    on Smartmi
+days_left = (life - used_hours) / 24
 ```
 
 All divisions round down and results below zero count as zero. Without a
 readable tag `4:1`, `4:3` and `4:4` answer `-4004`. The first time the life
-reaches zero sends event `9:5`. Resetting the use from the host (action `4:1`)
-and setting it (`10:1`) are not supported.
+reaches zero sends event `9:5`, on Smartmi `9:1`. The host sets the use on
+`10:1`, on Smartmi on `9:2`. On 4 and 4 Pro action `4:1` sets it to zero. The tag
+gets the new value with the next scan, which follows at once.
 
 ## 3H wear calculation
 

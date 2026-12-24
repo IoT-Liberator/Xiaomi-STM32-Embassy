@@ -83,6 +83,20 @@ const FOUR_QUIET: Bindings = &[
     ((9, 10), Aux(Extra::Country)),
     ((11, 3), Aux(Extra::PmBand)),
     ((11, 4), Aux(Extra::AirHold)),
+    ((10, 1), Aux(Extra::UsedHours)),
+    ((11, 1), Aux(Extra::Volume)),
+    ((11, 2), Aux(Extra::MeanPm25)),
+];
+/// Elite: areas for its fifteen favorite levels.
+const ELITE_AREAS: &str =
+    "7~13,11~19,14~24,16~28,19~33,22~38,25~43,27~47,30~52,33~58,35~61,37~63,38~65,40~69,42~72";
+const ELITE_QUIET: Bindings = &[
+    ((9, 8), Aux(Extra::ResetCause)),
+    ((9, 12), Aux(Extra::Text(ELITE_AREAS))),
+    ((10, 1), Aux(Extra::SetUsedHours)),
+    ((11, 4), Aux(Extra::AirHold)),
+    ((12, 1), Aux(Extra::TagUidText)),
+    ((12, 3), Aux(Extra::TagProduct)),
 ];
 const PRO_QUIET: Bindings = &[
     FOUR_QUIET[0],
@@ -92,6 +106,9 @@ const PRO_QUIET: Bindings = &[
     FOUR_QUIET[5],
     FOUR_QUIET[6],
     FOUR_QUIET[7],
+    FOUR_QUIET[8],
+    FOUR_QUIET[9],
+    FOUR_QUIET[10],
     ((9, 12), Aux(Extra::Areas)),
 ];
 
@@ -113,13 +130,21 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
         locked: (9, 2),
         spent: (9, 5),
         stalled: Some((9, 1)),
-        actions: [Some((2, 1)), Some((9, 1)), Some((9, 2))],
+        actions: [
+            Some((2, 1)),
+            Some((9, 1)),
+            Some((9, 2)),
+            if elite { None } else { Some((4, 1)) },
+        ],
         update_words: false,
     }
 }
 /// Xiaomi Elite.
 pub static MEB1: Product = Product {
-    wire: modern("zhimi.airp.meb1", 7979, ELITE, true),
+    wire: Profile {
+        quiet: ELITE_QUIET,
+        ..modern("zhimi.airp.meb1", 7979, ELITE, true)
+    },
     speeds: &super::MEB1,
 };
 /// Xiaomi 4.
@@ -167,7 +192,22 @@ pub static ZA1: Product = Product {
             ],
             &[],
         ),
-        quiet: &[((10, 10), Favorite)],
+        quiet: &[
+            ((10, 10), Favorite),
+            ((9, 1), Aux(Extra::FilterHoursMax(3500))),
+            ((9, 2), Aux(Extra::UsedHours)),
+            ((12, 1), Aux(Extra::RunningSeconds)),
+            ((13, 1), Aux(Extra::Volume)),
+            ((13, 2), Aux(Extra::MeanPm25)),
+            ((13, 4), Aux(Extra::Text("20,35,40,55,150"))),
+            ((13, 8), Aux(Extra::PmBand)),
+            ((14, 1), Aux(Extra::TagUid)),
+            ((14, 2), Aux(Extra::TagPageBack(0))),
+            ((14, 3), Aux(Extra::TagPageBack(1))),
+            ((14, 4), Aux(Extra::TagPageBack(2))),
+            ((14, 5), Aux(Extra::TagPageBack(3))),
+            ((15, 6), Aux(Extra::ResetCause)),
+        ],
         rpm_limit: 3000,
         inverted_brightness: true,
         pm_limit: 600,
@@ -177,7 +217,7 @@ pub static ZA1: Product = Product {
         spent: (9, 1),
         locked: (8, 1),
         stalled: None,
-        actions: [None; 3],
+        actions: [None; 4],
         update_words: false,
     },
     speeds: &super::ZA1,

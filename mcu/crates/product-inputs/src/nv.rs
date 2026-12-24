@@ -179,11 +179,14 @@ impl Codec for Layout {
                     15 => ("favorite_rpm", 4, true),
                     23 => ("country", 4, true),
                     27 => ("filter_use", 4, true),
+                    28 => ("cleaned_air", 4, true),
+                    29 => ("pm25_sum", 4, true),
+                    30 => ("pm25_samples", 4, true),
                     34 => ("brightness", 4, true),
                     35 => ("anion", 4, true),
                     37 => ("serial", 20, false),
                     40 => ("temperature_unit", 4, true),
-                    4 | 6 | 9..=14 | 28..=30 | 32 | 33 | 36 | 38 | 39 | 41 => ("setting", 4, false),
+                    4 | 6 | 9..=14 | 32 | 33 | 36 | 38 | 39 | 41 => ("setting", 4, false),
                     _ => return None,
                 };
                 (name, address, width, writable)
@@ -191,6 +194,10 @@ impl Codec for Layout {
             Model::Za1 => match slot {
                 0 => ("mode", 0x40, 1, true),
                 3 => ("favorite_index", 0x44, 1, true),
+                5 => ("use_time", 0x48, 4, true),
+                6 => ("cleaned_air", 0x248, 4, true),
+                7 => ("pm25_sum", 0x24c, 4, true),
+                8 => ("pm25_samples", 0x250, 4, true),
                 GESTURE_ENABLE => ("gestures", 0x45, 1, true),
                 0x1c => ("brightness", 0x2a4, 1, true),
                 0x1d => ("beep", 0x46, 1, true),

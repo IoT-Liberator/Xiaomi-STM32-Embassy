@@ -148,6 +148,10 @@ impl ProductPanel {
                     ui.show(Overlay::Note(Note::NoControllerSlot), now_ms);
                 }
             }
+            Effect::FactoryReset => {
+                link.request_restore();
+                ui.show(Overlay::Note(Note::Resetting), now_ms);
+            }
             Effect::NextBrightness
             | Effect::NextMode
             | Effect::FilterLife
@@ -165,18 +169,23 @@ impl ProductPanel {
         let ui = &mut self.screen.ui;
         match hold {
             Some(hold) if !link.update_hold() && !ui.qr_shown(now_ms) => {
+                let mut countdown = None;
                 let action = match hold.action {
                     HeldKey::Lock(on) => HoldAction::Lock(on),
-                    HeldKey::Pairing if link.plain_host(now_ms) => {
-                        HoldAction::NetworkReset { unlock: false }
+                    HeldKey::Pairing { unlock } if link.plain_host(now_ms) => {
+                        HoldAction::NetworkReset { unlock }
                     }
-                    HeldKey::Pairing => HoldAction::Pairing { unlock: false },
+                    HeldKey::Pairing { unlock } => HoldAction::Pairing { unlock },
+                    HeldKey::FactoryReset { seconds } => {
+                        countdown = Some(seconds);
+                        HoldAction::FactoryReset
+                    }
                 };
                 let steps = steps_for(hold.elapsed_ms, hold.total_ms);
                 let overlay = Overlay::Hold {
                     action,
                     steps,
-                    countdown: None,
+                    countdown,
                 };
                 ui.input(now_ms);
                 ui.show(overlay, now_ms);

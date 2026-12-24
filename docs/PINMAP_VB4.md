@@ -57,7 +57,7 @@ the pad driver, independently of the bus bit rate.
 | PC10 | Out | AF PP | `UART4_TX` | MIIO to Wi-Fi module, 115200 baud | `0x0801A48C` |
 | PC11 | In | Floating | `UART4_RX` | MIIO from Wi-Fi module | `0x0801A49A` |
 | PC12 | Out | AF PP | `UART5_TX` | Diagnostic TX, reserved | `0x0801A432` |
-| PC13 | Out | GPIO PP | `GPIO` | Ionization in stock, held low in simulation | `0x08019FBC` |
+| PC13 | Out | GPIO PP | `GPIO` | [Ionizer](MIIO_PARITY.md#ionizer-plasma-and-uv), high = on | `0x08019FBC` |
 | PD2 | In | Floating | `UART5_RX` | Diagnostic RX, reserved | `0x0801A43E` |
 
 ## Clocks, motor and contacts
@@ -101,7 +101,7 @@ Embassy tick. Peripheral divisors use the final clock rates.
   channel colors remain uncertain.
 - The [key handler](PANEL_INPUT.md) maps PB7, PB6 and PB0 to IDs 0, 1
   and 2. Rust latches the falling edge of PB7 and polls the others.
-  PC13 is an ionization control in stock. Rust keeps it low.
+  PC13 is the ionizer.
 
 ## Verification
 

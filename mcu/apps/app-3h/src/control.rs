@@ -356,7 +356,12 @@ fn apply_panel(
             if unlock {
                 apply_requests(ctl, [Request::SetChildLock(false)].into_iter());
             }
-            link.request_restore();
+            // Our ESP32 takes it for a factory reset, and it may not have asked for 91:1 yet.
+            if link.plain_host(embassy_time::Instant::now().as_millis()) {
+                link.request_restore();
+            } else {
+                defmt::warn!("panel: network reset not sent (host not known yet)");
+            }
         }
         Effect::FactoryReset => {
             let d = board_3h::boot_settings();

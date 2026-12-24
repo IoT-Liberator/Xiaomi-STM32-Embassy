@@ -39,7 +39,7 @@ Properties and events have separate namespaces.
 | `91:31` set curve | W | Yes | Yes | Yes | Yes | Yes | Replace one Auto or Sleep curve in RAM |
 | `91:32` conditional mode | W | Yes | Yes | Yes | Yes | Yes | Match generation, curve revision and starting state |
 | `91:33` conditional settings | W | Yes | Yes | Yes | Yes | No Manual | [Generation required](#5-curves-and-conditional-settings) |
-| `event_occured 91 1` | Event | Both keys or back | Rear hold | Rear hold | Rear hold | — | Ask the armed host to open commissioning |
+| `event_occured 91 1` | Event | Both keys or back | Two keys or rear | Two keys or rear | Two keys or rear | Two keys | Ask the armed host to open commissioning |
 | Wider PM2.5 after probe | R N | `3:6` to 1000 | — | — | — | — | Only 3H changes its existing wire limit |
 | `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |
 
@@ -227,7 +227,7 @@ feedback screens, including when power or brightness is off. Update, fault, door
 pairing pages retain their own brightness. Fan demand and mode stay unchanged.
 
 3H requests one [chirp](DRIVER_BUZZER.md) at the start even with key sounds
-disabled, except during MCU update hold. The 4 Pro plays its key [tone](DRIVER_BUZZER.md#4-pro) in the same way. The other three do not drive their buzzer yet. The host tracks remaining time locally. GET returns `-4004`.
+disabled, except during MCU update hold. The other models play their key [tone](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi) in the same way. The host tracks remaining time locally. GET returns `-4004`.
 
 ## 5. Curves and conditional settings
 

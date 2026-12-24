@@ -40,7 +40,7 @@ from unicorn.arm_const import (
 F4_PINS = {
     ("in", 1, 0, 0): "PA5",
     ("in", 0, 0, 0): "PA10 PB4",
-    ("out", 0, 0, 0): "PA0 PA1 PB1 PB14 PC0 PC6 PC10 PC12 PC13 PD2",
+    ("out", 0, 0, 0): "PA0 PA1 PB1 PB3 PB14 PC0 PC6 PC10 PC11 PC12 PC13 PD2",
     ("out", 1, 0, 0): "PB12 PC14",
     (1, 0, 0, 0): "PA9 PA15 PB10",
     (2, 0, 0, 0): "PB5",
@@ -113,7 +113,7 @@ class Product:
 
 PRODUCTS = {
     "meb1": Product(
-        34,
+        36,
         0x100A,
         0x35C,
         {0x40011000: 625, U2: 3750},
@@ -334,10 +334,6 @@ class Probe:
         # Verify each selected EXTI line is unmasked.
         mask = sum(1 << n for n in self.product.exti if n is not None)
         assert self.rd(self.exti) & mask == mask
-        if self.f4:
-            # PB3 and PC11 are excluded and must not be assigned as outputs.
-            assert self.rd(self.gpio + 0x400) >> 6 & 3 != 1
-            assert self.rd(self.gpio + 0x800) >> 22 & 3 != 1
 
     def vector(self, irq, symbol):
         handler = self.symbols[symbol]

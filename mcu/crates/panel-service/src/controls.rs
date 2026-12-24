@@ -17,6 +17,8 @@ pub enum Effect {
     ChildLock(bool),
     /// Ask the companion for a commissioning window, or an original one to forget its network.
     Pairing,
+    /// Restore the default settings and have the companion reset itself.
+    FactoryReset,
     /// Show the latest filter estimate.
     FilterLife,
     /// Return to the live reading.
@@ -31,7 +33,27 @@ pub enum HeldKey {
     /// Child lock on or off.
     Lock(bool),
     /// Open a commissioning window.
-    Pairing,
+    Pairing {
+        /// The child lock is on and comes off too.
+        unlock: bool,
+    },
+    /// Default settings, and the companion resets itself.
+    FactoryReset {
+        /// Seconds until then.
+        seconds: u8,
+    },
+}
+
+/// What is known of the companion. It decides what holding two keys does.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Host {
+    /// Not known, or not known yet.
+    #[default]
+    Unknown,
+    /// It knows service 91.
+    Extended,
+    /// An original one.
+    Original,
 }
 
 /// A key on its way to a hold.
@@ -57,7 +79,8 @@ enum State {
 }
 
 /// A normalized board key mask and an independent serial gesture decoder.
-/// Multiple simultaneous keys never turn into independent taps.
+/// Multiple simultaneous keys never turn into independent taps. One pair of them
+/// has a hold of its own.
 pub struct Controls {
     model: Model,
     state: State,
@@ -65,7 +88,11 @@ pub struct Controls {
     unread: Option<u64>,
     serial: SerialGestures,
     plasma_toggle: bool,
+    host: Host,
 }
+
+/// Holding two keys this long is a factory reset, whatever the companion is.
+const FACTORY_MS: u64 = 15_000;
 
 impl Controls {
     /// Select input roles for the same product as the display and link.
@@ -76,6 +103,22 @@ impl Controls {
             unread: None,
             serial: SerialGestures::default(),
             plasma_toggle: false,
+            host: Host::Unknown,
+        }
+    }
+
+    /// Say what the companion is, before each sample.
+    pub fn set_host(&mut self, host: Host) {
+        self.host = host;
+    }
+
+    /// The two keys that belong together, and how long the original firmware wants
+    /// them held.
+    const fn pair(&self) -> (u8, u64) {
+        match self.model {
+            Model::Elite => (0b110, 9900),
+            Model::Fourth => (0b011, 6600),
+            Model::Smartmi => (0b011, 6100),
         }
     }
 
@@ -112,23 +155,44 @@ impl Controls {
             let elapsed = now_ms.saturating_sub(at);
             return if let Some(hold) = self.hold(mask, elapsed) {
                 self.dispatch(hold, ctl)
+            } else if mask == self.pair().0 {
+                let action = self.let_go(elapsed)?;
+                self.dispatch(action, ctl)
             } else {
                 let action = self.tap(mask, elapsed, ctl)?;
                 self.dispatch(action, ctl)
             };
         }
+        let pair = self.pair().0;
         match self.state {
             State::WaitForRelease => {}
-            State::Idle if mask.is_power_of_two() => self.state = State::Down { mask, at: now_ms },
+            State::Idle if mask.is_power_of_two() || mask == pair => {
+                self.state = State::Down { mask, at: now_ms };
+            }
             State::Down { mask: key, at } if mask == key => {
                 if let Some(action) = self.hold(key, now_ms.saturating_sub(at)) {
                     self.state = State::WaitForRelease;
                     return self.dispatch(action, ctl);
                 }
             }
+            // The second key of the pair: its time starts now.
+            State::Down { mask: key, .. } if mask == pair && key & pair == key => {
+                self.state = State::Down { mask, at: now_ms };
+            }
+            // The first of the two goes up.
+            State::Down { mask: key, at } if key == pair && mask & pair == mask => {
+                self.state = State::WaitForRelease;
+                let action = self.let_go(now_ms.saturating_sub(at))?;
+                return self.dispatch(action, ctl);
+            }
             _ => self.state = State::WaitForRelease,
         }
         None
+    }
+
+    /// The pair is released early. That is the way to a commissioning window.
+    fn let_go(&self, elapsed: u64) -> Option<Action> {
+        (self.host == Host::Extended && elapsed >= self.pair().1).then_some(Action::UnlockAndPair)
     }
 
     /// The hold under way, from one second on. None for a key without one, and for one the child
@@ -139,9 +203,38 @@ impl Controls {
             return None;
         };
         let elapsed = now_ms.saturating_sub(at);
+        let (pair, short) = self.pair();
+        if mask == pair {
+            if elapsed < RING_MS || self.model == Model::Elite && settings.child_lock {
+                return None;
+            }
+            let (from, to) = match self.host {
+                Host::Extended if elapsed < short => (0, short),
+                Host::Extended => (short, FACTORY_MS),
+                Host::Original => (0, short),
+                Host::Unknown => (0, FACTORY_MS),
+            };
+            let left = to.saturating_sub(elapsed).div_ceil(1000);
+            let action = if self.host == Host::Extended && elapsed < short {
+                HeldKey::Pairing {
+                    unlock: settings.child_lock,
+                }
+            } else {
+                HeldKey::FactoryReset {
+                    seconds: u8::try_from(left).unwrap_or(u8::MAX),
+                }
+            };
+            return Some(Hold {
+                action,
+                elapsed_ms: u32::try_from(elapsed.saturating_sub(from)).unwrap_or(u32::MAX),
+                total_ms: u32::try_from(to.saturating_sub(from)).unwrap_or(u32::MAX),
+            });
+        }
         let action = match (self.model, mask) {
             (Model::Elite | Model::Fourth, 2) => HeldKey::Lock(!settings.child_lock),
-            (Model::Elite, 8) | (Model::Fourth, 4) if !settings.child_lock => HeldKey::Pairing,
+            (Model::Elite, 8) | (Model::Fourth, 4) if !settings.child_lock => {
+                HeldKey::Pairing { unlock: false }
+            }
             _ => return None,
         };
         (elapsed >= RING_MS).then_some(Hold {
@@ -174,6 +267,15 @@ impl Controls {
     }
 
     fn hold(&self, key: u8, elapsed: u64) -> Option<Action> {
+        let (pair, short) = self.pair();
+        if key == pair {
+            let after = if self.host == Host::Original {
+                short
+            } else {
+                FACTORY_MS
+            };
+            return (elapsed >= after).then_some(Action::FactoryReset);
+        }
         match (self.model, key, elapsed) {
             (Model::Smartmi, 1, 2000..) => Some(Action::Power(false)),
             (Model::Elite, 2, 7001..) | (Model::Fourth, 2, 7000..) => Some(Action::Lock),
@@ -208,7 +310,13 @@ impl Controls {
 
     fn dispatch(&mut self, action: Action, ctl: &mut Controller) -> Option<Effect> {
         let settings = ctl.settings();
-        if settings.child_lock && !matches!(action, Action::Lock) {
+        // Two keys work with the lock on, as in the original firmware of each model.
+        let free = match action {
+            Action::Lock => true,
+            Action::UnlockAndPair | Action::FactoryReset => self.model != Model::Elite,
+            _ => false,
+        };
+        if settings.child_lock && !free {
             return Some(Effect::LockedTouch);
         }
         match action {
@@ -222,6 +330,11 @@ impl Controls {
                 Some(Effect::ChildLock(!settings.child_lock))
             }
             Action::Pairing => Some(Effect::Pairing),
+            Action::UnlockAndPair => {
+                ctl.apply(Request::SetChildLock(false)).ok()?;
+                Some(Effect::Pairing)
+            }
+            Action::FactoryReset => Some(Effect::FactoryReset),
             _ if !settings.power => None,
             Action::Advance => {
                 for request in panel::next_mode_for(ctl).requests() {
@@ -262,6 +375,8 @@ enum Action {
     Reverse,
     Lock,
     Pairing,
+    UnlockAndPair,
+    FactoryReset,
     Brightness,
     Plasma,
     Main,

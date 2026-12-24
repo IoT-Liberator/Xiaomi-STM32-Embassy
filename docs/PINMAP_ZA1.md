@@ -34,7 +34,7 @@ the pad driver, independently of the bus bit rate.
 | PA7 | Out | AF PP | `TIM3_CH2` | Indicator, reserved | `0x08010BE2` |
 | PA9 | Out | AF PP, 50 MHz | `USART1_TX` | Gesture module TX, 9600 baud | `0x08011114` |
 | PA10 | In | Floating | `USART1_RX` | Gesture packets | `0x08011122` |
-| PA15 | Out | GPIO PP | `GPIO` | Particle sensor control, held low in simulation | `0x08010C10` |
+| PA15 | Out | GPIO PP | `GPIO` | Particle sensor control, high while the unit is on and 2 s longer, and for 2 s after the start | `0x08010C10` |
 | PB0 | Out | AF PP | `TIM3_CH3` | Indicator, reserved | `0x08010BD4` |
 | PB1 | Out | AF PP | `TIM3_CH4` | Indicator, reserved | `0x08010BC6` |
 | PB4 | In | Floating | `EXTI4` | Filter door, high = open | `0x08010D4C` |
@@ -50,7 +50,7 @@ the pad driver, independently of the bus bit rate.
 | PC2 | Out | GPIO PP | `GPIO` | Held high, load unknown | `0x08010CC6` |
 | PC6 | Out | GPIO PP | `GPIO` | OLED reset, active low | `0x08010C6A` |
 | PC7 | In | Floating | `EXTI7` | Power/mode key, active high | `0x08010D1C` |
-| PC8 | Out | AF PP | `TIM8_CH3` | Buzzer, reserved | `0x08010CB8` |
+| PC8 | Out | AF PP | `TIM8_CH3` | [Buzzer](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi) | `0x08010CB8` |
 | PC10 | Out | AF PP, 50 MHz | `UART4_TX` | Particle sensor TX, 9600 baud | `0x080111D4` |
 | PC11 | In | Floating | `UART4_RX` | Particle sensor frames | `0x080111E2` |
 | PC12 | Out | GPIO PP | `GPIO` | Held high, load unknown | `0x08010C20` |

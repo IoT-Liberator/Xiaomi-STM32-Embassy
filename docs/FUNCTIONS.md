@@ -10,7 +10,9 @@ model does without one.
 | Settings: power, mode, favorite, lock, sound, brightness | yes | yes | yes | yes | yes |
 | PM2.5, temperature, humidity | yes | yes | yes | yes | yes |
 | Motor speed | yes | yes | yes | yes | yes |
-| Filter life and hours | yes | F | yes | yes | F |
+| Filter life and hours | yes | yes | yes | yes | yes |
+| Used filter hours, set and reset by the host | yes | yes | yes | yes | yes |
+| Cleaned air and mean PM2.5 | yes | T | yes | yes | yes |
 | Model line on request, in every state | yes | yes | yes | yes | yes |
 | `91:2` capabilities | yes | yes | yes | yes | yes |
 | `91:3` sensor fault, raised and cleared | yes | yes | yes | yes | yes |
@@ -27,19 +29,25 @@ model does without one.
 | `91:20` pairing code on the display | yes | yes | yes | yes | yes |
 | `91:20` time left of a pairing window | yes | yes | yes | yes | yes |
 | `91:21` identify on the display | yes | yes | yes | yes | yes |
-| `91:21` identify with a sound | yes | B | B | yes | B |
+| `91:21` identify with a sound | yes | yes | yes | yes | yes |
 | `91:30` curve state | yes | yes | yes | yes | yes |
 | Auto and Sleep as the original until a curve is written | yes | yes | yes | yes | yes |
 | `91:31` curve with its gamma | yes | yes | yes | yes | yes |
 | Coarse particles hold the curve up | N | yes | N | yes | N |
 | `91:33` settings on a condition | yes | yes | yes | yes | yes |
+| Ionizer, on Elite its plasma stage | I | yes | yes | yes | I |
+| UV lamp | U | yes | U | U | U |
+| Sound for a key | yes | yes | yes | yes | yes |
+| A change at a key reported to the host | yes | yes | yes | yes | yes |
+| Two keys held: pairing with our companion, factory reset at 15 s | yes | yes | yes | yes | yes |
 | Hand-over to the loader for an update | yes | L | L | yes | L |
 | Start again after a hang | R | R | R | yes | R |
 
-- **B** The buzzer of this model is not driven yet.
-- **F** The filter use is not read from the tag of this model yet.
+- **I** This model has no ionizer.
 - **L** What the original loader of this model expects is not established. It has
   no image for a unit.
 - **N** The original of this model does not look at coarse particles.
 - **R** No watchdog runs yet, and nothing keeps a note over the reset.
 - **S** The sensor of this model sends neither. It takes H44 frames only.
+- **T** The original of this model does not count them.
+- **U** This model has no UV lamp.

@@ -87,6 +87,24 @@ pub enum Extra {
     AirHold,
     /// Room areas in square metres for each favorite level.
     Areas,
+    /// Cleaned air, m³.
+    Volume,
+    /// Seconds switched on.
+    RunningSeconds,
+    /// Mean PM2.5 of the samples taken every five minutes.
+    MeanPm25,
+    /// Used filter hours, read and set.
+    UsedHours,
+    /// The same, only set.
+    SetUsedHours,
+    /// Hours a filter lasts.
+    FilterHoursMax(u16),
+    /// Filter tag UID in its own order, two capital digits per byte.
+    TagUidText,
+    /// Page 4 + n of the tag, last byte first.
+    TagPageBack(u8),
+    /// A list that is the same on every unit.
+    Text(&'static str),
 }
 
 /// What the filter's tag says about itself.
@@ -105,8 +123,7 @@ impl Tag {
     }
 }
 
-/// Only the application owns device I/O. Auxiliary requests are simulation
-/// state and never touch electrical outputs.
+/// Only the application owns device I/O. These are readings and requests.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct ProductData {
@@ -122,11 +139,11 @@ pub struct ProductData {
     pub gestures: bool,
     /// Display Fahrenheit when set.
     pub fahrenheit: bool,
-    /// Simulated plasma request.
+    /// Plasma of the Elite may run.
     pub plasma: bool,
-    /// Simulated UV request.
+    /// UV of the Elite may run.
     pub uv: bool,
-    /// Simulated ionizer request.
+    /// The ionizer of 4 and 4 Pro may run.
     pub ionizer: bool,
     /// Days left at the lowest wear.
     pub filter_days: Option<u16>,
@@ -148,6 +165,12 @@ pub struct ProductData {
     pub filter_missing: bool,
     /// An open contact refuses to switch on.
     pub power_refused: bool,
+    /// Used filter hours the host asks for.
+    pub filter_set: Option<u16>,
+    /// Cleaned air in m³ and the mean PM2.5 of the samples.
+    pub cleaned: Option<(u32, u32)>,
+    /// Seconds switched on.
+    pub running_s: Option<u32>,
 }
 
 /// 4 Pro: areas of the filters, and of the one with product number 50.
@@ -182,9 +205,23 @@ impl ProductData {
                 | Extra::TagProduct
                 | Extra::ResetCause
                 | Extra::PmBand
+                | Extra::Volume
+                | Extra::MeanPm25
+                | Extra::RunningSeconds
+                | Extra::TagUidText
+                | Extra::TagPageBack(_)
+                | Extra::FilterHoursMax(_)
+                | Extra::Text(_)
                 | Extra::Areas,
                 _,
             ) => return code::UNKNOWN,
+            (Extra::UsedHours | Extra::SetUsedHours, Scalar::Int(n @ 0..=10_000)) => {
+                // Without a tag there is nothing to keep it on.
+                if self.tag.is_none() {
+                    return code::FAILED;
+                }
+                self.filter_set = u16::try_from(n).ok();
+            }
             (Extra::Country, Scalar::Int(n)) => self.country = Some(n),
             (Extra::AirHold, Scalar::Int(n @ 0..)) => self.air_hold = n,
             (Extra::Gestures, Scalar::Bool(b)) => self.gestures = b,
@@ -225,6 +262,18 @@ impl ProductData {
             Extra::Country => Some(Spell::Int(self.country.unwrap_or(-1))),
             Extra::PmBand => self.pm_band.map(|band| Spell::Num(band.into())),
             Extra::AirHold => Some(Spell::Int(self.air_hold)),
+            Extra::Volume => self.cleaned.map(|c| Spell::Int(c.0.cast_signed())),
+            Extra::RunningSeconds => self.running_s.map(|s| Spell::Int(s.cast_signed())),
+            Extra::MeanPm25 => self.cleaned.map(|c| Spell::Int(c.1.cast_signed())),
+            Extra::UsedHours => v.filter_hours.map(Spell::Num),
+            Extra::SetUsedHours => None,
+            Extra::FilterHoursMax(hours) => Some(Spell::Num(hours)),
+            Extra::TagUidText => self.tag.map(|tag| Spell::UidText(tag.uid)),
+            Extra::TagPageBack(index) => self.tag?.page(index).map(|[a, b, c, d]| {
+                // Last byte first.
+                Spell::Page([d, c, b, a])
+            }),
+            Extra::Text(text) => Some(Spell::Word(text)),
             Extra::Areas => Some(Spell::Word(
                 match self.tag.and_then(|tag| tag.page(1)).map(decimal) {
                     Some(50) => AREAS_50,
@@ -238,7 +287,8 @@ impl ProductData {
     const fn blank(field: Extra) -> Option<Spell> {
         match field {
             Extra::TagUid => Some(Spell::Uid([0; 7])),
-            Extra::TagPage(_) => Some(Spell::Page([0; 4])),
+            Extra::TagUidText => Some(Spell::UidText([0; 7])),
+            Extra::TagPage(_) | Extra::TagPageBack(_) => Some(Spell::Page([0; 4])),
             Extra::TagProduct => Some(Spell::Quoted(0)),
             _ => None,
         }
@@ -285,8 +335,8 @@ pub struct Profile {
     pub locked: Address,
     /// Stalled motor event.
     pub stalled: Option<Address>,
-    /// Toggle power, mode and fan level actions.
-    pub actions: [Option<Address>; 3],
+    /// Toggle power, mode, fan level and filter reset actions.
+    pub actions: [Option<Address>; 4],
     /// `down update_fw auto` and `down update_fw force` count as `down update_fw`.
     pub update_words: bool,
 }
@@ -381,6 +431,6 @@ pub static MB3: Profile = Profile {
     spent: (9, 1),
     locked: (8, 1),
     stalled: None,
-    actions: [Some((8, 1)), Some((8, 2)), None],
+    actions: [Some((8, 1)), Some((8, 2)), None, None],
     update_words: false,
 };

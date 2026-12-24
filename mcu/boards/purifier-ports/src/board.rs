@@ -1,5 +1,6 @@
-#[cfg(feature = "vb4")]
 mod buzzer;
+#[cfg(not(feature = "za1"))]
+mod charge;
 mod clocks;
 #[cfg(feature = "vb4")]
 mod deadline;
@@ -61,10 +62,11 @@ pub struct Ports {
     #[cfg(feature = "vb4")]
     deadline: purifier_core::deadline::Deadline<deadline::Tim3>,
     /// Sensor supply, motor output and, on the 4 Pro, the buzzer's.
-    #[cfg(any(feature = "mb5", feature = "vb4"))]
     sensor: Output<'static>,
-    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    #[cfg(not(feature = "za1"))]
     rail: Output<'static>,
+    #[cfg(feature = "meb1")]
+    release: Output<'static>,
     #[cfg(feature = "vb4")]
     buzzer: Output<'static>,
     #[cfg(any(feature = "mb5", feature = "vb4"))]
@@ -173,18 +175,43 @@ impl Ports {
     /// Outputs of the 4 and 4 Pro beside the fan. The motor output goes low
     /// only behind the fan's own stop.
     #[cfg(any(feature = "mb5", feature = "vb4"))]
-    pub fn aux(&mut self, sensor: bool, rail: bool, light: (u8, u8)) {
-        self.sensor.set_level(Level::from(sensor));
+    pub fn aux(&mut self, rail: bool, light: (u8, u8)) {
         self.rail.set_level(Level::from(rail));
         self.light.show(light);
     }
 
+    /// The particle sensor runs while its line is high.
+    pub fn sensor(&mut self, on: bool) {
+        self.sensor.set_level(Level::from(on));
+    }
+
+    /// Supply and release of the motor. The clock comes later and goes first.
+    #[cfg(feature = "meb1")]
+    pub fn motor(&mut self, supply: bool, release: bool) {
+        self.rail.set_level(Level::from(supply));
+        self.release.set_level(Level::from(release));
+    }
+
     /// Start a tone.
-    #[cfg(feature = "vb4")]
-    pub fn tone(&mut self, tone: purifier_profiles::tone::Tone) {
+    pub fn tone(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
         // It stays high from the first tone on, silent or not.
+        #[cfg(feature = "vb4")]
         self.buzzer.set_high();
-        buzzer::play(tone);
+        buzzer::play(notes);
+    }
+
+    /// Ionizer, or plasma and UV on Elite. An open contact, also one that was
+    /// open since the last pass, keeps them off here too.
+    #[cfg(not(feature = "za1"))]
+    pub fn charge(&mut self, ionizer: bool, uv: bool) {
+        cortex_m::interrupt::free(|_| {
+            let closed = !self.inhibited();
+            charge::set(ionizer && closed, uv && closed);
+        });
+    }
+
+    fn inhibited(&self) -> bool {
+        EVENTS.inhibited() || self.contact.is_high() || self.lid.as_ref().is_some_and(Line::is_high)
     }
 
     /// Wrapping total of falling feedback edges, 15 per revolution.
@@ -211,10 +238,7 @@ impl Ports {
     #[inline(never)]
     pub fn drive(&mut self, rpm: Option<Rpm>) {
         cortex_m::interrupt::free(|_| {
-            let inhibited = EVENTS.inhibited()
-                || self.contact.is_high()
-                || self.lid.as_ref().is_some_and(Line::is_high);
-            let request = if inhibited {
+            let request = if self.inhibited() {
                 Drive::Stop
             } else {
                 rpm.map_or(Drive::Stop, Drive::Run)
@@ -298,8 +322,7 @@ pub fn init() -> Ports {
     let p = clocks::take();
     use Level::{High, Low};
     use idle::{af, latch};
-    // Unused GPIO assignments are confined to the emulator. These are
-    // initial latches only. No UV, plasma or ionization control is exposed.
+    // Initial levels. UV, plasma and ionizer start low.
     #[cfg(feature = "meb1")]
     let reserved = [
         af(p.PA11, 8),
@@ -310,15 +333,13 @@ pub fn init() -> Ports {
         af(p.PB10, 1),
         af(p.PC7, 3),
         af(p.PC8, 3),
-        latch(p.PA0, Low),
         latch(p.PA1, Low),
         latch(p.PB1, High),
-        latch(p.PC0, High),
         latch(p.PC10, High),
         latch(p.PC13, High),
         latch(p.PC14, High),
-        latch(p.PD2, Low),
-        // PB3 (UV) and PC11 (plasma) deliberately remain untouched.
+        latch(p.PB3, Low),  // UV
+        latch(p.PC11, Low), // Plasma
     ];
     #[cfg(feature = "mb5")]
     let reserved = [
@@ -353,7 +374,6 @@ pub fn init() -> Ports {
         af(p.PB0),
         af(p.PB1),
         af(p.PC8), // TIM3, TIM8
-        latch(p.PA15, Low),
         latch(p.PC2, High),
         latch(p.PC12, High),
     ];
@@ -361,10 +381,17 @@ pub fn init() -> Ports {
     let (sensor, rail) = (p.PA15, p.PC3);
     #[cfg(feature = "vb4")]
     let (sensor, rail) = (p.PA1, p.PB5);
+    #[cfg(feature = "meb1")]
+    let sensor = p.PA0;
+    #[cfg(feature = "za1")]
+    let sensor = p.PA15;
+    let sensor = Output::new(sensor, Low, Speed::Low);
     #[cfg(any(feature = "mb5", feature = "vb4"))]
-    let (sensor, rail) = (
-        Output::new(sensor, Low, Speed::Low),
-        Output::new(rail, High, Speed::Low),
+    let rail = Output::new(rail, High, Speed::Low);
+    #[cfg(feature = "meb1")]
+    let (rail, release) = (
+        Output::new(p.PD2, Low, Speed::Low),
+        Output::new(p.PC0, High, Speed::Low),
     );
     #[cfg(feature = "vb4")]
     let buzzer = Output::new(p.PB14, Low, Speed::Low);
@@ -521,6 +548,7 @@ pub fn init() -> Ports {
     #[cfg(any(feature = "vb4", feature = "za1"))]
     io::retime();
     io::finish_pins();
+    buzzer::init();
 
     Ports {
         oled,
@@ -536,15 +564,13 @@ pub fn init() -> Ports {
         fan,
         #[cfg(feature = "vb4")]
         deadline: deadline::new(p.TIM3),
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
         sensor,
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        #[cfg(not(feature = "za1"))]
         rail,
+        #[cfg(feature = "meb1")]
+        release,
         #[cfg(feature = "vb4")]
-        buzzer: {
-            buzzer::init();
-            buzzer
-        },
+        buzzer,
         #[cfg(any(feature = "mb5", feature = "vb4"))]
         light: light::Light::new(),
         _tach: tach,
