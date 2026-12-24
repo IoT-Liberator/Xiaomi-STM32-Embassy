@@ -21,7 +21,7 @@ model does without one.
 | `91:5` version and build | yes | yes | yes | yes | yes |
 | `91:6` controller ID | yes | yes | yes | yes | yes |
 | `91:7` cause of the last start | yes | yes | yes | yes | yes |
-| `91:7` where the last run stopped | R | R | R | yes | R |
+| `91:7` where the last run stopped | yes | yes | yes | yes | yes |
 | `91:10`, `91:11` PM1.0 and PM10 | yes | yes | yes | yes | yes |
 | `91:12` fan of the particle sensor | yes | S | yes | yes | S |
 | `91:13` serial number of the particle sensor | yes | S | yes | yes | S |
@@ -41,13 +41,12 @@ model does without one.
 | A change at a key reported to the host | yes | yes | yes | yes | yes |
 | Two keys held: pairing with our companion, factory reset at 15 s | yes | yes | yes | yes | yes |
 | Hand-over to the loader for an update | yes | L | L | yes | L |
-| Start again after a hang | R | R | R | yes | R |
+| Start again after a hang | yes | yes | yes | yes | yes |
 
 - **I** This model has no ionizer.
 - **L** What the original loader of this model expects is not established. It has
   no image for a unit.
 - **N** The original of this model does not look at coarse particles.
-- **R** No watchdog runs yet, and nothing keeps a note over the reset.
 - **S** The sensor of this model sends neither. It takes H44 frames only.
 - **T** The original of this model does not count them.
 - **U** This model has no UV lamp.

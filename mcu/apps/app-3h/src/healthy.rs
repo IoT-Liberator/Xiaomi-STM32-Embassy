@@ -1,4 +1,5 @@
 //! Mark a boot healthy only after sustained supervisor progress and an answer from the host.
+use board_3h::boot_attempt::{GOOD_MS, step};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use embassy_time::{Duration, Instant, Timer};
 
@@ -29,13 +30,35 @@ pub async fn healthy_task() {
     let mut gate =
         board_3h::boot_attempt::HealthyGate::new(SUPERVISOR_PASSES.load(Ordering::Relaxed));
     let mut supervised = false;
+    let mut fed = 0;
+    let mut marked = None;
+    let mut cleared = false;
     loop {
         Timer::after(SLICE).await;
-        supervised = supervised || gate.slice(SUPERVISOR_PASSES.load(Ordering::Relaxed));
+        board_3h::boot_attempt::note_step(step::IDLE);
+        // The watchdog gets its food only while both run: this executor and the supervisor.
+        let passes = SUPERVISOR_PASSES.load(Ordering::Relaxed);
+        if passes != fed {
+            fed = passes;
+            board_3h::watchdog::feed();
+        }
+        if board_3h::debug_halt::debugger_attached() {
+            // Attaching a probe clears it.
+            board_3h::debug_halt::freeze_supervisor_timers_on_halt();
+        }
+        if let Some(since) = marked {
+            if !cleared && Instant::now().duration_since(since) >= Duration::from_millis(GOOD_MS) {
+                board_3h::boot_attempt::forget_late_stops();
+                cleared = true;
+            }
+            continue;
+        }
+        supervised = supervised || gate.slice(passes);
         let answered = HOST_ANSWERED.load(Ordering::Relaxed);
         if supervised && answered {
             board_3h::boot_attempt::mark_healthy();
-            return;
+            marked = Some(Instant::now());
+            continue;
         }
         if !answered && start.elapsed() >= HOST_ANSWER_BOUND {
             crate::fault::host_never_answered();

@@ -63,6 +63,9 @@ pub fn unique_id() -> [u8; 12] {
 pub fn enter() -> ! {
     cortex_m::interrupt::disable();
     crate::fan_clock::emergency_stop();
+    // However this ends, it is no stop that counts.
+    #[cfg(target_os = "none")]
+    crate::boot_attempt::note_stop(crate::boot_attempt::why::HAND_OVER);
     let written = {
         use embassy_stm32::pac::{FLASH, flash::vals::Psize};
         // Bounded wait: several seconds at the core clock (a few cycles per pass), well above
@@ -70,6 +73,7 @@ pub fn enter() -> ! {
         const WAIT_ITERATIONS: u32 = crate::clocks::SYSCLK_HZ;
         let wait = || {
             for _ in 0..WAIT_ITERATIONS {
+                crate::watchdog::feed();
                 if !FLASH.sr().read().bsy() {
                     return true;
                 }
@@ -119,7 +123,7 @@ pub fn enter() -> ! {
     // repeated failures still reach the loader window.
     #[cfg(target_os = "none")]
     if written {
-        crate::boot_attempt::mark_healthy();
+        crate::boot_attempt::clear_attempts();
     }
     #[cfg(not(target_os = "none"))]
     let _ = written;

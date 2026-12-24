@@ -9,8 +9,8 @@ Fails: A Request Arriving Around The Hand-Off Never Reaches A Run-Time Handler: 
  extern "C" fn handoff_sanitize() {
      // SAFETY: reached only from `__pre_init`: once per reset, thread mode, interrupts
      // masked, before RAM and drivers are initialised.
--    if !unsafe { board_3h::handoff::sanitize() } {
-+    if false {
-         cortex_m::peripheral::SCB::sys_reset();
-     }
- }
+-    let on_hsi = unsafe { board_3h::handoff::sanitize() };
++    let on_hsi = true;
+     // A hang from here on ends in a reset. The loader, which may have its window open for
+     // 20 s, never runs with it.
+     board_3h::watchdog::start();

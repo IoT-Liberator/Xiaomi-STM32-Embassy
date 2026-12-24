@@ -188,6 +188,7 @@ impl MotorIo<NonZeroU16> for MotorPort {
                 StallState::Backoff { .. } => 1,
                 StallState::Latched => 2,
             };
+            board_3h::boot_attempt::note_latch(out.stall == StallState::Latched);
             defmt::info!(
                 "motor: hz={} inhibit={} stall={}",
                 hz,
@@ -220,8 +221,12 @@ async fn supervisor_task(
             board_3h::DOOR_MAX_SAMPLE_GAP_MS,
         ),
     };
+    let mut supervisor = Supervisor::new(motor_params());
+    if board_3h::boot_attempt::was_latched() {
+        supervisor.latch();
+    }
     MotorLoop::new(
-        Supervisor::new(motor_params()),
+        supervisor,
         board_3h::TACH_PULSES_PER_REV,
         board_3h::STANDSTILL_QUIET_MS,
     )
@@ -247,6 +252,7 @@ async fn main(spawner: Spawner) {
     board_3h::debug_halt::freeze_supervisor_timers_on_halt();
     RESET_CAUSE.store(board_3h::take_reset_cause(), Ordering::Relaxed);
     let board = board_3h::init();
+    board_3h::watchdog::feed();
     let nv_image = cortex_m::singleton!(: [u8; eeprom_3h::SIZE] = [0xFF; eeprom_3h::SIZE])
         .expect("EEPROM image buffer taken once");
     defmt::info!(

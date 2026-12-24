@@ -25,6 +25,7 @@ pub async fn poll<B: embedded_hal_async::i2c::I2c>(bus: &Mutex<NoopRawMutex, B>)
             .await
         {
             Step::Sample((now_ms, reading)) => {
+                board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::CLIMATE);
                 if first {
                     defmt::info!(
                         "th: first reading temp={} rh={}",

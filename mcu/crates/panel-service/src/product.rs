@@ -357,6 +357,7 @@ pub fn status(settings: Settings) -> Status {
         second: None,
         fault: None,
         matter: false,
+        original: false,
     }
 }
 

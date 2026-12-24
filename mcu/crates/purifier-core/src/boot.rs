@@ -21,11 +21,91 @@ pub const fn decode(word: u32) -> Option<u8> {
         None
     }
 }
-/// Action after stopping the fan. A counted, unmarked start resets; a healthy mark or
-/// invalid record halts because the start's state cannot be established.
+/// Why the controller stopped, as `91:7` names it. 0: no reason noted.
+pub mod why {
+    /// A panic.
+    pub const PANIC: u8 = 1;
+    /// A fault, or an interrupt without a handler.
+    pub const FAULT: u8 = 2;
+    /// The motor's supervisor missed its deadline.
+    pub const DEADLINE: u8 = 3;
+    /// The host did not answer after the start.
+    pub const NO_HOST: u8 = 4;
+    /// The hand-over to the loader for an update.
+    pub const HAND_OVER: u8 = 5;
+}
+/// The part of the firmware that began last, as `91:7` names it. 0: the start.
+pub mod step {
+    /// Host and sensor bytes.
+    pub const INPUT: u8 = 1;
+    /// Keys.
+    pub const KEYS: u8 = 2;
+    /// Sensors to motor.
+    pub const CONTROL: u8 = 3;
+    /// Lines to the host.
+    pub const HOST: u8 = 4;
+    /// Settings memory and filter tag.
+    pub const STORAGE: u8 = 5;
+    /// Climate sensor.
+    pub const CLIMATE: u8 = 6;
+    /// Display.
+    pub const DISPLAY: u8 = 7;
+    /// Between two passes.
+    pub const IDLE: u8 = 8;
+}
+/// Whether a run ended by itself. A wanted reset did not, and a hand-over counts as
+/// wanted however it ends.
+#[must_use]
+pub const fn stopped(watchdog: bool, why: u8) -> bool {
+    why != why::HAND_OVER && (watchdog || matches!(why, why::PANIC | why::FAULT | why::DEADLINE))
+}
+/// A byte in a word of retained RAM, with a tag and its complement.
+#[must_use]
+pub const fn tagged(tag: u16, value: u8) -> u32 {
+    (tag as u32) << 16 | (value as u32) << 8 | (!value as u32 & 0xff)
+}
+/// The byte of a word that [`tagged`] made.
+#[must_use]
+pub const fn untagged(tag: u16, word: u32) -> Option<u8> {
+    let [_, _, value, check] = word.to_be_bytes();
+    if word >> 16 == tag as u32 && check == !value {
+        Some(value)
+    } else {
+        None
+    }
+}
+/// Late stops, those of a healthy application, after which it stays stopped until a
+/// power cycle.
+pub const LATE_LIMIT: u8 = 3;
+/// Good running that clears the count of late stops, in milliseconds.
+pub const GOOD_MS: u64 = 600_000;
+/// What a start does about the stop before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Late {
+    /// Late stops so far.
+    pub count: u8,
+    /// Stay stopped until a power cycle.
+    pub halt: bool,
+}
+/// Judge a start. `healthy`: the run before it had its mark. `stopped`: a watchdog, a
+/// panic or a fault ended that run, not a wanted reset.
+#[must_use]
+pub const fn on_late_stop(count: u8, healthy: bool, stopped: bool) -> Late {
+    let count = if healthy && stopped {
+        count.saturating_add(1)
+    } else {
+        count
+    };
+    Late {
+        count,
+        halt: healthy && stopped && count >= LATE_LIMIT,
+    }
+}
+/// Action after stopping the fan. A counted start resets, and the next one judges it. An
+/// invalid record halts because there is nothing to count with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AfterFault {
-    /// Request a system reset before the healthy mark.
+    /// Request a system reset.
     Reset,
     /// Halt until power cycle.
     Halt,
@@ -34,8 +114,8 @@ pub enum AfterFault {
 #[must_use]
 pub const fn after_fault(word: u32) -> AfterFault {
     match decode(word) {
-        Some(c) if c > 0 && c <= LIMIT => AfterFault::Reset,
-        _ => AfterFault::Halt,
+        Some(_) => AfterFault::Reset,
+        None => AfterFault::Halt,
     }
 }
 /// Boot stage decision.
@@ -97,7 +177,7 @@ mod tests {
                 assert_eq!(decode(word), expected);
                 assert_eq!(
                     after_fault(word),
-                    if expected.is_some_and(|c| c > 0) {
+                    if expected.is_some() {
                         AfterFault::Reset
                     } else {
                         AfterFault::Halt
@@ -130,6 +210,32 @@ mod tests {
             assert_eq!(on_boot(encode(c)), (Action::Start, encode(c + 1)));
         }
         assert_eq!(on_boot(encode(LIMIT)), (Action::ReturnToLoader, encode(0)));
+    }
+    #[test]
+    fn the_third_late_stop_is_the_last() {
+        let mut count = 0;
+        for n in 1..=LATE_LIMIT {
+            let late = on_late_stop(count, true, true);
+            assert_eq!((late.count, late.halt), (n, n == LATE_LIMIT));
+            count = late.count;
+        }
+        // A failed start has a count of its own, and a wanted reset is no stop.
+        for (healthy, stopped) in [(false, true), (true, false), (false, false)] {
+            let late = on_late_stop(2, healthy, stopped);
+            assert_eq!((late.count, late.halt), (2, false));
+        }
+    }
+    #[test]
+    fn only_a_run_that_ended_by_itself_stopped() {
+        for why in 0..=5 {
+            assert_eq!(stopped(false, why), (1..=3).contains(&why), "{why}");
+            assert_eq!(stopped(true, why), why != why::HAND_OVER, "{why}");
+        }
+        for value in 0..=255 {
+            assert_eq!(untagged(7, tagged(7, value)), Some(value));
+            assert_eq!(untagged(8, tagged(7, value)), None);
+            assert_eq!(untagged(7, tagged(7, value) ^ 1), None);
+        }
     }
     #[test]
     fn gate_requires_consecutive_progress_and_handles_wrap() {

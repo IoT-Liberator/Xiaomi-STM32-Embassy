@@ -1,11 +1,9 @@
-//! The 4 Pro's main loop as the watchdog and the attempt record see it.
+//! The main loop as the watchdog and the attempt record see it.
 use app_purifier::Appliance;
-use purifier_core::boot::HealthyGate;
+use purifier_core::boot::{GOOD_MS, HealthyGate};
 use purifier_ports::start;
 
 const SLICE_MS: u64 = 500;
-/// Good running that clears the count of late stops.
-const GOOD_MS: u64 = 600_000;
 /// Without an answer from the host for this long a start counts as failed, so
 /// that the loader, which the host can talk to, comes up in the end.
 #[cfg(feature = "vb4")]

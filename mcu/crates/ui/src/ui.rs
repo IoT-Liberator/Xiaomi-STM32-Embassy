@@ -108,6 +108,8 @@ pub struct Status {
     pub sound: bool,
     /// The ESP32 has the MIIO extensions: the Matter steps exist (pairing request, Matter code).
     pub matter: bool,
+    /// The ESP32 runs its original firmware: `restore` resets its network.
+    pub original: bool,
 }
 
 /// Held gestures, as named on the ring screen.

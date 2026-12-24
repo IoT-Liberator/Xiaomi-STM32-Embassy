@@ -32,6 +32,7 @@ fn st() -> Status {
         brightness: BrightnessView::Bright,
         sound: true,
         matter: true,
+        original: false,
     }
 }
 
@@ -220,10 +221,43 @@ fn row6_both_keys_five_seconds_then_release_is_pairing() {
     assert_eq!(r.actions(), [Effect::Pairing { unlock: false }]);
 
     let mut miio = st();
-    miio.matter = false;
+    (miio.matter, miio.original) = (false, true);
     let mut r = Rig::new(miio);
     r.both(6_000);
     assert_eq!(r.actions(), [Effect::NetworkReset { unlock: false }]);
+}
+
+#[test]
+fn an_unknown_companion_gets_nothing_before_the_factory_reset() {
+    let mut unknown = st();
+    unknown.matter = false;
+    let mut r = Rig::new(unknown);
+    r.edge(Key::Touch, true);
+    r.edge(Key::Back, true);
+    r.wait(3_000);
+    match r.overlay() {
+        Some(Overlay::Hold {
+            action, countdown, ..
+        }) => assert_eq!((action, countdown), (HoldAction::FactoryReset, Some(12))),
+        other => panic!("{other:?}"),
+    }
+    r.wait(3_000);
+    r.edge(Key::Touch, false);
+    r.edge(Key::Back, false);
+    assert!(r.actions().is_empty());
+    assert_eq!(r.overlay(), Some(Overlay::Note(Note::Cancelled)));
+
+    // The lock comes off, and the ring says so.
+    unknown.child_lock = true;
+    let mut r = Rig::new(unknown);
+    r.edge(Key::Touch, true);
+    r.edge(Key::Back, true);
+    r.wait(3_000);
+    assert_eq!(hold_action(r.overlay()), Some(HoldAction::Lock(false)));
+    r.wait(3_000);
+    r.edge(Key::Touch, false);
+    r.edge(Key::Back, false);
+    assert_eq!(r.actions(), [Effect::Unlock]);
 }
 
 #[test]

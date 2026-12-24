@@ -80,8 +80,8 @@ def assert_timer_stopped(m, writes, reset, minimum_stops=1):
 
 @pytest.mark.stock
 @pytest.mark.parametrize('exception', [2, 3])
-@pytest.mark.parametrize('count', [1, 2, 3])
-def test_fault_before_the_mark_stops_the_fan_then_resets(boot, packed_image, exception, count):
+@pytest.mark.parametrize('count', [0, 1, 2, 3])
+def test_fault_stops_the_fan_then_resets(boot, packed_image, exception, count):
     m = runtime_ready(boot, packed_image)
     out, writes, ram = enter_handler(m, packed_image, exception, encode(count))
     assert out.kind == 'RESET_REQUESTED'
@@ -92,8 +92,8 @@ def test_fault_before_the_mark_stops_the_fan_then_resets(boot, packed_image, exc
 
 @pytest.mark.stock
 @pytest.mark.parametrize('exception', [2, 3])
-@pytest.mark.parametrize('word', [encode(0), 0x12345678])
-def test_fault_after_the_mark_halts(boot, packed_image, exception, word):
+@pytest.mark.parametrize('word', [0x12345678])
+def test_fault_with_a_damaged_record_halts(boot, packed_image, exception, word):
     m = runtime_ready(boot, packed_image)
     # Machine time counts halfwords in executed blocks; 300,000 units allow multiple
     # 16,000-cycle delay loops and their stop writes without an unbounded run.

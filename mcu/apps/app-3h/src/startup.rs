@@ -168,7 +168,18 @@ core::arch::global_asm!(
 extern "C" fn handoff_sanitize() {
     // SAFETY: reached only from `__pre_init`: once per reset, thread mode, interrupts
     // masked, before RAM and drivers are initialised.
-    if !unsafe { board_3h::handoff::sanitize() } {
+    let on_hsi = unsafe { board_3h::handoff::sanitize() };
+    // A hang from here on ends in a reset. The loader, which may have its window open for
+    // 20 s, never runs with it.
+    board_3h::watchdog::start();
+    if !on_hsi {
         cortex_m::peripheral::SCB::sys_reset();
+    }
+    if !board_3h::boot_attempt::may_run() {
+        // The third late stop. Nothing is driven: every peripheral is in reset.
+        loop {
+            board_3h::watchdog::feed();
+            cortex_m::asm::delay(10_000);
+        }
     }
 }

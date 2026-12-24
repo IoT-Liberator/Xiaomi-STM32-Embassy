@@ -1,19 +1,15 @@
 Board: mb3
 Suite: fault
-Fails: S3a Panic Stops The Clock And It Stays Stopped: fault: reset requested after the healthy mark
-Fails: S3a Undefined Instruction Stops The Clock And It Stays Stopped: fault: reset requested after the healthy mark
-Fails: S3a Unexpected Interrupt Stops The Clock And It Stays Stopped: fault: reset requested after the healthy mark
-Fails: S3a Panic In The Supervisor Executor Stops The Clock And It Stays Stopped: fault: reset requested after the healthy mark
 Fails: A Fault With A Damaged Record Halts: fault: reset requested without a valid record
 
 --- a/mcu/apps/app-3h/src/fault.rs
 +++ b/mcu/apps/app-3h/src/fault.rs
-@@ -17,7 +17,7 @@
-     cortex_m::interrupt::disable();
+@@ -18,7 +18,7 @@
      stop();
+     board_3h::boot_attempt::note_stop(why);
      let word = board_3h::boot_attempt::read();
 -    if board_3h::boot_attempt::after_fault(word) == board_3h::boot_attempt::AfterFault::Reset {
 +    if word != 1 {
          cortex_m::peripheral::SCB::sys_reset();
      }
-     loop {
+     stay_stopped()

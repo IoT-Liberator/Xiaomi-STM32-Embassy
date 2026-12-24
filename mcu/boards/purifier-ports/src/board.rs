@@ -2,7 +2,6 @@ mod buzzer;
 #[cfg(not(feature = "za1"))]
 mod charge;
 mod clocks;
-#[cfg(feature = "vb4")]
 mod deadline;
 mod fan;
 mod idle;
@@ -12,7 +11,6 @@ mod io;
 mod light;
 #[cfg(feature = "vb4")]
 pub mod loader;
-#[cfg(feature = "vb4")]
 pub mod start;
 
 #[cfg(not(feature = "meb1"))]
@@ -59,8 +57,7 @@ pub struct Ports {
     #[cfg(any(feature = "meb1", feature = "za1"))]
     climate: Bus,
     fan: fan::Motor,
-    #[cfg(feature = "vb4")]
-    deadline: purifier_core::deadline::Deadline<deadline::Tim3>,
+    deadline: purifier_core::deadline::Deadline<deadline::DeadlineTimer>,
     /// Sensor supply, motor output and, on the 4 Pro, the buzzer's.
     sensor: Output<'static>,
     #[cfg(not(feature = "za1"))]
@@ -219,17 +216,9 @@ impl Ports {
         EVENTS.pulses()
     }
 
-    /// Latched expiry of the independent Pro deadline. Other
-    /// bindings do not claim independent deadline supervision.
-    pub fn deadline_missed(&self) -> bool {
-        #[cfg(feature = "vb4")]
-        {
-            deadline::missed()
-        }
-        #[cfg(not(feature = "vb4"))]
-        {
-            false
-        }
+    /// The main loop has done another step.
+    pub fn step_done(&self) {
+        deadline::alive();
     }
 
     /// Apply a nominal RPM without rounding to whole Hz in the caller.
@@ -243,11 +232,8 @@ impl Ports {
             } else {
                 rpm.map_or(Drive::Stop, Drive::Run)
             };
-            #[cfg(feature = "vb4")]
             if self.deadline.feed().is_err() {
                 deadline::trip();
-                self.fan.apply(Drive::Stop);
-                return;
             }
             self.fan.apply(request);
         });
@@ -261,15 +247,7 @@ pub fn take_reset_cause() -> u8 {
     const POWER: u32 = 1 << 27;
     const SOFTWARE: u32 = 1 << 28;
     const WATCHDOG: u32 = 3 << 29;
-    #[cfg(feature = "vb4")]
     let flags = start::reset_flags();
-    #[cfg(not(feature = "vb4"))]
-    let flags = {
-        let csr = embassy_stm32::pac::RCC.csr();
-        let flags = csr.read().0;
-        csr.modify(|w| w.set_rmvf(true));
-        flags
-    };
     if flags & WATCHDOG != 0 {
         3
     } else if flags & POWER == 0 && flags & SOFTWARE != 0 {
@@ -564,6 +542,8 @@ pub fn init() -> Ports {
         fan,
         #[cfg(feature = "vb4")]
         deadline: deadline::new(p.TIM3),
+        #[cfg(not(feature = "vb4"))]
+        deadline: deadline::new(p.TIM4),
         sensor,
         #[cfg(not(feature = "za1"))]
         rail,

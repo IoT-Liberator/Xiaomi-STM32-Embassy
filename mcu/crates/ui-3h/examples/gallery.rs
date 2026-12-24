@@ -35,6 +35,7 @@ fn status() -> Status {
         brightness: BrightnessView::Bright,
         sound: true,
         matter: true,
+        original: false,
     }
 }
 
@@ -120,6 +121,7 @@ fn main() -> io::Result<()> {
         &dir.join("network-reset.gif"),
         Status {
             matter: false,
+            original: true,
             ..status()
         },
         both,

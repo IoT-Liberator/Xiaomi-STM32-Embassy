@@ -123,6 +123,7 @@ pub async fn run<B: embedded_hal_async::i2c::I2c>(
         // Woken by a new value, and every few seconds for a confirmation that came later or a
         // write to try again.
         let _ = embassy_time::with_timeout(embassy_time::Duration::from_secs(5), SAVE.wait()).await;
+        board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::STORAGE);
         SETTINGS
             .flush(
                 bus,

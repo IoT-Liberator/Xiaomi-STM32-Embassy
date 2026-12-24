@@ -17,7 +17,7 @@ drv-clrc663 = { workspace = true, optional = true }
 purifier-sensors = { workspace = true, optional = true }
 panel-service = { workspace = true, optional = true }
 cortex-m = { workspace = true, optional = true, features = ["critical-section-single-core"] }
-cortex-m-rt = { workspace = true, optional = true, features = ["set-vtor"] }
+cortex-m-rt = { workspace = true, optional = true, features = ["set-sp", "set-vtor"] }
 purifier-core.workspace = true
 purifier-runtime.workspace = true
 purifier-profiles.workspace = true
@@ -35,7 +35,7 @@ workspace = true
 [features]
 meb1 = ["board", "purifier-ports/meb1"]
 mb5 = ["board", "purifier-ports/mb5"]
-vb4 = ["board", "purifier-ports/vb4", "cortex-m-rt?/set-sp"]
+vb4 = ["board", "purifier-ports/vb4"]
 za1 = ["board", "purifier-ports/za1"]
 # What a board needs beside the logic that the host tests.
 board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-ports", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:panel-service", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors", "dep:slot-image"]

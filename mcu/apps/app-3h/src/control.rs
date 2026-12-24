@@ -78,8 +78,10 @@ async fn run(mut uart: impl Read + Write) {
             ),
             image: board_3h::update_entry::running_slot(),
             uid: Some(board_3h::update_entry::unique_id()),
-            // The cause alone: it comes with `set_reboot_cause`.
-            last_stop: None,
+            last_stop: Some(link_service::LastStop {
+                cause: crate::RESET_CAUSE.load(Ordering::Relaxed),
+                note: Some(board_3h::boot_attempt::last_note()),
+            }),
         },
         now_ms,
     );
@@ -109,6 +111,7 @@ async fn run(mut uart: impl Read + Write) {
             Timer::at(embassy_time::Instant::from_millis(deadline)),
         )
         .await;
+        board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::CONTROL);
         let now_ms = embassy_time::Instant::now().as_millis();
         let mut woke_with = None;
         let mut th_woke_with = None;
@@ -268,7 +271,7 @@ async fn run(mut uart: impl Read + Write) {
         } else {
             ui_3h::screens::TempUnit::Celsius
         };
-        crate::oled::publish(ui_status(
+        let mut shown = ui_status(
             settings,
             &snap,
             network_icon(link.network()),
@@ -276,7 +279,9 @@ async fn run(mut uart: impl Read + Write) {
             link.update_progress().shown(),
             link.extended(),
             temp_unit,
-        ));
+        );
+        shown.original = link.plain_host(now_ms);
+        crate::oled::publish(shown);
         // After the panel: the record carries the settings that go out with this pass.
         snap.curve = Some(curve_state(&ctl, curve_out));
         if link.host_acknowledged() {
@@ -288,6 +293,7 @@ async fn run(mut uart: impl Read + Write) {
             snap,
             &mut output,
         ) {
+            board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::HOST);
             if uart.write_all(frame).await.is_err() {
                 Timer::after(Duration::from_millis(10)).await;
                 break;
@@ -363,6 +369,7 @@ fn apply_panel(
                 defmt::warn!("panel: network reset not sent (host not known yet)");
             }
         }
+        Effect::Unlock => apply_requests(ctl, [Request::SetChildLock(false)].into_iter()),
         Effect::FactoryReset => {
             let d = board_3h::boot_settings();
             apply_requests(
@@ -442,6 +449,7 @@ fn ui_status(
         brightness,
         sound: settings.buzzer,
         matter: extended,
+        original: false,
     }
 }
 

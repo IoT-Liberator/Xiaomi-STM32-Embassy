@@ -12,7 +12,7 @@ use cortexsim_purifier::product::{ProductBoard, ProductOptions, VB4};
 /// The record of failed starts: backup data registers 9 and 10.
 const RECORD: [u32; 2] = [0x4000_6C24, 0x4000_6C28];
 /// Not used by the firmware: room for an endless loop.
-const SPARE: u32 = 0x2000_BFF4;
+const SPARE: u32 = 0x2000_4000;
 const PAGE: u32 = 0x0800_7800;
 
 struct Sim(ProductBoard);
@@ -168,8 +168,9 @@ fn vb4_watchdog_ends_a_hang() {
     let Some(mut s) = plain() else { return };
     s.run(2000);
     s.hang();
-    s.run(3500);
-    assert_eq!(s.resets(), ["FWDGT"]);
+    s.run(300);
+    // The main loop runs already, so the motor's deadline ends it.
+    assert_eq!(s.resets(), ["SYSRESETREQ"]);
     assert_eq!(s.record(), count(2));
     // Also in the first instructions, while drivers start and while the
     // settings are read.
@@ -177,22 +178,31 @@ fn vb4_watchdog_ends_a_hang() {
         let mut s = plain().unwrap();
         s.run(ms);
         s.hang();
-        s.run(3500);
-        assert_eq!(s.resets(), ["FWDGT"], "hang at {ms} ms");
+        s.run(if ms < 200 { 3500 } else { 300 });
+        // From the first pass of the main loop on, the motor's deadline is faster.
+        let cause = if ms < 200 { "FWDGT" } else { "SYSRESETREQ" };
+        assert_eq!(s.resets()[0], cause, "hang at {ms} ms");
+        assert_eq!(s.resets().len(), 1);
         assert_eq!(s.record() >> 8 & 0xFF, 2);
     }
-    // After it: the fan stops within the supervisor's time, not only with
-    // the watchdog.
+    // After it: the motor's deadline ends the run, and with interrupts masked the
+    // watchdog.
+    for (masked, cause) in [(false, "SYSRESETREQ"), (true, "FWDGT")] {
+        let mut s = plain().unwrap();
+        s.run(8000);
+        s.fan_on();
+        s.hang();
+        s.0.mcu.cpu.regs.primask = u32::from(masked);
+        s.run(200);
+        assert_eq!(s.clock() == 0, !masked);
+        s.run(10_000);
+        assert_eq!(s.resets(), [cause]);
+    }
     let mut s = plain().unwrap();
     s.run(8000);
     s.fan_on();
     s.hang();
-    s.run(200);
-    assert_eq!(s.clock(), 0);
-    s.run(2000);
-    assert_eq!((s.clock(), s.resets().len()), (0, 0));
-    s.run(8000);
-    assert_eq!(s.resets(), ["FWDGT"]);
+    s.run(10_200);
     assert_eq!(s.0.host.lines_since("model", 0).len(), 2, "started again");
 }
 
@@ -284,10 +294,9 @@ fn vb4_tells_how_the_last_start_ended() {
     s.run(1500);
     s.hang();
     s.run(4500);
-    assert_eq!(s.resets(), ["FWDGT"]);
+    assert_eq!(s.resets(), ["SYSRESETREQ"]);
     let l = last(&mut s);
-    // The motor deadline comes first.
-    assert!(l[0] == 3 && (1..=8).contains(&l[1]) && l[2] == 3, "{l:?}");
+    assert!(l[0] == 1 && (1..=8).contains(&l[1]) && l[2] == 3, "{l:?}");
 }
 
 /// PC8, most likely the supply of the Wi-Fi module, stays high from a loader

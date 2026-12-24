@@ -246,10 +246,12 @@ fn timer_enabled(s: &Sim) -> bool {
 
 /// Since the supervisor deadline gates the fan clock, a halted firmware
 /// loses the clock within 20 ms anyway. The fault handler must not rely
-/// on that: it disables the timer itself, before the gate acts.
+/// on that: it disables the timer itself, before the gate acts and before a
+/// reset, which would clear the timer too.
 fn handler_stopped_the_timer(s: &Sim, d: &mut Deadline) {
-    assert!(!timer_enabled(s), "fault: handler did not stop the timer");
-    assert_eq!(d.stats(s).gate_stops, 0, "fault: the deadline gate stopped the clock before the handler did");
+    let gate_stops = d.stats(s).gate_stops;
+    assert!(!tim5_enabled_at(&d.log, u64::MAX), "fault: handler did not stop the timer");
+    assert_eq!(gate_stops, 0, "fault: the deadline gate stopped the clock before the handler did");
 }
 
 fn fault_before_mark_requests_reset(fault: Fault) {
@@ -264,7 +266,8 @@ fn fault_before_mark_requests_reset(fault: Fault) {
     assert_eq!(record(&s), 0xB07A_01FE, "fault: wrong record");
 }
 
-fn fault_stops_and_remains_stopped(fault: Fault, expected: &[&str]) {
+/// The firmware starts again, and the next start judges the stop (`restart.rs`).
+fn fault_after_mark_requests_reset(fault: Fault, expected: &[&str]) {
     let Some((mut s, mut d)) = prepare_fault() else { return };
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
@@ -272,10 +275,9 @@ fn fault_stops_and_remains_stopped(fault: Fault, expected: &[&str]) {
     wait_for_fault_healthy_mark(&mut s);
     inject_fault(&mut s, fault);
     wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
+    s.reset_should_have_been_requested("fault: no reset after the healthy mark");
     handler_stopped_the_timer(&s, &mut d);
     clock_stays_stopped(&mut s);
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
     assert_eq!(record(&s), 0xB07A_00FF, "fault: wrong record");
     fault_log_should_contain(&s, expected);
 }
@@ -415,6 +417,8 @@ fn a_fault_silences_the_buzzer() {
     let Some((mut s, mut d)) = prepare_fault() else { return };
     start_healthy_fan(&mut s, "fault: fan did not start");
     wait_for_fault_healthy_mark(&mut s);
+    // Without a valid record it halts, so that what the handler did can be seen.
+    s.write32(RECORD, 0x1234_5678);
     s.establish();
     // The panel chirps on the key going down: inject while it sounds.
     s.button(true);
@@ -430,7 +434,7 @@ fn a_fault_silences_the_buzzer() {
     inject_fault(&mut s, Fault::Panic);
     wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
     handler_stopped_the_timer(&s, &mut d);
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
+    fault_reset_should_not_have_been_requested(&s, "fault: reset requested without a valid record");
     assert_eq!(s.read32(0x4001_043C), 0, "fault: buzzer not silenced");
     s.button(false);
     for _ in 0..20 {
@@ -438,25 +442,24 @@ fn a_fault_silences_the_buzzer() {
         assert!(!s.buzzer_sounding(), "fault: buzzer restarted");
         assert_eq!(s.clock(), 0);
     }
-    assert_eq!(record(&s), 0xB07A_00FF, "fault: wrong record");
     fault_log_should_contain(&s, &["fault: panic", "injected"]);
 }
 
 #[test]
-fn s3a_panic_stops_the_clock_and_it_stays_stopped() {
-    fault_stops_and_remains_stopped(Fault::Panic, &["fault: panic", "injected"]);
+fn s3a_panic_stops_the_clock_and_requests_a_reset() {
+    fault_after_mark_requests_reset(Fault::Panic, &["fault: panic", "injected"]);
 }
 
 /// The core escalates the disabled UsageFault to HardFault, as ARMv7-M says:
 /// the log names the HardFault (CortexSim's docs/SCENARIO_TIMING.md).
 #[test]
-fn s3a_undefined_instruction_stops_the_clock_and_it_stays_stopped() {
-    fault_stops_and_remains_stopped(Fault::UndefinedInstruction, &["fault: HardFault"]);
+fn s3a_undefined_instruction_stops_the_clock_and_requests_a_reset() {
+    fault_after_mark_requests_reset(Fault::UndefinedInstruction, &["fault: HardFault"]);
 }
 
 #[test]
-fn s3a_unexpected_interrupt_stops_the_clock_and_it_stays_stopped() {
-    fault_stops_and_remains_stopped(Fault::StrayInterrupt, &["fault: unexpected interrupt 85"]);
+fn s3a_unexpected_interrupt_stops_the_clock_and_requests_a_reset() {
+    fault_after_mark_requests_reset(Fault::StrayInterrupt, &["fault: unexpected interrupt 85"]);
 }
 
 /// Jumps to the handler code with an exhausted stack; does not exercise
@@ -467,6 +470,8 @@ fn s3a_hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     wait_for_fault_healthy_mark(&mut s);
+    // Without a valid record it halts, so that what the handler did can be seen.
+    s.write32(RECORD, 0x1234_5678);
     assert_eq!(s.clock(), DEMAND_HZ, "fault: fan not running before injection");
     let pc = s.symbol("HardFault") & !1;
     let top = s.symbol("_stack_start") as i64;
@@ -492,12 +497,12 @@ fn s3a_hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
     assert!(top - 4096 <= sp && sp <= top, "fault: MSP was not reloaded near stack start");
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: HardFault"]);
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
+    fault_reset_should_not_have_been_requested(&s, "fault: reset requested without a valid record");
 }
 
 #[test]
-fn s3a_panic_in_the_supervisor_executor_stops_the_clock_and_it_stays_stopped() {
-    fault_stops_and_remains_stopped(Fault::SupervisorPanic, &["fault: panic", "injected supervisor panic"]);
+fn s3a_panic_in_the_supervisor_executor_stops_the_clock_and_requests_a_reset() {
+    fault_after_mark_requests_reset(Fault::SupervisorPanic, &["fault: panic", "injected supervisor panic"]);
 }
 
 #[test]
@@ -506,6 +511,8 @@ fn fault_after_door_open_does_not_restart() {
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     wait_for_fault_healthy_mark(&mut s);
+    // Without a valid record it halts, so that what the handler did can be seen.
+    s.write32(RECORD, 0x1234_5678);
     s.b.set_door(true);
     wait_for_stop(&mut s, "fault: door did not stop clock");
     inject_fault(&mut s, Fault::Panic);
@@ -513,7 +520,7 @@ fn fault_after_door_open_does_not_restart() {
     s.b.set_door(false);
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: panic", "injected"]);
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
+    fault_reset_should_not_have_been_requested(&s, "fault: reset requested without a valid record");
 }
 
 #[test]
@@ -540,7 +547,7 @@ fn fan_timer_is_gated_by_the_deadline_timer() {
 /// The compare (tick) interrupt is lost; the deadline interrupt still
 /// fires and runs the fault stop.
 #[test]
-fn s3b_lost_supervisor_tick_stops_the_clock_and_halts() {
+fn s3b_lost_supervisor_tick_stops_the_clock_and_requests_a_reset() {
     let Some((mut s, mut d)) = prepare_fault() else { return };
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     let lost = s.now_us() as i64;
@@ -551,10 +558,11 @@ fn s3b_lost_supervisor_tick_stops_the_clock_and_halts() {
     assert!((0..=50_000).contains(&(stopped - lost)), "deadline: clock did not stop within 50 ms");
     clock_stopped_within_the_deadline_of_the_last_feed(&s, &mut d);
     s.run_ms(10);
-    assert!(!timer_enabled(&s), "deadline: the interrupt path did not stop the timer");
+    d.stats(&s);
+    assert!(!tim5_enabled_at(&d.log, u64::MAX), "deadline: the interrupt path did not stop the timer");
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: supervisor deadline missed"]);
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
+    s.reset_should_have_been_requested("deadline: no reset after the stop");
 }
 
 /// Neither the tick nor the deadline interrupt arrives: the supervisor
@@ -572,6 +580,7 @@ fn s3b_lost_timer_interrupts_close_the_hardware_gate() {
     assert_eq!(d.stats(&s).gate_stops, 1, "deadline: hardware gate stop count");
     assert!(timer_enabled(&s), "deadline: something other than the gate stopped the timer");
     clock_stays_stopped(&mut s);
+    s.reset_should_have_been_requested("deadline: the watchdog did not end the hang");
 }
 
 /// The supervisor spins at its own priority with interrupts enabled (e.g.
@@ -584,10 +593,11 @@ fn s3b_stalled_supervisor_is_preempted_by_the_deadline_interrupt() {
     wait_for_timer_expiry(&mut s, 200, "deadline: clock did not stop after the supervisor stalled");
     clock_stopped_within_the_deadline_of_the_last_feed(&s, &mut d);
     s.run_ms(10);
-    assert!(!timer_enabled(&s), "deadline: the interrupt path did not stop the timer");
+    d.stats(&s);
+    assert!(!tim5_enabled_at(&d.log, u64::MAX), "deadline: the interrupt path did not stop the timer");
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: supervisor deadline missed"]);
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
+    s.reset_should_have_been_requested("deadline: no reset after the stop");
 }
 
 /// Critical sections raise BASEPRI to priority 1 (0x10). Any other line
@@ -625,9 +635,10 @@ fn s3b_supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_inter
     wait_for_timer_expiry(&mut s, 200, "deadline: clock did not stop inside a critical section");
     clock_stopped_within_the_deadline_of_the_last_feed(&s, &mut d);
     s.run_ms(10);
-    assert!(!timer_enabled(&s), "deadline: the interrupt path did not stop the timer inside a critical section");
+    d.stats(&s);
+    assert!(!tim5_enabled_at(&d.log, u64::MAX), "deadline: the interrupt path did not stop the timer inside a critical section");
     clock_stays_stopped(&mut s);
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
+    s.reset_should_have_been_requested("deadline: no reset after the stop");
 }
 
 /// Every interrupt is masked (PRIMASK) and the CPU spins: no handler can
@@ -642,4 +653,5 @@ fn s3b_masked_interrupts_close_the_hardware_gate() {
     assert_eq!(d.stats(&s).gate_stops, 1, "deadline: hardware gate stop count");
     assert!(timer_enabled(&s), "deadline: something other than the gate stopped the timer");
     clock_stays_stopped(&mut s);
+    s.reset_should_have_been_requested("deadline: the watchdog did not end the hang");
 }

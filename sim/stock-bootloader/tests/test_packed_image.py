@@ -149,14 +149,21 @@ class Startup:
 
     def assert_common(self):
         m, writes = self.m, self.writes
-        assert m.flash.events == self.flash_events and m.iwdg == self.watchdog
+        assert m.flash.events == self.flash_events
+        # The clean-up over, the application starts the watchdog: unlock, start, feed.
+        started = [key for _, _, key in m.iwdg[len(self.watchdog):]]
+        assert m.iwdg[:len(self.watchdog)] == self.watchdog
+        assert started in ([], [0x5555, 0xCCCC, 0xAAAA])
         assert_s9(m)
         # Until RAM is initialised the firmware stays on the slot's start-up vector table (main selects the
         # run-time table), and every register write happens with interrupts masked.
         assert not any(a == VTOR_REG for a, _, _, _ in writes), 'the vector table was changed before RAM initialisation'
         assert writes and all(w[3] for w in writes), 'an application register write happened with interrupts unmasked'
-        # Watchdog, backup domain, RCC_CSR, flash key/status/control/option registers stay untouched.
-        assert not any(0x40003000 <= a < 0x40003400 or a in (0x40023870, 0x40023874, 0x40023C04, 0x40023C08,
+        # Of the watchdogs only its own is written: 3 s of the 32 kHz clock. Backup domain, RCC_CSR and flash
+        # key/status/control/option registers stay untouched.
+        watchdog = [(a - 0x40003000, v) for a, v, _, _ in writes if 0x40003000 <= a < 0x40003400]
+        assert watchdog in ([], [(0, 0x5555), (4, 3), (8, 3000), (0, 0xCCCC), (0, 0xAAAA)])
+        assert not any(a in (0x40023870, 0x40023874, 0x40023C04, 0x40023C08,
                                                               0x40023C0C, 0x40023C10, 0x40023C14)
                        for a, _, _, _ in writes)
         assert m.irq_enables == set() and m.reg.get(SYST_CSR, 0) == 0

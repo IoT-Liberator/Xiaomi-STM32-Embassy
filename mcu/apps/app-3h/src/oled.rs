@@ -146,6 +146,7 @@ pub async fn oled_task(bus: board_3h::OledBus) {
                 now,
                 RETRY_MS,
                 |ui, status, at| {
+                    board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::DISPLAY);
                     run_panel(&mut input, ui, status, edge.take(), at);
                 },
             )

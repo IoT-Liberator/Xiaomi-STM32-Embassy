@@ -3,7 +3,6 @@
 #![no_std]
 #![no_main]
 
-#[cfg_attr(not(feature = "vb4"), path = "health_none.rs")]
 mod health;
 mod note;
 mod storage;
@@ -70,18 +69,8 @@ unsafe fn DefaultHandler(_irq: i16) {
 }
 
 /// Resets or stays stopped, see `purifier_ports::start`.
-#[cfg(feature = "vb4")]
 fn stop(why: u8) -> ! {
     purifier_ports::start::fault(why)
-}
-
-#[cfg(not(feature = "vb4"))]
-fn stop(_why: u8) -> ! {
-    cortex_m::interrupt::disable();
-    purifier_ports::emergency_stop();
-    loop {
-        cortex_m::asm::wfi()
-    }
 }
 
 fn ms() -> u64 {
@@ -167,7 +156,6 @@ async fn sample_keys(ports: &mut Ports, touch: &mut product_inputs::EliteTouch) 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
     let mut ports = purifier_ports::init();
-    #[cfg(feature = "vb4")]
     purifier_ports::start::unmask();
     health::step();
     let cause = purifier_ports::take_reset_cause();
@@ -288,20 +276,16 @@ async fn main(_spawner: Spawner) {
         if app.link.handover_due(now) {
             purifier_ports::loader::enter();
         }
-        let mut snap = decision.snapshot;
-        if ports.deadline_missed() {
-            snap.latched = true;
-            if let Some(motor) = snap.motor.as_mut() {
-                motor.target_rpm = 0;
-            }
-        }
+        let snap = decision.snapshot;
         let settings = app.ctl.settings();
         note::step(note::HOST);
         if let Some(frame) = app.link.poll_tx(now, settings, snap, &mut tx) {
             ports.uart_write(frame);
         }
+        ports.step_done();
         note::step(note::STORAGE);
         store.tick(&mut ports, &mut app, ms()).await;
+        ports.step_done();
         note::step(note::CLIMATE);
         if now >= next_climate {
             next_climate = now.saturating_add(1000);
@@ -310,6 +294,7 @@ async fn main(_spawner: Spawner) {
                 app.climate(ms(), r);
             }
             if let Some(compensate) = gas_feature {
+                ports.step_done();
                 app.link.product.gas =
                     gas_read(&mut ports, &mut gas_state, reading.filter(|_| compensate)).await;
                 if app.link.product.gas.is_some() {
@@ -317,6 +302,7 @@ async fn main(_spawner: Spawner) {
                 }
             }
         }
+        ports.step_done();
         note::step(note::DISPLAY);
         if now >= next_frame {
             let mut status = panel.status_from_link(now, &mut app.link, settings, &snap);
@@ -330,6 +316,7 @@ async fn main(_spawner: Spawner) {
             }
             next_frame = ms().saturating_add(50);
         }
+        ports.step_done();
         note::step(note::IDLE);
         Timer::after_millis(5).await;
     }

@@ -1,18 +1,20 @@
-//! 4 Pro: what happens before the application, after a fault and when the
-//! main loop stops.
+//! What happens before the application, after a fault and when the main loop
+//! stops.
 //!
 //! A start is counted in the backup registers until the application marks it
 //! healthy. A fault before that mark stops the fan and resets, and the watchdog
-//! turns a hang into the same. After three failed starts in a row the fourth
-//! does not run the application: it hands over to the loader.
+//! turns a hang into the same. After three failed starts in a row the fourth does
+//! not run the application: the 4 Pro hands over to its loader, the others stay
+//! stopped until a power cycle.
 //!
 //! A fault or a hang behind the mark starts the application again as well. The
 //! third one stays stopped until a power cycle. Ten good minutes clear the count.
 use super::{buzzer, fan};
-use core::ptr;
 use cortex_m::peripheral::{NVIC, SCB, SYST};
-use embassy_stm32::pac::{self, IWDG, RCC, rcc::regs};
-use purifier_core::boot::{Action, decode, encode, on_boot};
+#[cfg(feature = "vb4")]
+use embassy_stm32::pac::rcc::regs;
+use embassy_stm32::pac::{self, IWDG, RCC};
+use purifier_core::boot::{Action, decode, encode, on_boot, on_late_stop, stopped, why};
 
 /// Backup data registers 9 and 10 hold the attempt record, high half first. They
 /// keep it over a reset, and unlike RAM no loader uses them as its stack. The
@@ -25,46 +27,71 @@ const STEP: usize = 6;
 const STOP: usize = 7;
 /// Backup data register 11: stops of a healthy application that count.
 const LATE: usize = 10;
-/// The one that ends it until a power cycle.
-const LATE_LIMIT: u16 = 3;
+/// Registers 12 and 13: the reset flags this start has found, bits 16 to 31, and the
+/// step and stop of the last run.
+const FLAGS: usize = 11;
+const LAST: usize = 12;
 
 /// Clock the backup registers and allow writes. The fault path comes here too.
 fn open_backup() {
     RCC.apb1enr().modify(|w| {
+        #[cfg(not(feature = "meb1"))]
         w.set_bkpen(true);
+        // On out of reset, but the loader comes first.
+        #[cfg(feature = "meb1")]
+        w.set_rtcapben(true);
         w.set_pwren(true);
     });
+    #[cfg(not(feature = "meb1"))]
     pac::PWR.cr().modify(|w| w.set_dbp(true));
+    #[cfg(feature = "meb1")]
+    pac::PWR.cr1().modify(|w| w.set_dbp(true));
+}
+
+#[cfg(not(feature = "meb1"))]
+fn keep(register: usize, value: u16) {
+    pac::BKP.dr(register).write(|w| w.set_d(value));
+}
+
+#[cfg(not(feature = "meb1"))]
+fn kept(register: usize) -> u16 {
+    pac::BKP.dr(register).read().d()
+}
+
+/// The Elite's are 32 bits wide. Half of each is enough.
+#[cfg(feature = "meb1")]
+fn keep(register: usize, value: u16) {
+    pac::RTC.bkpr(register).write(|w| w.set_bkp(value.into()));
+}
+
+#[cfg(feature = "meb1")]
+fn kept(register: usize) -> u16 {
+    pac::RTC.bkpr(register).read().bkp() as u16
 }
 
 /// The main loop enters its part `step`. Backup registers do not wear.
 pub fn note_step(step: u8) {
-    pac::BKP.dr(STEP).write(|w| w.set_d(step.into()));
+    keep(STEP, step.into());
 }
 
-/// Two of the values of [`note_stop`].
-const PANIC: u8 = 1;
-const FAULT: u8 = 2;
-
-/// Why the controller stops: 1 panic, 2 fault, 3 motor deadline, 4 no host.
+/// Why the controller stops, see `purifier_core::boot::why`. A hand-over stays one.
 pub fn note_stop(stop: u8) {
     open_backup();
-    pac::BKP.dr(STOP).write(|w| w.set_d(stop.into()));
+    if kept(STOP) == why::HAND_OVER.into() {
+        return;
+    }
+    keep(STOP, stop.into());
 }
 
 /// The part that ran last before this start, and why it stopped.
 pub fn last_note() -> (u8, u8) {
-    // SAFETY: as in `reset_flags`.
-    let word = unsafe { ptr::read_volatile(NOTE) };
-    (word as u8, (word >> 8) as u8)
+    let [step, stop] = kept(LAST).to_be_bytes();
+    (step, stop)
 }
-
-/// What this start has found of the last one, next to the flags.
-const NOTE: *mut u32 = 0x2000_bff8 as *mut u32;
 
 pub(super) fn read_record() -> u32 {
     open_backup();
-    let [high, low] = RECORD.map(|n| u32::from(pac::BKP.dr(n).read().d()));
+    let [high, low] = RECORD.map(|n| u32::from(kept(n)));
     high << 16 | low
 }
 
@@ -73,24 +100,20 @@ pub(super) fn read_record() -> u32 {
 pub(super) fn write_record(word: u32) {
     open_backup();
     for (n, half) in RECORD.into_iter().zip([word >> 16, word & 0xffff]) {
-        pac::BKP.dr(n).write(|w| w.set_d(half as u16));
+        keep(n, half as u16);
     }
 }
 
-/// The reset flags this start has found, in the last 16 bytes of RAM. They are
-/// not linked.
-const FLAGS: *mut u32 = 0x2000_bff4 as *mut u32;
-
+/// The reset flags this start has found, where the register has them.
 pub(super) fn reset_flags() -> u32 {
-    // SAFETY: aligned RAM that no section and no stack uses, written before the
-    // application starts.
-    unsafe { ptr::read_volatile(FLAGS) }
+    u32::from(kept(FLAGS)) << 16
 }
 
-/// 3 s: the 40 kHz clock divided by 32.
-const WATCHDOG_RELOAD: u16 = 3750;
+/// 3 s of the internal slow clock divided by 32.
+const WATCHDOG_RELOAD: u16 = if cfg!(feature = "meb1") { 3000 } else { 3750 };
 
 /// Iterations to wait for a clock, a few cycles each.
+#[cfg(feature = "vb4")]
 const CLOCK_WAIT: usize = 100_000;
 
 // Runs before RAM is initialised, on the stack `set-sp` has just selected.
@@ -107,7 +130,7 @@ core::arch::global_asm!(
     prepare = sym prepare,
 );
 
-/// Touches registers and its stack, and the word for the reset flags.
+/// Touches registers and its stack.
 extern "C" fn prepare() {
     // A hang from here on ends in a reset, and the start counts as failed. The
     // application feeds it at fixed points until its main loop runs.
@@ -118,33 +141,24 @@ extern "C" fn prepare() {
     let mut word = read_record();
     // The flags stay until they are cleared, also over later resets.
     let flags = RCC.csr().read();
-    let watchdog = flags.iwdgrstf();
-    // SAFETY: aligned RAM that no section and no stack uses.
-    unsafe { ptr::write_volatile(FLAGS, flags.0) };
-    open_backup();
-    let [step, stop] = [STEP, STOP].map(|n| pac::BKP.dr(n).read().d() as u8);
-    // SAFETY: as above.
-    unsafe { ptr::write_volatile(NOTE, u32::from(step) | u32::from(stop) << 8) };
-    note_step(0);
-    note_stop(0);
+    keep(FLAGS, (flags.0 >> 16) as u16);
+    let stop = kept(STOP) as u8;
+    keep(LAST, u16::from_be_bytes([kept(STEP) as u8, stop]));
+    keep(STEP, 0);
+    keep(STOP, 0);
     if flags.porrstf() {
         // A power cycle starts anew, also if something kept the registers alive.
         word = 0;
     }
     RCC.csr().modify(|w| w.set_rmvf(true));
-    let late = pac::BKP.dr(LATE);
-    if decode(word) != Some(0) {
-        // A first start, or one that failed. Those have a count of their own.
-        if decode(word).is_none() {
-            late.write(|w| w.set_d(0));
-        }
-    } else if watchdog || matches!(stop, PANIC | FAULT) {
-        // The healthy application hung or failed.
-        let count = late.read().d().saturating_add(1);
-        late.write(|w| w.set_d(count));
-        if count >= LATE_LIMIT {
-            halt()
-        }
+    if decode(word).is_none() {
+        keep(LATE, 0);
+    }
+    let stopped = stopped(flags.0 & WATCHDOG_RESET != 0, stop);
+    let late = on_late_stop(kept(LATE) as u8, decode(word) == Some(0), stopped);
+    keep(LATE, late.count.into());
+    if late.halt {
+        halt()
     }
     let (action, next) = on_boot(word);
     write_record(next);
@@ -160,16 +174,22 @@ extern "C" fn prepare() {
     }
 }
 
+/// The independent watchdog's flag in `RCC_CSR`.
+const WATCHDOG_RESET: u32 = 1 << 29;
+
 /// Every block of this part that a firmware of this board uses, in the
 /// peripheral reset registers.
 /// Not the backup registers' block: they keep the notes of the last run.
+#[cfg(feature = "vb4")]
 const APB1_BLOCKS: u32 = 0x107e_c83f;
 /// Not GPIOC: PC8 stays high from the loader on.
+#[cfg(feature = "vb4")]
 const APB2_BLOCKS: u32 = 0x0000_ffed;
 
 /// PC8 most likely feeds the Wi-Fi module: low even for a moment, it starts
 /// again. Drive it before anything else, and put the other pins of the port
 /// back to inputs, as their reset does.
+#[cfg(feature = "vb4")]
 fn hold_wifi() {
     RCC.apb2enr().modify(|w| w.set_gpiocen(true));
     pac::GPIOC.bsrr().write(|w| w.set_bs(8, true));
@@ -181,20 +201,38 @@ fn hold_wifi() {
         .write_value(pac::gpio::regs::Cr(0x4444_4444));
 }
 
-/// Put back to reset what the stage before may have left running: SysTick,
-/// interrupts, the clock, DMA channels and the peripherals. The watchdog
-/// cannot be stopped. False: the core is not on its internal oscillator.
+/// Interrupt lines, 32 in each register.
+const LINES: usize = if cfg!(feature = "meb1") { 4 } else { 2 };
+
+/// Put back to reset what the stage before may have left running: SysTick and the
+/// interrupts, on the 4 Pro also the clock, DMA channels and the peripherals. On the
+/// others it is not established which of their pins the Wi-Fi module depends on. The
+/// watchdog cannot be stopped. False: the core is not on its internal oscillator.
 unsafe fn clean_up() -> bool {
     // SAFETY: the caller has the core and the peripherals to itself.
     let nvic = unsafe {
         (*SYST::PTR).csr.write(0);
         &*NVIC::PTR
     };
-    // 60 lines. SAFETY: masked anyway.
+    // SAFETY: masked anyway.
     nvic.icer
         .iter()
-        .take(2)
+        .take(LINES)
         .for_each(|r| unsafe { r.write(u32::MAX) });
+    #[cfg(feature = "vb4")]
+    if !reset_peripherals() {
+        return false;
+    }
+    // SAFETY: as above; pending PendSV and SysTick go too.
+    unsafe {
+        nvic.icpr.iter().take(LINES).for_each(|r| r.write(u32::MAX));
+        (*SCB::PTR).icsr.write(1 << 27 | 1 << 25);
+    }
+    true
+}
+
+#[cfg(feature = "vb4")]
+fn reset_peripherals() -> bool {
     hold_wifi();
     // The clock first: a reset of the power block ends the mode that the
     // fastest clocks need.
@@ -220,14 +258,10 @@ unsafe fn clean_up() -> bool {
     RCC.apb2rstr().write_value(regs::Apb2rstr(0));
     RCC.apb1enr().write_value(regs::Apb1enr(0));
     RCC.apb2enr().write_value(regs::Apb2enr(0));
-    // SAFETY: as above; pending PendSV and SysTick go too.
-    unsafe {
-        nvic.icpr.iter().take(2).for_each(|r| r.write(u32::MAX));
-        (*SCB::PTR).icsr.write(1 << 27 | 1 << 25);
-    }
     true
 }
 
+#[cfg(feature = "vb4")]
 fn on_internal_clock() -> bool {
     let wait = |done: fn() -> bool| (0..CLOCK_WAIT).any(|_| done());
     RCC.cr().modify(|w| w.set_hsion(true));
@@ -253,7 +287,15 @@ fn on_internal_clock() -> bool {
 
 /// The fan's timer is not clocked before the drivers exist.
 pub(super) fn stop_fan() {
-    if RCC.apb1enr().read().tim4en() {
+    let clocks = RCC.apb1enr().read();
+    let clocked = if cfg!(feature = "vb4") {
+        clocks.tim4en()
+    } else if cfg!(feature = "meb1") {
+        clocks.tim3en()
+    } else {
+        clocks.tim2en()
+    };
+    if clocked {
         fan::emergency_stop();
     }
     buzzer::silence();
@@ -296,7 +338,7 @@ pub fn mark_healthy() {
 /// The application has run well for long enough.
 pub fn forget_late_stops() {
     open_backup();
-    pac::BKP.dr(LATE).write(|w| w.set_d(0));
+    keep(LATE, 0);
 }
 
 /// Start the 3 s watchdog.

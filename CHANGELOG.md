@@ -23,6 +23,11 @@
   Smartmi cleaned air and mean PM2.5 are counted.
 - **Elite, 4, 4 Pro and Smartmi**: [two keys held](docs/PANEL_INPUT.md#two-keys) ask for
   pairing or reset the unit.
+- **All models**: after a fault or a hang the controller [starts again](docs/FAULT_STOP.md#after-a-stop-on-all-five)
+  in the saved mode. The third time without ten good minutes in between it stays
+  stopped until a power cycle. `91:7` tells how the last run ended.
+- **Elite, 4 and Smartmi**: the fan stops when the main loop is 150 ms late. On these
+  and on 4 Pro the controller starts again then, as on the 3H.
 - **3H**: the network reset at the keys goes only to a host known to be an original one.
 - **3H**: a counter in a memory that was never written counts.
 
@@ -47,7 +52,7 @@
 - **Elite, 4 and 4 Pro**: with an original Wi-Fi processor the brightness key, held
   for 7 s, [resets the network](docs/PANEL_INPUT.md#elite-4-and-4-pro).
 - **4 Pro**: a start of the controller no longer takes the Wi-Fi module down.
-- **4 Pro**: after a fault or a hang the application [starts again](docs/FAULT_STOP.md#4-pro)
+- **4 Pro**: after a fault or a hang the application [starts again](docs/FAULT_STOP.md#after-a-stop-on-all-five)
   in the saved mode. The third one without ten good minutes in between stays
   stopped until a power cycle.
 - **All models**: [`91:7`](docs/MIIO_EXTENSIONS.md#last-stop) tells how the previous run
@@ -55,7 +60,7 @@
 - **Elite, 4, 4 Pro and Smartmi**: the waits for the display and for the host line
   have a limit.
 - **4 Pro**, in simulation: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi), a 3 s watchdog and
-  the [fault policy of the 3H](docs/FAULT_STOP.md#4-pro). An optional build
+  the [fault policy of the 3H](docs/FAULT_STOP.md#after-a-stop-on-all-five). An optional build
   [hands over to the original loader](docs/UPDATE_ENTRY.md#4-pro), checked on one
   unit. Hardware installation remains unsupported.
 

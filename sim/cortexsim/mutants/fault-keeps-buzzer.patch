@@ -11,4 +11,4 @@ Fails: A Fault Silences The Buzzer: fault: buzzer not silenced
 -    board_3h::buzzer::emergency_silence();
  }
  
- fn stop_then_reset_or_halt() -> ! {
+ fn stop_then_reset_or_halt(why: u8) -> ! {

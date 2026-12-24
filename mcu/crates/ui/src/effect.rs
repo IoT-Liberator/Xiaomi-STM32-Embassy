@@ -27,6 +27,8 @@ pub enum Effect {
     },
     /// Factory reset: child lock off, defaults, and the ESP32 told (`restore`).
     FactoryReset,
+    /// Child lock off, nothing else.
+    Unlock,
     /// Filter life back to 100 %.
     ResetFilter,
     /// Clear the motor fault latch.
