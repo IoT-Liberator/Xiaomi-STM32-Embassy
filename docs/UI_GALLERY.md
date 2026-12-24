@@ -2,65 +2,91 @@
 
 [Board comparison](PURIFIER_PROFILES.md) · [Display driver](DRIVER_OLED.md) · [How to use the buttons](PANEL_INPUT.md) · [Rendering details](UI_OLED.md)
 
-These are **128 × 96 pixel display frames** from the Mi Air Purifier 3H. The
-original screens of the 4, 4 Pro, Elite and Smartmi are [further down](#original-screens-on-the-other-models).
-The left column shows Xiaomi firmware 0017 in an emulator. The right
-column shows the 3H Rust renderer for the same reading or the corresponding task. Images are enlarged
-for reading. The pixels show the information sent to the panel. Actual
-brightness, contrast and panel wear depend on the display.
+These are **128 × 96 pixel display frames**, one row per screen. The first five
+columns show the original Xiaomi and Smartmi firmware in an emulator, with the
+controller firmware version in brackets. The last column shows the 3H Rust
+renderer for the same reading or the corresponding task. The pixels show the
+information sent to the panel. Actual brightness, contrast and panel wear
+depend on the display.
 
-[Readings](#readings) · [Modes](#mode-selection) · [Filter and alerts](#filter-and-alerts) · [Updates](#update-progress) · [Other models](#original-screens-on-the-other-models) · [Pairing](#pairing) · [Animated gestures](#animated-gestures)
+A dash means that the model has no such screen or that it was not captured.
+
+[Readings](#readings) · [Modes](#mode-selection) · [Filter and alerts](#filter-and-alerts) · [Updates](#update-progress) · [Pairing](#pairing) · [Animated gestures](#animated-gestures)
 
 ## Readings
 
-The examples use 22 °C, 45% relative humidity and a connected Wi-Fi link.
-Xiaomi pads the PM2.5 value to three digits. The Rust UI labels the
-measurement, spells out the mode and adds a segmented air-quality scale.
+The main screens use 22 °C, 45% relative humidity and a connected Wi-Fi link.
+The original firmware pads the PM2.5 value to three digits. The Rust UI labels
+the measurement, spells out the mode and adds a segmented air-quality scale.
 
-| Xiaomi v17 | Rust UI | What to look for |
-| :---: | :---: | --- |
-| <img src="images/3h/xiaomi/boot.png" alt="Xiaomi Startup" width="256"> | <img src="../sim/golden/ui/boot.png" alt="Rust Startup" width="256"> | **Startup**<br>Xiaomi shows the Mi mark. The Rust application shows the purifier symbol and name. |
-| <img src="images/3h/xiaomi/auto-12.png" alt="Xiaomi Auto · 12 µg/m³" width="256"> | <img src="../sim/golden/ui/main_pm12.png" alt="Rust Auto · 12 µg/m³" width="256"> | **Auto · 12 µg/m³**<br>Read the PM2.5 value in the center. Temperature and humidity move to the lower corners. |
-| <img src="images/3h/xiaomi/auto-60.png" alt="Xiaomi Auto · 60 µg/m³" width="256"> | <img src="../sim/golden/ui/main_pm60.png" alt="Rust Auto · 60 µg/m³" width="256"> | **Auto · 60 µg/m³**<br>The filled portion of the scale increases as the reading rises. |
-| <img src="images/3h/xiaomi/auto-130.png" alt="Xiaomi Auto · 130 µg/m³" width="256"> | <img src="../sim/golden/ui/main_pm130.png" alt="Rust Auto · 130 µg/m³" width="256"> | **Auto · 130 µg/m³**<br>The bar and the number use the same particle reading. |
-| <img src="images/3h/xiaomi/auto-300.png" alt="Xiaomi Auto · 300 µg/m³" width="256"> | <img src="../sim/golden/ui/main_pm300.png" alt="Rust Auto · 300 µg/m³" width="256"> | **Auto · 300 µg/m³**<br>The scale can fill completely while the number remains readable. |
-| <img src="images/3h/xiaomi/fahrenheit.png" alt="Xiaomi Fahrenheit" width="256"> | <img src="../sim/golden/ui/main_fahrenheit.png" alt="Rust Fahrenheit" width="256"> | **Fahrenheit**<br>At 22 °C, the rounded value is 72 °F. The temperature unit changes independently of the particle reading. |
-| <img src="images/3h/xiaomi/sleep-8.png" alt="Xiaomi Sleep" width="256"> | <img src="../sim/golden/ui/main_sleep.png" alt="Rust Sleep" width="256"> | **Sleep**<br>PM2.5 is 8 µg/m³. The crescent in the stock status row becomes a text label. |
-| <img src="images/3h/xiaomi/favorite-12.png" alt="Xiaomi Favorite" width="256"> | <img src="../sim/golden/ui/main_favorite.png" alt="Rust Favorite" width="256"> | **Favorite**<br>Xiaomi uses one heart for all 15 levels. The Rust screen also shows the selected level, here 9. |
-| <img src="images/3h/xiaomi/manual1-12.png" alt="Xiaomi Manual · level 1" width="256"> | <img src="images/3h/level-1.png" alt="Rust Manual · level 1" width="256"> | **Manual · level 1**<br>The wave count and the Level 1 label identify the same setting. |
-| <img src="images/3h/xiaomi/level2-12.png" alt="Xiaomi Manual · level 2" width="256"> | <img src="../sim/golden/ui/main_level2.png" alt="Rust Manual · level 2" width="256"> | **Manual · level 2**<br>The wave count and the Level 2 label identify the same setting. |
-| <img src="images/3h/xiaomi/manual3-12.png" alt="Xiaomi Manual · level 3" width="256"> | <img src="images/3h/level-3.png" alt="Rust Manual · level 3" width="256"> | **Manual · level 3**<br>The wave count and the Level 3 label identify the same setting. |
-| <img src="images/3h/xiaomi/network-unprovisioned.png" alt="Xiaomi main screen without a Wi-Fi connection" width="256"> | <img src="../sim/golden/ui/net_unprovisioned.png" alt="Rust unprovisioned Wi-Fi indicator" width="256"> | **Wi-Fi unprovisioned**<br>The original screen leaves the Wi-Fi position empty. The Rust UI hides the icon too. |
+| Screen | 3H (v17) | 4 (v23) | 4 Pro (v27) | Elite (v57) | ZA1 (v21) | Rust UI |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Startup** | <img src="images/3h/xiaomi/boot.png" alt="3H: Startup" width="128"> | <img src="images/4/xiaomi/boot.png" alt="4: Startup" width="128"> | <img src="images/4-pro/xiaomi/boot.png" alt="4 Pro: Startup" width="128"> | <img src="images/elite/xiaomi/boot.png" alt="Elite: Startup" width="128"> | <img src="images/smartmi/xiaomi/boot.png" alt="ZA1: Startup" width="128"> | <img src="../sim/golden/ui/boot.png" alt="Rust UI: Startup" width="128"> |
+| **Auto · 12 µg/m³** | <img src="images/3h/xiaomi/auto-12.png" alt="3H: Auto · 12 µg/m³" width="128"> | <img src="images/4/xiaomi/auto-12.png" alt="4: Auto · 12 µg/m³" width="128"> | <img src="images/4-pro/xiaomi/auto-12.png" alt="4 Pro: Auto · 12 µg/m³" width="128"> | <img src="images/elite/xiaomi/auto-12.png" alt="Elite: Auto · 12 µg/m³" width="128"> | <img src="images/smartmi/xiaomi/auto-12.png" alt="ZA1: Auto · 12 µg/m³" width="128"> | <img src="../sim/golden/ui/main_pm12.png" alt="Rust UI: Auto · 12 µg/m³" width="128"> |
+| **Auto · 60 µg/m³** | <img src="images/3h/xiaomi/auto-60.png" alt="3H: Auto · 60 µg/m³" width="128"> | <img src="images/4/xiaomi/auto-60.png" alt="4: Auto · 60 µg/m³" width="128"> | <img src="images/4-pro/xiaomi/auto-60.png" alt="4 Pro: Auto · 60 µg/m³" width="128"> | <img src="images/elite/xiaomi/auto-60.png" alt="Elite: Auto · 60 µg/m³" width="128"> | <img src="images/smartmi/xiaomi/auto-60.png" alt="ZA1: Auto · 60 µg/m³" width="128"> | <img src="../sim/golden/ui/main_pm60.png" alt="Rust UI: Auto · 60 µg/m³" width="128"> |
+| **Auto · 130 µg/m³** | <img src="images/3h/xiaomi/auto-130.png" alt="3H: Auto · 130 µg/m³" width="128"> | <img src="images/4/xiaomi/auto-130.png" alt="4: Auto · 130 µg/m³" width="128"> | <img src="images/4-pro/xiaomi/auto-130.png" alt="4 Pro: Auto · 130 µg/m³" width="128"> | <img src="images/elite/xiaomi/auto-130.png" alt="Elite: Auto · 130 µg/m³" width="128"> | <img src="images/smartmi/xiaomi/auto-130.png" alt="ZA1: Auto · 130 µg/m³" width="128"> | <img src="../sim/golden/ui/main_pm130.png" alt="Rust UI: Auto · 130 µg/m³" width="128"> |
+| **Auto · 300 µg/m³** | <img src="images/3h/xiaomi/auto-300.png" alt="3H: Auto · 300 µg/m³" width="128"> | <img src="images/4/xiaomi/auto-300.png" alt="4: Auto · 300 µg/m³" width="128"> | <img src="images/4-pro/xiaomi/auto-300.png" alt="4 Pro: Auto · 300 µg/m³" width="128"> | <img src="images/elite/xiaomi/auto-300.png" alt="Elite: Auto · 300 µg/m³" width="128"> | <img src="images/smartmi/xiaomi/auto-300.png" alt="ZA1: Auto · 300 µg/m³" width="128"> | <img src="../sim/golden/ui/main_pm300.png" alt="Rust UI: Auto · 300 µg/m³" width="128"> |
+| **Fahrenheit** | <img src="images/3h/xiaomi/fahrenheit.png" alt="3H: Fahrenheit" width="128"> | <img src="images/4/xiaomi/fahrenheit.png" alt="4: Fahrenheit" width="128"> | <img src="images/4-pro/xiaomi/fahrenheit.png" alt="4 Pro: Fahrenheit" width="128"> | — | — | <img src="../sim/golden/ui/main_fahrenheit.png" alt="Rust UI: Fahrenheit" width="128"> |
+| **Sleep · 8 µg/m³** | <img src="images/3h/xiaomi/sleep-8.png" alt="3H: Sleep · 8 µg/m³" width="128"> | <img src="images/4/xiaomi/sleep-8.png" alt="4: Sleep · 8 µg/m³" width="128"> | <img src="images/4-pro/xiaomi/sleep-8.png" alt="4 Pro: Sleep · 8 µg/m³" width="128"> | <img src="images/elite/xiaomi/sleep-8.png" alt="Elite: Sleep · 8 µg/m³" width="128"> | <img src="images/smartmi/xiaomi/sleep-8.png" alt="ZA1: Sleep · 8 µg/m³" width="128"> | <img src="../sim/golden/ui/main_sleep.png" alt="Rust UI: Sleep · 8 µg/m³" width="128"> |
+| **Favorite** | <img src="images/3h/xiaomi/favorite-12.png" alt="3H: Favorite" width="128"> | <img src="images/4/xiaomi/favorite-12.png" alt="4: Favorite" width="128"> | <img src="images/4-pro/xiaomi/favorite-12.png" alt="4 Pro: Favorite" width="128"> | <img src="images/elite/xiaomi/favorite-12.png" alt="Elite: Favorite" width="128"> | <img src="images/smartmi/xiaomi/favorite-12.png" alt="ZA1: Favorite" width="128"> | <img src="../sim/golden/ui/main_favorite.png" alt="Rust UI: Favorite" width="128"> |
+| **Manual · level 1** | <img src="images/3h/xiaomi/manual1-12.png" alt="3H: Manual · level 1" width="128"> | <img src="images/4/xiaomi/manual1-12.png" alt="4: Manual · level 1" width="128"> | <img src="images/4-pro/xiaomi/manual1-12.png" alt="4 Pro: Manual · level 1" width="128"> | <img src="images/elite/xiaomi/manual1-12.png" alt="Elite: Manual · level 1" width="128"> | — | <img src="images/3h/level-1.png" alt="Rust UI: Manual · level 1" width="128"> |
+| **Manual · level 2** | <img src="images/3h/xiaomi/level2-12.png" alt="3H: Manual · level 2" width="128"> | <img src="images/4/xiaomi/level2-12.png" alt="4: Manual · level 2" width="128"> | <img src="images/4-pro/xiaomi/level2-12.png" alt="4 Pro: Manual · level 2" width="128"> | <img src="images/elite/xiaomi/level2-12.png" alt="Elite: Manual · level 2" width="128"> | — | <img src="../sim/golden/ui/main_level2.png" alt="Rust UI: Manual · level 2" width="128"> |
+| **Manual · level 3** | <img src="images/3h/xiaomi/manual3-12.png" alt="3H: Manual · level 3" width="128"> | <img src="images/4/xiaomi/manual3-12.png" alt="4: Manual · level 3" width="128"> | <img src="images/4-pro/xiaomi/manual3-12.png" alt="4 Pro: Manual · level 3" width="128"> | <img src="images/elite/xiaomi/manual3-12.png" alt="Elite: Manual · level 3" width="128"> | — | <img src="images/3h/level-3.png" alt="Rust UI: Manual · level 3" width="128"> |
+| **Higher PM10 or TVOC** | — | — | <img src="images/4-pro/xiaomi/second-reading.png" alt="4 Pro: Higher PM10 or TVOC" width="128"> | <img src="images/elite/xiaomi/second-reading.png" alt="Elite: Higher PM10 or TVOC" width="128"> | <img src="images/smartmi/xiaomi/second-reading.png" alt="ZA1: Higher PM10 or TVOC" width="128"> | — |
+| **Wi-Fi unprovisioned** | <img src="images/3h/xiaomi/network-unprovisioned.png" alt="3H: Wi-Fi unprovisioned" width="128"> | <img src="images/4/xiaomi/network-unprovisioned.png" alt="4: Wi-Fi unprovisioned" width="128"> | <img src="images/4-pro/xiaomi/network-unprovisioned.png" alt="4 Pro: Wi-Fi unprovisioned" width="128"> | <img src="images/elite/xiaomi/network-unprovisioned.png" alt="Elite: Wi-Fi unprovisioned" width="128"> | <img src="images/smartmi/xiaomi/network-unprovisioned.png" alt="ZA1: Wi-Fi unprovisioned" width="128"> | <img src="../sim/golden/ui/net_unprovisioned.png" alt="Rust UI: Wi-Fi unprovisioned" width="128"> |
+
+- **Second reading:** the dotted bar on the 4 Pro and Elite is the PM10 level.
+  The bar on ZA1 is TVOC. This row uses 6 µg/m³ PM2.5 and 48% humidity.
+- **Fahrenheit:** the unit changes independently of the particle reading. The
+  Rust UI rounds 22 °C to 72 °F.
+- **Favorite:** the original screens use one heart for every level. The Rust
+  screen also shows the selected level, here 9.
+- **ZA1** has no Manual levels. Its PM2.5 label pulses at high readings.
+- **Wi-Fi unprovisioned:** the 3H, Elite, ZA1 and Rust UI hide the icon. The 4
+  and 4 Pro show it with an exclamation mark.
 
 ## Mode selection
 
 After a short press the original UI briefly enlarges the selected icon.
 The Rust list highlights the selection and shows where the next press
-will take you. Smartmi has no Manual levels and uses a shorter list.
+will take you. ZA1 has no Manual levels and uses a shorter list.
 
-| Xiaomi v17 | Rust UI | What to look for |
-| :---: | :---: | --- |
-| <img src="images/3h/xiaomi/mode-auto.png" alt="Xiaomi Auto" width="256"> | <img src="../sim/golden/ui/mode_auto.png" alt="Rust Auto" width="256"> | **Auto**<br>Automatic speed control. |
-| <img src="images/3h/xiaomi/mode-sleep.png" alt="Xiaomi Sleep" width="256"> | <img src="../sim/golden/ui/mode_sleep.png" alt="Rust Sleep" width="256"> | **Sleep**<br>Quiet operation. |
-| <img src="images/3h/xiaomi/mode-favorite.png" alt="Xiaomi Favorite" width="256"> | <img src="../sim/golden/ui/mode_favorite.png" alt="Rust Favorite" width="256"> | **Favorite**<br>Return to the saved Favorite speed. |
-| <img src="images/3h/xiaomi/mode-manual1.png" alt="Xiaomi Level 1" width="256"> | <img src="images/3h/select-level-1.png" alt="Rust Level 1" width="256"> | **Level 1**<br>First Manual speed after Sleep. |
-| <img src="images/3h/xiaomi/mode-manual2.png" alt="Xiaomi Level 2" width="256"> | <img src="images/3h/select-level-2.png" alt="Rust Level 2" width="256"> | **Level 2**<br>Middle Manual speed. |
-| <img src="images/3h/xiaomi/mode-manual3.png" alt="Xiaomi Level 3" width="256"> | <img src="images/3h/select-level-3.png" alt="Rust Level 3" width="256"> | **Level 3**<br>Last Manual speed before Favorite. |
+| Screen | 3H (v17) | 4 (v23) | 4 Pro (v27) | Elite (v57) | ZA1 (v21) | Rust UI |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Auto** | <img src="images/3h/xiaomi/mode-auto.png" alt="3H: Auto" width="128"> | <img src="images/4/xiaomi/mode-auto.png" alt="4: Auto" width="128"> | <img src="images/4-pro/xiaomi/mode-auto.png" alt="4 Pro: Auto" width="128"> | <img src="images/elite/xiaomi/mode-auto.png" alt="Elite: Auto" width="128"> | <img src="images/smartmi/xiaomi/mode-auto.png" alt="ZA1: Auto" width="128"> | <img src="../sim/golden/ui/mode_auto.png" alt="Rust UI: Auto" width="128"> |
+| **Sleep** | <img src="images/3h/xiaomi/mode-sleep.png" alt="3H: Sleep" width="128"> | <img src="images/4/xiaomi/mode-sleep.png" alt="4: Sleep" width="128"> | <img src="images/4-pro/xiaomi/mode-sleep.png" alt="4 Pro: Sleep" width="128"> | <img src="images/elite/xiaomi/mode-sleep.png" alt="Elite: Sleep" width="128"> | <img src="images/smartmi/xiaomi/mode-sleep.png" alt="ZA1: Sleep" width="128"> | <img src="../sim/golden/ui/mode_sleep.png" alt="Rust UI: Sleep" width="128"> |
+| **Favorite** | <img src="images/3h/xiaomi/mode-favorite.png" alt="3H: Favorite" width="128"> | <img src="images/4/xiaomi/mode-favorite.png" alt="4: Favorite" width="128"> | <img src="images/4-pro/xiaomi/mode-favorite.png" alt="4 Pro: Favorite" width="128"> | <img src="images/elite/xiaomi/mode-favorite.png" alt="Elite: Favorite" width="128"> | <img src="images/smartmi/xiaomi/mode-favorite.png" alt="ZA1: Favorite" width="128"> | <img src="../sim/golden/ui/mode_favorite.png" alt="Rust UI: Favorite" width="128"> |
+| **Level 1** | <img src="images/3h/xiaomi/mode-manual1.png" alt="3H: Level 1" width="128"> | <img src="images/4/xiaomi/mode-manual1.png" alt="4: Level 1" width="128"> | <img src="images/4-pro/xiaomi/mode-manual1.png" alt="4 Pro: Level 1" width="128"> | <img src="images/elite/xiaomi/mode-manual1.png" alt="Elite: Level 1" width="128"> | — | <img src="images/3h/select-level-1.png" alt="Rust UI: Level 1" width="128"> |
+| **Level 2** | <img src="images/3h/xiaomi/mode-manual2.png" alt="3H: Level 2" width="128"> | <img src="images/4/xiaomi/mode-manual2.png" alt="4: Level 2" width="128"> | <img src="images/4-pro/xiaomi/mode-manual2.png" alt="4 Pro: Level 2" width="128"> | <img src="images/elite/xiaomi/mode-manual2.png" alt="Elite: Level 2" width="128"> | — | <img src="images/3h/select-level-2.png" alt="Rust UI: Level 2" width="128"> |
+| **Level 3** | <img src="images/3h/xiaomi/mode-manual3.png" alt="3H: Level 3" width="128"> | <img src="images/4/xiaomi/mode-manual3.png" alt="4: Level 3" width="128"> | <img src="images/4-pro/xiaomi/mode-manual3.png" alt="4 Pro: Level 3" width="128"> | <img src="images/elite/xiaomi/mode-manual3.png" alt="Elite: Level 3" width="128"> | — | <img src="images/3h/select-level-3.png" alt="Rust UI: Level 3" width="128"> |
+| **Plasma on** | — | — | — | <img src="images/elite/xiaomi/plasma-on.png" alt="Elite: Plasma on" width="128"> | — | — |
+| **Plasma off** | — | — | — | <img src="images/elite/xiaomi/plasma-off.png" alt="Elite: Plasma off" width="128"> | — | — |
+| **UV off** | — | — | — | <img src="images/elite/xiaomi/uv-off.png" alt="Elite: UV off" width="128"> | — | — |
 
 ## Filter and alerts
 
-The filter-life examples use the same percentage on both renderers.
 An unread tag is a separate condition from zero remaining life.
 
-| Xiaomi v17 | Rust UI | What to look for |
-| :---: | :---: | --- |
-| <img src="images/3h/xiaomi/filter100.png" alt="Xiaomi Filter · 100%" width="256"> | <img src="../sim/golden/ui/filter_life.png" alt="Rust Filter · 100%" width="256"> | **Filter · 100%**<br>Full remaining life. |
-| <img src="images/3h/xiaomi/filter7.png" alt="Xiaomi Filter · 7%" width="256"> | <img src="images/3h/filter-7.png" alt="Rust Filter · 7%" width="256"> | **Filter · 7%**<br>A low remaining value is still a valid reading. |
-| <img src="images/3h/xiaomi/filter0.png" alt="Xiaomi Filter · 0%" width="256"> | <img src="images/3h/filter-0.png" alt="Rust Filter · 0%" width="256"> | **Filter · 0%**<br>The calculated lifetime has been exhausted. |
-| <img src="images/3h/xiaomi/filter-warning.png" alt="Xiaomi Filter recognition" width="256"> | <img src="../sim/golden/ui/filter_unknown.png" alt="Rust Filter recognition" width="256"> | **Filter recognition**<br>These warnings differ. Xiaomi requests an official filter. The Rust UI reports a tag read failure, explains the fallback and suggests reinserting the filter. |
-| <img src="images/3h/xiaomi/door.png" alt="Xiaomi Open filter door" width="256"> | <img src="../sim/golden/ui/door.png" alt="Rust Open filter door" width="256"> | **Open filter door**<br>The Rust screen also explains how to resume operation and how to start a filter reset. |
-| <img src="images/3h/xiaomi/motor-error.png" alt="Xiaomi Motor error" width="256"> | <img src="../sim/golden/ui/fault.png" alt="Rust Motor error" width="256"> | **Motor error**<br>The Rust UI shows fault 1 and the local fan restart gesture. A restart needs confirmation. |
-| <img src="images/3h/xiaomi/lock.png" alt="Xiaomi Child lock" width="256"> | <img src="../sim/golden/ui/note_child_lock.png" alt="Rust Child lock" width="256"> | **Child lock**<br>The stock confirmation uses a closed padlock. The Rust notice shown on a blocked touch also explains the unlock gesture. |
+| Screen | 3H (v17) | 4 (v23) | 4 Pro (v27) | Elite (v57) | ZA1 (v21) | Rust UI |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Filter · 100%** | <img src="images/3h/xiaomi/filter100.png" alt="3H: Filter · 100%" width="128"> | <img src="images/4/xiaomi/filter100.png" alt="4: Filter · 100%" width="128"> | <img src="images/4-pro/xiaomi/filter100.png" alt="4 Pro: Filter · 100%" width="128"> | <img src="images/elite/xiaomi/filter100.png" alt="Elite: Filter · 100%" width="128"> | <img src="images/smartmi/xiaomi/filter100.png" alt="ZA1: Filter · 100%" width="128"> | <img src="../sim/golden/ui/filter_life.png" alt="Rust UI: Filter · 100%" width="128"> |
+| **Filter · 7% (ZA1: 4%)** | <img src="images/3h/xiaomi/filter7.png" alt="3H: Filter · 7% (ZA1: 4%)" width="128"> | — | — | — | <img src="images/smartmi/xiaomi/filter-low.png" alt="ZA1: Filter · 7% (ZA1: 4%)" width="128"> | <img src="images/3h/filter-7.png" alt="Rust UI: Filter · 7% (ZA1: 4%)" width="128"> |
+| **Filter · 0%** | <img src="images/3h/xiaomi/filter0.png" alt="3H: Filter · 0%" width="128"> | — | <img src="images/4-pro/xiaomi/filter0.png" alt="4 Pro: Filter · 0%" width="128"> | — | <img src="images/smartmi/xiaomi/filter0.png" alt="ZA1: Filter · 0%" width="128"> | <img src="images/3h/filter-0.png" alt="Rust UI: Filter · 0%" width="128"> |
+| **Filter not recognized** | <img src="images/3h/xiaomi/filter-warning.png" alt="3H: Filter not recognized" width="128"> | <img src="images/4/xiaomi/filter-warning.png" alt="4: Filter not recognized" width="128"> | <img src="images/4-pro/xiaomi/filter-warning.png" alt="4 Pro: Filter not recognized" width="128"> | <img src="images/elite/xiaomi/filter-warning.png" alt="Elite: Filter not recognized" width="128"> | <img src="images/smartmi/xiaomi/filter-warning.png" alt="ZA1: Filter not recognized" width="128"> | <img src="../sim/golden/ui/filter_unknown.png" alt="Rust UI: Filter not recognized" width="128"> |
+| **Filter door open** | <img src="images/3h/xiaomi/door.png" alt="3H: Filter door open" width="128"> | — | — | — | — | <img src="../sim/golden/ui/door.png" alt="Rust UI: Filter door open" width="128"> |
+| **Top cover open** | — | — | — | <img src="images/elite/xiaomi/lid.png" alt="Elite: Top cover open" width="128"> | — | — |
+| **Motor error** | <img src="images/3h/xiaomi/motor-error.png" alt="3H: Motor error" width="128"> | <img src="images/4/xiaomi/motor-error.png" alt="4: Motor error" width="128"> | <img src="images/4-pro/xiaomi/motor-error.png" alt="4 Pro: Motor error" width="128"> | <img src="images/elite/xiaomi/motor-error.png" alt="Elite: Motor error" width="128"> | <img src="images/smartmi/xiaomi/motor-error.png" alt="ZA1: Motor error" width="128"> | <img src="../sim/golden/ui/fault.png" alt="Rust UI: Motor error" width="128"> |
+| **Child lock** | <img src="images/3h/xiaomi/lock.png" alt="3H: Child lock" width="128"> | <img src="images/4/xiaomi/lock.png" alt="4: Child lock" width="128"> | <img src="images/4-pro/xiaomi/lock.png" alt="4 Pro: Child lock" width="128"> | <img src="images/elite/xiaomi/lock.png" alt="Elite: Child lock" width="128"> | <img src="images/smartmi/xiaomi/lock.png" alt="ZA1: Child lock" width="128"> | <img src="../sim/golden/ui/note_child_lock.png" alt="Rust UI: Child lock" width="128"> |
+| **Unlocked** | <img src="images/3h/xiaomi/unlock.png" alt="3H: Unlocked" width="128"> | <img src="images/4/xiaomi/unlock.png" alt="4: Unlocked" width="128"> | <img src="images/4-pro/xiaomi/unlock.png" alt="4 Pro: Unlocked" width="128"> | <img src="images/elite/xiaomi/unlock.png" alt="Elite: Unlocked" width="128"> | <img src="images/smartmi/xiaomi/unlock.png" alt="ZA1: Unlocked" width="128"> | — |
+
+- **Filter not recognized:** the 3H and ZA1 ask for an official filter. The Rust
+  UI reports a tag read failure and explains the fallback.
+- **Filter door open:** the Rust screen also explains how to resume operation
+  and how to start a filter reset.
+- **Motor error:** the Rust UI shows the fault number and the local fan restart
+  gesture. A restart needs confirmation.
+- **Child lock:** the Rust notice shown on a blocked touch also explains the
+  unlock gesture.
 
 ## Update progress
 
@@ -69,42 +95,17 @@ The Wi-Fi processor can include an integer percentage in
 retains the highest value reported in the session. It never advances the
 bar just because time has passed.
 
-| Xiaomi v17 | Rust UI | What to look for |
-| :---: | :---: | --- |
-| <img src="images/3h/xiaomi/update.png" alt="Xiaomi No percentage" width="256"> | <img src="../sim/golden/ui/update_unknown.png" alt="Rust No percentage" width="256"> | **No percentage**<br>The original status and an MCU update request have no measured completion percentage. The Rust bar stays empty. |
-| <img src="images/3h/xiaomi/update.png" alt="Xiaomi ESP32 update at 42%" width="256"> | <img src="../sim/golden/ui/update.png" alt="Rust ESP32 update at 42%" width="256"> | **ESP32 update at 42%**<br>With progress reports, all five profiles can show a percentage. Xiaomi v17 has a single update notice. |
+| Screen | 3H (v17) | 4 (v23) | 4 Pro (v27) | Elite (v57) | ZA1 (v21) | Rust UI |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **No percentage** | <img src="images/3h/xiaomi/update.png" alt="3H: No percentage" width="128"> | — | — | — | — | <img src="../sim/golden/ui/update_unknown.png" alt="Rust UI: No percentage" width="128"> |
+| **ESP32 update at 42%** | <img src="images/3h/xiaomi/update.png" alt="3H: ESP32 update at 42%" width="128"> | — | — | — | — | <img src="../sim/golden/ui/update.png" alt="Rust UI: ESP32 update at 42%" width="128"> |
+
+The original 3H firmware has a single update notice. With progress reports, all
+five Rust profiles can show a percentage. Without one, the Rust bar stays empty.
 
 The companion reports 0–49 during writing, 50 before restart, 51–99 for
 boot checks and 100 once the image is confirmed. These values describe
 the ESP32 update. [MCU handoff](UPDATE_ENTRY.md) is a different operation.
-
-## Original screens on the other models
-
-These frames come from Xiaomi firmware 0023 on the 4, 0027 on the 4 Pro and
-0057 on the Elite, and from Smartmi firmware 0021, each running in an emulator.
-A dash marks a screen that was not captured on that model. Smartmi has no Manual levels, and the 4
-shows no second reading.
-
-| Screen | 4 | 4 Pro | Elite | Smartmi |
-| --- | :---: | :---: | :---: | :---: |
-| **Startup** | <img src="images/4/xiaomi/startup.png" alt="4 · Startup" width="192"> | <img src="images/4-pro/xiaomi/startup.png" alt="4 Pro · Startup" width="192"> | <img src="images/elite/xiaomi/startup.png" alt="Elite · Startup" width="192"> | <img src="images/smartmi/xiaomi/startup.png" alt="Smartmi · Startup" width="192"> |
-| **Filter life at power-on** | <img src="images/4/xiaomi/filter-life.png" alt="4 · Filter life at power-on" width="192"> | <img src="images/4-pro/xiaomi/filter-life.png" alt="4 Pro · Filter life at power-on" width="192"> | <img src="images/elite/xiaomi/filter-life.png" alt="Elite · Filter life at power-on" width="192"> | <img src="images/smartmi/xiaomi/filter-life.png" alt="Smartmi · Filter life at power-on" width="192"> |
-| **Auto** | <img src="images/4/xiaomi/auto.png" alt="4 · Auto" width="192"> | <img src="images/4-pro/xiaomi/auto.png" alt="4 Pro · Auto" width="192"> | <img src="images/elite/xiaomi/auto.png" alt="Elite · Auto" width="192"> | <img src="images/smartmi/xiaomi/auto.png" alt="Smartmi · Auto" width="192"> |
-| **Sleep** | <img src="images/4/xiaomi/sleep.png" alt="4 · Sleep" width="192"> | <img src="images/4-pro/xiaomi/sleep.png" alt="4 Pro · Sleep" width="192"> | <img src="images/elite/xiaomi/sleep.png" alt="Elite · Sleep" width="192"> | <img src="images/smartmi/xiaomi/sleep.png" alt="Smartmi · Sleep" width="192"> |
-| **Favorite** | <img src="images/4/xiaomi/favorite.png" alt="4 · Favorite" width="192"> | <img src="images/4-pro/xiaomi/favorite.png" alt="4 Pro · Favorite" width="192"> | <img src="images/elite/xiaomi/favorite.png" alt="Elite · Favorite" width="192"> | <img src="images/smartmi/xiaomi/favorite.png" alt="Smartmi · Favorite" width="192"> |
-| **Manual · level 3** | <img src="images/4/xiaomi/level-3.png" alt="4 · Manual · level 3" width="192"> | <img src="images/4-pro/xiaomi/level-3.png" alt="4 Pro · Manual · level 3" width="192"> | <img src="images/elite/xiaomi/level-3.png" alt="Elite · Manual · level 3" width="192"> | — |
-| **More coarse particles, or TVOC on Smartmi** | — | <img src="images/4-pro/xiaomi/second-reading.png" alt="4 Pro · More coarse particles, or TVOC on Smartmi" width="192"> | <img src="images/elite/xiaomi/second-reading.png" alt="Elite · More coarse particles, or TVOC on Smartmi" width="192"> | <img src="images/smartmi/xiaomi/second-reading.png" alt="Smartmi · More coarse particles, or TVOC on Smartmi" width="192"> |
-| **PM2.5 at 400** | <img src="images/4/xiaomi/high-pm.png" alt="4 · PM2.5 at 400" width="192"> | <img src="images/4-pro/xiaomi/high-pm.png" alt="4 Pro · PM2.5 at 400" width="192"> | <img src="images/elite/xiaomi/high-pm.png" alt="Elite · PM2.5 at 400" width="192"> | <img src="images/smartmi/xiaomi/high-pm.png" alt="Smartmi · PM2.5 at 400" width="192"> |
-| **Wi-Fi unprovisioned** | <img src="images/4/xiaomi/network-unprovisioned.png" alt="4 · Wi-Fi unprovisioned" width="192"> | <img src="images/4-pro/xiaomi/network-unprovisioned.png" alt="4 Pro · Wi-Fi unprovisioned" width="192"> | <img src="images/elite/xiaomi/network-unprovisioned.png" alt="Elite · Wi-Fi unprovisioned" width="192"> | <img src="images/smartmi/xiaomi/network-unprovisioned.png" alt="Smartmi · Wi-Fi unprovisioned" width="192"> |
-| **Mode selection** | <img src="images/4/xiaomi/mode-favorite.png" alt="4 · Mode selection" width="192"> | <img src="images/4-pro/xiaomi/mode-favorite.png" alt="4 Pro · Mode selection" width="192"> | <img src="images/elite/xiaomi/mode-favorite.png" alt="Elite · Mode selection" width="192"> | <img src="images/smartmi/xiaomi/mode-favorite.png" alt="Smartmi · Mode selection" width="192"> |
-| **Child lock** | <img src="images/4/xiaomi/lock.png" alt="4 · Child lock" width="192"> | <img src="images/4-pro/xiaomi/lock.png" alt="4 Pro · Child lock" width="192"> | <img src="images/elite/xiaomi/lock.png" alt="Elite · Child lock" width="192"> | <img src="images/smartmi/xiaomi/lock.png" alt="Smartmi · Child lock" width="192"> |
-| **Open cover** | — | — | <img src="images/elite/xiaomi/cover-open.png" alt="Elite · Open cover" width="192"> | — |
-| **Fan fault** | <img src="images/4/xiaomi/fan-fault.png" alt="4 · Fan fault" width="192"> | <img src="images/4-pro/xiaomi/fan-fault.png" alt="4 Pro · Fan fault" width="192"> | <img src="images/elite/xiaomi/fan-fault.png" alt="Elite · Fan fault" width="192"> | <img src="images/smartmi/xiaomi/fan-fault.png" alt="Smartmi · Fan fault" width="192"> |
-| **Unrecognized filter** | <img src="images/4/xiaomi/filter-unrecognized.png" alt="4 · Unrecognized filter" width="192"> | <img src="images/4-pro/xiaomi/filter-unrecognized.png" alt="4 Pro · Unrecognized filter" width="192"> | <img src="images/elite/xiaomi/filter-unrecognized.png" alt="Elite · Unrecognized filter" width="192"> | <img src="images/smartmi/xiaomi/filter-unrecognized.png" alt="Smartmi · Unrecognized filter" width="192"> |
-
-- **4 Pro and Elite:** the dotted bar shows a coarse-particle index without a unit.
-- **Elite:** the icons beside Wi-Fi are plasma and UV.
-- **Smartmi:** the PM2.5 label pulses when the reading is high.
 
 ## Pairing
 
@@ -164,6 +165,9 @@ lets the display go dark after the notice.
   the simulated SPI display path. The startup sequence also matches an
   independent simulator capture. The examples are screen output for comparison.
   The repository contains no manufacturer firmware or extracted font files.
+- **4, 4 Pro, Elite and ZA1** run their complete original controller firmware
+  in a CortexSim build with synthetic inputs. The 3H unlock screen comes from
+  the same setup.
 - **Rust** uses the [reference frames](../sim/golden/ui/) rendered
   by the [UI tests](../mcu/crates/ui-3h/tests/golden.rs) and additional
   frames produced by the [gallery example](../mcu/crates/ui-3h/examples/gallery.rs).
