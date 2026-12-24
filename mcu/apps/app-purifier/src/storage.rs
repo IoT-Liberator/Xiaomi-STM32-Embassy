@@ -58,6 +58,7 @@ impl Storage {
                 phase: Phase::Reset,
                 due: 0,
                 tries: 0,
+                restarted: false,
             },
         }
     }
@@ -229,6 +230,8 @@ struct Probe {
     phase: Phase,
     due: u64,
     tries: u8,
+    /// The reader was reset because it did not start, and has not worked since.
+    restarted: bool,
 }
 
 /// Limit of one exchange with the tag, or two short ones. The fan's supervisor
@@ -236,11 +239,22 @@ struct Probe {
 const EXCHANGE: Duration = Duration::from_millis(45);
 
 impl Probe {
-    fn no_reader(app: &mut Appliance) {
-        if FOUR {
-            app.tag_missing();
+    /// The reader does not answer. On 4 and 4 Pro it is reset once, which ends
+    /// a hang. With that in vain a known tag waits for the next write or an
+    /// opened door; otherwise the search goes on.
+    fn failed(&mut self, app: &mut Appliance) {
+        if FOUR && !core::mem::replace(&mut self.restarted, true) {
+            self.schedule(Phase::Reset, 0);
+        } else if app.tag_known() {
+            self.rest(app);
         } else {
-            app.tag_present(false);
+            self.restarted = false;
+            if FOUR {
+                app.tag_missing();
+            } else {
+                app.tag_present(false);
+            }
+            self.schedule(Phase::Reset, 5000);
         }
     }
 
@@ -275,6 +289,7 @@ impl Probe {
     fn rest(&mut self, app: &mut Appliance) {
         app.tag_written();
         self.tries = 0;
+        self.restarted = false;
         self.schedule(Phase::Start, 0);
         self.due = u64::MAX;
     }
@@ -320,8 +335,7 @@ impl Probe {
                 if reader(MODEL, None, version) == Reader::Clrc663 {
                     self.schedule(Phase::Start, 0);
                 } else {
-                    Self::no_reader(app);
-                    self.schedule(Phase::Reset, 5000);
+                    self.failed(app);
                 }
             }
             Phase::Start => {
@@ -330,15 +344,11 @@ impl Probe {
                     with_timeout(Duration::from_millis(35), chip.start(bus)).await,
                     Ok(Ok(_))
                 ) {
+                    self.restarted = false;
                     self.schedule(Phase::Select, 0);
                 } else {
                     let _ = chip.field(bus, false).await;
-                    if app.tag_known() {
-                        self.rest(app);
-                        return;
-                    }
-                    Self::no_reader(app);
-                    self.schedule(Phase::Reset, 5000);
+                    self.failed(app);
                 }
             }
             Phase::Select => {
