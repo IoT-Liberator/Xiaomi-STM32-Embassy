@@ -127,9 +127,9 @@ offers PM1.0, PM10 and sensor fan speed at `91:10`, `91:11` and `91:12`
 when present and fresh. The cached H43 serial at `91:13` survives PM expiry,
 up to another kind of sensor.
 
-A 3H with an H44 sensor reported PM1.0 0, PM2.5 0 and PM10 5 to 11 µg/m³ in
-clean air. The order is plausible. Whether these words are PM1.0 and PM10 is
-not confirmed in dusty air.
+On one real H44 sensor in a 3H, PM1.0 ≤ PM2.5 ≤ PM10 held in every sample, in
+clean air and in a dense aerosol. The absolute accuracy was not measured. PM10
+stopped at 600 µg/m³ there, although this firmware does not limit `91:11`.
 
 ## Reference behaviour and tests
 
