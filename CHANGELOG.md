@@ -19,8 +19,8 @@
   A manual level selects Manual.
 - **4 Pro**, in simulation: [tones](docs/DRIVER_BUZZER.md#4-pro), a 3 s watchdog and
   the [fault policy of the 3H](docs/FAULT_STOP.md#4-pro). An optional build
-  [hands over to the original loader](docs/UPDATE_ENTRY.md#4-pro). It was never
-  checked against one, and hardware installation remains unsupported.
+  [hands over to the original loader](docs/UPDATE_ENTRY.md#4-pro), checked on one
+  unit. Hardware installation remains unsupported.
 
 ## 0.9.1
 

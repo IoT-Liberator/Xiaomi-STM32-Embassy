@@ -101,8 +101,9 @@ are the same on both boards:
   vain, a known filter does not count as missing. The next try comes with the
   next write or when a door closes.
 
-A real filter of these two models has not been read or written with this
-firmware. Keep a copy of pages 4 to 8 before the first write on hardware.
+One 4 Pro filter was read and written with this firmware. The original firmware
+then read the same use from it. Keep a copy of pages 4 to 8 before the first
+write on other hardware.
 
 ## Verification
 
