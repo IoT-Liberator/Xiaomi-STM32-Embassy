@@ -1,5 +1,5 @@
 //! Product-selected UI, transport and link notifications. The bus stays in the board.
-use crate::{Effect, Screen};
+use crate::{Effect, HeldKey, Hold, Screen};
 use display_core::{Brightness, Framebuffer, Interface, Panel, Window};
 use drv_ssd1320::Ssd1320;
 use drv_ssd1327::{Ssd1327, Variant};
@@ -7,8 +7,10 @@ use link_service::{Commission, Front, NetState, QrRequest, Snapshot};
 use purifier_core::{Mode, Settings};
 use purifier_profiles::wire::Product;
 use purifier_ui::{
-    NetUi, Note, Overlay, Profile, Status, Ui,
-    screens::{BrightnessView, ModeView, TempUnit},
+    Function, HoldAction, NetUi, Note, Overlay, Profile, Status, Ui,
+    art::Art,
+    ring::steps_for,
+    screens::{BarKind, BrightnessView, Functions, ModeView, TempUnit},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -83,20 +85,32 @@ pub struct ProductPanel {
     brightness: Option<Brightness>,
     preview: Option<Effect>,
     chirp: bool,
+    ring: bool,
+    greeted: bool,
 }
 
 impl ProductPanel {
-    /// Select the physical controller and the same mode table used by the fan.
+    /// Select the physical controller, the same mode table used by the fan and
+    /// the pictures of the unit.
     #[must_use]
-    pub fn new(product: &'static Product) -> Self {
+    pub fn new(product: &'static Product, art: &'static Art) -> Self {
         let speeds = product.speeds;
-        let profile = Profile::new(speeds.manual_rpm.is_some(), speeds.favorite_rpm.len());
+        let bar = if Model::for_product(product) == Model::Smartmi {
+            BarKind::Tvoc
+        } else if speeds.coarse_limits.is_some() {
+            BarKind::Pm10
+        } else {
+            BarKind::Pm25
+        };
+        let profile = Profile::new(speeds.manual_rpm.is_some(), bar, art);
         Self {
             model: Model::for_product(product),
             screen: Screen::new(Ui::with_profile(profile)),
             brightness: None,
             preview: None,
             chirp: false,
+            ring: false,
+            greeted: false,
         }
     }
 
@@ -131,11 +145,43 @@ impl ProductPanel {
                     ui.show(Overlay::Note(Note::NoControllerSlot), now_ms);
                 }
             }
-            Effect::NextBrightness | Effect::NextMode | Effect::FilterLife => {
-                self.preview = Some(effect)
+            Effect::NextBrightness
+            | Effect::NextMode
+            | Effect::FilterLife
+            | Effect::Plasma
+            | Effect::SetPower(true) => self.preview = Some(effect),
+            Effect::ChildLock(true) => ui.show(Overlay::Note(Note::ChildLock), now_ms),
+            Effect::ChildLock(false) => ui.show(Overlay::Note(Note::Unlocked), now_ms),
+            Effect::SetPower(false) | Effect::Main => ui.clear(),
+        }
+    }
+
+    /// Show the ring of a key that is held, or remove it once the key is up. A code on the
+    /// screen stays: the hold only turns its page.
+    pub fn holding(&mut self, now_ms: u64, hold: Option<Hold>, link: &Front) {
+        let ui = &mut self.screen.ui;
+        match hold {
+            Some(hold) if !link.update_hold() && !ui.qr_shown(now_ms) => {
+                let action = match hold.action {
+                    HeldKey::Lock(on) => HoldAction::Lock(on),
+                    HeldKey::Pairing => HoldAction::Pairing { unlock: false },
+                };
+                let steps = steps_for(hold.elapsed_ms, hold.total_ms);
+                let overlay = Overlay::Hold {
+                    action,
+                    steps,
+                    countdown: None,
+                };
+                ui.input(now_ms);
+                ui.show(overlay, now_ms);
+                self.ring = true;
             }
-            Effect::SetPower(_) | Effect::Main | Effect::ChildLock(_) => ui.clear(),
-            Effect::Plasma => {}
+            _ if core::mem::take(&mut self.ring) => {
+                if matches!(ui.overlay(now_ms), Some(Overlay::Hold { .. })) {
+                    ui.clear();
+                }
+            }
+            _ => {}
         }
     }
 
@@ -195,6 +241,16 @@ impl ProductPanel {
         };
         st.fault = snap.latched.then_some(1);
         st.door_open = snap.door_open;
+        st.cover_open = link.product.grille_open;
+        st.functions = Functions {
+            ionizer: self.model == Model::Fourth && link.product.ionizer,
+            plasma: self.model == Model::Elite && link.product.plasma,
+            uv: self.model == Model::Elite && link.product.uv,
+        };
+        st.second = match self.model {
+            Model::Smartmi => link.product.gas.map(product_level::gas),
+            _ => link.product.coarse.map(product_level::coarse),
+        };
         st.pm25 = snap.pm25;
         st.temp = snap.temp.map(|temp| st.temp_unit.from_tenths_c(temp));
         st.rh = snap.rh.map(|rh| {
@@ -204,7 +260,12 @@ impl ProductPanel {
         });
         match self.preview.take() {
             Some(Effect::NextBrightness) => ui.show(Overlay::Brightness(st.brightness), now_ms),
-            Some(Effect::NextMode) => ui.show(Overlay::ModeList(st.mode), now_ms),
+            Some(Effect::NextMode) => ui.show(Overlay::Mode(st.mode), now_ms),
+            Some(Effect::Plasma) => {
+                let (function, on) = (Function::Plasma, st.functions.plasma);
+                ui.show(Overlay::Note(Note::Function { function, on }), now_ms);
+            }
+            Some(Effect::SetPower(_)) => self.greeted = false,
             Some(Effect::FilterLife) => {
                 let note = snap
                     .filter
@@ -212,6 +273,18 @@ impl ProductPanel {
                 ui.show(Overlay::Note(note), now_ms);
             }
             _ => {}
+        }
+        // Power on shows the filter once, as soon as its life is known. Without a reading the
+        // main screen follows directly.
+        if !st.powered {
+            self.greeted = true;
+        } else if !self.greeted
+            && let Some(filter) = snap.filter
+        {
+            self.greeted = true;
+            if ui.overlay(now_ms).is_none() {
+                ui.show(Overlay::Note(Note::FilterLife(filter.life_pct)), now_ms);
+            }
         }
         ui.maintain(now_ms, Some(&st));
         st
@@ -264,7 +337,33 @@ pub fn status(settings: Settings) -> Status {
         net: NetUi::Unknown,
         update: None,
         door_open: false,
+        cover_open: false,
+        functions: Functions::default(),
+        second: None,
         fault: None,
         matter: false,
+    }
+}
+
+/// Levels 0–3 of the bar for the second reading.
+mod product_level {
+    /// Coarse particles, 1–100: half of the bands Auto uses.
+    pub(super) const fn coarse(index: u16) -> u8 {
+        match index {
+            0..=8 => 0,
+            9..=24 => 1,
+            25..=41 => 2,
+            _ => 3,
+        }
+    }
+
+    /// Gas reading of Smartmi, the steps of its original display.
+    pub(super) const fn gas(tvoc: u16) -> u8 {
+        match tvoc {
+            0..=60 => 0,
+            61..=300 => 1,
+            301..=400 => 2,
+            _ => 3,
+        }
     }
 }

@@ -70,7 +70,8 @@ A peripheral added to either port must use the effective frequencies.
   The alternate Elite reader with FIFO `0x09` is unavailable. The simulator
   tests cover the absent-reader case. UV, plasma and ionization are logical
   settings only. Tones and indicators stay idle on Elite and Smartmi, tones on
-  4 too. The UI uses shared artwork and local button policies.
+  4 too. The [UI](UI_OLED.md) is shared, with
+  pictures of each unit and local button policies.
 * Only 4 Pro has an independent deadline IRQ among the four emulator-only boards.
   Masked interrupts, power stages, real fan feedback, sensor calibration,
   filter hardware and physical clock stability remain unqualified.

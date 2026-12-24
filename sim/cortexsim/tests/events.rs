@@ -33,7 +33,7 @@ fn door_event_is_reported_and_the_level_follows() {
 fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
     let Some(mut s) = prepare_link(SIM) else { return };
     s.establish();
-    s.wait_for_link_clock(1000, 2000, "events-pulse: fan did not start");
+    s.wait_for_link_clock(1000, FIRST_START_MS, "events-pulse: fan did not start");
     let since = s.host_now();
     s.b.set_door(true);
     s.run_ms(3);
@@ -88,7 +88,7 @@ fn an_unanswered_door_event_is_sent_three_times_at_most() {
 fn stall_fault_reaches_the_fault_mask() {
     let Some(mut s) = prepare_link(SIM) else { return };
     s.establish();
-    s.wait_for_link_clock(1000, 2000, "events: fan did not start");
+    s.wait_for_link_clock(1000, FIRST_START_MS, "events: fan did not start");
     s.host_run(300);
     let since = s.host_now();
     s.b.set_stalled(true);

@@ -1,5 +1,5 @@
 use crate::{SerialGestures, product::Model};
-use purifier_core::{Controller, Mode, Request, panel};
+use purifier_core::{Controller, Mode, Request, Settings, panel};
 use purifier_profiles::wire::Product;
 
 /// Feedback for a product input. The controller already received the action.
@@ -24,6 +24,29 @@ pub enum Effect {
     /// Simulated plasma request. Does not drive an output.
     Plasma,
 }
+
+/// What a key does once it has been held long enough.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HeldKey {
+    /// Child lock on or off.
+    Lock(bool),
+    /// Open a commissioning window.
+    Pairing,
+}
+
+/// A key on its way to a hold.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Hold {
+    /// What it will do.
+    pub action: HeldKey,
+    /// Time held so far.
+    pub elapsed_ms: u32,
+    /// Time it takes.
+    pub total_ms: u32,
+}
+
+/// A press this long is no tap: its ring appears.
+const RING_MS: u64 = 1000;
 
 #[derive(Clone, Copy)]
 enum State {
@@ -106,6 +129,26 @@ impl Controls {
             _ => self.state = State::WaitForRelease,
         }
         None
+    }
+
+    /// The hold under way, from one second on. None for a key without one, and for one the child
+    /// lock blocks.
+    #[must_use]
+    pub fn held(&self, now_ms: u64, settings: Settings) -> Option<Hold> {
+        let State::Down { mask, at } = self.state else {
+            return None;
+        };
+        let elapsed = now_ms.saturating_sub(at);
+        let action = match (self.model, mask) {
+            (Model::Elite | Model::Fourth, 2) => HeldKey::Lock(!settings.child_lock),
+            (Model::Elite, 8) | (Model::Fourth, 4) if !settings.child_lock => HeldKey::Pairing,
+            _ => return None,
+        };
+        (elapsed >= RING_MS).then_some(Hold {
+            action,
+            elapsed_ms: u32::try_from(elapsed).unwrap_or(u32::MAX),
+            total_ms: 7000,
+        })
     }
 
     fn tap(&self, key: u8, elapsed: u64, ctl: &Controller) -> Option<Action> {

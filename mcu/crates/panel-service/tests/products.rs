@@ -6,8 +6,12 @@ use embassy_futures::block_on;
 use link_service::{Front, Identity, LINE_OUT, Snapshot};
 use panel_service::{ProductPanel, status};
 use purifier_core::{Mode, Settings};
-use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
-use purifier_ui::{NetUi, screens::ModeView};
+use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
+use purifier_ui::{
+    NetUi,
+    art::{self, Art},
+    screens::ModeView,
+};
 
 #[derive(Default)]
 struct Bus {
@@ -30,6 +34,16 @@ impl Interface for Bus {
     }
 }
 
+fn panel(product: &'static Product) -> ProductPanel {
+    let art: &'static Art = match product.wire.model {
+        "zhimi.airp.meb1" => &art::ELITE,
+        "zhimi.airp.mb5" => &art::FOUR,
+        "zhimi.airp.vb4" => &art::FOUR_PRO,
+        _ => &art::SMARTMI,
+    };
+    ProductPanel::new(product, art)
+}
+
 fn settings() -> Settings {
     Settings {
         power: true,
@@ -44,7 +58,6 @@ fn settings() -> Settings {
 
 #[test]
 fn one_renderer_selects_the_right_commands_and_one_visible_frame() {
-    let mut expected = None;
     for (product, startup, columns, rows) in [
         (&MEB1, 18, [0x15, 0, 63], [0x75, 0, 95]),
         (&MB5, 18, [0x15, 0, 63], [0x75, 0, 95]),
@@ -52,7 +65,7 @@ fn one_renderer_selects_the_right_commands_and_one_visible_frame() {
         (&ZA1, 25, [0x21, 16, 79], [0x22, 0, 95]),
     ] {
         let mut bus = Bus::default();
-        let mut panel = ProductPanel::new(product);
+        let mut panel = panel(product);
         let mut st = status(settings());
         st.pm25 = Some(37);
         block_on(panel.tick(0, &st, &mut bus)).unwrap();
@@ -91,7 +104,7 @@ fn one_renderer_selects_the_right_commands_and_one_visible_frame() {
         assert_eq!(packets[startup + 1], (false, rows.to_vec()));
         let (data, frame) = &packets[startup + 2];
         assert!(*data && frame.len() == 6144 && frame.iter().any(|b| *b != 0));
-        assert_eq!(frame, expected.get_or_insert_with(|| frame.clone()));
+        let expected = frame.clone();
         let before = packets.len();
         block_on(panel.tick(100, &st, &mut bus)).unwrap();
         assert_eq!(before, bus.packets.len());
@@ -100,14 +113,14 @@ fn one_renderer_selects_the_right_commands_and_one_visible_frame() {
         assert_eq!(bus.packets.last(), Some(&(false, vec![0xae])));
         st.powered = true;
         block_on(panel.tick(300, &st, &mut bus)).unwrap();
-        assert_eq!(bus.packets[before + 3], (true, expected.clone().unwrap()));
+        assert_eq!(bus.packets[before + 3], (true, expected));
     }
 }
 
 #[test]
 fn failure_reinitializes_the_selected_driver_with_a_new_borrow() {
     for product in [&MEB1, &MB5, &VB4, &ZA1] {
-        let mut panel = ProductPanel::new(product);
+        let mut panel = panel(product);
         let st = status(settings());
         let mut bus = Bus {
             fail: true,
@@ -131,7 +144,7 @@ fn failure_reinitializes_the_selected_driver_with_a_new_borrow() {
 #[test]
 fn host_notifications_reach_the_screen_and_disconnect_clears_the_code() {
     for product in [&MEB1, &MB5, &VB4, &ZA1] {
-        let mut panel = ProductPanel::new(product);
+        let mut panel = panel(product);
         let (mut link, mut ctl) =
             Front::for_product(Identity::default(), 0, settings(), product).unwrap();
         let mut output = [0; LINE_OUT];
@@ -190,7 +203,7 @@ fn host_notifications_reach_the_screen_and_disconnect_clears_the_code() {
 
 use panel_service::{Controls, Effect};
 use purifier_core::{FilterLife, Request};
-use purifier_ui::{Note, Overlay};
+use purifier_ui::{HoldAction, Note, Overlay};
 
 #[test]
 fn elite_taps_use_four_separate_channels_and_a_three_state_brightness() {
@@ -299,7 +312,7 @@ fn smartmi_keys_advance_without_manual_and_off_is_a_two_second_hold() {
 fn smartmi_gestures_change_pages_cycle_both_ways_and_stop_only_on_the_eighth() {
     let (mut link, mut ctl) = Front::for_product(Identity::default(), 0, settings(), &ZA1).unwrap();
     let mut keys = Controls::new(&ZA1);
-    let mut panel = ProductPanel::new(&ZA1);
+    let mut panel = panel(&ZA1);
     let snap = Snapshot {
         filter: Some(FilterLife {
             life_pct: 60,
@@ -364,5 +377,109 @@ fn a_key_that_cannot_be_read_for_long_is_dropped() {
         assert!(ctl.settings().child_lock == expected.is_some());
         keys.sample(8000, 8, &mut ctl);
         assert!(keys.sample(8100, 0, &mut ctl).is_some());
+    }
+}
+
+#[test]
+fn a_hold_shows_its_ring_from_one_second_until_the_key_is_up() {
+    for (product, pairing) in [(&MEB1, 8), (&MB5, 4), (&VB4, 4)] {
+        let (link, mut ctl) =
+            Front::for_product(Identity::default(), 0, settings(), product).unwrap();
+        let mut keys = Controls::new(product);
+        let mut panel = panel(product);
+        keys.sample(0, 0, &mut ctl);
+        for (from, key, action) in [
+            (1_000, 2, HoldAction::Lock(true)),
+            (10_000, pairing, HoldAction::Pairing { unlock: false }),
+        ] {
+            keys.sample(from, key, &mut ctl);
+            for (after, ring) in [(999, None), (1_000, Some(73)), (3_500, Some(256))] {
+                let now = from + after;
+                assert_eq!(keys.sample(now, key, &mut ctl), None);
+                panel.holding(now, keys.held(now, ctl.settings()), &link);
+                let shown = panel.ui().overlay(now).map(|o| match o {
+                    Overlay::Hold {
+                        action: a, steps, ..
+                    } => {
+                        assert_eq!(a, action);
+                        steps
+                    }
+                    other => panic!("{other:?}"),
+                });
+                assert_eq!(shown, ring, "{after}");
+            }
+            // Released before its time: no action for the lock, and no ring.
+            keys.sample(from + 3_600, 0, &mut ctl);
+            panel.holding(from + 3_600, keys.held(from + 3_600, ctl.settings()), &link);
+            assert_eq!(panel.ui().overlay(from + 3_600), None);
+        }
+        // The power key has no hold, and the child lock blocks pairing.
+        keys.sample(20_000, 1, &mut ctl);
+        assert_eq!(keys.held(23_000, ctl.settings()), None);
+        keys.sample(23_000, 0, &mut ctl);
+        ctl.apply(Request::SetChildLock(true)).unwrap();
+        keys.sample(30_000, pairing, &mut ctl);
+        assert_eq!(keys.held(33_000, ctl.settings()), None);
+    }
+}
+
+#[test]
+fn power_on_at_the_unit_shows_the_filter_once_and_the_network_does_not() {
+    let (mut link, mut ctl) = Front::for_product(Identity::default(), 0, settings(), &VB4).unwrap();
+    let mut panel = panel(&VB4);
+    let known = Snapshot {
+        filter: Some(FilterLife {
+            life_pct: 79,
+            used_hours: 1517,
+        }),
+        ..Snapshot::default()
+    };
+    let filter = Some(Overlay::Note(Note::FilterLife(79)));
+    let mut step = |now, panel: &mut ProductPanel, settings, snap: &Snapshot| {
+        panel.status_from_link(now, &mut link, settings, snap);
+        panel.ui().overlay(now)
+    };
+    // At start, as soon as the tag has been read.
+    assert_eq!(
+        step(0, &mut panel, ctl.settings(), &Snapshot::default()),
+        None
+    );
+    assert_eq!(step(100, &mut panel, ctl.settings(), &known), filter);
+    assert_eq!(step(4_000, &mut panel, ctl.settings(), &known), None);
+    // Off and on over the network.
+    for (now, on) in [(5_000, false), (6_000, true)] {
+        ctl.apply(Request::SetPower(on)).unwrap();
+        assert_eq!(step(now, &mut panel, ctl.settings(), &known), None);
+    }
+    // Off and on with the key.
+    let (mut other, _) = Front::for_product(Identity::default(), 0, settings(), &VB4).unwrap();
+    for (now, on, shown) in [(7_000, false, None), (8_000, true, filter)] {
+        ctl.apply(Request::SetPower(on)).unwrap();
+        panel.feedback(now, Effect::SetPower(on), &mut other);
+        assert_eq!(step(now, &mut panel, ctl.settings(), &known), shown);
+    }
+}
+
+#[test]
+fn the_status_carries_the_functions_the_second_reading_and_the_cover() {
+    for (product, second) in [(&MEB1, 2), (&MB5, 2), (&VB4, 2), (&ZA1, 1)] {
+        let (mut link, ctl) =
+            Front::for_product(Identity::default(), 0, settings(), product).unwrap();
+        link.product.coarse = Some(30);
+        link.product.gas = Some(61);
+        link.product.grille_open = true;
+        (link.product.ionizer, link.product.plasma, link.product.uv) = (true, true, true);
+        let st =
+            panel(product).status_from_link(0, &mut link, ctl.settings(), &Snapshot::default());
+        assert_eq!(st.second, Some(second));
+        assert!(st.cover_open && !st.door_open);
+        let (elite, four) = (
+            product.wire.model == "zhimi.airp.meb1",
+            product.wire.model.ends_with("b5") || product.wire.model.ends_with("vb4"),
+        );
+        assert_eq!(
+            (st.functions.ionizer, st.functions.plasma, st.functions.uv),
+            (four, elite, elite)
+        );
     }
 }

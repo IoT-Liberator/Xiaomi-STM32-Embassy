@@ -1,11 +1,11 @@
 //! Exercise the real renderer and scheduling against a transport spy.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use display_core::{Brightness, Framebuffer, Panel, Window};
 use embassy_futures::block_on;
 use panel_service::Screen;
 use purifier_ui::{
     NetUi, Status, Ui,
-    screens::{BrightnessView, ModeView, TempUnit},
+    screens::{BrightnessView, Functions, ModeView, TempUnit},
 };
 
 fn status() -> Status {
@@ -19,6 +19,9 @@ fn status() -> Status {
         net: NetUi::Online,
         child_lock: false,
         door_open: false,
+        cover_open: false,
+        functions: Functions::default(),
+        second: None,
         fault: None,
         update: None,
         brightness: BrightnessView::Bright,
@@ -39,6 +42,9 @@ use Operation::{Frame, Init, Level};
 struct Spy {
     operations: Vec<Operation>,
     fail: Option<Operation>,
+    shown: Vec<u8>,
+    /// For each transfer, whether it was the whole frame.
+    sizes: Vec<bool>,
 }
 
 impl Spy {
@@ -63,8 +69,14 @@ impl Panel for Spy {
         self.record(Init)
     }
     async fn flush_window(&mut self, frame: &Framebuffer, area: Window) -> Result<(), Self::Error> {
-        assert_eq!(area, Window::FULL);
-        assert_eq!(frame.bytes().len(), 6144);
+        // Only whole rows are sent, and what the panel then holds is the frame.
+        assert_eq!(area.columns(), [0, 63]);
+        let [first, last] = area.rows().map(usize::from);
+        let rows = first * 64..(last + 1) * 64;
+        self.shown.resize(6144, 0xff);
+        self.shown[rows.clone()].copy_from_slice(&frame.bytes()[rows]);
+        assert_eq!(self.shown, frame.bytes());
+        self.sizes.push(area == Window::FULL);
         assert!(frame.bytes().iter().any(|b| *b != 0));
         self.record(Frame)
     }
@@ -104,6 +116,8 @@ fn unchanged_image_skips_pixels_and_wake_always_redraws_before_light() {
             Level(Dim)
         ]
     );
+    // The first picture, the one after dark, and the rows of a new reading.
+    assert_eq!(panel.sizes, [true, true, false]);
 }
 
 #[test]

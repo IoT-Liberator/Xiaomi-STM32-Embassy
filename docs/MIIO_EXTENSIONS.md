@@ -202,8 +202,8 @@ the request's debug output.
 
 `down set_properties 91 21 <seconds>` takes a decimal integer 0–600.
 A positive value starts or restarts the timer. Zero stops it. The OLED
-alternates 500 ms Bright and 500 ms Off over the main, boot and feedback
-screens, including when power or brightness is off. Update, fault, door and
+blinks a Matter mark, 500 ms Bright and 500 ms Off, over the main, boot and
+feedback screens, including when power or brightness is off. Update, fault, door and
 pairing pages retain their own brightness. Fan demand and mode stay unchanged.
 
 3H requests one [chirp](DRIVER_BUZZER.md) at the start even with key sounds

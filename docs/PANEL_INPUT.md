@@ -71,6 +71,9 @@ including on release. The following actions describe the emulator application.
 | Plasma, Elite only | Toggle the simulated setting | None | — |
 | Rear | Cycle brightness | Request pairing at 7001 ms | Request pairing at 7000 ms |
 
+From 1 s on a hold shows its ring with the action inside. Releasing early removes
+it.
+
 Elite accepts taps lasting 21–499 ms. The 4 family requires at least 30 ms
 and checks holds first. A pairing hold switches pages if a code is already
 visible. Otherwise it asks the host to open commissioning. A failed request
@@ -102,9 +105,8 @@ frames do not generate observations.
 
 Child lock blocks all local actions except the mode-key lock toggle where
 available. A blocked action requests the profile's lock event and shows a
-notice. The [shared notice](../mcu/crates/ui/src/ui.rs) says “Hold both 5 s
-to unlock”. That instruction applies only to 3H. On Elite, 4 and 4 Pro
-hold Mode as specified above. On Smartmi clear `7:1` from the host.
+notice with a padlock. On Elite, 4 and 4 Pro hold Mode as specified above to
+unlock. On Smartmi clear `7:1` from the host.
 
 With power off, power, lock and pairing actions remain available where mapped. The application skips key samples during MCU update hold.
 [ProductPanel::feedback](../mcu/crates/panel-service/src/product.rs) shows

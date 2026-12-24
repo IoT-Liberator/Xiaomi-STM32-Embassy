@@ -1,4 +1,4 @@
-//! Render documentation examples with the 3H input state machine and panel.
+//! Render the animations of the documentation with the 3H input state machine and panel.
 //! From mcu/, run `cargo run -p ui-3h --example gallery -- ../docs/images/3h`.
 //! ImageMagick 7 encodes the grayscale frame stream. No device I/O is involved.
 use std::io::{self, Write};
@@ -7,12 +7,13 @@ use std::process::{Command, Stdio};
 
 use drv_ssd1327::{Framebuffer, HEIGHT, WIDTH};
 use ui_3h::{
-    NetUi, Note, Overlay, Status, Ui,
+    NetUi, Status, Ui,
     input::{
         CODE_MS, COMBO_FACTORY_MS, COMBO_PAIR_MS, FILTER_MS, Key, POWER_MS, Panel, RESTART_MS,
         SHORT_MS, SOUND_MS,
     },
-    screens::{BrightnessView, ModeView, TempUnit},
+    screens::{BrightnessView, Functions, ModeView, TempUnit},
+    ui::BOOT_MS,
 };
 
 fn status() -> Status {
@@ -26,6 +27,9 @@ fn status() -> Status {
         net: NetUi::Online,
         child_lock: false,
         door_open: false,
+        cover_open: false,
+        functions: Functions::default(),
+        second: None,
         fault: None,
         update: None,
         brightness: BrightnessView::Bright,
@@ -37,13 +41,9 @@ fn status() -> Status {
 fn encode(path: &Path, frames: &[u8]) -> io::Result<()> {
     let mut command = Command::new("magick");
     command.args(["-size", &format!("{WIDTH}x{HEIGHT}"), "-depth", "8"]);
-    if path.extension().is_some_and(|ext| ext == "gif") {
-        command.args([
-            "-delay", "10", "gray:-", "-loop", "0", "-layers", "Optimize",
-        ]);
-    } else {
-        command.args(["gray:-", "-strip"]);
-    }
+    command.args([
+        "-delay", "10", "gray:-", "-loop", "0", "-layers", "Optimize",
+    ]);
     let mut child = command.arg(path).stdin(Stdio::piped()).spawn()?;
     child
         .stdin
@@ -91,40 +91,13 @@ fn main() -> io::Result<()> {
     let dir = Path::new(&dir);
     std::fs::create_dir_all(dir)?;
 
-    for level in 1..=3 {
-        let mode = ModeView::Level(level);
-        let mut ui = Ui::new();
-        let mut pixels = Vec::new();
-        let st = Status { mode, ..status() };
-        ui.input(0);
-        if level != 2 {
-            // Level 2 already has a reference frame in the golden test.
-            frame(&mut ui, &st, 0, &mut pixels);
-            encode(&dir.join(format!("level-{level}.png")), &pixels)?;
-            pixels.clear();
-        }
-        ui.show(Overlay::ModeList(mode), 0);
-        frame(&mut ui, &st, 0, &mut pixels);
-        encode(&dir.join(format!("select-level-{level}.png")), &pixels)?;
-    }
-    for percent in [7, 0] {
-        let mut ui = Ui::new();
-        let mut pixels = Vec::new();
-        ui.show(Overlay::Note(Note::FilterLife(percent)), 0);
-        frame(&mut ui, &status(), 0, &mut pixels);
-        encode(&dir.join(format!("filter-{percent}.png")), &pixels)?;
-    }
-
-    // Deliberately encode plain text, never an onboarding payload.
     let mut ui = Ui::new();
-    ui.show_qr("0000 0000 000", "00000000000", 300, 0)
-        .map_err(|_| io::Error::other("invalid demonstration code"))?;
-    for name in ["pairing.png", "manual.png"] {
-        let mut pixels = Vec::new();
-        frame(&mut ui, &status(), 0, &mut pixels);
-        encode(&dir.join(name), &pixels)?;
-        ui.toggle_qr_page();
+    let mut frames = Vec::new();
+    ui.boot(0);
+    for now in (0..BOOT_MS).step_by(100) {
+        frame(&mut ui, &status(), now, &mut frames);
     }
+    encode(&dir.join("boot.gif"), &frames)?;
 
     use Key::{Back, Touch};
     let both = &[Touch, Back];

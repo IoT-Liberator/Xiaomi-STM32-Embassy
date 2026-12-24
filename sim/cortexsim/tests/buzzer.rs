@@ -5,7 +5,7 @@ mod common;
 use common::*;
 
 const SIM: &str = "SIM_ELF";
-const BOOT_EXTRA_MS: u64 = 2000;
+const BOOT_EXTRA_MS: u64 = 4000;
 
 fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
     assert_eq!(s.host_set(siid, piid, v), 0, "buzzer: {siid}:{piid} {v} refused");
@@ -81,10 +81,10 @@ fn buzzer_setting_suppresses_chirps_but_not_presses() {
 fn update_hold_silences_the_panel() {
     let Some(mut s) = prepare_link(SIM) else { return };
     s.establish();
-    // The EEPROM read-out (blocking, at the
-    // 100 kHz bus rate, the first ~2 s) keeps the control task from the
-    // line for ~18 ms, past the first silent sample: start after it
-    // (CortexSim's docs/SCENARIO_TIMING.md, EEPROM read-out bus time).
+    // The EEPROM read-out (blocking, at the 100 kHz bus rate, the first
+    // ~2 s) and the frames of the boot logo (blocking SPI, the first ~3.4 s)
+    // keep the control task from the line, past the first silent sample:
+    // start after both (CortexSim's docs/SCENARIO_TIMING.md).
     s.host_run(BOOT_EXTRA_MS);
     set_ok(&mut s, 5, 1, "true");
     s.host_silent(true);

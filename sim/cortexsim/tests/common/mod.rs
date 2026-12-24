@@ -432,7 +432,7 @@ pub fn is_version(v: &str) -> bool {
 
 /// The first fan start may take up to 3000 ms:
 /// the firmware reads the 8 KiB EEPROM twice before it runs the motor, at
-/// 100 kHz (about 1.9 s)
+/// 100 kHz (about 1.9 s), while the boot logo takes about 0.4 s of the same time
 /// (CortexSim's docs/SCENARIO_TIMING.md, safety.rs). Only waits for the first start use
 /// it; a scenario's own limit is kept when it is larger.
 pub const FIRST_START_MS: u64 = 3000;

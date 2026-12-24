@@ -450,6 +450,9 @@ fn ui_status(
         net,
         child_lock: settings.child_lock,
         door_open: snap.door_open,
+        cover_open: false,
+        functions: ui_3h::screens::Functions::default(),
+        second: None,
         // The stock firmware numbers the stopped-fan fault 1.
         fault: snap.latched.then_some(1),
         // The MCU's own update has no percentage; the ESP32's shows the highest reached.

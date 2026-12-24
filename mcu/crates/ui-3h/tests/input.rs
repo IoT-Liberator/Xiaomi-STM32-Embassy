@@ -7,7 +7,7 @@
 )]
 
 use ui_3h::input::{Effect, Key, Panel};
-use ui_3h::screens::{BrightnessView, ModeView};
+use ui_3h::screens::{BrightnessView, Functions, ModeView};
 use ui_3h::{ConfirmAction, HoldAction, NetUi, Note, Overlay, Status, Ui};
 
 /// Start of every scene: after the boot logo, panel awake.
@@ -24,6 +24,9 @@ fn st() -> Status {
         net: NetUi::Online,
         child_lock: false,
         door_open: false,
+        cover_open: false,
+        functions: Functions::default(),
+        second: None,
         fault: None,
         update: None,
         brightness: BrightnessView::Bright,
@@ -109,7 +112,7 @@ fn row1_short_touch_is_the_next_mode() {
     let mut r = Rig::new(st());
     r.hold(Key::Touch, 200);
     assert_eq!(r.actions(), [Effect::NextMode]);
-    assert_eq!(r.overlay(), Some(Overlay::ModeList(ModeView::Sleep)));
+    assert_eq!(r.overlay(), Some(Overlay::Mode(ModeView::Sleep)));
 }
 
 #[test]
@@ -154,13 +157,7 @@ fn row4_back_held_three_to_six_seconds_switches_sound() {
     let mut r = Rig::new(st());
     r.edge(Key::Back, true);
     r.wait(2_000);
-    assert_eq!(
-        hold_action(r.overlay()),
-        Some(HoldAction::Sound {
-            on: false,
-            more: true
-        })
-    );
+    assert_eq!(hold_action(r.overlay()), Some(HoldAction::Sound(false)));
     r.wait(2_000);
     r.edge(Key::Back, false);
     assert_eq!(r.actions(), [Effect::SetSound(false)]);
@@ -182,13 +179,7 @@ fn row5_back_held_six_to_ten_seconds_asks_for_the_code_with_the_extensions_only(
     let mut r = Rig::new(miio);
     r.edge(Key::Back, true);
     r.wait(4_000);
-    assert_eq!(
-        hold_action(r.overlay()),
-        Some(HoldAction::Sound {
-            on: false,
-            more: false
-        })
-    );
+    assert_eq!(hold_action(r.overlay()), Some(HoldAction::Sound(false)));
     r.wait(3_000);
     assert_eq!(hold_action(r.overlay()), None);
     r.edge(Key::Back, false);
@@ -219,10 +210,7 @@ fn row6_both_keys_five_seconds_then_release_is_pairing() {
     assert!(!r.effects.contains(&Effect::Beep));
     r.wait(3_000);
     assert_eq!(r.effects.iter().filter(|e| **e == Effect::Beep).count(), 1);
-    assert_eq!(
-        hold_action(r.overlay()),
-        Some(HoldAction::FactoryReset { miio: false })
-    );
+    assert_eq!(hold_action(r.overlay()), Some(HoldAction::FactoryReset));
     match r.overlay() {
         Some(Overlay::Hold { countdown, .. }) => assert_eq!(countdown, Some(9)),
         other => panic!("{other:?}"),
@@ -293,7 +281,7 @@ fn row9_door_open_back_five_seconds_then_a_tap_resets_the_filter() {
         r.overlay(),
         Some(Overlay::Confirm {
             action: ConfirmAction::ResetFilter,
-            secs_left: 5
+            steps: ui_3h::ring::STEPS
         })
     );
     assert!(r.actions().is_empty());
@@ -455,14 +443,15 @@ fn touch_power_cutoff_is_three_seconds_on_release() {
 fn next_mode_preview_uses_the_renderers_profile() {
     let mut rig = Rig::new(st());
     rig.st.mode = ModeView::Sleep;
-    rig.ui = Ui::with_profile(ui_3h::Profile::new(false, 15));
+    rig.ui = Ui::with_profile(ui_3h::Profile::new(
+        false,
+        ui_3h::screens::BarKind::Tvoc,
+        &ui_3h::art::SMARTMI,
+    ));
     rig.ui.input(T0);
     rig.hold(Key::Touch, 100);
     assert_eq!(rig.actions(), [Effect::NextMode]);
-    assert_eq!(
-        rig.overlay(),
-        Some(Overlay::ModeList(ModeView::Favorite(0)))
-    );
+    assert_eq!(rig.overlay(), Some(Overlay::Mode(ModeView::Favorite(0))));
 }
 
 #[test]
