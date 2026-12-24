@@ -1,7 +1,8 @@
 //! 4 Pro: what happens before the application, after a fault and when the
 //! main loop stops.
 //!
-//! A start is counted in RAM until the application marks it healthy. A fault
+//! A start is counted in the backup registers until the application marks it
+//! healthy. A fault
 //! before that mark stops the fan and resets; a later one stops the fan until
 //! a power cycle. The watchdog turns a hang into one of the two. After three
 //! failed starts in a row the fourth does not run the application: with the
@@ -13,14 +14,42 @@ use cortex_m::peripheral::{NVIC, SCB, SYST};
 use embassy_stm32::pac::{self, IWDG, RCC, rcc::regs};
 use purifier_core::boot::{Action, AfterFault, after_fault, decode, encode, on_boot};
 
-/// The attempt record, in the last 16 bytes of RAM. They are not linked.
-const RECORD: *mut u32 = 0x2000_bff0 as *mut u32;
+/// Backup data registers 9 and 10 hold the attempt record, high half first. They
+/// keep it over a reset, and unlike RAM no loader uses them as its stack. The
+/// original firmware has marks of its own in registers 1 and 2.
+const RECORD: [usize; 2] = [8, 9];
 
-/// The reset flags this start has found, next to the record.
+/// Clock the backup registers and allow writes. The fault path comes here too.
+fn open_backup() {
+    RCC.apb1enr().modify(|w| {
+        w.set_bkpen(true);
+        w.set_pwren(true);
+    });
+    pac::PWR.cr().modify(|w| w.set_dbp(true));
+}
+
+pub(super) fn read_record() -> u32 {
+    open_backup();
+    let [high, low] = RECORD.map(|n| u32::from(pac::BKP.dr(n).read().d()));
+    high << 16 | low
+}
+
+/// The high half is always the signature, so a reset between the two writes
+/// leaves the old or the new record, or none on the very first.
+pub(super) fn write_record(word: u32) {
+    open_backup();
+    for (n, half) in RECORD.into_iter().zip([word >> 16, word & 0xffff]) {
+        pac::BKP.dr(n).write(|w| w.set_d(half as u16));
+    }
+}
+
+/// The reset flags this start has found, in the last 16 bytes of RAM. They are
+/// not linked.
 const FLAGS: *mut u32 = 0x2000_bff4 as *mut u32;
 
 pub(super) fn reset_flags() -> u32 {
-    // SAFETY: as for the record. Written before the application starts.
+    // SAFETY: aligned RAM that no section and no stack uses, written before the
+    // application starts.
     unsafe { ptr::read_volatile(FLAGS) }
 }
 
@@ -29,16 +58,6 @@ const WATCHDOG_RELOAD: u16 = 3750;
 
 /// Iterations to wait for a clock, a few cycles each.
 const CLOCK_WAIT: usize = 100_000;
-
-pub(super) fn read_record() -> u32 {
-    // SAFETY: aligned RAM that no section and no stack uses.
-    unsafe { ptr::read_volatile(RECORD) }
-}
-
-pub(super) fn write_record(word: u32) {
-    // SAFETY: as above. One store: a reset leaves the old or the new word.
-    unsafe { ptr::write_volatile(RECORD, word) }
-}
 
 // Runs before RAM is initialised, on the stack `set-sp` has just selected.
 // Interrupts are masked first: what the loader leaves enabled is unknown.
@@ -54,7 +73,7 @@ core::arch::global_asm!(
     prepare = sym prepare,
 );
 
-/// Touches registers, its stack and the attempt record only.
+/// Touches registers and its stack, and the word for the reset flags.
 extern "C" fn prepare() {
     // A hang from here on ends in a reset, and the start counts as failed. The
     // application feeds it at fixed points until its main loop runs.
@@ -62,12 +81,16 @@ extern "C" fn prepare() {
     // SAFETY: once per reset, in thread mode, interrupts masked, before any
     // driver exists.
     let ready = unsafe { clean_up() };
-    let word = read_record();
+    let mut word = read_record();
     // The flags stay until they are cleared, also over later resets.
     let flags = RCC.csr().read();
     let watchdog = flags.iwdgrstf();
-    // SAFETY: as for the record.
+    // SAFETY: aligned RAM that no section and no stack uses.
     unsafe { ptr::write_volatile(FLAGS, flags.0) };
+    if flags.porrstf() {
+        // A power cycle starts anew, also if something kept the registers alive.
+        word = 0;
+    }
     RCC.csr().modify(|w| w.set_rmvf(true));
     if watchdog && decode(word) == Some(0) {
         // The main loop hung after the healthy mark.
@@ -89,7 +112,8 @@ extern "C" fn prepare() {
 
 /// Every block of this part that a firmware of this board uses, in the
 /// peripheral reset registers.
-const APB1_BLOCKS: u32 = 0x187e_c83f;
+/// Not the backup registers' block: they hold the attempt record.
+const APB1_BLOCKS: u32 = 0x107e_c83f;
 const APB2_BLOCKS: u32 = 0x0000_fffd;
 
 /// Put back to reset what the stage before may have left running: SysTick,
