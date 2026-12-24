@@ -62,6 +62,7 @@ pub(super) fn missed() -> bool {
 pub(super) fn trip() {
     MISSED.store(true, Ordering::Relaxed);
     super::emergency_stop();
+    super::start::note_stop(3);
     // Keep UIF latched. Even a late supervisor step must never restart PWM.
     pac::TIM3.dier().write(|w| w.set_uie(false));
 }

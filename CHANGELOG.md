@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.3
+## 0.9.4
 
 - **Display**: one [new design](docs/UI_GALLERY.md) for all five models. PM2.5 is
   larger, a bar shows PM10 on the 4 Pro and Elite and TVOC on Smartmi, and icons
@@ -19,6 +19,8 @@
   `9:8`, `9:10`, `11:3`, `11:4` and on 4 Pro `9:12` answer as on the original.
   A manual level selects Manual.
 - **4 Pro**: a start of the controller no longer takes the Wi-Fi module down.
+- **All models**: [`91:7`](docs/MIIO_EXTENSIONS.md#last-stop) tells how the previous run
+  of the controller ended.
 - **Elite, 4, 4 Pro and Smartmi**: the waits for the display and for the host line
   have a limit.
 - **4 Pro**, in simulation: [tones](docs/DRIVER_BUZZER.md#4-pro), a 3 s watchdog and

@@ -20,10 +20,8 @@ mod board;
 pub use board::loader;
 #[cfg(feature = "vb4")]
 pub use board::start;
-#[cfg(any(feature = "mb5", feature = "vb4"))]
-pub use board::take_reset_cause;
 #[cfg(feature = "hal")]
-pub use board::{Bus, Oled, Ports, emergency_stop, init};
+pub use board::{Bus, Oled, Ports, emergency_stop, init, take_reset_cause};
 
 #[cfg(any(test, feature = "hal"))]
 mod inputs;

@@ -6,6 +6,7 @@
 
 #[cfg_attr(not(feature = "vb4"), path = "health_none.rs")]
 mod health;
+mod note;
 mod storage;
 
 use app_purifier::{Appliance, product};
@@ -41,29 +42,35 @@ use panel_service::art::SMARTMI as ART;
 static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
     *env!("PRODUCT").as_bytes().as_array().unwrap();
 
+/// Marks an image that can go back to the original loader, in the ELF and in
+/// the packed file.
+#[cfg(feature = "stock-loader")]
+#[unsafe(no_mangle)]
+static PURIFIER_HANDS_OVER: [u8; 16] = *b"vb4 stock-loader";
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
-    stop()
+    stop(note::PANIC)
 }
 
 #[cortex_m_rt::exception]
 unsafe fn HardFault(_frame: &cortex_m_rt::ExceptionFrame) -> ! {
-    stop()
+    stop(note::FAULT)
 }
 
 #[cortex_m_rt::exception]
 unsafe fn DefaultHandler(_irq: i16) {
-    stop()
+    stop(note::FAULT)
 }
 
 /// Resets or stays stopped, see `purifier_ports::start`.
 #[cfg(feature = "vb4")]
-fn stop() -> ! {
-    purifier_ports::start::fault()
+fn stop(why: u8) -> ! {
+    purifier_ports::start::fault(why)
 }
 
 #[cfg(not(feature = "vb4"))]
-fn stop() -> ! {
+fn stop(_why: u8) -> ! {
     cortex_m::interrupt::disable();
     purifier_ports::emergency_stop();
     loop {
@@ -157,6 +164,7 @@ async fn main(_spawner: Spawner) {
     #[cfg(feature = "vb4")]
     purifier_ports::start::unmask();
     health::step();
+    let cause = purifier_ports::take_reset_cause();
     let mut app = Appliance::new(
         MODEL,
         Identity {
@@ -166,14 +174,15 @@ async fn main(_spawner: Spawner) {
                 patch: env!("CARGO_PKG_VERSION_PATCH").parse().unwrap(),
                 build: 0,
             },
+            last_stop: Some(link_service::LastStop {
+                cause,
+                note: note::last(),
+            }),
             ..Default::default()
         },
         ms(),
     );
-    #[cfg(any(feature = "mb5", feature = "vb4"))]
-    {
-        app.link.product.reset_cause = purifier_ports::take_reset_cause();
-    }
+    app.link.product.reset_cause = cause;
     let mut keys = Controls::new(product(MODEL));
     let mut touch = product_inputs::EliteTouch::new();
     let mut gestures = product_inputs::Gestures::new();
@@ -203,6 +212,7 @@ async fn main(_spawner: Spawner) {
     loop {
         let now = ms();
         health.pass(now, &app);
+        note::step(note::INPUT);
         // Drain a bounded chunk from each RX ring even on a permanently busy link.
         for _ in 0..128 {
             let Some(b) = ports.uart_read() else { break };
@@ -224,6 +234,7 @@ async fn main(_spawner: Spawner) {
                 panel.feedback(now, effect, &mut app.link);
             }
         }
+        note::step(note::KEYS);
         if !app.link.update_hold() {
             match sample_keys(&mut ports, &mut touch).await {
                 None => keys.unknown(now),
@@ -238,6 +249,7 @@ async fn main(_spawner: Spawner) {
                 app.link.product.plasma ^= true;
             }
         }
+        note::step(note::CONTROL);
         let decision = app.step(now, ports.interlocks(), ports.pulses());
         ports.drive(decision.speed);
         #[cfg(any(feature = "mb5", feature = "vb4"))]
@@ -262,10 +274,13 @@ async fn main(_spawner: Spawner) {
             }
         }
         let settings = app.ctl.settings();
+        note::step(note::HOST);
         if let Some(frame) = app.link.poll_tx(now, settings, snap, &mut tx) {
             ports.uart_write(frame);
         }
+        note::step(note::STORAGE);
         store.tick(&mut ports, &mut app, ms()).await;
+        note::step(note::CLIMATE);
         if now >= next_climate {
             next_climate = now.saturating_add(1000);
             let reading = climate(&mut ports).await;
@@ -280,6 +295,7 @@ async fn main(_spawner: Spawner) {
                 }
             }
         }
+        note::step(note::DISPLAY);
         if now >= next_frame {
             let mut status = panel.status_from_link(now, &mut app.link, settings, &snap);
             if app.link.product.fahrenheit {
@@ -293,6 +309,7 @@ async fn main(_spawner: Spawner) {
             }
             next_frame = ms().saturating_add(50);
         }
+        note::step(note::IDLE);
         Timer::after_millis(5).await;
     }
 }

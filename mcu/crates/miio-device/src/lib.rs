@@ -150,6 +150,8 @@ pub struct Ext16 {
     pub version: (u16, u16, u16, u32),
     /// 91:6, the MCU's 96-bit unique id.
     pub uid: Option<[u8; 12]>,
+    /// 91:7, how the start before this one ended.
+    pub last_stop: LastStop,
     /// 91:10, PM1.0 in µg/m³.
     pub pm1: Option<u16>,
     /// 91:11, PM10 in µg/m³.
@@ -160,6 +162,17 @@ pub struct Ext16 {
     pub sensor_serial: Option<[u16; 5]>,
     /// 91:30, the curve state; `None` stands for an absent optional field (`-`).
     pub curve: Option<[Option<i32>; CURVE_FIELDS]>,
+}
+
+/// How the previous run of the controller ended (91:7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LastStop {
+    /// Why it started: 0 power or reset pin, 1 software, 3 watchdog.
+    pub cause: u8,
+    /// Last part of the main loop, and 0 none, 1 panic, 2 fault, 3 motor
+    /// deadline or 4 no host. Absent
+    /// where nothing keeps them over a reset.
+    pub note: Option<(u8, u8)>,
 }
 
 /// Capability bits of 91:2.
@@ -474,6 +487,8 @@ enum Spell {
     Cola([u8; 32]),
     /// 91:30.
     Csv([Option<i32>; CURVE_FIELDS]),
+    /// 91:7, `"<cause>,<step>,<stop>"`, `-` for what is not kept.
+    LastStop(LastStop),
     /// 91:4, `"<len>,<crc32>"`.
     Image(u32, u32),
     /// 91:5, `"<major>.<minor>.<patch>+<build>"`.
@@ -1731,6 +1746,20 @@ fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), ()> {
             writer.byte(b'"')
         }
         Spell::Csv(fields) => write_csv(writer, &fields),
+        Spell::LastStop(last) => {
+            writer.byte(b'"')?;
+            writer.u16(last.cause.into())?;
+            match last.note {
+                Some((step, reason)) => {
+                    writer.byte(b',')?;
+                    writer.u16(step.into())?;
+                    writer.byte(b',')?;
+                    writer.u16(reason.into())?;
+                }
+                None => writer.str(",-,-")?,
+            }
+            writer.byte(b'"')
+        }
         Spell::Image(len, crc) => {
             writer.byte(b'"')?;
             writer.u32(len)?;
@@ -1828,6 +1857,7 @@ fn ext16_value(siid: u16, piid: u16, ext: &Ext16) -> Option<Spell> {
             Some(Spell::Version(major, minor, patch, build))
         }
         6 => ext.uid.map(|uid| Spell::Hex(uid, 12)),
+        7 => Some(Spell::LastStop(ext.last_stop)),
         10 => ext.pm1.map(Spell::Num),
         11 => ext.pm10.map(Spell::Num),
         12 => ext.sensor_fan.map(Spell::Num),
@@ -1846,7 +1876,7 @@ fn ext16_value(siid: u16, piid: u16, ext: &Ext16) -> Option<Spell> {
 /// Whether a service 91 id is in `MIIO_EXTENSIONS.md` §3.
 #[must_use]
 pub const fn ext16_listed(piid: u16) -> bool {
-    matches!(piid, 1..=6 | 10..=13 | 20 | 21 | 30..=33)
+    matches!(piid, 1..=7 | 10..=13 | 20 | 21 | 30..=33)
 }
 
 /// Whether a service 91 id is written (91:20, 91:21 and 91:31–91:33).

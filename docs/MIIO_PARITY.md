@@ -88,6 +88,9 @@ The original also counts cleaned air on `11:1` and a statistic on `11:2` in its
 EEPROM. This firmware does not provide them. `9:8` to `9:12` and service 11 are
 not in reports.
 
+The original controllers of Elite, 4 and 4 Pro announce `set_mcu_auto_ota on` at
+their start. This firmware does not.
+
 Service 12 values are quoted. Without a tag they read as zeros and are not
 reported. The original firmware of both models takes any number on `9:2`.
 

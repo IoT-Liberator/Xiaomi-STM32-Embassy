@@ -14,7 +14,7 @@ mod front;
 mod qr;
 pub mod stock;
 pub use front::{Front, IDENTIFY_MAX_S, Identity, LINE_OUT, MIIO_UPDATE_STOP_MAX_MS};
-pub use miio_device::{Commission, EXTENSION_VERSION, NetState};
+pub use miio_device::{Commission, EXTENSION_VERSION, LastStop, NetState};
 pub use qr::{QrRequest, QrShow};
 pub use stock::Stock;
 

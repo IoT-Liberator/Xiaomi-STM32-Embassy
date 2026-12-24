@@ -25,5 +25,8 @@ fn main() {
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
     println!("cargo:rustc-link-arg-bins=--undefined=PURIFIER_MODEL");
+    if env::var_os("CARGO_FEATURE_STOCK_LOADER").is_some() {
+        println!("cargo:rustc-link-arg-bins=--undefined=PURIFIER_HANDS_OVER");
+    }
     println!("cargo:rustc-env=PRODUCT={}", t.id());
 }

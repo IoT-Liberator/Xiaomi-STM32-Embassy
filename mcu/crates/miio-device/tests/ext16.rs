@@ -10,7 +10,8 @@
 //! the value formats, the reports of their own, and the commissioning request.
 
 use miio_device::{
-    COMMISSION_TRIES, Commission, Device, Ext16, PEER_LOST_MS, POLL_MS, REPLY_MS, View, caps,
+    COMMISSION_TRIES, Commission, Device, Ext16, LastStop, PEER_LOST_MS, POLL_MS, REPLY_MS, View,
+    caps,
 };
 
 fn view() -> View {
@@ -36,6 +37,10 @@ fn view() -> View {
         product: miio_device::profile::ProductData::default(),
         ext: miio_device::Ext::default(),
         ext16: Ext16 {
+            last_stop: LastStop {
+                cause: 3,
+                note: Some((7, 1)),
+            },
             caps: caps::PAIRING_CODE | caps::CURVES,
             faults: 0,
             image: Some((171_728, 0x0a1b_2c3d)),
@@ -139,10 +144,10 @@ fn values_have_the_specified_spelling() {
          91 6 0 \"001f003a3432510d32333831\" 91 10 0 7 91 11 -4004 91 12 -4004 \
          91 13 0 \"01020304a0b00000ffff\"\r"
     );
-    let line = get(&mut device, &view, now + POLL_MS, "91 30 91 20 91 7 91 31");
+    let line = get(&mut device, &view, now + POLL_MS, "91 30 91 20 91 8 91 31");
     assert_eq!(
         line,
-        "result 91 30 0 \"1,0,8,1,1,3,100,0,5,1,100,0,5,123,640,640\" 91 20 -4004 91 7 -4001 \
+        "result 91 30 0 \"1,0,8,1,1,3,100,0,5,1,100,0,5,123,640,640\" 91 20 -4004 91 8 -4001 \
          91 31 -4004\r"
     );
 }
@@ -320,4 +325,18 @@ fn an_armed_quiet_device_sleeps_until_the_next_poll() {
         "deadline {} at {now}: the link task would spin",
         device.next_deadline_ms()
     );
+}
+
+#[test]
+fn the_last_stop_names_what_is_kept() {
+    for (note, text) in [(Some((7, 1)), "3,7,1"), (None, "3,-,-")] {
+        let mut view = view();
+        view.ext16.last_stop.note = note;
+        let mut device = Device::new(0, *b"0100");
+        let now = ready(&mut device, &view);
+        assert_eq!(
+            get(&mut device, &view, now + POLL_MS, "91 7"),
+            format!("result 91 7 0 \"{text}\"\r")
+        );
+    }
 }
