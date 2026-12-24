@@ -9,7 +9,7 @@ On 4 and 4 Pro it holds the filter's use. Elite and Smartmi only check that a ta
 | --- | --- | --- | --- |
 | [3H](PINMAP_AC-M6-B01.md) | I2C1 PB6/PB7 | PB8 | Read tag identity, product fields and use. Write and verify page 8. |
 | [Elite](PINMAP_MEB1.md) | I2C1 PB8/PB9 | PC12 | Probe reader type, then select a tag only on the CLRC663 path. |
-| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | PB8 | Read and write the filter's use. No speed above 600 RPM without it. |
+| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | PB8 | Read tag identity and product fields. Read and write the filter's use. No speed above 600 RPM without it. |
 | [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | PB2 | Same as 4. |
 | [Smartmi](PINMAP_ZA1.md) | I2C1 PB6/PB7 | PB8 | Select a tag. Filter data remains unavailable. |
 
@@ -91,6 +91,9 @@ are the same on both boards:
   and no filter life. The search goes on every five seconds.
 - Page 8 holds the use in weighted seconds, as on 3H. What the tag says
   counts after a start or an open door. From then on the application counts.
+- Pages 4 to 7 are read once per tag, in an exchange of their own, so that the
+  bus stays free for the fan's supervisor. They appear on
+  [service 12](MIIO_PARITY.md#additional-product-properties).
 - It writes page 8, and nothing else, after every 300 seconds switched on. The
   page is read first at each write and compared, so a write that went wrong
   is corrected by the next one.
@@ -98,8 +101,9 @@ are the same on both boards:
   vain, a known filter does not count as missing. The next try comes with the
   next write or when a door closes.
 
-A real filter of these two models has not been read or written with this
-firmware. Keep a copy of pages 4 to 8 before the first write on hardware.
+One 4 Pro filter was read and written with this firmware. The original firmware
+then read the same use from it. Keep a copy of pages 4 to 8 before the first
+write on other hardware.
 
 ## Verification
 

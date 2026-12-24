@@ -65,6 +65,38 @@ pub enum Extra {
     Ionizer,
     /// Days until the filter is worn.
     FilterDays,
+    /// Speed of Favorite mode.
+    FavoriteRpm,
+    /// Favorite level, or one past the last when no level has the speed.
+    FavoriteLevel,
+    /// Band 1 to 3 of the requested speed. A write selects Manual at that level.
+    SpeedBand,
+    /// Manual level. A write also selects Manual.
+    ManualLevel,
+    /// Filter tag UID, last byte first.
+    TagUid,
+    /// One of the tag's pages 4 to 7, counted from 0.
+    TagPage(u8),
+    /// Tag page 5 read as a decimal number.
+    TagProduct,
+}
+
+/// What the filter's tag says about itself.
+#[cfg(feature = "product-io")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tag {
+    /// Seven-byte UID.
+    pub uid: [u8; 7],
+    /// Pages 4 to 7, once they were read.
+    pub pages: Option<[u8; 16]>,
+}
+
+#[cfg(feature = "product-io")]
+impl Tag {
+    fn page(self, index: u8) -> Option<[u8; 4]> {
+        let (pages, _) = self.pages.as_ref()?.as_chunks();
+        pages.get(usize::from(index)).copied()
+    }
 }
 
 /// Only the application owns device I/O. Auxiliary requests are simulation
@@ -93,10 +125,29 @@ pub struct ProductData {
     pub ionizer: bool,
     /// Days left at the lowest wear.
     pub filter_days: Option<u16>,
+    /// Identity of the filter's tag.
+    pub tag: Option<Tag>,
+    /// Favorite speed, and whether a level has it.
+    pub favorite_rpm: Option<(u16, bool)>,
+    /// Band 1 to 3 of the last requested speed.
+    pub speed_band: Option<u8>,
     /// No readable filter tag on a board that needs one.
     pub filter_missing: bool,
     /// An open contact refuses to switch on.
     pub power_refused: bool,
+}
+
+/// Favorite level of a speed that is not in the list of twelve.
+#[cfg(feature = "product-io")]
+const NO_LEVEL: u16 = 12;
+
+/// Value of the leading ASCII digits, 0 without any.
+#[cfg(feature = "product-io")]
+fn decimal(page: [u8; 4]) -> u16 {
+    page.iter()
+        .map_while(|byte| char::from(*byte).to_digit(10))
+        .filter_map(|digit| u16::try_from(digit).ok())
+        .fold(0, |sum, digit| sum.saturating_mul(10).saturating_add(digit))
 }
 
 #[cfg(feature = "product-io")]
@@ -108,6 +159,8 @@ impl ProductData {
             (Extra::Index | Extra::Band | Extra::Gas | Extra::FilterDays, _) => {
                 return code::NOT_WRITABLE;
             }
+            // The original has no handler for these.
+            (Extra::TagUid | Extra::TagPage(_) | Extra::TagProduct, _) => return code::UNKNOWN,
             (Extra::Gestures, Scalar::Bool(b)) => self.gestures = b,
             (Extra::Units, Scalar::Int(n @ 1..=2)) => self.fahrenheit = n == 2,
             (Extra::Plasma, Scalar::Bool(b)) => self.plasma = b,
@@ -118,7 +171,7 @@ impl ProductData {
         code::OK
     }
 
-    fn value(self, field: Extra) -> Option<Spell> {
+    fn value(self, field: Extra, v: &View) -> Option<Spell> {
         match field {
             Extra::Index => self
                 .coarse
@@ -132,6 +185,26 @@ impl ProductData {
             Extra::Uv => Some(Spell::Bool(self.uv)),
             Extra::Ionizer => Some(Spell::Bool(self.ionizer)),
             Extra::FilterDays => self.filter_days.map(Spell::Num),
+            Extra::FavoriteRpm => self.favorite_rpm.map(|(rpm, _)| Spell::Num(rpm)),
+            Extra::FavoriteLevel => Some(Spell::Num(match self.favorite_rpm {
+                Some((_, false)) => NO_LEVEL,
+                _ => v.favorite.into(),
+            })),
+            Extra::SpeedBand => Some(Spell::Num(self.speed_band.unwrap_or(1).into())),
+            Extra::ManualLevel => Some(Spell::Num(v.preset.into())),
+            Extra::TagUid => self.tag.map(|tag| Spell::Uid(tag.uid)),
+            Extra::TagPage(index) => self.tag?.page(index).map(Spell::Page),
+            Extra::TagProduct => self.tag?.page(1).map(|page| Spell::Quoted(decimal(page))),
+        }
+    }
+
+    /// What a read gives without a tag. Reports leave these out.
+    const fn blank(field: Extra) -> Option<Spell> {
+        match field {
+            Extra::TagUid => Some(Spell::Uid([0; 7])),
+            Extra::TagPage(_) => Some(Spell::Page([0; 4])),
+            Extra::TagProduct => Some(Spell::Quoted(0)),
+            _ => None,
         }
     }
 }
@@ -208,7 +281,13 @@ impl Profile {
     }
     pub(super) fn read(&self, id: Address, v: &View) -> Result<Spell, i32> {
         let field = self.field(id).ok_or(code::NOT_FOUND)?;
-        self.value(field, v).ok_or(code::FAILED)
+        let value = self.value(field, v);
+        #[cfg(feature = "product-io")]
+        let value = value.or_else(|| match field {
+            Field::Product(extra) => ProductData::blank(extra),
+            _ => None,
+        });
+        value.ok_or(code::FAILED)
     }
 
     pub(super) fn value(&self, field: Field, v: &View) -> Option<Spell> {
@@ -249,7 +328,7 @@ impl Profile {
             TargetRpm => v.motor_set_rpm.filter(|&rpm| rpm <= 2000).map(Spell::Num),
             Door => Some(Spell::Bool(v.door_open)),
             #[cfg(feature = "product-io")]
-            Field::Product(extra) => v.product.value(extra),
+            Field::Product(extra) => v.product.value(extra, v),
         }
     }
 }

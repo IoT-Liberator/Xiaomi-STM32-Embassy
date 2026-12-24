@@ -46,6 +46,8 @@ pub enum Request {
     SetFanLevel(u8),
     /// Set the favorite level.
     SetFavoriteLevel(u8),
+    /// Set the favorite speed in RPM, on products with nominal speeds.
+    SetFavoriteRpm(u16),
     /// Set the child lock.
     SetChildLock(bool),
     /// Set the buzzer.
@@ -65,6 +67,8 @@ pub const FAN_LEVEL_MIN: u8 = 1;
 pub const FAN_LEVEL_MAX: u8 = 3;
 /// Maximum favorite level.
 pub const FAVORITE_LEVEL_MAX: u8 = 14;
+/// Favorite speeds a request may name. The motor's supervisor narrows them to its own range.
+pub const FAVORITE_RPM: core::ops::RangeInclusive<u16> = 200..=2300;
 /// Number of automatic steps (the stock PM2.5 bands).
 pub const AUTO_STEPS: usize = 6;
 /// Number of favorite levels (zero through `FAVORITE_LEVEL_MAX`).
@@ -192,6 +196,8 @@ pub struct Controller {
     /// Favorite clock that replaces the level's entry, for a favorite speed that is not one of
     /// the levels (stock MIIO 10:7).
     favorite_hz: Option<u16>,
+    /// Favorite speed that no level has, on products with nominal speeds.
+    favorite_rpm: Option<Rpm>,
 }
 impl Controller {
     /// Clamp initial settings to device ranges.
@@ -228,6 +234,7 @@ impl Controller {
                 params: CurveParams::SLEEP_DEFAULT,
             },
             favorite_hz: None,
+            favorite_rpm: None,
         }
     }
     /// Restore settings for a product without coercing unsupported levels or modes.
@@ -287,7 +294,25 @@ impl Controller {
         } else {
             None
         };
-        table.demand(self.settings, band)
+        match self.favorite_rpm {
+            Some(rpm) if self.settings.mode == Mode::Favorite => Some(rpm),
+            _ => table.demand(self.settings, band),
+        }
+    }
+
+    /// Favorite speed, and whether a level has it. None on the legacy 3H Hz path.
+    #[must_use]
+    pub fn favorite_rpm(&self) -> Option<(u16, bool)> {
+        let Speeds::Nominal(_, table) = &self.speeds else {
+            return None;
+        };
+        match self.favorite_rpm {
+            Some(rpm) => Some((rpm.get(), false)),
+            None => table
+                .favorites()
+                .get(usize::from(self.settings.favorite_level))
+                .map(|&rpm| (rpm, true)),
+        }
     }
 
     /// Replace the legacy speed table, for speeds stored per unit (the stock EEPROM) or changed at run
@@ -323,6 +348,7 @@ impl Controller {
     /// Returns `OutOfRange` for invalid levels or brightness.
     pub fn apply(&mut self, r: Request) -> Result<bool, Reject> {
         let mut next = self.settings;
+        let mut favorite = self.favorite_rpm;
         match r {
             Request::SetPower(v) => next.power = v,
             Request::SetMode(v) if v != Mode::Manual || self.has_manual() => next.mode = v,
@@ -337,6 +363,19 @@ impl Controller {
                 }) =>
             {
                 next.favorite_level = v;
+                favorite = None;
+            }
+            Request::SetFavoriteRpm(v) if FAVORITE_RPM.contains(&v) => {
+                let Speeds::Nominal(_, table) = &self.speeds else {
+                    return Err(Reject::OutOfRange);
+                };
+                let level = table.favorites().iter().position(|&rpm| rpm == v);
+                if let Some(level) = level.and_then(|i| u8::try_from(i).ok()) {
+                    next.favorite_level = level;
+                    favorite = None;
+                } else {
+                    favorite = Rpm::new(v);
+                }
             }
             Request::SetChildLock(v) => next.child_lock = v,
             Request::SetBuzzer(v) => next.buzzer = v,
@@ -347,7 +386,9 @@ impl Controller {
             // Every accepted power or mode intent, also one that changes nothing.
             self.mode_gen = self.mode_gen.wrapping_add(1);
         }
-        Ok(self.commit(next, CAUSE_INTENT))
+        let speed = favorite != self.favorite_rpm;
+        self.favorite_rpm = favorite;
+        Ok(self.commit(next, CAUSE_INTENT) || speed)
     }
     fn commit(&mut self, next: Settings, cause: u8) -> bool {
         if next.power != self.settings.power || next.mode != self.settings.mode {

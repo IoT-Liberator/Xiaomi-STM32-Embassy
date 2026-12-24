@@ -30,6 +30,7 @@ fn requested(app: &Appliance) -> Stored {
         plasma: extra.plasma,
         uv: extra.uv,
         ionizer: extra.ionizer,
+        favorite_rpm: app.ctl.favorite_rpm().map(|(rpm, _)| rpm),
     }
 }
 
@@ -93,6 +94,9 @@ impl Storage {
             self.fahrenheit = extra.fahrenheit;
         }
         app.restore(self.snapshot.map(|s| s.settings));
+        if FOUR && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm) {
+            let _ = app.ctl.apply(purifier_core::Request::SetFavoriteRpm(rpm));
+        }
     }
 
     /// Restore the six Smartmi words only after a verified boot read.
@@ -210,6 +214,8 @@ impl Storage {
 const FOUR: bool = matches!(MODEL, Model::Mb5 | Model::Vb4);
 /// NTAG page with the filter's use in weighted seconds.
 const USE_PAGE: u8 = 8;
+/// First of the four pages that describe the filter.
+const NAME_PAGE: u8 = 4;
 /// Scans without a readable tag until the filter counts as missing.
 const TRIES: u8 = 10;
 
@@ -224,6 +230,8 @@ enum Phase {
     Select,
     /// The tag is selected and the field stays on up to the end.
     Read([u8; 7]),
+    /// Its description, once per tag.
+    Pages,
     Write(u32),
 }
 struct Probe {
@@ -378,9 +386,19 @@ impl Probe {
                 };
                 if app.tag_read(uid, u32::from_le_bytes([a, b, c, d])) {
                     self.schedule(Phase::Write(app.filter_use()), 0);
+                } else if app.tag_unnamed() {
+                    self.schedule(Phase::Pages, 0);
                 } else {
                     self.finish(ports, app, true).await;
                 }
+            }
+            Phase::Pages => {
+                // Without an answer the next scan asks again.
+                let read = ntag::read(&mut chip, ports.storage(), NAME_PAGE);
+                if let Ok(Ok(pages)) = with_timeout(EXCHANGE, read).await {
+                    app.tag_pages(pages);
+                }
+                self.finish(ports, app, true).await;
             }
             Phase::Write(value) => {
                 let bytes = value.to_le_bytes();

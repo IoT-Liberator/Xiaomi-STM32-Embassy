@@ -26,7 +26,6 @@ const MODERN: Bindings = &[
     ((2, 1), Power),
     ((2, 2), Fault),
     ((2, 4), Mode),
-    ((2, 5), Preset),
     ((3, 1), Humidity),
     ((3, 4), Pm25),
     ((3, 7), Temperature),
@@ -38,9 +37,19 @@ const MODERN: Bindings = &[
     ((13, 2), Brightness),
 ];
 const FOUR: Bindings = &[
+    #[cfg(feature = "product-io")]
+    ((2, 5), Aux(Extra::SpeedBand)),
+    #[cfg(not(feature = "product-io"))]
+    ((2, 5), Preset),
     ((9, 4), TargetRpm),
+    #[cfg(feature = "product-io")]
+    ((9, 5), Aux(Extra::FavoriteLevel)),
+    #[cfg(not(feature = "product-io"))]
     ((9, 5), Favorite),
     ((9, 6), Door),
+    #[cfg(feature = "product-io")]
+    ((9, 9), Aux(Extra::ManualLevel)),
+    #[cfg(not(feature = "product-io"))]
     ((9, 9), Preset),
     #[cfg(feature = "product-io")]
     ((2, 6), Aux(Extra::Ionizer)),
@@ -48,12 +57,20 @@ const FOUR: Bindings = &[
     ((14, 1), Aux(Extra::Units)),
     #[cfg(feature = "product-io")]
     ((4, 4), Aux(Extra::FilterDays)),
+    #[cfg(feature = "product-io")]
+    ((9, 2), Aux(Extra::FavoriteRpm)),
+    #[cfg(feature = "product-io")]
+    ((12, 1), Aux(Extra::TagUid)),
 ];
 const PRO: Bindings = &[
     FOUR[0],
     FOUR[1],
     FOUR[2],
     FOUR[3],
+    FOUR[4],
+    #[cfg(feature = "product-io")]
+    ((15, 1), Aux(Extra::FavoriteLevel)),
+    #[cfg(not(feature = "product-io"))]
     ((15, 1), Favorite),
     #[cfg(feature = "product-io")]
     ((2, 6), Aux(Extra::Ionizer)),
@@ -65,8 +82,15 @@ const PRO: Bindings = &[
     ((3, 9), Aux(Extra::Band)),
     #[cfg(feature = "product-io")]
     ((4, 4), Aux(Extra::FilterDays)),
+    #[cfg(feature = "product-io")]
+    ((9, 2), Aux(Extra::FavoriteRpm)),
+    #[cfg(feature = "product-io")]
+    ((12, 1), Aux(Extra::TagUid)),
+    #[cfg(feature = "product-io")]
+    ((12, 3), Aux(Extra::TagProduct)),
 ];
 const ELITE: Bindings = &[
+    ((2, 5), Preset),
     ((14, 1), Favorite),
     #[cfg(feature = "product-io")]
     ((3, 8), Aux(Extra::Index)),
@@ -79,6 +103,21 @@ const ELITE: Bindings = &[
     #[cfg(feature = "product-io")]
     ((15, 1), Aux(Extra::Units)),
 ];
+
+/// Tag pages that are read but never reported. On 4, page 5 is hex as well.
+#[cfg(feature = "product-io")]
+const FOUR_TAG: Bindings = &[
+    ((12, 2), Aux(Extra::TagPage(0))),
+    ((12, 3), Aux(Extra::TagPage(1))),
+    ((12, 4), Aux(Extra::TagPage(2))),
+    ((12, 5), Aux(Extra::TagPage(3))),
+];
+#[cfg(feature = "product-io")]
+const PRO_TAG: Bindings = &[FOUR_TAG[0], FOUR_TAG[2], FOUR_TAG[3]];
+#[cfg(not(feature = "product-io"))]
+const FOUR_TAG: Bindings = &[];
+#[cfg(not(feature = "product-io"))]
+const PRO_TAG: Bindings = &[];
 
 const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> Profile {
     Profile {
@@ -110,13 +149,17 @@ pub static MEB1: Product = Product {
 };
 /// Xiaomi 4.
 pub static MB5: Product = Product {
-    wire: modern("zhimi.airp.mb5", 5318, FOUR, false),
+    wire: Profile {
+        quiet: FOUR_TAG,
+        ..modern("zhimi.airp.mb5", 5318, FOUR, false)
+    },
     speeds: &super::MB5,
 };
 /// Xiaomi 4 Pro. Both favorite indices address the same controller field.
 pub static VB4: Product = Product {
     wire: Profile {
         update_words: true,
+        quiet: PRO_TAG,
         ..modern("zhimi.airp.vb4", 4589, PRO, false)
     },
     speeds: &super::VB4,

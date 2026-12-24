@@ -42,10 +42,11 @@ The `stock-loader` feature of [app-purifier](../mcu/apps/app-purifier/Cargo.toml
 adds the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs). It is
 off in every build that `cargo xtask` packs.
 
-**It has not been checked against the loader of a real 4 Pro.** What that
-loader does with the mark, which images it takes and what follows a power cut
-between erase and write are not known. An installed application without this
-feature can be replaced only over SWD.
+On one 4 Pro with its original ESP32 firmware the loader took an image built
+with this feature, and later the original image from it, both over `miIO.ota`
+with `mcu_url`. The hand-over after failed starts, and a power cut between
+erase and write, have not been tried on a unit. **An installed application
+without this feature can be replaced only over SWD.**
 
 With the feature the controller stops the fan, waits for standstill or one
 second and masks interrupts. It erases the 2 KiB page at `0x08007800`, below the

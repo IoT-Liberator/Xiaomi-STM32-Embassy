@@ -1,9 +1,9 @@
 //! Hand over to the loader of the 4 Pro, the way its original firmware does:
 //! erase the page below the application, write a mark there and reset.
 //!
-//! **Not checked against a real loader**, whose content is not known. What it
-//! does with the mark, and what follows a power cut between erase and write,
-//! is therefore open. Built with the `stock-loader` feature only.
+//! On one unit the loader then took the original image. Its content is not known,
+//! so what follows a power cut between erase and write stays open. Built with the
+//! `stock-loader` feature only.
 use super::start;
 use core::ptr;
 use cortex_m::peripheral::SCB;

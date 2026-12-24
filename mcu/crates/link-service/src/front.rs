@@ -3,10 +3,14 @@
 //! The link is not a safety input. A missing peer or a garbage byte stream leaves the
 //! controller's last settings in place. The touch panel does not go through here.
 
+#[cfg(feature = "product-io")]
+use miio_device::profile::Extra;
 use miio_device::profile::{Field, Profile, Properties};
 use miio_device::{
     BATCH, Commission, Device, Ext, Ext16, Pending, Scalar, SetProp, View, caps, code,
 };
+#[cfg(feature = "product-io")]
+use purifier_core::Mode;
 use purifier_core::{Controller, CurveReject, CurveSet, Request, Settings, panel};
 
 use super::{FwVersion, QrRequest, Snapshot, fault_mask, mode_code, mode_from_code};
@@ -596,6 +600,24 @@ fn mapped_code(ctl: &mut Controller, profile: &Profile, prop: SetProp) -> i32 {
     request.map_or(code::BAD_VALUE, |r| apply_code(ctl, r, code::BAD_VALUE))
 }
 
+/// Writes of 4 and 4 Pro to the favorite speed and the manual level.
+#[cfg(feature = "product-io")]
+fn speed_code(ctl: &mut Controller, extra: Extra, value: Scalar) -> i32 {
+    let Scalar::Int(n) = value else {
+        return code::BAD_VALUE;
+    };
+    let request = match extra {
+        Extra::FavoriteRpm => u16::try_from(n).ok().map(Request::SetFavoriteRpm),
+        Extra::FavoriteLevel => u8::try_from(n).ok().map(Request::SetFavoriteLevel),
+        _ => u8::try_from(n).ok().map(Request::SetFanLevel),
+    };
+    let result = request.map_or(code::BAD_VALUE, |r| apply_code(ctl, r, code::BAD_VALUE));
+    if result == code::OK && matches!(extra, Extra::SpeedBand | Extra::ManualLevel) {
+        return apply_code(ctl, Request::SetMode(Mode::Manual), code::FAILED);
+    }
+    result
+}
+
 /// Longest identify 91:21 accepts, in seconds.
 pub const IDENTIFY_MAX_S: u16 = 600;
 
@@ -735,7 +757,13 @@ impl Front {
             }
             #[cfg(feature = "product-io")]
             if let Some(Field::Product(extra)) = profile.field((siid, prop.piid)) {
-                return self.product.write(extra, prop.value);
+                return match extra {
+                    Extra::FavoriteRpm
+                    | Extra::FavoriteLevel
+                    | Extra::SpeedBand
+                    | Extra::ManualLevel => speed_code(ctl, extra, prop.value),
+                    _ => self.product.write(extra, prop.value),
+                };
             }
             return mapped_code(ctl, profile, prop);
         }
