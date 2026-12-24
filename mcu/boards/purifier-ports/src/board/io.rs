@@ -18,6 +18,31 @@ use embedded_io::{Read, ReadReady};
 pub type Bus = BlockingAsync<i2c::I2c<'static, Blocking, i2c::Master>>;
 pub(super) type Serial = usart::BufferedUart<'static>;
 
+/// Let the interrupt of the host line look at its buffer.
+pub(super) fn send() {
+    use embassy_stm32::interrupt;
+    #[cfg(feature = "vb4")]
+    let line = interrupt::UART4;
+    #[cfg(any(feature = "meb1", feature = "mb5"))]
+    let line = interrupt::USART1;
+    #[cfg(feature = "za1")]
+    let line = interrupt::USART2;
+    cortex_m::peripheral::NVIC::pend(line);
+}
+
+/// The last line to the host has left its buffer.
+pub(super) fn sent() -> bool {
+    use embassy_stm32::pac;
+    #[cfg(feature = "vb4")]
+    let regs = pac::UART4;
+    #[cfg(any(feature = "meb1", feature = "mb5"))]
+    let regs = pac::USART1;
+    #[cfg(feature = "za1")]
+    let regs = pac::USART2;
+    let cr1 = regs.cr1().read();
+    !cr1.txeie() && !cr1.tcie()
+}
+
 pub(super) fn byte(uart: &mut Serial) -> Option<u8> {
     if !uart.read_ready().ok()? {
         return None;
@@ -147,9 +172,32 @@ impl Oled {
         }
         #[cfg(not(feature = "za1-dma"))]
         {
-            self.spi.blocking_write(bytes)
+            // The HAL sets the port up and waits for its flags without a limit.
+            self.spi.blocking_write::<u8>(&[])?;
+            bytes.iter().try_for_each(|&byte| shift(byte))
         }
     }
+}
+
+/// Reads of the status register while one byte is shifted, many times over.
+#[cfg(not(feature = "za1-dma"))]
+const SHIFT_POLLS: u32 = 20_000;
+
+/// One byte out. The byte that comes in tells that it is gone.
+#[cfg(not(feature = "za1-dma"))]
+fn shift(byte: u8) -> Result<(), spi::Error> {
+    let regs = hal::pac::SPI2;
+    let wait = |done: fn(hal::pac::spi::regs::Sr) -> bool| {
+        (0..SHIFT_POLLS)
+            .any(|_| done(regs.sr().read()))
+            .then_some(())
+            .ok_or(spi::Error::Overrun)
+    };
+    wait(|sr| sr.txe())?;
+    regs.dr().write(|w| w.set_dr(byte.into()));
+    wait(|sr| sr.rxne())?;
+    let _ = regs.dr().read();
+    Ok(())
 }
 impl Interface for Oled {
     type Error = spi::Error;

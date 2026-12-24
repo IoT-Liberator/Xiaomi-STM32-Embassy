@@ -214,6 +214,23 @@ fn vb4_hands_over_to_the_loader_after_three_failed_starts() {
     assert_eq!(s.word(RECORD), count(1), "three new attempts");
 }
 
+/// PC8, most likely the supply of the Wi-Fi module, stays high from a loader
+/// that drives it to the running application.
+#[test]
+fn vb4_keeps_the_wifi_module_on_through_its_start() {
+    let Some(mut s) = plain() else { return };
+    let sys = s.0.mcu.sys.clone();
+    let w = |a: u32, v: u32| sys.p.write(&sys, a, 4, v);
+    w(0x4002_1018, 1 << 4);
+    w(0x4001_1010, 1 << 8);
+    w(0x4001_1004, 0x4444_4443);
+    assert!(sys.p.f4.level(2, 8));
+    for us in (0..300_000).step_by(20) {
+        s.0.run_until_ns(us * 1000);
+        assert!(sys.p.f4.level(2, 8), "low at {us} us");
+    }
+}
+
 #[test]
 fn vb4_with_the_loader_needs_a_host_to_be_healthy() {
     let Some(mut s) = start("SIM_PRODUCT_LOADER_ELF", |o| o.host_step_ms = 0) else { return };

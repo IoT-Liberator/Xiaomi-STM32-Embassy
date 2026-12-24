@@ -40,6 +40,8 @@ pub use io::{Bus, Oled};
 use io::{Serial, i2c_config, serial_config, spi_config};
 
 type Line = ExtiInput<'static, Blocking>;
+/// Longer than the longest line takes at 115200 Bd.
+const LINE_TIME: embassy_time::Duration = embassy_time::Duration::from_millis(60);
 
 /// Resources for one purifier. No GD32 peripheral requiring clock adaptation
 /// can be reconfigured outside this crate.
@@ -105,7 +107,19 @@ impl Ports {
 
     /// Enqueue a complete MIIO transmission. The UART interrupt drains it.
     pub fn uart_write(&mut self, bytes: &[u8]) {
+        // The buffer holds a whole line. With the last one gone the write cannot
+        // wait. A line for which there is no room in time is left out whole.
+        let start = embassy_time::Instant::now();
+        while !io::sent() {
+            if start.elapsed() > LINE_TIME {
+                io::send();
+                return;
+            }
+        }
         self.miio.write_all(bytes).expect("MIIO transmit");
+        // The driver starts its interrupt only for an empty buffer, as it was
+        // before the copy. Bytes left behind by that race go out now.
+        io::send();
     }
 
     /// Take one buffered MIIO byte without waiting.
