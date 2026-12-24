@@ -735,6 +735,42 @@ fn four_keeps_an_unknown_favorite_word(id: &str) {
     }
 }
 
+/// The brightness key held for 7 s: an original host is told to forget its
+/// network, ours is asked for a pairing window instead.
+fn four_resets_the_network_of_an_original_host(id: &str) {
+    let hold = |s: &mut Sim, ms: u64| {
+        let t = s.b.now_ps();
+        s.b.keys[2].borrow_mut().press_for(t, ms);
+        s.run(ms + 1500);
+    };
+    let restores = |s: &Sim| s.b.host.lines_since("restore", 0).len();
+    let Some(mut s) = four(id, |_| {}) else { return };
+    s.wait_line("get_down", 4000);
+    s.run(5000);
+    hold(&mut s, 7300);
+    assert_eq!(restores(&s), 0, "too early to know the host");
+    s.run(25_000);
+    hold(&mut s, 6700);
+    assert_eq!(restores(&s), 0, "let go too early");
+    hold(&mut s, 7300);
+    assert_eq!(restores(&s), 1);
+    assert!(s.b.host.events_since(91, 1, 0).is_empty());
+
+    let mut s = four(id, |_| {}).unwrap();
+    s.establish();
+    s.run(40_000);
+    hold(&mut s, 7300);
+    assert_eq!((restores(&s), s.b.host.events_since(91, 1, 0).len()), (0, 1));
+    // Quiet for a while, and back.
+    s.b.host.silent = true;
+    s.run(10_000);
+    hold(&mut s, 7300);
+    s.b.host.silent = false;
+    s.run(40_000);
+    hold(&mut s, 7300);
+    assert_eq!(restores(&s), 0);
+}
+
 /// What the original also answers but never reports, save for the host's writes.
 fn four_answers_the_rest_of_the_specification(id: &str) {
     let Some(mut s) = four(id, |o| o.after_reset = AfterReset::Boot) else { return };
@@ -960,6 +996,10 @@ fn mb5_answers_the_rest_of_the_specification() {
     four_answers_the_rest_of_the_specification("mb5");
 }
 #[test]
+fn mb5_resets_the_network_of_an_original_host() {
+    four_resets_the_network_of_an_original_host("mb5");
+}
+#[test]
 fn mb5_runs_at_a_favorite_speed() {
     four_runs_at_a_favorite_speed("mb5");
 }
@@ -978,6 +1018,10 @@ fn vb4_keeps_an_unknown_favorite_word() {
 #[test]
 fn vb4_answers_the_rest_of_the_specification() {
     four_answers_the_rest_of_the_specification("vb4");
+}
+#[test]
+fn vb4_resets_the_network_of_an_original_host() {
+    four_resets_the_network_of_an_original_host("vb4");
 }
 #[test]
 fn vb4_runs_at_a_favorite_speed() {

@@ -141,6 +141,9 @@ impl ProductPanel {
             Effect::Pairing => {
                 if ui.qr_shown(now_ms) {
                     ui.toggle_qr_page();
+                } else if link.plain_host(now_ms) {
+                    link.request_restore();
+                    ui.show(Overlay::Note(Note::Resetting), now_ms);
                 } else if !link.request_commissioning() {
                     ui.show(Overlay::Note(Note::NoControllerSlot), now_ms);
                 }
@@ -164,6 +167,9 @@ impl ProductPanel {
             Some(hold) if !link.update_hold() && !ui.qr_shown(now_ms) => {
                 let action = match hold.action {
                     HeldKey::Lock(on) => HoldAction::Lock(on),
+                    HeldKey::Pairing if link.plain_host(now_ms) => {
+                        HoldAction::NetworkReset { unlock: false }
+                    }
                     HeldKey::Pairing => HoldAction::Pairing { unlock: false },
                 };
                 let steps = steps_for(hold.elapsed_ms, hold.total_ms);

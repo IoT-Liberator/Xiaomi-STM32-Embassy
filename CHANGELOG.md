@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.4
+## 0.9.3
 
 - **Display**: one [new design](docs/UI_GALLERY.md) for all five models. PM2.5 is
   larger, a bar shows PM10 on the 4 Pro and Elite and TVOC on Smartmi, and icons
@@ -18,6 +18,8 @@
   the favorite speed on `9:2`, and `2:5` names the band of the requested speed.
   `9:8`, `9:10`, `11:3`, `11:4` and on 4 Pro `9:12` answer as on the original.
   A manual level selects Manual.
+- **Elite, 4 and 4 Pro**: with an original Wi-Fi processor the brightness key, held
+  for 7 s, [resets the network](docs/PANEL_INPUT.md#elite-4-and-4-pro).
 - **4 Pro**: a start of the controller no longer takes the Wi-Fi module down.
 - **All models**: [`91:7`](docs/MIIO_EXTENSIONS.md#last-stop) tells how the previous run
   of the controller ended.

@@ -49,6 +49,10 @@ pub const EXT_SIID: u16 = 91;
 /// Fields of 91:30 that change on their own and are read by GET, not reported.
 const CURVE_RUNNING: usize = 3;
 
+/// A host with the extension reads 91:1 long before this.
+pub const PLAIN_HOST_MS: u64 = 30_000;
+/// A host that starts again leaves polls unanswered for at least this long.
+const HOST_GAP_MS: u64 = 1000;
 /// Sends of a `restore` before giving up without an `ok`.
 pub const RESTORE_TRIES: u8 = 3;
 
@@ -514,6 +518,11 @@ pub struct Device {
     version: Option<[u8; 4]>,
     /// The host read 91:1: service 91 is sent (`MIIO_EXTENSIONS.md` §2).
     armed: bool,
+    /// The host has read 91:1 since this device was made.
+    ever_armed: bool,
+    /// Since when this host answers without a gap, and its last answer to a poll.
+    ready_at: Option<u64>,
+    heard_ms: u64,
     /// Last answer to `get_down` while armed.
     down_seen_ms: u64,
     /// The extension was disarmed since [`Device::take_disarmed`].
@@ -619,6 +628,9 @@ impl Device {
             next_poll: now_ms,
             version,
             armed: false,
+            ever_armed: false,
+            ready_at: None,
+            heard_ms: 0,
             down_seen_ms: now_ms,
             disarmed: false,
             reported16: Report16::default(),
@@ -709,6 +721,18 @@ impl Device {
     /// does. Sent once the identification lines are through.
     pub fn request_restore(&mut self) {
         self.restore_left = RESTORE_TRIES;
+    }
+
+    /// Whether the host is one that knows `restore` as the reset of its network: it answers for
+    /// [`PLAIN_HOST_MS`] and has never read 91:1. A host with the extension takes `restore` for
+    /// a factory reset, also while it is quiet or has just started.
+    #[must_use]
+    pub fn plain_host(&self, now_ms: u64) -> bool {
+        !self.ever_armed
+            && now_ms.saturating_sub(self.heard_ms) <= HOST_GAP_MS
+            && self
+                .ready_at
+                .is_some_and(|since| now_ms.saturating_sub(since) >= PLAIN_HOST_MS)
     }
 
     /// Whether a `restore` is still to be sent or acknowledged.
@@ -984,6 +1008,7 @@ impl Device {
             // Announce again, as after a restart: the host takes a new `model` line for one
             // and probes 91:1 again, so the extension re-arms once it answers.
             self.step = Self::first(self.profile.startup);
+            self.ready_at = None;
             self.announce = Announce::Full;
             self.identity_at = now_ms;
         }
@@ -1113,6 +1138,11 @@ impl Device {
             Phase::Await(Wait::Down { .. }) => {
                 self.phase = Phase::Idle;
                 self.down_seen_ms = now_ms;
+                // Behind a gap there may be another host: it starts, or it was replaced.
+                if self.ready_at.is_none() || now_ms.saturating_sub(self.heard_ms) > HOST_GAP_MS {
+                    self.ready_at = Some(now_ms);
+                }
+                self.heard_ms = now_ms;
                 self.accept_down(parsed);
             }
             Phase::Await(Wait::Ack {
@@ -1168,6 +1198,7 @@ impl Device {
                     .any(|&pair| pair == (EXT_SIID, 1))
                 {
                     self.armed = true;
+                    self.ever_armed = true;
                 }
                 self.owe = Owe::Get { n, id };
                 self.note_exchange();

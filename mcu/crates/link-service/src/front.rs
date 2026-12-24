@@ -215,6 +215,12 @@ impl Front {
         self.miio.armed()
     }
 
+    /// Whether the panel may ask this host to forget its network ([`Device::plain_host`]).
+    #[must_use]
+    pub fn plain_host(&self, now_ms: u64) -> bool {
+        self.miio.plain_host(now_ms)
+    }
+
     /// Ask the host to open a commissioning window (`event_occured 16 1`); `false` when it
     /// cannot go out.
     pub fn request_commissioning(&mut self) -> bool {
