@@ -58,8 +58,8 @@ fn set_pm(s: &Sim, raw: u16) {
     s.b.pms.borrow_mut().pm25 = raw;
 }
 
-// The first motor start is ~1.98 s after boot (EEPROM read-out at
-// 100 kHz, CortexSim's docs/SCENARIO_TIMING.md); waits that span it get 2 s more.
+// The first motor start is ~2.4 s after boot (EEPROM read-out at
+// 100 kHz and the boot logo, CortexSim's docs/SCENARIO_TIMING.md); waits that span it get 2 s more.
 const BOOT_EXTRA_MS: u64 = 2000;
 
 #[test]
@@ -158,7 +158,8 @@ fn parser_resynchronises_after_garbage_and_a_truncated_frame() {
 fn all_three_header_kinds_are_accepted() {
     let Some(mut s) = prepare_link(SIM) else { return };
     s.b.pms.borrow_mut().header = 0x43;
-    set_pm(&s, 80);
+    // The same speed before and after the identity gives the calibration: 100 and 86.
+    set_pm(&s, 100);
     wait_for_clock_near(&mut s, 1600, 3000 + BOOT_EXTRA_MS, "headers: 0x43 was not accepted");
     s.b.pms.borrow_mut().header = 0x44;
     set_pm(&s, 10);

@@ -163,12 +163,15 @@ fn vb4_without_the_loader_stops_after_three_failed_starts() {
     for n in 1..=3 {
         s.run(1500);
         assert_eq!(s.word(RECORD), count(n));
+        // Each start speaks to the host.
+        assert!(s.0.host.lines_since("model", 0).len() >= usize::from(n));
         s.fault();
         s.run(10);
     }
+    let lines = s.0.host.lines.len();
     s.run(20_000);
     assert_eq!(s.resets().len(), 3);
-    assert_eq!(s.0.host.lines_since("model", 0).len(), 3);
+    assert_eq!(s.0.host.lines.len(), lines, "the stopped unit speaks");
     assert_eq!(s.word(PAGE), 0xFFFF_FFFF, "flash untouched");
 }
 
@@ -301,7 +304,12 @@ fn vb4_tones() {
     // A fault is silent too.
     s.set("6 1 true");
     s.0.host.queue.push_back("down set_properties 2 1 false".into());
-    s.run(150);
+    for _ in 0..30 {
+        s.run(10);
+        if s.0.buzzer.borrow().toggling() {
+            break;
+        }
+    }
     assert!(s.0.buzzer.borrow().toggling());
     s.fault();
     s.run(5);

@@ -104,6 +104,21 @@ impl Framebuffer {
         Some(if high { byte >> 4 } else { byte & 0x0F })
     }
 
+    /// Raise a pixel to `gray` unless it is lighter already. Outside the frame nothing happens.
+    pub fn lighten(&mut self, x: u16, y: u16, gray: u8) {
+        if let Some((index, high)) = Self::locate(x, y)
+            && let Some(byte) = self.bytes.get_mut(index)
+        {
+            let (left, right) = (*byte >> 4, *byte & 0x0F);
+            let g = gray.min(WHITE);
+            *byte = if high {
+                (left.max(g) << 4) | right
+            } else {
+                (left << 4) | right.max(g)
+            };
+        }
+    }
+
     /// Set a pixel (gray clamped to 0–15). Outside the frame nothing happens; returns whether the
     /// pixel was inside.
     pub fn set(&mut self, x: u16, y: u16, gray: u8) -> bool {

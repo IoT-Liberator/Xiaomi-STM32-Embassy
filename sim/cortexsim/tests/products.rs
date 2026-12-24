@@ -14,6 +14,7 @@ use cortexsim_core::cpu::Memory;
 use cortexsim_core::mcu::Stop;
 use cortexsim_core::f4::I2cDevice;
 use cortexsim_core::system::System;
+use cortexsim_purifier::devices::ssd1327::read_png_gray8;
 use cortexsim_purifier::devices::{Clrc663, Password};
 use cortexsim_purifier::miio::tokens;
 use cortexsim_purifier::product::{Display, Product, ProductBoard, ProductOptions};
@@ -565,6 +566,39 @@ fn four_stays_off_after_an_open_door(id: &str) {
     assert_eq!(s.b.host.events_since(9, 4, 0).len(), 1);
 }
 
+/// The frames that reach the panel are the reference pictures of the model.
+fn shows_the_pictures_of_the_model(id: &str) {
+    let Some(mut s) = start(id, Elf) else { return };
+    let model = match id {
+        "mb5" => "4",
+        "vb4" => "4pro",
+        "meb1" => "elite",
+        _ => "za1",
+    };
+    s.establish();
+    s.set(2, 1, "true");
+    // Past the boot logo and the filter.
+    s.run(8000);
+    let shown = |s: &Sim, name: &str| {
+        let path = format!("{}/../golden/ui/{model}_{name}.png", env!("CARGO_MANIFEST_DIR"));
+        let png = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let (_, _, golden) = read_png_gray8(&png).expect("a gray PNG");
+        let diff = s.b.display.frame().iter().zip(&golden).filter(|(a, b)| a != b).count();
+        assert_eq!(diff, 0, "{id}: {diff} pixels differ from {name}");
+    };
+    let door = if id == "meb1" { "cover" } else { "door" };
+    s.b.set_guard(true);
+    s.run(300);
+    shown(&s, door);
+    s.b.set_guard(false);
+    s.run(300);
+    if s.four() {
+        s.b.set_lid(true);
+        s.run(300);
+        shown(&s, "cover");
+    }
+}
+
 fn four_needs_a_readable_tag_above_600(id: &str) {
     // A tag, none, and one that refuses the password.
     for (tag, wrong) in [(true, false), (false, false), (true, true)] {
@@ -722,6 +756,10 @@ macro_rules! products {
             #[test]
             fn runs_with_every_device_live() {
                 super::runs_with_every_device_live(ID, Elf);
+            }
+            #[test]
+            fn shows_the_pictures_of_the_model() {
+                super::shows_the_pictures_of_the_model(ID);
             }
         }
     )*};

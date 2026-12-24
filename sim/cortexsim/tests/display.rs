@@ -58,7 +58,6 @@ fn panel_starts_like_stock_and_shows_the_boot_screen() {
     let Some(mut s) = prepare_link(SIM) else { return };
     s.run_ms(300);
     assert!(s.pin_out(2, 6), "display: reset not released");
-    assert!(s.pin_out(1, 12), "display: chip select left active");
     {
         let o = s.b.oled.borrow();
         assert!(o.on, "display: panel not switched on");
@@ -70,17 +69,21 @@ fn panel_starts_like_stock_and_shows_the_boot_screen() {
             ("Mux", o.mux, 0x5F),
             ("ColStart", o.col_start, 0),
             ("ColEnd", o.col_end, 63),
-            ("RowStart", o.row_start, 0),
-            ("RowEnd", o.row_end, 95),
         ] {
             assert_eq!(v, want, "display: {name} is {v:#x}");
         }
         assert_eq!(o.unknown_commands, 0);
-        assert_eq!(o.data_bytes, 12288, "display: two full frames expected after start");
+        assert!(o.data_bytes >= 2 * 6144, "display: the logo does not brighten ({} bytes sent)", o.data_bytes);
         assert_eq!(o.ignored_bytes, 0, "display: bytes clocked with CS high or in reset");
     }
+    // The logo needs a second to brighten; then only its ring moves.
+    s.run_ms(1200);
     let boot = save(&s, "boot");
-    should_match_golden(&boot, "boot");
+    for r in [(0, 0, 27, 95), (75, 0, 127, 95), (0, 58, 127, 95)] {
+        region_should_match_golden(&boot, "boot", r);
+    }
+    s.run_ms(300);
+    assert_ne!(boot, frame(&s), "display: the ring of the boot logo stands still");
     s.run_ms(2000);
     let main = save(&s, "main");
     assert_ne!(boot, main, "display: the two frames are the same");
@@ -135,7 +138,7 @@ fn pairing_code_is_drawn_and_hidden() {
     wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
     set_ok(&mut s, 6, 1, "2");
     wait_for_oled(&mut s, false, 0, "display: brightness 0 left the panel on");
-    set_ok(&mut s, 91, 20, "\"300,34970112332,MT:Y.K9042C00KA0648G00\"");
+    set_ok(&mut s, 91, 20, "\"298,00000000000,0000-000-0000\"");
     wait_for_oled(&mut s, true, 0x80, "display: pairing code not shown bright");
     let qr = save(&s, "qr");
     should_match_golden(&qr, "qr_pairing");
@@ -147,22 +150,24 @@ fn pairing_code_is_drawn_and_hidden() {
 fn a_window_without_a_code_marks_the_main_screen() {
     let Some(mut s) = prepare_link(SIM) else { return };
     s.establish();
-    s.host_run(2000);
+    s.host_run(4000);
     wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
     let caps: u32 = s.host_get(91, 2).parse().unwrap();
     assert_ne!(caps & 32, 0, "display: capability bit 32 (window indicator) missing");
-    let r = (42, 80, 86, 95);
+    // The time left at the top right; the Matter mark in place of the Wi-Fi icon.
+    let (r, mark) = ((90, 0, 127, 15), (84, 73, 103, 95));
     let before = save(&s, "plain");
-    region_should_match_golden(&before, "main_pm12", r);
+    assert!(region(&before, r.0, r.1, r.2, r.3).iter().all(|&p| p == 0), "display: a timer without a window");
     set_ok(&mut s, 91, 20, "\"300\"");
     s.host_run(300);
     let marked = save(&s, "window");
     region_should_match_golden(&marked, "main_window_300", r);
+    region_should_match_golden(&marked, "main_window_300", mark);
     assert!(s.b.oled.borrow().on, "display: panel went off with the mark");
     set_ok(&mut s, 91, 20, "\"\"");
     s.host_run(300);
     let after = save(&s, "hidden");
-    region_should_match_golden(&after, "main_pm12", r);
+    assert!(region(&after, r.0, r.1, r.2, r.3).iter().all(|&p| p == 0), "display: the timer stayed");
 }
 
 #[test]

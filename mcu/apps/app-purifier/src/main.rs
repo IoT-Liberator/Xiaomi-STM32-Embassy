@@ -20,12 +20,20 @@ use purifier_ports::Ports;
 
 #[cfg(feature = "meb1")]
 const MODEL: Model = Model::Meb1;
+#[cfg(feature = "meb1")]
+use panel_service::art::ELITE as ART;
 #[cfg(feature = "mb5")]
 const MODEL: Model = Model::Mb5;
+#[cfg(feature = "mb5")]
+use panel_service::art::FOUR as ART;
 #[cfg(feature = "vb4")]
 const MODEL: Model = Model::Vb4;
+#[cfg(feature = "vb4")]
+use panel_service::art::FOUR_PRO as ART;
 #[cfg(feature = "za1")]
 const MODEL: Model = Model::Za1;
+#[cfg(feature = "za1")]
+use panel_service::art::SMARTMI as ART;
 
 // Kept by build.rs for xtask. The 4 and 4 Pro envelopes alone cannot tell
 // whether a binary was linked for the correct set of peripherals.
@@ -165,7 +173,7 @@ async fn main(_spawner: Spawner) {
     let mut keys = Controls::new(product(MODEL));
     let mut touch = product_inputs::EliteTouch::new();
     let mut gestures = product_inputs::Gestures::new();
-    let mut panel = ProductPanel::new(product(MODEL));
+    let mut panel = ProductPanel::new(product(MODEL), &ART);
     ports.oled_reset(true);
     Timer::after_millis(10).await;
     ports.oled_reset(false);
@@ -221,6 +229,7 @@ async fn main(_spawner: Spawner) {
                     }
                 }
             }
+            panel.holding(now, keys.held(now, app.ctl.settings()), &app.link);
             if keys.take_plasma_toggle() {
                 app.link.product.plasma ^= true;
             }
@@ -269,7 +278,6 @@ async fn main(_spawner: Spawner) {
         }
         if now >= next_frame {
             let mut status = panel.status_from_link(now, &mut app.link, settings, &snap);
-            status.door_open |= app.link.product.grille_open;
             if app.link.product.fahrenheit {
                 status.temp_unit = panel_service::TempUnit::Fahrenheit;
                 status.temp = snap.temp.map(|v| status.temp_unit.from_tenths_c(v));

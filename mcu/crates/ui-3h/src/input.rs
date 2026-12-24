@@ -326,7 +326,7 @@ impl Panel {
             } else if st.powered {
                 out.push(Effect::NextMode);
                 let next = ui.profile().next_mode(st.mode);
-                self.show(ui, Overlay::ModeList(next), now);
+                self.show(ui, Overlay::Mode(next), now);
             }
             return;
         }
@@ -394,7 +394,7 @@ impl Panel {
                     ui,
                     Overlay::Confirm {
                         action,
-                        secs_left: secs_until(now, until),
+                        steps: ring(until.saturating_sub(now), CONFIRM_MS),
                     },
                     now,
                 );
@@ -438,7 +438,7 @@ impl Panel {
                     self.note(ui, Note::Resetting, now);
                 } else if e >= COMBO_PAIR_MS {
                     let o = Overlay::Hold {
-                        action: HoldAction::FactoryReset { miio: !st.matter },
+                        action: HoldAction::FactoryReset,
                         steps: ring(e - COMBO_PAIR_MS, COMBO_FACTORY_MS - COMBO_PAIR_MS),
                         countdown: Some(secs_until(now, since.saturating_add(COMBO_FACTORY_MS))),
                     };
@@ -530,7 +530,7 @@ impl Panel {
             let o = Overlay::Hold {
                 action: HoldAction::MatterCode,
                 // Armed: full ring until the release, or until the cancel at 10 s.
-                steps: crate::assets::RING_STEPS,
+                steps: crate::ring::STEPS,
                 countdown: None,
             };
             self.show(ui, o, now);
@@ -539,10 +539,7 @@ impl Panel {
             self.unshow(ui);
         } else {
             let o = Overlay::Hold {
-                action: HoldAction::Sound {
-                    on: !st.sound,
-                    more: st.matter,
-                },
+                action: HoldAction::Sound(!st.sound),
                 steps: ring(e, SOUND_MS),
                 countdown: None,
             };

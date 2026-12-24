@@ -49,7 +49,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     s.establish();
     s.host_set(2, 5, "3");
     s.host_set(2, 4, "3");
-    s.wait_for_link_clock(1600, 1500, "update: fan did not reach 1600");
+    s.wait_for_link_clock(1600, FIRST_START_MS, "update: fan did not reach 1600");
     // A counted attempt (record word for one, boot_attempt.rs): only a
     // verified flag clears it.
     s.write32(0x2003_FFF0, 0xB07A_01FE);

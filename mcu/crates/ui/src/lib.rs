@@ -1,13 +1,13 @@
 //! Purifier screens and presentation state for 128 by 96 pixel grayscale panels.
 //!
 //! - [`gfx`]: glyphs, bitmaps and rectangles on a [`display_core::Framebuffer`].
-//! - [`ring`]: the progress ring of held gestures.
+//! - [`ring`]: the rings of held gestures, confirmations and the boot logo.
 //! - [`qr`]: the pairing QR code.
 //! - [`screens`]: every screen, drawn whole.
 //! - [`ui`]: the layer stack, panel brightness, wake, dimming and burn-in shift.
 //!
-//! Fonts (Inter, SIL OFL 1.1) and antialiased shapes are prerendered by `../ui-3h/assets/gen.py` into
-//! [`assets`]; nothing is antialiased at run time.
+//! Fonts (Inter, SIL OFL 1.1), icons and pictures are prerendered by `../ui-3h/assets/gen.py` into
+//! [`assets`] and [`art`]; only rings are antialiased at run time.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -18,6 +18,8 @@
 )]
 
 #[rustfmt::skip]
+pub mod art;
+#[rustfmt::skip]
 pub mod assets;
 mod effect;
 pub mod fmt;
@@ -25,9 +27,11 @@ pub mod gfx;
 pub use effect::{Edge, Effect};
 mod profile;
 pub use pairing_qr as qr;
-pub use profile::{Hints, Profile};
+pub use profile::Profile;
 pub mod ring;
 pub mod screens;
 pub mod ui;
 
-pub use ui::{ConfirmAction, Frame, HoldAction, NetUi, Note, Overlay, QrRefused, Status, Ui};
+pub use ui::{
+    ConfirmAction, Frame, Function, HoldAction, NetUi, Note, Overlay, QrRefused, Status, Ui,
+};
