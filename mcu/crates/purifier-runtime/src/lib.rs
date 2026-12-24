@@ -78,9 +78,7 @@ pub struct Cycle {
     rpm_per_hz: NonZeroU16,
     motor_override: Option<(u16, u16)>,
     sensors: Sensors,
-    curve_layer: layer::Layer,
-    pm_mean: Pm25Mean,
-    mean_next_ms: u64,
+    curve: CurveRun,
     led_bands: indicator::Bands<2>,
 }
 impl Cycle {
@@ -97,9 +95,7 @@ impl Cycle {
             rpm_per_hz,
             motor_override: None,
             sensors: Sensors::new(pm_stale_ms, th_stale_ms),
-            curve_layer: layer::Layer::new(),
-            pm_mean: Pm25Mean::new(),
-            mean_next_ms: now_ms.saturating_add(mean::TICK_MS),
+            curve: CurveRun::new(now_ms),
             led_bands: indicator::Bands::new(indicator::LED_THRESHOLDS),
         }
     }
@@ -110,8 +106,9 @@ impl Cycle {
         let deadline = self
             .sensors
             .deadline(now, link_deadline_ms)
-            .min(self.mean_next_ms);
-        self.curve_layer
+            .min(self.curve.mean_next_ms);
+        self.curve
+            .layer
             .next_tick_ms()
             .map_or(deadline, |at| deadline.min(at))
     }
@@ -121,7 +118,6 @@ impl Cycle {
         let Inputs {
             now_ms,
             nv_handed_over,
-            supervisor,
             ..
         } = input;
         let Readings {
@@ -130,38 +126,8 @@ impl Cycle {
             pm_fault,
             th_fault,
         } = self.sensors.update(input);
-        if let Some((at_ms, value)) = input.pm {
-            self.pm_mean.reading(at_ms, value);
-        }
-
-        // One mean entry per second; a long gap starts the schedule again from now.
-        if now_ms.saturating_sub(self.mean_next_ms) > 10 * mean::TICK_MS {
-            self.mean_next_ms = now_ms;
-        }
-        while now_ms >= self.mean_next_ms {
-            self.pm_mean.tick(self.mean_next_ms);
-            self.mean_next_ms = self.mean_next_ms.saturating_add(mean::TICK_MS);
-        }
-
-        let legacy_hz = ctl.demand_hz(pm);
-        let set = ctl.current_set();
-        let pm25_avg_x10 = self.pm_mean.mean_x10(now_ms);
-        let step = self.curve_layer.step(&layer::Inputs {
-            now_ms,
-            // Row 1, including a condition that came and went since the previous pass.
-            inhibit: supervisor.inhibits(),
-            off: ctl.take_power_dip(),
-            update_hold: link.update_hold(),
-            set,
-            params: set.map_or(curve::CurveParams::AUTO_DEFAULT, |s| ctl.curve(s).params),
-            active: ctl.anchor_y().map(|y| layer::Active {
-                x: ctl.anchor_x(),
-                y,
-                auto_no_reading_hz: ctl.auto_no_reading_hz().unwrap_or(0),
-            }),
-            mean_x10: pm25_avg_x10,
-            legacy_hz,
-        });
+        let legacy = ctl.demand_hz(pm);
+        let (demand, curve_out) = self.curve.step(input, ctl, link, legacy, 0);
         if let Some(rpm) = link.take_motor_set() {
             self.motor_override = self.motor.map(|motor| {
                 let hz = u16::try_from(rpm / u32::from(self.rpm_per_hz.get())).unwrap_or(u16::MAX);
@@ -177,21 +143,16 @@ impl Cycle {
         let hz = if !nv_handed_over {
             // The read-out is still pending: what the settings will be is not known yet.
             0
-        } else if let Some((hz, _)) = self.motor_override.filter(|_| step.demand_hz > 0) {
+        } else if let Some((hz, _)) = self.motor_override.filter(|_| demand > 0) {
             hz
         } else {
-            step.demand_hz
+            demand
         };
 
-        let curve_out = CurveOutput {
-            pm25_avg_x10,
-            curve_target: step.curve_target,
-            ramp_cmd: step.ramp_cmd,
-        };
         let settings = ctl.settings();
         let led = if ctl.curve_active() {
             self.led_bands
-                .update(indicator::indicator_input(&self.pm_mean, now_ms))
+                .update(indicator::indicator_input(&self.curve.mean, now_ms))
         } else {
             let [_, b1, b2, b3, b4, b5] = ctl.anchor_x();
             pm.map(|v| indicator::led(indicator::band(v, [b1, b2, b3, b4, b5])))
@@ -219,6 +180,78 @@ impl Cycle {
             pm_fault,
             th_fault,
         }
+    }
+}
+
+/// The one-minute mean and the curve, for both kinds of fan.
+struct CurveRun {
+    layer: layer::Layer,
+    mean: Pm25Mean,
+    mean_next_ms: u64,
+}
+
+impl CurveRun {
+    const fn new(now_ms: u64) -> Self {
+        Self {
+            layer: layer::Layer::new(),
+            mean: Pm25Mean::new(),
+            mean_next_ms: now_ms.saturating_add(mean::TICK_MS),
+        }
+    }
+
+    /// The demand in the unit of the board's table: the curve where it applies, else `legacy`.
+    fn step(
+        &mut self,
+        input: Inputs,
+        ctl: &mut Controller,
+        link: &Front,
+        legacy: u16,
+        floor: u16,
+    ) -> (u16, CurveOutput) {
+        let now_ms = input.now_ms;
+        if let Some((at_ms, value)) = input.pm {
+            self.mean.reading(at_ms, value);
+        }
+        // One mean entry per second; a long gap starts the schedule again from now.
+        if now_ms.saturating_sub(self.mean_next_ms) > 10 * mean::TICK_MS {
+            self.mean_next_ms = now_ms;
+        }
+        while now_ms >= self.mean_next_ms {
+            self.mean.tick(self.mean_next_ms);
+            self.mean_next_ms = self.mean_next_ms.saturating_add(mean::TICK_MS);
+        }
+        let set = ctl.current_set();
+        let pm25_avg_x10 = self.mean.mean_x10(now_ms);
+        let out = self.layer.step(&layer::Inputs {
+            now_ms,
+            // Row 1, including a condition that came and went since the previous pass.
+            inhibit: input.supervisor.inhibits(),
+            off: ctl.take_power_dip(),
+            update_hold: link.update_hold(),
+            set,
+            params: set.map_or(curve::CurveParams::AUTO_DEFAULT, |s| ctl.curve(s).params),
+            active: ctl
+                .anchor_y()
+                .filter(|_| ctl.curve_active())
+                .map(|y| layer::Active {
+                    x: ctl.anchor_x(),
+                    y,
+                    auto_no_reading: ctl.auto_no_reading().unwrap_or(0),
+                }),
+            mean_x10: pm25_avg_x10,
+            legacy,
+            floor: if set == Some(curve::CurveSet::Auto) {
+                floor
+            } else {
+                0
+            },
+        });
+        let telemetry = CurveOutput {
+            pm25_avg_x10,
+            curve_target: out.curve_target,
+            ramp_cmd: out.ramp_cmd,
+        };
+        (out.demand, telemetry)
     }
 }
 
@@ -305,6 +338,7 @@ use purifier_sensors::pm::CoarseIndex;
 pub struct NominalCycle {
     sensors: Sensors,
     coarse: Fresh<CoarseIndex>,
+    curve: CurveRun,
 }
 
 /// Fresh measurements and a request in the same units as the product table.
@@ -319,6 +353,8 @@ pub struct NominalEffects {
     pub pm_fault: bool,
     /// Climate silence timeout.
     pub th_fault: bool,
+    /// Curve telemetry.
+    pub curve_out: CurveOutput,
 }
 
 impl NominalCycle {
@@ -328,6 +364,7 @@ impl NominalCycle {
         Self {
             sensors: Sensors::new(pm_stale_ms, th_stale_ms),
             coarse: Fresh::new(pm_stale_ms),
+            curve: CurveRun::new(0),
         }
     }
 
@@ -364,19 +401,17 @@ impl NominalCycle {
                 .current(Instant::from_millis(input.now_ms))
                 .map(|v| u16::from(v.get())),
         };
-        let off = ctl.take_power_dip();
-        let rpm =
-            if off || input.supervisor.inhibits() || !input.nv_handed_over || link.update_hold() {
-                None
-            } else {
-                ctl.demand_rpm(input.now_ms, air)
-            };
+        let legacy = ctl.demand_rpm(input.now_ms, air).map_or(0, Rpm::get);
+        let floor = ctl.coarse_floor(air);
+        let (demand, curve_out) = self.curve.step(input, ctl, link, legacy, floor);
+        let rpm = Rpm::new(demand).filter(|_| input.nv_handed_over);
         NominalEffects {
             rpm,
             air,
             th,
             pm_fault,
             th_fault,
+            curve_out,
         }
     }
 }

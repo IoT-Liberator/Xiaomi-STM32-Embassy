@@ -141,8 +141,8 @@ pub struct CurveOutput {
 pub struct CurveState {
     /// The fields; `None` is an absent optional value.
     pub fields: [Option<i32>; miio_device::CURVE_FIELDS],
-    /// The curve rows are active (bit 2 of 91:2).
-    pub active: bool,
+    /// The board has a curve (bit 2 of 91:2).
+    pub ready: bool,
 }
 
 /// The 91:30 record for the controller and the latest curve pass.
@@ -179,7 +179,7 @@ pub fn curve_state(ctl: &Controller, out: CurveOutput) -> CurveState {
             Some(i32::from(out.curve_target)),
             Some(i32::from(out.ramp_cmd)),
         ],
-        active: ctl.curve_active(),
+        ready: ctl.curve_ready(),
     }
 }
 

@@ -74,8 +74,8 @@ pub struct Front {
     motor_set: Option<u32>,
     /// MIIO 15:6: why the MCU last started (0 hardware, 1 software, 3 watchdog).
     reboot_cause: u8,
-    /// The curve rows are active: 91:31 and 91:32 are taken (latest snapshot).
-    curve_active: bool,
+    /// The board has a curve: 91:31 and 91:32 are taken (latest snapshot).
+    curve_ready: bool,
 }
 
 impl Front {
@@ -120,7 +120,7 @@ impl Front {
             tag_present: false,
             motor_set: None,
             reboot_cause: 0,
-            curve_active: false,
+            curve_ready: false,
         }
     }
 
@@ -277,7 +277,7 @@ impl Front {
         out: &'a mut [u8; LINE_OUT],
     ) -> Option<&'a [u8]> {
         self.tag_present = snap.filter_tag.is_some();
-        self.curve_active = snap.curve.is_some_and(|c| c.active);
+        self.curve_ready = snap.curve.is_some_and(|c| c.ready);
         let view = self.view_of(settings, snap);
         self.miio_events(settings, &view, snap.latched);
         let n = self.miio.poll_tx(now_ms, &view, out);
@@ -410,7 +410,7 @@ impl Front {
         };
         let accepted = match (piid, n, fields) {
             (31, 5, [Some(set), Some(rev), Some(gamma), Some(offset), Some(cap)]) => {
-                if !self.curve_active {
+                if !self.curve_ready {
                     return code::UNKNOWN;
                 }
                 let (Some(set), Ok(rev), Ok(gamma_x100), Ok(offset), Ok(cap)) = (
@@ -438,7 +438,7 @@ impl Front {
                 result
             }
             (32, 5, [Some(mode), Some(expect), Some(set), Some(rev), Some(start)]) => {
-                if !self.curve_active {
+                if !self.curve_ready {
                     return code::UNKNOWN;
                 }
                 let (Some(mode), Ok(expect), Some(set), Ok(rev), Some(start)) = (
@@ -641,7 +641,7 @@ impl Front {
     fn view_of(&self, settings: Settings, snap: Snapshot) -> View {
         let particles = snap.particles;
         let mut ext_caps = caps::PAIRING_CODE | caps::WINDOW_INDICATOR | caps::IDENTIFY;
-        if self.curve_active {
+        if self.curve_ready {
             ext_caps |= caps::CURVES;
         }
         if particles.pm1.is_some() || particles.pm10.is_some() {

@@ -252,7 +252,7 @@ fn every_board_tells_what_its_particle_sensor_sends() {
         assert_eq!(ext(&mut a, 3000, snap, 10), "0 0");
         assert_eq!(ext(&mut a, 4000, snap, 11), "0 80");
         assert_eq!(ext(&mut a, 5000, snap, 12), "-4004");
-        assert_eq!(ext(&mut a, 6000, snap, 2), "0 101");
+        assert_eq!(ext(&mut a, 6000, snap, 2), "0 103");
         // Silent for good: the values go, the kind stays.
         let mut snap = snap;
         for s in 7..30 {
@@ -281,5 +281,37 @@ fn values_stay_while_the_sensor_sleeps() {
             );
             assert_eq!(d.outputs.sensor, s < 5, "{model:?} at {s} s");
         }
+    }
+}
+
+#[test]
+fn a_written_curve_drives_every_board() {
+    for model in [Meb1, Mb5, Vb4, Za1] {
+        let mut a = unit(model, Mode::Auto, 0, 1);
+        a.tag_present(true);
+        let params = purifier_core::curve::CurveParams {
+            gamma_x100: 150,
+            offset: 0,
+            cap: 5,
+        };
+        let mut last = (0, 0);
+        for ms in (0..90_000u64).step_by(5) {
+            // The motor runs at the original step first.
+            if ms == 8_000 {
+                a.ctl
+                    .set_curve(purifier_core::CurveSet::Auto, 1, params)
+                    .unwrap();
+            }
+            if ms % 1000 == 0 {
+                frame(&mut a, ms, 60, 1, 0);
+            }
+            let d = a.step(ms, 0, (ms / 8) as u32);
+            let f = d.snapshot.curve.unwrap().fields;
+            last = (f[14].unwrap(), f[15].unwrap());
+            if ms % 5000 == 0 {
+                println!("{model:?} {ms} {:?} {last:?} {:?}", f[13], d.speed);
+            }
+        }
+        assert!(last.0 > 900 && last.0 == last.1, "{model:?} {last:?}");
     }
 }

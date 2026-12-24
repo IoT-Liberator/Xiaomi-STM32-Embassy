@@ -4,7 +4,7 @@ Fails: A Stored Off Never Runs The Motor, Even With A Slow Read-Out: nv: the mot
 
 --- a/mcu/crates/purifier-runtime/src/lib.rs
 +++ b/mcu/crates/purifier-runtime/src/lib.rs
-@@ -174,7 +174,7 @@
+@@ -140,7 +140,7 @@
          {
              self.motor_override = None;
          }
@@ -12,4 +12,4 @@ Fails: A Stored Off Never Runs The Motor, Even With A Slow Read-Out: nv: the mot
 +        let hz = if !nv_handed_over && false {
              // The read-out is still pending: what the settings will be is not known yet.
              0
-         } else if let Some((hz, _)) = self.motor_override.filter(|_| step.demand_hz > 0) {
+         } else if let Some((hz, _)) = self.motor_override.filter(|_| demand > 0) {

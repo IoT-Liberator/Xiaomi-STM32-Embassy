@@ -38,8 +38,7 @@ fn latest_pm() -> Option<u16> {
 
 /// The wear bands of this unit: the stock PM2.5 limits with the EEPROM "good" threshold.
 fn bands() -> WearBands {
-    let [_, b1, b2, b3, b4, b5] =
-        curve::anchor_x(crate::nv::curve_words().map(|(threshold, _)| threshold));
+    let [_, b1, b2, b3, b4, b5] = curve::anchor_x(crate::nv::value(crate::nv::Cell::AQI_GOOD));
     WearBands::from_thresholds([b1, b2, b3, b4, b5]).unwrap_or(STOCK_BANDS)
 }
 

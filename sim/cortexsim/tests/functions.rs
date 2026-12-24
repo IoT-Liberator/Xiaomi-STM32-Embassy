@@ -163,6 +163,38 @@ impl Unit {
         both!(self, b => b.reset_log.len())
     }
 
+    /// No coarse particles, on the boards that count them.
+    fn quiet_coarse(&mut self) {
+        both!(self, b => b.pms.borrow_mut().words[0] = 1);
+    }
+    /// PM2.5 and speeds of the curve's anchors, in the unit of the board.
+    fn anchors(&self) -> ([i32; 6], [i32; 6]) {
+        let four = [0, 20, 35, 55, 100, 150];
+        match self.id {
+            "mb3" => ([0, 35, 75, 115, 150, 250], [97, 192, 325, 400, 475, 537]),
+            "meb1" => (four, [470, 900, 1150, 1250, 1400, 1700]),
+            "mb5" => (four, [450, 900, 1050, 1250, 1500, 2000]),
+            "vb4" => (four, [490, 860, 900, 1050, 1360, 1650]),
+            _ => ([0, 20, 35, 40, 55, 150], [420, 640, 1250, 1410, 1700, 2150]),
+        }
+    }
+    /// The speed that drives the motor, in that unit.
+    fn demand(&mut self) -> i32 {
+        both!(self, b => {
+            let hz = f64::from(b.fan.borrow().clock_hz());
+            if self.id == "mb3" { hz as i32 } else { (hz * 4.0).round() as i32 }
+        })
+    }
+    /// Whether the motor gets this speed. The simulator tells whole Hz.
+    fn runs_at(&mut self, speed: i32) -> bool {
+        let unit = if self.id == "mb3" { 1 } else { 4 };
+        self.demand().abs_diff(speed) <= unit
+    }
+    /// The fields of 91:30.
+    fn curve(&mut self) -> Vec<Option<i32>> {
+        self.get(91, 30).trim_matches('"').split(',').map(|v| v.parse().ok()).collect()
+    }
+
     fn ids(&self) -> Ids {
         match self.id {
             "mb3" => Ids { power: (2, 2), mode: (2, 5), pm25: (3, 6), temperature: (3, 8), humidity: (3, 7), rpm: (10, 8), life: (4, 3), hours: (4, 5), lock: (7, 1), sound: (5, 1), light: (6, 1), favorite: (10, 10) },
@@ -316,10 +348,53 @@ const CHECKS: &[(&str, Check)] = &[
         u.on();
         Some(u.get(91, 30).split(',').count() == 16)
     }),
+    ("Auto and Sleep as the original until a curve is written", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.quiet_coarse();
+        u.on();
+        u.run(35_000);
+        let (_, y) = u.anchors();
+        let field = u.curve();
+        // The mean is there, the curve is not in use, and Auto keeps its step.
+        assert_eq!((field[4], field[13]), (Some(0), Some(600)));
+        let step = u.anchors().0.iter().rposition(|x| *x < 60).unwrap();
+        Some(field[14] == Some(0) && u.runs_at(y[step]) && {
+            let mode = u.ids().mode;
+            u.set(mode.0, mode.1, "1");
+            u.run(1000);
+            u.runs_at(y[0])
+        })
+    }),
     ("`91:31` curve with its gamma", |id| {
         let mut u = Unit::new(id, Setup::default())?;
+        u.quiet_coarse();
         u.on();
-        Some(u.set(91, 31, "\"0,1,120,0,5\""))
+        if !u.set(91, 31, "\"0,1,150,0,5\"") || !u.set(91, 31, "\"1,2,100,0,1\"") {
+            return Some(false);
+        }
+        u.run(50_000);
+        let (x, y) = u.anchors();
+        let i = x.iter().rposition(|x| *x < 60).unwrap();
+        let t = f64::from(60 - x[i]) / f64::from(x[i + 1] - x[i]);
+        let want = f64::from(y[i]) + f64::from(y[i + 1] - y[i]) * t.powf(1.5);
+        let field = u.curve();
+        assert_eq!((field[4], field[5], field[6], field[9]), (Some(1), Some(1), Some(150), Some(2)));
+        let near = |a: i32, b: f64| (f64::from(a) - b).abs() <= 4.0 + b / 100.0;
+        let auto = near(field[14].unwrap(), want) && field[15] == field[14] && near(u.demand(), want);
+        // Sleep is capped at the second anchor. The switch keeps the generation.
+        let generation = field[2].unwrap();
+        let switched = u.set(91, 32, &format!("\"1,{generation},1,2,0\""));
+        u.run(50_000);
+        Some(auto && switched && u.curve()[2] == Some(generation) && near(u.demand(), f64::from(y[1])))
+    }),
+    ("Coarse particles hold the curve up", |id| {
+        // The simulated index of 100 is in the highest band, PM2.5 of 60 is not.
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        assert!(u.set(91, 31, "\"0,1,100,0,5\""));
+        u.run(50_000);
+        let (_, y) = u.anchors();
+        Some(u.runs_at(y[5]))
     }),
     ("`91:33` settings on a condition", |id| {
         let mut u = Unit::new(id, Setup::default())?;

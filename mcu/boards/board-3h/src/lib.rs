@@ -194,11 +194,6 @@ pub const TOUCH: purifier_core::button::ButtonConfig = purifier_core::button::Bu
 /// Quiet interval used as the standstill heuristic.
 pub const STANDSTILL_QUIET_MS: u32 = 500;
 
-/// Whether this board has a bench qualification table for the Auto and Sleep curves (curve
-/// specification §3.1). None exists yet, so the curve stays inactive and Auto and Sleep keep
-/// the stock bands.
-pub const CURVE_QUALIFIED: bool = false;
-
 /// Tach pulses per revolution in the stock speed scale. v17 counts the FG pulses of ten
 /// 500 ms timer ticks (`0x0800CBE8`, period set at `0x0800CDEE`) and stores pulses × 4 / 5 as
 /// `Motor1_Speed` (`0x0800CC44`), so its speed is four times the pulse rate: 15 pulses per

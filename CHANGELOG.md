@@ -9,6 +9,8 @@
 - **Elite, 4, 4 Pro and Smartmi**: PM1.0, PM10, the sensor's fan and serial number,
   the running program and the controller ID on [service 91](docs/MIIO_EXTENSIONS.md#3-service-91-properties),
   as on the 3H. `91:3` reports the settings memory.
+- **All models**: [AutoCurve](docs/AUTO_CURVE.md) in use, from the first parameters the
+  host writes. Until then Auto and Sleep keep the original steps.
 - **All models**: `91:14` names the kind of particle sensor and `91:5` the commit.
 - **4 and 4 Pro**: a Cubic particle sensor is identified and its calibration taken out.
 

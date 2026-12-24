@@ -1,12 +1,13 @@
 //! Acceptance tests of the curve specification §9 (STM32 part) on the pure pieces: the mean,
-//! the curve, `curve_active`, the precedence layer with its dead band and ramp, the LED and bar
+//! the curve, when it runs, the precedence layer with its dead band and ramp, the LED and bar
 //! bands, the mode generation and the curve commands.
-use purifier_core::curve::{self, Activation, CurveParams, CurveSet, STOCK_X};
+use purifier_core::curve::{self, CurveParams, CurveSet, STOCK_X};
 use purifier_core::indicator::{BAR_THRESHOLDS, Bands, LED_THRESHOLDS, indicator_input};
 use purifier_core::layer::{Active, Inputs, Layer, Row};
 use purifier_core::mean::{self, Pm25Mean};
 use purifier_core::{
-    CAUSE_CONTEXT, CAUSE_INTENT, Controller, CurveReject, Mode, Request, RpmMeter, Settings,
+    AutoStep, CAUSE_CONTEXT, CAUSE_INTENT, Controller, CurveReject, Mode, MotorParams,
+    MotorParamsRaw, Request, RpmMeter, Settings, SpeedTable, SpeedTableRaw,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -193,7 +194,14 @@ fn offsets_at_their_limits_and_segments_narrower_than_one() {
     assert!(params(100, 40, 5).shifted(STOCK_X).is_some());
     assert!(params(100, -21, 5).shifted(STOCK_X).is_none());
     assert!(params(100, 41, 5).shifted(STOCK_X).is_none());
-    // Anchor 1 at 35 − 26 would be below 10; with x₂ = 36 and offset 0 the segment is 1 wide.
+    // An offset that takes anchor 1 below 10 stops there, whatever the first limit of the board.
+    let four = [0, 20, 35, 55, 100, 150];
+    for offset in [-20, -11, -10] {
+        let x = params(100, offset, 5).shifted(four).unwrap();
+        assert_eq!(x, [0, 10, 25, 45, 90, 140], "{offset}");
+    }
+    assert_eq!(params(100, -20, 5).shifted(STOCK_X).unwrap()[1], 15);
+    // With x₂ = 36 and offset 0 the segment is 1 wide.
     let x2_36 = curve::anchor_x(Some(36));
     assert_eq!(x2_36[2], 36);
     assert!(params(100, 0, 5).shifted(x2_36).is_some());
@@ -216,58 +224,56 @@ fn anchor_two_comes_from_the_eeprom_unchanged_and_the_curve_hits_it() {
     }
 }
 
-fn activation() -> Activation {
-    Activation {
-        eeprom_ok: true,
-        table_ok: true,
-        qualified: true,
-        level_speed: Some(Y.map(u32::from)),
-        sleep_hz: 390,
-        min_hz: 200,
+/// A 3H with these Auto speeds.
+fn table(y: [u16; 6]) -> SpeedTable {
+    let motor = MotorParams::new(MotorParamsRaw {
+        min_run_hz: 200,
         max_hz: 3200,
-    }
+        stall_threshold_hz: 200,
+        spinup_grace_ms: 1000,
+        stall_window_ms: 1000,
+        retry_backoff_ms: 2000,
+        max_retries: 2,
+        healthy_reset_ms: 10_000,
+        min_change_interval_ms: 500,
+    })
+    .unwrap();
+    let mut from = 0;
+    SpeedTable::new(
+        SpeedTableRaw {
+            manual_hz: [600, 1000, 1600],
+            sleep_hz: y[0],
+            favorite_hz: [1000; 15],
+            auto_steps: core::array::from_fn(|i| {
+                let step = AutoStep {
+                    pm25_at_least: from,
+                    hz: y[i],
+                };
+                from = STOCK_X.get(i + 1).map_or(0, |x| x + 1);
+                step
+            }),
+            auto_hysteresis: 0,
+            auto_no_reading_hz: y[0],
+        },
+        motor,
+    )
+    .unwrap()
 }
 
 #[test]
-fn curve_active_for_each_condition() {
-    assert_eq!(curve::curve_active(activation()), Some(Y));
-    for broken in [
-        Activation {
-            eeprom_ok: false,
-            ..activation()
-        },
-        Activation {
-            table_ok: false,
-            ..activation()
-        },
-        Activation {
-            qualified: false,
-            ..activation()
-        },
-        Activation {
-            level_speed: None,
-            ..activation()
-        },
-        // Out of range as a u32, even though it narrows to a valid u16 (65536 + 390).
-        Activation {
-            level_speed: Some([65_926, 770, 1300, 1600, 1900, 2150]),
-            ..activation()
-        },
-        Activation {
-            level_speed: Some([390, 770, 1300, 1600, 1900, 3201]),
-            ..activation()
-        },
-        Activation {
-            level_speed: Some([390, 770, 1300, 1200, 1900, 2150]),
-            ..activation()
-        },
-        Activation {
-            sleep_hz: 400,
-            ..activation()
-        },
-    ] {
-        assert_eq!(curve::curve_active(broken), None, "{broken:?}");
-    }
+fn the_anchors_are_the_auto_steps_and_the_curve_waits_for_its_parameters() {
+    let mut ctl = Controller::new(settings(true, Mode::Auto), None);
+    assert_eq!((ctl.anchor_y(), ctl.curve_ready()), (None, false));
+    assert_eq!(
+        ctl.set_curve(CurveSet::Auto, 1, params(100, 0, 5)),
+        Err(CurveReject::Unsupported)
+    );
+    ctl.set_table(Some(table(Y)));
+    assert_eq!((ctl.anchor_x(), ctl.anchor_y()), (STOCK_X, Some(Y)));
+    assert_eq!((ctl.curve_ready(), ctl.curve_active()), (true, false));
+    ctl.set_curve(CurveSet::Sleep, 1, params(100, 0, 1))
+        .unwrap();
+    assert!(ctl.curve_active());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -277,7 +283,7 @@ fn active(y: [u16; 6]) -> Active {
     Active {
         x: STOCK_X,
         y,
-        auto_no_reading_hz: 1_000,
+        auto_no_reading: 1_000,
     }
 }
 
@@ -291,7 +297,8 @@ fn inputs(now_ms: u64, mean_x10: Option<u16>) -> Inputs {
         params: CurveParams::AUTO_DEFAULT,
         active: Some(active(Y)),
         mean_x10,
-        legacy_hz: 1_600,
+        legacy: 1_600,
+        floor: 0,
     }
 }
 
@@ -321,7 +328,7 @@ fn run(
 fn rows_one_to_three_stop_at_once_and_restart_the_ramp_from_y0() {
     let mut layer = Layer::new();
     let (out, now) = run(&mut layer, inputs(0, Some(2_500)), 0, 40_000);
-    assert_eq!(out.demand_hz, 2_150);
+    assert_eq!(out.demand, 2_150);
     for stop in [
         Inputs {
             inhibit: true,
@@ -338,7 +345,7 @@ fn rows_one_to_three_stop_at_once_and_restart_the_ramp_from_y0() {
     ] {
         let mut l = layer.clone();
         let out = l.step(&stop);
-        assert_eq!(out.demand_hz, 0, "{:?}", Layer::row(&stop));
+        assert_eq!(out.demand, 0, "{:?}", Layer::row(&stop));
         assert_eq!((out.curve_target, out.ramp_cmd), (0, 0));
         // Back in the same tick: the ramp starts again at y₀.
         let back = l.step(&inputs(now + 10, Some(2_500)));
@@ -348,18 +355,38 @@ fn rows_one_to_three_stop_at_once_and_restart_the_ramp_from_y0() {
 }
 
 #[test]
+fn coarse_particles_hold_auto_up_but_not_above_the_cap() {
+    for (mean, cap, floor, demand) in [
+        (Some(0), 5, 0, 390),
+        (Some(0), 5, 1_600, 1_600),
+        (Some(0), 2, 1_600, 1_300),
+        (Some(2_500), 5, 1_600, 2_150),
+        (None, 5, 1_600, 1_600),
+        (None, 1, 1_600, 770),
+    ] {
+        let base = Inputs {
+            params: params(100, 0, cap),
+            floor,
+            ..inputs(0, mean)
+        };
+        let (out, _) = run(&mut Layer::new(), base, 0, 60_000);
+        assert_eq!(out.demand, demand, "{mean:?} {cap} {floor}");
+    }
+}
+
+#[test]
 fn a_lost_reading_in_auto_runs_at_the_capped_no_reading_speed_and_in_sleep_at_y0() {
     let mut layer = Layer::new();
     let base = inputs(0, None);
     assert_eq!(Layer::row(&base), Row::AutoNoMean);
     let (out, _) = run(&mut layer, base, 0, 60_000);
-    assert_eq!(out.demand_hz, 1_000);
+    assert_eq!(out.demand, 1_000);
     let capped = Inputs {
         params: params(100, 0, 1),
         ..base
     };
     let (out, _) = run(&mut layer, capped, 60_100, 60_000);
-    assert_eq!(out.demand_hz, 770, "min(auto_no_reading_hz, cap)");
+    assert_eq!(out.demand, 770, "min(auto_no_reading, cap)");
     let sleep = Inputs {
         set: Some(CurveSet::Sleep),
         params: CurveParams::SLEEP_DEFAULT,
@@ -367,7 +394,7 @@ fn a_lost_reading_in_auto_runs_at_the_capped_no_reading_speed_and_in_sleep_at_y0
     };
     assert_eq!(Layer::row(&sleep), Row::SleepNoMean);
     let (out, _) = run(&mut layer, sleep, 120_200, 60_000);
-    assert_eq!(out.demand_hz, 390);
+    assert_eq!(out.demand, 390);
 }
 
 #[test]
@@ -378,17 +405,14 @@ fn manual_and_an_inactive_curve_keep_todays_demand() {
         ..inputs(0, Some(500))
     };
     assert_eq!(Layer::row(&manual), Row::Manual);
-    assert_eq!(layer.step(&manual).demand_hz, 1_600);
+    assert_eq!(layer.step(&manual).demand, 1_600);
     let legacy = Inputs {
         active: None,
         ..inputs(0, Some(500))
     };
     assert_eq!(Layer::row(&legacy), Row::Legacy);
     let out = layer.step(&legacy);
-    assert_eq!(
-        (out.demand_hz, out.curve_target, out.ramp_cmd),
-        (1_600, 0, 0)
-    );
+    assert_eq!((out.demand, out.curve_target, out.ramp_cmd), (1_600, 0, 0));
 }
 
 #[test]
@@ -396,7 +420,7 @@ fn entering_from_manual_starts_at_the_published_demand() {
     let mut layer = Layer::new();
     let manual = Inputs {
         set: None,
-        legacy_hz: 1_000,
+        legacy: 1_000,
         ..inputs(0, Some(0))
     };
     layer.step(&manual);
@@ -413,7 +437,7 @@ fn entering_from_manual_starts_at_the_published_demand() {
     // A manual demand above y₅ is limited to y₅.
     let mut layer = Layer::new();
     layer.step(&Inputs {
-        legacy_hz: 3_000,
+        legacy: 3_000,
         ..manual
     });
     assert_eq!(layer.step(&inputs(10, Some(0))).ramp_cmd, 2_150);
@@ -589,7 +613,7 @@ fn settings(power: bool, mode: Mode) -> Settings {
 }
 
 fn ctl(power: bool, mode: Mode) -> Controller {
-    Controller::new(settings(power, mode), None).with_curve(STOCK_X, Some(Y))
+    Controller::new(settings(power, mode), Some(table(Y)))
 }
 
 #[test]
@@ -762,4 +786,35 @@ fn rpm_from_one_second_windows() {
     }
     // 50 pulses in 1 s at 2 a revolution: 1500 rpm.
     assert_eq!(out, Some(1_500));
+}
+
+/// Down to the lowest speed while there is no mean, then up once there is one.
+#[test]
+fn the_ramp_rises_again_after_a_descent() {
+    let mut layer = Layer::new();
+    layer.step(&Inputs {
+        active: None,
+        legacy: 1_600,
+        ..inputs(0, None)
+    });
+    let quiet = Inputs {
+        active: Some(Active {
+            auto_no_reading: Y[0],
+            ..active(Y)
+        }),
+        ..inputs(0, None)
+    };
+    let (out, now) = run(&mut layer, quiet, 5, 40_000);
+    assert_eq!(out.demand, Y[0]);
+    let (out, _) = run(
+        &mut layer,
+        Inputs {
+            mean_x10: Some(600),
+            ..quiet
+        },
+        now + 5,
+        40_000,
+    );
+    assert_eq!(out.demand, out.curve_target);
+    assert!(out.demand > Y[0]);
 }

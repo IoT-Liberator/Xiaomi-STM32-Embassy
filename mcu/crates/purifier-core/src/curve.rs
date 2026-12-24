@@ -1,14 +1,13 @@
-//! Continuous Auto and Sleep curves (curve specification §3.1–§3.5).
+//! Continuous Auto and Sleep curves (`docs/AUTO_CURVE.md`).
 //!
-//! The curve maps the one-minute PM2.5 mean to a motor command, in the units of the speed
-//! table. It passes through six anchors: (0, y₀), (35, y₁), (x₂, y₂), (115, y₃), (150, y₄) and
-//! (250, y₅), where x₂ is the stock "good" threshold from the EEPROM and yᵢ the six stock level
-//! speeds. Between two anchors `v = yᵢ + (yᵢ₊₁ − yᵢ)·t^γ`; past the last anchor `v = y₅`; a cap
-//! then limits `v` to the speed of one anchor. The host may move anchors 1–5 by an offset.
+//! The curve maps the one-minute PM2.5 mean to a motor command, in the units of the board's
+//! speed table: whole Hz on the 3H, RPM on the others. It passes through six anchors: the Auto
+//! speeds at PM2.5 of 0 and at the five limits between the Auto bands. Between two anchors
+//! `v = yᵢ + (yᵢ₊₁ − yᵢ)·t^γ`; past the last anchor `v = y₅`; a cap then limits `v` to the speed
+//! of one anchor. The host may move anchors 1–5 by an offset.
 //!
-//! The curve runs only while [`curve_active`] holds: a recognised EEPROM, a speed table that
-//! validates, a board qualified on the bench, and six level speeds that fit the motor range,
-//! never fall, and start at the sleep speed. Otherwise Auto and Sleep keep the stock bands.
+//! The curve runs from the first parameter set the host writes. Before that Auto and Sleep
+//! keep the original steps.
 
 /// Number of anchors.
 pub const ANCHORS: usize = 6;
@@ -75,21 +74,23 @@ impl CurveParams {
             && self.cap <= CAP_NONE
     }
 
-    /// The anchors moved by the offset, or `None` unless the parameters are in range, anchor 1
-    /// stays at [`FIRST_ANCHOR_MIN`] or more, and every segment is at least 1 µg/m³ wide.
+    /// The anchors moved by the offset, or `None` unless the parameters are in range and every
+    /// segment is at least 1 µg/m³ wide. An offset that would take anchor 1 below
+    /// [`FIRST_ANCHOR_MIN`] stops there: boards differ in their first limit, and the choices
+    /// of the host do not.
     #[must_use]
     pub fn shifted(self, x: [u16; ANCHORS]) -> Option<[i16; ANCHORS]> {
         if !self.in_range() {
             return None;
         }
-        let offset = i16::from(self.offset);
+        let first = i16::try_from(*x.get(1)?).ok()?;
+        let offset = i16::from(self.offset).max(FIRST_ANCHOR_MIN.saturating_sub(first));
         let mut out = [0i16; ANCHORS];
         for (i, (slot, &xi)) in out.iter_mut().zip(x.iter()).enumerate() {
             let xi = i16::try_from(xi).ok()?;
             *slot = if i == 0 { 0 } else { xi.checked_add(offset)? };
         }
-        let first = *out.get(1)?;
-        if first < FIRST_ANCHOR_MIN || out.windows(2).any(|w| w.first() >= w.get(1)) {
+        if out.windows(2).any(|w| w.first() >= w.get(1)) {
             return None;
         }
         Some(out)
@@ -109,50 +110,9 @@ pub fn anchor_x(threshold_good_h: Option<u32>) -> [u16; ANCHORS] {
     x
 }
 
-/// What decides whether the curve runs (§3.1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Activation {
-    /// The EEPROM is recognised and passes its integrity checks.
-    pub eeprom_ok: bool,
-    /// The speed table validated.
-    pub table_ok: bool,
-    /// The board has a bench qualification table in this build.
-    pub qualified: bool,
-    /// The six raw level speed words, as stored.
-    pub level_speed: Option<[u32; ANCHORS]>,
-    /// The sleep speed in use today.
-    pub sleep_hz: u16,
-    /// Lowest validated motor command.
-    pub min_hz: u16,
-    /// Highest validated motor command.
-    pub max_hz: u16,
-}
-
-/// Anchor speeds when every condition of §3.1 holds, else `None` (`curve_active = false`).
-#[must_use]
-pub fn curve_active(a: Activation) -> Option<[u16; ANCHORS]> {
-    if !a.eeprom_ok || !a.table_ok || !a.qualified {
-        return None;
-    }
-    let words = a.level_speed?;
-    let range = u32::from(a.min_hz)..=u32::from(a.max_hz);
-    // Each word is checked as a u32 before it is narrowed.
-    if !words.iter().all(|w| range.contains(w)) {
-        return None;
-    }
-    let mut y = [0u16; ANCHORS];
-    for (slot, &w) in y.iter_mut().zip(words.iter()) {
-        *slot = u16::try_from(w).ok()?;
-    }
-    if y.windows(2).any(|w| w.first() > w.get(1)) || y.first() != Some(&a.sleep_hz) {
-        return None;
-    }
-    Some(y)
-}
-
 /// The speed that caps a curve.
 #[must_use]
-pub fn cap_hz(y: [u16; ANCHORS], cap: u8) -> u16 {
+pub fn cap_speed(y: [u16; ANCHORS], cap: u8) -> u16 {
     y.get(usize::from(cap))
         .or_else(|| y.last())
         .copied()
@@ -181,7 +141,7 @@ pub fn command(xs: [i16; ANCHORS], ys: [u16; ANCHORS], params: CurveParams, pm25
             break;
         }
     }
-    round_half_up(value.min(f32::from(cap_hz(ys, params.cap))))
+    round_half_up(value.min(f32::from(cap_speed(ys, params.cap))))
 }
 
 #[allow(

@@ -11,25 +11,25 @@ use link_service::{
     CurveOutput, Front, FwVersion, Identity, LINE_OUT, Particles, QrRequest, Snapshot, curve_state,
 };
 use miio_device::POLL_MS;
-use purifier_core::{Controller, Mode, Settings, curve};
+use purifier_core::{Controller, Mode, Settings};
 
-const Y: [u16; 6] = [390, 770, 1300, 1600, 1900, 2150];
 const CODE: &str = "MT:Y.K9042C00KA0648G00";
 
 fn controller(active: bool) -> Controller {
-    Controller::new(
-        Settings {
-            power: true,
-            mode: Mode::Auto,
-            fan_level: 1,
-            favorite_level: 0,
-            child_lock: false,
-            buzzer: true,
-            brightness: 2,
-        },
-        None,
-    )
-    .with_curve(curve::STOCK_X, active.then_some(Y))
+    let settings = Settings {
+        power: true,
+        mode: Mode::Auto,
+        fan_level: 1,
+        favorite_level: 0,
+        child_lock: false,
+        buzzer: true,
+        brightness: 2,
+    };
+    if active {
+        Controller::for_profile(settings, &purifier_profiles::ZA1).unwrap()
+    } else {
+        Controller::new(settings, None)
+    }
 }
 
 struct Rig {
