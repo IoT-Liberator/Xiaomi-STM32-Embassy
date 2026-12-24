@@ -26,7 +26,8 @@
 - **All models**: after a fault or a hang the controller [starts again](docs/FAULT_STOP.md#after-a-stop-on-all-five)
   in the saved mode. The third time without ten good minutes in between it stays
   stopped until a power cycle. `91:7` tells how the last run ended.
-- **Elite, 4 and Smartmi**: the fan stops when the main loop is 150 ms late.
+- **Elite, 4 and Smartmi**: the fan stops when the main loop is 150 ms late. On these
+  and on 4 Pro the controller starts again then, as on the 3H.
 - **3H**: the network reset at the keys goes only to a host known to be an original one.
 - **3H**: a counter in a memory that was never written counts.
 

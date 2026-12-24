@@ -153,6 +153,10 @@ pub struct Oled {
     pub(super) cs: Output<'static>,
     pub(super) dc: Output<'static>,
 }
+/// Bytes that go out in 18 ms.
+#[cfg(feature = "za1")]
+const PART: usize = 2048;
+
 struct Selected<'a>(&'a mut Output<'static>);
 impl Drop for Selected<'_> {
     fn drop(&mut self) {
@@ -168,7 +172,12 @@ impl Oled {
         let _selected = Selected(&mut self.cs);
         #[cfg(feature = "za1")]
         {
-            self.spi.write(bytes).await
+            // A whole picture takes 90 ms, most of the motor's deadline.
+            for part in bytes.chunks(PART) {
+                self.spi.write(part).await?;
+                super::deadline::alive();
+            }
+            Ok(())
         }
         #[cfg(not(feature = "za1"))]
         {

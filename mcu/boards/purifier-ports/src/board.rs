@@ -216,9 +216,9 @@ impl Ports {
         EVENTS.pulses()
     }
 
-    /// Latched expiry of the independent deadline.
-    pub fn deadline_missed(&self) -> bool {
-        deadline::missed()
+    /// The main loop has done another step.
+    pub fn step_done(&self) {
+        deadline::alive();
     }
 
     /// Apply a nominal RPM without rounding to whole Hz in the caller.
@@ -234,8 +234,6 @@ impl Ports {
             };
             if self.deadline.feed().is_err() {
                 deadline::trip();
-                self.fan.apply(Drive::Stop);
-                return;
             }
             self.fan.apply(request);
         });

@@ -3,7 +3,19 @@
 | Board | Loss of control-loop progress |
 | --- | --- |
 | 3H | TIM4 gates TIM5 after 20 ms. The timer gate does not require the CPU to service an interrupt. |
-| Elite, 4, 4 Pro, Smartmi | A [one-pulse timer](../mcu/boards/purifier-ports/src/board/deadline.rs), TIM3 on 4 Pro and TIM4 on the others, arms on the first drive call. Its 150 ms deadline interrupt disables the fan's PWM and what charges the air, and latches the failure. With the interrupt masked the 3 s watchdog ends the run. |
+| Elite, 4, 4 Pro, Smartmi | A [one-pulse timer](../mcu/boards/purifier-ports/src/board/deadline.rs), TIM3 on 4 Pro and TIM4 on the others, arms on the first drive call. Its 150 ms deadline interrupt stops the fan and what charges the air and resets the controller, also if the main loop is only late. Each finished step of the loop restarts the count. With the interrupt masked the 3 s watchdog ends the run. |
+
+The longest step of the four in the simulation, with parts that do not answer, a busy
+host and moving doors, against the 150 ms, and the longest whole pass:
+
+| | Elite | 4 | 4 Pro | Smartmi |
+|---|---|---|---|---|
+| Step | 41 ms | 64 ms | 64 ms | 46 ms |
+| Pass | 70 ms | 81 ms | 81 ms | 142 ms |
+
+By their limits a host line can wait 60 ms, a step of the filter tag 50 ms, a climate
+reading 20 ms and a gas reading 40 ms. A [scenario](../sim/cortexsim/tests/restart.rs)
+keeps every step below 100 ms.
 
 The rest of this page describes the [3H board](PINMAP_AC-M6-B01.md).
 After a miss the [common rule](FAULT_STOP.md#after-a-stop-on-all-five) applies.

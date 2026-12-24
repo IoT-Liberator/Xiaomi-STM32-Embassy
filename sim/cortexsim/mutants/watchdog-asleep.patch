@@ -1,6 +1,6 @@
 Board: meb1
 Suite: restart
-Fails: Forgets The Stops After Ten Good Minutes: assertion
+Fails: Starts Again Twice After Any Stop: MaskedHang 1: the fan ran on
 
 --- a/mcu/boards/purifier-ports/src/board/start.rs
 +++ b/mcu/boards/purifier-ports/src/board/start.rs

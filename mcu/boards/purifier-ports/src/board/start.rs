@@ -37,6 +37,9 @@ fn open_backup() {
     RCC.apb1enr().modify(|w| {
         #[cfg(not(feature = "meb1"))]
         w.set_bkpen(true);
+        // On out of reset, but the loader comes first.
+        #[cfg(feature = "meb1")]
+        w.set_rtcapben(true);
         w.set_pwren(true);
     });
     #[cfg(not(feature = "meb1"))]

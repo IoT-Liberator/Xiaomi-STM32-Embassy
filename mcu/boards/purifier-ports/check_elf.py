@@ -24,6 +24,7 @@ from unicorn import (
     UC_MODE_MCLASS,
     UC_MODE_THUMB,
     Uc,
+    UcError,
 )
 from unicorn.arm_const import (
     UC_ARM_REG_LR,
@@ -462,9 +463,13 @@ class Probe:
         self.vector(*irq)
         self.wr(timer + 16, 1)
         self.wr(timer, self.rd(timer) & ~1)
-        self.call(irq[1])
-        assert self.stopped()
-        self.call(DRIVE, self.ports, 1400)
+        # The handler does not return. The reset it asks for is in the scenarios.
+        cpu.reg_write(UC_ARM_REG_LR, 0x08000001)
+        try:
+            cpu.emu_start(self.symbols[irq[1]] | 1, 0x08000000, count=100000)
+        except UcError:
+            pass
+        assert cpu.reg_read(UC_ARM_REG_PC) != 0x08000000
         assert self.stopped()
 
 

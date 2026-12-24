@@ -1,9 +1,8 @@
 //! An independent one-pulse deadline: TIM3 on the 4 Pro, whose fan has TIM4, and
-//! TIM4 on the others. Only its interrupt performs a stop. There is no verified
-//! hardware trigger route and no protection against PRIMASK: that is left to the
-//! watchdog.
+//! TIM4 on the others. Its interrupt ends the run: the fan stops and the controller
+//! resets, also if the main loop is only late. There is no verified hardware trigger
+//! route and no protection against PRIMASK: that is left to the watchdog.
 use super::clocks::CLOCKS;
-use core::sync::atomic::{AtomicBool, Ordering};
 use cortex_m::peripheral::NVIC;
 use embassy_stm32::{Peri, interrupt, pac, timer::low_level::Timer};
 use purifier_core::deadline::{Deadline, DeadlineHw, Status};
@@ -12,8 +11,6 @@ use purifier_core::deadline::{Deadline, DeadlineHw, Status};
 use embassy_stm32::{interrupt::TIM3 as LINE, pac::TIM3 as TIMER, peripherals::TIM3 as Tim};
 #[cfg(not(feature = "vb4"))]
 use embassy_stm32::{interrupt::TIM4 as LINE, pac::TIM4 as TIMER, peripherals::TIM4 as Tim};
-
-static MISSED: AtomicBool = AtomicBool::new(false);
 
 pub(super) struct DeadlineTimer {
     _timer: Timer<'static, Tim>,
@@ -34,8 +31,8 @@ pub(super) fn new(tim: Peri<'static, Tim>) -> Deadline<DeadlineTimer> {
     TIMER.sr().write_value(pac::timer::regs::SrGp16(0));
     TIMER.dier().write(|w| w.set_uie(true));
     NVIC::unpend(LINE);
-    // SAFETY: the timer is owned by this binding. Its handler below only
-    // touches the timer, the independent stop and atomic state.
+    // SAFETY: the timer is owned by this binding. Its handler below reads the timer
+    // or does not return.
     unsafe { NVIC::unmask(LINE) };
     Deadline::new(hw)
 }
@@ -44,7 +41,7 @@ impl DeadlineHw for DeadlineTimer {
     fn status(&mut self) -> Status {
         Status {
             counting: TIMER.cr1().read().cen(),
-            update: TIMER.sr().read().uif() || missed(),
+            update: TIMER.sr().read().uif(),
             compare: false,
         }
     }
@@ -60,16 +57,22 @@ impl DeadlineHw for DeadlineTimer {
     }
 }
 
-pub(super) fn missed() -> bool {
-    MISSED.load(Ordering::Relaxed)
+/// A step of the main loop is done, or a part of a long one. Together the steps between
+/// two drives may take longer than the deadline, each of them must not.
+pub(super) fn alive() {
+    cortex_m::interrupt::free(|_| {
+        if TIMER.sr().read().uif() {
+            trip();
+        }
+        if TIMER.cr1().read().cen() {
+            TIMER.cnt().write(|w| w.set_cnt(0));
+        }
+    });
 }
 
-pub(super) fn trip() {
-    MISSED.store(true, Ordering::Relaxed);
-    super::emergency_stop();
-    super::start::note_stop(purifier_core::boot::why::DEADLINE);
-    // Keep UIF latched. Even a late supervisor step must never restart PWM.
-    TIMER.dier().write(|w| w.set_uie(false));
+/// The main loop did not come round in time.
+pub(super) fn trip() -> ! {
+    super::start::fault(purifier_core::boot::why::DEADLINE)
 }
 
 fn expired() {

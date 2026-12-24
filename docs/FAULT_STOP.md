@@ -26,7 +26,7 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 | Failed starts, late stops, notes | Last 16 bytes of RAM | Backup registers |
 | Mark | Supervisor progress and an answer of the host | The same on 4 Pro. Main loop progress on the others |
 | After three failed starts in a row | The loader's update window | 4 Pro: [the loader](UPDATE_ENTRY.md#4-pro). Others: stopped until a power cycle |
-| Loss of the control loop | [Hardware gate](SUPERVISOR_DEADLINE.md) after 20 ms | Timer interrupt after 150 ms |
+| Loss or delay of the control loop | [Hardware gate](SUPERVISOR_DEADLINE.md) after 20 ms, then a reset | Timer interrupt after 150 ms, which resets |
 | Latched motor fault | Kept over a restart. Cleared at the panel or by a power cycle | Cleared by switching off and on, or by a restart |
 
 ## Elite, 4, 4 Pro and Smartmi
@@ -38,8 +38,8 @@ original firmware of the 4 Pro uses registers 1 and 2. A power cycle starts a ne
 count.
 
 - The healthy mark comes after six slices of 500 ms in which the main loop ran.
-- The watchdog runs from the first instructions on. The
-  [latched timeout](SUPERVISOR_DEADLINE.md) stops the fan ahead of it.
+- The watchdog runs from the first instructions on. Once the main loop runs, the
+  [motor's deadline](SUPERVISOR_DEADLINE.md) ends a hang ahead of it.
 - Before RAM is initialised the code masks interrupts, selects its own stack and
   switches off SysTick and every interrupt line. On 4 Pro it also puts the clock, DMA
   and peripherals back to reset. What the loaders leave behind is not known, nor
