@@ -483,3 +483,104 @@ fn the_status_carries_the_functions_the_second_reading_and_the_cover() {
         );
     }
 }
+
+/// Identity lines answered, then every poll with `down none` until `end`.
+fn serve(
+    link: &mut Front,
+    ctl: &mut purifier_core::Controller,
+    from: u64,
+    end: u64,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    for now in (from..end).step_by(50) {
+        let mut out = [0; link_service::LINE_OUT];
+        let snap = link_service::Snapshot::default();
+        if let Some(line) = link.poll_tx(now, ctl.settings(), snap, &mut out) {
+            let line = String::from_utf8_lossy(line).trim_end().to_owned();
+            let answer: &[u8] = if line == "get_down" {
+                b"down none\r"
+            } else {
+                b"ok\r"
+            };
+            link.on_bytes(now, answer, ctl);
+            if line != "get_down" {
+                lines.push(line);
+            }
+        }
+    }
+    lines
+}
+
+/// The next poll is answered with a read of 91:1.
+fn probe(link: &mut Front, ctl: &mut purifier_core::Controller, from: u64) {
+    for now in (from..from + 1_000).step_by(50) {
+        let mut out = [0; link_service::LINE_OUT];
+        let snap = link_service::Snapshot::default();
+        match link.poll_tx(now, ctl.settings(), snap, &mut out) {
+            Some(b"get_down\r") => {
+                return link.on_bytes(now, b"down get_properties 91 1\r", ctl);
+            }
+            Some(_) => link.on_bytes(now, b"ok\r", ctl),
+            None => {}
+        }
+    }
+    panic!("no poll");
+}
+
+#[test]
+fn the_rear_key_resets_the_network_of_an_original_host_only() {
+    for (product, key) in [(&MEB1, 8), (&MB5, 4), (&VB4, 4)] {
+        let hold = |link: &mut Front, ctl: &mut purifier_core::Controller, at: u64| {
+            let (mut keys, mut panel) = (Controls::new(product), panel(product));
+            keys.sample(at, 0, ctl);
+            keys.sample(at, key, ctl);
+            serve(link, ctl, at, at + 7_000);
+            panel.holding(at + 7_000, keys.held(at + 7_000, ctl.settings()), link);
+            let ring = panel.ui().overlay(at + 7_000);
+            let effect = keys.sample(at + 7_001, key, ctl).unwrap();
+            assert_eq!(effect, Effect::Pairing);
+            panel.feedback(at + 7_001, effect, link);
+            let lines = serve(link, ctl, at + 7_050, at + 9_000);
+            (ring, lines.iter().filter(|l| *l == "restore").count())
+        };
+        let reset = |ring| {
+            matches!(
+                ring,
+                Some(Overlay::Hold {
+                    action: HoldAction::NetworkReset { .. },
+                    ..
+                })
+            )
+        };
+        let new = || Front::for_product(Identity::default(), 0, settings(), product).unwrap();
+
+        // An original host, but not in the first half minute.
+        let (mut link, mut ctl) = new();
+        serve(&mut link, &mut ctl, 0, 10_000);
+        let (ring, sent) = hold(&mut link, &mut ctl, 10_000);
+        assert!(!reset(ring) && sent == 0);
+        serve(&mut link, &mut ctl, 19_000, 40_000);
+        let (ring, sent) = hold(&mut link, &mut ctl, 40_000);
+        assert!(reset(ring) && sent == 1);
+
+        // Ours: it has read 91:1. Not even when it has been quiet and is back.
+        let (mut link, mut ctl) = new();
+        serve(&mut link, &mut ctl, 0, 5_000);
+        probe(&mut link, &mut ctl, 5_000);
+        assert!(link.extended());
+        serve(&mut link, &mut ctl, 6_000, 40_000);
+        assert_eq!(hold(&mut link, &mut ctl, 40_000).1, 0);
+        serve(&mut link, &mut ctl, 60_000, 100_000);
+        assert!(!link.extended());
+        let (ring, sent) = hold(&mut link, &mut ctl, 100_000);
+        assert!(!reset(ring) && sent == 0);
+
+        // Ours in place of an original one, before it has read 91:1.
+        let (mut link, mut ctl) = new();
+        serve(&mut link, &mut ctl, 0, 50_000);
+        assert!(link.plain_host(50_000));
+        serve(&mut link, &mut ctl, 53_000, 54_000);
+        let (ring, sent) = hold(&mut link, &mut ctl, 54_000);
+        assert!(!reset(ring) && sent == 0);
+    }
+}

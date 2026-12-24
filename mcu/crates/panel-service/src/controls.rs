@@ -15,7 +15,7 @@ pub enum Effect {
     LockedTouch,
     /// Lock state changed.
     ChildLock(bool),
-    /// Ask the companion for a commissioning window.
+    /// Ask the companion for a commissioning window, or an original one to forget its network.
     Pairing,
     /// Show the latest filter estimate.
     FilterLife,
