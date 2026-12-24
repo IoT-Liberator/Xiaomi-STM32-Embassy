@@ -130,8 +130,8 @@ does not reproduce that duty cycle.
   both H42 calculations, H44 layouts and invalid frames.
 - [Cubic tests](../mcu/crates/drivers/pms/tests/cubic.rs) exercise reply
   parsing. The [3H PM simulation](../sim/cortexsim/tests/pm.rs) covers
-  streaming, recovery, expiry and door interlocks under load. Its sensor
-  model does not answer Cubic requests.
+  streaming, recovery, expiry, door interlocks under load and the Cubic
+  identity exchange.
 - [Controller tests](../mcu/apps/app-purifier/tests/replay.rs) and
   [product simulation](../sim/cortexsim/tests/products.rs) exercise
   coarse-index classification and the UART-to-MIIO path.

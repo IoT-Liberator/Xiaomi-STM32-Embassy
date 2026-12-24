@@ -61,7 +61,7 @@ tail (`app-3h/src/fault.rs`): interrupts masked, stop, diagnostics, stop again, 
 |---|---|
 | count 1, 2 or 3 (a counted start, not marked) | system reset request; the record is left as it is |
 | count 0 (marked healthy, or a requested update hand-over) | halts, repeating the stop |
-| no valid record | halts: the state of this start cannot be established, so the earlier confirmed policy applies |
+| no valid record | halts: the state of this start cannot be established, so the handler takes the safe side, as after the mark |
 
 The mark is one word store and the handler reads one word, so a fault at the moment of the mark sees either side.
 The reset itself returns TIM5 and the GPIO ports to their reset state (fan clock pin and PC2 float, as at power-on).

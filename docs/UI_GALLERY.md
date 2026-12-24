@@ -29,7 +29,7 @@ measurement, spells out the mode and adds a segmented air-quality scale.
 | <img src="images/3h/xiaomi/manual1-12.png" alt="Xiaomi Manual · level 1" width="256"> | <img src="images/3h/level-1.png" alt="Rust Manual · level 1" width="256"> | **Manual · level 1**<br>The wave count and the Level 1 label identify the same setting. |
 | <img src="images/3h/xiaomi/level2-12.png" alt="Xiaomi Manual · level 2" width="256"> | <img src="../sim/golden/ui/main_level2.png" alt="Rust Manual · level 2" width="256"> | **Manual · level 2**<br>The wave count and the Level 2 label identify the same setting. |
 | <img src="images/3h/xiaomi/manual3-12.png" alt="Xiaomi Manual · level 3" width="256"> | <img src="images/3h/level-3.png" alt="Rust Manual · level 3" width="256"> | **Manual · level 3**<br>The wave count and the Level 3 label identify the same setting. |
-| <img src="images/3h/xiaomi/network-unprovisioned.png" alt="Xiaomi main screen without a Wi-Fi connection" width="256"> | <img src="../sim/golden/ui/net_unprovisioned.png" alt="Rust unprovisioned Wi-Fi indicator" width="256"> | **Wi-Fi unprovisioned**<br>The original screen leaves the Wi-Fi position empty. The Rust UI marks the network icon with a slash. |
+| <img src="images/3h/xiaomi/network-unprovisioned.png" alt="Xiaomi main screen without a Wi-Fi connection" width="256"> | <img src="../sim/golden/ui/net_unprovisioned.png" alt="Rust unprovisioned Wi-Fi indicator" width="256"> | **Wi-Fi unprovisioned**<br>The original screen leaves the Wi-Fi position empty. The Rust UI hides the icon too. |
 
 ## Mode selection
 

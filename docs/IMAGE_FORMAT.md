@@ -49,8 +49,7 @@ The [host tool](../tools/product_transfer.py) binds one of `meb1`, `mb5`,
 The signature covers a separate JSON manifest with the model, workspace
 version, vector address and offset, key ID and SHA-256 digests of both the
 complete file and the payload the simulator boots. The target is always `renode`,
-a fixed name in the format that says simulator only. It dates from the first
-simulator and stays, so that existing files remain valid.
+a fixed name in the format that says simulator only.
 Neither the Xiaomi updater nor the Matter companion can install these files
 on the four physical controllers.
 

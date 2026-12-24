@@ -70,11 +70,3 @@ scenarios runs a manufacturer bootloader.
 and runs the scenarios that must reject it. The named scenario has to fail
 with the named message: another failure, or a setup error, does not count.
 `--only` accepts comma-separated names and cannot be combined with `--shard`.
-
-## Origin
-
-The scenarios were ported from Robot Framework suites on Renode, with their
-names, steps and failure messages. Comments that mention a `.robot` file or
-Renode explain where a waiting time comes from. The differences and their
-reasons are in CortexSim's
-[comparison](https://github.com/IoT-Liberator/CortexSim/blob/main/docs/RENODE_COMPARISON.md).

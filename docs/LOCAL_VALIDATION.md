@@ -58,7 +58,7 @@ python3 -m pip install --require-hashes --no-deps -r sim/stock-bootloader/requir
 (
   cd sim/stock-bootloader
   export AP3H_EVIDENCE_SEARCH=0
-  export AP3H_PACKED_IMAGE="$PWD/../mcu/target/pack/app-3h.slot.bin"
+  export AP3H_PACKED_IMAGE="$PWD/../../mcu/target/pack/app-3h.slot.bin"
   python3 -m pytest -q -rs tests/test_packed_image.py tests/test_boot_attempt.py
 )
 ```
