@@ -7,8 +7,6 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# Simulation mutation for sensor tests only.
-mutant-checksum-ignored = []
 
 [dev-dependencies]
 proptest.workspace = true

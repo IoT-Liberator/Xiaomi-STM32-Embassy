@@ -31,11 +31,7 @@ impl Button {
     pub const fn new(cfg: ButtonConfig) -> Self {
         Self {
             cfg,
-            state: if cfg!(feature = "mutant-button-held-at-start") {
-                Some(false)
-            } else {
-                None
-            },
+            state: None,
             candidate: None,
             press: None,
             long_sent: false,
@@ -59,9 +55,7 @@ impl Button {
                     now
                 }
             };
-            if cfg!(feature = "mutant-button-no-debounce")
-                || now.millis_since(since) >= u64::from(self.cfg.debounce_ms)
-            {
+            if now.millis_since(since) >= u64::from(self.cfg.debounce_ms) {
                 let previous = self.state.replace(pressed);
                 self.candidate = None;
                 if previous.is_some() {
@@ -70,9 +64,7 @@ impl Button {
                         self.long_sent = false;
                     } else {
                         let active = self.press.take().is_some();
-                        if active
-                            && (!self.long_sent || cfg!(feature = "mutant-button-short-after-long"))
-                        {
+                        if active && !self.long_sent {
                             return Some(Press::Short);
                         }
                     }

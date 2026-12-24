@@ -1,5 +1,5 @@
 //! Select a single host-side build graph per model.
-use anyhow::{Result, bail};
+use anyhow::Result;
 use clap::ValueEnum;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -26,6 +26,22 @@ pub const MB3: Firmware = Firmware {
 };
 
 impl Board {
+    pub const ALL: [Self; 5] = [Self::Mb3, Self::Meb1, Self::Mb5, Self::Vb4, Self::Za1];
+
+    pub fn lint(self, opts: crate::cargo::CargoOpts) -> Result<()> {
+        let packages: &[(&str, Option<&str>)] = match self {
+            Self::Mb3 => &[(MB3.board, Some("hal")), (MB3.app, None), (MB3.boot, None)],
+            other => &[("app-purifier", Some(other.id()))],
+        };
+        for (package, feature) in packages {
+            let mut args = vec!["clippy", "-p", package, "--target", crate::cargo::TARGET];
+            args.extend(feature.iter().flat_map(|f| ["--features", f]));
+            args.extend(["--", "-D", "warnings"]);
+            crate::cargo::run(&args, opts)?;
+        }
+        Ok(())
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             Self::Mb3 => "mb3",
@@ -45,10 +61,11 @@ impl Board {
             Self::Za1 => Target::Za1,
         })
     }
-    pub fn firmware(self) -> Result<Firmware> {
+    /// Name of the packed file, the only one that is simulated and released.
+    pub fn file(self) -> String {
         match self {
-            Self::Mb3 => Ok(MB3),
-            other => bail!("{} uses a separate emulator image.", other.id()),
+            Self::Mb3 => format!("{}.slot.bin", MB3.app),
+            other => format!("{}.bin", other.id()),
         }
     }
     pub fn check(self, opts: crate::cargo::CargoOpts) -> Result<()> {
@@ -78,7 +95,7 @@ mod tests {
     #[test]
     fn product_maps_do_not_inherit_the_3h_packer() {
         for b in Board::value_variants() {
-            assert_eq!(b.firmware().is_ok(), *b == Board::Mb3);
+            assert_eq!(b.product().is_none(), *b == Board::Mb3);
             if let Some(t) = b.product() {
                 assert_eq!(t.id(), b.id());
             }

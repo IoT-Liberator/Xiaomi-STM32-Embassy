@@ -34,11 +34,8 @@ inside an interrupt re-arm gap can go unseen. The [simulated door tests](../sim/
 also check the poll path with the edge interrupt disabled. Their 50 ms
 limit is a simulation criterion, not a physical stopping time.
 
-The clock-only build leaves PC2 untouched. With `fan-brake`, software
-stops the clock before asserting the brake and releases the brake
-before starting the clock. Simulation uses active low. The hardware
-variant inhibits running while polarity is unknown. The pin assignment
-is inferred. The electrical effect of PC2, the state of PA1 when the
+The firmware leaves PC2 untouched, which may be a brake line. The pin assignment
+is inferred. Its electrical effect, the state of PA1 when the
 timer is disabled or gated, and rotor coast-down still require measurements.
 See [fault stops](FAULT_STOP.md) and [the TIM4 gate](SUPERVISOR_DEADLINE.md).
 
@@ -54,7 +51,7 @@ the top grille. The 4 Pro reads the shared EXTI group for PA5, PB7 and PB9
 in a single snapshot. Its TIM3 interrupt has different behavior from the
 3H timer gate.
 
-The [emulator controller](../mcu/apps/app-purifier/src/lib.rs) requests
+The [controller](../mcu/apps/app-purifier/src/lib.rs) requests
 nominal RPM directly. The timer codec keeps fractional frequency information.
 The [register probe](../mcu/boards/purifier-ports/PORTS.md) tests channel
 polarity, the complete command tables, contact stops, the Pro deadline and

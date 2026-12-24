@@ -1,46 +1,18 @@
-//! The curves over service 91 (91:30-91:33)
-//! on the sim-curve-forced build (a synthetic EEPROM and a qualified
-//! board), SIM_CURVE_ELF.
+//! The curves over service 91 (91:30-91:33).
 
 mod common;
 use common::*;
 
-const CURVE: &str = "SIM_CURVE_ELF";
-
-/// The board qualifies the
-/// curve once the EEPROM is read, after about 1.9 s
-/// (100 kHz I2C; FIRST_START_MS): wait for that
-/// read-out first, at most FIRST_START_MS from power-on.
-fn wait_for_the_eeprom(s: &mut Sim) {
-    while !s.log_contains("curve: active") {
-        assert!(s.host_now() < FIRST_START_MS, "curve: EEPROM not read within {FIRST_START_MS} ms");
-        s.host_run(20);
-    }
-}
-
+/// The state is readable. Writes are refused while the curve is not in use.
 #[test]
-fn the_curve_is_offered_and_readable() {
-    let Some(mut s) = prepare_link(CURVE) else { return };
+fn the_curve_state_is_readable_and_writes_are_refused() {
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
-    wait_for_the_eeprom(&mut s);
-    s.host_run(1000);
+    s.host_run(FIRST_START_MS);
     let caps: u32 = s.host_get(91, 2).parse().unwrap();
-    assert_ne!(caps & 2, 0, "curve: capability bit 2 missing");
+    assert_eq!(caps & 2, 0, "curve: capability bit 2");
     let curve = s.host_get(91, 30);
     let fields: Vec<_> = curve.trim_matches('"').split(',').collect();
     assert_eq!(fields.len(), 16, "curve: 91:30 is not 16 fields: {curve}");
+    assert_eq!(s.host_set(91, 31, "\"0,3,120,5,4\""), -4003, "curve: a write was accepted");
 }
-
-#[test]
-fn a_curve_write_is_applied_and_reported() {
-    let Some(mut s) = prepare_link(CURVE) else { return };
-    s.establish();
-    wait_for_the_eeprom(&mut s);
-    s.host_run(1000);
-    let since = s.host_now();
-    assert_eq!(s.host_set(91, 31, "\"0,3,120,5,4\""), 0, "curve: SetCurve refused");
-    s.host_run(1000);
-    let reports = s.b.host.values_since(91, 30, since);
-    assert!(reports.iter().any(|r| r.contains(",3,120,5,4,")), "curve: 91:30 not reported with the new parameters: {reports:?}");
-}
-

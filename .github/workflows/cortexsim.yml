@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        batch: [sim, products, mutants-1, mutants-2, mutants-3, mutants-4]
+        batch: [mb3, meb1, mb5, vb4, za1, transfers, mutants-1, mutants-2, mutants-3, mutants-4]
     defaults:
       run:
         working-directory: mcu
@@ -40,20 +40,16 @@ jobs:
         with:
           tool: flip-link@0.1.12
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: matrix.batch == 'products'
+        if: matrix.batch == 'transfers'
         with:
           python-version: '3.11'
       - name: Run the scenarios
         shell: bash
         run: |
-          if [[ "$BATCH" == sim ]]; then
-            cargo xtask sim
-          elif [[ "$BATCH" == products ]]; then
-            SIMULATE_PRODUCTS=1 python3 ../tools/test_product_transfer.py -v
-          else
-            cargo xtask sim-mutants --shard "${BATCH#mutants-}/4"
-          fi
+          case "$BATCH" in
+            transfers) python3 ../tools/test_product_transfer.py -v ;;
+            mutants-*) cargo xtask sim-mutants --shard "${BATCH#mutants-}/4" ;;
+            *) cargo xtask sim --board "$BATCH" ;;
+          esac
         env:
           BATCH: ${{ matrix.batch }}
-          # The mutant builds do not fit on the runner's disk together.
-          XTASK_PRUNE_MUTANT_TARGETS: '1'

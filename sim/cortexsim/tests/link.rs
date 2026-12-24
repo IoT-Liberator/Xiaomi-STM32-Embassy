@@ -5,7 +5,6 @@
 mod common;
 use common::*;
 
-const SIM: &str = "SIM_ELF";
 
 fn assert_clock_stays_zero(s: &mut Sim, ms: u64) {
     for _ in (0..ms).step_by(10) {
@@ -16,7 +15,7 @@ fn assert_clock_stays_zero(s: &mut Sim, ms: u64) {
 
 #[test]
 fn miio_identity_then_polls() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.host_wait_line("get_down", 4000, Some(0)).unwrap();
     let text = s.host_text(0);
     assert!(text.contains("model zhimi.airpurifier.mb3"), "miio: model line missing");
@@ -26,7 +25,7 @@ fn miio_identity_then_polls() {
 
 #[test]
 fn the_probe_arms_service_91() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     let since = s.host_now();
     s.host_run(1000);
@@ -38,16 +37,16 @@ fn the_probe_arms_service_91() {
 
 #[test]
 fn s5_commands_are_requests() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     assert_eq!(s.host_set(2, 5, "3"), 0, "S5: manual mode refused");
     assert_eq!(s.host_set(2, 4, "3"), 0, "S5: level 3 refused");
     // The first start waits for the EEPROM read-out.
-    s.wait_for_link_clock(1600, FIRST_START_MS, "S5: ClockHz did not reach 1600");
+    s.wait_for_link_clock(hz::MANUAL[2], FIRST_START_MS, "S5: ClockHz did not reach level 3");
     s.host_wait_value(2, 4, "3", 1000, 200).unwrap();
     assert_eq!(s.host_set(2, 4, "9"), -4005, "S5: expected -4005 for level 9");
     let clock = s.clock();
-    assert_eq!(clock, 1600, "S5: ClockHz changed after invalid level");
+    assert_eq!(clock, hz::MANUAL[2], "S5: ClockHz changed after invalid level");
     // Requests arrive once per poll: alternate levels 1 and 3 for three
     // seconds and count the clock steps ("Host Run 20 10").
     s.b.opts.host_step_ms = 10;
@@ -77,33 +76,33 @@ fn s5_commands_are_requests() {
 
 #[test]
 fn s4_host_loss_keeps_the_fan_running_and_the_interlock_alive() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     s.host_set(2, 5, "3");
     s.host_set(2, 4, "3");
     // The first start waits for the EEPROM read-out.
-    s.wait_for_link_clock(1600, FIRST_START_MS, "ClockHz did not reach expected value");
+    s.wait_for_link_clock(hz::MANUAL[2], FIRST_START_MS, "ClockHz did not reach expected value");
     s.host_silent(true);
     let since = s.host_now();
     s.host_run(9000);
     let before = s.pulses();
     s.host_run(1000);
     let after = s.pulses();
-    assert_eq!(s.clock(), 1600, "S4: ClockHz after host loss");
+    assert_eq!(s.clock(), hz::MANUAL[2], "S4: ClockHz after host loss");
     assert!(after > before, "S4: tach pulses stopped after host loss");
     let reports = s.b.host.lines_since("properties_changed 91", since + 3500);
     assert!(reports.is_empty(), "S4: service 91 still reported to a silent host");
     s.b.set_door(true);
     s.wait_for_link_clock(0, 50, "S4: door failed to stop ClockHz");
     s.b.set_door(false);
-    s.wait_for_link_clock(1600, 1050, "S4: ClockHz failed to resume");
+    s.wait_for_link_clock(hz::MANUAL[2], 1050, "S4: ClockHz failed to resume");
 }
 
 #[test]
 fn s1_holds_under_link_garbage() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     // The first start waits for the EEPROM read-out.
-    s.wait_for_link_clock(1000, FIRST_START_MS, "ClockHz did not reach expected value");
+    s.wait_for_link_clock(hz::AUTO, FIRST_START_MS, "ClockHz did not reach expected value");
     // random.Random(0x5133).randbytes(3000) in Python.
     let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/link-garbage-5133.bin")).unwrap();
     assert_eq!(data.len(), 3000);
@@ -128,5 +127,5 @@ fn s1_holds_under_link_garbage() {
     // One CR ends whatever line the flood left open.
     s.usart1_write(b"\r");
     s.establish();
-    s.wait_for_link_clock(1000, 1100, "ClockHz did not reach expected value");
+    s.wait_for_link_clock(hz::AUTO, 1100, "ClockHz did not reach expected value");
 }

@@ -1,0 +1,15 @@
+Board: mb3
+Suite: safety
+Fails: S2 Stall Stops, Retries Are Bounded, Then Latches: S2: stalled clock did not stop
+
+--- a/mcu/apps/app-3h/src/main.rs
++++ b/mcu/apps/app-3h/src/main.rs
+@@ -142,7 +142,7 @@
+     }
+ 
+     fn stall_pulses(&self, count: u32) -> u32 {
+-        count
++        count.max(1)
+     }
+ 
+     fn requested(&self) -> Option<NonZeroU16> {

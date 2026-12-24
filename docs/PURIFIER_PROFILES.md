@@ -2,9 +2,9 @@
 
 Each build selects one board, one product and its image layout. The 3H
 application owns its boot protocol and update handoff. The other four
-targets share [one simulator application](../mcu/apps/app-purifier/src/main.rs)
+targets share [one application](../mcu/apps/app-purifier/src/main.rs)
 and a [host-testable control loop](../mcu/apps/app-purifier/src/lib.rs).
-Each has a distinct ELF. The 3H build stays the default.
+Each has one image, and the [simulation](../sim/cortexsim/README.md) runs its file.
 
 | Product | Model suffix | Embassy peripheral definitions and time driver | Favorite levels | Manual | Auto inputs |
 | --- | --- | --- | ---: | --- | --- |
@@ -72,7 +72,7 @@ A peripheral added to either port must use the effective frequencies.
   settings only. Tones and indicators stay idle on Elite and Smartmi, tones on
   4 too. The [UI](UI_OLED.md) is shared, with
   pictures of each unit and local button policies.
-* Only 4 Pro has an independent deadline IRQ among the four emulator-only boards.
+* Only 4 Pro has an independent deadline IRQ among these four boards.
   Masked interrupts, power stages, real fan feedback, sensor calibration,
   filter hardware and physical clock stability remain unqualified.
 * [H42 calibration](DRIVER_PMS.md) is deliberately unchanged. Synthetic raw
@@ -88,8 +88,8 @@ to the tested unit and builds. They do not establish that every
 combination of board, firmware and bootloader works.
 
 Elite, 4, 4 Pro and Smartmi have [register-level tests](../mcu/boards/purifier-ports/PORTS.md)
-and [simulation tests](../sim/cortexsim/tests/products.rs). The latter boot both
-an ELF and the payload from a [verified transfer](IMAGE_FORMAT.md).
+and [simulation tests](../sim/cortexsim/tests/products.rs). The latter run the [packed file](IMAGE_FORMAT.md).
+The [table of unit runs](UNITS.md) says which file ran on a real 4 Pro.
 These four suites use a scripted MIIO host. The [paired update tests](END_TO_END_SIMULATION.md)
 with the [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
 exercise the 3H bootloader path.

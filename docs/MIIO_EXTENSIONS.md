@@ -34,7 +34,7 @@ Properties and events have separate namespaces.
 | `91:14` sensor kind | R | Yes | Yes | Yes | Yes | Yes | `"H42"`, `"H43"` or `"H44"` |
 | `91:20` pairing code | W | Both pages | Both pages | Both pages | Both pages | QR page only | [QR and manual digits](#4-pairing-and-window-timer) on the OLED |
 | `91:20` window only | W | Yes | Yes | Yes | Yes | Yes | Main-screen countdown without disclosing a code |
-| `91:21` identify | W | Blink and chirp | Blink | Blink | Blink | Blink | [Visual identification](#4a-identify) for up to 600 s |
+| `91:21` identify | W | Blink and chirp | Blink | Blink | Blink and tone | Blink | [Visual identification](#4a-identify) for up to 600 s |
 | `91:30` curve state | R N | Yes | — | — | — | — | Includes generation even with inactive curves |
 | `91:31` set curve | W | Active only | — | — | — | — | Replace one Auto or Sleep curve in RAM |
 | `91:32` conditional mode | W | Active only | — | — | — | — | Match generation, curve revision and starting state |
@@ -227,14 +227,12 @@ feedback screens, including when power or brightness is off. Update, fault, door
 pairing pages retain their own brightness. Fan demand and mode stay unchanged.
 
 3H requests one [chirp](DRIVER_BUZZER.md) at the start even with key sounds
-disabled, except during MCU update hold. The other four applications have no
-buzzer output. The host tracks remaining time locally. GET returns `-4004`.
+disabled, except during MCU update hold. The 4 Pro plays its key [tone](DRIVER_BUZZER.md#4-pro) in the same way. The other three do not drive their buzzer yet. The host tracks remaining time locally. GET returns `-4004`.
 
 ## 5. Curves and conditional settings
 
 The [3H curve state](AUTO_CURVE.md) is readable even when its active flag
-is zero. Current 3H builds leave `CURVE_QUALIFIED` false. The simulated
-`sim-curve-forced` configuration can activate the curve with synthetic anchors.
+is zero. The curve is not in use yet: `CURVE_QUALIFIED` is false.
 The four nominal-RPM applications supply no curve state.
 
 All four records use quoted comma-separated decimal fields. `-` denotes an

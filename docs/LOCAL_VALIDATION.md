@@ -8,7 +8,7 @@ identity and a hardware probe are unnecessary for these tests.
 ## Host tests, Arm build and packing
 
 Install `flip-link` as described in the [quick start](../README.md#build-a-controller).
-The host tests include all profiles. The default firmware commands
+The host tests and the lint cover all five boards. The other commands
 build and check 3H, as in the [Rust workflow](CI.md).
 
 ```sh
@@ -19,7 +19,7 @@ build and check 3H, as in the [Rust workflow](CI.md).
   cargo xtask fmt --check
   cargo xtask lint
   cargo xtask test
-  cargo xtask build --release
+  cargo xtask build
   cargo xtask size
   cargo xtask pack
   cargo xtask faults
@@ -29,7 +29,7 @@ build and check 3H, as in the [Rust workflow](CI.md).
 The dependency checks run separately through `cargo deny --locked check`
 and `cargo audit` in `mcu/`.
 
-## Check the four emulator targets
+## Check the other four boards
 
 Run the following loop from `mcu/`. The [board reference](BUILD_TARGETS.md)
 lists the ELF paths. The optional [register probe](../mcu/boards/purifier-ports/PORTS.md)
@@ -39,9 +39,8 @@ uses all four release ELFs and tests the compiled pin and timing configuration.
 export XTASK_LOCKED=1
 for board in meb1 mb5 vb4 za1
 do
-    cargo xtask lint --board "$board"
     cargo xtask pack --board "$board"
-    cargo xtask verify --board "$board" "target/pack/$board.sim.bin"
+    cargo xtask verify --board "$board" "target/pack/$board.bin"
 done
 ```
 
@@ -82,7 +81,8 @@ CortexSim at the pinned revision on the first run. Nothing else is installed.
 ```
 
 Substitute `mb5`, `vb4` or `za1` for `meb1` to run each other model.
-The 3H mutation suite runs with `cargo xtask sim-mutants` from `mcu/`.
+The [deliberate defects](../sim/cortexsim/README.md#deliberate-defects) run with
+`cargo xtask sim-mutants` from `mcu/`.
 To reproduce a single CI shard, pass `--shard 1/4`, `--shard 2/4`,
 `--shard 3/4` or `--shard 4/4`.
 

@@ -141,13 +141,13 @@ pub(super) fn retime() {
     }
 }
 
-#[cfg(feature = "za1-dma")]
+#[cfg(feature = "za1")]
 type SpiMode = hal::mode::Async;
-#[cfg(not(feature = "za1-dma"))]
+#[cfg(not(feature = "za1"))]
 type SpiMode = Blocking;
 
-/// SPI2 with explicit D/C and active-low chip select. Smartmi can use
-/// DMA1 channel 5 with `za1-dma`. Other targets use polled transfers.
+/// SPI2 with explicit D/C and active-low chip select. Smartmi uses
+/// DMA1 channel 5, the others poll.
 pub struct Oled {
     pub(super) spi: spi::Spi<'static, SpiMode, spi::mode::Master>,
     pub(super) cs: Output<'static>,
@@ -166,11 +166,11 @@ impl Oled {
         self.cs.set_low();
         // Release CS even if the caller cancels an outstanding DMA transfer.
         let _selected = Selected(&mut self.cs);
-        #[cfg(feature = "za1-dma")]
+        #[cfg(feature = "za1")]
         {
             self.spi.write(bytes).await
         }
-        #[cfg(not(feature = "za1-dma"))]
+        #[cfg(not(feature = "za1"))]
         {
             // The HAL sets the port up and waits for its flags without a limit.
             self.spi.blocking_write::<u8>(&[])?;
@@ -180,11 +180,11 @@ impl Oled {
 }
 
 /// Reads of the status register while one byte is shifted, many times over.
-#[cfg(not(feature = "za1-dma"))]
+#[cfg(not(feature = "za1"))]
 const SHIFT_POLLS: u32 = 20_000;
 
 /// One byte out. The byte that comes in tells that it is gone.
-#[cfg(not(feature = "za1-dma"))]
+#[cfg(not(feature = "za1"))]
 fn shift(byte: u8) -> Result<(), spi::Error> {
     let regs = hal::pac::SPI2;
     let wait = |done: fn(hal::pac::spi::regs::Sr) -> bool| {

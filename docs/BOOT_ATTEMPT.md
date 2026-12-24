@@ -122,7 +122,7 @@ fault latched in one start is not remembered by the next (it is not remembered a
   becomes 3, then 0; a damaged record is a fresh start; with a count of 3 and a stand-in loader, control is back in
   the stand-in with its stack pointer, the bootloader's table selected, SysTick interrupt on, interrupts unmasked, the
   record cleared, the fan clock never started and the hand-off state not cleaned up.
-- Mutants: `mutant-boot-attempt-never-returns` must fail the return test; `mutant-healthy-never-marked` must fail the
+- [Defects](../sim/cortexsim/mutants/): `boot-attempt-never-returns` must fail the return test; `healthy-never-marked` must fail the
   two tests that wait for the mark.
 
 - Faults before the mark, host: `after_fault` for every count and complement byte, and that a start which faults
@@ -135,14 +135,14 @@ fault latched in one start is not remembered by the next (it is not remembered a
   one the stage wrote, RAM kept over each reset) are followed by a fourth start that returns to the bootloader, which
   runs its full window and resets, and the next start counts 1. The handlers are entered by setting the program
   counter after the firmware selected its run-time table; exception entry itself is not exercised.
-- Faults before the mark, simulation `fault.rs` (both stop variants): a panic, an undefined instruction, an unexpected
+- Faults before the mark, simulation `fault.rs`: a panic, an undefined instruction, an unexpected
   interrupt, a supervisor panic, a supervisor stall and a critical-section stall 1 s after the start each end with the
   fan clock at 0 within 50 ms, a reset request and the count unchanged; three faulting starts through the stand-in
   loader count 1, 2, 3 and the fourth returns to the stand-in; a fault with a damaged record halts; tests of faults after the mark
   inject only after that mark and also require that no reset was requested. This suite does not show that the stop
   came before the reset (the reset clears the timer and the fan model); the emulator test above shows the order.
-- Mutants: `mutant-fault-always-halts` must fail the seven tests that expect the reset; `mutant-fault-always-resets`
-  must fail the after-mark tests and the damaged-record test. Both features are refused in a build without `sim`.
+- Defects: `fault-always-halts` must fail the seven tests that expect the reset; `fault-always-resets`
+  must fail the after-mark tests and the damaged-record test.
 
 ## Limits of the boot tests
 

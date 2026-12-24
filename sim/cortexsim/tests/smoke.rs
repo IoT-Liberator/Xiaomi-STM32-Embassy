@@ -4,11 +4,10 @@
 mod common;
 use common::*;
 
-const SIM: &str = "SIM_ELF";
 
 #[test]
 fn boots_from_the_primary_slot() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     assert_eq!(s.read32(0xE000_ED08), 0x0800_C200, "smoke: the simulator must start from the slot's vector table");
     s.run_ms(100);
     assert_eq!(s.read32(0xE000_ED08), 0x0800_C400, "smoke: the run-time vector table was not selected");
@@ -18,7 +17,7 @@ fn boots_from_the_primary_slot() {
 
 #[test]
 fn runs_from_the_pll_at_56_mhz() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.run_ms(100);
     let cfgr = s.read32(0x4002_3808);
     assert_eq!((cfgr >> 2) & 3, 2, "smoke: system clock is not the PLL");
@@ -31,7 +30,7 @@ fn runs_from_the_pll_at_56_mhz() {
 
 #[test]
 fn holds_the_stock_start_up_levels_on_lines_without_a_driver() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.run_ms(100);
     for (port, pin, level) in [(0x4002_0000u32, 15, 1), (0x4002_0800, 10, 1), (0x4002_0400, 8, 0), (0x4002_0400, 9, 1)] {
         let moder = s.read32(port);
@@ -43,7 +42,7 @@ fn holds_the_stock_start_up_levels_on_lines_without_a_driver() {
 
 #[test]
 fn logs_hello_over_defmt() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.run_ms(1200);
     assert!(s.log_contains("app-3h hello"), "smoke: no greeting: {:?}", s.log());
     assert!(s.log_contains("heartbeat 2"), "smoke: no second heartbeat: {:?}", s.log());

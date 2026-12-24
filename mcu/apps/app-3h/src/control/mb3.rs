@@ -156,7 +156,7 @@ pub(super) fn apply_speeds(ctl: &mut purifier_core::Controller, stock: &link_ser
     if !level.into_iter().all(in_range) {
         return;
     }
-    let mut raw = board_3h::stock_speed_table();
+    let mut raw = board_3h::speed_table();
     raw.sleep_hz = hz(level[0]);
     raw.auto_no_reading_hz = raw.sleep_hz;
     raw.manual_hz = [hz(level[1]), hz(level[3]), hz(level[4])];
@@ -188,33 +188,16 @@ pub(super) fn curve_anchors(
     use purifier_core::curve;
     let words = crate::nv::curve_words();
     let motor = crate::motor_params();
-    // Simulation only: a synthetic EEPROM (threshold 75, the sleep speed rising evenly to the
-    // highest motor command) in place of the stored words, and a qualified board,
-    // so a host can drive the curve end to end.
-    #[cfg(feature = "sim-curve-forced")]
-    let words = {
-        let sleep = u32::from(board_3h::speed_table().map_or(0, |t| t.sleep_hz));
-        let max = u32::from(motor.map_or(0, |m| m.max_hz()));
-        let step = max.saturating_sub(sleep) / 5;
-        let mut rpm = [0u32; curve::ANCHORS];
-        for (i, slot) in (0u32..).zip(rpm.iter_mut()) {
-            *slot = sleep
-                .saturating_add(step.saturating_mul(i))
-                .saturating_mul(4);
-        }
-        let _ = words;
-        Some((75, rpm))
-    };
     (
         curve::anchor_x(words.map(|(threshold, _)| threshold)),
         curve::curve_active(curve::Activation {
             eeprom_ok: words.is_some(),
             table_ok,
-            qualified: board_3h::CURVE_QUALIFIED || cfg!(feature = "sim-curve-forced"),
+            qualified: board_3h::CURVE_QUALIFIED,
             // The EEPROM holds the level speeds in rpm; the speed table and the motor range
             // are in fan-clock Hz, a quarter of the rpm (390 rpm -> 97 Hz).
             level_speed: words.map(|(_, speeds)| speeds.map(|rpm| rpm / 4)),
-            sleep_hz: board_3h::speed_table().map_or(0, |t| t.sleep_hz),
+            sleep_hz: board_3h::STOCK_SLEEP_HZ,
             min_hz: motor.map_or(0, |m| m.min_run_hz()),
             max_hz: motor.map_or(0, |m| m.max_hz()),
         }),

@@ -1,49 +1,9 @@
-//! Each emulator ELF has a separate Cargo feature graph and address map.
-use crate::{
-    Task,
-    cargo::{self, CargoOpts},
-    sim, size,
-};
+//! The images of the Elite, 4, 4 Pro and Smartmi.
+use crate::{Task, size};
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection, ObjectSymbol};
 use slot_image::product::Target;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
-
-fn build(t: Target, release: bool, opts: CargoOpts) -> Result<PathBuf> {
-    build_as(t, t.id(), release, opts)
-}
-
-fn build_as(t: Target, features: &str, release: bool, opts: CargoOpts) -> Result<PathBuf> {
-    let dir = if features == t.id() {
-        format!("target/sim-{features}")
-    } else {
-        format!("target/sim-{}-{features}", t.id())
-    };
-    let mut args = vec![
-        "build",
-        "-p",
-        "app-purifier",
-        "--target",
-        cargo::TARGET,
-        "--no-default-features",
-        "--features",
-        features,
-        "--target-dir",
-        &dir,
-    ];
-    if release {
-        args.push("--release")
-    }
-    cargo::run(&args, opts)?;
-    Ok(cargo::root()?
-        .join(dir)
-        .join(cargo::TARGET)
-        .join(if release { "release" } else { "debug" })
-        .join("app-purifier"))
-}
+use std::{fs, path::Path};
 
 fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     let file = object::File::parse(bytes)?;
@@ -82,7 +42,7 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
             ensure!(
                 addr >= 0x20000000
                     && addr + section.size() <= 0x20000000 + u64::from(t.ram_bytes()),
-                "RAM outside the simulation map"
+                "RAM outside the map"
             );
             static_ram += section.size();
         }
@@ -111,13 +71,13 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     Ok(())
 }
 
-/// The linked image can hand over to the original loader.
+/// The 4 Pro image can hand over to the original loader.
 fn hands_over(bytes: &[u8]) -> Result<()> {
     ensure!(
         object::File::parse(bytes)?
             .symbol_by_name(HANDS_OVER)
             .is_some(),
-        "built without the stock-loader feature: only SWD could replace it on a unit"
+        "no way back to the original loader: only SWD could replace it on a unit"
     );
     Ok(())
 }
@@ -159,7 +119,7 @@ fn from_segments(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
     Ok(image)
 }
 
-fn verify(t: Target, path: &Path) -> Result<()> {
+pub fn verify(t: Target, path: &Path) -> Result<()> {
     let bytes = fs::read(path)?;
     let body = t.verify(&bytes)?;
     println!(
@@ -174,81 +134,28 @@ fn verify(t: Target, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn run(t: Target, command: Task, opts: CargoOpts) -> Result<()> {
-    match command {
-        Task::Build { release, .. } => {
-            let elf = build(t, release, opts)?;
-            audit(t, &fs::read(&elf)?, None)?;
-            println!("emulator ELF: {}", elf.display());
-        }
-        Task::Size { budget_kib } => audit(t, &fs::read(build(t, true, opts)?)?, budget_kib)?,
-        Task::Faults => audit(t, &fs::read(build(t, true, opts)?)?, None)?,
-        Task::Pack { elf, out, unit } => {
-            ensure!(!unit || t == Target::Vb4, "--unit is for --board vb4");
-            let path = match elf {
-                Some(p) => p,
-                None if unit => build_as(t, "stock-loader", true, opts)?,
-                None => build(t, true, opts)?,
-            };
-            let bytes = fs::read(path)?;
-            audit(t, &bytes, None)?;
-            if unit {
-                hands_over(&bytes)?;
-            }
-            let image = from_segments(t, &crate::pack::segments(&bytes)?)?;
-            let out = out.unwrap_or(cargo::root()?.join(format!(
-                "target/pack/{}.{}.bin",
-                t.id(),
-                if unit { "unit" } else { "sim" }
-            )));
-            if let Some(parent) = out.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&out, image)?;
-            verify(t, &out)?;
-            let kind = if unit { "unit" } else { "emulator" };
-            println!("{kind} transfer: {}", out.display());
-        }
-        Task::Verify { image } => verify(t, &image)?,
-        Task::Sim { transfer, args } => {
-            let elf = build(t, true, opts)?;
-            let bytes = fs::read(&elf)?;
-            audit(t, &bytes, None)?;
-            let built = from_segments(t, &crate::pack::segments(&bytes)?)?;
-            let transfer = if let Some(path) = transfer {
-                let received = fs::read(path)?;
-                ensure!(received == built, "transfer differs from selected firmware");
-                received
-            } else {
-                built
-            };
-            let loader = (t == Target::Vb4)
-                .then(|| build_as(t, "stock-loader", true, opts))
-                .transpose()?;
-            sim::product(&elf, t.id(), &transfer, loader.as_deref(), &args)?;
-        }
-        Task::Lint => cargo::run(
-            &[
-                "clippy",
-                "-p",
-                "app-purifier",
-                "--target",
-                cargo::TARGET,
-                "--no-default-features",
-                "--features",
-                t.id(),
-                "--",
-                "-D",
-                "warnings",
-            ],
-            opts,
-        )?,
-        _ => bail!(
-            "use check-board, build, size, faults, pack, verify, lint or sim with --board {}",
-            t.id()
-        ),
+/// Check the ELF and put its transfer together.
+fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
+    let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
+    audit(t, &bytes, None)?;
+    if t == Target::Vb4 {
+        hands_over(&bytes)?;
     }
-    Ok(())
+    from_segments(t, &crate::pack::segments(&bytes)?)
+}
+
+/// Write the transfer of a board.
+pub fn pack(t: Target, elf: &Path, out: &Path) -> Result<()> {
+    fs::write(out, image(t, elf)?).with_context(|| format!("write {}", out.display()))?;
+    verify(t, out)
+}
+
+pub fn run(t: Target, elf: &Path, command: &Task) -> Result<()> {
+    match command {
+        Task::Build | Task::Faults => audit(t, &fs::read(elf)?, None),
+        Task::Size { budget_kib } => audit(t, &fs::read(elf)?, *budget_kib),
+        _ => bail!("not a task of {}", t.id()),
+    }
 }
 
 #[cfg(test)]

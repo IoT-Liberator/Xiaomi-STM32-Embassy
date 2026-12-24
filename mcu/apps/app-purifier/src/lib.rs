@@ -1,5 +1,5 @@
 //! Nominal-RPM products. This module owns the same MIIO, control and
-//! supervisor path on the host and in the four Embassy simulator ELFs.
+//! supervisor path on the host and in the four images.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -96,7 +96,7 @@ pub struct Appliance {
 }
 
 impl Appliance {
-    /// Build a stopped controller. Motor timing values are simulation policy,
+    /// Build a stopped controller. Motor timing values are our choice,
     /// pending per-board qualification. No settings have been applied yet.
     pub fn new(model: Model, identity: Identity, now: u64) -> Self {
         let p = product(model);

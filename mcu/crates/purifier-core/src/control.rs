@@ -607,18 +607,14 @@ impl Controller {
                         .rposition(|s| s.pm25_at_least <= pm)
                         .unwrap_or(0);
                     let step = match self.auto_step {
-                        Some(cur)
-                            if plain < cur && !cfg!(feature = "mutant-auto-no-hysteresis") =>
-                        {
-                            t.auto_steps
-                                .iter()
-                                .enumerate()
-                                .rfind(|(i, s)| {
-                                    *i <= cur
-                                        && s.pm25_at_least.saturating_sub(t.auto_hysteresis) <= pm
-                                })
-                                .map_or(0, |(i, _)| i)
-                        }
+                        Some(cur) if plain < cur => t
+                            .auto_steps
+                            .iter()
+                            .enumerate()
+                            .rfind(|(i, s)| {
+                                *i <= cur && s.pm25_at_least.saturating_sub(t.auto_hysteresis) <= pm
+                            })
+                            .map_or(0, |(i, _)| i),
                         _ => plain,
                     };
                     self.auto_step = Some(step);

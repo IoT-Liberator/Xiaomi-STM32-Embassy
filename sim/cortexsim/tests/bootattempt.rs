@@ -7,8 +7,7 @@
 mod common;
 use common::*;
 
-const SIM: &str = "SIM_ELF";
-const DEMAND_HZ: u32 = 1000;
+const DEMAND_HZ: u32 = hz::AUTO;
 // RECORD_ADDR from mcu/boards/board-3h/src/boot_attempt.rs, MAGIC and LIMIT
 // from mcu/crates/purifier-core/src/boot.rs.
 const RECORD: u32 = 0x2003_FFF0;
@@ -44,7 +43,7 @@ fn host_comes_up(s: &mut Sim) {
 
 #[test]
 fn a_fresh_start_counts_one_attempt_and_marks_it_healthy() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.run_ms(500);
     record_should_be(&s, ONE);
     s.run_ms(2000);
@@ -59,7 +58,7 @@ fn a_fresh_start_counts_one_attempt_and_marks_it_healthy() {
 
 #[test]
 fn an_earlier_unhealthy_attempt_is_counted() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.write32(RECORD, TWO);
     s.run_ms(500);
     record_should_be(&s, THREE);
@@ -71,7 +70,7 @@ fn an_earlier_unhealthy_attempt_is_counted() {
 /// is never cleared and the MCU stops the fan and resets.
 #[test]
 fn without_an_answer_from_the_host_the_boot_stays_counted_and_resets() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.run_ms(59_000);
     record_should_be(&s, ONE);
     s.run_ms(1500);
@@ -81,7 +80,7 @@ fn without_an_answer_from_the_host_the_boot_stays_counted_and_resets() {
 
 #[test]
 fn a_damaged_record_is_a_fresh_start() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.write32(RECORD, 0xB07A_0300);
     s.run_ms(500);
     record_should_be(&s, ONE);
@@ -90,7 +89,7 @@ fn a_damaged_record_is_a_fresh_start() {
 
 #[test]
 fn after_three_unhealthy_attempts_control_returns_to_the_loader() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.write32(RECORD, THREE);
     s.preset_stock_handoff();
     s.install_loader_epilogue();

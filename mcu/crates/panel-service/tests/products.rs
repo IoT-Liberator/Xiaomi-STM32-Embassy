@@ -1,5 +1,4 @@
 //! Exercise the selected controller, shared renderer and real host-link parser.
-#![cfg(feature = "products")]
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use display_core::Interface;
 use embassy_futures::block_on;

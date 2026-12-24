@@ -2,8 +2,8 @@
 
 All five profiles carry a buzzer preference. [app-3h](../mcu/apps/app-3h/src/beep.rs)
 connects the [shared scheduler](../mcu/crates/panel-service/src/outputs.rs) to its
-output, and the 4 Pro plays [notes](#4-pro). Elite, 4 and Smartmi implement only
-the [identify blink](UI_OLED.md) in simulation.
+output, and the 4 Pro plays [notes](#4-pro). Elite, 4 and Smartmi do not drive
+their buzzer yet and only [blink](UI_OLED.md).
 
 ## 3H behavior
 

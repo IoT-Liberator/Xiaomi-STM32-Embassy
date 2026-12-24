@@ -74,5 +74,5 @@ pairing and error recovery. Electrical timing and optical appearance require
 hardware measurements.
 
 ```sh
-cargo test --features panel-service/products -p display-core -p drv-ssd1327 -p drv-ssd1320 -p pairing-qr -p purifier-ui -p panel-service -p ui-3h -p link-service
+cargo test -p display-core -p drv-ssd1327 -p drv-ssd1320 -p pairing-qr -p purifier-ui -p panel-service -p ui-3h -p link-service
 ```

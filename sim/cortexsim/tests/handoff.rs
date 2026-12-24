@@ -4,8 +4,7 @@
 mod common;
 use common::*;
 
-const SIM: &str = "SIM_ELF";
-const DEMAND_HZ: u32 = 1000;
+const DEMAND_HZ: u32 = hz::AUTO;
 /// Interrupt line 5 (RCC): no handler in this firmware, never enabled by
 /// it; it stands for any line a previous stage left enabled.
 const UNUSED_LINE: u32 = 0x0000_0020;
@@ -17,7 +16,7 @@ fn unused_line_should_be_disabled(s: &Sim) {
 
 #[test]
 fn firmware_starts_normally_from_the_stock_hand_off_state() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.preset_stock_handoff();
     s.run_ms(1);
     s.write32(0xE000_E200, UNUSED_LINE);
@@ -29,7 +28,7 @@ fn firmware_starts_normally_from_the_stock_hand_off_state() {
 
 #[test]
 fn a_request_arriving_around_the_hand_off_never_reaches_a_run_time_handler() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.preset_stock_handoff();
     s.install_loader_epilogue();
     s.step();
@@ -59,7 +58,7 @@ fn a_request_arriving_around_the_hand_off_never_reaches_a_run_time_handler() {
 
 #[test]
 fn hand_off_preset_is_visible_before_the_first_instruction() {
-    let Some(mut s) = prepare(SIM) else { return };
+    let Some(mut s) = prepare() else { return };
     s.preset_stock_handoff();
     assert_eq!(s.read32(0xE000_E100) & 0x0000_8020, 0x0000_8020, "handoff: preset interrupt enables not visible");
     assert_eq!(s.read32(0xE000_E104) & 0x0600_0000, 0x0600_0000, "handoff: preset interrupt enables not visible");

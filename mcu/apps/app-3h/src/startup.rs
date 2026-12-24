@@ -125,7 +125,7 @@ core::arch::global_asm!(
     fresh = const board_3h::boot_attempt::encode(1),
     zero = const board_3h::boot_attempt::encode(0),
     loader = const board_3h::flash_map::BOOTLOADER.start,
-    check_limit = const !cfg!(feature = "mutant-boot-attempt-never-returns") as u8,
+    check_limit = const 1u8,
 );
 
 // A left-over request arrived before the reset entry could mask interrupts. Its source cannot
@@ -133,7 +133,6 @@ core::arch::global_asm!(
 // interrupts and resumes. PRIMASK is not part of the exception frame, so it stays set after
 // the return and the request cannot be taken again; it stays pending until the clean-up
 // disables and clears every line.
-#[cfg(not(feature = "mutant-early-irq-not-silenced"))]
 core::arch::global_asm!(
     ".section .text.__early,\"ax\",%progbits",
     ".global __early_mask",
@@ -144,19 +143,6 @@ core::arch::global_asm!(
     "bx lr",
     ".size __early_mask, . - __early_mask",
 );
-// Simulation mutant: the handler returns without masking, so a request whose source is still
-// asserted is taken again at once and for ever.
-#[cfg(feature = "mutant-early-irq-not-silenced")]
-core::arch::global_asm!(
-    ".section .text.__early,\"ax\",%progbits",
-    ".global __early_mask",
-    ".type __early_mask,%function",
-    ".thumb_func",
-    "__early_mask:",
-    "bx lr",
-    ".size __early_mask, . - __early_mask",
-);
-
 // `__pre_init` is called by the runtime's reset code as its first instruction, before RAM is
 // initialised and with interrupts masked since `__early_reset`. It replaces the loader's stack
 // pointer (the loader does not load ours, STOCK_BOOTLOADER.md §4.3) and tail-calls the
@@ -182,7 +168,6 @@ core::arch::global_asm!(
 extern "C" fn handoff_sanitize() {
     // SAFETY: reached only from `__pre_init`: once per reset, thread mode, interrupts
     // masked, before RAM and drivers are initialised.
-    #[cfg(not(feature = "mutant-handoff-not-cleaned"))]
     if !unsafe { board_3h::handoff::sanitize() } {
         cortex_m::peripheral::SCB::sys_reset();
     }

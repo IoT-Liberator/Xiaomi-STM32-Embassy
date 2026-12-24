@@ -1,0 +1,16 @@
+Board: mb3
+Suite: fault
+Fails: S3b Stalled Supervisor Is Preempted By The Deadline Interrupt: deadline: clock did not stop after the supervisor stalled
+
+--- a/mcu/apps/app-3h/src/main.rs
++++ b/mcu/apps/app-3h/src/main.rs
+@@ -52,6 +52,9 @@
+ unsafe fn TIM4() {
+     match board_3h::sup_tick::take_event() {
+         board_3h::sup_tick::TickEvent::Tick => {
++            embassy_stm32::pac::TIM4
++                .cnt()
++                .write_value(embassy_stm32::pac::timer::regs::CntCore(0));
+             cortex_m::peripheral::NVIC::pend(interrupt::SDIO);
+         }
+         board_3h::sup_tick::TickEvent::DeadlineMissed => {

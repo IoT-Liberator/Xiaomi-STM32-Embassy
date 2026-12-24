@@ -19,7 +19,7 @@ Python 3 and Unicorn 2.1. No vendor firmware or capture files are needed.
 cargo test --locked -p purifier-ports
 for board in meb1 mb5 vb4 za1
 do
-    cargo xtask build --release --board "$board" --locked
+    cargo xtask build --board "$board" --locked
 done
 python3 boards/purifier-ports/check_elf.py
 ```

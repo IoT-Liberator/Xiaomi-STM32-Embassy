@@ -4,7 +4,6 @@
 mod common;
 use common::*;
 
-const SIM: &str = "SIM_ELF";
 const NONE: &str = "-4004";
 
 fn expected(temp: i32, rh: u32) -> (String, String) {
@@ -68,7 +67,7 @@ fn climate_stays(s: &mut Sim, null: bool, fault: bool, duration: u64, failure: &
 
 #[test]
 fn air_telemetry_carries_temperature_and_humidity() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.b.sht.borrow_mut().temp_deci_c = 234;
     s.b.sht.borrow_mut().rh_permille = 456;
     s.establish();
@@ -83,7 +82,7 @@ fn air_telemetry_carries_temperature_and_humidity() {
 
 #[test]
 fn corrupt_frames_are_never_reported() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.b.sht.borrow_mut().temp_deci_c = 234;
     s.establish();
     wait_for_climate(&mut s, 234, 400, 5000);
@@ -105,12 +104,12 @@ fn corrupt_frames_are_never_reported() {
 
 #[test]
 fn a_silent_sensor_is_reported_as_no_reading_and_as_a_fault() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     wait_for_climate(&mut s, 215, 400, 5000);
     // A reading comes before the settings are restored and the fan starts;
     // the comparison needs a running fan.
-    s.wait_for_link_clock(1000, 3000, "climate: the fan did not start");
+    s.wait_for_link_clock(hz::AUTO, 3000, "climate: the fan did not start");
     let clock = s.clock();
     s.b.sht.borrow_mut().silent = true;
     wait_for_climate_fault(&mut s, true, 8000);
@@ -123,7 +122,7 @@ fn a_silent_sensor_is_reported_as_no_reading_and_as_a_fault() {
 
 #[test]
 fn a_sensor_that_never_answers_is_a_fault_from_boot() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.b.sht.borrow_mut().silent = true;
     s.establish();
     wait_for_climate_fault(&mut s, true, 8000);
@@ -132,7 +131,7 @@ fn a_sensor_that_never_answers_is_a_fault_from_boot() {
 
 #[test]
 fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     wait_for_climate(&mut s, 215, 400, 5000);
     s.b.sht.borrow_mut().lose_mode();

@@ -15,15 +15,15 @@ embedded-hal-async = { workspace = true, optional = true }
 drv-ee24 = { workspace = true, optional = true }
 drv-clrc663 = { workspace = true, optional = true }
 purifier-sensors = { workspace = true, optional = true }
-panel-service = { workspace = true, optional = true, features = ["products"] }
+panel-service = { workspace = true, optional = true }
 cortex-m = { workspace = true, optional = true, features = ["critical-section-single-core"] }
 cortex-m-rt = { workspace = true, optional = true, features = ["set-vtor"] }
 purifier-core.workspace = true
 purifier-runtime.workspace = true
 purifier-profiles.workspace = true
 product-inputs.workspace = true
-link-service = { workspace = true, features = ["product-io"] }
-miio-device = { workspace = true, features = ["product-io"] }
+link-service.workspace = true
+miio-device.workspace = true
 
 drv-pms.workspace = true
 slot-image = { workspace = true, optional = true }
@@ -31,15 +31,14 @@ slot-image = { workspace = true, optional = true }
 [lints]
 workspace = true
 
+# One image per board: these name the board and nothing else.
 [features]
-meb1 = ["sim", "purifier-ports/meb1"]
-mb5 = ["sim", "purifier-ports/mb5"]
-vb4 = ["sim", "purifier-ports/vb4", "cortex-m-rt?/set-sp"]
-# With vb4: `down update_fw` and repeated failed starts hand over to the
-# original loader.
-stock-loader = ["vb4", "purifier-ports/stock-loader"]
-za1 = ["sim", "purifier-ports/za1-dma"]
-sim = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-ports", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:panel-service", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors", "dep:slot-image"]
+meb1 = ["board", "purifier-ports/meb1"]
+mb5 = ["board", "purifier-ports/mb5"]
+vb4 = ["board", "purifier-ports/vb4", "cortex-m-rt?/set-sp"]
+za1 = ["board", "purifier-ports/za1"]
+# What a board needs beside the logic that the host tests.
+board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-ports", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:panel-service", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors", "dep:slot-image"]
 
 [build-dependencies]
 slot-image.workspace = true
@@ -49,4 +48,4 @@ name = "app-purifier"
 path = "src/main.rs"
 test = false
 bench = false
-required-features = ["sim"]
+required-features = ["board"]

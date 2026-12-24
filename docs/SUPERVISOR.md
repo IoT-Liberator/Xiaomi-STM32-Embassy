@@ -51,7 +51,7 @@ and at most ten retries. Zero retries latches on the first stall.
 ## Fault clearing and timing
 
 A clear only affects a latched stall. The 3H exposes a local, confirmed
-[fan restart](UI_GALLERY.md#animated-gestures). In the four emulator
+[fan restart](UI_GALLERY.md#animated-gestures). In the other four
 targets, an off-to-on power transition requests a latch clear. Neither
 action bypasses an open contact or the minimum change interval.
 

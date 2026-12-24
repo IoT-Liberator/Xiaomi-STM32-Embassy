@@ -11,19 +11,30 @@ establish, and [CI coverage](../../docs/CI.md) what runs automatically.
 From `mcu/`, with the [firmware toolchain](../../docs/LOCAL_VALIDATION.md):
 
 ```sh
-cargo xtask sim                       # 3H, all variants
+cargo xtask sim                       # 3H
 cargo xtask sim --board meb1          # or mb5, vb4, za1
 cargo xtask sim-mutants               # or --only NAME, --shard 1/4
 ```
 
-`xtask` builds the images, names them in the environment
-([`tests/common/mod.rs`](tests/common/mod.rs)) and starts `cargo test` in this
-directory. Arguments for `cargo test` go after `--`. The run fails when a
-variant is missing. A scenario also fails when the firmware uses a register
-or an address that the simulator does not model.
+`xtask` packs the image of the board, prints its SHA-256 and runs the scenarios on
+that file, the bytes that go onto a unit. The ELF beside it gives the names of
+symbols and log messages ([`tests/common/mod.rs`](tests/common/mod.rs),
+[`tests/image/mod.rs`](tests/image/mod.rs)). Arguments for `cargo test` go after
+`--`. A scenario also fails when the firmware uses a register or an address that
+the simulator does not model.
+
+Unusual states are made from outside: a silent sensor, a noisy EEPROM, a panic, a
+hang, a lost interrupt. The firmware has no code for the tests.
 
 The simulator's revision is fixed in [`Cargo.toml`](Cargo.toml) and
 `Cargo.lock`. Its models and their own tests live in its repository.
+
+## All models
+
+[`tests/functions.rs`](tests/functions.rs) reads the [table of functions](../../docs/FUNCTIONS.md)
+and tries every row. What the table promises must work, and what it leaves out
+must be missing for the reason given there. A new function goes into the table
+and into this test.
 
 ## 3H scenarios
 
@@ -35,18 +46,14 @@ The simulator's revision is fixed in [`Cargo.toml`](Cargo.toml) and
 | Sensing | [Particles](tests/pm.rs), [climate](tests/climate.rs) | Frame integrity, freshness, recovery, Auto demand and interlocks during a sensor flood |
 | Storage | [EEPROM](tests/nv.rs), [filter](tests/filter.rs) | Two-pass reads, delayed start, bad images, wear rates and exhausted filters |
 | Panel | [Button and touch](tests/keys.rs), [input](tests/input.rs), [buzzer](tests/buzzer.rs), [display](tests/display.rs) | Key timing, lock and reset gestures, tones, panel startup, [pixel comparisons](../golden/ui/), pairing and identify |
-| AutoCurve | [Curve](tests/curve.rs) | [Forced simulation](../../docs/AUTO_CURVE.md) with synthetic anchors and MIIO curve writes |
+| AutoCurve | [Curve](tests/curve.rs) | [Curve state](../../docs/AUTO_CURVE.md) and refused writes while it is not in use |
 
-The run builds variants for unknown motor parameters, fault injection, the
-forced curve and the optional brake. Motor and fault scenarios run on both
-the clock-only and the brake build. The [update with the ESP32](../../docs/END_TO_END_SIMULATION.md)
+The [update with the ESP32](../../docs/END_TO_END_SIMULATION.md)
 is a separate test in the companion repository.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[`tests/products.rs`](tests/products.rs) starts each board twice for every
-scenario: from the ELF, and from the program in the verified
-[transfer file](../../docs/IMAGE_FORMAT.md) without ELF metadata.
+[`tests/products.rs`](tests/products.rs) starts each board for every scenario.
 
 1. Establish MIIO, select Sleep and compare timer registers, display
    traffic, saved settings and contact stops. On 4 and 4 Pro the filter
@@ -56,20 +63,24 @@ scenario: from the ELF, and from the program in the verified
    or Smartmi gestures, gas readings and humidity compensation.
 3. Restore saved power and offer `down update_fw`. Check that the motor
    stops, the sampled flash word at `0x08008000` is unchanged and no second
-   model announcement appears. These targets stay in update hold until reset.
+   model announcement appears. The 4 Pro resets into its loader, the others stay
+   in update hold.
 4. Run with every device sending at its own pace.
 
 On the 4 and 4 Pro more scenarios cover the particle sensor's supply, doors and
 lid, the limit without a readable filter tag, the use written to the tag and the
 air-quality light. [`tests/pro.rs`](tests/pro.rs) adds the 4 Pro's tones, failed
 starts, faults, watchdog, start from an inherited state and the hand-over to the
-loader, for which `xtask` builds a second image. The [board register probe](../../mcu/boards/purifier-ports/PORTS.md)
+loader. The [board register probe](../../mcu/boards/purifier-ports/PORTS.md)
 covers additional pin, timer, feedback and interrupt behaviour. None of these
 scenarios runs a manufacturer bootloader.
 
-## 3H mutation tests
+## Deliberate defects
 
-`sim-mutants` builds a variant for each [registered change](../../mcu/xtask/src/mutants.rs)
-and runs the scenarios that must reject it. The named scenario has to fail
-with the named message: another failure, or a setup error, does not count.
+Each file in [`mutants/`](mutants/) is a patch with one defect. Its header names
+the board, the suite, and the scenarios that must fail with their messages.
+`sim-mutants` copies the sources into `target/defects`, applies the patch, builds
+the copy with the ordinary command and runs the suite. Another failure or a setup
+error does not count. A patch that no longer applies stops the run. The copy is
+marked, and `pack` refuses it.
 `--only` accepts comma-separated names and cannot be combined with `--shard`.

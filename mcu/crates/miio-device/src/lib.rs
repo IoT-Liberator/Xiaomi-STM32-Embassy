@@ -97,8 +97,7 @@ pub mod code {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct View {
-    /// Readings and simulated controls on the new boards.
-    #[cfg(feature = "product-io")]
+    /// Readings and controls of the other four boards.
     pub product: profile::ProductData,
     /// Power, MIIO 2:2.
     pub power: bool,
@@ -487,7 +486,6 @@ enum Spell {
     /// `"%x:%x:%x:%x"` of one tag page.
     Page([u8; 4]),
     /// A decimal number in quotes.
-    #[cfg(feature = "product-io")]
     Quoted(u16),
     /// `"%s%s"` of the two cola fields.
     Cola([u8; 32]),
@@ -1774,7 +1772,6 @@ fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), ()> {
         }
         Spell::Uid(uid) => hex_list(writer, uid.iter().rev().copied()),
         Spell::Page(page) => hex_list(writer, page.into_iter()),
-        #[cfg(feature = "product-io")]
         Spell::Quoted(value) => {
             writer.byte(b'"')?;
             writer.u16(value)?;

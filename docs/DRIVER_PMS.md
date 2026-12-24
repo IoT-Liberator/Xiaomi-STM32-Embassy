@@ -24,7 +24,7 @@ four profiles also require the high byte to be zero. The
 The product determines what individual words mean.
 
 The [3H receiver](../mcu/crates/purifier-sensors/src/pm.rs) and the
-[simulator application](../mcu/apps/app-purifier/src/lib.rs) timestamp
+[application of the others](../mcu/apps/app-purifier/src/lib.rs) timestamp
 accepted readings when the parser finishes a frame. Time spent waiting in
 the UART buffer precedes that timestamp. Invalid frames never refresh the
 [reading](../mcu/crates/purifier-core/src/air.rs). At five seconds without
@@ -116,7 +116,7 @@ is waiting for its transition delay.
 All boards use the generic `Reading` accessors for service 91. The
 interpretation of H44 follows the manual, beside the coarse index above.
 
-| Reading | H42 | H43 | H44 on 3H |
+| Reading | H42 | H43 | H44 |
 | --- | --- | --- | --- |
 | CF=1 PM2.5 and atmospheric PM2.5 | Both | Both equal | Both |
 | CF=1 PM1.0, PM10 and atmospheric PM10 | Present | Absent | Assumed |

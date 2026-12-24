@@ -1,11 +1,6 @@
 //! Board support and target-independent flash layout.
 #![no_std]
 #![deny(unsafe_code)]
-#[cfg(all(
-    feature = "mutant-brake-not-asserted",
-    not(all(feature = "sim", feature = "fan-brake"))
-))]
-compile_error!("mutant-brake-not-asserted is a simulation-only mutant of the fan-brake build");
 /// Air-quality LED PWM outputs.
 #[cfg(feature = "hal")]
 #[allow(unsafe_code)]
@@ -39,9 +34,6 @@ pub mod update_entry;
 /// Supervisor timer period in milliseconds.
 #[cfg(feature = "hal")]
 pub use sup_tick::SUPERVISOR_PERIOD_MS;
-#[cfg(feature = "sim")]
-#[allow(unsafe_code)]
-mod sim_log;
 
 /// Stock-compatible STM32 flash layout.
 pub mod flash_map {
@@ -272,29 +264,14 @@ pub fn take_reset_cause() -> u8 {
     }
 }
 
-/// Motor parameters: simulated ones in `sim`, the stock-derived values on hardware.
-/// `None` stops the motor for good (PARAMS_UNKNOWN); no hardware build returns it.
-#[must_use]
-pub fn motor_params() -> Option<purifier_core::MotorParamsRaw> {
-    #[cfg(feature = "sim")]
-    {
-        Some(sim_motor_params())
-    }
-    #[cfg(not(feature = "sim"))]
-    {
-        Some(hardware_motor_params())
-    }
-}
-
-/// Motor parameters of every hardware build (owner, 2026-12-04), derived from stock
+/// Motor parameters (owner, 2026-12-04), derived from stock
 /// behaviour: the fan clock is a quarter of the speed in rpm. The lowest stock
 /// speed (Sleep, 390 rpm) is the minimum and the stall threshold, so a missing tach stops the
 /// motor at every speed; the maximum is the stock EEPROM limit of 2200 rpm. Start-up grace and
 /// stall window are wide because the motor's spin-up time is unknown. A stall stops the motor,
 /// retries twice and then latches until the fan is restarted from the fault screen.
-#[cfg(any(not(feature = "sim"), test))]
 #[must_use]
-pub const fn hardware_motor_params() -> purifier_core::MotorParamsRaw {
+pub const fn motor_params() -> purifier_core::MotorParamsRaw {
     purifier_core::MotorParamsRaw {
         min_run_hz: STOCK_SLEEP_HZ,
         max_hz: 550,
@@ -304,21 +281,6 @@ pub const fn hardware_motor_params() -> purifier_core::MotorParamsRaw {
         retry_backoff_ms: 10_000,
         max_retries: 2,
         healthy_reset_ms: 30_000,
-        min_change_interval_ms: 500,
-    }
-}
-
-#[cfg(any(feature = "sim", test))]
-const fn sim_motor_params() -> purifier_core::MotorParamsRaw {
-    purifier_core::MotorParamsRaw {
-        min_run_hz: 200,
-        max_hz: 3200,
-        stall_threshold_hz: 200,
-        spinup_grace_ms: 1000,
-        stall_window_ms: 1000,
-        retry_backoff_ms: 2000,
-        max_retries: 2,
-        healthy_reset_ms: 10000,
         min_change_interval_ms: 500,
     }
 }
@@ -346,7 +308,7 @@ pub const STOCK_AUTO_HZ: [u16; purifier_core::AUTO_STEPS] = [97, 192, 325, 400, 
 /// the sleep speed. The stock PM2.5 averaging and its delay before the first step are not
 /// reproduced; there is no hysteresis.
 #[must_use]
-pub const fn stock_speed_table() -> purifier_core::SpeedTableRaw {
+pub const fn speed_table() -> purifier_core::SpeedTableRaw {
     use purifier_core::{AutoStep, SpeedTableRaw};
     let [b0, b1, b2, b3, b4] = STOCK_PM25_BANDS;
     let [h0, h1, h2, h3, h4, h5] = STOCK_AUTO_HZ;
@@ -385,59 +347,6 @@ pub const fn stock_speed_table() -> purifier_core::SpeedTableRaw {
     }
 }
 
-/// Speed table: simulation placeholders on the `sim` build, the stock table otherwise.
-#[must_use]
-pub fn speed_table() -> Option<purifier_core::SpeedTableRaw> {
-    #[cfg(feature = "sim")]
-    {
-        Some(sim_speed_table())
-    }
-    #[cfg(not(feature = "sim"))]
-    {
-        Some(stock_speed_table())
-    }
-}
-
-/// Synthetic values used in simulation.
-#[cfg(any(feature = "sim", test))]
-const fn sim_speed_table() -> purifier_core::SpeedTableRaw {
-    use purifier_core::{AutoStep, SpeedTableRaw};
-    SpeedTableRaw {
-        manual_hz: [600, 1000, 1600],
-        sleep_hz: 400,
-        favorite_hz: [
-            400, 542, 685, 828, 971, 1114, 1257, 1400, 1542, 1685, 1828, 1971, 2114, 2257, 2400,
-        ],
-        auto_steps: [
-            AutoStep {
-                pm25_at_least: 0,
-                hz: 600,
-            },
-            AutoStep {
-                pm25_at_least: 36,
-                hz: 1000,
-            },
-            AutoStep {
-                pm25_at_least: 76,
-                hz: 1600,
-            },
-            AutoStep {
-                pm25_at_least: 116,
-                hz: 2400,
-            },
-            AutoStep {
-                pm25_at_least: 156,
-                hz: 2400,
-            },
-            AutoStep {
-                pm25_at_least: 196,
-                hz: 2400,
-            },
-        ],
-        auto_hysteresis: 5,
-        auto_no_reading_hz: 1000,
-    }
-}
 /// Start-up settings before, or without, a recognised EEPROM image; also what a factory reset
 /// restores (`app-3h/src/control.rs`).
 #[must_use]
@@ -505,10 +414,6 @@ pub struct Board {
 #[cfg(feature = "hal")]
 pub fn init() -> Board {
     use embassy_stm32::gpio::{Level, Output, Speed};
-    // The log starts first so that the HAL can log its own start-up. Its divider is for the final
-    // PCLK1; the simulator ignores the baud rate.
-    #[cfg(feature = "sim")]
-    sim_log::init();
     let p = embassy_stm32::init(clocks::config());
     let tx = cortex_m::singleton!(: [u8; 1024] = [0; 1024]).unwrap();
     let rx = cortex_m::singleton!(: [u8; 1024] = [0; 1024]).unwrap();
@@ -585,12 +490,7 @@ pub fn init() -> Board {
         pm_uart,
         sup_tick: sup_tick::SupTick::new(p.TIM4),
         link_uart,
-        fan_clock: fan_clock::FanClock::new(
-            p.TIM5,
-            p.PA1,
-            #[cfg(feature = "fan-brake")]
-            p.PC2,
-        ),
+        fan_clock: fan_clock::FanClock::new(p.TIM5, p.PA1),
         door: embassy_stm32::exti::ExtiInput::new(
             p.PB4,
             p.EXTI4,
@@ -629,8 +529,8 @@ mod tests {
     }
     #[test]
     fn hardware_motor_params_validate_and_fit_the_stock_table() {
-        let motor = purifier_core::MotorParams::new(super::hardware_motor_params()).unwrap();
-        assert!(purifier_core::SpeedTable::new(super::stock_speed_table(), motor).is_some());
+        let motor = purifier_core::MotorParams::new(super::motor_params()).unwrap();
+        assert!(purifier_core::SpeedTable::new(super::speed_table(), motor).is_some());
         // The stall threshold covers the lowest stock speed.
         assert!(motor.stall_threshold_hz() <= super::STOCK_SLEEP_HZ);
         assert!(
@@ -641,13 +541,8 @@ mod tests {
     }
     #[test]
     fn stock_table_validates_and_bands_follow_the_stock_limits() {
-        let motor = purifier_core::MotorParams::new(purifier_core::MotorParamsRaw {
-            min_run_hz: 90,
-            max_hz: 600,
-            ..super::sim_motor_params()
-        })
-        .unwrap();
-        let table = purifier_core::SpeedTable::new(super::stock_speed_table(), motor).unwrap();
+        let motor = purifier_core::MotorParams::new(super::motor_params()).unwrap();
+        let table = purifier_core::SpeedTable::new(super::speed_table(), motor).unwrap();
         let settings = purifier_core::Settings {
             power: true,
             mode: purifier_core::Mode::Auto,
@@ -678,11 +573,6 @@ mod tests {
             assert_eq!(fresh.demand_hz(pm), hz, "pm {pm:?}");
         }
         assert_eq!(ctl.demand_hz(Some(251)), 537);
-    }
-    #[test]
-    fn sim_speed_table_matches_sim_motor_params() {
-        let motor = purifier_core::MotorParams::new(super::sim_motor_params()).unwrap();
-        assert!(purifier_core::SpeedTable::new(super::sim_speed_table(), motor).is_some());
     }
     fn region(name: &str) -> (u32, &'static str) {
         let line = include_str!("../memory.x")

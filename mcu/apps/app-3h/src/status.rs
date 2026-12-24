@@ -25,11 +25,6 @@ pub use purifier_runtime::Supervisor as Taken;
 
 /// Supervisor side: publish the levels of the step just taken.
 pub fn publish(levels: SupervisorLevels) {
-    if cfg!(feature = "mutant-door-pulse-dropped") {
-        // Simulation mutant: the levels alone, read by the link task whenever it next runs.
-        WORD.store(status_word::levels_only(levels), Ordering::Relaxed);
-        return;
-    }
     let mut previous = WORD.load(Ordering::Relaxed);
     // The link task clears the flags concurrently, so the update is a compare-and-swap loop.
     while let Err(actual) = WORD.compare_exchange_weak(

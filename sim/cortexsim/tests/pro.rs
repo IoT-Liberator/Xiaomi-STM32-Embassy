@@ -1,8 +1,8 @@
 //! The 4 Pro beyond `products.rs`: failed starts, faults, the watchdog and the
-//! hand-over to the original loader. `cargo xtask sim --board vb4` names two
-//! images: SIM_PRODUCT_ELF, and SIM_PRODUCT_LOADER_ELF built with the
-//! `stock-loader` feature. The loader itself is not here: its content is not
-//! known, and a reset starts the application again.
+//! hand-over to the original loader. The loader itself is not here: its content
+//! is not known, and a reset starts the application again.
+
+mod image;
 
 use cortexsim_core::cpu::Memory;
 use cortexsim_core::mcu::Stop;
@@ -17,22 +17,13 @@ const PAGE: u32 = 0x0800_7800;
 
 struct Sim(ProductBoard);
 
-fn start(var: &str, f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
-    if std::env::var("SIM_PRODUCT").as_deref() != Ok("vb4") {
-        eprintln!("skipped: SIM_PRODUCT is not vb4");
-        return None;
-    }
-    let path = std::env::var(var).unwrap_or_else(|_| panic!("{var} is not set"));
-    let elf = std::fs::read(&path).unwrap_or_else(|e| panic!("{var}={path}: {e}"));
+fn start(f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
     let mut o = ProductOptions { pms_control: true, filter_tag: true, after_reset: AfterReset::Boot, ..Default::default() };
     f(&mut o);
-    Some(Sim(ProductBoard::new(&VB4, &elf, o).expect("board")))
+    image::board(&VB4, o).map(Sim)
 }
 fn plain() -> Option<Sim> {
-    start("SIM_PRODUCT_ELF", |_| {})
-}
-fn with_loader() -> Option<Sim> {
-    start("SIM_PRODUCT_LOADER_ELF", |_| {})
+    start(|_| {})
 }
 
 fn count(n: u8) -> u32 {
@@ -208,7 +199,7 @@ fn vb4_watchdog_ends_a_hang() {
 /// No EEPROM and no reader answer, so every transfer of the start fails.
 #[test]
 fn vb4_starts_with_a_dead_bus() {
-    let Some(mut s) = start("SIM_PRODUCT_ELF", |o| o.reader = false) else { return };
+    let Some(mut s) = start(|o| o.reader = false) else { return };
     s.0.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut().for_each(Vec::clear);
     s.run(12_000);
     assert!(s.resets().is_empty(), "{:?}", s.resets());
@@ -216,26 +207,8 @@ fn vb4_starts_with_a_dead_bus() {
 }
 
 #[test]
-fn vb4_without_the_loader_stops_after_three_failed_starts() {
-    let Some(mut s) = plain() else { return };
-    for n in 1..=3 {
-        s.run(1500);
-        assert_eq!(s.record(), count(n));
-        // Each start speaks to the host.
-        assert!(s.0.host.lines_since("model", 0).len() >= usize::from(n));
-        s.fault();
-        s.run(10);
-    }
-    let lines = s.0.host.lines.len();
-    s.run(20_000);
-    assert_eq!(s.resets().len(), 3);
-    assert_eq!(s.0.host.lines.len(), lines, "the stopped unit speaks");
-    assert_eq!(s.word(PAGE), 0xFFFF_FFFF, "flash untouched");
-}
-
-#[test]
 fn vb4_hands_over_to_the_loader_on_request() {
-    let Some(mut s) = with_loader() else { return };
+    let Some(mut s) = plain() else { return };
     let page: Vec<u32> = (0..0x200).map(|i| 0xA500_0000 | i).collect();
     for (i, w) in page.iter().enumerate() {
         s.0.mcu.load(&w.to_le_bytes(), PAGE + 4 * i as u32);
@@ -260,7 +233,7 @@ fn vb4_hands_over_to_the_loader_on_request() {
 
 #[test]
 fn vb4_hands_over_to_the_loader_after_three_failed_starts() {
-    let Some(mut s) = with_loader() else { return };
+    let Some(mut s) = plain() else { return };
     for _ in 0..3 {
         s.run(1500);
         s.fault();
@@ -275,7 +248,7 @@ fn vb4_hands_over_to_the_loader_after_three_failed_starts() {
 /// What the loader does with RAM is unknown: the count must not depend on it.
 #[test]
 fn vb4_counts_failed_starts_behind_a_loader_that_uses_all_ram() {
-    let Some(mut s) = with_loader() else { return };
+    let Some(mut s) = plain() else { return };
     s.busy_loader();
     for _ in 0..3 {
         s.run(1500);
@@ -335,8 +308,8 @@ fn vb4_keeps_the_wifi_module_on_through_its_start() {
 }
 
 #[test]
-fn vb4_with_the_loader_needs_a_host_to_be_healthy() {
-    let Some(mut s) = start("SIM_PRODUCT_LOADER_ELF", |o| o.host_step_ms = 0) else { return };
+fn vb4_needs_a_host_to_be_healthy() {
+    let Some(mut s) = start(|o| o.host_step_ms = 0) else { return };
     s.run(59_000);
     assert_eq!(s.record(), count(1));
     assert!(s.resets().is_empty());

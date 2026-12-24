@@ -1,0 +1,43 @@
+# Functions of the five models
+
+What the firmware of each model does. The [simulation](../sim/cortexsim/tests/functions.rs)
+reads this table and tries every row on the packed file of every model. A
+function marked **yes** must work there. A letter names the reason below why a
+model does without one.
+
+| Function | 3H | Elite | 4 | 4 Pro | Smartmi |
+|---|---|---|---|---|---|
+| Settings: power, mode, favorite, lock, sound, brightness | yes | yes | yes | yes | yes |
+| PM2.5, temperature, humidity | yes | yes | yes | yes | yes |
+| Motor speed | yes | yes | yes | yes | yes |
+| Filter life and hours | yes | F | yes | yes | F |
+| Model line on request, in every state | yes | yes | yes | yes | yes |
+| `91:2` capabilities | yes | yes | yes | yes | yes |
+| `91:3` sensor fault, raised and cleared | yes | yes | yes | yes | yes |
+| `91:3` storage fault | yes | yes | yes | yes | yes |
+| `91:4` running program | yes | yes | yes | yes | yes |
+| `91:5` version and build | yes | yes | yes | yes | yes |
+| `91:6` controller ID | yes | yes | yes | yes | yes |
+| `91:7` cause of the last start | yes | yes | yes | yes | yes |
+| `91:7` where the last run stopped | R | R | R | yes | R |
+| `91:10`, `91:11` PM1.0 and PM10 | yes | yes | yes | yes | yes |
+| `91:12` fan of the particle sensor | yes | S | yes | yes | S |
+| `91:13` serial number of the particle sensor | yes | S | yes | yes | S |
+| `91:14` kind of particle sensor | yes | yes | yes | yes | yes |
+| `91:20` pairing code on the display | yes | yes | yes | yes | yes |
+| `91:20` time left of a pairing window | yes | yes | yes | yes | yes |
+| `91:21` identify on the display | yes | yes | yes | yes | yes |
+| `91:21` identify with a sound | yes | B | B | yes | B |
+| `91:30` curve state | yes | C | C | C | C |
+| `91:31` curve with its gamma | C | C | C | C | C |
+| `91:33` settings on a condition | yes | yes | yes | yes | yes |
+| Hand-over to the loader for an update | yes | L | L | yes | L |
+| Start again after a hang | R | R | R | yes | R |
+
+- **B** The buzzer of this model is not driven yet.
+- **C** The curve is not used on this model yet.
+- **F** The filter use is not read from the tag of this model yet.
+- **L** What the original loader of this model expects is not established. It has
+  no image for a unit.
+- **R** No watchdog runs yet, and nothing keeps a note over the reset.
+- **S** The sensor of this model sends neither. It takes H44 frames only.

@@ -63,7 +63,6 @@ pub fn unique_id() -> [u8; 12] {
 pub fn enter() -> ! {
     cortex_m::interrupt::disable();
     crate::fan_clock::emergency_stop();
-    #[cfg(not(feature = "mutant-update-skips-flag"))]
     let written = {
         use embassy_stm32::pac::{FLASH, flash::vals::Psize};
         // Bounded wait: several seconds at the core clock (a few cycles per pass), well above
@@ -115,8 +114,6 @@ pub fn enter() -> ! {
         }
         ok
     };
-    #[cfg(feature = "mutant-update-skips-flag")]
-    let written = false;
     // A requested hand-over is not a failed start; give the next image its full attempts
     // (BOOT_ATTEMPT.md). If the flag did not take, the restart stays a counted attempt, so
     // repeated failures still reach the loader window.

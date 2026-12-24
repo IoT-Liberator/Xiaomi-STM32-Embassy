@@ -17,17 +17,8 @@ mod startup;
 mod status;
 mod th;
 mod touch;
-#[cfg(any(
-    all(feature = "rtt", feature = "sim"),
-    not(any(feature = "rtt", feature = "sim"))
-))]
-compile_error!("select exactly one of `rtt` and `sim`");
-// `test_variant` is set by `build.rs` for every `mutant-*` and `sim-*` feature.
-#[cfg(all(not(feature = "sim"), test_variant))]
-compile_error!("simulation variants and mutants require sim");
 use core::num::NonZeroU16;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
-#[cfg(feature = "rtt")]
 use defmt_rtt as _;
 use embassy_executor::Spawner;
 use embassy_stm32::{
@@ -52,11 +43,7 @@ pub(crate) static MOTOR_RPM: AtomicU32 = AtomicU32::new(0);
 static MOTOR_EXECUTOR: embassy_executor::InterruptExecutor =
     embassy_executor::InterruptExecutor::new();
 /// Level of the supervisor deadline interrupt: above the critical-section mask.
-const DEADLINE_PRIORITY: interrupt::Priority = if cfg!(feature = "mutant-deadline-maskable") {
-    board_3h::critical::MASKED_FROM
-} else {
-    board_3h::critical::UNMASKED
-};
+const DEADLINE_PRIORITY: interrupt::Priority = board_3h::critical::UNMASKED;
 
 // Supervisor tick and deadline. This handler runs above the critical-section mask
 // (`board_3h::critical`), so it must not use anything a critical section protects: the tick
@@ -65,14 +52,9 @@ const DEADLINE_PRIORITY: interrupt::Priority = if cfg!(feature = "mutant-deadlin
 unsafe fn TIM4() {
     match board_3h::sup_tick::take_event() {
         board_3h::sup_tick::TickEvent::Tick => {
-            #[cfg(feature = "mutant-deadline-fed-by-tick")]
-            board_3h::sup_tick::feed_from_tick();
             cortex_m::peripheral::NVIC::pend(interrupt::SDIO);
         }
         board_3h::sup_tick::TickEvent::DeadlineMissed => {
-            #[cfg(feature = "mutant-deadline-irq-ignored")]
-            board_3h::sup_tick::ignore_deadline_irq();
-            #[cfg(not(feature = "mutant-deadline-irq-ignored"))]
             if board_3h::debug_halt::debugger_attached() {
                 // A probe halted the core (debug_halt.rs); not a stalled supervisor.
                 board_3h::sup_tick::recover_debug_halt();
@@ -101,7 +83,6 @@ fn feed_deadline(tick: &mut board_3h::sup_tick::SupTick) {
         // A probe halted the core (debug_halt.rs); not a stalled supervisor.
         board_3h::sup_tick::recover_debug_halt();
     } else if fed.is_err() {
-        #[cfg(not(feature = "mutant-deadline-irq-ignored"))]
         fault::supervisor_deadline_missed();
     } else {
         healthy::note_supervisor_pass();
@@ -117,11 +98,7 @@ async fn tach_task(mut tach: ExtiInput<'static, Async>) {
 }
 
 fn motor_params() -> Option<MotorParams> {
-    if cfg!(feature = "sim-params-unknown") {
-        None
-    } else {
-        board_3h::motor_params().and_then(|p| MotorParams::new(p).ok())
-    }
+    MotorParams::new(board_3h::motor_params()).ok()
 }
 
 // Sample each EXTI edge arriving while the wait is armed and each dedicated TIM4 tick.
@@ -149,27 +126,11 @@ struct MotorPort {
 impl MotorIo<NonZeroU16> for MotorPort {
     async fn wait(&mut self) -> Instant {
         embassy_futures::select::select(self.door.wait_for_any_edge(), SUP_TICK.wait()).await;
-        #[cfg(feature = "sim-fault-inject")]
-        if fault::SUPERVISOR_PANIC.swap(false, Ordering::Relaxed) {
-            panic!("injected supervisor panic");
-        }
-        #[cfg(feature = "sim-fault-inject")]
-        if fault::SUPERVISOR_STALL.swap(false, Ordering::Relaxed) {
-            loop {
-                core::hint::spin_loop();
-            }
-        }
-
         Instant::from_millis(embassy_time::Instant::now().as_millis())
     }
 
     fn door(&mut self, now: Instant) -> Door {
-        let observed = self.filter.sample(now, self.door.is_high());
-        if cfg!(feature = "mutant-door-ignored") {
-            Door::Closed
-        } else {
-            observed
-        }
+        self.filter.sample(now, self.door.is_high())
     }
 
     fn pulses(&mut self) -> u32 {
@@ -181,13 +142,7 @@ impl MotorIo<NonZeroU16> for MotorPort {
     }
 
     fn stall_pulses(&self, count: u32) -> u32 {
-        if cfg!(feature = "mutant-tach-dropped") {
-            0
-        } else if cfg!(feature = "mutant-stall-ignored") {
-            1
-        } else {
-            count
-        }
+        count
     }
 
     fn requested(&self) -> Option<NonZeroU16> {
@@ -289,14 +244,11 @@ async fn main(spawner: Spawner) {
     // are still masked (see `startup`). They stay masked until the end of this function.
     unsafe { board_3h::handoff::select_runtime_vectors() };
     // A probe attach must not trip the supervisor deadline (bench, 2026-12-04).
-    #[cfg(not(feature = "sim"))]
     board_3h::debug_halt::freeze_supervisor_timers_on_halt();
     RESET_CAUSE.store(board_3h::take_reset_cause(), Ordering::Relaxed);
     let board = board_3h::init();
     let nv_image = cortex_m::singleton!(: [u8; eeprom_3h::SIZE] = [0xFF; eeprom_3h::SIZE])
         .expect("EEPROM image buffer taken once");
-    #[cfg(feature = "sim-fault-inject")]
-    spawner.spawn(fault::fault_inject_task().expect("spawn fault injection task"));
     defmt::info!(
         "app-3h hello: v{} miio ext {}",
         env!("CARGO_PKG_VERSION"),

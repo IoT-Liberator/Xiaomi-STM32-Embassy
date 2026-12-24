@@ -1,7 +1,7 @@
 //! Only the fan command line is driven. Auxiliary rails, brakes and high-voltage
-//! functions are intentionally left alone for these emulator targets.
+//! functions are intentionally left alone.
 use embassy_stm32::{pac, peripherals, timer::simple_pwm::SimplePwm};
-use purifier_core::fan::{Divider, FanDrive, FanHw, Level, RpmTimer, StopPolicy};
+use purifier_core::fan::{Divider, FanDrive, FanHw, RpmTimer};
 
 #[cfg(feature = "mb5")]
 use {pac::TIM2 as TIMER, peripherals::TIM2 as Timer, purifier_profiles::motor::MB5 as MOTOR};
@@ -24,7 +24,7 @@ pub(super) fn new(pwm: SimplePwm<'static, Timer>) -> Motor {
     TIMER
         .ccer()
         .modify(|w| w.set_ccp(CHANNEL, MOTOR.active_low));
-    FanDrive::new(Fan { _pwm: pwm }, StopPolicy::ClockOnly, MOTOR.codec)
+    FanDrive::new(Fan { _pwm: pwm }, MOTOR.codec)
 }
 
 impl FanHw for Fan {
@@ -42,8 +42,6 @@ impl FanHw for Fan {
         TIMER.ccer().modify(|w| w.set_cce(CHANNEL, true));
         TIMER.cr1().modify(|w| w.set_cen(true));
     }
-
-    fn brake_drive(&mut self, _: Level) {}
 }
 
 /// Stop the fan command without waiting for locks, timers or interrupts.

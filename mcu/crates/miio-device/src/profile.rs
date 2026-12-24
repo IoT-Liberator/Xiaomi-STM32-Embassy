@@ -39,12 +39,10 @@ pub enum Field {
     MotorRpm,
     TargetRpm,
     Door,
-    #[cfg(feature = "product-io")]
     Product(Extra),
 }
 
 /// Additional values kept out of the v17 wire cache.
-#[cfg(feature = "product-io")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extra {
     /// Coarse particle index, no mass unit.
@@ -92,7 +90,6 @@ pub enum Extra {
 }
 
 /// What the filter's tag says about itself.
-#[cfg(feature = "product-io")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tag {
     /// Seven-byte UID.
@@ -101,7 +98,6 @@ pub struct Tag {
     pub pages: Option<[u8; 16]>,
 }
 
-#[cfg(feature = "product-io")]
 impl Tag {
     fn page(self, index: u8) -> Option<[u8; 4]> {
         let (pages, _) = self.pages.as_ref()?.as_chunks();
@@ -111,7 +107,6 @@ impl Tag {
 
 /// Only the application owns device I/O. Auxiliary requests are simulation
 /// state and never touch electrical outputs.
-#[cfg(feature = "product-io")]
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct ProductData {
@@ -156,17 +151,13 @@ pub struct ProductData {
 }
 
 /// 4 Pro: areas of the filters, and of the one with product number 50.
-#[cfg(feature = "product-io")]
 const AREAS: &str = "10~17,13~22,18~31,20~34,23~39,26~44,28~47,29~50,31~53,32~55,33~57,35~60";
-#[cfg(feature = "product-io")]
 const AREAS_50: &str = "7~13,9~16,14~25,15~26,17~30,20~34,21~36,22~38,24~41,25~43,26~45,28~48";
 
 /// Favorite level of a speed that is not in the list of twelve.
-#[cfg(feature = "product-io")]
 const NO_LEVEL: u16 = 12;
 
 /// Four decimal places. A byte that is no ASCII digit counts as 0.
-#[cfg(feature = "product-io")]
 fn decimal(page: [u8; 4]) -> u16 {
     page.iter()
         .map(|byte| match byte {
@@ -176,7 +167,6 @@ fn decimal(page: [u8; 4]) -> u16 {
         .fold(0, |sum, digit| sum.saturating_mul(10).saturating_add(digit))
 }
 
-#[cfg(feature = "product-io")]
 impl ProductData {
     /// Apply a typed write from the selected profile.
     pub fn write(&mut self, field: Extra, value: super::Scalar) -> i32 {
@@ -288,7 +278,6 @@ pub struct Profile {
     /// Door open event where supported.
     pub door: Option<Address>,
     /// Top-grille opening event on boards with a confirmed separate input.
-    #[cfg(feature = "product-io")]
     pub grille: Option<Address>,
     /// Filter exhausted event.
     pub spent: Address,
@@ -328,7 +317,6 @@ impl Profile {
     pub(super) fn read(&self, id: Address, v: &View) -> Result<Spell, i32> {
         let field = self.field(id).ok_or(code::NOT_FOUND)?;
         let value = self.value(field, v);
-        #[cfg(feature = "product-io")]
         let value = value.or_else(|| match field {
             Field::Product(extra) => ProductData::blank(extra),
             _ => None,
@@ -373,7 +361,6 @@ impl Profile {
                 .map(Spell::Num),
             TargetRpm => v.motor_set_rpm.filter(|&rpm| rpm <= 2000).map(Spell::Num),
             Door => Some(Spell::Bool(v.door_open)),
-            #[cfg(feature = "product-io")]
             Field::Product(extra) => v.product.value(extra, v),
         }
     }
@@ -390,7 +377,6 @@ pub static MB3: Profile = Profile {
     pm_limit: 600,
     hours_limit: 10000,
     door: Some((9, 2)),
-    #[cfg(feature = "product-io")]
     grille: None,
     spent: (9, 1),
     locked: (8, 1),

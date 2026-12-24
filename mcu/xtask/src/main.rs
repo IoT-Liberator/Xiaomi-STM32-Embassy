@@ -8,9 +8,8 @@ mod product;
 mod sim;
 mod size;
 mod startup;
-mod variants;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use board_3h::flash_map::{self, Region};
 use clap::{Parser, Subcommand};
 use std::{env, fs};
@@ -35,35 +34,29 @@ struct Args {
 enum Task {
     /// Check HAL peripheral and timer types without linking or running firmware.
     CheckBoard,
-    /// Build firmware ELFs.
-    Build {
-        /// Build optimized firmware.
-        #[arg(long)]
-        release: bool,
-        /// Build only the simulation app in a separate target directory.
-        #[arg(long)]
-        sim: bool,
-    },
-    /// Check release ELF flash usage.
+    /// Build the firmware of the board. There is one build: the release image.
+    Build,
+    /// Check flash usage.
     Size {
         /// Override the application budget in KiB.
         #[arg(long)]
         budget_kib: Option<u32>,
     },
-    /// Pack the 3H slot or a model-specific emulator transfer.
+    /// Build the board's file: the one that is simulated and, for a board that
+    /// was tried on a unit, released.
     Pack {
-        /// Use an existing ELF instead of building.
-        #[arg(long)]
-        elf: Option<std::path::PathBuf>,
-        /// Output slot or simulated transfer path.
+        /// Output path.
         #[arg(long)]
         out: Option<std::path::PathBuf>,
-        /// With --board vb4: for a real unit. The image must be able to hand
-        /// over to the original loader, or nothing could replace it later.
-        #[arg(long)]
-        unit: bool,
     },
-    /// Validate a local transfer or 3H slot image without installing it.
+    /// Copy a file for a release, if docs/UNITS.md says that it ran on a unit.
+    Release {
+        file: std::path::PathBuf,
+        /// Directory for the copy.
+        #[arg(long)]
+        out: std::path::PathBuf,
+    },
+    /// Validate a file without installing it.
     Verify { image: std::path::PathBuf },
     /// Check release fault handlers.
     Faults,
@@ -77,21 +70,21 @@ enum Task {
     Lint,
     /// Run host tests.
     Test,
-    /// Run the simulation scenarios on CortexSim.
+    /// Run the scenarios of the board on CortexSim, on the packed file.
     Sim {
-        /// Boot a received family transfer that matches the selected application.
+        /// A received copy, which must be the same as the packed file.
         #[arg(long)]
         transfer: Option<std::path::PathBuf>,
         /// Extra arguments passed to `cargo test` after `--`.
         #[arg(last = true)]
         args: Vec<String>,
     },
-    /// Check that simulation tests reject the registered mutants.
+    /// Check that the scenarios reject every defect of sim/cortexsim/mutants.
     SimMutants {
-        /// Run only the comma-separated mutant names.
+        /// Run only these, comma-separated.
         #[arg(long)]
         only: Option<String>,
-        /// Run a contiguous group of registered mutants, e.g. 1/4 through 4/4.
+        /// Run one of several equal parts, e.g. 1/4 through 4/4.
         #[arg(long, conflicts_with = "only")]
         shard: Option<String>,
     },
@@ -103,78 +96,30 @@ fn main() -> Result<()> {
         offline: args.offline || env::var("XTASK_OFFLINE").is_ok_and(|v| v == "1"),
         locked: args.locked || env::var("XTASK_LOCKED").is_ok_and(|v| v == "1"),
     };
-    if matches!(args.command, Task::CheckBoard) {
-        return args.board.check(opts);
-    }
-    if let Some(t) = args.board.product() {
-        return product::run(t, args.command, opts);
-    }
-    let fw = args.board.firmware()?;
+    let board = args.board;
     match args.command {
-        Task::CheckBoard => unreachable!(),
-        Task::Build { release, sim } => {
-            let (app, boot) = cargo::build(fw, release, sim, opts)?;
-            println!("{}", app.display());
-            if let Some(boot) = boot {
-                println!("{}", boot.display());
+        Task::CheckBoard => board.check(opts)?,
+        Task::Build | Task::Size { .. } | Task::Faults => {
+            let elfs = cargo::build(board, opts)?;
+            match board.product() {
+                Some(t) => product::run(t, &elfs[0], &args.command)?,
+                None => slot(&elfs, &args.command)?,
+            }
+            for elf in elfs {
+                println!("{}", elf.display());
             }
         }
-        Task::Size { budget_kib } => {
-            let (app, boot) = cargo::build(fw, true, false, opts)?;
-            let region = Region {
-                start: flash_map::APP_BASE,
-                len: flash_map::PRIMARY_SLOT.end() - flash_map::APP_BASE,
-            };
-            let budget = u64::from(budget_kib.unwrap_or(flash_map::APP_SIZE_BUDGET / 1024)) * 1024;
-            for (path, limit) in [
-                (app, Some(budget)),
-                (boot.context("missing boot ELF")?, None),
-            ] {
-                let usage = size::flash_usage(
-                    &fs::read(&path).with_context(|| format!("read {}", path.display()))?,
-                )?;
-                let report = size::check(usage, limit, &region)?;
-                println!(
-                    "{}\nsection                  address      bytes",
-                    path.display()
-                );
-                for section in report.sections {
-                    println!(
-                        "{:<24} {:#010x} {:>8}",
-                        section.name, section.address, section.size
-                    );
-                }
-                println!("{:<24}          {:>8}", "total", report.total);
+        Task::Pack { out } => {
+            pack::build(board, out, opts)?;
+        }
+        Task::Release { file, out } => pack::release(board, &file, &out)?,
+        Task::Verify { image } => match board.product() {
+            Some(t) => product::verify(t, &image)?,
+            None => {
+                let header = slot_image::verify(&fs::read(image)?, &flash_map::SLOT_LAYOUT)?;
+                println!("mb3 length={} CRC={:#010x}", header.len, header.crc);
             }
-        }
-        Task::Pack { elf, out, unit } => {
-            ensure!(!unit, "--unit is for --board vb4");
-            let app = match elf {
-                Some(path) => path,
-                None => cargo::build(fw, true, false, opts)?.0,
-            };
-            let out = match out {
-                Some(path) => path,
-                None => cargo::root()?
-                    .join("target/pack")
-                    .join(format!("{}.slot.bin", fw.app)),
-            };
-            pack::run(&app, &out)?;
-        }
-        Task::Verify { image } => {
-            let header = slot_image::verify(&fs::read(image)?, &flash_map::SLOT_LAYOUT)?;
-            println!("mb3 length={} CRC={:#010x}", header.len, header.crc);
-        }
-        Task::Faults => {
-            let (app, _) = cargo::build(fw, true, false, opts)?;
-            let brake = sim::build_variant(opts, "sim,fan-brake", "target/sim-fan-brake")?;
-            for elf in [app, brake] {
-                let bytes = fs::read(&elf).with_context(|| format!("read {}", elf.display()))?;
-                faults::check(&bytes)?;
-                startup::check(&bytes)?;
-                println!("fault vectors checked: {}", elf.display());
-            }
-        }
+        },
         Task::Fmt { check } => {
             let mut a = vec!["fmt", "--all"];
             if check {
@@ -183,16 +128,17 @@ fn main() -> Result<()> {
             cargo::run(&a, opts)?;
         }
         Task::Lint => {
+            // Host code once, then what runs on the controllers.
             cargo::run(
                 &[
                     "clippy",
                     "--workspace",
                     "--exclude",
-                    fw.app,
+                    board::MB3.app,
                     "--exclude",
-                    fw.boot,
+                    board::MB3.boot,
                     "--exclude",
-                    fw.board,
+                    board::MB3.board,
                     "--all-targets",
                     "--",
                     "-D",
@@ -200,62 +146,9 @@ fn main() -> Result<()> {
                 ],
                 opts,
             )?;
-            cargo::run(
-                &[
-                    "clippy",
-                    "-p",
-                    fw.board,
-                    "--target",
-                    cargo::TARGET,
-                    "--features",
-                    "sim",
-                    "--target-dir",
-                    "target/sim",
-                    "--",
-                    "-D",
-                    "warnings",
-                ],
-                opts,
-            )?;
-            for package in [fw.board, fw.app, fw.boot] {
-                let mut a = vec!["clippy", "-p", package, "--target", cargo::TARGET];
-                if package == fw.board {
-                    a.extend(["--features", "hal"]);
-                }
-                a.extend(["--", "-D", "warnings"]);
-                cargo::run(&a, opts)?;
+            for board in board::Board::ALL {
+                board.lint(opts)?;
             }
-            for features in [
-                "sim",
-                "sim,sim-params-unknown",
-                "sim,fan-brake",
-                "sim,fan-brake,mutant-brake-not-asserted",
-                "rtt,fan-brake",
-                "sim,mutant-deadline-ungated",
-                "sim,mutant-deadline-fed-by-tick",
-                "sim,mutant-deadline-irq-ignored",
-                "sim,mutant-door-ignored",
-                "sim,mutant-stall-ignored",
-                "sim,mutant-tach-dropped",
-            ] {
-                cargo::run(
-                    &[
-                        "clippy",
-                        "-p",
-                        fw.app,
-                        "--target",
-                        cargo::TARGET,
-                        "--no-default-features",
-                        "--features",
-                        features,
-                        "--",
-                        "-D",
-                        "warnings",
-                    ],
-                    opts,
-                )?;
-            }
-            variants::check(opts)?;
         }
         Task::Test => {
             cargo::run(
@@ -267,8 +160,6 @@ fn main() -> Result<()> {
                     "product-inputs",
                     "-p",
                     "purifier-ports",
-                    "--features",
-                    "panel-service/products",
                     "-p",
                     "eeprom-3h",
                     "-p",
@@ -314,20 +205,50 @@ fn main() -> Result<()> {
                     "-p",
                     "xtask",
                     "-p",
-                    fw.board,
-                    "--no-default-features",
+                    board::MB3.board,
                 ],
                 opts,
             )?;
-            cargo::run(&["test", "-p", fw.board, "--features", "fan-brake"], opts)?;
         }
-        Task::Sim { transfer, args } => {
-            anyhow::ensure!(transfer.is_none(), "--transfer requires a family board");
-            sim::run(opts, &args)?;
+        Task::Sim { transfer, args } => sim::run(board, transfer.as_deref(), &args, opts)?,
+        Task::SimMutants { only, shard } => mutants::run(only.as_deref(), shard.as_deref(), opts)?,
+    }
+    Ok(())
+}
+
+/// Size and fault handlers of the 3H images.
+fn slot(elfs: &[std::path::PathBuf], command: &Task) -> Result<()> {
+    let [app, boot] = elfs else {
+        anyhow::bail!("expected the application and the boot stage");
+    };
+    let read = |path: &std::path::PathBuf| {
+        fs::read(path).with_context(|| format!("read {}", path.display()))
+    };
+    match command {
+        Task::Size { budget_kib } => {
+            let region = Region {
+                start: flash_map::APP_BASE,
+                len: flash_map::PRIMARY_SLOT.end() - flash_map::APP_BASE,
+            };
+            let budget = u64::from(budget_kib.unwrap_or(flash_map::APP_SIZE_BUDGET / 1024)) * 1024;
+            for (path, limit) in [(app, Some(budget)), (boot, None)] {
+                let report = size::check(size::flash_usage(&read(path)?)?, limit, &region)?;
+                println!("section                  address      bytes");
+                for section in report.sections {
+                    println!(
+                        "{:<24} {:#010x} {:>8}",
+                        section.name, section.address, section.size
+                    );
+                }
+                println!("{:<24}          {:>8}", "total", report.total);
+            }
         }
-        Task::SimMutants { only, shard } => {
-            sim::mutants(opts, &mutants::cases(only.as_deref(), shard.as_deref())?)?;
+        Task::Faults => {
+            let bytes = read(app)?;
+            faults::check(&bytes)?;
+            startup::check(&bytes)?;
         }
+        _ => {}
     }
     Ok(())
 }

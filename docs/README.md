@@ -25,6 +25,7 @@ board or the response of its motor.
 
 | Task | Reference |
 | --- | --- |
+| See what each model can do, and which image ran on a unit | [Functions](FUNCTIONS.md) · [Runs on real units](UNITS.md) |
 | Select the application and inspect outputs | [Build targets](BUILD_TARGETS.md) · [Workspace commands](../mcu/README.md) · [Dependencies](DEPENDENCIES.md) |
 | Pack or check a transfer | [Image formats and vector addresses](IMAGE_FORMAT.md) |
 | Run a test or interpret a failure | [Local validation](LOCAL_VALIDATION.md) · [Simulation scenarios](../sim/cortexsim/README.md) · [Simulation limits](SIMULATION.md) · [CI coverage](CI.md) |

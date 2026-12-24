@@ -21,16 +21,10 @@ pub async fn i2c1_task(
     );
     let mut nv_bus = Shared(&bus);
     let rfid = crate::rfid::poll(Shared(&bus), rfid_reset);
-    if cfg!(feature = "mutant-nv-blocks-th") {
-        // Simulation mutant: the sensor waits for the whole read-out.
-        crate::nv::load(&mut nv_bus, image).await;
-        embassy_futures::join::join(crate::th::poll(&bus), rfid).await;
-    } else {
-        embassy_futures::join::join3(
-            crate::nv::run(&mut nv_bus, image),
-            crate::th::poll(&bus),
-            rfid,
-        )
-        .await;
-    }
+    embassy_futures::join::join3(
+        crate::nv::run(&mut nv_bus, image),
+        crate::th::poll(&bus),
+        rfid,
+    )
+    .await;
 }

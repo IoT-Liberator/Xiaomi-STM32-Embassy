@@ -9,7 +9,7 @@ mod interrupts;
 mod io;
 #[cfg(any(feature = "mb5", feature = "vb4"))]
 mod light;
-#[cfg(feature = "stock-loader")]
+#[cfg(feature = "vb4")]
 pub mod loader;
 #[cfg(feature = "vb4")]
 pub mod start;
@@ -192,7 +192,7 @@ impl Ports {
         EVENTS.pulses()
     }
 
-    /// Latched expiry of the independent Pro deadline. Other emulator
+    /// Latched expiry of the independent Pro deadline. Other
     /// bindings do not claim independent deadline supervision.
     pub fn deadline_missed(&self) -> bool {
         #[cfg(feature = "vb4")]
@@ -292,7 +292,7 @@ pub fn program(target: slot_image::product::Target) -> (u32, u32) {
 
 /// Claim pins, set clocks and start with the fan command disabled.
 /// Call once, before scheduling any timer or using a bus.
-// Retain the initialization boundary in optimized simulator builds.
+// Retain the initialization boundary in optimized builds.
 #[inline(never)]
 pub fn init() -> Ports {
     let p = clocks::take();
@@ -474,7 +474,7 @@ pub fn init() -> Ports {
     let oled = Oled {
         cs: Output::new(p.PB12, Level::High, Speed::Low),
         dc: Output::new(dc, Level::Low, Speed::Low),
-        #[cfg(feature = "za1-dma")]
+        #[cfg(feature = "za1")]
         spi: Spi::new_txonly(
             p.SPI2,
             p.PB13,
@@ -483,7 +483,7 @@ pub fn init() -> Ports {
             interrupts::DisplayIrq,
             spi_config(),
         ),
-        #[cfg(not(feature = "za1-dma"))]
+        #[cfg(not(feature = "za1"))]
         spi: Spi::new_blocking_txonly(p.SPI2, p.PB13, p.PB15, spi_config()),
     };
 

@@ -29,7 +29,6 @@ proptest! {
         prop_assert_eq!(i32::from(r.temp_decic), i32::from(t) * 1750 / 65535 - 450);
         prop_assert_eq!(u32::from(r.rh_permille), u32::from(rh) * 1000 / 65535);
     }
-    #[cfg(not(feature = "mutant-crc-ignored"))]
     #[test]
     fn single_bit_is_rejected(t in 0u16..65535, rh in 0u16..65535, bit in 0usize..48) {
         let mut f = encode(t, rh);
@@ -106,7 +105,6 @@ fn sequencing_and_recovery() {
             (ADDRESS, vec![0; 6])
         ]
     );
-    #[cfg(not(feature = "mutant-no-restart"))]
     {
         bus.frame = encode(65535, 0);
         for _ in 0..2 {

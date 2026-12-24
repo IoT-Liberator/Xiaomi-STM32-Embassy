@@ -4,14 +4,15 @@ Rust and Embassy firmware for five air purifier controllers. The MCU reads
 sensors, controls the fan, drives the OLED and handles local input. A separate
 Wi-Fi processor communicates with the MCU over MIIO UART.
 
-**The 3H has a firmware build and a simulator. Elite, 4, 4 Pro and Smartmi
-are emulator targets only.** Each board has its own pin assignments, clocks
-and image layout. Select one model per build.
+Each model has one image. The simulator runs the same file that goes onto a
+unit. A release carries only files that [ran on a real unit](docs/UNITS.md):
 
-The [0.9.1 downloads](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/releases/tag/v0.9.1)
-include `app-3h.signed.slot.bin` for the 3H and a separate archive for the simulator.
-Check the files against `SHA256SUMS`. See [image formats](docs/IMAGE_FORMAT.md)
-for the difference between a 3H slot and a simulator transfer.
+- **3H** has run on a real unit with earlier firmware.
+- **4 Pro** has run on a real unit with 0.9.3.
+- **Elite**, **4** and **Smartmi** have run in the simulator only.
+
+[What each model can do](docs/FUNCTIONS.md) is one table for all five. The
+simulation checks every row of it.
 
 | Xiaomi 3H · Auto | Rust · Auto | ESP32 update | Factory reset | Pairing demo |
 | :---: | :---: | :---: | :---: | :---: |
@@ -41,9 +42,8 @@ on each target.
 
 - **[AutoCurve](docs/AUTO_CURVE.md)** can replace the 3H's six Auto bands and
   fixed Sleep speed with a continuous response to the one-minute PM2.5 average.
-  Auto and Sleep each have a curve, offset and speed cap. The default 3H
-  build keeps the original response. The `sim-curve-forced` variant exercises
-  the continuous curve in the simulator.
+  Auto and Sleep each have a curve, offset and speed cap. The firmware keeps
+  the original response for now.
 - **[One display](docs/UI_GALLERY.md)** for all five models. Icons follow what the
   unit can do, and the alerts for the fan, door and cover show the unit itself.
 - **[Update progress](docs/UI_GALLERY.md#update-progress)** adds a bar and
@@ -74,14 +74,15 @@ Run the remaining commands in `mcu/`. Install the linker once.
 ```sh
 cargo install flip-link --version 0.1.12 --locked
 export XTASK_LOCKED=1
-cargo xtask build --release --board mb3
+cargo xtask build --board mb3
 cargo xtask size --board mb3
 ```
 
 Replace `mb3` with any selector in the table for a different build.
-The [workspace guide](mcu/README.md) lists output paths and feature choices.
+The [workspace guide](mcu/README.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original
-bootloader. **Do not flash an ELF, `boot-3h` or a `*.sim.bin` transfer.**
+bootloader. **Do not flash an ELF or `boot-3h`, nor the
+file of a model without a [run on a real unit](docs/UNITS.md).**
 
 ## Run a virtual purifier
 
@@ -91,13 +92,12 @@ its local tests, use
 
 ```sh
 cargo xtask pack --board meb1
-cargo xtask verify --board meb1 target/pack/meb1.sim.bin
+cargo xtask verify --board meb1 target/pack/meb1.bin
 cargo xtask sim --board meb1
 ```
 
-For the 3H suites, run `cargo xtask sim --board mb3`. The four other targets
-boot both the ELF and the payload from a verified transfer, using a simulated
-MIIO peer. You can also [verify a signed transfer](docs/IMAGE_FORMAT.md#signed-simulator-transfers)
+`sim` packs the image, prints its SHA-256 and runs the scenarios of the board on
+that file, with a simulated MIIO peer. You can also [verify a signed transfer](docs/IMAGE_FORMAT.md#signed-simulator-transfers)
 or [boot it from a Matter OTA simulator file](docs/IMAGE_FORMAT.md#matter-ota-containers-for-the-simulator).
 These tests do not establish that a physical bootloader accepts the image.
 

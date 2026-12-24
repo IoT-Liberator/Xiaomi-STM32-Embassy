@@ -33,7 +33,6 @@ fn view() -> View {
         motor_rpm: Some(390),
         motor_set_rpm: Some(388),
         door_open: false,
-        #[cfg(feature = "product-io")]
         product: miio_device::profile::ProductData::default(),
         ext: miio_device::Ext::default(),
         ext16: Ext16 {

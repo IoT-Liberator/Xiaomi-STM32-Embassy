@@ -150,16 +150,14 @@ impl Ee24 {
         for (i, chunk) in image.chunks_mut(CHUNK).enumerate() {
             self.chunk(bus, i.saturating_mul(CHUNK), chunk).await?;
         }
-        if !cfg!(feature = "mutant-no-verify") {
-            let mut scratch = [0; CHUNK];
-            for (i, chunk) in image.chunks(CHUNK).enumerate() {
-                let offset = i.saturating_mul(CHUNK);
-                self.chunk(bus, offset, &mut scratch).await?;
-                if let Some(pos) = chunk.iter().zip(scratch.iter()).position(|(a, b)| a != b) {
-                    return Err(LoadError::Mismatch {
-                        offset: offset.saturating_add(pos),
-                    });
-                }
+        let mut scratch = [0; CHUNK];
+        for (i, chunk) in image.chunks(CHUNK).enumerate() {
+            let offset = i.saturating_mul(CHUNK);
+            self.chunk(bus, offset, &mut scratch).await?;
+            if let Some(pos) = chunk.iter().zip(scratch.iter()).position(|(a, b)| a != b) {
+                return Err(LoadError::Mismatch {
+                    offset: offset.saturating_add(pos),
+                });
             }
         }
         Ok(())

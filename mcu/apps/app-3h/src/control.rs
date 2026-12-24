@@ -1,7 +1,7 @@
 //! Controller, PM freshness and the host link in thread mode.
 //!
 //! The UART speaks MIIO, with our service 91 once the ESP32 read 91:1 (`docs/MIIO_EXTENSIONS.md`).
-//! The fan demand below does not treat a silent host as a stop, except the link-loss mutant.
+//! The fan demand below does not treat a silent host as a stop.
 use crate::{DEMAND_HZ, MOTOR_RPM, STANDSTILL, status};
 use crate::{button::BUTTON_PRESSES, pm::PM_READING, th::TH_READING};
 use core::sync::atomic::Ordering;
@@ -49,9 +49,8 @@ pub async fn control_link_task(uart: embassy_stm32::usart::BufferedUart<'static>
 async fn run(mut uart: impl Read + Write) {
     use link_service::{Front, Identity, Snapshot, curve_state};
     use purifier_core::{Controller, SpeedTable, curve};
-    let table = board_3h::speed_table()
-        .zip(crate::motor_params())
-        .and_then(|(table, motor)| SpeedTable::new(table, motor));
+    let table =
+        crate::motor_params().and_then(|motor| SpeedTable::new(board_3h::speed_table(), motor));
     let mut ctl =
         Controller::new(board_3h::boot_settings(), table).with_curve(curve::anchor_x(None), None);
     let mut cycle = Cycle::new(
@@ -114,7 +113,6 @@ async fn run(mut uart: impl Read + Write) {
         let now_ms = embassy_time::Instant::now().as_millis();
         let mut woke_with = None;
         let mut th_woke_with = None;
-        let mut button_woke_with = None;
         let mut effect_woke_with = None;
         if !nv_handed_over && !matches!(crate::nv::state(), crate::nv::NvState::Pending) {
             nv_handed_over = true;
@@ -145,12 +143,12 @@ async fn run(mut uart: impl Read + Write) {
             }
             Either4::Second(Either4::First(reading)) => woke_with = Some(reading),
             Either4::Second(Either4::Second(reading)) => th_woke_with = Some(reading),
-            Either4::Second(Either4::Third(press)) => button_woke_with = Some(press),
+            Either4::Second(Either4::Third(_)) => {}
             Either4::Second(Either4::Fourth(effect)) => effect_woke_with = Some(effect),
             Either4::Third(()) | Either4::Fourth(()) => {}
         }
         let hold = link.update_hold();
-        if link.take_update_silence() && !cfg!(feature = "mutant-beep-update-keeps-tone") {
+        if link.take_update_silence() {
             crate::beep::request(crate::beep::BeepRequest::Silence);
         }
         match link.take_commissioning() {
@@ -232,13 +230,7 @@ async fn run(mut uart: impl Read + Write) {
             },
         };
         // The gestures run in the panel task; the host is not told about presses.
-        while let Some((_, _key, _press)) = button_woke_with
-            .take()
-            .or_else(|| BUTTON_PRESSES.try_receive().ok())
-        {
-            #[cfg(feature = "sim")]
-            note_key(_key, _press);
-        }
+        while BUTTON_PRESSES.try_receive().is_ok() {}
         while let Some(effect) = effect_woke_with
             .take()
             .or_else(|| crate::oled::PANEL_EFFECTS.try_receive().ok())
@@ -323,21 +315,6 @@ async fn run(mut uart: impl Read + Write) {
     }
 }
 
-/// Simulation only: the presses that reached this task, per key (0 touch, 1 rear button), short at
-/// `2 * key` and long at `2 * key + 1`. The simulation scenarios read it by its symbol.
-#[cfg(feature = "sim")]
-#[unsafe(no_mangle)]
-pub static SIM_KEY_EVENTS: [core::sync::atomic::AtomicU32; 4] =
-    [const { core::sync::atomic::AtomicU32::new(0) }; 4];
-
-#[cfg(feature = "sim")]
-fn note_key(key: u8, press: purifier_core::button::Press) {
-    let long = usize::from(matches!(press, purifier_core::button::Press::Long));
-    if let Some(count) = SIM_KEY_EVENTS.get(usize::from(key) * 2 + long) {
-        count.fetch_add(1, Ordering::Relaxed);
-    }
-}
-
 fn apply_requests(
     ctl: &mut purifier_core::Controller,
     requests: impl Iterator<Item = purifier_core::Request>,
@@ -358,7 +335,7 @@ fn apply_panel(
 ) {
     use purifier_core::{Request, panel};
     use ui_3h::input::Effect;
-    let chirp = ctl.settings().buzzer || cfg!(feature = "mutant-beep-ignores-setting");
+    let chirp = ctl.settings().buzzer;
     match effect {
         Effect::Chirp | Effect::Beep => {
             if chirp {

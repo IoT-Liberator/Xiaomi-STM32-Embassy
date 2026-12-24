@@ -57,6 +57,23 @@ impl core::fmt::Display for Error {
     }
 }
 impl core::error::Error for Error {}
+/// Four bits of the CRC at a time: a controller goes over its whole program
+/// at each start.
+const NIBBLES: [u32; 16] = {
+    let mut table = [0; 16];
+    let mut value = 0;
+    while value < 16 {
+        let mut crc = value as u32;
+        let mut bit = 0;
+        while bit < 4 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(crc & 1));
+            bit += 1;
+        }
+        table[value] = crc;
+        value += 1;
+    }
+    table
+};
 /// Incremental stock CRC calculator.
 pub struct Crc(u32);
 impl Crc {
@@ -68,8 +85,8 @@ impl Crc {
     pub fn update(&mut self, data: &[u8]) {
         for &byte in data {
             self.0 ^= u32::from(byte);
-            for _ in 0..8 {
-                self.0 = (self.0 >> 1) ^ (0xedb8_8320 & (0u32.wrapping_sub(self.0 & 1)));
+            for _ in 0..2 {
+                self.0 = (self.0 >> 4) ^ NIBBLES[(self.0 & 15) as usize];
             }
         }
     }

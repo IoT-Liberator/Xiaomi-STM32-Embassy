@@ -3,7 +3,7 @@
 /// Why it stopped. 3 is the motor deadline, noted by its interrupt.
 pub(super) const PANIC: u8 = 1;
 pub(super) const FAULT: u8 = 2;
-#[cfg(feature = "stock-loader")]
+#[cfg(feature = "vb4")]
 pub(super) const NO_HOST: u8 = 4;
 
 pub(super) const INPUT: u8 = 1;

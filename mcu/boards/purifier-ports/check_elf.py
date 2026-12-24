@@ -480,7 +480,7 @@ def main():
         parser.error("this test uses assertions, use Python without -O")
     for model in args.models:
         elf = (
-            args.target_dir / f"sim-{model}/thumbv7em-none-eabihf/release/app-purifier"
+            args.target_dir / f"{model}/thumbv7em-none-eabihf/release/app-purifier"
         )
         probe = Probe(model, elf)
         probe.pins()

@@ -1,0 +1,15 @@
+Board: mb3
+Suite: keys
+Fails: A Button Held At Start Reports Nothing For That Press: button: start-up press reported
+
+--- a/mcu/crates/purifier-core/src/button.rs
++++ b/mcu/crates/purifier-core/src/button.rs
+@@ -31,7 +31,7 @@
+     pub const fn new(cfg: ButtonConfig) -> Self {
+         Self {
+             cfg,
+-            state: None,
++            state: Some(false),
+             candidate: None,
+             press: None,
+             long_sent: false,

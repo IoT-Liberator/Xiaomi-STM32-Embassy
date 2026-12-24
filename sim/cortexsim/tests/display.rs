@@ -5,7 +5,6 @@
 mod common;
 use common::*;
 
-const SIM: &str = "SIM_ELF";
 
 fn frame(s: &Sim) -> Vec<u8> {
     s.b.oled.borrow().ram_frame(96)
@@ -55,7 +54,7 @@ fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
 
 #[test]
 fn panel_starts_like_stock_and_shows_the_boot_screen() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.run_ms(300);
     assert!(s.pin_out(2, 6), "display: reset not released");
     {
@@ -97,7 +96,7 @@ fn panel_starts_like_stock_and_shows_the_boot_screen() {
 
 #[test]
 fn panel_follows_brightness_and_power() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     s.host_run(2000);
     wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
@@ -115,7 +114,7 @@ fn panel_follows_brightness_and_power() {
 
 #[test]
 fn a_touch_leaves_the_panel_dark_while_powered_off() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     s.host_run(2000);
     wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
@@ -132,7 +131,7 @@ fn a_touch_leaves_the_panel_dark_while_powered_off() {
 
 #[test]
 fn pairing_code_is_drawn_and_hidden() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     s.host_run(2000);
     wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
@@ -148,7 +147,7 @@ fn pairing_code_is_drawn_and_hidden() {
 
 #[test]
 fn a_window_without_a_code_marks_the_main_screen() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     s.host_run(4000);
     wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
@@ -172,7 +171,7 @@ fn a_window_without_a_code_marks_the_main_screen() {
 
 #[test]
 fn identify_beeps_once_and_blinks_the_dark_panel() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     s.host_run(2000);
     let caps: u32 = s.host_get(91, 2).parse().unwrap();
@@ -205,7 +204,7 @@ fn identify_beeps_once_and_blinks_the_dark_panel() {
 
 #[test]
 fn a_malformed_pairing_code_is_refused() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     s.host_run(2000);
     set_ok(&mut s, 6, 1, "2");

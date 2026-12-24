@@ -8,14 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-products = ["dep:drv-ssd1320", "dep:drv-ssd1327", "dep:purifier-profiles", "dep:link-service", "link-service?/product-io"]
 embassy = ["dep:embassy-futures", "dep:embassy-time"]
 
 [dependencies]
-drv-ssd1320 = { workspace = true, optional = true }
-drv-ssd1327 = { workspace = true, optional = true }
-purifier-profiles = { workspace = true, optional = true }
-link-service = { workspace = true, optional = true }
+drv-ssd1320.workspace = true
+drv-ssd1327.workspace = true
+purifier-profiles.workspace = true
+link-service.workspace = true
 embassy-futures = { workspace = true, optional = true }
 embassy-sync.workspace = true
 embassy-time = { workspace = true, optional = true }

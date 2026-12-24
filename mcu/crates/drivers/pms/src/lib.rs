@@ -222,9 +222,7 @@ pub fn decode(frame: &[u8; FRAME_LEN]) -> Option<Reading> {
         .iter()
         .take(30)
         .fold(0u16, |a, b| a.wrapping_add(u16::from(*b)));
-    if !cfg!(feature = "mutant-checksum-ignored")
-        && sum != u16::from_be_bytes([*frame.get(30)?, *frame.get(31)?])
-    {
+    if sum != u16::from_be_bytes([*frame.get(30)?, *frame.get(31)?]) {
         return None;
     }
     let mut words = [0u16; WORDS];
