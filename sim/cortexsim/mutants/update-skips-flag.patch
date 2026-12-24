@@ -5,10 +5,10 @@ Fails: The Same Path Works For A Host That Never Probed Service 91: update: flag
 
 --- a/mcu/boards/board-3h/src/update_entry.rs
 +++ b/mcu/boards/board-3h/src/update_entry.rs
-@@ -63,57 +63,7 @@
- pub fn enter() -> ! {
-     cortex_m::interrupt::disable();
-     crate::fan_clock::emergency_stop();
+@@ -66,58 +66,7 @@
+     // However this ends, it is no stop that counts.
+     #[cfg(target_os = "none")]
+     crate::boot_attempt::note_stop(crate::boot_attempt::why::HAND_OVER);
 -    let written = {
 -        use embassy_stm32::pac::{FLASH, flash::vals::Psize};
 -        // Bounded wait: several seconds at the core clock (a few cycles per pass), well above
@@ -16,6 +16,7 @@ Fails: The Same Path Works For A Host That Never Probed Service 91: update: flag
 -        const WAIT_ITERATIONS: u32 = crate::clocks::SYSCLK_HZ;
 -        let wait = || {
 -            for _ in 0..WAIT_ITERATIONS {
+-                crate::watchdog::feed();
 -                if !FLASH.sr().read().bsy() {
 -                    return true;
 -                }

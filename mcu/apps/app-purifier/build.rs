@@ -18,8 +18,7 @@ fn main() {
         "MEMORY {{\n FLASH : ORIGIN = {:#x}, LENGTH = {:#x}\n RAM : ORIGIN = 0x20000000, LENGTH = {:#x}\n}}\n",
         t.base(),
         t.payload_limit() & !3,
-        // The 4 Pro keeps the reset flags of its start in the last 16 bytes.
-        t.ram_bytes() - if *t == Target::Vb4 { 16 } else { 0 }
+        t.ram_bytes()
     );
     fs::write(out.join("memory.x"), mem).unwrap();
     println!("cargo:rustc-link-search={}", out.display());

@@ -115,6 +115,7 @@ pub async fn pm_task(mut uart: BufferedUart<'static>, mut set: Output<'static>) 
             .await
         {
             Ok(Some(sample)) => {
+                board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::INPUT);
                 let reading = sample.raw;
                 if sample.first || sample.changed {
                     PM_KIND.lock(|c| c.set(Some(reading.kind().header())));

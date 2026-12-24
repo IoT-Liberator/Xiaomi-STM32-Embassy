@@ -29,7 +29,7 @@ The gesture engine works during display recovery.
 | Back, release before 1 s | Cycle brightness |
 | Back, release from 3 s to under 6 s | Toggle key sounds |
 | Back, release from 6 s to under 10 s | Request a pairing code if service 91 is armed. Otherwise cycle brightness |
-| Both keys, release from 5 s to under 15 s | Clear child lock if set. Request commissioning if armed. An [original host](#two-keys) gets `restore`, one that is not known yet nothing |
+| Both keys, release from 5 s to under 15 s | Clear child lock if set. Request commissioning if armed. An [original host](#two-keys) gets `restore`, one that is not known yet nothing. The ring says which |
 | Both keys, hold for 15 s | Restore default settings and request `restore` without waiting for release |
 | Door open, back held at least 5 s, then released | Offer filter reset |
 | Latched fault, door closed, touch held at least 3 s, then released | Offer fan restart |

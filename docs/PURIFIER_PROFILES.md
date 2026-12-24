@@ -75,7 +75,8 @@ A peripheral added to either port must use the effective frequencies.
 * [Ionizer, plasma and UV](MIIO_PARITY.md#ionizer-plasma-and-uv) run with the fan.
   The indicators of Elite and Smartmi stay idle. The [UI](UI_OLED.md) is shared,
   with pictures of each unit and local button policies.
-* Only 4 Pro has an independent deadline IRQ among these four boards.
+* All four have an independent [deadline interrupt](SUPERVISOR_DEADLINE.md) and the
+  [restart rule](FAULT_STOP.md#after-a-stop-on-all-five) of the 3H.
   Masked interrupts, power stages, real fan feedback, sensor calibration,
   filter hardware and physical clock stability remain unqualified.
 * [H42 calibration](DRIVER_PMS.md) is deliberately unchanged. Synthetic raw

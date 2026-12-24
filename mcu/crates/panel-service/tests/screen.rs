@@ -27,6 +27,7 @@ fn status() -> Status {
         brightness: BrightnessView::Bright,
         sound: true,
         matter: true,
+        original: false,
     }
 }
 

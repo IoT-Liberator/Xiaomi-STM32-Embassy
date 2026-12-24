@@ -7,7 +7,7 @@ use super::start;
 use core::ptr;
 use cortex_m::peripheral::SCB;
 use embassy_stm32::pac::FLASH;
-use purifier_core::boot::encode;
+use purifier_core::boot::{encode, why};
 
 /// The last page below the application's vector table. On the 3H the mark is
 /// at the application's first address; here that would erase the vectors.
@@ -65,6 +65,7 @@ fn write_mark() -> bool {
 pub fn enter() -> ! {
     cortex_m::interrupt::disable();
     start::stop_fan();
+    start::note_stop(why::HAND_OVER);
     if write_mark() {
         start::write_record(encode(0));
     }

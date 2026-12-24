@@ -290,10 +290,15 @@ impl Panel {
                     out.push(Effect::Pairing {
                         unlock: st.child_lock,
                     });
-                } else {
+                } else if st.original {
                     out.push(Effect::NetworkReset {
                         unlock: st.child_lock,
                     });
+                } else if st.child_lock {
+                    out.push(Effect::Unlock);
+                } else {
+                    // Nothing goes to an ESP32 that is not known yet.
+                    self.note(ui, Note::Cancelled, now);
                 }
             }
             _ => {}
@@ -436,6 +441,13 @@ impl Panel {
                 if done {
                     out.push(Effect::FactoryReset);
                     self.note(ui, Note::Resetting, now);
+                } else if !st.matter && !st.original && !st.child_lock {
+                    let o = Overlay::Hold {
+                        action: HoldAction::FactoryReset,
+                        steps: ring(e, COMBO_FACTORY_MS),
+                        countdown: Some(secs_until(now, since.saturating_add(COMBO_FACTORY_MS))),
+                    };
+                    self.show(ui, o, now);
                 } else if e >= COMBO_PAIR_MS {
                     let o = Overlay::Hold {
                         action: HoldAction::FactoryReset,
@@ -448,10 +460,12 @@ impl Panel {
                         HoldAction::Pairing {
                             unlock: st.child_lock,
                         }
-                    } else {
+                    } else if st.original {
                         HoldAction::NetworkReset {
                             unlock: st.child_lock,
                         }
+                    } else {
+                        HoldAction::Lock(false)
                     };
                     let o = Overlay::Hold {
                         action,

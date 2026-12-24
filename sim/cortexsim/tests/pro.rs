@@ -12,7 +12,7 @@ use cortexsim_purifier::product::{ProductBoard, ProductOptions, VB4};
 /// The record of failed starts: backup data registers 9 and 10.
 const RECORD: [u32; 2] = [0x4000_6C24, 0x4000_6C28];
 /// Not used by the firmware: room for an endless loop.
-const SPARE: u32 = 0x2000_BFF4;
+const SPARE: u32 = 0x2000_4000;
 const PAGE: u32 = 0x0800_7800;
 
 struct Sim(ProductBoard);

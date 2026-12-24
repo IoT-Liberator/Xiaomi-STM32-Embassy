@@ -31,6 +31,8 @@ pub mod sup_tick;
 /// Stock update handover.
 #[allow(unsafe_code)]
 pub mod update_entry;
+#[cfg(feature = "hal")]
+pub mod watchdog;
 /// Supervisor timer period in milliseconds.
 #[cfg(feature = "hal")]
 pub use sup_tick::SUPERVISOR_PERIOD_MS;

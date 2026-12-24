@@ -16,11 +16,12 @@
 //! set again and the deadline restarts (`sup_tick::recover_debug_halt`). Without a probe the
 //! supervisor is unchanged.
 
-/// Stop TIM2 and TIM4 while the core is halted by a debugger.
+/// Stop TIM2, TIM4 and the watchdog while the core is halted by a debugger.
 pub fn freeze_supervisor_timers_on_halt() {
     embassy_stm32::pac::DBGMCU.apb1fzr().modify(|w| {
         w.set_tim2(true);
         w.set_tim4(true);
+        w.set_iwdg(true);
     });
 }
 

@@ -5,11 +5,11 @@ Fails: An Earlier Unhealthy Attempt Is Counted: bootattempt: healthy mark missin
 
 --- a/mcu/apps/app-3h/src/healthy.rs
 +++ b/mcu/apps/app-3h/src/healthy.rs
-@@ -34,7 +34,6 @@
-         supervised = supervised || gate.slice(SUPERVISOR_PASSES.load(Ordering::Relaxed));
+@@ -56,7 +56,6 @@
+         supervised = supervised || gate.slice(passes);
          let answered = HOST_ANSWERED.load(Ordering::Relaxed);
          if supervised && answered {
 -            board_3h::boot_attempt::mark_healthy();
-             return;
+             marked = Some(Instant::now());
+             continue;
          }
-         if !answered && start.elapsed() >= HOST_ANSWER_BOUND {

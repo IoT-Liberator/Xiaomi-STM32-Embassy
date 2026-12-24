@@ -3,7 +3,6 @@
 #![no_std]
 #![no_main]
 
-#[cfg_attr(not(feature = "vb4"), path = "health_none.rs")]
 mod health;
 mod note;
 mod storage;
@@ -70,18 +69,8 @@ unsafe fn DefaultHandler(_irq: i16) {
 }
 
 /// Resets or stays stopped, see `purifier_ports::start`.
-#[cfg(feature = "vb4")]
 fn stop(why: u8) -> ! {
     purifier_ports::start::fault(why)
-}
-
-#[cfg(not(feature = "vb4"))]
-fn stop(_why: u8) -> ! {
-    cortex_m::interrupt::disable();
-    purifier_ports::emergency_stop();
-    loop {
-        cortex_m::asm::wfi()
-    }
 }
 
 fn ms() -> u64 {
@@ -167,7 +156,6 @@ async fn sample_keys(ports: &mut Ports, touch: &mut product_inputs::EliteTouch) 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
     let mut ports = purifier_ports::init();
-    #[cfg(feature = "vb4")]
     purifier_ports::start::unmask();
     health::step();
     let cause = purifier_ports::take_reset_cause();

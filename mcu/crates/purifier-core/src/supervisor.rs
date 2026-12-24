@@ -288,6 +288,10 @@ impl Supervisor {
             _ => hz,
         };
     }
+    /// Start with the latch of the run before: a restart does not clear it.
+    pub fn latch(&mut self) {
+        self.fault = Fault::Latched;
+    }
     /// Clear a latch only in response to a deliberate local user action (R6–R7).
     /// Returns true and resets attempts and the pulse-less budget only if latched;
     /// in Healthy and Backoff states returns false without changing anything.

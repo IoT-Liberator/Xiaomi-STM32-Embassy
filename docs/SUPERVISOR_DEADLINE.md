@@ -3,11 +3,10 @@
 | Board | Loss of control-loop progress |
 | --- | --- |
 | 3H | TIM4 gates TIM5 after 20 ms. The timer gate does not require the CPU to service an interrupt. |
-| 4 Pro | [TIM3](../mcu/boards/purifier-ports/src/board/deadline.rs) arms on the first drive call. Its 150 ms deadline interrupt disables TIM4 PWM and latches the failure. Masking the interrupt can delay the stop. |
-| Elite, 4, Smartmi | Contact interrupts and the application loop can stop the fan. No independent progress deadline is implemented. |
+| Elite, 4, 4 Pro, Smartmi | A [one-pulse timer](../mcu/boards/purifier-ports/src/board/deadline.rs), TIM3 on 4 Pro and TIM4 on the others, arms on the first drive call. Its 150 ms deadline interrupt disables the fan's PWM and what charges the air, and latches the failure. With the interrupt masked the 3 s watchdog ends the run. |
 
 The rest of this page describes the [3H board](PINMAP_AC-M6-B01.md).
-The [fault policy](FAULT_STOP.md) determines reset or halt after a miss.
+After a miss the [common rule](FAULT_STOP.md#after-a-stop-on-all-five) applies.
 Bench debugging changes that policy while halting debug is enabled.
 
 ## 3H timer design
@@ -29,7 +28,7 @@ The tick period is 5 ms plus step run time, counted from the feed. On update the
 handler stops the channel.
 The fault path attempts to log `fault: supervisor deadline missed` and follows
 the [boot-attempt policy](BOOT_ATTEMPT.md). A late feed also detects
-the latched miss. No watchdog survives into the stock bootloader.
+the latched miss. The watchdog does not survive into the stock bootloader.
 
 At 10 µs per tick, 2000 ticks give 20 ms from the last feed, and the feed follows a completed
 step (including its log statements). The claim is about the **fan clock**: without CPU or
@@ -45,11 +44,11 @@ TIM5 adds a few timer-clock cycles that are not measured here.
 | Failure | Response |
 |---|---|
 | Lost tick interrupt | Gate closes; deadline interrupt stops and enters fault handling. |
-| Both timer interrupts lost | Gate closes; firmware continues without reporting the miss yet. |
+| Both timer interrupts lost | Gate closes. The watchdog is no longer fed and resets. |
 | Supervisor stalled at priority 6 | Priority 0 deadline interrupt preempts, stops and enters fault handling. |
 | A critical section that does not end (blocked logging) | Priority 0 deadline interrupt preempts, stops and enters fault handling. |
-| Interrupts masked with PRIMASK (start-up, fault handlers) | Gate closes; the interrupt stop cannot run. |
-| CPU lock-up | Gate closes without CPU assistance. |
+| Interrupts masked with PRIMASK (start-up, fault handlers) | Gate closes; the interrupt stop cannot run. The watchdog resets. |
+| CPU lock-up | Gate closes without CPU assistance. The watchdog resets. |
 | Stray write stops TIM4 | Gate closes immediately. |
 
 ## Interrupt priorities
@@ -80,7 +79,7 @@ TIM4 and TIM5, so that they can count feeds and tell a gate stop from an interru
 The `fault.rs` deadline tests make each failure from outside, on the shipping image:
 
 - `Fan Timer Is Gated By The Deadline Timer` checks configuration.
-- `S3b Lost Supervisor Tick Stops The Clock And Halts` checks the interrupt stop.
+- `S3b Lost Supervisor Tick Stops The Clock And Requests A Reset` checks the interrupt stop.
 - `S3b Lost Timer Interrupts Close The Hardware Gate` checks gate-only operation.
 - `S3b Stalled Supervisor Is Preempted By The Deadline Interrupt` checks preemption.
 - `S3b Supervisor Starved By A Critical Section Is Stopped By The Deadline Interrupt` enters a
@@ -120,6 +119,4 @@ lost NVIC delivery. Named tests notice the [defects](../sim/cortexsim/mutants/) 
 - ITR2 = TIM4 comes from the reference manual and is unverified on the board.
 - See [debug halts](FAULT_STOP.md#debug-halts-on-3h) for the TIM2/TIM4 freeze and debugger-specific recovery path.
 - A stray write stopping TIM4 closes the gate at once; no scenario covers this.
-- If both TIM4 interrupts are lost, the firmware continues with the fan gated off and
-  does not report it yet.
 - The 20 ms deadline is a design constant, not a measurement.

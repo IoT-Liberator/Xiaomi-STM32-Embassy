@@ -26,7 +26,7 @@ Properties and events have separate namespaces.
 | `91:4` running image | R | Plausible slot header | Yes | Yes | Yes | Yes | Running length and CRC-32 |
 | `91:5` firmware | R | Image or package | Package | Package | Package | Package | Full MCU version and build |
 | `91:6` MCU ID | R | Yes | Yes | Yes | Yes | Yes | Hardware identifier, separate from the sensor serial |
-| `91:7` last stop | R | Cause | Cause | Cause | Cause, step, stop | Cause | [How the previous run ended](#last-stop) |
+| `91:7` last stop | R | Yes | Yes | Yes | Yes | Yes | [How the previous run ended](#last-stop) |
 | `91:10` PM1.0 | R N | H42, H44 | H44 | H42, H44 | H42, H44 | H44 | Fresh CF=1 concentration in µg/m³ |
 | `91:11` PM10 | R N | H42, H44 | H44 | H42, H44 | H42, H44 | H44 | Fresh CF=1 concentration in µg/m³ |
 | `91:12` sensor fan | R | H42 | — | H42 | H42 | — | Raw speed word of the particle sensor's internal fan |
@@ -181,17 +181,18 @@ applications provide no bootloader handover.
 ### Last stop
 
 `91:7` is `"<cause>,<step>,<stop>"`, read only, for the start before the present
-one. A dash means that nothing on the board keeps the value over a reset.
+one, in the same form on all five models.
 
 | Field | Values |
 |---|---|
 | Cause | 0 power or reset pin, 1 software, 3 watchdog |
-| Step | Part of the main loop that ran last: 0 before the loop, 1 input, 2 keys, 3 control, 4 host line, 5 storage and tag, 6 climate sensor, 7 display, 8 idle |
-| Stop | 0 none noted, 1 panic, 2 fault, 3 motor deadline, 4 no answer from the host |
+| Step | What began last: 0 the start, 1 input, 2 keys, 3 control, 4 host line, 5 storage and tag, 6 climate sensor, 7 display, 8 idle |
+| Stop | 0 none noted, 1 panic, 2 fault, 3 motor deadline, 4 no answer from the host, 5 hand-over to the loader |
 
-The 4 Pro keeps step and stop in backup registers 7 and 8. They survive a reset
-and not a loss of power. A controller that stays stopped does not answer, so
-after unplugging it nothing is left to read.
+Step and stop are [kept over a reset](FAULT_STOP.md#after-a-stop-on-all-five) and not
+over a loss of power. A controller that stays stopped does not answer, so after
+unplugging it nothing is left to read. On the 3H the motor's supervisor runs beside
+these steps and is not one of them.
 
 ## 4. Pairing and window timer
 

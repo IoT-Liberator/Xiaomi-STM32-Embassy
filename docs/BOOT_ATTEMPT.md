@@ -8,8 +8,8 @@ not reach the healthy mark, the fourth start hands control back to the bootloade
 
 ## The record
 
-One word in the last 16 bytes of RAM (`board_3h::boot_attempt`, `RECORD_ADDR = 0x2003FFF0`; the other 12 bytes are
-reserved). `memory.x` ends the linked RAM region 16 bytes early, so no section, no stack and no RAM initialisation
+One word in the last 16 bytes of RAM (`board_3h::boot_attempt`, `RECORD_ADDR = 0x2003FFF0`). The next three hold the
+count of late stops with the mark of this run, the note for [`91:7`](MIIO_EXTENSIONS.md#last-stop) and the note of the run before. Each has a tag and a complement. `memory.x` ends the linked RAM region 16 bytes early, so no section, no stack and no RAM initialisation
 touches them. The word holds a 16-bit signature, the count and the complement of the count; only counts 0 to 3 are
 valid. Every update is a single store, so a reset cannot leave a half-written record. Any other value reads as "no
 record". Power-on contents can match by chance (4 values of 2^32, one of which means "return to the loader"); the cost
@@ -49,19 +49,22 @@ answered, later link loss changes nothing (the last settings stay). The stock MC
 resets a few seconds after an unacknowledged `model`. If the thread-mode executor or the time driver does not run, the
 mark is never written and the device ends up in the window after the third reset: the safe direction.
 
-## Faults before the healthy mark
+## Faults
 
-A fault before the healthy mark stops the fan clock and then requests a system reset;
-a fault after the mark stops the fan clock and halts until power cycle. Every
+A fault stops the fan clock and then requests a system reset. Every
 run-time fault path (panic, HardFault, NMI and unexpected interrupts, a missed supervisor deadline) ends in the same
 tail (`app-3h/src/fault.rs`): interrupts masked, stop, diagnostics, stop again, then one read of the record and
 `board_3h::boot_attempt::after_fault` (pure, host-tested):
 
 | Record when the handler reads it | Handler does |
 |---|---|
-| count 1, 2 or 3 (a counted start, not marked) | system reset request; the record is left as it is |
-| count 0 (marked healthy, or a requested update hand-over) | halts, repeating the stop |
-| no valid record | halts: the state of this start cannot be established, so the handler takes the safe side, as after the mark |
+| count 0 to 3 | system reset request; the record is left as it is |
+| no valid record | halts, repeating the stop: there is nothing to count with |
+
+The next start judges the stop before RAM is initialised (`boot_attempt::may_run`). If the run before had its mark and
+ended in a panic, a fault, a missed deadline or a watchdog reset, it is a late stop. The third one leaves everything in
+reset and stays there until a power cycle, whose reset flags clear all counts. Ten minutes after the mark the count is
+cleared. A latched motor fault is kept in the note and restored, so that a restart does not clear it.
 
 The mark is one word store and the handler reads one word, so a fault at the moment of the mark sees either side.
 The reset itself returns TIM5 and the GPIO ports to their reset state (fan clock pin and PC2 float, as at power-on).
@@ -78,17 +81,17 @@ fault latched in one start is not remembered by the next (it is not remembered a
 
 ## What this does not cover
 
-- **A start that stops making progress without reaching a fault handler's reset.** Examples: a spin with PRIMASK set
-  before the supervisor's deadline is armed; a logger that blocks inside a fault handler's diagnostics (the clock is
-  stopped first, the reset is never requested; with the default non-blocking RTT mode this needs an attached host in
-  blocking mode); a second fault inside a handler (lockup). No watchdog may run, so such a start stays where it
-  is until power cycle, the count does not advance and the window is not offered.
+- **A hang before the watchdog runs.** It starts right after the clean-up of the loader's state, before RAM is
+  initialised. A hang in the few instructions before that stays where it is until a power cycle. From then on a spin
+  with PRIMASK set, a logger that blocks inside a fault handler and a second fault inside a handler all end in a
+  watchdog reset. A system reset stops the watchdog, so it never runs in the loader's window.
 - **A fault before the stage has stored the count** (an NMI in the first instructions of the reset entry) resets
   without advancing the count; if it recurs every time, the device resets in a loop that never offers the window and
   never drives anything. Likewise a fault in the few instructions of the return path,
   after the count was cleared and before the bootloader's table is selected, costs that window.
 - **A fault during update entry.** A verified flag write clears the count.
-  A fault before that mark uses the existing record. A fault after it halts.
+  A fault before that mark uses the existing record. A fault or a hang after it resets into the update. Neither is a
+  late stop.
   See [update entry](UPDATE_ENTRY.md) for flash failure and interruption behavior.
 - **Failures after a successful start.** The healthy mark requires supervisor
   progress and a host answer. It cannot guarantee that either continues.
@@ -98,7 +101,7 @@ fault latched in one start is not remembered by the next (it is not remembered a
   not modelled.
 - **RAM retention is assumed, not measured.** That SRAM keeps its contents over a system reset is the documented
   behaviour of the part; that the record survives the real bootloader is shown in the emulator only.
-- **Repeated probe resets.** A panic within 3 s logs first, then resets instead of halting. Three probe resets within three seconds of each start make the fourth start sit in the
+- **Repeated probe resets.** Three probe resets within three seconds of each start make the fourth start sit in the
   bootloader's window for about 20 s.
 - Hardware recovery through SWD is separate from application boot attempts.
 
@@ -129,20 +132,22 @@ fault latched in one start is not remembered by the next (it is not remembered a
   every time reaches the return to the loader after at most three starts.
 - Faults before the mark, `sim/stock-bootloader/tests/test_fault_reset.py`: the start-up table's five fault entries
   write only the reset request (packed image only, runs in `rust.yml`). With the private bundle, under the unmodified
-  stock bootloader: the run-time NMI and HardFault handlers, entered with the fan timer running and a count of 1, 2
-  or 3, clear the channel enable and the counter enable before the reset request and write no flash; with a count of 0
-  or a damaged record they repeat the stop and request no reset; three faulting starts in a row (the record is the
+  stock bootloader: the run-time NMI and HardFault handlers, entered with the fan timer running and a count of 0 to
+  3, clear the channel enable and the counter enable before the reset request and write no flash; with
+  a damaged record they repeat the stop and request no reset; three faulting starts in a row (the record is the
   one the stage wrote, RAM kept over each reset) are followed by a fourth start that returns to the bootloader, which
   runs its full window and resets, and the next start counts 1. The handlers are entered by setting the program
   counter after the firmware selected its run-time table; exception entry itself is not exercised.
 - Faults before the mark, simulation `fault.rs`: a panic, an undefined instruction, an unexpected
   interrupt, a supervisor panic, a supervisor stall and a critical-section stall 1 s after the start each end with the
   fan clock at 0 within 50 ms, a reset request and the count unchanged; three faulting starts through the stand-in
-  loader count 1, 2, 3 and the fourth returns to the stand-in; a fault with a damaged record halts; tests of faults after the mark
-  inject only after that mark and also require that no reset was requested. This suite does not show that the stop
-  came before the reset (the reset clears the timer and the fan model); the emulator test above shows the order.
-- Defects: `fault-always-halts` must fail the seven tests that expect the reset; `fault-always-resets`
-  must fail the after-mark tests and the damaged-record test.
+  loader count 1, 2, 3 and the fourth returns to the stand-in; a fault with a damaged record halts. After the mark each fault
+  ends in a reset as well. The recorded writes to the timer show that the handler stopped it before that.
+- After the mark, simulation `restart.rs`, on all five models: a fault, a panic and a hang with and without interrupts
+  start the firmware again twice in its mode and not a third time; a power cycle and ten good minutes clear the count;
+  a hang in the hand-over does not count; the latched motor fault outlives a restart.
+- Defects: `fault-always-halts` must fail the tests that expect the reset, `fault-always-resets` the damaged-record
+  test. `late-stops-never-end`, `watchdog-asleep`, `hand-over-counts` and `latch-forgotten` must fail in `restart.rs`.
 
 ## Limits of the boot tests
 

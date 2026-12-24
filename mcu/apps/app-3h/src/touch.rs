@@ -50,6 +50,7 @@ pub async fn touch_task(
         } else {
             irq.wait_for_rising_edge().await;
         }
+        board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::KEYS);
         let now_ms = embassy_time::Instant::now().as_millis();
         let read = read_touched(&mut i2c);
         let touched = match read {

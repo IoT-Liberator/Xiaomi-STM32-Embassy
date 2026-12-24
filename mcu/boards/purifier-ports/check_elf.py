@@ -212,6 +212,7 @@ class Probe:
         self.model = model
         self.product = PRODUCTS[model]
         self.f4 = model == "meb1"
+        self.deadline = T3 if model == "vb4" else T4
         self.rcc = 0x40023800 if self.f4 else 0x40021000
         self.cfgr = self.rcc + (8 if self.f4 else 4)
         self.exti = 0x40013C00 if self.f4 else 0x40010400
@@ -269,8 +270,7 @@ class Probe:
         assert u.reg_read(UC_ARM_REG_PC) == after_init, (
             "port initialization did not return"
         )
-        if model == "vb4":
-            assert not self.rd(T3) & 1, "deadline armed before first drive"
+        assert not self.rd(self.deadline) & 1, "deadline armed before first drive"
 
     def rd(self, addr):
         return int.from_bytes(self.cpu.mem_read(addr, 4), "little")
@@ -455,16 +455,17 @@ class Probe:
             cpu.context_restore(state)
             cpu.mem_write(0x20000000, ram)
             cpu.mem_write(0x40000000, regs)
-        if self.model == "vb4":
-            assert self.rd(T3 + 40) == 7199 and self.rd(T3 + 44) == 1499
-            assert self.rd(T3) & 9 == 9 and self.rd(T3 + 12) & 1
-            self.vector(29, "TIM3")
-            self.wr(T3 + 16, 1)
-            self.wr(T3, self.rd(T3) & ~1)
-            self.call("TIM3")
-            assert self.stopped()
-            self.call(DRIVE, self.ports, 1400)
-            assert self.stopped()
+        timer, psc = self.deadline, 11999 if self.model == "za1" else 7199
+        irq = (29, "TIM3") if timer == T3 else (30, "TIM4")
+        assert self.rd(timer + 40) == psc and self.rd(timer + 44) == 1499
+        assert self.rd(timer) & 9 == 9 and self.rd(timer + 12) & 1
+        self.vector(*irq)
+        self.wr(timer + 16, 1)
+        self.wr(timer, self.rd(timer) & ~1)
+        self.call(irq[1])
+        assert self.stopped()
+        self.call(DRIVE, self.ports, 1400)
+        assert self.stopped()
 
 
 def main():
@@ -485,7 +486,7 @@ def main():
         print(
             f"PASS {model} pins={probe.product.pin_count} motor={len(probe.product.rpm)} "
             f"fg=225 contacts={1 + int(probe.product.exti[2] is not None)} "
-            f"tim3_deadline={model == 'vb4'} sha256={probe.digest}"
+            f"deadline=150 sha256={probe.digest}"
         )
 
 

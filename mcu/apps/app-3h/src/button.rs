@@ -15,6 +15,7 @@ pub async fn button_task(pin: Input<'static>) {
     let mut button = KeyInput::new(ui_3h::input::Key::Back, board_3h::BUTTON);
     let mut dropped = 0u32;
     loop {
+        board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::KEYS);
         let now_ms = embassy_time::Instant::now().as_millis();
         let pressed = pin.is_low() == board_3h::BUTTON_ACTIVE_LOW;
         let (edge, press) = button.sample(now_ms, pressed);

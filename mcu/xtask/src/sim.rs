@@ -36,7 +36,14 @@ pub fn command(
         }
         (None, None) => {}
         (None, Some(t)) => {
-            c.args(["--test", "functions", "--test", "products"]);
+            c.args([
+                "--test",
+                "functions",
+                "--test",
+                "products",
+                "--test",
+                "restart",
+            ]);
             if t == Target::Vb4 {
                 c.args(["--test", "pro"]);
             }
