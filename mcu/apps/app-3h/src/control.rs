@@ -80,6 +80,8 @@ async fn run(mut uart: impl Read + Write) {
             ),
             image: board_3h::update_entry::running_slot(),
             uid: Some(board_3h::update_entry::unique_id()),
+            // The cause alone: it comes with `set_reboot_cause`.
+            last_stop: None,
         },
         now_ms,
     );

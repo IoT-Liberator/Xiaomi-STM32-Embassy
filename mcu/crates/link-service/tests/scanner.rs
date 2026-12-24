@@ -49,6 +49,7 @@ fn front() -> Front {
             fw: fw(),
             image: None,
             uid: None,
+            last_stop: None,
         },
         0,
     )

@@ -55,7 +55,7 @@ impl Health {
     fn host_answered(&self, now: u64, app: &Appliance) -> bool {
         let answered = app.link.host_acknowledged();
         if !answered && now >= HOST_ANSWER_MS {
-            start::fault();
+            start::fault(crate::note::NO_HOST);
         }
         answered
     }

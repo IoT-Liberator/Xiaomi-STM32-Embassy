@@ -214,6 +214,36 @@ fn vb4_hands_over_to_the_loader_after_three_failed_starts() {
     assert_eq!(s.word(RECORD), count(1), "three new attempts");
 }
 
+/// 91:7 tells the start after: cause, part of the main loop, why it stopped.
+#[test]
+fn vb4_tells_how_the_last_start_ended() {
+    fn last(s: &mut Sim) -> Vec<u32> {
+        let n = s.0.host.results.len();
+        s.0.host.queue.push_back("down get_properties 91 7".into());
+        s.run(400);
+        let r = &s.0.host.results[n].1;
+        r.split('"').nth(1).unwrap_or_else(|| panic!("{r}")).split(',').map(|v| v.parse().unwrap()).collect()
+    }
+    let Some(mut s) = plain() else { return };
+    s.run(1500);
+    assert_eq!(last(&mut s), [0, 0, 0], "power on");
+    let mut s = plain().unwrap();
+    s.run(1500);
+    s.fault();
+    s.run(1500);
+    let l = last(&mut s);
+    assert!(l[0] == 1 && (1..=8).contains(&l[1]) && l[2] == 2, "{l:?}");
+    // Nothing has happened since.
+    let mut s = plain().unwrap();
+    s.run(1500);
+    s.hang();
+    s.run(4500);
+    assert_eq!(s.resets(), ["FWDGT"]);
+    let l = last(&mut s);
+    // The motor deadline comes first.
+    assert!(l[0] == 3 && (1..=8).contains(&l[1]) && l[2] == 3, "{l:?}");
+}
+
 /// PC8, most likely the supply of the Wi-Fi module, stays high from a loader
 /// that drives it to the running application.
 #[test]

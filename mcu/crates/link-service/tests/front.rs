@@ -32,6 +32,7 @@ fn front(_unused: bool) -> Front {
             fw: fw(),
             image: None,
             uid: None,
+            last_stop: None,
         },
         0,
     )

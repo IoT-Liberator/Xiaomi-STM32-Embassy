@@ -52,6 +52,7 @@ impl Rig {
                     },
                     image: Some((1000, 0xdead_beef)),
                     uid: None,
+                    last_stop: None,
                 },
                 0,
             ),
@@ -305,8 +306,8 @@ fn without_an_active_curve_the_curve_writes_are_unknown() {
 fn read_only_and_unknown_ids_have_the_stock_codes() {
     let mut rig = Rig::new(true);
     assert_eq!(rig.ask("down set_properties 91 3 1"), "result 91 3 -4002\r");
-    assert_eq!(rig.ask("down set_properties 91 7 1"), "result 91 7 -4003\r");
-    assert_eq!(rig.ask("down get_properties 91 7"), "result 91 7 -4001\r");
+    assert_eq!(rig.ask("down set_properties 91 8 1"), "result 91 8 -4003\r");
+    assert_eq!(rig.ask("down get_properties 91 8"), "result 91 8 -4001\r");
     assert_eq!(
         rig.ask("down get_properties 91 4"),
         "result 91 4 0 \"1000,deadbeef\"\r"

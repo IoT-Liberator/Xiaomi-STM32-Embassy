@@ -16,6 +16,41 @@ use purifier_core::boot::{Action, AfterFault, after_fault, decode, encode, on_bo
 /// The attempt record, in the last 16 bytes of RAM. They are not linked.
 const RECORD: *mut u32 = 0x2000_bff0 as *mut u32;
 
+/// Backup data registers 7 and 8: the part of the main loop that runs, and why
+/// the controller stopped. The original firmware uses registers 1 and 2.
+const STEP: usize = 6;
+const STOP: usize = 7;
+
+/// Clock the backup registers and allow writes. The fault path comes here too.
+fn open_backup() {
+    RCC.apb1enr().modify(|w| {
+        w.set_bkpen(true);
+        w.set_pwren(true);
+    });
+    pac::PWR.cr().modify(|w| w.set_dbp(true));
+}
+
+/// The main loop enters its part `step`. Backup registers do not wear.
+pub fn note_step(step: u8) {
+    pac::BKP.dr(STEP).write(|w| w.set_d(step.into()));
+}
+
+/// Why the controller stops: 1 panic, 2 fault, 3 motor deadline, 4 no host.
+pub fn note_stop(stop: u8) {
+    open_backup();
+    pac::BKP.dr(STOP).write(|w| w.set_d(stop.into()));
+}
+
+/// The part that ran last before this start, and why it stopped.
+pub fn last_note() -> (u8, u8) {
+    // SAFETY: as in `reset_flags`.
+    let word = unsafe { ptr::read_volatile(NOTE) };
+    (word as u8, (word >> 8) as u8)
+}
+
+/// What this start has found of the last one, next to the flags.
+const NOTE: *mut u32 = 0x2000_bff8 as *mut u32;
+
 /// The reset flags this start has found, next to the record.
 const FLAGS: *mut u32 = 0x2000_bff4 as *mut u32;
 
@@ -68,6 +103,12 @@ extern "C" fn prepare() {
     let watchdog = flags.iwdgrstf();
     // SAFETY: as for the record.
     unsafe { ptr::write_volatile(FLAGS, flags.0) };
+    open_backup();
+    let [step, stop] = [STEP, STOP].map(|n| pac::BKP.dr(n).read().d() as u8);
+    // SAFETY: as above.
+    unsafe { ptr::write_volatile(NOTE, u32::from(step) | u32::from(stop) << 8) };
+    note_step(0);
+    note_stop(0);
     RCC.csr().modify(|w| w.set_rmvf(true));
     if watchdog && decode(word) == Some(0) {
         // The main loop hung after the healthy mark.
@@ -89,7 +130,8 @@ extern "C" fn prepare() {
 
 /// Every block of this part that a firmware of this board uses, in the
 /// peripheral reset registers.
-const APB1_BLOCKS: u32 = 0x187e_c83f;
+/// Not the backup registers' block: they keep the notes of the last run.
+const APB1_BLOCKS: u32 = 0x107e_c83f;
 /// Not GPIOC: PC8 stays high from the loader on.
 const APB2_BLOCKS: u32 = 0x0000_ffed;
 
@@ -193,9 +235,10 @@ pub fn unmask() {
 }
 
 /// Stop the fan, then reset or stay stopped.
-pub fn fault() -> ! {
+pub fn fault(why: u8) -> ! {
     cortex_m::interrupt::disable();
     stop_fan();
+    note_stop(why);
     if after_fault(read_record()) == AfterFault::Reset {
         SCB::sys_reset()
     }

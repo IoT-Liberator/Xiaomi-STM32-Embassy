@@ -7,7 +7,7 @@
 use miio_device::profile::Extra;
 use miio_device::profile::{Field, Profile, Properties};
 use miio_device::{
-    BATCH, Commission, Device, Ext, Ext16, Pending, Scalar, SetProp, View, caps, code,
+    BATCH, Commission, Device, Ext, Ext16, LastStop, Pending, Scalar, SetProp, View, caps, code,
 };
 #[cfg(feature = "product-io")]
 use purifier_core::Mode;
@@ -34,6 +34,8 @@ pub struct Identity {
     pub image: Option<(u32, u32)>,
     /// The MCU's unique id (91:6).
     pub uid: Option<[u8; 12]>,
+    /// How the run before this one ended (91:7). None: only the cause is known.
+    pub last_stop: Option<LastStop>,
 }
 
 /// The one owner of the MCU UART.
@@ -672,6 +674,10 @@ impl Front {
             image: self.identity.image,
             version: (fw.major, fw.minor, fw.patch, fw.build),
             uid: self.identity.uid,
+            last_stop: self.identity.last_stop.unwrap_or(LastStop {
+                cause: self.reboot_cause,
+                note: None,
+            }),
             pm1: particles.pm1,
             pm10: particles.pm10,
             sensor_fan: particles.fan,
