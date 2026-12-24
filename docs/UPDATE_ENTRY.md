@@ -24,7 +24,7 @@ drive and 500 ms without tachometer pulses. Reaching the time limit does
 not prove the rotor is stationary.
 
 [The entry routine](../mcu/boards/board-3h/src/update_entry.rs) masks
-interrupts, stops the clock and applies the brake if configured. With
+interrupts, stops the clock. With
 the supervisor interrupt masked, the timer gate can still close. The
 routine erases sector 2 and programs the single flag byte at `0x08008000`
 to `0x01`. **Only successful read-back without flash errors clears the
@@ -38,19 +38,16 @@ restore the original MCU firmware.
 
 ## 4 Pro
 
-The `stock-loader` feature of [app-purifier](../mcu/apps/app-purifier/Cargo.toml)
-adds the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs).
-`cargo xtask pack --board vb4 --unit` builds with it and refuses an ELF without.
-The packed file then contains the text `vb4 stock-loader`. Every other build
-leaves it off.
+Every image of the 4 Pro has the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs)
+and contains the text `vb4 stock-loader`. `cargo xtask pack` refuses an ELF
+without it.
 
-On one 4 Pro with its original ESP32 firmware the loader took an image built
-with this feature, and later the original image from it, both over `miIO.ota`
-with `mcu_url`. The hand-over after failed starts, and a power cut between
-erase and write, have not been tried on a unit. **An installed application
-without this feature can be replaced only over SWD.**
+On one 4 Pro with its original ESP32 firmware the loader took such an image, and
+later the original image from it, both over `miIO.ota` with `mcu_url`. The hand-over after failed starts, and a power cut between
+erase and write, have not been tried on a unit. **An application without
+the hand-over could be replaced only over SWD.**
 
-With the feature the controller stops the fan, waits for standstill or one
+The controller stops the fan, waits for standstill or one
 second and masks interrupts. It erases the 2 KiB page at `0x08007800`, below the
 application, programs `01 ff ff ff` there and resets. The 3H's flag address would
 hit the application's vector table. On request, only a mark that reads back
@@ -64,7 +61,7 @@ for 60 s counts as failed.
 With an initially clear flag, loss of power before erase leaves the
 existing application selected. After a completed erase (`0xff`) or
 successful programming (`0x01`), the loader opens its update window.
-The emulator models cuts between operations. It cannot establish the
+The simulation models cuts between operations. It cannot establish the
 result of a partially completed erase or program. The entry runs from
 flash. A flash stall that prevents instruction execution can also
 prevent the timeout and reset.

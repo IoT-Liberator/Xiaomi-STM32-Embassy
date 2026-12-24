@@ -99,13 +99,3 @@ pub fn recover_debug_halt() {
     Tim4Hw.restart_count();
     Tim4Hw.enable();
 }
-/// Simulation mutant: feed from tick handler.
-#[cfg(all(feature = "hal", feature = "mutant-deadline-fed-by-tick"))]
-pub fn feed_from_tick() {
-    Tim4Hw.restart_count();
-}
-/// Simulation mutant: mask update interrupts.
-#[cfg(all(feature = "hal", feature = "mutant-deadline-irq-ignored"))]
-pub fn ignore_deadline_irq() {
-    embassy_stm32::pac::TIM4.dier().modify(|w| w.set_uie(false));
-}

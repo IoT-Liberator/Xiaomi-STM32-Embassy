@@ -2,78 +2,99 @@
 //! the observations and stimuli of `common.resource`, so
 //! each scenario reads the same in both simulators and has the same name.
 //!
-//! The firmware variants come from the environment; `cargo xtask` builds
-//! them and sets the variables (mcu/xtask/src/cortexsim.rs):
-//!   SIM_ELF                  feature `sim`
-//!   SIM_BRAKE_ELF            `sim,fan-brake`
-//!   SIM_FAULT_ELF            `sim,sim-fault-inject`
-//!   SIM_BRAKE_FAULT_ELF      `sim,sim-fault-inject,fan-brake`
-//!   SIM_CURVE_ELF            `sim,sim-curve-forced`
-//!   SIM_PARAMS_UNKNOWN_ELF   `sim,sim-params-unknown`
-//! A scenario whose image is not named is skipped with a note, or fails when
-//! SIM_REQUIRE_IMAGES=1, as in the full run.
+//! `cargo xtask sim` names the image: SIM_FILE is the packed file, the bytes
+//! that go onto a unit, and SIM_ELF gives the names of its symbols and log
+//! messages. Without SIM_FILE the program in the ELF runs.
 #![allow(dead_code)]
 
+use cortexsim_core::cpu::Memory;
 use cortexsim_core::mcu::Stop;
 use cortexsim_purifier::board::{Board, Options};
 use cortexsim_purifier::defmt::Table;
+use cortexsim_purifier::devices::fan::FanParams;
+use cortexsim_purifier::elf::{Elf, Segment};
 
 pub struct Sim {
     pub b: Board,
-    pub elf: Vec<u8>,
+    table: Table,
+    rtt: Rtt,
 }
 
-pub fn image(var: &str) -> Option<Vec<u8>> {
-    match std::env::var(var) {
-        Ok(p) => Some(std::fs::read(&p).unwrap_or_else(|e| panic!("{var}={p}: {e}"))),
-        Err(_) => {
-            assert!(std::env::var("SIM_REQUIRE_IMAGES").as_deref() != Ok("1"), "{var} is not set");
-            eprintln!("skipped: {var} is not set");
-            None
+/// The log as a debug probe reads it, from a ring buffer in RAM.
+struct Rtt {
+    at: u32,
+    read: u32,
+    bytes: Vec<u8>,
+}
+
+impl Rtt {
+    /// Take what is new. The application must have started its log.
+    fn poll(&mut self, mem: &impl Memory) {
+        // The control block: a mark of 16 bytes, two counts, then the first
+        // channel with its name, buffer, size, write and read positions.
+        if mem.read32(self.at) != u32::from_le_bytes(*b"SEGG") {
+            self.read = 0;
+            return;
+        }
+        let word = |i: u32| mem.read32(self.at + 24 + 4 * i);
+        let (buffer, size, write) = (word(1), word(2), word(3));
+        while self.read != write && write < size {
+            self.bytes.push(mem.read8(buffer + self.read));
+            self.read = (self.read + 1) % size;
         }
     }
 }
 
+/// The packed file of the board and its ELF, unless another board is asked for.
+fn image() -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    if std::env::var("SIM_BOARD").as_deref() != Ok("mb3") {
+        eprintln!("skipped: SIM_BOARD is not mb3");
+        return None;
+    }
+    let read = |var: &str| {
+        std::env::var(var).ok().map(|p| std::fs::read(&p).unwrap_or_else(|e| panic!("{var}={p}: {e}")))
+    };
+    Some((read("SIM_ELF").expect("SIM_ELF is not set"), read("SIM_FILE")))
+}
+
 /// A board with no host on the MIIO link.
-pub fn prepare(var: &str) -> Option<Sim> {
-    prepare_with(var, |o| o.host_step_ms = 0)
+pub fn prepare() -> Option<Sim> {
+    prepare_with(|o| o.host_step_ms = 0)
 }
 
 /// "Prepare Link Machine": the MIIO host answers every 20 ms.
-pub fn prepare_link(var: &str) -> Option<Sim> {
-    prepare_with(var, |_| {})
+pub fn prepare_link() -> Option<Sim> {
+    prepare_with(|_| {})
 }
 
-pub fn prepare_with(var: &str, f: impl FnOnce(&mut Options)) -> Option<Sim> {
-    let elf = image(var)?;
-    let mut o = Options::default();
-    // SIM_FAN=bench: the 3H bench profile (FG = clock, inertia) instead
-    // of the placeholders.
-    if std::env::var("SIM_FAN").as_deref() == Ok("bench") {
-        o.fan = cortexsim_purifier::devices::fan::FanParams::bench_3h();
-    }
+pub fn prepare_with(f: impl FnOnce(&mut Options)) -> Option<Sim> {
+    let (symbols, file) = image()?;
+    let mut o = Options { fan: FanParams::bench_3h(), ..Options::default() };
     f(&mut o);
-    let b = Board::new(&elf, o).expect("board");
-    Some(Sim { b, elf })
+    let mut elf = Elf::parse(&symbols).expect("ELF");
+    if let Some(data) = file {
+        elf.segments = vec![Segment { paddr: SLOT, data }];
+    }
+    let at = |name: &str| elf.symbols.iter().find(|s| s.2 == name).map(|s| s.0);
+    let rtt = Rtt { at: at("_SEGGER_RTT").expect("the image has no log"), read: 0, bytes: vec![] };
+    let b = Board::from_image(elf, SLOT + 0x200, o).expect("board");
+    Some(Sim { b, table: Table::from_elf(&symbols).expect("log messages"), rtt })
 }
 
-/// A full flash image (loader and application) from `var`, booting
-/// through its own loader, with the MIIO host answering.
-pub fn prepare_flash(var: &str) -> Option<Sim> {
-    let flash = image(var)?;
-    let b = Board::from_flash_image(&flash, Options::default()).expect("board");
-    Some(Sim { b, elf: Vec::new() })
-}
+/// Where the packed file goes, header first.
+const SLOT: u32 = 0x0800_C000;
 
 impl Sim {
-    /// The raw text written to USART2 so far (stock images log in ASCII).
-    pub fn text_log(&self) -> String {
-        self.b.serial[2].iter().map(|x| x.1 as char).collect()
-    }
     /// Run `ms` of virtual time; the run must not stop early or touch
     /// anything unmapped/unmodelled.
     pub fn run_ms(&mut self, ms: u64) {
-        let st = self.b.run_ms(ms);
+        let end = self.b.mcu.ns() + ms * 1_000_000;
+        let mut st = Stop::Reached;
+        // The log buffer holds 1 KiB, much more than a millisecond's.
+        while st == Stop::Reached && self.b.mcu.ns() < end {
+            st = self.b.run_until_ns((self.b.mcu.ns() + 1_000_000).min(end));
+            self.rtt.poll(&self.b.mcu.mem);
+        }
         assert_eq!(st, Stop::Reached, "stopped: {st:?} at {}", self.b.describe(self.b.mcu.cpu.regs.r[15] & !1));
         let e = self.b.mcu.sys.strict.errors.borrow();
         assert!(e.is_empty(), "unmapped/unmodelled: {:?}", &e[..e.len().min(4)]);
@@ -106,7 +127,6 @@ impl Sim {
         let sys = &self.b.mcu.sys;
         // Code space (flash, its alias) and SRAM: memory; the rest: the bus.
         if addr < 0x4000_0000 {
-            use cortexsim_core::cpu::Memory;
             self.b.mcu.mem.read32(addr)
         } else {
             sys.p.probe_read(sys, addr, 4)
@@ -116,7 +136,6 @@ impl Sim {
     /// interface's program sequence is bypassed), the rest through the bus.
     pub fn write32(&mut self, addr: u32, v: u32) {
         if (0x2000_0000..0x4000_0000).contains(&addr) {
-            use cortexsim_core::cpu::Memory;
             self.b.mcu.mem.write32(addr, v);
         } else if addr < 0x2000_0000 {
             self.b.mcu.load(&v.to_le_bytes(), addr);
@@ -129,30 +148,27 @@ impl Sim {
         if addr < 0x2000_0000 {
             self.b.mcu.load(&[v], addr);
         } else {
-            use cortexsim_core::cpu::Memory;
             self.b.mcu.mem.write8(addr, v);
         }
     }
     pub fn read8(&self, addr: u32) -> u8 {
-        use cortexsim_core::cpu::Memory;
         self.b.mcu.mem.read8(addr)
     }
     pub fn symbol(&self, name: &str) -> u32 {
         self.b.elf.symbol(name).unwrap_or_else(|| panic!("no symbol {name}"))
     }
-    /// The defmt log on USART2 so far, decoded.
+    /// The log so far, decoded.
     pub fn log(&self) -> Vec<String> {
-        let t = Table::from_elf(&self.elf).expect("defmt table");
-        let data: Vec<u8> = self.b.serial[2].iter().map(|x| x.1).collect();
-        t.decode_stream(&data)
+        self.table.decode_stream(&self.rtt.bytes)
     }
     pub fn log_contains(&self, text: &str) -> bool {
         self.log().iter().any(|l| l.contains(text))
     }
-    /// SIM_KEY_EVENTS: short/long counts of key 0 (touch) and key 1 (button).
+    /// Short and long presses the firmware logged, of the touch key and the button.
     pub fn key_counts(&self) -> [u32; 4] {
-        let base = self.symbol("SIM_KEY_EVENTS");
-        [0, 1, 2, 3].map(|i| self.read32(base + 4 * i))
+        let log = self.log();
+        ["touch: short", "touch: long", "button: short", "button: long"]
+            .map(|key| log.iter().filter(|l| l.contains(key)).count() as u32)
     }
 
     // MIIO host (MiioHost.py keywords) ----------------------------------
@@ -436,3 +452,13 @@ pub fn is_version(v: &str) -> bool {
 /// (CortexSim's docs/SCENARIO_TIMING.md, safety.rs). Only waits for the first start use
 /// it; a scenario's own limit is kept when it is larger.
 pub const FIRST_START_MS: u64 = 3000;
+
+/// Fan clocks of the image, Hz: a quarter of the speed in rpm.
+pub mod hz {
+    /// Auto with the simulated sensor at rest, corrected to 50 µg/m³.
+    pub const AUTO: u32 = 192;
+    /// Sleep, also Auto in clean air and without a reading.
+    pub const LOWEST: u32 = 97;
+    /// Manual levels 1 to 3.
+    pub const MANUAL: [u32; 3] = [192, 400, 475];
+}

@@ -1,0 +1,15 @@
+Board: mb3
+Suite: nv
+Fails: A Stored Off Never Runs The Motor, Even With A Slow Read-Out: nv: the motor ran before or despite the stored Off
+
+--- a/mcu/crates/purifier-runtime/src/lib.rs
++++ b/mcu/crates/purifier-runtime/src/lib.rs
+@@ -174,7 +174,7 @@
+         {
+             self.motor_override = None;
+         }
+-        let hz = if !nv_handed_over {
++        let hz = if !nv_handed_over && false {
+             // The read-out is still pending: what the settings will be is not known yet.
+             0
+         } else if let Some((hz, _)) = self.motor_override.filter(|_| step.demand_hz > 0) {

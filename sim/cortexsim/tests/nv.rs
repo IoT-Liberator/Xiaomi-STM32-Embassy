@@ -8,7 +8,6 @@
 mod common;
 use common::*;
 
-const SIM: &str = "SIM_ELF";
 
 fn nv_should_not_be_written(s: &Sim) {
     assert_eq!(s.b.ee.borrow().data_writes, 0, "write: the EEPROM was written");
@@ -33,7 +32,7 @@ fn digest(s: &Sim) -> String {
 
 #[test]
 fn the_whole_eeprom_is_read_twice_and_never_written() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     {
         let mut e = s.b.ee.borrow_mut();
         for (a, v) in [(0x0000, 1), (0x0040, 2), (0x0203, 3), (0x1000, 4), (0x1FFF, 5)] {
@@ -53,7 +52,7 @@ fn the_whole_eeprom_is_read_twice_and_never_written() {
 
 #[test]
 fn a_blank_eeprom_is_reported_as_a_storage_fault() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.b.ee.borrow_mut().blank();
     let d = digest(&s);
     s.establish();
@@ -65,7 +64,7 @@ fn a_blank_eeprom_is_reported_as_a_storage_fault() {
 
 #[test]
 fn a_read_glitch_is_caught_by_the_second_pass() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.b.ee.borrow_mut().glitch_on_read = 100;
     let d = digest(&s);
     s.establish();
@@ -79,7 +78,7 @@ fn a_read_glitch_is_caught_by_the_second_pass() {
 
 #[test]
 fn an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.b.ee.borrow_mut().noisy = true;
     s.establish();
     s.host_run(8000);
@@ -100,7 +99,7 @@ fn an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stay
 
 #[test]
 fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     {
         let mut e = s.b.ee.borrow_mut();
         for a in 0x01E0..=0x01E3 {
@@ -114,7 +113,7 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
     for _ in 0..600 {
         s.run_ms(10);
         assert_eq!(s.clock(), 0, "nv: the motor ran before or despite the stored Off");
-        if restored_at.is_none() && s.b.serial[2].len() > 0 && s.host_now() % 200 == 0 && s.log_contains("power=false") {
+        if restored_at.is_none() && s.host_now() % 200 == 0 && s.log_contains("power=false") {
             restored_at = Some(s.host_now());
         }
         if restored_at.is_some_and(|t| s.host_now() >= t + 1000) {
@@ -129,7 +128,7 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
 
 #[test]
 fn a_failed_read_out_runs_the_motor_only_after_it_has_ended() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.b.ee.borrow_mut().noisy = true;
     let mut started = false;
     for _ in 0..800 {
@@ -152,7 +151,7 @@ fn a_failed_read_out_runs_the_motor_only_after_it_has_ended() {
 /// a tag.
 #[test]
 fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     let uid = [0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58];
     s.b.rfid.borrow_mut().tag = Some(cortexsim_purifier::devices::Ntag::new(uid, cortexsim_purifier::devices::Password::Any));
     s.establish();

@@ -24,7 +24,7 @@ pub const RESTART_AFTER_INVALID: u8 = 3;
 /// Decode and validate a frame.
 pub fn decode(frame: &[u8; FRAME_LEN]) -> Result<Reading, FrameError> {
     let &[a, b, c, d, e, f] = frame;
-    if !cfg!(feature = "mutant-crc-ignored") && (crc8([a, b]) != c || crc8([d, e]) != f) {
+    if crc8([a, b]) != c || crc8([d, e]) != f {
         return Err(FrameError::Crc);
     }
     let t = u16::from_be_bytes([a, b]);
@@ -90,7 +90,7 @@ impl Sht3x {
             }
             Err(e) => {
                 self.invalid = self.invalid.saturating_add(1);
-                if !cfg!(feature = "mutant-no-restart") && self.invalid >= RESTART_AFTER_INVALID {
+                if self.invalid >= RESTART_AFTER_INVALID {
                     self.started = false;
                 }
                 Err(Error::Frame(e))

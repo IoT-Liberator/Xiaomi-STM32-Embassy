@@ -62,7 +62,7 @@ persistence path and does not schedule an MCU reboot.
 The [Controls](../mcu/crates/panel-service/src/controls.rs) state machine
 waits for all keys to be released after startup or an overlap. It accepts a
 single key at a time. A hold fires once when sampled at or beyond its threshold,
-including on release. The following actions describe the emulator application.
+including on release. The following actions describe the application of the other four models.
 
 | Key | Tap | Elite hold | 4 and 4 Pro hold |
 |---|---|---|---|

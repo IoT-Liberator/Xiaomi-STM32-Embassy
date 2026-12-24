@@ -5,7 +5,6 @@ mod common;
 use common::*;
 use std::collections::BTreeSet;
 
-const SIM: &str = "SIM_ELF";
 
 fn seed_word(s: &Sim, offset: usize, value: u32) {
     let mut ee = s.b.ee.borrow_mut();
@@ -61,7 +60,7 @@ fn wear_window(s: &mut Sim, used: u32, pm: u16, level: u32, early: u64, later: u
 
 #[test]
 fn stored_filter_values_are_reported() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     seed_filter(&s, 360_000, 3500);
     s.establish();
     only_filter(&mut s, 0, 3000, 100, 97, "seed: stored values missing");
@@ -69,7 +68,7 @@ fn stored_filter_values_are_reported() {
 
 #[test]
 fn heavy_air_wears_at_twice_the_rate() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     // PM2.5 200 is above 150. The first second, before a reading, counts
     // light: shorter than the early-window margin. The lowest level shows
     // the fan speed does not decide the class.
@@ -78,21 +77,21 @@ fn heavy_air_wears_at_twice_the_rate() {
 
 #[test]
 fn medium_air_wears_at_one_and_a_half_times_the_rate() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     // PM2.5 100: above the default "good" threshold 75, at most 150.
     wear_window(&mut s, 363_570, 100, 2, 16_000, 8000);
 }
 
 #[test]
 fn clean_air_wears_at_the_base_rate() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     // PM2.5 20 at the highest level: still light.
     wear_window(&mut s, 363_590, 20, 3, 7000, 7000);
 }
 
 #[test]
 fn a_stopped_fan_does_not_wear_the_filter() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     seed_filter(&s, 363_590, 3500);
     s.establish();
     assert_eq!(s.host_set(2, 2, "false"), 0, "stopped: power off refused");
@@ -113,7 +112,7 @@ fn a_stopped_fan_does_not_wear_the_filter() {
 
 #[test]
 fn an_unrecognised_eeprom_gives_no_filter_values() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.b.ee.borrow_mut().blank();
     s.establish();
     s.host_run(5000);
@@ -123,7 +122,7 @@ fn an_unrecognised_eeprom_gives_no_filter_values() {
 
 #[test]
 fn an_out_of_range_filter_life_falls_back_to_the_default() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     seed_filter(&s, 1_260_000, 0);
     s.establish();
     only_filter(&mut s, 0, 3000, 350, 90, "seed: default life missing");
@@ -131,7 +130,7 @@ fn an_out_of_range_filter_life_falls_back_to_the_default() {
 
 #[test]
 fn an_exhausted_filter_reports_zero() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     seed_filter(&s, 7_203_600, 2000);
     s.establish();
     only_filter(&mut s, 0, 3000, 2001, 0, "seed: exhausted life missing");

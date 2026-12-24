@@ -9,9 +9,9 @@ See [local validation](LOCAL_VALIDATION.md) for setup commands.
 | Component | Purpose and configuration |
 | --- | --- |
 | [Embassy STM32 on 3H](../mcu/boards/board-3h/Cargo.toml) | STM32F412RE peripheral access. TIM2 runs Embassy time. TIM5 drives the motor. |
-| [Embassy STM32 on the four emulator targets](../mcu/boards/purifier-ports/Cargo.toml) | F412RE, F103RC or F103RE feature graph per target. TIM5 runs Embassy time. [Clock adjustments](../mcu/boards/purifier-ports/PORTS.md) belong to the port. |
+| [Embassy STM32 on the other four boards](../mcu/boards/purifier-ports/Cargo.toml) | F412RE, F103RC or F103RE feature graph per target. TIM5 runs Embassy time. [Clock adjustments](../mcu/boards/purifier-ports/PORTS.md) belong to the port. |
 | [3H application](../mcu/apps/app-3h/Cargo.toml) | Cortex-M runtime, Embassy executors, board-specific critical sections, UART and RTT diagnostics |
-| [Shared simulator application](../mcu/apps/app-purifier/Cargo.toml) | Thread executor, Cortex-M runtime, selected board, controller, link and panel services |
+| [Shared application](../mcu/apps/app-purifier/Cargo.toml) | Thread executor, Cortex-M runtime, selected board, controller, link and panel services |
 | [Display](../mcu/crates/ui/Cargo.toml) | Shared grayscale renderer and [heapless QR encoder](../mcu/crates/pairing-qr/Cargo.toml). The compiled font data is in the repository. |
 | [Build tools](../mcu/xtask/Cargo.toml) | Host CLI, ELF inspection and image packing. [Cargo configuration](../mcu/.cargo/config.toml) selects flip-link for Arm. |
 | [CortexSim](../sim/cortexsim/Cargo.toml) | Simulator for the board tests, pinned by revision in a workspace of its own. It is not a dependency of the firmware. |

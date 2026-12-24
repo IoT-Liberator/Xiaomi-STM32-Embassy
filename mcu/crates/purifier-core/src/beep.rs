@@ -86,7 +86,7 @@ impl Beeper {
                 }
             }
             Pattern::Identify { start, end } => {
-                if now >= end && !cfg!(feature = "mutant-beep-identify-never-ends") {
+                if now >= end {
                     self.silence();
                     return idle;
                 }
@@ -109,11 +109,7 @@ impl Beeper {
                     cycle.saturating_sub(phase)
                 };
                 let transition = now.as_millis().saturating_add(delta);
-                let deadline = if cfg!(feature = "mutant-beep-identify-never-ends") {
-                    transition
-                } else {
-                    transition.min(end.as_millis())
-                };
+                let deadline = transition.min(end.as_millis());
                 Output {
                     sounding,
                     next: (deadline > now.as_millis()).then_some(Instant::from_millis(deadline)),

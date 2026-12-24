@@ -4,7 +4,6 @@
 mod common;
 use common::*;
 
-const SIM: &str = "SIM_ELF";
 const BOOT_EXTRA_MS: u64 = 4000;
 
 fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
@@ -32,7 +31,7 @@ fn silent(s: &mut Sim, ms: u64, step: u64, msg: &str) {
 
 #[test]
 fn silent_at_startup_and_timer_has_the_expected_frequency() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     silent(&mut s, 1000, 10, "buzzer: sounded at startup");
     let (psc, arr) = (s.read32(0x4001_0428), s.read32(0x4001_042C));
     let hz = 56e6 / ((psc + 1) as f64 * (arr + 1) as f64);
@@ -53,7 +52,7 @@ fn silent_at_startup_and_timer_has_the_expected_frequency() {
 
 #[test]
 fn a_button_chirps_without_a_link_and_with_buzzer_enabled() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.run_ms(300);
     let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
     assert!((8..=18).contains(&n), "buzzer: offline chirp duration incorrect ({n})");
@@ -69,7 +68,7 @@ fn a_button_chirps_without_a_link_and_with_buzzer_enabled() {
 
 #[test]
 fn buzzer_setting_suppresses_chirps_but_not_presses() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     set_ok(&mut s, 5, 1, "false");
     let before = s.key_counts();
@@ -79,7 +78,7 @@ fn buzzer_setting_suppresses_chirps_but_not_presses() {
 
 #[test]
 fn update_hold_silences_the_panel() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     // The EEPROM read-out (blocking, at the 100 kHz bus rate, the first
     // ~2 s) and the frames of the boot logo (blocking SPI, the first ~3.4 s)
@@ -128,15 +127,15 @@ fn update_hold_silences_the_panel() {
 
 #[test]
 fn the_fan_clock_is_unchanged_by_buzzer_requests() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
-    s.wait_for_clock(1000, 4000).expect("buzzer: fan did not start");
+    s.wait_for_clock(hz::AUTO, 4000).expect("buzzer: fan did not start");
     set_ok(&mut s, 5, 1, "true");
     s.button(true);
     s.run_ms(100);
     s.button(false);
     for _ in 0..50 {
         s.host_run(10);
-        assert_eq!(s.clock(), 1000);
+        assert_eq!(s.clock(), hz::AUTO);
     }
 }

@@ -4,7 +4,6 @@
 mod common;
 use common::*;
 
-const SIM: &str = "SIM_ELF";
 // mcu/boards/board-3h/src/update_entry.rs.
 const FLAG: u32 = 0x0800_8000;
 const SECTOR2_END: u32 = 0x0800_BFFF;
@@ -26,7 +25,7 @@ fn is_image(v: &str) -> bool {
 
 #[test]
 fn the_running_image_is_described_on_service_91() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     let version = s.host_get(91, 5);
     assert!(is_version(&version), "update: 91:5 is {version}");
@@ -36,7 +35,7 @@ fn the_running_image_is_described_on_service_91() {
 
 #[test]
 fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     // The host answers every 10 ms in this test.
     s.b.opts.host_step_ms = 10;
     for a in OUTSIDE {
@@ -49,7 +48,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     s.establish();
     s.host_set(2, 5, "3");
     s.host_set(2, 4, "3");
-    s.wait_for_link_clock(1600, FIRST_START_MS, "update: fan did not reach 1600");
+    s.wait_for_link_clock(hz::MANUAL[2], FIRST_START_MS, "update: fan did not reach level 3");
     // A counted attempt (record word for one, boot_attempt.rs): only a
     // verified flag clears it.
     s.write32(0x2003_FFF0, 0xB07A_01FE);
@@ -99,10 +98,10 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
 
 #[test]
 fn the_same_path_works_for_a_host_that_never_probed_service_91() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.write8(FLAG, 0x00);
     s.host_wait_line("get_down", 4000, Some(0)).unwrap();
-    s.wait_for_link_clock(1000, 3000, "update: auto fan did not start");
+    s.wait_for_link_clock(hz::AUTO, 3000, "update: auto fan did not start");
     s.b.host.poll_update = true;
     // Erasing the flag sector takes up to 400 ms (16 KiB sector, x8).
     // 1500 ms is the budget without the erase (CortexSim's docs/SCENARIO_TIMING.md).

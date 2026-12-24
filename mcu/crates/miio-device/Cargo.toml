@@ -26,4 +26,3 @@ unimplemented = "deny"
 unreachable = "deny"
 
 [features]
-product-io = []

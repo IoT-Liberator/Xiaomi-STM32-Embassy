@@ -28,7 +28,9 @@ before advancing. An explicit refusal delays the retry by 300 ms. The
 four-digit version combines two decimal digits each for minor and patch,
 capped at 99 per component. [Service 91](MIIO_EXTENSIONS.md#faults-and-identity)
 provides the full version. `down MIIO_model_req` and `down MIIO_mcu_version_req`
-repeat just the requested line.
+repeat just the requested line, at any time: also before the start sequence is
+through, with the unit off and after a motor fault. Only the MCU update hold is
+silent. The [common test](FUNCTIONS.md) asks every model in these states.
 
 ## Line exchange
 
@@ -113,9 +115,8 @@ It flushes UART, waits 5 ms, checks again and invokes [update entry](UPDATE_ENTR
 The [stock bootloader](STOCK_BOOTLOADER.md) handles the transfer. After
 restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 
-On **Elite, 4, 4 Pro and Smartmi**, the simulator application stays in the
-quiet hold until restart. It has no boot-flag writer, reset handover or
-transfer handler, except for the 4 Pro's [optional one](UPDATE_ENTRY.md#4-pro). The independent [host update screen](UI_OLED.md#update-progress)
+On **Elite, 4 and Smartmi** the application stays in the quiet hold until
+restart. The **4 Pro** [hands over to its loader](UPDATE_ENTRY.md#4-pro). The independent [host update screen](UI_OLED.md#update-progress)
 does not initiate an MCU update.
 
 ## Tests

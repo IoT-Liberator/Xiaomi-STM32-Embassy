@@ -4,10 +4,10 @@ use purifier_core::{Controller, Instant, MotorParams, Request, SpeedTable};
 use purifier_runtime::{Cycle, Inputs};
 
 fn setup() -> (Cycle, Controller, Front) {
-    let motor = MotorParams::new(board_3h::motor_params().unwrap()).unwrap();
+    let motor = MotorParams::new(board_3h::motor_params()).unwrap();
     let ctl = Controller::new(
         board_3h::boot_settings(),
-        SpeedTable::new(board_3h::speed_table().unwrap(), motor),
+        SpeedTable::new(board_3h::speed_table(), motor),
     );
     (
         Cycle::new(

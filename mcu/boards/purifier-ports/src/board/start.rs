@@ -4,8 +4,7 @@
 //! A start is counted in the backup registers until the application marks it
 //! healthy. A fault before that mark stops the fan and resets, and the watchdog
 //! turns a hang into the same. After three failed starts in a row the fourth
-//! does not run the application: with the `stock-loader` feature it hands over
-//! to the loader, without it the controller stays stopped.
+//! does not run the application: it hands over to the loader.
 //!
 //! A fault or a hang behind the mark starts the application again as well. The
 //! third one stays stopped until a power cycle. Ten good minutes clear the count.
@@ -150,9 +149,9 @@ extern "C" fn prepare() {
     let (action, next) = on_boot(word);
     write_record(next);
     if action == Action::ReturnToLoader {
-        #[cfg(feature = "stock-loader")]
+        #[cfg(feature = "vb4")]
         super::loader::enter();
-        #[cfg(not(feature = "stock-loader"))]
+        #[cfg(not(feature = "vb4"))]
         halt()
     }
     if !ready {

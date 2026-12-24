@@ -1,5 +1,4 @@
-//! Injected faults (the sim-fault-inject
-//! build), the fault stop, the boot-attempt record across resets, and the
+//! Faults made from outside, on the image as it ships: the fault stop, the boot-attempt record across resets, and the
 //! supervisor deadline (TIM4 one-pulse, gating TIM5 through ITR2).
 //!
 //! A write watch on TIM4/TIM5 and TIM4's TRGO history show the feeds, stray
@@ -8,11 +7,7 @@
 mod common;
 use common::*;
 
-const FAULT: &str = "SIM_FAULT_ELF";
-const BRAKE_FAULT: &str = "SIM_BRAKE_FAULT_ELF";
-/// Every scenario runs on both, as the Robot suite does with BRAKE:True.
-const IMAGES: [&str; 2] = [FAULT, BRAKE_FAULT];
-const DEMAND_HZ: u32 = 1000;
+const DEMAND_HZ: u32 = hz::AUTO;
 const RECORD: u32 = 0x2003_FFF0;
 const TIM4: u32 = 0x4000_0800;
 const TIM5: u32 = 0x4000_0C00;
@@ -91,12 +86,8 @@ fn tim5_enabled_at(log: &[(u64, u32, u32)], c: u64) -> bool {
     cr1 & 1 != 0 && ccer & 0x10 != 0 && arr != 0
 }
 
-fn prepare_fault(var: &str) -> Option<(Sim, Deadline)> {
-    let brake = var == BRAKE_FAULT;
-    let s = prepare_with(var, |o| {
-        o.host_step_ms = 0;
-        o.fan.brake_enabled = brake;
-    })?;
+fn prepare_fault() -> Option<(Sim, Deadline)> {
+    let s = prepare()?;
     let d = Deadline::watch(&s);
     Some((s, d))
 }
@@ -146,9 +137,94 @@ fn fault_reset_should_not_have_been_requested(s: &Sim, msg: &str) {
     assert!(!s.reset_requested(), "{msg} (reset log)");
 }
 
-fn inject_fault(s: &mut Sim, value: u32) {
-    let a = s.symbol("SIM_FAULT_REQUEST");
-    s.write32(a, value);
+#[derive(Clone, Copy)]
+enum Fault {
+    /// A panic in the main program.
+    Panic,
+    UndefinedInstruction,
+    /// A request on a line without a handler.
+    StrayInterrupt,
+    /// A panic in the task that drives the motor.
+    SupervisorPanic,
+    /// That task never returns.
+    SupervisorStall,
+    /// The main program hangs with every interrupt masked.
+    MaskedStall,
+    /// It hangs inside a critical section.
+    SectionStall,
+}
+
+/// RAM between the stack and what else is in use.
+const SPARE: u32 = 0x2001_0000;
+/// Exception number of the interrupt that runs the motor's tasks (SPI4).
+const MOTOR_TASKS: u32 = 16 + 84;
+/// SPI5: unused, no handler.
+const STRAY: u32 = 85;
+
+/// Run until the processor executes at this level: 0 the main program, else
+/// the number of the exception.
+fn run_to(s: &mut Sim, level: u32) {
+    for _ in 0..200_000 {
+        let cpu = &s.b.mcu.cpu;
+        if cpu.ipsr & 0x1FF == level && cpu.regs.primask == 0 && cpu.regs.basepri == 0 {
+            return;
+        }
+        let next = s.b.mcu.ns() + 500;
+        s.b.run_until_ns(next);
+    }
+    panic!("fault: the processor never ran at level {level}");
+}
+
+/// Go on at `address`, as after a call from where the program is.
+fn go_to(s: &mut Sim, address: u32) {
+    s.b.mcu.cpu.regs.r[15] = address | 1;
+    s.b.mcu.cpu.sleeping = false;
+    s.b.mcu.sys.cpu_sleeping.set(false);
+}
+
+/// Fail like `None.expect(text)` there.
+fn panic_with(s: &mut Sim, text: &str) {
+    let expect = s.b.elf.symbols.iter().find(|x| x.2.contains("option") && x.2.ends_with("expect_failed"));
+    let expect = expect.expect("the panic of expect()").0;
+    let (words, name) = (SPARE + 0x40, "test");
+    for (i, b) in text.bytes().enumerate() {
+        s.write8(SPARE + i as u32, b);
+    }
+    for (i, b) in name.bytes().chain([0]).enumerate() {
+        s.write8(words + 0x20 + i as u32, b);
+    }
+    // The place in the source: file name, its length, line, column.
+    for (i, w) in [words + 0x20, name.len() as u32, 1, 1].into_iter().enumerate() {
+        s.write32(words + 4 * i as u32, w);
+    }
+    let r = &mut s.b.mcu.cpu.regs.r;
+    (r[0], r[1], r[2]) = (SPARE, text.len() as u32, words);
+    go_to(s, expect);
+}
+
+fn inject_fault(s: &mut Sim, fault: Fault) {
+    let supervisor = matches!(fault, Fault::SupervisorPanic | Fault::SupervisorStall);
+    run_to(s, if supervisor { MOTOR_TASKS } else { 0 });
+    // `b .` and an undefined instruction.
+    s.write32(SPARE + 0x80, 0xDE00_E7FE);
+    match fault {
+        Fault::Panic => panic_with(s, "injected"),
+        Fault::SupervisorPanic => panic_with(s, "injected supervisor panic"),
+        Fault::UndefinedInstruction => go_to(s, SPARE + 0x82),
+        Fault::StrayInterrupt => {
+            s.write32(0xE000_E200 + 4 * (STRAY / 32), 1 << (STRAY % 32));
+            s.write32(0xE000_E100 + 4 * (STRAY / 32), 1 << (STRAY % 32));
+        }
+        Fault::SupervisorStall => go_to(s, SPARE + 0x80),
+        Fault::MaskedStall => {
+            s.b.mcu.cpu.regs.primask = 1;
+            go_to(s, SPARE + 0x80);
+        }
+        Fault::SectionStall => {
+            s.b.mcu.cpu.regs.basepri = 0x10;
+            go_to(s, SPARE + 0x80);
+        }
+    }
 }
 
 fn wait_for_stop(s: &mut Sim, msg: &str) {
@@ -176,39 +252,25 @@ fn handler_stopped_the_timer(s: &Sim, d: &mut Deadline) {
     assert_eq!(d.stats(s).gate_stops, 0, "fault: the deadline gate stopped the clock before the handler did");
 }
 
-fn fault_before_mark_requests_reset(value: u32) {
-    for image in IMAGES {
-        fault_before_mark_requests_reset_on(image, value);
-    }
-}
-
-fn fault_before_mark_requests_reset_on(image: &str, value: u32) {
-    let Some((mut s, _d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+fn fault_before_mark_requests_reset(fault: Fault) {
+    let Some((mut s, _d)) = prepare_fault() else { return };
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     assert_eq!(record(&s), 0xB07A_01FE, "fault: wrong record");
-    inject_fault(&mut s, value);
+    inject_fault(&mut s, fault);
     wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
     s.reset_should_have_been_requested("fault: no reset before the healthy mark");
     clock_stays_stopped(&mut s);
     assert_eq!(record(&s), 0xB07A_01FE, "fault: wrong record");
 }
 
-fn fault_stops_and_remains_stopped(value: u32, expected: &[&str]) {
-    for image in IMAGES {
-        fault_stops_and_remains_stopped_on(image, value, expected);
-    }
-}
-
-fn fault_stops_and_remains_stopped_on(image: &str, value: u32, expected: &[&str]) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+fn fault_stops_and_remains_stopped(fault: Fault, expected: &[&str]) {
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     assert_eq!(s.clock(), DEMAND_HZ, "fault: fan not running before injection");
     wait_for_fault_healthy_mark(&mut s);
-    inject_fault(&mut s, value);
+    inject_fault(&mut s, fault);
     wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
     fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
     handler_stopped_the_timer(&s, &mut d);
@@ -222,10 +284,6 @@ fn fault_log_should_contain(s: &Sim, expected: &[&str]) {
     for t in expected {
         assert!(s.log_contains(t), "fault: missing expected log {t}: {:?}", s.log());
     }
-}
-
-fn brake_should_be(s: &Sim, expected: bool, msg: &str) {
-    assert_eq!(s.b.fan.borrow().brake_asserted(), expected, "{msg}");
 }
 
 fn running_fan_with_an_armed_deadline(s: &mut Sim, d: &mut Deadline) {
@@ -272,22 +330,14 @@ fn wait_for_timer_expiry(s: &mut Sim, max_ms: u64, failure: &str) {
 
 #[test]
 fn three_faulting_starts_end_in_the_loader_window() {
-    for image in IMAGES {
-        three_faulting_starts_end_in_the_loader_window_on(image);
-    }
-}
-
-fn three_faulting_starts_end_in_the_loader_window_on(image: &str) {
-    let Some((mut s, _d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
-    let request = s.symbol("SIM_FAULT_REQUEST");
+    let Some((mut s, _d)) = prepare_fault() else { return };
     for expected in [0xB07A_01FEu32, 0xB07A_02FD, 0xB07A_03FC] {
         let resets = s.b.reset_log.len();
         enter_through_the_stand_in_loader(&mut s);
         start_healthy_fan(&mut s, "fault: fan did not start");
         s.run_ms(1000);
         assert_eq!(record(&s), expected, "fault: wrong record");
-        s.write32(request, 1);
+        inject_fault(&mut s, Fault::Panic);
         wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
         s.reset_should_have_been_requested("fault: no reset before the healthy mark");
         assert_eq!(s.b.reset_log.len(), resets + 1, "fault: no reset before the healthy mark");
@@ -318,48 +368,41 @@ fn three_faulting_starts_end_in_the_loader_window_on(image: &str) {
 
 #[test]
 fn a_panic_before_the_healthy_mark_stops_the_fan_and_requests_a_reset() {
-    fault_before_mark_requests_reset(1);
+    fault_before_mark_requests_reset(Fault::Panic);
 }
 
 #[test]
 fn an_undefined_instruction_before_the_healthy_mark_stops_the_fan_and_requests_a_reset() {
-    fault_before_mark_requests_reset(2);
+    fault_before_mark_requests_reset(Fault::UndefinedInstruction);
 }
 
 #[test]
 fn an_unexpected_interrupt_before_the_healthy_mark_stops_the_fan_and_requests_a_reset() {
-    fault_before_mark_requests_reset(3);
+    fault_before_mark_requests_reset(Fault::StrayInterrupt);
 }
 
 #[test]
 fn a_supervisor_panic_before_the_healthy_mark_stops_the_fan_and_requests_a_reset() {
-    fault_before_mark_requests_reset(5);
+    fault_before_mark_requests_reset(Fault::SupervisorPanic);
 }
 
 #[test]
 fn a_supervisor_stall_before_the_healthy_mark_stops_the_fan_and_requests_a_reset() {
-    fault_before_mark_requests_reset(6);
+    fault_before_mark_requests_reset(Fault::SupervisorStall);
 }
 
 #[test]
 fn a_critical_section_stall_before_the_healthy_mark_stops_the_fan_and_requests_a_reset() {
-    fault_before_mark_requests_reset(8);
+    fault_before_mark_requests_reset(Fault::SectionStall);
 }
 
 #[test]
 fn a_fault_with_a_damaged_record_halts() {
-    for image in IMAGES {
-        a_fault_with_a_damaged_record_halts_on(image);
-    }
-}
-
-fn a_fault_with_a_damaged_record_halts_on(image: &str) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     s.write32(RECORD, 0x1234_5678);
-    inject_fault(&mut s, 1);
+    inject_fault(&mut s, Fault::Panic);
     wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
     fault_reset_should_not_have_been_requested(&s, "fault: reset requested without a valid record");
     handler_stopped_the_timer(&s, &mut d);
@@ -369,14 +412,7 @@ fn a_fault_with_a_damaged_record_halts_on(image: &str) {
 
 #[test]
 fn a_fault_silences_the_buzzer() {
-    for image in IMAGES {
-        a_fault_silences_the_buzzer_on(image);
-    }
-}
-
-fn a_fault_silences_the_buzzer_on(image: &str) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     start_healthy_fan(&mut s, "fault: fan did not start");
     wait_for_fault_healthy_mark(&mut s);
     s.establish();
@@ -391,7 +427,7 @@ fn a_fault_silences_the_buzzer_on(image: &str) {
         }
     }
     assert!(on, "fault: buzzer did not start");
-    inject_fault(&mut s, 1);
+    inject_fault(&mut s, Fault::Panic);
     wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
     handler_stopped_the_timer(&s, &mut d);
     fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
@@ -408,33 +444,26 @@ fn a_fault_silences_the_buzzer_on(image: &str) {
 
 #[test]
 fn s3a_panic_stops_the_clock_and_it_stays_stopped() {
-    fault_stops_and_remains_stopped(1, &["fault: panic", "injected"]);
+    fault_stops_and_remains_stopped(Fault::Panic, &["fault: panic", "injected"]);
 }
 
 /// The core escalates the disabled UsageFault to HardFault, as ARMv7-M says:
 /// the log names the HardFault (CortexSim's docs/SCENARIO_TIMING.md).
 #[test]
 fn s3a_undefined_instruction_stops_the_clock_and_it_stays_stopped() {
-    fault_stops_and_remains_stopped(2, &["fault: HardFault"]);
+    fault_stops_and_remains_stopped(Fault::UndefinedInstruction, &["fault: HardFault"]);
 }
 
 #[test]
 fn s3a_unexpected_interrupt_stops_the_clock_and_it_stays_stopped() {
-    fault_stops_and_remains_stopped(3, &["fault: unexpected interrupt 85"]);
+    fault_stops_and_remains_stopped(Fault::StrayInterrupt, &["fault: unexpected interrupt 85"]);
 }
 
 /// Jumps to the handler code with an exhausted stack; does not exercise
 /// CPU exception entry.
 #[test]
 fn s3a_hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
-    for image in IMAGES {
-        s3a_hardfault_entry_with_an_exhausted_stack_stops_the_clock_on(image);
-    }
-}
-
-fn s3a_hardfault_entry_with_an_exhausted_stack_stops_the_clock_on(image: &str) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     wait_for_fault_healthy_mark(&mut s);
@@ -468,25 +497,18 @@ fn s3a_hardfault_entry_with_an_exhausted_stack_stops_the_clock_on(image: &str) {
 
 #[test]
 fn s3a_panic_in_the_supervisor_executor_stops_the_clock_and_it_stays_stopped() {
-    fault_stops_and_remains_stopped(5, &["fault: panic", "injected supervisor panic"]);
+    fault_stops_and_remains_stopped(Fault::SupervisorPanic, &["fault: panic", "injected supervisor panic"]);
 }
 
 #[test]
 fn fault_after_door_open_does_not_restart() {
-    for image in IMAGES {
-        fault_after_door_open_does_not_restart_on(image);
-    }
-}
-
-fn fault_after_door_open_does_not_restart_on(image: &str) {
-    let Some((mut s, _d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, _d)) = prepare_fault() else { return };
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     wait_for_fault_healthy_mark(&mut s);
     s.b.set_door(true);
     wait_for_stop(&mut s, "fault: door did not stop clock");
-    inject_fault(&mut s, 1);
+    inject_fault(&mut s, Fault::Panic);
     s.run_ms(50);
     s.b.set_door(false);
     clock_stays_stopped(&mut s);
@@ -496,14 +518,7 @@ fn fault_after_door_open_does_not_restart_on(image: &str) {
 
 #[test]
 fn control_fan_runs_for_five_seconds() {
-    for image in IMAGES {
-        control_fan_runs_for_five_seconds_on(image);
-    }
-}
-
-fn control_fan_runs_for_five_seconds_on(image: &str) {
-    let Some((mut s, _d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, _d)) = prepare_fault() else { return };
     start_healthy_fan(&mut s, "fault: fan did not start");
     for _ in 0..50 {
         s.run_ms(100);
@@ -511,43 +526,11 @@ fn control_fan_runs_for_five_seconds_on(image: &str) {
     }
 }
 
-/// Run with the brake build (feature fan-brake).
-#[test]
-fn fault_stop_asserts_the_brake() {
-    let Some((mut s, _d)) = prepare_fault(BRAKE_FAULT) else { return };
-    start_healthy_fan(&mut s, "fault: fan did not start");
-    s.run_ms(1000);
-    wait_for_fault_healthy_mark(&mut s);
-    // The line idles low (asserted) from reset: require the release first,
-    // so the check below is not vacuous.
-    brake_should_be(&s, false, "fault: precondition, brake not released while running");
-    let edges_before = s.b.fan.borrow().brake_edges;
-    inject_fault(&mut s, 1);
-    wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
-    brake_should_be(&s, true, "fault: brake not asserted after panic");
-    let (edges_after, stopped, asserted) = {
-        let f = s.b.fan.borrow();
-        (f.brake_edges, f.last_stop_us, f.last_brake_assert_us)
-    };
-    assert_eq!(edges_after, edges_before + 1, "fault: brake line toggled more than once");
-    assert!(asserted >= stopped, "fault: brake asserted before the clock stopped");
-    s.run_ms(1000);
-    brake_should_be(&s, true, "fault: brake released after panic");
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
-}
-
 /// TIM5 SMCR selects gated mode on ITR2 (TIM4), TIM4 exports its enable
 /// as TRGO in one-pulse mode.
 #[test]
 fn fan_timer_is_gated_by_the_deadline_timer() {
-    for image in IMAGES {
-        fan_timer_is_gated_by_the_deadline_timer_on(image);
-    }
-}
-
-fn fan_timer_is_gated_by_the_deadline_timer_on(image: &str) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     assert_eq!(s.read32(TIM5 + 8) & 0x77, 0x25, "deadline: fan timer is not gated");
     assert_eq!(s.read32(TIM4) & 0x9, 0x9, "deadline: TIM4 is not counting in one-pulse mode");
@@ -558,14 +541,7 @@ fn fan_timer_is_gated_by_the_deadline_timer_on(image: &str) {
 /// fires and runs the fault stop.
 #[test]
 fn s3b_lost_supervisor_tick_stops_the_clock_and_halts() {
-    for image in IMAGES {
-        s3b_lost_supervisor_tick_stops_the_clock_and_halts_on(image);
-    }
-}
-
-fn s3b_lost_supervisor_tick_stops_the_clock_and_halts_on(image: &str) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     let lost = s.now_us() as i64;
     // TIM4 DIER: CC1IE off, UIE on.
@@ -576,9 +552,6 @@ fn s3b_lost_supervisor_tick_stops_the_clock_and_halts_on(image: &str) {
     clock_stopped_within_the_deadline_of_the_last_feed(&s, &mut d);
     s.run_ms(10);
     assert!(!timer_enabled(&s), "deadline: the interrupt path did not stop the timer");
-    if image == BRAKE_FAULT {
-        brake_should_be(&s, true, "deadline: brake not asserted by the interrupt path");
-    }
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: supervisor deadline missed"]);
     fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
@@ -588,14 +561,7 @@ fn s3b_lost_supervisor_tick_stops_the_clock_and_halts_on(image: &str) {
 /// sleeps forever and only the gate acts.
 #[test]
 fn s3b_lost_timer_interrupts_close_the_hardware_gate() {
-    for image in IMAGES {
-        s3b_lost_timer_interrupts_close_the_hardware_gate_on(image);
-    }
-}
-
-fn s3b_lost_timer_interrupts_close_the_hardware_gate_on(image: &str) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     let lost = s.now_us() as i64;
     s.write32(TIM4 + 0x0C, 0x0);
@@ -612,23 +578,13 @@ fn s3b_lost_timer_interrupts_close_the_hardware_gate_on(image: &str) {
 /// a log call that never returns).
 #[test]
 fn s3b_stalled_supervisor_is_preempted_by_the_deadline_interrupt() {
-    for image in IMAGES {
-        s3b_stalled_supervisor_is_preempted_by_the_deadline_interrupt_on(image);
-    }
-}
-
-fn s3b_stalled_supervisor_is_preempted_by_the_deadline_interrupt_on(image: &str) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     running_fan_with_an_armed_deadline(&mut s, &mut d);
-    inject_fault(&mut s, 6);
+    inject_fault(&mut s, Fault::SupervisorStall);
     wait_for_timer_expiry(&mut s, 200, "deadline: clock did not stop after the supervisor stalled");
     clock_stopped_within_the_deadline_of_the_last_feed(&s, &mut d);
     s.run_ms(10);
     assert!(!timer_enabled(&s), "deadline: the interrupt path did not stop the timer");
-    if image == BRAKE_FAULT {
-        brake_should_be(&s, true, "deadline: brake not asserted by the interrupt path");
-    }
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: supervisor deadline missed"]);
     fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
@@ -639,14 +595,7 @@ fn s3b_stalled_supervisor_is_preempted_by_the_deadline_interrupt_on(image: &str)
 /// corrupt what the section protects.
 #[test]
 fn only_the_supervisor_deadline_is_above_the_critical_section_mask() {
-    for image in IMAGES {
-        only_the_supervisor_deadline_is_above_the_critical_section_mask_on(image);
-    }
-}
-
-fn only_the_supervisor_deadline_is_above_the_critical_section_mask_on(image: &str) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     for word in 0..25u32 {
         let value = s.read32(0xE000_E400 + 4 * word);
@@ -670,23 +619,13 @@ fn only_the_supervisor_deadline_is_above_the_critical_section_mask_on(image: &st
 /// interrupt is above the mask, so the fault stop still runs.
 #[test]
 fn s3b_supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt() {
-    for image in IMAGES {
-        s3b_supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt_on(image);
-    }
-}
-
-fn s3b_supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt_on(image: &str) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     running_fan_with_an_armed_deadline(&mut s, &mut d);
-    inject_fault(&mut s, 8);
+    inject_fault(&mut s, Fault::SectionStall);
     wait_for_timer_expiry(&mut s, 200, "deadline: clock did not stop inside a critical section");
     clock_stopped_within_the_deadline_of_the_last_feed(&s, &mut d);
     s.run_ms(10);
     assert!(!timer_enabled(&s), "deadline: the interrupt path did not stop the timer inside a critical section");
-    if image == BRAKE_FAULT {
-        brake_should_be(&s, true, "deadline: brake not asserted inside a critical section");
-    }
     clock_stays_stopped(&mut s);
     fault_reset_should_not_have_been_requested(&s, "fault: reset requested after the healthy mark");
 }
@@ -695,16 +634,9 @@ fn s3b_supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_inter
 /// run, the gate alone removes the fan clock.
 #[test]
 fn s3b_masked_interrupts_close_the_hardware_gate() {
-    for image in IMAGES {
-        s3b_masked_interrupts_close_the_hardware_gate_on(image);
-    }
-}
-
-fn s3b_masked_interrupts_close_the_hardware_gate_on(image: &str) {
-    let Some((mut s, mut d)) = prepare_fault(image) else { return };
-    eprintln!("image {image}");
+    let Some((mut s, mut d)) = prepare_fault() else { return };
     running_fan_with_an_armed_deadline(&mut s, &mut d);
-    inject_fault(&mut s, 7);
+    inject_fault(&mut s, Fault::MaskedStall);
     wait_for_timer_expiry(&mut s, 200, "deadline: clock did not stop with interrupts masked");
     clock_stopped_within_the_deadline_of_the_last_feed(&s, &mut d);
     assert_eq!(d.stats(&s).gate_stops, 1, "deadline: hardware gate stop count");

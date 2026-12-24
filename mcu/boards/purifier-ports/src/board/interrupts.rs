@@ -22,7 +22,7 @@ embassy_stm32::bind_interrupts!(pub(super) struct UartIrqs {
 });
 
 // USART1 uses its RX interrupt for gestures. It never claims this channel.
-#[cfg(feature = "za1-dma")]
+#[cfg(feature = "za1")]
 embassy_stm32::bind_interrupts!(pub(super) struct DisplayIrq {
     DMA1_CHANNEL5 => embassy_stm32::dma::InterruptHandler<peripherals::DMA1_CH5>;
 });

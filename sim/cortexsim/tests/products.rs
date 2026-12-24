@@ -1,11 +1,12 @@
-//! The Elite, 4, 4 Pro and Smartmi: the product scenarios, once from the
-//! application ELF and once from the program inside the packed transfer
-//! file, plus tach feedback, a sensor on its own schedule, and a reader that
-//! is missing or has a tag.
+//! The Elite, 4, 4 Pro and Smartmi: the product scenarios on the packed file of
+//! the board, plus tach feedback, a sensor on its own schedule, and a reader
+//! that is missing or has a tag.
 //!
-//! `cargo xtask sim --board meb1` names one board and its images:
-//! SIM_PRODUCT, SIM_PRODUCT_ELF, SIM_PRODUCT_TRANSFER and SIM_PRODUCT_VERSION.
-//! The tests of the other boards then stay out of the run.
+//! `cargo xtask sim --board meb1` names the board and its image: SIM_BOARD,
+//! SIM_FILE, SIM_ELF and SIM_VERSION. The tests of the other boards then stay
+//! out of the run.
+
+mod image;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -20,13 +21,6 @@ use cortexsim_purifier::devices::{Clrc663, Password};
 use cortexsim_purifier::miio::tokens;
 use cortexsim_purifier::product::{Display, Product, ProductBoard, ProductOptions};
 
-#[derive(Clone, Copy, PartialEq)]
-enum Image {
-    Elf,
-    Packed,
-}
-use Image::*;
-
 struct Sim {
     b: ProductBoard,
     id: &'static str,
@@ -34,31 +28,17 @@ struct Sim {
     now: u64,
 }
 
-fn image(id: &str, kind: &str) -> Option<Vec<u8>> {
-    if std::env::var("SIM_PRODUCT").as_deref() != Ok(id) {
-        eprintln!("skipped: SIM_PRODUCT is not {id}");
-        return None;
-    }
-    let var = format!("SIM_PRODUCT_{kind}");
-    let p = std::env::var(&var).unwrap_or_else(|_| panic!("{var} is not set"));
-    Some(std::fs::read(&p).unwrap_or_else(|e| panic!("{var}={p}: {e}")))
-}
-
 /// "Start Product": the EEPROM blank, with the marker on the 4 and 4 Pro;
 /// the particle sensor sends only what the scenario injects.
-fn start(id: &str, from: Image) -> Option<Sim> {
-    start_with(id, from, |o| o.pms_period_ms = 0)
+fn start(id: &str) -> Option<Sim> {
+    start_with(id, |o| o.pms_period_ms = 0)
 }
 
-fn start_with(id: &str, from: Image, f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
+fn start_with(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
     let p = Product::by_id(id).unwrap();
     let mut o = ProductOptions::default();
     f(&mut o);
-    let b = match from {
-        Elf => ProductBoard::new(p, &image(id, "ELF")?, o),
-        Packed => ProductBoard::from_transfer(p, &image(id, "TRANSFER")?, o),
-    };
-    Some(Sim { b: b.expect("board"), id: p.id, now: 0 })
+    Some(Sim { b: image::board(p, o)?, id: p.id, now: 0 })
 }
 
 impl Sim {
@@ -163,8 +143,8 @@ impl Sim {
 }
 
 /// "Board Boots And Exchanges MIIO".
-fn boots_and_exchanges_miio(id: &str, from: Image) {
-    let Some(mut s) = start(id, from) else { return };
+fn boots_and_exchanges_miio(id: &str) {
+    let Some(mut s) = start(id) else { return };
     s.wait_line("get_down", 4000);
     let text = s.b.host.lines_since("", 0).join("\r");
     assert!(text.contains(&format!(".{id}")), "{text}");
@@ -238,8 +218,8 @@ fn boots_and_exchanges_miio(id: &str, from: Image) {
 }
 
 /// "Two UARTs Climate And Product Controls".
-fn uarts_climate_and_controls(id: &str, from: Image) {
-    let Some(mut s) = start(id, from) else { return };
+fn uarts_climate_and_controls(id: &str) {
+    let Some(mut s) = start(id) else { return };
     s.establish();
     s.set(2, 1, "true");
     s.particles(0, 8);
@@ -312,8 +292,8 @@ fn uarts_climate_and_controls(id: &str, from: Image) {
 }
 
 /// "Verified Transfer Boots With Saved Power And Holds On Update".
-fn boots_with_saved_power_and_holds_on_update(id: &str, from: Image) {
-    let Some(mut s) = start(id, from) else { return };
+fn boots_with_saved_power_and_holds_on_update(id: &str) {
+    let Some(mut s) = start(id) else { return };
     let width = if s.four() { 4 } else { 1 };
     for i in 0..width {
         let at = s.power_at() + i;
@@ -322,10 +302,10 @@ fn boots_with_saved_power_and_holds_on_update(id: &str, from: Image) {
     let before = s.flash(0x0800_8000);
     s.establish();
     // The version on the wire and the one of service 91 are the same; with
-    // SIM_PRODUCT_VERSION, the one expected.
+    // SIM_VERSION, the one expected.
     let full = s.get(91, 5);
     let version = full.strip_prefix('"').and_then(|v| v.strip_suffix('"')?.split_once('+')).filter(|v| v.1.len() == 8 && u32::from_str_radix(v.1, 16).is_ok()).unwrap_or_else(|| panic!("91:5 {full}")).0.to_string();
-    if let Ok(v) = std::env::var("SIM_PRODUCT_VERSION") {
+    if let Ok(v) = std::env::var("SIM_VERSION") {
         assert_eq!(version, v);
     }
     let wire: String = version.split('.').skip(1).map(|p| format!("{:02}", p.parse::<u32>().unwrap().min(99))).collect();
@@ -339,13 +319,16 @@ fn boots_with_saved_power_and_holds_on_update(id: &str, from: Image) {
     s.motor(false);
     assert_eq!(s.flash(0x0800_8000), before);
     assert_eq!(s.b.host.lines_since("model", 0).len(), 1);
+    // The 4 Pro goes to its loader, which is not here.
+    let resets: &[&str] = if id == "vb4" { &["SYSRESETREQ"] } else { &[] };
+    assert_eq!(s.b.reset_log.iter().map(|r| r.1).collect::<Vec<_>>(), resets);
 }
 
 /// Not in the Robot suite: everything on the board at its own pace, 15 s.
 /// The tach reaches the firmware as a speed, the sensor frames as PM2.5,
 /// no bus transfer fails and the display gets no command it cannot take.
-fn runs_with_every_device_live(id: &str, from: Image) {
-    let Some(mut s) = start_with(id, from, |_| {}) else { return };
+fn runs_with_every_device_live(id: &str) {
+    let Some(mut s) = start_with(id, |_| {}) else { return };
     s.b.pms.borrow_mut().pm25 = 35;
     s.establish();
     s.set(2, 1, "true");
@@ -373,7 +356,7 @@ fn runs_with_every_device_live(id: &str, from: Image) {
 /// The reader is optional, and the top Favorite level needs a tag.
 fn top_favorite_needs_a_tag(id: &str) {
     for (reader, tag, rpm) in [(false, false, Some("600")), (true, true, None)] {
-        let Some(mut s) = start_with(id, Elf, |o| (o.reader, o.filter_tag) = (reader, tag)) else { return };
+        let Some(mut s) = start_with(id, |o| (o.reader, o.filter_tag) = (reader, tag)) else { return };
         s.establish();
         s.set(2, 1, "true");
         s.run(1000);
@@ -390,7 +373,7 @@ fn top_favorite_needs_a_tag(id: &str) {
 
 /// The 4 and 4 Pro with the sensor's supply under control, as on a board.
 fn four(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
-    start_with(id, Elf, |o| {
+    start_with(id, |o| {
         (o.pms_control, o.filter_tag) = (true, true);
         f(o);
     })
@@ -421,8 +404,8 @@ fn four_reads_particles_through_the_sensor_line(id: &str) {
 
 /// 91:4 is the program in the transfer file, 91:6 the controller's ID words.
 fn describes_its_program(id: &str) {
-    let Some(mut s) = start(id, Packed) else { return };
-    let file = image(id, "TRANSFER").unwrap();
+    let Some(mut s) = start(id) else { return };
+    let Some(file) = image::file() else { return };
     let program = match id {
         "meb1" => &file[8..file.len() - 4],
         _ => &file[..file.len() - 6],
@@ -439,7 +422,7 @@ fn describes_its_program(id: &str) {
 
 /// PM1.0, PM10, the sensor's fan and its kind. The 4 and 4 Pro take all three kinds.
 fn names_its_particle_sensor(id: &str) {
-    let Some(mut s) = start_with(id, Elf, |o| (o.pms_control, o.filter_tag) = (matches!(id, "mb5" | "vb4"), true)) else { return };
+    let Some(mut s) = start_with(id, |o| (o.pms_control, o.filter_tag) = (matches!(id, "mb5" | "vb4"), true)) else { return };
     {
         let mut p = s.b.pms.borrow_mut();
         (p.header, p.pm1, p.pm25, p.pm10, p.words[0]) = (0x44, 7, 12, 21, 9);
@@ -630,7 +613,7 @@ fn four_stays_off_after_an_open_door(id: &str) {
 
 /// The frames that reach the panel are the reference pictures of the model.
 fn shows_the_pictures_of_the_model(id: &str) {
-    let Some(mut s) = start(id, Elf) else { return };
+    let Some(mut s) = start(id) else { return };
     let model = match id {
         "mb5" => "4",
         "vb4" => "4pro",
@@ -1003,31 +986,19 @@ macro_rules! products {
             const ID: &str = stringify!($id);
             #[test]
             fn board_boots_and_exchanges_miio() {
-                boots_and_exchanges_miio(ID, Elf);
-            }
-            #[test]
-            fn board_boots_and_exchanges_miio_from_the_transfer() {
-                boots_and_exchanges_miio(ID, Packed);
+                boots_and_exchanges_miio(ID);
             }
             #[test]
             fn two_uarts_climate_and_product_controls() {
-                uarts_climate_and_controls(ID, Elf);
-            }
-            #[test]
-            fn two_uarts_climate_and_product_controls_from_the_transfer() {
-                uarts_climate_and_controls(ID, Packed);
+                uarts_climate_and_controls(ID);
             }
             #[test]
             fn saved_power_and_update_hold() {
-                boots_with_saved_power_and_holds_on_update(ID, Elf);
-            }
-            #[test]
-            fn verified_transfer_boots_with_saved_power_and_holds_on_update() {
-                boots_with_saved_power_and_holds_on_update(ID, Packed);
+                boots_with_saved_power_and_holds_on_update(ID);
             }
             #[test]
             fn runs_with_every_device_live() {
-                super::runs_with_every_device_live(ID, Elf);
+                super::runs_with_every_device_live(ID);
             }
             #[test]
             fn describes_its_program() {

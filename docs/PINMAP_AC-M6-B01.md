@@ -193,9 +193,8 @@ follows the state machine at `0x0800E214`. Rust polls it every 10 ms with
 - **PC2 auxiliary.** The stock motor routine raises PC2 at `0x0801AF48`
   and in selected stop paths at `0x0801AE3C` and `0x0801AEFC`. The fan
   connector and the unique auxiliary GPIO support the `BRK` inference.
-  The electrical polarity and braking action remain unresolved. Default
-  Rust operation leaves PC2 unconfigured. The brake simulation assumes
-  active low for testing.
+  The electrical polarity and braking action remain unresolved. The Rust
+  firmware leaves PC2 unconfigured.
 - **PB4 contact.** The v17 door handler (`0x0800E19C`) and diagnostic
   (`0x0800E8CA`) agree on high = open. The connector suggests a switch
   to ground. There is no internal pull. The external bias and unplugged

@@ -49,19 +49,15 @@ slot's vector table (`0x0800C200`) and check that the application selects
 its runtime table (`0x0800C400`). They also check the HSE-derived PLL setup
 (16 MHz input, M = 8, N = 56, P = Q = 2, APB1 divided by two, APB2 undivided).
 
-The [3H simulation logger](../mcu/boards/board-3h/src/sim_log.rs) sends raw
-`defmt` frames over USART2, which the tests decode. The smoke scenario checks
-the startup log and the second 500 ms heartbeat. The
-[Cargo configuration](../mcu/.cargo/config.toml) defaults `DEFMT_LOG` to
-`info`. The logger requires no pin. It blocks inside a critical section, so
-the simulated USART2 sends in no time. At a real baud rate it would delay
-interrupts enough to lose MIIO bytes.
+Every image writes its `defmt` log to a ring buffer in RAM (RTT) and never waits
+for a reader. The tests read that buffer the way a debug probe does. The smoke
+scenario checks the startup log and the second 500 ms heartbeat. The
+[Cargo configuration](../mcu/.cargo/config.toml) defaults `DEFMT_LOG` to `info`.
 
-The [product scenarios](../sim/cortexsim/tests/products.rs) run Elite, 4,
-4 Pro and Smartmi as separate ELFs. They also start each verified binary
-payload at its own [vector address](IMAGE_FORMAT.md). This checks the
-extracted image without ELF loader metadata. It exercises no bootloader,
-installation or rollback on those four boards.
+The scenarios run the packed file of each board, the bytes that go onto a unit.
+The ELF beside it only names symbols and log messages. The program starts at its
+own [vector address](IMAGE_FORMAT.md). No bootloader runs, and no installation or
+rollback.
 
 ## Motor and timing observations
 
@@ -69,14 +65,14 @@ installation or rollback on those four boards.
 
 The [fan model](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/fan.rs) follows the output wave of TIM5 channel 2,
 including the gate that TIM4 closes for the [3H deadline](SUPERVISOR_DEADLINE.md).
-It records each start and stop. Its spin-up time and one FG pulse per ten
-clock periods in the safety scenarios are synthetic. A stall suppresses the
-feedback.
+It records each start and stop. It turns with the inertia seen on a bench and
+gives one FG pulse per clock period. A stall suppresses the feedback. The
+scenarios use the motor limits and speeds of the shipping image.
 
 The [safety scenarios](../sim/cortexsim/tests/safety.rs) open PB4 with EXTI4
 disabled and check that the 5 ms poll stops the clock within 50 ms.
-The pending interrupt must remain unserviced. The optional brake variant
-checks PC2 ordering against TIM5. A stopped clock cannot tell the test when
+The pending interrupt must remain unserviced. PC2 must stay unconfigured. A
+stopped clock cannot tell the test when
 the rotor stopped.
 
 The other four profiles compare commanded timer registers and exercise

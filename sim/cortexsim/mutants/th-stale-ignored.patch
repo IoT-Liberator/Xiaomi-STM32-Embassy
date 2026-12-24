@@ -1,0 +1,15 @@
+Board: mb3
+Suite: climate
+Fails: A Silent Sensor Is Reported As No Reading And As A Fault: stale: reading kept after the sensor went silent
+
+--- a/mcu/crates/purifier-runtime/src/lib.rs
++++ b/mcu/crates/purifier-runtime/src/lib.rs
+@@ -285,7 +285,7 @@
+             self.th_tracker.update(Instant::from_millis(at_ms), value);
+             self.th_last = Some(value);
+         }
+-        let th = self.th_tracker.current(Instant::from_millis(now_ms));
++        let th = self.th_last;
+         let pm = self.tracker.current(Instant::from_millis(now_ms));
+ 
+         Readings {

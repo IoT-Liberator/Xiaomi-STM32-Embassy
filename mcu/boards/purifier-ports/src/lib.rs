@@ -1,4 +1,4 @@
-//! Board bindings for the four emulator targets. Build one product per ELF.
+//! Board bindings for the Elite, 4, 4 Pro and Smartmi. Build one per ELF.
 //! The default host graph contains only timing and input calculations.
 #![no_std]
 
@@ -16,7 +16,7 @@ pub mod timing;
 
 #[cfg(feature = "hal")]
 mod board;
-#[cfg(feature = "stock-loader")]
+#[cfg(feature = "vb4")]
 pub use board::loader;
 #[cfg(feature = "vb4")]
 pub use board::start;

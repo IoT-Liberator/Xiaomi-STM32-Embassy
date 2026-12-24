@@ -18,8 +18,6 @@
 
 /// Stop TIM2 and TIM4 while the core is halted by a debugger.
 pub fn freeze_supervisor_timers_on_halt() {
-    // The simulation has no debugger halts to hide (and no DBGMCU model).
-    #[cfg(not(feature = "sim"))]
     embassy_stm32::pac::DBGMCU.apb1fzr().modify(|w| {
         w.set_tim2(true);
         w.set_tim4(true);
@@ -30,8 +28,5 @@ pub fn freeze_supervisor_timers_on_halt() {
 /// it, and only a power-on reset clears it, so on a unit without a probe it is always false.
 #[must_use]
 pub fn debugger_attached() -> bool {
-    if cfg!(feature = "sim") {
-        return false;
-    }
     cortex_m::peripheral::DCB::is_debugger_attached()
 }

@@ -3,13 +3,11 @@
 //! The link is not a safety input. A missing peer or a garbage byte stream leaves the
 //! controller's last settings in place. The touch panel does not go through here.
 
-#[cfg(feature = "product-io")]
 use miio_device::profile::Extra;
 use miio_device::profile::{Field, Profile, Properties};
 use miio_device::{
     BATCH, Commission, Device, Ext, Ext16, LastStop, Pending, Scalar, SetProp, View, caps, code,
 };
-#[cfg(feature = "product-io")]
 use purifier_core::Mode;
 use purifier_core::{Controller, CurveReject, CurveSet, Request, Settings, panel};
 
@@ -40,8 +38,7 @@ pub struct Identity {
 
 /// The one owner of the MCU UART.
 pub struct Front {
-    /// Model-specific telemetry and requested settings for the simulated boards.
-    #[cfg(feature = "product-io")]
+    /// Model-specific telemetry and requested settings for the other four boards.
     pub product: miio_device::profile::ProductData,
     miio: Device,
     identity: Identity,
@@ -57,7 +54,6 @@ pub struct Front {
     standstill: bool,
     /// Door state at the last [`Self::poll_tx`], for the MIIO door event.
     door_was_open: bool,
-    #[cfg(feature = "product-io")]
     grille_was_open: bool,
     /// Filter life was 0 at the last [`Self::poll_tx`], for the MIIO filter event.
     filter_was_spent: bool,
@@ -104,7 +100,6 @@ impl Front {
 
     fn start(identity: Identity, now_ms: u64, profile: &'static Profile) -> Self {
         Self {
-            #[cfg(feature = "product-io")]
             product: miio_device::profile::ProductData::default(),
             miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
             identity,
@@ -114,7 +109,6 @@ impl Front {
             miio_update_silence: false,
             standstill: false,
             door_was_open: false,
-            #[cfg(feature = "product-io")]
             grille_was_open: false,
             filter_was_spent: false,
             was_stalled: false,
@@ -254,9 +248,7 @@ impl Front {
     #[must_use]
     pub fn handover_due(&self, now_ms: u64) -> bool {
         self.miio_update_at.is_some_and(|at| {
-            self.standstill
-                || cfg!(feature = "mutant-update-fan-running")
-                || now_ms >= at.saturating_add(MIIO_UPDATE_STOP_MAX_MS)
+            self.standstill || now_ms >= at.saturating_add(MIIO_UPDATE_STOP_MAX_MS)
         })
     }
 
@@ -330,12 +322,10 @@ impl Front {
         if view.door_open
             && !self.door_was_open
             && settings.power
-            && !cfg!(feature = "mutant-door-event-dropped")
             && let Some((s, e)) = profile.door
         {
             let _ = self.miio.push_event(s, e);
         }
-        #[cfg(feature = "product-io")]
         {
             if self.miio.ready()
                 && settings.power
@@ -609,7 +599,6 @@ fn mapped_code(ctl: &mut Controller, profile: &Profile, prop: SetProp) -> i32 {
 }
 
 /// Writes of 4 and 4 Pro to the favorite speed and the manual level.
-#[cfg(feature = "product-io")]
 fn speed_code(ctl: &mut Controller, extra: Extra, value: Scalar) -> i32 {
     let Scalar::Int(n) = value else {
         return code::BAD_VALUE;
@@ -638,13 +627,11 @@ const fn miio_brightness(level: u8) -> u8 {
 }
 
 /// Result of switching on with an open contact. Positive, unlike every error.
-#[cfg(feature = "product-io")]
 const OPEN: i32 = 1;
 
 impl Front {
     /// Fault number of a missing filter, the last in rank.
     const fn missing_filter(&self) -> u8 {
-        #[cfg(feature = "product-io")]
         if self.product.filter_missing {
             return 4;
         }
@@ -667,13 +654,7 @@ impl Front {
             ext_caps |= caps::SENSOR_SERIAL;
         }
         let fw = self.identity.fw;
-        let mut faults = fault_mask(&snap);
-        if cfg!(feature = "mutant-th-fault-dropped") {
-            faults &= !crate::fault::TH_SENSOR;
-        }
-        if cfg!(feature = "mutant-nvm-fault-dropped") {
-            faults &= !crate::fault::NVM;
-        }
+        let faults = fault_mask(&snap);
         let ext16 = Ext16 {
             caps: ext_caps,
             faults,
@@ -716,7 +697,6 @@ impl Front {
             temp_unit: self.stock.map(|s| s.temp_unit),
         };
         View {
-            #[cfg(feature = "product-io")]
             product: self.product,
             power: settings.power,
             mode: mode_code(settings.mode),
@@ -761,14 +741,12 @@ impl Front {
         }
         let profile = self.miio.profile();
         if let Properties::Mapped(..) = profile.properties {
-            #[cfg(feature = "product-io")]
             if self.product.power_refused
                 && profile.field((siid, prop.piid)) == Some(Field::Power)
                 && prop.value == Scalar::Bool(true)
             {
                 return OPEN;
             }
-            #[cfg(feature = "product-io")]
             if let Some(Field::Product(extra)) = profile.field((siid, prop.piid)) {
                 return match extra {
                     Extra::FavoriteRpm
@@ -946,16 +924,7 @@ fn request_of(prop: SetProp) -> Option<Request> {
     match (prop.siid, prop.piid, prop.value) {
         (2, 2, Scalar::Bool(value)) => Some(Request::SetPower(value)),
         (2, 5, Scalar::Int(value)) => mode_from_code(value).map(Request::SetMode),
-        (2, 4, Scalar::Int(value)) => u8::try_from(value)
-            .ok()
-            .map(|level| {
-                if cfg!(feature = "mutant-level-unchecked") {
-                    level.min(3)
-                } else {
-                    level
-                }
-            })
-            .map(Request::SetFanLevel),
+        (2, 4, Scalar::Int(value)) => u8::try_from(value).ok().map(Request::SetFanLevel),
         (5, 1, Scalar::Bool(value)) => Some(Request::SetBuzzer(value)),
         (6, 1, Scalar::Int(value)) => u8::try_from(value)
             .ok()

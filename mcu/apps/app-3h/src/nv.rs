@@ -48,10 +48,6 @@ static SAVE: embassy_sync::signal::Signal<
     (),
 > = embassy_sync::signal::Signal::new();
 static STATE: AtomicU8 = AtomicU8::new(NvState::Pending as u8);
-#[cfg(feature = "sim")]
-const RETRY_PAUSE_MS: u32 = 700;
-#[cfg(not(feature = "sim"))]
-const RETRY_PAUSE_MS: u32 = board_3h::NV_RETRY_MS;
 const EEPROM: drv_ee24::Ee24 = match drv_ee24::Ee24::new(eeprom_3h::I2C_ADDRESS, eeprom_3h::SIZE) {
     Some(device) => device,
     None => panic!("invalid EEPROM geometry"),
@@ -165,7 +161,7 @@ pub fn curve_words() -> Option<(u32, [u32; 6])> {
 pub fn fault() -> bool {
     match state() {
         NvState::Unreadable => true,
-        NvState::Unrecognised => !cfg!(feature = "mutant-nv-marker-ignored"),
+        NvState::Unrecognised => true,
         NvState::Pending | NvState::Recognised => false,
     }
 }
@@ -201,21 +197,12 @@ pub async fn load<B: embedded_hal_async::i2c::I2c>(
             }
         }
         if n < board_3h::NV_LOAD_ATTEMPTS {
-            // A sim image read takes about 0.13 s, so three attempts and the 100 ms
-            // pause finish at 0.59 s. The offer is not sent until 1 s, and a fault
-            // already set by then is baseline state rather than an event. This gap
-            // lets that failure happen after the baseline. It does not hold the bus.
-            // Hardware keeps NV_RETRY_MS.
-            embassy_time::Timer::after_millis(u64::from(RETRY_PAUSE_MS)).await;
+            // The pause does not hold the bus.
+            embassy_time::Timer::after_millis(u64::from(board_3h::NV_RETRY_MS)).await;
         }
     }
     if result == NvState::Unreadable {
         defmt::warn!("nv: unreadable");
-    }
-    // Simulation mutant: a data write the read-only rule forbids.
-    #[cfg(feature = "mutant-nv-writes")]
-    {
-        let _ = bus.write(eeprom_3h::I2C_ADDRESS, &[0x1F, 0xE0, 0x00]).await;
     }
     let shared: &'static [u8; eeprom_3h::SIZE] = image;
     if matches!(result, NvState::Recognised | NvState::Unrecognised) {

@@ -26,7 +26,7 @@ priority 0, above the critical-section mask (next section); on a compare it pend
 (priority 5), whose handler wakes the supervisor. The motor interrupt executor uses the unused SPI4 vector
 at priority 6.
 The tick period is 5 ms plus step run time, counted from the feed. On update the priority 0
-handler stops the channel and asserts the brake in the fan-brake build.
+handler stops the channel.
 The fault path attempts to log `fault: supervisor deadline missed` and follows
 the [boot-attempt policy](BOOT_ATTEMPT.md). A late feed also detects
 the latched miss. No watchdog survives into the stock bootloader.
@@ -47,8 +47,8 @@ TIM5 adds a few timer-clock cycles that are not measured here.
 | Lost tick interrupt | Gate closes; deadline interrupt stops and enters fault handling. |
 | Both timer interrupts lost | Gate closes; firmware continues without reporting the miss yet. |
 | Supervisor stalled at priority 6 | Priority 0 deadline interrupt preempts, stops and enters fault handling. |
-| A critical section that does not end (blocked logging) | Priority 0 deadline interrupt preempts, stops, asserts the optional brake and enters fault handling. |
-| Interrupts masked with PRIMASK (start-up, fault handlers) | Gate closes; interrupt stop and brake cannot run. |
+| A critical section that does not end (blocked logging) | Priority 0 deadline interrupt preempts, stops and enters fault handling. |
+| Interrupts masked with PRIMASK (start-up, fault handlers) | Gate closes; the interrupt stop cannot run. |
 | CPU lock-up | Gate closes without CPU assistance. |
 | Stray write stops TIM4 | Gate closes immediately. |
 
@@ -77,15 +77,14 @@ CortexSim models the TIM4 trigger output and the TIM5 gate input from their regi
 The fan follows the resulting output wave. The tests also watch the firmware's writes to
 TIM4 and TIM5, so that they can count feeds and tell a gate stop from an interrupt stop.
 
-The `fault.rs` deadline tests run in clock-only and fan-brake fault builds:
+The `fault.rs` deadline tests make each failure from outside, on the shipping image:
 
 - `Fan Timer Is Gated By The Deadline Timer` checks configuration.
 - `S3b Lost Supervisor Tick Stops The Clock And Halts` checks the interrupt stop.
 - `S3b Lost Timer Interrupts Close The Hardware Gate` checks gate-only operation.
 - `S3b Stalled Supervisor Is Preempted By The Deadline Interrupt` checks preemption.
 - `S3b Supervisor Starved By A Critical Section Is Stopped By The Deadline Interrupt` enters a
-  critical section in thread mode and never leaves it: the handler must stop the timer itself
-  and, in the fan-brake build, assert the brake.
+  critical section in thread mode and never leaves it: the handler must stop the timer itself.
 - `Only The Supervisor Deadline Is Above The Critical-Section Mask` reads all 97 priority bytes.
 - `S3b Masked Interrupts Close The Hardware Gate` sets PRIMASK and spins, with timer registers
   untouched: only the gate acts.
@@ -100,8 +99,8 @@ prescaler at an update event only (UG or expiry), as the hardware does, and does
 write restart an expired timer. What the simulation cannot show: the level PA1 freezes at, the
 driver's reaction to it, trigger propagation, and interrupt latency under real contention. A lost
 interrupt is injected by clearing TIM4 DIER bits, which models disabled interrupt generation, not a
-lost NVIC delivery. Named tests reject `mutant-deadline-ungated`,
-`mutant-deadline-fed-by-tick`, `mutant-deadline-irq-ignored` and `mutant-deadline-maskable`
+lost NVIC delivery. Named tests notice the [defects](../sim/cortexsim/mutants/) `deadline-ungated`,
+`deadline-fed-by-tick`, `deadline-irq-ignored` and `deadline-maskable`
 (TIM4 at the masked level).
 
 ## Known limits
@@ -112,11 +111,9 @@ lost NVIC delivery. Named tests reject `mutant-deadline-ungated`,
   unsafe (same status as both stop variants).
 - The supervisor logs before it feeds. A log transport that blocks for 20 ms, a long critical
   section or sustained higher-priority interrupt load trips the deadline and enters fault handling.
-  No worst-case bound is established for RTT or the simulation logger. The hardware release build
-  needs a non-blocking log transport.
-- In the fan-brake build only the interrupt path asserts the brake. It runs inside any critical
-  section, but not with PRIMASK set and not on a processor that executes nothing; for those two
-  cases the brake stays released and PA1 freezes at its current level. A design that ends the
+  The RTT log never waits for a reader. No worst-case bound is established.
+- With PRIMASK set, or on a processor that executes nothing, only the gate acts and PA1 freezes
+  at its current level. A design that ends the
   clock at a defined level without the processor (a third timer generating one pulse per period,
   gated by the deadline) is possible on this part and is a candidate if the bench shows that a
   frozen high level is not safe.

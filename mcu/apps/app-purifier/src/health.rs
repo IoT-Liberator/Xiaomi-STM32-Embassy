@@ -8,7 +8,7 @@ const SLICE_MS: u64 = 500;
 const GOOD_MS: u64 = 600_000;
 /// Without an answer from the host for this long a start counts as failed, so
 /// that the loader, which the host can talk to, comes up in the end.
-#[cfg(feature = "stock-loader")]
+#[cfg(feature = "vb4")]
 const HOST_ANSWER_MS: u64 = 60_000;
 
 /// One step of the start is done. The watchdog runs since the reset and allows
@@ -63,7 +63,7 @@ impl Health {
 
     /// With the way back into the loader, an image that cannot talk to the
     /// host must not count as healthy: only the loader could replace it.
-    #[cfg(feature = "stock-loader")]
+    #[cfg(feature = "vb4")]
     fn host_answered(&self, now: u64, app: &Appliance) -> bool {
         let answered = app.link.host_acknowledged();
         if !answered && now >= HOST_ANSWER_MS {
@@ -72,7 +72,7 @@ impl Health {
         answered
     }
 
-    #[cfg(not(feature = "stock-loader"))]
+    #[cfg(not(feature = "vb4"))]
     fn host_answered(&self, _now: u64, _app: &Appliance) -> bool {
         true
     }

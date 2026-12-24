@@ -14,4 +14,3 @@ miio-device.workspace = true
 workspace = true
 
 [features]
-product-io = ["miio-device/product-io"]

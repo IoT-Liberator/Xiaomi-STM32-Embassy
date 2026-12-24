@@ -1,4 +1,4 @@
-//! Settings and read-only filter detection for the simulator boards.
+//! Settings and read-only filter detection.
 //! One bus owner serializes all transactions, including climate on 4/4 Pro.
 use crate::MODEL;
 use app_purifier::Appliance;
@@ -118,7 +118,7 @@ impl Storage {
             .unwrap_or_default()
     }
 
-    /// Cache live gas history in RAM. The simulator has no stock restart
+    /// Cache live gas history in RAM. There is no stock restart
     /// handoff, so checkpoint once at power-off instead of on each reading.
     pub(super) fn note_gas(&mut self, gas: &Gas) {
         if MODEL == Model::Za1 && self.snapshot.is_some() {

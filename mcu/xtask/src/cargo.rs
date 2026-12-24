@@ -61,63 +61,37 @@ pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
     Ok(())
 }
 
-/// Run cargo and require it to fail with `expect` in its error output.
-pub fn must_fail(args: &[&str], expect: &str, opts: CargoOpts) -> Result<()> {
-    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
-    cmd.current_dir(root()?);
-    if opts.offline {
-        cmd.arg("--offline");
-    }
-    if opts.locked {
-        cmd.arg("--locked");
-    }
-    let out = cmd.args(args).output().context("run cargo")?;
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    if out.status.success() {
-        bail!("cargo {} succeeded but must fail", args.join(" "));
-    }
-    if !stderr.contains(expect) {
-        bail!(
-            "cargo {} failed without \"{expect}\":\n{stderr}",
-            args.join(" ")
+/// Build the firmware of a board: always the release image, there is no other.
+/// Returns the ELFs, the application first.
+pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<Vec<PathBuf>> {
+    let dir = format!("target/{}", board.id());
+    let packages: &[&str] = match board.product() {
+        None => &[crate::board::MB3.app, crate::board::MB3.boot],
+        Some(_) => &["app-purifier"],
+    };
+    let mut elfs = Vec::new();
+    for package in packages {
+        let mut args = vec![
+            "build",
+            "--release",
+            "-p",
+            package,
+            "--target",
+            TARGET,
+            "--target-dir",
+            &dir,
+        ];
+        if board.product().is_some() {
+            args.extend(["--no-default-features", "--features", board.id()]);
+        }
+        run(&args, opts)?;
+        elfs.push(
+            root()?
+                .join(&dir)
+                .join(TARGET)
+                .join("release")
+                .join(package),
         );
     }
-    Ok(())
-}
-
-pub fn build(
-    fw: crate::board::Firmware,
-    release: bool,
-    sim: bool,
-    opts: CargoOpts,
-) -> Result<(PathBuf, Option<PathBuf>)> {
-    let mut app = vec!["build", "-p", fw.app, "--target", TARGET];
-    if release {
-        app.push("--release");
-    }
-    if sim {
-        app.extend([
-            "--no-default-features",
-            "--features",
-            "sim",
-            "--target-dir",
-            "target/sim",
-        ]);
-    }
-    run(&app, opts)?;
-    if !sim {
-        let mut boot = vec!["build", "-p", fw.boot, "--target", TARGET];
-        if release {
-            boot.push("--release");
-        }
-        run(&boot, opts)?;
-    }
-    let dir = root()?
-        .join(if sim { "target/sim" } else { "target" })
-        .join(TARGET)
-        .join(if release { "release" } else { "debug" });
-    Ok((
-        dir.join(fw.app),
-        if sim { None } else { Some(dir.join(fw.boot)) },
-    ))
+    Ok(elfs)
 }

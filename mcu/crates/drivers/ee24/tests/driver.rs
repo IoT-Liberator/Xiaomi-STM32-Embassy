@@ -144,7 +144,6 @@ fn retries_and_proof() {
         proof(&b, &original);
     }
 }
-#[cfg(not(feature = "mutant-no-verify"))]
 #[test]
 fn verification_and_order() {
     let mut b = Bus::new();

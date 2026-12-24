@@ -1,0 +1,408 @@
+//! One list of functions for all five models: the table in docs/FUNCTIONS.md.
+//! `cargo xtask sim --board X` tries every row on the packed file of X. A
+//! function the table promises must work. One it leaves out must have a reason
+//! there, and must really be missing, so that neither side falls behind.
+
+mod common;
+mod image;
+
+use common::Sim;
+use cortexsim_purifier::board::AfterReset;
+use cortexsim_purifier::miio::{MiioHost, tokens};
+use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
+
+const TABLE: &str = include_str!("../../../docs/FUNCTIONS.md");
+const MODELS: [&str; 5] = ["mb3", "meb1", "mb5", "vb4", "za1"];
+
+enum Board {
+    ThreeH(Box<Sim>),
+    Other(Box<ProductBoard>),
+}
+use Board::*;
+
+/// The same on both kinds of simulated board.
+macro_rules! both {
+    ($unit:expr, $b:ident => $e:expr) => {
+        match &mut $unit.board {
+            ThreeH(s) => {
+                let $b = &mut s.b;
+                $e
+            }
+            Other($b) => $e,
+        }
+    };
+}
+
+/// Where a model keeps the common properties.
+struct Ids {
+    power: (u32, u32),
+    mode: (u32, u32),
+    pm25: (u32, u32),
+    temperature: (u32, u32),
+    humidity: (u32, u32),
+    rpm: (u32, u32),
+    life: (u32, u32),
+    hours: (u32, u32),
+    lock: (u32, u32),
+    sound: (u32, u32),
+    light: (u32, u32),
+    favorite: (u32, u32),
+}
+
+struct Unit {
+    id: &'static str,
+    board: Board,
+}
+
+#[derive(Default)]
+struct Setup {
+    /// Header of the particle sensor's frames, 0x44 by default.
+    sensor: Option<u8>,
+    noisy_storage: bool,
+}
+
+impl Unit {
+    /// A board with everything fitted, which the host has probed.
+    fn new(id: &'static str, setup: Setup) -> Option<Self> {
+        let mut u = Self::silent(id, setup)?;
+        u.run(3500);
+        assert_eq!(u.get(91, 1), "1");
+        Some(u)
+    }
+
+    fn silent(id: &'static str, setup: Setup) -> Option<Self> {
+        let board = if id == "mb3" {
+            ThreeH(Box::new(common::prepare_with(|o| {
+                (o.filter_tag, o.after_reset) = (true, AfterReset::Halt);
+            })?))
+        } else {
+            let o = ProductOptions {
+                filter_tag: true,
+                pms_control: matches!(id, "mb5" | "vb4"),
+                after_reset: AfterReset::Halt,
+                ..Default::default()
+            };
+            Other(Box::new(image::board(Product::by_id(id).unwrap(), o)?))
+        };
+        let mut u = Unit { id, board };
+        both!(u, b => {
+            let mut p = b.pms.borrow_mut();
+            (p.header, p.pm1, p.pm25, p.pm10, p.words[0]) = (setup.sensor.unwrap_or(0x44), 7, 60, 91, 640);
+            b.ee.borrow_mut().noisy = setup.noisy_storage;
+        });
+        Some(u)
+    }
+
+    fn run(&mut self, ms: u64) {
+        match &mut self.board {
+            ThreeH(s) => s.run_ms(ms),
+            Other(b) => {
+                b.run_ms(ms);
+                let e = b.mcu.sys.strict.errors.borrow();
+                assert!(e.is_empty(), "unmapped/unmodelled: {:?}", &e[..e.len().min(4)]);
+            }
+        }
+    }
+    fn host(&mut self) -> &mut MiioHost {
+        both!(self, b => &mut b.host)
+    }
+    /// The answer to a request, or nothing within two seconds.
+    fn ask(&mut self, line: &str) -> Option<Vec<String>> {
+        let n = self.host().results.len();
+        self.host().queue.push_back(line.into());
+        for _ in 0..100 {
+            self.run(20);
+            if let Some(r) = self.host().results.get(n) {
+                return Some(tokens(&r.1.split(' ').skip(1).collect::<Vec<_>>()));
+            }
+        }
+        None
+    }
+    /// The value, or the code if it is not 0.
+    fn get(&mut self, siid: u32, piid: u32) -> String {
+        let t = self.ask(&format!("down get_properties {siid} {piid}")).expect("no answer");
+        if t[2] == "0" { t[3].clone() } else { t[2].clone() }
+    }
+    fn number(&mut self, id: (u32, u32)) -> Option<f64> {
+        self.get(id.0, id.1).parse().ok().filter(|v| *v >= 0.0)
+    }
+    fn set(&mut self, siid: u32, piid: u32, value: &str) -> bool {
+        self.ask(&format!("down set_properties {siid} {piid} {value}")).expect("no answer")[2] == "0"
+    }
+    /// A setting that takes the value and gives it back.
+    fn keeps(&mut self, id: (u32, u32), value: &str) -> bool {
+        self.set(id.0, id.1, value) && self.get(id.0, id.1) == value
+    }
+    fn on(&mut self) {
+        let p = self.ids().power;
+        assert!(self.keeps(p, "true"), "{} does not switch on", self.id);
+        self.run(5000);
+    }
+    fn frame(&mut self) -> Vec<u8> {
+        match &mut self.board {
+            ThreeH(s) => s.b.oled.borrow().ram_frame(96),
+            Other(b) => b.display.frame(),
+        }
+    }
+    /// Whether the display ever shows something else than now within `ms`.
+    fn picture_changes(&mut self, ms: u64) -> bool {
+        let before = self.frame();
+        (0..ms / 100).any(|_| {
+            self.run(100);
+            self.frame() != before
+        })
+    }
+    /// Whether the buzzer sounds within `ms`.
+    fn sounds(&mut self, ms: u64) -> bool {
+        (0..ms / 20).any(|_| {
+            self.run(20);
+            both!(self, b => b.buzzer.borrow().toggling())
+        })
+    }
+    fn resets(&mut self) -> usize {
+        both!(self, b => b.reset_log.len())
+    }
+
+    fn ids(&self) -> Ids {
+        match self.id {
+            "mb3" => Ids { power: (2, 2), mode: (2, 5), pm25: (3, 6), temperature: (3, 8), humidity: (3, 7), rpm: (10, 8), life: (4, 3), hours: (4, 5), lock: (7, 1), sound: (5, 1), light: (6, 1), favorite: (10, 10) },
+            "za1" => Ids { power: (2, 1), mode: (2, 5), pm25: (3, 6), temperature: (3, 8), humidity: (3, 7), rpm: (10, 11), life: (4, 3), hours: (4, 5), lock: (7, 1), sound: (5, 1), light: (6, 1), favorite: (10, 10) },
+            id => Ids { power: (2, 1), mode: (2, 4), pm25: (3, 4), temperature: (3, 7), humidity: (3, 1), rpm: (9, 1), life: (4, 1), hours: (4, 3), lock: (8, 1), sound: (6, 1), light: (13, 2), favorite: if id == "meb1" { (14, 1) } else { (9, 5) } },
+        }
+    }
+}
+
+type Check = fn(&'static str) -> Option<bool>;
+
+/// A row of the table and what tries it. None: not the board of this run.
+const CHECKS: &[(&str, Check)] = &[
+    ("Settings: power, mode, favorite, lock, sound, brightness", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        let i = u.ids();
+        Some(u.keeps(i.mode, "1") && u.keeps(i.mode, "2") && u.keeps(i.favorite, "5") && u.keeps(i.lock, "true") && u.keeps(i.lock, "false") && u.keeps(i.sound, "false") && u.keeps(i.light, "1") && u.keeps(i.power, "false"))
+    }),
+    ("PM2.5, temperature, humidity", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        let i = u.ids();
+        Some(u.number(i.pm25) == Some(60.0) && u.number(i.temperature).is_some() && u.number(i.humidity).is_some())
+    }),
+    ("Motor speed", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        let rpm = u.ids().rpm;
+        Some(u.number(rpm).is_some_and(|v| v > 200.0))
+    }),
+    ("Filter life and hours", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        let i = u.ids();
+        Some(u.number(i.life).is_some() && u.number(i.hours).is_some())
+    }),
+    ("Model line on request, in every state", |id| {
+        // Before the start sequence is through, running, off, after a fault.
+        let mut u = Unit::silent(id, Setup::default())?;
+        let family = if matches!(id, "mb3" | "za1") { "airpurifier" } else { "airp" };
+        let model = format!("zhimi.{family}.{id}");
+        let answers = |u: &mut Unit| {
+            let line = format!("model {model}");
+            let n = u.host().lines_since(&line, 0).len();
+            u.host().queue.push_back("down MIIO_model_req".into());
+            (0..100).any(|_| {
+                u.run(20);
+                u.host().lines_since(&line, 0).len() > n
+            })
+        };
+        let mut all = answers(&mut u);
+        u.run(3500);
+        u.on();
+        all &= answers(&mut u);
+        let power = u.ids().power;
+        u.set(power.0, power.1, "false");
+        all &= answers(&mut u);
+        u.on();
+        both!(u, b => b.fan.borrow_mut().stalled = true);
+        u.run(48_000);
+        assert_ne!(u.get(91, 3).parse::<u32>().unwrap() & 3, 0, "no motor fault");
+        Some(all && answers(&mut u))
+    }),
+    ("`91:2` capabilities", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        Some(u.get(91, 2).parse::<u32>().is_ok_and(|v| v & 97 == 97))
+    }),
+    ("`91:3` sensor fault, raised and cleared", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        let bit = |u: &mut Unit| u.get(91, 3).parse::<u32>().unwrap() & 4;
+        assert_eq!(bit(&mut u), 0);
+        both!(u, b => b.pms.borrow_mut().enabled = false);
+        u.run(20_000);
+        let raised = bit(&mut u) == 4;
+        both!(u, b => b.pms.borrow_mut().enabled = true);
+        u.run(3000);
+        Some(raised && bit(&mut u) == 0)
+    }),
+    ("`91:3` storage fault", |id| {
+        let mut u = Unit::new(id, Setup { noisy_storage: true, ..Default::default() })?;
+        u.run(8000);
+        Some(u.get(91, 3).parse::<u32>().unwrap() & 32 != 0)
+    }),
+    ("`91:4` running program", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        let v = u.get(91, 4);
+        Some(v.trim_matches('"').split_once(',').is_some_and(|(len, crc)| len.parse::<u32>().is_ok() && crc.len() == 8))
+    }),
+    ("`91:5` version and build", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        Some(common::is_version(&u.get(91, 5)))
+    }),
+    ("`91:6` controller ID", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        Some(u.get(91, 6).len() == 26)
+    }),
+    ("`91:7` cause of the last start", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        Some(u.get(91, 7).starts_with("\"0,"))
+    }),
+    ("`91:7` where the last run stopped", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        let v = u.get(91, 7);
+        Some(v.starts_with('"') && !v.contains('-'))
+    }),
+    ("`91:10`, `91:11` PM1.0 and PM10", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        Some((u.get(91, 10), u.get(91, 11)) == ("7".into(), "91".into()))
+    }),
+    ("`91:12` fan of the particle sensor", |id| {
+        let mut u = Unit::new(id, Setup { sensor: Some(0x42), ..Default::default() })?;
+        u.on();
+        Some(u.get(91, 12) == "640")
+    }),
+    ("`91:13` serial number of the particle sensor", |id| {
+        let mut u = Unit::new(id, Setup { sensor: Some(0x43), ..Default::default() })?;
+        u.on();
+        Some(u.get(91, 13) == "\"00000001000200030004\"")
+    }),
+    ("`91:14` kind of particle sensor", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        Some(u.get(91, 14) == "\"H44\"")
+    }),
+    ("`91:20` pairing code on the display", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.run(3000);
+        Some(u.set(91, 20, "\"60,00000000000,TEST\"") && u.picture_changes(2000))
+    }),
+    ("`91:20` time left of a pairing window", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        Some(u.set(91, 20, "\"60\"") && u.picture_changes(2000))
+    }),
+    ("`91:21` identify on the display", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.run(3000);
+        Some(u.set(91, 21, "3") && u.picture_changes(2000))
+    }),
+    ("`91:21` identify with a sound", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.run(3000);
+        assert!(!u.sounds(500), "a sound without a cause");
+        Some(u.set(91, 21, "3") && u.sounds(500))
+    }),
+    ("`91:30` curve state", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        Some(u.get(91, 30).split(',').count() == 16)
+    }),
+    ("`91:31` curve with its gamma", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        Some(u.set(91, 31, "\"0,1,120,0,5\""))
+    }),
+    ("`91:33` settings on a condition", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        let power = u.ids().power;
+        let done = (0..8).any(|gen_| u.set(91, 33, &format!("\"{gen_},1,1\"")));
+        Some(done && u.get(power.0, power.1) == "true" && !u.set(91, 33, "\"999,0,-\""))
+    }),
+    ("Hand-over to the loader for an update", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.host().queue.push_back("down update_fw".into());
+        u.run(3000);
+        Some(u.resets() > 0)
+    }),
+    ("Start again after a hang", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.run(7000);
+        both!(u, b => {
+            // An endless loop in RAM that nothing uses.
+            use cortexsim_core::cpu::Memory;
+            let at = if matches!(id, "mb3" | "meb1") { 0x2001_0000 } else { 0x2000_4000 };
+            b.mcu.mem.write32(at, 0xE7FE_E7FE);
+            b.mcu.cpu.regs.r[15] = at;
+        });
+        match &mut u.board {
+            ThreeH(s) => drop(s.b.run_ms(8000)),
+            Other(b) => drop(b.run_ms(8000)),
+        }
+        Some(u.resets() > 0)
+    }),
+];
+
+/// The rows of the table: function, and its cell for each model.
+fn rows() -> Vec<(String, Vec<String>)> {
+    let mut rows: Vec<_> = TABLE
+        .lines()
+        .filter(|l| l.starts_with('|'))
+        .map(|l| {
+            let mut cells = l.trim_matches('|').split('|').map(|c| c.trim().to_owned());
+            (cells.next().unwrap(), cells.collect::<Vec<_>>())
+        })
+        .collect();
+    let head = rows.remove(0);
+    assert_eq!(head.1, ["3H", "Elite", "4", "4 Pro", "Smartmi"]);
+    rows.remove(0);
+    rows
+}
+
+/// The table and the list above name the same functions, and every gap has a
+/// reason below the table.
+#[test]
+fn the_table_is_complete() {
+    let rows = rows();
+    let named: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    let tried: Vec<&str> = CHECKS.iter().map(|c| c.0).collect();
+    assert_eq!(named, tried);
+    for (function, cells) in &rows {
+        assert_eq!(cells.len(), MODELS.len(), "{function}");
+        for cell in cells.iter().filter(|c| *c != "yes") {
+            assert!(cell.len() == 1 && TABLE.contains(&format!("\n- **{cell}** ")), "{function}: no reason {cell:?}");
+        }
+    }
+}
+
+#[test]
+fn every_function_is_as_the_table_says() {
+    let model = std::env::var("SIM_BOARD").unwrap_or_default();
+    let Some(column) = MODELS.iter().position(|m| *m == model) else {
+        eprintln!("skipped: SIM_BOARD is not set");
+        return;
+    };
+    // Independent boards: one thread each.
+    let results: Vec<_> = std::thread::scope(|scope| {
+        let running: Vec<_> = CHECKS.iter().map(|(name, check)| (name, scope.spawn(move || check(MODELS[column])))).collect();
+        running.into_iter().map(|(name, t)| (*name, t.join())).collect()
+    });
+    let mut wrong = Vec::new();
+    for ((name, result), (_, cells)) in results.into_iter().zip(rows()) {
+        let promised = cells[column] == "yes";
+        match result {
+            Ok(Some(works)) if works == promised => {}
+            Ok(works) => wrong.push(format!("{name}: the table says {:?}, tried: {works:?}", cells[column])),
+            Err(_) => wrong.push(format!("{name}: failed, see above")),
+        }
+    }
+    assert!(wrong.is_empty(), "{model}:\n{}", wrong.join("\n"));
+}

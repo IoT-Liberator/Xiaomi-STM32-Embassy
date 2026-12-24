@@ -1,4 +1,4 @@
-//! Transfer envelopes for the four simulator targets. The envelope is never
+//! Transfer envelopes for the four boards other than the 3H. The envelope is never
 //! mapped at the execution address. The bootloader and installation rules are
 //! outside this module.
 use crate::{Error, crc, word};
@@ -35,7 +35,7 @@ impl Target {
         }
     }
 
-    /// RAM reserved by the simulator linker scripts, not a physical chip ID.
+    /// RAM of the linker scripts, not a physical chip ID.
     pub const fn ram_bytes(self) -> u32 {
         1024 * match self {
             Self::Meb1 => 256,

@@ -113,11 +113,6 @@ pub async fn filter_task() {
     let Some((used, max)) = crate::nv::filter_seed() else {
         return;
     };
-    let used = if cfg!(feature = "mutant-filter-seed-ignored") {
-        0
-    } else {
-        used
-    };
     let mut account = Accounting::<SAVE_PASSES>::from_stored(used, max);
     publish(account.life());
     let mut ticker = Ticker::every(Duration::from_secs(1));
@@ -169,13 +164,7 @@ pub async fn filter_task() {
         let running = crate::APPLIED_HZ.load(Ordering::Relaxed) > 0;
         // The "good" threshold can change over MIIO (13:6).
         let pm25 = latest_pm();
-        let mut wear = bands().classify(running, pm25);
-        if cfg!(feature = "mutant-filter-counts-stopped") && wear.is_none() {
-            wear = Some(Wear::Light);
-        }
-        if cfg!(feature = "mutant-filter-flat-wear") && wear.is_some() {
-            wear = Some(Wear::Light);
-        }
+        let wear = bands().classify(running, pm25);
         let demand = u32::from(crate::DEMAND_HZ.load(Ordering::Relaxed));
         if let Some(stats) = account.tick(wear.map(Wear::half_seconds), pm25, demand, volume) {
             // v17 0x0800F336..0x0800F478, after 300 running passes.

@@ -703,7 +703,6 @@ fn rpm_read_mode_action_and_stall_event_share_no_state() {
 }
 
 #[test]
-#[cfg(feature = "product-io")]
 fn elite_and_pro_report_indices_without_claiming_mass() {
     for profile in [&MEB1, &VB4] {
         let (mut link, mut ctl) = product(profile);
@@ -721,7 +720,6 @@ fn elite_and_pro_report_indices_without_claiming_mass() {
     }
 }
 #[test]
-#[cfg(feature = "product-io")]
 fn auxiliary_requests_have_board_local_meanings() {
     for p in [&MEB1, &MB5, &VB4, &ZA1] {
         let (mut link, mut ctl) = product(p);

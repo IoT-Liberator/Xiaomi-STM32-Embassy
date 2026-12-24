@@ -1,655 +1,342 @@
-//! The registered firmware mutants: the scenario that must reject each one, and how.
-use anyhow::{Context, Result, bail};
+//! Deliberate defects the scenarios must notice. Each is a patch in
+//! sim/cortexsim/mutants. It goes into a copy of the sources, the copy is
+//! built with the ordinary command, and the scenarios the patch names must
+//! fail with the message it names. The firmware sources know nothing of it.
+use crate::{
+    board::Board,
+    cargo::{self, CargoOpts},
+    pack::DEFECT,
+    sim,
+};
+use anyhow::{Context, Result, bail, ensure};
+use clap::ValueEnum;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
-fn select_names<'a>(only: Option<&str>, valid: &[&'a str]) -> Result<Vec<&'a str>> {
-    let Some(names) = only else {
-        return Ok(valid.to_vec());
-    };
-    let mut selected = Vec::new();
-    for name in names.split(',') {
-        let Some(&found) = valid.iter().find(|&&candidate| candidate == name) else {
-            bail!("unknown mutant {name}; valid names: {}", valid.join(", "));
-        };
-        selected.push(found);
-    }
-    Ok(selected)
+/// A patch and what its header says.
+#[derive(Debug, PartialEq, Eq)]
+struct Mutant {
+    name: String,
+    board: Board,
+    /// The test file of sim/cortexsim.
+    suite: String,
+    /// Scenario and the start of its failure message.
+    fails: Vec<(String, String)>,
 }
 
-// Group by name so a mutant exercised with several firmware variants always
-// runs together. Retain registration order to share each suite's baseline.
-fn shard_names<'a>(shard: &str, valid: &[&'a str]) -> Result<Vec<&'a str>> {
-    let (index, count) = shard
-        .split_once('/')
-        .context("expected a shard such as 1/4")?;
-    let (index, count) = (index.parse::<usize>()?, count.parse::<usize>()?);
-    let mut names = Vec::new();
-    for &name in valid {
-        if !names.contains(&name) {
-            names.push(name);
+fn parse(name: &str, patch: &str) -> Result<Mutant> {
+    let mut mutant = Mutant {
+        name: name.to_owned(),
+        board: Board::Mb3,
+        suite: String::new(),
+        fails: Vec::new(),
+    };
+    for line in patch.lines().take_while(|l| !l.starts_with("--- ")) {
+        if let Some(board) = line.strip_prefix("Board: ") {
+            mutant.board = Board::from_str(board, false)
+                .map_err(|e| anyhow::anyhow!("{name}: board {board}: {e}"))?;
+        } else if let Some(suite) = line.strip_prefix("Suite: ") {
+            suite.clone_into(&mut mutant.suite);
+        } else if let Some(fails) = line.strip_prefix("Fails: ") {
+            let (scenario, message) = fails
+                .split_once(": ")
+                .with_context(|| format!("{name}: expected `scenario: message`, not {fails}"))?;
+            mutant.fails.push((scenario.to_owned(), message.to_owned()));
         }
     }
-    if index == 0 || index > count || count > names.len() {
-        bail!("invalid shard {shard} for {} mutant names", names.len());
-    }
-    let start = names.len() * (index - 1) / count;
-    let end = names.len() * index / count;
-    Ok(names[start..end].to_vec())
+    ensure!(!mutant.suite.is_empty(), "{name} names no suite");
+    ensure!(!mutant.fails.is_empty(), "{name} names no scenario");
+    Ok(mutant)
 }
 
-type ExpectedTest = (&'static str, &'static str);
-/// One mutant in one firmware variant: the scenarios that must reject it, and how.
-pub(crate) struct Case<'a> {
-    pub mutant: &'a str,
-    /// Features besides `sim` and the mutant's.
-    pub extra: &'a str,
-    pub suffix: &'a str,
-    /// The test file of sim/cortexsim.
-    pub suite: &'a str,
-    /// Scenario and the start of its failure message.
-    pub expected: &'a [ExpectedTest],
-    /// Nothing but `expected` may fail.
-    pub exact: bool,
-}
-/// The registered mutants that are selected.
-pub(crate) fn cases(only: Option<&str>, shard: Option<&str>) -> Result<Vec<Case<'static>>> {
-    type MutantCase = (
-        &'static str,
-        &'static str,
-        &'static str,
-        &'static [ExpectedTest],
-    );
-    const CASES: &[MutantCase] = &[
-        (
-            "mutant-beep-ignores-setting",
-            "buzzer",
-            "",
-            &[(
-                "Buzzer Setting Suppresses Chirps But Not Presses",
-                "buzzer: chirp despite disabled setting",
-            )],
-        ),
-        (
-            "mutant-beep-update-keeps-tone",
-            "buzzer",
-            "",
-            &[(
-                "Update Hold Silences The Panel",
-                "buzzer: tone during update hold",
-            )],
-        ),
-        (
-            "mutant-fault-keeps-buzzer",
-            "fault",
-            "sim-fault-inject",
-            &[("A Fault Silences The Buzzer", "fault: buzzer not silenced")],
-        ),
-        (
-            "mutant-button-no-debounce",
-            "keys",
-            "",
-            &[(
-                "A Bounce Shorter Than The Debounce Time Is Ignored",
-                "button: bounce reported",
-            )],
-        ),
-        (
-            "mutant-button-short-after-long",
-            "keys",
-            "",
-            &[(
-                "A Long Press Is Reported While Held And Not Again On Release",
-                "button: press after long press",
-            )],
-        ),
-        (
-            "mutant-button-held-at-start",
-            "keys",
-            "",
-            &[(
-                "A Button Held At Start Reports Nothing For That Press",
-                "button: start-up press reported",
-            )],
-        ),
-        (
-            "mutant-filter-counts-stopped",
-            "filter",
-            "",
-            &[(
-                "A Stopped Fan Does Not Wear The Filter",
-                "stopped: advanced while off",
-            )],
-        ),
-        (
-            "mutant-filter-flat-wear",
-            "filter",
-            "",
-            &[
-                (
-                    "Heavy Air Wears At Twice The Rate",
-                    "wear: next hour missing",
-                ),
-                (
-                    "Medium Air Wears At One And A Half Times The Rate",
-                    "wear: next hour missing",
-                ),
-            ],
-        ),
-        (
-            "mutant-filter-seed-ignored",
-            "filter",
-            "",
-            &[
-                (
-                    "Stored Filter Values Are Reported",
-                    "seed: stored values missing",
-                ),
-                (
-                    "An Out Of Range Filter Life Falls Back To The Default",
-                    "seed: default life missing",
-                ),
-                (
-                    "An Exhausted Filter Reports Zero",
-                    "seed: exhausted life missing",
-                ),
-            ],
-        ),
-        (
-            "mutant-nv-blocks-th",
-            "nv",
-            "",
-            &[(
-                "An EEPROM That Never Reads The Same Twice Is A Storage Fault And The Bus Stays In Use",
-                "bus: T/RH polling waited for the read-out",
-            )],
-        ),
-        (
-            "mutant-nv-no-verify",
-            "nv",
-            "",
-            &[(
-                "A Read Glitch Is Caught By The Second Pass",
-                "verify: digest of the loaded image differs",
-            )],
-        ),
-        (
-            "mutant-nv-marker-ignored",
-            "nv",
-            "",
-            &[(
-                "A Blank EEPROM Is Reported As A Storage Fault",
-                "nvm: 91:3 bit 5 missing",
-            )],
-        ),
-        (
-            "mutant-nv-writes",
-            "nv",
-            "",
-            &[
-                (
-                    "The Whole EEPROM Is Read Twice And Never Written",
-                    "write: the EEPROM was written",
-                ),
-                (
-                    "A Blank EEPROM Is Reported As A Storage Fault",
-                    "write: the EEPROM was written",
-                ),
-                (
-                    "A Read Glitch Is Caught By The Second Pass",
-                    "write: the EEPROM was written",
-                ),
-                (
-                    "An EEPROM That Never Reads The Same Twice Is A Storage Fault And The Bus Stays In Use",
-                    "write: the EEPROM was written",
-                ),
-            ],
-        ),
-        (
-            "mutant-nv-demand-early",
-            "nv",
-            "",
-            &[(
-                "A Stored Off Never Runs The Motor, Even With A Slow Read-Out",
-                "nv: the motor ran before or despite the stored Off",
-            )],
-        ),
-        (
-            "mutant-nv-fault-dropped",
-            "nv",
-            "",
-            &[(
-                "An EEPROM That Never Reads The Same Twice Is A Storage Fault And The Bus Stays In Use",
-                "nvm: 91:3 bit 5 missing",
-            )],
-        ),
-        (
-            "mutant-update-fan-running",
-            "update",
-            "",
-            &[(
-                "Miio Update Fw Stops The Fan Writes Only The Flag And Resets",
-                "update: hand-over before standstill",
-            )],
-        ),
-        (
-            "mutant-update-skips-flag",
-            "update",
-            "",
-            &[
-                (
-                    "Miio Update Fw Stops The Fan Writes Only The Flag And Resets",
-                    "update: flag byte not programmed",
-                ),
-                (
-                    "The Same Path Works For A Host That Never Probed Service 91",
-                    "update: flag byte not programmed",
-                ),
-            ],
-        ),
-        (
-            "mutant-boot-attempt-never-returns",
-            "bootattempt",
-            "",
-            &[(
-                "After Three Unhealthy Attempts Control Returns To The Loader",
-                "bootattempt: loader did not regain control",
-            )],
-        ),
-        (
-            "mutant-healthy-never-marked",
-            "bootattempt",
-            "",
-            &[
-                (
-                    "A Fresh Start Counts One Attempt And Marks It Healthy",
-                    "bootattempt: healthy mark missing",
-                ),
-                (
-                    "An Earlier Unhealthy Attempt Is Counted",
-                    "bootattempt: healthy mark missing",
-                ),
-            ],
-        ),
-        (
-            "mutant-handoff-not-cleaned",
-            "handoff",
-            "",
-            &[
-                (
-                    "Firmware Starts Normally From The Stock Hand-Off State",
-                    "handoff: fan did not start",
-                ),
-                (
-                    "A Request Arriving Around The Hand-Off Never Reaches A Run-Time Handler",
-                    "handoff: fan did not start after a request around the hand-off",
-                ),
-            ],
-        ),
-        (
-            "mutant-early-irq-not-silenced",
-            "handoff",
-            "",
-            &[(
-                "A Request Arriving Around The Hand-Off Never Reaches A Run-Time Handler",
-                "handoff: the start-up table did not mask interrupts",
-            )],
-        ),
-        (
-            "mutant-door-event-dropped",
-            "events",
-            "",
-            &[(
-                "Door Event Is Reported And The Level Follows",
-                "event 9 2 missing",
-            )],
-        ),
-        (
-            "mutant-door-pulse-dropped",
-            "events",
-            "",
-            &[(
-                "A Door Opening Shorter Than The Link Poll Is Still Reported",
-                "event 9 2 missing",
-            )],
-        ),
-        (
-            "mutant-auto-no-hysteresis",
-            "pm",
-            "",
-            &[(
-                "Auto Hysteresis Holds The Step Inside The Band",
-                "pm-hysteresis: step left inside the band",
-            )],
-        ),
-        (
-            "mutant-th-crc-ignored",
-            "climate",
-            "",
-            &[(
-                "Corrupt Frames Are Never Reported",
-                "crc: corrupt reading reported",
-            )],
-        ),
-        (
-            "mutant-th-stale-ignored",
-            "climate",
-            "",
-            &[(
-                "A Silent Sensor Is Reported As No Reading And As A Fault",
-                "stale: reading kept after the sensor went silent",
-            )],
-        ),
-        (
-            "mutant-th-fault-dropped",
-            "climate",
-            "",
-            &[
-                (
-                    "A Silent Sensor Is Reported As No Reading And As A Fault",
-                    "fault: 91:3 bit 3 is",
-                ),
-                (
-                    "A Sensor That Never Answers Is A Fault From Boot",
-                    "fault: 91:3 bit 3 is",
-                ),
-            ],
-        ),
-        (
-            "mutant-th-no-restart",
-            "climate",
-            "",
-            &[(
-                "Measurement Is Restarted After The Sensor Loses Its Mode",
-                "restart: readings did not resume",
-            )],
-        ),
-        (
-            "mutant-pm-checksum-ignored",
-            "pm",
-            "",
-            &[(
-                "Corrupt Frames Are Ignored",
-                "checksum: clock changed on corrupt frames",
-            )],
-        ),
-        (
-            "mutant-pm-stale-ignored",
-            "pm",
-            "",
-            &[(
-                "Sensor Silence Falls Back To The No-Reading Speed",
-                "stale: no-reading speed not reached",
-            )],
-        ),
-        (
-            "mutant-fault-always-halts",
-            "fault",
-            "sim-fault-inject",
-            &[
-                (
-                    "Three Faulting Starts End In The Loader Window",
-                    "fault: no reset before the healthy mark",
-                ),
-                (
-                    "A Panic Before The Healthy Mark Stops The Fan And Requests A Reset",
-                    "fault: no reset before the healthy mark",
-                ),
-                (
-                    "An Undefined Instruction Before The Healthy Mark Stops The Fan And Requests A Reset",
-                    "fault: no reset before the healthy mark",
-                ),
-                (
-                    "An Unexpected Interrupt Before The Healthy Mark Stops The Fan And Requests A Reset",
-                    "fault: no reset before the healthy mark",
-                ),
-                (
-                    "A Supervisor Panic Before The Healthy Mark Stops The Fan And Requests A Reset",
-                    "fault: no reset before the healthy mark",
-                ),
-                (
-                    "A Supervisor Stall Before The Healthy Mark Stops The Fan And Requests A Reset",
-                    "fault: no reset before the healthy mark",
-                ),
-                (
-                    "A Critical Section Stall Before The Healthy Mark Stops The Fan And Requests A Reset",
-                    "fault: no reset before the healthy mark",
-                ),
-            ],
-        ),
-        (
-            "mutant-fault-always-resets",
-            "fault",
-            "sim-fault-inject",
-            &[
-                (
-                    "S3a Panic Stops The Clock And It Stays Stopped",
-                    "fault: reset requested after the healthy mark",
-                ),
-                (
-                    "S3a Undefined Instruction Stops The Clock And It Stays Stopped",
-                    "fault: reset requested after the healthy mark",
-                ),
-                (
-                    "S3a Unexpected Interrupt Stops The Clock And It Stays Stopped",
-                    "fault: reset requested after the healthy mark",
-                ),
-                (
-                    "S3a Panic In The Supervisor Executor Stops The Clock And It Stays Stopped",
-                    "fault: reset requested after the healthy mark",
-                ),
-                (
-                    "A Fault With A Damaged Record Halts",
-                    "fault: reset requested without a valid record",
-                ),
-            ],
-        ),
-        (
-            "mutant-fault-keeps-fan",
-            "fault",
-            "sim-fault-inject",
-            &[
-                (
-                    "S3a Panic Stops The Clock And It Stays Stopped",
-                    "fault: handler did not stop the timer",
-                ),
-                (
-                    "S3a Undefined Instruction Stops The Clock And It Stays Stopped",
-                    "fault: handler did not stop the timer",
-                ),
-                (
-                    "S3a Unexpected Interrupt Stops The Clock And It Stays Stopped",
-                    "fault: handler did not stop the timer",
-                ),
-                (
-                    "S3a HardFault Entry With An Exhausted Stack Stops The Clock",
-                    "fault: handler did not stop the timer",
-                ),
-                (
-                    "S3a Panic In The Supervisor Executor Stops The Clock And It Stays Stopped",
-                    "fault: handler did not stop the timer",
-                ),
-            ],
-        ),
-        (
-            "mutant-deadline-ungated",
-            "fault",
-            "sim-fault-inject",
-            &[
-                (
-                    "Fan Timer Is Gated By The Deadline Timer",
-                    "deadline: fan timer is not gated",
-                ),
-                (
-                    "S3b Lost Timer Interrupts Close The Hardware Gate",
-                    "deadline: clock did not stop within 50 ms",
-                ),
-                (
-                    "S3b Masked Interrupts Close The Hardware Gate",
-                    "deadline: clock did not stop with interrupts masked",
-                ),
-            ],
-        ),
-        (
-            "mutant-deadline-maskable",
-            "fault",
-            "sim-fault-inject",
-            &[
-                (
-                    "Only The Supervisor Deadline Is Above The Critical-Section Mask",
-                    "priorities: the supervisor deadline is not above the critical-section mask",
-                ),
-                (
-                    "S3b Supervisor Starved By A Critical Section Is Stopped By The Deadline Interrupt",
-                    "deadline: the interrupt path did not stop the timer inside a critical section",
-                ),
-            ],
-        ),
-        (
-            "mutant-deadline-fed-by-tick",
-            "fault",
-            "sim-fault-inject",
-            &[(
-                "S3b Stalled Supervisor Is Preempted By The Deadline Interrupt",
-                "deadline: clock did not stop after the supervisor stalled",
-            )],
-        ),
-        (
-            "mutant-deadline-irq-ignored",
-            "fault",
-            "sim-fault-inject",
-            &[
-                (
-                    "S3b Lost Supervisor Tick Stops The Clock And Halts",
-                    "deadline: the interrupt path did not stop the timer",
-                ),
-                (
-                    "S3b Stalled Supervisor Is Preempted By The Deadline Interrupt",
-                    "deadline: the interrupt path did not stop the timer",
-                ),
-            ],
-        ),
-        (
-            "mutant-door-ignored",
-            "safety",
-            "",
-            &[(
-                "S1 Door Open Stops The Clock Within 50 ms",
-                "S1: clock still running after door open",
-            )],
-        ),
-        (
-            "mutant-stall-ignored",
-            "safety",
-            "",
-            &[(
-                "S2 Stall Stops, Retries Are Bounded, Then Latches",
-                "S2: stalled clock did not stop",
-            )],
-        ),
-        (
-            "mutant-tach-dropped",
-            "safety",
-            "",
-            &[(
-                "Healthy Fan Runs For 30 s Without A Stop",
-                "healthy: unexpected run episodes",
-            )],
-        ),
-        (
-            "mutant-link-loss-stops-fan",
-            "link",
-            "",
-            &[(
-                "S4 Host Loss Keeps The Fan Running And The Interlock Alive",
-                "S4: ClockHz after host loss",
-            )],
-        ),
-        (
-            "mutant-level-unchecked",
-            "link",
-            "",
-            &[("S5 Commands Are Requests", "S5: expected -4005 for level 9")],
-        ),
-    ];
-    let mut expanded: Vec<Case<'static>> = CASES
-        .iter()
-        .map(|&(mutant, suite, extra, expected)| Case {
-            mutant,
-            extra,
-            suffix: "",
-            suite,
-            expected,
-            exact: false,
-        })
-        .collect();
-    expanded.push(Case {
-        mutant: "mutant-brake-not-asserted",
-        extra: "fan-brake",
-        suffix: "",
-        suite: "safety",
-        expected: &[
-            (
-                "S1 Door Open Stops The Clock Then Asserts The Brake Within 50 ms",
-                "S1: brake",
-            ),
-            ("S2 Stall Stop Asserts The Brake", "S2: brake"),
-        ],
-        exact: true,
-    });
-    expanded.push(Case {
-        mutant: "mutant-brake-not-asserted",
-        extra: "sim-fault-inject,fan-brake",
-        suffix: "-fault",
-        suite: "fault",
-        expected: &[
-            ("Fault Stop Asserts The Brake", "fault: brake"),
-            (
-                "S3b Lost Supervisor Tick Stops The Clock And Halts",
-                "deadline: brake not asserted by the interrupt path",
-            ),
-            (
-                "S3b Stalled Supervisor Is Preempted By The Deadline Interrupt",
-                "deadline: brake not asserted by the interrupt path",
-            ),
-            (
-                "S3b Supervisor Starved By A Critical Section Is Stopped By The Deadline Interrupt",
-                "deadline: brake not asserted inside a critical section",
-            ),
-        ],
-        exact: true,
-    });
-    let valid: Vec<&str> = expanded.iter().map(|case| case.mutant).collect();
-    let selected = match shard {
-        Some(shard) => shard_names(shard, &valid)?,
-        None => select_names(only, &valid)?,
+/// Those named, or one of several equal parts of all.
+fn select<'a>(
+    all: &'a [Mutant],
+    only: Option<&str>,
+    shard: Option<&str>,
+) -> Result<Vec<&'a Mutant>> {
+    if let Some(names) = only {
+        return names
+            .split(',')
+            .map(|name| {
+                all.iter()
+                    .find(|m| m.name == name)
+                    .with_context(|| format!("no patch for {name}"))
+            })
+            .collect();
+    }
+    let Some(shard) = shard else {
+        return Ok(all.iter().collect());
     };
-    expanded.retain(|case| selected.contains(&case.mutant));
-    Ok(expanded)
+    let (index, count) = shard
+        .split_once('/')
+        .context("expected a part such as 1/4")?;
+    let (index, count) = (index.parse::<usize>()?, count.parse::<usize>()?);
+    ensure!(
+        (1..=count).contains(&index) && count <= all.len(),
+        "invalid part {shard} of {}",
+        all.len()
+    );
+    Ok(
+        all[all.len() * (index - 1) / count..all.len() * index / count]
+            .iter()
+            .collect(),
+    )
+}
+
+fn patch(tree: &Path, patch: &Path, reverse: bool) -> Result<()> {
+    let mut c = Command::new("patch");
+    c.current_dir(tree).args([
+        "-p1",
+        "--force",
+        "--fuzz=0",
+        "--no-backup-if-mismatch",
+        "-i",
+    ]);
+    c.arg(patch);
+    if reverse {
+        c.arg("--reverse");
+    }
+    let out = c.output().context("run patch")?;
+    ensure!(
+        out.status.success(),
+        "{} does not apply:\n{}",
+        patch.display(),
+        String::from_utf8_lossy(&out.stdout)
+    );
+    Ok(())
+}
+
+/// Bring the copy up to date with the tracked sources. A file that is the same
+/// keeps its time, so that Cargo reuses the last build of the copy.
+fn copy(repository: &Path, to: &Path) -> Result<()> {
+    let list = Command::new("git")
+        .current_dir(repository)
+        .args(["ls-files", "-z", "mcu"])
+        .output()
+        .context("list the sources")?;
+    ensure!(list.status.success(), "the sources are not in Git");
+    let mut wanted = Vec::new();
+    for name in String::from_utf8(list.stdout)?
+        .split('\0')
+        .filter(|n| !n.is_empty())
+    {
+        let (from, into) = (repository.join(name), to.join(name));
+        // Removed and not committed yet.
+        let Ok(data) = fs::read(&from) else { continue };
+        if fs::read(&into).ok().as_deref() != Some(&data) {
+            fs::create_dir_all(into.parent().context("no parent")?)?;
+            fs::write(&into, data)?;
+        }
+        wanted.push(into);
+    }
+    prune(&to.join("mcu"), &wanted)?;
+    fs::write(to.join("mcu").join(DEFECT), "")?;
+    Ok(())
+}
+
+/// Remove what the sources no longer have, beside the builds.
+fn prune(dir: &Path, wanted: &[PathBuf]) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|n| n != "target") {
+                prune(&path, wanted)?;
+            }
+        } else if !wanted.contains(&path) {
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+fn build(copy: &Path, board: Board, opts: CargoOpts) -> Result<PathBuf> {
+    let mut c = Command::new("cargo");
+    c.current_dir(copy.join("mcu"))
+        .args(["xtask", "build", "--board", board.id()])
+        .env_remove("CARGO_TARGET_DIR");
+    if opts.offline {
+        c.arg("--offline");
+    }
+    if opts.locked {
+        c.arg("--locked");
+    }
+    let out = c.output().context("build the copy")?;
+    ensure!(
+        out.status.success(),
+        "the copy does not build:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let app = match board.product() {
+        None => crate::board::MB3.app,
+        Some(_) => "app-purifier",
+    };
+    Ok(copy
+        .join("mcu/target")
+        .join(board.id())
+        .join(cargo::TARGET)
+        .join("release")
+        .join(app))
+}
+
+pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<()> {
+    let root = cargo::root()?;
+    let repository = root.parent().context("repository")?;
+    let dir = repository.join("sim/cortexsim/mutants");
+    let all = load(&dir)?;
+    let selected = select(&all, only, shard)?;
+    // Not below `mcu`: Cargo would add its configuration to the copy's own.
+    let tree = repository.join("sim/cortexsim/target/defects");
+    copy(repository, &tree)?;
+    let mut checked: Vec<(Board, &str)> = Vec::new();
+    // Every one runs, so one wrong verdict does not hide the next.
+    let mut wrong: Vec<&str> = Vec::new();
+    for mutant in selected {
+        let suite = mutant.suite.as_str();
+        if !checked.contains(&(mutant.board, suite)) {
+            let elf = build(&tree, mutant.board, opts)?;
+            let out = sim::command(mutant.board, &elf, None, Some(suite))?.output()?;
+            if !out.status.success() {
+                print!("{}", String::from_utf8_lossy(&out.stdout));
+                bail!("{suite} fails without a defect: it cannot judge one");
+            }
+            checked.push((mutant.board, suite));
+        }
+        let file = dir.join(format!("{}.patch", mutant.name));
+        patch(&tree, &file, false)?;
+        let result = build(&tree, mutant.board, opts)
+            .and_then(|elf| Ok(sim::command(mutant.board, &elf, None, Some(suite))?.output()?));
+        patch(&tree, &file, true)?;
+        let out = result.with_context(|| mutant.name.clone())?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let verdict = if out.status.success() {
+            Err(anyhow::anyhow!("no scenario failed"))
+        } else {
+            verify(&text, &mutant.fails)
+        };
+        match verdict {
+            Ok(()) => println!("{} noticed", mutant.name),
+            Err(e) => {
+                println!("{} NOT noticed: {e:#}\n{text}", mutant.name);
+                println!("{}", String::from_utf8_lossy(&out.stderr));
+                wrong.push(&mutant.name);
+            }
+        }
+    }
+    if !wrong.is_empty() {
+        bail!("not noticed, or for another reason: {}", wrong.join(", "));
+    }
+    Ok(())
+}
+
+fn load(dir: &Path) -> Result<Vec<Mutant>> {
+    let mut all = Vec::new();
+    for entry in fs::read_dir(dir).with_context(|| format!("read {}", dir.display()))? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|e| e == "patch") {
+            let name = path.file_stem().context("no name")?.to_string_lossy();
+            all.push(parse(&name, &fs::read_to_string(&path)?)?);
+        }
+    }
+    // The defects of one suite follow each other.
+    all.sort_by(|a, b| (a.board.id(), &a.suite, &a.name).cmp(&(b.board.id(), &b.suite, &b.name)));
+    Ok(all)
+}
+
+/// `S1 Door Open ... 50 ms` and `s1_door_open_..._50_ms` are the same scenario.
+fn same(a: &str, b: &str) -> bool {
+    let plain = |s: &str| -> String {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    };
+    plain(a) == plain(b)
+}
+
+/// Every named scenario failed, with the message that shows it failed for the reason the defect
+/// gives it.
+fn verify(output: &str, expected: &[(String, String)]) -> Result<()> {
+    let failed: Vec<&str> = output
+        .lines()
+        .filter_map(|l| l.strip_prefix("test ")?.strip_suffix(" ... FAILED"))
+        .collect();
+    for (scenario, message) in expected {
+        let name = failed
+            .iter()
+            .find(|f| same(f, scenario))
+            .with_context(|| format!("scenario {scenario} did not fail"))?;
+        let (_, report) = output
+            .split_once(&format!("---- {name} stdout ----\n"))
+            .with_context(|| format!("no report for {name}"))?;
+        let report = report.split("\n---- ").next().unwrap_or(report);
+        let report = report.split("\nfailures:\n").next().unwrap_or(report);
+        if !report.contains(message) {
+            bail!("{scenario} failed for another reason: {report}");
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{select_names, shard_names};
+    use super::*;
 
-    #[test]
-    fn shards_cover_every_name_once_and_keep_variants_together() {
-        let cases = ["a", "b", "brake", "c", "d", "brake"];
-        let left = shard_names("1/2", &cases).unwrap();
-        let right = shard_names("2/2", &cases).unwrap();
-        assert_eq!(left, ["a", "b"]);
-        assert_eq!(right, ["brake", "c", "d"]);
-        for name in cases {
-            assert_ne!(left.contains(&name), right.contains(&name));
-        }
-        for bad in ["0/1", "1/0", "1", "2/1", "1/6"] {
-            assert!(shard_names(bad, &cases).is_err());
-        }
+    const OUTPUT: &str = "\nrunning 3 tests\ntest s1_door_open ... FAILED\ntest other ... ok\n\
+        test s2_stall ... FAILED\n\nfailures:\n\n---- s1_door_open stdout ----\n\n\
+        thread panicked:\nS1: clock still running\n\n---- s2_stall stdout ----\n\n\
+        thread panicked:\nS2: stalled\n\n\nfailures:\n    s1_door_open\n    s2_stall\n";
+
+    fn fails(scenario: &str, message: &str) -> [(String, String); 1] {
+        [(scenario.to_owned(), message.to_owned())]
     }
 
     #[test]
-    fn selects_mutants_and_rejects_unknown_names() {
-        let valid = ["a", "b", "c"];
-        assert_eq!(select_names(None, &valid).unwrap(), valid);
-        assert_eq!(select_names(Some("c,a"), &valid).unwrap(), ["c", "a"]);
-        assert!(select_names(Some("a,missing"), &valid).is_err());
+    fn a_scenario_counts_only_with_its_own_message() {
+        assert!(verify(OUTPUT, &fails("S1 Door Open", "S1: clock")).is_ok());
+        assert!(verify(OUTPUT, &fails("S1 Door Open", "S2: stalled")).is_err());
+        assert!(verify(OUTPUT, &fails("Other", "")).is_err());
+        assert!(verify(OUTPUT, &fails("Missing", "")).is_err());
+    }
+
+    #[test]
+    fn a_patch_names_its_board_suite_and_scenarios() {
+        let m = parse(
+            "x",
+            "Why.\n\nBoard: vb4\nSuite: pro\nFails: A B: c: d\n--- a/f\nSuite: no\n",
+        )
+        .unwrap();
+        assert_eq!((m.board, m.suite.as_str()), (Board::Vb4, "pro"));
+        assert_eq!(m.fails, [("A B".to_owned(), "c: d".to_owned())]);
+        assert!(parse("x", "Suite: pro\n--- a/f\n").is_err());
+        assert!(parse("x", "Fails: A: b\n--- a/f\n").is_err());
+    }
+
+    #[test]
+    fn the_parts_cover_every_patch_once() {
+        let all = load(&cargo::root().unwrap().join("../sim/cortexsim/mutants")).unwrap();
+        assert!(all.len() > 40);
+        let names = |shard: &str| -> Vec<&str> {
+            select(&all, None, Some(shard))
+                .unwrap()
+                .iter()
+                .map(|m| m.name.as_str())
+                .collect()
+        };
+        let parts: Vec<&str> = ["1/4", "2/4", "3/4", "4/4"]
+            .into_iter()
+            .flat_map(names)
+            .collect();
+        assert_eq!(
+            parts,
+            all.iter().map(|m| m.name.as_str()).collect::<Vec<_>>()
+        );
+        for bad in ["0/2", "3/2", "2", "a/2", "1/999"] {
+            assert!(select(&all, None, Some(bad)).is_err());
+        }
+        assert!(select(&all, Some("missing"), None).is_err());
     }
 }

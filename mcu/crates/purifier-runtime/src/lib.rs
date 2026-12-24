@@ -174,10 +174,8 @@ impl Cycle {
         {
             self.motor_override = None;
         }
-        let hz = if !nv_handed_over && !cfg!(feature = "mutant-nv-demand-early") {
+        let hz = if !nv_handed_over {
             // The read-out is still pending: what the settings will be is not known yet.
-            0
-        } else if cfg!(feature = "mutant-link-loss-stops-fan") && !link.extended() {
             0
         } else if let Some((hz, _)) = self.motor_override.filter(|_| step.demand_hz > 0) {
             hz
@@ -287,16 +285,8 @@ impl Sensors {
             self.th_tracker.update(Instant::from_millis(at_ms), value);
             self.th_last = Some(value);
         }
-        let th = if cfg!(feature = "mutant-th-stale-ignored") {
-            self.th_last
-        } else {
-            self.th_tracker.current(Instant::from_millis(now_ms))
-        };
-        let pm = if cfg!(feature = "mutant-pm-stale-ignored") {
-            self.last
-        } else {
-            self.tracker.current(Instant::from_millis(now_ms))
-        };
+        let th = self.th_tracker.current(Instant::from_millis(now_ms));
+        let pm = self.tracker.current(Instant::from_millis(now_ms));
 
         Readings {
             pm,

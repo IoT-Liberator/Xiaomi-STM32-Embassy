@@ -2,7 +2,7 @@
 use core::future::{Future, ready};
 use purifier_core::{
     Controller, Door, Drive, Inhibit, Instant, Mode, Output, RpmMeter, Settings,
-    fan::{Divider, FanDrive, FanHw, Level, StopPolicy, TimerCodec},
+    fan::{Divider, FanDrive, FanHw, TimerCodec},
     motor::{MotorIo, MotorLoop, RpmLimits, RpmSupervisor},
     profile::{AirSample, Rpm, SpeedProfile},
 };
@@ -21,14 +21,11 @@ impl FanHw for &Timer {
     fn clock_start(&mut self, divider: Divider) {
         self.0.borrow_mut().push(Some(divider));
     }
-    fn brake_drive(&mut self, _: Level) {
-        panic!("no brake on fixture");
-    }
 }
 
 fn replay(profile: &SpeedProfile, motor: MotorProfile, psc: u16, arr: &[u32], compare_offset: u32) {
     let hw = Timer::default();
-    let mut fan = FanDrive::new(&hw, StopPolicy::ClockOnly, motor.codec);
+    let mut fan = FanDrive::new(&hw, motor.codec);
     assert_eq!(profile.favorite_rpm.len(), arr.len());
     for (&rpm, &reload) in profile.favorite_rpm.iter().zip(arr) {
         let request = Drive::Run(Rpm::new(u16::try_from(rpm).unwrap()).unwrap());
@@ -183,7 +180,7 @@ fn elite_request_survives_safety_then_stops_before_feed() {
     let mut runner = MotorLoop::new(RpmSupervisor::new(Some(limits)).unwrap(), 15, 500);
     let timer = Timer::default();
     let mut port = Port {
-        fan: FanDrive::new(&timer, StopPolicy::ClockOnly, motor::MEB1.codec),
+        fan: FanDrive::new(&timer, motor::MEB1.codec),
         target: ctl.demand_rpm(0, AirSample::default()),
         door: Door::Closed,
         decision: None,

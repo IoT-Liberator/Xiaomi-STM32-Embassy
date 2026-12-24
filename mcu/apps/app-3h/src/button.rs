@@ -1,5 +1,5 @@
 //! Polled back button: debounced edges to the panel gestures (`crate::oled::key`) and qualified
-//! presses for simulator observations only.
+//! presses for the log only.
 use embassy_stm32::gpio::Input;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use embassy_time::{Duration, Timer};

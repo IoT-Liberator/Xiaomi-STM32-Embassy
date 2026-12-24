@@ -11,7 +11,7 @@ the implemented applications. Only the 3H column targets the v17 wire contract.
 
 **R** denotes GET and **W** denotes SET. A dash means the profile has no
 binding. A listed value can still be unavailable. Bracketed entries mark the
-filter fields for which the simulator applications have no computed value.
+filter fields for which the application has no computed value.
 
 | Field | Access | 3H (mb3) | Elite (meb1) | 4 (mb5) | 4 Pro (vb4) | Smartmi (za1) |
 |---|---|---|---|---|---|---|

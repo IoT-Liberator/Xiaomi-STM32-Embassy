@@ -1,0 +1,20 @@
+Board: mb3
+Suite: nv
+Fails: An EEPROM That Never Reads The Same Twice Is A Storage Fault And The Bus Stays In Use: bus: T/RH polling waited for the read-out
+
+--- a/mcu/apps/app-3h/src/i2c1.rs
++++ b/mcu/apps/app-3h/src/i2c1.rs
+@@ -21,10 +21,7 @@
+     );
+     let mut nv_bus = Shared(&bus);
+     let rfid = crate::rfid::poll(Shared(&bus), rfid_reset);
+-    embassy_futures::join::join3(
+-        crate::nv::run(&mut nv_bus, image),
+-        crate::th::poll(&bus),
+-        rfid,
+-    )
+-    .await;
++    // The sensor waits for the whole read-out.
++    crate::nv::load(&mut nv_bus, image).await;
++    embassy_futures::join::join(crate::th::poll(&bus), rfid).await;
+ }

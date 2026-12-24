@@ -1,0 +1,15 @@
+Board: mb3
+Suite: keys
+Fails: A Long Press Is Reported While Held And Not Again On Release: button: press after long press
+
+--- a/mcu/crates/purifier-core/src/button.rs
++++ b/mcu/crates/purifier-core/src/button.rs
+@@ -64,7 +64,7 @@
+                         self.long_sent = false;
+                     } else {
+                         let active = self.press.take().is_some();
+-                        if active && !self.long_sent {
++                        if active {
+                             return Some(Press::Short);
+                         }
+                     }

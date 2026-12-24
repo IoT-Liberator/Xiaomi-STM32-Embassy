@@ -14,12 +14,11 @@ vector within the file are separate quantities.
 | [za1](PINMAP_ZA1.md) | 0 | `0x08002000` | 236,695 bytes, padded payload and six check bytes |
 
 **The 3H update flag at `0x08008000` overlaps the first vector of Elite,
-4 and 4 Pro.** The four emulator targets have no installation procedure and,
-apart from the 4 Pro's [optional hand-over](UPDATE_ENTRY.md#4-pro), no flash
-writer or update entry. Transfer lengths describe observed
+4 and 4 Pro.** Only the 3H and the 4 Pro have an
+[update entry](UPDATE_ENTRY.md). Transfer lengths describe observed
 files. They do not establish usable hardware flash boundaries.
 
-## Emulator transfers
+## Transfers of the other four models
 
 [The transfer codec](../mcu/crates/slot-image/src/product.rs) reads the
 following layouts. CRC fields are little-endian. The outer CRC covers all
@@ -36,7 +35,7 @@ preceding bytes, including any inner checksums.
   its own vector base and RAM layout.
 
 From `mcu/` run `cargo xtask pack --board mb5` and then
-`cargo xtask verify --board mb5 target/pack/mb5.sim.bin`. The
+`cargo xtask verify --board mb5 target/pack/mb5.bin`. The
 [ELF inspector](../mcu/xtask/src/product.rs) checks the selected
 `PURIFIER_MODEL` symbol, vector layout, reset entry, segment placement
 and memory limits. Once the ELF metadata is gone, a raw transfer alone
@@ -76,11 +75,10 @@ Without `--simulate`, verification ends on the host. The short key ID
 identifies the signer and OpenSSL verifies the signature with the supplied
 full public key. With `--simulate`, the tool passes the verified bytes to
 `cargo xtask sim --board mb5 --transfer PATH`. The simulation requires an
-identical local firmware build for that model. It uses that build's ELF
-for symbols and boots the received payload in the transfer test.
+identical local build of that model and runs its scenarios.
 
-Use `SIMULATE_PRODUCTS=1 python3 tools/test_product_transfer.py -v` to run
-all four suites with a temporary test key. The host tests also cover
+`python3 tools/test_product_transfer.py -v` uses a temporary test key. With
+`SIMULATE_PRODUCTS=1` it also runs the scenarios of the four boards. The tests cover
 fragmented input, corruption, truncation, changed manifests, a different
 signer and swapping images between the 4 and 4 Pro.
 
@@ -156,9 +154,8 @@ requires a nonzero matching CRC, a four-byte-aligned initial stack pointer in
 lies in the image after those two vectors. These checks prevent unsafe lengths,
 unchecked data and invalid hand-off targets (sections 2, 4.2 and 8).
 
-From `mcu`, run `cargo xtask pack` to build a release application and write
-`target/pack/app-3h.slot.bin`. Use `--elf PATH` to pack an existing ELF and
-`--out PATH` to select the output. Load segments use physical addresses; gaps
+From `mcu`, run `cargo xtask pack` to build the application and write
+`target/pack/app-3h.slot.bin`. Use `--out PATH` to select the output. Load segments use physical addresses; gaps
 are filled with `0xff`. The length is padded to at least `0x1001` bytes, then rounded up to a
 multiple of four; the shortest output is therefore `0x1004` bytes. The packer verifies the bytes read back from disk.
 

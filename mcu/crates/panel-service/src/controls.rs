@@ -79,7 +79,7 @@ impl Controls {
         }
     }
 
-    /// Take the pending change to the simulated plasma setting exactly once.
+    /// Take the pending change to the plasma setting exactly once.
     pub fn take_plasma_toggle(&mut self) -> bool {
         core::mem::take(&mut self.plasma_toggle)
     }

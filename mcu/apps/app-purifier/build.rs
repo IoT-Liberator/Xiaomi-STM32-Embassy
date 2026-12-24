@@ -1,4 +1,4 @@
-//! Generate only the memory map for the selected simulator target.
+//! Generate only the memory map for the selected board.
 use slot_image::product::Target;
 use std::{env, fs, path::PathBuf};
 fn main() {
@@ -6,7 +6,7 @@ fn main() {
         .into_iter()
         .filter(|t| env::var_os(format!("CARGO_FEATURE_{}", t.id().to_uppercase())).is_some())
         .collect();
-    if env::var_os("CARGO_FEATURE_SIM").is_none() {
+    if env::var_os("CARGO_FEATURE_BOARD").is_none() {
         return;
     }
     let [t] = variants.as_slice() else {
@@ -25,7 +25,7 @@ fn main() {
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
     println!("cargo:rustc-link-arg-bins=--undefined=PURIFIER_MODEL");
-    if env::var_os("CARGO_FEATURE_STOCK_LOADER").is_some() {
+    if env::var_os("CARGO_FEATURE_VB4").is_some() {
         println!("cargo:rustc-link-arg-bins=--undefined=PURIFIER_HANDS_OVER");
     }
     println!("cargo:rustc-env=PRODUCT={}", t.id());

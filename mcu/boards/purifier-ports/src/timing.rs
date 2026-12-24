@@ -54,7 +54,7 @@ pub const VB4: Timing = Timing::new(motor::VB4.timer_hz, 2, 32);
 /// Smartmi IRC8 / 2 * 30.
 pub const ZA1: Timing = Timing::new(motor::ZA1.timer_hz, 2, 64);
 
-/// Pro simulation deadline at 10 kHz, in PSC and ARR register units.
+/// Pro deadline at 10 kHz, in PSC and ARR register units.
 pub const PRO_DEADLINE: (u16, u16) = ((VB4.timer / 10_000 - 1) as u16, 150 * 10 - 1);
 
 /// GD32 RCU_CFG0 PLLMF[4:0] is split across bit 27 and bits 21:18.

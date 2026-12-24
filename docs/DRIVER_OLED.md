@@ -24,7 +24,7 @@ bytes** at the configured clock, excluding commands, setup and scheduling.
 
 The [3H task](../mcu/apps/app-3h/src/oled.rs) holds reset low for 1 ms and
 waits 10 ms after release. The [other application](../mcu/apps/app-purifier/src/main.rs)
-uses 10 ms low and 20 ms after release. Its `za1` feature selects `za1-dma` in
+uses 10 ms low and 20 ms after release. On Smartmi it uses DMA through
 [purifier-ports](../mcu/boards/purifier-ports/src/board/io.rs). DMA frees the CPU
 during transmission. The application still awaits completion before reusing the
 frame or advancing its loop.

@@ -196,7 +196,6 @@ version = "0.9.3"
 dependencies = [
  "cortex-m",
  "critical-section",
- "defmt 1.2.0",
  "embassy-stm32",
  "embassy-time",
  "purifier-core",

@@ -4,8 +4,7 @@
 //! [`MASKED_FROM`] or less urgent is held off, exactly as before; the one interrupt
 //! configured above that level, the supervisor deadline on TIM4, still preempts. A critical
 //! section, however long it lasts (a log statement stalled in a blocking transport, for
-//! example), can therefore not keep the deadline handler from stopping the fan clock and
-//! asserting the brake.
+//! example), can therefore not keep the deadline handler from stopping the fan clock.
 //!
 //! The price is one rule: code that runs at [`UNMASKED`] must not touch anything a critical
 //! section protects. The TIM4 handler obeys it by construction: it reads and writes timer and

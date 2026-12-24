@@ -1,6 +1,6 @@
-//! Emulator application for the four nominal-RPM boards. It writes no flash
-//! and has no way into a loader, except the 4 Pro's with `stock-loader`. No
-//! UV, plasma or ionizer output is linked here.
+//! Application of the four nominal-RPM boards. It writes no flash and has no way
+//! into a loader, except on the 4 Pro. No UV, plasma or ionizer output is linked
+//! here.
 #![no_std]
 #![no_main]
 
@@ -51,7 +51,7 @@ static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
 
 /// Marks an image that can go back to the original loader, in the ELF and in
 /// the packed file.
-#[cfg(feature = "stock-loader")]
+#[cfg(feature = "vb4")]
 #[unsafe(no_mangle)]
 static PURIFIER_HANDS_OVER: [u8; 16] = *b"vb4 stock-loader";
 
@@ -274,7 +274,7 @@ async fn main(_spawner: Spawner) {
         if let Some(tone) = decision.outputs.tone {
             ports.tone(tone);
         }
-        #[cfg(feature = "stock-loader")]
+        #[cfg(feature = "vb4")]
         if app.link.handover_due(now) {
             purifier_ports::loader::enter();
         }

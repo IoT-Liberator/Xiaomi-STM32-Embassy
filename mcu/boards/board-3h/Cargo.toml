@@ -6,22 +6,14 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 [features]
-mutant-update-skips-flag = []
-mutant-deadline-ungated = []
-mutant-deadline-fed-by-tick = []
-mutant-deadline-irq-ignored = []
 default = []
-fan-brake = []
-mutant-brake-not-asserted = []
 hal = ["dep:embassy-stm32", "dep:embassy-time", "dep:cortex-m", "dep:critical-section"]
-sim = ["hal", "dep:defmt"]
 [dependencies]
 slot-image.workspace = true
 purifier-core.workspace = true
 cortex-m = { workspace = true, optional = true }
 embassy-stm32 = { workspace = true, optional = true, features = ["stm32f412re", "time-driver-tim2"] }
 embassy-time = { workspace = true, optional = true }
-defmt = { workspace = true, optional = true }
 critical-section = { workspace = true, optional = true, features = ["restore-state-u8"] }
 [lints]
 workspace = true

@@ -1,11 +1,10 @@
 # AutoCurve and stepped fan control
 
-**AutoCurve is a 3H extension demonstrated in the simulator.** It calculates a
+**AutoCurve is not in use yet.** It calculates a
 continuous speed target from a one-minute PM2.5 mean. Auto and Sleep each have
-their own response shape and speed cap. The default 3H build keeps the six
+their own response shape and speed cap. The 3H keeps the six
 Auto steps and fixed Sleep speed because
-[`CURVE_QUALIFIED`](../mcu/boards/board-3h/src/lib.rs) is false. The
-`sim-curve-forced` build exercises the continuous path with synthetic anchors.
+[`CURVE_QUALIFIED`](../mcu/boards/board-3h/src/lib.rs) is false.
 The four other [profiles](PURIFIER_PROFILES.md) use stepped Auto control.
 
 ## 1. Normal operation across products

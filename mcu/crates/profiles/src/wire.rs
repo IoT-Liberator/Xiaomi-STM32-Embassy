@@ -10,7 +10,6 @@ use miio_device::profile::{
     Properties::Mapped,
     Startup::VersionFirst,
 };
-#[cfg(feature = "product-io")]
 use miio_device::profile::{Extra, Field::Product as Aux};
 use purifier_core::profile::SpeedProfile;
 
@@ -37,29 +36,15 @@ const MODERN: Bindings = &[
     ((13, 2), Brightness),
 ];
 const FOUR: Bindings = &[
-    #[cfg(feature = "product-io")]
     ((2, 5), Aux(Extra::SpeedBand)),
-    #[cfg(not(feature = "product-io"))]
-    ((2, 5), Preset),
     ((9, 4), TargetRpm),
-    #[cfg(feature = "product-io")]
     ((9, 5), Aux(Extra::FavoriteLevel)),
-    #[cfg(not(feature = "product-io"))]
-    ((9, 5), Favorite),
     ((9, 6), Door),
-    #[cfg(feature = "product-io")]
     ((9, 9), Aux(Extra::ManualLevel)),
-    #[cfg(not(feature = "product-io"))]
-    ((9, 9), Preset),
-    #[cfg(feature = "product-io")]
     ((2, 6), Aux(Extra::Ionizer)),
-    #[cfg(feature = "product-io")]
     ((14, 1), Aux(Extra::Units)),
-    #[cfg(feature = "product-io")]
     ((4, 4), Aux(Extra::FilterDays)),
-    #[cfg(feature = "product-io")]
     ((9, 2), Aux(Extra::FavoriteRpm)),
-    #[cfg(feature = "product-io")]
     ((12, 1), Aux(Extra::TagUid)),
 ];
 const PRO: Bindings = &[
@@ -68,44 +53,27 @@ const PRO: Bindings = &[
     FOUR[2],
     FOUR[3],
     FOUR[4],
-    #[cfg(feature = "product-io")]
     ((15, 1), Aux(Extra::FavoriteLevel)),
-    #[cfg(not(feature = "product-io"))]
-    ((15, 1), Favorite),
-    #[cfg(feature = "product-io")]
     ((2, 6), Aux(Extra::Ionizer)),
-    #[cfg(feature = "product-io")]
     ((14, 1), Aux(Extra::Units)),
-    #[cfg(feature = "product-io")]
     ((3, 8), Aux(Extra::Index)),
-    #[cfg(feature = "product-io")]
     ((3, 9), Aux(Extra::Band)),
-    #[cfg(feature = "product-io")]
     ((4, 4), Aux(Extra::FilterDays)),
-    #[cfg(feature = "product-io")]
     ((9, 2), Aux(Extra::FavoriteRpm)),
-    #[cfg(feature = "product-io")]
     ((12, 1), Aux(Extra::TagUid)),
-    #[cfg(feature = "product-io")]
     ((12, 3), Aux(Extra::TagProduct)),
 ];
 const ELITE: Bindings = &[
     ((2, 5), Preset),
     ((14, 1), Favorite),
-    #[cfg(feature = "product-io")]
     ((3, 8), Aux(Extra::Index)),
-    #[cfg(feature = "product-io")]
     ((3, 9), Aux(Extra::Band)),
-    #[cfg(feature = "product-io")]
     ((2, 6), Aux(Extra::Plasma)),
-    #[cfg(feature = "product-io")]
     ((2, 7), Aux(Extra::Uv)),
-    #[cfg(feature = "product-io")]
     ((15, 1), Aux(Extra::Units)),
 ];
 
 /// Read but never reported. On 4, tag page 5 is hex as well.
-#[cfg(feature = "product-io")]
 const FOUR_QUIET: Bindings = &[
     ((12, 2), Aux(Extra::TagPage(0))),
     ((12, 3), Aux(Extra::TagPage(1))),
@@ -116,7 +84,6 @@ const FOUR_QUIET: Bindings = &[
     ((11, 3), Aux(Extra::PmBand)),
     ((11, 4), Aux(Extra::AirHold)),
 ];
-#[cfg(feature = "product-io")]
 const PRO_QUIET: Bindings = &[
     FOUR_QUIET[0],
     FOUR_QUIET[2],
@@ -127,10 +94,6 @@ const PRO_QUIET: Bindings = &[
     FOUR_QUIET[7],
     ((9, 12), Aux(Extra::Areas)),
 ];
-#[cfg(not(feature = "product-io"))]
-const FOUR_QUIET: Bindings = &[];
-#[cfg(not(feature = "product-io"))]
-const PRO_QUIET: Bindings = &[];
 
 const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> Profile {
     Profile {
@@ -146,7 +109,6 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
         pm_limit: 1000,
         hours_limit: 65000,
         door: if elite { None } else { Some((9, 3)) },
-        #[cfg(feature = "product-io")]
         grille: if elite { None } else { Some((9, 4)) },
         locked: (9, 2),
         spent: (9, 5),
@@ -199,11 +161,8 @@ pub static ZA1: Product = Product {
                 ((6, 1), Brightness),
                 ((7, 1), ChildLock),
                 ((10, 11), MotorRpm),
-                #[cfg(feature = "product-io")]
                 ((3, 1), Aux(Extra::Gas)),
-                #[cfg(feature = "product-io")]
                 ((15, 13), Aux(Extra::Gestures)),
-                #[cfg(feature = "product-io")]
                 ((16, 1), Aux(Extra::Units)),
             ],
             &[],
@@ -214,7 +173,6 @@ pub static ZA1: Product = Product {
         pm_limit: 600,
         hours_limit: 15000,
         door: Some((9, 2)),
-        #[cfg(feature = "product-io")]
         grille: None,
         spent: (9, 1),
         locked: (8, 1),

@@ -2,8 +2,7 @@
 //! erase the page below the application, write a mark there and reset.
 //!
 //! On one unit the loader then took the original image. Its content is not known,
-//! so what follows a power cut between erase and write stays open. Built with the
-//! `stock-loader` feature only.
+//! so what follows a power cut between erase and write stays open.
 use super::start;
 use core::ptr;
 use cortex_m::peripheral::SCB;

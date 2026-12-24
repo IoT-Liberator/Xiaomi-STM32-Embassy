@@ -4,7 +4,6 @@
 mod common;
 use common::*;
 
-const SIM: &str = "SIM_ELF";
 
 fn touch(s: &mut Sim, ms: u64) {
     s.touch(true);
@@ -57,7 +56,7 @@ fn seed_filter_use(s: &mut Sim, used: u32) {
 
 #[test]
 fn row_1_a_short_touch_is_the_next_mode() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     touch(&mut s, 200);
     should_become(&mut s, 2, 5, "1", "input: short touch did not move Auto to Sleep");
@@ -65,7 +64,7 @@ fn row_1_a_short_touch_is_the_next_mode() {
 
 #[test]
 fn row_2_a_touch_held_three_seconds_switches_power() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     let since = s.host_now();
     touch(&mut s, 2000);
@@ -76,7 +75,7 @@ fn row_2_a_touch_held_three_seconds_switches_power() {
 
 #[test]
 fn row_3_a_short_back_press_is_the_next_brightness() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     back(&mut s, 150);
     should_become(&mut s, 6, 1, "1", "input: short back press did not dim");
@@ -84,7 +83,7 @@ fn row_3_a_short_back_press_is_the_next_brightness() {
 
 #[test]
 fn row_4_the_back_button_held_four_seconds_switches_sound() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     back(&mut s, 4000);
     should_become(&mut s, 5, 1, "false", "input: back held 4 s did not switch sound off");
@@ -92,7 +91,7 @@ fn row_4_the_back_button_held_four_seconds_switches_sound() {
 
 #[test]
 fn rows_6_and_7_both_keys_five_seconds_unlock_the_child_lock() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     set_ok(&mut s, 7, 1, "true");
     should_become(&mut s, 7, 1, "true", "input: child lock not set");
@@ -107,7 +106,7 @@ fn rows_6_and_7_both_keys_five_seconds_unlock_the_child_lock() {
 
 #[test]
 fn row_8_both_keys_fifteen_seconds_restore_the_defaults() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.establish();
     set_ok(&mut s, 2, 5, "1");
     should_become(&mut s, 2, 5, "1", "input: mode not set");
@@ -125,7 +124,7 @@ fn row_8_both_keys_fifteen_seconds_restore_the_defaults() {
 
 #[test]
 fn row_9_door_open_back_five_seconds_and_a_tap_reset_the_filter() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     seed_filter_use(&mut s, 6_300_000);
     s.establish();
     s.b.set_door(true);
@@ -140,7 +139,7 @@ fn row_9_door_open_back_five_seconds_and_a_tap_reset_the_filter() {
 
 #[test]
 fn a_filter_reset_without_the_tap_does_nothing() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     seed_filter_use(&mut s, 6_300_000);
     s.establish();
     let since = s.host_now();
@@ -156,7 +155,7 @@ fn a_filter_reset_without_the_tap_does_nothing() {
 /// instead of the event.
 #[test]
 fn to_a_stock_host_both_keys_five_seconds_send_restore() {
-    let Some(mut s) = prepare_link(SIM) else { return };
+    let Some(mut s) = prepare_link() else { return };
     s.host_wait_line("get_down", 4000, Some(0)).unwrap();
     let since = s.host_now();
     both(&mut s, 6000);

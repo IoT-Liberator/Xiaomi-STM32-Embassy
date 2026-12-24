@@ -34,7 +34,6 @@ pub async fn healthy_task() {
         supervised = supervised || gate.slice(SUPERVISOR_PASSES.load(Ordering::Relaxed));
         let answered = HOST_ANSWERED.load(Ordering::Relaxed);
         if supervised && answered {
-            #[cfg(not(feature = "mutant-healthy-never-marked"))]
             board_3h::boot_attempt::mark_healthy();
             return;
         }
