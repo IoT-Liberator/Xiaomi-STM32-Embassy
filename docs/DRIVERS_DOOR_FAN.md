@@ -47,7 +47,8 @@ See [fault stops](FAULT_STOP.md) and [the TIM4 gate](SUPERVISOR_DEADLINE.md).
 The [board IRQ handlers](../mcu/boards/purifier-ports/src/board/interrupts.rs)
 stop the fan timer on an opening edge and latch each contact separately.
 The software consumes the latch and samples the actual levels in the next
-control pass. On the 4 and 4 Pro, either contact stops the motor. The
+control pass. On the 4 and 4 Pro, either contact stops the motor and
+[switches the unit off](PURIFIER_PROFILES.md). The
 [MIIO reports](MIIO_PARITY.md) distinguish the lower filter door from
 the top grille. The 4 Pro reads the shared EXTI group for PA5, PB7 and PB9
 in a single snapshot. Its TIM3 interrupt has different behavior from the

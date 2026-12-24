@@ -8,9 +8,27 @@ interrupt failures.
 
 Elite, 4, 4 Pro and Smartmi share an [exception path](../mcu/apps/app-purifier/src/main.rs).
 On panic, HardFault or an unexpected interrupt, it masks interrupts,
-disables the selected fan channel and timer and waits in a loop. The
-4 Pro also has a [latched TIM3 timeout](SUPERVISOR_DEADLINE.md). They
-do not use the 3H boot-attempt record, brake feature or TIM4 gate.
+disables the selected fan channel and timer. Elite, 4 and Smartmi then wait
+in a loop. They have no boot-attempt record. No board here has the 3H's
+brake feature or TIM4 gate.
+
+### 4 Pro
+
+[Its start code](../mcu/boards/purifier-ports/src/board/start.rs) follows the
+[3H policy](BOOT_ATTEMPT.md) with the same record, in the last 16 bytes of RAM:
+
+- A fault before the healthy mark stops the fan and the buzzer and resets. A
+  later one stops both until a power cycle. The mark comes after six slices of
+  500 ms in which the main loop ran.
+- A 3 s watchdog ends a hang. Before the mark the start counts as failed. After
+  it the controller stays stopped until a power cycle. The
+  [latched TIM3 timeout](SUPERVISOR_DEADLINE.md) stops the fan after 150 ms,
+  ahead of the watchdog.
+- After three failed starts in a row the fourth runs nothing. With the
+  [`stock-loader` feature](UPDATE_ENTRY.md#4-pro) it hands over to the loader.
+- Before RAM is initialised it masks interrupts, selects its own stack and
+  puts the clock, SysTick, DMA and peripherals back to reset. What the loader
+  leaves behind is not known.
 
 ## 3H runtime
 

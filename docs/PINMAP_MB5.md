@@ -31,13 +31,13 @@ the pad driver, independently of the bus bit rate.
 | PA2 | Out | AF PP | `USART2_TX` | Diagnostic TX, reserved | `0x08018DD2` |
 | PA3 | In | Floating | `USART2_RX` | Diagnostic RX, reserved | `0x08018DDE` |
 | PA5 | Out | GPIO PP | `GPIO` | Held high, load unknown | `0x0801881A` |
-| PA6 | Out | AF PP | `TIM3_CH1` | Air-quality indicator, reserved | `0x0801880C` |
+| PA6 | Out | AF PP | `TIM3_CH1` | Air-quality indicator, probably green | `0x0801880C` |
 | PA7 | Out | AF PP | `TIM3_CH2` | Air-quality indicator, reserved | `0x080187FE` |
 | PA9 | Out | AF PP | `USART1_TX` | MIIO to Wi-Fi module, 115200 baud | `0x08018E36` |
 | PA10 | In | Floating | `USART1_RX` | MIIO from Wi-Fi module | `0x08018E44` |
 | PA11 | Out | GPIO PP | `GPIO` | Held high, load unknown | `0x08018834` |
-| PA15 | Out | GPIO PP | `GPIO` | Particle sensor control, held low in simulation | `0x08018882` |
-| PB0 | Out | AF PP | `TIM3_CH3` | Air-quality indicator, reserved | `0x080187F0` |
+| PA15 | Out | GPIO PP | `GPIO` | Particle sensor control, low = asleep | `0x08018882` |
+| PB0 | Out | AF PP | `TIM3_CH3` | Air-quality indicator, probably red | `0x080187F0` |
 | PB4 | In | Pull-up | `EXTI4` | Filter door, high = open | `0x0801899A` |
 | PB6 | I/O | AF OD | `I2C1_SCL` | Climate sensor, EEPROM and RFID clock | `0x08018906` |
 | PB7 | I/O | AF OD | `I2C1_SDA` | Climate sensor, EEPROM and RFID data | `0x08018906` |
@@ -48,7 +48,7 @@ the pad driver, independently of the bus bit rate.
 | PB13 | Out | AF PP | `SPI2_SCK` | OLED serial clock | `0x080188E8` |
 | PB14 | Out | GPIO PP | `GPIO` | OLED D/C, low for commands and high for data | `0x080188CA` |
 | PB15 | Out | AF PP | `SPI2_MOSI` | OLED commands and pixels | `0x080188F8` |
-| PC3 | Out | GPIO PP | `GPIO` | Motor auxiliary output, held high | `0x08018914` |
+| PC3 | Out | GPIO PP | `GPIO` | Motor auxiliary output, low after the lid switched the unit off | `0x08018914` |
 | PC6 | Out | GPIO PP | `GPIO` | OLED reset, active low | `0x080188D8` |
 | PC7 | Out | GPIO PP | `GPIO` | Motor auxiliary output, held high | `0x0801884E` |
 | PC8 | Out | AF PP | `TIM8_CH3` | Buzzer, reserved | `0x08018868` |
@@ -82,7 +82,7 @@ APB1 at 36 MHz. TIM5 supplies the 1 MHz Embassy tick.
 - USART1 carries MIIO. UART4 (GD32 UART3) receives
   [particle frames](DRIVER_PMS.md). Stock uses DMA2 channel 3 for RX
   and raises PA15 at `0x080178F0`. Rust buffers the UART by interrupt and
-  holds PA15 low in the model. The stock USART2 console runs at 115200 baud.
+  drives PA15 with the sensor's schedule. The stock USART2 console runs at 115200 baud.
 - I2C1 (GD32 I2C0) runs at 100 kHz on PB6/PB7. Its seven-bit addresses
   are `0x50` for [EEPROM](DRIVER_EEPROM.md), `0x28` for
   [RFID](DRIVER_RFID.md) and `0x44` for the [SHT4x-compatible sensor](DRIVER_TH.md).

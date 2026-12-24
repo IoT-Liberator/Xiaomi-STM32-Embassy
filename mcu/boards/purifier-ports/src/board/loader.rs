@@ -1,0 +1,71 @@
+//! Hand over to the loader of the 4 Pro, the way its original firmware does:
+//! erase the page below the application, write a mark there and reset.
+//!
+//! **Not checked against a real loader**, whose content is not known. What it
+//! does with the mark, and what follows a power cut between erase and write,
+//! is therefore open. Built with the `stock-loader` feature only.
+use super::start;
+use core::ptr;
+use cortex_m::peripheral::SCB;
+use embassy_stm32::pac::FLASH;
+use purifier_core::boot::encode;
+
+/// The last page below the application's vector table. On the 3H the mark is
+/// at the application's first address; here that would erase the vectors.
+const PAGE: u32 = 0x0800_7800;
+const MARK: [u16; 2] = [0xff01, 0xffff];
+const WAIT: usize = 20_000_000;
+
+fn ready() -> bool {
+    (0..WAIT).any(|_| !FLASH.sr().read().bsy())
+}
+
+fn write_mark() -> bool {
+    if !ready() {
+        return false;
+    }
+    if FLASH.cr().read().lock() {
+        FLASH.keyr().write_value(0x4567_0123);
+        FLASH.keyr().write_value(0xcdef_89ab);
+    }
+    // Written as 1 to clear.
+    FLASH.sr().write(|w| {
+        w.set_pgerr(true);
+        w.set_wrprterr(true);
+        w.set_eop(true);
+    });
+    FLASH.cr().modify(|w| w.set_per(true));
+    FLASH.ar().write(|w| w.set_far(PAGE));
+    FLASH.cr().modify(|w| w.set_strt(true));
+    let erased = ready();
+    FLASH.cr().modify(|w| w.set_per(false));
+    if !erased {
+        return false;
+    }
+    FLASH.cr().modify(|w| w.set_pg(true));
+    for (i, half) in MARK.iter().enumerate() {
+        // SAFETY: an erased half-word of the page selected above.
+        unsafe { ptr::write_volatile((PAGE as *mut u16).add(i), *half) };
+        if !ready() {
+            return false;
+        }
+    }
+    FLASH.cr().modify(|w| w.set_pg(false));
+    FLASH.cr().modify(|w| w.set_lock(true));
+    let sr = FLASH.sr().read();
+    // SAFETY: mapped flash.
+    let word = unsafe { ptr::read_volatile(PAGE as *const u32) };
+    !sr.pgerr() && !sr.wrprterr() && word == 0xffff_ff01
+}
+
+/// Stop the fan, leave the mark and reset. Only a mark that reads back ends
+/// the count of failed starts, so a failure is tried again. Runs before RAM is
+/// initialised too.
+pub fn enter() -> ! {
+    cortex_m::interrupt::disable();
+    start::stop_fan();
+    if write_mark() {
+        start::write_record(encode(0));
+    }
+    SCB::sys_reset()
+}

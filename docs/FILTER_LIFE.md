@@ -4,17 +4,41 @@ The [3H application](../mcu/apps/app-3h/src/filter.rs) tracks weighted
 running time, reconciles it with the filter tag and reports remaining life.
 The [counter](../mcu/crates/purifier-core/src/filter.rs) and
 [accounting service](../mcu/crates/purifier-sensors/src/filter.rs) are reusable.
-Only 3H supplies a wear policy and a persistent account.
+3H keeps its account in the EEPROM and on the tag, 4 and 4 Pro on the tag
+alone. Elite and Smartmi have none.
 
 | Profile | Life / used hours on MIIO | Source |
 | --- | --- | --- |
 | 3H | `4:3` / `4:5` | Recognised EEPROM, with tag reconciliation |
-| Elite, 4 and 4 Pro | `4:1` / `4:3` | Unavailable in the simulator |
+| 4 and 4 Pro | `4:1` / `4:3` | [Filter tag](DRIVER_RFID.md#4-and-4-pro), days left on `4:4` |
+| Elite | `4:1` / `4:3` | Unavailable in the simulator |
 | Smartmi | `4:3` / `4:5` | Unavailable in the simulator |
 
 An unavailable value returns `-4004` on GET and is omitted from reports.
-The [reader presence check](DRIVER_RFID.md#simulator-profiles) on simulator
-boards cannot determine the age or remaining life of a filter.
+The [reader presence check](DRIVER_RFID.md#simulator-profiles) on Elite and
+Smartmi cannot determine the age or remaining life of a filter.
+
+## 4 and 4 Pro
+
+A filter lasts 7000 hours at the lowest wear. Each second switched on
+counts, whether the fan turns or not:
+
+| Air-quality band | Weighted seconds per second |
+| --- | ---: |
+| 0–2, or no reading | 1 |
+| 3–4 | 1.5 |
+| 5 | 2 |
+
+```text
+used_hours = weighted_seconds / 3600
+remaining_percent = 100 - used_hours * 100 / 7000
+days_left = (7000 - used_hours) / 24
+```
+
+All divisions round down and results below zero count as zero. Without a
+readable tag `4:1`, `4:3` and `4:4` answer `-4004`. The first time the life
+reaches zero sends event `9:5`. Resetting the use from the host (action `4:1`)
+and setting it (`10:1`) are not supported.
 
 ## 3H wear calculation
 

@@ -24,8 +24,8 @@ filter fields for which the simulator applications have no computed value.
 | Relative humidity | R | 3:7 | 3:1 | 3:1 | 3:1 | 3:7 |
 | Temperature | R | 3:8 | 3:7 | 3:7 | 3:7 | 3:8 |
 | Display unit | R W | 15:12 | 15:1 | 14:1 | 14:1 | 16:1 |
-| Filter life (%) | R | 4:3 | [4:1] | [4:1] | [4:1] | [4:3] |
-| Used filter hours | R | 4:5 | [4:3] | [4:3] | [4:3] | [4:5] |
+| Filter life (%) | R | 4:3 | [4:1] | 4:1 | 4:1 | [4:3] |
+| Used filter hours | R | 4:5 | [4:3] | 4:3 | 4:3 | [4:5] |
 | Buzzer preference | R W | 5:1 | 6:1 | 6:1 | 6:1 | 5:1 |
 | Brightness | R W | 6:1 | 13:2 | 13:2 | 13:2 | 6:1 |
 | Child lock | R W | 7:1 | 8:1 | 8:1 | 8:1 | 7:1 |
@@ -53,11 +53,12 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 - 3H and Smartmi report one fault in priority order, 2 for a latched stop,
   1 for stall backoff, 3 for the particle sensor or 4 for climate. Elite,
   4 and 4 Pro report 1 for the particle sensor or 2 for climate, with a
-  separate stalled-motor event. Zero means no listed condition. [Service 91](MIIO_EXTENSIONS.md#faults-and-identity)
+  separate stalled-motor event. 4 and 4 Pro add 4 for a missing filter tag. Zero means no listed condition. [Service 91](MIIO_EXTENSIONS.md#faults-and-identity)
   can report several conditions together.
-- [app-purifier](../mcu/apps/app-purifier/src/lib.rs) uses tag presence but
-  supplies no filter-life snapshot. Its bracketed reads return `-4004`
-  and do not appear in reports. This also prevents a spent-filter transition.
+- [app-purifier](../mcu/apps/app-purifier/src/lib.rs) supplies the filter life
+  on 4 and 4 Pro from the [filter tag](DRIVER_RFID.md#4-and-4-pro). On Elite and
+  Smartmi, and without a readable tag, these reads return `-4004` and do not
+  appear in reports. This also prevents a spent-filter transition.
 
 ## Additional product properties
 
@@ -65,6 +66,7 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 |---|---|---|---|
 | Elite, 4 Pro | 3:8 | R | Coarse particle index, 1–100, unitless |
 | Elite, 4 Pro | 3:9 | R | Air-quality band, 0–5 |
+| 4, 4 Pro | 4:4 | R | Days until the [filter](FILTER_LIFE.md#4-and-4-pro) is worn |
 | Elite | 2:6, 2:7 | R W | Simulated plasma and UV preferences |
 | 4, 4 Pro | 2:6 | R W | Simulated ionizer preference |
 | Smartmi | 3:1 | R | [Gas](../mcu/crates/product-inputs/src/gas.rs) reading, 0–500 |

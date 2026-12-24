@@ -1,6 +1,7 @@
 //! Synthetic frames and operating points exercise the production control path.
 use app_purifier::{Appliance, DEFAULTS, motor, product};
 use drv_pms::{Kind, Reading, encode};
+use link_service::{LINE_OUT, Snapshot};
 use product_inputs::Model::{self, *};
 use purifier_core::{Mode, Settings, fan::TimerCodec, profile::Rpm};
 fn unit(model: Model, mode: Mode, favorite_level: u8, fan_level: u8) -> Appliance {
@@ -103,6 +104,7 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
     for (i, pm) in [10, 21, 36, 56, 101, 151].into_iter().enumerate() {
         for (j, index) in [4, 9, 17, 25, 33, 42].into_iter().enumerate() {
             let mut a = unit(Vb4, Mode::Auto, 0, 1);
+            a.tag_present(true);
             frame(&mut a, 0, pm, index, 0);
             a.step(0, 0, 0);
             frame(&mut a, 501, pm, index, 0);
@@ -123,5 +125,95 @@ fn no_start_before_storage_and_no_zero_as_pwm() {
         assert!(a.step(0, 0, 0).speed.is_none());
         a.restore(Some(DEFAULTS));
         assert!(a.step(100, 0, 0).speed.is_none());
+    }
+}
+
+#[test]
+fn four_without_a_tag_never_runs_above_600() {
+    for m in [Mb5, Vb4] {
+        for (mode, level) in [(Mode::Auto, 1), (Mode::Manual, 3), (Mode::Favorite, 1)] {
+            let mut a = unit(m, mode, 10, level);
+            for now in [0, 600] {
+                frame(&mut a, now, 200, 60, 0);
+                a.step(now, 0, 0);
+            }
+            assert_eq!(
+                a.step(610, 0, 100).speed.map(Rpm::get),
+                Some(600),
+                "{mode:?}"
+            );
+            assert!(!a.tag_read([1; 7], 0));
+            assert!(a.step(1200, 0, 200).speed.unwrap().get() > 600, "{mode:?}");
+        }
+        // Sleep is slower than that anyway.
+        let mut a = unit(m, Mode::Sleep, 0, 1);
+        assert!(a.step(600, 0, 0).speed.unwrap().get() < 600);
+    }
+}
+#[test]
+fn four_switches_off_at_an_open_door_and_stays_off() {
+    for (m, contact, rail) in [
+        (Mb5, 1, true),
+        (Vb4, 1, true),
+        (Mb5, 2, false),
+        (Vb4, 2, false),
+    ] {
+        let mut a = unit(m, Mode::Auto, 0, 1);
+        a.tag_read([1; 7], 0);
+        assert!(a.step(0, 0, 0).outputs.rail);
+        // The first pass reports the contact with the unit still on.
+        let open = a.step(1000, contact, 0);
+        assert!(open.speed.is_none() && open.outputs.rail);
+        assert!(a.ctl.settings().power && a.link.product.power_refused);
+        let off = a.step(1005, contact, 0);
+        assert!(!a.ctl.settings().power);
+        assert_eq!(off.outputs.rail, rail);
+        // Switched on again with it open: off in the same pass.
+        a.ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
+        assert!(a.step(1010, contact, 0).speed.is_none());
+        assert!(!a.ctl.settings().power);
+        for now in [1015, 5000] {
+            assert!(a.step(now, 0, 0).speed.is_none());
+        }
+        assert!(!a.link.product.power_refused);
+        assert!(
+            a.take_scan() && !a.tag_known(),
+            "the filter may be another one"
+        );
+        a.ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
+        let on = a.step(6000, 0, 0);
+        assert!(on.speed.is_some() && on.outputs.rail);
+    }
+}
+
+#[test]
+fn only_the_4_pro_takes_an_update_request_with_a_word() {
+    for (m, line, taken) in [
+        (Vb4, b"down update_fw auto\r".as_slice(), true),
+        (Vb4, b"down update_fw force\r", true),
+        (Vb4, b"down update_fw\r", true),
+        (Vb4, b"down update_fw now\r", false),
+        (Vb4, b"down update_fw auto force\r", false),
+        (Mb5, b"down update_fw auto\r", false),
+    ] {
+        let mut a = unit(m, Mode::Auto, 0, 1);
+        let mut out = [0; LINE_OUT];
+        for now in 0..200 {
+            let settings = a.ctl.settings();
+            let Some(sent) = a
+                .link
+                .poll_tx(now * 100, settings, Snapshot::default(), &mut out)
+            else {
+                continue;
+            };
+            let answer = if sent == b"get_down\r" { line } else { b"ok\r" };
+            a.receive(now * 100 + 1, answer);
+        }
+        assert_eq!(
+            a.link.update_hold(),
+            taken,
+            "{}",
+            String::from_utf8_lossy(line)
+        );
     }
 }

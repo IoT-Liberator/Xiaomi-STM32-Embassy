@@ -38,6 +38,8 @@ enum State {
 pub struct Controls {
     model: Model,
     state: State,
+    /// Since when a key that was down cannot be read.
+    unread: Option<u64>,
     serial: SerialGestures,
     plasma_toggle: bool,
 }
@@ -48,6 +50,7 @@ impl Controls {
         Self {
             model: Model::for_product(product),
             state: State::WaitForRelease,
+            unread: None,
             serial: SerialGestures::default(),
             plasma_toggle: false,
         }
@@ -58,10 +61,21 @@ impl Controls {
         core::mem::take(&mut self.plasma_toggle)
     }
 
+    /// The keys could not be read. A key that was down is dropped without an
+    /// action once this lasts longer than any tap: whether it was held is not
+    /// known then.
+    pub fn unknown(&mut self, now_ms: u64) {
+        let since = *self.unread.get_or_insert(now_ms);
+        if matches!(self.state, State::Down { .. }) && now_ms.saturating_sub(since) >= 500 {
+            self.state = State::WaitForRelease;
+        }
+    }
+
     /// Sample a logical, active-high mask. For Elite this is the low nibble
     /// read over I2C. The other boards supply the GPIOs in button ID order.
     /// Input must first reach the all-released state after boot.
     pub fn sample(&mut self, now_ms: u64, mask: u8, ctl: &mut Controller) -> Option<Effect> {
+        self.unread = None;
         let mask = mask
             & match self.model {
                 Model::Elite => 15,

@@ -2,13 +2,14 @@
 
 The MCU polls the host with `get_down`. An exact `down update_fw`
 reply stops normal MIIO traffic and removes fan demand. The application
-ignores an unsolicited command or a command with extra words. See
+ignores an unsolicited command or a command with extra words. Only the 4 Pro
+also takes `down update_fw auto` and `down update_fw force`. See
 [the link service](LINK_SERVICE.md) for normal polling.
 
 | Controller | After the request |
 | --- | --- |
 | 3H | The MCU waits for standstill or the one-second limit, writes the boot flag and resets. The stock loader polls the sender. |
-| Elite, 4, 4 Pro and Smartmi | The simulator stops the motor and stays silent until reset. It does not erase flash or enter a loader. |
+| Elite, 4, 4 Pro and Smartmi | The simulator stops the motor and stays silent until reset. It does not erase flash or enter a loader. The 4 Pro can be [built to do so](#4-pro). |
 
 This request updates the MCU. The [percentage screen](UI_GALLERY.md#update-progress)
 shows progress for a separate ESP32 update. A transfer of the MCU firmware
@@ -35,6 +36,24 @@ when the [stock loader](STOCK_BOOTLOADER.md) polls. That loader answers
 and receives the transfer. This path has also been used on a 3H to
 restore the original MCU firmware.
 
+## 4 Pro
+
+The `stock-loader` feature of [app-purifier](../mcu/apps/app-purifier/Cargo.toml)
+adds the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs). It is
+off in every build that `cargo xtask` packs.
+
+**It has not been checked against the loader of a real 4 Pro.** What that
+loader does with the mark, which images it takes and what follows a power cut
+between erase and write are not known. An installed application without this
+feature can be replaced only over SWD.
+
+With the feature the controller stops the fan, waits for standstill or one
+second and masks interrupts. It erases the 2 KiB page at `0x08007800`, below the
+application, programs `01 ff ff ff` there and resets. The 3H's flag address would
+hit the application's vector table. Only a mark that reads back clears the
+count of failed starts. After three failed starts, or without any answer from
+the host for 60 s, the same hand-over follows by itself.
+
 ## Interruption and coverage
 
 With an initially clear flag, loss of power before erase leaves the
@@ -49,6 +68,8 @@ prevent the timeout and reset.
   cover the flag writes, reset, offer, installation and interruption points.
 - [3H simulation tests](../sim/cortexsim/tests/update.rs) exercise both
   ordinary and extension-aware hosts.
+- [4 Pro start tests](../sim/cortexsim/tests/pro.rs) check the page, its
+  neighbours, the order of fan stop, erase and reset, and failed starts.
 - [Other models](../sim/cortexsim/tests/products.rs) boot a verified
   payload, restore saved power, receive the request and verify a stopped
   timer and unchanged word at the 3H flag address.

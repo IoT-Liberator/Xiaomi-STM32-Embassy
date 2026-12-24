@@ -1,10 +1,9 @@
 # Buzzer and identify feedback
 
-All five profiles carry a buzzer preference. Only [app-3h](../mcu/apps/app-3h/src/beep.rs)
-connects the [shared scheduler](../mcu/crates/panel-service/src/outputs.rs) to a
-physical output. Elite, 4, 4 Pro and Smartmi implement the [identify blink](UI_OLED.md)
-in simulation. `ProductPanel::take_chirp` exposes a pending identify tone, but
-[app-purifier](../mcu/apps/app-purifier/src/main.rs) has no buzzer task.
+All five profiles carry a buzzer preference. [app-3h](../mcu/apps/app-3h/src/beep.rs)
+connects the [shared scheduler](../mcu/crates/panel-service/src/outputs.rs) to its
+output, and the 4 Pro plays [notes](#4-pro). Elite, 4 and Smartmi implement only
+the [identify blink](UI_OLED.md) in simulation.
 
 ## 3H behavior
 
@@ -18,6 +17,25 @@ in simulation. `ProductPanel::take_chirp` exposes a pending identify tone, but
   A new chirp during a tone resets its end time. `Silence` has a separate signal
   and clears the active tone and queued chirps. [Update hold](LINK_SERVICE.md)
   requests silence and suppresses further chirps.
+
+## 4 Pro
+
+The [driver](../mcu/boards/purifier-ports/src/board/buzzer.rs) uses TIM8 channel 4
+on PC9 at 50% duty. The timer's interrupt counts the periods of each note, so
+that drawing the display does not stretch it. PB14 goes high with the first
+tone and stays high.
+
+| Cause | [Notes](../mcu/crates/profiles/src/tone.rs) in Hz |
+| --- | --- |
+| Changed mode, level or brightness, identify | 1760 for 122 ms |
+| Door or lid closed | 1318, 1046 for 122 ms each |
+| Switched off, started switched off, opened while off | 1568, 1760, 1976 for 122 ms each |
+| Switched on | 1318, 1568, 2093, 1976, pause, 1568 for 153 ms each |
+| Child lock on or off | 1976 three times for 61 ms, 61 ms apart |
+| Controller update offered | 1976 twice for 61 ms, 61 ms apart |
+
+The buzzer preference mutes all of them except the child lock's. A new tone
+replaces the one that sounds. Faults silence it.
 
 ## Electrical output and limits
 

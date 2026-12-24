@@ -2,7 +2,7 @@
 //! One bus owner serializes all transactions, including climate on 4/4 Pro.
 use crate::MODEL;
 use app_purifier::Appliance;
-use drv_clrc663::{Clrc663, reg, select};
+use drv_clrc663::{Clrc663, ntag, reg, select, xiaomi};
 use drv_ee24::{CHUNK, Ee24, PAGE};
 use embassy_time::{Delay, Duration, Instant, with_timeout};
 use product_inputs::{
@@ -57,6 +57,7 @@ impl Storage {
             reader: Probe {
                 phase: Phase::Reset,
                 due: 0,
+                tries: 0,
             },
         }
     }
@@ -192,6 +193,10 @@ impl Storage {
     /// with the motor. Never combine a timed RF exchange and a write cycle.
     pub(super) async fn tick(&mut self, ports: &mut Ports, app: &mut Appliance, now_ms: u64) {
         self.observe(app);
+        if FOUR && self.reader.phase == Phase::Start && app.take_scan() {
+            self.reader.tries = 0;
+            self.reader.due = now_ms;
+        }
         if now_ms >= self.reader.due {
             self.reader.step(ports, app).await;
         } else {
@@ -200,7 +205,14 @@ impl Storage {
     }
 }
 
-#[derive(Clone, Copy)]
+/// These need the filter's tag, not just its presence.
+const FOUR: bool = matches!(MODEL, Model::Mb5 | Model::Vb4);
+/// NTAG page with the filter's use in weighted seconds.
+const USE_PAGE: u8 = 8;
+/// Scans without a readable tag until the filter counts as missing.
+const TRIES: u8 = 10;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Reset,
     AlternateRelease,
@@ -209,16 +221,54 @@ enum Phase {
     Version,
     Start,
     Select,
+    /// The tag is selected and the field stays on up to the end.
+    Read([u8; 7]),
+    Write(u32),
 }
 struct Probe {
     phase: Phase,
     due: u64,
+    tries: u8,
 }
 
+/// Limit of one exchange with the tag, or two short ones. The fan's supervisor
+/// waits for the bus.
+const EXCHANGE: Duration = Duration::from_millis(45);
+
 impl Probe {
+    fn no_reader(app: &mut Appliance) {
+        if FOUR {
+            app.tag_missing();
+        } else {
+            app.tag_present(false);
+        }
+    }
+
     fn schedule(&mut self, phase: Phase, delay: u64) {
         self.phase = phase;
         self.due = Instant::now().as_millis().saturating_add(delay);
+    }
+
+    /// The scan is over. A known tag is read again when a door closed or when
+    /// its use is to be written; a missing one is looked for again.
+    async fn finish(&mut self, ports: &mut Ports, app: &mut Appliance, found: bool) {
+        let _ = Clrc663::new(Delay).field(ports.storage(), false).await;
+        if !FOUR {
+            app.tag_present(found);
+            self.schedule(Phase::Start, 5000);
+            return;
+        }
+        if found {
+            self.tries = 0;
+            self.schedule(Phase::Start, 0);
+            self.due = u64::MAX;
+            return;
+        }
+        self.tries = self.tries.saturating_add(1).min(TRIES);
+        if self.tries == TRIES && !app.tag_known() {
+            app.tag_missing();
+        }
+        self.schedule(Phase::Start, if self.tries < TRIES { 100 } else { 5000 });
     }
 
     async fn step(&mut self, ports: &mut Ports, app: &mut Appliance) {
@@ -262,7 +312,7 @@ impl Probe {
                 if reader(MODEL, None, version) == Reader::Clrc663 {
                     self.schedule(Phase::Start, 0);
                 } else {
-                    app.tag_present(false);
+                    Self::no_reader(app);
                     self.schedule(Phase::Reset, 5000);
                 }
             }
@@ -275,7 +325,7 @@ impl Probe {
                     self.schedule(Phase::Select, 0);
                 } else {
                     let _ = chip.field(bus, false).await;
-                    app.tag_present(false);
+                    Self::no_reader(app);
                     self.schedule(Phase::Reset, 5000);
                 }
             }
@@ -285,9 +335,39 @@ impl Probe {
                 // a completed anticollision cascade with a seven-byte UID.
                 let selected =
                     with_timeout(Duration::from_millis(45), select(&mut chip, bus)).await;
-                let _ = chip.field(bus, false).await;
-                app.tag_present(matches!(selected, Ok(Ok(tag)) if tag.sak == 0 && tag.len == 7));
-                self.schedule(Phase::Start, 5000);
+                let uid = match &selected {
+                    Ok(Ok(tag)) if tag.sak == 0 => <[u8; 7]>::try_from(tag.uid()).ok(),
+                    _ => None,
+                };
+                match uid {
+                    Some(uid) if FOUR => self.schedule(Phase::Read(uid), 0),
+                    found => self.finish(ports, app, found.is_some()).await,
+                }
+            }
+            Phase::Read(uid) => {
+                let bus = ports.storage();
+                let read = async {
+                    ntag::pwd_auth(&mut chip, bus, xiaomi::password(&uid)).await?;
+                    ntag::read(&mut chip, bus, USE_PAGE).await
+                };
+                let Ok(Ok([a, b, c, d, ..])) = with_timeout(EXCHANGE, read).await else {
+                    self.finish(ports, app, false).await;
+                    return;
+                };
+                if app.tag_read(uid, u32::from_le_bytes([a, b, c, d])) {
+                    self.schedule(Phase::Write(app.filter_use()), 0);
+                } else {
+                    self.finish(ports, app, true).await;
+                }
+            }
+            Phase::Write(value) => {
+                let bytes = value.to_le_bytes();
+                let write = ntag::write(&mut chip, ports.storage(), USE_PAGE, bytes);
+                // A write that failed or went wrong shows at the next one: the
+                // tag is read first, and its page compared.
+                let _ = with_timeout(EXCHANGE, write).await;
+                app.tag_written();
+                self.finish(ports, app, true).await;
             }
         }
     }

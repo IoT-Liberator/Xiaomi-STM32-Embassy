@@ -59,8 +59,11 @@ scenario: from the ELF, and from the program in the verified
    model announcement appears. These targets stay in update hold until reset.
 4. Run with every device sending at its own pace.
 
-On the 4 and 4 Pro another scenario checks that the top Favorite level needs
-a filter tag. The [board register probe](../../mcu/boards/purifier-ports/PORTS.md)
+On the 4 and 4 Pro more scenarios cover the particle sensor's supply, doors and
+lid, the limit without a readable filter tag, the use written to the tag and the
+air-quality light. [`tests/pro.rs`](tests/pro.rs) adds the 4 Pro's tones, failed
+starts, faults, watchdog, start from an inherited state and the hand-over to the
+loader, for which `xtask` builds a second image. The [board register probe](../../mcu/boards/purifier-ports/PORTS.md)
 covers additional pin, timer, feedback and interrupt behaviour. None of these
 scenarios runs a manufacturer bootloader.
 

@@ -1197,11 +1197,11 @@ impl Device {
                 self.owe = Owe::Unknown;
                 self.note_exchange();
             }
-            Parsed::DownUpdateFw => {
+            Parsed::DownUpdateFw(worded) if !worded || self.profile().update_words => {
                 self.update = UpdateFw::Requested;
                 self.owe = Owe::None;
             }
-            Parsed::Ok | Parsed::Error | Parsed::Other => {}
+            Parsed::Ok | Parsed::Error | Parsed::Other | Parsed::DownUpdateFw(_) => {}
         }
     }
 

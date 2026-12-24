@@ -1,3 +1,5 @@
+#[cfg(feature = "vb4")]
+mod buzzer;
 mod clocks;
 #[cfg(feature = "vb4")]
 mod deadline;
@@ -5,6 +7,12 @@ mod fan;
 mod idle;
 mod interrupts;
 mod io;
+#[cfg(any(feature = "mb5", feature = "vb4"))]
+mod light;
+#[cfg(feature = "stock-loader")]
+pub mod loader;
+#[cfg(feature = "vb4")]
+pub mod start;
 
 #[cfg(not(feature = "meb1"))]
 use embassy_stm32 as hal;
@@ -50,6 +58,15 @@ pub struct Ports {
     fan: fan::Motor,
     #[cfg(feature = "vb4")]
     deadline: purifier_core::deadline::Deadline<deadline::Tim3>,
+    /// Sensor supply, motor output and, on the 4 Pro, the buzzer's.
+    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    sensor: Output<'static>,
+    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    rail: Output<'static>,
+    #[cfg(feature = "vb4")]
+    buzzer: Output<'static>,
+    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    light: light::Light,
     _tach: Line,
     _reserved: idle::Reserved,
     contact: Line,
@@ -130,6 +147,23 @@ impl Ports {
             self.other_keys[0].as_ref().is_some_and(Input::is_low),
             self.other_keys[1].as_ref().is_some_and(Input::is_low),
         ])
+    }
+
+    /// Outputs of the 4 and 4 Pro beside the fan. The motor output goes low
+    /// only behind the fan's own stop.
+    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    pub fn aux(&mut self, sensor: bool, rail: bool, light: (u8, u8)) {
+        self.sensor.set_level(Level::from(sensor));
+        self.rail.set_level(Level::from(rail));
+        self.light.show(light);
+    }
+
+    /// Start a tone.
+    #[cfg(feature = "vb4")]
+    pub fn tone(&mut self, tone: purifier_profiles::tone::Tone) {
+        // It stays high from the first tone on, silent or not.
+        self.buzzer.set_high();
+        buzzer::play(tone);
     }
 
     /// Wrapping total of falling feedback edges, 15 per revolution.
@@ -215,8 +249,6 @@ pub fn init() -> Ports {
         af(p.PC8), // TIM3, TIM8
         latch(p.PA5, High),
         latch(p.PA11, High),
-        latch(p.PA15, Low),
-        latch(p.PC3, High),
         latch(p.PC7, High),
         latch(p.PC13, Low),
     ];
@@ -228,12 +260,9 @@ pub fn init() -> Ports {
         af(p.PA10),
         af(p.PA11),
         af(p.PC9), // TIM1, TIM8
-        latch(p.PA1, Low),
         latch(p.PA15, High),
         latch(p.PC8, High),
         latch(p.PB4, High),
-        latch(p.PB5, High),
-        latch(p.PB14, Low),
         latch(p.PC13, Low),
     ];
     #[cfg(feature = "za1")]
@@ -247,6 +276,17 @@ pub fn init() -> Ports {
         latch(p.PC2, High),
         latch(p.PC12, High),
     ];
+    #[cfg(feature = "mb5")]
+    let (sensor, rail) = (p.PA15, p.PC3);
+    #[cfg(feature = "vb4")]
+    let (sensor, rail) = (p.PA1, p.PB5);
+    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    let (sensor, rail) = (
+        Output::new(sensor, Low, Speed::Low),
+        Output::new(rail, High, Speed::Low),
+    );
+    #[cfg(feature = "vb4")]
+    let buzzer = Output::new(p.PB14, Low, Speed::Low);
     let pwm_pin = PwmPinConfig {
         #[cfg(feature = "meb1")]
         pull: Pull::None,
@@ -415,6 +455,17 @@ pub fn init() -> Ports {
         fan,
         #[cfg(feature = "vb4")]
         deadline: deadline::new(p.TIM3),
+        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        sensor,
+        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        rail,
+        #[cfg(feature = "vb4")]
+        buzzer: {
+            buzzer::init();
+            buzzer
+        },
+        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        light: light::Light::new(),
         _tach: tach,
         _reserved: reserved,
         contact,

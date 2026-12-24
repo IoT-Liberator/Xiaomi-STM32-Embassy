@@ -14,8 +14,9 @@ vector within the file are separate quantities.
 | [za1](PINMAP_ZA1.md) | 0 | `0x08002000` | 236,695 bytes, padded payload and six check bytes |
 
 **The 3H update flag at `0x08008000` overlaps the first vector of Elite,
-4 and 4 Pro.** The four emulator targets have no flash writer, update
-entry or installation procedure. Transfer lengths describe observed
+4 and 4 Pro.** The four emulator targets have no installation procedure and,
+apart from the 4 Pro's [optional hand-over](UPDATE_ENTRY.md#4-pro), no flash
+writer or update entry. Transfer lengths describe observed
 files. They do not establish usable hardware flash boundaries.
 
 ## Emulator transfers

@@ -10,6 +10,7 @@
 
 use cortexsim_core::cpu::Memory;
 use cortexsim_core::mcu::Stop;
+use cortexsim_purifier::devices::Password;
 use cortexsim_purifier::miio::tokens;
 use cortexsim_purifier::product::{Display, Product, ProductBoard, ProductOptions};
 
@@ -164,12 +165,12 @@ fn boots_and_exchanges_miio(id: &str, from: Image) {
     assert!(!text.contains(" 91 "), "{text}");
     s.establish();
     s.run(300);
-    assert!(s.b.oled.counts().0 >= 6144, "display bytes {:?}", s.b.oled.counts());
+    assert!(s.b.display.counts().0 >= 6144, "display bytes {:?}", s.b.display.counts());
     if id == "za1" {
         assert_eq!(s.reg(0x4000_5804) & 63, 60);
         assert_eq!(s.reg(0x4000_581C), 300);
         assert_eq!(s.reg(0x4000_5820), 60);
-        let Display::Ssd1320(d) = &s.b.oled else { panic!("panel") };
+        let Display::Ssd1320(d) = &s.b.display else { panic!("panel") };
         let prefix: String = d.borrow().cmd_log.iter().map(|b| format!("{b:02X}")).collect();
         assert!(prefix.contains("FD12AE200021104F22005F"), "{prefix}");
         // DMA1 channel 5 (DMA0 channel 4 here) carried whole frames, and
@@ -207,6 +208,11 @@ fn boots_and_exchanges_miio(id: &str, from: Image) {
     }
     s.b.set_guard(false);
     if s.four() {
+        // Off, and closing the door does not switch it on.
+        s.run(3000);
+        s.motor(false);
+        s.property(2, 1, "false");
+        s.set(2, 1, "true");
         s.run(600);
         s.motor(true);
         s.b.set_lid(true);
@@ -262,6 +268,16 @@ fn uarts_climate_and_controls(id: &str, from: Image) {
         s.run(60);
         s.property(2, 6, "true");
         assert_eq!(s.saved(0x81), 1);
+        // The line signals the touch once: held, the key is not a tap.
+        let mode = s.get(2, 4);
+        for locked in ["true", "false"] {
+            s.b.set_touch(2);
+            s.run(7300);
+            s.b.set_touch(0);
+            s.run(200);
+            s.property(8, 1, locked);
+            s.property(2, 4, &mode);
+        }
     } else if s.four() {
         if id == "vb4" {
             s.property(3, 8, "39");
@@ -335,12 +351,10 @@ fn runs_with_every_device_live(id: &str, from: Image) {
     assert!(s.b.pms.borrow().frames_sent >= 15);
     s.property(3, if id == "za1" { 6 } else { 4 }, "35");
     assert_eq!(s.get(91, 3).parse::<u32>().unwrap() & !(1 << 5), 0, "faults");
-    let (_, unknown, ignored) = s.b.oled.counts();
-    // The SSD1327 start-up ends with 0xCB, which the datasheet does not
-    // list.
-    assert_eq!((unknown, ignored), (u64::from(id != "za1"), 0), "display commands");
-    assert!(s.b.oled.on());
-    assert!(s.b.oled.frame().iter().any(|&p| p != 0), "a picture");
+    let (_, unknown, ignored) = s.b.display.counts();
+    assert_eq!((unknown, ignored), (0, 0), "display commands");
+    assert!(s.b.display.on());
+    assert!(s.b.display.frame().iter().any(|&p| p != 0), "a picture");
     assert!(s.b.reset_log.is_empty());
 }
 
@@ -360,6 +374,181 @@ fn top_favorite_needs_a_tag(id: &str) {
             None => assert!(v.parse::<u32>().unwrap() > 600, "with a tag: {v}"),
         }
     }
+}
+
+/// The 4 and 4 Pro with the sensor's supply under control, as on a board.
+fn four(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
+    start_with(id, Elf, |o| {
+        (o.pms_control, o.filter_tag) = (true, true);
+        f(o);
+    })
+}
+
+fn four_reads_particles_through_the_sensor_line(id: &str) {
+    let Some(mut s) = four(id, |_| {}) else { return };
+    s.establish();
+    s.run(9000);
+    let asleep = s.b.pms.borrow().frames_sent;
+    s.run(10_000);
+    assert_eq!(s.b.pms.borrow().frames_sent, asleep, "the sensor runs while the unit is off");
+    s.set(2, 1, "true");
+    s.run(4000);
+    assert!(s.b.pms.borrow().frames_sent > asleep + 2);
+    s.property(3, 4, "86");
+    s.property(2, 2, "0");
+    // Silent for good: a fault, but not at once.
+    s.b.pms.borrow_mut().enabled = false;
+    s.run(4000);
+    s.property(2, 2, "0");
+    s.run(14_000);
+    s.property(2, 2, "1");
+    s.b.pms.borrow_mut().enabled = true;
+    s.run(2500);
+    s.property(2, 2, "0");
+}
+
+fn four_stays_off_after_an_open_door(id: &str) {
+    let rail = if id == "vb4" { (1, 5) } else { (2, 3) };
+    let Some(mut s) = four(id, |_| {}) else { return };
+    let level = |s: &Sim| s.b.mcu.sys.p.f4.level(rail.0, rail.1);
+    s.establish();
+    for (lid, event) in [(false, 3), (true, 4)] {
+        let set = |s: &mut Sim, open| if lid { s.b.set_lid(open) } else { s.b.set_guard(open) };
+        s.set(2, 1, "true");
+        s.run(3000);
+        s.motor(true);
+        assert!(level(&s));
+        set(&mut s, true);
+        s.run(20);
+        s.motor(false);
+        s.wait_event(9, event, 2000);
+        s.property(2, 1, "false");
+        assert_eq!(level(&s), !lid, "motor output");
+        // Refused while open.
+        let r = s.ask("down set_properties 2 1 true");
+        assert!(r.starts_with("result 2 1 1"), "{r}");
+        s.run(500);
+        s.motor(false);
+        set(&mut s, false);
+        s.run(5000);
+        s.motor(false);
+        s.property(2, 1, "false");
+    }
+    assert_eq!(s.b.host.events_since(9, 3, 0).len(), 1);
+    assert_eq!(s.b.host.events_since(9, 4, 0).len(), 1);
+}
+
+fn four_needs_a_readable_tag_above_600(id: &str) {
+    // A tag, none, and one that refuses the password.
+    for (tag, wrong) in [(true, false), (false, false), (true, true)] {
+        let Some(mut s) = four(id, |o| o.filter_tag = tag) else { return };
+        if wrong {
+            s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().password = Password::Fixed([1, 2, 3, 4]);
+        }
+        let fits = tag && !wrong;
+        s.establish();
+        s.set(2, 1, "true");
+        s.run(6000);
+        s.property(2, 2, if fits { "0" } else { "4" });
+        // Particles at 86: band 3.
+        for mode in ["0", "2"] {
+            s.set(9, 5, "11");
+            s.set(2, 4, mode);
+            s.run(3000);
+            let v: u32 = s.get(9, 4).parse().unwrap();
+            assert_eq!(v > 600, fits, "{id} mode {mode}: {v}");
+            assert!(v >= 600);
+        }
+        s.property(4, 1, if fits { "100" } else { "-4004" });
+        s.property(4, 4, if fits { "291" } else { "-4004" });
+    }
+}
+
+fn four_counts_the_filter_on_its_tag(id: &str) {
+    let Some(mut s) = four(id, |_| {}) else { return };
+    let reader = s.b.rfid.clone().unwrap();
+    reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
+    let used = || reader.borrow().tag.as_ref().unwrap().word(8);
+    s.establish();
+    s.set(2, 1, "true");
+    s.run(3000);
+    s.property(4, 3, "2");
+    s.run(290_000);
+    assert_eq!(used(), 7200, "written too early");
+    s.run(15_000);
+    // 1.5 a second in this air, but the first seconds without a reading.
+    let now = used();
+    assert!((7640..=7651).contains(&now), "{now}");
+    let r = reader.borrow();
+    let writes = &r.tag.as_ref().unwrap().writes;
+    assert_eq!(writes.iter().map(|w| w.0).collect::<Vec<_>>(), [8], "one page, once");
+    assert!(!r.field_on());
+    drop(r);
+    // Another filter counts from what its tag says.
+    s.b.set_guard(true);
+    s.run(200);
+    reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 3600 * 700);
+    s.b.set_guard(false);
+    s.run(1500);
+    s.property(4, 1, "90");
+    s.property(4, 3, "700");
+}
+
+fn four_shows_the_air_in_two_lights(id: &str) {
+    let Some(mut s) = four(id, |_| {}) else { return };
+    let duty = |s: &Sim| {
+        let d: Vec<u32> = s.b.indicators.iter().map(|i| (i.borrow().duty() * 100.0).round() as u32).collect();
+        // The 4 Pro's first one is not used.
+        if d.len() == 3 { if id == "vb4" { (d[1], d[2]) } else { (d[0], d[2]) } } else { panic!("{d:?}") }
+    };
+    s.establish();
+    s.run(1000);
+    assert_eq!(duty(&s), (0, 0));
+    s.set(2, 1, "true");
+    s.set(13, 2, "2");
+    for (pm, full, dim) in [(10, (4, 0), (3, 0)), (30, (6, 9), (2, 3)), (50, (1, 9), (1, 4)), (120, (0, 7), (0, 3))] {
+        s.b.pms.borrow_mut().pm25 = pm;
+        s.run(2500);
+        assert_eq!(duty(&s), full, "{pm}");
+        s.set(13, 2, "1");
+        s.run(300);
+        assert_eq!(duty(&s), dim, "{pm}");
+        s.set(13, 2, "2");
+    }
+    s.set(2, 1, "false");
+    s.run(300);
+    assert_eq!(duty(&s), (0, 0));
+}
+
+macro_rules! fours {
+    ($($id:ident),*) => {$(
+        mod $id {
+            const ID: &str = stringify!($id);
+            #[test]
+            fn reads_particles_through_the_sensor_line() {
+                crate::four_reads_particles_through_the_sensor_line(ID);
+            }
+            #[test]
+            fn stays_off_after_an_open_door() {
+                crate::four_stays_off_after_an_open_door(ID);
+            }
+            #[test]
+            fn needs_a_readable_tag_above_600() {
+                crate::four_needs_a_readable_tag_above_600(ID);
+            }
+            #[test]
+            fn counts_the_filter_on_its_tag() {
+                crate::four_counts_the_filter_on_its_tag(ID);
+            }
+            #[test]
+            fn shows_the_air_in_two_lights() {
+                crate::four_shows_the_air_in_two_lights(ID);
+            }
+        }
+    )*};
+}
+mod family {
+    fours!(mb5, vb4);
 }
 
 macro_rules! products {

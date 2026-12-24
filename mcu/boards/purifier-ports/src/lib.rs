@@ -16,6 +16,10 @@ pub mod timing;
 
 #[cfg(feature = "hal")]
 mod board;
+#[cfg(feature = "stock-loader")]
+pub use board::loader;
+#[cfg(feature = "vb4")]
+pub use board::start;
 #[cfg(feature = "hal")]
 pub use board::{Bus, Oled, Ports, emergency_stop, init};
 

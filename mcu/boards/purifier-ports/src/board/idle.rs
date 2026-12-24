@@ -9,9 +9,9 @@ use embassy_stm32::{
 #[cfg(feature = "meb1")]
 pub(super) type Reserved = [Flex<'static>; 16];
 #[cfg(feature = "mb5")]
-pub(super) type Reserved = [Flex<'static>; 12];
+pub(super) type Reserved = [Flex<'static>; 10];
 #[cfg(feature = "vb4")]
-pub(super) type Reserved = [Flex<'static>; 13];
+pub(super) type Reserved = [Flex<'static>; 10];
 #[cfg(feature = "za1")]
 pub(super) type Reserved = [Flex<'static>; 8];
 

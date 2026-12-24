@@ -347,3 +347,22 @@ fn smartmi_gestures_change_pages_cycle_both_ways_and_stop_only_on_the_eighth() {
     );
     assert!(!ctl.settings().power);
 }
+
+#[test]
+fn a_key_that_cannot_be_read_for_long_is_dropped() {
+    for (outage, expected) in [(480, Some(Effect::ChildLock(true))), (500, None)] {
+        let (_, mut ctl) = Front::for_product(Identity::default(), 0, settings(), &MEB1).unwrap();
+        let mut keys = Controls::new(&MEB1);
+        keys.sample(0, 0, &mut ctl);
+        keys.sample(100, 2, &mut ctl);
+        keys.unknown(200);
+        keys.unknown(200 + outage);
+        // Readable again, by now after the time of a hold.
+        assert_eq!(keys.sample(7200, 2, &mut ctl), expected, "{outage} ms");
+        assert_eq!(keys.sample(7300, 0, &mut ctl), None);
+        // The next key counts.
+        assert!(ctl.settings().child_lock == expected.is_some());
+        keys.sample(8000, 8, &mut ctl);
+        assert!(keys.sample(8100, 0, &mut ctl).is_some());
+    }
+}
