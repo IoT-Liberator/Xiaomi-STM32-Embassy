@@ -35,10 +35,10 @@ Properties and events have separate namespaces.
 | `91:20` pairing code | W | Both pages | Both pages | Both pages | Both pages | QR page only | [QR and manual digits](#4-pairing-and-window-timer) on the OLED |
 | `91:20` window only | W | Yes | Yes | Yes | Yes | Yes | Main-screen countdown without disclosing a code |
 | `91:21` identify | W | Blink and chirp | Blink | Blink | Blink and tone | Blink | [Visual identification](#4a-identify) for up to 600 s |
-| `91:30` curve state | R N | Yes | — | — | — | — | Includes generation even with inactive curves |
-| `91:31` set curve | W | Active only | — | — | — | — | Replace one Auto or Sleep curve in RAM |
-| `91:32` conditional mode | W | Active only | — | — | — | — | Match generation, curve revision and starting state |
-| `91:33` conditional settings | W | Yes | Yes | Yes | Yes | No Manual | [Generation required](#5-curves-and-conditional-settings). Only 3H exposes its current value |
+| `91:30` curve state | R N | Yes | Yes | Yes | Yes | Yes | Includes the generation, also before the curve is in use |
+| `91:31` set curve | W | Yes | Yes | Yes | Yes | Yes | Replace one Auto or Sleep curve in RAM |
+| `91:32` conditional mode | W | Yes | Yes | Yes | Yes | Yes | Match generation, curve revision and starting state |
+| `91:33` conditional settings | W | Yes | Yes | Yes | Yes | No Manual | [Generation required](#5-curves-and-conditional-settings) |
 | `event_occured 91 1` | Event | Both keys or back | Rear hold | Rear hold | Rear hold | — | Ask the armed host to open commissioning |
 | Wider PM2.5 after probe | R N | `3:6` to 1000 | — | — | — | — | Only 3H changes its existing wire limit |
 | `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |
@@ -57,7 +57,7 @@ request three seconds of identify feedback.
 ```text
 get_down
 down get_properties 91 2 91 3
-result 91 2 0 97 91 3 0 0
+result 91 2 0 99 91 3 0 0
 ok
 
 get_down
@@ -115,20 +115,20 @@ a fabricated zero. Check `91:3` and refresh `91:2` if a sensor becomes stale.
 ### Capability bits
 
 [Front::view_of](../mcu/crates/link-service/src/front.rs) builds the mask from
-the current snapshot. The common value is **97** (1 + 32 + 64).
+the current snapshot. The common value is **99** (1 + 2 + 32 + 64).
 
 | Mask value | Meaning | Availability |
 |---:|---|---|
 | 1 | Pairing display | All five, subject to the available pages |
-| 2 | Curve writes `91:31` and `91:32` enabled | Active 3H curve only |
+| 2 | Curve writes `91:31` and `91:32` taken | All five, from the first answer |
 | 4 | PM1.0 or PM10 available | Fresh H42 or H44 frame |
 | 8 | Particle sensor fan reading | Fresh H42 frame |
 | 16 | Particle sensor serial | Identified H43 sensor |
 | 32 | Timer-only pairing window | All five |
 | 64 | Identify | All five |
 
-With curves inactive, typical values are 109 for H42, 113 for H43 after
-identification and 101 for H44. A stale sample removes the reading-dependent
+Typical values are 111 for H42, 115 for H43 after
+identification and 103 for H44. A stale sample removes the reading-dependent
 flags. A cached serial remains available until another kind of sensor replaces the
 identified one, or MCU restart.
 
@@ -231,9 +231,11 @@ disabled, except during MCU update hold. The 4 Pro plays its key [tone](DRIVER_B
 
 ## 5. Curves and conditional settings
 
-The [3H curve state](AUTO_CURVE.md) is readable even when its active flag
-is zero. The curve is not in use yet: `CURVE_QUALIFIED` is false.
-The four nominal-RPM applications supply no curve state.
+The [curve](AUTO_CURVE.md) is there on all five models and waits for its
+parameters. Until the first accepted `91:31`, Auto and Sleep keep the original
+steps and field 5 of `91:30` is 0. A restart of the controller sets it back to 0
+and forgets the parameters, so a host sends both sets again when it sees that.
+Speeds are in the unit of the board, Hz of the fan clock on 3H and RPM elsewhere.
 
 All four records use quoted comma-separated decimal fields. `-` denotes an
 absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,
@@ -250,17 +252,15 @@ absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,
   Changes to the last three fields alone do not trigger a report. A GET
   returns the current values. The one-minute PM2.5 mean may be absent.
 - `91:31` replaces a set. Revision must be 1–65535, gamma × 100 must be
-  60–200, offset −20 to 40 and cap 0–5 (5 means uncapped). Shifted anchors
-  must remain valid. A well-formed write with no active curve returns `-4003`.
-- `91:32` requires matching Auto/Auto or Sleep/Sleep, a nonzero revision
-  and an active curve. Generation and set revision must match. A switch
+  60–200, offset −20 to 40 and cap 0–5 (5 means uncapped). The cap also limits what
+  coarse particles ask for. A large negative offset is limited in use, and
+  `91:30` returns it as written.
+- `91:32` requires matching Auto/Auto or Sleep/Sleep and a nonzero revision. Generation and set revision must match. A switch
   (`start=0`) requires power on in Auto or Sleep and preserves the generation.
   A start (`start=1`) requires power off and increments the generation.
 - `91:33` applies power and/or mode when the generation matches. At least
   one of those fields must be present. This handler is independent of the
-  curve capability. All five controllers implement it, but only 3H exposes
-  the generation through `91:30`. Use the ordinary product properties where
-  the host has no generation source. Smartmi rejects Manual with `-4003`.
+  curve capability. Smartmi rejects Manual with `-4003`.
 
 The [controller](../mcu/crates/purifier-core/src/control.rs) increments its
 16-bit wrapping generation on every accepted ordinary power or mode request,

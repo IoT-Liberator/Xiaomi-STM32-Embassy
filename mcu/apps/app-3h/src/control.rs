@@ -10,7 +10,7 @@ use purifier_runtime::{Cycle, Effects, Inputs};
 mod mb3;
 use embassy_time::{Duration, Timer};
 use embedded_io_async::{Read, Write};
-use mb3::{apply_speeds, curve_anchors, load_stock, persist, restore_settings};
+use mb3::{apply_speeds, load_stock, persist, restore_settings};
 use purifier_core::Instant;
 
 // Cargo supplies decimal semver components; evaluating these constants fails the build on overflow.
@@ -48,11 +48,10 @@ pub async fn control_link_task(uart: embassy_stm32::usart::BufferedUart<'static>
 
 async fn run(mut uart: impl Read + Write) {
     use link_service::{Front, Identity, Snapshot, curve_state};
-    use purifier_core::{Controller, SpeedTable, curve};
+    use purifier_core::{Controller, SpeedTable};
     let table =
         crate::motor_params().and_then(|motor| SpeedTable::new(board_3h::speed_table(), motor));
-    let mut ctl =
-        Controller::new(board_3h::boot_settings(), table).with_curve(curve::anchor_x(None), None);
+    let mut ctl = Controller::new(board_3h::boot_settings(), table);
     let mut cycle = Cycle::new(
         embassy_time::Instant::now().as_millis(),
         crate::motor_params(),
@@ -124,10 +123,6 @@ async fn run(mut uart: impl Read + Write) {
                 favorite_seen = ctl.settings().favorite_level;
                 link.set_stock(Some(stock));
             }
-            // Curve anchors (§3.1): only a recognised image supplies them.
-            let (x, y) = curve_anchors(table.is_some());
-            ctl = ctl.with_curve(x, y);
-            defmt::info!("curve: active={}", ctl.curve_active());
         }
         match event {
             Either4::First(Ok(n)) => {

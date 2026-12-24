@@ -46,7 +46,7 @@ and into this test.
 | Sensing | [Particles](tests/pm.rs), [climate](tests/climate.rs) | Frame integrity, freshness, recovery, Auto demand and interlocks during a sensor flood |
 | Storage | [EEPROM](tests/nv.rs), [filter](tests/filter.rs) | Two-pass reads, delayed start, bad images, wear rates and exhausted filters |
 | Panel | [Button and touch](tests/keys.rs), [input](tests/input.rs), [buzzer](tests/buzzer.rs), [display](tests/display.rs) | Key timing, lock and reset gestures, tones, panel startup, [pixel comparisons](../golden/ui/), pairing and identify |
-| AutoCurve | [Curve](tests/curve.rs) | [Curve state](../../docs/AUTO_CURVE.md) and refused writes while it is not in use |
+| AutoCurve | [Curve](tests/curve.rs) | [Curve](../../docs/AUTO_CURVE.md) reports, restart and the speeds of the unit |
 
 The [update with the ESP32](../../docs/END_TO_END_SIMULATION.md)
 is a separate test in the companion repository.

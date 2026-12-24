@@ -40,10 +40,10 @@ on each target.
 
 ## What changes with the Rust firmware
 
-- **[AutoCurve](docs/AUTO_CURVE.md)** can replace the 3H's six Auto bands and
-  fixed Sleep speed with a continuous response to the one-minute PM2.5 average.
-  Auto and Sleep each have a curve, offset and speed cap. The firmware keeps
-  the original response for now.
+- **[AutoCurve](docs/AUTO_CURVE.md)** can replace the six Auto bands and
+  fixed Sleep speed of every model with a continuous response to the one-minute PM2.5 average.
+  Auto and Sleep each have a curve, offset and speed cap. Without parameters from
+  the host the original response stays.
 - **[One display](docs/UI_GALLERY.md)** for all five models. Icons follow what the
   unit can do, and the alerts for the fan, door and cover show the unit itself.
 - **[Update progress](docs/UI_GALLERY.md#update-progress)** adds a bar and

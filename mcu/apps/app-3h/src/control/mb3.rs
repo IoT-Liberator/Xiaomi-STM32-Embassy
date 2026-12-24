@@ -160,7 +160,13 @@ pub(super) fn apply_speeds(ctl: &mut purifier_core::Controller, stock: &link_ser
     raw.sleep_hz = hz(level[0]);
     raw.auto_no_reading_hz = raw.sleep_hz;
     raw.manual_hz = [hz(level[1]), hz(level[3]), hz(level[4])];
-    let bands = stock.bands();
+    // A threshold the original would not take leaves its default, not a table without order.
+    let good = i32::try_from(stock.aqi_good).unwrap_or(i32::MAX);
+    let bands = if link_service::Stock::aqi_good_ok(good) {
+        stock.bands()
+    } else {
+        link_service::stock::STOCK_BANDS
+    };
     for (i, step) in raw.auto_steps.iter_mut().enumerate() {
         step.hz = level.get(i).map_or(step.hz, |&rpm| hz(rpm));
         if let Some(limit) = i.checked_sub(1).and_then(|b| bands.get(b)) {
@@ -171,37 +177,6 @@ pub(super) fn apply_speeds(ctl: &mut purifier_core::Controller, stock: &link_ser
         Some(table) => ctl.set_table(Some(table)),
         None => defmt::warn!("nv: stored speeds do not make a valid table; kept the current one"),
     }
-}
-
-/// Whether the controller has a speed table (demand is zero without one).
-fn table_ok(ctl: &purifier_core::Controller) -> bool {
-    ctl.auto_no_reading_hz().is_some()
-}
-
-/// Curve anchors (§3.1) from the EEPROM values as they are now.
-pub(super) fn curve_anchors(
-    table_ok: bool,
-) -> (
-    [u16; purifier_core::curve::ANCHORS],
-    Option<[u16; purifier_core::curve::ANCHORS]>,
-) {
-    use purifier_core::curve;
-    let words = crate::nv::curve_words();
-    let motor = crate::motor_params();
-    (
-        curve::anchor_x(words.map(|(threshold, _)| threshold)),
-        curve::curve_active(curve::Activation {
-            eeprom_ok: words.is_some(),
-            table_ok,
-            qualified: board_3h::CURVE_QUALIFIED,
-            // The EEPROM holds the level speeds in rpm; the speed table and the motor range
-            // are in fan-clock Hz, a quarter of the rpm (390 rpm -> 97 Hz).
-            level_speed: words.map(|(_, speeds)| speeds.map(|rpm| rpm / 4)),
-            sleep_hz: board_3h::STOCK_SLEEP_HZ,
-            min_hz: motor.map_or(0, |m| m.min_run_hz()),
-            max_hz: motor.map_or(0, |m| m.max_hz()),
-        }),
-    )
 }
 
 /// Write a changed setting or stock value to the EEPROM, as v17's setters do, and apply what a
@@ -279,8 +254,5 @@ pub(super) fn persist(
         want(Cell::cola(i), u32::from_le_bytes(*bytes));
     }
     apply_speeds(ctl, &stock);
-    // The curve reads the threshold and the level speeds from the cells just wanted.
-    let (x, y) = curve_anchors(table_ok(ctl));
-    ctl.set_curve_anchors(x, y);
     crate::filter::set_max_hours(stock.filter_max_h);
 }

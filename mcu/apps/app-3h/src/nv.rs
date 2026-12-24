@@ -146,17 +146,6 @@ pub fn filter_seed() -> Option<(u32, u32)> {
     Some((value(Cell::FILTER_USE)?, value(Cell::FILTER_MAX)?))
 }
 
-/// Curve inputs of a recognised image: the "good" AQI threshold and the six level speeds
-/// (rpm), as they are now (a MIIO write changes them).
-pub fn curve_words() -> Option<(u32, [u32; 6])> {
-    let threshold = value(Cell::AQI_GOOD)?;
-    let mut speeds = [0u32; 6];
-    for (i, slot) in speeds.iter_mut().enumerate() {
-        *slot = value(Cell::level_speed(i))?;
-    }
-    Some((threshold, speeds))
-}
-
 /// Level for the link: unreadable or unrecognised (no v17 model marker).
 pub fn fault() -> bool {
     match state() {

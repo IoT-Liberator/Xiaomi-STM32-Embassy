@@ -1,5 +1,4 @@
-//! Pure settings and demand calculation. The board supplies the speed values: simulation
-//! placeholders in `sim`, the stock table on hardware.
+//! Pure settings and demand calculation. The board supplies the speed values.
 
 use crate::MotorParams;
 use crate::curve::{self, ANCHORS, CurveParams, CurveSet};
@@ -189,8 +188,6 @@ pub struct Controller {
     last_mode_cause: u8,
     /// Power was off at some point since the flag was last taken.
     power_dip: bool,
-    anchor_x: [u16; ANCHORS],
-    anchor_y: Option<[u16; ANCHORS]>,
     auto: CurveSlot,
     sleep: CurveSlot,
     /// Favorite clock that replaces the level's entry, for a favorite speed that is not one of
@@ -223,8 +220,6 @@ impl Controller {
             mode_gen: 0,
             last_mode_cause: CAUSE_INTENT,
             power_dip: !initial.power,
-            anchor_x: curve::STOCK_X,
-            anchor_y: None,
             auto: CurveSlot {
                 rev: 0,
                 params: CurveParams::AUTO_DEFAULT,
@@ -328,20 +323,6 @@ impl Controller {
     pub fn set_favorite_hz(&mut self, hz: Option<u16>) {
         self.favorite_hz = hz.filter(|hz| *hz > 0);
     }
-    /// The same controller with the curve anchors: PM2.5 `x` (from [`curve::anchor_x`]) and the
-    /// speeds `y` when [`curve::curve_active`] holds, else `None` (the curve stays inactive).
-    #[must_use]
-    pub const fn with_curve(mut self, x: [u16; ANCHORS], y: Option<[u16; ANCHORS]>) -> Self {
-        self.anchor_x = x;
-        self.anchor_y = y;
-        self
-    }
-    /// [`Self::with_curve`] in place, for anchors that change at run time (the stock "good"
-    /// threshold, MIIO 13:6, or the level speeds).
-    pub const fn set_curve_anchors(&mut self, x: [u16; ANCHORS], y: Option<[u16; ANCHORS]>) {
-        self.anchor_x = x;
-        self.anchor_y = y;
-    }
     /// Apply an absolute, idempotent request.
     ///
     /// # Errors
@@ -422,27 +403,63 @@ impl Controller {
         self.power_dip = false;
         dip
     }
-    /// Whether the curve runs on this board.
+    /// Whether the board has a curve: the host may write its parameters.
     #[must_use]
-    pub const fn curve_active(&self) -> bool {
-        self.anchor_y.is_some()
+    pub fn curve_ready(&self) -> bool {
+        self.anchor_y().is_some()
     }
-    /// Anchor PM2.5 before the offset.
+    /// Whether the curve runs in place of the Auto steps and the fixed Sleep speed: from the
+    /// first parameters the host wrote since the start.
     #[must_use]
-    pub const fn anchor_x(&self) -> [u16; ANCHORS] {
-        self.anchor_x
+    pub fn curve_active(&self) -> bool {
+        self.curve_ready() && (self.auto.rev != 0 || self.sleep.rev != 0)
     }
-    /// Anchor speeds while the curve is active.
+    /// PM2.5 of the curve anchors: 0 and the limits between the Auto bands.
     #[must_use]
-    pub const fn anchor_y(&self) -> Option<[u16; ANCHORS]> {
-        self.anchor_y
+    pub fn anchor_x(&self) -> [u16; ANCHORS] {
+        let limit = |i: usize| match &self.speeds {
+            Speeds::Clock(Some(SpeedTable(table))) => table
+                .auto_steps
+                .get(i)
+                .map(|step| step.pm25_at_least.saturating_sub(1)),
+            Speeds::Clock(None) => curve::STOCK_X.get(i).copied(),
+            Speeds::Nominal(profile, _) => match i.checked_sub(1) {
+                Some(band) => profile.pm25_limits.get(band).copied(),
+                None => Some(0),
+            },
+        };
+        core::array::from_fn(|i| limit(i).unwrap_or(0))
+    }
+    /// Speeds of the curve anchors: the Auto speeds, in the unit of the table.
+    #[must_use]
+    pub fn anchor_y(&self) -> Option<[u16; ANCHORS]> {
+        match &self.speeds {
+            Speeds::Clock(table) => table.map(|SpeedTable(t)| t.auto_steps.map(|step| step.hz)),
+            Speeds::Nominal(_, table) => Some(table.auto_rpm),
+        }
+    }
+    /// Auto speed for the band of the coarse particles, 0 without them.
+    #[must_use]
+    pub fn coarse_floor(&self, sample: AirSample) -> u16 {
+        let Speeds::Nominal(profile, table) = &self.speeds else {
+            return 0;
+        };
+        let coarse = AirSample {
+            pm25: None,
+            ..sample
+        };
+        profile
+            .band(coarse)
+            .and_then(|band| table.auto_rpm.get(band))
+            .copied()
+            .unwrap_or(0)
     }
     /// Speed of Auto without a PM2.5 reading, from the speed table.
     #[must_use]
-    pub fn auto_no_reading_hz(&self) -> Option<u16> {
+    pub fn auto_no_reading(&self) -> Option<u16> {
         match self.speeds {
             Speeds::Clock(table) => table.map(|SpeedTable(t)| t.auto_no_reading_hz),
-            Speeds::Nominal(..) => None,
+            Speeds::Nominal(_, table) => Some(table.sleep_rpm),
         }
     }
     /// One curve set.
@@ -473,10 +490,10 @@ impl Controller {
         rev: u16,
         params: CurveParams,
     ) -> Result<(), CurveReject> {
-        if rev == 0 || params.shifted(self.anchor_x).is_none() {
+        if rev == 0 || params.shifted(self.anchor_x()).is_none() {
             return Err(CurveReject::OutOfRange);
         }
-        if !self.curve_active() {
+        if !self.curve_ready() {
             return Err(CurveReject::Unsupported);
         }
         let slot = CurveSlot { rev, params };
@@ -509,7 +526,7 @@ impl Controller {
         if !pair || require_rev == 0 {
             return Err(CurveReject::OutOfRange);
         }
-        if !self.curve_active() {
+        if !self.curve_ready() {
             return Err(CurveReject::Unsupported);
         }
         let stale = self.mode_gen != expect_gen

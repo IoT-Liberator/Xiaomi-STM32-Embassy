@@ -430,7 +430,7 @@ fn names_its_particle_sensor(id: &str) {
     s.establish();
     s.set(2, 1, "true");
     s.run(5000);
-    for (piid, value) in [(14, "\"H44\""), (10, "7"), (11, "21"), (12, "-4004"), (13, "-4004"), (2, "101")] {
+    for (piid, value) in [(14, "\"H44\""), (10, "7"), (11, "21"), (12, "-4004"), (13, "-4004"), (2, "103")] {
         s.property(91, piid, value);
     }
     if !s.four() {
@@ -438,7 +438,7 @@ fn names_its_particle_sensor(id: &str) {
     }
     s.b.pms.borrow_mut().header = 0x42;
     s.run(5000);
-    for (piid, value) in [(14, "\"H42\""), (10, "7"), (11, "21"), (12, "9"), (2, "109")] {
+    for (piid, value) in [(14, "\"H42\""), (10, "7"), (11, "21"), (12, "9"), (2, "111")] {
         s.property(91, piid, value);
     }
     {
@@ -447,7 +447,7 @@ fn names_its_particle_sensor(id: &str) {
     }
     // Three questions, a second of low line, then its calibration of 1.15 is out.
     s.run(12_000);
-    for (piid, value) in [(14, "\"H43\""), (10, "-4004"), (11, "-4004"), (12, "-4004"), (13, "\"00000001000200030004\""), (2, "113")] {
+    for (piid, value) in [(14, "\"H43\""), (10, "-4004"), (11, "-4004"), (12, "-4004"), (13, "\"00000001000200030004\""), (2, "115")] {
         s.property(91, piid, value);
     }
     s.property(3, 4, "260");

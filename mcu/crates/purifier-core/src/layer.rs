@@ -10,9 +10,9 @@
 //! | 3 | firmware update hold | 0 |
 //! | 4 | manual or favorite mode | today's demand |
 //! | 5 | Auto or Sleep, curve inactive | today's demand |
-//! | 6 | Auto, curve active, no valid mean | `min(auto_no_reading_hz, cap)` |
+//! | 6 | Auto, curve active, no valid mean | the speed without a reading, at least the floor, at most the cap |
 //! | 7 | Sleep, curve active, no valid mean | y₀ |
-//! | 8 | Auto or Sleep, curve active, valid mean | the curve of the set |
+//! | 8 | Auto or Sleep, curve active, valid mean | the curve of the set, at least the floor, at most the cap |
 //!
 //! Rows 1–5 apply in the pass that sees them. Rows 6–8 are evaluated, and the ramp advances,
 //! on a 100 ms tick. Entering rows 6–8, or changing row, set or parameters among them, takes
@@ -73,7 +73,7 @@ pub struct Active {
     /// Anchor speeds.
     pub y: [u16; ANCHORS],
     /// Speed of Auto without a reading.
-    pub auto_no_reading_hz: u16,
+    pub auto_no_reading: u16,
 }
 
 /// What one pass of the control loop knows.
@@ -95,15 +95,17 @@ pub struct Inputs {
     pub active: Option<Active>,
     /// The PM2.5 mean in tenths of µg/m³.
     pub mean_x10: Option<u16>,
-    /// Today's demand (`legacy_hz`).
-    pub legacy_hz: u16,
+    /// Today's demand (`legacy`).
+    pub legacy: u16,
+    /// Auto does not go below this: the speed for the band of the coarse particles.
+    pub floor: u16,
 }
 
 /// Result of a pass.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Output {
     /// Demand before the supervisor.
-    pub demand_hz: u16,
+    pub demand: u16,
     /// Accepted target after cap and dead band; 0 outside rows 6–8.
     pub curve_target: u16,
     /// Command after the ramp; 0 outside rows 6–8.
@@ -182,9 +184,9 @@ impl Layer {
         let (Some(set), Some(active), true) = (inputs.set, inputs.active, row.curve()) else {
             self.key = None;
             self.from_stop = row.stops();
-            self.published = if row.stops() { 0 } else { inputs.legacy_hz };
+            self.published = if row.stops() { 0 } else { inputs.legacy };
             return Output {
-                demand_hz: self.published,
+                demand: self.published,
                 ..Output::default()
             };
         };
@@ -193,22 +195,24 @@ impl Layer {
             // falls back to today's demand.
             self.key = None;
             self.from_stop = false;
-            self.published = inputs.legacy_hz;
+            self.published = inputs.legacy;
             return Output {
-                demand_hz: self.published,
+                demand: self.published,
                 ..Output::default()
             };
         };
         let y = active.y;
         let y0 = y.first().copied().unwrap_or(0);
         let y5 = y.last().copied().unwrap_or(0);
-        let cap = curve::cap_hz(y, inputs.params.cap);
+        let cap = curve::cap_speed(y, inputs.params.cap);
         let target = match row {
-            Row::AutoNoMean => active.auto_no_reading_hz.min(cap),
+            Row::AutoNoMean => active.auto_no_reading.max(inputs.floor).min(cap),
             Row::SleepNoMean => y0,
             _ => inputs
                 .mean_x10
-                .map_or(y0, |m| curve::command(x, y, inputs.params, m)),
+                .map_or(y0, |m| curve::command(x, y, inputs.params, m))
+                .max(inputs.floor)
+                .min(cap),
         };
         let key = Key {
             row,
@@ -251,7 +255,7 @@ impl Layer {
         self.from_stop = false;
         self.published = ramp_cmd;
         Output {
-            demand_hz: ramp_cmd,
+            demand: ramp_cmd,
             curve_target: self.accepted,
             ramp_cmd,
         }

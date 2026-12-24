@@ -458,6 +458,7 @@ impl Appliance {
             temp: effect.th.map(|t| t.0),
             rh: effect.th.map(|t| t.1),
             th_fault: effect.th_fault,
+            curve: Some(link_service::curve_state(&self.ctl, effect.curve_out)),
             nvm_fault: self.storage_fault,
             particles: if effect.air.pm25.is_some() {
                 self.extra

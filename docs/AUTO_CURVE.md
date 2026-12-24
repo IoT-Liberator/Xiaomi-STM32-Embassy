@@ -1,11 +1,11 @@
 # AutoCurve and stepped fan control
 
-**AutoCurve is not in use yet.** It calculates a
-continuous speed target from a one-minute PM2.5 mean. Auto and Sleep each have
-their own response shape and speed cap. The 3H keeps the six
-Auto steps and fixed Sleep speed because
-[`CURVE_QUALIFIED`](../mcu/boards/board-3h/src/lib.rs) is false.
-The four other [profiles](PURIFIER_PROFILES.md) use stepped Auto control.
+**AutoCurve** calculates a continuous speed target from a one-minute PM2.5 mean,
+on all five models. Auto and Sleep each have their own response shape and speed
+cap. It runs from the first parameters that the host writes. Until then, and with
+an original Wi-Fi processor for good, Auto keeps the six steps of the original
+and Sleep its fixed speed. The parameters live in RAM: after a restart of the
+controller the host writes them again.
 
 ## 1. Normal operation across products
 
@@ -34,63 +34,63 @@ speed. The [4 and 4 Pro application](../mcu/apps/app-purifier/src/lib.rs)
 also starts at that speed for 500 ms. The [nominal profiles](../mcu/crates/profiles/src/lib.rs)
 and [band selector](../mcu/crates/purifier-core/src/profile.rs) define these
 policies. Timing on the 4 family remains provisional. The 3H reference table
-uses the current PM2.5 value without the stock averaging delay. Its dedicated
-simulation table uses different speeds and a falling margin of 5 µg/m³.
+uses the current PM2.5 value without the stock averaging delay.
 
-## 2. Continuous response on 3H
+## 2. Continuous response
 
-The [3H runtime](../mcu/crates/purifier-runtime/src/lib.rs) maintains a
+The [runtime](../mcu/crates/purifier-runtime/src/lib.rs) maintains a
 [60-entry ring](../mcu/crates/purifier-core/src/mean.rs) even with AutoCurve
-inactive. Every second it records the latest reading if it is younger than
+not in use. Every second it records the latest reading if it is younger than
 three seconds, otherwise a gap. It caps readings at 1000 µg/m³ so a high
 measurement still contributes. A valid mean needs 30 valid entries and
 a latest reading younger than five seconds. The result is rounded half up
 to tenths of a µg/m³. After a scheduling gap over ten seconds the tick
 schedule restarts at the current time.
 
-The [curve](../mcu/crates/purifier-core/src/curve.rs) joins six anchors.
-Their default PM2.5 coordinates are `[0, 35, 75, 115, 150, 250]`. A valid
-EEPROM threshold in 36…114 replaces 75. Their speed coordinates are the
-six stored level speeds divided by four, rounded down to whole Hz.
+The [curve](../mcu/crates/purifier-core/src/curve.rs) joins six anchors from the
+table above: PM2.5 of 0 and the five limits, with the six Auto commands. All
+speeds are in the unit of the board, whole Hz of the fan clock on the 3H and RPM
+on the others. The 3H takes its second limit and its speeds from the EEPROM, if
+they are valid. A change there moves the anchors of a running curve.
 
 For a mean between adjacent anchors, the position `t` is the fraction of
 the segment already covered. The target before capping is
 `y[i] + (y[i+1] - y[i]) * t^gamma`. At and beyond the last point the target
-is `y[5]`. The cap applies before rounding half up to whole Hz.
+is `y[5]`. The cap applies before rounding half up to whole units.
 
 | Parameter | Range | Effect |
 | --- | --- | --- |
 | `gamma_x100` | 60…200 | 100 gives a straight line. Above 100 the rise comes later within each segment. |
-| `offset` | −20…40 µg/m³ | Moves anchors 1–5 together, leaving the origin fixed. The first shifted anchor must be at least 10 and all coordinates must increase. |
-| `cap` | 0…5 | Limits the target to the chosen anchor's speed. 5 allows the full range. |
+| `offset` | −20…40 µg/m³ | Moves anchors 1–5 together, leaving the origin fixed. It takes the first anchor to 10 at the lowest: the models differ in their first limit, the choices do not. `91:30` returns the value as written. |
+| `cap` | 0…5 | Highest speed: that of the chosen anchor. 5 allows the full range. Nothing in Auto or Sleep goes above it, coarse particles included. |
 
 The initial Auto set is linear with zero offset and cap 5. Sleep starts
-linear with zero offset and cap 0, so even an active curve initially keeps
-Sleep at its minimum. Sets and revisions live in RAM.
+linear with zero offset and cap 0, so a curve in use initially keeps
+Sleep at its minimum.
+
+On Elite and 4 Pro, Auto also does not go below the speed for the band of the
+[coarse index](DRIVER_PMS.md#h44-secondary-channel), up to the cap.
 
 ## 3. Activation
 
-The [3H settings adapter](../mcu/apps/app-3h/src/control/mb3.rs) checks
-the [EEPROM](DRIVER_EEPROM.md), the speed table and board qualification.
-All six converted speeds must be within motor limits, nondecreasing and
-start at the board sleep speed. A setting change can refresh the anchors.
-The synthetic simulation build supplies a threshold of 75 and six evenly
-spaced clock commands for this check.
+Bit 2 of `91:2` is set from the first answer on: the board has a curve. The first
+accepted `91:31` puts it in use, for both modes, and field 5 of `91:30` changes to
+1 in a report. A restart of the controller sets it back to 0.
 
-The [indicator](../mcu/crates/purifier-core/src/indicator.rs) uses the mean
-when active and available, a fresh reading during warm-up, and no value
-on sensor silence. With the curve inactive it follows the current PM2.5
+The [indicator](../mcu/crates/purifier-core/src/indicator.rs) of the 3H uses the mean
+when the curve is in use and the mean available, a fresh reading during warm-up, and no value
+on sensor silence. Without the curve it follows the current PM2.5
 band. The [filter account](FILTER_LIFE.md) always uses the current reading.
 
 ## 4. Demand and ramp
 
-The [3H control layer](../mcu/crates/purifier-core/src/layer.rs) uses the
+The [control layer](../mcu/crates/purifier-core/src/layer.rs) uses the
 first matching condition in this table.
 
-| Condition | Requested clock |
+| Condition | Requested speed |
 | --- | --- |
 | Supervisor inhibit, power off or an off/on transition since the previous pass, update hold | Zero |
-| Manual or Favorite, or AutoCurve inactive | Normal demand |
+| Manual or Favorite, or AutoCurve not in use | Normal demand |
 | Active Auto without a valid mean | Auto fallback limited by the cap |
 | Active Sleep without a valid mean | First anchor |
 | Active Auto or Sleep with a valid mean | Interpolated and capped target |
@@ -100,28 +100,28 @@ every 100 ms. After a stop it starts at the first anchor. After ordinary
 operation it starts from the previous request, bounded by the anchors and
 the cap. A change of condition, mode or parameters sets the target immediately.
 Within a condition the dead band is 1% of the span, rounded to the nearest
-Hz with a 1 Hz minimum.
+unit, at least one.
 
-The ramp stores 1/256 Hz steps. Nominal full-span times are 17.6 s upward
-and 35.2 s downward, subject to a minimum movement of 1 Hz per tick. The
+The ramp stores 1/256 of a unit. Nominal full-span times are 17.6 s upward
+and 35.2 s downward, subject to a minimum movement of one unit per tick. The
 layer processes up to 64 overdue ticks in one pass. A pending storage load
 keeps demand at zero. A 3H direct speed request at `10:8` overrides a
 positive demand until the mode generation changes. The motor supervisor
-still decides whether to apply the request.
+still decides whether to apply the request. On the 4 and 4 Pro the limits of a
+start and of a missing filter tag apply behind the curve.
 
 ## 5. MIIO extensions
 
 The [service 91 reference](MIIO_EXTENSIONS.md) describes negotiation and
 field encoding. Read `91:1` to enable extension reports. In `91:2` the mask
-`0x02` indicates an active curve. The presence of a state record alone
-does not imply that continuous control is available.
+`0x02` indicates that the board has a curve.
 
 | Address | Quoted CSV payload or result | Applicability |
 | --- | --- | --- |
-| `91:30` | `power,mode,mode_gen,last_mode_cause,active,auto_rev,auto_gamma,auto_offset,auto_cap,sleep_rev,sleep_gamma,sleep_offset,sleep_cap,pm25_avg_x10,curve_target,ramp_cmd` | 3H including inactive state |
-| `91:31` | `set,rev,gamma_x100,offset,cap` | Active 3H. Replace Auto (0) or Sleep (1) with a nonzero revision. |
-| `91:32` | `mode,expect_gen,require_set,require_rev,start` | Active 3H. Switch context or start with a matching mode, generation and set revision. |
-| `91:33` | `expect_gen,power,mode` | Shared conditional setter independent of curve activation. A dash omits a field. Only 3H publishes the generation through `91:30`. |
+| `91:30` | `power,mode,mode_gen,last_mode_cause,active,auto_rev,auto_gamma,auto_offset,auto_cap,sleep_rev,sleep_gamma,sleep_offset,sleep_cap,pm25_avg_x10,curve_target,ramp_cmd` | All |
+| `91:31` | `set,rev,gamma_x100,offset,cap` | All. Replace Auto (0) or Sleep (1) with a nonzero revision. |
+| `91:32` | `mode,expect_gen,require_set,require_rev,start` | All. Switch context or start with a matching mode, generation and set revision. |
+| `91:33` | `expect_gen,power,mode` | Shared conditional setter independent of curve activation. A dash omits a field. |
 
 For `91:32`, a context change (`start=0`) requires power on and a current
 mode of Auto or Sleep. It preserves the generation and records cause 1.
@@ -132,8 +132,7 @@ Ordinary accepted power and mode requests also advance the 16-bit wrapping
 generation, even when the value stays the same.
 
 The [link adapter](../mcu/crates/link-service/src/front.rs) returns `-4003`
-for unsupported operations, including well-formed `91:31` and `91:32` when
-inactive. A bad value returns `-4005` and a stale generation, revision or
+for unsupported operations. A bad value returns `-4005` and a stale generation, revision or
 starting state returns `-4006`. During `down update_fw` the device is silent.
 
 After negotiation, [`91:30` reports](../mcu/crates/miio-device/src/lib.rs)
@@ -154,6 +153,7 @@ rotation for faults and leaves the clock command open-loop, like v17
   formula with a reference and exercise activation, ramp and mode changes.
 - [Wire tests](../mcu/crates/link-service/tests/ext16.rs) exercise accepted
   writes, inactive curves and stale generations.
-- [3H simulation scenario](../sim/cortexsim/tests/curve.rs) checks the active
-  simulation path. [Nominal control tests](../mcu/apps/app-purifier/tests/replay.rs)
+- The [common test](../sim/cortexsim/tests/functions.rs) compares the running curve
+  with the formula on every model. The [3H scenarios](../sim/cortexsim/tests/curve.rs)
+  add reports, a restart and the speeds of the unit. [Nominal control tests](../mcu/apps/app-purifier/tests/replay.rs)
   exercise Elite and 4 Pro band selection separately.
