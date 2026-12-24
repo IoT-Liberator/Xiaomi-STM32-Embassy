@@ -85,6 +85,7 @@ original one after answering for 30 s without a gap and without ever reading
 `91:1`. Our ESP32 firmware takes `restore` for a factory reset, so it never gets
 one from here: once `91:1` was read, this lasts until the controller starts again.
 After replacing our ESP32 firmware by the original one, unplug the unit once. The
+same applies after a LAN client has read `91:1` through an original host. The
 original controllers of 4 and 4 Pro send `restore` after about nine seconds.
 
 The plasma setting does not drive a physical output.
