@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Display**: one [new design](docs/UI_GALLERY.md) for all five models. PM2.5 is
+  larger, a bar shows PM10 on the 4 Pro and Elite and TVOC on Smartmi, and icons
+  show the functions that are on. Alerts for the fan, door, cover and filter are
+  pictures of the unit. A power-on at the unit shows the filter.
+- **Elite, 4 and 4 Pro**: a held key shows the ring of its action.
 - **3H**: a particle sensor exchanged while running is noticed. The serial number
   and calibration of the old one are dropped, a Cubic sensor is identified.
 - **Elite**: a held key counts as held. The controller signals each change once,

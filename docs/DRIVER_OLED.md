@@ -92,10 +92,12 @@ for the top layer. The command order for an enabled display depends on the panel
 | 4 and 4 Pro | `AF`, `81 10` | `AF`, `81 80` |
 | Smartmi | `AF`, `81 50`, `A4` | `AF`, `81 FF`, `A4` |
 
-[Screen](../mcu/crates/panel-service/src/screen.rs) hashes the rendered bytes
-with 32-bit FNV-1a. A changed visible frame is sent in full. An unchanged frame
-can still need a contrast change. Switching off invalidates the hash, so waking
-sends fresh pixels before the brightness commands. On a transfer error the
+[Screen](../mcu/crates/panel-service/src/screen.rs) hashes each band of eight
+rendered rows with 32-bit FNV-1a and sends the rows from the first to the last
+band that changed. The application waits for a blocking transfer, up to 44 ms for
+a whole frame. An unchanged frame can still need a contrast change. Switching off
+invalidates the hashes, so waking sends a whole fresh frame before the brightness
+commands. On a transfer error the
 service schedules reinitialization after 1 s. Input and pairing expiry continue
 during the pause. A disconnected panel can stay dark without reporting any error
 on this transmit-only bus.
