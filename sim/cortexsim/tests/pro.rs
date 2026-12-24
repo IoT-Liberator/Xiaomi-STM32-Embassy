@@ -9,8 +9,8 @@ use cortexsim_core::mcu::Stop;
 use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::product::{ProductBoard, ProductOptions, VB4};
 
-/// The record of failed starts.
-const RECORD: u32 = 0x2000_BFF0;
+/// The record of failed starts: backup data registers 9 and 10.
+const RECORD: [u32; 2] = [0x4000_6C24, 0x4000_6C28];
 /// Not used by the firmware: room for an endless loop.
 const SPARE: u32 = 0x2000_BFF4;
 const PAGE: u32 = 0x0800_7800;
@@ -50,6 +50,24 @@ impl Sim {
     fn word(&self, addr: u32) -> u32 {
         self.0.mcu.mem.read32(addr)
     }
+    fn record(&self) -> u32 {
+        let sys = &self.0.mcu.sys;
+        let [high, low] = RECORD.map(|at| sys.p.probe_read(sys, at, 4));
+        high << 16 | low
+    }
+    /// Put a loader in front that uses all of RAM and then starts the
+    /// application. It leaves the reset flags alone.
+    fn busy_loader(&mut self) {
+        const AT: u32 = 0x0800_0100;
+        let entry = self.word(0x0800_8004);
+        let code: [u16; 8] = [0x4803, 0x4904, 0x4A04, 0x4B05, 0xC004, 0x4288, 0xD1FC, 0x4718];
+        let mut image: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+        for w in [0x2000_0000, 0x2000_C000, 0xAAAA_AAAA, entry] {
+            image.extend(u32::to_le_bytes(w));
+        }
+        self.0.mcu.load(&image, AT);
+        self.0.mcu.load(&(AT | 1).to_le_bytes(), 0x0800_8004);
+    }
     fn resets(&self) -> Vec<&'static str> {
         self.0.reset_log.iter().map(|r| r.1).collect()
     }
@@ -81,9 +99,9 @@ impl Sim {
 fn vb4_marks_a_good_start() {
     let Some(mut s) = plain() else { return };
     s.run(1500);
-    assert_eq!(s.word(RECORD), count(1), "not healthy yet");
+    assert_eq!(s.record(), count(1), "not healthy yet");
     s.run(5000);
-    assert_eq!(s.word(RECORD), count(0));
+    assert_eq!(s.record(), count(0));
     s.run(10_000);
     assert!(s.resets().is_empty());
 }
@@ -95,24 +113,62 @@ fn vb4_resets_after_a_fault_before_the_mark() {
     s.fault();
     s.run(100);
     assert_eq!(s.resets(), ["SYSRESETREQ"]);
-    assert_eq!(s.word(RECORD), count(2));
+    assert_eq!(s.record(), count(2));
     // The next start is a good one.
     s.run(8000);
-    assert_eq!(s.word(RECORD), count(0));
+    assert_eq!(s.record(), count(0));
 }
 
+/// A fault or a hang of a healthy application: the same mode again, twice.
+/// The third one stays stopped.
 #[test]
-fn vb4_stays_stopped_after_a_fault_past_the_mark() {
+fn vb4_starts_again_after_late_stops_but_not_for_ever() {
+    for hang in [false, true] {
+        for loader in [false, true] {
+            let Some(mut s) = plain() else { return };
+            if loader {
+                s.busy_loader();
+            }
+            s.run(8000);
+            s.fan_on();
+            s.set("2 4 2");
+            s.set("9 5 9");
+            s.run(2000);
+            let clock = s.clock();
+            for n in 1..=3 {
+                assert_eq!(s.record(), count(0));
+                if hang { s.hang() } else { s.fault() }
+                s.run(200);
+                assert!(s.clock() == 0 || !hang && n < 3, "the fan stops first");
+                s.run(12_000);
+                assert_eq!(s.resets().len(), n);
+                let after = if n < 3 { clock } else { 0 };
+                assert_eq!(s.clock(), after, "stop {n}, hang {hang}, loader {loader}");
+            }
+            s.run(30_000);
+            assert_eq!((s.clock(), s.resets().len()), (0, 3), "until a power cycle");
+        }
+    }
+}
+
+/// Ten good minutes, and the count begins again.
+#[test]
+fn vb4_forgets_late_stops_after_ten_good_minutes() {
     let Some(mut s) = plain() else { return };
     s.run(8000);
     s.fan_on();
-    s.fault();
-    s.run(50);
-    assert_eq!(s.clock(), 0);
-    // Far beyond the watchdog's time.
-    s.run(20_000);
-    assert_eq!(s.clock(), 0);
-    assert!(s.resets().is_empty(), "{:?}", s.resets());
+    for n in 1..=2 {
+        s.hang();
+        s.run(12_000);
+        assert_eq!(s.resets().len(), n);
+    }
+    s.run(605_000);
+    for n in 3..=4 {
+        s.hang();
+        s.run(12_000);
+        assert_eq!(s.resets().len(), n);
+        assert!(s.clock() > 0, "it runs again");
+    }
 }
 
 #[test]
@@ -123,7 +179,7 @@ fn vb4_watchdog_ends_a_hang() {
     s.hang();
     s.run(3500);
     assert_eq!(s.resets(), ["FWDGT"]);
-    assert_eq!(s.word(RECORD), count(2));
+    assert_eq!(s.record(), count(2));
     // Also in the first instructions, while drivers start and while the
     // settings are read.
     for ms in [5, 60, 200, 900] {
@@ -132,19 +188,21 @@ fn vb4_watchdog_ends_a_hang() {
         s.hang();
         s.run(3500);
         assert_eq!(s.resets(), ["FWDGT"], "hang at {ms} ms");
-        assert_eq!(s.word(RECORD) >> 8 & 0xFF, 2);
+        assert_eq!(s.record() >> 8 & 0xFF, 2);
     }
     // After it: the fan stops within the supervisor's time, not only with
-    // the watchdog, and stays off.
+    // the watchdog.
     let mut s = plain().unwrap();
     s.run(8000);
     s.fan_on();
     s.hang();
     s.run(200);
     assert_eq!(s.clock(), 0);
-    s.run(20_000);
-    assert_eq!((s.clock(), s.resets()), (0, vec!["FWDGT"]));
-    assert!(s.0.host.lines_since("model", 0).len() == 1, "the application came back");
+    s.run(2000);
+    assert_eq!((s.clock(), s.resets().len()), (0, 0));
+    s.run(8000);
+    assert_eq!(s.resets(), ["FWDGT"]);
+    assert_eq!(s.0.host.lines_since("model", 0).len(), 2, "started again");
 }
 
 /// No EEPROM and no reader answer, so every transfer of the start fails.
@@ -154,7 +212,7 @@ fn vb4_starts_with_a_dead_bus() {
     s.0.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut().for_each(Vec::clear);
     s.run(12_000);
     assert!(s.resets().is_empty(), "{:?}", s.resets());
-    assert_eq!(s.word(RECORD), count(0));
+    assert_eq!(s.record(), count(0));
 }
 
 #[test]
@@ -162,7 +220,7 @@ fn vb4_without_the_loader_stops_after_three_failed_starts() {
     let Some(mut s) = plain() else { return };
     for n in 1..=3 {
         s.run(1500);
-        assert_eq!(s.word(RECORD), count(n));
+        assert_eq!(s.record(), count(n));
         // Each start speaks to the host.
         assert!(s.0.host.lines_since("model", 0).len() >= usize::from(n));
         s.fault();
@@ -211,7 +269,22 @@ fn vb4_hands_over_to_the_loader_after_three_failed_starts() {
     s.run(500);
     assert_eq!(s.resets().len(), 4);
     assert_eq!(s.word(PAGE), 0xFFFF_FF01);
-    assert_eq!(s.word(RECORD), count(1), "three new attempts");
+    assert_eq!(s.record(), count(1), "three new attempts");
+}
+
+/// What the loader does with RAM is unknown: the count must not depend on it.
+#[test]
+fn vb4_counts_failed_starts_behind_a_loader_that_uses_all_ram() {
+    let Some(mut s) = with_loader() else { return };
+    s.busy_loader();
+    for _ in 0..3 {
+        s.run(1500);
+        s.fault();
+        s.run(100);
+    }
+    s.run(500);
+    assert_eq!(s.resets().len(), 4);
+    assert_eq!(s.word(PAGE), 0xFFFF_FF01, "handed over");
 }
 
 /// 91:7 tells the start after: cause, part of the main loop, why it stopped.
@@ -265,7 +338,7 @@ fn vb4_keeps_the_wifi_module_on_through_its_start() {
 fn vb4_with_the_loader_needs_a_host_to_be_healthy() {
     let Some(mut s) = start("SIM_PRODUCT_LOADER_ELF", |o| o.host_step_ms = 0) else { return };
     s.run(59_000);
-    assert_eq!(s.word(RECORD), count(1));
+    assert_eq!(s.record(), count(1));
     assert!(s.resets().is_empty());
     s.run(2500);
     assert_eq!(s.resets(), ["SYSRESETREQ"]);
@@ -288,7 +361,7 @@ fn vb4_starts_from_an_inherited_state() {
     w(0xE000_E014, 999);
     w(0xE000_E010, 7);
     s.run(8000);
-    assert_eq!(s.word(RECORD), count(0));
+    assert_eq!(s.record(), count(0));
     assert!(s.resets().is_empty(), "{:?}", s.resets());
     s.fan_on();
 }

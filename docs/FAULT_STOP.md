@@ -15,15 +15,21 @@ brake feature or TIM4 gate.
 ### 4 Pro
 
 [Its start code](../mcu/boards/purifier-ports/src/board/start.rs) follows the
-[3H policy](BOOT_ATTEMPT.md) with the same record, in the last 16 bytes of RAM:
+[3H policy](BOOT_ATTEMPT.md) with the same record, in backup data registers 9 and
+10. They survive a reset whatever the loader does with RAM. The original firmware
+uses registers 1 and 2. A power cycle starts a new count.
 
-- A fault before the healthy mark stops the fan and the buzzer and resets. A
-  later one stops both until a power cycle. The mark comes after six slices of
-  500 ms in which the main loop ran.
-- A 3 s watchdog runs from the first instructions on and ends a hang. Before the mark the start counts as failed. After
-  it the controller stays stopped until a power cycle. The
-  [latched TIM3 timeout](SUPERVISOR_DEADLINE.md) stops the fan after 150 ms,
-  ahead of the watchdog.
+- A fault stops the fan and the buzzer and resets. The healthy mark comes after
+  six slices of 500 ms in which the main loop ran. Before it the start counts as
+  failed.
+- A 3 s watchdog runs from the first instructions on and turns a hang into a
+  reset. The [latched TIM3 timeout](SUPERVISOR_DEADLINE.md) stops the fan after
+  150 ms, ahead of the watchdog.
+- A panic, a fault or a hang behind the mark starts the application again, in the
+  saved mode. The third one keeps it stopped until a power cycle. Ten minutes of
+  good running clear that count.
+- A latched motor fault has nothing to do with this. It lasts until the unit is
+  switched off and on or loses power.
 - After three failed starts in a row the fourth runs nothing. With the
   [`stock-loader` feature](UPDATE_ENTRY.md#4-pro) it hands over to the loader.
 - Before RAM is initialised it masks interrupts, selects its own stack and

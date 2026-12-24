@@ -1,25 +1,33 @@
 //! 4 Pro: what happens before the application, after a fault and when the
 //! main loop stops.
 //!
-//! A start is counted in RAM until the application marks it healthy. A fault
-//! before that mark stops the fan and resets; a later one stops the fan until
-//! a power cycle. The watchdog turns a hang into one of the two. After three
-//! failed starts in a row the fourth does not run the application: with the
-//! `stock-loader` feature it hands over to the loader, without it the
-//! controller stays stopped.
+//! A start is counted in the backup registers until the application marks it
+//! healthy. A fault before that mark stops the fan and resets, and the watchdog
+//! turns a hang into the same. After three failed starts in a row the fourth
+//! does not run the application: with the `stock-loader` feature it hands over
+//! to the loader, without it the controller stays stopped.
+//!
+//! A fault or a hang behind the mark starts the application again as well. The
+//! third one stays stopped until a power cycle. Ten good minutes clear the count.
 use super::{buzzer, fan};
 use core::ptr;
 use cortex_m::peripheral::{NVIC, SCB, SYST};
 use embassy_stm32::pac::{self, IWDG, RCC, rcc::regs};
-use purifier_core::boot::{Action, AfterFault, after_fault, decode, encode, on_boot};
+use purifier_core::boot::{Action, decode, encode, on_boot};
 
-/// The attempt record, in the last 16 bytes of RAM. They are not linked.
-const RECORD: *mut u32 = 0x2000_bff0 as *mut u32;
+/// Backup data registers 9 and 10 hold the attempt record, high half first. They
+/// keep it over a reset, and unlike RAM no loader uses them as its stack. The
+/// original firmware has marks of its own in registers 1 and 2.
+const RECORD: [usize; 2] = [8, 9];
 
 /// Backup data registers 7 and 8: the part of the main loop that runs, and why
-/// the controller stopped. The original firmware uses registers 1 and 2.
+/// the controller stopped.
 const STEP: usize = 6;
 const STOP: usize = 7;
+/// Backup data register 11: stops of a healthy application that count.
+const LATE: usize = 10;
+/// The one that ends it until a power cycle.
+const LATE_LIMIT: u16 = 3;
 
 /// Clock the backup registers and allow writes. The fault path comes here too.
 fn open_backup() {
@@ -34,6 +42,10 @@ fn open_backup() {
 pub fn note_step(step: u8) {
     pac::BKP.dr(STEP).write(|w| w.set_d(step.into()));
 }
+
+/// Two of the values of [`note_stop`].
+const PANIC: u8 = 1;
+const FAULT: u8 = 2;
 
 /// Why the controller stops: 1 panic, 2 fault, 3 motor deadline, 4 no host.
 pub fn note_stop(stop: u8) {
@@ -51,11 +63,28 @@ pub fn last_note() -> (u8, u8) {
 /// What this start has found of the last one, next to the flags.
 const NOTE: *mut u32 = 0x2000_bff8 as *mut u32;
 
-/// The reset flags this start has found, next to the record.
+pub(super) fn read_record() -> u32 {
+    open_backup();
+    let [high, low] = RECORD.map(|n| u32::from(pac::BKP.dr(n).read().d()));
+    high << 16 | low
+}
+
+/// The high half is always the signature, so a reset between the two writes
+/// leaves the old or the new record, or none on the very first.
+pub(super) fn write_record(word: u32) {
+    open_backup();
+    for (n, half) in RECORD.into_iter().zip([word >> 16, word & 0xffff]) {
+        pac::BKP.dr(n).write(|w| w.set_d(half as u16));
+    }
+}
+
+/// The reset flags this start has found, in the last 16 bytes of RAM. They are
+/// not linked.
 const FLAGS: *mut u32 = 0x2000_bff4 as *mut u32;
 
 pub(super) fn reset_flags() -> u32 {
-    // SAFETY: as for the record. Written before the application starts.
+    // SAFETY: aligned RAM that no section and no stack uses, written before the
+    // application starts.
     unsafe { ptr::read_volatile(FLAGS) }
 }
 
@@ -64,16 +93,6 @@ const WATCHDOG_RELOAD: u16 = 3750;
 
 /// Iterations to wait for a clock, a few cycles each.
 const CLOCK_WAIT: usize = 100_000;
-
-pub(super) fn read_record() -> u32 {
-    // SAFETY: aligned RAM that no section and no stack uses.
-    unsafe { ptr::read_volatile(RECORD) }
-}
-
-pub(super) fn write_record(word: u32) {
-    // SAFETY: as above. One store: a reset leaves the old or the new word.
-    unsafe { ptr::write_volatile(RECORD, word) }
-}
 
 // Runs before RAM is initialised, on the stack `set-sp` has just selected.
 // Interrupts are masked first: what the loader leaves enabled is unknown.
@@ -89,7 +108,7 @@ core::arch::global_asm!(
     prepare = sym prepare,
 );
 
-/// Touches registers, its stack and the attempt record only.
+/// Touches registers and its stack, and the word for the reset flags.
 extern "C" fn prepare() {
     // A hang from here on ends in a reset, and the start counts as failed. The
     // application feeds it at fixed points until its main loop runs.
@@ -97,11 +116,11 @@ extern "C" fn prepare() {
     // SAFETY: once per reset, in thread mode, interrupts masked, before any
     // driver exists.
     let ready = unsafe { clean_up() };
-    let word = read_record();
+    let mut word = read_record();
     // The flags stay until they are cleared, also over later resets.
     let flags = RCC.csr().read();
     let watchdog = flags.iwdgrstf();
-    // SAFETY: as for the record.
+    // SAFETY: aligned RAM that no section and no stack uses.
     unsafe { ptr::write_volatile(FLAGS, flags.0) };
     open_backup();
     let [step, stop] = [STEP, STOP].map(|n| pac::BKP.dr(n).read().d() as u8);
@@ -109,10 +128,24 @@ extern "C" fn prepare() {
     unsafe { ptr::write_volatile(NOTE, u32::from(step) | u32::from(stop) << 8) };
     note_step(0);
     note_stop(0);
+    if flags.porrstf() {
+        // A power cycle starts anew, also if something kept the registers alive.
+        word = 0;
+    }
     RCC.csr().modify(|w| w.set_rmvf(true));
-    if watchdog && decode(word) == Some(0) {
-        // The main loop hung after the healthy mark.
-        halt()
+    let late = pac::BKP.dr(LATE);
+    if decode(word) != Some(0) {
+        // A first start, or one that failed. Those have a count of their own.
+        if decode(word).is_none() {
+            late.write(|w| w.set_d(0));
+        }
+    } else if watchdog || matches!(stop, PANIC | FAULT) {
+        // The healthy application hung or failed.
+        let count = late.read().d().saturating_add(1);
+        late.write(|w| w.set_d(count));
+        if count >= LATE_LIMIT {
+            halt()
+        }
     }
     let (action, next) = on_boot(word);
     write_record(next);
@@ -234,12 +267,13 @@ pub fn unmask() {
     unsafe { cortex_m::interrupt::enable() }
 }
 
-/// Stop the fan, then reset or stay stopped.
+/// Stop the fan, then reset. The next start decides whether it runs. Without a
+/// valid record there is nothing to count with, and it stays stopped.
 pub fn fault(why: u8) -> ! {
     cortex_m::interrupt::disable();
     stop_fan();
     note_stop(why);
-    if after_fault(read_record()) == AfterFault::Reset {
+    if decode(read_record()).is_some() {
         SCB::sys_reset()
     }
     halt()
@@ -255,9 +289,15 @@ fn halt() -> ! {
     }
 }
 
-/// The application runs. Faults from here on last until a power cycle.
+/// The application runs. What stops it from here on is counted apart.
 pub fn mark_healthy() {
     write_record(encode(0));
+}
+
+/// The application has run well for long enough.
+pub fn forget_late_stops() {
+    open_backup();
+    pac::BKP.dr(LATE).write(|w| w.set_d(0));
 }
 
 /// Start the 3 s watchdog.
