@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.3
+## 0.9.4
 
 - **Display**: one [new design](docs/UI_GALLERY.md) for all five models. PM2.5 is
   larger, a bar shows PM10 on the 4 Pro and Elite and TVOC on Smartmi, and icons
