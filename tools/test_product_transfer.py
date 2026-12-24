@@ -72,12 +72,13 @@ class ProductTransfer(unittest.TestCase):
     def test_truncated_or_damaged_transfer(self):
         for board, (data, metadata, signature) in self.inputs.items():
             with self.subTest(board=board):
-                for broken in (
-                    data[:-1],
-                    data[:32] + bytes([data[32] ^ 1]) + data[33:],
-                ):
-                    with self.assertRaisesRegex(ValueError, "CRC"):
-                        receive(board, [broken], metadata, signature, self.public)
+                damaged = data[:32] + bytes([data[32] ^ 1]) + data[33:]
+                with self.assertRaisesRegex(ValueError, "CRC"):
+                    receive(board, [damaged], metadata, signature, self.public)
+                # A trailer that ends in zero leaves a valid CRC one byte
+                # earlier. The length then refuses the file.
+                with self.assertRaisesRegex(ValueError, "transfer"):
+                    receive(board, [data[:-1]], metadata, signature, self.public)
 
     def test_different_signer_or_changed_manifest(self):
         data, metadata, signature = self.inputs["meb1"]

@@ -666,6 +666,32 @@ fn four_describes_its_filter(id: &str) {
     s.property(12, 3, if id == "vb4" { "\"0\"" } else { "\"0:0:0:0\"" });
 }
 
+/// An EEPROM word that is no favorite speed stays as it is until a favorite is
+/// chosen.
+fn four_keeps_an_unknown_favorite_word(id: &str) {
+    for word in [u32::MAX, 199, 70_000] {
+        let bytes = word.to_le_bytes();
+        let blank = {
+            let Some(s) = four(id, |_| {}) else { return };
+            let ee = s.b.ee.borrow();
+            let mut image: Vec<u8> = (0..0x800).map(|i| ee.peek(i)).collect();
+            image[0x74..0x78].copy_from_slice(&bytes);
+            image
+        };
+        let before = blank.clone();
+        let mut s = four(id, |o| o.eeprom = Some(blank)).unwrap();
+        s.establish();
+        s.set(8, 1, "true");
+        s.run(1500);
+        let changed: Vec<usize> = (0..0x800).filter(|&i| s.saved(i) != before[i]).collect();
+        assert!(!changed.is_empty() && changed.iter().all(|i| (0x54..0x58).contains(i)), "{word}: {changed:x?}");
+        s.set(9, 5, "3");
+        s.run(1500);
+        let saved = u32::from_le_bytes(std::array::from_fn(|i| s.saved(0x74 + i)));
+        assert_eq!(saved, if id == "vb4" { 900 } else { 1050 });
+    }
+}
+
 /// 9:2 is the speed of Favorite, 9:5 its level or 12, 2:5 the band of the
 /// requested speed, 9:9 the manual level.
 fn four_runs_at_a_favorite_speed(id: &str) {
@@ -827,6 +853,10 @@ fn mb5_describes_its_filter() {
     four_describes_its_filter("mb5");
 }
 #[test]
+fn mb5_keeps_an_unknown_favorite_word() {
+    four_keeps_an_unknown_favorite_word("mb5");
+}
+#[test]
 fn mb5_runs_at_a_favorite_speed() {
     four_runs_at_a_favorite_speed("mb5");
 }
@@ -837,6 +867,10 @@ fn mb5_top_favorite_needs_a_tag() {
 #[test]
 fn vb4_describes_its_filter() {
     four_describes_its_filter("vb4");
+}
+#[test]
+fn vb4_keeps_an_unknown_favorite_word() {
+    four_keeps_an_unknown_favorite_word("vb4");
 }
 #[test]
 fn vb4_runs_at_a_favorite_speed() {
