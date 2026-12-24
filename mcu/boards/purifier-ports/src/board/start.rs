@@ -351,6 +351,16 @@ fn start_watchdog() {
     feed_watchdog();
 }
 
+/// Give each step half a minute from here on. The clock is not exact: 20 to 60 s.
+#[cfg(feature = "meb1")]
+pub(super) fn slow_watchdog() {
+    IWDG.kr().write(|w| w.set_key(pac::iwdg::vals::Key::ENABLE));
+    IWDG.pr()
+        .write(|w| w.set_pr(pac::iwdg::vals::Pr::DIVIDE_BY256));
+    IWDG.rlr().write(|w| w.set_rl(4000));
+    feed_watchdog();
+}
+
 /// Restart the watchdog's 3 s.
 pub fn feed_watchdog() {
     IWDG.kr().write(|w| w.set_key(pac::iwdg::vals::Key::RESET));

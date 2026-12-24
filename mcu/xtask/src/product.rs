@@ -138,9 +138,7 @@ pub fn verify(t: Target, path: &Path) -> Result<()> {
 fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     audit(t, &bytes, None)?;
-    if t != Target::Meb1 {
-        hands_over(&bytes)?;
-    }
+    hands_over(&bytes)?;
     from_segments(t, &crate::pack::segments(&bytes)?)
 }
 

@@ -44,8 +44,10 @@ pub fn command(
                 "--test",
                 "restart",
             ]);
-            if t == Target::Vb4 {
-                c.args(["--test", "pro"]);
+            match t {
+                Target::Vb4 => drop(c.args(["--test", "pro"])),
+                Target::Meb1 => drop(c.args(["--test", "elite"])),
+                _ => {}
             }
         }
     }

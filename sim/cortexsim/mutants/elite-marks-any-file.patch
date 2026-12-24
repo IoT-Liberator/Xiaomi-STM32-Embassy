@@ -1,0 +1,15 @@
+Board: meb1
+Suite: elite
+Fails: Marks Nothing Else: damaged code: it says so
+
+--- a/mcu/boards/purifier-ports/src/board/receive.rs
++++ b/mcu/boards/purifier-ports/src/board/receive.rs
+@@ -51,7 +51,7 @@
+     // An erase stands still for up to two seconds, also for the watchdog's food.
+     start::slow_watchdog();
+     unlock();
+-    if AREA_SECTORS.into_iter().all(erase) && ready() && file().is_some_and(right) && mark() {
++    if AREA_SECTORS.into_iter().all(erase) && ready() && file().is_some() && mark() {
+         start::write_record(purifier_core::boot::encode(0));
+     }
+     SCB::sys_reset()

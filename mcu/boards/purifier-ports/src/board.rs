@@ -11,6 +11,8 @@ mod io;
 mod light;
 #[cfg(not(feature = "meb1"))]
 pub mod loader;
+#[cfg(feature = "meb1")]
+pub mod receive;
 pub mod start;
 
 #[cfg(not(feature = "meb1"))]

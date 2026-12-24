@@ -250,12 +250,9 @@ impl Unit {
         u.run(100);
         assert!(!u.level(pin), "on with the unit off");
         u.on();
-        // The Elite ignores the offer.
-        if id != "meb1" {
-            u.host().queue.push_back("down update_fw".into());
-            u.run(300);
-            assert!(!u.level(pin), "on during an update");
-        }
+        u.host().queue.push_back("down update_fw".into());
+        u.run(300);
+        assert!(!u.level(pin), "on during an update");
         Some(works)
     }
     /// Whether the buzzer sounds within `ms`.
@@ -611,10 +608,11 @@ const CHECKS: &[(&str, Check)] = &[
         let lines = plain.hold_pair(short);
         Some(reset && sent(&lines, "restore"))
     }),
-    ("Hand-over to the loader for an update", |id| {
+    ("Update of the controller at the request of the host", |id| {
         let mut u = Unit::new(id, Setup::default())?;
         u.host().queue.push_back("down update_fw".into());
-        u.run(3000);
+        // The Elite asks for the file first, which this host does not have.
+        u.run(if id == "meb1" { 8000 } else { 3000 });
         Some(u.resets() > 0)
     }),
     ("Start again after a hang", |id| {

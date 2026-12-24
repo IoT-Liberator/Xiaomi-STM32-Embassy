@@ -16,6 +16,7 @@ pub mod deadline;
 pub mod door;
 pub mod fan;
 pub mod indicator;
+pub mod xmodem;
 pub use curve::{CurveParams, CurveSet};
 pub mod layer;
 pub mod mean;

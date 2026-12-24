@@ -30,7 +30,8 @@
   and on 4 Pro the controller starts again then, as on the 3H.
 - **4 and Smartmi**, in simulation: an update offer and three failed starts
   [hand over to the original loader](docs/UPDATE_ENTRY.md#4-4-pro-and-smartmi), as on 4 Pro.
-- **Elite**: an update offer no longer stops the unit.
+- **Elite**, in simulation: it [takes a new application itself](docs/UPDATE_ENTRY.md#elite) by XMODEM
+  and leaves it for the loader as the original does.
 - **3H**: the network reset at the keys goes only to a host known to be an original one.
 - **3H**: a counter in a memory that was never written counts.
 
