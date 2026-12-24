@@ -48,6 +48,9 @@ core::arch::global_asm!(
 
 /// Touches registers, its stack and the attempt record only.
 extern "C" fn prepare() {
+    // A hang from here on ends in a reset, and the start counts as failed. The
+    // application feeds it at fixed points until its main loop runs.
+    start_watchdog();
     // SAFETY: once per reset, in thread mode, interrupts masked, before any
     // driver exists.
     let ready = unsafe { clean_up() };
@@ -188,7 +191,7 @@ pub fn mark_healthy() {
 }
 
 /// Start the 3 s watchdog.
-pub fn start_watchdog() {
+fn start_watchdog() {
     IWDG.kr().write(|w| w.set_key(pac::iwdg::vals::Key::ENABLE));
     IWDG.pr()
         .write(|w| w.set_pr(pac::iwdg::vals::Pr::DIVIDE_BY32));

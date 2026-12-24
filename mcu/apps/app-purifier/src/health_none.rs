@@ -1,6 +1,8 @@
 //! Boards without a record of failed starts and without a watchdog.
 use app_purifier::Appliance;
 
+pub(super) fn step() {}
+
 pub(super) struct Health;
 
 impl Health {

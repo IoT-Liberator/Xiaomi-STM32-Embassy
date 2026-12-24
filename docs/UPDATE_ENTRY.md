@@ -50,9 +50,11 @@ feature can be replaced only over SWD.
 With the feature the controller stops the fan, waits for standstill or one
 second and masks interrupts. It erases the 2 KiB page at `0x08007800`, below the
 application, programs `01 ff ff ff` there and resets. The 3H's flag address would
-hit the application's vector table. Only a mark that reads back clears the
-count of failed starts. After three failed starts, or without any answer from
-the host for 60 s, the same hand-over follows by itself.
+hit the application's vector table. On request, only a mark that reads back
+clears the count of failed starts. After three failed starts the same hand-over
+follows by itself. The count begins again there, so a mark that could not be
+written leads to three more starts. A start without any answer from the host
+for 60 s counts as failed.
 
 ## Interruption and coverage
 

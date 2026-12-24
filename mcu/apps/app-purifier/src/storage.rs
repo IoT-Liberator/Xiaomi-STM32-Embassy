@@ -258,17 +258,25 @@ impl Probe {
             self.schedule(Phase::Start, 5000);
             return;
         }
-        if found {
-            self.tries = 0;
-            self.schedule(Phase::Start, 0);
-            self.due = u64::MAX;
+        if found || app.tag_known() {
+            // Also after a scan that failed: with no door opened the filter is
+            // still there. Its use goes on counting and is written next time.
+            self.rest(app);
             return;
         }
         self.tries = self.tries.saturating_add(1).min(TRIES);
-        if self.tries == TRIES && !app.tag_known() {
+        if self.tries == TRIES {
             app.tag_missing();
         }
         self.schedule(Phase::Start, if self.tries < TRIES { 100 } else { 5000 });
+    }
+
+    /// Nothing to do until a door closes or the next write is due.
+    fn rest(&mut self, app: &mut Appliance) {
+        app.tag_written();
+        self.tries = 0;
+        self.schedule(Phase::Start, 0);
+        self.due = u64::MAX;
     }
 
     async fn step(&mut self, ports: &mut Ports, app: &mut Appliance) {
@@ -325,6 +333,10 @@ impl Probe {
                     self.schedule(Phase::Select, 0);
                 } else {
                     let _ = chip.field(bus, false).await;
+                    if app.tag_known() {
+                        self.rest(app);
+                        return;
+                    }
                     Self::no_reader(app);
                     self.schedule(Phase::Reset, 5000);
                 }
@@ -366,7 +378,6 @@ impl Probe {
                 // A write that failed or went wrong shows at the next one: the
                 // tag is read first, and its page compared.
                 let _ = with_timeout(EXCHANGE, write).await;
-                app.tag_written();
                 self.finish(ports, app, true).await;
             }
         }

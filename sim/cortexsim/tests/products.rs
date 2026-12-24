@@ -407,6 +407,53 @@ fn four_reads_particles_through_the_sensor_line(id: &str) {
     s.property(2, 2, "0");
 }
 
+/// A dark display lets the sensor sleep: it may not hide a dead one.
+fn four_notices_a_dead_sensor_in_the_dark(id: &str) {
+    let Some(mut s) = four(id, |_| {}) else { return };
+    s.b.pms.borrow_mut().pm25 = 200;
+    s.establish();
+    s.set(2, 1, "true");
+    s.run(8000);
+    s.set(13, 2, "0");
+    s.run(5000);
+    let fast: u32 = s.get(9, 4).parse().unwrap();
+    s.b.pms.borrow_mut().enabled = false;
+    s.run(200_000);
+    s.property(3, 4, "200");
+    s.property(2, 2, "0");
+    s.run(80_000);
+    s.property(2, 2, "1");
+    s.property(3, 4, "-4004");
+    assert!(s.get(9, 4).parse::<u32>().unwrap() < fast);
+    s.b.pms.borrow_mut().enabled = true;
+    s.run(130_000);
+    s.property(2, 2, "0");
+    s.property(3, 4, "200");
+}
+
+/// Out of reach without an opened door, past the time of a write.
+fn four_leaves_a_silent_tag_alone(id: &str) {
+    let Some(mut s) = four(id, |_| {}) else { return };
+    let reader = s.b.rfid.clone().unwrap();
+    s.establish();
+    s.set(2, 1, "true");
+    s.run(200_000);
+    let tag = reader.borrow_mut().tag.take();
+    let before = reader.borrow().transceives;
+    s.run(150_000);
+    let tried = reader.borrow().transceives - before;
+    assert!((1..=3).contains(&tried), "{tried} frames");
+    assert!(!reader.borrow().field_on());
+    // The filter is not missing, and its use goes on.
+    s.property(2, 2, "0");
+    reader.borrow_mut().tag = tag;
+    s.run(280_000);
+    let r = reader.borrow();
+    let used = r.tag.as_ref().unwrap().word(8);
+    assert!((890..=920).contains(&used), "{used}");
+    assert!(!r.field_on());
+}
+
 fn four_stays_off_after_an_open_door(id: &str) {
     let rail = if id == "vb4" { (1, 5) } else { (2, 3) };
     let Some(mut s) = four(id, |_| {}) else { return };
@@ -527,6 +574,14 @@ macro_rules! fours {
             #[test]
             fn reads_particles_through_the_sensor_line() {
                 crate::four_reads_particles_through_the_sensor_line(ID);
+            }
+            #[test]
+            fn notices_a_dead_sensor_in_the_dark() {
+                crate::four_notices_a_dead_sensor_in_the_dark(ID);
+            }
+            #[test]
+            fn leaves_a_silent_tag_alone() {
+                crate::four_leaves_a_silent_tag_alone(ID);
             }
             #[test]
             fn stays_off_after_an_open_door() {

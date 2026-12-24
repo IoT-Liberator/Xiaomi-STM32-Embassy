@@ -53,7 +53,9 @@ A peripheral added to either port must use the effective frequencies.
   with an open contact answers `2 1 1`.
 * The particle sensor of the 4 and 4 Pro runs while the unit is on and its
   display lit. With a dark display it wakes for 8 s after every 120 s, switched
-  off for 8 s after every 600 s. The last reading stands in between.
+  off for 8 s after every 600 s. The last reading stands in between. Two wakes
+  in a row without a frame drop it and report fault 1. The original firmware of
+  the 4 Pro reports it at the third, that of the 4 never does.
 * The 4 and 4 Pro show the air quality in two lights. The 4 Pro has
   [tones](DRIVER_BUZZER.md#4-pro).
   On Elite the physical role of the single PA5 contact remains provisional.

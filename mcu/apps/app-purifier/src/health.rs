@@ -9,6 +9,12 @@ const SLICE_MS: u64 = 500;
 #[cfg(feature = "stock-loader")]
 const HOST_ANSWER_MS: u64 = 60_000;
 
+/// One step of the start is done. The watchdog runs since the reset and allows
+/// 3 s for each.
+pub(super) fn step() {
+    start::feed_watchdog();
+}
+
 pub(super) struct Health {
     gate: HealthyGate,
     passes: u32,
@@ -18,9 +24,7 @@ pub(super) struct Health {
 }
 
 impl Health {
-    /// Starts the watchdog: the loop has to begin within 3 s.
-    pub(super) fn new() -> Self {
-        start::start_watchdog();
+    pub(super) const fn new() -> Self {
         Self {
             gate: HealthyGate::new(0),
             passes: 0,

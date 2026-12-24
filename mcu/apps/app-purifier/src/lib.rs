@@ -182,7 +182,8 @@ impl Appliance {
         self.filter.use_s()
     }
 
-    /// Writing the use has ended, well or not.
+    /// A scan of a known tag has ended, well or not. The next is due after the
+    /// usual time.
     pub fn tag_written(&mut self) {
         self.filter.written();
     }
@@ -298,6 +299,9 @@ impl Appliance {
         if self.four() {
             if let Some((_, sample)) = reading {
                 self.held = Some(sample);
+                self.sensor.frame();
+            } else if self.sensor.dead() {
+                self.held = None;
             } else if !self.sensor.awaited(now_ms) {
                 // Asleep, or just awake: the last reading stands.
                 reading = self.held.map(|sample| (now_ms, sample));
@@ -390,7 +394,8 @@ impl Appliance {
             latched: result.stall == StallState::Latched,
             standstill,
             pm25: effect.air.pm25,
-            pm_fault: effect.pm_fault && (!self.four() || self.sensor.awaited(now_ms)),
+            pm_fault: effect.pm_fault
+                && (!self.four() || self.sensor.awaited(now_ms) || self.sensor.dead()),
             filter: self.filter.life(),
             temp: effect.th.map(|t| t.0),
             rh: effect.th.map(|t| t.1),

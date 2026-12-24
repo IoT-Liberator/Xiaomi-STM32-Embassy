@@ -124,6 +124,16 @@ fn vb4_watchdog_ends_a_hang() {
     s.run(3500);
     assert_eq!(s.resets(), ["FWDGT"]);
     assert_eq!(s.word(RECORD), count(2));
+    // Also in the first instructions, while drivers start and while the
+    // settings are read.
+    for ms in [5, 60, 200, 900] {
+        let mut s = plain().unwrap();
+        s.run(ms);
+        s.hang();
+        s.run(3500);
+        assert_eq!(s.resets(), ["FWDGT"], "hang at {ms} ms");
+        assert_eq!(s.word(RECORD) >> 8 & 0xFF, 2);
+    }
     // After it: the fan stops within the supervisor's time, not only with
     // the watchdog, and stays off.
     let mut s = plain().unwrap();
@@ -135,6 +145,16 @@ fn vb4_watchdog_ends_a_hang() {
     s.run(20_000);
     assert_eq!((s.clock(), s.resets()), (0, vec!["FWDGT"]));
     assert!(s.0.host.lines_since("model", 0).len() == 1, "the application came back");
+}
+
+/// No EEPROM and no reader answer, so every transfer of the start fails.
+#[test]
+fn vb4_starts_with_a_dead_bus() {
+    let Some(mut s) = start("SIM_PRODUCT_ELF", |o| o.reader = false) else { return };
+    s.0.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut().for_each(Vec::clear);
+    s.run(12_000);
+    assert!(s.resets().is_empty(), "{:?}", s.resets());
+    assert_eq!(s.word(RECORD), count(0));
 }
 
 #[test]

@@ -32,6 +32,10 @@ enum Sensor {
 pub(crate) struct SensorPower {
     state: Sensor,
     powered: bool,
+    /// A frame came since the last wake.
+    heard: bool,
+    /// Wakes in a row that ended without one.
+    silent: u8,
 }
 
 impl SensorPower {
@@ -42,13 +46,27 @@ impl SensorPower {
                 until: Some(now.saturating_add(4500)),
             },
             powered: false,
+            heard: false,
+            silent: 0,
         }
+    }
+
+    /// A good frame.
+    pub(crate) fn frame(&mut self) {
+        self.heard = true;
+        self.silent = 0;
+    }
+
+    /// Two wakes brought nothing: the last reading no longer stands.
+    pub(crate) const fn dead(&self) -> bool {
+        self.silent >= 2
     }
 
     /// Whether the sensor's line is high.
     pub(crate) fn step(&mut self, now: u64, power: bool, lit: bool) -> bool {
         let rises = power && !self.powered;
         self.powered = power;
+        let ran = matches!(self.state, Sensor::Running { .. });
         self.state = match self.state {
             Sensor::Running { since, .. } if power && lit => Sensor::Running { since, until: None },
             Sensor::Sleeping { .. } if power && lit => Sensor::Running {
@@ -68,7 +86,14 @@ impl SensorPower {
             },
             state => state,
         };
-        matches!(self.state, Sensor::Running { .. })
+        let runs = matches!(self.state, Sensor::Running { .. });
+        if ran && !runs && !self.heard {
+            self.silent = self.silent.saturating_add(1);
+        }
+        if runs && !ran {
+            self.heard = false;
+        }
+        runs
     }
 
     /// Frames are due. Before that the last reading stands.
@@ -217,6 +242,35 @@ mod tests {
         assert!(!s.step(9_129_001, false, true));
         assert!(!s.awaited(u64::MAX));
         assert!(s.step(9_130_000, true, false), "power on wakes it");
+    }
+
+    #[test]
+    fn two_silent_wakes_mark_the_sensor_dead_and_a_frame_clears_it() {
+        let mut s = SensorPower::new(0);
+        s.step(0, true, true);
+        s.frame();
+        // Dark from here on: asleep after a second, awake 8 s in 128.
+        let mut now = 1000;
+        let mut wake = |s: &mut SensorPower, frame: bool| {
+            while s.step(now, true, false) {
+                now += 100;
+            }
+            while !s.step(now, true, false) {
+                now += 100;
+            }
+            if frame {
+                s.frame();
+            }
+        };
+        wake(&mut s, true);
+        wake(&mut s, false);
+        assert!(!s.dead());
+        wake(&mut s, false);
+        assert!(!s.dead(), "one silent wake");
+        wake(&mut s, false);
+        assert!(s.dead());
+        s.frame();
+        assert!(!s.dead());
     }
 
     #[test]

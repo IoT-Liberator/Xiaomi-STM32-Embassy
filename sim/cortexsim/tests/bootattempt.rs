@@ -11,7 +11,8 @@ use common::*;
 
 const SIM: &str = "SIM_ELF";
 const DEMAND_HZ: u32 = 1000;
-// RECORD_ADDR, MAGIC and LIMIT from mcu/boards/board-3h/src/boot_attempt.rs.
+// RECORD_ADDR from mcu/boards/board-3h/src/boot_attempt.rs, MAGIC and LIMIT
+// from mcu/crates/purifier-core/src/boot.rs.
 const RECORD: u32 = 0x2003_FFF0;
 const ZERO: u32 = 0xB07A_00FF;
 const ONE: u32 = 0xB07A_01FE;

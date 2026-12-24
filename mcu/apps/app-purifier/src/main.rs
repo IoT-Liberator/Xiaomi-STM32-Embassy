@@ -148,6 +148,7 @@ async fn main(_spawner: Spawner) {
     let mut ports = purifier_ports::init();
     #[cfg(feature = "vb4")]
     purifier_ports::start::unmask();
+    health::step();
     let mut app = Appliance::new(
         MODEL,
         Identity {
@@ -179,7 +180,9 @@ async fn main(_spawner: Spawner) {
         None
     };
     let mut store = storage::Storage::new();
+    health::step();
     store.load(&mut ports, &mut app).await;
+    health::step();
     let mut gas_state = store.gas();
     let mut tx = [0; LINE_OUT];
     let mut next_climate = 0;

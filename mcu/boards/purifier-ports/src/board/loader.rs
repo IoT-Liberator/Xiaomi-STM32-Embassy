@@ -58,9 +58,11 @@ fn write_mark() -> bool {
     !sr.pgerr() && !sr.wrprterr() && word == 0xffff_ff01
 }
 
-/// Stop the fan, leave the mark and reset. Only a mark that reads back ends
-/// the count of failed starts, so a failure is tried again. Runs before RAM is
-/// initialised too.
+/// Stop the fan, leave the mark and reset. On request, only a mark that reads
+/// back ends the count of failed starts. After three failed starts the count
+/// has already begun again: without the mark, three more starts follow. Runs
+/// before RAM is initialised too. The erase takes up to 0.2 s of the watchdog's
+/// 3 s, whatever the clock.
 pub fn enter() -> ! {
     cortex_m::interrupt::disable();
     start::stop_fan();

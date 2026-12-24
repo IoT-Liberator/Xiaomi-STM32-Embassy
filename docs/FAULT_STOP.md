@@ -20,7 +20,7 @@ brake feature or TIM4 gate.
 - A fault before the healthy mark stops the fan and the buzzer and resets. A
   later one stops both until a power cycle. The mark comes after six slices of
   500 ms in which the main loop ran.
-- A 3 s watchdog ends a hang. Before the mark the start counts as failed. After
+- A 3 s watchdog runs from the first instructions on and ends a hang. Before the mark the start counts as failed. After
   it the controller stays stopped until a power cycle. The
   [latched TIM3 timeout](SUPERVISOR_DEADLINE.md) stops the fan after 150 ms,
   ahead of the watchdog.
