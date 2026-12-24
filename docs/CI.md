@@ -23,6 +23,9 @@ checks the [transfer tools](IMAGE_FORMAT.md#signed-simulator-transfers). The fou
 A defect that no longer applies to the sources fails the job. CI uses no release
 key and publishes nothing.
 
+The workspace job keeps the 3H ELFs for a week as an artifact, for debugging.
+**An ELF is not a file for a unit.** Only the [packed file](BUILD_TARGETS.md#outputs) is.
+
 ## Scope of the results
 
 The [bootloader harness](../sim/stock-bootloader/README.md) skips private
