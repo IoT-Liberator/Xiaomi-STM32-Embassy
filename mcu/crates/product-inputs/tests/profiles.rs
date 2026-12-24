@@ -171,3 +171,29 @@ fn gestures_preserve_uart_frames_and_drop_bad_or_disabled_messages() {
         Some(2)
     );
 }
+
+#[test]
+fn elite_keys_stay_down_between_signals() {
+    let mut t = EliteTouch::new();
+    assert!(!t.due(false), "nothing to read at rest");
+    assert!(t.due(true));
+    assert_eq!(t.read(Some(0xf2)), Some(2));
+    // The line is up again: the key is still down.
+    assert!(t.due(false));
+    assert_eq!(t.read(Some(2)), Some(2));
+    assert!(t.due(true));
+    assert_eq!(t.read(Some(0)), Some(0));
+    assert!(!t.due(false));
+}
+
+#[test]
+fn a_failed_elite_touch_read_is_repeated() {
+    let mut t = EliteTouch::new();
+    assert!(t.due(true));
+    assert_eq!(t.read(None), None);
+    assert!(t.due(false), "the signal is not lost");
+    assert_eq!(t.read(Some(1)), Some(1));
+    assert_eq!(t.read(None), None, "a failure is not a release");
+    assert!(t.due(false));
+    assert_eq!(t.read(Some(0)), Some(0));
+}

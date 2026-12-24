@@ -40,9 +40,11 @@ two outputs from each sample.
 
 [Ports::buttons](../mcu/boards/purifier-ports/src/board.rs) combines the level
 of the first input with a latched EXTI event and samples the remaining GPIOs.
-On Elite the first bit signals a pending touch read. [The application](../mcu/apps/app-purifier/src/main.rs)
-replaces it with the controller's four status bits, or clears it if the read
-fails. Bit 0 in the resulting active-high mask is the first key in the table.
+On Elite the first bit signals a pending touch read: the controller's line falls
+when a key is touched and again when it is released, and rises once the status is
+read. [EliteTouch](../mcu/crates/product-inputs/src/lib.rs) keeps the four status
+bits in between, reads them at every sample while a key is down and repeats a
+failed read. Bit 0 in the resulting active-high mask is the first key in the table.
 
 [Controls::sample](../mcu/crates/panel-service/src/controls.rs) measures elapsed
 time between observations. It waits for all keys to be up initially and after

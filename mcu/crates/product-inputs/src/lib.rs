@@ -56,12 +56,44 @@ pub fn climate(model: Model, frame: &[u8; 6]) -> Result<Reading, FrameError> {
 
 /// Elite CKS05T address, on the same bus as its climate sensor.
 pub const ELITE_TOUCH_ADDRESS: u8 = 0x15;
-/// Read this register on the falling interrupt edge.
+/// Read this register after a falling interrupt edge.
 pub const ELITE_TOUCH_STATUS: u8 = 0x22;
 /// Four active-high touch channels, in hardware order.
 #[must_use]
 pub const fn elite_keys(raw: u8) -> u8 {
     raw & 0x0f
+}
+
+/// Touch state between the controller's signals. Its line falls at each change,
+/// a touch or a release, and rises once the status is read. A held key gives no
+/// further signal, so the last status stands until the next one is read.
+#[derive(Default)]
+pub struct EliteTouch {
+    down: u8,
+    unread: bool,
+}
+impl EliteTouch {
+    /// No key down, nothing to read.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            down: 0,
+            unread: false,
+        }
+    }
+    /// Whether to read [`ELITE_TOUCH_STATUS`] now. While a key is down the
+    /// answer is always yes, so a lost release signal cannot leave it held.
+    pub fn due(&mut self, signalled: bool) -> bool {
+        self.unread |= signalled;
+        self.unread || self.down != 0
+    }
+    /// Take the outcome of that read. A failed one is repeated at the next
+    /// sample and says nothing about the keys.
+    pub fn read(&mut self, status: Option<u8>) -> Option<u8> {
+        self.unread = status.is_none();
+        self.down = elite_keys(status?);
+        Some(self.down)
+    }
 }
 
 /// Reader register protocol, independent of the filter tag format.
