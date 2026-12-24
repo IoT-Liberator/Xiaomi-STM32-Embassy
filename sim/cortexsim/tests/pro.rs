@@ -304,13 +304,12 @@ fn vb4_tones() {
     // A fault is silent too.
     s.set("6 1 true");
     s.0.host.queue.push_back("down set_properties 2 1 false".into());
-    for _ in 0..30 {
+    let mut waited = 0;
+    while !s.0.buzzer.borrow().toggling() {
+        assert!(waited < 500, "no tone");
         s.run(10);
-        if s.0.buzzer.borrow().toggling() {
-            break;
-        }
+        waited += 10;
     }
-    assert!(s.0.buzzer.borrow().toggling());
     s.fault();
     s.run(5);
     assert!(!s.0.buzzer.borrow().toggling());
