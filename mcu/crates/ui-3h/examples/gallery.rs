@@ -121,7 +121,7 @@ fn main() -> io::Result<()> {
         &dir.join("network-reset.gif"),
         Status {
             matter: false,
-            original: false,
+            original: true,
             ..status()
         },
         both,
