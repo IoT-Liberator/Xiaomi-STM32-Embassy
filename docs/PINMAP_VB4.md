@@ -27,18 +27,18 @@ the pad driver, independently of the bus bit rate.
 
 | Pin | Direction | GPIO mode | Signal | Role | Stock init |
 | --- | --- | --- | --- | --- | --- |
-| PA1 | Out | GPIO PP | `GPIO` | Particle sensor control, held low in simulation | `0x08019E8A` |
+| PA1 | Out | GPIO PP | `GPIO` | Particle sensor control, low = asleep | `0x08019E8A` |
 | PA2 | Out | AF PP | `USART2_TX` | Particle sensor TX, 9600 baud | `0x0801A530` |
 | PA3 | In | Floating | `USART2_RX` | Particle sensor frames | `0x0801A53C` |
 | PA5 | In | Pull-up | `EXTI5` | Upper lid, high = open | `0x08019FAC` |
 | PA9 | Out | AF PP | `TIM1_CH2` | Air-quality indicator, reserved | `0x08019DF2` |
-| PA10 | Out | AF PP | `TIM1_CH3` | Air-quality indicator, reserved | `0x08019E02` |
-| PA11 | Out | AF PP | `TIM1_CH4` | Air-quality indicator, reserved | `0x08019DE2` |
+| PA10 | Out | AF PP | `TIM1_CH3` | Air-quality indicator, probably green | `0x08019E02` |
+| PA11 | Out | AF PP | `TIM1_CH4` | Air-quality indicator, probably red | `0x08019DE2` |
 | PA15 | Out | GPIO PP | `GPIO` | Held high, load unknown | `0x08019E1C` |
 | PB0 | In | Pull-up | `GPIO` | Key 2, display brightness, active low, polled | `0x08019F90` |
 | PB2 | Out | GPIO PP | `GPIO` | RFID reset, active high for the CLRC663 path | `0x08019EAC` |
 | PB4 | Out | GPIO PP | `GPIO` | Motor auxiliary output, held high | `0x08019E52` |
-| PB5 | Out | GPIO PP | `GPIO` | Motor auxiliary output, held high | `0x08019F16` |
+| PB5 | Out | GPIO PP | `GPIO` | Motor auxiliary output, low after the lid switched the unit off | `0x08019F16` |
 | PB6 | In | Pull-up | `GPIO` | Key 1, mode, active low, polled | `0x08019F82` |
 | PB7 | In | Pull-up | `EXTI7` | Key 0, power, active low | `0x08019F74` |
 | PB8 | Out | AF PP | `TIM4_CH3` | Fan clock, active high | `0x08019F30` |
@@ -47,13 +47,13 @@ the pad driver, independently of the bus bit rate.
 | PB11 | I/O | AF OD | `I2C2_SDA` | Climate sensor, EEPROM and RFID data | `0x08019F08` |
 | PB12 | Out | GPIO PP | `GPIO` | OLED chip select, active low | `0x08019EBC` |
 | PB13 | Out | AF PP | `SPI2_SCK` | OLED serial clock | `0x08019EE8` |
-| PB14 | Out | GPIO PP | `GPIO` | Tone sequence auxiliary output, held low | `0x08019E7C` |
+| PB14 | Out | GPIO PP | `GPIO` | Tone sequence auxiliary output, high from the first tone on | `0x08019E7C` |
 | PB15 | Out | AF PP | `SPI2_MOSI` | OLED commands and pixels | `0x08019EF8` |
 | PC4 | In | Pull-up | `EXTI4` | Filter door, high = open | `0x08019F9E` |
 | PC6 | Out | GPIO PP | `GPIO` | OLED D/C, low for commands and high for data | `0x08019ECA` |
 | PC7 | Out | GPIO PP | `GPIO` | OLED reset, active low | `0x08019ED8` |
 | PC8 | Out | GPIO PP | `GPIO` | Held high, load unknown | `0x08019E38` |
-| PC9 | Out | AF PP | `TIM8_CH4` | Buzzer, reserved | `0x08019E6C` |
+| PC9 | Out | AF PP | `TIM8_CH4` | Buzzer | `0x08019E6C` |
 | PC10 | Out | AF PP | `UART4_TX` | MIIO to Wi-Fi module, 115200 baud | `0x0801A48C` |
 | PC11 | In | Floating | `UART4_RX` | MIIO from Wi-Fi module | `0x0801A49A` |
 | PC12 | Out | AF PP | `UART5_TX` | Diagnostic TX, reserved | `0x0801A432` |
@@ -90,7 +90,7 @@ Embassy tick. Peripheral divisors use the final clock rates.
 - UART4 (GD32 UART3) carries MIIO. USART2 receives
   [particle frames](DRIVER_PMS.md). Stock uses DMA1 channel 6 for RX
   and raises PA1 at `0x080189F4`. Rust buffers the UART by interrupt and
-  holds PA1 low in the model. The stock UART5 console runs at 115200 baud.
+  drives PA1 with the sensor's schedule. The stock UART5 console runs at 115200 baud.
 - I2C2 (GD32 I2C1) runs at 100 kHz on PB10/PB11. Its seven-bit addresses
   are `0x50` for [EEPROM](DRIVER_EEPROM.md), `0x28` for
   [RFID](DRIVER_RFID.md) and `0x44` for the [SHT4x-compatible sensor](DRIVER_TH.md).

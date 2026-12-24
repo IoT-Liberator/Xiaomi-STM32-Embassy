@@ -1,8 +1,11 @@
-//! Emulator application for the four nominal-RPM boards. No flash writer,
-//! boot flag, update entry point or direct auxiliary output is linked here.
+//! Emulator application for the four nominal-RPM boards. It writes no flash
+//! and has no way into a loader, except the 4 Pro's with `stock-loader`. No
+//! UV, plasma or ionizer output is linked here.
 #![no_std]
 #![no_main]
 
+#[cfg_attr(not(feature = "vb4"), path = "health_none.rs")]
+mod health;
 mod storage;
 
 use app_purifier::{Appliance, product};
@@ -45,6 +48,13 @@ unsafe fn DefaultHandler(_irq: i16) {
     stop()
 }
 
+/// Resets or stays stopped, see `purifier_ports::start`.
+#[cfg(feature = "vb4")]
+fn stop() -> ! {
+    purifier_ports::start::fault()
+}
+
+#[cfg(not(feature = "vb4"))]
 fn stop() -> ! {
     cortex_m::interrupt::disable();
     purifier_ports::emergency_stop();
@@ -136,6 +146,9 @@ async fn sample_keys(ports: &mut Ports, touch: &mut product_inputs::EliteTouch) 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
     let mut ports = purifier_ports::init();
+    #[cfg(feature = "vb4")]
+    purifier_ports::start::unmask();
+    health::step();
     let mut app = Appliance::new(
         MODEL,
         Identity {
@@ -167,13 +180,17 @@ async fn main(_spawner: Spawner) {
         None
     };
     let mut store = storage::Storage::new();
+    health::step();
     store.load(&mut ports, &mut app).await;
+    health::step();
     let mut gas_state = store.gas();
     let mut tx = [0; LINE_OUT];
     let mut next_climate = 0;
     let mut next_frame = 0;
+    let mut health = health::Health::new();
     loop {
         let now = ms();
+        health.pass(now, &app);
         // Drain a bounded chunk from each RX ring even on a permanently busy link.
         for _ in 0..128 {
             let Some(b) = ports.uart_read() else { break };
@@ -196,10 +213,13 @@ async fn main(_spawner: Spawner) {
             }
         }
         if !app.link.update_hold() {
-            if let Some(mask) = sample_keys(&mut ports, &mut touch).await
-                && let Some(effect) = keys.sample(now, mask, &mut app.ctl)
-            {
-                panel.feedback(now, effect, &mut app.link);
+            match sample_keys(&mut ports, &mut touch).await {
+                None => keys.unknown(now),
+                Some(mask) => {
+                    if let Some(effect) = keys.sample(now, mask, &mut app.ctl) {
+                        panel.feedback(now, effect, &mut app.link);
+                    }
+                }
             }
             if keys.take_plasma_toggle() {
                 app.link.product.plasma ^= true;
@@ -207,6 +227,20 @@ async fn main(_spawner: Spawner) {
         }
         let decision = app.step(now, ports.interlocks(), ports.pulses());
         ports.drive(decision.speed);
+        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        ports.aux(
+            decision.outputs.sensor,
+            decision.outputs.rail,
+            decision.outputs.light,
+        );
+        #[cfg(feature = "vb4")]
+        if let Some(tone) = decision.outputs.tone {
+            ports.tone(tone);
+        }
+        #[cfg(feature = "stock-loader")]
+        if app.link.handover_due(now) {
+            purifier_ports::loader::enter();
+        }
         let mut snap = decision.snapshot;
         if ports.deadline_missed() {
             snap.latched = true;
@@ -241,6 +275,10 @@ async fn main(_spawner: Spawner) {
                 status.temp = snap.temp.map(|v| status.temp_unit.from_tenths_c(v));
             }
             let _ = panel.tick(now, &status, &mut ports.oled).await;
+            #[cfg(feature = "vb4")]
+            if panel.take_chirp() {
+                ports.tone(purifier_profiles::tone::Tone::Key);
+            }
             next_frame = ms().saturating_add(50);
         }
         Timer::after_millis(5).await;

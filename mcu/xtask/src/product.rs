@@ -13,7 +13,15 @@ use std::{
 };
 
 fn build(t: Target, release: bool, opts: CargoOpts) -> Result<PathBuf> {
-    let dir = format!("target/sim-{}", t.id());
+    build_as(t, t.id(), release, opts)
+}
+
+fn build_as(t: Target, features: &str, release: bool, opts: CargoOpts) -> Result<PathBuf> {
+    let dir = if features == t.id() {
+        format!("target/sim-{features}")
+    } else {
+        format!("target/sim-{}-{features}", t.id())
+    };
     let mut args = vec![
         "build",
         "-p",
@@ -22,7 +30,7 @@ fn build(t: Target, release: bool, opts: CargoOpts) -> Result<PathBuf> {
         cargo::TARGET,
         "--no-default-features",
         "--features",
-        t.id(),
+        features,
         "--target-dir",
         &dir,
     ];
@@ -192,7 +200,10 @@ pub fn run(t: Target, command: Task, opts: CargoOpts) -> Result<()> {
             } else {
                 built
             };
-            sim::product(&elf, t.id(), &transfer, &args)?;
+            let loader = (t == Target::Vb4)
+                .then(|| build_as(t, "stock-loader", true, opts))
+                .transpose()?;
+            sim::product(&elf, t.id(), &transfer, loader.as_deref(), &args)?;
         }
         Task::Lint => cargo::run(
             &[

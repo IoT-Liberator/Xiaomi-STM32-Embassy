@@ -44,10 +44,20 @@ A peripheral added to either port must use the effective frequencies.
   from 0 to 1 with PM2.5 fixed at 20 changes the secondary index from 8 to 39 and Auto band from 0 to 4. The
   4 Pro chooses the higher band across 36 combinations. The 4 uses a
   provisional falling margin. Its transition timing still needs measurements.
-* The 4 and 4 Pro start at their lowest speed for 500 ms. Without a tag,
-  the highest Favorite request drops to 600 RPM. Index 6 means 1,450 RPM on
-  4 and 1,280 on 4 Pro. Both contacts stop the motor. The lower door alone
-  drives property `9:6` and event `9:3`. The top grille sends event `9:4`.
+* The 4 and 4 Pro start at their lowest speed for 500 ms. Without a readable
+  [filter tag](DRIVER_RFID.md#4-and-4-pro) no mode runs faster than 600 RPM.
+  Index 6 means 1,450 RPM on 4 and 1,280 on 4 Pro. An open contact switches
+  the unit off, and closing it does not switch it on. The lower door alone
+  drives property `9:6` and event `9:3`. The top grille sends event `9:4` and
+  also takes the second motor output low until the next power-on. Switching on
+  with an open contact answers `2 1 1`.
+* The particle sensor of the 4 and 4 Pro runs while the unit is on and its
+  display lit. With a dark display it wakes for 8 s after every 120 s, switched
+  off for 8 s after every 600 s. The last reading stands in between. Two wakes
+  in a row without a frame drop it and report fault 1. The original firmware of
+  the 4 Pro reports it at the third, that of the 4 never does.
+* The 4 and 4 Pro show the air quality in two lights. The 4 Pro has
+  [tones](DRIVER_BUZZER.md#4-pro).
   On Elite the physical role of the single PA5 contact remains provisional.
 * [Storage](../mcu/apps/app-purifier/src/storage.rs) reads the mapped
   prefix twice and writes changed fields with separate read-back. The 4
@@ -56,11 +66,11 @@ A peripheral added to either port must use the effective frequencies.
   unreadable write can leave later changes waiting. Smartmi stores gesture
   enable at `0x45` and checkpoints its 24-byte TVOC state at `0x2e0` on
   power-off in the simulator. Its child lock is volatile.
-* The CLRC663 path selects a tag for presence only. Filter life, filter
-  hours and the alternate Elite reader with FIFO `0x09` are unavailable
-  on the four emulator-only boards. The simulator tests cover the absent-reader case.
-  UV, plasma and ionization are logical settings only. Tones and indicators
-  stay idle. The UI uses shared artwork and local button policies.
+* Elite and Smartmi select a tag for presence only and have no filter life.
+  The alternate Elite reader with FIFO `0x09` is unavailable. The simulator
+  tests cover the absent-reader case. UV, plasma and ionization are logical
+  settings only. Tones and indicators stay idle on Elite and Smartmi, tones on
+  4 too. The UI uses shared artwork and local button policies.
 * Only 4 Pro has an independent deadline IRQ among the four emulator-only boards.
   Masked interrupts, power stages, real fan feedback, sensor calibration,
   filter hardware and physical clock stability remain unqualified.

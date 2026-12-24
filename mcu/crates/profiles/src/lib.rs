@@ -3,6 +3,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 pub mod motor;
+pub mod tone;
 
 use purifier_core::profile::SpeedProfile;
 

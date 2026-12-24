@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Elite**: a held key counts as held. The controller signals each change once,
+  and every key looked like a very short tap.
+- **4 and 4 Pro**, in simulation: the particle sensor is switched on, an open door
+  or lid switches the unit off for good, no mode runs above 600 RPM without a
+  readable filter tag, the [filter life](docs/FILTER_LIFE.md#4-and-4-pro) comes from
+  the tag, and the air-quality light works.
+- **4 Pro**, in simulation: [tones](docs/DRIVER_BUZZER.md#4-pro), a 3 s watchdog and
+  the [fault policy of the 3H](docs/FAULT_STOP.md#4-pro). An optional build
+  [hands over to the original loader](docs/UPDATE_ENTRY.md#4-pro). It was never
+  checked against one, and hardware installation remains unsupported.
+
 ## 0.9.1
 
 - The [0.9.1 release](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/releases/tag/v0.9.1) includes the signed 3H controller application and its public verification key. The 3H slot keeps the original bootloader layout.

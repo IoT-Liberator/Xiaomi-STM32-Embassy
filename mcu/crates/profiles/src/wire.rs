@@ -46,6 +46,8 @@ const FOUR: Bindings = &[
     ((2, 6), Aux(Extra::Ionizer)),
     #[cfg(feature = "product-io")]
     ((14, 1), Aux(Extra::Units)),
+    #[cfg(feature = "product-io")]
+    ((4, 4), Aux(Extra::FilterDays)),
 ];
 const PRO: Bindings = &[
     FOUR[0],
@@ -61,6 +63,8 @@ const PRO: Bindings = &[
     ((3, 8), Aux(Extra::Index)),
     #[cfg(feature = "product-io")]
     ((3, 9), Aux(Extra::Band)),
+    #[cfg(feature = "product-io")]
+    ((4, 4), Aux(Extra::FilterDays)),
 ];
 const ELITE: Bindings = &[
     ((14, 1), Favorite),
@@ -96,6 +100,7 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
         spent: (9, 5),
         stalled: Some((9, 1)),
         actions: [Some((2, 1)), Some((9, 1)), Some((9, 2))],
+        update_words: false,
     }
 }
 /// Xiaomi Elite.
@@ -110,7 +115,10 @@ pub static MB5: Product = Product {
 };
 /// Xiaomi 4 Pro. Both favorite indices address the same controller field.
 pub static VB4: Product = Product {
-    wire: modern("zhimi.airp.vb4", 4589, PRO, false),
+    wire: Profile {
+        update_words: true,
+        ..modern("zhimi.airp.vb4", 4589, PRO, false)
+    },
     speeds: &super::VB4,
 };
 /// Smartmi. This product exposes neither Manual nor a preset level.
@@ -156,6 +164,7 @@ pub static ZA1: Product = Product {
         locked: (8, 1),
         stalled: None,
         actions: [None; 3],
+        update_words: false,
     },
     speeds: &super::ZA1,
 };

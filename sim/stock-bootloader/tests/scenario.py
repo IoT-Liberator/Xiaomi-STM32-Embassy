@@ -8,7 +8,9 @@ from stockboot.flash import BASE
 from stockboot.host import Host
 from stockboot.machine import Machine
 
-SOURCE = (Path(__file__).resolve().parents[3] / 'mcu/boards/board-3h/src/boot_attempt.rs').read_text()
+MCU = Path(__file__).resolve().parents[3] / 'mcu'
+SOURCE = ''.join((MCU / f).read_text() for f in (
+    'boards/board-3h/src/boot_attempt.rs', 'crates/purifier-core/src/boot.rs'))
 
 
 def constant(name):

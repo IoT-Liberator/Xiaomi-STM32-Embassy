@@ -63,6 +63,8 @@ pub enum Extra {
     Uv,
     /// Simulated 4/4 Pro ionizer request.
     Ionizer,
+    /// Days until the filter is worn.
+    FilterDays,
 }
 
 /// Only the application owns device I/O. Auxiliary requests are simulation
@@ -89,6 +91,12 @@ pub struct ProductData {
     pub uv: bool,
     /// Simulated ionizer request.
     pub ionizer: bool,
+    /// Days left at the lowest wear.
+    pub filter_days: Option<u16>,
+    /// No readable filter tag on a board that needs one.
+    pub filter_missing: bool,
+    /// An open contact refuses to switch on.
+    pub power_refused: bool,
 }
 
 #[cfg(feature = "product-io")]
@@ -97,7 +105,9 @@ impl ProductData {
     pub fn write(&mut self, field: Extra, value: super::Scalar) -> i32 {
         use super::Scalar;
         match (field, value) {
-            (Extra::Index | Extra::Band | Extra::Gas, _) => return code::NOT_WRITABLE,
+            (Extra::Index | Extra::Band | Extra::Gas | Extra::FilterDays, _) => {
+                return code::NOT_WRITABLE;
+            }
             (Extra::Gestures, Scalar::Bool(b)) => self.gestures = b,
             (Extra::Units, Scalar::Int(n @ 1..=2)) => self.fahrenheit = n == 2,
             (Extra::Plasma, Scalar::Bool(b)) => self.plasma = b,
@@ -121,6 +131,7 @@ impl ProductData {
             Extra::Plasma => Some(Spell::Bool(self.plasma)),
             Extra::Uv => Some(Spell::Bool(self.uv)),
             Extra::Ionizer => Some(Spell::Bool(self.ionizer)),
+            Extra::FilterDays => self.filter_days.map(Spell::Num),
         }
     }
 }
@@ -168,6 +179,8 @@ pub struct Profile {
     pub stalled: Option<Address>,
     /// Toggle power, mode and fan level actions.
     pub actions: [Option<Address>; 3],
+    /// `down update_fw auto` and `down update_fw force` count as `down update_fw`.
+    pub update_words: bool,
 }
 impl Profile {
     /// Resolve aliases for both reads and writes.
@@ -258,4 +271,5 @@ pub static MB3: Profile = Profile {
     locked: (8, 1),
     stalled: None,
     actions: [Some((8, 1)), Some((8, 2)), None],
+    update_words: false,
 };

@@ -18,10 +18,15 @@ doctest = false
 name = "products"
 test = false
 
+# With `--board vb4`.
+[[test]]
+name = "pro"
+test = false
+
 [dependencies]
-# v0.2.0
-cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "b4ab255dd893e9b861e02f2adf5feb9cb06c0ee8" }
-cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "b4ab255dd893e9b861e02f2adf5feb9cb06c0ee8" }
+# After v0.2.0: tag reader timers and CRC, GD32 timer restart, Elite keys.
+cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "d7c9d3a9aa26440df9a9f6495d61a0546a51df27" }
+cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "d7c9d3a9aa26440df9a9f6495d61a0546a51df27" }
 
 [profile.release]
 opt-level = 3

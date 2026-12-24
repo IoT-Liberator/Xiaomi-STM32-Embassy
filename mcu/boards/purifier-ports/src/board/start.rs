@@ -1,0 +1,206 @@
+//! 4 Pro: what happens before the application, after a fault and when the
+//! main loop stops.
+//!
+//! A start is counted in RAM until the application marks it healthy. A fault
+//! before that mark stops the fan and resets; a later one stops the fan until
+//! a power cycle. The watchdog turns a hang into one of the two. After three
+//! failed starts in a row the fourth does not run the application: with the
+//! `stock-loader` feature it hands over to the loader, without it the
+//! controller stays stopped.
+use super::{buzzer, fan};
+use core::ptr;
+use cortex_m::peripheral::{NVIC, SCB, SYST};
+use embassy_stm32::pac::{self, IWDG, RCC, rcc::regs};
+use purifier_core::boot::{Action, AfterFault, after_fault, decode, encode, on_boot};
+
+/// The attempt record, in the last 16 bytes of RAM. They are not linked.
+const RECORD: *mut u32 = 0x2000_bff0 as *mut u32;
+
+/// 3 s: the 40 kHz clock divided by 32.
+const WATCHDOG_RELOAD: u16 = 3750;
+
+/// Iterations to wait for a clock, a few cycles each.
+const CLOCK_WAIT: usize = 100_000;
+
+pub(super) fn read_record() -> u32 {
+    // SAFETY: aligned RAM that no section and no stack uses.
+    unsafe { ptr::read_volatile(RECORD) }
+}
+
+pub(super) fn write_record(word: u32) {
+    // SAFETY: as above. One store: a reset leaves the old or the new word.
+    unsafe { ptr::write_volatile(RECORD, word) }
+}
+
+// Runs before RAM is initialised, on the stack `set-sp` has just selected.
+// Interrupts are masked first: what the loader leaves enabled is unknown.
+core::arch::global_asm!(
+    ".section .text.__pre_init,\"ax\",%progbits",
+    ".global __pre_init",
+    ".type __pre_init,%function",
+    ".thumb_func",
+    "__pre_init:",
+    "cpsid i",
+    "b {prepare}",
+    ".size __pre_init, . - __pre_init",
+    prepare = sym prepare,
+);
+
+/// Touches registers, its stack and the attempt record only.
+extern "C" fn prepare() {
+    // A hang from here on ends in a reset, and the start counts as failed. The
+    // application feeds it at fixed points until its main loop runs.
+    start_watchdog();
+    // SAFETY: once per reset, in thread mode, interrupts masked, before any
+    // driver exists.
+    let ready = unsafe { clean_up() };
+    let word = read_record();
+    // The flags stay until they are cleared, also over later resets.
+    let watchdog = RCC.csr().read().iwdgrstf();
+    RCC.csr().modify(|w| w.set_rmvf(true));
+    if watchdog && decode(word) == Some(0) {
+        // The main loop hung after the healthy mark.
+        halt()
+    }
+    let (action, next) = on_boot(word);
+    write_record(next);
+    if action == Action::ReturnToLoader {
+        #[cfg(feature = "stock-loader")]
+        super::loader::enter();
+        #[cfg(not(feature = "stock-loader"))]
+        halt()
+    }
+    if !ready {
+        // An unknown clock, and nothing is driven yet. The attempt stays counted.
+        SCB::sys_reset()
+    }
+}
+
+/// Every block of this part that a firmware of this board uses, in the
+/// peripheral reset registers.
+const APB1_BLOCKS: u32 = 0x187e_c83f;
+const APB2_BLOCKS: u32 = 0x0000_fffd;
+
+/// Put back to reset what the stage before may have left running: SysTick,
+/// interrupts, the clock, DMA channels and the peripherals. The watchdog
+/// cannot be stopped. False: the core is not on its internal oscillator.
+unsafe fn clean_up() -> bool {
+    // SAFETY: the caller has the core and the peripherals to itself.
+    let nvic = unsafe {
+        (*SYST::PTR).csr.write(0);
+        &*NVIC::PTR
+    };
+    // 60 lines. SAFETY: masked anyway.
+    nvic.icer
+        .iter()
+        .take(2)
+        .for_each(|r| unsafe { r.write(u32::MAX) });
+    // The clock first: a reset of the power block ends the mode that the
+    // fastest clocks need.
+    if !on_internal_clock() {
+        return false;
+    }
+    RCC.ahbenr().modify(|w| {
+        w.set_dma1en(true);
+        w.set_dma2en(true);
+    });
+    for (dma, channels) in [(pac::DMA1, 7), (pac::DMA2, 5)] {
+        for n in 0..channels {
+            dma.ch(n).cr().write(|_| {});
+        }
+    }
+    RCC.ahbenr().modify(|w| {
+        w.set_dma1en(false);
+        w.set_dma2en(false);
+    });
+    RCC.apb1rstr().write_value(regs::Apb1rstr(APB1_BLOCKS));
+    RCC.apb2rstr().write_value(regs::Apb2rstr(APB2_BLOCKS));
+    RCC.apb1rstr().write_value(regs::Apb1rstr(0));
+    RCC.apb2rstr().write_value(regs::Apb2rstr(0));
+    RCC.apb1enr().write_value(regs::Apb1enr(0));
+    RCC.apb2enr().write_value(regs::Apb2enr(0));
+    // SAFETY: as above; pending PendSV and SysTick go too.
+    unsafe {
+        nvic.icpr.iter().take(2).for_each(|r| r.write(u32::MAX));
+        (*SCB::PTR).icsr.write(1 << 27 | 1 << 25);
+    }
+    true
+}
+
+fn on_internal_clock() -> bool {
+    let wait = |done: fn() -> bool| (0..CLOCK_WAIT).any(|_| done());
+    RCC.cr().modify(|w| w.set_hsion(true));
+    if !wait(|| RCC.cr().read().hsirdy()) {
+        return false;
+    }
+    RCC.cfgr().modify(|w| w.set_sw(pac::rcc::vals::Sw::HSI));
+    if !wait(|| RCC.cfgr().read().sws() == pac::rcc::vals::Sw::HSI) {
+        return false;
+    }
+    RCC.cr().modify(|w| {
+        w.set_pllon(false);
+        w.set_csson(false);
+        w.set_hseon(false);
+    });
+    if !wait(|| !RCC.cr().read().pllrdy()) {
+        return false;
+    }
+    // The multiplier takes a write only while the PLL is off.
+    RCC.cfgr().write_value(regs::Cfgr(0));
+    true
+}
+
+/// The fan's timer is not clocked before the drivers exist.
+pub(super) fn stop_fan() {
+    if RCC.apb1enr().read().tim4en() {
+        fan::emergency_stop();
+    }
+    buzzer::silence();
+}
+
+/// Take interrupts from here on: every driver and handler is ready. They were
+/// masked before RAM was initialised.
+pub fn unmask() {
+    // SAFETY: called once by the application, outside any critical section.
+    unsafe { cortex_m::interrupt::enable() }
+}
+
+/// Stop the fan, then reset or stay stopped.
+pub fn fault() -> ! {
+    cortex_m::interrupt::disable();
+    stop_fan();
+    if after_fault(read_record()) == AfterFault::Reset {
+        SCB::sys_reset()
+    }
+    halt()
+}
+
+fn halt() -> ! {
+    cortex_m::interrupt::disable();
+    loop {
+        stop_fan();
+        // Once started it cannot be stopped, and its reset would end the halt.
+        feed_watchdog();
+        cortex_m::asm::delay(10_000);
+    }
+}
+
+/// The application runs. Faults from here on last until a power cycle.
+pub fn mark_healthy() {
+    write_record(encode(0));
+}
+
+/// Start the 3 s watchdog.
+fn start_watchdog() {
+    IWDG.kr().write(|w| w.set_key(pac::iwdg::vals::Key::ENABLE));
+    IWDG.pr()
+        .write(|w| w.set_pr(pac::iwdg::vals::Pr::DIVIDE_BY32));
+    IWDG.rlr().write(|w| w.set_rl(WATCHDOG_RELOAD));
+    IWDG.kr().write(|w| w.set_key(pac::iwdg::vals::Key::START));
+    feed_watchdog();
+}
+
+/// Restart the watchdog's 3 s.
+pub fn feed_watchdog() {
+    IWDG.kr().write(|w| w.set_key(pac::iwdg::vals::Key::RESET));
+}

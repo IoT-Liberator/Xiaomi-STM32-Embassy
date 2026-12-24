@@ -3,14 +3,14 @@
 The [five profiles](PURIFIER_PROFILES.md) share a CLRC663-compatible reader
 driver at I²C address `0x28` on the [EEPROM bus](DRIVER_EEPROM.md).
 The 3H application uses the filter tag for [wear accounting](FILTER_LIFE.md).
-The four simulator profiles use a read-only presence check.
+On 4 and 4 Pro it holds the filter's use. Elite and Smartmi only check that a tag is present.
 
 | Profile | Bus | Reader reset | Application behaviour |
 | --- | --- | --- | --- |
 | [3H](PINMAP_AC-M6-B01.md) | I2C1 PB6/PB7 | PB8 | Read tag identity, product fields and use. Write and verify page 8. |
 | [Elite](PINMAP_MEB1.md) | I2C1 PB8/PB9 | PC12 | Probe reader type, then select a tag only on the CLRC663 path. |
-| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | PB8 | Select a tag for the maximum Favorite rule. |
-| [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | PB2 | Same selection and Favorite rule as 4. |
+| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | PB8 | Read and write the filter's use. No speed above 600 RPM without it. |
+| [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | PB2 | Same as 4. |
 | [Smartmi](PINMAP_ZA1.md) | I2C1 PB6/PB7 | PB8 | Select a tag. Filter data remains unavailable. |
 
 ## Reader protocol
@@ -78,10 +78,25 @@ No driver for this alternate layout is active.
 The application gives startup and selection separate 35 ms and 45 ms
 timeouts. After selection it disables the RF field and schedules another
 scan five seconds later. Identifying a reader alone never counts as finding
-a tag. Only 4 and 4 Pro use the result in [motor demand](../mcu/apps/app-purifier/src/lib.rs).
-After the initial 500 ms, maximum Favorite without a selected tag requests
-600 RPM. These four profiles neither read protected tag contents nor write
-filter pages.
+a tag. Elite and Smartmi do nothing more with the result.
+
+### 4 and 4 Pro
+
+The tag counts when it takes the password and page 8 can be read. Without
+such a tag no mode runs faster than 600 RPM. The [tag rules](../mcu/apps/app-purifier/src/four.rs)
+are the same on both boards:
+
+- It is read at the start and after a door or the lid closes. Ten failed
+  scans, 100 ms apart, make the filter count as missing: fault 4 on `2:2`
+  and no filter life. The search goes on every five seconds.
+- Page 8 holds the use in weighted seconds, as on 3H. What the tag says
+  counts after a start or an open door. From then on the application counts.
+- It writes page 8, and nothing else, after every 300 seconds switched on. The
+  page is read first at each write and compared, so a write that went wrong
+  is corrected by the next one.
+
+A real filter of these two models has not been read or written with this
+firmware. Keep a copy of pages 4 to 8 before the first write on hardware.
 
 ## Verification
 

@@ -115,7 +115,7 @@ restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 
 On **Elite, 4, 4 Pro and Smartmi**, the simulator application stays in the
 quiet hold until restart. It has no boot-flag writer, reset handover or
-transfer handler. The independent [host update screen](UI_OLED.md#update-progress)
+transfer handler, except for the 4 Pro's [optional one](UPDATE_ENTRY.md#4-pro). The independent [host update screen](UI_OLED.md#update-progress)
 does not initiate an MCU update.
 
 ## Tests

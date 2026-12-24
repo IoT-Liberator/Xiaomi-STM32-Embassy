@@ -38,8 +38,9 @@ pub(crate) enum Parsed {
         siid: u16,
         aiid: u16,
     },
-    /// `down update_fw`: the stock request to enter the bootloader's update window.
-    DownUpdateFw,
+    /// `down update_fw`: the stock request to enter the bootloader's update window. True: with
+    /// one of the words `auto` and `force`, which some products take.
+    DownUpdateFw(bool),
     /// `down MIIO_model_req`: the ESP32 asks for the model line again.
     DownModelReq,
     /// `down MIIO_mcu_version_req`: the ESP32 asks for the version line again.
@@ -85,10 +86,10 @@ pub(crate) fn parse(line: &[u8]) -> Parsed {
         };
     }
     if kind == b"update_fw" {
-        return if count == 2 {
-            Parsed::DownUpdateFw
-        } else {
-            Parsed::Other
+        return match (count, piece(line, &spans, count, 2)) {
+            (2, _) => Parsed::DownUpdateFw(false),
+            (3, Some(b"auto" | b"force")) => Parsed::DownUpdateFw(true),
+            _ => Parsed::Other,
         };
     }
     if kind == b"MIIO_net_change" {

@@ -111,12 +111,24 @@ fn command(images: &[(&str, PathBuf)]) -> Result<Command> {
 }
 
 /// The scenarios of the Elite, 4, 4 Pro or Smartmi, from the ELF and from the verified transfer.
-pub fn product(elf: &Path, id: &str, transfer: &[u8], args: &[String]) -> Result<()> {
+/// `loader`: the image of the board's scenarios of the original loader's side.
+pub fn product(
+    elf: &Path,
+    id: &str,
+    transfer: &[u8],
+    loader: Option<&Path>,
+    args: &[String],
+) -> Result<()> {
     let path = crate::cargo::root()?.join(format!("target/sim-{id}/verified-transfer.bin"));
     fs::write(&path, transfer)?;
     let elf = fs::canonicalize(elf)?;
-    let out = command(&[])?
-        .args(["--test", "products"])
+    let mut run = command(&[])?;
+    run.args(["--test", "products"]);
+    if let Some(path) = loader {
+        run.args(["--test", "pro"])
+            .env("SIM_PRODUCT_LOADER_ELF", fs::canonicalize(path)?);
+    }
+    let out = run
         .args(args)
         .args(["--", id])
         .env("SIM_PRODUCT", id)
@@ -137,6 +149,10 @@ pub fn product(elf: &Path, id: &str, transfer: &[u8], args: &[String]) -> Result
     ensure!(
         text.contains(&format!("test {id}::board_boots_and_exchanges_miio ... ok")),
         "no {id} scenario ran"
+    );
+    ensure!(
+        loader.is_none() || text.contains(&format!("test {id}_marks_a_good_start ... ok")),
+        "no {id} start scenario ran"
     );
     Ok(())
 }

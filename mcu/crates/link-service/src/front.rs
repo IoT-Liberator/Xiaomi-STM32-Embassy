@@ -607,7 +607,20 @@ const fn miio_brightness(level: u8) -> u8 {
     purifier_core::BRIGHTNESS_MAX.saturating_sub(level)
 }
 
+/// Result of switching on with an open contact. Positive, unlike every error.
+#[cfg(feature = "product-io")]
+const OPEN: i32 = 1;
+
 impl Front {
+    /// Fault number of a missing filter, the last in rank.
+    const fn missing_filter(&self) -> u8 {
+        #[cfg(feature = "product-io")]
+        if self.product.filter_missing {
+            return 4;
+        }
+        0
+    }
+
     fn view_of(&self, settings: Settings, snap: Snapshot) -> View {
         let particles = snap.particles;
         let mut ext_caps = caps::PAIRING_CODE | caps::WINDOW_INDICATOR | caps::IDENTIFY;
@@ -684,7 +697,7 @@ impl Front {
                 } else if snap.th_fault {
                     2
                 } else {
-                    0
+                    self.missing_filter()
                 }
             } else {
                 stock_fault(&snap)
@@ -713,6 +726,13 @@ impl Front {
         }
         let profile = self.miio.profile();
         if let Properties::Mapped(..) = profile.properties {
+            #[cfg(feature = "product-io")]
+            if self.product.power_refused
+                && profile.field((siid, prop.piid)) == Some(Field::Power)
+                && prop.value == Scalar::Bool(true)
+            {
+                return OPEN;
+            }
             #[cfg(feature = "product-io")]
             if let Some(Field::Product(extra)) = profile.field((siid, prop.piid)) {
                 return self.product.write(extra, prop.value);
