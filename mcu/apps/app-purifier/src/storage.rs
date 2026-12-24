@@ -41,6 +41,7 @@ pub(super) struct Storage {
     target: [u8; LEN],
     snapshot: Option<Stored>,
     fahrenheit: bool,
+    country: Option<i32>,
     pending: Option<(core::ops::Range<usize>, u64)>,
     gas: Option<[u8; 24]>,
     reader: Probe,
@@ -53,6 +54,7 @@ impl Storage {
             target: [0; LEN],
             snapshot: None,
             fahrenheit: false,
+            country: None,
             pending: None,
             gas: None,
             reader: Probe {
@@ -92,6 +94,12 @@ impl Storage {
                 extra.fahrenheit = unit == 2;
             }
             self.fahrenheit = extra.fahrenheit;
+            if FOUR {
+                extra.country = LAYOUT
+                    .read(&self.confirmed, COUNTRY_SLOT)
+                    .map(u32::cast_signed);
+                self.country = extra.country;
+            }
         }
         app.restore(self.snapshot.map(|s| s.settings));
         if FOUR && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm) {
@@ -134,6 +142,14 @@ impl Storage {
         if matches!(MODEL, Model::Mb5 | Model::Vb4) && unit != self.fahrenheit {
             let _ = LAYOUT.write(&mut self.target, 40, if unit { 2 } else { 1 });
             self.fahrenheit = unit;
+        }
+        let country = app.link.product.country;
+        if FOUR
+            && country != self.country
+            && let Some(code) = country
+        {
+            let _ = LAYOUT.write(&mut self.target, COUNTRY_SLOT, code.cast_unsigned());
+            self.country = country;
         }
     }
 
@@ -212,6 +228,8 @@ impl Storage {
 
 /// These need the filter's tag, not just its presence.
 const FOUR: bool = matches!(MODEL, Model::Mb5 | Model::Vb4);
+/// EEPROM slot of the country on 4 and 4 Pro.
+const COUNTRY_SLOT: usize = 23;
 /// NTAG page with the filter's use in weighted seconds.
 const USE_PAGE: u8 = 8;
 /// First of the four pages that describe the filter.

@@ -15,6 +15,7 @@ use cortexsim_core::mcu::Stop;
 use cortexsim_core::f4::I2cDevice;
 use cortexsim_core::system::System;
 use cortexsim_purifier::devices::ssd1327::read_png_gray8;
+use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::devices::{Clrc663, Password};
 use cortexsim_purifier::miio::tokens;
 use cortexsim_purifier::product::{Display, Product, ProductBoard, ProductOptions};
@@ -683,13 +684,21 @@ fn four_describes_its_filter(id: &str) {
     for quiet in [" 12 2 ", " 12 4 ", " 12 5 "] {
         assert!(!sent.contains(quiet), "{quiet} in {sent}");
     }
-    // Another filter, then none.
-    s.b.set_guard(true);
-    s.run(500);
-    s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().pages[5] = *b"0050";
-    s.b.set_guard(false);
-    s.run(3000);
-    s.property(12, 3, if id == "vb4" { "\"50\"" } else { "\"30:30:35:30\"" });
+    // Other filters, then none. Each byte is a decimal place, 0 if no digit.
+    for (page, number, bytes) in [
+        (*b"0050", "50", "30:30:35:30"),
+        (*b"\0\x0073", "73", "0:0:37:33"),
+        (*b"73\0\0", "7300", "37:33:0:0"),
+        ([1, 2, 3, 4], "0", "1:2:3:4"),
+    ] {
+        s.b.set_guard(true);
+        s.run(500);
+        s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().pages[5] = page;
+        s.b.set_guard(false);
+        s.run(3000);
+        let value = if id == "vb4" { number } else { bytes };
+        s.property(12, 3, &format!("\"{value}\""));
+    }
     s.b.set_guard(true);
     s.run(500);
     s.b.rfid.as_ref().unwrap().borrow_mut().tag = None;
@@ -724,6 +733,58 @@ fn four_keeps_an_unknown_favorite_word(id: &str) {
         let saved = u32::from_le_bytes(std::array::from_fn(|i| s.saved(0x74 + i)));
         assert_eq!(saved, if id == "vb4" { 900 } else { 1050 });
     }
+}
+
+/// What the original also answers but never reports, save for the host's writes.
+fn four_answers_the_rest_of_the_specification(id: &str) {
+    let Some(mut s) = four(id, |o| o.after_reset = AfterReset::Boot) else { return };
+    let page = |s: &Sim, v: [u8; 4]| s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().pages[5] = v;
+    page(&s, *b"0011");
+    s.b.pms.borrow_mut().pm25 = 12;
+    s.establish();
+    s.run(2000);
+    s.property(9, 8, "0");
+    s.property(9, 10, "-1");
+    s.property(11, 3, "0");
+    // The PM2.5 band alone: the coarse index does not count.
+    s.set(2, 1, "true");
+    s.b.pms.borrow_mut().words[0] = 100;
+    for (pm, band) in [(20, "0"), (30, "1"), (50, "2"), (90, "3"), (130, "4"), (200, "5")] {
+        s.b.pms.borrow_mut().pm25 = pm;
+        s.run(2500);
+        s.property(11, 3, band);
+    }
+    // Counts down in seconds.
+    assert!(s.ask("down set_properties 11 4 -1").ends_with("11 4 -4005"));
+    s.set(11, 4, "60");
+    s.run(10_000);
+    let left: i32 = s.get(11, 4).parse().unwrap();
+    assert!((48..=51).contains(&left), "{left}");
+    let areas = s.get(9, 12);
+    if id == "vb4" {
+        assert!(areas.starts_with("\"10~17,") && areas.ends_with(",35~60\""), "{areas}");
+        s.b.set_guard(true);
+        s.run(500);
+        page(&s, *b"0050");
+        s.b.set_guard(false);
+        s.run(2000);
+        let areas = s.get(9, 12);
+        assert!(areas.starts_with("\"7~13,") && areas.ends_with(",28~48\""), "{areas}");
+    } else {
+        assert_eq!(areas, "-4001");
+    }
+    for read_only in ["9 8", "11 3"] {
+        assert!(s.ask(&format!("down set_properties {read_only} 1")).ends_with("-4003"));
+    }
+    // The country is saved, and read again at the next start.
+    s.set(9, 10, "44");
+    s.run(1500);
+    s.property(9, 10, "44");
+    let image: Vec<u8> = (0..0x800).map(|i| s.saved(i)).collect();
+    assert_eq!(image[0x98..0x9C], [44, 0, 0, 0]);
+    let mut s = four(id, |o| o.eeprom = Some(image)).unwrap();
+    s.establish();
+    s.property(9, 10, "44");
 }
 
 /// 9:2 is the speed of Favorite, 9:5 its level or 12, 2:5 the band of the
@@ -895,6 +956,10 @@ fn mb5_keeps_an_unknown_favorite_word() {
     four_keeps_an_unknown_favorite_word("mb5");
 }
 #[test]
+fn mb5_answers_the_rest_of_the_specification() {
+    four_answers_the_rest_of_the_specification("mb5");
+}
+#[test]
 fn mb5_runs_at_a_favorite_speed() {
     four_runs_at_a_favorite_speed("mb5");
 }
@@ -909,6 +974,10 @@ fn vb4_describes_its_filter() {
 #[test]
 fn vb4_keeps_an_unknown_favorite_word() {
     four_keeps_an_unknown_favorite_word("vb4");
+}
+#[test]
+fn vb4_answers_the_rest_of_the_specification() {
+    four_answers_the_rest_of_the_specification("vb4");
 }
 #[test]
 fn vb4_runs_at_a_favorite_speed() {

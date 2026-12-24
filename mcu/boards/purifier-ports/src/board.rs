@@ -209,6 +209,32 @@ impl Ports {
     }
 }
 
+/// Why the controller started, in the numbers of the original firmware: 0 power
+/// or the reset pin, 1 software, 3 a watchdog. Call it once per start.
+#[cfg(any(feature = "mb5", feature = "vb4"))]
+#[must_use]
+pub fn take_reset_cause() -> u8 {
+    const POWER: u32 = 1 << 27;
+    const SOFTWARE: u32 = 1 << 28;
+    const WATCHDOG: u32 = 3 << 29;
+    #[cfg(feature = "vb4")]
+    let flags = start::reset_flags();
+    #[cfg(feature = "mb5")]
+    let flags = {
+        let csr = hal::pac::RCC.csr();
+        let flags = csr.read().0;
+        csr.modify(|w| w.set_rmvf(true));
+        flags
+    };
+    if flags & WATCHDOG != 0 {
+        3
+    } else if flags & POWER == 0 && flags & SOFTWARE != 0 {
+        1
+    } else {
+        0
+    }
+}
+
 /// Claim pins, set clocks and start with the fan command disabled.
 /// Call once, before scheduling any timer or using a bus.
 // Retain the initialization boundary in optimized simulator builds.

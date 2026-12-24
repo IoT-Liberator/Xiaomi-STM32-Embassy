@@ -89,6 +89,7 @@ pub struct Appliance {
     contacts: u8,
     before: Option<Settings>,
     held_for_update: bool,
+    next_second: u64,
 }
 
 impl Appliance {
@@ -138,6 +139,7 @@ impl Appliance {
             contacts: 0,
             before: None,
             held_for_update: false,
+            next_second: 0,
         }
     }
 
@@ -337,6 +339,16 @@ impl Appliance {
         let p = product(self.model).speeds;
         self.link.product.coarse = effect.air.coarse;
         self.link.product.band = p.band(effect.air).and_then(|b| u8::try_from(b).ok());
+        let fine = purifier_core::profile::AirSample {
+            coarse: None,
+            ..effect.air
+        };
+        self.link.product.pm_band = p.band(fine).and_then(|b| u8::try_from(b).ok());
+        if now_ms >= self.next_second {
+            self.next_second = now_ms.saturating_add(1000);
+            let hold = &mut self.link.product.air_hold;
+            *hold = hold.saturating_sub(1).max(0);
+        }
         let settings = self.ctl.settings();
         if settings.power && !self.powered {
             self.safety.clear_latch();

@@ -170,6 +170,10 @@ async fn main(_spawner: Spawner) {
         },
         ms(),
     );
+    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    {
+        app.link.product.reset_cause = purifier_ports::take_reset_cause();
+    }
     let mut keys = Controls::new(product(MODEL));
     let mut touch = product_inputs::EliteTouch::new();
     let mut gestures = product_inputs::Gestures::new();

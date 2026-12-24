@@ -177,14 +177,13 @@ impl Codec for Layout {
                     5 => ("power", 4, true),
                     7 => ("child_lock", 4, true),
                     15 => ("favorite_rpm", 4, true),
+                    23 => ("country", 4, true),
                     27 => ("filter_use", 4, true),
                     34 => ("brightness", 4, true),
                     35 => ("anion", 4, true),
                     37 => ("serial", 20, false),
                     40 => ("temperature_unit", 4, true),
-                    4 | 6 | 9..=14 | 23 | 28..=30 | 32 | 33 | 36 | 38 | 39 | 41 => {
-                        ("setting", 4, false)
-                    }
+                    4 | 6 | 9..=14 | 28..=30 | 32 | 33 | 36 | 38 | 39 | 41 => ("setting", 4, false),
                     _ => return None,
                 };
                 (name, address, width, writable)

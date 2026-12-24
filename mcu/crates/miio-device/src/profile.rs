@@ -79,6 +79,16 @@ pub enum Extra {
     TagPage(u8),
     /// Tag page 5 read as a decimal number.
     TagProduct,
+    /// Why the controller started: 0 power, 1 software, 3 watchdog.
+    ResetCause,
+    /// Dialling code of the country, -1 until the host has written one.
+    Country,
+    /// Band of PM2.5 alone, 0 to 5.
+    PmBand,
+    /// Seconds left of what the host wrote.
+    AirHold,
+    /// Room areas in square metres for each favorite level.
+    Areas,
 }
 
 /// What the filter's tag says about itself.
@@ -131,22 +141,38 @@ pub struct ProductData {
     pub favorite_rpm: Option<(u16, bool)>,
     /// Band 1 to 3 of the last requested speed.
     pub speed_band: Option<u8>,
+    /// Why the controller started.
+    pub reset_cause: u8,
+    /// Country the host has written.
+    pub country: Option<i32>,
+    /// Band of PM2.5 without the coarse index.
+    pub pm_band: Option<u8>,
+    /// Seconds left of what the host wrote.
+    pub air_hold: i32,
     /// No readable filter tag on a board that needs one.
     pub filter_missing: bool,
     /// An open contact refuses to switch on.
     pub power_refused: bool,
 }
 
+/// 4 Pro: areas of the filters, and of the one with product number 50.
+#[cfg(feature = "product-io")]
+const AREAS: &str = "10~17,13~22,18~31,20~34,23~39,26~44,28~47,29~50,31~53,32~55,33~57,35~60";
+#[cfg(feature = "product-io")]
+const AREAS_50: &str = "7~13,9~16,14~25,15~26,17~30,20~34,21~36,22~38,24~41,25~43,26~45,28~48";
+
 /// Favorite level of a speed that is not in the list of twelve.
 #[cfg(feature = "product-io")]
 const NO_LEVEL: u16 = 12;
 
-/// Value of the leading ASCII digits, 0 without any.
+/// Four decimal places. A byte that is no ASCII digit counts as 0.
 #[cfg(feature = "product-io")]
 fn decimal(page: [u8; 4]) -> u16 {
     page.iter()
-        .map_while(|byte| char::from(*byte).to_digit(10))
-        .filter_map(|digit| u16::try_from(digit).ok())
+        .map(|byte| match byte {
+            b'0'..=b'9' => u16::from(byte & 0x0f),
+            _ => 0,
+        })
         .fold(0, |sum, digit| sum.saturating_mul(10).saturating_add(digit))
 }
 
@@ -160,7 +186,17 @@ impl ProductData {
                 return code::NOT_WRITABLE;
             }
             // The original has no handler for these.
-            (Extra::TagUid | Extra::TagPage(_) | Extra::TagProduct, _) => return code::UNKNOWN,
+            (
+                Extra::TagUid
+                | Extra::TagPage(_)
+                | Extra::TagProduct
+                | Extra::ResetCause
+                | Extra::PmBand
+                | Extra::Areas,
+                _,
+            ) => return code::UNKNOWN,
+            (Extra::Country, Scalar::Int(n)) => self.country = Some(n),
+            (Extra::AirHold, Scalar::Int(n @ 0..)) => self.air_hold = n,
             (Extra::Gestures, Scalar::Bool(b)) => self.gestures = b,
             (Extra::Units, Scalar::Int(n @ 1..=2)) => self.fahrenheit = n == 2,
             (Extra::Plasma, Scalar::Bool(b)) => self.plasma = b,
@@ -195,6 +231,16 @@ impl ProductData {
             Extra::TagUid => self.tag.map(|tag| Spell::Uid(tag.uid)),
             Extra::TagPage(index) => self.tag?.page(index).map(Spell::Page),
             Extra::TagProduct => self.tag?.page(1).map(|page| Spell::Quoted(decimal(page))),
+            Extra::ResetCause => Some(Spell::Num(self.reset_cause.into())),
+            Extra::Country => Some(Spell::Int(self.country.unwrap_or(-1))),
+            Extra::PmBand => self.pm_band.map(|band| Spell::Num(band.into())),
+            Extra::AirHold => Some(Spell::Int(self.air_hold)),
+            Extra::Areas => Some(Spell::Word(
+                match self.tag.and_then(|tag| tag.page(1)).map(decimal) {
+                    Some(50) => AREAS_50,
+                    _ => AREAS,
+                },
+            )),
         }
     }
 
