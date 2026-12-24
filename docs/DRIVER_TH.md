@@ -78,8 +78,8 @@ words for the Smartmi estimator.
   [SHT4x tests](../mcu/crates/drivers/sht4x/tests/frames.rs) cover conversions,
   CRC validation and transfer sequencing.
 - [3H climate scenarios](../sim/cortexsim/tests/climate.rs) exercise signed
-  temperatures, CRC rejection, expiry and restart. Silent responses in the
-  model use invalid bytes. Bus failures are exercised with scripted host I/O.
+  temperatures, CRC rejection, expiry and restart. A silent sensor does not
+  acknowledge, so they also exercise bus errors.
 - [Product scenarios](../sim/cortexsim/tests/products.rs) exercise both
   protocols and Smartmi compensation. [Gas vectors](../mcu/crates/product-inputs/tests/gas.rs)
   cover the estimator and its retained state.

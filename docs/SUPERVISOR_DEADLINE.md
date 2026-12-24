@@ -58,7 +58,7 @@ TIM5 adds a few timer-clock cycles that are not measured here.
 (`board_3h::critical`). `main` keeps interrupts masked until every driver exists, then puts all 97
 interrupt lines at priority 2 (the HAL leaves the lines it enables at priority 0), gives the tick
 forwarder, the motor executor and the UARTs their levels, and raises TIM4 alone to priority 0.
-A critical section therefore excludes every handler that may use one, as before, but not the
+A critical section therefore excludes every handler that may use one, but not the
 deadline handler.
 
 The rule that makes this sound: code at priority 0 must not touch anything a critical section
@@ -122,8 +122,7 @@ lost NVIC delivery. Named tests reject `mutant-deadline-ungated`,
   frozen high level is not safe.
 - ITR2 = TIM4 comes from the reference manual and is unverified on the board.
 - See [debug halts](FAULT_STOP.md#debug-halts-on-3h) for the TIM2/TIM4 freeze and debugger-specific recovery path.
-- A stray write stopping TIM4 closes the gate at once; this is not simulated because
-  monitor writes bypass the model hooks.
+- A stray write stopping TIM4 closes the gate at once; no scenario covers this.
 - If both TIM4 interrupts are lost, the firmware continues with the fan gated off and
   does not report it yet.
 - The 20 ms deadline is a design constant, not a measurement.

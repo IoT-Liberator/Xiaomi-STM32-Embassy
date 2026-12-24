@@ -46,8 +46,8 @@ jobs:
       - name: Fault vectors
         run: cargo xtask faults
       # The packer and the start-up table are checked against the bootloader harness on every MCU
-      # change. Tests that need the stock image (the owner's local bundle) skip here; they are a
-      # required local gate before merging start-up, memory-map or packer changes (CI.md).
+      # change. Tests that need the stock image (the owner's local bundle) skip here; run
+      # them locally before merging start-up, memory-map or packer changes (docs/LOCAL_VALIDATION.md).
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'

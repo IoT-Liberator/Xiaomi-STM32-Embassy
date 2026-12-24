@@ -34,7 +34,7 @@ pub fn image(var: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Renode's "Prepare Machine": no host on the MIIO link.
+/// A board with no host on the MIIO link.
 pub fn prepare(var: &str) -> Option<Sim> {
     prepare_with(var, |o| o.host_step_ms = 0)
 }
@@ -48,7 +48,7 @@ pub fn prepare_with(var: &str, f: impl FnOnce(&mut Options)) -> Option<Sim> {
     let elf = image(var)?;
     let mut o = Options::default();
     // SIM_FAN=bench: the 3H bench profile (FG = clock, inertia) instead
-    // of the Renode placeholders.
+    // of the placeholders.
     if std::env::var("SIM_FAN").as_deref() == Ok("bench") {
         o.fan = cortexsim_purifier::devices::fan::FanParams::bench_3h();
     }
@@ -246,7 +246,7 @@ impl Sim {
         assert_eq!(v, "1", "miio host: probe answered {v:?}");
     }
     /// Whether the 91:3 fault mask ever had `bit` (reports or reads), with
-    /// a fresh read as Renode's keyword does.
+    /// a fresh read.
     pub fn fault_seen(&mut self, bit: u32) -> bool {
         let _ = self.host_get(91, 3);
         self.b.host.values_since(91, 3, 0).iter().any(|m| m.parse::<u32>().is_ok_and(|v| v & bit != 0))
@@ -342,7 +342,7 @@ impl Sim {
         self.b.mcu.cpu.sleeping = false;
     }
 
-    /// Renode "nvic OnGPIO line level": an interrupt request line held
+    /// An interrupt request line held
     /// asserted or released from outside.
     pub fn irq_line(&self, line: u16, level: bool) {
         let sys = &self.b.mcu.sys;
@@ -430,9 +430,9 @@ pub fn is_version(v: &str) -> bool {
         && build.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The first fan start may take up to 3000 ms where a robot allows 1000:
+/// The first fan start may take up to 3000 ms:
 /// the firmware reads the 8 KiB EEPROM twice before it runs the motor, at
-/// 100 kHz here (about 1.9 s, as on the board) and at once in Renode
-/// (CortexSim's RENODE_COMPARISON.md, safety.rs). Only waits for the first start use
-/// it; the robot's own limit is kept when it is larger.
+/// 100 kHz (about 1.9 s)
+/// (CortexSim's docs/SCENARIO_TIMING.md, safety.rs). Only waits for the first start use
+/// it; a scenario's own limit is kept when it is larger.
 pub const FIRST_START_MS: u64 = 3000;

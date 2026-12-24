@@ -1,6 +1,6 @@
-//! display.robot: the SSD1327 panel on SPI2. Frames are
+//! The SSD1327 panel on SPI2. Frames are
 //! compared with the goldens of sim/golden/ui pixel
-//! for pixel, as OledFrame.py does, and written as PNG for review.
+//! for pixel and written as PNG for review.
 
 mod common;
 use common::*;

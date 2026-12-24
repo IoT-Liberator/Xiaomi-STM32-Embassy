@@ -70,18 +70,17 @@ remains unverified; see [SUPERVISOR_DEADLINE.md](SUPERVISOR_DEADLINE.md).
 
 ## Debug halts on 3H
 
-A probe halts the core briefly when it attaches, reads or writes memory, or detaches. On the bench
-(2026-12-04) the supervisor deadline on TIM4 kept counting through such a halt, and the next run of
-the core took the missed-deadline stop, which after the healthy mark halts the firmware. Hardware
-builds therefore set `DBGMCU_APB1_FZ` for TIM2 and TIM4 first thing in `main`
+A probe halts the core briefly when it attaches, reads or writes memory, or detaches. The supervisor
+deadline on TIM4 would keep counting through such a halt, and the next run of the core would take the
+missed-deadline stop, which after the healthy mark halts the firmware. Hardware builds therefore set `DBGMCU_APB1_FZ` for TIM2 and TIM4 first thing in `main`
 (`board_3h::debug_halt`): both stop while the core is halted, so a debug halt is invisible to the
 supervisor and to Embassy time. The fan clock (TIM5) and the buzzer (TIM8) keep running. Without a
 debugger the bits have no effect. A probe that halts the core before `main` has run (for example,
 right after a power-on) can still trip the deadline once.
 
-The freeze alone did not hold: on the bench (2026-12-11, probe-rs 0.32 through an ST-Link V2) an
-attach to the running firmware left `DBGMCU_APB1_FZ` at 0, the halt tripped the deadline, and the
-firmware sat in its fault stop (fan off, panel frozen, UART silent) until a reset. So a missed
+The freeze alone does not hold: attaching to the running firmware with probe-rs 0.32 through an
+ST-Link V2 clears `DBGMCU_APB1_FZ`, as observed on the bench. The halt would then trip the deadline and
+leave the firmware in its fault stop (fan off, panel frozen, UART silent) until a reset. So a missed
 deadline is also checked against `DHCSR.C_DEBUGEN` (`debug_halt::debugger_attached`): while a probe
 has enabled halting debug, the miss counts as a debug halt, the freeze is set again and the deadline
 restarts (`sup_tick::recover_debug_halt`); the fan clock, gated by the deadline counter, runs again
