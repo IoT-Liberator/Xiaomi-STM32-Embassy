@@ -190,14 +190,18 @@ fn four_switches_off_at_an_open_door_and_stays_off() {
 }
 
 #[test]
-fn only_the_4_pro_takes_an_update_request_with_a_word() {
+fn an_update_request_may_have_a_word_and_the_elite_takes_none() {
     for (m, line, taken) in [
         (Vb4, b"down update_fw auto\r".as_slice(), true),
         (Vb4, b"down update_fw force\r", true),
         (Vb4, b"down update_fw\r", true),
         (Vb4, b"down update_fw now\r", false),
         (Vb4, b"down update_fw auto force\r", false),
-        (Mb5, b"down update_fw auto\r", false),
+        (Mb5, b"down update_fw auto\r", true),
+        (Za1, b"down update_fw force\r", true),
+        (Za1, b"down update_fw now\r", false),
+        (Meb1, b"down update_fw\r", false),
+        (Meb1, b"down update_fw auto\r", false),
     ] {
         let mut a = unit(m, Mode::Auto, 0, 1);
         let mut out = [0; LINE_OUT];

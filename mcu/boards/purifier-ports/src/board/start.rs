@@ -4,8 +4,8 @@
 //! A start is counted in the backup registers until the application marks it
 //! healthy. A fault before that mark stops the fan and resets, and the watchdog
 //! turns a hang into the same. After three failed starts in a row the fourth does
-//! not run the application: the 4 Pro hands over to its loader, the others stay
-//! stopped until a power cycle.
+//! not run the application: it hands over to the loader. The Elite, whose loader is not
+//! known, stays stopped until a power cycle.
 //!
 //! A fault or a hang behind the mark starts the application again as well. The
 //! third one stays stopped until a power cycle. Ten good minutes clear the count.
@@ -163,9 +163,9 @@ extern "C" fn prepare() {
     let (action, next) = on_boot(word);
     write_record(next);
     if action == Action::ReturnToLoader {
-        #[cfg(feature = "vb4")]
+        #[cfg(not(feature = "meb1"))]
         super::loader::enter();
-        #[cfg(not(feature = "vb4"))]
+        #[cfg(feature = "meb1")]
         halt()
     }
     if !ready {

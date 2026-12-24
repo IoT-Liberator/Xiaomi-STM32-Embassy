@@ -318,11 +318,12 @@ fn boots_with_saved_power_and_holds_on_update(id: &str) {
     s.motor(true);
     s.b.host.poll_update = true;
     s.run(1600);
-    s.motor(false);
+    // The Elite's way into an update is not here: it ignores the offer and runs on. The
+    // others go to their loader, which is not here.
+    s.motor(id == "meb1");
     assert_eq!(s.flash(0x0800_8000), before);
     assert_eq!(s.b.host.lines_since("model", 0).len(), 1);
-    // The 4 Pro goes to its loader, which is not here.
-    let resets: &[&str] = if id == "vb4" { &["SYSRESETREQ"] } else { &[] };
+    let resets: &[&str] = if id == "meb1" { &[] } else { &["SYSRESETREQ"] };
     assert_eq!(s.b.reset_log.iter().map(|r| r.1).collect::<Vec<_>>(), resets);
 }
 

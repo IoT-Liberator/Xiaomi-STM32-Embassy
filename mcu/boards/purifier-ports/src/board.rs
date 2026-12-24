@@ -9,7 +9,7 @@ mod interrupts;
 mod io;
 #[cfg(any(feature = "mb5", feature = "vb4"))]
 mod light;
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 pub mod loader;
 pub mod start;
 

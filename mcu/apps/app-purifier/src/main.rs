@@ -49,9 +49,12 @@ static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
 
 /// Marks an image that can go back to the original loader, in the ELF and in
 /// the packed file.
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 #[unsafe(no_mangle)]
-static PURIFIER_HANDS_OVER: [u8; 16] = *b"vb4 stock-loader";
+static PURIFIER_HANDS_OVER: [u8; 16] = *concat!(env!("PRODUCT"), " stock-loader")
+    .as_bytes()
+    .as_array()
+    .unwrap();
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
@@ -272,7 +275,7 @@ async fn main(_spawner: Spawner) {
         if let Some(tone) = decision.outputs.tone {
             ports.tone(tone.notes(app_purifier::voice(MODEL)));
         }
-        #[cfg(feature = "vb4")]
+        #[cfg(not(feature = "meb1"))]
         if app.link.handover_due(now) {
             purifier_ports::loader::enter();
         }
