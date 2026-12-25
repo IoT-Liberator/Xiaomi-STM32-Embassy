@@ -41,6 +41,8 @@ const QUIET_MS: u32 = 140;
 const REQUESTS: u8 = 20;
 /// The host's `ok` to `result "ready"`.
 const OK_MS: u32 = 2000;
+/// Lines in front of it that are something else.
+const OTHER_LINES: u8 = 3;
 
 /// Take a file and reset. With the right one behind the mark the loader has something
 /// to do, in every other case this application starts again.
@@ -51,25 +53,50 @@ pub fn take_file() -> ! {
     // An erase stands still for up to two seconds, also for the watchdog's food.
     start::slow_watchdog();
     unlock();
-    if AREA_SECTORS.into_iter().all(erase) && ready() && file().is_some_and(right) && mark() {
+    if no_mark()
+        && AREA_SECTORS.into_iter().all(erase)
+        && ready()
+        && file().is_some_and(right)
+        && mark()
+    {
         start::write_record(purifier_core::boot::encode(0));
     }
     SCB::sys_reset()
 }
 
+/// The mark of an earlier update goes before the area does: with it the loader could
+/// take half a file for a whole one.
+fn no_mark() -> bool {
+    // SAFETY: mapped flash.
+    let word = unsafe { (MARK as *const u32).read_volatile() };
+    word == u32::MAX || erase(MARK_SECTOR)
+}
+
 /// Tell the host, and wait for its `ok`.
 fn ready() -> bool {
     send(b"result \"ready\"\r");
-    let mut line = [0; 2];
+    // Nobody listened during the erases and while this went out. What is there now cannot
+    // be the answer yet.
+    while byte(0).is_some() {}
+    let mut line = [0; 5];
     let mut len = 0usize;
+    let mut others = 0;
     while let Some(byte) = byte(OK_MS) {
-        if byte == b'\r' {
-            return len == line.len() && line == *b"ok";
+        if byte != b'\r' {
+            if let Some(place) = line.get_mut(len) {
+                *place = byte;
+            }
+            len = len.saturating_add(1);
+            continue;
         }
-        if let Some(place) = line.get_mut(len) {
-            *place = byte;
+        match line.get(..len) {
+            Some(b"ok") => return true,
+            Some(b"error") => return false,
+            // The end of something the host was still sending.
+            _ if others < OTHER_LINES => others += 1,
+            _ => return false,
         }
-        len = len.saturating_add(1);
+        len = 0;
     }
     false
 }
@@ -152,7 +179,7 @@ fn mark() -> bool {
 fn byte(limit_ms: u32) -> Option<u8> {
     let mut last = TIM5.cnt().read() as u16;
     let mut us = 0u32;
-    while us < limit_ms * 1000 {
+    loop {
         let status = USART1.sr().read();
         // Reading the data clears an overrun, too: during an erase nobody listens.
         if status.rxne() || status.ore() {
@@ -165,8 +192,10 @@ fn byte(limit_ms: u32) -> Option<u8> {
         us += u32::from(now.wrapping_sub(last));
         last = now;
         start::feed_watchdog();
+        if us >= limit_ms * 1000 {
+            return None;
+        }
     }
-    None
 }
 
 fn send(bytes: &[u8]) {

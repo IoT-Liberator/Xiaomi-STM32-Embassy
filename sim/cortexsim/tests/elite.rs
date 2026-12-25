@@ -13,6 +13,8 @@ use cortexsim_purifier::product::{ProductBoard, ProductOptions, MEB1};
 
 const AREA: u32 = 0x0804_0000;
 const MARK: u32 = 0x0800_4000;
+/// In the area, from an earlier update.
+const OLD: u32 = 0x1234_5678;
 const OWN: u32 = 0x0800_8000;
 const ACK: u8 = 0x06;
 const NAK: u8 = 0x15;
@@ -62,6 +64,9 @@ impl Unit {
         // Left there by an earlier update.
         for (i, word) in [0xAAAA_AAAAu32, 1, 2].into_iter().enumerate() {
             u.b.mcu.load(&word.to_le_bytes(), MARK + 4 * i as u32);
+        }
+        for at in [AREA, AREA + 0x3_0000] {
+            u.b.mcu.load(&OLD.to_le_bytes(), at);
         }
         u.run(8000);
         u.b.host.queue.push_back("down set_properties 2 1 true".into());
@@ -131,7 +136,7 @@ impl Unit {
             assert!(f.iter().enumerate().all(|(i, b)| at(i) == *b), "{why}: the file in the flash");
             assert_eq!([0, 4, 8].map(|o| self.word(MARK + o)), [0xAAAA_AAAA, u32::MAX, u32::MAX], "{why}: the mark");
         } else {
-            assert_eq!([0, 4, 8].map(|o| self.word(MARK + o)), [0xAAAA_AAAA, 1, 2], "{why}: nothing is marked");
+            assert_eq!([0, 4, 8].map(|o| self.word(MARK + o)), [u32::MAX; 3], "{why}: no mark, not even an old one");
         }
     }
     /// The application runs again as before, by a wanted reset.
@@ -300,35 +305,60 @@ fn survives_a_power_cut() {
         // Milliseconds after the offer: in the erases, the transfer, its end.
         for part in 0..4 {
             scope.spawn(move || {
-                for cut in (0..28).filter(|c| c % 4 == part) {
+                for cut in (0..36).filter(|c| c % 4 == part) {
                     let Some(mut u) = Unit::new() else { return };
                     let (f, own) = (file(2000), u.own());
                     u.offer();
                     if cut < 8 {
+                        // The old mark goes first.
+                        u.run(25 * cut + 1);
+                    } else if cut < 16 {
                         // Two seconds of erasing.
-                        u.run(250 * cut + 7);
+                        u.run(250 * (cut - 8) + 207);
                     } else {
                         u.ready();
-                        if cut < 12 {
-                            u.blocks(&f[..128 * (cut as usize - 7)]);
+                        if cut < 20 {
+                            u.blocks(&f[..128 * (cut as usize - 15)]);
                         } else {
                             u.blocks(&f);
                             u.send(&[4]);
                             // Checksums, erase of the mark's sector, mark, reset.
-                            u.run(25 * (cut - 12) + 1);
+                            u.run(25 * (cut - 20) + 1);
                         }
                     }
+                    let before = u.word(AREA + 0x3_0000);
                     let table = u.b.start;
                     cut_power(&mut u.b.mcu, table);
-                    let marked = u.word(MARK) == 0xAAAA_AAAA && u.word(MARK + 4) == u32::MAX;
-                    if marked {
-                        u.check(&f, true, "marked");
+                    if u.word(MARK) == 0xAAAA_AAAA {
+                        // The old one, before the area is touched, or the new one.
+                        if u.word(AREA) == OLD {
+                            assert_eq!(before, OLD, "cut {cut}: an old mark on a damaged area");
+                        } else {
+                            u.check(&f, true, &format!("cut {cut}"));
+                        }
                     }
                     u.runs_again(&own, &format!("cut {cut}"));
                 }
             });
         }
     });
+}
+
+/// While it erases the MCU does not listen. What the host sends then is not its answer.
+#[test]
+fn ignores_what_came_during_the_erase() {
+    for (sent, at_ms) in [(&b"down none\r"[..], 300), (b"x", 1500), (b"down none\r", 2199)] {
+        let Some(mut u) = Unit::new() else { return };
+        u.offer();
+        u.run(at_ms);
+        u.send(sent);
+        u.ready();
+        let f = file(1000);
+        u.blocks(&f);
+        u.send(&[4]);
+        u.run(1500);
+        u.check(&f, true, "sent during the erase");
+    }
 }
 
 /// A hang in the middle ends with the watchdog and is no stop that counts.

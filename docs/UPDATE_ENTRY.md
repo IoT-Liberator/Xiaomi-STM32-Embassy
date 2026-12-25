@@ -72,8 +72,9 @@ from the host for 60 s counts as failed.
 The original application receives the file itself. So does [this firmware](../mcu/boards/purifier-ports/src/board/receive.rs),
 and it leaves the same bytes and the same mark behind:
 
-1. The fan, its supply, plasma and UV go off. `0x08040000` to `0x0807FFFF` is erased in
-   about two seconds, in which the MCU does not listen.
+1. The fan, its supply, plasma and UV go off. A mark of an earlier update is erased
+   first. Then `0x08040000` to `0x0807FFFF` is, in about two seconds, in which the MCU
+   does not listen.
 2. It sends `result "ready"` and waits 2 s for an `ok`.
 3. It sends `C` and takes the file with XMODEM, 128 bytes to a block, with CRC. The file
    goes into the flash as it comes, with header and checksums, from `0x08040000` on.
@@ -93,6 +94,7 @@ these counts as a [late stop](FAULT_STOP.md#after-a-stop-on-all-five).
 | CRC over the whole file | Not checked | Checked |
 | First two words of the code | Not checked | Checked |
 | Block that the sender repeats | Written twice, so the file fails | Written once |
+| Mark of an earlier update | Stays until the next right file. A broken transfer then leaves it in front of half a file | Erased before anything else |
 | Wrong file | `mcu_boot fail` until the host answers | Three times at most, then a reset |
 
 **What the loader does with file and mark has not been seen, neither in the simulation
@@ -147,6 +149,6 @@ prevent the timeout and reset.
   the page, its neighbours, the order of fan stop, erase and reset, the way
   back after three failed starts and without a host.
 - [Elite tests](../sim/cortexsim/tests/elite.rs) send our own file and damaged,
-  short, long and interrupted ones, and cut the power at 28 moments.
+  short, long and interrupted ones, and cut the power at 36 moments.
 - [Product tests](../sim/cortexsim/tests/products.rs) check that the word at the
   3H flag address never changes.
