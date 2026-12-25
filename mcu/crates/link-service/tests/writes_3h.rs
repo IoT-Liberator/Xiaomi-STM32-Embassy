@@ -1,0 +1,218 @@
+//! What the host writes to a 3H and which actions it runs, through [`link_service::Front`]: the
+//! effect on the controller and on the values of the EEPROM, and the result codes.
+
+mod common;
+
+use common::{ctl, front, identify, pull};
+use purifier_core::Mode;
+
+#[test]
+fn set_is_applied_before_the_result_line() {
+    let mut ctl = ctl();
+    let mut link = front();
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(3, b"down set_properties 2 2 true 2 4 9\r", &mut ctl);
+    assert!(ctl.settings().power);
+    assert_eq!(ctl.settings().fan_level, 1);
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 2 2 0 2 4 -4005\r");
+}
+
+#[test]
+fn aqi_heartbeat_write_is_accepted_in_the_published_range() {
+    let mut ctl = ctl();
+    let mut link = front();
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(
+        3,
+        b"down set_properties 13 9 60 13 9 65535 13 9 0\r",
+        &mut ctl,
+    );
+    assert_eq!(
+        pull(&mut link, &ctl, 3),
+        b"result 13 9 0 13 9 -4005 13 9 0\r"
+    );
+}
+
+#[test]
+fn stock_codes_for_unknown_and_read_only_sets() {
+    let mut ctl = ctl();
+    let mut link = front();
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(3, b"down set_properties 3 6 5 9 1 3000 7 1 1\r", &mut ctl);
+    assert_eq!(
+        pull(&mut link, &ctl, 3),
+        b"result 3 6 -4002 9 1 -4004 7 1 -4005\r"
+    );
+}
+
+#[test]
+fn display_switch_keeps_the_brightness_and_6_1_counts_down() {
+    let mut ctl = ctl();
+    let mut link = front();
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    // Settings brightness 1 (dim) is MIIO 1; 6:6 off turns the display off (settings 0).
+    link.on_bytes(3, b"down set_properties 6 6 false\r", &mut ctl);
+    assert_eq!(ctl.settings().brightness, 0);
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 6 6 0\r");
+    link.on_bytes(4, b"ok\r", &mut ctl);
+    let _ = pull(&mut link, &ctl, 4);
+    link.on_bytes(5, b"ok\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 400), b"get_down\r");
+    link.on_bytes(401, b"down set_properties 6 6 true\r", &mut ctl);
+    assert_eq!(ctl.settings().brightness, 1);
+    let _ = pull(&mut link, &ctl, 401);
+    link.on_bytes(402, b"ok\r", &mut ctl);
+    let _ = pull(&mut link, &ctl, 402);
+    link.on_bytes(403, b"ok\r", &mut ctl);
+    // MIIO 6:1 = 0 is the brightest: settings 2.
+    assert_eq!(pull(&mut link, &ctl, 800), b"get_down\r");
+    link.on_bytes(801, b"down set_properties 6 1 0\r", &mut ctl);
+    assert_eq!(ctl.settings().brightness, 2);
+    assert_eq!(pull(&mut link, &ctl, 801), b"result 6 1 0\r");
+}
+
+fn stock() -> link_service::Stock {
+    link_service::Stock {
+        speeds: [2150, 1900, 1600, 1300, 770, 390, 2150],
+        filter_max_h: 3500,
+        aqi_good: 75,
+        app_extra: 0,
+        country: 44,
+        temp_unit: 0,
+        cola: [0; 32],
+        hw_version: 0,
+        i2c_errors: 0,
+        use_time_s: 0,
+        purify_volume: 0,
+        aqi_sum: 0,
+        aqi_samples: 0,
+    }
+}
+
+#[test]
+fn eeprom_backed_sets_follow_v17() {
+    let mut ctl = ctl();
+    let mut link = front();
+    link.set_stock(Some(stock()));
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(
+        3,
+        b"down set_properties 9 1 4000 9 1 1999 10 2 1800 10 1 1800 10 7 1200 13 6 36 13 6 115 9 2 10 15 12 1 15 11 1 15 12 1 10 10 14\r",
+        &mut ctl,
+    );
+    assert_eq!(
+        pull(&mut link, &ctl, 3),
+        b"result 9 1 0 9 1 -4005 10 2 0 10 1 -4003 10 7 0 13 6 0 13 6 -4005 9 2 -4002 15 12 0 15 11 0 15 12 0 10 10 0\r"
+    );
+    assert!(link.take_stock_changed());
+    let s = *link.stock().unwrap();
+    assert_eq!(s.filter_max_h, 4000);
+    assert_eq!(s.speeds, [2150, 1800, 1600, 1300, 770, 390, 2150]);
+    assert_eq!(s.aqi_good, 36);
+    // 15:12 before the country was 1 is accepted and ignored; after, it is taken.
+    assert_eq!((s.country, s.temp_unit), (1, 1));
+    // 10:7 = 1200 is favorite level 3; 10:10 = 14 then sets 2150.
+    assert_eq!(ctl.settings().favorite_level, 14);
+    assert_eq!(s.favorite_rpm(), 2150);
+    assert_eq!(link.take_filter_use(), None);
+}
+
+#[test]
+fn stock_actions_toggle_power_and_step_the_mode() {
+    let mut ctl = ctl();
+    let mut link = front();
+    identify(&mut link, &mut ctl);
+    let power = ctl.settings().power;
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(3, b"down action 8 1\r", &mut ctl);
+    assert_eq!(ctl.settings().power, !power);
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 8 1 0\r");
+    link.on_bytes(4, b"ok\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 400), b"get_down\r");
+    link.on_bytes(401, b"down action 4 1\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 401), b"result 4 1 -4003\r");
+}
+
+#[test]
+fn garbage_does_not_change_settings() {
+    let mut ctl = ctl();
+    let mut link = front();
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(3, b"\x00\xff junk\rdown none\r", &mut ctl);
+    assert!(!ctl.settings().power);
+    assert_eq!(ctl.settings().mode, Mode::Auto);
+}
+
+#[test]
+fn cola_string_is_stored_and_a_locked_touch_raises_event_8_1() {
+    let mut ctl = ctl();
+    let mut link = front();
+    link.set_stock(Some(stock()));
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(
+        3,
+        b"down set_properties 15 4 \"abcdefghijklmnopqr\"\r",
+        &mut ctl,
+    );
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 15 4 0\r");
+    assert!(link.take_stock_changed());
+    assert_eq!(&link.stock().unwrap().cola[..18], b"abcdefghijklmnopqr");
+    link.on_bytes(4, b"ok\r", &mut ctl);
+    link.child_lock_trigger();
+    let mut now = 5;
+    loop {
+        let line = pull(&mut link, &ctl, now);
+        if line == b"event_occured 8 1\r" {
+            break;
+        }
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        now += 100;
+        assert!(now < 2_000, "event 8:1 not sent");
+    }
+}
+
+#[test]
+fn motor_write_and_reboot_cause_follow_v17() {
+    let mut ctl = ctl();
+    let mut link = front();
+    link.set_reboot_cause(3);
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(3, b"down set_properties 10 8 1200 10 8 100\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 10 8 0 10 8 -4005\r");
+    assert_eq!(link.take_motor_set(), Some(1200));
+    assert_eq!(link.take_motor_set(), None);
+    link.on_bytes(4, b"ok\r", &mut ctl);
+    let mut now = 400;
+    loop {
+        let line = pull(&mut link, &ctl, now);
+        if line == b"get_down\r" {
+            break;
+        }
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        now += 100;
+    }
+    link.on_bytes(now + 1, b"down get_properties 15 6\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, now + 1), b"result 15 6 0 3\r");
+}
+
+#[test]
+fn mb3_mode_and_preset_keys_keep_their_meanings_in_a_split_batch() {
+    let mut ctl = ctl();
+    let mut link = front();
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(3, b"down set_properties 2 4 1 2 5 ", &mut ctl);
+    assert_eq!(ctl.settings().mode, Mode::Auto);
+    link.on_bytes(4, b"3\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 4), b"result 2 4 0 2 5 0\r");
+    assert_eq!(ctl.settings().mode, Mode::Manual);
+    assert_eq!(ctl.settings().fan_level, 1);
+}

@@ -3,9 +3,9 @@ Suite: climate
 Fails: a_silent_sensor_is_reported_as_no_reading_and_as_a_fault: fault: 91:3 bit 3 is
 Fails: a_sensor_that_never_answers_is_a_fault_from_boot: fault: 91:3 bit 3 is
 
---- a/mcu/crates/link-service/src/front.rs
-+++ b/mcu/crates/link-service/src/front.rs
-@@ -651,7 +651,7 @@
+--- a/mcu/crates/link-service/src/host_link/report_state.rs
++++ b/mcu/crates/link-service/src/host_link/report_state.rs
+@@ -25,7 +25,7 @@
              ext_caps |= caps::SENSOR_SERIAL;
          }
          let fw = self.identity.fw;

@@ -1,5 +1,6 @@
 //! Stock 3H v17 property cache, encodings and report order.
-use super::{Ext, Spell, View, big, code};
+use super::{Ext, View, code};
+use crate::wire_value::{Spell, big};
 
 pub(super) const FIELDS: [(u16, u16); 20] = [
     (2, 2),

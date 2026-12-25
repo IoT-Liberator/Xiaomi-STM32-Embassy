@@ -1,0 +1,276 @@
+//! The Elite, 4, 4 Pro and Smartmi through [`link_service::Front`]: each has its own addresses,
+//! limits, events and extra functions.
+
+mod common;
+
+use common::{ctl, deliver_down, fw, pull};
+use link_service::{Front, Identity, LINE_OUT, Snapshot};
+use purifier_core::{Controller, Mode};
+use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
+
+fn product(p: &'static Product) -> (Front, Controller) {
+    let (mut link, mut ctl) = Front::for_product(
+        Identity {
+            fw: fw(),
+            ..Identity::default()
+        },
+        0,
+        ctl().settings(),
+        p,
+    )
+    .unwrap();
+    let lines: &[&[u8]] = match p.wire.model {
+        "zhimi.airp.meb1" => &[
+            b"echo off\r",
+            b"model zhimi.airp.meb1\r",
+            b"mcu_version 0100\r",
+            b"ble_config set 7979 0100\r",
+        ],
+        "zhimi.airp.mb5" => &[
+            b"model zhimi.airp.mb5\r",
+            b"mcu_version 0100\r",
+            b"ble_config set 5318 0100\r",
+        ],
+        "zhimi.airp.vb4" => &[
+            b"model zhimi.airp.vb4\r",
+            b"mcu_version 0100\r",
+            b"ble_config set 4589 0100\r",
+        ],
+        "zhimi.airpurifier.za1" => &[b"model zhimi.airpurifier.za1\r", b"mcu_version 0100\r"],
+        _ => unreachable!(),
+    };
+    for line in lines {
+        assert_eq!(pull(&mut link, &ctl, 0), *line);
+        link.on_bytes(0, b"ok\r", &mut ctl);
+    }
+    assert_eq!(pull(&mut link, &ctl, 0), b"get_down\r");
+    (link, ctl)
+}
+
+fn with_snapshot(link: &mut Front, ctl: &Controller, now: u64, snap: Snapshot) -> String {
+    let mut out = [0; LINE_OUT];
+    let bytes = link
+        .poll_tx(now, ctl.settings(), snap, &mut out)
+        .unwrap_or_default();
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+fn running(rpm: u16) -> Snapshot {
+    Snapshot {
+        motor: Some(link_service::Motor {
+            rpm,
+            target_rpm: 1200,
+        }),
+        ..Snapshot::default()
+    }
+}
+
+#[test]
+fn a_manual_level_selects_manual_on_4_and_4_pro_only_and_is_invalid_on_smartmi() {
+    for p in [&MEB1, &MB5, &VB4, &ZA1] {
+        let (mut link, mut ctl) = product(p);
+        link.on_bytes(1, b"down set_properties 2 4 1 2 5 3\r", &mut ctl);
+        let reply = pull(&mut link, &ctl, 1);
+        let settings = ctl.settings();
+        if p.speeds.manual_rpm.is_none() {
+            assert_eq!(reply, b"result 2 4 -4003 2 5 -4005\r");
+            assert_eq!((settings.mode, settings.fan_level), (Mode::Auto, 1));
+        } else {
+            assert_eq!(reply, b"result 2 4 0 2 5 0\r");
+            let four = core::ptr::eq(p, &raw const MB5) || core::ptr::eq(p, &raw const VB4);
+            let mode = if four { Mode::Manual } else { Mode::Sleep };
+            assert_eq!((settings.mode, settings.fan_level), (mode, 3));
+        }
+    }
+}
+
+#[test]
+fn pro_aliases_share_storage_and_a_read_only_target_cannot_drive_the_fan() {
+    let (mut link, mut ctl) = product(&VB4);
+    link.on_bytes(1, b"down set_properties 9 5 6 15 1 12 9 4 1200\r", &mut ctl);
+    assert_eq!(
+        pull(&mut link, &ctl, 1),
+        b"result 9 5 0 15 1 -4005 9 4 -4002\r"
+    );
+    assert_eq!(ctl.settings().favorite_level, 6);
+    assert_eq!(link.take_motor_set(), None);
+    let mut now = 1;
+    for (set, level) in [
+        (b"down set_properties 15 1 8\r".as_slice(), 8),
+        (b"down set_properties 9 5 3\r", 3),
+    ] {
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        deliver_down(&mut link, &mut ctl, &mut now, set);
+        assert!(pull(&mut link, &ctl, now).ends_with(b" 0\r"));
+        assert_eq!(ctl.settings().favorite_level, level);
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        deliver_down(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down get_properties 9 5 15 1 10 10\r",
+        );
+        assert_eq!(
+            pull(&mut link, &ctl, now),
+            format!("result 9 5 0 {level} 15 1 0 {level} 10 10 -4001\r").as_bytes()
+        );
+    }
+}
+
+#[test]
+fn modern_addresses_have_their_own_access_brightness_and_report_order() {
+    let (mut link, mut ctl) = product(&MB5);
+    link.on_bytes(
+        1,
+        b"down set_properties 2 1 true 13 2 0 6 1 false 9 5 12 15 1 3\r",
+        &mut ctl,
+    );
+    assert_eq!(
+        pull(&mut link, &ctl, 1),
+        b"result 2 1 0 13 2 0 6 1 0 9 5 -4005 15 1 -4003\r"
+    );
+    assert!(ctl.settings().power);
+    assert!(!ctl.settings().buzzer);
+    assert_eq!(ctl.settings().brightness, 0);
+    link.on_bytes(2, b"ok\r", &mut ctl);
+    let line = String::from_utf8(pull(&mut link, &ctl, 2)).unwrap();
+    assert!(
+        line.starts_with("properties_changed 2 1 true 2 2 0 2 4 0 "),
+        "{line:?}"
+    );
+    assert!(line.contains(" 13 2 0 "));
+    assert!(line.contains(" 2 5 1 ") && line.contains(" 9 9 1 "));
+    assert!(!line.contains(" 91 "));
+}
+
+#[test]
+fn service_91_negotiates_independently_on_all_profiles() {
+    for p in [&MEB1, &MB5, &VB4, &ZA1] {
+        let (mut link, mut ctl) = product(p);
+        assert!(!link.extended());
+        link.on_bytes(1, b"down get_properties 91 1 2 1 2 2\r", &mut ctl);
+        assert!(link.extended());
+        assert_eq!(
+            pull(&mut link, &ctl, 1),
+            b"result 91 1 0 1 2 1 0 false 2 2 0 0\r"
+        );
+    }
+}
+
+#[test]
+fn acknowledged_changes_follow_the_product_report_fields() {
+    for p in [&MEB1, &MB5, &VB4, &ZA1] {
+        let (mut link, mut ctl) = product(p);
+        link.on_bytes(1, b"down none\r", &mut ctl);
+        let first = with_snapshot(&mut link, &ctl, 2, running(2950));
+        assert!(first.starts_with("properties_changed"));
+        if std::ptr::eq(p, &ZA1) {
+            assert!(!first.contains(" 10 10 "));
+        }
+        link.on_bytes(3, b"ok\r", &mut ctl);
+        let changed = with_snapshot(&mut link, &ctl, 4, running(3000));
+        assert!(changed.contains(" 3000"), "{changed:?}");
+        link.on_bytes(5, b"ok\r", &mut ctl);
+        assert!(
+            !with_snapshot(&mut link, &ctl, 6, running(3000)).starts_with("properties_changed")
+        );
+    }
+    let (mut link, mut ctl) = product(&MB5);
+    link.on_bytes(1, b"down none\r", &mut ctl);
+    let mut snap = running(800);
+    assert!(with_snapshot(&mut link, &ctl, 2, snap).contains(" 9 4 1200"));
+    link.on_bytes(3, b"ok\r", &mut ctl);
+    snap.motor.as_mut().unwrap().target_rpm = 1450;
+    assert!(with_snapshot(&mut link, &ctl, 4, snap).contains(" 9 4 1450"));
+    link.on_bytes(5, b"ok\r", &mut ctl);
+    snap.door_open = true;
+    assert!(with_snapshot(&mut link, &ctl, 6, snap).contains(" 9 6 true"));
+}
+
+#[test]
+fn smartmi_tach_limit_is_not_a_global_limit() {
+    for (p, query, reply) in [
+        (&ZA1, "down get_properties 10 11\r", "result 10 11 -4004\r"),
+        (&MB5, "down get_properties 9 1\r", "result 9 1 0 3001\r"),
+    ] {
+        let (mut link, mut ctl) = product(p);
+        link.on_bytes(1, query.as_bytes(), &mut ctl);
+        assert_eq!(with_snapshot(&mut link, &ctl, 1, running(3001)), reply);
+    }
+}
+
+#[test]
+fn rpm_read_mode_action_and_stall_event_share_no_state() {
+    for p in [&MEB1, &MB5, &VB4] {
+        let (mut link, mut ctl) = product(p);
+        link.on_bytes(1, b"down get_properties 9 1\r", &mut ctl);
+        assert_eq!(
+            with_snapshot(&mut link, &ctl, 1, running(470)),
+            "result 9 1 0 470\r"
+        );
+        link.on_bytes(2, b"ok\r", &mut ctl);
+        assert_eq!(pull(&mut link, &ctl, 201), b"get_down\r");
+        link.on_bytes(202, b"down action 9 1\r", &mut ctl);
+        assert_eq!(pull(&mut link, &ctl, 202), b"result 9 1 0\r");
+        assert_eq!(ctl.settings().mode, Mode::Sleep);
+        link.on_bytes(203, b"ok\r", &mut ctl);
+        for (now, latched, expect) in [
+            (204, true, true),
+            (206, true, false),
+            (208, false, false),
+            (210, true, true),
+        ] {
+            let reply = with_snapshot(
+                &mut link,
+                &ctl,
+                now,
+                Snapshot {
+                    latched,
+                    ..Snapshot::default()
+                },
+            );
+            assert_eq!(reply == "event_occured 9 1\r", expect, "{reply:?}");
+            if !reply.is_empty() {
+                link.on_bytes(now + 1, b"ok\r", &mut ctl);
+            }
+        }
+    }
+}
+
+#[test]
+fn elite_and_pro_report_indices_without_claiming_mass() {
+    for profile in [&MEB1, &VB4] {
+        let (mut link, mut ctl) = product(profile);
+        link.product.coarse = Some(39);
+        link.product.band = Some(4);
+        link.on_bytes(1, b"down get_properties 3 4 3 8 3 9 91 11\r", &mut ctl);
+        let snap = Snapshot {
+            pm25: Some(20),
+            ..Snapshot::default()
+        };
+        assert_eq!(
+            with_snapshot(&mut link, &ctl, 1, snap),
+            "result 3 4 0 20 3 8 0 39 3 9 0 4 91 11 -4004\r"
+        );
+    }
+}
+
+#[test]
+fn auxiliary_requests_have_board_local_meanings() {
+    for p in [&MEB1, &MB5, &VB4, &ZA1] {
+        let (mut link, mut ctl) = product(p);
+        link.on_bytes(
+            1,
+            b"down set_properties 2 6 true 2 7 true 15 13 true 16 1 2\r",
+            &mut ctl,
+        );
+        assert_eq!(link.product.plasma.on, std::ptr::eq(p, &MEB1));
+        assert_eq!(link.product.uv, link.product.plasma.on);
+        assert_eq!(link.product.gestures, std::ptr::eq(p, &ZA1));
+        assert_eq!(link.product.fahrenheit, link.product.gestures);
+        assert_eq!(
+            link.product.ionizer,
+            std::ptr::eq(p, &MB5) || std::ptr::eq(p, &VB4)
+        );
+    }
+}

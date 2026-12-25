@@ -1,0 +1,191 @@
+//! What the host says about itself and what the link does about it, through [`link_service::Front`]:
+//! its network, the progress of its update, the update of the controller, and the door event.
+
+mod common;
+
+use common::{ctl, deliver_down, front, identify, pull, ready_to_poll};
+use link_service::{LINE_OUT, Snapshot};
+
+#[test]
+fn miio_net_change_reaches_the_display() {
+    let mut ctl = ctl();
+    let mut link = front();
+    assert_eq!(link.network(), None);
+    identify(&mut link, &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
+    link.on_bytes(3, b"down MIIO_net_change uap\r", &mut ctl);
+    assert_eq!(link.network(), Some(link_service::NetState::Uap));
+    let mut now = 3;
+    for (token, want) in [
+        (&b"unprov"[..], Some(link_service::NetState::Unprov)),
+        (b"offline", Some(link_service::NetState::Offline)),
+        (b"local", Some(link_service::NetState::Local)),
+        (b"cloud", Some(link_service::NetState::Cloud)),
+        (b"updating", Some(link_service::NetState::Updating)),
+    ] {
+        // Answer reports until the device polls again, then deliver the change.
+        loop {
+            now += 1_000;
+            let asked = pull(&mut link, &ctl, now);
+            if asked == b"get_down\r" {
+                break;
+            }
+            if !asked.is_empty() {
+                link.on_bytes(now, b"ok\r", &mut ctl);
+            }
+        }
+        let mut line = b"down MIIO_net_change ".to_vec();
+        line.extend_from_slice(token);
+        line.push(b'\r');
+        link.on_bytes(now, &line, &mut ctl);
+        assert_eq!(link.network(), want, "{}", String::from_utf8_lossy(token));
+    }
+    assert!(!link.extended());
+}
+
+#[test]
+fn update_percent_keeps_the_maximum_and_a_boot_step_back_turns_red() {
+    let mut ctl = ctl();
+    let mut link = front();
+    identify(&mut link, &mut ctl);
+    let mut now = 2;
+    let mut seen = Vec::new();
+    for line in [
+        &b"down MIIO_net_change updating 50\r"[..],
+        b"down MIIO_net_change updating 51\r",
+        b"down MIIO_net_change updating 72\r",
+        // The ESP32 restarts and reports its network before the next step.
+        b"down MIIO_net_change offline\r",
+        b"down MIIO_net_change updating 51\r",
+        b"down MIIO_net_change updating 72\r",
+        b"down MIIO_net_change updating 80\r",
+    ] {
+        deliver_down(&mut link, &mut ctl, &mut now, line);
+        let p = link.update_progress();
+        seen.push((link.network(), p.shown(), p.red()));
+    }
+    use link_service::NetState::{Offline, Updating};
+    assert_eq!(
+        seen,
+        [
+            (Some(Updating), Some(50), false),
+            (Some(Updating), Some(51), false),
+            (Some(Updating), Some(72), false),
+            (Some(Offline), Some(72), false),
+            (Some(Updating), Some(72), true),
+            (Some(Updating), Some(72), true),
+            (Some(Updating), Some(80), true),
+        ]
+    );
+    // The confirmation ends the session and releases the LED.
+    deliver_down(
+        &mut link,
+        &mut ctl,
+        &mut now,
+        b"down MIIO_net_change updating 100\r",
+    );
+    assert_eq!(
+        (link.update_progress().shown(), link.update_progress().red()),
+        (Some(100), false)
+    );
+}
+
+#[test]
+fn legacy_updating_without_a_percent_shows_an_empty_bar() {
+    let mut ctl = ctl();
+    let mut link = front();
+    identify(&mut link, &mut ctl);
+    let mut now = 2;
+    deliver_down(
+        &mut link,
+        &mut ctl,
+        &mut now,
+        b"down MIIO_net_change updating\r",
+    );
+    assert_eq!(link.network(), Some(link_service::NetState::Updating));
+    assert_eq!(link.update_progress().shown(), None);
+    assert!(!link.update_progress().red());
+    // Out of range or malformed values are refused like an unknown token.
+    for bad in [
+        &b"down MIIO_net_change updating 101\r"[..],
+        b"down MIIO_net_change updating -1\r",
+        b"down MIIO_net_change updating 5x\r",
+        b"down MIIO_net_change cloud 50\r",
+        b"down MIIO_net_change updating 50 1\r",
+    ] {
+        deliver_down(&mut link, &mut ctl, &mut now, bad);
+        assert_eq!(
+            link.update_progress().shown(),
+            None,
+            "{}",
+            String::from_utf8_lossy(bad)
+        );
+    }
+    assert_eq!(link.network(), Some(link_service::NetState::Updating));
+}
+
+#[test]
+fn miio_update_fw_holds_the_fan_and_hands_over_at_standstill() {
+    let mut ctl = ctl();
+    let mut link = front();
+    ready_to_poll(&mut link, &mut ctl);
+    assert!(!link.update_hold());
+    link.observe_standstill(false);
+    link.on_bytes(3, b"down update_fw\r", &mut ctl);
+    assert!(link.update_hold());
+    assert!(link.take_update_silence());
+    assert!(!link.take_update_silence());
+    // The application says nothing: the stock bootloader answers the sender.
+    assert!(pull(&mut link, &ctl, 4).is_empty());
+    assert!(!link.handover_due(4));
+    link.observe_standstill(true);
+    assert!(link.handover_due(500));
+}
+
+#[test]
+fn miio_update_fw_hands_over_after_the_bound_without_a_standstill() {
+    let mut ctl = ctl();
+    let mut link = front();
+    ready_to_poll(&mut link, &mut ctl);
+    link.observe_standstill(false);
+    link.on_bytes(3, b"down update_fw\r", &mut ctl);
+    let limit = 3 + link_service::MIIO_UPDATE_STOP_MAX_MS;
+    assert_eq!(link.next_deadline_ms(), limit);
+    assert!(!link.handover_due(limit - 1));
+    assert!(link.handover_due(limit));
+}
+
+#[test]
+fn no_handover_without_an_update_request() {
+    let mut ctl = ctl();
+    let mut link = front();
+    ready_to_poll(&mut link, &mut ctl);
+    link.observe_standstill(true);
+    link.on_bytes(3, b"down none\r", &mut ctl);
+    assert!(!link.update_hold());
+    assert!(!link.handover_due(100_000));
+}
+
+#[test]
+fn door_opening_while_on_raises_the_stock_event_once() {
+    let mut ctl = ctl();
+    ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
+    let mut link = front();
+    identify(&mut link, &mut ctl);
+    let open = Snapshot {
+        door_open: true,
+        ..Snapshot::default()
+    };
+    let mut out = [0u8; LINE_OUT];
+    let line = link
+        .poll_tx(2, ctl.settings(), open, &mut out)
+        .unwrap_or_default()
+        .to_vec();
+    assert_eq!(line, b"event_occured 9 2\r");
+    link.on_bytes(3, b"ok\r", &mut ctl);
+    let line = link
+        .poll_tx(3, ctl.settings(), open, &mut out)
+        .unwrap_or_default()
+        .to_vec();
+    assert_eq!(line, b"get_down\r");
+}

@@ -30,7 +30,7 @@ zero. SHT4x humidity is clamped to 0…1000 after conversion.
 | SHT4x 4 and 4 Pro | `(t * 1750 - 450 * 65535) / 65535` | `(h * 125 / 65535 - 6) * 10` |
 
 The SHT3x and the 4 family SHT4x decoders reject either raw word equal to
-`0xFFFF`. Elite keeps CRC-valid full-scale readings. The [MIIO adapter](../mcu/crates/link-service/src/front.rs)
+`0xFFFF`. Elite keeps CRC-valid full-scale readings. The [MIIO adapter](../mcu/crates/link-service/src/host_link/report_state.rs)
 rounds RH to the nearest whole percent. MIIO temperature stays in Celsius
 when the display selects Fahrenheit.
 

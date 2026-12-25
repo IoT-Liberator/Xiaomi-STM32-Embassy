@@ -268,6 +268,6 @@ The exact repetition threshold of the stock firmware is unconfirmed.
 | -4005 | Invalid type, range or refused setting |
 
 [Service 91](MIIO_EXTENSIONS.md#result-codes-and-payload-limits) adds
-`-4006` for stale conditional writes. See the [link tests](../mcu/crates/link-service/tests/front.rs)
+`-4006` for stale conditional writes. See the [link tests](../mcu/crates/link-service/tests/)
 and [product replay tests](../mcu/apps/app-purifier/tests/replay.rs) for
 synthetic request and response sequences.
