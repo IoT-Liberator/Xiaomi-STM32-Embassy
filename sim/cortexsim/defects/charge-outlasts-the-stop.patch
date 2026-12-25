@@ -1,6 +1,6 @@
 Board: meb1
-Suite: products
-Fails: meb1_stops_charging_at_an_open_door: outputs behind an open door
+Suite: four_boards
+Fails: meb1::stops_charging_at_an_open_door: outputs behind an open door
 
 --- a/mcu/boards/purifier-ports/src/board/fan.rs
 +++ b/mcu/boards/purifier-ports/src/board/fan.rs

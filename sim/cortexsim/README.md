@@ -65,7 +65,8 @@ is a separate test in the companion repository.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[`tests/products.rs`](tests/products.rs) starts each board for every scenario.
+[`tests/four_boards/`](tests/four_boards/main.rs) starts each board for every scenario. Its
+`main.rs` says which scenario is for which board.
 
 1. Establish MIIO, select Sleep and compare timer registers, display
    traffic, saved settings and contact stops. On 4 and 4 Pro the filter

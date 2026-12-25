@@ -111,6 +111,6 @@ write on other hardware.
 [Reader tests](../mcu/crates/drivers/clrc663/tests/reader.rs) exercise
 register traffic and frame handling. [Scan tests](../mcu/crates/purifier-sensors/tests/rfid.rs)
 cover UID matching and write verification. [Product tests](../mcu/crates/product-inputs/tests/profiles.rs)
-cover reader selection, and [the simulation](../sim/cortexsim/tests/products.rs)
+cover reader selection, and [the simulation](../sim/cortexsim/tests/four_boards/filter_tag.rs)
 exercises the no-tag motor rule. No simulator result establishes electrical
 compatibility with the reader fitted to a particular unit.

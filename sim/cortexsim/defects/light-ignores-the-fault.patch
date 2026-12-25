@@ -1,6 +1,6 @@
 Board: za1
-Suite: products
-Fails: za1_shows_the_air_and_lights_its_keys: assertion `left == right` failed: motor fault
+Suite: four_boards
+Fails: za1::shows_the_air_and_lights_its_keys: assertion `left == right` failed: motor fault
 
 --- a/mcu/apps/app-purifier/src/lib.rs
 +++ b/mcu/apps/app-purifier/src/lib.rs

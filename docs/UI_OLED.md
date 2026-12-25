@@ -190,5 +190,5 @@ The [pixel comparisons](../mcu/crates/ui-3h/tests/golden.rs) check the
 `UI_GOLDEN_UPDATE=1 cargo test -p ui-3h --test golden` rewrites them.
 [Profile tests](../mcu/crates/ui/tests/profile.rs) cover the mode list and the
 pictures. In simulation the [3H](../sim/cortexsim/tests/display.rs) and
-[the other four](../sim/cortexsim/tests/products.rs) are compared with the same
+[the other four](../sim/cortexsim/tests/four_boards/panel_and_lights.rs) are compared with the same
 frames as they reach the panel.

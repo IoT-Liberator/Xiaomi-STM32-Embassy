@@ -1,5 +1,5 @@
 Board: mb5
-Suite: products
+Suite: four_boards
 Fails: mb5::auto_steps_are_those_of_the_original: mb5 at 35
 
 --- a/mcu/crates/profiles/src/lib.rs

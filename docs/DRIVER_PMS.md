@@ -144,5 +144,5 @@ does not reproduce that duty cycle.
   streaming, recovery, expiry, door interlocks under load and the Cubic
   identity exchange.
 - [Controller tests](../mcu/apps/app-purifier/tests/replay.rs) and
-  [product simulation](../sim/cortexsim/tests/products.rs) exercise
+  [product simulation](../sim/cortexsim/tests/four_boards/start_and_link.rs) exercise
   coarse-index classification and the UART-to-MIIO path.

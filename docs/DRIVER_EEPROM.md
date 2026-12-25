@@ -88,7 +88,7 @@ unknown values and neighbouring bytes intact when a setting is unchanged.
   range checks, bus errors and page boundaries.
 - [3H EEPROM scenarios](../sim/cortexsim/tests/settings_memory.rs) exercise both passes,
   blank and inconsistent images, climate polling and delayed motor start.
-- [Product scenarios](../sim/cortexsim/tests/products.rs) seed model-specific
+- [Product scenarios](../sim/cortexsim/tests/four_boards/start_and_link.rs) seed model-specific
   prefixes and check persisted byte counts, selected values and saved power.
 - The [EEPROM model](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ee24.rs)
   withholds its acknowledgement during a write cycle, wraps writes inside a page
