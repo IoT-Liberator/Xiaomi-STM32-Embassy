@@ -2,13 +2,13 @@
 mod board;
 mod cargo;
 mod defects;
-mod faults;
 mod pack;
 mod product;
 mod release;
 mod sim;
 mod size;
 mod startup;
+mod vectors;
 
 use anyhow::{Context, Result};
 use board_3h::flash_map::{self, Region};
@@ -191,7 +191,7 @@ fn slot(elf: &std::path::Path, command: &Task) -> Result<()> {
             println!("{:<24}          {:>8}", "total", report.total);
         }
         Task::Faults => {
-            faults::check(&bytes)?;
+            vectors::check(&bytes)?;
             startup::check(&bytes)?;
         }
         _ => {}

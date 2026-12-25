@@ -4,7 +4,7 @@
 //! reset entry with interrupts enabled. The check pins the properties that close that window:
 //! the slot's table is the start-up-only table, its reset entry masks interrupts with its first
 //! instruction, and the runtime's reset code reaches `__pre_init` before anything else.
-use crate::faults::VECTORS;
+use crate::vectors::VECTORS;
 use anyhow::{Context, Result, bail};
 use board_3h::flash_map::{APP_BASE, EARLY_VECTORS_LEN, RUNTIME_BASE};
 use object::{Object, ObjectSection, ObjectSymbol};
