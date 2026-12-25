@@ -14,7 +14,7 @@ host and moving doors, against the 150 ms, and the longest whole pass:
 | Pass | 70 ms | 81 ms | 81 ms | 142 ms |
 
 By their limits a host line can wait 60 ms, a step of the filter tag 50 ms, a climate
-reading 20 ms and a gas reading 40 ms. A [scenario](../sim/cortexsim/tests/restart.rs)
+reading 20 ms and a gas reading 40 ms. A [scenario](../sim/cortexsim/tests/main_loop_timing.rs)
 keeps every step below 100 ms.
 
 The rest of this page describes the [3H board](PINMAP_AC-M6-B01.md).
@@ -88,7 +88,7 @@ CortexSim models the TIM4 trigger output and the TIM5 gate input from their regi
 The fan follows the resulting output wave. The tests also watch the firmware's writes to
 TIM4 and TIM5, so that they can count feeds and tell a gate stop from an interrupt stop.
 
-The `fault.rs` deadline tests make each failure from outside, on the shipping image:
+The tests of `supervisor_deadline.rs` make each failure from outside, on the shipping image:
 
 - `fan_timer_is_gated_by_the_deadline_timer` checks configuration.
 - `lost_supervisor_tick_stops_the_clock_and_requests_a_reset` checks the interrupt stop.

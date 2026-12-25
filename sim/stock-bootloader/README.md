@@ -82,7 +82,8 @@ representation of captured material is absent.
 ## Model boundaries
 
 - [Machine](stockboot/machine.py) counts one virtual unit per two bytes of
-  executed code. These units do not measure processor cycles. SysTick
+  executed code. These units do not measure processor cycles. Its
+  [registers](stockboot/registers.py) are a file of their own. SysTick
   supplies millisecond ticks. `tick_scale` shortens the instruction interval
   between ticks. A fast-forwarded busy loop delivers one SysTick and has a
   separate comparison against execution without that shortcut.

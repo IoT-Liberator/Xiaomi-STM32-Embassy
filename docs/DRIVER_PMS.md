@@ -140,9 +140,9 @@ does not reproduce that duty cycle.
   [product vectors](../mcu/crates/product-inputs/tests/profiles.rs) cover
   the H42 conversion, H44 layouts and invalid frames.
 - [Cubic tests](../mcu/crates/drivers/pms/tests/cubic.rs) exercise reply
-  parsing. The [3H PM simulation](../sim/cortexsim/tests/pm.rs) covers
+  parsing. The [3H PM simulation](../sim/cortexsim/tests/particles.rs) covers
   streaming, recovery, expiry, door interlocks under load and the Cubic
   identity exchange.
 - [Controller tests](../mcu/apps/app-purifier/tests/replay.rs) and
-  [product simulation](../sim/cortexsim/tests/products.rs) exercise
+  [product simulation](../sim/cortexsim/tests/four_boards/start_and_link.rs) exercise
   coarse-index classification and the UART-to-MIIO path.

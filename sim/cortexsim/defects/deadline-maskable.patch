@@ -1,5 +1,5 @@
 Board: mb3
-Suite: fault
+Suite: supervisor_deadline
 Fails: only_the_supervisor_deadline_is_above_the_critical_section_mask: priorities: the supervisor deadline is not above the critical-section mask
 Fails: supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt: deadline: the interrupt path did not stop the timer inside a critical section
 

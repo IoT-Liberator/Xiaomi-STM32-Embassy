@@ -1,5 +1,5 @@
 Board: meb1
-Suite: products
+Suite: four_boards
 Fails: meb1::two_keys_leave_our_companion_alone: restore to our companion
 
 --- a/mcu/crates/panel-service/src/controls.rs

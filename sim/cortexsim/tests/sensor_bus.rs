@@ -1,0 +1,150 @@
+//! The I2C buses of all five models when a device holds a line, for some clocks or for good, or
+//! a transfer is interrupted anywhere (docs/DRIVER_I2C.md). `functions` has the row that frees
+//! a blocked bus.
+
+mod harness;
+
+use harness::any_board::{MiioLink, Setup, Unit, both};
+
+/// A device that never lets go: the unit starts, says what is wrong, runs on, and leaves
+/// the stored settings alone, also when the line comes back.
+#[test]
+fn a_line_held_for_good_costs_the_sensors_and_not_the_settings() {
+    let mut u = Unit::new(Setup::default());
+    u.on();
+    let (power, sound, temperature) = (u.ids().power, u.ids().sound, u.ids().temperature);
+    assert!(u.keeps(sound, "false"));
+    u.run(3000);
+    let stored = both!(u, b => b.ee.borrow().memory.clone());
+    let mut u = Unit::silent(Setup::default());
+    let bus = u.buses()[0];
+    both!(u, b => {
+        b.ee.borrow_mut().memory = stored.clone();
+        b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, u32::MAX);
+    });
+    u.run(15_000);
+    assert_eq!(u.get(91, 1), "1", "the host has an answer");
+    assert_eq!(u.resets(), 0);
+    let faults: u32 = u.get(91, 3).parse().unwrap();
+    assert_eq!(faults & 32, 32, "settings memory");
+    if matches!(u.id, "mb3" | "mb5" | "vb4") {
+        assert_eq!((faults & 8, u.number(temperature)), (8, None), "same bus");
+    }
+    // It can be used.
+    u.set(power.0, power.1, "true");
+    u.run(4000);
+    assert_eq!(u.get(power.0, power.1), "true");
+    u.set(sound.0, sound.1, "true");
+    both!(u, b => b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, 0));
+    u.run(8000);
+    assert!(u.number(temperature).is_some(), "the sensor is back");
+    let now = both!(u, b => b.ee.borrow().memory.clone());
+    assert!(now == stored, "the stored settings were overwritten");
+}
+
+/// The software may be late at any moment of a transfer: the end of a read does not depend
+/// on its speed. The settings are read at the start, one short read after the other.
+#[test]
+fn no_delay_in_a_transfer_blocks_a_bus() {
+    let lost: Vec<String> = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..6u64).map(|part| scope.spawn(move || {
+            let mut u = Unit::silent(Setup::default());
+            for step in 0..6000 {
+                both!(u, b => {
+                    let now = b.mcu.ns() + 300_000 + part * 11_000;
+                    b.run_until_ns(now);
+                    if !b.mcu.cpu.sleeping {
+                        b.mcu.stand_still(true);
+                        b.run_until_ns(now + 130_000);
+                        b.mcu.stand_still(false);
+                    }
+                });
+                for bus in u.buses() {
+                    if u.blocked(*bus) {
+                        return Some(format!("I2C{bus} blocked, part {part}, step {step}"));
+                    }
+                }
+            }
+            u.run(4000);
+            // It was not blocked and freed again either: SDA was never pulled by hand.
+            let by_hand = both!(u, b => {
+                let faults = b.mcu.sys.p.f4.i2c_faults.get();
+                let sda = |port, pin| faults.iter().any(|f| f.pins.is_some_and(|p| p.1 == (port, pin)));
+                b.mcu.sys.p.f4.pin_events.borrow().iter().filter(|e| !e.level && sda(e.port, e.pin)).count()
+            });
+            if by_hand > 0 {
+                return Some(format!("freed {by_hand} times, part {part}"));
+            }
+            let faults: u32 = u.get(91, 3).parse().unwrap();
+            (faults & 32 != 0).then(|| format!("settings not read, part {part}"))
+        })).collect();
+        runs.into_iter().filter_map(|run| run.join().unwrap()).collect()
+    });
+    assert!(lost.is_empty(), "bus: {lost:?}");
+}
+
+/// A sensor bus that is blocked from before the start does not make the start a failed
+/// one: the healthy mark comes in its usual time, also when a device never lets go. The
+/// main loop stays far from its deadline of 150 ms.
+#[test]
+fn a_blocked_bus_does_not_fail_the_start() {
+    std::thread::scope(|scope| {
+        // The usual start first. SDA held for some clocks, for good, and a controller that
+        // is stuck while the program starts. The last one is blocked for good while the unit
+        // runs, with a setting to write.
+        let runs = [("free", 0), ("some clocks", 7), ("for good", u32::MAX), ("stuck", 1), ("while it runs", 0)].map(|(name, clocks)| {
+            scope.spawn(move || {
+                let mut u = Unit::fresh();
+                let buses = u.buses();
+                if name != "stuck" {
+                    both!(u, b => for bus in buses {
+                        b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, *bus, clocks);
+                    });
+                } else {
+                    u.run(300);
+                    both!(u, b => for bus in buses {
+                        b.mcu.sys.p.f4.i2c_stick(*bus);
+                    });
+                }
+                let (mut marked, mut busy) = (None, 0);
+                let mut since = None;
+                for step in 0..75_000 {
+                    if name == "while it runs" && step == 25_000 {
+                        for (s, p, v) in u.favorite_run() {
+                            u.change(s, p, v);
+                        }
+                        both!(u, b => for bus in buses {
+                            b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, *bus, u32::MAX);
+                        });
+                        let (s, p, _) = u.favorite_run()[1];
+                        u.change(s, p, "1");
+                    }
+                    both!(u, b => {
+                        let now = b.mcu.ns();
+                        b.run_until_ns(now + 200_000);
+                        // How long the program goes without a rest once it is up.
+                        if b.mcu.cpu.sleeping {
+                            since = None;
+                        } else if marked.is_some() {
+                            busy = busy.max(now - *since.get_or_insert(now));
+                        }
+                    });
+                    if marked.is_none() && u.failed_starts() == Some(0) {
+                        marked = Some(both!(u, b => b.mcu.ns()) / 1_000_000);
+                    }
+                }
+                assert_eq!(u.resets(), 0, "{name}: a restart");
+                assert_eq!(u.get(91, 1), "1", "{name}: no answer");
+                (name, marked, busy / 1000)
+            })
+        });
+        let results = runs.map(|run| run.join().unwrap());
+        let usual = results[0].1.expect("free: no healthy mark");
+        println!("start: {results:?} (healthy mark in ms, longest work without a rest in us)");
+        for (name, marked, busy) in results {
+            let marked = marked.unwrap_or_else(|| panic!("{name}: no healthy mark"));
+            assert!(marked <= usual + 1000, "{name}: marked after {marked} ms, usually {usual}");
+            assert!(busy < 75_000, "{name}: {busy} us without a rest");
+        }
+    });
+}

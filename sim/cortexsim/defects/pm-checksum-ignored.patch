@@ -1,5 +1,5 @@
 Board: mb3
-Suite: pm
+Suite: particles
 Fails: corrupt_frames_are_ignored: checksum: clock changed on corrupt frames
 
 --- a/mcu/crates/drivers/pms/src/lib.rs

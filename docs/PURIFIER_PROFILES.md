@@ -91,7 +91,7 @@ to the tested unit and builds. They do not establish that every
 combination of board, firmware and bootloader works.
 
 Elite, 4, 4 Pro and Smartmi have [register-level tests](../mcu/boards/purifier-ports/PORTS.md)
-and [simulation tests](../sim/cortexsim/tests/products.rs). The latter run the [packed file](IMAGE_FORMAT.md).
+and [simulation tests](../sim/cortexsim/tests/four_boards/main.rs). The latter run the [packed file](IMAGE_FORMAT.md).
 These four suites use a scripted MIIO host. The [paired tests](END_TO_END_SIMULATION.md)
 of the [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
 run all five controllers, and an update on the 3H.

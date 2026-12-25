@@ -1,5 +1,5 @@
 Board: mb3
-Suite: fault
+Suite: fault_stop
 Fails: a_fault_silences_the_buzzer: fault: buzzer not silenced
 
 --- a/mcu/apps/app-3h/src/fault.rs

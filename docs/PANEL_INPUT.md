@@ -139,4 +139,4 @@ With power off, power, lock and pairing actions remain available where mapped. T
 the result of an action that `Controls` has already applied.
 
 See the [3H gesture tests](../mcu/crates/gestures-3h/tests/input.rs), [3H input
-simulation](../sim/cortexsim/tests/input.rs) and [product panel tests](../mcu/crates/panel-service/tests/product_keys.rs).
+simulation](../sim/cortexsim/tests/gestures.rs) and [product panel tests](../mcu/crates/panel-service/tests/product_keys.rs).

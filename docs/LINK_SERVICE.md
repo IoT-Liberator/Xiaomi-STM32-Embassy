@@ -124,4 +124,4 @@ restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 [Device tests](../mcu/crates/miio-device/tests/) exercise parsing, deadlines
 and acknowledgment handling. [Front tests](../mcu/crates/link-service/tests/)
 exercise controller effects and service 91. The simulation has separate [3H link](../sim/cortexsim/tests/link.rs)
-and [other product](../sim/cortexsim/tests/products.rs) suites.
+and [other product](../sim/cortexsim/tests/four_boards/start_and_link.rs) suites.

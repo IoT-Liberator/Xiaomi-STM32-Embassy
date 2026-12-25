@@ -1,5 +1,5 @@
 Board: mb3
-Suite: bootattempt
+Suite: boot_attempt
 Fails: a_fresh_start_counts_one_attempt_and_marks_it_healthy: bootattempt: healthy mark missing
 Fails: an_earlier_unhealthy_attempt_is_counted: bootattempt: healthy mark missing
 

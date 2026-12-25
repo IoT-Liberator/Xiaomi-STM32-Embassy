@@ -1,5 +1,5 @@
 Board: mb3
-Suite: keys
+Suite: key_sampling
 Fails: a_long_press_is_reported_while_held_and_not_again_on_release: button: press after long press
 
 --- a/mcu/crates/purifier-core/src/button.rs

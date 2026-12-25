@@ -2,187 +2,18 @@
 //! sim/cortexsim/defects. It goes into a copy of the sources, the copy is
 //! built with the ordinary command, and the scenarios the patch names must
 //! fail with the message it names. The firmware sources know nothing of it.
+mod patch_file;
+mod working_copy;
+
 use crate::{
     board::Board,
     cargo::{self, CargoOpts},
-    pack::DEFECT,
     sim,
 };
 use anyhow::{Context, Result, bail, ensure};
-use clap::ValueEnum;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::{Command, Output},
-};
-
-/// A patch and what its header says.
-#[derive(Debug, PartialEq, Eq)]
-struct Defect {
-    name: String,
-    board: Board,
-    /// The test file of sim/cortexsim.
-    suite: String,
-    /// Scenario and the start of its failure message.
-    fails: Vec<(String, String)>,
-}
-
-impl Defect {
-    fn scenarios(&self) -> impl Iterator<Item = &str> {
-        self.fails.iter().map(|f| f.0.as_str())
-    }
-}
-
-fn parse(name: &str, patch: &str) -> Result<Defect> {
-    let mut defect = Defect {
-        name: name.to_owned(),
-        board: Board::Mb3,
-        suite: String::new(),
-        fails: Vec::new(),
-    };
-    for line in patch.lines().take_while(|l| !l.starts_with("--- ")) {
-        if let Some(board) = line.strip_prefix("Board: ") {
-            defect.board = Board::from_str(board, false)
-                .map_err(|e| anyhow::anyhow!("{name}: board {board}: {e}"))?;
-        } else if let Some(suite) = line.strip_prefix("Suite: ") {
-            suite.clone_into(&mut defect.suite);
-        } else if let Some(fails) = line.strip_prefix("Fails: ") {
-            let (scenario, message) = fails
-                .split_once(": ")
-                .with_context(|| format!("{name}: expected `scenario: message`, not {fails}"))?;
-            defect.fails.push((scenario.to_owned(), message.to_owned()));
-        }
-    }
-    ensure!(!defect.suite.is_empty(), "{name} names no suite");
-    ensure!(!defect.fails.is_empty(), "{name} names no scenario");
-    Ok(defect)
-}
-
-/// Those named, or one of several equal parts of all.
-fn select<'a>(
-    all: &'a [Defect],
-    only: Option<&str>,
-    shard: Option<&str>,
-) -> Result<Vec<&'a Defect>> {
-    if let Some(names) = only {
-        return names
-            .split(',')
-            .map(|name| {
-                all.iter()
-                    .find(|m| m.name == name)
-                    .with_context(|| format!("no patch for {name}"))
-            })
-            .collect();
-    }
-    let Some(shard) = shard else {
-        return Ok(all.iter().collect());
-    };
-    let (index, count) = shard
-        .split_once('/')
-        .context("expected a part such as 1/4")?;
-    let (index, count) = (index.parse::<usize>()?, count.parse::<usize>()?);
-    ensure!(
-        (1..=count).contains(&index) && count <= all.len(),
-        "invalid part {shard} of {}",
-        all.len()
-    );
-    Ok(
-        all[all.len() * (index - 1) / count..all.len() * index / count]
-            .iter()
-            .collect(),
-    )
-}
-
-fn patch(tree: &Path, patch: &Path, reverse: bool) -> Result<()> {
-    let mut c = Command::new("patch");
-    c.current_dir(tree).args([
-        "-p1",
-        "--force",
-        "--fuzz=0",
-        "--no-backup-if-mismatch",
-        "-i",
-    ]);
-    c.arg(patch);
-    if reverse {
-        c.arg("--reverse");
-    }
-    let out = c.output().context("run patch")?;
-    ensure!(
-        out.status.success(),
-        "{} does not apply:\n{}",
-        patch.display(),
-        String::from_utf8_lossy(&out.stdout)
-    );
-    Ok(())
-}
-
-/// Bring the copy up to date with the tracked sources. A file that is the same
-/// keeps its time, so that Cargo reuses the last build of the copy.
-fn copy(repository: &Path, to: &Path) -> Result<()> {
-    let list = Command::new("git")
-        .current_dir(repository)
-        .args(["ls-files", "-z", "mcu"])
-        .output()
-        .context("list the sources")?;
-    ensure!(list.status.success(), "the sources are not in Git");
-    let mut wanted = Vec::new();
-    for name in String::from_utf8(list.stdout)?
-        .split('\0')
-        .filter(|n| !n.is_empty())
-    {
-        let (from, into) = (repository.join(name), to.join(name));
-        // Removed and not committed yet.
-        let Ok(data) = fs::read(&from) else { continue };
-        if fs::read(&into).ok().as_deref() != Some(&data) {
-            fs::create_dir_all(into.parent().context("no parent")?)?;
-            fs::write(&into, data)?;
-        }
-        wanted.push(into);
-    }
-    prune(&to.join("mcu"), &wanted)?;
-    fs::write(to.join("mcu").join(DEFECT), "")?;
-    Ok(())
-}
-
-/// Remove what the sources no longer have, beside the builds.
-fn prune(dir: &Path, wanted: &[PathBuf]) -> Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            if path.file_name().is_some_and(|n| n != "target") {
-                prune(&path, wanted)?;
-            }
-        } else if !wanted.contains(&path) {
-            fs::remove_file(&path)?;
-        }
-    }
-    Ok(())
-}
-
-fn build(copy: &Path, board: Board, opts: CargoOpts) -> Result<PathBuf> {
-    let mut c = Command::new("cargo");
-    c.current_dir(copy.join("mcu"))
-        .args(["xtask", "build", "--board", board.id()])
-        .env_remove("CARGO_TARGET_DIR");
-    if opts.offline {
-        c.arg("--offline");
-    }
-    if opts.locked {
-        c.arg("--locked");
-    }
-    let out = c.output().context("build the copy")?;
-    ensure!(
-        out.status.success(),
-        "the copy does not build:\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    Ok(copy
-        .join("mcu/target")
-        .join(board.id())
-        .join(cargo::TARGET)
-        .join("release")
-        .join(board.app()))
-}
+use patch_file::{load, select};
+use std::{path::Path, process::Output};
+use working_copy::{build, copy, patch};
 
 pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<()> {
     let root = cargo::root()?;
@@ -263,20 +94,6 @@ fn judge<'a>(
         .output()?)
 }
 
-fn load(dir: &Path) -> Result<Vec<Defect>> {
-    let mut all = Vec::new();
-    for entry in fs::read_dir(dir).with_context(|| format!("read {}", dir.display()))? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|e| e == "patch") {
-            let name = path.file_stem().context("no name")?.to_string_lossy();
-            all.push(parse(&name, &fs::read_to_string(&path)?)?);
-        }
-    }
-    // The defects of one suite follow each other.
-    all.sort_by(|a, b| (a.board.id(), &a.suite, &a.name).cmp(&(b.board.id(), &b.suite, &b.name)));
-    Ok(all)
-}
-
 /// Every named scenario failed, with the message that shows it failed for the reason the defect
 /// gives it.
 fn verify(output: &str, expected: &[(String, String)]) -> Result<()> {
@@ -322,43 +139,5 @@ mod tests {
         assert!(verify(OUTPUT, &fails("Door Open", "door: clock")).is_err());
         assert!(verify(OUTPUT, &fails("other", "")).is_err());
         assert!(verify(OUTPUT, &fails("missing", "")).is_err());
-    }
-
-    #[test]
-    fn a_patch_names_its_board_suite_and_scenarios() {
-        let d = parse(
-            "x",
-            "Why.\n\nBoard: vb4\nSuite: pro\nFails: vb4::a_b: c: d\n--- a/f\nSuite: no\n",
-        )
-        .unwrap();
-        assert_eq!((d.board, d.suite.as_str()), (Board::Vb4, "pro"));
-        assert_eq!(d.fails, [("vb4::a_b".to_owned(), "c: d".to_owned())]);
-        assert!(parse("x", "Suite: pro\n--- a/f\n").is_err());
-        assert!(parse("x", "Fails: a: b\n--- a/f\n").is_err());
-    }
-
-    #[test]
-    fn the_parts_cover_every_patch_once() {
-        let all = load(&cargo::root().unwrap().join("../sim/cortexsim/defects")).unwrap();
-        assert!(all.len() > 40);
-        let names = |shard: &str| -> Vec<&str> {
-            select(&all, None, Some(shard))
-                .unwrap()
-                .iter()
-                .map(|m| m.name.as_str())
-                .collect()
-        };
-        let parts: Vec<&str> = ["1/4", "2/4", "3/4", "4/4"]
-            .into_iter()
-            .flat_map(names)
-            .collect();
-        assert_eq!(
-            parts,
-            all.iter().map(|m| m.name.as_str()).collect::<Vec<_>>()
-        );
-        for bad in ["0/2", "3/2", "2", "a/2", "1/999"] {
-            assert!(select(&all, None, Some(bad)).is_err());
-        }
-        assert!(select(&all, Some("missing"), None).is_err());
     }
 }

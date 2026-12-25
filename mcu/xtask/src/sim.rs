@@ -1,8 +1,7 @@
 //! The scenarios of sim/cortexsim, run on the packed file of a board.
 //!
 //! Each run is for one board and starts only its scenarios: those of its test files,
-//! without the ones that name another board (`mb5::...`, `mb5_...`) or that `ONLY` gives
-//! to others.
+//! without the ones in the module of another board (`mb5::...`).
 use crate::{
     board::Board::{self, Mb3, Mb5, Meb1, Vb4, Za1},
     cargo::CargoOpts,
@@ -10,62 +9,35 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path, process::Command};
 
-/// The test files of sim/cortexsim/tests and their boards.
+/// The test files of sim/cortexsim/tests, or directories with a `main.rs`, and their boards.
 const SUITES: &[(&str, &[Board])] = &[
-    ("bootattempt", &[Mb3]),
+    ("boards_with_loader_mark", &[Mb5, Vb4, Za1]),
+    ("boards_with_update_loader", &[Mb3, Mb5, Vb4, Za1]),
+    ("boot_attempt", &[Mb3]),
     ("buzzer", &[Mb3]),
     ("climate", &[Mb3]),
     ("curve", &[Mb3]),
     ("display", &[Mb3]),
     ("elite", &[Meb1]),
     ("events", &[Mb3]),
-    ("fault", &[Mb3]),
+    ("fault_stop", &[Mb3]),
     ("filter", &[Mb3]),
+    ("four_boards", &[Meb1, Mb5, Vb4, Za1]),
+    ("four_pro", &[Vb4]),
     ("functions", &Board::ALL),
+    ("gestures", &[Mb3]),
     ("handoff", &[Mb3]),
-    ("input", &[Mb3]),
-    ("keys", &[Mb3]),
+    ("key_sampling", &[Mb3]),
     ("link", &[Mb3]),
-    ("nv", &[Mb3]),
-    ("pm", &[Mb3]),
-    ("pro", &[Vb4]),
-    ("products", &[Meb1, Mb5, Vb4, Za1]),
+    ("main_loop_timing", &[Meb1, Mb5, Vb4, Za1]),
+    ("particles", &[Mb3]),
     ("restart", &Board::ALL),
     ("safety", &[Mb3]),
+    ("sensor_bus", &Board::ALL),
+    ("settings_memory", &[Mb3]),
     ("smoke", &[Mb3]),
+    ("supervisor_deadline", &[Mb3]),
     ("update", &[Mb3]),
-];
-
-/// Scenarios of a file for several boards that are not for all of them.
-const ONLY: &[(&str, &str, &[Board])] = &[
-    // The Elite takes the file itself, and the 3H's loader has a flag instead of a mark.
-    ("restart", "hands_over_to_the_loader", &[Mb5, Vb4, Za1]),
-    (
-        "restart",
-        "a_stop_during_the_hand_over_does_not_count",
-        &[Mb3, Mb5, Vb4, Za1],
-    ),
-    (
-        "restart",
-        "the_3h_keeps_its_latched_motor_over_a_restart",
-        &[Mb3],
-    ),
-    (
-        "restart",
-        "the_3h_watchdog_stands_still_with_its_core",
-        &[Mb3],
-    ),
-    // The 3H drives its motor from an interrupt, not from the main loop.
-    (
-        "restart",
-        "a_hang_stops_the_fan_within_200_ms",
-        &[Meb1, Mb5, Vb4, Za1],
-    ),
-    (
-        "restart",
-        "no_step_comes_near_the_deadline",
-        &[Meb1, Mb5, Vb4, Za1],
-    ),
 ];
 
 /// `cargo test` for these test files. Without `file` the scenarios run the program inside
@@ -103,29 +75,15 @@ pub fn scenarios(board: Board, elf: &Path, suites: &[&str]) -> Result<Vec<String
         .filter_map(|l| l.strip_suffix(": test"))
         .map(str::to_owned)
         .collect();
-    for (suite, name, _) in ONLY.iter().filter(|o| suites.contains(&o.0)) {
-        ensure!(
-            names.iter().any(|n| n == name),
-            "{suite} has no scenario {name}"
-        );
-    }
     names.retain(|name| is_for(board, name));
     Ok(names)
 }
 
+/// In no module of another board.
 fn is_for(board: Board, name: &str) -> bool {
-    if let Some((_, _, boards)) = ONLY.iter().find(|o| o.1 == name) {
-        return boards.contains(&board);
-    }
-    let named = |b: &Board| {
-        name.split("::").any(|part| {
-            part.strip_prefix(b.id())
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('_'))
-        })
-    };
     Board::ALL
         .iter()
-        .find(|b| named(b))
+        .find(|b| name.split("::").any(|part| part == b.id()))
         .is_none_or(|b| *b == board)
 }
 
@@ -192,7 +150,7 @@ mod tests {
         let mut files: Vec<_> = fs::read_dir(dir)
             .unwrap()
             .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+            .filter(|p| p.extension().is_some_and(|e| e == "rs") || p.join("main.rs").exists())
             .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
         files.sort();
@@ -200,13 +158,9 @@ mod tests {
     }
 
     #[test]
-    fn a_scenario_that_names_a_board_is_for_that_board() {
-        for name in ["mb5::starts", "family::mb5::starts", "mb5_starts"] {
-            assert!(is_for(Mb5, name) && !is_for(Vb4, name), "{name}");
-        }
+    fn a_scenario_in_the_module_of_a_board_is_for_that_board() {
+        assert!(is_for(Mb5, "mb5::starts") && !is_for(Vb4, "mb5::starts"));
         assert!(Board::ALL.iter().all(|b| is_for(*b, "starts")));
-        assert!(is_for(Mb3, "the_3h_watchdog_stands_still_with_its_core"));
-        assert!(!is_for(Za1, "the_3h_watchdog_stands_still_with_its_core"));
     }
 
     #[test]

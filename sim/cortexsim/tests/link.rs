@@ -1,13 +1,12 @@
-//! The MIIO link with a host standing in for the ESP32: identity, the probe of
+//! The 3H's MIIO link with a host standing in for the ESP32: identity, the probe of
 //! service 91, requests, a host that falls silent, and garbage on the line.
 
-mod common;
-use common::*;
-
+mod harness;
+use harness::{is_version, three_h::*};
 
 fn assert_clock_stays_zero(s: &mut Sim, ms: u64) {
     for _ in (0..ms).step_by(10) {
-        s.run_ms(10);
+        s.run(10);
         assert_eq!(s.clock(), 0, "commands: the clock running with door open");
     }
 }
@@ -15,7 +14,7 @@ fn assert_clock_stays_zero(s: &mut Sim, ms: u64) {
 #[test]
 fn miio_identity_then_polls() {
     let mut s = prepare_link();
-    s.host_wait_line("get_down", 4000, Some(0)).unwrap();
+    s.wait_line("get_down", 4000, 0).unwrap();
     let text = s.host_text(0);
     assert!(text.contains("model zhimi.airpurifier.mb3"), "miio: model line missing");
     assert!(!text.contains(" 91 "), "miio: service 91 before the probe");
@@ -25,11 +24,11 @@ fn miio_identity_then_polls() {
 fn the_probe_arms_service_91() {
     let mut s = prepare_link();
     s.establish();
-    let since = s.host_now();
-    s.run_ms(1000);
+    let since = s.now_ms();
+    s.run(1000);
     let reports = s.b.host.lines_since("properties_changed 91", since);
     assert!(!reports.is_empty(), "probe: no service 91 report after the probe");
-    let version = s.host_get(91, 5);
+    let version = s.get(91, 5);
     assert!(is_version(&version), "probe: 91:5 spelling {version}");
 }
 
@@ -37,12 +36,12 @@ fn the_probe_arms_service_91() {
 fn commands_are_requests() {
     let mut s = prepare_link();
     s.establish();
-    assert_eq!(s.host_set(2, 5, "3"), 0, "commands: manual mode refused");
-    assert_eq!(s.host_set(2, 4, "3"), 0, "commands: level 3 refused");
+    assert_eq!(s.set(2, 5, "3"), 0, "commands: manual mode refused");
+    assert_eq!(s.set(2, 4, "3"), 0, "commands: level 3 refused");
     // The first start waits for the EEPROM read-out.
     s.wait_for_clock(hz::MANUAL[2], FIRST_START_MS).expect("commands: the clock did not reach level 3");
-    s.host_wait_value(2, 4, "3", 1000, 200).unwrap();
-    assert_eq!(s.host_set(2, 4, "9"), -4005, "commands: expected -4005 for level 9");
+    s.wait_value(2, 4, "3", 1000, 200).unwrap();
+    assert_eq!(s.set(2, 4, "9"), -4005, "commands: expected -4005 for level 9");
     let clock = s.clock();
     assert_eq!(clock, hz::MANUAL[2], "commands: the clock changed after invalid level");
     // Requests arrive once per poll: alternate levels 1 and 3 for three
@@ -55,7 +54,7 @@ fn commands_are_requests() {
             let level = if (tick / 5) % 2 == 0 { 1 } else { 3 };
             s.b.host.queue.push_back(format!("down set_properties 2 4 {level}"));
         }
-        s.run_ms(20);
+        s.run(20);
         let c = s.clock();
         if c != previous {
             times.push(tick * 20);
@@ -76,15 +75,15 @@ fn commands_are_requests() {
 fn host_loss_keeps_the_fan_running_and_the_interlock_alive() {
     let mut s = prepare_link();
     s.establish();
-    s.host_set(2, 5, "3");
-    s.host_set(2, 4, "3");
+    s.set(2, 5, "3");
+    s.set(2, 4, "3");
     // The first start waits for the EEPROM read-out.
     s.wait_for_clock(hz::MANUAL[2], FIRST_START_MS).expect("the clock did not reach expected value");
     s.host_silent(true);
-    let since = s.host_now();
-    s.run_ms(9000);
+    let since = s.now_ms();
+    s.run(9000);
     let before = s.pulses();
-    s.run_ms(1000);
+    s.run(1000);
     let after = s.pulses();
     assert_eq!(s.clock(), hz::MANUAL[2], "host loss: the clock after host loss");
     assert!(after > before, "host loss: tach pulses stopped after host loss");
@@ -113,7 +112,7 @@ fn an_open_door_stops_the_fan_under_garbage_on_the_link() {
             s.b.set_door(true);
         }
         s.usart1_write(&data[chunk * 10..(chunk + 1) * 10]);
-        s.run_ms(1);
+        s.run(1);
     }
     s.b.opts.host_step_ms = 20;
     assert_eq!(s.clock(), 0, "door: reaction under link garbage exceeded 50 ms");

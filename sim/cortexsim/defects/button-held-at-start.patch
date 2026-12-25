@@ -1,5 +1,5 @@
 Board: mb3
-Suite: keys
+Suite: key_sampling
 Fails: a_button_held_at_start_reports_nothing_for_that_press: button: start-up press reported
 
 --- a/mcu/crates/purifier-core/src/button.rs

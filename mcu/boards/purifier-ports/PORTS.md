@@ -42,7 +42,7 @@ Repeated nominal speeds are intentional. Each table includes Auto, Sleep,
 Favorite and any Manual entries. The probe checks disabled output on
 startup and stop, PWM mode, polarity, pin assignment, IRQ vectors and
 latched contact stops. It also checks the motor's deadline before arming and
-after a synthetic expiry. Use [CortexSim](../../../sim/cortexsim/tests/products.rs)
+after a synthetic expiry. Use [CortexSim](../../../sim/cortexsim/tests/four_boards/main.rs)
 for application interaction, serial traffic, sensor reads and display transfers.
 
 ## Clock and interrupt ownership

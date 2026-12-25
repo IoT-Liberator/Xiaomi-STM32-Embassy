@@ -1,5 +1,5 @@
 Board: mb3
-Suite: restart
+Suite: boards_with_update_loader
 Fails: a_stop_during_the_hand_over_does_not_count: the hand-over counted
 
 --- a/mcu/crates/purifier-core/src/boot.rs

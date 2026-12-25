@@ -1,33 +1,32 @@
-//! The gestures of the front panel (docs/PANEL_INPUT.md), checked through what the
-//! MCU reports.
+//! The gestures of the 3H's two keys (docs/PANEL_INPUT.md), checked through what the MCU
+//! reports.
 
-mod common;
-use common::*;
-
+mod harness;
+use harness::three_h::*;
 
 fn touch(s: &mut Sim, ms: u64) {
     s.touch(true);
-    s.run_ms(ms);
+    s.run(ms);
     s.touch(false);
 }
 
 fn back(s: &mut Sim, ms: u64) {
     s.button(true);
-    s.run_ms(ms);
+    s.run(ms);
     s.button(false);
 }
 
 fn both(s: &mut Sim, ms: u64) {
     s.touch(true);
-    s.run_ms(200);
+    s.run(200);
     s.button(true);
-    s.run_ms(ms);
+    s.run(ms);
     s.button(false);
     s.touch(false);
 }
 
 fn should_become(s: &mut Sim, siid: u32, piid: u32, v: &str, failure: &str) {
-    if let Err(e) = s.host_wait_value(siid, piid, v, 1500, 100) {
+    if let Err(e) = s.wait_value(siid, piid, v, 1500, 100) {
         panic!("{failure}: {e}");
     }
 }
@@ -35,14 +34,14 @@ fn should_become(s: &mut Sim, siid: u32, piid: u32, v: &str, failure: &str) {
 /// `siid piid` was not `value` in any report or read since `since`, nor
 /// after 600 ms more.
 fn never_was(s: &mut Sim, siid: u32, piid: u32, v: &str, since: u64, failure: &str) {
-    s.run_ms(600);
-    s.host_get(siid, piid);
+    s.run(600);
+    s.get(siid, piid);
     let values = s.b.host.values_since(siid, piid, since);
     assert!(!values.iter().any(|x| x == v), "{failure}: {values:?}");
 }
 
 fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
-    assert_eq!(s.host_set(siid, piid, v), 0, "input: {siid}:{piid} {v} refused");
+    assert_eq!(s.set(siid, piid, v), 0, "input: {siid}:{piid} {v} refused");
 }
 
 fn seed_filter_use(s: &mut Sim, used: u32) {
@@ -66,7 +65,7 @@ fn a_short_touch_is_the_next_mode() {
 fn a_touch_held_three_seconds_switches_power() {
     let mut s = prepare_link();
     s.establish();
-    let since = s.host_now();
+    let since = s.now_ms();
     touch(&mut s, 2000);
     never_was(&mut s, 2, 2, "false", since, "input: power switched before three seconds");
     touch(&mut s, 3300);
@@ -95,13 +94,13 @@ fn both_keys_five_seconds_unlock_the_child_lock() {
     s.establish();
     set_ok(&mut s, 7, 1, "true");
     should_become(&mut s, 7, 1, "true", "input: child lock not set");
-    let since = s.host_now();
+    let since = s.now_ms();
     touch(&mut s, 200);
     never_was(&mut s, 2, 5, "1", since, "input: the child lock let a touch change the mode");
-    let since = s.host_now();
+    let since = s.now_ms();
     both(&mut s, 6000);
     should_become(&mut s, 7, 1, "false", "input: both keys 5 s did not unlock");
-    s.host_wait_event(91, 1, 1500, Some(since)).unwrap();
+    s.wait_event(91, 1, 1500, since).unwrap();
 }
 
 #[test]
@@ -112,11 +111,11 @@ fn both_keys_fifteen_seconds_restore_the_defaults() {
     should_become(&mut s, 2, 5, "1", "input: mode not set");
     back(&mut s, 150);
     should_become(&mut s, 6, 1, "1", "input: brightness not set");
-    let since = s.host_now();
+    let since = s.now_ms();
     both(&mut s, 15500);
     should_become(&mut s, 2, 5, "0", "input: factory reset did not restore the mode");
     should_become(&mut s, 6, 1, "0", "input: factory reset did not restore the brightness");
-    s.host_wait_line("restore", 3000, Some(since)).unwrap();
+    s.wait_line("restore", 3000, since).unwrap();
     // Passing the 5 s mark on the way does not ask for pairing.
     let pairing = s.b.host.events_since(91, 1, since);
     assert!(pairing.is_empty(), "input: a factory reset also asked the host to pair");
@@ -128,11 +127,11 @@ fn door_open_back_five_seconds_and_a_tap_reset_the_filter() {
     seed_filter_use(&mut s, 6_300_000);
     s.establish();
     s.b.set_door(true);
-    s.run_ms(300);
+    s.run(300);
     back(&mut s, 5300);
-    s.run_ms(500);
+    s.run(500);
     touch(&mut s, 150);
-    s.run_ms(3000);
+    s.run(3000);
     should_become(&mut s, 4, 3, "100", "input: filter life not reset after the confirming tap");
     should_become(&mut s, 4, 5, "0", "input: filter hours not reset after the confirming tap");
 }
@@ -142,12 +141,12 @@ fn a_filter_reset_without_the_tap_does_nothing() {
     let mut s = prepare_link();
     seed_filter_use(&mut s, 6_300_000);
     s.establish();
-    let since = s.host_now();
+    let since = s.now_ms();
     s.b.set_door(true);
-    s.run_ms(300);
+    s.run(300);
     back(&mut s, 5300);
     never_was(&mut s, 4, 3, "100", since, "input: filter reset without confirmation");
-    s.run_ms(6400);
+    s.run(6400);
     never_was(&mut s, 4, 3, "100", since, "input: filter reset without confirmation");
 }
 
@@ -157,13 +156,13 @@ fn a_filter_reset_without_the_tap_does_nothing() {
 #[test]
 fn to_a_stock_host_both_keys_five_seconds_send_restore() {
     let mut s = prepare_link();
-    s.host_wait_line("get_down", 4000, Some(0)).unwrap();
-    let since = s.host_now();
+    s.wait_line("get_down", 4000, 0).unwrap();
+    let since = s.now_ms();
     both(&mut s, 6000);
-    s.run_ms(2000);
+    s.run(2000);
     assert!(s.b.host.lines_since("restore", since).is_empty(), "input: restore to an unknown host");
-    s.run_ms(28_000);
+    s.run(28_000);
     both(&mut s, 6000);
-    s.host_wait_line("restore", 3000, Some(since)).unwrap();
+    s.wait_line("restore", 3000, since).unwrap();
     assert!(s.b.host.events_since(91, 1, since).is_empty(), "input: an unprobed host got event 91 1");
 }
