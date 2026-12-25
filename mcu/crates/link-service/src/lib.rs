@@ -94,8 +94,6 @@ impl Particles {
 pub struct Snapshot {
     /// Filter life, or `None` when unknown.
     pub filter: Option<purifier_core::FilterLife>,
-    /// Drive stopped and tach quiet for the standstill time.
-    pub standstill: bool,
     /// PM2.5 in µg/m³; `None` = no valid reading.
     pub pm25: Option<u16>,
     /// Temperature in 0.1 °C.
@@ -288,12 +286,6 @@ pub mod status_word {
         (previous & !LEVELS) | now | (rising << SEEN_SHIFT)
     }
 
-    /// The word with the levels alone: no flag is kept or set.
-    #[must_use]
-    pub const fn levels_only(levels: SupervisorLevels) -> u32 {
-        bits(levels)
-    }
-
     /// Whether publishing `levels` on top of `previous` changes a level.
     #[must_use]
     pub const fn level_changes(previous: u32, levels: SupervisorLevels) -> bool {
@@ -385,7 +377,6 @@ pub mod status_word {
                 }
             );
             assert_eq!(now(taken(word)), all);
-            assert_eq!(levels_only(all), taken(word));
         }
     }
 }

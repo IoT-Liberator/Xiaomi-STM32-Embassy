@@ -5,7 +5,7 @@ Fails: A Sensor That Never Answers Is A Fault From Boot: fault: 91:3 bit 3 is
 
 --- a/mcu/crates/link-service/src/front.rs
 +++ b/mcu/crates/link-service/src/front.rs
-@@ -654,7 +654,7 @@
+@@ -651,7 +651,7 @@
              ext_caps |= caps::SENSOR_SERIAL;
          }
          let fw = self.identity.fw;

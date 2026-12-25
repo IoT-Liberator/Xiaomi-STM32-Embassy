@@ -129,7 +129,7 @@ async fn run(mut uart: impl Read + Write) {
         }
         match event {
             Either4::First(Ok(n)) => {
-                link.observe_standstill(now_ms, STANDSTILL.load(Ordering::Relaxed));
+                link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
                 link.on_bytes(now_ms, &input[..n], &mut ctl);
             }
             Either4::First(Err(_)) => {
@@ -208,7 +208,6 @@ async fn run(mut uart: impl Read + Write) {
             rh: th.map(|v| v.1),
             th_fault,
             nvm_fault: crate::nv::fault(),
-            standstill: STANDSTILL.load(Ordering::Relaxed),
             door_open: supervisor.now.door_open,
             stall_backoff: supervisor.now.stall_backoff,
             latched: supervisor.now.latched,
@@ -305,7 +304,7 @@ async fn run(mut uart: impl Read + Write) {
             // The awaits above took time: decide on a fresh reading. A fan that started
             // turning again delays the hand-over to its longest wait.
             let now_ms = embassy_time::Instant::now().as_millis();
-            link.observe_standstill(now_ms, STANDSTILL.load(Ordering::Relaxed));
+            link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
             if link.handover_due(now_ms) {
                 // No flush of the log here: a blocked log transport must not be able to
                 // hold an accepted hand-over.

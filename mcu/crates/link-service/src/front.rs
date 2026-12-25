@@ -231,15 +231,9 @@ impl Front {
         core::mem::take(&mut self.miio_update_silence)
     }
 
-    /// Whether the application must request zero speed.
+    /// Whether a MIIO `down update_fw` is being served: the application must request zero speed.
     #[must_use]
     pub const fn update_hold(&self) -> bool {
-        self.miio_update_at.is_some()
-    }
-
-    /// Whether a MIIO `down update_fw` is being served (the stock update path).
-    #[must_use]
-    pub const fn miio_update_requested(&self) -> bool {
         self.miio_update_at.is_some()
     }
 
@@ -253,7 +247,7 @@ impl Front {
     }
 
     /// Update the safe-state observation before processing incoming bytes.
-    pub fn observe_standstill(&mut self, _now_ms: u64, standstill: bool) {
+    pub fn observe_standstill(&mut self, standstill: bool) {
         self.standstill = standstill;
     }
 
