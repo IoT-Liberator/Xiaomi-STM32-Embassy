@@ -114,7 +114,7 @@ a QR and a countdown. A transition into fault or door-open state removes
 the code and dismisses incompatible feedback. A timer-only indicator can
 return with the main screen while its time remains.
 
-The [pairing layout](../mcu/crates/ui/src/screens.rs) is dark on white, as phone
+The [pairing layout](../mcu/crates/ui/src/screens/pairing.rs) is dark on white, as phone
 cameras expect a QR. Both pages group 11 digits as 4–3–4. The large-code page
 shows 21 digits as 7–7–7. A short touch on 3H or a rear-key hold on Elite, 4 or 4 Pro switches
 pages. Smartmi can show the QR and the 11-digit form. It has no local page
