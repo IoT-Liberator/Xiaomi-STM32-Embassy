@@ -1,7 +1,8 @@
-//! The pairing code, MIIO 91:20 (MIIO_EXTENSIONS.md §4). It is never logged. The link checks a request, keeps a
-//! copy for the display and tells the application to hide it again on an empty value and when
-//! the extension is disarmed. A value with the timeout alone is a window opened without a code
-//! (by a controller): the display keeps its normal screen with a Matter mark and the time left.
+//! The pairing code, MIIO 91:20 (MIIO_EXTENSIONS.md §4). It is never logged. The link checks a
+//! request, keeps a copy for the display and tells the application to hide it again on an empty
+//! value and when the extension is disarmed. A value with the timeout alone is a window opened
+//! without a code (by a controller): the display keeps its normal screen with a Matter mark and
+//! the time left.
 
 use miio_device::code;
 
