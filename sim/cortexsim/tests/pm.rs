@@ -67,9 +67,9 @@ const LOOK_MS: u64 = 10_000;
 fn pm_reading_reaches_air_telemetry() {
     let Some(mut s) = prepare_link() else { return };
     s.establish();
-    wait_for_air(&mut s, 50, 2500, "telemetry: initial Air reading missing");
+    wait_for_air(&mut s, 54, 2500, "telemetry: initial Air reading missing");
     set_pm(&s, 63);
-    wait_for_air(&mut s, 37, 2500, "telemetry: PM 37 missing");
+    wait_for_air(&mut s, 39, 2500, "telemetry: PM 39 missing");
 }
 
 #[test]
@@ -77,7 +77,9 @@ fn header_0x42_readings_are_corrected_over_the_whole_range() {
     let Some(mut s) = prepare_link() else { return };
     s.establish();
     set_pm(&s, 2300);
-    wait_for_air(&mut s, 667, 2500, "correction: raw 2300 not reported as 667");
+    wait_for_air(&mut s, 999, 2500, "correction: raw 2300 not reported as 999");
+    set_pm(&s, 300);
+    wait_for_air(&mut s, 215, 2500, "correction: raw 300 not reported as 215");
     set_pm(&s, 20000);
     wait_for_air(&mut s, 999, 2500, "correction: raw 20000 not capped at 999");
     set_pm(&s, 1);
@@ -114,7 +116,7 @@ fn corrupt_frames_are_ignored() {
         s.host_run(50);
         assert!(s.clock().abs_diff(97) <= 1, "checksum: clock changed on corrupt frames");
     }
-    assert!(!s.b.host.values_since(3, 6, since).contains(&"160".to_string()), "checksum: corrupt PM appeared in 3:6");
+    assert!(!s.b.host.values_since(3, 6, since).contains(&"215".to_string()), "checksum: corrupt PM appeared in 3:6");
     s.b.pms.borrow_mut().corrupt_checksum = false;
     wait_for_clock_near(&mut s, 475, 3000 + LOOK_MS, "checksum: valid reading did not recover");
 }
@@ -152,7 +154,7 @@ fn parser_resynchronises_after_garbage_and_a_truncated_frame() {
     let now = s.b.now_ps();
     s.b.pms.borrow_mut().send_garbage(now, 7);
     s.b.pms.borrow_mut().send_truncated(now, 20);
-    set_pm(&s, 240);
+    set_pm(&s, 200);
     wait_for_clock_near(&mut s, 400, 3500 + LOOK_MS, "parser: did not resynchronise");
 }
 
@@ -213,8 +215,10 @@ fn auto_steps_are_those_of_the_original() {
         same(78, 300), same(61, 300), same(56, 300), same(51, 225), same(89, 300), same(304, 525), same(61, 375), (14, 375, 165),
         same(6, 100), (40, 100, 165), same(6, 100), (56, 100, 165), same(6, 100),
     ];
+    // The first ones again from an H42 sensor, by what it sends.
+    let converted: Vec<_> = [10, 24, 40, 24, 64, 72, 112, 120, 140, 168, 224, 360, 336, 248, 216, 200, 104].into_iter().zip(&empty).map(|(raw, step)| (raw, step.1, step.2)).collect();
     let wrong: Vec<String> = std::thread::scope(|scope| {
-        let runs = [("empty", false, empty), ("other", true, other)].map(|(name, stored, steps)| {
+        let runs = [("empty", 0x44, false, empty), ("other", 0x44, true, other), ("empty, H42,", 0x42, false, converted)].map(|(name, header, stored, steps)| {
             scope.spawn(move || {
                 let mut s = prepare_link()?;
                 if stored {
@@ -228,8 +232,8 @@ fn auto_steps_are_those_of_the_original() {
                         memory.poke(0x20 + i, *b);
                     }
                 }
-                // Its readings are taken as they are.
-                s.b.pms.borrow_mut().header = 0x44;
+                // H44 readings are taken as they are.
+                s.b.pms.borrow_mut().header = header;
                 set_pm(&s, steps[0].0);
                 s.establish();
                 s.host_set(2, 2, "true");
@@ -253,7 +257,7 @@ fn auto_steps_are_those_of_the_original() {
 fn sensor_silence_raises_and_clears_the_pm_sensor_fault() {
     let Some(mut s) = prepare_link() else { return };
     s.establish();
-    wait_for_air(&mut s, 50, 2500, "pm-fault: initial reading missing");
+    wait_for_air(&mut s, 54, 2500, "pm-fault: initial reading missing");
     let m: u32 = s.host_get(91, 3).parse().unwrap();
     assert_eq!(m & 4, 0, "pm-fault: fault set with the sensor flowing");
     s.host_run(1200);

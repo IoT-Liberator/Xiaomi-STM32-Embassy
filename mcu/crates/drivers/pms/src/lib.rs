@@ -1,6 +1,6 @@
 //! Streaming PM sensor frames. v17 fact: variant selection at 0x0800E06E,
-//! frame parser at 0x0801FBFC; kind 42 correction at 0x0801FE28…0x0801FE98,
-//! [`Reading::reported_pm25`] retains the established 3H Rust calibration.
+//! frame parser at 0x0801FBFC; kind 42 correction at 0x0801FE28…0x0801FE98.
+//! [`stock_h42`] is the conversion for header-0x42 sensors on every board.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -111,7 +111,7 @@ impl Reading {
         matches!(self.kind, Kind::H42 | Kind::H44)
     }
     /// Raw PM2.5 at CF=1 (word 1, bytes 6–7), µg/m³; every kind sends it and v17 reads it. Use
-    /// [`Reading::reported_pm25`] for the 3H Rust reporting policy.
+    /// [`Reading::reported_pm25`] for what the 3H reports.
     #[must_use]
     pub fn pm25(&self) -> u16 {
         self.word(1)
@@ -177,18 +177,14 @@ impl Reading {
         self.word(12).to_be_bytes()[1]
     }
 
-    /// Established 3H Rust reading in µg/m³. The H42 policy computes
-    /// `0.38 × raw / (0.62 + 0.0003 × raw)` for raw values of 2 or more,
-    /// capped at 999. H43 and H44 return the raw concentration.
-    ///
-    /// Replaying the original MCU parser at 0x0801FE28 gives a different
-    /// denominator and different boundary handling. See the separate H42
-    /// comparison in tests/frames.rs. Changing calibration is a product decision.
+    /// PM2.5 of the 3H in µg/m³. An H42 reading is converted by [`stock_h42`], except that
+    /// 0 and 1 stay as they are and nothing is above [`REPORTED_MAX`]. H43 and H44 return
+    /// the raw concentration.
     #[must_use]
     pub fn reported_pm25(&self) -> u16 {
         match self.kind {
-            Kind::H42 => correct_h42(self.pm25()),
-            Kind::H43 | Kind::H44 => self.pm25(),
+            Kind::H42 if self.pm25() >= 2 => stock_h42(self.pm25()).min(REPORTED_MAX),
+            _ => self.pm25(),
         }
     }
 }
@@ -196,19 +192,30 @@ impl Reading {
 /// Highest PM2.5 value reported for a header-0x42 sensor: the most the display and MIIO show.
 pub const REPORTED_MAX: u16 = 999;
 
-/// Correction for header-0x42 sensors; see [`Reading::reported_pm25`].
+/// The conversion of the originals for header-0x42 sensors, before display limits:
+/// `0.38 × raw / (0.62 - 0.0003 × raw)`, and 999 from 1000 on.
+///
+/// The three exact results reflect floating-point truncation in the original
+/// double-precision calculation. All other inputs in 2..=999 match the rational curve.
+/// Just below 1000 it exceeds 999.
 #[must_use]
-pub fn correct_h42(raw: u16) -> u16 {
-    if raw < 2 {
-        return raw;
+pub fn stock_h42(raw: u16) -> u16 {
+    match raw {
+        0 | 1 => 0,
+        1000.. => 999,
+        40 => 24,
+        496 => 399,
+        800 => 799,
+        _ => {
+            let x = u32::from(raw);
+            // 2 <= x <= 999: the divisor is at least 3203.
+            let y = 3800u32
+                .saturating_mul(x)
+                .checked_div(6200u32.saturating_sub(x.saturating_mul(3)))
+                .unwrap_or(0);
+            u16::try_from(y).unwrap_or(u16::MAX)
+        }
     }
-    let x = u32::from(raw);
-    // x <= 65535: 3800·x < 2^28 and the divisor is at least 6206, so nothing overflows.
-    let y = 3800u32
-        .saturating_mul(x)
-        .checked_div(6200u32.saturating_add(3u32.saturating_mul(x)))
-        .unwrap_or(0);
-    u16::try_from(y).unwrap_or(u16::MAX).min(REPORTED_MAX)
 }
 
 /// Validate exactly one frame.

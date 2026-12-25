@@ -137,7 +137,7 @@ The table gives complete command frames in hexadecimal.
 | Field | Purifier behaviour |
 | --- | --- |
 | First byte | H42, H43 or H44 depending on the [profile](DRIVER_PMS.md). The 3H v17 parser selects the variant at `0x0801FBFC`. |
-| PM2.5 | [H42 calibration](DRIVER_PMS.md#h42-calibration) differs between 3H Rust and the 4 family. The 3H H43 bench sensor repeated PM2.5 in both fields and stopped at 2300 µg/m³. |
+| PM2.5 | H42 readings are [converted](DRIVER_PMS.md#h42-calibration). The 3H H43 bench sensor repeated PM2.5 in both fields and stopped at 2300 µg/m³. |
 | Bytes 10–11 | The original 3H H42 sensor sends its fan speed here. Elite and 4 Pro can use these bytes as a [unitless coarse index](DRIVER_PMS.md#h44-secondary-channel) on H44. |
 | Bytes 28–29 | The 3H bench sensors sent `9A 00` (H42) and `80 00` (H43). Elite uses the low nibble of byte 29 to select the secondary channel. |
 | Host commands | 3H Rust sends [Cubic identity requests](PM2008M_UART.md) when its first valid frame is H43. The 4 and 4 Pro do the same, Elite and Smartmi send none. |

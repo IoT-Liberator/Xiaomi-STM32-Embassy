@@ -79,9 +79,7 @@ A peripheral added to either port must use the effective frequencies.
   [restart rule](FAULT_STOP.md#after-a-stop-on-all-five) of the 3H.
   Masked interrupts, power stages, real fan feedback, sensor calibration,
   filter hardware and physical clock stability remain unqualified.
-* [H42 calibration](DRIVER_PMS.md) is deliberately unchanged. Synthetic raw
-  values 75 and 300 produce 44 and 160 on the 3H Rust path, and 47 and 215
-  with the reference parser and the 4 family H42 conversion. Both sets have regression cases.
+* [H42 readings](DRIVER_PMS.md#h42-calibration) have one conversion on all boards.
 
 ## Verification by model
 

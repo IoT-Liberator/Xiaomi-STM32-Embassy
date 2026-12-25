@@ -40,24 +40,16 @@ values supplied to [Auto control](AUTO_CURVE.md).
 
 ## H42 calibration
 
-The [3H Rust path](../mcu/crates/drivers/pms/src/lib.rs) preserves 0 and
-1. Otherwise it truncates `3800 * raw / (6200 + 3 * raw)` and caps the
-result at 999.
+All boards that take H42 frames share [one conversion](../mcu/crates/drivers/pms/src/lib.rs),
+that of the originals. It truncates `3800 * raw / (6200 - 3 * raw)`, with the
+floating-point results 40 → 24, 496 → 399 and 800 → 799, and gives 999 from 1000 on.
 
-The [4 and 4 Pro path](../mcu/crates/product-inputs/src/particles.rs)
-reproduces the reference parser also observed on 3H v17 at
-`0x0801FE28…0x0801FE98`. It returns 0 below 2 and 999 at or above 1000.
-In between it truncates `3800 * raw / (6200 - 3 * raw)`, with the original
-floating-point boundary results 40 → 24, 496 → 399 and 800 → 799. It can
-exceed 999 just before the discontinuity.
+| Raw PM2.5 | 10 | 40 | 75 | 300 | 496 | 800 | 1000 and more |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| µg/m³ | 6 | 24 | 47 | 215 | 399 | 799 | 999 |
 
-| Raw PM2.5 | 3H Rust | 4 / 4 Pro Rust and reference parser |
-| ---: | ---: | ---: |
-| 1 | 1 | 0 |
-| 75 | 44 | 47 |
-| 300 | 160 | 215 |
-| 999 | 412 | 1185 |
-| 1000 | 413 | 999 |
+Just below 1000 the curve goes past 999. The 3H ends there, and 4 and 4 Pro at their
+publication limit. The 3H reports a raw 0 and 1 unchanged, 4 and 4 Pro as 0.
 
 ## H43 identity and calibration
 
@@ -146,7 +138,7 @@ does not reproduce that duty cycle.
 
 - [Frame tests](../mcu/crates/drivers/pms/tests/frames.rs) and
   [product vectors](../mcu/crates/product-inputs/tests/profiles.rs) cover
-  both H42 calculations, H44 layouts and invalid frames.
+  the H42 conversion, H44 layouts and invalid frames.
 - [Cubic tests](../mcu/crates/drivers/pms/tests/cubic.rs) exercise reply
   parsing. The [3H PM simulation](../sim/cortexsim/tests/pm.rs) covers
   streaming, recovery, expiry, door interlocks under load and the Cubic

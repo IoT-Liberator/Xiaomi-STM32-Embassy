@@ -6,9 +6,10 @@
 pub mod gas;
 pub mod nv;
 mod particles;
+pub use drv_pms::stock_h42;
 pub use drv_sensirion::{FrameError, Reading};
 pub use gas::{Gas, GasSample};
-pub use particles::{Line, Particles, Sample, stock_h42};
+pub use particles::{Line, Particles, Sample};
 
 /// Board family selected by the application.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

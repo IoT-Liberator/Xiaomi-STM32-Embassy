@@ -53,25 +53,6 @@ pub struct Line {
     pub hold: Option<bool>,
 }
 
-/// Original 4/4 Pro H42 parser, before downstream display limits.
-/// The three exact-boundary results reflect floating-point truncation in
-/// the original double-precision calculation. All other inputs in 2..999
-/// match the rational curve exactly. Keep the discontinuity at 1000.
-#[must_use]
-pub const fn stock_h42(raw: u16) -> u16 {
-    match raw {
-        0 | 1 => 0,
-        1000.. => 999,
-        40 => 24,
-        496 => 399,
-        800 => 799,
-        _ => {
-            let x = raw as u32;
-            (3800 * x / (6200 - 3 * x)) as u16
-        }
-    }
-}
-
 /// Byte stream shared by the four board profiles. The task timestamps each
 /// returned sample and lets its previous reading expire after invalid frames.
 pub struct Particles {
@@ -214,7 +195,7 @@ impl Particles {
                 pm
             }
             (Model::Za1, Kind::H44) => raw.max(1),
-            (Model::Mb5 | Model::Vb4, Kind::H42) => stock_h42(raw),
+            (Model::Mb5 | Model::Vb4, Kind::H42) => drv_pms::stock_h42(raw),
             (Model::Vb4, Kind::H44) if self.last == Some(Kind::H44) => {
                 // The autodetection frame sets the type only. Dedicated
                 // frames then populate the secondary word at bytes 10–11.
