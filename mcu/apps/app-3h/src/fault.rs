@@ -63,11 +63,13 @@ fn defmt_panic() -> ! {
 }
 
 #[panic_handler]
-fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
+fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     cortex_m::interrupt::disable();
     stop();
     if !LOGGING.swap(true, Ordering::Relaxed) {
-        defmt::error!("fault: panic {}", defmt::Display2Format(info));
+        // Not what and where: that would put the messages and source paths of every crate into
+        // the file.
+        defmt::error!("fault: panic");
         defmt::flush();
     }
     stop_then_reset_or_halt(why::PANIC)
