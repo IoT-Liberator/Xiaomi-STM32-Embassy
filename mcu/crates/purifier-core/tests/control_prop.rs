@@ -51,6 +51,7 @@ fn raw() -> SpeedTableRaw {
             },
         ],
         auto_hysteresis: 0,
+        auto_low_hz: None,
         auto_no_reading_hz: 1000,
     }
 }
@@ -95,22 +96,22 @@ proptest! {
     fn demand_is_positive_exactly_when_enabled(power in any::<bool>(), present in any::<bool>(), mode in 0u8..4, pm in proptest::option::of(any::<u16>()), level in 1u8..=3, fav in 0u8..=14) {
         let mut s=initial(); s.power=power; s.mode=match mode {0=>Mode::Auto,1=>Mode::Sleep,2=>Mode::Favorite,_=>Mode::Manual}; s.fan_level=level; s.favorite_level=fav;
         let mut ctl=Controller::new(s, if present { SpeedTable::new(raw(), motor()) } else {None});
-        let hz=ctl.demand_hz(pm); prop_assert_eq!(hz == 0, !power || !present);
+        let hz=ctl.demand_hz(0, pm); prop_assert_eq!(hz == 0, !power || !present);
         if power && present { match s.mode { Mode::Sleep => prop_assert_eq!(hz,400), Mode::Manual => prop_assert!([600,1000,1600].contains(&hz)), Mode::Auto => prop_assert!([600,1000,1600,2400,2600,2800].contains(&hz)), Mode::Favorite => prop_assert!((400..=2400).contains(&hz)) } }
     }
     #[test]
     fn auto_monotone(a in any::<u16>(), b in any::<u16>()) {
         let mut ctl=Controller::new(initial(),SpeedTable::new(raw(), motor()));
-        prop_assert!(ctl.demand_hz(Some(a.min(b))) <= ctl.demand_hz(Some(a.max(b))));
+        prop_assert!(ctl.demand_hz(0, Some(a.min(b))) <= ctl.demand_hz(0, Some(a.max(b))));
     }
     #[test]
     fn favorite_monotone_and_endpoints(a in 0u8..=14, b in 0u8..=14) {
         let mut s=initial(); s.mode=Mode::Favorite;
         let mut ctl=Controller::new(s,SpeedTable::new(raw(), motor()));
-        ctl.apply(Request::SetFavoriteLevel(a.min(b))).unwrap(); let low=ctl.demand_hz(None);
-        ctl.apply(Request::SetFavoriteLevel(a.max(b))).unwrap(); prop_assert!(low <= ctl.demand_hz(None));
-        ctl.apply(Request::SetFavoriteLevel(0)).unwrap(); prop_assert_eq!(ctl.demand_hz(None),400);
-        ctl.apply(Request::SetFavoriteLevel(14)).unwrap(); prop_assert_eq!(ctl.demand_hz(None),2400);
+        ctl.apply(Request::SetFavoriteLevel(a.min(b))).unwrap(); let low=ctl.demand_hz(0, None);
+        ctl.apply(Request::SetFavoriteLevel(a.max(b))).unwrap(); prop_assert!(low <= ctl.demand_hz(0, None));
+        ctl.apply(Request::SetFavoriteLevel(0)).unwrap(); prop_assert_eq!(ctl.demand_hz(0, None),400);
+        ctl.apply(Request::SetFavoriteLevel(14)).unwrap(); prop_assert_eq!(ctl.demand_hz(0, None),2400);
     }
     #[test]
     fn validation_rejects_each_rule(zero in 0usize..8, threshold in any::<u16>()) {
@@ -151,9 +152,9 @@ proptest! {
         let mut held = Controller::new(initial(), SpeedTable::new(t, motor()));
         let mut zero = Controller::new(initial(), SpeedTable::new(raw(), motor()));
         for pm in values {
-            let actual = held.demand_hz(Some(pm));
+            let actual = held.demand_hz(0, Some(pm));
             prop_assert!(plain(pm) <= actual && actual <= plain(pm.saturating_add(h)));
-            prop_assert_eq!(zero.demand_hz(Some(pm)), plain(pm));
+            prop_assert_eq!(zero.demand_hz(0, Some(pm)), plain(pm));
         }
     }
 }
@@ -168,10 +169,10 @@ proptest! {
         let high = table.auto_steps.get(index + 1).map_or(u16::MAX, |next| next.pm25_at_least - 1);
         let width = u32::from(high) - u32::from(low) + 1;
         let mut ctl = Controller::new(initial(), SpeedTable::new(table, motor()));
-        prop_assert_eq!(ctl.demand_hz(Some(step.pm25_at_least)), step.hz);
+        prop_assert_eq!(ctl.demand_hz(0, Some(step.pm25_at_least)), step.hz);
         for v in values {
             let pm = u16::try_from(u32::from(low) + u32::from(v) % width).unwrap();
-            prop_assert_eq!(ctl.demand_hz(Some(pm)), step.hz);
+            prop_assert_eq!(ctl.demand_hz(0, Some(pm)), step.hz);
         }
     }
 }

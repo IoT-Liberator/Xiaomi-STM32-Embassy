@@ -126,7 +126,7 @@ impl Cycle {
             pm_fault,
             th_fault,
         } = self.sensors.update(input);
-        let legacy = ctl.demand_hz(pm);
+        let legacy = ctl.demand_hz(now_ms, pm);
         let (demand, curve_out) = self.curve.step(input, ctl, link, legacy, 0);
         if let Some(rpm) = link.take_motor_set() {
             self.motor_override = self.motor.map(|motor| {

@@ -16,9 +16,9 @@ boards request nominal RPM and convert to timer settings at the board boundary.
 
 | Profile | PM2.5 limits | Auto commands | Sleep | Additional policy |
 | --- | --- | --- | ---: | --- |
-| 3H reference | 35, 75, 115, 150, 250 | 97, 192, 325, 400, 475, 537 Hz | 97 Hz | Per-unit threshold and speeds from EEPROM |
+| 3H reference | 35, 75, 115, 150, 250 | 97, 192, 325, 400, 475, 537 Hz | 97 Hz | Second limit and speeds from the EEPROM, 165 Hz from 21, [one step early near a limit](#3h-and-4-near-a-limit) |
 | Elite | 20, 35, 55, 100, 150 | 470, 900, 1150, 1250, 1400, 1700 RPM | 470 RPM | Coarse index, 5 s hold |
-| 4 | 20, 35, 55, 100, 150 | 450, 900, 1050, 1250, 1500, 2000 RPM | 450 RPM | [One step early near a limit](#the-4-near-a-limit), a look every 10 s |
+| 4 | 20, 35, 55, 100, 150 | 450, 900, 1050, 1250, 1500, 2000 RPM | 450 RPM | [One step early near a limit](#3h-and-4-near-a-limit) |
 | 4 Pro | 20, 35, 55, 100, 150 | 490, 860, 900, 1050, 1360, 1650 RPM | 490 RPM | Coarse index, highest speed from 150 |
 | Smartmi | 20, 35, 40, 55, 150 | 420, 640, 1250, 1410, 1700, 2150 RPM | 420 RPM | PM2.5 only |
 
@@ -29,25 +29,32 @@ elapsed since it last matched. For example, PM2.5 of 20 and index 39 give
 band 4, with a nominal Elite target of 1400 RPM. The air-quality property
 can change before the speed does.
 
-### The 4 near a limit
+### 3H and 4 near a limit
 
-The 4 ends a change of speed one step early while PM2.5 is within 7 µg/m³ of a
-limit, on the way up and down. At 60 it goes up from the lowest step to the third
-and down from the highest to the fifth. From 17 to 20 it keeps its step, and only
-16 and less brings the lowest one. From 150 the band is the highest. While its
-speed fits the air it looks every ten seconds, and one step short of it at each
-reading.
+The 3H and the 4 end a change of speed one step early while PM2.5 is within 7 µg/m³
+of a limit, on the way up and down. On the 4, 60 brings the third step from the
+lowest one and the fifth from the highest. While the speed fits the air they look
+every ten seconds, and one step short of it at each reading.
 
-The simulation checks the speeds of Elite, 4, 4 Pro and Smartmi at every limit, up
-and down, against those measured on the original firmware. 4 Pro
+- **3H**: from 21 to 35 the fan runs at 165 Hz, between the first two speeds of the
+  table. This speed is not a setting of the unit, and the second limit and the other
+  speeds are. From 11 to 20 the fan goes down to 165 Hz and no further, and up from
+  the lowest speed only above 20.
+- **4**: from 17 to 20 the fan goes down to the second step and no further. From 150
+  the band is the highest.
+
+[Where the originals do otherwise](MIIO_PARITY.md#differences-from-the-original-firmware)
+is listed.
+
+The simulation checks the speeds of all five models, up and down, against those
+measured on the original firmware, on the 3H with two settings memories. 4 Pro
 and Smartmi follow each reading. Their originals look at the air every two seconds.
 
 With no fresh observation, normal Auto falls back to the profile's sleep
 speed. The [4 and 4 Pro application](../mcu/apps/app-purifier/src/lib.rs)
 also starts at that speed for 500 ms. The [nominal profiles](../mcu/crates/profiles/src/lib.rs)
 and [band selector](../mcu/crates/purifier-core/src/profile.rs) define these
-policies. The 3H reference table
-uses the current PM2.5 value without the stock averaging delay.
+policies.
 
 ## 2. Continuous response
 

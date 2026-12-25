@@ -300,10 +300,12 @@ pub const STOCK_PM25_BANDS: [u16; 5] = [35, 75, 115, 150, 250];
 /// level 3 and the maximum favorite speed.
 pub const STOCK_AUTO_HZ: [u16; purifier_core::AUTO_STEPS] = [97, 192, 325, 400, 475, 537];
 
+/// Stock Auto fan clock from 21 to 35 µg/m³, not a setting of the unit (Hz).
+pub const STOCK_AUTO_LOW_HZ: u16 = 165;
+
 /// The stock speed table of the reference unit. Stock enters a band above its lower limit, so
 /// each step starts one above the previous band's limit. Auto without a PM2.5 reading runs at
-/// the sleep speed. The stock PM2.5 averaging and its delay before the first step are not
-/// reproduced; there is no hysteresis.
+/// the sleep speed.
 #[must_use]
 pub const fn speed_table() -> purifier_core::SpeedTableRaw {
     use purifier_core::{AutoStep, SpeedTableRaw};
@@ -340,6 +342,7 @@ pub const fn speed_table() -> purifier_core::SpeedTableRaw {
             },
         ],
         auto_hysteresis: 0,
+        auto_low_hz: Some(STOCK_AUTO_LOW_HZ),
         auto_no_reading_hz: STOCK_SLEEP_HZ,
     }
 }
@@ -540,36 +543,224 @@ mod tests {
     fn stock_table_validates_and_bands_follow_the_stock_limits() {
         let motor = purifier_core::MotorParams::new(super::motor_params()).unwrap();
         let table = purifier_core::SpeedTable::new(super::speed_table(), motor).unwrap();
-        let settings = purifier_core::Settings {
-            power: true,
-            mode: purifier_core::Mode::Auto,
-            fan_level: 1,
-            favorite_level: 0,
-            child_lock: false,
-            buzzer: true,
-            brightness: 2,
-        };
+        let settings = super::boot_settings();
         let mut ctl = purifier_core::Controller::new(settings, Some(table));
         let cases = [
             (None, 97),
             (Some(0), 97),
-            (Some(35), 97),
-            (Some(36), 192),
-            (Some(75), 192),
-            (Some(76), 325),
-            (Some(115), 325),
-            (Some(116), 400),
-            (Some(150), 400),
-            (Some(151), 475),
-            (Some(250), 475),
-            (Some(251), 537),
+            (Some(20), 97),
+            (Some(21), 165),
+            (Some(35), 165),
+            (Some(36), 165),
+            (Some(43), 192),
+            (Some(67), 192),
+            (Some(68), 165),
+            (Some(76), 192),
+            (Some(83), 325),
+            (Some(107), 325),
+            (Some(123), 400),
+            (Some(142), 400),
+            (Some(158), 475),
+            (Some(242), 475),
+            (Some(258), 537),
             (Some(999), 537),
         ];
         for (pm, hz) in cases {
             let mut fresh = purifier_core::Controller::new(settings, Some(table));
-            assert_eq!(fresh.demand_hz(pm), hz, "pm {pm:?}");
+            assert_eq!(fresh.demand_hz(0, pm), hz, "pm {pm:?}");
         }
-        assert_eq!(ctl.demand_hz(Some(251)), 537);
+        assert_eq!(ctl.demand_hz(0, Some(258)), 537);
+    }
+
+    /// PM2.5 before and after, with the speed before and after on the original. In the
+    /// marked places the original keeps the speed it had, and ours is the second value.
+    #[test]
+    fn auto_ends_a_change_one_step_early_near_a_limit() {
+        let motor = purifier_core::MotorParams::new(super::motor_params()).unwrap();
+        let table = purifier_core::SpeedTable::new(super::speed_table(), motor).unwrap();
+        let same = |hz: u16| (hz, hz);
+        let air = [
+            6, 15, 24, 40, 45, 72, 78, 92, 112, 117, 135, 147, 153, 198, 245, 252, 304,
+        ];
+        for (from, before, after) in [
+            (
+                6,
+                97,
+                [
+                    same(97),
+                    same(97),
+                    same(165),
+                    (97, 165),
+                    same(192),
+                    (97, 165),
+                    same(192),
+                    same(325),
+                    same(192),
+                    same(325),
+                    same(400),
+                    same(325),
+                    same(400),
+                    same(475),
+                    same(400),
+                    same(475),
+                    same(537),
+                ],
+            ),
+            (
+                30,
+                165,
+                [
+                    same(97),
+                    same(165),
+                    same(165),
+                    same(165),
+                    same(192),
+                    same(165),
+                    same(192),
+                    same(325),
+                    same(192),
+                    same(325),
+                    same(400),
+                    same(325),
+                    same(400),
+                    same(475),
+                    same(400),
+                    same(475),
+                    same(537),
+                ],
+            ),
+            (
+                50,
+                192,
+                [
+                    same(97),
+                    (192, 165),
+                    same(165),
+                    same(192),
+                    same(192),
+                    same(192),
+                    same(192),
+                    same(325),
+                    same(192),
+                    same(325),
+                    same(400),
+                    same(325),
+                    same(400),
+                    same(475),
+                    same(400),
+                    same(475),
+                    same(537),
+                ],
+            ),
+            (
+                92,
+                325,
+                [
+                    same(97),
+                    (325, 165),
+                    same(165),
+                    same(325),
+                    same(192),
+                    same(325),
+                    same(325),
+                    same(325),
+                    same(325),
+                    same(325),
+                    same(400),
+                    same(325),
+                    same(400),
+                    same(475),
+                    same(400),
+                    same(475),
+                    same(537),
+                ],
+            ),
+            (
+                135,
+                400,
+                [
+                    same(97),
+                    (400, 165),
+                    same(165),
+                    same(325),
+                    same(192),
+                    same(325),
+                    same(400),
+                    same(325),
+                    same(400),
+                    same(400),
+                    same(400),
+                    same(400),
+                    same(400),
+                    same(475),
+                    same(400),
+                    same(475),
+                    same(537),
+                ],
+            ),
+            (
+                198,
+                475,
+                [
+                    same(97),
+                    (475, 165),
+                    same(165),
+                    same(325),
+                    same(192),
+                    same(325),
+                    same(400),
+                    same(325),
+                    same(400),
+                    same(475),
+                    same(400),
+                    same(475),
+                    same(475),
+                    same(475),
+                    same(475),
+                    same(475),
+                    same(537),
+                ],
+            ),
+            (
+                304,
+                537,
+                [
+                    same(97),
+                    (537, 165),
+                    same(165),
+                    same(325),
+                    same(192),
+                    same(325),
+                    same(400),
+                    same(325),
+                    same(400),
+                    same(475),
+                    same(400),
+                    same(475),
+                    same(537),
+                    same(475),
+                    same(537),
+                    same(537),
+                    same(537),
+                ],
+            ),
+        ] {
+            for (pm, (_original, ours)) in air.into_iter().zip(after) {
+                let mut ctl = purifier_core::Controller::new(super::boot_settings(), Some(table));
+                assert_eq!(ctl.demand_hz(0, Some(from)), before);
+                // It looks again after ten seconds.
+                assert_eq!(ctl.demand_hz(9_999, Some(pm)), before);
+                assert_eq!(ctl.demand_hz(10_000, Some(pm)), ours, "{from} to {pm}");
+            }
+        }
+        // Between 11 and 20 the fan does not hunt: up from the lowest speed only above,
+        // and down from the next only below.
+        for (from, hz) in [(6, 97), (30, 165)] {
+            let mut ctl = purifier_core::Controller::new(super::boot_settings(), Some(table));
+            for (now, pm) in [(0, from), (20_000, 11), (40_000, 20), (60_000, 15)] {
+                assert_eq!(ctl.demand_hz(now, Some(pm)), hz);
+            }
+        }
     }
     fn region(name: &str) -> (u32, &'static str) {
         let line = include_str!("../memory.x")

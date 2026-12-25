@@ -270,19 +270,30 @@ impl AutoState {
         if sample.pm25.is_some_and(|pm| pm >= profile.top_from) {
             band = AUTO_STEPS - 1;
         }
-        let wait = profile.hold_ms.max(profile.interval_ms);
-        if self.step.is_some() && now_ms.saturating_sub(self.since_ms) < wait {
-            if self.step == Some(band) && profile.interval_ms == 0 {
+        let near = sample.pm25.is_some_and(|pm| profile.near_limit(pm));
+        Some(self.follow(now_ms, band, near, profile.interval_ms, profile.hold_ms))
+    }
+
+    /// Go to the step of a band, near a limit one short of it.
+    pub fn follow(
+        &mut self,
+        now_ms: u64,
+        band: usize,
+        near: bool,
+        interval_ms: u64,
+        hold_ms: u64,
+    ) -> usize {
+        if let Some(step) = self.step
+            && now_ms.saturating_sub(self.since_ms) < hold_ms.max(interval_ms)
+        {
+            if step == band && interval_ms == 0 {
                 self.since_ms = now_ms;
             }
-            return self.step;
+            return step;
         }
-        let near = sample.pm25.is_some_and(|pm| profile.near_limit(pm));
         // Auto comes from the lowest step.
-        let old = self.step.unwrap_or(0);
-        let step = match band.cmp(&old) {
+        let step = match band.cmp(&self.step.unwrap_or(0)) {
             Ordering::Greater if near => band.saturating_sub(1),
-            Ordering::Less if near && band == 0 => old,
             Ordering::Less if near => band.saturating_add(1),
             _ => band,
         };
@@ -291,6 +302,6 @@ impl AutoState {
             self.since_ms = now_ms;
         }
         self.step = Some(step);
-        self.step
+        step
     }
 }

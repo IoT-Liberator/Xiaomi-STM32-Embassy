@@ -24,8 +24,9 @@ This ran in the simulator. [Runs on units](docs/UNITS.md) has what ran on hardwa
 - **Elite and Smartmi**: the [air-quality light and the light behind the keys](docs/MIIO_PARITY.md#lights).
 - **Elite**: the motor has its supply before the clock. The plasma stage stays off
   in Sleep until it is switched on there.
-- **4**: Auto [ends a change one step early](docs/AUTO_CURVE.md#the-4-near-a-limit) near a
-  limit and looks at the air every ten seconds, as its original.
+- **3H and 4**: Auto [ends a change one step early](docs/AUTO_CURVE.md#3h-and-4-near-a-limit)
+  near a limit and looks at the air every ten seconds, as the originals.
+- **3H**: Auto runs at 165 Hz from 21 to 35 µg/m³, as the original.
 - **4 and 4 Pro**: Auto runs its highest speed from 150 µg/m³, not from 151.
 - **Elite, 4 and Smartmi**: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
 - **Elite, 4, 4 Pro and Smartmi**: the host sets the used filter hours. On 4, 4 Pro and

@@ -177,6 +177,9 @@ Elite and Smartmi have a light of their own:
 
 | Model | Original | This firmware |
 |---|---|---|
+| 3H | Auto from 11 to 20 µg/m³ keeps the speed it had, also a high one after a quick drop | Goes down to 165 Hz |
+| 3H | Auto stays at the lowest speed when PM2.5 rises from clean air to 36–42 or to within 7 of the second limit | Goes to 165 Hz or, above that limit, one step short |
+| 4 | Auto from 17 to 20 µg/m³ keeps the speed it had | Goes down to the second step |
 | All four | An action it does not know gets an empty `result` | `-4003` |
 | 4, 4 Pro, Elite | `9:11` reads −1 or 0 | Not provided, its meaning is not known |
 | 4, 4 Pro, Elite | A favorite speed that was never stored reads −1, its index 12 | The speed and index in use |
