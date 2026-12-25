@@ -6,7 +6,7 @@
 use miio_device::profile::Extra;
 use miio_device::profile::{Field, Profile, Properties};
 use miio_device::{
-    BATCH, Commission, Device, Ext, Ext16, LastStop, Pending, Scalar, SetProp, View, caps, code,
+    BATCH, Commission, Device, Ext, LastStop, Pending, Scalar, Service91, SetProp, View, caps, code,
 };
 use purifier_core::Mode;
 use purifier_core::{Controller, CurveReject, CurveSet, Request, Settings, panel};
@@ -215,7 +215,7 @@ impl Front {
         self.miio.plain_host(now_ms)
     }
 
-    /// Ask the host to open a commissioning window (`event_occured 16 1`); `false` when it
+    /// Ask the host to open a commissioning window (`event_occured 91 1`); `false` when it
     /// cannot go out.
     pub fn request_commissioning(&mut self) -> bool {
         self.miio.request_commissioning()
@@ -380,12 +380,12 @@ impl Front {
     }
 
     /// A write of service 91 (MIIO_EXTENSIONS.md §3–§5).
-    fn ext16_code(&mut self, ctl: &mut Controller, index: usize, prop: SetProp) -> i32 {
+    fn service91_code(&mut self, ctl: &mut Controller, index: usize, prop: SetProp) -> i32 {
         let piid = prop.piid;
-        if !miio_device::ext16_listed(piid) {
+        if !miio_device::service91_listed(piid) {
             return code::UNKNOWN;
         }
-        if !miio_device::ext16_writable(piid) {
+        if !miio_device::service91_writable(piid) {
             return code::NOT_WRITABLE;
         }
         if piid == 21 {
@@ -660,7 +660,7 @@ impl Front {
         }
         let fw = self.identity.fw;
         let faults = fault_mask(&snap);
-        let ext16 = Ext16 {
+        let service91 = Service91 {
             caps: ext_caps,
             faults,
             image: self.identity.image,
@@ -733,7 +733,7 @@ impl Front {
             motor_set_rpm: snap.motor.map(|motor| motor.target_rpm),
             door_open: snap.door_open,
             ext,
-            ext16,
+            service91,
         }
     }
 
@@ -747,7 +747,7 @@ impl Front {
     fn code_for(&mut self, ctl: &mut Controller, index: usize, prop: SetProp) -> i32 {
         let siid = prop.siid;
         if siid == miio_device::EXT_SIID {
-            return self.ext16_code(ctl, index, prop);
+            return self.service91_code(ctl, index, prop);
         }
         let profile = self.miio.profile();
         if let Properties::Mapped(..) = profile.properties {

@@ -315,7 +315,7 @@ fn read_only_and_unknown_ids_have_the_stock_codes() {
 }
 
 #[test]
-fn faults_and_particles_reach_service_16() {
+fn faults_and_particles_reach_service_91() {
     let mut rig = Rig::new(true);
     rig.snap.latched = true;
     rig.snap.th_fault = true;
@@ -333,7 +333,7 @@ fn faults_and_particles_reach_service_16() {
 }
 
 #[test]
-fn panel_commissioning_goes_out_as_event_16_1() {
+fn panel_commissioning_goes_out_as_event_91_1() {
     let mut rig = Rig::new(true);
     assert!(rig.front.request_commissioning());
     rig.now += 1;

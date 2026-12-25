@@ -10,8 +10,8 @@
 //! the value formats, the reports of their own, and the commissioning request.
 
 use miio_device::{
-    COMMISSION_TRIES, Commission, Device, Ext16, LastStop, PEER_LOST_MS, POLL_MS, REPLY_MS, View,
-    caps,
+    COMMISSION_TRIES, Commission, Device, LastStop, PEER_LOST_MS, POLL_MS, REPLY_MS, Service91,
+    View, caps,
 };
 
 fn view() -> View {
@@ -35,7 +35,7 @@ fn view() -> View {
         door_open: false,
         product: miio_device::profile::ProductData::default(),
         ext: miio_device::Ext::default(),
-        ext16: Ext16 {
+        service91: Service91 {
             last_stop: LastStop {
                 cause: 3,
                 note: Some((7, 1)),
@@ -105,7 +105,7 @@ fn get(device: &mut Device, view: &View, now: u64, ids: &str) -> String {
 }
 
 #[test]
-fn stock_peer_sees_nothing_of_service_16() {
+fn stock_peer_sees_nothing_of_service_91() {
     let view = view();
     let mut device = Device::new(0, *b"0100");
     let mut now = ready(&mut device, &view);
@@ -153,7 +153,7 @@ fn values_have_the_specified_spelling() {
 }
 
 #[test]
-fn reports_of_service_16_go_on_their_own_line_once_armed() {
+fn reports_of_service_91_go_on_their_own_line_once_armed() {
     let mut view = view();
     let mut device = Device::new(0, *b"0100");
     let mut now = ready(&mut device, &view) + POLL_MS;
@@ -168,8 +168,8 @@ fn reports_of_service_16_go_on_their_own_line_once_armed() {
     );
     device.push(now, b"ok\r");
     // A running value alone does not report the curve; PM1.0 reports only itself.
-    view.ext16.curve.as_mut().unwrap()[14] = Some(700);
-    view.ext16.pm1 = Some(9);
+    view.service91.curve.as_mut().unwrap()[14] = Some(700);
+    view.service91.pm1 = Some(9);
     view.pm25 = Some(12);
     now += POLL_MS;
     assert_eq!(pull(&mut device, now, &view), "get_down\r");
@@ -331,7 +331,7 @@ fn an_armed_quiet_device_sleeps_until_the_next_poll() {
 fn the_last_stop_names_what_is_kept() {
     for (note, text) in [(Some((7, 1)), "3,7,1"), (None, "3,-,-")] {
         let mut view = view();
-        view.ext16.last_stop.note = note;
+        view.service91.last_stop.note = note;
         let mut device = Device::new(0, *b"0100");
         let now = ready(&mut device, &view);
         assert_eq!(

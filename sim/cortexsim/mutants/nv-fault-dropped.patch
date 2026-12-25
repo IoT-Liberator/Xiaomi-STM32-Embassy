@@ -10,6 +10,6 @@ Fails: An EEPROM That Never Reads The Same Twice Is A Storage Fault And The Bus 
          let fw = self.identity.fw;
 -        let faults = fault_mask(&snap);
 +        let faults = fault_mask(&snap) & !crate::fault::NVM;
-         let ext16 = Ext16 {
+         let service91 = Service91 {
              caps: ext_caps,
              faults,

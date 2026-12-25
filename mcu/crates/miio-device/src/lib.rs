@@ -34,17 +34,17 @@ pub const REPLY_MS: u64 = 1000;
 pub const IDENTITY_RETRY_MS: u64 = 300;
 /// The extension is disarmed after this long without an answer to `get_down` (`MIIO_EXTENSIONS.md` §2).
 pub const PEER_LOST_MS: u64 = 3000;
-/// Sends of the commissioning request (`event_occured 16 1`) before it is given up.
+/// Sends of the commissioning request (`event_occured 91 1`) before it is given up.
 pub const COMMISSION_TRIES: u8 = 3;
 /// Shortest interval between two service 91 reports.
-pub const REPORT16_MIN_MS: u64 = 200;
+pub const SERVICE91_REPORT_MIN_MS: u64 = 200;
 /// A report the host answered with `error` is not sent again before this.
 pub const REPORT_RETRY_MS: u64 = 5_000;
 /// Fields of the curve state, 91:30.
 pub const CURVE_FIELDS: usize = 16;
 
 /// The `MIoT` service of our extensions (`docs/MIIO_EXTENSIONS.md`): 91, away from the services
-/// stock devices use (it was 16 until 2026-12-11).
+/// stock devices use.
 pub const EXT_SIID: u16 = 91;
 /// Fields of 91:30 that change on their own and are read by GET, not reported.
 const CURVE_RUNNING: usize = 3;
@@ -137,12 +137,12 @@ pub struct View {
     /// The stock properties beyond the ESP32 map: EEPROM settings, statistics, tag strings.
     pub ext: Ext,
     /// Service 91, our extension.
-    pub ext16: Ext16,
+    pub service91: Service91,
 }
 
 /// Service 91 values (`docs/MIIO_EXTENSIONS.md` §3). `None` is answered [`code::FAILED`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Ext16 {
+pub struct Service91 {
     /// 91:2, capability bits ([`caps`]).
     pub caps: u16,
     /// 91:3, one bit per fault code.
@@ -200,7 +200,7 @@ pub mod caps {
 
 /// The service 91 values a `properties_changed` carries, each `None` when it is not sent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Report16 {
+struct Service91Report {
     faults: Option<u16>,
     pm1: Option<u16>,
     pm10: Option<u16>,
@@ -208,9 +208,9 @@ struct Report16 {
     curve: Option<[Option<i32>; CURVE_FIELDS]>,
 }
 
-impl Ext16 {
-    fn report(&self) -> Report16 {
-        Report16 {
+impl Service91 {
+    fn report(&self) -> Service91Report {
+        Service91Report {
             faults: Some(self.faults),
             pm1: self.pm1,
             pm10: self.pm10,
@@ -326,7 +326,7 @@ impl View {
             motor_set_rpm: None,
             door_open: false,
             ext: self.ext.report_part(),
-            ext16: Ext16::default(),
+            service91: Service91::default(),
             ..*self
         }
     }
@@ -415,10 +415,10 @@ enum Announce {
 
 #[derive(Clone, Copy)]
 enum Ack {
-    /// `event_occured 16 1`: `ok` admits it, `error` refuses it.
+    /// `event_occured 91 1`: `ok` admits it, `error` refuses it.
     Commission,
     /// `properties_changed` of service 91.
-    Report16,
+    Service91Report,
     Echo,
     Model,
     Restore,
@@ -532,11 +532,11 @@ pub struct Device {
     /// The extension was disarmed since [`Device::take_disarmed`].
     disarmed: bool,
     /// Service 91 values the host acknowledged, and the ones on their way.
-    reported16: Report16,
-    pending16: Option<Report16>,
-    report16_at: u64,
+    service91_reported: Service91Report,
+    service91_pending: Option<Service91Report>,
+    service91_report_at: u64,
     /// Last time the service 91 values were compared with the reported ones.
-    report16_checked: u64,
+    service91_report_checked: u64,
     /// No stock report before this after the host refused one.
     report_retry_at: u64,
     /// A refused stock report waits for [`Self::report_retry_at`].
@@ -637,10 +637,10 @@ impl Device {
             heard_ms: 0,
             down_seen_ms: now_ms,
             disarmed: false,
-            reported16: Report16::default(),
-            pending16: None,
-            report16_at: now_ms,
-            report16_checked: 0,
+            service91_reported: Service91Report::default(),
+            service91_pending: None,
+            service91_report_at: now_ms,
+            service91_report_checked: 0,
             report_retry_at: 0,
             report_retry_owed: false,
             curve_owed: false,
@@ -692,8 +692,8 @@ impl Device {
             self.armed = false;
             self.disarmed = true;
         }
-        self.reported16 = Report16::default();
-        self.pending16 = None;
+        self.service91_reported = Service91Report::default();
+        self.service91_pending = None;
         self.curve_owed = false;
         if self.commission.take().is_some() {
             self.commission_outcome = Some(Commission::Unanswered);
@@ -705,7 +705,7 @@ impl Device {
         self.curve_owed = true;
     }
 
-    /// Ask the ESP32 to open a commissioning window (`event_occured 16 1`). `false` when the
+    /// Ask the ESP32 to open a commissioning window (`event_occured 91 1`). `false` when the
     /// extension is not armed or a request is already pending.
     pub fn request_commissioning(&mut self) -> bool {
         if !self.armed || self.commission.is_some() {
@@ -962,7 +962,7 @@ impl Device {
         if let Some(n) = self.send_report(now_ms, view, out) {
             return n;
         }
-        if let Some(n) = self.send_report16(now_ms, view, out) {
+        if let Some(n) = self.send_service91_report(now_ms, view, out) {
             return n;
         }
         self.send_query(now_ms, out).unwrap_or(0)
@@ -997,8 +997,10 @@ impl Device {
                     }
                     // A change held back by the rate limit goes out when it ends. Any other change
                     // comes with a wake of its own (a reading, a setting).
-                    if self.pending16.is_none() && self.report16_at > self.report16_checked {
-                        when = when.min(self.report16_at);
+                    if self.service91_pending.is_none()
+                        && self.service91_report_at > self.service91_report_checked
+                    {
+                        when = when.min(self.service91_report_at);
                     }
                 }
                 when
@@ -1043,10 +1045,10 @@ impl Device {
                 ..
             })
         );
-        let report16 = matches!(
+        let service91_report = matches!(
             self.phase,
             Phase::Await(Wait::Ack {
-                kind: Ack::Report16,
+                kind: Ack::Service91Report,
                 ..
             })
         );
@@ -1065,8 +1067,8 @@ impl Device {
         if event && self.event_sends >= EVENT_TRIES {
             self.pop_event();
         }
-        if report16 {
-            self.pending16 = None;
+        if service91_report {
+            self.service91_pending = None;
         }
         self.commission_unanswered();
     }
@@ -1306,14 +1308,14 @@ impl Device {
                 }
                 self.pending_report = None;
             }
-            Ack::Report16 => {
-                if good && let Some(sent) = self.pending16 {
-                    merge16(&mut self.reported16, sent);
+            Ack::Service91Report => {
+                if good && let Some(sent) = self.service91_pending {
+                    service91_merge(&mut self.service91_reported, sent);
                     self.note_exchange();
                 } else {
-                    self.report16_at = now_ms.saturating_add(REPORT_RETRY_MS);
+                    self.service91_report_at = now_ms.saturating_add(REPORT_RETRY_MS);
                 }
-                self.pending16 = None;
+                self.service91_pending = None;
             }
             Ack::Result => {
                 self.owe = Owe::None;
@@ -1540,7 +1542,7 @@ impl Device {
         Some(n)
     }
 
-    /// `event_occured 16 1`, the panel's commissioning request, while armed: one send per
+    /// `event_occured 91 1`, the panel's commissioning request, while armed: one send per
     /// second, [`COMMISSION_TRIES`] at most.
     fn send_commission(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
         let sends = self.commission?;
@@ -1559,28 +1561,34 @@ impl Device {
     }
 
     /// `properties_changed` with the service 91 values that changed, on a line of its own, while
-    /// armed and never closer than [`REPORT16_MIN_MS`].
-    fn send_report16(&mut self, now_ms: u64, view: &View, out: &mut [u8]) -> Option<usize> {
-        self.report16_checked = now_ms;
-        if !self.armed || !matches!(self.step, Step::Ready) || now_ms < self.report16_at {
+    /// armed and never closer than [`SERVICE91_REPORT_MIN_MS`].
+    fn send_service91_report(&mut self, now_ms: u64, view: &View, out: &mut [u8]) -> Option<usize> {
+        self.service91_report_checked = now_ms;
+        if !self.armed || !matches!(self.step, Step::Ready) || now_ms < self.service91_report_at {
             return None;
         }
-        let now = view.ext16.report();
-        let mut due = Report16 {
-            faults: now.faults.filter(|v| self.reported16.faults != Some(*v)),
-            pm1: now.pm1.filter(|v| self.reported16.pm1 != Some(*v)),
-            pm10: now.pm10.filter(|v| self.reported16.pm10 != Some(*v)),
-            curve: now.curve.filter(|v| self.reported16.curve != Some(*v)),
+        let now = view.service91.report();
+        let mut due = Service91Report {
+            faults: now
+                .faults
+                .filter(|v| self.service91_reported.faults != Some(*v)),
+            pm1: now.pm1.filter(|v| self.service91_reported.pm1 != Some(*v)),
+            pm10: now
+                .pm10
+                .filter(|v| self.service91_reported.pm10 != Some(*v)),
+            curve: now
+                .curve
+                .filter(|v| self.service91_reported.curve != Some(*v)),
         };
         if self.curve_owed {
             due.curve = now.curve;
         }
-        if due == Report16::default() {
+        if due == Service91Report::default() {
             self.curve_owed = false;
             return None;
         }
         // The curve goes out with its running values.
-        let curve = due.curve.and(view.ext16.curve);
+        let curve = due.curve.and(view.service91.curve);
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
             for (piid, value) in [(3, due.faults), (10, due.pm1), (11, due.pm10)] {
@@ -1602,9 +1610,9 @@ impl Device {
             Ok(())
         })?;
         self.curve_owed = false;
-        self.pending16 = Some(due);
-        self.report16_at = now_ms.saturating_add(REPORT16_MIN_MS);
-        self.arm_ack(now_ms, Ack::Report16);
+        self.service91_pending = Some(due);
+        self.service91_report_at = now_ms.saturating_add(SERVICE91_REPORT_MIN_MS);
+        self.arm_ack(now_ms, Ack::Service91Report);
         Some(n)
     }
 
@@ -1617,7 +1625,7 @@ impl Device {
 }
 
 /// Take the values of `sent` into `into`.
-fn merge16(into: &mut Report16, sent: Report16) {
+fn service91_merge(into: &mut Service91Report, sent: Service91Report) {
     if sent.faults.is_some() {
         into.faults = sent.faults;
     }
@@ -1875,8 +1883,8 @@ fn hex_list(writer: &mut Writer<'_>, bytes: impl Iterator<Item = u8>) -> Result<
 
 /// Service 91 is shared. Only a v17 product can access the EEPROM-backed namespace.
 fn lookup(siid: u16, piid: u16, view: &View, profile: &Profile) -> Result<Spell, i32> {
-    if siid == EXT_SIID && ext16_listed(piid) {
-        return ext16_value(siid, piid, &view.ext16).ok_or(code::FAILED);
+    if siid == EXT_SIID && service91_listed(piid) {
+        return service91_value(siid, piid, &view.service91).ok_or(code::FAILED);
     }
     match profile.properties {
         Properties::V17 => mb3::lookup(siid, piid, view),
@@ -1894,7 +1902,7 @@ fn big(value: u32) -> Option<Spell> {
 pub const EXTENSION_VERSION: u16 = 1;
 
 /// Service 91 values (`MIIO_EXTENSIONS.md` §3). The write-only ids have none.
-fn ext16_value(siid: u16, piid: u16, ext: &Ext16) -> Option<Spell> {
+fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<Spell> {
     if siid != EXT_SIID {
         return None;
     }
@@ -1927,12 +1935,12 @@ fn ext16_value(siid: u16, piid: u16, ext: &Ext16) -> Option<Spell> {
 
 /// Whether a service 91 id is in `MIIO_EXTENSIONS.md` §3.
 #[must_use]
-pub const fn ext16_listed(piid: u16) -> bool {
+pub const fn service91_listed(piid: u16) -> bool {
     matches!(piid, 1..=7 | 10..=14 | 20 | 21 | 30..=33)
 }
 
 /// Whether a service 91 id is written (91:20, 91:21 and 91:31–91:33).
 #[must_use]
-pub const fn ext16_writable(piid: u16) -> bool {
+pub const fn service91_writable(piid: u16) -> bool {
     matches!(piid, 20 | 21 | 31..=33)
 }

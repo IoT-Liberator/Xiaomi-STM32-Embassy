@@ -11,6 +11,6 @@ Fails: A Sensor That Never Answers Is A Fault From Boot: fault: 91:3 bit 3 is
          let fw = self.identity.fw;
 -        let faults = fault_mask(&snap);
 +        let faults = fault_mask(&snap) & !crate::fault::TH_SENSOR;
-         let ext16 = Ext16 {
+         let service91 = Service91 {
              caps: ext_caps,
              faults,
