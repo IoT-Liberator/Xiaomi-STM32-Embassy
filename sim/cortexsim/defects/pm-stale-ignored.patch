@@ -2,9 +2,9 @@ Board: mb3
 Suite: pm
 Fails: sensor_silence_falls_back_to_the_no_reading_speed: stale: no-reading speed not reached
 
---- a/mcu/crates/purifier-runtime/src/lib.rs
-+++ b/mcu/crates/purifier-runtime/src/lib.rs
-@@ -286,7 +286,7 @@
+--- a/mcu/crates/purifier-runtime/src/fresh_readings.rs
++++ b/mcu/crates/purifier-runtime/src/fresh_readings.rs
+@@ -57,7 +57,7 @@
              self.th_last = Some(value);
          }
          let th = self.th_tracker.current(Instant::from_millis(now_ms));

@@ -116,5 +116,5 @@ These tests do not establish that a physical bootloader accepts the image.
 
 The Rust workspace uses the [Apache License 2.0](LICENSE).
 The display includes glyphs generated from Inter. See the
-[font notice](mcu/crates/ui-3h/assets/LICENSE-OFL-copyright.txt) and
+[font notice](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) and
 [display asset notes](docs/UI_OLED.md).

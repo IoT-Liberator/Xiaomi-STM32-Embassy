@@ -8,15 +8,17 @@
 //! back only with a new request) and any feedback that does not belong on those screens.
 
 use crate::Profile;
+use crate::feedback::draw_overlay;
+use crate::gfx;
+use crate::screens::{self, BarKind, BrightnessView, MainView, ModeView};
 use display_core::{Brightness, Framebuffer};
 
-use crate::assets as a;
-use crate::fmt::Buf;
-use crate::gfx;
-use crate::qr::{Qr, TooLarge};
-use crate::screens::{
-    self, BarKind, BrightnessView, Functions, HoldIcon, MainView, ModeView, NetIcon,
-};
+mod pairing;
+
+pub use crate::feedback::{ConfirmAction, Function, HOLD_LIMIT_MS, HoldAction, Note, Overlay};
+pub use crate::status::{NetUi, Status, net_icon};
+use pairing::Pairing;
+pub use pairing::{QR_MAX_S, QrRefused};
 
 /// Panel on after a local input when it would otherwise be off (stock: 10 s).
 pub const WAKE_MS: u64 = 10_000;
@@ -26,14 +28,12 @@ pub const IDLE_DIM_MS: u64 = 5 * 60_000;
 pub const BOOT_MS: u64 = 3_400;
 /// Interval of the burn-in shift.
 pub const SHIFT_MS: u64 = 2 * 60_000;
-/// Longest pairing window (protocol limit).
-pub const QR_MAX_S: u32 = 900;
+
 /// Longest identify, seconds (MIIO 91:21).
 pub const IDENTIFY_MAX_S: u32 = 600;
 /// Identify: the panel is lit for this long, then dark for as long.
 pub const IDENTIFY_BLINK_MS: u64 = 500;
-/// Safety limit for feedback that the input layer forgets to clear.
-pub const HOLD_LIMIT_MS: u64 = 30_000;
+
 /// PM2.5 band edges and their hysteresis, µg/m³.
 pub const BAND_EDGES: [u16; 3] = [35, 75, 150];
 /// Hysteresis of the band bar.
@@ -50,288 +50,6 @@ const SHIFTS: [(i32, i32); 8] = [
     (-1, 1),
     (1, 0),
 ];
-
-/// Network state as drawn, from MIIO.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum NetUi {
-    /// No answer yet.
-    #[default]
-    Unknown,
-    /// Not configured.
-    Unprovisioned,
-    /// Waiting to be configured (icon blinks).
-    Commissioning,
-    /// Connecting or offline (arcs light up in turn).
-    Connecting,
-    /// On the network without a controller (gray icon).
-    Local,
-    /// Connected.
-    Online,
-    /// Firmware update.
-    Updating,
-}
-
-/// The device state the screens show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Status {
-    /// Power.
-    pub powered: bool,
-    /// Mode.
-    pub mode: ModeView,
-    /// PM2.5, µg/m³.
-    pub pm25: Option<u16>,
-    /// Temperature, whole degrees of `temp_unit`.
-    pub temp: Option<i16>,
-    /// Unit of `temp`.
-    pub temp_unit: crate::screens::TempUnit,
-    /// Relative humidity, %.
-    pub rh: Option<u8>,
-    /// Network.
-    pub net: NetUi,
-    /// Child lock.
-    pub child_lock: bool,
-    /// Filter door open.
-    pub door_open: bool,
-    /// Top cover open.
-    pub cover_open: bool,
-    /// Functions switched on.
-    pub functions: Functions,
-    /// Level 0–3 of the bar, where it does not show PM2.5.
-    pub second: Option<u8>,
-    /// Latched motor fault code.
-    pub fault: Option<u8>,
-    /// Update in progress, with the percentage when known.
-    pub update: Option<Option<u8>>,
-    /// Brightness setting.
-    pub brightness: BrightnessView,
-    /// Key sounds on (the back-button sound step names the state it switches to).
-    pub sound: bool,
-    /// The ESP32 has the MIIO extensions: the Matter steps exist (pairing request, Matter code).
-    pub matter: bool,
-    /// The ESP32 runs its original firmware: `restore` resets its network.
-    pub original: bool,
-}
-
-/// Held gestures, as named on the ring screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HoldAction {
-    /// Touch held: power on.
-    PowerOn,
-    /// Touch held: power off.
-    PowerOff,
-    /// Back button 3–6 s: the state releasing sets.
-    Sound(bool),
-    /// Back button 6–10 s (with the MIIO extensions).
-    MatterCode,
-    /// Both keys 5 s with the MIIO extensions; `unlock` with the child lock on.
-    Pairing {
-        /// The child lock is on and comes off too.
-        unlock: bool,
-    },
-    /// Both keys 5 s on MIIO.
-    NetworkReset {
-        /// The child lock is on and comes off too.
-        unlock: bool,
-    },
-    /// Both keys past 5 s.
-    FactoryReset,
-    /// Child lock on or off.
-    Lock(bool),
-    /// Door open, back button 5 s.
-    ResetFilter,
-    /// Fault screen, touch 3 s.
-    RestartFan,
-}
-
-impl HoldAction {
-    /// Name below the ring.
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::PowerOn => "Power on",
-            Self::PowerOff => "Power off",
-            Self::Sound(true) => "Sound on",
-            Self::Sound(false) => "Sound off",
-            Self::MatterCode => "Matter code",
-            Self::Pairing { unlock: false } => "Pairing",
-            Self::Pairing { unlock: true } => "Unlock + pairing",
-            Self::NetworkReset { unlock: false } => "Network reset",
-            Self::NetworkReset { unlock: true } => "Unlock + reset",
-            Self::FactoryReset => "Factory reset",
-            Self::Lock(true) => "Child lock",
-            Self::Lock(false) => "Unlock",
-            Self::ResetFilter => "Reset filter",
-            Self::RestartFan => "Restart fan",
-        }
-    }
-
-    fn icon(self, profile: Profile, countdown: Option<u8>) -> HoldIcon {
-        let picture = match self {
-            Self::PowerOn | Self::PowerOff => &a::POWER,
-            Self::Sound(true) => &a::SOUND_ON,
-            Self::Sound(false) => &a::SOUND_OFF,
-            Self::MatterCode => &a::MATTER_HOLD,
-            Self::Pairing { unlock: false } => &a::PAIRING,
-            Self::Pairing { unlock: true } => return HoldIcon::Unlock(&a::PAIRING),
-            Self::NetworkReset { unlock: false } => &a::NETWORK_RESET,
-            Self::NetworkReset { unlock: true } => return HoldIcon::Unlock(&a::NETWORK_RESET),
-            Self::FactoryReset => return HoldIcon::Countdown(countdown.unwrap_or(0)),
-            Self::Lock(true) => &a::LOCK_HOLD,
-            Self::Lock(false) => &a::UNLOCK_HOLD,
-            Self::ResetFilter => &a::FILTER_SMALL,
-            Self::RestartFan => profile.art.fan_small,
-        };
-        HoldIcon::Picture(picture)
-    }
-
-    /// Whether this feedback stays up over the fault or door screen.
-    #[must_use]
-    pub const fn over_fault(self) -> bool {
-        matches!(
-            self,
-            Self::FactoryReset | Self::ResetFilter | Self::RestartFan
-        )
-    }
-}
-
-/// New actions that need a tap.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConfirmAction {
-    /// Filter life back to 100 %.
-    ResetFilter,
-    /// Clear the motor fault latch.
-    RestartFan,
-}
-
-/// Functions with a screen of their own when they are switched.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Function {
-    /// Ionizer.
-    Ionizer,
-    /// Plasma.
-    Plasma,
-    /// UV lamp.
-    Uv,
-}
-
-/// Short screens after an action or a refusal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Note {
-    /// Released early or not confirmed (1 s).
-    Cancelled,
-    /// Sound switched (1 s).
-    Sound {
-        /// New state.
-        on: bool,
-    },
-    /// A function switched (2 s).
-    Function {
-        /// Which one.
-        function: Function,
-        /// New state.
-        on: bool,
-    },
-    /// Child lock on, or a touch it refused (2 s).
-    ChildLock,
-    /// Child lock off (2 s).
-    Unlocked,
-    /// Refused: no controller slot left (2 s).
-    NoControllerSlot,
-    /// Factory reset running; stays until the restart.
-    Resetting,
-    /// Filter life, at power on and after a filter reset (3 s).
-    FilterLife(u8),
-    /// No filter tag read (3 s).
-    FilterUnknown,
-}
-
-impl Note {
-    const fn duration_ms(self) -> u64 {
-        match self {
-            Self::Cancelled | Self::Sound { .. } => 1_000,
-            Self::ChildLock | Self::Unlocked | Self::Function { .. } | Self::NoControllerSlot => {
-                2_000
-            }
-            Self::FilterLife(_) | Self::FilterUnknown => 3_000,
-            Self::Resetting => 60_000,
-        }
-    }
-
-    const fn over_fault(self) -> bool {
-        !matches!(
-            self,
-            Self::Sound { .. } | Self::Function { .. } | Self::FilterLife(_) | Self::FilterUnknown
-        )
-    }
-}
-
-/// Feedback from the input layer, drawn above everything but the update screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Overlay {
-    /// The new mode after a short touch (2 s after the last one).
-    Mode(ModeView),
-    /// Brightness after a short press of the back button (2 s).
-    Brightness(BrightnessView),
-    /// Held gesture with the ring filled to `steps` of [`crate::ring::STEPS`].
-    Hold {
-        /// Action applied on release.
-        action: HoldAction,
-        /// Ring fill.
-        steps: u16,
-        /// Seconds left, shown inside the ring.
-        countdown: Option<u8>,
-    },
-    /// Waiting for the confirming tap.
-    Confirm {
-        /// What the tap confirms.
-        action: ConfirmAction,
-        /// Time left, in steps of [`crate::ring::STEPS`].
-        steps: u16,
-    },
-    /// A short message.
-    Note(Note),
-}
-
-impl Overlay {
-    const fn duration_ms(self) -> u64 {
-        match self {
-            Self::Mode(_) | Self::Brightness(_) => 2_000,
-            Self::Hold { .. } | Self::Confirm { .. } => HOLD_LIMIT_MS,
-            Self::Note(n) => n.duration_ms(),
-        }
-    }
-
-    const fn over_fault(self) -> bool {
-        match self {
-            Self::Mode(_) | Self::Brightness(_) => false,
-            Self::Hold { action, .. } => action.over_fault(),
-            Self::Confirm { .. } => true,
-            Self::Note(n) => n.over_fault(),
-        }
-    }
-}
-
-/// Why a pairing request was refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QrRefused {
-    /// The payload needs a larger QR version than the page has room for.
-    TooLarge,
-    /// The manual code is not 11 or 21 digits.
-    BadCode,
-}
-
-impl From<TooLarge> for QrRefused {
-    fn from(_: TooLarge) -> Self {
-        Self::TooLarge
-    }
-}
-
-struct Pairing {
-    qr: Qr,
-    manual: Buf<24>,
-    until_ms: u64,
-    code_page: bool,
-}
 
 /// The screen state.
 pub struct Ui {
@@ -443,38 +161,6 @@ impl Ui {
             .map(|(o, ..)| o)
     }
 
-    /// Show the pairing QR and code for `timeout_s` (at most [`QR_MAX_S`]).
-    ///
-    /// # Errors
-    /// [`QrRefused`] when the payload or the code cannot be drawn; nothing changes then.
-    pub fn show_qr(
-        &mut self,
-        payload: &str,
-        manual: &str,
-        timeout_s: u32,
-        now: u64,
-    ) -> Result<(), QrRefused> {
-        if !matches!(manual.len(), 11 | 21) || !manual.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(QrRefused::BadCode);
-        }
-        let qr = Qr::encode(payload)?;
-        self.hide_qr();
-        self.pairing = Some(Pairing {
-            qr,
-            manual: Buf::format(format_args!("{manual}")),
-            until_ms: now.saturating_add(u64::from(timeout_s.min(QR_MAX_S)) * 1000),
-            code_page: false,
-        });
-        Ok(())
-    }
-
-    /// Mark the main screen with the Matter sign and the time left of a window opened without
-    /// a code, for `timeout_s` (at most [`QR_MAX_S`]). Replaces a QR shown.
-    pub fn show_window(&mut self, timeout_s: u32, now: u64) {
-        self.hide_qr();
-        self.window_until = Some(now.saturating_add(u64::from(timeout_s.min(QR_MAX_S)) * 1000));
-    }
-
     /// Blink the panel for `seconds` (at most [`IDENTIFY_MAX_S`]) so that it can be found; 0
     /// stops. A new request restarts the blinking.
     pub fn identify(&mut self, seconds: u32, now: u64) {
@@ -488,41 +174,6 @@ impl Ui {
     #[must_use]
     pub fn identifying(&self, now: u64) -> bool {
         self.identify.is_some_and(|(_, until)| now < until)
-    }
-
-    /// Seconds left of a window without a code, while it lasts.
-    #[must_use]
-    pub fn window_left(&self, now: u64) -> Option<u32> {
-        self.window_until
-            .filter(|&until| now < until)
-            .map(|until| u32::try_from(until.saturating_sub(now).div_ceil(1000)).unwrap_or(0))
-    }
-
-    /// Hide the QR and wipe the payload and code, and the mark of a window without a code.
-    pub fn hide_qr(&mut self) {
-        self.wipe_pairing();
-        self.window_until = None;
-    }
-
-    fn wipe_pairing(&mut self) {
-        if let Some(p) = self.pairing.as_mut() {
-            p.qr = Qr::blank();
-            p.manual = Buf::new();
-        }
-        self.pairing = None;
-    }
-
-    /// Whether the pairing pages are up.
-    #[must_use]
-    pub fn qr_shown(&self, now: u64) -> bool {
-        self.pairing.as_ref().is_some_and(|p| now < p.until_ms)
-    }
-
-    /// A tap on the pairing page: switch between the QR and the large code.
-    pub fn toggle_qr_page(&mut self) {
-        if let Some(p) = self.pairing.as_mut() {
-            p.code_page = !p.code_page;
-        }
     }
 
     fn awake(&self, now: u64) -> bool {
@@ -701,56 +352,4 @@ enum Layer {
     Qr,
     Boot,
     Main,
-}
-
-/// The Wi-Fi icon for a network state at time `now` (movement applied).
-#[must_use]
-pub fn net_icon(net: NetUi, now: u64) -> NetIcon {
-    match net {
-        NetUi::Unknown | NetUi::Updating => NetIcon::Hidden,
-        NetUi::Unprovisioned => NetIcon::Unprovisioned,
-        NetUi::Commissioning if now % 1_600 >= 400 => NetIcon::Hidden,
-        NetUi::Connecting => NetIcon::Joining(u8::try_from(now / 400 % 4).unwrap_or(0)),
-        NetUi::Local => NetIcon::Local,
-        NetUi::Commissioning | NetUi::Online => NetIcon::Online,
-    }
-}
-
-fn draw_overlay(fb: &mut Framebuffer, o: Overlay, profile: Profile) {
-    let art = profile.art;
-    match o {
-        Overlay::Mode(m) => screens::mode(fb, m),
-        Overlay::Brightness(b) => screens::brightness(fb, b),
-        Overlay::Hold {
-            action,
-            steps,
-            countdown,
-        } => screens::hold(fb, action.title(), action.icon(profile, countdown), steps),
-        Overlay::Confirm { action, steps } => match action {
-            ConfirmAction::ResetFilter => screens::confirm(fb, &a::FILTER, 14, steps),
-            ConfirmAction::RestartFan => screens::confirm(fb, art.fan, 0, steps),
-        },
-        Overlay::Note(n) => match n {
-            Note::Cancelled => screens::picture(fb, &a::CANCELLED),
-            Note::Sound { on: true } => screens::picture(fb, &a::SPEAKER),
-            Note::Sound { on: false } => screens::picture(fb, &a::SPEAKER_OFF),
-            Note::Function { function, on } => {
-                let pair = match function {
-                    Function::Ionizer => art.ion,
-                    Function::Plasma => art.plasma,
-                    Function::Uv => art.uv,
-                };
-                match pair {
-                    Some([off, lit]) => screens::picture(fb, if on { lit } else { off }),
-                    None => fb.clear(0),
-                }
-            }
-            Note::ChildLock => screens::child_lock(fb, true),
-            Note::Unlocked => screens::child_lock(fb, false),
-            Note::NoControllerSlot => screens::no_slot(fb),
-            Note::Resetting => screens::resetting(fb),
-            Note::FilterLife(p) => screens::filter_life(fb, p),
-            Note::FilterUnknown => screens::filter_unknown(fb),
-        },
-    }
 }

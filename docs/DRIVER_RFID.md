@@ -15,7 +15,7 @@ On 4 and 4 Pro it holds the filter's use. Elite and Smartmi only check that a ta
 
 ## Reader protocol
 
-The [CLRC663 driver](../mcu/crates/drivers/clrc663/src/lib.rs) writes a
+The [CLRC663 driver](../mcu/crates/drivers/clrc663/src/chip.rs) writes a
 register number, issues STOP and then reads one byte in a separate transfer.
 This matches 3H v17 at `0x0801B204`. A combined write/read returned incorrect
 values on the observed 3H reader. Its Version register (`0x7F`) returned

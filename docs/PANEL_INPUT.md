@@ -15,7 +15,7 @@ appears on the display.
 
 ## 3H
 
-[Panel::dispatch](../mcu/crates/ui-3h/src/input.rs) consumes timestamped
+[Panel::dispatch](../mcu/crates/gestures-3h/src/panel.rs) consumes timestamped
 touch and back-button edges, then advances the hold and confirmation timers.
 The [OLED task](../mcu/apps/app-3h/src/oled.rs) sends effects to
 [apply_panel](../mcu/apps/app-3h/src/control.rs) through the eight-entry
@@ -138,5 +138,5 @@ With power off, power, lock and pairing actions remain available where mapped. T
 [ProductPanel::feedback](../mcu/crates/panel-service/src/product.rs) shows
 the result of an action that `Controls` has already applied.
 
-See the [3H gesture tests](../mcu/crates/ui-3h/tests/input.rs), [3H input
-simulation](../sim/cortexsim/tests/input.rs) and [product panel tests](../mcu/crates/panel-service/tests/products.rs).
+See the [3H gesture tests](../mcu/crates/gestures-3h/tests/input.rs), [3H input
+simulation](../sim/cortexsim/tests/input.rs) and [product panel tests](../mcu/crates/panel-service/tests/product_keys.rs).

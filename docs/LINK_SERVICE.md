@@ -2,8 +2,8 @@
 
 [Property and event lookup](MIIO_PARITY.md) · [Extensions by board and sensor](MIIO_EXTENSIONS.md#applicability) · [Purifier profiles](PURIFIER_PROFILES.md)
 
-All five applications use the same [MIIO line engine](../mcu/crates/miio-device/src/lib.rs).
-[Front](../mcu/crates/link-service/src/front.rs) applies incoming settings and
+All five applications use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
+[Front](../mcu/crates/link-service/src/host_link.rs) applies incoming settings and
 actions to the controller, converts application snapshots into wire values
 and exposes pending panel requests. The board supplies UART I/O, the clock,
 sensor data, storage and motor supervision.

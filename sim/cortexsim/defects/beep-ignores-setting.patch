@@ -4,10 +4,10 @@ Fails: buzzer_setting_suppresses_chirps_but_not_presses: buzzer: chirp despite d
 
 --- a/mcu/apps/app-3h/src/control.rs
 +++ b/mcu/apps/app-3h/src/control.rs
-@@ -335,7 +335,7 @@
+@@ -332,7 +332,7 @@
  ) {
+     use gestures_3h::Effect;
      use purifier_core::{Request, panel};
-     use ui_3h::input::Effect;
 -    let chirp = ctl.settings().buzzer;
 +    let chirp = true;
      match effect {

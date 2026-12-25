@@ -58,7 +58,7 @@ policies.
 
 ## 2. Continuous response
 
-The [runtime](../mcu/crates/purifier-runtime/src/lib.rs) maintains a
+The [runtime](../mcu/crates/purifier-runtime/src/curve_run.rs) maintains a
 [60-entry ring](../mcu/crates/purifier-core/src/mean.rs) even with AutoCurve
 not in use. Every second it records the latest reading if it is younger than
 three seconds, otherwise a gap. It caps readings at 1000 µg/m³ so a high
@@ -104,7 +104,7 @@ band. The [filter account](FILTER_LIFE.md) always uses the current reading.
 
 ## 4. Demand and ramp
 
-The [control layer](../mcu/crates/purifier-core/src/layer.rs) uses the
+The [control layer](../mcu/crates/purifier-core/src/demand_ramp.rs) uses the
 first matching condition in this table.
 
 | Condition | Requested speed |
@@ -151,11 +151,11 @@ once. Both fields cannot be omitted. Smartmi has no Manual mode.
 Ordinary accepted power and mode requests also advance the 16-bit wrapping
 generation, even when the value stays the same.
 
-The [link adapter](../mcu/crates/link-service/src/front.rs) returns `-4003`
+The [link adapter](../mcu/crates/link-service/src/host_link/write_service91.rs) returns `-4003`
 for unsupported operations. A bad value returns `-4005` and a stale generation, revision or
 starting state returns `-4006`. During `down update_fw` the device is silent.
 
-After negotiation, [`91:30` reports](../mcu/crates/miio-device/src/lib.rs)
+After negotiation, [`91:30` reports](../mcu/crates/miio-device/src/device/send.rs)
 are triggered by changes in the first 13 fields and by each accepted
 `91:31`. The last three fields travel with the report or can be read by GET.
 A dash marks an unavailable mean. The target and ramp fields are zero
@@ -169,7 +169,7 @@ one-second windows with 15 pulses per revolution. The controller monitors
 rotation for faults and leaves the clock command open-loop, like v17
 (`0x0800CC84`, `0x0800CD26`).
 
-- [Control tests](../mcu/crates/purifier-core/tests/curve.rs) compare the
+- [Control tests](../mcu/crates/purifier-core/tests/curve/) compare the
   formula with a reference and exercise activation, ramp and mode changes.
 - [Wire tests](../mcu/crates/link-service/tests/service91.rs) exercise accepted
   writes, inactive curves and stale generations.

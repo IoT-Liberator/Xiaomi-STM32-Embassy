@@ -28,7 +28,7 @@ fn read_touched(i2c: &mut Bus) -> Result<bool, ()> {
 
 #[embassy_executor::task]
 pub async fn touch_task(mut i2c: Bus, mut irq: ExtiInput<'static, Async>) {
-    let mut key = KeyInput::new(ui_3h::input::Key::Touch, board_3h::TOUCH);
+    let mut key = KeyInput::new(gestures_3h::Key::Touch, board_3h::TOUCH);
     let mut errors = 0u32;
     // The first sample only sets the starting state, so a key held at start is not a press.
     let start = read_touched(&mut i2c).unwrap_or(false);

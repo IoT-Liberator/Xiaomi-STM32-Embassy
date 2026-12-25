@@ -134,7 +134,7 @@ the same eleven zeros. Neither can pair a device.
 
 ## Animated gestures
 
-These loops replay the [3H input state machine](../mcu/crates/ui-3h/src/input.rs)
+These loops replay the [3H input state machine](../mcu/crates/gestures-3h/src/lib.rs)
 at 100 ms intervals. For single-button holds the animation begins when the
 ring appears, one second after pressing. The other boards have
 [their own controls](PANEL_INPUT.md).
@@ -181,8 +181,8 @@ Off lets the display go dark after two seconds.
   in a CortexSim build with synthetic inputs. The 3H unlock screen comes from
   the same setup.
 - **Rust** uses the [reference frames](../sim/golden/ui/) rendered
-  by the [UI tests](../mcu/crates/ui-3h/tests/golden.rs) and the animations
-  produced by the [gallery example](../mcu/crates/ui-3h/examples/gallery.rs).
+  by the [UI tests](../mcu/crates/ui/tests/golden.rs) and the animations
+  produced by the [gallery example](../mcu/crates/ui/examples/gallery.rs).
   These are deterministic renders, including the zero-only pairing fixture.
   The [simulated display suite](../sim/cortexsim/tests/display.rs) separately
   checks frames transmitted by the running firmware.
@@ -192,5 +192,5 @@ Off lets the display go dark after two seconds.
 
 ```sh
 cd mcu
-cargo run --locked -p ui-3h --example gallery -- ../docs/images/3h
+cargo run --locked -p purifier-ui --example gallery -- ../docs/images/3h
 ```

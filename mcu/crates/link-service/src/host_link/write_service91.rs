@@ -1,0 +1,158 @@
+//! Writes of service 91: the pairing code, identify, and the curves with their conditional mode and
+//! power changes (`docs/MIIO_EXTENSIONS.md`).
+
+use miio_device::{Scalar, SetProp, code};
+use purifier_core::{Controller, CurveReject, CurveSet};
+
+use super::Front;
+use crate::mode_from_code;
+
+/// Longest identify 91:21 accepts, in seconds.
+pub const IDENTIFY_MAX_S: u16 = 600;
+
+impl Front {
+    /// The quoted value of property `index` of the pending set, whole; `None` otherwise.
+    fn text_of(&self, index: usize) -> Option<&[u8]> {
+        (self.miio.set_text_index() == index && self.miio.set_text_complete())
+            .then(|| self.miio.set_text())
+    }
+
+    /// A write of service 91 (MIIO_EXTENSIONS.md §3–§5).
+    pub(super) fn service91_code(
+        &mut self,
+        ctl: &mut Controller,
+        index: usize,
+        prop: SetProp,
+    ) -> i32 {
+        let piid = prop.piid;
+        if !miio_device::service91_listed(piid) {
+            return code::UNKNOWN;
+        }
+        if !miio_device::service91_writable(piid) {
+            return code::NOT_WRITABLE;
+        }
+        if piid == 21 {
+            return match prop.value {
+                Scalar::Int(n) if (0..=i32::from(IDENTIFY_MAX_S)).contains(&n) => {
+                    self.identify = u16::try_from(n).ok();
+                    code::OK
+                }
+                _ => code::BAD_VALUE,
+            };
+        }
+        let Some(text) = self.text_of(index).filter(|_| prop.value == Scalar::Text) else {
+            return code::BAD_VALUE;
+        };
+        if piid == 20 {
+            return match crate::qr::parse(text) {
+                Ok(request) => {
+                    self.qr = Some(request);
+                    code::OK
+                }
+                Err(status) => status,
+            };
+        }
+        let mut fields = [None::<i32>; 5];
+        let Some(n) = csv(text, &mut fields) else {
+            return code::BAD_VALUE;
+        };
+        let accepted = match (piid, n, fields) {
+            (31, 5, [Some(set), Some(rev), Some(gamma), Some(offset), Some(cap)]) => {
+                if !self.curve_ready {
+                    return code::UNKNOWN;
+                }
+                let (Some(set), Ok(rev), Ok(gamma_x100), Ok(offset), Ok(cap)) = (
+                    curve_set(set),
+                    u16::try_from(rev),
+                    u16::try_from(gamma),
+                    i8::try_from(offset),
+                    u8::try_from(cap),
+                ) else {
+                    return code::BAD_VALUE;
+                };
+                let result = ctl.set_curve(
+                    set,
+                    rev,
+                    purifier_core::CurveParams {
+                        gamma_x100,
+                        offset,
+                        cap,
+                    },
+                );
+                if result.is_ok() {
+                    // Also when the set is the same as before.
+                    self.miio.owe_curve_report();
+                }
+                result
+            }
+            (32, 5, [Some(mode), Some(expect), Some(set), Some(rev), Some(start)]) => {
+                if !self.curve_ready {
+                    return code::UNKNOWN;
+                }
+                let (Some(mode), Ok(expect), Some(set), Ok(rev), Some(start)) = (
+                    mode_from_code(mode),
+                    u16::try_from(expect),
+                    curve_set(set),
+                    u16::try_from(rev),
+                    flag(start),
+                ) else {
+                    return code::BAD_VALUE;
+                };
+                ctl.set_mode_if(mode, expect, set, rev, start).map(|_| ())
+            }
+            (33, 3, [Some(expect), power, mode, ..]) => {
+                let Ok(expect) = u16::try_from(expect) else {
+                    return code::BAD_VALUE;
+                };
+                let power = match power.map(flag) {
+                    Some(None) => return code::BAD_VALUE,
+                    other => other.flatten(),
+                };
+                let mode = match mode.map(mode_from_code) {
+                    Some(None) => return code::BAD_VALUE,
+                    other => other.flatten(),
+                };
+                ctl.set_if_gen(expect, power, mode).map(|_| ())
+            }
+            _ => return code::BAD_VALUE,
+        };
+        match accepted {
+            Ok(()) => code::OK,
+            Err(CurveReject::OutOfRange) => code::BAD_VALUE,
+            Err(CurveReject::Unsupported) => code::UNKNOWN,
+            Err(CurveReject::Stale) => code::STALE,
+        }
+    }
+}
+
+/// Split `a,b,-,c` into `fields`; `-` is `None`. The number of fields, or `None` when a field is
+/// not an integer or `-`, or there are more fields than room.
+fn csv(text: &[u8], fields: &mut [Option<i32>]) -> Option<usize> {
+    let mut n = 0usize;
+    for part in text.split(|&b| b == b',') {
+        let slot = fields.get_mut(n)?;
+        *slot = if part == b"-" {
+            None
+        } else {
+            Some(core::str::from_utf8(part).ok()?.parse::<i32>().ok()?)
+        };
+        n = n.checked_add(1)?;
+    }
+    Some(n)
+}
+
+const fn curve_set(value: i32) -> Option<CurveSet> {
+    match value {
+        0 => Some(CurveSet::Auto),
+        1 => Some(CurveSet::Sleep),
+        _ => None,
+    }
+}
+
+const fn flag(value: i32) -> Option<bool> {
+    match value {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}

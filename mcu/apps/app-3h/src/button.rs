@@ -7,7 +7,7 @@ use purifier_core::button::Press;
 
 #[embassy_executor::task]
 pub async fn button_task(pin: Input<'static>) {
-    let mut button = KeyInput::new(ui_3h::input::Key::Back, board_3h::BUTTON);
+    let mut button = KeyInput::new(gestures_3h::Key::Back, board_3h::BUTTON);
     loop {
         board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::KEYS);
         let now_ms = embassy_time::Instant::now().as_millis();

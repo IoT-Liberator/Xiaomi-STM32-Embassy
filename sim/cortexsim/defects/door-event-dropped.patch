@@ -2,9 +2,9 @@ Board: mb3
 Suite: events
 Fails: door_event_is_reported_and_the_level_follows: event 9 2 missing
 
---- a/mcu/crates/link-service/src/front.rs
-+++ b/mcu/crates/link-service/src/front.rs
-@@ -316,6 +316,7 @@
+--- a/mcu/crates/link-service/src/host_link.rs
++++ b/mcu/crates/link-service/src/host_link.rs
+@@ -322,6 +322,7 @@
          if view.door_open
              && !self.door_was_open
              && settings.power

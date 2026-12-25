@@ -114,3 +114,13 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 }
+
+pub(crate) fn write_line(
+    out: &mut [u8],
+    body: impl FnOnce(&mut Writer<'_>) -> Result<(), ()>,
+) -> Option<usize> {
+    let mut writer = Writer::new(out);
+    body(&mut writer).ok()?;
+    writer.cr().ok()?;
+    Some(writer.len())
+}

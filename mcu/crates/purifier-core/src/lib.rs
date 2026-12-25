@@ -18,7 +18,7 @@ pub mod fan;
 pub mod indicator;
 pub mod xmodem;
 pub use curve::{CurveParams, CurveSet};
-pub mod layer;
+pub mod demand_ramp;
 pub mod mean;
 pub use mean::Pm25Mean;
 pub mod rpm;
@@ -27,11 +27,17 @@ pub mod panel;
 pub mod profile;
 
 pub mod motor;
+pub mod motor_params;
 pub mod supervisor;
+pub use motor_params::*;
 pub use supervisor::*;
 
-pub mod control;
-pub use control::*;
+pub mod controller;
+pub mod hz_speed_table;
+pub mod settings;
+pub use controller::*;
+pub use hz_speed_table::*;
+pub use settings::*;
 
 pub mod air;
 pub use air::{Fresh, Pm25Tracker};

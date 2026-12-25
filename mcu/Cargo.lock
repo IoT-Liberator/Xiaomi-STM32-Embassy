@@ -100,12 +100,13 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "embedded-io-async 0.7.0",
+ "gestures-3h",
  "link-service",
  "panel-service",
  "purifier-core",
  "purifier-runtime",
  "purifier-sensors",
- "ui-3h",
+ "purifier-ui",
 ]
 
 [[package]]
@@ -898,6 +899,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gestures-3h"
+version = "0.9.4"
+dependencies = [
+ "drv-ssd1327",
+ "embassy-futures",
+ "panel-service",
+ "proptest",
+ "purifier-ui",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1221,7 +1233,10 @@ name = "purifier-ui"
 version = "0.9.4"
 dependencies = [
  "display-core",
+ "drv-ssd1327",
+ "gestures-3h",
  "pairing-qr",
+ "proptest",
 ]
 
 [[package]]
@@ -1590,17 +1605,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 1.0.109",
-]
-
-[[package]]
-name = "ui-3h"
-version = "0.9.4"
-dependencies = [
- "drv-ssd1327",
- "embassy-futures",
- "panel-service",
- "proptest",
- "purifier-ui",
 ]
 
 [[package]]

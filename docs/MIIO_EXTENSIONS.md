@@ -114,7 +114,7 @@ a fabricated zero. Check `91:3` and refresh `91:2` if a sensor becomes stale.
 
 ### Capability bits
 
-[Front::view_of](../mcu/crates/link-service/src/front.rs) builds the mask from
+[Front::view_of](../mcu/crates/link-service/src/host_link/report_state.rs) builds the mask from
 the current snapshot. The common value is **99** (1 + 2 + 32 + 64).
 
 | Mask value | Meaning | Availability |
@@ -158,7 +158,7 @@ subject to the [model's sensor conversion](DRIVER_PMS.md). Smartmi keeps
 
 ### Faults and identity
 
-[The fault mask](../mcu/crates/link-service/src/lib.rs) combines independent
+[The fault mask](../mcu/crates/link-service/src/modes_and_faults.rs) combines independent
 conditions. Bit 0 indicates stall backoff, bit 1 a latched motor stop, bit 2
 stale PM data and bit 3 stale [temperature or humidity](DRIVER_TH.md).
 The applications use 5 s freshness limits. Bit 5 is an unreadable or
@@ -263,7 +263,7 @@ absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,
   one of those fields must be present. This handler is independent of the
   curve capability. Smartmi rejects Manual with `-4003`.
 
-The [controller](../mcu/crates/purifier-core/src/control.rs) increments its
+The [controller](../mcu/crates/purifier-core/src/controller.rs) increments its
 16-bit wrapping generation on every accepted ordinary power or mode request,
 including an unchanged value. A successful `91:33` increments it once.
 `last_mode_cause` records the last effective mode change, 0 for an operator
