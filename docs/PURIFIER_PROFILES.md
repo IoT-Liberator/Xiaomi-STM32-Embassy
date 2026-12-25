@@ -69,7 +69,7 @@ A peripheral added to either port must use the effective frequencies.
   identity marker. Board selection determines the layout. A persistently
   unreadable write can leave later changes waiting. Smartmi stores gesture
   enable at `0x45` and checkpoints its 24-byte TVOC state at `0x2e0` on
-  power-off in the simulator. Its child lock is volatile.
+  power-off. Its child lock is volatile.
 * All four take the [filter life](FILTER_LIFE.md) from the tag. The alternate
   Elite reader with FIFO `0x09` is unavailable.
 * [Ionizer, plasma and UV](MIIO_PARITY.md#ionizer-plasma-and-uv) run with the fan.
@@ -85,15 +85,15 @@ A peripheral added to either port must use the effective frequencies.
 
 ## Verification by model
 
-The 3H application has run on a physical AC-M6-B01 with both the original
-ESP32 and the companion firmware. The original bootloader has installed
+The [table of unit runs](UNITS.md) says what has run where. The 3H application
+has run on a physical AC-M6-B01 with both the original ESP32 and the companion
+firmware. The original bootloader has installed
 the Rust application and restored v17 on a 3H. These observations refer
 to the tested unit and builds. They do not establish that every
 combination of board, firmware and bootloader works.
 
 Elite, 4, 4 Pro and Smartmi have [register-level tests](../mcu/boards/purifier-ports/PORTS.md)
 and [simulation tests](../sim/cortexsim/tests/products.rs). The latter run the [packed file](IMAGE_FORMAT.md).
-The [table of unit runs](UNITS.md) says which file ran on a real 4 Pro.
 These four suites use a scripted MIIO host. The [paired update tests](END_TO_END_SIMULATION.md)
 with the [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
 exercise the 3H bootloader path.

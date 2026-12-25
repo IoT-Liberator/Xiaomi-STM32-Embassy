@@ -1,14 +1,13 @@
-# Emulator board bindings
+# Board bindings of Elite, 4, 4 Pro and Smartmi
 
 [Documentation](../../../docs/README.md) · [Board comparison](../../../docs/PURIFIER_PROFILES.md) · [3H pin map](../../../docs/PINMAP_AC-M6-B01.md)
 
 Elite, 4, 4 Pro and Smartmi share [app-purifier](../../apps/app-purifier/src/main.rs).
 Each target selects a separate [peripheral configuration](Cargo.toml).
-The pin maps below cover all GPIOs inferred from the stock firmware,
-including pins deliberately left untouched by the simulator. The Rust
-application uses the [board bindings](src/board.rs) for emulation only.
-These tests establish register behavior. Electrical loads, motor dynamics
-and physical bootloader compatibility require separate evidence.
+The pin maps below cover all GPIOs inferred from the stock firmware. The
+[bindings](src/board.rs) set them up. The tests on this page establish register
+behavior, no electrical loads or motor dynamics. [Runs on real units](../../../docs/UNITS.md)
+are listed apart.
 
 ## Reproduce the register checks
 
@@ -34,19 +33,15 @@ an update to the probe.
 
 | Profile | Checked pins | Positive requests | Falling FG edges | Contact stops | First PSC / ARR / CCR |
 | --- | ---: | ---: | ---: | ---: | --- |
-| [Elite (meb1)](../../../docs/PINMAP_MEB1.md) | 34 | 25 | 225 | 1 | 71 / 8509 / 4255 |
+| [Elite (meb1)](../../../docs/PINMAP_MEB1.md) | 36 | 25 | 225 | 1 | 71 / 8509 / 4255 |
 | [4 (mb5)](../../../docs/PINMAP_MB5.md) | 31 | 22 | 225 | 2 | 71 / 8927 / 4463 |
 | [4 Pro (vb4)](../../../docs/PINMAP_VB4.md) | 32 | 22 | 225 | 2 | 576 / 1023 / 511 |
 | [Smartmi (za1)](../../../docs/PINMAP_ZA1.md) | 29 | 22 | 225 | 1 | 960 / 1189 / 594 |
 
-The Elite map lists 36 stock assignments. The probe checks 34 claimed
-pins and verifies that PB3 and PC11 are not configured as GPIO outputs.
-For the other three boards all listed GPIOs are checked.
-
 Repeated nominal speeds are intentional. Each table includes Auto, Sleep,
 Favorite and any Manual entries. The probe checks disabled output on
 startup and stop, PWM mode, polarity, pin assignment, IRQ vectors and
-latched contact stops. It also checks the Pro deadline before arming and
+latched contact stops. It also checks the motor's deadline before arming and
 after a synthetic expiry. Use [CortexSim](../../../sim/cortexsim/tests/products.rs)
 for application interaction, serial traffic, sensor reads and display transfers.
 
@@ -72,10 +67,10 @@ for application interaction, serial traffic, sensor reads and display transfers.
 - A rising contact edge directly removes PWM and sets a latch. The next
   sample consumes that latch and also reads the live contact levels.
   Pro EXTI9_5 handles PB9, PB7 and PA5 from a single pending snapshot.
-  The first drive call arms the independent Pro TIM3 one-pulse deadline.
-  Its IRQ stops PWM and latches a failure at 150 ms. Masking the IRQ can
-  delay that stop. No independent hardware gate has been demonstrated
-  for these four boards.
+  The first drive call arms the independent one-pulse [deadline](../../../docs/SUPERVISOR_DEADLINE.md),
+  TIM3 on 4 Pro and TIM4 on the others. Its IRQ stops PWM and what charges the
+  air at 150 ms and resets. With the IRQ masked the watchdog ends the run.
+  These four boards have no hardware gate.
 - I²C uses blocking HAL transfers with the same 5 ms transaction timeout
   and masked event/error interrupt lines as 3H. The shared EEPROM driver
   reads 16-byte chunks. A full 32-byte page write takes about 3.2 ms at
@@ -86,5 +81,6 @@ for application interaction, serial traffic, sensor reads and display transfers.
   mode 3. Other [panels](../../../docs/DRIVER_OLED.md) use polled SPI2 mode 0.
 - [Reserved alternate functions](src/board/idle.rs) keep diagnostic UARTs idle, and the
   timer pins of the [lights](src/board/light.rs) and tones low until those start.
-  Simulated initial GPIO levels do not establish the electrical function of a pin.
-- [Ionizer, plasma and UV](src/board/charge.rs) start low and run with the fan.
+  Initial GPIO levels do not establish the electrical function of a pin.
+- [One module](src/board/charge.rs) switches the ionizer of 4 and 4 Pro on PC13 and
+  plasma and UV of the Elite on PC11 and PB3. Every emergency stop switches them off.

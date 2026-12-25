@@ -34,7 +34,7 @@ depend on the model, sensor and negotiated capabilities.
 
 ### Elite, 4, 4 Pro and Smartmi
 
-The four [simulator ports](boards/purifier-ports/PORTS.md) use TIM5 for
+The four [board bindings](boards/purifier-ports/PORTS.md) use TIM5 for
 Embassy time.
 Run the following locally. The [simulation](../docs/LOCAL_VALIDATION.md#simulation)
 needs nothing beyond the Rust toolchain.

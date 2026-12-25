@@ -5,11 +5,9 @@ sensors, controls the fan, drives the OLED and handles local input. A separate
 Wi-Fi processor communicates with the MCU over MIIO UART.
 
 Each model has one image. The simulator runs the same file that goes onto a
-unit. A release carries only files that [ran on a real unit](docs/UNITS.md):
-
-- **3H** has run on a real unit with earlier firmware.
-- **4 Pro** has run on a real unit with 0.9.3.
-- **Elite**, **4** and **Smartmi** have run in the simulator only.
+unit. A 3H and a 4 Pro have run this firmware, the other three only the simulator.
+[One table](docs/UNITS.md) says which file ran where. A release carries only files
+that ran on a real unit.
 
 [What each model can do](docs/FUNCTIONS.md) is one table for all five. The
 simulation checks every row of it.
@@ -34,9 +32,8 @@ The example QR contains `0000-000-0000` and cannot commission a device.
 | Smartmi | `zhimi.airpurifier.za1` | `za1` | 120 MHz | SSD1320 | [Smartmi](docs/PINMAP_ZA1.md) |
 
 The pin maps distinguish assignments confirmed by inference from electrical
-measurements. The 3H firmware has run on a physical purifier. See the
-[board comparison](docs/PURIFIER_PROFILES.md) for what has been tested
-on each target.
+measurements. The [board comparison](docs/PURIFIER_PROFILES.md) lists the parts
+of each board.
 
 ## What changes with the Rust firmware
 
@@ -103,7 +100,7 @@ These tests do not establish that a physical bootloader accepts the image.
 
 ## Documentation
 
-- [Release notes](CHANGELOG.md) list the supported targets, version fields and hardware limits.
+- [Release notes](CHANGELOG.md) list what changed for each model.
 - [Documentation index](docs/README.md) groups the hardware, driver, control,
   protocol and test references by task and model.
 - [Motor supervision](docs/SUPERVISOR.md) explains how door contacts, speed
@@ -112,8 +109,8 @@ These tests do not establish that a physical bootloader accepts the image.
   [3H bootloader harness](sim/stock-bootloader/README.md).
 - [MIIO and service 91](docs/LINK_SERVICE.md) describe the serial connection.
   [Xiaomi-ESP32-Matter](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
-  contains the Wi-Fi and Matter firmware. The 3H can retain its original
-  MCU application. [Two-processor tests](docs/END_TO_END_SIMULATION.md)
+  contains the Wi-Fi and Matter firmware. It also works with the original
+  MCU application of a 3H. [Two-processor tests](docs/END_TO_END_SIMULATION.md)
   currently cover the 3H.
 
 ## License

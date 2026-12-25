@@ -14,8 +14,8 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 - Before the [healthy mark](BOOT_ATTEMPT.md) the start counts as failed.
 - After it the firmware starts again in the saved mode. The third such stop keeps it
   stopped until a power cycle. Ten minutes of good running clear the count.
-- A reset that the firmware wants does not count. Neither does whatever ends the
-  hand-over to the loader.
+- A reset that the firmware wants does not count. Neither does whatever ends a run
+  that stops for an update.
 - A controller that stays stopped feeds its watchdog and does nothing else. It does
   not answer the host.
 

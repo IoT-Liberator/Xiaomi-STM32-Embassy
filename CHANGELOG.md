@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+This ran in the simulator. [Runs on units](docs/UNITS.md) has what ran on hardware.
+
 - **All models**: the simulator runs [the file that goes onto a unit](docs/BUILD_TARGETS.md#outputs).
   There is one build per board. A release carries only files that
   [ran on a real unit](docs/UNITS.md).
@@ -33,11 +35,11 @@
 - **All models**: after a fault or a hang the controller [starts again](docs/FAULT_STOP.md#after-a-stop-on-all-five)
   in the saved mode. The third time without ten good minutes in between it stays
   stopped until a power cycle. `91:7` tells how the last run ended.
-- **Elite, 4 and Smartmi**: the fan stops when the main loop is 150 ms late. On these
-  and on 4 Pro the controller starts again then, as on the 3H.
-- **4 and Smartmi**, in simulation: an update offer and three failed starts
+- **Elite, 4, 4 Pro and Smartmi**: a main loop that is 150 ms late stops the fan and
+  starts the controller again. On 4 Pro the fan stayed off until a power cycle.
+- **4 and Smartmi**: an update offer and three failed starts
   [hand over to the original loader](docs/UPDATE_ENTRY.md#4-4-pro-and-smartmi), as on 4 Pro.
-- **Elite**, in simulation: it [takes a new application itself](docs/UPDATE_ENTRY.md#elite) by XMODEM
+- **Elite**: it [takes a new application itself](docs/UPDATE_ENTRY.md#elite) by XMODEM
   and leaves it for the loader as the original does.
 - **3H**: the network reset at the keys goes only to a host known to be an original one.
 - **3H**: a counter in a memory that was never written counts.
@@ -53,7 +55,7 @@
   and calibration of the old one are dropped, a Cubic sensor is identified.
 - **Elite**: a held key counts as held. The controller signals each change once,
   and every key looked like a very short tap.
-- **4 and 4 Pro**, in simulation: the particle sensor is switched on, an open door
+- **4 and 4 Pro**: the particle sensor is switched on, an open door
   or lid switches the unit off for good, no mode runs above 600 RPM without a
   readable filter tag, the [filter life](docs/FILTER_LIFE.md#elite-4-4-pro-and-smartmi) comes from
   the tag, and the air-quality light works. The tag's identity is on service 12,
@@ -70,10 +72,9 @@
   of the controller ended.
 - **Elite, 4, 4 Pro and Smartmi**: the waits for the display and for the host line
   have a limit.
-- **4 Pro**, in simulation: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi), a 3 s watchdog and
-  the [fault policy of the 3H](docs/FAULT_STOP.md#after-a-stop-on-all-five). An optional build
-  [hands over to the original loader](docs/UPDATE_ENTRY.md#4-4-pro-and-smartmi), checked on one
-  unit. Hardware installation remains unsupported.
+- **4 Pro**: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi) and a 3 s watchdog. It
+  [hands over to the original loader](docs/UPDATE_ENTRY.md#4-4-pro-and-smartmi) for an update.
+  Installed on [one unit](docs/UNITS.md).
 
 ## 0.9.1
 

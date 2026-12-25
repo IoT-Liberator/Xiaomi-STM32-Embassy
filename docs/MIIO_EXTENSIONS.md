@@ -12,9 +12,9 @@ See [the UART session](LINK_SERVICE.md) for line framing and timing,
 
 ## Applicability
 
-The table describes what [app-3h](../mcu/apps/app-3h/src/control.rs) and the
-four [app-purifier simulations](../mcu/apps/app-purifier/src/lib.rs) actually
-supply. **R** means GET, **W** means SET and **N** means change notification
+The table describes what [app-3h](../mcu/apps/app-3h/src/control.rs) and
+[app-purifier](../mcu/apps/app-purifier/src/lib.rs), the application of the other
+four, supply. **R** means GET, **W** means SET and **N** means change notification
 while armed. A dash means the application supplies no value or action.
 Properties and events have separate namespaces.
 
@@ -175,8 +175,7 @@ The [3H slot reader](../mcu/boards/board-3h/src/update_entry.rs) checks that
 the stored length fits the slot and the CRC is nonzero. It returns these
 header fields without recalculating the CRC. The [version decoder](../mcu/crates/slot-image/src/lib.rs)
 uses a recognized `MSIG` block with a matching length. A host can compare
-`91:4` and `91:5` after a [3H update](UPDATE_ENTRY.md). The simulated
-applications provide no bootloader handover.
+`91:4` and `91:5` after an [update](UPDATE_ENTRY.md) of the controller.
 
 ### Last stop
 
@@ -187,8 +186,9 @@ one, in the same form on all five models.
 |---|---|
 | Cause | 0 power or reset pin, 1 software, 3 watchdog |
 | Step | What began last: 0 the start, 1 input, 2 keys, 3 control, 4 host line, 5 storage and tag, 6 climate sensor, 7 display, 8 idle |
-| Stop | 0 none noted, 1 panic, 2 fault, 3 motor deadline, 4 no answer from the host, 5 hand-over to the loader |
+| Stop | 0 none noted, 1 panic, 2 fault, 3 motor deadline, 4 no answer from the host, 5 ended for an update of the controller |
 
+Stop 5 says that the run ended for an update, not whether the update succeeded.
 Step and stop are [kept over a reset](FAULT_STOP.md#after-a-stop-on-all-five) and not
 over a loss of power. A controller that stays stopped does not answer, so after
 unplugging it nothing is left to read. On the 3H the motor's supervisor runs beside
