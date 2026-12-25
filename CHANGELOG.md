@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-This ran in the simulator. One 4 Pro has it too: [runs on units](docs/UNITS.md) says what
-was seen there.
+This ran in the simulator. Two 3H and one 4 Pro have it too: [runs on units](docs/UNITS.md)
+says what was seen there.
 
 - **All models**: the simulator runs [the file that goes onto a unit](docs/BUILD_TARGETS.md#outputs).
   There is one build per board. A release carries only files that
