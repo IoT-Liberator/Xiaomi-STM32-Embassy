@@ -36,10 +36,11 @@ Paths are relative to `mcu/`. `<board>` is a selector from the table above and
 | `cargo xtask release --public-key KEY FILE... --out DIR` | Collects a release in an empty directory: signed copies of [files that ran on a unit](UNITS.md) as `<board>.signed.bin`, the public key and `SHA256SUMS` |
 
 Omitting the selector chooses `mb3`. `check-board` compiles the board crate
-alone, which checks that each pin can reach its peripheral. `build` also checks the ELF. An image names the commit it was
-built from in [`91:5`](MIIO_EXTENSIONS.md#faults-and-identity), if nothing was
-changed since. None of these commands installs firmware. Keep the original
-bootloader.
+alone. That checks the pin routes, except those of the lights and the buzzer
+of 4, 4 Pro and Smartmi. `build` also checks the ELF. An image names the
+commit it was built from in [`91:5`](MIIO_EXTENSIONS.md#faults-and-identity),
+if nothing was changed since. None of these commands installs firmware. Keep
+the original bootloader.
 
 ## Wi-Fi processor
 

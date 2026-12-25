@@ -124,8 +124,9 @@ pub mod flash_map {
     const _: () = assert!(APP_BASE.is_multiple_of(512) && RUNTIME_BASE.is_multiple_of(512));
 }
 /// Output lines that the stock firmware sets up at start-up. They are claimed and held at the
-/// stock start-up level so that the attached parts see what they expect (`docs/PINMAP_AC-M6-B01.md`); the PM task
-/// and the tag reader take over theirs, the others keep that level.
+/// stock start-up level so that the attached parts see what they expect
+/// (`docs/PINMAP_AC-M6-B01.md`). The PM task and the tag reader take over theirs, the others
+/// keep that level.
 #[cfg(feature = "hal")]
 pub struct IdleLines {
     /// PA15, control line of the particle sensor, high. A low pulse of 1 s returns the
