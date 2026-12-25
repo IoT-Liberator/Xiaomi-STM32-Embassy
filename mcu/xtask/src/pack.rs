@@ -128,40 +128,6 @@ pub fn build(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Pat
     Ok((elf, out))
 }
 
-/// Version of the file with this digest in the table of unit runs.
-fn ran(table: &str, board: Board, digest: &str) -> Option<String> {
-    table.lines().find_map(|line| {
-        let cells: Vec<&str> = line
-            .split('|')
-            .map(|c| c.trim().trim_matches('`'))
-            .collect();
-        match cells.as_slice() {
-            ["", _, id, version, _, _, sha, ""] if *id == board.id() && *sha == digest => {
-                Some((*version).to_owned())
-            }
-            _ => None,
-        }
-    })
-}
-
-/// Copy a file for a release: only the very file that ran on a real unit.
-pub fn release(board: Board, file: &Path, out: &Path) -> Result<()> {
-    let table = fs::read_to_string(crate::cargo::root()?.join("../docs/UNITS.md"))
-        .context("read the table of unit runs")?;
-    let digest = sha256(file)?;
-    let Some(version) = ran(&table, board, &digest) else {
-        bail!(
-            "{digest} did not run on a real {}: docs/UNITS.md has no such file",
-            board.id()
-        );
-    };
-    fs::create_dir_all(out)?;
-    let name = out.join(format!("{}-{version}.bin", board.id()));
-    fs::copy(file, &name)?;
-    println!("{} SHA-256 {digest}", name.display());
-    Ok(())
-}
-
 /// Digest of a file, from the tool of the system.
 fn sha256(path: &Path) -> Result<String> {
     let out = Command::new("openssl")
@@ -199,14 +165,6 @@ fn slot(elf_path: &Path, out: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use board_3h::flash_map::{APP_BASE, SLOT_LAYOUT};
-    #[test]
-    fn only_a_recorded_file_of_that_board_is_released() {
-        let table = include_str!("../../../docs/UNITS.md");
-        let digest = "323143155f4d4407b4bde273599b84b6914b66135367bdbde1a0702d27e31d1e";
-        assert_eq!(ran(table, Board::Vb4, digest).as_deref(), Some("0.9.3"));
-        assert_eq!(ran(table, Board::Mb5, digest), None);
-        assert_eq!(ran(table, Board::Vb4, &digest.replace("32", "33")), None);
-    }
     fn vectors() -> [u8; 12] {
         let mut bytes = [0u8; 12];
         bytes[..4].copy_from_slice(&0x2004_0000u32.to_le_bytes());

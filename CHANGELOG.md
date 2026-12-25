@@ -1,9 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.9.4 (25 December 2026)
 
-This ran in the simulator. Two 3H and one 4 Pro have it too: [runs on units](docs/UNITS.md)
-says what was seen there.
+For 3H and 4 Pro. Two 3H and one 4 Pro run it, [this was seen there](docs/UNITS.md). Elite,
+4 and Smartmi ran in the simulator only, and there is no file for them.
+
+Coming from 0.9.1, with [0.9.3](#093) included:
+
+- The display has a new design, the same on all models.
+- Auto, PM2.5, filter life and lights follow the original firmware more closely.
+- After a fault the unit starts again by itself, twice. The third time it stays stopped until
+  it is unplugged.
+- A blocked sensor bus no longer costs temperature, humidity and settings.
+- The 4 Pro can be updated and taken back to its original firmware.
+
+In detail:
 
 - **All models**: the simulator runs [the file that goes onto a unit](docs/BUILD_TARGETS.md#outputs).
   There is one build per board. A release carries only files that

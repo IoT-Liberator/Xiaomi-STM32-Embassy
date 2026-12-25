@@ -33,7 +33,7 @@ Paths are relative to `mcu/`. `<board>` is a selector from the table above and
 | `cargo xtask pack --board <board>` | `target/pack/<board>.bin`, for `mb3` `target/pack/app-3h.slot.bin`. `--out PATH` names another place. Prints the SHA-256 |
 | `cargo xtask sim --board <board>` | Packs, then runs the [scenarios](../sim/cortexsim/README.md) of the board on that file |
 | `cargo xtask verify --board <board> FILE` | Checks the [format](IMAGE_FORMAT.md) of a file |
-| `cargo xtask release --board <board> FILE --out DIR` | Copies FILE for a release, if [this very file](UNITS.md) ran on a unit |
+| `cargo xtask release --public-key KEY FILE... --out DIR` | Collects a release in an empty directory: signed copies of [files that ran on a unit](UNITS.md) as `<board>.signed.bin`, the public key and `SHA256SUMS` |
 
 Omitting the selector chooses `mb3`. `check-board` checks [pin traits](../mcu/boards/pin-probe/)
 of the other four. `build` also checks the ELF. An image names the commit it was
