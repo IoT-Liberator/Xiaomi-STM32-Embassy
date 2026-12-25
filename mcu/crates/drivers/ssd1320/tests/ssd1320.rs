@@ -84,7 +84,11 @@ fn full_screen_preserves_left_and_right_nibble_order() {
 fn odd_window_includes_neighbors_and_applies_byte_offset_only_to_columns() {
     let mut panel = Ssd1320::new(Bus::default());
     let mut frame = Framebuffer::new();
-    assert!(frame.blit(124, 94, 4, 2, &[0x12, 0x34, 0x56, 0x78]));
+    for (y, row) in [(94, [1, 2, 3, 4]), (95, [5, 6, 7, 8])] {
+        for (x, gray) in (124..).zip(row) {
+            assert!(frame.set(x, y, gray));
+        }
+    }
     let area = Window::from_pixels(125, 94, 2, 2).unwrap();
     block_on(Panel::flush_window(&mut panel, &frame, area)).unwrap();
     assert_eq!(panel.interface().commands, [[0x21, 78, 79], [0x22, 94, 95]]);

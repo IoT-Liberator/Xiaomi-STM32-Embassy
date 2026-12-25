@@ -5,8 +5,8 @@ use crate::{
     CONTRAST_DIM,
 };
 
-/// Timed startup and contrast settings for the newer 128 by 96 panels.
-/// The original 3H driver retains its separate startup and linear grayscale.
+/// Timed start-up and contrast of the panels of Elite, 4 and 4 Pro.
+/// The 3H has its own in `lib.rs`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Variant {
     /// Set display offset before segment remap.

@@ -9,9 +9,9 @@ all five products.
 
 | Feature | Interfaces | Application |
 |---|---|---|
-| Base | `Screen`, `KeyInput`, `SerialGestures`, `Mailbox` | Common components |
+| Always | `Screen`, `KeyInput`, `SerialGestures`, `Mailbox` | All five applications |
+| Always | `Controls`, `ProductPanel`, `status` | Elite, 4, 4 Pro and Smartmi |
 | `embassy` | `BuzzerRequests`, `IndicatorRequests` | 3H tone and AQI indicator tasks |
-| `products` | `Controls`, `ProductPanel`, `status` | Elite, 4, 4 Pro and Smartmi simulations |
 
 ## Display contract
 
@@ -31,8 +31,8 @@ the changed rows otherwise.
 [app-3h](../../apps/app-3h/src/oled.rs) supplies the [SSD1327](../drivers/ssd1327/)
 driver and `Ui::new()`, the 3H profile. Pass normalized samples to
 [KeyInput](src/input.rs) and dispatch its timestamped edges to the
-[3H gesture engine](../ui-3h/src/input.rs). The separate press result is
-for simulator observations. The control task applies each resulting effect.
+[3H gesture engine](../ui-3h/src/input.rs). The application logs the
+separate press result. The control task applies each resulting effect.
 
 [Mailbox](src/mailbox.rs) coalesces status, pairing, identify, local input
 and notices. `apply` retains the last status and takes pending notifications
@@ -54,13 +54,13 @@ application names so that no others are linked.
    separately through `gesture`. Disabling gestures clears pending repeats.
 2. Forward each returned effect once to [ProductPanel::feedback](src/product.rs).
    `Controls` has already applied the controller request. Elite's
-   `take_plasma_toggle` signals a simulated setting change. Pass `Controls::held`
+   `take_plasma_toggle` tells the application to switch the plasma stage. Pass `Controls::held`
    to `ProductPanel::holding` in every pass for the ring of a held key.
 3. Before refresh, call `status_from_link` to consume pairing, identify
    and commissioning state. Host loss cancels both pairing and identify.
    Apply the selected temperature unit.
-   `take_chirp` exposes an optional identify tone. These simulator
-   applications have no physical buzzer task.
+   `take_chirp` tells when to play the identify tone, which the application
+   sends to the buzzer.
 4. Await `panel.tick(now_ms, &status, &mut ports.oled)`. The borrow lasts
    one refresh. Smartmi uses [SSD1320](../drivers/ssd1320/) with DMA.
    Elite and the 4 family use timed SSD1327 variants with blocking SPI.
