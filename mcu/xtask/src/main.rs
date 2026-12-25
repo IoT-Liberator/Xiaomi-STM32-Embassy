@@ -6,6 +6,7 @@ mod entry_code;
 mod pack;
 mod product;
 mod release;
+mod signature;
 mod sim;
 mod size;
 mod startup;
