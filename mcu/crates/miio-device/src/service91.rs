@@ -1,0 +1,159 @@
+//! Service 91, our extension of the MIIO properties: its values, which ids exist, and which values
+//! are reported. The caller fills a [`Service91`], the replies and the reports read it.
+
+use crate::wire_value::Spell;
+
+/// Fields of the curve state, 91:30.
+pub const CURVE_FIELDS: usize = 16;
+/// The `MIoT` service of our extensions (`docs/MIIO_EXTENSIONS.md`): 91, away from the services
+/// stock devices use.
+pub const EXT_SIID: u16 = 91;
+/// Fields of 91:30 that change on their own and are read by GET, not reported.
+const CURVE_RUNNING: usize = 3;
+/// Extension version answered at 91:1.
+pub const EXTENSION_VERSION: u16 = 1;
+
+/// Service 91 values (`docs/MIIO_EXTENSIONS.md` §3). `None` is answered [`crate::code::FAILED`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Service91 {
+    /// 91:2, capability bits ([`caps`]).
+    pub caps: u16,
+    /// 91:3, one bit per fault code.
+    pub faults: u16,
+    /// 91:4, length and CRC-32 of the running image.
+    pub image: Option<(u32, u32)>,
+    /// 91:5, major, minor, patch and build.
+    pub version: (u16, u16, u16, u32),
+    /// 91:6, the MCU's 96-bit unique id.
+    pub uid: Option<[u8; 12]>,
+    /// 91:7, how the start before this one ended.
+    pub last_stop: LastStop,
+    /// 91:10, PM1.0 in µg/m³.
+    pub pm1: Option<u16>,
+    /// 91:11, PM10 in µg/m³.
+    pub pm10: Option<u16>,
+    /// 91:12, speed of the particle sensor's own fan.
+    pub sensor_fan: Option<u16>,
+    /// 91:13, serial number of the particle sensor.
+    pub sensor_serial: Option<[u16; 5]>,
+    /// 91:14, header byte of the particle sensor's frames, which names its kind.
+    pub sensor_kind: Option<u8>,
+    /// 91:30, the curve state; `None` stands for an absent optional field (`-`).
+    pub curve: Option<[Option<i32>; CURVE_FIELDS]>,
+}
+
+/// How the previous run of the controller ended (91:7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LastStop {
+    /// Why it started: 0 power or reset pin, 1 software, 3 watchdog.
+    pub cause: u8,
+    /// Last part of the main loop, and 0 none, 1 panic, 2 fault, 3 motor
+    /// deadline or 4 no host. Absent
+    /// where nothing keeps them over a reset.
+    pub note: Option<(u8, u8)>,
+}
+
+/// Capability bits of 91:2.
+pub mod caps {
+    /// 91:20, the pairing code.
+    pub const PAIRING_CODE: u16 = 1;
+    /// 91:30–91:33, the curves.
+    pub const CURVES: u16 = 2;
+    /// 91:10 and 91:11.
+    pub const PM1_PM10: u16 = 4;
+    /// 91:12.
+    pub const SENSOR_FAN: u16 = 8;
+    /// 91:13.
+    pub const SENSOR_SERIAL: u16 = 16;
+    /// 91:20 with a timeout only: a window opened without a code to show.
+    pub const WINDOW_INDICATOR: u16 = 32;
+    /// 91:21, identify.
+    pub const IDENTIFY: u16 = 64;
+}
+
+/// The service 91 values a `properties_changed` carries, each `None` when it is not sent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Service91Report {
+    pub(crate) faults: Option<u16>,
+    pub(crate) pm1: Option<u16>,
+    pub(crate) pm10: Option<u16>,
+    /// The curve state without its running values.
+    pub(crate) curve: Option<[Option<i32>; CURVE_FIELDS]>,
+}
+
+impl Service91 {
+    pub(crate) fn report(&self) -> Service91Report {
+        Service91Report {
+            faults: Some(self.faults),
+            pm1: self.pm1,
+            pm10: self.pm10,
+            curve: self.curve.map(|mut fields| {
+                let start = CURVE_FIELDS.saturating_sub(CURVE_RUNNING);
+                for field in fields.iter_mut().skip(start) {
+                    *field = None;
+                }
+                fields
+            }),
+        }
+    }
+}
+
+/// Take the values of `sent` into `into`.
+pub(crate) fn service91_merge(into: &mut Service91Report, sent: Service91Report) {
+    if sent.faults.is_some() {
+        into.faults = sent.faults;
+    }
+    if sent.pm1.is_some() {
+        into.pm1 = sent.pm1;
+    }
+    if sent.pm10.is_some() {
+        into.pm10 = sent.pm10;
+    }
+    if sent.curve.is_some() {
+        into.curve = sent.curve;
+    }
+}
+
+/// Service 91 values (`MIIO_EXTENSIONS.md` §3). The write-only ids have none.
+pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<Spell> {
+    if siid != EXT_SIID {
+        return None;
+    }
+    match piid {
+        1 => Some(Spell::Num(EXTENSION_VERSION)),
+        2 => Some(Spell::Num(ext.caps)),
+        3 => Some(Spell::Num(ext.faults)),
+        4 => ext.image.map(|(len, crc)| Spell::Image(len, crc)),
+        5 => {
+            let (major, minor, patch, build) = ext.version;
+            Some(Spell::Version(major, minor, patch, build))
+        }
+        6 => ext.uid.map(|uid| Spell::Hex(uid, 12)),
+        7 => Some(Spell::LastStop(ext.last_stop)),
+        10 => ext.pm1.map(Spell::Num),
+        11 => ext.pm10.map(Spell::Num),
+        12 => ext.sensor_fan.map(Spell::Num),
+        13 => ext.sensor_serial.map(|words| {
+            let mut bytes = [0u8; 12];
+            for (dst, word) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(words) {
+                *dst = word.to_be_bytes();
+            }
+            Spell::Hex(bytes, 10)
+        }),
+        14 => ext.sensor_kind.map(Spell::Kind),
+        30 => ext.curve.map(Spell::Csv),
+        _ => None,
+    }
+}
+
+/// Whether a service 91 id is in `MIIO_EXTENSIONS.md` §3.
+#[must_use]
+pub const fn service91_listed(piid: u16) -> bool {
+    matches!(piid, 1..=7 | 10..=14 | 20 | 21 | 30..=33)
+}
+
+/// Whether a service 91 id is written (91:20, 91:21 and 91:31–91:33).
+#[must_use]
+pub const fn service91_writable(piid: u16) -> bool {
+    matches!(piid, 20 | 21 | 31..=33)
+}

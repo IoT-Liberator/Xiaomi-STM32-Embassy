@@ -1,6 +1,7 @@
 //! Product-selected identity, report order and property semantics. The parser and
 //! service 91 never need to infer a product from the incoming property numbers.
-use super::{Spell, View, code};
+use super::{View, code};
+use crate::wire_value::Spell;
 
 /// Wire addresses. Properties, actions and events have separate namespaces.
 pub type Address = (u16, u16);

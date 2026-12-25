@@ -155,7 +155,7 @@ The [link adapter](../mcu/crates/link-service/src/front.rs) returns `-4003`
 for unsupported operations. A bad value returns `-4005` and a stale generation, revision or
 starting state returns `-4006`. During `down update_fw` the device is silent.
 
-After negotiation, [`91:30` reports](../mcu/crates/miio-device/src/lib.rs)
+After negotiation, [`91:30` reports](../mcu/crates/miio-device/src/device/send.rs)
 are triggered by changes in the first 13 fields and by each accepted
 `91:31`. The last three fields travel with the report or can be read by GET.
 A dash marks an unavailable mean. The target and ramp fields are zero
