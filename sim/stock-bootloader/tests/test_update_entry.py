@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from scenario import (BIG, OFFER, PRIMARY_SECTORS, STAGING_SECTORS, app, assert_exact,
-                      assert_s9, elf_symbol_in_image, erased, flag, flag_writes, follow,
+                      assert_loader_sectors_untouched, elf_symbol_in_image, erased, flag, flag_writes, follow,
                       programmed, silent)
 from stockboot import flash, image
 from stockboot.host import Host
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.stock
 @pytest.fixture
 def entry_address(packed_image):
     default = (Path(__file__).resolve().parents[3] /
-               'mcu/target/thumbv7em-none-eabihf/release/app-3h')
+               'mcu/target/mb3/thumbv7em-none-eabihf/release/app-3h')
     path = Path(os.environ.get('AP3H_PACKED_ELF', str(default)))
     if not path.is_file():
         if 'AP3H_PACKED_ELF' in os.environ:
@@ -44,7 +44,7 @@ def ready(boot, packed_image, entry_address):
 def check_entry_events(m):
     assert [(e.kind, e.address, e.size, e.value) for e in m.flash.events] == [
         ('erase', image.FLAG, 0x4000, 2), ('program', image.FLAG, 1, 1)]
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     assert_exact(m)
 
 

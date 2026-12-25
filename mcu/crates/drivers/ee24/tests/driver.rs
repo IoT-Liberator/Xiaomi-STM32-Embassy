@@ -109,7 +109,6 @@ fn length_and_digest() {
     assert!(Ee24::new(0x50, 65537).is_none());
     assert!(Ee24::new(0x50, 17).is_none());
     assert!(Ee24::new(0x50, 65536).is_some());
-    assert_eq!(dev().capacity(), 8192);
     let mut b = Bus::new();
     assert_eq!(
         block_on(dev().load_verified(&mut b, &mut [0; 1])),

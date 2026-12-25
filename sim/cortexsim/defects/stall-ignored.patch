@@ -1,0 +1,15 @@
+Board: mb3
+Suite: safety
+Fails: stall_stops_retries_are_bounded_then_latches: stall: stalled clock did not stop
+
+--- a/mcu/apps/app-3h/src/main.rs
++++ b/mcu/apps/app-3h/src/main.rs
+@@ -133,7 +133,7 @@
+     }
+ 
+     fn pulses(&mut self) -> u32 {
+-        TACH.swap(0, Ordering::Relaxed)
++        TACH.swap(0, Ordering::Relaxed).max(1)
+     }
+ 
+     fn measured(&mut self, rpm: u16) {

@@ -1,19 +1,13 @@
-//! Polled back button: debounced edges to the panel gestures (`crate::oled::key`) and qualified
-//! presses for the log only.
+//! Polled back button: debounced edges to the panel gestures (`crate::oled::key`), presses to
+//! the log.
 use embassy_stm32::gpio::Input;
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use embassy_time::{Duration, Timer};
 use panel_service::KeyInput;
 use purifier_core::button::Press;
 
-/// Discrete presses of the rear button and the touch key: detection time in milliseconds since
-/// boot, key identifier on the host link (`BUTTON_ID` or `TOUCH_ID`) and the press.
-pub static BUTTON_PRESSES: Channel<CriticalSectionRawMutex, (u64, u8, Press), 4> = Channel::new();
-
 #[embassy_executor::task]
 pub async fn button_task(pin: Input<'static>) {
     let mut button = KeyInput::new(ui_3h::input::Key::Back, board_3h::BUTTON);
-    let mut dropped = 0u32;
     loop {
         board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::KEYS);
         let now_ms = embassy_time::Instant::now().as_millis();
@@ -22,20 +16,10 @@ pub async fn button_task(pin: Input<'static>) {
         if let Some(edge) = edge {
             crate::oled::key(edge);
         }
-        if let Some(press) = press {
-            match press {
-                Press::Short => defmt::info!("button: short"),
-                Press::Long => defmt::info!("button: long"),
-            }
-            if BUTTON_PRESSES
-                .try_send((now_ms, board_3h::BUTTON_ID, press))
-                .is_err()
-            {
-                dropped = dropped.saturating_add(1);
-                if dropped.is_power_of_two() {
-                    defmt::warn!("button presses dropped: {}", dropped);
-                }
-            }
+        match press {
+            Some(Press::Short) => defmt::info!("button: short"),
+            Some(Press::Long) => defmt::info!("button: long"),
+            None => {}
         }
         Timer::after(Duration::from_millis(board_3h::BUTTON_POLL_MS)).await;
     }

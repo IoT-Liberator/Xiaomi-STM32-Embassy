@@ -50,8 +50,7 @@ fn raw() -> SpeedTableRaw {
                 hz: 2800,
             },
         ],
-        auto_hysteresis: 0,
-        auto_low_hz: None,
+        auto_low_hz: 800,
         auto_no_reading_hz: 1000,
     }
 }
@@ -97,7 +96,7 @@ proptest! {
         let mut s=initial(); s.power=power; s.mode=match mode {0=>Mode::Auto,1=>Mode::Sleep,2=>Mode::Favorite,_=>Mode::Manual}; s.fan_level=level; s.favorite_level=fav;
         let mut ctl=Controller::new(s, if present { SpeedTable::new(raw(), motor()) } else {None});
         let hz=ctl.demand_hz(0, pm); prop_assert_eq!(hz == 0, !power || !present);
-        if power && present { match s.mode { Mode::Sleep => prop_assert_eq!(hz,400), Mode::Manual => prop_assert!([600,1000,1600].contains(&hz)), Mode::Auto => prop_assert!([600,1000,1600,2400,2600,2800].contains(&hz)), Mode::Favorite => prop_assert!((400..=2400).contains(&hz)) } }
+        if power && present { match s.mode { Mode::Sleep => prop_assert_eq!(hz,400), Mode::Manual => prop_assert!([600,1000,1600].contains(&hz)), Mode::Auto => prop_assert!([600,800,1000,1600,2400,2600,2800].contains(&hz)), Mode::Favorite => prop_assert!((400..=2400).contains(&hz)) } }
     }
     #[test]
     fn auto_monotone(a in any::<u16>(), b in any::<u16>()) {
@@ -133,46 +132,5 @@ proptest! {
             max_retries: 2, healthy_reset_ms: 10000, min_change_interval_ms: 500,
         }).unwrap();
         prop_assert_eq!(SpeedTable::new(raw(), motor).is_some(), min <= 400 && max >= 2800);
-    }
-}
-
-fn plain(pm: u16) -> u16 {
-    raw()
-        .auto_steps
-        .iter()
-        .rfind(|s| s.pm25_at_least <= pm)
-        .unwrap()
-        .hz
-}
-proptest! {
-    #[test]
-    fn hysteresis_bounds_and_zero_matches_lookup(values in prop::collection::vec(any::<u16>(), 0..100), h in 0u16..36) {
-        let mut t = raw();
-        t.auto_hysteresis = h;
-        let mut held = Controller::new(initial(), SpeedTable::new(t, motor()));
-        let mut zero = Controller::new(initial(), SpeedTable::new(raw(), motor()));
-        for pm in values {
-            let actual = held.demand_hz(0, Some(pm));
-            prop_assert!(plain(pm) <= actual && actual <= plain(pm.saturating_add(h)));
-            prop_assert_eq!(zero.demand_hz(0, Some(pm)), plain(pm));
-        }
-    }
-}
-
-proptest! {
-    #[test]
-    fn no_chatter_within_band(index in 1usize..4, h in 0u16..36, values in prop::collection::vec(any::<u16>(), 0..100)) {
-        let mut table = raw();
-        table.auto_hysteresis = h;
-        let step = table.auto_steps[index];
-        let low = step.pm25_at_least - h;
-        let high = table.auto_steps.get(index + 1).map_or(u16::MAX, |next| next.pm25_at_least - 1);
-        let width = u32::from(high) - u32::from(low) + 1;
-        let mut ctl = Controller::new(initial(), SpeedTable::new(table, motor()));
-        prop_assert_eq!(ctl.demand_hz(0, Some(step.pm25_at_least)), step.hz);
-        for v in values {
-            let pm = u16::try_from(u32::from(low) + u32::from(v) % width).unwrap();
-            prop_assert_eq!(ctl.demand_hz(0, Some(pm)), step.hz);
-        }
     }
 }

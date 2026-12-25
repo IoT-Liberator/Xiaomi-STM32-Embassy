@@ -2,7 +2,7 @@ use purifier_core::{
     Instant,
     button::{Button, ButtonConfig, Press},
 };
-use purifier_ui::{Edge, Effect};
+use purifier_ui::Edge;
 
 /// Qualify one logical key. The board converts physical samples to active high.
 pub struct KeyInput<K> {
@@ -47,16 +47,7 @@ impl SerialGestures {
     /// Supply the ID from one validated frame, or None to break a sequence.
     /// The first four codes are immediate. The fifth needs eight consecutive
     /// observations. A disabled sensor clears any pending sequence.
-    pub fn accept(
-        &mut self,
-        enabled: bool,
-        id: Option<u8>,
-        action: impl FnOnce(u8) -> Option<Effect>,
-    ) -> Option<Effect> {
-        self.qualify(enabled, id).and_then(action)
-    }
-
-    pub(crate) fn qualify(&mut self, enabled: bool, id: Option<u8>) -> Option<u8> {
+    pub fn qualify(&mut self, enabled: bool, id: Option<u8>) -> Option<u8> {
         match (enabled, id) {
             (true, Some(id @ 1..=4)) => {
                 self.repeats = 0;

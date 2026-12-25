@@ -105,12 +105,10 @@ class Machine:
         self.ticks = 0
         self.in_handler = False
         self.touched: dict[str, set] = {}
-        self.unmodelled: list[str] = []
         self.iwdg: list[tuple[int, int, int]] = []      # (time, pc, key)
         self.vtor_writes: list[int] = []
         self.irq_enables: set[int] = set()
         self.delays: list[tuple[int, int]] = []          # (caller lr, iterations)
-        self.tx_log: list[tuple[int, str, int, int]] = []  # (time, usart, lr-less pc, byte)
         self._stop: Outcome | None = None
         self._last_block = (None, 0)
         self._spin = 0
@@ -252,8 +250,6 @@ class Machine:
             if self.next_tick is None:
                 return 0
             return max(0, self.next_tick - self.time) & 0xFFFFFF
-        if a == VTOR:
-            return v
         return v
 
     def _mmio_write(self, uc, offset, size, value, base):
@@ -288,7 +284,6 @@ class Machine:
             u, off = self.usart[base], a - base
             if off == 4:
                 u.tx.append(value & 0xFF)
-                self.tx_log.append((self.time, u.name, pc, value & 0xFF))
                 if self.host is not None:
                     self.host.on_tx(self, u, value & 0xFF)
                 return
@@ -330,7 +325,6 @@ class Machine:
         self.ticks += 1
         self.next_tick += self._tick_period()
         if self.next_tick < self.time:            # ticks lost during a fast-forwarded delay
-            self.lost_ticks = getattr(self, 'lost_ticks', 0) + (self.time - self.next_tick) // (self._tick_period())
             self.next_tick = self.time + self._tick_period()
         old_sp = uc.reg_read(UC_ARM_REG_SP)
         pad = old_sp & 4                          # STKALIGN: keep the frame 8-byte aligned
@@ -411,19 +405,3 @@ class Machine:
             'flash_locked': bool(self.flash.cr & fl.LOCK), 'iwdg_keys': [k for _, _, k in self.iwdg],
             'time': self.time, 'ticks': self.ticks,
         }
-
-
-def run_until_stable(machine: Machine, max_boots: int = 6, max_units: int = 400_000_000):
-    """Follow resets. Returns (boots, verdict); each boot is (Outcome, flash events of that boot)."""
-    boots, seen = [], {}
-    while len(boots) < max_boots:
-        out = machine.run(max_units)
-        boots.append((out, list(machine.boot_events())))
-        if out.kind != 'RESET_REQUESTED':
-            return boots, out.kind
-        key = (machine.flash_hash(), len(boots[-1][1]))
-        if key in seen:
-            return boots, 'RESET_LOOP'
-        seen[key] = len(boots)
-        machine.reboot()
-    return boots, 'MAX_BOOTS'

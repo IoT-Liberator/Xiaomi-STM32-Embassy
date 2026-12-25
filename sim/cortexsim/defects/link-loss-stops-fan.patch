@@ -1,0 +1,15 @@
+Board: mb3
+Suite: link
+Fails: host_loss_keeps_the_fan_running_and_the_interlock_alive: host loss: the clock after host loss
+
+--- a/mcu/crates/purifier-runtime/src/lib.rs
++++ b/mcu/crates/purifier-runtime/src/lib.rs
+@@ -143,6 +143,8 @@
+         let hz = if !nv_handed_over {
+             // The read-out is still pending: what the settings will be is not known yet.
+             0
++        } else if !link.extended() {
++            0
+         } else if let Some((hz, _)) = self.motor_override.filter(|_| demand > 0) {
+             hz
+         } else {

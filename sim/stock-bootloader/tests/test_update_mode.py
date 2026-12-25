@@ -9,7 +9,7 @@ import pytest
 from stockboot import image
 from stockboot.host import ACK, CAN, CRC_REQ, NAK, Host
 from stockboot.machine import Machine
-from scenario import (BIG, OFFER, P, PRIMARY_SECTORS, S, STAGING_SECTORS, SYNTH_ENTRY, app, assert_s9,
+from scenario import (BIG, OFFER, P, PRIMARY_SECTORS, S, STAGING_SECTORS, SYNTH_ENTRY, app, assert_loader_sectors_untouched,
                       erased, flag, flag_writes, follow, machine, programmed, silent, which)
 
 pytestmark = pytest.mark.stock
@@ -41,7 +41,7 @@ def test_window_is_100_polls_about_105_ms_of_waiting_plus_a_busy_loop_each(boot)
     loop = collections.Counter(n for lr, n in m.delays if lr == 0x08003EF4)
     assert loop[714286] == 99
     assert erased(m.boot_events()) == [2] and flag_writes(m.boot_events()) == [0]
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
 
 
 @pytest.mark.parametrize('reply', [b'down none\r', b'ok\r', b'update_fw\r', b'down update_fx\r', b'error\r'])
@@ -129,7 +129,7 @@ def test_out_of_sequence_block_is_refused_without_any_retry_limit(boot):
     c = counts(host)
     assert out.kind == 'LIMIT' and c[ACK] == 5 and c[NAK] > 40 and c[CAN] == 0
     assert programmed(m.boot_events(), *STAGING) == 5 * 128 and flag(m) == 0xFF
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
 
 
 def test_sender_stall_32_timeouts_then_cancel_then_back_to_polling(boot):
@@ -198,7 +198,7 @@ def test_1k_blocks_silence_the_receiver(boot):
     out = m.run(60_000_000)
     assert out.kind == 'LIMIT' and host.rx_log == [CRC_REQ] and m.ticks > 30_000
     assert programmed(m.boot_events(), *STAGING) == 0 and flag(m) == 0xFF
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     # A power cycle recovers: the flag is still non-zero, so the window opens again.
     m.host = silent()
     m.reboot()
@@ -215,7 +215,7 @@ def test_repeating_an_acknowledged_block_is_cancelled_on_the_25th_repeat(boot):
     c = counts(host)
     assert host.state == 'cancelled' and c[ACK] == 5 + 1 + 24 and c[CAN] >= 1 and host.repeats == 1 + 25
     assert programmed(m.boot_events(), *STAGING) == 6 * 128
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
 
 
 def test_timing_scale_does_not_change_what_a_transfer_does_to_flash(boot):
@@ -238,7 +238,7 @@ def test_app_that_returns_reaches_the_update_loop_but_stalls_at_the_first_poll(b
     out = m.run(30_000_000)
     assert out.kind == 'LIMIT' and m.app_blocks == 1 and host.polls == 1 and len(host.lines) == 1
     assert m.flash.events == [] and m.reg[0xE000E010] & 2 == 0
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
 
 
 def test_app_that_restores_vtor_and_tick_then_returns_gets_a_working_window_with_flag_zero(boot):
@@ -260,10 +260,10 @@ def test_app_that_restores_vtor_and_tick_then_returns_gets_a_working_window_with
     m = machine(boot, 0, returning, returning, host=host, stop_at_app=False)
     out = m.run(BIG)
     assert out.kind == 'RESET_REQUESTED' and host.polls == 100 and flag_writes(m.boot_events()) == [0]
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
 
 
-# ------------------------------------------------------------------ power cuts (S6)
+# ------------------------------------------------------------------ power cuts
 def _events_in(boot, flag_value, primary, secondary, host):
     m = machine(boot, flag_value, primary, secondary, host=host)
     m.run(BIG)
@@ -322,7 +322,7 @@ def test_power_cut_while_erasing_a_bad_primary_still_heals_from_staging(boot):
 
 # ------------------------------------------------------------------ how the stock app asks for an update
 def test_stock_app_update_entry_erases_sector_2_and_writes_flag_1(stock_flash):
-    # The v17 routine at 0x080199F6 (the only code in the app that refers to 0x08008000).
+    # The routine at 0x080199F6 of the original 3H application, version 17 (the only code in the app that refers to 0x08008000).
     # Run just that routine on the full stock image until its second flash operation.
     m = Machine(stock_flash)
     m.stop_at_app = False
@@ -332,4 +332,4 @@ def test_stock_app_update_entry_erases_sector_2_and_writes_flag_1(stock_flash):
     assert out.kind == 'POWER_CUT'
     assert [(e.kind, e.address, e.size, e.value) for e in m.flash.events] == [
         ('erase', 0x08008000, 0x4000, 2), ('program', image.FLAG, 1, 1)]
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)

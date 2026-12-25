@@ -1,7 +1,7 @@
 //! Input qualification and direct serial actions.
 use panel_service::{KeyInput, SerialGestures};
 use purifier_core::button::{ButtonConfig, Press};
-use purifier_ui::{Edge, Effect};
+use purifier_ui::Edge;
 
 #[test]
 fn debounce_preserves_the_time_and_role_and_emits_no_long_press_edge() {
@@ -66,36 +66,25 @@ fn a_key_held_on_startup_never_generates_a_press() {
 }
 
 #[test]
-fn serial_events_use_only_the_supplied_policy_and_require_consecutive_samples() {
+fn the_fifth_gesture_needs_eight_consecutive_samples_and_the_others_one() {
     let mut gestures = SerialGestures::default();
-    let policy = |id| match id {
-        1..=4 => Some(Effect::NextMode),
-        5 => Some(Effect::NextBrightness),
-        _ => None,
-    };
     for id in 1..=4 {
-        assert_eq!(
-            gestures.accept(true, Some(id), policy),
-            Some(Effect::NextMode)
-        );
+        assert_eq!(gestures.qualify(true, Some(id)), Some(id));
     }
-    for (enabled, id) in [
-        (false, Some(5)),
-        (true, None),
-        (true, Some(6)),
-        (true, Some(2)),
+    for (enabled, id, result) in [
+        (false, Some(5), None),
+        (true, None, None),
+        (true, Some(6), None),
+        (true, Some(2), Some(2)),
     ] {
         for _ in 0..7 {
-            assert_eq!(gestures.accept(true, Some(5), policy), None);
+            assert_eq!(gestures.qualify(true, Some(5)), None);
         }
-        assert_eq!(gestures.accept(enabled, id, |_| None), None);
+        assert_eq!(gestures.qualify(enabled, id), result);
     }
     for _ in 0..7 {
-        assert_eq!(gestures.accept(true, Some(5), policy), None);
+        assert_eq!(gestures.qualify(true, Some(5)), None);
     }
-    assert_eq!(
-        gestures.accept(true, Some(5), policy),
-        Some(Effect::NextBrightness)
-    );
-    assert_eq!(gestures.accept(false, Some(1), policy), None);
+    assert_eq!(gestures.qualify(true, Some(5)), Some(5));
+    assert_eq!(gestures.qualify(false, Some(1)), None);
 }

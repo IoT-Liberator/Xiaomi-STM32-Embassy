@@ -1,0 +1,15 @@
+Board: mb3
+Suite: restart
+Fails: the_3h_keeps_its_latched_motor_over_a_restart: the restart cleared the latch
+
+--- a/mcu/apps/app-3h/src/main.rs
++++ b/mcu/apps/app-3h/src/main.rs
+@@ -222,7 +222,7 @@
+         ),
+     };
+     let mut supervisor = Supervisor::new(motor_params());
+-    if board_3h::boot_attempt::was_latched() {
++    if false {
+         supervisor.latch();
+     }
+     MotorLoop::new(

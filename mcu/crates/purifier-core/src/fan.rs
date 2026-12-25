@@ -30,13 +30,13 @@ impl Divider {
 
 /// Convert the requested speed to registers at the actuator boundary.
 pub trait TimerCodec {
-    /// A positive nominal speed, or an integer frequency for the legacy path.
+    /// A positive nominal speed, or a frequency in whole Hz.
     type Speed: Copy + Eq;
     /// Return None if the period cannot be represented.
     fn divider(&self, speed: Self::Speed) -> Option<Divider>;
 }
 
-/// 32-bit timer using the legacy rounded, integer-Hz command.
+/// 32-bit timer for whole Hz, rounded to its nearest tick.
 pub struct WholeHz<const HZ: u32>;
 impl<const HZ: u32> TimerCodec for WholeHz<HZ> {
     type Speed = NonZeroU16;
@@ -48,11 +48,6 @@ impl<const HZ: u32> TimerCodec for WholeHz<HZ> {
 /// Timing strategies independent of channel, polarity and physical stop policy.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RpmTimer {
-    /// 32-bit rounded counter after truncating RPM to integer Hz.
-    WholeHz32 {
-        /// Timer input frequency.
-        timer_hz: u32,
-    },
     /// Floor the period directly in RPM units, retaining fractional Hz.
     Direct16 {
         /// Actual prescaler register value.
@@ -75,9 +70,6 @@ impl TimerCodec for RpmTimer {
     type Speed = Rpm;
     fn divider(&self, speed: Rpm) -> Option<Divider> {
         let (psc, ticks, ccr) = match *self {
-            Self::WholeHz32 { timer_hz } => {
-                return Divider::for_hz(timer_hz, NonZeroU16::new(speed.legacy_hz())?);
-            }
             Self::Direct16 { psc, counter_hz } => {
                 let ticks = counter_hz
                     .checked_mul(4)?
@@ -85,7 +77,7 @@ impl TimerCodec for RpmTimer {
                 (psc, ticks, ticks / 2)
             }
             Self::Truncated16 { psc, numerator } => {
-                let ticks = numerator.checked_div(u32::from(speed.legacy_hz()))?;
+                let ticks = numerator.checked_div(u32::from(speed.whole_hz()))?;
                 (psc, ticks, (ticks / 2).checked_sub(1)?)
             }
         };

@@ -1,0 +1,16 @@
+Board: mb3
+Suite: filter
+Fails: stored_filter_values_are_reported: seed: stored values missing
+Fails: an_out_of_range_filter_life_falls_back_to_the_default: seed: default life missing
+Fails: an_exhausted_filter_reports_zero: seed: exhausted life missing
+
+--- a/mcu/apps/app-3h/src/filter.rs
++++ b/mcu/apps/app-3h/src/filter.rs
+@@ -113,6 +113,7 @@
+     let Some((used, max)) = crate::nv::filter_seed() else {
+         return;
+     };
++    let used = used.min(0);
+     let mut account = Accounting::<SAVE_PASSES>::from_stored(used, max);
+     publish(account.life());
+     let mut ticker = Ticker::every(Duration::from_secs(1));

@@ -1,5 +1,5 @@
-//! Precedence of the curve over today's control loop, dead band and ramp (curve specification
-//! §3.6).
+//! When the curve decides the speed and when the steps of the table do, with the dead band and
+//! the ramp of the curve (`docs/AUTO_CURVE.md`).
 //!
 //! The demand handed to the supervisor is given by the first row that holds:
 //!
@@ -8,8 +8,8 @@
 //! | 1 | latched motor fault, door not closed, stall backoff | 0 |
 //! | 2 | power off | 0 |
 //! | 3 | firmware update hold | 0 |
-//! | 4 | manual or favorite mode | today's demand |
-//! | 5 | Auto or Sleep, curve inactive | today's demand |
+//! | 4 | manual or favorite mode | the speed of the table |
+//! | 5 | Auto or Sleep, curve inactive | the speed of the table |
 //! | 6 | Auto, curve active, no valid mean | the speed without a reading, at least the floor, at most the cap |
 //! | 7 | Sleep, curve active, no valid mean | y₀ |
 //! | 8 | Auto or Sleep, curve active, valid mean | the curve of the set, at least the floor, at most the cap |
@@ -45,7 +45,7 @@ pub enum Row {
     /// 4: manual or favorite mode.
     Manual,
     /// 5: Auto or Sleep with the curve inactive.
-    Legacy,
+    Stepped,
     /// 6: Auto, no valid mean.
     AutoNoMean,
     /// 7: Sleep, no valid mean.
@@ -95,8 +95,8 @@ pub struct Inputs {
     pub active: Option<Active>,
     /// The PM2.5 mean in tenths of µg/m³.
     pub mean_x10: Option<u16>,
-    /// Today's demand (`legacy`).
-    pub legacy: u16,
+    /// The speed of the table: that of the mode, in Auto that of the step.
+    pub stepped: u16,
     /// Auto does not go below this: the speed for the band of the coarse particles.
     pub floor: u16,
 }
@@ -164,7 +164,7 @@ impl Layer {
         } else {
             match (inputs.set, inputs.active) {
                 (None, _) => Row::Manual,
-                (Some(_), None) => Row::Legacy,
+                (Some(_), None) => Row::Stepped,
                 (Some(_), Some(_)) if inputs.mean_x10.is_some() => Row::Curve,
                 (Some(CurveSet::Auto), Some(_)) => Row::AutoNoMean,
                 (Some(CurveSet::Sleep), Some(_)) => Row::SleepNoMean,
@@ -184,7 +184,7 @@ impl Layer {
         let (Some(set), Some(active), true) = (inputs.set, inputs.active, row.curve()) else {
             self.key = None;
             self.from_stop = row.stops();
-            self.published = if row.stops() { 0 } else { inputs.legacy };
+            self.published = if row.stops() { 0 } else { inputs.stepped };
             return Output {
                 demand: self.published,
                 ..Output::default()
@@ -192,10 +192,10 @@ impl Layer {
         };
         let Some(x) = inputs.params.shifted(active.x) else {
             // The parameters are validated on receipt; a set that no longer fits the anchors
-            // falls back to today's demand.
+            // falls back to the speed of the table.
             self.key = None;
             self.from_stop = false;
-            self.published = inputs.legacy;
+            self.published = inputs.stepped;
             return Output {
                 demand: self.published,
                 ..Output::default()

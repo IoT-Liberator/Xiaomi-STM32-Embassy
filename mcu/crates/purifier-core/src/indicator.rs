@@ -34,10 +34,8 @@ pub const fn duty_percent(brightness: u8) -> u8 {
     }
 }
 
-/// LED thresholds of the curve firmware (curve specification §3.7): three bands.
+/// LED thresholds while the curve is in use: three bands.
 pub const LED_THRESHOLDS: [u16; 2] = [75, 150];
-/// Display bar thresholds: four bands.
-pub const BAR_THRESHOLDS: [u16; 3] = [35, 75, 150];
 /// Falling hysteresis in µg/m³.
 pub const HYSTERESIS: u16 = 3;
 

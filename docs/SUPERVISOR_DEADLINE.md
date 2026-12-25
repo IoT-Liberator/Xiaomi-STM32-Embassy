@@ -90,14 +90,14 @@ TIM4 and TIM5, so that they can count feeds and tell a gate stop from an interru
 
 The `fault.rs` deadline tests make each failure from outside, on the shipping image:
 
-- `Fan Timer Is Gated By The Deadline Timer` checks configuration.
-- `S3b Lost Supervisor Tick Stops The Clock And Requests A Reset` checks the interrupt stop.
-- `S3b Lost Timer Interrupts Close The Hardware Gate` checks gate-only operation.
-- `S3b Stalled Supervisor Is Preempted By The Deadline Interrupt` checks preemption.
-- `S3b Supervisor Starved By A Critical Section Is Stopped By The Deadline Interrupt` enters a
+- `fan_timer_is_gated_by_the_deadline_timer` checks configuration.
+- `lost_supervisor_tick_stops_the_clock_and_requests_a_reset` checks the interrupt stop.
+- `lost_timer_interrupts_close_the_hardware_gate` checks gate-only operation.
+- `stalled_supervisor_is_preempted_by_the_deadline_interrupt` checks preemption.
+- `supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt` enters a
   critical section in thread mode and never leaves it: the handler must stop the timer itself.
-- `Only The Supervisor Deadline Is Above The Critical-Section Mask` reads all 97 priority bytes.
-- `S3b Masked Interrupts Close The Hardware Gate` sets PRIMASK and spins, with timer registers
+- `only_the_supervisor_deadline_is_above_the_critical_section_mask` reads all 97 priority bytes.
+- `masked_interrupts_close_the_hardware_gate` sets PRIMASK and spins, with timer registers
   untouched: only the gate acts.
 
 Each fault test steps 1 ms at a time until TIM4 in its one-pulse mode
@@ -110,7 +110,7 @@ prescaler at an update event only (UG or expiry), as the hardware does, and does
 write restart an expired timer. What the simulation cannot show: the level PA1 freezes at, the
 driver's reaction to it, trigger propagation, and interrupt latency under real contention. A lost
 interrupt is injected by clearing TIM4 DIER bits, which models disabled interrupt generation, not a
-lost NVIC delivery. Named tests notice the [defects](../sim/cortexsim/mutants/) `deadline-ungated`,
+lost NVIC delivery. Named tests notice the [defects](../sim/cortexsim/defects/) `deadline-ungated`,
 `deadline-fed-by-tick`, `deadline-irq-ignored` and `deadline-maskable`
 (TIM4 at the masked level).
 

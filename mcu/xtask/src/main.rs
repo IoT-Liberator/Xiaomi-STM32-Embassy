@@ -1,8 +1,8 @@
 //! Workspace development commands.
 mod board;
 mod cargo;
+mod defects;
 mod faults;
-mod mutants;
 mod pack;
 mod product;
 mod release;
@@ -78,15 +78,17 @@ enum Task {
     Test,
     /// Run the scenarios of the board on CortexSim, on the packed file.
     Sim {
-        /// A received copy, which must be the same as the packed file.
+        /// Only the scenarios whose names contain one of these words.
+        names: Vec<String>,
+        /// Only one test file of sim/cortexsim/tests, e.g. restart.
         #[arg(long)]
-        transfer: Option<std::path::PathBuf>,
-        /// Extra arguments passed to `cargo test` after `--`.
+        suite: Option<String>,
+        /// Options of the test program after `--`, e.g. --nocapture.
         #[arg(last = true)]
-        args: Vec<String>,
+        options: Vec<String>,
     },
-    /// Check that the scenarios reject every defect of sim/cortexsim/mutants.
-    SimMutants {
+    /// Check that the scenarios reject every defect of sim/cortexsim/defects.
+    SimDefects {
         /// Run only these, comma-separated.
         #[arg(long)]
         only: Option<String>,
@@ -156,70 +158,14 @@ fn main() -> Result<()> {
                 board.lint(opts)?;
             }
         }
-        Task::Test => {
-            cargo::run(
-                &[
-                    "test",
-                    "-p",
-                    "app-purifier",
-                    "-p",
-                    "product-inputs",
-                    "-p",
-                    "purifier-ports",
-                    "-p",
-                    "eeprom-3h",
-                    "-p",
-                    "drv-pms",
-                    "-p",
-                    "drv-sht3x",
-                    "-p",
-                    "purifier-sensors",
-                    "-p",
-                    "drv-sht4x",
-                    "-p",
-                    "drv-sensirion",
-                    "-p",
-                    "drv-clrc663",
-                    "-p",
-                    "drv-ee24",
-                    "-p",
-                    "drv-i2c-v1",
-                    "-p",
-                    "drv-ssd1327",
-                    "-p",
-                    "drv-ssd1320",
-                    "-p",
-                    "display-core",
-                    "-p",
-                    "ui-3h",
-                    "-p",
-                    "purifier-ui",
-                    "-p",
-                    "panel-service",
-                    "-p",
-                    "pairing-qr",
-                    "-p",
-                    "miio-device",
-                    "-p",
-                    "purifier-core",
-                    "-p",
-                    "purifier-profiles",
-                    "-p",
-                    "link-service",
-                    "-p",
-                    "purifier-runtime",
-                    "-p",
-                    "slot-image",
-                    "-p",
-                    "xtask",
-                    "-p",
-                    board::MB3.board,
-                ],
-                opts,
-            )?;
-        }
-        Task::Sim { transfer, args } => sim::run(board, transfer.as_deref(), &args, opts)?,
-        Task::SimMutants { only, shard } => mutants::run(only.as_deref(), shard.as_deref(), opts)?,
+        // The firmware itself does not build for the host.
+        Task::Test => cargo::run(&["test", "--workspace", "--exclude", board::MB3.app], opts)?,
+        Task::Sim {
+            names,
+            suite,
+            options,
+        } => sim::run(board, suite.as_deref(), &names, &options, opts)?,
+        Task::SimDefects { only, shard } => defects::run(only.as_deref(), shard.as_deref(), opts)?,
     }
     Ok(())
 }

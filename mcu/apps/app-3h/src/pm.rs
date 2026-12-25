@@ -11,7 +11,7 @@ use embassy_sync::{
 };
 use embassy_time::{Duration, Timer, with_timeout};
 use embedded_io_async::{Read, Write};
-use purifier_sensors::pm::{Protocol, Receiver, Secondary};
+use purifier_sensors::pm::Receiver;
 
 /// Latest valid reading: (reception time in ms since boot, PM2.5 in µg/m³ as reported, see
 /// `report`). The time is taken when the frame completes, so a late consumer cannot make an old
@@ -32,14 +32,14 @@ pub static PM_EXTRA: Mutex<CriticalSectionRawMutex, Cell<Extra>> =
 static PM_KIND: Mutex<CriticalSectionRawMutex, Cell<Option<u8>>> = Mutex::new(Cell::new(None));
 
 /// PM1.0, PM10 and the sensor fan speed.
-type Extra = (Option<u16>, Option<Secondary>, Option<u16>);
+type Extra = (Option<u16>, Option<u16>, Option<u16>);
 
 /// What the sensor reports beyond PM2.5, for a fresh reading.
 pub fn particles() -> link_service::Particles {
-    let (pm1, secondary, fan) = PM_EXTRA.lock(Cell::get);
+    let (pm1, pm10, fan) = PM_EXTRA.lock(Cell::get);
     link_service::Particles {
         pm1,
-        pm10: secondary.and_then(Secondary::pm10),
+        pm10,
         fan,
         serial: PM_IDENTITY.lock(Cell::get).and_then(|id| id.serial),
         kind: PM_KIND.lock(Cell::get),
@@ -51,9 +51,8 @@ const ANSWER_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long SET is held low to bring the sensor back to its frame stream.
 const SET_PULSE: Duration = Duration::from_secs(1);
 
-/// The value reported for a reading: the existing Rust correction for header 0x42 and, for header 0x43,
-/// the sensor's own calibration coefficient divided out when it was read (owner decision
-/// 2026-12-04, DRIVER_PMS.md).
+/// The value reported for a reading: converted as the original does for an H42 sensor, and with
+/// the sensor's own calibration coefficient divided out for an H43 (`docs/DRIVER_PMS.md`).
 fn report(reading: &drv_pms::Reading, calibration: Option<u8>) -> u16 {
     match (reading.kind(), calibration) {
         (Kind::H43, Some(c)) => cubic::uncalibrate(reading.reported_pm25(), c),
@@ -106,7 +105,7 @@ async fn identify(uart: &mut BufferedUart<'static>, set: &mut Output<'static>) -
 
 #[embassy_executor::task]
 pub async fn pm_task(mut uart: BufferedUart<'static>, mut set: Output<'static>) {
-    let mut receiver = Receiver::new(Protocol::AutoWithCubic);
+    let mut receiver = Receiver::new();
     let mut errors = 0u32;
     let mut calibration = None;
     loop {
@@ -129,8 +128,7 @@ pub async fn pm_task(mut uart: BufferedUart<'static>, mut set: Output<'static>) 
                     );
                 }
                 let pm25 = report(&reading, calibration);
-                let secondary = reading.pm10().map(Secondary::Pm10);
-                PM_EXTRA.lock(|c| c.set((reading.pm1(), secondary, reading.fan_speed())));
+                PM_EXTRA.lock(|c| c.set((reading.pm1(), reading.pm10(), reading.fan_speed())));
                 PM_READING.signal((sample.at_ms, pm25));
                 if sample.first {
                     defmt::info!(

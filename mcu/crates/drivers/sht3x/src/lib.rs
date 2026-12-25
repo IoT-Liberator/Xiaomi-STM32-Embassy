@@ -1,7 +1,5 @@
-//! I2C1 T/RH sensor at 0x44 (PINMAP §4.3). v17 module 0x08020318…0x0802053C;
-//! start 0x0802048E / 0x08020534; fetch 0x0802042C…0x08020460;
-//! conversion 0x080204E0…0x08020508. CRC validation strengthens v17 behavior.
-//! Humidity is reported in tenths of a percent rather than whole percent.
+//! SHT3x temperature and humidity sensor in periodic mode, at I2C address 0x44.
+//! Both CRCs are checked. Humidity is in tenths of a percent.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(

@@ -1,4 +1,6 @@
-/// One EEPROM word this firmware keeps (stock v17 fields, `crate::fields`).
+//! The words that the firmware reads and writes.
+
+/// One EEPROM word this firmware keeps. All but the filter's UID are fields of v17.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell(usize);
 impl Cell {
@@ -32,9 +34,9 @@ impl Cell {
     pub const AQI_SUM: Self = Self(19);
     /// Sample count for the mean air quality.
     pub const AQI_SAMPLES: Self = Self(20);
-    /// Temperature unit (slot `0x77`, `0x02E0`; the crate maps that page as unknown).
+    /// Temperature unit of the display.
     pub const TEMP_UNIT: Self = Self(21);
-    /// Hardware version (slot `0x57`), read only.
+    /// Hardware version, read only.
     pub const HW_VERSION: Self = Self(22);
     /// I²C recovery count.
     pub const I2C_ERRORS: Self = Self(23);
@@ -54,60 +56,48 @@ impl Cell {
     }
 }
 const CELL_COUNT: usize = 34;
-/// Our own words, in a page v17 never maps or reads (its table ends at `0x02DF`, plus the
-/// reserved page `0x1FE0`; `0x0300..0x1FDF` reads erased on the units).
+/// Our own words, in a page that v17 never maps or reads: its fields end at `0x02E3`, but for
+/// one at `0x1FE0`.
 const FILTER_UID_ADDRESS: u16 = 0x0400;
 /// Top byte of [`Cell::FILTER_UID_HI`] when the words hold a UID.
 const FILTER_UID_TAG: u8 = 0x5A;
-const fn at(field: crate::fields::FieldInfo) -> u16 {
-    field.address
-}
 /// Name and address of each cell, in [`Cell`] order.
-const CELLS: [(&str, u16); CELL_COUNT] = {
-    use crate::fields as f;
-    [
-        ("filter_use", at(f::FILTER_USE.info())),
-        ("use_time", at(f::USE_TIME.info())),
-        ("mode", at(f::MODE.info())),
-        ("led_level", at(f::LED_LEVEL.info())),
-        ("run_state", at(f::RUN_STATE.info())),
-        ("child_lock", at(f::CHILD_LOCK.info())),
-        ("beep", at(f::BEEP_STATE.info())),
-        ("country", at(f::COUNTRY.info())),
-        ("aqi_good", at(f::AQI_THRESHOLD_GOOD_H.info())),
-        ("level_speed[0]", at(f::LEVEL_SPEED[0].info())),
-        ("level_speed[1]", at(f::LEVEL_SPEED[1].info())),
-        ("level_speed[2]", at(f::LEVEL_SPEED[2].info())),
-        ("level_speed[3]", at(f::LEVEL_SPEED[3].info())),
-        ("level_speed[4]", at(f::LEVEL_SPEED[4].info())),
-        ("level_speed[5]", at(f::LEVEL_SPEED[5].info())),
-        ("favorite_speed", at(f::FAVORITE_SPEED.info())),
-        ("filter_max_time", at(f::FILTER_MAX_TIME.info())),
-        ("app_extra", at(f::APP_EXTRA.info())),
-        ("purify_volume", at(f::PURIFY_VOLUME.info())),
-        ("aqi_sum", at(f::AQI_SUM.info())),
-        ("aqi_samples", at(f::AQI_SAMPLES.info())),
-        ("temp_unit", slot_address(0x77)),
-        ("hw_version", slot_address(0x57)),
-        ("i2c_errors", at(f::I2C_RECOVERIES.info())),
-        ("cola0[0]", at(f::COLA0.info())),
-        ("cola0[1]", at(f::COLA0.info()) + 4),
-        ("cola0[2]", at(f::COLA0.info()) + 8),
-        ("cola0[3]", at(f::COLA0.info()) + 12),
-        ("cola1[0]", at(f::COLA1.info())),
-        ("cola1[1]", at(f::COLA1.info()) + 4),
-        ("cola1[2]", at(f::COLA1.info()) + 8),
-        ("cola1[3]", at(f::COLA1.info()) + 12),
-        ("filter_uid_lo", FILTER_UID_ADDRESS),
-        ("filter_uid_hi", FILTER_UID_ADDRESS + 4),
-    ]
-};
-const fn slot_address(slot: u8) -> u16 {
-    match crate::location(crate::Slot(slot)) {
-        Some(at) => at.address(),
-        None => panic!("slot outside the v17 table"),
-    }
-}
+const CELLS: [(&str, u16); CELL_COUNT] = [
+    ("filter_use", 0x0244),
+    ("use_time", 0x0048),
+    ("mode", 0x0040),
+    ("led_level", 0x0050),
+    ("run_state", 0x01E0),
+    ("child_lock", 0x01E8),
+    ("beep", 0x1FE0),
+    ("country", 0x01F0),
+    ("aqi_good", 0x01F4),
+    ("level_speed[0]", 0x0200),
+    ("level_speed[1]", 0x0204),
+    ("level_speed[2]", 0x0208),
+    ("level_speed[3]", 0x020C),
+    ("level_speed[4]", 0x0210),
+    ("level_speed[5]", 0x0214),
+    ("favorite_speed", 0x0218),
+    ("filter_max_time", 0x0298),
+    ("app_extra", 0x004C),
+    ("purify_volume", 0x0248),
+    ("aqi_sum", 0x024C),
+    ("aqi_samples", 0x0250),
+    ("temp_unit", 0x02E0),
+    ("hw_version", 0x0240),
+    ("i2c_errors", 0x0058),
+    ("cola0[0]", 0x02A0),
+    ("cola0[1]", 0x02A4),
+    ("cola0[2]", 0x02A8),
+    ("cola0[3]", 0x02AC),
+    ("cola1[0]", 0x02C0),
+    ("cola1[1]", 0x02C4),
+    ("cola1[2]", 0x02C8),
+    ("cola1[3]", 0x02CC),
+    ("filter_uid_lo", FILTER_UID_ADDRESS),
+    ("filter_uid_hi", FILTER_UID_ADDRESS + 4),
+];
 
 impl Cell {
     /// Number of words in the 3H synchronisation table.

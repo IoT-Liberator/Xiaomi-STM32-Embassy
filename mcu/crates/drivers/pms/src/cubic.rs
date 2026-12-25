@@ -2,7 +2,7 @@
 //!
 //! The header-0x43 sensor (PM2008MZ) streams Plantower-style frames after power-up. Its first `0x11`
 //! request switches it to request/answer mode for good; a 1 s low pulse on its SET line (PA15)
-//! brings the stream back (bench, 2026-12-04). It answers the software version, serial number and
+//! brings the stream back. It answers the software version, serial number and
 //! calibration coefficient requests, but not the full measurement request.
 
 /// Answer head byte.
@@ -138,7 +138,7 @@ enum Check {
 /// Identity and calibration read from the sensor; each part is `None` when it did not answer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Identity {
-    /// Software version as ASCII, for example `PM V3.01.1.01` (13 bytes on the bench sensor).
+    /// Software version as ASCII, for example `PM V3.01.1.01` (13 bytes).
     pub version: Option<Text>,
     /// Serial number: five big-endian 16-bit words.
     pub serial: Option<[u16; 5]>,
@@ -200,9 +200,8 @@ pub const CALIBRATION_MIN: u8 = 70;
 /// Highest valid calibration coefficient (1.50).
 pub const CALIBRATION_MAX: u8 = 150;
 
-/// Undo the sensor's own calibration: `value · 100 / coefficient`, truncated (owner decision
-/// 2026-12-04; v17 reports the header-0x43 value as sent). A coefficient outside 70…150 leaves
-/// the value unchanged.
+/// Undo the sensor's own calibration: `value · 100 / coefficient`, truncated. The original
+/// firmware reports the value as sent. A coefficient outside 70…150 leaves it unchanged.
 #[must_use]
 pub fn uncalibrate(value: u16, coefficient: u8) -> u16 {
     if !(CALIBRATION_MIN..=CALIBRATION_MAX).contains(&coefficient) {

@@ -1,10 +1,10 @@
 name: Stock bootloader emulation
 on:
   pull_request:
-    paths: ['sim/stock-bootloader/**', 'docs/STOCK_BOOTLOADER.md', '.github/workflows/stockboot.yml']
+    paths: ['sim/stock-bootloader/**', 'sim/standin/**', 'docs/STOCK_BOOTLOADER.md', '.github/workflows/stockboot.yml']
   push:
     branches: [main]
-    paths: ['sim/stock-bootloader/**', '.github/workflows/stockboot.yml']
+    paths: ['sim/stock-bootloader/**', 'sim/standin/**', '.github/workflows/stockboot.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,9 +13,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   model-tests:
-    name: harness model tests (stock tests skip, no private bundle on CI)
+    name: harness and stand-in tests (stock tests skip, no private bundle on CI)
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: sim/stock-bootloader
@@ -23,6 +23,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # With the toolchain of the firmware. The harness looks for the result in target/.
+      - name: Build the stand-ins
+        working-directory: sim/standin
+        run: |
+          cp ../../mcu/rust-toolchain.toml .
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --release --locked
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
@@ -32,3 +39,4 @@ jobs:
       - run: python -m pytest -q -rs
         env:
           AP3H_EVIDENCE_SEARCH: '0'
+          AP3H_STANDIN_DIR: ${{ github.workspace }}/sim/standin/target/thumbv7em-none-eabihf/release

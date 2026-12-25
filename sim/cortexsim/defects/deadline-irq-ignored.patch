@@ -1,0 +1,24 @@
+Board: mb3
+Suite: fault
+Fails: lost_supervisor_tick_stops_the_clock_and_requests_a_reset: deadline: the interrupt path did not stop the timer
+Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: deadline: the interrupt path did not stop the timer
+
+--- a/mcu/apps/app-3h/src/main.rs
++++ b/mcu/apps/app-3h/src/main.rs
+@@ -55,6 +55,8 @@
+             cortex_m::peripheral::NVIC::pend(interrupt::SDIO);
+         }
+         board_3h::sup_tick::TickEvent::DeadlineMissed => {
++            embassy_stm32::pac::TIM4.dier().modify(|w| w.set_uie(false));
++            #[cfg(any())]
+             if board_3h::debug_halt::debugger_attached() {
+                 // A probe halted the core (debug_halt.rs); not a stalled supervisor.
+                 board_3h::sup_tick::recover_debug_halt();
+@@ -83,6 +85,7 @@
+         // A probe halted the core (debug_halt.rs); not a stalled supervisor.
+         board_3h::sup_tick::recover_debug_halt();
+     } else if fed.is_err() {
++        #[cfg(any())]
+         fault::supervisor_deadline_missed();
+     } else {
+         healthy::note_supervisor_pass();

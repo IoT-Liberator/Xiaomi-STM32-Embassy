@@ -51,13 +51,13 @@ vector of image X, and the primary slot holds X byte for byte. It says nothing a
    BD::test_oversize_staging_image_destroys_both_slots]
 7. **The bootloader never starts or feeds a watchdog.** [T BD::test_bootloader_never_touches_the_watchdog]
 8. **It never erased or programmed its own sectors 0–1** in any scenario; in sector 2 it erases
-   the sector and programs only the flag byte. [T `assert_s9`, applied to every scenario run]
+   the sector and programs only the flag byte. [T `assert_loader_sectors_untouched`, applied to every scenario run]
 
 ## 2. Flash map as the bootloader uses it
 
 | Sector | Range | Use | Evidence |
 |---|---|---|---|
-| 0–1 | `0x08000000–0x08007FFF` | bootloader code and data | reset vector; never written [T assert_s9] |
+| 0–1 | `0x08000000–0x08007FFF` | bootloader code and data | reset vector; never written [T assert_loader_sectors_untouched] |
 | 2 | `0x08008000–0x0800BFFF` | mode flag = the single byte at `0x08008000` | [A `0x080040B4`] |
 | 3–5 | `0x0800C000–0x0803FFFF` | **primary** slot, `0x34000` bytes: header at `0x0800C000`, vector table at `0x0800C200` | [A `0x08003DEE`], erase set [T BD::test_primary_secondary_matrix] |
 | 6–7 | `0x08040000–0x0807FFFF` | **staging** (secondary) slot, `0x40000` bytes: header at `0x08040000` | [A `0x08003F90`], erase set [T UM::test_happy_path_crc_mode_stages_then_copies_on_next_boot] |

@@ -16,16 +16,14 @@ pub fn file() -> Option<Vec<u8>> {
 
 /// The board with its packed file, or with the program in the ELF. The ELF gives
 /// the names of the symbols.
-pub fn board(p: &'static Product, o: ProductOptions) -> Option<ProductBoard> {
-    if std::env::var("SIM_BOARD").as_deref() != Ok(p.id) {
-        eprintln!("skipped: SIM_BOARD is not {}", p.id);
-        return None;
-    }
+pub fn board(p: &'static Product, o: ProductOptions) -> ProductBoard {
+    let board = std::env::var("SIM_BOARD");
+    assert_eq!(board.as_deref(), Ok(p.id), "a scenario of another board");
     let elf = read("SIM_ELF").expect("SIM_ELF is not set");
     let Some(file) = file() else {
-        return Some(ProductBoard::new(p, &elf, o).expect("board"));
+        return ProductBoard::new(p, &elf, o).expect("board");
     };
     let mut b = ProductBoard::from_transfer(p, &file, o).expect("board");
     b.elf.symbols = Elf::parse(&elf).expect("ELF").symbols;
-    Some(b)
+    b
 }

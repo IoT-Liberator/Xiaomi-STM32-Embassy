@@ -1,4 +1,4 @@
-//! Host tests for the Cubic request/answer protocol, with the answers read on the bench.
+//! Host tests for the Cubic request/answer protocol, with answers recorded from a sensor.
 use drv_pms::cubic::{self, AnswerParser, Identity, uncalibrate};
 use proptest::prelude::*;
 

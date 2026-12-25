@@ -82,7 +82,7 @@ impl<F: FnMut()> DelayNs for Delay<F> {
 }
 
 #[test]
-fn one_four_twenty_preserve_neighbors_and_boot_image() {
+fn one_and_four_byte_fields_preserve_neighbors_and_boot_image() {
     block_on(async {
         let storage = settings();
         let mut bus = Fake::default();
@@ -111,13 +111,10 @@ fn one_four_twenty_preserve_neighbors_and_boot_image() {
                 ("time", Sync::Saved(0x1234_5678))
             ]
         );
-        assert!(!storage.save_record(&mut bus, &mut delay, 2, &[8; 19]).await);
-        assert!(storage.save_record(&mut bus, &mut delay, 2, &[8; 20]).await);
-        assert_eq!(bus.writes, [(1, 1), (4, 4), (32, 20)]);
+        assert_eq!(bus.writes, [(1, 1), (4, 4)]);
         let mut expected = [0x55; 64];
         expected[1] = 0x5a;
         expected[4..8].copy_from_slice(&[0x78, 0x56, 0x34, 0x12]);
-        expected[32..52].fill(8);
         assert_eq!(bus.image, expected);
         assert_eq!(backup, [0x55; 64]);
         storage
@@ -161,7 +158,6 @@ fn verified_unknown_and_unverified_images_cannot_be_written() {
                 .flush(&mut bus, &mut delay, |_, report| held = Some(report))
                 .await;
             assert_eq!(held, Some(Sync::Held));
-            assert!(!storage.save_record(&mut bus, &mut delay, 2, &[9; 20]).await);
             assert!(bus.writes.is_empty());
         }
     })
@@ -183,11 +179,6 @@ fn bad_readback_stays_dirty_and_an_interleaved_target_survives() {
             .await;
         assert_eq!(events, [Sync::Failed]);
         assert_eq!(bus.writes, [(1, 1); 3]);
-        assert!(
-            !storage
-                .save_record(&mut bus, &mut Delay(|| {}), 2, &[9; 20])
-                .await
-        );
         bus.corrupt_after = usize::MAX;
         storage
             .flush(

@@ -1,0 +1,16 @@
+Board: mb3
+Suite: fault
+Fails: only_the_supervisor_deadline_is_above_the_critical_section_mask: priorities: the supervisor deadline is not above the critical-section mask
+Fails: supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt: deadline: the interrupt path did not stop the timer inside a critical section
+
+--- a/mcu/apps/app-3h/src/main.rs
++++ b/mcu/apps/app-3h/src/main.rs
+@@ -43,7 +43,7 @@
+ static MOTOR_EXECUTOR: embassy_executor::InterruptExecutor =
+     embassy_executor::InterruptExecutor::new();
+ /// Level of the supervisor deadline interrupt: above the critical-section mask.
+-const DEADLINE_PRIORITY: interrupt::Priority = board_3h::critical::UNMASKED;
++const DEADLINE_PRIORITY: interrupt::Priority = board_3h::critical::MASKED_FROM;
+ 
+ // Supervisor tick and deadline. This handler runs above the critical-section mask
+ // (`board_3h::critical`), so it must not use anything a critical section protects: the tick

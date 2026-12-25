@@ -144,20 +144,8 @@ fn the_left_pixel_is_the_high_nibble() {
 }
 
 #[test]
-fn fill_and_blit_clip_to_the_frame() {
+fn clear_fills_the_frame_and_clamps_the_gray() {
     let mut frame = Framebuffer::new();
-    frame.fill_rect(120, 90, 20, 20, 7);
-    assert_eq!(frame.get(127, 95), Some(7));
-    assert_eq!(frame.get(119, 95), Some(0));
-    frame.clear(0);
-    // 3×2 pixmap: rows of two bytes.
-    let pixmap = [0x12, 0x30, 0x45, 0x60];
-    assert!(frame.blit(126, 94, 3, 2, &pixmap));
-    assert_eq!(frame.get(126, 94), Some(1));
-    assert_eq!(frame.get(127, 94), Some(2));
-    assert_eq!(frame.get(126, 95), Some(4));
-    assert_eq!(frame.get(127, 95), Some(5));
-    assert!(!frame.blit(0, 0, 3, 3, &pixmap), "short pixmap");
     frame.clear(20);
     assert!(frame.bytes().iter().all(|b| *b == 0xFF));
 }
@@ -189,7 +177,11 @@ fn three_h_clock_and_linear_grayscale_are_preserved() {
 fn odd_bounds_include_neighbors_without_the_intervening_row_gaps() {
     let mut panel = Ssd1327::new(Recorder::default());
     let mut frame = Framebuffer::new();
-    assert!(frame.blit(4, 9, 4, 2, &[0x12, 0x34, 0x56, 0x78]));
+    for (y, row) in [(9, [1, 2, 3, 4]), (10, [5, 6, 7, 8])] {
+        for (x, gray) in (4..).zip(row) {
+            assert!(frame.set(x, y, gray));
+        }
+    }
     let area = Window::from_pixels(5, 9, 2, 2).unwrap();
     block_on(panel.flush_window(&frame, area)).unwrap();
     assert_eq!(

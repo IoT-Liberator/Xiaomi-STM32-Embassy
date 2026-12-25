@@ -109,12 +109,11 @@ pub fn crc(data: &[u8]) -> u32 {
 fn word(data: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
 }
-/// Bytes of the slot header read by [`signed_version`]: the length words and the start of the
-/// signature block (tools/mcu_signature.py) up to its image length.
+/// Bytes of the slot header read by [`signed_version`]: the CRC and length words and the start of
+/// the signature block (`docs/IMAGE_FORMAT.md`) up to its image length.
 pub const SIGNED_HEADER_LEN: usize = 0x20;
-/// The version in the signature block of a signed image (docs/MCU_UPDATE.md, "Who made the
-/// image"), from the first [`SIGNED_HEADER_LEN`] bytes of the slot: `(major, minor, patch,
-/// build)`. None for an image without a block, or with a block for another length. The signature
+/// The version in the signature block of a signed image, from the first [`SIGNED_HEADER_LEN`]
+/// bytes of the slot: `(major, minor, patch, build)`. None for an image without a block, or with a block for another length. The signature
 /// itself is the ESP32's to check; the slot CRC, which the bootloader checks, covers the block.
 #[must_use]
 pub fn signed_version(header: &[u8]) -> Option<(u16, u16, u16, u32)> {

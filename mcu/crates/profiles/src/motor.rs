@@ -26,16 +26,6 @@ pub struct MotorProfile {
     pub pulses_per_rev: u32,
 }
 
-/// Existing Rust 3H behavior uses the full-width TIM5 counter.
-pub const MB3: MotorProfile = MotorProfile {
-    timer_hz: 56_000_000,
-    codec: RpmTimer::WholeHz32 {
-        timer_hz: 56_000_000,
-    },
-    active_low: false,
-    tach: Edge::Rising,
-    pulses_per_rev: 15,
-};
 /// Elite preserves half-Hz setpoints. TIM3_CH2 is active low.
 pub const MEB1: MotorProfile = MotorProfile {
     timer_hz: 72_000_000,

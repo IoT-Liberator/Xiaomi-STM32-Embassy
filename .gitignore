@@ -1,26 +1,12 @@
-build/
-build-*/
-sdkconfig
-sdkconfig.old
-managed_components/
-
-# Per-device provisioning and private signing material
-*.pem
-provisioning/
-sdkconfig.local
-sdkconfig.matter
-sdkconfig.matter.old
 __pycache__/
+
+# Private keys
+*.pem
 
 # Generated LLVM host-test coverage profiles
 *.profraw
 *.profdata
-sim/**/log.html
-sim/**/report.html
-sim/**/robot_output.xml
-sim/**/*.log
 
-# Private evidence bundle: never commit, never publish
+# Private captures of original firmware and what is derived from them: never commit, never publish
 .evidence/
-# Private derived analysis artefacts (listings, traces): never commit, never publish
 .evidence-derived/

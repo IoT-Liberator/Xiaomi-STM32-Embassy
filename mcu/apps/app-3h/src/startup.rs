@@ -70,7 +70,6 @@ core::arch::global_asm!(
     "uxtb r2, r2",
     "cmp r2, r3",
     "bne 2f",
-    ".if {check_limit}",
     "cmp r3, #{limit}",
     "bhi 2f",
     "beq 3f",
@@ -83,7 +82,6 @@ core::arch::global_asm!(
     "ldr r1, ={signature}",
     "orrs r1, r2",
     "b 4f",
-    ".endif",
     "2:",
     "ldr r1, ={fresh}",
     "4:",
@@ -125,7 +123,6 @@ core::arch::global_asm!(
     fresh = const board_3h::boot_attempt::encode(1),
     zero = const board_3h::boot_attempt::encode(0),
     loader = const board_3h::flash_map::BOOTLOADER.start,
-    check_limit = const 1u8,
 );
 
 // A left-over request arrived before the reset entry could mask interrupts. Its source cannot
@@ -148,7 +145,7 @@ core::arch::global_asm!(
 // pointer (the loader does not load ours, STOCK_BOOTLOADER.md §4.3) and tail-calls the
 // clean-up, which touches registers and its own stack only and returns with interrupts still
 // masked. If the clean-up cannot put the core on HSI the clock is unknown and the firmware
-// does not start (S7): every peripheral is in reset, so nothing is driven, and the core resets.
+// does not start: every peripheral is in reset, so nothing is driven, and the core resets.
 // The attempt counted by `__early_reset` is kept, so repeated failures reach the loader window
 // (BOOT_ATTEMPT.md).
 core::arch::global_asm!(

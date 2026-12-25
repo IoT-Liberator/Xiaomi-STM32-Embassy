@@ -1,4 +1,4 @@
-//! TIM8 channel 3 PWM on PC8; see the PC8 and TIM8 pin map rows.
+//! Buzzer: TIM8 channel 3 PWM on PC8.
 use embassy_stm32::{Peri, peripherals};
 
 const TIM8: usize = 0x4001_0400;
@@ -6,7 +6,7 @@ const GPIOC: usize = 0x4002_0800;
 const RCC: usize = 0x4002_3800;
 const PERIOD: u32 = crate::clocks::APB2_TIMER_HZ / crate::BUZZER_TONE_HZ;
 const ARR: u32 = PERIOD - 1;
-/// Compare value for a 50 % duty cycle (PINMAP row PC8).
+/// Compare value for a 50 % duty cycle.
 const HALF: u32 = PERIOD / 2;
 // The reload register of TIM8 is 16 bits wide and the prescaler stays at 1.
 const _: () = assert!(PERIOD >= 2 && PERIOD <= 0x1_0000);

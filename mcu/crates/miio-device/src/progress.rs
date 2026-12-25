@@ -10,7 +10,7 @@
 //! value reached. A value strictly below the previous one while the previous one was in the
 //! boot phase (51–99) is a regression: the red LED stays on for the rest of the session.
 
-/// Last diagnostic step after the restart.
+/// First diagnostic step after the restart.
 const BOOT_FIRST: u8 = 51;
 /// The ESP32 confirmed the new image.
 pub const DONE: u8 = 100;

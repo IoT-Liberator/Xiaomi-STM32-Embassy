@@ -367,7 +367,6 @@ def icons():
     out["FILTER_BAR"] = drawn(lambda c: c.box(61, 16, 9, 64, 2, 255, 1))
     out["UPDATE_ARROW"] = drawn(update_arrow)
     out["UPDATE_BAR"] = drawn(lambda c: c.box(12, 47, 104, 10, 5, 255, 1))
-    out["UPDATE_END"] = drawn(lambda c: c.box(15, 50, 12, 4, 2))[:, :17]
     out["BADGE_EDGE"], out["BADGE_ALERT"], out["BADGE_UNKNOWN"] = triangle(1.), badge("!"), badge("?")
     for name, (cx, cy, n) in {"WINDOW": (93, 85, 17), "HOLD": (64, 36, 36), "QR": (107, 15, 20), "CODE": (20, 38, 26),
                               "CODE_21": (16, 38, 24), "NO_SLOT": (52, 42, 62), "IDENTIFY": (64, 47, 54)}.items():

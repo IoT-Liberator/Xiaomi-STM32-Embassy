@@ -32,15 +32,14 @@ pub struct RpmLimits {
 }
 
 /// The safety state machine only compares, clamps and retains speed commands.
-/// Internally it uses the legacy integer fields as homogeneous command units.
-/// On this path all of those fields, including thresholds, contain RPM. Never
-/// expose the inner state as a clock-based supervisor.
+/// Inside, the fields named after Hz hold RPM, thresholds included. Never expose the inner
+/// state as a supervisor of a clock in Hz.
 pub struct RpmSupervisor(Supervisor);
 impl RpmSupervisor {
     /// Construct an RPM-domain supervisor. Absent limits inhibit operation.
     ///
     /// # Errors
-    /// Invalid limits use the same validation rules as the legacy supervisor.
+    /// The limits break a rule of [`MotorParams::new`].
     pub fn new(limits: Option<RpmLimits>) -> Result<Self, ParamsError> {
         let params = limits
             .map(|v| {
@@ -116,10 +115,6 @@ pub trait MotorIo<S> {
     fn pulses(&mut self) -> u32;
     /// Report a complete measurement window.
     fn measured(&mut self, rpm: u16);
-    /// Map counts for stall monitoring, normally identical to the measured count.
-    fn stall_pulses(&self, count: u32) -> u32 {
-        count
-    }
     /// Read the requested speed, including stop.
     fn requested(&self) -> Option<S>;
     /// Consume a deliberate local request to clear a stall.
@@ -160,7 +155,7 @@ impl<A: Safety> MotorLoop<A> {
         }
         let inputs = Inputs {
             door,
-            tach_pulses: io.stall_pulses(pulses),
+            tach_pulses: pulses,
         };
         self.safety.request_speed(io.requested());
         if io.take_clear() && self.safety.clear_latch() {

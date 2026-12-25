@@ -93,11 +93,8 @@ pub struct SpeedTableRaw {
     pub favorite_hz: [u16; FAVORITE_LEVELS],
     /// Automatic thresholds and frequencies.
     pub auto_steps: [AutoStep; AUTO_STEPS],
-    /// Automatic falling threshold hysteresis in µg/m³.
-    pub auto_hysteresis: u16,
-    /// With it Auto follows the air as the original 3H does, and this is its speed for 21
-    /// to 35 µg/m³, between the first two of `auto_steps`.
-    pub auto_low_hz: Option<u16>,
+    /// Automatic frequency for 21 to 35 µg/m³, between the first two of `auto_steps`.
+    pub auto_low_hz: u16,
     /// Automatic frequency when PM2.5 is unavailable.
     pub auto_no_reading_hz: u16,
 }
@@ -137,7 +134,7 @@ impl SpeedTableRaw {
         match step {
             0 => first,
             // The other speeds are the unit's. This one stays between them.
-            1 => self.auto_low_hz.unwrap_or(first).clamp(first, second),
+            1 => self.auto_low_hz.clamp(first, second),
             _ => speed(step.saturating_sub(1)).unwrap_or(0),
         }
     }
@@ -155,8 +152,7 @@ impl SpeedTable {
             .manual_hz
             .into_iter()
             .chain(raw.favorite_hz)
-            .chain([raw.sleep_hz, raw.auto_no_reading_hz])
-            .chain(raw.auto_low_hz)
+            .chain([raw.sleep_hz, raw.auto_no_reading_hz, raw.auto_low_hz])
             .chain(raw.auto_steps.into_iter().map(|step| step.hz))
             .all(|hz| range.contains(&hz));
         let [low, medium, high] = raw.manual_hz;
@@ -178,11 +174,6 @@ impl SpeedTable {
                 w.first()
                     .zip(w.get(1))
                     .is_none_or(|(a, b)| a.pm25_at_least >= b.pm25_at_least || a.hz > b.hz)
-            })
-            || raw.auto_steps.windows(2).any(|w| {
-                w.get(1).zip(w.first()).is_none_or(|(b, a)| {
-                    b.pm25_at_least.saturating_sub(a.pm25_at_least) <= raw.auto_hysteresis
-                })
             })
         {
             None
@@ -211,13 +202,12 @@ pub enum CurveReject {
     Stale,
 }
 
-/// Cause of the last effective mode change, as reported in `CurveState`.
+/// Cause of the last effective mode change, as reported in `91:30`.
 pub const CAUSE_INTENT: u8 = 0;
-/// A mode change by a context switch (`SetModeIf` without start).
+/// A mode change by a context switch (`91:32` without start).
 pub const CAUSE_CONTEXT: u8 = 1;
 
-// Existing 3H applications and curves use whole Hz. New products keep RPM
-// through the control step, with only one active table per controller.
+// The 3H works in whole Hz of its fan clock, the four other models in RPM.
 #[derive(Clone, Copy)]
 enum Speeds {
     Clock(Option<SpeedTable>),
@@ -229,7 +219,6 @@ pub struct Controller {
     settings: Settings,
     speeds: Speeds,
     auto_band: AutoState,
-    auto_step: Option<usize>,
     mode_gen: u16,
     last_mode_cause: u8,
     /// Power was off at some point since the flag was last taken.
@@ -262,7 +251,6 @@ impl Controller {
             settings: initial,
             speeds: Speeds::Clock(table),
             auto_band: AutoState::new(),
-            auto_step: None,
             mode_gen: 0,
             last_mode_cause: CAUSE_INTENT,
             power_dip: !initial.power,
@@ -289,7 +277,7 @@ impl Controller {
         Some(controller)
     }
 
-    /// The product attached to this controller, or None for the legacy 3H Hz path.
+    /// The speeds of the model, or None on the 3H, which works in whole Hz.
     #[must_use]
     pub const fn profile(&self) -> Option<&'static SpeedProfile> {
         match self.speeds {
@@ -305,23 +293,8 @@ impl Controller {
             .is_none_or(|profile| profile.manual_rpm.is_some())
     }
 
-    /// Apply a complete unit calibration. On rejection the current table and
-    /// classification remain unchanged.
-    #[must_use]
-    pub fn set_unit_speeds(&mut self, table: UnitSpeeds) -> bool {
-        let Some(profile) = self.profile() else {
-            return false;
-        };
-        if !table.valid_for(profile) {
-            return false;
-        }
-        self.speeds = Speeds::Nominal(profile, table);
-        self.auto_band = AutoState::new();
-        true
-    }
-
-    /// Nominal demand before safety and quantization. No RPM is reconstructed
-    /// from a legacy Hz request. Missing air samples use the sleep target.
+    /// Nominal demand before safety and quantization. None on the 3H, which works in whole
+    /// Hz. Missing air samples use the sleep target.
     #[must_use]
     pub fn demand_rpm(&mut self, now_ms: u64, sample: AirSample) -> Option<Rpm> {
         let Speeds::Nominal(profile, table) = &self.speeds else {
@@ -341,7 +314,7 @@ impl Controller {
         }
     }
 
-    /// Favorite speed, and whether a level has it. None on the legacy 3H Hz path.
+    /// Favorite speed, and whether a level has it. None on the 3H, which works in whole Hz.
     #[must_use]
     pub fn favorite_rpm(&self) -> Option<(u16, bool)> {
         let Speeds::Nominal(_, table) = &self.speeds else {
@@ -356,14 +329,13 @@ impl Controller {
         }
     }
 
-    /// Replace the legacy speed table, for speeds stored per unit (the stock EEPROM) or changed at run
+    /// Replace the speed table of the 3H, whose speeds are in its EEPROM or changed at run
     /// time. `None` stops the fan, as at start without a table.
     pub fn set_table(&mut self, table: Option<SpeedTable>) {
         if let Speeds::Clock(current) = &mut self.speeds
             && *current != table
         {
             *current = table;
-            self.auto_step = None;
             self.auto_band = AutoState::new();
         }
     }
@@ -422,7 +394,6 @@ impl Controller {
     }
     fn commit(&mut self, next: Settings, cause: u8) -> bool {
         if next.power != self.settings.power || next.mode != self.settings.mode {
-            self.auto_step = None;
             self.auto_band = AutoState::new();
         }
         if next.mode != self.settings.mode {
@@ -528,7 +499,7 @@ impl Controller {
             Mode::Manual | Mode::Favorite => None,
         }
     }
-    /// `SetCurve` (§4.2): replace one set atomically.
+    /// `91:31`: replace one set atomically.
     ///
     /// # Errors
     /// `OutOfRange` for revision 0, a value out of range or anchors that no longer increase;
@@ -552,7 +523,7 @@ impl Controller {
         }
         Ok(())
     }
-    /// `SetModeIf` (§4.2): a context switch (`start = false`) or a start from off
+    /// `91:32`: a context switch (`start = false`) or a start from off
     /// (`start = true`), conditional on the mode generation and the revision of the set.
     ///
     /// # Errors
@@ -598,7 +569,7 @@ impl Controller {
             Ok(self.commit(next, CAUSE_CONTEXT))
         }
     }
-    /// `SetIfGen` (§4.2): power and/or mode, conditional on the mode generation, for any mode.
+    /// `91:33`: power and/or mode, conditional on the mode generation, for any mode.
     /// Power is applied first, then the mode; the generation grows by exactly one.
     ///
     /// # Errors
@@ -638,15 +609,10 @@ impl Controller {
     #[must_use]
     pub fn demand_hz(&mut self, now_ms: u64, pm25: Option<u16>) -> u16 {
         let Speeds::Clock(Some(SpeedTable(t))) = self.speeds else {
-            self.auto_step = None;
             return 0;
         };
         if !self.settings.power {
-            self.auto_step = None;
             return 0;
-        }
-        if self.settings.mode != Mode::Auto {
-            self.auto_step = None;
         }
         match self.settings.mode {
             Mode::Sleep => t.sleep_hz,
@@ -663,38 +629,15 @@ impl Controller {
             }),
             Mode::Auto => match pm25 {
                 None => {
-                    self.auto_step = None;
                     self.auto_band = AutoState::new();
                     t.auto_no_reading_hz
                 }
-                Some(pm) if t.auto_low_hz.is_some() => {
+                Some(pm) => {
                     let (band, near) = t.stock_band(pm);
                     let step = self
                         .auto_band
                         .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 0);
                     t.stock_auto_hz(step)
-                }
-                Some(pm) => {
-                    let plain = t
-                        .auto_steps
-                        .iter()
-                        .rposition(|s| s.pm25_at_least <= pm)
-                        .unwrap_or(0);
-                    let step = match self.auto_step {
-                        Some(cur) if plain < cur => t
-                            .auto_steps
-                            .iter()
-                            .enumerate()
-                            .rfind(|(i, s)| {
-                                *i <= cur && s.pm25_at_least.saturating_sub(t.auto_hysteresis) <= pm
-                            })
-                            .map_or(0, |(i, _)| i),
-                        _ => plain,
-                    };
-                    self.auto_step = Some(step);
-                    t.auto_steps
-                        .get(step)
-                        .map_or(t.auto_no_reading_hz, |s| s.hz)
                 }
             },
         }

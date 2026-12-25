@@ -19,8 +19,8 @@ impl<B: embedded_hal::i2c::I2c> embedded_hal_async::i2c::I2c for BlockingBus<B> 
     }
 }
 
-/// The EEPROM's handle on the shared bus: each transaction (address bytes and read in one)
-/// takes the bus for itself, so the T/RH steps come in between the chunks of a read-out.
+/// A handle on a shared bus. Each transaction takes the bus for itself, so other clients come
+/// in between, for example the climate sensor between the chunks of an EEPROM read-out.
 pub struct Shared<'a, B>(
     pub &'a embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::NoopRawMutex, B>,
 );

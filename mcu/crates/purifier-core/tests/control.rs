@@ -50,8 +50,7 @@ fn raw() -> SpeedTableRaw {
                 hz: 2800,
             },
         ],
-        auto_hysteresis: 0,
-        auto_low_hz: None,
+        auto_low_hz: 800,
         auto_no_reading_hz: 1000,
     }
 }
@@ -70,7 +69,7 @@ fn settings() -> Settings {
 fn demand_and_requests() {
     let mut ctl = Controller::new(settings(), SpeedTable::new(raw(), motor()));
     assert_eq!(ctl.demand_hz(0, None), 1000);
-    assert_eq!(ctl.demand_hz(0, Some(76)), 1600);
+    assert_eq!(ctl.demand_hz(0, Some(95)), 1600);
     let before = ctl.settings();
     assert_eq!(ctl.apply(Request::SetFanLevel(9)), Err(Reject::OutOfRange));
     assert_eq!(ctl.settings(), before);
@@ -173,7 +172,7 @@ fn speed_fields_must_fit_motor_bounds() {
 fn stale_pm_falls_back() {
     let mut ctl = Controller::new(settings(), SpeedTable::new(raw(), motor()));
     let mut tracker = purifier_core::Pm25Tracker::new(core::num::NonZeroU32::new(100).unwrap());
-    tracker.update(purifier_core::Instant::from_millis(0), 76);
+    tracker.update(purifier_core::Instant::from_millis(0), 95);
     assert_eq!(
         ctl.demand_hz(0, tracker.current(purifier_core::Instant::from_millis(99))),
         1600
@@ -184,22 +183,6 @@ fn stale_pm_falls_back() {
     );
 }
 
-#[test]
-fn hysteresis_boundaries_and_reset() {
-    let mut t = raw();
-    t.auto_hysteresis = 5;
-    let mut ctl = Controller::new(settings(), SpeedTable::new(t, motor()));
-    assert_eq!(ctl.demand_hz(0, Some(76)), 1600);
-    assert_eq!(ctl.demand_hz(0, Some(71)), 1600);
-    assert_eq!(ctl.demand_hz(0, Some(70)), 1000);
-    assert_eq!(ctl.demand_hz(0, Some(76)), 1600);
-    assert_eq!(ctl.demand_hz(0, None), 1000);
-    assert_eq!(ctl.demand_hz(0, Some(71)), 1000);
-    t.auto_hysteresis = 35;
-    assert!(SpeedTable::new(t, motor()).is_some());
-    t.auto_hysteresis = 36;
-    assert!(SpeedTable::new(t, motor()).is_none());
-}
 #[test]
 fn sensor_silence_boundaries_and_resume() {
     use purifier_core::{Instant, Pm25Tracker};
@@ -214,81 +197,4 @@ fn sensor_silence_boundaries_and_resume() {
     assert!(t.silent(at(300)));
     t.update(at(301), 12);
     assert!(!t.silent(at(301)));
-}
-
-fn hysteretic_controller() -> Controller {
-    let mut table = raw();
-    table.auto_hysteresis = 5;
-    Controller::new(settings(), SpeedTable::new(table, motor()))
-}
-
-#[test]
-fn hysteresis_exact_falling_boundary() {
-    for step in raw().auto_steps.iter().skip(1) {
-        let mut ctl = hysteretic_controller();
-        assert_eq!(ctl.demand_hz(0, Some(step.pm25_at_least)), step.hz);
-        assert_eq!(ctl.demand_hz(0, Some(step.pm25_at_least - 5)), step.hz);
-        assert!(ctl.demand_hz(0, Some(step.pm25_at_least - 6)) < step.hz);
-    }
-}
-#[test]
-fn hysteresis_drop_can_skip_steps() {
-    let mut ctl = hysteretic_controller();
-    assert_eq!(ctl.demand_hz(0, Some(116)), 2400);
-    assert_eq!(ctl.demand_hz(0, Some(0)), 600);
-}
-#[test]
-fn hysteresis_rising_is_immediate() {
-    let mut ctl = hysteretic_controller();
-    assert_eq!(ctl.demand_hz(0, Some(0)), 600);
-    for step in raw().auto_steps.iter().skip(1) {
-        assert_eq!(ctl.demand_hz(0, Some(step.pm25_at_least)), step.hz);
-    }
-}
-#[test]
-fn none_reading_resets_hysteresis() {
-    let mut ctl = hysteretic_controller();
-    assert_eq!(ctl.demand_hz(0, Some(76)), 1600);
-    assert_eq!(ctl.demand_hz(0, None), 1000);
-    assert_eq!(ctl.demand_hz(0, Some(71)), 1000);
-}
-#[test]
-fn mode_or_power_excursion_resets_hysteresis() {
-    let mut ctl = hysteretic_controller();
-    assert_eq!(ctl.demand_hz(0, Some(76)), 1600);
-    ctl.apply(Request::SetMode(Mode::Manual)).unwrap();
-    assert_eq!(ctl.demand_hz(0, Some(71)), 600);
-    ctl.apply(Request::SetMode(Mode::Auto)).unwrap();
-    assert_eq!(ctl.demand_hz(0, Some(71)), 1000);
-    assert_eq!(ctl.demand_hz(0, Some(76)), 1600);
-    ctl.apply(Request::SetPower(false)).unwrap();
-    assert_eq!(ctl.demand_hz(0, Some(71)), 0);
-    ctl.apply(Request::SetPower(true)).unwrap();
-    assert_eq!(ctl.demand_hz(0, Some(71)), 1000);
-}
-#[test]
-fn back_to_back_mode_or_power_excursion_resets_hysteresis() {
-    let mut ctl = hysteretic_controller();
-    assert_eq!(ctl.demand_hz(0, Some(76)), 1600);
-    assert!(!ctl.apply(Request::SetMode(Mode::Auto)).unwrap());
-    assert_eq!(ctl.demand_hz(0, Some(71)), 1600);
-    ctl.apply(Request::SetMode(Mode::Manual)).unwrap();
-    ctl.apply(Request::SetMode(Mode::Auto)).unwrap();
-    assert_eq!(ctl.demand_hz(0, Some(71)), 1000);
-    assert_eq!(ctl.demand_hz(0, Some(76)), 1600);
-    ctl.apply(Request::SetPower(false)).unwrap();
-    ctl.apply(Request::SetPower(true)).unwrap();
-    assert_eq!(ctl.demand_hz(0, Some(71)), 1000);
-}
-#[test]
-fn speed_table_rejects_hysteresis_at_or_above_smallest_gap() {
-    let mut table = raw();
-    for h in [0, 35] {
-        table.auto_hysteresis = h;
-        assert!(SpeedTable::new(table, motor()).is_some());
-    }
-    for h in [36, 37, u16::MAX] {
-        table.auto_hysteresis = h;
-        assert!(SpeedTable::new(table, motor()).is_none());
-    }
 }

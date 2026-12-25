@@ -4,25 +4,10 @@
 //! reset entry with interrupts enabled. The check pins the properties that close that window:
 //! the slot's table is the start-up-only table, its reset entry masks interrupts with its first
 //! instruction, and the runtime's reset code reaches `__pre_init` before anything else.
+use crate::faults::VECTORS;
 use anyhow::{Context, Result, bail};
 use board_3h::flash_map::{APP_BASE, EARLY_VECTORS_LEN, RUNTIME_BASE};
 use object::{Object, ObjectSection, ObjectSymbol};
-
-// Only targets with the existing two-table startup contract use this check.
-#[derive(Clone, Copy)]
-pub(crate) struct StartupLayout {
-    pub(crate) vectors: crate::faults::VectorLayout,
-    pub(crate) app_base: u32,
-    pub(crate) early_len: u32,
-    pub(crate) runtime_base: u32,
-}
-
-pub(crate) const MB3: StartupLayout = StartupLayout {
-    vectors: crate::faults::MB3,
-    app_base: APP_BASE,
-    early_len: EARLY_VECTORS_LEN,
-    runtime_base: RUNTIME_BASE,
-};
 
 /// `cpsid i`.
 const CPSID_I: u16 = 0xb672;
@@ -56,11 +41,10 @@ struct Symbols {
     mask: u64,
 }
 
-fn check_table(words: &[u32], symbols: Symbols, layout: StartupLayout) -> Result<()> {
-    let count = layout.vectors.words();
-    if words.len() != count {
+fn check_table(words: &[u32], symbols: Symbols) -> Result<()> {
+    if words.len() != VECTORS {
         bail!(
-            "start-up vector table must contain {count} words, got {}",
+            "start-up vector table must contain {VECTORS} words, got {}",
             words.len()
         );
     }
@@ -272,10 +256,6 @@ fn check_entry_code(
 }
 
 pub fn check(bytes: &[u8]) -> Result<()> {
-    check_layout(bytes, MB3)
-}
-
-pub(crate) fn check_layout(bytes: &[u8], layout: StartupLayout) -> Result<()> {
     let elf = object::File::parse(bytes).context("parse app ELF")?;
     let address = |name: &str| -> Result<u64> {
         elf.symbols()
@@ -286,11 +266,11 @@ pub(crate) fn check_layout(bytes: &[u8], layout: StartupLayout) -> Result<()> {
     let early = elf
         .section_by_name(".early_vectors")
         .context("missing start-up vector table (.early_vectors)")?;
-    if early.address() != u64::from(layout.app_base) {
+    if early.address() != u64::from(APP_BASE) {
         bail!("the start-up vector table must be the table the bootloader selects (APP_BASE)");
     }
     let data = early.data()?;
-    if data.len() > usize::try_from(layout.early_len)? || data.len() % 4 != 0 {
+    if data.len() > usize::try_from(EARLY_VECTORS_LEN)? || data.len() % 4 != 0 {
         bail!("invalid start-up vector table length {}", data.len());
     }
     let words: Vec<_> = data
@@ -313,12 +293,11 @@ pub(crate) fn check_layout(bytes: &[u8], layout: StartupLayout) -> Result<()> {
             halt: address("__early_fault")?,
             mask: address("__early_mask")?,
         },
-        layout,
     )?;
     let runtime = elf
         .section_by_name(".vector_table")
         .context("missing run-time vector table")?;
-    if runtime.address() != u64::from(layout.runtime_base)
+    if runtime.address() != u64::from(RUNTIME_BASE)
         || address("__vector_table")? != runtime.address()
     {
         bail!("the run-time vector table must start at RUNTIME_BASE");
@@ -368,7 +347,6 @@ pub(crate) fn check_layout(bytes: &[u8], layout: StartupLayout) -> Result<()> {
 mod tests {
     use super::*;
 
-    const VECTOR_WORDS: usize = MB3.vectors.words();
     const SYMBOLS: Symbols = Symbols {
         stack: 0x2003_e560,
         reset: 0x0800_c630,
@@ -377,7 +355,7 @@ mod tests {
     };
 
     fn table() -> Vec<u32> {
-        (0..VECTOR_WORDS)
+        (0..VECTORS)
             .map(|index| match expected(index) {
                 Entry::Stack => SYMBOLS.stack as u32,
                 Entry::Reset => SYMBOLS.reset as u32 | 1,
@@ -423,34 +401,19 @@ mod tests {
     #[test]
     fn accepts_the_start_up_table_and_rejects_any_other_entry() {
         let good = table();
-        check_table(&good, SYMBOLS, MB3).unwrap();
-        assert!(check_table(&good[..VECTOR_WORDS - 1], SYMBOLS, MB3).is_err());
+        check_table(&good, SYMBOLS).unwrap();
+        assert!(check_table(&good[..VECTORS - 1], SYMBOLS).is_err());
         // Every entry is pinned: a run-time handler in any position is refused.
-        for index in 0..VECTOR_WORDS {
+        for index in 0..VECTORS {
             let mut bad = good.clone();
             bad[index] = 0x0801_0001;
-            let error = check_table(&bad, SYMBOLS, MB3).unwrap_err().to_string();
+            let error = check_table(&bad, SYMBOLS).unwrap_err().to_string();
             assert!(error.contains(&format!("vector {index} ")), "{error}");
         }
         // A function entry without the Thumb bit is refused.
         let mut bad = good.clone();
         bad[16] &= !1;
-        assert!(check_table(&bad, SYMBOLS, MB3).is_err());
-    }
-
-    #[test]
-    fn early_vectors_use_the_selected_external_count() {
-        let short = StartupLayout {
-            vectors: crate::faults::VectorLayout {
-                external: 60,
-                reserved: &[],
-                bound: &[],
-            },
-            ..MB3
-        };
-        let words = table();
-        check_table(&words[..76], SYMBOLS, short).unwrap();
-        assert!(check_table(&words, SYMBOLS, short).is_err());
+        assert!(check_table(&bad, SYMBOLS).is_err());
     }
 
     #[test]

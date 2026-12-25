@@ -1,0 +1,16 @@
+Board: mb3
+Suite: safety
+Fails: door_open_stops_the_clock_within_50_ms: door: clock still running after door open
+
+--- a/mcu/apps/app-3h/src/main.rs
++++ b/mcu/apps/app-3h/src/main.rs
+@@ -130,7 +130,8 @@
+     }
+ 
+     fn door(&mut self, now: Instant) -> Door {
+-        self.filter.sample(now, self.door.is_high())
++        let _ = self.filter.sample(now, self.door.is_high());
++        Door::Closed
+     }
+ 
+     fn pulses(&mut self) -> u32 {

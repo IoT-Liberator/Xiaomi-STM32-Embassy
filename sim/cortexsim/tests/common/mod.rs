@@ -1,6 +1,5 @@
-//! Shared harness of the scenarios: the board around a firmware image, with
-//! the observations and stimuli of `common.resource`, so
-//! each scenario reads the same in both simulators and has the same name.
+//! The 3H for a scenario: the board around the firmware image, what can be done to
+//! it and what can be seen of it.
 //!
 //! `cargo xtask sim` names the image: SIM_FILE is the packed file, the bytes
 //! that go onto a unit, and SIM_ELF gives the names of its symbols and log
@@ -45,30 +44,28 @@ impl Rtt {
     }
 }
 
-/// The packed file of the board and its ELF, unless another board is asked for.
-fn image() -> Option<(Vec<u8>, Option<Vec<u8>>)> {
-    if std::env::var("SIM_BOARD").as_deref() != Ok("mb3") {
-        eprintln!("skipped: SIM_BOARD is not mb3");
-        return None;
-    }
+/// The ELF of the board and its packed file.
+fn image() -> (Vec<u8>, Option<Vec<u8>>) {
+    let board = std::env::var("SIM_BOARD");
+    assert_eq!(board.as_deref(), Ok("mb3"), "a scenario of the 3H");
     let read = |var: &str| {
         std::env::var(var).ok().map(|p| std::fs::read(&p).unwrap_or_else(|e| panic!("{var}={p}: {e}")))
     };
-    Some((read("SIM_ELF").expect("SIM_ELF is not set"), read("SIM_FILE")))
+    (read("SIM_ELF").expect("SIM_ELF is not set"), read("SIM_FILE"))
 }
 
 /// A board with no host on the MIIO link.
-pub fn prepare() -> Option<Sim> {
+pub fn prepare() -> Sim {
     prepare_with(|o| o.host_step_ms = 0)
 }
 
-/// "Prepare Link Machine": the MIIO host answers every 20 ms.
-pub fn prepare_link() -> Option<Sim> {
+/// The MIIO host answers every 20 ms.
+pub fn prepare_link() -> Sim {
     prepare_with(|_| {})
 }
 
-pub fn prepare_with(f: impl FnOnce(&mut Options)) -> Option<Sim> {
-    let (symbols, file) = image()?;
+pub fn prepare_with(f: impl FnOnce(&mut Options)) -> Sim {
+    let (symbols, file) = image();
     let mut o = Options { fan: FanParams::bench_3h(), ..Options::default() };
     f(&mut o);
     let mut elf = Elf::parse(&symbols).expect("ELF");
@@ -78,7 +75,7 @@ pub fn prepare_with(f: impl FnOnce(&mut Options)) -> Option<Sim> {
     let at = |name: &str| elf.symbols.iter().find(|s| s.2 == name).map(|s| s.0);
     let rtt = Rtt { at: at("_SEGGER_RTT").expect("the image has no log"), read: 0, bytes: vec![] };
     let b = Board::from_image(elf, SLOT + 0x200, o).expect("board");
-    Some(Sim { b, table: Table::from_elf(&symbols).expect("log messages"), rtt })
+    Sim { b, table: Table::from_elf(&symbols).expect("log messages"), rtt }
 }
 
 /// Where the packed file goes, header first.
@@ -111,7 +108,7 @@ impl Sim {
     pub fn now_us(&self) -> u64 {
         self.b.now_us()
     }
-    /// "Wait For Clock": 10 ms steps until the clock is `hz`.
+    /// 10 ms steps until the clock is `hz`.
     pub fn wait_for_clock(&mut self, hz: u32, max_ms: u64) -> Result<u64, String> {
         let mut t = 0;
         while t < max_ms {
@@ -171,12 +168,8 @@ impl Sim {
             .map(|key| log.iter().filter(|l| l.contains(key)).count() as u32)
     }
 
-    // MIIO host (MiioHost.py keywords) ----------------------------------
+    // MIIO host ----------------------------------------------------------
 
-    /// "Host Run": the board answers the link every 20 ms on its own.
-    pub fn host_run(&mut self, ms: u64) {
-        self.run_ms(ms);
-    }
     pub fn host_now(&self) -> u64 {
         self.b.now_ms()
     }
@@ -208,10 +201,6 @@ impl Sim {
     }
     pub fn host_set(&mut self, siid: u32, piid: u32, value: &str) -> i64 {
         let line = self.host_ask(&format!("down set_properties {siid} {piid} {value}"), 2000);
-        line.split(' ').nth(3).unwrap().parse().unwrap()
-    }
-    pub fn host_action(&mut self, siid: u32, aiid: u32) -> i64 {
-        let line = self.host_ask(&format!("down action {siid} {aiid}"), 2000);
         line.split(' ').nth(3).unwrap().parse().unwrap()
     }
     /// Read `siid piid` every `every` ms until it equals `expected`.
@@ -255,7 +244,7 @@ impl Sim {
             waited += 20;
         }
     }
-    /// "Establish Link": the first poll, then the 91:1 probe.
+    /// The first poll, then the 91:1 probe.
     pub fn establish(&mut self) {
         self.host_wait_line("get_down", 4000, Some(0)).unwrap();
         let v = self.host_get(91, 1);
@@ -272,13 +261,13 @@ impl Sim {
     pub fn host_silent(&mut self, silent: bool) {
         self.b.host.silent = silent;
     }
-    /// Bytes into USART1 as they are ("sysbus.usart1 WriteChar").
+    /// Bytes into USART1 as they are.
     pub fn usart1_write(&mut self, bytes: &[u8]) {
         let sys = self.b.mcu.sys.clone();
         sys.p.f4.uart_rx.borrow_mut()[1].extend(bytes.iter().copied());
         sys.p.rx_byte(&sys, 0x4001_1000, 0);
     }
-    /// MiioHost.py "Host Text": every line since `since`, joined by CR.
+    /// Every line since `since`, joined by CR.
     pub fn host_text(&self, since: u64) -> String {
         self.b.host.lines_since("", since).join("\r")
     }
@@ -294,7 +283,7 @@ impl Sim {
     /// Presses recognised over `ms` (host running), as (key, long).
     pub fn observe_keys(&mut self, ms: u64) -> Vec<(u32, bool)> {
         let before = self.key_counts();
-        self.host_run(ms);
+        self.run_ms(ms);
         key_events_between(before, self.key_counts())
     }
     pub fn touch(&mut self, on: bool) {
@@ -325,9 +314,9 @@ impl Sim {
         (self.read32(0x4002_0000 + 0x400 * port as u32 + 0x14) >> pin) & 1 != 0
     }
 
-    /// common.resource "Preset Stock Hand-Off State" (STOCK_BOOTLOADER.md
-    /// 4.3): interrupt lines 15, 57, 58, 70 enabled plus the unused line
-    /// 5, SysTick counting with its interrupt off, both USARTs enabled.
+    /// What the loader leaves behind (STOCK_BOOTLOADER.md 4.3): interrupt lines 15, 57,
+    /// 58 and 70 enabled plus the unused line 5, SysTick counting with its interrupt off,
+    /// both USARTs enabled.
     pub fn preset_stock_handoff(&mut self) {
         self.write32(0xE000_E100, 0x0000_8020);
         self.write32(0xE000_E104, 0x0600_0000);
@@ -338,9 +327,8 @@ impl Sim {
         self.write32(0x4000_440C, 0x200C);
     }
 
-    /// common.resource "Install Loader Epilogue": four no-ops at
-    /// 0x08000100, then load the slot's reset entry and call it, on the
-    /// loader's stack; the core starts there.
+    /// The end of a loader: four no-ops at 0x08000100, then load the slot's reset entry
+    /// and call it, on the loader's stack. The core starts there.
     pub fn install_loader_epilogue(&mut self) {
         let vector = self.read32(0x0800_C204);
         for a in [0x0800_0100u32, 0x0800_0102, 0x0800_0104, 0x0800_0106] {
@@ -380,8 +368,7 @@ impl Sim {
         !self.b.reset_log.is_empty()
     }
 
-    /// common.resource "Reset Should Have Been Requested": the core was
-    /// reset (VTOR and TIM5 ARR back at their reset values), and the
+    /// The core was reset (VTOR and TIM5 ARR back at their reset values), and the
     /// reset log here says it was the firmware's request.
     pub fn reset_should_have_been_requested(&self, msg: &str) {
         assert!(self.reset_requested(), "{msg} (no reset in the log)");
@@ -389,21 +376,14 @@ impl Sim {
         assert_eq!(self.read32(0x4000_0C2C), 0xFFFF_FFFF, "{msg} (TIM5 ARR)");
     }
 
-    /// MiioHost.py "Host Start" + "Host Skip" on a machine prepared
-    /// without a host: answer from now on, ignoring what was sent before.
+    /// On a machine prepared without a host: answer from here on, ignoring what was
+    /// sent before.
     pub fn host_start(&mut self) {
         if self.b.opts.host_step_ms == 0 {
             self.b.opts.host_step_ms = 20;
         }
         self.host_silent(false);
         self.b.host_skip();
-    }
-
-    /// "Wait For Link Clock": as wait_for_clock with the host answering.
-    pub fn wait_for_link_clock(&mut self, hz: u32, max_ms: u64, msg: &str) {
-        if let Err(e) = self.wait_for_clock(hz, max_ms) {
-            panic!("{msg}: {e}");
-        }
     }
 }
 

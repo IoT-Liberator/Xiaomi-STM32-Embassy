@@ -1,12 +1,10 @@
-//! SSD1327 OLED panel on SPI2 (PINMAP rows PB12–PB15, PC6): 4-bit grayscale, 128×96 visible.
+//! SSD1327 OLED panel: 4-bit grayscale, 128×96 visible.
 //!
 //! The controller holds 128×128 pixels; the panel shows 96 rows of them. Two pixels share a
 //! byte, the left one in the high nibble. The driver keeps a frame in RAM ([`Framebuffer`]) and
-//! sends it whole: a full frame is 6144 bytes, under 10 ms at the stock SPI rate.
+//! sends the whole of it (6144 bytes) or a window.
 //!
-//! The start-up sequence is the stock one except for the grayscale table: the stock table is
-//! not applied by the panel either (the command carries 15 parameters), so the default linear
-//! table (`B9`) is selected, which looks the same.
+//! [`Ssd1327`] is the 3H's panel, [`Variant`] has the start-up of the others.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -38,10 +36,14 @@ pub const CMD_ROWS: u8 = 0x75;
 pub const CMD_DEFAULT_GRAY: u8 = 0xB9;
 
 /// Start-up commands with their parameters, sent with the display off and before the first
-/// frame. Values as stock: the 96 visible rows start at controller row 0x60 with COM split and
-/// nibble remap (`A0 42`), multiplex 96, internal VDD. One change from stock: the oscillator runs
-/// at its highest setting (`B3 F0`, stock `B3 00`), for the highest frame rate: fewer scan bands on
-/// a camera, at a power cost that does not matter here.
+/// frame. The 96 visible rows start at controller row 0x60 with COM split and nibble remap
+/// (`A0 42`), multiplex 96, internal VDD.
+///
+/// Two commands differ from the original firmware of the 3H:
+/// - The oscillator runs at its highest setting (`B3 F0`, there `B3 00`), for the highest frame
+///   rate: fewer scan bands on a camera, at a power cost that does not matter here.
+/// - The default linear grayscale table is selected (`B9`). The panel does not apply the table
+///   that the original firmware sends, so both look the same.
 pub const INIT: &[&[u8]] = &[
     &[CMD_DISPLAY_OFF],
     &[CMD_COLUMNS, 0x00, 0x3F],

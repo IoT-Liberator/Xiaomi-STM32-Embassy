@@ -5,7 +5,7 @@ use core::{
     future::Future,
     num::{NonZeroU16, NonZeroU32},
 };
-use embassy_futures::select::{Either4, select4};
+use embassy_futures::select::{Either3, Either4, select3, select4};
 use link_service::{CurveOutput, Front, SupervisorLevels};
 use purifier_core::{
     Controller, Instant, MotorParams, Pm25Mean, Pm25Tracker, air::Fresh, curve, indicator, layer,
@@ -13,19 +13,18 @@ use purifier_core::{
 };
 
 /// The winning wakeup. A UART win still requires draining the other mailboxes.
-pub type Wake<U, P, T, K, E> = Either4<U, Either4<P, T, K, E>, (), ()>;
+pub type Wake<U, P, T, E> = Either4<U, Either3<P, T, E>, (), ()>;
 
 /// Select the UART, source queues, supervisor change or deadline in firmware polling order.
-pub async fn wait<U, P, T, K, E>(
+pub async fn wait<U, P, T, E>(
     uart: impl Future<Output = U>,
     pm: impl Future<Output = P>,
     climate: impl Future<Output = T>,
-    key: impl Future<Output = K>,
     effect: impl Future<Output = E>,
     supervisor: impl Future<Output = ()>,
     timer: impl Future<Output = ()>,
-) -> Wake<U, P, T, K, E> {
-    select4(uart, select4(pm, climate, key, effect), supervisor, timer).await
+) -> Wake<U, P, T, E> {
+    select4(uart, select3(pm, climate, effect), supervisor, timer).await
 }
 
 /// Atomically sampled supervisor conditions.
@@ -126,8 +125,8 @@ impl Cycle {
             pm_fault,
             th_fault,
         } = self.sensors.update(input);
-        let legacy = ctl.demand_hz(now_ms, pm);
-        let (demand, curve_out) = self.curve.step(input, ctl, link, legacy, 0);
+        let stepped = ctl.demand_hz(now_ms, pm);
+        let (demand, curve_out) = self.curve.step(input, ctl, link, stepped, 0);
         if let Some(rpm) = link.take_motor_set() {
             self.motor_override = self.motor.map(|motor| {
                 let hz = u16::try_from(rpm / u32::from(self.rpm_per_hz.get())).unwrap_or(u16::MAX);
@@ -199,13 +198,13 @@ impl CurveRun {
         }
     }
 
-    /// The demand in the unit of the board's table: the curve where it applies, else `legacy`.
+    /// The demand in the unit of the board's table: the curve where it applies, else `stepped`.
     fn step(
         &mut self,
         input: Inputs,
         ctl: &mut Controller,
         link: &Front,
-        legacy: u16,
+        stepped: u16,
         floor: u16,
     ) -> (u16, CurveOutput) {
         let now_ms = input.now_ms;
@@ -239,7 +238,7 @@ impl CurveRun {
                     auto_no_reading: ctl.auto_no_reading().unwrap_or(0),
                 }),
             mean_x10: pm25_avg_x10,
-            legacy,
+            stepped,
             floor: if set == Some(curve::CurveSet::Auto) {
                 floor
             } else {
@@ -377,7 +376,7 @@ impl NominalCycle {
             .map_or(at, |t| at.min(t.as_millis()))
     }
 
-    /// Use the same mailbox and interlock contract as the legacy clock cycle.
+    /// Use the same mailbox and interlock contract as the cycle of the 3H.
     pub fn step(
         &mut self,
         input: Inputs,
@@ -401,9 +400,9 @@ impl NominalCycle {
                 .current(Instant::from_millis(input.now_ms))
                 .map(|v| u16::from(v.get())),
         };
-        let legacy = ctl.demand_rpm(input.now_ms, air).map_or(0, Rpm::get);
+        let stepped = ctl.demand_rpm(input.now_ms, air).map_or(0, Rpm::get);
         let floor = ctl.coarse_floor(air);
-        let (demand, curve_out) = self.curve.step(input, ctl, link, legacy, floor);
+        let (demand, curve_out) = self.curve.step(input, ctl, link, stepped, floor);
         let rpm = Rpm::new(demand).filter(|_| input.nv_handed_over);
         NominalEffects {
             rpm,

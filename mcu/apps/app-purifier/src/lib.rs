@@ -526,7 +526,7 @@ impl Appliance {
         }
         self.speed = speed;
         let standstill = self.standstill.step(now, speed.is_some(), pulses);
-        self.link.observe_standstill(now_ms, standstill);
+        self.link.observe_standstill(standstill);
         self.link.product.grille_open = contacts & 2 != 0;
         let extra = &self.link.product;
         // Only with a running fan behind closed covers, whatever the original allows.
@@ -575,7 +575,6 @@ impl Appliance {
             door_open: contacts & 1 != 0,
             stall_backoff: matches!(result.stall, StallState::Backoff { .. }),
             latched: result.stall == StallState::Latched,
-            standstill,
             pm25: effect.air.pm25,
             pm_fault: effect.pm_fault && (self.sensor.awaited(now_ms) || self.sensor.dead()),
             filter: self.filter.life(),

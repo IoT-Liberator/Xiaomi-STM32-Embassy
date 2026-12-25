@@ -3,9 +3,9 @@
 //! The UART speaks MIIO, with our service 91 once the ESP32 read 91:1 (`docs/MIIO_EXTENSIONS.md`).
 //! The fan demand below does not treat a silent host as a stop.
 use crate::{DEMAND_HZ, MOTOR_RPM, STANDSTILL, status};
-use crate::{button::BUTTON_PRESSES, pm::PM_READING, th::TH_READING};
+use crate::{pm::PM_READING, th::TH_READING};
 use core::sync::atomic::Ordering;
-use embassy_futures::select::Either4;
+use embassy_futures::select::{Either3, Either4};
 use purifier_runtime::{Cycle, Effects, Inputs};
 mod mb3;
 use embassy_time::{Duration, Timer};
@@ -104,7 +104,6 @@ async fn run(mut uart: impl Read + Write) {
             uart.read(&mut input),
             PM_READING.wait(),
             TH_READING.wait(),
-            BUTTON_PRESSES.receive(),
             crate::oled::PANEL_EFFECTS.receive(),
             // A supervisor level changed: report it now instead of at the next deadline.
             status::changed(),
@@ -129,7 +128,7 @@ async fn run(mut uart: impl Read + Write) {
         }
         match event {
             Either4::First(Ok(n)) => {
-                link.observe_standstill(now_ms, STANDSTILL.load(Ordering::Relaxed));
+                link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
                 link.on_bytes(now_ms, &input[..n], &mut ctl);
             }
             Either4::First(Err(_)) => {
@@ -139,10 +138,9 @@ async fn run(mut uart: impl Read + Write) {
                 }
                 Timer::after(Duration::from_millis(10)).await;
             }
-            Either4::Second(Either4::First(reading)) => woke_with = Some(reading),
-            Either4::Second(Either4::Second(reading)) => th_woke_with = Some(reading),
-            Either4::Second(Either4::Third(_)) => {}
-            Either4::Second(Either4::Fourth(effect)) => effect_woke_with = Some(effect),
+            Either4::Second(Either3::First(reading)) => woke_with = Some(reading),
+            Either4::Second(Either3::Second(reading)) => th_woke_with = Some(reading),
+            Either4::Second(Either3::Third(effect)) => effect_woke_with = Some(effect),
             Either4::Third(()) | Either4::Fourth(()) => {}
         }
         let hold = link.update_hold();
@@ -208,7 +206,6 @@ async fn run(mut uart: impl Read + Write) {
             rh: th.map(|v| v.1),
             th_fault,
             nvm_fault: crate::nv::fault(),
-            standstill: STANDSTILL.load(Ordering::Relaxed),
             door_open: supervisor.now.door_open,
             stall_backoff: supervisor.now.stall_backoff,
             latched: supervisor.now.latched,
@@ -227,8 +224,7 @@ async fn run(mut uart: impl Read + Write) {
                 crate::pm::particles().stale()
             },
         };
-        // The gestures run in the panel task; the host is not told about presses.
-        while BUTTON_PRESSES.try_receive().is_ok() {}
+        // The gestures run in the panel task.
         while let Some(effect) = effect_woke_with
             .take()
             .or_else(|| crate::oled::PANEL_EFFECTS.try_receive().ok())
@@ -302,10 +298,10 @@ async fn run(mut uart: impl Read + Write) {
         if link.handover_due(embassy_time::Instant::now().as_millis()) {
             let _ = uart.flush().await;
             Timer::after(Duration::from_millis(5)).await;
-            // The awaits above took time: decide on a fresh reading. A fan that started
-            // turning again cancels the hand-over (the host learns it from the Status).
+            // The awaits above took time: decide on a fresh reading. A fan that
+            // turns again delays the hand-over, by a second at most.
             let now_ms = embassy_time::Instant::now().as_millis();
-            link.observe_standstill(now_ms, STANDSTILL.load(Ordering::Relaxed));
+            link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
             if link.handover_due(now_ms) {
                 // No flush of the log here: a blocked log transport must not be able to
                 // hold an accepted hand-over.

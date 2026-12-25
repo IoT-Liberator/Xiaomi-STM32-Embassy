@@ -26,14 +26,14 @@ fn start_healthy_fan(s: &mut Sim) {
 
 fn assert_first_stall_stops(s: &mut Sim) {
     s.wait_for_clock(DEMAND_HZ, FIRST_START_MS + BACKOFF_MS).unwrap();
-    s.wait_for_clock(0, GRACE_MS + WINDOW_MS + 100).expect("S2: stalled clock did not stop");
+    s.wait_for_clock(0, GRACE_MS + WINDOW_MS + 100).expect("stall: stalled clock did not stop");
     let longest = s.b.fan.borrow().longest_run_us;
     assert!(longest <= (GRACE_MS + WINDOW_MS) * 1000 + 50_000, "longest run {longest} us");
 }
 
 #[test]
 fn fan_starts_with_door_closed() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     start_healthy_fan(&mut s);
     let before = s.pulses();
     s.run_ms(300);
@@ -41,14 +41,14 @@ fn fan_starts_with_door_closed() {
 }
 
 #[test]
-fn s1_door_open_stops_the_clock_within_50_ms() {
-    let Some(mut s) = prepare_link() else { return };
+fn door_open_stops_the_clock_within_50_ms() {
+    let mut s = prepare_link();
     start_healthy_fan(&mut s);
     let episodes = s.episodes();
     let pressed = s.now_us();
     s.b.set_door(true);
     s.run_ms(50);
-    assert_eq!(s.clock(), 0, "S1: clock still running after door open");
+    assert_eq!(s.clock(), 0, "door: clock still running after door open");
     let elapsed = s.b.fan.borrow().last_stop_us - pressed;
     eprintln!("door reaction: {elapsed} us");
     assert!(elapsed <= 50_000);
@@ -56,16 +56,16 @@ fn s1_door_open_stops_the_clock_within_50_ms() {
 }
 
 #[test]
-fn s1_door_open_at_boot_never_starts() {
-    let Some(mut s) = prepare_link() else { return };
+fn door_open_at_boot_never_starts() {
+    let mut s = prepare_link();
     s.b.set_door(true);
     s.run_ms(5000);
     assert_eq!(s.episodes(), 0);
 }
 
 #[test]
-fn s1_closing_restarts_only_after_the_debounce_and_rate_limit() {
-    let Some(mut s) = prepare_link() else { return };
+fn closing_the_door_restarts_only_after_the_debounce_and_rate_limit() {
+    let mut s = prepare_link();
     start_healthy_fan(&mut s);
     s.b.set_door(true);
     s.wait_for_clock(0, 1000).unwrap();
@@ -78,8 +78,8 @@ fn s1_closing_restarts_only_after_the_debounce_and_rate_limit() {
 }
 
 #[test]
-fn s2_stall_stops_retries_are_bounded_then_latches() {
-    let Some(mut s) = prepare_link() else { return };
+fn stall_stops_retries_are_bounded_then_latches() {
+    let mut s = prepare_link();
     s.b.set_stalled(true);
     for attempt in 0..3 {
         assert_first_stall_stops(&mut s);
@@ -95,8 +95,8 @@ fn s2_stall_stops_retries_are_bounded_then_latches() {
 }
 
 #[test]
-fn s2_latch_survives_the_fault_going_away() {
-    let Some(mut s) = prepare_link() else { return };
+fn latch_survives_the_fault_going_away() {
+    let mut s = prepare_link();
     s.b.set_stalled(true);
     s.run_ms(FIRST_START_MS + LATCH_MS + 1_000);
     assert_eq!(s.episodes(), 3);
@@ -107,8 +107,8 @@ fn s2_latch_survives_the_fault_going_away() {
 }
 
 #[test]
-fn s2_recovers_from_a_transient_stall() {
-    let Some(mut s) = prepare_link() else { return };
+fn recovers_from_a_transient_stall() {
+    let mut s = prepare_link();
     s.b.set_stalled(true);
     assert_first_stall_stops(&mut s);
     s.b.set_stalled(false);
@@ -120,7 +120,7 @@ fn s2_recovers_from_a_transient_stall() {
 
 #[test]
 fn healthy_fan_runs_for_30_s_without_a_stop() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     start_healthy_fan(&mut s);
     s.run_ms(30_000);
     assert_eq!(s.episodes(), 1, "healthy: unexpected run episodes");
@@ -128,8 +128,8 @@ fn healthy_fan_runs_for_30_s_without_a_stop() {
 }
 
 #[test]
-fn s1_door_open_is_caught_by_the_poll_without_an_edge_interrupt() {
-    let Some(mut s) = prepare_link() else { return };
+fn door_open_is_caught_by_the_poll_without_an_edge_interrupt() {
+    let mut s = prepare_link();
     start_healthy_fan(&mut s);
     // NVIC_ICER0 bit 10 = EXTI4 (the door line).
     s.write32(0xE000_E180, 0x400);
@@ -150,15 +150,15 @@ fn s1_door_open_is_caught_by_the_poll_without_an_edge_interrupt() {
     assert_eq!(s.clock(), 0);
     let elapsed = s.b.fan.borrow().last_stop_us - opened;
     eprintln!("poll-path door reaction: {elapsed} us");
-    assert!(elapsed <= 50_000, "S1: poll path took {elapsed} us");
+    assert!(elapsed <= 50_000, "door: poll path took {elapsed} us");
     assert_eq!(s.read32(0xE000_E100) & 0x400, 0);
     assert_ne!(s.read32(0xE000_E200) & 0x400, 0, "the door edge never reached the NVIC");
     assert_eq!(s.episodes(), before);
 }
 
 #[test]
-fn s1_door_open_during_backoff_and_latch_stays_stopped() {
-    let Some(mut s) = prepare_link() else { return };
+fn door_open_during_backoff_and_latch_stays_stopped() {
+    let mut s = prepare_link();
     s.b.set_stalled(true);
     assert_first_stall_stops(&mut s);
     s.b.set_door(true);
@@ -178,8 +178,8 @@ fn s1_door_open_during_backoff_and_latch_stays_stopped() {
 }
 
 #[test]
-fn s2_stall_after_verified_healthy_running_stops_and_retries() {
-    let Some(mut s) = prepare_link() else { return };
+fn stall_after_verified_healthy_running_stops_and_retries() {
+    let mut s = prepare_link();
     start_healthy_fan(&mut s);
     let p0 = s.pulses();
     s.run_ms(5000);
@@ -187,7 +187,7 @@ fn s2_stall_after_verified_healthy_running_stops_and_retries() {
     assert_eq!(s.episodes(), 1);
     let stimulus = s.now_us();
     s.b.set_stalled(true);
-    s.wait_for_clock(0, WINDOW_MS + 100).expect("S2: healthy fan did not stop after stall");
+    s.wait_for_clock(0, WINDOW_MS + 100).expect("stall: healthy fan did not stop after stall");
     let elapsed = s.b.fan.borrow().last_stop_us - stimulus;
     eprintln!("healthy-to-stall reaction: {elapsed} us");
     assert!(elapsed <= (WINDOW_MS + 100) * 1000);
@@ -199,8 +199,8 @@ fn s2_stall_after_verified_healthy_running_stops_and_retries() {
 }
 
 #[test]
-fn s2_noise_pulses_while_stopped_do_not_start_or_unlatch_the_motor() {
-    let Some(mut s) = prepare_link() else { return };
+fn noise_pulses_while_stopped_do_not_start_or_unlatch_the_motor() {
+    let mut s = prepare_link();
     s.b.set_stalled(true);
     s.run_ms(FIRST_START_MS + LATCH_MS + 1_000);
     assert_eq!(s.episodes(), 1 + MAX_RETRIES);
@@ -212,13 +212,13 @@ fn s2_noise_pulses_while_stopped_do_not_start_or_unlatch_the_motor() {
 }
 
 #[test]
-fn s1_the_line_of_an_unknown_brake_is_never_driven() {
-    let Some(mut s) = prepare_link() else { return };
+fn the_line_of_an_unknown_brake_is_never_driven() {
+    let mut s = prepare_link();
     start_healthy_fan(&mut s);
     s.b.set_door(true);
     s.wait_for_clock(0, 1000).unwrap();
     s.b.set_door(false);
     s.wait_for_clock(DEMAND_HZ, 1000).unwrap();
     assert_eq!(s.b.fan.borrow().brake_edges, 0);
-    assert_eq!((s.read32(0x4002_0800) >> 4) & 3, 0, "S1: PC2 is configured");
+    assert_eq!((s.read32(0x4002_0800) >> 4) & 3, 0, "door: PC2 is configured");
 }

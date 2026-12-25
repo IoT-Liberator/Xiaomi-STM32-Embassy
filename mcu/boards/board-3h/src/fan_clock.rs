@@ -71,7 +71,7 @@ impl FanClock {
             CountingMode::EdgeAlignedUp,
         );
         // TIM5 counts only while TIM4's TRGO (ITR2 on TIM5, RM0402) is high, that is while the
-        // supervisor deadline timer is counting; [V] verify the trigger routing on hardware.
+        // supervisor deadline timer is counting. The routing is not measured on the board.
         embassy_stm32::pac::TIM5.smcr().write(|w| {
             use embassy_stm32::pac::timer::vals::{Sms, Ts};
             w.set_ts(Ts::ITR2);

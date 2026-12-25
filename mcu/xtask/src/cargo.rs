@@ -65,10 +65,7 @@ pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
 /// Returns the ELF.
 pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
     let dir = format!("target/{}", board.id());
-    let package = match board.product() {
-        None => crate::board::MB3.app,
-        Some(_) => "app-purifier",
-    };
+    let package = board.app();
     let mut args = vec![
         "build",
         "--release",

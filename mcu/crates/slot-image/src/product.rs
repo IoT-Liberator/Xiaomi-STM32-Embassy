@@ -1,4 +1,4 @@
-//! Transfer envelopes for the four boards other than the 3H. The envelope is never
+//! Transfer envelopes of the Elite, 4, 4 Pro and Smartmi. The envelope is never
 //! mapped at the execution address. The bootloader and installation rules are
 //! outside this module.
 use crate::{Error, crc, word};
