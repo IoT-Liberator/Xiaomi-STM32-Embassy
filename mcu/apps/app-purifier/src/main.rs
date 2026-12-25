@@ -216,14 +216,39 @@ fn identity(cause: u8) -> Identity {
     }
 }
 
+#[cfg(feature = "uni")]
+#[embassy_executor::task]
+async fn three(ports: Ports, identity: Identity, cause: u8) {
+    mb3::run(ports, identity, cause).await
+}
+
 #[embassy_executor::main]
-async fn main(_spawner: Spawner) {
+async fn main(spawner: Spawner) {
     let mut ports = purifier_ports::init();
     purifier_ports::start::unmask();
     health::step();
     let cause = purifier_ports::take_reset_cause();
     #[cfg(any(feature = "f412", feature = "uni"))]
     if model() == Model::Mb3 {
+        #[cfg(feature = "uni")]
+        {
+            // Its memory is where the GD32s have none.
+            unsafe extern "C" {
+                static mut __sbig: u32;
+                static mut __ebig: u32;
+            }
+            // SAFETY: nothing has used it yet, and this chip has it.
+            unsafe {
+                let (mut at, end) = (&raw mut __sbig, &raw mut __ebig);
+                while at < end {
+                    at.write_volatile(0);
+                    at = at.add(1);
+                }
+            }
+            spawner.spawn(three(ports, identity(cause), cause).unwrap());
+            return;
+        }
+        #[cfg(not(feature = "uni"))]
         mb3::run(ports, identity(cause), cause).await
     }
     let mut app = Appliance::new(model(), identity(cause), ms());

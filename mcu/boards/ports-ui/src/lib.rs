@@ -260,7 +260,11 @@ extern "C" fn prepare() {
 core::arch::global_asm!(
     ".section .text.__first,\"ax\",%progbits",
     ".global __pre_init", ".type __pre_init,%function", ".thumb_func",
-    "__pre_init:", "cpsid i", "b {prepare}",
+    "__pre_init:", "cpsid i", "push {{r4, lr}}", "bl {prepare}", "pop {{r4, lr}}",
+    // An STM32F412 has 256 KiB: its stack goes to the end of them. What builds the
+    // 3H's part needs more than the memory of the smallest board leaves.
+    "ldr r0, =0xE0042000", "ldr r0, [r0]", "ubfx r0, r0, #0, #12", "movw r1, #0x441",
+    "cmp r0, r1", "bne 1f", "ldr r0, =0x20040000", "msr msp, r0", "1:", "bx lr", ".ltorg",
     ".global __early_reset", ".type __early_reset,%function", ".thumb_func",
     "__early_reset:", "cpsid i", "b.w Reset",
     ".global __early_mask", ".type __early_mask,%function", ".thumb_func",

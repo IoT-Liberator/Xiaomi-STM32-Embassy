@@ -9,7 +9,7 @@
 //! Fonts (Inter, SIL OFL 1.1), icons and pictures are prerendered by `../ui-3h/assets/gen.py` into
 //! [`assets`] and [`art`]; only rings are antialiased at run time.
 #![no_std]
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -18,6 +18,8 @@
 )]
 
 #[rustfmt::skip]
+// Sections for the pictures, no code.
+#[allow(unsafe_code)]
 pub mod art;
 #[rustfmt::skip]
 pub mod assets;

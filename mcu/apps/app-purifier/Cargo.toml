@@ -46,7 +46,7 @@ f412 = ["board", "purifier-ports/f412", "dep:purifier-ports", "dep:drv-ssd1327",
 # 4, 4 Pro and Smartmi in one.
 gd32 = ["board", "purifier-ports/gd32", "dep:purifier-ports"]
 # Every board with a panel: both families in one.
-uni = ["board", "dep:ports-ui", "dep:drv-ssd1327", "dep:drv-sht3x", "dep:display-core", "dep:defmt"]
+uni = ["board", "cortex-m-rt/device", "dep:ports-ui", "dep:drv-ssd1327", "dep:drv-sht3x", "dep:display-core", "dep:defmt"]
 # What a board needs beside the logic that the host tests.
 board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:panel-service", "dep:drv-ee24", "dep:drv-clrc663","dep:slot-image"]
 

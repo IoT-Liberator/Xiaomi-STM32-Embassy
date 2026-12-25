@@ -136,7 +136,7 @@ fn wait_for_fault_healthy_mark(s: &mut Sim) {
 }
 
 fn fault_reset_should_not_have_been_requested(s: &Sim, msg: &str) {
-    assert_eq!(s.read32(0xE000_ED08), 0x0800_C400, "{msg}");
+    assert_eq!(s.read32(0xE000_ED08), 0x0803_BE00, "{msg}");
     assert!(!s.reset_requested(), "{msg} (reset log)");
 }
 

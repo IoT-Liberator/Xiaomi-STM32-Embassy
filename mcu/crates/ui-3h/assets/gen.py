@@ -9,6 +9,7 @@ whole-pixel pen positions. Shapes are drawn at 8x or with exact coverage and ave
 so the firmware antialiases nothing but rings. The output is committed and the firmware build does
 not run this script: run it after changing a font, a size, a character set or a shape.
 """
+import re
 import functools
 import math
 import os
@@ -499,6 +500,20 @@ use crate::gfx::{{{use}}};
 """
 
 
+def place(line):
+    """The bytes of a picture that one board alone shows get a section of their own: the
+    program for all boards keeps them where only that board's file has room."""
+    m = re.match(r"static (\w+): Bitmap = (.*)&\[(.*)\]\) \};$", line)
+    only = m and next((s for start, s in (("ELITE_", "elite"), ("PLASMA_", "elite"), ("UV_", "elite"),
+                                          ("SMARTMI_", "smartmi")) if m[1].startswith(start)), None)
+    if not only:
+        return line
+    name, head, data = m.groups()
+    return (f'#[cfg_attr(target_os = "none", unsafe(link_section = ".rodata.only_{only}.{name}"))]\n'
+            f"static {name}_DATA: [u8; {data.count(',') + 1}] = [{data}];\n"
+            f"static {name}: Bitmap = {head}&{name}_DATA) }};")
+
+
 def main():
     out_dir = sys.argv[2] if len(sys.argv) > 2 else OUT
     lines = [HEAD.format(what=" from Inter 4.0 (SIL OFL 1.1), FreeType "
@@ -560,7 +575,7 @@ def main():
                      f"uv: {pair('UV', ('Elite',))} }};")
         print(f"art.rs: {model} {total} bytes")
     with open(os.path.join(out_dir, "art.rs"), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+        f.write("\n".join(map(place, lines)) + "\n")
 
 
 if __name__ == "__main__":

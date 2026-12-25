@@ -20,7 +20,9 @@ const fn table(own: &[(usize, extern "C" fn())]) -> Vectors {
     }
     Vectors(t)
 }
+#[unsafe(link_section = ".rodata.only_gd.vectors")]
 static GD: Vectors = table(ports_gd::HANDLERS);
+#[unsafe(link_section = ".rodata.only_st.vectors")]
 static ST: Vectors = table(ports_st::HANDLERS);
 
 pub(crate) fn select(st: bool) {
@@ -30,3 +32,8 @@ pub(crate) fn select(st: bool) {
     cortex_m::asm::dsb();
     cortex_m::asm::isb();
 }
+
+/// The table that the start uses holds no interrupt: every one is masked until `select`.
+#[unsafe(link_section = ".vector_table.interrupts")]
+#[unsafe(no_mangle)]
+static __INTERRUPTS: [Entry; 1] = [DefaultHandler];

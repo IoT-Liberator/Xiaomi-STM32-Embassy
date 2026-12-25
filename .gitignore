@@ -24,3 +24,4 @@ sim/**/*.log
 .evidence/
 # Private derived analysis artefacts (listings, traces): never commit, never publish
 .evidence-derived/
+/vendor/
