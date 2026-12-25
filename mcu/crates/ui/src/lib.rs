@@ -21,8 +21,6 @@
 pub mod art;
 #[rustfmt::skip]
 pub mod assets;
-#[rustfmt::skip]
-mod ink;
 mod effect;
 pub mod fmt;
 pub mod gfx;

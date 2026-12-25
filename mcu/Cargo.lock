@@ -1339,6 +1339,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "purifier-ink"
+version = "0.9.4"
+
+[[package]]
 name = "purifier-ports"
 version = "0.9.4"
 dependencies = [
@@ -1397,6 +1401,7 @@ version = "0.9.4"
 dependencies = [
  "display-core",
  "pairing-qr",
+ "purifier-ink",
 ]
 
 [[package]]

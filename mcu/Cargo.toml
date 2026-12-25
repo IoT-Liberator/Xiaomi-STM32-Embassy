@@ -21,6 +21,7 @@ members = [
     "crates/drivers/ssd1320",
     "crates/drivers/ssd1327",
     "crates/eeprom-3h",
+    "crates/ink",
     "crates/link-service",
     "crates/miio-device",
     "crates/pairing-qr",
@@ -139,6 +140,13 @@ codegen-units = 1
 debug = 2
 panic = "abort"
 overflow-checks = true
+
+# Runs for every pixel of every picture.
+[profile.release.package.display-core]
+opt-level = 2
+
+[profile.release.package.purifier-ink]
+opt-level = 3
 
 [profile.dev]
 opt-level = 1

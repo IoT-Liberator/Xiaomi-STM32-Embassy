@@ -4,14 +4,9 @@
 //! scales it by a gray level and keeps the lighter of the old and new pixel, so overlapping
 //! shapes never darken each other.
 
-use crate::ink::{INK, MODEL};
 use display_core::{Framebuffer, HEIGHT, WHITE, WIDTH};
 
-/// Prerendered gray levels in [`crate::ink`], the stream of all pictures.
-///
-/// It is written with an arithmetic coder: LZMA's range coder with probabilities that do not
-/// change, one byte each. A pixel is one bit for black, a second one for white and four of
-/// gray. The pixels to its left and above choose the probabilities.
+/// Prerendered gray levels in the stream of [`purifier_ink`].
 #[derive(Clone, Copy, Debug)]
 pub struct Pixels {
     /// Width.
@@ -22,97 +17,10 @@ pub struct Pixels {
     pub at: u16,
 }
 
-/// Reads bits out of the stream.
-struct Coder {
-    rest: core::slice::Iter<'static, u8>,
-    range: u32,
-    code: u32,
-}
-
-impl Coder {
-    fn new(at: u16) -> Self {
-        let mut new = Self {
-            rest: INK.get(usize::from(at)..).unwrap_or(&[]).iter(),
-            range: u32::MAX,
-            code: 0,
-        };
-        for _ in 0..4 {
-            new.code = new.code << 8 | new.byte();
-        }
-        new
-    }
-
-    fn byte(&mut self) -> u32 {
-        self.rest.next().copied().unwrap_or(0).into()
-    }
-
-    /// The next bit. Its probability is the `index`th.
-    fn bit(&mut self, index: usize) -> bool {
-        let share = MODEL.get(index).copied().unwrap_or(128);
-        let bound = (self.range >> 8).wrapping_mul(share.into());
-        let one = self.code >= bound;
-        if one {
-            self.code = self.code.wrapping_sub(bound);
-            self.range = self.range.wrapping_sub(bound);
-        } else {
-            self.range = bound;
-        }
-        while self.range < 1 << 24 {
-            self.range <<= 8;
-            self.code = self.code << 8 | self.byte();
-        }
-        one
-    }
-}
-
-/// Four kinds of gray around a pixel: black, dark, light, white.
-const fn kind(v: u8) -> usize {
-    match v {
-        0 => 0,
-        1..8 => 1,
-        8..15 => 2,
-        _ => 3,
-    }
-}
-
 impl Pixels {
     /// Call `f` with the column, row and gray of every pixel that is not black.
     fn each(self, mut f: impl FnMut(i32, i32, u8)) {
-        let mut coder = Coder::new(self.at);
-        // The row above.
-        let mut above = [0; WIDTH as usize + 1];
-        for y in 0..i32::from(self.h) {
-            let (mut left, mut corner) = (0, 0);
-            for x in 0..self.w {
-                let column = usize::from(x);
-                let up = above.get(column).copied().unwrap_or(0);
-                let next = if x + 1 < self.w {
-                    above.get(column + 1).copied().unwrap_or(0)
-                } else {
-                    0
-                };
-                let around = kind(left) << 6 | kind(up) << 4 | kind(corner) << 2 | kind(next);
-                let v = if !coder.bit(around) {
-                    0
-                } else if coder.bit(256 + around) {
-                    WHITE
-                } else {
-                    let slope = usize::from((left + up).saturating_sub(corner).min(15));
-                    let mut node = 1;
-                    for _ in 0..4 {
-                        node = node * 2 + usize::from(coder.bit(512 + slope * 16 + node));
-                    }
-                    node as u8 & 15
-                };
-                if v != 0 {
-                    f(x.into(), y, v);
-                }
-                if let Some(place) = above.get_mut(column) {
-                    *place = v;
-                }
-                (left, corner) = (v, up);
-            }
-        }
+        purifier_ink::each(self.at, self.w, self.h, &mut f);
     }
 }
 

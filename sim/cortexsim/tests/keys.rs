@@ -127,7 +127,7 @@ fn the_fan_is_not_affected_by_the_button() {
     assert_eq!(s.clock(), before, "button: fan changed");
 }
 
-/// TIM2 is modelled after RM0402: CCR1 = 0 matches when the counter wraps,
+/// TIM5, which counts the time, is modelled after RM0402: CCR2 = 0 matches when the counter wraps,
 /// so the timers go on after a compare value of 0: the firmware reprograms
 /// the compare value and the press arrives.
 #[test]
@@ -140,10 +140,10 @@ fn thread_mode_timers_survive_a_compare_value_of_zero() {
     s.host_wait_line("get_down", 1000, Some(now)).unwrap();
     s.run_ms(30);
     s.b.pms.borrow_mut().enabled = false;
-    s.write32(0x4000_0038, 0);
+    s.write32(0x4000_0C38, 0);
     s.button(true);
     s.run_ms(150);
-    let compare = s.read32(0x4000_0038);
+    let compare = s.read32(0x4000_0C38);
     assert_ne!(compare, 0, "timer: a compare value of 0 did not match");
     s.b.pms.borrow_mut().enabled = true;
     s.host_silent(false);

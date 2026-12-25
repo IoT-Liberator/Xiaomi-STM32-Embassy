@@ -165,6 +165,8 @@ impl Unit {
             }
             self.left_at = b.mcu.cpu.regs.r[15];
             b.mcu.cpu.regs.r[15] = address & !1;
+            // Not in the middle of an IT block.
+            (b.mcu.cpu.it_mask, b.mcu.cpu.it_n, b.mcu.cpu.it_idx) = (0, 0, 0);
             b.mcu.cpu.sleeping = false;
             b.mcu.sys.cpu_sleeping.set(false);
         });
