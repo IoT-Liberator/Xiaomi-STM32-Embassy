@@ -34,9 +34,8 @@ workspace = true
 # One image per board: these name the board and nothing else.
 [features]
 meb1 = ["board", "purifier-ports/meb1"]
-mb5 = ["board", "purifier-ports/mb5"]
-vb4 = ["board", "purifier-ports/vb4"]
-za1 = ["board", "purifier-ports/za1"]
+# 4, 4 Pro and Smartmi in one.
+gd32 = ["board", "purifier-ports/gd32"]
 # What a board needs beside the logic that the host tests.
 board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-ports", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:panel-service", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors", "dep:slot-image"]
 

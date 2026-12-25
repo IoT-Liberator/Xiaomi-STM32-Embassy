@@ -1,8 +1,9 @@
 //! HAL transports. Keep drivers private to avoid a later reconfiguration
 //! using the F103 bootstrap frequencies on GD32 internal-PLL targets.
-use super::clocks::CLOCKS;
+use super::clocks::clocks;
+#[cfg(not(feature = "meb1"))]
+use super::{Kind, identify::kind};
 use display_core::Interface;
-#[cfg(not(feature = "za1"))]
 use embassy_stm32::mode::Blocking;
 use embassy_stm32::{
     self as hal,
@@ -18,24 +19,28 @@ pub(super) type Serial = usart::BufferedUart<'static>;
 /// Let the interrupt of the host line look at its buffer.
 pub(super) fn send() {
     use embassy_stm32::interrupt;
-    #[cfg(feature = "vb4")]
-    let line = interrupt::UART4;
-    #[cfg(any(feature = "meb1", feature = "mb5"))]
+    #[cfg(feature = "meb1")]
     let line = interrupt::USART1;
-    #[cfg(feature = "za1")]
-    let line = interrupt::USART2;
+    #[cfg(not(feature = "meb1"))]
+    let line = match kind() {
+        Kind::Mb5 => interrupt::USART1,
+        Kind::Vb4 => interrupt::UART4,
+        Kind::Za1 => interrupt::USART2,
+    };
     cortex_m::peripheral::NVIC::pend(line);
 }
 
 /// The last line to the host has left its buffer.
 pub(super) fn sent() -> bool {
     use embassy_stm32::pac;
-    #[cfg(feature = "vb4")]
-    let regs = pac::UART4;
-    #[cfg(any(feature = "meb1", feature = "mb5"))]
+    #[cfg(feature = "meb1")]
     let regs = pac::USART1;
-    #[cfg(feature = "za1")]
-    let regs = pac::USART2;
+    #[cfg(not(feature = "meb1"))]
+    let regs = match kind() {
+        Kind::Mb5 => pac::USART1,
+        Kind::Vb4 => pac::UART4,
+        Kind::Za1 => pac::USART2,
+    };
     let cr1 = regs.cr1().read();
     !cr1.txeie() && !cr1.tcie()
 }
@@ -74,12 +79,11 @@ pub(super) fn i2c_config(hz: u32) -> i2c::Config {
 pub(super) fn mask_blocking_i2c_irqs() {
     use cortex_m::peripheral::NVIC;
     use hal::interrupt;
-    #[cfg(not(feature = "vb4"))]
     {
         NVIC::mask(interrupt::I2C1_EV);
         NVIC::mask(interrupt::I2C1_ER);
     }
-    #[cfg(any(feature = "vb4", feature = "za1"))]
+    #[cfg(not(feature = "meb1"))]
     {
         NVIC::mask(interrupt::I2C2_EV);
         NVIC::mask(interrupt::I2C2_ER);
@@ -96,9 +100,9 @@ pub(super) fn spi_config() -> spi::Config {
     c.gpio_speed = Speed::Low;
     // Ask HAL for a divider, not an absolute rate in its old clock domain.
     let kernel = hal::rcc::frequency::<hal::peripherals::SPI2>();
-    c.frequency = Hertz(kernel.0 / CLOCKS.spi_div);
-    #[cfg(feature = "za1")]
-    {
+    c.frequency = Hertz(kernel.0 / clocks().spi_div);
+    #[cfg(not(feature = "meb1"))]
+    if kind() == Kind::Za1 {
         c.mode = spi::MODE_3;
     }
     c
@@ -107,16 +111,16 @@ pub(super) fn spi_config() -> spi::Config {
 /// Recalibrate V1 I2C and USART at the actual GD32 rates before the first
 /// transfer. F103 HAL timing only covers 2..=50 MHz and would compute
 /// TRISE=61 at 60 MHz. No runtime frequency changes are supported.
-#[cfg(any(feature = "vb4", feature = "za1"))]
+#[cfg(not(feature = "meb1"))]
 pub(super) fn retime() {
     use hal::pac;
     fn uart(regs: pac::usart::Usart, apb2: bool, baud: u32) {
         regs.cr1().modify(|w| w.set_ue(false));
-        regs.brr().write(|w| w.set_brr(CLOCKS.brr(apb2, baud)));
+        regs.brr().write(|w| w.set_brr(clocks().brr(apb2, baud)));
         regs.cr1().modify(|w| w.set_ue(true));
     }
     fn i2c(regs: pac::i2c::I2c) {
-        let (freq, ccr, trise) = CLOCKS.standard_i2c();
+        let (freq, ccr, trise) = clocks().standard_i2c();
         regs.cr1().modify(|w| w.set_pe(false));
         regs.cr2().modify(|w| w.set_freq(freq));
         regs.ccr().modify(|w| w.set_ccr(ccr));
@@ -124,13 +128,11 @@ pub(super) fn retime() {
         regs.cr1().modify(|w| w.set_pe(true));
     }
     i2c(pac::I2C2);
-    #[cfg(feature = "vb4")]
-    {
+    if kind() == Kind::Vb4 {
         uart(pac::UART4, false, 115_200);
         uart(pac::USART2, false, 9600);
     }
-    #[cfg(feature = "za1")]
-    {
+    if kind() == Kind::Za1 {
         i2c(pac::I2C1);
         uart(pac::USART1, true, 9600);
         uart(pac::USART2, false, 115_200);
@@ -138,20 +140,22 @@ pub(super) fn retime() {
     }
 }
 
-#[cfg(feature = "za1")]
-type SpiMode = hal::mode::Async;
-#[cfg(not(feature = "za1"))]
-type SpiMode = Blocking;
+/// The Smartmi's port runs on DMA1 channel 5, the others are polled.
+pub(super) enum Port {
+    #[cfg(not(feature = "meb1"))]
+    Dma(spi::Spi<'static, hal::mode::Async, spi::mode::Master>),
+    Polled(spi::Spi<'static, Blocking, spi::mode::Master>),
+}
 
 /// SPI2 with explicit D/C and active-low chip select. Smartmi uses
 /// DMA1 channel 5, the others poll.
 pub struct Oled {
-    pub(super) spi: spi::Spi<'static, SpiMode, spi::mode::Master>,
+    pub(super) spi: Port,
     pub(super) cs: Output<'static>,
     pub(super) dc: Output<'static>,
 }
 /// Bytes that go out in 18 ms.
-#[cfg(feature = "za1")]
+#[cfg(not(feature = "meb1"))]
 const PART: usize = 2048;
 
 struct Selected<'a>(&'a mut Output<'static>);
@@ -167,30 +171,29 @@ impl Oled {
         self.cs.set_low();
         // Release CS even if the caller cancels an outstanding DMA transfer.
         let _selected = Selected(&mut self.cs);
-        #[cfg(feature = "za1")]
-        {
-            // A whole picture takes 90 ms, most of the motor's deadline.
-            for part in bytes.chunks(PART) {
-                self.spi.write(part).await?;
-                super::deadline::alive();
+        match &mut self.spi {
+            #[cfg(not(feature = "meb1"))]
+            Port::Dma(spi) => {
+                // A whole picture takes 90 ms, most of the motor's deadline.
+                for part in bytes.chunks(PART) {
+                    spi.write(part).await?;
+                    super::deadline::alive();
+                }
+                Ok(())
             }
-            Ok(())
-        }
-        #[cfg(not(feature = "za1"))]
-        {
-            // The HAL sets the port up and waits for its flags without a limit.
-            self.spi.blocking_write::<u8>(&[])?;
-            bytes.iter().try_for_each(|&byte| shift(byte))
+            Port::Polled(spi) => {
+                // The HAL sets the port up and waits for its flags without a limit.
+                spi.blocking_write::<u8>(&[])?;
+                bytes.iter().try_for_each(|&byte| shift(byte))
+            }
         }
     }
 }
 
 /// Reads of the status register while one byte is shifted, many times over.
-#[cfg(not(feature = "za1"))]
 const SHIFT_POLLS: u32 = 20_000;
 
 /// One byte out. The byte that comes in tells that it is gone.
-#[cfg(not(feature = "za1"))]
 fn shift(byte: u8) -> Result<(), spi::Error> {
     let regs = hal::pac::SPI2;
     let wait = |done: fn(hal::pac::spi::regs::Sr) -> bool| {
@@ -247,29 +250,18 @@ pub(super) fn finish_pins() {
 pub(super) fn finish_pins() {
     use hal::pac::{AFIO, GPIOA, GPIOC, gpio::vals::Mode};
     // PA2 on 4 is reserved for its diagnostic UART.
-    #[cfg(not(feature = "mb5"))]
-    GPIOA.cr(0).modify(|w| w.set_mode(2, Mode::OUTPUT2MHZ));
-    #[cfg(not(feature = "vb4"))]
-    GPIOA.cr(1).modify(|w| {
-        w.set_mode(
-            1,
-            if cfg!(feature = "za1") {
-                Mode::OUTPUT50MHZ
-            } else {
-                Mode::OUTPUT2MHZ
-            },
-        )
-    });
-    GPIOC.cr(1).modify(|w| {
-        w.set_mode(
-            2,
-            if cfg!(feature = "za1") {
-                Mode::OUTPUT50MHZ
-            } else {
-                Mode::OUTPUT2MHZ
-            },
-        )
-    });
+    if kind() != Kind::Mb5 {
+        GPIOA.cr(0).modify(|w| w.set_mode(2, Mode::OUTPUT2MHZ));
+    }
+    let fast = if kind() == Kind::Za1 {
+        Mode::OUTPUT50MHZ
+    } else {
+        Mode::OUTPUT2MHZ
+    };
+    if kind() != Kind::Vb4 {
+        GPIOA.cr(1).modify(|w| w.set_mode(1, fast));
+    }
+    GPIOC.cr(1).modify(|w| w.set_mode(2, fast));
     // Subsequent F1 remaps can write reserved SWJ_CFG bits. Return to
     // SWD-only, freeing PB4 for the application.
     AFIO.mapr()

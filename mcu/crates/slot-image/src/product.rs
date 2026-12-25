@@ -3,6 +3,13 @@
 //! outside this module.
 use crate::{Error, crc, word};
 
+/// Where a file of the program shared by 4, 4 Pro and Smartmi names its board: the
+/// last bytes that all three envelopes have in common.
+pub const TAG: u32 = 0x0803_BC80;
+/// Vector table of that program. It is the one of 4 and 4 Pro. The file of the
+/// Smartmi repeats it at its own start.
+pub const SHARED_BASE: u32 = 0x0800_8000;
+
 /// A model also selects its startup map and transfer format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -24,6 +31,16 @@ impl Target {
             Self::Mb5 => "mb5",
             Self::Vb4 => "vb4",
             Self::Za1 => "za1",
+        }
+    }
+
+    /// The name of the board in its file, for the boards that share a program.
+    pub const fn tag(self) -> Option<[u8; 16]> {
+        match self {
+            Self::Meb1 => None,
+            Self::Mb5 => Some(*b"mb5 stock-loader"),
+            Self::Vb4 => Some(*b"vb4 stock-loader"),
+            Self::Za1 => Some(*b"za1 stock-loader"),
         }
     }
 

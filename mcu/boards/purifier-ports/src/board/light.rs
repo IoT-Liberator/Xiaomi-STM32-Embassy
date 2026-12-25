@@ -66,14 +66,14 @@ impl Light {
     /// Dark.
     pub(super) fn new() -> Self {
         // PA10 and PA11, at 1 kHz.
-        #[cfg(feature = "vb4")]
-        {
+        #[cfg(not(feature = "meb1"))]
+        if super::identify::kind() == super::Kind::Vb4 {
             RCC.apb2enr().modify(|w| w.set_tim1en(true));
             set_up!(TIM1, 71, [2, 3], set_moe);
         }
         // PA6 and PB0.
-        #[cfg(feature = "mb5")]
-        {
+        #[cfg(not(feature = "meb1"))]
+        if super::identify::kind() == super::Kind::Mb5 {
             RCC.apb1enr().modify(|w| w.set_tim3en(true));
             set_up!(TIM3, 71, [0, 2]);
         }
@@ -90,8 +90,8 @@ impl Light {
             set_up!(TIM2, 359, [0, 2]);
         }
         // PA6, PA7 and PB0, the keys on PB1.
-        #[cfg(feature = "za1")]
-        {
+        #[cfg(not(feature = "meb1"))]
+        if super::identify::kind() == super::Kind::Za1 {
             RCC.apb1enr().modify(|w| w.set_tim3en(true));
             set_up!(TIM3, 119, [0, 1, 2, 3]);
         }
@@ -105,14 +105,14 @@ impl Light {
         }
         self.shown = lamps;
         let [a, b, c, d, e] = lamps;
-        #[cfg(feature = "vb4")]
-        {
+        #[cfg(not(feature = "meb1"))]
+        if super::identify::kind() == super::Kind::Vb4 {
             lamp!(TIM1, 2, a);
             lamp!(TIM1, 3, b);
             let _ = (c, d, e);
         }
-        #[cfg(feature = "mb5")]
-        {
+        #[cfg(not(feature = "meb1"))]
+        if super::identify::kind() == super::Kind::Mb5 {
             lamp!(TIM3, 0, a);
             lamp!(TIM3, 2, b);
             let _ = (c, d, e);
@@ -125,8 +125,8 @@ impl Light {
             lamp!(TIM2, 0, d);
             lamp!(TIM2, 2, e);
         }
-        #[cfg(feature = "za1")]
-        {
+        #[cfg(not(feature = "meb1"))]
+        if super::identify::kind() == super::Kind::Za1 {
             lamp!(TIM3, 0, a);
             lamp!(TIM3, 1, b);
             lamp!(TIM3, 2, c);

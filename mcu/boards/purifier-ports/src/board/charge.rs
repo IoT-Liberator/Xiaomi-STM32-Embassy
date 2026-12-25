@@ -16,6 +16,11 @@ const fn level(pin: u32, high: bool) -> Bsrr {
 }
 
 pub(super) fn set(ionizer: bool, uv: bool) {
+    // The Smartmi has neither, and nothing known on the pin.
+    #[cfg(not(feature = "meb1"))]
+    if super::identify::kind() == super::Kind::Za1 {
+        return;
+    }
     GPIOC.bsrr().write_value(level(IONIZER, ionizer));
     #[cfg(feature = "meb1")]
     embassy_stm32::pac::GPIOB.bsrr().write_value(level(UV, uv));

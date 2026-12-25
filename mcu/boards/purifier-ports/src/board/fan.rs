@@ -1,29 +1,46 @@
 //! The fan command line. What charges the air goes off with every emergency stop.
-use embassy_stm32::{pac, peripherals, timer::simple_pwm::SimplePwm};
+use embassy_stm32::{pac, timer::simple_pwm::SimplePwm};
 use purifier_core::fan::{Divider, FanDrive, FanHw, RpmTimer};
 
-#[cfg(feature = "mb5")]
-use {pac::TIM2 as TIMER, peripherals::TIM2 as Timer, purifier_profiles::motor::MB5 as MOTOR};
-#[cfg(feature = "za1")]
-use {pac::TIM2 as TIMER, peripherals::TIM2 as Timer, purifier_profiles::motor::ZA1 as MOTOR};
-#[cfg(feature = "meb1")]
-use {pac::TIM3 as TIMER, peripherals::TIM3 as Timer, purifier_profiles::motor::MEB1 as MOTOR};
-#[cfg(feature = "vb4")]
-use {pac::TIM4 as TIMER, peripherals::TIM4 as Timer, purifier_profiles::motor::VB4 as MOTOR};
+use embassy_stm32::{pac::timer::TimGp16, peripherals};
+use purifier_profiles::motor::MotorProfile;
 
-// PAC channel indices start at zero.
-const CHANNEL: usize = if cfg!(feature = "vb4") { 2 } else { 1 };
+#[cfg(feature = "meb1")]
+fn motor() -> (TimGp16, usize, MotorProfile) {
+    (pac::TIM3, 1, purifier_profiles::motor::MEB1)
+}
+/// Timer, channel from zero and profile of the board.
+#[cfg(not(feature = "meb1"))]
+fn motor() -> (TimGp16, usize, MotorProfile) {
+    use purifier_profiles::motor::{MB5, VB4, ZA1};
+    match super::identify::kind() {
+        super::Kind::Mb5 => (pac::TIM2, 1, MB5),
+        super::Kind::Vb4 => (pac::TIM4, 2, VB4),
+        super::Kind::Za1 => (pac::TIM2, 1, ZA1),
+    }
+}
+
+/// The set-up timer, kept for the run.
+pub(super) enum Pwm {
+    #[cfg(feature = "meb1")]
+    Three(#[allow(dead_code)] SimplePwm<'static, peripherals::TIM3>),
+    #[cfg(not(feature = "meb1"))]
+    Two(#[allow(dead_code)] SimplePwm<'static, peripherals::TIM2>),
+    #[cfg(not(feature = "meb1"))]
+    Four(#[allow(dead_code)] SimplePwm<'static, peripherals::TIM4>),
+}
 
 pub(super) struct Fan {
-    _pwm: SimplePwm<'static, Timer>,
+    _pwm: Pwm,
 }
 pub(super) type Motor = FanDrive<Fan, RpmTimer>;
 
-pub(super) fn new(pwm: SimplePwm<'static, Timer>) -> Motor {
-    TIMER
+pub(super) fn new(pwm: Pwm) -> Motor {
+    let (timer, channel, motor) = motor();
+    timer
         .ccer()
-        .modify(|w| w.set_ccp(CHANNEL, MOTOR.active_low));
-    FanDrive::new(Fan { _pwm: pwm }, MOTOR.codec)
+        .modify(|w| w.set_ccp(channel, motor.active_low));
+    FanDrive::new(Fan { _pwm: pwm }, motor.codec)
 }
 
 impl FanHw for Fan {
@@ -32,14 +49,15 @@ impl FanHw for Fan {
     }
 
     fn clock_start(&mut self, d: Divider) {
+        let (timer, channel, _) = motor();
         // Every selected codec is 16-bit. Write while the channel and
         // counter are disabled, then latch the complete pair together.
-        TIMER.psc().write_value(d.psc);
-        TIMER.arr().write(|w| w.set_arr(d.arr as u16));
-        TIMER.ccr(CHANNEL).write(|w| w.set_ccr(d.ccr as u16));
-        TIMER.egr().write(|w| w.set_ug(true));
-        TIMER.ccer().modify(|w| w.set_cce(CHANNEL, true));
-        TIMER.cr1().modify(|w| w.set_cen(true));
+        timer.psc().write_value(d.psc);
+        timer.arr().write(|w| w.set_arr(d.arr as u16));
+        timer.ccr(channel).write(|w| w.set_ccr(d.ccr as u16));
+        timer.egr().write(|w| w.set_ug(true));
+        timer.ccer().modify(|w| w.set_cce(channel, true));
+        timer.cr1().modify(|w| w.set_cen(true));
     }
 }
 
@@ -47,11 +65,11 @@ impl FanHw for Fan {
 /// A panic path must halt after this call. It does not update task state.
 pub fn emergency_stop() {
     stop_clock();
-    #[cfg(not(feature = "za1"))]
     super::charge::off();
 }
 
 fn stop_clock() {
-    TIMER.ccer().modify(|w| w.set_cce(CHANNEL, false));
-    TIMER.cr1().modify(|w| w.set_cen(false));
+    let (timer, channel, _) = motor();
+    timer.ccer().modify(|w| w.set_cce(channel, false));
+    timer.cr1().modify(|w| w.set_cen(false));
 }

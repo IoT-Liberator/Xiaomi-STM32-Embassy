@@ -2,46 +2,78 @@
 //! TIM4 on the others. Its interrupt ends the run: the fan stops and the controller
 //! resets, also if the main loop is only late. There is no verified hardware trigger
 //! route and no protection against PRIMASK: that is left to the watchdog.
-use super::clocks::CLOCKS;
+use super::clocks::clocks;
 use cortex_m::peripheral::NVIC;
 use embassy_stm32::{Peri, interrupt, pac, timer::low_level::Timer};
 use purifier_core::deadline::{Deadline, DeadlineHw, Status};
 
-#[cfg(feature = "vb4")]
-use embassy_stm32::{interrupt::TIM3 as LINE, pac::TIM3 as TIMER, peripherals::TIM3 as Tim};
-#[cfg(not(feature = "vb4"))]
-use embassy_stm32::{interrupt::TIM4 as LINE, pac::TIM4 as TIMER, peripherals::TIM4 as Tim};
+use embassy_stm32::peripherals::{TIM3, TIM4};
 
-pub(super) struct DeadlineTimer {
-    _timer: Timer<'static, Tim>,
+/// TIM3 or TIM4, whichever the fan leaves free.
+pub(super) enum Free {
+    #[cfg_attr(feature = "meb1", allow(dead_code))]
+    Three(Peri<'static, TIM3>),
+    Four(Peri<'static, TIM4>),
 }
 
-pub(super) fn new(tim: Peri<'static, Tim>) -> Deadline<DeadlineTimer> {
+fn third() -> bool {
+    #[cfg(feature = "meb1")]
+    {
+        false
+    }
+    #[cfg(not(feature = "meb1"))]
+    {
+        super::identify::kind() == super::Kind::Vb4
+    }
+}
+
+fn timer() -> pac::timer::TimGp16 {
+    if third() { pac::TIM3 } else { pac::TIM4 }
+}
+
+enum Owned {
+    Three { _timer: Timer<'static, TIM3> },
+    Four { _timer: Timer<'static, TIM4> },
+}
+
+pub(super) struct DeadlineTimer {
+    _timer: Owned,
+}
+
+pub(super) fn new(tim: Free) -> Deadline<DeadlineTimer> {
     let hw = DeadlineTimer {
-        _timer: Timer::new(tim),
+        _timer: match tim {
+            Free::Three(t) => Owned::Three { _timer: Timer::new(t) },
+            Free::Four(t) => Owned::Four { _timer: Timer::new(t) },
+        },
     };
-    TIMER.cr1().write(|w| {
+    let line = if third() {
+        interrupt::TIM3
+    } else {
+        interrupt::TIM4
+    };
+    timer().cr1().write(|w| {
         w.set_opm(true);
         w.set_urs(pac::timer::vals::Urs::COUNTER_ONLY);
     });
-    let (psc, arr) = CLOCKS.deadline();
-    TIMER.psc().write_value(psc);
-    TIMER.arr().write(|w| w.set_arr(arr));
-    TIMER.egr().write(|w| w.set_ug(true));
-    TIMER.sr().write_value(pac::timer::regs::SrGp16(0));
-    TIMER.dier().write(|w| w.set_uie(true));
-    NVIC::unpend(LINE);
+    let (psc, arr) = clocks().deadline();
+    timer().psc().write_value(psc);
+    timer().arr().write(|w| w.set_arr(arr));
+    timer().egr().write(|w| w.set_ug(true));
+    timer().sr().write_value(pac::timer::regs::SrGp16(0));
+    timer().dier().write(|w| w.set_uie(true));
+    NVIC::unpend(line);
     // SAFETY: the timer is owned by this binding. Its handler below reads the timer
     // or does not return.
-    unsafe { NVIC::unmask(LINE) };
+    unsafe { NVIC::unmask(line) };
     Deadline::new(hw)
 }
 
 impl DeadlineHw for DeadlineTimer {
     fn status(&mut self) -> Status {
         Status {
-            counting: TIMER.cr1().read().cen(),
-            update: TIMER.sr().read().uif(),
+            counting: timer().cr1().read().cen(),
+            update: timer().sr().read().uif(),
             compare: false,
         }
     }
@@ -49,11 +81,11 @@ impl DeadlineHw for DeadlineTimer {
     fn clear_compare(&mut self) {} // No compare interrupt on this port.
 
     fn restart_count(&mut self) {
-        TIMER.cnt().write(|w| w.set_cnt(0));
+        timer().cnt().write(|w| w.set_cnt(0));
     }
 
     fn enable(&mut self) {
-        TIMER.cr1().modify(|w| w.set_cen(true));
+        timer().cr1().modify(|w| w.set_cen(true));
     }
 }
 
@@ -61,11 +93,11 @@ impl DeadlineHw for DeadlineTimer {
 /// two drives may take longer than the deadline, each of them must not.
 pub(super) fn alive() {
     cortex_m::interrupt::free(|_| {
-        if TIMER.sr().read().uif() {
+        if timer().sr().read().uif() {
             trip();
         }
-        if TIMER.cr1().read().cen() {
-            TIMER.cnt().write(|w| w.set_cnt(0));
+        if timer().cr1().read().cen() {
+            timer().cnt().write(|w| w.set_cnt(0));
         }
     });
 }
@@ -76,19 +108,22 @@ pub(super) fn trip() -> ! {
 }
 
 fn expired() {
-    if TIMER.sr().read().uif() {
+    if timer().sr().read().uif() {
         trip();
     }
 }
 
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 #[interrupt]
 fn TIM3() {
-    expired();
+    if third() {
+        expired();
+    }
 }
 
-#[cfg(not(feature = "vb4"))]
 #[interrupt]
 fn TIM4() {
-    expired();
+    if !third() {
+        expired();
+    }
 }

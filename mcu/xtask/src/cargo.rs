@@ -64,7 +64,7 @@ pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
 /// Build the firmware of a board: always the release image, there is no other.
 /// Returns the ELF.
 pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
-    let dir = format!("target/{}", board.id());
+    let dir = format!("target/{}", board.program());
     let package = match board.product() {
         None => crate::board::MB3.app,
         Some(_) => "app-purifier",
@@ -80,7 +80,7 @@ pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
         &dir,
     ];
     if board.product().is_some() {
-        args.extend(["--no-default-features", "--features", board.id()]);
+        args.extend(["--no-default-features", "--features", board.program()]);
     }
     run(&args, opts)?;
     Ok(root()?

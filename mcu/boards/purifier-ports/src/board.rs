@@ -1,11 +1,12 @@
 mod bus;
 mod buzzer;
-#[cfg(not(feature = "za1"))]
 mod charge;
 mod clocks;
 mod deadline;
 mod fan;
 mod idle;
+#[cfg(not(feature = "meb1"))]
+pub mod identify;
 mod interrupts;
 mod io;
 mod light;
@@ -36,6 +37,8 @@ use purifier_core::{Drive, profile::Rpm};
 
 pub use bus::Bus;
 pub use fan::emergency_stop;
+#[cfg(not(feature = "meb1"))]
+pub use identify::{Kind, kind};
 use interrupts::{EVENTS, UartIrqs};
 pub use io::Oled;
 use io::{Serial, i2c_config, serial_config, spi_config};
@@ -53,27 +56,26 @@ pub struct Ports {
     rfid_rst: Output<'static>,
     miio: Serial,
     pm: Serial,
-    #[cfg(feature = "za1")]
-    gestures: Serial,
+    gestures: Option<Serial>,
     storage: Bus,
-    #[cfg(any(feature = "meb1", feature = "za1"))]
-    climate: Bus,
+    /// Apart from the storage bus on Elite and Smartmi.
+    climate: Option<Bus>,
     fan: fan::Motor,
     deadline: purifier_core::deadline::Deadline<deadline::DeadlineTimer>,
     /// Sensor supply, motor output and, on the 4 Pro, the buzzer's.
     sensor: Output<'static>,
-    #[cfg(not(feature = "za1"))]
-    rail: Output<'static>,
+    rail: Option<Output<'static>>,
     #[cfg(feature = "meb1")]
     release: Output<'static>,
-    #[cfg(feature = "vb4")]
-    buzzer: Output<'static>,
+    buzzer: Option<Output<'static>>,
     light: light::Light,
     _tach: Line,
     _reserved: idle::Reserved,
     contact: Line,
     lid: Option<Line>,
     key: Line,
+    /// The level of the first key while it is down.
+    key_high: bool,
     other_keys: [Option<Input<'static>>; 2],
 }
 
@@ -85,14 +87,7 @@ impl Ports {
 
     /// Climate sensor bus, shared with storage on 4 and 4 Pro.
     pub fn climate(&mut self) -> &mut Bus {
-        #[cfg(any(feature = "meb1", feature = "za1"))]
-        {
-            &mut self.climate
-        }
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
-        {
-            &mut self.storage
-        }
+        self.climate.as_mut().unwrap_or(&mut self.storage)
     }
 
     /// OLED reset is active low.
@@ -134,21 +129,13 @@ impl Ports {
 
     /// Send a question to the particle sensor. One is out at a time and fits the
     /// buffer, so this does not wait.
-    #[cfg(any(feature = "mb5", feature = "vb4"))]
     pub fn pm_write(&mut self, bytes: &[u8; 4]) {
         let _ = self.pm.write_all(bytes);
     }
 
     /// Take one gesture byte on Smartmi. Other products have no such port.
     pub fn gesture_read(&mut self) -> Option<u8> {
-        #[cfg(feature = "za1")]
-        {
-            io::byte(&mut self.gestures)
-        }
-        #[cfg(not(feature = "za1"))]
-        {
-            None
-        }
+        self.gestures.as_mut().and_then(io::byte)
     }
 
     /// Active-high open contacts (primary: bit 0, upper lid: bit 1).
@@ -164,7 +151,7 @@ impl Ports {
     /// active-low touch interrupt, read the contacts via the climate bus.
     pub fn buttons(&self) -> u8 {
         EVENTS.keys([
-            self.key.is_high() == cfg!(feature = "za1"),
+            self.key.is_high() == self.key_high,
             self.other_keys[0].as_ref().is_some_and(Input::is_low),
             self.other_keys[1].as_ref().is_some_and(Input::is_low),
         ])
@@ -172,9 +159,10 @@ impl Ports {
 
     /// Outputs of the 4 and 4 Pro beside the fan. The motor output goes low
     /// only behind the fan's own stop.
-    #[cfg(any(feature = "mb5", feature = "vb4"))]
     pub fn rail(&mut self, rail: bool) {
-        self.rail.set_level(Level::from(rail));
+        if let Some(line) = &mut self.rail {
+            line.set_level(Level::from(rail));
+        }
     }
 
     /// Lights beside the display, percent of each channel.
@@ -190,21 +178,21 @@ impl Ports {
     /// Supply and release of the motor. The clock comes later and goes first.
     #[cfg(feature = "meb1")]
     pub fn motor(&mut self, supply: bool, release: bool) {
-        self.rail.set_level(Level::from(supply));
+        self.rail(supply);
         self.release.set_level(Level::from(release));
     }
 
     /// Start a tone.
     pub fn tone(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
         // It stays high from the first tone on, silent or not.
-        #[cfg(feature = "vb4")]
-        self.buzzer.set_high();
+        if let Some(line) = &mut self.buzzer {
+            line.set_high();
+        }
         buzzer::play(notes);
     }
 
     /// Ionizer, or plasma and UV on Elite. An open contact, also one that was
     /// open since the last pass, keeps them off here too.
-    #[cfg(not(feature = "za1"))]
     pub fn charge(&mut self, ionizer: bool, uv: bool) {
         cortex_m::interrupt::free(|_| {
             let closed = !self.inhibited();
@@ -297,284 +285,11 @@ pub fn program(target: slot_image::product::Target) -> (u32, u32) {
     (len as u32, crc.finish())
 }
 
-/// Claim pins, set clocks and start with the fan command disabled.
-/// Call once, before scheduling any timer or using a bus.
-// Retain the initialization boundary in optimized builds.
-#[inline(never)]
-pub fn init() -> Ports {
-    let p = clocks::take();
-    use Level::{High, Low};
-    use idle::{af, latch};
-    // Initial levels. UV, plasma and ionizer start low.
-    #[cfg(feature = "meb1")]
-    let reserved = [
-        af(p.PA11, 8),
-        af(p.PA12, 8), // USART6
-        af(p.PA7, 9),  // TIM14 tone
-        af(p.PA9, 1),
-        af(p.PA15, 1),
-        af(p.PB10, 1),
-        af(p.PC7, 3),
-        af(p.PC8, 3),
-        latch(p.PA1, Low),
-        latch(p.PB1, High),
-        latch(p.PC10, High),
-        latch(p.PC13, High),
-        latch(p.PC14, High),
-        latch(p.PB3, Low),  // UV
-        latch(p.PC11, Low), // Plasma
-    ];
-    #[cfg(feature = "mb5")]
-    let reserved = [
-        af(p.PA2),
-        idle::rx(p.PA3), // USART2
-        af(p.PA6),
-        af(p.PA7),
-        af(p.PB0),
-        af(p.PC8), // TIM3, TIM8
-        latch(p.PA5, High),
-        latch(p.PA11, High),
-        latch(p.PC7, High),
-        latch(p.PC13, Low),
-    ];
-    #[cfg(feature = "vb4")]
-    let reserved = [
-        af(p.PC12),
-        idle::rx(p.PD2), // UART5
-        af(p.PA9),
-        af(p.PA10),
-        af(p.PA11),
-        af(p.PC9), // TIM1, TIM8
-        latch(p.PA15, High),
-        latch(p.PC8, High),
-        latch(p.PB4, High),
-        latch(p.PC13, Low),
-    ];
-    #[cfg(feature = "za1")]
-    let reserved = [
-        af(p.PA6),
-        af(p.PA7),
-        af(p.PB0),
-        af(p.PB1),
-        af(p.PC8), // TIM3, TIM8
-        latch(p.PC2, High),
-        latch(p.PC12, High),
-    ];
-    #[cfg(feature = "mb5")]
-    let (sensor, rail) = (p.PA15, p.PC3);
-    #[cfg(feature = "vb4")]
-    let (sensor, rail) = (p.PA1, p.PB5);
-    #[cfg(feature = "meb1")]
-    let sensor = p.PA0;
-    #[cfg(feature = "za1")]
-    let sensor = p.PA15;
-    let sensor = Output::new(sensor, Low, Speed::Low);
-    #[cfg(any(feature = "mb5", feature = "vb4"))]
-    let rail = Output::new(rail, High, Speed::Low);
-    #[cfg(feature = "meb1")]
-    let (rail, release) = (
-        Output::new(p.PD2, Low, Speed::Low),
-        Output::new(p.PC0, High, Speed::Low),
-    );
-    #[cfg(feature = "vb4")]
-    let buzzer = Output::new(p.PB14, Low, Speed::Low);
-    let pwm_pin = PwmPinConfig {
-        #[cfg(feature = "meb1")]
-        pull: Pull::None,
-        output_type: OutputType::PushPull,
-        speed: Speed::Low,
-    };
-    let mode = CountingMode::EdgeAlignedUp;
-    #[cfg(feature = "meb1")]
-    let pwm = SimplePwm::new(
-        p.TIM3,
-        None,
-        Some(PwmPin::new_with_config(p.PB5, pwm_pin)),
-        None,
-        None,
-        Hertz(225),
-        mode,
-    );
-    #[cfg(any(feature = "mb5", feature = "za1"))]
-    let pwm = SimplePwm::new::<hal::gpio::AfioRemap<0>>(
-        p.TIM2,
-        None,
-        Some(PwmPin::new_with_config(p.PA1, pwm_pin)),
-        None,
-        None,
-        Hertz(225),
-        mode,
-    );
-    #[cfg(feature = "vb4")]
-    let pwm = SimplePwm::new::<hal::gpio::AfioRemapBool<false>>(
-        p.TIM4,
-        None,
-        None,
-        Some(PwmPin::new_with_config(p.PB8, pwm_pin)),
-        None,
-        Hertz(225),
-        mode,
-    );
-    let fan = fan::new(pwm);
-
-    #[cfg(feature = "meb1")]
-    let tach = Line::new_blocking(p.PB4, p.EXTI4, Pull::None, Falling);
-    #[cfg(any(feature = "mb5", feature = "za1"))]
-    let tach = Line::new_blocking(p.PA0, p.EXTI0, Pull::None, Falling);
-    #[cfg(feature = "vb4")]
-    let tach = Line::new_blocking(p.PB9, p.EXTI9, Pull::None, Falling);
-
-    // Latch the opening edge only. The supervisor samples the current
-    // level independently so a closing edge never counts as a new opening.
-    #[cfg(feature = "meb1")]
-    let (contact, lid, key, other_keys) = (
-        Line::new_blocking(p.PA5, p.EXTI5, Pull::Up, Rising),
-        None,
-        Line::new_blocking(p.PA10, p.EXTI10, Pull::None, Falling),
-        [None, None],
-    );
-    #[cfg(feature = "mb5")]
-    let (contact, lid, key, other_keys) = (
-        Line::new_blocking(p.PB4, p.EXTI4, Pull::Up, Rising),
-        Some(Line::new_blocking(p.PD2, p.EXTI2, Pull::Up, Rising)),
-        Line::new_blocking(p.PB10, p.EXTI10, Pull::Up, Falling),
-        [
-            Some(Input::new(p.PB11, Pull::Up)),
-            Some(Input::new(p.PC12, Pull::Up)),
-        ],
-    );
-    #[cfg(feature = "vb4")]
-    let (contact, lid, key, other_keys) = (
-        Line::new_blocking(p.PC4, p.EXTI4, Pull::Up, Rising),
-        Some(Line::new_blocking(p.PA5, p.EXTI5, Pull::Up, Rising)),
-        Line::new_blocking(p.PB7, p.EXTI7, Pull::Up, Falling),
-        [
-            Some(Input::new(p.PB6, Pull::Up)),
-            Some(Input::new(p.PB0, Pull::Up)),
-        ],
-    );
-    #[cfg(feature = "za1")]
-    let (contact, lid, key, other_keys) = (
-        Line::new_blocking(p.PB4, p.EXTI4, Pull::None, Rising),
-        None,
-        Line::new_blocking(p.PC7, p.EXTI7, Pull::None, Rising),
-        [Some(Input::new(p.PC15, Pull::None)), None],
-    );
-
-    #[cfg(feature = "meb1")]
-    let storage = I2c::new_blocking(p.I2C1, p.PB8, p.PB9, i2c_config(400_000));
-    #[cfg(feature = "meb1")]
-    let climate = I2c::new_blocking(p.I2C3, p.PA8, p.PC9, i2c_config(100_000));
-    #[cfg(any(feature = "mb5", feature = "za1"))]
-    let storage = I2c::new_blocking(p.I2C1, p.PB6, p.PB7, i2c_config(100_000));
-    #[cfg(feature = "vb4")]
-    let storage = I2c::new_blocking(p.I2C2, p.PB10, p.PB11, i2c_config(100_000));
-    #[cfg(feature = "za1")]
-    let climate = I2c::new_blocking(p.I2C2, p.PB10, p.PB11, i2c_config(100_000));
-    io::mask_blocking_i2c_irqs();
-
-    #[cfg(feature = "meb1")]
-    let (dc, rst, rfid) = (p.PC6, p.PB14, p.PC12);
-    #[cfg(any(feature = "mb5", feature = "za1"))]
-    let (dc, rst, rfid) = (p.PB14, p.PC6, p.PB8);
-    #[cfg(feature = "vb4")]
-    let (dc, rst, rfid) = (p.PC6, p.PC7, p.PB2);
-    let oled_rst = Output::new(rst, Level::Low, Speed::Low);
-    let rfid_rst = Output::new(rfid, Level::Low, Speed::Low);
-    let oled = Oled {
-        cs: Output::new(p.PB12, Level::High, Speed::Low),
-        dc: Output::new(dc, Level::Low, Speed::Low),
-        #[cfg(feature = "za1")]
-        spi: Spi::new_txonly(
-            p.SPI2,
-            p.PB13,
-            p.PB15,
-            p.DMA1_CH5,
-            interrupts::DisplayIrq,
-            spi_config(),
-        ),
-        #[cfg(not(feature = "za1"))]
-        spi: Spi::new_blocking_txonly(p.SPI2, p.PB13, p.PB15, spi_config()),
-    };
-
-    let (mi_tx, mi_rx) = cortex_m::singleton!(: ([u8;512],[u8;512]) = ([0;512],[0;512])).unwrap();
-    let (pm_tx, pm_rx) = cortex_m::singleton!(: ([u8;8],[u8;128]) = ([0;8],[0;128])).unwrap();
-    #[cfg(feature = "meb1")]
-    let (mi, rx, tx) = (p.USART1, p.PB7, p.PB6);
-    #[cfg(feature = "mb5")]
-    let (mi, rx, tx) = (p.USART1, p.PA10, p.PA9);
-    #[cfg(feature = "vb4")]
-    let (mi, rx, tx) = (p.UART4, p.PC11, p.PC10);
-    #[cfg(feature = "za1")]
-    let (mi, rx, tx) = (p.USART2, p.PA3, p.PA2);
-    let miio = Serial::new(mi, rx, tx, mi_tx, mi_rx, UartIrqs, serial_config(115_200)).unwrap();
-    #[cfg(any(feature = "meb1", feature = "vb4"))]
-    let (pm, rx, tx) = (p.USART2, p.PA3, p.PA2);
-    #[cfg(any(feature = "mb5", feature = "za1"))]
-    let (pm, rx, tx) = (p.UART4, p.PC11, p.PC10);
-    let pm = Serial::new(pm, rx, tx, pm_tx, pm_rx, UartIrqs, serial_config(9600)).unwrap();
-    #[cfg(feature = "za1")]
-    let gestures = {
-        let (gtx, grx) = cortex_m::singleton!(: ([u8;8],[u8;64]) = ([0;8],[0;64])).unwrap();
-        Serial::new(
-            p.USART1,
-            p.PA10,
-            p.PA9,
-            gtx,
-            grx,
-            UartIrqs,
-            serial_config(9600),
-        )
-        .unwrap()
-    };
-
-    #[cfg(any(feature = "vb4", feature = "za1"))]
-    io::retime();
-    io::finish_pins();
-    // Their clocks are final now.
-    use hal::pac;
-    #[cfg(feature = "meb1")]
-    let (storage, climate) = (
-        bus::new(storage, pac::I2C1, (pac::GPIOB, 8), (pac::GPIOB, 9)),
-        bus::new(climate, pac::I2C3, (pac::GPIOA, 8), (pac::GPIOC, 9)),
-    );
-    #[cfg(any(feature = "mb5", feature = "za1"))]
-    let storage = bus::new(storage, pac::I2C1, (pac::GPIOB, 6), (pac::GPIOB, 7));
-    #[cfg(feature = "vb4")]
-    let storage = bus::new(storage, pac::I2C2, (pac::GPIOB, 10), (pac::GPIOB, 11));
-    #[cfg(feature = "za1")]
-    let climate = bus::new(climate, pac::I2C2, (pac::GPIOB, 10), (pac::GPIOB, 11));
-    buzzer::init();
-
-    Ports {
-        oled,
-        oled_rst,
-        rfid_rst,
-        miio,
-        pm,
-        #[cfg(feature = "za1")]
-        gestures,
-        storage,
-        #[cfg(any(feature = "meb1", feature = "za1"))]
-        climate,
-        fan,
-        #[cfg(feature = "vb4")]
-        deadline: deadline::new(p.TIM3),
-        #[cfg(not(feature = "vb4"))]
-        deadline: deadline::new(p.TIM4),
-        sensor,
-        #[cfg(not(feature = "za1"))]
-        rail,
-        #[cfg(feature = "meb1")]
-        release,
-        #[cfg(feature = "vb4")]
-        buzzer,
-        light: light::Light::new(),
-        _tach: tach,
-        _reserved: reserved,
-        contact,
-        lid,
-        key,
-        other_keys,
-    }
-}
+#[cfg(feature = "meb1")]
+mod elite;
+#[cfg(feature = "meb1")]
+pub use elite::init;
+#[cfg(not(feature = "meb1"))]
+mod family;
+#[cfg(not(feature = "meb1"))]
+pub use family::init;

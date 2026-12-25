@@ -43,6 +43,8 @@ pub fn command(
                 "products",
                 "--test",
                 "restart",
+                "--test",
+                "one",
             ]);
             match t {
                 Target::Vb4 => drop(c.args(["--test", "pro"])),

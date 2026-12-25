@@ -1,6 +1,6 @@
 //! Settings, and the use of the filter on its tag.
 //! One bus owner serializes all transactions, including climate on 4/4 Pro.
-use crate::MODEL;
+use crate::model;
 use app_purifier::{Appliance, Stats};
 use drv_clrc663::{Clrc663, ntag, reg, select, xiaomi};
 use drv_ee24::{CHUNK, Ee24, PAGE};
@@ -13,14 +13,26 @@ use product_inputs::{
 use purifier_ports::Ports;
 use purifier_sensors::storage::Codec;
 
-const LAYOUT: Layout = Layout::new(MODEL);
+fn layout() -> Layout {
+    Layout::new(model())
+}
 // Read just the occupied prefix, rounded to the verified driver's chunk size.
 // The physical capacity of these boards has not been established.
-const LEN: usize = LAYOUT.prefix_len().div_ceil(CHUNK) * CHUNK;
-const EEPROM: Ee24 = match Ee24::new(0x50, LEN) {
-    Some(device) => device,
-    None => panic!("invalid EEPROM prefix"),
+fn len() -> usize {
+    layout().prefix_len().div_ceil(CHUNK) * CHUNK
+}
+/// The longest of the boards in this program.
+const MAX: usize = {
+    let model = if cfg!(feature = "meb1") {
+        Model::Meb1
+    } else {
+        Model::Za1
+    };
+    Layout::new(model).prefix_len().div_ceil(CHUNK) * CHUNK
 };
+fn eeprom() -> Ee24 {
+    Ee24::new(0x50, len()).expect("EEPROM prefix")
+}
 
 fn requested(app: &Appliance) -> Stored {
     let extra = app.link.product;
@@ -41,8 +53,8 @@ const LOADS: u8 = 3;
 /// Keep only the selected board's prefix. The confirmed copy changes after
 /// successful read-back. The target copy can accept newer settings meanwhile.
 pub(super) struct Storage {
-    confirmed: [u8; LEN],
-    target: [u8; LEN],
+    confirmed: [u8; MAX],
+    target: [u8; MAX],
     snapshot: Option<Stored>,
     fahrenheit: bool,
     country: Option<i32>,
@@ -55,8 +67,8 @@ pub(super) struct Storage {
 impl Storage {
     pub(super) const fn new() -> Self {
         Self {
-            confirmed: [0; LEN],
-            target: [0; LEN],
+            confirmed: [0; MAX],
+            target: [0; MAX],
             snapshot: None,
             fahrenheit: false,
             country: None,
@@ -78,8 +90,8 @@ impl Storage {
         // A bus that was blocked is free after the first try.
         let mut verified = false;
         for _ in 0..LOADS {
-            verified = EEPROM
-                .load_verified(ports.storage(), &mut self.confirmed)
+            verified = eeprom()
+                .load_verified(ports.storage(), &mut self.confirmed[..len()])
                 .await
                 .is_ok();
             if verified {
@@ -89,10 +101,10 @@ impl Storage {
         let marker = &self.confirmed[MARKER_OFFSET..MARKER_OFFSET + 16];
         // Never reinterpret another board's known marker as Elite byte settings.
         let foreign = marker == b"smartmi_air_ma4\0"
-            || (matches!(MODEL, Model::Meb1 | Model::Za1) && marker == FOUR_MARKER);
+            || (matches!(model(), Model::Meb1 | Model::Za1) && marker == FOUR_MARKER);
         if verified
             && !foreign
-            && let Some(s) = Stored::decode(MODEL, &self.confirmed, requested(app))
+            && let Some(s) = Stored::decode(model(), &self.confirmed, requested(app))
         {
             self.target = self.confirmed;
             self.snapshot = Some(s);
@@ -101,25 +113,25 @@ impl Storage {
             (extra.plasma.on, extra.plasma.in_sleep) = (s.plasma, s.plasma_in_sleep);
             extra.uv = s.uv;
             extra.ionizer = s.ionizer;
-            if matches!(MODEL, Model::Mb5 | Model::Vb4)
-                && let Some(unit @ 1..=2) = LAYOUT.read(&self.confirmed, 40)
+            if matches!(model(), Model::Mb5 | Model::Vb4)
+                && let Some(unit @ 1..=2) = layout().read(&self.confirmed, 40)
             {
                 extra.fahrenheit = unit == 2;
             }
             self.fahrenheit = extra.fahrenheit;
-            if FOUR {
-                extra.country = LAYOUT
+            if four() {
+                extra.country = layout()
                     .read(&self.confirmed, COUNTRY_SLOT)
                     .map(u32::cast_signed);
                 self.country = extra.country;
             }
-            let word = |slot: Option<usize>| LAYOUT.read(&self.confirmed, slot?);
-            if let [Some(volume), Some(pm25_sum), Some(samples)] = STATS_SLOTS.map(word) {
+            let word = |slot: Option<usize>| layout().read(&self.confirmed, slot?);
+            if let [Some(volume), Some(pm25_sum), Some(samples)] = stats_slots().map(word) {
                 let stats = Stats {
                     volume,
                     pm25_sum,
                     samples,
-                    running_s: word(USE_TIME_SLOT).unwrap_or_default(),
+                    running_s: word(use_time_slot()).unwrap_or_default(),
                 };
                 self.stats = Some(stats);
                 app.restore_stats(stats);
@@ -129,7 +141,7 @@ impl Storage {
             app.storage_failed();
         }
         app.restore(self.snapshot.map(|s| s.settings));
-        if FOUR && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm) {
+        if four() && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm) {
             let _ = app.ctl.apply(purifier_core::Request::SetFavoriteRpm(rpm));
         }
     }
@@ -137,7 +149,7 @@ impl Storage {
     /// Restore the six Smartmi words only after a verified boot read.
     pub(super) fn gas(&self) -> Gas {
         self.snapshot
-            .and_then(|_| LAYOUT.gas_state(&self.confirmed))
+            .and_then(|_| layout().gas_state(&self.confirmed))
             .and_then(|state| Gas::restore(&state))
             .unwrap_or_default()
     }
@@ -145,7 +157,7 @@ impl Storage {
     /// Cache live gas history in RAM. There is no stock restart
     /// handoff, so checkpoint once at power-off instead of on each reading.
     pub(super) fn note_gas(&mut self, gas: &Gas) {
-        if MODEL == Model::Za1 && self.snapshot.is_some() {
+        if model() == Model::Za1 && self.snapshot.is_some() {
             self.gas = Some(gas.state());
         }
     }
@@ -159,39 +171,39 @@ impl Storage {
             && !next.settings.power
             && let Some(state) = self.gas.take()
         {
-            let _ = LAYOUT.write_gas_state(&mut self.target, &state);
+            let _ = layout().write_gas_state(&mut self.target, &state);
         }
         if next != previous {
-            next.update(MODEL, &mut self.target, &previous);
+            next.update(model(), &mut self.target, &previous);
             self.snapshot = Some(next);
         }
         let unit = app.link.product.fahrenheit;
-        if matches!(MODEL, Model::Mb5 | Model::Vb4) && unit != self.fahrenheit {
-            let _ = LAYOUT.write(&mut self.target, 40, if unit { 2 } else { 1 });
+        if matches!(model(), Model::Mb5 | Model::Vb4) && unit != self.fahrenheit {
+            let _ = layout().write(&mut self.target, 40, if unit { 2 } else { 1 });
             self.fahrenheit = unit;
         }
         if let Some(stats) = app.stats()
             && self.stats != Some(stats)
         {
-            let [volume, sum, samples] = STATS_SLOTS;
+            let [volume, sum, samples] = stats_slots();
             for (slot, value) in [
                 (volume, stats.volume),
                 (sum, stats.pm25_sum),
                 (samples, stats.samples),
-                (USE_TIME_SLOT, stats.running_s),
+                (use_time_slot(), stats.running_s),
             ] {
                 if let Some(slot) = slot {
-                    let _ = LAYOUT.write(&mut self.target, slot, value);
+                    let _ = layout().write(&mut self.target, slot, value);
                 }
             }
             self.stats = Some(stats);
         }
         let country = app.link.product.country;
-        if FOUR
+        if four()
             && country != self.country
             && let Some(code) = country
         {
-            let _ = LAYOUT.write(&mut self.target, COUNTRY_SLOT, code.cast_unsigned());
+            let _ = layout().write(&mut self.target, COUNTRY_SLOT, code.cast_unsigned());
             self.country = country;
         }
     }
@@ -204,14 +216,14 @@ impl Storage {
             return None;
         }
         for slot in 0..=0x3f {
-            let Some(field) = LAYOUT.field(slot) else {
+            let Some(field) = layout().field(slot) else {
                 continue;
             };
             if !field.writable {
                 continue;
             }
             let start = usize::from(field.address);
-            let range = if MODEL == Model::Za1 && GAS_SLOTS.contains(&slot) {
+            let range = if model() == Model::Za1 && GAS_SLOTS.contains(&slot) {
                 GAS_OFFSET..GAS_OFFSET + 24
             } else {
                 start..start + usize::from(field.width)
@@ -231,7 +243,7 @@ impl Storage {
             if now_ms >= *due {
                 let mut check = [0; PAGE];
                 let bytes = &mut check[..range.len()];
-                if EEPROM
+                if eeprom()
                     .read(ports.storage(), range.start, bytes)
                     .await
                     .is_ok()
@@ -249,7 +261,7 @@ impl Storage {
         let data = &self.target[range.clone()];
         // Even a reported bus failure can leave some bytes programmed.
         // Confirm the actual contents before attempting another write.
-        let _ = EEPROM.write_page(ports.storage(), range.start, data).await;
+        let _ = eeprom().write_page(ports.storage(), range.start, data).await;
         self.pending = Some((range, Instant::now().as_millis().saturating_add(6)));
     }
 
@@ -270,18 +282,21 @@ impl Storage {
 }
 
 /// What only the 4 and 4 Pro store and do.
-const FOUR: bool = matches!(MODEL, Model::Mb5 | Model::Vb4);
+fn four() -> bool {
+    matches!(model(), Model::Mb5 | Model::Vb4)
+}
 /// Slots with cleaned air, the sum of the PM2.5 samples and their number.
-const STATS_SLOTS: [Option<usize>; 3] = match MODEL {
-    Model::Mb5 | Model::Vb4 => [Some(28), Some(29), Some(30)],
-    Model::Za1 => [Some(6), Some(7), Some(8)],
-    Model::Meb1 => [None; 3],
-};
+fn stats_slots() -> [Option<usize>; 3] {
+    match model() {
+        Model::Mb5 | Model::Vb4 => [Some(28), Some(29), Some(30)],
+        Model::Za1 => [Some(6), Some(7), Some(8)],
+        Model::Meb1 => [None; 3],
+    }
+}
 /// Slot with the seconds switched on.
-const USE_TIME_SLOT: Option<usize> = match MODEL {
-    Model::Za1 => Some(5),
-    _ => None,
-};
+fn use_time_slot() -> Option<usize> {
+    (model() == Model::Za1).then_some(5)
+}
 /// EEPROM slot of the country on 4 and 4 Pro.
 const COUNTRY_SLOT: usize = 23;
 /// NTAG page with the filter's use in weighted seconds.
@@ -369,7 +384,7 @@ impl Probe {
         let mut chip = Clrc663::new(Delay);
         match self.phase {
             Phase::Reset => {
-                let elite = MODEL == Model::Meb1;
+                let elite = model() == Model::Meb1;
                 ports.rfid_reset(!elite);
                 self.schedule(
                     if elite {
@@ -386,7 +401,7 @@ impl Probe {
             }
             Phase::AlternateVersion => {
                 let id = chip.read(ports.storage(), 0x37).await.ok();
-                if reader(MODEL, id, None) == Reader::Alternate {
+                if reader(model(), id, None) == Reader::Alternate {
                     // Inverse reset polarity and FIFO 0x09 require another
                     // driver. Leave that reader in reset and never send CLRC
                     // register writes to it.
@@ -403,7 +418,7 @@ impl Probe {
             }
             Phase::Version => {
                 let version = chip.read(ports.storage(), reg::VERSION).await.ok();
-                if reader(MODEL, None, version) == Reader::Clrc663 {
+                if reader(model(), None, version) == Reader::Clrc663 {
                     self.schedule(Phase::Start, 0);
                 } else {
                     self.failed(app);

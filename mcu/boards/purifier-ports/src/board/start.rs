@@ -10,8 +10,10 @@
 //! A fault or a hang behind the mark starts the application again as well. The
 //! third one stays stopped until a power cycle. Ten good minutes clear the count.
 use super::{buzzer, fan};
+#[cfg(not(feature = "meb1"))]
+use super::{Kind, identify::{self, Found}};
 use cortex_m::peripheral::{NVIC, SCB, SYST};
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 use embassy_stm32::pac::rcc::regs;
 use embassy_stm32::pac::{self, IWDG, RCC};
 use purifier_core::boot::{Action, decode, encode, on_boot, on_late_stop, stopped, why};
@@ -31,6 +33,21 @@ const LATE: usize = 10;
 /// step and stop of the last run.
 const FLAGS: usize = 11;
 const LAST: usize = 12;
+
+/// Register 14: the board of this run.
+#[cfg(not(feature = "meb1"))]
+const BOARD: usize = 13;
+
+#[cfg(not(feature = "meb1"))]
+pub(super) fn keep_kind(kind: u16) {
+    open_backup();
+    keep(BOARD, kind);
+}
+
+#[cfg(not(feature = "meb1"))]
+pub(super) fn kept_kind() -> u16 {
+    kept(BOARD)
+}
 
 /// Clock the backup registers and allow writes. The fault path comes here too.
 fn open_backup() {
@@ -113,7 +130,7 @@ pub(super) fn reset_flags() -> u32 {
 const WATCHDOG_RELOAD: u16 = if cfg!(feature = "meb1") { 3000 } else { 3750 };
 
 /// Iterations to wait for a clock, a few cycles each.
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 const CLOCK_WAIT: usize = 100_000;
 
 // Runs before RAM is initialised, on the stack `set-sp` has just selected.
@@ -137,7 +154,18 @@ extern "C" fn prepare() {
     start_watchdog();
     // SAFETY: once per reset, in thread mode, interrupts masked, before any
     // driver exists.
+    #[cfg(feature = "meb1")]
     let ready = unsafe { clean_up() };
+    // SAFETY: as above.
+    #[cfg(not(feature = "meb1"))]
+    let ready = match unsafe { find_board() } {
+        Some(found) => {
+            settle(found);
+            // SAFETY: as above.
+            unsafe { clean_up() }
+        }
+        None => false,
+    };
     let mut word = read_record();
     // The flags stay until they are cleared, also over later resets.
     let flags = RCC.csr().read();
@@ -174,22 +202,49 @@ extern "C" fn prepare() {
     }
 }
 
+/// Find the board with the core on its internal clock. None: that clock did not start.
+#[cfg(not(feature = "meb1"))]
+unsafe fn find_board() -> Option<Found> {
+    // What the file names comes first: this pin cannot wait for the answers.
+    if identify::named() == Some(Kind::Vb4) {
+        hold_wifi();
+    }
+    // SAFETY: the caller has the core to itself.
+    unsafe { (*SYST::PTR).csr.write(0) };
+    on_internal_clock().then(identify::find)
+}
+
+#[cfg(not(feature = "meb1"))]
+fn settle(found: Found) {
+    match found {
+        Found::Board(kind) => identify::remember(kind),
+        Found::WrongFile(named) => {
+            identify::remember(named);
+            super::loader::enter()
+        }
+        Found::Unknown => loop {
+            // Nothing is driven on a board that nobody knows.
+            feed_watchdog();
+        },
+    }
+}
+
 /// The independent watchdog's flag in `RCC_CSR`.
 const WATCHDOG_RESET: u32 = 1 << 29;
 
 /// Every block of this part that a firmware of this board uses, in the
 /// peripheral reset registers.
 /// Not the backup registers' block: they keep the notes of the last run.
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 const APB1_BLOCKS: u32 = 0x107e_c83f;
 /// Not GPIOC: PC8 stays high from the loader on.
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 const APB2_BLOCKS: u32 = 0x0000_ffed;
 
 /// PC8 most likely feeds the Wi-Fi module: low even for a moment, it starts
 /// again. Drive it before anything else, and put the other pins of the port
 /// back to inputs, as their reset does.
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 fn hold_wifi() {
     RCC.apb2enr().modify(|w| w.set_gpiocen(true));
     pac::GPIOC.bsrr().write(|w| w.set_bs(8, true));
@@ -219,8 +274,8 @@ unsafe fn clean_up() -> bool {
         .iter()
         .take(LINES)
         .for_each(|r| unsafe { r.write(u32::MAX) });
-    #[cfg(feature = "vb4")]
-    if !reset_peripherals() {
+    #[cfg(not(feature = "meb1"))]
+    if identify::kind() == Kind::Vb4 && !reset_peripherals() {
         return false;
     }
     // SAFETY: as above; pending PendSV and SysTick go too.
@@ -231,7 +286,7 @@ unsafe fn clean_up() -> bool {
     true
 }
 
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 fn reset_peripherals() -> bool {
     hold_wifi();
     // The clock first: a reset of the power block ends the mode that the
@@ -261,7 +316,7 @@ fn reset_peripherals() -> bool {
     true
 }
 
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 fn on_internal_clock() -> bool {
     let wait = |done: fn() -> bool| (0..CLOCK_WAIT).any(|_| done());
     RCC.cr().modify(|w| w.set_hsion(true));
@@ -288,10 +343,11 @@ fn on_internal_clock() -> bool {
 /// The fan's timer is not clocked before the drivers exist.
 pub(super) fn stop_fan() {
     let clocks = RCC.apb1enr().read();
-    let clocked = if cfg!(feature = "vb4") {
+    #[cfg(feature = "meb1")]
+    let clocked = clocks.tim3en();
+    #[cfg(not(feature = "meb1"))]
+    let clocked = if identify::kind() == Kind::Vb4 {
         clocks.tim4en()
-    } else if cfg!(feature = "meb1") {
-        clocks.tim3en()
     } else {
         clocks.tim2en()
     };

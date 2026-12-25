@@ -3,7 +3,7 @@
 //!
 //! On one 4 Pro the loader then took the original image. Its content is not known,
 //! so what follows a power cut between erase and write stays open.
-use super::start;
+use super::{Kind, identify::kind, start};
 use core::ptr;
 use cortex_m::peripheral::SCB;
 use embassy_stm32::pac::FLASH;
@@ -12,21 +12,18 @@ use purifier_core::boot::{encode, why};
 /// The last page below the application's vector table, on Smartmi the last one of the
 /// flash. On the 3H the mark is at the application's first address; here that would
 /// erase the vectors.
-const PAGE: u32 = if cfg!(feature = "za1") {
-    0x0807_f800
-} else {
-    0x0800_7800
-};
+const fn page(kind: Kind) -> u32 {
+    match kind {
+        Kind::Za1 => 0x0807_f800,
+        Kind::Mb5 | Kind::Vb4 => 0x0800_7800,
+    }
+}
 /// The page is neither in our own image, whatever its size, nor in the vectors.
 const _: () = {
     use slot_image::product::Target;
-    let own = if cfg!(feature = "za1") {
-        Target::Za1
-    } else {
-        Target::Vb4
-    };
-    let end = own.base() + own.payload_limit() as u32;
-    assert!(PAGE + 0x800 <= own.base() || PAGE >= end);
+    let za1 = Target::Za1.base() + Target::Za1.payload_limit() as u32;
+    assert!(page(Kind::Za1) >= za1);
+    assert!(page(Kind::Vb4) + 0x800 <= Target::Vb4.base());
 };
 const MARK: [u16; 2] = [0xff01, 0xffff];
 const WAIT: usize = 20_000_000;
@@ -36,6 +33,7 @@ fn ready() -> bool {
 }
 
 fn write_mark() -> bool {
+    let page = page(kind());
     if !ready() {
         return false;
     }
@@ -50,7 +48,7 @@ fn write_mark() -> bool {
         w.set_eop(true);
     });
     FLASH.cr().modify(|w| w.set_per(true));
-    FLASH.ar().write(|w| w.set_far(PAGE));
+    FLASH.ar().write(|w| w.set_far(page));
     FLASH.cr().modify(|w| w.set_strt(true));
     let erased = ready();
     FLASH.cr().modify(|w| w.set_per(false));
@@ -60,7 +58,7 @@ fn write_mark() -> bool {
     FLASH.cr().modify(|w| w.set_pg(true));
     for (i, half) in MARK.iter().enumerate() {
         // SAFETY: an erased half-word of the page selected above.
-        unsafe { ptr::write_volatile((PAGE as *mut u16).add(i), *half) };
+        unsafe { ptr::write_volatile((page as *mut u16).add(i), *half) };
         if !ready() {
             return false;
         }
@@ -69,7 +67,7 @@ fn write_mark() -> bool {
     FLASH.cr().modify(|w| w.set_lock(true));
     let sr = FLASH.sr().read();
     // SAFETY: mapped flash.
-    let word = unsafe { ptr::read_volatile(PAGE as *const u32) };
+    let word = unsafe { ptr::read_volatile(page as *const u32) };
     !sr.pgerr() && !sr.wrprterr() && word == 0xffff_ff01
 }
 

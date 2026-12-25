@@ -1,14 +1,21 @@
 //! Effective clocks are owned here. No writes to Embassy's private clock table.
 use embassy_stm32::{self as hal, rcc::*};
 
-#[cfg(feature = "mb5")]
-pub(super) use crate::timing::MB5 as CLOCKS;
-#[cfg(feature = "meb1")]
-pub(super) use crate::timing::MEB1 as CLOCKS;
-#[cfg(feature = "vb4")]
-pub(super) use crate::timing::VB4 as CLOCKS;
-#[cfg(feature = "za1")]
-pub(super) use crate::timing::ZA1 as CLOCKS;
+use crate::timing::Timing;
+
+/// The rates of the board.
+pub(super) fn clocks() -> Timing {
+    #[cfg(feature = "meb1")]
+    {
+        crate::timing::MEB1
+    }
+    #[cfg(not(feature = "meb1"))]
+    match super::identify::kind() {
+        super::Kind::Mb5 => crate::timing::MB5,
+        super::Kind::Vb4 => crate::timing::VB4,
+        super::Kind::Za1 => crate::timing::ZA1,
+    }
+}
 
 pub(super) fn take() -> hal::Peripherals {
     let mut c = hal::Config::default();
@@ -32,8 +39,8 @@ pub(super) fn take() -> hal::Peripherals {
     {
         c.swj = hal::gpio::SwjCfg::SwdOnly;
     }
-    #[cfg(feature = "mb5")]
-    {
+    #[cfg(not(feature = "meb1"))]
+    if super::identify::kind() == super::Kind::Mb5 {
         c.rcc.hse = Some(Hse {
             freq: hal::time::Hertz(16_000_000),
             mode: HseMode::Oscillator,
@@ -50,12 +57,14 @@ pub(super) fn take() -> hal::Peripherals {
     // F103 cannot represent IRC8 / 2 * 18 or * 30. Bootstrap on HSI,
     // switch before any application code uses time, then install explicit
     // divisors for every affected peripheral in this module and in io.rs.
-    #[cfg(any(feature = "vb4", feature = "za1"))]
-    gd32_internal_pll();
+    #[cfg(not(feature = "meb1"))]
+    if super::identify::kind() != super::Kind::Mb5 {
+        gd32_internal_pll();
+    }
     p
 }
 
-#[cfg(any(feature = "vb4", feature = "za1"))]
+#[cfg(not(feature = "meb1"))]
 fn gd32_internal_pll() {
     use crate::timing::irc_pll_config;
     use hal::pac::{PWR, RCC, TIM5, timer::vals::Urs};
@@ -72,7 +81,7 @@ fn gd32_internal_pll() {
         RCC.cr().modify(|w| w.set_pllon(false));
         while RCC.cr().read().pllrdy() {}
         PWR.cr().modify(|w| w.0 |= LDOVS);
-        RCC.cfgr().write(|w| w.0 = irc_pll_config(CLOCKS));
+        RCC.cfgr().write(|w| w.0 = irc_pll_config(clocks()));
         RCC.cr().modify(|w| w.set_pllon(true));
         while !RCC.cr().read().pllrdy() {}
         for enable in [HDEN, HDS] {
@@ -82,7 +91,7 @@ fn gd32_internal_pll() {
         RCC.cfgr().modify(|w| w.set_sw(Sysclk::PLL1_P));
         while RCC.cfgr().read().sws() != Sysclk::PLL1_P {}
 
-        TIM5.psc().write_value(CLOCKS.tim5_psc());
+        TIM5.psc().write_value(clocks().tim5_psc());
         TIM5.cr1().modify(|w| w.set_urs(Urs::COUNTER_ONLY));
         TIM5.egr().write(|w| w.set_ug(true));
         TIM5.cr1().modify(|w| {

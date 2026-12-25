@@ -61,7 +61,7 @@ pub const ZA1: Timing = Timing::new(motor::ZA1.timer_hz, 2, 64);
 
 /// GD32 RCU_CFG0 PLLMF[4:0] is split across bit 27 and bits 21:18.
 /// Both internal-source variants use the high range (multiply by code + 1).
-#[cfg(any(test, feature = "vb4", feature = "za1"))]
+#[cfg(any(test, feature = "gd32"))]
 pub(crate) const fn irc_pll_config(timing: Timing) -> u32 {
     let code = timing.sys / 4_000_000 - 1;
     ((code & 16) << 23) | ((code & 15) << 18) | (4 << 8)

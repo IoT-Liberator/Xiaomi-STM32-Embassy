@@ -2,17 +2,34 @@
 use crate::{Task, size};
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection, ObjectSymbol};
-use slot_image::product::Target;
+use slot_image::product::{SHARED_BASE, TAG, Target};
 use std::{fs, path::Path};
+
+/// The program inside the file.
+fn program(t: Target) -> &'static str {
+    match t {
+        Target::Meb1 => "meb1",
+        Target::Mb5 | Target::Vb4 | Target::Za1 => "gd32",
+    }
+}
+
+/// Where that program has its vector table.
+fn vectors(t: Target) -> u32 {
+    match t {
+        Target::Meb1 => t.base(),
+        _ => SHARED_BASE,
+    }
+}
 
 fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     let file = object::File::parse(bytes)?;
     let table = file
         .section_by_name(".vector_table")
         .context("missing vector table")?;
+    let base = vectors(t);
     let external = if t == Target::Meb1 { 97 } else { 60 };
     ensure!(
-        table.address() == t.base() as u64 && table.size() == 4 * (16 + external),
+        table.address() == base as u64 && table.size() == 4 * (16 + external),
         "wrong vector layout for {}",
         t.id()
     );
@@ -23,12 +40,15 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
         .context("missing product marker")?;
     let section = file.section_by_index(id.section_index().context("missing product section")?)?;
     ensure!(
-        section.data_range(id.address(), id.size())? == Some(t.id().as_bytes()),
+        section.data_range(id.address(), id.size())? == Some(program(t).as_bytes()),
         "ELF was linked for another model"
     );
     let region = board_3h::flash_map::Region {
-        start: t.base(),
-        len: t.payload_limit() as u32,
+        start: base,
+        len: match t {
+            Target::Meb1 => t.payload_limit() as u32,
+            _ => TAG - SHARED_BASE,
+        },
     };
     let report = size::check(
         size::flash_usage(bytes)?,
@@ -63,7 +83,7 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     println!(
         "{} vectors={:#010x} external={} flash={} static_ram={}",
         t.id(),
-        t.base(),
+        base,
         external,
         report.total,
         static_ram
@@ -139,7 +159,21 @@ fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     audit(t, &bytes, None)?;
     hands_over(&bytes)?;
-    from_segments(t, &crate::pack::segments(&bytes)?)
+    let mut segments = crate::pack::segments(&bytes)?;
+    let Some(tag) = t.tag() else {
+        return from_segments(t, &segments);
+    };
+    segments.push((TAG, &tag));
+    let file = object::File::parse(&bytes[..])?;
+    let table = file
+        .section_by_name(".vector_table")
+        .context("missing vector table")?
+        .data()?;
+    if t.base() != SHARED_BASE {
+        // This loader starts the program from the head of the file.
+        segments.push((t.base(), table));
+    }
+    from_segments(t, &segments)
 }
 
 /// Write the transfer of a board.

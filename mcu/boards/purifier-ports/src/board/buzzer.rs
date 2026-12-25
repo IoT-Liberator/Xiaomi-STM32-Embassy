@@ -11,16 +11,28 @@ use purifier_profiles::tone::Note;
 #[cfg(feature = "meb1")]
 mod timer {
     pub(super) use embassy_stm32::pac::TIM14 as TIMER;
-    pub(super) const CHANNEL: usize = 0;
-    pub(super) const CLOCK: u32 = super::super::clocks::CLOCKS.timer;
+    pub(super) fn channel() -> usize {
+        0
+    }
+    pub(super) fn clock() -> u32 {
+        super::super::clocks::clocks().timer
+    }
 }
 #[cfg(not(feature = "meb1"))]
 mod timer {
     pub(super) use embassy_stm32::pac::TIM8 as TIMER;
-    pub(super) const CHANNEL: usize = if cfg!(feature = "vb4") { 3 } else { 2 };
-    pub(super) const CLOCK: u32 = super::super::clocks::CLOCKS.sys;
+    pub(super) fn channel() -> usize {
+        if super::super::identify::kind() == super::super::Kind::Vb4 {
+            3
+        } else {
+            2
+        }
+    }
+    pub(super) fn clock() -> u32 {
+        super::super::clocks::clocks().sys
+    }
 }
-use timer::{CHANNEL, CLOCK, TIMER};
+use timer::{TIMER, channel, clock};
 
 /// A pause runs at this frequency, silently.
 const PAUSE_HZ: u16 = 1000;
@@ -62,11 +74,11 @@ pub(super) fn init() {
     pac::RCC.apb1enr().modify(|w| w.set_tim14en(true));
     #[cfg(not(feature = "meb1"))]
     pac::RCC.apb2enr().modify(|w| w.set_tim8en(true));
-    TIMER.psc().write_value((CLOCK / 1_000_000 - 1) as u16);
+    TIMER.psc().write_value((clock() / 1_000_000 - 1) as u16);
     TIMER
-        .ccmr_output(CHANNEL / 2)
-        .modify(|w| w.set_ocm(CHANNEL % 2, pac::timer::vals::Ocm::PWM_MODE1));
-    TIMER.ccer().modify(|w| w.set_cce(CHANNEL, true));
+        .ccmr_output(channel() / 2)
+        .modify(|w| w.set_ocm(channel() % 2, pac::timer::vals::Ocm::PWM_MODE1));
+    TIMER.ccer().modify(|w| w.set_cce(channel(), true));
     #[cfg(not(feature = "meb1"))]
     TIMER.bdtr().modify(|w| w.set_moe(true));
     // SAFETY: the handler below uses the timer, the chime's line and `PLAY` only.
@@ -155,13 +167,13 @@ fn load(pitch: u16, sounds: bool) {
     let period = 1_000_000 / u32::from(pitch);
     TIMER.arr().write(|w| w.set_arr((period - 1) as u16));
     let high = if sounds { period / 2 } else { 0 };
-    TIMER.ccr(CHANNEL).write(|w| w.set_ccr(high as u16));
+    TIMER.ccr(channel()).write(|w| w.set_ccr(high as u16));
 }
 
 /// Silent at once, also from a fault. Before `init` there is nothing to stop.
 pub(super) fn silence() {
     if enabled() {
-        TIMER.ccr(CHANNEL).write(|w| w.set_ccr(0));
+        TIMER.ccr(channel()).write(|w| w.set_ccr(0));
         TIMER.dier().modify(|w| w.set_uie(false));
         TIMER.cr1().modify(|w| w.set_cen(false));
         TIMER.egr().write(|w| w.set_ug(true));

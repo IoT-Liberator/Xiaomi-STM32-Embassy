@@ -17,29 +17,44 @@ use panel_service::{Controls, Effect, Host, ProductPanel};
 use product_inputs::{Model, gas};
 use purifier_ports::Ports;
 
-#[cfg(feature = "meb1")]
-const MODEL: Model = Model::Meb1;
-#[cfg(feature = "meb1")]
-use panel_service::art::ELITE as ART;
-#[cfg(feature = "mb5")]
-const MODEL: Model = Model::Mb5;
-#[cfg(feature = "mb5")]
-use panel_service::art::FOUR as ART;
-#[cfg(feature = "vb4")]
-const MODEL: Model = Model::Vb4;
-#[cfg(feature = "vb4")]
-use panel_service::art::FOUR_PRO as ART;
-#[cfg(feature = "za1")]
-const MODEL: Model = Model::Za1;
-#[cfg(feature = "za1")]
-use panel_service::art::SMARTMI as ART;
+/// The board that runs. On 4, 4 Pro and Smartmi the start has found it.
+fn model() -> Model {
+    #[cfg(feature = "meb1")]
+    {
+        Model::Meb1
+    }
+    #[cfg(not(feature = "meb1"))]
+    match purifier_ports::kind() {
+        purifier_ports::Kind::Mb5 => Model::Mb5,
+        purifier_ports::Kind::Vb4 => Model::Vb4,
+        purifier_ports::Kind::Za1 => Model::Za1,
+    }
+}
 
-const TARGET: slot_image::product::Target = match MODEL {
-    Model::Meb1 => slot_image::product::Target::Meb1,
-    Model::Mb5 => slot_image::product::Target::Mb5,
-    Model::Vb4 => slot_image::product::Target::Vb4,
-    Model::Za1 => slot_image::product::Target::Za1,
-};
+fn art(model: Model) -> &'static panel_service::art::Art {
+    use panel_service::art;
+    match model {
+        #[cfg(feature = "meb1")]
+        Model::Meb1 => &art::ELITE,
+        #[cfg(not(feature = "meb1"))]
+        Model::Mb5 => &art::FOUR,
+        #[cfg(not(feature = "meb1"))]
+        Model::Vb4 => &art::FOUR_PRO,
+        #[cfg(not(feature = "meb1"))]
+        Model::Za1 => &art::SMARTMI,
+        #[allow(unreachable_patterns)]
+        _ => unreachable!(),
+    }
+}
+
+const fn target(model: Model) -> slot_image::product::Target {
+    match model {
+        Model::Meb1 => slot_image::product::Target::Meb1,
+        Model::Mb5 => slot_image::product::Target::Mb5,
+        Model::Vb4 => slot_image::product::Target::Vb4,
+        Model::Za1 => slot_image::product::Target::Za1,
+    }
+}
 
 // Kept by build.rs for xtask. The 4 and 4 Pro envelopes alone cannot tell
 // whether a binary was linked for the correct set of peripherals.
@@ -78,14 +93,14 @@ fn ms() -> u64 {
 }
 
 async fn climate(ports: &mut Ports) -> Option<product_inputs::Reading> {
-    let (cmd, delay) = product_inputs::climate_request(MODEL);
+    let (cmd, delay) = product_inputs::climate_request(model());
     let mut buf = [0; 6];
     ports.climate().write(0x44, cmd).await.ok()?;
     if delay > 0 {
         Timer::after_millis(delay.into()).await;
     }
     ports.climate().read(0x44, &mut buf).await.ok()?;
-    product_inputs::climate(MODEL, &buf).ok()
+    product_inputs::climate(model(), &buf).ok()
 }
 
 async fn init_gas(ports: &mut Ports) -> Option<bool> {
@@ -132,7 +147,7 @@ async fn gas_read(
 /// The keys that are down, or None when that is not known.
 async fn sample_keys(ports: &mut Ports, touch: &mut product_inputs::EliteTouch) -> Option<u8> {
     let mask = ports.buttons();
-    if MODEL != Model::Meb1 {
+    if model() != Model::Meb1 {
         return Some(mask);
     }
     // The only input of this board is the controller's signal.
@@ -160,7 +175,7 @@ async fn main(_spawner: Spawner) {
     health::step();
     let cause = purifier_ports::take_reset_cause();
     let mut app = Appliance::new(
-        MODEL,
+        model(),
         Identity {
             fw: FwVersion {
                 major: env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap(),
@@ -168,7 +183,7 @@ async fn main(_spawner: Spawner) {
                 patch: env!("CARGO_PKG_VERSION_PATCH").parse().unwrap(),
                 build: link_service::build(option_env!("FIRMWARE_BUILD")),
             },
-            image: Some(purifier_ports::program(TARGET)),
+            image: Some(purifier_ports::program(target(model()))),
             uid: Some(purifier_ports::unique_id()),
             last_stop: Some(link_service::LastStop {
                 cause,
@@ -178,19 +193,19 @@ async fn main(_spawner: Spawner) {
         ms(),
     );
     app.link.product.reset_cause = cause;
-    let mut keys = Controls::new(product(MODEL));
+    let mut keys = Controls::new(product(model()));
     let mut touch = product_inputs::EliteTouch::new();
     let mut gestures = product_inputs::Gestures::new();
-    let mut panel = ProductPanel::new(product(MODEL), &ART);
+    let mut panel = ProductPanel::new(product(model()), art(model()));
     ports.oled_reset(true);
     Timer::after_millis(10).await;
     ports.oled_reset(false);
     Timer::after_millis(20).await;
     panel.ui().boot(ms());
-    if let Some(cmd) = product_inputs::climate_start(MODEL) {
+    if let Some(cmd) = product_inputs::climate_start(model()) {
         let _ = ports.climate().write(0x44, &cmd).await;
     }
-    let gas_feature = if MODEL == Model::Za1 {
+    let gas_feature = if model() == Model::Za1 {
         init_gas(&mut ports).await
     } else {
         None
@@ -262,16 +277,15 @@ async fn main(_spawner: Spawner) {
         ports.lights(decision.outputs.lights);
         #[cfg(feature = "meb1")]
         ports.motor(decision.outputs.rail, decision.outputs.release);
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        #[cfg(not(feature = "meb1"))]
         ports.rail(decision.outputs.rail);
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        #[cfg(not(feature = "meb1"))]
         if let Some(bytes) = decision.outputs.ask {
             ports.pm_write(&bytes);
         }
-        #[cfg(not(feature = "za1"))]
         ports.charge(decision.outputs.ionizer, decision.outputs.uv);
         if let Some(tone) = decision.outputs.tone {
-            ports.tone(tone.notes(app_purifier::voice(MODEL)));
+            ports.tone(tone.notes(app_purifier::voice(model())));
         }
         // The Elite's motor has lost its supply by now.
         #[cfg(feature = "meb1")]
@@ -318,7 +332,7 @@ async fn main(_spawner: Spawner) {
             }
             let _ = panel.tick(now, &status, &mut ports.oled).await;
             if panel.take_chirp() {
-                ports.tone(purifier_profiles::tone::Tone::Key.notes(app_purifier::voice(MODEL)));
+                ports.tone(purifier_profiles::tone::Tone::Key.notes(app_purifier::voice(model())));
             }
             next_frame = ms().saturating_add(50);
         }

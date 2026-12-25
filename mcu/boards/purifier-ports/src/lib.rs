@@ -5,10 +5,8 @@
 #[cfg(any(
     all(
         feature = "meb1",
-        any(feature = "mb5", feature = "vb4", feature = "za1")
+        feature = "gd32"
     ),
-    all(feature = "mb5", any(feature = "vb4", feature = "za1")),
-    all(feature = "vb4", feature = "za1"),
 ))]
 compile_error!("select one board per ELF");
 
@@ -17,7 +15,7 @@ pub mod timing;
 #[cfg(feature = "hal")]
 mod board;
 #[cfg(all(feature = "hal", not(feature = "meb1")))]
-pub use board::loader;
+pub use board::{identify::{Kind, kind}, loader};
 #[cfg(feature = "meb1")]
 pub use board::receive;
 #[cfg(feature = "hal")]
