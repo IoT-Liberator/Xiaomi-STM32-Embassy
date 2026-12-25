@@ -144,9 +144,8 @@ impl Unit {
         let word = both!(self, b => {
             let read = |at| b.mcu.sys.p.probe_read(&b.mcu.sys, at, 4);
             match id.as_str() {
-                "mb3" => b.mcu.mem.read32(0x2003_FFF0),
                 // Backup registers 8 and 9 of the F4 count from 0, 9 and 10 of the GD32 from 1.
-                "meb1" | "mb5a" => read(0x4000_2870) << 16 | read(0x4000_2874),
+                "mb3" | "meb1" | "mb5a" => read(0x4000_2870) << 16 | read(0x4000_2874),
                 _ => read(0x4000_6C24) << 16 | read(0x4000_6C28),
             }
         });
@@ -156,13 +155,9 @@ impl Unit {
     /// Go on elsewhere, as the main program: an interrupt under way comes to its end
     /// first.
     fn go_to(&mut self, address: u32) {
-        self.go_to_from(0, address);
-    }
-    /// The same at the level of an exception.
-    fn go_to_from(&mut self, level: u32, address: u32) {
         both!(self, b => {
             for _ in 0..100_000 {
-                if b.mcu.cpu.ipsr & 0x1FF == level && b.mcu.cpu.regs.primask == 0 && b.mcu.cpu.regs.basepri == 0 {
+                if b.mcu.cpu.ipsr & 0x1FF == 0 && b.mcu.cpu.regs.primask == 0 && b.mcu.cpu.regs.basepri == 0 {
                     break;
                 }
                 let next = b.mcu.ns() + 500;
@@ -208,10 +203,7 @@ impl Unit {
             }
             End::Hang => self.hang(),
             End::Late => {
-                // The 3H's supervisor runs in the interrupt of SPI4.
-                let (level, at) = if self.id == "mb3" { (16 + 84, 0x2001_0000) } else { (0, self.spare()) };
-                both!(self, b => b.mcu.mem.write32(at, 0xE7FE_E7FE));
-                self.go_to_from(level, at);
+                self.hang();
                 let back = self.left_at;
                 let resets = self.resets();
                 for _ in 0..40 {
@@ -382,11 +374,9 @@ fn hands_over_to_the_loader() {
 #[test]
 fn a_stop_during_the_hand_over_does_not_count() {
     let Some(mut u) = Unit::new() else { return };
-    // Where the reason is noted: a backup register, or the 3H's reserved RAM.
-    let noted = |u: &mut Unit| match &u.board {
-        ThreeH(s) => s.b.mcu.mem.read32(0x2003_FFF8) >> 12 & 7,
-        Other(b) => b.mcu.sys.p.probe_read(&b.mcu.sys, if b.product.id == "mb5a" { 0x4000_286C } else { 0x4000_6C20 }, 4),
-    };
+    // Where the reason is noted.
+    let at = if matches!(u.id.as_str(), "mb3" | "mb5a") { 0x4000_286C } else { 0x4000_6C20 };
+    let noted = |u: &mut Unit| both!(u, b => b.mcu.sys.p.probe_read(&b.mcu.sys, at, 4));
     if u.id == "meb1" {
         return;
     }
@@ -439,26 +429,24 @@ fn the_3h_keeps_its_latched_motor_over_a_restart() {
     assert!(u.clock() > 0, "a power cycle clears it");
 }
 
-/// A debugger that halts the 3H's core stops the watchdog with it, like the timers of the
-/// supervisor.
+/// A debugger that halts the core of an STM32F412 stops the watchdog with it, like the timers
+/// of the deadline and of the time.
 #[test]
-fn the_3h_watchdog_stands_still_with_its_core() {
+fn the_watchdog_stands_still_with_its_core() {
     let Some(mut u) = Unit::new() else { return };
-    let ThreeH(s) = &mut u.board else { return };
+    if !matches!(u.id.as_str(), "mb3" | "meb1" | "mb5a") {
+        return;
+    }
     const FREEZE: u32 = 0xE004_2008;
-    const TIM2_TIM4_IWDG: u32 = 1 | 1 << 2 | 1 << 12;
-    let sys = s.b.mcu.sys.clone();
-    assert_eq!(sys.p.probe_read(&sys, FREEZE, 4) & TIM2_TIM4_IWDG, TIM2_TIM4_IWDG);
+    const TIM4_TIM5_IWDG: u32 = 1 << 2 | 1 << 3 | 1 << 12;
+    let frozen = both!(u, b => b.mcu.sys.p.probe_read(&b.mcu.sys, FREEZE, 4));
+    assert_eq!(frozen & TIM4_TIM5_IWDG, TIM4_TIM5_IWDG);
 }
 
 /// The main loop is late for the motor: that ends the run well before the watchdog acts.
-/// The 3H drives its motor from an interrupt, which goes on.
 #[test]
 fn a_hang_stops_the_fan_within_200_ms() {
     let Some(mut u) = Unit::new() else { return };
-    if u.id == "mb3" {
-        return;
-    }
     u.hang();
     u.run(140);
     assert!(u.clock() > 0 && u.resets() == 0, "{}: too early", u.id);
@@ -466,14 +454,11 @@ fn a_hang_stops_the_fan_within_200_ms() {
     assert_eq!((u.clock(), u.resets()), (0, 1), "{}", u.id);
 }
 
-/// How long the main loop of the four takes for a pass and for its longest step, which
+/// How long the main loop takes for a pass and for its longest step, which
 /// has to end before the motor's deadline of 150 ms. Also with parts that do not answer
 /// and a host that never stops writing.
 #[test]
 fn no_step_comes_near_the_deadline() {
-    if std::env::var("SIM_BOARD").is_ok_and(|id| id == "mb3") {
-        return;
-    }
     let mut longest = (0.0, 0.0);
     for what in ["start", "running", "busy host", "doors", "no storage, tag or climate sensor", "no tag"] {
         let results = std::thread::scope(|scope| {
@@ -493,45 +478,48 @@ fn gaps(what: &str, steps: bool) -> Option<f64> {
     let at = match (steps, u.id.as_str()) {
         (true, "vb4") => 0x4000_0424,
         (true, _) => 0x4000_0824,
-        (false, "meb1" | "mb5a") => 0x4000_2868,
+        (false, "mb3" | "meb1" | "mb5a") => 0x4000_2868,
         (false, _) => 0x4000_6C1C,
     };
-    let Other(b) = &mut u.board else { return None };
     if what.starts_with("no storage") {
-        b.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut().for_each(Vec::clear);
+        both!(u, b => b.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut().for_each(Vec::clear));
     }
     if what == "no tag" {
-        b.rfid.as_ref().unwrap().borrow_mut().tag = None;
+        match &mut u.board {
+            ThreeH(s) => s.b.rfid.borrow_mut().tag = None,
+            Other(b) => b.rfid.as_ref().unwrap().borrow_mut().tag = None,
+        }
     }
     let from_start = what == "start" || what.starts_with("no ");
     if !from_start {
         u.run(8000);
     }
-    let Other(b) = &mut u.board else { return None };
-    b.mcu.sys.watch_writes(Some((at, at + 4)));
+    both!(u, b => b.mcu.sys.watch_writes(Some((at, at + 4))));
     let mut log = vec![];
     let (s, p, v) = u.ids()[0];
     for n in 0..120 {
-        let Other(b) = &mut u.board else { return None };
         match what {
-            "busy host" => {
+            "busy host" => both!(u, b => {
                 b.host.queue.push_back(format!("down set_properties {}", ["5 1 true", "6 1 true", "8 1 false", "2 4 2"][n % 4]));
                 b.host.queue.push_back("down get_properties 2 1 2 2 3 1 3 4 3 6 3 7 3 8 4 1 4 3 91 1 91 3 91 5".into());
-            }
-            "doors" => b.set_guard(n % 8 < 3),
+            }),
+            "doors" => match &mut u.board {
+                ThreeH(s) => s.b.set_door(n % 8 < 3),
+                Other(b) => b.set_guard(n % 8 < 3),
+            },
             _ => {}
         }
         if n % 10 == 5 {
-            b.host.queue.push_back(format!("down set_properties {s} {p} {v}"));
+            both!(u, b => b.host.queue.push_back(format!("down set_properties {s} {p} {v}")));
         }
         u.run(100);
-        let Other(b) = &mut u.board else { return None };
-        log.extend(b.mcu.sys.take_watched_writes());
+        log.extend(both!(u, b => b.mcu.sys.take_watched_writes()));
     }
     assert_eq!(u.resets(), 0, "{} {what}: a reset", u.id);
-    let Other(b) = &mut u.board else { return None };
-    let clocks = b.mcu.sys.p.f4.clocks.borrow();
-    let times: Vec<f64> = log.iter().filter(|w| w.1 == at && (steps || w.2 & 0xFF == 1)).map(|w| clocks.ns(w.0) as f64 / 1e6).collect();
+    let times: Vec<f64> = both!(u, b => {
+        let clocks = b.mcu.sys.p.f4.clocks.borrow();
+        log.iter().filter(|w| w.1 == at && (steps || w.2 & 0xFF == 1)).map(|w| clocks.ns(w.0) as f64 / 1e6).collect()
+    });
     assert!(times.len() > 100, "{what}: only {} writes", times.len());
     Some(times.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max))
 }

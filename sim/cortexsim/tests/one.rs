@@ -1,6 +1,7 @@
-//! 4, 4 Pro and Smartmi share one program, Elite and the 4 with an STM32 another. Each
+//! 4, 4 Pro and Smartmi share one program, 3H, Elite and the 4 with an STM32 another. Each
 //! finds its board by what answers on which pins, and the file names the board as well.
 
+mod common;
 mod image;
 
 use cortexsim_core::cpu::Memory;
@@ -28,7 +29,8 @@ fn name(id: &str) -> [u8; 24] {
     out
 }
 
-/// The board of this run, unless it is one with a program of its own.
+/// The board of this run. None for the 3H, whose simulated board is another one: its tests
+/// are at the end.
 fn product() -> Option<&'static Product> {
     let id = std::env::var("SIM_BOARD").ok()?;
     PROGRAMS.iter().any(|(ids, _)| ids.contains(&id.as_str())).then(|| Product::by_id(&id).unwrap())
@@ -136,5 +138,79 @@ fn the_program_is_the_shared_one() {
     for id in PROGRAMS[usize::from(f412(p.id))].0 {
         let Ok(other) = std::fs::read(path.replace(&format!("{}.bin", p.id), &format!("{id}.bin"))) else { continue };
         assert!(ours == part(Product::by_id(id).unwrap(), &other), "{id} differs");
+    }
+}
+
+/// The 3H with its file, or with another name in it. The file is loaded with its header.
+fn three(name_in_file: Option<[u8; 24]>) -> Option<common::Sim> {
+    const SLOT: u32 = 0x0800_C000;
+    let mut s = common::prepare_link()?;
+    if let Some(other) = name_in_file {
+        assert_eq!(s.b.elf.segments[0].paddr, SLOT);
+        assert_eq!((0..24).map(|i| s.b.mcu.mem.read8(tag(true) + i)).collect::<Vec<_>>(), name("mb3"));
+        s.b.mcu.load(&other, tag(true));
+    }
+    Some(s)
+}
+
+fn three_is_up(s: &common::Sim, how: &str) {
+    assert_eq!(s.b.host.first("model").map(|l| l.1.as_str()), Some("model zhimi.airpurifier.mb3"), "{how}");
+}
+
+#[test]
+fn the_3h_is_found_by_its_parts_or_by_the_name() {
+    let Some(mut s) = three(Some(NONE)) else { return };
+    s.run_ms(3000);
+    three_is_up(&s, "no name");
+    let mut s = three(None).unwrap();
+    s.b.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut().for_each(Vec::clear);
+    s.run_ms(5000);
+    three_is_up(&s, "nothing answers");
+    for bus in [1, 2, 3] {
+        let mut s = three(None).unwrap();
+        let sys = s.b.mcu.sys.clone();
+        sys.p.f4.i2c_hold(&sys, bus, u32::MAX);
+        s.run_ms(5000);
+        three_is_up(&s, "a blocked bus");
+    }
+}
+
+#[test]
+fn an_unknown_3h_stays_still() {
+    let Some(mut s) = three(Some(NONE)) else { return };
+    s.b.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut().for_each(Vec::clear);
+    s.run_ms(10_000);
+    assert!(s.b.host.first("model").is_none());
+    assert!(s.b.reset_log.is_empty(), "{:?}", s.b.reset_log);
+    assert_eq!(s.clock(), 0);
+}
+
+/// The file of a 4 with an STM32 fits the same slot: nothing is driven, and the loader can
+/// take the right one.
+#[test]
+fn a_3h_with_the_file_of_a_4_goes_back_to_the_loader() {
+    let Some(mut s) = three(Some(name("mb5a"))) else { return };
+    let _ = s.b.run_ms(3000);
+    assert_eq!(s.read8(0x0800_8000), 1);
+    assert_eq!(s.b.reset_log.len(), 1);
+    assert!(s.b.host.first("model").is_none());
+    assert_eq!(s.clock(), 0);
+}
+
+#[test]
+fn the_program_of_the_3h_is_the_shared_one() {
+    if std::env::var("SIM_BOARD").as_deref() != Ok("mb3") {
+        return;
+    }
+    let (_, base) = PROGRAMS[1];
+    let path = std::env::var("SIM_FILE").unwrap();
+    // The file begins with its header, 512 bytes before the vectors at 0x0800_C200.
+    let slot = std::fs::read(&path).unwrap();
+    let ours = &slot[(base - 0x0800_C000) as usize..(tag(true) - 0x0800_C000) as usize];
+    for id in PROGRAMS[1].0 {
+        let Ok(other) = std::fs::read(path.replace("app-3h.slot.bin", &format!("{id}.bin"))) else { continue };
+        let p = Product::by_id(id).unwrap();
+        let theirs = &p.payload(&other).unwrap()[(base - p.load) as usize..(tag(true) - p.load) as usize];
+        assert!(ours == theirs, "{id} differs");
     }
 }

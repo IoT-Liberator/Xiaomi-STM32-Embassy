@@ -88,10 +88,16 @@ impl Words {
         }
     }
 
-    /// Add to a counter.
+    /// Add to a counter. A word that was never written holds only ones, which is -1: it
+    /// counts on from there, where saturating would keep it there for good.
     pub fn add(&mut self, cell: Cell, amount: u32) {
         if let Some(now) = self.value(cell) {
-            self.want(cell, now.saturating_add(amount));
+            let sum = if now == u32::MAX {
+                now.wrapping_add(amount)
+            } else {
+                now.saturating_add(amount)
+            };
+            self.want(cell, sum);
         }
     }
 

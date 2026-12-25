@@ -58,6 +58,14 @@ pub(super) fn new(tim: Free) -> Deadline<DeadlineTimer> {
     timer()
         .cr2()
         .write(|w| w.set_mms(pac::timer::vals::Mms::ENABLE));
+    // A debugger that halts the core stops the deadline, the time and the watchdog too.
+    // Without one these bits change nothing.
+    #[cfg(feature = "f412")]
+    pac::DBGMCU.apb1fzr().modify(|w| {
+        w.set_tim4(true);
+        w.set_tim5(true);
+        w.set_iwdg(true);
+    });
     let (psc, arr) = clocks().deadline();
     timer().psc().write_value(psc);
     timer().arr().write(|w| w.set_arr(arr));
