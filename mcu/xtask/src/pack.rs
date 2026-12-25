@@ -129,9 +129,11 @@ pub fn build(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Pat
     Ok((elf, out))
 }
 
-/// Refuse a file that names a place on the machine that built it: it would tell about that
-/// machine, and no other one could build the same file.
+/// Refuse a file for a unit that holds a source path. The compiler puts one there for each
+/// panic whose place the program can print. Most begin with the home directory of whoever
+/// built the file, so the file would name that person and depend on that machine.
 pub fn refuse_source_paths(file: &[u8]) -> Result<()> {
+    // How such paths begin on macOS, Linux and Windows, or where Rust keeps sources.
     const PLACES: [&str; 6] = [
         "/Users/",
         "/home/",
