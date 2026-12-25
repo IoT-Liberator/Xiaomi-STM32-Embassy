@@ -1,5 +1,7 @@
-//! Application of the four nominal-RPM boards. It writes no flash and has no way
-//! into a loader, except on the 4 Pro.
+//! The firmware of Elite, 4, 4 Pro and Smartmi, one build for each. The 3H has its own, `app-3h`.
+//!
+//! On an update request the Elite takes the new file itself. The other three hand over to the
+//! original loader.
 #![no_std]
 #![no_main]
 

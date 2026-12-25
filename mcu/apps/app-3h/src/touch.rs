@@ -1,7 +1,7 @@
 //! Touch key on I2C3. The controller raises PC7 when the key state changes; the task then reads
 //! the status register, and keeps polling it while the key is held so that a long press is seen.
 //!
-//! An absent or failing controller (the bench board has none) ends each read in a bus error.
+//! An absent or failing controller ends each read in a bus error.
 //! The key then counts as released, and after an error the task waits before it reads again, so
 //! a floating interrupt line cannot keep the bus busy.
 use board_3h::bus::Bus;
@@ -63,17 +63,10 @@ pub async fn touch_task(mut i2c: Bus, mut irq: ExtiInput<'static, Async>) {
         if let Some(edge) = edge {
             crate::oled::key(edge);
         }
-        if let Some(press) = press {
-            match press {
-                Press::Short => defmt::info!("touch: short"),
-                Press::Long => defmt::info!("touch: long"),
-            }
-            if crate::button::BUTTON_PRESSES
-                .try_send((now_ms, board_3h::TOUCH_ID, press))
-                .is_err()
-            {
-                defmt::warn!("touch press dropped");
-            }
+        match press {
+            Some(Press::Short) => defmt::info!("touch: short"),
+            Some(Press::Long) => defmt::info!("touch: long"),
+            None => {}
         }
         if read.is_err() {
             Timer::after(Duration::from_millis(ERROR_BACKOFF_MS)).await;

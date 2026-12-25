@@ -1,8 +1,7 @@
-//! Acceptance tests of the curve specification §9 (STM32 part) on the pure pieces: the mean,
-//! the curve, when it runs, the precedence layer with its dead band and ramp, the LED and bar
-//! bands, the mode generation and the curve commands.
+//! The curve of Auto and Sleep (`docs/AUTO_CURVE.md`): the mean, the curve, when it runs, its dead band and ramp,
+//! the bands of the LED, the mode generation and the curve commands.
 use purifier_core::curve::{self, CurveParams, CurveSet, STOCK_X};
-use purifier_core::indicator::{BAR_THRESHOLDS, Bands, LED_THRESHOLDS, indicator_input};
+use purifier_core::indicator::{Bands, LED_THRESHOLDS, indicator_input};
 use purifier_core::layer::{Active, Inputs, Layer, Row};
 use purifier_core::mean::{self, Pm25Mean};
 use purifier_core::{
@@ -11,7 +10,7 @@ use purifier_core::{
 };
 
 // ---------------------------------------------------------------------------------------------
-// §2 mean
+// mean
 
 fn filled(value: u16, entries: usize) -> (Pm25Mean, u64) {
     let mut m = Pm25Mean::new();
@@ -100,7 +99,7 @@ fn the_largest_sum_and_rounding_by_tenths() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// §3.1–§3.4 curve
+// curve
 
 /// Measured stock speeds, used as command units in these tests.
 const Y: [u16; 6] = [390, 770, 1300, 1600, 1900, 2150];
@@ -277,7 +276,7 @@ fn the_anchors_are_the_auto_steps_and_the_curve_waits_for_its_parameters() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// §3.6 precedence, dead band, ramp
+// precedence, dead band, ramp
 
 fn active(y: [u16; 6]) -> Active {
     Active {
@@ -297,7 +296,7 @@ fn inputs(now_ms: u64, mean_x10: Option<u16>) -> Inputs {
         params: CurveParams::AUTO_DEFAULT,
         active: Some(active(Y)),
         mean_x10,
-        legacy: 1_600,
+        stepped: 1_600,
         floor: 0,
     }
 }
@@ -398,7 +397,7 @@ fn a_lost_reading_in_auto_runs_at_the_capped_no_reading_speed_and_in_sleep_at_y0
 }
 
 #[test]
-fn manual_and_an_inactive_curve_keep_todays_demand() {
+fn manual_and_an_inactive_curve_keep_the_speed_of_the_table() {
     let mut layer = Layer::new();
     let manual = Inputs {
         set: None,
@@ -406,12 +405,12 @@ fn manual_and_an_inactive_curve_keep_todays_demand() {
     };
     assert_eq!(Layer::row(&manual), Row::Manual);
     assert_eq!(layer.step(&manual).demand, 1_600);
-    let legacy = Inputs {
+    let stepped = Inputs {
         active: None,
         ..inputs(0, Some(500))
     };
-    assert_eq!(Layer::row(&legacy), Row::Legacy);
-    let out = layer.step(&legacy);
+    assert_eq!(Layer::row(&stepped), Row::Stepped);
+    let out = layer.step(&stepped);
     assert_eq!((out.demand, out.curve_target, out.ramp_cmd), (1_600, 0, 0));
 }
 
@@ -420,7 +419,7 @@ fn entering_from_manual_starts_at_the_published_demand() {
     let mut layer = Layer::new();
     let manual = Inputs {
         set: None,
-        legacy: 1_000,
+        stepped: 1_000,
         ..inputs(0, Some(0))
     };
     layer.step(&manual);
@@ -437,7 +436,7 @@ fn entering_from_manual_starts_at_the_published_demand() {
     // A manual demand above y₅ is limited to y₅.
     let mut layer = Layer::new();
     layer.step(&Inputs {
-        legacy: 3_000,
+        stepped: 3_000,
         ..manual
     });
     assert_eq!(layer.step(&inputs(10, Some(0))).ramp_cmd, 2_150);
@@ -561,7 +560,7 @@ fn a_lower_cap_lowers_at_once() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// §3.7 LED and bar
+// LED
 
 #[test]
 fn bands_rise_at_the_threshold_and_fall_three_below() {
@@ -573,12 +572,10 @@ fn bands_rise_at_the_threshold_and_fall_three_below() {
     assert_eq!(led.update(Some(1_500)), Some(2));
     assert_eq!(led.update(Some(1_471)), Some(2));
     assert_eq!(led.update(Some(1_469)), Some(1));
-    let mut bar = Bands::new(BAR_THRESHOLDS);
-    assert_eq!(bar.update(Some(350)), Some(1));
-    assert_eq!(bar.update(Some(1_600)), Some(3));
+    assert_eq!(led.update(Some(1_600)), Some(2));
     // Silence: no band; the next value sets the band without hysteresis.
-    assert_eq!(bar.update(None), None);
-    assert_eq!(bar.update(Some(330)), Some(0));
+    assert_eq!(led.update(None), None);
+    assert_eq!(led.update(Some(730)), Some(0));
 }
 
 #[test]
@@ -598,7 +595,7 @@ fn the_indicator_follows_the_reading_while_warming_up_and_nothing_when_silent() 
 }
 
 // ---------------------------------------------------------------------------------------------
-// §3.9 mode generation, §4.2 curve commands
+// Mode generation and curve commands
 
 fn settings(power: bool, mode: Mode) -> Settings {
     Settings {
@@ -774,7 +771,7 @@ fn a_power_dip_is_seen_once() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// §3.10 rpm
+// rpm
 
 #[test]
 fn rpm_from_one_second_windows() {
@@ -794,7 +791,7 @@ fn the_ramp_rises_again_after_a_descent() {
     let mut layer = Layer::new();
     layer.step(&Inputs {
         active: None,
-        legacy: 1_600,
+        stepped: 1_600,
         ..inputs(0, None)
     });
     let quiet = Inputs {

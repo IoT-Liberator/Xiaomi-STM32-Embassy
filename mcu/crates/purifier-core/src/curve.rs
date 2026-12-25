@@ -120,7 +120,7 @@ pub fn cap_speed(y: [u16; ANCHORS], cap: u8) -> u16 {
 }
 
 /// The curve command for a mean of `pm25_x10` tenths of µg/m³, with shifted anchors `x` (from
-/// [`CurveParams::shifted`]), anchor speeds `y`, γ and cap (§3.2).
+/// [`CurveParams::shifted`]), anchor speeds `y`, γ and cap (`docs/AUTO_CURVE.md`).
 #[must_use]
 pub fn command(xs: [i16; ANCHORS], ys: [u16; ANCHORS], params: CurveParams, pm25_x10: u16) -> u16 {
     let pm = f32::from(pm25_x10) / 10.0;

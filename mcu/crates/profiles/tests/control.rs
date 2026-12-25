@@ -1,11 +1,10 @@
-//! Product speed, Auto, and mode-cycle regression vectors.
+//! Speeds, Auto and mode cycle of the four models that work in RPM.
 use purifier_core::{
     Controller, CurveReject, Mode, Reject, Request, Settings,
-    button::Press,
-    panel::{Key, action_for, next_mode_for},
+    panel::next_mode_for,
     profile::{AirSample, Rpm, SpeedProfile},
 };
-use purifier_profiles::{MB3, MB5, MEB1, VB4, ZA1};
+use purifier_profiles::{MB5, MEB1, VB4, ZA1};
 
 fn initial(mode: Mode) -> Settings {
     Settings {
@@ -32,7 +31,7 @@ fn demand(ctl: &mut Controller, now: u64, pm: u16, coarse: Option<u16>) -> u16 {
 
 #[test]
 fn active_length_controls_restore_requests_and_cadr() {
-    for profile in [&MB3, &MEB1, &MB5, &VB4, &ZA1] {
+    for profile in [&MEB1, &MB5, &VB4, &ZA1] {
         let s = initial(Mode::Favorite);
         let mut ctl = Controller::for_profile(s, profile).unwrap();
         for (i, &rpm) in profile.favorite_rpm.iter().enumerate() {
@@ -40,7 +39,8 @@ fn active_length_controls_restore_requests_and_cadr() {
             ctl.apply(Request::SetFavoriteLevel(index)).unwrap();
             assert_eq!(u32::from(demand(&mut ctl, 0, 1, None)), rpm);
             assert_eq!(profile.favorite_index(rpm), Some(index));
-            assert_eq!(profile.volume_for(3600, rpm), profile.cadr.map(|v| v[i]));
+            let volume = profile.volume_at(3600, u16::try_from(rpm).unwrap());
+            assert_eq!(volume, profile.cadr.map_or(0, |v| v[i]));
         }
         let invalid = u8::try_from(profile.favorite_rpm.len()).unwrap();
         let before = ctl.settings();
@@ -60,13 +60,12 @@ fn active_length_controls_restore_requests_and_cadr() {
             .is_none()
         );
         assert_eq!(profile.favorite_index(1), None);
-        assert_eq!(profile.volume_for(3600, 1), None);
         ctl.apply(Request::SetPower(false)).unwrap();
         assert_eq!(demand(&mut ctl, 0, 1, None), 0);
     }
-    assert_eq!(MB5.volume_for(3600, 2000), Some(400));
-    assert_eq!(VB4.volume_for(3600, 1650), Some(500));
-    assert_eq!(MEB1.volume_for(3600, 470), None);
+    assert_eq!(MB5.volume_at(3600, 2000), 400);
+    assert_eq!(VB4.volume_at(3600, 1650), 500);
+    assert_eq!(MEB1.volume_at(3600, 470), 0);
 }
 
 #[test]
@@ -85,19 +84,11 @@ fn smartmi_skips_manual_everywhere() {
     assert_eq!(ctl.mode_gen(), 0);
     for mode in [Mode::Favorite, Mode::Auto, Mode::Sleep] {
         let action = next_mode_for(&ctl);
-        assert_eq!(action, action_for(Key::Touch, Press::Short, &ctl));
         for req in action.requests() {
             ctl.apply(req).unwrap();
         }
         assert_eq!(ctl.settings().mode, mode);
     }
-    ctl.apply(Request::SetChildLock(true)).unwrap();
-    assert!(
-        action_for(Key::Touch, Press::Short, &ctl)
-            .requests()
-            .next()
-            .is_none()
-    );
 }
 
 #[test]
@@ -115,7 +106,7 @@ fn nominal_speeds_do_not_round_trip_through_integer_hz() {
         elite.demand_rpm(19003, AirSample::default()).unwrap().get(),
         470
     );
-    assert_eq!(Rpm::new(390).unwrap().legacy_hz(), 97);
+    assert_eq!(Rpm::new(390).unwrap().whole_hz(), 97);
     assert_eq!(Rpm::new(470).unwrap().get(), 470);
     assert_eq!(Rpm::new(0), None);
 }
@@ -199,17 +190,7 @@ fn both_of_xiaomi_4_run_the_highest_speed_from_150() {
 }
 
 #[test]
-fn replacing_a_unit_table_is_atomic() {
-    let mut ctl = Controller::for_profile(initial(Mode::Favorite), &MB5).unwrap();
-    let mut table = MB5.speeds().unwrap();
-    assert_eq!(table.favorites_mut().len(), 12);
-    table.favorites_mut()[0] = 460;
-    assert!(ctl.set_unit_speeds(table));
-    table.favorites_mut()[0] = 5555;
-    assert!(!ctl.set_unit_speeds(table));
-    assert!(!ctl.set_unit_speeds(MB3.speeds().unwrap()));
-    assert_eq!(demand(&mut ctl, 0, 0, None), 460);
-    assert_eq!(MB5.favorite_rpm[0], 450);
+fn a_profile_with_a_table_of_another_length_or_without_speed_is_refused() {
     assert!(
         SpeedProfile {
             cadr: Some(&[1]),

@@ -1,11 +1,10 @@
-//! The EEPROM is written only into a recognised v17 image, as v17 writes it (owner,
-//! 2026-12-05: the units are backed up over SWD; the host's backup confirmation is logged and
-//! no longer gates the writes). The backup messages serve the image loaded at start, which
-//! stays as it was read.
+//! The settings memory (EEPROM) of the 3H: read at the start, then kept at what the firmware
+//! wants there.
 //!
-//! The written fields are v17's own (`docs/MIIO_PARITY.md`): each [`Cell`] keeps
-//! the stored word and the word the firmware wants there, and the writer brings the device to
-//! the wanted words, one page write per word, each read back. Only into a recognised image.
+//! The fields are those of the original firmware (`docs/EEPROM_LAYOUT.md`), so that the settings
+//! stay when one replaces the other. Each [`Cell`] keeps the stored word and the wanted one, and
+//! the writer brings the device to the wanted words, one page write for each, read back. It
+//! writes only into an image with the model marker. [`image`] stays as it was read at the start.
 use core::sync::atomic::{AtomicU8, Ordering};
 use purifier_sensors::storage::{Codec, Field, Storage, Sync};
 
@@ -66,7 +65,7 @@ pub fn state() -> NvState {
 pub fn image() -> Option<&'static [u8; eeprom_3h::SIZE]> {
     IMAGE.lock(|image| image.get())
 }
-/// Ask for `FILTER_USE` to become `used` weighted seconds (EEPROM_LAYOUT.md §3).
+/// Ask for `FILTER_USE` to become `used` weighted seconds (`docs/EEPROM_LAYOUT.md`).
 pub fn save_filter_use(used: u32) {
     want(Cell::FILTER_USE, used);
 }
@@ -89,7 +88,7 @@ pub fn add_use_time(seconds: u32) {
     add(Cell::USE_TIME, seconds);
 }
 
-/// Add to a counter cell, saturating.
+/// Add to a counter cell. It wraps.
 pub fn add(cell: Cell, amount: u32) {
     if SETTINGS.add(cell.index(), amount) {
         SAVE.signal(());
@@ -97,7 +96,7 @@ pub fn add(cell: Cell, amount: u32) {
 }
 
 /// Ask for `cell` to hold `value`. The newest value wins; it is written once a recognised
-/// image is loaded and writes are allowed.
+/// image is loaded.
 pub fn want(cell: Cell, value: u32) {
     if SETTINGS.want(cell.index(), value) {
         SAVE.signal(());
@@ -112,7 +111,7 @@ pub fn value(cell: Cell) -> Option<u32> {
         .flatten()
 }
 
-/// Load the image, then keep the written fields at their targets, when it is allowed.
+/// Load the image, then keep the written fields at their targets.
 pub async fn run<B: embedded_hal_async::i2c::I2c>(
     bus: &mut B,
     image: &'static mut [u8; eeprom_3h::SIZE],
@@ -120,8 +119,7 @@ pub async fn run<B: embedded_hal_async::i2c::I2c>(
     load(bus, image).await;
     let mut held_logged = false;
     loop {
-        // Woken by a new value, and every few seconds for a confirmation that came later or a
-        // write to try again.
+        // Woken by a new value, and every few seconds for a write to try again.
         let _ = embassy_time::with_timeout(embassy_time::Duration::from_secs(5), SAVE.wait()).await;
         board_3h::boot_attempt::note_step(board_3h::boot_attempt::step::STORAGE);
         SETTINGS
@@ -155,7 +153,7 @@ pub fn fault() -> bool {
         NvState::Pending | NvState::Recognised => false,
     }
 }
-/// Read and verify the image, retaining it for the backup messages.
+/// Read and verify the image, and keep it.
 pub async fn load<B: embedded_hal_async::i2c::I2c>(
     bus: &mut B,
     image: &'static mut [u8; eeprom_3h::SIZE],

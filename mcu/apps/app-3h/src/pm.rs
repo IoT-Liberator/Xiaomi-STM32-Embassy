@@ -51,9 +51,8 @@ const ANSWER_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long SET is held low to bring the sensor back to its frame stream.
 const SET_PULSE: Duration = Duration::from_secs(1);
 
-/// The value reported for a reading: the existing Rust correction for header 0x42 and, for header 0x43,
-/// the sensor's own calibration coefficient divided out when it was read (owner decision
-/// 2026-12-04, DRIVER_PMS.md).
+/// The value reported for a reading: converted as the original does for an H42 sensor, and with
+/// the sensor's own calibration coefficient divided out for an H43 (`docs/DRIVER_PMS.md`).
 fn report(reading: &drv_pms::Reading, calibration: Option<u8>) -> u16 {
     match (reading.kind(), calibration) {
         (Kind::H43, Some(c)) => cubic::uncalibrate(reading.reported_pm25(), c),

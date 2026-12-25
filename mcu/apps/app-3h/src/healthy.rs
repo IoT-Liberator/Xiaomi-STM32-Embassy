@@ -5,7 +5,7 @@ use embassy_time::{Duration, Instant, Timer};
 
 static SUPERVISOR_PASSES: AtomicU32 = AtomicU32::new(0);
 static HOST_ANSWERED: AtomicBool = AtomicBool::new(false);
-/// Placeholder until bench data establishes a suitable interval.
+/// The supervisor must have made progress in each of these intervals.
 const SLICE: Duration = Duration::from_millis(500);
 /// Without any answer from the host for this long after start-up, the boot counts as failed:
 /// the fan stops and the MCU resets, so repeated failures reach the loader window, where the

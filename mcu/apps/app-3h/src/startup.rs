@@ -148,7 +148,7 @@ core::arch::global_asm!(
 // pointer (the loader does not load ours, STOCK_BOOTLOADER.md §4.3) and tail-calls the
 // clean-up, which touches registers and its own stack only and returns with interrupts still
 // masked. If the clean-up cannot put the core on HSI the clock is unknown and the firmware
-// does not start (S7): every peripheral is in reset, so nothing is driven, and the core resets.
+// does not start: every peripheral is in reset, so nothing is driven, and the core resets.
 // The attempt counted by `__early_reset` is kept, so repeated failures reach the loader window
 // (BOOT_ATTEMPT.md).
 core::arch::global_asm!(

@@ -1,5 +1,5 @@
 //! Static product data, independent of HAL and wire identifiers.
-//! Tables describe reference firmware, before overrides from individual units.
+//! The speeds are those of the original firmware of each model.
 #![no_std]
 #![forbid(unsafe_code)]
 pub mod motor;
@@ -7,11 +7,11 @@ pub mod tone;
 
 use purifier_core::profile::SpeedProfile;
 
-/// Reference 3H v17, RAM 0x20000000.
+/// Favorite speeds of the 3H. The board crate has its whole speed table.
 pub const MB3_FAVORITE_RPM: [u32; 15] = [
     390, 660, 770, 1200, 1250, 1300, 1360, 1410, 1510, 1560, 1600, 1700, 1900, 1980, 2150,
 ];
-/// Reference 3H v17, RAM 0x2000003C.
+/// Clean air of the 3H in m³/h at these speeds.
 pub const MB3_CADR: [u32; 15] = [
     36, 49, 108, 185, 204, 209, 230, 251, 268, 282, 288, 319, 336, 376, 405,
 ];
@@ -19,22 +19,7 @@ pub const MB3_CADR: [u32; 15] = [
 const STANDARD_PM: [u16; 5] = [20, 35, 55, 100, 150];
 const COARSE: Option<[u16; 5]> = Some([8, 16, 24, 32, 41]);
 
-/// 3H 0017 reference unit. Keep its independent legacy Hz curve.
-pub static MB3: SpeedProfile = SpeedProfile {
-    favorite_rpm: &MB3_FAVORITE_RPM,
-    cadr: Some(&MB3_CADR),
-    manual_rpm: Some([770, 1600, 1900]),
-    sleep_rpm: 390,
-    auto_rpm: [390, 770, 1300, 1600, 1900, 2150],
-    pm25_limits: [35, 75, 115, 150, 250],
-    coarse_limits: None,
-    top_from: 251,
-    margin: 0,
-    interval_ms: 0,
-    hold_ms: 0,
-};
-
-/// Elite 0057 meb1 table at 0x2000318c. The neighboring mea1 table differs.
+/// Elite 0057 meb1 table at 0x2000318c.
 pub static MEB1: SpeedProfile = SpeedProfile {
     favorite_rpm: &[
         470, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1550, 1600, 1650, 1700,

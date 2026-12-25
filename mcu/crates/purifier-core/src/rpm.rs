@@ -1,4 +1,4 @@
-//! Measured motor speed for `Telemetry::Motor` (curve specification §3.10).
+//! Measured motor speed, as reported to the host.
 //!
 //! The supervisor already takes the tach pulses at every step; the meter adds those same counts
 //! over one-second windows, so no second counter competes for the pulses.

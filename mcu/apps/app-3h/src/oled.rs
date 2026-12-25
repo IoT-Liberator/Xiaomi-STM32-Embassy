@@ -6,8 +6,8 @@
 //! into its frame and sends the frame only when it changed (a hash of the bytes). Brightness
 //! follows the UI: the panel goes off before a dark frame and comes on after a fresh one.
 //!
-//! A transfer error sets the panel up again after a pause, so a missing or failing panel (the
-//! bench board may have none) cannot hold the task in a tight loop.
+//! A transfer error sets the panel up again after a pause, so a missing or failing panel
+//! cannot hold the task in a tight loop.
 use drv_ssd1327::{Interface, Ssd1327};
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;

@@ -32,7 +32,7 @@ impl Instant {
 pub enum Drive<S = NonZeroU16> {
     /// Abstract safe stop: no clock, with board-defined stop action (R1–R3, R6, R12).
     Stop,
-    /// Positive command in the controller’s native unit. Legacy callers use whole Hz.
+    /// Positive command in the controller’s native unit. On the 3H whole Hz, elsewhere RPM.
     Run(S),
 }
 /// Door observation.

@@ -27,10 +27,10 @@ impl Rpm {
         self.0.get()
     }
 
-    /// Compatibility with boards that command whole Hz (390 rpm maps to 97 Hz).
-    /// Do not use this for a timer that accepts fractional frequencies.
+    /// The clock in whole Hz, rounded down (390 rpm is 97 Hz). Not for a timer that takes
+    /// fractions.
     #[must_use]
-    pub const fn legacy_hz(self) -> u16 {
+    pub const fn whole_hz(self) -> u16 {
         self.get() / 4
     }
 }
@@ -79,14 +79,6 @@ impl SpeedProfile {
             .iter()
             .position(|v| *v == rpm)
             .and_then(|i| u8::try_from(i).ok())
-    }
-
-    /// Whole cubic metres for a known reference speed and elapsed seconds.
-    #[must_use]
-    pub fn volume_for(&self, seconds: u32, rpm: u32) -> Option<u32> {
-        let i = self.favorite_index(rpm)?;
-        let cadr = *self.cadr?.get(usize::from(i))?;
-        Some(seconds.saturating_mul(cadr) / 3600)
     }
 
     /// Whole cubic metres at any speed: between two favorite levels the delivery of
@@ -196,13 +188,6 @@ pub struct UnitSpeeds {
 }
 
 impl UnitSpeeds {
-    /// Only active favorite slots can be changed before validation.
-    pub fn favorites_mut(&mut self) -> &mut [u16] {
-        self.favorite_rpm
-            .get_mut(..usize::from(self.active))
-            .unwrap_or_default()
-    }
-
     /// The active part of the unit table.
     #[must_use]
     pub fn favorites(&self) -> &[u16] {

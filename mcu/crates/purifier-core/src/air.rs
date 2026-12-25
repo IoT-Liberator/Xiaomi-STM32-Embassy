@@ -1,8 +1,8 @@
-//! Freshness tracking for PM2.5 measurements.
+//! Age of a measurement: a value counts only while it is fresh.
 use crate::Instant;
 use core::num::NonZeroU32;
 
-/// Latest PM2.5 reading with an age limit.
+/// Latest reading of a sensor, with an age limit.
 pub struct Fresh<T: Copy> {
     stale_after_ms: NonZeroU32,
     reading: Option<(Instant, T)>,
@@ -17,8 +17,8 @@ impl<T: Copy> Fresh<T> {
         }
     }
     /// Replace the latest reading.
-    pub fn update(&mut self, now: Instant, pm25: T) {
-        self.reading = Some((now, pm25));
+    pub fn update(&mut self, now: Instant, value: T) {
+        self.reading = Some((now, value));
     }
     /// Return the reading while its age is below the limit; backwards time has age zero.
     #[must_use]

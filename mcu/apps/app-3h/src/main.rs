@@ -101,9 +101,6 @@ fn motor_params() -> Option<MotorParams> {
     MotorParams::new(board_3h::motor_params()).ok()
 }
 
-// Sample each EXTI edge arriving while the wait is armed and each dedicated TIM4 tick.
-// A complete open pulse inside a re-arm gap (< 5 ms) can be missed; S1
-// bounds reaction to the open state through the periodic poll.
 /// Fan restart asked on the panel (fault screen, door closed, confirmed).
 static CLEAR_FAULT: AtomicBool = AtomicBool::new(false);
 
@@ -124,6 +121,8 @@ struct MotorPort {
 }
 
 impl MotorIo<NonZeroU16> for MotorPort {
+    /// An edge of the door contact, or the tick of TIM4. An opening that ends again within the
+    /// 5 ms between two waits can be missed. A door that stays open is seen at the next tick.
     async fn wait(&mut self) -> Instant {
         embassy_futures::select::select(self.door.wait_for_any_edge(), SUP_TICK.wait()).await;
         Instant::from_millis(embassy_time::Instant::now().as_millis())
@@ -248,7 +247,7 @@ async fn main(spawner: Spawner) {
     // SAFETY: first statement of `main`: RAM is initialised, no driver exists and interrupts
     // are still masked (see `startup`). They stay masked until the end of this function.
     unsafe { board_3h::handoff::select_runtime_vectors() };
-    // A probe attach must not trip the supervisor deadline (bench, 2026-12-04).
+    // A probe attach must not trip the supervisor deadline.
     board_3h::debug_halt::freeze_supervisor_timers_on_halt();
     RESET_CAUSE.store(board_3h::take_reset_cause(), Ordering::Relaxed);
     let board = board_3h::init();
@@ -290,7 +289,7 @@ async fn main(spawner: Spawner) {
     interrupt::typelevel::SDIO::set_priority(interrupt::Priority::P5);
     interrupt::typelevel::SPI4::set_priority(interrupt::Priority::P6);
     // The link and sensor UART interrupts stay below the motor executor: no amount of
-    // traffic can preempt or delay the supervisor (S4, S5).
+    // traffic can preempt or delay the supervisor.
     interrupt::typelevel::USART1::set_priority(interrupt::Priority::P7);
     interrupt::typelevel::USART6::set_priority(interrupt::Priority::P7);
     // The touch edge only wakes a thread-mode task; it stays below the motor executor.

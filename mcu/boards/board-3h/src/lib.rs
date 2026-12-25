@@ -168,19 +168,11 @@ pub const BUTTON: purifier_core::button::ButtonConfig = purifier_core::button::B
 /// Buzzer tone, as the stock firmware plays it.
 pub const BUZZER_TONE_HZ: u32 = 3_100;
 /// Placeholder pattern durations; bench validation is required.
-pub const BEEP: purifier_core::beep::BeepConfig = purifier_core::beep::BeepConfig {
-    chirp_ms: 60,
-    identify_on_ms: 500,
-    identify_off_ms: 500,
-};
+pub const BEEP: purifier_core::beep::BeepConfig = purifier_core::beep::BeepConfig { chirp_ms: 60 };
 /// Button sampling period in milliseconds.
 pub const BUTTON_POLL_MS: u64 = 10;
 /// Button active-low polarity is inferred [V] and requires bench confirmation.
 pub const BUTTON_ACTIVE_LOW: bool = true;
-/// Back button identifier on the host link (key 1 of the input specification).
-pub const BUTTON_ID: u8 = 1;
-/// Touch key identifier on the host link (key 0 of the input specification).
-pub const TOUCH_ID: u8 = 0;
 /// Touch controller 7-bit I2C address on I2C3.
 pub const TOUCH_ADDR: u8 = 0x10;
 /// Touch controller status register; bit 0 set while the key is touched.

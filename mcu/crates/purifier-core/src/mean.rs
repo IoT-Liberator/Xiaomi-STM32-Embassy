@@ -1,4 +1,4 @@
-//! One-minute mean of PM2.5 that feeds the Auto and Sleep curves (curve specification §2).
+//! One-minute mean of PM2.5 that feeds the Auto and Sleep curves (`docs/AUTO_CURVE.md`).
 //!
 //! The control task ticks the ring once a second. Each tick adds one entry: the latest reading
 //! if it is younger than [`ENTRY_MAX_AGE_MS`], otherwise a gap. A reading above [`VALID_MAX`]
@@ -29,7 +29,7 @@ pub struct Pm25Mean {
     len: usize,
     valid: usize,
     sum: u32,
-    /// Latest reading: time and value, valid or not.
+    /// Latest reading: time and value.
     latest: Option<(u64, u16)>,
     /// Time of the latest valid reading.
     last_valid_at: Option<u64>,
@@ -67,9 +67,7 @@ impl Pm25Mean {
     pub fn tick(&mut self, now_ms: u64) {
         let entry = self
             .latest
-            .filter(|&(at, value)| {
-                value <= VALID_MAX && now_ms.saturating_sub(at) < ENTRY_MAX_AGE_MS
-            })
+            .filter(|&(at, _)| now_ms.saturating_sub(at) < ENTRY_MAX_AGE_MS)
             .map(|(_, value)| value);
         if let Some(slot) = self.ring.get_mut(self.next) {
             if self.len == ENTRIES {
@@ -92,7 +90,7 @@ impl Pm25Mean {
         }
     }
 
-    /// Valid entries in the ring.
+    /// Entries in the ring that are no gap.
     #[must_use]
     pub const fn valid_entries(&self) -> usize {
         self.valid
@@ -111,9 +109,7 @@ impl Pm25Mean {
         if !self.sensor_alive(now_ms) {
             return None;
         }
-        self.latest
-            .filter(|&(_, value)| value <= VALID_MAX)
-            .map(|(_, value)| value)
+        self.latest.map(|(_, value)| value)
     }
 
     /// Mean in tenths of µg/m³ at `now_ms`, rounded half up, or `None` while the ring has

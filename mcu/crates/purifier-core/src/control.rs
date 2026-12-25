@@ -202,13 +202,12 @@ pub enum CurveReject {
     Stale,
 }
 
-/// Cause of the last effective mode change, as reported in `CurveState`.
+/// Cause of the last effective mode change, as reported in `91:30`.
 pub const CAUSE_INTENT: u8 = 0;
-/// A mode change by a context switch (`SetModeIf` without start).
+/// A mode change by a context switch (`91:32` without start).
 pub const CAUSE_CONTEXT: u8 = 1;
 
-// Existing 3H applications and curves use whole Hz. New products keep RPM
-// through the control step, with only one active table per controller.
+// The 3H works in whole Hz of its fan clock, the four other models in RPM.
 #[derive(Clone, Copy)]
 enum Speeds {
     Clock(Option<SpeedTable>),
@@ -278,7 +277,7 @@ impl Controller {
         Some(controller)
     }
 
-    /// The product attached to this controller, or None for the legacy 3H Hz path.
+    /// The speeds of the model, or None on the 3H, which works in whole Hz.
     #[must_use]
     pub const fn profile(&self) -> Option<&'static SpeedProfile> {
         match self.speeds {
@@ -294,23 +293,8 @@ impl Controller {
             .is_none_or(|profile| profile.manual_rpm.is_some())
     }
 
-    /// Apply a complete unit calibration. On rejection the current table and
-    /// classification remain unchanged.
-    #[must_use]
-    pub fn set_unit_speeds(&mut self, table: UnitSpeeds) -> bool {
-        let Some(profile) = self.profile() else {
-            return false;
-        };
-        if !table.valid_for(profile) {
-            return false;
-        }
-        self.speeds = Speeds::Nominal(profile, table);
-        self.auto_band = AutoState::new();
-        true
-    }
-
-    /// Nominal demand before safety and quantization. No RPM is reconstructed
-    /// from a legacy Hz request. Missing air samples use the sleep target.
+    /// Nominal demand before safety and quantization. None on the 3H, which works in whole
+    /// Hz. Missing air samples use the sleep target.
     #[must_use]
     pub fn demand_rpm(&mut self, now_ms: u64, sample: AirSample) -> Option<Rpm> {
         let Speeds::Nominal(profile, table) = &self.speeds else {
@@ -330,7 +314,7 @@ impl Controller {
         }
     }
 
-    /// Favorite speed, and whether a level has it. None on the legacy 3H Hz path.
+    /// Favorite speed, and whether a level has it. None on the 3H, which works in whole Hz.
     #[must_use]
     pub fn favorite_rpm(&self) -> Option<(u16, bool)> {
         let Speeds::Nominal(_, table) = &self.speeds else {
@@ -345,7 +329,7 @@ impl Controller {
         }
     }
 
-    /// Replace the legacy speed table, for speeds stored per unit (the stock EEPROM) or changed at run
+    /// Replace the speed table of the 3H, whose speeds are in its EEPROM or changed at run
     /// time. `None` stops the fan, as at start without a table.
     pub fn set_table(&mut self, table: Option<SpeedTable>) {
         if let Speeds::Clock(current) = &mut self.speeds
@@ -515,7 +499,7 @@ impl Controller {
             Mode::Manual | Mode::Favorite => None,
         }
     }
-    /// `SetCurve` (§4.2): replace one set atomically.
+    /// `91:31`: replace one set atomically.
     ///
     /// # Errors
     /// `OutOfRange` for revision 0, a value out of range or anchors that no longer increase;
@@ -539,7 +523,7 @@ impl Controller {
         }
         Ok(())
     }
-    /// `SetModeIf` (§4.2): a context switch (`start = false`) or a start from off
+    /// `91:32`: a context switch (`start = false`) or a start from off
     /// (`start = true`), conditional on the mode generation and the revision of the set.
     ///
     /// # Errors
@@ -585,7 +569,7 @@ impl Controller {
             Ok(self.commit(next, CAUSE_CONTEXT))
         }
     }
-    /// `SetIfGen` (§4.2): power and/or mode, conditional on the mode generation, for any mode.
+    /// `91:33`: power and/or mode, conditional on the mode generation, for any mode.
     /// Power is applied first, then the mode; the generation grows by exactly one.
     ///
     /// # Errors
