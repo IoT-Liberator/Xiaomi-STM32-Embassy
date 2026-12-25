@@ -31,7 +31,9 @@ does the first one after a fault in between:
 
 1. The controller goes off, and the pins become outputs.
 2. SCL gets up to nine clocks, until the device lets SDA go.
-3. A START and a STOP bring every device to its beginning.
+3. A START, one bit and a STOP bring every device to its beginning. They move both lines
+   even if these are high: the input filter of an STM32F1 can keep a low level that is long
+   gone, and only an edge ends that.
 4. The controller is reset and gets its clock settings again.
 
 A transfer that had not begun then goes out. One that broke off fails and is tried

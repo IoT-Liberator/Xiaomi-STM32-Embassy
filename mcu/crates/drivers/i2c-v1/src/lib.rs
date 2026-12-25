@@ -162,8 +162,14 @@ impl<P: Port> Master<P> {
             self.port.scl(true);
             self.pause(HALF_US);
         }
-        // START and STOP: every device is at the beginning again.
+        // START, one bit and STOP: every device is at the beginning again. Both lines move
+        // each time. The input filter of the F1 can keep a low level of either line that is
+        // long gone, and only an edge on that line ends it, no reset (ES0340).
         self.port.sda(false);
+        self.pause(HALF_US);
+        self.port.scl(false);
+        self.pause(HALF_US);
+        self.port.scl(true);
         self.pause(HALF_US);
         self.port.sda(true);
         self.pause(HALF_US);

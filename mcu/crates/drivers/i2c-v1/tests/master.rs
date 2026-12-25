@@ -35,12 +35,15 @@ struct Bus {
     /// Clocks the device needs before it lets SDA go.
     held: u8,
     stuck: bool,
+    /// The input filter keeps an old low level of SCL and of SDA. An edge ends it.
+    kept: [bool; 2],
     present: bool,
     memory: [u8; 32],
     at: usize,
     written: Vec<u8>,
     stops: u32,
     scl: bool,
+    sda: bool,
     clocks: u32,
     dead: bool,
 }
@@ -63,6 +66,7 @@ impl Bus {
             pos_ack: true,
             held: 0,
             stuck: false,
+            kept: [false; 2],
             present: true,
             // First bits low: a byte too many blocks the bus.
             memory: std::array::from_fn(|i| i as u8 + 1),
@@ -70,6 +74,7 @@ impl Bus {
             written: vec![],
             stops: 0,
             scl: true,
+            sda: true,
             clocks: 0,
             dead: false,
         }
@@ -140,7 +145,8 @@ impl Bus {
             self.stops += 1;
         }
         if self.cr1 & 1 << 8 != 0 {
-            if self.phase == Phase::Idle && (self.held > 0 || self.stuck) {
+            if self.phase == Phase::Idle && (self.held > 0 || self.stuck || self.kept != [false; 2])
+            {
                 return;
             }
             self.cr1 &= !(1 << 8);
@@ -171,7 +177,8 @@ impl Port for Bus {
                         self.sr1 |= 1 << 7;
                     }
                 }
-                let busy = self.phase != Phase::Idle || self.held > 0 || self.stuck;
+                let kept = self.kept != [false; 2];
+                let busy = self.phase != Phase::Idle || self.held > 0 || self.stuck || kept;
                 u16::from(busy) << 1
             }
             Reg::Dr => {
@@ -244,9 +251,13 @@ impl Port for Bus {
                 self.held = self.held.saturating_sub(1);
             }
         }
+        self.kept[0] &= high == self.scl;
         self.scl = high;
     }
-    fn sda(&mut self, _: bool) {}
+    fn sda(&mut self, high: bool) {
+        self.kept[1] &= high == self.sda;
+        self.sda = high;
+    }
     fn sda_high(&mut self) -> bool {
         self.held == 0
     }
@@ -361,8 +372,26 @@ fn a_blocked_bus_is_freed_by_the_transfer_that_finds_it() {
         // A held line is freed at the start already, a stuck controller now.
         assert_eq!(master.write(0x50, &[8]), Ok(()));
         assert_eq!(master.write(0x50, &[9]), Ok(()));
-        assert_eq!(bus.clocks, u32::from(held));
+        // One more belongs to the START and STOP behind them.
+        assert_eq!(bus.clocks, u32::from(held) + 1);
         assert_eq!(bus.setup, [36, 180, 37], "the clock is set up again");
+    }
+}
+
+/// Both lines are high, and still the controller sees a busy bus, also after its reset.
+#[test]
+fn an_input_filter_that_keeps_an_old_level_gets_its_edge() {
+    for kept in [[true, false], [false, true], [true, true]] {
+        let mut bus = Bus::new(0, 1);
+        bus.kept = kept;
+        bus.write(Reg::Cr1, 1 << 15);
+        bus.write(Reg::Cr1, 1);
+        assert_eq!(bus.read(Reg::Sr2), 2, "the reset alone does not help");
+        bus.setup = [36, 180, 37];
+        let mut master = Master::new(Lent(&mut bus), 5000);
+        assert_eq!(master.write(0x50, &[7]), Ok(()), "{kept:?}");
+        assert_eq!((bus.kept, bus.clocks), ([false; 2], 1));
+        assert_eq!(bus.written, [7]);
     }
 }
 
