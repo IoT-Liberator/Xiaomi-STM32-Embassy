@@ -7,11 +7,13 @@
 #![allow(dead_code, unused_imports)]
 
 pub mod any_board;
+pub mod deadline_timer;
 pub mod four_boards;
 pub mod image;
 pub mod miio;
 pub mod stock_loader;
 pub mod three_h;
+pub mod three_h_faults;
 
 use cortexsim_core::cpu::Memory;
 use cortexsim_core::system::System;

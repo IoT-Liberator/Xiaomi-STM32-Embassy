@@ -110,7 +110,7 @@ differences.
 
 The [restart scenarios](../sim/cortexsim/tests/restart.rs) end the run of each model by
 a fault, a panic, a hang and a late loop, up to the third time and a power cycle.
-The [3H fault scenarios](../sim/cortexsim/tests/fault.rs) cover failures before
+The [3H fault scenarios](../sim/cortexsim/tests/fault_stop.rs) cover failures before
 and after the healthy mark, damaged records and multiple unsuccessful
 starts. The exhausted-stack test enters HardFault directly, without
 exercising exception stacking or a physical stack overflow.

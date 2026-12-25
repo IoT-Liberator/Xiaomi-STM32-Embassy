@@ -53,7 +53,7 @@ also measures how long the main loop takes and holds a sensor bus blocked throug
 | Topic | Files | What to inspect |
 | --- | --- | --- |
 | Startup | [Smoke](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Startup and runtime vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
-| Motor | [Safety](tests/safety.rs), [fault injection](tests/fault.rs) | Door response, stall retries, latch, clock gating, missing supervisor ticks and faults before and after the healthy mark |
+| Motor | [Safety](tests/safety.rs), [fault stop](tests/fault_stop.rs), [supervisor deadline](tests/supervisor_deadline.rs) | Door response, stall retries, latch, clock gating, missing supervisor ticks and faults before and after the healthy mark |
 | Host | [Link](tests/link.rs), [events](tests/events.rs), [update](tests/update.rs) | MIIO identity, [service 91](../../docs/MIIO_EXTENSIONS.md), host loss, door events, stall mask, update flag and reset request |
 | Sensing | [Particles](tests/particles.rs), [climate](tests/climate.rs) | Frame integrity, freshness, recovery, Auto demand and interlocks during a sensor flood |
 | Storage | [EEPROM](tests/settings_memory.rs), [filter](tests/filter.rs) | Two-pass reads, delayed start, bad images, wear rates and exhausted filters |

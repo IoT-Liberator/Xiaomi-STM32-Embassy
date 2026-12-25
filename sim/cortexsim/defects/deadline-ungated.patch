@@ -1,5 +1,5 @@
 Board: mb3
-Suite: fault
+Suite: supervisor_deadline
 Fails: fan_timer_is_gated_by_the_deadline_timer: deadline: fan timer is not gated
 Fails: lost_timer_interrupts_close_the_hardware_gate: deadline: clock did not stop within 50 ms
 Fails: masked_interrupts_close_the_hardware_gate: deadline: clock did not stop with interrupts masked

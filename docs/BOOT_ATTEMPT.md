@@ -138,7 +138,7 @@ fault latched in one start is not remembered by the next (it is not remembered a
   one the stage wrote, RAM kept over each reset) are followed by a fourth start that returns to the bootloader, which
   runs its full window and resets, and the next start counts 1. The handlers are entered by setting the program
   counter after the firmware selected its run-time table; exception entry itself is not exercised.
-- Faults before the mark, simulation `fault.rs`: a panic, an undefined instruction, an unexpected
+- Faults before the mark, simulation `fault_stop.rs`: a panic, an undefined instruction, an unexpected
   interrupt, a supervisor panic, a supervisor stall and a critical-section stall 1 s after the start each end with the
   fan clock at 0 within 50 ms, a reset request and the count unchanged; three faulting starts through the stand-in
   loader count 1, 2, 3 and the fourth returns to the stand-in; a fault with a damaged record halts. After the mark each fault
