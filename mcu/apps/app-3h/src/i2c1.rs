@@ -2,17 +2,12 @@
 //! concurrently, one chunk, sensor step or register access at a time, so the sensor stale limit
 //! does not depend on the EEPROM or the tag.
 //! Each transfer blocks thread mode for at most the bus timeout and then yields.
-use embassy_stm32::{
-    i2c::{I2c, Master},
-    mode::Blocking,
-};
-
 use purifier_sensors::bus::{BlockingBus, Shared};
 
 /// Load the EEPROM while polling the sensor on the same bus.
 #[embassy_executor::task]
 pub async fn i2c1_task(
-    i2c: I2c<'static, Blocking, Master>,
+    i2c: board_3h::bus::Bus,
     image: &'static mut [u8; eeprom_3h::SIZE],
     rfid_reset: embassy_stm32::gpio::Output<'static>,
 ) {

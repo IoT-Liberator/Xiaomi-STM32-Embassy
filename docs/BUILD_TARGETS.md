@@ -29,7 +29,7 @@ Paths are relative to `mcu/`. `<board>` is a selector from the table above and
 
 | Command | Result |
 | --- | --- |
-| `cargo xtask build --board <board>` | `target/<board>/<target>/release/app-purifier`. For `mb3` it is `app-3h`, with the experimental `boot-3h` placeholder |
+| `cargo xtask build --board <board>` | `target/<board>/<target>/release/app-purifier`. For `mb3` it is `app-3h` |
 | `cargo xtask pack --board <board>` | `target/pack/<board>.bin`, for `mb3` `target/pack/app-3h.slot.bin`. `--out PATH` names another place. Prints the SHA-256 |
 | `cargo xtask sim --board <board>` | Packs, then runs the [scenarios](../sim/cortexsim/README.md) of the board on that file |
 | `cargo xtask verify --board <board> FILE` | Checks the [format](IMAGE_FORMAT.md) of a file |

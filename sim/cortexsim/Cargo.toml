@@ -25,8 +25,8 @@ test = false
 
 [dependencies]
 # After v0.2.0: tag reader timers and CRC, GD32 timer restart, Elite keys, flags behind IT.
-cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc819796344ccde656befa7be85d7c05f24e7fce" }
-cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc819796344ccde656befa7be85d7c05f24e7fce" }
+cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb" }
+cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb" }
 
 [profile.release]
 opt-level = 3

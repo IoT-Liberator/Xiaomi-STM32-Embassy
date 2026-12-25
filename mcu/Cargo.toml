@@ -3,13 +3,13 @@ resolver = "3"
 members = [
     "apps/app-purifier",
     "apps/app-3h",
-    "apps/boot-3h",
     "boards/board-3h",
     "boards/pin-probe",
     "boards/purifier-ports",
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
+    "crates/drivers/i2c-v1",
     "crates/drivers/pms",
     "crates/drivers/sensirion",
     "crates/drivers/sht3x",
@@ -37,6 +37,7 @@ default-members = [
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
+    "crates/drivers/i2c-v1",
     "crates/drivers/pms",
     "crates/drivers/sensirion",
     "crates/drivers/sht3x",
@@ -59,7 +60,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.9.3"
+version = "0.9.4"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
@@ -80,12 +81,11 @@ critical-section = "=1.2.0"
 # critical sections cannot mask the supervisor deadline interrupt).
 cortex-m = "=0.7.10"
 cortex-m-rt = "=0.7.7"
-# Same PAC embassy-stm32 0.6.0 resolves to; used directly only for the F412 interrupt table in boot-3h.
-stm32-metapac = { version = "=21.0.0", features = ["rt"] }
 anyhow = "=1.0.104"
 clap = { version = "=4.6.7", features = ["derive"] }
 # Read-only ELF parsing: no compression features (keeps ruzstd/flate2 out of the tree).
 object = { version = "=0.37.3", default-features = false, features = ["read_core", "elf", "std"] }
+embedded-hal = "=1.0.0"
 embedded-hal-async = "=1.0.0"
 # `powf` for the Auto and Sleep curves; pure Rust, no default features.
 libm = { version = "=0.2.16", default-features = false }
@@ -95,6 +95,7 @@ purifier-sensors = { path = "crates/purifier-sensors" }
 drv-sht3x = { path = "crates/drivers/sht3x" }
 drv-clrc663 = { path = "crates/drivers/clrc663" }
 drv-ee24 = { path = "crates/drivers/ee24" }
+drv-i2c-v1 = { path = "crates/drivers/i2c-v1" }
 drv-pms = { path = "crates/drivers/pms" }
 display-core = { path = "crates/display-core" }
 drv-ssd1320 = { path = "crates/drivers/ssd1320" }

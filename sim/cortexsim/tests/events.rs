@@ -27,19 +27,23 @@ fn door_event_is_reported_and_the_level_follows() {
 
 /// The door opens and closes again within 3 ms, far less than the 200 ms
 /// poll. The supervisor stops the fan at once; the host must still get
-/// the opening.
+/// the opening. Several moments: at some the link happens to look
+/// while the door is open.
 #[test]
 fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
-    let Some(mut s) = prepare_link() else { return };
-    s.establish();
-    s.wait_for_link_clock(hz::AUTO, FIRST_START_MS, "events-pulse: fan did not start");
-    let since = s.host_now();
-    s.b.set_door(true);
-    s.run_ms(3);
-    s.b.set_door(false);
-    s.run_ms(5);
-    assert_eq!(s.clock(), 0, "events-pulse: the supervisor did not stop the fan for the short opening");
-    s.host_wait_event(9, 2, 400, Some(since)).unwrap();
+    for later in [0, 11, 23, 37] {
+        let Some(mut s) = prepare_link() else { return };
+        s.establish();
+        s.wait_for_link_clock(hz::AUTO, FIRST_START_MS, "events-pulse: fan did not start");
+        s.run_ms(later);
+        let since = s.host_now();
+        s.b.set_door(true);
+        s.run_ms(3);
+        s.b.set_door(false);
+        s.run_ms(5);
+        assert_eq!(s.clock(), 0, "events-pulse: the supervisor did not stop the fan for the short opening");
+        s.host_wait_event(9, 2, 400, Some(since)).unwrap();
+    }
 }
 
 /// The door stays open across many supervisor steps and polls, then

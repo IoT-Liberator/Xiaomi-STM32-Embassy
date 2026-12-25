@@ -115,7 +115,7 @@ pub fn build(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Pat
     if root.join(DEFECT).exists() {
         bail!("these sources carry a deliberate defect, nothing is packed from them");
     }
-    let elf = crate::cargo::build(board, opts)?.swap_remove(0);
+    let elf = crate::cargo::build(board, opts)?;
     let out = out.unwrap_or_else(|| root.join("target/pack").join(board.file()));
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;

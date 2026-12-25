@@ -43,6 +43,7 @@ model does without one.
 | A change at a key reported to the host | yes | yes | yes | yes | yes |
 | Two keys held: pairing with our companion, factory reset at 15 s | yes | yes | yes | yes | yes |
 | Update of the controller at the request of the host | yes | yes | yes | yes | yes |
+| Free a blocked sensor bus, running and at the start | yes | yes | yes | yes | yes |
 | Start again after a hang | yes | yes | yes | yes | yes |
 
 - **I** This model has no ionizer.

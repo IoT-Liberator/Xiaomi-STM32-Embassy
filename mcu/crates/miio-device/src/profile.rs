@@ -55,11 +55,11 @@ pub enum Extra {
     Gestures,
     /// Display temperature units.
     Units,
-    /// Simulated Elite plasma request.
+    /// Plasma of the Elite.
     Plasma,
-    /// Simulated Elite UV request.
+    /// UV lamp of the Elite.
     Uv,
-    /// Simulated 4/4 Pro ionizer request.
+    /// Ionizer of 4 and 4 Pro.
     Ionizer,
     /// Days until the filter is worn.
     FilterDays,

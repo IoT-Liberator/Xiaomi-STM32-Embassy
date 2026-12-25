@@ -100,14 +100,12 @@ fn main() -> Result<()> {
     match args.command {
         Task::CheckBoard => board.check(opts)?,
         Task::Build | Task::Size { .. } | Task::Faults => {
-            let elfs = cargo::build(board, opts)?;
+            let elf = cargo::build(board, opts)?;
             match board.product() {
-                Some(t) => product::run(t, &elfs[0], &args.command)?,
-                None => slot(&elfs, &args.command)?,
+                Some(t) => product::run(t, &elf, &args.command)?,
+                None => slot(&elf, &args.command)?,
             }
-            for elf in elfs {
-                println!("{}", elf.display());
-            }
+            println!("{}", elf.display());
         }
         Task::Pack { out } => {
             pack::build(board, out, opts)?;
@@ -135,8 +133,6 @@ fn main() -> Result<()> {
                     "--workspace",
                     "--exclude",
                     board::MB3.app,
-                    "--exclude",
-                    board::MB3.boot,
                     "--exclude",
                     board::MB3.board,
                     "--all-targets",
@@ -177,6 +173,8 @@ fn main() -> Result<()> {
                     "-p",
                     "drv-ee24",
                     "-p",
+                    "drv-i2c-v1",
+                    "-p",
                     "drv-ssd1327",
                     "-p",
                     "drv-ssd1320",
@@ -216,14 +214,9 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Size and fault handlers of the 3H images.
-fn slot(elfs: &[std::path::PathBuf], command: &Task) -> Result<()> {
-    let [app, boot] = elfs else {
-        anyhow::bail!("expected the application and the boot stage");
-    };
-    let read = |path: &std::path::PathBuf| {
-        fs::read(path).with_context(|| format!("read {}", path.display()))
-    };
+/// Size and fault handlers of the 3H image.
+fn slot(elf: &std::path::Path, command: &Task) -> Result<()> {
+    let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     match command {
         Task::Size { budget_kib } => {
             let region = Region {
@@ -231,20 +224,17 @@ fn slot(elfs: &[std::path::PathBuf], command: &Task) -> Result<()> {
                 len: flash_map::PRIMARY_SLOT.end() - flash_map::APP_BASE,
             };
             let budget = u64::from(budget_kib.unwrap_or(flash_map::APP_SIZE_BUDGET / 1024)) * 1024;
-            for (path, limit) in [(app, Some(budget)), (boot, None)] {
-                let report = size::check(size::flash_usage(&read(path)?)?, limit, &region)?;
-                println!("section                  address      bytes");
-                for section in report.sections {
-                    println!(
-                        "{:<24} {:#010x} {:>8}",
-                        section.name, section.address, section.size
-                    );
-                }
-                println!("{:<24}          {:>8}", "total", report.total);
+            let report = size::check(size::flash_usage(&bytes)?, Some(budget), &region)?;
+            println!("section                  address      bytes");
+            for section in report.sections {
+                println!(
+                    "{:<24} {:#010x} {:>8}",
+                    section.name, section.address, section.size
+                );
             }
+            println!("{:<24}          {:>8}", "total", report.total);
         }
         Task::Faults => {
-            let bytes = read(app)?;
             faults::check(&bytes)?;
             startup::check(&bytes)?;
         }

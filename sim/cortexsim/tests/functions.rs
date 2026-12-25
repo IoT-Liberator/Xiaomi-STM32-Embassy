@@ -174,6 +174,32 @@ impl Unit {
             Other(b) => b.indicators.get(3).map(|l| l.borrow().duty()),
         }
     }
+    /// The I2C buses, the one of the settings memory first.
+    fn buses(&self) -> &'static [usize] {
+        match self.id {
+            "mb3" | "meb1" => &[1, 3],
+            "mb5" => &[1],
+            "vb4" => &[2],
+            _ => &[1, 2],
+        }
+    }
+    /// The next transfer finds the fault: a changed setting for the memory, on the 3H the
+    /// touch key for the other bus. The climate sensor is read all the time.
+    fn use_buses(&mut self) {
+        let sound = self.ids().sound;
+        let value = if self.get(sound.0, sound.1) == "true" { "false" } else { "true" };
+        self.set(sound.0, sound.1, value);
+        for on in [true, false] {
+            if let ThreeH(s) = &mut self.board {
+                s.touch(on);
+            }
+            self.run(200);
+        }
+    }
+    fn blocked(&mut self, bus: usize) -> bool {
+        let f = both!(self, b => b.mcu.sys.p.f4.i2c_faults.get())[bus];
+        f.stuck || f.held > 0
+    }
     fn door(&mut self, open: bool) {
         match &mut self.board {
             ThreeH(s) => s.b.set_door(open),
@@ -668,6 +694,40 @@ const CHECKS: &[(&str, Check)] = &[
         u.run(if id == "meb1" { 8000 } else { 3000 });
         Some(u.resets() > 0)
     }),
+    ("Free a blocked sensor bus, running and at the start", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        let (temperature, sound) = (u.ids().temperature, u.ids().sound);
+        // A device that holds the line, and a controller that never sees the bus free.
+        for bus in u.buses() {
+            for clocks in [1, 5, 9, 0] {
+                both!(u, b => if clocks == 0 { b.mcu.sys.p.f4.i2c_stick(*bus) } else { b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, *bus, clocks) });
+                u.use_buses();
+                u.run(7000);
+                if u.blocked(*bus) || u.number(temperature).is_none() {
+                    return Some(false);
+                }
+            }
+        }
+        // Settings are written again.
+        assert!(u.keeps(sound, "true"));
+        u.run(3000);
+        let writes = both!(u, b => b.ee.borrow().data_writes);
+        assert!(u.keeps(sound, "false"));
+        u.run(3000);
+        let written = both!(u, b => b.ee.borrow().data_writes) > writes;
+        // The next start finds the line held, and the settings all the same.
+        let stored = both!(u, b => b.ee.borrow().memory.clone());
+        let mut again = Unit::silent(id, Setup::default())?;
+        let bus = again.buses()[0];
+        both!(again, b => {
+            b.ee.borrow_mut().memory = stored;
+            b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, 6);
+        });
+        again.run(12_000);
+        let power = again.ids().power;
+        Some(written && again.get(power.0, power.1) == "true" && again.get(sound.0, sound.1) == "false" && again.number(temperature).is_some())
+    }),
     ("Start again after a hang", |id| {
         let mut u = Unit::new(id, Setup::default())?;
         u.run(7000);
@@ -740,4 +800,89 @@ fn every_function_is_as_the_table_says() {
         }
     }
     assert!(wrong.is_empty(), "{model}:\n{}", wrong.join("\n"));
+}
+
+/// The model of this run, if any.
+fn this_model() -> Option<&'static str> {
+    let model = std::env::var("SIM_BOARD").unwrap_or_default();
+    MODELS.into_iter().find(|m| *m == model)
+}
+
+/// A device that never lets go: the unit starts, says what is wrong, runs on, and leaves
+/// the stored settings alone, also when the line comes back.
+#[test]
+fn a_line_held_for_good_costs_the_sensors_and_not_the_settings() {
+    let Some(id) = this_model() else { return };
+    let Some(mut u) = Unit::new(id, Setup::default()) else { return };
+    u.on();
+    let (power, sound, temperature) = (u.ids().power, u.ids().sound, u.ids().temperature);
+    assert!(u.keeps(sound, "false"));
+    u.run(3000);
+    let stored = both!(u, b => b.ee.borrow().memory.clone());
+    let mut u = Unit::silent(id, Setup::default()).unwrap();
+    let bus = u.buses()[0];
+    both!(u, b => {
+        b.ee.borrow_mut().memory = stored.clone();
+        b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, u32::MAX);
+    });
+    u.run(15_000);
+    assert_eq!(u.get(91, 1), "1", "the host has an answer");
+    assert_eq!(u.resets(), 0);
+    let faults: u32 = u.get(91, 3).parse().unwrap();
+    assert_eq!(faults & 32, 32, "settings memory");
+    if id == "mb3" || id == "mb5" || id == "vb4" {
+        assert_eq!((faults & 8, u.number(temperature)), (8, None), "same bus");
+    }
+    // It can be used.
+    u.set(power.0, power.1, "true");
+    u.run(4000);
+    assert_eq!(u.get(power.0, power.1), "true");
+    u.set(sound.0, sound.1, "true");
+    both!(u, b => b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, 0));
+    u.run(8000);
+    assert!(u.number(temperature).is_some(), "the sensor is back");
+    let now = both!(u, b => b.ee.borrow().memory.clone());
+    assert!(now == stored, "the stored settings were overwritten");
+}
+
+/// The software may be late at any moment of a transfer: the end of a read does not depend
+/// on its speed. The settings are read at the start, one short read after the other.
+#[test]
+fn no_delay_in_a_transfer_blocks_a_bus() {
+    let Some(id) = this_model() else { return };
+    let lost: Vec<String> = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..6u64).map(|part| scope.spawn(move || {
+            let mut u = Unit::silent(id, Setup::default())?;
+            for step in 0..6000 {
+                both!(u, b => {
+                    let now = b.mcu.ns() + 300_000 + part * 11_000;
+                    b.run_until_ns(now);
+                    if !b.mcu.cpu.sleeping {
+                        b.mcu.stand_still(true);
+                        b.run_until_ns(now + 130_000);
+                        b.mcu.stand_still(false);
+                    }
+                });
+                for bus in u.buses() {
+                    if u.blocked(*bus) {
+                        return Some(format!("I2C{bus} blocked, part {part}, step {step}"));
+                    }
+                }
+            }
+            u.run(4000);
+            // It was not blocked and freed again either: SDA was never pulled by hand.
+            let by_hand = both!(u, b => {
+                let faults = b.mcu.sys.p.f4.i2c_faults.get();
+                let sda = |port, pin| faults.iter().any(|f| f.pins.is_some_and(|p| p.1 == (port, pin)));
+                b.mcu.sys.p.f4.pin_events.borrow().iter().filter(|e| !e.level && sda(e.port, e.pin)).count()
+            });
+            if by_hand > 0 {
+                return Some(format!("freed {by_hand} times, part {part}"));
+            }
+            let faults: u32 = u.get(91, 3).parse().unwrap();
+            (faults & 32 != 0).then(|| format!("settings not read, part {part}"))
+        })).collect();
+        runs.into_iter().filter_map(|run| run.join().unwrap()).collect()
+    });
+    assert!(lost.is_empty(), "bus: {lost:?}");
 }

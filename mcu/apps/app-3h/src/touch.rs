@@ -4,22 +4,20 @@
 //! An absent or failing controller (the bench board has none) ends each read in a bus error.
 //! The key then counts as released, and after an error the task waits before it reads again, so
 //! a floating interrupt line cannot keep the bus busy.
+use board_3h::bus::Bus;
 use embassy_futures::select::select;
-use embassy_stm32::{
-    exti::ExtiInput,
-    i2c::{I2c, Master},
-    mode::{Async, Blocking},
-};
+use embassy_stm32::{exti::ExtiInput, mode::Async};
 use embassy_time::{Duration, Timer};
+use embedded_hal::i2c::I2c;
 use panel_service::KeyInput;
 use purifier_core::button::Press;
 
 /// Back-off after a bus error, in milliseconds.
 const ERROR_BACKOFF_MS: u64 = 1_000;
 
-fn read_touched(i2c: &mut I2c<'static, Blocking, Master>) -> Result<bool, ()> {
+fn read_touched(i2c: &mut Bus) -> Result<bool, ()> {
     let mut status = [0u8; 1];
-    i2c.blocking_write_read(
+    i2c.write_read(
         board_3h::TOUCH_ADDR,
         &[board_3h::TOUCH_STATUS_REG],
         &mut status,
@@ -29,10 +27,7 @@ fn read_touched(i2c: &mut I2c<'static, Blocking, Master>) -> Result<bool, ()> {
 }
 
 #[embassy_executor::task]
-pub async fn touch_task(
-    mut i2c: I2c<'static, Blocking, Master>,
-    mut irq: ExtiInput<'static, Async>,
-) {
+pub async fn touch_task(mut i2c: Bus, mut irq: ExtiInput<'static, Async>) {
     let mut key = KeyInput::new(ui_3h::input::Key::Touch, board_3h::TOUCH);
     let mut errors = 0u32;
     // The first sample only sets the starting state, so a key held at start is not a press.

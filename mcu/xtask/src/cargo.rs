@@ -62,36 +62,30 @@ pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
 }
 
 /// Build the firmware of a board: always the release image, there is no other.
-/// Returns the ELFs, the application first.
-pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<Vec<PathBuf>> {
+/// Returns the ELF.
+pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
     let dir = format!("target/{}", board.id());
-    let packages: &[&str] = match board.product() {
-        None => &[crate::board::MB3.app, crate::board::MB3.boot],
-        Some(_) => &["app-purifier"],
+    let package = match board.product() {
+        None => crate::board::MB3.app,
+        Some(_) => "app-purifier",
     };
-    let mut elfs = Vec::new();
-    for package in packages {
-        let mut args = vec![
-            "build",
-            "--release",
-            "-p",
-            package,
-            "--target",
-            TARGET,
-            "--target-dir",
-            &dir,
-        ];
-        if board.product().is_some() {
-            args.extend(["--no-default-features", "--features", board.id()]);
-        }
-        run(&args, opts)?;
-        elfs.push(
-            root()?
-                .join(&dir)
-                .join(TARGET)
-                .join("release")
-                .join(package),
-        );
+    let mut args = vec![
+        "build",
+        "--release",
+        "-p",
+        package,
+        "--target",
+        TARGET,
+        "--target-dir",
+        &dir,
+    ];
+    if board.product().is_some() {
+        args.extend(["--no-default-features", "--features", board.id()]);
     }
-    Ok(elfs)
+    run(&args, opts)?;
+    Ok(root()?
+        .join(&dir)
+        .join(TARGET)
+        .join("release")
+        .join(package))
 }
