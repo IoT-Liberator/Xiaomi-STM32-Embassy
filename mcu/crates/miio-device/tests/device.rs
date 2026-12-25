@@ -13,7 +13,7 @@
 
 use miio_device::{Device, IDENTITY_RETRY_MS, LINE_MAX, NetState, POLL_MS, REPLY_MS, View};
 
-fn device(_unused: bool) -> Device {
+fn device() -> Device {
     Device::new(0, *b"0100")
 }
 
@@ -38,7 +38,7 @@ fn view() -> View {
         door_open: false,
         product: miio_device::profile::ProductData::default(),
         ext: miio_device::Ext::default(),
-        ext16: miio_device::Ext16::default(),
+        service91: miio_device::Service91::default(),
     }
 }
 
@@ -59,7 +59,7 @@ fn identify(device: &mut Device, view: &View) {
 
 #[test]
 fn settled_set_and_get_match_the_map() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
@@ -80,7 +80,7 @@ fn settled_set_and_get_match_the_map() {
 
 #[test]
 fn unknown_sensor_and_action_do_not_invent_a_value() {
-    let mut device = device(false);
+    let mut device = device();
     let mut view = view();
     view.pm25 = None;
     view.humidity = Some(101);
@@ -107,7 +107,7 @@ fn ready(device: &mut Device, view: &View) {
 
 #[test]
 fn a_full_stock_batch_of_32_is_answered() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     ready(&mut device, &view);
     let mut line = b"down get_properties".to_vec();
@@ -126,7 +126,7 @@ fn a_full_stock_batch_of_32_is_answered() {
 
 #[test]
 fn a_result_that_does_not_fit_leaves_the_last_entries_out() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     ready(&mut device, &view);
     let mut line = b"down get_properties".to_vec();
@@ -146,7 +146,7 @@ fn a_result_that_does_not_fit_leaves_the_last_entries_out() {
 
 #[test]
 fn model_request_resends_only_the_model() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     ready(&mut device, &view);
     device.push(3, b"down MIIO_model_req\r");
@@ -164,7 +164,7 @@ fn model_request_resends_only_the_model() {
 
 #[test]
 fn unknown_down_gets_the_stock_error() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     ready(&mut device, &view);
     device.push(3, b"down frobnicate 1 2\r");
@@ -176,7 +176,7 @@ fn unknown_down_gets_the_stock_error() {
 
 #[test]
 fn events_are_sent_until_acknowledged() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     identify(&mut device, &view);
     assert!(device.push_event(9, 2));
@@ -190,7 +190,7 @@ fn events_are_sent_until_acknowledged() {
 
 #[test]
 fn an_event_is_dropped_after_three_unanswered_sends() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     identify(&mut device, &view);
     assert!(device.push_event(9, 1));
@@ -205,7 +205,7 @@ fn an_event_is_dropped_after_three_unanswered_sends() {
 
 #[test]
 fn network_token_is_stored() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
@@ -217,7 +217,7 @@ fn network_token_is_stored() {
 
 #[test]
 fn updating_takes_an_optional_percent() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
@@ -229,7 +229,7 @@ fn updating_takes_an_optional_percent() {
 
 #[test]
 fn garbage_overlong_and_truncated_lines_stay_bounded() {
-    let mut device = device(true);
+    let mut device = device();
     let view = view();
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
@@ -246,7 +246,7 @@ fn garbage_overlong_and_truncated_lines_stay_bounded() {
 
 #[test]
 fn parser_consumes_arbitrary_bytes() {
-    let mut device = device(true);
+    let mut device = device();
     let view = view();
     let mut now = 0u64;
     let mut state = 0u32;
@@ -267,7 +267,7 @@ fn parser_consumes_arbitrary_bytes() {
 #[test]
 fn boot_announces_model_ble_config_and_version_in_stock_order() {
     let view = view();
-    let mut device = device(false);
+    let mut device = device();
     assert_eq!(
         pull(&mut device, 0, &view),
         b"model zhimi.airpurifier.mb3\r"
@@ -281,7 +281,7 @@ fn boot_announces_model_ble_config_and_version_in_stock_order() {
 #[test]
 fn each_identity_line_repeats_until_its_own_ok() {
     let view = view();
-    let mut device = device(false);
+    let mut device = device();
     let model = b"model zhimi.airpurifier.mb3\r".to_vec();
     // No answer: after the reply bound the same line goes out again.
     assert_eq!(pull(&mut device, 0, &view), model);
@@ -331,7 +331,7 @@ fn ble_config_without_version_digits_leaves_the_version_out() {
 #[test]
 fn update_fw_is_taken_once_and_silences_the_device() {
     let view = view();
-    let mut device = device(true);
+    let mut device = device();
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
     assert!(!device.take_update_request());
@@ -352,7 +352,7 @@ fn update_fw_is_taken_once_and_silences_the_device() {
 #[test]
 fn update_fw_with_extra_words_or_outside_a_poll_is_ignored() {
     let view = view();
-    let mut device = device(false);
+    let mut device = device();
     identify(&mut device, &view);
     // Unsolicited: no poll is outstanding.
     device.push(3, b"down update_fw\r");
@@ -366,7 +366,7 @@ fn update_fw_with_extra_words_or_outside_a_poll_is_ignored() {
 #[test]
 fn restore_is_sent_after_identification_until_acknowledged() {
     let view = view();
-    let mut device = device(false);
+    let mut device = device();
     device.request_restore();
     // Identification first.
     assert_eq!(
@@ -390,7 +390,7 @@ fn restore_is_sent_after_identification_until_acknowledged() {
 #[test]
 fn restore_gives_up_after_its_tries() {
     let view = view();
-    let mut device = device(false);
+    let mut device = device();
     identify(&mut device, &view);
     device.request_restore();
     let mut now = 2;
@@ -410,7 +410,7 @@ fn restore_gives_up_after_its_tries() {
 
 #[test]
 fn pm_above_600_goes_out_as_600_with_success() {
-    let mut device = device(false);
+    let mut device = device();
     let mut view = view();
     view.pm25 = Some(601);
     identify(&mut device, &view);
@@ -421,7 +421,7 @@ fn pm_above_600_goes_out_as_600_with_success() {
 
 #[test]
 fn the_report_carries_pm_above_600_as_600() {
-    let mut device = device(true);
+    let mut device = device();
     let mut view = view();
     view.pm25 = Some(1_000);
     identify(&mut device, &view);
@@ -433,7 +433,7 @@ fn the_report_carries_pm_above_600_as_600() {
 
 #[test]
 fn stock_extension_formats() {
-    let mut device = device(false);
+    let mut device = device();
     let mut view = view();
     view.ext = miio_device::Ext {
         filter_max_h: Some(3500),
@@ -497,7 +497,7 @@ fn stock_extension_formats() {
 
 #[test]
 fn net_and_time_are_asked_between_polls() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
@@ -516,15 +516,27 @@ fn net_and_time_are_asked_between_polls() {
     assert_eq!(device.network(), Some(NetState::Cloud));
     assert_eq!(pull(&mut device, now + 3, &view), b"time posix\r");
     device.push(now + 4, b"1700000000\r");
-    assert_eq!(device.posix_time(now + 4 + 10_000), Some(1_700_000_010));
     assert_eq!(pull(&mut device, now + 200, &view), b"get_down\r");
     device.push(now + 201, b"down MIIO_net_change stop\r");
     assert_eq!(device.network(), Some(NetState::Stop));
+    // With a time from the ESP32 the next question comes after an hour, not after a minute.
+    let due = now + 4 + miio_device::TIME_QUERY_MS;
+    now += 201;
+    while now + POLL_MS < due {
+        now += POLL_MS;
+        assert_eq!(pull(&mut device, now, &view), b"get_down\r");
+        device.push(now, b"down none\r");
+        assert!(pull(&mut device, now, &view).is_empty());
+    }
+    now += POLL_MS;
+    assert_eq!(pull(&mut device, now, &view), b"get_down\r");
+    device.push(now, b"down none\r");
+    assert_eq!(pull(&mut device, now, &view), b"time posix\r");
 }
 
 #[test]
 fn a_quoted_set_value_is_kept_for_the_caller() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
@@ -538,7 +550,7 @@ fn a_quoted_set_value_is_kept_for_the_caller() {
 
 #[test]
 fn a_wide_view_carries_pm_up_to_1000() {
-    let mut device = device(false);
+    let mut device = device();
     let mut view = view();
     view.pm25 = Some(1_200);
     view.pm25_wide = true;
@@ -550,7 +562,7 @@ fn a_wide_view_carries_pm_up_to_1000() {
 
 #[test]
 fn a_counter_beyond_the_int_range_is_left_out() {
-    let mut device = device(false);
+    let mut device = device();
     let mut view = view();
     view.ext.use_time_s = Some(u32::MAX);
     view.ext.purify_volume = Some(1_000);
@@ -568,7 +580,7 @@ fn a_counter_beyond_the_int_range_is_left_out() {
 
 #[test]
 fn a_refused_report_waits_before_the_next_one() {
-    let mut device = device(false);
+    let mut device = device();
     let view = view();
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
@@ -604,7 +616,7 @@ fn a_refused_report_waits_before_the_next_one() {
 
 #[test]
 fn erased_eeprom_words_stay_out_of_the_report() {
-    let mut device = device(false);
+    let mut device = device();
     let mut view = view();
     view.favorite = 7;
     view.ext.favorite_index = Some(15);
@@ -621,7 +633,7 @@ fn erased_eeprom_words_stay_out_of_the_report() {
 
 #[test]
 fn a_motor_speed_beyond_the_host_range_is_no_value() {
-    let mut device = device(false);
+    let mut device = device();
     let mut view = view();
     view.motor_rpm = Some(36_135);
     view.motor_set_rpm = Some(3_001);

@@ -289,6 +289,6 @@ LED until the session ends or restarts. This reports a host update. The separate
 
 ## Tests
 
-The [wire tests](../mcu/crates/miio-device/tests/ext16.rs) and
-[application-facing tests](../mcu/crates/link-service/tests/ext16.rs) cover
+The [wire tests](../mcu/crates/miio-device/tests/service91.rs) and
+[application-facing tests](../mcu/crates/link-service/tests/service91.rs) cover
 the probe, reports, replies, controls and reconnect behavior.

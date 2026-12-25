@@ -4,7 +4,7 @@ Fails: A Door Opening Shorter Than The Link Poll Is Still Reported: event 9 2 mi
 
 --- a/mcu/apps/app-3h/src/status.rs
 +++ b/mcu/apps/app-3h/src/status.rs
-@@ -25,19 +25,8 @@
+@@ -25,19 +25,9 @@
  
  /// Supervisor side: publish the levels of the step just taken.
  pub fn publish(levels: SupervisorLevels) {
@@ -22,7 +22,8 @@ Fails: A Door Opening Shorter Than The Link Poll Is Still Reported: event 9 2 mi
 -        CHANGED.signal(());
 -    }
 +    // The levels alone, read by the link task whenever it next runs.
-+    WORD.store(status_word::levels_only(levels), Ordering::Relaxed);
++    let word = status_word::published(0, levels);
++    WORD.store(status_word::taken(word), Ordering::Relaxed);
  }
  
  /// Link side: the current levels and the conditions that became asserted since the previous call.

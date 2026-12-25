@@ -6,7 +6,7 @@
 use miio_device::profile::Extra;
 use miio_device::profile::{Field, Profile, Properties};
 use miio_device::{
-    BATCH, Commission, Device, Ext, Ext16, LastStop, Pending, Scalar, SetProp, View, caps, code,
+    BATCH, Commission, Device, Ext, LastStop, Pending, Scalar, Service91, SetProp, View, caps, code,
 };
 use purifier_core::Mode;
 use purifier_core::{Controller, CurveReject, CurveSet, Request, Settings, panel};
@@ -38,11 +38,11 @@ pub struct Identity {
 
 /// The one owner of the MCU UART.
 pub struct Front {
-    /// Model-specific telemetry and requested settings for the other four boards.
+    /// Model-specific telemetry and requested settings of the Elite, 4, 4 Pro and Smartmi.
     pub product: miio_device::profile::ProductData,
     miio: Device,
     identity: Identity,
-    /// The wire changed: a pairing code shown belongs to a host that is gone.
+    /// The latest 91:20 request, until the display takes it ([`Self::take_qr`]).
     qr: Option<QrRequest>,
     /// The latest 91:21 identify request, seconds (0 stops).
     identify: Option<u16>,
@@ -79,14 +79,14 @@ pub struct Front {
 }
 
 impl Front {
-    /// Start on MIIO.
+    /// The link of a 3H. The caller makes the controller.
     #[must_use]
     pub fn new(identity: Identity, now_ms: u64) -> Self {
         Self::start(identity, now_ms, &miio_device::profile::MB3)
     }
 
-    /// Select protocol and speed table together. The original constructor remains
-    /// available for a 3H controller using its calibrated clock and EEPROM.
+    /// The link and the controller of an Elite, 4, 4 Pro or Smartmi, both from the tables of
+    /// the model. `None` when the speed table does not accept the settings.
     #[must_use]
     pub fn for_product(
         identity: Identity,
@@ -215,7 +215,7 @@ impl Front {
         self.miio.plain_host(now_ms)
     }
 
-    /// Ask the host to open a commissioning window (`event_occured 16 1`); `false` when it
+    /// Ask the host to open a commissioning window (`event_occured 91 1`); `false` when it
     /// cannot go out.
     pub fn request_commissioning(&mut self) -> bool {
         self.miio.request_commissioning()
@@ -231,15 +231,9 @@ impl Front {
         core::mem::take(&mut self.miio_update_silence)
     }
 
-    /// Whether the application must request zero speed.
+    /// Whether a MIIO `down update_fw` is being served: the application must request zero speed.
     #[must_use]
     pub const fn update_hold(&self) -> bool {
-        self.miio_update_at.is_some()
-    }
-
-    /// Whether a MIIO `down update_fw` is being served (the stock update path).
-    #[must_use]
-    pub const fn miio_update_requested(&self) -> bool {
         self.miio_update_at.is_some()
     }
 
@@ -253,7 +247,7 @@ impl Front {
     }
 
     /// Update the safe-state observation before processing incoming bytes.
-    pub fn observe_standstill(&mut self, _now_ms: u64, standstill: bool) {
+    pub fn observe_standstill(&mut self, standstill: bool) {
         self.standstill = standstill;
     }
 
@@ -380,12 +374,12 @@ impl Front {
     }
 
     /// A write of service 91 (MIIO_EXTENSIONS.md §3–§5).
-    fn ext16_code(&mut self, ctl: &mut Controller, index: usize, prop: SetProp) -> i32 {
+    fn service91_code(&mut self, ctl: &mut Controller, index: usize, prop: SetProp) -> i32 {
         let piid = prop.piid;
-        if !miio_device::ext16_listed(piid) {
+        if !miio_device::service91_listed(piid) {
             return code::UNKNOWN;
         }
-        if !miio_device::ext16_writable(piid) {
+        if !miio_device::service91_writable(piid) {
             return code::NOT_WRITABLE;
         }
         if piid == 21 {
@@ -514,9 +508,8 @@ const fn flag(value: i32) -> Option<bool> {
     }
 }
 
-/// Four digits for `mcu_version`. The ESP32 copies them into a 4-character field
-/// (`main/miot_protocol.h`) and does not use the number for control. Minor and patch,
-/// each capped at 99.
+/// Four digits for `mcu_version`: minor and patch, each capped at 99. The ESP32 firmware keeps
+/// four characters and does not use the number for control.
 fn version_digits(fw: FwVersion) -> [u8; 4] {
     let (minor_hi, minor_lo) = two_digits(fw.minor);
     let (patch_hi, patch_lo) = two_digits(fw.patch);
@@ -533,9 +526,8 @@ fn two_digits(value: u16) -> (u8, u8) {
     )
 }
 
-/// One stock fault number. `main/matter_features.cpp` labels 1 m1_run, 2 m1_stuck,
-/// 3 no_sensor, 4 a temperature/humidity fault. The map does not rank them; a latched
-/// motor fault wins, then a stall backoff, then the PM sensor, then the TH sensor.
+/// One stock fault number: 1 m1_run, 2 m1_stuck, 3 no_sensor, 4 a temperature/humidity fault.
+/// A latched motor fault wins, then a stall backoff, then the PM sensor, then the TH sensor.
 /// Door and the NVM flag are not stock fault numbers.
 fn stock_fault(snap: &Snapshot) -> u8 {
     if snap.latched {
@@ -551,7 +543,7 @@ fn stock_fault(snap: &Snapshot) -> u8 {
     }
 }
 
-/// MIIO 3:7 is an integer percent (`main/miot_map_3h.c`). The snapshot is 0.1 %RH.
+/// MIIO 3:7 is an integer percent. The snapshot is 0.1 %RH.
 fn humidity_percent(rh_permille: Option<u16>) -> Option<u8> {
     let permille = rh_permille?;
     let rounded = permille.saturating_add(5).checked_div(10)?;
@@ -660,7 +652,7 @@ impl Front {
         }
         let fw = self.identity.fw;
         let faults = fault_mask(&snap);
-        let ext16 = Ext16 {
+        let service91 = Service91 {
             caps: ext_caps,
             faults,
             image: self.identity.image,
@@ -733,7 +725,7 @@ impl Front {
             motor_set_rpm: snap.motor.map(|motor| motor.target_rpm),
             door_open: snap.door_open,
             ext,
-            ext16,
+            service91,
         }
     }
 
@@ -747,7 +739,7 @@ impl Front {
     fn code_for(&mut self, ctl: &mut Controller, index: usize, prop: SetProp) -> i32 {
         let siid = prop.siid;
         if siid == miio_device::EXT_SIID {
-            return self.ext16_code(ctl, index, prop);
+            return self.service91_code(ctl, index, prop);
         }
         let profile = self.miio.profile();
         if let Properties::Mapped(..) = profile.properties {

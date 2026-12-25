@@ -333,7 +333,7 @@ pub type Bindings = &'static [(Address, Field)];
 /// The stock 3H has extra EEPROM-backed values and its own read/write conventions.
 #[derive(Clone, Copy)]
 pub enum Properties {
-    /// Legacy 3H compatibility.
+    /// The 3H: the list and the formats of stock v17.
     V17,
     /// Product bindings, followed by any product-specific additions.
     Mapped(Bindings, Bindings),
@@ -448,7 +448,7 @@ impl Profile {
     }
 }
 
-/// Compatibility profile used by the original constructors.
+/// The 3H.
 pub static MB3: Profile = Profile {
     model: "zhimi.airpurifier.mb3",
     startup: Startup::Legacy(super::BLE_PRODUCT),

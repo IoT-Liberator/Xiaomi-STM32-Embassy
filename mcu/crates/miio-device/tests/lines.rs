@@ -46,7 +46,7 @@ fn sample() -> View {
         door_open: false,
         product: miio_device::profile::ProductData::default(),
         ext: miio_device::Ext::default(),
-        ext16: miio_device::Ext16::default(),
+        service91: miio_device::Service91::default(),
     }
 }
 

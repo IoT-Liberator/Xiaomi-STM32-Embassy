@@ -4,7 +4,7 @@ Fails: S5 Commands Are Requests: S5: expected -4005 for level 9
 
 --- a/mcu/crates/link-service/src/front.rs
 +++ b/mcu/crates/link-service/src/front.rs
-@@ -924,7 +924,7 @@
+@@ -933,7 +933,7 @@
      match (prop.siid, prop.piid, prop.value) {
          (2, 2, Scalar::Bool(value)) => Some(Request::SetPower(value)),
          (2, 5, Scalar::Int(value)) => mode_from_code(value).map(Request::SetMode),

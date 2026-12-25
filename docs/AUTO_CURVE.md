@@ -171,7 +171,7 @@ rotation for faults and leaves the clock command open-loop, like v17
 
 - [Control tests](../mcu/crates/purifier-core/tests/curve.rs) compare the
   formula with a reference and exercise activation, ramp and mode changes.
-- [Wire tests](../mcu/crates/link-service/tests/ext16.rs) exercise accepted
+- [Wire tests](../mcu/crates/link-service/tests/service91.rs) exercise accepted
   writes, inactive curves and stale generations.
 - The [common test](../sim/cortexsim/tests/functions.rs) compares the running curve
   with the formula on every model. The [3H scenarios](../sim/cortexsim/tests/curve.rs)

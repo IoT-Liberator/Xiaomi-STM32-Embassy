@@ -6,8 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-
 [dependencies]
 purifier-profiles.workspace = true
 miio-device.workspace = true

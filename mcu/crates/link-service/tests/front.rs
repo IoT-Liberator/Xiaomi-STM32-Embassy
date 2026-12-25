@@ -26,7 +26,7 @@ fn ctl() -> Controller {
     )
 }
 
-fn front(_unused: bool) -> Front {
+fn front() -> Front {
     Front::new(
         Identity {
             fw: fw(),
@@ -58,7 +58,7 @@ fn identify(front: &mut Front, ctl: &mut Controller) {
 #[test]
 fn set_is_applied_before_the_result_line() {
     let mut ctl = ctl();
-    let mut link = front(true);
+    let mut link = front();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"down set_properties 2 2 true 2 4 9\r", &mut ctl);
@@ -70,7 +70,7 @@ fn set_is_applied_before_the_result_line() {
 #[test]
 fn aqi_heartbeat_write_is_accepted_in_the_published_range() {
     let mut ctl = ctl();
-    let mut link = front(true);
+    let mut link = front();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(
@@ -87,7 +87,7 @@ fn aqi_heartbeat_write_is_accepted_in_the_published_range() {
 #[test]
 fn stock_codes_for_unknown_and_read_only_sets() {
     let mut ctl = ctl();
-    let mut link = front(true);
+    let mut link = front();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"down set_properties 3 6 5 9 1 3000 7 1 1\r", &mut ctl);
@@ -100,7 +100,7 @@ fn stock_codes_for_unknown_and_read_only_sets() {
 #[test]
 fn display_switch_keeps_the_brightness_and_6_1_counts_down() {
     let mut ctl = ctl();
-    let mut link = front(true);
+    let mut link = front();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     // Settings brightness 1 (dim) is MIIO 1; 6:6 off turns the display off (settings 0).
@@ -145,7 +145,7 @@ fn stock() -> link_service::Stock {
 #[test]
 fn eeprom_backed_sets_follow_v17() {
     let mut ctl = ctl();
-    let mut link = front(true);
+    let mut link = front();
     link.set_stock(Some(stock()));
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
@@ -174,7 +174,7 @@ fn eeprom_backed_sets_follow_v17() {
 #[test]
 fn stock_actions_toggle_power_and_step_the_mode() {
     let mut ctl = ctl();
-    let mut link = front(true);
+    let mut link = front();
     identify(&mut link, &mut ctl);
     let power = ctl.settings().power;
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
@@ -190,7 +190,7 @@ fn stock_actions_toggle_power_and_step_the_mode() {
 #[test]
 fn garbage_does_not_change_settings() {
     let mut ctl = ctl();
-    let mut link = front(true);
+    let mut link = front();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"\x00\xff junk\rdown none\r", &mut ctl);
@@ -201,7 +201,7 @@ fn garbage_does_not_change_settings() {
 #[test]
 fn miio_net_change_reaches_the_display() {
     let mut ctl = ctl();
-    let mut link = front(false);
+    let mut link = front();
     assert_eq!(link.network(), None);
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
@@ -253,7 +253,7 @@ fn deliver_down(link: &mut Front, ctl: &mut Controller, now: &mut u64, line: &[u
 #[test]
 fn update_percent_keeps_the_maximum_and_a_boot_step_back_turns_red() {
     let mut ctl = ctl();
-    let mut link = front(false);
+    let mut link = front();
     identify(&mut link, &mut ctl);
     let mut now = 2;
     let mut seen = Vec::new();
@@ -300,7 +300,7 @@ fn update_percent_keeps_the_maximum_and_a_boot_step_back_turns_red() {
 #[test]
 fn legacy_updating_without_a_percent_shows_an_empty_bar() {
     let mut ctl = ctl();
-    let mut link = front(false);
+    let mut link = front();
     identify(&mut link, &mut ctl);
     let mut now = 2;
     deliver_down(
@@ -339,28 +339,27 @@ fn ready_to_poll(link: &mut Front, ctl: &mut Controller) {
 #[test]
 fn miio_update_fw_holds_the_fan_and_hands_over_at_standstill() {
     let mut ctl = ctl();
-    let mut link = front(true);
+    let mut link = front();
     ready_to_poll(&mut link, &mut ctl);
     assert!(!link.update_hold());
-    link.observe_standstill(3, false);
+    link.observe_standstill(false);
     link.on_bytes(3, b"down update_fw\r", &mut ctl);
-    assert!(link.miio_update_requested());
     assert!(link.update_hold());
     assert!(link.take_update_silence());
     assert!(!link.take_update_silence());
     // The application says nothing: the stock bootloader answers the sender.
     assert!(pull(&mut link, &ctl, 4).is_empty());
     assert!(!link.handover_due(4));
-    link.observe_standstill(500, true);
+    link.observe_standstill(true);
     assert!(link.handover_due(500));
 }
 
 #[test]
 fn miio_update_fw_hands_over_after_the_bound_without_a_standstill() {
     let mut ctl = ctl();
-    let mut link = front(false);
+    let mut link = front();
     ready_to_poll(&mut link, &mut ctl);
-    link.observe_standstill(3, false);
+    link.observe_standstill(false);
     link.on_bytes(3, b"down update_fw\r", &mut ctl);
     let limit = 3 + link_service::MIIO_UPDATE_STOP_MAX_MS;
     assert_eq!(link.next_deadline_ms(), limit);
@@ -371,9 +370,9 @@ fn miio_update_fw_hands_over_after_the_bound_without_a_standstill() {
 #[test]
 fn no_handover_without_an_update_request() {
     let mut ctl = ctl();
-    let mut link = front(false);
+    let mut link = front();
     ready_to_poll(&mut link, &mut ctl);
-    link.observe_standstill(3, true);
+    link.observe_standstill(true);
     link.on_bytes(3, b"down none\r", &mut ctl);
     assert!(!link.update_hold());
     assert!(!link.handover_due(100_000));
@@ -383,7 +382,7 @@ fn no_handover_without_an_update_request() {
 fn door_opening_while_on_raises_the_stock_event_once() {
     let mut ctl = ctl();
     ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
-    let mut link = front(false);
+    let mut link = front();
     identify(&mut link, &mut ctl);
     let open = Snapshot {
         door_open: true,
@@ -406,7 +405,7 @@ fn door_opening_while_on_raises_the_stock_event_once() {
 #[test]
 fn cola_string_is_stored_and_a_locked_touch_raises_event_8_1() {
     let mut ctl = ctl();
-    let mut link = front(false);
+    let mut link = front();
     link.set_stock(Some(stock()));
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
@@ -435,7 +434,7 @@ fn cola_string_is_stored_and_a_locked_touch_raises_event_8_1() {
 #[test]
 fn motor_write_and_reboot_cause_follow_v17() {
     let mut ctl = ctl();
-    let mut link = front(false);
+    let mut link = front();
     link.set_reboot_cause(3);
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
@@ -460,7 +459,7 @@ fn motor_write_and_reboot_cause_follow_v17() {
 #[test]
 fn mb3_mode_and_preset_keys_keep_their_meanings_in_a_split_batch() {
     let mut ctl = ctl();
-    let mut link = front(true);
+    let mut link = front();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"down set_properties 2 4 1 2 5 ", &mut ctl);
