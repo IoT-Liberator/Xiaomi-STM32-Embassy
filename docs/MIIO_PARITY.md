@@ -177,6 +177,8 @@ Elite and Smartmi have a light of their own:
 
 | Model | Original | This firmware |
 |---|---|---|
+| 3H, 4, 4 Pro | PM2.5 of an [H43 sensor](DRIVER_PMS.md#h43-identity-and-calibration) as sent | Divided by the sensor's own coefficient, on purpose: at 115 % a raw 60 reads 52 |
+| 3H, 4, 4 Pro | After a power cut the controller alone comes back switched off, with the child lock off. What the original ESP32 then does has not been seen | Comes back in its mode, with the lock as it was |
 | 3H | `3:6` ends at 600 | At 999 for a host that knows [service 91](MIIO_EXTENSIONS.md), otherwise at 600 |
 | 3H | Auto from 11 to 20 µg/m³ keeps the speed it had, also a high one after a quick drop | Goes down to 165 Hz |
 | 3H | Auto stays at the lowest speed when PM2.5 rises from clean air to 36–42 or to within 7 of the second limit | Goes to 165 Hz or, above that limit, one step short |
