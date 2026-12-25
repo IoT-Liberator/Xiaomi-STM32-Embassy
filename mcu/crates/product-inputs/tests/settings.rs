@@ -131,7 +131,7 @@ fn model_settings_round_trip_and_exact_fields_change() {
         assert!(!next.update(model, &mut image, &DEFAULT));
         let back = Stored {
             favorite_rpm: match model {
-                Mb5 => Some(450),
+                Mb5 | Mb5a => Some(450),
                 Vb4 => Some(490),
                 _ => None,
             },
