@@ -19,7 +19,11 @@ fn main() {
     let mem = format!(
         "MEMORY {{\n FLASH : ORIGIN = {base:#x}, LENGTH = {len:#x}\n RAM : ORIGIN = 0x20000000, LENGTH = {ram:#x}\n}}\n"
     );
-    let parts = if id == "uni" { include_str!("uni.x") } else { "" };
+    let parts = if id == "uni" {
+        include_str!("uni.x")
+    } else {
+        ""
+    };
     fs::write(out.join("memory.x"), mem + parts).unwrap();
     if id == "uni" {
         // The tables of the two families are not the linker's business.

@@ -108,7 +108,10 @@ pub const HANDLERS: &[(usize, extern "C" fn())] = &{
         #[cfg(feature = "f412")]
         (i::USART3 as usize, USART3),
         #[cfg(feature = "f412")]
-        (i::TIM8_TRG_COM_TIM14 as usize, super::buzzer::TIM8_TRG_COM_TIM14),
+        (
+            i::TIM8_TRG_COM_TIM14 as usize,
+            super::buzzer::TIM8_TRG_COM_TIM14,
+        ),
         #[cfg(feature = "f412")]
         (i::TIM8_UP_TIM13 as usize, super::buzzer::TIM8_UP_TIM13),
         #[cfg(not(feature = "f412"))]

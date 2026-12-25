@@ -28,6 +28,8 @@ pub fn init() -> Ports {
 }
 
 /// The Elite.
+// Apart from the others: with both families in one program it has a place of its own.
+#[cfg_attr(feature = "uni", inline(never))]
 fn elite(p: hal::Peripherals) -> Ports {
     use Level::{High, Low};
     use idle::{af, latch};

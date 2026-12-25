@@ -17,10 +17,33 @@ fn st() -> bool {
     match unsafe { (0xE004_2000 as *const u32).read_volatile() } & 0xFFF {
         ST => true,
         GD => false,
-        // Nothing is driven on a chip that nobody knows.
-        _ => loop {
-            cortex_m::asm::nop();
-        },
+        _ => st_by_name(),
+    }
+}
+
+/// A chip with another number. The loader has taken this file, and each family's files
+/// name their board at a place of their own.
+#[cold]
+#[inline(never)]
+fn st_by_name() -> bool {
+    use slot_image::product::{TAG_LEN, Target, tag_at};
+    let has = |f412, boards: [Target; 3]| {
+        let at = tag_at(f412) as *const u8;
+        boards.iter().any(|board| {
+            let tag = board.tag();
+            // SAFETY: flash that every chip in question has.
+            (0..TAG_LEN).all(|n| unsafe { at.add(n).read_volatile() } == tag[n])
+        })
+    };
+    if has(false, [Target::Mb5, Target::Vb4, Target::Za1]) {
+        return false;
+    }
+    if has(true, [Target::Mb3, Target::Mb5a, Target::Meb1]) {
+        return true;
+    }
+    // Nothing is driven when nobody knows the chip.
+    loop {
+        cortex_m::asm::nop();
     }
 }
 
@@ -253,18 +276,18 @@ pub mod loader {
 }
 pub use ports_st::receive;
 
-/// The first stage, before RAM is initialised.
-extern "C" fn prepare() {
-    chip!(m => m::start::prepare())
+/// The first stage, before RAM is initialised. Gives the stack for everything behind it, 0:
+/// the one that the linker has chosen. An STM32F412 has 256 KiB: its stack goes to the end
+/// of them. What builds the 3H's part needs more than the smallest board has left.
+extern "C" fn prepare() -> u32 {
+    chip!(m => m::start::prepare());
+    if st() { 0x2004_0000 } else { 0 }
 }
 core::arch::global_asm!(
     ".section .text.__first,\"ax\",%progbits",
     ".global __pre_init", ".type __pre_init,%function", ".thumb_func",
     "__pre_init:", "cpsid i", "push {{r4, lr}}", "bl {prepare}", "pop {{r4, lr}}",
-    // An STM32F412 has 256 KiB: its stack goes to the end of them. What builds the
-    // 3H's part needs more than the memory of the smallest board leaves.
-    "ldr r0, =0xE0042000", "ldr r0, [r0]", "ubfx r0, r0, #0, #12", "movw r1, #0x441",
-    "cmp r0, r1", "bne 1f", "ldr r0, =0x20040000", "msr msp, r0", "1:", "bx lr", ".ltorg",
+    "cbz r0, 1f", "msr msp, r0", "1:", "bx lr",
     ".global __early_reset", ".type __early_reset,%function", ".thumb_func",
     "__early_reset:", "cpsid i", "b.w Reset",
     ".global __early_mask", ".type __early_mask,%function", ".thumb_func",

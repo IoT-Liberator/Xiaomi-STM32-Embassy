@@ -252,6 +252,8 @@ fn pro(p: hal::Peripherals) -> Ports {
 }
 
 /// The Smartmi.
+// Apart from the others: with both families in one program it has a place of its own.
+#[cfg_attr(feature = "uni", inline(never))]
 fn smartmi(p: hal::Peripherals) -> Ports {
     use Level::{High, Low};
     use idle::{af, latch};

@@ -505,7 +505,8 @@ def place(line):
     program for all boards keeps them where only that board's file has room."""
     m = re.match(r"static (\w+): Bitmap = (.*)&\[(.*)\]\) \};$", line)
     only = m and next((s for start, s in (("ELITE_", "elite"), ("PLASMA_", "elite"), ("UV_", "elite"),
-                                          ("SMARTMI_", "smartmi")) if m[1].startswith(start)), None)
+                                          ("SMARTMI_", "smartmi"), ("THREE_H_DOOR", "st"),
+                                          ("FOUR_PRO_FAN_SMALL", "gd")) if m[1].startswith(start)), None)
     if not only:
         return line
     name, head, data = m.groups()

@@ -33,11 +33,11 @@ use embassy_stm32::{
 use embedded_io::Write;
 use purifier_core::{Drive, profile::Rpm};
 
-#[cfg(feature = "uni")]
-pub use interrupts::HANDLERS;
 pub use bus::Bus;
 pub use fan::emergency_stop;
 pub use identify::{Kind, kind};
+#[cfg(feature = "uni")]
+pub use interrupts::HANDLERS;
 use interrupts::{EVENTS, UartIrqs};
 pub use io::Oled;
 use io::{Serial, i2c_config, serial_config, spi_config};
