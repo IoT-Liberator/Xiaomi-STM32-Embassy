@@ -77,7 +77,7 @@ Neither test establishes physical fan stop behavior.
 ## Known limits
 
 A lost TIM4 tick, a spinning task or a core lockup closes the fan clock gate within the
-deadline. A blocked logger, or any other critical section that does not end, no longer holds off
+deadline. A blocked logger, or any other critical section that does not end, does not hold off
 the interrupt stop: critical sections leave the deadline interrupt enabled. Only
 PRIMASK and a processor that executes nothing leave the gate alone.
 The RTT log never blocks. Physical stop behaviour

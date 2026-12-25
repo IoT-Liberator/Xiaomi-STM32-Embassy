@@ -46,4 +46,4 @@ bootloader.
 The [ESP32 repository](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
 owns the Matter and Wi-Fi targets. Its model catalog does not select the
 MCU firmware here. The [two-processor setup](END_TO_END_SIMULATION.md)
-pairs a 3H build with the companion's pinned MCU revision.
+pairs the builds of all five boards with the companion, at the MCU revision it pins.

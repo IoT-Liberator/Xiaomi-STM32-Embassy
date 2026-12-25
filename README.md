@@ -111,7 +111,7 @@ These tests do not establish that a physical bootloader accepts the image.
   [Xiaomi-ESP32-Matter](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
   contains the Wi-Fi and Matter firmware. It also works with the original
   MCU application of a 3H. [Two-processor tests](docs/END_TO_END_SIMULATION.md)
-  currently cover the 3H.
+  pair it with all five controllers. Those of an update cover the 3H.
 
 ## License
 
