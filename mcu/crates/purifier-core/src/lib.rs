@@ -27,7 +27,9 @@ pub mod panel;
 pub mod profile;
 
 pub mod motor;
+pub mod motor_params;
 pub mod supervisor;
+pub use motor_params::*;
 pub use supervisor::*;
 
 pub mod controller;
