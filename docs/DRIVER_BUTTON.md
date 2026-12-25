@@ -57,6 +57,6 @@ respectively. A new `1A` restarts framing. Only validated IDs reach the gesture
 qualifier. Disabling gestures clears the decoder and the pending repeat count.
 
 The [button](../sim/cortexsim/tests/keys.rs) and [touch](../sim/cortexsim/tests/keys.rs)
-suites exercise the 3H path. [Product tests](../mcu/crates/panel-service/tests/products.rs)
+suites exercise the 3H path. [Product tests](../mcu/crates/panel-service/tests/product_keys.rs)
 cover timing and actions for the other boards. Electrical polarity and timing
 on those boards still require physical verification.
