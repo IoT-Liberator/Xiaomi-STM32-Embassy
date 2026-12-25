@@ -281,8 +281,11 @@ pub(super) async fn run(mut ports: Ports, identity: Identity, cause: u8) -> ! {
         ports.step_done();
         note::step(note::CLIMATE);
         if now >= next_climate {
-            next_climate = now.saturating_add(board_3h::TH_POLL_MS.into());
-            match climate.step(ports.storage()).await {
+            let step = climate.step(ports.storage()).await;
+            // From the end of a step: the sensor measures once in this time and does not
+            // answer a moment too early.
+            next_climate = ms().saturating_add(board_3h::TH_POLL_MS.into());
+            match step {
                 Ok(Some(reading)) => {
                     climate_failing = false;
                     app.climate(ms(), reading);
