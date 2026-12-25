@@ -18,6 +18,8 @@ pub enum Model {
     Meb1,
     /// Xiaomi 4.
     Mb5,
+    /// Xiaomi 4 with another controller: the same but for its name.
+    Mb5a,
     /// Xiaomi 4 Pro.
     Vb4,
     /// Smartmi.
@@ -41,7 +43,7 @@ pub const fn climate_request(model: Model) -> (&'static [u8], u32) {
     match model {
         Model::Za1 => (&drv_sht3x::CMD_FETCH, 0),
         Model::Meb1 => (&[MEASURE], Conversion::MilliUnits.delay_ms()),
-        Model::Mb5 | Model::Vb4 => (&[MEASURE], Conversion::WholePercent.delay_ms()),
+        Model::Mb5 | Model::Mb5a | Model::Vb4 => (&[MEASURE], Conversion::WholePercent.delay_ms()),
     }
 }
 
@@ -51,7 +53,7 @@ pub fn climate(model: Model, frame: &[u8; 6]) -> Result<Reading, FrameError> {
     match model {
         Model::Za1 => drv_sht3x::decode(frame),
         Model::Meb1 => drv_sht4x::Conversion::MilliUnits.decode(frame),
-        Model::Mb5 | Model::Vb4 => drv_sht4x::Conversion::WholePercent.decode(frame),
+        Model::Mb5 | Model::Mb5a | Model::Vb4 => drv_sht4x::Conversion::WholePercent.decode(frame),
     }
 }
 

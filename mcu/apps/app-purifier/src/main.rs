@@ -17,33 +17,29 @@ use panel_service::{Controls, Effect, Host, ProductPanel};
 use product_inputs::{Model, gas};
 use purifier_ports::Ports;
 
-/// The board that runs. On 4, 4 Pro and Smartmi the start has found it.
+/// The board that runs. The start has found it.
 fn model() -> Model {
-    #[cfg(feature = "meb1")]
-    {
-        Model::Meb1
-    }
-    #[cfg(not(feature = "meb1"))]
+    use purifier_ports::Kind;
     match purifier_ports::kind() {
-        purifier_ports::Kind::Mb5 => Model::Mb5,
-        purifier_ports::Kind::Vb4 => Model::Vb4,
-        purifier_ports::Kind::Za1 => Model::Za1,
+        Kind::Mb5 => Model::Mb5,
+        Kind::Vb4 => Model::Vb4,
+        Kind::Za1 => Model::Za1,
+        Kind::Meb1 => Model::Meb1,
+        Kind::Mb5a => Model::Mb5a,
     }
 }
 
+/// Only the pictures of boards that this program can run on.
 fn art(model: Model) -> &'static panel_service::art::Art {
     use panel_service::art;
     match model {
-        #[cfg(feature = "meb1")]
+        #[cfg(feature = "f412")]
         Model::Meb1 => &art::ELITE,
-        #[cfg(not(feature = "meb1"))]
-        Model::Mb5 => &art::FOUR,
-        #[cfg(not(feature = "meb1"))]
+        #[cfg(not(feature = "f412"))]
         Model::Vb4 => &art::FOUR_PRO,
-        #[cfg(not(feature = "meb1"))]
+        #[cfg(not(feature = "f412"))]
         Model::Za1 => &art::SMARTMI,
-        #[allow(unreachable_patterns)]
-        _ => unreachable!(),
+        _ => &art::FOUR,
     }
 }
 
@@ -51,6 +47,7 @@ const fn target(model: Model) -> slot_image::product::Target {
     match model {
         Model::Meb1 => slot_image::product::Target::Meb1,
         Model::Mb5 => slot_image::product::Target::Mb5,
+        Model::Mb5a => slot_image::product::Target::Mb5a,
         Model::Vb4 => slot_image::product::Target::Vb4,
         Model::Za1 => slot_image::product::Target::Za1,
     }
@@ -275,11 +272,11 @@ async fn main(_spawner: Spawner) {
         ports.drive(decision.speed);
         ports.sensor(decision.outputs.sensor);
         ports.lights(decision.outputs.lights);
-        #[cfg(feature = "meb1")]
-        ports.motor(decision.outputs.rail, decision.outputs.release);
-        #[cfg(not(feature = "meb1"))]
-        ports.rail(decision.outputs.rail);
-        #[cfg(not(feature = "meb1"))]
+        if model() == Model::Meb1 {
+            ports.motor(decision.outputs.rail, decision.outputs.release);
+        } else {
+            ports.rail(decision.outputs.rail);
+        }
         if let Some(bytes) = decision.outputs.ask {
             ports.pm_write(&bytes);
         }
@@ -287,13 +284,12 @@ async fn main(_spawner: Spawner) {
         if let Some(tone) = decision.outputs.tone {
             ports.tone(tone.notes(app_purifier::voice(model())));
         }
-        // The Elite's motor has lost its supply by now.
-        #[cfg(feature = "meb1")]
-        if app.link.update_hold() {
+        // The Elite takes the file itself. Its motor has lost its supply by now.
+        #[cfg(feature = "f412")]
+        if model() == Model::Meb1 && app.link.update_hold() {
             purifier_ports::receive::take_file();
         }
-        #[cfg(not(feature = "meb1"))]
-        if app.link.handover_due(now) {
+        if model() != Model::Meb1 && app.link.handover_due(now) {
             purifier_ports::loader::enter();
         }
         let snap = decision.snapshot;

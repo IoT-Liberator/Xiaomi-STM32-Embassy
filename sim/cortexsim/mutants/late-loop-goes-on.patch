@@ -4,7 +4,7 @@ Fails: Starts Again Twice After Any Stop: Late:
 
 --- a/mcu/boards/purifier-ports/src/board/deadline.rs
 +++ b/mcu/boards/purifier-ports/src/board/deadline.rs
-@@ -58,8 +58,9 @@
+@@ -107,8 +107,9 @@
  }
  
  /// The main loop did not come round in time.
@@ -12,7 +12,7 @@ Fails: Starts Again Twice After Any Stop: Late:
 -    super::start::fault(purifier_core::boot::why::DEADLINE)
 +pub(super) fn trip() {
 +    super::emergency_stop();
-+    TIMER.dier().write(|w| w.set_uie(false));
++    timer().dier().write(|w| w.set_uie(false));
  }
  
- fn expired() {
+ /// The other timer is the fan's or a light's and never asks for an interrupt. So this

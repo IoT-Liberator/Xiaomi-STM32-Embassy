@@ -33,7 +33,8 @@ workspace = true
 
 # One image per board: these name the board and nothing else.
 [features]
-meb1 = ["board", "purifier-ports/meb1"]
+# Elite and the 4 with an STM32.
+f412 = ["board", "purifier-ports/f412"]
 # 4, 4 Pro and Smartmi in one.
 gd32 = ["board", "purifier-ports/gd32"]
 # What a board needs beside the logic that the host tests.

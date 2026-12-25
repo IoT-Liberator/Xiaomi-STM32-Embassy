@@ -86,7 +86,7 @@ pub(crate) struct SensorPower {
 impl SensorPower {
     pub(crate) const fn new(model: Model, now: u64) -> Self {
         let first = match model {
-            Model::Mb5 | Model::Vb4 => 4500,
+            Model::Mb5 | Model::Mb5a | Model::Vb4 => 4500,
             Model::Za1 => LAG_MS,
             Model::Meb1 => 0,
         };
@@ -190,7 +190,7 @@ impl Lifetime {
         Self {
             hours: match model {
                 Model::Meb1 => 8200,
-                Model::Mb5 | Model::Vb4 => 7000,
+                Model::Mb5 | Model::Mb5a | Model::Vb4 => 7000,
                 Model::Za1 => 3500,
             },
             floor: matches!(model, Model::Za1),
@@ -412,7 +412,7 @@ pub(crate) fn lights(model: Model, on: bool, brightness: u8, band: Option<u8>) -
     let level = brightness.min(2);
     let band = band.filter(|_| on && level > 0).map(usize::from);
     match model {
-        Model::Mb5 | Model::Vb4 => {
+        Model::Mb5 | Model::Mb5a | Model::Vb4 => {
             let [green, red] = band
                 .and_then(|band| {
                     let row = FOUR_LIGHT.get(usize::from(level.checked_sub(1)?))?;

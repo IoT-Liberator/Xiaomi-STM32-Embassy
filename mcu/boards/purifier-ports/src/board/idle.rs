@@ -6,10 +6,7 @@ use embassy_stm32::{
     gpio::{AfType, Flex, Level, OutputType, Pin, Speed},
 };
 
-#[cfg(feature = "meb1")]
-pub(super) type Reserved = [Flex<'static>; 15];
-#[cfg(not(feature = "meb1"))]
-pub(super) type Reserved = [Option<Flex<'static>>; 10];
+pub(super) type Reserved = [Option<Flex<'static>>; 15];
 
 pub(super) fn latch(pin: Peri<'static, impl Pin>, level: Level) -> Flex<'static> {
     let mut pin = Flex::new(pin);
@@ -18,21 +15,21 @@ pub(super) fn latch(pin: Peri<'static, impl Pin>, level: Level) -> Flex<'static>
     pin
 }
 
-#[cfg(not(feature = "meb1"))]
+#[cfg(not(feature = "f412"))]
 pub(super) fn rx(pin: Peri<'static, impl Pin>) -> Flex<'static> {
     let mut pin = Flex::new(pin);
     pin.set_as_input(embassy_stm32::gpio::Pull::None);
     pin
 }
 
-#[cfg(not(feature = "meb1"))]
+#[cfg(not(feature = "f412"))]
 pub(super) fn af(pin: Peri<'static, impl Pin>) -> Flex<'static> {
     let mut pin = Flex::new(pin);
     pin.set_as_af_unchecked(AfType::output(OutputType::PushPull, Speed::Low));
     pin
 }
 
-#[cfg(feature = "meb1")]
+#[cfg(feature = "f412")]
 pub(super) fn af(pin: Peri<'static, impl Pin>, number: u8) -> Flex<'static> {
     let speed = if number == 8 {
         Speed::VeryHigh

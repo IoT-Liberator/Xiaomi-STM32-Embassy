@@ -6,7 +6,6 @@ use purifier_ports::start;
 const SLICE_MS: u64 = 500;
 /// Without an answer from the host for this long a start counts as failed, so
 /// that the loader, which the host can talk to, comes up in the end.
-#[cfg(not(feature = "meb1"))]
 const HOST_ANSWER_MS: u64 = 60_000;
 
 /// One step of the start is done. The watchdog runs since the reset and allows
@@ -61,17 +60,15 @@ impl Health {
 
     /// With the way back into the loader, an image that cannot talk to the
     /// host must not count as healthy: only the loader could replace it.
-    #[cfg(not(feature = "meb1"))]
     fn host_answered(&self, now: u64, app: &Appliance) -> bool {
+        // The Elite has no such way.
+        if crate::model() == product_inputs::Model::Meb1 {
+            return true;
+        }
         let answered = app.link.host_acknowledged();
         if !answered && now >= HOST_ANSWER_MS {
             start::fault(crate::note::NO_HOST);
         }
         answered
-    }
-
-    #[cfg(feature = "meb1")]
-    fn host_answered(&self, _now: u64, _app: &Appliance) -> bool {
-        true
     }
 }

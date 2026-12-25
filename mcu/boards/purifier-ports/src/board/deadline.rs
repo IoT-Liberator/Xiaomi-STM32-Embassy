@@ -11,20 +11,13 @@ use embassy_stm32::peripherals::{TIM3, TIM4};
 
 /// TIM3 or TIM4, whichever the fan leaves free.
 pub(super) enum Free {
-    #[cfg_attr(feature = "meb1", allow(dead_code))]
+    #[cfg_attr(feature = "f412", allow(dead_code))]
     Three(Peri<'static, TIM3>),
     Four(Peri<'static, TIM4>),
 }
 
 fn third() -> bool {
-    #[cfg(feature = "meb1")]
-    {
-        false
-    }
-    #[cfg(not(feature = "meb1"))]
-    {
-        super::identify::kind() == super::Kind::Vb4
-    }
+    super::identify::kind() == super::Kind::Vb4
 }
 
 fn timer() -> pac::timer::TimGp16 {
@@ -119,7 +112,7 @@ fn expired(timer: pac::timer::TimGp16) {
     }
 }
 
-#[cfg(not(feature = "meb1"))]
+#[cfg(not(feature = "f412"))]
 #[interrupt]
 fn TIM3() {
     expired(pac::TIM3);

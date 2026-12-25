@@ -47,8 +47,8 @@ impl Slots {
                 buzzer: 5,
                 lock: Some(6),
             },
-            Model::Mb5 | Model::Vb4 => Self {
-                product: if model == Model::Mb5 {
+            Model::Mb5 | Model::Mb5a | Model::Vb4 => Self {
+                product: if matches!(model, Model::Mb5 | Model::Mb5a) {
                     &wire::MB5
                 } else {
                     &wire::VB4
@@ -111,7 +111,7 @@ impl Stored {
             settings.brightness = slots.product.wire.brightness(raw as u8);
         }
         let speeds = slots.product.speeds;
-        let four = matches!(model, Model::Mb5 | Model::Vb4);
+        let four = matches!(model, Model::Mb5 | Model::Mb5a | Model::Vb4);
         let favorite = read(slots.favorite)?;
         if four {
             if let Some(index) = speeds.favorite_index(favorite) {
@@ -153,7 +153,7 @@ impl Stored {
                 out.plasma_in_sleep = !flag(10, !out.plasma_in_sleep);
                 out.uv = flag(11, out.uv);
             }
-            Model::Mb5 | Model::Vb4 => out.ionizer = flag(35, out.ionizer),
+            Model::Mb5 | Model::Mb5a | Model::Vb4 => out.ionizer = flag(35, out.ionizer),
             Model::Za1 => out.gestures = flag(GESTURE_ENABLE, out.gestures),
         }
         speeds.accepts(*settings).then_some(out)
@@ -193,7 +193,7 @@ impl Stored {
                 u32::from(slots.product.wire.brightness(next.brightness)),
             );
         }
-        let four = matches!(model, Model::Mb5 | Model::Vb4);
+        let four = matches!(model, Model::Mb5 | Model::Mb5a | Model::Vb4);
         if four {
             if let Some(rpm) = self.favorite_rpm
                 && self.favorite_rpm != before.favorite_rpm
@@ -230,7 +230,7 @@ impl Stored {
                     set(11, u32::from(self.uv));
                 }
             }
-            Model::Mb5 | Model::Vb4 => {
+            Model::Mb5 | Model::Mb5a | Model::Vb4 => {
                 if self.ionizer != before.ionizer {
                     set(35, u32::from(self.ionizer));
                 }

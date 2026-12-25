@@ -56,7 +56,7 @@ fn requested(model: Model) -> Stored {
 }
 #[test]
 fn unchanged_fields_keep_unknown_values_and_unsupported_commands_are_ignored() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in [Meb1, Mb5, Mb5a, Vb4, Za1] {
         let mut image = unknown(model);
         let before = Stored::decode(model, &image, DEFAULT).unwrap();
         assert_eq!(before, DEFAULT);
@@ -64,7 +64,7 @@ fn unchanged_fields_keep_unknown_values_and_unsupported_commands_are_ignored() {
         let mut next = before;
         match model {
             Meb1 => next.ionizer = true,
-            Mb5 | Vb4 => {
+            Mb5 | Mb5a | Vb4 => {
                 next.settings.fan_level = 3;
                 next.uv = true;
             }
@@ -80,7 +80,7 @@ fn unchanged_fields_keep_unknown_values_and_unsupported_commands_are_ignored() {
 
 #[test]
 fn model_settings_round_trip_and_exact_fields_change() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in [Meb1, Mb5, Mb5a, Vb4, Za1] {
         let mut image = unknown(model);
         let mut expected = image;
         let next = requested(model);
@@ -99,9 +99,9 @@ fn model_settings_round_trip_and_exact_fields_change() {
                     expected[offset] = value;
                 }
             }
-            Mb5 | Vb4 => {
+            Mb5 | Mb5a | Vb4 => {
                 expected[0x40] = 3;
-                let rpm: u32 = if model == Mb5 { 1450 } else { 1280 };
+                let rpm: u32 = if model != Vb4 { 1450 } else { 1280 };
                 for (addr, v) in [
                     (0x44, 0),
                     (0x4c, 1),

@@ -4,15 +4,13 @@ mod charge;
 mod clocks;
 mod deadline;
 mod fan;
-#[cfg(not(feature = "meb1"))]
 pub mod identify;
 mod idle;
 mod interrupts;
 mod io;
 mod light;
-#[cfg(not(feature = "meb1"))]
 pub mod loader;
-#[cfg(feature = "meb1")]
+#[cfg(feature = "f412")]
 pub mod receive;
 pub mod start;
 
@@ -37,7 +35,6 @@ use purifier_core::{Drive, profile::Rpm};
 
 pub use bus::Bus;
 pub use fan::emergency_stop;
-#[cfg(not(feature = "meb1"))]
 pub use identify::{Kind, kind};
 use interrupts::{EVENTS, UartIrqs};
 pub use io::Oled;
@@ -65,8 +62,7 @@ pub struct Ports {
     /// Sensor supply, motor output and, on the 4 Pro, the buzzer's.
     sensor: Output<'static>,
     rail: Option<Output<'static>>,
-    #[cfg(feature = "meb1")]
-    release: Output<'static>,
+    release: Option<Output<'static>>,
     buzzer: Option<Output<'static>>,
     light: light::Light,
     _tach: Line,
@@ -176,10 +172,11 @@ impl Ports {
     }
 
     /// Supply and release of the motor. The clock comes later and goes first.
-    #[cfg(feature = "meb1")]
     pub fn motor(&mut self, supply: bool, release: bool) {
         self.rail(supply);
-        self.release.set_level(Level::from(release));
+        if let Some(line) = &mut self.release {
+            line.set_level(Level::from(release));
+        }
     }
 
     /// Start a tone.
@@ -253,7 +250,7 @@ pub fn take_reset_cause() -> u8 {
 /// The unique ID of the controller, in address order.
 #[must_use]
 pub fn unique_id() -> [u8; 12] {
-    const AT: usize = if cfg!(feature = "meb1") {
+    const AT: usize = if cfg!(feature = "f412") {
         0x1FFF_7A10
     } else {
         0x1FFF_F7E8
@@ -266,6 +263,11 @@ pub fn unique_id() -> [u8; 12] {
 /// the program with its padding, without the file's own checksums.
 #[must_use]
 pub fn program(target: slot_image::product::Target) -> (u32, u32) {
+    // This loader checks a header of its own, and `91:4` names that one.
+    #[cfg(feature = "f412")]
+    if kind() == Kind::Mb5a {
+        return loader::running_slot();
+    }
     unsafe extern "C" {
         static __sidata: u32;
         static __sdata: u32;
@@ -276,7 +278,12 @@ pub fn program(target: slot_image::product::Target) -> (u32, u32) {
         .wrapping_add(at(&raw const __edata))
         .wrapping_sub(at(&raw const __sdata))
         .wrapping_sub(target.base() as usize);
-    let len = target.program_len(used);
+    let len = if cfg!(feature = "f412") {
+        // Up to the name of the board, the last thing in the file.
+        target.payload_limit()
+    } else {
+        target.program_len(used)
+    };
     // SAFETY: flash from the application's base to the end of its region, which
     // nothing writes while it runs.
     let bytes = unsafe { core::slice::from_raw_parts(target.base() as *const u8, len) };
@@ -285,11 +292,11 @@ pub fn program(target: slot_image::product::Target) -> (u32, u32) {
     (len as u32, crc.finish())
 }
 
-#[cfg(feature = "meb1")]
-mod elite;
-#[cfg(feature = "meb1")]
-pub use elite::init;
-#[cfg(not(feature = "meb1"))]
-mod family;
-#[cfg(not(feature = "meb1"))]
-pub use family::init;
+#[cfg(feature = "f412")]
+mod f412;
+#[cfg(feature = "f412")]
+pub use f412::init;
+#[cfg(not(feature = "f412"))]
+mod gd32;
+#[cfg(not(feature = "f412"))]
+pub use gd32::init;

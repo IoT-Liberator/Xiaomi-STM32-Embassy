@@ -5,28 +5,30 @@ use purifier_core::fan::{Divider, FanDrive, FanHw, RpmTimer};
 use embassy_stm32::{pac::timer::TimGp16, peripherals};
 use purifier_profiles::motor::MotorProfile;
 
-#[cfg(feature = "meb1")]
-fn motor() -> (TimGp16, usize, MotorProfile) {
-    (pac::TIM3, 1, purifier_profiles::motor::MEB1)
-}
 /// Timer, channel from zero and profile of the board.
-#[cfg(not(feature = "meb1"))]
 fn motor() -> (TimGp16, usize, MotorProfile) {
-    use purifier_profiles::motor::{MB5, VB4, ZA1};
+    use purifier_profiles::motor::{MB5, MEB1, VB4, ZA1};
     match super::identify::kind() {
-        super::Kind::Mb5 => (pac::TIM2, 1, MB5),
+        super::Kind::Meb1 => (pac::TIM3, 1, MEB1),
+        super::Kind::Mb5 | super::Kind::Mb5a => (second(), 1, MB5),
         super::Kind::Vb4 => (pac::TIM4, 2, VB4),
-        super::Kind::Za1 => (pac::TIM2, 1, ZA1),
+        super::Kind::Za1 => (second(), 1, ZA1),
     }
+}
+
+/// TIM2 counts to 32 bits on the STM32. Its registers have the same places, and no
+/// speed needs more than 16 bits.
+fn second() -> TimGp16 {
+    // SAFETY: the registers of a general-purpose timer.
+    unsafe { TimGp16::from_ptr(pac::TIM2.as_ptr()) }
 }
 
 /// The set-up timer, kept for the run.
 pub(super) enum Pwm {
-    #[cfg(feature = "meb1")]
+    #[cfg(feature = "f412")]
     Three(#[allow(dead_code)] SimplePwm<'static, peripherals::TIM3>),
-    #[cfg(not(feature = "meb1"))]
     Two(#[allow(dead_code)] SimplePwm<'static, peripherals::TIM2>),
-    #[cfg(not(feature = "meb1"))]
+    #[cfg(not(feature = "f412"))]
     Four(#[allow(dead_code)] SimplePwm<'static, peripherals::TIM4>),
 }
 

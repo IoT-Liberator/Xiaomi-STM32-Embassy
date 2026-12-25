@@ -23,7 +23,7 @@ fn len() -> usize {
 }
 /// The longest of the boards in this program.
 const MAX: usize = {
-    let model = if cfg!(feature = "meb1") {
+    let model = if cfg!(feature = "f412") {
         Model::Meb1
     } else {
         Model::Za1
@@ -113,7 +113,7 @@ impl Storage {
             (extra.plasma.on, extra.plasma.in_sleep) = (s.plasma, s.plasma_in_sleep);
             extra.uv = s.uv;
             extra.ionizer = s.ionizer;
-            if matches!(model(), Model::Mb5 | Model::Vb4)
+            if matches!(model(), Model::Mb5 | Model::Mb5a | Model::Vb4)
                 && let Some(unit @ 1..=2) = layout().read(&self.confirmed, 40)
             {
                 extra.fahrenheit = unit == 2;
@@ -180,7 +180,7 @@ impl Storage {
             self.snapshot = Some(next);
         }
         let unit = app.link.product.fahrenheit;
-        if matches!(model(), Model::Mb5 | Model::Vb4) && unit != self.fahrenheit {
+        if matches!(model(), Model::Mb5 | Model::Mb5a | Model::Vb4) && unit != self.fahrenheit {
             let _ = layout().write(&mut self.target, 40, if unit { 2 } else { 1 });
             self.fahrenheit = unit;
         }
@@ -287,12 +287,12 @@ impl Storage {
 
 /// What only the 4 and 4 Pro store and do.
 fn four() -> bool {
-    matches!(model(), Model::Mb5 | Model::Vb4)
+    matches!(model(), Model::Mb5 | Model::Mb5a | Model::Vb4)
 }
 /// Slots with cleaned air, the sum of the PM2.5 samples and their number.
 fn stats_slots() -> [Option<usize>; 3] {
     match model() {
-        Model::Mb5 | Model::Vb4 => [Some(28), Some(29), Some(30)],
+        Model::Mb5 | Model::Mb5a | Model::Vb4 => [Some(28), Some(29), Some(30)],
         Model::Za1 => [Some(6), Some(7), Some(8)],
         Model::Meb1 => [None; 3],
     }

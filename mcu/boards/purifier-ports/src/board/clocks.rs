@@ -5,13 +5,9 @@ use crate::timing::Timing;
 
 /// The rates of the board.
 pub(super) fn clocks() -> Timing {
-    #[cfg(feature = "meb1")]
-    {
-        crate::timing::MEB1
-    }
-    #[cfg(not(feature = "meb1"))]
     match super::identify::kind() {
-        super::Kind::Mb5 => crate::timing::MB5,
+        super::Kind::Meb1 => crate::timing::MEB1,
+        super::Kind::Mb5 | super::Kind::Mb5a => crate::timing::MB5,
         super::Kind::Vb4 => crate::timing::VB4,
         super::Kind::Za1 => crate::timing::ZA1,
     }
@@ -23,9 +19,21 @@ pub(super) fn take() -> hal::Peripherals {
     c.rcc.ls = LsConfig::off();
     c.rcc.apb1_pre = APBPrescaler::DIV2;
 
-    #[cfg(feature = "meb1")]
+    #[cfg(feature = "f412")]
     {
-        c.rcc.pll_src = PllSource::HSI;
+        // Both 72 MHz. Only the 4 is known to have a crystal.
+        let elite = super::identify::kind() == super::Kind::Meb1;
+        if !elite {
+            c.rcc.hse = Some(Hse {
+                freq: hal::time::Hertz(16_000_000),
+                mode: HseMode::Oscillator,
+            });
+        }
+        c.rcc.pll_src = if elite {
+            PllSource::HSI
+        } else {
+            PllSource::HSE
+        };
         c.rcc.pll = Some(Pll {
             prediv: PllPreDiv::DIV16,
             mul: PllMul::MUL144,
@@ -35,11 +43,11 @@ pub(super) fn take() -> hal::Peripherals {
         });
         c.rcc.sys = Sysclk::PLL1_P;
     }
-    #[cfg(not(feature = "meb1"))]
+    #[cfg(not(feature = "f412"))]
     {
         c.swj = hal::gpio::SwjCfg::SwdOnly;
     }
-    #[cfg(not(feature = "meb1"))]
+    #[cfg(not(feature = "f412"))]
     if super::identify::kind() == super::Kind::Mb5 {
         c.rcc.hse = Some(Hse {
             freq: hal::time::Hertz(16_000_000),
@@ -57,14 +65,14 @@ pub(super) fn take() -> hal::Peripherals {
     // F103 cannot represent IRC8 / 2 * 18 or * 30. Bootstrap on HSI,
     // switch before any application code uses time, then install explicit
     // divisors for every affected peripheral in this module and in io.rs.
-    #[cfg(not(feature = "meb1"))]
+    #[cfg(not(feature = "f412"))]
     if super::identify::kind() != super::Kind::Mb5 {
         gd32_internal_pll();
     }
     p
 }
 
-#[cfg(not(feature = "meb1"))]
+#[cfg(not(feature = "f412"))]
 fn gd32_internal_pll() {
     use crate::timing::irc_pll_config;
     use hal::pac::{PWR, RCC, TIM5, timer::vals::Urs};

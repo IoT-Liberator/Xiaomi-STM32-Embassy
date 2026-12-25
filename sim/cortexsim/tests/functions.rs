@@ -13,6 +13,8 @@ use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
 
 const TABLE: &str = include_str!("../../../docs/FUNCTIONS.md");
 const MODELS: [&str; 5] = ["mb3", "meb1", "mb5", "vb4", "za1"];
+/// The 4 with an STM32 has the column of the 4.
+const TWIN: &str = "mb5a";
 
 enum Board {
     ThreeH(Box<Sim>),
@@ -178,7 +180,7 @@ impl Unit {
     fn buses(&self) -> &'static [usize] {
         match self.id {
             "mb3" | "meb1" => &[1, 3],
-            "mb5" => &[1],
+            "mb5" | "mb5a" => &[1],
             "vb4" => &[2],
             _ => &[1, 2],
         }
@@ -320,7 +322,7 @@ impl Unit {
         match self.id {
             "mb3" => ([0, 35, 75, 115, 150, 250], [97, 192, 325, 400, 475, 537]),
             "meb1" => (four, [470, 900, 1150, 1250, 1400, 1700]),
-            "mb5" => (four, [450, 900, 1050, 1250, 1500, 2000]),
+            "mb5" | "mb5a" => (four, [450, 900, 1050, 1250, 1500, 2000]),
             "vb4" => (four, [490, 860, 900, 1050, 1360, 1650]),
             _ => ([0, 20, 35, 40, 55, 150], [420, 640, 1250, 1410, 1700, 2150]),
         }
@@ -555,7 +557,7 @@ const CHECKS: &[(&str, Check)] = &[
         // The mean is there, the curve is not in use, and Auto keeps its step.
         assert_eq!((field[4], field[13]), (Some(0), Some(600)));
         let mut step = u.anchors().0.iter().rposition(|x| *x < 60).unwrap();
-        if id == "mb5" {
+        if id.starts_with("mb5") {
             // So near to a limit it ends its way up one step early.
             step -= 1;
         }
@@ -734,7 +736,7 @@ const CHECKS: &[(&str, Check)] = &[
         both!(u, b => {
             // An endless loop in RAM that nothing uses.
             use cortexsim_core::cpu::Memory;
-            let at = if matches!(id, "mb3" | "meb1") { 0x2001_0000 } else { 0x2000_4000 };
+            let at = if matches!(id, "mb3" | "meb1" | "mb5a") { 0x2001_0000 } else { 0x2000_4000 };
             b.mcu.mem.write32(at, 0xE7FE_E7FE);
             b.mcu.cpu.regs.r[15] = at;
         });
@@ -781,13 +783,13 @@ fn the_table_is_complete() {
 #[test]
 fn every_function_is_as_the_table_says() {
     let model = std::env::var("SIM_BOARD").unwrap_or_default();
-    let Some(column) = MODELS.iter().position(|m| *m == model) else {
+    let Some(column) = MODELS.iter().position(|m| *m == model || (model == TWIN && *m == "mb5")) else {
         eprintln!("skipped: SIM_BOARD is not set");
         return;
     };
     // Independent boards: one thread each.
     let results: Vec<_> = std::thread::scope(|scope| {
-        let running: Vec<_> = CHECKS.iter().map(|(name, check)| (name, scope.spawn(move || check(MODELS[column])))).collect();
+        let running: Vec<_> = CHECKS.iter().map(|(name, check)| (name, scope.spawn(move || check(this_model().unwrap())))).collect();
         running.into_iter().map(|(name, t)| (*name, t.join())).collect()
     });
     let mut wrong = Vec::new();
@@ -805,7 +807,7 @@ fn every_function_is_as_the_table_says() {
 /// The model of this run, if any.
 fn this_model() -> Option<&'static str> {
     let model = std::env::var("SIM_BOARD").unwrap_or_default();
-    MODELS.into_iter().find(|m| *m == model)
+    MODELS.into_iter().chain([TWIN]).find(|m| *m == model)
 }
 
 /// A device that never lets go: the unit starts, says what is wrong, runs on, and leaves
@@ -830,7 +832,7 @@ fn a_line_held_for_good_costs_the_sensors_and_not_the_settings() {
     assert_eq!(u.resets(), 0);
     let faults: u32 = u.get(91, 3).parse().unwrap();
     assert_eq!(faults & 32, 32, "settings memory");
-    if id == "mb3" || id == "mb5" || id == "vb4" {
+    if id == "mb3" || id.starts_with("mb5") || id == "vb4" {
         assert_eq!((faults & 8, u.number(temperature)), (8, None), "same bus");
     }
     // It can be used.

@@ -8,31 +8,37 @@ use cortex_m::{interrupt::Mutex, peripheral::NVIC};
 use embassy_stm32::{interrupt, pac};
 use purifier_profiles::tone::Note;
 
-#[cfg(feature = "meb1")]
-mod timer {
-    pub(super) use embassy_stm32::pac::TIM14 as TIMER;
-    pub(super) fn channel() -> usize {
-        0
+use embassy_stm32::pac::timer::TimGp16;
+
+/// The Elite has a chime: TIM14 and a line that strikes it. The others have TIM8.
+fn chime() -> bool {
+    super::identify::kind() == super::Kind::Meb1
+}
+
+/// Both have the registers of a general-purpose timer at the same places.
+fn timer() -> TimGp16 {
+    #[cfg(feature = "f412")]
+    if chime() {
+        // SAFETY: see above.
+        return unsafe { TimGp16::from_ptr(pac::TIM14.as_ptr()) };
     }
-    pub(super) fn clock() -> u32 {
-        super::super::clocks::clocks().timer
+    // SAFETY: see above.
+    unsafe { TimGp16::from_ptr(pac::TIM8.as_ptr()) }
+}
+
+fn channel() -> usize {
+    match super::identify::kind() {
+        super::Kind::Meb1 => 0,
+        super::Kind::Vb4 => 3,
+        _ => 2,
     }
 }
-#[cfg(not(feature = "meb1"))]
-mod timer {
-    pub(super) use embassy_stm32::pac::TIM8 as TIMER;
-    pub(super) fn channel() -> usize {
-        if super::super::identify::kind() == super::super::Kind::Vb4 {
-            3
-        } else {
-            2
-        }
-    }
-    pub(super) fn clock() -> u32 {
-        super::super::clocks::clocks().sys
-    }
+
+/// TIM14 is on the slower bus, TIM8 on the faster.
+fn clock() -> u32 {
+    let clocks = super::clocks::clocks();
+    if chime() { clocks.timer } else { clocks.sys }
 }
-use timer::{TIMER, channel, clock};
 
 /// A pause runs at this frequency, silently.
 const PAUSE_HZ: u16 = 1000;
@@ -58,46 +64,50 @@ static PLAY: Mutex<Cell<Play>> = Mutex::new(Cell::new(Play {
 }));
 
 fn enabled() -> bool {
-    #[cfg(feature = "meb1")]
-    {
-        pac::RCC.apb1enr().read().tim14en()
+    #[cfg(feature = "f412")]
+    if chime() {
+        return pac::RCC.apb1enr().read().tim14en();
     }
-    #[cfg(not(feature = "meb1"))]
-    {
-        pac::RCC.apb2enr().read().tim8en()
-    }
+    pac::RCC.apb2enr().read().tim8en()
 }
 
 /// Set the timer up. The pin already carries it.
 pub(super) fn init() {
-    #[cfg(feature = "meb1")]
-    pac::RCC.apb1enr().modify(|w| w.set_tim14en(true));
-    #[cfg(not(feature = "meb1"))]
-    pac::RCC.apb2enr().modify(|w| w.set_tim8en(true));
-    TIMER.psc().write_value((clock() / 1_000_000 - 1) as u16);
-    TIMER
+    #[cfg(feature = "f412")]
+    if chime() {
+        pac::RCC.apb1enr().modify(|w| w.set_tim14en(true));
+    }
+    if !chime() {
+        pac::RCC.apb2enr().modify(|w| w.set_tim8en(true));
+    }
+    timer().psc().write_value((clock() / 1_000_000 - 1) as u16);
+    timer()
         .ccmr_output(channel() / 2)
         .modify(|w| w.set_ocm(channel() % 2, pac::timer::vals::Ocm::PWM_MODE1));
-    TIMER.ccer().modify(|w| w.set_cce(channel(), true));
-    #[cfg(not(feature = "meb1"))]
-    TIMER.bdtr().modify(|w| w.set_moe(true));
+    timer().ccer().modify(|w| w.set_cce(channel(), true));
+    if !chime() {
+        pac::TIM8.bdtr().modify(|w| w.set_moe(true));
+    }
     // SAFETY: the handler below uses the timer, the chime's line and `PLAY` only.
     unsafe {
-        #[cfg(feature = "meb1")]
-        NVIC::unmask(interrupt::TIM8_TRG_COM_TIM14);
-        #[cfg(not(feature = "meb1"))]
+        #[cfg(feature = "f412")]
+        NVIC::unmask(if chime() {
+            interrupt::TIM8_TRG_COM_TIM14
+        } else {
+            interrupt::TIM8_UP_TIM13
+        });
+        #[cfg(not(feature = "f412"))]
         NVIC::unmask(interrupt::TIM8_UP);
     }
 }
 
 /// The chime's line. The other boards have none.
 fn strike(on: bool) {
-    #[cfg(feature = "meb1")]
-    pac::GPIOA
-        .bsrr()
-        .write_value(pac::gpio::regs::Bsrr(1 << if on { 1 } else { 17 }));
-    #[cfg(not(feature = "meb1"))]
-    let _ = on;
+    if chime() {
+        pac::GPIOA
+            .bsrr()
+            .write_value(pac::gpio::regs::Bsrr(1 << if on { 1 } else { 17 }));
+    }
 }
 
 const fn periods(pitch: u16, ms: u16) -> u32 {
@@ -119,10 +129,10 @@ pub(super) fn play(notes: &'static [Note]) {
             striking: false,
         });
         next(play);
-        TIMER.egr().write(|w| w.set_ug(true));
-        TIMER.sr().modify(|w| w.set_uif(false));
-        TIMER.dier().modify(|w| w.set_uie(true));
-        TIMER.cr1().modify(|w| w.set_cen(true));
+        timer().egr().write(|w| w.set_ug(true));
+        timer().sr().modify(|w| w.set_uif(false));
+        timer().dier().modify(|w| w.set_uie(true));
+        timer().cr1().modify(|w| w.set_cen(true));
     });
 }
 
@@ -133,7 +143,7 @@ fn next(play: &Cell<Play>) {
         silence();
         return;
     };
-    if cfg!(feature = "meb1") && !now.striking {
+    if chime() && !now.striking {
         // The tone of the note before runs on under the pulse. Ahead of the
         // first there is none.
         if now.left == 0 && now.pitch == PAUSE_HZ {
@@ -150,7 +160,7 @@ fn next(play: &Cell<Play>) {
     let pitch = if hz == 0 { PAUSE_HZ } else { hz };
     load(pitch, hz != 0);
     strike(false);
-    let pulse = if cfg!(feature = "meb1") && !rest.is_empty() {
+    let pulse = if chime() && !rest.is_empty() {
         STRIKE_MS
     } else {
         0
@@ -165,24 +175,24 @@ fn next(play: &Cell<Play>) {
 
 fn load(pitch: u16, sounds: bool) {
     let period = 1_000_000 / u32::from(pitch);
-    TIMER.arr().write(|w| w.set_arr((period - 1) as u16));
+    timer().arr().write(|w| w.set_arr((period - 1) as u16));
     let high = if sounds { period / 2 } else { 0 };
-    TIMER.ccr(channel()).write(|w| w.set_ccr(high as u16));
+    timer().ccr(channel()).write(|w| w.set_ccr(high as u16));
 }
 
 /// Silent at once, also from a fault. Before `init` there is nothing to stop.
 pub(super) fn silence() {
     if enabled() {
-        TIMER.ccr(channel()).write(|w| w.set_ccr(0));
-        TIMER.dier().modify(|w| w.set_uie(false));
-        TIMER.cr1().modify(|w| w.set_cen(false));
-        TIMER.egr().write(|w| w.set_ug(true));
+        timer().ccr(channel()).write(|w| w.set_ccr(0));
+        timer().dier().modify(|w| w.set_uie(false));
+        timer().cr1().modify(|w| w.set_cen(false));
+        timer().egr().write(|w| w.set_ug(true));
         strike(false);
     }
 }
 
 fn period_over() {
-    TIMER.sr().modify(|w| w.set_uif(false));
+    timer().sr().modify(|w| w.set_uif(false));
     cortex_m::interrupt::free(|cs| {
         let play = PLAY.borrow(cs);
         let now = play.get();
@@ -197,13 +207,19 @@ fn period_over() {
     });
 }
 
-#[cfg(feature = "meb1")]
+#[cfg(feature = "f412")]
 #[interrupt]
 fn TIM8_TRG_COM_TIM14() {
     period_over();
 }
 
-#[cfg(not(feature = "meb1"))]
+#[cfg(feature = "f412")]
+#[interrupt]
+fn TIM8_UP_TIM13() {
+    period_over();
+}
+
+#[cfg(not(feature = "f412"))]
 #[interrupt]
 fn TIM8_UP() {
     period_over();

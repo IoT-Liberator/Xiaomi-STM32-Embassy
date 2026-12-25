@@ -5,8 +5,22 @@ use crate::{Error, crc, word};
 
 /// Where a file of the program shared by 4, 4 Pro and Smartmi names its board: the
 /// last bytes that all three envelopes have in common.
-pub const TAG: u32 = 0x0803_BC80;
-/// Vector table of that program. It is the one of 4 and 4 Pro. The file of the
+pub const TAG_GD32: u32 = 0x0803_BC78;
+/// The same in the program of the boards with an STM32F412: the end of the region.
+pub const TAG_F412: u32 = 0x0803_FFE8;
+/// Vector table of that program, behind the head of the 3H layout.
+pub const F412_BASE: u32 = 0x0800_C400;
+
+/// Room for the name, filled up with zeros.
+pub const TAG_LEN: usize = 24;
+
+/// The name's place in a program.
+#[must_use]
+pub const fn tag_at(f412: bool) -> u32 {
+    if f412 { TAG_F412 } else { TAG_GD32 }
+}
+
+/// Vector table of the program of 4, 4 Pro and Smartmi. It is the one of 4 and 4 Pro. The file of the
 /// Smartmi repeats it at its own start.
 pub const SHARED_BASE: u32 = 0x0800_8000;
 
@@ -15,8 +29,10 @@ pub const SHARED_BASE: u32 = 0x0800_8000;
 pub enum Target {
     /// Xiaomi Elite.
     Meb1,
-    /// Xiaomi 4.
+    /// Xiaomi 4 with a GD32.
     Mb5,
+    /// Xiaomi 4 with an STM32, in the slot layout of the 3H.
+    Mb5a,
     /// Xiaomi 4 Pro.
     Vb4,
     /// Smartmi.
@@ -29,25 +45,34 @@ impl Target {
         match self {
             Self::Meb1 => "meb1",
             Self::Mb5 => "mb5",
+            Self::Mb5a => "mb5a",
             Self::Vb4 => "vb4",
             Self::Za1 => "za1",
         }
     }
 
     /// The name of the board in its file, for the boards that share a program.
-    pub const fn tag(self) -> Option<[u8; 16]> {
-        match self {
-            Self::Meb1 => None,
-            Self::Mb5 => Some(*b"mb5 stock-loader"),
-            Self::Vb4 => Some(*b"vb4 stock-loader"),
-            Self::Za1 => Some(*b"za1 stock-loader"),
+    pub const fn tag(self) -> [u8; TAG_LEN] {
+        let id = self.id().as_bytes();
+        let rest = b" stock-loader";
+        let mut tag = [0; TAG_LEN];
+        let mut n = 0;
+        while n < id.len() + rest.len() {
+            tag[n] = if n < id.len() {
+                id[n]
+            } else {
+                rest[n - id.len()]
+            };
+            n += 1;
         }
+        tag
     }
 
     /// Address of the first vector word in the MCU address space.
     pub const fn base(self) -> u32 {
         match self {
             Self::Za1 => 0x0800_2000,
+            Self::Mb5a => 0x0800_C200,
             _ => 0x0800_8000,
         }
     }
@@ -55,7 +80,7 @@ impl Target {
     /// RAM of the linker scripts, not a physical chip ID.
     pub const fn ram_bytes(self) -> u32 {
         1024 * match self {
-            Self::Meb1 => 256,
+            Self::Meb1 | Self::Mb5a => 256,
             Self::Mb5 | Self::Vb4 => 48,
             Self::Za1 => 64,
         }
@@ -66,6 +91,7 @@ impl Target {
     pub const fn payload_limit(self) -> usize {
         match self {
             Self::Meb1 => 0x38000,
+            Self::Mb5a => 0x34000 - 0x200,
             Self::Mb5 | Self::Vb4 => 0x377fc,
             Self::Za1 => 236_689,
         }
@@ -76,7 +102,7 @@ impl Target {
     #[must_use]
     pub const fn program_len(self, used: usize) -> usize {
         match self {
-            Self::Meb1 => used,
+            Self::Meb1 | Self::Mb5a => used,
             _ => self.payload_limit(),
         }
     }
@@ -91,6 +117,7 @@ impl Target {
         }
         Ok(match self {
             Self::Meb1 => used + 12,
+            Self::Mb5a => 0x200 + used.next_multiple_of(4) + 4,
             _ => self.payload_limit() + 6,
         })
     }
@@ -99,6 +126,7 @@ impl Target {
     pub const fn vector_offset(self) -> usize {
         match self {
             Self::Meb1 => 8,
+            Self::Mb5a => 0x200,
             _ => 0,
         }
     }
@@ -114,6 +142,11 @@ impl Target {
             let checksum = crc(&image[8..crc_pos]);
             image[..4].copy_from_slice(&checksum.to_le_bytes());
             image[4..8].copy_from_slice(&(used as u32).to_le_bytes());
+        } else if self == Self::Mb5a {
+            image[8..0x200].fill(0xff);
+            image[4..8].copy_from_slice(&(crc_pos as u32).to_le_bytes());
+            let checksum = crc(&image[8..crc_pos]);
+            image[..4].copy_from_slice(&checksum.to_le_bytes());
         } else {
             let end = crc_pos - 2;
             image[used..end].fill(0xff);
@@ -131,7 +164,11 @@ impl Target {
     pub fn verify(self, image: &[u8]) -> Result<&[u8], Error> {
         let used = match self {
             Self::Meb1 if image.len() >= 8 => word(image, 4) as usize,
-            Self::Meb1 => return Err(Error::TooShort),
+            Self::Mb5a if image.len() >= 0x208 => (word(image, 4) as usize)
+                .checked_sub(0x200)
+                .filter(|used| *used <= self.payload_limit())
+                .ok_or(Error::LengthMismatch)?,
+            Self::Meb1 | Self::Mb5a => return Err(Error::TooShort),
             _ => self.payload_limit(),
         };
         if image.len() != self.transfer_len(used)? {
@@ -144,6 +181,7 @@ impl Target {
         let data = &image[self.vector_offset()..][..used];
         let valid = match self {
             Self::Meb1 => word(image, 0) == crc(data),
+            Self::Mb5a => word(image, 0) == crc(&image[8..end]),
             _ => image[used..end] == checksums(data),
         };
         if !valid {

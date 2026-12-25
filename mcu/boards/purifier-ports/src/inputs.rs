@@ -10,28 +10,24 @@ pub(crate) struct Lines {
     pub(crate) key: u32,
 }
 
-#[cfg(any(test, feature = "meb1"))]
 pub(crate) const MEB1: Lines = Lines {
     fg: 1 << 4,
     door: 1 << 5,
     lid: 0,
     key: 1 << 10,
 };
-#[cfg(any(test, feature = "gd32"))]
 pub(crate) const MB5: Lines = Lines {
     fg: 1,
     door: 1 << 4,
     lid: 1 << 2,
     key: 1 << 10,
 };
-#[cfg(any(test, feature = "gd32"))]
 pub(crate) const VB4: Lines = Lines {
     fg: 1 << 9,
     door: 1 << 4,
     lid: 1 << 5,
     key: 1 << 7,
 };
-#[cfg(any(test, feature = "gd32"))]
 pub(crate) const ZA1: Lines = Lines {
     fg: 1,
     door: 1 << 4,

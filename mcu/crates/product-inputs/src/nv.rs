@@ -70,7 +70,7 @@ impl Layout {
     pub const fn prefix_len(self) -> usize {
         match self.0 {
             Model::Meb1 => 0x161,
-            Model::Mb5 | Model::Vb4 => 0xf4,
+            Model::Mb5 | Model::Mb5a | Model::Vb4 => 0xf4,
             Model::Za1 => GAS_OFFSET + 24,
         }
     }
@@ -80,7 +80,7 @@ impl Layout {
     pub fn matches(self, image: &[u8]) -> bool {
         image.len() >= self.prefix_len()
             && match self.0 {
-                Model::Mb5 | Model::Vb4 => {
+                Model::Mb5 | Model::Mb5a | Model::Vb4 => {
                     image[MARKER_OFFSET..MARKER_OFFSET + FOUR_MARKER.len()] == FOUR_MARKER
                 }
                 _ => true,
@@ -169,7 +169,7 @@ impl Codec for Layout {
                 14 => ("serial", 0x120, 20, false),
                 _ => return None,
             },
-            Model::Mb5 | Model::Vb4 => {
+            Model::Mb5 | Model::Mb5a | Model::Vb4 => {
                 let address = *FOUR_ADDRESSES.get(slot)?;
                 let (name, width, writable) = match slot {
                     0 => ("mode_and_level", 1, true),

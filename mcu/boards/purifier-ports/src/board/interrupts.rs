@@ -3,13 +3,9 @@ use crate::inputs::{Events, Lines};
 use embassy_stm32::{interrupt, pac, peripherals, usart};
 
 fn lines() -> Lines {
-    #[cfg(feature = "meb1")]
-    {
-        crate::inputs::MEB1
-    }
-    #[cfg(not(feature = "meb1"))]
     match super::identify::kind() {
-        super::Kind::Mb5 => crate::inputs::MB5,
+        super::Kind::Meb1 => crate::inputs::MEB1,
+        super::Kind::Mb5 | super::Kind::Mb5a => crate::inputs::MB5,
         super::Kind::Vb4 => crate::inputs::VB4,
         super::Kind::Za1 => crate::inputs::ZA1,
     }
@@ -20,12 +16,14 @@ pub(super) static EVENTS: Events = Events::new();
 embassy_stm32::bind_interrupts!(pub(super) struct UartIrqs {
     USART1 => usart::BufferedInterruptHandler<peripherals::USART1>;
     USART2 => usart::BufferedInterruptHandler<peripherals::USART2>;
-    #[cfg(not(feature = "meb1"))]
+    #[cfg(feature = "f412")]
+    USART3 => usart::BufferedInterruptHandler<peripherals::USART3>;
+    #[cfg(not(feature = "f412"))]
     UART4 => usart::BufferedInterruptHandler<peripherals::UART4>;
 });
 
 // USART1 uses its RX interrupt for gestures. It never claims this channel.
-#[cfg(not(feature = "meb1"))]
+#[cfg(not(feature = "f412"))]
 embassy_stm32::bind_interrupts!(pub(super) struct DisplayIrq {
     DMA1_CHANNEL5 => embassy_stm32::dma::InterruptHandler<peripherals::DMA1_CH5>;
 });
@@ -42,12 +40,10 @@ fn handle(group: u32) {
     EVENTS.record(lines, pending);
 }
 
-#[cfg(not(feature = "meb1"))]
 #[interrupt]
 fn EXTI0() {
     handle(1);
 }
-#[cfg(not(feature = "meb1"))]
 #[interrupt]
 fn EXTI2() {
     handle(1 << 2);

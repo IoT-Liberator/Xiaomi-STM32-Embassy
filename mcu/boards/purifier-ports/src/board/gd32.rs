@@ -23,7 +23,7 @@ pub fn init() -> Ports {
     match kind() {
         Kind::Mb5 => four(p),
         Kind::Vb4 => pro(p),
-        Kind::Za1 => smartmi(p),
+        _ => smartmi(p),
     }
 }
 
@@ -43,6 +43,11 @@ fn four(p: hal::Peripherals) -> Ports {
         Some(latch(p.PA11, High)),
         Some(latch(p.PC7, High)),
         Some(latch(p.PC13, Low)),
+        None,
+        None,
+        None,
+        None,
+        None,
     ];
     let (sensor, rail) = (p.PA15, p.PC3);
     let sensor = Output::new(sensor, Low, Speed::Low);
@@ -119,6 +124,7 @@ fn four(p: hal::Peripherals) -> Ports {
         deadline: deadline::new(deadline::Free::Four(p.TIM4)),
         sensor,
         rail: Some(rail),
+        release: None,
         buzzer: None,
         light: light::Light::new(),
         _tach: tach,
@@ -147,6 +153,11 @@ fn pro(p: hal::Peripherals) -> Ports {
         Some(latch(p.PC8, High)),
         Some(latch(p.PB4, High)),
         Some(latch(p.PC13, Low)),
+        None,
+        None,
+        None,
+        None,
+        None,
     ];
     let (sensor, rail) = (p.PA1, p.PB5);
     let sensor = Output::new(sensor, Low, Speed::Low);
@@ -225,6 +236,7 @@ fn pro(p: hal::Peripherals) -> Ports {
         deadline: deadline::new(deadline::Free::Three(p.TIM3)),
         sensor,
         rail: Some(rail),
+        release: None,
         buzzer: Some(buzzer),
         light: light::Light::new(),
         _tach: tach,
@@ -250,6 +262,11 @@ fn smartmi(p: hal::Peripherals) -> Ports {
         Some(af(p.PC8)),
         Some(latch(p.PC2, High)),
         Some(latch(p.PC12, High)),
+        None,
+        None,
+        None,
+        None,
+        None,
         None,
         None,
         None,
@@ -343,6 +360,7 @@ fn smartmi(p: hal::Peripherals) -> Ports {
         deadline: deadline::new(deadline::Free::Four(p.TIM4)),
         sensor,
         rail: None,
+        release: None,
         buzzer: None,
         light: light::Light::new(),
         _tach: tach,

@@ -26,6 +26,7 @@ pub const fn product(model: Model) -> &'static wire::Product {
     match model {
         Model::Meb1 => &wire::MEB1,
         Model::Mb5 => &wire::MB5,
+        Model::Mb5a => &wire::MB5A,
         Model::Vb4 => &wire::VB4,
         Model::Za1 => &wire::ZA1,
     }
@@ -36,7 +37,7 @@ pub const fn product(model: Model) -> &'static wire::Product {
 pub const fn motor(model: Model) -> motor::MotorProfile {
     match model {
         Model::Meb1 => motor::MEB1,
-        Model::Mb5 => motor::MB5,
+        Model::Mb5 | Model::Mb5a => motor::MB5,
         Model::Vb4 => motor::VB4,
         Model::Za1 => motor::ZA1,
     }
@@ -44,7 +45,7 @@ pub const fn motor(model: Model) -> motor::MotorProfile {
 
 /// What the originals allow without stored settings.
 fn outputs_allowed(model: Model, link: &mut Front) {
-    link.product.ionizer = matches!(model, Model::Mb5 | Model::Vb4);
+    link.product.ionizer = matches!(model, Model::Mb5 | Model::Mb5a | Model::Vb4);
     link.product.plasma.on = matches!(model, Model::Meb1);
     link.product.plasma.in_sleep = false;
     link.product.uv = matches!(model, Model::Meb1);
@@ -55,7 +56,7 @@ fn outputs_allowed(model: Model, link: &mut Front) {
 pub const fn voice(model: Model) -> Voice {
     match model {
         Model::Meb1 => Voice::Elite,
-        Model::Mb5 => Voice::Four,
+        Model::Mb5 | Model::Mb5a => Voice::Four,
         Model::Vb4 => Voice::Pro,
         Model::Za1 => Voice::Smartmi,
     }
@@ -236,7 +237,7 @@ impl Appliance {
     }
 
     const fn four(&self) -> bool {
-        matches!(self.model, Model::Mb5 | Model::Vb4)
+        matches!(self.model, Model::Mb5 | Model::Mb5a | Model::Vb4)
     }
 
     /// The use on a tag that took the password. True: write [`Self::filter_use`]
@@ -487,7 +488,7 @@ impl Appliance {
             }
             self.link.product.favorite_rpm = self.ctl.favorite_rpm();
         }
-        if matches!(self.model, Model::Mb5 | Model::Vb4) && requested.is_some() {
+        if matches!(self.model, Model::Mb5 | Model::Mb5a | Model::Vb4) && requested.is_some() {
             // The first half-second uses Favorite 0 on both boards. Without a
             // readable tag no mode runs faster than 600.
             if now_ms.saturating_sub(*self.started.get_or_insert(now_ms)) < 500 {

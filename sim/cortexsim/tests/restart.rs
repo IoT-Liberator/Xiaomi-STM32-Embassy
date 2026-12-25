@@ -146,7 +146,7 @@ impl Unit {
             match id.as_str() {
                 "mb3" => b.mcu.mem.read32(0x2003_FFF0),
                 // Backup registers 8 and 9 of the F4 count from 0, 9 and 10 of the GD32 from 1.
-                "meb1" => read(0x4000_2870) << 16 | read(0x4000_2874),
+                "meb1" | "mb5a" => read(0x4000_2870) << 16 | read(0x4000_2874),
                 _ => read(0x4000_6C24) << 16 | read(0x4000_6C28),
             }
         });
@@ -179,7 +179,7 @@ impl Unit {
     }
     /// RAM that nothing uses.
     fn spare(&self) -> u32 {
-        if matches!(self.id.as_str(), "mb3" | "meb1") { 0x2001_0000 } else { 0x2000_4000 }
+        if matches!(self.id.as_str(), "mb3" | "meb1" | "mb5a") { 0x2001_0000 } else { 0x2000_4000 }
     }
     /// An endless loop there.
     fn hang(&mut self) {
@@ -195,7 +195,7 @@ impl Unit {
             }
             End::Panic => {
                 // `None.expect("test")`, with the words it wants in unused RAM.
-                let at = if matches!(self.id.as_str(), "mb3" | "meb1") { 0x2001_0000 } else { 0x2000_4000 };
+                let at = if matches!(self.id.as_str(), "mb3" | "meb1" | "mb5a") { 0x2001_0000 } else { 0x2000_4000 };
                 let panic = both!(self, b => {
                     for (i, w) in [u32::from_le_bytes(*b"test"), 0, at, 4, 1, 1].into_iter().enumerate() {
                         b.mcu.mem.write32(at + 4 * i as u32, w);
@@ -314,6 +314,8 @@ fn mark(id: &str) -> Option<(u32, u32)> {
     match id {
         "mb5" | "vb4" => Some((0x0800_7800, 0x0800_8000)),
         "za1" => Some((0x0807_F800, 0x0800_2000)),
+        // A whole sector of 16 KiB, right below the slot.
+        "mb5a" => Some((0x0800_8000, 0x0800_C200)),
         _ => None,
     }
 }
@@ -326,8 +328,9 @@ fn hands_over_to_the_loader() {
         let Some(mut u) = Unit::with_host(if how == "no host" { 0 } else { 20 }) else { return };
         let Some((page, vectors)) = mark(&u.id) else { return };
         let id = u.id.clone();
+        let size = if id == "mb5a" { 0x4000 } else { 0x800 };
         let Other(b) = &mut u.board else { return };
-        for at in (page - 4..page + 0x800).step_by(4) {
+        for at in (page - 4..page + size).step_by(4) {
             b.mcu.load(&(0xA500_0000 | at).to_le_bytes(), at);
         }
         let first = b.mcu.mem.read32(vectors);
@@ -366,7 +369,7 @@ fn hands_over_to_the_loader() {
             u.run(10);
         }
         assert_eq!((word(&u, page), u.resets()), (0xFFFF_FF01, expected), "{id}, {how}: the mark");
-        assert!((1..0x200).all(|i| word(&u, page + 4 * i) == u32::MAX), "{id}: one page erased");
+        assert!((1..size / 4).all(|i| word(&u, page + 4 * i) == u32::MAX), "{id}: one page erased");
         assert_eq!((word(&u, page - 4), word(&u, vectors)), (0xA500_0000 | (page - 4), first), "{id}: nothing else");
         if how == "request" {
             let Other(b) = &u.board else { return };
@@ -382,7 +385,7 @@ fn a_stop_during_the_hand_over_does_not_count() {
     // Where the reason is noted: a backup register, or the 3H's reserved RAM.
     let noted = |u: &mut Unit| match &u.board {
         ThreeH(s) => s.b.mcu.mem.read32(0x2003_FFF8) >> 12 & 7,
-        Other(b) => b.mcu.sys.p.probe_read(&b.mcu.sys, 0x4000_6C20, 4),
+        Other(b) => b.mcu.sys.p.probe_read(&b.mcu.sys, if b.product.id == "mb5a" { 0x4000_286C } else { 0x4000_6C20 }, 4),
     };
     if u.id == "meb1" {
         return;
@@ -490,7 +493,7 @@ fn gaps(what: &str, steps: bool) -> Option<f64> {
     let at = match (steps, u.id.as_str()) {
         (true, "vb4") => 0x4000_0424,
         (true, _) => 0x4000_0824,
-        (false, "meb1") => 0x4000_2868,
+        (false, "meb1" | "mb5a") => 0x4000_2868,
         (false, _) => 0x4000_6C1C,
     };
     let Other(b) = &mut u.board else { return None };
@@ -547,7 +550,7 @@ fn a_blocked_bus_does_not_fail_the_start() {
                 let mut u = Unit::fresh()?;
                 let buses: &[usize] = match u.id.as_str() {
                     "mb3" | "meb1" => &[1, 3],
-                    "mb5" => &[1],
+                    "mb5" | "mb5a" => &[1],
                     "vb4" => &[2],
                     _ => &[1, 2],
                 };

@@ -8,7 +8,8 @@ publish.workspace = true
 
 [features]
 default = []
-meb1 = ["hal", "embassy-stm32/stm32f412re"]
+# Elite and the 4 with an STM32.
+f412 = ["hal", "embassy-stm32/stm32f412re"]
 # 4, 4 Pro and Smartmi: one program, the board is found at the start.
 gd32 = ["hal", "embassy-stm32/stm32f103re"]
 hal = ["dep:embassy-stm32", "dep:embassy-embedded-hal", "dep:embassy-time", "dep:embedded-io", "dep:cortex-m", "dep:display-core", "dep:slot-image", "dep:drv-i2c-v1"]

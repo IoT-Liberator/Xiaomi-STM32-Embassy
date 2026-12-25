@@ -4,11 +4,11 @@ Fails: Meb1 Powers Its Sensor And Motor: the sensor sleeps with the unit on
 
 --- a/mcu/apps/app-purifier/src/main.rs
 +++ b/mcu/apps/app-purifier/src/main.rs
-@@ -258,7 +258,6 @@
+@@ -270,7 +270,6 @@
          note::step(note::CONTROL);
          let decision = app.step(now, ports.interlocks(), ports.pulses());
          ports.drive(decision.speed);
 -        ports.sensor(decision.outputs.sensor);
          ports.lights(decision.outputs.lights);
-         #[cfg(feature = "meb1")]
-         ports.motor(decision.outputs.rail, decision.outputs.release);
+         if model() == Model::Meb1 {
+             ports.motor(decision.outputs.rail, decision.outputs.release);

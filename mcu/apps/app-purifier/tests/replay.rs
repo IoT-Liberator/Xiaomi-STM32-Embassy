@@ -88,7 +88,7 @@ fn fourth_generation_startup_and_maximum_without_tag() {
         assert_eq!(a.step(500, 0, 100).speed.map(Rpm::get), Some(600));
         a.tag_present(true);
         let run = a.step(1000, 0, 225);
-        assert_eq!(run.speed.unwrap().get(), if m == Mb5 { 2000 } else { 1650 });
+        assert_eq!(run.speed.unwrap().get(), if m != Vb4 { 2000 } else { 1650 });
         assert_eq!(run.snapshot.motor.unwrap().rpm, 900);
         assert!(a.step(1005, 1, 225).speed.is_none());
         assert!(a.step(1010, 0, 225).speed.is_none());
@@ -122,7 +122,7 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
 }
 #[test]
 fn no_start_before_storage_and_no_zero_as_pwm() {
-    for m in [Meb1, Mb5, Vb4, Za1] {
+    for m in [Meb1, Mb5, Mb5a, Vb4, Za1] {
         let mut a = Appliance::new(m, Default::default(), 0);
         a.ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
         assert!(a.step(0, 0, 0).speed.is_none());
@@ -249,7 +249,7 @@ fn ext(a: &mut Appliance, now: u64, snap: Snapshot, piid: u16) -> String {
 
 #[test]
 fn every_board_tells_what_its_particle_sensor_sends() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in [Meb1, Mb5, Mb5a, Vb4, Za1] {
         let mut a = unit(model, Mode::Auto, 0, 1);
         let snap = a.step(0, 0, 0).snapshot;
         assert_eq!(ext(&mut a, 1000, snap, 14), "-4004");
@@ -293,7 +293,7 @@ fn values_stay_while_the_sensor_sleeps() {
 
 #[test]
 fn a_written_curve_drives_every_board() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in [Meb1, Mb5, Mb5a, Vb4, Za1] {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.tag_present(true);
         let params = purifier_core::curve::CurveParams {

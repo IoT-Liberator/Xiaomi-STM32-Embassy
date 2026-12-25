@@ -155,6 +155,14 @@ pub static MB5: Product = Product {
     },
     speeds: &super::MB5,
 };
+/// Xiaomi 4 with an STM32. Only the name is another.
+pub static MB5A: Product = Product {
+    wire: Profile {
+        quiet: FOUR_QUIET,
+        ..modern("zhimi.airp.mb5a", 6738, FOUR, false)
+    },
+    speeds: &super::MB5,
+};
 /// Xiaomi 4 Pro. Both favorite indices address the same controller field.
 pub static VB4: Product = Product {
     wire: Profile {

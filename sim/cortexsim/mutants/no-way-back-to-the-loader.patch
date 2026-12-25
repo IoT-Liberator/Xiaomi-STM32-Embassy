@@ -4,12 +4,12 @@ Fails: Hands Over To The Loader: failed starts: the mark
 
 --- a/mcu/boards/purifier-ports/src/board/start.rs
 +++ b/mcu/boards/purifier-ports/src/board/start.rs
-@@ -164,7 +164,7 @@
+@@ -185,7 +185,7 @@
+     let (action, next) = on_boot(word);
      write_record(next);
      if action == Action::ReturnToLoader {
-         #[cfg(not(feature = "meb1"))]
--        super::loader::enter();
-+        halt();
-         #[cfg(feature = "meb1")]
-         halt()
+-        super::loader::enter()
++        halt()
      }
+     if !ready {
+         // An unknown clock, and nothing is driven yet. The attempt stays counted.

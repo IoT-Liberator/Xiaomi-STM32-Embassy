@@ -11,7 +11,7 @@ pub type Bus = BlockingAsync<drv_i2c_v1::Master<Wires>>;
 
 const LIMIT_US: u64 = 5000;
 
-#[cfg(feature = "meb1")]
+#[cfg(feature = "f412")]
 fn by_hand(port: Gpio, pin: usize, on: bool) {
     use embassy_stm32::pac::gpio::vals::Moder;
     let mode = if on { Moder::OUTPUT } else { Moder::ALTERNATE };
@@ -19,7 +19,7 @@ fn by_hand(port: Gpio, pin: usize, on: bool) {
 }
 
 /// Open drain all the time, driven by the port or by the controller.
-#[cfg(not(feature = "meb1"))]
+#[cfg(not(feature = "f412"))]
 fn by_hand(port: Gpio, pin: usize, on: bool) {
     use embassy_stm32::pac::gpio::vals::CnfOut;
     let cnf = if on {

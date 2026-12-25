@@ -8,6 +8,7 @@ pub enum Board {
     Mb3,
     Meb1,
     Mb5,
+    Mb5a,
     Vb4,
     Za1,
 }
@@ -24,7 +25,14 @@ pub const MB3: Firmware = Firmware {
 };
 
 impl Board {
-    pub const ALL: [Self; 5] = [Self::Mb3, Self::Meb1, Self::Mb5, Self::Vb4, Self::Za1];
+    pub const ALL: [Self; 6] = [
+        Self::Mb3,
+        Self::Meb1,
+        Self::Mb5,
+        Self::Mb5a,
+        Self::Vb4,
+        Self::Za1,
+    ];
 
     pub fn lint(self, opts: crate::cargo::CargoOpts) -> Result<()> {
         let packages: &[(&str, Option<&str>)] = match self {
@@ -45,16 +53,18 @@ impl Board {
             Self::Mb3 => "mb3",
             Self::Meb1 => "meb1",
             Self::Mb5 => "mb5",
+            Self::Mb5a => "mb5a",
             Self::Vb4 => "vb4",
             Self::Za1 => "za1",
         }
     }
     /// The program of the board, also the name of its Cargo feature. 4, 4 Pro and
-    /// Smartmi share one.
+    /// Smartmi share one, Elite and the 4 with an STM32 another.
     pub fn program(self) -> &'static str {
         match self {
             Self::Mb5 | Self::Vb4 | Self::Za1 => "gd32",
-            other => other.id(),
+            Self::Meb1 | Self::Mb5a => "f412",
+            Self::Mb3 => "mb3",
         }
     }
     pub const fn product(self) -> Option<slot_image::product::Target> {
@@ -63,6 +73,7 @@ impl Board {
             Self::Mb3 => return None,
             Self::Meb1 => Target::Meb1,
             Self::Mb5 => Target::Mb5,
+            Self::Mb5a => Target::Mb5a,
             Self::Vb4 => Target::Vb4,
             Self::Za1 => Target::Za1,
         })

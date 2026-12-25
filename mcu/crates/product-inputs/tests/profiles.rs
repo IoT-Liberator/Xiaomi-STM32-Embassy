@@ -144,7 +144,7 @@ fn climate_commands_crc_and_model_specific_units() {
 }
 #[test]
 fn reader_probe_only_selects_alternate_on_elite() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in [Meb1, Mb5, Mb5a, Vb4, Za1] {
         for version in [0x18, 0x1a] {
             assert_eq!(reader(model, None, Some(version)), Reader::Clrc663);
         }

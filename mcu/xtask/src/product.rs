@@ -2,23 +2,21 @@
 use crate::{Task, size};
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection, ObjectSymbol};
-use slot_image::product::{SHARED_BASE, TAG, Target};
+use slot_image::product::{F412_BASE, SHARED_BASE, Target, tag_at};
 use std::{fs, path::Path};
+
+const fn f412(t: Target) -> bool {
+    matches!(t, Target::Meb1 | Target::Mb5a)
+}
 
 /// The program inside the file.
 fn program(t: Target) -> &'static str {
-    match t {
-        Target::Meb1 => "meb1",
-        Target::Mb5 | Target::Vb4 | Target::Za1 => "gd32",
-    }
+    if f412(t) { "f412" } else { "gd32" }
 }
 
 /// Where that program has its vector table.
 fn vectors(t: Target) -> u32 {
-    match t {
-        Target::Meb1 => t.base(),
-        _ => SHARED_BASE,
-    }
+    if f412(t) { F412_BASE } else { SHARED_BASE }
 }
 
 fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
@@ -27,7 +25,7 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
         .section_by_name(".vector_table")
         .context("missing vector table")?;
     let base = vectors(t);
-    let external = if t == Target::Meb1 { 97 } else { 60 };
+    let external = if f412(t) { 97 } else { 60 };
     ensure!(
         table.address() == base as u64 && table.size() == 4 * (16 + external),
         "wrong vector layout for {}",
@@ -45,10 +43,7 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     );
     let region = board_3h::flash_map::Region {
         start: base,
-        len: match t {
-            Target::Meb1 => t.payload_limit() as u32,
-            _ => TAG - SHARED_BASE,
-        },
+        len: tag_at(f412(t)) - base,
     };
     let report = size::check(
         size::flash_usage(bytes)?,
@@ -160,18 +155,32 @@ fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
     audit(t, &bytes, None)?;
     hands_over(&bytes)?;
     let mut segments = crate::pack::segments(&bytes)?;
-    let Some(tag) = t.tag() else {
-        return from_segments(t, &segments);
-    };
-    segments.push((TAG, &tag));
+    let tag = t.tag();
+    segments.push((tag_at(f412(t)), &tag));
     let file = object::File::parse(&bytes[..])?;
     let table = file
         .section_by_name(".vector_table")
         .context("missing vector table")?
         .data()?;
-    if t.base() != SHARED_BASE {
+    let mut head = table.to_vec();
+    if f412(t) {
+        // Interrupts are on when these loaders jump. Until the program has its own
+        // table every one only masks them.
+        let at = |name: &str| -> Result<u32> {
+            let symbol = file
+                .symbol_by_name(name)
+                .with_context(|| format!("no {name}"))?;
+            Ok(symbol.address() as u32 | 1)
+        };
+        let (reset, mask) = (at("__early_reset")?, at("__early_mask")?);
+        for (n, word) in head.as_chunks_mut::<4>().0.iter_mut().enumerate().skip(1) {
+            // Not masked but started again: a fault here would come back for ever.
+            *word = if n < 11 { reset } else { mask }.to_le_bytes();
+        }
+    }
+    if t.base() != vectors(t) {
         // This loader starts the program from the head of the file.
-        segments.push((t.base(), table));
+        segments.push((t.base(), &head));
     }
     from_segments(t, &segments)
 }

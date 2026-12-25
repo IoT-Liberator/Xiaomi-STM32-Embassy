@@ -3,11 +3,16 @@
 //! low. Everything that stops the fan in an emergency calls [`off`].
 use embassy_stm32::pac::{GPIOC, gpio::regs::Bsrr};
 
-#[cfg(feature = "meb1")]
-const IONIZER: u32 = 11;
-#[cfg(not(feature = "meb1"))]
-const IONIZER: u32 = 13;
-#[cfg(feature = "meb1")]
+/// The ionizer's or the plasma stage's pin.
+fn ionizer_pin() -> Option<u32> {
+    match super::identify::kind() {
+        super::Kind::Mb5 | super::Kind::Mb5a | super::Kind::Vb4 => Some(13),
+        super::Kind::Meb1 => Some(11),
+        // Neither, and nothing known on the pin.
+        super::Kind::Za1 => None,
+    }
+}
+#[cfg(feature = "f412")]
 const UV: u32 = 3;
 
 /// The half word that sets a pin, or the one that resets it.
@@ -16,15 +21,14 @@ const fn level(pin: u32, high: bool) -> Bsrr {
 }
 
 pub(super) fn set(ionizer: bool, uv: bool) {
-    // The Smartmi has neither, and nothing known on the pin.
-    #[cfg(not(feature = "meb1"))]
-    if super::identify::kind() == super::Kind::Za1 {
-        return;
+    if let Some(pin) = ionizer_pin() {
+        GPIOC.bsrr().write_value(level(pin, ionizer));
     }
-    GPIOC.bsrr().write_value(level(IONIZER, ionizer));
-    #[cfg(feature = "meb1")]
-    embassy_stm32::pac::GPIOB.bsrr().write_value(level(UV, uv));
-    #[cfg(not(feature = "meb1"))]
+    #[cfg(feature = "f412")]
+    if super::identify::kind() == super::Kind::Meb1 {
+        embassy_stm32::pac::GPIOB.bsrr().write_value(level(UV, uv));
+    }
+    #[cfg(not(feature = "f412"))]
     let _ = uv;
 }
 

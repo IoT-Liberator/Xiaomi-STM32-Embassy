@@ -54,7 +54,7 @@ impl Sim {
         self.now += ms;
     }
     fn four(&self) -> bool {
-        matches!(self.id, "mb5" | "vb4")
+        matches!(self.id, "mb5" | "mb5a" | "vb4")
     }
     fn wait_line(&mut self, prefix: &str, limit: u64) {
         let mut waited = 0;
@@ -181,7 +181,7 @@ fn boots_and_exchanges_miio(id: &str) {
     s.run(550);
     let (psc, arr, ccr) = match id {
         "meb1" => (71, 8509, 4255),
-        "mb5" => (71, 8927, 4463),
+        "mb5" | "mb5a" => (71, 8927, 4463),
         "vb4" => (576, 1023, 511),
         _ => (960, 1189, 594),
     };
@@ -321,7 +321,8 @@ fn boots_with_saved_power_and_holds_on_update(id: &str) {
     // They go to their loader, which is not here. The Elite takes the file itself, see
     // `elite.rs`, and first erases its place.
     s.motor(false);
-    assert_eq!(s.flash(0x0800_8000), before);
+    // The loader's flag of the 3H layout, in the other layouts the program itself.
+    assert_eq!(s.flash(0x0800_8000), if id == "mb5a" { 0xFFFF_FF01 } else { before });
     assert_eq!(s.b.host.lines_since("model", 0).len(), 1);
     let resets: &[&str] = if id == "meb1" { &[] } else { &["SYSRESETREQ"] };
     assert_eq!(s.b.reset_log.iter().map(|r| r.1).collect::<Vec<_>>(), resets);
@@ -411,14 +412,17 @@ fn describes_its_program(id: &str) {
     let Some(file) = image::file() else { return };
     let program = match id {
         "meb1" => &file[8..file.len() - 4],
+        // The head of the 3H layout counts itself but for its first two words.
+        "mb5a" => &file[8..file.len() - 4],
         _ => &file[..file.len() - 6],
     };
     let crc = program.iter().fold(0u32, |crc, &b| {
         (0..8).fold(crc ^ u32::from(b), |c, _| c >> 1 ^ (0xEDB8_8320 & (c & 1).wrapping_neg()))
     });
     s.establish();
-    s.property(91, 4, &format!("\"{},{crc:08x}\"", program.len()));
-    let at = if id == "meb1" { 0x1FFF_7A10 } else { 0x1FFF_F7E8 };
+    let len = program.len() + if id == "mb5a" { 8 } else { 0 };
+    s.property(91, 4, &format!("\"{len},{crc:08x}\""));
+    let at = if matches!(id, "meb1" | "mb5a") { 0x1FFF_7A10 } else { 0x1FFF_F7E8 };
     let uid: String = (0..3).flat_map(|i| s.flash(at + 4 * i).to_le_bytes()).map(|b| format!("{b:02x}")).collect();
     s.property(91, 6, &format!("\"{uid}\""));
 }
@@ -704,7 +708,7 @@ fn four_stays_off_after_an_open_door(id: &str) {
 fn shows_the_pictures_of_the_model(id: &str) {
     let Some(mut s) = start(id) else { return };
     let model = match id {
-        "mb5" => "4",
+        "mb5" | "mb5a" => "4",
         "vb4" => "4pro",
         "meb1" => "elite",
         _ => "za1",
@@ -1046,7 +1050,7 @@ fn auto_steps_are_those_of_the_original(id: &str) {
         let clock = s.b.fan.borrow().clock_hz();
         // From 17 to 20 the original 4 keeps any speed, also a high one after a drop. Ours
         // goes to the second step.
-        let ours = if id == "mb5" && *pm == 17 { 225 } else { *hz };
+        let ours = if id.starts_with("mb5") && *pm == 17 { 225 } else { *hz };
         assert!(clock.abs_diff(ours) <= 1, "{id} at {pm}: {clock} Hz, wanted {ours}, the original {hz}");
     }
 }
@@ -1151,7 +1155,7 @@ macro_rules! fours {
     )*};
 }
 mod family {
-    fours!(mb5, vb4);
+    fours!(mb5, mb5a, vb4);
 }
 
 macro_rules! products {
@@ -1198,7 +1202,7 @@ macro_rules! products {
         }
     )*};
 }
-products!(meb1, mb5, vb4, za1);
+products!(meb1, mb5, mb5a, vb4, za1);
 
 #[test]
 fn meb1_shows_the_air_and_lights_its_keys() {
@@ -1241,6 +1245,34 @@ fn meb1_powers_its_sensor_and_motor() {
 #[test]
 fn meb1_stops_charging_at_an_open_door() {
     stops_charging_at_an_open_door("meb1");
+}
+#[test]
+fn mb5a_stops_charging_at_an_open_door() {
+    stops_charging_at_an_open_door("mb5a");
+}
+#[test]
+fn mb5a_describes_its_filter() {
+    four_describes_its_filter("mb5a");
+}
+#[test]
+fn mb5a_keeps_an_unknown_favorite_word() {
+    four_keeps_an_unknown_favorite_word("mb5a");
+}
+#[test]
+fn mb5a_answers_the_rest_of_the_specification() {
+    four_answers_the_rest_of_the_specification("mb5a");
+}
+#[test]
+fn mb5a_resets_the_network_of_an_original_host() {
+    four_resets_the_network_of_an_original_host("mb5a");
+}
+#[test]
+fn mb5a_runs_at_a_favorite_speed() {
+    four_runs_at_a_favorite_speed("mb5a");
+}
+#[test]
+fn mb5a_top_favorite_needs_a_tag() {
+    top_favorite_needs_a_tag("mb5a");
 }
 #[test]
 fn mb5_stops_charging_at_an_open_door() {
