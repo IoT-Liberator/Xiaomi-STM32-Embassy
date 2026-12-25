@@ -21,7 +21,7 @@ fn completion_stamp_survives_delayed_consumption_and_partial_frames() {
     assert_eq!(second.raw.pm25(), 50);
     let mut ages = Pm25Tracker::new(NonZeroU32::new(10).unwrap());
     ages.update(Instant::from_millis(first.at_ms), first.raw.reported_pm25());
-    assert_eq!(ages.current(Instant::from_millis(42)), Some(44));
+    assert_eq!(ages.current(Instant::from_millis(42)), Some(47));
     assert_eq!(ages.current(Instant::from_millis(43)), None);
 }
 

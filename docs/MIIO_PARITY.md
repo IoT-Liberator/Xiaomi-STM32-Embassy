@@ -177,6 +177,7 @@ Elite and Smartmi have a light of their own:
 
 | Model | Original | This firmware |
 |---|---|---|
+| 3H | `3:6` ends at 600 | At 999 for a host that knows [service 91](MIIO_EXTENSIONS.md), otherwise at 600 |
 | 3H | Auto from 11 to 20 µg/m³ keeps the speed it had, also a high one after a quick drop | Goes down to 165 Hz |
 | 3H | Auto stays at the lowest speed when PM2.5 rises from clean air to 36–42 or to within 7 of the second limit | Goes to 165 Hz or, above that limit, one step short |
 | 4 | Auto from 17 to 20 µg/m³ keeps the speed it had | Goes down to the second step |

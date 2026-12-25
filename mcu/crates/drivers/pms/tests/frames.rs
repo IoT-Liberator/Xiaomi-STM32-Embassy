@@ -92,25 +92,25 @@ proptest! {
  #[test] fn arbitrary_no_panic(s in prop::collection::vec(any::<u8>(), 0..2048)) { let _ = parse(&s); }
 }
 
-/// Independent floating-point reference for the established Rust curve.
-fn rust_h42_reference(raw: u16) -> u16 {
-    if raw < 2 {
-        return raw;
+/// The conversion of the originals in floating point, as they compute it.
+fn h42_reference(raw: u16) -> u16 {
+    match raw {
+        0 | 1 => 0,
+        1000.. => 999,
+        _ => ((1.0 / (0.62 / f64::from(raw) - 0.0003)) * 0.38) as u16,
     }
-    let c1 = f64::from_bits(0x3fe3_d70a_3d70_a3d7);
-    let c2 = f64::from_bits(0xbf33_a92a_3055_3261);
-    let c4 = f64::from_bits(0x3fd8_51eb_851e_b852);
-    let x = f64::from(f32::from(raw));
-    ((1.0 / (c1 / x - c2) * c4) as u16).min(999)
 }
 #[test]
-fn h42_correction_matches_rust_policy_for_every_raw_value() {
+fn h42_conversion_matches_the_originals_for_every_raw_value() {
     for raw in 0..=u16::MAX {
-        assert_eq!(
-            drv_pms::correct_h42(raw),
-            rust_h42_reference(raw),
-            "raw {raw}"
-        );
+        assert_eq!(drv_pms::stock_h42(raw), h42_reference(raw), "raw {raw}");
+        // The 3H keeps 0 and 1 and ends at 999.
+        let shown = if raw < 2 {
+            raw
+        } else {
+            h42_reference(raw).min(999)
+        };
+        assert_eq!(reading(Kind::H42, raw).reported_pm25(), shown, "raw {raw}");
     }
 }
 #[test]
@@ -120,12 +120,14 @@ fn reported_pm25_corrects_only_header_42() {
         (1, 1),
         (2, 1),
         (10, 6),
-        (75, 44),
-        (300, 160),
-        (999, 412),
-        (2300, 667),
-        (7749, 999),
-        (7750, 999),
+        (40, 24),
+        (75, 47),
+        (300, 215),
+        (496, 399),
+        (800, 799),
+        (999, 999),
+        (1000, 999),
+        (2300, 999),
         (u16::MAX, 999),
     ] {
         assert_eq!(reading(Kind::H42, raw).reported_pm25(), shown, "raw {raw}");
@@ -224,38 +226,4 @@ proptest! {
      prop_assert_eq!(r.words(), &words);
      prop_assert_eq!(encode(r), f);
  }
-}
-
-#[test]
-fn mb3_rust_calibration_before_profile_extraction() {
-    // Characterize the deployed Rust equation independently of other calibration policies.
-    for (raw, expected) in [(75, 44), (300, 160)] {
-        assert_eq!(reading(Kind::H42, raw).reported_pm25(), expected);
-    }
-}
-
-/// Keep the replay evidence separate from the calibration actually shipped.
-/// Synthetic H42 frames in stock parsers mb3 0017, mb5 0023 and vb4 0027
-/// yielded the same values through autodetection and fixed mode.
-#[test]
-fn h42_stock_parser_and_rust_calibration_are_distinct() {
-    for (raw, stock, rust) in [
-        (0, 0, 0),
-        (1, 0, 1),
-        (40, 24, 24),
-        (75, 47, 44),
-        (300, 215, 160),
-        (496, 399, 245),
-        (800, 799, 353),
-        (999, 1185, 412),
-        (1000, 999, 413),
-    ] {
-        let stock_curve = match raw {
-            0 | 1 => 0,
-            1000.. => 999,
-            _ => ((1.0 / (0.62 / f64::from(raw) - 0.0003)) * 0.38) as u16,
-        };
-        assert_eq!(stock_curve, stock);
-        assert_eq!(drv_pms::correct_h42(raw), rust);
-    }
 }

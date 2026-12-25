@@ -26,6 +26,8 @@ This ran in the simulator. [Runs on units](docs/UNITS.md) has what ran on hardwa
   in Sleep until it is switched on there.
 - **3H and 4**: Auto [ends a change one step early](docs/AUTO_CURVE.md#3h-and-4-near-a-limit)
   near a limit and looks at the air every ten seconds, as the originals.
+- **3H**: PM2.5 of an H42 sensor is [converted](docs/DRIVER_PMS.md#h42-calibration) as on the
+  original. A raw 300 reads 215 µg/m³.
 - **3H**: Auto runs at 165 Hz from 21 to 35 µg/m³, as the original.
 - **4 and 4 Pro**: Auto runs its highest speed from 150 µg/m³, not from 151.
 - **Elite, 4 and Smartmi**: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
