@@ -2,9 +2,9 @@ Board: mb3
 Suite: link
 Fails: commands_are_requests: commands: expected -4005 for level 9
 
---- a/mcu/crates/link-service/src/front.rs
-+++ b/mcu/crates/link-service/src/front.rs
-@@ -933,7 +933,7 @@
+--- a/mcu/crates/link-service/src/host_link/write_3h.rs
++++ b/mcu/crates/link-service/src/host_link/write_3h.rs
+@@ -168,7 +168,7 @@
      match (prop.siid, prop.piid, prop.value) {
          (2, 2, Scalar::Bool(value)) => Some(Request::SetPower(value)),
          (2, 5, Scalar::Int(value)) => mode_from_code(value).map(Request::SetMode),

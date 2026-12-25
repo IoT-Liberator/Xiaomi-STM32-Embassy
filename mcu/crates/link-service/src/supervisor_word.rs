@@ -1,5 +1,6 @@
 //! How the motor supervisor tells the link about the door and the motor: one atomic word with the
-//! levels and what changed. The supervisor publishes it, the link task takes it.
+//! levels and what became asserted. The supervisor task of the 3H publishes it, its link task takes
+//! it.
 
 /// One flag per supervisor condition that is reported to the host: either the current levels,
 /// or the conditions that became asserted since the link task last looked.

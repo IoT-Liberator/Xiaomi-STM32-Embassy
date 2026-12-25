@@ -114,7 +114,7 @@ a fabricated zero. Check `91:3` and refresh `91:2` if a sensor becomes stale.
 
 ### Capability bits
 
-[Front::view_of](../mcu/crates/link-service/src/front.rs) builds the mask from
+[Front::view_of](../mcu/crates/link-service/src/host_link/report_state.rs) builds the mask from
 the current snapshot. The common value is **99** (1 + 2 + 32 + 64).
 
 | Mask value | Meaning | Availability |

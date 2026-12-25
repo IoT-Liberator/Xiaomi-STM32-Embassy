@@ -18,7 +18,7 @@ itself has no percentage.
 
 ## 3H handoff
 
-The [link controller](../mcu/crates/link-service/src/front.rs) waits for
+The [link controller](../mcu/crates/link-service/src/host_link.rs) waits for
 the first standstill indication after the request, up to
 `MIIO_UPDATE_STOP_MAX_MS` (1 s). The standstill heuristic uses a stopped
 drive and 500 ms without tachometer pulses. Reaching the time limit does

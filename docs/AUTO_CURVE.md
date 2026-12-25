@@ -151,7 +151,7 @@ once. Both fields cannot be omitted. Smartmi has no Manual mode.
 Ordinary accepted power and mode requests also advance the 16-bit wrapping
 generation, even when the value stays the same.
 
-The [link adapter](../mcu/crates/link-service/src/front.rs) returns `-4003`
+The [link adapter](../mcu/crates/link-service/src/host_link/write_service91.rs) returns `-4003`
 for unsupported operations. A bad value returns `-4005` and a stale generation, revision or
 starting state returns `-4006`. During `down update_fw` the device is silent.
 

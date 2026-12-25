@@ -1,5 +1,5 @@
-//! The numbers that stand for the modes (2:5) and for the faults (91:3) on the wire. The link reads
-//! and writes with them, the applications name faults by them.
+//! The numbers that stand for the modes (2:5) and for the faults (91:3) on the wire. The host link
+//! translates with them in both directions.
 
 use purifier_core::Mode;
 
