@@ -114,12 +114,12 @@ fn main() -> Result<()> {
             let elf = cargo::build(board, opts)?;
             match board.product() {
                 Some(t) => product::run(t, &elf, &args.command)?,
-                None => slot(&elf, &args.command)?,
+                None => check_slot_elf(&elf, &args.command)?,
             }
             println!("{}", elf.display());
         }
         Task::Pack { out } => {
-            pack::build(board, out, opts)?;
+            pack::pack(board, out, opts)?;
         }
         Task::Release {
             files,
@@ -174,7 +174,7 @@ fn main() -> Result<()> {
 }
 
 /// Size and fault handlers of the 3H image.
-fn slot(elf: &std::path::Path, command: &Task) -> Result<()> {
+fn check_slot_elf(elf: &std::path::Path, command: &Task) -> Result<()> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     match command {
         Task::Size { budget_kib } => {

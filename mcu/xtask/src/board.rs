@@ -12,13 +12,14 @@ pub enum Board {
     Za1,
 }
 
+/// The two packages of a board that has its own.
 #[derive(Clone, Copy)]
-pub struct Firmware {
+pub struct Packages {
     pub board: &'static str,
     pub app: &'static str,
 }
 
-pub const MB3: Firmware = Firmware {
+pub const MB3: Packages = Packages {
     board: "board-3h",
     app: "app-3h",
 };

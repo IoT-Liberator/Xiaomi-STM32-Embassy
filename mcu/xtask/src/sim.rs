@@ -114,7 +114,7 @@ pub fn run(
         board.id(),
         suite.unwrap_or_default()
     );
-    let (elf, file) = crate::pack::build(board, None, opts)?;
+    let (elf, file) = crate::pack::pack(board, None, opts)?;
     let mut names = scenarios(board, &elf, &suites)?;
     names.retain(|n| words.is_empty() || words.iter().any(|w| n.contains(w)));
     // Without a name the test programs would run everything.

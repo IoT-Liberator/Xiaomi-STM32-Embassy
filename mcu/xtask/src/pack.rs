@@ -110,7 +110,7 @@ pub const DEFECT: &str = "DEFECT";
 
 /// Build the one file of a board. A copy of the sources with a deliberate
 /// defect is refused: nothing built from it can leave the test.
-pub fn build(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(PathBuf, PathBuf)> {
+pub fn pack(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(PathBuf, PathBuf)> {
     let root = crate::cargo::root()?;
     if root.join(DEFECT).exists() {
         bail!("these sources carry a deliberate defect, nothing is packed from them");
@@ -122,7 +122,7 @@ pub fn build(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Pat
     }
     match board.product() {
         Some(t) => crate::product::pack(t, &elf, &out)?,
-        None => slot(&elf, &out)?,
+        None => pack_slot(&elf, &out)?,
     }
     refuse_source_paths(&fs::read(&out)?)?;
     println!("{} SHA-256 {}", out.display(), sha256(&out)?);
@@ -164,7 +164,7 @@ fn sha256(path: &Path) -> Result<String> {
     }
 }
 
-fn slot(elf_path: &Path, out: &Path) -> Result<()> {
+fn pack_slot(elf_path: &Path, out: &Path) -> Result<()> {
     let bytes = fs::read(elf_path).with_context(|| format!("read {}", elf_path.display()))?;
     let segments = segments(&bytes)?;
     let layout = &board_3h::flash_map::SLOT_LAYOUT;
