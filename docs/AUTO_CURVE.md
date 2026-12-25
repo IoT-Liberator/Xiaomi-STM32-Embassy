@@ -58,7 +58,7 @@ policies.
 
 ## 2. Continuous response
 
-The [runtime](../mcu/crates/purifier-runtime/src/lib.rs) maintains a
+The [runtime](../mcu/crates/purifier-runtime/src/curve_run.rs) maintains a
 [60-entry ring](../mcu/crates/purifier-core/src/mean.rs) even with AutoCurve
 not in use. Every second it records the latest reading if it is younger than
 three seconds, otherwise a gap. It caps readings at 1000 µg/m³ so a high

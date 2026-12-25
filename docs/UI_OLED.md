@@ -145,7 +145,7 @@ The MCU displays reported steps without estimating progress from elapsed time.
 and highest step across intervening network states and a host restart. When
 the update screen returns, it draws the highest step. Without a percentage in
 the session the bar is empty. A lower value after a step in 51–99 sets the
-regression flag. Only the 3H [runtime](../mcu/crates/purifier-runtime/src/lib.rs)
+regression flag. Only the 3H [runtime](../mcu/crates/purifier-runtime/src/hz_cycle.rs)
 uses that flag to hold the AQI LED red. Duplicates do not set it. Zero, 100
 or MCU reset clears it. The next value after 100 starts a new session.
 
