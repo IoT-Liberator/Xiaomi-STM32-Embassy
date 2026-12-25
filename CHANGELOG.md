@@ -63,6 +63,8 @@ In detail:
   and leaves it for the loader as the original does.
 - **3H**: the network reset at the keys goes only to a host known to be an original one.
 - **3H**: a counter in a memory that was never written counts.
+- **3H**: a panic is logged without its text and place. They put source paths of the machine
+  that built the file into it, and took 17 KB.
 
 ## 0.9.3
 

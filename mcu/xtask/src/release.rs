@@ -149,6 +149,7 @@ fn check(signed: &[u8], key: &[u8], table: &str) -> Result<String> {
     );
     verify(&signed[MESSAGE], &signed[MESSAGE.end..BLOCK.end], key)?;
 
+    crate::pack::refuse_source_paths(&file)?;
     let digest = hex(&sha256(&file)?);
     let Some(run) = ran(table, board, &digest) else {
         bail!(
@@ -404,6 +405,17 @@ mod tests {
             let signed = signer.sign(mb3(), 1, version, build);
             assert!(why(&signed, &signer.1, &table).contains("signed as"));
         }
+    }
+
+    #[test]
+    fn a_file_with_a_path_of_the_build_machine_is_refused() {
+        let signer = Signer::new();
+        let mut file = mb3();
+        let path = b"/Users/somebody/.cargo/registry/src/lib.rs";
+        file[0x800..][..path.len()].copy_from_slice(path);
+        crc(&mut file);
+        let signed = signer.sign(file.clone(), 1, [0, 9, 4], BUILD);
+        assert!(why(&signed, &signer.1, &row("mb3", &file)).contains("machine that built it"));
     }
 
     #[test]

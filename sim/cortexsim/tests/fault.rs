@@ -442,12 +442,12 @@ fn a_fault_silences_the_buzzer() {
         assert!(!s.buzzer_sounding(), "fault: buzzer restarted");
         assert_eq!(s.clock(), 0);
     }
-    fault_log_should_contain(&s, &["fault: panic", "injected"]);
+    fault_log_should_contain(&s, &["fault: panic"]);
 }
 
 #[test]
 fn s3a_panic_stops_the_clock_and_requests_a_reset() {
-    fault_after_mark_requests_reset(Fault::Panic, &["fault: panic", "injected"]);
+    fault_after_mark_requests_reset(Fault::Panic, &["fault: panic"]);
 }
 
 /// The core escalates the disabled UsageFault to HardFault, as ARMv7-M says:
@@ -502,7 +502,7 @@ fn s3a_hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
 
 #[test]
 fn s3a_panic_in_the_supervisor_executor_stops_the_clock_and_requests_a_reset() {
-    fault_after_mark_requests_reset(Fault::SupervisorPanic, &["fault: panic", "injected supervisor panic"]);
+    fault_after_mark_requests_reset(Fault::SupervisorPanic, &["fault: panic"]);
 }
 
 #[test]
@@ -519,7 +519,7 @@ fn fault_after_door_open_does_not_restart() {
     s.run_ms(50);
     s.b.set_door(false);
     clock_stays_stopped(&mut s);
-    fault_log_should_contain(&s, &["fault: panic", "injected"]);
+    fault_log_should_contain(&s, &["fault: panic"]);
     fault_reset_should_not_have_been_requested(&s, "fault: reset requested without a valid record");
 }
 
