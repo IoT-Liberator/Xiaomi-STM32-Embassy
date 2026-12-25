@@ -1,0 +1,15 @@
+Board: mb5
+Suite: products
+Fails: mb5::auto_steps_are_those_of_the_original: mb5 at 35
+
+--- a/mcu/crates/profiles/src/lib.rs
++++ b/mcu/crates/profiles/src/lib.rs
+@@ -63,7 +63,7 @@
+     pm25_limits: STANDARD_PM,
+     coarse_limits: None,
+     top_from: 150,
+-    margin: 7,
++    margin: 0,
+     interval_ms: 10_000,
+     hold_ms: 0,
+ };

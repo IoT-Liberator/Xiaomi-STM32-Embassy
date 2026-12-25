@@ -105,7 +105,7 @@ pub(super) fn segments(bytes: &[u8]) -> Result<Vec<(u32, &[u8])>> {
     Ok(segments)
 }
 
-/// Left by the mutant check in its copy of the sources.
+/// Left by `sim-defects` in its copy of the sources.
 pub const DEFECT: &str = "DEFECT";
 
 /// Build the one file of a board. A copy of the sources with a deliberate

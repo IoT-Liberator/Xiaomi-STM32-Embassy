@@ -25,7 +25,7 @@ fn is_image(v: &str) -> bool {
 
 #[test]
 fn the_running_image_is_described_on_service_91() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
     let version = s.host_get(91, 5);
     assert!(is_version(&version), "update: 91:5 is {version}");
@@ -35,7 +35,7 @@ fn the_running_image_is_described_on_service_91() {
 
 #[test]
 fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     // The host answers every 10 ms in this test.
     s.b.opts.host_step_ms = 10;
     for a in OUTSIDE {
@@ -48,7 +48,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     s.establish();
     s.host_set(2, 5, "3");
     s.host_set(2, 4, "3");
-    s.wait_for_link_clock(hz::MANUAL[2], FIRST_START_MS, "update: fan did not reach level 3");
+    s.wait_for_clock(hz::MANUAL[2], FIRST_START_MS).expect("update: fan did not reach level 3");
     // A counted attempt (record word for one, boot_attempt.rs): only a
     // verified flag clears it.
     s.write32(0x2003_FFF0, 0xB07A_01FE);
@@ -57,7 +57,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     s.host_wait_line("get_down", 1000, Some(asked)).unwrap();
     let mut stopped = None;
     for elapsed in (10..300).step_by(10) {
-        s.host_run(10);
+        s.run_ms(10);
         if s.clock() == 0 {
             stopped = Some(elapsed);
             break;
@@ -68,7 +68,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     // MIIO_UPDATE_STOP_MAX_MS.
     let mut flagged = None;
     for elapsed in (10..1500).step_by(10) {
-        s.host_run(10);
+        s.run_ms(10);
         if s.read8(FLAG) == 1 {
             flagged = Some(elapsed);
             break;
@@ -80,7 +80,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     let erase_ms = cortexsim_core::f4::flash::erase_us(2, 0) / 1000;
     assert!(flagged >= 400 + erase_ms, "update: hand-over before standstill ({flagged} ms after the stop)");
     let answered = s.host_now();
-    s.host_run(1000);
+    s.run_ms(1000);
     let lines = s.b.host.lines_since("", answered);
     let all = s.b.host.lines_since("", asked);
     assert!(lines.is_empty(), "update: the application spoke after update_fw: {lines:?} ({answered} ms; all since the request: {all:?})");
@@ -98,15 +98,15 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
 
 #[test]
 fn the_same_path_works_for_a_host_that_never_probed_service_91() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.write8(FLAG, 0x00);
     s.host_wait_line("get_down", 4000, Some(0)).unwrap();
-    s.wait_for_link_clock(hz::AUTO, 3000, "update: auto fan did not start");
+    s.wait_for_clock(hz::AUTO, 3000).expect("update: auto fan did not start");
     s.b.host.poll_update = true;
     // Erasing the flag sector takes up to 400 ms (16 KiB sector, x8).
     // 1500 ms is the budget without the erase (CortexSim's docs/SCENARIO_TIMING.md).
     let erase_ms = cortexsim_core::f4::flash::erase_us(2, 0) / 1000;
-    s.host_run(1500 + erase_ms);
+    s.run_ms(1500 + erase_ms);
     assert_eq!(s.clock(), 0, "update: fan running after update_fw");
     assert_eq!(s.read8(FLAG), 1, "update: flag byte not programmed");
     s.reset_should_have_been_requested("update: no system reset after update_fw");

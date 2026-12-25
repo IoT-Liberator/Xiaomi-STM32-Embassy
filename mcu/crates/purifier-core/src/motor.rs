@@ -115,10 +115,6 @@ pub trait MotorIo<S> {
     fn pulses(&mut self) -> u32;
     /// Report a complete measurement window.
     fn measured(&mut self, rpm: u16);
-    /// Map counts for stall monitoring, normally identical to the measured count.
-    fn stall_pulses(&self, count: u32) -> u32 {
-        count
-    }
     /// Read the requested speed, including stop.
     fn requested(&self) -> Option<S>;
     /// Consume a deliberate local request to clear a stall.
@@ -159,7 +155,7 @@ impl<A: Safety> MotorLoop<A> {
         }
         let inputs = Inputs {
             door,
-            tach_pulses: io.stall_pulses(pulses),
+            tach_pulses: pulses,
         };
         self.safety.request_speed(io.requested());
         if io.take_clear() && self.safety.clear_latch() {

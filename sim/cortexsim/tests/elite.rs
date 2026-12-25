@@ -58,9 +58,9 @@ fn block(number: usize, data: &[u8]) -> Vec<u8> {
 
 impl Unit {
     /// Running, with the fan on.
-    fn new() -> Option<Self> {
+    fn new() -> Self {
         let o = ProductOptions { pms_control: true, filter_tag: true, after_reset: AfterReset::Boot, ..Default::default() };
-        let mut u = Unit { b: image::board(&MEB1, o)?, seen: 0 };
+        let mut u = Unit { b: image::board(&MEB1, o), seen: 0 };
         // Left there by an earlier update.
         for (i, word) in [0xAAAA_AAAAu32, 1, 2].into_iter().enumerate() {
             u.b.mcu.load(&word.to_le_bytes(), MARK + 4 * i as u32);
@@ -72,7 +72,7 @@ impl Unit {
         u.b.host.queue.push_back("down set_properties 2 1 true".into());
         u.run(3000);
         assert!(u.clock() > 0, "the fan runs");
-        Some(u)
+        u
     }
     fn run(&mut self, ms: u64) {
         assert_eq!(self.b.run_ms(ms), Stop::Reached);
@@ -154,7 +154,7 @@ impl Unit {
 /// The whole of our own packed file, or a small one for a build that is not packed.
 #[test]
 fn takes_a_file_and_marks_it() {
-    let Some(mut u) = Unit::new() else { return };
+    let mut u = Unit::new();
     let (f, own) = (image::file().unwrap_or_else(|| file(5000)), u.own());
     u.offer();
     u.ready();
@@ -200,7 +200,7 @@ fn marks_nothing_else() {
         ("nothing", vec![]),
     ];
     for (why, f) in files {
-        let Some(mut u) = Unit::new() else { return };
+        let mut u = Unit::new();
         let own = u.own();
         u.offer();
         u.ready();
@@ -221,7 +221,7 @@ fn marks_nothing_else() {
 /// What can happen to single blocks.
 #[test]
 fn asks_again_for_a_disturbed_block() {
-    let Some(mut u) = Unit::new() else { return };
+    let mut u = Unit::new();
     let f = file(3000);
     u.offer();
     u.ready();
@@ -261,7 +261,7 @@ fn asks_again_for_a_disturbed_block() {
 #[test]
 fn gives_up() {
     for why in ["no ok", "silent", "silent in the middle", "cancelled", "too long"] {
-        let Some(mut u) = Unit::new() else { return };
+        let mut u = Unit::new();
         let own = u.own();
         u.offer();
         if why == "no ok" {
@@ -306,7 +306,7 @@ fn survives_a_power_cut() {
         for part in 0..4 {
             scope.spawn(move || {
                 for cut in (0..36).filter(|c| c % 4 == part) {
-                    let Some(mut u) = Unit::new() else { return };
+                    let mut u = Unit::new();
                     let (f, own) = (file(2000), u.own());
                     u.offer();
                     if cut < 8 {
@@ -348,7 +348,7 @@ fn survives_a_power_cut() {
 #[test]
 fn ignores_what_came_during_the_erase() {
     for (sent, at_ms) in [(&b"down none\r"[..], 300), (b"x", 1500), (b"down none\r", 2199)] {
-        let Some(mut u) = Unit::new() else { return };
+        let mut u = Unit::new();
         u.offer();
         u.run(at_ms);
         u.send(sent);
@@ -364,7 +364,7 @@ fn ignores_what_came_during_the_erase() {
 /// A hang in the middle ends with the watchdog and is no stop that counts.
 #[test]
 fn a_hang_in_the_transfer_ends() {
-    let Some(mut u) = Unit::new() else { return };
+    let mut u = Unit::new();
     let own = u.own();
     u.offer();
     u.ready();

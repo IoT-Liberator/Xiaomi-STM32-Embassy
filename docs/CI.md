@@ -7,7 +7,7 @@ supports manual dispatch. For developer commands and dependencies, see
 | Workflow | Automatic triggers | Coverage |
 | --- | --- | --- |
 | [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for all boards, host tests, 3H Arm build, size, packaging, vectors, boot harness, dependency policies and advisories |
-| [Stock bootloader emulation](../.github/workflows/stockboot.yml) | Changes to the harness or workflow in a PR or a push to `main`, plus changes to [the bootloader reference](STOCK_BOOTLOADER.md) in a PR | Python and Unicorn model tests with private capture lookup disabled |
+| [Stock bootloader emulation](../.github/workflows/stockboot.yml) | Changes to the harness, the stand-ins or the workflow in a PR or a push to `main`, plus changes to [the bootloader reference](STOCK_BOOTLOADER.md) in a PR | Python and Unicorn model tests, and the [stand-ins](../sim/standin/README.md) held to the loader's scenarios, with private capture lookup disabled |
 | [CortexSim simulation](../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | The scenarios of each model on its packed file, and the deliberate defects |
 
 ## Simulation coverage
@@ -17,7 +17,7 @@ every pull request and every push to `main`.
 
 One job per board runs `cargo xtask sim --board <board>`: it packs the image,
 prints its SHA-256 and runs the [scenarios](../sim/cortexsim/README.md) on that
-file. The four `mutants` jobs share the [deliberate defects](../sim/cortexsim/README.md#deliberate-defects).
+file. The four `defects` jobs share the [deliberate defects](../sim/cortexsim/README.md#deliberate-defects).
 A defect that no longer applies to the sources fails the job. CI uses no release
 key and publishes nothing.
 
@@ -28,7 +28,7 @@ The workspace job keeps the 3H ELF for a week as an artifact, for debugging.
 
 The [bootloader harness](../sim/stock-bootloader/README.md) skips private
 capture cases when the bundle is absent. The [stand-ins](../sim/standin/README.md)
-supply synthetic firmware for separate integration tests. A passing CI
+take the place of the loader and of the original application. A passing CI
 run does not imply a hardware test or a run of every model.
 
 The [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)

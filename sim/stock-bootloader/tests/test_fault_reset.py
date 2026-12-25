@@ -5,7 +5,7 @@ import pytest
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_PRIMASK
 
-from scenario import (BIG, RECORD_ADDR, assert_exact, assert_s9, encode, erased, flag,
+from scenario import (BIG, RECORD_ADDR, assert_exact, assert_loader_sectors_untouched, encode, erased, flag,
                       flag_writes, machine, silent)
 from stockboot import image
 from test_boot_attempt import record, record_bytes, start_until_stack_replaced
@@ -132,7 +132,7 @@ def test_three_faulting_starts_reach_the_loader_window(boot, packed_image):
         assert_timer_stopped(m, writes, reset=True)
         assert record(m) == record_bytes(count)
         assert not ram and not m.boot_events()
-        assert_s9(m)
+        assert_loader_sectors_untouched(m)
         assert_exact(m)
         m.reboot(keep_ram=True)
         assert record(m) == record_bytes(count)
@@ -163,12 +163,12 @@ def test_three_faulting_starts_reach_the_loader_window(boot, packed_image):
     assert not [e for e in m.boot_events()
                 if e.kind in ('erase', 'program', 'rejected')
                 and image.PRIMARY <= e.pc < image.PRIMARY + len(packed_image)]
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     assert_exact(m)
 
     m.reboot(keep_ram=True)
     assert record(m) == record_bytes(0)
     start_until_stack_replaced(m, packed_image)
     assert record(m) == record_bytes(1)
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     assert_exact(m)

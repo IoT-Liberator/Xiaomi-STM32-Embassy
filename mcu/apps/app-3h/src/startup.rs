@@ -70,7 +70,6 @@ core::arch::global_asm!(
     "uxtb r2, r2",
     "cmp r2, r3",
     "bne 2f",
-    ".if {check_limit}",
     "cmp r3, #{limit}",
     "bhi 2f",
     "beq 3f",
@@ -83,7 +82,6 @@ core::arch::global_asm!(
     "ldr r1, ={signature}",
     "orrs r1, r2",
     "b 4f",
-    ".endif",
     "2:",
     "ldr r1, ={fresh}",
     "4:",
@@ -125,7 +123,6 @@ core::arch::global_asm!(
     fresh = const board_3h::boot_attempt::encode(1),
     zero = const board_3h::boot_attempt::encode(0),
     loader = const board_3h::flash_map::BOOTLOADER.start,
-    check_limit = const 1u8,
 );
 
 // A left-over request arrived before the reset entry could mask interrupts. Its source cannot

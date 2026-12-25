@@ -22,8 +22,8 @@ def directory(environ=None):
     return (Path(configured), True) if configured else (DEFAULT_DIR, False)
 
 
-def flat(elf: bytes, base: int, size: int) -> bytes:
-    """The file-backed load segments of a little-endian ELF32 inside [base, base + size), at
+def flat(elf: bytes, base: int, size: int) -> tuple[bytes, int]:
+    """(contents, end of the last segment): the file-backed load segments of a little-endian ELF32 inside [base, base + size), at
     their physical addresses; everything else reads 0xFF like erased flash."""
     if elf[:6] != b'\x7fELF\x01\x01':
         raise ValueError('expected a little-endian ELF32')

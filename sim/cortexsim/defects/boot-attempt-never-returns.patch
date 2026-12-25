@@ -1,0 +1,14 @@
+Board: mb3
+Suite: bootattempt
+Fails: after_three_unhealthy_attempts_control_returns_to_the_loader: bootattempt: loader did not regain control
+
+--- a/mcu/apps/app-3h/src/startup.rs
++++ b/mcu/apps/app-3h/src/startup.rs
+@@ -72,7 +72,6 @@
+     "bne 2f",
+     "cmp r3, #{limit}",
+     "bhi 2f",
+-    "beq 3f",
+     // Encode the next count, using a single record store even across reset.
+     "adds r3, #1",
+     "lsls r2, r3, #8",

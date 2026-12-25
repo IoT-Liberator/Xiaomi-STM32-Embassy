@@ -30,7 +30,7 @@ fn wait_for_climate_or(s: &mut Sim, temp: i32, rh: u32, limit: u64, failure: &st
             eprintln!("climate {want:?} after {} ms", s.host_now() - t0);
             return;
         }
-        s.host_run(100);
+        s.run_ms(100);
     }
     panic!("{failure} (3:8 {}, 3:7 {})", now.0, now.1);
 }
@@ -50,7 +50,7 @@ fn wait_for_climate_fault(s: &mut Sim, active: bool, limit: u64) {
             eprintln!("climate fault={active} after {} ms", s.host_now() - t0);
             return;
         }
-        s.host_run(100);
+        s.run_ms(100);
     }
     assert!(!active || st.0, "stale: reading kept after the sensor went silent");
     assert!(active || !st.0, "climate: reading not reported");
@@ -61,13 +61,13 @@ fn climate_stays(s: &mut Sim, null: bool, fault: bool, duration: u64, failure: &
     let t0 = s.host_now();
     while s.host_now() - t0 < duration {
         assert_eq!(climate_state(s), (null, fault), "{failure}");
-        s.host_run(100);
+        s.run_ms(100);
     }
 }
 
 #[test]
 fn air_telemetry_carries_temperature_and_humidity() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.b.sht.borrow_mut().temp_deci_c = 234;
     s.b.sht.borrow_mut().rh_permille = 456;
     s.establish();
@@ -82,7 +82,7 @@ fn air_telemetry_carries_temperature_and_humidity() {
 
 #[test]
 fn corrupt_frames_are_never_reported() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.b.sht.borrow_mut().temp_deci_c = 234;
     s.establish();
     wait_for_climate(&mut s, 234, 400, 5000);
@@ -97,19 +97,19 @@ fn corrupt_frames_are_never_reported() {
     while s.host_now() - t0 < 3000 {
         let (t, h) = climate_now(&mut s);
         assert!(["23.4", NONE].contains(&t.as_str()) && ["40", NONE].contains(&h.as_str()), "crc: corrupt reading reported ({t}, {h})");
-        s.host_run(100);
+        s.run_ms(100);
     }
     assert!(s.b.sht.borrow().frames_read - before >= 3, "crc: the sensor was not read while corrupt");
 }
 
 #[test]
 fn a_silent_sensor_is_reported_as_no_reading_and_as_a_fault() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
     wait_for_climate(&mut s, 215, 400, 5000);
     // A reading comes before the settings are restored and the fan starts;
     // the comparison needs a running fan.
-    s.wait_for_link_clock(hz::AUTO, 3000, "climate: the fan did not start");
+    s.wait_for_clock(hz::AUTO, 3000).expect("climate: the fan did not start");
     let clock = s.clock();
     s.b.sht.borrow_mut().silent = true;
     wait_for_climate_fault(&mut s, true, 8000);
@@ -122,7 +122,7 @@ fn a_silent_sensor_is_reported_as_no_reading_and_as_a_fault() {
 
 #[test]
 fn a_sensor_that_never_answers_is_a_fault_from_boot() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.b.sht.borrow_mut().silent = true;
     s.establish();
     wait_for_climate_fault(&mut s, true, 8000);
@@ -131,7 +131,7 @@ fn a_sensor_that_never_answers_is_a_fault_from_boot() {
 
 #[test]
 fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
     wait_for_climate(&mut s, 215, 400, 5000);
     s.b.sht.borrow_mut().lose_mode();
@@ -140,7 +140,7 @@ fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
     assert_eq!(s.b.sht.borrow().start_commands, 2, "restart: unexpected start count");
     // The part refuses a read while it has no result, and the driver starts
     // over after any bus error. A frame that fails its checksum is the
-    // driver's other way to a restart, and the one its mutant removes.
+    // driver's other way to a restart, and the one the defect `th-no-restart` removes.
     {
         let mut th = s.b.sht.borrow_mut();
         th.corrupt_crc = true;
@@ -149,7 +149,7 @@ fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
     let t0 = s.host_now();
     while s.b.sht.borrow().start_commands == 2 {
         assert!(s.host_now() - t0 < 10_000, "restart: readings did not resume: no new start after bad frames");
-        s.host_run(100);
+        s.run_ms(100);
     }
     s.b.sht.borrow_mut().corrupt_crc = false;
     wait_for_climate_or(&mut s, 215, 400, 10_000, "restart: readings did not resume");

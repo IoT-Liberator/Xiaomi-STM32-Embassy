@@ -1,0 +1,17 @@
+Board: meb1
+Suite: products
+Fails: meb1::two_keys_leave_our_companion_alone: restore to our companion
+
+--- a/mcu/crates/panel-service/src/controls.rs
++++ b/mcu/crates/panel-service/src/controls.rs
+@@ -269,8 +269,8 @@
+     fn hold(&self, key: u8, elapsed: u64) -> Option<Action> {
+         let (pair, short) = self.pair();
+         if key == pair {
+-            let after = if self.host == Host::Original {
+-                short
++            let after = if self.host != Host::Unknown {
++                7000
+             } else {
+                 FACTORY_MS
+             };

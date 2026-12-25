@@ -1,0 +1,15 @@
+Board: mb3
+Suite: climate
+Fails: corrupt_frames_are_never_reported: crc: corrupt reading reported
+
+--- a/mcu/crates/drivers/sht3x/src/lib.rs
++++ b/mcu/crates/drivers/sht3x/src/lib.rs
+@@ -24,7 +24,7 @@
+ /// Decode and validate a frame.
+ pub fn decode(frame: &[u8; FRAME_LEN]) -> Result<Reading, FrameError> {
+     let &[a, b, c, d, e, f] = frame;
+-    if crc8([a, b]) != c || crc8([d, e]) != f {
++    if false && (crc8([a, b]) != c || crc8([d, e]) != f) {
+         return Err(FrameError::Crc);
+     }
+     let t = u16::from_be_bytes([a, b]);

@@ -1,4 +1,4 @@
-"""Shared scenario helpers. Every run made through here is also checked against S9."""
+"""Shared scenario helpers. `follow` also checks that a run leaves the bootloader's sectors alone."""
 import re
 import struct
 from pathlib import Path
@@ -28,8 +28,7 @@ def encode(count):
 
 VEC = 0x0800C200
 SECTOR = {0x08008000: 2, 0x0800C000: 3, 0x08010000: 4, 0x08020000: 5, 0x08040000: 6, 0x08060000: 7}
-PRIMARY_SECTORS, STAGING_SECTORS, FLAG_SECTOR = [3, 4, 5], [6, 7], [2]
-MARK = {0x11: 'P', 0x22: 'S', 0x33: 'L', 0x44: 'T', 0xFF: '-'}
+PRIMARY_SECTORS, STAGING_SECTORS = [3, 4, 5], [6, 7]
 OFFER = b'down update_fw\r'
 BIG = 3_000_000_000
 
@@ -92,8 +91,8 @@ def flag(m):
     return m.flash_bytes()[image.FLAG - BASE]
 
 
-def assert_s9(m):
-    """S9: nothing in the bootloader's own sectors is ever erased or programmed, and in the
+def assert_loader_sectors_untouched(m):
+    """Nothing in the bootloader's own sectors is ever erased or programmed, and in the
     flag sector only the flag byte is programmed."""
     for e in m.flash.events:
         assert not e.protected, 'flash %s inside sectors 0-1 at %08X' % (e.kind, e.address)
@@ -132,7 +131,7 @@ def follow(m, max_boots=6, max_units=BIG, exact=True, keep_ram=False):
                 break
             seen.add(key)
         m.reboot(keep_ram=keep_ram and out.kind != 'POWER_CUT')
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     if exact:
         assert_exact(m)
     return boots, verdict

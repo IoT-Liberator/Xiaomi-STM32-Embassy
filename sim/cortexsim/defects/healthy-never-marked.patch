@@ -1,0 +1,15 @@
+Board: mb3
+Suite: bootattempt
+Fails: a_fresh_start_counts_one_attempt_and_marks_it_healthy: bootattempt: healthy mark missing
+Fails: an_earlier_unhealthy_attempt_is_counted: bootattempt: healthy mark missing
+
+--- a/mcu/apps/app-3h/src/healthy.rs
++++ b/mcu/apps/app-3h/src/healthy.rs
+@@ -56,7 +56,6 @@
+         supervised = supervised || gate.slice(passes);
+         let answered = HOST_ANSWERED.load(Ordering::Relaxed);
+         if supervised && answered {
+-            board_3h::boot_attempt::mark_healthy();
+             marked = Some(Instant::now());
+             continue;
+         }

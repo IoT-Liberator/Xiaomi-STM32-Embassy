@@ -1,0 +1,16 @@
+Board: mb3
+Suite: handoff
+Fails: firmware_starts_normally_from_the_stock_hand_off_state: handoff: fan did not start
+Fails: a_request_arriving_around_the_hand_off_never_reaches_a_run_time_handler: handoff: fan did not start after a request around the hand-off
+
+--- a/mcu/apps/app-3h/src/startup.rs
++++ b/mcu/apps/app-3h/src/startup.rs
+@@ -168,7 +168,7 @@
+ extern "C" fn handoff_sanitize() {
+     // SAFETY: reached only from `__pre_init`: once per reset, thread mode, interrupts
+     // masked, before RAM and drivers are initialised.
+-    let on_hsi = unsafe { board_3h::handoff::sanitize() };
++    let on_hsi = true;
+     // A hang from here on ends in a reset. The loader, which may have its window open for
+     // 20 s, never runs with it.
+     board_3h::watchdog::start();

@@ -1,0 +1,25 @@
+Board: mb3
+Suite: fault
+Fails: three_faulting_starts_end_in_the_loader_window: fault: no reset before the healthy mark
+Fails: a_panic_before_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: no reset before the healthy mark
+Fails: an_undefined_instruction_before_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: no reset before the healthy mark
+Fails: an_unexpected_interrupt_before_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: no reset before the healthy mark
+Fails: a_supervisor_panic_before_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: no reset before the healthy mark
+Fails: a_supervisor_stall_before_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: no reset before the healthy mark
+Fails: a_critical_section_stall_before_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: no reset before the healthy mark
+Fails: a_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: no reset after the healthy mark
+Fails: an_undefined_instruction_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: no reset after the healthy mark
+Fails: an_unexpected_interrupt_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: no reset after the healthy mark
+Fails: a_supervisor_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: no reset after the healthy mark
+
+--- a/mcu/apps/app-3h/src/fault.rs
++++ b/mcu/apps/app-3h/src/fault.rs
+@@ -18,7 +18,7 @@
+     stop();
+     board_3h::boot_attempt::note_stop(why);
+     let word = board_3h::boot_attempt::read();
+-    if board_3h::boot_attempt::after_fault(word) == board_3h::boot_attempt::AfterFault::Reset {
++    if word == 1 {
+         cortex_m::peripheral::SCB::sys_reset();
+     }
+     stay_stopped()

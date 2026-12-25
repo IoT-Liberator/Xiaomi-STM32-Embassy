@@ -12,7 +12,7 @@ EXTRA = [PACKAGE.parents[1] / 'docs' / name
          for name in ('STOCK_BOOTLOADER.md', 'END_TO_END_SIMULATION.md')]
 # The stand-in sources are local. The ESP32 end-to-end sender lives in the companion repository.
 EXTRA_TREES = [PACKAGE.parent / 'standin']
-from stockboot.evidence import Absent, Found, Misconfigured, locate
+from stockboot.evidence import Absent, Misconfigured, locate
 
 
 def check(image_path):

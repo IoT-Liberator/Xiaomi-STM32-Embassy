@@ -1,0 +1,15 @@
+Board: za1
+Suite: products
+Fails: za1_shows_the_air_and_lights_its_keys: assertion `left == right` failed: motor fault
+
+--- a/mcu/apps/app-purifier/src/lib.rs
++++ b/mcu/apps/app-purifier/src/lib.rs
+@@ -558,7 +558,7 @@
+         }
+         // Dark until the settings are known, and while an update is under way.
+         if self.settled && !self.link.update_hold() {
+-            let on = settings.power && !self.latched;
++            let on = settings.power;
+             let band = self.link.product.band;
+             outputs.lights = lights(self.model, on, settings.brightness, band);
+         }

@@ -1,6 +1,7 @@
-//! The 4 Pro beyond `products.rs`: failed starts, faults, the watchdog and the
-//! hand-over to the original loader. The loader itself is not here: its content
-//! is not known, and a reset starts the application again.
+//! The 4 Pro beyond `products.rs` and `restart.rs`: failed starts, the watchdog, a loader
+//! that uses all of RAM, an inherited state, the Wi-Fi module's supply and the tones. The
+//! original loader is not here: its content is not known, and a reset starts the
+//! application again.
 
 mod image;
 
@@ -17,12 +18,12 @@ const PAGE: u32 = 0x0800_7800;
 
 struct Sim(ProductBoard);
 
-fn start(f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
+fn start(f: impl FnOnce(&mut ProductOptions)) -> Sim {
     let mut o = ProductOptions { pms_control: true, filter_tag: true, after_reset: AfterReset::Boot, ..Default::default() };
     f(&mut o);
-    image::board(&VB4, o).map(Sim)
+    Sim(image::board(&VB4, o))
 }
-fn plain() -> Option<Sim> {
+fn plain() -> Sim {
     start(|_| {})
 }
 
@@ -88,7 +89,7 @@ impl Sim {
 
 #[test]
 fn vb4_marks_a_good_start() {
-    let Some(mut s) = plain() else { return };
+    let mut s = plain();
     s.run(1500);
     assert_eq!(s.record(), count(1), "not healthy yet");
     s.run(5000);
@@ -99,7 +100,7 @@ fn vb4_marks_a_good_start() {
 
 #[test]
 fn vb4_resets_after_a_fault_before_the_mark() {
-    let Some(mut s) = plain() else { return };
+    let mut s = plain();
     s.run(1500);
     s.fault();
     s.run(100);
@@ -110,62 +111,38 @@ fn vb4_resets_after_a_fault_before_the_mark() {
     assert_eq!(s.record(), count(0));
 }
 
-/// A fault or a hang of a healthy application: the same mode again, twice.
-/// The third one stays stopped.
+/// A fault or a hang of a healthy application, behind a loader that uses all of RAM: the
+/// same mode again, twice. The third one stays stopped.
 #[test]
 fn vb4_starts_again_after_late_stops_but_not_for_ever() {
     for hang in [false, true] {
-        for loader in [false, true] {
-            let Some(mut s) = plain() else { return };
-            if loader {
-                s.busy_loader();
-            }
-            s.run(8000);
-            s.fan_on();
-            s.set("2 4 2");
-            s.set("9 5 9");
-            s.run(2000);
-            let clock = s.clock();
-            for n in 1..=3 {
-                assert_eq!(s.record(), count(0));
-                if hang { s.hang() } else { s.fault() }
-                s.run(200);
-                assert!(s.clock() == 0 || !hang && n < 3, "the fan stops first");
-                s.run(12_000);
-                assert_eq!(s.resets().len(), n);
-                let after = if n < 3 { clock } else { 0 };
-                assert_eq!(s.clock(), after, "stop {n}, hang {hang}, loader {loader}");
-            }
-            s.run(30_000);
-            assert_eq!((s.clock(), s.resets().len()), (0, 3), "until a power cycle");
+        let mut s = plain();
+        s.busy_loader();
+        s.run(8000);
+        s.fan_on();
+        s.set("2 4 2");
+        s.set("9 5 9");
+        s.run(2000);
+        let clock = s.clock();
+        for n in 1..=3 {
+            assert_eq!(s.record(), count(0));
+            if hang { s.hang() } else { s.fault() }
+            s.run(200);
+            assert!(s.clock() == 0 || !hang && n < 3, "the fan stops first");
+            s.run(12_000);
+            assert_eq!(s.resets().len(), n);
+            let after = if n < 3 { clock } else { 0 };
+            assert_eq!(s.clock(), after, "stop {n}, hang {hang}");
         }
-    }
-}
-
-/// Ten good minutes, and the count begins again.
-#[test]
-fn vb4_forgets_late_stops_after_ten_good_minutes() {
-    let Some(mut s) = plain() else { return };
-    s.run(8000);
-    s.fan_on();
-    for n in 1..=2 {
-        s.hang();
-        s.run(12_000);
-        assert_eq!(s.resets().len(), n);
-    }
-    s.run(605_000);
-    for n in 3..=4 {
-        s.hang();
-        s.run(12_000);
-        assert_eq!(s.resets().len(), n);
-        assert!(s.clock() > 0, "it runs again");
+        s.run(30_000);
+        assert_eq!((s.clock(), s.resets().len()), (0, 3), "until a power cycle");
     }
 }
 
 #[test]
 fn vb4_watchdog_ends_a_hang() {
     // Before the mark: a counted start, and another one.
-    let Some(mut s) = plain() else { return };
+    let mut s = plain();
     s.run(2000);
     s.hang();
     s.run(300);
@@ -175,7 +152,7 @@ fn vb4_watchdog_ends_a_hang() {
     // Also in the first instructions, while drivers start and while the
     // settings are read.
     for ms in [5, 60, 200, 900] {
-        let mut s = plain().unwrap();
+        let mut s = plain();
         s.run(ms);
         s.hang();
         s.run(if ms < 200 { 3500 } else { 300 });
@@ -188,7 +165,7 @@ fn vb4_watchdog_ends_a_hang() {
     // After it: the motor's deadline ends the run, and with interrupts masked the
     // watchdog.
     for (masked, cause) in [(false, "SYSRESETREQ"), (true, "FWDGT")] {
-        let mut s = plain().unwrap();
+        let mut s = plain();
         s.run(8000);
         s.fan_on();
         s.hang();
@@ -198,7 +175,7 @@ fn vb4_watchdog_ends_a_hang() {
         s.run(10_000);
         assert_eq!(s.resets(), [cause]);
     }
-    let mut s = plain().unwrap();
+    let mut s = plain();
     s.run(8000);
     s.fan_on();
     s.hang();
@@ -209,56 +186,17 @@ fn vb4_watchdog_ends_a_hang() {
 /// No EEPROM and no reader answer, so every transfer of the start fails.
 #[test]
 fn vb4_starts_with_a_dead_bus() {
-    let Some(mut s) = start(|o| o.reader = false) else { return };
+    let mut s = start(|o| o.reader = false);
     s.0.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut().for_each(Vec::clear);
     s.run(12_000);
     assert!(s.resets().is_empty(), "{:?}", s.resets());
     assert_eq!(s.record(), count(0));
 }
 
-#[test]
-fn vb4_hands_over_to_the_loader_on_request() {
-    let Some(mut s) = plain() else { return };
-    let page: Vec<u32> = (0..0x200).map(|i| 0xA500_0000 | i).collect();
-    for (i, w) in page.iter().enumerate() {
-        s.0.mcu.load(&w.to_le_bytes(), PAGE + 4 * i as u32);
-    }
-    let (below, vector) = (s.word(PAGE - 4), s.word(0x0800_8000));
-    s.run(8000);
-    s.fan_on();
-    s.0.host.queue.push_back("down update_fw".into());
-    for _ in 0..250 {
-        if s.0.reset_log.is_empty() {
-            s.run(10);
-        }
-    }
-    assert_eq!(s.resets(), ["SYSRESETREQ"]);
-    assert_eq!(s.word(PAGE), 0xFFFF_FF01, "the mark");
-    assert!((1..0x200).all(|i| s.word(PAGE + 4 * i) == 0xFFFF_FFFF), "one page erased");
-    assert_eq!((s.word(PAGE - 4), s.word(0x0800_8000)), (below, vector), "nothing else");
-    // The fan stopped ahead of the reset.
-    let reset_us = s.0.reset_log[0].0 / 1000;
-    assert!(s.0.fan.borrow().last_stop_us + 40_000 < reset_us, "erase time passed after the stop");
-}
-
-#[test]
-fn vb4_hands_over_to_the_loader_after_three_failed_starts() {
-    let Some(mut s) = plain() else { return };
-    for _ in 0..3 {
-        s.run(1500);
-        s.fault();
-        s.run(10);
-    }
-    s.run(500);
-    assert_eq!(s.resets().len(), 4);
-    assert_eq!(s.word(PAGE), 0xFFFF_FF01);
-    assert_eq!(s.record(), count(1), "three new attempts");
-}
-
 /// What the loader does with RAM is unknown: the count must not depend on it.
 #[test]
 fn vb4_counts_failed_starts_behind_a_loader_that_uses_all_ram() {
-    let Some(mut s) = plain() else { return };
+    let mut s = plain();
     s.busy_loader();
     for _ in 0..3 {
         s.run(1500);
@@ -270,40 +208,11 @@ fn vb4_counts_failed_starts_behind_a_loader_that_uses_all_ram() {
     assert_eq!(s.word(PAGE), 0xFFFF_FF01, "handed over");
 }
 
-/// 91:7 tells the start after: cause, part of the main loop, why it stopped.
-#[test]
-fn vb4_tells_how_the_last_start_ended() {
-    fn last(s: &mut Sim) -> Vec<u32> {
-        let n = s.0.host.results.len();
-        s.0.host.queue.push_back("down get_properties 91 7".into());
-        s.run(400);
-        let r = &s.0.host.results[n].1;
-        r.split('"').nth(1).unwrap_or_else(|| panic!("{r}")).split(',').map(|v| v.parse().unwrap()).collect()
-    }
-    let Some(mut s) = plain() else { return };
-    s.run(1500);
-    assert_eq!(last(&mut s), [0, 0, 0], "power on");
-    let mut s = plain().unwrap();
-    s.run(1500);
-    s.fault();
-    s.run(1500);
-    let l = last(&mut s);
-    assert!(l[0] == 1 && (1..=8).contains(&l[1]) && l[2] == 2, "{l:?}");
-    // Nothing has happened since.
-    let mut s = plain().unwrap();
-    s.run(1500);
-    s.hang();
-    s.run(4500);
-    assert_eq!(s.resets(), ["SYSRESETREQ"]);
-    let l = last(&mut s);
-    assert!(l[0] == 1 && (1..=8).contains(&l[1]) && l[2] == 3, "{l:?}");
-}
-
 /// PC8, most likely the supply of the Wi-Fi module, stays high from a loader
 /// that drives it to the running application.
 #[test]
 fn vb4_keeps_the_wifi_module_on_through_its_start() {
-    let Some(mut s) = plain() else { return };
+    let mut s = plain();
     let sys = s.0.mcu.sys.clone();
     let w = |a: u32, v: u32| sys.p.write(&sys, a, 4, v);
     w(0x4002_1018, 1 << 4);
@@ -318,7 +227,7 @@ fn vb4_keeps_the_wifi_module_on_through_its_start() {
 
 #[test]
 fn vb4_needs_a_host_to_be_healthy() {
-    let Some(mut s) = start(|o| o.host_step_ms = 0) else { return };
+    let mut s = start(|o| o.host_step_ms = 0);
     s.run(59_000);
     assert_eq!(s.record(), count(1));
     assert!(s.resets().is_empty());
@@ -330,7 +239,7 @@ fn vb4_needs_a_host_to_be_healthy() {
 /// interrupt that is pending, a timer and the clock on its PLL.
 #[test]
 fn vb4_starts_from_an_inherited_state() {
-    let Some(mut s) = plain() else { return };
+    let mut s = plain();
     let sys = s.0.mcu.sys.clone();
     let w = |a: u32, v: u32| sys.p.write(&sys, a, 4, v);
     w(0x4002_1004, 0x0804_0400); // 72 MHz, APB1 at half of it
@@ -350,7 +259,7 @@ fn vb4_starts_from_an_inherited_state() {
 
 #[test]
 fn vb4_tones() {
-    let Some(mut s) = plain() else { return };
+    let mut s = plain();
     /// The notes heard since `from` (ps): whole Hz and ms.
     fn heard(s: &Sim, from: u64) -> Vec<(u32, u32)> {
         let b = s.0.buzzer.borrow();

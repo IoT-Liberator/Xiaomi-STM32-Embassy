@@ -1,30 +1,19 @@
 # The firmware scenarios on CortexSim (https://github.com/IoT-Liberator/CortexSim),
-# started by `cargo xtask`. Simulation only.
+# started by `cargo xtask sim`, one board per run (mcu/xtask/src/sim.rs). Simulation only.
 [package]
 name = "firmware-scenarios"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-autotests = true
 
 [lib]
 path = "lib.rs"
 test = false
 doctest = false
 
-# One board per run: `cargo xtask sim --board meb1`.
-[[test]]
-name = "products"
-test = false
-
-# With `--board vb4`.
-[[test]]
-name = "pro"
-test = false
-
 [dependencies]
-# After v0.2.0: tag reader timers and CRC, GD32 timer restart, Elite keys, flags behind IT.
+# One pinned revision for both.
 cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb" }
 cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb" }
 

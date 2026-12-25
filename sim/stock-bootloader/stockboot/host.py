@@ -45,7 +45,6 @@ class Host:
     pad: int = 0x1A
     faults: dict = field(default_factory=dict)
     send_eot: bool = True
-    max_polls_answered: int | None = None
     then: 'Host | None' = None      # takes over once this script has gone silent or was cancelled
 
     def __post_init__(self):
@@ -85,7 +84,7 @@ class Host:
     def _on_line(self, usart, line):
         if line == b'get_down':
             self.polls += 1
-            if self.poll_reply is not None and (self.max_polls_answered is None or self.polls <= self.max_polls_answered):
+            if self.poll_reply is not None:
                 usart.rx.extend(self.poll_reply)
         elif line.startswith(b'result') and self.poll_reply and b'update_fw' in self.poll_reply:
             self.state = 'wait_start'

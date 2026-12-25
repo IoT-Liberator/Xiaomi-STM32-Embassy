@@ -1,0 +1,15 @@
+Board: meb1
+Suite: products
+Fails: meb1_keeps_its_plasma_out_of_sleep: assertion `left == right` failed: step 0
+
+--- a/mcu/crates/miio-device/src/profile.rs
++++ b/mcu/crates/miio-device/src/profile.rs
+@@ -187,7 +187,7 @@
+     /// Whether it may run now.
+     #[must_use]
+     pub const fn runs(self, asleep: bool) -> bool {
+-        self.on && (self.in_sleep || !asleep)
++        self.on || asleep && self.in_sleep
+     }
+ 
+     /// The host or the key switches it. Off always ends it in Sleep, and off in Sleep

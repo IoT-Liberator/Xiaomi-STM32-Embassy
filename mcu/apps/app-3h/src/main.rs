@@ -140,10 +140,6 @@ impl MotorIo<NonZeroU16> for MotorPort {
         MOTOR_RPM.store(u32::from(rpm) | 1 << 16, Ordering::Relaxed);
     }
 
-    fn stall_pulses(&self, count: u32) -> u32 {
-        count
-    }
-
     fn requested(&self) -> Option<NonZeroU16> {
         NonZeroU16::new(DEMAND_HZ.load(Ordering::Relaxed))
     }
