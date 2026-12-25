@@ -119,6 +119,8 @@ fn unsigned(signed: &[u8]) -> Result<(Board, Vec<u8>)> {
 }
 
 /// Check a signed copy, as the updater does and against the table. Its name in the release.
+/// Updaters fetch `<board>.signed.bin` of a release. Its tag and the signature have the
+/// version.
 fn check(signed: &[u8], key: &[u8], table: &str) -> Result<String> {
     let (board, file) = unsigned(signed)?;
     let word = |at: usize| u32::from_le_bytes(signed[at..at + 4].try_into().expect("four bytes"));
@@ -162,7 +164,7 @@ fn check(signed: &[u8], key: &[u8], table: &str) -> Result<String> {
         run.version,
         run.commit
     );
-    Ok(format!("{}-{version}.signed.bin", board.id()))
+    Ok(format!("{}.signed.bin", board.id()))
 }
 
 /// The ECDSA signature. openssl takes key and signature from files only.
@@ -346,16 +348,10 @@ mod tests {
         // Often enough to meet short numbers in the signature too.
         for _ in 0..8 {
             let signed = signer.sign(mb3(), 1, [0, 9, 4], BUILD);
-            assert_eq!(
-                check(&signed, &signer.1, &table).unwrap(),
-                "mb3-0.9.4.signed.bin"
-            );
+            assert_eq!(check(&signed, &signer.1, &table).unwrap(), "mb3.signed.bin");
         }
         let signed = signer.sign(wrapped(&vb4()), 4, [0, 9, 4], BUILD);
-        assert_eq!(
-            check(&signed, &signer.1, &table).unwrap(),
-            "vb4-0.9.4.signed.bin"
-        );
+        assert_eq!(check(&signed, &signer.1, &table).unwrap(), "vb4.signed.bin");
     }
 
     #[test]
