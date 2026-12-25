@@ -18,7 +18,7 @@ pub mod fan;
 pub mod indicator;
 pub mod xmodem;
 pub use curve::{CurveParams, CurveSet};
-pub mod layer;
+pub mod demand_ramp;
 pub mod mean;
 pub use mean::Pm25Mean;
 pub mod rpm;

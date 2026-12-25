@@ -1,8 +1,8 @@
 //! The curve of Auto and Sleep (`docs/AUTO_CURVE.md`): the mean, the curve, when it runs, its dead band and ramp,
 //! the bands of the LED, the mode generation and the curve commands.
 use purifier_core::curve::{self, CurveParams, CurveSet, STOCK_X};
+use purifier_core::demand_ramp::{Active, Inputs, Layer, Row};
 use purifier_core::indicator::{Bands, LED_THRESHOLDS, indicator_input};
-use purifier_core::layer::{Active, Inputs, Layer, Row};
 use purifier_core::mean::{self, Pm25Mean};
 use purifier_core::{
     AutoStep, CAUSE_CONTEXT, CAUSE_INTENT, Controller, CurveReject, Mode, MotorParams,
@@ -307,7 +307,7 @@ fn run(
     base: Inputs,
     start: u64,
     ms: u64,
-) -> (purifier_core::layer::Output, u64) {
+) -> (purifier_core::demand_ramp::Output, u64) {
     let mut out = layer.step(&Inputs {
         now_ms: start,
         ..base

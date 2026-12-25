@@ -104,7 +104,7 @@ band. The [filter account](FILTER_LIFE.md) always uses the current reading.
 
 ## 4. Demand and ramp
 
-The [control layer](../mcu/crates/purifier-core/src/layer.rs) uses the
+The [control layer](../mcu/crates/purifier-core/src/demand_ramp.rs) uses the
 first matching condition in this table.
 
 | Condition | Requested speed |

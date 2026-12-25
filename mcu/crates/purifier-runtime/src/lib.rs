@@ -8,8 +8,8 @@ use core::{
 use embassy_futures::select::{Either3, Either4, select3, select4};
 use link_service::{CurveOutput, Front, SupervisorLevels};
 use purifier_core::{
-    Controller, Instant, MotorParams, Pm25Mean, Pm25Tracker, air::Fresh, curve, indicator, layer,
-    mean,
+    Controller, Instant, MotorParams, Pm25Mean, Pm25Tracker, air::Fresh, curve, demand_ramp,
+    indicator, mean,
 };
 
 /// The winning wakeup. A UART win still requires draining the other mailboxes.
@@ -184,7 +184,7 @@ impl Cycle {
 
 /// The one-minute mean and the curve, for both kinds of fan.
 struct CurveRun {
-    layer: layer::Layer,
+    layer: demand_ramp::Layer,
     mean: Pm25Mean,
     mean_next_ms: u64,
 }
@@ -192,7 +192,7 @@ struct CurveRun {
 impl CurveRun {
     const fn new(now_ms: u64) -> Self {
         Self {
-            layer: layer::Layer::new(),
+            layer: demand_ramp::Layer::new(),
             mean: Pm25Mean::new(),
             mean_next_ms: now_ms.saturating_add(mean::TICK_MS),
         }
@@ -221,7 +221,7 @@ impl CurveRun {
         }
         let set = ctl.current_set();
         let pm25_avg_x10 = self.mean.mean_x10(now_ms);
-        let out = self.layer.step(&layer::Inputs {
+        let out = self.layer.step(&demand_ramp::Inputs {
             now_ms,
             // Row 1, including a condition that came and went since the previous pass.
             inhibit: input.supervisor.inhibits(),
@@ -232,7 +232,7 @@ impl CurveRun {
             active: ctl
                 .anchor_y()
                 .filter(|_| ctl.curve_active())
-                .map(|y| layer::Active {
+                .map(|y| demand_ramp::Active {
                     x: ctl.anchor_x(),
                     y,
                     auto_no_reading: ctl.auto_no_reading().unwrap_or(0),

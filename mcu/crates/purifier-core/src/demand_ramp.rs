@@ -1,5 +1,5 @@
 //! When the curve decides the speed and when the steps of the table do, with the dead band and
-//! the ramp of the curve (`docs/AUTO_CURVE.md`).
+//! the ramp of the curve (`docs/AUTO_CURVE.md`). The control cycles of `purifier-runtime` call it.
 //!
 //! The demand handed to the supervisor is given by the first row that holds:
 //!
