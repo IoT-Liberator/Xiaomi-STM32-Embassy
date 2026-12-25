@@ -8,9 +8,10 @@ pub mod aqi_led;
 /// Reset-persistent boot attempt record.
 #[allow(unsafe_code)]
 pub mod boot_attempt;
-/// Buzzer PWM output.
+/// The two I2C buses.
 #[cfg(feature = "hal")]
 pub mod bus;
+/// Buzzer PWM output.
 #[cfg(feature = "hal")]
 #[allow(unsafe_code)]
 pub mod buzzer;
@@ -33,6 +34,7 @@ pub mod sup_tick;
 /// Stock update handover.
 #[allow(unsafe_code)]
 pub mod update_entry;
+/// The independent watchdog.
 #[cfg(feature = "hal")]
 pub mod watchdog;
 /// Supervisor timer period in milliseconds.
@@ -107,7 +109,7 @@ pub mod flash_map {
         len: 256 * 1024,
     };
     /// Maximum release application size. The primary slot holds 207.5 KiB after the
-    /// header; the budget keeps 7.5 KiB of it free (the bench motor parameters fit in it).
+    /// header; the budget keeps 7.5 KiB of it free.
     pub const APP_SIZE_BUDGET: u32 = 200 * 1024;
     const _: () = assert!(APP_SIZE_BUDGET <= PRIMARY_SLOT.len - APP_HEADER_LEN);
     const _: () = assert!(
@@ -122,21 +124,21 @@ pub mod flash_map {
     const _: () = assert!(APP_BASE.is_multiple_of(512) && RUNTIME_BASE.is_multiple_of(512));
 }
 /// Output lines that the stock firmware sets up at start-up. They are claimed and held at the
-/// stock start-up level so that the attached parts see what they expect (PINMAP §3); the PM task
+/// stock start-up level so that the attached parts see what they expect (`docs/PINMAP_AC-M6-B01.md`); the PM task
 /// and the tag reader take over theirs, the others keep that level.
 #[cfg(feature = "hal")]
 pub struct IdleLines {
-    /// PA15, PM sensor control line [V], high; a 1 s low pulse returns the header-0x43 sensor to
-    /// its frame stream (bench 2026-12-04). Moved to the PM task.
+    /// PA15, control line of the particle sensor, high. A low pulse of 1 s returns the
+    /// header-0x43 sensor to its frame stream. Moved to the PM task.
     pub pm_ctl_a: embassy_stm32::gpio::Output<'static>,
-    /// PC10, PM sensor control line [V], high.
+    /// PC10, second control line of the particle sensor (inferred), high.
     pub pm_ctl_b: embassy_stm32::gpio::Output<'static>,
     /// PB8, RFID reader reset: high at start, then held low by the tag reader (`rfid.rs`).
     pub rfid_reset: embassy_stm32::gpio::Output<'static>,
-    /// PB9, role unknown [?], high.
+    /// PB9, high. What it drives is unknown.
     pub pb9: embassy_stm32::gpio::Output<'static>,
 }
-/// OLED panel lines (PINMAP rows PB12–PB15, PC6, SPI2).
+/// OLED panel lines.
 #[cfg(feature = "hal")]
 pub struct OledBus {
     /// SPI2 master, transmit only: PB13 SCK, PB15 MOSI, mode 0, 7 MHz (PCLK1 / 4) as stock.
@@ -146,11 +148,11 @@ pub struct OledBus {
         embassy_stm32::mode::Blocking,
         embassy_stm32::spi::mode::Master,
     >,
-    /// PB12, chip select [V], high (deselected).
+    /// PB12, chip select, high (deselected).
     pub cs: embassy_stm32::gpio::Output<'static>,
-    /// PB14, data/command [V]: high for data.
+    /// PB14, data/command, high for data.
     pub dc: embassy_stm32::gpio::Output<'static>,
-    /// PC6, reset [C], low (held in reset) until the display task releases it.
+    /// PC6, reset, low (held in reset) until the display task releases it.
     pub reset: embassy_stm32::gpio::Output<'static>,
 }
 /// OLED SPI clock, as stock.
@@ -160,14 +162,14 @@ pub const OLED_SPI_HZ: u32 = 7_000_000;
 pub const OLED_RESET_MS: u64 = 1;
 /// Wait after releasing the OLED reset before the first command, in milliseconds.
 pub const OLED_RESET_WAIT_MS: u64 = 10;
-/// Button timings, provisional debounce and hold intervals.
+/// Debounce and hold times of the rear button.
 pub const BUTTON: purifier_core::button::ButtonConfig = purifier_core::button::ButtonConfig {
     debounce_ms: 30,
     long_press_ms: 1500,
 };
 /// Buzzer tone, as the stock firmware plays it.
 pub const BUZZER_TONE_HZ: u32 = 3_100;
-/// Placeholder pattern durations; bench validation is required.
+/// Lengths of the tones in milliseconds.
 pub const BEEP: purifier_core::beep::BeepConfig = purifier_core::beep::BeepConfig {
     chirp_ms: 60,
     identify_on_ms: 500,
@@ -175,7 +177,7 @@ pub const BEEP: purifier_core::beep::BeepConfig = purifier_core::beep::BeepConfi
 };
 /// Button sampling period in milliseconds.
 pub const BUTTON_POLL_MS: u64 = 10;
-/// Button active-low polarity is inferred [V] and requires bench confirmation.
+/// The rear button pulls its line low. Inferred from the original firmware, not measured.
 pub const BUTTON_ACTIVE_LOW: bool = true;
 /// Back button identifier on the host link (key 1 of the input specification).
 pub const BUTTON_ID: u8 = 1;
@@ -201,7 +203,7 @@ pub const STANDSTILL_QUIET_MS: u32 = 500;
 /// Tach pulses per revolution in the stock speed scale. v17 counts the FG pulses of ten
 /// 500 ms timer ticks (`0x0800CBE8`, period set at `0x0800CDEE`) and stores pulses × 4 / 5 as
 /// `Motor1_Speed` (`0x0800CC44`), so its speed is four times the pulse rate: 15 pulses per
-/// revolution in the meter's formula. On the bench the FG rate matches the clock (97 Hz → about
+/// revolution in the meter's formula. On a 3H the FG rate matches the clock (97 Hz → about
 /// 97 pulses/s), which agrees with the stock setpoints of four rpm per clock Hz.
 pub const TACH_PULSES_PER_REV: u32 = 15;
 /// Stock speed units per fan-clock Hz: the EEPROM setpoints are rpm, the clock is a quarter
@@ -263,12 +265,12 @@ pub fn take_reset_cause() -> u8 {
     }
 }
 
-/// Motor parameters (owner, 2026-12-04), derived from stock
-/// behaviour: the fan clock is a quarter of the speed in rpm. The lowest stock
-/// speed (Sleep, 390 rpm) is the minimum and the stall threshold, so a missing tach stops the
-/// motor at every speed; the maximum is the stock EEPROM limit of 2200 rpm. Start-up grace and
-/// stall window are wide because the motor's spin-up time is unknown. A stall stops the motor,
-/// retries twice and then latches until the fan is restarted from the fault screen.
+/// Motor parameters, derived from stock behaviour: the fan clock is a quarter of the speed in
+/// rpm. The lowest stock speed (Sleep, 390 rpm) is the minimum and the stall threshold, so a
+/// missing tach stops the motor at every speed; the maximum is the stock EEPROM limit of
+/// 2200 rpm. Start-up grace and stall window are wide because the motor's spin-up time is
+/// unknown. A stall stops the motor, retries twice and then latches until the fan is restarted
+/// from the fault screen.
 #[must_use]
 pub const fn motor_params() -> purifier_core::MotorParamsRaw {
     purifier_core::MotorParamsRaw {
@@ -379,10 +381,10 @@ pub struct Board {
     pub sup_tick: sup_tick::SupTick,
     /// Interrupt-driven host link on USART1 PA9/PA10.
     pub link_uart: embassy_stm32::usart::BufferedUart<'static>,
-    /// PM sensor UART: PA12 RX and PA11 TX, PINMAP rows PA12 and PA11 [C].
+    /// Particle sensor UART: PA12 RX and PA11 TX.
     /// TX carries the identity requests to a header-0x43 sensor (`app-3h/src/pm.rs`).
     pub pm_uart: embassy_stm32::usart::BufferedUart<'static>,
-    /// I2C1 on PB6/PB7 (PINMAP [C]): AF4 open-drain with pull-ups, 100 kHz.
+    /// I2C1 on PB6/PB7: AF4 open-drain with pull-ups, 100 kHz.
     /// The bus also carries the settings EEPROM at 0x50 and the filter tag reader.
     /// Blocking mode avoids DMA, which the pinned simulator does not model. Transfers use no
     /// interrupt; `init` masks the two I2C1 lines again after the HAL enabled them.
@@ -402,7 +404,7 @@ pub struct Board {
     pub buzzer: buzzer::Buzzer,
     /// Door input on PB4, high means open.
     pub door: embassy_stm32::exti::ExtiInput<'static, embassy_stm32::mode::Async>,
-    /// Polled button input on PC12, with no internal pull [C].
+    /// Polled button input on PC12, with no internal pull.
     pub button: embassy_stm32::gpio::Input<'static>,
     /// Tachometer input on PA0.
     pub tach: embassy_stm32::exti::ExtiInput<'static, embassy_stm32::mode::Async>,

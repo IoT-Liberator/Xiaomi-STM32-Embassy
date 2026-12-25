@@ -1,20 +1,15 @@
-//! Timers that stop while a debugger halts the core.
+//! A debugger that halts the core must not look like a missed supervisor deadline.
 //!
 //! A probe halts the core for a moment when it attaches, reads or writes memory, or detaches.
-//! The supervisor deadline on TIM4 kept counting through such a halt, so the next run of the
-//! core took the missed-deadline fault stop; after the healthy mark that halts the firmware
-//! (seen on the bench, 2026-12-04). Stopping TIM4, and TIM2 with it so that Embassy time does
-//! not jump, makes a debug halt invisible to the supervisor. TIM5 (fan clock) and TIM8 (buzzer)
-//! keep running so that their outputs do not freeze at an arbitrary level.
+//! TIM4 (the deadline), TIM2 (Embassy time) and the watchdog stand still meanwhile. TIM5 (fan
+//! clock) and TIM8 (buzzer) keep running so that their outputs do not freeze at an arbitrary
+//! level.
 //!
-//! `DBGMCU_APB1_FZ` acts only while the core is halted by a debugger; without one attached the
-//! bits change nothing. The register keeps its value across a system reset and clears at power-on.
-//!
-//! Attaching probe-rs through the ST-Link V2 clears the register (bench, 2026-12-11: it read 0
-//! after an attach although the firmware had set it), so the freeze alone does not hold. A
-//! deadline missed while [`debugger_attached`] is taken as a debug halt instead: the freeze is
-//! set again and the deadline restarts (`sup_tick::recover_debug_halt`). Without a probe the
-//! supervisor is unchanged.
+//! `DBGMCU_APB1_FZ` acts only while a debugger halts the core. It keeps its value across a
+//! system reset and clears at power-on, but some probes clear it when they attach. A deadline
+//! missed while [`debugger_attached`] is therefore taken as a debug halt: the freeze is set
+//! again and the deadline restarts (`sup_tick::recover_debug_halt`). Without a probe nothing
+//! of this has an effect.
 
 /// Stop TIM2, TIM4 and the watchdog while the core is halted by a debugger.
 pub fn freeze_supervisor_timers_on_halt() {
