@@ -18,6 +18,8 @@ pub mod timing;
 mod board;
 #[cfg(all(feature = "hal", not(feature = "meb1")))]
 pub use board::loader;
+#[cfg(feature = "meb1")]
+pub use board::receive;
 #[cfg(feature = "hal")]
 pub use board::start;
 #[cfg(feature = "hal")]

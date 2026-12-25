@@ -1250,9 +1250,7 @@ impl Device {
                 self.owe = Owe::Unknown;
                 self.note_exchange();
             }
-            Parsed::DownUpdateFw(worded)
-                if self.profile().updates && (!worded || self.profile().update_words) =>
-            {
+            Parsed::DownUpdateFw(worded) if !worded || self.profile().update_words => {
                 self.update = UpdateFw::Requested;
                 self.owe = Owe::None;
             }

@@ -25,7 +25,7 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 |---|---|---|
 | Failed starts, late stops, notes | Last 16 bytes of RAM | Backup registers |
 | Mark | Supervisor progress and an answer of the host | Main loop progress, except on Elite also an answer of the host |
-| After three failed starts in a row | The loader's update window | [The loader](UPDATE_ENTRY.md#4-4-pro-and-smartmi). Elite: stopped until a power cycle |
+| After three failed starts in a row | The loader's update window | [The loader](UPDATE_ENTRY.md#4-4-pro-and-smartmi). Elite: [stopped](UPDATE_ENTRY.md#elite) until a power cycle |
 | Loss or delay of the control loop | [Hardware gate](SUPERVISOR_DEADLINE.md) after 20 ms, then a reset | Timer interrupt after 150 ms, which resets |
 | Latched motor fault | Kept over a restart. Cleared at the panel or by a power cycle | Cleared by switching off and on, or by a restart |
 

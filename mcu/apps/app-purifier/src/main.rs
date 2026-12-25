@@ -47,14 +47,11 @@ const TARGET: slot_image::product::Target = match MODEL {
 static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
     *env!("PRODUCT").as_bytes().as_array().unwrap();
 
-/// Marks an image that can go back to the original loader, in the ELF and in
-/// the packed file.
-#[cfg(not(feature = "meb1"))]
+/// Marks an image that can be replaced without SWD, in the ELF and in the packed file:
+/// it hands over to the original loader, on Elite after it has taken the file itself.
 #[unsafe(no_mangle)]
-static PURIFIER_HANDS_OVER: [u8; 16] = *concat!(env!("PRODUCT"), " stock-loader")
-    .as_bytes()
-    .as_array()
-    .unwrap();
+static PURIFIER_HANDS_OVER: [u8; HANDS_OVER.len()] = *HANDS_OVER.as_bytes().as_array().unwrap();
+const HANDS_OVER: &str = concat!(env!("PRODUCT"), " stock-loader");
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
@@ -274,6 +271,11 @@ async fn main(_spawner: Spawner) {
         ports.charge(decision.outputs.ionizer, decision.outputs.uv);
         if let Some(tone) = decision.outputs.tone {
             ports.tone(tone.notes(app_purifier::voice(MODEL)));
+        }
+        // The Elite's motor has lost its supply by now.
+        #[cfg(feature = "meb1")]
+        if app.link.update_hold() {
+            purifier_ports::receive::take_file();
         }
         #[cfg(not(feature = "meb1"))]
         if app.link.handover_due(now) {

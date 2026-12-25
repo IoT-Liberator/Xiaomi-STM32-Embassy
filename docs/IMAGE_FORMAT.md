@@ -14,8 +14,8 @@ vector within the file are separate quantities.
 | [za1](PINMAP_ZA1.md) | 0 | `0x08002000` | 236,695 bytes, padded payload and six check bytes |
 
 **The 3H update flag at `0x08008000` overlaps the first vector of Elite,
-4 and 4 Pro.** All but the Elite have an
-[update entry](UPDATE_ENTRY.md). Transfer lengths describe observed
+4 and 4 Pro.** Each model has an
+[update entry](UPDATE_ENTRY.md) of its own. Transfer lengths describe observed
 files. They do not establish usable hardware flash boundaries.
 
 ## Transfers of the other four models

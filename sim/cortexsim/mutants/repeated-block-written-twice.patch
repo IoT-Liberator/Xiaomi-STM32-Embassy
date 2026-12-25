@@ -1,0 +1,15 @@
+Board: meb1
+Suite: elite
+Fails: Asks Again For A Disturbed Block: after all that
+
+--- a/mcu/crates/purifier-core/src/xmodem.rs
++++ b/mcu/crates/purifier-core/src/xmodem.rs
+@@ -108,7 +108,7 @@
+             self.started = true;
+             Got::Block
+         } else if self.started && number == self.next.wrapping_sub(1) {
+-            Got::Again
++            Got::Block
+         } else {
+             Got::Bad
+         }

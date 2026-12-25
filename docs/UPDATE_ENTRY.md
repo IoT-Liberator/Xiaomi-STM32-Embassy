@@ -2,16 +2,15 @@
 
 The MCU polls the host with `get_down`. An exact `down update_fw`
 reply stops normal MIIO traffic and removes fan demand. The application
-ignores an unsolicited command or a command with extra words. 4, 4 Pro and
-Smartmi also take `down update_fw auto` and `down update_fw force`. Elite
-[ignores the command](#elite). See
+ignores an unsolicited command or a command with extra words. All but the 3H
+also take `down update_fw auto` and `down update_fw force`. See
 [the link service](LINK_SERVICE.md) for normal polling.
 
 | Controller | After the request |
 | --- | --- |
 | 3H | The MCU waits for standstill or the one-second limit, writes the boot flag and resets. The stock loader polls the sender. |
 | 4, 4 Pro and Smartmi | The MCU waits for standstill or the one-second limit, writes a mark below or behind the application and resets into the [original loader](#4-4-pro-and-smartmi). |
-| Elite | It runs on. |
+| Elite | The MCU erases the upper half of its flash, takes the file by XMODEM, checks it, writes a mark and [resets](#elite). |
 
 This request updates the MCU. The [percentage screen](UI_GALLERY.md#update-progress)
 shows progress for a separate ESP32 update. A transfer of the MCU firmware
@@ -40,10 +39,11 @@ restore the original MCU firmware.
 
 ## 4, 4 Pro and Smartmi
 
-Every image of these three has the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs)
-and contains the text `stock-loader` behind the name of its board. `cargo xtask pack`
-refuses an ELF without it. **An application without the hand-over could be replaced
-only over SWD.**
+Every image of these three and of the Elite carries the name of its board followed by
+` stock-loader`. `cargo xtask pack` refuses an ELF without it. **An application without
+such a way could be replaced only over SWD.**
+
+These three have the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs).
 
 The controller stops the fan and what charges the air, waits for standstill or one
 second and masks interrupts. It erases one page of 2 KiB, programs `01 ff ff ff` at its
@@ -69,26 +69,39 @@ from the host for 60 s counts as failed.
 
 ## Elite
 
-The original application receives the file itself. In the simulation, with its own file:
+The original application receives the file itself. So does [this firmware](../mcu/boards/purifier-ports/src/board/receive.rs),
+and it leaves the same bytes and the same mark behind:
 
-1. At the command it answers `result "ready"`, erases `0x08040000` to `0x0807FFFF` and,
-   after an `ok` from the host, asks for the file with XMODEM. It took blocks of 128
-   bytes with CRC and refused one of 1024.
-2. It writes the file with its header and checksum, as sent, from `0x08040000` on.
-3. If the checksum is right, it writes `0xAAAAAAAA` to `0x08004000` and resets. If not, it
-   sends `mcu_boot fail` and resets without the mark. Without an `ok` it gives up and
-   resets as well.
+1. The fan, its supply, plasma and UV go off. A mark of an earlier update is erased
+   first. Then `0x08040000` to `0x0807FFFF` is, in about two seconds, in which the MCU
+   does not listen.
+2. It sends `result "ready"` and waits 2 s for an `ok`.
+3. It sends `C` and takes the file with XMODEM, 128 bytes to a block, with CRC. The file
+   goes into the flash as it comes, with header and checksums, from `0x08040000` on.
+4. After 140 ms of silence it asks with `NAK`. After 20 such requests in a row it sends
+   three `CAN` and gives up.
+5. After `EOT` it checks what is in the flash. If all of it is right, it erases
+   `0x08004000` to `0x08007FFF`, writes `0xAAAAAAAA` at the start and resets. If not, it
+   sends `mcu_boot fail` and resets.
 
-The application's own area does not change, so installing the copy is left to the loader.
-What the loader does with it has not been seen.
+Without the mark the old application starts again in its mode: after a power cut, a hang,
+a damaged or incomplete file, a file that is too long, a host that goes silent. None of
+these counts as a [late stop](FAULT_STOP.md#after-a-stop-on-all-five).
 
-A host that goes silent in the middle gets a request about seven times a second, 20 in
-all, then three `CAN`, and the old application starts again. The original application
-also takes a file of this firmware.
+| | Original application | This firmware |
+| --- | --- | --- |
+| Checksum of the code in the header | Checked | Checked |
+| CRC over the whole file | Not checked | Checked |
+| First two words of the code | Not checked | Checked |
+| Block that the sender repeats | Written twice, so the file fails | Written once |
+| Mark of an earlier update | Stays until the next right file. A broken transfer then leaves it in front of half a file | Erased before anything else |
+| Wrong file | `mcu_boot fail` until the host answers | Three times at most, then a reset |
 
-This firmware has no such receiver. It ignores the command and does not stop the unit
-for a file that nothing would take. An application on this board can be replaced only
-over SWD.
+**What the loader does with file and mark has not been seen, neither in the simulation
+nor on a unit, and no file for the Elite is published.** After three failed starts in a
+row the application stays stopped. The loader is not known to have a way back, and the
+receiver needs a running application. An image that fails at every start can be
+replaced only over SWD.
 
 ## The file for each model
 
@@ -107,7 +120,7 @@ polynomial `0xEDB88320`, start value 0 and no final inversion.
 | Load address | `0x08008000` | `0x08008000` | `0x08002000` | `0x08008000` |
 | First word, stack | `0x20000000` to `0x2000C000` | `0x20000000` to `0x2000C000` | `0x20000000` to `0x20010000` | `0x20000000` to `0x20040000` |
 | Second word, reset | Odd, inside the code | Odd, inside the code | Odd, inside the code | Odd, inside the code |
-| Who takes it | The loader, not seen | The loader (Unit) | The loader, not seen | The application (Sim) |
+| Who takes it | The loader, not seen | The loader (Unit) | The loader, not seen | The application, the original's and ours (Sim). Installing is the loader's part, not seen |
 | A transfer that breaks off | Not known. Expect no application | Not known here. Expect no application | Not known. Expect no application | The old application starts again (Sim) |
 
 The limits of the first two words are those of [our packer](../mcu/crates/slot-image/src/product.rs).
@@ -135,5 +148,7 @@ prevent the timeout and reset.
 - [Restart tests](../sim/cortexsim/tests/restart.rs) check on 4, 4 Pro and Smartmi
   the page, its neighbours, the order of fan stop, erase and reset, the way
   back after three failed starts and without a host.
-- [Product tests](../sim/cortexsim/tests/products.rs) check that the Elite
-  runs on and that the word at the 3H flag address never changes.
+- [Elite tests](../sim/cortexsim/tests/elite.rs) send our own file and damaged,
+  short, long and interrupted ones, and cut the power at 36 moments.
+- [Product tests](../sim/cortexsim/tests/products.rs) check that the word at the
+  3H flag address never changes.

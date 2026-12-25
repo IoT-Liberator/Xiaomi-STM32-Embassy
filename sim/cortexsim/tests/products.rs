@@ -318,9 +318,9 @@ fn boots_with_saved_power_and_holds_on_update(id: &str) {
     s.motor(true);
     s.b.host.poll_update = true;
     s.run(1600);
-    // The Elite's way into an update is not here: it ignores the offer and runs on. The
-    // others go to their loader, which is not here.
-    s.motor(id == "meb1");
+    // They go to their loader, which is not here. The Elite takes the file itself, see
+    // `elite.rs`, and first erases its place.
+    s.motor(false);
     assert_eq!(s.flash(0x0800_8000), before);
     assert_eq!(s.b.host.lines_since("model", 0).len(), 1);
     let resets: &[&str] = if id == "meb1" { &[] } else { &["SYSRESETREQ"] };
