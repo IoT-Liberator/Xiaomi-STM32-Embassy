@@ -30,7 +30,7 @@ OFF = 120  # gray of an icon whose function is off
 
 DIGITS = "0123456789"
 # Name, weight, pixel size, strings drawn with it. Only their characters are generated; a test
-# (ui/tests/ui.rs) checks that every string on screen is covered.
+# (ui/tests/text.rs) checks that every string on screen is covered.
 TITLES = ["Power on", "Power off", "Sound on", "Sound off", "Matter code", "Pairing", "Network reset",
           "Unlock + pairing", "Unlock + reset", "Factory reset", "Reset filter", "Restart fan",
           "Child lock", "Unlock", "Resetting"]
