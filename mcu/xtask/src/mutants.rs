@@ -176,7 +176,7 @@ fn build(copy: &Path, board: Board, opts: CargoOpts) -> Result<PathBuf> {
     };
     Ok(copy
         .join("mcu/target")
-        .join(board.id())
+        .join(board.program())
         .join(cargo::TARGET)
         .join("release")
         .join(app))
