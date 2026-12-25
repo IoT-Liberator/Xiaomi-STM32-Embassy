@@ -25,7 +25,7 @@ const DEFAULT: Stored = Stored {
 
 fn unknown(model: Model) -> [u8; 0x300] {
     let mut image = [0xa5; 0x300];
-    if matches!(model, Mb5 | Vb4) {
+    if matches!(model, Mb5 | Mb5a | Vb4) {
         image[0x20..0x30].copy_from_slice(&FOUR_MARKER);
     }
     image
@@ -46,9 +46,9 @@ fn requested(model: Model) -> Stored {
         plasma: model == Meb1,
         plasma_in_sleep: model == Meb1,
         uv: model == Meb1,
-        ionizer: matches!(model, Mb5 | Vb4),
+        ionizer: matches!(model, Mb5 | Mb5a | Vb4),
         favorite_rpm: match model {
-            Mb5 => Some(1450),
+            Mb5 | Mb5a => Some(1450),
             Vb4 => Some(1280),
             _ => None,
         },
