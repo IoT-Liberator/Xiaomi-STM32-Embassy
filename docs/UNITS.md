@@ -13,8 +13,10 @@ take a file has not been seen.
 ## Files for a release
 
 A release carries a file only if that very file ran on a real unit of its model.
-`cargo xtask release` reads this table and refuses every other file. All models
-are built and simulated in [CI](CI.md) all the same.
+The table lists the files as the packer writes them. An updater takes only their signed
+copies, so `cargo xtask release` takes those. It checks the signature with the public key
+of the releases, looks the content up in this table, and compares version and commit. It
+refuses every other file. All models are built and simulated in [CI](CI.md) all the same.
 
 | Model | Selector | Version | Commit | Bytes | SHA-256 |
 |---|---|---|---|---:|---|

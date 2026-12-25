@@ -5,6 +5,7 @@ mod faults;
 mod mutants;
 mod pack;
 mod product;
+mod release;
 mod sim;
 mod size;
 mod startup;
@@ -49,10 +50,15 @@ enum Task {
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
-    /// Copy a file for a release, if docs/UNITS.md says that it ran on a unit.
+    /// Collect a release: signed copies of files that ran on a unit (docs/UNITS.md),
+    /// the public key and the checksums. The files say for which board they are.
     Release {
-        file: std::path::PathBuf,
-        /// Directory for the copy.
+        #[arg(required = true)]
+        files: Vec<std::path::PathBuf>,
+        /// Public key of the releases, PEM.
+        #[arg(long)]
+        public_key: std::path::PathBuf,
+        /// Empty directory for the result.
         #[arg(long)]
         out: std::path::PathBuf,
     },
@@ -110,7 +116,11 @@ fn main() -> Result<()> {
         Task::Pack { out } => {
             pack::build(board, out, opts)?;
         }
-        Task::Release { file, out } => pack::release(board, &file, &out)?,
+        Task::Release {
+            files,
+            public_key,
+            out,
+        } => release::release(&files, &public_key, &out)?,
         Task::Verify { image } => match board.product() {
             Some(t) => product::verify(t, &image)?,
             None => {
