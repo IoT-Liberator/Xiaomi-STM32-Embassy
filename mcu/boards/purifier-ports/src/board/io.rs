@@ -169,7 +169,7 @@ impl Oled {
         let _selected = Selected(&mut self.cs);
         #[cfg(feature = "za1")]
         {
-            // A whole picture takes 90 ms, most of the motor's deadline.
+            // A whole picture takes 52 ms, a third of the motor's deadline.
             for part in bytes.chunks(PART) {
                 self.spi.write(part).await?;
                 super::deadline::alive();

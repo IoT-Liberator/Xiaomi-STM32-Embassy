@@ -10,8 +10,8 @@ use embassy_stm32::pac::FLASH;
 use purifier_core::boot::{encode, why};
 
 /// The last page below the application's vector table, on Smartmi the last one of the
-/// flash. On the 3H the mark is at the application's first address; here that would
-/// erase the vectors.
+/// flash. The address of the 3H's mark, 0x0800_8000, is where this application has its
+/// vectors.
 const PAGE: u32 = if cfg!(feature = "za1") {
     0x0807_f800
 } else {

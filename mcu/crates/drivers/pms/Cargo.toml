@@ -6,8 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-
 [dev-dependencies]
 proptest.workspace = true
 

@@ -1,7 +1,6 @@
-//! The three air-quality LEDs: PWM on PA6 (TIM13 CH1), PA7 (TIM14 CH1) and PB0 (TIM3 CH3), see
-//! those PINMAP rows. v17 drives LED 0 on TIM13, LED 1 on TIM14 and LED 2 on TIM3 CH3 with
-//! a 7 MHz counter, 10 kHz and the duty in percent (`0x0800C670`, `0x08014044`).
-//! LED 0 (PA6) is green, LED 1 (PA7) orange and LED 2 (PB0) red (bench, 2026-12-04).
+//! The three air-quality LEDs: LED 0 green on PA6 (TIM13 CH1), LED 1 orange on PA7 (TIM14 CH1)
+//! and LED 2 red on PB0 (TIM3 CH3). As in the original firmware (`0x0800C670`, `0x08014044`)
+//! the counters run at 7 MHz, the PWM at 10 kHz and the duty is in percent.
 use embassy_stm32::{Peri, peripherals};
 
 const TIM3: usize = 0x4000_0400;
@@ -10,7 +9,7 @@ const TIM14: usize = 0x4000_2000;
 const GPIOA: usize = 0x4002_0000;
 const GPIOB: usize = 0x4002_0400;
 const RCC: usize = 0x4002_3800;
-/// Counter clock and PWM frequency of v17.
+/// Counter clock and PWM frequency of the original firmware.
 const COUNTER_HZ: u32 = 7_000_000;
 const PWM_HZ: u32 = 10_000;
 const PSC: u32 = crate::clocks::APB1_TIMER_HZ / COUNTER_HZ - 1;

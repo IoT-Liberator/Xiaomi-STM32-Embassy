@@ -34,13 +34,6 @@ pub enum Brightness {
 }
 
 impl Brightness {
-    /// Legacy 3H contrast values for callers of the original SSD1327 API.
-    /// New drivers supply their own contrast values to [`Self::levels`].
-    #[must_use]
-    pub const fn contrast(self) -> Option<u8> {
-        self.levels(0x10, 0x80)
-    }
-
     /// Map the logical level to a driver's dim and bright contrast.
     #[must_use]
     pub const fn levels(self, dim: u8, bright: u8) -> Option<u8> {
@@ -134,49 +127,6 @@ impl Framebuffer {
         } else {
             (*byte & 0xF0) | g
         };
-        true
-    }
-
-    /// Fill a rectangle, clipped to the frame.
-    pub fn fill_rect(&mut self, x: u16, y: u16, w: u16, h: u16, gray: u8) {
-        let x_end = x.saturating_add(w).min(WIDTH);
-        let y_end = y.saturating_add(h).min(HEIGHT);
-        for py in y..y_end {
-            for px in x..x_end {
-                self.set(px, py, gray);
-            }
-        }
-    }
-
-    /// Copy a 4-bit pixmap (rows of `ceil(w / 2)` bytes, left pixel in the high nibble) to
-    /// `(x, y)`, clipped to the frame. Returns `false` and draws nothing if `pixels` is shorter
-    /// than `w × h` needs.
-    pub fn blit(&mut self, x: u16, y: u16, w: u16, h: u16, pixels: &[u8]) -> bool {
-        let stride = usize::from(w.div_ceil(2));
-        if stride
-            .checked_mul(usize::from(h))
-            .is_none_or(|need| pixels.len() < need)
-        {
-            return false;
-        }
-        for row in 0..h {
-            for col in 0..w {
-                let index = usize::from(row)
-                    .checked_mul(stride)
-                    .and_then(|start| start.checked_add(usize::from(col / 2)));
-                let Some(byte) = index.and_then(|i| pixels.get(i)) else {
-                    continue;
-                };
-                let gray = if col.is_multiple_of(2) {
-                    byte >> 4
-                } else {
-                    byte & 0x0F
-                };
-                if let (Some(px), Some(py)) = (x.checked_add(col), y.checked_add(row)) {
-                    self.set(px, py, gray);
-                }
-            }
-        }
         true
     }
 }

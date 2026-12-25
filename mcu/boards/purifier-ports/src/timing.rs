@@ -16,8 +16,9 @@ pub struct Timing {
 }
 
 impl Timing {
-    const fn new(sys: u32, apb1_div: u32, spi_div: u32) -> Self {
-        let apb1 = sys / apb1_div;
+    /// APB1 runs at half the system clock, its timers at twice that.
+    const fn new(sys: u32, spi_div: u32) -> Self {
+        let apb1 = sys / 2;
         Self {
             sys,
             apb1,
@@ -51,13 +52,13 @@ impl Timing {
 }
 
 /// Elite HSI16 / 16 * 144 / 2.
-pub const MEB1: Timing = Timing::new(motor::MEB1.timer_hz, 2, 16);
+pub const MEB1: Timing = Timing::new(motor::MEB1.timer_hz, 16);
 /// 4 HSE16 / 2 * 9.
-pub const MB5: Timing = Timing::new(motor::MB5.timer_hz, 2, 32);
+pub const MB5: Timing = Timing::new(motor::MB5.timer_hz, 32);
 /// 4 Pro IRC8 / 2 * 18.
-pub const VB4: Timing = Timing::new(motor::VB4.timer_hz, 2, 32);
+pub const VB4: Timing = Timing::new(motor::VB4.timer_hz, 32);
 /// Smartmi IRC8 / 2 * 30.
-pub const ZA1: Timing = Timing::new(motor::ZA1.timer_hz, 2, 64);
+pub const ZA1: Timing = Timing::new(motor::ZA1.timer_hz, 64);
 
 /// GD32 RCU_CFG0 PLLMF[4:0] is split across bit 27 and bits 21:18.
 /// Both internal-source variants use the high range (multiply by code + 1).
@@ -105,17 +106,5 @@ mod tests {
         assert_eq!(ZA1.brr(false, 115_200), 521);
         assert_eq!(ZA1.brr(false, 9600), 6250);
         assert_eq!(ZA1.brr(true, 9600), 12500);
-    }
-
-    #[test]
-    fn smartmi_div4_is_a_different_motor_clock() {
-        let alt = Timing::new(120_000_000, 4, 32);
-        assert_eq!(alt.standard_i2c(), (30, 150, 31));
-        assert_eq!(alt.tim5_psc(), 59);
-        assert_eq!(alt.brr(false, 115_200), 260);
-        assert_eq!(alt.brr(false, 9600), 3125);
-        assert_eq!(alt.apb1 / alt.spi_div, ZA1.apb1 / ZA1.spi_div);
-        assert_eq!(alt.timer / 125_000, 480);
-        assert_eq!(ZA1.timer / 125_000, 960);
     }
 }

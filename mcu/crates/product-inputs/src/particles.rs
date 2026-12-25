@@ -1,4 +1,4 @@
-//! Interpret complete PM frames without changing how app-3h calibrates H42.
+//! Particle readings of Elite, 4, 4 Pro and Smartmi from the frames of their sensors.
 use super::Model;
 use drv_pms::{
     Kind, Parser,
@@ -60,8 +60,6 @@ pub struct Particles {
     parser: Parser,
     nonzero: u32,
     last: Option<Kind>,
-    held: u8,
-    remaining: u8,
     plugged: Plugged,
     asking: Asking,
     answers: AnswerParser,
@@ -76,8 +74,6 @@ impl Particles {
             parser: Parser::new(),
             nonzero: 0,
             last: None,
-            held: 1,
-            remaining: 0,
             plugged: Plugged::new(),
             asking: Asking::No,
             answers: AnswerParser::new(),
@@ -132,14 +128,6 @@ impl Particles {
         line
     }
 
-    /// The original Elite firmware sometimes substitutes a small held
-    /// reading when the raw field is exactly one. A caller may supply that
-    /// state for replay. Without a hold we report the measured one directly.
-    pub fn hold_minimum(&mut self, level: u8, count: u8) {
-        self.held = level.max(1);
-        self.remaining = count;
-    }
-
     /// Discard partial UART data after a receive error.
     pub fn reset(&mut self) {
         self.parser.reset();
@@ -179,12 +167,7 @@ impl Particles {
         let mut coarse = None;
         let pm25 = match (self.model, kind) {
             (Model::Meb1, Kind::H44) => {
-                let pm = if raw == 1 && self.remaining != 0 {
-                    self.remaining -= 1;
-                    u16::from(self.held)
-                } else {
-                    raw.clamp(1, 600)
-                };
+                let pm = raw.clamp(1, 600);
                 let index = if frame.error() & 15 == 1 {
                     let delta = frame.words()[2].saturating_sub(pm);
                     (u32::from(delta) * 13 / 20) as u16

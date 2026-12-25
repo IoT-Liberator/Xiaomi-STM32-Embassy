@@ -1,4 +1,4 @@
-//! PM UART ingestion, independent of pin assignments, calibration and TX support.
+//! Reception of particle sensor frames, independent of pins and calibration.
 use drv_pms::{FRAME_LEN, Kind, Parser, Reading};
 use embedded_io_async::Read;
 
@@ -18,26 +18,6 @@ impl CoarseIndex {
     }
 }
 
-/// Interpretation of the secondary channel, selected by product policy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Secondary {
-    /// PM10 concentration in µg/m³.
-    Pm10(u16),
-    /// Unitless coarse-particle indicator.
-    Index(CoarseIndex),
-}
-
-impl Secondary {
-    /// Only physical concentrations may populate link PM10 telemetry.
-    #[must_use]
-    pub const fn pm10(self) -> Option<u16> {
-        match self {
-            Self::Pm10(v) => Some(v),
-            Self::Index(_) => None,
-        }
-    }
-}
-
 /// A valid sample, already stamped at reception.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
@@ -47,21 +27,10 @@ pub struct Sample {
     pub raw: Reading,
     /// First accepted frame of this session.
     pub first: bool,
-    /// Another kind of sensor was plugged in: what is known of the old one no longer applies.
+    /// Another kind of sensor was plugged in: what is known of the one before does not apply.
     pub changed: bool,
-    /// Request the product's identification sequence before resuming the stream.
+    /// An H43 sensor is new: ask for its identity before receiving again.
     pub identify: bool,
-}
-
-/// Selection of sensor kinds and whether the board supports a Cubic TX/SET sequence.
-#[derive(Clone, Copy, Debug)]
-pub enum Protocol {
-    /// Only accept 44 4D.
-    H44,
-    /// Detect 42/43/44, without interrupting the byte stream.
-    Auto,
-    /// Detect 42/43/44 and ask for identity when a session starts or changes to H43.
-    AutoWithCubic,
 }
 
 /// Frames in a row of another kind that count as another sensor.
@@ -115,19 +84,18 @@ impl Plugged {
     }
 }
 
-/// Streaming receiver. Only the optional identification routine needs a transmitter.
+/// Streaming receiver for all kinds of sensor.
+#[derive(Default)]
 pub struct Receiver {
     parser: Parser,
-    protocol: Protocol,
     plugged: Plugged,
 }
 impl Receiver {
     /// Start a new sensor session.
     #[must_use]
-    pub const fn new(protocol: Protocol) -> Self {
+    pub const fn new() -> Self {
         Self {
             parser: Parser::new(),
-            protocol,
             plugged: Plugged::new(),
         }
     }
@@ -150,13 +118,8 @@ impl Receiver {
         let mut result = None;
         for &byte in &buf[..n] {
             if let Some(raw) = self.parser.push(byte) {
-                if matches!(self.protocol, Protocol::H44) && raw.kind() != Kind::H44 {
-                    continue;
-                }
                 let (first, changed) = self.plugged.track(raw.kind());
-                let identify = (first || changed)
-                    && matches!(self.protocol, Protocol::AutoWithCubic)
-                    && raw.kind() == Kind::H43;
+                let identify = (first || changed) && raw.kind() == Kind::H43;
                 result = Some(Sample {
                     at_ms: now(),
                     raw,

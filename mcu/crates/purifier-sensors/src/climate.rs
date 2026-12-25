@@ -1,17 +1,16 @@
-//! Climate conversions on shared buses.
-use crate::bus::Shared;
+//! The SHT3x on a shared bus.
 use drv_sht3x::{Error, Reading, Sht3x};
-use drv_sht4x::Conversion;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
-use embedded_hal_async::{delay::DelayNs, i2c::I2c};
+use embedded_hal_async::i2c::I2c;
 
 /// A successful reading is stamped when received, before any consumer wakes.
 pub type Sample = (u64, Reading);
 
-/// Count only the first bus failure until a valid reading arrives.
+/// The sensor and whether its bus fails.
 #[derive(Default)]
 pub struct Climate {
     periodic: Sht3x,
+    /// Set by the first bus failure, until a valid reading arrives.
     failing: bool,
 }
 
@@ -46,7 +45,7 @@ impl Climate {
         }
     }
 
-    /// SHT3x: keep the fetch and read together, even across a yield in the I²C adapter.
+    /// Keep the fetch and read together, even across a yield in the I²C adapter.
     pub async fn periodic<B: I2c>(
         &mut self,
         bus: &Mutex<NoopRawMutex, B>,
@@ -56,18 +55,6 @@ impl Climate {
             let mut bus = bus.lock().await;
             self.periodic.step(&mut *bus).await
         };
-        self.observe(result, now)
-    }
-
-    /// SHT4x: other devices can use the bus during the conversion.
-    pub async fn single<B: I2c, D: DelayNs>(
-        &mut self,
-        bus: &Mutex<NoopRawMutex, B>,
-        conversion: Conversion,
-        delay: &mut D,
-        now: impl FnOnce() -> u64,
-    ) -> Step<B::Error> {
-        let result = conversion.measure(&mut Shared(bus), delay).await.map(Some);
         self.observe(result, now)
     }
 }

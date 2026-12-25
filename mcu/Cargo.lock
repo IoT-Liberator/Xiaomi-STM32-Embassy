@@ -510,7 +510,6 @@ name = "drv-sht4x"
 version = "0.9.4"
 dependencies = [
  "drv-sensirion",
- "embedded-hal-async",
 ]
 
 [[package]]
@@ -533,10 +532,6 @@ dependencies = [
 [[package]]
 name = "eeprom-3h"
 version = "0.9.4"
-dependencies = [
- "defmt 1.2.0",
- "proptest",
-]
 
 [[package]]
 name = "embassy-embedded-hal"
@@ -1111,13 +1106,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pin-probe"
-version = "0.9.4"
-dependencies = [
- "embassy-stm32",
-]
-
-[[package]]
 name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1220,7 +1208,6 @@ dependencies = [
  "drv-ee24",
  "drv-pms",
  "drv-sht3x",
- "drv-sht4x",
  "embassy-futures",
  "embassy-sync",
  "embedded-hal 1.0.0",

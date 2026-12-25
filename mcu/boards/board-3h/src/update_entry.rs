@@ -1,5 +1,5 @@
 //! Stock update entry. Clears the boot-attempt record once the sector 2 flag is verified.
-//! S9 permits FLASH register writes only in `enter`, for the sector 2 flag.
+//! Only `enter` writes flash registers, and only for the sector 2 flag.
 use crate::flash_map;
 /// Sector containing the mode flag.
 pub const FLAG_SECTOR: u8 = 2;

@@ -8,14 +8,10 @@ pub(super) fn load_stock() -> Option<link_service::Stock> {
     }
     let mut cola = [0u8; 32];
     if let Some(image) = crate::nv::image() {
-        for (half, field) in [eeprom_3h::fields::COLA0, eeprom_3h::fields::COLA1]
-            .into_iter()
-            .enumerate()
-        {
-            if let (Some(src), Some(dst)) = (
-                image.get(field.range()),
-                cola.get_mut(half * 16..half * 16 + 16),
-            ) && src.len() == dst.len()
+        for (half, range) in eeprom_3h::COLA.into_iter().enumerate() {
+            if let (Some(src), Some(dst)) =
+                (image.get(range), cola.get_mut(half * 16..half * 16 + 16))
+                && src.len() == dst.len()
             {
                 dst.copy_from_slice(src);
             }

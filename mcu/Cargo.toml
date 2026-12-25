@@ -4,7 +4,6 @@ members = [
     "apps/app-purifier",
     "apps/app-3h",
     "boards/board-3h",
-    "boards/pin-probe",
     "boards/purifier-ports",
     "crates/display-core",
     "crates/drivers/clrc663",

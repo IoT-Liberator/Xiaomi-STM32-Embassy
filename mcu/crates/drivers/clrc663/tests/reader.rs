@@ -63,7 +63,7 @@ impl Fake {
         pages[1] = [uid[3], uid[4], uid[5], uid[6]];
         pages[8] = 1234u32.to_le_bytes();
         let mut regs = [0u8; 256];
-        regs[usize::from(reg::VERSION)] = VERSION_SEEN;
+        regs[usize::from(reg::VERSION)] = 0x18;
         Self {
             regs,
             pointer: 0,
@@ -216,7 +216,7 @@ impl embedded_hal_async::delay::DelayNs for NoDelay {
 fn start_selects_reads_and_authenticates() {
     let mut bus = Fake::new();
     let mut r = Clrc663::new(NoDelay);
-    assert_eq!(block_on(r.start(&mut bus)), Ok(VERSION_SEEN));
+    assert_eq!(block_on(r.start(&mut bus)), Ok(0x18));
     assert_ne!(bus.regs[usize::from(reg::DRV_MOD)] & 0x08, 0, "field on");
     let tag = block_on(select(&mut r, &mut bus)).unwrap();
     assert_eq!(tag.atqa, [0x44, 0x00]);

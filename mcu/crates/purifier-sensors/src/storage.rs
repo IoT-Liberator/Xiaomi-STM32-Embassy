@@ -24,7 +24,7 @@ pub trait Codec {
     fn recognises(&self, image: &[u8]) -> bool;
     /// Define field boundaries and write permissions.
     fn field(&self, index: usize) -> Option<Field>;
-    /// Decode a scalar from exactly its mapped bytes. Longer records are explicit byte writes.
+    /// Decode a scalar from exactly its mapped bytes. Longer fields have no scalar.
     fn decode(&self, _index: usize, data: &[u8]) -> Option<u32> {
         let mut bytes = [0u8; 4];
         bytes.get_mut(..data.len())?.copy_from_slice(data);
@@ -104,9 +104,9 @@ impl<C: Codec, const N: usize> Storage<C, N> {
             && target.swap(value, Ordering::Relaxed) != value
     }
 
-    /// Saturating increment of an unsigned counter, within the mapped width. A word
-    /// that was never written holds only ones, which is -1: it counts on from there,
-    /// where saturating would keep it there for good.
+    /// Increment an unsigned counter, up to the most its width holds. A word that was
+    /// never written holds only ones, which counts as -1 and goes on from there:
+    /// saturating would keep it there for good.
     pub fn add(&self, index: usize, amount: u32) -> bool {
         let Some((target, width)) = self.writable_scalar(index) else {
             return false;
@@ -159,29 +159,6 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         }
         self.recognised.store(true, Ordering::Release);
         Ok(true)
-    }
-
-    /// Save a non-scalar record using exactly the requested field width, in one page.
-    /// The caller owns the long record. No extra copy is reserved per field.
-    pub async fn save_record<B: I2c, D: DelayNs>(
-        &self,
-        bus: &mut B,
-        delay: &mut D,
-        index: usize,
-        data: &[u8],
-    ) -> bool {
-        if index >= N || !self.recognised.load(Ordering::Acquire) {
-            return false;
-        }
-        let Some(field) = self.codec.field(index) else {
-            return false;
-        };
-        field.width > 4
-            && field.writable
-            && data.len() == usize::from(field.width)
-            && self
-                .write_verified(bus, delay, usize::from(field.address), data)
-                .await
     }
 
     /// One pass over dirty scalars. A request received during read-back stays pending.

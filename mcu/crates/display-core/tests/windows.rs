@@ -25,7 +25,11 @@ impl Interface for Rows {
 #[test]
 fn full_width_band_uses_a_single_transfer() {
     let mut fb = Framebuffer::new();
-    fb.fill_rect(0, 8, 128, 8, 10);
+    for y in 8..16 {
+        for x in 0..128 {
+            fb.set(x, y, 10);
+        }
+    }
     let mut rows = Rows::default();
     let area = Window::from_pixels(0, 8, 128, 8).unwrap();
     block_on(area.write(&mut rows, &fb)).unwrap();

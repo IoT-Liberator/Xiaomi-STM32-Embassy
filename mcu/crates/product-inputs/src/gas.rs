@@ -44,25 +44,8 @@ pub const fn supports_compensation(features: u16) -> bool {
 pub struct GasSample {
     /// Unitless index after adaptive filtering.
     pub tvoc: u16,
-    /// Smartmi reporting level from 0 to 3.
-    pub band: u8,
     /// Absolute-humidity command when a climate sample is available on the sixth period.
     pub compensate: Option<[u8; 5]>,
-    /// Second word of the raw sensor response.
-    pub ethanol: u16,
-    /// First word of the raw sensor response.
-    pub hydrogen: u16,
-}
-
-/// The three observed transitions of the Smartmi display level.
-#[must_use]
-pub const fn band(tvoc: u16) -> u8 {
-    match tvoc {
-        0..=60 => 0,
-        61..=300 => 1,
-        301..=400 => 2,
-        _ => 3,
-    }
 }
 
 /// Saturated water-vapour density in mg/m³ at ten-degree intervals
@@ -203,7 +186,8 @@ impl Gas {
         climate: Option<Reading>,
     ) -> Result<GasSample, FrameError> {
         let &[a, b, c, d, e, f] = frame;
-        let hydrogen = word([a, b, c])?;
+        // The hydrogen signal is only checked.
+        word([a, b, c])?;
         let ethanol = word([d, e, f])?;
         if ethanol != 0 && ethanol < 65000 {
             // The first nonzero sample is repeated 60 times. The initial
@@ -221,13 +205,9 @@ impl Gas {
         } else {
             None
         };
-        let tvoc = self.value as u16;
         Ok(GasSample {
-            tvoc,
-            band: band(tvoc),
+            tvoc: self.value as u16,
             compensate,
-            ethanol,
-            hydrogen,
         })
     }
 

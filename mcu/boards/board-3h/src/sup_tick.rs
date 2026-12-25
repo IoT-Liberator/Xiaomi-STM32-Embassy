@@ -24,13 +24,9 @@ impl DeadlineHw for Tim4Hw {
             .write_value(keep_all_but_compare);
     }
     fn restart_count(&mut self) {
-        let tim = embassy_stm32::pac::TIM4;
-        tim.cnt()
+        embassy_stm32::pac::TIM4
+            .cnt()
             .write_value(embassy_stm32::pac::timer::regs::CntCore(0));
-        // Kept from the Renode simulation, which re-armed the compare only when CCR1 was written after CNT;
-        // harmless on hardware.
-        let ccr = tim.ccr(0).read();
-        tim.ccr(0).write_value(ccr);
     }
     fn enable(&mut self) {
         embassy_stm32::pac::TIM4.cr1().modify(|w| w.set_cen(true));

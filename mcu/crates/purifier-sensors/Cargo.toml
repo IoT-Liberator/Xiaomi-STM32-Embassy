@@ -14,7 +14,6 @@ embassy-futures.workspace = true
 embassy-sync.workspace = true
 drv-pms.workspace = true
 drv-sht3x.workspace = true
-drv-sht4x.workspace = true
 drv-clrc663.workspace = true
 drv-ee24.workspace = true
 purifier-core.workspace = true

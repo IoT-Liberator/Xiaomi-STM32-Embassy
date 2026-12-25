@@ -1,10 +1,8 @@
-//! Filter RFID reader on I2C1 at 0x28: a CLRC663-family front end (Version register 0x7F reads
-//! 0x18 on the bench unit). v17 register accessors `0x0801B1EC…0x0801B452`; its FIFO accessor
-//! uses register 0x05 and its log names IRQ1, both of this family's register map.
+//! Reader of the filter's RFID tag: a CLRC663-family front end at I2C address 0x28.
 //!
 //! Only what the filter tag needs: ISO/IEC 14443 A at 106 kbit/s, REQA, the anticollision and
-//! select cascade, and the NTAG commands READ and PWD_AUTH. CRCs are computed here, not by the
-//! chip. The reader answers only while its reset line (PB8) is low; the caller drives it.
+//! select cascade, and the NTAG commands READ, WRITE and PWD_AUTH. CRCs are computed here, not
+//! by the chip. The reader answers only while its reset line is low; the caller drives it.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -21,8 +19,6 @@ pub mod xiaomi;
 
 /// Seven-bit I2C address.
 pub const ADDRESS: u8 = 0x28;
-/// Version register value of the bench unit's reader.
-pub const VERSION_SEEN: u8 = 0x18;
 
 /// Registers used here.
 pub mod reg {
@@ -88,9 +84,6 @@ pub enum Error<E> {
     Frame,
 }
 
-/// Received answer length when the reader returns more than fits.
-pub type Len = usize;
-
 /// ISO/IEC 14443-3 CRC_A, low byte first.
 #[must_use]
 pub fn crc_a(data: &[u8]) -> [u8; 2] {
@@ -115,8 +108,8 @@ impl<D: DelayNs> Clrc663<D> {
         Self { delay }
     }
 
-    /// Read a register. v17 sends the register number and reads in two transfers, with a stop
-    /// between; this does the same.
+    /// Read a register: its number and the read are two transfers with a stop between, as in
+    /// the original 3H firmware.
     ///
     /// # Errors
     /// [`Error::Bus`].
@@ -212,7 +205,7 @@ impl<D: DelayNs> Clrc663<D> {
         tx: &[u8],
         last_bits: u8,
         rx: &mut [u8],
-    ) -> Result<Len, Error<B::Error>> {
+    ) -> Result<usize, Error<B::Error>> {
         self.write(bus, reg::COMMAND, cmd::IDLE).await?;
         self.flush(bus).await?;
         self.write(bus, reg::IRQ0, 0x7F).await?;
@@ -262,7 +255,7 @@ pub trait Reader<B: I2c> {
         tx: &[u8],
         last_bits: u8,
         rx: &mut [u8],
-    ) -> Result<Len, Error<B::Error>>;
+    ) -> Result<usize, Error<B::Error>>;
     /// Retrieve the four-bit reply to a write, including controller-specific short-frame handling.
     async fn write_reply(&mut self, bus: &mut B, tx: &[u8]) -> Result<u8, Error<B::Error>>;
 }
@@ -282,7 +275,7 @@ impl<B: I2c, D: DelayNs> Reader<B> for Clrc663<D> {
         tx: &[u8],
         last_bits: u8,
         rx: &mut [u8],
-    ) -> Result<Len, Error<B::Error>> {
+    ) -> Result<usize, Error<B::Error>> {
         self.transceive(bus, tx, last_bits, rx).await
     }
 
