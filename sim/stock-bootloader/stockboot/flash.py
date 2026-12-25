@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 BASE = 0x08000000
 SIZE = 0x80000
+BOOT_END = 0x08008000          # first address outside the bootloader code sectors 0-1
 REGS = 0x40023c00
 SECTOR_SIZES = (0x4000,) * 4 + (0x10000,) + (0x20000,) * 3
 KEY1, KEY2 = 0x45670123, 0xcdef89ab
