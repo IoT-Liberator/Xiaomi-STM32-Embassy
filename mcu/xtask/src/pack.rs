@@ -124,8 +124,28 @@ pub fn build(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Pat
         Some(t) => crate::product::pack(t, &elf, &out)?,
         None => slot(&elf, &out)?,
     }
+    refuse_source_paths(&fs::read(&out)?)?;
     println!("{} SHA-256 {}", out.display(), sha256(&out)?);
     Ok((elf, out))
+}
+
+/// Refuse a file that names a place on the machine that built it: it would tell about that
+/// machine, and no other one could build the same file.
+pub fn refuse_source_paths(file: &[u8]) -> Result<()> {
+    const PLACES: [&str; 6] = [
+        "/Users/",
+        "/home/",
+        ":\\Users\\",
+        "/.cargo/registry/",
+        "/rustlib/src/",
+        "/rustc/",
+    ];
+    for place in PLACES {
+        if file.windows(place.len()).any(|w| w == place.as_bytes()) {
+            bail!("the file holds a path of the machine that built it: {place}");
+        }
+    }
+    Ok(())
 }
 
 /// Digest of a file, from the tool of the system.
@@ -173,6 +193,21 @@ mod tests {
     }
     fn pack(segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
         slot_from_segments(segments, &SLOT_LAYOUT, APP_BASE)
+    }
+    #[test]
+    fn a_file_with_a_path_of_the_build_machine_is_refused() {
+        assert!(refuse_source_paths(b"vb4 stock-loader").is_ok());
+        for path in [
+            "/Users/somebody/firmware/src/main.rs",
+            "/home/runner/work/main.rs",
+            "C:\\Users\\somebody\\main.rs",
+            "/opt/.cargo/registry/src/crate/lib.rs",
+            "/usr/lib/rustlib/src/rust/library/core/src/option.rs",
+            "/rustc/58cf8f9c/library/core/src/str/pattern.rs",
+        ] {
+            let error = refuse_source_paths(&[b"\0text", path.as_bytes()].concat());
+            assert!(error.is_err(), "{path}");
+        }
     }
     #[test]
     fn happy_path() {

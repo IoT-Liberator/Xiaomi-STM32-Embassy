@@ -34,7 +34,8 @@ refuses every other file. All models are built and simulated in [CI](CI.md) all 
   particle sensor, temperature and humidity answer without a fault, and the stored settings
   and the filter's life are kept. The manual level starts at 1 again, as on the original in
   the simulator. One of the two was read every ten minutes for an hour, without a fault or
-  a restart.
+  a restart. **`cargo xtask release` refuses this file**: it holds paths of the machine that
+  built it.
 - **4 Pro, 0.9.3**: taken by the original loader over `miIO.ota`. It ran with the original
   ESP32 firmware and with the companion's 0.9.3. This file was built from the
   sources of the commit before it was made, so its `91:5` names no commit.
