@@ -1,6 +1,6 @@
 Board: mb3
 Suite: one
-Fails: The 3h Keeps Its Notes Whatever Clock The Loader Has Chosen: no way
+Fails: The 3h Keeps Its Notes Whatever Clock The Loader Has Chosen: chosen
 
 --- a/mcu/boards/purifier-ports/src/board/start.rs
 +++ b/mcu/boards/purifier-ports/src/board/start.rs
