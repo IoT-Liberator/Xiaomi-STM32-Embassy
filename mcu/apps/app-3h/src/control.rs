@@ -303,7 +303,7 @@ async fn run(mut uart: impl Read + Write) {
             let _ = uart.flush().await;
             Timer::after(Duration::from_millis(5)).await;
             // The awaits above took time: decide on a fresh reading. A fan that started
-            // turning again cancels the hand-over (the host learns it from the Status).
+            // turning again delays the hand-over to its longest wait.
             let now_ms = embassy_time::Instant::now().as_millis();
             link.observe_standstill(now_ms, STANDSTILL.load(Ordering::Relaxed));
             if link.handover_due(now_ms) {

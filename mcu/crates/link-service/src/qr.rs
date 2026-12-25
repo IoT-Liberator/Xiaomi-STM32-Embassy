@@ -1,4 +1,4 @@
-//! The pairing code, MIIO 91:20 (MIIO_EXTENSIONS.md §4, S10). The link checks a request, keeps a
+//! The pairing code, MIIO 91:20 (MIIO_EXTENSIONS.md §4). It is never logged. The link checks a request, keeps a
 //! copy for the display and tells the application to hide it again on an empty value and when
 //! the extension is disarmed. A value with the timeout alone is a window opened without a code
 //! (by a controller): the display keeps its normal screen with a Matter mark and the time left.
@@ -25,7 +25,7 @@ pub struct QrShow {
 }
 
 impl core::fmt::Debug for QrShow {
-    // Never print the payload or the code (S10).
+    // The payload and the code must never reach a log: they let anybody pair.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("QrShow")
             .field("timeout_s", &self.timeout_s)

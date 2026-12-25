@@ -38,11 +38,11 @@ pub struct Identity {
 
 /// The one owner of the MCU UART.
 pub struct Front {
-    /// Model-specific telemetry and requested settings for the other four boards.
+    /// Model-specific telemetry and requested settings of the Elite, 4, 4 Pro and Smartmi.
     pub product: miio_device::profile::ProductData,
     miio: Device,
     identity: Identity,
-    /// The wire changed: a pairing code shown belongs to a host that is gone.
+    /// The latest 91:20 request, until the display takes it ([`Self::take_qr`]).
     qr: Option<QrRequest>,
     /// The latest 91:21 identify request, seconds (0 stops).
     identify: Option<u16>,
@@ -79,14 +79,14 @@ pub struct Front {
 }
 
 impl Front {
-    /// Start on MIIO.
+    /// The link of a 3H. The caller makes the controller.
     #[must_use]
     pub fn new(identity: Identity, now_ms: u64) -> Self {
         Self::start(identity, now_ms, &miio_device::profile::MB3)
     }
 
-    /// Select protocol and speed table together. The original constructor remains
-    /// available for a 3H controller using its calibrated clock and EEPROM.
+    /// The link and the controller of an Elite, 4, 4 Pro or Smartmi, both from the tables of
+    /// the model. `None` when the speed table does not accept the settings.
     #[must_use]
     pub fn for_product(
         identity: Identity,
@@ -514,9 +514,8 @@ const fn flag(value: i32) -> Option<bool> {
     }
 }
 
-/// Four digits for `mcu_version`. The ESP32 copies them into a 4-character field
-/// (`main/miot_protocol.h`) and does not use the number for control. Minor and patch,
-/// each capped at 99.
+/// Four digits for `mcu_version`: minor and patch, each capped at 99. The ESP32 firmware keeps
+/// four characters and does not use the number for control.
 fn version_digits(fw: FwVersion) -> [u8; 4] {
     let (minor_hi, minor_lo) = two_digits(fw.minor);
     let (patch_hi, patch_lo) = two_digits(fw.patch);
@@ -533,9 +532,8 @@ fn two_digits(value: u16) -> (u8, u8) {
     )
 }
 
-/// One stock fault number. `main/matter_features.cpp` labels 1 m1_run, 2 m1_stuck,
-/// 3 no_sensor, 4 a temperature/humidity fault. The map does not rank them; a latched
-/// motor fault wins, then a stall backoff, then the PM sensor, then the TH sensor.
+/// One stock fault number: 1 m1_run, 2 m1_stuck, 3 no_sensor, 4 a temperature/humidity fault.
+/// A latched motor fault wins, then a stall backoff, then the PM sensor, then the TH sensor.
 /// Door and the NVM flag are not stock fault numbers.
 fn stock_fault(snap: &Snapshot) -> u8 {
     if snap.latched {
@@ -551,7 +549,7 @@ fn stock_fault(snap: &Snapshot) -> u8 {
     }
 }
 
-/// MIIO 3:7 is an integer percent (`main/miot_map_3h.c`). The snapshot is 0.1 %RH.
+/// MIIO 3:7 is an integer percent. The snapshot is 0.1 %RH.
 fn humidity_percent(rh_permille: Option<u16>) -> Option<u8> {
     let permille = rh_permille?;
     let rounded = permille.saturating_add(5).checked_div(10)?;

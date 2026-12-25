@@ -1,5 +1,4 @@
 //! Sans-I/O host link of the MCU: MIIO with our service 91 extension (`docs/MIIO_EXTENSIONS.md`).
-//! The relationship between motor clock Hz and RPM is not known.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -90,7 +89,7 @@ impl Particles {
     }
 }
 
-/// Safety state sampled from the supervisor.
+/// Everything one pass of the control loop tells the link.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     /// Filter life, or `None` when unknown.

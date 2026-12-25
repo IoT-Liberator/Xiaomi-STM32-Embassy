@@ -1,8 +1,8 @@
 //! Device side of the stock MIIO UART.
 //!
-//! The MCU polls with `get_down` and answers the property set in `main/miot_map_3h.c`, with
-//! the stock v17 grammar and result codes so the stock ESP32 works too
-//! (`docs/MIIO_PARITY.md`).
+//! The MCU polls with `get_down` and answers the properties the ESP32 firmware
+//! (<https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter>) maps, with the stock v17 grammar and
+//! result codes so the stock ESP32 works too (`docs/MIIO_PARITY.md`).
 //! Our extensions live in MIIO service 91 (`docs/MIIO_EXTENSIONS.md`); nothing of it goes out
 //! before the host has read 91:1 (the extension is *armed*).
 //!
@@ -22,12 +22,12 @@ use line::Parsed;
 pub use progress::UpdateProgress;
 use text::Writer;
 
-/// Bytes of text before the CR. Same limit as `MIOT_LINE_MAX`.
+/// Bytes of text before the CR. Same limit as in the ESP32 firmware.
 pub const LINE_MAX: usize = 511;
 /// `get_down` period while no reply is outstanding. This firmware's poll, not a stock measurement.
 pub const POLL_MS: u64 = 200;
-/// Outstanding reply other than the offer. Matches the ESP partial-line discard in
-/// `miot_protocol_tick` (`main/miot_protocol.c`), so a missing CR cannot stall polling.
+/// Longest wait for a reply. The ESP32 firmware discards a partial line after the same time, so
+/// a missing CR cannot stall polling.
 pub const REPLY_MS: u64 = 1000;
 /// Pause before an identity line (`model`, `ble_config`, `mcu_version`) is sent again after a
 /// reply other than `ok`. The stock MCU repeats `model` at this cadence until it is acknowledged.
@@ -67,7 +67,7 @@ pub const EVENT_TRIES: u8 = 3;
 /// Bytes of a quoted `set_properties` value kept for the caller (91:20, the pairing code, is the
 /// longest).
 pub const TEXT_MAX: usize = 96;
-/// First `net` and `time posix` queries after an entry into MIIO. They go out between polls.
+/// First query after the start: `net`, then `time posix`. They go out between polls.
 pub const QUERY_FIRST_MS: u64 = 5_000;
 /// Period of the `time posix` query once the ESP32 gave a time.
 pub const TIME_QUERY_MS: u64 = 3_600_000;
@@ -88,7 +88,7 @@ pub mod code {
     pub const FAILED: i32 = -4004;
     /// SET: the value is out of range or the wrong type.
     pub const BAD_VALUE: i32 = -4005;
-    /// SET (service 91): the generation or revision it was based on is no longer current.
+    /// SET (service 91): the generation or revision it was based on is not the current one.
     pub const STALE: i32 = -4006;
 }
 
@@ -97,7 +97,7 @@ pub mod code {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct View {
-    /// Readings and controls of the other four boards.
+    /// Readings and controls of the Elite, 4, 4 Pro and Smartmi.
     pub product: profile::ProductData,
     /// Power, MIIO 2:2.
     pub power: bool,
@@ -364,7 +364,7 @@ impl SetProp {
     };
 }
 
-/// Network token from `down MIIO_net_change`. The names are the ESP32's (`miot_protocol_network`).
+/// Network token from `down MIIO_net_change`. The names are the ESP32's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetState {
     /// `unprov`.
@@ -553,15 +553,15 @@ pub struct Device {
     reported: Option<View>,
     pending_report: Option<View>,
     net: Option<NetState>,
-    /// Update percentages from `MIIO_net_change updating <n>`; kept across fallbacks.
+    /// Update percentages from `MIIO_net_change updating <n>`.
     progress: UpdateProgress,
-    /// After `down update_fw` the device sends nothing until the next [`Device::enter`]:
-    /// the stock bootloader, not the application, answers the sender.
+    /// After `down update_fw` the device sends nothing until the reset: the stock bootloader,
+    /// not the application, answers the sender.
     update: UpdateFw,
-    /// `restore` sends left (the panel's network reset); kept across a fallback.
+    /// `restore` sends left (the panel's network reset).
     restore_left: u8,
     announce: Announce,
-    /// `event_occured` lines owed, oldest first; kept across a fallback.
+    /// `event_occured` lines owed, oldest first.
     events: [(u16, u16); EVENT_QUEUE],
     event_count: u8,
     /// Sends of the oldest event so far.
@@ -580,7 +580,7 @@ pub struct Device {
     posix: Option<(u32, u64)>,
 }
 
-/// The next query to the ESP32: `net` once after each entry, then `time posix`.
+/// The next query to the ESP32: `net` once, then `time posix`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Query {
     Net,
@@ -598,7 +598,8 @@ enum UpdateFw {
 }
 
 impl Device {
-    /// Start on MIIO. `version` is the four digits of `mcu_version`; a non-digit skips that line.
+    /// The device of a 3H. `version` is the four digits of `mcu_version`; a non-digit skips that
+    /// line.
     #[must_use]
     pub fn new(now_ms: u64, version: [u8; 4]) -> Self {
         Self::with_profile(now_ms, version, &profile::MB3)
@@ -815,8 +816,8 @@ impl Device {
     }
 
     /// Take a `down update_fw` request. From that line on the device is quiet: it sends
-    /// nothing and ignores input until [`Self::enter`] (an abandoned update). The caller
-    /// stops the fan and hands over to the stock bootloader, which answers the sender.
+    /// nothing and ignores input until the reset. The caller stops the fan and hands over to
+    /// the stock bootloader, which answers the sender.
     pub fn take_update_request(&mut self) -> bool {
         if self.update == UpdateFw::Requested {
             self.update = UpdateFw::Taken;
@@ -880,8 +881,7 @@ impl Device {
     }
 
     /// Statuses for the pending set, in order ([`code`]). Zero is success. Any other value is a
-    /// rejection (`main/miot_protocol.c` treats a nonzero result code as rejected). Missing
-    /// entries are answered [`code::UNKNOWN`].
+    /// rejection, also for the ESP32 firmware. Missing entries are answered [`code::UNKNOWN`].
     pub fn settle_set(&mut self, codes: &[i32]) {
         if let Owe::Set {
             n, code, settled, ..
@@ -1091,8 +1091,8 @@ impl Device {
         }
     }
 
-    /// Whether the host has completed an exchange since the last [`Self::enter`]: acknowledged
-    /// a line or answered a poll.
+    /// Whether the host has completed an exchange since the start: acknowledged a line or
+    /// answered a poll.
     #[must_use]
     pub const fn exchanged(&self) -> bool {
         self.exchanges >= 1
