@@ -253,6 +253,7 @@ fn table(y: [u16; 6]) -> SpeedTable {
                 step
             }),
             auto_hysteresis: 0,
+            auto_low_hz: None,
             auto_no_reading_hz: y[0],
         },
         motor,

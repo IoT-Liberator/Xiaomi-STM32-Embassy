@@ -43,7 +43,7 @@ A peripheral added to either port must use the effective frequencies.
   H44 word from the PM2.5 measurement. In the [Elite replay](../mcu/apps/app-purifier/tests/replay.rs), changing byte 29
   from 0 to 1 with PM2.5 fixed at 20 changes the secondary index from 8 to 39 and Auto band from 0 to 4. The
   4 Pro chooses the higher band across 36 combinations. The 4 ends
-  a change [one step early near a limit](AUTO_CURVE.md#the-4-near-a-limit).
+  a change [one step early near a limit](AUTO_CURVE.md#3h-and-4-near-a-limit).
 * The 4 and 4 Pro start at their lowest speed for 500 ms. Without a readable
   [filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi) no mode runs faster than 600 RPM.
   Index 6 means 1,450 RPM on 4 and 1,280 on 4 Pro. An open contact switches

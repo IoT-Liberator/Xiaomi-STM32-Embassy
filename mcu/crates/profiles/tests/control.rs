@@ -151,7 +151,8 @@ fn paired_bands_and_single_input_are_distinct() {
     }
 }
 
-/// PM2.5 before and after, with the step before and after.
+/// PM2.5 before and after, with the step before and after on the original. At 17 to 20
+/// the original keeps any step. Ours goes to the second one, and stays there.
 #[test]
 fn the_4_ends_a_change_one_step_early_near_a_limit() {
     for (from, old, to) in [
@@ -164,13 +165,22 @@ fn the_4_ends_a_change_one_step_early_near_a_limit() {
         let air = [
             16, 17, 21, 35, 36, 43, 48, 56, 63, 93, 101, 108, 143, 150, 158,
         ];
-        for (pm, new) in air.into_iter().zip(to) {
+        for (pm, original) in air.into_iter().zip(to) {
+            let new = if pm == 17 { original.min(1) } else { original };
             let mut ctl = Controller::for_profile(initial(Mode::Auto), &MB5).unwrap();
             assert_eq!(demand(&mut ctl, 0, from, None), MB5.auto_rpm[old]);
             // It looks again after ten seconds.
             assert_eq!(demand(&mut ctl, 9999, pm, None), MB5.auto_rpm[old]);
             let rpm = demand(&mut ctl, 10_000, pm, None);
             assert_eq!(rpm, MB5.auto_rpm[new], "{from} to {pm}");
+        }
+    }
+    // Between 17 and 20 the fan does not hunt: up from the lowest step only above, and
+    // down from the second only below.
+    for (from, step) in [(8, 0), (40, 1)] {
+        let mut ctl = Controller::for_profile(initial(Mode::Auto), &MB5).unwrap();
+        for (now, pm) in [(0, from), (20_000, 17), (40_000, 20), (60_000, 18)] {
+            assert_eq!(demand(&mut ctl, now, pm, None), MB5.auto_rpm[step]);
         }
     }
     // One step short of its band it looks at each reading.

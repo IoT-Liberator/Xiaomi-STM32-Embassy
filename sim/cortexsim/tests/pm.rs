@@ -60,6 +60,8 @@ fn set_pm(s: &Sim, raw: u16) {
 // The first motor start is ~2.4 s after boot (EEPROM read-out at
 // 100 kHz and the boot logo, CortexSim's docs/SCENARIO_TIMING.md); waits that span it get 2 s more.
 const BOOT_EXTRA_MS: u64 = 2000;
+// While its speed fits, Auto looks at the air every ten seconds.
+const LOOK_MS: u64 = 10_000;
 
 #[test]
 fn pm_reading_reaches_air_telemetry() {
@@ -89,10 +91,10 @@ fn header_0x42_readings_are_corrected_over_the_whole_range() {
 fn auto_mode_follows_pm25_steps() {
     let Some(mut s) = prepare_link() else { return };
     let mut first = true;
-    for (value, speed) in [(10, 97), (61, 192), (131, 192), (132, 325), (300, 475), (2300, 537), (0, 97)] {
+    for (value, speed) in [(10, 97), (100, 192), (160, 325), (300, 475), (2300, 537), (0, 97)] {
         set_pm(&s, value);
         s.host_run(1100);
-        let limit = if first { 1900 + BOOT_EXTRA_MS } else { 1900 };
+        let limit = 1900 + if first { BOOT_EXTRA_MS } else { LOOK_MS };
         first = false;
         wait_for_clock_near(&mut s, speed, limit, &format!("auto: wrong clock for PM {value}"));
     }
@@ -107,13 +109,14 @@ fn corrupt_frames_are_ignored() {
     let since = s.host_now();
     s.b.pms.borrow_mut().corrupt_checksum = true;
     set_pm(&s, 300);
-    for _ in 0..60 {
+    // Long enough for Auto to look at the air once more.
+    for _ in 0..(LOOK_MS + 3000) / 50 {
         s.host_run(50);
         assert!(s.clock().abs_diff(97) <= 1, "checksum: clock changed on corrupt frames");
     }
     assert!(!s.b.host.values_since(3, 6, since).contains(&"160".to_string()), "checksum: corrupt PM appeared in 3:6");
     s.b.pms.borrow_mut().corrupt_checksum = false;
-    wait_for_clock_near(&mut s, 475, 3000, "checksum: valid reading did not recover");
+    wait_for_clock_near(&mut s, 475, 3000 + LOOK_MS, "checksum: valid reading did not recover");
 }
 
 #[test]
@@ -149,8 +152,8 @@ fn parser_resynchronises_after_garbage_and_a_truncated_frame() {
     let now = s.b.now_ps();
     s.b.pms.borrow_mut().send_garbage(now, 7);
     s.b.pms.borrow_mut().send_truncated(now, 20);
-    set_pm(&s, 217);
-    wait_for_clock_near(&mut s, 400, 3500, "parser: did not resynchronise");
+    set_pm(&s, 240);
+    wait_for_clock_near(&mut s, 400, 3500 + LOOK_MS, "parser: did not resynchronise");
 }
 
 #[test]
@@ -162,7 +165,7 @@ fn all_three_header_kinds_are_accepted() {
     wait_for_clock_near(&mut s, 325, 3000 + BOOT_EXTRA_MS, "headers: 0x43 was not accepted");
     s.b.pms.borrow_mut().header = 0x44;
     set_pm(&s, 10);
-    wait_for_clock_near(&mut s, 97, 3000, "headers: 0x44 was not accepted");
+    wait_for_clock_near(&mut s, 97, 3000 + LOOK_MS, "headers: 0x44 was not accepted");
 }
 
 #[test]
@@ -194,15 +197,56 @@ fn s1_holds_at_any_pm_level_and_under_a_sensor_flood() {
     clock_stays(&mut s, 0, 1000, "S1 PM: clock ran with door open");
 }
 
+/// The speeds of the original for each PM2.5, up and down, with an empty
+/// memory and with one that has another second limit and other speeds. Where ours differs
+/// on purpose its speed is the third value.
 #[test]
-fn auto_changes_its_step_at_the_same_reading_up_and_down() {
-    let Some(mut s) = prepare_link() else { return };
-    // 131 and 132 are corrected to 75 and 76, on both sides of a limit.
-    for (value, speed) in [(132, 325), (131, 192), (132, 325)] {
-        set_pm(&s, value);
-        wait_for_clock_near(&mut s, speed, 3000 + BOOT_EXTRA_MS, "pm-steps: step missing");
-        clock_stays(&mut s, speed, 2200, "pm-steps: step left");
-    }
+fn auto_steps_are_those_of_the_original() {
+    let same = |pm: u16, hz: u32| (pm, hz, hz);
+    let empty = vec![
+        same(6, 97), same(14, 97), same(24, 165), same(14, 165), same(40, 165), same(45, 192), same(72, 192), same(78, 192),
+        same(92, 325), same(112, 325), same(153, 400), same(267, 537), same(245, 537), same(172, 475), same(147, 475), same(135, 400),
+        same(67, 192), same(518, 537), same(30, 165), same(518, 537), same(35, 165), same(518, 537), (14, 537, 165), same(6, 97), (40, 97, 165), same(6, 97), (72, 97, 165), same(6, 97),
+    ];
+    let other = vec![
+        same(6, 100), same(14, 100), same(24, 165), same(14, 165), same(40, 165), same(51, 225), same(56, 225), same(61, 225),
+        same(78, 300), same(61, 300), same(56, 300), same(51, 225), same(89, 300), same(304, 525), same(61, 375), (14, 375, 165),
+        same(6, 100), (40, 100, 165), same(6, 100), (56, 100, 165), same(6, 100),
+    ];
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let runs = [("empty", false, empty), ("other", true, other)].map(|(name, stored, steps)| {
+            scope.spawn(move || {
+                let mut s = prepare_link()?;
+                if stored {
+                    let mut memory = s.b.ee.borrow_mut();
+                    let mut word = |at: usize, v: u32| v.to_le_bytes().into_iter().enumerate().for_each(|(i, b)| memory.poke(at + i, b));
+                    word(0x1F4, 60);
+                    for (i, rpm) in [400, 900, 1200, 1500, 1800, 2100].into_iter().enumerate() {
+                        word(0x200 + 4 * i, rpm);
+                    }
+                    for (i, b) in b"smartmi_air_ma4\0".iter().enumerate() {
+                        memory.poke(0x20 + i, *b);
+                    }
+                }
+                // Its readings are taken as they are.
+                s.b.pms.borrow_mut().header = 0x44;
+                set_pm(&s, steps[0].0);
+                s.establish();
+                s.host_set(2, 2, "true");
+                s.host_set(2, 5, "0");
+                for (pm, original, ours) in steps {
+                    set_pm(&s, pm);
+                    s.host_run(12_500);
+                    if !near(s.clock(), ours) {
+                        return Some(format!("{name} memory, at {pm}: {} Hz, wanted {ours}, the original {original}", s.clock()));
+                    }
+                }
+                None
+            })
+        });
+        runs.into_iter().filter_map(|run| run.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "steps: {wrong:?}");
 }
 
 #[test]

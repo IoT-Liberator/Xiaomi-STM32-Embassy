@@ -95,9 +95,54 @@ pub struct SpeedTableRaw {
     pub auto_steps: [AutoStep; AUTO_STEPS],
     /// Automatic falling threshold hysteresis in µg/m³.
     pub auto_hysteresis: u16,
+    /// With it Auto follows the air as the original 3H does, and this is its speed for 21
+    /// to 35 µg/m³, between the first two of `auto_steps`.
+    pub auto_low_hz: Option<u16>,
     /// Automatic frequency when PM2.5 is unavailable.
     pub auto_no_reading_hz: u16,
 }
+/// The 3H looks at the air in this interval while its speed fits.
+const STOCK_AUTO_INTERVAL_MS: u64 = 10_000;
+/// PM2.5 above which the 3H leaves its lowest speed, and down to which it does not
+/// come back to it.
+const STOCK_CLEAN: u16 = 20;
+const STOCK_CLEAN_AGAIN: u16 = 10;
+/// Distance from a limit within which a change ends one step early.
+const STOCK_MARGIN: u16 = 7;
+
+impl SpeedTableRaw {
+    /// Step of the 3H for a reading, 0 to 6, and whether it is near a limit. Step 1 is
+    /// `auto_low_hz`, each later one has its place in `auto_steps`.
+    fn stock_band(&self, pm: u16) -> (usize, bool) {
+        if pm <= STOCK_CLEAN {
+            return (0, pm > STOCK_CLEAN_AGAIN);
+        }
+        let limits = self
+            .auto_steps
+            .iter()
+            .skip(1)
+            .map(|next| next.pm25_at_least.saturating_sub(1));
+        let above = limits.clone().filter(|limit| *limit < pm).count();
+        let band = above.saturating_add(1);
+        let near = limits.into_iter().any(|l| l.abs_diff(pm) <= STOCK_MARGIN);
+        // The low step has no such margin.
+        (band, near && band > 1)
+    }
+
+    fn stock_auto_hz(&self, step: usize) -> u16 {
+        let speed = |i: usize| self.auto_steps.get(i).map(|step| step.hz);
+        let (Some(first), Some(second)) = (speed(0), speed(1)) else {
+            return 0;
+        };
+        match step {
+            0 => first,
+            // The other speeds are the unit's. This one stays between them.
+            1 => self.auto_low_hz.unwrap_or(first).clamp(first, second),
+            _ => speed(step.saturating_sub(1)).unwrap_or(0),
+        }
+    }
+}
+
 /// Validated speed values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpeedTable(SpeedTableRaw);
@@ -111,6 +156,7 @@ impl SpeedTable {
             .into_iter()
             .chain(raw.favorite_hz)
             .chain([raw.sleep_hz, raw.auto_no_reading_hz])
+            .chain(raw.auto_low_hz)
             .chain(raw.auto_steps.into_iter().map(|step| step.hz))
             .all(|hz| range.contains(&hz));
         let [low, medium, high] = raw.manual_hz;
@@ -313,10 +359,13 @@ impl Controller {
     /// Replace the legacy speed table, for speeds stored per unit (the stock EEPROM) or changed at run
     /// time. `None` stops the fan, as at start without a table.
     pub fn set_table(&mut self, table: Option<SpeedTable>) {
-        if let Speeds::Clock(current) = &mut self.speeds {
+        if let Speeds::Clock(current) = &mut self.speeds
+            && *current != table
+        {
             *current = table;
+            self.auto_step = None;
+            self.auto_band = AutoState::new();
         }
-        self.auto_step = None;
     }
     /// Run Favorite at `hz` instead of the level's entry; `None` goes back to the entry. The
     /// caller keeps it inside the motor range, as [`SpeedTable::new`] does for the table.
@@ -587,7 +636,7 @@ impl Controller {
     }
     /// Compute requested Hz; unknown tables fail closed.
     #[must_use]
-    pub fn demand_hz(&mut self, pm25: Option<u16>) -> u16 {
+    pub fn demand_hz(&mut self, now_ms: u64, pm25: Option<u16>) -> u16 {
         let Speeds::Clock(Some(SpeedTable(t))) = self.speeds else {
             self.auto_step = None;
             return 0;
@@ -615,7 +664,15 @@ impl Controller {
             Mode::Auto => match pm25 {
                 None => {
                     self.auto_step = None;
+                    self.auto_band = AutoState::new();
                     t.auto_no_reading_hz
+                }
+                Some(pm) if t.auto_low_hz.is_some() => {
+                    let (band, near) = t.stock_band(pm);
+                    let step = self
+                        .auto_band
+                        .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 0);
+                    t.stock_auto_hz(step)
                 }
                 Some(pm) => {
                     let plain = t
