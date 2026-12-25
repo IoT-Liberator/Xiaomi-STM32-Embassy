@@ -158,7 +158,7 @@ subject to the [model's sensor conversion](DRIVER_PMS.md). Smartmi keeps
 
 ### Faults and identity
 
-[The fault mask](../mcu/crates/link-service/src/lib.rs) combines independent
+[The fault mask](../mcu/crates/link-service/src/modes_and_faults.rs) combines independent
 conditions. Bit 0 indicates stall backoff, bit 1 a latched motor stop, bit 2
 stale PM data and bit 3 stale [temperature or humidity](DRIVER_TH.md).
 The applications use 5 s freshness limits. Bit 5 is an unreadable or
