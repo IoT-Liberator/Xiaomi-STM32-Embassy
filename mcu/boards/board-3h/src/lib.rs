@@ -10,6 +10,8 @@ pub mod aqi_led;
 pub mod boot_attempt;
 /// Buzzer PWM output.
 #[cfg(feature = "hal")]
+pub mod bus;
+#[cfg(feature = "hal")]
 #[allow(unsafe_code)]
 pub mod buzzer;
 /// Clock tree.
@@ -385,12 +387,10 @@ pub struct Board {
     /// The bus also carries the settings EEPROM at 0x50 and the filter tag reader.
     /// Blocking mode avoids DMA, which the pinned simulator does not model. Transfers use no
     /// interrupt; `init` masks the two I2C1 lines again after the HAL enabled them.
-    pub th_i2c:
-        embassy_stm32::i2c::I2c<'static, embassy_stm32::mode::Blocking, embassy_stm32::i2c::Master>,
+    pub th_i2c: bus::Bus,
     /// I2C3 for the touch controller: SCL PA8, SDA PC9, AF4 with pull-ups, 100 kHz, blocking
     /// with a bus timeout (an absent controller ends each transfer in an error, never a hang).
-    pub touch_i2c:
-        embassy_stm32::i2c::I2c<'static, embassy_stm32::mode::Blocking, embassy_stm32::i2c::Master>,
+    pub touch_i2c: bus::Bus,
     /// Touch controller interrupt on PC7, rising edge, no internal pull.
     pub touch_irq: embassy_stm32::exti::ExtiInput<'static, embassy_stm32::mode::Async>,
     /// Lines held at their stock start-up level.
@@ -458,6 +458,21 @@ pub fn init() -> Board {
     // As for I2C1: blocking transfers use no interrupt, so keep the lines off.
     cortex_m::peripheral::NVIC::mask(embassy_stm32::interrupt::I2C3_EV);
     cortex_m::peripheral::NVIC::mask(embassy_stm32::interrupt::I2C3_ER);
+    use embassy_stm32::pac;
+    let th_i2c = bus::new(
+        th_i2c,
+        pac::I2C1,
+        (pac::GPIOB, 6),
+        (pac::GPIOB, 7),
+        TH_BUS_TIMEOUT_MS,
+    );
+    let touch_i2c = bus::new(
+        touch_i2c,
+        pac::I2C3,
+        (pac::GPIOA, 8),
+        (pac::GPIOC, 9),
+        TOUCH_BUS_TIMEOUT_MS,
+    );
     let idle = IdleLines {
         pm_ctl_a: Output::new(p.PA15, Level::High, Speed::Low),
         pm_ctl_b: Output::new(p.PC10, Level::High, Speed::Low),

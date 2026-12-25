@@ -7,8 +7,9 @@ license.workspace = true
 publish.workspace = true
 [features]
 default = []
-hal = ["dep:embassy-stm32", "dep:embassy-time", "dep:cortex-m", "dep:critical-section"]
+hal = ["dep:embassy-stm32", "dep:embassy-time", "dep:cortex-m", "dep:critical-section", "dep:drv-i2c-v1"]
 [dependencies]
+drv-i2c-v1 = { workspace = true, optional = true }
 slot-image.workspace = true
 purifier-core.workspace = true
 cortex-m = { workspace = true, optional = true }

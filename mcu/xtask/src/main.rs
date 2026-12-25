@@ -173,6 +173,8 @@ fn main() -> Result<()> {
                     "-p",
                     "drv-ee24",
                     "-p",
+                    "drv-i2c-v1",
+                    "-p",
                     "drv-ssd1327",
                     "-p",
                     "drv-ssd1320",

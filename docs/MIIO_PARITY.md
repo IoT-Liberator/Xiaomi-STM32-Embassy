@@ -190,6 +190,7 @@ Elite and Smartmi have a light of their own:
 | Smartmi | A property it does not know gets no answer | `-4001` |
 | 4 Pro, Smartmi | Auto looks at the air every two seconds | At each reading |
 | 4 Pro, Smartmi | The line of the fan's clock rests high with the fan stopped | Low |
+| 4, 4 Pro | A device that holds the sensor bus blocks it, and settings are not stored | [The bus is freed](DRIVER_I2C.md#a-blocked-bus) |
 | Elite, 4, 4 Pro | The tag reader keeps running between scans | Held in reset |
 | Elite | The timer of the buzzer keeps its last pitch between tones, without a sound | Off |
 | 4 | The air-quality light at 985 Hz | 1000 Hz |

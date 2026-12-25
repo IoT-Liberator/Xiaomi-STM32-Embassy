@@ -9,6 +9,7 @@ members = [
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
+    "crates/drivers/i2c-v1",
     "crates/drivers/pms",
     "crates/drivers/sensirion",
     "crates/drivers/sht3x",
@@ -36,6 +37,7 @@ default-members = [
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
+    "crates/drivers/i2c-v1",
     "crates/drivers/pms",
     "crates/drivers/sensirion",
     "crates/drivers/sht3x",
@@ -83,6 +85,7 @@ anyhow = "=1.0.104"
 clap = { version = "=4.6.7", features = ["derive"] }
 # Read-only ELF parsing: no compression features (keeps ruzstd/flate2 out of the tree).
 object = { version = "=0.37.3", default-features = false, features = ["read_core", "elf", "std"] }
+embedded-hal = "=1.0.0"
 embedded-hal-async = "=1.0.0"
 # `powf` for the Auto and Sleep curves; pure Rust, no default features.
 libm = { version = "=0.2.16", default-features = false }
@@ -92,6 +95,7 @@ purifier-sensors = { path = "crates/purifier-sensors" }
 drv-sht3x = { path = "crates/drivers/sht3x" }
 drv-clrc663 = { path = "crates/drivers/clrc663" }
 drv-ee24 = { path = "crates/drivers/ee24" }
+drv-i2c-v1 = { path = "crates/drivers/i2c-v1" }
 drv-pms = { path = "crates/drivers/pms" }
 display-core = { path = "crates/display-core" }
 drv-ssd1320 = { path = "crates/drivers/ssd1320" }

@@ -1,0 +1,15 @@
+Board: mb5
+Suite: functions
+Fails: Every Function Is As The Table Says: mb5:
+
+--- a/mcu/crates/drivers/i2c-v1/src/lib.rs
++++ b/mcu/crates/drivers/i2c-v1/src/lib.rs
+@@ -153,7 +153,7 @@
+         self.port.write(Reg::Cr1, 0);
+         self.port.by_hand(true);
+         self.pause(HALF_US);
+-        for _ in 0..CLOCKS {
++        for _ in 0..0 {
+             if self.port.sda_high() {
+                 break;
+             }

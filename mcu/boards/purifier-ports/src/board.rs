@@ -1,3 +1,4 @@
+mod bus;
 mod buzzer;
 #[cfg(not(feature = "za1"))]
 mod charge;
@@ -14,7 +15,6 @@ pub mod loader;
 pub mod receive;
 pub mod start;
 
-#[cfg(not(feature = "meb1"))]
 use embassy_stm32 as hal;
 use embassy_stm32::{
     exti::{
@@ -34,9 +34,10 @@ use embassy_stm32::{
 use embedded_io::Write;
 use purifier_core::{Drive, profile::Rpm};
 
+pub use bus::Bus;
 pub use fan::emergency_stop;
 use interrupts::{EVENTS, UartIrqs};
-pub use io::{Bus, Oled};
+pub use io::Oled;
 use io::{Serial, i2c_config, serial_config, spi_config};
 
 type Line = ExtiInput<'static, Blocking>;
@@ -530,6 +531,19 @@ pub fn init() -> Ports {
     #[cfg(any(feature = "vb4", feature = "za1"))]
     io::retime();
     io::finish_pins();
+    // Their clocks are final now.
+    use hal::pac;
+    #[cfg(feature = "meb1")]
+    let (storage, climate) = (
+        bus::new(storage, pac::I2C1, (pac::GPIOB, 8), (pac::GPIOB, 9)),
+        bus::new(climate, pac::I2C3, (pac::GPIOA, 8), (pac::GPIOC, 9)),
+    );
+    #[cfg(any(feature = "mb5", feature = "za1"))]
+    let storage = bus::new(storage, pac::I2C1, (pac::GPIOB, 6), (pac::GPIOB, 7));
+    #[cfg(feature = "vb4")]
+    let storage = bus::new(storage, pac::I2C2, (pac::GPIOB, 10), (pac::GPIOB, 11));
+    #[cfg(feature = "za1")]
+    let climate = bus::new(climate, pac::I2C2, (pac::GPIOB, 10), (pac::GPIOB, 11));
     buzzer::init();
 
     Ports {
@@ -540,9 +554,9 @@ pub fn init() -> Ports {
         pm,
         #[cfg(feature = "za1")]
         gestures,
-        storage: Bus::new(storage),
+        storage,
         #[cfg(any(feature = "meb1", feature = "za1"))]
-        climate: Bus::new(climate),
+        climate,
         fan,
         #[cfg(feature = "vb4")]
         deadline: deadline::new(p.TIM3),

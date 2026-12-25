@@ -71,7 +71,7 @@ for application interaction, serial traffic, sensor reads and display transfers.
   TIM3 on 4 Pro and TIM4 on the others. Its IRQ stops PWM and what charges the
   air at 150 ms and resets. With the IRQ masked the watchdog ends the run.
   These four boards have no hardware gate.
-- I²C uses blocking HAL transfers with the same 5 ms transaction timeout
+- I²C uses [a blocking master of its own](../../../docs/DRIVER_I2C.md) with the same 5 ms transaction timeout
   and masked event/error interrupt lines as 3H. The shared EEPROM driver
   reads 16-byte chunks. A full 32-byte page write takes about 3.2 ms at
   100 kHz before the device's separate programming interval.

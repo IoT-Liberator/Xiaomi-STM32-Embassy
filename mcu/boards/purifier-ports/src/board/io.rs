@@ -2,20 +2,17 @@
 //! using the F103 bootstrap frequencies on GD32 internal-PLL targets.
 use super::clocks::CLOCKS;
 use display_core::Interface;
-use embassy_embedded_hal::adapter::BlockingAsync;
+#[cfg(not(feature = "za1"))]
+use embassy_stm32::mode::Blocking;
 use embassy_stm32::{
     self as hal,
     gpio::{Level, Output, Speed},
-    i2c,
-    mode::Blocking,
-    spi,
+    i2c, spi,
     time::Hertz,
     usart,
 };
 use embedded_io::{Read, ReadReady};
 
-/// Async sensor API backed by a blocking I2C V1 master.
-pub type Bus = BlockingAsync<i2c::I2c<'static, Blocking, i2c::Master>>;
 pub(super) type Serial = usart::BufferedUart<'static>;
 
 /// Let the interrupt of the host line look at its buffer.

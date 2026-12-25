@@ -30,6 +30,10 @@ This ran in the simulator. [Runs on units](docs/UNITS.md) has what ran on hardwa
   original. A raw 300 reads 215 µg/m³.
 - **3H**: Auto runs at 165 Hz from 21 to 35 µg/m³, as the original.
 - **4 and 4 Pro**: Auto runs its highest speed from 150 µg/m³, not from 151.
+- **All models**: a [blocked sensor bus](docs/DRIVER_I2C.md) is freed, also at the start, and
+  a read ends safely however late the software is. On one 4 Pro with 0.9.3 temperature and
+  humidity went away in normal running and did not come back. The simulator shows the same
+  with a blocked bus. What blocked it, or whether the sensor failed, is not known.
 - **Elite, 4 and Smartmi**: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
 - **Elite, 4, 4 Pro and Smartmi**: the host sets the used filter hours. On 4, 4 Pro and
   Smartmi cleaned air and mean PM2.5 are counted.

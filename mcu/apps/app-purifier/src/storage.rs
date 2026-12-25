@@ -35,6 +35,9 @@ fn requested(app: &Appliance) -> Stored {
     }
 }
 
+/// Tries to read the settings at the start.
+const LOADS: u8 = 3;
+
 /// Keep only the selected board's prefix. The confirmed copy changes after
 /// successful read-back. The target copy can accept newer settings meanwhile.
 pub(super) struct Storage {
@@ -72,10 +75,17 @@ impl Storage {
     /// Resolve settings before enabling operator input. An unreadable image
     /// leaves writes disabled while the controller uses its stopped defaults.
     pub(super) async fn load(&mut self, ports: &mut Ports, app: &mut Appliance) {
-        let verified = EEPROM
-            .load_verified(ports.storage(), &mut self.confirmed)
-            .await
-            .is_ok();
+        // A bus that was blocked is free after the first try.
+        let mut verified = false;
+        for _ in 0..LOADS {
+            verified = EEPROM
+                .load_verified(ports.storage(), &mut self.confirmed)
+                .await
+                .is_ok();
+            if verified {
+                break;
+            }
+        }
         let marker = &self.confirmed[MARKER_OFFSET..MARKER_OFFSET + 16];
         // Never reinterpret another board's known marker as Elite byte settings.
         let foreign = marker == b"smartmi_air_ma4\0"
