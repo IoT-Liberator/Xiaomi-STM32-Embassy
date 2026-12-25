@@ -22,6 +22,7 @@ pub mod art;
 #[rustfmt::skip]
 pub mod assets;
 mod effect;
+mod feedback;
 pub mod fmt;
 pub mod gfx;
 pub use effect::{Edge, Effect};
@@ -30,6 +31,7 @@ pub use pairing_qr as qr;
 pub use profile::Profile;
 pub mod ring;
 pub mod screens;
+mod status;
 pub mod ui;
 
 pub use ui::{
