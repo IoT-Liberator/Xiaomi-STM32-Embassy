@@ -122,7 +122,8 @@ impl SpeedTableRaw {
             .iter()
             .skip(1)
             .map(|next| next.pm25_at_least.saturating_sub(1));
-        let band = limits.clone().filter(|limit| *limit < pm).count() + 1;
+        let above = limits.clone().filter(|limit| *limit < pm).count();
+        let band = above.saturating_add(1);
         let near = limits.into_iter().any(|l| l.abs_diff(pm) <= STOCK_MARGIN);
         // The low step has no such margin.
         (band, near && band > 1)
