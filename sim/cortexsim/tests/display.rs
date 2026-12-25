@@ -1,6 +1,5 @@
-//! The SSD1327 panel on SPI2. Frames are
-//! compared with the goldens of sim/golden/ui pixel
-//! for pixel and written as PNG for review.
+//! The 3H's SSD1327 panel on SPI2. Frames are compared with the goldens of sim/golden/ui
+//! pixel for pixel and written as PNG for review.
 
 mod harness;
 use harness::three_h::*;

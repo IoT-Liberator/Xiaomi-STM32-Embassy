@@ -1,4 +1,4 @@
-//! The MIIO link with a host standing in for the ESP32: identity, the probe of
+//! The 3H's MIIO link with a host standing in for the ESP32: identity, the probe of
 //! service 91, requests, a host that falls silent, and garbage on the line.
 
 mod harness;

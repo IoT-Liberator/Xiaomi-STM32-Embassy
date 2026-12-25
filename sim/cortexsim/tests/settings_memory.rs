@@ -1,5 +1,5 @@
-//! The settings EEPROM (24C64 on I2C1) read
-//! twice at start-up, never written, faults on 91:3 bit 5.
+//! The 3H's settings EEPROM (24C64 on I2C1), read twice at start-up and never written, with
+//! its fault at 91:3 bit 5.
 //!
 //! The read-out takes about 0.9 s per 8 KiB pass at 100 kHz. Each wait that
 //! spans it is marked and the measured time printed; see

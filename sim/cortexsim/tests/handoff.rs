@@ -1,5 +1,4 @@
-//! Starting from the state the stock
-//! bootloader leaves behind.
+//! The 3H starts from the state that the stock bootloader leaves behind.
 
 mod harness;
 use harness::three_h::*;

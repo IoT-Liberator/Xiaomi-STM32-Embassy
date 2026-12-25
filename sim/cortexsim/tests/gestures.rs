@@ -1,5 +1,5 @@
-//! The gestures of the front panel (docs/PANEL_INPUT.md), checked through what the
-//! MCU reports.
+//! The gestures of the 3H's two keys (docs/PANEL_INPUT.md), checked through what the MCU
+//! reports.
 
 mod harness;
 use harness::three_h::*;

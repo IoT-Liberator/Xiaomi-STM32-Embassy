@@ -1,5 +1,5 @@
-//! One of the five boards for the scenarios that are the same on all of them: `functions`,
-//! `restart`, `sensor_bus` and `main_loop_timing`. The run's SIM_BOARD says which.
+//! One of the five boards, for the scenarios that are the same on all or most of them, as in
+//! `functions` and `restart`. The run's SIM_BOARD says which.
 
 pub use super::miio::MiioLink;
 use super::{endless_loop, four_boards, image, three_h};

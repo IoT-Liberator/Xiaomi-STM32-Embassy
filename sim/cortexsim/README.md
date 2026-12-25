@@ -45,8 +45,12 @@ and into this test.
 
 [`tests/restart.rs`](tests/restart.rs) ends a run by a fault, a panic, a hang and a late
 main loop. The unit starts again in its mode, the third time it stays stopped until a
-power cycle, and `91:7` tells how the run ended. The 4, 4 Pro and Smartmi hand over to
-their loader at an update offer, after three failed starts and without a host.
+power cycle, and `91:7` tells how the run ended.
+
+The 4, 4 Pro and Smartmi hand over to their loader at an update offer, after three failed
+starts and without a host ([`boards_with_loader_mark.rs`](tests/boards_with_loader_mark.rs)).
+A hang on the way there does not count as a stop, nor on the 3H
+([`boards_with_update_loader.rs`](tests/boards_with_update_loader.rs)).
 
 [`tests/sensor_bus.rs`](tests/sensor_bus.rs) holds an I2C bus blocked, through a start too,
 and interrupts transfers anywhere. [`tests/main_loop_timing.rs`](tests/main_loop_timing.rs)
@@ -61,7 +65,7 @@ is for all but the 3H. It measures how long the main loop takes.
 | Host | [Link](tests/link.rs), [events](tests/events.rs), [update](tests/update.rs) | MIIO identity, [service 91](../../docs/MIIO_EXTENSIONS.md), host loss, door events, stall mask, update flag and reset request |
 | Sensing | [Particles](tests/particles.rs), [climate](tests/climate.rs) | Frame integrity, freshness, recovery, Auto demand and interlocks during a sensor flood |
 | Storage | [EEPROM](tests/settings_memory.rs), [filter](tests/filter.rs) | Two-pass reads, delayed start, bad images, wear rates and exhausted filters |
-| Panel | [Button and touch](tests/key_sampling.rs), [input](tests/gestures.rs), [buzzer](tests/buzzer.rs), [display](tests/display.rs) | Key timing, lock and reset gestures, tones, panel startup, [pixel comparisons](../golden/ui/), pairing and identify |
+| Panel | [Button and touch](tests/key_sampling.rs), [gestures](tests/gestures.rs), [buzzer](tests/buzzer.rs), [display](tests/display.rs) | Key timing, lock and reset gestures, tones, panel startup, [pixel comparisons](../golden/ui/), pairing and identify |
 | AutoCurve | [Curve](tests/curve.rs) | [Curve](../../docs/AUTO_CURVE.md) reports, restart and the speeds of the unit |
 
 The [update with the ESP32](../../docs/END_TO_END_SIMULATION.md)

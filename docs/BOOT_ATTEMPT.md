@@ -145,9 +145,11 @@ fault latched in one start is not remembered by the next (it is not remembered a
   ends in a reset as well. The recorded writes to the timer show that the handler stopped it before that.
 - After the mark, simulation `restart.rs`, on all five models: a fault, a panic and a hang with and without interrupts
   start the firmware again twice in its mode and not a third time; a power cycle and ten good minutes clear the count;
-  a hang in the hand-over does not count; the latched motor fault outlives a restart.
+  the latched motor fault outlives a restart. In `boards_with_update_loader.rs`, on all but the Elite, a hang in the
+  hand-over does not count.
 - Defects: `fault-always-halts` must fail the tests that expect the reset, `fault-always-resets` the damaged-record
-  test. `late-stops-never-end`, `watchdog-asleep`, `hand-over-counts` and `latch-forgotten` must fail in `restart.rs`.
+  test. `late-stops-never-end`, `watchdog-asleep` and `latch-forgotten` must fail in `restart.rs`, `hand-over-counts` in
+  `boards_with_update_loader.rs`.
 
 ## Limits of the boot tests
 

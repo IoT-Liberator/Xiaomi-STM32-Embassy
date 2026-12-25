@@ -1,5 +1,4 @@
-//! The buzzer: the waveform on PC8 (TIM8_CH3): sounding = the pin
-//! toggles.
+//! The 3H's buzzer, by the waveform on PC8 (TIM8_CH3). It sounds while the pin toggles.
 
 mod harness;
 use harness::three_h::*;

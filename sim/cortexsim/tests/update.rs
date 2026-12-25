@@ -1,5 +1,5 @@
-//! Service 91's image description and the
-//! stock update path (`down update_fw`: stop, flag, reset).
+//! The 3H's image description in service 91 and the stock update path (`down update_fw`:
+//! stop, flag, reset).
 
 mod harness;
 use harness::{is_version, three_h::*};

@@ -11,6 +11,7 @@ pub mod deadline_timer;
 pub mod four_boards;
 pub mod image;
 pub mod miio;
+pub mod run_ends;
 pub mod stock_loader;
 pub mod three_h;
 pub mod three_h_faults;

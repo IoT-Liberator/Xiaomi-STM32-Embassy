@@ -1,5 +1,5 @@
-//! Filter use and life (4:5 hours, 4:3
-//! percent) from the EEPROM, and how the air wears the filter.
+//! The 3H's filter use and life (4:5 hours, 4:3 percent) from the EEPROM, and how the air
+//! wears the filter.
 
 mod harness;
 use harness::three_h::*;

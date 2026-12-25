@@ -1,5 +1,5 @@
-//! Start from the slot, clocks, start-up pin
-//! levels, the defmt greeting.
+//! The first second of the 3H: vector table, clocks, start-up pin levels and the greeting in
+//! the log.
 
 mod harness;
 use harness::three_h::*;

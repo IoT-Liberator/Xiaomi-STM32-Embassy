@@ -1,8 +1,7 @@
 //! The scenarios of sim/cortexsim, run on the packed file of a board.
 //!
 //! Each run is for one board and starts only its scenarios: those of its test files,
-//! without the ones in the module of another board (`mb5::...`) or that `ONLY` gives to
-//! others.
+//! without the ones in the module of another board (`mb5::...`).
 use crate::{
     board::Board::{self, Mb3, Mb5, Meb1, Vb4, Za1},
     cargo::CargoOpts,
@@ -12,6 +11,8 @@ use std::{fs, path::Path, process::Command};
 
 /// The test files of sim/cortexsim/tests, or directories with a `main.rs`, and their boards.
 const SUITES: &[(&str, &[Board])] = &[
+    ("boards_with_loader_mark", &[Mb5, Vb4, Za1]),
+    ("boards_with_update_loader", &[Mb3, Mb5, Vb4, Za1]),
     ("boot_attempt", &[Mb3]),
     ("buzzer", &[Mb3]),
     ("climate", &[Mb3]),
@@ -37,27 +38,6 @@ const SUITES: &[(&str, &[Board])] = &[
     ("smoke", &[Mb3]),
     ("supervisor_deadline", &[Mb3]),
     ("update", &[Mb3]),
-];
-
-/// Scenarios of a file for several boards that are not for all of them.
-const ONLY: &[(&str, &str, &[Board])] = &[
-    // The Elite takes the file itself, and the 3H's loader has a flag instead of a mark.
-    ("restart", "hands_over_to_the_loader", &[Mb5, Vb4, Za1]),
-    (
-        "restart",
-        "a_stop_during_the_hand_over_does_not_count",
-        &[Mb3, Mb5, Vb4, Za1],
-    ),
-    (
-        "restart",
-        "the_3h_keeps_its_latched_motor_over_a_restart",
-        &[Mb3],
-    ),
-    (
-        "restart",
-        "the_3h_watchdog_stands_still_with_its_core",
-        &[Mb3],
-    ),
 ];
 
 /// `cargo test` for these test files. Without `file` the scenarios run the program inside
@@ -95,20 +75,12 @@ pub fn scenarios(board: Board, elf: &Path, suites: &[&str]) -> Result<Vec<String
         .filter_map(|l| l.strip_suffix(": test"))
         .map(str::to_owned)
         .collect();
-    for (suite, name, _) in ONLY.iter().filter(|o| suites.contains(&o.0)) {
-        ensure!(
-            names.iter().any(|n| n == name),
-            "{suite} has no scenario {name}"
-        );
-    }
     names.retain(|name| is_for(board, name));
     Ok(names)
 }
 
+/// In no module of another board.
 fn is_for(board: Board, name: &str) -> bool {
-    if let Some((_, _, boards)) = ONLY.iter().find(|o| o.1 == name) {
-        return boards.contains(&board);
-    }
     Board::ALL
         .iter()
         .find(|b| name.split("::").any(|part| part == b.id()))
@@ -189,8 +161,6 @@ mod tests {
     fn a_scenario_in_the_module_of_a_board_is_for_that_board() {
         assert!(is_for(Mb5, "mb5::starts") && !is_for(Vb4, "mb5::starts"));
         assert!(Board::ALL.iter().all(|b| is_for(*b, "starts")));
-        assert!(is_for(Mb3, "the_3h_watchdog_stands_still_with_its_core"));
-        assert!(!is_for(Za1, "the_3h_watchdog_stands_still_with_its_core"));
     }
 
     #[test]

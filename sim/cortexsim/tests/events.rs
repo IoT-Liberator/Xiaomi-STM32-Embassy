@@ -1,6 +1,5 @@
-//! The stock door event 9:2, the door level
-//! at 15:5, and the motor faults in the service 91 fault mask (91:3, bit 0
-//! stall, bit 1 latched).
+//! What the 3H reports of its door and motor: the stock door event 9:2, the door level at
+//! 15:5, and the motor faults in the mask of service 91 (91:3, bit 0 stall, bit 1 latched).
 
 mod harness;
 use harness::three_h::*;

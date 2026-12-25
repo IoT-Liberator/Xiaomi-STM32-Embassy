@@ -1,6 +1,5 @@
-//! The particulate sensor on USART6 through Air
-//! telemetry (3:6), the Auto speed table, the parser and the 91:3 bit 2
-//! fault.
+//! The 3H's particle sensor on USART6: its parser, the reading at 3:6, the Auto speed table
+//! and the fault at 91:3 bit 2.
 
 mod harness;
 use harness::three_h::*;

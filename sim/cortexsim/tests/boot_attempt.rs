@@ -1,6 +1,5 @@
-//! The boot-attempt record in the
-//! last SRAM words and the hand-back to the loader after three unhealthy
-//! starts.
+//! The 3H's boot-attempt record in the last SRAM words, and the hand-back to the loader
+//! after three unhealthy starts.
 //!
 //! The machine starts without a host on the link; a step brings it up.
 

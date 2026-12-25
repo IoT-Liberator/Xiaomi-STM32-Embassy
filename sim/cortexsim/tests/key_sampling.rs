@@ -1,6 +1,5 @@
-//! The touch key (I2C3
-//! 0x10, IRQ on PC7) and the rear button (PC12), as the log names
-//! the presses (key 0 touch, key 1 button).
+//! The 3H's touch key (I2C3 0x10, IRQ on PC7) and rear button (PC12), as the log names the
+//! presses (key 0 touch, key 1 button).
 
 mod harness;
 use harness::three_h::*;

@@ -1,5 +1,5 @@
-//! The SHT3x on I2C1 through the MIIO
-//! link (3:8 temperature, 3:7 humidity, 91:3 bit 3 climate fault).
+//! The 3H's SHT3x on I2C1 through the MIIO link: 3:8 temperature, 3:7 humidity, 91:3 bit 3
+//! climate fault.
 
 mod harness;
 use harness::three_h::*;
