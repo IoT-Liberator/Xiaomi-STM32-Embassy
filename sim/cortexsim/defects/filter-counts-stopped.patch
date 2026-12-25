@@ -1,6 +1,6 @@
 Board: mb3
 Suite: filter
-Fails: a_stopped_fan_does_not_wear_the_filter: stopped: advanced while off
+Fails: a_stopped_fan_does_not_wear_the_filter: the filter wore while the unit was off
 
 --- a/mcu/apps/app-3h/src/filter.rs
 +++ b/mcu/apps/app-3h/src/filter.rs

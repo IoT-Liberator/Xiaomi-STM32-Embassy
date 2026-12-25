@@ -1,10 +1,10 @@
 Board: mb3
 Suite: fault_stop
-Fails: a_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: handler did not stop the timer
-Fails: an_undefined_instruction_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: handler did not stop the timer
-Fails: an_unexpected_interrupt_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: handler did not stop the timer
-Fails: hardfault_entry_with_an_exhausted_stack_stops_the_clock: fault: handler did not stop the timer
-Fails: a_supervisor_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: fault: handler did not stop the timer
+Fails: a_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: handler did not stop the timer
+Fails: an_undefined_instruction_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: handler did not stop the timer
+Fails: an_unexpected_interrupt_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: handler did not stop the timer
+Fails: hardfault_entry_with_an_exhausted_stack_stops_the_clock: handler did not stop the timer
+Fails: a_supervisor_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: handler did not stop the timer
 
 --- a/mcu/apps/app-3h/src/fault.rs
 +++ b/mcu/apps/app-3h/src/fault.rs

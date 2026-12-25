@@ -1,6 +1,6 @@
 Board: mb3
 Suite: supervisor_deadline
-Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: deadline: clock did not stop after the supervisor stalled
+Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: clock did not stop after the supervisor stalled
 
 --- a/mcu/apps/app-3h/src/main.rs
 +++ b/mcu/apps/app-3h/src/main.rs

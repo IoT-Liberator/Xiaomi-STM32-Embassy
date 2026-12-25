@@ -6,7 +6,7 @@ use harness::three_h::*;
 const BOOT_EXTRA_MS: u64 = 4000;
 
 fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
-    assert_eq!(s.set(siid, piid, v), 0, "buzzer: {siid}:{piid} {v} refused");
+    assert_eq!(s.set(siid, piid, v), 0, "{siid}:{piid} {v} refused");
 }
 
 /// A 100 ms back press, sampled every 5 ms from the press.
@@ -31,10 +31,10 @@ fn silent(s: &mut Sim, ms: u64, step: u64, msg: &str) {
 #[test]
 fn the_buzzer_is_silent_at_startup_and_chirps_at_3100_hz() {
     let mut s = prepare_link();
-    silent(&mut s, 1000, 10, "buzzer: sounded at startup");
+    silent(&mut s, 1000, 10, "sounded at startup");
     let (psc, arr) = (s.read32(0x4001_0428), s.read32(0x4001_042C));
     let hz = 56e6 / ((psc + 1) as f64 * (arr + 1) as f64);
-    assert!((3090.0..=3110.0).contains(&hz), "buzzer: wrong frequency {hz}");
+    assert!((3090.0..=3110.0).contains(&hz), "wrong frequency {hz}");
     // And on the pin: the first chirp's tone.
     s.button(true);
     let mut f = 0.0;
@@ -46,7 +46,7 @@ fn the_buzzer_is_silent_at_startup_and_chirps_at_3100_hz() {
         }
     }
     s.button(false);
-    assert!((3090.0..=3110.0).contains(&f), "buzzer: pin tone {f} Hz");
+    assert!((3090.0..=3110.0).contains(&f), "pin tone {f} Hz");
 }
 
 #[test]
@@ -54,11 +54,11 @@ fn a_button_chirps_without_a_link_and_with_buzzer_enabled() {
     let mut s = prepare_link();
     s.run(300);
     let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
-    assert!((8..=18).contains(&n), "buzzer: offline chirp duration incorrect ({n})");
+    assert!((8..=18).contains(&n), "offline chirp duration incorrect ({n})");
     s.establish();
     set_ok(&mut s, 5, 1, "true");
     let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
-    assert!((8..=18).contains(&n), "buzzer: enabled chirp duration incorrect ({n})");
+    assert!((8..=18).contains(&n), "enabled chirp duration incorrect ({n})");
     // The chirp length on the pin, exactly.
     let b = s.b.buzzer.borrow();
     let last_on = b.history.iter().rev().find(|h| matches!(h.1, cortexsim_core::f4::Wave::Periodic { .. })).unwrap().0;
@@ -71,8 +71,8 @@ fn buzzer_setting_suppresses_chirps_but_not_presses() {
     s.establish();
     set_ok(&mut s, 5, 1, "false");
     let before = s.key_counts();
-    assert!(!press_back_and_sample(&mut s).contains(&true), "buzzer: chirp despite disabled setting");
-    assert!(!key_events_between(before, s.key_counts()).is_empty(), "buzzer: the press was not recognised");
+    assert!(!press_back_and_sample(&mut s).contains(&true), "chirp despite disabled setting");
+    assert!(!key_events_between(before, s.key_counts()).is_empty(), "the press was not recognised");
 }
 
 #[test]
@@ -100,27 +100,27 @@ fn update_hold_silences_the_panel() {
             break;
         }
     }
-    assert!(sounding, "buzzer: the press did not chirp");
+    assert!(sounding, "the press did not chirp");
     s.host_write_raw("down update_fw");
     // The press redraws the panel, a 6 KiB frame sent with
     // blocking SPI at 7 MHz (SPI2 BR=/4 of 28 MHz), which holds the beep
     // task for ~10 ms; the tone stops ~14.4 ms after the line
     // (CortexSim's docs/SCENARIO_TIMING.md).
     s.run(20);
-    silent(&mut s, 30, 2, "buzzer: tone during update hold");
+    silent(&mut s, 30, 2, "tone during update hold");
     s.button(false);
-    silent(&mut s, 100, 10, "buzzer: tone during update hold");
+    silent(&mut s, 100, 10, "tone during update hold");
     s.button(true);
-    silent(&mut s, 100, 10, "buzzer: tone during update hold");
+    silent(&mut s, 100, 10, "tone during update hold");
     s.button(false);
-    silent(&mut s, 400, 10, "buzzer: tone during update hold");
+    silent(&mut s, 400, 10, "tone during update hold");
     // The hand-over then resets the chip (stock
     // flag protocol) and the core waits, as under the stock loader.
     s.run(1500);
-    assert_eq!(s.b.reset_log.len(), 1, "update: no system reset after update_fw");
-    assert_eq!(s.read32(0x0800_8000) & 0xFF, 1, "update: flag byte not programmed");
-    assert_eq!(s.read32(0xE000_ED08), 0, "update: VTOR not at its reset value");
-    assert_eq!(s.read32(0x4000_0C2C), 0xFFFF_FFFF, "update: TIM5 ARR not at its reset value");
+    assert_eq!(s.b.reset_log.len(), 1, "no system reset after update_fw");
+    assert_eq!(s.read32(0x0800_8000) & 0xFF, 1, "flag byte not programmed");
+    assert_eq!(s.read32(0xE000_ED08), 0, "VTOR not at its reset value");
+    assert_eq!(s.read32(0x4000_0C2C), 0xFFFF_FFFF, "TIM5 ARR not at its reset value");
     assert!(!s.buzzer_sounding());
 }
 
@@ -128,7 +128,7 @@ fn update_hold_silences_the_panel() {
 fn the_fan_clock_is_unchanged_by_buzzer_requests() {
     let mut s = prepare_link();
     s.establish();
-    s.wait_for_clock(hz::AUTO, 4000).expect("buzzer: fan did not start");
+    s.wait_for_clock(hz::AUTO, 4000).expect("fan did not start");
     set_ok(&mut s, 5, 1, "true");
     s.button(true);
     s.run(100);

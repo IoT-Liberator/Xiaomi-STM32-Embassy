@@ -1,7 +1,7 @@
 Board: mb3
 Suite: update
-Fails: miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets: update: flag byte not programmed
-Fails: an_update_works_for_a_host_that_never_probed_service_91: update: flag byte not programmed
+Fails: miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets: flag byte not programmed
+Fails: an_update_works_for_a_host_that_never_probed_service_91: flag byte not programmed
 
 --- a/mcu/boards/board-3h/src/update_entry.rs
 +++ b/mcu/boards/board-3h/src/update_entry.rs

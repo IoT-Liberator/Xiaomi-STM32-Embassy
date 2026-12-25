@@ -9,8 +9,8 @@ mod harness;
 use harness::three_h::*;
 
 fn nv_should_not_be_written(s: &Sim) {
-    assert_eq!(s.b.ee.borrow().data_writes, 0, "write: the EEPROM was written");
-    assert_eq!(s.b.ee.borrow().write_cycles, 0, "write: a write cycle started");
+    assert_eq!(s.b.ee.borrow().data_writes, 0, "the EEPROM was written");
+    assert_eq!(s.b.ee.borrow().write_cycles, 0, "a write cycle started");
 }
 
 /// Run until the log has `text`; the time it was found (ms).
@@ -43,9 +43,9 @@ fn the_whole_eeprom_is_read_twice_and_never_written() {
     s.run(3000);
     let reads = s.b.ee.borrow().reads;
     eprintln!("read transfers: {reads}, bytes {}", s.b.ee.borrow().read_bytes);
-    assert!(reads >= 1024, "nv: fewer read transfers than two passes");
-    assert!(s.log_contains(&format!("nv: recognised digest={d}")), "nv: digest of the loaded image differs: {:?}", s.log());
-    assert!(!s.fault_seen(32), "nvm: fault reported for a good EEPROM");
+    assert!(reads >= 1024, "fewer read transfers than two passes");
+    assert!(s.log_contains(&format!("nv: recognised digest={d}")), "digest of the loaded image differs: {:?}", s.log());
+    assert!(!s.fault_seen(32), "fault reported for a good EEPROM");
     nv_should_not_be_written(&s);
 }
 
@@ -56,8 +56,8 @@ fn a_blank_eeprom_is_reported_as_a_storage_fault() {
     let d = digest(&s);
     s.establish();
     s.run(5000);
-    assert!(s.fault_seen(32), "nvm: 91:3 bit 5 missing");
-    assert!(s.log_contains(&format!("nv: unrecognised digest={d}")), "nv: blank image not logged as unrecognised");
+    assert!(s.fault_seen(32), "91:3 bit 5 missing");
+    assert!(s.log_contains(&format!("nv: unrecognised digest={d}")), "blank image not logged as unrecognised");
     nv_should_not_be_written(&s);
 }
 
@@ -68,10 +68,10 @@ fn a_read_glitch_is_caught_by_the_second_pass() {
     let d = digest(&s);
     s.establish();
     // The third pass ends at ~3.8 s.
-    let t = wait_log(&mut s, &format!("nv: recognised digest={d}"), 6000).expect("verify: digest of the loaded image differs");
+    let t = wait_log(&mut s, &format!("nv: recognised digest={d}"), 6000).expect("digest of the loaded image differs");
     eprintln!("recognised after the glitch at {t} ms");
-    assert!(s.b.ee.borrow().reads >= 1124, "verify: too few read transfers after glitch");
-    assert!(!s.fault_seen(32), "verify: fault reported after a recovered glitch");
+    assert!(s.b.ee.borrow().reads >= 1124, "too few read transfers after glitch");
+    assert!(!s.fault_seen(32), "fault reported after a recovered glitch");
     nv_should_not_be_written(&s);
 }
 
@@ -81,18 +81,18 @@ fn an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stay
     s.b.ee.borrow_mut().noisy = true;
     s.establish();
     s.run(8000);
-    assert!(s.fault_seen(32), "nvm: 91:3 bit 5 missing");
+    assert!(s.fault_seen(32), "91:3 bit 5 missing");
     s.run(5000);
     let (t, h) = (s.get(3, 8), s.get(3, 7));
-    assert!(t == "21.5" && h == "40", "bus: T/RH readings did not start after the read-out ({t}, {h})");
-    assert!(s.log_contains("nv: unreadable"), "nv: unstable device not logged as unreadable");
+    assert!(t == "21.5" && h == "40", "T/RH readings did not start after the read-out ({t}, {h})");
+    assert!(s.log_contains("nv: unreadable"), "unstable device not logged as unreadable");
     let first_th = s.log().iter().find(|l| l.contains("th: first reading")).cloned().expect("no first T/RH reading");
     let secs: f64 = first_th.split_whitespace().next().unwrap().parse().unwrap();
     eprintln!("first T/RH reading at {secs} s");
     // The first reading comes in the pause
     // after the second read-out (~2.7 s): the start command goes out in
     // the first pause, the fetch a period later finds the bus taken.
-    assert!(secs < 3.0, "bus: T/RH polling waited for the read-out ({secs} s)");
+    assert!(secs < 3.0, "T/RH polling waited for the read-out ({secs} s)");
     nv_should_not_be_written(&s);
 }
 
@@ -111,7 +111,7 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
     let mut restored_at = None;
     for _ in 0..600 {
         s.run(10);
-        assert_eq!(s.clock(), 0, "nv: the motor ran before or despite the stored Off");
+        assert_eq!(s.clock(), 0, "the motor ran before or despite the stored Off");
         if restored_at.is_none() && s.now_ms() % 200 == 0 && s.log_contains("power=false") {
             restored_at = Some(s.now_ms());
         }
@@ -120,9 +120,9 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
         }
     }
     eprintln!("stored Off restored by {restored_at:?} ms");
-    assert_eq!(s.episodes(), 0, "nv: the motor ran before or despite the stored Off");
-    assert!(s.log_contains("nv: load attempt 1 failed"), "nv: the read-out was not delayed by a retry");
-    assert!(s.log_contains("power=false"), "nv: the stored Off was not restored");
+    assert_eq!(s.episodes(), 0, "the motor ran before or despite the stored Off");
+    assert!(s.log_contains("nv: load attempt 1 failed"), "the read-out was not delayed by a retry");
+    assert!(s.log_contains("power=false"), "the stored Off was not restored");
 }
 
 #[test]
@@ -138,10 +138,10 @@ fn a_failed_read_out_runs_the_motor_only_after_it_has_ended() {
         }
     }
     eprintln!("motor started at {} ms", s.now_ms());
-    assert!(started, "nv: the motor did not start after the failed read-out");
+    assert!(started, "the motor did not start after the failed read-out");
     let reads = s.b.ee.borrow().reads;
     s.run(1000);
-    assert_eq!(s.b.ee.borrow().reads, reads, "nv: the motor ran while the EEPROM was still being read");
+    assert_eq!(s.b.ee.borrow().reads, reads, "the motor ran while the EEPROM was still being read");
 }
 
 /// With a filter tag fitted the

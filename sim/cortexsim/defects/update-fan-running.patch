@@ -1,6 +1,6 @@
 Board: mb3
 Suite: update
-Fails: miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets: update: hand-over before standstill
+Fails: miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets: hand-over before standstill
 
 --- a/mcu/crates/link-service/src/host_link.rs
 +++ b/mcu/crates/link-service/src/host_link.rs

@@ -80,7 +80,7 @@ fn no_delay_in_a_transfer_blocks_a_bus() {
         })).collect();
         runs.into_iter().filter_map(|run| run.join().unwrap()).collect()
     });
-    assert!(lost.is_empty(), "bus: {lost:?}");
+    assert!(lost.is_empty(), "lost: {lost:?}");
 }
 
 /// A sensor bus that is blocked from before the start does not make the start a failed

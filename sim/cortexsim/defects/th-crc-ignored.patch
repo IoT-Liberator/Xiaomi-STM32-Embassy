@@ -1,6 +1,6 @@
 Board: mb3
 Suite: climate
-Fails: corrupt_frames_are_never_reported: crc: corrupt reading reported
+Fails: corrupt_frames_are_never_reported: corrupt reading reported
 
 --- a/mcu/crates/drivers/sht3x/src/lib.rs
 +++ b/mcu/crates/drivers/sht3x/src/lib.rs

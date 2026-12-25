@@ -27,35 +27,35 @@ fn fault_reset_should_not_have_been_requested(s: &Sim, msg: &str) {
 /// reset, which would clear the timer too.
 fn handler_stopped_the_timer(s: &Sim, d: &mut Deadline) {
     let gate_stops = d.stats(s).gate_stops;
-    assert!(!tim5_enabled_at(&d.log, u64::MAX), "fault: handler did not stop the timer");
-    assert_eq!(gate_stops, 0, "fault: the deadline gate stopped the clock before the handler did");
+    assert!(!tim5_enabled_at(&d.log, u64::MAX), "handler did not stop the timer");
+    assert_eq!(gate_stops, 0, "the deadline gate stopped the clock before the handler did");
 }
 
 fn fault_before_mark_requests_reset(fault: Fault) {
     let (mut s, _d) = prepare_fault();
-    start_healthy_fan(&mut s, "fault: fan did not start");
+    start_healthy_fan(&mut s, "fan did not start");
     s.run(1000);
-    assert_eq!(record(&s), 0xB07A_01FE, "fault: wrong record");
+    assert_eq!(record(&s), 0xB07A_01FE, "wrong record");
     inject_fault(&mut s, fault);
-    wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
-    s.reset_should_have_been_requested("fault: no reset before the healthy mark");
+    wait_for_stop(&mut s, "clock did not stop within 50 ms");
+    s.reset_should_have_been_requested("no reset before the healthy mark");
     clock_stays_stopped(&mut s);
-    assert_eq!(record(&s), 0xB07A_01FE, "fault: wrong record");
+    assert_eq!(record(&s), 0xB07A_01FE, "wrong record");
 }
 
 /// The firmware starts again, and the next start judges the stop (`restart.rs`).
 fn fault_after_mark_requests_reset(fault: Fault, expected: &[&str]) {
     let (mut s, mut d) = prepare_fault();
-    start_healthy_fan(&mut s, "fault: fan did not start");
+    start_healthy_fan(&mut s, "fan did not start");
     s.run(1000);
-    assert_eq!(s.clock(), DEMAND_HZ, "fault: fan not running before injection");
+    assert_eq!(s.clock(), DEMAND_HZ, "fan not running before injection");
     wait_for_fault_healthy_mark(&mut s);
     inject_fault(&mut s, fault);
-    wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
-    s.reset_should_have_been_requested("fault: no reset after the healthy mark");
+    wait_for_stop(&mut s, "clock did not stop within 50 ms");
+    s.reset_should_have_been_requested("no reset after the healthy mark");
     handler_stopped_the_timer(&s, &mut d);
     clock_stays_stopped(&mut s);
-    assert_eq!(record(&s), 0xB07A_00FF, "fault: wrong record");
+    assert_eq!(record(&s), 0xB07A_00FF, "wrong record");
     fault_log_should_contain(&s, expected);
 }
 
@@ -65,14 +65,14 @@ fn three_faulting_starts_end_in_the_loader_window() {
     for expected in [0xB07A_01FEu32, 0xB07A_02FD, 0xB07A_03FC] {
         let resets = s.b.reset_log.len();
         enter_through_the_stand_in_loader(&mut s);
-        start_healthy_fan(&mut s, "fault: fan did not start");
+        start_healthy_fan(&mut s, "fan did not start");
         s.run(1000);
-        assert_eq!(record(&s), expected, "fault: wrong record");
+        assert_eq!(record(&s), expected, "wrong record");
         inject_fault(&mut s, Fault::Panic);
-        wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
-        s.reset_should_have_been_requested("fault: no reset before the healthy mark");
-        assert_eq!(s.b.reset_log.len(), resets + 1, "fault: no reset before the healthy mark");
-        assert_eq!(record(&s), expected, "fault: record lost across the simulated reset");
+        wait_for_stop(&mut s, "clock did not stop within 50 ms");
+        s.reset_should_have_been_requested("no reset before the healthy mark");
+        assert_eq!(s.b.reset_log.len(), resets + 1, "no reset before the healthy mark");
+        assert_eq!(record(&s), expected, "record lost across the simulated reset");
     }
     // Restore the loader hand-off and its SysTick return vector for the
     // fourth entry.
@@ -82,19 +82,19 @@ fn three_faulting_starts_end_in_the_loader_window() {
     // The starts of the fan count from power-on, so compare with the count at the entry.
     let episodes = s.episodes();
     s.run(200);
-    assert_eq!(s.pc(), 0x0800_010C, "fault: loader did not regain control after three faulting starts");
+    assert_eq!(s.pc(), 0x0800_010C, "loader did not regain control after three faulting starts");
     assert_eq!(s.read32(0xE000_ED08), 0x0800_0000);
     assert_eq!(s.read32(0xE000_E010) & 7, 7);
     assert_eq!(s.b.mcu.cpu.regs.primask, 0);
     assert_eq!(s.b.mcu.cpu.regs.r[13], 0x2000_1000);
-    assert_eq!(record(&s), 0xB07A_00FF, "fault: wrong record");
+    assert_eq!(record(&s), 0xB07A_00FF, "wrong record");
     assert_eq!(s.clock(), 0);
-    assert_eq!(s.episodes(), episodes, "fault: fan started during the loader window");
+    assert_eq!(s.episodes(), episodes, "fan started during the loader window");
     assert_eq!(s.read32(0x4001_100C) & 0x2000, 0x2000);
     s.run(3500);
-    assert_eq!(record(&s), 0xB07A_00FF, "fault: wrong record");
-    assert_eq!(s.pc(), 0x0800_010C, "fault: loader did not regain control after three faulting starts");
-    assert_eq!(s.episodes(), episodes, "fault: fan started during the loader window");
+    assert_eq!(record(&s), 0xB07A_00FF, "wrong record");
+    assert_eq!(s.pc(), 0x0800_010C, "loader did not regain control after three faulting starts");
+    assert_eq!(s.episodes(), episodes, "fan started during the loader window");
 }
 
 #[test]
@@ -130,21 +130,21 @@ fn a_critical_section_stall_before_the_healthy_mark_stops_the_fan_and_requests_a
 #[test]
 fn a_fault_with_a_damaged_record_halts() {
     let (mut s, mut d) = prepare_fault();
-    start_healthy_fan(&mut s, "fault: fan did not start");
+    start_healthy_fan(&mut s, "fan did not start");
     s.run(1000);
     s.write32(RECORD, 0x1234_5678);
     inject_fault(&mut s, Fault::Panic);
-    wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested without a valid record");
+    wait_for_stop(&mut s, "clock did not stop within 50 ms");
+    fault_reset_should_not_have_been_requested(&s, "reset requested without a valid record");
     handler_stopped_the_timer(&s, &mut d);
     clock_stays_stopped(&mut s);
-    assert_eq!(record(&s), 0x1234_5678, "fault: wrong record");
+    assert_eq!(record(&s), 0x1234_5678, "wrong record");
 }
 
 #[test]
 fn a_fault_silences_the_buzzer() {
     let (mut s, mut d) = prepare_fault();
-    start_healthy_fan(&mut s, "fault: fan did not start");
+    start_healthy_fan(&mut s, "fan did not start");
     wait_for_fault_healthy_mark(&mut s);
     // Without a valid record it halts, so that what the handler did can be seen.
     s.write32(RECORD, 0x1234_5678);
@@ -159,16 +159,16 @@ fn a_fault_silences_the_buzzer() {
             break;
         }
     }
-    assert!(on, "fault: buzzer did not start");
+    assert!(on, "buzzer did not start");
     inject_fault(&mut s, Fault::Panic);
-    wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
+    wait_for_stop(&mut s, "clock did not stop within 50 ms");
     handler_stopped_the_timer(&s, &mut d);
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested without a valid record");
-    assert_eq!(s.read32(0x4001_043C), 0, "fault: buzzer not silenced");
+    fault_reset_should_not_have_been_requested(&s, "reset requested without a valid record");
+    assert_eq!(s.read32(0x4001_043C), 0, "buzzer not silenced");
     s.button(false);
     for _ in 0..20 {
         s.run(100);
-        assert!(!s.buzzer_sounding(), "fault: buzzer restarted");
+        assert!(!s.buzzer_sounding(), "buzzer restarted");
         assert_eq!(s.clock(), 0);
     }
     fault_log_should_contain(&s, &["fault: panic"]);
@@ -196,12 +196,12 @@ fn an_unexpected_interrupt_after_the_healthy_mark_stops_the_fan_and_requests_a_r
 #[test]
 fn hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
     let (mut s, mut d) = prepare_fault();
-    start_healthy_fan(&mut s, "fault: fan did not start");
+    start_healthy_fan(&mut s, "fan did not start");
     s.run(1000);
     wait_for_fault_healthy_mark(&mut s);
     // Without a valid record it halts, so that what the handler did can be seen.
     s.write32(RECORD, 0x1234_5678);
-    assert_eq!(s.clock(), DEMAND_HZ, "fault: fan not running before injection");
+    assert_eq!(s.clock(), DEMAND_HZ, "fan not running before injection");
     let pc = s.symbol("HardFault") & !1;
     let top = s.symbol("_stack_start") as i64;
     // In thread mode a pending interrupt may enter first and stack below
@@ -220,13 +220,13 @@ fn hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
     // The core may be asleep in the idle loop's WFI; a new PC runs now.
     s.b.mcu.cpu.sleeping = false;
     s.b.mcu.sys.cpu_sleeping.set(false);
-    wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
+    wait_for_stop(&mut s, "clock did not stop within 50 ms");
     handler_stopped_the_timer(&s, &mut d);
     let sp = s.b.mcu.cpu.regs.r[13] as i64;
-    assert!(top - 4096 <= sp && sp <= top, "fault: MSP was not reloaded near stack start");
+    assert!(top - 4096 <= sp && sp <= top, "MSP was not reloaded near stack start");
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: HardFault"]);
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested without a valid record");
+    fault_reset_should_not_have_been_requested(&s, "reset requested without a valid record");
 }
 
 #[test]
@@ -237,27 +237,27 @@ fn a_supervisor_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset(
 #[test]
 fn a_fault_behind_an_open_door_does_not_restart_the_fan() {
     let (mut s, _d) = prepare_fault();
-    start_healthy_fan(&mut s, "fault: fan did not start");
+    start_healthy_fan(&mut s, "fan did not start");
     s.run(1000);
     wait_for_fault_healthy_mark(&mut s);
     // Without a valid record it halts, so that what the handler did can be seen.
     s.write32(RECORD, 0x1234_5678);
     s.b.set_door(true);
-    wait_for_stop(&mut s, "fault: door did not stop clock");
+    wait_for_stop(&mut s, "door did not stop clock");
     inject_fault(&mut s, Fault::Panic);
     s.run(50);
     s.b.set_door(false);
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: panic"]);
-    fault_reset_should_not_have_been_requested(&s, "fault: reset requested without a valid record");
+    fault_reset_should_not_have_been_requested(&s, "reset requested without a valid record");
 }
 
 #[test]
 fn the_fan_keeps_running_without_a_fault() {
     let (mut s, _d) = prepare_fault();
-    start_healthy_fan(&mut s, "fault: fan did not start");
+    start_healthy_fan(&mut s, "fan did not start");
     for _ in 0..50 {
         s.run(100);
-        assert_eq!(s.clock(), DEMAND_HZ, "fault: control fan stopped");
+        assert_eq!(s.clock(), DEMAND_HZ, "the fan stopped");
     }
 }

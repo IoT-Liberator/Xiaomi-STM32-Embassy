@@ -1,7 +1,7 @@
 Board: mb3
 Suite: climate
-Fails: a_silent_sensor_is_reported_as_no_reading_and_as_a_fault: fault: 91:3 bit 3 is
-Fails: a_sensor_that_never_answers_is_a_fault_from_boot: fault: 91:3 bit 3 is
+Fails: a_silent_sensor_is_reported_as_no_reading_and_as_a_fault: 91:3 bit 3 is
+Fails: a_sensor_that_never_answers_is_a_fault_from_boot: 91:3 bit 3 is
 
 --- a/mcu/crates/link-service/src/host_link/report_state.rs
 +++ b/mcu/crates/link-service/src/host_link/report_state.rs

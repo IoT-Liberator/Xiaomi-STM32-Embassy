@@ -1,6 +1,6 @@
 Board: mb3
 Suite: particles
-Fails: sensor_silence_falls_back_to_the_no_reading_speed: stale: no-reading speed not reached
+Fails: sensor_silence_falls_back_to_the_no_reading_speed: no-reading speed not reached
 
 --- a/mcu/crates/purifier-runtime/src/fresh_readings.rs
 +++ b/mcu/crates/purifier-runtime/src/fresh_readings.rs

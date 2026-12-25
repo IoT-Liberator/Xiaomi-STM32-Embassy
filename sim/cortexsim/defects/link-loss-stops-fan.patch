@@ -1,6 +1,6 @@
 Board: mb3
 Suite: link
-Fails: host_loss_keeps_the_fan_running_and_the_interlock_alive: host loss: the clock after host loss
+Fails: host_loss_keeps_the_fan_running_and_the_interlock_alive: the clock after host loss
 
 --- a/mcu/crates/purifier-runtime/src/hz_cycle.rs
 +++ b/mcu/crates/purifier-runtime/src/hz_cycle.rs

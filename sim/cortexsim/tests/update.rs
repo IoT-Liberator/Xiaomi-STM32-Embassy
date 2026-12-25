@@ -28,9 +28,9 @@ fn the_running_image_is_described_on_service_91() {
     let mut s = prepare_link();
     s.establish();
     let version = s.get(91, 5);
-    assert!(is_version(&version), "update: 91:5 is {version}");
+    assert!(is_version(&version), "91:5 is {version}");
     let image = s.get(91, 4);
-    assert!(image == "-4004" || is_image(&image), "update: 91:4 is {image}");
+    assert!(image == "-4004" || is_image(&image), "91:4 is {image}");
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     s.establish();
     s.set(2, 5, "3");
     s.set(2, 4, "3");
-    s.wait_for_clock(hz::MANUAL[2], FIRST_START_MS).expect("update: fan did not reach level 3");
+    s.wait_for_clock(hz::MANUAL[2], FIRST_START_MS).expect("fan did not reach level 3");
     // A counted attempt (record word for one, boot_attempt.rs): only a
     // verified flag clears it.
     s.write32(0x2003_FFF0, 0xB07A_01FE);
@@ -63,7 +63,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
             break;
         }
     }
-    assert!(stopped.is_some(), "update: fan not stopped after update_fw");
+    assert!(stopped.is_some(), "fan not stopped after update_fw");
     // The hand-over waits for the standstill (500 ms quiet), at most
     // MIIO_UPDATE_STOP_MAX_MS.
     let mut flagged = None;
@@ -74,26 +74,26 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
             break;
         }
     }
-    let flagged = flagged.expect("update: flag byte not programmed");
+    let flagged = flagged.expect("flag byte not programmed");
     // The flag sector's erase comes after the
     // wait and must not stand in for it.
     let erase_ms = cortexsim_core::f4::flash::erase_us(2, 0) / 1000;
-    assert!(flagged >= 400 + erase_ms, "update: hand-over before standstill ({flagged} ms after the stop)");
+    assert!(flagged >= 400 + erase_ms, "hand-over before standstill ({flagged} ms after the stop)");
     let answered = s.now_ms();
     s.run(1000);
     let lines = s.b.host.lines_since("", answered);
     let all = s.b.host.lines_since("", asked);
-    assert!(lines.is_empty(), "update: the application spoke after update_fw: {lines:?} ({answered} ms; all since the request: {all:?})");
-    assert_eq!(s.read8(FLAG), 1, "update: flag byte not programmed");
+    assert!(lines.is_empty(), "the application spoke after update_fw: {lines:?} ({answered} ms; all since the request: {all:?})");
+    assert_eq!(s.read8(FLAG), 1, "flag byte not programmed");
     for a in [0x0800_8001, SECTOR2_END] {
-        assert_eq!(s.read8(a), 0xFF, "update: flag sector not erased");
+        assert_eq!(s.read8(a), 0xFF, "flag sector not erased");
     }
     for a in OUTSIDE {
-        assert_eq!(s.read8(a), 0x5A, "update: flash outside the flag sector changed");
+        assert_eq!(s.read8(a), 0x5A, "flash outside the flag sector changed");
     }
-    assert_eq!(before, read_slot_samples(&s), "update: flash outside the flag sector changed");
-    s.reset_should_have_been_requested("update: no system reset after update_fw");
-    assert_eq!(s.read32(0x2003_FFF0), 0xB07A_00FF, "update: attempts not cleared after a verified flag");
+    assert_eq!(before, read_slot_samples(&s), "flash outside the flag sector changed");
+    s.reset_should_have_been_requested("no system reset after update_fw");
+    assert_eq!(s.read32(0x2003_FFF0), 0xB07A_00FF, "attempts not cleared after a verified flag");
 }
 
 #[test]
@@ -101,14 +101,14 @@ fn an_update_works_for_a_host_that_never_probed_service_91() {
     let mut s = prepare_link();
     s.write8(FLAG, 0x00);
     s.wait_line("get_down", 4000, 0).unwrap();
-    s.wait_for_clock(hz::AUTO, 3000).expect("update: auto fan did not start");
+    s.wait_for_clock(hz::AUTO, 3000).expect("auto fan did not start");
     s.b.host.poll_update = true;
     // Erasing the flag sector takes up to 400 ms (16 KiB sector, x8).
     // 1500 ms is the budget without the erase (CortexSim's docs/SCENARIO_TIMING.md).
     let erase_ms = cortexsim_core::f4::flash::erase_us(2, 0) / 1000;
     s.run(1500 + erase_ms);
-    assert_eq!(s.clock(), 0, "update: fan running after update_fw");
-    assert_eq!(s.read8(FLAG), 1, "update: flag byte not programmed");
-    s.reset_should_have_been_requested("update: no system reset after update_fw");
+    assert_eq!(s.clock(), 0, "fan running after update_fw");
+    assert_eq!(s.read8(FLAG), 1, "flag byte not programmed");
+    s.reset_should_have_been_requested("no system reset after update_fw");
 }
 

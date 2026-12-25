@@ -1,6 +1,6 @@
 Board: mb3
 Suite: settings_memory
-Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use: bus: T/RH polling waited for the read-out
+Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use: T/RH polling waited for the read-out
 
 --- a/mcu/apps/app-3h/src/i2c1.rs
 +++ b/mcu/apps/app-3h/src/i2c1.rs

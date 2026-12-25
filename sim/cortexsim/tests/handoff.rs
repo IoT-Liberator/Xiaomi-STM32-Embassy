@@ -10,7 +10,7 @@ const UNUSED_LINE: u32 = 0x0000_0020;
 const DMA_LINES: [u16; 4] = [15, 57, 58, 70];
 
 fn unused_line_should_be_disabled(s: &Sim) {
-    assert_eq!(s.read32(0xE000_E100) & UNUSED_LINE, 0, "handoff: a left-over interrupt line is still enabled");
+    assert_eq!(s.read32(0xE000_E100) & UNUSED_LINE, 0, "a left-over interrupt line is still enabled");
 }
 
 #[test]
@@ -19,9 +19,9 @@ fn firmware_starts_normally_from_the_stock_hand_off_state() {
     s.preset_stock_handoff();
     s.run(1);
     s.write32(0xE000_E200, UNUSED_LINE);
-    s.wait_for_clock(DEMAND_HZ, 3000).expect("handoff: fan did not start");
+    s.wait_for_clock(DEMAND_HZ, 3000).expect("fan did not start");
     s.run(300);
-    assert_eq!(s.clock(), DEMAND_HZ, "handoff: fan did not keep running");
+    assert_eq!(s.clock(), DEMAND_HZ, "fan did not keep running");
     unused_line_should_be_disabled(&s);
 }
 
@@ -42,16 +42,16 @@ fn a_request_arriving_around_the_hand_off_never_reaches_a_run_time_handler() {
     for _ in 0..3 {
         s.step();
     }
-    assert_eq!(s.b.mcu.cpu.regs.primask, 1, "handoff: the start-up table did not mask interrupts");
-    assert_eq!(s.b.mcu.cpu.ipsr & 0x1FF, 0, "handoff: still inside an exception handler");
+    assert_eq!(s.b.mcu.cpu.regs.primask, 1, "the start-up table did not mask interrupts");
+    assert_eq!(s.b.mcu.cpu.ipsr & 0x1FF, 0, "still inside an exception handler");
     // On the device the clean-up's peripheral reset removes the DMA
     // requests; here the test drives the lines. Line 5 stays asserted.
     for l in DMA_LINES {
         s.irq_line(l, false);
     }
-    s.wait_for_clock(DEMAND_HZ, 3000).expect("handoff: fan did not start after a request around the hand-off");
+    s.wait_for_clock(DEMAND_HZ, 3000).expect("fan did not start after a request around the hand-off");
     s.run(300);
-    assert_eq!(s.clock(), DEMAND_HZ, "handoff: fan did not keep running");
+    assert_eq!(s.clock(), DEMAND_HZ, "fan did not keep running");
     unused_line_should_be_disabled(&s);
 }
 
@@ -59,6 +59,6 @@ fn a_request_arriving_around_the_hand_off_never_reaches_a_run_time_handler() {
 fn hand_off_preset_is_visible_before_the_first_instruction() {
     let mut s = prepare();
     s.preset_stock_handoff();
-    assert_eq!(s.read32(0xE000_E100) & 0x0000_8020, 0x0000_8020, "handoff: preset interrupt enables not visible");
-    assert_eq!(s.read32(0xE000_E104) & 0x0600_0000, 0x0600_0000, "handoff: preset interrupt enables not visible");
+    assert_eq!(s.read32(0xE000_E100) & 0x0000_8020, 0x0000_8020, "preset interrupt enables not visible");
+    assert_eq!(s.read32(0xE000_E104) & 0x0600_0000, 0x0600_0000, "preset interrupt enables not visible");
 }

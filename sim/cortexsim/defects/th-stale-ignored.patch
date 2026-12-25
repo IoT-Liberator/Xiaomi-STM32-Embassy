@@ -1,6 +1,6 @@
 Board: mb3
 Suite: climate
-Fails: a_silent_sensor_is_reported_as_no_reading_and_as_a_fault: stale: reading kept after the sensor went silent
+Fails: a_silent_sensor_is_reported_as_no_reading_and_as_a_fault: reading kept after the sensor went silent
 
 --- a/mcu/crates/purifier-runtime/src/fresh_readings.rs
 +++ b/mcu/crates/purifier-runtime/src/fresh_readings.rs

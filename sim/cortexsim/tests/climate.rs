@@ -17,7 +17,7 @@ fn climate_now(s: &mut Sim) -> (String, String) {
 }
 
 fn wait_for_climate(s: &mut Sim, temp: i32, rh: u32, limit: u64) {
-    wait_for_climate_or(s, temp, rh, limit, "climate: reading not reported");
+    wait_for_climate_or(s, temp, rh, limit, "reading not reported");
 }
 
 fn wait_for_climate_or(s: &mut Sim, temp: i32, rh: u32, limit: u64, failure: &str) {
@@ -52,9 +52,9 @@ fn wait_for_climate_fault(s: &mut Sim, active: bool, limit: u64) {
         }
         s.run(100);
     }
-    assert!(!active || st.0, "stale: reading kept after the sensor went silent");
-    assert!(active || !st.0, "climate: reading not reported");
-    panic!("fault: 91:3 bit 3 is {}", st.1);
+    assert!(!active || st.0, "reading kept after the sensor went silent");
+    assert!(active || !st.0, "reading not reported");
+    panic!("91:3 bit 3 is {}", st.1);
 }
 
 fn climate_stays(s: &mut Sim, null: bool, fault: bool, duration: u64, failure: &str) {
@@ -76,8 +76,8 @@ fn air_telemetry_carries_temperature_and_humidity() {
     s.b.sht.borrow_mut().rh_permille = 801;
     wait_for_climate(&mut s, -57, 801, 4000);
     let th = s.b.sht.borrow();
-    assert_eq!(th.start_commands, 1, "climate: unexpected start count");
-    assert_eq!(th.unknown_commands, 0, "climate: unknown command");
+    assert_eq!(th.start_commands, 1, "unexpected start count");
+    assert_eq!(th.unknown_commands, 0, "unknown command");
 }
 
 #[test]
@@ -96,10 +96,10 @@ fn corrupt_frames_are_never_reported() {
     let t0 = s.now_ms();
     while s.now_ms() - t0 < 3000 {
         let (t, h) = climate_now(&mut s);
-        assert!(["23.4", NONE].contains(&t.as_str()) && ["40", NONE].contains(&h.as_str()), "crc: corrupt reading reported ({t}, {h})");
+        assert!(["23.4", NONE].contains(&t.as_str()) && ["40", NONE].contains(&h.as_str()), "corrupt reading reported ({t}, {h})");
         s.run(100);
     }
-    assert!(s.b.sht.borrow().frames_read - before >= 3, "crc: the sensor was not read while corrupt");
+    assert!(s.b.sht.borrow().frames_read - before >= 3, "the sensor was not read while corrupt");
 }
 
 #[test]
@@ -109,15 +109,15 @@ fn a_silent_sensor_is_reported_as_no_reading_and_as_a_fault() {
     wait_for_climate(&mut s, 215, 400, 5000);
     // A reading comes before the settings are restored and the fan starts;
     // the comparison needs a running fan.
-    s.wait_for_clock(hz::AUTO, 3000).expect("climate: the fan did not start");
+    s.wait_for_clock(hz::AUTO, 3000).expect("the fan did not start");
     let clock = s.clock();
     s.b.sht.borrow_mut().silent = true;
     wait_for_climate_fault(&mut s, true, 8000);
-    climate_stays(&mut s, true, true, 1500, "stale: the no-reading state did not hold");
-    assert_eq!(s.clock(), clock, "climate: fan clock changed");
+    climate_stays(&mut s, true, true, 1500, "the no-reading state did not hold");
+    assert_eq!(s.clock(), clock, "fan clock changed");
     s.b.sht.borrow_mut().silent = false;
     wait_for_climate_fault(&mut s, false, 6000);
-    climate_stays(&mut s, false, false, 1500, "climate: recovery did not hold");
+    climate_stays(&mut s, false, false, 1500, "recovery did not hold");
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn a_sensor_that_never_answers_is_a_fault_from_boot() {
     s.b.sht.borrow_mut().silent = true;
     s.establish();
     wait_for_climate_fault(&mut s, true, 8000);
-    climate_stays(&mut s, true, true, 1500, "stale: the no-reading state did not hold");
+    climate_stays(&mut s, true, true, 1500, "the no-reading state did not hold");
 }
 
 #[test]
@@ -136,8 +136,8 @@ fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
     wait_for_climate(&mut s, 215, 400, 5000);
     s.b.sht.borrow_mut().lose_mode();
     s.b.sht.borrow_mut().temp_deci_c = 250;
-    wait_for_climate_or(&mut s, 250, 400, 10_000, "restart: readings did not resume");
-    assert_eq!(s.b.sht.borrow().start_commands, 2, "restart: unexpected start count");
+    wait_for_climate_or(&mut s, 250, 400, 10_000, "readings did not resume");
+    assert_eq!(s.b.sht.borrow().start_commands, 2, "unexpected start count");
     // The part refuses a read while it has no result, and the driver starts
     // over after any bus error. A frame that fails its checksum is the
     // driver's other way to a restart, and the one the defect `th-no-restart` removes.
@@ -148,11 +148,11 @@ fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
     }
     let t0 = s.now_ms();
     while s.b.sht.borrow().start_commands == 2 {
-        assert!(s.now_ms() - t0 < 10_000, "restart: readings did not resume: no new start after bad frames");
+        assert!(s.now_ms() - t0 < 10_000, "readings did not resume: no new start after bad frames");
         s.run(100);
     }
     s.b.sht.borrow_mut().corrupt_crc = false;
-    wait_for_climate_or(&mut s, 215, 400, 10_000, "restart: readings did not resume");
-    assert_eq!(s.b.sht.borrow().start_commands, 3, "restart: unexpected start count");
+    wait_for_climate_or(&mut s, 215, 400, 10_000, "readings did not resume");
+    assert_eq!(s.b.sht.borrow().start_commands, 3, "unexpected start count");
 }
 

@@ -36,8 +36,8 @@ fn only_filter(s: &mut Sim, since: u64, duration: u64, hours: i64, pct: i64, fai
 }
 
 fn set_manual_level(s: &mut Sim, level: u32) {
-    assert_eq!(s.set(2, 5, "3"), 0, "filter: manual mode refused");
-    assert_eq!(s.set(2, 4, &level.to_string()), 0, "filter: level refused");
+    assert_eq!(s.set(2, 5, "3"), 0, "manual mode refused");
+    assert_eq!(s.set(2, 4, &level.to_string()), 0, "level refused");
 }
 
 /// Wear follows the PM2.5 class of the air, not the fan level: header 0x43
@@ -49,12 +49,12 @@ fn wear_window(s: &mut Sim, used: u32, pm: u16, level: u32, early: u64, later: u
     s.establish();
     set_manual_level(s, level);
     let (h, p) = collect_filter(s, 0, early);
-    assert!(h.contains(&100), "wear: initial hour missing");
-    assert!(p.contains(&97), "wear: initial life missing");
-    assert!(!h.contains(&101), "wear: advanced too early");
+    assert!(h.contains(&100), "initial hour missing");
+    assert!(p.contains(&97), "initial life missing");
+    assert!(!h.contains(&101), "the next hour came too early");
     let since = s.now_ms();
     let (h, _) = collect_filter(s, since, later);
-    assert!(h.contains(&101), "wear: next hour missing");
+    assert!(h.contains(&101), "next hour missing");
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn stored_filter_values_are_reported() {
     let mut s = prepare_link();
     seed_filter(&s, 360_000, 3500);
     s.establish();
-    only_filter(&mut s, 0, 3000, 100, 97, "seed: stored values missing");
+    only_filter(&mut s, 0, 3000, 100, 97, "stored values missing");
 }
 
 #[test]
@@ -93,20 +93,20 @@ fn a_stopped_fan_does_not_wear_the_filter() {
     let mut s = prepare_link();
     seed_filter(&s, 363_590, 3500);
     s.establish();
-    assert_eq!(s.set(2, 2, "false"), 0, "stopped: power off refused");
+    assert_eq!(s.set(2, 2, "false"), 0, "power off refused");
     let (h, _) = collect_filter(&mut s, 0, 20_000);
-    assert!(h.contains(&100), "stopped: initial hour missing");
-    assert!(!h.contains(&101), "stopped: advanced while off");
+    assert!(h.contains(&100), "initial hour missing");
+    assert!(!h.contains(&101), "the filter wore while the unit was off");
     s.b.set_door(true);
-    assert_eq!(s.set(2, 2, "true"), 0, "stopped: power on refused");
+    assert_eq!(s.set(2, 2, "true"), 0, "power on refused");
     let since = s.now_ms();
     let (h, _) = collect_filter(&mut s, since, 20_000);
-    assert!(!h.contains(&101), "stopped: advanced with door open");
+    assert!(!h.contains(&101), "the filter wore with the door open");
     // Two-sided: with the door closed again the same demand does wear the filter.
     s.b.set_door(false);
     let since = s.now_ms();
     let (h, _) = collect_filter(&mut s, since, 16_000);
-    assert!(h.contains(&101), "stopped: no wear after the door closed");
+    assert!(h.contains(&101), "no wear after the door closed");
 }
 
 #[test]
@@ -115,8 +115,8 @@ fn an_unrecognised_eeprom_gives_no_filter_values() {
     s.b.ee.borrow_mut().blank();
     s.establish();
     s.run(5000);
-    assert_eq!(s.get(4, 5), "-4004", "unknown: 4:5 has a value");
-    assert_eq!(s.get(4, 3), "-4004", "unknown: 4:3 has a value");
+    assert_eq!(s.get(4, 5), "-4004", "4:5 has a value");
+    assert_eq!(s.get(4, 3), "-4004", "4:3 has a value");
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn an_out_of_range_filter_life_falls_back_to_the_default() {
     let mut s = prepare_link();
     seed_filter(&s, 1_260_000, 0);
     s.establish();
-    only_filter(&mut s, 0, 3000, 350, 90, "seed: default life missing");
+    only_filter(&mut s, 0, 3000, 350, 90, "default life missing");
 }
 
 #[test]
@@ -132,5 +132,5 @@ fn an_exhausted_filter_reports_zero() {
     let mut s = prepare_link();
     seed_filter(&s, 7_203_600, 2000);
     s.establish();
-    only_filter(&mut s, 0, 3000, 2001, 0, "seed: exhausted life missing");
+    only_filter(&mut s, 0, 3000, 2001, 0, "exhausted life missing");
 }

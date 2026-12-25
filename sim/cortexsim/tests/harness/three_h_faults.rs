@@ -42,7 +42,7 @@ pub fn wait_for_fault_healthy_mark(s: &mut Sim) {
         }
         s.run(50);
     }
-    panic!("fault: healthy mark missing");
+    panic!("healthy mark missing");
 }
 
 #[derive(Clone, Copy)]
@@ -80,7 +80,7 @@ fn run_to(s: &mut Sim, level: u32) {
         let next = s.b.mcu.ns() + 500;
         s.b.run_until_ns(next);
     }
-    panic!("fault: the processor never ran at level {level}");
+    panic!("the processor never ran at level {level}");
 }
 
 /// Go on at `address`, as after a call from where the program is.
@@ -144,12 +144,12 @@ pub fn wait_for_stop(s: &mut Sim, msg: &str) {
 pub fn clock_stays_stopped(s: &mut Sim) {
     for _ in 0..50 {
         s.run(100);
-        assert_eq!(s.clock(), 0, "fault: clock restarted after fault");
+        assert_eq!(s.clock(), 0, "clock restarted after fault");
     }
 }
 
 pub fn fault_log_should_contain(s: &Sim, expected: &[&str]) {
     for t in expected {
-        assert!(s.log_contains(t), "fault: missing expected log {t}: {:?}", s.log());
+        assert!(s.log_contains(t), "missing expected log {t}: {:?}", s.log());
     }
 }

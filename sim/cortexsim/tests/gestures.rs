@@ -41,7 +41,7 @@ fn never_was(s: &mut Sim, siid: u32, piid: u32, v: &str, since: u64, failure: &s
 }
 
 fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
-    assert_eq!(s.set(siid, piid, v), 0, "input: {siid}:{piid} {v} refused");
+    assert_eq!(s.set(siid, piid, v), 0, "{siid}:{piid} {v} refused");
 }
 
 fn seed_filter_use(s: &mut Sim, used: u32) {
@@ -58,7 +58,7 @@ fn a_short_touch_is_the_next_mode() {
     let mut s = prepare_link();
     s.establish();
     touch(&mut s, 200);
-    should_become(&mut s, 2, 5, "1", "input: short touch did not move Auto to Sleep");
+    should_become(&mut s, 2, 5, "1", "short touch did not move Auto to Sleep");
 }
 
 #[test]
@@ -67,9 +67,9 @@ fn a_touch_held_three_seconds_switches_power() {
     s.establish();
     let since = s.now_ms();
     touch(&mut s, 2000);
-    never_was(&mut s, 2, 2, "false", since, "input: power switched before three seconds");
+    never_was(&mut s, 2, 2, "false", since, "power switched before three seconds");
     touch(&mut s, 3300);
-    should_become(&mut s, 2, 2, "false", "input: touch held 3 s did not switch power off");
+    should_become(&mut s, 2, 2, "false", "touch held 3 s did not switch power off");
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn a_short_back_press_is_the_next_brightness() {
     let mut s = prepare_link();
     s.establish();
     back(&mut s, 150);
-    should_become(&mut s, 6, 1, "1", "input: short back press did not dim");
+    should_become(&mut s, 6, 1, "1", "short back press did not dim");
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn the_back_button_held_four_seconds_switches_sound() {
     let mut s = prepare_link();
     s.establish();
     back(&mut s, 4000);
-    should_become(&mut s, 5, 1, "false", "input: back held 4 s did not switch sound off");
+    should_become(&mut s, 5, 1, "false", "back held 4 s did not switch sound off");
 }
 
 #[test]
@@ -93,13 +93,13 @@ fn both_keys_five_seconds_unlock_the_child_lock() {
     let mut s = prepare_link();
     s.establish();
     set_ok(&mut s, 7, 1, "true");
-    should_become(&mut s, 7, 1, "true", "input: child lock not set");
+    should_become(&mut s, 7, 1, "true", "child lock not set");
     let since = s.now_ms();
     touch(&mut s, 200);
-    never_was(&mut s, 2, 5, "1", since, "input: the child lock let a touch change the mode");
+    never_was(&mut s, 2, 5, "1", since, "the child lock let a touch change the mode");
     let since = s.now_ms();
     both(&mut s, 6000);
-    should_become(&mut s, 7, 1, "false", "input: both keys 5 s did not unlock");
+    should_become(&mut s, 7, 1, "false", "both keys 5 s did not unlock");
     s.wait_event(91, 1, 1500, since).unwrap();
 }
 
@@ -108,17 +108,17 @@ fn both_keys_fifteen_seconds_restore_the_defaults() {
     let mut s = prepare_link();
     s.establish();
     set_ok(&mut s, 2, 5, "1");
-    should_become(&mut s, 2, 5, "1", "input: mode not set");
+    should_become(&mut s, 2, 5, "1", "mode not set");
     back(&mut s, 150);
-    should_become(&mut s, 6, 1, "1", "input: brightness not set");
+    should_become(&mut s, 6, 1, "1", "brightness not set");
     let since = s.now_ms();
     both(&mut s, 15500);
-    should_become(&mut s, 2, 5, "0", "input: factory reset did not restore the mode");
-    should_become(&mut s, 6, 1, "0", "input: factory reset did not restore the brightness");
+    should_become(&mut s, 2, 5, "0", "factory reset did not restore the mode");
+    should_become(&mut s, 6, 1, "0", "factory reset did not restore the brightness");
     s.wait_line("restore", 3000, since).unwrap();
     // Passing the 5 s mark on the way does not ask for pairing.
     let pairing = s.b.host.events_since(91, 1, since);
-    assert!(pairing.is_empty(), "input: a factory reset also asked the host to pair");
+    assert!(pairing.is_empty(), "a factory reset also asked the host to pair");
 }
 
 #[test]
@@ -132,8 +132,8 @@ fn the_back_button_held_five_seconds_behind_an_open_door_and_a_tap_reset_the_fil
     s.run(500);
     touch(&mut s, 150);
     s.run(3000);
-    should_become(&mut s, 4, 3, "100", "input: filter life not reset after the confirming tap");
-    should_become(&mut s, 4, 5, "0", "input: filter hours not reset after the confirming tap");
+    should_become(&mut s, 4, 3, "100", "filter life not reset after the confirming tap");
+    should_become(&mut s, 4, 5, "0", "filter hours not reset after the confirming tap");
 }
 
 #[test]
@@ -145,9 +145,9 @@ fn a_filter_reset_without_the_tap_does_nothing() {
     s.b.set_door(true);
     s.run(300);
     back(&mut s, 5300);
-    never_was(&mut s, 4, 3, "100", since, "input: filter reset without confirmation");
+    never_was(&mut s, 4, 3, "100", since, "filter reset without confirmation");
     s.run(6400);
-    never_was(&mut s, 4, 3, "100", since, "input: filter reset without confirmation");
+    never_was(&mut s, 4, 3, "100", since, "filter reset without confirmation");
 }
 
 /// A host that never probed service 91 gets the stock `restore` line instead of
@@ -160,9 +160,9 @@ fn both_keys_held_five_seconds_send_restore_to_a_stock_host() {
     let since = s.now_ms();
     both(&mut s, 6000);
     s.run(2000);
-    assert!(s.b.host.lines_since("restore", since).is_empty(), "input: restore to an unknown host");
+    assert!(s.b.host.lines_since("restore", since).is_empty(), "restore to an unknown host");
     s.run(28_000);
     both(&mut s, 6000);
     s.wait_line("restore", 3000, since).unwrap();
-    assert!(s.b.host.events_since(91, 1, since).is_empty(), "input: an unprobed host got event 91 1");
+    assert!(s.b.host.events_since(91, 1, since).is_empty(), "an unprobed host got event 91 1");
 }

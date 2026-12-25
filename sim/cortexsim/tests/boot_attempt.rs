@@ -16,7 +16,7 @@ const TWO: u32 = 0xB07A_02FD;
 const THREE: u32 = 0xB07A_03FC;
 
 fn record_should_be(s: &Sim, word: u32) {
-    assert_eq!(s.read32(RECORD), word, "bootattempt: wrong record word");
+    assert_eq!(s.read32(RECORD), word, "wrong record word");
 }
 
 fn wait_for_healthy_record(s: &mut Sim) {
@@ -26,11 +26,11 @@ fn wait_for_healthy_record(s: &mut Sim) {
         }
         s.run(50);
     }
-    panic!("bootattempt: healthy mark missing");
+    panic!("healthy mark missing");
 }
 
 fn loader_pc_should_be_stopped(s: &Sim) {
-    assert_eq!(s.pc(), 0x0800_010C, "bootattempt: loader did not regain control");
+    assert_eq!(s.pc(), 0x0800_010C, "loader did not regain control");
 }
 
 /// The ESP32 starts answering from now on.
@@ -52,7 +52,7 @@ fn a_fresh_start_counts_one_attempt_and_marks_it_healthy() {
     record_should_be(&s, ONE);
     host_comes_up(&mut s);
     wait_for_healthy_record(&mut s);
-    s.wait_for_clock(DEMAND_HZ, 3000).expect("bootattempt: fan did not start");
+    s.wait_for_clock(DEMAND_HZ, 3000).expect("fan did not start");
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn without_an_answer_from_the_host_the_boot_stays_counted_and_resets() {
     record_should_be(&s, ONE);
     s.run(1500);
     record_should_be(&s, ONE);
-    s.reset_should_have_been_requested("bootattempt: no reset without an answer from the host");
+    s.reset_should_have_been_requested("no reset without an answer from the host");
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn a_damaged_record_is_a_fresh_start() {
     s.write32(RECORD, 0xB07A_0300);
     s.run(500);
     record_should_be(&s, ONE);
-    s.wait_for_clock(DEMAND_HZ, 3000).expect("bootattempt: fan did not start");
+    s.wait_for_clock(DEMAND_HZ, 3000).expect("fan did not start");
 }
 
 #[test]

@@ -1,8 +1,8 @@
 Board: mb3
 Suite: filter
-Fails: stored_filter_values_are_reported: seed: stored values missing
-Fails: an_out_of_range_filter_life_falls_back_to_the_default: seed: default life missing
-Fails: an_exhausted_filter_reports_zero: seed: exhausted life missing
+Fails: stored_filter_values_are_reported: stored values missing
+Fails: an_out_of_range_filter_life_falls_back_to_the_default: default life missing
+Fails: an_exhausted_filter_reports_zero: exhausted life missing
 
 --- a/mcu/apps/app-3h/src/filter.rs
 +++ b/mcu/apps/app-3h/src/filter.rs

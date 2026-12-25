@@ -1,7 +1,7 @@
 Board: mb3
 Suite: filter
-Fails: heavy_air_wears_at_twice_the_rate: wear: next hour missing
-Fails: medium_air_wears_at_one_and_a_half_times_the_rate: wear: next hour missing
+Fails: heavy_air_wears_at_twice_the_rate: next hour missing
+Fails: medium_air_wears_at_one_and_a_half_times_the_rate: next hour missing
 
 --- a/mcu/apps/app-3h/src/filter.rs
 +++ b/mcu/apps/app-3h/src/filter.rs

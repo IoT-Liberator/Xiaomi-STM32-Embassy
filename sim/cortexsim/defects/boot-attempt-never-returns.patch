@@ -1,6 +1,6 @@
 Board: mb3
 Suite: boot_attempt
-Fails: after_three_unhealthy_attempts_control_returns_to_the_loader: bootattempt: loader did not regain control
+Fails: after_three_unhealthy_attempts_control_returns_to_the_loader: loader did not regain control
 
 --- a/mcu/apps/app-3h/src/startup.rs
 +++ b/mcu/apps/app-3h/src/startup.rs

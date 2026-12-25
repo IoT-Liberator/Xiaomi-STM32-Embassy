@@ -1,6 +1,6 @@
 Board: mb3
 Suite: settings_memory
-Fails: a_stored_off_never_runs_the_motor_even_with_a_slow_read_out: nv: the motor ran before or despite the stored Off
+Fails: a_stored_off_never_runs_the_motor_even_with_a_slow_read_out: the motor ran before or despite the stored Off
 
 --- a/mcu/crates/purifier-runtime/src/hz_cycle.rs
 +++ b/mcu/crates/purifier-runtime/src/hz_cycle.rs

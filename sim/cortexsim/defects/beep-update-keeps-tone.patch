@@ -1,6 +1,6 @@
 Board: mb3
 Suite: buzzer
-Fails: update_hold_silences_the_panel: buzzer: tone during update hold
+Fails: update_hold_silences_the_panel: tone during update hold
 
 --- a/mcu/apps/app-3h/src/control.rs
 +++ b/mcu/apps/app-3h/src/control.rs

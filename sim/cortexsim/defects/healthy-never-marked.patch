@@ -1,7 +1,7 @@
 Board: mb3
 Suite: boot_attempt
-Fails: a_fresh_start_counts_one_attempt_and_marks_it_healthy: bootattempt: healthy mark missing
-Fails: an_earlier_unhealthy_attempt_is_counted: bootattempt: healthy mark missing
+Fails: a_fresh_start_counts_one_attempt_and_marks_it_healthy: healthy mark missing
+Fails: an_earlier_unhealthy_attempt_is_counted: healthy mark missing
 
 --- a/mcu/apps/app-3h/src/healthy.rs
 +++ b/mcu/apps/app-3h/src/healthy.rs

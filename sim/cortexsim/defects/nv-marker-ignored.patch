@@ -1,6 +1,6 @@
 Board: mb3
 Suite: settings_memory
-Fails: a_blank_eeprom_is_reported_as_a_storage_fault: nvm: 91:3 bit 5 missing
+Fails: a_blank_eeprom_is_reported_as_a_storage_fault: 91:3 bit 5 missing
 
 --- a/mcu/apps/app-3h/src/nv.rs
 +++ b/mcu/apps/app-3h/src/nv.rs

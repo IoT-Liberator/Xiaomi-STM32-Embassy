@@ -1,6 +1,6 @@
 Board: mb3
 Suite: particles
-Fails: corrupt_frames_are_ignored: checksum: clock changed on corrupt frames
+Fails: corrupt_frames_are_ignored: clock changed on corrupt frames
 
 --- a/mcu/crates/drivers/pms/src/lib.rs
 +++ b/mcu/crates/drivers/pms/src/lib.rs
