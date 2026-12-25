@@ -4,8 +4,9 @@ Start with the model in the [startup announcement](LINK_SERVICE.md#startup).
 An address such as `2:1` can mean fault on one purifier and power on another.
 Properties, actions and events also use independent namespaces. The [3H v17
 cache](../mcu/crates/miio-device/src/mb3.rs) and [other four profiles](../mcu/crates/profiles/src/wire.rs)
-share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables describe
-the implemented applications. Only the 3H column targets the v17 wire contract.
+share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables say what the
+firmware of each model answers. [Where the original does otherwise](#differences-from-the-original-firmware)
+is a table of its own.
 
 ## Common property lookup
 
@@ -184,6 +185,10 @@ Elite and Smartmi have a light of their own:
 | Smartmi | `13:5`, `13:7`, `15:8`–`15:12` read constants | Not provided |
 | Smartmi | A property it does not know gets no answer | `-4001` |
 | 4 Pro, Smartmi | Auto looks at the air every two seconds | At each reading |
+| 4 Pro, Smartmi | The line of the fan's clock rests high with the fan stopped | Low |
+| Elite, 4, 4 Pro | The tag reader keeps running between scans | Held in reset |
+| Elite | The timer of the buzzer keeps its last pitch between tones, without a sound | Off |
+| 4 | The air-quality light at 985 Hz | 1000 Hz |
 | Smartmi | All lights on for two seconds after power is applied. The light fades in and stays on during an update | No test, no fading, dark during an update |
 
 ## 3H v17 compatibility

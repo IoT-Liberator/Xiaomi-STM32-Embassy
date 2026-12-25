@@ -6,11 +6,8 @@ simulator runs its packed file. All Arm builds target `thumbv7em-none-eabihf`.
 The selector determines the controller, serial identity, linker map and
 packaging rules.
 
-- **3H** has run on a real unit with earlier firmware.
-- **4 Pro** has run on a real unit with 0.9.3.
-- **Elite**, **4** and **Smartmi** have run in the simulator only.
-
-The [table of unit runs](UNITS.md) decides what a release may carry.
+The [table of unit runs](UNITS.md) says which model has run on a real unit and
+decides what a release may carry.
 
 | Selector | Application | Peripheral definitions | Embassy timer | Fan output |
 | --- | --- | --- | --- | --- |
@@ -49,4 +46,4 @@ bootloader.
 The [ESP32 repository](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
 owns the Matter and Wi-Fi targets. Its model catalog does not select the
 MCU firmware here. The [two-processor setup](END_TO_END_SIMULATION.md)
-pairs a 3H build with the companion's pinned MCU revision.
+pairs the builds of all five boards with the companion, at the MCU revision it pins.

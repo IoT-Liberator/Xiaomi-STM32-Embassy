@@ -68,7 +68,7 @@ intact, and until `__pre_init` they are. It reads and writes two words at the to
 region; when it returns to the loader it also writes VTOR and the SysTick control register. The early fault stub also reads flash literals and writes AIRCR.
 
 Neither simulator is the device. The Unicorn harness does not model peripheral
-reset or RCC reset effects. On the 3H's STM32 the stock bootloader hands over to this firmware (2026-12-11).
+reset or RCC reset effects. On a real 3H the stock bootloader hands over to this firmware.
 
 ## Tests
 

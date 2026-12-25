@@ -42,8 +42,8 @@ A peripheral added to either port must use the effective frequencies.
 * [Sensor input](../mcu/crates/product-inputs/src) separates the secondary
   H44 word from the PM2.5 measurement. In the [Elite replay](../mcu/apps/app-purifier/tests/replay.rs), changing byte 29
   from 0 to 1 with PM2.5 fixed at 20 changes the secondary index from 8 to 39 and Auto band from 0 to 4. The
-  4 Pro chooses the higher band across 36 combinations. The 4 uses a
-  provisional falling margin. Its transition timing still needs measurements.
+  4 Pro chooses the higher band across 36 combinations. The 4 ends
+  a change [one step early near a limit](AUTO_CURVE.md#the-4-near-a-limit).
 * The 4 and 4 Pro start at their lowest speed for 500 ms. Without a readable
   [filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi) no mode runs faster than 600 RPM.
   Index 6 means 1,450 RPM on 4 and 1,280 on 4 Pro. An open contact switches
@@ -69,7 +69,7 @@ A peripheral added to either port must use the effective frequencies.
   identity marker. Board selection determines the layout. A persistently
   unreadable write can leave later changes waiting. Smartmi stores gesture
   enable at `0x45` and checkpoints its 24-byte TVOC state at `0x2e0` on
-  power-off in the simulator. Its child lock is volatile.
+  power-off. Its child lock is volatile.
 * All four take the [filter life](FILTER_LIFE.md) from the tag. The alternate
   Elite reader with FIFO `0x09` is unavailable.
 * [Ionizer, plasma and UV](MIIO_PARITY.md#ionizer-plasma-and-uv) run with the fan.
@@ -85,18 +85,18 @@ A peripheral added to either port must use the effective frequencies.
 
 ## Verification by model
 
-The 3H application has run on a physical AC-M6-B01 with both the original
-ESP32 and the companion firmware. The original bootloader has installed
+The [table of unit runs](UNITS.md) says what has run where. The 3H application
+has run on a physical AC-M6-B01 with both the original ESP32 and the companion
+firmware. The original bootloader has installed
 the Rust application and restored v17 on a 3H. These observations refer
 to the tested unit and builds. They do not establish that every
 combination of board, firmware and bootloader works.
 
 Elite, 4, 4 Pro and Smartmi have [register-level tests](../mcu/boards/purifier-ports/PORTS.md)
 and [simulation tests](../sim/cortexsim/tests/products.rs). The latter run the [packed file](IMAGE_FORMAT.md).
-The [table of unit runs](UNITS.md) says which file ran on a real 4 Pro.
-These four suites use a scripted MIIO host. The [paired update tests](END_TO_END_SIMULATION.md)
-with the [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
-exercise the 3H bootloader path.
+These four suites use a scripted MIIO host. The [paired tests](END_TO_END_SIMULATION.md)
+of the [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
+run all five controllers, and an update on the 3H.
 
 For current build sizes use `cargo xtask size --board <selector>` from
 `mcu/`. See [local validation](LOCAL_VALIDATION.md) for the commands

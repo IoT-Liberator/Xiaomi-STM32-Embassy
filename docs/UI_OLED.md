@@ -31,7 +31,7 @@ unit. A firmware links only the pictures of its own model.
 | Smartmi (za1) | None | 0–14 | `16:1`, 1 °C or 2 °F | Two GPIO keys and serial gestures |
 
 The [3H settings](MIIO_PARITY.md#3h-v17-compatibility) apply unit changes
-only when the country setting is 1. Among the four simulated boards, [storage](../mcu/apps/app-purifier/src/storage.rs)
+only when the country setting is 1. On the other four, [storage](../mcu/apps/app-purifier/src/storage.rs)
 persists the display unit on 4 and 4 Pro. Elite and Smartmi keep it in RAM.
 
 The [3H control task](../mcu/apps/app-3h/src/control.rs) publishes status

@@ -2,9 +2,9 @@
 
 All five [purifier profiles](PURIFIER_PROFILES.md) use the same I²C transport.
 The build selects the [field layout](EEPROM_LAYOUT.md) and the application decides
-which changes to persist. The four targets running `app-purifier` are simulator
-targets. Their read lengths describe the mapped settings area, without implying
-a physical chip capacity.
+which changes to persist. The read lengths of the four boards
+running `app-purifier` describe the mapped settings area, without implying a physical
+chip capacity.
 
 | Profile | Storage bus, SCL/SDA | Rate | Bytes read per pass | Recognition at `0x0020` |
 | --- | --- | ---: | ---: | --- |

@@ -14,8 +14,8 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 - Before the [healthy mark](BOOT_ATTEMPT.md) the start counts as failed.
 - After it the firmware starts again in the saved mode. The third such stop keeps it
   stopped until a power cycle. Ten minutes of good running clear the count.
-- A reset that the firmware wants does not count. Neither does whatever ends the
-  hand-over to the loader.
+- A reset that the firmware wants does not count. Neither does whatever ends a run
+  that stops for an update.
 - A controller that stays stopped feeds its watchdog and does nothing else. It does
   not answer the host.
 
@@ -77,7 +77,7 @@ Neither test establishes physical fan stop behavior.
 ## Known limits
 
 A lost TIM4 tick, a spinning task or a core lockup closes the fan clock gate within the
-deadline. A blocked logger, or any other critical section that does not end, no longer holds off
+deadline. A blocked logger, or any other critical section that does not end, does not hold off
 the interrupt stop: critical sections leave the deadline interrupt enabled. Only
 PRIMASK and a processor that executes nothing leave the gate alone.
 The RTT log never blocks. Physical stop behaviour

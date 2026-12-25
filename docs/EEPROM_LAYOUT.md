@@ -14,8 +14,8 @@ before interpreting a buffer.
 | [4 and 4 Pro](#4-and-4-pro) | Same 42 address positions, separate RPM tables | `0x0000…0x00FF` |
 | [Smartmi](#smartmi) | Single-byte settings and six gas words | `0x0000…0x02FF` |
 
-Offsets are byte addresses. Multi-byte scalars are little-endian. The
-simulator targets round each mapped prefix up to the next 16-byte boundary.
+Offsets are byte addresses. Multi-byte scalars are little-endian. [`app-purifier`](../mcu/apps/app-purifier/src/storage.rs)
+rounds each mapped prefix up to the next 16-byte boundary.
 The prefix size does not establish physical capacity. Device-specific
 values are excluded from this reference.
 

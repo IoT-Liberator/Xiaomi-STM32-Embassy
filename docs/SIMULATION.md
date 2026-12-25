@@ -10,7 +10,7 @@ Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 | --- | --- | --- |
 | Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
 | Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five boards with a simulated MIIO peer and board-specific peripherals |
-| Are the clocks, GPIO selections and timer encodings correct in the linked simulator ELFs? | [Register probe](../mcu/boards/purifier-ports/PORTS.md) | Elite, 4, 4 Pro and Smartmi, using Unicorn |
+| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-ports/PORTS.md) | Elite, 4, 4 Pro and Smartmi, using Unicorn |
 | Does a 3H image satisfy the loader's boot and handoff rules? | [Bootloader harness](../sim/stock-bootloader/README.md) | 3H slots, startup, reset, interrupted transfers and optional comparisons with a private capture |
 | Does an ESP32 sender complete a transfer through a simulated restart? | [End-to-end simulation](END_TO_END_SIMULATION.md) | Companion ESP32 project with the 3H [stand-ins](../sim/standin/README.md) |
 
@@ -31,10 +31,10 @@ not modelled.
 | Board | Chip and clock | Fan command | Update behaviour |
 | --- | --- | --- | --- |
 | 3H | F412, 56 MHz, Embassy TIM2 | TIM5 CH2 clock, modelled feedback | 3H flag and reset request |
-| Elite | F412, 72 MHz, Embassy TIM5 | TIM3 CH2 | Stop and hold |
-| 4 | GD32, 72 MHz, Embassy TIM5 | TIM2 CH2 | Stop and hold |
-| 4 Pro | GD32, 72 MHz, Embassy TIM5 | TIM4 CH3 | Stop and hold |
-| Smartmi | GD32, 120 MHz, Embassy TIM5 | TIM2 CH2 | Stop and hold |
+| Elite | F412, 72 MHz, Embassy TIM5 | TIM3 CH2 | Receives the file, writes it and its mark, resets |
+| 4 | GD32, 72 MHz, Embassy TIM5 | TIM2 CH2 | Loader's mark and reset |
+| 4 Pro | GD32, 72 MHz, Embassy TIM5 | TIM4 CH3 | Loader's mark and reset |
+| Smartmi | GD32, 120 MHz, Embassy TIM5 | TIM2 CH2 | Loader's mark and reset |
 
 The wiring of the last four is in the [pin maps](README.md) and not measured
 on a board. The Smartmi's exact chip is an assumption. The simulator's [board notes](https://github.com/IoT-Liberator/CortexSim/blob/main/docs/BOARDS.md)
@@ -76,8 +76,8 @@ stopped clock cannot tell the test when
 the rotor stopped.
 
 The other four profiles compare commanded timer registers and exercise
-contact stops. Their fan models use placeholder delay and inertia. Among
-these four, only 4 Pro uses an independent TIM3 deadline interrupt. The 3H
+contact stops. Their fan models use placeholder delay and inertia. All
+four have an independent [deadline interrupt](SUPERVISOR_DEADLINE.md). The 3H
 timer-gate results apply only to 3H.
 
 ### Time on buses and in flash
@@ -108,12 +108,14 @@ differences.
 
 ## Faults and reset
 
+The [restart scenarios](../sim/cortexsim/tests/restart.rs) end the run of each model by
+a fault, a panic, a hang and a late loop, up to the third time and a power cycle.
 The [3H fault scenarios](../sim/cortexsim/tests/fault.rs) cover failures before
 and after the healthy mark, damaged records and multiple unsuccessful
 starts. The exhausted-stack test enters HardFault directly, without
 exercising exception stacking or a physical stack overflow.
 
-In these scenarios a reset request leaves the processor halted with its
+In the 3H fault scenarios a reset request leaves the processor halted with its
 peripherals at their reset values and RAM retained. The test
 supplies a new [loader handoff](HANDOFF.md) without rewriting the retained
 [boot-attempt record](BOOT_ATTEMPT.md). The [packed-image fault tests](../sim/stock-bootloader/tests/test_fault_reset.py)
@@ -126,8 +128,9 @@ with `down update_fw`, with and without a [service 91](MIIO_EXTENSIONS.md)
 probe. The MCU stops the fan command, falls silent and waits for standstill
 or the one-second limit. The test checks the flag in sector 2, sample bytes
 outside it, the boot-attempt record and the reset request. Subsequent
-transfer and boot use a separate harness. The [other four profiles](UPDATE_ENTRY.md)
-remain silent and stopped until reset, without writing the 3H flag.
+transfer and boot use a separate harness. 4, 4 Pro and Smartmi write the
+[mark of their loader](UPDATE_ENTRY.md#4-4-pro-and-smartmi) and reset. The Elite
+[takes a file](UPDATE_ENTRY.md#elite) from the test, whole, damaged and cut off.
 
 For the [companion update scenarios](END_TO_END_SIMULATION.md) the 3H boots
 from its own flash, through the [stand-in loader](../sim/standin/README.md),

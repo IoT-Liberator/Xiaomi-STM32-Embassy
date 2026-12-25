@@ -1,5 +1,17 @@
 # Runs on real units
 
+| Model | On a real unit | In the simulator |
+|---|---|---|
+| 3H | Earlier firmware, installed by the original loader | The present file, every scenario |
+| 4 Pro | 0.9.3, installed by the original loader | The present file, every scenario |
+| Elite, 4, Smartmi | Nothing | The present file, every scenario |
+
+Updates: a 3H and a 4 Pro were taken back to their original firmware through the
+original loader. How the loaders of [Elite, 4 and Smartmi](UPDATE_ENTRY.md#the-file-for-each-model)
+take a file has not been seen.
+
+## Files for a release
+
 A release carries a file only if that very file ran on a real unit of its model.
 `cargo xtask release` reads this table and refuses every other file. All models
 are built and simulated in [CI](CI.md) all the same.
@@ -18,7 +30,6 @@ are built and simulated in [CI](CI.md) all the same.
 - **4 Pro**: taken by the original loader over `miIO.ota`. It ran with the original
   ESP32 firmware and with the companion's 0.9.3. This file was built from the
   sources of the commit before it was made, so its `91:5` names no commit.
-- **Elite, 4, Smartmi**: simulator only.
 
 ## Add a run
 

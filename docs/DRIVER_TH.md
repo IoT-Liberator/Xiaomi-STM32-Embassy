@@ -15,7 +15,8 @@ the entire pair.
 | [Smartmi](PINMAP_ZA1.md) | I2C2 PB10/PB11 | SHT3x periodic | Fetch after startup | `3:8` / `3:7` |
 
 These buses run at 100 kHz. The protocols identify compatible command sets.
-Exact part markings and timing on the four simulator targets remain unverified.
+Exact part markings of the last four are unverified. The 4 Pro's has given readings
+on a unit.
 
 ## Conversion rules
 

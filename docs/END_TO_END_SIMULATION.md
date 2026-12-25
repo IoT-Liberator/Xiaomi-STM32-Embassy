@@ -1,9 +1,24 @@
-# Two-processor simulation for the 3H
+# Two-processor simulation
 
-These tests exercise the serial connection between the ESP32 and the
-STM32 through an update, a reboot and a return to the original firmware
-interface. The two test configurations use the same CortexSim board, with
-different implementations on the Wi-Fi side.
+These tests join the ESP32 firmware to the controller firmware over the serial line.
+The [companion repository](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/cortexsim/README.md)
+has them, and runs these with each controller:
+
+| What | 3H | Elite, 4, 4 Pro, Smartmi |
+| --- | --- | --- |
+| Update, interruption and return to the original application | yes | — |
+| Readings, settings and commands | yes | yes |
+| [AutoCurve](AUTO_CURVE.md), with a restart of the controller | yes | yes |
+| Hang, two restarts and the final stop | yes | yes |
+| Filter with a tag, ionizer, plasma and UV | — | yes |
+
+This repository tests the [update of the other four](UPDATE_ENTRY.md) with the
+controller alone.
+
+## Update of the 3H
+
+Two setups use the same CortexSim board, with different implementations on the Wi-Fi
+side.
 
 | Setup | Wi-Fi side | MCU side | What the test exercises |
 | --- | --- | --- | --- |
@@ -14,10 +29,7 @@ Both run the compiled Rust 3H application. The original bootloader and
 stock application are represented by [behavioral stand-ins](../sim/standin/README.md).
 Separately, [Unicorn](../sim/stock-bootloader/README.md) can run the
 original bootloader with a local capture to check its behavior against
-the model. Both update scenarios require the 3H identity. The
-[other purifier tests](../sim/cortexsim/tests/products.rs) exercise
-a scripted MIIO host and have no installation path. The companion also
-pairs those four boards with its own firmware.
+the model.
 
 ## Run the paired tests
 
@@ -37,6 +49,8 @@ export MCU_ROOT="$(cd ../Xiaomi-STM32-Embassy && pwd)"
 ./sim/cortexsim/run.sh
 ./sim/cortexsim/run-emu.sh
 ```
+
+`run-paired.sh` and `run-curve.sh` there take the model and the ESP32 build.
 
 The standalone `cargo xtask sim` runs the [local MCU scenarios](../sim/cortexsim/README.md).
 It does not build the companion or run these launchers.
@@ -62,7 +76,7 @@ The [host scenarios](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/m
 downgrade, a round trip without a power cycle, a signing-key mismatch,
 an MCU power cut during transfer or copy, and an ESP32 restart during
 transfer. The [esp-emu scenarios](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/cortexsim/test_emu.py)
-also checks that both applications boot and talk on the UART. The
+also check that both applications boot and talk on the UART. The
 copy-interruption case belongs to the host suite.
 
 ## Limits
