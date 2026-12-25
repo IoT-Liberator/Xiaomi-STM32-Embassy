@@ -34,8 +34,8 @@ leads to a reset, and unsuccessful attempts remain counted.
 
 The application sends no acknowledgement. The ESP32 repeats its offer
 when the [stock loader](STOCK_BOOTLOADER.md) polls. That loader answers
-and receives the transfer. This path has also been used on a 3H to
-restore the original MCU firmware.
+and receives the transfer. Two 3H took [a file](UNITS.md) from the companion this way at the
+first attempt. The path has also been used on a 3H to restore the original MCU firmware.
 
 ## 4, 4 Pro and Smartmi
 
