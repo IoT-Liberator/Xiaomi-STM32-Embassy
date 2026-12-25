@@ -17,7 +17,14 @@
   run with the fan and go off at once at an open door.
 - **Elite and Smartmi**: the particle sensor is switched on, and the filter life comes
   from the filter's tag. An open door switches the unit off for good.
-- **Elite**: the motor has its supply before the clock.
+- **Elite, 4, 4 Pro and Smartmi**: after the final motor fault the particle sensor and the
+  lights go off.
+- **Elite and Smartmi**: the [air-quality light and the light behind the keys](docs/MIIO_PARITY.md#lights).
+- **Elite**: the motor has its supply before the clock. The plasma stage stays off
+  in Sleep until it is switched on there.
+- **4**: Auto [ends a change one step early](docs/AUTO_CURVE.md#the-4-near-a-limit) near a
+  limit and looks at the air every ten seconds, as its original.
+- **4 and 4 Pro**: Auto runs its highest speed from 150 µg/m³, not from 151.
 - **Elite, 4 and Smartmi**: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
 - **Elite, 4, 4 Pro and Smartmi**: the host sets the used filter hours. On 4, 4 Pro and
   Smartmi cleaned air and mean PM2.5 are counted.

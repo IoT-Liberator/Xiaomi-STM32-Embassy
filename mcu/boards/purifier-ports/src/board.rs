@@ -7,7 +7,6 @@ mod fan;
 mod idle;
 mod interrupts;
 mod io;
-#[cfg(any(feature = "mb5", feature = "vb4"))]
 mod light;
 #[cfg(not(feature = "meb1"))]
 pub mod loader;
@@ -68,7 +67,6 @@ pub struct Ports {
     release: Output<'static>,
     #[cfg(feature = "vb4")]
     buzzer: Output<'static>,
-    #[cfg(any(feature = "mb5", feature = "vb4"))]
     light: light::Light,
     _tach: Line,
     _reserved: idle::Reserved,
@@ -174,9 +172,13 @@ impl Ports {
     /// Outputs of the 4 and 4 Pro beside the fan. The motor output goes low
     /// only behind the fan's own stop.
     #[cfg(any(feature = "mb5", feature = "vb4"))]
-    pub fn aux(&mut self, rail: bool, light: (u8, u8)) {
+    pub fn rail(&mut self, rail: bool) {
         self.rail.set_level(Level::from(rail));
-        self.light.show(light);
+    }
+
+    /// Lights beside the display, percent of each channel.
+    pub fn lights(&mut self, lamps: [u8; light::LAMPS]) {
+        self.light.show(lamps);
     }
 
     /// The particle sensor runs while its line is high.
@@ -553,7 +555,6 @@ pub fn init() -> Ports {
         release,
         #[cfg(feature = "vb4")]
         buzzer,
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
         light: light::Light::new(),
         _tach: tach,
         _reserved: reserved,

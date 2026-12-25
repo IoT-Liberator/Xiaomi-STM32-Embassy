@@ -341,7 +341,7 @@ fn runs_with_every_device_live(id: &str) {
     // The HAL stops the timer for a microsecond to change its frequency:
     // that is the only pause of the clock.
     assert!(f.run_episodes <= 2 && f.last_start_us < 3_000_000, "{} starts, the last at {} us", f.run_episodes, f.last_start_us);
-    assert!(f.last_start_us.abs_diff(f.last_stop_us) <= 2, "a pause of the fan clock");
+    assert!(f.run_episodes == 1 || f.last_start_us.abs_diff(f.last_stop_us) <= 2, "a pause of the fan clock");
     let nominal = f64::from(f.clock_hz()) * 4.0;
     assert!((f.rpm() - nominal).abs() < 8.0, "{} rpm at {} Hz", f.rpm(), f.clock_hz());
     drop(f);
@@ -1025,6 +1025,89 @@ fn four_shows_the_air_in_two_lights(id: &str) {
     assert_eq!(duty(&s), (0, 0));
 }
 
+/// Auto runs the speeds of the original for each reading, on the way up and down:
+/// PM2.5, then the clock of the fan in Hz.
+fn auto_steps_are_those_of_the_original(id: &str) {
+    let Some(mut s) = start_with(id, |o| o.filter_tag = true) else { return };
+    // How long the original can take, with the ramp of the motor.
+    let (steps, limit): (&[(u16, u32)], u64) = match id {
+        "meb1" => (&[(20, 118), (21, 225), (35, 225), (36, 288), (55, 288), (56, 313), (100, 313), (101, 350), (150, 350), (151, 425), (150, 350), (100, 313), (55, 288), (35, 225), (20, 118)], 8000),
+        "vb4" => (&[(20, 122), (21, 215), (35, 215), (36, 225), (55, 225), (56, 262), (100, 262), (101, 340), (149, 340), (150, 412), (149, 340), (100, 262), (55, 225), (35, 215), (20, 122)], 4000),
+        "za1" => (&[(20, 105), (21, 160), (35, 160), (36, 312), (40, 312), (41, 352), (55, 352), (56, 425), (150, 425), (151, 538), (150, 425), (55, 352), (40, 312), (35, 160), (20, 105)], 4000),
+        // Within 7 of a limit a change ends one step early.
+        _ => (&[(35, 112), (36, 225), (17, 225), (16, 112), (43, 262), (55, 262), (63, 312), (17, 312), (35, 262), (16, 112), (101, 312), (108, 375), (56, 375), (55, 312), (158, 500), (101, 500), (100, 375), (143, 375)], 12_500),
+    };
+    s.b.pms.borrow_mut().pm25 = steps[0].0;
+    s.establish();
+    s.set(2, 1, "true");
+    for (pm, hz) in steps {
+        s.b.pms.borrow_mut().pm25 = *pm;
+        s.run(limit);
+        let clock = s.b.fan.borrow().clock_hz();
+        assert!(clock.abs_diff(*hz) <= 1, "{id} at {pm}: {clock} Hz, the original {hz}");
+    }
+}
+
+/// Elite and Smartmi: three channels show the air, the others light the keys.
+fn panel_shows_the_air_and_lights_its_keys(id: &str) {
+    let Some(mut s) = start_with(id, |o| o.filter_tag = true) else { return };
+    let duty = |s: &Sim| -> Vec<u32> { s.b.indicators.iter().map(|i| (i.borrow().duty() * 100.0).round() as u32).collect() };
+    let elite = id == "meb1";
+    // Per PM2.5 the lights at full and at reduced brightness.
+    let bands: [(u16, &[u32], &[u32]); 4] = if elite {
+        [(10, &[0, 0, 70, 100, 100], &[0, 0, 14, 10, 10]), (30, &[100, 50, 40, 100, 100], &[20, 10, 8, 10, 10]), (50, &[100, 15, 5, 100, 100], &[20, 3, 1, 10, 10]), (120, &[0, 100, 0, 100, 100], &[0, 20, 0, 10, 10])]
+    } else {
+        [(10, &[30, 0, 0, 70], &[15, 0, 0, 50]), (30, &[30, 0, 0, 70], &[15, 0, 0, 50]), (50, &[0, 30, 0, 70], &[0, 15, 0, 50]), (120, &[0, 0, 30, 70], &[0, 0, 15, 50])]
+    };
+    let (dark, off): (&[u32], &[u32]) = if elite { (&[0, 0, 0, 10, 10], &[0, 0, 0, 0, 10]) } else { (&[0, 0, 0, 10], &[0, 0, 0, 10]) };
+    // The Smartmi counts its brightness down.
+    let (brightness, [bright, dimmed, none]) = if elite { ((13, 2), ["2", "1", "0"]) } else { ((6, 1), ["0", "1", "2"]) };
+    // Nothing flashes before the settings are known.
+    for _ in 0..400 {
+        s.run(5);
+        assert!(duty(&s)[..3] == [0; 3] && (duty(&s) == off || duty(&s).iter().all(|d| *d == 0)), "{:?}", duty(&s));
+    }
+    s.establish();
+    s.set(2, 1, "true");
+    s.set(brightness.0, brightness.1, bright);
+    for (pm, full, dim) in bands {
+        s.b.pms.borrow_mut().pm25 = pm;
+        s.run(2500);
+        for (level, expected) in [(dimmed, dim), (none, dark), (bright, full)] {
+            s.set(brightness.0, brightness.1, level);
+            s.run(300);
+            assert_eq!(duty(&s), expected, "{id} at {pm}, brightness {level}");
+        }
+    }
+    let lit = bands[3].1;
+    s.b.set_guard(true);
+    s.run(100);
+    assert_eq!(duty(&s), off, "open door");
+    s.b.set_guard(false);
+    s.set(2, 1, "true");
+    s.run(4000);
+    assert_eq!(duty(&s), lit);
+    s.set(2, 1, "false");
+    s.run(300);
+    assert_eq!(duty(&s), off, "switched off");
+    // A motor that stands still for good: the panel shows the fault, the light no air.
+    s.set(2, 1, "true");
+    s.run(4000);
+    let now = s.b.now_ps();
+    s.b.fan.borrow_mut().set_stalled(now, true);
+    let mut waited = 0;
+    while s.get(91, 3).parse::<u32>().unwrap() & 2 == 0 {
+        s.run(1000);
+        waited += 1;
+        assert!(waited < 200, "the motor fault does not latch");
+    }
+    s.run(300);
+    assert_eq!(duty(&s), off, "motor fault");
+    s.run(3000);
+    let line = if elite { (0, 0) } else { (0, 15) };
+    assert!(!s.b.mcu.sys.p.f4.level(line.0, line.1), "the sensor runs on after the motor fault");
+}
+
 macro_rules! fours {
     ($($id:ident),*) => {$(
         mod $id {
@@ -1102,6 +1185,10 @@ macro_rules! products {
                 super::names_its_particle_sensor(ID);
             }
             #[test]
+            fn auto_steps_are_those_of_the_original() {
+                super::auto_steps_are_those_of_the_original(ID);
+            }
+            #[test]
             fn shows_the_pictures_of_the_model() {
                 super::shows_the_pictures_of_the_model(ID);
             }
@@ -1109,6 +1196,40 @@ macro_rules! products {
     )*};
 }
 products!(meb1, mb5, vb4, za1);
+
+#[test]
+fn meb1_shows_the_air_and_lights_its_keys() {
+    panel_shows_the_air_and_lights_its_keys("meb1");
+}
+#[test]
+fn za1_shows_the_air_and_lights_its_keys() {
+    panel_shows_the_air_and_lights_its_keys("za1");
+}
+/// The Elite's plasma stays off in Sleep until it is switched on there. The steps, the
+/// output and the two bytes in the memory are those of the original.
+#[test]
+fn meb1_keeps_its_plasma_out_of_sleep() {
+    for steps in [
+        &[("2 4 1", false, 1, 1), ("2 6 false", false, 1, 1), ("2 4 2", true, 1, 1), ("2 4 3", true, 1, 1), ("2 4 1", false, 1, 1)][..],
+        &[("2 4 1", false, 1, 1), ("2 6 true", true, 1, 0), ("2 4 0", true, 1, 0), ("2 4 1", true, 1, 0), ("2 6 false", false, 1, 1), ("2 4 0", true, 1, 1)],
+        &[("2 6 false", false, 0, 1), ("2 4 1", false, 0, 1), ("2 6 true", true, 1, 0), ("2 4 0", true, 1, 0), ("2 6 false", false, 0, 1), ("2 6 true", true, 1, 1), ("2 4 1", false, 1, 1)],
+    ] {
+        let Some(mut s) = start_with("meb1", |o| o.filter_tag = true) else { return };
+        s.b.ee.borrow_mut().poke(0x81, 1);
+        s.b.ee.borrow_mut().poke(0x160, 1);
+        s.establish();
+        s.set(2, 1, "true");
+        s.run(4000);
+        for (i, (write, on, plain, asleep)) in steps.iter().enumerate() {
+            s.ask(&format!("down set_properties {write}"));
+            s.run(500);
+            let (plasma, uv) = (s.b.mcu.sys.p.f4.level(2, 11), s.b.mcu.sys.p.f4.level(1, 3));
+            assert_eq!((plasma, uv), (*on, true), "step {i}, {write}");
+            s.property(2, 6, if *on { "true" } else { "false" });
+            assert_eq!((s.saved(0x81), s.saved(0x160)), (*plain, *asleep), "stored after step {i}, {write}");
+        }
+    }
+}
 
 #[test]
 fn meb1_powers_its_sensor_and_motor() {

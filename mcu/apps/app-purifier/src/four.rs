@@ -13,8 +13,8 @@ pub struct Outputs {
     pub sensor: bool,
     /// Second motor output. Low after the upper lid has switched the unit off.
     pub rail: bool,
-    /// Duty of the green and of the red light, percent.
-    pub light: (u8, u8),
+    /// Duty of the lights in percent, in the order of the board.
+    pub lights: [u8; LAMPS],
     /// Bytes for the particle sensor.
     pub ask: Option<[u8; 4]>,
     /// The ionizer, on Elite its plasma stage.
@@ -388,22 +388,64 @@ impl Account {
     }
 }
 
-/// Duty of the green and the red light for a band of air quality at full and at
-/// reduced brightness.
-const LIGHT: [[(u8, u8); 6]; 2] = [
-    [(3, 0), (2, 3), (1, 4), (0, 3), (0, 3), (0, 3)],
-    [(4, 0), (6, 9), (1, 9), (0, 7), (0, 7), (0, 7)],
+/// Channels of the lights of a board, at most.
+pub const LAMPS: usize = 5;
+
+/// Duty in percent of green and red on 4 and 4 Pro by air band, dim and bright.
+const FOUR_LIGHT: [[[u8; 2]; 6]; 2] = [
+    [[3, 0], [2, 3], [1, 4], [0, 3], [0, 3], [0, 3]],
+    [[4, 0], [6, 9], [1, 9], [0, 7], [0, 7], [0, 7]],
+];
+/// The three colours of the Elite by air band when bright. Dim is a fifth.
+const ELITE_LIGHT: [[u8; 3]; 6] = [
+    [0, 0, 70],
+    [100, 50, 40],
+    [100, 15, 5],
+    [0, 100, 0],
+    [0, 100, 0],
+    [0, 100, 0],
 ];
 
-pub(crate) fn light(power: bool, brightness: u8, band: Option<u8>) -> (u8, u8) {
-    let Some(band) = band.filter(|_| power) else {
-        return (0, 0);
-    };
-    usize::from(brightness)
-        .checked_sub(1)
-        .and_then(|row| LIGHT.get(row)?.get(usize::from(band)))
-        .copied()
-        .unwrap_or((0, 0))
+/// The lights beside the display: the colour of the air, and on Elite and Smartmi the
+/// keys. `on`: the unit runs and has no motor fault. `band`: the one the host reads.
+pub(crate) fn lights(model: Model, on: bool, brightness: u8, band: Option<u8>) -> [u8; LAMPS] {
+    let level = brightness.min(2);
+    let band = band.filter(|_| on && level > 0).map(usize::from);
+    match model {
+        Model::Mb5 | Model::Vb4 => {
+            let [green, red] = band
+                .and_then(|band| {
+                    let row = FOUR_LIGHT.get(usize::from(level.checked_sub(1)?))?;
+                    row.get(band).copied()
+                })
+                .unwrap_or_default();
+            [green, red, 0, 0, 0]
+        }
+        Model::Meb1 => {
+            let colour = band.and_then(|band| ELITE_LIGHT.get(band));
+            let [a, b, c] = colour
+                .copied()
+                .unwrap_or_default()
+                .map(|v| if level == 1 { v / 5 } else { v });
+            // Switched off, one key shows where the unit goes on.
+            let keys = if on && level == 2 { 100 } else { 10 };
+            [a, b, c, if on { keys } else { 0 }, keys]
+        }
+        Model::Za1 => {
+            let duty = if level == 1 { 15 } else { 30 };
+            let mut lamps = [0; LAMPS];
+            if let Some(lamp) = band.and_then(|band| lamps.get_mut(band / 2)) {
+                *lamp = duty;
+            }
+            let [a, b, c, ..] = lamps;
+            let keys = match level {
+                2 if on => 70,
+                1 if on => 50,
+                _ => 10,
+            };
+            [a, b, c, keys, 0]
+        }
+    }
 }
 
 #[cfg(test)]
@@ -518,15 +560,36 @@ mod tests {
     }
 
     #[test]
-    fn the_light_needs_power_brightness_and_a_reading() {
-        assert_eq!(light(true, 2, Some(1)), (6, 9));
-        assert_eq!(light(true, 1, Some(5)), (0, 3));
-        for dark in [
-            light(false, 2, Some(1)),
-            light(true, 0, Some(1)),
-            light(true, 2, None),
+    fn the_lights_need_power_brightness_and_a_reading() {
+        use Model::{Mb5, Meb1, Vb4, Za1};
+        for (model, band, bright, dim) in [
+            (Mb5, 1, [6, 9, 0, 0, 0], [2, 3, 0, 0, 0]),
+            (Vb4, 5, [0, 7, 0, 0, 0], [0, 3, 0, 0, 0]),
+            (Meb1, 0, [0, 0, 70, 100, 100], [0, 0, 14, 10, 10]),
+            (Meb1, 1, [100, 50, 40, 100, 100], [20, 10, 8, 10, 10]),
+            (Meb1, 2, [100, 15, 5, 100, 100], [20, 3, 1, 10, 10]),
+            (Meb1, 4, [0, 100, 0, 100, 100], [0, 20, 0, 10, 10]),
+            (Za1, 1, [30, 0, 0, 70, 0], [15, 0, 0, 50, 0]),
+            (Za1, 2, [0, 30, 0, 70, 0], [0, 15, 0, 50, 0]),
+            (Za1, 5, [0, 0, 30, 70, 0], [0, 0, 15, 50, 0]),
         ] {
-            assert_eq!(dark, (0, 0));
+            assert_eq!(lights(model, true, 2, Some(band)), bright, "{model:?}");
+            assert_eq!(lights(model, true, 1, Some(band)), dim, "{model:?}");
+        }
+        // Display dark, no reading, off: at most the keys glow.
+        for (model, dark, none, off) in [
+            (Vb4, [0; 5], [0; 5], [0; 5]),
+            (
+                Meb1,
+                [0, 0, 0, 10, 10],
+                [0, 0, 0, 100, 100],
+                [0, 0, 0, 0, 10],
+            ),
+            (Za1, [0, 0, 0, 10, 0], [0, 0, 0, 70, 0], [0, 0, 0, 10, 0]),
+        ] {
+            assert_eq!(lights(model, true, 0, Some(1)), dark);
+            assert_eq!(lights(model, true, 2, None), none);
+            assert_eq!(lights(model, false, 2, Some(1)), off);
         }
     }
 

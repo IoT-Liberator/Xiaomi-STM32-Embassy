@@ -28,7 +28,9 @@ pub static MB3: SpeedProfile = SpeedProfile {
     auto_rpm: [390, 770, 1300, 1600, 1900, 2150],
     pm25_limits: [35, 75, 115, 150, 250],
     coarse_limits: None,
-    hysteresis: 0,
+    top_from: 251,
+    margin: 0,
+    interval_ms: 0,
     hold_ms: 0,
 };
 
@@ -43,12 +45,13 @@ pub static MEB1: SpeedProfile = SpeedProfile {
     auto_rpm: [470, 900, 1150, 1250, 1400, 1700],
     pm25_limits: STANDARD_PM,
     coarse_limits: COARSE,
-    hysteresis: 0,
+    top_from: 151,
+    margin: 0,
+    interval_ms: 0,
     hold_ms: 5001,
 };
 
 /// Xiaomi 4 0023, RAM 0x200006fc and 0x2000072c.
-/// Falling margin models one observed branch. Full timing remains unqualified.
 pub static MB5: SpeedProfile = SpeedProfile {
     favorite_rpm: &[
         450, 520, 900, 1050, 1250, 1400, 1450, 1500, 1640, 1700, 1800, 2000,
@@ -59,7 +62,9 @@ pub static MB5: SpeedProfile = SpeedProfile {
     auto_rpm: [450, 900, 1050, 1250, 1500, 2000],
     pm25_limits: STANDARD_PM,
     coarse_limits: None,
-    hysteresis: 8,
+    top_from: 150,
+    margin: 7,
+    interval_ms: 10_000,
     hold_ms: 0,
 };
 
@@ -74,7 +79,9 @@ pub static VB4: SpeedProfile = SpeedProfile {
     auto_rpm: [490, 860, 900, 1050, 1360, 1650],
     pm25_limits: STANDARD_PM,
     coarse_limits: COARSE,
-    hysteresis: 0,
+    top_from: 150,
+    margin: 0,
+    interval_ms: 0,
     hold_ms: 0,
 };
 
@@ -90,7 +97,9 @@ pub static ZA1: SpeedProfile = SpeedProfile {
     auto_rpm: [420, 640, 1250, 1410, 1700, 2150],
     pm25_limits: [20, 35, 40, 55, 150],
     coarse_limits: None,
-    hysteresis: 0,
+    top_from: 151,
+    margin: 0,
+    interval_ms: 0,
     hold_ms: 0,
 };
 pub mod wire;

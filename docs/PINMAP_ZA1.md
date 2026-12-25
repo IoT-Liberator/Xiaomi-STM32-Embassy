@@ -30,13 +30,13 @@ the pad driver, independently of the bus bit rate.
 | PA1 | Out | AF PP | `TIM2_CH2` | Fan clock, active high | `0x08010CDE` |
 | PA2 | Out | AF PP | `USART2_TX` | MIIO to Wi-Fi module, 115200 baud | `0x08011170` |
 | PA3 | In | Floating | `USART2_RX` | MIIO from Wi-Fi module | `0x0801117C` |
-| PA6 | Out | AF PP | `TIM3_CH1` | Indicator, reserved | `0x08010BF0` |
-| PA7 | Out | AF PP | `TIM3_CH2` | Indicator, reserved | `0x08010BE2` |
+| PA6 | Out | AF PP | `TIM3_CH1` | [Air-quality light](MIIO_PARITY.md#lights) | `0x08010BF0` |
+| PA7 | Out | AF PP | `TIM3_CH2` | [Air-quality light](MIIO_PARITY.md#lights) | `0x08010BE2` |
 | PA9 | Out | AF PP, 50 MHz | `USART1_TX` | Gesture module TX, 9600 baud | `0x08011114` |
 | PA10 | In | Floating | `USART1_RX` | Gesture packets | `0x08011122` |
 | PA15 | Out | GPIO PP | `GPIO` | Particle sensor control, high while the unit is on and 2 s longer, and for 2 s after the start | `0x08010C10` |
-| PB0 | Out | AF PP | `TIM3_CH3` | Indicator, reserved | `0x08010BD4` |
-| PB1 | Out | AF PP | `TIM3_CH4` | Indicator, reserved | `0x08010BC6` |
+| PB0 | Out | AF PP | `TIM3_CH3` | [Air-quality light](MIIO_PARITY.md#lights) | `0x08010BD4` |
+| PB1 | Out | AF PP | `TIM3_CH4` | [Light behind the keys](MIIO_PARITY.md#lights) | `0x08010BC6` |
 | PB4 | In | Floating | `EXTI4` | Filter door, high = open | `0x08010D4C` |
 | PB6 | I/O | AF OD | `I2C1_SCL` | EEPROM and RFID clock | `0x08010C98` |
 | PB7 | I/O | AF OD | `I2C1_SDA` | EEPROM and RFID data | `0x08010C98` |
@@ -94,8 +94,8 @@ TRISE values of 60 / 300 / 60 after the clock switch.
   937.5 kHz. Byte columns 16–79 and rows 0–95 cover the 128 × 96 frame.
   The [application](../mcu/apps/app-purifier/Cargo.toml) selects DMA1
   channel 5 for display TX. USART1 gesture RX uses interrupts so the
-  DMA channel is free. The four TIM3 indicator roles and loads on PC2
-  and PC12 lack physical confirmation.
+  DMA channel is free. TIM3 drives the four lights at 1 kHz. The loads on
+  PC2 and PC12 lack physical confirmation.
 
 ## Verification
 

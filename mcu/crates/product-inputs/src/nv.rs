@@ -162,7 +162,7 @@ impl Codec for Layout {
                 7 => ("setting_140", 0x140, 1, false),
                 8 => ("setting_e0", 0xe0, 1, false),
                 9 => ("plasma", 0x81, 1, true),
-                10 => ("setting_160", 0x160, 1, false),
+                10 => ("no_plasma_in_sleep", 0x160, 1, true),
                 11 => ("uv", 0x80, 1, true),
                 12 => ("setting_c0", 0xc0, 4, false),
                 13 => ("setting_100", 0x100, 1, false),

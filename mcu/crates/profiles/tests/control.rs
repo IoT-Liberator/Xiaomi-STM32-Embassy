@@ -108,8 +108,11 @@ fn nominal_speeds_do_not_round_trip_through_integer_hz() {
     assert_eq!(demand(&mut elite, 5001, 20, Some(39)), 1400);
     assert_eq!(demand(&mut elite, 6000, 20, Some(8)), 1400);
     assert_eq!(demand(&mut elite, 10002, 20, Some(8)), 470);
+    // The other band has to last, however long the last change is ago.
+    assert_eq!(demand(&mut elite, 14000, 20, Some(8)), 470);
+    assert_eq!(demand(&mut elite, 19000, 20, Some(39)), 470);
     assert_eq!(
-        elite.demand_rpm(15003, AirSample::default()).unwrap().get(),
+        elite.demand_rpm(19003, AirSample::default()).unwrap().get(),
         470
     );
     assert_eq!(Rpm::new(390).unwrap().legacy_hz(), 97);
@@ -120,7 +123,7 @@ fn nominal_speeds_do_not_round_trip_through_integer_hz() {
 #[test]
 fn paired_bands_and_single_input_are_distinct() {
     for p in [&VB4, &MEB1] {
-        for (a, pm) in [20, 35, 55, 100, 150, 151].into_iter().enumerate() {
+        for (a, pm) in [20, 35, 55, 100, 149, 151].into_iter().enumerate() {
             for (b, coarse) in [8, 16, 24, 32, 41, 42].into_iter().enumerate() {
                 let mut ctl = Controller::for_profile(initial(Mode::Auto), p).unwrap();
                 assert_eq!(demand(&mut ctl, 0, pm, Some(coarse)), p.auto_rpm[a.max(b)]);
@@ -146,10 +149,43 @@ fn paired_bands_and_single_input_are_distinct() {
         let i = [20, 35, 40, 55, 150].partition_point(|v| *v < pm);
         assert_eq!(demand(&mut ctl, 0, pm, Some(100)), ZA1.auto_rpm[i]);
     }
+}
+
+/// PM2.5 before and after, with the step before and after.
+#[test]
+fn the_4_ends_a_change_one_step_early_near_a_limit() {
+    for (from, old, to) in [
+        (8, 0, [0, 0, 0, 0, 1, 2, 1, 2, 3, 2, 3, 4, 3, 4, 5]),
+        (45, 2, [0, 2, 2, 2, 2, 2, 2, 2, 3, 2, 3, 4, 3, 4, 5]),
+        (80, 3, [0, 3, 2, 2, 3, 2, 3, 3, 3, 3, 3, 4, 3, 4, 5]),
+        (130, 4, [0, 4, 2, 2, 3, 2, 3, 4, 3, 4, 4, 4, 4, 4, 5]),
+        (300, 5, [0, 5, 2, 2, 3, 2, 3, 4, 3, 4, 5, 4, 5, 5, 5]),
+    ] {
+        let air = [
+            16, 17, 21, 35, 36, 43, 48, 56, 63, 93, 101, 108, 143, 150, 158,
+        ];
+        for (pm, new) in air.into_iter().zip(to) {
+            let mut ctl = Controller::for_profile(initial(Mode::Auto), &MB5).unwrap();
+            assert_eq!(demand(&mut ctl, 0, from, None), MB5.auto_rpm[old]);
+            // It looks again after ten seconds.
+            assert_eq!(demand(&mut ctl, 9999, pm, None), MB5.auto_rpm[old]);
+            let rpm = demand(&mut ctl, 10_000, pm, None);
+            assert_eq!(rpm, MB5.auto_rpm[new], "{from} to {pm}");
+        }
+    }
+    // One step short of its band it looks at each reading.
     let mut ctl = Controller::for_profile(initial(Mode::Auto), &MB5).unwrap();
-    assert_eq!(demand(&mut ctl, 0, 36, None), 1050);
-    assert_eq!(demand(&mut ctl, 100, 28, None), 1050);
-    assert_eq!(demand(&mut ctl, 101, 27, None), 900);
+    assert_eq!(demand(&mut ctl, 20_000, 40, None), 900);
+    assert_eq!(demand(&mut ctl, 20_100, 80, None), 1250);
+    assert_eq!(demand(&mut ctl, 20_200, 8, None), 1250);
+}
+
+#[test]
+fn both_of_xiaomi_4_run_the_highest_speed_from_150() {
+    for (p, rpm) in [(&VB4, 1650), (&MEB1, 1400), (&ZA1, 1700)] {
+        let mut ctl = Controller::for_profile(initial(Mode::Auto), p).unwrap();
+        assert_eq!(demand(&mut ctl, 0, 150, None), rpm);
+    }
 }
 
 #[test]

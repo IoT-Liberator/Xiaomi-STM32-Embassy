@@ -140,7 +140,7 @@ pub struct ProductData {
     /// Display Fahrenheit when set.
     pub fahrenheit: bool,
     /// Plasma of the Elite may run.
-    pub plasma: bool,
+    pub plasma: Plasma,
     /// UV of the Elite may run.
     pub uv: bool,
     /// The ionizer of 4 and 4 Pro may run.
@@ -172,6 +172,39 @@ pub struct ProductData {
     /// Seconds switched on.
     pub running_s: Option<u32>,
 }
+
+/// Setting of the Elite's plasma stage. Sleep is without it unless it was switched on
+/// there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Plasma {
+    /// Switched on.
+    pub on: bool,
+    /// In Sleep too.
+    pub in_sleep: bool,
+}
+
+impl Plasma {
+    /// Whether it may run now.
+    #[must_use]
+    pub const fn runs(self, asleep: bool) -> bool {
+        self.on && (self.in_sleep || !asleep)
+    }
+
+    /// The host or the key switches it. Off always ends it in Sleep, and off in Sleep
+    /// leaves the other modes alone.
+    pub const fn switch(&mut self, on: bool, asleep: bool) {
+        if on {
+            self.on = true;
+            self.in_sleep |= asleep;
+        } else {
+            self.on &= asleep;
+            self.in_sleep = false;
+        }
+    }
+}
+
+/// Mode code of Sleep.
+const SLEEP: u8 = 1;
 
 /// 4 Pro: areas of the filters, and of the one with product number 50.
 const AREAS: &str = "10~17,13~22,18~31,20~34,23~39,26~44,28~47,29~50,31~53,32~55,33~57,35~60";
@@ -226,7 +259,6 @@ impl ProductData {
             (Extra::AirHold, Scalar::Int(n @ 0..)) => self.air_hold = n,
             (Extra::Gestures, Scalar::Bool(b)) => self.gestures = b,
             (Extra::Units, Scalar::Int(n @ 1..=2)) => self.fahrenheit = n == 2,
-            (Extra::Plasma, Scalar::Bool(b)) => self.plasma = b,
             (Extra::Uv, Scalar::Bool(b)) => self.uv = b,
             (Extra::Ionizer, Scalar::Bool(b)) => self.ionizer = b,
             _ => return code::BAD_VALUE,
@@ -244,7 +276,7 @@ impl ProductData {
             Extra::Gas => self.gas.filter(|&v| v <= 500).map(Spell::Num),
             Extra::Gestures => Some(Spell::Bool(self.gestures)),
             Extra::Units => Some(Spell::Num(if self.fahrenheit { 2 } else { 1 })),
-            Extra::Plasma => Some(Spell::Bool(self.plasma)),
+            Extra::Plasma => Some(Spell::Bool(self.plasma.runs(v.mode == SLEEP))),
             Extra::Uv => Some(Spell::Bool(self.uv)),
             Extra::Ionizer => Some(Spell::Bool(self.ionizer)),
             Extra::FilterDays => self.filter_days.map(Spell::Num),

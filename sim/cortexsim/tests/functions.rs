@@ -156,6 +156,24 @@ impl Unit {
     fn level(&mut self, pin: (u8, u8)) -> bool {
         both!(self, b => b.mcu.sys.p.f4.level(pin.0, pin.1))
     }
+    /// Full brightness and none, as this model counts.
+    fn brightness(&self) -> [&'static str; 2] {
+        if matches!(self.id, "mb3" | "za1") { ["0", "2"] } else { ["2", "0"] }
+    }
+    /// Duty of the channels that show the air.
+    fn air_light(&self) -> Vec<f64> {
+        match &self.board {
+            ThreeH(s) => s.b.leds.iter().map(|l| l.borrow().duty()).collect(),
+            Other(b) => b.indicators.iter().take(3).map(|l| l.borrow().duty()).collect(),
+        }
+    }
+    /// Duty of the keys' light, where the board has one.
+    fn key_light(&self) -> Option<f64> {
+        match &self.board {
+            ThreeH(_) => None,
+            Other(b) => b.indicators.get(3).map(|l| l.borrow().duty()),
+        }
+    }
     fn door(&mut self, open: bool) {
         match &mut self.board {
             ThreeH(s) => s.b.set_door(open),
@@ -510,7 +528,11 @@ const CHECKS: &[(&str, Check)] = &[
         let field = u.curve();
         // The mean is there, the curve is not in use, and Auto keeps its step.
         assert_eq!((field[4], field[13]), (Some(0), Some(600)));
-        let step = u.anchors().0.iter().rposition(|x| *x < 60).unwrap();
+        let mut step = u.anchors().0.iter().rposition(|x| *x < 60).unwrap();
+        if id == "mb5" {
+            // So near to a limit it ends its way up one step early.
+            step -= 1;
+        }
         Some(field[14] == Some(0) && u.runs_at(y[step]) && {
             let mode = u.ids().mode;
             u.set(mode.0, mode.1, "1");
@@ -559,6 +581,37 @@ const CHECKS: &[(&str, Check)] = &[
         Unit::follows(id, if id == "meb1" { (2, 11) } else { (2, 13) }, (2, 6))
     }),
     ("UV lamp", |id| Unit::follows(id, (1, 3), (2, 7))),
+    ("Light for the air quality", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        let light = u.ids().light;
+        let bright = u.brightness()[0];
+        assert!(u.keeps(light, bright));
+        u.quiet_coarse();
+        both!(u, b => b.pms.borrow_mut().pm25 = 200);
+        u.on();
+        u.run(8000);
+        let bad = u.air_light();
+        both!(u, b => b.pms.borrow_mut().pm25 = 5);
+        u.run(8000);
+        let good = u.air_light();
+        let power = u.ids().power;
+        u.set(power.0, power.1, "false");
+        u.run(500);
+        let off = u.air_light();
+        Some(bad != good && [&bad, &good].iter().all(|d| d.iter().any(|d| *d > 0.0)) && off.iter().all(|d| *d == 0.0))
+    }),
+    ("Light behind the keys", |id| {
+        let mut u = Unit::new(id, Setup::default())?;
+        u.on();
+        Some(u.key_light().is_some_and(|on| {
+            let light = u.ids().light;
+            let dark = u.brightness()[1];
+            u.keeps(light, dark) && {
+                u.run(500);
+                u.key_light().is_some_and(|dark| dark > 0.0 && dark < on)
+            }
+        }))
+    }),
     ("Sound for a key", |id| {
         let mut u = Unit::new(id, Setup::default())?;
         u.run(3000);

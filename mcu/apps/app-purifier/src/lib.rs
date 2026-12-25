@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod four;
-use four::{Account, Filter, Lifetime, SensorPower, light};
+use four::{Account, Filter, Lifetime, SensorPower, lights};
 pub use four::{Outputs, Stats};
 use link_service::{Front, Identity, Motor, Snapshot};
 use product_inputs::{Model, Particles, Reading, Sample};
@@ -45,7 +45,8 @@ pub const fn motor(model: Model) -> motor::MotorProfile {
 /// What the originals allow without stored settings.
 fn outputs_allowed(model: Model, link: &mut Front) {
     link.product.ionizer = matches!(model, Model::Mb5 | Model::Vb4);
-    link.product.plasma = matches!(model, Model::Meb1);
+    link.product.plasma.on = matches!(model, Model::Meb1);
+    link.product.plasma.in_sleep = false;
     link.product.uv = matches!(model, Model::Meb1);
 }
 
@@ -113,6 +114,8 @@ pub struct Appliance {
     rescan: bool,
     /// The open contact was reported: switch off in this pass.
     shut: bool,
+    /// The motor fault is latched.
+    latched: bool,
     rail: bool,
     motor: four::Motor,
     contacts: u8,
@@ -170,6 +173,7 @@ impl Appliance {
             account: Account::default(),
             rescan: false,
             shut: false,
+            latched: false,
             rail: true,
             motor: four::Motor::default(),
             contacts: 0,
@@ -178,6 +182,13 @@ impl Appliance {
             key_pressed: false,
             next_second: 0,
         }
+    }
+
+    /// The plasma key of the Elite.
+    pub fn toggle_plasma(&mut self) {
+        let mode = self.ctl.settings().mode;
+        let runs = self.link.product.plasma.runs(mode == Mode::Sleep);
+        self.link.switch_plasma(!runs, mode);
     }
 
     /// Default settings. Each is stored as any change is. The Elite goes on running
@@ -408,9 +419,11 @@ impl Appliance {
         }
         let set = self.ctl.settings();
         let line = self.pm.line(now_ms);
-        let scheduled = self
-            .sensor
-            .step(now_ms, self.settled && set.power, set.brightness > 0);
+        let scheduled = self.sensor.step(
+            now_ms,
+            self.settled && set.power && !self.latched,
+            set.brightness > 0,
+        );
         let sensor = line.hold.unwrap_or(scheduled);
         self.extra.serial = self.pm.serial();
         self.extra.kind = self.pm.kind().map(drv_pms::Kind::header);
@@ -523,7 +536,7 @@ impl Appliance {
             && contacts == 0
             && !self.link.update_hold();
         let mut outputs = Outputs {
-            ionizer: charged && (extra.ionizer || extra.plasma),
+            ionizer: charged && (extra.ionizer || extra.plasma.runs(settings.mode == Mode::Sleep)),
             uv: charged && extra.uv,
             sensor,
             rail: supply,
@@ -539,19 +552,24 @@ impl Appliance {
         self.link.product.tag = self.filter.tag();
         self.link.product.running_s = self.account.running_s();
         self.link.product.cleaned = self.account.stats.map(|s| (s.volume, s.mean()));
+        self.latched = result.stall == StallState::Latched;
         if self.settled {
             outputs.tone = self.tone(contacts);
         }
+        // Dark until the settings are known, and while an update is under way.
+        if self.settled && !self.link.update_hold() {
+            let on = settings.power && !self.latched;
+            let band = self.link.product.band;
+            outputs.lights = lights(self.model, on, settings.brightness, band);
+        }
         self.contacts = contacts;
         if self.four() {
-            let band = self.link.product.band;
             self.link.product.filter_missing = self.filter.missing();
             if settings.power {
                 self.rail = true;
             }
             outputs.rail = self.rail;
             outputs.ask = line.send;
-            outputs.light = light(settings.power, settings.brightness, band);
         }
         let snapshot = Snapshot {
             door_open: contacts & 1 != 0,

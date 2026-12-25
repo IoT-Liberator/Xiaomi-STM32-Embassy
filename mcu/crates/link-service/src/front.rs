@@ -737,6 +737,11 @@ impl Front {
         }
     }
 
+    /// The host or the key of the Elite switches the plasma stage.
+    pub fn switch_plasma(&mut self, on: bool, mode: Mode) {
+        self.product.plasma.switch(on, mode == Mode::Sleep);
+    }
+
     /// One property of a `set_properties`, with the v17 checks and result codes (the SET
     /// table at RAM `0x20014704`).
     fn code_for(&mut self, ctl: &mut Controller, index: usize, prop: SetProp) -> i32 {
@@ -758,6 +763,13 @@ impl Front {
                     | Extra::FavoriteLevel
                     | Extra::SpeedBand
                     | Extra::ManualLevel => speed_code(ctl, extra, prop.value),
+                    Extra::Plasma => {
+                        let Scalar::Bool(on) = prop.value else {
+                            return code::BAD_VALUE;
+                        };
+                        self.switch_plasma(on, ctl.settings().mode);
+                        code::OK
+                    }
                     _ => self.product.write(extra, prop.value),
                 };
             }

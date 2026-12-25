@@ -27,7 +27,8 @@ fn requested(app: &Appliance) -> Stored {
     Stored {
         settings: app.ctl.settings(),
         gestures: extra.gestures,
-        plasma: extra.plasma,
+        plasma: extra.plasma.on,
+        plasma_in_sleep: extra.plasma.in_sleep,
         uv: extra.uv,
         ionizer: extra.ionizer,
         favorite_rpm: app.ctl.favorite_rpm().map(|(rpm, _)| rpm),
@@ -87,7 +88,7 @@ impl Storage {
             self.snapshot = Some(s);
             let extra = &mut app.link.product;
             extra.gestures = s.gestures;
-            extra.plasma = s.plasma;
+            (extra.plasma.on, extra.plasma.in_sleep) = (s.plasma, s.plasma_in_sleep);
             extra.uv = s.uv;
             extra.ionizer = s.ionizer;
             if matches!(MODEL, Model::Mb5 | Model::Vb4)

@@ -1,6 +1,6 @@
 //! Product speed data and unit-local tables. No device IDs or timer resources.
 use crate::{AUTO_STEPS, FAVORITE_LEVELS, Mode, Settings};
-use core::num::NonZeroU16;
+use core::{cmp::Ordering, num::NonZeroU16};
 
 /// A positive nominal motor speed. Absence of a command means stop.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -61,9 +61,13 @@ pub struct SpeedProfile {
     pub pm25_limits: [u16; 5],
     /// Inclusive upper coarse-index limits.
     pub coarse_limits: Option<[u16; 5]>,
-    /// Falling PM2.5 margin.
-    pub hysteresis: u16,
-    /// Minimum time away from the previous band before applying a change.
+    /// PM2.5 from which Auto runs its highest speed.
+    pub top_from: u16,
+    /// Within this distance of a PM2.5 limit Auto ends its change one step early.
+    pub margin: u16,
+    /// Auto looks at the air in this interval while its speed fits. 0: at each reading.
+    pub interval_ms: u64,
+    /// Auto follows the air when it has been in another band for this long.
     pub hold_ms: u64,
 }
 
@@ -139,6 +143,16 @@ impl SpeedProfile {
             .zip(sample.coarse.filter(|v| (1..=100).contains(v)))
             .map(|(limits, value)| limits.partition_point(|v| *v < value));
         fine.max(coarse)
+    }
+
+    /// Whether a reading is so close to a limit that Auto does not cross it yet.
+    fn near_limit(&self, pm: u16) -> bool {
+        self.margin > 0
+            && self.pm25_limits.iter().enumerate().any(|(i, limit)| {
+                // The way down to the lowest step is shorter.
+                let below = if i == 0 { FIRST_BELOW } else { self.margin };
+                (limit.saturating_sub(below)..=limit.saturating_add(self.margin)).contains(&pm)
+            })
     }
 
     /// Copy the static defaults into bounded RAM before applying any unit calibration.
@@ -224,21 +238,25 @@ impl UnitSpeeds {
     }
 }
 
+/// Distance below the first limit from which Auto goes down to its lowest step.
+const FIRST_BELOW: u16 = 3;
+
 /// Auto state is reset on power, mode and calibration changes.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct AutoState {
-    band: Option<usize>,
-    last_match_ms: u64,
+    step: Option<usize>,
+    since_ms: u64,
 }
 
 impl AutoState {
     pub const fn new() -> Self {
         Self {
-            band: None,
-            last_match_ms: 0,
+            step: None,
+            since_ms: 0,
         }
     }
 
+    /// The step to run for this air.
     pub fn step(
         &mut self,
         profile: &SpeedProfile,
@@ -249,21 +267,30 @@ impl AutoState {
             *self = Self::default();
             return None;
         };
-        if let Some(old) = self.band {
-            if band < old
-                && let Some(pm) = sample.pm25
-            {
-                let assisted = profile
-                    .pm25_limits
-                    .partition_point(|limit| *limit < pm.saturating_add(profile.hysteresis));
-                band = band.max(assisted.min(old));
-            }
-            if old != band && now_ms.saturating_sub(self.last_match_ms) < profile.hold_ms {
-                return Some(old);
-            }
+        if sample.pm25.is_some_and(|pm| pm >= profile.top_from) {
+            band = AUTO_STEPS - 1;
         }
-        self.band = Some(band);
-        self.last_match_ms = now_ms;
-        self.band
+        let wait = profile.hold_ms.max(profile.interval_ms);
+        if self.step.is_some() && now_ms.saturating_sub(self.since_ms) < wait {
+            if self.step == Some(band) && profile.interval_ms == 0 {
+                self.since_ms = now_ms;
+            }
+            return self.step;
+        }
+        let near = sample.pm25.is_some_and(|pm| profile.near_limit(pm));
+        // Auto comes from the lowest step.
+        let old = self.step.unwrap_or(0);
+        let step = match band.cmp(&old) {
+            Ordering::Greater if near => band.saturating_sub(1),
+            Ordering::Less if near && band == 0 => old,
+            Ordering::Less if near => band.saturating_add(1),
+            _ => band,
+        };
+        // A step short of the band is looked at again with the next reading.
+        if step == band {
+            self.since_ms = now_ms;
+        }
+        self.step = Some(step);
+        self.step
     }
 }

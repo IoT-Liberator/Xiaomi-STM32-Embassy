@@ -259,7 +259,8 @@ impl ProductPanel {
         st.cover_open = link.product.grille_open;
         st.functions = Functions {
             ionizer: self.model == Model::Fourth && link.product.ionizer,
-            plasma: self.model == Model::Elite && link.product.plasma,
+            plasma: self.model == Model::Elite
+                && link.product.plasma.runs(settings.mode == Mode::Sleep),
             uv: self.model == Model::Elite && link.product.uv,
         };
         st.second = match self.model {
