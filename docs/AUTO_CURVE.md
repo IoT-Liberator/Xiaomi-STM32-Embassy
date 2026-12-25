@@ -169,7 +169,7 @@ one-second windows with 15 pulses per revolution. The controller monitors
 rotation for faults and leaves the clock command open-loop, like v17
 (`0x0800CC84`, `0x0800CD26`).
 
-- [Control tests](../mcu/crates/purifier-core/tests/curve.rs) compare the
+- [Control tests](../mcu/crates/purifier-core/tests/curve/) compare the
   formula with a reference and exercise activation, ramp and mode changes.
 - [Wire tests](../mcu/crates/link-service/tests/service91.rs) exercise accepted
   writes, inactive curves and stale generations.
