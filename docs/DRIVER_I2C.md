@@ -55,4 +55,6 @@ memory. Settings that could not be read are not written over.
 - A start with a blocked bus [is not a failed one](../sim/cortexsim/tests/restart.rs):
   the healthy mark comes in its usual time. The program works for 31 ms at most without a
   rest, with the bus blocked as without.
-- None of this has been tried on a unit.
+- On one 4 Pro the climate sensor had stopped answering. It answered again after the update
+  to this driver. Whether the steps above freed the bus or the restart through the loader
+  did is not known. Nothing else here has been tried on a unit.

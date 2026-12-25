@@ -3,7 +3,7 @@
 | Model | On a real unit | In the simulator |
 |---|---|---|
 | 3H | Earlier firmware, installed by the original loader | The present file, every scenario |
-| 4 Pro | 0.9.3, installed by the original loader | The present file, every scenario |
+| 4 Pro | 0.9.3 and 0.9.4, installed by the original loader | The present file, every scenario |
 | Elite, 4, Smartmi | Nothing | The present file, every scenario |
 
 Updates: a 3H and a 4 Pro were taken back to their original firmware through the
@@ -22,14 +22,19 @@ are built and simulated in [CI](CI.md) all the same.
 | Elite | `meb1` | — | — | — | — |
 | 4 | `mb5` | — | — | — | — |
 | 4 Pro | `vb4` | 0.9.3 | `6a6e8e9ee68297a29b27f7f621ae667bb3b901d0` | 227330 | `323143155f4d4407b4bde273599b84b6914b66135367bdbde1a0702d27e31d1e` |
+| 4 Pro | `vb4` | 0.9.4 | `d4c6150b4d4d362eb12e030e5eea318ac4d90fa5` | 227330 | `d2514ff1e568a6d72bbdb317dc813a4683d6c3caa6609725413a99020ac7ea33` |
 | Smartmi | `za1` | — | — | — | — |
 
 - **3H**: earlier firmware ran on a real unit, with the original ESP32 and with the
   companion. No file built from this repository has been recorded on one, so none
   can be released yet.
-- **4 Pro**: taken by the original loader over `miIO.ota`. It ran with the original
+- **4 Pro, 0.9.3**: taken by the original loader over `miIO.ota`. It ran with the original
   ESP32 firmware and with the companion's 0.9.3. This file was built from the
   sources of the commit before it was made, so its `91:5` names no commit.
+- **4 Pro, 0.9.4**: sent over the local network by the companion, which has it signed, and
+  taken by the original loader at the first attempt in 74 s. On the unit since 25 December
+  2026. `91:4` and `91:5` name this file. Fan at its target speed, particle sensor, temperature
+  and humidity answer without a fault, and the stored settings and the filter's life are kept.
 
 ## Add a run
 

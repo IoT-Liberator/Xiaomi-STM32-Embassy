@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-This ran in the simulator. [Runs on units](docs/UNITS.md) has what ran on hardware.
+This ran in the simulator. One 4 Pro has it too: [runs on units](docs/UNITS.md) says what
+was seen there.
 
 - **All models**: the simulator runs [the file that goes onto a unit](docs/BUILD_TARGETS.md#outputs).
   There is one build per board. A release carries only files that
@@ -33,7 +34,8 @@ This ran in the simulator. [Runs on units](docs/UNITS.md) has what ran on hardwa
 - **All models**: a [blocked sensor bus](docs/DRIVER_I2C.md) is freed, also at the start, and
   a read ends safely however late the software is. On one 4 Pro with 0.9.3 temperature and
   humidity went away in normal running and did not come back. The simulator shows the same
-  with a blocked bus. What blocked it, or whether the sensor failed, is not known.
+  with a blocked bus. After the update to this version the same sensor answers again, so it
+  is not broken. What blocked the bus is not known.
 - **Elite, 4 and Smartmi**: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
 - **Elite, 4, 4 Pro and Smartmi**: the host sets the used filter hours. On 4, 4 Pro and
   Smartmi cleaned air and mean PM2.5 are counted.

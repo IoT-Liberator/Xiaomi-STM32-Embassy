@@ -64,7 +64,7 @@ from the host for 60 s counts as failed.
 
 | Board | What was seen |
 | --- | --- |
-| 4 Pro | On one unit with its original ESP32 firmware the loader took such an image, and later the original image from it, both over `miIO.ota` with `mcu_url`. The hand-over after failed starts, and a power cut between erase and write, have not been tried |
+| 4 Pro | On one unit with its original ESP32 firmware the loader took such an image, and later the original image from it, both over `miIO.ota` with `mcu_url`. From the companion it took one over the local network, at the first attempt. The hand-over after failed starts, and a power cut between erase and write, have not been tried |
 | 4, Smartmi | The original firmware writes this mark in the simulation. **No unit has taken a file this way yet** |
 
 ## Elite
