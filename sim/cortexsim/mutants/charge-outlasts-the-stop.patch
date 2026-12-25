@@ -4,10 +4,10 @@ Fails: Meb1 Stops Charging At An Open Door: outputs behind an open door
 
 --- a/mcu/boards/purifier-ports/src/board/fan.rs
 +++ b/mcu/boards/purifier-ports/src/board/fan.rs
-@@ -48,7 +48,7 @@
+@@ -75,6 +75,6 @@
+ /// A panic path must halt after this call. It does not update task state.
  pub fn emergency_stop() {
      stop_clock();
-     #[cfg(not(feature = "za1"))]
 -    super::charge::off();
 +    let _ = super::charge::off;
  }
