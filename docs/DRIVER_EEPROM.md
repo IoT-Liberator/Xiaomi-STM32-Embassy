@@ -86,7 +86,7 @@ unknown values and neighbouring bytes intact when a setting is unchanged.
 
 - [Driver tests](../mcu/crates/drivers/ee24/tests/driver.rs) cover addressing,
   range checks, bus errors and page boundaries.
-- [3H EEPROM scenarios](../sim/cortexsim/tests/nv.rs) exercise both passes,
+- [3H EEPROM scenarios](../sim/cortexsim/tests/settings_memory.rs) exercise both passes,
   blank and inconsistent images, climate polling and delayed motor start.
 - [Product scenarios](../sim/cortexsim/tests/products.rs) seed model-specific
   prefixes and check persisted byte counts, selected values and saved power.

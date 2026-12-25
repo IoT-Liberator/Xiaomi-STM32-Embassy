@@ -4,7 +4,7 @@
 //! here: a reset starts the application again. `mcu/xtask/src/sim.rs` says which of these
 //! scenarios are for some boards only.
 //!
-//! `fault.rs` has the 3H's stop itself, `pro.rs` the failed starts of the 4 Pro.
+//! `fault.rs` has the 3H's stop itself, `four_pro.rs` the failed starts of the 4 Pro.
 
 mod common;
 mod image;

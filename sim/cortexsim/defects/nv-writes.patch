@@ -1,5 +1,5 @@
 Board: mb3
-Suite: nv
+Suite: settings_memory
 Fails: the_whole_eeprom_is_read_twice_and_never_written: write: the EEPROM was written
 Fails: a_blank_eeprom_is_reported_as_a_storage_fault: write: the EEPROM was written
 Fails: a_read_glitch_is_caught_by_the_second_pass: write: the EEPROM was written

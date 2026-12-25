@@ -328,12 +328,12 @@ mod tests {
     fn a_patch_names_its_board_suite_and_scenarios() {
         let d = parse(
             "x",
-            "Why.\n\nBoard: vb4\nSuite: pro\nFails: vb4::a_b: c: d\n--- a/f\nSuite: no\n",
+            "Why.\n\nBoard: vb4\nSuite: four_pro\nFails: vb4::a_b: c: d\n--- a/f\nSuite: no\n",
         )
         .unwrap();
-        assert_eq!((d.board, d.suite.as_str()), (Board::Vb4, "pro"));
+        assert_eq!((d.board, d.suite.as_str()), (Board::Vb4, "four_pro"));
         assert_eq!(d.fails, [("vb4::a_b".to_owned(), "c: d".to_owned())]);
-        assert!(parse("x", "Suite: pro\n--- a/f\n").is_err());
+        assert!(parse("x", "Suite: four_pro\n--- a/f\n").is_err());
         assert!(parse("x", "Fails: a: b\n--- a/f\n").is_err());
     }
 

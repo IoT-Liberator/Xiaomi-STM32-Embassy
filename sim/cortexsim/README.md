@@ -53,12 +53,12 @@ also measures how long the main loop takes and holds a sensor bus blocked throug
 
 | Topic | Files | What to inspect |
 | --- | --- | --- |
-| Startup | [Smoke](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/bootattempt.rs) | Startup and runtime vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
+| Startup | [Smoke](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Startup and runtime vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
 | Motor | [Safety](tests/safety.rs), [fault injection](tests/fault.rs) | Door response, stall retries, latch, clock gating, missing supervisor ticks and faults before and after the healthy mark |
 | Host | [Link](tests/link.rs), [events](tests/events.rs), [update](tests/update.rs) | MIIO identity, [service 91](../../docs/MIIO_EXTENSIONS.md), host loss, door events, stall mask, update flag and reset request |
-| Sensing | [Particles](tests/pm.rs), [climate](tests/climate.rs) | Frame integrity, freshness, recovery, Auto demand and interlocks during a sensor flood |
-| Storage | [EEPROM](tests/nv.rs), [filter](tests/filter.rs) | Two-pass reads, delayed start, bad images, wear rates and exhausted filters |
-| Panel | [Button and touch](tests/keys.rs), [input](tests/input.rs), [buzzer](tests/buzzer.rs), [display](tests/display.rs) | Key timing, lock and reset gestures, tones, panel startup, [pixel comparisons](../golden/ui/), pairing and identify |
+| Sensing | [Particles](tests/particles.rs), [climate](tests/climate.rs) | Frame integrity, freshness, recovery, Auto demand and interlocks during a sensor flood |
+| Storage | [EEPROM](tests/settings_memory.rs), [filter](tests/filter.rs) | Two-pass reads, delayed start, bad images, wear rates and exhausted filters |
+| Panel | [Button and touch](tests/key_sampling.rs), [input](tests/gestures.rs), [buzzer](tests/buzzer.rs), [display](tests/display.rs) | Key timing, lock and reset gestures, tones, panel startup, [pixel comparisons](../golden/ui/), pairing and identify |
 | AutoCurve | [Curve](tests/curve.rs) | [Curve](../../docs/AUTO_CURVE.md) reports, restart and the speeds of the unit |
 
 The [update with the ESP32](../../docs/END_TO_END_SIMULATION.md)
@@ -82,7 +82,7 @@ is a separate test in the companion repository.
 
 On the 4 and 4 Pro more scenarios cover the particle sensor's supply, doors and
 lid, the limit without a readable filter tag, the use written to the tag and the
-air-quality light. [`tests/pro.rs`](tests/pro.rs) adds the 4 Pro's tones, failed
+air-quality light. [`tests/four_pro.rs`](tests/four_pro.rs) adds the 4 Pro's tones, failed
 starts, watchdog, and starts from an inherited state and behind a loader that uses all of
 RAM.
 

@@ -121,7 +121,7 @@ fault latched in one start is not remembered by the next (it is not remembered a
   starts without the mark, then the fourth returns and the bootloader runs its full window (100 polls, its own flag
   handling, reset), with no flash operation and no RAM write below `0x20001000` from our code, and the next start
   counts 1 again; an image offered in that window is received, installed and entered.
-- Simulation `bootattempt.rs`: a fresh start counts 1 and is marked after about 3 s (not before 2.5 s); a count of 2
+- Simulation `boot_attempt.rs`: a fresh start counts 1 and is marked after about 3 s (not before 2.5 s); a count of 2
   becomes 3, then 0; a damaged record is a fresh start; with a count of 3 and a stand-in loader, control is back in
   the stand-in with its stack pointer, the bootloader's table selected, SysTick interrupt on, interrupts unmasked, the
   record cleared, the fan clock never started and the hand-off state not cleaned up.

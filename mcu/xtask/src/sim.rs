@@ -12,7 +12,7 @@ use std::{fs, path::Path, process::Command};
 
 /// The test files of sim/cortexsim/tests and their boards.
 const SUITES: &[(&str, &[Board])] = &[
-    ("bootattempt", &[Mb3]),
+    ("boot_attempt", &[Mb3]),
     ("buzzer", &[Mb3]),
     ("climate", &[Mb3]),
     ("curve", &[Mb3]),
@@ -21,17 +21,17 @@ const SUITES: &[(&str, &[Board])] = &[
     ("events", &[Mb3]),
     ("fault", &[Mb3]),
     ("filter", &[Mb3]),
+    ("four_pro", &[Vb4]),
     ("functions", &Board::ALL),
+    ("gestures", &[Mb3]),
     ("handoff", &[Mb3]),
-    ("input", &[Mb3]),
-    ("keys", &[Mb3]),
+    ("key_sampling", &[Mb3]),
     ("link", &[Mb3]),
-    ("nv", &[Mb3]),
-    ("pm", &[Mb3]),
-    ("pro", &[Vb4]),
+    ("particles", &[Mb3]),
     ("products", &[Meb1, Mb5, Vb4, Za1]),
     ("restart", &Board::ALL),
     ("safety", &[Mb3]),
+    ("settings_memory", &[Mb3]),
     ("smoke", &[Mb3]),
     ("update", &[Mb3]),
 ];
