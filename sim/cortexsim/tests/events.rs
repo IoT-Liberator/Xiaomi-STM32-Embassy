@@ -37,10 +37,11 @@ fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
         s.wait_for_link_clock(hz::AUTO, FIRST_START_MS, "events-pulse: fan did not start");
         s.run_ms(later);
         let since = s.host_now();
+        // Shorter than a pass of the main loop too: only the interrupt sees it.
         s.b.set_door(true);
-        s.run_ms(3);
+        s.run_ms(1);
         s.b.set_door(false);
-        s.run_ms(5);
+        s.run_ms(7);
         assert_eq!(s.clock(), 0, "events-pulse: the supervisor did not stop the fan for the short opening");
         s.host_wait_event(9, 2, 400, Some(since)).unwrap();
     }

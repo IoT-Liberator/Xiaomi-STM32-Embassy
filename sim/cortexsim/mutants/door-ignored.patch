@@ -14,3 +14,24 @@ Fails: S1 Door Open Stops The Clock Within 50 ms: S1: clock still running after 
          if let Some(rpm) = self.meter.add(now.as_millis(), pulses) {
              self.rpm = Some(rpm);
          }
+--- a/mcu/boards/purifier-ports/src/board.rs
++++ b/mcu/boards/purifier-ports/src/board.rs
+@@ -208,7 +208,7 @@
+     }
+ 
+     fn inhibited(&self) -> bool {
+-        EVENTS.inhibited() || self.contact.is_high() || self.lid.as_ref().is_some_and(Line::is_high)
++        false
+     }
+ 
+     /// Wrapping total of falling feedback edges, 15 per revolution.
+--- a/mcu/boards/purifier-ports/src/board/interrupts.rs
++++ b/mcu/boards/purifier-ports/src/board/interrupts.rs
+@@ -38,7 +38,6 @@
+     // W1C: never include a bit that wasn't in this vector's snapshot.
+     pac::EXTI.pr(0).write(|w| w.0 = pending);
+     if pending & (lines.door | lines.lid) != 0 {
+-        super::emergency_stop();
+     }
+     EVENTS.record(lines, pending);
+ }
