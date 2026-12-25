@@ -2,15 +2,15 @@ Board: mb3
 Suite: safety
 Fails: S1 Door Open Stops The Clock Within 50 ms: S1: clock still running after door open
 
---- a/mcu/apps/app-3h/src/main.rs
-+++ b/mcu/apps/app-3h/src/main.rs
-@@ -130,7 +130,8 @@
+--- a/mcu/apps/app-purifier/src/three.rs
++++ b/mcu/apps/app-purifier/src/three.rs
+@@ -199,7 +199,8 @@
      }
  
-     fn door(&mut self, now: Instant) -> Door {
--        self.filter.sample(now, self.door.is_high())
-+        let _ = self.filter.sample(now, self.door.is_high());
-+        Door::Closed
-     }
- 
-     fn pulses(&mut self) -> u32 {
+     fn drive(&mut self, now: Instant, contacts: u8, pulses: u32) -> StallState {
+-        let door = self.door.sample(now, contacts != 0);
++        let _ = self.door.sample(now, contacts != 0);
++        let door = Door::Closed;
+         if let Some(rpm) = self.meter.add(now.as_millis(), pulses) {
+             self.rpm = Some(rpm);
+         }

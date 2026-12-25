@@ -17,7 +17,9 @@ pub(super) fn clocks() -> Timing {
 pub(super) fn take() -> hal::Peripherals {
     let mut c = hal::Config::default();
     c.enable_debug_during_sleep = false;
-    c.rcc.ls = LsConfig::off();
+    // What the start has already set, see `start::own_backup`: another choice here would
+    // clear the backup registers.
+    c.rcc.ls = LsConfig::default_lsi();
     c.rcc.apb1_pre = APBPrescaler::DIV2;
 
     #[cfg(feature = "f412")]

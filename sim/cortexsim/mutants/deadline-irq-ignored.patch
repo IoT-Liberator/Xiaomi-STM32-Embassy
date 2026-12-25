@@ -1,24 +1,17 @@
 Board: mb3
 Suite: fault
-Fails: S3b Lost Supervisor Tick Stops The Clock And Requests A Reset: deadline: the interrupt path did not stop the timer
-Fails: S3b Stalled Supervisor Is Preempted By The Deadline Interrupt: deadline: the interrupt path did not stop the timer
+Fails: S3b A Stalled Main Loop Is Ended By The Deadline Interrupt: deadline: the interrupt path did not stop the timer
 
---- a/mcu/apps/app-3h/src/main.rs
-+++ b/mcu/apps/app-3h/src/main.rs
-@@ -55,6 +55,8 @@
-             cortex_m::peripheral::NVIC::pend(interrupt::SDIO);
-         }
-         board_3h::sup_tick::TickEvent::DeadlineMissed => {
-+            embassy_stm32::pac::TIM4.dier().modify(|w| w.set_uie(false));
-+            #[cfg(any())]
-             if board_3h::debug_halt::debugger_attached() {
-                 // A probe halted the core (debug_halt.rs); not a stalled supervisor.
-                 board_3h::sup_tick::recover_debug_halt();
-@@ -83,6 +85,7 @@
-         // A probe halted the core (debug_halt.rs); not a stalled supervisor.
-         board_3h::sup_tick::recover_debug_halt();
-     } else if fed.is_err() {
-+        #[cfg(any())]
-         fault::supervisor_deadline_missed();
-     } else {
-         healthy::note_supervisor_pass();
+--- a/mcu/boards/purifier-ports/src/board/deadline.rs
++++ b/mcu/boards/purifier-ports/src/board/deadline.rs
+@@ -120,8 +120,8 @@
+ /// The other timer is the fan's or a light's and never asks for an interrupt. So this
+ /// needs no board, also for a request that was left behind before the start.
+ fn expired(timer: pac::timer::TimGp16) {
+-    if timer.dier().read().uie() && timer.sr().read().uif() {
+-        trip();
++    if timer.sr().read().uif() {
++        timer.dier().modify(|w| w.set_uie(false));
+     }
+ }
+ 

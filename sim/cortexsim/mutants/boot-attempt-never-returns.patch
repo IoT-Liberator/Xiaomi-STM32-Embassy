@@ -1,15 +1,15 @@
 Board: mb3
 Suite: bootattempt
-Fails: After Three Unhealthy Attempts Control Returns To The Loader: bootattempt: loader did not regain control
+Fails: After Three Unhealthy Attempts Control Returns To The Loader: bootattempt: no way back to the loader
 
---- a/mcu/apps/app-3h/src/startup.rs
-+++ b/mcu/apps/app-3h/src/startup.rs
-@@ -125,7 +125,7 @@
-     fresh = const board_3h::boot_attempt::encode(1),
-     zero = const board_3h::boot_attempt::encode(0),
-     loader = const board_3h::flash_map::BOOTLOADER.start,
--    check_limit = const 1u8,
-+    check_limit = const 0u8,
- );
- 
- // A left-over request arrived before the reset entry could mask interrupts. Its source cannot
+--- a/mcu/boards/purifier-ports/src/board/start.rs
++++ b/mcu/boards/purifier-ports/src/board/start.rs
+@@ -206,7 +206,7 @@
+     }
+     let (action, next) = on_boot(word);
+     write_record(next);
+-    if action == Action::ReturnToLoader {
++    if action == Action::ReturnToLoader && false {
+         super::loader::enter()
+     }
+     if !ready {

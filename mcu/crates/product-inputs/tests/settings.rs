@@ -72,6 +72,7 @@ fn unchanged_fields_keep_unknown_values_and_unsupported_commands_are_ignored() {
                 next.settings.child_lock = true;
                 next.plasma = true;
             }
+            Mb3 => unreachable!("its words are elsewhere"),
         }
         assert!(!next.update(model, &mut image, &before));
         assert_eq!(image, unknown(model));
@@ -125,6 +126,7 @@ fn model_settings_round_trip_and_exact_fields_change() {
                     expected[offset] = value;
                 }
             }
+            Mb3 => unreachable!("its words are elsewhere"),
         }
         assert_eq!(image, expected, "{model:?}");
         assert_eq!(Stored::decode(model, &image, DEFAULT), Some(next));

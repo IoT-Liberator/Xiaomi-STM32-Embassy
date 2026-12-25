@@ -25,7 +25,9 @@ fn unzip(data: &[u8], mut f: impl FnMut(u8)) {
     let mut window = [0; WINDOW];
     let mut at = 0usize;
     let mut out = |window: &mut [u8; WINDOW], byte: u8| {
-        window[at % WINDOW] = byte;
+        if let Some(cell) = window.get_mut(at % WINDOW) {
+            *cell = byte;
+        }
         at = at.wrapping_add(1);
         f(byte);
         at
@@ -42,7 +44,10 @@ fn unzip(data: &[u8], mut f: impl FnMut(u8)) {
             let item = u16::from_be_bytes([first, bytes.next().unwrap_or(0)]);
             let back = usize::from(item & 0x3FF) + 1;
             for _ in 0..(item >> 10) + 3 {
-                let byte = window[place.wrapping_sub(back) % WINDOW];
+                let byte = window
+                    .get(place.wrapping_sub(back) % WINDOW)
+                    .copied()
+                    .unwrap_or(0);
                 place = out(&mut window, byte);
             }
         }

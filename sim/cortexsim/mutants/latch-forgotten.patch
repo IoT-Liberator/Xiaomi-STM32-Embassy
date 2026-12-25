@@ -2,14 +2,14 @@ Board: mb3
 Suite: restart
 Fails: The 3h Keeps Its Latched Motor Over A Restart: the restart cleared the latch
 
---- a/mcu/apps/app-3h/src/main.rs
-+++ b/mcu/apps/app-3h/src/main.rs
-@@ -222,7 +222,7 @@
-         ),
-     };
-     let mut supervisor = Supervisor::new(motor_params());
--    if board_3h::boot_attempt::was_latched() {
-+    if false {
-         supervisor.latch();
-     }
-     MotorLoop::new(
+--- a/mcu/apps/app-purifier/src/mb3.rs
++++ b/mcu/apps/app-purifier/src/mb3.rs
+@@ -190,7 +190,7 @@
+ }
+ 
+ pub(super) async fn run(mut ports: Ports, identity: Identity, cause: u8) -> ! {
+-    let mut app = Three::new(identity, ms(), purifier_ports::start::was_latched());
++    let mut app = Three::new(identity, ms(), false);
+     app.link.set_reboot_cause(cause);
+     let mut load = Some(Load::new());
+     let mut save = Save::default();

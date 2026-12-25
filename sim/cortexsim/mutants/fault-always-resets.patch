@@ -2,14 +2,14 @@ Board: mb3
 Suite: fault
 Fails: A Fault With A Damaged Record Halts: fault: reset requested without a valid record
 
---- a/mcu/apps/app-3h/src/fault.rs
-+++ b/mcu/apps/app-3h/src/fault.rs
-@@ -18,7 +18,7 @@
-     stop();
-     board_3h::boot_attempt::note_stop(why);
-     let word = board_3h::boot_attempt::read();
--    if board_3h::boot_attempt::after_fault(word) == board_3h::boot_attempt::AfterFault::Reset {
-+    if word != 1 {
-         cortex_m::peripheral::SCB::sys_reset();
+--- a/mcu/boards/purifier-ports/src/board/start.rs
++++ b/mcu/boards/purifier-ports/src/board/start.rs
+@@ -449,7 +449,7 @@
+     cortex_m::interrupt::disable();
+     stop_fan();
+     note_stop(why);
+-    if decode(read_record()).is_some() {
++    if read_record() != 1 {
+         SCB::sys_reset()
      }
-     stay_stopped()
+     halt()

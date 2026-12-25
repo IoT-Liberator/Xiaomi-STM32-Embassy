@@ -2,13 +2,13 @@ Board: mb3
 Suite: handoff
 Fails: A Request Arriving Around The Hand-Off Never Reaches A Run-Time Handler: handoff: the start-up table did not mask interrupts
 
---- a/mcu/apps/app-3h/src/startup.rs
-+++ b/mcu/apps/app-3h/src/startup.rs
-@@ -139,7 +139,6 @@
+--- a/mcu/boards/purifier-ports/src/board/start.rs
++++ b/mcu/boards/purifier-ports/src/board/start.rs
+@@ -303,7 +303,6 @@
      ".type __early_mask,%function",
      ".thumb_func",
      "__early_mask:",
 -    "cpsid i",
      "bx lr",
-     ".size __early_mask, . - __early_mask",
  );
+ 

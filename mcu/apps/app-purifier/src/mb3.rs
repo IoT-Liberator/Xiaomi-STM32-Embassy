@@ -62,7 +62,9 @@ impl Load {
                 return false;
             };
             let mut bytes = [0; nv::CHUNK];
-            let read = EEPROM.read(ports.storage(), address.into(), &mut bytes).await;
+            let read = EEPROM
+                .read(ports.storage(), address.into(), &mut bytes)
+                .await;
             let place = &mut self.image[self.at..self.at + nv::CHUNK];
             if read.is_err() || self.again && *place != bytes {
                 self.tries += 1;
@@ -145,7 +147,7 @@ impl Keys {
             let down = answer.is_ok() && status[0] & 1 != 0;
             // An absent controller must not keep its bus busy through a floating line.
             self.read = match answer {
-                Err(_) => Some(now.saturating_add(1000)).filter(|_| mask & 1 != 0),
+                Err(_) => (mask & 1 != 0).then(|| now.saturating_add(1000)),
                 Ok(()) => down.then_some(now.saturating_add(board_3h::TOUCH_POLL_MS)),
             };
             let (edge, press) = self.touch.sample(now, down);
@@ -173,7 +175,9 @@ impl Panel for Display<'_> {
         Ssd1327::new(&mut *self.oled).init().await
     }
     async fn flush_window(&mut self, frame: &Framebuffer, area: Window) -> Result<(), Self::Error> {
-        Ssd1327::new(&mut *self.oled).flush_window(frame, area).await
+        Ssd1327::new(&mut *self.oled)
+            .flush_window(frame, area)
+            .await
     }
     async fn set_brightness(&mut self, level: Brightness) -> Result<(), Self::Error> {
         if *self.brightness != Some(level) {

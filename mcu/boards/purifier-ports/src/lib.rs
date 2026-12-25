@@ -10,14 +10,14 @@ pub mod timing;
 
 #[cfg(feature = "hal")]
 mod board;
-#[cfg(feature = "f412")]
-pub use board::{loader::signed_version, receive};
 #[cfg(feature = "hal")]
 pub use board::start;
 #[cfg(feature = "hal")]
 pub use board::{Bus, Oled, Ports, emergency_stop, init, program, take_reset_cause, unique_id};
 #[cfg(feature = "hal")]
 pub use board::{Kind, kind, loader};
+#[cfg(feature = "f412")]
+pub use board::{loader::signed_version, receive};
 
 #[cfg(any(test, feature = "hal"))]
 mod inputs;

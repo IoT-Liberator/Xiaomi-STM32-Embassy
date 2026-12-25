@@ -4,10 +4,10 @@
 #![no_main]
 
 mod health;
-mod note;
-mod storage;
 #[cfg(feature = "f412")]
 mod mb3;
+mod note;
+mod storage;
 
 use app_purifier::{Appliance, product};
 use defmt_rtt as _;

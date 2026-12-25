@@ -90,10 +90,10 @@ impl Ports {
 
     /// Bus of the touch controller of Elite and 3H.
     pub fn touch(&mut self) -> &mut Bus {
-        if self.touch.is_some() {
-            return self.touch.as_mut().unwrap();
-        }
-        self.climate()
+        self.touch
+            .as_mut()
+            .or(self.climate.as_mut())
+            .unwrap_or(&mut self.storage)
     }
 
     /// OLED reset is active low.

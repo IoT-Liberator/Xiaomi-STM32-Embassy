@@ -114,6 +114,41 @@ fn a_file_for_another_board_goes_back_to_the_loader() {
     assert_eq!(b.fan.borrow().clock_hz(), 0);
 }
 
+/// What a loader may leave as the clock behind the backup registers, in `RCC_BDCR`: the
+/// 3H's has chosen the internal slow one and not enabled it.
+const LEFT_BEHIND: [(&str, u32); 4] = [("chosen", 0x200), ("running", 0x8200), ("a crystal", 0x8101), ("the main clock", 0x8300)];
+
+/// Leave it there, with the registers open and closed again.
+fn leave_behind(sys: &cortexsim_core::system::System, f4: bool, value: u32) {
+    let (enable, bits, bdcr) = if f4 { (0x4002_3840, 1 << 28 | 1 << 10, 0x4002_3870) } else { (0x4002_101C, 3 << 27, 0x4002_1020) };
+    sys.p.write(sys, enable, 4, bits);
+    let power = sys.p.probe_read(sys, 0x4000_7000, 4);
+    sys.p.write(sys, 0x4000_7000, 4, power | 1 << 8);
+    sys.p.write(sys, bdcr, 4, value);
+    assert_eq!(sys.p.probe_read(sys, bdcr, 4) & 0x8300, value & 0x8300);
+    sys.p.write(sys, 0x4000_7000, 4, power);
+}
+
+/// The board and the count of failed starts, in registers behind that clock.
+fn noted(sys: &cortexsim_core::system::System, f4: bool) -> [u32; 2] {
+    let at = if f4 { [0x4000_2884, 0x4000_2870] } else { [0x4000_6C4C, 0x4000_6C24] };
+    at.map(|at| sys.p.probe_read(sys, at, 4))
+}
+
+#[test]
+fn keeps_its_notes_whatever_clock_the_loader_has_chosen() {
+    let Some(p) = product() else { return };
+    let kind = 1 + ["mb5", "vb4", "za1", "meb1", "mb5a"].iter().position(|id| *id == p.id).unwrap() as u32;
+    for (name, value) in LEFT_BEHIND {
+        let mut b = board(p, None, AfterReset::Halt);
+        let sys = b.mcu.sys.clone();
+        leave_behind(&sys, f412(p.id), value);
+        run(&mut b, 3000);
+        assert_eq!(model(&b), Some(expected(p.id)), "{name}");
+        assert_eq!(noted(&sys, f412(p.id)), [kind, 0xB07A], "{name}");
+    }
+}
+
 #[test]
 fn an_unknown_board_stays_still() {
     let Some(p) = product() else { return };
@@ -172,6 +207,18 @@ fn the_3h_is_found_by_its_parts_or_by_the_name() {
         sys.p.f4.i2c_hold(&sys, bus, u32::MAX);
         s.run_ms(5000);
         three_is_up(&s, "a blocked bus");
+    }
+}
+
+#[test]
+fn the_3h_keeps_its_notes_whatever_clock_the_loader_has_chosen() {
+    for (name, value) in LEFT_BEHIND {
+        let Some(mut s) = three(None) else { return };
+        let sys = s.b.mcu.sys.clone();
+        leave_behind(&sys, true, value);
+        s.run_ms(3000);
+        three_is_up(&s, name);
+        assert_eq!(noted(&sys, true), [6, 0xB07A], "{name}");
     }
 }
 

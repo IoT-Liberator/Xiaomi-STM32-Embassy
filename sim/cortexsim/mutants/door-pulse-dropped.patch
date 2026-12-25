@@ -2,27 +2,14 @@ Board: mb3
 Suite: events
 Fails: A Door Opening Shorter Than The Link Poll Is Still Reported: event 9 2 missing
 
---- a/mcu/apps/app-3h/src/status.rs
-+++ b/mcu/apps/app-3h/src/status.rs
-@@ -25,19 +25,8 @@
+--- a/mcu/boards/purifier-ports/src/inputs.rs
++++ b/mcu/boards/purifier-ports/src/inputs.rs
+@@ -79,7 +79,7 @@
+     }
  
- /// Supervisor side: publish the levels of the step just taken.
- pub fn publish(levels: SupervisorLevels) {
--    let mut previous = WORD.load(Ordering::Relaxed);
--    // The link task clears the flags concurrently, so the update is a compare-and-swap loop.
--    while let Err(actual) = WORD.compare_exchange_weak(
--        previous,
--        status_word::published(previous, levels),
--        Ordering::Relaxed,
--        Ordering::Relaxed,
--    ) {
--        previous = actual;
--    }
--    if status_word::level_changes(previous, levels) {
--        CHANGED.signal(());
--    }
-+    // The levels alone, read by the link task whenever it next runs.
-+    WORD.store(status_word::levels_only(levels), Ordering::Relaxed);
- }
+     pub(crate) fn contacts(&self, door: bool, lid: bool) -> u8 {
+-        self.contacts.swap(0, Relaxed) | u8::from(door) | (u8::from(lid) << 1)
++        (self.contacts.swap(0, Relaxed) & 0) | u8::from(door) | (u8::from(lid) << 1)
+     }
  
- /// Link side: the current levels and the conditions that became asserted since the previous call.
+     pub(crate) fn keys(&self, down: [bool; 3]) -> u8 {

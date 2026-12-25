@@ -2,13 +2,13 @@ Board: mb3
 Suite: fault
 Fails: A Fault Silences The Buzzer: fault: buzzer not silenced
 
---- a/mcu/apps/app-3h/src/fault.rs
-+++ b/mcu/apps/app-3h/src/fault.rs
-@@ -10,7 +10,6 @@
- #[inline(always)]
- fn stop() {
-     board_3h::fan_clock::emergency_stop();
--    board_3h::buzzer::emergency_silence();
+--- a/mcu/boards/purifier-ports/src/board/start.rs
++++ b/mcu/boards/purifier-ports/src/board/start.rs
+@@ -433,7 +433,6 @@
+     if clocked {
+         fan::emergency_stop();
+     }
+-    buzzer::silence();
  }
  
- fn stop_then_reset_or_halt(why: u8) -> ! {
+ /// Take interrupts from here on: every driver and handler is ready. They were

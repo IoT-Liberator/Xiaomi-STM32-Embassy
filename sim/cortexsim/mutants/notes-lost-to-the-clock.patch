@@ -1,0 +1,15 @@
+Board: mb3
+Suite: one
+Fails: The 3h Keeps Its Notes Whatever Clock The Loader Has Chosen: no way
+
+--- a/mcu/boards/purifier-ports/src/board/start.rs
++++ b/mcu/boards/purifier-ports/src/board/start.rs
+@@ -170,7 +170,7 @@
+     // A hang from here on ends in a reset, and the start counts as failed. The
+     // application feeds it at fixed points until its main loop runs.
+     start_watchdog();
+-    own_backup();
++    let _ = own_backup;
+     // SAFETY: once per reset, in thread mode, interrupts masked, before any
+     // driver exists.
+     let ready = match unsafe { find_board() } {

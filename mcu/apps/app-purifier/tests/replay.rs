@@ -1,5 +1,5 @@
 //! Synthetic frames and operating points exercise the production control path.
-use app_purifier::{Appliance, DEFAULTS, motor, product};
+use app_purifier::{Appliance, DEFAULTS, TagUser, motor, product};
 use drv_pms::{Kind, Reading, encode};
 use link_service::{LINE_OUT, Snapshot};
 use product_inputs::Model::{self, *};

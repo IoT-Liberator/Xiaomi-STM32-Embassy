@@ -2,14 +2,16 @@ Board: mb3
 Suite: filter
 Fails: A Stopped Fan Does Not Wear The Filter: stopped: advanced while off
 
---- a/mcu/apps/app-3h/src/filter.rs
-+++ b/mcu/apps/app-3h/src/filter.rs
-@@ -164,7 +164,7 @@
-         let running = crate::APPLIED_HZ.load(Ordering::Relaxed) > 0;
-         // The "good" threshold can change over MIIO (13:6).
-         let pm25 = latest_pm();
--        let wear = bands().classify(running, pm25);
-+        let wear = bands().classify(running, pm25).or(Some(Wear::Light));
-         let demand = u32::from(crate::DEMAND_HZ.load(Ordering::Relaxed));
-         if let Some(stats) = account.tick(wear.map(Wear::half_seconds), pm25, demand, volume) {
-             // v17 0x0800F336..0x0800F478, after 300 running passes.
+--- a/mcu/apps/app-purifier/src/three.rs
++++ b/mcu/apps/app-purifier/src/three.rs
+@@ -332,7 +332,9 @@
+         };
+         let [_, b1, b2, b3, b4, b5] = curve::anchor_x(self.words.value(Cell::AQI_GOOD));
+         let bands = WearBands::from_thresholds([b1, b2, b3, b4, b5]).unwrap_or(STOCK_BANDS);
+-        let wear = bands.classify(self.speed.is_some(), pm25);
++        let wear = bands
++            .classify(self.speed.is_some(), pm25)
++            .or(Some(Wear::Light));
+         let demand = u32::from(self.demand);
+         if let Some(stats) = filter.tick(
+             wear.map(Wear::half_seconds),

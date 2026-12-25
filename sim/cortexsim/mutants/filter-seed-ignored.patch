@@ -4,13 +4,14 @@ Fails: Stored Filter Values Are Reported: seed: stored values missing
 Fails: An Out Of Range Filter Life Falls Back To The Default: seed: default life missing
 Fails: An Exhausted Filter Reports Zero: seed: exhausted life missing
 
---- a/mcu/apps/app-3h/src/filter.rs
-+++ b/mcu/apps/app-3h/src/filter.rs
-@@ -113,6 +113,7 @@
-     let Some((used, max)) = crate::nv::filter_seed() else {
-         return;
-     };
-+    let used = used.min(0);
-     let mut account = Accounting::<SAVE_PASSES>::from_stored(used, max);
-     publish(account.life());
-     let mut ticker = Ticker::every(Duration::from_secs(1));
+--- a/mcu/apps/app-purifier/src/three.rs
++++ b/mcu/apps/app-purifier/src/three.rs
+@@ -163,7 +163,7 @@
+             .value(Cell::FILTER_USE)
+             .zip(self.words.value(Cell::FILTER_MAX))
+         {
+-            self.filter = Some(Accounting::from_stored(used, max));
++            self.filter = Some(Accounting::from_stored(used.min(0), max));
+         }
+     }
+ 

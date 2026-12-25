@@ -145,11 +145,32 @@ core::arch::global_asm!(
     prepare = sym prepare,
 );
 
+/// Give the clock behind the backup registers the one setting that Embassy asks for
+/// later: the internal slow clock, as the original firmware has it. Any other one it takes
+/// back with a reset of all these registers, and with them the board and the count of
+/// failed starts. The loader of the 3H leaves such a one behind.
+fn own_backup() {
+    use embassy_stm32::pac::rcc::vals::Rtcsel;
+    open_backup();
+    let now = RCC.bdcr().read();
+    let free = matches!(now.rtcsel(), Rtcsel::DISABLE | Rtcsel::LSI);
+    if !free || now.lseon() || now.lsebyp() {
+        // Only a reset ends another choice.
+        RCC.bdcr().modify(|w| w.set_bdrst(true));
+        RCC.bdcr().modify(|w| w.set_bdrst(false));
+    }
+    RCC.bdcr().modify(|w| {
+        w.set_rtcsel(Rtcsel::LSI);
+        w.set_rtcen(true);
+    });
+}
+
 /// Touches registers and its stack.
 extern "C" fn prepare() {
     // A hang from here on ends in a reset, and the start counts as failed. The
     // application feeds it at fixed points until its main loop runs.
     start_watchdog();
+    own_backup();
     // SAFETY: once per reset, in thread mode, interrupts masked, before any
     // driver exists.
     let ready = match unsafe { find_board() } {

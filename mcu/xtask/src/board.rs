@@ -35,9 +35,7 @@ impl Board {
     ];
 
     pub fn lint(self, opts: crate::cargo::CargoOpts) -> Result<()> {
-        let packages: &[(&str, Option<&str>)] = match self {
-            other => &[("app-purifier", Some(other.program()))],
-        };
+        let packages: &[(&str, Option<&str>)] = &[("app-purifier", Some(self.program()))];
         for (package, feature) in packages {
             let mut args = vec!["clippy", "-p", package, "--target", crate::cargo::TARGET];
             args.extend(feature.iter().flat_map(|f| ["--features", f]));

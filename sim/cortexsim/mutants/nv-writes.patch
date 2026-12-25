@@ -1,17 +1,17 @@
 Board: mb3
 Suite: nv
-Fails: The Whole EEPROM Is Read Twice And Never Written: write: the EEPROM was written
+Fails: The Parts In Use Are Read Twice And Never Written: write: the EEPROM was written
 Fails: A Blank EEPROM Is Reported As A Storage Fault: write: the EEPROM was written
 Fails: A Read Glitch Is Caught By The Second Pass: write: the EEPROM was written
 Fails: An EEPROM That Never Reads The Same Twice Is A Storage Fault And The Bus Stays In Use: write: the EEPROM was written
 
---- a/mcu/apps/app-3h/src/nv.rs
-+++ b/mcu/apps/app-3h/src/nv.rs
-@@ -204,6 +204,7 @@
-     if result == NvState::Unreadable {
-         defmt::warn!("nv: unreadable");
-     }
-+    let _ = bus.write(eeprom_3h::I2C_ADDRESS, &[0x1F, 0xE0, 0x00]).await;
-     let shared: &'static [u8; eeprom_3h::SIZE] = image;
-     if matches!(result, NvState::Recognised | NvState::Unrecognised) {
-         IMAGE.lock(|slot| slot.set(Some(shared)));
+--- a/mcu/apps/app-purifier/src/mb3.rs
++++ b/mcu/apps/app-purifier/src/mb3.rs
+@@ -272,6 +272,7 @@
+         note::step(note::STORAGE);
+         if let Some(loading) = &mut load {
+             if loading.pass(&mut ports, now).await {
++                let _ = EEPROM.write_page(ports.storage(), 0x1FE0, &[0]).await;
+                 app.restore(loading.image());
+                 load = None;
+             }

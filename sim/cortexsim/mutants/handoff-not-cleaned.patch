@@ -3,14 +3,14 @@ Suite: handoff
 Fails: Firmware Starts Normally From The Stock Hand-Off State: handoff: fan did not start
 Fails: A Request Arriving Around The Hand-Off Never Reaches A Run-Time Handler: handoff: fan did not start after a request around the hand-off
 
---- a/mcu/apps/app-3h/src/startup.rs
-+++ b/mcu/apps/app-3h/src/startup.rs
-@@ -168,7 +168,7 @@
- extern "C" fn handoff_sanitize() {
-     // SAFETY: reached only from `__pre_init`: once per reset, thread mode, interrupts
-     // masked, before RAM and drivers are initialised.
--    let on_hsi = unsafe { board_3h::handoff::sanitize() };
-+    let on_hsi = true;
-     // A hang from here on ends in a reset. The loader, which may have its window open for
-     // 20 s, never runs with it.
-     board_3h::watchdog::start();
+--- a/mcu/boards/purifier-ports/src/board/start.rs
++++ b/mcu/boards/purifier-ports/src/board/start.rs
+@@ -177,7 +177,7 @@
+         Some(found) => {
+             settle(found);
+             // SAFETY: as above.
+-            unsafe { clean_up() }
++            true
+         }
+         None => false,
+     };
