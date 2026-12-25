@@ -166,10 +166,11 @@ on load.
 | `0x0060` | 1 | Child lock |
 | `0x0080`, `0x0081` | 1 each | UV and plasma requests |
 | `0x0120` | 20 | Serial field, read-only |
+| `0x0160` | 1 | 0 with plasma also in Sleep, otherwise 1 |
 
 Each of the first four fields is written independently. The display unit
 is volatile. Additional preserved fields occupy `0x00C0`, `0x00E0`,
-`0x0100`, `0x0140` and `0x0160`.
+`0x0100` and `0x0140`.
 
 ### 4 and 4 Pro
 

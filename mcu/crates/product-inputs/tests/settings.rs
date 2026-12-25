@@ -17,6 +17,7 @@ const DEFAULT: Stored = Stored {
     },
     gestures: false,
     plasma: false,
+    plasma_in_sleep: false,
     uv: false,
     ionizer: false,
     favorite_rpm: None,
@@ -43,6 +44,7 @@ fn requested(model: Model) -> Stored {
         },
         gestures: model == Za1,
         plasma: model == Meb1,
+        plasma_in_sleep: model == Meb1,
         uv: model == Meb1,
         ionizer: matches!(model, Mb5 | Vb4),
         favorite_rpm: match model {
@@ -86,7 +88,14 @@ fn model_settings_round_trip_and_exact_fields_change() {
         match model {
             Meb1 => {
                 expected[..4].copy_from_slice(&[1, 3, 6, 3]);
-                for (offset, value) in [(0x20, 0), (0x40, 0), (0x60, 1), (0x80, 1), (0x81, 1)] {
+                for (offset, value) in [
+                    (0x20, 0),
+                    (0x40, 0),
+                    (0x60, 1),
+                    (0x80, 1),
+                    (0x81, 1),
+                    (0x160, 0),
+                ] {
                     expected[offset] = value;
                 }
             }

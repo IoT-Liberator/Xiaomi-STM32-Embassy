@@ -32,11 +32,11 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 | PA5 | In | Input, pull-up | `EXTI5` | Open contact, high = stop. Both edges in stock, rising in Rust | `0x0801C0C4` |
 | PA7 | Out | AF9 PP | `TIM14_CH1` | Pitch of the [chime](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi) | `0x0801C950` |
 | PA8 | I/O | AF4 OD, pull-up | `I2C3_SCL` | Climate sensor and touch clock | `0x080139BA` |
-| PA9 | Out | AF1 PP | `TIM1_CH2` | Air-quality indicator, reserved | `0x0801C820` |
+| PA9 | Out | AF1 PP | `TIM1_CH2` | [Air-quality light](MIIO_PARITY.md#lights) | `0x0801C820` |
 | PA10 | In | Input | `EXTI10` | Touch interrupt, falling edge | `0x0801C124` |
 | PA11 | Out | AF8 PP, very high | `USART6_TX` | Diagnostic TX, reserved | `0x0801CC24` |
 | PA12 | In | AF8 PP, very high | `USART6_RX` | Diagnostic RX, reserved | `0x0801CC24` |
-| PA15 | Out | AF1 PP | `TIM2_CH1` | Backlight, reserved | `0x0801C894` |
+| PA15 | Out | AF1 PP | `TIM2_CH1` | [Light behind the keys](MIIO_PARITY.md#lights) | `0x0801C894` |
 | PB1 | Out | GPIO PP | `GPIO` | Probable touch reset, held high | `0x0801C0DE` |
 | PB3 | Out | GPIO PP, pull-down | `GPIO` | UV lamp, high = on | `0x0801C110` |
 | PB4 | In | Input | `EXTI4` | Fan feedback (FG), falling edge | `0x0801C14E` |
@@ -45,15 +45,15 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 | PB7 | In | AF7 PP, very high | `USART1_RX` | MIIO from Wi-Fi module | `0x0801CAD6` |
 | PB8 | I/O | AF4 OD, pull-up | `I2C1_SCL` | EEPROM and RFID clock | `0x0801392E` |
 | PB9 | I/O | AF4 OD, pull-up | `I2C1_SDA` | EEPROM and RFID data | `0x0801392E` |
-| PB10 | Out | AF1 PP | `TIM2_CH3` | Backlight, reserved | `0x0801C876` |
+| PB10 | Out | AF1 PP | `TIM2_CH3` | [Light behind the keys](MIIO_PARITY.md#lights) | `0x0801C876` |
 | PB12 | Out | GPIO PP, pull-up | `GPIO` | OLED chip select, active low | `0x0801C0F8` |
 | PB13 | Out | AF5 PP | `SPI2_SCK` | OLED serial clock | `0x0801C34C` |
 | PB14 | Out | GPIO PP | `GPIO` | OLED reset, active low | `0x0801C0DE` |
 | PB15 | Out | AF5 PP | `SPI2_MOSI` | OLED commands and pixels | `0x0801C34C` |
 | PC0 | Out | GPIO PP | `GPIO` | Release of the motor, low from an open door until the motor runs again | `0x0801C05E` |
 | PC6 | Out | GPIO PP | `GPIO` | OLED D/C, low for commands and high for data | `0x0801C05E` |
-| PC7 | Out | AF3 PP | `TIM8_CH2` | Air-quality indicator, reserved | `0x0801C912` |
-| PC8 | Out | AF3 PP | `TIM8_CH3` | Air-quality indicator, reserved | `0x0801C912` |
+| PC7 | Out | AF3 PP | `TIM8_CH2` | [Air-quality light](MIIO_PARITY.md#lights) | `0x0801C912` |
+| PC8 | Out | AF3 PP | `TIM8_CH3` | [Air-quality light](MIIO_PARITY.md#lights) | `0x0801C912` |
 | PC9 | I/O | AF4 OD, pull-up | `I2C3_SDA` | Climate sensor and touch data | `0x0801399C` |
 | PC10 | Out | GPIO PP | `GPIO` | Held high, load unknown | `0x0801C05E` |
 | PC11 | Out | GPIO PP | `GPIO` | Plasma stage, high = on | `0x0801C05E` |
@@ -101,8 +101,8 @@ belongs to the backlight pin pair.
   2.25 MHz, blocking TX in Rust. The reset pulse at `0x08016010–0x0801603E`
   is on PB14. The command and data paths at `0x08015A10` and `0x08015A9A`
   drive PC6. These two pins exchange roles relative to the 3H.
-- The stock indicator task (`0x0800DED8`) uses three channels. The
-  backlight (`0x0800E1E4`) uses two more. The buzzer path (`0x0801312A`)
+- The stock indicator task (`0x0800DED8`) uses three channels at 100 Hz, the
+  light behind the keys (`0x0800E1E4`) two more at 200 Hz. The buzzer path (`0x0801312A`)
   also switches PA1. The color of each channel has no physical confirmation.
 
 ## Verification

@@ -141,14 +141,36 @@ up to four ordinary events. Commissioning uses a separate [request](MIIO_EXTENSI
 | Elite | 2:6 | Plasma stage on PC11 |
 | Elite | 2:7 | UV lamp on PB3 |
 
-An output is high while the unit is on, the fan runs and the setting is true,
-in every mode. The settings are true until the host changes them, also when the
-settings memory cannot be read. The outputs are low from the first instructions
+An output is high while the unit is on, the fan runs and the setting is true.
+The settings are true until the host changes them, also when the settings memory
+cannot be read. The Elite's plasma stays off in Sleep, where `2:6` reads false,
+until it is switched on there. Switching it off in any mode ends that. Off in Sleep
+does not change the other modes. The outputs are low from the first instructions
 until the settings are known. They go off at once, from the interrupt that stops
 the fan, at an open door or lid, on a fault and on 4 Pro when the
 [deadline](SUPERVISOR_DEADLINE.md) is missed. They are also off during a stall
 pause and the update hold. The originals keep them on during a stall pause.
 Opening a contact switches the unit off, so closing it switches nothing on.
+
+## Lights
+
+The light beside the display shows the band that `3:9`, `11:3` or `13:8` reads, by
+timer channels. The values are duties in percent.
+
+| Model | Channels | Bands 0 to 5 at full brightness | Dimmed |
+|---|---|---|---|
+| Elite | PA9, PC7, PC8 | 0/0/70, 100/50/40, 100/15/5, then 0/100/0 | A fifth |
+| 4, 4 Pro | Green, red | 4/0, 6/9, 1/9, then 0/7 | 3/0, 2/3, 1/4, then 0/3 |
+| Smartmi | PA6, PA7, PB0 | 30 on the first for 0 and 1, the second for 2 and 3, the third for 4 and 5 | 15 |
+
+It is dark with the display off, without a reading, with the unit off, after the
+final motor fault, during an update and until the settings are known. The keys of
+Elite and Smartmi have a light of their own:
+
+| Model | Channels | Bright | Dimmed | Display off | Unit off |
+|---|---|---|---|---|---|
+| Elite | PA15, PB10 | 100, 100 | 10, 10 | 10, 10 | 0, 10 |
+| Smartmi | PB1 | 70 | 50 | 10 | 10 |
 
 ## Differences from the original firmware
 
@@ -161,6 +183,8 @@ Opening a contact switches the unit off, so closing it switches nothing on.
 | Elite | `9:10`, `12:2`, `12:4` and `12:5` read constants | Not provided |
 | Smartmi | `13:5`, `13:7`, `15:8`–`15:12` read constants | Not provided |
 | Smartmi | A property it does not know gets no answer | `-4001` |
+| 4 Pro, Smartmi | Auto looks at the air every two seconds | At each reading |
+| Smartmi | All lights on for two seconds after power is applied. The light fades in and stays on during an update | No test, no fading, dark during an update |
 
 ## 3H v17 compatibility
 

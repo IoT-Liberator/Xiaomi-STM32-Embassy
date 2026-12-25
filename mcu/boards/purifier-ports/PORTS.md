@@ -84,8 +84,7 @@ for application interaction, serial traffic, sensor reads and display transfers.
   `za1-dma` for SPI2 mode 3 TX on DMA1 channel 5. USART1 gestures use
   interrupt buffering. The standalone `za1` binding also permits polled
   mode 3. Other [panels](../../../docs/DRIVER_OLED.md) use polled SPI2 mode 0.
-- [Reserved alternate functions](src/board/idle.rs) keep diagnostic UARTs idle, on
-  Elite and Smartmi the indicator timers too, and the tone timers on all but the 4 Pro. Simulated initial GPIO levels do not establish the
-  electrical function of a pin. Elite PB3 and PC11 stay untouched.
-  Ionization stays low on the 4 and 4 Pro. No UV, plasma or ionization
-  command drives an output.
+- [Reserved alternate functions](src/board/idle.rs) keep diagnostic UARTs idle, and the
+  timer pins of the [lights](src/board/light.rs) and tones low until those start.
+  Simulated initial GPIO levels do not establish the electrical function of a pin.
+- [Ionizer, plasma and UV](src/board/charge.rs) start low and run with the fan.

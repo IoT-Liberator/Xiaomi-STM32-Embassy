@@ -15,6 +15,8 @@ pub struct Stored {
     pub gestures: bool,
     /// Elite plasma request.
     pub plasma: bool,
+    /// Elite plasma request also in Sleep.
+    pub plasma_in_sleep: bool,
     /// Elite UV request.
     pub uv: bool,
     /// 4 and 4 Pro negative-ion request.
@@ -148,6 +150,7 @@ impl Stored {
                     settings.fan_level = level as u8;
                 }
                 out.plasma = flag(9, out.plasma);
+                out.plasma_in_sleep = !flag(10, !out.plasma_in_sleep);
                 out.uv = flag(11, out.uv);
             }
             Model::Mb5 | Model::Vb4 => out.ionizer = flag(35, out.ionizer),
@@ -219,6 +222,9 @@ impl Stored {
                 }
                 if self.plasma != before.plasma {
                     set(9, u32::from(self.plasma));
+                }
+                if self.plasma_in_sleep != before.plasma_in_sleep {
+                    set(10, u32::from(!self.plasma_in_sleep));
                 }
                 if self.uv != before.uv {
                     set(11, u32::from(self.uv));

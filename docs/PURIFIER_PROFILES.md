@@ -73,7 +73,7 @@ A peripheral added to either port must use the effective frequencies.
 * All four take the [filter life](FILTER_LIFE.md) from the tag. The alternate
   Elite reader with FIFO `0x09` is unavailable.
 * [Ionizer, plasma and UV](MIIO_PARITY.md#ionizer-plasma-and-uv) run with the fan.
-  The indicators of Elite and Smartmi stay idle. The [UI](UI_OLED.md) is shared,
+  All four show the air in their [lights](MIIO_PARITY.md#lights). The [UI](UI_OLED.md) is shared,
   with pictures of each unit and local button policies.
 * All four have an independent [deadline interrupt](SUPERVISOR_DEADLINE.md) and the
   [restart rule](FAULT_STOP.md#after-a-stop-on-all-five) of the 3H.

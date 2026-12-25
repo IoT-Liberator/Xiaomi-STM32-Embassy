@@ -37,6 +37,8 @@ model does without one.
 | `91:33` settings on a condition | yes | yes | yes | yes | yes |
 | Ionizer, on Elite its plasma stage | I | yes | yes | yes | I |
 | UV lamp | U | yes | U | U | U |
+| Light for the air quality | yes | yes | yes | yes | yes |
+| Light behind the keys | K | yes | K | K | yes |
 | Sound for a key | yes | yes | yes | yes | yes |
 | A change at a key reported to the host | yes | yes | yes | yes | yes |
 | Two keys held: pairing with our companion, factory reset at 15 s | yes | yes | yes | yes | yes |
@@ -44,6 +46,7 @@ model does without one.
 | Start again after a hang | yes | yes | yes | yes | yes |
 
 - **I** This model has no ionizer.
+- **K** The keys of this model have no light of their own.
 - **N** The original of this model does not look at coarse particles.
 - **S** The sensor of this model sends neither. It takes H44 frames only.
 - **T** The original of this model does not count them.

@@ -467,7 +467,11 @@ fn the_status_carries_the_functions_the_second_reading_and_the_cover() {
         link.product.coarse = Some(30);
         link.product.gas = Some(61);
         link.product.grille_open = true;
-        (link.product.ionizer, link.product.plasma, link.product.uv) = (true, true, true);
+        (
+            link.product.ionizer,
+            link.product.plasma.on,
+            link.product.uv,
+        ) = (true, true, true);
         let st =
             panel(product).status_from_link(0, &mut link, ctl.settings(), &Snapshot::default());
         assert_eq!(st.second, Some(second));

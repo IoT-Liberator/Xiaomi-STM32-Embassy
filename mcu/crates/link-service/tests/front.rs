@@ -728,8 +728,8 @@ fn auxiliary_requests_have_board_local_meanings() {
             b"down set_properties 2 6 true 2 7 true 15 13 true 16 1 2\r",
             &mut ctl,
         );
-        assert_eq!(link.product.plasma, std::ptr::eq(p, &MEB1));
-        assert_eq!(link.product.uv, link.product.plasma);
+        assert_eq!(link.product.plasma.on, std::ptr::eq(p, &MEB1));
+        assert_eq!(link.product.uv, link.product.plasma.on);
         assert_eq!(link.product.gestures, std::ptr::eq(p, &ZA1));
         assert_eq!(link.product.fahrenheit, link.product.gestures);
         assert_eq!(

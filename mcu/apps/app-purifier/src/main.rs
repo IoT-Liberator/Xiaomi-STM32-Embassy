@@ -252,17 +252,18 @@ async fn main(_spawner: Spawner) {
             }
             panel.holding(now, keys.held(now, app.ctl.settings()), &app.link);
             if keys.take_plasma_toggle() {
-                app.link.product.plasma ^= true;
+                app.toggle_plasma();
             }
         }
         note::step(note::CONTROL);
         let decision = app.step(now, ports.interlocks(), ports.pulses());
         ports.drive(decision.speed);
         ports.sensor(decision.outputs.sensor);
+        ports.lights(decision.outputs.lights);
         #[cfg(feature = "meb1")]
         ports.motor(decision.outputs.rail, decision.outputs.release);
         #[cfg(any(feature = "mb5", feature = "vb4"))]
-        ports.aux(decision.outputs.rail, decision.outputs.light);
+        ports.rail(decision.outputs.rail);
         #[cfg(any(feature = "mb5", feature = "vb4"))]
         if let Some(bytes) = decision.outputs.ask {
             ports.pm_write(&bytes);
