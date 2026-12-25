@@ -109,7 +109,8 @@ fn corrupt_frames_are_ignored() {
     let since = s.host_now();
     s.b.pms.borrow_mut().corrupt_checksum = true;
     set_pm(&s, 300);
-    for _ in 0..60 {
+    // Long enough for Auto to look at the air once more.
+    for _ in 0..(LOOK_MS + 3000) / 50 {
         s.host_run(50);
         assert!(s.clock().abs_diff(97) <= 1, "checksum: clock changed on corrupt frames");
     }
