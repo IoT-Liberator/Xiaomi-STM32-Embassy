@@ -16,13 +16,11 @@ pub enum Board {
 pub struct Firmware {
     pub board: &'static str,
     pub app: &'static str,
-    pub boot: &'static str,
 }
 
 pub const MB3: Firmware = Firmware {
     board: "board-3h",
     app: "app-3h",
-    boot: "boot-3h",
 };
 
 impl Board {
@@ -30,7 +28,7 @@ impl Board {
 
     pub fn lint(self, opts: crate::cargo::CargoOpts) -> Result<()> {
         let packages: &[(&str, Option<&str>)] = match self {
-            Self::Mb3 => &[(MB3.board, Some("hal")), (MB3.app, None), (MB3.boot, None)],
+            Self::Mb3 => &[(MB3.board, Some("hal")), (MB3.app, None)],
             other => &[("app-purifier", Some(other.id()))],
         };
         for (package, feature) in packages {

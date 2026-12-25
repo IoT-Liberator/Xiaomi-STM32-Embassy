@@ -1,4 +1,4 @@
-//! Pin assignments for unstarted peripherals and simulated GPIO latches.
+//! Pin assignments for peripherals that start later, and fixed levels.
 //! Retain ownership for the application's lifetime. Configuring an alternate
 //! function does not start the corresponding timer, UART or any PWM channels.
 use embassy_stm32::{

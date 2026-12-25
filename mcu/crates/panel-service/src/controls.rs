@@ -23,7 +23,7 @@ pub enum Effect {
     FilterLife,
     /// Return to the live reading.
     Main,
-    /// Simulated plasma request. Does not drive an output.
+    /// The plasma stage of the Elite was switched.
     Plasma,
 }
 

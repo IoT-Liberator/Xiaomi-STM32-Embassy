@@ -78,7 +78,7 @@ cargo xtask size --board mb3
 Replace `mb3` with any selector in the table for a different build.
 The [workspace guide](mcu/README.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original
-bootloader. **Do not flash an ELF or `boot-3h`, nor the
+bootloader. **Do not flash an ELF, nor the
 file of a model without a [run on a real unit](docs/UNITS.md).**
 
 ## Run a virtual purifier
