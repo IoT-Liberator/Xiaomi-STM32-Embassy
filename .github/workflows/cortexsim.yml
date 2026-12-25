@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        batch: [mb3, meb1, mb5, vb4, za1, transfers, mutants-1, mutants-2, mutants-3, mutants-4]
+        batch: [mb3, meb1, mb5, vb4, za1, mutants-1, mutants-2, mutants-3, mutants-4]
     defaults:
       run:
         working-directory: mcu
@@ -39,15 +39,10 @@ jobs:
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: flip-link@0.1.12
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: matrix.batch == 'transfers'
-        with:
-          python-version: '3.11'
       - name: Run the scenarios
         shell: bash
         run: |
           case "$BATCH" in
-            transfers) python3 ../tools/test_product_transfer.py -v ;;
             mutants-*) cargo xtask sim-mutants --shard "${BATCH#mutants-}/4" ;;
             *) cargo xtask sim --board "$BATCH" ;;
           esac

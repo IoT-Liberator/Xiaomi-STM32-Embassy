@@ -71,8 +71,7 @@ cargo xtask faults
 The application budget is 200 KiB. [The flash map](boards/board-3h/memory.x)
 and [bootloader reference](../docs/STOCK_BOOTLOADER.md) distinguish the
 208 KiB primary slot from staging and the boot flag. The 3H retains its
-original bootloader. **Never install an ELF.** No hardware
-runner is selected by default.
+original bootloader. **Never install an ELF.**
 
 The [scenario guide](../sim/cortexsim/README.md) describes the suites
 and the deliberate defects they must notice. The [EEPROM tests](../docs/EEPROM_LAYOUT.md) that

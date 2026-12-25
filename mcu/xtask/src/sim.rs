@@ -54,14 +54,8 @@ pub fn command(
     Ok(c)
 }
 
-pub fn run(board: Board, transfer: Option<&Path>, args: &[String], opts: CargoOpts) -> Result<()> {
+pub fn run(board: Board, args: &[String], opts: CargoOpts) -> Result<()> {
     let (elf, file) = crate::pack::build(board, None, opts)?;
-    if let Some(received) = transfer {
-        ensure!(
-            fs::read(received)? == fs::read(&file)?,
-            "transfer differs from the packed file"
-        );
-    }
     let Output { status, stdout, .. } = {
         let mut c = command(board, &elf, Some(&file), None)?;
         c.args(args)

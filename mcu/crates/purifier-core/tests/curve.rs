@@ -252,8 +252,7 @@ fn table(y: [u16; 6]) -> SpeedTable {
                 from = STOCK_X.get(i + 1).map_or(0, |x| x + 1);
                 step
             }),
-            auto_hysteresis: 0,
-            auto_low_hz: None,
+            auto_low_hz: y[0],
             auto_no_reading_hz: y[0],
         },
         motor,

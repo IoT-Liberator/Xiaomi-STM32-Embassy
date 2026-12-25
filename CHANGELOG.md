@@ -98,38 +98,15 @@ In detail:
 
 ## 0.9.1
 
-- The [0.9.1 release](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/releases/tag/v0.9.1) includes the signed 3H controller application and its public verification key. The 3H slot keeps the original bootloader layout.
-
-- Elite, 4, 4 Pro and Smartmi [simulator transfers](docs/IMAGE_FORMAT.md#signed-simulator-transfers)
-  support detached ECDSA signatures. The host checks both the selected model
-  and the payload, including the distinct 4 and 4 Pro images.
-- Renode boots the verified bytes and checks the default version responses
-  `0.9.1+00000000` on property `91:5` and `0901` on `mcu_version`.
-- [Matter OTA containers for Renode](docs/IMAGE_FORMAT.md#matter-ota-containers-for-the-simulator)
-  carry the signed manifests and the unchanged model-specific transfers.
-  Their test IDs and application format are reserved for the simulator.
-- Physical OTA installation on these four controllers remains unsupported.
-  Their transfer layouts and the 3H slot format are unchanged.
+- **3H**: the [release](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/releases/tag/v0.9.1)
+  carries the signed controller application and the public key of the signature.
+- **Elite, 4, 4 Pro and Smartmi**: for the simulator only.
 
 ## 0.9.0
 
-This release covers five air purifier controllers. The [board comparison](docs/PURIFIER_PROFILES.md)
-describes the differences in sensor inputs, fan speeds, display and storage.
+First release, one workspace for five air purifier controllers.
 
-- **Mi Air Purifier 3H** (`mb3`) retains the original bootloader and its 512-byte
-  slot header. Earlier 3H builds have run on a physical AC-M6-B01. The release
-  tests use the host toolchain and simulation.
-- **Elite** (`meb1`), **4** (`mb5`), **4 Pro** (`vb4`) and **Smartmi** (`za1`)
-  are emulator targets only. Each has a separate firmware build and Renode
-  platform. The tests boot both the ELF and the payload from a verified
-  simulator transfer. Hardware installation is unsupported.
-- The [MIIO capability table](docs/MIIO_EXTENSIONS.md#applicability) lists
-  availability per board. A companion can query service 91 before enabling
-  optional features.
-- The Rust workspace uses version `0.9.0`. Builds with the default build number
-  report `0.9.0+00000000` through property `91:5` and `0900` through
-  `mcu_version`. The latter contains two digits each for minor and patch.
-  The wire format and [image layouts](docs/IMAGE_FORMAT.md) are unchanged.
-
-See [local validation](docs/LOCAL_VALIDATION.md) for reproducible checks.
-Keep simulator transfers, development ELFs and `boot-3h` off physical devices.
+- **3H**: a signed application behind the original bootloader. An earlier build had run
+  on a unit.
+- **Elite, 4, 4 Pro and Smartmi**: for the simulator only.
+- The controller names its version on property `91:5` and in `mcu_version`.

@@ -343,8 +343,7 @@ pub const fn speed_table() -> purifier_core::SpeedTableRaw {
                 hz: h5,
             },
         ],
-        auto_hysteresis: 0,
-        auto_low_hz: Some(STOCK_AUTO_LOW_HZ),
+        auto_low_hz: STOCK_AUTO_LOW_HZ,
         auto_no_reading_hz: STOCK_SLEEP_HZ,
     }
 }

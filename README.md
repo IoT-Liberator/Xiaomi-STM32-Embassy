@@ -94,8 +94,7 @@ cargo xtask sim --board meb1
 ```
 
 `sim` packs the image, prints its SHA-256 and runs the scenarios of the board on
-that file, with a simulated MIIO peer. You can also [verify a signed transfer](docs/IMAGE_FORMAT.md#signed-simulator-transfers)
-or [boot it from a Matter OTA simulator file](docs/IMAGE_FORMAT.md#matter-ota-containers-for-the-simulator).
+that file, with a simulated MIIO peer.
 These tests do not establish that a physical bootloader accepts the image.
 
 ## Documentation

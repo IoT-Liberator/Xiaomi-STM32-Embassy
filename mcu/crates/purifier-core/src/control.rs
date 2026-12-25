@@ -93,11 +93,8 @@ pub struct SpeedTableRaw {
     pub favorite_hz: [u16; FAVORITE_LEVELS],
     /// Automatic thresholds and frequencies.
     pub auto_steps: [AutoStep; AUTO_STEPS],
-    /// Automatic falling threshold hysteresis in µg/m³.
-    pub auto_hysteresis: u16,
-    /// With it Auto follows the air as the original 3H does, and this is its speed for 21
-    /// to 35 µg/m³, between the first two of `auto_steps`.
-    pub auto_low_hz: Option<u16>,
+    /// Automatic frequency for 21 to 35 µg/m³, between the first two of `auto_steps`.
+    pub auto_low_hz: u16,
     /// Automatic frequency when PM2.5 is unavailable.
     pub auto_no_reading_hz: u16,
 }
@@ -137,7 +134,7 @@ impl SpeedTableRaw {
         match step {
             0 => first,
             // The other speeds are the unit's. This one stays between them.
-            1 => self.auto_low_hz.unwrap_or(first).clamp(first, second),
+            1 => self.auto_low_hz.clamp(first, second),
             _ => speed(step.saturating_sub(1)).unwrap_or(0),
         }
     }
@@ -155,8 +152,7 @@ impl SpeedTable {
             .manual_hz
             .into_iter()
             .chain(raw.favorite_hz)
-            .chain([raw.sleep_hz, raw.auto_no_reading_hz])
-            .chain(raw.auto_low_hz)
+            .chain([raw.sleep_hz, raw.auto_no_reading_hz, raw.auto_low_hz])
             .chain(raw.auto_steps.into_iter().map(|step| step.hz))
             .all(|hz| range.contains(&hz));
         let [low, medium, high] = raw.manual_hz;
@@ -178,11 +174,6 @@ impl SpeedTable {
                 w.first()
                     .zip(w.get(1))
                     .is_none_or(|(a, b)| a.pm25_at_least >= b.pm25_at_least || a.hz > b.hz)
-            })
-            || raw.auto_steps.windows(2).any(|w| {
-                w.get(1).zip(w.first()).is_none_or(|(b, a)| {
-                    b.pm25_at_least.saturating_sub(a.pm25_at_least) <= raw.auto_hysteresis
-                })
             })
         {
             None
@@ -229,7 +220,6 @@ pub struct Controller {
     settings: Settings,
     speeds: Speeds,
     auto_band: AutoState,
-    auto_step: Option<usize>,
     mode_gen: u16,
     last_mode_cause: u8,
     /// Power was off at some point since the flag was last taken.
@@ -262,7 +252,6 @@ impl Controller {
             settings: initial,
             speeds: Speeds::Clock(table),
             auto_band: AutoState::new(),
-            auto_step: None,
             mode_gen: 0,
             last_mode_cause: CAUSE_INTENT,
             power_dip: !initial.power,
@@ -363,7 +352,6 @@ impl Controller {
             && *current != table
         {
             *current = table;
-            self.auto_step = None;
             self.auto_band = AutoState::new();
         }
     }
@@ -422,7 +410,6 @@ impl Controller {
     }
     fn commit(&mut self, next: Settings, cause: u8) -> bool {
         if next.power != self.settings.power || next.mode != self.settings.mode {
-            self.auto_step = None;
             self.auto_band = AutoState::new();
         }
         if next.mode != self.settings.mode {
@@ -638,15 +625,10 @@ impl Controller {
     #[must_use]
     pub fn demand_hz(&mut self, now_ms: u64, pm25: Option<u16>) -> u16 {
         let Speeds::Clock(Some(SpeedTable(t))) = self.speeds else {
-            self.auto_step = None;
             return 0;
         };
         if !self.settings.power {
-            self.auto_step = None;
             return 0;
-        }
-        if self.settings.mode != Mode::Auto {
-            self.auto_step = None;
         }
         match self.settings.mode {
             Mode::Sleep => t.sleep_hz,
@@ -663,38 +645,15 @@ impl Controller {
             }),
             Mode::Auto => match pm25 {
                 None => {
-                    self.auto_step = None;
                     self.auto_band = AutoState::new();
                     t.auto_no_reading_hz
                 }
-                Some(pm) if t.auto_low_hz.is_some() => {
+                Some(pm) => {
                     let (band, near) = t.stock_band(pm);
                     let step = self
                         .auto_band
                         .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 0);
                     t.stock_auto_hz(step)
-                }
-                Some(pm) => {
-                    let plain = t
-                        .auto_steps
-                        .iter()
-                        .rposition(|s| s.pm25_at_least <= pm)
-                        .unwrap_or(0);
-                    let step = match self.auto_step {
-                        Some(cur) if plain < cur => t
-                            .auto_steps
-                            .iter()
-                            .enumerate()
-                            .rfind(|(i, s)| {
-                                *i <= cur && s.pm25_at_least.saturating_sub(t.auto_hysteresis) <= pm
-                            })
-                            .map_or(0, |(i, _)| i),
-                        _ => plain,
-                    };
-                    self.auto_step = Some(step);
-                    t.auto_steps
-                        .get(step)
-                        .map_or(t.auto_no_reading_hz, |s| s.hz)
                 }
             },
         }

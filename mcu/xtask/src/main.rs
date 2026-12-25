@@ -78,9 +78,6 @@ enum Task {
     Test,
     /// Run the scenarios of the board on CortexSim, on the packed file.
     Sim {
-        /// A received copy, which must be the same as the packed file.
-        #[arg(long)]
-        transfer: Option<std::path::PathBuf>,
         /// Extra arguments passed to `cargo test` after `--`.
         #[arg(last = true)]
         args: Vec<String>,
@@ -218,7 +215,7 @@ fn main() -> Result<()> {
                 opts,
             )?;
         }
-        Task::Sim { transfer, args } => sim::run(board, transfer.as_deref(), &args, opts)?,
+        Task::Sim { args } => sim::run(board, &args, opts)?,
         Task::SimMutants { only, shard } => mutants::run(only.as_deref(), shard.as_deref(), opts)?,
     }
     Ok(())
