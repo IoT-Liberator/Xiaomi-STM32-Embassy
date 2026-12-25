@@ -9,7 +9,7 @@ import pytest
 
 from stockboot import image
 from stockboot.machine import Machine
-from scenario import (BIG, P, PRIMARY_SECTORS, S, SYNTH_ENTRY, app, assert_s9, corrupt, crc_zero,
+from scenario import (BIG, P, PRIMARY_SECTORS, S, SYNTH_ENTRY, app, assert_loader_sectors_untouched, corrupt, crc_zero,
                       erased, flag, flag_writes, follow, machine, programmed, silent, which, with_length)
 
 pytestmark = pytest.mark.stock
@@ -21,7 +21,7 @@ def test_stock_slots_boot_the_stock_app(stock_flash):
     reset = struct.unpack_from('<I', stock_flash, 0xC204)[0]
     assert out.kind == 'APP_ENTERED' and out.pc == reset & ~1
     assert m.flash.events == []
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
 
 
 @pytest.mark.parametrize('value', [0x01, 0x5A, 0x80, 0xFF])

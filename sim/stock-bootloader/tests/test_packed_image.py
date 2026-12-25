@@ -7,7 +7,7 @@ from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_PRIMASK
 
 from stockboot import image
 from stockboot.machine import RAM_BASE, RAM_SIZE
-from scenario import (P, PRIMARY_SECTORS, RECORD_ADDR, assert_exact, assert_s9, erased, follow,
+from scenario import (P, PRIMARY_SECTORS, RECORD_ADDR, assert_exact, assert_loader_sectors_untouched, erased, follow,
                       machine, programmed)
 
 
@@ -38,7 +38,7 @@ def test_primary_handoff_without_flash_writes(boot, packed_image):
     assert boots[0][0].handoff['vtor'] == 0x0800C200
     assert erased(m.flash.events) == [] and programmed(m.flash.events, image.PRIMARY, image.SECONDARY) == 0
     assert m.flash.events == []
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
 
 
 @pytest.mark.stock
@@ -52,7 +52,7 @@ def test_staged_image_is_installed_and_entered(boot, packed_image):
     reset = struct.unpack_from('<I', packed_image, 0x204)[0]
     assert verdict == 'APP_ENTERED' and boots[-1][0].pc == reset & ~1
     assert m.flash_bytes()[0xC000:0xC000 + len(packed_image)] == packed_image
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     assert_exact(m)
 
 
@@ -64,7 +64,7 @@ def test_application_restores_stack_before_ram_write(boot, packed_image):
     reset = struct.unpack_from('<I', packed_image, 0x204)[0]
     assert out.kind == 'APP_ENTERED' and out.pc == reset & ~1
     assert out.handoff['sp'] != sp
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     assert not m.flash.events
     writes = []
     hook = m.uc.hook_add(UC_HOOK_MEM_WRITE, lambda uc, access, address, size, value, _: writes.append(address),
@@ -154,7 +154,7 @@ class Startup:
         started = [key for _, _, key in m.iwdg[len(self.watchdog):]]
         assert m.iwdg[:len(self.watchdog)] == self.watchdog
         assert started in ([], [0x5555, 0xCCCC, 0xAAAA])
-        assert_s9(m)
+        assert_loader_sectors_untouched(m)
         # Until RAM is initialised the firmware stays on the slot's start-up vector table (main selects the
         # run-time table), and every register write happens with interrupts masked.
         assert not any(a == VTOR_REG for a, _, _, _ in writes), 'the vector table was changed before RAM initialisation'

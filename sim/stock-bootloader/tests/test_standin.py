@@ -26,7 +26,7 @@ import pytest
 
 import test_boot_decision as bd
 import test_update_mode as um
-from scenario import (BIG, OFFER, P, S, T, SYNTH_ENTRY, app, assert_exact, assert_s9, corrupt, erased,
+from scenario import (BIG, OFFER, P, S, T, SYNTH_ENTRY, app, assert_exact, assert_loader_sectors_untouched, corrupt, erased,
                       flag, flag_writes, follow, machine, request_update, silent, which)
 from stockboot import image
 from stockboot.host import Host
@@ -90,7 +90,7 @@ def test_standin_window(standin_boot):
     # The stock pass is 105 ms of tick time plus a busy loop that it sizes for 100 ms.
     assert {b - a for a, b in zip(marks, marks[1:])} == {205}
     assert erased(m.boot_events()) == [2] and flag_writes(m.boot_events()) == [0]
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
 
 
 def test_standin_handoff_state(standin_boot):
@@ -115,9 +115,8 @@ def test_standin_handoff_state(standin_boot):
 
 
 def test_standin_stock_application_enters_the_bootloader_when_offered(standin_boot, standin_app):
-    """The stand-in stock application (question Q1: an assumption, not a measurement) under the
-    stand-in bootloader: polls, takes the offer, writes the flag the way section 4.1 measured,
-    resets; the bootloader then takes the image and starts it."""
+    """The stand-in stock application under the stand-in bootloader: polls, takes the offer,
+    writes the flag the way section 4.1 measured, resets; the bootloader then takes the image and starts it."""
     assert struct.unpack_from('<II', standin_app) == (image.crc(standin_app[8:]), len(standin_app))
     host = Host(poll_reply=b'down none\r')
     m = machine(standin_boot, 0, standin_app, standin_app, host=host, stop_at_app=False)
@@ -140,7 +139,7 @@ def test_standin_stock_application_enters_the_bootloader_when_offered(standin_bo
     # S is a synthetic image that ends in a branch to itself, which the machine reports as HANG.
     assert outcomes == ['RESET_REQUESTED', 'HANG'] and second.done
     assert which(m) == 'S' and flag(m) == 0
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     assert_exact(m)
 
 

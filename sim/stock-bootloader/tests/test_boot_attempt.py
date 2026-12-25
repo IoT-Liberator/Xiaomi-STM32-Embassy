@@ -9,7 +9,7 @@ from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_A
 from stockboot import image
 from stockboot.host import ACK, CRC_REQ, Host
 from scenario import (BIG, LIMIT, OFFER, PRIMARY_SECTORS, RECORD_ADDR, STAGING_SECTORS,
-                      assert_exact, assert_s9, encode, erased, flag, flag_writes, machine,
+                      assert_exact, assert_loader_sectors_untouched, encode, erased, flag, flag_writes, machine,
                       programmed, silent)
 
 @pytest.mark.parametrize('initial,returned,expected', [
@@ -102,7 +102,7 @@ def test_bootloader_does_not_touch_the_record(boot, packed_image, initial, flag_
     assert out.kind == 'APP_ENTERED'
     assert out.pc == struct.unpack_from('<I', packed_image, 0x204)[0] & ~1
     assert bytes(m.uc.mem_read(RECORD_ADDR, 16)) == initial
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     assert_exact(m)
 
 
@@ -147,14 +147,14 @@ def test_three_unhealthy_boots_then_the_loader_gets_its_window(boot, packed_imag
     assert not [e for e in m.boot_events()
                 if e.kind in ('erase', 'program', 'rejected')
                 and image.PRIMARY <= e.pc < image.PRIMARY + len(packed_image)]
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     assert_exact(m)
 
     m.reboot(keep_ram=True)
     assert record(m) == record_bytes(0)
     start_until_stack_replaced(m, packed_image)
     assert record(m) == record_bytes(1)
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
 
 
 @pytest.mark.stock
@@ -179,7 +179,7 @@ def test_window_reached_through_the_stage_installs_an_offered_image(boot, packed
     assert programmed(m.boot_events(), image.PRIMARY, image.SECONDARY) == 0
     offset = image.SECONDARY - image.FLASH_BASE
     assert m.flash_bytes()[offset:offset + len(new_image)] == new_image
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     assert_exact(m)
 
     m.reboot(keep_ram=True)
@@ -191,5 +191,5 @@ def test_window_reached_through_the_stage_installs_an_offered_image(boot, packed
     assert programmed(m.boot_events(), image.PRIMARY, image.SECONDARY) == len(new_image)
     offset = image.PRIMARY - image.FLASH_BASE
     assert m.flash_bytes()[offset:offset + len(new_image)] == new_image and flag(m) == 0
-    assert_s9(m)
+    assert_loader_sectors_untouched(m)
     assert_exact(m)

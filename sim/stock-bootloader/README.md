@@ -40,7 +40,7 @@ Use absolute paths for overrides if invoking pytest from different directories.
 | Input | Default | Override and missing-input behaviour |
 | --- | --- | --- |
 | 3H packed slot | `mcu/target/pack/app-3h.slot.bin` | `AP3H_PACKED_IMAGE`. Tests needing an absent slot skip. |
-| Matching release ELF | `mcu/target/thumbv7em-none-eabihf/release/app-3h` | `AP3H_PACKED_ELF`. Update-entry cases skip if the default is missing and fail for a missing explicit override. |
+| Matching release ELF | `mcu/target/mb3/thumbv7em-none-eabihf/release/app-3h` | `AP3H_PACKED_ELF`. Update-entry cases skip if the default is missing and fail for a missing explicit override. |
 | Stand-in ELFs | `sim/standin/target/thumbv7em-none-eabihf/release/` | `AP3H_STANDIN_DIR`. Missing default images skip dependent tests. A configured directory missing a required image fails. |
 | Private 512 KiB 3H flash capture | Optional | `AP3H_STOCK_FLASH` or `AP3H_EVIDENCE_DIR`. A configured missing file or bundle fails. |
 
