@@ -2,12 +2,14 @@
 mod board;
 mod cargo;
 mod defects;
+mod entry_code;
 mod pack;
 mod product;
 mod release;
 mod sim;
 mod size;
 mod startup;
+mod thumb;
 mod vectors;
 
 use anyhow::{Context, Result};
