@@ -1,10 +1,8 @@
 //! Exercise real transaction boundaries with the same yielding adapter as the board.
 use drv_sht3x::{Error, FrameError, encode};
-use drv_sht4x::Conversion;
 use embassy_futures::{block_on, join::join};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embedded_hal::i2c::{ErrorKind, ErrorType, I2c, Operation};
-use embedded_hal_async::delay::DelayNs;
 use purifier_sensors::{
     bus::{BlockingBus, Shared},
     climate::{Climate, Step},
@@ -77,41 +75,6 @@ fn fetch_and_read_stay_together_while_eeprom_chunks_yield() {
         assert_eq!(transfers[2], (0x44, vec![]));
         assert_eq!(transfers[3], (0x50, vec![0, 0]));
         assert_eq!(transfers[5], (0x50, vec![0, 16]));
-    });
-}
-
-struct Window<'a>(&'a Bus);
-impl DelayNs for Window<'_> {
-    async fn delay_ns(&mut self, ns: u32) {
-        assert_eq!(ns, 10_000_000);
-        assert!(self.0.try_lock().is_ok());
-        let mut buf = [0; 16];
-        drv_ee24::Ee24::new(0x50, 32)
-            .unwrap()
-            .read(&mut Shared(self.0), 0, &mut buf)
-            .await
-            .unwrap();
-    }
-}
-
-#[test]
-fn conversion_window_is_available_to_another_client() {
-    let bus = bus();
-    let mut sensor = Climate::default();
-    block_on(async {
-        let result = sensor
-            .single(&bus, Conversion::WholePercent, &mut Window(&bus), || 42)
-            .await;
-        assert!(matches!(result, Step::Sample((42, _))));
-        assert_eq!(
-            bus.lock().await.0.transfers,
-            [
-                (0x44, vec![0xfd]),
-                (0x50, vec![0, 0]),
-                (0x50, vec![]),
-                (0x44, vec![])
-            ]
-        );
     });
 }
 

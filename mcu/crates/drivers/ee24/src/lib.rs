@@ -1,8 +1,7 @@
-//! Settings EEPROM driver for FT24C64A-class devices: 8192 bytes, two address
-//! bytes high first, seven-bit address 0x50 on I2C1.
-//! See `docs/EEPROM_LAYOUT.md` §1. The only write is one page write
-//! ([`Ee24::write_page`]); when a write is allowed is the caller's decision
-//! (`app-3h/src/nv.rs`: only into a recognised v17 image).
+//! Settings EEPROM of the 24C64 class: two address bytes, high first, and 32-byte write pages.
+//! The caller names the address of the device and how many bytes of it are used.
+//! The only write is one page write ([`Ee24::write_page`]); when a write is allowed is the
+//! caller's decision.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -12,7 +11,8 @@
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects
 )]
-/// Bytes per transfer: 16 data bytes plus three address bytes take about 1.7 ms at 100 kHz, within the board's 5 ms timeout.
+/// Bytes per transfer: 16 data bytes plus three address bytes take about 1.7 ms at 100 kHz,
+/// within the 5 ms that the boards allow a transfer.
 pub const CHUNK: usize = 16;
 /// Write-page size: one write never crosses a boundary of this many bytes.
 pub const PAGE: usize = 32;
@@ -59,11 +59,6 @@ impl Ee24 {
         } else {
             Some(Self { address, capacity })
         }
-    }
-    /// Device capacity in bytes.
-    #[must_use]
-    pub const fn capacity(&self) -> usize {
-        self.capacity
     }
     /// Read with one random-read transaction; empty buffers require no traffic.
     pub async fn read<B: embedded_hal_async::i2c::I2c>(

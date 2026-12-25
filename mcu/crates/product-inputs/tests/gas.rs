@@ -21,24 +21,10 @@ fn first_twelve_samples_and_humidity_cadence() {
             .sample(&encode(12345, ethanol), Some(climate(22, 48)))
             .unwrap();
         assert_eq!(sample.tvoc, tvoc, "sample {i}");
-        assert_eq!(sample.band, u8::from(i >= 3));
-        assert_eq!((sample.ethanol, sample.hydrogen), (ethanol, 12345));
         assert_eq!(
             sample.compensate,
             ((i + 1) % 6 == 0).then_some([0x20, 0x61, 0x09, 0x86, 0x9e])
         );
-    }
-    for (tvoc, expected) in [
-        (0, 0),
-        (60, 0),
-        (61, 1),
-        (300, 1),
-        (301, 2),
-        (400, 2),
-        (401, 3),
-        (500, 3),
-    ] {
-        assert_eq!(band(tvoc), expected);
     }
 }
 #[test]

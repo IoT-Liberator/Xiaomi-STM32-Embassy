@@ -1,5 +1,4 @@
-//! Streaming PM sensor frames. v17 fact: variant selection at 0x0800E06E,
-//! frame parser at 0x0801FBFC; kind 42 correction at 0x0801FE28…0x0801FE98.
+//! Frames of the particle sensors, found in a byte stream.
 //! [`stock_h42`] is the conversion for header-0x42 sensors on every board.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -62,23 +61,6 @@ pub struct Reading {
     words: [u16; WORDS],
 }
 
-/// Particle counts per 0.1 L of air, by lower size bound.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Counts {
-    /// Above 0.3 µm.
-    pub um0_3: u16,
-    /// Above 0.5 µm.
-    pub um0_5: u16,
-    /// Above 1.0 µm.
-    pub um1_0: u16,
-    /// Above 2.5 µm.
-    pub um2_5: u16,
-    /// Above 5.0 µm.
-    pub um5_0: u16,
-    /// Above 10 µm.
-    pub um10: u16,
-}
-
 impl Reading {
     /// A reading with only the PM2.5 (CF=1) word set; for tests, tools and simulation.
     #[must_use]
@@ -106,11 +88,11 @@ impl Reading {
     fn word(&self, i: usize) -> u16 {
         self.words.get(i).copied().unwrap_or(0)
     }
-    /// Whether this kind fills the full Plantower set (PM1, PM10, counts).
+    /// Whether this kind fills the full Plantower set (PM1 and PM10).
     const fn full(&self) -> bool {
         matches!(self.kind, Kind::H42 | Kind::H44)
     }
-    /// Raw PM2.5 at CF=1 (word 1, bytes 6–7), µg/m³; every kind sends it and v17 reads it. Use
+    /// Raw PM2.5 at CF=1 (word 1, bytes 6–7), µg/m³; every kind sends it. Use
     /// [`Reading::reported_pm25`] for what the 3H reports.
     #[must_use]
     pub fn pm25(&self) -> u16 {
@@ -126,52 +108,20 @@ impl Reading {
     pub fn pm10(&self) -> Option<u16> {
         self.full().then(|| self.word(2))
     }
-    /// PM1.0 in the atmospheric environment, µg/m³. Only header 0x44 is assumed to follow the
-    /// manual here: on the header-0x42 sensor in the purifier word 3 holds another value (656 next to
-    /// a PM1.0 of 14: the fan speed, see
-    /// [`Reading::fan_speed`]), and header-0x43 sensors leave it at 0.
-    #[must_use]
-    pub fn pm1_atm(&self) -> Option<u16> {
-        matches!(self.kind, Kind::H44).then(|| self.word(3))
-    }
     /// Speed of the sensor's own fan, in the sensor's unit (about 620 while running). Only the
-    /// header-0x42 sensor sends it, in word 3 where the manual puts atmospheric PM1.0: on the bench
-    /// it rose 0 → 26 → 398 → 645 after power-up, and fell to 0 while the fan was held still
-    /// (2026-12-04).
+    /// header-0x42 sensor sends it, in word 3 where the manual puts atmospheric PM1.0: it rises
+    /// after power-up and falls to 0 while the fan is held still.
     #[must_use]
     pub fn fan_speed(&self) -> Option<u16> {
         matches!(self.kind, Kind::H42).then(|| self.word(3))
     }
-    /// PM2.5 in the atmospheric environment, µg/m³ (header-0x43 sensors repeat the CF=1 value).
-    #[must_use]
-    pub fn pm25_atm(&self) -> u16 {
-        self.word(4)
-    }
-    /// PM10 in the atmospheric environment, µg/m³. Not sent by header-0x43 sensors.
-    #[must_use]
-    pub fn pm10_atm(&self) -> Option<u16> {
-        self.full().then(|| self.word(5))
-    }
-    /// Particle counts. Not sent by header-0x43 sensors.
-    #[must_use]
-    pub fn counts(&self) -> Option<Counts> {
-        self.full().then(|| Counts {
-            um0_3: self.word(6),
-            um0_5: self.word(7),
-            um1_0: self.word(8),
-            um2_5: self.word(9),
-            um5_0: self.word(10),
-            um10: self.word(11),
-        })
-    }
     /// High byte of the reserved word (byte 28): a version on the sensors seen so far (`0x9A` on
-    /// the header-0x42 sensor, `0x80` on the header-0x43 one). v17 does not read it.
+    /// the header-0x42 sensor, `0x80` on the header-0x43 one).
     #[must_use]
     pub fn version(&self) -> u8 {
         self.word(12).to_be_bytes()[0]
     }
-    /// Low byte of the reserved word (byte 29): an error code on later Plantower sensors. v17
-    /// does not read it.
+    /// Low byte of the reserved word (byte 29): an error code on later Plantower sensors.
     #[must_use]
     pub fn error(&self) -> u8 {
         self.word(12).to_be_bytes()[1]
@@ -192,7 +142,8 @@ impl Reading {
 /// Highest PM2.5 value reported for a header-0x42 sensor: the most the display and MIIO show.
 pub const REPORTED_MAX: u16 = 999;
 
-/// The conversion of the originals for header-0x42 sensors, before display limits:
+/// The conversion of the originals for header-0x42 sensors, before display limits
+/// (`0x0801FE28…0x0801FE98` in the 3H's firmware 17):
 /// `0.38 × raw / (0.62 - 0.0003 × raw)`, and 999 from 1000 on.
 ///
 /// The three exact results reflect floating-point truncation in the original
@@ -261,19 +212,10 @@ pub fn encode(reading: Reading) -> [u8; FRAME_LEN] {
     }
     f
 }
-/// Saturating parser counters.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Stats {
-    /// Valid frames emitted.
-    pub frames: u32,
-    /// Bytes discarded during resynchronisation.
-    pub discarded_bytes: u32,
-}
 /// Streaming parser with resynchronisation; holds at most one frame.
 pub struct Parser {
     buf: [u8; FRAME_LEN],
     len: usize,
-    stats: Stats,
 }
 impl Parser {
     /// Create an empty parser.
@@ -282,10 +224,6 @@ impl Parser {
         Self {
             buf: [0; FRAME_LEN],
             len: 0,
-            stats: Stats {
-                frames: 0,
-                discarded_bytes: 0,
-            },
         }
     }
     /// Push one byte; returns a reading when it completes a valid frame.
@@ -299,21 +237,14 @@ impl Parser {
         }
         if let Some(r) = decode(&self.buf) {
             self.len = 0;
-            self.stats.frames = self.stats.frames.saturating_add(1);
             Some(r)
         } else {
             self.buf.copy_within(1.., 0);
             self.len = FRAME_LEN.saturating_sub(1);
-            self.stats.discarded_bytes = self.stats.discarded_bytes.saturating_add(1);
             None
         }
     }
-    /// Return counters.
-    #[must_use]
-    pub const fn stats(&self) -> Stats {
-        self.stats
-    }
-    /// Drop buffered bytes, keeping counters.
+    /// Drop buffered bytes.
     pub fn reset(&mut self) {
         self.len = 0;
     }

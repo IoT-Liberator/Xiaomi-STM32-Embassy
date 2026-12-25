@@ -1,13 +1,10 @@
-//! SHT4x single-shot high-precision climate readings.
-//! The caller supplies a transaction-scoped bus handle and a conversion delay.
+//! SHT4x single-shot high-precision climate readings, at I2C address 0x44.
+//! The caller sends the command, waits and reads the frame.
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub use drv_sensirion::{Error, FRAME_LEN, FrameError, Reading, crc8};
-use embedded_hal_async::{delay::DelayNs, i2c::I2c};
+pub use drv_sensirion::{FRAME_LEN, FrameError, Reading, crc8};
 
-/// Seven-bit device address.
-pub const ADDRESS: u8 = 0x44;
 /// High precision temperature and relative humidity.
 pub const MEASURE: u8 = 0xfd;
 
@@ -55,18 +52,5 @@ impl Conversion {
             temp_decic: temp as i16,
             rh_permille: rh.clamp(0, 1000) as u16,
         })
-    }
-
-    /// One conversion. Never retain a bus lock across the conversion delay.
-    pub async fn measure<B: I2c, D: DelayNs>(
-        self,
-        bus: &mut B,
-        delay: &mut D,
-    ) -> Result<Reading, Error<B::Error>> {
-        bus.write(ADDRESS, &[MEASURE]).await.map_err(Error::Bus)?;
-        delay.delay_ms(self.delay_ms()).await;
-        let mut frame = [0; FRAME_LEN];
-        bus.read(ADDRESS, &mut frame).await.map_err(Error::Bus)?;
-        self.decode(&frame).map_err(Error::Frame)
     }
 }

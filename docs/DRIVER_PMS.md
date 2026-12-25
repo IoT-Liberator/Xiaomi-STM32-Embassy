@@ -92,8 +92,8 @@ these policies to H44 frames. Offsets count from zero.
   the coarse index is `max(word_at_8 - pm25, 0) * 13 / 20`, truncated.
   Otherwise it comes from bytes 10–11. With PM2.5 = 20, bytes 8–9 = 80
   and bytes 10–11 = 8, changing byte 29 from 0 to 1 changes the index
-  from 8 to 39 and the air band from 0 to 4. The replay API can also
-  substitute a held minimum for raw 1. The application leaves that disabled.
+  from 8 to 39 and the air band from 0 to 4. The original firmware sometimes
+  reports a small held value for raw 1. This firmware reports the raw value.
 - **4 Pro** takes raw PM2.5 immediately. Bytes 10–11 supply an index
   only when the preceding accepted frame was also H44.
 - **4** and **3H** take raw PM2.5. **Smartmi** raises zero to one.

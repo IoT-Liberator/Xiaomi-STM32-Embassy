@@ -1,5 +1,5 @@
 //! Host tests.
-use drv_pms::{Counts, FRAME_LEN, Kind, Parser, Reading, decode, encode};
+use drv_pms::{FRAME_LEN, Kind, Parser, Reading, decode, encode};
 use proptest::prelude::*;
 
 fn reading(kind: Kind, pm25: u16) -> Reading {
@@ -155,7 +155,7 @@ fn wire(header: u8, words: [u16; 13]) -> [u8; FRAME_LEN] {
     f
 }
 
-/// The header-0x42 sensor in the bench purifier (2026-12-04): PM 14/20/20 at CF=1, word 3 = 656,
+/// A frame recorded from the header-0x42 sensor of a 3H: PM 14/20/20 at CF=1, word 3 = 656,
 /// atmospheric PM2.5/PM10 20/21, counts 3774/1032/148/12/0/0, version byte 0x9A.
 #[test]
 fn full_frame_header_42_bench() {
@@ -169,21 +169,7 @@ fn full_frame_header_42_bench() {
     assert_eq!(r.reported_pm25(), 12);
     assert_eq!(r.pm1(), Some(14));
     assert_eq!(r.pm10(), Some(20));
-    assert_eq!(r.pm1_atm(), None, "word 3 is not PM1.0 on this sensor");
     assert_eq!(r.fan_speed(), Some(656));
-    assert_eq!(r.pm25_atm(), 20);
-    assert_eq!(r.pm10_atm(), Some(21));
-    assert_eq!(
-        r.counts(),
-        Some(Counts {
-            um0_3: 3774,
-            um0_5: 1032,
-            um1_0: 148,
-            um2_5: 12,
-            um5_0: 0,
-            um10: 0
-        })
-    );
     assert_eq!((r.version(), r.error()), (0x9A, 0));
 }
 
@@ -194,27 +180,18 @@ fn full_frame_header_43_reports_only_pm25() {
     let r = decode(&wire(0x43, words)).unwrap();
     assert_eq!(r.pm25(), 2300);
     assert_eq!(r.reported_pm25(), 2300);
-    assert_eq!(r.pm25_atm(), 2300);
-    assert_eq!(
-        (r.pm1(), r.pm10(), r.pm1_atm(), r.pm10_atm()),
-        (None, None, None, None)
-    );
-    assert_eq!(r.counts(), None);
+    assert_eq!((r.pm1(), r.pm10(), r.fan_speed()), (None, None, None));
     assert_eq!((r.version(), r.error()), (0x80, 0));
 }
 
-/// Header 0x44 has not been seen; it is decoded with the manual's full layout.
+/// Header 0x44, decoded with the manual's full layout.
 #[test]
 fn full_frame_header_44_uses_manual_layout() {
     let words = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0x0102];
     let r = decode(&wire(0x44, words)).unwrap();
     assert_eq!(r.words(), &words);
     assert_eq!((r.pm1(), r.pm25(), r.pm10()), (Some(1), 2, Some(3)));
-    assert_eq!(
-        (r.pm1_atm(), r.pm25_atm(), r.pm10_atm()),
-        (Some(4), 5, Some(6))
-    );
-    assert_eq!(r.counts().unwrap().um10, 12);
+    assert_eq!(r.fan_speed(), None);
     assert_eq!((r.version(), r.error()), (1, 2));
 }
 

@@ -3,13 +3,13 @@ use core::num::NonZeroU32;
 use drv_pms::{Kind, Reading, encode};
 use embassy_futures::block_on;
 use purifier_core::{Instant, Pm25Tracker};
-use purifier_sensors::pm::{CoarseIndex, Protocol, Receiver, Secondary};
+use purifier_sensors::pm::{CoarseIndex, Receiver};
 
 #[test]
 fn completion_stamp_survives_delayed_consumption_and_partial_frames() {
     let a = encode(Reading::new(Kind::H42, 75));
     let b = encode(Reading::new(Kind::H43, 50));
-    let mut rx = Receiver::new(Protocol::AutoWithCubic);
+    let mut rx = Receiver::new();
     let mut prefix = &a[..4];
     assert_eq!(block_on(rx.receive(&mut prefix, || panic!())), Ok(None));
     let data = [&a[4..], &b].concat();
@@ -30,41 +30,21 @@ fn transmit_only_if_first_valid_frame_requests_identification() {
     let good = encode(Reading::new(Kind::H43, 55));
     let mut bad = good;
     bad[31] ^= 1;
-    for protocol in [Protocol::Auto, Protocol::AutoWithCubic, Protocol::H44] {
-        let mut rx = Receiver::new(protocol);
-        assert_eq!(
-            block_on(rx.receive(&mut bad.as_slice(), || panic!())),
-            Ok(None)
-        );
-        let sample = block_on(rx.receive(&mut good.as_slice(), || 1)).unwrap();
-        if matches!(protocol, Protocol::H44) {
-            assert_eq!(sample, None);
-            let accepted = encode(Reading::new(Kind::H44, 77));
-            assert!(
-                block_on(rx.receive(&mut accepted.as_slice(), || 2))
-                    .unwrap()
-                    .unwrap()
-                    .first
-            );
-        } else {
-            assert_eq!(
-                sample.unwrap().identify,
-                matches!(protocol, Protocol::AutoWithCubic)
-            );
-            assert!(
-                !block_on(rx.receive(&mut good.as_slice(), || 3))
-                    .unwrap()
-                    .unwrap()
-                    .identify
-            );
-        }
+    let mut rx = Receiver::new();
+    assert_eq!(
+        block_on(rx.receive(&mut bad.as_slice(), || panic!())),
+        Ok(None)
+    );
+    for (at, identify) in [(1, true), (3, false)] {
+        let sample = block_on(rx.receive(&mut good.as_slice(), || at))
+            .unwrap()
+            .unwrap();
+        assert_eq!(sample.identify, identify);
     }
 }
 
 #[test]
-fn index_is_not_a_physical_concentration() {
-    assert_eq!(Secondary::Index(CoarseIndex::from_raw(22)).pm10(), None);
-    assert_eq!(Secondary::Pm10(22).pm10(), Some(22));
+fn coarse_index_is_limited_to_1_through_100() {
     assert_eq!(CoarseIndex::from_raw(0).get(), 1);
     assert_eq!(CoarseIndex::from_raw(101).get(), 100);
 }
@@ -73,7 +53,7 @@ fn index_is_not_a_physical_concentration() {
 fn another_kind_counts_after_three_frames_in_a_row() {
     use Kind::{H42, H43, H44};
     let run = |kinds: &[Kind]| -> Vec<(bool, bool)> {
-        let mut rx = Receiver::new(Protocol::AutoWithCubic);
+        let mut rx = Receiver::new();
         kinds
             .iter()
             .map(|&k| {

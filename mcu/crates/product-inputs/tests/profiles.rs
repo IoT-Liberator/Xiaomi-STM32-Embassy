@@ -26,13 +26,6 @@ fn elite_layout_is_selected_by_low_nibble_of_byte_29() {
             expected
         );
     }
-    rx.hold_minimum(3, 2);
-    for expected in [3, 3, 1] {
-        assert_eq!(
-            feed(&mut rx, frame(Kind::H44, 1, 8, 1)).unwrap().pm25,
-            expected
-        );
-    }
 }
 #[test]
 fn four_and_pro_keep_original_h42_floating_point_boundaries() {
