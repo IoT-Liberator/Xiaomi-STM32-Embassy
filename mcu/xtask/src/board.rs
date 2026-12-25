@@ -69,7 +69,7 @@ impl Board {
     pub fn check(self, opts: crate::cargo::CargoOpts) -> Result<()> {
         let (pkg, features) = match self {
             Self::Mb3 => (MB3.board, "hal"),
-            other => ("pin-probe", other.id()),
+            other => ("purifier-ports", other.id()),
         };
         crate::cargo::run(
             &[
