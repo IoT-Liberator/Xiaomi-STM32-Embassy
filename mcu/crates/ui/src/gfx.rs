@@ -13,6 +13,69 @@ pub enum Pixels {
     Packed(&'static [u8]),
     /// Runs across row ends: gray in the high nibble, length less one in the low nibble.
     Runs(&'static [u8]),
+    /// The bytes of `Runs` with repeats taken out, see `zipped` in `gen.py`.
+    Zipped(&'static [u8]),
+}
+
+/// Bytes that a repeat can reach back.
+const WINDOW: usize = 1024;
+
+/// Give `f` the bytes behind a [`Pixels::Zipped`].
+fn unzip(data: &[u8], mut f: impl FnMut(u8)) {
+    let mut window = [0; WINDOW];
+    let mut at = 0usize;
+    let mut out = |window: &mut [u8; WINDOW], byte: u8| {
+        window[at % WINDOW] = byte;
+        at = at.wrapping_add(1);
+        f(byte);
+        at
+    };
+    let mut place = 0usize;
+    let mut bytes = data.iter().copied();
+    while let Some(flags) = bytes.next() {
+        for bit in 0..8 {
+            let Some(first) = bytes.next() else { return };
+            if flags >> bit & 1 == 0 {
+                place = out(&mut window, first);
+                continue;
+            }
+            let item = u16::from_be_bytes([first, bytes.next().unwrap_or(0)]);
+            let back = usize::from(item & 0x3FF) + 1;
+            for _ in 0..(item >> 10) + 3 {
+                let byte = window[place.wrapping_sub(back) % WINDOW];
+                place = out(&mut window, byte);
+            }
+        }
+    }
+}
+
+/// Puts runs one behind the other, row after row.
+struct Runs {
+    wide: i32,
+    high: i32,
+    x: i32,
+    y: i32,
+}
+
+impl Runs {
+    fn draw(&mut self, run: u8, f: &mut impl FnMut(i32, i32, u8)) {
+        let v = run >> 4;
+        let mut left = i32::from(run & 15) + 1;
+        while left > 0 && self.y < self.high {
+            let n = left.min(self.wide - self.x);
+            if v != 0 {
+                for i in self.x..self.x + n {
+                    f(i, self.y, v);
+                }
+            }
+            left -= n;
+            self.x += n;
+            if self.x == self.wide {
+                self.x = 0;
+                self.y += 1;
+            }
+        }
+    }
 }
 
 impl Pixels {
@@ -22,6 +85,12 @@ impl Pixels {
             return;
         }
         let (wide, high) = (i32::from(w), i32::from(h));
+        let mut runs = Runs {
+            wide,
+            high,
+            x: 0,
+            y: 0,
+        };
         match self {
             Self::Packed(data) => {
                 let rows = data.chunks_exact(usize::from(w.div_ceil(2)));
@@ -34,27 +103,8 @@ impl Pixels {
                     }
                 }
             }
-            Self::Runs(data) => {
-                let (mut x, mut y) = (0, 0);
-                for b in data {
-                    let v = b >> 4;
-                    let mut left = i32::from(b & 15) + 1;
-                    while left > 0 && y < high {
-                        let n = left.min(wide - x);
-                        if v != 0 {
-                            for i in x..x + n {
-                                f(i, y, v);
-                            }
-                        }
-                        left -= n;
-                        x += n;
-                        if x == wide {
-                            x = 0;
-                            y += 1;
-                        }
-                    }
-                }
-            }
+            Self::Runs(data) => data.iter().for_each(|run| runs.draw(*run, &mut f)),
+            Self::Zipped(data) => unzip(data, |run| runs.draw(run, &mut f)),
         }
     }
 }

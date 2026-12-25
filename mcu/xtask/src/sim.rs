@@ -34,7 +34,7 @@ pub fn command(
         (Some(suite), _) => {
             c.args(["--test", suite]);
         }
-        (None, None) => {}
+        (None, None | Some(Target::Mb3)) => {}
         (None, Some(t)) => {
             c.args([
                 "--test",
@@ -77,7 +77,7 @@ pub fn run(board: Board, transfer: Option<&Path>, args: &[String], opts: CargoOp
     // The board is chosen by name: a wrong one would run nothing and pass.
     if args.is_empty() {
         for first in match board.product() {
-            None => vec![
+            None | Some(Target::Mb3) => vec![
                 "boots_from_the_primary_slot".to_owned(),
                 "every_function_is_as_the_table_says".to_owned(),
             ],

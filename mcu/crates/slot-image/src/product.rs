@@ -31,6 +31,8 @@ pub enum Target {
     Meb1,
     /// Xiaomi 4 with a GD32.
     Mb5,
+    /// Xiaomi 3H.
+    Mb3,
     /// Xiaomi 4 with an STM32, in the slot layout of the 3H.
     Mb5a,
     /// Xiaomi 4 Pro.
@@ -46,6 +48,7 @@ impl Target {
             Self::Meb1 => "meb1",
             Self::Mb5 => "mb5",
             Self::Mb5a => "mb5a",
+            Self::Mb3 => "mb3",
             Self::Vb4 => "vb4",
             Self::Za1 => "za1",
         }
@@ -72,7 +75,7 @@ impl Target {
     pub const fn base(self) -> u32 {
         match self {
             Self::Za1 => 0x0800_2000,
-            Self::Mb5a => 0x0800_C200,
+            Self::Mb3 | Self::Mb5a => 0x0800_C200,
             _ => 0x0800_8000,
         }
     }
@@ -80,7 +83,7 @@ impl Target {
     /// RAM of the linker scripts, not a physical chip ID.
     pub const fn ram_bytes(self) -> u32 {
         1024 * match self {
-            Self::Meb1 | Self::Mb5a => 256,
+            Self::Meb1 | Self::Mb3 | Self::Mb5a => 256,
             Self::Mb5 | Self::Vb4 => 48,
             Self::Za1 => 64,
         }
@@ -91,7 +94,7 @@ impl Target {
     pub const fn payload_limit(self) -> usize {
         match self {
             Self::Meb1 => 0x38000,
-            Self::Mb5a => 0x34000 - 0x200,
+            Self::Mb3 | Self::Mb5a => 0x34000 - 0x200,
             Self::Mb5 | Self::Vb4 => 0x377fc,
             Self::Za1 => 236_689,
         }
@@ -102,9 +105,14 @@ impl Target {
     #[must_use]
     pub const fn program_len(self, used: usize) -> usize {
         match self {
-            Self::Meb1 | Self::Mb5a => used,
+            Self::Meb1 | Self::Mb3 | Self::Mb5a => used,
             _ => self.payload_limit(),
         }
+    }
+
+    /// Bytes behind the rest with a CRC over all of it. The 3H's file has none.
+    const fn trailer(self) -> usize {
+        if matches!(self, Self::Mb3) { 0 } else { 4 }
     }
 
     /// Number of bytes to allocate before filling an envelope.
@@ -117,7 +125,7 @@ impl Target {
         }
         Ok(match self {
             Self::Meb1 => used + 12,
-            Self::Mb5a => 0x200 + used.next_multiple_of(4) + 4,
+            Self::Mb3 | Self::Mb5a => 0x200 + used.next_multiple_of(4) + self.trailer(),
             _ => self.payload_limit() + 6,
         })
     }
@@ -126,7 +134,7 @@ impl Target {
     pub const fn vector_offset(self) -> usize {
         match self {
             Self::Meb1 => 8,
-            Self::Mb5a => 0x200,
+            Self::Mb3 | Self::Mb5a => 0x200,
             _ => 0,
         }
     }
@@ -137,12 +145,12 @@ impl Target {
         if image.len() != self.transfer_len(used)? {
             return Err(Error::LengthMismatch);
         }
-        let crc_pos = image.len() - 4;
+        let crc_pos = image.len() - self.trailer();
         if self == Self::Meb1 {
             let checksum = crc(&image[8..crc_pos]);
             image[..4].copy_from_slice(&checksum.to_le_bytes());
             image[4..8].copy_from_slice(&(used as u32).to_le_bytes());
-        } else if self == Self::Mb5a {
+        } else if matches!(self, Self::Mb3 | Self::Mb5a) {
             image[8..0x200].fill(0xff);
             image[4..8].copy_from_slice(&(crc_pos as u32).to_le_bytes());
             let checksum = crc(&image[8..crc_pos]);
@@ -153,8 +161,10 @@ impl Target {
             let pair = checksums(&image[..end]);
             image[end..crc_pos].copy_from_slice(&pair);
         }
-        let outer = crc(&image[..crc_pos]);
-        image[crc_pos..].copy_from_slice(&outer.to_le_bytes());
+        if self.trailer() > 0 {
+            let outer = crc(&image[..crc_pos]);
+            image[crc_pos..].copy_from_slice(&outer.to_le_bytes());
+        }
         self.verify(image)?;
         Ok(())
     }
@@ -164,24 +174,24 @@ impl Target {
     pub fn verify(self, image: &[u8]) -> Result<&[u8], Error> {
         let used = match self {
             Self::Meb1 if image.len() >= 8 => word(image, 4) as usize,
-            Self::Mb5a if image.len() >= 0x208 => (word(image, 4) as usize)
+            Self::Mb3 | Self::Mb5a if image.len() >= 0x208 => (word(image, 4) as usize)
                 .checked_sub(0x200)
                 .filter(|used| *used <= self.payload_limit())
                 .ok_or(Error::LengthMismatch)?,
-            Self::Meb1 | Self::Mb5a => return Err(Error::TooShort),
+            Self::Meb1 | Self::Mb3 | Self::Mb5a => return Err(Error::TooShort),
             _ => self.payload_limit(),
         };
         if image.len() != self.transfer_len(used)? {
             return Err(Error::LengthMismatch);
         }
-        let end = image.len() - 4;
-        if word(image, end) != crc(&image[..end]) {
+        let end = image.len() - self.trailer();
+        if self.trailer() > 0 && word(image, end) != crc(&image[..end]) {
             return Err(Error::CrcMismatch);
         }
         let data = &image[self.vector_offset()..][..used];
         let valid = match self {
             Self::Meb1 => word(image, 0) == crc(data),
-            Self::Mb5a => word(image, 0) == crc(&image[8..end]),
+            Self::Mb3 | Self::Mb5a => word(image, 0) == crc(&image[8..end]),
             _ => image[used..end] == checksums(data),
         };
         if !valid {

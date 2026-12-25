@@ -6,7 +6,7 @@ use slot_image::product::{F412_BASE, SHARED_BASE, Target, tag_at};
 use std::{fs, path::Path};
 
 const fn f412(t: Target) -> bool {
-    matches!(t, Target::Meb1 | Target::Mb5a)
+    matches!(t, Target::Mb3 | Target::Meb1 | Target::Mb5a)
 }
 
 /// The program inside the file.

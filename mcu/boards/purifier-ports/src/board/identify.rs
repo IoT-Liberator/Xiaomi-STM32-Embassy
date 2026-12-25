@@ -22,14 +22,20 @@ pub enum Kind {
     Meb1 = 4,
     /// Xiaomi 4 with an STM32.
     Mb5a = 5,
+    /// Xiaomi 3H.
+    Mb3 = 6,
 }
-use Kind::{Mb5, Mb5a, Meb1, Vb4, Za1};
+use Kind::{Mb3, Mb5, Mb5a, Meb1, Vb4, Za1};
 
 /// The boards of this program.
 #[cfg(not(feature = "f412"))]
 const BOARDS: [(Target, Kind); 3] = [(Target::Mb5, Mb5), (Target::Vb4, Vb4), (Target::Za1, Za1)];
 #[cfg(feature = "f412")]
-const BOARDS: [(Target, Kind); 2] = [(Target::Meb1, Meb1), (Target::Mb5a, Mb5a)];
+const BOARDS: [(Target, Kind); 3] = [
+    (Target::Meb1, Meb1),
+    (Target::Mb5a, Mb5a),
+    (Target::Mb3, Mb3),
+];
 
 /// The board of this run. Only after the start has found it.
 #[must_use]
@@ -39,6 +45,7 @@ pub fn kind() -> Kind {
         2 => Vb4,
         3 => Za1,
         4 => Meb1,
+        6 => Mb3,
         _ => Mb5a,
     }
 }
@@ -123,99 +130,100 @@ mod probe {
         climate: bool,
     }
 
-    impl Bus {
-        fn ask(&mut self, regs: I2c) {
-            if self.dead {
-                return;
-            }
-            let mut one = |address| match answers(regs, address) {
-                Some(there) => there,
-                None => {
-                    self.dead = true;
-                    false
-                }
-            };
-            if one(NOBODY) {
+impl Bus {
+    fn ask(&mut self, regs: I2c) {
+        if self.dead {
+            return;
+        }
+        let mut one = |address| match answers(regs, address) {
+            Some(there) => there,
+            None => {
                 self.dead = true;
-                return;
+                false
             }
-            let (memory, climate) = (one(MEMORY), one(CLIMATE));
-            self.memory |= memory;
-            self.climate |= climate;
+        };
+        if one(NOBODY) {
+            self.dead = true;
+            return;
         }
+        let (memory, climate) = (one(MEMORY), one(CLIMATE));
+        self.memory |= memory;
+        self.climate |= climate;
     }
+}
 
-    const fn board(first: (bool, bool), second: (bool, bool)) -> Option<Kind> {
-        match (first, second) {
-            ((false, false), (true, _)) => Some(Vb4),
-            ((true, true), (false, false)) => Some(Mb5),
-            ((true, false), (false, true)) => Some(Za1),
-            _ => None,
-        }
+const fn board(first: (bool, bool), second: (bool, bool)) -> Option<Kind> {
+    match (first, second) {
+        ((false, false), (true, _)) => Some(Vb4),
+        ((true, true), (false, false)) => Some(Mb5),
+        ((true, false), (false, true)) => Some(Za1),
+        _ => None,
     }
+}
 
-    /// Ask on both pairs of pins. The core runs on its internal 8 MHz. Leaves the pins as
-    /// inputs and the controllers in reset.
-    pub(super) fn ask() -> Option<Kind> {
-        RCC.apb2enr().modify(|w| {
-            w.set_afioen(true);
-            w.set_gpioben(true);
-        });
-        // Both controllers on their usual pins, SWD without JTAG.
-        AFIO.mapr().write(|w| w.0 = 2 << 24);
-        let (low, high) = (GPIOB.cr(0).read().0, GPIOB.cr(1).read().0);
-        // PB6, PB7 and PB10, PB11: slow open drain, driven by the controllers.
-        GPIOB.cr(0).write_value(Cr(low & 0x00FF_FFFF | 0xEE00_0000));
-        GPIOB
-            .cr(1)
-            .write_value(Cr(high & 0xFFFF_00FF | 0x0000_EE00));
-        RCC.apb1enr().modify(|w| {
-            w.set_i2c1en(true);
-            w.set_i2c2en(true);
-        });
-        reset(true);
-        reset(false);
-        let mut buses = [(pac::I2C1, Bus::default()), (pac::I2C2, Bus::default())];
-        for (regs, _) in &buses {
-            regs.cr2().write(|w| w.set_freq(8));
-            regs.ccr().write(|w| w.set_ccr(40));
-            regs.trise().write(|w| w.set_trise(9));
-            regs.cr1().write(|w| w.set_pe(true));
-        }
-        let mut found = None;
-        for _ in 0..ROUNDS {
-            for (regs, bus) in &mut buses {
-                bus.ask(*regs);
-            }
-            let [a, b] = buses.map(|(_, b)| (b.memory, b.climate));
-            found = board(a, b);
-            if found.is_some() || buses.iter().all(|(_, b)| b.dead) {
-                break;
-            }
-            cortex_m::asm::delay(8000);
-        }
-        for (regs, _) in &buses {
-            regs.cr1().write(|_| {});
-        }
-        reset(true);
-        reset(false);
-        RCC.apb1enr().modify(|w| {
-            w.set_i2c1en(false);
-            w.set_i2c2en(false);
-        });
-        GPIOB.cr(0).write_value(Cr(low & 0x00FF_FFFF | 0x4400_0000));
-        GPIOB
-            .cr(1)
-            .write_value(Cr(high & 0xFFFF_00FF | 0x0000_4400));
-        found
+/// Ask on both pairs of pins. The core runs on its internal 8 MHz. Leaves the pins as
+/// inputs and the controllers in reset.
+pub(super) fn ask() -> Option<Kind> {
+    RCC.apb2enr().modify(|w| {
+        w.set_afioen(true);
+        w.set_gpioben(true);
+    });
+    // Both controllers on their usual pins, SWD without JTAG.
+    AFIO.mapr().write(|w| w.0 = 2 << 24);
+    let (low, high) = (GPIOB.cr(0).read().0, GPIOB.cr(1).read().0);
+    // PB6, PB7 and PB10, PB11: slow open drain, driven by the controllers.
+    GPIOB.cr(0).write_value(Cr(low & 0x00FF_FFFF | 0xEE00_0000));
+    GPIOB
+        .cr(1)
+        .write_value(Cr(high & 0xFFFF_00FF | 0x0000_EE00));
+    RCC.apb1enr().modify(|w| {
+        w.set_i2c1en(true);
+        w.set_i2c2en(true);
+    });
+    reset(true);
+    reset(false);
+    let mut buses = [(pac::I2C1, Bus::default()), (pac::I2C2, Bus::default())];
+    for (regs, _) in &buses {
+        regs.cr2().write(|w| w.set_freq(8));
+        regs.ccr().write(|w| w.set_ccr(40));
+        regs.trise().write(|w| w.set_trise(9));
+        regs.cr1().write(|w| w.set_pe(true));
     }
+    let mut found = None;
+    for _ in 0..ROUNDS {
+        for (regs, bus) in &mut buses {
+            bus.ask(*regs);
+        }
+        let [a, b] = buses.map(|(_, b)| (b.memory, b.climate));
+        found = board(a, b);
+        if found.is_some() || buses.iter().all(|(_, b)| b.dead) {
+            break;
+        }
+        cortex_m::asm::delay(8000);
+    }
+    for (regs, _) in &buses {
+        regs.cr1().write(|_| {});
+    }
+    reset(true);
+    reset(false);
+    RCC.apb1enr().modify(|w| {
+        w.set_i2c1en(false);
+        w.set_i2c2en(false);
+    });
+    GPIOB.cr(0).write_value(Cr(low & 0x00FF_FFFF | 0x4400_0000));
+    GPIOB
+        .cr(1)
+        .write_value(Cr(high & 0xFFFF_00FF | 0x0000_4400));
+    found
+}
 
-    fn reset(on: bool) {
-        RCC.apb1rstr().modify(|w| {
-            w.set_i2c1rst(on);
-            w.set_i2c2rst(on);
-        });
-    }
+fn reset(on: bool) {
+    RCC.apb1rstr().modify(|w| {
+        w.set_i2c1rst(on);
+        w.set_i2c2rst(on);
+    });
+}
+
 }
 
 #[cfg(feature = "f412")]
@@ -229,8 +237,9 @@ mod probe {
         },
     };
 
-    /// The Elite's touch controller.
+    /// Touch controllers: the Elite's keys and the 3H's.
     const KEYS: u8 = 0x15;
+    const KEY: u8 = 0x10;
     /// Where the original firmware leaves the name of the family.
     const MARKER: u16 = 0x20;
 
@@ -277,8 +286,11 @@ mod probe {
         open(GPIOC, 9);
         begin(pac::I2C3);
         let mut found = rounds(pac::I2C3, |regs| {
-            let elite = answers(regs, KEYS)? || answers(regs, CLIMATE)?;
-            Some(elite.then_some(Meb1))
+            if answers(regs, KEYS)? || answers(regs, CLIMATE)? {
+                Some(Some(Meb1))
+            } else {
+                Some(answers(regs, KEY)?.then_some(Mb3))
+            }
         });
         pac::I2C3.cr1().write(|_| {});
         close(GPIOA, 8);
@@ -288,11 +300,7 @@ mod probe {
             open(GPIOB, 7);
             begin(pac::I2C1);
             found = rounds(pac::I2C1, |regs| {
-                Some(if answers(regs, MEMORY)? {
-                    family(regs)
-                } else {
-                    None
-                })
+                Some(if answers(regs, MEMORY)? { family(regs) } else { None })
             });
             pac::I2C1.cr1().write(|_| {});
             close(GPIOB, 6);
@@ -368,6 +376,7 @@ mod probe {
         let free = wait(&|| !regs.cr1().read().stop());
         match &end {
             b"va2\0" if right && free => Some(Mb5a),
+            b"ma4\0" if right && free => Some(Mb3),
             _ => None,
         }
     }

@@ -82,6 +82,10 @@ pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
     if board.product().is_some() {
         args.extend(["--no-default-features", "--features", board.program()]);
     }
+    if board.program() == "f412" {
+        // Three boards in one: only the smaller code leaves some room.
+        args.extend(["--config", "profile.release.opt-level=\"z\""]);
+    }
     run(&args, opts)?;
     Ok(root()?
         .join(&dir)

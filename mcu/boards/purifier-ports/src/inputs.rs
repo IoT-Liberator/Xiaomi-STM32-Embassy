@@ -16,6 +16,13 @@ pub(crate) const MEB1: Lines = Lines {
     lid: 0,
     key: 1 << 10,
 };
+/// The key is the signal of the touch controller.
+pub(crate) const MB3: Lines = Lines {
+    fg: 1,
+    door: 1 << 4,
+    lid: 0,
+    key: 1 << 7,
+};
 pub(crate) const MB5: Lines = Lines {
     fg: 1,
     door: 1 << 4,
@@ -88,7 +95,7 @@ mod tests {
     use super::*;
     #[test]
     fn short_open_is_consumed_once_and_level_persists() {
-        for lines in [MEB1, MB5, VB4, ZA1] {
+        for lines in [MB3, MEB1, MB5, VB4, ZA1] {
             let e = Events::new();
             e.record(lines, lines.door);
             assert!(e.inhibited());

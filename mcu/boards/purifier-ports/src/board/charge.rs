@@ -9,7 +9,7 @@ fn ionizer_pin() -> Option<u32> {
         super::Kind::Mb5 | super::Kind::Mb5a | super::Kind::Vb4 => Some(13),
         super::Kind::Meb1 => Some(11),
         // Neither, and nothing known on the pin.
-        super::Kind::Za1 => None,
+        super::Kind::Za1 | super::Kind::Mb3 => None,
     }
 }
 #[cfg(feature = "f412")]

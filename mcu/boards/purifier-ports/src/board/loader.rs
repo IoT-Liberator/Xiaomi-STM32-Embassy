@@ -90,7 +90,7 @@ mod way {
 }
 #[cfg(feature = "f412")]
 mod way {
-    //! The 4 with an STM32 has the loader of the 3H: one byte in the sector below the
+    //! 3H and the 4 with an STM32 have the same loader: one byte in the sector below the
     //! program asks for a file. The Elite's loader takes nothing itself.
     use super::super::{Kind, identify::kind, start};
     use cortex_m::peripheral::SCB;
@@ -109,6 +109,19 @@ mod way {
         let head = (Target::Mb5a.base() - 0x200) as *const u32;
         // SAFETY: mapped flash.
         unsafe { (head.add(1).read_volatile(), head.read_volatile()) }
+    }
+
+    /// The version in the signature of the running file, when it has one.
+    #[must_use]
+    pub fn signed_version() -> Option<(u16, u16, u16, u32)> {
+        if kind() == Kind::Meb1 {
+            return None;
+        }
+        let head = (Target::Mb5a.base() - 0x200) as *const u8;
+        // SAFETY: mapped flash.
+        let bytes: [u8; slot_image::SIGNED_HEADER_LEN] =
+            core::array::from_fn(|n| unsafe { head.add(n).read_volatile() });
+        slot_image::signed_version(&bytes)
     }
 
     fn done() -> bool {
@@ -170,3 +183,5 @@ mod way {
 pub use way::enter;
 #[cfg(feature = "f412")]
 pub(super) use way::running_slot;
+#[cfg(feature = "f412")]
+pub use way::signed_version;

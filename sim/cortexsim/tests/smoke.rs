@@ -31,19 +31,12 @@ fn runs_from_the_pll_at_56_mhz() {
 #[test]
 fn holds_the_stock_start_up_levels_on_lines_without_a_driver() {
     let Some(mut s) = prepare() else { return };
-    s.run_ms(100);
+    // The tag reader leaves its reset once the memory is read.
+    s.run_ms(1000);
     for (port, pin, level) in [(0x4002_0000u32, 15, 1), (0x4002_0800, 10, 1), (0x4002_0400, 8, 0), (0x4002_0400, 9, 1)] {
         let moder = s.read32(port);
         let odr = s.read32(port + 0x14);
         assert_eq!((moder >> (2 * pin)) & 3, 1, "smoke: {port:#x} pin {pin} is not an output");
         assert_eq!((odr >> pin) & 1, level, "smoke: {port:#x} pin {pin} has the wrong level");
     }
-}
-
-#[test]
-fn logs_hello_over_defmt() {
-    let Some(mut s) = prepare() else { return };
-    s.run_ms(1200);
-    assert!(s.log_contains("app-3h hello"), "smoke: no greeting: {:?}", s.log());
-    assert!(s.log_contains("heartbeat 2"), "smoke: no second heartbeat: {:?}", s.log());
 }

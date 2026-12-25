@@ -1,6 +1,5 @@
-//! The boot-attempt record in the
-//! last SRAM words and the hand-back to the loader after three unhealthy
-//! starts.
+//! The record of failed starts in the backup registers and the way back to the loader
+//! after three of them.
 //!
 //! The machine starts without a host on the link; a step brings it up.
 
@@ -8,30 +7,24 @@ mod common;
 use common::*;
 
 const DEMAND_HZ: u32 = hz::AUTO;
-// RECORD_ADDR from mcu/boards/board-3h/src/boot_attempt.rs, MAGIC and LIMIT
-// from mcu/crates/purifier-core/src/boot.rs.
-const RECORD: u32 = 0x2003_FFF0;
+// MAGIC and LIMIT from mcu/crates/purifier-core/src/boot.rs.
 const ZERO: u32 = 0xB07A_00FF;
 const ONE: u32 = 0xB07A_01FE;
 const TWO: u32 = 0xB07A_02FD;
 const THREE: u32 = 0xB07A_03FC;
 
 fn record_should_be(s: &Sim, word: u32) {
-    assert_eq!(s.read32(RECORD), word, "bootattempt: wrong record word");
+    assert_eq!(s.record(), word, "bootattempt: wrong record word");
 }
 
 fn wait_for_healthy_record(s: &mut Sim) {
     for _ in (0..5000).step_by(50) {
-        if s.read32(RECORD) == ZERO {
+        if s.record() == ZERO {
             return;
         }
         s.host_run(50);
     }
     panic!("bootattempt: healthy mark missing");
-}
-
-fn loader_pc_should_be_stopped(s: &Sim) {
-    assert_eq!(s.pc(), 0x0800_010C, "bootattempt: loader did not regain control");
 }
 
 /// The ESP32 starts answering from now on.
@@ -59,7 +52,7 @@ fn a_fresh_start_counts_one_attempt_and_marks_it_healthy() {
 #[test]
 fn an_earlier_unhealthy_attempt_is_counted() {
     let Some(mut s) = prepare() else { return };
-    s.write32(RECORD, TWO);
+    s.set_record(TWO);
     s.run_ms(500);
     record_should_be(&s, THREE);
     host_comes_up(&mut s);
@@ -81,31 +74,23 @@ fn without_an_answer_from_the_host_the_boot_stays_counted_and_resets() {
 #[test]
 fn a_damaged_record_is_a_fresh_start() {
     let Some(mut s) = prepare() else { return };
-    s.write32(RECORD, 0xB07A_0300);
+    s.set_record(0xB07A_0300);
     s.run_ms(500);
     record_should_be(&s, ONE);
     s.wait_for_clock(DEMAND_HZ, 3000).expect("bootattempt: fan did not start");
 }
 
+/// The loader asks for a file when its flag is set, and only a reset leads to it.
 #[test]
 fn after_three_unhealthy_attempts_control_returns_to_the_loader() {
     let Some(mut s) = prepare() else { return };
-    s.write32(RECORD, THREE);
+    s.set_record(THREE);
+    s.write8(0x0800_8000, 0);
     s.preset_stock_handoff();
     s.install_loader_epilogue();
-    // The loader's SysTick handler: bx lr, at vector 15 of its table.
-    s.b.mcu.load(&0x4770u16.to_le_bytes(), 0x0800_0120);
-    s.b.mcu.load(&0x0800_0121u32.to_le_bytes(), 0x0800_003C);
-    s.run_ms(200);
-    loader_pc_should_be_stopped(&s);
-    assert_eq!(s.read32(0xE000_ED08), 0x0800_0000);
-    assert_eq!(s.read32(0xE000_E010) & 7, 7);
-    assert_eq!(s.b.mcu.cpu.regs.primask, 0);
-    assert_eq!(s.b.mcu.cpu.regs.r[13], 0x2000_1000);
+    s.run_ms(1500);
+    s.reset_should_have_been_requested("bootattempt: no way back to the loader");
+    assert_eq!(s.read8(0x0800_8000), 1, "bootattempt: the loader's flag");
     record_should_be(&s, ZERO);
-    assert_eq!(s.clock(), 0);
-    assert_eq!(s.read32(0x4001_100C) & 0x2000, 0x2000);
-    s.run_ms(3500);
-    record_should_be(&s, ZERO);
-    loader_pc_should_be_stopped(&s);
+    assert_eq!((s.clock(), s.episodes()), (0, 0));
 }

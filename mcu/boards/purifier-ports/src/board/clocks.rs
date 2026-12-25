@@ -6,6 +6,7 @@ use crate::timing::Timing;
 /// The rates of the board.
 pub(super) fn clocks() -> Timing {
     match super::identify::kind() {
+        super::Kind::Mb3 => crate::timing::MB3,
         super::Kind::Meb1 => crate::timing::MEB1,
         super::Kind::Mb5 | super::Kind::Mb5a => crate::timing::MB5,
         super::Kind::Vb4 => crate::timing::VB4,
@@ -21,8 +22,10 @@ pub(super) fn take() -> hal::Peripherals {
 
     #[cfg(feature = "f412")]
     {
-        // Both 72 MHz. Only the 4 is known to have a crystal.
-        let elite = super::identify::kind() == super::Kind::Meb1;
+        // 56 MHz on the 3H and 72 MHz on the others. Only the Elite is not known to have
+        // a crystal.
+        let kind = super::identify::kind();
+        let elite = kind == super::Kind::Meb1;
         if !elite {
             c.rcc.hse = Some(Hse {
                 freq: hal::time::Hertz(16_000_000),
@@ -34,9 +37,14 @@ pub(super) fn take() -> hal::Peripherals {
         } else {
             PllSource::HSE
         };
+        let (prediv, mul) = if kind == super::Kind::Mb3 {
+            (PllPreDiv::DIV8, PllMul::MUL56)
+        } else {
+            (PllPreDiv::DIV16, PllMul::MUL144)
+        };
         c.rcc.pll = Some(Pll {
-            prediv: PllPreDiv::DIV16,
-            mul: PllMul::MUL144,
+            prediv,
+            mul,
             divp: Some(PllPDiv::DIV2),
             divq: Some(PllQDiv::DIV2),
             divr: Some(PllRDiv::DIV2),

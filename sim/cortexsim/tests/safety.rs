@@ -1,9 +1,8 @@
 //! The motor safety scenarios, with the fan of a 3H on a bench.
 //! The host answers: without it the firmware gives up after a minute.
 //!
-//! A healthy start waits up to 3000 ms for the first clock. The firmware reads the
-//! whole 8 KiB EEPROM twice before it runs the motor; at the
-//! configured 100 kHz that read-out takes about 1.9 s.
+//! A healthy start waits up to 3000 ms for the speed that belongs to the first frame of the
+//! particle sensor. Until then the fan runs at its lowest.
 
 mod common;
 use common::*;
@@ -91,7 +90,7 @@ fn s2_stall_stops_retries_are_bounded_then_latches() {
     s.run_ms(BACKOFF_MS + 5_000);
     assert_eq!(s.clock(), 0);
     assert_eq!(s.episodes(), 3);
-    assert!(s.log_contains("stall=2"), "log: {:?}", s.log());
+    assert!(s.fault_seen(2), "the latch is not reported");
 }
 
 #[test]

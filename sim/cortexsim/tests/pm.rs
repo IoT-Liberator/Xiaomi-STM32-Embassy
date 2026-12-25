@@ -280,7 +280,7 @@ fn a_header_0x43_sensor_is_identified_and_streams_again() {
     s.host_run(4000);
     let sent: Vec<u8> = s.b.serial[6].iter().map(|b| b.1).collect();
     assert_eq!(sent, [0x11, 0x01, 0x1E, 0xD0, 0x11, 0x01, 0x1F, 0xCF, 0x11, 0x01, 0x07, 0xE7], "identity: unexpected requests");
-    assert!(s.log_contains("pm: sensor b\"PM V3.01.1.01\", serial [0, 1, 2, 3, 4], calibration Some(115)"), "{:?}", s.log());
+    assert_eq!(s.host_get(91, 14), "\"H43\"");
     assert_eq!(s.host_get(91, 13), "\"00000001000200030004\"");
     let frames = s.b.pms.borrow().frames_sent;
     s.host_run(3000);

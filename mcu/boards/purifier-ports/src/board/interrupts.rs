@@ -4,6 +4,7 @@ use embassy_stm32::{interrupt, pac, peripherals, usart};
 
 fn lines() -> Lines {
     match super::identify::kind() {
+        super::Kind::Mb3 => crate::inputs::MB3,
         super::Kind::Meb1 => crate::inputs::MEB1,
         super::Kind::Mb5 | super::Kind::Mb5a => crate::inputs::MB5,
         super::Kind::Vb4 => crate::inputs::VB4,
@@ -16,6 +17,8 @@ pub(super) static EVENTS: Events = Events::new();
 embassy_stm32::bind_interrupts!(pub(super) struct UartIrqs {
     USART1 => usart::BufferedInterruptHandler<peripherals::USART1>;
     USART2 => usart::BufferedInterruptHandler<peripherals::USART2>;
+    #[cfg(feature = "f412")]
+    USART6 => usart::BufferedInterruptHandler<peripherals::USART6>;
     #[cfg(feature = "f412")]
     USART3 => usart::BufferedInterruptHandler<peripherals::USART3>;
     #[cfg(not(feature = "f412"))]

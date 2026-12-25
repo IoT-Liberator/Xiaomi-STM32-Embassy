@@ -6,6 +6,8 @@
 mod health;
 mod note;
 mod storage;
+#[cfg(feature = "f412")]
+mod mb3;
 
 use app_purifier::{Appliance, product};
 use defmt_rtt as _;
@@ -26,6 +28,7 @@ fn model() -> Model {
         Kind::Za1 => Model::Za1,
         Kind::Meb1 => Model::Meb1,
         Kind::Mb5a => Model::Mb5a,
+        Kind::Mb3 => Model::Mb3,
     }
 }
 
@@ -48,6 +51,7 @@ const fn target(model: Model) -> slot_image::product::Target {
         Model::Meb1 => slot_image::product::Target::Meb1,
         Model::Mb5 => slot_image::product::Target::Mb5,
         Model::Mb5a => slot_image::product::Target::Mb5a,
+        Model::Mb3 => slot_image::product::Target::Mb3,
         Model::Vb4 => slot_image::product::Target::Vb4,
         Model::Za1 => slot_image::product::Target::Za1,
     }
@@ -70,8 +74,22 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     stop(note::PANIC)
 }
 
-#[cortex_m_rt::exception]
-unsafe fn HardFault(_frame: &cortex_m_rt::ExceptionFrame) -> ! {
+// The stack may be what is exhausted: it starts anew before anything is pushed.
+core::arch::global_asm!(
+    ".section .HardFault.user,\"ax\",%progbits",
+    ".global HardFault",
+    ".type HardFault,%function",
+    ".thumb_func",
+    "HardFault:",
+    "ldr r0, =_stack_start",
+    "msr msp, r0",
+    "ldr r0, ={fault}",
+    "bx r0",
+    ".ltorg",
+    fault = sym hard_fault,
+);
+
+extern "C" fn hard_fault() -> ! {
     stop(note::FAULT)
 }
 
@@ -165,30 +183,50 @@ async fn sample_keys(ports: &mut Ports, touch: &mut product_inputs::EliteTouch) 
     touch.read(status)
 }
 
+/// The version that the file was signed with, where its head has one, else the one that was
+/// built.
+fn version() -> FwVersion {
+    #[cfg(feature = "f412")]
+    if let Some((major, minor, patch, build)) = purifier_ports::signed_version() {
+        return FwVersion {
+            major,
+            minor,
+            patch,
+            build,
+        };
+    }
+    FwVersion {
+        major: env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap(),
+        minor: env!("CARGO_PKG_VERSION_MINOR").parse().unwrap(),
+        patch: env!("CARGO_PKG_VERSION_PATCH").parse().unwrap(),
+        build: link_service::build(option_env!("FIRMWARE_BUILD")),
+    }
+}
+
+/// What service 91 says about this controller.
+fn identity(cause: u8) -> Identity {
+    Identity {
+        fw: version(),
+        image: Some(purifier_ports::program(target(model()))),
+        uid: Some(purifier_ports::unique_id()),
+        last_stop: Some(link_service::LastStop {
+            cause,
+            note: note::last(),
+        }),
+    }
+}
+
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
     let mut ports = purifier_ports::init();
     purifier_ports::start::unmask();
     health::step();
     let cause = purifier_ports::take_reset_cause();
-    let mut app = Appliance::new(
-        model(),
-        Identity {
-            fw: FwVersion {
-                major: env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap(),
-                minor: env!("CARGO_PKG_VERSION_MINOR").parse().unwrap(),
-                patch: env!("CARGO_PKG_VERSION_PATCH").parse().unwrap(),
-                build: link_service::build(option_env!("FIRMWARE_BUILD")),
-            },
-            image: Some(purifier_ports::program(target(model()))),
-            uid: Some(purifier_ports::unique_id()),
-            last_stop: Some(link_service::LastStop {
-                cause,
-                note: note::last(),
-            }),
-        },
-        ms(),
-    );
+    #[cfg(feature = "f412")]
+    if model() == Model::Mb3 {
+        mb3::run(ports, identity(cause), cause).await
+    }
+    let mut app = Appliance::new(model(), identity(cause), ms());
     app.link.product.reset_cause = cause;
     let mut keys = Controls::new(product(model()));
     let mut touch = product_inputs::EliteTouch::new();
@@ -218,7 +256,7 @@ async fn main(_spawner: Spawner) {
     let mut health = health::Health::new();
     loop {
         let now = ms();
-        health.pass(now, &app);
+        health.pass(now, app.link.host_acknowledged());
         note::step(note::INPUT);
         // Drain a bounded chunk from each RX ring even on a permanently busy link.
         for _ in 0..128 {

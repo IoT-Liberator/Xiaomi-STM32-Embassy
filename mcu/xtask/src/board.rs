@@ -36,7 +36,6 @@ impl Board {
 
     pub fn lint(self, opts: crate::cargo::CargoOpts) -> Result<()> {
         let packages: &[(&str, Option<&str>)] = match self {
-            Self::Mb3 => &[(MB3.board, Some("hal")), (MB3.app, None)],
             other => &[("app-purifier", Some(other.program()))],
         };
         for (package, feature) in packages {
@@ -59,18 +58,17 @@ impl Board {
         }
     }
     /// The program of the board, also the name of its Cargo feature. 4, 4 Pro and
-    /// Smartmi share one, Elite and the 4 with an STM32 another.
+    /// Smartmi share one, 3H, Elite and the 4 with an STM32 another.
     pub fn program(self) -> &'static str {
         match self {
             Self::Mb5 | Self::Vb4 | Self::Za1 => "gd32",
-            Self::Meb1 | Self::Mb5a => "f412",
-            Self::Mb3 => "mb3",
+            Self::Mb3 | Self::Meb1 | Self::Mb5a => "f412",
         }
     }
     pub const fn product(self) -> Option<slot_image::product::Target> {
         use slot_image::product::Target;
         Some(match self {
-            Self::Mb3 => return None,
+            Self::Mb3 => Target::Mb3,
             Self::Meb1 => Target::Meb1,
             Self::Mb5 => Target::Mb5,
             Self::Mb5a => Target::Mb5a,
@@ -81,7 +79,7 @@ impl Board {
     /// Name of the packed file, the only one that is simulated and released.
     pub fn file(self) -> String {
         match self {
-            Self::Mb3 => format!("{}.slot.bin", MB3.app),
+            Self::Mb3 => "app-3h.slot.bin".to_owned(),
             other => format!("{}.bin", other.id()),
         }
     }
@@ -112,7 +110,6 @@ mod tests {
     #[test]
     fn product_maps_do_not_inherit_the_3h_packer() {
         for b in Board::value_variants() {
-            assert_eq!(b.product().is_none(), *b == Board::Mb3);
             if let Some(t) = b.product() {
                 assert_eq!(t.id(), b.id());
             }

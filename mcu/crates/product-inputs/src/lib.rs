@@ -24,13 +24,15 @@ pub enum Model {
     Vb4,
     /// Smartmi.
     Za1,
+    /// Xiaomi 3H.
+    Mb3,
 }
 
 /// Periodic start or restart command. Single-shot devices have no start command.
 #[must_use]
 pub const fn climate_start(model: Model) -> Option<[u8; 2]> {
     match model {
-        Model::Za1 => Some(drv_sht3x::CMD_START_PERIODIC),
+        Model::Za1 | Model::Mb3 => Some(drv_sht3x::CMD_START_PERIODIC),
         _ => None,
     }
 }
@@ -41,7 +43,7 @@ pub const fn climate_start(model: Model) -> Option<[u8; 2]> {
 pub const fn climate_request(model: Model) -> (&'static [u8], u32) {
     use drv_sht4x::{Conversion, MEASURE};
     match model {
-        Model::Za1 => (&drv_sht3x::CMD_FETCH, 0),
+        Model::Za1 | Model::Mb3 => (&drv_sht3x::CMD_FETCH, 0),
         Model::Meb1 => (&[MEASURE], Conversion::MilliUnits.delay_ms()),
         Model::Mb5 | Model::Mb5a | Model::Vb4 => (&[MEASURE], Conversion::WholePercent.delay_ms()),
     }
@@ -51,7 +53,7 @@ pub const fn climate_request(model: Model) -> (&'static [u8], u32) {
 /// CRC validation and signed temperatures are retained on all boards.
 pub fn climate(model: Model, frame: &[u8; 6]) -> Result<Reading, FrameError> {
     match model {
-        Model::Za1 => drv_sht3x::decode(frame),
+        Model::Za1 | Model::Mb3 => drv_sht3x::decode(frame),
         Model::Meb1 => drv_sht4x::Conversion::MilliUnits.decode(frame),
         Model::Mb5 | Model::Mb5a | Model::Vb4 => drv_sht4x::Conversion::WholePercent.decode(frame),
     }

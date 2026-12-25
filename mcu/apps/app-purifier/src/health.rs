@@ -1,5 +1,4 @@
 //! The main loop as the watchdog and the attempt record see it.
-use app_purifier::Appliance;
 use purifier_core::boot::{GOOD_MS, HealthyGate};
 use purifier_ports::start;
 
@@ -37,7 +36,7 @@ impl Health {
     }
 
     /// Once per pass of the main loop.
-    pub(super) fn pass(&mut self, now: u64, app: &Appliance) {
+    pub(super) fn pass(&mut self, now: u64, answered: bool) {
         start::feed_watchdog();
         self.passes = self.passes.wrapping_add(1);
         if let Some(since) = self.marked {
@@ -52,7 +51,7 @@ impl Health {
         }
         self.next = now.saturating_add(SLICE_MS);
         self.supervised = self.supervised || self.gate.slice(self.passes);
-        if self.supervised && self.host_answered(now, app) {
+        if self.supervised && Self::host_answered(now, answered) {
             start::mark_healthy();
             self.marked = Some(now);
         }
@@ -60,12 +59,11 @@ impl Health {
 
     /// With the way back into the loader, an image that cannot talk to the
     /// host must not count as healthy: only the loader could replace it.
-    fn host_answered(&self, now: u64, app: &Appliance) -> bool {
+    fn host_answered(now: u64, answered: bool) -> bool {
         // The Elite has no such way.
         if crate::model() == product_inputs::Model::Meb1 {
             return true;
         }
-        let answered = app.link.host_acknowledged();
         if !answered && now >= HOST_ANSWER_MS {
             start::fault(crate::note::NO_HOST);
         }

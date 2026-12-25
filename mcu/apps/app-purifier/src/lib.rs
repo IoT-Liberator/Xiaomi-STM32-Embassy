@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod four;
+pub mod three;
 use four::{Account, Filter, Lifetime, SensorPower, lights};
 pub use four::{Outputs, Stats};
 use link_service::{Front, Identity, Motor, Snapshot};
@@ -29,6 +30,8 @@ pub const fn product(model: Model) -> &'static wire::Product {
         Model::Mb5a => &wire::MB5A,
         Model::Vb4 => &wire::VB4,
         Model::Za1 => &wire::ZA1,
+        // See `three`.
+        Model::Mb3 => unreachable!(),
     }
 }
 
@@ -40,6 +43,7 @@ pub const fn motor(model: Model) -> motor::MotorProfile {
         Model::Mb5 | Model::Mb5a => motor::MB5,
         Model::Vb4 => motor::VB4,
         Model::Za1 => motor::ZA1,
+        Model::Mb3 => motor::MB3,
     }
 }
 
@@ -59,6 +63,7 @@ pub const fn voice(model: Model) -> Voice {
         Model::Mb5 | Model::Mb5a => Voice::Four,
         Model::Vb4 => Voice::Pro,
         Model::Za1 => Voice::Smartmi,
+        Model::Mb3 => Voice::Three,
     }
 }
 
@@ -81,6 +86,28 @@ pub struct Decision {
     pub snapshot: Snapshot,
     /// The other outputs.
     pub outputs: Outputs,
+}
+
+/// What the reader of the filter's tag tells an appliance and asks from it.
+pub trait TagUser {
+    /// The use on a tag that took the password. True: write [`Self::filter_use`] to it.
+    fn tag_read(&mut self, uid: [u8; 7], use_s: u32) -> bool;
+    /// Whether the tag's pages 4 to 7 still have to be read.
+    fn tag_unnamed(&self) -> bool;
+    /// Pages 4 to 7 of the tag that was read last.
+    fn tag_pages(&mut self, pages: [u8; 16]);
+    /// No tag, or none that can be read.
+    fn tag_missing(&mut self);
+    /// A responding reader alone does not establish that a tag is present.
+    fn tag_present(&mut self, present: bool);
+    /// Weighted use of the filter in seconds.
+    fn filter_use(&self) -> u32;
+    /// A scan of a known tag has ended, well or not. The next is due after the usual time.
+    fn tag_written(&mut self);
+    /// The tag has to be read now: a door was closed, or its use is behind.
+    fn take_scan(&mut self) -> bool;
+    /// Whether a tag was read since a door was last open.
+    fn tag_known(&self) -> bool;
 }
 
 /// Single owner of the link, sensor freshness, nominal demand and motor safety.
@@ -231,37 +258,8 @@ impl Appliance {
         self.storage_fault = true;
     }
 
-    /// A responding reader alone does not establish that a tag is present.
-    pub fn tag_present(&mut self, present: bool) {
-        self.tag_present = present;
-    }
-
     const fn four(&self) -> bool {
         matches!(self.model, Model::Mb5 | Model::Mb5a | Model::Vb4)
-    }
-
-    /// The use on a tag that took the password. True: write [`Self::filter_use`]
-    /// to it.
-    pub fn tag_read(&mut self, uid: [u8; 7], use_s: u32) -> bool {
-        self.tag_present = true;
-        self.filter.read(uid, use_s)
-    }
-
-    /// Whether the tag's pages 4 to 7 still have to be read.
-    #[must_use]
-    pub fn tag_unnamed(&self) -> bool {
-        self.filter.tag().is_some_and(|tag| tag.pages.is_none())
-    }
-
-    /// Pages 4 to 7 of the tag that was read last.
-    pub fn tag_pages(&mut self, pages: [u8; 16]) {
-        self.filter.describe(pages);
-    }
-
-    /// No tag, or none that can be read.
-    pub fn tag_missing(&mut self) {
-        self.tag_present = false;
-        self.filter.lost();
     }
 
     /// The counters of the 4 and 4 Pro as they were stored.
@@ -273,29 +271,6 @@ impl Appliance {
     #[must_use]
     pub fn stats(&self) -> Option<Stats> {
         self.account.stats
-    }
-
-    /// Weighted use of the filter in seconds.
-    #[must_use]
-    pub fn filter_use(&self) -> u32 {
-        self.filter.use_s()
-    }
-
-    /// A scan of a known tag has ended, well or not. The next is due after the
-    /// usual time.
-    pub fn tag_written(&mut self) {
-        self.filter.written();
-    }
-
-    /// The tag has to be read now: a door was closed, or its use is behind.
-    pub fn take_scan(&mut self) -> bool {
-        core::mem::take(&mut self.rescan) || self.filter.write_due()
-    }
-
-    /// Whether a tag was read since a door was last open.
-    #[must_use]
-    pub fn tag_known(&self) -> bool {
-        self.filter.known()
     }
 
     /// An open door or lid switches the unit off, once the link has seen it
@@ -601,5 +576,37 @@ impl Appliance {
             snapshot,
             outputs,
         }
+    }
+}
+
+impl TagUser for Appliance {
+    fn tag_present(&mut self, present: bool) {
+        self.tag_present = present;
+    }
+    fn tag_read(&mut self, uid: [u8; 7], use_s: u32) -> bool {
+        self.tag_present = true;
+        self.filter.read(uid, use_s)
+    }
+    fn tag_unnamed(&self) -> bool {
+        self.filter.tag().is_some_and(|tag| tag.pages.is_none())
+    }
+    fn tag_pages(&mut self, pages: [u8; 16]) {
+        self.filter.describe(pages);
+    }
+    fn tag_missing(&mut self) {
+        self.tag_present = false;
+        self.filter.lost();
+    }
+    fn filter_use(&self) -> u32 {
+        self.filter.use_s()
+    }
+    fn tag_written(&mut self) {
+        self.filter.written();
+    }
+    fn take_scan(&mut self) -> bool {
+        core::mem::take(&mut self.rescan) || self.filter.write_due()
+    }
+    fn tag_known(&self) -> bool {
+        self.filter.known()
     }
 }

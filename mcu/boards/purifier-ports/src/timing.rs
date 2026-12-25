@@ -50,6 +50,8 @@ impl Timing {
     }
 }
 
+/// 3H HSE16 / 8 * 56 / 2.
+pub const MB3: Timing = Timing::new(motor::MB3.timer_hz, 2, 4);
 /// Elite HSI16 / 16 * 144 / 2.
 pub const MEB1: Timing = Timing::new(motor::MEB1.timer_hz, 2, 16);
 /// 4 HSE16 / 2 * 9.
@@ -72,9 +74,10 @@ mod tests {
     use super::*;
     #[test]
     fn nominal_rates() {
-        for clock in [MEB1, MB5, VB4, ZA1] {
+        for clock in [MB3, MEB1, MB5, VB4, ZA1] {
             assert_eq!(clock.timer / (u32::from(clock.tim5_psc()) + 1), 1_000_000);
         }
+        assert_eq!(MB3.apb1 / MB3.spi_div, 7_000_000);
         assert_eq!(MEB1.apb1 / MEB1.spi_div, 2_250_000);
         assert_eq!(MB5.apb1 / MB5.spi_div, 1_125_000);
         assert_eq!(VB4.apb1 / VB4.spi_div, 1_125_000);
@@ -87,7 +90,7 @@ mod tests {
 
     #[test]
     fn the_deadline_is_150_ms() {
-        for board in [MEB1, MB5, VB4, ZA1] {
+        for board in [MB3, MEB1, MB5, VB4, ZA1] {
             let (psc, arr) = board.deadline();
             assert_eq!(
                 (u32::from(psc) + 1) * (u32::from(arr) + 1),

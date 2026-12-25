@@ -88,7 +88,7 @@ impl SensorPower {
         let first = match model {
             Model::Mb5 | Model::Mb5a | Model::Vb4 => 4500,
             Model::Za1 => LAG_MS,
-            Model::Meb1 => 0,
+            Model::Meb1 | Model::Mb3 => 0,
         };
         Self {
             model,
@@ -191,7 +191,7 @@ impl Lifetime {
             hours: match model {
                 Model::Meb1 => 8200,
                 Model::Mb5 | Model::Mb5a | Model::Vb4 => 7000,
-                Model::Za1 => 3500,
+                Model::Za1 | Model::Mb3 => 3500,
             },
             floor: matches!(model, Model::Za1),
         }
@@ -431,6 +431,7 @@ pub(crate) fn lights(model: Model, on: bool, brightness: u8, band: Option<u8>) -
             let keys = if on && level == 2 { 100 } else { 10 };
             [a, b, c, if on { keys } else { 0 }, keys]
         }
+        Model::Mb3 => [0; LAMPS],
         Model::Za1 => {
             let duty = if level == 1 { 15 } else { 30 };
             let mut lamps = [0; LAMPS];

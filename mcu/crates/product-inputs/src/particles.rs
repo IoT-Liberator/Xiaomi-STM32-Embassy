@@ -195,6 +195,7 @@ impl Particles {
                 pm
             }
             (Model::Za1, Kind::H44) => raw.max(1),
+            (Model::Mb3, Kind::H42) => frame.reported_pm25(),
             (Model::Mb5 | Model::Mb5a | Model::Vb4, Kind::H42) => drv_pms::stock_h42(raw),
             (Model::Vb4, Kind::H44) if self.last == Some(Kind::H44) => {
                 // The autodetection frame sets the type only. Dedicated

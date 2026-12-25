@@ -72,6 +72,8 @@ impl Layout {
             Model::Meb1 => 0x161,
             Model::Mb5 | Model::Mb5a | Model::Vb4 => 0xf4,
             Model::Za1 => GAS_OFFSET + 24,
+            // It has a codec of its own, see `eeprom-3h`.
+            Model::Mb3 => 0,
         }
     }
 
@@ -191,6 +193,7 @@ impl Codec for Layout {
                 };
                 (name, address, width, writable)
             }
+            Model::Mb3 => return None,
             Model::Za1 => match slot {
                 0 => ("mode", 0x40, 1, true),
                 3 => ("favorite_index", 0x44, 1, true),

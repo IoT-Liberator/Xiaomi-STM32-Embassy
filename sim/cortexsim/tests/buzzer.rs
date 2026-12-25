@@ -33,10 +33,7 @@ fn silent(s: &mut Sim, ms: u64, step: u64, msg: &str) {
 fn silent_at_startup_and_timer_has_the_expected_frequency() {
     let Some(mut s) = prepare_link() else { return };
     silent(&mut s, 1000, 10, "buzzer: sounded at startup");
-    let (psc, arr) = (s.read32(0x4001_0428), s.read32(0x4001_042C));
-    let hz = 56e6 / ((psc + 1) as f64 * (arr + 1) as f64);
-    assert!((3090.0..=3110.0).contains(&hz), "buzzer: wrong frequency {hz}");
-    // And on the pin: the first chirp's tone.
+    // On the pin: the first chirp's tone.
     s.button(true);
     let mut f = 0.0;
     for _ in 0..100 {

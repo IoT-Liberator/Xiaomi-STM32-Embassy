@@ -78,6 +78,12 @@ impl Light {
             RCC.apb1enr().modify(|w| w.set_tim3en(true));
             set_up!(TIM3, 71, [0, 2]);
         }
+        // PA6, PA7 and PB0 at 9 kHz.
+        #[cfg(feature = "f412")]
+        if super::identify::kind() == super::Kind::Mb3 {
+            RCC.apb1enr().modify(|w| w.set_tim3en(true));
+            set_up!(TIM3, 5, [0, 1, 2]);
+        }
         // PA9, PC7 and PC8 at 100 Hz, the keys on PA15 and PB10 at 200 Hz.
         #[cfg(feature = "f412")]
         if super::identify::kind() == super::Kind::Meb1 {
@@ -106,6 +112,12 @@ impl Light {
         }
         self.shown = lamps;
         let [a, b, c, d, e] = lamps;
+        #[cfg(feature = "f412")]
+        if super::identify::kind() == super::Kind::Mb3 {
+            lamp!(TIM3, 0, a);
+            lamp!(TIM3, 1, b);
+            lamp!(TIM3, 2, c);
+        }
         #[cfg(not(feature = "f412"))]
         if super::identify::kind() == super::Kind::Vb4 {
             lamp!(TIM1, 2, a);

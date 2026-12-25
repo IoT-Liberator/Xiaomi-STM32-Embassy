@@ -15,6 +15,8 @@ pub enum Voice {
     Pro,
     /// Smartmi: one pitch, for keys and the door. What the host changes is silent.
     Smartmi,
+    /// Xiaomi 3H: a short chirp for everything.
+    Three,
 }
 
 /// Why the buzzer sounds.
@@ -45,6 +47,11 @@ impl Tone {
             Voice::Four => self.four(),
             Voice::Pro => self.pro(),
             Voice::Smartmi => self.smartmi(),
+            Voice::Three => match self {
+                // Silent at once when an update begins.
+                Self::Update => &[(0, 1)],
+                _ => &[(3100, 60)],
+            },
         }
     }
 

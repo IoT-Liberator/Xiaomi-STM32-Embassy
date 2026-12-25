@@ -16,6 +16,10 @@ use cortexsim_purifier::elf::{Elf, Segment};
 
 pub struct Sim {
     pub b: Board,
+    /// Starts of the fan from a standstill of its clock, seen every millisecond. A new
+    /// speed stops the clock for a few microseconds, which is none.
+    starts: u64,
+    ran: bool,
     table: Table,
     rtt: Rtt,
 }
@@ -78,8 +82,10 @@ pub fn prepare_with(f: impl FnOnce(&mut Options)) -> Option<Sim> {
     let at = |name: &str| elf.symbols.iter().find(|s| s.2 == name).map(|s| s.0);
     let rtt = Rtt { at: at("_SEGGER_RTT").expect("the image has no log"), read: 0, bytes: vec![] };
     let b = Board::from_image(elf, SLOT + 0x200, o).expect("board");
-    Some(Sim { b, table: Table::from_elf(&symbols).expect("log messages"), rtt })
+    Some(Sim { b, starts: 0, ran: false, table: Table::from_elf(&symbols).expect("log messages"), rtt })
 }
+
+const RECORD: u32 = 0x4000_2870;
 
 /// Where the packed file goes, header first.
 const SLOT: u32 = 0x0800_C000;
@@ -94,6 +100,9 @@ impl Sim {
         while st == Stop::Reached && self.b.mcu.ns() < end {
             st = self.b.run_until_ns((self.b.mcu.ns() + 1_000_000).min(end));
             self.rtt.poll(&self.b.mcu.mem);
+            let runs = self.clock() > 0;
+            self.starts += u64::from(runs && !self.ran);
+            self.ran = runs;
         }
         assert_eq!(st, Stop::Reached, "stopped: {st:?} at {}", self.b.describe(self.b.mcu.cpu.regs.r[15] & !1));
         let e = self.b.mcu.sys.strict.errors.borrow();
@@ -103,7 +112,7 @@ impl Sim {
         self.b.fan.borrow().clock_hz()
     }
     pub fn episodes(&self) -> u64 {
-        self.b.fan.borrow().run_episodes
+        self.starts
     }
     pub fn pulses(&self) -> u64 {
         self.b.fan.borrow().fg_pulses
@@ -143,6 +152,23 @@ impl Sim {
             let sys = &self.b.mcu.sys;
             sys.p.probe_write(sys, addr, 4, v);
         }
+    }
+    /// The record of failed starts, in backup registers 9 and 10.
+    pub fn record(&self) -> u32 {
+        self.read32(RECORD) << 16 | self.read32(RECORD + 4) & 0xFFFF
+    }
+    /// Put another one there, as an earlier start would.
+    pub fn set_record(&mut self, word: u32) {
+        let sys = self.b.mcu.sys.clone();
+        let w = |a: u32, v: u32| sys.p.write(&sys, a, 4, v);
+        // The power interface, and the write protection off.
+        w(0x4002_3840, sys.p.probe_read(&sys, 0x4002_3840, 4) | 1 << 28);
+        w(0x4000_7000, sys.p.probe_read(&sys, 0x4000_7000, 4) | 1 << 8);
+        // No power cycle came before: that would start the record anew.
+        w(0x4002_3874, sys.p.probe_read(&sys, 0x4002_3874, 4) | 1 << 24);
+        w(RECORD, word >> 16);
+        w(RECORD + 4, word & 0xFFFF);
+        assert_eq!(self.record(), word, "the backup registers took no record");
     }
     pub fn write8(&mut self, addr: u32, v: u8) {
         if addr < 0x2000_0000 {
@@ -446,11 +472,8 @@ pub fn is_version(v: &str) -> bool {
         && build.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The first fan start may take up to 3000 ms:
-/// the firmware reads the 8 KiB EEPROM twice before it runs the motor, at
-/// 100 kHz (about 1.9 s), while the boot logo takes about 0.4 s of the same time
-/// (CortexSim's docs/SCENARIO_TIMING.md, safety.rs). Only waits for the first start use
-/// it; a scenario's own limit is kept when it is larger.
+/// The first fan start may take so long: the memory is read twice before the motor runs, and
+/// the first frame of the particle sensor comes after a second.
 pub const FIRST_START_MS: u64 = 3000;
 
 /// Fan clocks of the image, Hz: a quarter of the speed in rpm.

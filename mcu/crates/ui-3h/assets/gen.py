@@ -433,9 +433,44 @@ def packed(a):
     return [int(r[i]) << 4 | int(r[i + 1]) for r in a for i in range(0, len(r), 2)]
 
 
+def zipped(data):
+    """The bytes of `runs` with repeats taken out (LZSS). A byte of flags, low bit first, goes ahead
+    of eight items. 0: a byte. 1: two bytes, big-endian, length less three in the upper six bits and
+    distance less one in the lower ten."""
+    def match(i):
+        best = (0, 0)
+        for j in range(max(0, i - 1024), i):
+            k = 0
+            while k < 66 and i + k < len(data) and data[j + k] == data[i + k]:
+                k += 1
+            best = max(best, (k, j))
+        return best[0], i - best[1]
+
+    items, i = [], 0
+    while i < len(data):
+        n, back = match(i)
+        # A longer one that begins a byte later is worth waiting for.
+        if n >= 3 and match(i + 1)[0] <= n + 1:
+            items.append(((n - 3) << 10 | back - 1).to_bytes(2, "big"))
+            i += n
+        else:
+            items.append(bytes([data[i]]))
+            i += 1
+    out = []
+    for at in range(0, len(items), 8):
+        group = items[at:at + 8]
+        out.append(sum((len(item) == 2) << bit for bit, item in enumerate(group)))
+        out.extend(b"".join(group))
+    return out
+
+
 def pixels(a):
     r, p = runs(a), packed(a)
     kind, data = ("Runs", r) if len(r) < len(p) else ("Packed", p)
+    # Unpacking takes time, so it has to be worth it.
+    z = zipped(r) if len(r) > 100 else r
+    if len(z) + 24 < len(data):
+        kind, data = "Zipped", z
     return len(data), f"Pixels::{kind}(&[{', '.join(f'0x{b:02X}' for b in data)}])"
 
 

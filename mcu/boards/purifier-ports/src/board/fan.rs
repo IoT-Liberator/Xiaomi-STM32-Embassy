@@ -7,8 +7,9 @@ use purifier_profiles::motor::MotorProfile;
 
 /// Timer, channel from zero and profile of the board.
 fn motor() -> (TimGp16, usize, MotorProfile) {
-    use purifier_profiles::motor::{MB5, MEB1, VB4, ZA1};
+    use purifier_profiles::motor::{MB3, MB5, MEB1, VB4, ZA1};
     match super::identify::kind() {
+        super::Kind::Mb3 => (second(), 1, MB3),
         super::Kind::Meb1 => (pac::TIM3, 1, MEB1),
         super::Kind::Mb5 | super::Kind::Mb5a => (second(), 1, MB5),
         super::Kind::Vb4 => (pac::TIM4, 2, VB4),
@@ -16,8 +17,8 @@ fn motor() -> (TimGp16, usize, MotorProfile) {
     }
 }
 
-/// TIM2 counts to 32 bits on the STM32. Its registers have the same places, and no
-/// speed needs more than 16 bits.
+/// TIM2 counts to 32 bits on the STM32, and the 3H uses them. Its registers have the same
+/// places.
 fn second() -> TimGp16 {
     // SAFETY: the registers of a general-purpose timer.
     unsafe { TimGp16::from_ptr(pac::TIM2.as_ptr()) }
@@ -42,6 +43,16 @@ pub(super) type Motor = FanDrive<Fan, RpmTimer>;
 
 pub(super) fn new(pwm: Pwm) -> Motor {
     let (timer, channel, motor) = motor();
+    #[cfg(feature = "f412")]
+    if super::identify::kind() == super::Kind::Mb3 {
+        use pac::timer::vals::{Sms, Ts};
+        // It counts only while the deadline does: with that one over, the fan stops
+        // without any instruction. Behind ITR3 is TIM4.
+        timer.smcr().write(|w| {
+            w.set_ts(Ts::ITR3);
+            w.set_sms(Sms::GATED_MODE);
+        });
+    }
     timer
         .ccer()
         .modify(|w| w.set_ccp(channel, motor.active_low));
@@ -62,11 +73,11 @@ impl FanHw for Fan {
 
     fn clock_start(&mut self, d: Divider) {
         let Self { timer, channel, .. } = *self;
-        // Every selected codec is 16-bit. Write while the channel and
-        // counter are disabled, then latch the complete pair together.
+        // Whole words: a period of the 3H does not fit 16 bits. Write while the channel
+        // and counter are disabled, then latch the complete pair together.
         timer.psc().write_value(d.psc);
-        timer.arr().write(|w| w.set_arr(d.arr as u16));
-        timer.ccr(channel).write(|w| w.set_ccr(d.ccr as u16));
+        timer.arr().write(|w| w.0 = d.arr);
+        timer.ccr(channel).write(|w| w.0 = d.ccr);
         timer.egr().write(|w| w.set_ug(true));
         timer.ccer().modify(|w| w.set_cce(channel, true));
         timer.cr1().modify(|w| w.set_cen(true));

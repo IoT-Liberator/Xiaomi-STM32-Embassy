@@ -171,6 +171,7 @@ extern "C" fn prepare() {
     if flags.porrstf() {
         // A power cycle starts anew, also if something kept the registers alive.
         word = 0;
+        keep(LATCH, 0);
     }
     RCC.csr().modify(|w| w.set_rmvf(true));
     if decode(word).is_none() {
@@ -226,9 +227,13 @@ fn settle(found: Found) {
 #[cfg(feature = "f412")]
 fn reset_peripherals() {
     use embassy_stm32::pac::rcc::regs;
-    /// GPIOA to GPIOH.
-    const PORTS: u32 = 0xFF;
-    RCC.ahb1rstr().write_value(regs::Ahb1rstr(!PORTS));
+    // GPIOA to GPIOH. On the 3H nothing outside depends on them.
+    let ports = if identify::kind() == Kind::Mb3 {
+        0
+    } else {
+        0xFF
+    };
+    RCC.ahb1rstr().write_value(regs::Ahb1rstr(!ports));
     RCC.apb1rstr().write_value(regs::Apb1rstr(u32::MAX));
     RCC.apb2rstr().write_value(regs::Apb2rstr(u32::MAX));
     RCC.ahb1rstr().write_value(regs::Ahb1rstr(0));
@@ -437,6 +442,23 @@ pub(super) fn halt() -> ! {
         feed_watchdog();
         cortex_m::asm::delay(10_000);
     }
+}
+
+/// Register 15: the motor of the 3H is latched, which only its panel clears. A power cycle
+/// does as well.
+const LATCH: usize = 14;
+
+/// Keep the motor's latch over a restart, or let it go.
+pub fn note_latch(latched: bool) {
+    if was_latched() != latched {
+        keep(LATCH, u16::from(latched) * 0x4E07);
+    }
+}
+
+/// Whether the motor was latched before this start.
+#[must_use]
+pub fn was_latched() -> bool {
+    kept(LATCH) == 0x4E07
 }
 
 /// The application runs. What stops it from here on is counted apart.

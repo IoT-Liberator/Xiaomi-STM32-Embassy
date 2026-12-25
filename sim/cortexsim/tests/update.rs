@@ -93,7 +93,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     }
     assert_eq!(before, read_slot_samples(&s), "update: flash outside the flag sector changed");
     s.reset_should_have_been_requested("update: no system reset after update_fw");
-    assert_eq!(s.read32(0x2003_FFF0), 0xB07A_00FF, "update: attempts not cleared after a verified flag");
+    assert_eq!(s.record(), 0xB07A_00FF, "update: attempts not cleared after a verified flag");
 }
 
 #[test]

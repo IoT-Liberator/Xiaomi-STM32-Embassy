@@ -57,6 +57,8 @@ pub struct Ports {
     storage: Bus,
     /// Apart from the storage bus on Elite and Smartmi.
     climate: Option<Bus>,
+    /// Only the 3H has one for its touch key alone.
+    touch: Option<Bus>,
     fan: fan::Motor,
     deadline: purifier_core::deadline::Deadline<deadline::DeadlineTimer>,
     /// Sensor supply, motor output and, on the 4 Pro, the buzzer's.
@@ -84,6 +86,14 @@ impl Ports {
     /// Climate sensor bus, shared with storage on 4 and 4 Pro.
     pub fn climate(&mut self) -> &mut Bus {
         self.climate.as_mut().unwrap_or(&mut self.storage)
+    }
+
+    /// Bus of the touch controller of Elite and 3H.
+    pub fn touch(&mut self) -> &mut Bus {
+        if self.touch.is_some() {
+            return self.touch.as_mut().unwrap();
+        }
+        self.climate()
     }
 
     /// OLED reset is active low.
@@ -265,7 +275,7 @@ pub fn unique_id() -> [u8; 12] {
 pub fn program(target: slot_image::product::Target) -> (u32, u32) {
     // This loader checks a header of its own, and `91:4` names that one.
     #[cfg(feature = "f412")]
-    if kind() == Kind::Mb5a {
+    if kind() != Kind::Meb1 {
         return loader::running_slot();
     }
     unsafe extern "C" {

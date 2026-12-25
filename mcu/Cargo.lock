@@ -112,12 +112,18 @@ dependencies = [
 name = "app-purifier"
 version = "0.9.4"
 dependencies = [
+ "board-3h",
  "cortex-m",
  "cortex-m-rt",
+ "defmt 1.2.0",
  "defmt-rtt",
+ "display-core",
  "drv-clrc663",
  "drv-ee24",
  "drv-pms",
+ "drv-sht3x",
+ "drv-ssd1327",
+ "eeprom-3h",
  "embassy-executor",
  "embassy-time",
  "embedded-hal-async",
@@ -131,6 +137,7 @@ dependencies = [
  "purifier-runtime",
  "purifier-sensors",
  "slot-image",
+ "ui-3h",
 ]
 
 [[package]]

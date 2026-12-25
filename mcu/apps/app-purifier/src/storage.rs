@@ -1,7 +1,7 @@
 //! Settings, and the use of the filter on its tag.
 //! One bus owner serializes all transactions, including climate on 4/4 Pro.
 use crate::model;
-use app_purifier::{Appliance, Stats};
+use app_purifier::{Appliance, Stats, TagUser};
 use drv_clrc663::{Clrc663, ntag, reg, select, xiaomi};
 use drv_ee24::{CHUNK, Ee24, PAGE};
 use embassy_time::{Delay, Duration, Instant, with_timeout};
@@ -75,12 +75,7 @@ impl Storage {
             stats: None,
             pending: None,
             gas: None,
-            reader: Probe {
-                phase: Phase::Reset,
-                due: 0,
-                tries: 0,
-                restarted: false,
-            },
+            reader: Probe::new(),
         }
     }
 
@@ -273,13 +268,7 @@ impl Storage {
     /// with the motor. Never combine a timed RF exchange and a write cycle.
     pub(super) async fn tick(&mut self, ports: &mut Ports, app: &mut Appliance, now_ms: u64) {
         self.observe(app);
-        if self.reader.phase == Phase::Start && app.take_scan() {
-            self.reader.tries = 0;
-            self.reader.due = now_ms;
-        }
-        if now_ms >= self.reader.due {
-            self.reader.step(ports, app).await;
-        } else {
+        if !self.reader.pass(ports, app, now_ms).await {
             self.save(ports, now_ms).await;
         }
     }
@@ -294,7 +283,7 @@ fn stats_slots() -> [Option<usize>; 3] {
     match model() {
         Model::Mb5 | Model::Mb5a | Model::Vb4 => [Some(28), Some(29), Some(30)],
         Model::Za1 => [Some(6), Some(7), Some(8)],
-        Model::Meb1 => [None; 3],
+        Model::Meb1 | Model::Mb3 => [None; 3],
     }
 }
 /// Slot with the seconds switched on.
@@ -325,7 +314,8 @@ enum Phase {
     Pages,
     Write(u32),
 }
-struct Probe {
+/// The reader of the filter's tag, one exchange per pass.
+pub(super) struct Probe {
     phase: Phase,
     due: u64,
     tries: u8,
@@ -338,10 +328,37 @@ struct Probe {
 const EXCHANGE: Duration = Duration::from_millis(45);
 
 impl Probe {
+    pub(super) const fn new() -> Self {
+        Self {
+            phase: Phase::Reset,
+            due: 0,
+            tries: 0,
+            restarted: false,
+        }
+    }
+
+    /// One step when it is due. False: the bus is free for something else.
+    pub(super) async fn pass(
+        &mut self,
+        ports: &mut Ports,
+        app: &mut impl TagUser,
+        now_ms: u64,
+    ) -> bool {
+        if self.phase == Phase::Start && app.take_scan() {
+            self.tries = 0;
+            self.due = now_ms;
+        }
+        let due = now_ms >= self.due;
+        if due {
+            self.step(ports, app).await;
+        }
+        due
+    }
+
     /// The reader does not answer. It is reset once, which ends
     /// a hang. With that in vain a known tag waits for the next write or an
     /// opened door; otherwise the search goes on.
-    fn failed(&mut self, app: &mut Appliance) {
+    fn failed(&mut self, app: &mut impl TagUser) {
         if !core::mem::replace(&mut self.restarted, true) {
             self.schedule(Phase::Reset, 0);
         } else if app.tag_known() {
@@ -360,7 +377,7 @@ impl Probe {
 
     /// The scan is over. A known tag is read again when a door closed or when
     /// its use is to be written; a missing one is looked for again.
-    async fn finish(&mut self, ports: &mut Ports, app: &mut Appliance, found: bool) {
+    async fn finish(&mut self, ports: &mut Ports, app: &mut impl TagUser, found: bool) {
         let _ = Clrc663::new(Delay).field(ports.storage(), false).await;
         if found || app.tag_known() {
             // Also after a scan that failed: with no door opened the filter is
@@ -376,7 +393,7 @@ impl Probe {
     }
 
     /// Nothing to do until a door closes or the next write is due.
-    fn rest(&mut self, app: &mut Appliance) {
+    fn rest(&mut self, app: &mut impl TagUser) {
         app.tag_written();
         self.tries = 0;
         self.restarted = false;
@@ -384,7 +401,7 @@ impl Probe {
         self.due = u64::MAX;
     }
 
-    async fn step(&mut self, ports: &mut Ports, app: &mut Appliance) {
+    async fn step(&mut self, ports: &mut Ports, app: &mut impl TagUser) {
         let mut chip = Clrc663::new(Delay);
         match self.phase {
             Phase::Reset => {

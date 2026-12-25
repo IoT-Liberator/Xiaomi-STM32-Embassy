@@ -62,7 +62,7 @@ impl Slots {
             },
             // Smartmi 0x60 is a one-shot handoff with 0x47. Leave both
             // untouched when changing ordinary child-lock state.
-            Model::Za1 => Self {
+            Model::Mb3 | Model::Za1 => Self {
                 product: &wire::ZA1,
                 power: 0x3f,
                 mode: 0,
@@ -155,6 +155,7 @@ impl Stored {
             }
             Model::Mb5 | Model::Mb5a | Model::Vb4 => out.ionizer = flag(35, out.ionizer),
             Model::Za1 => out.gestures = flag(GESTURE_ENABLE, out.gestures),
+            Model::Mb3 => {}
         }
         speeds.accepts(*settings).then_some(out)
     }
@@ -235,6 +236,7 @@ impl Stored {
                     set(35, u32::from(self.ionizer));
                 }
             }
+            Model::Mb3 => {}
             Model::Za1 => {
                 if self.gestures != before.gestures {
                     set(GESTURE_ENABLE, u32::from(self.gestures));

@@ -11,7 +11,7 @@ pub mod timing;
 #[cfg(feature = "hal")]
 mod board;
 #[cfg(feature = "f412")]
-pub use board::receive;
+pub use board::{loader::signed_version, receive};
 #[cfg(feature = "hal")]
 pub use board::start;
 #[cfg(feature = "hal")]

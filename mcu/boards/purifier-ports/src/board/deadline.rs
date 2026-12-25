@@ -53,6 +53,11 @@ pub(super) fn new(tim: Free) -> Deadline<DeadlineTimer> {
         w.set_opm(true);
         w.set_urs(pac::timer::vals::Urs::COUNTER_ONLY);
     });
+    // Seen from outside as long as it counts, see `fan`.
+    #[cfg(feature = "f412")]
+    timer()
+        .cr2()
+        .write(|w| w.set_mms(pac::timer::vals::Mms::ENABLE));
     let (psc, arr) = clocks().deadline();
     timer().psc().write_value(psc);
     timer().arr().write(|w| w.set_arr(arr));
