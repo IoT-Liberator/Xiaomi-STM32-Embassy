@@ -1,11 +1,11 @@
 [package]
-name = "ui-3h"
+name = "gestures-3h"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Key gestures of the 3H, together with the shared UI"
+description = "Key gestures of the 3H"
 
 [dependencies]
 purifier-ui.workspace = true

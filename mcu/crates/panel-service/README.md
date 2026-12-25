@@ -31,7 +31,7 @@ the changed rows otherwise.
 [app-3h](../../apps/app-3h/src/oled.rs) supplies the [SSD1327](../drivers/ssd1327/)
 driver and `Ui::new()`, the 3H profile. Pass normalized samples to
 [KeyInput](src/input.rs) and dispatch its timestamped edges to the
-[3H gesture engine](../ui-3h/src/input.rs). The application logs the
+[3H gesture engine](../gestures-3h/src/lib.rs). The application logs the
 separate press result. The control task applies each resulting effect.
 
 [Mailbox](src/mailbox.rs) coalesces status, pairing, identify, local input
@@ -74,5 +74,5 @@ pairing and error recovery. Electrical timing and optical appearance require
 hardware measurements.
 
 ```sh
-cargo test -p display-core -p drv-ssd1327 -p drv-ssd1320 -p pairing-qr -p purifier-ui -p panel-service -p ui-3h -p link-service
+cargo test -p display-core -p drv-ssd1327 -p drv-ssd1320 -p pairing-qr -p purifier-ui -p panel-service -p gestures-3h -p link-service
 ```

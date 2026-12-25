@@ -8,15 +8,15 @@
 
 use drv_ssd1327::{Brightness, Framebuffer};
 use proptest::prelude::*;
-use ui_3h::assets as a;
-use ui_3h::fmt::{Buf, mm_ss};
-use ui_3h::qr::Qr;
-use ui_3h::ring::{Ring, STEPS, steps_for};
-use ui_3h::screens::{BarKind, BrightnessView, Functions, ModeView, NetIcon};
-use ui_3h::ui::{
+use purifier_ui::assets as a;
+use purifier_ui::fmt::{Buf, mm_ss};
+use purifier_ui::qr::Qr;
+use purifier_ui::ring::{Ring, STEPS, steps_for};
+use purifier_ui::screens::{BarKind, BrightnessView, Functions, ModeView, NetIcon};
+use purifier_ui::ui::{
     BOOT_MS, IDENTIFY_BLINK_MS, IDENTIFY_MAX_S, IDLE_DIM_MS, QR_MAX_S, SHIFT_MS, WAKE_MS, net_icon,
 };
-use ui_3h::{HoldAction, NetUi, Note, Overlay, Profile, QrRefused, Status, Ui, art};
+use purifier_ui::{HoldAction, NetUi, Note, Overlay, Profile, QrRefused, Status, Ui, art};
 
 const PAYLOAD: &str = "MT:Y.K9042C00KA0648G00";
 const MANUAL: &str = "34970112332";
@@ -27,7 +27,7 @@ fn st() -> Status {
         mode: ModeView::Auto,
         pm25: Some(12),
         temp: Some(22),
-        temp_unit: ui_3h::screens::TempUnit::Celsius,
+        temp_unit: purifier_ui::screens::TempUnit::Celsius,
         rh: Some(45),
         net: NetUi::Online,
         child_lock: false,
@@ -641,7 +641,7 @@ proptest! {
 
 #[test]
 fn temperature_follows_the_unit() {
-    use ui_3h::screens::TempUnit;
+    use purifier_ui::screens::TempUnit;
     for (tenths, c, f) in [
         (220, 22, 72),
         (215, 22, 71),

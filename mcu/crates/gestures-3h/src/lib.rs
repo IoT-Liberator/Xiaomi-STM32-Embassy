@@ -11,10 +11,18 @@
 //! [`Panel`] keeps the gesture state. The firmware feeds it debounced key edges and a tick (at
 //! least every 100 ms while [`Panel::busy`]); it draws its feedback into [`Ui`] and returns
 //! [`Effect`]s for the control task to apply. Pure logic over a millisecond clock.
+#![no_std]
+#![forbid(unsafe_code)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
-use crate::ring::steps_for;
-use crate::screens::BrightnessView;
-use crate::ui::{ConfirmAction, HoldAction, Note, Overlay, Status, Ui};
+use purifier_ui::ring::{STEPS, steps_for};
+use purifier_ui::screens::BrightnessView;
+use purifier_ui::{ConfirmAction, HoldAction, Note, Overlay, Status, Ui};
 
 /// A release before this is a short press; the ring appears from here.
 pub const SHORT_MS: u64 = 1_000;
@@ -544,7 +552,7 @@ impl Panel {
             let o = Overlay::Hold {
                 action: HoldAction::MatterCode,
                 // Armed: full ring until the release, or until the cancel at 10 s.
-                steps: crate::ring::STEPS,
+                steps: STEPS,
                 countdown: None,
             };
             self.show(ui, o, now);

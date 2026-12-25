@@ -27,5 +27,5 @@ cargo tree --locked -p app-purifier --target thumbv7em-none-eabihf --features za
 ```
 
 The [stand-ins](../sim/standin/README.md) form a separate Rust workspace.
-The [gallery example](../mcu/crates/ui-3h/examples/gallery.rs) uses
+The [gallery example](../mcu/crates/ui/examples/gallery.rs) uses
 ImageMagick 7 to encode its frames. Neither is required for application builds.

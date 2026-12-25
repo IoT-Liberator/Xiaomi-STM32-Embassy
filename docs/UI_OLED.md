@@ -67,7 +67,7 @@ filter follows it: a power-on at the unit shows the remaining life for 3 s when
 it is known. A power-on over the network does not.
 
 Mode and brightness feedback last 2 s. See the [animated hold examples](UI_GALLERY.md#animated-gestures).
-The [3H gesture engine](../mcu/crates/ui-3h/src/input.rs)
+The [3H gesture engine](../mcu/crates/gestures-3h/src/lib.rs)
 updates hold rings with elapsed time. The two-key factory reset countdown
 runs from the 5 s commissioning threshold to the 15 s reset threshold.
 Filter reset and fan restart each wait 5 s for a confirming touch, with the
@@ -154,22 +154,22 @@ Only 3H implements the [bootloader handover](UPDATE_ENTRY.md).
 
 ## Drawing and tests
 
-The [asset generator](../mcu/crates/ui-3h/assets/gen.py) writes the committed
+The [asset generator](../mcu/crates/ui/assets/gen.py) writes the committed
 [glyphs and icons](../mcu/crates/ui/src/assets.rs) and the
 [pictures of each model](../mcu/crates/ui/src/art.rs). The firmware build does
 not run it. It needs Python with freetype-py, Pillow and NumPy, and a folder with
 the Inter font files.
 
 ```sh
-python3 mcu/crates/ui-3h/assets/gen.py FONT_FOLDER
+python3 mcu/crates/ui/assets/gen.py FONT_FOLDER
 ```
 
-- **Glyphs** come from Inter ([font license](../mcu/crates/ui-3h/assets/LICENSE-OFL-copyright.txt))
+- **Glyphs** come from Inter ([font license](../mcu/crates/ui/assets/LICENSE-OFL-copyright.txt))
   with FreeType light hinting, at whole-pixel positions. A, ~ and the heart of the
   mode symbols are glyphs too.
 - **Icons and pictures** are drawings of this project. The
-  [purifiers](../mcu/crates/ui-3h/assets/devices.py) are projected solids and the
-  [filter](../mcu/crates/ui-3h/assets/filter.py) is ray-marched. The Matter mark
+  [purifiers](../mcu/crates/ui/assets/devices.py) are projected solids and the
+  [filter](../mcu/crates/ui/assets/filter.py) is ray-marched. The Matter mark
   and the boot logo are images beside the generator.
 - **Edges** repeat exactly. The sides of the warning triangle rise 2 px for each
   pixel across, and the bar through everything that is off or reset lies at 45°
@@ -185,9 +185,9 @@ panel unchanged, as in the original firmware.
 at 3 px per module, then version 2-M at 2 px, with at least 12 px of white
 around it. Oversized payloads are refused.
 
-The [pixel comparisons](../mcu/crates/ui-3h/tests/golden.rs) check the
+The [pixel comparisons](../mcu/crates/ui/tests/golden.rs) check the
 [reference frames](../sim/golden/ui/) of all five models.
-`UI_GOLDEN_UPDATE=1 cargo test -p ui-3h --test golden` rewrites them.
+`UI_GOLDEN_UPDATE=1 cargo test -p purifier-ui --test golden` rewrites them.
 [Profile tests](../mcu/crates/ui/tests/profile.rs) cover the mode list and the
 pictures. In simulation the [3H](../sim/cortexsim/tests/display.rs) and
 [the other four](../sim/cortexsim/tests/products.rs) are compared with the same

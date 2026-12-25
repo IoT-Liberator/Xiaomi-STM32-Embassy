@@ -1,7 +1,7 @@
 //! Every screen against its golden PNG in `sim/golden/ui/`, pixel for pixel. The same
 //! files are the reference for the firmware frames captured in the simulation (sim/cortexsim/tests/display.rs).
 //!
-//! `UI_GOLDEN_UPDATE=1 cargo test -p ui-3h --test golden` rewrites the goldens; review the
+//! `UI_GOLDEN_UPDATE=1 cargo test -p purifier-ui --test golden` rewrites the goldens; review the
 //! images before committing them.
 #![allow(
     clippy::unwrap_used,
@@ -15,9 +15,11 @@ mod png;
 use std::path::PathBuf;
 
 use drv_ssd1327::{Brightness, Framebuffer, HEIGHT, WIDTH};
-use ui_3h::ring::STEPS;
-use ui_3h::screens::{BarKind, BrightnessView, Functions, ModeView, TempUnit};
-use ui_3h::{ConfirmAction, Function, HoldAction, NetUi, Note, Overlay, Profile, Status, Ui, art};
+use purifier_ui::ring::STEPS;
+use purifier_ui::screens::{BarKind, BrightnessView, Functions, ModeView, TempUnit};
+use purifier_ui::{
+    ConfirmAction, Function, HoldAction, NetUi, Note, Overlay, Profile, Status, Ui, art,
+};
 
 /// Time of every scene: before the first burn-in shift, panel awake.
 const T0: u64 = 20_000;

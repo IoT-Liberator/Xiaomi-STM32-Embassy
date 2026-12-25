@@ -18,7 +18,8 @@ embedded-hal-async.workspace = true
 embedded-hal = "=1.0.0"
 link-service.workspace = true
 purifier-runtime.workspace = true
-ui-3h.workspace = true
+purifier-ui.workspace = true
+gestures-3h.workspace = true
 panel-service = { workspace = true, features = ["embassy"] }
 embedded-io-async = "=0.7.0"
 embassy-futures.workspace = true

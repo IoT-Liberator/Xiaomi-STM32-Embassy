@@ -7,7 +7,7 @@ Fails: buzzer_setting_suppresses_chirps_but_not_presses: buzzer: chirp despite d
 @@ -335,7 +335,7 @@
  ) {
      use purifier_core::{Request, panel};
-     use ui_3h::input::Effect;
+     use gestures_3h::Effect;
 -    let chirp = ctl.settings().buzzer;
 +    let chirp = true;
      match effect {

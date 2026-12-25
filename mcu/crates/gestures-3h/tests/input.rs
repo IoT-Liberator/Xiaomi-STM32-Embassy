@@ -6,9 +6,9 @@
     missing_docs
 )]
 
-use ui_3h::input::{Effect, Key, Panel};
-use ui_3h::screens::{BrightnessView, Functions, ModeView};
-use ui_3h::{ConfirmAction, HoldAction, NetUi, Note, Overlay, Status, Ui};
+use gestures_3h::{Effect, Key, Panel};
+use purifier_ui::screens::{BrightnessView, Functions, ModeView};
+use purifier_ui::{ConfirmAction, HoldAction, NetUi, Note, Overlay, Status, Ui};
 
 /// Start of every scene: after the boot logo, panel awake.
 const T0: u64 = 20_000;
@@ -19,7 +19,7 @@ fn st() -> Status {
         mode: ModeView::Auto,
         pm25: Some(12),
         temp: Some(22),
-        temp_unit: ui_3h::screens::TempUnit::Celsius,
+        temp_unit: purifier_ui::screens::TempUnit::Celsius,
         rh: Some(45),
         net: NetUi::Online,
         child_lock: false,
@@ -315,7 +315,7 @@ fn row9_door_open_back_five_seconds_then_a_tap_resets_the_filter() {
         r.overlay(),
         Some(Overlay::Confirm {
             action: ConfirmAction::ResetFilter,
-            steps: ui_3h::ring::STEPS
+            steps: purifier_ui::ring::STEPS
         })
     );
     assert!(r.actions().is_empty());
@@ -477,10 +477,10 @@ fn touch_power_cutoff_is_three_seconds_on_release() {
 fn next_mode_preview_uses_the_renderers_profile() {
     let mut rig = Rig::new(st());
     rig.st.mode = ModeView::Sleep;
-    rig.ui = Ui::with_profile(ui_3h::Profile::new(
+    rig.ui = Ui::with_profile(purifier_ui::Profile::new(
         false,
-        ui_3h::screens::BarKind::Tvoc,
-        &ui_3h::art::SMARTMI,
+        purifier_ui::screens::BarKind::Tvoc,
+        &purifier_ui::art::SMARTMI,
     ));
     rig.ui.input(T0);
     rig.hold(Key::Touch, 100);
@@ -493,7 +493,7 @@ fn missing_transport_does_not_block_keys_or_duplicate_actions() {
     use drv_ssd1327::{Interface, Ssd1327};
     use embassy_futures::block_on;
     use panel_service::Screen;
-    use ui_3h::Edge;
+    use purifier_ui::Edge;
 
     struct Absent(usize);
     impl Interface for Absent {

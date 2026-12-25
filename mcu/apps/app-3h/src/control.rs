@@ -153,7 +153,7 @@ async fn run(mut uart: impl Read + Write) {
             }
             // No controller slot left, or another window or reset pending (MIIO_EXTENSIONS.md §6).
             Some(link_service::Commission::Refused) => {
-                crate::oled::note(ui_3h::Note::NoControllerSlot);
+                crate::oled::note(purifier_ui::Note::NoControllerSlot);
             }
             Some(link_service::Commission::Unanswered) => {
                 defmt::warn!("panel: commissioning request not answered");
@@ -249,7 +249,7 @@ async fn run(mut uart: impl Read + Write) {
         if settings.power && !was_powered {
             // Stock shows the filter life when the purifier is switched on.
             if let Some(life) = snap.filter {
-                crate::oled::note(ui_3h::Note::FilterLife(life.life_pct));
+                crate::oled::note(purifier_ui::Note::FilterLife(life.life_pct));
             }
         }
         was_powered = settings.power;
@@ -263,9 +263,9 @@ async fn run(mut uart: impl Read + Write) {
         }
         // MIIO 15:12, kept in the EEPROM: 1 shows Fahrenheit.
         let temp_unit = if link.stock().is_some_and(|s| s.temp_unit == 1) {
-            ui_3h::screens::TempUnit::Fahrenheit
+            purifier_ui::screens::TempUnit::Fahrenheit
         } else {
-            ui_3h::screens::TempUnit::Celsius
+            purifier_ui::screens::TempUnit::Celsius
         };
         let mut shown = ui_status(
             settings,
@@ -323,15 +323,15 @@ fn apply_requests(
     }
 }
 
-/// Apply one panel gesture (`ui_3h::input`). The settings a factory reset restores and a filter
+/// Apply one panel gesture (`gestures_3h`). The settings a factory reset restores and a filter
 /// reset reach the EEPROM through `nv.rs` like any other change.
 fn apply_panel(
-    effect: ui_3h::input::Effect,
+    effect: gestures_3h::Effect,
     ctl: &mut purifier_core::Controller,
     link: &mut link_service::Front,
 ) {
+    use gestures_3h::Effect;
     use purifier_core::{Request, panel};
-    use ui_3h::input::Effect;
     let chirp = ctl.settings().buzzer;
     match effect {
         Effect::Chirp | Effect::Beep => {
@@ -396,13 +396,13 @@ fn apply_panel(
 fn ui_status(
     settings: purifier_core::Settings,
     snap: &link_service::Snapshot,
-    net: ui_3h::NetUi,
+    net: purifier_ui::NetUi,
     updating: bool,
     update_shown: Option<u8>,
     extended: bool,
-    temp_unit: ui_3h::screens::TempUnit,
-) -> ui_3h::Status {
-    use ui_3h::screens::{BrightnessView, ModeView};
+    temp_unit: purifier_ui::screens::TempUnit,
+) -> purifier_ui::Status {
+    use purifier_ui::screens::{BrightnessView, ModeView};
     let mode = match settings.mode {
         purifier_core::Mode::Auto => ModeView::Auto,
         purifier_core::Mode::Sleep => ModeView::Sleep,
@@ -414,7 +414,7 @@ fn ui_status(
         1 => BrightnessView::Dim,
         _ => BrightnessView::Bright,
     };
-    ui_3h::Status {
+    purifier_ui::Status {
         powered: settings.power,
         mode,
         pm25: snap.pm25,
@@ -430,14 +430,14 @@ fn ui_status(
         child_lock: settings.child_lock,
         door_open: snap.door_open,
         cover_open: false,
-        functions: ui_3h::screens::Functions::default(),
+        functions: purifier_ui::screens::Functions::default(),
         second: None,
         // The stock firmware numbers the stopped-fan fault 1.
         fault: snap.latched.then_some(1),
         // The MCU's own update has no percentage; the ESP32's shows the highest reached.
         update: if updating {
             Some(None)
-        } else if net == ui_3h::NetUi::Updating {
+        } else if net == purifier_ui::NetUi::Updating {
             Some(update_shown)
         } else {
             None
@@ -449,8 +449,8 @@ fn ui_status(
     }
 }
 
-fn network_icon(state: Option<link_service::NetState>) -> ui_3h::NetUi {
-    use ui_3h::NetUi;
+fn network_icon(state: Option<link_service::NetState>) -> purifier_ui::NetUi {
+    use purifier_ui::NetUi;
     match state {
         None => NetUi::Unknown,
         Some(link_service::NetState::Unprov) => NetUi::Unprovisioned,

@@ -1,5 +1,5 @@
-//! OLED panel task: draws the UI of `ui-3h` from the state the control task publishes, and runs
-//! the front-panel gestures (`ui_3h::input`) on the key edges of the button and touch tasks.
+//! OLED panel task: draws the UI of `purifier-ui` from the state the control task publishes, and runs
+//! the front-panel gestures (`gestures_3h`) on the key edges of the button and touch tasks.
 //! Gestures work without a display; their effects go to the control task.
 //!
 //! Every [`TICK_MS`], or sooner when something is published, the task renders the top layer
@@ -13,10 +13,10 @@ use embassy_futures::select::{Either3, select3};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_time::{Duration, Instant, Timer};
+use gestures_3h::{Effect, Key, Panel};
 use link_service::QrRequest;
 use panel_service::{Mailbox, Screen};
-use ui_3h::input::{Effect, Key, Panel};
-use ui_3h::{Edge, Note, Status, Ui};
+use purifier_ui::{Edge, Note, Status, Ui};
 
 /// Pause before a new set-up after a transfer error, in milliseconds.
 const RETRY_MS: u64 = 1_000;

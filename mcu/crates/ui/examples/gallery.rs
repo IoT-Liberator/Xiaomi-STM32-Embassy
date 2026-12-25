@@ -1,17 +1,17 @@
 //! Render the animations of the documentation with the 3H input state machine and panel.
-//! From mcu/, run `cargo run -p ui-3h --example gallery -- ../docs/images/3h`.
+//! From mcu/, run `cargo run -p purifier-ui --example gallery -- ../docs/images/3h`.
 //! ImageMagick 7 encodes the grayscale frame stream. No device I/O is involved.
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use drv_ssd1327::{Framebuffer, HEIGHT, WIDTH};
-use ui_3h::{
+use gestures_3h::{
+    CODE_MS, COMBO_FACTORY_MS, COMBO_PAIR_MS, FILTER_MS, Key, POWER_MS, Panel, RESTART_MS,
+    SHORT_MS, SOUND_MS,
+};
+use purifier_ui::{
     NetUi, Status, Ui,
-    input::{
-        CODE_MS, COMBO_FACTORY_MS, COMBO_PAIR_MS, FILTER_MS, Key, POWER_MS, Panel, RESTART_MS,
-        SHORT_MS, SOUND_MS,
-    },
     screens::{BrightnessView, Functions, ModeView, TempUnit},
     ui::BOOT_MS,
 };

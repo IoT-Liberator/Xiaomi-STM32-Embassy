@@ -11,5 +11,11 @@ description = "Shared purifier screens and semantic panel effects"
 display-core.workspace = true
 pairing-qr.workspace = true
 
+[dev-dependencies]
+drv-ssd1327.workspace = true
+# For the gallery example, which replays the 3H's keys.
+gestures-3h.workspace = true
+proptest.workspace = true
+
 [lints]
 workspace = true

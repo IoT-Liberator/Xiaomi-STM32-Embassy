@@ -6,7 +6,7 @@
 //! - [`screens`]: every screen, drawn whole.
 //! - [`ui`]: the layer stack, panel brightness, wake, dimming and burn-in shift.
 //!
-//! Fonts (Inter, SIL OFL 1.1), icons and pictures are prerendered by `../ui-3h/assets/gen.py` into
+//! Fonts (Inter, SIL OFL 1.1), icons and pictures are prerendered by `assets/gen.py` into
 //! [`assets`] and [`art`]; only rings are antialiased at run time.
 #![no_std]
 #![forbid(unsafe_code)]
