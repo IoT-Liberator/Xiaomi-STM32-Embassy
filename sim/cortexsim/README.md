@@ -26,8 +26,9 @@ the simulator does not model.
 
 Only the scenarios of the board are started, and the run fails if not every one of
 them ran. [`sim.rs`](../../mcu/xtask/src/sim.rs) has the test files of each board. A
-scenario with a board in its name, such as `mb5::…` or `mb5_…`, is for that board. A new
-test file goes into that list.
+scenario in a module with the name of a board, such as `mb5::…`, is for that board. A new
+test file goes into that list. The boards themselves, and what can be done to them, are in
+[`tests/harness/`](tests/harness/mod.rs).
 
 Unusual states are made from outside: a silent sensor, a noisy EEPROM, a panic, a
 hang, a lost interrupt. The firmware has no code for the tests.
@@ -37,7 +38,7 @@ The simulator's revision is fixed in [`Cargo.toml`](Cargo.toml) and
 
 ## All models
 
-[`tests/functions.rs`](tests/functions.rs) reads the [table of functions](../../docs/FUNCTIONS.md)
+[`tests/functions/`](tests/functions/main.rs) reads the [table of functions](../../docs/FUNCTIONS.md)
 and tries every row. What the table promises must work, and what it leaves out
 must be missing for the reason given there. A new function goes into the table
 and into this test.
@@ -45,8 +46,11 @@ and into this test.
 [`tests/restart.rs`](tests/restart.rs) ends a run by a fault, a panic, a hang and a late
 main loop. The unit starts again in its mode, the third time it stays stopped until a
 power cycle, and `91:7` tells how the run ended. The 4, 4 Pro and Smartmi hand over to
-their loader at an update offer, after three failed starts and without a host. The file
-also measures how long the main loop takes and holds a sensor bus blocked through a start.
+their loader at an update offer, after three failed starts and without a host.
+
+[`tests/sensor_bus.rs`](tests/sensor_bus.rs) holds an I2C bus blocked, through a start too,
+and interrupts transfers anywhere. [`tests/main_loop_timing.rs`](tests/main_loop_timing.rs)
+is for all but the 3H. It measures how long the main loop takes.
 
 ## 3H scenarios
 

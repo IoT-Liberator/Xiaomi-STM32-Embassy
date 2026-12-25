@@ -7,6 +7,7 @@ use cortexsim_core::cpu::Memory;
 use cortexsim_core::mcu::Stop;
 use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::miio::MiioHost;
+use cortexsim_purifier::product::ProductBoard;
 
 pub enum Board {
     ThreeH(Box<three_h::Sim>),
@@ -111,6 +112,15 @@ impl Unit {
     /// With a host that answers every so many ms, 0: never.
     pub fn with_host(host_step_ms: u64) -> Self {
         Self::start(AfterReset::Boot, host_step_ms)
+    }
+
+    /// The board of the Elite, 4, 4 Pro or Smartmi.
+    #[track_caller]
+    pub fn one_of_four(&mut self) -> &mut ProductBoard {
+        match &mut self.board {
+            ThreeH(_) => panic!("not for the 3H"),
+            Other(s) => &mut s.b,
+        }
     }
 
     /// Whether the unit takes this value.

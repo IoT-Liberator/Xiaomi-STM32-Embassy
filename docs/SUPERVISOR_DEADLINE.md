@@ -14,7 +14,7 @@ host and moving doors, against the 150 ms, and the longest whole pass:
 | Pass | 70 ms | 81 ms | 81 ms | 142 ms |
 
 By their limits a host line can wait 60 ms, a step of the filter tag 50 ms, a climate
-reading 20 ms and a gas reading 40 ms. A [scenario](../sim/cortexsim/tests/restart.rs)
+reading 20 ms and a gas reading 40 ms. A [scenario](../sim/cortexsim/tests/main_loop_timing.rs)
 keeps every step below 100 ms.
 
 The rest of this page describes the [3H board](PINMAP_AC-M6-B01.md).

@@ -1,5 +1,5 @@
 Board: vb4
-Suite: functions
+Suite: sensor_bus
 Fails: no_delay_in_a_transfer_blocks_a_bus: bus: ["settings not read
 
 --- a/mcu/crates/drivers/i2c-v1/src/lib.rs

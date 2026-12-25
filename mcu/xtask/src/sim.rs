@@ -28,9 +28,11 @@ const SUITES: &[(&str, &[Board])] = &[
     ("handoff", &[Mb3]),
     ("key_sampling", &[Mb3]),
     ("link", &[Mb3]),
+    ("main_loop_timing", &[Meb1, Mb5, Vb4, Za1]),
     ("particles", &[Mb3]),
     ("restart", &Board::ALL),
     ("safety", &[Mb3]),
+    ("sensor_bus", &Board::ALL),
     ("settings_memory", &[Mb3]),
     ("smoke", &[Mb3]),
     ("supervisor_deadline", &[Mb3]),
@@ -55,17 +57,6 @@ const ONLY: &[(&str, &str, &[Board])] = &[
         "restart",
         "the_3h_watchdog_stands_still_with_its_core",
         &[Mb3],
-    ),
-    // The 3H drives its motor from an interrupt, not from the main loop.
-    (
-        "restart",
-        "a_hang_stops_the_fan_within_200_ms",
-        &[Meb1, Mb5, Vb4, Za1],
-    ),
-    (
-        "restart",
-        "no_step_comes_near_the_deadline",
-        &[Meb1, Mb5, Vb4, Za1],
     ),
 ];
 
