@@ -6,7 +6,7 @@
 //! The transfer file names its board as well: where it disagrees, nothing is started.
 use super::start::{keep_kind, kept_kind};
 use embassy_stm32::pac::{self, i2c::I2c};
-use slot_image::product::{TAG_LEN, Target, tag_at};
+use slot_image::product::{TAG_LEN, TAG_ONE, Target, tag_at};
 
 /// The board, found by [`find`] and kept in a backup register over the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,13 +61,17 @@ pub(super) fn remember(kind: Kind) {
 
 /// The board that the transfer file names.
 pub(super) fn named() -> Option<Kind> {
-    let at = tag_at(cfg!(feature = "f412")) as *const u8;
+    let at = if cfg!(feature = "uni") {
+        TAG_ONE
+    } else {
+        tag_at(cfg!(feature = "f412"))
+    } as *const u8;
     // SAFETY: flash inside the application's region on every board.
     let tag: [u8; TAG_LEN] =
         core::array::from_fn(|n| unsafe { core::ptr::read_volatile(at.add(n)) });
     BOARDS
         .into_iter()
-        .find_map(|(t, kind)| (tag == t.tag()).then_some(kind))
+        .find_map(|(t, kind)| t.is_named(&tag).then_some(kind))
 }
 
 /// What is to be done with the answers of the board and of the file.

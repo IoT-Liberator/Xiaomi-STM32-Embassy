@@ -9,7 +9,7 @@ fn main() {
     // RAM of the smallest board of each.
     let (id, base, end, small) = match (on("F412") | on("UNI"), on("GD32")) {
         // The part that every board has. The others are in uni.x.
-        (true, false) if on("UNI") => ("uni", F412_BASE, TAG_GD32, Target::Vb4),
+        (true, false) if on("UNI") => ("uni", F412_BASE, 0x0803_7600, Target::Vb4),
         (true, false) => ("f412", F412_BASE, TAG_F412, Target::Mb5a),
         (false, true) => ("gd32", SHARED_BASE, TAG_GD32, Target::Vb4),
         _ => panic!("choose a board through cargo xtask build --board MODEL"),
@@ -28,8 +28,6 @@ fn main() {
     if id == "uni" {
         // The tables of the two families are not the linker's business.
         fs::write(out.join("device.x"), "").unwrap();
-        // Boards of different kinds use the same addresses for different things.
-        println!("cargo:rustc-link-arg-bins=--no-check-sections");
     }
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rustc-link-arg-bins=-Tdefmt.x");

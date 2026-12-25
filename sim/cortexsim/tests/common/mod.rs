@@ -95,14 +95,14 @@ fn packing(elf: &Elf) -> [Segment; 2] {
     // The stack is the first word of the program's own table.
     let own = elf.segments.iter().find(|s| s.paddr == SLOT + 0x400).expect("the program's table");
     let stack = u32::from_le_bytes(own.data[..4].try_into().unwrap());
-    let table = (0..128).flat_map(|n: u32| match n {
+    let table = (0..113).flat_map(|n: u32| match n {
         0 => stack,
         1..11 => reset,
         _ => mask,
     }.to_le_bytes());
     let mut name = b"mb3 stock-loader".to_vec();
     name.resize(24, 0);
-    [Segment { paddr: SLOT + 0x200, data: table.collect() }, Segment { paddr: 0x0803_FFE8, data: name }]
+    [Segment { paddr: SLOT + 0x200, data: table.collect() }, Segment { paddr: 0x0800_C3E8, data: name }]
 }
 
 const RECORD: u32 = 0x4000_2870;

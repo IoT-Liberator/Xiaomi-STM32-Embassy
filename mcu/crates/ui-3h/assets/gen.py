@@ -415,64 +415,80 @@ def q4(a):
     return (np.clip(a, 0, 255) * 15 + 127) // 255
 
 
-def runs(a):
-    """Gray in the high nibble, run length less one in the low nibble, row after row."""
-    out, flat, i = [], a.ravel().tolist(), 0
-    while i < len(flat):
-        n = 1
-        while n < 16 and i + n < len(flat) and flat[i + n] == flat[i]:
-            n += 1
-        out.append(flat[i] << 4 | n - 1)
-        i += n
-    return out
+class Ink:
+    """All pictures in one stream, coded with an arithmetic coder (LZMA's range coder with fixed
+    probabilities of 8 bits). A pixel is: black or not, then white or not, then four bits of gray.
+    What was drawn to the left and above selects the probabilities, see `gfx.rs`."""
+
+    def __init__(self):
+        self.pictures, self.at = [], None
+
+    def add(self, a):
+        self.pictures.append(np.asarray(a))
+        return len(self.pictures) - 1
+
+    @staticmethod
+    def steps(a):
+        """Every bit of a picture with the index of its probability."""
+        h, w = a.shape
+        rim = np.zeros((h + 1, w + 2), int)
+        rim[1:, 1:w + 1] = a
+        def level(v):
+            return 0 if v == 0 else 1 if v < 8 else 2 if v < 15 else 3
+        for y in range(1, h + 1):
+            for x in range(1, w + 1):
+                v, left, up = int(rim[y, x]), int(rim[y, x - 1]), int(rim[y - 1, x])
+                corner, next_ = int(rim[y - 1, x - 1]), int(rim[y - 1, x + 1])
+                around = level(left) << 6 | level(up) << 4 | level(corner) << 2 | level(next_)
+                yield around, int(v != 0)
+                if v:
+                    yield 256 + around, int(v == 15)
+                    if v != 15:
+                        slope, node = min(max(left + up - corner, 0), 15), 1
+                        for bit in (v >> 3 & 1, v >> 2 & 1, v >> 1 & 1, v & 1):
+                            yield 512 + slope * 16 + node, bit
+                            node = node * 2 + bit
+
+    def write(self, path, head):
+        bits = [list(self.steps(a)) for a in self.pictures]
+        count = [[0, 0] for _ in range(768)]
+        for picture in bits:
+            for index, bit in picture:
+                count[index][bit] += 1
+        # The share of zeros, of 256.
+        model = [min(max(round(256 * (z + .4) / (z + o + .8)), 1), 255) for z, o in count]
+        stream, self.at = bytearray(), []
+        for picture in bits:
+            self.at.append(len(stream))
+            stream += self.encode(picture, model)
+        assert len(stream) < 1 << 16
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(head + "/// The probabilities, see `gfx::Pixels`.\n"
+                    f"pub static MODEL: [u8; {len(model)}] = {model};\n/// The pictures.\n"
+                    f"pub static INK: [u8; {len(stream)}] = {list(stream)};\n")
+        print(f"ink.rs: {len(self.pictures)} pictures, {len(stream)} bytes")
+
+    @staticmethod
+    def encode(picture, model):
+        low, width, size = 0, 0xFFFFFFFF, 32
+        for index, bit in picture:
+            bound = (width >> 8) * model[index]
+            if bit:
+                low, width = low + bound, width - bound
+            else:
+                width = bound
+            while width < 1 << 24:
+                low, width, size = low << 8, width << 8, size + 8
+        # As few bytes as decide, whatever follows them.
+        for n in range(size // 8 + 1):
+            rest = size - 8 * n
+            value = (low + (1 << rest) - 1) >> rest
+            if (value + 1 << rest) <= low + width:
+                return value.to_bytes(n, "big")
+        raise AssertionError
 
 
-def packed(a):
-    """Two pixels a byte, rows padded to whole bytes."""
-    if a.shape[1] % 2:
-        a = np.pad(a, ((0, 0), (0, 1)))
-    return [int(r[i]) << 4 | int(r[i + 1]) for r in a for i in range(0, len(r), 2)]
-
-
-def zipped(data):
-    """The bytes of `runs` with repeats taken out (LZSS). A byte of flags, low bit first, goes ahead
-    of eight items. 0: a byte. 1: two bytes, big-endian, length less three in the upper six bits and
-    distance less one in the lower ten."""
-    def match(i):
-        best = (0, 0)
-        for j in range(max(0, i - 1024), i):
-            k = 0
-            while k < 66 and i + k < len(data) and data[j + k] == data[i + k]:
-                k += 1
-            best = max(best, (k, j))
-        return best[0], i - best[1]
-
-    items, i = [], 0
-    while i < len(data):
-        n, back = match(i)
-        # A longer one that begins a byte later is worth waiting for.
-        if n >= 3 and match(i + 1)[0] <= n + 1:
-            items.append(((n - 3) << 10 | back - 1).to_bytes(2, "big"))
-            i += n
-        else:
-            items.append(bytes([data[i]]))
-            i += 1
-    out = []
-    for at in range(0, len(items), 8):
-        group = items[at:at + 8]
-        out.append(sum((len(item) == 2) << bit for bit, item in enumerate(group)))
-        out.extend(b"".join(group))
-    return out
-
-
-def pixels(a):
-    r, p = runs(a), packed(a)
-    kind, data = ("Runs", r) if len(r) < len(p) else ("Packed", p)
-    # Unpacking takes time, so it has to be worth it.
-    z = zipped(r) if len(r) > 100 else r
-    if len(z) + 24 < len(data):
-        kind, data = "Zipped", z
-    return len(data), f"Pixels::{kind}(&[{', '.join(f'0x{b:02X}' for b in data)}])"
+INK = Ink()
 
 
 def crop(a):
@@ -486,8 +502,7 @@ def crop(a):
 
 def bitmap(a):
     x, y, a = crop(a)
-    n, data = pixels(a)
-    return n, f"Bitmap {{ x: {x}, y: {y}, w: {a.shape[1]}, h: {a.shape[0]}, pixels: {data} }}"
+    return f"Bitmap {{ x: {x}, y: {y}, pixels: Pixels {{ w: {a.shape[1]}, h: {a.shape[0]}, at: @{INK.add(a)}@ }} }}"
 
 
 def rust_char(ch):
@@ -500,48 +515,30 @@ use crate::gfx::{{{use}}};
 """
 
 
-def place(line):
-    """The bytes of a picture that one board alone shows get a section of their own: the
-    program for all boards keeps them where only that board's file has room."""
-    m = re.match(r"static (\w+): Bitmap = (.*)&\[(.*)\]\) \};$", line)
-    only = m and next((s for start, s in (("ELITE_", "elite"), ("PLASMA_", "elite"), ("UV_", "elite"),
-                                          ("SMARTMI_", "smartmi"), ("THREE_H_DOOR", "st"),
-                                          ("FOUR_PRO_FAN_SMALL", "gd")) if m[1].startswith(start)), None)
-    if not only:
-        return line
-    name, head, data = m.groups()
-    return (f'#[cfg_attr(target_os = "none", unsafe(link_section = ".rodata.only_{only}.{name}"))]\n'
-            f"static {name}_DATA: [u8; {data.count(',') + 1}] = [{data}];\n"
-            f"static {name}: Bitmap = {head}&{name}_DATA) }};")
+def placed(lines):
+    return re.sub("@(\\d+)@", lambda m: str(INK.at[int(m[1])]), "\n".join(lines) + "\n")
 
 
 def main():
     out_dir = sys.argv[2] if len(sys.argv) > 2 else OUT
     lines = [HEAD.format(what=" from Inter 4.0 (SIL OFL 1.1), FreeType "
                          + ".".join(map(str, freetype.version())), use="Bitmap, Font, Glyph, Pixels")]
-    total = 0
     for name, weight, px, strings in FONTS:
         lines.append(f"/// Inter {weight} {px} px.")
         lines.append(f"pub static {name}: Font = Font {{ glyphs: &[")
         for ch in sorted(set("".join(strings))):
             left, top, adv, a = glyph(weight, px, ch)
             x, y, a = crop(a) if a.size else (0, 0, a)
-            n, data = pixels(a)
-            total += n + 16
-            lines.append(f"    Glyph {{ ch: {rust_char(ch)}, left: {left + x}, top: {top - y}, w: {a.shape[1]}, "
-                         f"h: {a.shape[0]}, adv: {adv}, pixels: {data} }},")
+            assert ord(ch) < 1 << 16
+            lines.append(f"    Glyph {{ ch: {rust_char(ch)} as u16, left: {left + x}, top: {top - y}, adv: {adv}, "
+                         f"pixels: Pixels {{ w: {a.shape[1]}, h: {a.shape[0]}, at: @{INK.add(a)}@ }} }},")
         lines.append("] };")
-    fonts = total
     for name, a in icons().items():
-        n, text = bitmap(a)
-        total += n + 16
-        lines.append(f"pub static {name}: Bitmap = {text};")
+        lines.append(f"pub static {name}: Bitmap = {bitmap(a)};")
     lines.append("/// First quarter of a sine, 128 steps, scaled to 16384.")
     sine = [round(16384 * math.sin(math.pi / 2 * i / 128)) for i in range(129)]
     lines.append(f"pub static SINE: [i16; 129] = {sine};")
-    with open(os.path.join(out_dir, "assets.rs"), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    print(f"assets.rs: glyphs {fonts}, icons {total - fonts} bytes")
+    assets = lines
 
     lines = [HEAD.format(what=": our own drawings of the purifiers", use="Bitmap, Pixels"),
              "/// The pictures of one purifier. Only those a firmware names are linked into it.",
@@ -556,14 +553,11 @@ def main():
              "    /// UV switched off and on.", "    pub uv: Option<[&'static Bitmap; 2]>,", "}"]
     for name, fn in (("ION", ion), ("PLASMA", plasma), ("UV", uv)):
         for on in (False, True):
-            lines.append(f"static {name}_{'ON' if on else 'OFF'}: Bitmap = {bitmap(drawn(fn, on))[1]};")
+            lines.append(f"static {name}_{'ON' if on else 'OFF'}: Bitmap = {bitmap(drawn(fn, on))};")
     for model, name in (("3H", "THREE_H"), ("4", "FOUR"), ("4 Pro", "FOUR_PRO"), ("Elite", "ELITE"), ("ZA1", "SMARTMI")):
-        total = 0
         have = pictures(model)
         for k, a in have.items():
-            n, text = bitmap(a)
-            total += n
-            lines.append(f"static {name}_{k}: Bitmap = {text};")
+            lines.append(f"static {name}_{k}: Bitmap = {bitmap(a)};")
 
         def ref(k):
             return f"Some(&{name}_{k})" if k in have else "None"
@@ -574,9 +568,11 @@ def main():
         lines.append(f"pub static {name}: Art = Art {{ fan: &{name}_FAN, fan_small: &{name}_FAN_SMALL, door: {ref('DOOR')}, "
                      f"cover: {ref('COVER')}, ion: {pair('ION', ('4', '4 Pro'))}, plasma: {pair('PLASMA', ('Elite',))}, "
                      f"uv: {pair('UV', ('Elite',))} }};")
-        print(f"art.rs: {model} {total} bytes")
-    with open(os.path.join(out_dir, "art.rs"), "w", encoding="utf-8") as f:
-        f.write("\n".join(map(place, lines)) + "\n")
+    INK.write(os.path.join(out_dir, "ink.rs"),
+              "// @generated by crates/ui-3h/assets/gen.py: the pixels of all pictures. Do not edit.\n")
+    for name, text in (("assets.rs", assets), ("art.rs", lines)):
+        with open(os.path.join(out_dir, name), "w", encoding="utf-8") as f:
+            f.write(placed(text))
 
 
 if __name__ == "__main__":

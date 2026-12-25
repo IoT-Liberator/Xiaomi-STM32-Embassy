@@ -25,7 +25,7 @@ pub fn board(p: &'static Product, o: ProductOptions) -> Option<ProductBoard> {
     let Some(file) = file() else {
         // What packing adds to a program that boards share: the name of the board. It
         // starts from its own vectors here.
-        let (at, start) = if matches!(p.id, "meb1" | "mb5a") { (0x0803_FFE8, 0x0800_C400) } else { (0x0803_BC78, 0x0800_8000) };
+        let (at, start) = (0x0800_C3E8, 0x0800_C400);
         let mut elf = Elf::parse(&elf).expect("ELF");
         let mut name = format!("{} stock-loader", p.id).into_bytes();
         name.resize(24, 0);

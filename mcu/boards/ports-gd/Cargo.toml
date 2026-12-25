@@ -24,7 +24,7 @@ purifier-core.workspace = true
 purifier-profiles.workspace = true
 display-core = { workspace = true }
 cortex-m = { workspace = true }
-embassy-stm32 = { package = "embassy-stm32-f1", path = "../../../vendor/es-f1", default-features = false, features = ["stm32f103re", "defmt", "exti", "unstable-pac", "time"] }
+embassy-stm32 = { package = "embassy-stm32-f1", path = "../../../vendor/es-f1", default-features = false, features = ["stm32f103re", "exti", "unstable-pac", "time"] }
 embassy-time = { workspace = true }
 embassy-embedded-hal = { version = "=0.6.0" }
 embedded-io = { version = "=0.7.1" }

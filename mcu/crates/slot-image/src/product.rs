@@ -11,6 +11,10 @@ pub const TAG_F412: u32 = 0x0803_FFE8;
 /// Vector table of that program, behind the head of the 3H layout.
 pub const F412_BASE: u32 = 0x0800_C400;
 
+/// The one program of all boards keeps the name out of itself: in the last bytes before it,
+/// which every envelope has and no loader reads.
+pub const TAG_ONE: u32 = F412_BASE - TAG_LEN as u32;
+
 /// Room for the name, filled up with zeros.
 pub const TAG_LEN: usize = 24;
 
@@ -69,6 +73,17 @@ impl Target {
             n += 1;
         }
         tag
+    }
+
+    /// Whether this is the board's name in its file. The program itself then holds no
+    /// complete name, which a search in the file would find.
+    #[must_use]
+    pub fn is_named(self, tag: &[u8; TAG_LEN]) -> bool {
+        let id = self.id().as_bytes();
+        let rest = tag
+            .strip_prefix(id)
+            .and_then(|t| t.strip_prefix(b" stock-loader"));
+        rest.is_some_and(|zeros| zeros.iter().all(|b| *b == 0))
     }
 
     /// Address of the first vector word in the MCU address space.

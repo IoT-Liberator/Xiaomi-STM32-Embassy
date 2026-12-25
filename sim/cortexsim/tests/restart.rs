@@ -46,7 +46,7 @@ struct Unit {
 enum End {
     /// The first instruction of the HardFault handler.
     Fault,
-    /// The panic handler.
+    /// A panic.
     Panic,
     /// The main loop stops, interrupts go on.
     Hang,
@@ -189,17 +189,10 @@ impl Unit {
                 self.go_to(at);
             }
             End::Panic => {
-                // `None.expect("test")`, with the words it wants in unused RAM.
-                let at = if matches!(self.id.as_str(), "mb3" | "meb1" | "mb5a") { 0x2001_0000 } else { 0x2000_4000 };
-                let panic = both!(self, b => {
-                    for (i, w) in [u32::from_le_bytes(*b"test"), 0, at, 4, 1, 1].into_iter().enumerate() {
-                        b.mcu.mem.write32(at + 4 * i as u32, w);
-                    }
-                    let find = |t: &str| b.elf.symbols.iter().find(|s| s.2.contains(t)).map(|s| s.0);
-                    find("option13expect_failed").or_else(|| find("option::expect_failed")).or_else(|| find("rust_begin_unwind")).expect("the panic")
-                });
-                self.go_to(panic);
-                both!(self, b => (b.mcu.cpu.regs.r[0], b.mcu.cpu.regs.r[1], b.mcu.cpu.regs.r[2]) = (at, 4, at + 8));
+                // What the compiler makes of one: an undefined instruction.
+                let at = self.spare();
+                both!(self, b => b.mcu.mem.write32(at, 0xDEFE_DEFE));
+                self.go_to(at);
             }
             End::Hang => self.hang(),
             End::Late => {
@@ -290,7 +283,7 @@ fn forgets_the_stops_after_ten_good_minutes() {
 /// `91:7` names the cause, the part that ran and the reason, on every model.
 #[test]
 fn tells_how_the_last_run_ended() {
-    for (how, cause, why) in [(End::Fault, "1", "2"), (End::Panic, "1", "1"), (End::MaskedHang, "3", "0"), (End::Late, "1", "3")] {
+    for (how, cause, why) in [(End::Fault, "1", "2"), (End::Panic, "1", "2"), (End::MaskedHang, "3", "0"), (End::Late, "1", "3")] {
         let Some(mut u) = Unit::new() else { return };
         u.end(how);
         u.run(14_000);

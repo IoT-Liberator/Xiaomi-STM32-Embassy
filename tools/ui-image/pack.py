@@ -10,24 +10,25 @@ for a in S:
     if a[1]==2:
         for k in range(a[4],a[4]+a[5],16):
             nm,v=struct.unpack_from('<II',elf,k); sym[name(nm,S[a[6]][4])]=v
-C,CE=0x0800C400,0x0803BC78
+C,CE,TAG=0x0800C400,0x0803F7FC,0x0800C3E8
 crc=lambda b:zlib.crc32(b,0xffffffff)^0xffffffff
-common=bytearray(b'\xff'*(CE-C))
-def put(b,base,at,d): 
+body=bytearray(b'\xff'*(CE-C))
+def put(b,base,at,d):
     assert base<=at and at+len(d)<=base+len(b),(hex(at),len(d)); assert set(b[at-base:at-base+len(d)])<={255}; b[at-base:at-base+len(d)]=d
-for s in ('.vector_table','.text','.rodata'): put(common,C,*sec[s][:2])
-put(common,C,sym['__sidata'],sec['.data'][1])
+for s in ('.vector_table','.text','.rodata','.only_gd','.only_smartmi','.only_elite','.only_st'): put(body,C,*sec[s][:2])
+put(body,C,sym['__sidata'],sec['.data'][1])
 sp,=struct.unpack_from('<I',sec['.vector_table'][1],0)
 R,M=sym['__early_reset']|1,sym['__early_mask']|1
-head=struct.pack('<I',sp)+struct.pack('<I',R)*10+struct.pack('<I',M)*117
-print('common sha256',hashlib.sha256(common).hexdigest()[:16],'sp',hex(sp))
-B={'mb5':(0x08008000,227324,['.only_gd']),'vb4':(0x08008000,227324,['.only_gd']),'za1':(0x08002000,236689,['.only_gd','.only_smartmi']),
- 'meb1':(0x08008000,0x38000,['.only_st','.only_elite']),'mb3':(0x0800C200,0x34000-0x200,['.only_st']),'mb5a':(0x0800C200,0x34000-0x200,['.only_st'])}
-for id,(base,size,parts) in B.items():
-    f=bytearray(b'\xff'*size); put(f,base,base,head); put(f,base,C,common)
-    for s in parts: put(f,base,*sec[s][:2])
-    st='.only_st' in parts; put(f,base,0x0803FFE8 if st else CE,f'{id} stock-loader'.encode().ljust(24,b'\0'))
+head=struct.pack('<I',sp)+struct.pack('<I',R)*10+struct.pack('<I',M)*102
+print('body',len(body),'sha256',hashlib.sha256(body).hexdigest()[:16],'sp',hex(sp))
+B={'mb5':(0x08008000,227324),'vb4':(0x08008000,227324),'za1':(0x08002000,236689),
+ 'meb1':(0x08008000,0x38000),'mb3':(0x0800C200,0x34000-0x200),'mb5a':(0x0800C200,0x34000-0x200)}
+for id,(base,size) in B.items():
+    f=bytearray(b'\xff'*size); put(f,base,base,head); put(f,base,TAG,f'{id} stock-loader'.encode().ljust(24,b'\0'))
     if id=='za1': put(f,base,0x08008000,head)
+    # The Smartmi's ends before the part that only an STM32F412 needs is over.
+    put(f,base,C,body[:base+size-C])
+    st=id in('mb3','mb5a','meb1')
     f=bytes(f)
     if not st:
         x=0

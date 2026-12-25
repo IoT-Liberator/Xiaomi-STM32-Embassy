@@ -1,5 +1,5 @@
-//! 4, 4 Pro and Smartmi share one program, 3H, Elite and the 4 with an STM32 another. Each
-//! finds its board by what answers on which pins, and the file names the board as well.
+//! One program for every board with an OLED. It finds the chip, then the board by what answers
+//! on which pins, and the envelope around the program names the board as well.
 
 mod common;
 mod image;
@@ -9,17 +9,15 @@ use cortexsim_core::mcu::Stop;
 use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
 
-/// Where the file names its board.
-const fn tag(f412: bool) -> u32 {
-    if f412 { 0x0803_FFE8 } else { 0x0803_BC78 }
-}
+/// Where the envelope names the board, right before the program.
+const TAG: u32 = 0x0800_C3E8;
+const PROGRAM: std::ops::Range<u32> = 0x0800_C400..0x0803_F7FC;
 const NONE: [u8; 24] = [0xFF; 24];
 
-/// The boards with each program, and where it begins.
-const PROGRAMS: [(&[&str], u32); 2] = [(&["mb5", "vb4", "za1"], 0x0800_8000), (&["meb1", "mb5a"], 0x0800_C400)];
+const BOARDS: [&str; 5] = ["mb5", "vb4", "za1", "meb1", "mb5a"];
 
 fn f412(id: &str) -> bool {
-    PROGRAMS[1].0.contains(&id)
+    matches!(id, "mb3" | "meb1" | "mb5a")
 }
 
 fn name(id: &str) -> [u8; 24] {
@@ -33,12 +31,12 @@ fn name(id: &str) -> [u8; 24] {
 /// are at the end.
 fn product() -> Option<&'static Product> {
     let id = std::env::var("SIM_BOARD").ok()?;
-    PROGRAMS.iter().any(|(ids, _)| ids.contains(&id.as_str())).then(|| Product::by_id(&id).unwrap())
+    BOARDS.contains(&id.as_str()).then(|| Product::by_id(&id).unwrap())
 }
 
 fn board(p: &'static Product, other: Option<[u8; 24]>, after: AfterReset) -> ProductBoard {
     let mut program = p.payload(&image::file().expect("SIM_FILE")).expect("file").to_vec();
-    let at = (tag(f412(p.id)) - p.load) as usize;
+    let at = (TAG - p.load) as usize;
     assert_eq!(program[at..at + 24], name(p.id));
     if let Some(other) = other {
         program[at..at + 24].copy_from_slice(&other);
@@ -160,19 +158,31 @@ fn an_unknown_board_stays_still() {
     assert_eq!(b.fan.borrow().clock_hz(), 0);
 }
 
-/// Everything but the name and what each loader needs is the same.
+/// The program inside a file. The Smartmi's ends before the part that only an STM32F412 needs.
+fn program_of(id: &str, file: &[u8]) -> Vec<u8> {
+    if id == "mb3" {
+        // The file begins with its header, 512 bytes before the vectors at 0x0800_C200.
+        return file[(PROGRAM.start - 0x0800_C000) as usize..(PROGRAM.end - 0x0800_C000) as usize].to_vec();
+    }
+    let p = Product::by_id(id).unwrap();
+    let all = &p.payload(file).unwrap()[(PROGRAM.start - p.load) as usize..];
+    all[..all.len().min(PROGRAM.len())].to_vec()
+}
+
+/// Every board gets the same program, bit by bit.
 #[test]
-fn the_program_is_the_shared_one() {
-    let Some(p) = product() else { return };
-    let part = |q: &Product, file: &[u8]| {
-        let (_, base) = PROGRAMS[usize::from(f412(q.id))];
-        q.payload(file).unwrap()[(base - q.load) as usize..(tag(f412(q.id)) - q.load) as usize].to_vec()
+fn the_program_is_the_same_for_every_board() {
+    let path = std::path::PathBuf::from(std::env::var("SIM_FILE").unwrap());
+    let read = |id: &str| {
+        let name = if id == "mb3" { "app-3h.slot.bin".to_owned() } else { format!("{id}.bin") };
+        program_of(id, &std::fs::read(path.with_file_name(name)).unwrap())
     };
-    let path = std::env::var("SIM_FILE").unwrap();
-    let ours = part(p, &std::fs::read(&path).unwrap());
-    for id in PROGRAMS[usize::from(f412(p.id))].0 {
-        let Ok(other) = std::fs::read(path.replace(&format!("{}.bin", p.id), &format!("{id}.bin"))) else { continue };
-        assert!(ours == part(Product::by_id(id).unwrap(), &other), "{id} differs");
+    let whole = read("mb3");
+    assert_eq!(whole.len(), PROGRAM.len());
+    for id in BOARDS {
+        let theirs = read(id);
+        assert!(whole.starts_with(&theirs), "{id} differs");
+        assert_eq!(theirs.len(), if id == "za1" { 0x0803_BC91 - PROGRAM.start as usize } else { whole.len() }, "{id}");
     }
 }
 
@@ -182,8 +192,8 @@ fn three(name_in_file: Option<[u8; 24]>) -> Option<common::Sim> {
     let mut s = common::prepare_link()?;
     if let Some(other) = name_in_file {
         assert_eq!(s.b.elf.segments[0].paddr, SLOT);
-        assert_eq!((0..24).map(|i| s.b.mcu.mem.read8(tag(true) + i)).collect::<Vec<_>>(), name("mb3"));
-        s.b.mcu.load(&other, tag(true));
+        assert_eq!((0..24).map(|i| s.b.mcu.mem.read8(TAG + i)).collect::<Vec<_>>(), name("mb3"));
+        s.b.mcu.load(&other, TAG);
     }
     Some(s)
 }
@@ -242,22 +252,4 @@ fn a_3h_with_the_file_of_a_4_goes_back_to_the_loader() {
     assert_eq!(s.b.reset_log.len(), 1);
     assert!(s.b.host.first("model").is_none());
     assert_eq!(s.clock(), 0);
-}
-
-#[test]
-fn the_program_of_the_3h_is_the_shared_one() {
-    if std::env::var("SIM_BOARD").as_deref() != Ok("mb3") {
-        return;
-    }
-    let (_, base) = PROGRAMS[1];
-    let path = std::env::var("SIM_FILE").unwrap();
-    // The file begins with its header, 512 bytes before the vectors at 0x0800_C200.
-    let slot = std::fs::read(&path).unwrap();
-    let ours = &slot[(base - 0x0800_C000) as usize..(tag(true) - 0x0800_C000) as usize];
-    for id in PROGRAMS[1].0 {
-        let Ok(other) = std::fs::read(path.replace("app-3h.slot.bin", &format!("{id}.bin"))) else { continue };
-        let p = Product::by_id(id).unwrap();
-        let theirs = &p.payload(&other).unwrap()[(base - p.load) as usize..(tag(true) - p.load) as usize];
-        assert!(ours == theirs, "{id} differs");
-    }
 }

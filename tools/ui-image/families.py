@@ -1,4 +1,5 @@
-"""Calls between parts of the program that are never in one file. There must be none.
+"""Calls into the end of the program, which the file of the Smartmi does not have. Only code
+that has asked for the board may make them.
 Usage: families.py ELF"""
 import glob, os, re, struct, subprocess, sys
 
@@ -18,9 +19,8 @@ for h in headers:
             if 0 < index < count:
                 home[text(headers[h[6]][4] + name)] = sections[index]
 span = {name: (h[3], h[5]) for name, h in zip(sections, headers)}
-ONLY = {".only_gd": {"mb5", "vb4", "za1"}, ".only_smartmi": {"za1"}, ".only_st": {"mb3", "mb5a", "meb1"},
-        ".only_elite": {"meb1"}}
-ALL = set().union(*ONLY.values())
+ONLY = {".only_st": {"mb3", "mb5a", "meb1", "mb5", "vb4"}, ".only_elite": {"mb3", "mb5a", "meb1", "mb5", "vb4"}}
+ALL = {"mb3", "mb5a", "meb1", "mb5", "vb4", "za1"}
 # These ask first which board it is.
 ASKS = re.compile(r"purifier_ports|embassy_main_task|OUTLINED|app_purifier(5model|8identity|6health)"
                   r"|ports_st5board4f4124init|ports_gd5board4gd324init")

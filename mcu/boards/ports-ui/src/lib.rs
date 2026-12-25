@@ -21,24 +21,19 @@ fn st() -> bool {
     }
 }
 
-/// A chip with another number. The loader has taken this file, and each family's files
-/// name their board at a place of their own.
+/// A chip with another number. The loader has taken this file, and its envelope names the
+/// board.
 #[cold]
 #[inline(never)]
 fn st_by_name() -> bool {
-    use slot_image::product::{TAG_LEN, Target, tag_at};
-    let has = |f412, boards: [Target; 3]| {
-        let at = tag_at(f412) as *const u8;
-        boards.iter().any(|board| {
-            let tag = board.tag();
-            // SAFETY: flash that every chip in question has.
-            (0..TAG_LEN).all(|n| unsafe { at.add(n).read_volatile() } == tag[n])
-        })
-    };
-    if has(false, [Target::Mb5, Target::Vb4, Target::Za1]) {
+    use slot_image::product::{TAG_ONE, Target};
+    let at = TAG_ONE as *const u8;
+    // SAFETY: flash that every chip in question has.
+    let tag = core::array::from_fn(|n| unsafe { at.add(n).read_volatile() });
+    if [Target::Mb5, Target::Vb4, Target::Za1].iter().any(|t| t.is_named(&tag)) {
         return false;
     }
-    if has(true, [Target::Mb3, Target::Mb5a, Target::Meb1]) {
+    if [Target::Mb3, Target::Mb5a, Target::Meb1].iter().any(|t| t.is_named(&tag)) {
         return true;
     }
     // Nothing is driven when nobody knows the chip.

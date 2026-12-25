@@ -179,32 +179,16 @@ fn go_to(s: &mut Sim, address: u32) {
     s.b.mcu.sys.cpu_sleeping.set(false);
 }
 
-/// Fail like `None.expect(text)` there.
-fn panic_with(s: &mut Sim, text: &str) {
-    let expect = s.b.elf.symbols.iter().find(|x| x.2.contains("option") && x.2.ends_with("expect_failed"));
-    let expect = expect.expect("the panic of expect()").0;
-    let (words, name) = (SPARE + 0x40, "test");
-    for (i, b) in text.bytes().enumerate() {
-        s.write8(SPARE + i as u32, b);
-    }
-    for (i, b) in name.bytes().chain([0]).enumerate() {
-        s.write8(words + 0x20 + i as u32, b);
-    }
-    // The place in the source: file name, its length, line, column.
-    for (i, w) in [words + 0x20, name.len() as u32, 1, 1].into_iter().enumerate() {
-        s.write32(words + 4 * i as u32, w);
-    }
-    let r = &mut s.b.mcu.cpu.regs.r;
-    (r[0], r[1], r[2]) = (SPARE, text.len() as u32, words);
-    go_to(s, expect);
-}
-
 fn inject_fault(s: &mut Sim, fault: Fault) {
     run_to(s, 0);
     // `b .` and an undefined instruction.
     s.write32(SPARE + 0x80, 0xDE00_E7FE);
     match fault {
-        Fault::Panic => panic_with(s, "injected"),
+        // What the compiler makes of one.
+        Fault::Panic => {
+            s.write32(SPARE + 0x80, 0xDEFE_DEFE);
+            go_to(s, SPARE + 0x80);
+        }
         Fault::UndefinedInstruction => go_to(s, SPARE + 0x82),
         Fault::StrayInterrupt => {
             s.write32(0xE000_E200 + 4 * (STRAY / 32), 1 << (STRAY % 32));
