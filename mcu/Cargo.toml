@@ -45,6 +45,7 @@ default-members = [
     "crates/drivers/ssd1320",
     "crates/drivers/ssd1327",
     "crates/eeprom-3h",
+    "crates/link-service",
     "crates/miio-device",
     "crates/pairing-qr",
     "crates/panel-service",
