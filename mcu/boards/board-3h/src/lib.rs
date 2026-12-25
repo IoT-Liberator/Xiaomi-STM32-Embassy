@@ -580,7 +580,7 @@ mod tests {
         let table = purifier_core::SpeedTable::new(super::speed_table(), motor).unwrap();
         let same = |hz: u16| (hz, hz);
         let air = [
-            6, 15, 24, 40, 45, 72, 78, 92, 112, 117, 135, 147, 153, 198, 245, 252, 304,
+            6, 15, 24, 31, 35, 40, 45, 72, 78, 92, 112, 117, 135, 147, 153, 198, 245, 252, 304,
         ];
         for (from, before, after) in [
             (
@@ -589,6 +589,8 @@ mod tests {
                 [
                     same(97),
                     same(97),
+                    same(165),
+                    same(165),
                     same(165),
                     (97, 165),
                     same(192),
@@ -614,6 +616,8 @@ mod tests {
                     same(165),
                     same(165),
                     same(165),
+                    same(165),
+                    same(165),
                     same(192),
                     same(165),
                     same(192),
@@ -635,6 +639,8 @@ mod tests {
                 [
                     same(97),
                     (192, 165),
+                    same(165),
+                    same(165),
                     same(165),
                     same(192),
                     same(192),
@@ -659,6 +665,8 @@ mod tests {
                     same(97),
                     (325, 165),
                     same(165),
+                    same(165),
+                    same(165),
                     same(325),
                     same(192),
                     same(325),
@@ -681,6 +689,8 @@ mod tests {
                 [
                     same(97),
                     (400, 165),
+                    same(165),
+                    same(165),
                     same(165),
                     same(325),
                     same(192),
@@ -705,6 +715,8 @@ mod tests {
                     same(97),
                     (475, 165),
                     same(165),
+                    same(165),
+                    same(165),
                     same(325),
                     same(192),
                     same(325),
@@ -727,6 +739,8 @@ mod tests {
                 [
                     same(97),
                     (537, 165),
+                    same(165),
+                    same(165),
                     same(165),
                     same(325),
                     same(192),

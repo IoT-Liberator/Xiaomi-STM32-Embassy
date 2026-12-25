@@ -205,7 +205,7 @@ fn auto_steps_are_those_of_the_original() {
     let empty = vec![
         same(6, 97), same(14, 97), same(24, 165), same(14, 165), same(40, 165), same(45, 192), same(72, 192), same(78, 192),
         same(92, 325), same(112, 325), same(153, 400), same(267, 537), same(245, 537), same(172, 475), same(147, 475), same(135, 400),
-        same(67, 192), same(518, 537), (14, 537, 165), same(6, 97), (40, 97, 165), same(6, 97), (72, 97, 165), same(6, 97),
+        same(67, 192), same(518, 537), same(30, 165), same(518, 537), same(35, 165), same(518, 537), (14, 537, 165), same(6, 97), (40, 97, 165), same(6, 97), (72, 97, 165), same(6, 97),
     ];
     let other = vec![
         same(6, 100), same(14, 100), same(24, 165), same(14, 165), same(40, 165), same(51, 225), same(56, 225), same(61, 225),

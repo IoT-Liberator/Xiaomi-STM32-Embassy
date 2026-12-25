@@ -37,7 +37,7 @@ lowest one and the fifth from the highest. While the speed fits the air they loo
 every ten seconds, and one step short of it at each reading.
 
 - **3H**: from 21 to 35 the fan runs at 165 Hz, between the first two speeds of the
-  table. This speed is not a setting of the unit, and the second limit and the other
+  table, also on the way down close to 35. This speed is not a setting of the unit, and the second limit and the other
   speeds are. From 11 to 20 the fan goes down to 165 Hz and no further, and up from
   the lowest speed only above 20.
 - **4**: from 17 to 20 the fan goes down to the second step and no further. From 150
