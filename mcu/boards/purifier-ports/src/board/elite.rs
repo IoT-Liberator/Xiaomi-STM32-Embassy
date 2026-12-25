@@ -1,6 +1,6 @@
 //! Pins and peripherals of the Elite.
-use super::*;
 use super::io::Port;
+use super::*;
 
 /// Claim pins, set clocks and start with the fan command disabled.
 /// Call once, before scheduling any timer or using a bus.
@@ -72,7 +72,12 @@ pub fn init() -> Ports {
     let oled = Oled {
         cs: Output::new(p.PB12, Level::High, Speed::Low),
         dc: Output::new(dc, Level::Low, Speed::Low),
-        spi: Port::Polled(Spi::new_blocking_txonly(p.SPI2, p.PB13, p.PB15, spi_config())),
+        spi: Port::Polled(Spi::new_blocking_txonly(
+            p.SPI2,
+            p.PB13,
+            p.PB15,
+            spi_config(),
+        )),
     };
 
     let (mi_tx, mi_rx) = cortex_m::singleton!(: ([u8;512],[u8;512]) = ([0;512],[0;512])).unwrap();

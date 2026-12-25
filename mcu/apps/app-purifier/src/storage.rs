@@ -141,7 +141,9 @@ impl Storage {
             app.storage_failed();
         }
         app.restore(self.snapshot.map(|s| s.settings));
-        if four() && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm) {
+        if four()
+            && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm)
+        {
             let _ = app.ctl.apply(purifier_core::Request::SetFavoriteRpm(rpm));
         }
     }
@@ -261,7 +263,9 @@ impl Storage {
         let data = &self.target[range.clone()];
         // Even a reported bus failure can leave some bytes programmed.
         // Confirm the actual contents before attempting another write.
-        let _ = eeprom().write_page(ports.storage(), range.start, data).await;
+        let _ = eeprom()
+            .write_page(ports.storage(), range.start, data)
+            .await;
         self.pending = Some((range, Instant::now().as_millis().saturating_add(6)));
     }
 

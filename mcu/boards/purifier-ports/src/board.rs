@@ -4,9 +4,9 @@ mod charge;
 mod clocks;
 mod deadline;
 mod fan;
-mod idle;
 #[cfg(not(feature = "meb1"))]
 pub mod identify;
+mod idle;
 mod interrupts;
 mod io;
 mod light;

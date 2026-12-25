@@ -32,6 +32,9 @@ pub(super) enum Pwm {
 
 pub(super) struct Fan {
     _pwm: Pwm,
+    /// Looked up once: the clock stands still while a new speed is written.
+    timer: TimGp16,
+    channel: usize,
 }
 pub(super) type Motor = FanDrive<Fan, RpmTimer>;
 
@@ -40,16 +43,23 @@ pub(super) fn new(pwm: Pwm) -> Motor {
     timer
         .ccer()
         .modify(|w| w.set_ccp(channel, motor.active_low));
-    FanDrive::new(Fan { _pwm: pwm }, motor.codec)
+    FanDrive::new(
+        Fan {
+            _pwm: pwm,
+            timer,
+            channel,
+        },
+        motor.codec,
+    )
 }
 
 impl FanHw for Fan {
     fn clock_stop(&mut self) {
-        stop_clock();
+        stop(self.timer, self.channel);
     }
 
     fn clock_start(&mut self, d: Divider) {
-        let (timer, channel, _) = motor();
+        let Self { timer, channel, .. } = *self;
         // Every selected codec is 16-bit. Write while the channel and
         // counter are disabled, then latch the complete pair together.
         timer.psc().write_value(d.psc);
@@ -70,6 +80,10 @@ pub fn emergency_stop() {
 
 fn stop_clock() {
     let (timer, channel, _) = motor();
+    stop(timer, channel);
+}
+
+fn stop(timer: TimGp16, channel: usize) {
     timer.ccer().modify(|w| w.set_cce(channel, false));
     timer.cr1().modify(|w| w.set_cen(false));
 }

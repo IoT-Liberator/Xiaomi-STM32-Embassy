@@ -38,9 +38,8 @@ pub(super) fn remember(kind: Kind) {
 /// The board that the transfer file names.
 pub(super) fn named() -> Option<Kind> {
     // SAFETY: flash inside the application's region on every board.
-    let tag: [u8; 16] = core::array::from_fn(|n| unsafe {
-        core::ptr::read_volatile((TAG as *const u8).add(n))
-    });
+    let tag: [u8; 16] =
+        core::array::from_fn(|n| unsafe { core::ptr::read_volatile((TAG as *const u8).add(n)) });
     [(Target::Mb5, Mb5), (Target::Vb4, Vb4), (Target::Za1, Za1)]
         .into_iter()
         .find_map(|(t, kind)| (Some(tag) == t.tag()).then_some(kind))
@@ -145,7 +144,9 @@ fn ask() -> Option<Kind> {
     let (low, high) = (GPIOB.cr(0).read().0, GPIOB.cr(1).read().0);
     // PB6, PB7 and PB10, PB11: slow open drain, driven by the controllers.
     GPIOB.cr(0).write_value(Cr(low & 0x00FF_FFFF | 0xEE00_0000));
-    GPIOB.cr(1).write_value(Cr(high & 0xFFFF_00FF | 0x0000_EE00));
+    GPIOB
+        .cr(1)
+        .write_value(Cr(high & 0xFFFF_00FF | 0x0000_EE00));
     RCC.apb1enr().modify(|w| {
         w.set_i2c1en(true);
         w.set_i2c2en(true);
@@ -181,7 +182,9 @@ fn ask() -> Option<Kind> {
         w.set_i2c2en(false);
     });
     GPIOB.cr(0).write_value(Cr(low & 0x00FF_FFFF | 0x4400_0000));
-    GPIOB.cr(1).write_value(Cr(high & 0xFFFF_00FF | 0x0000_4400));
+    GPIOB
+        .cr(1)
+        .write_value(Cr(high & 0xFFFF_00FF | 0x0000_4400));
     found
 }
 

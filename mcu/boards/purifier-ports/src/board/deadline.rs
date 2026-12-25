@@ -43,8 +43,12 @@ pub(super) struct DeadlineTimer {
 pub(super) fn new(tim: Free) -> Deadline<DeadlineTimer> {
     let hw = DeadlineTimer {
         _timer: match tim {
-            Free::Three(t) => Owned::Three { _timer: Timer::new(t) },
-            Free::Four(t) => Owned::Four { _timer: Timer::new(t) },
+            Free::Three(t) => Owned::Three {
+                _timer: Timer::new(t),
+            },
+            Free::Four(t) => Owned::Four {
+                _timer: Timer::new(t),
+            },
         },
     };
     let line = if third() {
@@ -107,8 +111,10 @@ pub(super) fn trip() -> ! {
     super::start::fault(purifier_core::boot::why::DEADLINE)
 }
 
-fn expired() {
-    if timer().sr().read().uif() {
+/// The other timer is the fan's or a light's and never asks for an interrupt. So this
+/// needs no board, also for a request that was left behind before the start.
+fn expired(timer: pac::timer::TimGp16) {
+    if timer.dier().read().uie() && timer.sr().read().uif() {
         trip();
     }
 }
@@ -116,14 +122,10 @@ fn expired() {
 #[cfg(not(feature = "meb1"))]
 #[interrupt]
 fn TIM3() {
-    if third() {
-        expired();
-    }
+    expired(pac::TIM3);
 }
 
 #[interrupt]
 fn TIM4() {
-    if !third() {
-        expired();
-    }
+    expired(pac::TIM4);
 }

@@ -9,9 +9,12 @@
 //!
 //! A fault or a hang behind the mark starts the application again as well. The
 //! third one stays stopped until a power cycle. Ten good minutes clear the count.
-use super::{buzzer, fan};
 #[cfg(not(feature = "meb1"))]
-use super::{Kind, identify::{self, Found}};
+use super::{
+    Kind,
+    identify::{self, Found},
+};
+use super::{buzzer, fan};
 use cortex_m::peripheral::{NVIC, SCB, SYST};
 #[cfg(not(feature = "meb1"))]
 use embassy_stm32::pac::rcc::regs;
@@ -205,6 +208,8 @@ extern "C" fn prepare() {
 /// Find the board with the core on its internal clock. None: that clock did not start.
 #[cfg(not(feature = "meb1"))]
 unsafe fn find_board() -> Option<Found> {
+    // The notes of the last run can be read from here on.
+    open_backup();
     // What the file names comes first: this pin cannot wait for the answers.
     if identify::named() == Some(Kind::Vb4) {
         hold_wifi();

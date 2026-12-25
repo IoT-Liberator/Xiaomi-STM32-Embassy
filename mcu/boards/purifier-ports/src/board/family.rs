@@ -86,7 +86,12 @@ fn four(p: hal::Peripherals) -> Ports {
     let oled = Oled {
         cs: Output::new(p.PB12, Level::High, Speed::Low),
         dc: Output::new(dc, Level::Low, Speed::Low),
-        spi: Port::Polled(Spi::new_blocking_txonly(p.SPI2, p.PB13, p.PB15, spi_config())),
+        spi: Port::Polled(Spi::new_blocking_txonly(
+            p.SPI2,
+            p.PB13,
+            p.PB15,
+            spi_config(),
+        )),
     };
 
     let ((mi_tx, mi_rx), (pm_tx, pm_rx)) = buffers();
@@ -186,7 +191,12 @@ fn pro(p: hal::Peripherals) -> Ports {
     let oled = Oled {
         cs: Output::new(p.PB12, Level::High, Speed::Low),
         dc: Output::new(dc, Level::Low, Speed::Low),
-        spi: Port::Polled(Spi::new_blocking_txonly(p.SPI2, p.PB13, p.PB15, spi_config())),
+        spi: Port::Polled(Spi::new_blocking_txonly(
+            p.SPI2,
+            p.PB13,
+            p.PB15,
+            spi_config(),
+        )),
     };
 
     let ((mi_tx, mi_rx), (pm_tx, pm_rx)) = buffers();
