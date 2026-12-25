@@ -4,8 +4,8 @@
 //! A write watch on TIM4/TIM5 and TIM4's TRGO history show the feeds, stray
 //! count writes and gate stops (`Deadline`).
 
-mod common;
-use common::*;
+mod harness;
+use harness::three_h::*;
 
 const DEMAND_HZ: u32 = hz::AUTO;
 const RECORD: u32 = 0x2003_FFF0;
@@ -101,7 +101,7 @@ fn start_healthy_fan(s: &mut Sim, failure: &str) {
     if let Err(e) = s.wait_for_clock(DEMAND_HZ, FIRST_START_MS) {
         panic!("{failure}: {e}");
     }
-    s.run_ms(300);
+    s.run(300);
 }
 
 /// After the reset the core is halted with RAM kept: select the slot's table, restore
@@ -116,8 +116,8 @@ fn enter_through_the_stand_in_loader(s: &mut Sim) {
 /// The healthy mark needs an answer from the host: stand in for it.
 fn answer_the_host(s: &mut Sim) {
     s.host_start();
-    let now = s.host_now();
-    s.host_wait_line("get_down", 4000, Some(now)).unwrap();
+    let now = s.now_ms();
+    s.wait_line("get_down", 4000, now).unwrap();
 }
 
 fn wait_for_fault_healthy_mark(s: &mut Sim) {
@@ -126,7 +126,7 @@ fn wait_for_fault_healthy_mark(s: &mut Sim) {
         if record(s) == 0xB07A_00FF {
             return;
         }
-        s.run_ms(50);
+        s.run(50);
     }
     panic!("fault: healthy mark missing");
 }
@@ -234,7 +234,7 @@ fn wait_for_stop(s: &mut Sim, msg: &str) {
 
 fn clock_stays_stopped(s: &mut Sim) {
     for _ in 0..50 {
-        s.run_ms(100);
+        s.run(100);
         assert_eq!(s.clock(), 0, "fault: clock restarted after fault");
     }
 }
@@ -256,7 +256,7 @@ fn handler_stopped_the_timer(s: &Sim, d: &mut Deadline) {
 fn fault_before_mark_requests_reset(fault: Fault) {
     let (mut s, _d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
-    s.run_ms(1000);
+    s.run(1000);
     assert_eq!(record(&s), 0xB07A_01FE, "fault: wrong record");
     inject_fault(&mut s, fault);
     wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
@@ -269,7 +269,7 @@ fn fault_before_mark_requests_reset(fault: Fault) {
 fn fault_after_mark_requests_reset(fault: Fault, expected: &[&str]) {
     let (mut s, mut d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
-    s.run_ms(1000);
+    s.run(1000);
     assert_eq!(s.clock(), DEMAND_HZ, "fault: fan not running before injection");
     wait_for_fault_healthy_mark(&mut s);
     inject_fault(&mut s, fault);
@@ -289,7 +289,7 @@ fn fault_log_should_contain(s: &Sim, expected: &[&str]) {
 
 fn running_fan_with_an_armed_deadline(s: &mut Sim, d: &mut Deadline) {
     start_healthy_fan(s, "deadline: fan did not start");
-    s.run_ms(1000);
+    s.run(1000);
     wait_for_fault_healthy_mark(s);
     assert_eq!(s.clock(), DEMAND_HZ, "deadline: fan not running before the fault");
     let cr1 = s.read32(TIM4);
@@ -319,11 +319,11 @@ fn wait_for_timer_expiry(s: &mut Sim, max_ms: u64, failure: &str) {
             break;
         }
         assert_eq!(s.clock(), DEMAND_HZ, "deadline: clock stopped while the deadline timer was still counting");
-        s.run_ms(1);
+        s.run(1);
     }
     assert!(!counting, "{failure}");
     let observed = s.now_us() as i64;
-    s.run_ms(1);
+    s.run(1);
     assert_eq!(s.clock(), 0, "{failure}");
     let stopped = s.b.fan.borrow().last_stop_us as i64;
     assert!((-50..=1100).contains(&(observed - stopped)), "deadline: model stop time {stopped} disagrees with the timer expiry observed by {observed}");
@@ -336,7 +336,7 @@ fn three_faulting_starts_end_in_the_loader_window() {
         let resets = s.b.reset_log.len();
         enter_through_the_stand_in_loader(&mut s);
         start_healthy_fan(&mut s, "fault: fan did not start");
-        s.run_ms(1000);
+        s.run(1000);
         assert_eq!(record(&s), expected, "fault: wrong record");
         inject_fault(&mut s, Fault::Panic);
         wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
@@ -351,7 +351,7 @@ fn three_faulting_starts_end_in_the_loader_window() {
     s.b.mcu.load(&0x0800_0121u32.to_le_bytes(), 0x0800_003C);
     // The starts of the fan count from power-on, so compare with the count at the entry.
     let episodes = s.episodes();
-    s.run_ms(200);
+    s.run(200);
     assert_eq!(s.pc(), 0x0800_010C, "fault: loader did not regain control after three faulting starts");
     assert_eq!(s.read32(0xE000_ED08), 0x0800_0000);
     assert_eq!(s.read32(0xE000_E010) & 7, 7);
@@ -361,7 +361,7 @@ fn three_faulting_starts_end_in_the_loader_window() {
     assert_eq!(s.clock(), 0);
     assert_eq!(s.episodes(), episodes, "fault: fan started during the loader window");
     assert_eq!(s.read32(0x4001_100C) & 0x2000, 0x2000);
-    s.run_ms(3500);
+    s.run(3500);
     assert_eq!(record(&s), 0xB07A_00FF, "fault: wrong record");
     assert_eq!(s.pc(), 0x0800_010C, "fault: loader did not regain control after three faulting starts");
     assert_eq!(s.episodes(), episodes, "fault: fan started during the loader window");
@@ -401,7 +401,7 @@ fn a_critical_section_stall_before_the_healthy_mark_stops_the_fan_and_requests_a
 fn a_fault_with_a_damaged_record_halts() {
     let (mut s, mut d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
-    s.run_ms(1000);
+    s.run(1000);
     s.write32(RECORD, 0x1234_5678);
     inject_fault(&mut s, Fault::Panic);
     wait_for_stop(&mut s, "fault: clock did not stop within 50 ms");
@@ -423,7 +423,7 @@ fn a_fault_silences_the_buzzer() {
     s.button(true);
     let mut on = false;
     for _ in (0..100).step_by(2) {
-        s.run_ms(2);
+        s.run(2);
         on = s.buzzer_sounding();
         if on {
             break;
@@ -437,7 +437,7 @@ fn a_fault_silences_the_buzzer() {
     assert_eq!(s.read32(0x4001_043C), 0, "fault: buzzer not silenced");
     s.button(false);
     for _ in 0..20 {
-        s.run_ms(100);
+        s.run(100);
         assert!(!s.buzzer_sounding(), "fault: buzzer restarted");
         assert_eq!(s.clock(), 0);
     }
@@ -467,7 +467,7 @@ fn an_unexpected_interrupt_after_the_healthy_mark_stops_the_fan_and_requests_a_r
 fn hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
     let (mut s, mut d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
-    s.run_ms(1000);
+    s.run(1000);
     wait_for_fault_healthy_mark(&mut s);
     // Without a valid record it halts, so that what the handler did can be seen.
     s.write32(RECORD, 0x1234_5678);
@@ -508,14 +508,14 @@ fn a_supervisor_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset(
 fn fault_after_door_open_does_not_restart() {
     let (mut s, _d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
-    s.run_ms(1000);
+    s.run(1000);
     wait_for_fault_healthy_mark(&mut s);
     // Without a valid record it halts, so that what the handler did can be seen.
     s.write32(RECORD, 0x1234_5678);
     s.b.set_door(true);
     wait_for_stop(&mut s, "fault: door did not stop clock");
     inject_fault(&mut s, Fault::Panic);
-    s.run_ms(50);
+    s.run(50);
     s.b.set_door(false);
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: panic"]);
@@ -527,7 +527,7 @@ fn control_fan_runs_for_five_seconds() {
     let (mut s, _d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
     for _ in 0..50 {
-        s.run_ms(100);
+        s.run(100);
         assert_eq!(s.clock(), DEMAND_HZ, "fault: control fan stopped");
     }
 }
@@ -556,7 +556,7 @@ fn lost_supervisor_tick_stops_the_clock_and_requests_a_reset() {
     let stopped = s.b.fan.borrow().last_stop_us as i64;
     assert!((0..=50_000).contains(&(stopped - lost)), "deadline: clock did not stop within 50 ms");
     clock_stopped_within_the_deadline_of_the_last_feed(&s, &mut d);
-    s.run_ms(10);
+    s.run(10);
     d.stats(&s);
     assert!(!tim5_enabled_at(&d.log, u64::MAX), "deadline: the interrupt path did not stop the timer");
     clock_stays_stopped(&mut s);
@@ -591,7 +591,7 @@ fn stalled_supervisor_is_preempted_by_the_deadline_interrupt() {
     inject_fault(&mut s, Fault::SupervisorStall);
     wait_for_timer_expiry(&mut s, 200, "deadline: clock did not stop after the supervisor stalled");
     clock_stopped_within_the_deadline_of_the_last_feed(&s, &mut d);
-    s.run_ms(10);
+    s.run(10);
     d.stats(&s);
     assert!(!tim5_enabled_at(&d.log, u64::MAX), "deadline: the interrupt path did not stop the timer");
     clock_stays_stopped(&mut s);
@@ -633,7 +633,7 @@ fn supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt
     inject_fault(&mut s, Fault::SectionStall);
     wait_for_timer_expiry(&mut s, 200, "deadline: clock did not stop inside a critical section");
     clock_stopped_within_the_deadline_of_the_last_feed(&s, &mut d);
-    s.run_ms(10);
+    s.run(10);
     d.stats(&s);
     assert!(!tim5_enabled_at(&d.log, u64::MAX), "deadline: the interrupt path did not stop the timer inside a critical section");
     clock_stays_stopped(&mut s);

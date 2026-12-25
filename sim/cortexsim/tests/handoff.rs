@@ -1,8 +1,8 @@
 //! Starting from the state the stock
 //! bootloader leaves behind.
 
-mod common;
-use common::*;
+mod harness;
+use harness::three_h::*;
 
 const DEMAND_HZ: u32 = hz::AUTO;
 /// Interrupt line 5 (RCC): no handler in this firmware, never enabled by
@@ -18,10 +18,10 @@ fn unused_line_should_be_disabled(s: &Sim) {
 fn firmware_starts_normally_from_the_stock_hand_off_state() {
     let mut s = prepare();
     s.preset_stock_handoff();
-    s.run_ms(1);
+    s.run(1);
     s.write32(0xE000_E200, UNUSED_LINE);
     s.wait_for_clock(DEMAND_HZ, 3000).expect("handoff: fan did not start");
-    s.run_ms(300);
+    s.run(300);
     assert_eq!(s.clock(), DEMAND_HZ, "handoff: fan did not keep running");
     unused_line_should_be_disabled(&s);
 }
@@ -51,7 +51,7 @@ fn a_request_arriving_around_the_hand_off_never_reaches_a_run_time_handler() {
         s.irq_line(l, false);
     }
     s.wait_for_clock(DEMAND_HZ, 3000).expect("handoff: fan did not start after a request around the hand-off");
-    s.run_ms(300);
+    s.run(300);
     assert_eq!(s.clock(), DEMAND_HZ, "handoff: fan did not keep running");
     unused_line_should_be_disabled(&s);
 }

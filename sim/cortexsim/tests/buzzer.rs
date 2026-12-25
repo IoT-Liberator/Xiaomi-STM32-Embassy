@@ -1,13 +1,13 @@
 //! The buzzer: the waveform on PC8 (TIM8_CH3): sounding = the pin
 //! toggles.
 
-mod common;
-use common::*;
+mod harness;
+use harness::three_h::*;
 
 const BOOT_EXTRA_MS: u64 = 4000;
 
 fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
-    assert_eq!(s.host_set(siid, piid, v), 0, "buzzer: {siid}:{piid} {v} refused");
+    assert_eq!(s.set(siid, piid, v), 0, "buzzer: {siid}:{piid} {v} refused");
 }
 
 /// A 100 ms back press, sampled every 5 ms from the press.
@@ -40,7 +40,7 @@ fn silent_at_startup_and_timer_has_the_expected_frequency() {
     s.button(true);
     let mut f = 0.0;
     for _ in 0..100 {
-        s.run_ms(1);
+        s.run(1);
         f = s.b.buzzer.borrow().freq_hz();
         if f > 0.0 {
             break;
@@ -53,7 +53,7 @@ fn silent_at_startup_and_timer_has_the_expected_frequency() {
 #[test]
 fn a_button_chirps_without_a_link_and_with_buzzer_enabled() {
     let mut s = prepare_link();
-    s.run_ms(300);
+    s.run(300);
     let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
     assert!((8..=18).contains(&n), "buzzer: offline chirp duration incorrect ({n})");
     s.establish();
@@ -84,18 +84,18 @@ fn update_hold_silences_the_panel() {
     // ~2 s) and the frames of the boot logo (blocking SPI, the first ~3.4 s)
     // keep the control task from the line, past the first silent sample:
     // start after both (CortexSim's docs/SCENARIO_TIMING.md).
-    s.run_ms(BOOT_EXTRA_MS);
+    s.run(BOOT_EXTRA_MS);
     set_ok(&mut s, 5, 1, "true");
     s.host_silent(true);
-    let now = s.host_now();
-    s.host_wait_line("get_down", 2000, Some(now)).unwrap();
+    let now = s.now_ms();
+    s.wait_line("get_down", 2000, now).unwrap();
     s.button(true);
     let mut sounding = false;
     // The press is seen after the 30 ms debounce at a
     // 10 ms poll, so the chirp starts 30-40 ms after the press plus the
     // panel's reaction, 43 ms (CortexSim's docs/SCENARIO_TIMING.md).
     for _ in 0..30 {
-        s.run_ms(2);
+        s.run(2);
         sounding = s.buzzer_sounding();
         if sounding {
             break;
@@ -107,7 +107,7 @@ fn update_hold_silences_the_panel() {
     // blocking SPI at 7 MHz (SPI2 BR=/4 of 28 MHz), which holds the beep
     // task for ~10 ms; the tone stops ~14.4 ms after the line
     // (CortexSim's docs/SCENARIO_TIMING.md).
-    s.run_ms(20);
+    s.run(20);
     silent(&mut s, 30, 2, "buzzer: tone during update hold");
     s.button(false);
     silent(&mut s, 100, 10, "buzzer: tone during update hold");
@@ -117,7 +117,7 @@ fn update_hold_silences_the_panel() {
     silent(&mut s, 400, 10, "buzzer: tone during update hold");
     // The hand-over then resets the chip (stock
     // flag protocol) and the core waits, as under the stock loader.
-    s.run_ms(1500);
+    s.run(1500);
     assert_eq!(s.b.reset_log.len(), 1, "update: no system reset after update_fw");
     assert_eq!(s.read32(0x0800_8000) & 0xFF, 1, "update: flag byte not programmed");
     assert_eq!(s.read32(0xE000_ED08), 0, "update: VTOR not at its reset value");
@@ -132,10 +132,10 @@ fn the_fan_clock_is_unchanged_by_buzzer_requests() {
     s.wait_for_clock(hz::AUTO, 4000).expect("buzzer: fan did not start");
     set_ok(&mut s, 5, 1, "true");
     s.button(true);
-    s.run_ms(100);
+    s.run(100);
     s.button(false);
     for _ in 0..50 {
-        s.run_ms(10);
+        s.run(10);
         assert_eq!(s.clock(), hz::AUTO);
     }
 }

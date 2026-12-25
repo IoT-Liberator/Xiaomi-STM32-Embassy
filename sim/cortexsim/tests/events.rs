@@ -2,10 +2,9 @@
 //! at 15:5, and the motor faults in the service 91 fault mask (91:3, bit 0
 //! stall, bit 1 latched).
 
-mod common;
-use common::*;
+mod harness;
+use harness::three_h::*;
 use cortexsim_purifier::miio::EventAnswer;
-
 
 fn door_events(s: &Sim, since: u64) -> usize {
     s.b.host.events_since(9, 2, since).len()
@@ -15,13 +14,13 @@ fn door_events(s: &Sim, since: u64) -> usize {
 fn door_event_is_reported_and_the_level_follows() {
     let mut s = prepare_link();
     s.establish();
-    let since = s.host_now();
+    let since = s.now_ms();
     s.b.set_door(true);
-    s.host_wait_event(9, 2, 400, Some(since)).unwrap();
-    s.host_wait_value(15, 5, "true", 1000, 200).unwrap();
+    s.wait_event(9, 2, 400, since).unwrap();
+    s.wait_value(15, 5, "true", 1000, 200).unwrap();
     s.b.set_door(false);
-    s.host_wait_value(15, 5, "false", 1000, 200).unwrap();
-    s.run_ms(600);
+    s.wait_value(15, 5, "false", 1000, 200).unwrap();
+    s.run(600);
     assert_eq!(door_events(&s, since), 1, "events-door: one opening, one event");
 }
 
@@ -35,14 +34,14 @@ fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
         let mut s = prepare_link();
         s.establish();
         s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("events-pulse: fan did not start");
-        s.run_ms(later);
-        let since = s.host_now();
+        s.run(later);
+        let since = s.now_ms();
         s.b.set_door(true);
-        s.run_ms(3);
+        s.run(3);
         s.b.set_door(false);
-        s.run_ms(5);
+        s.run(5);
         assert_eq!(s.clock(), 0, "events-pulse: the supervisor did not stop the fan for the short opening");
-        s.host_wait_event(9, 2, 400, Some(since)).unwrap();
+        s.wait_event(9, 2, 400, since).unwrap();
     }
 }
 
@@ -52,12 +51,12 @@ fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
 fn a_sustained_opening_is_reported_exactly_once() {
     let mut s = prepare_link();
     s.establish();
-    let since = s.host_now();
+    let since = s.now_ms();
     s.b.set_door(true);
-    s.host_wait_event(9, 2, 400, Some(since)).unwrap();
-    s.run_ms(1200);
+    s.wait_event(9, 2, 400, since).unwrap();
+    s.run(1200);
     s.b.set_door(false);
-    s.run_ms(1200);
+    s.run(1200);
     assert_eq!(door_events(&s, since), 1, "events-once: the opening was reported more than once");
 }
 
@@ -66,9 +65,9 @@ fn no_event_for_a_door_already_open_at_link_up() {
     let mut s = prepare_link();
     s.b.set_door(true);
     s.establish();
-    s.run_ms(1000);
+    s.run(1000);
     assert_eq!(door_events(&s, 0), 0, "events: unexpected initial door event");
-    assert_eq!(s.host_get(15, 5), "true", "events: 15:5 does not show the open door");
+    assert_eq!(s.get(15, 5), "true", "events: 15:5 does not show the open door");
 }
 
 /// Stock gives an event three tries (EVENT_TRIES); the door level stays
@@ -78,11 +77,11 @@ fn an_unanswered_door_event_is_sent_three_times_at_most() {
     let mut s = prepare_link();
     s.establish();
     s.b.host.event_answers.insert((9, 2), EventAnswer::None);
-    let since = s.host_now();
+    let since = s.now_ms();
     s.b.set_door(true);
-    s.run_ms(6000);
+    s.run(6000);
     assert_eq!(door_events(&s, since), 3, "events: expected three tries of an unanswered event");
-    assert_eq!(s.host_get(15, 5), "true", "events: 15:5 does not show the open door");
+    assert_eq!(s.get(15, 5), "true", "events: 15:5 does not show the open door");
 }
 
 /// The supervisor's stall backoff and latch are bits 0 and 1 of 91:3;
@@ -92,11 +91,11 @@ fn stall_fault_reaches_the_fault_mask() {
     let mut s = prepare_link();
     s.establish();
     s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("events: fan did not start");
-    s.run_ms(300);
-    let since = s.host_now();
+    s.run(300);
+    let since = s.now_ms();
     s.b.set_stalled(true);
     // Three runs of 5 to 7 s, 10 s apart.
-    s.run_ms(48_000);
+    s.run(48_000);
     let masks: Vec<u32> = s.b.host.values_since(91, 3, since).iter().map(|m| m.parse().unwrap()).collect();
     assert!(masks.iter().any(|m| m & 1 != 0), "events: stall bit missing from 91:3");
     assert!(masks.iter().any(|m| m & 2 != 0), "events: latch bit missing from 91:3");

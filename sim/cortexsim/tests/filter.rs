@@ -1,10 +1,9 @@
 //! Filter use and life (4:5 hours, 4:3
 //! percent) from the EEPROM, and how the air wears the filter.
 
-mod common;
-use common::*;
+mod harness;
+use harness::three_h::*;
 use std::collections::BTreeSet;
-
 
 fn seed_word(s: &Sim, offset: usize, value: u32) {
     let mut ee = s.b.ee.borrow_mut();
@@ -21,9 +20,9 @@ fn seed_filter(s: &Sim, used: u32, max: u32) {
 /// Runs `duration` ms, reads 4:5 and 4:3 at the end, and returns every
 /// value of each since `since` (reports and reads).
 fn collect_filter(s: &mut Sim, since: u64, duration: u64) -> (Vec<i64>, Vec<i64>) {
-    s.run_ms(duration);
-    s.host_get(4, 5);
-    s.host_get(4, 3);
+    s.run(duration);
+    s.get(4, 5);
+    s.get(4, 3);
     let parse = |v: Vec<String>| v.iter().map(|x| x.parse().unwrap()).collect::<Vec<i64>>();
     (parse(s.b.host.values_since(4, 5, since)), parse(s.b.host.values_since(4, 3, since)))
 }
@@ -37,8 +36,8 @@ fn only_filter(s: &mut Sim, since: u64, duration: u64, hours: i64, pct: i64, fai
 }
 
 fn set_manual_level(s: &mut Sim, level: u32) {
-    assert_eq!(s.host_set(2, 5, "3"), 0, "filter: manual mode refused");
-    assert_eq!(s.host_set(2, 4, &level.to_string()), 0, "filter: level refused");
+    assert_eq!(s.set(2, 5, "3"), 0, "filter: manual mode refused");
+    assert_eq!(s.set(2, 4, &level.to_string()), 0, "filter: level refused");
 }
 
 /// Wear follows the PM2.5 class of the air, not the fan level: header 0x43
@@ -53,7 +52,7 @@ fn wear_window(s: &mut Sim, used: u32, pm: u16, level: u32, early: u64, later: u
     assert!(h.contains(&100), "wear: initial hour missing");
     assert!(p.contains(&97), "wear: initial life missing");
     assert!(!h.contains(&101), "wear: advanced too early");
-    let since = s.host_now();
+    let since = s.now_ms();
     let (h, _) = collect_filter(s, since, later);
     assert!(h.contains(&101), "wear: next hour missing");
 }
@@ -94,18 +93,18 @@ fn a_stopped_fan_does_not_wear_the_filter() {
     let mut s = prepare_link();
     seed_filter(&s, 363_590, 3500);
     s.establish();
-    assert_eq!(s.host_set(2, 2, "false"), 0, "stopped: power off refused");
+    assert_eq!(s.set(2, 2, "false"), 0, "stopped: power off refused");
     let (h, _) = collect_filter(&mut s, 0, 20_000);
     assert!(h.contains(&100), "stopped: initial hour missing");
     assert!(!h.contains(&101), "stopped: advanced while off");
     s.b.set_door(true);
-    assert_eq!(s.host_set(2, 2, "true"), 0, "stopped: power on refused");
-    let since = s.host_now();
+    assert_eq!(s.set(2, 2, "true"), 0, "stopped: power on refused");
+    let since = s.now_ms();
     let (h, _) = collect_filter(&mut s, since, 20_000);
     assert!(!h.contains(&101), "stopped: advanced with door open");
     // Two-sided: with the door closed again the same demand does wear the filter.
     s.b.set_door(false);
-    let since = s.host_now();
+    let since = s.now_ms();
     let (h, _) = collect_filter(&mut s, since, 16_000);
     assert!(h.contains(&101), "stopped: no wear after the door closed");
 }
@@ -115,9 +114,9 @@ fn an_unrecognised_eeprom_gives_no_filter_values() {
     let mut s = prepare_link();
     s.b.ee.borrow_mut().blank();
     s.establish();
-    s.run_ms(5000);
-    assert_eq!(s.host_get(4, 5), "-4004", "unknown: 4:5 has a value");
-    assert_eq!(s.host_get(4, 3), "-4004", "unknown: 4:3 has a value");
+    s.run(5000);
+    assert_eq!(s.get(4, 5), "-4004", "unknown: 4:5 has a value");
+    assert_eq!(s.get(4, 3), "-4004", "unknown: 4:3 has a value");
 }
 
 #[test]

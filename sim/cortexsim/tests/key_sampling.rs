@@ -2,9 +2,8 @@
 //! 0x10, IRQ on PC7) and the rear button (PC12), as the log names
 //! the presses (key 0 touch, key 1 button).
 
-mod common;
-use common::*;
-
+mod harness;
+use harness::three_h::*;
 
 // Touch key --------------------------------------------------------------
 
@@ -13,7 +12,7 @@ fn a_short_touch_is_reported_once_as_key_0() {
     let mut s = prepare_link();
     s.establish();
     s.touch(true);
-    s.run_ms(200);
+    s.run(200);
     s.touch(false);
     let ev = s.observe_keys(400);
     assert_eq!(ev, vec![(0, false)], "touch: press missing, repeated or not short");
@@ -46,7 +45,7 @@ fn a_short_press_is_reported_once() {
     let mut s = prepare_link();
     s.establish();
     s.button(true);
-    s.run_ms(100);
+    s.run(100);
     s.button(false);
     assert_eq!(s.observe_keys(300), vec![(1, false)], "button: press missing or repeated");
 }
@@ -68,7 +67,7 @@ fn a_bounce_shorter_than_the_debounce_time_is_ignored() {
     let mut all = vec![];
     for _ in 0..5 {
         s.button(true);
-        s.run_ms(12);
+        s.run(12);
         s.button(false);
         all.extend(s.observe_keys(200));
     }
@@ -101,7 +100,7 @@ fn a_button_held_at_start_reports_nothing_for_that_press() {
     s.observe_keys(400);
     assert_eq!(s.key_counts(), initial, "button: start-up press reported");
     s.button(true);
-    s.run_ms(100);
+    s.run(100);
     s.button(false);
     assert_eq!(s.observe_keys(400), vec![(1, false)], "button: press missing");
 }
@@ -114,7 +113,7 @@ fn the_fan_is_not_affected_by_the_button() {
     s.wait_for_clock(hz::AUTO, 4000).expect("button: fan changed");
     let before = s.clock();
     s.button(true);
-    s.run_ms(100);
+    s.run(100);
     assert_eq!(s.clock(), before, "button: fan changed");
     s.button(false);
     s.observe_keys(400);
@@ -134,20 +133,20 @@ fn the_fan_is_not_affected_by_the_button() {
 fn thread_mode_timers_survive_a_compare_value_of_zero() {
     let mut s = prepare_link();
     s.establish();
-    s.run_ms(500);
+    s.run(500);
     s.host_silent(true);
-    let now = s.host_now();
-    s.host_wait_line("get_down", 1000, Some(now)).unwrap();
-    s.run_ms(30);
+    let now = s.now_ms();
+    s.wait_line("get_down", 1000, now).unwrap();
+    s.run(30);
     s.b.pms.borrow_mut().enabled = false;
     s.write32(0x4000_0038, 0);
     s.button(true);
-    s.run_ms(150);
+    s.run(150);
     let compare = s.read32(0x4000_0038);
     assert_ne!(compare, 0, "timer: a compare value of 0 did not match");
     s.b.pms.borrow_mut().enabled = true;
     s.host_silent(false);
-    s.run_ms(100);
+    s.run(100);
     s.button(false);
     assert_eq!(s.observe_keys(300), vec![(1, false)], "timer: timers did not resume");
 }
