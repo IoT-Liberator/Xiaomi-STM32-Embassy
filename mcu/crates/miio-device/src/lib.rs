@@ -516,8 +516,9 @@ pub struct Device {
     after_cr: bool,
     phase: Phase,
     owe: Owe,
-    exchanges: u8,
-    entered_ms: u64,
+    /// The host acknowledged a line or answered a poll.
+    exchanged: bool,
+    started_ms: u64,
     next_poll: u64,
     version: Option<[u8; 4]>,
     /// The host read 91:1: service 91 is sent (`MIIO_EXTENSIONS.md` §2).
@@ -576,8 +577,6 @@ pub struct Device {
     query: Query,
     /// Next query.
     time_at: u64,
-    /// Posix seconds from the ESP32 and the local time they were read at.
-    posix: Option<(u32, u64)>,
 }
 
 /// The next query to the ESP32: `net` once, then `time posix`.
@@ -628,8 +627,8 @@ impl Device {
             after_cr: false,
             phase: Phase::Idle,
             owe: Owe::None,
-            exchanges: 0,
-            entered_ms: now_ms,
+            exchanged: false,
+            started_ms: now_ms,
             next_poll: now_ms,
             version,
             armed: false,
@@ -667,7 +666,6 @@ impl Device {
             text_complete: true,
             query: Query::Net,
             time_at: now_ms.saturating_add(QUERY_FIRST_MS),
-            posix: None,
         }
     }
 
@@ -784,14 +782,6 @@ impl Device {
     #[must_use]
     pub const fn network(&self) -> Option<NetState> {
         self.net
-    }
-
-    /// Posix time now from the last `time posix` answer, as the stock MCU keeps its clock.
-    #[must_use]
-    pub fn posix_time(&self, now_ms: u64) -> Option<u32> {
-        let (posix, at) = self.posix?;
-        let elapsed = u32::try_from(now_ms.saturating_sub(at) / 1000).unwrap_or(u32::MAX);
-        Some(posix.saturating_add(elapsed))
     }
 
     /// Index in the pending `set_properties` of the property [`Self::set_text`] belongs to.
@@ -982,7 +972,7 @@ impl Device {
                     when = when.min(self.identity_at);
                 }
                 if !matches!(self.owe, Owe::None) || self.restore_left > 0 || self.event_count > 0 {
-                    when = when.min(self.entered_ms);
+                    when = when.min(self.started_ms);
                 }
                 if matches!(self.step, Step::Ready) {
                     when = when.min(self.time_at);
@@ -1095,13 +1085,11 @@ impl Device {
     /// answered a poll.
     #[must_use]
     pub const fn exchanged(&self) -> bool {
-        self.exchanges >= 1
+        self.exchanged
     }
 
     fn note_exchange(&mut self) {
-        if self.exchanges == 0 {
-            self.exchanges = 1;
-        }
+        self.exchanged = true;
     }
 
     fn ingest(&mut self, now_ms: u64, byte: u8) {
@@ -1336,7 +1324,8 @@ impl Device {
     }
 
     /// The answer to `net` (a network token) or `time posix` (decimal seconds; 0 is no time,
-    /// v17 `0x0800C7C4`). Anything else is ignored.
+    /// v17 `0x0800C7C4`). The time itself is not kept: it only sets when to ask again. Anything
+    /// else is ignored.
     fn accept_query(&mut self, now_ms: u64) {
         let reply = self.rx.get(..self.rx_len).unwrap_or_default();
         if let Parsed::DownNet(state) = line::net_token(reply) {
@@ -1346,7 +1335,6 @@ impl Device {
         }
         match line::decimal(reply) {
             Some(posix) if posix > 0 => {
-                self.posix = Some((posix, now_ms));
                 self.time_at = now_ms.saturating_add(TIME_QUERY_MS);
                 self.note_exchange();
             }
@@ -1355,7 +1343,8 @@ impl Device {
         }
     }
 
-    /// `net` once after each entry, then `time posix` (the stock MCU's clock).
+    /// `net` once, then `time posix`. This controller has no use for the time; it asks because
+    /// the original firmware does.
     fn send_query(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
         if !matches!(self.step, Step::Ready) {
             return None;
