@@ -18,7 +18,7 @@ from scenario import (BIG, LIMIT, OFFER, PRIMARY_SECTORS, RECORD_ADDR, STAGING_S
     (encode(0), False, 1), (encode(1), False, 2), (encode(LIMIT - 1), False, LIMIT),
     (encode(LIMIT), True, 0), (encode(LIMIT + 1), False, 1), (encode(255), False, 1),
 ])
-def test_stage_follows_the_host_model(packed_image, initial, returned, expected):
+def test_the_attempt_counter_rises_and_returns_to_the_loader_at_its_limit(packed_image, initial, returned, expected):
     uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     uc.mem_map(0x08000000, 0x80000)
     uc.mem_write(image.PRIMARY, packed_image)
@@ -107,7 +107,7 @@ def test_bootloader_does_not_touch_the_record(boot, packed_image, initial, flag_
 
 
 @pytest.mark.stock
-def test_three_unhealthy_boots_then_the_loader_gets_its_window(boot, packed_image):
+def test_the_loader_gets_its_window_after_three_unhealthy_boots(boot, packed_image):
     host = silent()
     m = machine(boot, 0, packed_image, b'', host=host, stop_at_app=False)
     for count in range(1, 4):
@@ -117,7 +117,7 @@ def test_three_unhealthy_boots_then_the_loader_gets_its_window(boot, packed_imag
         assert record(m) == record_bytes(count)
 
     # No hook on RAM writes here: with one, even if it does nothing, Unicorn 2.1.4 runs the bootloader
-    # differently. test_stage_follows_the_host_model lists every write of the stage for this record.
+    # differently. test_the_attempt_counter_rises_and_returns_to_the_loader_at_its_limit lists every write of the stage for this record.
     # Hooks belong to a particular Unicorn instance, so install this one after the last reset.
     app_flash_writes = []
 

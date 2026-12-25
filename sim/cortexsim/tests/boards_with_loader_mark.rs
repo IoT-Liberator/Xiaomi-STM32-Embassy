@@ -20,7 +20,7 @@ fn mark(id: &str) -> (u32, u32) {
 /// What the original firmware of 4, 4 Pro and Smartmi does at an update offer: the fan
 /// stops, one page is erased, the mark is written, and a reset gives way to the loader.
 #[test]
-fn hands_over_to_the_loader() {
+fn the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_without_a_host() {
     for how in ["request", "request with a word", "failed starts", "no host"] {
         let request = how.starts_with("request");
         let mut u = Unit::with_host(if how == "no host" { 0 } else { 20 });

@@ -1,6 +1,6 @@
 Board: meb1
 Suite: elite
-Fails: asks_again_for_a_disturbed_block: after all that
+Fails: meb1::asks_again_for_a_disturbed_block: after all that
 
 --- a/mcu/crates/purifier-core/src/xmodem.rs
 +++ b/mcu/crates/purifier-core/src/xmodem.rs

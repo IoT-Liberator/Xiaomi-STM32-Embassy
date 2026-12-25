@@ -82,7 +82,7 @@ def test_an_image_offered_after_our_entry_is_installed(boot, packed_image, entry
 
 
 @pytest.mark.parametrize('cut,expected_flag,polls', [(0, 0, 0), (1, 0xFF, 100), (2, 1, 100)])
-def test_power_cut_points_of_our_entry(boot, packed_image, entry_address, cut, expected_flag, polls):
+def test_a_power_cut_during_our_entry_leaves_a_bootable_unit(boot, packed_image, entry_address, cut, expected_flag, polls):
     m = ready(boot, packed_image, entry_address)
     if cut:
         m.cut_after_flash_events = cut

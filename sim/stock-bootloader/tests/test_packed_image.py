@@ -11,25 +11,25 @@ from scenario import (P, PRIMARY_SECTORS, RECORD_ADDR, assert_exact, assert_load
                       machine, programmed)
 
 
-def test_header_length(packed_image):
+def test_the_header_has_the_length_of_the_file(packed_image):
     _, length = image.parse_header(packed_image)
     assert length == len(packed_image)
     assert 0x1000 < length <= 0x34000
 
 
-def test_crc(packed_image):
+def test_the_header_has_the_crc_of_the_content(packed_image):
     crc, _ = image.parse_header(packed_image)
     assert crc != 0 and image.crc(packed_image[8:]) == crc
 
 
-def test_vector_table(packed_image):
+def test_stack_and_reset_point_into_ram_and_image(packed_image):
     sp, reset = struct.unpack_from('<II', packed_image, 0x200)
     assert 0x20000000 < sp <= 0x20040000 and sp % 4 == 0
     assert reset & 1 and image.PRIMARY + 0x208 <= (reset & ~1) < image.PRIMARY + len(packed_image)
 
 
 @pytest.mark.stock
-def test_primary_handoff_without_flash_writes(boot, packed_image):
+def test_the_primary_image_is_entered_without_flash_writes(boot, packed_image):
     m = machine(boot, 0, packed_image, b'')
     boots, verdict = follow(m)
     reset = struct.unpack_from('<I', packed_image, 0x204)[0]

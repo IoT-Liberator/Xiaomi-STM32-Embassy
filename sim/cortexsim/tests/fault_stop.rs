@@ -235,7 +235,7 @@ fn a_supervisor_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset(
 }
 
 #[test]
-fn fault_after_door_open_does_not_restart() {
+fn a_fault_behind_an_open_door_does_not_restart_the_fan() {
     let (mut s, _d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run(1000);
@@ -253,7 +253,7 @@ fn fault_after_door_open_does_not_restart() {
 }
 
 #[test]
-fn control_fan_runs_for_five_seconds() {
+fn the_fan_keeps_running_without_a_fault() {
     let (mut s, _d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
     for _ in 0..50 {

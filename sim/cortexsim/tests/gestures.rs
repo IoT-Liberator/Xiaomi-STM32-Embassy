@@ -122,7 +122,7 @@ fn both_keys_fifteen_seconds_restore_the_defaults() {
 }
 
 #[test]
-fn door_open_back_five_seconds_and_a_tap_reset_the_filter() {
+fn the_back_button_held_five_seconds_behind_an_open_door_and_a_tap_reset_the_filter() {
     let mut s = prepare_link();
     seed_filter_use(&mut s, 6_300_000);
     s.establish();
@@ -154,7 +154,7 @@ fn a_filter_reset_without_the_tap_does_nothing() {
 /// the event, but not before it had the time to probe: ours takes the line for a
 /// factory reset.
 #[test]
-fn to_a_stock_host_both_keys_five_seconds_send_restore() {
+fn both_keys_held_five_seconds_send_restore_to_a_stock_host() {
     let mut s = prepare_link();
     s.wait_line("get_down", 4000, 0).unwrap();
     let since = s.now_ms();

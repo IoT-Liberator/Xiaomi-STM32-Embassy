@@ -5,7 +5,7 @@ use crate::harness::golden;
 
 /// Two keys held for eight seconds: our companion never gets `restore`, which it
 /// takes for a factory reset.
-pub fn two_keys_leave_our_companion_alone(id: &str) {
+pub fn sends_our_companion_no_restore_when_two_keys_are_held(id: &str) {
     let mut s = start(id);
     s.establish();
     assert_eq!(s.get(91, 1), "1");

@@ -27,7 +27,7 @@ impl Sim {
     }
 }
 
-pub fn board_boots_and_exchanges_miio(id: &str) {
+pub fn starts_answers_the_host_and_drives_its_fan(id: &str) {
     let mut s = start(id);
     s.wait_line("get_down", 4000, 0).unwrap();
     let text = s.b.host.lines_since("", 0).join("\r");
@@ -101,7 +101,7 @@ pub fn board_boots_and_exchanges_miio(id: &str) {
     }
 }
 
-pub fn two_uarts_climate_and_product_controls(id: &str) {
+pub fn reads_its_sensors_and_keeps_its_settings(id: &str) {
     let mut s = start(id);
     s.establish();
     s.set(2, 1, "true");
@@ -254,7 +254,7 @@ pub fn describes_its_program(id: &str) {
 }
 
 /// What the original also answers but never reports, save for the host's writes.
-pub fn answers_the_rest_of_the_specification(id: &str) {
+pub fn answers_band_country_timer_and_areas(id: &str) {
     let mut s = start_with_tag(id, |o| o.after_reset = AfterReset::Boot);
     let page = |s: &Sim, v: [u8; 4]| s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().pages[5] = v;
     page(&s, *b"0011");

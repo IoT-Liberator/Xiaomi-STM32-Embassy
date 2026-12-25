@@ -12,7 +12,7 @@ fn assert_clock_stays_zero(s: &mut Sim, ms: u64) {
 }
 
 #[test]
-fn miio_identity_then_polls() {
+fn the_firmware_names_its_model_and_leaves_service_91_out_before_the_probe() {
     let mut s = prepare_link();
     s.wait_line("get_down", 4000, 0).unwrap();
     let text = s.host_text(0);
@@ -33,7 +33,7 @@ fn the_probe_arms_service_91() {
 }
 
 #[test]
-fn commands_are_requests() {
+fn a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door() {
     let mut s = prepare_link();
     s.establish();
     assert_eq!(s.set(2, 5, "3"), 0, "commands: manual mode refused");

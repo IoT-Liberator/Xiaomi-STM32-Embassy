@@ -5,7 +5,7 @@ mod harness;
 use harness::three_h::*;
 
 #[test]
-fn boots_from_the_primary_slot() {
+fn the_firmware_starts_from_the_primary_slot() {
     let mut s = prepare();
     assert_eq!(s.read32(0xE000_ED08), 0x0800_C200, "smoke: the simulator must start from the slot's vector table");
     s.run(100);
@@ -15,7 +15,7 @@ fn boots_from_the_primary_slot() {
 }
 
 #[test]
-fn runs_from_the_pll_at_56_mhz() {
+fn the_core_runs_from_the_pll_at_56_mhz() {
     let mut s = prepare();
     s.run(100);
     let cfgr = s.read32(0x4002_3808);
@@ -28,7 +28,7 @@ fn runs_from_the_pll_at_56_mhz() {
 }
 
 #[test]
-fn holds_the_stock_start_up_levels_on_lines_without_a_driver() {
+fn lines_without_a_driver_have_the_stock_start_up_levels() {
     let mut s = prepare();
     s.run(100);
     for (port, pin, level) in [(0x4002_0000u32, 15, 1), (0x4002_0800, 10, 1), (0x4002_0400, 8, 0), (0x4002_0400, 9, 1)] {
@@ -40,7 +40,7 @@ fn holds_the_stock_start_up_levels_on_lines_without_a_driver() {
 }
 
 #[test]
-fn logs_hello_over_defmt() {
+fn the_log_has_a_greeting_and_heartbeats() {
     let mut s = prepare();
     s.run(1200);
     assert!(s.log_contains("app-3h hello"), "smoke: no greeting: {:?}", s.log());

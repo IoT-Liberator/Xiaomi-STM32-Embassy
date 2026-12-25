@@ -11,7 +11,7 @@ use cortexsim_purifier::devices::{Clrc663, Password};
 use crate::harness::four_boards::{MiioLink, Sim, start_with, start_with_tag};
 
 /// The reader is optional, and the top Favorite level needs a tag.
-pub fn top_favorite_needs_a_tag(id: &str) {
+pub fn needs_a_tag_for_the_top_favorite(id: &str) {
     for (reader, tag, rpm) in [(false, false, Some("600")), (true, true, None)] {
         let mut s = start_with(id, |o| (o.reader, o.filter_tag) = (reader, tag));
         s.establish();

@@ -118,7 +118,7 @@ mod vb4 {
     }
 
     #[test]
-    fn watchdog_ends_a_hang() {
+    fn ends_a_hang_before_and_after_its_healthy_mark() {
         // Before the mark: a counted start, and another one.
         let mut s = plain();
         s.run(2000);
@@ -236,7 +236,7 @@ mod vb4 {
     }
 
     #[test]
-    fn tones() {
+    fn plays_the_notes_of_the_original() {
         let mut s = plain();
         /// The notes heard since `from` (ps): whole Hz and ms.
         fn heard(s: &Sim, from: u64) -> Vec<(u32, u32)> {

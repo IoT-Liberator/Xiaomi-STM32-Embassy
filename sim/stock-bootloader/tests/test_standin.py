@@ -9,9 +9,9 @@ It is held to the stock bootloader's behaviour in three ways:
    Those bodies pass on the stock bootloader when the capture is present; here they must pass
    on the stand-in, with or without it. Bodies that assert addresses inside the stock image or
    its clock and debug output are listed in ``STOCK_ONLY`` with the reason.
-2. The ``test_standin_*`` tests state, for the stand-in, the documented facts those excluded
+2. The ``test_the_standin_*`` tests state, for the stand-in, the documented facts those excluded
    bodies cover (window timing, hand-off state).
-3. ``test_same_observable_behaviour_as_the_stock_bootloader`` runs one scenario on both and
+3. ``test_the_standin_behaves_like_the_stock_bootloader`` runs one scenario on both and
    compares everything the other processor and the flash can observe. It needs the capture and
    skips without it.
 
@@ -34,10 +34,10 @@ from stockboot.host import Host
 # Bodies that cannot hold for anything but the stock image, and why.
 STOCK_ONLY = {
     'test_window_is_100_polls_about_105_ms_of_waiting_plus_a_busy_loop_each':
-        'asserts the address and iteration count of the stock busy loop; see test_standin_window',
-    'test_handoff_state':
+        'asserts the address and iteration count of the stock busy loop; see test_the_standin_polls_100_times_and_resets',
+    'test_the_application_starts_on_the_loaders_stack_and_clocks':
         'asserts a return address inside the stock image, its PLL setting and its debug text; '
-        'see test_standin_handoff_state',
+        'see test_the_standin_starts_the_application_as_the_loader_does',
     'test_peripherals_touched_are_the_modelled_set':
         'the stand-in touches fewer peripherals (no PWR, SYSCFG, EXTI, DMA set-up)',
     'test_busy_loop_fast_forward_does_not_change_the_result':
@@ -78,7 +78,7 @@ def test_stock_test_body_holds_for_the_standin(standin_boot, body, arguments):
 
 
 # ------------------------------------------------------------------ what the excluded bodies cover
-def test_standin_window(standin_boot):
+def test_the_standin_polls_100_times_and_resets(standin_boot):
     """Section 5: exactly 100 polls, a reply waited for 100 ms, then flag = 0 and reset."""
     host = silent()
     m = machine(standin_boot, 1, P, P, host=host)
@@ -93,7 +93,7 @@ def test_standin_window(standin_boot):
     assert_loader_sectors_untouched(m)
 
 
-def test_standin_handoff_state(standin_boot):
+def test_the_standin_starts_the_application_as_the_loader_does(standin_boot):
     """Section 4.3, as far as the stand-in reproduces it (sim/standin/README.md)."""
     m = machine(standin_boot, 0, P, P)
     out = m.run()
@@ -114,7 +114,7 @@ def test_standin_handoff_state(standin_boot):
     assert len(u1.tx) == 0
 
 
-def test_standin_stock_application_enters_the_bootloader_when_offered(standin_boot, standin_app):
+def test_the_standin_application_enters_the_bootloader_when_offered(standin_boot, standin_app):
     """The stand-in stock application under the stand-in bootloader: polls, takes the offer,
     writes the flag the way section 4.1 measured, resets; the bootloader then takes the image and starts it."""
     assert struct.unpack_from('<II', standin_app) == (image.crc(standin_app[8:]), len(standin_app))
@@ -208,7 +208,7 @@ SCENARIOS = {
 
 @pytest.mark.stock
 @pytest.mark.parametrize('name', SCENARIOS)
-def test_same_observable_behaviour_as_the_stock_bootloader(boot, standin_boot, name):
+def test_the_standin_behaves_like_the_stock_bootloader(boot, standin_boot, name):
     def run(loader):
         flag_value, primary, staging, host, extra = SCENARIOS[name]()
         if extra.get('restart'):

@@ -1,6 +1,6 @@
 Board: meb1
 Suite: elite
-Fails: marks_nothing_else: damaged code: it says so
+Fails: meb1::leaves_a_damaged_or_incomplete_file_unmarked: damaged code: it says so
 
 --- a/mcu/boards/purifier-ports/src/board/receive.rs
 +++ b/mcu/boards/purifier-ports/src/board/receive.rs

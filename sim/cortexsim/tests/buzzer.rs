@@ -29,7 +29,7 @@ fn silent(s: &mut Sim, ms: u64, step: u64, msg: &str) {
 }
 
 #[test]
-fn silent_at_startup_and_timer_has_the_expected_frequency() {
+fn the_buzzer_is_silent_at_startup_and_chirps_at_3100_hz() {
     let mut s = prepare_link();
     silent(&mut s, 1000, 10, "buzzer: sounded at startup");
     let (psc, arr) = (s.read32(0x4001_0428), s.read32(0x4001_042C));

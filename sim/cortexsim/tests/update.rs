@@ -97,7 +97,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
 }
 
 #[test]
-fn the_same_path_works_for_a_host_that_never_probed_service_91() {
+fn an_update_works_for_a_host_that_never_probed_service_91() {
     let mut s = prepare_link();
     s.write8(FLAG, 0x00);
     s.wait_line("get_down", 4000, 0).unwrap();

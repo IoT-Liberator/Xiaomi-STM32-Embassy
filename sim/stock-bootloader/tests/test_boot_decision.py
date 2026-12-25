@@ -66,7 +66,7 @@ EXPECTED = {
 
 
 @pytest.mark.parametrize('pname,sname', sorted(EXPECTED))
-def test_primary_secondary_matrix(boot, pname, sname):
+def test_each_pair_of_slots_boots_copies_or_loops(boot, pname, sname):
     primary = PRIMARIES[pname]
     secondary = primary if SECONDARIES[sname] is None else SECONDARIES[sname]
     host = silent()
@@ -106,7 +106,7 @@ def test_corrupt_primary_heals_from_identical_staging_on_second_boot(boot):
 
 
 @pytest.mark.parametrize('length,ok', [(0x0FFF, False), (0x1000, True), (0x1001, True), (0x33FFF, True), (0x34000, True)])
-def test_primary_length_bounds(boot, length, ok):
+def test_a_primary_image_needs_at_least_0x1000_bytes(boot, length, ok):
     slot = app(0x33, length) if ok else with_length(app(0x33, 0x1001), length)
     m = machine(boot, 0, slot, slot)
     boots, verdict = follow(m)
@@ -164,7 +164,7 @@ def test_bootloader_never_touches_the_watchdog(boot):
         assert m.iwdg == [] and 'IWDG' not in m.touched and 'WWDG' not in m.touched
 
 
-def test_handoff_state(boot):
+def test_the_application_starts_on_the_loaders_stack_and_clocks(boot):
     m = machine(boot, 0, P, P)
     out = m.run()
     h = out.handoff
@@ -197,7 +197,7 @@ def _trace(m):
     return out.kind, out.pc, m.flash_hash(), [(e.kind, e.address, e.value) for e in m.flash.events], bytes(m.usart[0x40004400].tx)
 
 
-def test_deterministic_and_independent_of_ram_contents(boot):
+def test_a_boot_is_deterministic_and_independent_of_ram_contents(boot):
     args = (boot, 0, corrupt(P), S)
     a, b = _trace(machine(*args)), _trace(machine(*args))
     c = _trace(machine(*args, ram_fill=0xA5))

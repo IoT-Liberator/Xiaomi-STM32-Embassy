@@ -60,7 +60,7 @@ fn a_sustained_opening_is_reported_exactly_once() {
 }
 
 #[test]
-fn no_event_for_a_door_already_open_at_link_up() {
+fn a_door_already_open_at_link_up_gives_no_event() {
     let mut s = prepare_link();
     s.b.set_door(true);
     s.establish();

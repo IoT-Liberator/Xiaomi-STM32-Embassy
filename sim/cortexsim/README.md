@@ -30,6 +30,9 @@ scenario in a module with the name of a board, such as `mb5::…`, is for that b
 test file goes into that list. The boards themselves, and what can be done to them, are in
 [`tests/harness/`](tests/harness/mod.rs).
 
+A name is a sentence that begins with its subject; only in the module of a board (`mb5::…`) is
+the board the subject, and the name begins with the verb.
+
 Unusual states are made from outside: a silent sensor, a noisy EEPROM, a panic, a
 hang, a lost interrupt. The firmware has no code for the tests.
 

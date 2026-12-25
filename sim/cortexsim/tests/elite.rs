@@ -144,227 +144,231 @@ impl Unit {
     }
 }
 
-/// The whole of our own packed file, or a small one for a build that is not packed.
-#[test]
-fn takes_a_file_and_marks_it() {
-    let mut u = Unit::new();
-    let (f, own) = (image::file().unwrap_or_else(|| file(5000)), u.own());
-    u.offer();
-    u.ready();
-    u.blocks(&f);
-    u.check(&f, false, "before the end");
-    u.send(&[4]);
-    assert_eq!(u.answer(100), [ACK]);
-    u.run(1500);
-    assert_eq!(u.sim.resets(), ["SYSRESETREQ"]);
-    u.check(&f, true, "a whole file");
-    u.runs_again(&own, "a whole file");
-}
+mod meb1 {
+    use super::*;
 
-/// Each of these leaves no mark, and the unit runs on.
-#[test]
-fn marks_nothing_else() {
-    let good = file(3000);
-    let damaged = |at: usize| {
-        let mut f = good.clone();
-        f[at] ^= 1;
-        f
-    };
-    let resealed = |change: &dyn Fn(&mut Vec<u8>)| {
-        let mut f = good[..good.len() - 4].to_vec();
-        change(&mut f);
-        seal(f)
-    };
-    let mut longer = good.clone();
-    longer.extend([0x1A; 200]);
-    let files: Vec<(&str, Vec<u8>)> = vec![
-        ("damaged code", damaged(1000)),
-        ("damaged end", damaged(good.len() - 1)),
-        ("wrong sum of the code", resealed(&|f| f[0] ^= 1)),
-        ("wrong length", resealed(&|f| f[4] ^= 4)),
-        ("impossible length", resealed(&|f| f[4..8].fill(0xFF))),
-        ("no stack", resealed(&|f| {
-            f[8..12].fill(0xFF);
-            let c = crc32(&f[8..]);
-            f[..4].copy_from_slice(&c.to_le_bytes());
-        })),
-        ("half a file", good[..1500].to_vec()),
-        ("bytes behind it", longer),
-        ("nothing", vec![]),
-    ];
-    for (why, f) in files {
+    /// The whole of our own packed file, or a small one for a build that is not packed.
+    #[test]
+    fn takes_a_whole_file_and_marks_it() {
         let mut u = Unit::new();
-        let own = u.own();
+        let (f, own) = (image::file().unwrap_or_else(|| file(5000)), u.own());
         u.offer();
         u.ready();
         u.blocks(&f);
+        u.check(&f, false, "before the end");
         u.send(&[4]);
-        let mut said = u.answer(100);
-        assert_eq!(said[0], ACK, "{why}");
-        u.run(400);
-        said.extend(u.answer(1));
-        assert!(said.windows(9).any(|w| w == b"boot fail"), "{why}: it says so");
+        assert_eq!(u.answer(100), [ACK]);
         u.run(1500);
-        assert_eq!(u.sim.b.reset_log.len(), 1, "{why}");
-        u.check(&f, false, why);
-        u.runs_again(&own, why);
+        assert_eq!(u.sim.resets(), ["SYSRESETREQ"]);
+        u.check(&f, true, "a whole file");
+        u.runs_again(&own, "a whole file");
     }
-}
 
-/// What can happen to single blocks.
-#[test]
-fn asks_again_for_a_disturbed_block() {
-    let mut u = Unit::new();
-    let f = file(3000);
-    u.offer();
-    u.ready();
-    for (i, data) in f.chunks(128).enumerate() {
-        let b = block(i + 1, data);
-        match i {
-            3 => {
-                let mut bad = b.clone();
-                bad[70] ^= 4;
-                u.send(&bad);
-                assert_eq!(u.answer(200), [NAK], "disturbed");
-            }
-            5 => {
-                u.send(&b[..60]);
-                assert_eq!(u.answer(300), [NAK], "half of it");
-            }
-            7 => {
-                // The answer got lost, and the sender repeats.
-                u.send(&block(i, f.chunks(128).nth(i - 1).unwrap()));
-                assert_eq!(u.answer(100), [ACK], "the one before");
-            }
-            9 => {
-                u.send(&block(i + 2, &[0; 128]));
-                assert_eq!(u.answer(200), [NAK], "not the next one");
-            }
-            _ => {}
-        }
-        u.send(&b);
-        assert_eq!(u.answer(100), [ACK], "block {i}");
-    }
-    u.send(&[4]);
-    u.run(1500);
-    u.check(&f, true, "after all that");
-}
-
-/// A host that goes silent, gives up or has too much. The application starts again.
-#[test]
-fn gives_up() {
-    for why in ["no ok", "silent", "silent in the middle", "cancelled", "too long"] {
-        let mut u = Unit::new();
-        let own = u.own();
-        u.offer();
-        if why == "no ok" {
-            u.run(6500);
-        } else {
+    /// Each of these leaves no mark, and the unit runs on.
+    #[test]
+    fn leaves_a_damaged_or_incomplete_file_unmarked() {
+        let good = file(3000);
+        let damaged = |at: usize| {
+            let mut f = good.clone();
+            f[at] ^= 1;
+            f
+        };
+        let resealed = |change: &dyn Fn(&mut Vec<u8>)| {
+            let mut f = good[..good.len() - 4].to_vec();
+            change(&mut f);
+            seal(f)
+        };
+        let mut longer = good.clone();
+        longer.extend([0x1A; 200]);
+        let files: Vec<(&str, Vec<u8>)> = vec![
+            ("damaged code", damaged(1000)),
+            ("damaged end", damaged(good.len() - 1)),
+            ("wrong sum of the code", resealed(&|f| f[0] ^= 1)),
+            ("wrong length", resealed(&|f| f[4] ^= 4)),
+            ("impossible length", resealed(&|f| f[4..8].fill(0xFF))),
+            ("no stack", resealed(&|f| {
+                f[8..12].fill(0xFF);
+                let c = crc32(&f[8..]);
+                f[..4].copy_from_slice(&c.to_le_bytes());
+            })),
+            ("half a file", good[..1500].to_vec()),
+            ("bytes behind it", longer),
+            ("nothing", vec![]),
+        ];
+        for (why, f) in files {
+            let mut u = Unit::new();
+            let own = u.own();
+            u.offer();
             u.ready();
-            match why {
-                "too long" => {
-                    let f = vec![0x55; 0x4_0000];
-                    u.blocks(&f);
-                    u.send(&block(0x801, &[0x55; 128]));
-                    assert_eq!(u.answer(100)[0], CAN, "{why}");
-                }
-                "cancelled" => {
-                    u.blocks(&file(1000));
-                    u.send(&[CAN; 2]);
-                }
-                _ => {
-                    if why != "silent" {
-                        u.blocks(&file(1000));
-                    }
-                    u.run(3500);
-                    let asked = u.answer(1);
-                    let end = asked.iter().position(|b| *b != NAK).unwrap();
-                    assert_eq!((end, &asked[end..end + 3]), (20, &[CAN; 3][..]), "{why}");
-                }
-            }
-            u.run(200);
+            u.blocks(&f);
+            u.send(&[4]);
+            let mut said = u.answer(100);
+            assert_eq!(said[0], ACK, "{why}");
+            u.run(400);
+            said.extend(u.answer(1));
+            assert!(said.windows(9).any(|w| w == b"boot fail"), "{why}: it says so");
+            u.run(1500);
+            assert_eq!(u.sim.b.reset_log.len(), 1, "{why}");
+            u.check(&f, false, why);
+            u.runs_again(&own, why);
         }
-        assert_eq!(u.sim.b.reset_log.len(), 1, "{why}");
-        u.check(&[], false, why);
-        u.runs_again(&own, why);
     }
-}
 
-/// The power goes at any moment. Without the mark the old application starts, and the
-/// mark is only there with the whole file.
-#[test]
-fn survives_a_power_cut() {
-    std::thread::scope(|scope| {
-        // Milliseconds after the offer: in the erases, the transfer, its end.
-        for part in 0..4 {
-            scope.spawn(move || {
-                for cut in (0..36).filter(|c| c % 4 == part) {
-                    let mut u = Unit::new();
-                    let (f, own) = (file(2000), u.own());
-                    u.offer();
-                    if cut < 8 {
-                        // The old mark goes first.
-                        u.run(25 * cut + 1);
-                    } else if cut < 16 {
-                        // Two seconds of erasing.
-                        u.run(250 * (cut - 8) + 207);
-                    } else {
-                        u.ready();
-                        if cut < 20 {
-                            u.blocks(&f[..128 * (cut as usize - 15)]);
-                        } else {
-                            u.blocks(&f);
-                            u.send(&[4]);
-                            // Checksums, erase of the mark's sector, mark, reset.
-                            u.run(25 * (cut - 20) + 1);
-                        }
-                    }
-                    let before = u.word(AREA + 0x3_0000);
-                    let table = u.sim.b.start;
-                    cut_power(&mut u.sim.b.mcu, table);
-                    if u.word(MARK) == 0xAAAA_AAAA {
-                        // The old one, before the area is touched, or the new one.
-                        if u.word(AREA) == OLD {
-                            assert_eq!(before, OLD, "cut {cut}: an old mark on a damaged area");
-                        } else {
-                            u.check(&f, true, &format!("cut {cut}"));
-                        }
-                    }
-                    u.runs_again(&own, &format!("cut {cut}"));
-                }
-            });
-        }
-    });
-}
-
-/// While it erases the MCU does not listen. What the host sends then is not its answer.
-#[test]
-fn ignores_what_came_during_the_erase() {
-    for (sent, at_ms) in [(&b"down none\r"[..], 300), (b"x", 1500), (b"down none\r", 2199)] {
+    /// What can happen to single blocks.
+    #[test]
+    fn asks_again_for_a_disturbed_block() {
         let mut u = Unit::new();
+        let f = file(3000);
         u.offer();
-        u.run(at_ms);
-        u.send(sent);
         u.ready();
-        let f = file(1000);
-        u.blocks(&f);
+        for (i, data) in f.chunks(128).enumerate() {
+            let b = block(i + 1, data);
+            match i {
+                3 => {
+                    let mut bad = b.clone();
+                    bad[70] ^= 4;
+                    u.send(&bad);
+                    assert_eq!(u.answer(200), [NAK], "disturbed");
+                }
+                5 => {
+                    u.send(&b[..60]);
+                    assert_eq!(u.answer(300), [NAK], "half of it");
+                }
+                7 => {
+                    // The answer got lost, and the sender repeats.
+                    u.send(&block(i, f.chunks(128).nth(i - 1).unwrap()));
+                    assert_eq!(u.answer(100), [ACK], "the one before");
+                }
+                9 => {
+                    u.send(&block(i + 2, &[0; 128]));
+                    assert_eq!(u.answer(200), [NAK], "not the next one");
+                }
+                _ => {}
+            }
+            u.send(&b);
+            assert_eq!(u.answer(100), [ACK], "block {i}");
+        }
         u.send(&[4]);
         u.run(1500);
-        u.check(&f, true, "sent during the erase");
+        u.check(&f, true, "after all that");
     }
-}
 
-/// A hang in the middle ends with the watchdog and is no stop that counts.
-#[test]
-fn a_hang_in_the_transfer_ends() {
-    let mut u = Unit::new();
-    let own = u.own();
-    u.offer();
-    u.ready();
-    u.blocks(&file(1000));
-    u.sim.hang();
-    u.run(40_000);
-    assert_eq!(u.sim.resets(), ["IWDG"]);
-    u.check(&[], false, "a hang");
-    u.runs_again(&own, "a hang");
+    /// A host that goes silent, gives up or has too much. The application starts again.
+    #[test]
+    fn starts_again_after_a_silent_cancelled_or_too_long_transfer() {
+        for why in ["no ok", "silent", "silent in the middle", "cancelled", "too long"] {
+            let mut u = Unit::new();
+            let own = u.own();
+            u.offer();
+            if why == "no ok" {
+                u.run(6500);
+            } else {
+                u.ready();
+                match why {
+                    "too long" => {
+                        let f = vec![0x55; 0x4_0000];
+                        u.blocks(&f);
+                        u.send(&block(0x801, &[0x55; 128]));
+                        assert_eq!(u.answer(100)[0], CAN, "{why}");
+                    }
+                    "cancelled" => {
+                        u.blocks(&file(1000));
+                        u.send(&[CAN; 2]);
+                    }
+                    _ => {
+                        if why != "silent" {
+                            u.blocks(&file(1000));
+                        }
+                        u.run(3500);
+                        let asked = u.answer(1);
+                        let end = asked.iter().position(|b| *b != NAK).unwrap();
+                        assert_eq!((end, &asked[end..end + 3]), (20, &[CAN; 3][..]), "{why}");
+                    }
+                }
+                u.run(200);
+            }
+            assert_eq!(u.sim.b.reset_log.len(), 1, "{why}");
+            u.check(&[], false, why);
+            u.runs_again(&own, why);
+        }
+    }
+
+    /// The power goes at any moment. Without the mark the old application starts, and the
+    /// mark is only there with the whole file.
+    #[test]
+    fn survives_a_power_cut_at_any_moment_of_an_update() {
+        std::thread::scope(|scope| {
+            // Milliseconds after the offer: in the erases, the transfer, its end.
+            for part in 0..4 {
+                scope.spawn(move || {
+                    for cut in (0..36).filter(|c| c % 4 == part) {
+                        let mut u = Unit::new();
+                        let (f, own) = (file(2000), u.own());
+                        u.offer();
+                        if cut < 8 {
+                            // The old mark goes first.
+                            u.run(25 * cut + 1);
+                        } else if cut < 16 {
+                            // Two seconds of erasing.
+                            u.run(250 * (cut - 8) + 207);
+                        } else {
+                            u.ready();
+                            if cut < 20 {
+                                u.blocks(&f[..128 * (cut as usize - 15)]);
+                            } else {
+                                u.blocks(&f);
+                                u.send(&[4]);
+                                // Checksums, erase of the mark's sector, mark, reset.
+                                u.run(25 * (cut - 20) + 1);
+                            }
+                        }
+                        let before = u.word(AREA + 0x3_0000);
+                        let table = u.sim.b.start;
+                        cut_power(&mut u.sim.b.mcu, table);
+                        if u.word(MARK) == 0xAAAA_AAAA {
+                            // The old one, before the area is touched, or the new one.
+                            if u.word(AREA) == OLD {
+                                assert_eq!(before, OLD, "cut {cut}: an old mark on a damaged area");
+                            } else {
+                                u.check(&f, true, &format!("cut {cut}"));
+                            }
+                        }
+                        u.runs_again(&own, &format!("cut {cut}"));
+                    }
+                });
+            }
+        });
+    }
+
+    /// While it erases the MCU does not listen. What the host sends then is not its answer.
+    #[test]
+    fn ignores_what_the_host_sends_during_the_erase() {
+        for (sent, at_ms) in [(&b"down none\r"[..], 300), (b"x", 1500), (b"down none\r", 2199)] {
+            let mut u = Unit::new();
+            u.offer();
+            u.run(at_ms);
+            u.send(sent);
+            u.ready();
+            let f = file(1000);
+            u.blocks(&f);
+            u.send(&[4]);
+            u.run(1500);
+            u.check(&f, true, "sent during the erase");
+        }
+    }
+
+    /// A hang in the middle ends with the watchdog and is no stop that counts.
+    #[test]
+    fn ends_a_hang_in_the_transfer() {
+        let mut u = Unit::new();
+        let own = u.own();
+        u.offer();
+        u.ready();
+        u.blocks(&file(1000));
+        u.sim.hang();
+        u.run(40_000);
+        assert_eq!(u.sim.resets(), ["IWDG"]);
+        u.check(&[], false, "a hang");
+        u.runs_again(&own, "a hang");
+    }
 }

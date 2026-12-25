@@ -113,7 +113,7 @@ fault latched in one start is not remembered by the next (it is not remembered a
   registers r0–r3 (no stack pointer write, no push/pop, no call, no `bx` other than the final `bx lr`); `cpsid i`
   first; branches land only on instruction starts and never on the return; one branch to the runtime's reset code; `cpsie i` directly before the single, final `bx lr`. Unit tests
   reject stack-pointer writes, push/pop, calls, other `bx` forms, `cbz`, `it` blocks, high registers and a misplaced return.
-- `sim/stock-bootloader/tests/test_boot_attempt.py::test_stage_follows_the_host_model` (needs only a packed image, runs
+- `sim/stock-bootloader/tests/test_boot_attempt.py::test_the_attempt_counter_rises_and_returns_to_the_loader_at_its_limit` (needs only a packed image, runs
   in `rust.yml`): the stage's machine code is executed for each record class; the record afterwards, the complete list
   of memory writes, PRIMASK, and on return SP, r4–r11, VTOR and the SysTick control value are checked.
 - Same file, with the private bundle (skips without it), unmodified stock bootloader:

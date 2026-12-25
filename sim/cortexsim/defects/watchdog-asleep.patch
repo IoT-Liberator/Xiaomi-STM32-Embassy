@@ -1,6 +1,6 @@
 Board: meb1
 Suite: restart
-Fails: starts_again_twice_after_any_stop: MaskedHang 1: the fan ran on
+Fails: the_unit_starts_again_twice_after_any_stop_and_stays_stopped_after_the_third: MaskedHang 1: the fan ran on
 
 --- a/mcu/boards/purifier-ports/src/board/start.rs
 +++ b/mcu/boards/purifier-ports/src/board/start.rs

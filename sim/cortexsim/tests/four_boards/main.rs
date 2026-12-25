@@ -27,14 +27,14 @@ macro_rules! scenarios {
 macro_rules! for_each_board {
     ($id:literal) => {
         scenarios! { $id:
-            start_and_link::board_boots_and_exchanges_miio,
-            start_and_link::two_uarts_climate_and_product_controls,
+            start_and_link::starts_answers_the_host_and_drives_its_fan,
+            start_and_link::reads_its_sensors_and_keeps_its_settings,
             start_and_link::starts_with_saved_power_and_stops_for_an_update,
             start_and_link::runs_with_every_device_live,
             start_and_link::describes_its_program,
             particle_sensor::names_its_particle_sensor,
             speeds::auto_steps_are_those_of_the_original,
-            panel_and_lights::two_keys_leave_our_companion_alone,
+            panel_and_lights::sends_our_companion_no_restore_when_two_keys_are_held,
             panel_and_lights::shows_the_pictures_of_the_model,
         }
     };
@@ -43,10 +43,10 @@ macro_rules! for_each_board {
 macro_rules! for_the_4_and_4_pro {
     ($id:literal) => {
         scenarios! { $id:
-            start_and_link::answers_the_rest_of_the_specification,
+            start_and_link::answers_band_country_timer_and_areas,
             particle_sensor::reads_particles_through_the_sensor_line,
             particle_sensor::notices_a_dead_sensor_in_the_dark,
-            filter_tag::top_favorite_needs_a_tag,
+            filter_tag::needs_a_tag_for_the_top_favorite,
             filter_tag::needs_a_readable_tag_above_600,
             filter_tag::describes_its_filter,
             filter_tag::counts_the_filter_on_its_tag,

@@ -1,6 +1,6 @@
 Board: mb3
 Suite: link
-Fails: commands_are_requests: commands: expected -4005 for level 9
+Fails: a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door: commands: expected -4005 for level 9
 
 --- a/mcu/crates/link-service/src/host_link/write_3h.rs
 +++ b/mcu/crates/link-service/src/host_link/write_3h.rs

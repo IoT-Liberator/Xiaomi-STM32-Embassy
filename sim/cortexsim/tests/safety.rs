@@ -40,7 +40,7 @@ fn fan_starts_with_door_closed() {
 }
 
 #[test]
-fn door_open_stops_the_clock_within_50_ms() {
+fn an_open_door_stops_the_fan_clock_within_50_ms() {
     let mut s = prepare_link();
     start_healthy_fan(&mut s);
     let episodes = s.episodes();
@@ -55,7 +55,7 @@ fn door_open_stops_the_clock_within_50_ms() {
 }
 
 #[test]
-fn door_open_at_boot_never_starts() {
+fn the_fan_never_starts_with_the_door_open_at_boot() {
     let mut s = prepare_link();
     s.b.set_door(true);
     s.run(5000);
@@ -63,7 +63,7 @@ fn door_open_at_boot_never_starts() {
 }
 
 #[test]
-fn closing_the_door_restarts_only_after_the_debounce_and_rate_limit() {
+fn a_closed_door_restarts_the_fan_only_after_the_debounce_and_rate_limit() {
     let mut s = prepare_link();
     start_healthy_fan(&mut s);
     s.b.set_door(true);
@@ -77,7 +77,7 @@ fn closing_the_door_restarts_only_after_the_debounce_and_rate_limit() {
 }
 
 #[test]
-fn stall_stops_retries_are_bounded_then_latches() {
+fn a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches() {
     let mut s = prepare_link();
     s.b.set_stalled(true);
     for attempt in 0..3 {
@@ -106,7 +106,7 @@ fn latch_survives_the_fault_going_away() {
 }
 
 #[test]
-fn recovers_from_a_transient_stall() {
+fn the_motor_recovers_from_a_transient_stall() {
     let mut s = prepare_link();
     s.b.set_stalled(true);
     assert_first_stall_stops(&mut s);
@@ -127,7 +127,7 @@ fn healthy_fan_runs_for_30_s_without_a_stop() {
 }
 
 #[test]
-fn door_open_is_caught_by_the_poll_without_an_edge_interrupt() {
+fn an_open_door_is_caught_by_the_poll_without_an_edge_interrupt() {
     let mut s = prepare_link();
     start_healthy_fan(&mut s);
     // NVIC_ICER0 bit 10 = EXTI4 (the door line).
@@ -156,7 +156,7 @@ fn door_open_is_caught_by_the_poll_without_an_edge_interrupt() {
 }
 
 #[test]
-fn door_open_during_backoff_and_latch_stays_stopped() {
+fn the_fan_stays_stopped_when_the_door_opens_during_backoff_or_latch() {
     let mut s = prepare_link();
     s.b.set_stalled(true);
     assert_first_stall_stops(&mut s);
@@ -177,7 +177,7 @@ fn door_open_during_backoff_and_latch_stays_stopped() {
 }
 
 #[test]
-fn stall_after_verified_healthy_running_stops_and_retries() {
+fn the_motor_stops_and_retries_after_a_stall_in_healthy_running() {
     let mut s = prepare_link();
     start_healthy_fan(&mut s);
     let p0 = s.pulses();

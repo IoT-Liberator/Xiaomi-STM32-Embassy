@@ -1,6 +1,6 @@
 Board: mb5
 Suite: restart
-Fails: starts_again_twice_after_any_stop: fan after stop 3
+Fails: the_unit_starts_again_twice_after_any_stop_and_stays_stopped_after_the_third: fan after stop 3
 
 --- a/mcu/crates/purifier-core/src/boot.rs
 +++ b/mcu/crates/purifier-core/src/boot.rs

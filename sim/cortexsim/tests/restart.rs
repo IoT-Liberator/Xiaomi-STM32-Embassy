@@ -17,7 +17,7 @@ const ENDS: [End; 5] = [End::Fault, End::Panic, End::Hang, End::MaskedHang, End:
 /// Twice it starts again in its mode, the third time it stays stopped. Only a power
 /// cycle ends that.
 #[test]
-fn starts_again_twice_after_any_stop() {
+fn the_unit_starts_again_twice_after_any_stop_and_stays_stopped_after_the_third() {
     std::thread::scope(|scope| {
         for how in ENDS {
             scope.spawn(move || {
@@ -65,7 +65,7 @@ fn power_cycle(u: &mut Unit) {
 
 /// Ten good minutes, and the count begins again.
 #[test]
-fn forgets_the_stops_after_ten_good_minutes() {
+fn the_unit_forgets_its_stops_after_ten_good_minutes() {
     let mut u = Unit::running();
     for n in 1..=4 {
         if n == 3 {
@@ -80,7 +80,7 @@ fn forgets_the_stops_after_ten_good_minutes() {
 
 /// `91:7` names the cause, the part that ran and the reason, on every model.
 #[test]
-fn tells_how_the_last_run_ended() {
+fn service_91_tells_how_the_last_run_ended() {
     let mut u = Unit::fresh();
     u.run(1500);
     assert_eq!(u.get(91, 7), "\"0,0,0\"", "{}: at power-on", u.id);
@@ -127,7 +127,7 @@ mod mb3 {
     /// A debugger that halts the 3H's core stops the watchdog with it, like the timers of the
     /// supervisor.
     #[test]
-    fn watchdog_stands_still_with_its_core() {
+    fn halts_its_watchdog_with_its_core() {
         let mut u = Unit::running();
         let ThreeH(s) = &mut u.board else { panic!("a scenario of the 3H") };
         const FREEZE: u32 = 0xE004_2008;

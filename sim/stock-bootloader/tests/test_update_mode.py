@@ -45,7 +45,7 @@ def test_window_is_100_polls_about_105_ms_of_waiting_plus_a_busy_loop_each(boot)
 
 
 @pytest.mark.parametrize('reply', [b'down none\r', b'ok\r', b'update_fw\r', b'down update_fx\r', b'error\r'])
-def test_replies_that_do_not_start_a_transfer(boot, reply):
+def test_a_reply_without_an_offer_starts_no_transfer(boot, reply):
     host = Host(poll_reply=reply)
     m = machine(boot, 1, P, P, host=host)
     boots, verdict = follow(m)
@@ -64,7 +64,7 @@ def test_offer_needs_only_a_second_token_starting_with_the_keyword(boot, reply):
 
 
 # ------------------------------------------------------------------ the receiver
-def test_happy_path_crc_mode_stages_then_copies_on_next_boot(boot):
+def test_a_transfer_in_crc_mode_is_staged_then_copied_on_the_next_boot(boot):
     host = Host(poll_reply=OFFER, image=S)
     m = machine(boot, 1, P, P, host=host)
     boots, verdict = follow(m)
@@ -86,7 +86,7 @@ def test_update_replaces_an_erased_primary_when_flag_is_set(boot):
     assert verdict == 'APP_ENTERED' and which(m) == 'S'
 
 
-def test_no_update_without_the_flag_even_if_the_host_offers_one(boot):
+def test_an_offer_without_the_flag_starts_no_update(boot):
     for primary, expect in ((P, 'APP_ENTERED'), (b'', 'RESET_LOOP')):
         host = Host(poll_reply=OFFER, image=S)
         m = machine(boot, 0, primary, b'', host=host)
@@ -94,7 +94,7 @@ def test_no_update_without_the_flag_even_if_the_host_offers_one(boot):
         assert verdict == expect and host.polls == 0 and host.lines == []
 
 
-def test_checksum_fallback_after_32_crc_requests(boot):
+def test_the_receiver_falls_back_to_checksums_after_32_crc_requests(boot):
     host = Host(poll_reply=OFFER, image=S, force_checksum=True)
     m = machine(boot, 1, P, P, host=host)
     follow(m)
@@ -132,7 +132,7 @@ def test_out_of_sequence_block_is_refused_without_any_retry_limit(boot):
     assert_loader_sectors_untouched(m)
 
 
-def test_sender_stall_32_timeouts_then_cancel_then_back_to_polling(boot):
+def test_a_stalled_sender_is_cancelled_after_32_timeouts_and_polled_again(boot):
     host = Host(poll_reply=OFFER, image=S, faults={5: 'stall'})
     m = machine(boot, 1, P, P, host=host)
     boots, verdict = follow(m)
