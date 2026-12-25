@@ -2,7 +2,7 @@
 //!
 //! The mode goes Sleep, level 1, 2, 3, Favorite, Auto and back to Sleep, as on the original
 //! 3H. Which key does it, and when, is decided by the gestures of each model.
-use crate::control::{FAN_LEVEL_MAX, FAN_LEVEL_MIN, Mode, Request, Settings};
+use crate::settings::{FAN_LEVEL_MAX, FAN_LEVEL_MIN, Mode, Request, Settings};
 
 /// Settings requests for one key action, applied in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -66,7 +66,7 @@ pub fn next_brightness(s: Settings) -> Action {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::control::{Controller, Settings};
+    use crate::{Controller, Settings};
 
     fn on(mode: Mode, fan_level: u8) -> Settings {
         Settings {

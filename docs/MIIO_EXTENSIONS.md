@@ -263,7 +263,7 @@ absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,
   one of those fields must be present. This handler is independent of the
   curve capability. Smartmi rejects Manual with `-4003`.
 
-The [controller](../mcu/crates/purifier-core/src/control.rs) increments its
+The [controller](../mcu/crates/purifier-core/src/controller.rs) increments its
 16-bit wrapping generation on every accepted ordinary power or mode request,
 including an unchanged value. A successful `91:33` increments it once.
 `last_mode_cause` records the last effective mode change, 0 for an operator

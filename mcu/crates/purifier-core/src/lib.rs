@@ -30,8 +30,12 @@ pub mod motor;
 pub mod supervisor;
 pub use supervisor::*;
 
-pub mod control;
-pub use control::*;
+pub mod controller;
+pub mod hz_speed_table;
+pub mod settings;
+pub use controller::*;
+pub use hz_speed_table::*;
+pub use settings::*;
 
 pub mod air;
 pub use air::{Fresh, Pm25Tracker};
