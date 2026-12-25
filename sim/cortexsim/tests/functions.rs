@@ -63,18 +63,18 @@ struct Setup {
 
 impl Unit {
     /// A board with everything fitted, which the host has probed.
-    fn new(id: &'static str, setup: Setup) -> Option<Self> {
-        let mut u = Self::silent(id, setup)?;
+    fn new(id: &'static str, setup: Setup) -> Self {
+        let mut u = Self::silent(id, setup);
         u.run(3500);
         assert_eq!(u.get(91, 1), "1");
-        Some(u)
+        u
     }
 
-    fn silent(id: &'static str, setup: Setup) -> Option<Self> {
+    fn silent(id: &'static str, setup: Setup) -> Self {
         let board = if id == "mb3" {
             ThreeH(Box::new(common::prepare_with(|o| {
                 (o.filter_tag, o.after_reset) = (true, AfterReset::Halt);
-            })?))
+            })))
         } else {
             let o = ProductOptions {
                 filter_tag: true,
@@ -82,7 +82,7 @@ impl Unit {
                 after_reset: AfterReset::Halt,
                 ..Default::default()
             };
-            Other(Box::new(image::board(Product::by_id(id).unwrap(), o)?))
+            Other(Box::new(image::board(Product::by_id(id).unwrap(), o)))
         };
         let mut u = Unit { id, board };
         both!(u, b => {
@@ -90,7 +90,7 @@ impl Unit {
             (p.header, p.pm1, p.pm25, p.pm10, p.words[0]) = (setup.sensor.unwrap_or(0x44), 7, 60, 91, 640);
             b.ee.borrow_mut().noisy = setup.noisy_storage;
         });
-        Some(u)
+        u
     }
 
     fn run(&mut self, ms: u64) {
@@ -243,7 +243,7 @@ impl Unit {
     /// An output that charges the air: with the unit and its setting, and with
     /// nothing else.
     fn follows(id: &'static str, pin: (u8, u8), setting: (u32, u32)) -> Option<bool> {
-        let mut u = Self::silent(id, Setup::default())?;
+        let mut u = Self::silent(id, Setup::default());
         for _ in 0..700 {
             u.run(5);
             assert!(!u.level(pin), "on during the start");
@@ -256,7 +256,7 @@ impl Unit {
         u.run(3000);
         // Started with the unit on and the setting off: never a pulse.
         let stored = both!(u, b => b.ee.borrow().memory.clone());
-        let mut again = Self::silent(id, Setup::default())?;
+        let mut again = Self::silent(id, Setup::default());
         both!(again, b => b.ee.borrow_mut().memory = stored);
         for _ in 0..2000 {
             again.run(5);
@@ -374,31 +374,31 @@ type Check = fn(&'static str) -> Option<bool>;
 /// A row of the table and what tries it. None: not the board of this run.
 const CHECKS: &[(&str, Check)] = &[
     ("Settings: power, mode, favorite, lock, sound, brightness", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         let i = u.ids();
         Some(u.keeps(i.mode, "1") && u.keeps(i.mode, "2") && u.keeps(i.favorite, "5") && u.keeps(i.lock, "true") && u.keeps(i.lock, "false") && u.keeps(i.sound, "false") && u.keeps(i.light, "1") && u.keeps(i.power, "false"))
     }),
     ("PM2.5, temperature, humidity", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         let i = u.ids();
         Some(u.number(i.pm25) == Some(60.0) && u.number(i.temperature).is_some() && u.number(i.humidity).is_some())
     }),
     ("Motor speed", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         let rpm = u.ids().rpm;
         Some(u.number(rpm).is_some_and(|v| v > 200.0))
     }),
     ("Filter life and hours", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         let i = u.ids();
         Some(u.number(i.life).is_some() && u.number(i.hours).is_some())
     }),
     ("Used filter hours, set and reset by the host", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         let hours = u.ids().hours;
         let set = if matches!(id, "mb3" | "za1") { (9, 2) } else { (10, 1) };
@@ -417,7 +417,7 @@ const CHECKS: &[(&str, Check)] = &[
         Some(true)
     }),
     ("Cleaned air and mean PM2.5", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         let [air, mean] = if matches!(id, "mb3" | "za1") { [(13, 1), (13, 2)] } else { [(11, 1), (11, 2)] };
         let before = u.get(air.0, air.1);
@@ -431,7 +431,7 @@ const CHECKS: &[(&str, Check)] = &[
     }),
     ("Model line on request, in every state", |id| {
         // Before the start sequence is through, running, off, after a fault.
-        let mut u = Unit::silent(id, Setup::default())?;
+        let mut u = Unit::silent(id, Setup::default());
         let family = if matches!(id, "mb3" | "za1") { "airpurifier" } else { "airp" };
         let model = format!("zhimi.{family}.{id}");
         let answers = |u: &mut Unit| {
@@ -457,11 +457,11 @@ const CHECKS: &[(&str, Check)] = &[
         Some(all && answers(&mut u))
     }),
     ("`91:2` capabilities", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         Some(u.get(91, 2).parse::<u32>().is_ok_and(|v| v & 97 == 97))
     }),
     ("`91:3` sensor fault, raised and cleared", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         let bit = |u: &mut Unit| u.get(91, 3).parse::<u32>().unwrap() & 4;
         assert_eq!(bit(&mut u), 0);
@@ -473,80 +473,80 @@ const CHECKS: &[(&str, Check)] = &[
         Some(raised && bit(&mut u) == 0)
     }),
     ("`91:3` storage fault", |id| {
-        let mut u = Unit::new(id, Setup { noisy_storage: true, ..Default::default() })?;
+        let mut u = Unit::new(id, Setup { noisy_storage: true, ..Default::default() });
         u.run(8000);
         Some(u.get(91, 3).parse::<u32>().unwrap() & 32 != 0)
     }),
     ("`91:4` running program", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         let v = u.get(91, 4);
         Some(v.trim_matches('"').split_once(',').is_some_and(|(len, crc)| len.parse::<u32>().is_ok() && crc.len() == 8))
     }),
     ("`91:5` version and build", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         Some(common::is_version(&u.get(91, 5)))
     }),
     ("`91:6` controller ID", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         Some(u.get(91, 6).len() == 26)
     }),
     ("`91:7` cause of the last start", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         Some(u.get(91, 7).starts_with("\"0,"))
     }),
     ("`91:7` where the last run stopped", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         let v = u.get(91, 7);
         Some(v.starts_with('"') && !v.contains('-'))
     }),
     ("`91:10`, `91:11` PM1.0 and PM10", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         Some((u.get(91, 10), u.get(91, 11)) == ("7".into(), "91".into()))
     }),
     ("`91:12` fan of the particle sensor", |id| {
-        let mut u = Unit::new(id, Setup { sensor: Some(0x42), ..Default::default() })?;
+        let mut u = Unit::new(id, Setup { sensor: Some(0x42), ..Default::default() });
         u.on();
         Some(u.get(91, 12) == "640")
     }),
     ("`91:13` serial number of the particle sensor", |id| {
-        let mut u = Unit::new(id, Setup { sensor: Some(0x43), ..Default::default() })?;
+        let mut u = Unit::new(id, Setup { sensor: Some(0x43), ..Default::default() });
         u.on();
         Some(u.get(91, 13) == "\"00000001000200030004\"")
     }),
     ("`91:14` kind of particle sensor", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         Some(u.get(91, 14) == "\"H44\"")
     }),
     ("`91:20` pairing code on the display", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.run(3000);
         Some(u.set(91, 20, "\"60,00000000000,TEST\"") && u.picture_changes(2000))
     }),
     ("`91:20` time left of a pairing window", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         Some(u.set(91, 20, "\"60\"") && u.picture_changes(2000))
     }),
     ("`91:21` identify on the display", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.run(3000);
         Some(u.set(91, 21, "3") && u.picture_changes(2000))
     }),
     ("`91:21` identify with a sound", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.run(3000);
         assert!(!u.sounds(500), "a sound without a cause");
         Some(u.set(91, 21, "3") && u.sounds(500))
     }),
     ("`91:30` curve state", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         Some(u.get(91, 30).split(',').count() == 16)
     }),
     ("Auto and Sleep as the original until a curve is written", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.quiet_coarse();
         u.on();
         u.run(35_000);
@@ -567,7 +567,7 @@ const CHECKS: &[(&str, Check)] = &[
         })
     }),
     ("`91:31` curve with its gamma", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.quiet_coarse();
         u.on();
         if !u.set(91, 31, "\"0,1,150,0,5\"") || !u.set(91, 31, "\"1,2,100,0,1\"") {
@@ -590,7 +590,7 @@ const CHECKS: &[(&str, Check)] = &[
     }),
     ("Coarse particles hold the curve up", |id| {
         // The simulated index of 100 is in the highest band, PM2.5 of 60 is not.
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         assert!(u.set(91, 31, "\"0,1,100,0,5\""));
         u.run(50_000);
@@ -598,7 +598,7 @@ const CHECKS: &[(&str, Check)] = &[
         Some(u.runs_at(y[5]))
     }),
     ("`91:33` settings on a condition", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         let power = u.ids().power;
         let done = (0..8).any(|gen_| u.set(91, 33, &format!("\"{gen_},1,1\"")));
         Some(done && u.get(power.0, power.1) == "true" && !u.set(91, 33, "\"999,0,-\""))
@@ -608,7 +608,7 @@ const CHECKS: &[(&str, Check)] = &[
     }),
     ("UV lamp", |id| Unit::follows(id, (1, 3), (2, 7))),
     ("Light for the air quality", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         let light = u.ids().light;
         let bright = u.brightness()[0];
         assert!(u.keeps(light, bright));
@@ -627,7 +627,7 @@ const CHECKS: &[(&str, Check)] = &[
         Some(bad != good && [&bad, &good].iter().all(|d| d.iter().any(|d| *d > 0.0)) && off.iter().all(|d| *d == 0.0))
     }),
     ("Light behind the keys", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         Some(u.key_light().is_some_and(|on| {
             let light = u.ids().light;
@@ -639,7 +639,7 @@ const CHECKS: &[(&str, Check)] = &[
         }))
     }),
     ("Sound for a key", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.run(3000);
         let on = u.press_sounds();
         u.run(3000);
@@ -649,7 +649,7 @@ const CHECKS: &[(&str, Check)] = &[
         Some(on && !u.press_sounds())
     }),
     ("A change at a key reported to the host", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.run(3000);
         // The key switches the unit on, on the 3H it dims the display.
         let (s, p) = if id == "mb3" { (6, 1) } else { u.ids().power };
@@ -662,7 +662,7 @@ const CHECKS: &[(&str, Check)] = &[
     }),
     ("Two keys held: pairing with our companion, factory reset at 15 s", |id| {
         let sent = |lines: &[String], line: &str| lines.iter().any(|l| l == line);
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         let sound = u.ids().sound;
         assert!(u.keeps(sound, "false"));
         // The Elite's original wants ten seconds, the others less than seven.
@@ -677,25 +677,25 @@ const CHECKS: &[(&str, Check)] = &[
         let lines = u.hold_pair(15_500);
         let reset = sent(&lines, "restore") && u.get(sound.0, sound.1) == "true";
         // A companion that has just started may be ours.
-        let mut unknown = Unit::silent(id, Setup::default())?;
+        let mut unknown = Unit::silent(id, Setup::default());
         unknown.run(5000);
         let lines = unknown.hold_pair(short);
         assert!(!sent(&lines, "restore"), "restore to an unknown companion");
         // An original one gets it as from the original firmware.
-        let mut plain = Unit::silent(id, Setup::default())?;
+        let mut plain = Unit::silent(id, Setup::default());
         plain.run(36_000);
         let lines = plain.hold_pair(short);
         Some(reset && sent(&lines, "restore"))
     }),
     ("Update of the controller at the request of the host", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.host().queue.push_back("down update_fw".into());
         // The Elite asks for the file first, which this host does not have.
         u.run(if id == "meb1" { 8000 } else { 3000 });
         Some(u.resets() > 0)
     }),
     ("Free a blocked sensor bus, running and at the start", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.on();
         let (temperature, sound) = (u.ids().temperature, u.ids().sound);
         // A device that holds the line, and a controller that never sees the bus free.
@@ -718,7 +718,7 @@ const CHECKS: &[(&str, Check)] = &[
         let written = both!(u, b => b.ee.borrow().data_writes) > writes;
         // The next start finds the line held, and the settings all the same.
         let stored = both!(u, b => b.ee.borrow().memory.clone());
-        let mut again = Unit::silent(id, Setup::default())?;
+        let mut again = Unit::silent(id, Setup::default());
         let bus = again.buses()[0];
         both!(again, b => {
             b.ee.borrow_mut().memory = stored;
@@ -729,7 +729,7 @@ const CHECKS: &[(&str, Check)] = &[
         Some(written && again.get(power.0, power.1) == "true" && again.get(sound.0, sound.1) == "false" && again.number(temperature).is_some())
     }),
     ("Start again after a hang", |id| {
-        let mut u = Unit::new(id, Setup::default())?;
+        let mut u = Unit::new(id, Setup::default());
         u.run(7000);
         both!(u, b => {
             // An endless loop in RAM that nothing uses.
@@ -780,14 +780,11 @@ fn the_table_is_complete() {
 
 #[test]
 fn every_function_is_as_the_table_says() {
-    let model = std::env::var("SIM_BOARD").unwrap_or_default();
-    let Some(column) = MODELS.iter().position(|m| *m == model) else {
-        eprintln!("skipped: SIM_BOARD is not set");
-        return;
-    };
+    let model = this_model();
+    let column = MODELS.iter().position(|m| *m == model).unwrap();
     // Independent boards: one thread each.
     let results: Vec<_> = std::thread::scope(|scope| {
-        let running: Vec<_> = CHECKS.iter().map(|(name, check)| (name, scope.spawn(move || check(MODELS[column])))).collect();
+        let running: Vec<_> = CHECKS.iter().map(|(name, check)| (name, scope.spawn(move || check(model)))).collect();
         running.into_iter().map(|(name, t)| (*name, t.join())).collect()
     });
     let mut wrong = Vec::new();
@@ -802,24 +799,24 @@ fn every_function_is_as_the_table_says() {
     assert!(wrong.is_empty(), "{model}:\n{}", wrong.join("\n"));
 }
 
-/// The model of this run, if any.
-fn this_model() -> Option<&'static str> {
-    let model = std::env::var("SIM_BOARD").unwrap_or_default();
-    MODELS.into_iter().find(|m| *m == model)
+/// The model of this run.
+fn this_model() -> &'static str {
+    let model = std::env::var("SIM_BOARD").expect("SIM_BOARD is not set");
+    MODELS.into_iter().find(|m| *m == model).expect("no such board")
 }
 
 /// A device that never lets go: the unit starts, says what is wrong, runs on, and leaves
 /// the stored settings alone, also when the line comes back.
 #[test]
 fn a_line_held_for_good_costs_the_sensors_and_not_the_settings() {
-    let Some(id) = this_model() else { return };
-    let Some(mut u) = Unit::new(id, Setup::default()) else { return };
+    let id = this_model();
+    let mut u = Unit::new(id, Setup::default());
     u.on();
     let (power, sound, temperature) = (u.ids().power, u.ids().sound, u.ids().temperature);
     assert!(u.keeps(sound, "false"));
     u.run(3000);
     let stored = both!(u, b => b.ee.borrow().memory.clone());
-    let mut u = Unit::silent(id, Setup::default()).unwrap();
+    let mut u = Unit::silent(id, Setup::default());
     let bus = u.buses()[0];
     both!(u, b => {
         b.ee.borrow_mut().memory = stored.clone();
@@ -849,10 +846,10 @@ fn a_line_held_for_good_costs_the_sensors_and_not_the_settings() {
 /// on its speed. The settings are read at the start, one short read after the other.
 #[test]
 fn no_delay_in_a_transfer_blocks_a_bus() {
-    let Some(id) = this_model() else { return };
+    let id = this_model();
     let lost: Vec<String> = std::thread::scope(|scope| {
         let runs: Vec<_> = (0..6u64).map(|part| scope.spawn(move || {
-            let mut u = Unit::silent(id, Setup::default())?;
+            let mut u = Unit::silent(id, Setup::default());
             for step in 0..6000 {
                 both!(u, b => {
                     let now = b.mcu.ns() + 300_000 + part * 11_000;

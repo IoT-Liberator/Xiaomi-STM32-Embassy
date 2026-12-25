@@ -38,7 +38,7 @@ fn region_should_match_golden(f: &[u8], name: &str, r: (usize, usize, usize, usi
 
 fn wait_for_oled(s: &mut Sim, on: bool, contrast: u8, failure: &str) {
     for _ in 0..50 {
-        s.host_run(20);
+        s.run_ms(20);
         let o = s.b.oled.borrow();
         if o.on == on && (!on || o.contrast == contrast) {
             return;
@@ -54,7 +54,7 @@ fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
 
 #[test]
 fn panel_starts_like_stock_and_shows_the_boot_screen() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.run_ms(300);
     assert!(s.pin_out(2, 6), "display: reset not released");
     {
@@ -96,9 +96,9 @@ fn panel_starts_like_stock_and_shows_the_boot_screen() {
 
 #[test]
 fn panel_follows_brightness_and_power() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
-    s.host_run(2000);
+    s.run_ms(2000);
     wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
     set_ok(&mut s, 6, 1, "1");
     wait_for_oled(&mut s, true, 0x10, "display: dim not applied");
@@ -114,9 +114,9 @@ fn panel_follows_brightness_and_power() {
 
 #[test]
 fn a_touch_leaves_the_panel_dark_while_powered_off() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
-    s.host_run(2000);
+    s.run_ms(2000);
     wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
     set_ok(&mut s, 2, 2, "false");
     wait_for_oled(&mut s, false, 0, "display: panel stayed on with the purifier off");
@@ -131,9 +131,9 @@ fn a_touch_leaves_the_panel_dark_while_powered_off() {
 
 #[test]
 fn pairing_code_is_drawn_and_hidden() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
-    s.host_run(2000);
+    s.run_ms(2000);
     wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
     set_ok(&mut s, 6, 1, "2");
     wait_for_oled(&mut s, false, 0, "display: brightness 0 left the panel on");
@@ -147,9 +147,9 @@ fn pairing_code_is_drawn_and_hidden() {
 
 #[test]
 fn a_window_without_a_code_marks_the_main_screen() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
-    s.host_run(4000);
+    s.run_ms(4000);
     wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
     let caps: u32 = s.host_get(91, 2).parse().unwrap();
     assert_ne!(caps & 32, 0, "display: capability bit 32 (window indicator) missing");
@@ -158,22 +158,22 @@ fn a_window_without_a_code_marks_the_main_screen() {
     let before = save(&s, "plain");
     assert!(region(&before, r.0, r.1, r.2, r.3).iter().all(|&p| p == 0), "display: a timer without a window");
     set_ok(&mut s, 91, 20, "\"300\"");
-    s.host_run(300);
+    s.run_ms(300);
     let marked = save(&s, "window");
     region_should_match_golden(&marked, "main_window_300", r);
     region_should_match_golden(&marked, "main_window_300", mark);
     assert!(s.b.oled.borrow().on, "display: panel went off with the mark");
     set_ok(&mut s, 91, 20, "\"\"");
-    s.host_run(300);
+    s.run_ms(300);
     let after = save(&s, "hidden");
     assert!(region(&after, r.0, r.1, r.2, r.3).iter().all(|&p| p == 0), "display: the timer stayed");
 }
 
 #[test]
 fn identify_beeps_once_and_blinks_the_dark_panel() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
-    s.host_run(2000);
+    s.run_ms(2000);
     let caps: u32 = s.host_get(91, 2).parse().unwrap();
     assert_ne!(caps & 64, 0, "display: capability bit 64 (identify) missing");
     set_ok(&mut s, 5, 1, "false");
@@ -182,7 +182,7 @@ fn identify_beeps_once_and_blinks_the_dark_panel() {
     set_ok(&mut s, 91, 21, "3");
     let (mut beep, mut panel) = (vec![], vec![]);
     for _ in 0..60 {
-        s.host_run(20);
+        s.run_ms(20);
         beep.push(s.buzzer_sounding());
         panel.push(s.b.oled.borrow().on);
     }
@@ -191,27 +191,27 @@ fn identify_beeps_once_and_blinks_the_dark_panel() {
     let changes = panel.windows(2).filter(|w| w[0] != w[1]).count();
     assert!(changes >= 2, "display: panel did not blink ({panel:?})");
     assert!(panel.contains(&true), "display: identify left the panel dark");
-    s.host_run(2000);
+    s.run_ms(2000);
     wait_for_oled(&mut s, false, 0, "display: identify did not end");
     set_ok(&mut s, 91, 21, "60");
-    s.host_run(300);
+    s.run_ms(300);
     set_ok(&mut s, 91, 21, "0");
     wait_for_oled(&mut s, false, 0, "display: identify 0 did not stop");
-    s.host_run(1200);
+    s.run_ms(1200);
     assert!(!s.b.oled.borrow().on, "display: panel lit after identify 0");
     assert_eq!(s.host_set(91, 21, "601"), -4005, "display: 601 s accepted");
 }
 
 #[test]
 fn a_malformed_pairing_code_is_refused() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
-    s.host_run(2000);
+    s.run_ms(2000);
     set_ok(&mut s, 6, 1, "2");
     wait_for_oled(&mut s, false, 0, "display: brightness off left the panel on");
     for bad in ["\"300,34970112332\"", "\"x,34970112332,MT:Y.K9042C00KA0648G00\"", "\"300,1234,MT:Y.K9042C00KA0648G00\""] {
         assert_eq!(s.host_set(91, 20, bad), -4005, "display: {bad} not refused as out of range");
     }
-    s.host_run(300);
+    s.run_ms(300);
     assert!(!s.b.oled.borrow().on, "display: a refused code lit the panel");
 }

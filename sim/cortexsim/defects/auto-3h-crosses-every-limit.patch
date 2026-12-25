@@ -1,0 +1,15 @@
+Board: mb3
+Suite: pm
+Fails: auto_steps_are_those_of_the_original: steps:
+
+--- a/mcu/crates/purifier-core/src/control.rs
++++ b/mcu/crates/purifier-core/src/control.rs
+@@ -108,7 +108,7 @@
+ const STOCK_CLEAN: u16 = 20;
+ const STOCK_CLEAN_AGAIN: u16 = 10;
+ /// Distance from a limit within which a change ends one step early.
+-const STOCK_MARGIN: u16 = 7;
++const STOCK_MARGIN: u16 = 0;
+ 
+ impl SpeedTableRaw {
+     /// Step of the 3H for a reading, 0 to 6, and whether it is near a limit. Step 1 is

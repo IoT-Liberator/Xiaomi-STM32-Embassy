@@ -1,7 +1,8 @@
 //! What ends a run and what comes after it, the same on all five models: a fault, a
 //! panic or a hang of the running firmware stops the fan and starts it again in the
 //! saved mode. The third one stays stopped until a power cycle. The loaders are not
-//! here: a reset starts the application again.
+//! here: a reset starts the application again. `mcu/xtask/src/sim.rs` says which of these
+//! scenarios are for some boards only.
 //!
 //! `fault.rs` has the 3H's stop itself, `pro.rs` the failed starts of the 4 Pro.
 
@@ -62,25 +63,25 @@ type Ids = [(u32, u32, &'static str); 3];
 
 impl Unit {
     /// Running in a favorite level.
-    fn new() -> Option<Self> {
-        let mut u = Self::fresh()?;
+    fn new() -> Self {
+        let mut u = Self::fresh();
         u.run(8000);
         for (s, p, v) in u.ids() {
             u.set(s, p, v);
         }
         u.run(4000);
         assert!(u.clock() > 0, "{}: the fan does not run", u.id);
-        Some(u)
+        u
     }
     /// At power-on.
-    fn fresh() -> Option<Self> {
+    fn fresh() -> Self {
         Self::with_host(20)
     }
     /// With a host that answers every so many ms, 0: never.
-    fn with_host(host_step_ms: u64) -> Option<Self> {
-        let id = std::env::var("SIM_BOARD").ok()?;
+    fn with_host(host_step_ms: u64) -> Self {
+        let id = std::env::var("SIM_BOARD").expect("SIM_BOARD is not set");
         let board = if id == "mb3" {
-            ThreeH(Box::new(common::prepare_with(|o| (o.filter_tag, o.after_reset, o.host_step_ms) = (true, AfterReset::Boot, host_step_ms))?))
+            ThreeH(Box::new(common::prepare_with(|o| (o.filter_tag, o.after_reset, o.host_step_ms) = (true, AfterReset::Boot, host_step_ms))))
         } else {
             let o = ProductOptions {
                 pms_control: true,
@@ -89,9 +90,9 @@ impl Unit {
                 after_reset: AfterReset::Boot,
                 ..Default::default()
             };
-            Other(Box::new(image::board(Product::by_id(&id).unwrap(), o)?))
+            Other(Box::new(image::board(Product::by_id(&id).unwrap(), o)))
         };
-        Some(Unit { id, board, left_at: 0, stopped: false })
+        Unit { id, board, left_at: 0, stopped: false }
     }
     fn ids(&self) -> Ids {
         match self.id.as_str() {
@@ -154,7 +155,8 @@ impl Unit {
         (word >> 16 == 0xB07A && word & 0xFF == !count & 0xFF).then_some(count)
     }
     /// Go on elsewhere, as the main program: an interrupt under way comes to its end
-    /// first.
+    /// first, and so do instructions under a condition (IT), which would skip the first
+    /// ones there.
     fn go_to(&mut self, address: u32) {
         self.go_to_from(0, address);
     }
@@ -162,7 +164,7 @@ impl Unit {
     fn go_to_from(&mut self, level: u32, address: u32) {
         both!(self, b => {
             for _ in 0..100_000 {
-                if b.mcu.cpu.ipsr & 0x1FF == level && b.mcu.cpu.regs.primask == 0 && b.mcu.cpu.regs.basepri == 0 {
+                if b.mcu.cpu.ipsr & 0x1FF == level && b.mcu.cpu.regs.primask == 0 && b.mcu.cpu.regs.basepri == 0 && b.mcu.cpu.it_n == 0 {
                     break;
                 }
                 let next = b.mcu.ns() + 500;
@@ -237,7 +239,7 @@ fn starts_again_twice_after_any_stop() {
     std::thread::scope(|scope| {
         for how in ENDS {
             scope.spawn(move || {
-                let Some(mut u) = Unit::new() else { return };
+                let mut u = Unit::new();
                 let id = u.id.clone();
                 let clock = u.clock();
                 for n in 1..=3 {
@@ -283,7 +285,7 @@ fn power_cycle(u: &mut Unit) {
 /// Ten good minutes, and the count begins again.
 #[test]
 fn forgets_the_stops_after_ten_good_minutes() {
-    let Some(mut u) = Unit::new() else { return };
+    let mut u = Unit::new();
     for n in 1..=4 {
         if n == 3 {
             u.run(605_000);
@@ -298,23 +300,33 @@ fn forgets_the_stops_after_ten_good_minutes() {
 /// `91:7` names the cause, the part that ran and the reason, on every model.
 #[test]
 fn tells_how_the_last_run_ended() {
-    for (how, cause, why) in [(End::Fault, "1", "2"), (End::Panic, "1", "1"), (End::MaskedHang, "3", "0"), (End::Late, "1", "3")] {
-        let Some(mut u) = Unit::new() else { return };
-        u.end(how);
-        u.run(14_000);
-        let last = u.get(91, 7);
-        let parts: Vec<&str> = last.trim_matches('"').split(',').collect();
-        assert_eq!((parts[0], parts[2]), (cause, why), "{} {how:?}: {last}", u.id);
-        assert!(parts[1].parse::<u8>().is_ok_and(|step| (1..=8).contains(&step)), "{last}");
+    let mut u = Unit::fresh();
+    u.run(1500);
+    assert_eq!(u.get(91, 7), "\"0,0,0\"", "{}: at power-on", u.id);
+    // The 3H's motor goes on in its interrupt, so there the watchdog ends a hang.
+    let hang = if u.id == "mb3" { (End::Hang, "3", "0") } else { (End::Hang, "1", "3") };
+    for healthy in [true, false] {
+        for (how, cause, why) in [(End::Fault, "1", "2"), (End::Panic, "1", "1"), hang, (End::MaskedHang, "3", "0"), (End::Late, "1", "3")] {
+            let mut u = if healthy { Unit::new() } else { Unit::fresh() };
+            if !healthy {
+                u.run(1500);
+            }
+            u.end(how);
+            u.run(14_000);
+            let last = u.get(91, 7);
+            let parts: Vec<&str> = last.trim_matches('"').split(',').collect();
+            assert_eq!((parts[0], parts[2]), (cause, why), "{} {how:?}, healthy {healthy}: {last}", u.id);
+            assert!(parts[1].parse::<u8>().is_ok_and(|step| (1..=8).contains(&step)), "{last}");
+        }
     }
 }
 
 /// The page with the loader's mark and the first word of the application.
-fn mark(id: &str) -> Option<(u32, u32)> {
+fn mark(id: &str) -> (u32, u32) {
     match id {
-        "mb5" | "vb4" => Some((0x0800_7800, 0x0800_8000)),
-        "za1" => Some((0x0807_F800, 0x0800_2000)),
-        _ => None,
+        "mb5" | "vb4" => (0x0800_7800, 0x0800_8000),
+        "za1" => (0x0807_F800, 0x0800_2000),
+        _ => panic!("{id} has no such mark"),
     }
 }
 
@@ -322,11 +334,12 @@ fn mark(id: &str) -> Option<(u32, u32)> {
 /// stops, one page is erased, the mark is written, and a reset gives way to the loader.
 #[test]
 fn hands_over_to_the_loader() {
-    for how in ["request", "failed starts", "no host"] {
-        let Some(mut u) = Unit::with_host(if how == "no host" { 0 } else { 20 }) else { return };
-        let Some((page, vectors)) = mark(&u.id) else { return };
+    for how in ["request", "request with a word", "failed starts", "no host"] {
+        let request = how.starts_with("request");
+        let mut u = Unit::with_host(if how == "no host" { 0 } else { 20 });
+        let (page, vectors) = mark(&u.id);
         let id = u.id.clone();
-        let Other(b) = &mut u.board else { return };
+        let Other(b) = &mut u.board else { unreachable!() };
         for at in (page - 4..page + 0x800).step_by(4) {
             b.mcu.load(&(0xA500_0000 | at).to_le_bytes(), at);
         }
@@ -336,13 +349,13 @@ fn hands_over_to_the_loader() {
             ThreeH(_) => 0,
         };
         let expected = match how {
-            "request" => {
+            _ if request => {
                 u.run(8000);
                 let (s, p, v) = u.ids()[0];
                 u.set(s, p, v);
                 u.run(2000);
                 assert!(u.clock() > 0);
-                both!(u, b => b.host.queue.push_back("down update_fw auto".into()));
+                both!(u, b => b.host.queue.push_back(if how == "request" { "down update_fw" } else { "down update_fw auto" }.into()));
                 1
             }
             "failed starts" => {
@@ -359,7 +372,7 @@ fn hands_over_to_the_loader() {
                 4
             }
         };
-        for _ in 0..500 {
+        for _ in 0..if request { 250 } else { 500 } {
             if word(&u, page) == 0xFFFF_FF01 && u.resets() == expected {
                 break;
             }
@@ -368,9 +381,14 @@ fn hands_over_to_the_loader() {
         assert_eq!((word(&u, page), u.resets()), (0xFFFF_FF01, expected), "{id}, {how}: the mark");
         assert!((1..0x200).all(|i| word(&u, page + 4 * i) == u32::MAX), "{id}: one page erased");
         assert_eq!((word(&u, page - 4), word(&u, vectors)), (0xA500_0000 | (page - 4), first), "{id}: nothing else");
-        if how == "request" {
-            let Other(b) = &u.board else { return };
+        if request {
+            let Other(b) = &u.board else { unreachable!() };
+            assert_eq!(b.reset_log[0].1, "SYSRESETREQ");
             assert!(b.fan.borrow().last_stop_us + 40_000 < b.reset_log[0].0 / 1000, "the fan stops first");
+        }
+        if how == "failed starts" {
+            u.run(500);
+            assert_eq!(u.failed_starts(), Some(1), "{id}: three new attempts");
         }
     }
 }
@@ -378,15 +396,12 @@ fn hands_over_to_the_loader() {
 /// The hand-over to the loader hangs, after two stops that counted: it is not the third.
 #[test]
 fn a_stop_during_the_hand_over_does_not_count() {
-    let Some(mut u) = Unit::new() else { return };
+    let mut u = Unit::new();
     // Where the reason is noted: a backup register, or the 3H's reserved RAM.
     let noted = |u: &mut Unit| match &u.board {
         ThreeH(s) => s.b.mcu.mem.read32(0x2003_FFF8) >> 12 & 7,
         Other(b) => b.mcu.sys.p.probe_read(&b.mcu.sys, 0x4000_6C20, 4),
     };
-    if u.id == "meb1" {
-        return;
-    }
     for n in 1..=2 {
         u.hang();
         u.run(16_000);
@@ -417,10 +432,7 @@ fn a_stop_during_the_hand_over_does_not_count() {
 /// The 3H's motor fault is cleared at the panel only, so a restart keeps it.
 #[test]
 fn the_3h_keeps_its_latched_motor_over_a_restart() {
-    let Some(mut u) = Unit::new() else { return };
-    if u.id != "mb3" {
-        return;
-    }
+    let mut u = Unit::new();
     both!(u, b => b.fan.borrow_mut().stalled = true);
     u.run(60_000);
     both!(u, b => b.fan.borrow_mut().stalled = false);
@@ -440,8 +452,8 @@ fn the_3h_keeps_its_latched_motor_over_a_restart() {
 /// supervisor.
 #[test]
 fn the_3h_watchdog_stands_still_with_its_core() {
-    let Some(mut u) = Unit::new() else { return };
-    let ThreeH(s) = &mut u.board else { return };
+    let mut u = Unit::new();
+    let ThreeH(s) = &mut u.board else { panic!("a scenario of the 3H") };
     const FREEZE: u32 = 0xE004_2008;
     const TIM2_TIM4_IWDG: u32 = 1 | 1 << 2 | 1 << 12;
     let sys = s.b.mcu.sys.clone();
@@ -452,10 +464,7 @@ fn the_3h_watchdog_stands_still_with_its_core() {
 /// The 3H drives its motor from an interrupt, which goes on.
 #[test]
 fn a_hang_stops_the_fan_within_200_ms() {
-    let Some(mut u) = Unit::new() else { return };
-    if u.id == "mb3" {
-        return;
-    }
+    let mut u = Unit::new();
     u.hang();
     u.run(140);
     assert!(u.clock() > 0 && u.resets() == 0, "{}: too early", u.id);
@@ -468,16 +477,13 @@ fn a_hang_stops_the_fan_within_200_ms() {
 /// and a host that never stops writing.
 #[test]
 fn no_step_comes_near_the_deadline() {
-    if std::env::var("SIM_BOARD").is_ok_and(|id| id == "mb3") {
-        return;
-    }
     let mut longest = (0.0, 0.0);
     for what in ["start", "running", "busy host", "doors", "no storage, tag or climate sensor", "no tag"] {
         let results = std::thread::scope(|scope| {
             // Pass: the main loop notes its first step. Step: the deadline's count restarts.
             [false, true].map(|steps| scope.spawn(move || gaps(what, steps))).map(|t| t.join().unwrap())
         });
-        let [Some(pass), Some(step)] = results else { return };
+        let [pass, step] = results;
         eprintln!("{what}: pass {pass:.0} ms, step {step:.0} ms");
         longest = (pass.max(longest.0), step.max(longest.1));
     }
@@ -485,15 +491,15 @@ fn no_step_comes_near_the_deadline() {
 }
 
 /// The longest time in ms between two writes.
-fn gaps(what: &str, steps: bool) -> Option<f64> {
-    let mut u = Unit::fresh()?;
+fn gaps(what: &str, steps: bool) -> f64 {
+    let mut u = Unit::fresh();
     let at = match (steps, u.id.as_str()) {
         (true, "vb4") => 0x4000_0424,
         (true, _) => 0x4000_0824,
         (false, "meb1") => 0x4000_2868,
         (false, _) => 0x4000_6C1C,
     };
-    let Other(b) = &mut u.board else { return None };
+    let Other(b) = &mut u.board else { panic!("not for the 3H") };
     if what.starts_with("no storage") {
         b.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut().for_each(Vec::clear);
     }
@@ -504,12 +510,12 @@ fn gaps(what: &str, steps: bool) -> Option<f64> {
     if !from_start {
         u.run(8000);
     }
-    let Other(b) = &mut u.board else { return None };
+    let Other(b) = &mut u.board else { panic!("not for the 3H") };
     b.mcu.sys.watch_writes(Some((at, at + 4)));
     let mut log = vec![];
     let (s, p, v) = u.ids()[0];
     for n in 0..120 {
-        let Other(b) = &mut u.board else { return None };
+        let Other(b) = &mut u.board else { panic!("not for the 3H") };
         match what {
             "busy host" => {
                 b.host.queue.push_back(format!("down set_properties {}", ["5 1 true", "6 1 true", "8 1 false", "2 4 2"][n % 4]));
@@ -522,15 +528,15 @@ fn gaps(what: &str, steps: bool) -> Option<f64> {
             b.host.queue.push_back(format!("down set_properties {s} {p} {v}"));
         }
         u.run(100);
-        let Other(b) = &mut u.board else { return None };
+        let Other(b) = &mut u.board else { panic!("not for the 3H") };
         log.extend(b.mcu.sys.take_watched_writes());
     }
     assert_eq!(u.resets(), 0, "{} {what}: a reset", u.id);
-    let Other(b) = &mut u.board else { return None };
+    let Other(b) = &mut u.board else { panic!("not for the 3H") };
     let clocks = b.mcu.sys.p.f4.clocks.borrow();
     let times: Vec<f64> = log.iter().filter(|w| w.1 == at && (steps || w.2 & 0xFF == 1)).map(|w| clocks.ns(w.0) as f64 / 1e6).collect();
     assert!(times.len() > 100, "{what}: only {} writes", times.len());
-    Some(times.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max))
+    times.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max)
 }
 
 /// A sensor bus that is blocked from before the start does not make the start a failed
@@ -544,7 +550,7 @@ fn a_blocked_bus_does_not_fail_the_start() {
         // runs, with a setting to write.
         let runs = [("free", 0), ("some clocks", 7), ("for good", u32::MAX), ("stuck", 1), ("while it runs", 0)].map(|(name, clocks)| {
             scope.spawn(move || {
-                let mut u = Unit::fresh()?;
+                let mut u = Unit::fresh();
                 let buses: &[usize] = match u.id.as_str() {
                     "mb3" | "meb1" => &[1, 3],
                     "mb5" => &[1],
@@ -590,11 +596,11 @@ fn a_blocked_bus_does_not_fail_the_start() {
                 }
                 assert_eq!(u.resets(), 0, "{name}: a restart");
                 assert_eq!(u.get(91, 1), "1", "{name}: no answer");
-                Some((name, marked, busy / 1000))
+                (name, marked, busy / 1000)
             })
         });
-        let results: Vec<_> = runs.into_iter().filter_map(|run| run.join().unwrap()).collect();
-        let Some((_, Some(usual), _)) = results.first().copied() else { return };
+        let results = runs.map(|run| run.join().unwrap());
+        let usual = results[0].1.expect("free: no healthy mark");
         println!("start: {results:?} (healthy mark in ms, longest work without a rest in us)");
         for (name, marked, busy) in results {
             let marked = marked.unwrap_or_else(|| panic!("{name}: no healthy mark"));

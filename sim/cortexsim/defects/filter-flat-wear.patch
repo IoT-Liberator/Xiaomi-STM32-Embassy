@@ -1,0 +1,16 @@
+Board: mb3
+Suite: filter
+Fails: heavy_air_wears_at_twice_the_rate: wear: next hour missing
+Fails: medium_air_wears_at_one_and_a_half_times_the_rate: wear: next hour missing
+
+--- a/mcu/apps/app-3h/src/filter.rs
++++ b/mcu/apps/app-3h/src/filter.rs
+@@ -164,7 +164,7 @@
+         let running = crate::APPLIED_HZ.load(Ordering::Relaxed) > 0;
+         // The "good" threshold can change over MIIO (13:6).
+         let pm25 = latest_pm();
+-        let wear = bands().classify(running, pm25);
++        let wear = bands().classify(running, pm25).and(Some(Wear::Light));
+         let demand = u32::from(crate::DEMAND_HZ.load(Ordering::Relaxed));
+         if let Some(stats) = account.tick(wear.map(Wear::half_seconds), pm25, demand, volume) {
+             // v17 0x0800F336..0x0800F478, after 300 running passes.

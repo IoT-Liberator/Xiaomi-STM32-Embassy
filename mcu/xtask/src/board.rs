@@ -29,7 +29,7 @@ impl Board {
     pub fn lint(self, opts: crate::cargo::CargoOpts) -> Result<()> {
         let packages: &[(&str, Option<&str>)] = match self {
             Self::Mb3 => &[(MB3.board, Some("hal")), (MB3.app, None)],
-            other => &[("app-purifier", Some(other.id()))],
+            other => &[(other.app(), Some(other.id()))],
         };
         for (package, feature) in packages {
             let mut args = vec!["clippy", "-p", package, "--target", crate::cargo::TARGET];
@@ -47,6 +47,13 @@ impl Board {
             Self::Mb5 => "mb5",
             Self::Vb4 => "vb4",
             Self::Za1 => "za1",
+        }
+    }
+    /// The package of its application, and the name of its ELF.
+    pub fn app(self) -> &'static str {
+        match self {
+            Self::Mb3 => MB3.app,
+            _ => "app-purifier",
         }
     }
     pub const fn product(self) -> Option<slot_image::product::Target> {

@@ -48,7 +48,7 @@ impl Deadline {
                     st.stopped_count_writes += 1;
                 }
             }
-            // A start counts as a feed too (FanModel: CEN 0 -> 1).
+            // A start counts as a feed too (CEN from 0 to 1).
             if a == TIM4 && v & 1 != 0 && !counting(c.saturating_sub(1)) {
                 last_feed = Some(last_feed.map_or(c, |f: u64| f.max(c)));
             }
@@ -86,10 +86,10 @@ fn tim5_enabled_at(log: &[(u64, u32, u32)], c: u64) -> bool {
     cr1 & 1 != 0 && ccer & 0x10 != 0 && arr != 0
 }
 
-fn prepare_fault() -> Option<(Sim, Deadline)> {
-    let s = prepare()?;
+fn prepare_fault() -> (Sim, Deadline) {
+    let s = prepare();
     let d = Deadline::watch(&s);
-    Some((s, d))
+    (s, d)
 }
 
 fn record(s: &Sim) -> u32 {
@@ -104,9 +104,8 @@ fn start_healthy_fan(s: &mut Sim, failure: &str) {
     s.run_ms(300);
 }
 
-/// "Enter Through The Stand-In Loader": after the reset the core is
-/// halted with RAM kept; the stand-in selects the slot's table, restores
-/// the hand-off state and resumes the core in the loader epilogue.
+/// After the reset the core is halted with RAM kept: select the slot's table, restore
+/// what the loader leaves behind and resume the core at the loader's end.
 fn enter_through_the_stand_in_loader(s: &mut Sim) {
     s.preset_stock_handoff();
     s.write32(0xE000_ED08, 0x0800_C200);
@@ -127,7 +126,7 @@ fn wait_for_fault_healthy_mark(s: &mut Sim) {
         if record(s) == 0xB07A_00FF {
             return;
         }
-        s.host_run(50);
+        s.run_ms(50);
     }
     panic!("fault: healthy mark missing");
 }
@@ -255,7 +254,7 @@ fn handler_stopped_the_timer(s: &Sim, d: &mut Deadline) {
 }
 
 fn fault_before_mark_requests_reset(fault: Fault) {
-    let Some((mut s, _d)) = prepare_fault() else { return };
+    let (mut s, _d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     assert_eq!(record(&s), 0xB07A_01FE, "fault: wrong record");
@@ -268,7 +267,7 @@ fn fault_before_mark_requests_reset(fault: Fault) {
 
 /// The firmware starts again, and the next start judges the stop (`restart.rs`).
 fn fault_after_mark_requests_reset(fault: Fault, expected: &[&str]) {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+    let (mut s, mut d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     assert_eq!(s.clock(), DEMAND_HZ, "fault: fan not running before injection");
@@ -332,7 +331,7 @@ fn wait_for_timer_expiry(s: &mut Sim, max_ms: u64, failure: &str) {
 
 #[test]
 fn three_faulting_starts_end_in_the_loader_window() {
-    let Some((mut s, _d)) = prepare_fault() else { return };
+    let (mut s, _d) = prepare_fault();
     for expected in [0xB07A_01FEu32, 0xB07A_02FD, 0xB07A_03FC] {
         let resets = s.b.reset_log.len();
         enter_through_the_stand_in_loader(&mut s);
@@ -350,7 +349,7 @@ fn three_faulting_starts_end_in_the_loader_window() {
     enter_through_the_stand_in_loader(&mut s);
     s.b.mcu.load(&0x4770u16.to_le_bytes(), 0x0800_0120);
     s.b.mcu.load(&0x0800_0121u32.to_le_bytes(), 0x0800_003C);
-    // RunEpisodes counts from power-on, so compare with the count at the entry.
+    // The starts of the fan count from power-on, so compare with the count at the entry.
     let episodes = s.episodes();
     s.run_ms(200);
     assert_eq!(s.pc(), 0x0800_010C, "fault: loader did not regain control after three faulting starts");
@@ -400,7 +399,7 @@ fn a_critical_section_stall_before_the_healthy_mark_stops_the_fan_and_requests_a
 
 #[test]
 fn a_fault_with_a_damaged_record_halts() {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+    let (mut s, mut d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     s.write32(RECORD, 0x1234_5678);
@@ -414,7 +413,7 @@ fn a_fault_with_a_damaged_record_halts() {
 
 #[test]
 fn a_fault_silences_the_buzzer() {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+    let (mut s, mut d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
     wait_for_fault_healthy_mark(&mut s);
     // Without a valid record it halts, so that what the handler did can be seen.
@@ -446,27 +445,27 @@ fn a_fault_silences_the_buzzer() {
 }
 
 #[test]
-fn s3a_panic_stops_the_clock_and_requests_a_reset() {
+fn a_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset() {
     fault_after_mark_requests_reset(Fault::Panic, &["fault: panic", "injected"]);
 }
 
 /// The core escalates the disabled UsageFault to HardFault, as ARMv7-M says:
 /// the log names the HardFault (CortexSim's docs/SCENARIO_TIMING.md).
 #[test]
-fn s3a_undefined_instruction_stops_the_clock_and_requests_a_reset() {
+fn an_undefined_instruction_after_the_healthy_mark_stops_the_fan_and_requests_a_reset() {
     fault_after_mark_requests_reset(Fault::UndefinedInstruction, &["fault: HardFault"]);
 }
 
 #[test]
-fn s3a_unexpected_interrupt_stops_the_clock_and_requests_a_reset() {
+fn an_unexpected_interrupt_after_the_healthy_mark_stops_the_fan_and_requests_a_reset() {
     fault_after_mark_requests_reset(Fault::StrayInterrupt, &["fault: unexpected interrupt 85"]);
 }
 
 /// Jumps to the handler code with an exhausted stack; does not exercise
 /// CPU exception entry.
 #[test]
-fn s3a_hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+fn hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
+    let (mut s, mut d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     wait_for_fault_healthy_mark(&mut s);
@@ -501,13 +500,13 @@ fn s3a_hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
 }
 
 #[test]
-fn s3a_panic_in_the_supervisor_executor_stops_the_clock_and_requests_a_reset() {
+fn a_supervisor_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset() {
     fault_after_mark_requests_reset(Fault::SupervisorPanic, &["fault: panic", "injected supervisor panic"]);
 }
 
 #[test]
 fn fault_after_door_open_does_not_restart() {
-    let Some((mut s, _d)) = prepare_fault() else { return };
+    let (mut s, _d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
     s.run_ms(1000);
     wait_for_fault_healthy_mark(&mut s);
@@ -525,7 +524,7 @@ fn fault_after_door_open_does_not_restart() {
 
 #[test]
 fn control_fan_runs_for_five_seconds() {
-    let Some((mut s, _d)) = prepare_fault() else { return };
+    let (mut s, _d) = prepare_fault();
     start_healthy_fan(&mut s, "fault: fan did not start");
     for _ in 0..50 {
         s.run_ms(100);
@@ -537,7 +536,7 @@ fn control_fan_runs_for_five_seconds() {
 /// as TRGO in one-pulse mode.
 #[test]
 fn fan_timer_is_gated_by_the_deadline_timer() {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+    let (mut s, mut d) = prepare_fault();
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     assert_eq!(s.read32(TIM5 + 8) & 0x77, 0x25, "deadline: fan timer is not gated");
     assert_eq!(s.read32(TIM4) & 0x9, 0x9, "deadline: TIM4 is not counting in one-pulse mode");
@@ -547,8 +546,8 @@ fn fan_timer_is_gated_by_the_deadline_timer() {
 /// The compare (tick) interrupt is lost; the deadline interrupt still
 /// fires and runs the fault stop.
 #[test]
-fn s3b_lost_supervisor_tick_stops_the_clock_and_requests_a_reset() {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+fn lost_supervisor_tick_stops_the_clock_and_requests_a_reset() {
+    let (mut s, mut d) = prepare_fault();
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     let lost = s.now_us() as i64;
     // TIM4 DIER: CC1IE off, UIE on.
@@ -568,8 +567,8 @@ fn s3b_lost_supervisor_tick_stops_the_clock_and_requests_a_reset() {
 /// Neither the tick nor the deadline interrupt arrives: the supervisor
 /// sleeps forever and only the gate acts.
 #[test]
-fn s3b_lost_timer_interrupts_close_the_hardware_gate() {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+fn lost_timer_interrupts_close_the_hardware_gate() {
+    let (mut s, mut d) = prepare_fault();
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     let lost = s.now_us() as i64;
     s.write32(TIM4 + 0x0C, 0x0);
@@ -586,8 +585,8 @@ fn s3b_lost_timer_interrupts_close_the_hardware_gate() {
 /// The supervisor spins at its own priority with interrupts enabled (e.g.
 /// a log call that never returns).
 #[test]
-fn s3b_stalled_supervisor_is_preempted_by_the_deadline_interrupt() {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+fn stalled_supervisor_is_preempted_by_the_deadline_interrupt() {
+    let (mut s, mut d) = prepare_fault();
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     inject_fault(&mut s, Fault::SupervisorStall);
     wait_for_timer_expiry(&mut s, 200, "deadline: clock did not stop after the supervisor stalled");
@@ -605,7 +604,7 @@ fn s3b_stalled_supervisor_is_preempted_by_the_deadline_interrupt() {
 /// corrupt what the section protects.
 #[test]
 fn only_the_supervisor_deadline_is_above_the_critical_section_mask() {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+    let (mut s, mut d) = prepare_fault();
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     for word in 0..25u32 {
         let value = s.read32(0xE000_E400 + 4 * word);
@@ -628,8 +627,8 @@ fn only_the_supervisor_deadline_is_above_the_critical_section_mask() {
 /// supervisor, its tick and the time base are all held off; the deadline
 /// interrupt is above the mask, so the fault stop still runs.
 #[test]
-fn s3b_supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt() {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+fn supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt() {
+    let (mut s, mut d) = prepare_fault();
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     inject_fault(&mut s, Fault::SectionStall);
     wait_for_timer_expiry(&mut s, 200, "deadline: clock did not stop inside a critical section");
@@ -644,8 +643,8 @@ fn s3b_supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_inter
 /// Every interrupt is masked (PRIMASK) and the CPU spins: no handler can
 /// run, the gate alone removes the fan clock.
 #[test]
-fn s3b_masked_interrupts_close_the_hardware_gate() {
-    let Some((mut s, mut d)) = prepare_fault() else { return };
+fn masked_interrupts_close_the_hardware_gate() {
+    let (mut s, mut d) = prepare_fault();
     running_fan_with_an_armed_deadline(&mut s, &mut d);
     inject_fault(&mut s, Fault::MaskedStall);
     wait_for_timer_expiry(&mut s, 200, "deadline: clock did not stop with interrupts masked");

@@ -1,0 +1,15 @@
+Board: mb3
+Suite: bootattempt
+Fails: after_three_unhealthy_attempts_control_returns_to_the_loader: bootattempt: loader did not regain control
+
+--- a/mcu/apps/app-3h/src/startup.rs
++++ b/mcu/apps/app-3h/src/startup.rs
+@@ -125,7 +125,7 @@
+     fresh = const board_3h::boot_attempt::encode(1),
+     zero = const board_3h::boot_attempt::encode(0),
+     loader = const board_3h::flash_map::BOOTLOADER.start,
+-    check_limit = const 1u8,
++    check_limit = const 0u8,
+ );
+ 
+ // A left-over request arrived before the reset entry could mask interrupts. Its source cannot

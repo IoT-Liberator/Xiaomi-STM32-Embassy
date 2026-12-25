@@ -1,0 +1,15 @@
+Board: mb3
+Suite: buzzer
+Fails: update_hold_silences_the_panel: buzzer: tone during update hold
+
+--- a/mcu/apps/app-3h/src/control.rs
++++ b/mcu/apps/app-3h/src/control.rs
+@@ -148,7 +148,7 @@
+             Either4::Third(()) | Either4::Fourth(()) => {}
+         }
+         let hold = link.update_hold();
+-        if link.take_update_silence() {
++        if link.take_update_silence() && false {
+             crate::beep::request(crate::beep::BeepRequest::Silence);
+         }
+         match link.take_commissioning() {

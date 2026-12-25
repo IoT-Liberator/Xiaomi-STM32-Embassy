@@ -101,7 +101,7 @@ reset or RCC reset effects. On a real 3H the stock bootloader hands over to this
   and line 5 assert their requests and keep them asserted. One request is taken at once through the slot's table;
   the test requires interrupts masked and thread mode four steps later, then a normal start. (3) The preset is
   visible, so the tests are not vacuous.
-- [Defects](../sim/cortexsim/mutants/): `handoff-not-cleaned` must fail tests 1 and 2 (it ends in the unhandled-interrupt fault stop);
+- [Defects](../sim/cortexsim/defects/): `handoff-not-cleaned` must fail tests 1 and 2 (it ends in the unhandled-interrupt fault stop);
   `early-irq-not-silenced` (the stub returns without masking) must fail test 2.
 
 The second test starts the processor in the stand-in and raises the requests after two instructions, which is also

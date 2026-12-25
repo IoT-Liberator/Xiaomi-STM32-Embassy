@@ -13,15 +13,22 @@ From `mcu/`, with the [firmware toolchain](../../docs/LOCAL_VALIDATION.md):
 ```sh
 cargo xtask sim                       # 3H
 cargo xtask sim --board meb1          # or mb5, vb4, za1
-cargo xtask sim-mutants               # or --only NAME, --shard 1/4
+cargo xtask sim --board vb4 door      # only the scenarios with this word in their name
+cargo xtask sim --suite restart       # only this test file
+cargo xtask sim-defects               # or --only NAME, --shard 1/4
 ```
 
 `xtask` packs the image of the board, prints its SHA-256 and runs the scenarios on
 that file, the bytes that go onto a unit. The ELF beside it gives the names of
 symbols and log messages ([`tests/common/mod.rs`](tests/common/mod.rs),
-[`tests/image/mod.rs`](tests/image/mod.rs)). Arguments for `cargo test` go after
-`--`. A scenario also fails when the firmware uses a register or an address that
+[`tests/image/mod.rs`](tests/image/mod.rs)). Options of the test program go after
+`--`, for example `-- --nocapture`. A scenario also fails when the firmware uses a register or an address that
 the simulator does not model.
+
+Only the scenarios of the board are started, and the run fails if not every one of
+them ran. [`sim.rs`](../../mcu/xtask/src/sim.rs) has the test files of each board. A
+scenario with a board in its name, such as `mb5::…` or `mb5_…`, is for that board. A new
+test file goes into that list.
 
 Unusual states are made from outside: a silent sensor, a noisy EEPROM, a panic, a
 hang, a lost interrupt. The firmware has no code for the tests.
@@ -35,6 +42,12 @@ The simulator's revision is fixed in [`Cargo.toml`](Cargo.toml) and
 and tries every row. What the table promises must work, and what it leaves out
 must be missing for the reason given there. A new function goes into the table
 and into this test.
+
+[`tests/restart.rs`](tests/restart.rs) ends a run by a fault, a panic, a hang and a late
+main loop. The unit starts again in its mode, the third time it stays stopped until a
+power cycle, and `91:7` tells how the run ended. The 4, 4 Pro and Smartmi hand over to
+their loader at an update offer, after three failed starts and without a host. The file
+also measures how long the main loop takes and holds a sensor bus blocked through a start.
 
 ## 3H scenarios
 
@@ -63,25 +76,32 @@ is a separate test in the companion repository.
    or Smartmi gestures, gas readings and humidity compensation.
 3. Restore saved power and offer `down update_fw`. Check that the motor
    stops, the sampled flash word at `0x08008000` is unchanged and no second
-   model announcement appears. The 4 Pro resets into its loader, the others stay
-   in update hold.
+   model announcement appears. The 4, 4 Pro and Smartmi reset into their loader, the
+   Elite prepares to take the file.
 4. Run with every device sending at its own pace.
 
 On the 4 and 4 Pro more scenarios cover the particle sensor's supply, doors and
 lid, the limit without a readable filter tag, the use written to the tag and the
 air-quality light. [`tests/pro.rs`](tests/pro.rs) adds the 4 Pro's tones, failed
-starts, faults, watchdog, start from an inherited state and the hand-over to the
-loader. The [board register probe](../../mcu/boards/purifier-ports/PORTS.md)
+starts, watchdog, and starts from an inherited state and behind a loader that uses all of
+RAM.
+
+The Elite writes a new application itself. [`tests/elite.rs`](tests/elite.rs) sends it
+files, whole, damaged, disturbed on the way and cut off, and checks what is left in the
+flash for its loader: the file, and a mark only behind a whole and right one.
+
+The [board register probe](../../mcu/boards/purifier-ports/PORTS.md)
 covers additional pin, timer, feedback and interrupt behaviour. None of these
 scenarios runs a manufacturer bootloader.
 
 ## Deliberate defects
 
-Each file in [`mutants/`](mutants/) is a patch with one defect. Its header names
-the board, the suite, and the scenarios that must fail with their messages.
-`sim-mutants` copies the sources into `target/defects`, applies the patch, builds
+Each file in [`defects/`](defects/) is a patch with one defect. Its header names
+the board, the suite (a file in `tests/`), and the scenarios that must fail, by their
+function names, each with the message it must fail with.
+`sim-defects` copies the sources into `target/defects`, applies the patch, builds
 the copy with the ordinary command and runs the scenarios the header names. They
 must pass without the defect first. A name that no scenario has, another failure or a setup
-error does not count. A patch that no longer applies stops the run. The copy is
+error does not count. A patch that does not apply stops the run. The copy is
 marked, and `pack` refuses it.
 `--only` accepts comma-separated names and cannot be combined with `--shard`.

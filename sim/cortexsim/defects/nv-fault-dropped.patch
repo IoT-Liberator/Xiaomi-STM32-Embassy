@@ -1,0 +1,15 @@
+Board: mb3
+Suite: nv
+Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use: nvm: 91:3 bit 5 missing
+
+--- a/mcu/crates/link-service/src/front.rs
++++ b/mcu/crates/link-service/src/front.rs
+@@ -654,7 +654,7 @@
+             ext_caps |= caps::SENSOR_SERIAL;
+         }
+         let fw = self.identity.fw;
+-        let faults = fault_mask(&snap);
++        let faults = fault_mask(&snap) & !crate::fault::NVM;
+         let ext16 = Ext16 {
+             caps: ext_caps,
+             faults,

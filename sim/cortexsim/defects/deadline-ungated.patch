@@ -1,0 +1,20 @@
+Board: mb3
+Suite: fault
+Fails: fan_timer_is_gated_by_the_deadline_timer: deadline: fan timer is not gated
+Fails: lost_timer_interrupts_close_the_hardware_gate: deadline: clock did not stop within 50 ms
+Fails: masked_interrupts_close_the_hardware_gate: deadline: clock did not stop with interrupts masked
+
+--- a/mcu/boards/board-3h/src/fan_clock.rs
++++ b/mcu/boards/board-3h/src/fan_clock.rs
+@@ -72,11 +72,6 @@
+         );
+         // TIM5 counts only while TIM4's TRGO (ITR2 on TIM5, RM0402) is high, that is while the
+         // supervisor deadline timer is counting; [V] verify the trigger routing on hardware.
+-        embassy_stm32::pac::TIM5.smcr().write(|w| {
+-            use embassy_stm32::pac::timer::vals::{Sms, Ts};
+-            w.set_ts(Ts::ITR2);
+-            w.set_sms(Sms::GATED_MODE);
+-        });
+         Self {
+             drive: FanDrive::new(Tim5Hw { pwm }, WholeHz::<FAN_TIMER_HZ>),
+         }

@@ -13,7 +13,7 @@ fn door_events(s: &Sim, since: u64) -> usize {
 
 #[test]
 fn door_event_is_reported_and_the_level_follows() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
     let since = s.host_now();
     s.b.set_door(true);
@@ -21,7 +21,7 @@ fn door_event_is_reported_and_the_level_follows() {
     s.host_wait_value(15, 5, "true", 1000, 200).unwrap();
     s.b.set_door(false);
     s.host_wait_value(15, 5, "false", 1000, 200).unwrap();
-    s.host_run(600);
+    s.run_ms(600);
     assert_eq!(door_events(&s, since), 1, "events-door: one opening, one event");
 }
 
@@ -32,9 +32,9 @@ fn door_event_is_reported_and_the_level_follows() {
 #[test]
 fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
     for later in [0, 11, 23, 37] {
-        let Some(mut s) = prepare_link() else { return };
+        let mut s = prepare_link();
         s.establish();
-        s.wait_for_link_clock(hz::AUTO, FIRST_START_MS, "events-pulse: fan did not start");
+        s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("events-pulse: fan did not start");
         s.run_ms(later);
         let since = s.host_now();
         s.b.set_door(true);
@@ -50,23 +50,23 @@ fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
 /// closes: one event.
 #[test]
 fn a_sustained_opening_is_reported_exactly_once() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
     let since = s.host_now();
     s.b.set_door(true);
     s.host_wait_event(9, 2, 400, Some(since)).unwrap();
-    s.host_run(1200);
+    s.run_ms(1200);
     s.b.set_door(false);
-    s.host_run(1200);
+    s.run_ms(1200);
     assert_eq!(door_events(&s, since), 1, "events-once: the opening was reported more than once");
 }
 
 #[test]
 fn no_event_for_a_door_already_open_at_link_up() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.b.set_door(true);
     s.establish();
-    s.host_run(1000);
+    s.run_ms(1000);
     assert_eq!(door_events(&s, 0), 0, "events: unexpected initial door event");
     assert_eq!(s.host_get(15, 5), "true", "events: 15:5 does not show the open door");
 }
@@ -75,12 +75,12 @@ fn no_event_for_a_door_already_open_at_link_up() {
 /// readable at 15:5.
 #[test]
 fn an_unanswered_door_event_is_sent_three_times_at_most() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
     s.b.host.event_answers.insert((9, 2), EventAnswer::None);
     let since = s.host_now();
     s.b.set_door(true);
-    s.host_run(6000);
+    s.run_ms(6000);
     assert_eq!(door_events(&s, since), 3, "events: expected three tries of an unanswered event");
     assert_eq!(s.host_get(15, 5), "true", "events: 15:5 does not show the open door");
 }
@@ -89,14 +89,14 @@ fn an_unanswered_door_event_is_sent_three_times_at_most() {
 /// entering the latch clears the backoff bit.
 #[test]
 fn stall_fault_reaches_the_fault_mask() {
-    let Some(mut s) = prepare_link() else { return };
+    let mut s = prepare_link();
     s.establish();
-    s.wait_for_link_clock(hz::AUTO, FIRST_START_MS, "events: fan did not start");
-    s.host_run(300);
+    s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("events: fan did not start");
+    s.run_ms(300);
     let since = s.host_now();
     s.b.set_stalled(true);
     // Three runs of 5 to 7 s, 10 s apart.
-    s.host_run(48_000);
+    s.run_ms(48_000);
     let masks: Vec<u32> = s.b.host.values_since(91, 3, since).iter().map(|m| m.parse().unwrap()).collect();
     assert!(masks.iter().any(|m| m & 1 != 0), "events: stall bit missing from 91:3");
     assert!(masks.iter().any(|m| m & 2 != 0), "events: latch bit missing from 91:3");

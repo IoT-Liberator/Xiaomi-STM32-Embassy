@@ -3,8 +3,8 @@
 //! that is missing or has a tag.
 //!
 //! `cargo xtask sim --board meb1` names the board and its image: SIM_BOARD,
-//! SIM_FILE, SIM_ELF and SIM_VERSION. The tests of the other boards then stay
-//! out of the run.
+//! SIM_FILE, SIM_ELF and SIM_VERSION. It runs the tests without a board in their name
+//! and those that name this one.
 
 mod image;
 
@@ -24,26 +24,26 @@ use cortexsim_purifier::product::{Display, Product, ProductBoard, ProductOptions
 struct Sim {
     b: ProductBoard,
     id: &'static str,
-    /// Virtual ms the host has run, as MiioHost.py counts them.
+    /// Virtual ms the host has run.
     now: u64,
 }
 
-/// "Start Product": the EEPROM blank, with the marker on the 4 and 4 Pro;
+/// The EEPROM blank, with the marker on the 4 and 4 Pro;
 /// the particle sensor sends only what the scenario injects.
-fn start(id: &str) -> Option<Sim> {
+fn start(id: &str) -> Sim {
     start_with(id, |o| o.pms_period_ms = 0)
 }
 
-fn start_with(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
+fn start_with(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Sim {
     let p = Product::by_id(id).unwrap();
     // The sensor sleeps until the firmware raises its line, as on a unit.
     let mut o = ProductOptions { pms_control: true, ..Default::default() };
     f(&mut o);
-    Some(Sim { b: image::board(p, o)?, id: p.id, now: 0 })
+    Sim { b: image::board(p, o), id: p.id, now: 0 }
 }
 
 impl Sim {
-    /// "Host Run". The run must not stop early or touch anything unmapped
+    /// The run must not stop early or touch anything unmapped
     /// or unmodelled.
     fn run(&mut self, ms: u64) {
         let st = self.b.run_ms(ms);
@@ -97,7 +97,7 @@ impl Sim {
         let v = self.get(siid, piid);
         assert_eq!(v, expected, "{} {siid}:{piid}", self.id);
     }
-    /// "Establish Link".
+    /// The first poll, then the probe of service 91.
     fn establish(&mut self) {
         self.wait_line("get_down", 4000);
         self.property(91, 1, "1");
@@ -132,7 +132,7 @@ impl Sim {
             _ => 0x4C,
         }
     }
-    /// "Send Particle Sample": an H44 frame, 20 PM2.5, 80 in the third
+    /// An H44 frame, 20 PM2.5, 80 in the third
     /// word, the index in the fourth and a flag in the last.
     fn particles(&mut self, flag: u16, index: u16) {
         {
@@ -143,9 +143,8 @@ impl Sim {
     }
 }
 
-/// "Board Boots And Exchanges MIIO".
 fn boots_and_exchanges_miio(id: &str) {
-    let Some(mut s) = start(id) else { return };
+    let mut s = start(id);
     s.wait_line("get_down", 4000);
     let text = s.b.host.lines_since("", 0).join("\r");
     assert!(text.contains(&format!(".{id}")), "{text}");
@@ -218,9 +217,8 @@ fn boots_and_exchanges_miio(id: &str) {
     }
 }
 
-/// "Two UARTs Climate And Product Controls".
 fn uarts_climate_and_controls(id: &str) {
-    let Some(mut s) = start(id) else { return };
+    let mut s = start(id);
     s.establish();
     s.set(2, 1, "true");
     s.particles(0, 8);
@@ -293,9 +291,8 @@ fn uarts_climate_and_controls(id: &str) {
     }
 }
 
-/// "Verified Transfer Boots With Saved Power And Holds On Update".
-fn boots_with_saved_power_and_holds_on_update(id: &str) {
-    let Some(mut s) = start(id) else { return };
+fn starts_with_saved_power_and_stops_for_an_update(id: &str) {
+    let mut s = start(id);
     let width = if s.four() { 4 } else { 1 };
     for i in 0..width {
         let at = s.power_at() + i;
@@ -327,11 +324,11 @@ fn boots_with_saved_power_and_holds_on_update(id: &str) {
     assert_eq!(s.b.reset_log.iter().map(|r| r.1).collect::<Vec<_>>(), resets);
 }
 
-/// Not in the Robot suite: everything on the board at its own pace, 15 s.
+/// Everything on the board at its own pace, 15 s.
 /// The tach reaches the firmware as a speed, the sensor frames as PM2.5,
 /// no bus transfer fails and the display gets no command it cannot take.
 fn runs_with_every_device_live(id: &str) {
-    let Some(mut s) = start_with(id, |_| {}) else { return };
+    let mut s = start_with(id, |_| {});
     s.b.pms.borrow_mut().pm25 = 35;
     s.establish();
     s.set(2, 1, "true");
@@ -359,7 +356,7 @@ fn runs_with_every_device_live(id: &str) {
 /// The reader is optional, and the top Favorite level needs a tag.
 fn top_favorite_needs_a_tag(id: &str) {
     for (reader, tag, rpm) in [(false, false, Some("600")), (true, true, None)] {
-        let Some(mut s) = start_with(id, |o| (o.reader, o.filter_tag) = (reader, tag)) else { return };
+        let mut s = start_with(id, |o| (o.reader, o.filter_tag) = (reader, tag));
         s.establish();
         s.set(2, 1, "true");
         s.run(1000);
@@ -375,7 +372,7 @@ fn top_favorite_needs_a_tag(id: &str) {
 }
 
 /// The 4 and 4 Pro with a filter tag.
-fn four(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
+fn four(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Sim {
     start_with(id, |o| {
         o.filter_tag = true;
         f(o);
@@ -383,7 +380,7 @@ fn four(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Option<Sim> {
 }
 
 fn four_reads_particles_through_the_sensor_line(id: &str) {
-    let Some(mut s) = four(id, |_| {}) else { return };
+    let mut s = four(id, |_| {});
     s.establish();
     s.run(9000);
     let asleep = s.b.pms.borrow().frames_sent;
@@ -407,8 +404,8 @@ fn four_reads_particles_through_the_sensor_line(id: &str) {
 
 /// 91:4 is the program in the transfer file, 91:6 the controller's ID words.
 fn describes_its_program(id: &str) {
-    let Some(mut s) = start(id) else { return };
-    let Some(file) = image::file() else { return };
+    let mut s = start(id);
+    let file = image::file().expect("SIM_FILE is not set");
     let program = match id {
         "meb1" => &file[8..file.len() - 4],
         _ => &file[..file.len() - 6],
@@ -425,7 +422,7 @@ fn describes_its_program(id: &str) {
 
 /// Ionizer, plasma and UV go off within a millisecond of an opening door.
 fn stops_charging_at_an_open_door(id: &str) {
-    let Some(mut s) = start(id) else { return };
+    let mut s = start(id);
     let pins: &[(u8, u8)] = if id == "meb1" { &[(2, 11), (1, 3)] } else { &[(2, 13)] };
     let on = |s: &Sim| pins.iter().filter(|p| s.b.mcu.sys.p.f4.level(p.0, p.1)).count();
     s.establish();
@@ -445,7 +442,7 @@ fn stops_charging_at_an_open_door(id: &str) {
 /// Two keys held for eight seconds: our companion never gets `restore`, which it
 /// takes for a factory reset.
 fn two_keys_leave_our_companion_alone(id: &str) {
-    let Some(mut s) = start(id) else { return };
+    let mut s = start(id);
     s.establish();
     assert_eq!(s.get(91, 1), "1");
     let press = |s: &mut Sim, down: bool| {
@@ -466,7 +463,7 @@ fn two_keys_leave_our_companion_alone(id: &str) {
 /// Elite and Smartmi: the particle sensor runs with the unit, and the Elite's motor
 /// has its supply before the clock and loses its release at an open door.
 fn powers_its_sensor_and_motor(id: &str) {
-    let Some(mut s) = start_with(id, |o| o.filter_tag = true) else { return };
+    let mut s = start_with(id, |o| o.filter_tag = true);
     let elite = id == "meb1";
     let sensor = if elite { (0, 0) } else { (0, 15) };
     let level = |s: &Sim, pin: (u8, u8)| s.b.mcu.sys.p.f4.level(pin.0, pin.1);
@@ -511,7 +508,7 @@ fn powers_its_sensor_and_motor(id: &str) {
 
 /// PM1.0, PM10, the sensor's fan and its kind. The 4 and 4 Pro take all three kinds.
 fn names_its_particle_sensor(id: &str) {
-    let Some(mut s) = start_with(id, |o| o.filter_tag = true) else { return };
+    let mut s = start_with(id, |o| o.filter_tag = true);
     {
         let mut p = s.b.pms.borrow_mut();
         (p.header, p.pm1, p.pm25, p.pm10, p.words[0]) = (0x44, 7, 12, 21, 9);
@@ -548,7 +545,7 @@ fn names_its_particle_sensor(id: &str) {
 
 /// A dark display lets the sensor sleep: it may not hide a dead one.
 fn four_notices_a_dead_sensor_in_the_dark(id: &str) {
-    let Some(mut s) = four(id, |_| {}) else { return };
+    let mut s = four(id, |_| {});
     s.b.pms.borrow_mut().pm25 = 200;
     s.establish();
     s.set(2, 1, "true");
@@ -572,7 +569,7 @@ fn four_notices_a_dead_sensor_in_the_dark(id: &str) {
 
 /// Out of reach without an opened door, past the time of a write.
 fn four_leaves_a_silent_tag_alone(id: &str) {
-    let Some(mut s) = four(id, |_| {}) else { return };
+    let mut s = four(id, |_| {});
     let reader = s.b.rfid.clone().unwrap();
     s.establish();
     s.set(2, 1, "true");
@@ -621,7 +618,7 @@ impl I2cDevice for Hanging {
 fn four_resets_a_hanging_reader(id: &str) {
     // A hang that a reset ends, one that it does not, and one with a door.
     for (cured, door) in [(true, false), (false, false), (true, true)] {
-        let Some(mut s) = four(id, |_| {}) else { return };
+        let mut s = four(id, |_| {});
         let reader = s.b.rfid.clone().unwrap();
         let (hangs, refused) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0)));
         let reset = s.b.product.reader_reset;
@@ -671,7 +668,7 @@ fn four_resets_a_hanging_reader(id: &str) {
 
 fn four_stays_off_after_an_open_door(id: &str) {
     let rail = if id == "vb4" { (1, 5) } else { (2, 3) };
-    let Some(mut s) = four(id, |_| {}) else { return };
+    let mut s = four(id, |_| {});
     let level = |s: &Sim| s.b.mcu.sys.p.f4.level(rail.0, rail.1);
     s.establish();
     for (lid, event) in [(false, 3), (true, 4)] {
@@ -702,7 +699,7 @@ fn four_stays_off_after_an_open_door(id: &str) {
 
 /// The frames that reach the panel are the reference pictures of the model.
 fn shows_the_pictures_of_the_model(id: &str) {
-    let Some(mut s) = start(id) else { return };
+    let mut s = start(id);
     let model = match id {
         "mb5" => "4",
         "vb4" => "4pro",
@@ -736,7 +733,7 @@ fn shows_the_pictures_of_the_model(id: &str) {
 fn four_needs_a_readable_tag_above_600(id: &str) {
     // A tag, none, and one that refuses the password.
     for (tag, wrong) in [(true, false), (false, false), (true, true)] {
-        let Some(mut s) = four(id, |o| o.filter_tag = tag) else { return };
+        let mut s = four(id, |o| o.filter_tag = tag);
         if wrong {
             s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().password = Password::Fixed([1, 2, 3, 4]);
         }
@@ -760,7 +757,7 @@ fn four_needs_a_readable_tag_above_600(id: &str) {
 }
 
 fn four_counts_the_filter_on_its_tag(id: &str) {
-    let Some(mut s) = four(id, |_| {}) else { return };
+    let mut s = four(id, |_| {});
     let reader = s.b.rfid.clone().unwrap();
     reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
     let used = || reader.borrow().tag.as_ref().unwrap().word(8);
@@ -791,7 +788,7 @@ fn four_counts_the_filter_on_its_tag(id: &str) {
 
 /// The tag's UID and description, as read and as reported.
 fn four_describes_its_filter(id: &str) {
-    let Some(mut s) = four(id, |_| {}) else { return };
+    let mut s = four(id, |_| {});
     let pages = [[0xA1, 0x02, 0x0C, 0xFF], *b"0011", [0x17, 0x0B, 0x05, 0x00], [0, 1, 0xFE, 0x20]];
     s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().pages[4..8].copy_from_slice(&pages);
     s.establish();
@@ -842,14 +839,14 @@ fn four_keeps_an_unknown_favorite_word(id: &str) {
     for word in [u32::MAX, 199, 70_000] {
         let bytes = word.to_le_bytes();
         let blank = {
-            let Some(s) = four(id, |_| {}) else { return };
+            let s = four(id, |_| {});
             let ee = s.b.ee.borrow();
             let mut image: Vec<u8> = (0..0x800).map(|i| ee.peek(i)).collect();
             image[0x74..0x78].copy_from_slice(&bytes);
             image
         };
         let before = blank.clone();
-        let mut s = four(id, |o| o.eeprom = Some(blank)).unwrap();
+        let mut s = four(id, |o| o.eeprom = Some(blank));
         s.establish();
         s.set(8, 1, "true");
         s.run(1500);
@@ -871,7 +868,7 @@ fn four_resets_the_network_of_an_original_host(id: &str) {
         s.run(ms + 1500);
     };
     let restores = |s: &Sim| s.b.host.lines_since("restore", 0).len();
-    let Some(mut s) = four(id, |_| {}) else { return };
+    let mut s = four(id, |_| {});
     s.wait_line("get_down", 4000);
     s.run(5000);
     hold(&mut s, 7300);
@@ -883,7 +880,7 @@ fn four_resets_the_network_of_an_original_host(id: &str) {
     assert_eq!(restores(&s), 1);
     assert!(s.b.host.events_since(91, 1, 0).is_empty());
 
-    let mut s = four(id, |_| {}).unwrap();
+    let mut s = four(id, |_| {});
     s.establish();
     s.run(40_000);
     hold(&mut s, 7300);
@@ -900,7 +897,7 @@ fn four_resets_the_network_of_an_original_host(id: &str) {
 
 /// What the original also answers but never reports, save for the host's writes.
 fn four_answers_the_rest_of_the_specification(id: &str) {
-    let Some(mut s) = four(id, |o| o.after_reset = AfterReset::Boot) else { return };
+    let mut s = four(id, |o| o.after_reset = AfterReset::Boot);
     let page = |s: &Sim, v: [u8; 4]| s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().pages[5] = v;
     page(&s, *b"0011");
     s.b.pms.borrow_mut().pm25 = 12;
@@ -945,7 +942,7 @@ fn four_answers_the_rest_of_the_specification(id: &str) {
     s.property(9, 10, "44");
     let image: Vec<u8> = (0..0x800).map(|i| s.saved(i)).collect();
     assert_eq!(image[0x98..0x9C], [44, 0, 0, 0]);
-    let mut s = four(id, |o| o.eeprom = Some(image)).unwrap();
+    let mut s = four(id, |o| o.eeprom = Some(image));
     s.establish();
     s.property(9, 10, "44");
 }
@@ -953,7 +950,7 @@ fn four_answers_the_rest_of_the_specification(id: &str) {
 /// 9:2 is the speed of Favorite, 9:5 its level or 12, 2:5 the band of the
 /// requested speed, 9:9 the manual level.
 fn four_runs_at_a_favorite_speed(id: &str) {
-    let Some(mut s) = four(id, |_| {}) else { return };
+    let mut s = four(id, |_| {});
     s.establish();
     let vb4 = id == "vb4";
     let (low, medium, level4, top) = if vb4 { (860, 1050, 1050, 1650) } else { (900, 1250, 1250, 2000) };
@@ -1000,7 +997,7 @@ fn four_runs_at_a_favorite_speed(id: &str) {
 }
 
 fn four_shows_the_air_in_two_lights(id: &str) {
-    let Some(mut s) = four(id, |_| {}) else { return };
+    let mut s = four(id, |_| {});
     let duty = |s: &Sim| {
         let d: Vec<u32> = s.b.indicators.iter().map(|i| (i.borrow().duty() * 100.0).round() as u32).collect();
         // The 4 Pro's first one is not used.
@@ -1028,7 +1025,7 @@ fn four_shows_the_air_in_two_lights(id: &str) {
 /// Auto runs the speeds of the original for each reading, on the way up and down:
 /// PM2.5, then the clock of the fan in Hz.
 fn auto_steps_are_those_of_the_original(id: &str) {
-    let Some(mut s) = start_with(id, |o| o.filter_tag = true) else { return };
+    let mut s = start_with(id, |o| o.filter_tag = true);
     // How long the original can take, with the ramp of the motor.
     let (steps, limit): (&[(u16, u32)], u64) = match id {
         "meb1" => (&[(20, 118), (21, 225), (35, 225), (36, 288), (55, 288), (56, 313), (100, 313), (101, 350), (150, 350), (151, 425), (150, 350), (100, 313), (55, 288), (35, 225), (20, 118)], 8000),
@@ -1053,7 +1050,7 @@ fn auto_steps_are_those_of_the_original(id: &str) {
 
 /// Elite and Smartmi: three channels show the air, the others light the keys.
 fn panel_shows_the_air_and_lights_its_keys(id: &str) {
-    let Some(mut s) = start_with(id, |o| o.filter_tag = true) else { return };
+    let mut s = start_with(id, |o| o.filter_tag = true);
     let duty = |s: &Sim| -> Vec<u32> { s.b.indicators.iter().map(|i| (i.borrow().duty() * 100.0).round() as u32).collect() };
     let elite = id == "meb1";
     // Per PM2.5 the lights at full and at reduced brightness.
@@ -1168,8 +1165,8 @@ macro_rules! products {
                 uarts_climate_and_controls(ID);
             }
             #[test]
-            fn saved_power_and_update_hold() {
-                boots_with_saved_power_and_holds_on_update(ID);
+            fn starts_with_saved_power_and_stops_for_an_update() {
+                super::starts_with_saved_power_and_stops_for_an_update(ID);
             }
             #[test]
             fn runs_with_every_device_live() {
@@ -1217,7 +1214,7 @@ fn meb1_keeps_its_plasma_out_of_sleep() {
         &[("2 4 1", false, 1, 1), ("2 6 true", true, 1, 0), ("2 4 0", true, 1, 0), ("2 4 1", true, 1, 0), ("2 6 false", false, 1, 1), ("2 4 0", true, 1, 1)],
         &[("2 6 false", false, 0, 1), ("2 4 1", false, 0, 1), ("2 6 true", true, 1, 0), ("2 4 0", true, 1, 0), ("2 6 false", false, 0, 1), ("2 6 true", true, 1, 1), ("2 4 1", false, 1, 1)],
     ] {
-        let Some(mut s) = start_with("meb1", |o| o.filter_tag = true) else { return };
+        let mut s = start_with("meb1", |o| o.filter_tag = true);
         s.b.ee.borrow_mut().poke(0x81, 1);
         s.b.ee.borrow_mut().poke(0x160, 1);
         s.establish();
