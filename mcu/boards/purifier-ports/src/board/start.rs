@@ -133,6 +133,7 @@ const CLOCK_WAIT: usize = 100_000;
 
 // Runs before RAM is initialised, on the stack `set-sp` has just selected.
 // Interrupts are masked first: what the loader leaves enabled is unknown.
+#[cfg(not(feature = "uni"))]
 core::arch::global_asm!(
     ".section .text.__pre_init,\"ax\",%progbits",
     ".global __pre_init",
@@ -166,7 +167,7 @@ fn own_backup() {
 }
 
 /// Touches registers and its stack.
-extern "C" fn prepare() {
+pub extern "C" fn prepare() {
     // A hang from here on ends in a reset, and the start counts as failed. The
     // application feeds it at fixed points until its main loop runs.
     start_watchdog();
@@ -290,7 +291,7 @@ fn on_internal_clock() -> bool {
 
 // The loaders jump through a table of their file, with interrupts on. Packing puts it
 // together from these: it only ever masks, until the runtime has its own.
-#[cfg(feature = "f412")]
+#[cfg(all(feature = "f412", not(feature = "uni")))]
 core::arch::global_asm!(
     ".section .text.__early,\"ax\",%progbits",
     ".global __early_reset",

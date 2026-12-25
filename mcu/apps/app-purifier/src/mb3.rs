@@ -254,7 +254,7 @@ pub(super) async fn run(mut ports: Ports, identity: Identity, cause: u8) -> ! {
                 &mut screen.ui,
             );
             let mut display = Display {
-                oled: &mut ports.oled,
+                oled: ports.oled(),
                 brightness: &mut brightness,
             };
             let _ = screen

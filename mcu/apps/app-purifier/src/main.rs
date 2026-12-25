@@ -4,7 +4,7 @@
 #![no_main]
 
 mod health;
-#[cfg(feature = "f412")]
+#[cfg(any(feature = "f412", feature = "uni"))]
 mod mb3;
 mod note;
 mod storage;
@@ -36,11 +36,11 @@ fn model() -> Model {
 fn art(model: Model) -> &'static panel_service::art::Art {
     use panel_service::art;
     match model {
-        #[cfg(feature = "f412")]
+        #[cfg(any(feature = "f412", feature = "uni"))]
         Model::Meb1 => &art::ELITE,
-        #[cfg(not(feature = "f412"))]
+        #[cfg(any(feature = "gd32", feature = "uni"))]
         Model::Vb4 => &art::FOUR_PRO,
-        #[cfg(not(feature = "f412"))]
+        #[cfg(any(feature = "gd32", feature = "uni"))]
         Model::Za1 => &art::SMARTMI,
         _ => &art::FOUR,
     }
@@ -186,7 +186,7 @@ async fn sample_keys(ports: &mut Ports, touch: &mut product_inputs::EliteTouch) 
 /// The version that the file was signed with, where its head has one, else the one that was
 /// built.
 fn version() -> FwVersion {
-    #[cfg(feature = "f412")]
+    #[cfg(any(feature = "f412", feature = "uni"))]
     if let Some((major, minor, patch, build)) = purifier_ports::signed_version() {
         return FwVersion {
             major,
@@ -222,7 +222,7 @@ async fn main(_spawner: Spawner) {
     purifier_ports::start::unmask();
     health::step();
     let cause = purifier_ports::take_reset_cause();
-    #[cfg(feature = "f412")]
+    #[cfg(any(feature = "f412", feature = "uni"))]
     if model() == Model::Mb3 {
         mb3::run(ports, identity(cause), cause).await
     }
@@ -323,7 +323,7 @@ async fn main(_spawner: Spawner) {
             ports.tone(tone.notes(app_purifier::voice(model())));
         }
         // The Elite takes the file itself. Its motor has lost its supply by now.
-        #[cfg(feature = "f412")]
+        #[cfg(any(feature = "f412", feature = "uni"))]
         if model() == Model::Meb1 && app.link.update_hold() {
             purifier_ports::receive::take_file();
         }
@@ -364,7 +364,7 @@ async fn main(_spawner: Spawner) {
                 status.temp_unit = panel_service::TempUnit::Fahrenheit;
                 status.temp = snap.temp.map(|v| status.temp_unit.from_tenths_c(v));
             }
-            let _ = panel.tick(now, &status, &mut ports.oled).await;
+            let _ = panel.tick(now, &status, ports.oled()).await;
             if panel.take_chirp() {
                 ports.tone(purifier_profiles::tone::Tone::Key.notes(app_purifier::voice(model())));
             }

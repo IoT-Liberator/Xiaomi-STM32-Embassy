@@ -72,6 +72,16 @@ pub(super) fn take() -> hal::Peripherals {
     }
 
     let p = hal::init(c);
+    #[cfg(feature = "uni")]
+    {
+        unsafe extern "Rust" {
+            safe fn __uni_time(clock: u32);
+        }
+        hal::pac::RCC.apb1enr().modify(|w| w.set_tim5en(true));
+        __uni_time(hal::rcc::frequency::<hal::peripherals::TIM5>().0);
+        // SAFETY: the time's handler is in the table.
+        unsafe { cortex_m::peripheral::NVIC::unmask(hal::interrupt::TIM5) };
+    }
     // F103 cannot represent IRC8 / 2 * 18 or * 30. Bootstrap on HSI,
     // switch before any application code uses time, then install explicit
     // divisors for every affected peripheral in this module and in io.rs.

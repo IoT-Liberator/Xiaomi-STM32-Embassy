@@ -1,10 +1,14 @@
 [workspace]
+exclude = ["../vendor"]
 resolver = "3"
 members = [
     "apps/app-purifier",
     "apps/app-3h",
     "boards/board-3h",
     "boards/pin-probe",
+    "boards/ports-gd",
+    "boards/ports-st",
+    "boards/ports-ui",
     "boards/purifier-ports",
     "crates/display-core",
     "crates/drivers/clrc663",
@@ -33,6 +37,9 @@ members = [
 ]
 default-members = [
     "apps/app-purifier",
+    "boards/ports-gd",
+    "boards/ports-st",
+    "boards/ports-ui",
     "boards/purifier-ports",
     "crates/display-core",
     "crates/drivers/clrc663",

@@ -126,12 +126,6 @@ fn expired(timer: pac::timer::TimGp16) {
 }
 
 #[cfg(not(feature = "f412"))]
-#[interrupt]
-fn TIM3() {
-    expired(pac::TIM3);
-}
+super::interrupts::handlers! { TIM3 => expired(pac::TIM3); }
 
-#[interrupt]
-fn TIM4() {
-    expired(pac::TIM4);
-}
+super::interrupts::handlers! { TIM4 => expired(pac::TIM4); }

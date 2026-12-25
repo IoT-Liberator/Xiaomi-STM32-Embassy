@@ -7,7 +7,9 @@ fn main() {
         return;
     }
     // RAM of the smallest board of each.
-    let (id, base, end, small) = match (on("F412"), on("GD32")) {
+    let (id, base, end, small) = match (on("F412") | on("UNI"), on("GD32")) {
+        // Measured first, placed afterwards.
+        (true, false) if on("UNI") => ("uni", F412_BASE, 0x0808_0000, Target::Vb4),
         (true, false) => ("f412", F412_BASE, TAG_F412, Target::Mb5a),
         (false, true) => ("gd32", SHARED_BASE, TAG_GD32, Target::Vb4),
         _ => panic!("choose a board through cargo xtask build --board MODEL"),
@@ -20,7 +22,7 @@ fn main() {
     fs::write(out.join("memory.x"), mem).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
-    if id == "f412" {
+    if id != "gd32" {
         for entry in ["__early_reset", "__early_mask"] {
             println!("cargo:rustc-link-arg-bins=--undefined={entry}");
         }

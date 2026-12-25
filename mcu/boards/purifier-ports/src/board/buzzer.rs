@@ -208,19 +208,10 @@ fn period_over() {
 }
 
 #[cfg(feature = "f412")]
-#[interrupt]
-fn TIM8_TRG_COM_TIM14() {
-    period_over();
-}
+super::interrupts::handlers! { TIM8_TRG_COM_TIM14 => period_over(); }
 
 #[cfg(feature = "f412")]
-#[interrupt]
-fn TIM8_UP_TIM13() {
-    period_over();
-}
+super::interrupts::handlers! { TIM8_UP_TIM13 => period_over(); }
 
 #[cfg(not(feature = "f412"))]
-#[interrupt]
-fn TIM8_UP() {
-    period_over();
-}
+super::interrupts::handlers! { TIM8_UP => period_over(); }

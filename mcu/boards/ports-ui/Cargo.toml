@@ -1,0 +1,26 @@
+[package]
+name = "ports-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "purifier_ports"
+test = false
+
+[dependencies]
+ports-gd = { path = "../ports-gd" }
+ports-st = { path = "../ports-st" }
+purifier-core.workspace = true
+purifier-profiles.workspace = true
+slot-image.workspace = true
+display-core.workspace = true
+cortex-m.workspace = true
+embedded-hal-async.workspace = true
+embedded-hal.workspace = true
+embassy-time.workspace = true
+embassy-time-driver = "=0.2.2"
+embassy-time-queue-utils = "=0.3.2"
+critical-section.workspace = true

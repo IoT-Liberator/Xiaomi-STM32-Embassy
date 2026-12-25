@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 purifier-ports = { workspace = true, optional = true }
+ports-ui = { path = "../../boards/ports-ui", optional = true }
 embassy-executor = { workspace = true, optional = true }
 embassy-time = { workspace = true, optional = true }
 defmt-rtt = { workspace = true, optional = true }
@@ -41,11 +42,13 @@ workspace = true
 # One image per board: these name the board and nothing else.
 [features]
 # Elite, 3H and the 4 with an STM32.
-f412 = ["board", "purifier-ports/f412", "dep:drv-ssd1327", "dep:drv-sht3x", "dep:display-core", "dep:defmt"]
+f412 = ["board", "purifier-ports/f412", "dep:purifier-ports", "dep:drv-ssd1327", "dep:drv-sht3x", "dep:display-core", "dep:defmt"]
 # 4, 4 Pro and Smartmi in one.
-gd32 = ["board", "purifier-ports/gd32"]
+gd32 = ["board", "purifier-ports/gd32", "dep:purifier-ports"]
+# Every board with a panel: both families in one.
+uni = ["board", "dep:ports-ui", "dep:drv-ssd1327", "dep:drv-sht3x", "dep:display-core", "dep:defmt"]
 # What a board needs beside the logic that the host tests.
-board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-ports", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:panel-service", "dep:drv-ee24", "dep:drv-clrc663","dep:slot-image"]
+board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:panel-service", "dep:drv-ee24", "dep:drv-clrc663","dep:slot-image"]
 
 [build-dependencies]
 slot-image.workspace = true

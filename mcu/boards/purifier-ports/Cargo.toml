@@ -8,6 +8,8 @@ publish.workspace = true
 
 [features]
 default = []
+# Both families in one program, see boards/ports-gd and boards/ports-st.
+uni = []
 # Elite and the 4 with an STM32.
 f412 = ["hal", "embassy-stm32/stm32f412re"]
 # 4, 4 Pro and Smartmi: one program, the board is found at the start.

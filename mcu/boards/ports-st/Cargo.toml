@@ -1,0 +1,33 @@
+[package]
+name = "ports-st"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "../purifier-ports/src/lib.rs"
+test = false
+
+[features]
+default = ["f412"]
+uni = []
+hal = ["uni"]
+f412 = ["hal"]
+gd32 = []
+
+[dependencies]
+drv-i2c-v1 = { workspace = true }
+slot-image = { workspace = true }
+purifier-core.workspace = true
+purifier-profiles.workspace = true
+display-core = { workspace = true }
+cortex-m = { workspace = true }
+embassy-stm32 = { package = "embassy-stm32-f4", path = "../../../vendor/es-f4", default-features = false, features = ["stm32f412re", "defmt", "exti", "unstable-pac", "time"] }
+embassy-time = { workspace = true }
+embassy-embedded-hal = { version = "=0.6.0" }
+embedded-io = { version = "=0.7.1" }
+
+[lints]
+workspace = true

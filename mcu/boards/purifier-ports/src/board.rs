@@ -33,6 +33,8 @@ use embassy_stm32::{
 use embedded_io::Write;
 use purifier_core::{Drive, profile::Rpm};
 
+#[cfg(feature = "uni")]
+pub use interrupts::HANDLERS;
 pub use bus::Bus;
 pub use fan::emergency_stop;
 pub use identify::{Kind, kind};
@@ -94,6 +96,11 @@ impl Ports {
             .as_mut()
             .or(self.climate.as_mut())
             .unwrap_or(&mut self.storage)
+    }
+
+    /// The panel.
+    pub fn oled(&mut self) -> &mut Oled {
+        &mut self.oled
     }
 
     /// OLED reset is active low.

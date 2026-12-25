@@ -6,6 +6,9 @@
 #[cfg(all(feature = "f412", feature = "gd32"))]
 compile_error!("select one program per ELF");
 
+#[cfg(feature = "uni")]
+pub use board::HANDLERS;
+
 pub mod timing;
 
 #[cfg(feature = "hal")]

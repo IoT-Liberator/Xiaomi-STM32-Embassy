@@ -130,6 +130,7 @@ dependencies = [
  "link-service",
  "miio-device",
  "panel-service",
+ "ports-ui",
  "product-inputs",
  "purifier-core",
  "purifier-ports",
@@ -625,6 +626,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "embassy-hal-internal-f4"
+version = "0.5.0"
+dependencies = [
+ "cortex-m",
+ "critical-section",
+ "defmt 1.2.0",
+ "num-traits",
+]
+
+[[package]]
 name = "embassy-net-driver"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -680,6 +691,102 @@ dependencies = [
  "static_assertions",
  "stm32-fmc",
  "stm32-metapac",
+ "trait-set",
+ "vcell",
+ "volatile-register",
+]
+
+[[package]]
+name = "embassy-stm32-f1"
+version = "0.6.0"
+dependencies = [
+ "aligned",
+ "bit_field",
+ "bitflags 2.13.2",
+ "block-device-driver",
+ "cfg-if",
+ "cortex-m",
+ "cortex-m-rt",
+ "critical-section",
+ "defmt 1.2.0",
+ "document-features",
+ "embassy-embedded-hal",
+ "embassy-futures",
+ "embassy-hal-internal 0.5.0",
+ "embassy-net-driver",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb-driver",
+ "embassy-usb-synopsys-otg",
+ "embedded-can",
+ "embedded-hal 0.2.7",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-hal-nb",
+ "embedded-io 0.7.1",
+ "embedded-io-async 0.7.0",
+ "embedded-storage",
+ "embedded-storage-async",
+ "futures-util",
+ "heapless",
+ "nb 1.1.0",
+ "proc-macro2",
+ "quote",
+ "rand_core 0.6.4",
+ "rand_core 0.9.5",
+ "regex",
+ "sdio-host",
+ "static_assertions",
+ "stm32-fmc",
+ "stm32-metapac-f1",
+ "trait-set",
+ "vcell",
+ "volatile-register",
+]
+
+[[package]]
+name = "embassy-stm32-f4"
+version = "0.6.0"
+dependencies = [
+ "aligned",
+ "bit_field",
+ "bitflags 2.13.2",
+ "block-device-driver",
+ "cfg-if",
+ "cortex-m",
+ "cortex-m-rt",
+ "critical-section",
+ "defmt 1.2.0",
+ "document-features",
+ "embassy-embedded-hal",
+ "embassy-futures",
+ "embassy-hal-internal-f4",
+ "embassy-net-driver",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb-driver",
+ "embassy-usb-synopsys-otg",
+ "embedded-can",
+ "embedded-hal 0.2.7",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-hal-nb",
+ "embedded-io 0.7.1",
+ "embedded-io-async 0.7.0",
+ "embedded-storage",
+ "embedded-storage-async",
+ "futures-util",
+ "heapless",
+ "nb 1.1.0",
+ "proc-macro2",
+ "quote",
+ "rand_core 0.6.4",
+ "rand_core 0.9.5",
+ "regex",
+ "sdio-host",
+ "static_assertions",
+ "stm32-fmc",
+ "stm32-metapac-f4",
  "trait-set",
  "vcell",
  "volatile-register",
@@ -1137,6 +1244,57 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
 
 [[package]]
+name = "ports-gd"
+version = "0.9.4"
+dependencies = [
+ "cortex-m",
+ "display-core",
+ "drv-i2c-v1",
+ "embassy-embedded-hal",
+ "embassy-stm32-f1",
+ "embassy-time",
+ "embedded-io 0.7.1",
+ "purifier-core",
+ "purifier-profiles",
+ "slot-image",
+]
+
+[[package]]
+name = "ports-st"
+version = "0.9.4"
+dependencies = [
+ "cortex-m",
+ "display-core",
+ "drv-i2c-v1",
+ "embassy-embedded-hal",
+ "embassy-stm32-f4",
+ "embassy-time",
+ "embedded-io 0.7.1",
+ "purifier-core",
+ "purifier-profiles",
+ "slot-image",
+]
+
+[[package]]
+name = "ports-ui"
+version = "0.9.4"
+dependencies = [
+ "cortex-m",
+ "critical-section",
+ "display-core",
+ "embassy-time",
+ "embassy-time-driver",
+ "embassy-time-queue-utils",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "ports-gd",
+ "ports-st",
+ "purifier-core",
+ "purifier-profiles",
+ "slot-image",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1469,6 +1627,22 @@ checksum = "e74b78632cea498cfb28386a29f8bfae7476d6570a78733eb5fecbee66c2f4ce"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
+ "defmt 0.3.101",
+]
+
+[[package]]
+name = "stm32-metapac-f1"
+version = "21.0.0"
+dependencies = [
+ "cortex-m",
+ "defmt 0.3.101",
+]
+
+[[package]]
+name = "stm32-metapac-f4"
+version = "21.0.0"
+dependencies = [
+ "cortex-m",
  "defmt 0.3.101",
 ]
 
