@@ -1,0 +1,54 @@
+//! A 3H on the link with ordinary readings, and the lines of its start. The tests of [`Device`] in
+//! this directory share it; not each of them uses all of it.
+#![allow(dead_code)]
+
+use miio_device::{Device, View};
+
+pub fn device() -> Device {
+    Device::new(0, *b"0100")
+}
+
+pub fn view() -> View {
+    View {
+        power: false,
+        mode: 0,
+        preset: 1,
+        favorite: 0,
+        pm25: Some(12),
+        pm25_wide: false,
+        humidity: Some(40),
+        temp_deci: Some(215),
+        fault: 0,
+        filter_life: Some(80),
+        filter_hours: Some(100),
+        child_lock: false,
+        brightness: 1,
+        buzzer: true,
+        motor_rpm: Some(390),
+        motor_set_rpm: Some(388),
+        door_open: false,
+        product: miio_device::profile::ProductData::default(),
+        ext: miio_device::Ext::default(),
+        service91: miio_device::Service91::default(),
+    }
+}
+
+pub fn pull(device: &mut Device, now: u64, view: &View) -> Vec<u8> {
+    let mut out = [0u8; 512];
+    let n = device.poll_tx(now, view, &mut out);
+    out[..n].to_vec()
+}
+
+pub fn identify(device: &mut Device, view: &View) {
+    assert_eq!(pull(device, 0, view), b"model zhimi.airpurifier.mb3\r");
+    device.push(1, b"ok\r");
+    assert_eq!(pull(device, 1, view), b"ble_config set 1182 0100\r");
+    device.push(1, b"ok\r");
+    assert_eq!(pull(device, 1, view), b"mcu_version 0100\r");
+    device.push(2, b"ok\r");
+}
+
+pub fn ready(device: &mut Device, view: &View) {
+    identify(device, view);
+    assert_eq!(pull(device, 2, view), b"get_down\r");
+}
