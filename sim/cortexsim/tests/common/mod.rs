@@ -78,11 +78,31 @@ pub fn prepare_with(f: impl FnOnce(&mut Options)) -> Option<Sim> {
     let mut elf = Elf::parse(&symbols).expect("ELF");
     if let Some(data) = file {
         elf.segments = vec![Segment { paddr: SLOT, data }];
+    } else {
+        elf.segments.extend(packing(&elf));
     }
     let at = |name: &str| elf.symbols.iter().find(|s| s.2 == name).map(|s| s.0);
     let rtt = Rtt { at: at("_SEGGER_RTT").expect("the image has no log"), read: 0, bytes: vec![] };
     let b = Board::from_image(elf, SLOT + 0x200, o).expect("board");
     Some(Sim { b, starts: 0, ran: false, table: Table::from_elf(&symbols).expect("log messages"), rtt })
+}
+
+/// What packing adds to the program in the ELF: the table that the loader jumps through,
+/// before the program's own, and the name of the board.
+fn packing(elf: &Elf) -> [Segment; 2] {
+    let at = |name: &str| elf.symbols.iter().find(|s| s.2 == name).unwrap_or_else(|| panic!("no {name}")).0;
+    let (reset, mask) = (at("__early_reset") | 1, at("__early_mask") | 1);
+    // The stack is the first word of the program's own table.
+    let own = elf.segments.iter().find(|s| s.paddr == SLOT + 0x400).expect("the program's table");
+    let stack = u32::from_le_bytes(own.data[..4].try_into().unwrap());
+    let table = (0..128).flat_map(|n: u32| match n {
+        0 => stack,
+        1..11 => reset,
+        _ => mask,
+    }.to_le_bytes());
+    let mut name = b"mb3 stock-loader".to_vec();
+    name.resize(24, 0);
+    [Segment { paddr: SLOT + 0x200, data: table.collect() }, Segment { paddr: 0x0803_FFE8, data: name }]
 }
 
 const RECORD: u32 = 0x4000_2870;
