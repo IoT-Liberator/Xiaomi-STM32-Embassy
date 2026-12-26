@@ -119,3 +119,25 @@ fn a_reset_restarts_the_saving_period_and_a_new_use_or_lifetime_does_not() {
     );
     assert_eq!(counter.write_back(), Some(([1; 7], 1000 * 3600 + 1)));
 }
+
+#[test]
+fn an_incomplete_read_does_not_consume_the_replacement() {
+    let mut counter = Accounting::<2>::from_stored(120, 4000);
+    let known = Some([1; 7]);
+    counter.reconcile(tag(1, Some(120)), known, accept_replacement_or_newer);
+    for _ in 0..2 {
+        assert_eq!(
+            counter.reconcile(tag(2, None), known, |_, _, _| panic!()),
+            None
+        );
+        assert_eq!(counter.write_back(), None);
+        assert_eq!(counter.stored_use(), 120);
+    }
+    let decision = counter.reconcile(tag(2, Some(20)), known, accept_replacement_or_newer);
+    assert!(decision.is_some_and(|d| d.adopted && d.other_filter));
+    assert_eq!(counter.write_back(), Some(([2; 7], 20)));
+    assert_eq!(
+        counter.reconcile(tag(2, Some(30)), known, |_, _, _| panic!()),
+        None
+    );
+}
