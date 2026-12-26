@@ -36,6 +36,17 @@ partition boundaries and recovery after flash loss remain unverified. For F0,
 preclude installation. Only [recorded unit runs](../../docs/UNITS.md) constitute
 physical evidence for the specific images listed there.
 
+## Smartmi fans and humidifier
+
+The same job calls [smartmi.sh](smartmi.sh) with its private temporary
+directory. The [six additional transfers](../f0/comparison/pins.tsv) use the
+same provider and the full transfer digest for retrieval. The adapter verifies
+the payload digest separately. Two fresh boots per revision exercise the
+[radio oracles](../f0/comparison/README.md) on both sides. A candidate failure
+stops this comparison before reference retrieval. A verified exception applies
+only to its reference. Incomplete emulation returns code 2 for investigation.
+A definite failure takes precedence over uncertainty in either family.
+
 ## Private inputs
 
 On an isolated machine, set `OEM_REFERENCE_DIR` to an operator-managed,

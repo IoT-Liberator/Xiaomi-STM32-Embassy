@@ -48,7 +48,10 @@ cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test
 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference
 ```
 
-The reference adapter is a consumer for a trusted private runner. It has no
+The [shared runner](../../comparison/README.md) invokes both families. Its
+[Smartmi step](../../comparison/smartmi.sh) runs the candidate before using
+the same input provider as the purifiers. The reference adapter is a consumer
+for a trusted private runner. It has no
 network client. Use a reviewed, immutable checkout and build it separately from
 credentialed retrieval. Never run untrusted pull request code with corpus access.
 The trusted provider must match model, region, version and SHA-256 against

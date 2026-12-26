@@ -5,7 +5,7 @@ umask 077
 cd "$(dirname "$0")/../../mcu"
 : "${OEM_REFERENCE_DIR:?set the private input directory}"
 : "${TMPDIR:?use a private temporary volume}"
-temp=$(mktemp -d "$TMPDIR/purifier.XXXXXXXX")
+temp=$(mktemp -d "$TMPDIR/comparison.XXXXXXXX")
 trap 'rm -rf -- "$temp"' EXIT
 export XTASK_LOCKED=1 CARGO_NET_OFFLINE=true RUST_BACKTRACE=0
 # Compile before bringing a reference into the temporary directory.
@@ -58,4 +58,11 @@ while read -r profile revision region version digest extra || [[ -n $profile ]];
   fi
   rm -f -- "$original" "$log"
 done < ../sim/comparison/purifiers.txt
+# Run both families even after a comparison failure. A definite failure
+# takes precedence over an unresolved emulator gap (exit 2).
+smartmi=0
+../sim/comparison/smartmi.sh "$temp" || smartmi=$?
+if [[ $failed == 0 ]]; then
+  failed=$smartmi
+fi
 exit "$failed"
