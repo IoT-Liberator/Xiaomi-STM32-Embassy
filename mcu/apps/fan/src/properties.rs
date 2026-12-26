@@ -59,6 +59,10 @@ impl Setting {
 }
 
 impl Properties for Fan {
+    fn model(&self) -> smartmi_link::Model {
+        self.board.model()
+    }
+
     fn read_legacy(&self, name: &str) -> Result<Value, i32> {
         if self.model().dialect() != Dialect::Legacy {
             return Err(code::NOT_FOUND);
@@ -115,9 +119,9 @@ impl Fan {
             Setting::Buzzer if dialect == Dialect::Legacy => Value::Int(i32::from(self.buzzer)),
             Setting::Buzzer => Value::Bool(self.buzzer),
             Setting::Brightness => Value::Int(self.brightness.into()),
-            Setting::OffDelay => {
-                Value::Int(i32::try_from(self.remaining_seconds).map_err(|_| code::FAILED)?)
-            }
+            Setting::OffDelay => Value::Int(
+                i32::try_from(self.remaining_ms.div_ceil(1000)).map_err(|_| code::FAILED)?,
+            ),
             Setting::Humidity => {
                 Value::Int(self.climate.ok_or(code::FAILED)?.humidity_percent.into())
             }
@@ -161,7 +165,7 @@ impl Fan {
                 if seconds > maximum {
                     return Err(code::BAD_VALUE);
                 }
-                self.remaining_seconds = u32::try_from(seconds).map_err(|_| code::BAD_VALUE)?;
+                self.remaining_ms = u64::try_from(seconds).map_err(|_| code::BAD_VALUE)? * 1000;
             }
             Setting::Humidity | Setting::Temperature => return Err(code::NOT_WRITABLE),
         }

@@ -36,6 +36,7 @@ impl Speed {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Wind {
     straight: Speed,
     natural: Option<Speed>,

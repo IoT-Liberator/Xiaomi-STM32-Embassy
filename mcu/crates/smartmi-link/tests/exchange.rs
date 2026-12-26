@@ -2,12 +2,26 @@
 
 use smartmi_link::{Frame, Link, Model, Properties, UartTx, Value, code};
 
-#[derive(Default)]
+#[derive(Clone)]
 struct Appliance {
+    model: Model,
     power: bool,
 }
 
+impl Appliance {
+    fn new(model: Model) -> Self {
+        Self {
+            model,
+            power: false,
+        }
+    }
+}
+
 impl Properties for Appliance {
+    fn model(&self) -> Model {
+        self.model
+    }
+
     fn read_numeric(&self, siid: u16, piid: u16) -> Result<Value, i32> {
         match (siid, piid) {
             (2, 1) => Ok(Value::Bool(self.power)),
@@ -71,11 +85,11 @@ fn connect(model: Model, identity: &[u8], properties: &mut Appliance) -> Link {
 
 #[test]
 fn numeric_batches_set_and_read_back_in_order() {
-    let mut appliance = Appliance::default();
     for (model, identity) in [
         (Model::Ca4, &b"model zhimi.humidifier.ca4\r"[..]),
         (Model::Za5, &b"model zhimi.fan.za5\r"[..]),
     ] {
+        let mut appliance = Appliance::new(model);
         let mut link = connect(model, identity, &mut appliance);
         assert_frame(
             receive(
@@ -106,7 +120,7 @@ fn legacy_requires_quoted_keywords_and_preserves_read_order() {
         (Model::Za3, &b"model zhimi.fan.za3\r"[..]),
         (Model::Za4, &b"model zhimi.fan.za4\r"[..]),
     ] {
-        let mut appliance = Appliance::default();
+        let mut appliance = Appliance::new(model);
         let mut link = connect(model, identity, &mut appliance);
         for (now, command, response) in [
             (
@@ -146,7 +160,7 @@ fn legacy_requires_quoted_keywords_and_preserves_read_order() {
 #[test]
 fn dialect_mismatch_and_all_update_verbs_leave_the_session_live() {
     for model in [Model::Ca4, Model::Za3, Model::Za4, Model::Za5] {
-        let mut appliance = Appliance::default();
+        let mut appliance = Appliance::new(model);
         let identity = format!("model {}\r", model.id());
         let mut link = connect(model, identity.as_bytes(), &mut appliance);
         let (other, error) = match model {
@@ -179,7 +193,7 @@ fn dialect_mismatch_and_all_update_verbs_leave_the_session_live() {
 
 #[test]
 fn malformed_batches_and_unsolicited_or_expired_commands_never_apply() {
-    let mut appliance = Appliance::default();
+    let mut appliance = Appliance::new(Model::Ca4);
     let mut link = Link::new(Model::Ca4);
     let valid = b"down set_properties 2 1 true\r";
     assert!(receive(&mut link, 0, &mut appliance, valid).is_none());
@@ -204,7 +218,7 @@ fn malformed_batches_and_unsolicited_or_expired_commands_never_apply() {
 
 #[test]
 fn overlong_or_binary_input_is_discarded_until_the_next_terminator() {
-    let mut appliance = Appliance::default();
+    let mut appliance = Appliance::new(Model::Ca4);
     let mut link = connect(Model::Ca4, b"model zhimi.humidifier.ca4\r", &mut appliance);
     for command in [vec![b' '; 512], vec![0]] {
         for byte in command {
@@ -253,7 +267,7 @@ fn the_hal_adapter_receives_one_complete_frame() {
 
 #[test]
 fn a_partial_expired_reply_cannot_turn_its_suffix_into_a_new_command() {
-    let mut appliance = Appliance::default();
+    let mut appliance = Appliance::new(Model::Ca4);
     let mut link = connect(Model::Ca4, b"model zhimi.humidifier.ca4\r", &mut appliance);
     for &byte in b"down malformed " {
         assert!(link.receive(byte, 202, &mut appliance).is_none());
@@ -267,4 +281,90 @@ fn a_partial_expired_reply_cannot_turn_its_suffix_into_a_new_command() {
         b"result 2 1 0\r",
     );
     assert!(appliance.power);
+}
+
+#[test]
+fn an_acknowledgement_must_begin_after_the_current_announcement() {
+    for retry in [false, true] {
+        let mut link = Link::new(Model::Za3);
+        let mut appliance = Appliance::new(Model::Za3);
+        if retry {
+            assert_frame(link.poll(0), b"model zhimi.fan.za3\r");
+        }
+        assert!(link.receive(b'o', 999, &mut appliance).is_none());
+        assert_frame(link.poll(1000), b"model zhimi.fan.za3\r");
+        assert!(receive(&mut link, 1001, &mut appliance, b"k\r").is_none());
+        assert!(link.poll(1201).is_none());
+        assert!(receive(&mut link, 1202, &mut appliance, b"ok\r").is_none());
+        assert_frame(link.poll(1402), b"get_down\r");
+    }
+}
+
+#[test]
+fn a_large_batch_includes_the_last_off_or_applies_nothing() {
+    for count in [27, 28] {
+        let mut unit = Appliance::new(Model::Ca4);
+        let mut link = connect(Model::Ca4, b"model zhimi.humidifier.ca4\r", &mut unit);
+        let request = format!(
+            "down set_properties 2 1 true{} 2 1 false\r",
+            " 65535 65535 0".repeat(count)
+        );
+        let reply = receive(&mut link, 202, &mut unit, request.as_bytes());
+        if count == 27 {
+            let expected = format!("result 2 1 0{} 2 1 0\r", " 65535 65535 -4003".repeat(count));
+            assert_eq!(expected.len(), 505);
+            assert_frame(reply, expected.as_bytes());
+        } else {
+            assert_frame(reply, b"error \"command error\" -5001\r");
+        }
+        assert!(!unit.power);
+    }
+}
+
+#[test]
+fn an_overflowing_read_never_returns_a_misleading_prefix() {
+    let mut unit = Appliance::new(Model::Za5);
+    let mut numeric = connect(Model::Za5, b"model zhimi.fan.za5\r", &mut unit);
+    let get = format!("down get_properties{}\r", " 65535 65535".repeat(32));
+    assert_frame(
+        receive(&mut numeric, 202, &mut unit, get.as_bytes()),
+        b"error \"command error\" -5001\r",
+    );
+    let mut unit = Appliance::new(Model::Za4);
+    let mut legacy = connect(Model::Za4, b"model zhimi.fan.za4\r", &mut unit);
+    let get = format!("down get_prop {}\r", vec!["\"x\""; 80].join(","));
+    assert_frame(
+        receive(&mut legacy, 202, &mut unit, get.as_bytes()),
+        b"error \"invalid arg\" -5001\r",
+    );
+}
+
+#[test]
+fn the_announced_identity_owns_the_exchange_even_within_one_dialect() {
+    for (model, other, command, response) in [
+        (
+            Model::Ca4,
+            Model::Za5,
+            &b"down set_properties 2 1 true\r"[..],
+            &b"result 2 1 0\r"[..],
+        ),
+        (
+            Model::Za3,
+            Model::Za4,
+            b"down set_power \"on\"\r",
+            b"result \"ok\"\r",
+        ),
+    ] {
+        let mut owner = Appliance::new(model);
+        let mut unrelated = Appliance::new(other);
+        let mut link = connect(
+            model,
+            format!("model {}\r", model.id()).as_bytes(),
+            &mut owner,
+        );
+        assert!(receive(&mut link, 202, &mut unrelated, command).is_none());
+        assert!(!unrelated.power);
+        assert_frame(receive(&mut link, 203, &mut owner, command), response);
+        assert!(owner.power);
+    }
 }

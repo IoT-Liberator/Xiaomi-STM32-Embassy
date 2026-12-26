@@ -76,7 +76,12 @@ pub enum Value {
 }
 
 /// Typed property access. A successful write changes the application model only.
-pub trait Properties {
+/// Cloning must produce independent state. A SET batch is staged until its
+/// complete reply fits the radio line. Property writes must have no I/O effects.
+pub trait Properties: Clone {
+    /// Exact model whose settings this instance owns.
+    fn model(&self) -> Model;
+
     /// Read a numeric MIoT property.
     fn read_numeric(&self, _siid: u16, _piid: u16) -> Result<Value, i32> {
         Err(code::NOT_FOUND)

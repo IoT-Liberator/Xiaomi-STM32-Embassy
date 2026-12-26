@@ -59,6 +59,7 @@ impl Climate {
 }
 
 /// A host-testable application instance for one evidence-backed board profile.
+#[derive(Clone)]
 pub struct Fan {
     board: &'static BoardProfile,
     on: bool,
@@ -69,7 +70,7 @@ pub struct Fan {
     child_lock: bool,
     buzzer: bool,
     brightness: u8,
-    remaining_seconds: u32,
+    remaining_ms: u64,
     climate: Option<Climate>,
 }
 
@@ -85,7 +86,7 @@ impl Fan {
             child_lock: false,
             buzzer: false,
             brightness: 0,
-            remaining_seconds: 0,
+            remaining_ms: 0,
             climate: None,
         }
     }
@@ -123,9 +124,14 @@ impl Fan {
 
     /// Advance the simulated off-delay clock by elapsed whole seconds.
     pub fn advance(&mut self, elapsed_seconds: u32) {
-        if self.remaining_seconds != 0 {
-            self.remaining_seconds = self.remaining_seconds.saturating_sub(elapsed_seconds);
-            if self.remaining_seconds == 0 {
+        self.elapse(u64::from(elapsed_seconds) * 1000);
+    }
+
+    /// Count from the instant a delay was set, even between whole-second ticks.
+    pub fn elapse(&mut self, elapsed_ms: u64) {
+        if self.remaining_ms != 0 {
+            self.remaining_ms = self.remaining_ms.saturating_sub(elapsed_ms);
+            if self.remaining_ms == 0 {
                 self.set_power(false);
             }
         }
@@ -134,7 +140,7 @@ impl Fan {
     fn set_power(&mut self, on: bool) {
         self.on = on;
         if !on {
-            self.remaining_seconds = 0;
+            self.remaining_ms = 0;
         }
     }
 }

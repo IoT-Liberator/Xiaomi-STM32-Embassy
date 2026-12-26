@@ -46,6 +46,10 @@ impl Property {
 }
 
 impl Properties for Humidifier {
+    fn model(&self) -> smartmi_link::Model {
+        smartmi_link::Model::Ca4
+    }
+
     fn read_numeric(&self, siid: u16, piid: u16) -> Result<Value, i32> {
         let observations = self.observations;
         match Property::at(siid, piid).ok_or(NOT_FOUND)? {

@@ -189,3 +189,20 @@ fn za5_off_delay_shuts_off_the_simulated_demand() {
         Err(code::BAD_VALUE)
     );
 }
+
+#[test]
+fn replacing_a_delay_starts_a_full_second_even_late_in_the_current_tick() {
+    let mut fan = Fan::new(&ZA3);
+    fan.write_legacy("power", Value::Text("on")).unwrap();
+    fan.write_legacy("poweroff_time", Value::Int(i32::MAX))
+        .unwrap();
+    fan.elapse(999);
+    assert_eq!(fan.read_legacy("poweroff_time"), Ok(Value::Int(i32::MAX)));
+    fan.write_legacy("poweroff_time", Value::Int(1)).unwrap();
+    fan.elapse(1);
+    fan.elapse(998);
+    assert_eq!(fan.read_legacy("poweroff_time"), Ok(Value::Int(1)));
+    assert_ne!(fan.demand(), Demand::Off);
+    fan.elapse(1);
+    assert_eq!(fan.demand(), Demand::Off);
+}

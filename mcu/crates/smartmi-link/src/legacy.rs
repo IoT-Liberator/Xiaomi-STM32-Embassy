@@ -1,5 +1,6 @@
 use core::fmt::Write;
 
+use crate::wire::Line;
 use crate::{Frame, Properties, Value, code};
 
 const METHOD_NOT_FOUND: &str = "error \"method not found\" -5000";
@@ -12,7 +13,7 @@ pub(crate) fn reply(command: &str, properties: &mut impl Properties) -> Option<F
         return read(args, properties);
     }
     let Some(name) = method.strip_prefix("set_") else {
-        return Frame::from_line(METHOD_NOT_FOUND);
+        return Line::from_line(METHOD_NOT_FOUND);
     };
     let result = match properties.write_legacy(name, parse_value(args)) {
         Ok(()) => "result \"ok\"",
@@ -20,11 +21,11 @@ pub(crate) fn reply(command: &str, properties: &mut impl Properties) -> Option<F
         Err(code::UNKNOWN | code::NOT_WRITABLE) => METHOD_NOT_FOUND,
         Err(_) => INVALID_ARGUMENT,
     };
-    Frame::from_line(result)
+    Line::from_line(result)
 }
 
 fn read(args: &str, properties: &impl Properties) -> Option<Frame> {
-    let mut frame = Frame::new();
+    let mut frame = Line::new();
     frame.write_str("result ").ok()?;
     // The name list is one token. A space separates arguments, whereas a comma
     // within the token separates property names.
@@ -35,10 +36,8 @@ fn read(args: &str, properties: &impl Properties) -> Option<Frame> {
             .and_then(|token| token.strip_suffix('"'))
             .and_then(|name| properties.read_legacy(name).ok())
             .unwrap_or(Value::Text("null"));
-        let mark = frame.len();
         if (index != 0 && frame.write_char(',').is_err()) || frame.value(value).is_err() {
-            frame.rewind(mark);
-            break;
+            return Line::from_line(INVALID_ARGUMENT);
         }
     }
     Some(frame.finish())

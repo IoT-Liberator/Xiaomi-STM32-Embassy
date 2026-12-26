@@ -14,12 +14,22 @@ pub trait UartTx {
 }
 
 /// A complete outgoing UART line, including its carriage return.
-pub struct Frame {
+///
+/// ```compile_fail
+/// use core::fmt::Write;
+/// fn append(frame: &mut smartmi_link::Frame) {
+///     frame.write_str("extra\r").unwrap();
+/// }
+/// ```
+pub struct Frame(Line);
+
+/// Only a line under construction can be written to.
+pub(crate) struct Line {
     data: [u8; CAPACITY],
     len: usize,
 }
 
-impl Frame {
+impl Line {
     pub(crate) const fn new() -> Self {
         Self {
             data: [0; CAPACITY],
@@ -27,16 +37,16 @@ impl Frame {
         }
     }
 
-    pub(crate) fn from_line(line: &str) -> Option<Self> {
+    pub(crate) fn from_line(line: &str) -> Option<Frame> {
         let mut frame = Self::new();
         frame.write_str(line).ok()?;
         Some(frame.finish())
     }
 
-    pub(crate) fn finish(mut self) -> Self {
+    pub(crate) fn finish(mut self) -> Frame {
         self.data[self.len] = b'\r';
         self.len += 1;
-        self
+        Frame(self)
     }
 
     pub(crate) fn value(&mut self, value: Value) -> fmt::Result {
@@ -60,18 +70,12 @@ impl Frame {
             Value::Unsupported => Err(fmt::Error),
         }
     }
+}
 
-    pub(crate) const fn len(&self) -> usize {
-        self.len
-    }
-
-    pub(crate) fn rewind(&mut self, len: usize) {
-        self.len = len;
-    }
-
+impl Frame {
     /// Exact bytes to transmit.
     pub fn as_bytes(&self) -> &[u8] {
-        &self.data[..self.len]
+        &self.0.data[..self.0.len]
     }
 
     /// Hand off a complete frame to the UART adapter.
@@ -80,7 +84,7 @@ impl Frame {
     }
 }
 
-impl Write for Frame {
+impl Write for Line {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         let end = self.len + text.len();
         if end > miio_device::LINE_MAX {

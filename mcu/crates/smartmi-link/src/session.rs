@@ -1,5 +1,6 @@
 use core::fmt::Write;
 
+use crate::wire::Line;
 use crate::{Dialect, Frame, Model, Properties, legacy, numeric};
 
 #[derive(Clone, Copy)]
@@ -49,6 +50,7 @@ impl Link {
     }
 
     /// Feed one radio UART byte. Only complete CR-terminated lines are interpreted.
+    /// A handler for a different model cannot service this session.
     /// A returned response belongs to the current exchange and should be sent before polling.
     pub fn receive(
         &mut self,
@@ -84,7 +86,9 @@ impl Link {
                 self.schedule_poll(now_ms);
                 None
             }
-            Phase::AwaitDown { deadline } if now_ms < deadline => {
+            Phase::AwaitDown { deadline }
+                if now_ms < deadline && properties.model() == self.model =>
+            {
                 let command = line.strip_prefix("down ")?;
                 match command {
                     "none" => {
@@ -109,7 +113,8 @@ impl Link {
     }
 
     fn announce(&mut self, now_ms: u64) -> Option<Frame> {
-        let mut frame = Frame::new();
+        self.discard_partial_line();
+        let mut frame = Line::new();
         write!(frame, "model {}", self.model.id()).ok()?;
         self.phase = Phase::AwaitModel {
             deadline: reply_deadline(now_ms),
@@ -117,14 +122,18 @@ impl Link {
         Some(frame.finish())
     }
 
-    fn get_down(&mut self, now_ms: u64) -> Option<Frame> {
+    fn discard_partial_line(&mut self) {
         // A partial frame from the previous exchange cannot become a new frame.
         self.discard_line |= self.len != 0;
         self.len = 0;
+    }
+
+    fn get_down(&mut self, now_ms: u64) -> Option<Frame> {
+        self.discard_partial_line();
         self.phase = Phase::AwaitDown {
             deadline: reply_deadline(now_ms),
         };
-        Frame::from_line("get_down")
+        Line::from_line("get_down")
     }
 
     fn schedule_poll(&mut self, now_ms: u64) {
