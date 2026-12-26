@@ -42,13 +42,13 @@ fn _routes() {
 }
 
 #[cfg(feature = "meb1")]
-pub(super) type Reserved = [Flex<'static>; 15];
+pub(crate) type Reserved = [Flex<'static>; 15];
 #[cfg(feature = "mb5")]
-pub(super) type Reserved = [Flex<'static>; 10];
+pub(crate) type Reserved = [Flex<'static>; 10];
 #[cfg(feature = "vb4")]
-pub(super) type Reserved = [Flex<'static>; 10];
+pub(crate) type Reserved = [Flex<'static>; 10];
 #[cfg(feature = "za1")]
-pub(super) type Reserved = [Flex<'static>; 7];
+pub(crate) type Reserved = [Flex<'static>; 7];
 
 pub(super) fn latch(pin: Peri<'static, impl Pin>, level: Level) -> Flex<'static> {
     let mut pin = Flex::new(pin);

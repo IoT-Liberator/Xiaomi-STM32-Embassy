@@ -64,9 +64,9 @@ impl RpmSupervisor {
     pub fn from_clock(motor: Option<MotorParams>) -> Self {
         let params = motor.and_then(|m| {
             MotorParams::new(MotorParamsRaw {
-                min_run_hz: m.min_run_hz().checked_mul(4)?,
-                max_hz: m.max_hz().checked_mul(4)?,
-                stall_threshold_hz: m.stall_threshold_hz().checked_mul(4)?,
+                min_run_hz: m.min_run_hz().checked_mul(Rpm::RPM_PER_HZ)?,
+                max_hz: m.max_hz().checked_mul(Rpm::RPM_PER_HZ)?,
+                stall_threshold_hz: m.stall_threshold_hz().checked_mul(Rpm::RPM_PER_HZ)?,
                 spinup_grace_ms: m.spinup_grace_ms(),
                 stall_window_ms: m.stall_window_ms(),
                 retry_backoff_ms: m.retry_backoff_ms(),

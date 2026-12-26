@@ -4,17 +4,23 @@ use crate::{Error, crc, word};
 
 /// A model also selects its startup map and transfer format.
 ///
-/// Adding a board starts here (ALL, id and image layout). Its id is the feature
-/// in both apps/purifier and boards/purifier-boards. Select the chip there and
-/// wire the pins in purifier-boards/src/board. The application schedule and
-/// panel art are in apps/purifier/src/runtime. Product data live in crates:
-/// profiles (speeds, motor, tone and wire), product-inputs (sensors and NV)
-/// and ui (`keys/layout.rs` and panel). `apps/purifier/src/lib.rs` selects the
-/// motor, voice and initial outputs. The shared control cycle uses profiles.
+/// Adding a model with an existing chip and loader:
 ///
-/// Check `xtask/src/sim.rs` for scenario groups, sim/cortexsim/tests/harness
-/// for board adapters, docs/FUNCTIONS.md for expectations and the `CortexSim`
-/// workflow for the CI matrix.
+/// * Define the id, ALL entry, memory and transfer layout here. Match the id
+///   to Cargo features in `apps/purifier` and `boards/purifier-boards`.
+/// * In purifier-boards/src, register the map in `board/mod.rs`. Use a sibling
+///   such as `board/vb4.rs` for pins. Match EXTI masks in `board/inputs.rs`,
+///   clocks in `board/timing.rs` and interrupt bindings in `ports/interrupts.rs`.
+///   Review `ports/init.rs`, `ports/io.rs` and the selected loader for HAL differences.
+/// * In crates, supply profiles (lib, motor, tone, wire), product-inputs
+///   (sensors and NV), and ui (`keys/layout.rs`, `panel/product.rs` and art).
+/// * In apps/purifier/src, select motor, voice and initial outputs in `lib.rs`,
+///   scheduling and panel art in `runtime/` and persistence in `storage.rs`.
+/// * For validation, check vector counts in `xtask/src/product.rs`, scenario
+///   groups in `xtask/src/sim.rs`, the register probe in `check_elf.py` and the
+///   `cortexsim.yml` matrix. In sim/cortexsim/tests, review `harness/any_board.rs`,
+///   `harness/four_boards.rs` and the functions table in `functions/main.rs`
+///   alongside docs/FUNCTIONS.md. The simulator needs a matching board description.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
     /// Xiaomi 3H.

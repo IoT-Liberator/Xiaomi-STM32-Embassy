@@ -19,7 +19,7 @@ output. The other four play [notes](#elite-4-4-pro-and-smartmi).
 
 ## Elite, 4, 4 Pro and Smartmi
 
-One [driver](../mcu/boards/purifier-boards/src/board/buzzer.rs) serves the four
+One [driver](../mcu/boards/purifier-boards/src/ports/tone_sequence.rs) serves the four
 boards. The timer's interrupt counts the periods of each note, so that drawing
 the display does not stretch it. The duty cycle is 50%.
 
@@ -51,7 +51,7 @@ The identify chirp sounds on every model whatever the preference.
 
 ## Electrical output and limits
 
-The [3H driver](../mcu/boards/purifier-boards/src/buzzer.rs) configures PC8 as AF3
+The [3H driver](../mcu/boards/purifier-boards/src/board/mb3/buzzer.rs) configures PC8 as AF3
 push-pull and TIM8 channel 3 in PWM mode 1. The target frequency is 3100 Hz
 and the duty cycle is 50%. The timer runs at the APB2 timer clock with a
 period of `floor(clock / 3100)` ticks. Compare preload is disabled. Writing

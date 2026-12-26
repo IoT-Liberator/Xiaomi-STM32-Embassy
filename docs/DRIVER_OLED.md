@@ -25,7 +25,7 @@ bytes** at the configured clock, excluding commands, setup and scheduling.
 The [3H task](../mcu/apps/purifier/src/mb3/oled.rs) holds reset low for 1 ms and
 waits 10 ms after release. The [Ports control loop](../mcu/apps/purifier/src/runtime/ports.rs)
 uses 10 ms low and 20 ms after release. The four profiles use DMA through
-[purifier-boards](../mcu/boards/purifier-boards/src/board/io.rs). DMA frees the CPU
+[purifier-boards](../mcu/boards/purifier-boards/src/ports/io.rs). DMA frees the CPU
 during transmission. The display task awaits completion before reusing
 the frame. Sensor and motor tasks can continue during a transfer.
 

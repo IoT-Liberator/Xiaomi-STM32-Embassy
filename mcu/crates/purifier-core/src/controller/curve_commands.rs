@@ -2,7 +2,7 @@
 //! its two parameter sets, and the conditional commands of the host (`91:31` to `91:33`).
 use super::{AutoPolicy, CAUSE_CONTEXT, CAUSE_INTENT, Controller, field};
 use crate::curve::{self, ANCHORS, CurveParams, CurveSet};
-use crate::profile::AirSample;
+use crate::profile::{AirSample, Rpm};
 use crate::settings::{Mode, Request};
 
 /// One curve parameter set with the host revision that set it; revision 0 is the boot default.
@@ -78,7 +78,7 @@ impl Controller {
     #[must_use]
     pub fn auto_no_reading(&self) -> Option<u16> {
         match self.policy {
-            AutoPolicy::Mb3(cal) => cal.map(|v| v.fallback_rpm / 4),
+            AutoPolicy::Mb3(cal) => cal.map(|v| v.fallback_rpm / Rpm::RPM_PER_HZ),
             AutoPolicy::Profile(_) => Some(self.speeds?.sleep_rpm),
         }
     }

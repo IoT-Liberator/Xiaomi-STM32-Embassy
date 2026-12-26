@@ -1,6 +1,7 @@
 //! The speeds of the 3H in whole Hz of its fan clock, and the PM2.5 steps of its Auto. The board
 //! crate and the settings memory supply the values, [`crate::Controller`] reads them.
 use crate::MotorParams;
+use crate::profile::Rpm;
 use crate::settings::FAVORITE_LEVEL_MAX;
 
 /// Number of automatic steps (the stock PM2.5 bands).
@@ -53,8 +54,8 @@ impl From<SpeedTableRaw> for Calibration {
         let [_, b1, b2, b3, b4, b5] = raw.auto_steps;
         Self {
             limits: [b1, b2, b3, b4, b5].map(|s| s.pm25_at_least.saturating_sub(1)),
-            low_rpm: raw.auto_low_hz.saturating_mul(4),
-            fallback_rpm: raw.auto_no_reading_hz.saturating_mul(4),
+            low_rpm: raw.auto_low_hz.saturating_mul(Rpm::RPM_PER_HZ),
+            fallback_rpm: raw.auto_no_reading_hz.saturating_mul(Rpm::RPM_PER_HZ),
         }
     }
 }
@@ -95,7 +96,7 @@ impl SpeedTable {
     /// Validate monotonicity and require every frequency to fit the validated motor range.
     #[must_use]
     pub fn new(raw: SpeedTableRaw, motor: MotorParams) -> Option<Self> {
-        let range = motor.min_run_hz()..=motor.max_hz().min(u16::MAX / 4);
+        let range = motor.min_run_hz()..=motor.max_hz().min(u16::MAX / Rpm::RPM_PER_HZ);
         let in_range = raw
             .manual_hz
             .into_iter()

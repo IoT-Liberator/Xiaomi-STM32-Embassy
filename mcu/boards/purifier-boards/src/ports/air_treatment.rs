@@ -1,5 +1,5 @@
-//! The ionizer of 4 and 4 Pro on PC13, the plasma stage and the UV lamp of the
-//! Elite on PC11 and PB3. High is on. The set-up owns the pins and leaves them
+//! 4 and 4 Pro switch the ionizer on PC13. Elite switches plasma on PC11
+//! and UV on PB3. High is on. Setup owns the pins and leaves them
 //! low. Everything that stops the fan in an emergency calls [`off`].
 use embassy_stm32::pac::{GPIOC, gpio::regs::Bsrr};
 

@@ -1,6 +1,6 @@
 //! 3H tasks and the MotorIo adapter. `runtime/mb3.rs` starts them.
 //! `control.rs` publishes `DEMAND_RPM`. `MotorPort::apply` converts the approved
-//! speed to whole Hz for `purifier-boards/src/fan_clock.rs`.
+//! speed to whole Hz for `purifier-boards/src/board/mb3/fan_clock.rs`.
 
 pub(crate) mod aqi_led;
 pub(crate) mod beep;

@@ -93,10 +93,10 @@ EXTICR = {
     "za1": (0, 0x2001, 0),
 }
 
-INIT = "purifier_boards::board::init::init"
-DRIVE = "<purifier_boards::board::Motor>::drive"
-FEED = "<purifier_boards::board::Motor>::feed"
-EVENTS = "purifier_boards::board::interrupts::EVENTS"
+INIT = "purifier_boards::ports::init::init"
+DRIVE = "<purifier_boards::ports::Motor>::drive"
+FEED = "<purifier_boards::ports::Motor>::feed"
+EVENTS = "purifier_boards::ports::interrupts::EVENTS"
 
 
 @dataclass(frozen=True)

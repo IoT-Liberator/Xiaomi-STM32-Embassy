@@ -1,20 +1,13 @@
-//! Shared startup sequence. See meb1.rs (Elite), mb5.rs (4), vb4.rs (4 Pro)
-//! and za1.rs (Smartmi) for the pin assignments and electrical defaults.
-#[cfg(feature = "mb5")]
-use super::mb5 as wiring;
-#[cfg(feature = "meb1")]
-use super::meb1 as wiring;
-#[cfg(feature = "vb4")]
-use super::vb4 as wiring;
-#[cfg(feature = "za1")]
-use super::za1 as wiring;
+//! Startup shared by the four boards with Ports. The selected map in
+//! `board/` supplies the typed pins, buses and initial levels.
 use super::{
-    Level, Line, Motor, Oled, Output, Ports, Serial, bus, buzzer, fan, interrupts,
+    Bus, Level, Line, Motor, Oled, Output, Ports, Serial, fan, interrupts,
     interrupts::UartIrqs,
     io,
     io::{i2c_config, serial_config, spi_config},
-    light,
+    light, tone_sequence,
 };
+use crate::{board::wiring, shared::i2c};
 use embassy_stm32::{
     exti::TriggerEdge::{Falling, Rising},
     gpio::{OutputType, Pull, Speed},
@@ -27,39 +20,14 @@ use embassy_stm32::{
     },
 };
 
-// Name each HAL token by function while retaining its concrete type. This lets
-// the HAL check pin routing and prevents claiming the same pin twice. Recovery
-// must drive the same I2C controller the HAL sets up, even after clock changes.
-macro_rules! pinout {
-    (reserve($p:ident) $reserved:expr,
-     i2c { $($bus:ident: $controller:ident),+ }
-     $($name:ident: $pin:ident),+ $(,)?) => {
-        use embassy_stm32::{Peri, pac, peripherals};
-
-        pub(super) struct Pins {
-            pub(super) reserved: super::idle::Reserved,
-            $(pub(super) $bus: (Peri<'static, peripherals::$controller>, pac::i2c::I2c),)+
-            $(pub(super) $name: Peri<'static, peripherals::$pin>,)+
-        }
-
-        pub(super) fn take() -> Pins {
-            let $p = super::clocks::take();
-            Pins {
-                reserved: $reserved,
-                $($bus: ($p.$controller, pac::$controller),)+
-                $($name: $p.$pin,)+
-            }
-        }
-    };
-}
-pub(super) use pinout;
+const I2C_TIMEOUT_MS: u32 = 5;
 
 /// Claim pins, set clocks and start with the fan command disabled.
 /// Call once, before scheduling any timer or using a bus.
 // Retain the initialization boundary in optimized builds for check_elf.py.
 #[inline(never)]
 pub fn init() -> Ports {
-    let mut p = wiring::take();
+    let mut p = wiring::pins(super::clock_tree::take());
     let sensor = Output::new(p.sensor, Level::Low, Speed::Low);
     #[cfg(not(feature = "za1"))]
     let rail = Output::new(p.rail, wiring::RAIL_START, Speed::Low);
@@ -117,7 +85,7 @@ pub fn init() -> Ports {
     ];
 
     let (storage_port, storage_regs) = p.storage;
-    let (storage_scl, storage_sda) = (bus::pin(&mut p.storage_scl), bus::pin(&mut p.storage_sda));
+    let (storage_scl, storage_sda) = (i2c::pin(&mut p.storage_scl), i2c::pin(&mut p.storage_sda));
     let storage = I2c::new_blocking(
         storage_port,
         p.storage_scl,
@@ -127,7 +95,7 @@ pub fn init() -> Ports {
     #[cfg(any(feature = "meb1", feature = "za1"))]
     let (climate_port, climate_regs) = p.climate;
     #[cfg(any(feature = "meb1", feature = "za1"))]
-    let (climate_scl, climate_sda) = (bus::pin(&mut p.climate_scl), bus::pin(&mut p.climate_sda));
+    let (climate_scl, climate_sda) = (i2c::pin(&mut p.climate_scl), i2c::pin(&mut p.climate_sda));
     #[cfg(any(feature = "meb1", feature = "za1"))]
     let climate = I2c::new_blocking(
         climate_port,
@@ -193,10 +161,22 @@ pub fn init() -> Ports {
     io::retime();
     io::finish_pins();
     // Their clocks are final now.
-    let storage = bus::new(storage, storage_regs, storage_scl, storage_sda);
+    let storage = Bus::new(i2c::new(
+        storage,
+        storage_regs,
+        storage_scl,
+        storage_sda,
+        I2C_TIMEOUT_MS,
+    ));
     #[cfg(any(feature = "meb1", feature = "za1"))]
-    let climate = bus::new(climate, climate_regs, climate_scl, climate_sda);
-    buzzer::init();
+    let climate = Bus::new(i2c::new(
+        climate,
+        climate_regs,
+        climate_scl,
+        climate_sda,
+        I2C_TIMEOUT_MS,
+    ));
+    tone_sequence::init();
 
     let (pm_tx, pm_rx) = pm.split();
     Ports {

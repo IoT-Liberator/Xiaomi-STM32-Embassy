@@ -106,7 +106,7 @@ impl Controller {
     #[must_use]
     pub const fn rpm_per_curve_unit(&self) -> u16 {
         match self.policy {
-            AutoPolicy::Mb3(_) => 4,
+            AutoPolicy::Mb3(_) => Rpm::RPM_PER_HZ,
             AutoPolicy::Profile(_) => 1,
         }
     }
@@ -173,7 +173,9 @@ impl Controller {
 
     /// Restore the 3H favorite from its calibrated clock value.
     pub fn set_favorite_hz(&mut self, hz: Option<u16>) {
-        self.favorite_rpm = hz.and_then(|v| v.checked_mul(4)).and_then(Rpm::new);
+        self.favorite_rpm = hz
+            .and_then(|v| v.checked_mul(Rpm::RPM_PER_HZ))
+            .and_then(Rpm::new);
     }
     /// Restore the decoded settings once, when the startup read finishes.
     /// Keep every field already set through an accepted command. Returns

@@ -1,6 +1,6 @@
 //! HAL transports. Keep drivers private to avoid a later reconfiguration
 //! using the F103 bootstrap frequencies on GD32 internal-PLL targets.
-use super::clocks::CLOCKS;
+use crate::board::wiring::{CLOCKS, HOST_IRQ, HOST_UART};
 use embassy_stm32::{self as hal, gpio::Speed, i2c, spi, time::Hertz, usart};
 use embedded_io::{Read, ReadReady};
 
@@ -8,26 +8,12 @@ pub(super) type Serial = usart::BufferedUart<'static>;
 
 /// Let the interrupt of the host line look at its buffer.
 pub(super) fn send() {
-    use embassy_stm32::interrupt;
-    #[cfg(feature = "vb4")]
-    let line = interrupt::UART4;
-    #[cfg(any(feature = "meb1", feature = "mb5"))]
-    let line = interrupt::USART1;
-    #[cfg(feature = "za1")]
-    let line = interrupt::USART2;
-    cortex_m::peripheral::NVIC::pend(line);
+    cortex_m::peripheral::NVIC::pend(HOST_IRQ);
 }
 
 /// The last line to the host has left its buffer.
 pub(super) fn sent() -> bool {
-    use embassy_stm32::pac;
-    #[cfg(feature = "vb4")]
-    let regs = pac::UART4;
-    #[cfg(any(feature = "meb1", feature = "mb5"))]
-    let regs = pac::USART1;
-    #[cfg(feature = "za1")]
-    let regs = pac::USART2;
-    let cr1 = regs.cr1().read();
+    let cr1 = HOST_UART.cr1().read();
     !cr1.txeie() && !cr1.tcie()
 }
 

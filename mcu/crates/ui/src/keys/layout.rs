@@ -46,7 +46,7 @@ impl KeyMap {
                 pair: 0b11,
                 pair_ms: super::COMBO_PAIR_MS,
                 pair_when_locked: true,
-                restart: 0b10,
+                restart: const { 1 << super::Key::Touch.id() },
                 serial_gestures: false,
                 min_tap_ms: 0,
                 tap_end_ms: None,

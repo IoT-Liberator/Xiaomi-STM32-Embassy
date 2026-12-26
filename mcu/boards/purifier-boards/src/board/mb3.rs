@@ -1,5 +1,31 @@
-//! Xiaomi 3H (AC-M6-B01).
-use super::*;
+//! Xiaomi 3H (AC-M6-B01). The pin map is in `init` below. The 3H gives
+//! independent peripherals to tasks in `apps/purifier/src/runtime/mb3.rs`.
+//! For the motor, TIM4 gates TIM5 via ITR2. See `mb3/fan_clock.rs`.
+//! Its bootloader retains a slot header and a reset-persistent attempt record.
+#[cfg(feature = "hal")]
+use crate::{Oled, shared::i2c, sup_tick};
+
+#[cfg(feature = "mb3")]
+#[allow(unsafe_code)]
+pub mod aqi_led;
+#[allow(unsafe_code)]
+pub mod boot_attempt;
+#[cfg(feature = "mb3")]
+#[allow(unsafe_code)]
+pub mod buzzer;
+pub mod clocks;
+#[cfg(feature = "mb3")]
+mod contacts;
+#[cfg(feature = "mb3")]
+pub use contacts::{DoorInput, TouchInput, take_pulses};
+pub mod fan_clock;
+#[allow(unsafe_code)]
+pub mod handoff;
+#[allow(unsafe_code)]
+pub mod update_entry;
+#[cfg(feature = "mb3")]
+pub mod watchdog;
+
 /// Stock-compatible STM32 flash layout.
 pub mod flash_map;
 /// Output lines that the stock firmware sets up at start-up. They are claimed and held at the
@@ -68,7 +94,7 @@ pub const TOUCH: purifier_core::button::ButtonConfig = purifier_core::button::Bu
 pub const TACH_PULSES_PER_REV: u32 = purifier_profiles::motor::MB3.pulses_per_rev;
 /// Stock speed units per fan-clock Hz: the EEPROM setpoints are rpm, the clock is a quarter
 /// (390 rpm → 97 Hz).
-pub const RPM_PER_HZ: u16 = 4;
+pub const RPM_PER_HZ: u16 = purifier_core::profile::Rpm::RPM_PER_HZ;
 
 /// Particle reading expiry interval.
 pub const PM_STALE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(5000) {
@@ -142,7 +168,7 @@ embassy_stm32::bind_interrupts!(struct Irqs {
 });
 
 #[cfg(feature = "mb3")]
-use super::contacts::{Line, TouchInput};
+use contacts::Line;
 /// Initialized board peripherals.
 #[cfg(feature = "hal")]
 pub struct Board {
@@ -157,10 +183,10 @@ pub struct Board {
     /// The bus also carries the settings EEPROM at 0x50 and the filter tag reader.
     /// Blocking mode avoids DMA, which the pinned simulator does not model. Transfers use no
     /// interrupt; `init` masks the two I2C1 lines again after the HAL enabled them.
-    pub th_i2c: bus::Bus,
+    pub th_i2c: i2c::Bus,
     /// I2C3 for the touch controller: SCL PA8, SDA PC9, AF4 with pull-ups, 100 kHz, blocking
     /// with a bus timeout (an absent controller ends each transfer in an error, never a hang).
-    pub touch_i2c: bus::Bus,
+    pub touch_i2c: i2c::Bus,
     /// Touch controller interrupt on PC7, rising edge, no internal pull.
     pub touch_irq: TouchInput,
     /// Lines held at their stock start-up level.
@@ -182,7 +208,7 @@ pub struct Board {
 #[cfg(feature = "hal")]
 pub fn init() -> Board {
     use embassy_stm32::gpio::{Level, Output, Speed};
-    let p = embassy_stm32::init(clocks::config());
+    let mut p = embassy_stm32::init(clocks::config());
     let tx = cortex_m::singleton!(: [u8; 1024] = [0; 1024]).unwrap();
     let rx = cortex_m::singleton!(: [u8; 1024] = [0; 1024]).unwrap();
     // MIIO link: 115200 8N1, no flow control, as the stock firmware and the ESP32 use it.
@@ -212,6 +238,7 @@ pub fn init() -> Board {
     th_config.timeout = embassy_time::Duration::from_millis(u64::from(TH_BUS_TIMEOUT_MS));
     th_config.scl_pullup = true;
     th_config.sda_pullup = true;
+    let th_pins = (i2c::pin(&mut p.PB6), i2c::pin(&mut p.PB7));
     let th_i2c = embassy_stm32::i2c::I2c::new_blocking(p.I2C1, p.PB6, p.PB7, th_config);
     // The HAL enables both I2C1 lines although blocking transfers never use them and no handler
     // is bound: a stray request would end in the unhandled-interrupt fault stop. Keep them off.
@@ -222,23 +249,18 @@ pub fn init() -> Board {
     touch_config.timeout = embassy_time::Duration::from_millis(u64::from(TOUCH_BUS_TIMEOUT_MS));
     touch_config.scl_pullup = true;
     touch_config.sda_pullup = true;
+    let touch_pins = (i2c::pin(&mut p.PA8), i2c::pin(&mut p.PC9));
     let touch_i2c = embassy_stm32::i2c::I2c::new_blocking(p.I2C3, p.PA8, p.PC9, touch_config);
     // As for I2C1: blocking transfers use no interrupt, so keep the lines off.
     cortex_m::peripheral::NVIC::mask(embassy_stm32::interrupt::I2C3_EV);
     cortex_m::peripheral::NVIC::mask(embassy_stm32::interrupt::I2C3_ER);
     use embassy_stm32::pac;
-    let th_i2c = bus::new(
-        th_i2c,
-        pac::I2C1,
-        (pac::GPIOB, 6),
-        (pac::GPIOB, 7),
-        TH_BUS_TIMEOUT_MS,
-    );
-    let touch_i2c = bus::new(
+    let th_i2c = i2c::new(th_i2c, pac::I2C1, th_pins.0, th_pins.1, TH_BUS_TIMEOUT_MS);
+    let touch_i2c = i2c::new(
         touch_i2c,
         pac::I2C3,
-        (pac::GPIOA, 8),
-        (pac::GPIOC, 9),
+        touch_pins.0,
+        touch_pins.1,
         TOUCH_BUS_TIMEOUT_MS,
     );
     let idle = IdleLines {

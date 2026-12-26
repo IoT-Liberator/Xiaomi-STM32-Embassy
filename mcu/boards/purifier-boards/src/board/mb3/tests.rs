@@ -1,3 +1,4 @@
+//! Check the 3H calibration, motor limits and linker layout without the HAL.
 use super::flash_map::*;
 fn running() -> purifier_core::Settings {
     purifier_core::Settings {
@@ -12,7 +13,7 @@ fn slot_layout_matches_memory_map() {
     assert_eq!(SLOT_LAYOUT.max_len, PRIMARY_SLOT.len);
     assert_eq!(SLOT_LAYOUT.ram, 0x2000_0000..0x2004_0000);
     assert!(
-        include_str!("../../memory.x").contains("RAM : ORIGIN = 0x20000000, LENGTH = 256K - 16")
+        include_str!("../../../memory.x").contains("RAM : ORIGIN = 0x20000000, LENGTH = 256K - 16")
     );
 }
 #[test]
@@ -274,7 +275,7 @@ fn auto_ends_a_change_one_step_early_near_a_limit() {
     }
 }
 fn region(name: &str) -> (u32, &'static str) {
-    let line = include_str!("../../memory.x")
+    let line = include_str!("../../../memory.x")
         .lines()
         .find(|l| l.trim_start().starts_with(name))
         .expect(name);

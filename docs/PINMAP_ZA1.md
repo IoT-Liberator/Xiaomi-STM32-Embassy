@@ -58,7 +58,7 @@ the pad driver, independently of the bus bit rate.
 
 ## Clocks, motor and contact
 
-The [clock adapter](../mcu/boards/purifier-boards/src/board/clocks.rs)
+The [clock adapter](../mcu/boards/purifier-boards/src/ports/clock_tree.rs)
 uses internal 8 MHz / 2 × 30 with the GD32 PLL extension. SYSCLK, APB2
 and timer kernels run at 120 MHz, APB1 at 60 MHz. TIM5 uses PSC = 119
 for the 1 MHz Embassy tick. Both I²C buses use explicit FREQ / CCR /
@@ -72,7 +72,7 @@ TRISE values of 60 / 300 / 60 after the clock switch.
   edges in one second implies 15 counted edges per revolution.
 - Stock monitors both edges of PB4 and PC7. Rust uses the rising
   edge of each. PB4 high indicates an open filter door. The
-  [interrupt handler](../mcu/boards/purifier-boards/src/board/interrupts.rs)
+  [interrupt handler](../mcu/boards/purifier-boards/src/ports/interrupts.rs)
   stops PWM and latches the opening. The supervisor also checks the level.
   The external bias on these floating inputs is unknown.
 

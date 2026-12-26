@@ -1,4 +1,5 @@
-//! Effective clock tree used by the port. The F103 HAL has no clock source
+//! Clock rates for Elite, 4, 4 Pro and Smartmi. See ports/clock_tree.rs for setup.
+//! The F103 HAL has no clock source
 //! for the GD32 PLL extension, so drivers use these rates at the boundary.
 use purifier_profiles::motor;
 

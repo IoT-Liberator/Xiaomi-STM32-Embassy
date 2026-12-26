@@ -85,7 +85,7 @@ impl FanClock {
     pub fn apply(&mut self, drive: purifier_core::Drive) -> purifier_core::Drive {
         // Serialize the final contact check and timer writes with EXTI4.
         critical_section::with(|_| {
-            self.drive.apply(if crate::contacts::inhibited() {
+            self.drive.apply(if super::contacts::inhibited() {
                 purifier_core::Drive::Stop
             } else {
                 drive

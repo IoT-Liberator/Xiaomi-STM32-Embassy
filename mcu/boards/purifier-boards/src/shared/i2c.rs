@@ -1,17 +1,16 @@
-//! The I2C buses. The HAL sets clock and pins up, [`drv_i2c_v1`] does the transfers.
-use embassy_embedded_hal::adapter::BlockingAsync;
+//! I2C transport for all boards. The 3H tasks use the blocking master
+//! directly. Ports adapts it to the async API used by its sensor tasks.
+//! GPIO recovery uses the F4 mode register or the F1/GD32 pin configuration.
 use embassy_stm32::{
     i2c::{I2c, Master},
     mode::Blocking,
     pac::{gpio::Gpio, i2c::I2c as Regs},
 };
 
-/// One physical bus. Each transfer blocks for 5 ms at most.
-pub type Bus = BlockingAsync<drv_i2c_v1::Master<Wires>>;
+/// The blocking I2C master, retaining the HAL peripheral for its lifetime.
+pub type Bus = drv_i2c_v1::Master<Wires>;
 
-const LIMIT_US: u64 = 5000;
-
-#[cfg(feature = "meb1")]
+#[cfg(any(feature = "mb3", feature = "meb1"))]
 fn by_hand(port: Gpio, pin: usize, on: bool) {
     use embassy_stm32::pac::gpio::vals::Moder;
     let mode = if on { Moder::OUTPUT } else { Moder::ALTERNATE };
@@ -19,7 +18,7 @@ fn by_hand(port: Gpio, pin: usize, on: bool) {
 }
 
 /// Open drain all the time, driven by the port or by the controller.
-#[cfg(not(feature = "meb1"))]
+#[cfg(not(any(feature = "mb3", feature = "meb1")))]
 fn by_hand(port: Gpio, pin: usize, on: bool) {
     use embassy_stm32::pac::gpio::vals::CnfOut;
     let cnf = if on {
@@ -33,7 +32,7 @@ fn by_hand(port: Gpio, pin: usize, on: bool) {
 drv_i2c_v1::wires!(by_hand);
 
 /// GPIO identity for recovery, taken before the HAL consumes the pin.
-pub(super) fn pin(
+pub(crate) fn pin(
     p: &mut embassy_stm32::Peri<'static, impl embassy_stm32::gpio::Pin>,
 ) -> (Gpio, usize) {
     (
@@ -43,11 +42,12 @@ pub(super) fn pin(
 }
 
 /// Take over a bus with its final clock.
-pub(super) fn new(
+pub(crate) fn new(
     set_up: I2c<'static, Blocking, Master>,
     regs: Regs,
     scl: (Gpio, usize),
     sda: (Gpio, usize),
+    limit_ms: u32,
 ) -> Bus {
     let wires = Wires {
         regs,
@@ -55,5 +55,5 @@ pub(super) fn new(
         sda,
         _set_up: set_up,
     };
-    Bus::new(drv_i2c_v1::Master::new(wires, LIMIT_US))
+    Bus::new(wires, u64::from(limit_ms) * 1000)
 }

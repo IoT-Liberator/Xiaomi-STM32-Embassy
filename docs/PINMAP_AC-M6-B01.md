@@ -42,7 +42,7 @@ The connector order and any external pulls require separate evidence.
 The external frequency follows from the PLL ratio, the SysTick reload,
 three UART divisors (§4.2) and the 7 MHz PWM calculation at `0x0801405A`.
 These agree on the frequency assumed by the firmware. The
-[Rust clock tree](../mcu/boards/purifier-boards/src/clocks.rs) uses that value.
+[Rust clock tree](../mcu/boards/purifier-boards/src/board/mb3/clocks.rs) uses that value.
 
 ## 3. Pin table (LQFP64, pin-name order)
 
@@ -107,7 +107,7 @@ Additional package connections outside the 29 configured GPIOs follow.
 
 The stock PWM mode 1 helper at `0x08014044` uses a 7 MHz counter.
 It sets `ARR = floor(7000000 / Hz) − 1` and `CCR = floor(ARR × duty / 100)`.
-The [LED driver](../mcu/boards/purifier-boards/src/aqi_led.rs) uses the three
+The [LED driver](../mcu/boards/purifier-boards/src/board/mb3/aqi_led.rs) uses the three
 observed colors. The [buzzer](DRIVER_BUZZER.md) has its own channel.
 Rust assigns the Embassy time driver to TIM2 and the supervisor to TIM4.
 
@@ -122,7 +122,7 @@ the STM32 side. The ESP32 receives on IO16 and transmits on IO17.
 | USART2 | PA2 / PA3 | 115200, `0xF3` | Blocking console output | Setup `0x08022744`, log path `0x080163BE` and `0x080291E8` |
 | USART6 | PA11 / PA12 | 9600, `0x16C9` | Particle sensor, DMA RX | Setup `0x0802278E`, PM `0x0801EFB2–0x0801FFF0` |
 
-The [Rust board](../mcu/boards/purifier-boards/src/mb3.rs) uses interrupt-buffered
+The [Rust board](../mcu/boards/purifier-boards/src/board/mb3.rs) uses interrupt-buffered
 USART1 and USART6. The [particle sensor](DRIVER_PMS.md) has two control
 outputs. A one-second low pulse on PA15 restored the `0x43` frame stream
 on the bench. The stock PM routine toggles PA15 at `0x08020070–0x0802007E`
@@ -182,7 +182,7 @@ follows the state machine at `0x0800E214`. Rust polls it every 10 ms with
 - **PA1 command.** The stock speed paths at `0x0800CD22`, `0x0800CD64` and
   `0x0800CD9A` truncate RPM / 4 to whole hertz. The routine at `0x0801AE42`
   accepts 0–3200 Hz, applies nominal 50% duty and stops the channel at zero.
-  For example, 390 RPM requests 97 Hz. The [Rust driver](../mcu/boards/purifier-boards/src/fan_clock.rs)
+  For example, 390 RPM requests 97 Hz. The [Rust driver](../mcu/boards/purifier-boards/src/board/mb3/fan_clock.rs)
   retains this frequency convention and uses the full 32-bit TIM5 counter.
 - **PA0 feedback.** IRQ 6 (`0x08035A9C`) increments `0x20035340` via
   `0x0801AF0A`. Every ten 500 ms intervals v17 multiplies the count by 4/5

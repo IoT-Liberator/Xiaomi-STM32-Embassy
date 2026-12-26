@@ -21,7 +21,7 @@ edges at high rates.
 
 ## 3H
 
-The [board](../mcu/boards/purifier-boards/src/mb3.rs) uses a 56 MHz timer
+The [board](../mcu/boards/purifier-boards/src/board/mb3.rs) uses a 56 MHz timer
 clock. The application preserves the v17 integer frequency table.
 For example, the nominal 390 RPM Sleep setting gives 97 Hz. The
 observed feedback rate at this setting is about 97 pulses/s.
@@ -41,7 +41,7 @@ See [fault stops](FAULT_STOP.md) and [the TIM4 gate](SUPERVISOR_DEADLINE.md).
 
 ## Elite, 4, 4 Pro and Smartmi
 
-The [board IRQ handlers](../mcu/boards/purifier-boards/src/board/interrupts.rs)
+The [board IRQ handlers](../mcu/boards/purifier-boards/src/ports/interrupts.rs)
 stop the fan timer on an opening edge and latch each contact separately.
 The software consumes the latch and samples the actual levels in the next
 control pass. On the 4 and 4 Pro, either contact stops the motor and

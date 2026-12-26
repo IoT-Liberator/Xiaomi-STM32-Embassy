@@ -1,3 +1,4 @@
+//! 3H memory regions shared by the linker checks, loader handoff and slot packer.
 /// A contiguous flash region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Region {

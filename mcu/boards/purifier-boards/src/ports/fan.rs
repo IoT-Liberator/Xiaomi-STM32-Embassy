@@ -1,15 +1,8 @@
 //! The fan command line. What charges the air goes off with every emergency stop.
-use embassy_stm32::{pac, peripherals, timer::simple_pwm::SimplePwm};
+use embassy_stm32::{pac, timer::simple_pwm::SimplePwm};
 use purifier_core::fan::{Divider, FanDrive, FanHw, RpmTimer};
 
-#[cfg(feature = "mb5")]
-use {pac::TIM2 as TIMER, peripherals::TIM2 as Timer, purifier_profiles::motor::MB5 as MOTOR};
-#[cfg(feature = "za1")]
-use {pac::TIM2 as TIMER, peripherals::TIM2 as Timer, purifier_profiles::motor::ZA1 as MOTOR};
-#[cfg(feature = "meb1")]
-use {pac::TIM3 as TIMER, peripherals::TIM3 as Timer, purifier_profiles::motor::MEB1 as MOTOR};
-#[cfg(feature = "vb4")]
-use {pac::TIM4 as TIMER, peripherals::TIM4 as Timer, purifier_profiles::motor::VB4 as MOTOR};
+use crate::board::wiring::{FAN_TIMER as TIMER, FanTimer as Timer, MOTOR};
 
 // PAC channel indices start at zero.
 const CHANNEL: usize = if cfg!(feature = "vb4") { 2 } else { 1 };
@@ -27,7 +20,7 @@ pub(super) fn new(pwm: SimplePwm<'static, Timer>) -> Motor {
     // TIM3    ITR3     TIM4              Elite
     // TIM2    ITR3     TIM4              4 and Smartmi
     // TIM4    ITR2     TIM3              4 Pro
-    // TIM5    ITR2     TIM4              3H (fan_clock.rs)
+    // TIM5    ITR2     TIM4              3H (board/mb3/fan_clock.rs)
     // GD32F30x manual table 16-1 numbers the same timers starting at zero.
     TIMER.smcr().write(|w| {
         use pac::timer::vals::{Sms, Ts};
@@ -63,7 +56,7 @@ impl FanHw for Fan {
 pub fn emergency_stop() {
     stop_clock();
     #[cfg(not(feature = "za1"))]
-    super::charge::off();
+    super::air_treatment::off();
 }
 
 fn stop_clock() {

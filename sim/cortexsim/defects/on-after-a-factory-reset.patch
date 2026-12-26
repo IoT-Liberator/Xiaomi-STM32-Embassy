@@ -2,8 +2,8 @@ Board: mb3
 Suite: gestures
 Fails: both_keys_fifteen_seconds_restore_the_defaults: the unit is on after a factory reset
 
---- a/mcu/boards/purifier-boards/src/mb3.rs
-+++ b/mcu/boards/purifier-boards/src/mb3.rs
+--- a/mcu/boards/purifier-boards/src/board/mb3.rs
++++ b/mcu/boards/purifier-boards/src/board/mb3.rs
 @@ -133,3 +133,3 @@
  pub const fn boot_settings() -> purifier_core::Settings {
 -    purifier_core::Settings::FACTORY

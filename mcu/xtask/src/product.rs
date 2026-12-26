@@ -168,7 +168,7 @@ mod tests {
     use super::*;
     #[test]
     fn only_execution_bytes_go_inside_the_envelope() {
-        for t in [Target::Meb1, Target::Mb5, Target::Vb4, Target::Za1] {
+        for t in Target::ALL.into_iter().filter(|t| *t != Target::Mb3) {
             let mut v = [0u8; 8];
             v[..4].copy_from_slice(&0x20001000u32.to_le_bytes());
             v[4..].copy_from_slice(&(t.base() + 17).to_le_bytes());

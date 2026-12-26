@@ -6,7 +6,7 @@ use embassy_stm32::{pac::TIM3 as TIMER, peripherals::TIM3 as TimerInstance};
 use embassy_stm32::{pac::TIM4 as TIMER, peripherals::TIM4 as TimerInstance};
 /// Supervisor timer kernel clock (APB1 timers).
 #[cfg(feature = "ports")]
-pub const SUP_TIMER_HZ: u32 = crate::board::clocks::CLOCKS.timer;
+pub const SUP_TIMER_HZ: u32 = crate::ports::clock_tree::CLOCKS.timer;
 /// Supervisor timer kernel clock (APB1 timers).
 #[cfg(not(feature = "ports"))]
 pub const SUP_TIMER_HZ: u32 = crate::clocks::APB1_TIMER_HZ;

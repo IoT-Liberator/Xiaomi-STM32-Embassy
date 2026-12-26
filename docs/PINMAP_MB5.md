@@ -60,7 +60,7 @@ the pad driver, independently of the bus bit rate.
 
 ## Clocks, motor and contacts
 
-The [clock setup](../mcu/boards/purifier-boards/src/board/clocks.rs) uses
+The [clock setup](../mcu/boards/purifier-boards/src/ports/clock_tree.rs) uses
 HSE 16 MHz / 2 × 9. SYSCLK, APB2 and timer kernels run at 72 MHz,
 APB1 at 36 MHz. TIM5 supplies the 1 MHz Embassy tick.
 
@@ -74,7 +74,7 @@ APB1 at 36 MHz. TIM5 supplies the 1 MHz Embassy tick.
   and disables the PWM channel to stop.
 - PB4 and PD2 identify the filter door and upper lid separately
   (`0x0800A582` and `0x0800A5A0`). A rising edge on either input causes
-  the [Rust interrupt](../mcu/boards/purifier-boards/src/board/interrupts.rs)
+  the [Rust interrupt](../mcu/boards/purifier-boards/src/ports/interrupts.rs)
   to stop PWM and latch the opening. The supervisor also reads both levels.
 
 ## Buses and panel

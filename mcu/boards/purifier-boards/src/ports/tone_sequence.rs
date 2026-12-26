@@ -1,4 +1,4 @@
-//! The buzzer: a timer channel at half duty. The timer's own interrupt counts
+//! Buzzer sequences for Elite, 4, 4 Pro and Smartmi. The timer interrupt counts
 //! the periods of a note, so drawing the display does not stretch it.
 //!
 //! The Elite has a chime. Its tone line runs on, and a pulse on a second line
@@ -13,13 +13,13 @@ use purifier_profiles::tone::Note;
 mod timer {
     pub(super) use embassy_stm32::pac::TIM14 as TIMER;
     pub(super) const CHANNEL: usize = 0;
-    pub(super) const CLOCK: u32 = super::super::clocks::CLOCKS.timer;
+    pub(super) const CLOCK: u32 = super::super::clock_tree::CLOCKS.timer;
 }
 #[cfg(not(feature = "meb1"))]
 mod timer {
     pub(super) use embassy_stm32::pac::TIM8 as TIMER;
     pub(super) const CHANNEL: usize = if cfg!(feature = "vb4") { 3 } else { 2 };
-    pub(super) const CLOCK: u32 = super::super::clocks::CLOCKS.sys;
+    pub(super) const CLOCK: u32 = super::super::clock_tree::CLOCKS.sys;
 }
 use timer::{CHANNEL, CLOCK, TIMER};
 

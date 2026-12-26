@@ -81,7 +81,7 @@ impl TimerCodec for RpmTimer {
             }
             Self::Direct16 { psc, counter_hz } => {
                 let ticks = counter_hz
-                    .checked_mul(4)?
+                    .checked_mul(u32::from(Rpm::RPM_PER_HZ))?
                     .checked_div(u32::from(speed.get()))?;
                 (psc, ticks, ticks / 2)
             }

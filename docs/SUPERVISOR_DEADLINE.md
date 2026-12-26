@@ -1,6 +1,6 @@
 # Motor supervision deadlines
 
-The [supervisor timer](../mcu/boards/purifier-boards/src/sup_tick.rs)
+The [supervisor timer](../mcu/boards/purifier-boards/src/shared/sup_tick.rs)
 feeds a hardware gate on the fan clock. Each board uses the same 10 µs tick,
 compare value 499 (5 ms), reload value 1999 (20 ms) and one-pulse mode.
 The gate closes when the deadline counter stops, including when every interrupt
@@ -77,7 +77,7 @@ TIM5 adds a few timer-clock cycles that are not measured here.
 (`purifier_boards::critical`). Initialization keeps interrupts masked until every driver exists, then puts all
 interrupt lines (97 on STM32F412, 60 in the GD32 vector table) at priority 2 (the HAL leaves the lines it enables at priority 0), gives the tick
 forwarder, the motor executor and the UARTs their levels, and raises the deadline timer alone to priority 0.
-Before enabling interrupts, [startup](../mcu/boards/purifier-boards/src/critical.rs)
+Before enabling interrupts, [startup](../mcu/boards/purifier-boards/src/shared/critical.rs)
 sets AIRCR.PRIGROUP to zero so all priority bits select preemption levels. It clears
 BASEPRI, then enables interrupts and faults together. A critical section excludes
 every handler that may use one, while the deadline handler can still preempt it.

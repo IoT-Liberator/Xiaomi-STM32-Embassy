@@ -3,8 +3,8 @@
 //! The MCU polls with `get_down` and answers the properties the ESP32 firmware
 //! (<https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter>) maps, with the stock v17 grammar and
 //! result codes so the stock ESP32 works too (`docs/MIIO_PARITY.md`).
-//! Our extensions live in MIIO service 91 (`docs/MIIO_EXTENSIONS.md`); nothing of it goes out
-//! before the host has read 91:1 (the extension is *armed*).
+//! Service 91 accepts explicit GET requests, including 91:5, before the probe.
+//! Reading 91:1 arms spontaneous extension reports (`docs/MIIO_EXTENSIONS.md`).
 //!
 //! No allocation. No function panics on input. A byte stream that is not MIIO is discarded
 //! and does not change the [`View`] the caller supplies.

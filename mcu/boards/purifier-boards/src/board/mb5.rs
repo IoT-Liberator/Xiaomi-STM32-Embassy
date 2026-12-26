@@ -1,16 +1,16 @@
-//! Xiaomi 4 (mb5) wiring. Shared initialization follows in `init.rs`.
+//! Xiaomi 4 (mb5) wiring. Shared initialization follows in `ports/init.rs`.
 use super::{
     Level::{High, Low},
     idle::{self, af, latch},
-    init::pinout,
+    pinout::pinout,
 };
 use embassy_stm32::{exti::TriggerEdge, gpio::Pull};
 
-pub(super) const RAIL_START: super::Level = High;
-pub(super) const CONTACT_PULL: Pull = Pull::Up;
-pub(super) const KEY_PULL: Pull = Pull::Up;
-pub(super) const KEY_EDGE: TriggerEdge = TriggerEdge::Falling;
-pub(super) const STORAGE_HZ: u32 = 100_000;
+pub(crate) const RAIL_START: super::Level = High;
+pub(crate) const CONTACT_PULL: Pull = Pull::Up;
+pub(crate) const KEY_PULL: Pull = Pull::Up;
+pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Falling;
+pub(crate) const STORAGE_HZ: u32 = 100_000;
 
 pinout! {
     reserve(p) [
@@ -25,10 +25,12 @@ pinout! {
         latch(p.PC7, High),
         latch(p.PC13, Low),
     ],
+    profile: MB5,
+    fan_timer: TIM2,
+    miio: USART1,
     i2c { storage: I2C1 }
     sensor: PA15,
     rail: PC3,
-    fan_timer: TIM2,
     fan_pwm: PA1,
     deadline: TIM4,
     tach: PA0,
@@ -52,7 +54,6 @@ pinout! {
     oled_rst: PC6,
     rfid_rst: PB8,
     oled_dma: DMA1_CH5,
-    miio: USART1,
     miio_rx: PA10,
     miio_tx: PA9,
     pm: UART4,

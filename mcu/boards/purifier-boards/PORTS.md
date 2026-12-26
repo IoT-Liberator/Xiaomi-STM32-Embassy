@@ -5,7 +5,7 @@
 All five boards share [the purifier application](../../apps/purifier/src/main.rs).
 Each target selects a separate [peripheral configuration](Cargo.toml).
 The pin maps below cover all GPIOs inferred from the stock firmware. The
-[bindings](src/board/init.rs) set them up. The tests on this page establish register
+[bindings](src/ports/init.rs) set them up. The tests on this page establish register
 behavior, no electrical loads or motor dynamics. [Runs on real units](../../../docs/UNITS.md)
 are listed apart.
 
@@ -58,10 +58,10 @@ for application interaction, serial traffic, sensor reads and display transfers.
   The 4 uses HSE16 divided by two and multiplied by nine. Its unused
   ADC retains the F103 HAL's default prescaler.
 - The Pro and Smartmi bootstrap on HSI, then use GD32 extended multipliers
-  18 and 30 with high-drive status. [The adapter](src/board/clocks.rs)
+  18 and 30 with high-drive status. [The adapter](src/ports/clock_tree.rs)
   reprograms TIM5 before its first use. The F103 HAL's private frequency
   table still describes bootstrap clocks. New peripherals on these boards
-  must use [the effective frequencies](src/timing.rs). The port supplies
+  must use [the effective frequencies](src/board/timing.rs). The port supplies
   explicit SPI divisors, UART BRR and I²C timings. Smartmi uses 60 / 300 / 60
   for FREQ, CCR and TRISE on both buses.
 - A rising contact edge directly removes PWM and sets a latch. The next
@@ -75,11 +75,11 @@ for application interaction, serial traffic, sensor reads and display transfers.
   and masked event/error interrupt lines as 3H. The shared EEPROM driver
   reads 16-byte chunks. A full 32-byte page write takes about 3.2 ms at
   100 kHz before the device's separate programming interval.
-- [Display transfers](src/oled.rs) use SPI2 TX on DMA1 channel 5 (GD32)
+- [Display transfers](src/shared/oled.rs) use SPI2 TX on DMA1 channel 5 (GD32)
   or DMA1 stream 4 (STM32F412). Smartmi uses mode 3 and receives gestures
   through interrupt-buffered USART1. All other panels use mode 0.
 - [Reserved alternate functions](src/board/idle.rs) keep diagnostic UARTs idle, and the
-  timer pins of the [lights](src/board/light.rs) and tones low until those start.
+  timer pins of the [lights](src/ports/light.rs) and tones low until those start.
   Initial GPIO levels do not establish the electrical function of a pin.
-- [One module](src/board/charge.rs) switches the ionizer of 4 and 4 Pro on PC13 and
+- [One module](src/ports/air_treatment.rs) switches the ionizer of 4 and 4 Pro on PC13 and
   plasma and UV of the Elite on PC11 and PB3. Every emergency stop switches them off.

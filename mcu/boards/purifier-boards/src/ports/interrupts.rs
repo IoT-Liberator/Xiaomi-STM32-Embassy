@@ -1,13 +1,5 @@
-//! IRQs owned by this application. Blocking EXTI pins keep their IMR bits set.
-use crate::inputs::Events;
-#[cfg(feature = "mb5")]
-use crate::inputs::MB5 as LINES;
-#[cfg(feature = "meb1")]
-use crate::inputs::MEB1 as LINES;
-#[cfg(feature = "vb4")]
-use crate::inputs::VB4 as LINES;
-#[cfg(feature = "za1")]
-use crate::inputs::ZA1 as LINES;
+//! Interrupts for the four boards with Ports. Blocking EXTI pins keep their IMR bits set.
+use crate::board::{inputs::Events, wiring::LINES};
 use embassy_stm32::{interrupt, pac, peripherals, usart};
 
 pub(super) static EVENTS: Events = Events::new();

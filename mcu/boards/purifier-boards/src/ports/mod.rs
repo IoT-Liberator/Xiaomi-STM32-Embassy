@@ -1,23 +1,17 @@
-//! Owners of the purifier ports. The selected pin map supplies the HAL resources
-//! to `init`. Clock adaptation and the drivers are shared across boards.
-#[cfg(feature = "mb5")]
-mod mb5;
-#[cfg(feature = "meb1")]
-mod meb1;
-#[cfg(feature = "vb4")]
-mod vb4;
-#[cfg(feature = "za1")]
-mod za1;
+//! Elite, 4, 4 Pro and Smartmi share one owner of the buses and GPIOs.
+//! `init.rs` consumes the selected pin map from `board/` and returns Ports.
+//! The interrupt executor takes Motor before the main loop starts.
+use crate::board::idle;
+/// Peripheral transfers use the blocking master through an async adapter.
+pub type Bus = embassy_embedded_hal::adapter::BlockingAsync<crate::shared::i2c::Bus>;
 
-mod bus;
-mod buzzer;
 #[cfg(not(feature = "za1"))]
-mod charge;
-pub(crate) mod clocks;
+mod air_treatment;
+pub(crate) mod clock_tree;
 mod deadline;
+mod tone_sequence;
 pub use deadline::start_motor_executor;
 mod fan;
-mod idle;
 mod interrupts;
 mod io;
 mod light;
@@ -36,7 +30,6 @@ use embedded_io::Write;
 use purifier_core::{Drive, profile::Rpm};
 
 use crate::Oled;
-pub use bus::Bus;
 pub use fan::emergency_stop;
 use interrupts::EVENTS;
 use io::Serial;
@@ -127,7 +120,7 @@ impl Motor {
     pub fn charge(&mut self, ionizer: bool, uv: bool) {
         critical_section::with(|_| {
             let closed = !self.inhibited();
-            charge::set(ionizer && closed, uv && closed);
+            air_treatment::set(ionizer && closed, uv && closed);
         });
     }
 
@@ -267,7 +260,7 @@ impl Ports {
         // It stays high from the first tone on, silent or not.
         #[cfg(feature = "vb4")]
         self.buzzer.set_high();
-        buzzer::play(notes);
+        tone_sequence::play(notes);
     }
 }
 

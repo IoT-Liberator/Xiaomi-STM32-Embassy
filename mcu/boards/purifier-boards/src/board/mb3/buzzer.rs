@@ -1,4 +1,4 @@
-//! Buzzer: TIM8 channel 3 PWM on PC8.
+//! 3H buzzer. A task switches a fixed TIM8 channel 3 tone on PC8 on and off.
 use embassy_stm32::{Peri, peripherals};
 
 const TIM8: usize = 0x4001_0400;

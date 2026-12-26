@@ -12,6 +12,10 @@ impl From<NonZeroU16> for Rpm {
     }
 }
 impl Rpm {
+    /// Nominal RPM per Hz of the fan command clock. The 3H also uses
+    /// whole clock Hz for its stored speeds and service 91 curve.
+    pub const RPM_PER_HZ: u16 = 4;
+
     /// A zero request has no running speed.
     #[must_use]
     pub const fn new(rpm: u16) -> Option<Self> {
@@ -31,7 +35,7 @@ impl Rpm {
     /// fractions.
     #[must_use]
     pub const fn whole_hz(self) -> u16 {
-        self.get() / 4
+        self.get() / Self::RPM_PER_HZ
     }
 }
 
@@ -192,7 +196,7 @@ pub struct UnitSpeeds {
 impl UnitSpeeds {
     /// Convert a validated 3H timer table once, on load or calibration.
     pub(crate) fn from_clock(raw: crate::SpeedTableRaw) -> Self {
-        let rpm = |hz: u16| hz.saturating_mul(4);
+        let rpm = |hz: u16| hz.saturating_mul(Rpm::RPM_PER_HZ);
         Self {
             favorite_rpm: raw.favorite_hz.map(rpm),
             active: crate::FAVORITE_LEVEL_MAX + 1,

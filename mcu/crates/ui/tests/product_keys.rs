@@ -234,3 +234,22 @@ fn the_shared_mode_key_still_controls_power_on_the_smartmi_fault_screen() {
         Some(Effect::SetPower(true))
     );
 }
+
+#[test]
+fn the_3h_restart_mask_matches_the_touch_gesture() {
+    use purifier_profiles::wire::MB3;
+    use purifier_ui::keys::Key;
+
+    // 3H normally delivers edges to Panel. A consumer of the logical mask
+    // must not be told to restart the fan with the back button instead.
+    for (key, expected) in [(Key::Touch, Some(Effect::RestartFan)), (Key::Back, None)] {
+        let (_, mut ctl) = product::session(&MB3, settings());
+        let mut keys = Controls::new(&MB3);
+        keys.set_fault(true);
+        let mask = 1 << key.id();
+        keys.sample(0, 0, &mut ctl);
+        keys.sample(100, mask, &mut ctl);
+        keys.sample(3_100, 0, &mut ctl);
+        assert_eq!(keys.sample(3_200, mask, &mut ctl), expected);
+    }
+}

@@ -1,4 +1,7 @@
-//! EXTI routes. Decode a snapshot before clearing it so PA5, PB7 and PB9
+//! EXTI masks for the pin assignments in meb1.rs, mb5.rs, vb4.rs and za1.rs.
+//! The corresponding handlers live in ports/interrupts.rs. 3H handles
+//! edges separately in mb3/contacts.rs.
+//! Decode a snapshot before clearing it so PA5, PB7 and PB9
 //! can all be pending on the Pro's EXTI9_5 vector without losing an event.
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 

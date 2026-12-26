@@ -9,7 +9,7 @@
 //!
 //! A fault or a hang behind the mark starts the application again as well. The
 //! third one stays stopped until a power cycle. Ten good minutes clear the count.
-use super::{buzzer, fan};
+use super::{fan, tone_sequence};
 use cortex_m::peripheral::{NVIC, SCB, SYST};
 #[cfg(feature = "vb4")]
 use embassy_stm32::pac::rcc::regs;
@@ -341,7 +341,7 @@ pub(super) fn stop_fan() {
     if clocked {
         fan::emergency_stop();
     }
-    buzzer::silence();
+    tone_sequence::silence();
 }
 
 /// Take interrupts from here on: every driver and handler is ready. They were

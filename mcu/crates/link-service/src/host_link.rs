@@ -1,4 +1,4 @@
-//! The host link: stock MIIO, plus service 91 once the host read 91:1 (`docs/MIIO_EXTENSIONS.md`).
+//! Stock MIIO and service 91. A GET of 91:1 enables spontaneous extension reports.
 //! The application feeds UART bytes to [`Front`] and asks it for lines.
 //! For reads see `report_state.rs` and `miio-device/src/service91.rs`. The
 //! `write_*` modules apply incoming SET requests.

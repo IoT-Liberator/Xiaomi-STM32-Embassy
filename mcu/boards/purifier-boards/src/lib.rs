@@ -1,63 +1,27 @@
-//! Per-model pin assignments, motor timing, boot and recovery.
+//! Hardware for the five purifier models. Start with the file named after
+//! the board in `board/`: mb3 (3H), meb1 (Elite), mb5 (4), vb4 (4 Pro) or za1 (Smartmi).
+//!
+//! - `board/mb3.rs` gives each 3H task its own peripherals. Its dedicated
+//!   drivers, boot record and slot handoff live in `board/mb3/`.
+//! - `ports/init.rs` turns the other four pin maps into one `Ports` instance.
+//!   The drivers that share that ownership model live in `ports/`.
+//! - `shared/` contains the I2C, OLED, interrupt and timer code used by both.
+//!
+//! The application imports its selected board through this crate root.
 #![no_std]
 #![deny(unsafe_code)]
-/// Air-quality LED PWM outputs.
-#[cfg(feature = "mb3")]
-#[allow(unsafe_code)]
-pub mod aqi_led;
-/// Reset-persistent boot attempt record.
-#[allow(unsafe_code)]
-#[cfg(not(feature = "ports"))]
-pub mod boot_attempt;
-/// The two I2C buses.
-#[cfg(feature = "mb3")]
-pub mod bus;
-/// Buzzer PWM output.
-#[cfg(feature = "mb3")]
-#[allow(unsafe_code)]
-pub mod buzzer;
-#[cfg(feature = "mb3")]
-mod contacts;
-#[cfg(feature = "mb3")]
-pub use contacts::{DoorInput, TouchInput, take_pulses};
-/// Clock tree.
-#[cfg(not(feature = "ports"))]
-pub mod clocks;
-/// Critical-section implementation and interrupt priority levels.
+
+mod board;
+mod shared;
+pub use board::timing;
+pub use shared::sup_tick;
 #[cfg(feature = "hal")]
-#[allow(unsafe_code)]
-pub mod critical;
-/// Timers that stop while a debugger halts the core.
-#[cfg(feature = "hal")]
-pub mod debug_halt;
-/// Fan timer divider calculation.
-#[cfg(not(feature = "ports"))]
-pub mod fan_clock;
-/// Startup cleanup and register constants.
-#[allow(unsafe_code)]
-#[cfg(not(feature = "ports"))]
-pub mod handoff;
-#[cfg(feature = "hal")]
-mod oled;
-#[cfg(feature = "hal")]
-pub use oled::{Oled, TransferError};
-/// Dedicated motor-supervisor timer.
-pub mod sup_tick;
-/// Stock update handover.
-#[allow(unsafe_code)]
-#[cfg(not(feature = "ports"))]
-pub mod update_entry;
-/// The independent watchdog.
-#[cfg(feature = "mb3")]
-pub mod watchdog;
-/// Supervisor timer period in milliseconds.
-#[cfg(feature = "hal")]
-pub use sup_tick::SUPERVISOR_PERIOD_MS;
+pub use shared::{Oled, TransferError, critical, debug_halt, sup_tick::SUPERVISOR_PERIOD_MS};
 
 #[cfg(not(feature = "ports"))]
-mod mb3;
-#[cfg(not(feature = "ports"))]
-pub use mb3::*;
+pub use board::mb3::*;
+#[cfg(feature = "mb3")]
+pub use shared::i2c as bus;
 
 #[cfg(any(
     all(
@@ -73,23 +37,17 @@ pub use mb3::*;
 ))]
 compile_error!("select one board per ELF");
 
-/// Effective clock rates and peripheral dividers.
-pub mod timing;
-
 #[cfg(feature = "ports")]
 #[allow(unsafe_code)]
-mod board;
+mod ports;
 #[cfg(all(feature = "ports", not(feature = "meb1")))]
-pub use board::loader;
+pub use ports::loader;
 #[cfg(feature = "meb1")]
-pub use board::receive;
+pub use ports::receive;
 #[cfg(feature = "ports")]
-pub use board::start;
+pub use ports::start;
 #[cfg(feature = "ports")]
-pub use board::{
+pub use ports::{
     Bus, Motor, Ports, emergency_stop, init, program, start_motor_executor, take_reset_cause,
     unique_id,
 };
-
-#[cfg(any(test, feature = "ports"))]
-mod inputs;

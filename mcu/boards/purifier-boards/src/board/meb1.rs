@@ -1,16 +1,16 @@
-//! Xiaomi Elite (meb1) wiring. Shared initialization follows in `init.rs`.
+//! Xiaomi Elite (meb1) wiring. Shared initialization follows in `ports/init.rs`.
 use super::{
     Level::{High, Low},
     idle::{af, latch},
-    init::pinout,
+    pinout::pinout,
 };
 use embassy_stm32::{exti::TriggerEdge, gpio::Pull};
 
-pub(super) const RAIL_START: super::Level = Low;
-pub(super) const CONTACT_PULL: Pull = Pull::Up;
-pub(super) const KEY_PULL: Pull = Pull::None;
-pub(super) const KEY_EDGE: TriggerEdge = TriggerEdge::Falling;
-pub(super) const STORAGE_HZ: u32 = 400_000;
+pub(crate) const RAIL_START: super::Level = Low;
+pub(crate) const CONTACT_PULL: Pull = Pull::Up;
+pub(crate) const KEY_PULL: Pull = Pull::None;
+pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Falling;
+pub(crate) const STORAGE_HZ: u32 = 400_000;
 
 pinout! {
     reserve(p) [
@@ -30,11 +30,13 @@ pinout! {
         latch(p.PB3, Low),  // UV
         latch(p.PC11, Low), // Plasma
     ],
+    profile: MEB1,
+    fan_timer: TIM3,
+    miio: USART1,
     i2c { storage: I2C1, climate: I2C3 }
     sensor: PA0,
     rail: PD2,
     release: PC0,
-    fan_timer: TIM3,
     fan_pwm: PB5,
     deadline: TIM4,
     tach: PB4,
@@ -56,7 +58,6 @@ pinout! {
     oled_rst: PB14,
     rfid_rst: PC12,
     oled_dma: DMA1_CH4,
-    miio: USART1,
     miio_rx: PB7,
     miio_tx: PB6,
     pm: USART2,

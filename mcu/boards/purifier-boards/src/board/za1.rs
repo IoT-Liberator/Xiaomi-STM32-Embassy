@@ -1,15 +1,15 @@
-//! Smartmi (za1) wiring. Shared initialization follows in `init.rs`.
+//! Smartmi (za1) wiring. Shared initialization follows in `ports/init.rs`.
 use super::{
     Level::High,
     idle::{af, latch},
-    init::pinout,
+    pinout::pinout,
 };
 use embassy_stm32::{exti::TriggerEdge, gpio::Pull};
 
-pub(super) const CONTACT_PULL: Pull = Pull::None;
-pub(super) const KEY_PULL: Pull = Pull::None;
-pub(super) const KEY_EDGE: TriggerEdge = TriggerEdge::Rising;
-pub(super) const STORAGE_HZ: u32 = 100_000;
+pub(crate) const CONTACT_PULL: Pull = Pull::None;
+pub(crate) const KEY_PULL: Pull = Pull::None;
+pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Rising;
+pub(crate) const STORAGE_HZ: u32 = 100_000;
 
 pinout! {
     reserve(p) [
@@ -21,9 +21,11 @@ pinout! {
         latch(p.PC2, High),
         latch(p.PC12, High),
     ],
+    profile: ZA1,
+    fan_timer: TIM2,
+    miio: USART2,
     i2c { storage: I2C1, climate: I2C2 }
     sensor: PA15,
-    fan_timer: TIM2,
     fan_pwm: PA1,
     deadline: TIM4,
     tach: PA0,
@@ -46,7 +48,6 @@ pinout! {
     oled_rst: PC6,
     rfid_rst: PB8,
     oled_dma: DMA1_CH5,
-    miio: USART2,
     miio_rx: PA3,
     miio_tx: PA2,
     pm: UART4,

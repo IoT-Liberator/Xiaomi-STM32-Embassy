@@ -64,7 +64,7 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 
 ## Clocks and motor
 
-The [clock setup](../mcu/boards/purifier-boards/src/board/clocks.rs) uses
+The [clock setup](../mcu/boards/purifier-boards/src/ports/clock_tree.rs) uses
 HSI16 with PLL M = 16, N = 144 and P = 2. SYSCLK, APB2 and timer kernels
 run at 72 MHz, APB1 at 36 MHz. TIM5 supplies 1 MHz Embassy time. TIM2
 belongs to the backlight pin pair.
@@ -79,7 +79,7 @@ belongs to the backlight pin pair.
 - PA5 high clears the running state and lowers PC0 at `0x0800AA08`.
   The stock motor sequence also uses PD2 (`0x0800E320–0x0800E350`).
   The identity of the protected cover and the electrical action of PC0
-  and PD2 are uncertain. The [Rust interrupt](../mcu/boards/purifier-boards/src/board/interrupts.rs)
+  and PD2 are uncertain. The [Rust interrupt](../mcu/boards/purifier-boards/src/ports/interrupts.rs)
   disables the PWM on opening and latches the event for the supervisor.
 
 ## Buses and panel

@@ -7,7 +7,7 @@ mod harness;
 use harness::three_h::*;
 
 const DEMAND_HZ: u32 = hz::AUTO;
-// RECORD_ADDR from mcu/boards/purifier-boards/src/boot_attempt.rs, MAGIC and LIMIT
+// RECORD_ADDR from mcu/boards/purifier-boards/src/board/mb3/boot_attempt.rs, MAGIC and LIMIT
 // from mcu/crates/purifier-core/src/boot.rs.
 const RECORD: u32 = 0x2003_FFF0;
 const ZERO: u32 = 0xB07A_00FF;

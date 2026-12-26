@@ -1,14 +1,7 @@
 //! Effective clocks are owned here. No writes to Embassy's private clock table.
 use embassy_stm32::{self as hal, rcc::*};
 
-#[cfg(feature = "mb5")]
-pub(crate) use crate::timing::MB5 as CLOCKS;
-#[cfg(feature = "meb1")]
-pub(crate) use crate::timing::MEB1 as CLOCKS;
-#[cfg(feature = "vb4")]
-pub(crate) use crate::timing::VB4 as CLOCKS;
-#[cfg(feature = "za1")]
-pub(crate) use crate::timing::ZA1 as CLOCKS;
+pub(crate) use crate::board::wiring::CLOCKS;
 
 pub(super) fn take() -> hal::Peripherals {
     let mut c = hal::Config::default();
