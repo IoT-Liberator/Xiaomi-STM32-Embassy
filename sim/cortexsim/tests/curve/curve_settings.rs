@@ -92,22 +92,20 @@ pub fn the_curve_follows_the_speeds_of_the_unit() {
 }
 
 /// The speeds of the original for each PM2.5, up and down, with an empty
-/// memory and with one that has another second limit and other speeds. Where ours differs
-/// on purpose its speed is the third value.
+/// memory and with one that has another second limit and other speeds.
 pub fn auto_steps_are_those_of_the_original() {
-    let same = |pm: u16, hz: u32| (pm, hz, hz);
     let empty = vec![
-        same(6, 97), same(14, 97), same(24, 165), same(14, 165), same(40, 165), same(45, 192), same(72, 192), same(78, 192),
-        same(92, 325), same(112, 325), same(153, 400), same(267, 537), same(245, 537), same(172, 475), same(147, 475), same(135, 400),
-        same(67, 192), same(518, 537), same(30, 165), same(518, 537), same(35, 165), same(518, 537), (14, 537, 165), same(6, 97), (40, 97, 165), same(6, 97), (72, 97, 165), same(6, 97),
+        (6, 97), (14, 97), (24, 165), (14, 165), (40, 165), (45, 192), (72, 192), (78, 192),
+        (92, 325), (112, 325), (153, 400), (267, 537), (245, 537), (172, 475), (147, 475), (135, 400),
+        (67, 192), (518, 537), (30, 165), (518, 537), (35, 165), (518, 537), (14, 537), (6, 97), (40, 97), (6, 97), (72, 97), (6, 97),
     ];
     let other = vec![
-        same(6, 100), same(14, 100), same(24, 165), same(14, 165), same(40, 165), same(51, 225), same(56, 225), same(61, 225),
-        same(78, 300), same(61, 300), same(56, 300), same(51, 225), same(89, 300), same(304, 525), same(61, 375), (14, 375, 165),
-        same(6, 100), (40, 100, 165), same(6, 100), (56, 100, 165), same(6, 100),
+        (6, 100), (14, 100), (24, 165), (14, 165), (40, 165), (51, 225), (56, 225), (61, 225),
+        (78, 300), (61, 300), (56, 300), (51, 225), (89, 300), (304, 525), (61, 375), (14, 375),
+        (6, 100), (40, 100), (6, 100), (56, 100), (6, 100),
     ];
     // The first ones again from an H42 sensor, by what it sends.
-    let converted: Vec<_> = [10, 24, 40, 24, 64, 72, 112, 120, 140, 168, 224, 360, 336, 248, 216, 200, 104].into_iter().zip(&empty).map(|(raw, step)| (raw, step.1, step.2)).collect();
+    let converted: Vec<_> = [10, 24, 40, 24, 64, 72, 112, 120, 140, 168, 224, 360, 336, 248, 216, 200, 104].into_iter().zip(&empty).map(|(raw, step)| (raw, step.1)).collect();
     let wrong: Vec<String> = std::thread::scope(|scope| {
         let runs = [("empty", 0x44, false, empty), ("other", 0x44, true, other), ("empty, H42,", 0x42, false, converted)].map(|(name, header, stored, steps)| {
             scope.spawn(move || {

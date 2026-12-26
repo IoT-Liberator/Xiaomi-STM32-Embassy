@@ -251,3 +251,49 @@ fn restored_fault_blocks_the_3h_motor_until_local_acknowledgement() {
     let out = supervisor.decide(Instant::from_millis(2000), closed);
     assert_eq!(out.drive, Drive::Run(Rpm::new(2200).unwrap()));
 }
+
+#[test]
+fn the_elite_needs_a_new_particle_frame_to_confirm_an_auto_step() {
+    use purifier_core::{Mode, profile::Rpm};
+    use purifier_profiles::wire::MEB1;
+
+    let mut ctl = Controller::for_profile(
+        purifier_core::Settings {
+            power: true,
+            mode: Mode::Auto,
+            ..purifier_boards::boot_settings()
+        },
+        MEB1.speeds,
+    )
+    .unwrap();
+    let mut link = HostLink::new(Identity::default(), 0, MEB1.model);
+    let mut cycle = Cycle::new(
+        0,
+        purifier_boards::PM_STALE_MS,
+        purifier_boards::TH_STALE_MS,
+    );
+    for now in 0..=15000 {
+        let mut input = ready(now);
+        // Link and supervisor wakeups between frames must not confirm a band.
+        if now % 1000 == 0 {
+            let pm = match now {
+                0 | 7000 | 10000.. => 6,
+                _ => 170,
+            };
+            input.pm = Some((now, pm));
+        } else if (6000..7000).contains(&now) {
+            // While the sensor wakes, its previous value still feeds the display.
+            input.pm = Some((now, 170));
+            input.pm_held = true;
+        }
+        let expected = match now {
+            6000..7000 | 8000..15000 => 1700,
+            _ => 470,
+        };
+        let actual = cycle
+            .step(input, None, &mut ctl, &mut link)
+            .rpm
+            .map(Rpm::get);
+        assert_eq!(actual, Some(expected), "at {now} ms");
+    }
+}

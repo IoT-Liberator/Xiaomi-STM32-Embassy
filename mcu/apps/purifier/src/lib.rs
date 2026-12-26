@@ -324,6 +324,7 @@ impl Appliance {
         self.extra.serial = self.pm.serial();
         self.extra.kind = self.pm.kind().map(drv_pms::Kind::header);
         let mut reading = self.latest.take();
+        let received_frame = reading.is_some();
         if let Some((_, sample)) = reading {
             self.held = Some(sample);
             self.sensor.frame();
@@ -338,6 +339,7 @@ impl Appliance {
             nv_handed_over: self.settled,
             supervisor,
             pm: reading.map(|(at, v)| (at, v.pm25)),
+            pm_held: reading.is_some() && !received_frame,
             climate: self
                 .climate
                 .take()

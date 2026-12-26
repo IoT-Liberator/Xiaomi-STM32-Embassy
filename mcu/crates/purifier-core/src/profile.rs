@@ -73,7 +73,7 @@ pub struct SpeedProfile {
     pub margin: u16,
     /// Auto looks at the air in this interval while its speed fits. 0: at each reading.
     pub interval_ms: u64,
-    /// Auto follows the air when it has been in another band for this long.
+    /// Hold after the last sensor frame matching the active band, in milliseconds.
     pub hold_ms: u64,
 }
 
@@ -265,6 +265,7 @@ impl AutoState {
         profile: &SpeedProfile,
         now_ms: u64,
         sample: AirSample,
+        frame_ms: Option<u64>,
     ) -> Option<usize> {
         let Some(mut band) = profile.band(sample) else {
             *self = Self::default();
@@ -273,8 +274,25 @@ impl AutoState {
         if sample.pm25.is_some_and(|pm| pm >= profile.top_from) {
             band = AUTO_STEPS - 1;
         }
+        if profile.hold_ms > 0 {
+            return Some(self.after_hold(frame_ms, band, profile.hold_ms));
+        }
         let near = sample.pm25.is_some_and(|pm| profile.near_limit(pm));
-        Some(self.follow(now_ms, band, near, profile.interval_ms, profile.hold_ms))
+        Some(self.follow(now_ms, band, near, profile.interval_ms, 1))
+    }
+
+    // A change is not a confirmation. Reversals can follow one frame apart
+    // until another frame agrees with the current step.
+    fn after_hold(&mut self, frame_ms: Option<u64>, band: usize, hold_ms: u64) -> usize {
+        let current = self.step.unwrap_or(band);
+        let Some(at) = frame_ms else { return current };
+        if band == current {
+            self.since_ms = at;
+        } else if at.saturating_sub(self.since_ms) < hold_ms {
+            return current;
+        }
+        self.step = Some(band);
+        band
     }
 
     /// Go to the step of a band, near a limit one short of it.
@@ -284,18 +302,19 @@ impl AutoState {
         band: usize,
         near: bool,
         interval_ms: u64,
-        hold_ms: u64,
+        first_band_above_clean: usize,
     ) -> usize {
         if let Some(step) = self.step
-            && now_ms.saturating_sub(self.since_ms) < hold_ms.max(interval_ms)
+            && now_ms.saturating_sub(self.since_ms) < interval_ms
         {
-            if step == band && interval_ms == 0 {
-                self.since_ms = now_ms;
-            }
             return step;
         }
-        // Auto comes from the lowest step.
-        let step = match band.cmp(&self.step.unwrap_or(0)) {
+        let previous = self.step.unwrap_or(0);
+        let step = match band.cmp(&previous) {
+            // The margin above clean air cannot select an intermediate
+            // speed on the way up. The margin below retains any prior speed.
+            Ordering::Greater if near && band == first_band_above_clean && previous == 0 => 0,
+            Ordering::Less if near && band == 0 => previous,
             Ordering::Greater if near => band.saturating_sub(1),
             Ordering::Less if near => band.saturating_add(1),
             _ => band,

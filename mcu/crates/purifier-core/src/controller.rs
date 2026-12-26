@@ -120,6 +120,18 @@ impl Controller {
     /// Requested speed before safety checks. Missing calibration inhibits demand.
     #[must_use]
     pub fn demand_rpm(&mut self, now_ms: u64, sample: AirSample) -> Option<Rpm> {
+        self.demand_for_frame(now_ms, sample, Some(now_ms))
+    }
+
+    /// The current sample can survive many control passes. Only a new particle
+    /// frame can confirm a band, at the time the sensor supplied that frame.
+    #[must_use]
+    pub fn demand_for_frame(
+        &mut self,
+        now_ms: u64,
+        sample: AirSample,
+        frame_ms: Option<u64>,
+    ) -> Option<Rpm> {
         let table = self.speeds.as_ref()?;
         if !self.settings.power {
             return None;
@@ -134,11 +146,11 @@ impl Controller {
                 let (band, near) = cal.original_band(pm);
                 let step = self
                     .auto_band
-                    .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 0);
+                    .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 2);
                 return Rpm::new(cal.original_auto_rpm(&table.auto_rpm, step));
             }
             (Mode::Auto, AutoPolicy::Profile(profile)) => {
-                self.auto_band.step(profile, now_ms, sample)
+                self.auto_band.step(profile, now_ms, sample, frame_ms)
             }
             _ => None,
         };

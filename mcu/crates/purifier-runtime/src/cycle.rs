@@ -90,7 +90,14 @@ impl Cycle {
                 .current(Instant::from_millis(input.now_ms))
                 .map(|v| u16::from(v.get())),
         };
-        let stepped = ctl.demand_rpm(input.now_ms, air).map_or(0, Rpm::get);
+        let frame_ms = if input.pm_held {
+            None
+        } else {
+            input.pm.map(|(at, _)| at).max(coarse.map(|(at, _)| at))
+        };
+        let stepped = ctl
+            .demand_for_frame(input.now_ms, air, frame_ms)
+            .map_or(0, Rpm::get);
         let floor = ctl.coarse_floor(air);
         let (demand, curve_out) = self.curve.step(input, ctl, link, stepped, floor);
         let rpm = self.request(input.nv_handed_over, demand, ctl, link);

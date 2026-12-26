@@ -212,8 +212,15 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
             frame(&mut a, 0, pm, index, 0);
             a.step(0, 0, 0);
             frame(&mut a, 501, pm, index, 0);
-            let d = a.step(501, 0, 100);
+            // The first H44 frame identifies the sensor and reports only fine
+            // particles. The second updates telemetry before Auto samples again.
+            let initial = a.step(501, 0, 100);
+            assert_eq!(
+                initial.speed.unwrap().get(),
+                product(Vb4).speeds.auto_rpm[i]
+            );
             assert_eq!(a.link.model_state.band, Some(i.max(j) as u8));
+            let d = a.step(2000, 0, 400);
             assert_eq!(
                 d.speed.unwrap().get(),
                 product(Vb4).speeds.auto_rpm[i.max(j)]

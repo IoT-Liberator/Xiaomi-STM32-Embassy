@@ -90,7 +90,7 @@ pub static VB4: SpeedProfile = SpeedProfile {
     coarse_limits: COARSE,
     top_from: 150,
     margin: 0,
-    interval_ms: 0,
+    interval_ms: 2000,
     hold_ms: 0,
 };
 
@@ -109,7 +109,7 @@ pub static ZA1: SpeedProfile = SpeedProfile {
     coarse_limits: None,
     top_from: 151,
     margin: 0,
-    interval_ms: 0,
+    interval_ms: 1500,
     hold_ms: 0,
 };
 pub mod wire;

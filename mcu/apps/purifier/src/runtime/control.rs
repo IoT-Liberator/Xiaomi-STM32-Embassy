@@ -202,6 +202,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
                 nv_handed_over,
                 supervisor,
                 pm,
+                pm_held: false,
                 climate,
             },
             &mut ctl,
