@@ -1,4 +1,5 @@
-//! Board scheduling. The 3H bootloader hands over with interrupts masked.
+//! Board scheduling. The 3H loader enters with interrupts enabled.
+//! In `mb3/startup.rs`, the first instruction of `__early_reset` masks them.
 //! Boards with Ports give the application a single owner of the shared buses.
 //! Both schedules call identity here once before serving MIIO requests.
 //! Firmware updates flow in the opposite direction. `runtime/update.rs`

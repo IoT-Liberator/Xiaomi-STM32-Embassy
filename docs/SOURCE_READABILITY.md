@@ -4,7 +4,7 @@
 
 ## When does a restart request take effect?
 
-On the 3H, a stalled fan can remain inhibited across a warm reset. [Boot state](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs) retains the latch in RAM. [MotorPort](../mcu/apps/purifier/src/mb3/mod.rs) reports changes and restores the latch before supervision resumes. A power-on reset has different semantics.
+On the 3H, a stalled fan can remain inhibited across a warm reset. [Boot state](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs) retains the latch in RAM. In the [3H motor adapter](../mcu/apps/purifier/src/mb3/mod.rs), `MotorPort::report` records latch changes. On startup, `supervisor_task` restores the latch before the first motor pass. A power-on reset has different semantics.
 
 With the fault displayed and door closed, holding Touch for three seconds and [releasing it](../mcu/crates/ui/src/keys/panel/release.rs) offers a restart. The [press handler](../mcu/crates/ui/src/keys/panel.rs) consumes the pending action. Only Touch before the deadline emits the effect. The [gesture test](../mcu/crates/ui/tests/gestures.rs) compares 4,999 ms with 5,000 ms without a timer tick between edges. A test that advanced the timer throughout the wait could miss an error in the edge handler.
 
@@ -12,7 +12,7 @@ With the fault displayed and door closed, holding Touch for three seconds and [r
 
 ## Who receives a firmware update?
 
-An accepted MIIO request inhibits demand. The [application](../mcu/apps/purifier/src/runtime/update.rs) selects the transfer mechanism. On 3H the loader receives the file after reset. On Elite the running application receives and verifies the file before writing the mark. On 4, 4 Pro and Smartmi the application requests the loader through a page mark.
+An accepted MIIO update request inhibits demand. The [application](../mcu/apps/purifier/src/runtime/update.rs) selects the transfer mechanism. On 3H the loader receives the file after reset. On Elite the running application receives and verifies the file before writing the mark. On 4, 4 Pro and Smartmi the application requests the loader through a page mark.
 
 The [3H scenarios](../sim/cortexsim/tests/update.rs) observe the flag and reset. The [Elite scenarios](../sim/cortexsim/tests/elite.rs) distinguish a complete file from an interrupted transfer. Neither result establishes how an unobserved loader handles a power cut. Record the selector, firmware revision, image format and test environment when comparing results. See [transfer details](UPDATE_ENTRY.md) and [runs on equipment](UNITS.md).
 
