@@ -106,7 +106,8 @@ The [build command](mcu/xtask/src/cargo.rs) selects the target, features and bui
 The [board reference](docs/BUILD_TARGETS.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original
 bootloader. **Do not flash an ELF, nor the
-file of a model without a [run on a real unit](docs/UNITS.md).**
+file of a model without a [run on a real unit](docs/UNITS.md).** [Install, take back and release](docs/INSTALL_AND_RELEASE.md)
+has the steps.
 
 ## Run a virtual purifier
 

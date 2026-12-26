@@ -27,17 +27,15 @@ drive and 500 ms without tachometer pulses. Reaching the time limit does
 not prove the rotor is stationary.
 
 [The entry routine](../mcu/boards/purifier-boards/src/boot/update_entry.rs) masks
-interrupts, stops the clock. With
-the supervisor interrupt masked, the timer gate can still close. The
-routine erases sector 2 and programs the single flag byte at `0x08008000`
+interrupts and stops the fan's clock. The timer gate works with
+interrupts masked too. The routine erases sector 2 and programs the single flag byte at `0x08008000`
 to `0x01`. **Only successful read-back without flash errors clears the
 [boot-attempt counter](BOOT_ATTEMPT.md).** A reported failure still
 leads to a reset, and unsuccessful attempts remain counted.
 
 The application sends no acknowledgement. The ESP32 repeats its offer
 when the [stock loader](STOCK_BOOTLOADER.md) polls. That loader answers
-and receives the transfer. Two 3H took [a file](UNITS.md) from the companion this way at the
-first attempt. The path has also been used on a 3H to restore the original MCU firmware.
+and receives the transfer. [Runs on real units](UNITS.md) says where this was seen.
 
 ## 4, 4 Pro and Smartmi
 
@@ -132,8 +130,8 @@ Whether the loaders check them is not known. 4 and 4 Pro have the same envelope 
 address: **the file does not say for which of the two it is.** Text inside the code
 does, in our images the name of the board in front of `stock-loader`.
 
-These files have no number for the model. The kind in the header of a
-[signed 3H image](IMAGE_FORMAT.md) is 1 for an application and names no model either.
+These files have no number for the model. A [signed file](IMAGE_FORMAT.md#signed-files) has: the
+kind in its header.
 
 ## Interruption and coverage
 

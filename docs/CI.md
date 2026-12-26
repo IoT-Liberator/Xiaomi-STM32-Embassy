@@ -25,7 +25,7 @@ Clippy and host tests in the Rust workflow. CI uses no release key and
 publishes no firmware release.
 
 The workspace job keeps the 3H ELF for a week as an artifact, for debugging.
-**Never install an ELF.** A release requires a [signed copy](IMAGE_FORMAT.md#signed-copies)
+**Never install an ELF.** A release requires a [signed copy](IMAGE_FORMAT.md#signed-files)
 of a file [tested on a unit](UNITS.md).
 
 ## Scope of the results

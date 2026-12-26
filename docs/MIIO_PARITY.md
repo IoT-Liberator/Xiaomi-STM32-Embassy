@@ -156,7 +156,7 @@ cannot be read. The Elite's plasma stays off in Sleep, where `2:6` reads false,
 until it is switched on there. Switching it off in any mode ends that. Off in Sleep
 does not change the other modes. The outputs are low from the first instructions
 until the settings are known. They go off at once, from the interrupt that stops
-the fan, at an open door or lid, on a fault and on 4 Pro when the
+the fan, at an open door or lid, on a fault and when the
 [deadline](SUPERVISOR_DEADLINE.md) is missed. They are also off during a stall
 pause and the update hold. The originals keep them on during a stall pause.
 Opening a contact switches the unit off, so closing it switches nothing on.
@@ -187,7 +187,7 @@ Elite and Smartmi have a light of their own:
 |---|---|---|
 | 3H, 4, 4 Pro | PM2.5 of an [H43 sensor](DRIVER_PMS.md#h43-identity-and-calibration) as sent | Divided by the sensor's own coefficient, on purpose: at 115 % a raw 60 reads 52 |
 | 3H, 4, 4 Pro | After a power cut the controller alone comes back switched off, with the child lock off. What the original ESP32 then does has not been seen | Comes back in its mode, with the lock as it was |
-| 3H | `3:6` ends at 600 | Wire limit 1000 while [service 91](MIIO_EXTENSIONS.md) is armed, otherwise 600 |
+| 3H | `3:6` ends at 600 | Wire limit 1000 for an [extended host](MIIO_EXTENSIONS.md), otherwise 600 |
 | 3H | Auto from 11 to 20 µg/m³ keeps the speed it had, also a high one after a quick drop | Goes down to 165 Hz |
 | 3H | Auto stays at the lowest speed when PM2.5 rises from clean air to 36–42 or to within 7 of the second limit | Goes to 165 Hz or, above that limit, one step short |
 | 4 | Auto from 17 to 20 µg/m³ keeps the speed it had | Goes down to the second step |

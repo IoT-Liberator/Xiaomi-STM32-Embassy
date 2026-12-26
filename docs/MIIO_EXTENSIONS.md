@@ -13,7 +13,7 @@ See [the UART session](LINK_SERVICE.md) for line framing and timing,
 ## Applicability
 
 The table lists the [application](../mcu/apps/purifier/) features by board. **R** means GET, **W** means SET and **N** means change notification
-while armed. A dash means the application supplies no value or action.
+to an extended host. A dash means the application supplies no value or action.
 Properties and events have separate namespaces.
 
 | Extension | Access | 3H (mb3) | Elite (meb1) | 4 (mb5) | 4 Pro (vb4) | Smartmi (za1) | Effect or condition |
@@ -37,7 +37,7 @@ Properties and events have separate namespaces.
 | `91:31` set curve | W | Yes | Yes | Yes | Yes | Yes | Replace one Auto or Sleep curve in RAM |
 | `91:32` conditional mode | W | Yes | Yes | Yes | Yes | Yes | Match generation, curve revision and starting state |
 | `91:33` conditional settings | W | Yes | Yes | Yes | Yes | No Manual | [Generation required](#5-curves-and-conditional-settings) |
-| `event_occured 91 1` | Event | Both keys or back | Two keys or rear | Two keys or rear | Two keys or rear | Two keys | Ask the armed host to open commissioning |
+| `event_occured 91 1` | Event | Both keys or back | Two keys or rear | Two keys or rear | Two keys or rear | Two keys | Ask the extended host to open commissioning |
 | Wider PM2.5 after probe | R N | `3:6` to 1000 | — | — | — | — | Only 3H changes its existing wire limit |
 | `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |
 
@@ -97,11 +97,11 @@ An accepted GET containing `91:1` arms the MCU. A host receiving an unsupported
 version, a negative result, `error` or no reply should continue with the
 [ordinary MIIO profile](MIIO_PARITY.md). The stock 3H v17 MCU returns
 `result 91 1 -4001`. Direct GET and SET requests are parsed even before the
-probe. Arming controls unsolicited reports and commissioning requests.
+probe. Unsolicited reports and commissioning requests go only to an extended host.
 
-After 3 s without a reply to `get_down`, the armed MCU disarms, restarts the
+After 3 s without a reply to `get_down`, the MCU no longer counts the host as extended, restarts the
 profile's identity sequence and cancels pending pairing display and identify
-state. MCU reset also starts disarmed. A host can resend the remaining duration
+state. After an MCU reset no host counts as extended. A host can resend the remaining duration
 of an open window, network state and progress after reconnect.
 
 Notifications use a separate `properties_changed` line at least 200 ms apart.
@@ -149,8 +149,8 @@ Elite and 4 Pro can supply
 a **unitless** coarse-particle index on `3:8` and a band on `3:9`. Smartmi's
 gas reading is a separate property, `3:1`. None of these is a PM10 concentration.
 
-On 3H the ordinary `3:6` PM2.5 ceiling rises from 600 to 1000 µg/m³ while
-armed. On Elite, 4 and 4 Pro the wire ceiling for `3:4` is always 1000,
+On 3H the ordinary `3:6` PM2.5 ceiling rises from 600 to 1000 µg/m³ for
+an extended host. On Elite, 4 and 4 Pro the wire ceiling for `3:4` is always 1000,
 subject to the [model's sensor conversion](DRIVER_PMS.md). Smartmi keeps
 `3:6` capped at 600.
 
@@ -213,7 +213,7 @@ the QR. A 21-digit code needs the large-code page. Smartmi accepts that
 request and displays the QR, but has no gesture to reveal the 21 digits.
 
 Showing a code or timer replaces the previous one. Expiry, an empty write,
-loss of the armed host or reset dismisses either. Entering a door-open or
+loss of the extended host or reset dismisses either. Entering a door-open or
 fault state removes a displayed code. A timer can reappear when the main
 screen returns. Pairing data is write-only, kept in RAM and excluded from
 the request's debug output.
@@ -270,7 +270,7 @@ request and 1 for a context switch.
 
 ## 6. Panel requests
 
-[Local gestures](PANEL_INPUT.md) can issue `event_occured 91 1` while armed.
+[Local gestures](PANEL_INPUT.md) can issue `event_occured 91 1` to an extended host.
 One request can be pending. The MCU sends it up to three times, at least
 1 s apart, until `ok` (accepted) or `error` (refused). Refusal shows the
 controller-slot notice. The protocol does not distinguish reasons. Smartmi

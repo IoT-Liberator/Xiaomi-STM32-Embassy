@@ -64,7 +64,7 @@ handles its loader handoff, calibrated speeds and separate touch bus.
 ## Selecting a board
 
 The board selects the optimized build. The simulator runs its unsigned
-[packed file](../docs/IMAGE_FORMAT.md#signed-copies) and uses the matching
+[packed file](../docs/IMAGE_FORMAT.md#signed-files) and uses the matching
 ELF for symbols. The [3H smoke tests](../sim/cortexsim/tests/smoke.rs)
 also read the RTT log in RAM. Simulation needs no firmware feature or
 separate build.

@@ -34,8 +34,8 @@ The gesture engine works during display recovery.
 | Touch, release after at least 3 s | Toggle power |
 | Back, release before 1 s | Cycle brightness |
 | Back, release from 3 s to under 6 s | Toggle key sounds |
-| Back, release from 6 s to under 10 s | Request a pairing code if service 91 is armed. Otherwise cycle brightness |
-| Both keys, release from 5 s to under 15 s | Clear child lock if set. Request commissioning if armed. An [original host](#two-keys) gets `restore`, one that is not known yet nothing. The ring says which |
+| Back, release from 6 s to under 10 s | Request a pairing code from an extended host. Otherwise cycle brightness |
+| Both keys, release from 5 s to under 15 s | Clear child lock if set. Request commissioning from an extended host. An [original host](#two-keys) gets `restore`, one that is not known yet nothing. The ring says which |
 | Both keys, hold for 15 s | Restore default settings and request `restore` without waiting for release |
 | Door open, back held at least 5 s, then released | Offer filter reset |
 | Latched fault, door closed, touch held at least 3 s, then released | Offer fan restart |
@@ -43,7 +43,7 @@ The gesture engine works during display recovery.
 The [animated examples](UI_GALLERY.md#animated-gestures) show when to release
 each key. The hold ring starts at 1 s for a single key. Releasing before the action
 threshold cancels the gesture. Holding back for 10 s cancels the code request
-on an armed link. With a plain MIIO host, back releases from 6 s onward cycle
+with an extended host. With any other host, back releases from 6 s onward cycle
 brightness. A second key starts the combination timer while the first key
 still has a pending action. Both keys must stay down for 5 s. A [chirp](DRIVER_BUZZER.md)
 and countdown indicate the factory reset threshold is approaching.

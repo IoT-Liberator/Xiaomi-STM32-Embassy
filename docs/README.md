@@ -56,6 +56,9 @@ the ownership boundaries for changes.
 
 ## Boot and update
 
+[Install, take back and release](INSTALL_AND_RELEASE.md) follows a file from the
+build to a unit and back to the original firmware.
+
 [Update entry](UPDATE_ENTRY.md) identifies the receiver for each board.
 The 3H application sets a flag. The 4, 4 Pro and Smartmi write a page
 mark. Elite receives and checks the file itself before writing its mark.
@@ -68,3 +71,27 @@ overlap code or vectors on the others.
 - The [3H loader suite](../sim/stock-bootloader/README.md#public-tests)
   uses [stand-ins](../sim/standin/README.md) or an optional loader capture.
   The [paired update](END_TO_END_SIMULATION.md#update-of-the-3h) uses the stand-ins.
+
+## Glossary
+
+| Word | Meaning |
+| --- | --- |
+| Controller, MCU | The microcontroller this firmware is for. It runs the fan, the sensors and the display |
+| Host | What is at the other end of the serial link: the Wi-Fi processor, an ESP32 |
+| Original, stock | Firmware of the manufacturer, on the controller or on the host |
+| Companion | [Our firmware for the host](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter) |
+| v17, v27 | Versions of original controller firmware: 17 is that of the 3H, 27 that of the 4 Pro |
+| MIIO | The text protocol on the serial link. The controller asks with `get_down`, the host answers with a command or `down none` |
+| `3:4`, `9:2` | A property, action or event of MIIO, as service and number. The same thing often has [another number on another model](MIIO_PARITY.md) |
+| Service 91, extension | [Properties that only our firmware has](MIIO_EXTENSIONS.md). The controller reports them on its own only to an **extended** host, one that has read `91:1` and still answers |
+| Selector, board | Short name of a model in the build: `mb3`, `meb1`, `mb5`, `vb4`, `za1` |
+| Loader | The original program that runs first after a reset and starts the application. We never replace it |
+| Slot | On the 3H, the area of the flash that holds an application with its header |
+| Flag, mark | What the application leaves in the flash to tell the loader about an update: a [flag](UPDATE_ENTRY.md#3h-handoff) on the 3H, a [mark](UPDATE_ENTRY.md#4-4-pro-and-smartmi) on the others |
+| Healthy mark | A start counts as good once the motor supervision and, except on Elite, the host have answered. [Three starts without it](BOOT_ATTEMPT.md) lead back to the loader |
+| Latch | A motor fault that stays until somebody clears it at the unit |
+| Gate, deadline | The [timer that stops the fan's clock](SUPERVISOR_DEADLINE.md) when the motor task does not come round in time |
+| Curve | [AutoCurve](AUTO_CURVE.md): fan speed as a continuous function of PM2.5, instead of steps |
+| Coarse index | A number of some particle sensors for larger particles. It has no unit and is not PM10 |
+| Stand-in | A small program of ours that behaves like an original one, so that [tests](../sim/standin/README.md) need no original file |
+| Defect | A deliberate mistake that the [scenarios](../sim/cortexsim/README.md) have to notice |

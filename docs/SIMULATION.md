@@ -93,7 +93,7 @@ scenario checks the greeting and second heartbeat. The [image harness](../sim/co
 attaches the RTT reader only to the 3H. The
 [Cargo configuration](../mcu/.cargo/config.toml) defaults `DEFMT_LOG` to `info`.
 
-`cargo xtask sim` uses the unsigned [packed file](IMAGE_FORMAT.md#signed-copies)
+`cargo xtask sim` uses the unsigned [packed file](IMAGE_FORMAT.md#signed-files)
 for the program and the matching ELF for symbols and log metadata. The
 [deliberate defects](../sim/cortexsim/README.md#deliberate-defects) run directly from ELFs.
 
