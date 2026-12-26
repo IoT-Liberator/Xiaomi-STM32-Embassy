@@ -14,8 +14,8 @@ With the fault displayed and door closed, holding Touch for three seconds and [r
 
 Every image enters [the same runtime](../mcu/apps/purifier/src/runtime/ports.rs).
 The 3H has to accept commands during the full EEPROM read. The
-[shared bus task](../mcu/apps/purifier/src/runtime/shared_bus.rs) interleaves
-climate samples and tag reads with that read. The [settings adapter](../mcu/apps/purifier/src/storage/settings.rs)
+[shared bus](../mcu/apps/purifier/src/runtime/shared_bus.rs) lets climate samples
+and tag reads in between two chunks of that read. The [settings adapter](../mcu/apps/purifier/src/storage/settings.rs)
 restores only fields untouched by live requests. Boards that read a
 [prefix](../mcu/apps/purifier/src/storage/slots.rs) complete restoration
 before their first control pass.

@@ -160,10 +160,6 @@ pub fn init() -> Ports {
     });
 
     #[cfg(feature = "polled-io")]
-    let storage = Bus::new(storage);
-    #[cfg(any(feature = "meb1", feature = "za1"))]
-    let climate = Bus::new(climate.activate());
-    #[cfg(feature = "polled-io")]
     buzzer::init();
     let (pm_tx, pm_rx) = pm.split();
     Ports {
@@ -174,12 +170,12 @@ pub fn init() -> Ports {
         miio: Port { handle: miio },
         pm_rx: Some(pm_rx),
         pm_tx: Port { handle: pm_tx },
-        storage: Port { handle: storage },
+        storage: Some(storage),
         sensor: Port { handle: sensor },
         #[cfg(feature = "za1")]
         gestures,
         #[cfg(any(feature = "meb1", feature = "za1"))]
-        climate,
+        climate: Some(climate.activate()),
         #[cfg(feature = "vb4")]
         buzzer_enable,
         #[cfg(feature = "polled-io")]

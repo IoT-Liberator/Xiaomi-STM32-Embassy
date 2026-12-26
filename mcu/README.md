@@ -57,8 +57,9 @@ completed motor pass. A thread-mode
 progress on the motor executor. See [deadlines](../docs/SUPERVISOR_DEADLINE.md).
 
 The controller consumes timestamped particle readings and publishes display
-updates. The display task owns the SPI DMA transfer. On 4 and 4 Pro one bus
-owner serializes EEPROM, filter and climate transactions. The 3H binding
+updates. The display task owns the SPI DMA transfer. The [climate task](apps/purifier/src/sensors/climate.rs)
+shares its [bus](apps/purifier/src/runtime/shared_bus.rs) with the other devices on it, one transfer
+at a time. The 3H binding
 handles its loader handoff, calibrated speeds and separate touch bus.
 
 ## Selecting a board

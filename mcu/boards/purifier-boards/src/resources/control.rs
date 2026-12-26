@@ -1,5 +1,5 @@
 //! I/O borrowed by the control loop between motor and display updates.
-use super::{Bus, Ports};
+use super::Ports;
 use crate::drivers::{buzzer, contacts::EVENTS, io, lights};
 use embassy_stm32::gpio::{Input, Level};
 use embedded_io::Write;
@@ -8,23 +8,6 @@ use embedded_io::Write;
 const LINE_TIME: embassy_time::Duration = embassy_time::Duration::from_millis(60);
 
 impl Ports {
-    /// EEPROM and RFID bus.
-    pub fn storage(&mut self) -> &mut Bus {
-        &mut self.storage.handle
-    }
-
-    /// Climate sensor bus, shared with storage on 4 and 4 Pro.
-    pub fn climate(&mut self) -> &mut Bus {
-        #[cfg(any(feature = "meb1", feature = "za1"))]
-        {
-            &mut self.climate
-        }
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
-        {
-            &mut self.storage.handle
-        }
-    }
-
     /// OLED reset is active low.
     pub fn oled_reset(&mut self, asserted: bool) {
         self.oled_rst.handle.set_level(Level::from(!asserted));

@@ -36,24 +36,21 @@ when the display selects Fahrenheit.
 
 ## Polling and recovery
 
-The [3H task](../mcu/apps/purifier/src/sensors/climate.rs) calls
-[`Climate::periodic`](../mcu/crates/purifier-sensors/src/climate.rs) once a
-second. The first step sends `21 26`. Each later step sends `E0 00` followed
-by a separate six-byte read, retaining the shared bus lock for the pair.
-A bus error or three successive rejected frames schedules another start.
-A bus outage increments the 3H I²C error count once until a valid reading
-arrives. The controller does not issue a break command before restarting.
+One [climate task](../mcu/apps/purifier/src/sensors/climate.rs) runs on every model. It asks
+the [sensor](../mcu/crates/purifier-sensors/src/climate.rs) and waits a second.
+
+- **3H and Smartmi:** the first step sends `21 26`. Each later step sends `E0 00` followed
+  by a separate six-byte read, and holds the bus for the pair. A bus error or three
+  successive rejected frames cause another start. The controller does not issue a break
+  command before that.
+- **Elite, 4 and 4 Pro:** a step sends `FD`, waits the interval above and reads six bytes.
+  Other clients can use the bus during the wait.
+
+A bus outage increments the 3H I²C error count once until a valid reading arrives.
+The bus is [shared](../mcu/apps/purifier/src/runtime/shared_bus.rs) with the EEPROM and the tag reader on
+3H, 4 and 4 Pro, with the touch controller on Elite and with the gas sensor on Smartmi.
 The original v17 uses the same commands,
 omits CRC validation and computes humidity in whole percent.
-
-The [application](../mcu/apps/purifier/src/runtime/poll.rs) schedules
-one poll per second using [model-selected commands](../mcu/crates/product-inputs/src/lib.rs).
-The [Smartmi adapter](../mcu/apps/purifier/src/sensors/climate_poll.rs)
-keeps the same [periodic SHT3x driver](../mcu/crates/drivers/sht3x/src/lib.rs)
-as the 3H between polls. A failed start, bus error or three rejected
-frames trigger another start attempt. Elite, 4 and 4 Pro send `FD`,
-wait the interval above and read six bytes. The EEPROM and reader share
-the climate bus on 3H, 4 and 4 Pro. Elite shares it with the touch controller.
 
 All five profiles retain the last valid pair for less than five seconds.
 At expiry both values become unavailable and bit 3 of [`91:3`](MIIO_EXTENSIONS.md)
@@ -72,10 +69,9 @@ carries humidity on Elite, 4 and 4 Pro.
 On every sixth valid gas frame, feature values 32…63 after masking with
 `0xF1FF` allow an absolute-humidity command (`20 61`, two data bytes and CRC)
 when the same poll produced valid climate data. A failed gas poll withdraws
-the index immediately. If startup or a measurement fails, the
-[control loop](../mcu/apps/purifier/src/runtime/poll.rs) calls
-`init_gas` again on the one-second climate schedule. After identification
-succeeds, sampling resumes on the next poll. The [EEPROM layout](EEPROM_LAYOUT.md) reserves six
+the index immediately. The [gas sensor](../mcu/apps/purifier/src/sensors/gas.rs) is read by the climate task,
+after the climate sensor. If startup or a measurement fails, it is identified again
+a second later. After that succeeds, sampling resumes on the next poll. The [EEPROM layout](EEPROM_LAYOUT.md) reserves six
 words for the Smartmi estimator.
 
 ## Verification

@@ -109,30 +109,21 @@ fn elite_and_smartmi_take_only_whole_h44_frames_and_smartmi_reports_at_least_1()
     }
 }
 #[test]
-fn each_model_has_its_climate_command_delay_and_rounding() {
-    for (model, delay, rh) in [
-        (Meb1, 20, 565),
-        (Mb5, 10, 560),
-        (Vb4, 10, 560),
-        (Za1, 0, 500),
-    ] {
-        let request = climate_request(model);
-        assert_eq!(request.1, delay);
-        if model == Za1 {
-            assert_eq!(request.0, &[0xe0, 0]);
-            assert_eq!(climate_start(model), Some([0x21, 0x26]));
-        } else {
-            assert_eq!(request.0, &[0xfd]);
-            assert_eq!(climate_start(model), None);
-        }
+fn each_model_has_its_climate_sensor_delay_and_rounding() {
+    for (model, delay, rh) in [(Meb1, 20, 565), (Mb5, 10, 560), (Vb4, 10, 560)] {
+        let sensor = on_request_climate(model).unwrap();
+        assert_eq!(sensor.delay_ms(), delay);
         let mut f = drv_sensirion::encode(32768, 32768);
-        let sample = climate(model, &f).unwrap();
+        let sample = sensor.decode(&f).unwrap();
         assert_eq!((sample.temp_decic, sample.rh_permille), (425, rh));
         for idx in [2, 5] {
             f[idx] ^= 1;
-            assert_eq!(climate(model, &f), Err(FrameError::Crc));
+            assert_eq!(sensor.decode(&f), Err(FrameError::Crc));
             f[idx] ^= 1;
         }
+    }
+    for model in [Mb3, Za1] {
+        assert_eq!(on_request_climate(model), None);
     }
 }
 #[test]

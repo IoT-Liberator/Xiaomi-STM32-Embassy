@@ -33,7 +33,7 @@ A successful MIIO write acknowledges a change in RAM before EEPROM confirmation.
 
 ## 3H
 
-The [I2C1 task](../mcu/apps/purifier/src/runtime/shared_bus.rs) interleaves EEPROM chunks,
+The [shared bus](../mcu/apps/purifier/src/runtime/shared_bus.rs) of the 3H interleaves EEPROM chunks,
 climate steps and reader accesses. A clean boot read takes 1024 transactions,
 about two seconds at 100 kHz. A blocking transfer has a 5 ms timeout and yields
 afterwards. The motor supervisor runs on a separate interrupt executor.

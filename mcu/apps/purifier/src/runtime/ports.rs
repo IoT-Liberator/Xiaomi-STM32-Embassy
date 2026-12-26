@@ -41,13 +41,14 @@ fn spawn_tasks(spawner: Spawner, mut ports: purifier_boards::Ports, cause: u8) {
     use super::{control, shared_bus};
     use crate::{
         health,
-        sensors::particles,
+        sensors::{climate, particles},
         storage::filter,
         ui::{button, buzzer, indicators, panel, touch},
     };
     use purifier_storage::layout::mb3::SIZE;
     let oled = ports.take_oled();
     let rx = ports.take_particle_rx();
+    let bus = shared_bus::share!(ports.take_storage());
     purifier_boards::watchdog::feed();
     let nv_image =
         cortex_m::singleton!(: [u8; SIZE] = [0xFF; SIZE]).expect("EEPROM image buffer taken once");
@@ -72,13 +73,10 @@ fn spawn_tasks(spawner: Spawner, mut ports: purifier_boards::Ports, cause: u8) {
     spawner.spawn(touch::touch_task(ports.touch_i2c, ports.touch_irq).expect("spawn touch task"));
     spawner.spawn(filter::filter_task().expect("spawn filter task"));
     spawner.spawn(
-        shared_bus::i2c1_task(
-            ports.storage.into_task(),
-            nv_image,
-            ports.rfid_rst.into_task(),
-        )
-        .expect("spawn I2C1 task"),
+        shared_bus::storage_task(bus, nv_image, ports.rfid_rst.into_task())
+            .expect("spawn storage task"),
     );
+    spawner.spawn(climate::climate_task(bus).expect("spawn climate task"));
 }
 
 #[cfg(hardware = "mb3")]

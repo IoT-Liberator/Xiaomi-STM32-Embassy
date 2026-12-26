@@ -37,6 +37,7 @@ embassy-stm32.workspace = true
 embedded-io-async = "=0.7.0"
 embedded-hal.workspace = true
 drv-sht3x.workspace = true
+drv-sht4x.workspace = true
 drv-ssd1327.workspace = true
 purifier-storage.workspace = true
 
