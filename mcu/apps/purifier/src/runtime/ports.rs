@@ -5,7 +5,7 @@ use crate::{health, motor, note, storage};
 use embassy_executor::Spawner;
 use embassy_time::{Instant, Timer};
 use embedded_hal_async::i2c::I2c;
-use link_service::{FwVersion, Identity, LINE_OUT};
+use link_service::LINE_OUT;
 use product_inputs::Model;
 use purifier::{Appliance, product};
 pub use purifier_boards::MODEL;
@@ -64,19 +64,7 @@ pub(crate) async fn start(spawner: Spawner) {
     purifier_boards::start::unmask();
     health::step();
     let cause = purifier_boards::take_reset_cause();
-    let mut app = Appliance::new(
-        MODEL,
-        Identity {
-            fw: FwVersion::running(None),
-            image: Some(purifier_boards::program(MODEL)),
-            uid: Some(purifier_boards::unique_id()),
-            last_stop: Some(link_service::LastStop {
-                cause,
-                note: note::last(),
-            }),
-        },
-        ms(),
-    );
+    let mut app = Appliance::new(MODEL, crate::runtime::identity(cause), ms());
     app.link.product.reset_cause = cause;
     let mut keys = Controls::new(product(MODEL));
     let mut touch = product_inputs::EliteTouch::new();

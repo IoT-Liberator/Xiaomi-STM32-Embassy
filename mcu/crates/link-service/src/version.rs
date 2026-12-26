@@ -1,9 +1,12 @@
 //! Installed firmware version (GET 91:5). Paths start in mcu/.
 //!
-//! At boot `apps/purifier/src/mb3/control.rs` calls `running_version` in
-//! `boards/purifier-boards/src/boot/update_entry.rs`. `crates/slot-image/src/lib.rs`
-//! decodes the MSIG fields in `signed_version`. The loader must retain that header.
-//! `apps/purifier/src/runtime/ports.rs` passes None for the other boards.
+//! For the complete request and exact wire replies open
+//! `crates/link-service/tests/service91.rs` (`get_version_uses_the_slot_before_the_workspace_and_build`).
+//!
+//! At startup both schedules call identity in `apps/purifier/src/runtime.rs`.
+//! On 3H, `boards/purifier-boards/src/boot/update_entry.rs` reads the slot.
+//! `signed_version` in `crates/slot-image/src/lib.rs` decodes its MSIG fields.
+//! Other boards pass None because the loader does not retain the header.
 //! Without a matching block, `crates/link-service/Cargo.toml` inherits the version from
 //! `mcu/Cargo.toml`. `xtask/src/cargo.rs` supplies `FIRMWARE_BUILD` from the first
 //! eight hex digits of HEAD when tracked files are clean, otherwise an empty value.
@@ -12,7 +15,6 @@
 //! In crates/miio-device/src, `line.rs` parses the request, `device/receive.rs`
 //! queues it and `device/send.rs` writes the result via `reply.rs`. `service91.rs`
 //! selects `Spell::Version` and `wire_value.rs` prints the four components.
-//! See `crates/link-service/tests/service91.rs` for both complete exchanges.
 
 /// Firmware version, as 91:5 spells it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

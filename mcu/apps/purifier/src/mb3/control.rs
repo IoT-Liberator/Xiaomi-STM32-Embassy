@@ -23,7 +23,7 @@ pub async fn control_link_task(uart: embassy_stm32::usart::BufferedUart<'static>
 }
 
 async fn run(mut uart: impl Read + Write) {
-    use link_service::{Front, Identity, Snapshot, curve_state};
+    use link_service::{Front, Snapshot, curve_state};
     use purifier_core::{Controller, SpeedTable};
     let table = crate::mb3::motor_params()
         .and_then(|motor| SpeedTable::new(purifier_boards::speed_table(), motor));
@@ -42,22 +42,13 @@ async fn run(mut uart: impl Read + Write) {
     // motor in between.
     DEMAND_RPM.store(0, Ordering::Relaxed);
     let now_ms = embassy_time::Instant::now().as_millis();
-    // 91:4 lets the ESP32 check an image it sent through the stock bootloader.
+    let cause = crate::mb3::RESET_CAUSE.load(Ordering::Relaxed);
     let mut link = Front::new(
-        Identity {
-            // 91:5 names the image the ESP32 sent: the version it was signed with, when it was.
-            fw: link_service::FwVersion::running(purifier_boards::update_entry::running_version()),
-            image: purifier_boards::update_entry::running_slot(),
-            uid: Some(purifier_boards::update_entry::unique_id()),
-            last_stop: Some(link_service::LastStop {
-                cause: crate::mb3::RESET_CAUSE.load(Ordering::Relaxed),
-                note: Some(purifier_boards::boot_attempt::last_note()),
-            }),
-        },
+        crate::runtime::identity(cause),
         now_ms,
         purifier_boards::MODEL,
     );
-    link.set_reboot_cause(crate::mb3::RESET_CAUSE.load(Ordering::Relaxed));
+    link.set_reboot_cause(cause);
     let mut nv_handed_over = false;
     // Favorite level at the previous pass: a change from elsewhere (MIIO, panel) moves the
     // stock favorite speed to that level's speed, as MIIO 10:10 does.

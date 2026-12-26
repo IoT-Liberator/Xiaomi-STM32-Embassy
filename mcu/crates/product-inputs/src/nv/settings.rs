@@ -4,7 +4,7 @@ use super::{GESTURE_ENABLE, Layout, decode_four_mode, encode_four_mode};
 use crate::Model;
 use eeprom_3h::Cell;
 use purifier_core::{FAVORITE_RPM, Mode, Settings};
-use purifier_profiles::wire::{self, Product};
+use purifier_profiles::wire::product;
 
 /// Persistent settings and model-specific switches, before interlocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,7 +26,6 @@ pub struct Stored {
 }
 
 struct Slots {
-    product: &'static Product,
     power: usize,
     mode: usize,
     favorite: usize,
@@ -39,7 +38,6 @@ impl Slots {
     fn new(model: Model) -> Self {
         match model {
             Model::Mb3 => Self {
-                product: &wire::MB3,
                 power: Cell::RUN_STATE.index(),
                 mode: Cell::MODE.index(),
                 favorite: Cell::FAVORITE_SPEED.index(),
@@ -48,7 +46,6 @@ impl Slots {
                 lock: Some(Cell::CHILD_LOCK.index()),
             },
             Model::Meb1 => Self {
-                product: &wire::MEB1,
                 power: 0,
                 mode: 1,
                 favorite: 2,
@@ -57,11 +54,6 @@ impl Slots {
                 lock: Some(6),
             },
             Model::Mb5 | Model::Vb4 => Self {
-                product: if model == Model::Mb5 {
-                    &wire::MB5
-                } else {
-                    &wire::VB4
-                },
                 power: 5,
                 mode: 0,
                 favorite: 15,
@@ -72,7 +64,6 @@ impl Slots {
             // Smartmi 0x60 is a one-shot handoff with 0x47. Leave both
             // untouched when changing ordinary child-lock state.
             Model::Za1 => Self {
-                product: &wire::ZA1,
                 power: 0x3f,
                 mode: 0,
                 favorite: 3,
@@ -117,6 +108,7 @@ impl Stored {
             return None;
         }
         let slots = Slots::new(model);
+        let product = product(model);
         let mut out = defaults;
         let settings = &mut out.settings;
         let read = |slot| layout.read(image, slot);
@@ -131,9 +123,9 @@ impl Stored {
             settings.child_lock = flag(slot, settings.child_lock);
         }
         if let Some(raw @ 0..=2) = read(slots.brightness) {
-            settings.brightness = slots.product.wire.brightness(raw as u8);
+            settings.brightness = product.wire.brightness(raw as u8);
         }
-        let speeds = slots.product.speeds;
+        let speeds = product.speeds;
         let compound = matches!(model, Model::Mb3 | Model::Mb5 | Model::Vb4);
         let favorite = read(slots.favorite)?;
         if compound {
@@ -207,9 +199,10 @@ impl Stored {
     /// Emit mapped changes without requiring a second copy of the EEPROM.
     pub fn changes(&self, model: Model, before: &Self, mut set: impl FnMut(usize, u32)) {
         let slots = Slots::new(model);
+        let product = product(model);
         let next = self.settings;
         let old = before.settings;
-        if !slots.product.speeds.accepts(next) {
+        if !product.speeds.accepts(next) {
             return;
         }
         if next.power != old.power {
@@ -226,7 +219,7 @@ impl Stored {
         if next.brightness != old.brightness {
             set(
                 slots.brightness,
-                u32::from(slots.product.wire.brightness(next.brightness)),
+                u32::from(product.wire.brightness(next.brightness)),
             );
         }
         let compound = matches!(model, Model::Mb3 | Model::Mb5 | Model::Vb4);

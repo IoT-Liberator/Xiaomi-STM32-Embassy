@@ -1,4 +1,9 @@
-//! Output choices for a purifier. Adding hardware starts at Model in
+//! Output choices for Appliance in the Ports loop and in host replay.
+//! On the 3H, `runtime/mb3.rs` starts separate tasks. Its filter lifetime
+//! comes from EEPROM (`mb3/filter.rs` and `mb3/nv.rs`), the key tone from
+//! `mb3/beep.rs` and `purifier_boards::BEEP`, and indicators from `mb3/aqi_led.rs`.
+//! The Mb3 arm below describes the generic API.
+//! Adding hardware starts at Model in
 //! `mcu/crates/slot-image/src/product.rs`. Wire bindings and Auto tables live
 //! in `crates/profiles/src/wire.rs` and `lib.rs`. A panel is a separate peripheral.
 use crate::outputs::Lifetime;
@@ -62,23 +67,8 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
             sensor: WithPower { lag_ms: 0 },
             treatment: PlasmaAndUv,
         },
-        Model::Mb5 | Model::Vb4 => {
-            let (motor, voice) = match model {
-                Model::Mb5 => (motor::MB5, Voice::Four),
-                _ => (motor::VB4, Voice::Pro),
-            };
-            OutputProfile {
-                motor,
-                voice,
-                filter: Lifetime {
-                    hours: 7000,
-                    floor: false,
-                },
-                indicators: TwoColour,
-                sensor: Periodic { initial_ms: 4500 },
-                treatment: Ionizer,
-            }
-        }
+        Model::Mb5 => fourth_generation(motor::MB5, Voice::Four),
+        Model::Vb4 => fourth_generation(motor::VB4, Voice::Pro),
         Model::Za1 => OutputProfile {
             motor: motor::ZA1,
             voice: Voice::Smartmi,
@@ -90,6 +80,20 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
             sensor: WithPower { lag_ms: 2000 },
             treatment: None,
         },
+    }
+}
+
+const fn fourth_generation(motor: motor::MotorProfile, voice: Voice) -> OutputProfile {
+    OutputProfile {
+        motor,
+        voice,
+        filter: Lifetime {
+            hours: 7000,
+            floor: false,
+        },
+        indicators: Indicators::TwoColour,
+        sensor: SensorSchedule::Periodic { initial_ms: 4500 },
+        treatment: Treatment::Ionizer,
     }
 }
 

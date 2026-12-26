@@ -25,8 +25,7 @@ impl Unit {
 pub fn model_line() -> bool {
     // Before the start sequence is through, running, off, after a fault.
     let mut u = Unit::silent(Setup::default());
-    let family = if matches!(u.id, "mb3" | "za1") { "airpurifier" } else { "airp" };
-    let model = format!("zhimi.{family}.{}", u.id);
+    let model = u.expected().model_line;
     let answers = |u: &mut Unit| {
         let line = format!("model {model}");
         let n = u.host().lines_since(&line, 0).len();

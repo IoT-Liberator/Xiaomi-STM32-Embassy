@@ -4,27 +4,17 @@
 use crate::harness::any_board::{MiioLink, Setup, Unit, both};
 
 impl Unit {
-    /// PM2.5 and speeds of the curve's anchors, in the unit of the board.
-    fn anchors(&self) -> ([i32; 6], [i32; 6]) {
-        let four = [0, 20, 35, 55, 100, 150];
-        match self.id {
-            "mb3" => ([0, 35, 75, 115, 150, 250], [97, 192, 325, 400, 475, 537]),
-            "meb1" => (four, [470, 900, 1150, 1250, 1400, 1700]),
-            "mb5" => (four, [450, 900, 1050, 1250, 1500, 2000]),
-            "vb4" => (four, [490, 860, 900, 1050, 1360, 1650]),
-            _ => ([0, 20, 35, 40, 55, 150], [420, 640, 1250, 1410, 1700, 2150]),
-        }
-    }
     /// The speed that drives the motor, in that unit.
     fn demand(&mut self) -> i32 {
+        let scale = self.expected().speed_per_hz;
         both!(self, b => {
             let hz = f64::from(b.fan.borrow().clock_hz());
-            if self.id == "mb3" { hz as i32 } else { (hz * 4.0).round() as i32 }
+            if scale == 1 { hz as i32 } else { (hz * f64::from(scale)).round() as i32 }
         })
     }
     /// Whether the motor gets this speed. The simulator tells whole Hz.
     fn runs_at(&mut self, speed: i32) -> bool {
-        let unit = if self.id == "mb3" { 1 } else { 4 };
+        let unit = self.expected().speed_per_hz;
         self.demand().abs_diff(speed) <= unit
     }
     /// The fields of 91:30.

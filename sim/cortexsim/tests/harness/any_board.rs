@@ -2,6 +2,7 @@
 //! `functions` and `restart`. The run's SIM_BOARD says which.
 
 pub use super::miio::MiioLink;
+// profile.rs supplies the expected property IDs, buses and timer characteristics.
 use super::{endless_loop, four_boards, image, three_h};
 use cortexsim_core::cpu::Memory;
 use cortexsim_core::mcu::Stop;
@@ -31,22 +32,6 @@ macro_rules! both {
     };
 }
 pub(crate) use both;
-
-/// Where a model keeps the common properties.
-pub struct Ids {
-    pub power: (u32, u32),
-    pub mode: (u32, u32),
-    pub pm25: (u32, u32),
-    pub temperature: (u32, u32),
-    pub humidity: (u32, u32),
-    pub rpm: (u32, u32),
-    pub life: (u32, u32),
-    pub hours: (u32, u32),
-    pub lock: (u32, u32),
-    pub sound: (u32, u32),
-    pub light: (u32, u32),
-    pub favorite: (u32, u32),
-}
 
 pub struct Unit {
     pub id: &'static str,
@@ -151,15 +136,6 @@ impl Unit {
     pub fn resets(&mut self) -> usize {
         both!(self, b => b.reset_log.len())
     }
-    /// The I2C buses, the one of the settings memory first.
-    pub fn buses(&self) -> &'static [usize] {
-        match self.id {
-            "mb3" | "meb1" => &[1, 3],
-            "mb5" => &[1],
-            "vb4" => &[2],
-            _ => &[1, 2],
-        }
-    }
     pub fn blocked(&mut self, bus: usize) -> bool {
         let f = both!(self, b => b.mcu.sys.p.f4.i2c_faults.get())[bus];
         f.stuck || f.held > 0
@@ -214,13 +190,6 @@ impl Unit {
         self.go_to(at);
     }
 
-    pub fn ids(&self) -> Ids {
-        match self.id {
-            "mb3" => Ids { power: (2, 2), mode: (2, 5), pm25: (3, 6), temperature: (3, 8), humidity: (3, 7), rpm: (10, 8), life: (4, 3), hours: (4, 5), lock: (7, 1), sound: (5, 1), light: (6, 1), favorite: (10, 10) },
-            "za1" => Ids { power: (2, 1), mode: (2, 5), pm25: (3, 6), temperature: (3, 8), humidity: (3, 7), rpm: (10, 11), life: (4, 3), hours: (4, 5), lock: (7, 1), sound: (5, 1), light: (6, 1), favorite: (10, 10) },
-            id => Ids { power: (2, 1), mode: (2, 4), pm25: (3, 4), temperature: (3, 7), humidity: (3, 1), rpm: (9, 1), life: (4, 1), hours: (4, 3), lock: (8, 1), sound: (6, 1), light: (13, 2), favorite: if id == "meb1" { (14, 1) } else { (9, 5) } },
-        }
-    }
     /// Power, the favorite mode and its level.
     pub fn favorite_run(&self) -> [(u32, u32, &'static str); 3] {
         let i = self.ids();

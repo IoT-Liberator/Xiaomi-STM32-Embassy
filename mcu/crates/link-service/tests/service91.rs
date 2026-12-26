@@ -41,7 +41,15 @@ struct Rig {
 
 impl Rig {
     fn new(active: bool) -> Self {
-        Self::with_version(active, FwVersion::running(None))
+        Self::with_version(
+            active,
+            FwVersion {
+                major: 0,
+                minor: 1,
+                patch: 0,
+                build: 0,
+            },
+        )
     }
 
     fn with_version(active: bool, fw: FwVersion) -> Self {

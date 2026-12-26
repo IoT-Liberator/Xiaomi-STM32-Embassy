@@ -25,11 +25,27 @@ use crate::{Error, crc, word};
 /// * In `apps/purifier/src/model.rs` choose motor, voice, filter lifetime,
 ///   indicators, particle schedule and air treatment. Review `lib.rs` for startup,
 ///   reset and speed limits. Ports boards also select `storage.rs` counter slots
-///   and `runtime/ports.rs` peripherals. The 3H schedule lives in `runtime/mb3.rs`.
+///   and `runtime/ports.rs` peripherals. For 3H, `runtime/mb3.rs` starts the
+///   separate filter, sound, LED and sensor tasks in mb3/.
 /// * Current UI builds require `crates/ui/src/keys/layout.rs` and `panel/product.rs`
 ///   (both match Model exhaustively). Select art in `runtime/ports.rs`.
 ///
-/// # Only where hardware or protocol differs
+/// # Worked scope for another board with the 4's wiring and loader
+///
+/// These are the firmware edits for a distinct selector reusing the 4's
+/// speeds, timer and artwork. Reuse the existing implementations. Extend
+/// each mb5 feature branch, including negated conditions, for the new id.
+///
+/// * crates/ — `slot-image/src/product.rs`, `profiles/src/{wire,motor}.rs`,
+///   `product-inputs/src/{lib,particles,nv,nv/settings}.rs`,
+///   `ui/src/{keys/layout,panel/product}.rs`.
+/// * apps/purifier/ — `Cargo.toml`, `src/{model,lib,storage,motor/outputs,runtime/ports}.rs`.
+/// * boards/purifier-boards/ — `Cargo.toml`, then under src/ add `board/<id>.rs`.
+///   Edit `board/{mod,idle}.rs`, `clocks/{mod,timing}.rs`, `init.rs`,
+///   `resources/{control,motor}.rs`, `drivers/{mod,io}.rs`, plus
+///   `drivers/{contacts/interrupts,fan/gated_timer,lights/mod}.rs`.
+///
+/// # Other hardware and protocol choices
 ///
 /// * For new drawings edit `crates/ui/assets/devices.py` and generate `art.rs`
 ///   via `crates/ui/assets/gen.py`. For the first panel-free board, separate
@@ -37,7 +53,9 @@ use crate::{Error, crc, word};
 ///   `init.rs` and resources/. Keep the same control and motor tasks.
 /// * New data or actions may need `crates/profiles/src/tone.rs`,
 ///   `crates/miio-device/src/profile.rs` and `crates/link-service/src/host_link/write_models.rs`.
-///   In apps/purifier/src check `motor/outputs.rs` for supply sequencing,
+///   In apps/purifier/src review `health.rs` (only Elite may boot without
+///   a host reply), `main.rs`, `runtime.rs` and `motor.rs` for task selection,
+///   `motor/outputs.rs` for supply sequencing,
 ///   `storage/tag.rs` for RFID and `runtime/ports/{climate,keys}.rs` for inputs.
 /// * In boards/purifier-boards/src check feature selections in `lib.rs`, `init.rs`,
 ///   `board/{idle,pinout}.rs`, `resources/{mod,control,motor,tasks}.rs` and
@@ -62,10 +80,15 @@ use crate::{Error, crc, word};
 ///   expectations. Extend `mcu/xtask/src/sim.rs` suites and the batch matrix
 ///   in `.github/workflows/cortexsim.yml`. The pinned `CortexSim` dependency must
 ///   provide the board before its scenarios can run.
-/// * In sim/cortexsim/tests adapt `harness/{any_board,four_boards}.rs`, the
-///   applicable startup, loader, `sensor_bus`, restart, `main_loop_timing` and
+/// * In sim/cortexsim/tests add independent RAM, IRQ, bus, MIIO and Auto
+///   expectations in `harness/profile.rs`. Review
+///   `harness/{any_board,four_boards,three_h,image,run_ends}.rs` and the
+///   applicable startup, loader,
+///   `sensor_bus`, restart, `main_loop_timing` and
 ///   `four_boards` scenarios. Match `functions/main.rs` to the `docs/FUNCTIONS.md`
-///   column in ALL order. Review `sim/cortexsim/defects/*.patch` board lists.
+///   column in ALL order. Review `functions/{curve,keys_and_sound,outputs}.rs`
+///   and `functions/{service_91,settings_and_readings,update_and_recovery}.rs`.
+///   Review `sim/cortexsim/defects/*.patch` board lists.
 /// * Update `README.md` and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md`. Only
 ///   after physical qualification record `docs/UNITS.md` and review the release
 ///   allowlist in `mcu/xtask/src/release.rs` separately.

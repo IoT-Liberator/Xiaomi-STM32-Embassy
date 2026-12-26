@@ -11,6 +11,7 @@ pub mod deadline_timer;
 pub mod four_boards;
 pub mod image;
 pub mod miio;
+pub mod profile;
 pub mod run_ends;
 pub mod stock_loader;
 pub mod three_h;
@@ -28,7 +29,7 @@ pub fn nothing_unmodelled(sys: &System) {
 
 /// RAM that the firmware of this board does not use.
 pub fn spare_ram(id: &str) -> u32 {
-    if matches!(id, "mb3" | "meb1") { 0x2001_0000 } else { 0x2000_4000 }
+    profile::expected(id).spare_ram
 }
 
 /// An endless loop there. Its address.

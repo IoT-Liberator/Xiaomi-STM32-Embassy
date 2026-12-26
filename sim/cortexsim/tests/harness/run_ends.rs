@@ -48,8 +48,7 @@ impl Unit {
             }
             End::Hang => self.hang(),
             End::Late => {
-                // SPI4 on STM32F412, SPI3 on GD32F303.
-                let level = 16 + if matches!(self.id, "mb3" | "meb1") { 84 } else { 51 };
+                let level = 16 + self.expected().motor_irq;
                 let at = self.endless_loop();
                 let back = self.go_to_from(level, at);
                 assert_eq!(both!(self, b => b.mcu.cpu.ipsr & 0x1ff), level, "motor task did not run");
