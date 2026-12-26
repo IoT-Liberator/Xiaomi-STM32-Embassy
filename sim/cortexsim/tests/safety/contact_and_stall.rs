@@ -46,6 +46,9 @@ pub fn polling_stops_the_fan_even_without_the_contact_irq() {
         sys.p.probe_write(&sys, 0xe000_e180, 4, mask);
         assert_eq!(enabled(), 0);
         let before = episodes(&mut u);
+        // The motor task alone can see this opening. Thread mode cannot
+        // write OFF to the EEPROM before the pin reset.
+        u.hang();
         contact.set(&mut u, true);
         u.run(50);
         assert_eq!(u.clock(), 0, "poll did not stop the fan");
@@ -53,6 +56,12 @@ pub fn polling_stops_the_fan_even_without_the_contact_irq() {
         assert_eq!(enabled(), 0);
         assert_eq!(sys.p.probe_read(&sys, 0xe000_e200, 4) & mask, mask, "no pending edge");
         assert_eq!(u.resets(), 0);
+        contact.set(&mut u, false);
+        u.transfer().pin_reset();
+        u.run(8000);
+        assert_eq!(episodes(&mut u), before, "polled opening lost at reset");
+        let (s, p) = u.ids().power;
+        assert_eq!(u.get(s, p), "false");
     }
 }
 

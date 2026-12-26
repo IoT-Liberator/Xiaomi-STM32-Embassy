@@ -20,6 +20,9 @@ fn handle(group: u32) {
     pac::EXTI.pr(0).write(|w| w.0 = pending);
     if pending & (LINES.door | LINES.lid) != 0 {
         crate::drivers::fan::emergency_stop();
+        // Reset can arrive before the motor task samples this edge.
+        #[cfg(feature = "backup-registers")]
+        crate::start::note_contact_stop();
     }
     EVENTS.record(LINES, pending);
     #[cfg(feature = "mb3")]

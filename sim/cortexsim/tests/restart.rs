@@ -1,13 +1,20 @@
-//! What ends a run and what comes after it, the same on all five models: a fault, a
-//! panic or a hang of the running firmware stops the fan and starts it again in the
-//! saved mode. The third one stays stopped until a power cycle. The loaders are not
-//! here: a reset starts the application again. The module `mb3` is for the 3H only.
+//! A fault, panic or hang stops the fan. The first two resets restore the
+//! saved mode unless a contact cancelled power (`restart/contact_stop.rs`)
+//! or a stall latched. The third stop lasts until a power cycle. There is
+//! no loader here. A reset enters the application directly.
 //!
 //! `fault_stop.rs` has the 3H's stop itself, `four_pro.rs` the failed starts of the 4 Pro,
 //! `update/handover.rs` and `update/page_mark.rs` the way into a loader, and
 //! `main_loop_timing.rs` the effect of a stalled task on motor timing.
 
 mod harness;
+#[path = "restart/contact_stop.rs"]
+mod contact_stop;
+
+crate::scenarios! { [meb1, mb5, vb4, za1] {
+    contact_stop::a_contact_edge_before_the_motor_tick_survives_reset,
+    contact_stop::an_unwritable_eeprom_cannot_revive_a_cancelled_request,
+} }
 
 use harness::unit::{MiioLink, Transfer, Slot, Unit, both};
 use harness::run_ends::End;

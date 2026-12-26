@@ -40,6 +40,27 @@ const LAST: usize = 12;
 const LATCH: usize = 13;
 const MOTOR_FAULT: u16 = 0x4d46;
 
+/// Register 15 outlives a watchdog or pin reset even if the storage task
+/// never wrote OFF. This cancellation is independent of the stall latch.
+const CONTACT_STOP: usize = 14;
+const POWER_CANCELLED: u16 = 0x4f46;
+
+pub(crate) fn note_contact_stop() {
+    keep(CONTACT_STOP, POWER_CANCELLED);
+}
+
+/// Ignore saved power until a fresh request has passed the motor interlocks.
+#[must_use]
+pub fn power_cancelled() -> bool {
+    kept(CONTACT_STOP) == POWER_CANCELLED
+}
+
+pub(crate) fn note_drive_started() {
+    if power_cancelled() {
+        keep(CONTACT_STOP, 0);
+    }
+}
+
 /// Record a change of the supervisor's motor fault latch.
 pub fn note_latch(latched: bool) {
     keep(LATCH, if latched { MOTOR_FAULT } else { 0 });

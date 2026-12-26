@@ -57,6 +57,16 @@ control pass. On the 4 and 4 Pro, either contact stops the motor and
 the top grille. The 4 Pro reads the shared EXTI group for PA5, PB7 and PB9
 in a single snapshot. TIM3 gates the fan clock independently of the interrupt handler.
 
+An opening also [cancels saved power](../mcu/boards/purifier-boards/src/boot/start.rs)
+in backup register 15. Either the interrupt or the motor task can record it.
+After a reset, [settings restore](../mcu/apps/purifier/src/storage/slots.rs)
+keeps the mode and speed but ignores a stale ON and schedules OFF for writeback.
+Only a fresh drive accepted with the contacts closed clears the cancellation.
+The [restart scenarios](../sim/cortexsim/tests/restart/contact_stop.rs)
+cover a hung thread, reset before the next motor tick and an unavailable
+EEPROM. This protection depends on retention of the backup domain. Loss of
+that domain before OFF reaches the EEPROM is outside the guarantee.
+
 The [controller](../mcu/apps/purifier/src/lib.rs) requests
 nominal RPM directly. Elite preserves fractional frequency. The GD32 profiles truncate to whole Hz before computing their dividers.
 The [register probe](../mcu/boards/purifier-boards/PORTS.md) tests channel

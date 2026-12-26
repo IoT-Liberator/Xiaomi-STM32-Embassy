@@ -11,11 +11,7 @@ use harness::unit::{MiioLink, Unit};
 fn closing_a_contact_cannot_restart_a_hung_unit() {
     let mut u = Unit::running();
     let id = u.id;
-    let charge: &[(u8, u8)] = match id {
-        "meb1" => &[(2, 11), (1, 3)],
-        "mb5" | "vb4" => &[(2, 13)],
-        _ => &[],
-    };
+    let charge = u.expected().air_treatment_pins;
     u.hang();
     u.transfer().set_guard(true);
     u.run(20);

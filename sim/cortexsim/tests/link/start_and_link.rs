@@ -8,14 +8,6 @@ use crate::harness::{image::{transfer_with_manual_particles, transfer_with, tran
 use crate::harness::{crc32, image};
 
 impl TransferSim {
-    /// Where the power setting is saved.
-    fn power_at(&self) -> usize {
-        match self.id {
-            "meb1" => 0,
-            "za1" => 0x1E0,
-            _ => 0x4C,
-        }
-    }
     /// An H44 frame, 20 PM2.5, 80 in the third
     /// word, the index in the fourth and a flag in the last.
     fn particles(&mut self, flag: u16, index: u16) {
@@ -77,7 +69,7 @@ pub fn starts_answers_the_host_and_drives_its_fan() {
     let compare = if id == "vb4" { 0x3C } else { 0x38 };
     assert_eq!((s.reg(t + 0x28), s.reg(t + 0x2C), s.reg(t + compare)), (psc, arr, ccr));
     s.motor(true);
-    assert_eq!(s.saved(s.power_at()), 1);
+    assert_eq!(s.saved(crate::harness::profile::expected(id).power_bytes.start), 1);
     let writes = s.b.ee.borrow().data_writes;
     assert_eq!(writes, match id { "meb1" => 3, "za1" => 2, _ => 5 }, "EEPROM bytes written");
     s.b.set_guard(true);
@@ -218,9 +210,7 @@ pub fn restores_its_settings_and_preserves_a_foreign_image() {
 pub fn starts_with_saved_power_and_stops_for_an_update() {
     let id = crate::harness::image::board_id();
     let mut s = transfer_with_manual_particles(id);
-    let width = if s.is_4_or_4_pro() { 4 } else { 1 };
-    for i in 0..width {
-        let at = s.power_at() + i;
+    for (i, at) in crate::harness::profile::expected(id).power_bytes.enumerate() {
         s.b.ee.borrow_mut().poke(at, u8::from(i == 0));
     }
     let before = s.word(0x0800_8000);
