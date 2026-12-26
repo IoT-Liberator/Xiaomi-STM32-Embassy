@@ -12,12 +12,8 @@ use embassy_stm32::{
     usart::{BufferedUartRx, BufferedUartTx},
 };
 
-/// The shared bus task supplies its own yielding adapter between transfers.
-#[cfg(feature = "mb3")]
+/// An I2C bus. Each transfer blocks for 5 ms at most. The application shares it between tasks.
 pub type Bus = i2c::Bus;
-/// A single polling owner needs no arbitration between transfers.
-#[cfg(feature = "polled-io")]
-pub type Bus = embassy_embedded_hal::adapter::BlockingAsync<i2c::Bus>;
 
 /// A peripheral whose owner depends on the scheduling policy. Polling code
 /// borrows through Ports methods so it cannot bypass framing or reset rules.
@@ -40,24 +36,22 @@ pub struct Ports {
     /// Active-low panel reset.
     pub oled_rst: Port<Output<'static>>,
     /// Reader reset polarity depends on the controller.
-    pub rfid_rst: Port<Output<'static>>,
+    pub(crate) rfid_rst: Option<Output<'static>>,
     /// Buffered link to the host.
-    pub miio: Port<Serial>,
+    pub(crate) miio: Option<Serial>,
     pub(crate) pm_rx: Option<BufferedUartRx<'static>>,
     /// Keep TX driven even while the particle sensor only streams data.
     pub pm_tx: Port<BufferedUartTx<'static>>,
     /// Sensor supply or SET line.
     pub sensor: Port<Output<'static>>,
     /// EEPROM and tag reader, also climate on boards with one shared bus.
-    pub storage: Port<Bus>,
+    pub(crate) storage: Option<Bus>,
     #[cfg(any(feature = "meb1", feature = "za1"))]
-    pub(crate) climate: Bus,
-    #[cfg(feature = "za1")]
-    pub(crate) gestures: Serial,
+    pub(crate) climate: Option<Bus>,
+    #[cfg(feature = "polled-io")]
+    pub(crate) keys: Option<KeyInputs>,
     #[cfg(feature = "vb4")]
     pub(crate) buzzer_enable: Output<'static>,
-    #[cfg(feature = "polled-io")]
-    pub(crate) key: crate::drivers::contacts::Line,
     #[cfg(feature = "mb3")]
     /// Rising edge from the touch controller.
     pub touch_irq: crate::drivers::contacts::TouchInput,
@@ -66,8 +60,6 @@ pub struct Ports {
     pub(crate) light: lights::Light,
     #[cfg(feature = "polled-io")]
     pub(crate) _reserved: crate::board::idle::Reserved,
-    #[cfg(feature = "polled-io")]
-    pub(crate) other_keys: [Option<Input<'static>>; 2],
 
     /// Dedicated touch controller bus.
     #[cfg(feature = "mb3")]
@@ -87,7 +79,32 @@ pub struct Ports {
     pub(crate) _idle_high: [core::mem::ManuallyDrop<Output<'static>>; 2],
 }
 
+/// GPIO buttons or a touch interrupt, with the optional gesture receiver.
+#[cfg(feature = "polled-io")]
+pub struct KeyInputs {
+    pub(crate) key: crate::drivers::contacts::Line,
+    pub(crate) other_keys: [Option<Input<'static>>; 2],
+    #[cfg(feature = "za1")]
+    pub(crate) gestures: Serial,
+}
+
 impl Ports {
+    /// One buffered UART goes to the control task on every board.
+    pub fn take_host(&mut self) -> Serial {
+        self.miio.take().expect("host UART already claimed")
+    }
+
+    /// Move ownership of reset to the RFID task.
+    pub fn take_reader_reset(&mut self) -> Output<'static> {
+        self.rfid_rst.take().expect("reader reset already claimed")
+    }
+
+    /// Move the panel inputs to the sampler.
+    #[cfg(feature = "polled-io")]
+    pub fn take_keys(&mut self) -> KeyInputs {
+        self.keys.take().expect("key inputs already claimed")
+    }
+
     /// Transfer the motor, its interlocks and its deadline to the executor once.
     pub fn take_motor(&mut self) -> Motor {
         self.motor.take().expect("motor already claimed")
@@ -96,6 +113,19 @@ impl Ports {
     /// Transfer the SPI bus and display control lines to the display task once.
     pub fn take_oled(&mut self) -> Oled {
         self.oled.take().expect("display already claimed")
+    }
+
+    /// Transfer the bus of the EEPROM and the tag reader once. On 3H, 4 and 4 Pro the climate
+    /// sensor is on it too.
+    pub fn take_storage(&mut self) -> Bus {
+        self.storage.take().expect("storage bus already claimed")
+    }
+
+    /// Transfer the bus of the climate sensor once. On Elite the touch keys are on it, on
+    /// Smartmi the gas sensor.
+    #[cfg(any(feature = "meb1", feature = "za1"))]
+    pub fn take_climate(&mut self) -> Bus {
+        self.climate.take().expect("climate bus already claimed")
     }
 
     /// Hand the sensor RX ring to its receiver task.

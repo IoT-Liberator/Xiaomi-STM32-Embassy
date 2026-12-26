@@ -57,6 +57,8 @@ pub struct Inputs {
     pub supervisor: Supervisor,
     /// Sample time and PM2.5.
     pub pm: Option<(u64, u16)>,
+    /// A sleeping or waking sensor keeps its last reading without sending a frame.
+    pub pm_held: bool,
     /// Sample time, temperature in tenths of a degree and humidity in permille.
     pub climate: Option<(u64, (i16, u16))>,
 }

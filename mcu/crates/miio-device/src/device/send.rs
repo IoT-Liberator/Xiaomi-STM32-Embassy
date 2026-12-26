@@ -1,31 +1,33 @@
 //! Spontaneous reports, identity and polling. [`Device::poll_tx`] sends
 //! pending command replies first through `downlink.rs`.
 
-use super::{Ack, Device, Phase, Query, Step, Wait};
+use super::{Device, IdentityLine, Phase, Query, SentLine, Wait};
 use crate::profile::Profile;
 use crate::profile::Startup;
 use crate::service91::Service91Report;
 use crate::text::{Writer, write_line};
-use crate::wire_value::{Spell, write_csv, write_value};
-use crate::{EXT_SIID, POLL_MS, REPLY_MS, SERVICE91_REPORT_MIN_MS, TIME_RETRY_MS, View};
+use crate::wire_value::{WireValue, write_csv, write_value};
+use crate::{
+    DeviceState, EXTENSION_SERVICE, POLL_MS, REPLY_MS, SERVICE91_REPORT_MIN_MS, TIME_RETRY_MS,
+};
 
 impl Device {
     pub(super) fn send_model(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if !matches!(self.step, Step::Model) || now_ms < self.identity_at {
+        if !matches!(self.step, IdentityLine::Model) || now_ms < self.identity_at {
             return None;
         }
         let n = write_line(out, |w| {
             w.str("model ")?;
             w.str(self.profile.model)
         })?;
-        self.arm_ack(now_ms, Ack::Model);
+        self.arm_ack(now_ms, SentLine::Model);
         Some(n)
     }
 
     /// `ble_config set 1182 <version>`, as the stock MCU sends it between `model` and
     /// `mcu_version`. Without digits the version field is left out.
     pub(super) fn send_ble_config(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if !matches!(self.step, Step::BleConfig) || now_ms < self.identity_at {
+        if !matches!(self.step, IdentityLine::BleConfig) || now_ms < self.identity_at {
             return None;
         }
         let version = self.version;
@@ -41,12 +43,12 @@ impl Device {
             }
             Ok(())
         })?;
-        self.arm_ack(now_ms, Ack::BleConfig);
+        self.arm_ack(now_ms, SentLine::BleConfig);
         Some(n)
     }
 
     pub(super) fn send_version(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if !matches!(self.step, Step::Version) || now_ms < self.identity_at {
+        if !matches!(self.step, IdentityLine::Version) || now_ms < self.identity_at {
             return None;
         }
         let digits = self.version?;
@@ -54,25 +56,25 @@ impl Device {
             w.str("mcu_version ")?;
             w.digits(digits)
         })?;
-        self.arm_ack(now_ms, Ack::Version);
+        self.arm_ack(now_ms, SentLine::Version);
         Some(n)
     }
 
     /// `restore`: the stock MCU sends it for the two-key network reset and the factory reset;
     /// the ESP32 answers `ok`. Up to [`crate::RESTORE_TRIES`] sends until one is acknowledged.
     pub(super) fn send_restore(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if self.restore_left == 0 || !matches!(self.step, Step::Ready) {
+        if self.restore_left == 0 || !matches!(self.step, IdentityLine::Ready) {
             return None;
         }
         let n = write_line(out, |w| w.str("restore"))?;
         self.restore_left = self.restore_left.saturating_sub(1);
-        self.arm_ack(now_ms, Ack::Restore);
+        self.arm_ack(now_ms, SentLine::Restore);
         Some(n)
     }
 
     /// `event_occured <siid> <eiid>`, the stock spelling. The ESP32 answers `ok` once queued.
     pub(super) fn send_event(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if self.event_count == 0 || !matches!(self.step, Step::Ready) {
+        if self.event_count == 0 || !matches!(self.step, IdentityLine::Ready) {
             return None;
         }
         let (siid, eiid) = self.events.first().copied()?;
@@ -83,12 +85,12 @@ impl Device {
             w.u16(eiid)
         })?;
         self.event_sends = self.event_sends.saturating_add(1);
-        self.arm_ack(now_ms, Ack::Event);
+        self.arm_ack(now_ms, SentLine::Event);
         Some(n)
     }
 
     pub(super) fn send_poll(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if !matches!(self.step, Step::Ready) || now_ms < self.next_poll {
+        if !matches!(self.step, IdentityLine::Ready) || now_ms < self.next_poll {
             return None;
         }
         let n = write_line(out, |w| w.str("get_down"))?;
@@ -102,10 +104,10 @@ impl Device {
     pub(super) fn send_report(
         &mut self,
         now_ms: u64,
-        view: &View,
+        view: &DeviceState,
         out: &mut [u8],
     ) -> Option<usize> {
-        if !matches!(self.step, Step::Ready) || now_ms < self.report_retry_at {
+        if !matches!(self.step, IdentityLine::Ready) || now_ms < self.report_retry_at {
             return None;
         }
         self.report_retry_owed = false;
@@ -126,20 +128,23 @@ impl Device {
             Ok(())
         })?;
         self.pending_report = Some(*view);
-        self.arm_ack(now_ms, Ack::Report);
+        self.arm_ack(now_ms, SentLine::Report);
         Some(n)
     }
 
     /// `properties_changed` with the service 91 values that changed, on a line of its own, while
-    /// armed and never closer than [`SERVICE91_REPORT_MIN_MS`].
+    /// extended and never closer than [`SERVICE91_REPORT_MIN_MS`].
     pub(super) fn send_service91_report(
         &mut self,
         now_ms: u64,
-        view: &View,
+        view: &DeviceState,
         out: &mut [u8],
     ) -> Option<usize> {
         self.service91_report_checked = now_ms;
-        if !self.armed || !matches!(self.step, Step::Ready) || now_ms < self.service91_report_at {
+        if !self.extended
+            || !matches!(self.step, IdentityLine::Ready)
+            || now_ms < self.service91_report_at
+        {
             return None;
         }
         let now = view.service91.report();
@@ -169,7 +174,7 @@ impl Device {
             for (piid, value) in [(3, due.faults), (10, due.pm1), (11, due.pm10)] {
                 if let Some(value) = value {
                     w.sp()?;
-                    w.u16(EXT_SIID)?;
+                    w.u16(EXTENSION_SERVICE)?;
                     w.sp()?;
                     w.u16(piid)?;
                     w.sp()?;
@@ -178,7 +183,7 @@ impl Device {
             }
             if let Some(fields) = curve {
                 w.sp()?;
-                w.u16(EXT_SIID)?;
+                w.u16(EXTENSION_SERVICE)?;
                 w.str(" 30 ")?;
                 write_csv(w, &fields)?;
             }
@@ -187,14 +192,14 @@ impl Device {
         self.curve_owed = false;
         self.service91_pending = Some(due);
         self.service91_report_at = now_ms.saturating_add(SERVICE91_REPORT_MIN_MS);
-        self.arm_ack(now_ms, Ack::Service91Report);
+        self.arm_ack(now_ms, SentLine::Service91Report);
         Some(n)
     }
 
     /// `net` once, then `time posix`. This controller has no use for the time; it asks because
     /// the original firmware does.
     pub(super) fn send_query(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if !matches!(self.step, Step::Ready) {
+        if !matches!(self.step, IdentityLine::Ready) {
             return None;
         }
         if now_ms < self.time_at {
@@ -203,13 +208,13 @@ impl Device {
         if self.query == Query::Net {
             let n = write_line(out, |w| w.str("net"))?;
             self.query = Query::Time;
-            self.arm_ack(now_ms, Ack::Net);
+            self.arm_ack(now_ms, SentLine::Net);
             self.time_at = now_ms;
             return Some(n);
         }
         let n = write_line(out, |w| w.str("time posix"))?;
         self.time_at = now_ms.saturating_add(TIME_RETRY_MS);
-        self.arm_ack(now_ms, Ack::Time);
+        self.arm_ack(now_ms, SentLine::Time);
         Some(n)
     }
 
@@ -217,17 +222,21 @@ impl Device {
         self.phase = Phase::Await(wait);
     }
 
-    pub(super) fn arm_ack(&mut self, now_ms: u64, kind: Ack) {
-        self.arm(Wait::Ack {
+    pub(super) fn arm_ack(&mut self, now_ms: u64, kind: SentLine) {
+        self.arm(Wait::SentLine {
             kind,
             deadline: now_ms.saturating_add(REPLY_MS),
         });
     }
 }
 
-fn write_report(writer: &mut Writer<'_>, view: &View, profile: &Profile) -> Result<bool, ()> {
+fn write_report(
+    writer: &mut Writer<'_>,
+    view: &DeviceState,
+    profile: &Profile,
+) -> Result<bool, ()> {
     let mut any = false;
-    let mut push = |(siid, piid), value: Option<Spell>| -> Result<(), ()> {
+    let mut push = |(siid, piid), value: Option<WireValue>| -> Result<(), ()> {
         if let Some(spell) = value {
             writer.sp()?;
             writer.u16(siid)?;

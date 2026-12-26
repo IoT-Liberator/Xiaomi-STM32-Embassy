@@ -73,7 +73,8 @@ pub fn two_keys_held() -> bool {
     assert!(u.keeps(sound, "false"));
     // The Elite's original wants ten seconds, the others less than seven.
     let short = if u.id == "meb1" { 10_500 } else { 8000 };
-    for ms in [8000, short] {
+    let before_pairing = if u.id == "meb1" { 8000 } else { 4000 };
+    for ms in [before_pairing, short] {
         let lines = u.hold_pair(ms);
         assert!(!sent(&lines, "restore"), "restore after {ms} ms");
         assert_eq!(sent(&lines, "event_occured 91 1"), ms == short, "{ms} ms: {lines:?}");

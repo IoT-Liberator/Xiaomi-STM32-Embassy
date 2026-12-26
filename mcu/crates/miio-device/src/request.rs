@@ -3,12 +3,12 @@
 
 /// A scalar the map accepts on a writable property.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scalar {
+pub enum WrittenValue {
     /// `true` or `false`.
     Bool(bool),
     /// A decimal integer in `i32` range.
     Int(i32),
-    /// A quoted string; [`crate::Device::set_text`] holds the first one of the batch.
+    /// A quoted string; [`crate::Device::pending_text`] holds the first one of the batch.
     Text,
     /// Present on the wire, not a bool, integer or string.
     Unsupported,
@@ -16,20 +16,20 @@ pub enum Scalar {
 
 /// One property inside `down set_properties`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SetProp {
+pub struct PropertyWrite {
     /// Service id.
     pub siid: u16,
     /// Property id.
     pub piid: u16,
     /// Lexical value.
-    pub value: Scalar,
+    pub value: WrittenValue,
 }
 
-impl SetProp {
+impl PropertyWrite {
     pub(crate) const EMPTY: Self = Self {
         siid: 0,
         piid: 0,
-        value: Scalar::Unsupported,
+        value: WrittenValue::Unsupported,
     };
 }
 
@@ -54,10 +54,10 @@ pub enum NetState {
 
 /// A `down set_properties` waiting for per-property statuses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pending {
+pub enum PendingRequest {
     /// Nothing to apply.
     None,
-    /// [`crate::Device::set_len`] properties. Unsettled statuses stay rejected.
+    /// [`crate::Device::pending_set_len`] properties. Unsettled statuses stay rejected.
     Set,
     /// One `down action`; see [`crate::Device::action`]. Unsettled, it is answered
     /// [`crate::code::UNKNOWN`].

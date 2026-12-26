@@ -1,4 +1,4 @@
-//! Service 91 through [`Front`] (`docs/MIIO_EXTENSIONS.md`): the pairing code, the curve writes
+//! Service 91 through [`HostLink`] (`docs/MIIO_EXTENSIONS.md`): the pairing code, the curve writes
 //! with their result codes, the fault mask and the capability bits.
 #![allow(
     clippy::unwrap_used,
@@ -8,7 +8,8 @@
     clippy::arithmetic_side_effects
 )]
 use link_service::{
-    CurveOutput, Front, FwVersion, Identity, LINE_OUT, Particles, QrRequest, Snapshot, curve_state,
+    CurveOutput, FwVersion, HostLink, Identity, LINE_OUT, Particles, QrRequest, Snapshot,
+    curve_state,
 };
 use miio_device::POLL_MS;
 use purifier_core::{Controller, Mode, Settings};
@@ -65,7 +66,7 @@ fn controller(active: bool) -> Controller {
 }
 
 struct Rig {
-    link: Front,
+    link: HostLink,
     ctl: Controller,
     now: u64,
     snap: Snapshot,
@@ -86,7 +87,7 @@ impl Rig {
 
     fn with_version(active: bool, fw: FwVersion) -> Self {
         let mut rig = Self {
-            link: Front::new(
+            link: HostLink::new(
                 Identity {
                     fw,
                     image: Some((1000, 0xdead_beef)),
@@ -381,7 +382,7 @@ fn a_commissioning_request_from_the_panel_goes_out_as_an_event() {
     rig.feed("error");
     assert_eq!(
         rig.link.take_commissioning(),
-        Some(link_service::Commission::Refused)
+        Some(link_service::CommissioningAnswer::Refused)
     );
 }
 

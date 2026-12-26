@@ -1,10 +1,10 @@
-//! Speeds, Auto and mode cycle of the four models that work in RPM.
+//! Speed selection, Auto timing and mode changes across purifier profiles.
 use purifier_core::{
     Controller, CurveReject, Mode, Reject, Request, Settings,
     panel::next_mode_for,
     profile::{AirSample, Rpm, SpeedProfile},
 };
-use purifier_profiles::{MB5, MEB1, VB4, ZA1};
+use purifier_profiles::{MB3, MB5, MEB1, VB4, ZA1};
 
 fn initial(mode: Mode) -> Settings {
     Settings {
@@ -92,20 +92,94 @@ fn smartmi_has_no_manual_mode() {
 }
 
 #[test]
-fn the_elite_changes_its_auto_step_only_after_five_seconds_in_another_band() {
+fn the_elite_counts_from_the_last_frame_confirming_the_current_band() {
     let mut elite = Controller::for_profile(initial(Mode::Auto), &MEB1).unwrap();
     assert_eq!(demand(&mut elite, 0, 20, Some(8)), 470);
     assert_eq!(demand(&mut elite, 5000, 20, Some(39)), 470);
     assert_eq!(demand(&mut elite, 5001, 20, Some(39)), 1400);
-    assert_eq!(demand(&mut elite, 6000, 20, Some(8)), 1400);
-    assert_eq!(demand(&mut elite, 10002, 20, Some(8)), 470);
-    // The other band has to last, however long the last change is ago.
+    // No second frame in that band. Each reversal takes just one frame.
+    assert_eq!(demand(&mut elite, 6000, 20, Some(8)), 470);
+    assert_eq!(demand(&mut elite, 7000, 20, Some(39)), 1400);
+    // Staying in the band for one more observation restarts the hold.
+    assert_eq!(demand(&mut elite, 8000, 20, Some(39)), 1400);
+    assert_eq!(demand(&mut elite, 13000, 20, Some(8)), 1400);
+    assert_eq!(demand(&mut elite, 13001, 20, Some(8)), 470);
     assert_eq!(demand(&mut elite, 14000, 20, Some(8)), 470);
     assert_eq!(demand(&mut elite, 19000, 20, Some(39)), 470);
     assert_eq!(
         elite.demand_rpm(19003, AirSample::default()).unwrap().get(),
         470
     );
+}
+
+#[test]
+fn the_3h_crosses_the_intermediate_step_only_in_the_clear_part_of_the_next_band() {
+    // Measured clocks, including the same reading approached from different speeds.
+    for path in [
+        [
+            (6, 97),
+            (42, 97),
+            (43, 192),
+            (6, 97),
+            (68, 97),
+            (82, 192),
+            (83, 325),
+            (20, 325),
+            (10, 97),
+        ],
+        [
+            (6, 97),
+            (35, 165),
+            (40, 165),
+            (75, 165),
+            (76, 192),
+            (14, 192),
+            (10, 97),
+            (518, 537),
+            (11, 537),
+        ],
+        [
+            (6, 97),
+            (518, 537),
+            (40, 325),
+            (518, 537),
+            (75, 325),
+            (21, 165),
+            (10, 97),
+            (72, 97),
+            (43, 192),
+        ],
+    ] {
+        let mut ctl = Controller::for_profile(initial(Mode::Auto), &MB3).unwrap();
+        for (now, (pm, hz)) in (0..).step_by(12_500).zip(path) {
+            assert_eq!(ctl.demand_hz(now, Some(pm)), hz, "PM {pm} along {path:?}");
+        }
+    }
+}
+
+#[test]
+fn fixed_intervals_apply_in_both_directions_until_the_sample_expires() {
+    for (profile, period, low, high) in [
+        (&VB4, 2000, 490, 1650),
+        (&ZA1, 1500, 420, 2150),
+        (&MB5, 10_000, 450, 2000),
+        (&MB3, 10_000, 390, 1900),
+    ] {
+        let mut ctl = Controller::for_profile(initial(Mode::Auto), profile).unwrap();
+        assert_eq!(demand(&mut ctl, 0, 6, None), low);
+        assert_eq!(demand(&mut ctl, period - 1, 170, None), low);
+        assert_eq!(demand(&mut ctl, period, 170, None), high);
+        assert_eq!(demand(&mut ctl, 2 * period - 1, 6, None), high);
+        assert_eq!(demand(&mut ctl, 2 * period, 6, None), low);
+        assert_eq!(demand(&mut ctl, 3 * period, 170, None), high);
+        assert_eq!(
+            ctl.demand_rpm(3 * period + 1, AirSample::default())
+                .unwrap()
+                .get(),
+            low
+        );
+        assert_eq!(demand(&mut ctl, 3 * period + 2, 170, None), high);
+    }
 }
 
 #[test]
@@ -142,12 +216,14 @@ fn elite_and_4_pro_take_the_worse_of_fine_and_coarse_particles_smartmi_only_the_
     let mut ctl = Controller::for_profile(initial(Mode::Auto), &ZA1).unwrap();
     for pm in 0..=255 {
         let i = [20, 35, 40, 55, 150].partition_point(|v| *v < pm);
-        assert_eq!(demand(&mut ctl, 0, pm, Some(100)), ZA1.auto_rpm[i]);
+        assert_eq!(
+            demand(&mut ctl, u64::from(pm) * 1500, pm, Some(100)),
+            ZA1.auto_rpm[i]
+        );
     }
 }
 
-/// PM2.5 before and after, with the step before and after on the original. At 17 to 20
-/// the original keeps any step. Ours goes to the second one, and stays there.
+/// PM2.5 and speed before and after each change on the original.
 #[test]
 fn the_4_ends_a_change_one_step_early_near_a_limit() {
     for (from, old, to) in [
@@ -161,20 +237,24 @@ fn the_4_ends_a_change_one_step_early_near_a_limit() {
             16, 17, 21, 35, 36, 43, 48, 56, 63, 93, 101, 108, 143, 150, 158,
         ];
         for (pm, original) in air.into_iter().zip(to) {
-            let new = if pm == 17 { original.min(1) } else { original };
             let mut ctl = Controller::for_profile(initial(Mode::Auto), &MB5).unwrap();
             assert_eq!(demand(&mut ctl, 0, from, None), MB5.auto_rpm[old]);
             // It looks again after ten seconds.
             assert_eq!(demand(&mut ctl, 9999, pm, None), MB5.auto_rpm[old]);
             let rpm = demand(&mut ctl, 10_000, pm, None);
-            assert_eq!(rpm, MB5.auto_rpm[new], "{from} to {pm}");
+            assert_eq!(rpm, MB5.auto_rpm[original], "{from} to {pm}");
         }
     }
-    // Between 17 and 20 the fan does not hunt: up from the lowest step only above, and
-    // down from the second only below.
-    for (from, step) in [(8, 0), (40, 1)] {
+    // The entire range retains the previous step, even after a drop from the top.
+    for (from, step) in [(8, 0), (40, 1), (45, 2), (63, 3), (108, 4), (158, 5)] {
         let mut ctl = Controller::for_profile(initial(Mode::Auto), &MB5).unwrap();
-        for (now, pm) in [(0, from), (20_000, 17), (40_000, 20), (60_000, 18)] {
+        for (now, pm) in [
+            (0, from),
+            (20_000, 17),
+            (40_000, 20),
+            (60_000, 18),
+            (80_000, 19),
+        ] {
             assert_eq!(demand(&mut ctl, now, pm, None), MB5.auto_rpm[step]);
         }
     }

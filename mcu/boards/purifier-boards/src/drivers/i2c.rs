@@ -1,5 +1,5 @@
-//! I2C transport for all boards. The 3H tasks use the blocking master
-//! directly. The polling loop uses an async adapter.
+//! I2C transport for all boards. The shared async adapter in
+//! purifier-sensors/src/bus.rs releases the blocking master between transfers.
 //! GPIO recovery uses the F4 mode register or the F1/GD32 pin configuration.
 //! See `crates/drivers/i2c-v1/src/master/recovery.rs` for the bus sequence.
 use embassy_stm32::{

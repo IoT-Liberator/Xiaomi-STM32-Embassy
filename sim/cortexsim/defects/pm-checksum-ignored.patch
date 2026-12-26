@@ -1,5 +1,6 @@
-Board: mb3
+Board: mb3 meb1 mb5 vb4 za1
 Suite: particles
+Fails: only_complete_frames_with_a_good_checksum_replace_the_reading: accepted a bad checksum
 Fails: mb3::corrupt_frames_are_ignored: clock changed on corrupt frames
 
 --- a/mcu/crates/drivers/pms/src/lib.rs

@@ -54,7 +54,9 @@ failed read. Bit 0 in the resulting active-high mask is the first key in the tab
 
 [Controls::sample](../mcu/crates/ui/src/panel/controls.rs) measures elapsed
 time between observations. It waits for all keys to be up initially and after
-an ambiguous overlap. The polling loop samples the keys between sensor reads.
+an ambiguous overlap. The [key task](../mcu/apps/purifier/src/ui/keys.rs)
+queues timestamped samples with a 5 ms delay between reads. It shares the
+Elite climate bus for touch transactions.
 The display and motor each run in a separate task.
 
 [Smartmi gesture frames](../mcu/crates/product-inputs/src/lib.rs) contain five

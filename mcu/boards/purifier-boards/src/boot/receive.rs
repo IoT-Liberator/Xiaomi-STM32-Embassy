@@ -12,7 +12,7 @@ use cortex_m::peripheral::SCB;
 use embassy_stm32::pac::{FLASH, TIM5, USART1, flash::vals::Psize};
 use purifier_core::{
     boot::why,
-    xmodem::{ACK, CAN, DATA, Got, NAK, Receiver, START},
+    xmodem::{ACK, CAN, DATA, NAK, Received, Receiver, START},
 };
 
 /// Room for the file: sectors 6 and 7.
@@ -115,8 +115,8 @@ fn file() -> Option<usize> {
             return give_up();
         }
         let answer = match input.map(|b| receiver.byte(b)) {
-            Some(Got::More) => continue,
-            Some(Got::Block) => {
+            Some(Received::More) => continue,
+            Some(Received::Block) => {
                 if len >= AREA_LEN || !program(AREA + len as u32, receiver.data()) {
                     return give_up();
                 }
@@ -125,12 +125,12 @@ fn file() -> Option<usize> {
                 progress = Window::new(PROGRESS_MS);
                 ACK
             }
-            Some(Got::Again) => ACK,
-            Some(Got::End) => {
+            Some(Received::Again) => ACK,
+            Some(Received::End) => {
                 send(&[ACK]);
                 return Some(len);
             }
-            Some(Got::Cancelled) => return None,
+            Some(Received::Cancelled) => return None,
             quiet_or_bad => {
                 if quiet_or_bad.is_some() {
                     // Let the rest of it pass.

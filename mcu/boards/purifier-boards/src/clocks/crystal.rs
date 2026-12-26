@@ -66,7 +66,7 @@ pub fn config() -> embassy_stm32::Config {
 mod tests {
     use super::*;
     #[test]
-    fn derived_clocks_match_the_stock_tree() {
+    fn the_derived_clocks_match_the_original_clock_tree() {
         assert_eq!(PCLK1_HZ, 28_000_000);
         assert_eq!(PCLK2_HZ, 56_000_000);
         assert_eq!(APB1_TIMER_HZ, 56_000_000);

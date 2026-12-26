@@ -2,11 +2,11 @@
 //! above BASEPRI, so the intermediate SDIO interrupt does the actual wake-up.
 //! See crates/purifier-core/src/deadline.rs for timing and fan/gated_timer.rs
 //! for the hardware gate that stops the clock even if the task stalls.
-//! `drivers/sup_tick.rs` programs the timer. On the 3H, a missed deadline enters
+//! `drivers/supervisor_timer.rs` programs the timer. On the 3H, a missed deadline enters
 //! `apps/purifier/src/boot/fault.rs`.
 //! With a debugger attached, `missed` rearms the timer through
-//! `sup_tick::recover_debug_halt` to allow a breakpoint to resume.
-use super::{critical, sup_tick};
+//! `supervisor_timer::recover_debug_halt` to allow a breakpoint to resume.
+use super::{critical, supervisor_timer};
 use cortex_m::peripheral::NVIC;
 use embassy_executor::{InterruptExecutor, SendSpawner};
 use embassy_stm32::interrupt;
@@ -68,7 +68,7 @@ pub(crate) fn stop() -> ! {
 
 pub(crate) fn missed(stop: fn() -> !) {
     if super::debug_halt::debugger_attached() {
-        sup_tick::recover_debug_halt();
+        supervisor_timer::recover_debug_halt();
     } else {
         stop();
     }
@@ -78,10 +78,10 @@ pub(crate) fn missed(stop: fn() -> !) {
 /// The application supplies the stop routine for its fault record and logger.
 #[inline(always)]
 pub fn on_deadline_interrupt(stop: fn() -> !) {
-    match sup_tick::take_event() {
-        sup_tick::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
-        sup_tick::TickEvent::DeadlineMissed => missed(stop),
-        sup_tick::TickEvent::None => {}
+    match supervisor_timer::take_event() {
+        supervisor_timer::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
+        supervisor_timer::TickEvent::DeadlineMissed => missed(stop),
+        supervisor_timer::TickEvent::None => {}
     }
 }
 

@@ -3,6 +3,15 @@
 
 use cortexsim_purifier::miio::{tokens, MiioHost};
 
+/// Build the same command for the candidate and original peers.
+pub fn read_property(siid: u32, piid: u32) -> String {
+    format!("down get_properties {siid} {piid}")
+}
+
+pub fn write_property(siid: u32, piid: u32, value: &str) -> String {
+    format!("down set_properties {siid} {piid} {value}")
+}
+
 pub trait MiioLink {
     /// Run `ms` of virtual time.
     fn run(&mut self, ms: u64);
@@ -36,7 +45,7 @@ pub trait MiioLink {
     /// The value as text, or the code if it is not 0.
     #[track_caller]
     fn get(&mut self, siid: u32, piid: u32) -> String {
-        let r = self.ask(&format!("down get_properties {siid} {piid}"));
+        let r = self.ask(&read_property(siid, piid));
         let t = tokens(&r.split(' ').skip(1).collect::<Vec<_>>());
         if t[2] == "0" {
             t[3].clone()
@@ -47,7 +56,7 @@ pub trait MiioLink {
     /// The code of the answer, 0 for a value that was taken.
     #[track_caller]
     fn set(&mut self, siid: u32, piid: u32, value: &str) -> i64 {
-        let r = self.ask(&format!("down set_properties {siid} {piid} {value}"));
+        let r = self.ask(&write_property(siid, piid, value));
         r.split(' ').nth(3).unwrap().parse().unwrap()
     }
     /// Require the device to accept a property write.

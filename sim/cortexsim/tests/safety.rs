@@ -11,6 +11,8 @@ crate::scenarios! { [mb3] {
     fan_interlock::an_open_door_stops_the_fan_clock_within_50_ms,
     fan_interlock::the_fan_never_starts_with_the_door_open_at_boot,
     fan_interlock::a_closed_door_restarts_the_fan_only_after_the_debounce_and_rate_limit,
+    fan_interlock::a_sustained_opening_switches_off_a_running_unit_until_a_new_command,
+    fan_interlock::a_confirmed_open_door_refuses_power_even_if_already_off,
     fan_interlock::a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches,
     fan_interlock::latch_survives_the_fault_going_away,
     fan_interlock::the_motor_recovers_from_a_transient_stall,

@@ -149,7 +149,7 @@ pub fn init() -> Ports {
     let motor = Some(Motor {
         fan,
         previous_pulses: 0,
-        deadline: crate::drivers::sup_tick::SupTick::new(p.deadline),
+        deadline: crate::drivers::supervisor_timer::SupervisorTimer::new(p.deadline),
         #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
         rail,
         #[cfg(feature = "meb1")]
@@ -160,26 +160,21 @@ pub fn init() -> Ports {
     });
 
     #[cfg(feature = "polled-io")]
-    let storage = Bus::new(storage);
-    #[cfg(any(feature = "meb1", feature = "za1"))]
-    let climate = Bus::new(climate.activate());
-    #[cfg(feature = "polled-io")]
     buzzer::init();
     let (pm_tx, pm_rx) = pm.split();
     Ports {
         motor,
         oled: Some(oled),
         oled_rst: Port { handle: oled_rst },
-        rfid_rst: Port { handle: rfid_rst },
-        miio: Port { handle: miio },
+        rfid_rst: Some(rfid_rst),
+        miio: Some(miio),
         pm_rx: Some(pm_rx),
         pm_tx: Port { handle: pm_tx },
-        storage: Port { handle: storage },
+        storage: Some(storage),
         sensor: Port { handle: sensor },
-        #[cfg(feature = "za1")]
-        gestures,
+
         #[cfg(any(feature = "meb1", feature = "za1"))]
-        climate,
+        climate: Some(climate.activate()),
         #[cfg(feature = "vb4")]
         buzzer_enable,
         #[cfg(feature = "polled-io")]
@@ -187,9 +182,12 @@ pub fn init() -> Ports {
         #[cfg(feature = "polled-io")]
         _reserved: p.reserved,
         #[cfg(feature = "polled-io")]
-        key,
-        #[cfg(feature = "polled-io")]
-        other_keys,
+        keys: Some(crate::resources::KeyInputs {
+            key,
+            other_keys,
+            #[cfg(feature = "za1")]
+            gestures,
+        }),
         #[cfg(feature = "mb3")]
         _idle_high: idle_high,
         #[cfg(feature = "mb3")]

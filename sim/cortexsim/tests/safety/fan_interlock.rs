@@ -75,6 +75,54 @@ pub fn a_closed_door_restarts_the_fan_only_after_the_debounce_and_rate_limit() {
     s.wait_for_clock(DEMAND_HZ, 1000).unwrap();
 }
 
+/// The 3H reports OFF for a sustained opening and stays off after closure.
+/// A stopped timer alone would also be consistent with a temporary inhibit.
+pub fn a_sustained_opening_switches_off_a_running_unit_until_a_new_command() {
+    let mut s = slot_with_host();
+    {
+        let mut particles = s.b.pms.borrow_mut();
+        particles.header = 0x44;
+        particles.pm25 = 74;
+    }
+    s.run(8_000);
+    assert_eq!(s.set(2, 2, "true"), 0);
+    s.run(18_000);
+    assert_eq!(s.get(2, 2), "true");
+    assert_eq!(s.get(3, 6), "74");
+    assert!(s.clock() > 0);
+    s.b.set_door(true);
+    s.run(1_500);
+    assert_eq!(s.clock(), 0);
+    assert_eq!(s.get(2, 2), "false", "opening did not cancel power");
+    assert_eq!(s.set(2, 2, "true"), 1, "power accepted behind an open door");
+    let before = s.episodes();
+    s.b.set_door(false);
+    s.run(2_000);
+    assert_eq!(s.episodes(), before, "closure revived the old request");
+    assert_eq!(s.clock(), 0);
+    assert_eq!(s.get(2, 2), "false");
+    assert_eq!(s.b.ee.borrow().peek(crate::harness::image::POWER_WORD), 0);
+    assert_eq!(s.set(2, 2, "true"), 0);
+    s.run(2_000);
+    assert!(s.clock() > 0, "fresh ON refused");
+}
+
+pub fn a_confirmed_open_door_refuses_power_even_if_already_off() {
+    let mut s = slot_with_host();
+    s.run(8_000);
+    assert_eq!(s.set(2, 2, "false"), 0);
+    s.run(1_000);
+    s.b.set_door(true);
+    s.run(1_500);
+    let before = s.episodes();
+    assert_eq!(s.set(2, 2, "true"), 1, "power accepted behind an open door");
+    assert_eq!(s.get(2, 2), "false");
+    s.b.set_door(false);
+    s.run(2_000);
+    assert_eq!(s.episodes(), before);
+    assert_eq!(s.get(2, 2), "false");
+}
+
 pub fn a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches() {
     let mut s = slot_with_host();
     s.b.set_stalled(true);

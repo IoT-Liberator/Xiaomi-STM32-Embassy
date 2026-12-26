@@ -1,0 +1,11 @@
+Board: meb1 mb5 vb4 za1
+Suite: restart
+Fails: {board}::a_contact_edge_before_the_motor_tick_survives_reset: stale ON restarted the motor
+
+--- a/mcu/boards/purifier-boards/src/boot/start.rs
++++ b/mcu/boards/purifier-boards/src/boot/start.rs
+@@ -48,3 +48,3 @@
+ pub(crate) fn note_contact_stop() {
+-    keep(CONTACT_STOP, POWER_CANCELLED);
++    keep(CONTACT_STOP, 0);
+ }

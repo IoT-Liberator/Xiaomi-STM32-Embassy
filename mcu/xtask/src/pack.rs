@@ -116,6 +116,7 @@ pub fn pack(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Path
         bail!("these sources carry a deliberate defect, nothing is packed from them");
     }
     let elf = crate::cargo::build(board, opts)?;
+    let compatibility_copy = out.is_none() && board == Board::Mb3;
     let out = out.unwrap_or_else(|| root.join("target/pack").join(crate::board::file(board)));
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
@@ -125,6 +126,10 @@ pub fn pack(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Path
             crate::product::pack(t, &elf, &out)?
         }
         _ => pack_slot(&elf, &out)?,
+    }
+    if compatibility_copy {
+        // Existing ESP32 packaging clients consume this exact path.
+        fs::copy(&out, out.with_file_name("app-3h.slot.bin"))?;
     }
     println!("{} SHA-256 {}", out.display(), sha256(&out)?);
     Ok((elf, out))

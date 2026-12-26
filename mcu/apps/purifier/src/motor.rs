@@ -1,12 +1,16 @@
-//! One motor supervisor for every purifier, started by `runtime/ports.rs`.
+//! One motor supervisor for every OLED purifier, started by `runtime/ports.rs`.
 //!
 //! **Auto to RPM.** In mcu/crates/purifier-core/src, `controller.rs` selects
-//! Auto RPM in `demand_rpm` using the band in `hz_speed_table.rs`. The curve
+//! Auto RPM in `demand_for_frame`. For 3H, `hz_speed_table.rs` supplies
+//! `original_band` and `original_auto_rpm`. Only the optional curve uses
+//! the minute mean. The curve
 //! and startup hold are in `crates/purifier-runtime/src/cycle.rs`. Its sibling
-//! `curve_run.rs` applies the curve to the minute mean. Here `runtime/control.rs`
-//! publishes 3H demand in `update_demand`. Other boards publish a speed together
+//! `curve_run.rs` applies the configured limits. Here `runtime/control.rs`
+//! publishes 3H demand in `update_demand`. MotorPort::requested reads
+//! DEMAND_RPM through door::requested, which rejects a cancelled request. Other boards publish a speed together
 //! with their switched outputs via `motor/outputs.rs`. They withdraw that command
-//! on an opening. The 3H can resume after the contact qualifies as closed.
+//! on an opening. The 3H can resume after a short pulse, but a sustained
+//! opening during a run cancels power (see `motor/door.rs`).
 //!
 //! **Timer conversion lives in `crates/purifier-core/src/fan.rs`.**
 //! `MotorLoop::pass` in `crates/purifier-core/src/motor.rs`
@@ -22,7 +26,7 @@
 //! `pulses_per_rev` and edge in the motor profile.
 //!
 //! **Deadline.** `drivers/deadline.rs` in the board crate preempts a stalled
-//! supervisor. Its sibling `drivers/sup_tick.rs` sets up the timer. The
+//! supervisor. Its sibling `drivers/supervisor_timer.rs` sets up the timer. The
 //! hardware gate can stop the clock even with interrupts masked.
 //!
 //! **Stall recovery.** On the 3H, `MotorPort::report` saves the latch in retained
@@ -35,7 +39,7 @@
 //! Only the next Touch press within the window emits `Effect::RestartFan`
 //! (`Panel::press` in `panel.rs`). `run_panel` in `ui/panel.rs` sends it to
 //! `runtime/control.rs` through `PANEL_EFFECTS`.
-//! `apply_panel` calls `request_fault_clear` here. `MotorLoop::pass` consumes
+//! `ui/effects.rs::apply_panel` calls `request_fault_clear` here. `MotorLoop::pass` consumes
 //! the request and rechecks the interlocks before applying any drive.
 use crate::status;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -54,8 +58,12 @@ use embassy_stm32::interrupt;
 #[cfg(hardware = "mb3")]
 use purifier_core::{MotorParams, StallState, motor::RpmSupervisor};
 
+#[cfg(hardware = "mb3")]
+mod door;
 #[cfg(not(hardware = "mb3"))]
 mod outputs;
+#[cfg(hardware = "mb3")]
+pub(crate) use door::{door_confirmed_open, take_contact_stop};
 #[cfg(hardware = "meb1")]
 pub(crate) use outputs::stop_for_update;
 #[cfg(not(hardware = "mb3"))]
@@ -68,6 +76,7 @@ pub(crate) static MOTOR_RPM: AtomicU32 = AtomicU32::new(0);
 #[cfg(hardware = "mb3")]
 pub(crate) static APPLIED_HZ: AtomicU16 = AtomicU16::new(0);
 #[cfg(hardware = "mb3")]
+/// Read only through door::requested when applying speed to the timer.
 pub(crate) static DEMAND_RPM: AtomicU16 = AtomicU16::new(0);
 
 #[cfg(hardware = "mb3")]
@@ -104,6 +113,8 @@ struct MotorPort {
     #[cfg(hardware = "mb3")]
     previous: Option<Output<Rpm>>,
     #[cfg(hardware = "mb3")]
+    opening: door::Opening,
+    #[cfg(hardware = "mb3")]
     mismatch_reported: bool,
 }
 
@@ -122,9 +133,17 @@ impl MotorIo<Rpm> for MotorPort {
 
     fn door(&mut self, now: Instant) -> Door {
         let bits = self.hardware.interlocks();
+        let door = self.filter.sample(now, bits != 0);
+        #[cfg(hardware = "mb3")]
+        self.opening.sample(
+            now,
+            door,
+            self.previous
+                .is_some_and(|out| matches!(out.drive, Drive::Run(_))),
+        );
         #[cfg(not(hardware = "mb3"))]
         self.outputs.sample(bits);
-        self.filter.sample(now, bits != 0)
+        door
     }
 
     fn pulses(&mut self) -> u32 {
@@ -138,7 +157,7 @@ impl MotorIo<Rpm> for MotorPort {
     fn requested(&self) -> Option<Rpm> {
         #[cfg(hardware = "mb3")]
         {
-            Rpm::new(DEMAND_RPM.load(Relaxed))
+            door::requested()
         }
         #[cfg(not(hardware = "mb3"))]
         {
@@ -233,6 +252,8 @@ async fn supervisor_task(hardware: Motor) {
         outputs: outputs::SwitchedOutputs::default(),
         #[cfg(hardware = "mb3")]
         previous: None,
+        #[cfg(hardware = "mb3")]
+        opening: door::Opening::default(),
         #[cfg(hardware = "mb3")]
         mismatch_reported: false,
     };

@@ -70,7 +70,7 @@ pub(crate) const fn irc_pll_config(timing: Timing) -> u32 {
 mod tests {
     use super::*;
     #[test]
-    fn nominal_rates() {
+    fn the_clocks_have_their_documented_rates() {
         for clock in [MB3, MEB1, MB5, VB4, ZA1] {
             assert_eq!(clock.timer / (u32::from(clock.tim5_psc()) + 1), 1_000_000);
         }
@@ -88,8 +88,8 @@ mod tests {
     #[test]
     fn the_deadline_is_20_ms() {
         for board in [MB3, MEB1, MB5, VB4, ZA1] {
-            let crate::drivers::sup_tick::Reload { psc, arr, .. } =
-                crate::drivers::sup_tick::Reload::for_clock(board.timer).unwrap();
+            let crate::drivers::supervisor_timer::Reload { psc, arr, .. } =
+                crate::drivers::supervisor_timer::Reload::for_clock(board.timer).unwrap();
             assert_eq!(
                 (u32::from(psc) + 1) * (u32::from(arr) + 1),
                 board.timer / 1000 * 20

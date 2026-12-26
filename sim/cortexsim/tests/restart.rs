@@ -1,13 +1,22 @@
-//! What ends a run and what comes after it, the same on all five models: a fault, a
-//! panic or a hang of the running firmware stops the fan and starts it again in the
-//! saved mode. The third one stays stopped until a power cycle. The loaders are not
-//! here: a reset starts the application again. The module `mb3` is for the 3H only.
+//! A fault, panic or hang stops the fan. The first two resets restore the
+//! saved mode unless a contact cancelled power (`restart/contact_stop.rs`)
+//! or a stall latched. The third stop lasts until a power cycle. There is
+//! no loader here. A reset enters the application directly.
 //!
 //! `fault_stop.rs` has the 3H's stop itself, `four_pro.rs` the failed starts of the 4 Pro,
 //! `update/handover.rs` and `update/page_mark.rs` the way into a loader, and
 //! `main_loop_timing.rs` the effect of a stalled task on motor timing.
 
 mod harness;
+#[path = "restart/contact_stop.rs"]
+mod contact_stop;
+#[path = "restart/saved_settings.rs"]
+mod saved_settings;
+
+crate::scenarios! { [meb1, mb5, vb4, za1] {
+    contact_stop::a_contact_edge_before_the_motor_tick_survives_reset,
+    contact_stop::an_unwritable_eeprom_cannot_revive_a_cancelled_request,
+} }
 
 use harness::unit::{MiioLink, Transfer, Slot, Unit, both};
 use harness::run_ends::End;
@@ -123,6 +132,23 @@ fn keeps_its_latched_motor_over_a_restart() {
 
 mod mb3 {
     use super::*;
+
+    #[test]
+    fn a_sustained_opening_cancels_power_even_if_thread_mode_is_hung() {
+        let mut u = Unit::running();
+        u.hang();
+        u.door(true);
+        u.run(1500);
+        assert_eq!(u.clock(), 0);
+        let before = both!(u, b => b.fan.borrow().run_episodes);
+        u.door(false);
+        u.run(16_000);
+        assert_eq!(u.resets(), 1);
+        assert_eq!(both!(u, b => b.fan.borrow().run_episodes), before, "stale ON after watchdog");
+        assert_eq!(u.get(2, 2), "false");
+        u.on();
+        assert!(u.clock() > 0);
+    }
 
     /// A debugger that halts the 3H's core stops the watchdog with it, like the timers of the
     /// supervisor.

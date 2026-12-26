@@ -9,6 +9,7 @@ members = [
     "boards/fan-boards",
     "boards/humidifier-boards",
     "boards/purifier-boards",
+    "boards/purifier-f0",
     "boards/smartmi-f0",
     "crates/display-core",
     "crates/drivers/clrc663",
@@ -22,6 +23,7 @@ members = [
     "crates/drivers/ssd1327",
     "crates/link-service",
     "crates/miio-device",
+    "crates/miot-session",
     "crates/pairing-qr",
     "crates/product-inputs",
     "crates/profiles",
@@ -43,6 +45,8 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+purifier-f0-boards = { path = "boards/purifier-f0" }
+miot-session = { path = "crates/miot-session" }
 smartmi-f0-board = { path = "boards/smartmi-f0" }
 smartmi-link = { path = "crates/smartmi-link" }
 purifier-boards = { path = "boards/purifier-boards", default-features = false }

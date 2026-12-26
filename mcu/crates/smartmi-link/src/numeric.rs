@@ -1,6 +1,6 @@
 use core::fmt::{self, Write};
 
-use miio_device::{PropertyRequest, Scalar, parse_property_request};
+use miio_device::{PropertyRequest, WrittenValue, parse_property_request};
 
 use crate::wire::Line;
 use crate::{Frame, Model, Properties, Revision, Value, code};
@@ -27,6 +27,8 @@ fn result(
     let mut accepted = false;
     let mut mask = 0;
     match request {
+        // These Smartmi sessions do not expose numeric action handlers.
+        PropertyRequest::Action { .. } => return Err(fmt::Error),
         PropertyRequest::Get { ids, len } => {
             for (siid, piid) in ids.into_iter().take(usize::from(len)) {
                 write_get(&mut frame, properties, siid, piid, model)?;
@@ -38,9 +40,9 @@ fn result(
             let mut staged = properties.clone();
             for item in props.into_iter().take(usize::from(len)) {
                 let value = match item.value {
-                    Scalar::Bool(value) => Value::Bool(value),
-                    Scalar::Int(value) => Value::Int(value),
-                    Scalar::Text | Scalar::Unsupported => Value::Unsupported,
+                    WrittenValue::Bool(value) => Value::Bool(value),
+                    WrittenValue::Int(value) => Value::Int(value),
+                    WrittenValue::Text | WrittenValue::Unsupported => Value::Unsupported,
                 };
                 let status = staged
                     .write_numeric(item.siid, item.piid, value)

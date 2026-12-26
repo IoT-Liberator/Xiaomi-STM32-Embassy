@@ -1,6 +1,6 @@
 //! Feeds the one-minute mean of PM2.5 and asks the curve for the speed.
 use crate::Inputs;
-use link_service::{CurveOutput, Front};
+use link_service::{CurveOutput, HostLink};
 use purifier_core::{Controller, Pm25Mean, curve, demand_ramp, mean};
 
 /// The one-minute mean and the curve, for both kinds of fan.
@@ -24,7 +24,7 @@ impl CurveRun {
         &mut self,
         input: Inputs,
         ctl: &mut Controller,
-        link: &Front,
+        link: &HostLink,
         stepped: u16,
         floor: u16,
     ) -> (u16, CurveOutput) {

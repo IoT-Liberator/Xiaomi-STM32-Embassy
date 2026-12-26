@@ -1,26 +1,15 @@
-//! Restore the mapped EEPROM prefix and alternate pending writes with filter tag reads.
-//! One bus owner serializes all transactions, including climate on 4/4 Pro.
-use super::tag_poll::Probe;
-use crate::MODEL;
-use drv_ee24::{CHUNK, Ee24};
-use embassy_time::Delay;
-use product_inputs::{Gas, Hardware};
+//! Restore the mapped EEPROM prefix and stage updates for the EEPROM task.
+//! The climate task uses the same bus on 4 and 4 Pro, between two transfers.
+use crate::runtime::shared_bus::SharedBus;
+use crate::{MODEL, storage::eeprom::LEN};
+use product_inputs::Hardware;
 use purifier::{Appliance, Stats};
-use purifier_boards::Ports;
-use purifier_storage::Storage as SettingsMemory;
+use purifier_sensors::bus::Shared;
 use purifier_storage::layout::{Layout, Property, Stored};
 
 const LAYOUT: Layout = Layout::new(MODEL);
-// Read just the occupied prefix, rounded to the verified driver's chunk size.
-// The physical capacity of these boards has not been established.
-const LEN: usize = LAYOUT.prefix_len().div_ceil(CHUNK) * CHUNK;
-const EEPROM: Ee24 = match Ee24::new(0x50, LEN) {
-    Some(device) => device,
-    None => panic!("invalid EEPROM prefix"),
-};
-
 fn requested(app: &Appliance) -> Stored {
-    let extra = app.link.product;
+    let extra = app.link.model_state;
     Stored {
         settings: app.ctl.settings(),
         gestures: extra.gestures,
@@ -32,52 +21,39 @@ fn requested(app: &Appliance) -> Stored {
     }
 }
 
-/// Tries to read the settings at the start.
-const LOADS: u8 = 3;
-
 /// Only the occupied prefix is needed for decoding and staging changes.
 /// The shared writer confirms each mapped field by reading it back.
 pub(crate) struct Storage {
-    memory: SettingsMemory<Layout, 64>,
     target: [u8; LEN],
     snapshot: Option<Stored>,
     fahrenheit: bool,
     country: Option<i32>,
     stats: Option<Stats>,
-    cursor: usize,
     gas: Option<[u8; 24]>,
-    reader: Probe,
+    bus: &'static SharedBus,
 }
 
 impl Storage {
-    pub(crate) const fn new() -> Self {
+    pub(crate) const fn new(bus: &'static SharedBus) -> Self {
         Self {
-            memory: SettingsMemory::new(EEPROM, LAYOUT),
             target: [0; LEN],
             snapshot: None,
             fahrenheit: false,
             country: None,
             stats: None,
-            cursor: 0,
             gas: None,
-            reader: Probe::new(),
+            bus,
         }
     }
 
     /// Resolve settings before enabling operator input. An unreadable image
     /// leaves writes disabled while the controller uses its stopped defaults.
-    pub(crate) async fn load(&mut self, ports: &mut Ports, app: &mut Appliance) {
-        // A bus that was blocked is free after the first try.
-        let mut verified = false;
-        for _ in 0..LOADS {
-            if let Ok(recognised) = self.memory.load(ports.storage(), &mut self.target).await {
-                verified = recognised;
-                break;
-            }
-        }
+    pub(crate) async fn load(&mut self, app: &mut Appliance) {
+        let verified = crate::storage::eeprom::load(&mut Shared(self.bus), &mut self.target).await
+            == Some(true);
         if verified && let Some(s) = Stored::decode(MODEL, &self.target, requested(app)) {
             self.snapshot = Some(s);
-            let extra = &mut app.link.product;
+            let extra = &mut app.link.model_state;
             extra.gestures = s.gestures;
             (extra.plasma.on, extra.plasma.in_sleep) = (s.plasma, s.plasma_in_sleep);
             extra.uv = s.uv;
@@ -109,7 +85,10 @@ impl Storage {
         if self.snapshot.is_none() {
             app.storage_failed();
         }
-        app.restore(self.snapshot.map(|s| s.settings));
+        app.restore(
+            self.snapshot
+                .map(|s| crate::storage::restorable(s.settings)),
+        );
         if matches!(MODEL.hardware(), Hardware::Mb5 | Hardware::Vb4)
             && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm)
         {
@@ -117,23 +96,25 @@ impl Storage {
         }
     }
 
+    #[cfg(hardware = "za1")]
     /// Restore the six Smartmi words only after a verified boot read.
-    pub(crate) fn gas(&self) -> Gas {
+    pub(crate) fn gas(&self) -> product_inputs::Gas {
         self.snapshot
             .and_then(|_| LAYOUT.gas_state(&self.target))
-            .and_then(|state| Gas::restore(&state))
+            .and_then(|state| product_inputs::Gas::restore(&state))
             .unwrap_or_default()
     }
 
+    #[cfg(hardware = "za1")]
     /// Cache live gas history in RAM. There is no stock restart
     /// handoff, so checkpoint once at power-off instead of on each reading.
-    pub(crate) fn note_gas(&mut self, gas: &Gas) {
-        if MODEL.hardware() == Hardware::Za1 && self.snapshot.is_some() {
-            self.gas = Some(gas.state());
+    pub(crate) fn note_gas(&mut self, history: [u8; 24]) {
+        if self.snapshot.is_some() {
+            self.gas = Some(history);
         }
     }
 
-    fn observe(&mut self, app: &Appliance) {
+    pub(crate) fn observe(&mut self, app: &Appliance) {
         let Some(previous) = self.snapshot else {
             return;
         };
@@ -149,7 +130,7 @@ impl Storage {
             changed |= next.update(MODEL, &mut self.target, &previous);
             self.snapshot = Some(next);
         }
-        let unit = app.link.product.fahrenheit;
+        let unit = app.link.model_state.fahrenheit;
         if unit != self.fahrenheit
             && let Some(slot) = LAYOUT.slot(Property::TemperatureUnit)
         {
@@ -171,7 +152,7 @@ impl Storage {
             }
             self.stats = Some(stats);
         }
-        let country = app.link.product.country;
+        let country = app.link.model_state.country;
         if country != self.country
             && let Some(slot) = LAYOUT.slot(Property::Country)
             && let Some(code) = country
@@ -180,20 +161,7 @@ impl Storage {
             self.country = country;
         }
         if changed {
-            self.memory.stage(&self.target);
-        }
-    }
-
-    /// Reset, protocol start, tag selection and field shutdown share the loop
-    /// with settings writes. Never combine a timed RF exchange and a write cycle.
-    pub(crate) async fn tick(&mut self, ports: &mut Ports, app: &mut Appliance, now_ms: u64) {
-        self.observe(app);
-        if self.reader.due(app, now_ms) {
-            self.reader.step(ports, app).await;
-        } else if self.snapshot.is_some() {
-            self.memory
-                .flush_next(&mut self.cursor, ports.storage(), &mut Delay)
-                .await;
+            crate::storage::eeprom::SETTINGS.stage(&self.target);
         }
     }
 }

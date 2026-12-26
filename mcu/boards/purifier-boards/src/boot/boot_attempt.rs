@@ -8,12 +8,17 @@ pub const RECORD_ADDR: u32 = 0x2003_fff0;
 /// Bytes reserved at the top of physical RAM.
 pub const RECORD_RESERVED: u32 = 16;
 const _: () = assert!(RECORD_ADDR == crate::flash_map::RAM.end() - RECORD_RESERVED);
-/// Late stops in bits 0 to 6. Bit 7: this run has its healthy mark. After three failed
+/// Late stops in bits 0 to 5. Bit 6 cancels saved power after a sustained
+/// door opening. Bit 7: this run has its healthy mark. After three failed
 /// starts the record is zero as well, so it cannot tell.
 #[cfg(feature = "hal")]
 const LATE: Word = Word(RECORD_ADDR + 4, 0x1A7E);
 #[cfg(feature = "hal")]
 const HEALTHY: u8 = 1 << 7;
+#[cfg(feature = "hal")]
+const CONTACT_STOP: u8 = 1 << 6;
+#[cfg(feature = "hal")]
+const _: () = assert!(LATE_LIMIT < CONTACT_STOP);
 /// Bits 0 to 3 the step, 4 to 6 why it stopped, 7 the latched motor fault.
 #[cfg(feature = "hal")]
 const NOTE: Word = Word(RECORD_ADDR + 8, 0x4E07);
@@ -54,8 +59,9 @@ pub fn may_run() -> bool {
     // A latched motor stays latched until someone clears it at the panel.
     NOTE.set(note & LATCHED);
     let stop = stopped(flags & WATCHDOG_RESET != 0, note >> 4 & 7);
-    let late = on_late_stop(late & !HEALTHY, late & HEALTHY != 0, stop);
-    LATE.set(late.count);
+    let cancelled = late & CONTACT_STOP;
+    let late = on_late_stop(late & !(HEALTHY | CONTACT_STOP), late & HEALTHY != 0, stop);
+    LATE.set(late.count | cancelled);
     !late.halt
 }
 
@@ -96,7 +102,26 @@ pub fn last_note() -> (u8, u8) {
 /// The firmware has run well for long enough.
 #[cfg(feature = "hal")]
 pub fn forget_late_stops() {
-    LATE.set(HEALTHY);
+    critical_section::with(|_| LATE.set(HEALTHY | (LATE.get() & CONTACT_STOP)));
+}
+/// Preserve the cancellation even if thread mode cannot update the EEPROM.
+#[cfg(feature = "hal")]
+pub fn note_contact_stop() {
+    critical_section::with(|_| LATE.set(LATE.get() | CONTACT_STOP));
+}
+/// A warm reset must not restore a cancelled power request.
+#[cfg(feature = "hal")]
+#[must_use]
+pub fn power_cancelled() -> bool {
+    critical_section::with(|_| LATE.get() & CONTACT_STOP != 0)
+}
+/// Called in the same critical section as the final timer write.
+#[cfg(feature = "hal")]
+pub(crate) fn note_drive_started() {
+    let held = LATE.get();
+    if held & CONTACT_STOP != 0 {
+        LATE.set(held & !CONTACT_STOP);
+    }
 }
 /// The next start is wanted: the update entry.
 #[cfg(target_os = "none")]
@@ -107,7 +132,7 @@ pub fn clear_attempts() {
 /// Mark this boot healthy.
 #[cfg(feature = "hal")]
 pub fn mark_healthy() {
-    LATE.set(LATE.get() | HEALTHY);
+    critical_section::with(|_| LATE.set(LATE.get() | HEALTHY));
 
     // SAFETY: reserved physical RAM, excluded from all linker sections.
     unsafe { (RECORD_ADDR as *mut u32).write_volatile(encode(0)) }

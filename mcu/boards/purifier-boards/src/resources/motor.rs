@@ -15,7 +15,7 @@ use purifier_core::{Drive, profile::Rpm};
 pub struct Motor {
     pub(crate) fan: fan::FanOutput,
     pub(crate) previous_pulses: u32,
-    pub(crate) deadline: crate::drivers::sup_tick::SupTick,
+    pub(crate) deadline: crate::drivers::supervisor_timer::SupervisorTimer,
     #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
     pub(crate) rail: Output<'static>,
     #[cfg(feature = "meb1")]
@@ -47,10 +47,16 @@ impl Motor {
     /// Active-high open contacts (primary: bit 0, upper lid: bit 1).
     /// Includes short opening pulses since the previous read.
     pub fn interlocks(&self) -> u8 {
-        EVENTS.contacts(
+        let open = EVENTS.contacts(
             self.contact.is_high(),
             self.lid.as_ref().is_some_and(Line::is_high),
-        )
+        );
+        // A contact already high at boot need not have raised an interrupt.
+        #[cfg(feature = "backup-registers")]
+        if open != 0 {
+            crate::start::note_contact_stop();
+        }
+        open
     }
 
     /// Outputs of the 4 and 4 Pro beside the fan. The motor output goes low
@@ -111,7 +117,12 @@ impl Motor {
             } else {
                 rpm.map_or(Drive::Stop, Drive::Run)
             };
-            self.fan.apply(request)
+            let applied = self.fan.apply(request);
+            // A new opening must not interleave with clearing the old stop.
+            if matches!(applied, Drive::Run(_)) {
+                crate::boot_attempt::note_drive_started();
+            }
+            applied
         })
     }
 }

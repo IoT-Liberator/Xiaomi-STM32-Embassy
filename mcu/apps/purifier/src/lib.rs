@@ -1,6 +1,8 @@
 //! Control and output policies shared by firmware and host replay.
-//! `runtime/poll.rs` drives `Appliance::control` on Elite, 4, 4 Pro and Smartmi.
-//! 3H drives the same Cycle directly in `runtime/control.rs`. The shared interrupt
+//! For the 3C and 4 Lite start at segmented/mod.rs. Their board maps
+//! live in boards/purifier-f0 and their simulator in sim/segmented.
+//! `runtime/control.rs` owns the UART, event loop and Appliance on all five boards.
+//! `Cycle::step` computes demand before output-specific policy. The interrupt
 //! task in `motor.rs` makes the final drive decision on every board.
 //! `model.rs` binds output policies. Contact and tone policy lives in `power_and_tone.rs`.
 //! The model selects a hardware design shared by compatible purifiers.
@@ -10,7 +12,8 @@
 mod model;
 mod outputs;
 mod power_and_tone;
-use link_service::{Front, Identity, Motor, Snapshot};
+pub mod segmented;
+use link_service::{HostLink, Identity, MotorSpeeds, Snapshot};
 #[cfg(feature = "board")]
 pub use model::MODEL;
 pub use model::{motor, voice};
@@ -30,13 +33,13 @@ pub use outputs::Motor as Supply;
 pub use purifier_profiles::wire::product;
 
 /// What the originals allow without stored settings.
-fn outputs_allowed(model: Model, link: &mut Front) {
+fn outputs_allowed(model: Model, link: &mut HostLink) {
     use model::Treatment;
     let treatment = model::outputs(model).treatment;
-    link.product.ionizer = matches!(treatment, Treatment::Ionizer);
-    link.product.plasma.on = matches!(treatment, Treatment::PlasmaAndUv);
-    link.product.plasma.in_sleep = false;
-    link.product.uv = link.product.plasma.on;
+    link.model_state.ionizer = matches!(treatment, Treatment::Ionizer);
+    link.model_state.plasma.on = matches!(treatment, Treatment::PlasmaAndUv);
+    link.model_state.plasma.in_sleep = false;
+    link.model_state.uv = link.model_state.plasma.on;
 }
 
 /// Fallback in the absence of a recognised settings image.
@@ -77,11 +80,12 @@ pub struct Decision {
 /// Owns the link, sensor freshness and nominal demand. The motor executor enforces safety.
 pub struct Appliance {
     /// UART session and negotiated capabilities.
-    pub link: Front,
+    pub link: HostLink,
     /// The panel and the UART both issue requests to this controller.
     pub ctl: Controller,
     model: Model,
-    cycle: Cycle,
+    /// Sensor freshness, Auto and protocol deadlines owned by the control task.
+    pub cycle: Cycle,
     pm: Particles,
     latest: Option<(u64, Sample)>,
     climate: Option<(u64, Reading)>,
@@ -116,7 +120,7 @@ impl Appliance {
     pub fn new(model: Model, identity: Identity, now: u64) -> Self {
         let p = product(model);
         let (mut link, ctl) = (
-            Front::new(identity, now, model),
+            HostLink::new(identity, now, model),
             Controller::for_profile(DEFAULTS, p.speeds).unwrap(),
         );
         outputs_allowed(model, &mut link);
@@ -154,7 +158,7 @@ impl Appliance {
     /// The plasma key of the Elite.
     pub fn toggle_plasma(&mut self) {
         let mode = self.ctl.settings().mode;
-        let runs = self.link.product.plasma.runs(mode == Mode::Sleep);
+        let runs = self.link.model_state.plasma.runs(mode == Mode::Sleep);
         self.link.switch_plasma(!runs, mode);
     }
 
@@ -180,7 +184,7 @@ impl Appliance {
             let _ = self.ctl.apply(request);
         }
         outputs_allowed(self.model, &mut self.link);
-        self.link.product.gestures = false;
+        self.link.model_state.gestures = false;
     }
 
     /// Resolve storage exactly once, before enabling operator inputs.
@@ -217,12 +221,6 @@ impl Appliance {
         self.filter.read(uid, use_s)
     }
 
-    /// Whether the tag's pages 4 to 7 still have to be read.
-    #[must_use]
-    pub fn tag_unnamed(&self) -> bool {
-        self.filter.tag().is_some_and(|tag| tag.pages.is_none())
-    }
-
     /// Pages 4 to 7 of the tag that was read last.
     pub fn tag_pages(&mut self, pages: [u8; 16]) {
         self.filter.describe(pages);
@@ -255,6 +253,16 @@ impl Appliance {
     /// usual time.
     pub fn tag_written(&mut self) {
         self.filter.written();
+    }
+
+    /// Pair an outstanding use update with the tag that earned it.
+    #[must_use]
+    pub fn pending_tag_write(&self) -> Option<([u8; 7], u32)> {
+        if self.filter.write_due() {
+            Some((self.filter.tag()?.uid, self.filter.use_s()))
+        } else {
+            None
+        }
     }
 
     /// The tag has to be read now: a door was closed, or its use is behind.
@@ -314,6 +322,7 @@ impl Appliance {
         self.extra.serial = self.pm.serial();
         self.extra.kind = self.pm.kind().map(drv_pms::Kind::header);
         let mut reading = self.latest.take();
+        let received_frame = reading.is_some();
         if let Some((_, sample)) = reading {
             self.held = Some(sample);
             self.sensor.frame();
@@ -328,6 +337,7 @@ impl Appliance {
             nv_handed_over: self.settled,
             supervisor,
             pm: reading.map(|(at, v)| (at, v.pm25)),
+            pm_held: reading.is_some() && !received_frame,
             climate: self
                 .climate
                 .take()
@@ -340,16 +350,16 @@ impl Appliance {
             &mut self.link,
         );
         let p = product(self.model).speeds;
-        self.link.product.coarse = effect.air.coarse;
-        self.link.product.band = p.band(effect.air).and_then(|b| u8::try_from(b).ok());
+        self.link.model_state.coarse = effect.air.coarse;
+        self.link.model_state.band = p.band(effect.air).and_then(|b| u8::try_from(b).ok());
         let fine = purifier_core::profile::AirSample {
             coarse: None,
             ..effect.air
         };
-        self.link.product.pm_band = p.band(fine).and_then(|b| u8::try_from(b).ok());
+        self.link.model_state.pm_band = p.band(fine).and_then(|b| u8::try_from(b).ok());
         if now_ms >= self.next_second {
             self.next_second = now_ms.saturating_add(1000);
-            let hold = &mut self.link.product.air_hold;
+            let hold = &mut self.link.model_state.air_hold;
             *hold = hold.saturating_sub(1).max(0);
             if set.power {
                 let rpm = self.speed.map_or(0, Rpm::get);
@@ -361,13 +371,13 @@ impl Appliance {
         if self.fourth_generation() {
             // The band stays while the unit is off.
             if let Some((rpm, [low, medium, _])) = requested.zip(p.manual_rpm) {
-                self.link.product.speed_band = Some(match rpm.get() {
+                self.link.model_state.speed_band = Some(match rpm.get() {
                     v if v <= low => 1,
                     v if v <= medium => 2,
                     _ => 3,
                 });
             }
-            self.link.product.favorite_rpm = self.ctl.favorite_rpm();
+            self.link.model_state.favorite_rpm = self.ctl.favorite_rpm();
         }
         if self.fourth_generation() && requested.is_some() {
             // The first half-second uses Favorite 0 on both boards. Without a
@@ -384,8 +394,8 @@ impl Appliance {
         let speed = feedback.applied;
         self.speed = speed;
         self.link.observe_standstill(feedback.stopped);
-        self.link.product.grille_open = contacts & 2 != 0;
-        let extra = &self.link.product;
+        self.link.model_state.grille_open = contacts & 2 != 0;
+        let extra = &self.link.model_state;
         // Only with a running fan behind closed covers, whatever the original allows.
         let charged = self.settled
             && settings.power
@@ -398,15 +408,15 @@ impl Appliance {
             sensor,
             ..Outputs::default()
         };
-        if let Some(hours) = self.link.product.filter_set.take() {
+        if let Some(hours) = self.link.model_state.filter_set.take() {
             self.filter.set_hours(hours);
         }
-        let band = self.link.product.band.unwrap_or_default();
+        let band = self.link.model_state.band.unwrap_or_default();
         self.filter.step(now_ms, settings.power, band);
-        self.link.product.filter_days = self.filter.days_left();
-        self.link.product.tag = self.filter.tag();
-        self.link.product.running_s = self.account.running_s();
-        self.link.product.cleaned = self.account.stats.map(|s| (s.volume, s.mean()));
+        self.link.model_state.filter_days = self.filter.days_left();
+        self.link.model_state.tag = self.filter.tag();
+        self.link.model_state.running_s = self.account.running_s();
+        self.link.model_state.cleaned = self.account.stats.map(|s| (s.volume, s.mean()));
         self.latched = supervisor.now.latched;
         if self.settled {
             outputs.tone = self.tone(contacts);
@@ -414,12 +424,12 @@ impl Appliance {
         // Dark until the settings are known, and while an update is under way.
         if self.settled && !self.link.update_hold() {
             let on = settings.power && !self.latched;
-            let band = self.link.product.band;
+            let band = self.link.model_state.band;
             outputs.lights = lights(self.model, on, settings.brightness, band);
         }
         self.contacts = contacts;
         if self.fourth_generation() {
-            self.link.product.filter_missing = self.filter.missing();
+            self.link.model_state.filter_missing = self.filter.missing();
             if settings.power {
                 self.rail = true;
             }
@@ -443,7 +453,7 @@ impl Appliance {
             } else {
                 self.extra.stale()
             },
-            motor: feedback.measured.map(|rpm| Motor {
+            motor: feedback.measured.map(|rpm| MotorSpeeds {
                 rpm,
                 target_rpm: speed.map_or(0, Rpm::get),
             }),

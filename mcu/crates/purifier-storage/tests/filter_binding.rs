@@ -181,7 +181,7 @@ fn each_interrupted_page_write_reopens_as_a_complete_pair_or_needs_a_tag() {
 }
 
 #[test]
-fn stock_without_a_filter_id_and_normal_updates_keep_the_existing_layout() {
+fn an_original_memory_without_a_filter_id_keeps_its_layout() {
     block_on(async {
         let mut eeprom = Eeprom::new();
         eeprom.bytes[FILTER_ID_ADDRESS..FILTER_ID_ADDRESS + 8].fill(0xff);

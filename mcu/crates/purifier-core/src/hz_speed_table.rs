@@ -63,7 +63,7 @@ impl From<SpeedTableRaw> for Calibration {
 impl Calibration {
     /// Step of the 3H for a reading, 0 to 6, and whether it is near a limit. Step 1 is
     /// the intermediate speed, each later one has its place in the Auto table.
-    pub(super) fn stock_band(&self, pm: u16) -> (usize, bool) {
+    pub(super) fn original_band(&self, pm: u16) -> (usize, bool) {
         if pm <= STOCK_CLEAN {
             return (0, pm > STOCK_CLEAN_AGAIN);
         }
@@ -75,7 +75,7 @@ impl Calibration {
         (band, near && band > 1)
     }
 
-    pub(super) fn stock_auto_rpm(&self, speeds: &[u16; AUTO_STEPS], step: usize) -> u16 {
+    pub(super) fn original_auto_rpm(&self, speeds: &[u16; AUTO_STEPS], step: usize) -> u16 {
         let speed = |i: usize| speeds.get(i).copied();
         let (Some(first), Some(second)) = (speed(0), speed(1)) else {
             return 0;

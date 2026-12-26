@@ -1,5 +1,5 @@
 //! Keep the deadline and the system tick in step with the core during a debug halt.
-//! A probe can clear the freeze bits. `sup_tick::recover_debug_halt` puts them back.
+//! A probe can clear the freeze bits. `supervisor_timer::recover_debug_halt` puts them back.
 
 /// Freeze the time driver, supervisor timer and watchdog on a debug halt.
 pub fn freeze_supervisor_timers_on_halt() {

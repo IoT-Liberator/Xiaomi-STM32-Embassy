@@ -222,13 +222,13 @@ fn power_on_at_the_unit_shows_the_filter_once_and_the_network_does_not() {
 fn the_status_has_the_functions_the_second_reading_and_the_grille() {
     for (product, second) in [(&MEB1, 2), (&MB5, 2), (&VB4, 2), (&ZA1, 1)] {
         let (mut link, ctl) = product::session(product, settings());
-        link.product.coarse = Some(30);
-        link.product.gas = Some(61);
-        link.product.grille_open = true;
+        link.model_state.coarse = Some(30);
+        link.model_state.gas = Some(61);
+        link.model_state.grille_open = true;
         (
-            link.product.ionizer,
-            link.product.plasma.on,
-            link.product.uv,
+            link.model_state.ionizer,
+            link.model_state.plasma.on,
+            link.model_state.uv,
         ) = (true, true, true);
         let st =
             panel(product).status_from_link(0, &mut link, ctl.settings(), &Snapshot::default());

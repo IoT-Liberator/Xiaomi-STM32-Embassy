@@ -989,6 +989,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "miot-session"
+version = "0.9.4"
+dependencies = [
+ "miio-device",
+]
+
+[[package]]
 name = "nb"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1112,6 +1119,7 @@ dependencies = [
  "drv-ee24",
  "drv-pms",
  "drv-sht3x",
+ "drv-sht4x",
  "drv-ssd1327",
  "embassy-executor",
  "embassy-futures",
@@ -1123,9 +1131,11 @@ dependencies = [
  "embedded-io-async 0.7.0",
  "link-service",
  "miio-device",
+ "miot-session",
  "product-inputs",
  "purifier-boards",
  "purifier-core",
+ "purifier-f0-boards",
  "purifier-profiles",
  "purifier-runtime",
  "purifier-sensors",
@@ -1142,7 +1152,6 @@ dependencies = [
  "critical-section",
  "display-core",
  "drv-i2c-v1",
- "embassy-embedded-hal",
  "embassy-executor",
  "embassy-stm32",
  "embassy-sync",
@@ -1160,6 +1169,10 @@ dependencies = [
  "libm",
  "proptest",
 ]
+
+[[package]]
+name = "purifier-f0-boards"
+version = "0.9.4"
 
 [[package]]
 name = "purifier-profiles"
@@ -1190,6 +1203,7 @@ dependencies = [
  "drv-ee24",
  "drv-pms",
  "drv-sht3x",
+ "drv-sht4x",
  "embassy-futures",
  "embassy-sync",
  "embedded-hal 1.0.0",

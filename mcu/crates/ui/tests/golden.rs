@@ -56,7 +56,8 @@ fn base() -> Status {
     }
 }
 
-enum Extra {
+/// What the picture shows beside the main screen.
+enum Shown {
     None,
     Overlay(Overlay),
     Qr(&'static str, &'static str, bool),
@@ -71,30 +72,30 @@ struct Scene {
     name: String,
     profile: Profile,
     status: Status,
-    extra: Extra,
+    shown: Shown,
 }
 
 #[derive(Default)]
 struct Scenes(Vec<Scene>);
 
 impl Scenes {
-    fn on(&mut self, name: &str, profile: Profile, status: Status, extra: Extra) {
+    fn on(&mut self, name: &str, profile: Profile, status: Status, shown: Shown) {
         self.0.push(Scene {
             name: name.into(),
             profile,
             status,
-            extra,
+            shown,
         });
     }
 
     fn status(&mut self, name: &str, change: impl Fn(&mut Status)) {
         let mut s = base();
         change(&mut s);
-        self.on(name, Profile::THREE_H, s, Extra::None);
+        self.on(name, Profile::THREE_H, s, Shown::None);
     }
 
     fn show(&mut self, name: &str, overlay: Overlay) {
-        self.on(name, Profile::THREE_H, base(), Extra::Overlay(overlay));
+        self.on(name, Profile::THREE_H, base(), Shown::Overlay(overlay));
     }
 
     fn note(&mut self, name: &str, note: Note) {
@@ -115,8 +116,8 @@ impl Scenes {
 
 fn scenes() -> Vec<Scene> {
     let mut v = Scenes::default();
-    v.on("boot", Profile::THREE_H, base(), Extra::Boot(1_000));
-    v.on("boot_turning", Profile::THREE_H, base(), Extra::Boot(1_600));
+    v.on("boot", Profile::THREE_H, base(), Shown::Boot(1_000));
+    v.on("boot_turning", Profile::THREE_H, base(), Shown::Boot(1_600));
     main_screens(&mut v);
     settings(&mut v);
     holds(&mut v);
@@ -162,12 +163,12 @@ fn main_screens(v: &mut Scenes) {
         s.temp = Some(72);
         s.temp_unit = TempUnit::Fahrenheit;
     });
-    v.on("main_window", Profile::THREE_H, base(), Extra::Window(895));
+    v.on("main_window", Profile::THREE_H, base(), Shown::Window(895));
     v.on(
         "main_window_300",
         Profile::THREE_H,
         base(),
-        Extra::Window(300),
+        Shown::Window(300),
     );
     let bare = Status {
         child_lock: true,
@@ -179,7 +180,7 @@ fn main_screens(v: &mut Scenes) {
         "main_window_lock_bare",
         Profile::THREE_H,
         bare,
-        Extra::Window(42),
+        Shown::Window(42),
     );
     v.status("net_local", |s| s.net = NetUi::Local);
     v.status("net_unprovisioned", |s| s.net = NetUi::Unprovisioned);
@@ -254,12 +255,12 @@ fn notes(v: &mut Scenes) {
     v.note("filter_unknown", Note::FilterUnknown);
     v.status("update", |s| s.update = Some(Some(42)));
     v.status("update_unknown", |s| s.net = NetUi::Updating);
-    v.on("identify", Profile::THREE_H, base(), Extra::Identify);
+    v.on("identify", Profile::THREE_H, base(), Shown::Identify);
 }
 
 /// The QR code and the manual code.
 fn pairing_pages(v: &mut Scenes) {
-    let qr = |payload, manual, page| Extra::Qr(payload, manual, page);
+    let qr = |payload, manual, page| Shown::Qr(payload, manual, page);
     v.on(
         "qr_pairing",
         Profile::THREE_H,
@@ -306,19 +307,19 @@ fn models(v: &mut Scenes) {
             ..base()
         };
         if name != "3h" {
-            v.on(&format!("{name}_main"), profile, status, Extra::None);
+            v.on(&format!("{name}_main"), profile, status, Shown::None);
             let high = Status {
                 pm25: Some(135),
                 second: Some(2),
                 ..status
             };
-            v.on(&format!("{name}_main_high"), profile, high, Extra::None);
+            v.on(&format!("{name}_main_high"), profile, high, Shown::None);
         }
         let fault = Status {
             fault: Some(1),
             ..status
         };
-        v.on(&format!("{name}_fan"), profile, fault, Extra::None);
+        v.on(&format!("{name}_fan"), profile, fault, Shown::None);
         for (kind, picture) in [("door", profile.art.door), ("cover", profile.art.cover)] {
             let open = Status {
                 door_open: kind == "door",
@@ -326,7 +327,7 @@ fn models(v: &mut Scenes) {
                 ..status
             };
             if picture.is_some() {
-                v.on(&format!("{name}_{kind}"), profile, open, Extra::None);
+                v.on(&format!("{name}_{kind}"), profile, open, Shown::None);
             }
         }
         let hold = Overlay::Hold {
@@ -340,7 +341,7 @@ fn models(v: &mut Scenes) {
         ];
         for (kind, overlay) in restart {
             let name = format!("{name}_{kind}");
-            v.on(&name, profile, status, Extra::Overlay(overlay));
+            v.on(&name, profile, status, Shown::Overlay(overlay));
         }
     }
     for on in [true, false] {
@@ -355,7 +356,7 @@ fn models(v: &mut Scenes) {
                 &format!("{name}_{state}"),
                 profile,
                 base(),
-                Extra::Overlay(note),
+                Shown::Overlay(note),
             );
         }
     }
@@ -365,18 +366,18 @@ fn models(v: &mut Scenes) {
 fn render(scene: &Scene) -> (Framebuffer, Brightness) {
     let mut ui = Ui::with_profile(scene.profile);
     let mut fb = Framebuffer::new();
-    match &scene.extra {
-        Extra::None => {}
-        Extra::Overlay(o) => ui.show(*o, T0),
-        Extra::Qr(p, m, page) => {
+    match &scene.shown {
+        Shown::None => {}
+        Shown::Overlay(o) => ui.show(*o, T0),
+        Shown::Qr(p, m, page) => {
             ui.show_qr(p, m, 298, T0).unwrap();
             if *page {
                 ui.toggle_qr_page();
             }
         }
-        Extra::Window(secs) => ui.show_window(*secs, T0),
-        Extra::Boot(ms) => ui.boot(T0 - ms),
-        Extra::Identify => ui.identify(10, T0),
+        Shown::Window(secs) => ui.show_window(*secs, T0),
+        Shown::Boot(ms) => ui.boot(T0 - ms),
+        Shown::Identify => ui.identify(10, T0),
     }
     ui.input(T0);
     let f = ui.render(T0, &scene.status, &mut fb);

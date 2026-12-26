@@ -61,6 +61,8 @@ enum Properties {
 pub struct Expected {
     pub spare_ram: u32,
     pub motor_irq: u32,
+    pub power_bytes: std::ops::Range<usize>,
+    pub air_treatment_pins: &'static [(u8, u8)],
     buses: &'static [usize],
     ids: Properties,
     pub set_filter_hours: Property,
@@ -78,6 +80,8 @@ pub fn expected(id: &str) -> Expected {
         Hardware::Mb3 => Expected {
             spare_ram: 0x2001_0000,
             motor_irq: SPI4,
+            power_bytes: super::image::POWER_WORD..super::image::POWER_WORD + 4,
+            air_treatment_pins: &[],
             buses: &[1, 3],
             ids: Properties::Slot,
             set_filter_hours: (9, 2),
@@ -89,6 +93,8 @@ pub fn expected(id: &str) -> Expected {
         Hardware::Meb1 => Expected {
             spare_ram: 0x2001_0000,
             motor_irq: SPI4,
+            power_bytes: 0..1,
+            air_treatment_pins: &[(2, 11), (1, 3)],
             buses: &[1, 3],
             ids: Properties::Modern { favorite: (14, 1) },
             set_filter_hours: (10, 1),
@@ -100,6 +106,8 @@ pub fn expected(id: &str) -> Expected {
         Hardware::Mb5 => Expected {
             spare_ram: 0x2000_4000,
             motor_irq: SPI3,
+            power_bytes: 0x4c..0x50,
+            air_treatment_pins: &[(2, 13)],
             buses: &[1],
             ids: Properties::Modern { favorite: (9, 5) },
             set_filter_hours: (10, 1),
@@ -111,6 +119,8 @@ pub fn expected(id: &str) -> Expected {
         Hardware::Vb4 => Expected {
             spare_ram: 0x2000_4000,
             motor_irq: SPI3,
+            power_bytes: 0x4c..0x50,
+            air_treatment_pins: &[(2, 13)],
             buses: &[2],
             ids: Properties::Modern { favorite: (9, 5) },
             set_filter_hours: (10, 1),
@@ -122,6 +132,8 @@ pub fn expected(id: &str) -> Expected {
         Hardware::Za1 => Expected {
             spare_ram: 0x2000_4000,
             motor_irq: SPI3,
+            power_bytes: 0x1e0..0x1e1,
+            air_treatment_pins: &[],
             buses: &[1, 2],
             ids: Properties::Smartmi,
             set_filter_hours: (9, 2),

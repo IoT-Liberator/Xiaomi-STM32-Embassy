@@ -3,13 +3,16 @@
 Start with the model in the [startup announcement](LINK_SERVICE.md#startup).
 An address such as `2:1` can mean fault on one purifier and power on another.
 Properties, actions and events also use independent namespaces. The [3H v17
-cache](../mcu/crates/miio-device/src/mb3.rs) and [other four profiles](../mcu/crates/profiles/src/wire.rs)
+cache](../mcu/crates/miio-device/src/properties_3h.rs) and [other four profiles](../mcu/crates/profiles/src/wire.rs)
 share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables say what the
 firmware of each model answers. [Where the original does otherwise](#differences-from-the-original-firmware)
 is a table of its own.
 
 Power writes change the requested state. A latched motor fault survives power writes
 and a processor reset. See [local restart](PANEL_INPUT.md) for panel controls.
+A 3H with a [confirmed open door](DRIVERS_DOOR_FAN.md#3h) answers
+`down set_properties 2 2 true` with `result 2 2 1`. OFF remains writable.
+Opening the door long enough to cancel a run leaves `2:2` false after closure.
 
 ## Common property lookup
 
@@ -156,7 +159,7 @@ cannot be read. The Elite's plasma stays off in Sleep, where `2:6` reads false,
 until it is switched on there. Switching it off in any mode ends that. Off in Sleep
 does not change the other modes. The outputs are low from the first instructions
 until the settings are known. They go off at once, from the interrupt that stops
-the fan, at an open door or lid, on a fault and on 4 Pro when the
+the fan, at an open door or lid, on a fault and when the
 [deadline](SUPERVISOR_DEADLINE.md) is missed. They are also off during a stall
 pause and the update hold. The originals keep them on during a stall pause.
 Opening a contact switches the unit off, so closing it switches nothing on.
@@ -187,10 +190,7 @@ Elite and Smartmi have a light of their own:
 |---|---|---|
 | 3H, 4, 4 Pro | PM2.5 of an [H43 sensor](DRIVER_PMS.md#h43-identity-and-calibration) as sent | Divided by the sensor's own coefficient, on purpose: at 115 % a raw 60 reads 52 |
 | 3H, 4, 4 Pro | After a power cut the controller alone comes back switched off, with the child lock off. What the original ESP32 then does has not been seen | Comes back in its mode, with the lock as it was |
-| 3H | `3:6` ends at 600 | Wire limit 1000 while [service 91](MIIO_EXTENSIONS.md) is armed, otherwise 600 |
-| 3H | Auto from 11 to 20 µg/m³ keeps the speed it had, also a high one after a quick drop | Goes down to 165 Hz |
-| 3H | Auto stays at the lowest speed when PM2.5 rises from clean air to 36–42 or to within 7 of the second limit | Goes to 165 Hz or, above that limit, one step short |
-| 4 | Auto from 17 to 20 µg/m³ keeps the speed it had | Goes down to the second step |
+| 3H | `3:6` ends at 600 | Wire limit 1000 for an [extended host](MIIO_EXTENSIONS.md), otherwise 600 |
 | Elite, 4, 4 Pro, Smartmi | An action it does not know gets an empty `result` | `-4003` |
 | 4, 4 Pro, Elite | `9:11` reads −1 or 0 | Not provided, its meaning is not known |
 | 4, 4 Pro, Elite | A favorite speed that was never stored reads −1, its index 12 | The speed and index in use |
@@ -198,7 +198,7 @@ Elite and Smartmi have a light of their own:
 | Elite | `9:10`, `12:2`, `12:4` and `12:5` read constants | Not provided |
 | Smartmi | `13:5`, `13:7`, `15:8`–`15:12` read constants | Not provided |
 | Smartmi | A property it does not know gets no answer | `-4001` |
-| 4 Pro, Smartmi | Auto looks at the air every two seconds | At each reading |
+| 4 Pro | Some 4 s intervals between fan speed changes at four particle frames per second in simulation | [Fixed 2 s interval](AUTO_CURVE.md#1-normal-operation-across-products) |
 | 4 Pro, Smartmi | The line of the fan's clock rests high with the fan stopped | Low |
 | 4, 4 Pro | A device that holds the sensor bus blocks it, and settings are not stored | [The bus is freed](DRIVER_I2C.md#a-blocked-bus) |
 | Elite, 4, 4 Pro | Reset state between scans remains unconfirmed | [CLRC663](DRIVER_RFID.md#start-of-the-reader) out of reset with RF field off |
@@ -221,7 +221,7 @@ wire order, are
 
 The following table supplements the common properties with the 3H's
 [EEPROM slots](EEPROM_LAYOUT.md) and v17-specific controls. Stored settings
-are read from a recognized image. [Persistence](../mcu/apps/purifier/src/storage/settings.rs)
+are read from a recognized image. [Persistence](../mcu/apps/purifier/src/storage/settings/calibration.rs)
 validates them before application and schedules writes on change.
 
 | ID | Access | Meaning and storage |

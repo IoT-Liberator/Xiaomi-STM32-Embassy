@@ -84,6 +84,15 @@ pub fn coarse_particles_hold_it_up() -> bool {
     u.on();
     assert!(u.accepts(91, 31, "\"0,1,100,0,5\""));
     u.run(50_000);
-    let (_, y) = u.anchors();
-    u.runs_at(y[5])
+    let (x, y) = u.anchors();
+    if u.runs_at(y[5]) {
+        return true;
+    }
+    // A profile without the coarse channel must still follow the fine
+    // particle curve. A stopped motor or an arbitrary lower speed fails.
+    let i = x.iter().rposition(|x| *x < 60).unwrap();
+    let fine = y[i] + ((y[i + 1] - y[i]) * (60 - x[i]) + (x[i + 1] - x[i]) / 2)
+        / (x[i + 1] - x[i]);
+    assert!(u.runs_at(fine), "expected fine demand {fine}, got {}", u.demand());
+    false
 }

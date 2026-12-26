@@ -4,7 +4,7 @@
 
 mod product;
 
-use link_service::Front;
+use link_service::HostLink;
 use product::{panel, settings};
 use purifier_core::Request;
 use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
@@ -55,7 +55,7 @@ fn a_hold_shows_its_ring_from_one_second_until_the_key_is_up() {
 
 /// Identity lines answered, then every poll with `down none` until `end`.
 fn serve(
-    link: &mut Front,
+    link: &mut HostLink,
     ctl: &mut purifier_core::Controller,
     from: u64,
     end: u64,
@@ -81,7 +81,7 @@ fn serve(
 }
 
 /// The next poll is answered with a read of 91:1.
-fn probe(link: &mut Front, ctl: &mut purifier_core::Controller, from: u64) {
+fn probe(link: &mut HostLink, ctl: &mut purifier_core::Controller, from: u64) {
     for now in (from..from + 1_000).step_by(50) {
         let mut out = [0; link_service::LINE_OUT];
         let snap = link_service::Snapshot::default();
@@ -99,7 +99,7 @@ fn probe(link: &mut Front, ctl: &mut purifier_core::Controller, from: u64) {
 #[test]
 fn the_rear_key_resets_the_network_of_an_original_host_only() {
     for (product, key) in [(&MEB1, 8), (&MB5, 4), (&VB4, 4)] {
-        let hold = |link: &mut Front, ctl: &mut purifier_core::Controller, at: u64| {
+        let hold = |link: &mut HostLink, ctl: &mut purifier_core::Controller, at: u64| {
             let (mut keys, mut panel) = (Controls::new(product), panel(product));
             keys.sample(at, 0, ctl);
             keys.sample(at, key, ctl);
@@ -147,7 +147,7 @@ fn the_rear_key_resets_the_network_of_an_original_host_only() {
         // Ours in place of an original one, before it has read 91:1.
         let (mut link, mut ctl) = new();
         serve(&mut link, &mut ctl, 0, 50_000);
-        assert!(link.plain_host(50_000));
+        assert!(link.is_original_host(50_000));
         serve(&mut link, &mut ctl, 53_000, 54_000);
         let (ring, sent) = hold(&mut link, &mut ctl, 54_000);
         assert!(!reset(ring) && sent == 0);

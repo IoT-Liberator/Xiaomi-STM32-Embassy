@@ -1,6 +1,6 @@
 # Original firmware startup and 3H loader recovery
 
-The [CortexSim workspace](../cortexsim/Cargo.toml) defines two test targets.
+The [CortexSim workspace](../cortexsim/Cargo.toml) defines the test targets.
 `stock` observes the same MIIO startup signals from original firmware on
 each supported controller. `bootloader` examines the 3H loader's slot
 selection, transfer and recovery in detail. Both use the same simulator
@@ -14,30 +14,93 @@ expected `model` line, `mcu_version` with four decimal digits and a
 `get_down` poll occur in that order. The test checks the version format
 without requiring a particular revision.
 
-| Model | Private file variable | Starting point | Accesses permitted by `check_accesses` when the simulator reports an error |
+| Model | Private file variable | Starting point | Accesses permitted by `Profile::known_access` when the simulator reports an error |
 | --- | --- | --- | --- |
 | 3H | `PEMU_MB3_STOCK` | Full 512 KiB flash, including the loader | None |
 | Elite | `PEMU_MEB1_STOCK` | Transfer, reset handler from the payload vector table | None |
 | 4 | `PEMU_MB5_STOCK` | Transfer, reset handler from the payload vector table | Listed writes to the boot alias and timer registers |
 | 4 Pro | `PEMU_VB4_STOCK` | Transfer, reset handler from the payload vector table | Listed writes to the boot alias, flash and timer registers |
 | Smartmi | `PEMU_ZA1_STOCK` | Transfer, reset handler from the payload vector table | Listed timer register writes |
+| 3C (mb4) | `PEMU_MB4_STOCK` | Transfer, payload vectors | Listed timer and I²C accesses |
+| 3C (mb4a) | `PEMU_MB4A_STOCK` | Transfer, payload vectors | Listed timer and I²C accesses |
+| 4 Lite | `PEMU_RMB1_STOCK` | Transfer, payload vectors | Listed timer, GPIO and I²C accesses |
 
 Use absolute paths to local images outside the repository. From `mcu/`
-run one case or all five. A missing input fails its selected case.
+run one case or all eight. A missing input fails its selected case.
 
 ```sh
-cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored mb3
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb3
 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored
 ```
 
-These cases are ignored by default. They collect model errors throughout
-the run. Of the accesses flagged by the simulator, only the listed writes
-are accepted.
-After the run the test compares flash with the entire input on 3H
-and with the loaded [transfer payload](../../docs/IMAGE_FORMAT.md)
-on the other boards. The exceptions belong only to
-this original firmware test. The four transfer files contain no loader,
-so they give no evidence of loader acceptance, installation or recovery.
+The tests are ignored unless selected. The harness checks the address
+and direction of each reported access before clearing CortexSim's bounded
+diagnostic buffer. A full buffer, an unknown access or a reset fails the
+experiment. The candidate must have **no** reported accesses. The original
+flash must still match the whole input on 3H, or the [transfer payload](../../docs/IMAGE_FORMAT.md)
+on the other boards. The seven transfer files contain no original loader.
+Booting the payload alone provides no evidence of loader acceptance,
+installation or recovery.
+
+## Compare a reference and a candidate
+
+Use only authorized local images on a trusted machine. Keep paths, files,
+UART transcripts and diagnostic traces private. The harness logs only
+test outcomes, numeric observations, firmware versions and digests.
+It has no network client. Never give an untrusted build access to the
+images or credentials.
+
+The [input reader](startup/source.rs) expects the variables below for each
+selected profile. Substitute its uppercase ID for `MB4`. Take the expected
+digest from the approved manifest independently of the input file. OpenSSL
+hashes the bytes used in the simulation. The harness checks the original
+model and announced version.
+
+| Variable | Value |
+| --- | --- |
+| `PEMU_MB4_STOCK` | Absolute path to the original input listed above |
+| `PEMU_MB4_ELF` | Simulation-only ELF for a segmented panel |
+| `PEMU_MB3_PACK` | Packed candidate file for an OLED board, substituting its uppercase profile in the name |
+| `PEMU_MB4_SHA256` | SHA-256 of the entire original file, 64 lowercase hex characters |
+| `PEMU_MB4_VERSION` | Four digits announced by the original on MIIO |
+| `PEMU_MB4_REGION` | Source region from the manifest |
+| `PEMU_MB4_REVISION` | Board revision from the manifest |
+
+From `mcu/`, run the public registry tests and then the private comparison.
+
+```sh
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock
+PEMU_COMPARE=1 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb4 --nocapture
+```
+
+[One script](startup/scenario.rs) drives both sides with an H44 particle
+sensor at 74 µg/m³, a synthetic radio peer and fresh memory. After startup
+it requests power, waits 18 s, checks readback and samples the Auto clock.
+It opens the filter compartment for 1.5 s before querying power, then
+recloses it for 2 s and checks for unintended starts. The readings are
+command signals in a model. They do not measure mechanical stopping time
+or certify the independent motor protection deadline.
+
+Each pair also exercises an explicit restart and normal stop. Each
+must produce the same signal after a contact stop and after a normal
+ON and OFF command. On 4 Pro 0027 and Smartmi 0021 the original idle command measures 2 Hz. The candidate
+must gate the clock at 0 Hz. The report names this intentional difference.
+It does not establish how a real motor driver responds to 2 Hz.
+
+The two 3C revisions and 4 Lite run on CortexSim's STM32F030C8 model.
+Their exact silicon and electrical behaviour still require a bench check.
+Only the [simulator ELF](../cortexsim/lib.rs) receives the reserved SRAM
+marker. The original transfer receives no marker.
+
+The [oracle](startup/oracle.rs) evaluates each observation independently.
+A candidate failure always fails the comparison. A new original failure,
+an uncertain simulator result or a stale exception also fails it.
+A confirmed original defect may yield `OEM_EXPECTED_FAIL` only when
+the [registry](startup/exceptions.rs) matches the profile, board revision,
+region, firmware version, file digest, scenario, expected value and actual
+value. Include a reproducible procedure, evidence and reason with every
+entry. A passing result on the same board revision and region flags an
+obsolete entry for review, including after a version change.
 
 ## 3H loader
 
@@ -87,15 +150,12 @@ cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test
 ```
 
 The default bootloader run reports private tests as ignored even when a file exists.
-Selecting them requires a valid capture. An explicit missing input fails
-the test. [Image selection](image.rs) tries the direct override first,
-then `AP3H_EVIDENCE_DIR` with `analysis/v21-rollback/current-flash-read1.bin`
-beneath it, then a local `.evidence/` bundle up to the repository root.
-Set `AP3H_EVIDENCE_SEARCH=0` to disable the ancestor search.
+Selecting them requires a valid capture. Without `AP3H_STOCK_FLASH`, or with a
+file of another length, they fail. The other inputs have defaults.
 
 | Override | Default from the repository root |
 | --- | --- |
-| `AP3H_PACKED_IMAGE` | `mcu/target/pack/app-3h.slot.bin` |
+| `AP3H_PACKED_IMAGE` | `mcu/target/pack/mb3.bin` |
 | `AP3H_PACKED_ELF` | `mcu/target/mb3/thumbv7em-none-eabihf/release/purifier` |
 | `AP3H_STANDIN_DIR` | `sim/standin/target/thumbv7em-none-eabihf/release/` |
 
@@ -119,7 +179,7 @@ representations and files.
 - [Packed slot](application/slot.rs), [handoff](application/handoff.rs),
   [attempt count](application/attempts.rs), [faults](application/faults.rs)
   and [update entry](application/update.rs) exercise linked instructions.
-- [Model tests](models.rs) cover input selection, the reference CRC,
+- [Model tests](models.rs) cover the reference CRC,
   programming and erasure, RAM retention and the shared scenario inventory.
 
 ## Limits of the evidence

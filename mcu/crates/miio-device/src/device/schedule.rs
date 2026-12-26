@@ -2,26 +2,26 @@
 //! reply does not come. The caller asks [`Device::poll_tx`] for a line and sleeps until
 //! [`Device::next_deadline_ms`].
 
-use super::{Ack, Announce, Device, Owe, Phase, Step, Wait};
+use super::{Device, DueReply, IdentityLine, IdentityScope, Phase, SentLine, Wait};
 use crate::text::write_line;
-use crate::{EVENT_TRIES, PEER_LOST_MS, View};
+use crate::{DeviceState, EVENT_TRIES, PEER_LOST_MS};
 
 impl Device {
     /// Write the next line, including CR. Zero means nothing is due.
     #[must_use]
-    pub fn poll_tx(&mut self, now_ms: u64, view: &View, out: &mut [u8]) -> usize {
+    pub fn poll_tx(&mut self, now_ms: u64, view: &DeviceState, out: &mut [u8]) -> usize {
         self.tick(now_ms);
-        if self.update_quiet() || !matches!(self.phase, Phase::Idle) {
+        if self.silenced_by_update() || !matches!(self.phase, Phase::Idle) {
             return 0;
         }
         if let Some(n) = self.send_owed(now_ms, view, out) {
             return n;
         }
-        if matches!(self.step, Step::Echo) && now_ms >= self.identity_at {
+        if matches!(self.step, IdentityLine::Echo) && now_ms >= self.identity_at {
             let Some(n) = write_line(out, |w| w.str("echo off")) else {
                 return 0;
             };
-            self.arm_ack(now_ms, Ack::Echo);
+            self.arm_ack(now_ms, SentLine::Echo);
             return n;
         }
         if let Some(n) = self.send_model(now_ms, out) {
@@ -57,26 +57,29 @@ impl Device {
     /// Absolute time of the next useful [`Self::poll_tx`] or [`Self::push`].
     #[must_use]
     pub fn next_deadline_ms(&self) -> u64 {
-        if self.update_quiet() {
+        if self.silenced_by_update() {
             return u64::MAX;
         }
         match self.phase {
-            Phase::Await(Wait::Ack { deadline, .. } | Wait::Down { deadline }) => deadline,
+            Phase::Await(Wait::SentLine { deadline, .. } | Wait::Down { deadline }) => deadline,
             Phase::Idle => {
                 let mut when = self.next_poll;
-                if !matches!(self.step, Step::Ready) {
+                if !matches!(self.step, IdentityLine::Ready) {
                     when = when.min(self.identity_at);
                 }
-                if !matches!(self.owe, Owe::None) || self.restore_left > 0 || self.event_count > 0 {
+                if !matches!(self.owe, DueReply::None)
+                    || self.restore_left > 0
+                    || self.event_count > 0
+                {
                     when = when.min(self.started_ms);
                 }
-                if matches!(self.step, Step::Ready) {
+                if matches!(self.step, IdentityLine::Ready) {
                     when = when.min(self.time_at);
                 }
                 if self.report_retry_owed {
                     when = when.min(self.report_retry_at);
                 }
-                if self.armed {
+                if self.extended {
                     when = when.min(self.down_seen_ms.saturating_add(PEER_LOST_MS));
                     if self.commission.is_some() {
                         when = when.min(self.commission_at);
@@ -95,13 +98,13 @@ impl Device {
     }
 
     pub(super) fn tick(&mut self, now_ms: u64) {
-        if self.armed && now_ms >= self.down_seen_ms.saturating_add(PEER_LOST_MS) {
-            self.disarm();
+        if self.extended && now_ms >= self.down_seen_ms.saturating_add(PEER_LOST_MS) {
+            self.lose_extension();
             // Announce again, as after a restart: the host takes a new `model` line for one
             // and probes 91:1 again, so the extension re-arms once it answers.
             self.step = Self::first(self.profile.startup);
             self.ready_at = None;
-            self.announce = Announce::Full;
+            self.announce = IdentityScope::Full;
             self.identity_at = now_ms;
         }
         let Some(deadline) = self.wait_deadline() else {
@@ -112,29 +115,29 @@ impl Device {
         }
         let result = matches!(
             self.phase,
-            Phase::Await(Wait::Ack {
-                kind: Ack::Result,
+            Phase::Await(Wait::SentLine {
+                kind: SentLine::Result,
                 ..
             })
         );
         let report = matches!(
             self.phase,
-            Phase::Await(Wait::Ack {
-                kind: Ack::Report,
+            Phase::Await(Wait::SentLine {
+                kind: SentLine::Report,
                 ..
             })
         );
         let event = matches!(
             self.phase,
-            Phase::Await(Wait::Ack {
-                kind: Ack::Event,
+            Phase::Await(Wait::SentLine {
+                kind: SentLine::Event,
                 ..
             })
         );
         let service91_report = matches!(
             self.phase,
-            Phase::Await(Wait::Ack {
-                kind: Ack::Service91Report,
+            Phase::Await(Wait::SentLine {
+                kind: SentLine::Service91Report,
                 ..
             })
         );
@@ -145,7 +148,7 @@ impl Device {
         // Only CR clears that. A deadline must not turn the rest of the line into a command.
         self.discard = self.discard || partial;
         if result {
-            self.owe = Owe::None;
+            self.owe = DueReply::None;
         }
         if report {
             self.pending_report = None;
@@ -161,7 +164,9 @@ impl Device {
 
     fn wait_deadline(&self) -> Option<u64> {
         match self.phase {
-            Phase::Await(Wait::Ack { deadline, .. } | Wait::Down { deadline }) => Some(deadline),
+            Phase::Await(Wait::SentLine { deadline, .. } | Wait::Down { deadline }) => {
+                Some(deadline)
+            }
             Phase::Idle => None,
         }
     }

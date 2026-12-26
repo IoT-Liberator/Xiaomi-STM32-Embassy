@@ -1,6 +1,7 @@
 //! Keeps the requested settings and turns them, with the air readings, into the speed the fan
 //! should have. The host link and panel change settings through requests.
-//! `Cycle::step` (`purifier-runtime/src/cycle.rs`) calls `demand_rpm` for Auto.
+//! `Cycle::step` (`purifier-runtime/src/cycle.rs`) calls `demand_for_frame` for Auto.
+//! `demand_rpm` is a convenience adapter for callers supplying a new sample each time.
 //! See `apps/purifier/src/motor.rs` for the path from requested RPM to the timer.
 use crate::curve::CurveParams;
 use crate::hz_speed_table::{Calibration, STOCK_AUTO_INTERVAL_MS, SpeedTable};
@@ -120,6 +121,18 @@ impl Controller {
     /// Requested speed before safety checks. Missing calibration inhibits demand.
     #[must_use]
     pub fn demand_rpm(&mut self, now_ms: u64, sample: AirSample) -> Option<Rpm> {
+        self.demand_for_frame(now_ms, sample, Some(now_ms))
+    }
+
+    /// The current sample can survive many control passes. Only a new particle
+    /// frame can confirm a band, at the time the sensor supplied that frame.
+    #[must_use]
+    pub fn demand_for_frame(
+        &mut self,
+        now_ms: u64,
+        sample: AirSample,
+        frame_ms: Option<u64>,
+    ) -> Option<Rpm> {
         let table = self.speeds.as_ref()?;
         if !self.settings.power {
             return None;
@@ -131,14 +144,14 @@ impl Controller {
                     self.auto_band = AutoState::new();
                     return Rpm::new(cal.fallback_rpm);
                 };
-                let (band, near) = cal.stock_band(pm);
+                let (band, near) = cal.original_band(pm);
                 let step = self
                     .auto_band
-                    .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 0);
-                return Rpm::new(cal.stock_auto_rpm(&table.auto_rpm, step));
+                    .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 2);
+                return Rpm::new(cal.original_auto_rpm(&table.auto_rpm, step));
             }
             (Mode::Auto, AutoPolicy::Profile(profile)) => {
-                self.auto_band.step(profile, now_ms, sample)
+                self.auto_band.step(profile, now_ms, sample, frame_ms)
             }
             _ => None,
         };

@@ -1,0 +1,285 @@
+//! Evaluate each side against the same physical or protocol expectation.
+//! A known original bug must never change the candidate's verdict.
+use super::exceptions::{self, Exception, EXCEPTIONS};
+use super::source::Pin;
+
+#[derive(Default)]
+pub struct Observation {
+    pub version: String,
+    pub power: bool,
+    pub pm: u32,
+    pub running: u32,
+    pub open: u32,
+    pub off: bool,
+    pub closed: u32,
+    pub still_off: bool,
+    pub restarts: u32,
+    pub normal_off: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Case {
+    PowerOn,
+    ParticleReading,
+    AutoClockHz,
+    OpenClockHz,
+    OpenPowerOff,
+    ClosedClockHz,
+    ClosedPowerOff,
+    NewStartsAfterClosing,
+}
+
+impl Observation {
+    fn samples(&self, auto_hz: u32, idle_hz: u32) -> [(Case, u32, u32); 8] {
+        use Case::*;
+        [
+            (PowerOn, u32::from(self.power), 1),
+            (ParticleReading, self.pm, 74),
+            (AutoClockHz, self.running, auto_hz),
+            (OpenClockHz, self.open, idle_hz),
+            (OpenPowerOff, u32::from(self.off), 1),
+            (ClosedClockHz, self.closed, idle_hz),
+            (ClosedPowerOff, u32::from(self.still_off), 1),
+            (NewStartsAfterClosing, self.restarts, 0),
+        ]
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum Verdict {
+    Pass,
+    Expected,
+    Unexpected,
+    Stale,
+}
+
+fn original(
+    pin: &Pin,
+    case: Case,
+    observed: u32,
+    expected: u32,
+    registry: &[Exception],
+) -> Verdict {
+    let mut matched = registry.iter().filter(|e| e.matches(pin, case));
+    let entry = matched.next();
+    assert!(matched.next().is_none(), "ambiguous OEM exception");
+    match entry {
+        Some(_) if observed == expected => Verdict::Stale,
+        Some(e) if observed == e.observed && expected == e.expected => Verdict::Expected,
+        None if observed == expected && registry.iter().any(|e| e.applies(pin, case)) => {
+            Verdict::Stale
+        }
+        None if observed == expected => Verdict::Pass,
+        _ => Verdict::Unexpected,
+    }
+}
+
+pub fn report(
+    pin: &Pin,
+    reference: Result<Observation, &'static str>,
+    candidate: Result<Observation, &'static str>,
+) -> bool {
+    compare(pin, reference, candidate, EXCEPTIONS)
+}
+
+fn compare(
+    pin: &Pin,
+    reference: Result<Observation, &'static str>,
+    candidate: Result<Observation, &'static str>,
+    registry: &[Exception],
+) -> bool {
+    exceptions::validate(registry);
+    let id = pin.profile;
+    let auto_hz = match id {
+        "mb3" => 97,
+        "meb1" => 313,
+        "mb5" => 312,
+        "vb4" => 262,
+        "za1" => 425,
+        "mb4" | "mb4a" => 212,
+        "rmb1" => 279,
+        _ => panic!("missing automatic speed expectation"),
+    };
+    let mut success = true;
+    let idle = match (id, pin.version.as_str()) {
+        ("vb4", "0027") | ("za1", "0021") => 2,
+        _ => 0,
+    };
+    match reference {
+        Ok(sample) if sample.version == pin.version => {
+            eprintln!(
+                "{id} version={} sha256={} OEM startup PASS",
+                pin.version, pin.digest
+            );
+            if let Some(clock) = sample.normal_off {
+                if clock != idle {
+                    success = false;
+                    eprintln!(
+                        "{id} OEM_UNEXPECTED_FAIL NormalOffHz expected={idle} observed={clock}"
+                    );
+                } else if idle != 0 {
+                    eprintln!(
+                        "{id} INTENTIONAL_DIFFERENCE NormalOffHz OEM={idle} candidate-required=0"
+                    );
+                }
+            } else {
+                success = false;
+                eprintln!("{id} EMULATOR_UNCERTAIN missing original OFF observation");
+            }
+            for (case, observed, expected) in sample.samples(auto_hz, idle) {
+                let status = match original(pin, case, observed, expected, registry) {
+                    Verdict::Pass => "PASS",
+                    Verdict::Expected => "OEM_EXPECTED_FAIL",
+                    Verdict::Stale => {
+                        success = false;
+                        "STALE_OEM_EXCEPTION"
+                    }
+                    Verdict::Unexpected => {
+                        success = false;
+                        "OEM_UNEXPECTED_FAIL"
+                    }
+                };
+                eprintln!("{id} OEM {case:?} {status} expected={expected} observed={observed}");
+            }
+        }
+        Ok(_) => {
+            success = false;
+            eprintln!("{id} OEM_UNEXPECTED_FAIL version mismatch");
+        }
+        Err(reason) => {
+            success = false;
+            let status = if matches!(
+                reason,
+                "unexpected peripheral or memory access"
+                    | "simulation stopped early"
+                    | "CortexSim access log saturated"
+            ) {
+                "EMULATOR_UNCERTAIN"
+            } else {
+                "OEM_UNEXPECTED_FAIL"
+            };
+            eprintln!("{id} {status} {reason}");
+        }
+    }
+    match candidate {
+        Ok(sample) => {
+            // The simulated panels must announce the pinned four-digit
+            // protocol identity. This field does not identify a released build.
+            if firmware_scenarios::segmented_model(id).is_some() && sample.version != pin.version {
+                success = false;
+                eprintln!("{id} CANDIDATE_FAIL panel version mismatch");
+            } else {
+                eprintln!("{id} CANDIDATE startup PASS");
+            }
+            if let Some(clock) = sample.normal_off {
+                if clock != 0 {
+                    success = false;
+                    eprintln!("{id} CANDIDATE_FAIL NormalOffHz expected=0 observed={clock}");
+                }
+            } else {
+                success = false;
+                eprintln!("{id} CANDIDATE_FAIL missing OFF observation");
+            }
+            for (case, observed, expected) in sample.samples(auto_hz, 0) {
+                let status = if observed == expected {
+                    "PASS"
+                } else {
+                    success = false;
+                    "CANDIDATE_FAIL"
+                };
+                eprintln!(
+                    "{id} CANDIDATE {case:?} {status} expected={expected} observed={observed}"
+                );
+            }
+        }
+        Err(reason) => {
+            success = false;
+            eprintln!("{id} CANDIDATE_FAIL {reason}");
+        }
+    }
+    success
+}
+
+#[test]
+fn an_exception_matches_one_image_and_failure_only() {
+    let mut pin = Pin {
+        profile: "mb4",
+        revision: "a".into(),
+        region: "local".into(),
+        version: "0006".into(),
+        digest: "f".repeat(64),
+    };
+    let case = Case::ParticleReading;
+    let exception = Exception {
+        profile: "mb4",
+        revision: "a",
+        region: "local",
+        version: "0006",
+        sha256: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        scenario: case,
+        expected: 74,
+        observed: 20,
+        reproduction: "test",
+        evidence: "synthetic",
+        reason: "example",
+    };
+    let good = || Observation {
+        version: pin.version.clone(),
+        power: true,
+        pm: 74,
+        running: 212,
+        off: true,
+        still_off: true,
+        normal_off: Some(0),
+        ..Default::default()
+    };
+    let bad = || Observation { pm: 20, ..good() };
+    let no_off = || Observation {
+        normal_off: None,
+        ..good()
+    };
+    assert!(!compare(&pin, Ok(no_off()), Ok(good()), &[]));
+    assert!(!compare(&pin, Ok(good()), Ok(no_off()), &[]));
+    assert!(compare(&pin, Ok(good()), Ok(good()), &[]));
+    let wrong = Observation {
+        version: "9999".into(),
+        ..good()
+    };
+    assert!(!compare(&pin, Ok(good()), Ok(wrong), &[]));
+    assert!(compare(&pin, Ok(bad()), Ok(good()), &[exception]));
+    assert!(!compare(&pin, Ok(bad()), Ok(bad()), &[exception]));
+    assert!(!compare(&pin, Ok(good()), Ok(good()), &[exception]));
+    assert!(!compare(&pin, Ok(bad()), Ok(good()), &[]));
+    let verdict =
+        |pin: &Pin, case, observed, expected| original(pin, case, observed, expected, &[exception]);
+    assert_eq!(verdict(&pin, case, 20, 74), Verdict::Expected);
+    assert_eq!(verdict(&pin, case, 74, 74), Verdict::Stale);
+    assert_eq!(verdict(&pin, case, 21, 74), Verdict::Unexpected);
+    assert_eq!(verdict(&pin, case, 20, 75), Verdict::Unexpected);
+    assert_eq!(
+        verdict(&pin, Case::AutoClockHz, 20, 74),
+        Verdict::Unexpected
+    );
+    let mut other = pin.clone();
+    other.revision = "b".into();
+    assert_eq!(verdict(&other, case, 20, 74), Verdict::Unexpected);
+    other = pin.clone();
+    other.region = "other".into();
+    assert_eq!(verdict(&other, case, 20, 74), Verdict::Unexpected);
+    other = pin.clone();
+    other.version = "0007".into();
+    assert_eq!(verdict(&other, case, 20, 74), Verdict::Unexpected);
+    assert_eq!(verdict(&other, case, 74, 74), Verdict::Stale);
+    pin.digest.replace_range(0..1, "e");
+    assert_eq!(verdict(&pin, case, 20, 74), Verdict::Unexpected);
+}
+
+#[test]
+fn a_command_error_precedes_a_later_result() {
+    let lines = [
+        (1, "get_down".into()),
+        (2, "error".into()),
+        (3, "result 2 1 0".into()),
+    ];
+    assert_eq!(firmware_scenarios::command_reply(&lines), Some("error"));
+}

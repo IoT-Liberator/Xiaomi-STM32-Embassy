@@ -1,9 +1,9 @@
 //! Values and settings that only some models have, and how each is written by the host and read by
 //! it. The application of the Elite, 4, 4 Pro and Smartmi fills it.
 
-use super::Extra;
-use crate::wire_value::Spell;
-use crate::{View, code};
+use super::ModelProperty;
+use crate::wire_value::WireValue;
+use crate::{DeviceState, code};
 
 /// What the filter's tag says about itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,7 +24,7 @@ impl Tag {
 /// Only the application owns device I/O. These are readings and requests.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
-pub struct ProductData {
+pub struct ModelState {
     /// Top contact, independent of the lower filter door on 4 and 4 Pro.
     pub grille_open: bool,
     /// Latest fresh unitless coarse index.
@@ -121,90 +121,107 @@ fn decimal(page: [u8; 4]) -> u16 {
         .fold(0, |sum, digit| sum.saturating_mul(10).saturating_add(digit))
 }
 
-impl ProductData {
+impl ModelState {
     /// Apply a typed write from the selected profile.
-    pub fn write(&mut self, field: Extra, value: crate::Scalar) -> i32 {
-        use crate::Scalar;
+    pub fn write(&mut self, field: ModelProperty, value: crate::WrittenValue) -> i32 {
+        use crate::WrittenValue;
         match (field, value) {
-            (Extra::Index | Extra::Band | Extra::Gas | Extra::FilterDays, _) => {
+            (
+                ModelProperty::Index
+                | ModelProperty::Band
+                | ModelProperty::Gas
+                | ModelProperty::FilterDays,
+                _,
+            ) => {
                 return code::NOT_WRITABLE;
             }
             // The original has no handler for these.
             (
-                Extra::TagUid
-                | Extra::TagPage(_)
-                | Extra::TagProduct
-                | Extra::ResetCause
-                | Extra::PmBand
-                | Extra::Volume
-                | Extra::MeanPm25
-                | Extra::RunningSeconds
-                | Extra::TagUidText
-                | Extra::TagPageBack(_)
-                | Extra::FilterHoursMax(_)
-                | Extra::Text(_)
-                | Extra::Areas,
+                ModelProperty::TagUid
+                | ModelProperty::TagPage(_)
+                | ModelProperty::TagProduct
+                | ModelProperty::ResetCause
+                | ModelProperty::PmBand
+                | ModelProperty::Volume
+                | ModelProperty::MeanPm25
+                | ModelProperty::RunningSeconds
+                | ModelProperty::TagUidText
+                | ModelProperty::TagPageBack(_)
+                | ModelProperty::FilterHoursMax(_)
+                | ModelProperty::Text(_)
+                | ModelProperty::Areas,
                 _,
             ) => return code::UNKNOWN,
-            (Extra::UsedHours | Extra::SetUsedHours, Scalar::Int(n @ 0..=10_000)) => {
+            (
+                ModelProperty::UsedHours | ModelProperty::SetUsedHours,
+                WrittenValue::Int(n @ 0..=10_000),
+            ) => {
                 // Without a tag there is nothing to keep it on.
                 if self.tag.is_none() {
                     return code::FAILED;
                 }
                 self.filter_set = u16::try_from(n).ok();
             }
-            (Extra::Country, Scalar::Int(n)) => self.country = Some(n),
-            (Extra::AirHold, Scalar::Int(n @ 0..)) => self.air_hold = n,
-            (Extra::Gestures, Scalar::Bool(b)) => self.gestures = b,
-            (Extra::Units, Scalar::Int(n @ 1..=2)) => self.fahrenheit = n == 2,
-            (Extra::Uv, Scalar::Bool(b)) => self.uv = b,
-            (Extra::Ionizer, Scalar::Bool(b)) => self.ionizer = b,
+            (ModelProperty::Country, WrittenValue::Int(n)) => self.country = Some(n),
+            (ModelProperty::AirHold, WrittenValue::Int(n @ 0..)) => self.air_hold = n,
+            (ModelProperty::Gestures, WrittenValue::Bool(b)) => self.gestures = b,
+            (ModelProperty::Units, WrittenValue::Int(n @ 1..=2)) => self.fahrenheit = n == 2,
+            (ModelProperty::Uv, WrittenValue::Bool(b)) => self.uv = b,
+            (ModelProperty::Ionizer, WrittenValue::Bool(b)) => self.ionizer = b,
             _ => return code::BAD_VALUE,
         }
         code::OK
     }
 
-    pub(super) fn value(self, field: Extra, v: &View) -> Option<Spell> {
+    pub(super) fn value(self, field: ModelProperty, v: &DeviceState) -> Option<WireValue> {
         match field {
-            Extra::Index => self
+            ModelProperty::Index => self
                 .coarse
                 .filter(|n| (1..=100).contains(n))
-                .map(Spell::Num),
-            Extra::Band => self.band.filter(|&b| b <= 5).map(|b| Spell::Num(b.into())),
-            Extra::Gas => self.gas.filter(|&v| v <= 500).map(Spell::Num),
-            Extra::Gestures => Some(Spell::Bool(self.gestures)),
-            Extra::Units => Some(Spell::Num(if self.fahrenheit { 2 } else { 1 })),
-            Extra::Plasma => Some(Spell::Bool(self.plasma.runs(v.mode == SLEEP))),
-            Extra::Uv => Some(Spell::Bool(self.uv)),
-            Extra::Ionizer => Some(Spell::Bool(self.ionizer)),
-            Extra::FilterDays => self.filter_days.map(Spell::Num),
-            Extra::FavoriteRpm => self.favorite_rpm.map(|(rpm, _)| Spell::Num(rpm)),
-            Extra::FavoriteLevel => Some(Spell::Num(match self.favorite_rpm {
+                .map(WireValue::Num),
+            ModelProperty::Band => self
+                .band
+                .filter(|&b| b <= 5)
+                .map(|b| WireValue::Num(b.into())),
+            ModelProperty::Gas => self.gas.filter(|&v| v <= 500).map(WireValue::Num),
+            ModelProperty::Gestures => Some(WireValue::Bool(self.gestures)),
+            ModelProperty::Units => Some(WireValue::Num(if self.fahrenheit { 2 } else { 1 })),
+            ModelProperty::Plasma => Some(WireValue::Bool(self.plasma.runs(v.mode == SLEEP))),
+            ModelProperty::Uv => Some(WireValue::Bool(self.uv)),
+            ModelProperty::Ionizer => Some(WireValue::Bool(self.ionizer)),
+            ModelProperty::FilterDays => self.filter_days.map(WireValue::Num),
+            ModelProperty::FavoriteRpm => self.favorite_rpm.map(|(rpm, _)| WireValue::Num(rpm)),
+            ModelProperty::FavoriteLevel => Some(WireValue::Num(match self.favorite_rpm {
                 Some((_, false)) => NO_LEVEL,
                 _ => v.favorite.into(),
             })),
-            Extra::SpeedBand => Some(Spell::Num(self.speed_band.unwrap_or(1).into())),
-            Extra::ManualLevel => Some(Spell::Num(v.preset.into())),
-            Extra::TagUid => self.tag.map(|tag| Spell::Uid(tag.uid)),
-            Extra::TagPage(index) => self.tag?.page(index).map(Spell::Page),
-            Extra::TagProduct => self.tag?.page(1).map(|page| Spell::Quoted(decimal(page))),
-            Extra::ResetCause => Some(Spell::Num(self.reset_cause.into())),
-            Extra::Country => Some(Spell::Int(self.country.unwrap_or(-1))),
-            Extra::PmBand => self.pm_band.map(|band| Spell::Num(band.into())),
-            Extra::AirHold => Some(Spell::Int(self.air_hold)),
-            Extra::Volume => self.cleaned.map(|c| Spell::Int(c.0.cast_signed())),
-            Extra::RunningSeconds => self.running_s.map(|s| Spell::Int(s.cast_signed())),
-            Extra::MeanPm25 => self.cleaned.map(|c| Spell::Int(c.1.cast_signed())),
-            Extra::UsedHours => v.filter_hours.map(Spell::Num),
-            Extra::SetUsedHours => None,
-            Extra::FilterHoursMax(hours) => Some(Spell::Num(hours)),
-            Extra::TagUidText => self.tag.map(|tag| Spell::UidText(tag.uid)),
-            Extra::TagPageBack(index) => self.tag?.page(index).map(|[a, b, c, d]| {
+            ModelProperty::SpeedBand => Some(WireValue::Num(self.speed_band.unwrap_or(1).into())),
+            ModelProperty::ManualLevel => Some(WireValue::Num(v.preset.into())),
+            ModelProperty::TagUid => self.tag.map(|tag| WireValue::Uid(tag.uid)),
+            ModelProperty::TagPage(index) => self.tag?.page(index).map(WireValue::Page),
+            ModelProperty::TagProduct => self
+                .tag?
+                .page(1)
+                .map(|page| WireValue::Quoted(decimal(page))),
+            ModelProperty::ResetCause => Some(WireValue::Num(self.reset_cause.into())),
+            ModelProperty::Country => Some(WireValue::Int(self.country.unwrap_or(-1))),
+            ModelProperty::PmBand => self.pm_band.map(|band| WireValue::Num(band.into())),
+            ModelProperty::AirHold => Some(WireValue::Int(self.air_hold)),
+            ModelProperty::Volume => self.cleaned.map(|c| WireValue::Int(c.0.cast_signed())),
+            ModelProperty::RunningSeconds => {
+                self.running_s.map(|s| WireValue::Int(s.cast_signed()))
+            }
+            ModelProperty::MeanPm25 => self.cleaned.map(|c| WireValue::Int(c.1.cast_signed())),
+            ModelProperty::UsedHours => v.filter_hours.map(WireValue::Num),
+            ModelProperty::SetUsedHours => None,
+            ModelProperty::FilterHoursMax(hours) => Some(WireValue::Num(hours)),
+            ModelProperty::TagUidText => self.tag.map(|tag| WireValue::UidText(tag.uid)),
+            ModelProperty::TagPageBack(index) => self.tag?.page(index).map(|[a, b, c, d]| {
                 // Last byte first.
-                Spell::Page([d, c, b, a])
+                WireValue::Page([d, c, b, a])
             }),
-            Extra::Text(text) => Some(Spell::Word(text)),
-            Extra::Areas => Some(Spell::Word(
+            ModelProperty::Text(text) => Some(WireValue::Word(text)),
+            ModelProperty::Areas => Some(WireValue::Word(
                 match self.tag.and_then(|tag| tag.page(1)).map(decimal) {
                     Some(50) => AREAS_50,
                     _ => AREAS,
@@ -214,12 +231,14 @@ impl ProductData {
     }
 
     /// What a read gives without a tag. Reports leave these out.
-    pub(super) const fn blank(field: Extra) -> Option<Spell> {
+    pub(super) const fn blank(field: ModelProperty) -> Option<WireValue> {
         match field {
-            Extra::TagUid => Some(Spell::Uid([0; 7])),
-            Extra::TagUidText => Some(Spell::UidText([0; 7])),
-            Extra::TagPage(_) | Extra::TagPageBack(_) => Some(Spell::Page([0; 4])),
-            Extra::TagProduct => Some(Spell::Quoted(0)),
+            ModelProperty::TagUid => Some(WireValue::Uid([0; 7])),
+            ModelProperty::TagUidText => Some(WireValue::UidText([0; 7])),
+            ModelProperty::TagPage(_) | ModelProperty::TagPageBack(_) => {
+                Some(WireValue::Page([0; 4]))
+            }
+            ModelProperty::TagProduct => Some(WireValue::Quoted(0)),
             _ => None,
         }
     }

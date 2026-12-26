@@ -41,7 +41,7 @@ take board callbacks for tones and indicator brightness.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[polling loop](../../apps/purifier/src/runtime/poll.rs) uses the same
+[control task](../../apps/purifier/src/runtime/control.rs) uses the same
 [product](../profiles/src/wire.rs) for the controller, link, `Controls`
 and `ProductPanel`. The UI needs only the availability of Manual mode, the
 reading of the bar and the [pictures](../ui/src/art.rs) of the unit, which the

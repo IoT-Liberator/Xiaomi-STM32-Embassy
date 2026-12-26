@@ -24,7 +24,7 @@ determine the waveform at the board boundary.
 | 4 Pro | 490–1,650 | TIM4 CH3 | Filter tag required above 600 RPM |
 | Smartmi | 420–2,150 | TIM2 CH2 | No filter-dependent speed cap |
 
-On the [four polling boards](../mcu/apps/purifier/src/lib.rs) the limits come
+On the [four boards with switched outputs](../mcu/apps/purifier/src/lib.rs) the limits come
 from the [Sleep and highest Auto speeds](../mcu/crates/profiles/src/lib.rs).
 All five use a 500 ms minimum interval between running speed changes, 5 s
 of spin-up grace, a 2 s stall window, 10 s of backoff and two retries.

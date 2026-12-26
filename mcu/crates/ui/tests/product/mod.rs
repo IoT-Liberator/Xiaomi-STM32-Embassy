@@ -31,9 +31,9 @@ pub fn settings() -> Settings {
 pub fn session(
     product: &'static Product,
     initial: Settings,
-) -> (link_service::Front, purifier_core::Controller) {
+) -> (link_service::HostLink, purifier_core::Controller) {
     (
-        link_service::Front::new(link_service::Identity::default(), 0, product.model),
+        link_service::HostLink::new(link_service::Identity::default(), 0, product.model),
         purifier_core::Controller::for_profile(initial, product.speeds).unwrap(),
     )
 }

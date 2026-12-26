@@ -1,0 +1,196 @@
+//! 3C and 4 Lite control with segment displays. This code is exercised on
+//! the host and in CortexSim. These boards have no installation target.
+mod display;
+pub use display::Display;
+mod properties;
+use miot_session::Identity;
+use purifier_core::{Mode, Settings};
+use purifier_f0_boards::{BoardProfile, Controls, KeyLayout};
+
+/// The bands describe settled measurements. No hysteresis was visible
+/// during the rising and falling sweeps at the tested cadence.
+struct Bands {
+    upper: [u16; 5],
+    hz: [u16; 6],
+}
+const THREE_C: Bands = Bands {
+    upper: [35, 74, 115, 149, 249],
+    hz: [97, 212, 312, 400, 425, 500],
+};
+const FOUR_LITE: Bands = Bands {
+    upper: [20, 35, 55, 100, 150],
+    hz: [105, 130, 230, 279, 379, 474],
+};
+const FAVORITE_HZ: [u16; 15] = [
+    105, 130, 155, 180, 205, 230, 254, 279, 305, 329, 355, 379, 405, 448, 474,
+];
+
+/// Controls and sampled values. No constructor can start the fan.
+#[derive(Clone)]
+pub struct Controller {
+    board: &'static BoardProfile,
+    settings: Settings,
+    favorite_rpm: u16,
+    open: bool,
+    stalled: bool,
+    pm: Option<u16>,
+    climate: Option<(i16, u8)>,
+    cloud: bool,
+    event: Option<(u16, u16)>,
+    display_enabled: bool,
+    wake_display: bool,
+    temperature_unit: u8,
+    filter_reset: bool,
+}
+
+impl Controller {
+    /// Start with volatile settings only. EEPROM writes await validation of the records.
+    pub fn new(board: &'static BoardProfile) -> Self {
+        let indexed = board.controls == Controls::Indexed;
+        Self {
+            board,
+            settings: Settings {
+                brightness: if indexed { 2 } else { 8 },
+                favorite_level: 14,
+                ..Settings::FACTORY
+            },
+            favorite_rpm: 2000,
+            open: false,
+            stalled: false,
+            pm: None,
+            climate: None,
+            cloud: false,
+            event: None,
+            display_enabled: true,
+            wake_display: false,
+            temperature_unit: 1,
+            filter_reset: false,
+        }
+    }
+
+    /// The simulated identity, separate from the installable image registry.
+    pub fn identity(&self) -> Identity {
+        Identity {
+            model: self.board.radio_id,
+            version: self.board.stock_version,
+            ble: self.board.ble,
+        }
+    }
+
+    fn indexed(&self) -> bool {
+        self.board.controls == Controls::Indexed
+    }
+
+    /// Requested settings, before applying the contact and stall interlocks.
+    pub fn settings(&self) -> Settings {
+        self.settings
+    }
+
+    /// An opening cancels the last power request even with locked controls.
+    pub fn contact(&mut self, open: bool) {
+        if open && !self.open {
+            if self.settings.power {
+                self.event = Some((9, 3));
+            }
+            self.settings.power = false;
+        }
+        self.open = open;
+    }
+
+    /// Inhibit remote restarts until a local acknowledgement.
+    pub fn stall(&mut self) {
+        self.stalled = true;
+        self.settings.power = false;
+        self.event = Some((9, 1));
+    }
+
+    fn power(&mut self, on: bool) {
+        self.settings.power = on && !self.open && !self.stalled;
+        if !self.settings.power {
+            self.wake_display = false;
+        }
+    }
+
+    /// Validated PM2.5 in micrograms per cubic metre. None means unavailable.
+    pub fn particles(&mut self, pm: Option<u16>) {
+        self.pm = pm;
+    }
+
+    /// Temperature in whole degrees C and relative humidity in percent.
+    pub fn environment(&mut self, climate: Option<(i16, u8)>) {
+        self.climate = climate;
+    }
+
+    /// Fan command in Hz, independent of any conversion to rotor speed.
+    pub fn clock_hz(&self) -> u16 {
+        if !self.settings.power || self.open || self.stalled {
+            return 0;
+        }
+        let bands = if self.indexed() { &FOUR_LITE } else { &THREE_C };
+        match self.settings.mode {
+            Mode::Auto => {
+                bands.hz[bands
+                    .upper
+                    .partition_point(|&limit| limit < self.pm.unwrap_or(0))]
+            }
+            Mode::Sleep => bands.hz[0],
+            Mode::Favorite if self.indexed() => {
+                FAVORITE_HZ[usize::from(self.settings.favorite_level)]
+            }
+            Mode::Favorite => self.favorite_rpm / 4,
+            Mode::Manual => 0,
+        }
+    }
+
+    fn cycle_mode(&mut self) {
+        self.settings.mode = match self.settings.mode {
+            Mode::Auto => Mode::Sleep,
+            Mode::Sleep => Mode::Favorite,
+            _ => Mode::Auto,
+        };
+    }
+
+    /// Apply a debounced key release in board order. The first 3C combines
+    /// power and mode. Only the later 3C toggled lock with a five-second hold.
+    pub fn release(&mut self, key: usize, held_ms: u64) {
+        if self.board.key_layout == KeyLayout::ModeWithLock && key == 1 && held_ms >= 5000 {
+            self.settings.child_lock = !self.settings.child_lock;
+            return;
+        }
+        if self.settings.child_lock || key > 1 || self.open {
+            return;
+        }
+        if self.board.key_layout == KeyLayout::Combined && key == 0 && held_ms >= 2000 {
+            self.power(false);
+            return;
+        }
+        if held_ms >= 2000 {
+            return;
+        }
+        if key == 0 && !self.settings.power {
+            self.stalled = false;
+            self.power(true);
+        } else if self.board.key_layout == KeyLayout::Combined {
+            if key == 0 {
+                self.cycle_mode()
+            } else {
+                self.settings.brightness = match self.settings.brightness {
+                    8 => 3,
+                    3 => 0,
+                    _ => 8,
+                };
+            }
+        } else if key == 0 {
+            self.power(false);
+        } else if self.settings.power {
+            if self.board.key_layout == KeyLayout::ModeWithWake
+                && self.settings.brightness == 0
+                && !self.wake_display
+            {
+                self.wake_display = true;
+            } else {
+                self.cycle_mode();
+            }
+        }
+    }
+}

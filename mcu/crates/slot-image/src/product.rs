@@ -17,7 +17,7 @@ use crate::{Error, crc, word};
 ///    as mb5, including `purifier-boards/mb5`.
 /// 3. `apps/purifier/src/model.rs` — bind the selector to MODEL. The existing
 ///    output policy is selected by hardware. `apps/purifier/build.rs` selects
-///    the schedule and linker layout. See `apps/purifier/src/runtime/poll.rs`
+///    the peripherals and linker layout. See `apps/purifier/src/runtime/ports.rs`
 ///    for the shared `PURIFIER_MODEL` marker on this hardware.
 /// 4. `crates/profiles/src/wire.rs` — add the product and lookup arm. Set
 ///    the full MIIO name, bindings and speeds. Reuse proven data where equal.
@@ -35,6 +35,13 @@ use crate::{Error, crc, word};
 ///   register profile of the same reference board without a second selector.
 ///   `mcu/xtask/src/sim.rs` reuses the board's suites. Feature-specific defect
 ///   lists live in `sim/cortexsim/defects/*.patch`.
+///
+/// For a model with a legally available reference file, also register
+/// the reference separately in sim/comparison/purifiers.txt and the private
+/// scenario in sim/stock-bootloader/startup.rs. Record the expected clocks
+/// in sim/stock-bootloader/startup/oracle.rs. These inputs are independent
+/// of the public regression suite. The 3C and 4 Lite have simulation-only
+/// profiles in boards/purifier-f0. Do not select an OLED transfer by default.
 ///
 /// Keep README.md and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md` in sync.
 /// Distribution is separate. Only after physical qualification record
@@ -71,7 +78,7 @@ pub enum Model {
 ///   `resources/{mod,control,motor}.rs` for ownership and safe levels.
 /// * In drivers/ check feature conditions (including negations) in `mod.rs`,
 ///   `io.rs`, `i2c.rs`, `contacts/{mod,interrupts}.rs`, `fan/gated_timer.rs`,
-///   `deadline.rs`, `sup_tick.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
+///   `deadline.rs`, `supervisor_timer.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
 ///   `lights/mod.rs`, `buzzer/{mod,fixed,sequence}.rs`, `pwm.rs`, `oled.rs` and
 ///   `air_treatment.rs`. Add drivers only for new peripherals.
 /// * Boot support lives in `boot/mod.rs`, `start.rs`, `identity.rs`, `flash.rs`,
@@ -88,8 +95,8 @@ pub enum Model {
 ///   profile.rs and `link-service/src/host_link/write_models.rs`.
 /// * In apps/purifier/src check `model.rs`, `lib.rs`, `storage/mod.rs`,
 ///   `motor/outputs.rs` and `health.rs` (Elite can qualify without a host reply).
-///   `main.rs` enters `runtime/ports.rs` on every board. Inspect the polling
-///   loop in `runtime/poll.rs` or event handling in `runtime/control.rs`,
+///   `main.rs` enters `runtime/ports.rs` on every board. Inspect the shared
+///   event loop in `runtime/control.rs`,
 ///   plus `sensors/`, `ui/` and `boot/` according to the hardware.
 ///   Select the update receiver in `runtime/update.rs`.
 ///   For the first panel-free board omit the UI dependency, pins and tasks
@@ -127,9 +134,6 @@ impl Hardware {
         }
     }
 }
-
-/// Compatibility name for existing packaging clients.
-pub use Model as Target;
 
 impl core::str::FromStr for Model {
     type Err = &'static str;

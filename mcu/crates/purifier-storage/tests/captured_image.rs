@@ -1,4 +1,4 @@
-//! Reads an image captured from a unit with v17 through the code that ships.
+//! Reads a local EEPROM image of a unit with v17 through the code that ships.
 //!
 //! Set `AP3H_EEPROM_IMAGE` to a file of 8192 bytes. Without it the test prints a `SKIP:` line
 //! and passes. A capture belongs to a device: failures name fields and offsets, never content.

@@ -4,9 +4,9 @@ Fails: mb3::an_open_door_stops_the_fan_clock_within_50_ms: supervisor missed the
 
 --- a/mcu/apps/purifier/src/motor.rs
 +++ b/mcu/apps/purifier/src/motor.rs
-@@ -115,3 +115,4 @@
+@@ -143,3 +143,4 @@
          self.outputs.sample(bits);
--        self.filter.sample(now, bits != 0)
-+        let _ = self.filter.sample(now, bits != 0);
+-        door
++        let _ = door;
 +        Door::Closed
      }

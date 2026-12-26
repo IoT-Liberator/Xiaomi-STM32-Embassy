@@ -89,36 +89,29 @@ pub fn auto_steps_are_those_of_the_original() {
         "meb1" => (&[(20, 118), (21, 225), (35, 225), (36, 288), (55, 288), (56, 313), (100, 313), (101, 350), (150, 350), (151, 425), (150, 350), (100, 313), (55, 288), (35, 225), (20, 118)], 8000),
         "vb4" => (&[(20, 122), (21, 215), (35, 215), (36, 225), (55, 225), (56, 262), (100, 262), (101, 340), (149, 340), (150, 412), (149, 340), (100, 262), (55, 225), (35, 215), (20, 122)], 4000),
         "za1" => (&[(20, 105), (21, 160), (35, 160), (36, 312), (40, 312), (41, 352), (55, 352), (56, 425), (150, 425), (151, 538), (150, 425), (55, 352), (40, 312), (35, 160), (20, 105)], 4000),
-        // Within 7 of a limit a change ends one step early. From 17 to 20 see below.
+        // Within 7 of a limit a change ends one step early. At 17–20 it keeps its speed.
         _ => (&[(18, 112), (35, 112), (36, 225), (17, 225), (20, 225), (16, 112), (43, 262), (55, 262), (63, 312), (17, 312), (16, 112), (63, 312), (35, 262), (16, 112), (101, 312), (108, 375), (56, 375), (55, 312), (158, 500), (101, 500), (100, 375), (143, 375)], 12_500),
     };
     s.b.set_pm25(steps[0].0);
     s.establish();
     s.set(2, 1, "true");
-    let samples = steps.iter().map(|&(pm, hz)| {
-        // At 17 the original 4 keeps the previous speed. The firmware
-        // selects the second step even after a drop from a higher one.
-        let expected = if id == "mb5" && pm == 17 { 225 } else { hz };
-        (pm, hz, expected)
-    });
-    if let Err(failure) = verify_auto(&mut s, samples, limit) {
+    if let Err(failure) = verify_auto(&mut s, steps.iter().copied(), limit) {
         panic!("{id} {failure}");
     }
 }
 
-/// Apply each sample for the original settling time. The expected clock
-/// can deliberately differ from the original's at a hysteresis boundary.
+/// Apply each sample for the original settling time.
 pub fn verify_auto<B: Machine>(
     sim: &mut Sim<B>,
-    samples: impl IntoIterator<Item = (u16, u32, u32)>,
+    samples: impl IntoIterator<Item = (u16, u32)>,
     settle_ms: u64,
 ) -> Result<(), String> {
-    for (pm, original, expected) in samples {
+    for (pm, expected) in samples {
         sim.b.set_pm25(pm);
         sim.run(settle_ms);
         let clock = sim.clock();
         if clock == 0 || clock.abs_diff(expected) > 1 {
-            return Err(format!("at {pm}: {clock} Hz, wanted {expected}, the original {original}"));
+            return Err(format!("at {pm}: {clock} Hz, the original {expected}"));
         }
     }
     Ok(())

@@ -1,4 +1,4 @@
-//! The MIIO line rule through [`Front`].
+//! The MIIO line rule through [`HostLink`].
 //!
 //! A line is printable ASCII (`0x20..=0x7E`) ended by CR. One LF immediately after that
 //! CR is part of the terminator. Any other byte poisons the line until the next CR.
@@ -20,13 +20,13 @@ mod expected_lines;
 
 use common::{ctl, new_link, pull, ready_to_poll};
 use expected_lines::{ExpectedLines, Pump, split_stream};
-use link_service::Front;
+use link_service::HostLink;
 use miio_device::{POLL_MS, REPLY_MS};
 use proptest::prelude::*;
 use purifier_core::{Controller, Settings};
 
 struct Session {
-    link: Front,
+    link: HostLink,
     ctl: Controller,
 }
 

@@ -3,10 +3,14 @@
 [One application](../mcu/apps/purifier/src/main.rs) selects a board,
 its wire profile and image layout at build time. [Startup](../mcu/apps/purifier/src/runtime/ports.rs)
 takes the same [ports](../mcu/boards/purifier-boards/src/resources/mod.rs)
-on all boards. On 3H it distributes the peripherals among Embassy tasks
-so the controller can accept commands during the full EEPROM read.
-The [polling loop](../mcu/apps/purifier/src/runtime/poll.rs) keeps
-the buses together on Elite, 4, 4 Pro and Smartmi.
+on the five OLED controllers. Separate tasks own the motor, display,
+particle receiver, [climate sensor](DRIVER_TH.md#polling-and-recovery),
+[reader](DRIVER_RFID.md), [settings writes](DRIVER_EEPROM.md) and panel
+inputs. The 3H accepts commands during its full EEPROM read. Elite, 4,
+4 Pro and Smartmi finish reading a prefix before the
+[control task](../mcu/apps/purifier/src/runtime/control.rs) accepts commands.
+The [3C and 4 Lite simulations](../sim/segmented/README.md) use the
+same application package with a different peripheral adapter.
 All five use the same [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/),
 motor loop, watchdog policy, settings writer and
 [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs).
@@ -42,7 +46,7 @@ A peripheral added to either port must use the effective frequencies.
 ## Model behavior
 
 * The same `2:4 = 1, 2:5 = 3` batch selects Manual level 1 on 3H, Sleep
-  with preset 3 on Elite, 4 and 4 Pro, and produces two errors on Smartmi.
+  with preset 3 on Elite and Manual level 3 on 4 and 4 Pro, and produces two errors on Smartmi.
   The two 4 Pro Favorite addresses share one controller field. Reports compare
   the fields actually offered by each product. A Smartmi tach reading above
   3,000 RPM is unavailable. A unitless coarse index never becomes PM10 mass.
@@ -71,7 +75,7 @@ A peripheral added to either port must use the effective frequencies.
 * The 4 and 4 Pro show the air quality in two lights. All four have
   [tones](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
   On Elite the physical role of the single PA5 contact remains provisional.
-* [Storage](../mcu/apps/purifier/src/storage/slots.rs) reads the mapped
+* [Storage](../mcu/apps/purifier/src/storage/settings/prefix.rs) reads the mapped
   prefix twice and writes changed fields with separate read-back. The 4
   family expects `smartmi_air_va2`. Elite and Smartmi have no confirmed
   identity marker. Board selection determines the layout. The [write cursor](DRIVER_EEPROM.md#elite-4-4-pro-and-smartmi)

@@ -14,7 +14,7 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | --- | --- |
 | [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
 | [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
-| [apps/purifier/](apps/purifier/) | One application for 3H, Elite, 4, 4 Pro and Smartmi |
+| [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment board simulations](../sim/segmented/README.md) |
 | [apps/humidifier/](apps/humidifier/) | Smartmi humidifier ca4 simulation |
 | [apps/fan/](apps/fan/) | Smartmi fan simulations for za3, za4 and za5 |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
@@ -72,14 +72,15 @@ completed motor pass. A thread-mode
 progress on the motor executor. See [deadlines](../docs/SUPERVISOR_DEADLINE.md).
 
 The controller consumes timestamped particle readings and publishes display
-updates. The display task owns the SPI DMA transfer. On 4 and 4 Pro one bus
-owner serializes EEPROM, filter and climate transactions. The 3H binding
+updates. The display task owns the SPI DMA transfer. The [climate task](apps/purifier/src/sensors/climate.rs)
+shares its [bus](apps/purifier/src/runtime/shared_bus.rs) with the other devices on it, one transfer
+at a time. The 3H binding
 handles its loader handoff, calibrated speeds and separate touch bus.
 
 ## Selecting a board
 
 The board selects the optimized build. The simulator runs its unsigned
-[packed file](../docs/IMAGE_FORMAT.md#signed-copies) and uses the matching
+[packed file](../docs/IMAGE_FORMAT.md#signed-files) and uses the matching
 ELF for symbols. The [3H smoke tests](../sim/cortexsim/tests/smoke.rs)
 also read the RTT log in RAM. Simulation needs no firmware feature or
 separate build.
@@ -104,9 +105,7 @@ do
     cargo xtask size --board "$board"
     cargo xtask faults --board "$board"
     cargo xtask pack --board "$board"
-    file="$board.bin"
-    if [ "$board" = mb3 ]; then file=app-3h.slot.bin; fi
-    cargo xtask verify --board "$board" "target/pack/$file"
+    cargo xtask verify --board "$board" "target/pack/$board.bin"
     cargo xtask sim --board "$board"
 done
 ```
@@ -123,6 +122,6 @@ original bootloader. **Never install an ELF.**
 The [scenario guide](../sim/cortexsim/README.md) describes the suites
 and the deliberate defects they must notice. The separate [original
 firmware tests](../sim/stock-bootloader/README.md) cover startup on all
-five boards and loader recovery on 3H. The [EEPROM tests](../docs/EEPROM_LAYOUT.md) that
+eight profiles and loader recovery on 3H. The [EEPROM tests](../docs/EEPROM_LAYOUT.md) that
 need a local capture use `AP3H_EEPROM_IMAGE` and skip those comparisons
 when no fixture is available.

@@ -48,6 +48,23 @@ fn parse(name: &str, patch: &str) -> Result<Vec<Defect>> {
     ensure!(!boards.is_empty(), "{name} names no board");
     ensure!(!suite.is_empty(), "{name} names no suite");
     ensure!(!fails.is_empty(), "{name} names no scenario");
+    // Match the simulator's module selection. Keep the shared judge and
+    // any hardware-specific judges together on a single source patch.
+    for (test, _) in &fails {
+        ensure!(
+            boards.iter().any(|b| crate::sim::is_for(*b, test)),
+            "{name}: no board runs {test}"
+        );
+    }
+    for board in &boards {
+        ensure!(
+            fails
+                .iter()
+                .any(|(test, _)| crate::sim::is_for(*board, test)),
+            "{name}: no judge for {}",
+            board.id()
+        );
+    }
     Ok(boards
         .into_iter()
         .map(|board| Defect {
@@ -56,6 +73,7 @@ fn parse(name: &str, patch: &str) -> Result<Vec<Defect>> {
             suite: suite.to_owned(),
             fails: fails
                 .iter()
+                .filter(|(test, _)| crate::sim::is_for(board, test))
                 .map(|(test, message)| {
                     // Scenarios are grouped by hardware even for products sharing a board.
                     let module = board.hardware().reference().id();
@@ -147,6 +165,16 @@ mod tests {
         assert_eq!(selected.len(), 2);
         assert_eq!(selected[0].fails[0].0, "mb5::check");
         assert_eq!(selected[1].fails[0].0, "vb4::check");
+    }
+
+    #[test]
+    fn board_specific_checks_supplement_the_shared_judge() {
+        let header = "Board: mb3 mb5\nSuite: particles\nFails: mb3::only: speed";
+        assert!(parse("x", header).is_err());
+        let cases = parse("x", &format!("{header}\nFails: common: bad checksum")).unwrap();
+        assert_eq!(cases[0].fails.len(), 2);
+        assert_eq!(cases[1].fails, [("common".into(), "bad checksum".into())]);
+        assert!(parse("x", &format!("{header}\nFails: vb4::other: speed")).is_err());
     }
 
     #[test]

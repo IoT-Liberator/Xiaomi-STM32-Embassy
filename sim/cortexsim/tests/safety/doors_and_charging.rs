@@ -6,7 +6,8 @@ use crate::harness::{image::{transfer_with_manual_particles, transfer_with_tag},
 pub fn stops_charging_at_an_open_door() {
     let id = crate::harness::image::board_id();
     let mut s = transfer_with_manual_particles(id);
-    let pins: &[(u8, u8)] = if id == "meb1" { &[(2, 11), (1, 3)] } else { &[(2, 13)] };
+    let pins = crate::harness::profile::expected(id).air_treatment_pins;
+    assert!(!pins.is_empty());
     let on = |s: &TransferSim| pins.iter().filter(|p| s.level(**p)).count();
     s.establish();
     // At different moments of the main loop, which would be too late in most of them.
