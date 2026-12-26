@@ -45,6 +45,7 @@ impl Properties for Appliance {
                 Ok(())
             }
             (2, 1, _) => Err(code::BAD_VALUE),
+            (2, 8, Value::Bool(_)) => Ok(()),
             _ => Err(code::UNKNOWN),
         }
     }
@@ -186,6 +187,8 @@ fn dialect_mismatch_and_all_update_verbs_leave_the_session_live() {
             b"down update_fw\r",
             b"down update_fw auto\r",
             b"down update_fw force\r",
+            b"down action 2 1\r",
+            b"down MIIO_net_change cloud\r",
         ]
         .into_iter()
         .enumerate()
@@ -390,6 +393,11 @@ fn persistence_metadata_tracks_only_accepted_writes_and_complete_batches() {
             Model::Ca4,
             "down set_properties 9 2 1 2 1 true\r",
             Some(0x20),
+        ),
+        (
+            Model::Ca4,
+            "down set_properties 2 1 true 2 8 false 2 1 4\r",
+            Some(0xa0),
         ),
         (Model::Ca4, "down set_properties 2 1 1\r", None),
         (Model::Ca4, overflow.as_str(), None),

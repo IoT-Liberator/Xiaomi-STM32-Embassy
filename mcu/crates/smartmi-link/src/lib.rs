@@ -1,4 +1,13 @@
 //! Shared Smartmi host-link logic for non-deployable appliance models.
+//!
+//! All responses are sealed before the UART adapter receives them.
+//!
+//! ```compile_fail
+//! use core::fmt::Write;
+//! fn append(frame: &mut smartmi_link::Frame) {
+//!     frame.write_str("extra\r").unwrap();
+//! }
+//! ```
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -6,15 +15,15 @@ mod identity;
 mod legacy;
 mod numeric;
 mod session;
-mod wire;
 
 pub use identity::Revision;
+use miot_session::wire;
+pub use miot_session::{Frame, UartTx, Value};
 pub use session::{Fields, Link, Reports};
-pub use wire::{Frame, UartTx};
 
 /// Status codes used by the appliance property handlers.
 pub mod code {
-    pub use miio_device::code::*;
+    pub use miot_session::code::*;
 
     /// Legacy setters other than power are unavailable while the fan is off.
     pub const POWER_OFF: i32 = -6011;
@@ -60,21 +69,6 @@ pub enum Dialect {
     Numeric,
     /// Legacy MiIO named properties and setters.
     Legacy,
-}
-
-/// A scalar exchanged with the appliance logic.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Value {
-    /// Boolean literal.
-    Bool(bool),
-    /// Bare signed decimal integer.
-    Int(i32),
-    /// Signed decimal measurement in tenths of the reported unit.
-    DecimalTenths(i16),
-    /// Quoted protocol keyword from the application's static vocabulary.
-    Text(&'static str),
-    /// Value present but outside the supported scalar types.
-    Unsupported,
 }
 
 /// Observed notifications with model-specific wire representations.

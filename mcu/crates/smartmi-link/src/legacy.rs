@@ -22,12 +22,9 @@ pub(crate) fn reply(command: &str, properties: &mut impl Properties) -> Option<F
         Err(code::UNKNOWN | code::NOT_WRITABLE) => METHOD_NOT_FOUND,
         Err(_) => INVALID_ARGUMENT,
     };
-    let mask = if outcome.is_ok() {
-        properties.legacy_mask(name)
-    } else {
-        0
-    };
-    Some(Line::from_line(result)?.with_accepted_set(outcome.is_ok(), mask))
+    let mut frame = Line::new();
+    frame.write_str(result).ok()?;
+    Some(frame.finish_set(outcome.is_ok().then(|| properties.legacy_mask(name))))
 }
 
 fn read(args: &str, properties: &impl Properties) -> Option<Frame> {

@@ -79,6 +79,13 @@ name = "miio-device"
 version = "0.9.4"
 
 [[package]]
+name = "miot-session"
+version = "0.9.4"
+dependencies = [
+ "miio-device",
+]
+
+[[package]]
 name = "slot-image"
 version = "0.9.4"
 
@@ -90,5 +97,5 @@ version = "0.9.4"
 name = "smartmi-link"
 version = "0.9.4"
 dependencies = [
- "miio-device",
+ "miot-session",
 ]

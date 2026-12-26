@@ -1444,7 +1444,7 @@ version = "0.9.4"
 name = "smartmi-link"
 version = "0.9.4"
 dependencies = [
- "miio-device",
+ "miot-session",
 ]
 
 [[package]]

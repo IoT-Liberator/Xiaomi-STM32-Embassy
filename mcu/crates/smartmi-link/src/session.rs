@@ -1,193 +1,118 @@
+//! Appliance protocol selection. The common session handles framing, timeouts
+//! and acknowledgements, including retries of unconfirmed reports and events.
+
 mod reports;
 
-use crate::wire::Line;
-use crate::{Dialect, Frame, Model, Properties, Revision, identity::Announcement, legacy, numeric};
+use crate::{Dialect, Event, Frame, Model, Properties, Revision, legacy, wire::Line};
+use miot_session::{
+    Announcement, numeric,
+    session::{Delivery, Endpoint, Handshake, Session},
+};
 pub use reports::{Fields, Reports};
 
 #[derive(Clone, Copy)]
-enum Phase {
-    Announce,
-    AwaitIdentity { sent: Announcement, deadline: u64 },
-    Poll { at: u64 },
-    AwaitDown { deadline: u64 },
-    AwaitResult { deadline: u64 },
-    AwaitReport { deadline: u64 },
-    AwaitEvent { deadline: u64 },
+pub(crate) struct Profile {
+    model: Model,
+    pub(crate) revision: Option<Revision>,
 }
 
-/// MCU side of a UART session. A bare command cannot change state before a `get_down` poll.
-/// The caller supplies monotonic milliseconds and handles transmission of returned frames.
-pub struct Link {
-    model: Model,
-    revision: Option<Revision>,
-    phase: Phase,
-    rx: [u8; miio_device::LINE_MAX],
-    len: usize,
-    discard_line: bool,
+impl Handshake for Profile {
+    fn announcements(self) -> &'static [Announcement] {
+        use Announcement::{Ble, Model, Version};
+        match self.revision {
+            None => &[Model],
+            Some(Revision::Ca4V17) => &[Version, Model, Ble],
+            Some(_) => Self::DEFAULT_ORDER,
+        }
+    }
+
+    fn announce(self, field: Announcement) -> Option<Frame> {
+        if let Some(revision) = self.revision {
+            field.frame(revision.identity())
+        } else {
+            use core::fmt::Write;
+            let mut line = Line::new();
+            write!(line, "model {}", self.model.id()).ok()?;
+            Some(line.finish())
+        }
+    }
 }
+
+impl<A: Properties> Endpoint<A> for Profile {
+    type Event = Event;
+
+    fn owns(self, unit: &A) -> bool {
+        unit.model() == self.model
+    }
+
+    fn respond(self, unit: &mut A, line: &str, command: &str) -> Option<Frame> {
+        // CA4 announces its identity at startup but rejects both downlink requests.
+        if self.revision != Some(Revision::Ca4V17) {
+            match command {
+                "MIIO_model_req" => return self.announce(Announcement::Model),
+                "MIIO_mcu_version_req" if self.revision.is_some() => {
+                    return self.announce(Announcement::Version);
+                }
+                _ => {}
+            }
+        }
+        match self.model.dialect() {
+            Dialect::Numeric => numeric::reply(line, unit, &self),
+            Dialect::Legacy => legacy::reply(command, unit),
+        }
+    }
+
+    fn take_event(unit: &mut A) -> Option<Event> {
+        unit.take_event()
+    }
+
+    fn event(self, Event::FanStalled: Event) -> Option<Frame> {
+        Line::from_line(match self.model.dialect() {
+            Dialect::Legacy => "event fault \"motor_stuck\"",
+            Dialect::Numeric => "event_occured 6 1 6 \"stuck\"",
+        })
+    }
+
+    fn changes(unit: &A, history: &mut Delivery<A, Event>) -> Option<Frame> {
+        match unit.report_fields() {
+            Fields::Numeric(fields) => history.numeric_changes(unit, fields, A::read_numeric),
+            Fields::Legacy(fields) => reports::legacy_changes(history, unit, fields),
+        }
+    }
+}
+
+/// MCU side of a Smartmi UART exchange. Only a solicited command can change state.
+pub struct Link(Session<Profile>);
 
 impl Link {
     /// Start a model-only session without claiming a particular MCU version.
     pub const fn new(model: Model) -> Self {
-        Self {
+        Self(Session::new(Profile {
             model,
             revision: None,
-            phase: Phase::Announce,
-            rx: [0; miio_device::LINE_MAX],
-            len: 0,
-            discard_line: false,
-        }
+        }))
     }
 
     /// Simulate a specific reference revision, including the version and BLE lines.
     pub const fn simulate(revision: Revision) -> Self {
-        Self {
+        Self(Session::new(Profile {
+            model: revision.model(),
             revision: Some(revision),
-            ..Self::new(revision.model())
-        }
+        }))
     }
 
     /// Advance the transmit side, including timeouts for an unanswered exchange.
     pub fn poll(&mut self, now_ms: u64) -> Option<Frame> {
-        match self.phase {
-            Phase::Announce => self.announce(Announcement::first(self.revision), now_ms),
-            Phase::AwaitIdentity { sent, deadline } if now_ms >= deadline => {
-                self.announce(sent, now_ms)
-            }
-            Phase::Poll { at } if now_ms >= at => self.get_down(now_ms),
-            Phase::AwaitDown { deadline }
-            | Phase::AwaitResult { deadline }
-            | Phase::AwaitReport { deadline }
-            | Phase::AwaitEvent { deadline }
-                if now_ms >= deadline =>
-            {
-                self.get_down(now_ms)
-            }
-            _ => None,
-        }
+        self.0.poll(now_ms)
     }
 
-    /// Feed one radio UART byte. Only complete CR-terminated lines are interpreted.
-    /// A handler for a different model cannot service this session.
-    /// A returned response belongs to the current exchange and should be sent before polling.
+    /// Feed one radio UART byte. Send any returned response before polling.
     pub fn receive(
         &mut self,
         byte: u8,
         now_ms: u64,
         properties: &mut impl Properties,
     ) -> Option<Frame> {
-        if byte != b'\r' {
-            if self.discard_line || (self.len == 0 && byte == b'\n') {
-                return None;
-            }
-            if let Some(slot) = self
-                .rx
-                .get_mut(self.len)
-                .filter(|_| matches!(byte, b' '..=b'~'))
-            {
-                *slot = byte;
-                self.len += 1;
-            } else {
-                self.discard_line = true;
-            }
-            return None;
-        }
-        let len = core::mem::take(&mut self.len);
-        if core::mem::take(&mut self.discard_line) {
-            return None;
-        }
-        let line = core::str::from_utf8(&self.rx[..len]).ok()?;
-        match self.phase {
-            Phase::AwaitIdentity { sent, deadline } if now_ms < deadline && line == "ok" => {
-                if let Some(next) = sent.next(self.revision) {
-                    return self.announce(next, now_ms);
-                }
-                self.schedule_poll(now_ms);
-                None
-            }
-            Phase::AwaitResult { deadline }
-            | Phase::AwaitReport { deadline }
-            | Phase::AwaitEvent { deadline }
-                if now_ms < deadline && line == "ok" =>
-            {
-                self.schedule_poll(now_ms);
-                None
-            }
-            Phase::AwaitDown { deadline }
-                if now_ms < deadline && properties.model() == self.model =>
-            {
-                let command = line.strip_prefix("down ")?;
-                match command {
-                    "none" => {
-                        self.schedule_poll(now_ms);
-                        None
-                    }
-                    _ => {
-                        let frame = self.respond(line, command, properties)?;
-                        self.phase = Phase::AwaitResult {
-                            deadline: reply_deadline(now_ms),
-                        };
-                        Some(frame)
-                    }
-                }
-            }
-            _ => None,
-        }
+        self.0.receive(byte, now_ms, properties)
     }
-
-    fn respond(
-        &self,
-        line: &str,
-        command: &str,
-        properties: &mut impl Properties,
-    ) -> Option<Frame> {
-        // CA4 announces its identity at startup but rejects both downlink requests.
-        if self.revision != Some(Revision::Ca4V17) {
-            match command {
-                "MIIO_model_req" => return Announcement::Model.frame(self.model, self.revision),
-                "MIIO_mcu_version_req" if self.revision.is_some() => {
-                    return Announcement::Version.frame(self.model, self.revision);
-                }
-                _ => {}
-            }
-        }
-        match self.model.dialect() {
-            Dialect::Numeric => numeric::reply(line, properties, self.revision),
-            Dialect::Legacy => legacy::reply(command, properties),
-        }
-    }
-
-    fn announce(&mut self, sent: Announcement, now_ms: u64) -> Option<Frame> {
-        self.discard_partial_line();
-        let frame = sent.frame(self.model, self.revision)?;
-        self.phase = Phase::AwaitIdentity {
-            sent,
-            deadline: reply_deadline(now_ms),
-        };
-        Some(frame)
-    }
-
-    fn discard_partial_line(&mut self) {
-        // A partial frame from the previous exchange cannot become a new frame.
-        self.discard_line |= self.len != 0;
-        self.len = 0;
-    }
-
-    fn get_down(&mut self, now_ms: u64) -> Option<Frame> {
-        self.discard_partial_line();
-        self.phase = Phase::AwaitDown {
-            deadline: reply_deadline(now_ms),
-        };
-        Line::from_line("get_down")
-    }
-
-    fn schedule_poll(&mut self, now_ms: u64) {
-        self.phase = Phase::Poll {
-            at: now_ms.saturating_add(miio_device::POLL_MS),
-        };
-    }
-}
-
-fn reply_deadline(now_ms: u64) -> u64 {
-    now_ms.saturating_add(miio_device::REPLY_MS)
 }

@@ -3,68 +3,122 @@ use core::fmt::{self, Write};
 use miio_device::{PropertyRequest, WrittenValue, parse_property_request};
 
 use crate::wire::Line;
-use crate::{Frame, Properties, Value, code};
+use crate::{Frame, Identity, Properties, Value, code};
 
-/// Only properties and numeric actions have handlers. In particular every
-/// update_fw request receives command error -5001 without a handoff.
-pub(crate) fn reply(line: &str, properties: &mut impl Properties) -> Option<Frame> {
-    let request = parse_property_request(line.as_bytes());
-    request
-        .and_then(|request| result(request, properties).ok())
+/// The wire status is separate from application fields affected by a SET.
+pub enum WriteStatus {
+    /// Accepted, with the application's field mask (possibly zero).
+    Accepted(u8),
+    /// Addressed status in a single request or a batch.
+    Rejected(i32),
+    /// A single missing setter gets a bare status. Keep its original
+    /// addressed error in a batch so each item still has its own reply.
+    NoHandler(i32),
+}
+
+/// Map numeric addresses to one application's typed properties. The protocol
+/// selects error codes. Parsing, batch staging and formatting live here.
+pub trait Numeric<A> {
+    /// Read the addressed field or return its wire error.
+    fn read(&self, unit: &A, siid: u16, piid: u16) -> Result<Value, i32>;
+
+    /// Apply one item to a staged copy, without I/O.
+    fn write(&self, unit: &mut A, siid: u16, piid: u16, value: Value) -> WriteStatus;
+
+    /// None means this dialect does not recognize the action command.
+    fn action(&self, _unit: &mut A, _siid: u16, _aiid: u16) -> Option<Result<(), i32>> {
+        None
+    }
+}
+
+impl<A: Properties> Numeric<A> for Identity {
+    fn read(&self, unit: &A, siid: u16, piid: u16) -> Result<Value, i32> {
+        unit.read_numeric(siid, piid)
+    }
+
+    fn write(&self, unit: &mut A, siid: u16, piid: u16, value: Value) -> WriteStatus {
+        match unit.write_numeric(siid, piid, value) {
+            Ok(()) => WriteStatus::Accepted(0),
+            Err(code::NO_HANDLER) => WriteStatus::NoHandler(code::NO_HANDLER),
+            Err(status) => WriteStatus::Rejected(status),
+        }
+    }
+
+    fn action(&self, unit: &mut A, siid: u16, aiid: u16) -> Option<Result<(), i32>> {
+        Some(unit.action(siid, aiid))
+    }
+}
+
+/// Parse a complete downlink and commit only if its entire reply fits.
+/// Only property requests and numeric actions have handlers. An update_fw
+/// request receives command error -5001 without a handoff.
+pub fn reply<A: Clone>(line: &str, unit: &mut A, protocol: &impl Numeric<A>) -> Option<Frame> {
+    parse_property_request(line.as_bytes())
+        .and_then(|request| result(request, unit, protocol).ok())
         .or_else(|| Line::from_line("error \"command error\" -5001"))
 }
 
-fn result(request: PropertyRequest, properties: &mut impl Properties) -> Result<Frame, fmt::Error> {
+// Parsing a batch and constructing its response both need large buffers.
+// Keep formatting out of the main loop's stack frame on small controllers,
+// so its scratch space is not reserved during parsing or identity retries.
+#[inline(never)]
+fn result<A: Clone>(
+    request: PropertyRequest,
+    unit: &mut A,
+    protocol: &impl Numeric<A>,
+) -> Result<Frame, fmt::Error> {
     let mut frame = Line::new();
     frame.write_str("result")?;
+    let mut accepted = None;
     match request {
-        PropertyRequest::Action { siid, aiid } => match properties.action(siid, aiid) {
-            Err(code::NO_HANDLER) => frame.write_str(" -4006")?,
-            Err(code::UNKNOWN) => {}
-            outcome => write!(
-                frame,
-                " {siid} {aiid} {}",
-                outcome.err().unwrap_or(code::OK)
-            )?,
-        },
+        PropertyRequest::Action { siid, aiid } => {
+            match protocol.action(unit, siid, aiid).ok_or(fmt::Error)? {
+                Err(code::NO_HANDLER) => frame.write_str(" -4006")?,
+                Err(code::UNKNOWN) => {}
+                outcome => write!(
+                    frame,
+                    " {siid} {aiid} {}",
+                    outcome.err().unwrap_or(code::OK)
+                )?,
+            }
+        }
         PropertyRequest::Get { ids, len } => {
             for (siid, piid) in ids.into_iter().take(usize::from(len)) {
-                write_get(&mut frame, properties, siid, piid)?;
+                write!(frame, " {siid} {piid}")?;
+                match protocol.read(unit, siid, piid) {
+                    Ok(value) => {
+                        write!(frame, " {} ", code::OK)?;
+                        frame.value(value)?;
+                    }
+                    Err(status) => write!(frame, " {status}")?,
+                }
             }
         }
         PropertyRequest::Set { props, len } => {
             // A successful prefix can turn power on while dropping a trailing
             // OFF. Commit only when every status fits, using its actual width.
-            let mut staged = properties.clone();
+            let mut staged = unit.clone();
             for item in props.into_iter().take(usize::from(len)) {
                 let value = match item.value {
                     WrittenValue::Bool(value) => Value::Bool(value),
                     WrittenValue::Int(value) => Value::Int(value),
                     WrittenValue::Text | WrittenValue::Unsupported => Value::Unsupported,
                 };
-                let status = staged
-                    .write_numeric(item.siid, item.piid, value)
-                    .err()
-                    .unwrap_or(code::OK);
-                if status == code::NO_HANDLER && len == 1 {
-                    frame.write_str(" -4006")?;
-                    continue;
-                }
+                let status = match protocol.write(&mut staged, item.siid, item.piid, value) {
+                    WriteStatus::Accepted(mask) => {
+                        *accepted.get_or_insert(0) |= mask;
+                        code::OK
+                    }
+                    WriteStatus::NoHandler(_) if len == 1 => {
+                        frame.write_str(" -4006")?;
+                        continue;
+                    }
+                    WriteStatus::Rejected(status) | WriteStatus::NoHandler(status) => status,
+                };
                 write!(frame, " {} {} {status}", item.siid, item.piid)?;
             }
-            *properties = staged;
+            *unit = staged;
         }
     }
-    Ok(frame.finish())
-}
-
-fn write_get(frame: &mut Line, properties: &impl Properties, siid: u16, piid: u16) -> fmt::Result {
-    write!(frame, " {siid} {piid}")?;
-    match properties.read_numeric(siid, piid) {
-        Ok(value) => {
-            write!(frame, " {} ", code::OK)?;
-            frame.value(value)
-        }
-        Err(status) => write!(frame, " {status}"),
-    }
+    Ok(frame.finish_set(accepted))
 }
