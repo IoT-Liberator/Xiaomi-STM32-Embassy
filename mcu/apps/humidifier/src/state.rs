@@ -54,6 +54,9 @@ pub struct Observations {
     pub relative_humidity_percent: Option<u8>,
     /// Reported fan speed in revolutions per minute.
     pub actual_speed_rpm: Option<u16>,
+    /// Raw values at 2:9 through 2:11 when provided by a reference fixture.
+    /// Their physical meaning is unresolved. They never select a motor speed.
+    pub auxiliary: Option<[u16; 3]>,
 }
 
 /// Volatile CA4 settings and observations for the host model.

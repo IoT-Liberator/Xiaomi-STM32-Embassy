@@ -3,7 +3,7 @@
 use core::fmt::{self, Write};
 
 use super::{Link, Phase, reply_deadline};
-use crate::{Frame, Properties, Value, wire::Line};
+use crate::{Dialect, Event, Frame, Properties, Value, wire::Line};
 
 /// The application selects fields and their wire order. Read-only telemetry
 /// that is unavailable is omitted until a valid reading arrives.
@@ -18,6 +18,7 @@ pub enum Fields {
 pub struct Reports<A> {
     confirmed: A,
     sent: Option<A>,
+    event: Option<Event>,
 }
 
 impl<A: Properties> Reports<A> {
@@ -26,6 +27,7 @@ impl<A: Properties> Reports<A> {
         Self {
             confirmed: initial.clone(),
             sent: None,
+            event: None,
         }
     }
 
@@ -50,8 +52,20 @@ impl<A: Properties> Reports<A> {
                     self.confirmed = sent;
                 }
             }
+            Phase::AwaitEvent { .. } => self.event = None,
             // Only "down none" makes this transition.
             Phase::AwaitDown { .. } => {
+                self.event = self.event.or_else(|| state.take_event());
+                if let Some(Event::FanStalled) = self.event {
+                    let line = match state.model().dialect() {
+                        Dialect::Legacy => "event fault \"motor_stuck\"",
+                        Dialect::Numeric => "event_occured 6 1 6 \"stuck\"",
+                    };
+                    link.phase = Phase::AwaitEvent {
+                        deadline: reply_deadline(now_ms),
+                    };
+                    return Line::from_line(line);
+                }
                 let report = self.changes(state).ok()??;
                 self.sent = Some(state.clone());
                 link.phase = Phase::AwaitReport {

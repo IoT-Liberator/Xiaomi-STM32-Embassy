@@ -77,12 +77,35 @@ pub enum Value {
     Unsupported,
 }
 
+/// Observed notifications with model-specific wire representations.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Event {
+    /// The simulator supplied a confirmed stall. Detection is outside the link.
+    FanStalled,
+}
+
 /// Typed property access. A successful write changes the application model only.
 /// Cloning must produce independent state. A SET batch is staged until its
 /// complete reply fits the radio line. Property writes must have no I/O effects.
 pub trait Properties: Clone {
     /// Exact model whose settings this instance owns.
     fn model(&self) -> Model;
+
+    /// Application-defined fields touched by a successful numeric SET.
+    /// This also distinguishes an explicit write of the current default.
+    fn numeric_mask(&self, _siid: u16, _piid: u16) -> u8 {
+        0
+    }
+
+    /// Application-defined fields touched by a successful named SET.
+    fn legacy_mask(&self, _name: &str) -> u8 {
+        0
+    }
+
+    /// Consume an application event when the link can retain it for acknowledgement.
+    fn take_event(&mut self) -> Option<Event> {
+        None
+    }
 
     /// Available change reports in application-defined order.
     fn report_fields(&self) -> Fields {

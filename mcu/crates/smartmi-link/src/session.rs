@@ -12,6 +12,7 @@ enum Phase {
     AwaitDown { deadline: u64 },
     AwaitResult { deadline: u64 },
     AwaitReport { deadline: u64 },
+    AwaitEvent { deadline: u64 },
 }
 
 /// MCU side of a UART session. A bare command cannot change state before a `get_down` poll.
@@ -57,6 +58,7 @@ impl Link {
             Phase::AwaitDown { deadline }
             | Phase::AwaitResult { deadline }
             | Phase::AwaitReport { deadline }
+            | Phase::AwaitEvent { deadline }
                 if now_ms >= deadline =>
             {
                 self.get_down(now_ms)
@@ -103,7 +105,9 @@ impl Link {
                 self.schedule_poll(now_ms);
                 None
             }
-            Phase::AwaitResult { deadline } | Phase::AwaitReport { deadline }
+            Phase::AwaitResult { deadline }
+            | Phase::AwaitReport { deadline }
+            | Phase::AwaitEvent { deadline }
                 if now_ms < deadline && line == "ok" =>
             {
                 self.schedule_poll(now_ms);

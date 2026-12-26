@@ -24,6 +24,8 @@ fn result(
     let model = revision.map(Revision::model);
     let mut frame = Line::new();
     frame.write_str("result")?;
+    let mut accepted = false;
+    let mut mask = 0;
     match request {
         PropertyRequest::Get { ids, len } => {
             for (siid, piid) in ids.into_iter().take(usize::from(len)) {
@@ -44,6 +46,10 @@ fn result(
                     .write_numeric(item.siid, item.piid, value)
                     .err()
                     .unwrap_or(code::OK);
+                if status == code::OK {
+                    accepted = true;
+                    mask |= staged.numeric_mask(item.siid, item.piid);
+                }
                 // ZA5 replies without an address when the only SET has no
                 // handler. Keep every address in a batch, including failures.
                 let status = match (model, status) {
@@ -53,7 +59,7 @@ fn result(
                     }
                     (Some(Model::Za5), code::BAD_VALUE) => -4003,
                     (Some(Model::Ca4), code::BAD_VALUE)
-                        if matches!((item.siid, item.piid), (2, 5 | 6) | (5, 2)) =>
+                        if matches!((item.siid, item.piid), (2, 1 | 5 | 6) | (5, 2)) =>
                     {
                         -4002
                     }
@@ -64,7 +70,7 @@ fn result(
             *properties = staged;
         }
     }
-    Ok(frame.finish())
+    Ok(frame.finish().with_accepted_set(accepted, mask))
 }
 
 fn write_get(

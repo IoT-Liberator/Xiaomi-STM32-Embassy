@@ -22,6 +22,14 @@ impl Properties for Appliance {
         self.model
     }
 
+    fn numeric_mask(&self, siid: u16, piid: u16) -> u8 {
+        if (siid, piid) == (2, 1) { 0x20 } else { 0x80 }
+    }
+
+    fn legacy_mask(&self, _: &str) -> u8 {
+        0x08
+    }
+
     fn read_numeric(&self, siid: u16, piid: u16) -> Result<Value, i32> {
         match (siid, piid) {
             (2, 1) => Ok(Value::Bool(self.power)),
@@ -366,5 +374,37 @@ fn the_announced_identity_owns_the_exchange_even_within_one_dialect() {
         assert!(!unrelated.power);
         assert_frame(receive(&mut link, 203, &mut owner, command), response);
         assert!(owner.power);
+    }
+}
+
+#[test]
+fn persistence_metadata_tracks_only_accepted_writes_and_complete_batches() {
+    let overflow = format!(
+        "down set_properties 2 1 true{}\r",
+        " 65535 65535 0".repeat(28)
+    );
+    for (model, command, expected) in [
+        (Model::Ca4, "down get_properties 2 1\r", None),
+        (Model::Ca4, "down set_properties 2 1 false\r", Some(0x20)),
+        (
+            Model::Ca4,
+            "down set_properties 9 2 1 2 1 true\r",
+            Some(0x20),
+        ),
+        (Model::Ca4, "down set_properties 2 1 1\r", None),
+        (Model::Ca4, overflow.as_str(), None),
+        (Model::Za4, "down set_power \"off\"\r", Some(0x08)),
+        (Model::Za4, "down set_power true\r", None),
+        (Model::Za4, "down get_prop \"power\"\r", None),
+    ] {
+        let mut unit = Appliance::new(model);
+        let mut link = connect(
+            model,
+            format!("model {}\r", model.id()).as_bytes(),
+            &mut unit,
+        );
+        let response = receive(&mut link, 202, &mut unit, command.as_bytes()).unwrap();
+        assert_eq!(response.accepted_set(), expected.is_some(), "{command}");
+        assert_eq!(response.field_mask(), expected.unwrap_or(0), "{command}");
     }
 }

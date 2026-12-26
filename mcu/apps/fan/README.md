@@ -24,7 +24,11 @@ a 120° angle, no child lock and no timer. ZA3 and ZA4 report gear 0 until the
 first power or gear selection, with brightness 0 and buzzer level 2. ZA5 reports
 gear 1, brightness 100 and buzzer enabled. These values depend on the EEPROM
 fixture. With no EEPROM peer, ZA5 instead reported natural mode, zero brightness
-and a disabled buzzer. The application stores no settings across resets.
+and a disabled buzzer. The [restart record](src/settings.rs) retains the
+observed speed, mode, swing, angle and indicator preferences. A running
+ZA5 0018 can retain its lock. ZA5 0024 clears it. Both start off even when
+the 0018 reference would have restored power. No model restores a timer.
+The legacy models restore buzzer level 1 as 2, as observed after reset.
 
 The [speed model](src/wind.rs) retains an exact percentage when one is requested.
 A gear request selects the corresponding preset. Both dialects showed the same
@@ -58,6 +62,9 @@ Setting an angle enables swing in both dialects.
   autonomous restore. Driving the inputs high changed the initial power state
   and both revisions retained the setting. The application treats child lock
   as a setting. Button wiring and restore behaviour remain unresolved.
+* The [fault scenarios](../../../sim/f0/scenarios/decision.rs) supply a stall
+  diagnosis and check the legacy or numeric event and power-off. They do
+  not determine a physical timeout or feedback pin.
 * The simulation models settings and time. It does not qualify a motor, feedback
   path, interlock, display, EEPROM layout, radio update or loader.
 

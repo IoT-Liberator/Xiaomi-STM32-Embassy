@@ -8,13 +8,14 @@ use smartmi_link::{
 
 use crate::{FanLevel, Humidifier};
 
-enum Property {
+pub(super) enum Property {
     On,
     Fault,
     FanLevel,
     TargetHumidity,
     WaterLevel,
     Dry,
+    Auxiliary(usize),
     Temperature,
     Fahrenheit,
     RelativeHumidity,
@@ -26,7 +27,7 @@ enum Property {
 }
 
 impl Property {
-    fn at(siid: u16, piid: u16) -> Option<Self> {
+    pub(super) fn at(siid: u16, piid: u16) -> Option<Self> {
         match (siid, piid) {
             (2, 1) => Some(Self::On),
             (2, 2) => Some(Self::Fault),
@@ -34,6 +35,7 @@ impl Property {
             (2, 6) => Some(Self::TargetHumidity),
             (2, 7) => Some(Self::WaterLevel),
             (2, 8) => Some(Self::Dry),
+            (2, 9..=11) => Some(Self::Auxiliary(usize::from(piid - 9))),
             (3, 7) => Some(Self::Temperature),
             (3, 8) => Some(Self::Fahrenheit),
             (3, 9) => Some(Self::RelativeHumidity),
@@ -50,6 +52,10 @@ impl Property {
 impl Properties for Humidifier {
     fn model(&self) -> smartmi_link::Model {
         smartmi_link::Model::Ca4
+    }
+
+    fn numeric_mask(&self, siid: u16, piid: u16) -> u8 {
+        self.numeric_settings_mask(siid, piid)
     }
 
     fn report_fields(&self) -> smartmi_link::Fields {
@@ -78,6 +84,11 @@ impl Properties for Humidifier {
             Property::FanLevel => Ok(Value::Int(self.fan_level as i32)),
             Property::TargetHumidity => Ok(Value::Int(i32::from(self.target_humidity))),
             Property::Dry => Ok(Value::Bool(self.dry_enabled)),
+            Property::Auxiliary(index) => observations
+                .auxiliary
+                .and_then(|values| values.get(index).copied())
+                .map(|v| Value::Int(i32::from(v)))
+                .ok_or(FAILED),
             Property::Alarm => Ok(Value::Bool(self.alarm_enabled)),
             Property::Brightness => Ok(Value::Int(i32::from(self.brightness))),
             Property::ControlsLocked => Ok(Value::Bool(self.controls_locked)),
@@ -107,6 +118,9 @@ impl Properties for Humidifier {
     fn write_numeric(&mut self, siid: u16, piid: u16, value: Value) -> Result<(), i32> {
         match Property::at(siid, piid).ok_or(UNKNOWN)? {
             Property::On => self.on = boolean(value)?,
+            Property::FanLevel if self.observations.water_level == Some(0) => {
+                return Err(NOT_WRITABLE);
+            }
             Property::FanLevel => {
                 let Value::Int(level) = value else {
                     return Err(BAD_VALUE);
@@ -120,6 +134,7 @@ impl Properties for Humidifier {
             Property::ControlsLocked => self.controls_locked = boolean(value)?,
             Property::Clean => self.clean_requested = boolean(value)?,
             Property::Fault
+            | Property::Auxiliary(_)
             | Property::WaterLevel
             | Property::Temperature
             | Property::Fahrenheit
@@ -244,6 +259,7 @@ mod tests {
             temperature_tenths_celsius: Some(-23),
             relative_humidity_percent: Some(42),
             actual_speed_rpm: Some(320),
+            auxiliary: None,
         });
         assert_eq!(unit.read_numeric(2, 2), Ok(Value::Int(0)));
         assert_eq!(unit.read_numeric(2, 7), Ok(Value::Int(128)));
@@ -271,6 +287,7 @@ mod tests {
             temperature_tenths_celsius: Some(-401),
             fault_code: Some(16),
             actual_speed_rpm: Some(2001),
+            auxiliary: None,
         });
         for (siid, piid) in [(2, 2), (2, 7), (3, 7), (3, 9), (7, 1)] {
             assert_eq!(unit.read_numeric(siid, piid), Err(FAILED));
@@ -282,8 +299,34 @@ mod tests {
         let mut unit = Humidifier::default();
         assert_eq!(unit.read_numeric(91, 1), Err(NOT_FOUND));
         assert_eq!(unit.write_numeric(91, 1, Value::Int(0)), Err(UNKNOWN));
-        assert_eq!(unit.read_numeric(2, 11), Err(NOT_FOUND));
-        assert_eq!(unit.write_numeric(2, 11, Value::Int(300)), Err(UNKNOWN));
+        assert_eq!(unit.read_numeric(2, 12), Err(NOT_FOUND));
+        assert_eq!(unit.write_numeric(2, 12, Value::Int(300)), Err(UNKNOWN));
+    }
+
+    #[test]
+    fn raw_reference_fields_never_set_speed_and_empty_water_rejects_level() {
+        let mut unit = Humidifier::default();
+        assert_eq!(unit.read_numeric(2, 11), Err(FAILED));
+        unit.observe(Observations {
+            water_level: Some(0),
+            auxiliary: Some([0, 0, 200]),
+            ..Observations::default()
+        });
+        assert_eq!(unit.read_numeric(2, 11), Ok(Value::Int(200)));
+        for value in [199, 200, 201, 300, 1000, 2000, 2001] {
+            assert_eq!(
+                unit.write_numeric(2, 11, Value::Int(value)),
+                Err(NOT_WRITABLE)
+            );
+        }
+        for level in 0..=4 {
+            assert_eq!(
+                unit.write_numeric(2, 5, Value::Int(level)),
+                Err(NOT_WRITABLE)
+            );
+        }
+        assert_eq!(unit.read_numeric(2, 5), Ok(Value::Int(0)));
+        assert_eq!(unit.demand(), Demand::Off);
     }
 
     #[test]

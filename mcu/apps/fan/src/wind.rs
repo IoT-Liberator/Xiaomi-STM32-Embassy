@@ -1,6 +1,8 @@
 //! Gear and percentage are two views of one speed. A gear selects a preset,
 //! but writing a percentage keeps that exact value within its gear.
 
+use smartmi_link::Dialect;
+
 /// Airflow pattern requested by the user.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Mode {
@@ -47,27 +49,31 @@ impl Speed {
 #[derive(Clone)]
 pub(super) struct Wind {
     pub(super) mode: Mode,
-    // Legacy startup reports gear 0 and speed 1 until a level is selected.
-    selected: Option<Speed>,
+    speed: Speed,
+    // At a legacy cold start, speed_level already has its stored percentage
+    // while fan_level remains zero until the first speed selection.
+    gear_visible: bool,
 }
 
 impl Wind {
-    pub(super) const fn new(selected: Option<Speed>) -> Self {
+    pub(super) const fn at_boot(mode: Mode, speed: Speed, dialect: Dialect) -> Self {
         Self {
-            mode: Mode::Straight,
-            selected,
+            mode,
+            speed,
+            gear_visible: matches!(dialect, Dialect::Numeric),
         }
     }
 
     pub(super) const fn active_speed(&self) -> Speed {
-        match self.selected {
-            Some(speed) => speed,
-            None => Speed::Gear(1),
-        }
+        self.speed
     }
 
     pub(super) fn gear(&self) -> u8 {
-        self.selected.map_or(0, Speed::gear)
+        if self.gear_visible {
+            self.speed.gear()
+        } else {
+            0
+        }
     }
 
     pub(super) fn percent(&self) -> Option<u8> {
@@ -75,7 +81,8 @@ impl Wind {
     }
 
     pub(super) fn select(&mut self, speed: Speed) {
-        self.selected = Some(speed);
+        self.speed = speed;
+        self.gear_visible = true;
     }
 
     pub(super) fn set_natural_percent(&mut self, percent: u8) {

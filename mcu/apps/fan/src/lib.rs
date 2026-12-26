@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod properties;
+mod settings;
 mod wind;
 
 use fan_boards::BoardProfile;
@@ -73,16 +74,17 @@ pub struct Fan {
     brightness: u8,
     remaining_ms: u64,
     climate: Option<Climate>,
+    stall_pending: bool,
 }
 
 impl Fan {
-    /// Start off using the simulated erased-EEPROM settings. No persistence is modeled.
+    /// Start off with the defaults observed on an erased simulated EEPROM.
     pub const fn new(board: &'static BoardProfile) -> Self {
         let legacy = matches!(board.model().dialect(), Dialect::Legacy);
         Self {
             board,
             on: false,
-            wind: Wind::new(if legacy { None } else { Some(Speed::Gear(1)) }),
+            wind: Wind::at_boot(Mode::Straight, Speed::Gear(1), board.model().dialect()),
             oscillating: false,
             angle: 120,
             child_lock: false,
@@ -90,6 +92,7 @@ impl Fan {
             brightness: if legacy { 0 } else { 100 },
             remaining_ms: 0,
             climate: None,
+            stall_pending: false,
         }
     }
 
@@ -114,6 +117,15 @@ impl Fan {
             }
         } else {
             Demand::Off
+        }
+    }
+
+    /// Cancel a running request and queue the observed stall notification.
+    /// The simulator supplies the diagnosis. No raw feedback threshold is assumed.
+    pub fn report_stall(&mut self) {
+        if self.on {
+            self.stall_pending = true;
+            self.set_power(false);
         }
     }
 
@@ -146,7 +158,7 @@ impl Fan {
 
     fn set_power(&mut self, on: bool) {
         if on {
-            // First power-on selects gear 1. Later cycles resume the last speed.
+            // An initial power-on also reveals the restored speed’s gear on legacy models.
             self.select_speed(self.wind.active_speed());
         } else {
             self.on = false;

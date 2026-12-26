@@ -6,7 +6,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod control;
 mod properties;
+mod settings;
 mod state;
 
+pub use control::Decision;
 pub use state::{Demand, FanLevel, Humidifier, Observations};

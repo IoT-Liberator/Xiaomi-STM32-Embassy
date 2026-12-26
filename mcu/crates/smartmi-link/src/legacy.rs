@@ -15,13 +15,19 @@ pub(crate) fn reply(command: &str, properties: &mut impl Properties) -> Option<F
     let Some(name) = method.strip_prefix("set_") else {
         return Line::from_line(METHOD_NOT_FOUND);
     };
-    let result = match properties.write_legacy(name, parse_value(args)) {
+    let outcome = properties.write_legacy(name, parse_value(args));
+    let result = match outcome {
         Ok(()) => "result \"ok\"",
         Err(code::POWER_OFF) => "error \"device_poweroff\" -6011",
         Err(code::UNKNOWN | code::NOT_WRITABLE) => METHOD_NOT_FOUND,
         Err(_) => INVALID_ARGUMENT,
     };
-    Line::from_line(result)
+    let mask = if outcome.is_ok() {
+        properties.legacy_mask(name)
+    } else {
+        0
+    };
+    Some(Line::from_line(result)?.with_accepted_set(outcome.is_ok(), mask))
 }
 
 fn read(args: &str, properties: &impl Properties) -> Option<Frame> {

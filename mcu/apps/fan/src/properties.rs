@@ -5,7 +5,7 @@ use smartmi_link::{Dialect, Properties, Value, code};
 use crate::{Fan, Mode, Speed};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum Setting {
+pub(super) enum Setting {
     Power,
     Mode,
     Gear,
@@ -32,7 +32,7 @@ impl Setting {
         }
     }
 
-    fn legacy(name: &str) -> Option<Self> {
+    pub(super) fn legacy(name: &str) -> Option<Self> {
         Some(match name {
             "power" => Self::Power,
             "mode" => Self::Mode,
@@ -49,7 +49,7 @@ impl Setting {
         })
     }
 
-    fn numeric(siid: u16, piid: u16) -> Option<Self> {
+    pub(super) fn numeric(siid: u16, piid: u16) -> Option<Self> {
         Some(match (siid, piid) {
             (2, 1) => Self::Power,
             (2, 2) => Self::Gear,
@@ -71,6 +71,18 @@ impl Setting {
 impl Properties for Fan {
     fn model(&self) -> smartmi_link::Model {
         self.board.model()
+    }
+
+    fn numeric_mask(&self, siid: u16, piid: u16) -> u8 {
+        self.numeric_settings_mask(siid, piid)
+    }
+
+    fn legacy_mask(&self, name: &str) -> u8 {
+        self.legacy_settings_mask(name)
+    }
+
+    fn take_event(&mut self) -> Option<smartmi_link::Event> {
+        core::mem::take(&mut self.stall_pending).then_some(smartmi_link::Event::FanStalled)
     }
 
     fn report_fields(&self) -> smartmi_link::Fields {
