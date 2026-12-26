@@ -52,7 +52,7 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | [Particle sensor](mcu/apps/purifier/src/sensors/particles.rs) | Frame decoding, timestamps, freshness and corruption tests |
 | [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | [Update scenarios](sim/cortexsim/tests/update/) for the 3H slot flag, Elite file receiver and the loader page mark on 4, 4 Pro and Smartmi |
 | [MIIO GET 91:5 exchange](mcu/crates/link-service/tests/service91.rs) | [Request parser](mcu/crates/miio-device/src/line.rs), [property lookup](mcu/crates/miio-device/src/service91.rs) and [reply formatting in `wire_value.rs`](mcu/crates/miio-device/src/wire_value.rs) |
-| [Installed version selection](mcu/crates/link-service/src/version.rs) | [Slot metadata](mcu/crates/slot-image/src/lib.rs), [workspace version](mcu/Cargo.toml) and [build ID](mcu/xtask/src/cargo.rs) |
+| [Installed version selection](mcu/crates/link-service/src/version.rs) | [Runtime identity in `runtime.rs`](mcu/apps/purifier/src/runtime.rs), [slot metadata](mcu/crates/slot-image/src/lib.rs), [workspace version](mcu/Cargo.toml) and [build ID](mcu/xtask/src/cargo.rs) |
 | [Model definition](mcu/crates/slot-image/src/product.rs) | Adding a purifier on an existing board, new hardware and simulation coverage |
 | [Expected functions by model](sim/cortexsim/tests/functions/model_expectations.md) | [CortexSim tests](sim/cortexsim/tests/functions/main.rs) compile the table and exercise each row on the selected image |
 | [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |

@@ -1,4 +1,6 @@
-//! Run Cargo for the selected firmware target and record the build identity.
+//! Run Cargo for the selected firmware target. `run` exports FIRMWARE_BUILD
+//! for MIIO 91:5. `commit` takes the first eight hex digits of HEAD only
+//! when the index and tracked files are clean. Untracked files are ignored.
 use anyhow::{Context, Result, bail};
 use std::{
     env,

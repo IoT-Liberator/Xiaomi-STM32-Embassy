@@ -16,7 +16,11 @@ use purifier_core::{Controller, Mode, Settings};
 const CODE: &str = "MT:Y.K9042C00KA0648G00";
 
 /// Exercise the real downlink parser, the pending GET and the complete reply.
-/// The 3H reads the MSIG bytes in boards/purifier-boards/src/boot/update_entry.rs.
+/// Follow the installed identity from apps/purifier/src/runtime.rs through
+/// crates/link-service/src/version.rs to host_link/report_state.rs. The test supplies
+/// the bytes that boards/purifier-boards/src/boot/update_entry.rs reads on 3H.
+/// In crates/miio-device/src, device/receive.rs admits a reply during Wait::Down
+/// and device/downlink.rs queues the GET parsed by line.rs.
 #[test]
 fn get_version_uses_the_slot_before_the_workspace_and_build() {
     const GET: &str = "down get_properties 91 5";

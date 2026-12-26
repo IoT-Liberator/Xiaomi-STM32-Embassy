@@ -1,5 +1,9 @@
 //! What the host can read: the settings and the latest snapshot as the values of the properties. The
 //! link makes them anew for each line it sends.
+//!
+//! The installed version (91:5) stays fixed. Both schedules initialise
+//! `identity.fw` in `mcu/apps/purifier/src/runtime.rs`. See `version.rs` in
+//! link-service for selection and `wire_value.rs` in miio-device for encoding.
 
 use miio_device::{Ext, LastStop, Service91, View, caps};
 use purifier_core::Settings;
