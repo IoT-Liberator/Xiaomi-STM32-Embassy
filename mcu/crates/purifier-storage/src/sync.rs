@@ -1,5 +1,7 @@
 //! Verified EEPROM synchronisation. One owner runs load and flush on its bus.
 //! Clients only change desired scalar values. The immutable boot image is separate.
+//! The 3H stores its filter identity and usage together in `sync/filter_binding.rs`.
+use crate::layout::{Layout, mb3::Cell};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use drv_ee24::{Ee24, LoadError, PAGE};
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};
@@ -333,5 +335,18 @@ impl<C: Codec, const N: usize> Storage<C, N> {
             }
         }
         false
+    }
+}
+
+impl Storage<Layout, { Cell::COUNT }> {
+    /// Flush unrelated settings independently of a failed filter write.
+    pub async fn flush_mb3_settings<B: I2c, D: DelayNs>(
+        &self,
+        bus: &mut B,
+        delay: &mut D,
+        report: impl FnMut(&'static str, Sync),
+    ) {
+        self.flush_except(bus, delay, &filter_binding::FIELDS, report)
+            .await;
     }
 }

@@ -238,54 +238,77 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
                 crate::sensors::particles::particles().stale()
             },
         };
-        if let Some(request) = link.take_qr() {
-            crate::ui::display::qr(request);
-        }
-        if let Some(seconds) = link.take_identify() {
-            // A request to be found beeps even with the buzzer off; not during an update.
-            if seconds > 0 && !hold {
-                crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Chirp);
-            }
-            crate::ui::display::identify(seconds);
-        }
         let settings = ctl.settings();
-        if settings.power && !was_powered {
-            // Stock shows the filter life when the purifier is switched on.
-            if let Some(life) = snap.filter {
-                crate::ui::display::note(purifier_ui::Note::FilterLife(life.life_pct));
-            }
-        }
-        was_powered = settings.power;
-        // MIIO 15:12, kept in the EEPROM: 1 shows Fahrenheit.
-        let temp_unit = if link.stock().is_some_and(|s| s.temp_unit == 1) {
-            purifier_ui::screens::TempUnit::Fahrenheit
-        } else {
-            purifier_ui::screens::TempUnit::Celsius
-        };
-        let mut shown = purifier_ui::panel::live_status(settings, &snap, &link, temp_unit);
-        shown.original = link.plain_host(now_ms);
-        crate::ui::display::publish(shown);
+        publish_panel(&mut link, settings, &snap, &mut was_powered, now_ms, hold);
         // After the panel: the record carries the settings that go out with this pass.
         snap.curve = Some(curve_state(&ctl, curve_out));
         if link.host_acknowledged() {
             crate::health::note_host_answer();
         }
-        while let Some(frame) = link.poll_tx(
-            embassy_time::Instant::now().as_millis(),
-            ctl.settings(),
-            snap,
-            &mut output,
-        ) {
-            purifier_boards::boot_attempt::note_step(purifier_boards::boot_attempt::step::HOST);
-            if !matches!(
-                embassy_time::with_timeout(Duration::from_millis(60), uart.write_all(frame)).await,
-                Ok(Ok(()))
-            ) {
-                Timer::after(Duration::from_millis(10)).await;
-                break;
-            }
-        }
+        send_replies(&mut uart, &mut link, settings, snap, &mut output).await;
         crate::runtime::update::slot_loader(&mut link, &mut uart).await;
+    }
+}
+
+/// Keep presentation side effects out of the decision that sets motor demand.
+fn publish_panel(
+    link: &mut link_service::Front,
+    settings: purifier_core::Settings,
+    snap: &link_service::Snapshot,
+    was_powered: &mut bool,
+    now_ms: u64,
+    hold: bool,
+) {
+    if let Some(request) = link.take_qr() {
+        crate::ui::display::qr(request);
+    }
+    if let Some(seconds) = link.take_identify() {
+        // A request to be found beeps even with the buzzer off; not during an update.
+        if seconds > 0 && !hold {
+            crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Chirp);
+        }
+        crate::ui::display::identify(seconds);
+    }
+    if settings.power && !*was_powered {
+        // Stock shows the filter life when the purifier is switched on.
+        if let Some(life) = snap.filter {
+            crate::ui::display::note(purifier_ui::Note::FilterLife(life.life_pct));
+        }
+    }
+    *was_powered = settings.power;
+    // MIIO 15:12, kept in the EEPROM: 1 shows Fahrenheit.
+    let temp_unit = if link.stock().is_some_and(|s| s.temp_unit == 1) {
+        purifier_ui::screens::TempUnit::Fahrenheit
+    } else {
+        purifier_ui::screens::TempUnit::Celsius
+    };
+    let mut shown = purifier_ui::panel::live_status(settings, snap, link, temp_unit);
+    shown.original = link.plain_host(now_ms);
+    crate::ui::display::publish(shown);
+}
+
+/// Give each frame its own deadline so a stalled host cannot prevent handover.
+async fn send_replies(
+    uart: &mut impl Write,
+    link: &mut link_service::Front,
+    settings: purifier_core::Settings,
+    snap: link_service::Snapshot,
+    output: &mut [u8; link_service::LINE_OUT],
+) {
+    while let Some(frame) = link.poll_tx(
+        embassy_time::Instant::now().as_millis(),
+        settings,
+        snap,
+        output,
+    ) {
+        purifier_boards::boot_attempt::note_step(purifier_boards::boot_attempt::step::HOST);
+        if !matches!(
+            embassy_time::with_timeout(Duration::from_millis(60), uart.write_all(frame)).await,
+            Ok(Ok(()))
+        ) {
+            Timer::after(Duration::from_millis(10)).await;
+            break;
+        }
     }
 }
 

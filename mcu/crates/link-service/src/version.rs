@@ -12,7 +12,8 @@
 //! eight hex digits of HEAD when tracked files are clean, otherwise an empty value.
 //!
 //! On GET, `host_link/report_state.rs` puts the chosen fields in `Service91`.
-//! In crates/miio-device/src, `line.rs` parses the request. `device/downlink.rs`
+//! In crates/miio-device/src, `line.rs` parses the request. In `device/receive.rs`,
+//! `Wait::Down` admits a reply to the pending get_down poll. `device/downlink.rs`
 //! queues it and writes the result (`accept_down`, `send_owed`, `lookup`). `service91.rs`
 //! selects `Spell::Version` and `wire_value.rs` prints the four components.
 

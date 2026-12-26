@@ -23,7 +23,7 @@ mod tests;
 
 pub use boot::*;
 pub use clocks::timing;
-#[cfg(feature = "polled-io")]
+#[cfg(feature = "hal")]
 pub use drivers::fan::emergency_stop;
 pub use drivers::sup_tick;
 #[cfg(feature = "ports")]
@@ -40,7 +40,7 @@ pub use init::init;
 #[cfg(feature = "ports")]
 pub use resources::*;
 #[cfg(not(feature = "polled-io"))]
-pub use {drivers::fan as fan_clock, purifier_profiles::whole_hz::*, settings::*};
+pub use {purifier_profiles::whole_hz::*, settings::*};
 
 /// Continuous closed samples needed before allowing a start.
 pub const DOOR_CLOSE_STABLE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(50) {

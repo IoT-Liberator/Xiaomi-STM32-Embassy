@@ -7,7 +7,7 @@ Fails: mb3::a_fault_silences_the_buzzer: buzzer not silenced
 @@ -10,7 +10,6 @@
  #[inline(always)]
  fn stop() {
-     purifier_boards::fan_clock::emergency_stop();
+     purifier_boards::emergency_stop();
 -    purifier_boards::buzzer::emergency_silence();
  }
  

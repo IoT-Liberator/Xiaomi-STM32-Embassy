@@ -11,6 +11,8 @@ const USE: usize = Cell::FILTER_USE.index();
 const UID_LO: usize = Cell::FILTER_UID_LO.index();
 const UID_HI: usize = Cell::FILTER_UID_HI.index();
 
+pub(super) const FIELDS: [usize; 3] = [USE, UID_LO, UID_HI];
+
 impl Storage<Layout, { Cell::COUNT }> {
     fn filter_words(&self) -> [u32; 2] {
         FILTER_UID_RECORD.map(|index| self.confirmed[index].load(Ordering::Relaxed))
@@ -22,17 +24,6 @@ impl Storage<Layout, { Cell::COUNT }> {
         (self.recognised.load(Ordering::Acquire)
             && self.codec.record(UID_LO) == Some(FILTER_UID_RECORD.as_slice()))
         .then(|| filter_uid_state(self.filter_words()))
-    }
-
-    /// Flush unrelated settings independently of a failed filter write.
-    pub async fn flush_mb3_settings<B: I2c, D: DelayNs>(
-        &self,
-        bus: &mut B,
-        delay: &mut D,
-        report: impl FnMut(&'static str, Sync),
-    ) {
-        self.flush_except(bus, delay, &[USE, UID_LO, UID_HI], report)
-            .await;
     }
 
     /// Store the filter use with its optional identity. The bus owner is the only

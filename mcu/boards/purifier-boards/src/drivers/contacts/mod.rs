@@ -1,6 +1,7 @@
 //! Tachometer, door, lid and key edges on every board. `interrupts.rs` captures
 //! the active lines from the selected pin map. The motor task consumes latched
 //! openings even if the contact has already closed by the time it runs.
+//! The interrupt calls `fan::emergency_stop` on an opening.
 //! See `resources/motor.rs` for the final interlock and pulse accounting.
 //! The edge and pulses per revolution come from `crates/profiles/src/motor.rs`.
 //! `init.rs` enables the edges. Only 4 and 4 Pro have a separate lid input

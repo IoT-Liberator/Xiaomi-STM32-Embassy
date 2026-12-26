@@ -266,3 +266,45 @@ fn three_h_v17_words_survive_while_power_and_manual_level_change() {
         assert!(Stored::decode(model, &image, DEFAULT).is_none());
     }
 }
+
+/// A power cut between two distinct settings can leave either field new.
+/// Check both orders, with a reboot and a retry of the remaining field.
+/// This models complete field writes, without assuming multi-field atomicity.
+#[test]
+fn a_restart_between_power_and_buzzer_writes_preserves_each_completed_field() {
+    for model in Model::ALL {
+        let mut initial = [0xff; mb3::SIZE];
+        let len = Layout::new(model).prefix_len();
+        let initial = &mut initial[..len];
+        if model.hardware() == Hardware::Mb3 {
+            initial[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0");
+        } else if has_four_layout(model) {
+            initial[0x20..0x30].copy_from_slice(&FOUR_MARKER);
+        }
+        let mut end = DEFAULT;
+        end.settings.power = true;
+        end.settings.buzzer = false;
+        assert!(DEFAULT.update(model, initial, &end));
+        let base = Stored::decode(model, initial, DEFAULT).unwrap();
+        assert!(!base.settings.power && base.settings.buzzer);
+        end = base;
+        end.settings.power = true;
+        end.settings.buzzer = false;
+        let mut complete = initial.to_vec();
+        assert!(end.update(model, &mut complete, &base));
+        for power_first in [true, false] {
+            let mut first = base;
+            if power_first {
+                first.settings.power = true;
+            } else {
+                first.settings.buzzer = false;
+            }
+            let mut partial = initial.to_vec();
+            assert!(first.update(model, &mut partial, &base));
+            let recovered = Stored::decode(model, &partial, DEFAULT).unwrap();
+            assert_eq!(recovered, first, "{model:?}");
+            assert!(end.update(model, &mut partial, &recovered));
+            assert_eq!(partial, complete, "{model:?}");
+        }
+    }
+}

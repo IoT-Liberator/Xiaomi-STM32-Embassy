@@ -4,10 +4,10 @@ Fails: keeps_its_latched_motor_over_a_restart: the restart cleared the latch
 
 --- a/mcu/apps/purifier/src/motor.rs
 +++ b/mcu/apps/purifier/src/motor.rs
-@@ -206,7 +206,7 @@
-     let mut supervisor = RpmSupervisor::from_clock(motor_params());
+@@ -207,7 +207,7 @@
      #[cfg(not(hardware = "mb3"))]
      let mut supervisor = purifier::supervisor(crate::MODEL);
+     // On the 3H, the POWER branch in boot/boot_attempt.rs clears the cold-start record.
 -    if boot_attempt::was_latched() {
 +    if false {
          supervisor.latch();

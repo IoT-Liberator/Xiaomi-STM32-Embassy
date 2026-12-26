@@ -29,6 +29,8 @@ use crate::{Error, crc, word};
 /// * `docs/FUNCTIONS.md` — add the column in ALL order. The executable
 ///   contract is `sim/cortexsim/tests/functions/main.rs`.
 /// * `.github/workflows/cortexsim.yml` — add the selector to the batch matrix.
+///   `sim/cortexsim/examples/check_elf.rs` checks the new ELF against the
+///   register profile of the same reference board without a second selector.
 ///   `mcu/xtask/src/sim.rs` reuses the board's suites. Feature-specific defect
 ///   lists live in `sim/cortexsim/defects/*.patch`.
 ///

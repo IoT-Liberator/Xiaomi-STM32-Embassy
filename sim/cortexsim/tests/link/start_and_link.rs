@@ -348,3 +348,31 @@ pub fn answers_band_country_timer_and_areas() {
     s.establish();
     s.property(9, 10, "44");
 }
+
+/// Transfer images read settings before they poll the host. Queue Off at
+/// reset, delay restore with a bad read and reboot from the resulting bytes.
+pub fn the_first_host_command_follows_verified_restore() {
+    let id = crate::harness::image::board_id();
+    let mut first = transfer_with_manual_particles(id);
+    first.establish();
+    assert_eq!(first.set(2, 1, "true"), 0);
+    first.run(1200);
+    let mut s = transfer_with_manual_particles(id);
+    s.b.ee.borrow_mut().memory = first.b.ee.borrow().memory.clone();
+    s.b.ee.borrow_mut().glitch_on_read = 2;
+    s.b.host.queue.push_back("down set_properties 2 1 false".into());
+    while s.b.ee.borrow().reads < 3 {
+        assert!(s.now_ms() < 2000, "no settings read");
+        s.run(1);
+        assert!(s.b.host.sent.is_empty(), "host replied during restore");
+    }
+    s.run(4000);
+    assert_eq!(s.b.host.results.first().unwrap().1.split_whitespace().nth(3), Some("0"));
+    s.property(2, 1, "false");
+    assert!(s.b.ee.borrow().data_writes > 0, "no change from stored On");
+    let mut again = transfer_with_manual_particles(id);
+    again.b.ee.borrow_mut().memory = s.b.ee.borrow().memory.clone();
+    again.establish();
+    again.property(2, 1, "false");
+    assert_eq!(again.b.fan.borrow().run_episodes, 0);
+}

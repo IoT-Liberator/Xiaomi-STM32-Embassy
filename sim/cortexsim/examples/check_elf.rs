@@ -1,7 +1,7 @@
 //! Run each release ELF to the end of board initialization, then invoke
 //! the linked motor driver and interrupt handlers under CortexSim.
 //! From sim/cortexsim, after building the boards with xtask:
-//! cargo run --locked --release --example check_elf [-- mb3 meb1 mb5 vb4 za1]
+//! cargo run --locked --release --example check_elf [-- MODEL ...]
 //! The probe depends on the Rust release ABI, DWARF and llvm-tools. It
 //! checks programmed registers. It does not simulate physical fan motion.
 #[path = "check_elf/checks.rs"]
@@ -22,7 +22,9 @@ fn main() {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
-                println!("Usage: check_elf [--target-dir DIR] [mb3 meb1 mb5 vb4 za1]");
+                let ids = slot_image::Model::ALL.map(slot_image::Model::id);
+                println!("Usage: check_elf [--target-dir DIR] [MODEL ...]");
+                println!("Models (default all): {}", ids.join(" "));
                 return;
             }
             "--target-dir" => dir = args.next().expect("expected target directory").into(),

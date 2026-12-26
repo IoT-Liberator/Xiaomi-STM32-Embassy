@@ -27,6 +27,8 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     host_commands::an_open_door_stops_the_fan_under_garbage_on_the_link,
     contact_events::a_short_contact_pulse_stops_the_fan_and_reports_only_wired_events,
     contact_events::a_contact_present_at_start_is_not_an_opening,
+    host_commands::a_speed_burst_obeys_the_motor_change_interval,
+    start_and_link::the_first_host_command_follows_verified_restore,
     start_and_link::starts_answers_the_host_and_drives_its_fan,
     start_and_link::reads_its_sensors_and_keeps_its_settings,
     start_and_link::restores_its_settings_and_preserves_a_foreign_image,

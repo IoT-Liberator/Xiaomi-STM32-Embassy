@@ -9,7 +9,7 @@ static LOGGING: AtomicBool = AtomicBool::new(false);
 
 #[inline(always)]
 fn stop() {
-    purifier_boards::fan_clock::emergency_stop();
+    purifier_boards::emergency_stop();
     purifier_boards::buzzer::emergency_silence();
 }
 

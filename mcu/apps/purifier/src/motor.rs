@@ -16,12 +16,16 @@
 //! (`profile.rs` defines `Rpm::whole_hz`). The board's `drivers/fan/gated_timer.rs`
 //! writes PSC, ARR and CCR. Tachometer feedback comes from `Motor::pulse_delta`.
 //!
+//! **Deadline.** `drivers/deadline.rs` in the board crate preempts a stalled
+//! supervisor. The timer gate can stop the clock even with interrupts masked.
+//!
 //! **Stall recovery.** On the 3H, `MotorPort::report` saves the latch in retained
 //! RAM. Other boards record it before sequencing power in `motor/outputs.rs`.
 //! The board's `boot/boot_attempt.rs` preserves it across warm resets.
 //! `supervisor_task` restores it before the first motor pass.
 //!
 //! In crates/ui/src/keys, `panel/release.rs` arms the 3H restart on release.
+//! `RESTART_MS` and `CONFIRM_MS` in `mod.rs` set the hold and confirmation times.
 //! Only the next Touch press within the window emits `Effect::RestartFan`
 //! (`Panel::press` in `panel.rs`). `ui/display.rs` sends it to `runtime/control.rs`.
 //! `apply_panel` calls `request_fault_clear` here. `MotorLoop::pass` consumes
@@ -206,6 +210,7 @@ async fn supervisor_task(hardware: Motor) {
     let mut supervisor = RpmSupervisor::from_clock(motor_params());
     #[cfg(not(hardware = "mb3"))]
     let mut supervisor = purifier::supervisor(crate::MODEL);
+    // On the 3H, the POWER branch in boot/boot_attempt.rs clears the cold-start record.
     if boot_attempt::was_latched() {
         supervisor.latch();
         #[cfg(not(hardware = "mb3"))]

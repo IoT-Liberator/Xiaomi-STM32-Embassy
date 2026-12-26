@@ -25,7 +25,8 @@ pub(crate) mod contacts;
 #[cfg(feature = "hal")]
 #[allow(unsafe_code)]
 pub(crate) mod deadline;
-pub mod fan;
+#[cfg(feature = "hal")]
+pub(crate) mod fan;
 #[cfg(feature = "hal")]
 pub(crate) mod io;
 #[cfg(feature = "hal")]

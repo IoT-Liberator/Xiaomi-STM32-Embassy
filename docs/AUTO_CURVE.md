@@ -3,9 +3,10 @@
 **AutoCurve** calculates a continuous speed target from a one-minute PM2.5 mean,
 on all five models. Auto and Sleep each have their own response shape and speed
 cap. It runs from the first parameters that the host writes. Until then, and with
-an original Wi-Fi processor for good, Auto keeps the six steps of the original
-and Sleep its fixed speed. The parameters live in RAM: after a restart of the
-controller the host writes them again.
+the original Wi-Fi processor throughout operation, Auto uses the stock bands
+and Sleep its fixed speed. On the 3H, an intermediate speed in the lowest
+band gives seven possible Auto speeds for six curve anchors. The host writes
+the parameters to RAM again after each controller restart.
 
 ## 1. Normal operation across products
 

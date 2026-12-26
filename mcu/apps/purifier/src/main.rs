@@ -1,5 +1,6 @@
 //! One firmware entry. `apps/purifier/build.rs` resolves the Cargo feature
 //! to a product, then sets `cfg(hardware)` for that product's board.
+//! The 3H loader enters through boot/slot_entry.rs before main.
 //! Every board passes through runtime/ports.rs for startup and task ownership.
 //! Both schedules use `purifier_runtime::Cycle` and the motor task in `motor.rs`.
 //! For control through the PWM registers see `motor.rs`. For the installed

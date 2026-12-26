@@ -149,3 +149,35 @@ pub fn an_open_door_stops_the_fan_under_garbage_on_the_link() {
     u.establish();
     close(&mut u, clock);
 }
+
+/// All transfer products support Favorite, including Smartmi without Manual.
+/// Queue commands faster than the motor can accept new nonzero speeds.
+pub fn a_speed_burst_obeys_the_motor_change_interval() {
+    let mut u = Unit::running();
+    let (siid, piid) = u.ids().favorite;
+    let mut previous = u.clock();
+    let mut changes = vec![];
+    let before = u.host().results.len();
+    for tick in 0..150 {
+        if tick % 5 == 0 {
+            let level = if tick % 10 == 0 { 1 } else { 9 };
+            u.host().queue.push_back(format!("down set_properties {siid} {piid} {level}"));
+        }
+        u.run(20);
+        let speed = u.clock();
+        if speed != previous && speed != 0 {
+            changes.push(tick * 20);
+            previous = speed;
+        }
+    }
+    // Polls are at least 200 ms apart. Confirm that accepted requests
+    // outnumber the six changes the motor can make in three seconds.
+    let replies = &u.host().results[before..];
+    assert!(replies.len() > 6, "only {} commands", replies.len());
+    assert!(replies.iter().all(|(_, r)| r.split_whitespace().nth(3) == Some("0")), "{replies:?}");
+    assert!(changes.len() >= 3, "too few changes: {changes:?}");
+    assert!(changes.windows(2).all(|p| p[1] - p[0] >= 500), "{changes:?}");
+    u.door(true);
+    u.run(10);
+    assert_eq!(u.clock(), 0, "stops must bypass the limit");
+}
