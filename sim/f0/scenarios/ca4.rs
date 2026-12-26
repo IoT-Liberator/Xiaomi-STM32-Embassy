@@ -37,3 +37,17 @@ fn bad_climate_data_does_not_hide_water_fault_or_speed() {
         b"result 3 7 -4004 3 8 -4004 3 9 -4004 2 2 -4004 2 7 -4004 7 1 -4004\r",
     );
 }
+
+#[test]
+fn climate_only_sample_after_reset_cannot_revive_water_or_speed() {
+    let mut m = CA4.boot();
+    m.sample(&[0x8093_6666, 0xa200, 0, 124, 342]);
+    m.reset();
+    CA4.startup(&mut m);
+    m.sample(&[0x8093_6666, 0xa200]);
+    request(
+        &mut m,
+        b"down get_properties 2 7 7 1 3 9\r",
+        b"result 2 7 -4004 7 1 -4004 3 9 0 50\r",
+    );
+}

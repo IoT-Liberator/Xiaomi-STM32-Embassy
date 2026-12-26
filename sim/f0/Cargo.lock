@@ -11,6 +11,7 @@ dependencies = [
  "fan-boards",
  "humidifier",
  "humidifier-boards",
+ "slot-image",
  "smartmi-f0-board",
  "smartmi-link",
 ]
@@ -75,6 +76,10 @@ dependencies = [
 
 [[package]]
 name = "miio-device"
+version = "0.9.4"
+
+[[package]]
+name = "slot-image"
 version = "0.9.4"
 
 [[package]]

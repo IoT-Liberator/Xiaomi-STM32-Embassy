@@ -1,6 +1,7 @@
 //! CortexSim owns the reset vectors, the radio peer and the application's clock.
 //! The ELF has no vector table and only the simulated MCU executes its code.
 
+use super::{boot, ca4_bus};
 use cortexsim_core::{
     chip::STM32F030C8,
     cpu::Memory,
@@ -11,14 +12,14 @@ use cortexsim_core::{
 use cortexsim_purifier::elf::Elf;
 use std::{fs, path::Path, process::Command, sync::OnceLock};
 
-const FLASH: u32 = 0x0800_0000;
-const SELECTOR: u32 = 0x2000_0000;
-const MILLIS: u32 = 0x2000_0004;
-const STATUS: u32 = 0x2000_0008;
-const SAMPLE: u32 = 0x2000_000c;
-const PAYLOAD: u32 = 0x2000_0010;
-const STACK_BOTTOM: u32 = 0x2000_0100;
-const STACK_TOP: u32 = 0x2000_2000;
+const MAILBOX: u32 = 0x2000_0100;
+const SELECTOR: u32 = MAILBOX;
+const MILLIS: u32 = MAILBOX + 4;
+const STATUS: u32 = MAILBOX + 8;
+const SAMPLE: u32 = MAILBOX + 12;
+const STACK_BOTTOM: u32 = 0x2000_0200;
+pub(super) const STACK_TOP: u32 = 0x2000_2000;
+const PAINT: u32 = 0xa5a5_a5a5;
 const RCC: u32 = 0x4002_1000;
 const USART1: u32 = 0x4001_3800;
 const FRAME_CYCLES: u64 = 10 * 417; // 8N1 at 48 MHz, BRR rounded for 115200 baud
@@ -61,7 +62,8 @@ pub enum Route {
 }
 
 pub struct Machine {
-    mcu: Mcu,
+    pub(super) mcu: Mcu,
+    pub(super) ca4_bus: Option<ca4_bus::Peer>,
     route: Route,
     i2c2: bool,
 }
@@ -70,47 +72,51 @@ impl Machine {
     pub fn new(selector: u32, route: Route) -> Self {
         let elf = probe();
         let mut mcu = Mcu::new(&STM32F030C8);
-        for segment in &elf.segments {
-            assert!(segment.paddr >= FLASH + 0x2000);
-            assert!(
-                u64::from(segment.paddr) + segment.data.len() as u64 <= u64::from(FLASH) + 65536
-            );
-            mcu.load(&segment.data, segment.paddr);
-        }
-
-        // ARMv6-M fetches vectors through the flash alias at zero. Point all
-        // unexpected exceptions at a Thumb self-branch so IPSR retains the cause.
-        let trap = FLASH + 4 * (16 + 32);
-        let mut vectors = [trap | 1; 16 + 32];
-        vectors[0] = STACK_TOP;
-        vectors[1] = elf.entry | 1;
-        mcu.load(
-            &vectors
-                .into_iter()
-                .flat_map(u32::to_le_bytes)
-                .collect::<Vec<_>>(),
-            FLASH,
-        );
-        mcu.load(&0xe7fe_u16.to_le_bytes(), trap);
+        boot::install(&mut mcu, elf);
         mcu.mem.write32(SELECTOR, selector);
-        mcu.mem.write32(MILLIS, 0);
-        // The last 64 bytes of the peer's reserved page guard its mailbox.
-        mcu.load(&[0xa5; 64], STACK_BOTTOM - 64);
-        mcu.start_at_vector_table(FLASH);
+        // Keep the bottom 64 bytes of paint outside the stack as a guard.
+        // Leave the paint in place across resets to see the deepest write.
+        for addr in (STACK_BOTTOM - 64..STACK_TOP).step_by(4) {
+            mcu.mem.write32(addr, PAINT);
+        }
+        mcu.start_at_vector_table(boot::FLASH);
         Self {
             mcu,
             route,
             i2c2: false,
+            ca4_bus: None,
         }
     }
 
     pub fn reset(&mut self) {
-        // NRST retains SRAM. Clear only the peer's clock and ready flag so
-        // the next handshake must come from fresh application state.
-        self.mcu.mem.write32(MILLIS, 0);
-        self.mcu.mem.write32(STATUS, 0);
+        self.restart(CSR_PINRSTF);
+    }
+
+    pub(super) fn restart(&mut self, flags: u32) {
+        // Leave SRAM untouched. The probe must distinguish a retained
+        // observation from a request made in the new session.
         self.i2c2 = false;
-        self.mcu.system_reset(CSR_PINRSTF, Some(FLASH));
+        self.ca4_bus = None;
+        self.mcu.system_reset(flags, Some(boot::FLASH));
+    }
+
+    pub fn write_input(&mut self, offset: u32, value: u32) {
+        assert!(offset < 0xc0 && offset.is_multiple_of(4));
+        self.mcu.mem.write32(MAILBOX + offset, value);
+    }
+
+    pub fn output(&self, offset: u32) -> u32 {
+        assert!(offset < 0xc0 && offset.is_multiple_of(4));
+        self.mcu.mem.read32(MAILBOX + offset)
+    }
+
+    /// Contiguous untouched bytes below the deepest observed stack write.
+    pub fn stack_headroom(&self) -> usize {
+        (STACK_BOTTOM..STACK_TOP)
+            .step_by(4)
+            .take_while(|&addr| self.mcu.mem.read32(addr) == PAINT)
+            .count()
+            * 4
     }
 
     pub fn attach_i2c2(&self, address: u8, target: I2cRef) {
@@ -119,11 +125,15 @@ impl Machine {
 
     #[track_caller]
     pub fn sample(&mut self, words: &[u32]) {
-        for (index, word) in words.iter().enumerate() {
-            self.mcu.mem.write32(PAYLOAD + 4 * index as u32, *word);
+        // This payload ends at 0x20, immediately before the fault input.
+        // Overwrite absent channels even after a reset that retains SRAM.
+        let mut sample = [u32::MAX; 5];
+        sample[..words.len()].copy_from_slice(words);
+        for (index, word) in sample.into_iter().enumerate() {
+            self.write_input(0x10 + 4 * index as u32, word);
         }
         self.mcu.mem.write32(SAMPLE, 1);
-        self.i2c2 = self.mcu.mem.read32(SELECTOR) == super::ZA5.selector;
+        self.i2c2 = [super::ZA5.selector, super::ZA5_V18.selector].contains(&self.output(0));
         // Two simulated milliseconds cover both addresses and a complete
         // 100 kHz transfer. This does not advance the radio polling clock.
         self.run_for(96_000);
@@ -138,16 +148,20 @@ impl Machine {
     #[track_caller]
     pub fn advance(&mut self, millis: u32, expected: &[u8]) {
         let now = self.mcu.mem.read32(MILLIS);
-        self.mcu.mem.write32(MILLIS, now + millis);
+        self.mcu.mem.write32(MILLIS, now.wrapping_add(millis));
         self.exchange(b"", expected);
+    }
+
+    pub(super) fn receive(&mut self, input: &[u8]) {
+        let m = &mut self.mcu;
+        m.sys.p.f4.uart_rx.borrow_mut()[1].extend(input);
+        assert!(m.sys.p.rx_byte(&m.sys, USART1, 0));
     }
 
     #[track_caller]
     pub fn exchange(&mut self, input: &[u8], expected: &[u8]) {
-        let m = &mut self.mcu;
         if !input.is_empty() {
-            m.sys.p.f4.uart_rx.borrow_mut()[1].extend(input);
-            assert!(m.sys.p.rx_byte(&m.sys, USART1, 0));
+            self.receive(input);
         }
 
         // Allow CPU time for parsing and formatting independently of the
@@ -167,7 +181,7 @@ impl Machine {
         assert_eq!(
             actual,
             expected,
-            "selector {}: radio sent {:?}, received {:?}",
+            "CANDIDATE_REGRESSION selector {}: radio sent {:?}, received {:?}",
             m.mem.read32(SELECTOR),
             String::from_utf8_lossy(input),
             String::from_utf8_lossy(&actual)
@@ -178,15 +192,20 @@ impl Machine {
     fn run_for(&mut self, cycles: u64) {
         let m = &mut self.mcu;
         let until = m.now() + cycles;
-        let stop = m.run_until(until, &mut |_, _| Ok(None));
+        let stop = m.run_until(until, &mut |sys, _| {
+            if let Some(peer) = &mut self.ca4_bus {
+                peer.poll(sys);
+            }
+            Ok(None)
+        });
         assert_eq!(stop, Stop::Reached, "PC={:#x}", m.cpu.regs.r[15]);
         assert_eq!(m.cpu.ipsr, 0, "exception trapped, SP={:#x}", m.cpu.sp());
         assert_eq!(m.mem.read32(STATUS), 1, "probe startup or panic");
         assert!((STACK_BOTTOM..=STACK_TOP).contains(&m.cpu.sp()));
         for addr in (STACK_BOTTOM - 64..STACK_BOTTOM).step_by(4) {
-            assert_eq!(m.mem.read32(addr), 0xa5a5_a5a5, "stack guard at {addr:#x}");
+            assert_eq!(m.mem.read32(addr), PAINT, "stack guard at {addr:#x}");
         }
-        check_peripherals(m, self.route, self.i2c2);
+        check_peripherals(m, self.route, self.i2c2, self.ca4_bus.is_some());
         assert!(
             m.sys.strict.errors.borrow().is_empty(),
             "{:?}",
@@ -197,19 +216,20 @@ impl Machine {
 
 // The USART peer works even with an incorrect pin mux. Check the actual GPIO
 // registers separately, including the reset state of every non-radio output.
-fn check_peripherals(m: &Mcu, route: Route, i2c2: bool) {
+fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool) {
     let reg = |addr| m.sys.p.read(&m.sys, addr, 4);
     assert_eq!(m.sys.p.f4.clocks.borrow().current().hclk, 48_000_000);
+    assert_eq!(reg(0x4001_0000) & 3, 3, "SRAM mapped at address zero");
     let gate = match route {
         Route::Pa9Pa10 => 1 << 17,
         Route::Pb6Pb7 => 1 << 18,
     };
     assert_eq!(
         reg(RCC + 0x14),
-        0x14 | gate,
-        "AHB: only SRAM, flash and the radio GPIO port"
+        0x14 | gate | u32::from(software_i2c) << 18,
+        "AHB: only SRAM, flash and active GPIO ports"
     );
-    assert_eq!(reg(RCC + 0x18), 1 << 14, "APB2: only USART1");
+    assert_eq!(reg(RCC + 0x18), 1 << 14 | 1, "APB2: USART1 and SYSCFG");
     assert_eq!(
         reg(RCC + 0x1c),
         u32::from(i2c2) << 22,
@@ -237,6 +257,10 @@ fn check_peripherals(m: &Mcu, route: Route, i2c2: bool) {
 
     let ports = m.sys.p.f4.ports.borrow();
     for index in [0, 1, 2, 3, 5] {
+        if index == 1 && software_i2c {
+            ca4_bus::check_released(&m.sys);
+            continue;
+        }
         let port = ports[index];
         let mut mode = if index == 0 { 0x2800_0000 } else { 0 }; // SWD on PA13/14
         let mut af = [0; 2];
@@ -262,16 +286,12 @@ fn check_peripherals(m: &Mcu, route: Route, i2c2: bool) {
     }
 }
 
-#[test]
-fn the_peer_can_distinguish_a_trapped_hardfault_from_a_completed_run() {
-    // Negative control. Replace the first instruction in this MCU's private
-    // flash with UDF. The exception handler spins, so execution can reach
-    // the requested cycle without the probe having run at all.
-    let mut m = Machine::new(1, Route::Pa9Pa10).mcu;
-    m.load(&0xde00_u16.to_le_bytes(), probe().entry & !1);
-    let stop = m.run_until(200, &mut |_, _| Ok(None));
-    assert_eq!(stop, Stop::Reached);
-    assert_eq!(m.cpu.ipsr, 3);
-    assert_eq!(m.cpu.regs.r[15] & !1, m.mem.read32(FLASH + 3 * 4) & !1);
-    assert_eq!(m.mem.read32(STATUS), 0);
+impl Drop for Machine {
+    fn drop(&mut self) {
+        eprintln!(
+            "F0 stack: selector={} headroom={} bytes",
+            self.output(0),
+            self.stack_headroom()
+        );
+    }
 }

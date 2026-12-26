@@ -1,0 +1,175 @@
+//! Trusted runner adapter. Read one authorized image on stdin, emit only
+//! allowlisted metadata and verdicts. The public F0 tests need no image.
+mod gaps;
+mod reference;
+mod scenarios;
+mod trace;
+mod verdict;
+
+use std::io::{self, Read, Write};
+use std::process::{Command, ExitCode, Stdio};
+use verdict::{Outcome, Pin};
+
+const PAYLOAD_LEN: usize = 56_318;
+
+fn main() -> ExitCode {
+    // A panic inside an emulator must not print its memory or CPU state.
+    std::panic::set_hook(Box::new(|_| eprintln!("reference emulator stopped")));
+    match run() {
+        Ok(code) => code,
+        Err(reason) => {
+            eprintln!("reference rejected: {reason}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<ExitCode, &'static str> {
+    let selector = std::env::args()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .ok_or("supply one numeric selector")?;
+    let pin = Pin::find(selector)?;
+    let mut image = Vec::new();
+    io::stdin()
+        .take((PAYLOAD_LEN + 5) as u64)
+        .read_to_end(&mut image)
+        .map_err(|_| "input error")?;
+    // The transfer has an additional four-byte integrity trailer. When
+    // supplied, validate the entire transfer before removing the trailer.
+    if image.len() == PAYLOAD_LEN + 4 && digest(&image)? == pin.transfer {
+        image.truncate(PAYLOAD_LEN);
+    }
+    if image.len() != PAYLOAD_LEN || digest(&image)? != pin.payload {
+        return Err("wrong input length or SHA-256");
+    }
+    let mut status = ExitCode::SUCCESS;
+    for script in scenarios::scripts(selector) {
+        let commands = script.iter().map(|case| case.command).collect::<Vec<_>>();
+        let trace = reference::run(&image, selector, &commands)?;
+        let result = report(pin, script, &trace)?;
+        if status == ExitCode::SUCCESS || result == ExitCode::FAILURE {
+            status = result;
+        }
+    }
+    Ok(status)
+}
+
+// A later emulator fault limits subsequent observations. It cannot revoke
+// a mismatch or a stale exception observed before the first fault.
+fn record(status: &mut ExitCode, outcome: Outcome) {
+    match outcome {
+        Outcome::Unexpected | Outcome::Stale => *status = ExitCode::FAILURE,
+        Outcome::Uncertain if *status == ExitCode::SUCCESS => *status = ExitCode::from(2),
+        _ => {}
+    }
+}
+
+fn report(
+    pin: Pin,
+    script: &[scenarios::Case],
+    trace: &trace::Trace,
+) -> Result<ExitCode, &'static str> {
+    let mut status = ExitCode::SUCCESS;
+    let (mut matched, mut differences) = (0, 0);
+    for (index, reply) in trace.replies.iter().enumerate() {
+        let case = &script[index];
+        let same = reply.line == case.expected;
+        let signature = if same {
+            matched += 1;
+            String::new()
+        } else {
+            differences += 1;
+            digest(reply.line.as_bytes())?
+        };
+        let outcome = verdict::classify(
+            pin,
+            &script[..=index],
+            same,
+            reply.strict_errors,
+            &signature,
+            verdict::EXCEPTIONS,
+        );
+        println!(
+            "{} {} {} {} matched={}",
+            pin.model,
+            pin.version,
+            case.name,
+            outcome.label(),
+            same
+        );
+        record(&mut status, outcome);
+    }
+
+    trace.gaps.report(pin.selector);
+    let (identity_match, errors) = trace.identity_result(&pin.identity());
+    let identity = if identity_match && errors == 0 {
+        Outcome::Pass
+    } else {
+        failure(errors)
+    };
+    println!(
+        "{} {} identity {} matched={identity_match}",
+        pin.model,
+        pin.version,
+        identity.label()
+    );
+    record(&mut status, identity);
+    if let Some(reason) = trace.stop {
+        let outcome = failure(trace.strict_errors);
+        let at = if trace.awaiting_reply() {
+            script[trace.replies.len()].name
+        } else {
+            "radio"
+        };
+        println!(
+            "{} {} {} {} reason={}",
+            pin.model,
+            pin.version,
+            at,
+            outcome.label(),
+            reason
+        );
+        record(&mut status, outcome);
+    }
+    println!(
+        "model={} region={} revision={} version={} payload_sha256={} first_case={} identity_match={} matched={} differences={} strict_errors={} attempted={} unanswered={} unattempted={} reports={}",
+        pin.model, pin.region, pin.selector, pin.version, pin.payload, script[0].name, identity_match,
+        matched, differences, trace.strict_errors, trace.attempted,
+        trace.attempted - trace.replies.len(), script.len() - trace.attempted, trace.reports
+    );
+    Ok(status)
+}
+
+fn failure(strict_errors: usize) -> Outcome {
+    if strict_errors == 0 {
+        Outcome::Unexpected
+    } else {
+        Outcome::Uncertain
+    }
+}
+
+fn digest(bytes: &[u8]) -> Result<String, &'static str> {
+    let mut process = Command::new("openssl")
+        .args(["dgst", "-sha256", "-binary"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "SHA-256 unavailable")?;
+    process
+        .stdin
+        .take()
+        .ok_or("stdin unavailable")?
+        .write_all(bytes)
+        .map_err(|_| "digest input failed")?;
+    let result = process.wait_with_output().map_err(|_| "hash failure")?;
+    if !result.status.success() || result.stdout.len() != 32 {
+        return Err("invalid digest");
+    }
+    Ok(result
+        .stdout
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}

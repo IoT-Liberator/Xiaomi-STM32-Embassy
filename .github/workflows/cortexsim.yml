@@ -48,7 +48,10 @@ jobs:
             f0)
               rustup target add thumbv6m-none-eabi
               cargo fmt --manifest-path ../sim/f0/Cargo.toml --check
-              rustfmt --edition 2021 --check ../sim/f0/scenarios/main.rs
+              rustfmt --edition 2021 --check ../sim/f0/scenarios/main.rs ../sim/f0/comparison/main.rs
+              # No reference image, private network or credentials in pull requests.
+              cargo clippy --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference -- -D warnings
+              cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference
               cargo clippy --manifest-path ../sim/f0/Cargo.toml --release --locked --target thumbv6m-none-eabi -- -D warnings
               cargo clippy --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0 -- -D warnings
               cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0

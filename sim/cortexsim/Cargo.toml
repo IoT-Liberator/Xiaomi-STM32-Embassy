@@ -45,3 +45,8 @@ path = "../stock-bootloader/startup.rs"
 [[test]]
 name = "f0"
 path = "../f0/scenarios/main.rs"
+
+# Reads only a pre-authorized reference through stdin on a trusted runner.
+[[example]]
+name = "smartmi-reference"
+path = "../f0/comparison/main.rs"

@@ -1,10 +1,10 @@
-/* No vector table or boot header. CortexSim supplies the initial SP and PC.
- * The first 256 bytes of SRAM belong to the simulation peer. All other
- * mutable state lives on the stack, descending from 0x20002000. */
-ENTRY(probe)
+/* Simulation only. The ELF starts after the host-supplied application vectors.
+ * Neither a bootloader nor a vector table is linked into this probe. */
+ENTRY(reset)
+EXTERN(exception)
 MEMORY {
-    FLASH : ORIGIN = 0x08002000, LENGTH = 56K
-    RAM : ORIGIN = 0x20000100, LENGTH = 8K - 256
+    FLASH : ORIGIN = 0x08002100, LENGTH = 56K - 256
+    RAM : ORIGIN = 0x20000200, LENGTH = 8K - 512
 }
 SECTIONS {
     .text : { *(.text .text.*) *(.rodata .rodata.*) } > FLASH

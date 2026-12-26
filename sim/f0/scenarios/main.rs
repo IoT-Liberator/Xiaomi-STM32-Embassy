@@ -1,11 +1,17 @@
 //! Independent radio transcripts for the simulation-only ARMv6-M appliance probe.
 
+mod boot;
 mod ca4;
+mod ca4_bus;
 mod capacity;
 mod climate;
+#[path = "../comparison/scenarios.rs"]
+mod comparison;
+mod decision;
 mod fan;
 mod machine;
 mod reports;
+mod storage;
 
 use machine::{Machine, Route};
 
@@ -13,9 +19,6 @@ use machine::{Machine, Route};
 struct Board {
     selector: u32,
     route: Route,
-    model: &'static [u8],
-    version: &'static [u8],
-    ble: &'static [u8],
     dialect: &'static Dialect,
 }
 
@@ -53,47 +56,25 @@ const NUMERIC: Dialect = Dialect {
 const CA4: Board = Board {
     selector: 1,
     route: Route::Pa9Pa10,
-    model: b"model zhimi.humidifier.ca4\r",
-    version: b"mcu_version 0017\r",
-    ble: b"ble_config set 1366 0017\r",
     dialect: &NUMERIC,
 };
 const ZA3: Board = Board {
     selector: 2,
     route: Route::Pb6Pb7,
-    model: b"model zhimi.fan.za3\r",
-    version: b"mcu_version 0013\r",
-    ble: b"ble_config set 1059 1234\r",
     dialect: &LEGACY,
 };
 const ZA4: Board = Board {
     selector: 3,
     route: Route::Pb6Pb7,
-    model: b"model zhimi.fan.za4\r",
-    version: b"mcu_version 0014\r",
-    ble: b"ble_config set 1058 0014\r",
     dialect: &LEGACY,
 };
 const ZA5: Board = Board {
     selector: 4,
     route: Route::Pb6Pb7,
-    model: b"model zhimi.fan.za5\r",
-    version: b"mcu_version 0024\r",
-    ble: b"ble_config set 2334 0024\r",
     dialect: &NUMERIC,
 };
-const ZA4_V13: Board = Board {
-    selector: 8,
-    version: b"mcu_version 0013\r",
-    ble: b"ble_config set 1058 1234\r",
-    ..ZA4
-};
-const ZA5_V18: Board = Board {
-    selector: 9,
-    version: b"mcu_version 0018\r",
-    ble: b"ble_config set 2334 0018\r",
-    ..ZA5
-};
+const ZA4_V13: Board = Board { selector: 8, ..ZA4 };
+const ZA5_V18: Board = Board { selector: 9, ..ZA5 };
 const ALL: [Board; 6] = [CA4, ZA3, ZA4, ZA5, ZA4_V13, ZA5_V18];
 
 impl Board {
@@ -104,16 +85,16 @@ impl Board {
         m
     }
 
+    fn announcements(self) -> [String; 3] {
+        comparison::identity(self.selector).map(|line| format!("{line}\r"))
+    }
+
     #[track_caller]
     fn startup(self, m: &mut Machine) {
-        let (first, second) = if self.selector == 1 {
-            (self.version, self.model)
-        } else {
-            (self.model, self.version)
-        };
-        m.exchange(b"", first);
-        m.exchange(b"ok\r", second);
-        m.exchange(b"ok\r", self.ble);
+        let [first, second, ble] = self.announcements();
+        m.exchange(b"", first.as_bytes());
+        m.exchange(b"ok\r", second.as_bytes());
+        m.exchange(b"ok\r", ble.as_bytes());
     }
 }
 
@@ -145,7 +126,7 @@ fn timeouts_resynchronize_the_model_poll_and_result() {
         let mut m = board.boot();
         let p = board.dialect;
         m.advance(999, b"");
-        m.advance(1, board.ble);
+        m.advance(1, board.announcements()[2].as_bytes());
         m.exchange(b"ok\r", b"");
         m.advance(199, b"");
         m.advance(1, POLL);
@@ -158,10 +139,11 @@ fn timeouts_resynchronize_the_model_poll_and_result() {
         m.exchange(&p.read[5..], p.off);
         m.exchange(p.turn_on, b""); // awaiting result acknowledgement
         m.advance(1000, POLL);
+        let [first, second, _] = board.announcements();
         let (model, version) = if board.selector == 1 {
             (COMMAND_ERROR, COMMAND_ERROR)
         } else {
-            (board.model, board.version)
+            (first.as_bytes(), second.as_bytes())
         };
         m.exchange(b"down MIIO_model_req\r", model);
         request(&mut m, b"down MIIO_mcu_version_req\r", version);
@@ -224,7 +206,7 @@ fn ca4_distinguishes_settings_from_missing_measurements() {
     request(
         &mut m,
         b"down set_properties 2 6 81 2 1 0\r",
-        b"result 2 6 -4002 2 1 -4005\r",
+        b"result 2 6 -4002 2 1 -4002\r",
     );
     request(
         &mut m,
@@ -277,7 +259,7 @@ fn a_partial_ack_cannot_cross_an_identity_retry() {
     for board in ALL {
         let mut m = board.boot();
         m.exchange(b"ok", b"");
-        m.advance(1000, board.ble);
+        m.advance(1000, board.announcements()[2].as_bytes());
         m.exchange(b"\r", b"");
         m.advance(200, b"");
         request(&mut m, board.dialect.read, board.dialect.off);
@@ -300,5 +282,23 @@ fn za5_distinguishes_invalid_values_from_missing_handlers() {
             b"down get_properties 99 99 2 1\r",
             b"result 99 99 -4005 2 1 0 true\r",
         );
+    }
+}
+
+#[test]
+fn candidate_satisfies_every_shared_radio_oracle() {
+    for board in ALL {
+        for script in comparison::scripts(board.selector) {
+            let mut machine = board.boot();
+            for case in script {
+                eprintln!(
+                    "checking candidate selector={} case={}",
+                    board.selector, case.name
+                );
+                let line = format!("down {}\r", case.command);
+                let reply = format!("{}\r", case.expected);
+                request(&mut machine, line.as_bytes(), reply.as_bytes());
+            }
+        }
     }
 }

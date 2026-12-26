@@ -1,6 +1,8 @@
 //! STM32F030C8 clocks and GPIO mux shared by the simulated peripherals (RM0360).
 use smartmi_f0_board::Pin;
 
+/// Simulator mailbox after the SRAM vectors and retained reset notes.
+pub const MAILBOX: u32 = 0x2000_0100;
 pub const RCC: u32 = 0x4002_1000;
 const FLASH_ACR: u32 = 0x4002_2000;
 const GPIO_A: u32 = 0x4800_0000;
