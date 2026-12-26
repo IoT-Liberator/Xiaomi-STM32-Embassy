@@ -36,7 +36,7 @@ pub struct Ports {
     /// Active-low panel reset.
     pub oled_rst: Port<Output<'static>>,
     /// Reader reset polarity depends on the controller.
-    pub rfid_rst: Port<Output<'static>>,
+    pub(crate) rfid_rst: Option<Output<'static>>,
     /// Buffered link to the host.
     pub miio: Port<Serial>,
     pub(crate) pm_rx: Option<BufferedUartRx<'static>>,
@@ -48,12 +48,10 @@ pub struct Ports {
     pub(crate) storage: Option<Bus>,
     #[cfg(any(feature = "meb1", feature = "za1"))]
     pub(crate) climate: Option<Bus>,
-    #[cfg(feature = "za1")]
-    pub(crate) gestures: Serial,
+    #[cfg(feature = "polled-io")]
+    pub(crate) keys: Option<KeyInputs>,
     #[cfg(feature = "vb4")]
     pub(crate) buzzer_enable: Output<'static>,
-    #[cfg(feature = "polled-io")]
-    pub(crate) key: crate::drivers::contacts::Line,
     #[cfg(feature = "mb3")]
     /// Rising edge from the touch controller.
     pub touch_irq: crate::drivers::contacts::TouchInput,
@@ -62,8 +60,6 @@ pub struct Ports {
     pub(crate) light: lights::Light,
     #[cfg(feature = "polled-io")]
     pub(crate) _reserved: crate::board::idle::Reserved,
-    #[cfg(feature = "polled-io")]
-    pub(crate) other_keys: [Option<Input<'static>>; 2],
 
     /// Dedicated touch controller bus.
     #[cfg(feature = "mb3")]
@@ -83,7 +79,27 @@ pub struct Ports {
     pub(crate) _idle_high: [core::mem::ManuallyDrop<Output<'static>>; 2],
 }
 
+/// GPIO buttons or a touch interrupt, with the optional gesture receiver.
+#[cfg(feature = "polled-io")]
+pub struct KeyInputs {
+    pub(crate) key: crate::drivers::contacts::Line,
+    pub(crate) other_keys: [Option<Input<'static>>; 2],
+    #[cfg(feature = "za1")]
+    pub(crate) gestures: Serial,
+}
+
 impl Ports {
+    /// Move ownership of reset to the RFID task.
+    pub fn take_reader_reset(&mut self) -> Output<'static> {
+        self.rfid_rst.take().expect("reader reset already claimed")
+    }
+
+    /// Move the panel inputs to the sampler.
+    #[cfg(feature = "polled-io")]
+    pub fn take_keys(&mut self) -> KeyInputs {
+        self.keys.take().expect("key inputs already claimed")
+    }
+
     /// Transfer the motor, its interlocks and its deadline to the executor once.
     pub fn take_motor(&mut self) -> Motor {
         self.motor.take().expect("motor already claimed")

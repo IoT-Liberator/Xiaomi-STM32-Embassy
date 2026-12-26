@@ -166,14 +166,13 @@ pub fn init() -> Ports {
         motor,
         oled: Some(oled),
         oled_rst: Port { handle: oled_rst },
-        rfid_rst: Port { handle: rfid_rst },
+        rfid_rst: Some(rfid_rst),
         miio: Port { handle: miio },
         pm_rx: Some(pm_rx),
         pm_tx: Port { handle: pm_tx },
         storage: Some(storage),
         sensor: Port { handle: sensor },
-        #[cfg(feature = "za1")]
-        gestures,
+
         #[cfg(any(feature = "meb1", feature = "za1"))]
         climate: Some(climate.activate()),
         #[cfg(feature = "vb4")]
@@ -183,9 +182,12 @@ pub fn init() -> Ports {
         #[cfg(feature = "polled-io")]
         _reserved: p.reserved,
         #[cfg(feature = "polled-io")]
-        key,
-        #[cfg(feature = "polled-io")]
-        other_keys,
+        keys: Some(crate::resources::KeyInputs {
+            key,
+            other_keys,
+            #[cfg(feature = "za1")]
+            gestures,
+        }),
         #[cfg(feature = "mb3")]
         _idle_high: idle_high,
         #[cfg(feature = "mb3")]

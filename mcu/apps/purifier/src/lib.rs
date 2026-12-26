@@ -257,6 +257,16 @@ impl Appliance {
         self.filter.written();
     }
 
+    /// Pair an outstanding use update with the tag that earned it.
+    #[must_use]
+    pub fn pending_tag_write(&self) -> Option<([u8; 7], u32)> {
+        if self.filter.write_due() {
+            Some((self.filter.tag()?.uid, self.filter.use_s()))
+        } else {
+            None
+        }
+    }
+
     /// The tag has to be read now: a door was closed, or its use is behind.
     pub fn take_scan(&mut self) -> bool {
         core::mem::take(&mut self.rescan) || self.filter.write_due()

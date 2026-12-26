@@ -13,11 +13,6 @@ impl Ports {
         self.oled_rst.handle.set_level(Level::from(!asserted));
     }
 
-    /// Raw reset level. RFID controller variants differ in polarity.
-    pub fn rfid_reset(&mut self, high: bool) {
-        self.rfid_rst.handle.set_level(Level::from(high));
-    }
-
     /// Enqueue a complete MIIO transmission. The UART interrupt drains it.
     pub fn uart_write(&mut self, bytes: &[u8]) {
         // The buffer holds a whole line. With the last one gone the write cannot
@@ -47,6 +42,26 @@ impl Ports {
         let _ = self.pm_tx.handle.write_all(bytes);
     }
 
+    /// Lights beside the display, percent of each channel.
+    pub fn lights(&mut self, lamps: [u8; lights::LAMPS]) {
+        self.light.show(lamps);
+    }
+
+    /// The particle sensor runs while its line is high.
+    pub fn sensor(&mut self, on: bool) {
+        self.sensor.handle.set_level(Level::from(on));
+    }
+
+    /// Start a tone.
+    pub fn tone(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
+        // It stays high from the first tone on, silent or not.
+        #[cfg(feature = "vb4")]
+        self.buzzer_enable.set_high();
+        buzzer::play(notes);
+    }
+}
+
+impl super::KeyInputs {
     /// Take one gesture byte on Smartmi. Other products have no such port.
     pub fn gesture_read(&mut self) -> Option<u8> {
         #[cfg(feature = "za1")]
@@ -67,23 +82,5 @@ impl Ports {
             self.other_keys[0].as_ref().is_some_and(Input::is_low),
             self.other_keys[1].as_ref().is_some_and(Input::is_low),
         ])
-    }
-
-    /// Lights beside the display, percent of each channel.
-    pub fn lights(&mut self, lamps: [u8; lights::LAMPS]) {
-        self.light.show(lamps);
-    }
-
-    /// The particle sensor runs while its line is high.
-    pub fn sensor(&mut self, on: bool) {
-        self.sensor.handle.set_level(Level::from(on));
-    }
-
-    /// Start a tone.
-    pub fn tone(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
-        // It stays high from the first tone on, silent or not.
-        #[cfg(feature = "vb4")]
-        self.buzzer_enable.set_high();
-        buzzer::play(notes);
     }
 }

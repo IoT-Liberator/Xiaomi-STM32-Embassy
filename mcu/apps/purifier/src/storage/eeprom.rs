@@ -130,10 +130,15 @@ pub fn value(cell: Cell) -> Option<u32> {
 }
 
 /// Load the image, then keep the written fields at their targets.
-pub async fn run<B: embedded_hal_async::i2c::I2c>(
-    bus: &mut B,
+#[embassy_executor::task]
+pub async fn writer(
+    shared: &'static crate::runtime::shared_bus::SharedBus,
     image: &'static mut [u8; mb3::SIZE],
 ) {
+    run(&mut purifier_sensors::bus::Shared(shared), image).await;
+}
+
+async fn run<B: embedded_hal_async::i2c::I2c>(bus: &mut B, image: &'static mut [u8; mb3::SIZE]) {
     load(bus, image).await;
     let mut held_logged = false;
     loop {

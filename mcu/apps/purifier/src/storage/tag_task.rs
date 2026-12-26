@@ -1,10 +1,7 @@
-//! 3H filter tag on I2C1. Read the UID, then, after the password v17 derives from
-//! it ([`drv_clrc663::xiaomi::password`]), pages 4–7 (for the host, uninterpreted) and the
-//! filter use stored on the tag (page 8, weighted seconds, as v17 reads it).
-//!
-//! The tag is read at start, every 300 running seconds (asked by `filter.rs`, as v17 checks it
-//! after each 300 passes) and, in addition to v17, when the filter door closes. The
-//! reader answers only with its reset line (PB8) low; v17 pulses it high for 10 ms first.
+//! One reader task for the filter tag. The filter account requests a scan
+//! after closing the door and when a write is due. Only the matching tag
+//! in the same closed-door interval may receive the pending write.
+//! The 3H additionally binds the tag to the counter stored in its EEPROM.
 use core::cell::Cell;
 use embassy_stm32::gpio::Output;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
@@ -29,11 +26,13 @@ static SCAN: Mutex<CriticalSectionRawMutex, Cell<Scan>> = Mutex::new(Cell::new(S
 }));
 
 /// A tag with a readable use counter from the current closed-door period.
+#[cfg(hardware = "mb3")]
 pub fn latest() -> Option<TagRead> {
     observed().filter(|tag| tag.use_s.is_some())
 }
 
 /// Tag telemetry may include an identity whose use page could not be read.
+#[cfg(hardware = "mb3")]
 pub fn observed() -> Option<TagRead> {
     SCAN.lock(|scan| scan.get().latest)
 }
@@ -53,6 +52,9 @@ pub fn invalidate() {
     });
     if invalidated {
         TAG.reset();
+        note_use(None);
+        #[cfg(not(hardware = "mb3"))]
+        MISSING.reset();
     }
 }
 static READ_NOW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -78,17 +80,98 @@ pub fn note_use(target: WriteBack) {
 }
 
 /// Request an early scan and write-back for the matching tag behind the closed door.
+#[cfg(hardware = "mb3")]
 pub fn write_now() {
     READ_NOW.signal(());
 }
 
-/// Release the reader from reset, then read the tag at start and whenever asked.
-pub async fn poll<B: I2c>(mut bus: B, mut reset: Output<'static>) -> ! {
+#[cfg(not(hardware = "mb3"))]
+static MISSING: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// The control task alone changes the account. A fresh request supersedes
+/// a pending write if the host adjusts the hours during a scan.
+#[cfg(not(hardware = "mb3"))]
+pub(crate) fn update(app: &mut purifier::Appliance, open: bool) {
+    if open {
+        invalidate();
+        return;
+    }
+    if MISSING.try_take().is_some() && !app.tag_known() {
+        app.tag_missing();
+    }
+    if let Some(tag) = TAG.try_take()
+        && let Some(seconds) = tag.use_s
+    {
+        app.tag_read(tag.uid, seconds);
+        if let Some(pages) = tag.pages {
+            app.tag_pages(pages);
+        }
+    }
+    if app.take_scan() {
+        note_use(app.pending_tag_write());
+        app.tag_written();
+        request_read();
+    }
+}
+
+/// The alternate Elite reader has inverse reset polarity and another
+/// register map. Leave it in reset without issuing CLRC663 writes.
+async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
+    #[cfg(hardware = "meb1")]
+    {
+        reset.set_low();
+        Timer::after_millis(10).await;
+    }
     reset.set_high();
     Timer::after_millis(10).await;
+    #[cfg(hardware = "meb1")]
+    {
+        let version = drv_clrc663::Clrc663::new(Delay).read(bus, 0x37).await.ok();
+        if product_inputs::reader(crate::MODEL, version, None) == product_inputs::Reader::Alternate
+        {
+            reset.set_low();
+            core::future::pending::<()>().await;
+        }
+    }
     reset.set_low();
     Timer::after_millis(20).await;
+    #[cfg(hardware = "mb3")]
+    let _ = bus;
+    #[cfg(not(hardware = "mb3"))]
+    loop {
+        let id = drv_clrc663::Clrc663::new(Delay)
+            .read(bus, drv_clrc663::reg::VERSION)
+            .await
+            .ok();
+        if product_inputs::reader(crate::MODEL, None, id) == product_inputs::Reader::Clrc663 {
+            return;
+        }
+        reset.set_high();
+        Timer::after_millis(10).await;
+        reset.set_low();
+        Timer::after_millis(20).await;
+        let id = drv_clrc663::Clrc663::new(Delay)
+            .read(bus, drv_clrc663::reg::VERSION)
+            .await
+            .ok();
+        if product_inputs::reader(crate::MODEL, None, id) == product_inputs::Reader::Clrc663 {
+            return;
+        }
+        MISSING.signal(());
+        Timer::after_millis(5000).await;
+    }
+}
+
+#[embassy_executor::task]
+pub async fn reader(
+    shared: &'static crate::runtime::shared_bus::SharedBus,
+    mut reset: Output<'static>,
+) {
+    let mut bus = purifier_sensors::bus::Shared(shared);
+    start(&mut bus, &mut reset).await;
     let mut reader = drv_clrc663::Clrc663::new(Delay);
+    #[cfg(not(hardware = "mb3"))]
+    let mut tries = 0u8;
     let mut errors = 0u32;
     let mut last: Option<TagRead> = None;
     loop {
@@ -120,6 +203,26 @@ pub async fn poll<B: I2c>(mut bus: B, mut reset: Output<'static>) -> ! {
             READ_NOW.wait().await;
             continue;
         }
+        #[cfg(not(hardware = "mb3"))]
+        if !matches!(&result, Ok((tag, _)) if tag.use_s.is_some()) && scan.latest.is_none() {
+            tries = tries.saturating_add(1);
+            let delay = if tries < 10 {
+                100
+            } else {
+                MISSING.signal(());
+                5000
+            };
+            if embassy_time::with_timeout(
+                embassy_time::Duration::from_millis(delay),
+                READ_NOW.wait(),
+            )
+            .await
+            .is_ok()
+            {
+                tries = 0;
+            }
+            continue;
+        }
         match result {
             Ok((tag, status)) => {
                 // A different UID revokes the old write target even if we
@@ -140,6 +243,11 @@ pub async fn poll<B: I2c>(mut bus: B, mut reset: Output<'static>) -> ! {
                     defmt::info!("rfid: tag use={} pages={}", tag.use_s, tag.pages.is_some());
                 }
                 last = Some(tag);
+                #[cfg(not(hardware = "mb3"))]
+                {
+                    tries = 0;
+                    MISSING.reset();
+                }
                 publish(Some(tag));
                 TAG.signal(tag);
             }

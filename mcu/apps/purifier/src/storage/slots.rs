@@ -1,13 +1,11 @@
-//! Restore the mapped EEPROM prefix and alternate pending writes with filter tag reads.
+//! Restore the mapped EEPROM prefix and stage updates for the EEPROM task.
 //! The climate task uses the same bus on 4 and 4 Pro, between two transfers.
-use super::tag_poll::Probe;
 use crate::MODEL;
 use crate::runtime::shared_bus::SharedBus;
 use drv_ee24::{CHUNK, Ee24};
 use embassy_time::Delay;
 use product_inputs::Hardware;
 use purifier::{Appliance, Stats};
-use purifier_boards::Ports;
 use purifier_sensors::bus::Shared;
 use purifier_storage::Storage as SettingsMemory;
 use purifier_storage::layout::{Layout, Property, Stored};
@@ -40,30 +38,24 @@ const LOADS: u8 = 3;
 /// Only the occupied prefix is needed for decoding and staging changes.
 /// The shared writer confirms each mapped field by reading it back.
 pub(crate) struct Storage {
-    memory: SettingsMemory<Layout, 64>,
     target: [u8; LEN],
     snapshot: Option<Stored>,
     fahrenheit: bool,
     country: Option<i32>,
     stats: Option<Stats>,
-    cursor: usize,
     gas: Option<[u8; 24]>,
-    reader: Probe,
     bus: &'static SharedBus,
 }
 
 impl Storage {
     pub(crate) const fn new(bus: &'static SharedBus) -> Self {
         Self {
-            memory: SettingsMemory::new(EEPROM, LAYOUT),
             target: [0; LEN],
             snapshot: None,
             fahrenheit: false,
             country: None,
             stats: None,
-            cursor: 0,
             gas: None,
-            reader: Probe::new(),
             bus,
         }
     }
@@ -74,11 +66,7 @@ impl Storage {
         // A bus that was blocked is free after the first try.
         let mut verified = false;
         for _ in 0..LOADS {
-            if let Ok(recognised) = self
-                .memory
-                .load(&mut Shared(self.bus), &mut self.target)
-                .await
-            {
+            if let Ok(recognised) = MEMORY.load(&mut Shared(self.bus), &mut self.target).await {
                 verified = recognised;
                 break;
             }
@@ -143,7 +131,7 @@ impl Storage {
         }
     }
 
-    fn observe(&mut self, app: &Appliance) {
+    pub(crate) fn observe(&mut self, app: &Appliance) {
         let Some(previous) = self.snapshot else {
             return;
         };
@@ -190,20 +178,23 @@ impl Storage {
             self.country = country;
         }
         if changed {
-            self.memory.stage(&self.target);
+            MEMORY.stage(&self.target);
         }
     }
+}
 
-    /// Reset, protocol start, tag selection and field shutdown share the loop
-    /// with settings writes. Never combine a timed RF exchange and a write cycle.
-    pub(crate) async fn tick(&mut self, ports: &mut Ports, app: &mut Appliance, now_ms: u64) {
-        self.observe(app);
-        if self.reader.due(app, now_ms) {
-            self.reader.step(ports, self.bus, app).await;
-        } else if self.snapshot.is_some() {
-            self.memory
-                .flush_next(&mut self.cursor, &mut Shared(self.bus), &mut Delay)
-                .await;
-        }
+static MEMORY: SettingsMemory<Layout, 64> = SettingsMemory::new(EEPROM, LAYOUT);
+
+/// Only the writer touches the bus after startup. Control may stage newer
+/// values during a write. Readback confirms the value actually sent.
+#[embassy_executor::task]
+pub(crate) async fn writer(bus: &'static SharedBus) {
+    let mut cursor = 0;
+    loop {
+        embassy_time::Timer::after_millis(5).await;
+        crate::note::step(crate::note::STORAGE);
+        MEMORY
+            .flush_next(&mut cursor, &mut Shared(bus), &mut Delay)
+            .await;
     }
 }

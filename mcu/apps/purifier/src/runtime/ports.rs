@@ -48,6 +48,7 @@ fn spawn_tasks(spawner: Spawner, mut ports: purifier_boards::Ports, cause: u8) {
     use purifier_storage::layout::mb3::SIZE;
     let oled = ports.take_oled();
     let rx = ports.take_particle_rx();
+    let reset = ports.take_reader_reset();
     let bus = shared_bus::share!(ports.take_storage());
     purifier_boards::watchdog::feed();
     let nv_image =
@@ -72,10 +73,8 @@ fn spawn_tasks(spawner: Spawner, mut ports: purifier_boards::Ports, cause: u8) {
     spawner.spawn(button::button_task(ports.button).expect("spawn button task"));
     spawner.spawn(touch::touch_task(ports.touch_i2c, ports.touch_irq).expect("spawn touch task"));
     spawner.spawn(filter::filter_task().expect("spawn filter task"));
-    spawner.spawn(
-        shared_bus::storage_task(bus, nv_image, ports.rfid_rst.into_task())
-            .expect("spawn storage task"),
-    );
+    spawner.spawn(crate::storage::eeprom::writer(bus, nv_image).expect("settings writer"));
+    spawner.spawn(crate::storage::tag_task::reader(bus, reset).expect("tag reader"));
     spawner.spawn(climate::climate_task(bus).expect("spawn climate task"));
 }
 

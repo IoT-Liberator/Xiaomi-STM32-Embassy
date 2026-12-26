@@ -39,7 +39,7 @@ fn ms() -> u64 {
 
 use super::shared_bus::{SharedBus, share};
 use crate::sensors::climate::{TH_READING, climate_task};
-use crate::ui::keys::{Touch, read_panel};
+use crate::ui::keys::{read_panel, sample};
 
 pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
     health::step();
@@ -62,10 +62,14 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
     let climate_bus: &'static SharedBus = share!(ports.take_climate());
     #[cfg(any(hardware = "mb5", hardware = "vb4"))]
     let climate_bus = storage_bus;
-    let mut touch = Touch::new(climate_bus);
     let mut store = storage::Storage::new(storage_bus);
     health::step();
     store.load(&mut app).await;
+    spawner.spawn(sample(ports.take_keys(), climate_bus).expect("key sampler"));
+    spawner.spawn(storage::slots::writer(storage_bus).expect("settings writer"));
+    spawner.spawn(
+        storage::tag_task::reader(storage_bus, ports.take_reader_reset()).expect("tag reader"),
+    );
     health::step();
     spawner.spawn(health::healthy_task().expect("health task"));
     spawner.spawn(
@@ -106,18 +110,11 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
                 store.note_gas(history);
             }
         }
-        read_panel(
-            &mut ports,
-            &mut app,
-            &mut panel,
-            &mut keys,
-            &mut touch,
-            &mut gestures,
-            now,
-        )
-        .await;
+        read_panel(&mut app, &mut panel, &mut keys, &mut gestures, now);
+        let contacts = motor::contacts();
+        storage::tag_task::update(&mut app, contacts != 0);
         note::step(note::CONTROL);
-        let decision = app.control(now, motor::contacts(), motor::feedback());
+        let decision = app.control(now, contacts, motor::feedback());
         motor::request(&decision);
         ports.sensor(decision.outputs.sensor);
         ports.lights(decision.outputs.lights);
@@ -136,7 +133,7 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
             ports.uart_write(frame);
         }
         note::step(note::STORAGE);
-        store.tick(&mut ports, &mut app, ms()).await;
+        store.observe(&app);
         note::step(note::DISPLAY);
         if now >= next_frame {
             let mut status = panel.status_from_link(now, &mut app.link, settings, &snap);
