@@ -17,7 +17,7 @@ Direction is relative to the MCU. Stock init is the flash address of the
 GPIO configuration call. Pins can share a call. PP means push-pull and
 OD means open-drain. SCL is readable for clock stretching. The GPIO mode
 column describes the stock mux. EXTI lines, reserved functions and held
-levels describe the [Rust binding](../mcu/boards/purifier-boards/src/board.rs).
+levels describe the [Rust binding](../mcu/boards/purifier-boards/src/board/init.rs).
 Reserved pins retain their mode with the peripheral idle.
 
 AF numbers use the STM32F4 convention. The default here is low output
@@ -88,7 +88,7 @@ belongs to the backlight pin pair.
   on PA3. Its TX pad is mapped even though TE is clear. The stock
   diagnostic port uses USART6 at 115200 baud. Rust reserves that pair.
 - I2C1 at 400 kHz serves the [EEPROM](DRIVER_EEPROM.md) at `0x50` and
-  [RFID](DRIVER_RFID.md) at `0x28`. The [reader selection](../mcu/apps/purifier/src/storage.rs)
+  [RFID](DRIVER_RFID.md) at `0x28`. The [reader selection](../mcu/apps/purifier/src/storage/tag.rs)
   tests the alternate reader with a low-to-high PC12 transition. The
   CLRC663-compatible path releases reset low. The alternate register map
   is recognized and left in reset.

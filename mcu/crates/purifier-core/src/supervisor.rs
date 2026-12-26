@@ -1,11 +1,5 @@
-//! Motor safety supervisor; see `docs/SUPERVISOR.md`. The motor loop of the 3H and the RPM
-//! supervisor of the other models ([`crate::motor`]) step it.
-//!
-//! `door_params_gate` implements R1–R2; `rate_limit` R3–R5;
-//! `monitor_stall`, `record_stall`, `clear_fault`, `expire_backoff`, and `update_monitoring`
-//! implement R6–R9; `MotorParams::new` validates R10; saturating time
-//! operations implement R8 and R11; `pulse_less_budget` implements R12;
-//! `supervision_fault` implements R13–R14.
+//! Motor safety supervisor for all models. See `docs/SUPERVISOR.md` for the
+//! rules and tests. The shared motor loop uses [`crate::motor::RpmSupervisor`].
 use crate::MotorParams;
 use core::num::NonZeroU16;
 
@@ -32,9 +26,9 @@ impl Instant {
 /// Abstract board action.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Drive<S = NonZeroU16> {
-    /// Abstract safe stop: no clock, with board-defined stop action (R1–R3, R6, R12).
+    /// Abstract safe stop: no clock, with board-defined stop action.
     Stop,
-    /// Positive command in the controller’s native unit. On the 3H whole Hz, elsewhere RPM.
+    /// Positive command in the controller’s native unit. The motor loop uses RPM.
     Run(S),
 }
 /// Door observation.
@@ -96,7 +90,7 @@ pub enum StallState {
     Latched,
 }
 /// Internal fault state. The retry timer exists only inside `Backoff`, so no timer can
-/// release a latch: only `clear_fault` leaves `Latched` (R6).
+/// release a latch: only `clear_fault` leaves `Latched`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Fault {
     None,
@@ -108,7 +102,7 @@ enum Fault {
 pub struct Inputs {
     /// Door state.
     pub door: Door,
-    /// Tach pulses counted since the previous step, including zero (R6, R12).
+    /// Tach pulses counted since the previous step, including zero.
     pub tach_pulses: u32,
 }
 /// Supervisor decision.
@@ -121,7 +115,7 @@ pub struct Output<S = NonZeroU16> {
     /// Stall status.
     pub stall: StallState,
 }
-/// Stateful safety authority for one boot (R1–R14).
+/// Stateful safety authority for one boot.
 ///
 /// All requests pass through this supervisor; unknown parameters inhibit drive.
 /// The caller must apply each output and call `step` on door edges and periodically.
@@ -167,7 +161,7 @@ impl Supervisor {
     }
     /// Store the latest requested frequency in Hz; zero requests a stop.
     /// Nonzero values are clamped to the configured range; application occurs
-    /// only in `step`, subject to safety and rate limiting (R3–R5).
+    /// only in `step`, subject to safety and rate limiting.
     pub fn request(&mut self, hz: u16) {
         self.request = match self.params {
             Some(p) if hz != 0 => hz.clamp(p.min_run_hz(), p.max_hz()),
@@ -178,7 +172,7 @@ impl Supervisor {
     pub fn latch(&mut self) {
         self.fault = Fault::Latched;
     }
-    /// Clear a latch only in response to a deliberate local user action (R6–R7).
+    /// Clear a latch only in response to a deliberate local user action.
     /// Returns true and resets attempts and the pulse-less budget only if latched;
     /// in Healthy and Backoff states returns false without changing anything.
     /// The last output is unchanged until `step`; other inhibits remain effective.
@@ -203,12 +197,12 @@ impl Supervisor {
     }
     /// Advance safety using boot-relative milliseconds and the latest inputs.
     /// Call on every door edge and periodically; apply the returned drive
-    /// verbatim. Stops are immediate, while starts and changes are limited
-    /// (R1–R9, R12–R14). Backwards time while running records a stall (R8, R14).
+    /// verbatim. Stops are immediate, while starts and changes are limited.
+    /// Backwards time while running records a stall.
     pub fn step(&mut self, now: Instant, inputs: Inputs) -> Output {
         let went_backwards = self.previous_step.is_some_and(|previous| now < previous);
         // Every stored timestamp comes from this clamped clock, so a backwards
-        // glitch can neither shorten a backoff nor bypass the rate limit (R14).
+        // glitch can neither shorten a backoff nor bypass the rate limit.
         let now = self
             .previous_step
             .map_or(now, |previous| core::cmp::max(previous, now));

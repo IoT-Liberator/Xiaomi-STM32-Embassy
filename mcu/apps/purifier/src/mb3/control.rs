@@ -7,11 +7,11 @@ use crate::mb3::{pm::PM_READING, th::TH_READING};
 use core::sync::atomic::Ordering;
 use embassy_futures::select::{Either3, Either4};
 use purifier_runtime::{Cycle, Effects, Inputs};
-mod mb3;
+mod settings;
 use embassy_time::{Duration, Timer};
 use embedded_io_async::{Read, Write};
-use mb3::{apply_speeds, load_stock, persist, restore_settings};
 use purifier_core::Instant;
+use settings::{apply_speeds, load_stock, persist, restore_settings};
 
 #[embassy_executor::task]
 pub async fn control_link_task(uart: embassy_stm32::usart::BufferedUart<'static>) {

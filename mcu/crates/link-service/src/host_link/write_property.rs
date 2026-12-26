@@ -50,7 +50,7 @@ impl Front {
             return self.service91_code(ctl, index, prop);
         }
         let profile = self.miio.profile();
-        if !profile.uses_v17() {
+        if !profile.uses_mb3_properties() {
             if self.product.power_refused
                 && profile.field((siid, prop.piid)) == Some(Field::Power)
                 && prop.value == Scalar::Bool(true)

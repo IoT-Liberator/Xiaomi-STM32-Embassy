@@ -177,7 +177,7 @@ mod tests {
         FanDrive::new(Mock::default(), WholeHz)
     }
     #[test]
-    fn new_and_repeated_stop_logs() {
+    fn a_new_drive_stops_the_timer_once() {
         let mut d = drive();
         assert_eq!(d.hw.log, [Call::Stop]);
         d.hw.log.clear();
@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(d.hw.log, []);
     }
     #[test]
-    fn transitions_logs() {
+    fn a_new_speed_stops_and_restarts_the_timer_and_the_same_one_does_not() {
         let mut d = drive();
         for hz in [100, 200] {
             d.hw.log.clear();
@@ -206,7 +206,7 @@ mod tests {
         assert_eq!(d.hw.log, [Call::Stop]);
     }
     #[test]
-    fn divider_and_placeholder() {
+    fn every_frequency_has_the_nearest_divider_with_half_duty() {
         assert!(Divider::for_hz(1, NonZeroU16::MIN).is_none());
         assert!(Divider::for_hz(0, NonZeroU16::MIN).is_none());
         for hz in 1..=u16::MAX {

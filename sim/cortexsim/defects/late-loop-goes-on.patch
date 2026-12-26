@@ -4,8 +4,7 @@ Fails: the_motor_executor_is_preempted_if_it_stalls: deadline did not preempt th
 
 --- a/mcu/boards/purifier-boards/src/board/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/board/deadline.rs
-@@ -52,6 +52,7 @@
-     if debug_halt::debugger_attached() {
+@@ -53,5 +53,6 @@
          sup_tick::recover_debug_halt();
      } else {
 -        super::start::fault(purifier_core::boot::why::DEADLINE);

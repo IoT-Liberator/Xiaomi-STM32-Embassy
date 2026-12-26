@@ -122,7 +122,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mapping_and_helpers() {
+    fn speeds_are_kept_in_the_order_of_their_properties() {
         let level = [390, 770, 1300, 1600, 1900, 2150];
         let speeds = Stock::speeds_from(level, 2150);
         assert_eq!(speeds, [2150, 1900, 1600, 1300, 770, 390, 2150]);
@@ -144,10 +144,22 @@ mod tests {
         assert_eq!(stock.level_speeds(), level);
         assert_eq!(stock.favorite_index(), 14);
         assert_eq!(favorite_index(1000), None);
+    }
+
+    #[test]
+    fn volume_is_counted_only_at_a_listed_speed() {
         assert_eq!(Stock::volume_for(300, 2150), 33);
         assert_eq!(Stock::volume_for(300, 1000), 0);
+    }
+
+    #[test]
+    fn the_good_limit_lies_strictly_between_its_neighbours() {
         assert!(Stock::aqi_good_ok(36) && Stock::aqi_good_ok(114));
         assert!(!Stock::aqi_good_ok(35) && !Stock::aqi_good_ok(115));
+    }
+
+    #[test]
+    fn a_band_begins_above_its_lower_limit() {
         assert_eq!(aqi_band(35, STOCK_BANDS), 0);
         assert_eq!(aqi_band(36, STOCK_BANDS), 1);
         assert_eq!(aqi_band(251, STOCK_BANDS), 5);

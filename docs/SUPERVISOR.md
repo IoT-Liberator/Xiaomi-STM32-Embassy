@@ -29,9 +29,6 @@ stateDiagram-v2
 
 ## Rules and boundaries
 
-The rule numbers also appear in the [unit tests](../mcu/crates/purifier-core/tests/supervisor.rs)
-and [property tests](../mcu/crates/purifier-core/tests/supervisor_prop.rs).
-
 | Rules | Behavior |
 | --- | --- |
 | R1–R2 | Missing parameters or a door that is open or unknown inhibit running. |
@@ -46,6 +43,22 @@ window, a change interval of at least 500 ms, a backoff at least as
 long as that interval, a healthy reset at least as long as the window
 and at most ten retries. Zero retries latches on the first stall.
 
+## Tests by rule
+
+The [supervisor tests](../mcu/crates/purifier-core/tests/supervisor.rs) check
+the boundaries below. The [property tests](../mcu/crates/purifier-core/tests/supervisor_prop.rs)
+cover combinations of time intervals, contact states, tachometer pulses,
+speed requests and fault acknowledgements.
+
+| Rules | Unit tests |
+| --- | --- |
+| R1–R2 | `without_parameters_the_motor_never_runs`<br>`a_door_that_is_not_known_closed_stops_the_motor_at_once` |
+| R3–R5 | `a_stop_is_immediate_and_starts_the_interval_before_the_next_run`<br>`the_latest_request_is_clamped_and_waits_for_the_interval`<br>`the_retry_delay_runs_on_while_the_door_is_open` |
+| R6–R7 | `a_stall_is_found_at_the_exact_limit_and_retried_a_limited_number_of_times`<br>`a_pulse_at_the_stall_limit_comes_too_late`<br>`a_pulse_one_millisecond_before_the_limit_is_accepted`<br>`a_speed_change_does_not_restart_the_grace_and_without_retries_a_stall_latches`<br>`stalls_are_counted_across_stops_until_a_healthy_run`<br>`clearing_does_nothing_unless_the_fault_is_latched` |
+| R8–R11 | `time_saturates_and_a_jump_back_stops_a_running_motor`<br>`below_the_threshold_no_stall_is_detected`<br>`parameters_that_break_a_rule_are_refused` |
+| R12 | `switching_off_and_on_cannot_hide_a_locked_rotor`<br>`opening_the_door_cannot_hide_a_locked_rotor`<br>`a_pulse_while_running_clears_the_time_without_pulses`<br>`pulses_while_stopped_are_no_sign_of_recovery` |
+| R13–R14 | `a_late_look_is_a_stall_even_with_a_pulse`<br>`a_gap_just_below_the_window_with_a_pulse_is_healthy`<br>`a_gap_of_exactly_the_window_is_a_stall`<br>`a_gap_does_not_count_as_a_healthy_run`<br>`a_stall_with_two_reasons_counts_once`<br>`a_step_back_in_time_while_running_is_a_stall`<br>`time_goes_back_until_it_passes_the_latest_time_seen`<br>`a_step_back_in_time_does_not_shorten_the_retry_delay`<br>`a_step_back_in_time_while_stopped_does_not_shorten_the_interval` |
+
 ## Fault clearing and timing
 
 A latched stall survives a processor reset. A user can confirm a
@@ -58,5 +71,5 @@ A positive pulse count is evidence of edges, not adequate fan speed.
 The algorithm also needs continuing control passes and a working time
 source. [Door and motor drivers](DRIVERS_DOOR_FAN.md) describe the
 different IRQ paths. [Deadline supervision](SUPERVISOR_DEADLINE.md)
-covers the 3H hardware gate and the separate Pro timeout.
+covers the timer gate and interrupt priorities on all five boards.
 [Service 91](MIIO_EXTENSIONS.md#applicability) reports faults.

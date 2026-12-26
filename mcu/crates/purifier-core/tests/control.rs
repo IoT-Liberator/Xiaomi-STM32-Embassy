@@ -1,72 +1,11 @@
 //! Control demand and validation tests.
-use purifier_core::{
-    AutoStep, Controller, Mode, Reject, Request, Settings, SpeedTable, SpeedTableRaw,
-};
+use purifier_core::{Controller, Mode, Reject, Request, Settings, SpeedTable};
 
-fn motor() -> purifier_core::MotorParams {
-    purifier_core::MotorParams::new(purifier_core::MotorParamsRaw {
-        min_run_hz: 200,
-        max_hz: 3200,
-        stall_threshold_hz: 200,
-        spinup_grace_ms: 1000,
-        stall_window_ms: 1000,
-        retry_backoff_ms: 2000,
-        max_retries: 2,
-        healthy_reset_ms: 10000,
-        min_change_interval_ms: 500,
-    })
-    .unwrap()
-}
-fn raw() -> SpeedTableRaw {
-    SpeedTableRaw {
-        manual_hz: [600, 1000, 1600],
-        sleep_hz: 400,
-        favorite_hz: [
-            400, 542, 685, 828, 971, 1114, 1257, 1400, 1542, 1685, 1828, 1971, 2114, 2257, 2400,
-        ],
-        auto_steps: [
-            AutoStep {
-                pm25_at_least: 0,
-                hz: 600,
-            },
-            AutoStep {
-                pm25_at_least: 36,
-                hz: 1000,
-            },
-            AutoStep {
-                pm25_at_least: 76,
-                hz: 1600,
-            },
-            AutoStep {
-                pm25_at_least: 116,
-                hz: 2400,
-            },
-            AutoStep {
-                pm25_at_least: 156,
-                hz: 2600,
-            },
-            AutoStep {
-                pm25_at_least: 196,
-                hz: 2800,
-            },
-        ],
-        auto_low_hz: 800,
-        auto_no_reading_hz: 1000,
-    }
-}
-fn settings() -> Settings {
-    Settings {
-        power: true,
-        mode: Mode::Auto,
-        fan_level: 1,
-        favorite_level: 0,
-        child_lock: false,
-        buzzer: true,
-        brightness: 2,
-    }
-}
+mod common;
+use common::{motor, raw, settings};
+
 #[test]
-fn demand_and_requests() {
+fn each_mode_has_its_speed_and_a_bad_request_changes_nothing() {
     let mut ctl = Controller::new(settings(), SpeedTable::new(raw(), motor()));
     assert_eq!(ctl.demand_hz(0, None), 1000);
     assert_eq!(ctl.demand_hz(0, Some(95)), 1600);
@@ -83,7 +22,7 @@ fn demand_and_requests() {
     assert_eq!(Controller::new(settings(), None).demand_hz(0, None), 0);
 }
 #[test]
-fn table_and_favorite_speed_change_at_run_time() {
+fn a_new_table_or_favorite_speed_takes_effect_at_once() {
     let mut ctl = Controller::new(settings(), None);
     assert_eq!(ctl.demand_hz(0, None), 0);
     ctl.set_table(SpeedTable::new(raw(), motor()));
@@ -101,7 +40,7 @@ fn table_and_favorite_speed_change_at_run_time() {
 }
 
 #[test]
-fn invalid_tables_are_rejected() {
+fn tables_out_of_order_or_with_a_speed_of_0_are_refused() {
     let mut table = raw();
     table.manual_hz = [1, 2, 1];
     assert!(SpeedTable::new(table, motor()).is_none());
@@ -114,7 +53,7 @@ fn invalid_tables_are_rejected() {
 }
 
 #[test]
-fn speed_fields_must_fit_motor_bounds() {
+fn every_speed_of_a_table_must_fit_the_motor_limits() {
     assert!(SpeedTable::new(raw(), motor()).is_some());
     // Keep each table monotone so only the motor-range check can reject it.
     for (below, hz) in [(true, 199), (false, 3201)] {
@@ -169,7 +108,7 @@ fn speed_fields_must_fit_motor_bounds() {
 }
 
 #[test]
-fn stale_pm_falls_back() {
+fn an_expired_reading_runs_the_no_reading_speed() {
     let mut ctl = Controller::new(settings(), SpeedTable::new(raw(), motor()));
     let mut tracker = purifier_core::Pm25Tracker::new(core::num::NonZeroU32::new(100).unwrap());
     tracker.update(purifier_core::Instant::from_millis(0), 95);
@@ -184,7 +123,7 @@ fn stale_pm_falls_back() {
 }
 
 #[test]
-fn sensor_silence_boundaries_and_resume() {
+fn the_sensor_counts_as_silent_exactly_at_the_limit_and_recovers() {
     use purifier_core::{Instant, Pm25Tracker};
     let mut t = Pm25Tracker::new(core::num::NonZeroU32::new(100).unwrap());
     let at = Instant::from_millis;

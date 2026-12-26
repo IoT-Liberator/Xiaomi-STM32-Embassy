@@ -18,7 +18,7 @@ pub type Address = (u16, u16);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Startup {
     /// Model, BLE product ID, MCU version.
-    Legacy(u16),
+    BleBeforeVersion(u16),
     /// Optional preamble, model, MCU version, optional BLE product ID.
     VersionFirst {
         /// Emit the echo control line before the model.
@@ -84,10 +84,10 @@ impl Profile {
             .map(|(_, f)| *f)
     }
 
-    /// Whether this profile uses 3H v17's EEPROM and validation rules.
+    /// Whether the model uses the 3H property formats and EEPROM settings.
     #[must_use]
-    pub const fn uses_v17(&self) -> bool {
-        matches!(self.startup, Startup::Legacy(_))
+    pub const fn uses_mb3_properties(&self) -> bool {
+        matches!(self.startup, Startup::BleBeforeVersion(_))
     }
 
     /// The same mapping converts brightness in either direction.
@@ -114,20 +114,20 @@ impl Profile {
             Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife,
             Humidity, Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
         };
-        let v17 = self.uses_v17();
+        let mb3 = self.uses_mb3_properties();
         match field {
-            Fault if v17 && v.fault > 5 => None,
-            Mode if v17 && v.mode > 3 => None,
-            Preset if v17 && !(1..=3).contains(&v.preset) => None,
-            Brightness if v17 && v.brightness > 2 => None,
-            Favorite if v17 => v
+            Fault if mb3 && v.fault > 5 => None,
+            Mode if mb3 && v.mode > 3 => None,
+            Preset if mb3 && !(1..=3).contains(&v.preset) => None,
+            Brightness if mb3 && v.brightness > 2 => None,
+            Favorite if mb3 => v
                 .ext
                 .favorite_index
                 .filter(|&index| index <= 14)
                 .or_else(|| (v.favorite <= 14).then_some(v.favorite))
                 .map(|index| Spell::Num(index.into())),
-            Pm25 if v17 && v.pm25_wide => v.pm25.map(|pm| Spell::Num(pm.min(1000))),
-            Temperature if v17 => v
+            Pm25 if mb3 && v.pm25_wide => v.pm25.map(|pm| Spell::Num(pm.min(1000))),
+            Temperature if mb3 => v
                 .temp_deci
                 .filter(|t| (-400..=1250).contains(t))
                 .map(Spell::Deci),
@@ -164,7 +164,7 @@ impl Profile {
                 .map(Spell::Num),
             TargetRpm => v
                 .motor_set_rpm
-                .filter(|&rpm| rpm <= if v17 { 3000 } else { 2000 })
+                .filter(|&rpm| rpm <= if mb3 { 3000 } else { 2000 })
                 .map(Spell::Num),
             Door => Some(Spell::Bool(v.door_open)),
             Field::Product(extra) => v.product.value(extra, v),
@@ -175,7 +175,7 @@ impl Profile {
 /// The 3H.
 pub const MB3: Profile = Profile {
     model: "zhimi.airpurifier.mb3",
-    startup: Startup::Legacy(super::BLE_PRODUCT),
+    startup: Startup::BleBeforeVersion(super::BLE_PRODUCT),
     properties: (crate::mb3::REPORT, &[]),
     quiet: crate::mb3::QUIET,
     rpm_limit: 3000,

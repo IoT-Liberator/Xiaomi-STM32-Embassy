@@ -18,7 +18,7 @@ use common::{device, identify, pull, ready, view};
 use miio_device::{LINE_MAX, NetState, POLL_MS, REPLY_MS};
 
 #[test]
-fn unknown_down_gets_the_stock_error() {
+fn an_unknown_command_gets_the_original_error() {
     let mut device = device();
     let view = view();
     ready(&mut device, &view);
@@ -59,7 +59,7 @@ fn an_event_is_dropped_after_three_unanswered_sends() {
 }
 
 #[test]
-fn network_token_is_stored() {
+fn an_unknown_network_state_leaves_the_last_one() {
     let mut device = device();
     let view = view();
     identify(&mut device, &view);
@@ -71,7 +71,7 @@ fn network_token_is_stored() {
 }
 
 #[test]
-fn updating_takes_an_optional_percent() {
+fn updating_with_a_percentage_sets_network_state_and_progress() {
     let mut device = device();
     let view = view();
     identify(&mut device, &view);
@@ -83,7 +83,7 @@ fn updating_takes_an_optional_percent() {
 }
 
 #[test]
-fn garbage_overlong_and_truncated_lines_stay_bounded() {
+fn a_damaged_or_split_line_does_not_stop_the_polling() {
     let mut device = device();
     let view = view();
     identify(&mut device, &view);
@@ -100,7 +100,7 @@ fn garbage_overlong_and_truncated_lines_stay_bounded() {
 }
 
 #[test]
-fn parser_consumes_arbitrary_bytes() {
+fn any_bytes_are_taken_without_a_panic() {
     let mut device = device();
     let view = view();
     let mut now = 0u64;
@@ -120,7 +120,7 @@ fn parser_consumes_arbitrary_bytes() {
 }
 
 #[test]
-fn update_fw_is_taken_once_and_silences_the_device() {
+fn an_update_request_is_taken_once_and_silences_the_device() {
     let view = view();
     let mut device = device();
     identify(&mut device, &view);
@@ -141,7 +141,7 @@ fn update_fw_is_taken_once_and_silences_the_device() {
 }
 
 #[test]
-fn update_fw_with_extra_words_or_outside_a_poll_is_ignored() {
+fn an_update_request_with_another_word_or_outside_a_poll_is_ignored() {
     let view = view();
     let mut device = device();
     identify(&mut device, &view);

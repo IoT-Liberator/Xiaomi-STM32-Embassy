@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn blocks_in_order_wrap_and_end() {
+    fn blocks_in_order_are_taken_past_number_255_until_the_end() {
         assert_eq!(crc(b"123456789"), 0x31C3);
         let mut r = Receiver::new();
         for n in (0..=255).cycle().skip(1).take(600) {

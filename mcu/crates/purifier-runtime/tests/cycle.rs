@@ -31,7 +31,7 @@ fn ready(now_ms: u64) -> Inputs {
 }
 
 #[test]
-fn restored_off_has_no_startup_pulse() {
+fn a_stored_off_never_starts_the_motor() {
     let (mut cycle, mut ctl, mut link) = setup();
     assert!(ctl.settings().power);
     assert_eq!(
@@ -45,7 +45,7 @@ fn restored_off_has_no_startup_pulse() {
 }
 
 #[test]
-fn uart_traffic_cannot_hide_sensor_expiry_or_a_door_pulse() {
+fn traffic_on_the_link_hides_neither_a_silent_sensor_nor_a_door_pulse() {
     let (mut cycle, mut ctl, mut link) = setup();
     assert_eq!(cycle.deadline(Instant::from_millis(0), 100), 100);
     for now in 0..=5100 {
@@ -106,7 +106,7 @@ fn direct_motor_writes_observe_power_and_mode_order_in_the_same_batch() {
 }
 
 #[test]
-fn update_wins_over_a_running_request() {
+fn an_update_request_stops_a_running_fan() {
     let (mut cycle, mut ctl, mut link) = setup();
     let mut out = [0; LINE_OUT];
     for now in 0..3 {
@@ -131,7 +131,7 @@ fn update_wins_over_a_running_request() {
 }
 
 #[test]
-fn cycle_preserves_nominal_rpm_and_expires_the_coarse_index_independently() {
+fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
     use purifier_core::{Mode, profile::Rpm};
     use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
     use purifier_sensors::pm::CoarseIndex;
@@ -196,9 +196,11 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
                 let reference = profile.demand_rpm(now, out.air);
                 assert_eq!(out.rpm.map(Rpm::whole_hz), reference.map(Rpm::whole_hz));
                 let expected = match mode {
-                    Mode::Manual => purifier_boards::STOCK_MANUAL_HZ[usize::from(level)],
-                    Mode::Favorite => purifier_boards::STOCK_FAVORITE_HZ[usize::from(level)],
-                    Mode::Sleep => purifier_boards::STOCK_SLEEP_HZ,
+                    Mode::Manual => [192, 400, 475][usize::from(level)],
+                    Mode::Favorite => [
+                        97, 165, 192, 300, 312, 325, 340, 352, 377, 390, 400, 425, 475, 495, 537,
+                    ][usize::from(level)],
+                    Mode::Sleep => 97,
                     Mode::Auto => [97, 165, 192, 325, 400, 475, 537][step],
                 };
                 assert_eq!(out.rpm.map(Rpm::whole_hz), Some(expected));

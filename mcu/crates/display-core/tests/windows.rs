@@ -23,7 +23,7 @@ impl Interface for Rows {
 }
 
 #[test]
-fn full_width_band_uses_a_single_transfer() {
+fn a_band_of_full_width_is_one_transfer() {
     let mut fb = Framebuffer::new();
     for y in 8..16 {
         for x in 0..128 {
@@ -37,10 +37,14 @@ fn full_width_band_uses_a_single_transfer() {
 }
 
 #[test]
-fn empty_and_clipped() {
+fn a_window_without_size_or_outside_is_refused() {
     for (x, y, w, h) in [(0, 0, 0, 1), (0, 0, 1, 0), (128, 95, 1, 1), (127, 96, 1, 1)] {
         assert_eq!(Window::from_pixels(x, y, w, h), None);
     }
+}
+
+#[test]
+fn a_window_is_cut_at_the_edge() {
     let corner = Window::from_pixels(127, 95, u16::MAX, u16::MAX).unwrap();
     assert_eq!(corner.columns(), [63, 63]);
     assert_eq!(corner.rows(), [95, 95]);

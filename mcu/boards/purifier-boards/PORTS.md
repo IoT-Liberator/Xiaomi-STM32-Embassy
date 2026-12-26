@@ -5,7 +5,7 @@
 All five boards share [the purifier application](../../apps/purifier/src/main.rs).
 Each target selects a separate [peripheral configuration](Cargo.toml).
 The pin maps below cover all GPIOs inferred from the stock firmware. The
-[bindings](src/board.rs) set them up. The tests on this page establish register
+[bindings](src/board/init.rs) set them up. The tests on this page establish register
 behavior, no electrical loads or motor dynamics. [Runs on real units](../../../docs/UNITS.md)
 are listed apart.
 

@@ -36,7 +36,7 @@ impl Interface for Bus {
 }
 
 #[test]
-fn one_renderer_selects_the_right_commands_and_one_visible_frame() {
+fn each_panel_starts_with_its_own_commands_and_one_visible_frame() {
     for (product, startup, columns, rows) in [
         (&MEB1, 18, [0x15, 0, 63], [0x75, 0, 95]),
         (&MB5, 18, [0x15, 0, 63], [0x75, 0, 95]),
@@ -98,7 +98,7 @@ fn one_renderer_selects_the_right_commands_and_one_visible_frame() {
 }
 
 #[test]
-fn failure_reinitializes_the_selected_driver_with_a_new_borrow() {
+fn a_failed_display_is_started_again_after_a_second() {
     for product in [&MEB1, &MB5, &VB4, &ZA1] {
         let mut panel = panel(product);
         let mut output = purifier_ui::panel::PanelOutput::new();
@@ -123,7 +123,7 @@ fn failure_reinitializes_the_selected_driver_with_a_new_borrow() {
 }
 
 #[test]
-fn host_notifications_reach_the_screen_and_disconnect_clears_the_code() {
+fn disconnecting_the_host_clears_the_code_and_stops_identify() {
     for product in [&MEB1, &MB5, &VB4, &ZA1] {
         let mut panel = panel(product);
         let (mut link, mut ctl) = product::session(product, settings());
@@ -219,7 +219,7 @@ fn power_on_at_the_unit_shows_the_filter_once_and_the_network_does_not() {
 }
 
 #[test]
-fn the_status_carries_the_functions_the_second_reading_and_the_cover() {
+fn the_status_has_the_functions_the_second_reading_and_the_grille() {
     for (product, second) in [(&MEB1, 2), (&MB5, 2), (&VB4, 2), (&ZA1, 1)] {
         let (mut link, ctl) = product::session(product, settings());
         link.product.coarse = Some(30);

@@ -82,7 +82,7 @@ impl<F: FnMut()> DelayNs for Delay<F> {
 }
 
 #[test]
-fn one_and_four_byte_fields_preserve_neighbors_and_boot_image() {
+fn writes_of_1_and_4_bytes_leave_their_neighbours_and_the_first_image_alone() {
     block_on(async {
         let storage = settings();
         let mut bus = Fake::default();
@@ -132,7 +132,7 @@ fn one_and_four_byte_fields_preserve_neighbors_and_boot_image() {
 }
 
 #[test]
-fn verified_unknown_and_unverified_images_cannot_be_written() {
+fn an_unknown_or_unverified_image_is_never_written() {
     block_on(async {
         for mismatch in [false, true] {
             let storage = settings();
@@ -164,7 +164,7 @@ fn verified_unknown_and_unverified_images_cannot_be_written() {
 }
 
 #[test]
-fn bad_readback_stays_dirty_and_an_interleaved_target_survives() {
+fn a_failed_write_is_tried_again_and_a_newer_value_is_not_lost() {
     block_on(async {
         let storage = settings();
         let mut bus = Fake::default();

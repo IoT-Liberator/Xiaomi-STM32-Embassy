@@ -67,7 +67,7 @@ impl Device {
         let n = write_line(out, |w| {
             w.str("ble_config set ")?;
             w.u16(match self.profile.startup {
-                Startup::Legacy(id) | Startup::VersionFirst { ble: Some(id), .. } => id,
+                Startup::BleBeforeVersion(id) | Startup::VersionFirst { ble: Some(id), .. } => id,
                 Startup::VersionFirst { ble: None, .. } => return Err(()),
             })?;
             if let Some(digits) = version {

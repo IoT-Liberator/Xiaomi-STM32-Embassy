@@ -1,4 +1,4 @@
-//! Byte-preserving EEPROM views tested on synthetic, nonuniform pages.
+//! Reads and writes of single fields leave every other byte as it was.
 use product_inputs::{Model::*, nv::*};
 use purifier_sensors::storage::Codec;
 
@@ -7,7 +7,7 @@ fn patterned() -> [u8; 0x300] {
 }
 
 #[test]
-fn elite_adjacent_bytes_and_serial_are_distinct() {
+fn elite_settings_side_by_side_change_alone() {
     let map = Layout::new(Meb1);
     let mut image = patterned();
     let mut expected = image;
@@ -34,7 +34,7 @@ fn elite_adjacent_bytes_and_serial_are_distinct() {
 }
 
 #[test]
-fn four_and_pro_share_marker_and_preserve_unmapped_data() {
+fn the_4_and_4_pro_need_their_marker_and_keep_unknown_bytes() {
     for model in [Mb5, Vb4] {
         let map = Layout::new(model);
         let mut image = patterned();
@@ -72,7 +72,7 @@ fn four_and_pro_share_marker_and_preserve_unmapped_data() {
     }
 }
 #[test]
-fn four_and_pro_mode_has_inverted_manual_levels() {
+fn the_4_and_4_pro_store_the_manual_levels_in_reverse() {
     for (stored, mode, level) in [
         (0, 0, 0),
         (1, 1, 0),
@@ -89,7 +89,7 @@ fn four_and_pro_mode_has_inverted_manual_levels() {
 }
 
 #[test]
-fn smartmi_keeps_gestures_next_to_favorite_and_gas_in_its_own_page() {
+fn smartmi_writes_its_gesture_switch_and_gas_state_without_touching_the_rest() {
     let map = Layout::new(Za1);
     let mut image = patterned();
     let mut expected = image;

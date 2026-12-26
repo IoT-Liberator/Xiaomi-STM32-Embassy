@@ -49,7 +49,8 @@ pub trait Codec {
     }
 }
 
-/// One storage instance. N counts mapped scalar and byte fields, not bytes of the image.
+/// The EEPROM and the requested and confirmed values of its fields.
+/// N counts mapped fields, regardless of how many bytes each one occupies.
 pub struct Storage<C, const N: usize> {
     device: Ee24,
     codec: C,

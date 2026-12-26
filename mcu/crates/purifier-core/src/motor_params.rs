@@ -1,26 +1,26 @@
-//! The limits and times the motor supervisor works with, checked once at the start (rule R10 of
-//! `docs/SUPERVISOR.md`). The board supplies the values, [`crate::Supervisor`] reads them.
+//! The limits and times the motor supervisor works with, checked once at the start
+//! (`docs/SUPERVISOR.md`). The board supplies the values, [`crate::Supervisor`] reads them.
 
 /// Unvalidated tuning values.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MotorParamsRaw {
-    /// Minimum running frequency in Hz, nonzero and at most the threshold (R4, R10).
+    /// Minimum running frequency in Hz, nonzero and at most the threshold.
     pub min_run_hz: u16,
-    /// Maximum permitted frequency in Hz, at least the threshold (R4, R10).
+    /// Maximum permitted frequency in Hz, at least the threshold.
     pub max_hz: u16,
-    /// Minimum frequency in Hz for stall monitoring (R6, R9, R10, R12).
+    /// Minimum frequency in Hz for stall monitoring.
     pub stall_threshold_hz: u16,
-    /// Per-episode spin-up grace in milliseconds; also part of the cumulative budget (R6, R12).
+    /// Per-episode spin-up grace in milliseconds; also part of the cumulative budget.
     pub spinup_grace_ms: u32,
-    /// Nonzero no-pulse timeout in milliseconds (R6, R10, R12).
+    /// Nonzero no-pulse timeout in milliseconds.
     pub stall_window_ms: u32,
-    /// Backoff in milliseconds, at least the minimum change interval (R5, R6, R10).
+    /// Backoff in milliseconds, at least the minimum change interval.
     pub retry_backoff_ms: u32,
-    /// Retries after the first stall; at most 10, zero means immediate latch (R6, R10).
+    /// Retries after the first stall; at most 10, zero means immediate latch.
     pub max_retries: u8,
-    /// Armed healthy interval in milliseconds required to reset attempts (R7, R10).
+    /// Armed healthy interval in milliseconds required to reset attempts.
     pub healthy_reset_ms: u32,
-    /// Minimum interval in milliseconds between changes to Run; at least 500 (R4, R10).
+    /// Minimum interval in milliseconds between changes to Run; at least 500.
     pub min_change_interval_ms: u32,
 }
 /// Validated tuning values.

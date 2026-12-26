@@ -4,8 +4,12 @@ use purifier_core::{
     profile::Rpm,
 };
 
+const STANDSTILL_QUIET_MS: u32 = 500;
+
 pub async fn run(safety: RpmSupervisor, pulses: u32, port: impl MotorIo<Rpm>) -> ! {
-    MotorLoop::new(safety, pulses, 500).run(port).await
+    MotorLoop::new(safety, pulses, STANDSTILL_QUIET_MS)
+        .run(port)
+        .await
 }
 
 #[cfg(not(feature = "mb3"))]

@@ -29,7 +29,7 @@ pub fn ctl() -> Controller {
     )
 }
 
-pub fn front() -> Front {
+pub fn new_link() -> Front {
     Front::new(
         Identity {
             fw: fw(),
@@ -42,21 +42,20 @@ pub fn front() -> Front {
     )
 }
 
-pub fn pull(front: &mut Front, ctl: &Controller, now: u64) -> Vec<u8> {
+pub fn pull(link: &mut Front, ctl: &Controller, now: u64) -> Vec<u8> {
     let mut out = [0u8; LINE_OUT];
-    front
-        .poll_tx(now, ctl.settings(), Snapshot::default(), &mut out)
+    link.poll_tx(now, ctl.settings(), Snapshot::default(), &mut out)
         .unwrap_or_default()
         .to_vec()
 }
 
-pub fn identify(front: &mut Front, ctl: &mut Controller) {
-    assert_eq!(pull(front, ctl, 0), b"model zhimi.airpurifier.mb3\r");
-    front.on_bytes(1, b"ok\r", ctl);
-    assert_eq!(pull(front, ctl, 1), b"ble_config set 1182 0100\r");
-    front.on_bytes(1, b"ok\r", ctl);
-    assert_eq!(pull(front, ctl, 1), b"mcu_version 0100\r");
-    front.on_bytes(2, b"ok\r", ctl);
+pub fn identify(link: &mut Front, ctl: &mut Controller) {
+    assert_eq!(pull(link, ctl, 0), b"model zhimi.airpurifier.mb3\r");
+    link.on_bytes(1, b"ok\r", ctl);
+    assert_eq!(pull(link, ctl, 1), b"ble_config set 1182 0100\r");
+    link.on_bytes(1, b"ok\r", ctl);
+    assert_eq!(pull(link, ctl, 1), b"mcu_version 0100\r");
+    link.on_bytes(2, b"ok\r", ctl);
 }
 
 pub fn ready_to_poll(link: &mut Front, ctl: &mut Controller) {

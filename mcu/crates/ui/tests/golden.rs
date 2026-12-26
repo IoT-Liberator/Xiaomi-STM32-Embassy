@@ -115,10 +115,26 @@ impl Scenes {
 
 fn scenes() -> Vec<Scene> {
     let mut v = Scenes::default();
-    let b = base();
-    v.on("boot", Profile::THREE_H, b, Extra::Boot(1_000));
-    v.on("boot_turning", Profile::THREE_H, b, Extra::Boot(1_600));
+    v.on("boot", Profile::THREE_H, base(), Extra::Boot(1_000));
+    v.on("boot_turning", Profile::THREE_H, base(), Extra::Boot(1_600));
+    main_screens(&mut v);
+    settings(&mut v);
+    holds(&mut v);
+    notes(&mut v);
+    pairing_pages(&mut v);
+    models(&mut v);
+    v.0
+}
 
+fn confirm(action: ConfirmAction) -> Overlay {
+    Overlay::Confirm {
+        action,
+        steps: STEPS / 5 * 4,
+    }
+}
+
+/// The main screen with every reading, mode, icon and network state.
+fn main_screens(v: &mut Scenes) {
     for pm in [12, 60, 130, 300, 1200] {
         v.status(&format!("main_pm{pm}"), |s| s.pm25 = Some(pm));
     }
@@ -146,13 +162,18 @@ fn scenes() -> Vec<Scene> {
         s.temp = Some(72);
         s.temp_unit = TempUnit::Fahrenheit;
     });
-    v.on("main_window", Profile::THREE_H, b, Extra::Window(895));
-    v.on("main_window_300", Profile::THREE_H, b, Extra::Window(300));
+    v.on("main_window", Profile::THREE_H, base(), Extra::Window(895));
+    v.on(
+        "main_window_300",
+        Profile::THREE_H,
+        base(),
+        Extra::Window(300),
+    );
     let bare = Status {
         child_lock: true,
         temp: None,
         rh: None,
-        ..b
+        ..base()
     };
     v.on(
         "main_window_lock_bare",
@@ -163,7 +184,10 @@ fn scenes() -> Vec<Scene> {
     v.status("net_local", |s| s.net = NetUi::Local);
     v.status("net_unprovisioned", |s| s.net = NetUi::Unprovisioned);
     v.status("net_connecting", |s| s.net = NetUi::Connecting);
+}
 
+/// A new mode or brightness.
+fn settings(v: &mut Scenes) {
     for (name, mode) in [
         ("auto", ModeView::Auto),
         ("sleep", ModeView::Sleep),
@@ -181,7 +205,10 @@ fn scenes() -> Vec<Scene> {
     ] {
         v.show(&format!("brightness_{name}"), Overlay::Brightness(view));
     }
+}
 
+/// Held keys and the confirmation of the filter reset.
+fn holds(v: &mut Scenes) {
     v.hold("hold_empty", HoldAction::PowerOff, 0);
     v.hold("hold_full", HoldAction::PowerOff, 100);
     v.hold("hold_power_on", HoldAction::PowerOn, 60);
@@ -209,12 +236,11 @@ fn scenes() -> Vec<Scene> {
     v.hold("hold_lock", HoldAction::Lock(true), 60);
     v.hold("hold_unlock", HoldAction::Lock(false), 60);
     v.hold("hold_reset_filter", HoldAction::ResetFilter, 70);
-    let confirm = |action| Overlay::Confirm {
-        action,
-        steps: STEPS / 5 * 4,
-    };
     v.show("confirm_filter", confirm(ConfirmAction::ResetFilter));
+}
 
+/// Short notes, the filter, updates and identify.
+fn notes(v: &mut Scenes) {
     v.note("note_cancelled", Note::Cancelled);
     v.note("note_sound_on", Note::Sound { on: true });
     v.note("note_sound_off", Note::Sound { on: false });
@@ -228,30 +254,40 @@ fn scenes() -> Vec<Scene> {
     v.note("filter_unknown", Note::FilterUnknown);
     v.status("update", |s| s.update = Some(Some(42)));
     v.status("update_unknown", |s| s.net = NetUi::Updating);
-    v.on("identify", Profile::THREE_H, b, Extra::Identify);
+    v.on("identify", Profile::THREE_H, base(), Extra::Identify);
+}
 
+/// The QR code and the manual code.
+fn pairing_pages(v: &mut Scenes) {
     let qr = |payload, manual, page| Extra::Qr(payload, manual, page);
     v.on(
         "qr_pairing",
         Profile::THREE_H,
-        b,
+        base(),
         qr(PAYLOAD, MANUAL, false),
     );
-    v.on("qr_code", Profile::THREE_H, b, qr(PAYLOAD, MANUAL, true));
+    v.on(
+        "qr_code",
+        Profile::THREE_H,
+        base(),
+        qr(PAYLOAD, MANUAL, true),
+    );
     v.on(
         "qr_v2",
         Profile::THREE_H,
-        b,
+        base(),
         qr("0000-000-0000-000-0000-000-0000", MANUAL, false),
     );
     v.on(
         "qr_code21",
         Profile::THREE_H,
-        b,
+        base(),
         qr(PAYLOAD, "000000000000000000000", true),
     );
+}
 
-    // What differs between the models: function icons, the second reading and the pictures.
+/// What differs between the models: function icons, the second reading and the pictures.
+fn models(v: &mut Scenes) {
     for (name, profile) in [
         ("3h", Profile::THREE_H),
         ("4", FOUR),
@@ -267,7 +303,7 @@ fn scenes() -> Vec<Scene> {
                 uv: plasma,
             },
             second: Some(0),
-            ..b
+            ..base()
         };
         if name != "3h" {
             v.on(&format!("{name}_main"), profile, status, Extra::None);
@@ -315,10 +351,14 @@ fn scenes() -> Vec<Scene> {
             ("elite_uv", ELITE, Function::Uv),
         ] {
             let note = Overlay::Note(Note::Function { function, on });
-            v.on(&format!("{name}_{state}"), profile, b, Extra::Overlay(note));
+            v.on(
+                &format!("{name}_{state}"),
+                profile,
+                base(),
+                Extra::Overlay(note),
+            );
         }
     }
-    v.0
 }
 
 /// Render one scene: (frame, brightness).

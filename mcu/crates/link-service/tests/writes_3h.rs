@@ -3,13 +3,13 @@
 
 mod common;
 
-use common::{ctl, front, identify, pull};
+use common::{ctl, identify, new_link, pull, ready_to_poll};
 use purifier_core::Mode;
 
 #[test]
 fn set_is_applied_before_the_result_line() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"down set_properties 2 2 true 2 4 9\r", &mut ctl);
@@ -21,7 +21,7 @@ fn set_is_applied_before_the_result_line() {
 #[test]
 fn aqi_heartbeat_write_is_accepted_in_the_published_range() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(
@@ -36,9 +36,9 @@ fn aqi_heartbeat_write_is_accepted_in_the_published_range() {
 }
 
 #[test]
-fn stock_codes_for_unknown_and_read_only_sets() {
+fn a_refused_write_says_why() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"down set_properties 3 6 5 9 1 3000 7 1 1\r", &mut ctl);
@@ -49,9 +49,9 @@ fn stock_codes_for_unknown_and_read_only_sets() {
 }
 
 #[test]
-fn display_switch_keeps_the_brightness_and_6_1_counts_down() {
+fn the_display_switch_keeps_the_brightness_and_the_host_counts_it_down() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     // Settings brightness 1 (dim) is MIIO 1; 6:6 off turns the display off (settings 0).
@@ -75,7 +75,7 @@ fn display_switch_keeps_the_brightness_and_6_1_counts_down() {
     assert_eq!(pull(&mut link, &ctl, 801), b"result 6 1 0\r");
 }
 
-fn stock() -> link_service::Stock {
+fn eeprom_values() -> link_service::Stock {
     link_service::Stock {
         speeds: [2150, 1900, 1600, 1300, 770, 390, 2150],
         filter_max_h: 3500,
@@ -94,10 +94,10 @@ fn stock() -> link_service::Stock {
 }
 
 #[test]
-fn eeprom_backed_sets_follow_v17() {
+fn writes_to_the_settings_memory_are_checked_and_kept() {
     let mut ctl = ctl();
-    let mut link = front();
-    link.set_stock(Some(stock()));
+    let mut link = new_link();
+    link.set_stock(Some(eeprom_values()));
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(
@@ -123,9 +123,9 @@ fn eeprom_backed_sets_follow_v17() {
 }
 
 #[test]
-fn stock_actions_toggle_power_and_step_the_mode() {
+fn the_power_action_toggles_and_an_unknown_action_is_refused() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     let power = ctl.settings().power;
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
@@ -141,7 +141,7 @@ fn stock_actions_toggle_power_and_step_the_mode() {
 #[test]
 fn garbage_does_not_change_settings() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"\x00\xff junk\rdown none\r", &mut ctl);
@@ -150,10 +150,10 @@ fn garbage_does_not_change_settings() {
 }
 
 #[test]
-fn cola_string_is_stored_and_a_locked_touch_raises_event_8_1() {
+fn a_text_for_the_app_is_stored() {
     let mut ctl = ctl();
-    let mut link = front();
-    link.set_stock(Some(stock()));
+    let mut link = new_link();
+    link.set_stock(Some(eeprom_values()));
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(
@@ -164,7 +164,14 @@ fn cola_string_is_stored_and_a_locked_touch_raises_event_8_1() {
     assert_eq!(pull(&mut link, &ctl, 3), b"result 15 4 0\r");
     assert!(link.take_stock_changed());
     assert_eq!(&link.stock().unwrap().cola[..18], b"abcdefghijklmnopqr");
-    link.on_bytes(4, b"ok\r", &mut ctl);
+}
+
+#[test]
+fn a_touch_while_locked_raises_an_event() {
+    let mut ctl = ctl();
+    let mut link = new_link();
+    ready_to_poll(&mut link, &mut ctl);
+    link.on_bytes(4, b"down none\r", &mut ctl);
     link.child_lock_trigger();
     let mut now = 5;
     loop {
@@ -179,34 +186,31 @@ fn cola_string_is_stored_and_a_locked_touch_raises_event_8_1() {
 }
 
 #[test]
-fn motor_write_and_reboot_cause_follow_v17() {
+fn a_motor_speed_from_the_host_is_handed_over_once() {
     let mut ctl = ctl();
-    let mut link = front();
-    link.set_reboot_cause(3);
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"down set_properties 10 8 1200 10 8 100\r", &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 3), b"result 10 8 0 10 8 -4005\r");
     assert_eq!(link.take_motor_set(), Some((1200, ctl.mode_gen())));
     assert_eq!(link.take_motor_set(), None);
-    link.on_bytes(4, b"ok\r", &mut ctl);
-    let mut now = 400;
-    loop {
-        let line = pull(&mut link, &ctl, now);
-        if line == b"get_down\r" {
-            break;
-        }
-        link.on_bytes(now, b"ok\r", &mut ctl);
-        now += 100;
-    }
-    link.on_bytes(now + 1, b"down get_properties 15 6\r", &mut ctl);
-    assert_eq!(pull(&mut link, &ctl, now + 1), b"result 15 6 0 3\r");
 }
 
 #[test]
-fn mb3_mode_and_preset_keys_keep_their_meanings_in_a_split_batch() {
+fn the_host_can_read_why_the_controller_restarted() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
+    link.set_reboot_cause(3);
+    ready_to_poll(&mut link, &mut ctl);
+    link.on_bytes(3, b"down get_properties 15 6\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 15 6 0 3\r");
+}
+
+#[test]
+fn a_batch_that_arrives_in_two_parts_sets_level_and_mode() {
+    let mut ctl = ctl();
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"down set_properties 2 4 1 2 5 ", &mut ctl);

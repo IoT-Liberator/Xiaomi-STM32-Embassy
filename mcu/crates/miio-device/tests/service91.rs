@@ -6,8 +6,10 @@
     clippy::arithmetic_side_effects,
     clippy::unreadable_literal
 )]
-//! Service 91 on the device side (`docs/MIIO_EXTENSIONS.md` §2, §3, §6): the probe and arming,
+//! Service 91 on the device side (`docs/MIIO_EXTENSIONS.md` §2, §3, §6): the probe that turns it on,
 //! the value formats, the reports of their own, and the commissioning request.
+
+mod common;
 
 use miio_device::{
     COMMISSION_TRIES, Commission, Device, LastStop, PEER_LOST_MS, POLL_MS, REPLY_MS, Service91,
@@ -17,24 +19,6 @@ use miio_device::{
 fn view() -> View {
     View {
         power: true,
-        mode: 0,
-        preset: 1,
-        favorite: 0,
-        pm25: Some(12),
-        pm25_wide: false,
-        humidity: Some(40),
-        temp_deci: Some(215),
-        fault: 0,
-        filter_life: Some(80),
-        filter_hours: Some(100),
-        child_lock: false,
-        brightness: 1,
-        buzzer: true,
-        motor_rpm: Some(390),
-        motor_set_rpm: Some(388),
-        door_open: false,
-        product: miio_device::profile::ProductData::default(),
-        ext: miio_device::Ext::default(),
         service91: Service91 {
             last_stop: LastStop {
                 cause: 3,
@@ -71,6 +55,7 @@ fn view() -> View {
                 Some(640),
             ]),
         },
+        ..common::view()
     }
 }
 
@@ -105,21 +90,21 @@ fn get(device: &mut Device, view: &View, now: u64, ids: &str) -> String {
 }
 
 #[test]
-fn stock_peer_sees_nothing_of_service_91() {
+fn an_original_host_never_sees_service_91() {
     let view = view();
     let mut device = Device::new(0, *b"0100");
     let mut now = ready(&mut device, &view);
     for _ in 0..50 {
         now += POLL_MS;
         let line = pull(&mut device, now, &view);
-        assert!(!line.contains(" 91 "), "unarmed: {line}");
+        assert!(!line.contains(" 91 "), "an original host was sent {line}");
         device.push(now, b"down none\r");
     }
     assert!(!device.armed());
 }
 
 #[test]
-fn the_probe_arms_and_answers_version_1() {
+fn reading_the_version_turns_service_91_on_and_answers_1() {
     let view = view();
     let mut device = Device::new(0, *b"0100");
     let now = ready(&mut device, &view) + POLL_MS;
@@ -128,7 +113,7 @@ fn the_probe_arms_and_answers_version_1() {
 }
 
 #[test]
-fn values_have_the_specified_spelling() {
+fn values_of_service_91_are_written_as_documented() {
     let view = view();
     let mut device = Device::new(0, *b"0100");
     let now = ready(&mut device, &view) + POLL_MS;
@@ -153,7 +138,7 @@ fn values_have_the_specified_spelling() {
 }
 
 #[test]
-fn reports_of_service_91_go_on_their_own_line_once_armed() {
+fn reports_of_service_91_go_on_their_own_line_once_the_host_is_extended() {
     let mut view = view();
     let mut device = Device::new(0, *b"0100");
     let mut now = ready(&mut device, &view) + POLL_MS;
@@ -200,7 +185,7 @@ fn reports_of_service_91_go_on_their_own_line_once_armed() {
 }
 
 #[test]
-fn a_silent_host_disarms_after_three_seconds() {
+fn a_host_silent_for_three_seconds_is_no_longer_extended() {
     let view = view();
     let mut device = Device::new(0, *b"0100");
     let mut now = ready(&mut device, &view) + POLL_MS;
@@ -223,7 +208,7 @@ fn a_silent_host_disarms_after_three_seconds() {
 }
 
 #[test]
-fn a_host_back_after_a_silence_is_announced_to_and_rearms() {
+fn a_host_back_after_a_silence_gets_the_identity_lines_and_is_extended_again() {
     let view = view();
     let mut device = Device::new(0, *b"0100");
     let mut now = ready(&mut device, &view) + POLL_MS;
@@ -255,10 +240,10 @@ fn a_host_back_after_a_silence_is_announced_to_and_rearms() {
 }
 
 #[test]
-fn commissioning_request_is_answered_ok_or_error() {
+fn the_host_accepts_or_refuses_a_commissioning_request() {
     let view = view();
     let mut device = Device::new(0, *b"0100");
-    assert!(!device.request_commissioning(), "not armed");
+    assert!(!device.request_commissioning(), "the host is not extended");
     let mut now = ready(&mut device, &view) + POLL_MS;
     get(&mut device, &view, now, "91 1");
     assert!(device.request_commissioning());
@@ -275,7 +260,7 @@ fn commissioning_request_is_answered_ok_or_error() {
 }
 
 #[test]
-fn commissioning_request_is_sent_three_times_at_most() {
+fn a_commissioning_request_is_sent_three_times_at_most() {
     let view = view();
     let mut device = Device::new(0, *b"0100");
     let mut now = ready(&mut device, &view) + POLL_MS;
@@ -298,7 +283,7 @@ fn commissioning_request_is_sent_three_times_at_most() {
 }
 
 #[test]
-fn an_armed_quiet_device_sleeps_until_the_next_poll() {
+fn with_nothing_to_report_the_device_sleeps_until_the_next_poll() {
     let view = view();
     let mut device = Device::new(0, *b"0100");
     let mut now = ready(&mut device, &view) + POLL_MS;
@@ -328,7 +313,7 @@ fn an_armed_quiet_device_sleeps_until_the_next_poll() {
 }
 
 #[test]
-fn the_last_stop_names_what_is_kept() {
+fn the_last_stop_shows_dashes_for_what_is_not_known() {
     for (note, text) in [(Some((7, 1)), "3,7,1"), (None, "3,-,-")] {
         let mut view = view();
         view.service91.last_stop.note = note;

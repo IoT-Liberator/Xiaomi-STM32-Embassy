@@ -67,7 +67,7 @@ impl Reader<Bus> for Fake {
 }
 
 #[test]
-fn absent_reader_releases_field() {
+fn without_a_reader_the_field_is_still_switched_off() {
     let mut fake = Fake {
         absent: true,
         ..Fake::default()
@@ -84,7 +84,7 @@ fn absent_reader_releases_field() {
 }
 
 #[test]
-fn only_seed_tag_may_change_use_and_must_confirm_it() {
+fn use_is_written_only_to_the_tag_it_was_read_from_and_read_back() {
     let a = [1, 2, 3, 4, 5, 6, 7];
     for (uid, original, readback, status, writes, after) in [
         ([9; 7], Some(1), 2, WriteStatus::Unchanged, 0, Some(1)),

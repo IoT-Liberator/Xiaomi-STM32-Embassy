@@ -212,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn model_transfer_envelopes() {
+    fn each_model_has_its_file_length_padding_and_checksums() {
         for (t, n) in [
             (Target::Meb1, 28),
             (Target::Mb5, 227330),
@@ -242,7 +242,7 @@ mod tests {
         }
     }
     #[test]
-    fn reject_invalid_vectors_and_short_inputs() {
+    fn a_bad_stack_reset_or_length_is_refused_on_every_model() {
         for t in [Target::Meb1, Target::Mb5, Target::Vb4, Target::Za1] {
             assert!(t.verify(&[0; 7]).is_err());
             let mut bytes = vec![0; t.transfer_len(16).unwrap()];

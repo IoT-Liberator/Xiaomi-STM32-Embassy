@@ -185,8 +185,8 @@ impl Device {
                     self.step = match (self.announce, kind, self.profile.startup) {
                         (Announce::One, _, _) => Step::Ready,
                         (_, Ack::Echo, _) => Step::Model,
-                        (_, Ack::Model, Startup::Legacy(_)) => Step::BleConfig,
-                        (_, Ack::Model, _) | (_, Ack::BleConfig, Startup::Legacy(_))
+                        (_, Ack::Model, Startup::BleBeforeVersion(_)) => Step::BleConfig,
+                        (_, Ack::Model, _) | (_, Ack::BleConfig, Startup::BleBeforeVersion(_))
                             if self.version.is_some() =>
                         {
                             Step::Version

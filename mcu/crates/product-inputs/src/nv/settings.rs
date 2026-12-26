@@ -1,6 +1,5 @@
-//! Bridge between the selected EEPROM schema and the controller's requested
-//! settings. Fields decode independently, so an unrecognised value in one
-//! field neither discards its neighbors nor causes it to be rewritten.
+//! Decode each setting independently and write only the fields that change.
+//! An unknown value leaves its neighbours intact and stays in the image.
 use super::{GESTURE_ENABLE, Layout, decode_four_mode, encode_four_mode};
 use crate::Model;
 use eeprom_3h::Cell;

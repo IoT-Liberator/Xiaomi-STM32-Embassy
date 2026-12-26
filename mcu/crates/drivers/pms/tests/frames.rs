@@ -1,4 +1,4 @@
-//! Host tests.
+//! Frames of the particle sensors: decoding, encoding, and finding them in a stream.
 use drv_pms::{FRAME_LEN, Kind, Parser, Reading, decode, encode};
 use proptest::prelude::*;
 
@@ -6,19 +6,25 @@ fn reading(kind: Kind, pm25: u16) -> Reading {
     Reading::new(kind, pm25)
 }
 #[test]
-fn roundtrip_and_headers() {
+fn both_ends_of_the_range_survive_encoding_for_every_kind() {
     for kind in [Kind::H42, Kind::H43, Kind::H44] {
         for value in [0, u16::MAX] {
             let r = reading(kind, value);
             assert_eq!(decode(&encode(r)), Some(r));
         }
     }
+}
+#[test]
+fn a_frame_needs_its_second_header_byte_and_its_length() {
     let mut f = encode(reading(Kind::H42, 25));
     f[1] = 0;
     assert_eq!(decode(&f), None);
     let mut f = encode(reading(Kind::H42, 25));
     f[3] = 0;
     assert_eq!(decode(&f), None);
+}
+#[test]
+fn the_high_byte_of_the_length_is_not_checked() {
     let mut f = encode(reading(Kind::H42, 25));
     f[2] = 1;
     f[31] += 1;
@@ -34,13 +40,13 @@ fn roundtrip_and_headers() {
     assert!(decode(&f).is_some());
 }
 #[test]
-fn bad_checksum_high() {
+fn a_wrong_high_byte_of_the_checksum_is_refused() {
     let mut f = encode(reading(Kind::H42, 25));
     f[30] ^= 1;
     assert_eq!(decode(&f), None);
 }
 #[test]
-fn bad_checksum_low() {
+fn a_wrong_low_byte_of_the_checksum_is_refused() {
     let mut f = encode(reading(Kind::H42, 25));
     f[31] ^= 1;
     assert_eq!(decode(&f), None);
@@ -64,7 +70,7 @@ fn parse(bytes: &[u8]) -> Vec<Reading> {
     bytes.iter().filter_map(|b| p.push(*b)).collect()
 }
 #[test]
-fn streaming() {
+fn a_frame_is_found_after_noise_and_in_pieces() {
     let f = encode(reading(Kind::H43, 100));
     for split in 0..=FRAME_LEN {
         let mut p = Parser::new();
@@ -86,14 +92,48 @@ fn streaming() {
         assert_eq!(parse(&stream), scan(&stream));
     }
 }
+/// Bytes that occur in headers, so that false starts are frequent.
+fn header_like_bytes() -> impl Strategy<Value = Vec<u8>> {
+    let byte = prop::sample::select(vec![0, 0x42, 0x43, 0x44, 0x4d, 0x1c, 255]);
+    prop::collection::vec(byte, 0..40)
+}
+
 proptest! {
- #[test] fn roundtrip(value in any::<u16>(), kind in 0u8..3) { let k = [Kind::H42, Kind::H43, Kind::H44][usize::from(kind)]; let r = reading(k,value); prop_assert_eq!(decode(&encode(r)), Some(r)); }
- #[test] fn reference(parts in prop::collection::vec((0u8..4, any::<u16>(), prop::collection::vec(prop::sample::select(vec![0, 0x42, 0x43, 0x44, 0x4d, 0x1c, 255]), 0..40)), 0..30)) { let mut s = Vec::new(); for (choice, val, bytes) in parts { if choice == 0 { s.extend(encode(reading(Kind::H42,val))); } else if choice == 1 { let mut f = encode(reading(Kind::H43,val)); f[31] ^= 1; s.extend(f); } else { s.extend(bytes); } } prop_assert_eq!(parse(&s), scan(&s)); }
- #[test] fn arbitrary_no_panic(s in prop::collection::vec(any::<u8>(), 0..2048)) { let _ = parse(&s); }
+    #[test]
+    fn any_pm25_value_survives_encoding(value in any::<u16>(), kind in 0u8..3) {
+        let k = [Kind::H42, Kind::H43, Kind::H44][usize::from(kind)];
+        let r = reading(k, value);
+        prop_assert_eq!(decode(&encode(r)), Some(r));
+    }
+
+    /// Whole frames, frames with a wrong checksum and noise in any order.
+    #[test]
+    fn the_parser_finds_what_a_plain_scan_finds(
+        parts in prop::collection::vec((0u8..4, any::<u16>(), header_like_bytes()), 0..30)
+    ) {
+        let mut s = Vec::new();
+        for (choice, val, bytes) in parts {
+            if choice == 0 {
+                s.extend(encode(reading(Kind::H42, val)));
+            } else if choice == 1 {
+                let mut f = encode(reading(Kind::H43, val));
+                f[31] ^= 1;
+                s.extend(f);
+            } else {
+                s.extend(bytes);
+            }
+        }
+        prop_assert_eq!(parse(&s), scan(&s));
+    }
+
+    #[test]
+    fn any_bytes_are_parsed_without_a_panic(s in prop::collection::vec(any::<u8>(), 0..2048)) {
+        let _ = parse(&s);
+    }
 }
 
 /// The conversion of the originals in floating point, as they compute it.
-fn h42_reference(raw: u16) -> u16 {
+fn h42_in_floating_point(raw: u16) -> u16 {
     match raw {
         0 | 1 => 0,
         1000.. => 999,
@@ -103,12 +143,16 @@ fn h42_reference(raw: u16) -> u16 {
 #[test]
 fn h42_conversion_matches_the_originals_for_every_raw_value() {
     for raw in 0..=u16::MAX {
-        assert_eq!(drv_pms::stock_h42(raw), h42_reference(raw), "raw {raw}");
+        assert_eq!(
+            drv_pms::stock_h42(raw),
+            h42_in_floating_point(raw),
+            "raw {raw}"
+        );
         // The 3H keeps 0 and 1 and ends at 999.
         let shown = if raw < 2 {
             raw
         } else {
-            h42_reference(raw).min(999)
+            h42_in_floating_point(raw).min(999)
         };
         assert_eq!(reading(Kind::H42, raw).reported_pm25(), shown, "raw {raw}");
     }
@@ -158,7 +202,7 @@ fn wire(header: u8, words: [u16; 13]) -> [u8; FRAME_LEN] {
 /// A frame recorded from the header-0x42 sensor of a 3H: PM 14/20/20 at CF=1, word 3 = 656,
 /// atmospheric PM2.5/PM10 20/21, counts 3774/1032/148/12/0/0, version byte 0x9A.
 #[test]
-fn full_frame_header_42_bench() {
+fn a_recorded_h42_frame_gives_all_its_values() {
     let words = [14, 20, 20, 656, 20, 21, 3774, 1032, 148, 12, 0, 0, 0x9A00];
     let f = wire(0x42, words);
     let r = decode(&f).unwrap();
@@ -175,7 +219,7 @@ fn full_frame_header_42_bench() {
 
 /// The header-0x43 sensor (PM2008MZ): only PM2.5, repeated as the atmospheric value; version 0x80.
 #[test]
-fn full_frame_header_43_reports_only_pm25() {
+fn an_h43_frame_reports_only_pm25() {
     let words = [0, 2300, 0, 0, 2300, 0, 0, 0, 0, 0, 0, 0, 0x8000];
     let r = decode(&wire(0x43, words)).unwrap();
     assert_eq!(r.pm25(), 2300);
@@ -186,7 +230,7 @@ fn full_frame_header_43_reports_only_pm25() {
 
 /// Header 0x44, decoded with the manual's full layout.
 #[test]
-fn full_frame_header_44_uses_manual_layout() {
+fn an_h44_frame_has_the_layout_of_the_manual() {
     let words = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0x0102];
     let r = decode(&wire(0x44, words)).unwrap();
     assert_eq!(r.words(), &words);
@@ -196,11 +240,12 @@ fn full_frame_header_44_uses_manual_layout() {
 }
 
 proptest! {
- #[test] fn full_roundtrip(words in prop::array::uniform13(any::<u16>()), kind in 0u8..3) {
-     let k = [Kind::H42, Kind::H43, Kind::H44][usize::from(kind)];
-     let f = wire(k.header(), words);
-     let r = decode(&f).unwrap();
-     prop_assert_eq!(r.words(), &words);
-     prop_assert_eq!(encode(r), f);
- }
+    #[test]
+    fn any_words_survive_decoding_and_encoding(words in prop::array::uniform13(any::<u16>()), kind in 0u8..3) {
+        let k = [Kind::H42, Kind::H43, Kind::H44][usize::from(kind)];
+        let f = wire(k.header(), words);
+        let r = decode(&f).unwrap();
+        prop_assert_eq!(r.words(), &words);
+        prop_assert_eq!(encode(r), f);
+    }
 }

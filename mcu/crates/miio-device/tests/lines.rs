@@ -14,67 +14,24 @@
 //! A MIIO line is printable ASCII (`0x20..=0x7E`) ended by CR. One LF immediately after
 //! that CR is part of the terminator. Any other byte, anywhere, poisons the line until
 //! the next CR, including backspace, DEL, a raw LF, and a 512th byte. The poison survives
-//! the reply deadline. The assembler below is that rule. It does not call the crate.
+//! the reply deadline. The shared test module implements that rule. It does not call the crate.
 //! Replaying the lines it accepts on a clean device must produce the same sets, network
 //! tokens, and result lines as the raw stream.
 
+mod common;
+#[path = "common/expected_lines.rs"]
+mod expected_lines;
+
+use common::{device, identify, pull, view};
+use expected_lines::{ExpectedLines, Pump, split_stream};
 use miio_device::{Device, LINE_MAX, NetState, POLL_MS, Pending, REPLY_MS, Scalar, SetProp, View};
 use proptest::prelude::*;
-
-fn device() -> Device {
-    Device::new(0, *b"0100")
-}
-
-fn sample() -> View {
-    View {
-        power: false,
-        mode: 0,
-        preset: 1,
-        favorite: 0,
-        pm25: Some(12),
-        pm25_wide: false,
-        humidity: Some(40),
-        temp_deci: Some(215),
-        fault: 0,
-        filter_life: Some(80),
-        filter_hours: Some(100),
-        child_lock: false,
-        brightness: 1,
-        buzzer: true,
-        motor_rpm: Some(390),
-        motor_set_rpm: Some(388),
-        door_open: false,
-        product: miio_device::profile::ProductData::default(),
-        ext: miio_device::Ext::default(),
-        service91: miio_device::Service91::default(),
-    }
-}
-
-fn pull(device: &mut Device, now: u64, view: &View) -> Vec<u8> {
-    let mut out = [0u8; 512];
-    let n = device.poll_tx(now, view, &mut out);
-    out[..n].to_vec()
-}
-
-fn identify(device: &mut Device, view: &View) {
-    assert_eq!(pull(device, 0, view), b"model zhimi.airpurifier.mb3\r");
-    device.push(1, b"ok\r");
-    assert_eq!(pull(device, 1, view), b"ble_config set 1182 0100\r");
-    device.push(1, b"ok\r");
-    assert_eq!(pull(device, 1, view), b"mcu_version 0100\r");
-    device.push(2, b"ok\r");
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Effect {
     Set(Vec<SetProp>),
     Net(NetState),
     Result(Vec<u8>),
-}
-
-enum Pump {
-    Quiet,
-    Down,
 }
 
 struct Session {
@@ -87,7 +44,7 @@ struct Session {
 impl Session {
     fn open() -> Self {
         let mut dev = device();
-        let view = sample();
+        let view = view();
         identify(&mut dev, &view);
         assert_eq!(pull(&mut dev, 2, &view), b"get_down\r");
         Self {
@@ -161,106 +118,6 @@ impl Session {
     }
 }
 
-/// Line rules, including the timeout rule the firmware must keep.
-///
-/// Written from the rule, not from `Device::ingest`: printable bytes accumulate, CR
-/// ends the line, one LF after that CR is ignored, and every other byte poisons.
-struct Assembler {
-    buf: Vec<u8>,
-    discard: bool,
-    /// The previous byte was CR. The next LF belongs to that terminator.
-    after_cr: bool,
-}
-
-impl Assembler {
-    fn new() -> Self {
-        Self {
-            buf: Vec::new(),
-            discard: false,
-            after_cr: false,
-        }
-    }
-
-    fn timeout(&mut self) {
-        if !self.buf.is_empty() {
-            self.discard = true;
-            self.buf.clear();
-        }
-    }
-
-    /// `Some` is a complete line that was never poisoned. A poisoned CR yields `None`.
-    fn feed(&mut self, byte: u8) -> Option<Vec<u8>> {
-        if self.after_cr {
-            self.after_cr = false;
-            if byte == b'\n' {
-                return None;
-            }
-        }
-        if byte == b'\r' {
-            let line = if self.discard {
-                None
-            } else {
-                Some(std::mem::take(&mut self.buf))
-            };
-            self.buf.clear();
-            self.discard = false;
-            self.after_cr = true;
-            return line;
-        }
-        if self.discard || !(32..=126).contains(&byte) || self.buf.len() == LINE_MAX {
-            self.discard = true;
-            self.buf.clear();
-            return None;
-        }
-        self.buf.push(byte);
-        None
-    }
-}
-
-struct Spec {
-    asm: Assembler,
-    deadline: Option<u64>,
-    lines: Vec<Vec<u8>>,
-}
-
-impl Spec {
-    fn new() -> Self {
-        Self {
-            asm: Assembler::new(),
-            deadline: Some(2 + REPLY_MS),
-            lines: Vec::new(),
-        }
-    }
-
-    fn expire(&mut self, now: u64) {
-        let Some(deadline) = self.deadline else {
-            return;
-        };
-        if now < deadline {
-            return;
-        }
-        self.asm.timeout();
-        self.deadline = None;
-    }
-
-    fn note_down(&mut self, pump: &Pump, now: u64) {
-        if matches!(pump, Pump::Down) {
-            self.deadline = Some(now.saturating_add(REPLY_MS));
-        }
-    }
-
-    fn push(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            let Some(line) = self.asm.feed(byte) else {
-                continue;
-            };
-            if self.deadline.take().is_some() {
-                self.lines.push(line);
-            }
-        }
-    }
-}
-
 fn replay(lines: &[Vec<u8>]) -> Vec<Effect> {
     let mut session = Session::open();
     let mut now = 2u64;
@@ -291,7 +148,7 @@ fn replay(lines: &[Vec<u8>]) -> Vec<Effect> {
 
 fn effects(chunks: &[(u64, Vec<u8>)]) -> (Vec<Effect>, Vec<Effect>) {
     let mut session = Session::open();
-    let mut spec = Spec::new();
+    let mut spec = ExpectedLines::new();
     for (now, bytes) in chunks {
         spec.expire(*now);
         let pump = session.pump(*now);
@@ -310,33 +167,8 @@ fn assert_same(chunks: &[(u64, Vec<u8>)]) {
     assert_eq!(raw, spec);
 }
 
-fn split_stream(stream: &[u8], lengths: &[usize], gaps: &[u64]) -> Vec<(u64, Vec<u8>)> {
-    let mut out = Vec::new();
-    let mut time = 2u64;
-    let mut rest = stream;
-    let steps = lengths.len().max(gaps.len());
-    if steps == 0 {
-        return vec![(time, stream.to_vec())];
-    }
-    for index in 0..steps {
-        let gap = gaps.get(index).copied().unwrap_or(0);
-        time = time.saturating_add(gap);
-        let take = lengths.get(index).copied().unwrap_or(0).min(rest.len());
-        let (head, tail) = rest.split_at(take);
-        if !head.is_empty() || gap > 0 {
-            out.push((time, head.to_vec()));
-        }
-        rest = tail;
-    }
-    if !rest.is_empty() {
-        time = time.saturating_add(1);
-        out.push((time, rest.to_vec()));
-    }
-    out
-}
-
 #[test]
-fn discard_persists_across_the_reply_deadline() {
+fn a_spoiled_line_stays_spoiled_after_the_reply_deadline() {
     let chunks = [
         (10u64, vec![0]),
         (1002, b"down set_properties 2 2 true\r".to_vec()),
@@ -350,7 +182,7 @@ fn discard_persists_across_the_reply_deadline() {
 }
 
 #[test]
-fn overflow_discard_survives_reply_deadline() {
+fn an_overlong_line_stays_spoiled_after_the_reply_deadline() {
     let mut burst = vec![b'A'; LINE_MAX];
     burst.push(b'B');
     let chunks = [
@@ -366,7 +198,7 @@ fn overflow_discard_survives_reply_deadline() {
 }
 
 #[test]
-fn discarded_cr_does_not_drop_the_following_command() {
+fn the_command_after_a_spoiled_line_is_taken() {
     let chunks = [(10u64, b"\x00\rdown set_properties 2 2 true\r".to_vec())];
     let (raw, spec) = effects(&chunks);
     assert!(raw.iter().any(|effect| matches!(
@@ -381,8 +213,8 @@ fn discarded_cr_does_not_drop_the_following_command() {
 /// Printable ASCII ended by CR is a line. One LF immediately after that CR is the
 /// terminator. LF elsewhere, backspace, and DEL poison the line; they are not edits.
 #[test]
-fn embedded_controls_poison_the_line_instead_of_editing_it() {
-    let view = sample();
+fn a_control_byte_spoils_the_line_instead_of_editing_it() {
+    let view = view();
     let mut dev = device();
     identify(&mut dev, &view);
     assert_eq!(pull(&mut dev, 2, &view), b"get_down\r");
@@ -442,7 +274,7 @@ fn embedded_controls_poison_the_line_instead_of_editing_it() {
 }
 
 #[test]
-fn control_bytes_match_the_line_rule() {
+fn lines_with_control_bytes_give_what_the_line_rule_says() {
     assert_same(&[(10, b"down set_proper\nties 2 2 true\r".to_vec())]);
     assert_same(&[(10, b"down set_properties 2 2 fals\x08e\r".to_vec())]);
     assert_same(&[(10, b"down set_properties 2 2 tru\x7fe\r".to_vec())]);
@@ -454,7 +286,7 @@ fn control_bytes_match_the_line_rule() {
 }
 
 #[test]
-fn partial_line_times_out_without_applying_the_tail() {
+fn the_end_of_a_line_that_timed_out_is_not_applied() {
     let chunks = [
         (10u64, b"down set_properties 2 2 true".to_vec()),
         (1002, b"\r".to_vec()),
@@ -467,7 +299,7 @@ fn partial_line_times_out_without_applying_the_tail() {
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::with_cases(64) })]
     #[test]
-    fn accepted_commands_match_well_formed_lines(
+    fn any_byte_stream_yields_only_its_well_formed_lines(
         stream in prop::collection::vec(any::<u8>(), 0..64),
         lengths in prop::collection::vec(0usize..24, 0..8),
         gaps in prop::collection::vec(0u64..4_000, 0..8),

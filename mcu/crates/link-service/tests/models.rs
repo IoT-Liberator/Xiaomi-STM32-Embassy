@@ -8,7 +8,7 @@ use link_service::{Front, Identity, LINE_OUT, Snapshot};
 use purifier_core::{Controller, Mode};
 use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
 
-fn product(p: &'static Product) -> (Front, Controller) {
+fn link_of(p: &'static Product) -> (Front, Controller) {
     let mut link = Front::new(
         Identity {
             fw: fw(),
@@ -67,7 +67,7 @@ fn running(rpm: u16) -> Snapshot {
 #[test]
 fn a_manual_level_selects_manual_on_4_and_4_pro_only_and_is_invalid_on_smartmi() {
     for p in [&MEB1, &MB5, &VB4, &ZA1] {
-        let (mut link, mut ctl) = product(p);
+        let (mut link, mut ctl) = link_of(p);
         link.on_bytes(1, b"down set_properties 2 4 1 2 5 3\r", &mut ctl);
         let reply = pull(&mut link, &ctl, 1);
         let settings = ctl.settings();
@@ -84,8 +84,8 @@ fn a_manual_level_selects_manual_on_4_and_4_pro_only_and_is_invalid_on_smartmi()
 }
 
 #[test]
-fn pro_aliases_share_storage_and_a_read_only_target_cannot_drive_the_fan() {
-    let (mut link, mut ctl) = product(&VB4);
+fn the_4_pro_has_two_addresses_for_one_favorite_level_and_refuses_a_target_speed() {
+    let (mut link, mut ctl) = link_of(&VB4);
     link.on_bytes(1, b"down set_properties 9 5 6 15 1 12 9 4 1200\r", &mut ctl);
     assert_eq!(
         pull(&mut link, &ctl, 1),
@@ -117,8 +117,8 @@ fn pro_aliases_share_storage_and_a_read_only_target_cannot_drive_the_fan() {
 }
 
 #[test]
-fn modern_addresses_have_their_own_access_brightness_and_report_order() {
-    let (mut link, mut ctl) = product(&MB5);
+fn the_4_has_its_own_addresses_brightness_scale_and_order_of_reports() {
+    let (mut link, mut ctl) = link_of(&MB5);
     link.on_bytes(
         1,
         b"down set_properties 2 1 true 13 2 0 6 1 false 9 5 12 15 1 3\r",
@@ -143,9 +143,9 @@ fn modern_addresses_have_their_own_access_brightness_and_report_order() {
 }
 
 #[test]
-fn service_91_negotiates_independently_on_all_profiles() {
+fn every_model_offers_service_91() {
     for p in [&MEB1, &MB5, &VB4, &ZA1] {
-        let (mut link, mut ctl) = product(p);
+        let (mut link, mut ctl) = link_of(p);
         assert!(!link.extended());
         link.on_bytes(1, b"down get_properties 91 1 2 1 2 2\r", &mut ctl);
         assert!(link.extended());
@@ -157,9 +157,9 @@ fn service_91_negotiates_independently_on_all_profiles() {
 }
 
 #[test]
-fn acknowledged_changes_follow_the_product_report_fields() {
+fn a_change_is_reported_once_at_the_addresses_of_the_model() {
     for p in [&MEB1, &MB5, &VB4, &ZA1] {
-        let (mut link, mut ctl) = product(p);
+        let (mut link, mut ctl) = link_of(p);
         link.on_bytes(1, b"down none\r", &mut ctl);
         let first = with_snapshot(&mut link, &ctl, 2, running(2950));
         assert!(first.starts_with("properties_changed"));
@@ -174,7 +174,7 @@ fn acknowledged_changes_follow_the_product_report_fields() {
             !with_snapshot(&mut link, &ctl, 6, running(3000)).starts_with("properties_changed")
         );
     }
-    let (mut link, mut ctl) = product(&MB5);
+    let (mut link, mut ctl) = link_of(&MB5);
     link.on_bytes(1, b"down none\r", &mut ctl);
     let mut snap = running(800);
     assert!(with_snapshot(&mut link, &ctl, 2, snap).contains(" 9 4 1200"));
@@ -187,21 +187,21 @@ fn acknowledged_changes_follow_the_product_report_fields() {
 }
 
 #[test]
-fn smartmi_tach_limit_is_not_a_global_limit() {
+fn a_speed_above_3000_is_refused_on_smartmi_and_reported_on_the_4() {
     for (p, query, reply) in [
         (&ZA1, "down get_properties 10 11\r", "result 10 11 -4004\r"),
         (&MB5, "down get_properties 9 1\r", "result 9 1 0 3001\r"),
     ] {
-        let (mut link, mut ctl) = product(p);
+        let (mut link, mut ctl) = link_of(p);
         link.on_bytes(1, query.as_bytes(), &mut ctl);
         assert_eq!(with_snapshot(&mut link, &ctl, 1, running(3001)), reply);
     }
 }
 
 #[test]
-fn rpm_read_mode_action_and_stall_event_share_no_state() {
+fn speed_mode_action_and_stall_event_do_not_mix_at_their_shared_address() {
     for p in [&MEB1, &MB5, &VB4] {
-        let (mut link, mut ctl) = product(p);
+        let (mut link, mut ctl) = link_of(p);
         link.on_bytes(1, b"down get_properties 9 1\r", &mut ctl);
         assert_eq!(
             with_snapshot(&mut link, &ctl, 1, running(470)),
@@ -237,9 +237,9 @@ fn rpm_read_mode_action_and_stall_event_share_no_state() {
 }
 
 #[test]
-fn elite_and_pro_report_indices_without_claiming_mass() {
+fn elite_and_4_pro_report_coarse_dust_as_an_index_never_as_pm10() {
     for profile in [&MEB1, &VB4] {
-        let (mut link, mut ctl) = product(profile);
+        let (mut link, mut ctl) = link_of(profile);
         link.product.coarse = Some(39);
         link.product.band = Some(4);
         link.on_bytes(1, b"down get_properties 3 4 3 8 3 9 91 11\r", &mut ctl);
@@ -255,9 +255,9 @@ fn elite_and_pro_report_indices_without_claiming_mass() {
 }
 
 #[test]
-fn auxiliary_requests_have_board_local_meanings() {
+fn each_model_takes_only_the_switches_it_has() {
     for p in [&MEB1, &MB5, &VB4, &ZA1] {
-        let (mut link, mut ctl) = product(p);
+        let (mut link, mut ctl) = link_of(p);
         link.on_bytes(
             1,
             b"down set_properties 2 6 true 2 7 true 15 13 true 16 1 2\r",

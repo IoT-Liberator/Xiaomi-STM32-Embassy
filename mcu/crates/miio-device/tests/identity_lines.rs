@@ -18,7 +18,7 @@ use common::{device, pull, ready, view};
 use miio_device::{Device, IDENTITY_RETRY_MS, POLL_MS, REPLY_MS};
 
 #[test]
-fn boot_announces_model_ble_config_and_version_in_stock_order() {
+fn the_start_announces_model_ble_and_version_in_the_original_order() {
     let view = view();
     let mut device = device();
     assert_eq!(
@@ -82,7 +82,7 @@ fn ble_config_without_version_digits_leaves_the_version_out() {
 }
 
 #[test]
-fn model_request_resends_only_the_model() {
+fn a_request_for_model_or_version_repeats_only_that_line() {
     let mut device = device();
     let view = view();
     ready(&mut device, &view);

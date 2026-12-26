@@ -44,7 +44,7 @@ requests zero speed until this finishes. A host or panel command accepted
 during the read takes precedence over the corresponding stored field.
 The first persistence pass compares the resulting settings with the boot
 image. A recognised image supplies the
-[stored settings and RPM values](../mcu/apps/purifier/src/mb3/control/mb3.rs).
+[stored settings and RPM values](../mcu/apps/purifier/src/mb3/control/settings.rs).
 An unreadable image or a verified image with a missing marker leaves the
 boot defaults in effect (off, Auto), disables EEPROM writes and sets
 bit 5 of the [service 91 fault mask](MIIO_EXTENSIONS.md) at `91:3`.

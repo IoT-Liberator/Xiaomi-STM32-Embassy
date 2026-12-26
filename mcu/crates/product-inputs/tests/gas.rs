@@ -10,7 +10,7 @@ fn climate(degrees: i16, percent: u16) -> Reading {
 }
 
 #[test]
-fn first_twelve_samples_and_humidity_cadence() {
+fn the_first_samples_and_every_sixth_compensation_match_the_original() {
     let mut gas = Gas::new();
     for (i, tvoc) in [45, 49, 55, 61, 69, 78, 87, 97, 108, 120, 131, 143]
         .into_iter()
@@ -28,7 +28,7 @@ fn first_twelve_samples_and_humidity_cadence() {
     }
 }
 #[test]
-fn nonmonotone_history_and_recovery() {
+fn the_gas_index_follows_a_signal_that_rises_and_falls_also_after_a_restore() {
     let mut gas = Gas::new();
     let mut outputs = [0; 160];
     for (i, value) in outputs.iter_mut().enumerate() {
@@ -67,7 +67,7 @@ fn nonmonotone_history_and_recovery() {
     assert!(Gas::restore(&[0; 24]).is_none());
 }
 #[test]
-fn compensation_and_crc() {
+fn the_humidity_compensation_matches_known_values() {
     for (t, rh, bytes) in [
         (0, 40, [1, 0xf0, 0xf7]),
         (12, 42, [4, 0x99, 0xb3]),
@@ -78,6 +78,10 @@ fn compensation_and_crc() {
     ] {
         assert_eq!(compensation(climate(t, rh))[2..], bytes);
     }
+}
+
+#[test]
+fn a_damaged_gas_frame_changes_nothing() {
     let mut gas = Gas::new();
     let state = gas.state();
     for i in [2, 5] {
@@ -89,7 +93,7 @@ fn compensation_and_crc() {
 }
 
 #[test]
-fn startup_words_and_feature_families() {
+fn the_feature_word_says_whether_the_sensor_is_known_and_takes_the_humidity() {
     fn word(value: u16) -> [u8; 3] {
         let [a, b] = value.to_be_bytes();
         [a, b, drv_sensirion::crc8([a, b])]

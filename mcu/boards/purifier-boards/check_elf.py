@@ -93,7 +93,7 @@ EXTICR = {
     "za1": (0, 0x2001, 0),
 }
 
-INIT = "purifier_boards::board::init"
+INIT = "purifier_boards::board::init::init"
 DRIVE = "<purifier_boards::board::Motor>::drive"
 FEED = "<purifier_boards::board::Motor>::feed"
 EVENTS = "purifier_boards::board::interrupts::EVENTS"

@@ -227,7 +227,7 @@ impl Front {
         self.miio_update_at.is_some()
     }
 
-    /// Whether the hand-over to the stock bootloader is due: the fan stands still, or the
+    /// Whether the hand-over to the original bootloader is due: the fan stands still, or the
     /// longest wait for it has passed.
     #[must_use]
     pub fn handover_due(&self, now_ms: u64) -> bool {

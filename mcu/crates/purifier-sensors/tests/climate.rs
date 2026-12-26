@@ -52,7 +52,7 @@ fn bus() -> Bus {
 }
 
 #[test]
-fn fetch_and_read_stay_together_while_eeprom_chunks_yield() {
+fn fetch_and_read_stay_together_while_the_eeprom_is_read() {
     let bus = bus();
     let mut sensor = Climate::default();
     let eeprom = drv_ee24::Ee24::new(0x50, 32).unwrap();
@@ -79,7 +79,7 @@ fn fetch_and_read_stay_together_while_eeprom_chunks_yield() {
 }
 
 #[test]
-fn one_counter_increment_per_outage_and_no_timestamp_for_invalid_frames() {
+fn an_outage_is_counted_once_and_a_bad_frame_gives_no_reading() {
     let bus = bus();
     let mut sensor = Climate::default();
     block_on(async {
@@ -111,7 +111,7 @@ fn one_counter_increment_per_outage_and_no_timestamp_for_invalid_frames() {
 }
 
 #[test]
-fn sensor_is_not_starved_when_load_is_polled_first() {
+fn the_sensor_gets_the_bus_between_two_eeprom_chunks() {
     let bus = bus();
     let mut sensor = Climate::default();
     let eeprom = drv_ee24::Ee24::new(0x50, 64).unwrap();
@@ -136,7 +136,7 @@ fn sensor_is_not_starved_when_load_is_polled_first() {
 }
 
 #[test]
-fn failed_read_cannot_refresh_an_older_climate_sample() {
+fn a_failed_read_does_not_refresh_an_older_reading() {
     use core::num::NonZeroU32;
     use purifier_core::{Fresh, Instant};
     let bus = bus();

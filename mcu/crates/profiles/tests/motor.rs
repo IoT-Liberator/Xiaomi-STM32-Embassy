@@ -45,7 +45,7 @@ fn replay(profile: &SpeedProfile, motor: MotorProfile, psc: u16, arr: &[u32], co
 }
 
 #[test]
-fn timer_feedback_and_stop_for_each_product() {
+fn every_model_drives_its_timer_reads_its_speed_and_stops() {
     replay(
         &MB3,
         motor::MB3,
@@ -151,7 +151,7 @@ impl MotorIo<Rpm> for Port<'_> {
 }
 
 #[test]
-fn elite_request_survives_safety_then_stops_before_feed() {
+fn an_open_door_stops_the_motor_in_the_same_pass_and_the_deadline_is_fed_last() {
     let mut ctl = Controller::for_profile(
         Settings {
             power: true,

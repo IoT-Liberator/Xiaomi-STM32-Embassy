@@ -55,7 +55,7 @@ fn requested(model: Model) -> Stored {
     }
 }
 #[test]
-fn unchanged_fields_keep_unknown_values_and_unsupported_commands_are_ignored() {
+fn nothing_is_written_for_unchanged_or_unsupported_settings() {
     for model in [Meb1, Mb5, Vb4, Za1] {
         let mut image = unknown(model);
         let before = Stored::decode(model, &image, DEFAULT).unwrap();
@@ -80,7 +80,7 @@ fn unchanged_fields_keep_unknown_values_and_unsupported_commands_are_ignored() {
 }
 
 #[test]
-fn model_settings_round_trip_and_exact_fields_change() {
+fn a_changed_setting_touches_only_its_bytes_and_reads_back() {
     for model in [Meb1, Mb5, Vb4, Za1] {
         let mut image = unknown(model);
         let mut expected = image;
@@ -164,7 +164,7 @@ fn favorite_speed_outside_the_range_is_ignored() {
     }
 }
 #[test]
-fn manual_level_rewrites_the_compound_mode_only_in_manual() {
+fn a_new_level_in_manual_rewrites_the_stored_mode() {
     for model in [Mb5, Vb4] {
         let mut image = unknown(model);
         let before = requested(model);
@@ -179,7 +179,7 @@ fn manual_level_rewrites_the_compound_mode_only_in_manual() {
     }
 }
 #[test]
-fn invalid_scalars_fall_back_independently_no_other_fields_are_repaired() {
+fn an_invalid_value_falls_back_alone_and_is_not_repaired() {
     let mut image = unknown(Vb4);
     let map = Layout::new(Vb4);
     assert!(map.write(&mut image, 0, 6));

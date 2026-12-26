@@ -30,7 +30,7 @@ fn demand(ctl: &mut Controller, now: u64, pm: u16, coarse: Option<u16>) -> u16 {
 }
 
 #[test]
-fn active_length_controls_restore_requests_and_cadr() {
+fn every_favorite_level_has_its_speed_and_air_volume_and_none_exists_beyond() {
     for profile in [&MEB1, &MB5, &VB4, &ZA1] {
         let s = initial(Mode::Favorite);
         let mut ctl = Controller::for_profile(s, profile).unwrap();
@@ -69,7 +69,7 @@ fn active_length_controls_restore_requests_and_cadr() {
 }
 
 #[test]
-fn smartmi_skips_manual_everywhere() {
+fn smartmi_has_no_manual_mode() {
     let mut ctl = Controller::for_profile(initial(Mode::Sleep), &ZA1).unwrap();
     assert!(Controller::for_profile(initial(Mode::Manual), &ZA1).is_none());
     assert_eq!(ctl.apply(Request::SetFanLevel(1)), Err(Reject::OutOfRange));
@@ -92,7 +92,7 @@ fn smartmi_skips_manual_everywhere() {
 }
 
 #[test]
-fn nominal_speeds_do_not_round_trip_through_integer_hz() {
+fn the_elite_changes_its_auto_step_only_after_five_seconds_in_another_band() {
     let mut elite = Controller::for_profile(initial(Mode::Auto), &MEB1).unwrap();
     assert_eq!(demand(&mut elite, 0, 20, Some(8)), 470);
     assert_eq!(demand(&mut elite, 5000, 20, Some(39)), 470);
@@ -106,13 +106,17 @@ fn nominal_speeds_do_not_round_trip_through_integer_hz() {
         elite.demand_rpm(19003, AirSample::default()).unwrap().get(),
         470
     );
+}
+
+#[test]
+fn a_speed_in_rpm_is_exact_and_in_whole_hz_rounded_down() {
     assert_eq!(Rpm::new(390).unwrap().whole_hz(), 97);
     assert_eq!(Rpm::new(470).unwrap().get(), 470);
     assert_eq!(Rpm::new(0), None);
 }
 
 #[test]
-fn paired_bands_and_single_input_are_distinct() {
+fn elite_and_4_pro_take_the_worse_of_fine_and_coarse_particles_smartmi_only_the_fine() {
     for p in [&VB4, &MEB1] {
         for (a, pm) in [20, 35, 55, 100, 149, 151].into_iter().enumerate() {
             for (b, coarse) in [8, 16, 24, 32, 41, 42].into_iter().enumerate() {
@@ -182,8 +186,8 @@ fn the_4_ends_a_change_one_step_early_near_a_limit() {
 }
 
 #[test]
-fn both_of_xiaomi_4_run_the_highest_speed_from_150() {
-    for (p, rpm) in [(&VB4, 1650), (&MEB1, 1400), (&ZA1, 1700)] {
+fn only_the_4_pro_runs_its_top_speed_at_exactly_150() {
+    for (p, rpm) in [(&VB4, 1650), (&MB5, 1500), (&MEB1, 1400), (&ZA1, 1700)] {
         let mut ctl = Controller::for_profile(initial(Mode::Auto), p).unwrap();
         assert_eq!(demand(&mut ctl, 0, 150, None), rpm);
     }

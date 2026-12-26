@@ -5,7 +5,7 @@ use purifier_ui::{
 };
 
 #[test]
-fn modes_follow_the_speed_table() {
+fn a_unit_without_manual_speeds_skips_the_levels() {
     let ui = Profile::new(false, BarKind::Tvoc, &art::SMARTMI);
     assert_eq!(ui.cycle(), [Sleep, Favorite(0), Auto]);
     assert_eq!(ui.next_mode(Sleep), Favorite(0));

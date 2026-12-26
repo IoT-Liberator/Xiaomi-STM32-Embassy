@@ -65,7 +65,7 @@ application's interpretation where available.
 | `0x02C0` | 16 | `0x55` | `COLA1` | M | `0x080193D8` ("Cola1") | opaque |
 | `0x1FE0` | 4 | `0x1D` | `BEEP_STATE` | H | setter `0x08018AE8`, read at boot | shared with all parked slots |
 
-The [3H adapter](../mcu/apps/purifier/src/mb3/control/mb3.rs) divides level RPM
+The [3H adapter](../mcu/apps/purifier/src/mb3/control/settings.rs) divides level RPM
 by four to obtain whole fan-clock Hz. Level 0 supplies Sleep, levels 1, 3
 and 4 supply the three Manual settings, and all six drive stepped Auto.
 The 3H wire order `10:1…10:6` reverses the EEPROM level order. Favorite

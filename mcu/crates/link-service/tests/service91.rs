@@ -33,7 +33,7 @@ fn controller(active: bool) -> Controller {
 }
 
 struct Rig {
-    front: Front,
+    link: Front,
     ctl: Controller,
     now: u64,
     snap: Snapshot,
@@ -42,7 +42,7 @@ struct Rig {
 impl Rig {
     fn new(active: bool) -> Self {
         let mut rig = Self {
-            front: Front::new(
+            link: Front::new(
                 Identity {
                     fw: FwVersion {
                         major: 0,
@@ -68,7 +68,7 @@ impl Rig {
             rig.feed("ok");
         }
         assert_eq!(rig.ask("down get_properties 91 1"), "result 91 1 0 1\r");
-        assert!(rig.front.extended());
+        assert!(rig.link.extended());
         rig
     }
 
@@ -83,7 +83,7 @@ impl Rig {
         let mut out = [0u8; LINE_OUT];
         let snap = self.snapshot();
         let line = self
-            .front
+            .link
             .poll_tx(self.now, self.ctl.settings(), snap, &mut out)
             .unwrap_or_default()
             .to_vec();
@@ -91,7 +91,7 @@ impl Rig {
     }
 
     fn feed(&mut self, line: &str) {
-        self.front
+        self.link
             .on_bytes(self.now, format!("{line}\r").as_bytes(), &mut self.ctl);
     }
 
@@ -120,14 +120,14 @@ impl Rig {
 }
 
 #[test]
-fn pairing_code_is_shown_hidden_and_checked() {
+fn a_pairing_code_is_checked_shown_hidden_and_never_readable() {
     let mut rig = Rig::new(true);
     let manual = "34970112332";
     assert_eq!(
         rig.set(20, &format!("600,{manual},{CODE}")),
         "result 91 20 0\r"
     );
-    match rig.front.take_qr() {
+    match rig.link.take_qr() {
         Some(QrRequest::Show(show)) => {
             assert_eq!(show.timeout_s, 600);
             assert_eq!(show.manual(), manual);
@@ -136,7 +136,7 @@ fn pairing_code_is_shown_hidden_and_checked() {
         other => panic!("expected a code, got {other:?}"),
     }
     assert_eq!(rig.set(20, ""), "result 91 20 0\r");
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Hide));
     for bad in [
         format!("0,{manual},{CODE}"),
         format!("901,{manual},{CODE}"),
@@ -147,7 +147,7 @@ fn pairing_code_is_shown_hidden_and_checked() {
     ] {
         assert_eq!(rig.set(20, &bad), "result 91 20 -4005\r", "{bad}");
     }
-    assert_eq!(rig.front.take_qr(), None);
+    assert_eq!(rig.link.take_qr(), None);
     assert_eq!(
         rig.ask("down set_properties 91 20 5"),
         "result 91 20 -4005\r",
@@ -161,36 +161,36 @@ fn pairing_code_is_shown_hidden_and_checked() {
 fn a_timeout_alone_marks_a_window_without_a_code() {
     let mut rig = Rig::new(true);
     assert_eq!(rig.set(20, "180"), "result 91 20 0\r");
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Window(180)));
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Window(180)));
     for bad in ["0", "901", "x", "180,"] {
         assert_eq!(rig.set(20, bad), "result 91 20 -4005\r", "{bad}");
     }
-    assert_eq!(rig.front.take_qr(), None);
+    assert_eq!(rig.link.take_qr(), None);
     assert_eq!(rig.set(20, ""), "result 91 20 0\r");
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Hide));
     rig.set(20, "900");
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Window(900)));
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Window(900)));
     for _ in 0..40 {
         rig.now += 100;
         let _ = rig.pull();
     }
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Hide));
 }
 
 #[test]
 fn a_lost_host_hides_the_code() {
     let mut rig = Rig::new(true);
     rig.set(20, &format!("600,34970112332,{CODE}"));
-    assert!(matches!(rig.front.take_qr(), Some(QrRequest::Show(_))));
+    assert!(matches!(rig.link.take_qr(), Some(QrRequest::Show(_))));
     // No more answers.
     for _ in 0..40 {
         rig.now += 100;
         let _ = rig.pull();
     }
-    assert!(!rig.front.extended());
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    assert!(!rig.link.extended());
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Hide));
     assert_eq!(
-        rig.front.take_identify(),
+        rig.link.take_identify(),
         Some(0),
         "identify stops with the host"
     );
@@ -199,14 +199,14 @@ fn a_lost_host_hides_the_code() {
 #[test]
 fn identify_takes_whole_seconds_up_to_600() {
     let mut rig = Rig::new(true);
-    assert_eq!(rig.front.take_identify(), None);
+    assert_eq!(rig.link.take_identify(), None);
     assert_eq!(rig.ask("down set_properties 91 21 30"), "result 91 21 0\r");
-    assert_eq!(rig.front.take_identify(), Some(30));
-    assert_eq!(rig.front.take_identify(), None, "taken once");
+    assert_eq!(rig.link.take_identify(), Some(30));
+    assert_eq!(rig.link.take_identify(), None, "taken once");
     assert_eq!(rig.ask("down set_properties 91 21 0"), "result 91 21 0\r");
-    assert_eq!(rig.front.take_identify(), Some(0));
+    assert_eq!(rig.link.take_identify(), Some(0));
     assert_eq!(rig.ask("down set_properties 91 21 600"), "result 91 21 0\r");
-    assert_eq!(rig.front.take_identify(), Some(600));
+    assert_eq!(rig.link.take_identify(), Some(600));
     for bad in ["601", "-1", "\"30\"", "true"] {
         assert_eq!(
             rig.ask(&format!("down set_properties 91 21 {bad}")),
@@ -215,7 +215,7 @@ fn identify_takes_whole_seconds_up_to_600() {
         );
     }
     assert_eq!(
-        rig.front.take_identify(),
+        rig.link.take_identify(),
         None,
         "refused values change nothing"
     );
@@ -227,7 +227,7 @@ fn identify_takes_whole_seconds_up_to_600() {
 }
 
 #[test]
-fn curve_writes_follow_the_controller_with_miio_codes() {
+fn curve_writes_reach_the_controller_and_stale_ones_are_refused() {
     let mut rig = Rig::new(true);
     assert_eq!(rig.set(31, "0,3,120,5,4"), "result 91 31 0\r");
     assert_eq!(rig.ctl.curve(purifier_core::CurveSet::Auto).rev, 3);
@@ -304,7 +304,7 @@ fn without_an_active_curve_the_curve_writes_are_unknown() {
 }
 
 #[test]
-fn read_only_and_unknown_ids_have_the_stock_codes() {
+fn read_only_and_unknown_ids_are_refused_with_the_original_codes() {
     let mut rig = Rig::new(true);
     assert_eq!(rig.ask("down set_properties 91 3 1"), "result 91 3 -4002\r");
     assert_eq!(rig.ask("down set_properties 91 8 1"), "result 91 8 -4003\r");
@@ -334,14 +334,14 @@ fn faults_and_particles_reach_service_91() {
 }
 
 #[test]
-fn panel_commissioning_goes_out_as_event_91_1() {
+fn a_commissioning_request_from_the_panel_goes_out_as_an_event() {
     let mut rig = Rig::new(true);
-    assert!(rig.front.request_commissioning());
+    assert!(rig.link.request_commissioning());
     rig.now += 1;
     assert_eq!(rig.pull(), "event_occured 91 1\r");
     rig.feed("error");
     assert_eq!(
-        rig.front.take_commissioning(),
+        rig.link.take_commissioning(),
         Some(link_service::Commission::Refused)
     );
 }

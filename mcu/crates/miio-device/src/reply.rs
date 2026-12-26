@@ -97,7 +97,7 @@ pub(crate) fn write_report(
     Ok(any)
 }
 
-/// Service 91 is shared. Only a v17 product can access the EEPROM-backed namespace.
+/// Service 91 is shared. Only the 3H uses the EEPROM-backed property list.
 fn lookup(siid: u16, piid: u16, view: &View, profile: &Profile) -> Result<Spell, i32> {
     if siid == EXT_SIID && service91_listed(piid) {
         return service91_value(siid, piid, &view.service91).ok_or(code::FAILED);

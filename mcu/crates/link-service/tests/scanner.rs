@@ -11,193 +11,48 @@
 //!
 //! A line is printable ASCII (`0x20..=0x7E`) ended by CR. One LF immediately after that
 //! CR is part of the terminator. Any other byte poisons the line until the next CR.
-//! The scanner here is that rule. It does not call the device. Replaying the lines it
+//! The shared test module implements that rule. It does not call the device. Replaying the lines it
 //! accepts must leave the same settings as feeding the raw bytes.
 
-use link_service::{Front, FwVersion, Identity, LINE_OUT, Snapshot};
-use miio_device::{LINE_MAX, POLL_MS, REPLY_MS};
+mod common;
+#[path = "../../miio-device/tests/common/expected_lines.rs"]
+mod expected_lines;
+
+use common::{ctl, new_link, pull, ready_to_poll};
+use expected_lines::{ExpectedLines, Pump, split_stream};
+use link_service::Front;
+use miio_device::{POLL_MS, REPLY_MS};
 use proptest::prelude::*;
-use purifier_core::{Controller, Mode, Settings};
-
-fn fw() -> FwVersion {
-    FwVersion {
-        major: 0,
-        minor: 1,
-        patch: 0,
-        build: 0,
-    }
-}
-
-fn ctl() -> Controller {
-    Controller::new(
-        Settings {
-            power: false,
-            mode: Mode::Auto,
-            fan_level: 1,
-            favorite_level: 0,
-            child_lock: false,
-            buzzer: true,
-            brightness: 1,
-        },
-        None,
-    )
-}
-
-fn front() -> Front {
-    Front::new(
-        Identity {
-            fw: fw(),
-            image: None,
-            uid: None,
-            last_stop: None,
-        },
-        0,
-        purifier_profiles::Model::Mb3,
-    )
-}
-
-fn pull(front: &mut Front, ctl: &Controller, now: u64) -> Vec<u8> {
-    let mut out = [0u8; LINE_OUT];
-    front
-        .poll_tx(now, ctl.settings(), Snapshot::default(), &mut out)
-        .unwrap_or_default()
-        .to_vec()
-}
-
-/// Printable ASCII, CR, and one LF after that CR. Written from the rule.
-struct Rule {
-    buf: Vec<u8>,
-    discard: bool,
-    after_cr: bool,
-}
-
-impl Rule {
-    fn new() -> Self {
-        Self {
-            buf: Vec::new(),
-            discard: false,
-            after_cr: false,
-        }
-    }
-
-    fn timeout(&mut self) {
-        if !self.buf.is_empty() {
-            self.discard = true;
-            self.buf.clear();
-        }
-    }
-
-    fn feed(&mut self, byte: u8) -> Option<Vec<u8>> {
-        if self.after_cr {
-            self.after_cr = false;
-            if byte == b'\n' {
-                return None;
-            }
-        }
-        if byte == b'\r' {
-            let line = if self.discard {
-                None
-            } else {
-                Some(std::mem::take(&mut self.buf))
-            };
-            self.buf.clear();
-            self.discard = false;
-            self.after_cr = true;
-            return line;
-        }
-        if self.discard || !(32..=126).contains(&byte) || self.buf.len() == LINE_MAX {
-            self.discard = true;
-            self.buf.clear();
-            return None;
-        }
-        self.buf.push(byte);
-        None
-    }
-}
-
-enum Pump {
-    Quiet,
-    Down,
-}
+use purifier_core::{Controller, Settings};
 
 struct Session {
-    front: Front,
+    link: Front,
     ctl: Controller,
 }
 
 impl Session {
     fn open() -> Self {
         let mut ctl = ctl();
-        let mut link = front();
-        assert_eq!(pull(&mut link, &ctl, 0), b"model zhimi.airpurifier.mb3\r");
-        link.on_bytes(1, b"ok\r", &mut ctl);
-        assert_eq!(pull(&mut link, &ctl, 1), b"ble_config set 1182 0100\r");
-        link.on_bytes(1, b"ok\r", &mut ctl);
-        assert_eq!(pull(&mut link, &ctl, 1), b"mcu_version 0100\r");
-        link.on_bytes(2, b"ok\r", &mut ctl);
-        assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
-        Self { front: link, ctl }
+        let mut link = new_link();
+        ready_to_poll(&mut link, &mut ctl);
+        Self { link, ctl }
     }
 
     fn pump(&mut self, now: u64) -> Pump {
         loop {
-            let tx = pull(&mut self.front, &self.ctl, now);
+            let tx = pull(&mut self.link, &self.ctl, now);
             if tx.is_empty() {
                 return Pump::Quiet;
             }
             if tx == b"get_down\r" {
                 return Pump::Down;
             }
-            self.front.on_bytes(now, b"ok\r", &mut self.ctl);
+            self.link.on_bytes(now, b"ok\r", &mut self.ctl);
         }
     }
 
     fn push(&mut self, now: u64, bytes: &[u8]) {
-        self.front.on_bytes(now, bytes, &mut self.ctl);
-    }
-}
-
-struct Spec {
-    rule: Rule,
-    deadline: Option<u64>,
-    lines: Vec<Vec<u8>>,
-}
-
-impl Spec {
-    fn new() -> Self {
-        Self {
-            rule: Rule::new(),
-            deadline: Some(2 + REPLY_MS),
-            lines: Vec::new(),
-        }
-    }
-
-    fn expire(&mut self, now: u64) {
-        let Some(deadline) = self.deadline else {
-            return;
-        };
-        if now < deadline {
-            return;
-        }
-        self.rule.timeout();
-        self.deadline = None;
-    }
-
-    fn note_down(&mut self, pump: &Pump, now: u64) {
-        if matches!(pump, Pump::Down) {
-            self.deadline = Some(now.saturating_add(REPLY_MS));
-        }
-    }
-
-    fn push(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            let Some(line) = self.rule.feed(byte) else {
-                continue;
-            };
-            if self.deadline.take().is_some() {
-                self.lines.push(line);
-            }
-        }
+        self.link.on_bytes(now, bytes, &mut self.ctl);
     }
 }
 
@@ -231,7 +86,7 @@ fn replay(lines: &[Vec<u8>]) -> Settings {
 
 fn settings_of(chunks: &[(u64, Vec<u8>)]) -> (Settings, Settings) {
     let mut session = Session::open();
-    let mut spec = Spec::new();
+    let mut spec = ExpectedLines::new();
     for (now, bytes) in chunks {
         spec.expire(*now);
         let pump = session.pump(*now);
@@ -250,7 +105,7 @@ fn assert_same(chunks: &[(u64, Vec<u8>)]) {
 }
 
 #[test]
-fn crlf_matches_the_line_rule() {
+fn a_line_may_end_in_cr_lf() {
     assert_same(&[(10, b"down set_properties 2 2 true\r\n".to_vec())]);
     assert_same(&[(
         10,
@@ -258,33 +113,8 @@ fn crlf_matches_the_line_rule() {
     )]);
 }
 
-fn split_stream(stream: &[u8], lengths: &[usize], gaps: &[u64]) -> Vec<(u64, Vec<u8>)> {
-    let mut out = Vec::new();
-    let mut time = 2u64;
-    let mut rest = stream;
-    let steps = lengths.len().max(gaps.len());
-    if steps == 0 {
-        return vec![(time, stream.to_vec())];
-    }
-    for index in 0..steps {
-        let gap = gaps.get(index).copied().unwrap_or(0);
-        time = time.saturating_add(gap);
-        let take = lengths.get(index).copied().unwrap_or(0).min(rest.len());
-        let (head, tail) = rest.split_at(take);
-        if !head.is_empty() || gap > 0 {
-            out.push((time, head.to_vec()));
-        }
-        rest = tail;
-    }
-    if !rest.is_empty() {
-        time = time.saturating_add(1);
-        out.push((time, rest.to_vec()));
-    }
-    out
-}
-
 #[test]
-fn embedded_controls_do_not_change_settings() {
+fn a_line_with_a_control_byte_changes_no_setting() {
     let poisoned = [
         b"down set_proper\nties 2 2 true\r".to_vec(),
         b"down set_properties 2 2 fals\x08e\r".to_vec(),
@@ -304,14 +134,14 @@ fn embedded_controls_do_not_change_settings() {
 }
 
 #[test]
-fn a_later_lf_does_not_edit_the_next_command() {
+fn a_second_lf_spoils_the_next_command() {
     let mut session = Session::open();
     session.push(10, b"down set_properties 2 2 true\r\n");
     assert!(session.ctl.settings().power);
     let mut now = 10u64;
     let mut saw_down = false;
     for _ in 0..8 {
-        let tx = pull(&mut session.front, &session.ctl, now);
+        let tx = pull(&mut session.link, &session.ctl, now);
         if tx == b"get_down\r" {
             saw_down = true;
             break;
@@ -334,7 +164,7 @@ fn a_later_lf_does_not_edit_the_next_command() {
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::with_cases(64) })]
     #[test]
-    fn accepted_lines_match_front_settings(
+    fn any_byte_stream_changes_only_what_its_valid_lines_say(
         stream in prop::collection::vec(any::<u8>(), 0..64),
         lengths in prop::collection::vec(0usize..24, 0..8),
         gaps in prop::collection::vec(0u64..4_000, 0..8),

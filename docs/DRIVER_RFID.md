@@ -67,7 +67,7 @@ a shortened interval and retain 80 after restart.
 
 ## Start of the reader
 
-The [probe state machine](../mcu/apps/purifier/src/storage.rs) advances
+The [probe state machine](../mcu/apps/purifier/src/storage/tag.rs) advances
 one step at a time alongside the motor and settings loop. A CLRC663 probe
 asserts reset high, releases it low and checks register `0x7F` for `0x18`
 or `0x1A`. The FIFO register is `0x05`. Elite first probes the opposite

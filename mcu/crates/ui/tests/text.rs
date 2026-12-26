@@ -47,7 +47,7 @@ fn every_string_drawn_has_its_glyphs() {
 }
 
 #[test]
-fn short_strings() {
+fn times_are_written_as_m_ss_and_long_text_is_cut() {
     assert_eq!(mm_ss(300).as_str(), "5:00");
     assert_eq!(mm_ss(59).as_str(), "0:59");
     let b = Buf::<4>::format(format_args!("abcdef"));

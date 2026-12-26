@@ -404,6 +404,7 @@ dependencies = [
 name = "drv-ee24"
 version = "0.9.4"
 dependencies = [
+ "embassy-futures",
  "embedded-hal-async",
  "proptest",
 ]
@@ -431,6 +432,7 @@ name = "drv-sht3x"
 version = "0.9.4"
 dependencies = [
  "drv-sensirion",
+ "embassy-futures",
  "embedded-hal-async",
  "proptest",
 ]
@@ -456,7 +458,6 @@ version = "0.9.4"
 dependencies = [
  "display-core",
  "embassy-futures",
- "proptest",
 ]
 
 [[package]]

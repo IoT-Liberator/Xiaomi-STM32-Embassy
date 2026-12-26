@@ -87,7 +87,7 @@ impl Panel for Spy {
 }
 
 #[test]
-fn unchanged_image_skips_pixels_and_wake_always_redraws_before_light() {
+fn an_unchanged_picture_is_not_sent_and_a_dark_panel_gets_it_before_the_light() {
     use Brightness::{Bright, Dim, Off};
     let mut screen = Screen::new(Ui::new());
     let mut panel = Spy::default();
@@ -141,7 +141,7 @@ fn each_failure_restarts_with_init_and_a_full_frame() {
 }
 
 #[test]
-fn transfer_error_delays_from_the_end_of_the_failed_write() {
+fn the_pause_after_an_error_starts_at_the_end_of_the_transfer() {
     let mut screen = Screen::new(Ui::new());
     let mut panel = Spy::default();
     let mut st = status();
@@ -166,7 +166,7 @@ fn transfer_error_delays_from_the_end_of_the_failed_write() {
 }
 
 #[test]
-fn qr_cannot_resurface_after_a_door_event_during_outage() {
+fn a_door_opened_while_the_display_is_dead_removes_the_code() {
     let mut screen = Screen::new(Ui::new());
     let mut panel = Spy {
         fail: Some(Init),

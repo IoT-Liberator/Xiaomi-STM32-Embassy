@@ -1,6 +1,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
-//! Stock bootloader slot image validation and sealing.
+//! The program image as the original bootloaders take it: its header, checksums and limits. The
+//! packer seals images with it, the updates of the controller check them.
 
 /// Size of the CRC and length words.
 pub const HEADER_LEN: usize = 8;
@@ -74,7 +75,7 @@ const NIBBLES: [u32; 16] = {
     }
     table
 };
-/// Incremental stock CRC calculator.
+/// The CRC of the original bootloaders, in parts.
 pub struct Crc(u32);
 impl Crc {
     /// Create a calculator with initial value zero.
@@ -100,7 +101,7 @@ impl Default for Crc {
         Self::new()
     }
 }
-/// Calculate the stock CRC.
+/// The CRC of the original bootloaders.
 pub fn crc(data: &[u8]) -> u32 {
     let mut c = Crc::new();
     c.update(data);
@@ -230,50 +231,50 @@ mod tests {
         assert_eq!(signed_version(&h[..SIGNED_HEADER_LEN - 1]), None);
     }
     #[test]
-    fn error_too_short() {
+    fn a_short_image_is_refused() {
         assert_eq!(verify(&[], &LAYOUT), Err(Error::TooShort));
     }
     #[test]
-    fn error_too_long() {
+    fn an_image_longer_than_the_slot_is_refused() {
         assert_eq!(
             verify(&vec![0; LAYOUT.max_len as usize + 1], &LAYOUT),
             Err(Error::TooLong)
         );
     }
     #[test]
-    fn error_length_mismatch() {
+    fn a_wrong_length_field_is_refused() {
         let mut img = image(MIN_LEN as usize);
         set_word(&mut img, 4, 0);
         assert_eq!(verify(&img, &LAYOUT), Err(Error::LengthMismatch));
     }
     #[test]
-    fn error_zero_crc() {
+    fn a_crc_of_zero_is_refused() {
         let mut img = image(MIN_LEN as usize);
         set_word(&mut img, 0, 0);
         assert_eq!(verify(&img, &LAYOUT), Err(Error::ZeroCrc));
     }
     #[test]
-    fn error_crc_mismatch() {
+    fn a_changed_byte_is_refused() {
         let mut img = image(MIN_LEN as usize);
         img[8] ^= 1;
         assert_eq!(verify(&img, &LAYOUT), Err(Error::CrcMismatch));
     }
     #[test]
-    fn error_stack_pointer() {
+    fn a_stack_pointer_of_zero_is_refused() {
         let mut img = image(MIN_LEN as usize);
         set_word(&mut img, 0x200, 0);
         refresh(&mut img);
         assert_eq!(verify(&img, &LAYOUT), Err(Error::StackPointer));
     }
     #[test]
-    fn error_reset_vector() {
+    fn a_reset_vector_of_zero_is_refused() {
         let mut img = image(MIN_LEN as usize);
         set_word(&mut img, 0x204, 0);
         refresh(&mut img);
         assert_eq!(verify(&img, &LAYOUT), Err(Error::ResetVector));
     }
     #[test]
-    fn crc_vectors_and_streaming() {
+    fn the_crc_matches_the_original_and_is_the_same_in_parts() {
         // Confirmed with sim/stock-bootloader/stockboot/image.py::crc.
         assert_eq!(crc(b"123456789"), 0x2dfd_2d88);
         assert_eq!(crc(b""), 0);
@@ -283,7 +284,7 @@ mod tests {
         assert_eq!(c.finish(), crc(b"123456789"));
     }
     #[test]
-    fn length_boundaries_and_round_trip() {
+    fn only_lengths_from_the_minimum_to_the_slot_size_are_accepted() {
         assert_eq!(
             verify(&vec![0; MIN_LEN as usize - 1], &LAYOUT),
             Err(Error::TooShort)
@@ -306,7 +307,7 @@ mod tests {
         );
     }
     #[test]
-    fn header_errors_and_zero_crc_seal() {
+    fn a_wrong_header_is_refused_and_a_crc_of_zero_is_never_sealed() {
         let mut img = image(MIN_LEN as usize);
         set_word(&mut img, 4, MIN_LEN + 1);
         assert_eq!(verify(&img, &LAYOUT), Err(Error::LengthMismatch));
@@ -319,7 +320,7 @@ mod tests {
         );
     }
     #[test]
-    fn flipped_bits_fail_crc() {
+    fn a_single_flipped_bit_is_refused() {
         let original = image(MIN_LEN as usize);
         for pos in [
             8,
@@ -339,7 +340,7 @@ mod tests {
         }
     }
     #[test]
-    fn stack_pointer_bounds_and_alignment() {
+    fn the_stack_pointer_must_be_aligned_and_inside_ram() {
         let mut img = image(MIN_LEN as usize);
         for sp in [LAYOUT.ram.start, LAYOUT.ram.end + 4, LAYOUT.ram.start + 1] {
             set_word(&mut img, 0x200, sp);
@@ -353,7 +354,7 @@ mod tests {
         }
     }
     #[test]
-    fn reset_vector_bounds_and_thumb_bit() {
+    fn the_reset_vector_must_be_thumb_code_inside_the_image() {
         let mut img = image(MIN_LEN as usize);
         let start = LAYOUT.slot_base + LAYOUT.vector_offset + 8;
         for reset in [start, start - 1, (LAYOUT.slot_base + MIN_LEN + 1) | 1] {

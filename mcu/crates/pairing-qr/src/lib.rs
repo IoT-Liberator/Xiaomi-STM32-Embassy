@@ -108,7 +108,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn v1_fallback_and_capacity_use_the_same_encoder() {
+    fn a_longer_text_gets_a_larger_code_and_a_too_long_one_is_refused() {
         let v1 = Qr::encode("TEST").unwrap_or_else(|_| Qr::blank());
         assert_eq!((v1.side(), v1.scale()), (21, 3));
         let v2 = Qr::encode("ABCDEFGHIJKLMNOPQRSTUVWXYZ").unwrap_or_else(|_| Qr::blank());
