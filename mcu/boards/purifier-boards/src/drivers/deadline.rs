@@ -2,11 +2,11 @@
 //! above BASEPRI, so the intermediate SDIO interrupt does the actual wake-up.
 //! See crates/purifier-core/src/deadline.rs for timing and fan/gated_timer.rs
 //! for the hardware gate that stops the clock even if the task stalls.
-//! `sup_tick.rs` programs the timer. On the 3H, a missed deadline enters
+//! `drivers/sup_tick.rs` programs the timer. On the 3H, a missed deadline enters
 //! `apps/purifier/src/boot/fault.rs`.
 //! With a debugger attached, `missed` rearms the timer through
 //! `sup_tick::recover_debug_halt` to allow a breakpoint to resume.
-use crate::{critical, sup_tick};
+use super::{critical, sup_tick};
 use cortex_m::peripheral::NVIC;
 use embassy_executor::{InterruptExecutor, SendSpawner};
 use embassy_stm32::interrupt;
@@ -26,7 +26,7 @@ pub(crate) static TICK: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 pub fn start_motor_executor() -> SendSpawner {
     use interrupt::typelevel as irq;
     #[cfg(not(feature = "mb3"))]
-    crate::debug_halt::freeze_supervisor_timers_on_halt();
+    super::debug_halt::freeze_supervisor_timers_on_halt();
     critical::lower_all_interrupts();
     #[cfg(feature = "vb4")]
     irq::TIM3::set_priority(critical::UNMASKED);
@@ -67,7 +67,7 @@ pub(crate) fn stop() -> ! {
 }
 
 pub(crate) fn missed(stop: fn() -> !) {
-    if crate::debug_halt::debugger_attached() {
+    if super::debug_halt::debugger_attached() {
         sup_tick::recover_debug_halt();
     } else {
         stop();

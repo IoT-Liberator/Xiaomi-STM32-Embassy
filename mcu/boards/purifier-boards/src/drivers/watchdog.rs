@@ -18,7 +18,7 @@ pub fn start() {
     // The slot boot arms the watchdog after resetting the peripherals.
     // Other boards arm it before cleanup and freeze timers in the executor.
     #[cfg(feature = "mb3")]
-    crate::debug_halt::freeze_supervisor_timers_on_halt();
+    super::debug_halt::freeze_supervisor_timers_on_halt();
     IWDG.kr().write(|w| w.set_key(Key::ENABLE));
     IWDG.pr().write(|w| w.set_pr(Pr::DIVIDE_BY32));
     IWDG.rlr().write(|w| w.set_rl(RELOAD));

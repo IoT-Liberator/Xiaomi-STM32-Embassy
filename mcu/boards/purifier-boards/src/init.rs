@@ -1,13 +1,12 @@
 //! Initialize every board through its pin map. Power and reset transitions
 //! keep their board-specific order before the shared Ports value is returned.
 #[cfg(feature = "mb3")]
-use crate::TouchInput;
+use crate::drivers::contacts::TouchInput;
 use crate::{
-    Oled,
     board::wiring,
     clocks,
     drivers::{
-        buzzer,
+        Oled, buzzer,
         contacts::{self, Line},
         fan, i2c,
         io::{self, Serial, UartIrqs, serial_config, spi_config},
@@ -150,7 +149,7 @@ pub fn init() -> Ports {
     let motor = Some(Motor {
         fan,
         previous_pulses: 0,
-        deadline: crate::sup_tick::SupTick::new(p.deadline),
+        deadline: crate::drivers::sup_tick::SupTick::new(p.deadline),
         #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
         rail,
         #[cfg(feature = "meb1")]

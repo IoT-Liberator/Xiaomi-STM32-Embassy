@@ -1,4 +1,6 @@
-//! Independent one-pulse supervisor deadline timer.
+//! Independent one-pulse supervisor deadline timer. The interrupt in
+//! `drivers/deadline.rs` reads these events. Reload calculation and the
+//! rearming policy live in `crates/purifier-core/src/deadline.rs`.
 // TIM3 on the 4 Pro; TIM4 on the other four boards.
 #[cfg(feature = "vb4")]
 use embassy_stm32::{pac::TIM3 as TIMER, peripherals::TIM3 as TimerInstance};
@@ -89,7 +91,7 @@ pub fn take_event() -> TickEvent {
 /// the deadline, which also stopped the fan clock gated by it; both run again from here.
 #[cfg(feature = "hal")]
 pub fn recover_debug_halt() {
-    crate::debug_halt::freeze_supervisor_timers_on_halt();
+    super::debug_halt::freeze_supervisor_timers_on_halt();
     let tim = TIMER;
     // rc_w0: only UIF is written 0, the compare flag is left for the tick.
     let mut keep_all_but_update = embassy_stm32::pac::timer::regs::SrGp16(u32::MAX);

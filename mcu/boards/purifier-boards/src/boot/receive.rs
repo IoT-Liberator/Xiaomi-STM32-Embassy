@@ -48,7 +48,7 @@ pub fn take_file() -> ! {
     start::stop_fan();
     start::note_stop(why::HAND_OVER);
     // An erase stands still for up to two seconds, also for the watchdog's food.
-    crate::watchdog::extend_for_update();
+    crate::drivers::watchdog::extend_for_update();
     unlock();
     if no_mark()
         && AREA_SECTORS.into_iter().all(erase)

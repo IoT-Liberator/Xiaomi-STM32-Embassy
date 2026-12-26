@@ -16,7 +16,7 @@ Fails: {board}::an_update_works_for_a_host_that_never_probed_service_91: flag by
 -        const WAIT_ITERATIONS: u32 = crate::clocks::SYSCLK_HZ;
 -        let wait = || {
 -            for _ in 0..WAIT_ITERATIONS {
--                crate::watchdog::feed();
+-                crate::drivers::watchdog::feed();
 -                if !FLASH.sr().read().bsy() {
 -                    return true;
 -                }

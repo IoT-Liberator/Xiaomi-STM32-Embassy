@@ -22,7 +22,8 @@
 //! `pulses_per_rev` and edge in the motor profile.
 //!
 //! **Deadline.** `drivers/deadline.rs` in the board crate preempts a stalled
-//! supervisor. The timer gate can stop the clock even with interrupts masked.
+//! supervisor. Its sibling `drivers/sup_tick.rs` sets up the timer. The
+//! hardware gate can stop the clock even with interrupts masked.
 //!
 //! **Stall recovery.** On the 3H, `MotorPort::report` saves the latch in retained
 //! RAM. Other boards record it before sequencing power in `motor/outputs.rs`.

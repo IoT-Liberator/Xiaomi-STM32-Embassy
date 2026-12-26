@@ -63,7 +63,7 @@ pub fn enter() -> ! {
         const WAIT_ITERATIONS: u32 = crate::clocks::SYSCLK_HZ;
         let wait = || {
             for _ in 0..WAIT_ITERATIONS {
-                crate::watchdog::feed();
+                crate::drivers::watchdog::feed();
                 if !FLASH.sr().read().bsy() {
                     return true;
                 }

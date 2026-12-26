@@ -338,7 +338,7 @@ pub(super) fn stop_fan() {
 /// masked before RAM was initialised.
 pub fn unmask() {
     // SAFETY: called once by the application, outside any critical section.
-    unsafe { crate::critical::unmask() }
+    unsafe { crate::drivers::critical::unmask() }
 }
 
 /// Stop the fan, then reset. The next start decides whether it runs. Without a

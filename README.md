@@ -44,13 +44,15 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | --- | --- |
 | [Application entry](mcu/apps/purifier/src/main.rs) | Board selection, startup and task layout |
 | [Board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per purifier, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
-| [Motor task](mcu/apps/purifier/src/motor.rs) | [Auto demand](mcu/crates/purifier-core/src/controller.rs), [RPM to pulses](mcu/crates/purifier-core/src/fan.rs), [timer registers](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs) and [supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) |
+| [Motor task](mcu/apps/purifier/src/motor.rs) | [Auto demand](mcu/crates/purifier-core/src/controller.rs), [RPM to pulses](mcu/crates/purifier-core/src/fan.rs) and [timer registers](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs) |
+| [Supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](mcu/boards/purifier-boards/src/drivers/sup_tick.rs), [rearming policy](mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
 | [Contacts and tachometer · `contacts/mod.rs`](mcu/boards/purifier-boards/src/drivers/contacts/mod.rs) | [Interrupts](mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs), immediate stop and separate lid on 4 and 4 Pro |
 | [Motor fault recovery](mcu/boards/purifier-boards/src/boot/boot_attempt.rs) | Retained latch, [3H panel gestures](mcu/apps/purifier/src/ui/panel.rs) and [local restart request](mcu/apps/purifier/src/runtime/control.rs) |
 | [Settings and filter](mcu/apps/purifier/src/storage/mod.rs) | Restore, live commands and verified writes through [purifier-storage](mcu/crates/purifier-storage/src/lib.rs) |
 | [Particle sensor](mcu/apps/purifier/src/sensors/particles.rs) | Frame decoding, timestamps, freshness and corruption tests |
 | [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | [Update scenarios](sim/cortexsim/tests/update/) for the 3H slot flag, Elite file receiver and the loader page mark on 4, 4 Pro and Smartmi |
-| [Installed version](mcu/crates/link-service/src/version.rs) | [MIIO GET 91:5 request and reply](mcu/crates/link-service/tests/service91.rs), [slot metadata](mcu/crates/slot-image/src/lib.rs), [workspace version](mcu/Cargo.toml) and [build ID](mcu/xtask/src/cargo.rs) |
+| [MIIO GET 91:5 exchange](mcu/crates/link-service/tests/service91.rs) | [Request parser](mcu/crates/miio-device/src/line.rs), [property lookup](mcu/crates/miio-device/src/service91.rs) and [reply formatting in `wire_value.rs`](mcu/crates/miio-device/src/wire_value.rs) |
+| [Installed version selection](mcu/crates/link-service/src/version.rs) | [Slot metadata](mcu/crates/slot-image/src/lib.rs), [workspace version](mcu/Cargo.toml) and [build ID](mcu/xtask/src/cargo.rs) |
 | [Model definition](mcu/crates/slot-image/src/product.rs) | Adding a purifier on an existing board, new hardware and simulation coverage |
 | [Expected functions by model](sim/cortexsim/tests/functions/model_expectations.md) | [CortexSim tests](sim/cortexsim/tests/functions/main.rs) compile the table and exercise each row on the selected image |
 | [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |

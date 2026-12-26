@@ -6,10 +6,7 @@ pub use motor::Motor;
 #[cfg(feature = "polled-io")]
 mod control;
 
-use crate::{
-    Oled,
-    drivers::{i2c, io::Serial, lights},
-};
+use crate::drivers::{Oled, i2c, io::Serial, lights};
 use embassy_stm32::{
     gpio::{Input, Output},
     usart::{BufferedUartRx, BufferedUartTx},
@@ -63,7 +60,7 @@ pub struct Ports {
     pub(crate) key: crate::drivers::contacts::Line,
     #[cfg(feature = "mb3")]
     /// Rising edge from the touch controller.
-    pub touch_irq: crate::TouchInput,
+    pub touch_irq: crate::drivers::contacts::TouchInput,
 
     #[cfg(feature = "polled-io")]
     pub(crate) light: lights::Light,
@@ -77,7 +74,7 @@ pub struct Ports {
     pub touch_i2c: i2c::Bus,
     #[cfg(feature = "mb3")]
     /// Fixed-pitch buzzer controlled by the tone task.
-    pub buzzer: crate::buzzer::Buzzer,
+    pub buzzer: crate::drivers::buzzer::Buzzer,
     #[cfg(feature = "mb3")]
     /// Air quality indicators beside the display.
     pub aqi_leds: lights::AqiLeds,
