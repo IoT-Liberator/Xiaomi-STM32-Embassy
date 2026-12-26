@@ -24,8 +24,8 @@ valid. A single aligned store updates the attempt word. Any other value reads as
 "no record". Four of the 2³² possible power-on values match. One of them
 causes a loader window with the fan off before a normal start.
 
-The bootloader's own stack and data are in the lowest 2 KiB of RAM (its initial stack pointer, read from the local
-capture, is below `0x20000800`); the emulator test below checks that it leaves the record alone on both of its paths.
+The bootloader's own stack and data are in the lowest 2 KiB of RAM (its initial stack pointer
+is below `0x20000800`); the emulator test below checks that it leaves the record alone on both of its paths.
 
 ## The stage
 
