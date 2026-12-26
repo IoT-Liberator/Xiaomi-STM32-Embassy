@@ -1,5 +1,5 @@
 //! Elite, 4, 4 Pro and Smartmi. Restore settings before the first control pass.
-//! The loop owns Ports and shares the I2C buses with the climate task. It passes sensor data
+//! The control task consumes key, RFID, particle and climate events. It passes sensor data
 //! to `Appliance::control` (`lib.rs`) and publishes decisions to the interrupt-driven
 //! supervisor (`motor/outputs.rs`).
 //! See `runtime/update.rs` for Elite's file receiver and the other boards' loader marks.

@@ -94,12 +94,10 @@ impl Link {
                 if let Some(next) = sent.next() {
                     return self.announce(next, now_ms);
                 }
-                {
-                    self.phase = Phase::AwaitNetwork {
-                        deadline: reply_deadline(now_ms),
-                    };
-                    Line::from_line("net")
-                }
+                self.phase = Phase::AwaitNetwork {
+                    deadline: reply_deadline(now_ms),
+                };
+                Line::from_line("net")
             }
             Phase::AwaitNetwork { deadline }
                 if now_ms < deadline && properties.model() == self.identity.model =>

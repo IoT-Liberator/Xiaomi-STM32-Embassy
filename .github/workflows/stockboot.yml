@@ -30,8 +30,8 @@ jobs:
           cp ../../mcu/rust-toolchain.toml .
           rustup show active-toolchain || rustup toolchain install
           cargo build --release --locked
-      - name: Compile the five stock startup cases without private inputs
-        run: cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock --no-run
+      - name: Test the comparison rules without private inputs
+        run: cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock
       - name: Exercise the stand-ins and loader model
         # The MCU workflow runs application:: on its freshly packed slot.
         run: "cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader -- --skip application::"

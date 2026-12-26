@@ -139,27 +139,30 @@ async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
     let _ = bus;
     #[cfg(not(hardware = "mb3"))]
     loop {
-        let id = drv_clrc663::Clrc663::new(Delay)
-            .read(bus, drv_clrc663::reg::VERSION)
-            .await
-            .ok();
-        if product_inputs::reader(crate::MODEL, None, id) == product_inputs::Reader::Clrc663 {
-            return;
-        }
-        reset.set_high();
-        Timer::after_millis(10).await;
-        reset.set_low();
-        Timer::after_millis(20).await;
-        let id = drv_clrc663::Clrc663::new(Delay)
-            .read(bus, drv_clrc663::reg::VERSION)
-            .await
-            .ok();
-        if product_inputs::reader(crate::MODEL, None, id) == product_inputs::Reader::Clrc663 {
-            return;
+        for attempt in 0..2 {
+            if attempt != 0 {
+                pulse_reset(reset).await;
+            }
+            let id = drv_clrc663::Clrc663::new(Delay)
+                .read(bus, drv_clrc663::reg::VERSION)
+                .await
+                .ok();
+            if product_inputs::reader(crate::MODEL, None, id) == product_inputs::Reader::Clrc663 {
+                return;
+            }
         }
         MISSING.signal(());
-        Timer::after_millis(5000).await;
+        let _ =
+            embassy_time::with_timeout(embassy_time::Duration::from_secs(5), READ_NOW.wait()).await;
     }
+}
+
+#[cfg(not(hardware = "mb3"))]
+async fn pulse_reset(reset: &mut Output<'static>) {
+    reset.set_high();
+    Timer::after_millis(10).await;
+    reset.set_low();
+    Timer::after_millis(20).await;
 }
 
 #[embassy_executor::task]
@@ -172,6 +175,8 @@ pub async fn reader(
     let mut reader = drv_clrc663::Clrc663::new(Delay);
     #[cfg(not(hardware = "mb3"))]
     let mut tries = 0u8;
+    #[cfg(not(hardware = "mb3"))]
+    let mut restarted = false;
     let mut errors = 0u32;
     let mut last: Option<TagRead> = None;
     loop {
@@ -202,6 +207,21 @@ pub async fn reader(
         if !same_scan(scan.generation) {
             READ_NOW.wait().await;
             continue;
+        }
+        // Retry an unresponsive reader once. A missing tag must not
+        // cause a reset or discard a known filter during a periodic write.
+        #[cfg(not(hardware = "mb3"))]
+        {
+            if matches!(result, Err(drv_clrc663::Error::Bus(_))) && !restarted {
+                restarted = true;
+                pulse_reset(&mut reset).await;
+                continue;
+            }
+            restarted = false;
+            if scan.latest.is_some() && result.is_err() {
+                READ_NOW.wait().await;
+                continue;
+            }
         }
         #[cfg(not(hardware = "mb3"))]
         if !matches!(&result, Ok((tag, _)) if tag.use_s.is_some()) && scan.latest.is_none() {

@@ -1,0 +1,134 @@
+//! Exercise the actual ARMv6-M image. Expected levels come from independent
+//! input sweeps. No original image or host-side device model is required.
+use cortexsim_core::mcu::Stop;
+use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
+
+fn start(id: &str) -> ProductBoard {
+    let name = format!("PEMU_{}_ELF", id.to_ascii_uppercase());
+    let elf = std::fs::read(std::env::var_os(&name).expect(&name)).expect("candidate ELF");
+    let mut board = ProductBoard::new(
+        Product::by_id(id).unwrap(),
+        &elf,
+        ProductOptions {
+            pms_control: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    firmware_scenarios::enable_f0_simulation(&mut board.mcu);
+    board.pms.borrow_mut().pm25 = 74;
+    board
+}
+
+fn run(b: &mut ProductBoard, ms: u64) {
+    let end = b.run_ms(ms);
+    assert_eq!(
+        end,
+        Stop::Reached,
+        "pc={:x} strict={:?}",
+        b.mcu.cpu.regs.r[15],
+        b.mcu
+            .sys
+            .strict
+            .errors
+            .borrow()
+            .first()
+            .map(|e| (e.addr, e.write))
+    );
+    assert!(b.reset_log.is_empty());
+}
+
+fn ask(b: &mut ProductBoard, cmd: &str, expected: &str) {
+    let before = b.host.results.len();
+    b.host.queue.push_back(format!("down {cmd}"));
+    for _ in 0..100 {
+        run(b, 20);
+        if let Some((_, answer)) = b.host.results.get(before) {
+            assert_eq!(answer, expected);
+            return;
+        }
+    }
+    panic!(
+        "no reply to {cmd}, pc={:x}, lines={:?}",
+        b.mcu.cpu.regs.r[15],
+        b.host.lines.iter().rev().take(4).collect::<Vec<_>>()
+    );
+}
+
+fn exercise(id: &str, model: &str, hz: u32) {
+    let mut b = start(id);
+    run(&mut b, 1500);
+    assert!(
+        b.host.lines.iter().any(|(_, line)| line == model),
+        "pc={:x}, lines={:?}",
+        b.mcu.cpu.regs.r[15],
+        b.host.lines
+    );
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    run(&mut b, 2000);
+    ask(&mut b, "get_properties 3 4", "result 3 4 0 74");
+    assert_eq!(b.fan.borrow().clock_hz(), hz);
+    let cortexsim_purifier::product::Display::Digits(panel) = &b.display else {
+        panic!("expected a segment display")
+    };
+    {
+        let panel = panel.borrow();
+        assert!(panel.on && panel.data_bytes >= 14);
+        assert_eq!((panel.unknown_commands, panel.ignored_bytes), (0, 0));
+        let digits = if id == "rmb1" {
+            [panel.ram[12] & 127, panel.ram[10] & 127, panel.ram[8] & 127]
+        } else {
+            [0, 1, 2].map(|index| {
+                (0..7).fold(0, |mask, segment| {
+                    mask | (((panel.ram[segment * 2] >> index) & 1) << segment)
+                })
+            })
+        };
+        assert_eq!(digits, [0x3f, 7, 0x66], "074 on the display");
+    }
+    if id == "rmb1" {
+        assert!(b.sht4x.as_ref().unwrap().borrow().frames_read >= 2);
+        ask(&mut b, "get_properties 3 1 3 7", "result 3 1 0 47 3 7 0 22");
+        b.sht4x.as_ref().unwrap().borrow_mut().corrupt_crc = true;
+        run(&mut b, 1200);
+        ask(&mut b, "get_properties 3 1", "result 3 1 -4004");
+    }
+    b.set_key(usize::from(id != "mb4"), true);
+    run(&mut b, 200);
+    b.set_key(usize::from(id != "mb4"), false);
+    run(&mut b, 50);
+    ask(&mut b, "get_properties 2 4", "result 2 4 0 1");
+    assert_eq!(
+        b.fan.borrow().clock_hz(),
+        if id == "rmb1" { 105 } else { 97 }
+    );
+    ask(&mut b, "set_properties 8 1 true", "result 8 1 0");
+    b.set_guard(true);
+    run(&mut b, 20);
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    b.set_guard(false);
+    run(&mut b, 250);
+    ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    assert_eq!(b.ee.borrow().data_writes, 0);
+    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    b.fan.borrow_mut().set_stalled(b.now_ps(), true);
+    run(&mut b, 6500);
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
+}
+#[test]
+fn mb4() {
+    exercise("mb4", "model zhimi.airpurifier.mb4", 212);
+}
+#[test]
+fn mb4a() {
+    exercise("mb4a", "model zhimi.airp.mb4a", 212);
+}
+#[test]
+fn rmb1() {
+    exercise("rmb1", "model zhimi.airp.rmb1", 279);
+}

@@ -1,6 +1,6 @@
 //! On 3H, panel.rs dispatches gestures and drives the display. It forwards
-//! effects to runtime/control.rs even during OLED recovery. The polling
-//! loop on the other boards samples keys in keys.rs.
+//! effects to runtime/control.rs even during OLED recovery. On the other boards
+//! keys.rs owns the key sampler and feeds timestamped input to control.
 #[cfg(hardware = "mb3")]
 pub(crate) mod button;
 #[cfg(hardware = "mb3")]

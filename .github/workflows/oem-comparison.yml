@@ -1,0 +1,22 @@
+name: Private OEM comparison
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    # The runner group must allow only this workflow on the protected main ref.
+    # A pull request cannot select, supply code to or trigger this job.
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on:
+      group: oem-reference
+      labels: ephemeral-linux
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run pinned originals and freshly built controllers
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: sim/comparison/run.sh

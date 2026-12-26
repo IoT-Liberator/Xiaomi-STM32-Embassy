@@ -51,3 +51,18 @@ jobs:
           esac
         env:
           BATCH: ${{ matrix.batch }}
+
+  segmented:
+    name: CortexSim segment panels
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: mcu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: rustup target add thumbv6m-none-eabi
+      - run: cargo fmt --manifest-path ../sim/segmented/Cargo.toml --check
+      - run: ../sim/segmented/test.sh

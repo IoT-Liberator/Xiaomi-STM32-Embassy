@@ -72,20 +72,18 @@ a shortened interval and retain 80 after restart.
 
 ## Start of the reader
 
-The [probe state machine](../mcu/apps/purifier/src/storage/tag_poll.rs) advances
-one step at a time alongside the motor and settings loop. A CLRC663 probe
+The [reader task](../mcu/apps/purifier/src/storage/tag_task.rs) owns the reset
+line and shares the I²C bus with the settings writer. A CLRC663 probe
 asserts reset high, releases it low and checks register `0x7F` for `0x18`
 or `0x1A`. The FIFO register is `0x05`. Elite first probes the opposite
 reset polarity. A value of `0xA1` at `0x37` identifies an alternate layout
 with FIFO `0x09`. That path leaves the reader in reset and reports no tag.
 No driver for this alternate layout is active.
 
-The application gives startup and selection separate 35 ms and 45 ms
-timeouts. At the end of a scan it disables the RF field. A known tag waits
-for a door closure or the next write. Missing tags follow the retry
-schedule below. Identifying a reader alone never counts as finding
-a tag. The [polling driver](../mcu/apps/purifier/src/storage/tag_poll.rs)
-leaves the CLRC663 out of reset with the RF field off between scans.
+The [chip driver](../mcu/crates/drivers/clrc663/src/chip.rs) limits each
+poll for a response. The [scan](../mcu/crates/purifier-sensors/src/rfid.rs)
+turns the field off on success and on error. A version match alone cannot
+establish that a filter is present.
 
 ### Elite, 4, 4 Pro and Smartmi
 

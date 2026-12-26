@@ -1,0 +1,68 @@
+# Comparing controller behaviour with reference firmware
+
+[run.sh](run.sh) builds the candidate from a reviewed checkout, verifies
+the full SHA-256 of each reference and runs the same [scenario](../stock-bootloader/startup/scenario.rs)
+against each side. [purifiers.txt](purifiers.txt) pins the controller,
+board revision identifier, source region, four-digit version and file digest.
+The 3H input is a private full-flash capture, so its region is recorded as
+local. The other seven inputs are application transfers for the German channel.
+
+## Private inputs
+
+On an isolated machine, set `OEM_REFERENCE_DIR` to an operator-managed,
+read-only directory outside the checkout. For each pinned digest provide
+one of the following files.
+
+- `<digest>.bin` is an authorized local copy. This is the only supported
+  source for the full 3H capture.
+- `<digest>.url` contains a reviewed, credential-free HTTPS URL on
+  Xiaomi's official distribution host. Use this only when both the right
+  to use the file and the channel terms permit direct automated retrieval.
+  [reference.sh](reference.sh) refuses other hosts, query strings and
+  redirects. It never requests authentication. When access terms are
+  unclear, use only a legitimately obtained private copy.
+
+Prepare the Rust toolchain, both Arm targets, flip-link, OpenSSL and the
+locked dependencies before mounting the private directory. Use an isolated
+temporary volume for `TMPDIR`. From the repository root run
+
+```sh
+sim/comparison/run.sh
+```
+
+Each input is checked again inside the [test process](../stock-bootloader/startup/source.rs).
+The harness reads the exact bytes it hashes. Temporary inputs and test
+logs are removed on exit. Destroy the temporary volume at teardown even
+if the runner is interrupted. Never put original files, memory or serial
+dumps, keys, decompilations or credentials into source control, caches,
+artifacts or published logs.
+
+## Trusted automation
+
+The [private workflow](../../.github/workflows/oem-comparison.yml) accepts
+manual dispatch on protected main only. Restrict the organization runner
+group `oem-reference` to this workflow at `refs/heads/main` in this
+repository. Use an ephemeral Linux runner with label `ephemeral-linux`,
+an isolated temporary disk and a pre-provisioned toolchain. Restrict network
+egress to authorized services. Do not register a general-purpose runner
+with access to the corpus. Never mount reference data on a pull-request
+runner or execute untrusted changes with access to it.
+
+Public jobs use synthetic inputs, candidate simulations and the comparison
+rule tests. No private job should be counted as passed until it actually
+ran on the reported commit. See the [outcomes and exception rules](../stock-bootloader/README.md).
+A new deviation fails comparison. Only a narrowly reproduced original
+failure can enter the [exception registry](../stock-bootloader/startup/exceptions.rs).
+A corrected original makes the entry stale. The candidate must still
+pass the independent expectation.
+
+## Basis for observation
+
+The project's interpretation of [Directive 2009/24/EC, Articles 5(3)
+and 6](https://eur-lex.europa.eu/legal-content/RO/TXT/?uri=CELEX:32009L0024)
+is that an authorized user may observe, study and test how a program
+operates to understand its underlying ideas and principles during acts
+the user is entitled to perform. Article 6 concerns interoperability only
+under its particular conditions. CDN availability alone establishes no
+license to obtain or distribute firmware. This comparison uses observable
+behaviour. It grants no right to redistribute the programs.

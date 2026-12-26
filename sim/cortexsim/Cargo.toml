@@ -40,3 +40,7 @@ path = "../stock-bootloader/main.rs"
 [[test]]
 name = "stock"
 path = "../stock-bootloader/startup.rs"
+
+[[test]]
+name = "segmented"
+path = "../segmented/scenarios.rs"

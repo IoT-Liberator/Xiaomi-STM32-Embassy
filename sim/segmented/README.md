@@ -1,0 +1,36 @@
+# Segment display controllers in CortexSim
+
+The [purifier controller](../../mcu/apps/purifier/src/segmented/mod.rs)
+uses the same settings, modes, particle decoder and MIoT request parser
+as the rest of the application. The [board maps](../../mcu/boards/purifier-f0/README.md)
+select the wires. The [reset entry](src/main.rs) binds simulated peripherals
+to the controller. It waits indefinitely without the simulator's reserved
+SRAM marker. The loader vectors supplied by CortexSim are synthetic.
+
+Run from the repository root with the pinned Rust toolchain.
+
+```sh
+(cd mcu && rustup target add thumbv6m-none-eabi)
+(cd mcu && cargo test --locked -p purifier-f0-boards -p purifier --test routes --test segmented)
+sim/segmented/test.sh
+```
+
+[Host tests](../../mcu/apps/purifier/tests/segmented.rs) exercise adjacent
+Auto bands in both directions, Favorite limits, the two 3C key layouts,
+4 Lite display wake, locked controls and rejected firmware update requests.
+The [ARM scenarios](scenarios.rs) boot each ELF through its vector table,
+exchange commands at the radio UART and feed H44 samples on the other UART.
+They observe the digits, timer output, touch of the mode key, filter door,
+stalled feedback and recovery policy. Only 4 Lite uses the climate sensor.
+The [private comparison](../comparison/README.md) runs an independent set
+of common observations on each original and candidate.
+
+## Limits
+
+| Question | Evidence and remaining work |
+| --- | --- |
+| Auto timing | The table represents settled values. The observed change times varied by sample phase. The simulation candidate currently follows each valid sample. The 3C response during initial warm-up requires further comparison. |
+| Safety | The simulated controller inhibits the clock on the open contact and latches missing feedback after six seconds. This is a conservative test policy. The OLED controllers' independent hardware deadline has not been established for F0. Confirm signal polarity, time limits, speed scaling, stop behaviour, watchdog and reset handling on a bench. |
+| Segment display | Digit frames and the observed mode indicators are exercised. Controller part numbers, all icon meanings, buzzer patterns, brightness transitions and physical key behaviour still need qualification. |
+| State | Settings are volatile. The F0 EEPROM layouts, busy timing, record validation and restore sequence remain incomplete. The tests require zero writes. Only settings on the OLED controllers have a persistence implementation. |
+| Loader and recovery | The reference files contain applications. They cannot establish actual loader entry, partition ownership, installation, backup or rollback. The simulation ELF has no package or release selector. Retain the manufacturer's firmware on the device. |

@@ -1,6 +1,10 @@
 # Xiaomi-STM32-Embassy
 
-Rust and Embassy firmware for five air purifier controllers. The MCU reads
+Rust and Embassy firmware for five OLED air purifier controllers.
+The same [purifier application](mcu/apps/purifier/) contains
+[3C and 4 Lite simulation profiles](sim/segmented/README.md).
+[Reference comparisons](sim/comparison/README.md) cover eight board profiles across seven products.
+ The MCU reads
 sensors, controls the fan, drives the OLED and handles local input. A separate
 Wi-Fi processor communicates with the MCU over MIIO UART.
 

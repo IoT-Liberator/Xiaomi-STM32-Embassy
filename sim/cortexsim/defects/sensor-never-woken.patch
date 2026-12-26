@@ -6,7 +6,7 @@ Fails: supply::meb1::powers_its_sensor_and_motor: the sensor sleeps with the uni
 +++ b/mcu/apps/purifier/src/runtime/poll.rs
 @@ -242,7 +242,6 @@
          note::step(note::CONTROL);
-         let decision = app.control(now, motor::contacts(), motor::feedback());
+         let decision = app.control(now, contacts, motor::feedback());
          motor::request(&decision);
 -        ports.sensor(decision.outputs.sensor);
          ports.lights(decision.outputs.lights);

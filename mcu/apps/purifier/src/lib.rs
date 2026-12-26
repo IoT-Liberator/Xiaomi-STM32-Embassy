@@ -10,6 +10,7 @@
 mod model;
 mod outputs;
 mod power_and_tone;
+pub mod segmented;
 use link_service::{HostLink, Identity, MotorSpeeds, Snapshot};
 #[cfg(feature = "board")]
 pub use model::MODEL;
@@ -215,12 +216,6 @@ impl Appliance {
     pub fn tag_read(&mut self, uid: [u8; 7], use_s: u32) -> bool {
         self.tag_present = true;
         self.filter.read(uid, use_s)
-    }
-
-    /// Whether the tag's pages 4 to 7 still have to be read.
-    #[must_use]
-    pub fn tag_unnamed(&self) -> bool {
-        self.filter.tag().is_some_and(|tag| tag.pages.is_none())
     }
 
     /// Pages 4 to 7 of the tag that was read last.
