@@ -118,6 +118,8 @@ fn a_blocked_bus_does_not_fail_the_start() {
                         });
                         let (s, p, _) = u.favorite_run()[1];
                         u.change(s, p, "1");
+                        // The changes took a while in which nobody looked for a rest.
+                        since = None;
                     }
                     both!(u, b => {
                         let now = b.mcu.ns();
@@ -152,8 +154,7 @@ fn a_blocked_bus_does_not_fail_the_start() {
 #[path = "sensor_bus/climate.rs"]
 mod climate;
 
-// The 3H has its own streaming SHT3x checks in climate.rs. The four others
-// fetch temperature and humidity in the main loop, including Smartmi's SHT3x.
+// The 3H has its own SHT3x checks in climate.rs.
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     climate::corrupt_climate_frames_expire_and_valid_measurements_resume,
     climate::a_silent_climate_sensor_raises_and_clears_the_fault,

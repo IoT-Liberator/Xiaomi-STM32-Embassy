@@ -110,6 +110,10 @@ pub fn reads_its_sensors_and_keeps_its_settings() {
     }
     s.run(60);
     if id == "za1" {
+        // Its climate and gas sensors are read a second after they were started.
+        s.run(1000);
+        s.particles(0, 8);
+        s.run(60);
         s.property(3, 6, "20");
         s.property(3, 8, "21.5");
         let tvoc = s.get(3, 1);
