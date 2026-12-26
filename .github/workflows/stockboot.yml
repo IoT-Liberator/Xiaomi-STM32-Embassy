@@ -32,4 +32,4 @@ jobs:
           cargo build --release --locked
       - name: Exercise the stand-ins and loader model
         # The MCU workflow runs application:: on its freshly packed slot.
-        run: cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader -- --skip application::
+        run: "cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader -- --skip application::"

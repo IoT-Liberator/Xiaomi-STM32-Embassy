@@ -46,7 +46,7 @@ jobs:
       - name: Fault vectors
         run: cargo xtask faults
       - name: Packed slot, early vectors and recovery on CortexSim
-        run: cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader -- application::
+        run: "cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader -- application::"
       # Unsigned development ELF, not for a unit.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
