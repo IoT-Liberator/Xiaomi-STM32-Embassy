@@ -131,6 +131,23 @@ fn keeps_its_latched_motor_over_a_restart() {
 mod mb3 {
     use super::*;
 
+    #[test]
+    fn a_sustained_opening_cancels_power_even_if_thread_mode_is_hung() {
+        let mut u = Unit::running();
+        u.hang();
+        u.door(true);
+        u.run(1500);
+        assert_eq!(u.clock(), 0);
+        let before = both!(u, b => b.fan.borrow().run_episodes);
+        u.door(false);
+        u.run(16_000);
+        assert_eq!(u.resets(), 1);
+        assert_eq!(both!(u, b => b.fan.borrow().run_episodes), before, "stale ON after watchdog");
+        assert_eq!(u.get(2, 2), "false");
+        u.on();
+        assert!(u.clock() > 0);
+    }
+
     /// A debugger that halts the 3H's core stops the watchdog with it, like the timers of the
     /// supervisor.
     #[test]

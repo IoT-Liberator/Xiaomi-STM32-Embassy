@@ -10,6 +10,9 @@ is a table of its own.
 
 Power writes change the requested state. A latched motor fault survives power writes
 and a processor reset. See [local restart](PANEL_INPUT.md) for panel controls.
+A 3H with a [confirmed open door](DRIVERS_DOOR_FAN.md#3h) answers
+`down set_properties 2 2 true` with `result 2 2 1`. OFF remains writable.
+Opening the door long enough to cancel a run leaves `2:2` false after closure.
 
 ## Common property lookup
 

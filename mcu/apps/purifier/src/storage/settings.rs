@@ -52,7 +52,7 @@ pub(crate) fn restore_settings(
         .and_then(|image| Stored::decode(crate::MODEL, image, defaults))
         .unwrap_or(defaults)
         .settings;
-    let favorite_requested = ctl.restore_untouched(saved);
+    let favorite_requested = ctl.restore_untouched(super::restorable(saved));
     defmt::info!(
         "nv: settings restored power={} brightness={}",
         ctl.settings().power,

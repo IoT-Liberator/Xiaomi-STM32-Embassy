@@ -41,6 +41,24 @@ The [simulated door tests](../sim/cortexsim/tests/safety/fan_interlock.rs) also 
 poll path with the edge interrupt disabled. The 50 ms limit applies to
 the simulation. Physical stopping time remains unmeasured.
 
+The [door policy](../mcu/apps/purifier/src/motor/door.rs) separates
+immediate motor inhibition from cancelling the power request. If an
+opening interrupts a run and open samples span 250 ms, the controller
+switches off, writes OFF to the EEPROM and waits for a new command.
+An opening during stall backoff leaves the retry policy intact.
+A brief pulse still stops the timer and can generate a door event. The
+previous demand can resume only after the normal closure and rate checks.
+
+The 250 ms interval is a design choice. In CortexSim, original version
+0017 stayed on after a 100 ms opening and stayed off after 1,500 ms.
+An opening of 300 ms switched it off in one run while 500 ms at another
+point did not. These observations establish no fixed original threshold.
+The [public scenarios](../sim/cortexsim/tests/safety/fan_interlock.rs)
+check the sustained stop, command refusal and short pulse separately.
+If the control task hangs before saving OFF, a [retained bit](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs)
+prevents restart after the watchdog reset. This assumes preservation
+of the reserved RAM and does not cover loss of power before writeback.
+
 The firmware leaves PC2 untouched, which may be a brake line. The pin assignment
 is inferred. Its electrical effect, the state of PA1 when the
 timer is disabled or gated, and rotor coast-down still require measurements.

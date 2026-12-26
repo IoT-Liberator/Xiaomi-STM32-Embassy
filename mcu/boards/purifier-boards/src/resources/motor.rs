@@ -119,9 +119,8 @@ impl Motor {
             };
             let applied = self.fan.apply(request);
             // A new opening must not interleave with clearing the old stop.
-            #[cfg(feature = "backup-registers")]
             if matches!(applied, Drive::Run(_)) {
-                crate::start::note_drive_started();
+                crate::boot_attempt::note_drive_started();
             }
             applied
         })

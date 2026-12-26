@@ -105,14 +105,7 @@ impl Storage {
         if self.snapshot.is_none() {
             app.storage_failed();
         }
-        // Keep the original snapshot so observe() stages OFF even if the
-        // previous run stopped before it could write the EEPROM.
-        app.restore(self.snapshot.map(|mut s| {
-            if purifier_boards::boot_attempt::power_cancelled() {
-                s.settings.power = false;
-            }
-            s.settings
-        }));
+        app.restore(self.snapshot.map(|s| super::restorable(s.settings)));
         if matches!(MODEL.hardware(), Hardware::Mb5 | Hardware::Vb4)
             && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm)
         {

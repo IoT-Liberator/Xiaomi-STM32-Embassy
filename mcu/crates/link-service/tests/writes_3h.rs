@@ -19,6 +19,17 @@ fn set_is_applied_before_the_result_line() {
 }
 
 #[test]
+fn an_open_door_refuses_power_on_but_accepts_power_off_in_the_same_batch() {
+    let mut ctl = ctl();
+    let mut link = new_link();
+    ready_to_poll(&mut link, &mut ctl);
+    link.model_state.power_refused = true;
+    link.on_bytes(3, b"down set_properties 2 2 true 2 2 false\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 2 2 1 2 2 0\r");
+    assert!(!ctl.settings().power);
+}
+
+#[test]
 fn aqi_heartbeat_write_is_accepted_in_the_published_range() {
     let mut ctl = ctl();
     let mut link = new_link();

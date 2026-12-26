@@ -46,9 +46,9 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
     use purifier_core::{Controller, SpeedTable};
     let table = crate::motor::motor_params()
         .and_then(|motor| SpeedTable::new(purifier_boards::speed_table(), motor));
-    // Taken for on until the settings are read, so that a door or a key counts from the start.
+    // Count input from the start, but never announce ON after a retained contact stop.
     let unsettled = purifier_core::Settings {
-        power: true,
+        power: !purifier_boards::boot_attempt::power_cancelled(),
         ..purifier_boards::boot_settings()
     };
     let mut ctl = Controller::new(unsettled, table);
@@ -117,6 +117,9 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
         }
         let supervisor = status::take();
         let door_open = supervisor.now.door_open;
+        let refusal = crate::motor::door_confirmed_open();
+        link.model_state.power_refused = refusal;
+        let powered_before_input = ctl.settings().power;
         // A brief opening may already be over when UART input wakes us.
         // Discard the old UID before that input can set filter hours.
         if door_open || supervisor.seen.door_open || door_was_open {
@@ -173,6 +176,12 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
             if !hold {
                 apply_panel(effect, &mut ctl, &mut link);
             }
+        }
+        // A toggle action or delayed key must not bypass a refused power SET.
+        if crate::motor::take_contact_stop()
+            || (refusal && !powered_before_input && ctl.settings().power)
+        {
+            let _ = ctl.apply(purifier_core::Request::SetPower(false));
         }
         stage_changes(
             &mut ctl,

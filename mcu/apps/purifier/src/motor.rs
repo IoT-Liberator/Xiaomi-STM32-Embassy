@@ -6,7 +6,8 @@
 //! `curve_run.rs` applies the curve to the minute mean. Here `runtime/control.rs`
 //! publishes 3H demand in `update_demand`. Other boards publish a speed together
 //! with their switched outputs via `motor/outputs.rs`. They withdraw that command
-//! on an opening. The 3H can resume after the contact qualifies as closed.
+//! on an opening. The 3H can resume after a short pulse, but a sustained
+//! opening during a run cancels power (see `motor/door.rs`).
 //!
 //! **Timer conversion lives in `crates/purifier-core/src/fan.rs`.**
 //! `MotorLoop::pass` in `crates/purifier-core/src/motor.rs`
@@ -54,8 +55,12 @@ use embassy_stm32::interrupt;
 #[cfg(hardware = "mb3")]
 use purifier_core::{MotorParams, StallState, motor::RpmSupervisor};
 
+#[cfg(hardware = "mb3")]
+mod door;
 #[cfg(not(hardware = "mb3"))]
 mod outputs;
+#[cfg(hardware = "mb3")]
+pub(crate) use door::{door_confirmed_open, take_contact_stop};
 #[cfg(hardware = "meb1")]
 pub(crate) use outputs::stop_for_update;
 #[cfg(not(hardware = "mb3"))]
@@ -104,6 +109,8 @@ struct MotorPort {
     #[cfg(hardware = "mb3")]
     previous: Option<Output<Rpm>>,
     #[cfg(hardware = "mb3")]
+    opening: door::Opening,
+    #[cfg(hardware = "mb3")]
     mismatch_reported: bool,
 }
 
@@ -122,9 +129,17 @@ impl MotorIo<Rpm> for MotorPort {
 
     fn door(&mut self, now: Instant) -> Door {
         let bits = self.hardware.interlocks();
+        let door = self.filter.sample(now, bits != 0);
+        #[cfg(hardware = "mb3")]
+        self.opening.sample(
+            now,
+            door,
+            self.previous
+                .is_some_and(|out| matches!(out.drive, Drive::Run(_))),
+        );
         #[cfg(not(hardware = "mb3"))]
         self.outputs.sample(bits);
-        self.filter.sample(now, bits != 0)
+        door
     }
 
     fn pulses(&mut self) -> u32 {
@@ -138,7 +153,7 @@ impl MotorIo<Rpm> for MotorPort {
     fn requested(&self) -> Option<Rpm> {
         #[cfg(hardware = "mb3")]
         {
-            Rpm::new(DEMAND_RPM.load(Relaxed))
+            door::requested()
         }
         #[cfg(not(hardware = "mb3"))]
         {
@@ -233,6 +248,8 @@ async fn supervisor_task(hardware: Motor) {
         outputs: outputs::SwitchedOutputs::default(),
         #[cfg(hardware = "mb3")]
         previous: None,
+        #[cfg(hardware = "mb3")]
+        opening: door::Opening::default(),
         #[cfg(hardware = "mb3")]
         mismatch_reported: false,
     };

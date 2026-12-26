@@ -50,13 +50,13 @@ impl HostLink {
             return self.service91_code(ctl, index, prop);
         }
         let profile = self.miio.profile();
+        if self.model_state.power_refused
+            && profile.field((siid, prop.piid)) == Some(Field::Power)
+            && prop.value == WrittenValue::Bool(true)
+        {
+            return OPEN;
+        }
         if !profile.uses_mb3_properties() {
-            if self.model_state.power_refused
-                && profile.field((siid, prop.piid)) == Some(Field::Power)
-                && prop.value == WrittenValue::Bool(true)
-            {
-                return OPEN;
-            }
             if let Some(Field::ModelSpecific(extra)) = profile.field((siid, prop.piid)) {
                 return match extra {
                     ModelProperty::FavoriteRpm
