@@ -1,229 +1,77 @@
-//! The 3H's SSD1327 panel on SPI2. Frames are compared with the goldens of sim/golden/ui
-//! pixel for pixel and written as PNG for review.
-
+//! Panel frames, key combinations, status lights and motor fault recovery.
 mod harness;
-use harness::three_h::*;
 
-/// A golden screen of the 3H.
-fn golden(name: &str) -> Vec<u8> {
-    let (size, px) = harness::golden(name);
-    assert_eq!(size, (128, 96), "golden {name}: size");
-    px
+#[path = "display/oled_frames.rs"]
+mod oled_frames;
+#[path = "display/panel_and_lights.rs"]
+mod panel_and_lights;
+#[path = "display/keys.rs"]
+mod keys;
+
+crate::scenarios! { [mb3] {
+    oled_frames::panel_starts_like_stock_and_shows_the_boot_screen,
+    oled_frames::the_boot_logo_stays_bright_and_then_applies_the_requested_dark_setting,
+    oled_frames::panel_follows_brightness_and_power,
+    oled_frames::a_touch_leaves_the_panel_dark_while_powered_off,
+    oled_frames::pairing_code_is_drawn_and_hidden,
+    oled_frames::a_window_without_a_code_marks_the_main_screen,
+    oled_frames::identify_beeps_once_and_blinks_the_dark_panel,
+    oled_frames::a_malformed_pairing_code_is_refused,
+} }
+
+crate::scenarios! { [meb1, mb5, vb4, za1] {
+    oled_frames::a_window_without_a_code_marks_the_main_screen,
+    keys::a_power_key_held_at_boot_and_a_bounce_have_no_effect,
+    keys::a_hold_fires_once_and_never_taps_on_release,
+    panel_and_lights::sends_our_companion_no_restore_when_two_keys_are_held,
+    panel_and_lights::shows_the_pictures_of_the_model,
+    panel_and_lights::a_local_power_cycle_clears_the_motor_latch,
+} }
+
+mod lit_keys {
+    crate::scenarios! { [meb1, za1] {
+        panel_and_lights::shows_the_air_and_lights_its_keys,
+    } }
 }
 
-/// Where frames are written for review (scratch, outside the repository).
-fn frame_dir() -> std::path::PathBuf {
-    let d = std::env::var("SIM_FRAME_DIR").map(Into::into).unwrap_or_else(|_| std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("frames"));
-    std::fs::create_dir_all(&d).unwrap();
-    d
+mod two_lights {
+    crate::scenarios! { [mb5, vb4] {
+        panel_and_lights::resets_the_network_of_an_original_host,
+        panel_and_lights::shows_the_air_in_two_lights,
+        panel_and_lights::restarts_a_stalled_fan_only_from_the_panel,
+    } }
 }
 
-fn frame(s: &Sim) -> Vec<u8> {
-    s.b.oled.borrow().ram_frame(96)
-}
-
-fn save(s: &Sim, name: &str) -> Vec<u8> {
-    let f = frame(s);
-    let png = cortexsim_purifier::devices::ssd1327::png_gray8(128, 96, &f);
-    let path = frame_dir().join(format!("display-{name}.png"));
-    std::fs::write(&path, png).unwrap();
-    eprintln!("frame {name}: {}", path.display());
-    f
-}
-
-fn should_match_golden(f: &[u8], name: &str) {
-    let g = golden(name);
-    let diff = f.iter().zip(&g).filter(|(a, b)| a != b).count();
-    assert_eq!(diff, 0, "display: frame differs from golden {name} in {diff} pixels");
-}
-
-fn region(f: &[u8], x0: usize, y0: usize, x1: usize, y1: usize) -> Vec<u8> {
-    (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| f[y * 128 + x])).collect()
-}
-
-fn region_should_match_golden(f: &[u8], name: &str, r: (usize, usize, usize, usize)) {
-    let g = golden(name);
-    let (a, b) = (region(f, r.0, r.1, r.2, r.3), region(&g, r.0, r.1, r.2, r.3));
-    let diff = a.iter().zip(&b).filter(|(a, b)| a != b).count();
-    assert_eq!(diff, 0, "display: region {r:?} differs from golden {name} in {diff} pixels");
-}
-
-fn wait_for_oled(s: &mut Sim, on: bool, contrast: u8, failure: &str) {
-    for _ in 0..50 {
-        s.run(20);
-        let o = s.b.oled.borrow();
-        if o.on == on && (!on || o.contrast == contrast) {
-            return;
-        }
-    }
-    let o = s.b.oled.borrow();
-    panic!("{failure} (on {}, contrast {:#x})", o.on, o.contrast);
-}
-
-fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
-    assert_eq!(s.set(siid, piid, v), 0, "display: {siid}:{piid} {v} refused");
-}
-
+/// The pairing page is common to the five panels. A changing frame alone
+/// cannot distinguish this code from a clock tick or a brightness overlay.
 #[test]
-fn panel_starts_like_stock_and_shows_the_boot_screen() {
-    let mut s = prepare_link();
-    s.run(300);
-    assert!(s.pin_out(2, 6), "display: reset not released");
-    {
-        let o = s.b.oled.borrow();
-        assert!(o.on, "display: panel not switched on");
-        assert_eq!(o.contrast, 0x80, "display: bright contrast differs from stock");
-        for (name, v, want) in [
-            ("Remap", o.remap, 0x42),
-            ("StartLine", o.start_line, 0),
-            ("Offset", o.offset, 0x60),
-            ("Mux", o.mux, 0x5F),
-            ("ColStart", o.col_start, 0),
-            ("ColEnd", o.col_end, 63),
-        ] {
-            assert_eq!(v, want, "display: {name} is {v:#x}");
-        }
-        assert_eq!(o.unknown_commands, 0);
-        assert!(o.data_bytes >= 2 * 6144, "display: the logo does not brighten ({} bytes sent)", o.data_bytes);
-        assert_eq!(o.ignored_bytes, 0, "display: bytes clocked with CS high or in reset");
-    }
-    // The logo needs a second to brighten; then only its ring moves.
-    s.run(1200);
-    let boot = save(&s, "boot");
-    for r in [(0, 0, 27, 95), (75, 0, 127, 95), (0, 58, 127, 95)] {
-        region_should_match_golden(&boot, "boot", r);
-    }
-    s.run(300);
-    assert_ne!(boot, frame(&s), "display: the ring of the boot logo stands still");
-    s.run(2000);
-    let main = save(&s, "main");
-    assert_ne!(boot, main, "display: the two frames are the same");
-    let lit = main.iter().filter(|&&p| p != 0).count();
-    assert!(lit > 200, "display: main screen almost empty ({lit} lit pixels)");
-    // The panel's own view (offset 0x60, 96 rows, remap 0x42) of the
-    // boot frame, for review.
-    let panel = s.b.oled.borrow().panel_frame();
-    std::fs::write(frame_dir().join("display-main-panel.png"), cortexsim_purifier::devices::ssd1327::png_gray8(128, panel.len() / 128, &panel)).unwrap();
-}
-
-#[test]
-fn panel_follows_brightness_and_power() {
-    let mut s = prepare_link();
-    s.establish();
-    s.run(2000);
-    wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
-    set_ok(&mut s, 6, 1, "1");
-    wait_for_oled(&mut s, true, 0x10, "display: dim not applied");
-    set_ok(&mut s, 6, 1, "2");
-    wait_for_oled(&mut s, false, 0, "display: brightness off left the panel on");
-    set_ok(&mut s, 6, 1, "0");
-    wait_for_oled(&mut s, true, 0x80, "display: bright not restored");
-    set_ok(&mut s, 2, 2, "false");
-    wait_for_oled(&mut s, false, 0, "display: panel stayed on with the purifier off");
-    set_ok(&mut s, 2, 2, "true");
-    wait_for_oled(&mut s, true, 0x80, "display: panel not back on with power");
-}
-
-#[test]
-fn a_touch_leaves_the_panel_dark_while_powered_off() {
-    let mut s = prepare_link();
-    s.establish();
-    s.run(2000);
-    wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
-    set_ok(&mut s, 2, 2, "false");
-    wait_for_oled(&mut s, false, 0, "display: panel stayed on with the purifier off");
-    s.touch(true);
-    s.run(200);
-    s.touch(false);
-    for _ in 0..25 {
-        s.run(20);
-        assert!(!s.b.oled.borrow().on, "display: a touch lit the panel with the purifier off");
-    }
-}
-
-#[test]
-fn pairing_code_is_drawn_and_hidden() {
-    let mut s = prepare_link();
-    s.establish();
-    s.run(2000);
-    wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
-    set_ok(&mut s, 6, 1, "2");
-    wait_for_oled(&mut s, false, 0, "display: brightness 0 left the panel on");
-    set_ok(&mut s, 91, 20, "\"298,00000000000,0000-000-0000\"");
-    wait_for_oled(&mut s, true, 0x80, "display: pairing code not shown bright");
-    let qr = save(&s, "qr");
-    should_match_golden(&qr, "qr_pairing");
-    set_ok(&mut s, 91, 20, "\"\"");
-    wait_for_oled(&mut s, false, 0, "display: panel stayed on after the code was hidden");
-}
-
-#[test]
-fn a_window_without_a_code_marks_the_main_screen() {
-    let mut s = prepare_link();
-    s.establish();
-    s.run(4000);
-    wait_for_oled(&mut s, true, 0x80, "display: not bright at start");
-    let caps: u32 = s.get(91, 2).parse().unwrap();
-    assert_ne!(caps & 32, 0, "display: capability bit 32 (window indicator) missing");
-    // The time left at the top right; the Matter mark in place of the Wi-Fi icon.
-    let (r, mark) = ((90, 0, 127, 15), (84, 73, 103, 95));
-    let before = save(&s, "plain");
-    assert!(region(&before, r.0, r.1, r.2, r.3).iter().all(|&p| p == 0), "display: a timer without a window");
-    set_ok(&mut s, 91, 20, "\"300\"");
-    s.run(300);
-    let marked = save(&s, "window");
-    region_should_match_golden(&marked, "main_window_300", r);
-    region_should_match_golden(&marked, "main_window_300", mark);
-    assert!(s.b.oled.borrow().on, "display: panel went off with the mark");
-    set_ok(&mut s, 91, 20, "\"\"");
-    s.run(300);
-    let after = save(&s, "hidden");
-    assert!(region(&after, r.0, r.1, r.2, r.3).iter().all(|&p| p == 0), "display: the timer stayed");
-}
-
-#[test]
-fn identify_beeps_once_and_blinks_the_dark_panel() {
-    let mut s = prepare_link();
-    s.establish();
-    s.run(2000);
-    let caps: u32 = s.get(91, 2).parse().unwrap();
-    assert_ne!(caps & 64, 0, "display: capability bit 64 (identify) missing");
-    set_ok(&mut s, 5, 1, "false");
-    set_ok(&mut s, 6, 1, "2");
-    wait_for_oled(&mut s, false, 0, "display: brightness off left the panel on");
-    set_ok(&mut s, 91, 21, "3");
-    let (mut beep, mut panel) = (vec![], vec![]);
-    for _ in 0..60 {
-        s.run(20);
-        beep.push(s.buzzer_sounding());
-        panel.push(s.b.oled.borrow().on);
-    }
-    let beeped = beep.iter().filter(|&&b| b).count();
-    assert!((2..=12).contains(&beeped), "display: identify chirp missing or too long ({beeped} samples)");
-    let changes = panel.windows(2).filter(|w| w[0] != w[1]).count();
-    assert!(changes >= 2, "display: panel did not blink ({panel:?})");
-    assert!(panel.contains(&true), "display: identify left the panel dark");
-    s.run(2000);
-    wait_for_oled(&mut s, false, 0, "display: identify did not end");
-    set_ok(&mut s, 91, 21, "60");
-    s.run(300);
-    set_ok(&mut s, 91, 21, "0");
-    wait_for_oled(&mut s, false, 0, "display: identify 0 did not stop");
-    s.run(1200);
-    assert!(!s.b.oled.borrow().on, "display: panel lit after identify 0");
-    assert_eq!(s.set(91, 21, "601"), -4005, "display: 601 s accepted");
-}
-
-#[test]
-fn a_malformed_pairing_code_is_refused() {
-    let mut s = prepare_link();
-    s.establish();
-    s.run(2000);
-    set_ok(&mut s, 6, 1, "2");
-    wait_for_oled(&mut s, false, 0, "display: brightness off left the panel on");
-    for bad in ["\"300,34970112332\"", "\"x,34970112332,MT:Y.K9042C00KA0648G00\"", "\"300,1234,MT:Y.K9042C00KA0648G00\""] {
-        assert_eq!(s.set(91, 20, bad), -4005, "display: {bad} not refused as out of range");
-    }
-    s.run(300);
-    assert!(!s.b.oled.borrow().on, "display: a refused code lit the panel");
+fn the_pairing_picture_is_exact_and_disappears_on_cancel_or_expiry() {
+    use harness::unit::{MiioLink, Unit};
+    let mut u = Unit::new(Default::default());
+    u.on();
+    let (size, reference) = harness::golden("qr_pairing");
+    assert_eq!(size, (128, 96));
+    let matches_qr = |frame: &[u8]| {
+        assert_eq!(frame.len(), reference.len());
+        // The countdown is to the right of the QR, which fills the left 87 columns.
+        (0..96).all(|row| {
+            let at = row * 128;
+            frame[at..at + 87] == reference[at..at + 87]
+        })
+    };
+    assert!(!matches_qr(&u.frame()));
+    u.change(91, 20, r#""298,00000000000,0000-000-0000""#);
+    u.run(300);
+    let shown = u.frame();
+    assert_eq!(shown.len(), reference.len());
+    let diff = shown.iter().zip(&reference).filter(|(p, q)| p != q).count();
+    assert_eq!(diff, 0, "pixels different from qr_pairing");
+    u.change(91, 20, r#""""#);
+    u.run(300);
+    assert!(!matches_qr(&u.frame()), "code remained after cancellation");
+    u.change(91, 20, r#""1,00000000000,0000-000-0000""#);
+    u.run(300);
+    assert!(matches_qr(&u.frame()), "one-second request was ignored");
+    u.run(1000);
+    assert!(!matches_qr(&u.frame()), "expired code remained on screen");
 }

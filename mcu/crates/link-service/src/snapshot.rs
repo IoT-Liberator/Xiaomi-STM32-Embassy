@@ -1,11 +1,11 @@
 //! What one pass of the control loop tells the link: readings, faults and speeds. The applications
-//! fill a [`Snapshot`], [`crate::Front::poll_tx`] turns it into properties.
+//! fill a [`Snapshot`], [`crate::HostLink::poll_tx`] turns it into properties.
 
 use crate::CurveState;
 
 /// Measured and target fan speed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Motor {
+pub struct MotorSpeeds {
     /// Measured speed, rpm.
     pub rpm: u16,
     /// Speed the controller aims for, rpm.
@@ -75,7 +75,7 @@ pub struct Snapshot {
     /// Curve state for 91:30 (see [`crate::curve_state()`]); `None` = not reported.
     pub curve: Option<CurveState>,
     /// Measured and target speed; `None` until the first window.
-    pub motor: Option<Motor>,
+    pub motor: Option<MotorSpeeds>,
     /// Filter tag; `None` until a tag has been read.
     pub filter_tag: Option<FilterTag>,
     /// PM1.0, PM10 and the particle sensor's own values.

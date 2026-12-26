@@ -143,7 +143,7 @@ impl Reading {
 pub const REPORTED_MAX: u16 = 999;
 
 /// The conversion of the originals for header-0x42 sensors, before display limits
-/// (`0x0801FE28…0x0801FE98` in the 3H's firmware 17):
+/// (as in the 3H's firmware 17):
 /// `0.38 × raw / (0.62 - 0.0003 × raw)`, and 999 from 1000 on.
 ///
 /// The three exact results reflect floating-point truncation in the original

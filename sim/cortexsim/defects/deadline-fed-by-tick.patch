@@ -1,16 +1,18 @@
 Board: mb3
 Suite: supervisor_deadline
-Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: deadline: clock did not stop after the supervisor stalled
+Fails: mb3::stalled_supervisor_is_preempted_by_the_deadline_interrupt: clock did not stop after the supervisor stalled
 
---- a/mcu/apps/app-3h/src/main.rs
-+++ b/mcu/apps/app-3h/src/main.rs
-@@ -52,6 +52,9 @@
- unsafe fn TIM4() {
-     match board_3h::sup_tick::take_event() {
-         board_3h::sup_tick::TickEvent::Tick => {
+--- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
++++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
+@@ -74,5 +74,10 @@
+ pub fn on_deadline_interrupt(stop: fn() -> !) {
+     match supervisor_timer::take_event() {
+-        supervisor_timer::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
++        supervisor_timer::TickEvent::Tick => {
 +            embassy_stm32::pac::TIM4
 +                .cnt()
 +                .write_value(embassy_stm32::pac::timer::regs::CntCore(0));
-             cortex_m::peripheral::NVIC::pend(interrupt::SDIO);
-         }
-         board_3h::sup_tick::TickEvent::DeadlineMissed => {
++            NVIC::pend(interrupt::SDIO);
++        }
+         supervisor_timer::TickEvent::DeadlineMissed => missed(stop),
+         supervisor_timer::TickEvent::None => {}

@@ -1,6 +1,6 @@
-Board: vb4
+Board: mb3 meb1 mb5 vb4 za1
 Suite: sensor_bus
-Fails: no_delay_in_a_transfer_blocks_a_bus: bus: ["settings not read
+Fails: no_delay_in_a_transfer_blocks_a_bus: lost: ["settings not read
 
 --- a/mcu/crates/drivers/i2c-v1/src/master.rs
 +++ b/mcu/crates/drivers/i2c-v1/src/master.rs

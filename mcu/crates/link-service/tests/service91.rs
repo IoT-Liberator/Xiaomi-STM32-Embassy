@@ -1,3 +1,5 @@
+//! Service 91 through [`HostLink`] (`docs/MIIO_EXTENSIONS.md`): the pairing code, the curve writes
+//! with their result codes, the fault mask and the capability bits.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -5,15 +7,46 @@
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects
 )]
-//! Service 91 through [`Front`] (`docs/MIIO_EXTENSIONS.md`): the pairing code, the curve writes
-//! with their result codes, the fault mask and the capability bits.
 use link_service::{
-    CurveOutput, Front, FwVersion, Identity, LINE_OUT, Particles, QrRequest, Snapshot, curve_state,
+    CurveOutput, FwVersion, HostLink, Identity, LINE_OUT, Particles, QrRequest, Snapshot,
+    curve_state,
 };
 use miio_device::POLL_MS;
 use purifier_core::{Controller, Mode, Settings};
 
 const CODE: &str = "MT:Y.K9042C00KA0648G00";
+
+/// Exercise the real downlink parser, the pending GET and the complete reply.
+/// Follow the installed identity from apps/purifier/src/runtime.rs through
+/// crates/link-service/src/version.rs to host_link/report_state.rs. The test supplies
+/// the bytes that boards/purifier-boards/src/boot/update_entry.rs reads on 3H.
+/// In crates/miio-device/src, device/receive.rs admits a reply during Wait::Down
+/// and device/downlink.rs queues the GET parsed by line.rs.
+#[test]
+fn get_version_uses_the_slot_before_the_workspace_and_build() {
+    const GET: &str = "down get_properties 91 5";
+    let mut header = [0; slot_image::SIGNED_HEADER_LEN];
+    let length = 8192_u32.to_le_bytes();
+    header[4..8].copy_from_slice(&length);
+    header[8..12].copy_from_slice(b"MSIG");
+    header[12..16].copy_from_slice(&[1, 0, 1, 1]); // Format, kind and algorithm.
+    header[16..22].copy_from_slice(&[2, 0, 3, 0, 4, 0]); // 2.3.4
+    header[24..28].copy_from_slice(&0xabcd_u32.to_le_bytes());
+    header[28..32].copy_from_slice(&length);
+    let ask = |bytes: &[u8]| {
+        let version = FwVersion::running(slot_image::signed_version(bytes));
+        Rig::with_version(true, version).ask(GET)
+    };
+    assert_eq!(ask(&header), "result 91 5 0 \"2.3.4+0000abcd\"\r");
+
+    // A block for a different length cannot name the installed application.
+    header[28] = 1;
+    let build = u32::from_str_radix(option_env!("FIRMWARE_BUILD").unwrap_or(""), 16).unwrap_or(0);
+    let version = env!("CARGO_PKG_VERSION");
+    let expected = format!("result 91 5 0 \"{version}+{build:08x}\"\r");
+    assert_eq!(ask(&header), expected);
+    assert_eq!(ask(&[]), expected);
+}
 
 fn controller(active: bool) -> Controller {
     let settings = Settings {
@@ -33,7 +66,7 @@ fn controller(active: bool) -> Controller {
 }
 
 struct Rig {
-    front: Front,
+    link: HostLink,
     ctl: Controller,
     now: u64,
     snap: Snapshot,
@@ -41,20 +74,28 @@ struct Rig {
 
 impl Rig {
     fn new(active: bool) -> Self {
+        Self::with_version(
+            active,
+            FwVersion {
+                major: 0,
+                minor: 1,
+                patch: 0,
+                build: 0,
+            },
+        )
+    }
+
+    fn with_version(active: bool, fw: FwVersion) -> Self {
         let mut rig = Self {
-            front: Front::new(
+            link: HostLink::new(
                 Identity {
-                    fw: FwVersion {
-                        major: 0,
-                        minor: 1,
-                        patch: 0,
-                        build: 0,
-                    },
+                    fw,
                     image: Some((1000, 0xdead_beef)),
                     uid: None,
                     last_stop: None,
                 },
                 0,
+                purifier_profiles::Model::Mb3,
             ),
             ctl: controller(active),
             now: 0,
@@ -67,7 +108,7 @@ impl Rig {
             rig.feed("ok");
         }
         assert_eq!(rig.ask("down get_properties 91 1"), "result 91 1 0 1\r");
-        assert!(rig.front.extended());
+        assert!(rig.link.extended());
         rig
     }
 
@@ -82,7 +123,7 @@ impl Rig {
         let mut out = [0u8; LINE_OUT];
         let snap = self.snapshot();
         let line = self
-            .front
+            .link
             .poll_tx(self.now, self.ctl.settings(), snap, &mut out)
             .unwrap_or_default()
             .to_vec();
@@ -90,7 +131,7 @@ impl Rig {
     }
 
     fn feed(&mut self, line: &str) {
-        self.front
+        self.link
             .on_bytes(self.now, format!("{line}\r").as_bytes(), &mut self.ctl);
     }
 
@@ -119,14 +160,14 @@ impl Rig {
 }
 
 #[test]
-fn pairing_code_is_shown_hidden_and_checked() {
+fn a_pairing_code_is_checked_shown_hidden_and_never_readable() {
     let mut rig = Rig::new(true);
     let manual = "34970112332";
     assert_eq!(
         rig.set(20, &format!("600,{manual},{CODE}")),
         "result 91 20 0\r"
     );
-    match rig.front.take_qr() {
+    match rig.link.take_qr() {
         Some(QrRequest::Show(show)) => {
             assert_eq!(show.timeout_s, 600);
             assert_eq!(show.manual(), manual);
@@ -135,7 +176,7 @@ fn pairing_code_is_shown_hidden_and_checked() {
         other => panic!("expected a code, got {other:?}"),
     }
     assert_eq!(rig.set(20, ""), "result 91 20 0\r");
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Hide));
     for bad in [
         format!("0,{manual},{CODE}"),
         format!("901,{manual},{CODE}"),
@@ -146,7 +187,7 @@ fn pairing_code_is_shown_hidden_and_checked() {
     ] {
         assert_eq!(rig.set(20, &bad), "result 91 20 -4005\r", "{bad}");
     }
-    assert_eq!(rig.front.take_qr(), None);
+    assert_eq!(rig.link.take_qr(), None);
     assert_eq!(
         rig.ask("down set_properties 91 20 5"),
         "result 91 20 -4005\r",
@@ -160,36 +201,36 @@ fn pairing_code_is_shown_hidden_and_checked() {
 fn a_timeout_alone_marks_a_window_without_a_code() {
     let mut rig = Rig::new(true);
     assert_eq!(rig.set(20, "180"), "result 91 20 0\r");
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Window(180)));
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Window(180)));
     for bad in ["0", "901", "x", "180,"] {
         assert_eq!(rig.set(20, bad), "result 91 20 -4005\r", "{bad}");
     }
-    assert_eq!(rig.front.take_qr(), None);
+    assert_eq!(rig.link.take_qr(), None);
     assert_eq!(rig.set(20, ""), "result 91 20 0\r");
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Hide));
     rig.set(20, "900");
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Window(900)));
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Window(900)));
     for _ in 0..40 {
         rig.now += 100;
         let _ = rig.pull();
     }
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Hide));
 }
 
 #[test]
 fn a_lost_host_hides_the_code() {
     let mut rig = Rig::new(true);
     rig.set(20, &format!("600,34970112332,{CODE}"));
-    assert!(matches!(rig.front.take_qr(), Some(QrRequest::Show(_))));
+    assert!(matches!(rig.link.take_qr(), Some(QrRequest::Show(_))));
     // No more answers.
     for _ in 0..40 {
         rig.now += 100;
         let _ = rig.pull();
     }
-    assert!(!rig.front.extended());
-    assert_eq!(rig.front.take_qr(), Some(QrRequest::Hide));
+    assert!(!rig.link.extended());
+    assert_eq!(rig.link.take_qr(), Some(QrRequest::Hide));
     assert_eq!(
-        rig.front.take_identify(),
+        rig.link.take_identify(),
         Some(0),
         "identify stops with the host"
     );
@@ -198,14 +239,14 @@ fn a_lost_host_hides_the_code() {
 #[test]
 fn identify_takes_whole_seconds_up_to_600() {
     let mut rig = Rig::new(true);
-    assert_eq!(rig.front.take_identify(), None);
+    assert_eq!(rig.link.take_identify(), None);
     assert_eq!(rig.ask("down set_properties 91 21 30"), "result 91 21 0\r");
-    assert_eq!(rig.front.take_identify(), Some(30));
-    assert_eq!(rig.front.take_identify(), None, "taken once");
+    assert_eq!(rig.link.take_identify(), Some(30));
+    assert_eq!(rig.link.take_identify(), None, "taken once");
     assert_eq!(rig.ask("down set_properties 91 21 0"), "result 91 21 0\r");
-    assert_eq!(rig.front.take_identify(), Some(0));
+    assert_eq!(rig.link.take_identify(), Some(0));
     assert_eq!(rig.ask("down set_properties 91 21 600"), "result 91 21 0\r");
-    assert_eq!(rig.front.take_identify(), Some(600));
+    assert_eq!(rig.link.take_identify(), Some(600));
     for bad in ["601", "-1", "\"30\"", "true"] {
         assert_eq!(
             rig.ask(&format!("down set_properties 91 21 {bad}")),
@@ -214,7 +255,7 @@ fn identify_takes_whole_seconds_up_to_600() {
         );
     }
     assert_eq!(
-        rig.front.take_identify(),
+        rig.link.take_identify(),
         None,
         "refused values change nothing"
     );
@@ -226,7 +267,7 @@ fn identify_takes_whole_seconds_up_to_600() {
 }
 
 #[test]
-fn curve_writes_follow_the_controller_with_miio_codes() {
+fn curve_writes_reach_the_controller_and_stale_ones_are_refused() {
     let mut rig = Rig::new(true);
     assert_eq!(rig.set(31, "0,3,120,5,4"), "result 91 31 0\r");
     assert_eq!(rig.ctl.curve(purifier_core::CurveSet::Auto).rev, 3);
@@ -303,7 +344,7 @@ fn without_an_active_curve_the_curve_writes_are_unknown() {
 }
 
 #[test]
-fn read_only_and_unknown_ids_have_the_stock_codes() {
+fn read_only_and_unknown_ids_are_refused_with_the_original_codes() {
     let mut rig = Rig::new(true);
     assert_eq!(rig.ask("down set_properties 91 3 1"), "result 91 3 -4002\r");
     assert_eq!(rig.ask("down set_properties 91 8 1"), "result 91 8 -4003\r");
@@ -333,15 +374,15 @@ fn faults_and_particles_reach_service_91() {
 }
 
 #[test]
-fn panel_commissioning_goes_out_as_event_91_1() {
+fn a_commissioning_request_from_the_panel_goes_out_as_an_event() {
     let mut rig = Rig::new(true);
-    assert!(rig.front.request_commissioning());
+    assert!(rig.link.request_commissioning());
     rig.now += 1;
     assert_eq!(rig.pull(), "event_occured 91 1\r");
     rig.feed("error");
     assert_eq!(
-        rig.front.take_commissioning(),
-        Some(link_service::Commission::Refused)
+        rig.link.take_commissioning(),
+        Some(link_service::CommissioningAnswer::Refused)
     );
 }
 

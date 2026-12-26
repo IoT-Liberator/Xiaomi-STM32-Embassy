@@ -1,6 +1,12 @@
 #![no_std]
 #![forbid(unsafe_code)]
-//! Stock bootloader slot image validation and sealing.
+//! The program image as the original bootloaders take it: its header, checksums and limits. The
+//! packer seals images with it, the updates of the controller check them.
+//!
+//! The product registry lives in `product.rs`. Keeping the selector and
+//! its image layout together lets the build script, firmware, packer and
+//! simulator agree on a target without pulling the HAL into host tools.
+//! See [Model] for the steps to register a product, including its tests.
 
 /// Size of the CRC and length words.
 pub const HEADER_LEN: usize = 8;
@@ -32,6 +38,25 @@ pub fn header(data: &[u8]) -> Option<Header> {
         crc: word(data, 0),
         len: word(data, 4),
     })
+}
+/// Bytes of the slot header read by [`signed_version`]: the CRC and length words and the start of
+/// the signature block (`docs/IMAGE_FORMAT.md`) up to its image length.
+pub const SIGNED_HEADER_LEN: usize = 0x20;
+/// The version in the signature block of a signed image, from the first [`SIGNED_HEADER_LEN`]
+/// bytes of the slot: `(major, minor, patch, build)`. None for an image without a block, or with a block for another length. The signature
+/// itself is the ESP32's to check; the slot CRC, which the bootloader checks, covers the block.
+#[must_use]
+pub fn signed_version(header: &[u8]) -> Option<(u16, u16, u16, u32)> {
+    const MAGIC: &[u8; 4] = b"MSIG";
+    if header.len() < SIGNED_HEADER_LEN || &header[8..12] != MAGIC {
+        return None;
+    }
+    let half = |offset: usize| u16::from_le_bytes([header[offset], header[offset + 1]]);
+    // Format 1, kind 1 (application), algorithm 1 (ECDSA P-256), a zero pad.
+    if half(12) != 1 || header[14] != 1 || header[15] != 1 || half(22) != 0 {
+        return None;
+    }
+    (word(header, 28) == word(header, 4)).then(|| (half(16), half(18), half(20), word(header, 24)))
 }
 /// Image validation failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +99,7 @@ const NIBBLES: [u32; 16] = {
     }
     table
 };
-/// Incremental stock CRC calculator.
+/// The CRC of the original bootloaders, in parts.
 pub struct Crc(u32);
 impl Crc {
     /// Create a calculator with initial value zero.
@@ -100,7 +125,7 @@ impl Default for Crc {
         Self::new()
     }
 }
-/// Calculate the stock CRC.
+/// The CRC of the original bootloaders.
 pub fn crc(data: &[u8]) -> u32 {
     let mut c = Crc::new();
     c.update(data);
@@ -108,25 +133,6 @@ pub fn crc(data: &[u8]) -> u32 {
 }
 fn word(data: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
-}
-/// Bytes of the slot header read by [`signed_version`]: the CRC and length words and the start of
-/// the signature block (`docs/IMAGE_FORMAT.md`) up to its image length.
-pub const SIGNED_HEADER_LEN: usize = 0x20;
-/// The version in the signature block of a signed image, from the first [`SIGNED_HEADER_LEN`]
-/// bytes of the slot: `(major, minor, patch, build)`. None for an image without a block, or with a block for another length. The signature
-/// itself is the ESP32's to check; the slot CRC, which the bootloader checks, covers the block.
-#[must_use]
-pub fn signed_version(header: &[u8]) -> Option<(u16, u16, u16, u32)> {
-    const MAGIC: &[u8; 4] = b"MSIG";
-    if header.len() < SIGNED_HEADER_LEN || &header[8..12] != MAGIC {
-        return None;
-    }
-    let half = |offset: usize| u16::from_le_bytes([header[offset], header[offset + 1]]);
-    // Format 1, kind 1 (application), algorithm 1 (ECDSA P-256), a zero pad.
-    if half(12) != 1 || header[14] != 1 || header[15] != 1 || half(22) != 0 {
-        return None;
-    }
-    (word(header, 28) == word(header, 4)).then(|| (half(16), half(18), half(20), word(header, 24)))
 }
 /// Write the header and validate a complete image.
 pub fn seal(image: &mut [u8], layout: &Layout) -> Result<Header, Error> {
@@ -230,51 +236,51 @@ mod tests {
         assert_eq!(signed_version(&h[..SIGNED_HEADER_LEN - 1]), None);
     }
     #[test]
-    fn error_too_short() {
+    fn a_short_image_is_refused() {
         assert_eq!(verify(&[], &LAYOUT), Err(Error::TooShort));
     }
     #[test]
-    fn error_too_long() {
+    fn an_image_longer_than_the_slot_is_refused() {
         assert_eq!(
             verify(&vec![0; LAYOUT.max_len as usize + 1], &LAYOUT),
             Err(Error::TooLong)
         );
     }
     #[test]
-    fn error_length_mismatch() {
+    fn a_wrong_length_field_is_refused() {
         let mut img = image(MIN_LEN as usize);
         set_word(&mut img, 4, 0);
         assert_eq!(verify(&img, &LAYOUT), Err(Error::LengthMismatch));
     }
     #[test]
-    fn error_zero_crc() {
+    fn a_crc_of_zero_is_refused() {
         let mut img = image(MIN_LEN as usize);
         set_word(&mut img, 0, 0);
         assert_eq!(verify(&img, &LAYOUT), Err(Error::ZeroCrc));
     }
     #[test]
-    fn error_crc_mismatch() {
+    fn a_changed_byte_is_refused() {
         let mut img = image(MIN_LEN as usize);
         img[8] ^= 1;
         assert_eq!(verify(&img, &LAYOUT), Err(Error::CrcMismatch));
     }
     #[test]
-    fn error_stack_pointer() {
+    fn a_stack_pointer_of_zero_is_refused() {
         let mut img = image(MIN_LEN as usize);
         set_word(&mut img, 0x200, 0);
         refresh(&mut img);
         assert_eq!(verify(&img, &LAYOUT), Err(Error::StackPointer));
     }
     #[test]
-    fn error_reset_vector() {
+    fn a_reset_vector_of_zero_is_refused() {
         let mut img = image(MIN_LEN as usize);
         set_word(&mut img, 0x204, 0);
         refresh(&mut img);
         assert_eq!(verify(&img, &LAYOUT), Err(Error::ResetVector));
     }
     #[test]
-    fn crc_vectors_and_streaming() {
-        // Confirmed with sim/stock-bootloader/stockboot/image.py::crc.
+    fn the_crc_matches_the_original_and_is_the_same_in_parts() {
+        // Confirmed with sim/stock-bootloader/image.rs::crc.
         assert_eq!(crc(b"123456789"), 0x2dfd_2d88);
         assert_eq!(crc(b""), 0);
         let mut c = Crc::new();
@@ -283,7 +289,7 @@ mod tests {
         assert_eq!(c.finish(), crc(b"123456789"));
     }
     #[test]
-    fn length_boundaries_and_round_trip() {
+    fn only_lengths_from_the_minimum_to_the_slot_size_are_accepted() {
         assert_eq!(
             verify(&vec![0; MIN_LEN as usize - 1], &LAYOUT),
             Err(Error::TooShort)
@@ -306,7 +312,7 @@ mod tests {
         );
     }
     #[test]
-    fn header_errors_and_zero_crc_seal() {
+    fn a_wrong_header_is_refused_and_a_crc_of_zero_is_never_sealed() {
         let mut img = image(MIN_LEN as usize);
         set_word(&mut img, 4, MIN_LEN + 1);
         assert_eq!(verify(&img, &LAYOUT), Err(Error::LengthMismatch));
@@ -319,7 +325,7 @@ mod tests {
         );
     }
     #[test]
-    fn flipped_bits_fail_crc() {
+    fn a_single_flipped_bit_is_refused() {
         let original = image(MIN_LEN as usize);
         for pos in [
             8,
@@ -339,7 +345,7 @@ mod tests {
         }
     }
     #[test]
-    fn stack_pointer_bounds_and_alignment() {
+    fn the_stack_pointer_must_be_aligned_and_inside_ram() {
         let mut img = image(MIN_LEN as usize);
         for sp in [LAYOUT.ram.start, LAYOUT.ram.end + 4, LAYOUT.ram.start + 1] {
             set_word(&mut img, 0x200, sp);
@@ -353,7 +359,7 @@ mod tests {
         }
     }
     #[test]
-    fn reset_vector_bounds_and_thumb_bit() {
+    fn the_reset_vector_must_be_thumb_code_inside_the_image() {
         let mut img = image(MIN_LEN as usize);
         let start = LAYOUT.slot_base + LAYOUT.vector_offset + 8;
         for reset in [start, start - 1, (LAYOUT.slot_base + MIN_LEN + 1) | 1] {
@@ -368,3 +374,4 @@ mod tests {
 }
 
 pub mod product;
+pub use product::{Hardware, Model};

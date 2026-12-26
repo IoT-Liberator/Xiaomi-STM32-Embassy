@@ -1,20 +1,20 @@
 Board: mb3
 Suite: supervisor_deadline
-Fails: fan_timer_is_gated_by_the_deadline_timer: deadline: fan timer is not gated
-Fails: lost_timer_interrupts_close_the_hardware_gate: deadline: clock did not stop within 50 ms
-Fails: masked_interrupts_close_the_hardware_gate: deadline: clock did not stop with interrupts masked
+Fails: mb3::fan_timer_is_gated_by_the_deadline_timer: fan timer is not gated
+Fails: mb3::lost_timer_interrupts_close_the_hardware_gate: clock did not stop within 50 ms
+Fails: mb3::masked_interrupts_close_the_hardware_gate: clock did not stop with interrupts masked
 
---- a/mcu/boards/board-3h/src/fan_clock.rs
-+++ b/mcu/boards/board-3h/src/fan_clock.rs
-@@ -72,11 +72,6 @@
-         );
-         // TIM5 counts only while TIM4's TRGO (ITR2 on TIM5, RM0402) is high, that is while the
-         // supervisor deadline timer is counting. The routing is not measured on the board.
--        embassy_stm32::pac::TIM5.smcr().write(|w| {
--            use embassy_stm32::pac::timer::vals::{Sms, Ts};
--            w.set_ts(Ts::ITR2);
--            w.set_sms(Sms::GATED_MODE);
--        });
-         Self {
-             drive: FanDrive::new(Tim5Hw { pwm }, WholeHz::<FAN_TIMER_HZ>),
-         }
+--- a/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
++++ b/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
+@@ -52,10 +52,7 @@
+         .modify(|w| w.set_ccp(CHANNEL, MOTOR.active_low));
+     // The trigger routes the deadline timer's running state to this counter.
+     // Even masked interrupts cannot keep the output clock running past expiry.
+-    TIMER.smcr().write(|w| {
+-        w.set_ts(FAN_TRIGGER);
+-        w.set_sms(embassy_stm32::pac::timer::vals::Sms::GATED_MODE);
+-    });
++    let _ = FAN_TRIGGER;
+     let fan = Fan { _pwm: pwm };
+     FanDrive::new(fan, MOTOR.codec)
+ }

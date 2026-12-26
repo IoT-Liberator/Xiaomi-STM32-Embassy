@@ -1,11 +1,60 @@
-//! Transfer envelopes of the Elite, 4, 4 Pro and Smartmi. The envelope is never
-//! mapped at the execution address. The bootloader and installation rules are
-//! outside this module.
+//! Model, startup map and transfer format. The 3H loader keeps its slot header.
+//! The other boards receive a transport envelope around the program.
 use crate::{Error, crc, word};
 
-/// A model also selects its startup map and transfer format.
+/// A product selector names one firmware image. Multiple products can share
+/// a [Hardware] design. This registry selects executable purifier images.
+/// An appliance that keeps its original MCU firmware has no entry here.
+///
+/// # Adding a model on existing hardware
+///
+/// For a product with the 4's electronics, EEPROM, panel, controls and loader,
+/// the complete firmware edit set is four files (relative to mcu/).
+///
+/// 1. Here add the variant, ALL entry, id, parser message and hardware arm.
+///    Use `Hardware::Mb5`. Layout and transfer rules below follow that choice.
+/// 2. `apps/purifier/Cargo.toml` — add a selector using the same feature list
+///    as mb5, including `purifier-boards/mb5`.
+/// 3. `apps/purifier/src/model.rs` — bind the selector to MODEL. The existing
+///    output policy is selected by hardware. `apps/purifier/build.rs` selects
+///    the peripherals and linker layout. See `apps/purifier/src/runtime/ports.rs`
+///    for the shared `PURIFIER_MODEL` marker on this hardware.
+/// 4. `crates/profiles/src/wire.rs` — add the product and lookup arm. Set
+///    the full MIIO name, bindings and speeds. Reuse proven data where equal.
+///
+/// The envelope tests below exercise every selector in ALL as both writer
+/// and reader. Three files register independent regression coverage
+/// (relative to the repository root).
+///
+/// * `sim/cortexsim/tests/harness/profile.rs` — add the expected board,
+///   column label and MIIO name to product(). Hardware expectations stay shared.
+/// * `sim/cortexsim/tests/functions/model_expectations.md` — add the column in ALL order. The executable
+///   contract is compiled into `sim/cortexsim/tests/functions/main.rs` with `include_str!`.
+/// * `.github/workflows/cortexsim.yml` — add the selector to the batch matrix.
+///   `sim/cortexsim/examples/check_elf.rs` checks the new ELF against the
+///   register profile of the same reference board without a second selector.
+///   `mcu/xtask/src/sim.rs` reuses the board's suites. Feature-specific defect
+///   lists live in `sim/cortexsim/defects/*.patch`.
+///
+/// For a model with a legally available reference file, also register
+/// the reference separately in sim/comparison/purifiers.txt and the private
+/// scenario in sim/stock-bootloader/startup.rs. Record the expected clocks
+/// in sim/stock-bootloader/startup/oracle.rs. These inputs are independent
+/// of the public regression suite. The 3C and 4 Lite have simulation-only
+/// profiles in boards/purifier-f0. Do not select an OLED transfer by default.
+///
+/// Keep README.md and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md` in sync.
+/// Distribution is separate. Only after physical qualification record
+/// `docs/UNITS.md` and review `mcu/xtask/src/release.rs`.
+///
+/// # When the hardware differs
+///
+/// Follow [Hardware] below for additional changes. A panel-free purifier
+/// belongs in apps/purifier. Other appliance families own their control loops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Target {
+pub enum Model {
+    /// Xiaomi 3H.
+    Mb3,
     /// Xiaomi Elite.
     Meb1,
     /// Xiaomi 4.
@@ -16,10 +65,102 @@ pub enum Target {
     Za1,
 }
 
-impl Target {
+/// Electrical design and loader shared by compatible product selectors.
+/// A product's MIIO name and selector are independent of this choice.
+///
+/// For a new design add a variant, reference product and layout here.
+/// The paths below start in mcu/.
+///
+/// * In boards/purifier-boards register the HAL and time driver in Cargo.toml.
+///   Under src/ register SELECTED and wiring in `board/mod.rs` and add a map
+///   like `board/mb5.rs`. `board/pinout.rs` binds CLOCKS, MOTOR and REFERENCE.
+///   Review `board/idle.rs`, `clocks/{mod,timing,crystal}.rs`, `init.rs` and
+///   `resources/{mod,control,motor}.rs` for ownership and safe levels.
+/// * In drivers/ check feature conditions (including negations) in `mod.rs`,
+///   `io.rs`, `i2c.rs`, `contacts/{mod,interrupts}.rs`, `fan/gated_timer.rs`,
+///   `deadline.rs`, `supervisor_timer.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
+///   `lights/mod.rs`, `buzzer/{mod,fixed,sequence}.rs`, `pwm.rs`, `oled.rs` and
+///   `air_treatment.rs`. Add drivers only for new peripherals.
+/// * Boot support lives in `boot/mod.rs`, `start.rs`, `identity.rs`, `flash.rs`,
+///   `loader.rs` (page mark), `receive.rs` (staged transfer) and the 3H slot
+///   modules `flash_map.rs`, `boot_attempt.rs`, `handoff.rs`, `update_entry.rs`.
+///   New architectures may need memory.x, both build.rs files, xtask/src/
+///   {main,board,cargo,product,pack}.rs and different vector counts.
+/// * In crates/ choose profiles/src/{lib,motor,tone}.rs and sensor calibration
+///   in product-inputs/src/{lib,particles}.rs. Select an EEPROM map in
+///   `purifier-storage/src/layout.rs`. Its `layout/` directory holds each map
+///   and the common settings codec. Choose keys and display in
+///   ui/src/{keys/layout,panel/product}.rs. Generate new art
+///   with ui/assets/src/main.rs and the sources under ui/assets/. New MIIO fields involve miio-device/src/
+///   profile.rs and `link-service/src/host_link/write_models.rs`.
+/// * In apps/purifier/src check `model.rs`, `lib.rs`, `storage/mod.rs`,
+///   `motor/outputs.rs` and `health.rs` (Elite can qualify without a host reply).
+///   `main.rs` enters `runtime/ports.rs` on every board. Inspect the shared
+///   event loop in `runtime/control.rs`,
+///   plus `sensors/`, `ui/` and `boot/` according to the hardware.
+///   Select the update receiver in `runtime/update.rs`.
+///   For the first panel-free board omit the UI dependency, pins and tasks
+///   together while keeping control and motor supervision.
+/// * Extend host fixtures near each affected crate, apps/purifier/tests/replay.rs,
+///   the board's `drivers/contacts/tests.rs` and `sim/cortexsim/examples/check_elf/profile.rs`. The external
+///   simulator must support the hardware. In sim/cortexsim/tests review
+///   `harness/{profile,unit,sim,image,run_ends}.rs`,
+///   loader, restart, `sensor_bus`, `main_loop_timing`, the relevant peripheral suites and
+///   functions/ scenarios. Select suites in `mcu/xtask/src/sim.rs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hardware {
+    /// 3H.
+    Mb3,
+    /// Elite.
+    Meb1,
+    /// 4.
+    Mb5,
+    /// 4 Pro.
+    Vb4,
+    /// Smartmi.
+    Za1,
+}
+
+impl Hardware {
+    /// Reference unit for the pin map, Cargo board feature and simulator.
+    #[must_use]
+    pub const fn reference(self) -> Model {
+        match self {
+            Self::Mb3 => Model::Mb3,
+            Self::Meb1 => Model::Meb1,
+            Self::Mb5 => Model::Mb5,
+            Self::Vb4 => Model::Vb4,
+            Self::Za1 => Model::Za1,
+        }
+    }
+}
+
+impl core::str::FromStr for Model {
+    type Err = &'static str;
+    fn from_str(id: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|board| board.id() == id)
+            .ok_or("expected mb3, meb1, mb5, vb4 or za1")
+    }
+}
+
+/// 3H primary application slot, including the header.
+pub const MB3_SLOT: crate::Layout = crate::Layout {
+    slot_base: 0x0800_c000,
+    vector_offset: 0x200,
+    max_len: 0x34000,
+    ram: 0x2000_0000..0x2004_0000,
+};
+
+impl Model {
+    /// Supported models in build order, also the column order of the scenario table.
+    pub const ALL: [Self; 5] = [Self::Mb3, Self::Meb1, Self::Mb5, Self::Vb4, Self::Za1];
+
     /// Stable model suffix, also the Cargo feature name.
     pub const fn id(self) -> &'static str {
         match self {
+            Self::Mb3 => "mb3",
             Self::Meb1 => "meb1",
             Self::Mb5 => "mb5",
             Self::Vb4 => "vb4",
@@ -27,30 +168,44 @@ impl Target {
         }
     }
 
+    /// Reuse a platform only when its wiring, inputs and loader agree.
+    #[must_use]
+    pub const fn hardware(self) -> Hardware {
+        match self {
+            Self::Mb3 => Hardware::Mb3,
+            Self::Meb1 => Hardware::Meb1,
+            Self::Mb5 => Hardware::Mb5,
+            Self::Vb4 => Hardware::Vb4,
+            Self::Za1 => Hardware::Za1,
+        }
+    }
+
     /// Address of the first vector word in the MCU address space.
     pub const fn base(self) -> u32 {
-        match self {
-            Self::Za1 => 0x0800_2000,
+        match self.hardware() {
+            Hardware::Mb3 => MB3_SLOT.slot_base + MB3_SLOT.vector_offset,
+            Hardware::Za1 => 0x0800_2000,
             _ => 0x0800_8000,
         }
     }
 
     /// RAM of the linker scripts, not a physical chip ID.
     pub const fn ram_bytes(self) -> u32 {
-        1024 * match self {
-            Self::Meb1 => 256,
-            Self::Mb5 | Self::Vb4 => 48,
-            Self::Za1 => 64,
+        1024 * match self.hardware() {
+            Hardware::Mb3 | Hardware::Meb1 => 256,
+            Hardware::Mb5 | Hardware::Vb4 => 48,
+            Hardware::Za1 => 64,
         }
     }
 
     /// Size available for executable bytes in the observed transfer envelope.
     /// This does not establish a writable flash boundary on a physical board.
     pub const fn payload_limit(self) -> usize {
-        match self {
-            Self::Meb1 => 0x38000,
-            Self::Mb5 | Self::Vb4 => 0x377fc,
-            Self::Za1 => 236_689,
+        match self.hardware() {
+            Hardware::Mb3 => (MB3_SLOT.max_len - MB3_SLOT.vector_offset) as usize,
+            Hardware::Meb1 => 0x38000,
+            Hardware::Mb5 | Hardware::Vb4 => 0x377fc,
+            Hardware::Za1 => 236_689,
         }
     }
 
@@ -58,8 +213,8 @@ impl Target {
     /// included.
     #[must_use]
     pub const fn program_len(self, used: usize) -> usize {
-        match self {
-            Self::Meb1 => used,
+        match self.hardware() {
+            Hardware::Mb3 | Hardware::Meb1 => used,
             _ => self.payload_limit(),
         }
     }
@@ -72,16 +227,18 @@ impl Target {
         if used > self.payload_limit() {
             return Err(Error::TooLong);
         }
-        Ok(match self {
-            Self::Meb1 => used + 12,
+        Ok(match self.hardware() {
+            Hardware::Mb3 => used + self.vector_offset(),
+            Hardware::Meb1 => used + 12,
             _ => self.payload_limit() + 6,
         })
     }
 
     /// Offset of the initial stack pointer within a transfer.
     pub const fn vector_offset(self) -> usize {
-        match self {
-            Self::Meb1 => 8,
+        match self.hardware() {
+            Hardware::Mb3 => MB3_SLOT.vector_offset as usize,
+            Hardware::Meb1 => 8,
             _ => 0,
         }
     }
@@ -92,8 +249,11 @@ impl Target {
         if image.len() != self.transfer_len(used)? {
             return Err(Error::LengthMismatch);
         }
+        if self.hardware() == Hardware::Mb3 {
+            return crate::seal(image, &MB3_SLOT).map(|_| ());
+        }
         let crc_pos = image.len() - 4;
-        if self == Self::Meb1 {
+        if self.hardware() == Hardware::Meb1 {
             let checksum = crc(&image[8..crc_pos]);
             image[..4].copy_from_slice(&checksum.to_le_bytes());
             image[4..8].copy_from_slice(&(used as u32).to_le_bytes());
@@ -112,9 +272,13 @@ impl Target {
     /// Validate the observed envelope and return the executable region,
     /// including any GD32 padding but excluding all transport verification bytes.
     pub fn verify(self, image: &[u8]) -> Result<&[u8], Error> {
-        let used = match self {
-            Self::Meb1 if image.len() >= 8 => word(image, 4) as usize,
-            Self::Meb1 => return Err(Error::TooShort),
+        if self.hardware() == Hardware::Mb3 {
+            crate::verify(image, &MB3_SLOT)?;
+            return Ok(&image[self.vector_offset()..]);
+        }
+        let used = match self.hardware() {
+            Hardware::Meb1 if image.len() >= 8 => word(image, 4) as usize,
+            Hardware::Meb1 => return Err(Error::TooShort),
             _ => self.payload_limit(),
         };
         if image.len() != self.transfer_len(used)? {
@@ -125,8 +289,8 @@ impl Target {
             return Err(Error::CrcMismatch);
         }
         let data = &image[self.vector_offset()..][..used];
-        let valid = match self {
-            Self::Meb1 => word(image, 0) == crc(data),
+        let valid = match self.hardware() {
+            Hardware::Meb1 => word(image, 0) == crc(data),
             _ => image[used..end] == checksums(data),
         };
         if !valid {
@@ -155,44 +319,91 @@ mod tests {
     extern crate std;
     use std::vec;
     #[test]
-    fn model_transfer_envelopes() {
-        for (t, n) in [
-            (Target::Meb1, 28),
-            (Target::Mb5, 227330),
-            (Target::Vb4, 227330),
-            (Target::Za1, 236695),
-        ] {
-            let mut bytes = vec![0; t.transfer_len(16).unwrap()];
+    fn all_model_names_round_trip() {
+        for board in Model::ALL {
+            assert_eq!(board.id().parse(), Ok(board));
+        }
+        assert!("".parse::<Model>().is_err());
+    }
+
+    // Only the format is observable here. Packing checks the ELF identity.
+    fn check_readers(source: Model, bytes: &[u8]) {
+        for reader in Model::ALL {
+            let pair = (source.hardware(), reader.hardware());
+            let same_format = pair.0 == pair.1
+                || matches!(
+                    pair,
+                    (Hardware::Mb5, Hardware::Vb4) | (Hardware::Vb4, Hardware::Mb5)
+                );
+            assert_eq!(
+                reader.verify(bytes).is_ok(),
+                same_format,
+                "{source:?} read as {reader:?}"
+            );
+        }
+    }
+
+    // A slot must exceed the loader's minimum length. For transfer files
+    // use a short program so padding and overhead are easy to inspect.
+    fn sample(t: Model) -> (std::vec::Vec<u8>, usize) {
+        let (used, stack, len) = match t.hardware() {
+            Hardware::Mb3 => (0x1000, 0x2003_fff0_u32, 0x1200),
+            Hardware::Meb1 => (16, 0x2000_1000, 28),
+            Hardware::Mb5 | Hardware::Vb4 => (16, 0x2000_1000, 227_330),
+            Hardware::Za1 => (16, 0x2000_1000, 236_695),
+        };
+        assert_eq!(t.transfer_len(used), Ok(len));
+        let mut bytes = vec![0xff; len];
+        let start = t.vector_offset();
+        bytes[start..start + 4].copy_from_slice(&stack.to_le_bytes());
+        bytes[start + 4..start + 8].copy_from_slice(&(t.base() + 9).to_le_bytes());
+        (bytes, used)
+    }
+
+    #[test]
+    fn each_model_has_its_file_length_padding_and_checksums() {
+        for t in Model::ALL {
+            let (mut bytes, used) = sample(t);
             let start = t.vector_offset();
-            bytes[start..start + 4].copy_from_slice(&0x2000_1000u32.to_le_bytes());
-            bytes[start + 4..start + 8].copy_from_slice(&(t.base() + 9).to_le_bytes());
-            t.seal(&mut bytes, 16).unwrap();
-            assert_eq!(bytes.len(), n);
+            let n = bytes.len();
+            // The packer must overwrite uninitialised padding.
+            bytes[start + used..].fill(0);
+            t.seal(&mut bytes, used).unwrap();
             let body = t.verify(&bytes).unwrap();
             assert_eq!(word(body, 4), t.base() + 9);
-            if t == Target::Meb1 {
-                assert_eq!(word(&bytes, 4), 16);
-            } else {
-                assert!(body[16..].iter().all(|b| *b == 0xff));
+            check_readers(t, &bytes);
+            match t.hardware() {
+                Hardware::Mb3 => {
+                    assert_eq!(body, &bytes[start..]);
+                    assert_eq!(word(&bytes, 4), 0x1200);
+                }
+                Hardware::Meb1 => assert_eq!(word(&bytes, 4), 16),
+                _ => assert!(body[used..].iter().all(|b| *b == 0xff)),
             }
             assert!(t.verify(&bytes[..n - 1]).is_err());
-            bytes[start + 10] ^= 1;
+            assert_eq!(t.transfer_len(t.payload_limit() + 1), Err(Error::TooLong));
+            bytes[start + 8] ^= 1;
             assert_eq!(t.verify(&bytes), Err(Error::CrcMismatch));
+            if t.hardware() == Hardware::Mb3 {
+                continue; // Only transfer files have a second, outer CRC.
+            }
             let outer = crc(&bytes[..n - 4]);
             bytes[n - 4..].copy_from_slice(&outer.to_le_bytes());
             assert_eq!(t.verify(&bytes), Err(Error::CrcMismatch));
-            assert_eq!(t.transfer_len(t.payload_limit() + 1), Err(Error::TooLong));
         }
     }
+
     #[test]
-    fn reject_invalid_vectors_and_short_inputs() {
-        for t in [Target::Meb1, Target::Mb5, Target::Vb4, Target::Za1] {
+    fn a_bad_stack_reset_or_length_is_refused_on_every_model() {
+        for t in Model::ALL {
             assert!(t.verify(&[0; 7]).is_err());
-            let mut bytes = vec![0; t.transfer_len(16).unwrap()];
-            assert_eq!(t.seal(&mut bytes, 16), Err(Error::StackPointer));
+            let (mut bytes, used) = sample(t);
             let start = t.vector_offset();
+            bytes[start..start + 4].fill(0);
+            assert_eq!(t.seal(&mut bytes, used), Err(Error::StackPointer));
             bytes[start..start + 4].copy_from_slice(&0x2000_1000u32.to_le_bytes());
-            assert_eq!(t.seal(&mut bytes, 16), Err(Error::ResetVector));
+            bytes[start + 4..start + 8].fill(0);
+            assert_eq!(t.seal(&mut bytes, used), Err(Error::ResetVector));
         }
     }
 }

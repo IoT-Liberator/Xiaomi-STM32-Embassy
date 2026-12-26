@@ -1,16 +1,25 @@
 # Xiaomi-STM32-Embassy
 
-Rust and Embassy firmware for five air purifier controllers. The MCU reads
-sensors, controls the fan, drives the OLED and handles local input. A separate
+Rust and Embassy firmware for five OLED air purifier controllers.
+The same [purifier application](mcu/apps/purifier/) contains
+[3C and 4 Lite simulation profiles](sim/segmented/README.md).
+[Reference comparisons](sim/comparison/README.md) cover eight board profiles across seven products.
+The MCU reads sensors, controls the fan, drives the display and handles local input. A separate
 Wi-Fi processor communicates with the MCU over MIIO UART.
 
-Each model has one image. The simulator runs the same file that goes onto a
-unit. A 3H and a 4 Pro have run this firmware, the other three only the simulator.
-[One table](docs/UNITS.md) says which file ran where. A release carries only files
-that ran on a real unit.
+The OLED simulations exercise packed applications. For 3C (`mb4`, `mb4a`)
+and 4 Lite (`rmb1`), [test.sh](sim/segmented/test.sh) runs the
+[ARM scenarios](sim/segmented/scenarios.rs) on simulation-only ELFs.
+The [board profiles](mcu/boards/purifier-f0/src/lib.rs) select the key layout
+used by the [controller](mcu/apps/purifier/src/segmented/mod.rs).
+[Runs on real units](docs/UNITS.md) identifies the 3H and 4 Pro builds
+installed on hardware. Elite, 4 and Smartmi have run only in simulation.
+Releases require signed copies of applications that ran on a unit.
+Signing changes the 3H slot header. See the [glossary](docs/README.md#glossary)
+for controller, protocol and update terms.
 
-[What each model can do](docs/FUNCTIONS.md) is one table for all five. The
-simulation checks every row of it.
+[What each model can do](sim/cortexsim/tests/functions/model_expectations.md)
+is also the source of the [per-model regression checks](docs/FUNCTIONS.md).
 
 | Xiaomi 3H · Auto | Rust · Auto | ESP32 update | Factory reset | Pairing demo |
 | :---: | :---: | :---: | :---: | :---: |
@@ -21,7 +30,7 @@ of all five models beside the Rust UI,
 animated button holds and examples of the pairing and update screens.
 The example QR contains `0000-000-0000` and cannot commission a device.
 
-## Supported boards
+## OLED boards
 
 | Purifier | MIIO model | Selector | CPU clock | OLED | Pin map |
 | --- | --- | --- | ---: | --- | --- |
@@ -31,16 +40,40 @@ The example QR contains `0000-000-0000` and cannot commission a device.
 | 4 Pro | `zhimi.airp.vb4` | `vb4` | 72 MHz | SSD1327 | [4 Pro](docs/PINMAP_VB4.md) |
 | Smartmi | `zhimi.airpurifier.za1` | `za1` | 120 MHz | SSD1320 | [Smartmi](docs/PINMAP_ZA1.md) |
 
-The pin maps distinguish assignments confirmed by inference from electrical
-measurements. The [board comparison](docs/PURIFIER_PROFILES.md) lists the parts
-of each board.
+The pin maps distinguish inferred assignments from those checked on
+hardware. The [board comparison](docs/PURIFIER_PROFILES.md) lists the parts
+of each board. To follow the implementation, open the file named after the
+selector in [board/](mcu/boards/purifier-boards/src/board/), then choose the
+peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
+
+## Reading the firmware
+
+| Start with | What it connects |
+| --- | --- |
+| [Build command](mcu/xtask/src/main.rs) | [Cargo options](mcu/xtask/src/cargo.rs), [application feature](mcu/apps/purifier/Cargo.toml) and [linker selection](mcu/apps/purifier/build.rs) |
+| [Application entry](mcu/apps/purifier/src/main.rs) | [Slot handoff](mcu/apps/purifier/src/boot/slot_entry.rs), [task startup](mcu/apps/purifier/src/runtime/ports.rs) and [common control loop](mcu/apps/purifier/src/runtime/control.rs) |
+| [Board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per purifier, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
+| [Motor task](mcu/apps/purifier/src/motor.rs) | [Auto demand](mcu/crates/purifier-core/src/controller.rs), [RPM to pulses](mcu/crates/purifier-core/src/fan.rs) and [timer registers](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs) |
+| [Supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
+| [Contacts and tachometer · `contacts/mod.rs`](mcu/boards/purifier-boards/src/drivers/contacts/mod.rs) | [Interrupts](mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs), immediate stop and separate lid on 4 and 4 Pro |
+| [Motor fault recovery](mcu/boards/purifier-boards/src/boot/boot_attempt.rs) | Retained latch, [3H panel gestures](mcu/apps/purifier/src/ui/panel.rs) and [local restart request](mcu/apps/purifier/src/ui/effects.rs) |
+| [Settings and filter](mcu/apps/purifier/src/storage/mod.rs) | [Restore during startup](mcu/apps/purifier/src/storage/settings/calibration.rs), [prefix layouts](mcu/apps/purifier/src/storage/settings/prefix.rs) and [verified writes](mcu/apps/purifier/src/storage/eeprom.rs) through [purifier-storage](mcu/crates/purifier-storage/src/lib.rs) |
+| [Particle sensor](mcu/apps/purifier/src/sensors/particles.rs) | Frame decoding, timestamps, freshness and corruption tests |
+| [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | [Update scenarios](sim/cortexsim/tests/update/) for the 3H slot flag, Elite file receiver and the loader page mark on 4, 4 Pro and Smartmi |
+| [MIIO GET 91:5 exchange](mcu/crates/link-service/tests/service91.rs) | [Request parser](mcu/crates/miio-device/src/line.rs), [property lookup](mcu/crates/miio-device/src/service91.rs) and [reply formatting in `wire_value.rs`](mcu/crates/miio-device/src/wire_value.rs) |
+| [Installed version selection](mcu/crates/link-service/src/version.rs) | [Runtime identity in `runtime.rs`](mcu/apps/purifier/src/runtime.rs), [slot metadata](mcu/crates/slot-image/src/lib.rs), [workspace version](mcu/Cargo.toml) and [build ID](mcu/xtask/src/cargo.rs) |
+| [Model definition](mcu/crates/slot-image/src/product.rs) | From one [hardware design](mcu/boards/purifier-boards/src/board/) to multiple [MIIO identities](mcu/crates/profiles/src/wire.rs), [scenario profiles](sim/cortexsim/tests/harness/profile.rs) and the [CI matrix](.github/workflows/cortexsim.yml) |
+| [Expected functions by model](sim/cortexsim/tests/functions/model_expectations.md) | [CortexSim tests](sim/cortexsim/tests/functions/main.rs) compile the table and exercise each row on the selected image |
+| [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |
 
 ## What changes with the Rust firmware
 
 - **[AutoCurve](docs/AUTO_CURVE.md)** can replace the six Auto bands and
   fixed Sleep speed of every model with a continuous response to the one-minute PM2.5 average.
-  Auto and Sleep each have a curve, offset and speed cap. Without parameters from
-  the host the original response stays.
+  The 3H has an extra intermediate speed within its first band, giving seven
+  possible stepped Auto speeds for six curve anchors. Auto and Sleep each have
+  a curve, offset and speed cap. Without parameters from
+  the host the [default speed tables](docs/AUTO_CURVE.md#1-normal-operation-across-products) apply.
 - **[One display](docs/UI_GALLERY.md)** for all five models. Icons follow what the
   unit can do, and the alerts for the fan, door and cover show the unit itself.
 - **[Update progress](docs/UI_GALLERY.md#update-progress)** adds a bar and
@@ -53,7 +86,8 @@ of each board.
 
 ## Run the host tests
 
-Install Rust through rustup. The [toolchain file](mcu/rust-toolchain.toml)
+Install Rust through rustup and make `openssl` available on `PATH` for
+the host tests and packer. The [toolchain file](mcu/rust-toolchain.toml)
 selects the compiler and Arm target. From the repository root, run
 
 ```sh
@@ -61,8 +95,9 @@ cd mcu
 cargo xtask test --locked
 ```
 
-Host tests run without a purifier or ESP32 SDK. Tests against private
-captures skip those comparisons when the files are absent.
+Host tests run without a purifier or ESP32 SDK. The private EEPROM
+comparisons are optional. [Tests of original firmware](sim/stock-bootloader/README.md)
+run separately.
 
 ## Build a controller
 
@@ -76,10 +111,12 @@ cargo xtask size --board mb3
 ```
 
 Replace `mb3` with any selector in the table for a different build.
-The [workspace guide](mcu/README.md) lists the output paths.
+The [build command](mcu/xtask/src/cargo.rs) selects the target, features and build ID.
+The [board reference](docs/BUILD_TARGETS.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original
 bootloader. **Do not flash an ELF, nor the
-file of a model without a [run on a real unit](docs/UNITS.md).**
+file of a model without a [run on a real unit](docs/UNITS.md).** [Installation, restoration and release](docs/INSTALL_AND_RELEASE.md)
+has the steps.
 
 ## Run a virtual purifier
 
@@ -94,18 +131,27 @@ cargo xtask sim --board meb1
 ```
 
 `sim` packs the image, prints its SHA-256 and runs the scenarios of the board on
-that file, with a simulated MIIO peer.
+that file with a simulated MIIO peer. On all five boards, the
+[startup test](sim/cortexsim/tests/startup.rs) checks the selected vector
+tables and recovery from an inconsistent EEPROM read. The
+[particle test](sim/cortexsim/tests/particles.rs) checks that a corrupt
+H44 frame leaves the reading unchanged and a good one restores the stream.
 These tests do not establish that a physical bootloader accepts the image.
 
 ## Documentation
 
+- [Source readability](docs/SOURCE_READABILITY.md) defines how to evaluate a first reading and distinguish evidence from inference.
 - [Release notes](CHANGELOG.md) list what changed for each model.
 - [Documentation index](docs/README.md) groups the hardware, driver, control,
   protocol and test references by task and model.
 - [Motor supervision](docs/SUPERVISOR.md) explains how door contacts, speed
   limits and tachometer feedback affect a fan request.
-- [Local validation](docs/LOCAL_VALIDATION.md) covers the host, emulator and
-  [3H bootloader harness](sim/stock-bootloader/README.md).
+- [Local validation](docs/LOCAL_VALIDATION.md) covers host tests and simulation.
+  [Original firmware tests](sim/stock-bootloader/README.md#original-firmware-startup)
+  check the model, version announcement and first subsequent poll on
+  all five boards. Only the 3H image includes its loader. The separate
+  [loader suite](sim/stock-bootloader/README.md#3h-loader) covers 3H slot
+  selection and recovery.
 - [MIIO and service 91](docs/LINK_SERVICE.md) describe the serial connection.
   [Xiaomi-ESP32-Matter](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
   contains the Wi-Fi and Matter firmware. It also works with the original

@@ -1,3 +1,6 @@
+//! Run Cargo for the selected firmware target. `run` exports FIRMWARE_BUILD
+//! for MIIO 91:5. `commit` takes the first eight hex digits of HEAD only
+//! when the index and tracked files are clean. Untracked files are ignored.
 use anyhow::{Context, Result, bail};
 use std::{
     env,
@@ -19,6 +22,22 @@ pub fn root() -> Result<PathBuf> {
         .parent()
         .context("workspace root")?
         .to_path_buf())
+}
+
+pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
+    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
+    cmd.current_dir(root()?).env("FIRMWARE_BUILD", commit());
+    if opts.offline {
+        cmd.arg("--offline");
+    }
+    if opts.locked && args.first() != Some(&"fmt") {
+        cmd.arg("--locked");
+    }
+    let status = cmd.args(args).status().context("run cargo")?;
+    if !status.success() {
+        bail!("cargo command failed: {status}");
+    }
+    Ok(())
 }
 
 /// The first eight digits of the commit, for `91:5`. Empty with uncommitted
@@ -45,28 +64,12 @@ fn commit() -> &'static str {
     })
 }
 
-pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
-    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
-    cmd.current_dir(root()?).env("FIRMWARE_BUILD", commit());
-    if opts.offline {
-        cmd.arg("--offline");
-    }
-    if opts.locked && args.first() != Some(&"fmt") {
-        cmd.arg("--locked");
-    }
-    let status = cmd.args(args).status().context("run cargo")?;
-    if !status.success() {
-        bail!("cargo command failed: {status}");
-    }
-    Ok(())
-}
-
 /// Build the firmware of a board: always the release image, there is no other.
 /// Returns the ELF.
 pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
     let dir = format!("target/{}", board.id());
-    let package = board.app();
-    let mut args = vec![
+    let package = crate::board::APP;
+    let args = [
         "build",
         "--release",
         "-p",
@@ -75,10 +78,10 @@ pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
         TARGET,
         "--target-dir",
         &dir,
+        "--no-default-features",
+        "--features",
+        board.id(),
     ];
-    if board.product().is_some() {
-        args.extend(["--no-default-features", "--features", board.id()]);
-    }
     run(&args, opts)?;
     Ok(root()?
         .join(&dir)

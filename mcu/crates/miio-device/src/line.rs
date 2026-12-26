@@ -1,10 +1,10 @@
 //! One MIIO line, already stripped of its CR. Total over any byte string.
 
-use crate::{NetState, Scalar, SetProp};
+use crate::{NetState, PropertyWrite, WrittenValue};
 
 /// Two leading tokens plus 32 set triples.
-const TOKENS: usize = 2 + 3 * BATCH;
-const BATCH: usize = crate::BATCH;
+const TOKENS: usize = 2 + 3 * BATCH_MAX;
+const BATCH_MAX: usize = crate::BATCH_MAX;
 
 #[derive(Clone, Copy)]
 struct Span {
@@ -25,11 +25,11 @@ pub(crate) enum Parsed {
     DownUpdating(u8),
     DownGet {
         n: u8,
-        id: [(u16, u16); BATCH],
+        id: [(u16, u16); BATCH_MAX],
     },
     DownSet {
         n: u8,
-        prop: [SetProp; BATCH],
+        prop: [PropertyWrite; BATCH_MAX],
         /// Bytes of the first quoted value, without the quotes, and the index of its property
         /// (`u8::MAX` when there is none).
         text: (u16, u16, u8),
@@ -58,67 +58,55 @@ pub(crate) fn parse(line: &[u8]) -> Parsed {
     let Some(verb) = piece(line, &spans, count, 0) else {
         return Parsed::Other;
     };
-    if verb == b"ok" {
-        return if count == 1 {
-            Parsed::Ok
-        } else {
-            Parsed::Other
-        };
+    // Extra arguments make a known command malformed. Only an unknown kind
+    // should trigger the stock "command error" reply.
+    let exact = |n, parsed| if count == n { parsed } else { Parsed::Other };
+    match verb {
+        b"ok" => exact(1, Parsed::Ok),
+        b"error" => exact(1, Parsed::Error),
+        b"down" => match piece(line, &spans, count, 1) {
+            None => Parsed::Other,
+            Some(b"get_properties") => get(line, &spans, count),
+            Some(b"set_properties") => set(line, &spans, count),
+            Some(b"action") => action(line, &spans, count),
+            Some(b"none") => exact(2, Parsed::DownNone),
+            Some(b"MIIO_net_change") => net(line, &spans, count),
+            Some(b"MIIO_model_req") => exact(2, Parsed::DownModelReq),
+            Some(b"MIIO_mcu_version_req") => exact(2, Parsed::DownVersionReq),
+            Some(b"update_fw") => match (count, piece(line, &spans, count, 2)) {
+                (2, _) => Parsed::DownUpdateFw(false),
+                (3, Some(b"auto" | b"force")) => Parsed::DownUpdateFw(true),
+                _ => Parsed::Other,
+            },
+            Some(_) => Parsed::DownUnknown,
+        },
+        _ => Parsed::Other,
     }
-    if verb == b"error" {
-        return if count == 1 {
-            Parsed::Error
-        } else {
-            Parsed::Other
-        };
-    }
-    if verb != b"down" {
-        return Parsed::Other;
-    }
-    let Some(kind) = piece(line, &spans, count, 1) else {
+}
+
+fn get(line: &[u8], spans: &[Span], count: usize) -> Parsed {
+    let Some(pairs) = batch_len(count, 2) else {
         return Parsed::Other;
     };
-    if kind == b"none" {
-        return if count == 2 {
-            Parsed::DownNone
-        } else {
-            Parsed::Other
+    let mut id = [(0u16, 0u16); BATCH_MAX];
+    let mut index = 0usize;
+    while index < pairs {
+        let base = index.saturating_mul(2).saturating_add(2);
+        let Some(siid) = ident(piece(line, spans, count, base)) else {
+            return Parsed::Other;
         };
-    }
-    if kind == b"update_fw" {
-        return match (count, piece(line, &spans, count, 2)) {
-            (2, _) => Parsed::DownUpdateFw(false),
-            (3, Some(b"auto" | b"force")) => Parsed::DownUpdateFw(true),
-            _ => Parsed::Other,
+        let Some(piid) = ident(piece(line, spans, count, base.saturating_add(1))) else {
+            return Parsed::Other;
         };
+        if let Some(slot) = id.get_mut(index) {
+            *slot = (siid, piid);
+        }
+        index = index.saturating_add(1);
     }
-    if kind == b"MIIO_net_change" {
-        return net(line, &spans, count);
-    }
-    if kind == b"MIIO_model_req" {
-        return if count == 2 {
-            Parsed::DownModelReq
-        } else {
-            Parsed::Other
-        };
-    }
-    if kind == b"MIIO_mcu_version_req" {
-        return if count == 2 {
-            Parsed::DownVersionReq
-        } else {
-            Parsed::Other
-        };
-    }
-    if kind == b"get_properties" {
-        return get(line, &spans, count);
-    }
-    if kind == b"set_properties" {
-        return set(line, &spans, count);
-    }
-    if kind == b"action" {
-        return action(line, &spans, count);
-    }
-    Parsed::DownUnknown
+    let Ok(n) = u8::try_from(pairs) else {
+        return Parsed::Other;
+    };
+    Parsed::DownGet { n, id }
 }
 
 fn net(line: &[u8], spans: &[Span], count: usize) -> Parsed {
@@ -157,36 +145,11 @@ pub(crate) fn decimal(line: &[u8]) -> Option<u32> {
     unsigned(line)
 }
 
-fn get(line: &[u8], spans: &[Span], count: usize) -> Parsed {
-    let Some(pairs) = batch_len(count, 2) else {
-        return Parsed::Other;
-    };
-    let mut id = [(0u16, 0u16); BATCH];
-    let mut index = 0usize;
-    while index < pairs {
-        let base = index.saturating_mul(2).saturating_add(2);
-        let Some(siid) = ident(piece(line, spans, count, base)) else {
-            return Parsed::Other;
-        };
-        let Some(piid) = ident(piece(line, spans, count, base.saturating_add(1))) else {
-            return Parsed::Other;
-        };
-        if let Some(slot) = id.get_mut(index) {
-            *slot = (siid, piid);
-        }
-        index = index.saturating_add(1);
-    }
-    let Ok(n) = u8::try_from(pairs) else {
-        return Parsed::Other;
-    };
-    Parsed::DownGet { n, id }
-}
-
 fn set(line: &[u8], spans: &[Span], count: usize) -> Parsed {
     let Some(triples) = batch_len(count, 3) else {
         return Parsed::Other;
     };
-    let mut prop = [SetProp::EMPTY; BATCH];
+    let mut prop = [PropertyWrite::EMPTY; BATCH_MAX];
     let mut text = (0u16, 0u16, u8::MAX);
     let mut index = 0usize;
     while index < triples {
@@ -201,7 +164,7 @@ fn set(line: &[u8], spans: &[Span], count: usize) -> Parsed {
             return Parsed::Other;
         };
         let value = scalar(raw);
-        if value == Scalar::Text
+        if value == WrittenValue::Text
             && text.2 == u8::MAX
             && let Some(span) = spans.get(base.saturating_add(2))
             && let Ok(at) = u8::try_from(index)
@@ -209,7 +172,7 @@ fn set(line: &[u8], spans: &[Span], count: usize) -> Parsed {
             text = (span.start.saturating_add(1), span.end.saturating_sub(1), at);
         }
         if let Some(slot) = prop.get_mut(index) {
-            *slot = SetProp { siid, piid, value };
+            *slot = PropertyWrite { siid, piid, value };
         }
         index = index.saturating_add(1);
     }
@@ -239,7 +202,7 @@ fn batch_len(count: usize, width: usize) -> Option<usize> {
         return None;
     }
     let n = body.checked_div(width)?;
-    (1..=BATCH).contains(&n).then_some(n)
+    (1..=BATCH_MAX).contains(&n).then_some(n)
 }
 
 fn ident(token: Option<&[u8]>) -> Option<u16> {
@@ -247,17 +210,17 @@ fn ident(token: Option<&[u8]>) -> Option<u16> {
     u16::try_from(value).ok().filter(|id| *id >= 1)
 }
 
-fn scalar(token: &[u8]) -> Scalar {
+fn scalar(token: &[u8]) -> WrittenValue {
     if token == b"true" {
-        Scalar::Bool(true)
+        WrittenValue::Bool(true)
     } else if token == b"false" {
-        Scalar::Bool(false)
+        WrittenValue::Bool(false)
     } else if let Some(value) = integer(token) {
-        Scalar::Int(value)
+        WrittenValue::Int(value)
     } else if token.len() >= 2 && token.starts_with(b"\"") && token.ends_with(b"\"") {
-        Scalar::Text
+        WrittenValue::Text
     } else {
-        Scalar::Unsupported
+        WrittenValue::Unsupported
     }
 }
 
@@ -346,4 +309,57 @@ fn tokens(line: &[u8]) -> Result<([Span; TOKENS], usize), ()> {
         count = count.saturating_add(1);
     }
     Ok((spans, count))
+}
+
+/// The numeric property subset shared by appliances on the same UART transport.
+#[allow(clippy::large_enum_variant)]
+pub enum PropertyRequest {
+    /// An action without arguments.
+    Action {
+        /// Service ID.
+        siid: u16,
+        /// Action ID.
+        aiid: u16,
+    },
+    /// A batch of property addresses to read.
+    Get {
+        /// Property addresses in request order; only the first `len` are valid.
+        ids: [(u16, u16); BATCH_MAX],
+        /// Number of addresses in the batch.
+        len: u8,
+    },
+    /// A batch of properties to write.
+    Set {
+        /// Properties and scalars in request order; only the first `len` are valid.
+        props: [PropertyWrite; BATCH_MAX],
+        /// Number of properties in the batch.
+        len: u8,
+    },
+}
+
+/// Decode a complete numeric GET, SET or action line, excluding its terminator.
+/// Other commands, including firmware update requests, are outside this interface.
+#[must_use]
+pub fn parse_property_request(line: &[u8]) -> Option<PropertyRequest> {
+    if line.len() > crate::LINE_MAX {
+        return None;
+    }
+    match parse(line) {
+        Parsed::DownAction { siid, aiid } => Some(PropertyRequest::Action { siid, aiid }),
+        Parsed::DownGet { n, id } => Some(PropertyRequest::Get { ids: id, len: n }),
+        Parsed::DownSet { n, prop, .. } => Some(PropertyRequest::Set {
+            props: prop,
+            len: n,
+        }),
+        _ => None,
+    }
+}
+
+/// Decode the radio's answer to an MCU network query.
+#[must_use]
+pub fn parse_network_reply(line: &[u8]) -> Option<NetState> {
+    match net_token(line) {
+        Parsed::DownNet(state) => Some(state),
+        _ => None,
+    }
 }

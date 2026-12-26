@@ -1,5 +1,4 @@
-//! The last PM2.5 and climate readings, which expire when their sensor falls silent. Both cycles
-//! use it.
+//! The last PM2.5 and climate readings, which expire when their sensor falls silent.
 use crate::Inputs;
 use core::num::NonZeroU32;
 use purifier_core::{Instant, Pm25Tracker, air::Fresh};

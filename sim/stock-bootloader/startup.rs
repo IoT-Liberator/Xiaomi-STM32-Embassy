@@ -1,0 +1,223 @@
+//! Same serial startup and safety scenarios for original firmware and candidate images.
+//! A full 3H capture starts at its loader. Transfers and ELFs start at the application.
+//! See README.md for private inputs and the scope of each observation.
+#[path = "startup/exceptions.rs"]
+mod exceptions;
+#[path = "../cortexsim/tests/harness/mod.rs"]
+mod harness;
+#[path = "startup/oracle.rs"]
+mod oracle;
+#[path = "startup/scenario.rs"]
+mod scenario;
+#[path = "startup/source.rs"]
+mod source;
+
+use cortexsim_core::cpu::Memory;
+use cortexsim_purifier::{
+    board::{Board, Options},
+    devices::fan::FanParams,
+    product::{Product, ProductBoard, ProductOptions},
+};
+use harness::sim::Machine;
+use oracle::Observation;
+use slot_image::{Hardware, Model};
+use source::Source;
+
+struct Profile {
+    id: &'static str,
+    model: &'static str,
+    power: (u32, u32),
+    pm: (u32, u32),
+}
+
+impl Profile {
+    fn new(id: &'static str) -> Self {
+        // The F0 simulation targets have no installable slot profile.
+        let model = firmware_scenarios::segmented_model(id).unwrap_or_else(|| {
+            harness::profile::product(id.parse::<Model>().expect("board")).model_line
+        });
+        Self {
+            id,
+            model,
+            power: if id == "mb3" { (2, 2) } else { (2, 1) },
+            pm: if matches!(id, "mb3" | "za1") {
+                (3, 6)
+            } else {
+                (3, 4)
+            },
+        }
+    }
+
+    /// Keep simulator coverage gaps separate from exceptions to the behavioural oracle.
+    /// A known access in the original is never permitted for a candidate.
+    fn known_access(&self, addr: u32, write: bool) -> bool {
+        match self.id {
+            "mb4" | "mb4a" => matches!(
+                (addr, write),
+                (0x4000_2004, _) | (0x4000_2008, false) | (0x4000_5808, true)
+            ),
+            "rmb1" => matches!(
+                (addr, write),
+                (0x4000_2004 | 0x4800_1420, _) | (0x4000_5408 | 0x4000_5808, true)
+            ),
+            _ if !write => false,
+            _ => match self.id.parse::<Model>().expect("board").hardware() {
+                Hardware::Mb3 | Hardware::Meb1 => false,
+                Hardware::Mb5 => matches!(addr, 0xe17f | 0x4000_0444 | 0x4001_3420),
+                Hardware::Vb4 => matches!(
+                    addr,
+                    0xe17f | 0x0802_6e07..=0x0802_76b4 | 0x4001_2c20 | 0x4001_3440
+                ),
+                Hardware::Za1 => matches!(addr, 0x4000_0444 | 0x4001_3420),
+            },
+        }
+    }
+
+    fn observe(
+        &self,
+        image: &[u8],
+        original: bool,
+        compare: bool,
+    ) -> Result<Observation, &'static str> {
+        if self.id == "mb3" {
+            let options = Options {
+                fan: FanParams::bench_3h(),
+                instant_log_uart: false,
+                filter_tag: true,
+                ..Default::default()
+            };
+            let mut board = if original {
+                if image.len() != 512 * 1024 {
+                    return Err("expected complete flash");
+                }
+                Board::from_flash_image(image, options)
+            } else {
+                use cortexsim_purifier::elf::{Elf, Segment};
+                use slot_image::product::MB3_SLOT;
+                let slot = Elf {
+                    entry: 0,
+                    segments: vec![Segment {
+                        paddr: MB3_SLOT.slot_base,
+                        data: image.to_vec(),
+                    }],
+                    symbols: Vec::new(),
+                    markers: Vec::new(),
+                };
+                Board::from_image(slot, MB3_SLOT.slot_base + MB3_SLOT.vector_offset, options)
+            }
+            .map_err(|_| "invalid 3H image")?;
+            board.mcu.stop_on_strict = false;
+            board.pms.borrow_mut().header = 0x44;
+            let source = original.then_some((board.mcu.chip.flash_base, image));
+            self.exercise(
+                &mut board,
+                Board::set_door,
+                |b| b.fan.borrow().run_episodes,
+                |b| b.reset_log.len(),
+                source,
+                compare,
+            )
+        } else {
+            let p = Product::by_id(self.id).ok_or("missing simulator profile")?;
+            let options = ProductOptions {
+                pms_control: true,
+                filter_tag: true,
+                ..Default::default()
+            };
+            let mut board = if original || p.chip.family != cortexsim_core::chip::Family::Stm32F0 {
+                ProductBoard::from_transfer(p, image, options)
+            } else {
+                ProductBoard::new(p, image, options)
+            }
+            .map_err(|_| "invalid product image")?;
+            board.mcu.stop_on_strict = false;
+            if !original && p.chip.family == cortexsim_core::chip::Family::Stm32F0 {
+                firmware_scenarios::enable_f0_simulation(&mut board.mcu);
+            }
+            let source = if original {
+                Some((
+                    p.load,
+                    p.payload(image).map_err(|_| "invalid transfer payload")?,
+                ))
+            } else {
+                None
+            };
+            self.exercise(
+                &mut board,
+                ProductBoard::set_guard,
+                |b| b.fan.borrow().run_episodes,
+                |b| b.reset_log.len(),
+                source,
+                compare,
+            )
+        }
+    }
+
+    fn exercise<B: Machine>(
+        &self,
+        board: &mut B,
+        door: fn(&mut B, bool),
+        episodes: fn(&B) -> u64,
+        resets: fn(&B) -> usize,
+        source: Option<(u32, &[u8])>,
+        compare: bool,
+    ) -> Result<Observation, &'static str> {
+        board.mcu().sys.strict.on.set(true);
+        board.host().country = Some("EU".into());
+        board.host().mac = Some("020000000001".into());
+        let sample = scenario::Experiment {
+            profile: self,
+            board,
+            original: source.is_some(),
+        }
+        .run(door, episodes, compare);
+        let mcu = board.mcu();
+        if resets(board) != 0 {
+            return Err("unexpected reset");
+        }
+        if let Some((start, bytes)) = source {
+            if bytes
+                .iter()
+                .enumerate()
+                .any(|(i, b)| mcu.mem.read8_raw(start + i as u32) != *b)
+            {
+                return Err("original image changed");
+            }
+        }
+        sample
+    }
+}
+
+fn check(id: &'static str) {
+    let source = Source::load(id);
+    let profile = Profile::new(id);
+    let reference = profile.observe(&source.image, true, source.pin.is_some());
+    let Some(pin) = &source.pin else {
+        reference.expect("OEM startup");
+        return;
+    };
+    let candidate = source
+        .candidate()
+        .and_then(|bytes| profile.observe(&bytes, false, true));
+    assert!(
+        oracle::report(pin, reference, candidate),
+        "comparison failed"
+    );
+}
+
+macro_rules! stock_images {
+    ($($id:ident),*) => {
+        #[test]
+        fn every_comparison_has_one_pin() {
+            source::check_inventory(&[$(stringify!($id)),*]);
+        }
+        $(
+            #[test]
+            #[ignore = "requires a local stock image"]
+            fn $id() {
+                check(stringify!($id))
+            }
+        )*
+    };
+}
+stock_images! { mb3, meb1, mb5, vb4, za1, mb4, mb4a, rmb1 }

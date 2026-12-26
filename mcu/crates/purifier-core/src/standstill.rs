@@ -37,7 +37,7 @@ mod tests {
     }
 
     #[test]
-    fn quiet_time_and_exact_boundary() {
+    fn standstill_begins_exactly_after_the_quiet_time() {
         let mut s = Standstill::new(100);
         assert!(!s.step(t(10), false, 0));
         assert!(!s.step(t(109), false, 0));
@@ -45,7 +45,7 @@ mod tests {
     }
 
     #[test]
-    fn pulse_restarts_quiet_time() {
+    fn a_pulse_restarts_the_quiet_time() {
         let mut s = Standstill::new(100);
         assert!(!s.step(t(0), false, 0));
         assert!(!s.step(t(90), false, 1));
@@ -54,7 +54,7 @@ mod tests {
     }
 
     #[test]
-    fn driving_restarts_quiet_time() {
+    fn a_running_motor_restarts_the_quiet_time() {
         let mut s = Standstill::new(100);
         assert!(!s.step(t(0), false, 0));
         assert!(s.step(t(100), false, 0));

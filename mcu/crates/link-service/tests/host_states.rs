@@ -1,15 +1,15 @@
-//! What the host says about itself and what the link does about it, through [`link_service::Front`]:
+//! What the host says about itself and what the link does about it, through [`link_service::HostLink`]:
 //! its network, the progress of its update, the update of the controller, and the door event.
 
 mod common;
 
-use common::{ctl, deliver_down, front, identify, pull, ready_to_poll};
+use common::{ctl, deliver_down, identify, new_link, pull, ready_to_poll};
 use link_service::{LINE_OUT, Snapshot};
 
 #[test]
-fn miio_net_change_reaches_the_display() {
+fn each_network_state_from_the_host_is_kept() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     assert_eq!(link.network(), None);
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
@@ -44,9 +44,9 @@ fn miio_net_change_reaches_the_display() {
 }
 
 #[test]
-fn update_percent_keeps_the_maximum_and_a_boot_step_back_turns_red() {
+fn the_update_bar_keeps_its_maximum_and_a_step_back_after_the_restart_turns_red() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     let mut now = 2;
     let mut seen = Vec::new();
@@ -91,9 +91,9 @@ fn update_percent_keeps_the_maximum_and_a_boot_step_back_turns_red() {
 }
 
 #[test]
-fn legacy_updating_without_a_percent_shows_an_empty_bar() {
+fn updating_without_a_valid_percentage_shows_an_empty_bar() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     let mut now = 2;
     deliver_down(
@@ -125,9 +125,9 @@ fn legacy_updating_without_a_percent_shows_an_empty_bar() {
 }
 
 #[test]
-fn miio_update_fw_holds_the_fan_and_hands_over_at_standstill() {
+fn an_update_request_holds_the_fan_and_hands_over_at_standstill() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     ready_to_poll(&mut link, &mut ctl);
     assert!(!link.update_hold());
     link.observe_standstill(false);
@@ -135,7 +135,7 @@ fn miio_update_fw_holds_the_fan_and_hands_over_at_standstill() {
     assert!(link.update_hold());
     assert!(link.take_update_silence());
     assert!(!link.take_update_silence());
-    // The application says nothing: the stock bootloader answers the sender.
+    // The application says nothing: the original bootloader answers the sender.
     assert!(pull(&mut link, &ctl, 4).is_empty());
     assert!(!link.handover_due(4));
     link.observe_standstill(true);
@@ -143,9 +143,9 @@ fn miio_update_fw_holds_the_fan_and_hands_over_at_standstill() {
 }
 
 #[test]
-fn miio_update_fw_hands_over_after_the_bound_without_a_standstill() {
+fn an_update_without_a_standstill_hands_over_at_the_time_limit() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     ready_to_poll(&mut link, &mut ctl);
     link.observe_standstill(false);
     link.on_bytes(3, b"down update_fw\r", &mut ctl);
@@ -158,7 +158,7 @@ fn miio_update_fw_hands_over_after_the_bound_without_a_standstill() {
 #[test]
 fn no_handover_without_an_update_request() {
     let mut ctl = ctl();
-    let mut link = front();
+    let mut link = new_link();
     ready_to_poll(&mut link, &mut ctl);
     link.observe_standstill(true);
     link.on_bytes(3, b"down none\r", &mut ctl);
@@ -167,10 +167,10 @@ fn no_handover_without_an_update_request() {
 }
 
 #[test]
-fn door_opening_while_on_raises_the_stock_event_once() {
+fn a_door_opened_while_on_raises_one_event() {
     let mut ctl = ctl();
     ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
-    let mut link = front();
+    let mut link = new_link();
     identify(&mut link, &mut ctl);
     let open = Snapshot {
         door_open: true,

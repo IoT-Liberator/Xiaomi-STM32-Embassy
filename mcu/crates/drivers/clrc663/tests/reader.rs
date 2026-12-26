@@ -22,7 +22,7 @@ fn select_frame_carries_its_crc() {
 
 proptest! {
     #[test]
-    fn crc_a_of_a_frame_and_its_crc_is_zero_residue(data in proptest::collection::vec(any::<u8>(), 0..32)) {
+    fn the_crc_over_a_frame_and_its_crc_is_zero(data in proptest::collection::vec(any::<u8>(), 0..32)) {
         // Appending the CRC makes the CRC over the whole frame the fixed residue of CRC_A.
         let crc = crc_a(&data);
         let mut all = data.clone();
@@ -213,7 +213,7 @@ impl embedded_hal_async::delay::DelayNs for NoDelay {
 }
 
 #[test]
-fn start_selects_reads_and_authenticates() {
+fn a_tag_is_selected_and_its_protected_pages_need_the_password() {
     let mut bus = Fake::new();
     let mut r = Clrc663::new(NoDelay);
     assert_eq!(block_on(r.start(&mut bus)), Ok(0x18));

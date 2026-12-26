@@ -3,8 +3,8 @@
 **Simulation only. Never flash or distribute these binaries as device firmware.**
 These two Rust programs let the [3H end-to-end simulation](../../docs/END_TO_END_SIMULATION.md)
 exercise updates without manufacturer binaries. They model the AC-M6-B01
-only. Elite, 4, 4 Pro and Smartmi use [direct payload startup](../cortexsim/README.md)
-in their own simulations.
+only. The [original firmware startup tests](../stock-bootloader/README.md#original-firmware-startup)
+use the captured 3H loader and start the other seven applications directly.
 
 | Image | Target region | Role |
 | --- | --- | --- |
@@ -20,16 +20,16 @@ no original manufacturer code or data.
 ## Local build and tests
 
 This [Cargo workspace](Cargo.toml) is separate from `mcu/` and has no
-external dependencies. Install the `thumbv7em-none-eabihf` target for
-the active toolchain. With the [test environment](../stock-bootloader/README.md)
-active, run from the repository root.
+external dependencies. Start in `mcu/` to select the firmware toolchain.
+Build in the stand-in workspace so Cargo uses its Arm target and linker scripts.
 
 ```sh
-(cd sim/standin && cargo build --release --locked)
-(cd sim/stock-bootloader && AP3H_EVIDENCE_SEARCH=0 python3 -m pytest -q -rs tests/test_standin.py)
+toolchain=$(rustup show active-toolchain | cut -d ' ' -f1)
+(cd ../sim/standin && cargo +"$toolchain" build --release --locked)
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --locked --release --test bootloader -- --skip application::
 ```
 
-The [ELF loader](../stock-bootloader/stockboot/standin.py) looks in
+The [ELF loader](../stock-bootloader/image.rs) looks in
 `sim/standin/target/thumbv7em-none-eabihf/release/` by default.
 `AP3H_STANDIN_DIR` can point to another directory containing both ELFs.
 The harness reads the loadable segments and adds the 3H slot header to
@@ -45,7 +45,7 @@ the staged image.
 
 The application stand-in sends `get_down` every 200 ms. On an update offer
 it sends a `result` line, erases sector 2, sets the flag to `0x01`, waits
-200 ms and requests reset. The [stock application test](../stock-bootloader/tests/test_update_mode.py)
+200 ms and requests reset. The [stock application test](../stock-bootloader/transfer.rs)
 observes the flag operation in isolation. The polling interval, reply
 wording and reset delay are stand-in choices. The [Rust 3H application](../../docs/UPDATE_ENTRY.md)
 instead stops the fan command and stays silent after accepting the offer.
@@ -53,27 +53,27 @@ The sender offers the update again when the loader polls.
 
 ## Comparison with the captured loader
 
-[`test_standin.py`](../stock-bootloader/tests/test_standin.py) reuses the
-applicable [boot decision](../stock-bootloader/tests/test_boot_decision.py)
-and [receiver](../stock-bootloader/tests/test_update_mode.py) test bodies,
-including the primary/staging matrix and the interruption scenarios.
-`STOCK_ONLY` lists exclusions that depend on the exact vendor code, clock
-setup, debug text, captured slots or application. Separate tests check the
-stand-in's timing, handoff and simulated application.
+The [shared test harness](../stock-bootloader/main.rs) runs
+[slot selection](../stock-bootloader/decision.rs),
+[receiver](../stock-bootloader/transfer.rs) and
+[power interruption](../stock-bootloader/interruption.rs) cases on both
+loaders. Separate tests check the stand-in's timing, handoff and simulated
+application.
 
-When a private capture is available, the harness runs the same scenarios
+When a private capture is available, the [comparison suite](../stock-bootloader/compare.rs) runs the same scenarios
 on both loaders. It compares boot outcomes, serial output, the ordered flash
-operations and a digest of the final flash outside the loader. It normalises
+operations and the final flash bytes outside the loader. It normalises
 the loader's `result` text and allows for the receiver timeout difference.
-Without the capture, these direct comparisons skip.
+Set up the [private capture](../stock-bootloader/README.md#private-capture)
+and replace `-- --skip application::` above with `-- --ignored compare::`.
 
 ## Known differences
 
-| Aspect | Captured 3H loader in Unicorn | Stand-in |
+| Aspect | Captured 3H loader in CortexSim | Stand-in |
 | --- | --- | --- |
 | Clock at handoff | HSE-derived PLL | Reset HSI |
 | Startup | Configures additional PWR, SYSCFG, EXTI and DMA state. Sends three USART2 status lines. | Minimal peripheral setup, no USART2 status text |
-| Poll spacing | About 105 ms of tick time plus a busy loop sized for 100 ms | 205 ms of tick time |
+| Poll spacing | 141 ms between transmitted polls in the clock model | 205 ms with instantaneous TX |
 | Receiver wait | About 516.7 ms per timeout | 500 ms per timeout |
 | Idle time | Polling | `wfi` lets the emulator advance to the next tick |
 | Staging range | The length comparison extends beyond the physical staging region | Reads and writes stay within the 256 KiB staging region |

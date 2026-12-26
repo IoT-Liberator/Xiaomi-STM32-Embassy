@@ -1,17 +1,21 @@
 # Contacts, fan output and speed feedback
 
-All five applications put the [supervisor](SUPERVISOR.md) between a speed
-request and the motor timer. A stop disables the output channel and the
-counter. A repeated command leaves an unchanged waveform running.
+All five boards put the [supervisor](SUPERVISOR.md) between a speed
+request and the motor timer. The [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs)
+programs the PWM channel and its deadline gate. A stop disables the output
+channel and the counter. A repeated command leaves an unchanged waveform running.
+The [motor handle](../mcu/boards/purifier-boards/src/resources/motor.rs)
+takes RPM on every board and checks the contact levels and latched edges
+in the same critical section as the final timer write.
 The mapping from demand to timer registers is [board-specific](../mcu/crates/profiles/src/motor.rs).
 
 | Board | Timer output | Tachometer input | Open contacts | Supervision |
 | --- | --- | --- | --- | --- |
 | [3H](PINMAP_AC-M6-B01.md) | TIM5 CH2 · PA1 | PA0 rising | PB4 | TIM4 gates TIM5, supervisor on interrupt executor |
-| [Elite](PINMAP_MEB1.md) | TIM3 CH2 · PB5, active low | PB4 falling | PA5 | Contact IRQ and application loop |
-| [4](PINMAP_MB5.md) | TIM2 CH2 · PA1 | PA0 falling | PB4 door, PD2 grille | Contact IRQ and application loop |
-| [4 Pro](PINMAP_VB4.md) | TIM4 CH3 · PB8 | PB9 falling | PC4 door, PA5 grille | Contact IRQ, application loop and TIM3 timeout IRQ |
-| [Smartmi](PINMAP_ZA1.md) | TIM2 CH2 · PA1 | PA0 falling | PB4 | Contact IRQ and application loop |
+| [Elite](PINMAP_MEB1.md) | TIM3 CH2 · PB5, active low | PB4 falling | PA5 | TIM4 gate and contact IRQ |
+| [4](PINMAP_MB5.md) | TIM2 CH2 · PA1 | PA0 falling | PB4 door, PD2 grille | TIM4 gate and contact IRQ |
+| [4 Pro](PINMAP_VB4.md) | TIM4 CH3 · PB8 | PB9 falling | PC4 door, PA5 grille | TIM3 gates TIM4, contact IRQ |
+| [Smartmi](PINMAP_ZA1.md) | TIM2 CH2 · PA1 | PA0 falling | PB4 | TIM4 gate and contact IRQ |
 
 The speed scale uses 15 feedback pulses per revolution. A sample of 225
 pulses in one second represents 900 RPM. The pulse rate used by the
@@ -21,18 +25,39 @@ edges at high rates.
 
 ## 3H
 
-The [board](../mcu/boards/board-3h/src/lib.rs) uses a 56 MHz timer
-clock. The application preserves the v17 integer frequency table.
-For example, the nominal 390 RPM Sleep setting gives 97 Hz. The
-observed feedback rate at this setting is about 97 pulses/s.
+The [clock tree](../mcu/boards/purifier-boards/src/clocks/crystal.rs) provides
+a 56 MHz timer clock. The application preserves the v17 integer frequency table.
+The 390 RPM Sleep setting gives 97 Hz, with about 97 feedback pulses/s
+observed on the reference unit. A request for 391 RPM keeps the counter
+running at 97 Hz. A request for 392 RPM selects 98 Hz.
 [Auto and Sleep](AUTO_CURVE.md) describe the optional continuous curve.
 
-The supervisor wakes on door edges and a TIM4 compare approximately
+The [contact interrupt](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs)
+stops TIM5 and latches the opening. The supervisor wakes on a TIM4 compare approximately
 5 ms after each feed. A high sample opens the door immediately. Closed
-samples must span 50 ms with no gap above 20 ms. An opening that fits
-inside an interrupt re-arm gap can go unseen. The [simulated door tests](../sim/cortexsim/tests/safety.rs)
-also check the poll path with the edge interrupt disabled. Their 50 ms
-limit is a simulation criterion, not a physical stopping time.
+samples must span 50 ms with no gap above 20 ms. Only the touch input
+masks its own line until the task rearms it. The door input remains armed.
+The [simulated door tests](../sim/cortexsim/tests/safety/fan_interlock.rs) also check the
+poll path with the edge interrupt disabled. The 50 ms limit applies to
+the simulation. Physical stopping time remains unmeasured.
+
+The [door policy](../mcu/apps/purifier/src/motor/door.rs) separates
+immediate motor inhibition from cancelling the power request. If an
+opening interrupts a run and open samples span 250 ms, the controller
+switches off, writes OFF to the EEPROM and waits for a new command.
+An opening during stall backoff leaves the retry policy intact.
+A brief pulse still stops the timer and can generate a door event. The
+previous demand can resume only after the normal closure and rate checks.
+
+The 250 ms interval is a design choice. In CortexSim, original version
+0017 stayed on after a 100 ms opening and stayed off after 1,500 ms.
+An opening of 300 ms switched it off in one run while 500 ms at another
+point did not. These observations establish no fixed original threshold.
+The [public scenarios](../sim/cortexsim/tests/safety/fan_interlock.rs)
+check the sustained stop, command refusal and short pulse separately.
+If the control task hangs before saving OFF, a [retained bit](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs)
+prevents restart after the watchdog reset. This assumes preservation
+of the reserved RAM and does not cover loss of power before writeback.
 
 The firmware leaves PC2 untouched, which may be a brake line. The pin assignment
 is inferred. Its electrical effect, the state of PA1 when the
@@ -41,19 +66,28 @@ See [fault stops](FAULT_STOP.md) and [the TIM4 gate](SUPERVISOR_DEADLINE.md).
 
 ## Elite, 4, 4 Pro and Smartmi
 
-The [board IRQ handlers](../mcu/boards/purifier-ports/src/board/interrupts.rs)
+The [board IRQ handlers](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs)
 stop the fan timer on an opening edge and latch each contact separately.
 The software consumes the latch and samples the actual levels in the next
 control pass. On the 4 and 4 Pro, either contact stops the motor and
 [switches the unit off](PURIFIER_PROFILES.md). The
 [MIIO reports](MIIO_PARITY.md) distinguish the lower filter door from
 the top grille. The 4 Pro reads the shared EXTI group for PA5, PB7 and PB9
-in a single snapshot. Its TIM3 interrupt has different behavior from the
-3H timer gate.
+in a single snapshot. TIM3 gates the fan clock independently of the interrupt handler.
 
-The [controller](../mcu/apps/app-purifier/src/lib.rs) requests
-nominal RPM directly. The timer codec keeps fractional frequency information.
-The [register probe](../mcu/boards/purifier-ports/PORTS.md) tests channel
+An opening also [cancels saved power](../mcu/boards/purifier-boards/src/boot/start.rs)
+in backup register 15. Either the interrupt or the motor task can record it.
+After a reset, [settings restore](../mcu/apps/purifier/src/storage/settings/prefix.rs)
+keeps the mode and speed but ignores a stale ON and schedules OFF for writeback.
+Only a fresh drive accepted with the contacts closed clears the cancellation.
+The [restart scenarios](../sim/cortexsim/tests/restart/contact_stop.rs)
+cover a hung thread, reset before the next motor tick and an unavailable
+EEPROM. This protection depends on retention of the backup domain. Loss of
+that domain before OFF reaches the EEPROM is outside the guarantee.
+
+The [controller](../mcu/apps/purifier/src/lib.rs) requests
+nominal RPM directly. Elite preserves fractional frequency. The GD32 profiles truncate to whole Hz before computing their dividers.
+The [register probe](../mcu/boards/purifier-boards/PORTS.md) tests channel
 polarity, the complete command tables, contact stops, the Pro deadline and
 the feedback counters. Real motor loads and electrical stop behavior are
 outside these tests.

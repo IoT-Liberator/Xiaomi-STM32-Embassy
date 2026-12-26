@@ -1,10 +1,10 @@
 Board: meb1
-Suite: elite
-Fails: marks_nothing_else: damaged code: it says so
+Suite: update
+Fails: meb1::leaves_a_damaged_or_incomplete_file_unmarked: damaged code: it says so
 
---- a/mcu/boards/purifier-ports/src/board/receive.rs
-+++ b/mcu/boards/purifier-ports/src/board/receive.rs
-@@ -56,7 +56,7 @@
+--- a/mcu/boards/purifier-boards/src/boot/receive.rs
++++ b/mcu/boards/purifier-boards/src/boot/receive.rs
+@@ -53,7 +53,7 @@
      if no_mark()
          && AREA_SECTORS.into_iter().all(erase)
          && ready()

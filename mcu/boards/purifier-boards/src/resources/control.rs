@@ -1,0 +1,62 @@
+//! I/O borrowed by the control loop between motor and display updates.
+use super::Ports;
+use crate::drivers::{buzzer, contacts::EVENTS, lights};
+use embassy_stm32::gpio::{Input, Level};
+#[cfg(any(feature = "mb5", feature = "vb4"))]
+use embedded_io::Write;
+
+impl Ports {
+    /// OLED reset is active low.
+    pub fn oled_reset(&mut self, asserted: bool) {
+        self.oled_rst.handle.set_level(Level::from(!asserted));
+    }
+
+    /// Send a question to the particle sensor. One is out at a time and fits the
+    /// buffer, so this does not wait.
+    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    pub fn pm_write(&mut self, bytes: &[u8; 4]) {
+        let _ = self.pm_tx.handle.write_all(bytes);
+    }
+
+    /// Lights beside the display, percent of each channel.
+    pub fn lights(&mut self, lamps: [u8; lights::LAMPS]) {
+        self.light.show(lamps);
+    }
+
+    /// The particle sensor runs while its line is high.
+    pub fn sensor(&mut self, on: bool) {
+        self.sensor.handle.set_level(Level::from(on));
+    }
+
+    /// Start a tone.
+    pub fn tone(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
+        // It stays high from the first tone on, silent or not.
+        #[cfg(feature = "vb4")]
+        self.buzzer_enable.set_high();
+        buzzer::play(notes);
+    }
+}
+
+impl super::KeyInputs {
+    /// Take one gesture byte on Smartmi. Other products have no such port.
+    pub fn gesture_read(&mut self) -> Option<u8> {
+        #[cfg(feature = "za1")]
+        {
+            crate::drivers::io::byte(&mut self.gestures)
+        }
+        #[cfg(not(feature = "za1"))]
+        {
+            None
+        }
+    }
+
+    /// Active buttons in product ID order. On Elite bit 0 means the
+    /// active-low touch interrupt, read the contacts via the climate bus.
+    pub fn buttons(&self) -> u8 {
+        EVENTS.keys([
+            self.key.is_high() == cfg!(feature = "za1"),
+            self.other_keys[0].as_ref().is_some_and(Input::is_low),
+            self.other_keys[1].as_ref().is_some_and(Input::is_low),
+        ])
+    }
+}

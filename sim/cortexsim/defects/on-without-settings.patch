@@ -1,0 +1,14 @@
+Board: mb3
+Suite: settings_memory
+Fails: a_unit_without_usable_settings_starts_off: settings memory erased: the unit is on
+
+--- a/mcu/apps/purifier/src/storage/settings/calibration.rs
++++ b/mcu/apps/purifier/src/storage/settings/calibration.rs
+@@ -46,6 +46,6 @@
+ /// A missing marker or an unavailable device leaves the boot defaults in effect.
+ fn restore_settings(ctl: &mut purifier_core::Controller) -> (purifier_core::Settings, bool) {
+-    let defaults = Stored::from_settings(purifier_boards::boot_settings());
++    let defaults = Stored::from_settings(purifier_core::Settings { power: true, ..purifier_boards::boot_settings() });
+     let saved = crate::storage::eeprom::image()
+         .and_then(|image| Stored::decode(crate::MODEL, image, defaults))
+         .unwrap_or(defaults)

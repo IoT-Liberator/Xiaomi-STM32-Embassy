@@ -52,13 +52,13 @@ fn unsigned(signed: &[u8]) -> Result<(Board, Vec<u8>)> {
             // The 3H's own header has room for the block, and its CRC covers it.
             let mut file = signed.to_vec();
             file[BLOCK].fill(0xff);
-            slot_image::seal(&mut file, &board_3h::flash_map::SLOT_LAYOUT)
+            slot_image::seal(&mut file, &purifier_boards::flash_map::SLOT_LAYOUT)
                 .context("not a 3H file")?;
             Ok((Board::Mb3, file))
         }
         Some(4) => {
             let file = signed.get(CONTENT..).context("too short")?.to_vec();
-            slot_image::product::Target::Vb4
+            slot_image::product::Model::Vb4
                 .verify(&file)
                 .context("not a 4 Pro file")?;
             Ok((Board::Vb4, file))
@@ -210,13 +210,13 @@ mod tests {
     }
 
     fn mb3() -> Vec<u8> {
-        use board_3h::flash_map::{APP_BASE, SLOT_LAYOUT};
+        use purifier_boards::flash_map::{APP_BASE, SLOT_LAYOUT};
         let mut code = [0; 64];
         code[..4].copy_from_slice(&0x2004_0000_u32.to_le_bytes());
         code[4..8].copy_from_slice(&(APP_BASE + 9).to_le_bytes());
         crate::pack::slot_from_segments(&[(APP_BASE, &code)], &SLOT_LAYOUT, APP_BASE).unwrap()
     }
-    fn product(target: slot_image::product::Target) -> Vec<u8> {
+    fn product(target: slot_image::product::Model) -> Vec<u8> {
         let mut file = vec![0; target.transfer_len(64).unwrap()];
         file[..4].copy_from_slice(&0x2000_c000_u32.to_le_bytes());
         file[4..8].copy_from_slice(&(target.base() + 9).to_le_bytes());
@@ -224,7 +224,7 @@ mod tests {
         file
     }
     fn vb4() -> Vec<u8> {
-        product(slot_image::product::Target::Vb4)
+        product(slot_image::product::Model::Vb4)
     }
     fn wrapped(file: &[u8]) -> Vec<u8> {
         [&[0xff; CONTENT], file].concat()
@@ -322,9 +322,9 @@ mod tests {
     fn a_model_without_a_run_is_refused() {
         let signer = Signer::new();
         // The 4 has the envelope of the 4 Pro and can be signed as one.
-        let mut mb5 = product(slot_image::product::Target::Mb5);
+        let mut mb5 = product(slot_image::product::Model::Mb5);
         mb5[40] = 5;
-        slot_image::product::Target::Mb5.seal(&mut mb5, 64).unwrap();
+        slot_image::product::Model::Mb5.seal(&mut mb5, 64).unwrap();
         let signed = signer.sign(wrapped(&mb5), 4, [0, 9, 4], BUILD);
         let table = row("vb4", &vb4()) + &row("mb5", &mb5);
         assert!(why(&signed, &signer.1, &table).contains("did not run on a real vb4"));

@@ -1,5 +1,5 @@
 //! Password of the Xiaomi purifier filter tag, derived from the seven-byte UID as the original
-//! firmware does (`0x0801C054` in the 3H's version 17): the SHA-1 of the UID, and four of its
+//! firmware does (as in the 3H's version 17): the SHA-1 of the UID, and four of its
 //! bytes picked from an offset its first byte gives. The scheme is publicly documented.
 
 /// SHA-1 of a message of at most 55 bytes (one block); `None` if it is longer.

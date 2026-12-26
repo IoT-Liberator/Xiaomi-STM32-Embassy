@@ -100,5 +100,5 @@ pub fn build(copy: &Path, board: Board, opts: CargoOpts) -> Result<PathBuf> {
         .join(board.id())
         .join(cargo::TARGET)
         .join("release")
-        .join(board.app()))
+        .join(crate::board::APP))
 }

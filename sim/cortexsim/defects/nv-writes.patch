@@ -1,17 +1,17 @@
 Board: mb3
 Suite: settings_memory
-Fails: the_whole_eeprom_is_read_twice_and_never_written: write: the EEPROM was written
-Fails: a_blank_eeprom_is_reported_as_a_storage_fault: write: the EEPROM was written
-Fails: a_read_glitch_is_caught_by_the_second_pass: write: the EEPROM was written
-Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use: write: the EEPROM was written
+Fails: the_whole_eeprom_is_read_twice_and_never_written: the EEPROM was written
+Fails: a_blank_eeprom_is_reported_as_a_storage_fault: the EEPROM was written
+Fails: a_read_glitch_is_caught_by_the_second_pass: the EEPROM was written
+Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use: the EEPROM was written
 
---- a/mcu/apps/app-3h/src/nv.rs
-+++ b/mcu/apps/app-3h/src/nv.rs
+--- a/mcu/apps/purifier/src/storage/eeprom/image.rs
++++ b/mcu/apps/purifier/src/storage/eeprom/image.rs
 @@ -204,6 +204,7 @@
      if result == NvState::Unreadable {
          defmt::warn!("nv: unreadable");
      }
-+    let _ = bus.write(eeprom_3h::I2C_ADDRESS, &[0x1F, 0xE0, 0x00]).await;
-     let shared: &'static [u8; eeprom_3h::SIZE] = image;
++    let _ = bus.write(mb3::I2C_ADDRESS, &[0x1F, 0xE0, 0x00]).await;
+     let shared: &'static [u8; mb3::SIZE] = image;
      if matches!(result, NvState::Recognised | NvState::Unrecognised) {
          IMAGE.lock(|slot| slot.set(Some(shared)));

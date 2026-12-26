@@ -5,11 +5,11 @@
 mod model_state;
 mod property;
 
-pub use model_state::{Plasma, ProductData, Tag};
-pub use property::{Extra, Field};
+pub use model_state::{ModelState, Plasma, Tag};
+pub use property::{Field, ModelProperty};
 
-use crate::wire_value::Spell;
-use crate::{View, code};
+use crate::wire_value::WireValue;
+use crate::{DeviceState, code};
 
 /// Wire addresses. Properties, actions and events have separate namespaces.
 pub type Address = (u16, u16);
@@ -18,7 +18,7 @@ pub type Address = (u16, u16);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Startup {
     /// Model, BLE product ID, MCU version.
-    Legacy(u16),
+    BleBeforeVersion(u16),
     /// Optional preamble, model, MCU version, optional BLE product ID.
     VersionFirst {
         /// Emit the echo control line before the model.
@@ -31,14 +31,8 @@ pub enum Startup {
 /// Product-specific properties in report order. A field may have multiple addresses.
 pub type Bindings = &'static [(Address, Field)];
 
-/// The stock 3H has extra EEPROM-backed values and its own read/write conventions.
-#[derive(Clone, Copy)]
-pub enum Properties {
-    /// The 3H: the list and the formats of stock v17.
-    V17,
-    /// Product bindings, followed by any product-specific additions.
-    Mapped(Bindings, Bindings),
-}
+/// Common report fields and model additions in transmission order.
+pub type Properties = (Bindings, Bindings);
 
 /// A static MIIO description supplied by the application.
 pub struct Profile {
@@ -49,7 +43,7 @@ pub struct Profile {
     /// Report order and get/set bindings.
     pub properties: Properties,
     /// Addresses available to GET or SET but excluded from notifications.
-    pub quiet: Bindings,
+    pub unreported: Bindings,
     /// Maximum valid tachometer reading on the stock wire.
     pub rpm_limit: u16,
     /// Wire brightness decreases as light output increases.
@@ -59,34 +53,41 @@ pub struct Profile {
     /// Maximum used filter hours.
     pub hours_limit: u16,
     /// Door open event where supported.
-    pub door: Option<Address>,
+    pub door_opened_event: Option<Address>,
     /// Top-grille opening event on boards with a confirmed separate input.
-    pub grille: Option<Address>,
+    pub grille_opened_event: Option<Address>,
     /// Filter exhausted event.
-    pub spent: Address,
+    pub filter_spent_event: Address,
     /// Child lock notification.
-    pub locked: Address,
+    pub locked_key_event: Address,
     /// Stalled motor event.
-    pub stalled: Option<Address>,
+    pub motor_stalled_event: Option<Address>,
     /// Toggle power, mode, fan level and filter reset actions.
     pub actions: [Option<Address>; 4],
     /// `down update_fw auto` and `down update_fw force` count as `down update_fw`.
-    pub update_words: bool,
+    pub takes_update_words: bool,
 }
 
 impl Profile {
+    /// Fields that can be sent in a change notification.
+    pub(super) fn reports(&self) -> impl Iterator<Item = &'static (Address, Field)> {
+        let (base, extra) = self.properties;
+        base.iter().chain(extra)
+    }
+
     /// Resolve aliases for both reads and writes.
     #[must_use]
     pub fn field(&self, id: Address) -> Option<Field> {
-        match self.properties {
-            Properties::V17 => None,
-            Properties::Mapped(base, extra) => base
-                .iter()
-                .chain(extra)
-                .chain(self.quiet)
-                .find(|(key, _)| *key == id)
-                .map(|(_, f)| *f),
-        }
+        self.reports()
+            .chain(self.unreported)
+            .find(|(key, _)| *key == id)
+            .map(|(_, f)| *f)
+    }
+
+    /// Whether the model uses the 3H property formats and EEPROM settings.
+    #[must_use]
+    pub const fn uses_mb3_properties(&self) -> bool {
+        matches!(self.startup, Startup::BleBeforeVersion(_))
     }
 
     /// The same mapping converts brightness in either direction.
@@ -98,73 +99,94 @@ impl Profile {
             level
         }
     }
-    pub(super) fn read(&self, id: Address, v: &View) -> Result<Spell, i32> {
+    pub(super) fn read(&self, id: Address, v: &DeviceState) -> Result<WireValue, i32> {
         let field = self.field(id).ok_or(code::NOT_FOUND)?;
         let value = self.value(field, v);
         let value = value.or_else(|| match field {
-            Field::Product(extra) => ProductData::blank(extra),
+            Field::ModelSpecific(extra) => ModelState::blank(extra),
             _ => None,
         });
         value.ok_or(code::FAILED)
     }
 
-    pub(super) fn value(&self, field: Field, v: &View) -> Option<Spell> {
+    pub(super) fn value(&self, field: Field, v: &DeviceState) -> Option<WireValue> {
         use Field::{
             Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife,
             Humidity, Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
         };
+        let mb3 = self.uses_mb3_properties();
         match field {
-            Power => Some(Spell::Bool(v.power)),
-            Fault => Some(Spell::Num(v.fault.into())),
-            Mode => Some(Spell::Num(v.mode.into())),
-            Preset => Some(Spell::Num(v.preset.into())),
-            Favorite => Some(Spell::Num(v.favorite.into())),
-            Pm25 => v.pm25.map(|pm| Spell::Num(pm.min(self.pm_limit))),
+            Fault if mb3 && v.fault > 5 => None,
+            Mode if mb3 && v.mode > 3 => None,
+            Preset if mb3 && !(1..=3).contains(&v.preset) => None,
+            Brightness if mb3 && v.brightness > 2 => None,
+            Favorite if mb3 => v
+                .values_3h
+                .favorite_index
+                .filter(|&index| index <= 14)
+                .or_else(|| (v.favorite <= 14).then_some(v.favorite))
+                .map(|index| WireValue::Num(index.into())),
+            Pm25 if mb3 && v.pm25_wide => v.pm25.map(|pm| WireValue::Num(pm.min(1000))),
+            Temperature if mb3 => v
+                .temp_deci
+                .filter(|t| (-400..=1250).contains(t))
+                .map(WireValue::Deci),
+            Field::Stored((s, p)) => crate::properties_3h::value_3h(s, p, &v.values_3h),
+            Field::DisplayOn => (v.brightness <= 2).then_some(WireValue::Bool(v.brightness != 2)),
+            Power => Some(WireValue::Bool(v.power)),
+            Fault => Some(WireValue::Num(v.fault.into())),
+            Mode => Some(WireValue::Num(v.mode.into())),
+            Preset => Some(WireValue::Num(v.preset.into())),
+            Favorite => Some(WireValue::Num(v.favorite.into())),
+            Pm25 => v.pm25.map(|pm| WireValue::Num(pm.min(self.pm_limit))),
             Humidity => v
                 .humidity
                 .filter(|&h| h <= 100)
-                .map(|h| Spell::Num(h.into())),
+                .map(|h| WireValue::Num(h.into())),
             Temperature => v
                 .temp_deci
                 .filter(|t| (-300..=1000).contains(t))
-                .map(Spell::Deci),
+                .map(WireValue::Deci),
             FilterLife => v
                 .filter_life
                 .filter(|&n| n <= 100)
-                .map(|n| Spell::Num(n.into())),
+                .map(|n| WireValue::Num(n.into())),
             FilterHours => v
                 .filter_hours
                 .filter(|&h| h <= self.hours_limit)
-                .map(Spell::Num),
-            Buzzer => Some(Spell::Bool(v.buzzer)),
-            ChildLock => Some(Spell::Bool(v.child_lock)),
-            Brightness => Some(Spell::Num(v.brightness.into())),
+                .map(WireValue::Num),
+            Buzzer => Some(WireValue::Bool(v.buzzer)),
+            ChildLock => Some(WireValue::Bool(v.child_lock)),
+            Brightness => Some(WireValue::Num(v.brightness.into())),
             MotorRpm => v
                 .motor_rpm
                 .filter(|&rpm| rpm <= self.rpm_limit)
-                .map(Spell::Num),
-            TargetRpm => v.motor_set_rpm.filter(|&rpm| rpm <= 2000).map(Spell::Num),
-            Door => Some(Spell::Bool(v.door_open)),
-            Field::Product(extra) => v.product.value(extra, v),
+                .map(WireValue::Num),
+            TargetRpm => v
+                .motor_set_rpm
+                .filter(|&rpm| rpm <= if mb3 { 3000 } else { 2000 })
+                .map(WireValue::Num),
+            Door => Some(WireValue::Bool(v.door_open)),
+            Field::ModelSpecific(extra) => v.model_state.value(extra, v),
         }
     }
 }
 
 /// The 3H.
-pub static MB3: Profile = Profile {
+pub const MB3: Profile = Profile {
     model: "zhimi.airpurifier.mb3",
-    startup: Startup::Legacy(super::BLE_PRODUCT),
-    properties: Properties::V17,
-    quiet: &[],
+    startup: Startup::BleBeforeVersion(super::BLE_PRODUCT),
+    properties: (crate::properties_3h::REPORT, &[]),
+    unreported: crate::properties_3h::QUIET,
     rpm_limit: 3000,
     inverted_brightness: true,
     pm_limit: 600,
     hours_limit: 10000,
-    door: Some((9, 2)),
-    grille: None,
-    spent: (9, 1),
-    locked: (8, 1),
-    stalled: None,
+    door_opened_event: Some((9, 2)),
+    grille_opened_event: None,
+    filter_spent_event: (9, 1),
+    locked_key_event: (8, 1),
+    motor_stalled_event: None,
     actions: [Some((8, 1)), Some((8, 2)), None, None],
-    update_words: false,
+    takes_update_words: false,
 };

@@ -1,15 +1,15 @@
 Board: mb3
 Suite: filter
-Fails: a_stopped_fan_does_not_wear_the_filter: stopped: advanced while off
+Fails: mb3::a_stopped_fan_does_not_wear_the_filter: the filter wore while the unit was off
 
---- a/mcu/apps/app-3h/src/filter.rs
-+++ b/mcu/apps/app-3h/src/filter.rs
-@@ -164,7 +164,7 @@
-         let running = crate::APPLIED_HZ.load(Ordering::Relaxed) > 0;
+--- a/mcu/apps/purifier/src/storage/filter.rs
++++ b/mcu/apps/purifier/src/storage/filter.rs
+@@ -167,7 +167,7 @@
+         let running = crate::motor::APPLIED_HZ.load(Ordering::Relaxed) > 0;
          // The "good" threshold can change over MIIO (13:6).
          let pm25 = latest_pm();
 -        let wear = bands().classify(running, pm25);
 +        let wear = bands().classify(running, pm25).or(Some(Wear::Light));
-         let demand = u32::from(crate::DEMAND_HZ.load(Ordering::Relaxed));
-         if let Some(stats) = account.tick(wear.map(Wear::half_seconds), pm25, demand, volume) {
-             // v17 0x0800F336..0x0800F478, after 300 running passes.
+         let demand = u32::from(
+             crate::motor::DEMAND_RPM.load(Ordering::Relaxed) / purifier_boards::RPM_PER_HZ,
+         );

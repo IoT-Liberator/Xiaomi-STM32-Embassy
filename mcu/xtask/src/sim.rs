@@ -11,41 +11,48 @@ use std::{fs, path::Path, process::Command};
 
 /// The test files of sim/cortexsim/tests, or directories with a `main.rs`, and their boards.
 const SUITES: &[(&str, &[Board])] = &[
-    ("boards_with_loader_mark", &[Mb5, Vb4, Za1]),
-    ("boards_with_update_loader", &[Mb3, Mb5, Vb4, Za1]),
     ("boot_attempt", &[Mb3]),
-    ("buzzer", &[Mb3]),
+    ("buzzer", &Board::ALL),
     ("climate", &[Mb3]),
-    ("curve", &[Mb3]),
-    ("display", &[Mb3]),
-    ("elite", &[Meb1]),
+    ("control_timing", &Board::ALL),
+    ("curve", &Board::ALL),
+    ("display", &Board::ALL),
     ("events", &[Mb3]),
-    ("fault_stop", &[Mb3]),
-    ("filter", &[Mb3]),
-    ("four_boards", &[Meb1, Mb5, Vb4, Za1]),
+    ("fault_stop", &Board::ALL),
+    ("filter", &Board::ALL),
     ("four_pro", &[Vb4]),
     ("functions", &Board::ALL),
     ("gestures", &[Mb3]),
     ("handoff", &[Mb3]),
     ("key_sampling", &[Mb3]),
-    ("link", &[Mb3]),
+    ("link", &Board::ALL),
     ("main_loop_timing", &[Meb1, Mb5, Vb4, Za1]),
-    ("particles", &[Mb3]),
+    ("particles", &Board::ALL),
     ("restart", &Board::ALL),
-    ("safety", &[Mb3]),
+    ("safety", &Board::ALL),
     ("sensor_bus", &Board::ALL),
     ("settings_memory", &[Mb3]),
     ("smoke", &[Mb3]),
-    ("supervisor_deadline", &[Mb3]),
-    ("update", &[Mb3]),
+    ("startup", &Board::ALL),
+    ("supervisor_deadline", &Board::ALL),
+    ("update", &Board::ALL),
 ];
 
 /// `cargo test` for these test files. Without `file` the scenarios run the program inside
 /// the ELF.
-pub fn command(board: Board, elf: &Path, file: Option<&Path>, suites: &[&str]) -> Result<Command> {
+pub fn command(
+    board: Board,
+    elf: &Path,
+    file: Option<&Path>,
+    suites: &[&str],
+    opts: CargoOpts,
+) -> Result<Command> {
     let mut c = Command::new("cargo");
     c.current_dir(crate::cargo::root()?.join("../sim/cortexsim"))
         .args(["test", "--release", "--locked", "--no-fail-fast"]);
+    if opts.offline {
+        c.arg("--offline");
+    }
     // This crate has its own workspace and builds for the host.
     c.env_remove("CARGO_TARGET_DIR")
         .env_remove("RUSTFLAGS")
@@ -64,8 +71,13 @@ pub fn command(board: Board, elf: &Path, file: Option<&Path>, suites: &[&str]) -
 }
 
 /// The scenarios for a board in these test files.
-pub fn scenarios(board: Board, elf: &Path, suites: &[&str]) -> Result<Vec<String>> {
-    let out = command(board, elf, None, suites)?
+pub fn scenarios(
+    board: Board,
+    elf: &Path,
+    suites: &[&str],
+    opts: CargoOpts,
+) -> Result<Vec<String>> {
+    let out = command(board, elf, None, suites, opts)?
         .args(["--", "--list", "--format", "terse"])
         .stderr(std::process::Stdio::inherit())
         .output()?;
@@ -80,11 +92,11 @@ pub fn scenarios(board: Board, elf: &Path, suites: &[&str]) -> Result<Vec<String
 }
 
 /// In no module of another board.
-fn is_for(board: Board, name: &str) -> bool {
+pub(super) fn is_for(board: Board, name: &str) -> bool {
     Board::ALL
         .iter()
         .find(|b| name.split("::").any(|part| part == b.id()))
-        .is_none_or(|b| *b == board)
+        .is_none_or(|b| *b == board.hardware().reference())
 }
 
 /// How many scenarios passed, from the summaries of the test programs.
@@ -105,7 +117,9 @@ pub fn run(
 ) -> Result<()> {
     let suites: Vec<&str> = SUITES
         .iter()
-        .filter(|s| s.1.contains(&board) && suite.is_none_or(|only| only == s.0))
+        .filter(|s| {
+            s.1.contains(&board.hardware().reference()) && suite.is_none_or(|only| only == s.0)
+        })
         .map(|s| s.0)
         .collect();
     ensure!(
@@ -114,12 +128,12 @@ pub fn run(
         board.id(),
         suite.unwrap_or_default()
     );
-    let (elf, file) = crate::pack::build(board, None, opts)?;
-    let mut names = scenarios(board, &elf, &suites)?;
+    let (elf, file) = crate::pack::pack(board, None, opts)?;
+    let mut names = scenarios(board, &elf, &suites, opts)?;
     names.retain(|n| words.is_empty() || words.iter().any(|w| n.contains(w)));
     // Without a name the test programs would run everything.
     ensure!(!names.is_empty(), "no such scenario for {}", board.id());
-    let out = command(board, &elf, Some(&file), &suites)?
+    let out = command(board, &elf, Some(&file), &suites, opts)?
         .args(["--", "--exact"])
         .args(&names)
         .args(options)

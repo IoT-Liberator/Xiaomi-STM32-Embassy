@@ -66,7 +66,7 @@ fn init_clears_the_visible_area_before_switching_on() {
 }
 
 #[test]
-fn full_screen_preserves_left_and_right_nibble_order() {
+fn the_left_pixel_goes_out_in_the_high_half_of_a_byte() {
     let mut panel = Ssd1320::new(Bus::default());
     let mut frame = Framebuffer::new();
     frame.set(0, 0, 12);
@@ -81,7 +81,7 @@ fn full_screen_preserves_left_and_right_nibble_order() {
 }
 
 #[test]
-fn odd_window_includes_neighbors_and_applies_byte_offset_only_to_columns() {
+fn a_window_at_odd_pixels_is_sent_with_its_neighbours() {
     let mut panel = Ssd1320::new(Bus::default());
     let mut frame = Framebuffer::new();
     for (y, row) in [(94, [1, 2, 3, 4]), (95, [5, 6, 7, 8])] {
@@ -99,7 +99,7 @@ fn odd_window_includes_neighbors_and_applies_byte_offset_only_to_columns() {
 }
 
 #[test]
-fn brightness_is_panel_specific_and_repeated_values_are_silent() {
+fn a_brightness_is_sent_once_with_the_contrast_of_this_panel() {
     let mut panel = Ssd1320::new(Bus::default());
     for level in [
         Brightness::Bright,
@@ -124,7 +124,7 @@ fn brightness_is_panel_specific_and_repeated_values_are_silent() {
 }
 
 #[test]
-fn incomplete_brightness_sequence_drops_cached_level() {
+fn a_failed_brightness_change_is_sent_again() {
     let mut panel = Ssd1320::new(Bus {
         fail_command: Some(2),
         ..Bus::default()

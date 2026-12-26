@@ -1,10 +1,10 @@
-Board: mb5
-Suite: boards_with_loader_mark
-Fails: hands_over_to_the_loader: failed starts: the mark
+Board: mb5 vb4 za1
+Suite: update
+Fails: {board}::the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_without_a_host: failed starts: the mark
 
---- a/mcu/boards/purifier-ports/src/board/start.rs
-+++ b/mcu/boards/purifier-ports/src/board/start.rs
-@@ -164,7 +164,7 @@
+--- a/mcu/boards/purifier-boards/src/boot/start.rs
++++ b/mcu/boards/purifier-boards/src/boot/start.rs
+@@ -209,7 +209,7 @@
      write_record(next);
      if action == Action::ReturnToLoader {
          #[cfg(not(feature = "meb1"))]

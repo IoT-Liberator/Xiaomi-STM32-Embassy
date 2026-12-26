@@ -42,7 +42,7 @@ fn every_power_or_mode_intent_grows_the_generation() {
 }
 
 #[test]
-fn set_curve_checks_in_order() {
+fn set_curve_refuses_a_bad_value_before_a_missing_table() {
     let mut inactive = Controller::new(settings(true, Mode::Auto), None);
     assert_eq!(
         inactive.set_curve(CurveSet::Auto, 0, CurveParams::AUTO_DEFAULT),
@@ -64,7 +64,7 @@ fn set_curve_checks_in_order() {
 }
 
 #[test]
-fn set_mode_if_checks_in_order_and_counts_only_a_start() {
+fn a_conditional_mode_change_needs_matching_state_and_counts_only_as_a_start() {
     let mut c = ctl(true, Mode::Auto);
     c.set_curve(CurveSet::Sleep, 3, CurveParams::SLEEP_DEFAULT)
         .unwrap();
@@ -144,7 +144,7 @@ fn set_mode_if_checks_in_order_and_counts_only_a_start() {
 }
 
 #[test]
-fn set_if_gen_checks_and_counts_once() {
+fn a_request_for_another_generation_is_refused_and_an_accepted_one_counts_once() {
     let mut c = Controller::new(settings(false, Mode::Auto), None);
     assert_eq!(c.set_if_gen(0, None, None), Err(CurveReject::OutOfRange));
     assert_eq!(c.set_if_gen(1, Some(true), None), Err(CurveReject::Stale));

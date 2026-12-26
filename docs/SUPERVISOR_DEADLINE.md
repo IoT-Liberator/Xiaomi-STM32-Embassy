@@ -1,27 +1,48 @@
 # Motor supervision deadlines
 
-| Board | Loss of control-loop progress |
-| --- | --- |
-| 3H | TIM4 gates TIM5 after 20 ms. The timer gate does not require the CPU to service an interrupt. |
-| Elite, 4, 4 Pro, Smartmi | A [one-pulse timer](../mcu/boards/purifier-ports/src/board/deadline.rs), TIM3 on 4 Pro and TIM4 on the others, arms on the first drive call. Its 150 ms deadline interrupt stops the fan and what charges the air and resets the controller, also if the main loop is only late. Each finished step of the loop restarts the count. With the interrupt masked the 3 s watchdog ends the run. |
+The [supervisor timer](../mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs)
+feeds a hardware gate on the fan clock. Each board uses the same 10 µs tick,
+compare value 499 (5 ms), reload value 1999 (20 ms) and one-pulse mode.
+The gate closes when the deadline counter stops, including when every interrupt
+is masked. An opening contact also stops the fan through its own interrupt.
 
-The longest step of the four in the simulation, with parts that do not answer, a busy
-host and moving doors, against the 150 ms, and the longest whole pass:
+| Board | Fan output | Trigger | Deadline source | Prescaler | Motor executor |
+| --- | --- | --- | --- | ---: | --- |
+| 3H | TIM5 CH2 | ITR2 | TIM4 | 559 | SPI4 |
+| Elite | TIM3 CH2 | ITR3 | TIM4 | 719 | SPI4 |
+| 4 | TIM2 CH2 | ITR3 | TIM4 | 719 | SPI3 |
+| 4 Pro | TIM4 CH3 | ITR2 | TIM3 | 719 | SPI3 |
+| Smartmi | TIM2 CH2 | ITR3 | TIM4 | 1199 | SPI3 |
 
-| | Elite | 4 | 4 Pro | Smartmi |
-|---|---|---|---|---|
-| Step | 41 ms | 64 ms | 64 ms | 46 ms |
-| Pass | 70 ms | 81 ms | 81 ms | 142 ms |
+The table uses the HAL timer names. In the
+[GD32F30x manual, table 16-1, note 2](https://www.gd32mcu.com/data/documents/userManual/GD32F30x_User_Manual_Rev2.9.pdf)
+the numbering starts with TIMER0. TIMER1 selects TIMER3_TRGO on ITI3.
+TIMER3 selects TIMER2_TRGO on ITI2. The STM32F412 routes use RM0402.
+The trigger paths and the physical stopping time remain unmeasured on hardware.
 
-By their limits a host line can wait 60 ms, a step of the filter tag 50 ms, a climate
-reading 20 ms and a gas reading 40 ms. A [scenario](../sim/cortexsim/tests/main_loop_timing.rs)
-keeps every step below 100 ms.
+The [motor loop](../mcu/crates/purifier-core/src/motor.rs) arms the
+deadline timer once before waiting for its first event. Each completed
+motor step restarts the counter. The
+[compare interrupt](../mcu/boards/purifier-boards/src/drivers/deadline.rs)
+pends SDIO, which wakes the motor executor below the critical-section mask.
+The executor runs ahead of the host and sensor UARTs. A busy display, storage
+or sensor task can span several motor steps. A hang in thread mode allows the
+motor executor to continue, but the watchdog resets the unit because it needs
+progress from both executors. A hang in the motor executor itself trips the
+deadline. The [common stop policy](FAULT_STOP.md#after-a-stop-on-all-five)
+then applies. A debugger that has enabled halting debug changes this policy.
 
-The rest of this page describes the [3H board](PINMAP_AC-M6-B01.md).
-After a miss the [common rule](FAULT_STOP.md#after-a-stop-on-all-five) applies.
-Bench debugging changes that policy while halting debug is enabled.
+## Measuring control and motor scheduling
 
-## 3H timer design
+Run `cargo xtask sim --board mb3 --suite control_timing under_load -- --nocapture`
+from `mcu/`. Repeat with each OLED selector. The [same workload](../sim/cortexsim/tests/control_timing.rs)
+observes the longest interval between inputs to the control task and the
+longest interval between hardware timer feeds separately. The former
+includes time asleep waiting for the next event. A retained-RAM watchpoint
+on 3H and peripheral write observers elsewhere read the input step.
+Only the independent motor executor must keep feeding the timer within 20 ms.
+
+## 3H register example
 
 | Register | Setting at 56 MHz | Purpose |
 |---|---|---|
@@ -32,8 +53,9 @@ Bench debugging changes that policy while halting debug is enabled.
 | TIM4 DIER | Compare 1 and update enabled | Tick and deadline interrupts |
 | TIM5 SMCR | Gated slave, ITR2 | Count only while TIM4 counts |
 
-The supervisor feeds TIM4 as the last statement of each loop iteration. The TIM4 handler runs at
-priority 0, above the critical-section mask (next section); on a compare it pends the unused SDIO vector
+After arming, the supervisor feeds TIM4 at the end of each pass. The
+TIM4 handler runs at priority 0, above the critical-section mask. On a
+compare it pends the unused SDIO vector
 (priority 5), whose handler wakes the supervisor. The motor interrupt executor uses the unused SPI4 vector
 at priority 6.
 The tick period is 5 ms plus step run time, counted from the feed. On update the priority 0
@@ -42,8 +64,8 @@ The fault path attempts to log `fault: supervisor deadline missed` and follows
 the [boot-attempt policy](BOOT_ATTEMPT.md). A late feed also detects
 the latched miss. The watchdog does not survive into the stock bootloader.
 
-At 10 µs per tick, 2000 ticks give 20 ms from the last feed, and the feed follows a completed
-step (including its log statements). The claim is about the **fan clock**: without CPU or
+At 10 µs per tick, 2000 ticks give 20 ms from the last feed. Each pass finishes
+its log statements before feeding the timer. The claim is about the **fan clock**: without CPU or
 interrupt assistance TIM5 stops producing clock transitions at most 20 ms after the last feed.
 It is not a claim that the motor has stopped, nor that drive is removed in the electrical sense:
 the gated output freezes at whichever level it had (see "Known limits"). The design constant is
@@ -66,14 +88,20 @@ TIM5 adds a few timer-clock cycles that are not measured here.
 ## Interrupt priorities
 
 `critical_section::with` raises BASEPRI to priority 1 instead of setting PRIMASK
-(`board_3h::critical`). `main` keeps interrupts masked until every driver exists, then puts all 97
-interrupt lines at priority 2 (the HAL leaves the lines it enables at priority 0), gives the tick
-forwarder, the motor executor and the UARTs their levels, and raises TIM4 alone to priority 0.
-A critical section therefore excludes every handler that may use one, but not the
-deadline handler.
+(`purifier_boards::critical`). Initialization keeps interrupts masked until every driver exists, then puts all
+interrupt lines (97 on STM32F412, 60 in the GD32 vector table) at priority 2 (the HAL leaves the lines it enables at priority 0), gives the tick
+forwarder, the motor executor and the UARTs their levels, and raises the deadline timer alone to priority 0.
+Before enabling interrupts, [startup](../mcu/boards/purifier-boards/src/drivers/critical.rs)
+sets AIRCR.PRIGROUP to zero so all priority bits select preemption levels. It clears
+BASEPRI, then enables interrupts and faults together. A critical section excludes
+every handler that may use one, while the deadline handler can still preempt it.
+The [3H hand-off test](../sim/cortexsim/tests/handoff.rs) starts with PRIGROUP
+set to seven and BASEPRI raised. CortexSim checks the AIRCR value and the
+effect of BASEPRI. It does not model subpriority arbitration or FAULTMASK.
 
-The rule that makes this sound: code at priority 0 must not touch anything a critical section
-protects. The TIM4 handler reads and clears timer flags, pends an interrupt, and on a miss writes
+Code at priority 0 must not touch anything a critical section protects.
+The deadline handler (TIM3 on 4 Pro, TIM4 elsewhere) reads and clears
+timer flags, pends an interrupt, and on a miss writes
 timer and GPIO registers and never returns. Its log line is skipped when the interrupted code held
 a critical section (BASEPRI was raised), because the logger holds one for a whole statement and
 may be in the middle of a frame.
@@ -84,11 +112,25 @@ subject to the frozen-level limitation below.
 
 ## Simulation evidence
 
-CortexSim models the TIM4 trigger output and the TIM5 gate input from their registers.
+The [interrupt loss tests](../sim/cortexsim/tests/supervisor_deadline.rs)
+disable the compare interrupt with the fan running. If the update
+interrupt remains enabled, the deadline handler requests a system
+reset. If both interrupts are lost, the gate stops the clock with the
+fan timer still enabled. The watchdog resets the controller later.
+
+[The scenarios for Elite, 4, 4 Pro and Smartmi](../sim/cortexsim/tests/main_loop_timing.rs)
+check the trigger and timing registers, then hang thread mode with PRIMASK set.
+The fan timer and its output channel must stay enabled while the clock transitions
+cease within 20.1 ms of the last feed. Further cases stall the motor executor,
+hang thread mode inside a BASEPRI critical section, and hang it with interrupts
+enabled. The load test measures the gaps between consecutive feeds during host
+traffic, door changes and absent sensors.
+
+On 3H, CortexSim models the TIM4 trigger output and the TIM5 gate input from their registers.
 The fan follows the resulting output wave. The tests also watch the firmware's writes to
 TIM4 and TIM5, so that they can count feeds and tell a gate stop from an interrupt stop.
 
-The tests of `supervisor_deadline.rs` make each failure from outside, on the shipping image:
+The [3H tests](../sim/cortexsim/tests/supervisor_deadline/slot_timers.rs) inject failures from outside the packed application.
 
 - `fan_timer_is_gated_by_the_deadline_timer` checks configuration.
 - `lost_supervisor_tick_stops_the_clock_and_requests_a_reset` checks the interrupt stop.
@@ -116,19 +158,18 @@ lost NVIC delivery. Named tests notice the [defects](../sim/cortexsim/defects/) 
 
 ## Known limits
 
-- Gating TIM5 freezes PA1 at its current level, high or low. The fan driver's response to each
-  level is unproven: hardware-in-the-loop evidence for both frozen levels is required before the
-  gate may be counted as removing drive, and the stop strategy must change if either level is
-  unsafe (same status as both stop variants).
-- The supervisor logs before it feeds. A log transport that blocks for 20 ms, a long critical
-  section or sustained higher-priority interrupt load trips the deadline and enters fault handling.
-  The RTT log never waits for a reader. No worst-case bound is established.
-- With PRIMASK set, or on a processor that executes nothing, only the gate acts and PA1 freezes
-  at its current level. A design that ends the
-  clock at a defined level without the processor (a third timer generating one pulse per period,
-  gated by the deadline) is possible on this part and is a candidate if the bench shows that a
-  frozen high level is not safe.
-- ITR2 = TIM4 comes from the reference manual and is unverified on the board.
-- See [debug halts](FAULT_STOP.md#debug-halts-on-3h) for the TIM2/TIM4 freeze and debugger-specific recovery path.
-- A stray write stopping TIM4 closes the gate at once; no scenario covers this.
-- The 20 ms deadline is a design constant, not a measurement.
+- On all five boards, gating freezes the output at its current level. The
+  driver's response with the pin held high or low is unverified. When the
+  deadline interrupt runs, the software clears the output enable and stops
+  the counter. This disables the waveform. The electrical level also depends
+  on the board. A candidate for driving a defined inactive level from software
+  is the timer's forced inactive compare mode, with the board polarity taken
+  into account. It would also require the CPU to run.
+- A write to CNT preserves the prescaler phase. The compare occurs at
+  4.98–4.99 ms and overflow at 19.99–20.00 ms after a feed. Trigger propagation
+  and interrupt latency under real contention remain unmeasured.
+- A long critical section or sustained higher-priority load can trip the deadline.
+  The 3H RTT log never waits for a reader.
+- The debugger freeze covers the deadline timer, the time driver (TIM2 on
+  3H and TIM5 elsewhere) and the watchdog. A probe can clear these bits.
+  See [debug halts](FAULT_STOP.md#debug-halts-on-3h).

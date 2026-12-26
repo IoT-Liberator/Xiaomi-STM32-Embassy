@@ -23,11 +23,16 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
     let selected = select(&all, only, shard)?;
     // Not below `mcu`: Cargo would add its configuration to the copy's own.
     let tree = repository.join("sim/cortexsim/target/defects");
+    // Separate working trees let local shards build different mutations at once.
+    let tree = match shard {
+        Some(part) => tree.with_file_name(format!("defects-{}", part.replace('/', "-"))),
+        None => tree,
+    };
     copy(repository, &tree)?;
     // Suites whose judging scenarios were found to pass without a defect.
     let mut passed: Vec<(Board, &str)> = Vec::new();
     // Every one runs, so one wrong verdict does not hide the next.
-    let mut wrong: Vec<&str> = Vec::new();
+    let mut wrong: Vec<String> = Vec::new();
     for defect in &selected {
         let suite = defect.suite.as_str();
         if !passed.contains(&(defect.board, suite)) {
@@ -38,7 +43,7 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
                 .flat_map(|d| d.scenarios())
                 .collect();
             let elf = build(&tree, defect.board, opts)?;
-            let known = sim::scenarios(defect.board, &elf, &[suite])?;
+            let known = sim::scenarios(defect.board, &elf, &[suite], opts)?;
             for name in &judges {
                 ensure!(
                     known.iter().any(|k| k == name),
@@ -46,7 +51,7 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
                     defect.board.id()
                 );
             }
-            let out = judge(defect.board, &elf, suite, judges)?;
+            let out = judge(defect.board, &elf, suite, judges, opts)?;
             if !out.status.success() {
                 print!("{}", String::from_utf8_lossy(&out.stdout));
                 bail!("{suite} fails without a defect: it cannot judge one");
@@ -56,7 +61,7 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
         let file = dir.join(format!("{}.patch", defect.name));
         patch(&tree, &file, false)?;
         let result = build(&tree, defect.board, opts)
-            .and_then(|elf| judge(defect.board, &elf, suite, defect.scenarios()));
+            .and_then(|elf| judge(defect.board, &elf, suite, defect.scenarios(), opts));
         patch(&tree, &file, true)?;
         let out = result.with_context(|| defect.name.clone())?;
         let text = String::from_utf8_lossy(&out.stdout);
@@ -65,12 +70,13 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
         } else {
             verify(&text, &defect.fails)
         };
+        let case = format!("{} {}", defect.board.id(), defect.name);
         match verdict {
-            Ok(()) => println!("{} noticed", defect.name),
+            Ok(()) => println!("{case} noticed"),
             Err(e) => {
-                println!("{} NOT noticed: {e:#}\n{text}", defect.name);
+                println!("{case} NOT noticed: {e:#}\n{text}");
                 println!("{}", String::from_utf8_lossy(&out.stderr));
-                wrong.push(&defect.name);
+                wrong.push(case);
             }
         }
     }
@@ -87,8 +93,9 @@ fn judge<'a>(
     elf: &Path,
     suite: &str,
     names: impl IntoIterator<Item = &'a str>,
+    opts: CargoOpts,
 ) -> Result<Output> {
-    Ok(sim::command(board, elf, None, &[suite])?
+    Ok(sim::command(board, elf, None, &[suite], opts)?
         .args(["--", "--exact"])
         .args(names)
         .output()?)

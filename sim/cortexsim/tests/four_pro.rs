@@ -1,25 +1,26 @@
-//! The 4 Pro beyond `four_boards` and `restart.rs`: failed starts, the watchdog, a loader
-//! that uses all of RAM, an inherited state, the Wi-Fi module's supply and the tones. The
-//! original loader is not here: its content is not known, and a reset starts the
-//! application again.
+//! The 4 Pro behind a synthetic loader that uses all RAM. These cases
+//! also cover the watchdog, the Wi-Fi supply and the panel tones. For
+//! inherited clocks and interrupts see startup.rs. No original loader
+//! runs here. After reset the CPU enters the application again.
 
 mod harness;
 
+use cortexsim_core::peripherals::nvic::irq::HARD_FAULT;
 use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::product::ProductOptions;
-use harness::four_boards::{MiioLink, Sim, start_with_tag};
+use harness::{image::transfer_with_tag, sim::{MiioLink, TransferSim}};
 
 /// The record of failed starts: backup data registers 9 and 10.
 const RECORD: [u32; 2] = [0x4000_6C24, 0x4000_6C28];
 const PAGE: u32 = 0x0800_7800;
 
-fn start(f: impl FnOnce(&mut ProductOptions)) -> Sim {
-    start_with_tag("vb4", |o| {
+fn start(f: impl FnOnce(&mut ProductOptions)) -> TransferSim {
+    transfer_with_tag("vb4", |o| {
         o.after_reset = AfterReset::Boot;
         f(o);
     })
 }
-fn plain() -> Sim {
+fn plain() -> TransferSim {
     start(|_| {})
 }
 
@@ -27,7 +28,7 @@ fn count(n: u8) -> u32 {
     0xB07A << 16 | u32::from(n) << 8 | u32::from(!n)
 }
 
-impl Sim {
+impl TransferSim {
     fn record(&self) -> u32 {
         let [high, low] = RECORD.map(|at| self.reg(at));
         high << 16 | low
@@ -55,10 +56,29 @@ impl Sim {
         self.run(1500);
         assert!(self.clock() > 100, "fan clock {}", self.clock());
     }
-    /// What a fault does: the handler's first instruction.
+    /// A hang of the main program must leave the motor executor runnable.
+    /// A stalled interrupt or BASEPRI section trips the 20 ms deadline instead
+    /// (main_loop_timing.rs). Keep the startup PRIMASK as found.
+    fn hang_thread(&mut self) {
+        let thread = |s: &Self| {
+            let cpu = &s.b.mcu.cpu;
+            cpu.ipsr & 0x1ff == 0 && cpu.regs.basepri == 0 && cpu.it_n == 0
+        };
+        let start = self.b.mcu.ns();
+        while !thread(self) {
+            let now = self.b.mcu.ns();
+            assert!(now - start < 20_000_000, "no thread-mode injection point before deadline");
+            self.b.run_until_ns(now + 500);
+        }
+        self.hang();
+        self.b.mcu.cpu.sleeping = false;
+        self.b.mcu.sys.cpu_sleeping.set(false);
+    }
+    /// Enter the HardFault exception at the fault point. Replacing only the PC
+    /// would leave the interrupted instruction's IT state and stack selection active.
     fn fault(&mut self) {
-        let at = self.b.elf.symbols.iter().find(|s| s.2 == "HardFault").expect("handler").0;
-        self.b.mcu.cpu.regs.r[15] = at & !1;
+        let mcu = &mut self.b.mcu;
+        mcu.cpu.raise_sync(&mcu.sys, &mut mcu.mem, HARD_FAULT);
     }
 }
 
@@ -104,9 +124,13 @@ mod vb4 {
             let clock = s.clock();
             for n in 1..=3 {
                 assert_eq!(s.record(), count(0));
-                if hang { s.hang() } else { s.fault() }
-                s.run(200);
-                assert!(s.clock() == 0 || !hang && n < 3, "the fan stops first");
+                if hang { s.hang_thread() } else { s.fault() }
+                // The watchdog ends a thread-mode hang. A fault stops the fan immediately.
+                for _ in 0..400 {
+                    s.run(10);
+                    if s.clock() == 0 { break; }
+                }
+                assert_eq!(s.clock(), 0, "the fan stops first");
                 s.run(12_000);
                 assert_eq!(s.resets().len(), n);
                 let after = if n < 3 { clock } else { 0 };
@@ -118,45 +142,41 @@ mod vb4 {
     }
 
     #[test]
-    fn watchdog_ends_a_hang() {
+    fn ends_a_hang_before_and_after_its_healthy_mark() {
         // Before the mark: a counted start, and another one.
         let mut s = plain();
         s.run(2000);
-        s.hang();
-        s.run(300);
-        // The main loop runs already, so the motor's deadline ends it.
-        assert_eq!(s.resets(), ["SYSRESETREQ"]);
+        s.hang_thread();
+        s.run(3500);
+        assert_eq!(s.resets(), ["FWDGT"]);
         assert_eq!(s.record(), count(2));
         // Also in the first instructions, while drivers start and while the
         // settings are read.
         for ms in [5, 60, 200, 900] {
             let mut s = plain();
             s.run(ms);
-            s.hang();
-            s.run(if ms < 200 { 3500 } else { 300 });
-            // From the first pass of the main loop on, the motor's deadline is faster.
-            let cause = if ms < 200 { "FWDGT" } else { "SYSRESETREQ" };
-            assert_eq!(s.resets()[0], cause, "hang at {ms} ms");
+            s.hang_thread();
+            s.run(3500);
+            assert_eq!(s.resets()[0], "FWDGT", "hang at {ms} ms");
             assert_eq!(s.resets().len(), 1);
             assert_eq!(s.record() >> 8 & 0xFF, 2);
         }
-        // After it: the motor's deadline ends the run, and with interrupts masked the
-        // watchdog.
-        for (masked, cause) in [(false, "SYSRESETREQ"), (true, "FWDGT")] {
+        // The hardware gate stops the clock if the supervisor also hangs.
+        for masked in [false, true] {
             let mut s = plain();
             s.run(8000);
             s.fan_on();
-            s.hang();
+            s.hang_thread();
             s.b.mcu.cpu.regs.primask = u32::from(masked);
             s.run(200);
-            assert_eq!(s.clock() == 0, !masked);
+            assert_eq!(s.clock() == 0, masked);
             s.run(10_000);
-            assert_eq!(s.resets(), [cause]);
+            assert_eq!(s.resets(), ["FWDGT"]);
         }
         let mut s = plain();
         s.run(8000);
         s.fan_on();
-        s.hang();
+        s.hang_thread();
         s.run(10_200);
         assert_eq!(s.b.host.lines_since("model", 0).len(), 2, "started again");
     }
@@ -213,33 +233,11 @@ mod vb4 {
         assert_eq!(s.resets(), ["SYSRESETREQ"]);
     }
 
-    /// Left behind by whatever ran before: a running SysTick, an enabled
-    /// interrupt that is pending, a timer and the clock on its PLL.
     #[test]
-    fn starts_from_an_inherited_state() {
-        let mut s = plain();
-        let sys = s.b.mcu.sys.clone();
-        let w = |a: u32, v: u32| sys.p.write(&sys, a, 4, v);
-        w(0x4002_1004, 0x0804_0400); // 72 MHz, APB1 at half of it
-        w(0x4002_1000, 0x0100_0083); // IRC8M and the PLL on
-        w(0x4002_101C, 1 << 1 | 1 << 18); // TIMER2 and USART2
-        w(0x4000_040C, 1);
-        w(0x4000_0400, 1);
-        w(0xE000_E100, 1 << 29);
-        w(0xE000_E200, 1 << 29);
-        w(0xE000_E014, 999);
-        w(0xE000_E010, 7);
-        s.run(8000);
-        assert_eq!(s.record(), count(0));
-        assert!(s.resets().is_empty(), "{:?}", s.resets());
-        s.fan_on();
-    }
-
-    #[test]
-    fn tones() {
+    fn plays_the_notes_of_the_original() {
         let mut s = plain();
         /// The notes heard since `from` (ps): whole Hz and ms.
-        fn heard(s: &Sim, from: u64) -> Vec<(u32, u32)> {
+        fn heard(s: &TransferSim, from: u64) -> Vec<(u32, u32)> {
             let b = s.b.buzzer.borrow();
             let end = s.b.now_ps();
             // The same note again is only the simulator's bookkeeping.
@@ -261,7 +259,7 @@ mod vb4 {
             out.iter().map(|n| (n.0, (n.1 as f64 / 1e9).round() as u32)).collect()
         }
         #[track_caller]
-        fn expect(s: &mut Sim, what: &str, notes: &[(u32, u32)]) {
+        fn expect(s: &mut TransferSim, what: &str, notes: &[(u32, u32)]) {
             let from = s.b.now_ps();
             if !what.is_empty() {
                 s.b.host.queue.push_back(format!("down set_properties {what}"));

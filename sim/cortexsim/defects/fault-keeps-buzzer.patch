@@ -1,14 +1,14 @@
 Board: mb3
 Suite: fault_stop
-Fails: a_fault_silences_the_buzzer: fault: buzzer not silenced
+Fails: mb3::a_fault_silences_the_buzzer: buzzer not silenced
 
---- a/mcu/apps/app-3h/src/fault.rs
-+++ b/mcu/apps/app-3h/src/fault.rs
+--- a/mcu/apps/purifier/src/boot/fault.rs
++++ b/mcu/apps/purifier/src/boot/fault.rs
 @@ -10,7 +10,6 @@
  #[inline(always)]
  fn stop() {
-     board_3h::fan_clock::emergency_stop();
--    board_3h::buzzer::emergency_silence();
+     purifier_boards::emergency_stop();
+-    purifier_boards::buzzer::emergency_silence();
  }
  
  fn stop_then_reset_or_halt(why: u8) -> ! {

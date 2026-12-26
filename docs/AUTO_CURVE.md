@@ -3,15 +3,17 @@
 **AutoCurve** calculates a continuous speed target from a one-minute PM2.5 mean,
 on all five models. Auto and Sleep each have their own response shape and speed
 cap. It runs from the first parameters that the host writes. Until then, and with
-an original Wi-Fi processor for good, Auto keeps the six steps of the original
-and Sleep its fixed speed. The parameters live in RAM: after a restart of the
-controller the host writes them again.
+the original Wi-Fi processor throughout operation, Auto uses the stock bands
+and Sleep its fixed speed. On the 3H, an intermediate speed in the lowest
+band gives seven possible Auto speeds for six curve anchors. The host writes
+the parameters to RAM again after each controller restart.
 
 ## 1. Normal operation across products
 
-PM2.5 limits are inclusive upper bounds in µg/m³. Five limits separate six
-bands. The values in a row are in increasing band order, before interlocks
-and transition timing. The 3H board commands its fan in clock Hz. The other
+The five PM2.5 limits in µg/m³ separate six bands. Each limit belongs
+to the lower band. For motor demand, 4 and 4 Pro select the highest band
+already at 150. The commands below are in increasing band order, before
+interlocks and transition timing. The 3H board commands its fan in clock Hz. The other
 boards request nominal RPM and convert to timer settings at the board boundary.
 
 | Profile | PM2.5 limits | Auto commands | Sleep | Additional policy |
@@ -24,10 +26,23 @@ boards request nominal RPM and convert to timer settings at the board boundary.
 
 Elite and 4 Pro take the higher available band from PM2.5 and a
 [unitless coarse index](DRIVER_PMS.md#h44-secondary-channel) with limits
-8, 16, 24, 32 and 41. Elite holds the previous band until 5001 ms have
-elapsed since it last matched. For example, PM2.5 of 20 and index 39 give
+8, 16, 24, 32 and 41. Elite measures its 5001 ms hold from the last
+sensor frame that confirmed the active band. A frame that changes the band
+does not confirm it. Until another frame matches, the fan can reverse on
+the very next frame. UART traffic and retained readings during sensor wakeup
+cannot extend the hold. For example, PM2.5 of 20 and index 39 give
 band 4, with a nominal Elite target of 1400 RPM. The air-quality property
 can change before the speed does.
+
+4 Pro and Smartmi sample the available readings every 2000 and 1500 ms
+respectively. These are nominal control intervals. In CortexSim, alternating
+PM2.5 between 6 and 170 after each fan clock change, with one H44 sensor
+frame per second, produced steady intervals of 2 s on the original 4 Pro
+and about 1.5 s on the original Smartmi. The first changes took different
+times. With four frames per second the original 4 Pro also showed 4 s
+intervals. The fixed interval models the one-frame-per-second case.
+These are simulated observations, with unmodelled peripheral accesses on
+both boards. Device timing still needs a bench comparison.
 
 ### 3H and 4 near a limit
 
@@ -36,22 +51,23 @@ of a limit, on the way up and down. On the 4, 60 brings the third step from the
 lowest one and the fifth from the highest. While the speed fits the air they look
 every ten seconds, and one step short of it at each reading.
 
-- **3H**: from 21 to 35 the fan runs at 165 Hz, between the first two speeds of the
-  table, also on the way down close to 35. This speed is not a setting of the unit, and the second limit and the other
-  speeds are. From 11 to 20 the fan goes down to 165 Hz and no further, and up from
-  the lowest speed only above 20.
-- **4**: from 17 to 20 the fan goes down to the second step and no further. From 150
-  the band is the highest.
+- On **3H**, PM2.5 from 11 to 20 retains any previous speed. A reading of 10
+  or less returns to the lowest speed. From 21 to 35 the fan uses the
+  intermediate 165 Hz step. Rising from clean air straight to 36–42 or the
+  last 7 µg/m³ below the second limit (including that limit) leaves the fan
+  at its lowest speed. With the default limit of 75 these ranges are 36–42
+  and 68–75. A rise to 76–82 selects 192 Hz. The second limit and the table
+  speeds are unit settings.
+- On **4**, readings from 17 to 20 retain any previous speed. A reading of
+  16 or less returns to the lowest speed. From 150 the band is the highest.
 
-[Where the originals do otherwise](MIIO_PARITY.md#differences-from-the-original-firmware)
-is listed.
-
-The simulation checks the speeds of all five models, up and down, against those
-measured on the original firmware, on the 3H with two settings memories. 4 Pro
-and Smartmi follow each reading. Their originals look at the air every two seconds.
+The [profile tests](../mcu/crates/profiles/tests/control.rs) cover the
+timing boundaries and reversals. The [firmware scenarios](../sim/cortexsim/tests/curve.rs)
+compare the settled fan clock to original firmware observations for all
+five models, including two settings memories on 3H.
 
 With no fresh observation, normal Auto falls back to the profile's sleep
-speed. The [4 and 4 Pro application](../mcu/apps/app-purifier/src/lib.rs)
+speed. The [4 and 4 Pro application](../mcu/apps/purifier/src/lib.rs)
 also starts at that speed for 500 ms. The [nominal profiles](../mcu/crates/profiles/src/lib.rs)
 and [band selector](../mcu/crates/purifier-core/src/profile.rs) define these
 policies.
@@ -63,7 +79,9 @@ The [runtime](../mcu/crates/purifier-runtime/src/curve_run.rs) maintains a
 not in use. Every second it records the latest reading if it is younger than
 three seconds, otherwise a gap. It caps readings at 1000 µg/m³ so a high
 measurement still contributes. A valid mean needs 30 valid entries and
-a latest reading younger than five seconds. The result is rounded half up
+a latest reading younger than five seconds. These ages count from the
+[last submission](DRIVER_PMS.md#frame-and-freshness). A reading retained
+during sensor sleep can represent an older frame. The mean is rounded half up
 to tenths of a µg/m³. After a scheduling gap over ten seconds the tick
 schedule restarts at the current time.
 
@@ -141,7 +159,7 @@ field encoding. Read `91:1` to enable extension reports. In `91:2` the mask
 | `91:30` | `power,mode,mode_gen,last_mode_cause,active,auto_rev,auto_gamma,auto_offset,auto_cap,sleep_rev,sleep_gamma,sleep_offset,sleep_cap,pm25_avg_x10,curve_target,ramp_cmd` | All |
 | `91:31` | `set,rev,gamma_x100,offset,cap` | All. Replace Auto (0) or Sleep (1) with a nonzero revision. |
 | `91:32` | `mode,expect_gen,require_set,require_rev,start` | All. Switch context or start with a matching mode, generation and set revision. |
-| `91:33` | `expect_gen,power,mode` | Shared conditional setter independent of curve activation. A dash omits a field. |
+| `91:33` | `expect_gen,power,mode` | Shared conditional write, independent of curve activation. A dash omits a field. |
 
 For `91:32`, a context change (`start=0`) requires power on and a current
 mode of Auto or Sleep. It preserves the generation and records cause 1.
@@ -166,14 +184,13 @@ outside continuous operation. Extension reports are at least 200 ms apart.
 The 3H reports measured RPM on `10:8` and the applied clock multiplied by
 four on `10:9`. The [meter](../mcu/crates/purifier-core/src/rpm.rs) uses
 one-second windows with 15 pulses per revolution. The controller monitors
-rotation for faults and leaves the clock command open-loop, like v17
-(`0x0800CC84`, `0x0800CD26`).
+rotation for faults and leaves the clock command open-loop, like v17.
 
 - [Control tests](../mcu/crates/purifier-core/tests/curve/) compare the
   formula with a reference and exercise activation, ramp and mode changes.
 - [Wire tests](../mcu/crates/link-service/tests/service91.rs) exercise accepted
   writes, inactive curves and stale generations.
 - The [common test](../sim/cortexsim/tests/functions/curve.rs) compares the running curve
-  with the formula on every model. The [3H scenarios](../sim/cortexsim/tests/curve.rs)
-  add reports, a restart and the speeds of the unit. [Nominal control tests](../mcu/apps/app-purifier/tests/replay.rs)
+  with the formula on every model. The [3H scenarios](../sim/cortexsim/tests/curve/curve_settings.rs)
+  add reports, a restart and the speeds of the unit. [Nominal control tests](../mcu/apps/purifier/tests/replay.rs)
   exercise Elite and 4 Pro band selection separately.

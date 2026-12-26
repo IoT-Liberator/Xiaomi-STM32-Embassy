@@ -1,4 +1,4 @@
-//! Synthetic vectors at the wire boundary of each profile.
+//! What each model reads from the frames of its sensors, its filter tag reader and its keys.
 use drv_pms::{Kind, Reading, encode};
 use product_inputs::{Model::*, *};
 
@@ -14,7 +14,7 @@ fn feed(rx: &mut Particles, bytes: [u8; 32]) -> Option<Sample> {
     bytes.into_iter().find_map(|b| rx.push(b))
 }
 #[test]
-fn elite_layout_is_selected_by_low_nibble_of_byte_29() {
+fn the_low_half_of_byte_29_tells_the_elite_where_the_coarse_index_is() {
     let mut rx = Particles::new(Meb1);
     for (flag, index) in [(0, 8), (1, 39), (2, 8), (0xf1, 39)] {
         let v = feed(&mut rx, frame(Kind::H44, 20, 8, flag)).unwrap();
@@ -28,7 +28,7 @@ fn elite_layout_is_selected_by_low_nibble_of_byte_29() {
     }
 }
 #[test]
-fn four_and_pro_keep_original_h42_floating_point_boundaries() {
+fn the_4_and_4_pro_convert_h42_frames_as_the_original_and_only_the_pro_takes_a_coarse_index() {
     for raw in 0..=u16::MAX {
         let expected = match raw {
             0 | 1 => 0,
@@ -79,7 +79,7 @@ fn four_and_pro_keep_original_h42_floating_point_boundaries() {
     }
 }
 #[test]
-fn smartmi_requires_complete_valid_h44_and_floors_zero() {
+fn elite_and_smartmi_take_only_whole_h44_frames_and_smartmi_reports_at_least_1() {
     let mut rx = Particles::new(Za1);
     for raw in 0..=1000 {
         assert_eq!(
@@ -109,34 +109,25 @@ fn smartmi_requires_complete_valid_h44_and_floors_zero() {
     }
 }
 #[test]
-fn climate_commands_crc_and_model_specific_units() {
-    for (model, delay, rh) in [
-        (Meb1, 20, 565),
-        (Mb5, 10, 560),
-        (Vb4, 10, 560),
-        (Za1, 0, 500),
-    ] {
-        let request = climate_request(model);
-        assert_eq!(request.1, delay);
-        if model == Za1 {
-            assert_eq!(request.0, &[0xe0, 0]);
-            assert_eq!(climate_start(model), Some([0x21, 0x26]));
-        } else {
-            assert_eq!(request.0, &[0xfd]);
-            assert_eq!(climate_start(model), None);
-        }
+fn each_model_has_its_climate_sensor_delay_and_rounding() {
+    for (model, delay, rh) in [(Meb1, 20, 565), (Mb5, 10, 560), (Vb4, 10, 560)] {
+        let sensor = on_request_climate(model).unwrap();
+        assert_eq!(sensor.delay_ms(), delay);
         let mut f = drv_sensirion::encode(32768, 32768);
-        let sample = climate(model, &f).unwrap();
+        let sample = sensor.decode(&f).unwrap();
         assert_eq!((sample.temp_decic, sample.rh_permille), (425, rh));
         for idx in [2, 5] {
             f[idx] ^= 1;
-            assert_eq!(climate(model, &f), Err(FrameError::Crc));
+            assert_eq!(sensor.decode(&f), Err(FrameError::Crc));
             f[idx] ^= 1;
         }
     }
+    for model in [Mb3, Za1] {
+        assert_eq!(on_request_climate(model), None);
+    }
 }
 #[test]
-fn reader_probe_only_selects_alternate_on_elite() {
+fn only_the_elite_may_have_the_alternate_reader() {
     for model in [Meb1, Mb5, Vb4, Za1] {
         for version in [0x18, 0x1a] {
             assert_eq!(reader(model, None, Some(version)), Reader::Clrc663);
@@ -151,10 +142,14 @@ fn reader_probe_only_selects_alternate_on_elite() {
             }
         );
     }
+}
+
+#[test]
+fn the_elite_has_four_touch_keys() {
     assert_eq!(elite_keys(0xfa), 0x0a);
 }
 #[test]
-fn gestures_preserve_uart_frames_and_drop_bad_or_disabled_messages() {
+fn a_gesture_needs_a_whole_correct_frame_while_gestures_are_on() {
     let mut decoder = Gestures::new();
     for (i, crc) in [0xbf, 0x92, 0x66, 0xc8, 0x3c].into_iter().enumerate() {
         let id = i as u8 + 1;

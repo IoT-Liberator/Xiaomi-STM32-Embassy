@@ -24,6 +24,7 @@ impl From<TooLarge> for QrRefused {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Pairing {
     pub(super) qr: Qr,
     pub(super) manual: Buf<24>,

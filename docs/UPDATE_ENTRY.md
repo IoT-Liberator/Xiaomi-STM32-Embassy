@@ -4,7 +4,9 @@ The MCU polls the host with `get_down`. An exact `down update_fw`
 reply stops normal MIIO traffic and removes fan demand. The application
 ignores an unsolicited command or a command with extra words. All but the 3H
 also take `down update_fw auto` and `down update_fw force`. See
-[the link service](LINK_SERVICE.md) for normal polling.
+[the link service](LINK_SERVICE.md) for normal polling. The
+[update dispatcher](../mcu/apps/purifier/src/runtime/update.rs) selects
+the receiver. [Startup from the loader](HANDOFF.md) runs in the opposite direction.
 
 | Controller | After the request |
 | --- | --- |
@@ -24,26 +26,24 @@ the first standstill indication after the request, up to
 drive and 500 ms without tachometer pulses. Reaching the time limit does
 not prove the rotor is stationary.
 
-[The entry routine](../mcu/boards/board-3h/src/update_entry.rs) masks
-interrupts, stops the clock. With
-the supervisor interrupt masked, the timer gate can still close. The
-routine erases sector 2 and programs the single flag byte at `0x08008000`
+[The entry routine](../mcu/boards/purifier-boards/src/boot/update_entry.rs) masks
+interrupts and stops the fan's clock. The timer gate works with
+interrupts masked too. The routine erases sector 2 and programs the single flag byte at `0x08008000`
 to `0x01`. **Only successful read-back without flash errors clears the
 [boot-attempt counter](BOOT_ATTEMPT.md).** A reported failure still
 leads to a reset, and unsuccessful attempts remain counted.
 
 The application sends no acknowledgement. The ESP32 repeats its offer
 when the [stock loader](STOCK_BOOTLOADER.md) polls. That loader answers
-and receives the transfer. Two 3H took [a file](UNITS.md) from the companion this way at the
-first attempt. The path has also been used on a 3H to restore the original MCU firmware.
+and receives the transfer. [Runs on real units](UNITS.md) says where this was seen.
 
 ## 4, 4 Pro and Smartmi
 
-Every image of these three and of the Elite carries the name of its board followed by
+Every image of these three and of the Elite carries its product selector followed by
 ` stock-loader`. `cargo xtask pack` refuses an ELF without it. **An application without
 such a way could be replaced only over SWD.**
 
-These three have the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs).
+These three have the [hand-over](../mcu/boards/purifier-boards/src/boot/loader.rs).
 
 The controller stops the fan and what charges the air, waits for standstill or one
 second and masks interrupts. It erases one page of 2 KiB, programs `01 ff ff ff` at its
@@ -69,17 +69,19 @@ from the host for 60 s counts as failed.
 
 ## Elite
 
-The original application receives the file itself. So does [this firmware](../mcu/boards/purifier-ports/src/board/receive.rs),
+The original application receives the file itself. So does [this firmware](../mcu/boards/purifier-boards/src/boot/receive.rs),
 and it leaves the same bytes and the same mark behind:
 
 1. The fan, its supply, plasma and UV go off. A mark of an earlier update is erased
    first. Then `0x08040000` to `0x0807FFFF` is, in about two seconds, in which the MCU
    does not listen.
-2. It sends `result "ready"` and waits 2 s for an `ok`.
+2. It sends `result "ready"` and waits up to 2 s in total for an `ok`.
+   An incomplete line cannot extend that deadline.
 3. It sends `C` and takes the file with XMODEM, 128 bytes to a block, with CRC. The file
    goes into the flash as it comes, with header and checksums, from `0x08040000` on.
 4. After 140 ms of silence it asks with `NAK`. After 20 such requests in a row it sends
-   three `CAN` and gives up.
+   three `CAN` and gives up. The same 21 intervals limit time without a
+   new block, including noise, repeated blocks and draining a damaged frame.
 5. After `EOT` it checks what is in the flash. If all of it is right, it erases
    `0x08004000` to `0x08007FFF`, writes `0xAAAAAAAA` at the start and resets. If not, it
    sends `mcu_boot fail` and resets.
@@ -106,8 +108,8 @@ replaced only over SWD.
 ## The file for each model
 
 What an updater on the ESP32 has to know. **Unit**: seen on a real unit. **Sim**: seen
-in the simulation with the original application. **File**: read from the layout of an
-original file. All numbers are little-endian. The CRC is CRC-32 with the reflected
+in the simulation with the original application. **File**: the layout of the
+original files. All numbers are little-endian. The CRC is CRC-32 with the reflected
 polynomial `0xEDB88320`, start value 0 and no final inversion.
 
 | | 4 | 4 Pro | Smartmi | Elite |
@@ -128,12 +130,12 @@ Whether the loaders check them is not known. 4 and 4 Pro have the same envelope 
 address: **the file does not say for which of the two it is.** Text inside the code
 does, in our images the name of the board in front of `stock-loader`.
 
-These files have no number for the model. The kind in the header of a
-[signed 3H image](IMAGE_FORMAT.md) is 1 for an application and names no model either.
+These files have no number for the model. A [signed file](IMAGE_FORMAT.md#signed-files) has: the
+kind in its header.
 
 ## Interruption and coverage
 
-With an initially clear flag, loss of power before erase leaves the
+On 3H with an initially clear flag, loss of power before erase leaves the
 existing application selected. After a completed erase (`0xff`) or
 successful programming (`0x01`), the loader opens its update window.
 The simulation models cuts between operations. It cannot establish the
@@ -141,14 +143,14 @@ result of a partially completed erase or program. The entry runs from
 flash. A flash stall that prevents instruction execution can also
 prevent the timeout and reset.
 
-- [Unicorn tests](../sim/stock-bootloader/tests/test_update_entry.py)
+- [CortexSim loader tests](../sim/stock-bootloader/application/update.rs)
   cover the flag writes, reset, offer, installation and interruption points.
-- [3H simulation tests](../sim/cortexsim/tests/update.rs) exercise both
+- [3H simulation tests](../sim/cortexsim/tests/update/slot_flag.rs) exercise both
   ordinary and extension-aware hosts.
-- [Loader mark tests](../sim/cortexsim/tests/boards_with_loader_mark.rs) check on 4, 4 Pro and Smartmi
+- [Loader mark tests](../sim/cortexsim/tests/update/page_mark.rs) check on 4, 4 Pro and Smartmi
   the page, its neighbours, the order of fan stop, erase and reset, the way
   back after three failed starts and without a host.
-- [Elite tests](../sim/cortexsim/tests/elite.rs) send our own file and damaged,
+- [Elite tests](../sim/cortexsim/tests/update/receiver.rs) send our own file and damaged,
   short, long and interrupted ones, and cut the power at 36 moments.
-- [Product tests](../sim/cortexsim/tests/four_boards/start_and_link.rs) check that the word at the
+- [Product tests](../sim/cortexsim/tests/link/start_and_link.rs) check that the word at the
   3H flag address never changes.

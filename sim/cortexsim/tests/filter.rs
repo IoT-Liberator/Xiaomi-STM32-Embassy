@@ -1,136 +1,46 @@
-//! The 3H's filter use and life (4:5 hours, 4:3 percent) from the EEPROM, and how the air
-//! wears the filter.
-
+//! Filter wear, authenticated usage and limits with no readable tag.
 mod harness;
-use harness::three_h::*;
-use std::collections::BTreeSet;
 
-fn seed_word(s: &Sim, offset: usize, value: u32) {
-    let mut ee = s.b.ee.borrow_mut();
-    for (i, b) in value.to_le_bytes().into_iter().enumerate() {
-        ee.poke(offset + i, b);
-    }
+#[path = "filter/filter_tag.rs"]
+mod filter_tag;
+#[path = "filter/wear.rs"]
+mod wear;
+
+crate::scenarios! { [mb3] {
+    filter_tag::closing_the_door_recovers_a_silent_reader,
+    wear::stored_filter_values_are_reported,
+    wear::heavy_air_wears_at_twice_the_rate,
+    wear::medium_air_wears_at_one_and_a_half_times_the_rate,
+    wear::clean_air_wears_at_the_base_rate,
+    wear::a_stopped_fan_does_not_wear_the_filter,
+    wear::an_unrecognised_eeprom_gives_no_filter_values,
+    wear::an_out_of_range_filter_life_falls_back_to_the_default,
+    wear::an_exhausted_filter_reports_zero,
+    wear::requires_current_readable_tag_to_set_use,
+    wear::compares_a_returning_tag_after_an_unreadable_replacement,
+    wear::recovers_an_interrupted_filter_binding_from_its_tag,
+} }
+
+macro_rules! transfer_filter_scenarios {
+    ([$($board:ident),+] { $(filter_tag::$case:ident,)+ }) => {
+        crate::scenarios! { [$($board),+] {
+            filter_tag::counts_the_filter_on_its_tag,
+            filter_tag::does_not_wear_while_powered_off,
+            filter_tag::finds_a_new_tag_after_failed_scans,
+            filter_tag::retries_after_the_selected_tag_is_replaced,
+            $(filter_tag::$case,)+
+        } }
+    };
 }
 
-fn seed_filter(s: &Sim, used: u32, max: u32) {
-    seed_word(s, 0x0244, used);
-    seed_word(s, 0x0298, max);
-}
+transfer_filter_scenarios! { [mb5, vb4] {
+    filter_tag::needs_a_tag_for_the_top_favorite,
+    filter_tag::needs_a_readable_tag_above_600,
+    filter_tag::describes_its_filter,
+    filter_tag::leaves_a_silent_tag_alone,
+    filter_tag::resets_a_hanging_reader,
+} }
 
-/// Runs `duration` ms, reads 4:5 and 4:3 at the end, and returns every
-/// value of each since `since` (reports and reads).
-fn collect_filter(s: &mut Sim, since: u64, duration: u64) -> (Vec<i64>, Vec<i64>) {
-    s.run(duration);
-    s.get(4, 5);
-    s.get(4, 3);
-    let parse = |v: Vec<String>| v.iter().map(|x| x.parse().unwrap()).collect::<Vec<i64>>();
-    (parse(s.b.host.values_since(4, 5, since)), parse(s.b.host.values_since(4, 3, since)))
-}
-
-fn only_filter(s: &mut Sim, since: u64, duration: u64, hours: i64, pct: i64, failure: &str) {
-    let (h, p) = collect_filter(s, since, duration);
-    assert!(!h.is_empty(), "{failure} (no 4:5)");
-    let hs: BTreeSet<_> = h.iter().copied().collect();
-    let ps: BTreeSet<_> = p.iter().copied().collect();
-    assert!(hs == BTreeSet::from([hours]) && ps == BTreeSet::from([pct]), "{failure} (4:5 {h:?}, 4:3 {p:?})");
-}
-
-fn set_manual_level(s: &mut Sim, level: u32) {
-    assert_eq!(s.set(2, 5, "3"), 0, "filter: manual mode refused");
-    assert_eq!(s.set(2, 4, &level.to_string()), 0, "filter: level refused");
-}
-
-/// Wear follows the PM2.5 class of the air, not the fan level: header 0x43
-/// frames are reported raw, so `pm` is the value the firmware classifies.
-fn wear_window(s: &mut Sim, used: u32, pm: u16, level: u32, early: u64, later: u64) {
-    seed_filter(s, used, 3500);
-    s.b.pms.borrow_mut().header = 0x43;
-    s.b.pms.borrow_mut().pm25 = pm;
-    s.establish();
-    set_manual_level(s, level);
-    let (h, p) = collect_filter(s, 0, early);
-    assert!(h.contains(&100), "wear: initial hour missing");
-    assert!(p.contains(&97), "wear: initial life missing");
-    assert!(!h.contains(&101), "wear: advanced too early");
-    let since = s.now_ms();
-    let (h, _) = collect_filter(s, since, later);
-    assert!(h.contains(&101), "wear: next hour missing");
-}
-
-#[test]
-fn stored_filter_values_are_reported() {
-    let mut s = prepare_link();
-    seed_filter(&s, 360_000, 3500);
-    s.establish();
-    only_filter(&mut s, 0, 3000, 100, 97, "seed: stored values missing");
-}
-
-#[test]
-fn heavy_air_wears_at_twice_the_rate() {
-    let mut s = prepare_link();
-    // PM2.5 200 is above 150. The first second, before a reading, counts
-    // light: shorter than the early-window margin. The lowest level shows
-    // the fan speed does not decide the class.
-    wear_window(&mut s, 363_580, 200, 1, 7000, 7000);
-}
-
-#[test]
-fn medium_air_wears_at_one_and_a_half_times_the_rate() {
-    let mut s = prepare_link();
-    // PM2.5 100: above the default "good" threshold 75, at most 150.
-    wear_window(&mut s, 363_570, 100, 2, 16_000, 8000);
-}
-
-#[test]
-fn clean_air_wears_at_the_base_rate() {
-    let mut s = prepare_link();
-    // PM2.5 20 at the highest level: still light.
-    wear_window(&mut s, 363_590, 20, 3, 7000, 7000);
-}
-
-#[test]
-fn a_stopped_fan_does_not_wear_the_filter() {
-    let mut s = prepare_link();
-    seed_filter(&s, 363_590, 3500);
-    s.establish();
-    assert_eq!(s.set(2, 2, "false"), 0, "stopped: power off refused");
-    let (h, _) = collect_filter(&mut s, 0, 20_000);
-    assert!(h.contains(&100), "stopped: initial hour missing");
-    assert!(!h.contains(&101), "stopped: advanced while off");
-    s.b.set_door(true);
-    assert_eq!(s.set(2, 2, "true"), 0, "stopped: power on refused");
-    let since = s.now_ms();
-    let (h, _) = collect_filter(&mut s, since, 20_000);
-    assert!(!h.contains(&101), "stopped: advanced with door open");
-    // Two-sided: with the door closed again the same demand does wear the filter.
-    s.b.set_door(false);
-    let since = s.now_ms();
-    let (h, _) = collect_filter(&mut s, since, 16_000);
-    assert!(h.contains(&101), "stopped: no wear after the door closed");
-}
-
-#[test]
-fn an_unrecognised_eeprom_gives_no_filter_values() {
-    let mut s = prepare_link();
-    s.b.ee.borrow_mut().blank();
-    s.establish();
-    s.run(5000);
-    assert_eq!(s.get(4, 5), "-4004", "unknown: 4:5 has a value");
-    assert_eq!(s.get(4, 3), "-4004", "unknown: 4:3 has a value");
-}
-
-#[test]
-fn an_out_of_range_filter_life_falls_back_to_the_default() {
-    let mut s = prepare_link();
-    seed_filter(&s, 1_260_000, 0);
-    s.establish();
-    only_filter(&mut s, 0, 3000, 350, 90, "seed: default life missing");
-}
-
-#[test]
-fn an_exhausted_filter_reports_zero() {
-    let mut s = prepare_link();
-    seed_filter(&s, 7_203_600, 2000);
-    s.establish();
-    only_filter(&mut s, 0, 3000, 2001, 0, "seed: exhausted life missing");
-}
+transfer_filter_scenarios! { [meb1, za1] {
+    filter_tag::reads_again_when_the_reader_answers,
+} }

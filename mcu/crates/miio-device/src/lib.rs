@@ -3,20 +3,22 @@
 //! The MCU polls with `get_down` and answers the properties the ESP32 firmware
 //! (<https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter>) maps, with the stock v17 grammar and
 //! result codes so the stock ESP32 works too (`docs/MIIO_PARITY.md`).
-//! Our extensions live in MIIO service 91 (`docs/MIIO_EXTENSIONS.md`); nothing of it goes out
-//! before the host has read 91:1 (the extension is *armed*).
+//! Service 91 accepts explicit GET requests, including 91:5, before the probe.
+//! Reading 91:1 turns on spontaneous extension reports (`docs/MIIO_EXTENSIONS.md`).
 //!
 //! No allocation. No function panics on input. A byte stream that is not MIIO is discarded
-//! and does not change the [`View`] the caller supplies.
+//! and does not change the [`DeviceState`] the caller supplies.
+//! Follow GET from `line.rs` through `device/downlink.rs` to `wire_value.rs`.
+//! For the 91:5 version source and a full exchange see `link-service/src/version.rs`
+//! and `link-service/tests/service91.rs`.
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod device;
 mod line;
-mod mb3;
 pub mod profile;
 mod progress;
-mod reply;
+mod properties_3h;
 mod request;
 mod result_code;
 mod service91;
@@ -24,15 +26,16 @@ mod state;
 mod text;
 mod wire_value;
 
-pub use device::{Commission, Device};
+pub use device::{CommissioningAnswer, Device};
+pub use line::{PropertyRequest, parse_network_reply, parse_property_request};
 pub use progress::UpdateProgress;
-pub use request::{NetState, Pending, Scalar, SetProp};
+pub use request::{NetState, PendingRequest, PropertyWrite, WrittenValue};
 pub use result_code::code;
 pub use service91::{
-    CURVE_FIELDS, EXT_SIID, EXTENSION_VERSION, LastStop, Service91, caps, service91_listed,
-    service91_writable,
+    CURVE_FIELDS, EXTENSION_SERVICE, EXTENSION_VERSION, LastStop, Service91, capabilities,
+    service91_listed, service91_writable,
 };
-pub use state::{Ext, View};
+pub use state::{DeviceState, Values3h};
 
 /// Bytes of text before the CR. Same limit as in the ESP32 firmware.
 pub const LINE_MAX: usize = 511;
@@ -44,7 +47,7 @@ pub const REPLY_MS: u64 = 1000;
 /// Pause before an identity line (`model`, `ble_config`, `mcu_version`) is sent again after a
 /// reply other than `ok`. The stock MCU repeats `model` at this cadence until it is acknowledged.
 pub const IDENTITY_RETRY_MS: u64 = 300;
-/// The extension is disarmed after this long without an answer to `get_down` (`MIIO_EXTENSIONS.md` §2).
+/// A host counts as extended until this long without an answer to `get_down` (`MIIO_EXTENSIONS.md` §2).
 pub const PEER_LOST_MS: u64 = 3000;
 /// Sends of the commissioning request (`event_occured 91 1`) before it is given up.
 pub const COMMISSION_TRIES: u8 = 3;
@@ -53,7 +56,7 @@ pub const SERVICE91_REPORT_MIN_MS: u64 = 200;
 /// A report the host answered with `error` is not sent again before this.
 pub const REPORT_RETRY_MS: u64 = 5_000;
 /// A host with the extension reads 91:1 long before this.
-pub const PLAIN_HOST_MS: u64 = 30_000;
+pub const ORIGINAL_HOST_MS: u64 = 30_000;
 /// A host that starts again leaves polls unanswered for at least this long.
 const HOST_GAP_MS: u64 = 1000;
 /// Sends of a `restore` before giving up without an `ok`.
@@ -61,7 +64,7 @@ pub const RESTORE_TRIES: u8 = 3;
 /// BLE product id the stock MCU announces with `ble_config set` after `model`.
 pub const BLE_PRODUCT: u16 = 1182;
 /// Properties in one `get_properties` or `set_properties`: the stock MCU's loop limit (32).
-pub const BATCH: usize = 32;
+pub const BATCH_MAX: usize = 32;
 /// Events waiting for the ESP32's `ok`.
 pub const EVENT_QUEUE: usize = 4;
 /// Sends of one event before it is dropped without an `ok`.

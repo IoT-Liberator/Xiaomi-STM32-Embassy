@@ -13,6 +13,8 @@ test = false
 doctest = false
 
 [dependencies]
+# Share the build inventory. Expected behavior comes from the scenarios and tests/functions/model_expectations.md.
+slot-image = { path = "../../mcu/crates/slot-image" }
 # One pinned revision for both.
 cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb" }
 cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb" }
@@ -23,3 +25,22 @@ debug = 1
 
 # Its own workspace: the simulator is not a dependency of the firmware.
 [workspace]
+
+[dev-dependencies]
+# The register probe reads the linked port layout from DWARF.
+gimli = { version = "=0.34.0", default-features = false, features = ["read"] }
+object = { version = "=0.37.3", default-features = false, features = ["read_core", "elf", "std"] }
+
+# Runs from reset with a loader, independently of the application suites.
+[[test]]
+name = "bootloader"
+path = "../stock-bootloader/main.rs"
+
+# Private stock images are optional, independently of the synthetic loader tests.
+[[test]]
+name = "stock"
+path = "../stock-bootloader/startup.rs"
+
+[[test]]
+name = "segmented"
+path = "../segmented/scenarios.rs"

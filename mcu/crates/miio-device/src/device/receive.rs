@@ -1,17 +1,18 @@
 //! From the bytes of the UART to lines, and what each line changes: a command of the host, or its
-//! answer to a line of ours. [`Device::push`] calls it.
+//! answer to a line of ours. [`Device::push`] calls it. A response to `get_down`
+//! goes to `downlink.rs` for dispatch and reply.
 
-use super::{Ack, Announce, Device, Owe, Phase, Step, UpdateFw, Wait};
+use super::{Device, DueReply, IdentityLine, IdentityScope, Phase, SentLine, Wait};
 use crate::line::{self, Parsed};
 use crate::profile::Startup;
 use crate::service91::service91_merge;
 use crate::{
-    BATCH, Commission, EVENT_TRIES, EXT_SIID, HOST_GAP_MS, IDENTITY_RETRY_MS, LINE_MAX, NetState,
-    REPORT_RETRY_MS, TEXT_MAX, TIME_QUERY_MS, code,
+    CommissioningAnswer, EVENT_TRIES, HOST_GAP_MS, IDENTITY_RETRY_MS, LINE_MAX, REPORT_RETRY_MS,
+    TIME_QUERY_MS,
 };
 
 impl Device {
-    fn note_exchange(&mut self) {
+    pub(super) fn note_exchange(&mut self) {
         self.exchanged = true;
     }
 
@@ -62,21 +63,21 @@ impl Device {
                 self.heard_ms = now_ms;
                 self.accept_down(parsed);
             }
-            Phase::Await(Wait::Ack {
-                kind: Ack::Net | Ack::Time,
+            Phase::Await(Wait::SentLine {
+                kind: SentLine::Net | SentLine::Time,
                 ..
             }) => {
                 self.phase = Phase::Idle;
                 self.accept_query(now_ms);
             }
-            Phase::Await(Wait::Ack {
-                kind: Ack::Commission,
+            Phase::Await(Wait::SentLine {
+                kind: SentLine::CommissioningAnswer,
                 ..
             }) => {
                 self.phase = Phase::Idle;
                 let outcome = match parsed {
-                    Parsed::Ok => Some(Commission::Accepted),
-                    Parsed::Error => Some(Commission::Refused),
+                    Parsed::Ok => Some(CommissioningAnswer::Accepted),
+                    Parsed::Error => Some(CommissioningAnswer::Refused),
                     _ => None,
                 };
                 if let Some(outcome) = outcome {
@@ -87,7 +88,7 @@ impl Device {
                     self.commission_unanswered();
                 }
             }
-            Phase::Await(Wait::Ack { kind, .. }) => {
+            Phase::Await(Wait::SentLine { kind, .. }) => {
                 self.phase = Phase::Idle;
                 self.accept_ack(now_ms, kind, matches!(parsed, Parsed::Ok));
             }
@@ -95,111 +96,38 @@ impl Device {
         }
     }
 
-    fn accept_down(&mut self, parsed: &Parsed) {
-        match *parsed {
-            Parsed::DownNone => self.note_exchange(),
-            Parsed::DownNet(state) => {
-                self.net = Some(state);
-                self.note_exchange();
-            }
-            Parsed::DownUpdating(percent) => {
-                self.net = Some(NetState::Updating);
-                self.progress.note(percent);
-                self.note_exchange();
-            }
-            Parsed::DownGet { n, id } => {
-                // Armed from the answer to a read of 91:1 on (`MIIO_EXTENSIONS.md` §2).
-                if id
-                    .iter()
-                    .take(usize::from(n))
-                    .any(|&pair| pair == (EXT_SIID, 1))
-                {
-                    self.armed = true;
-                    self.ever_armed = true;
-                }
-                self.owe = Owe::Get { n, id };
-                self.note_exchange();
-            }
-            Parsed::DownSet { n, prop, text } => {
-                self.text_index = text.2;
-                let (start, end) = (usize::from(text.0), usize::from(text.1));
-                let bytes = self.rx.get(start..end).unwrap_or_default();
-                let len = bytes.len().min(TEXT_MAX);
-                self.text_complete = bytes.len() <= TEXT_MAX;
-                if let (Some(dst), Some(src)) = (self.text.get_mut(..len), bytes.get(..len)) {
-                    dst.copy_from_slice(src);
-                }
-                self.text_len = u8::try_from(len).unwrap_or(0);
-                self.owe = Owe::Set {
-                    n,
-                    prop,
-                    code: [code::UNKNOWN; BATCH],
-                    settled: false,
-                };
-                self.note_exchange();
-            }
-            Parsed::DownAction { siid, aiid } => {
-                self.owe = Owe::Action {
-                    siid,
-                    aiid,
-                    code: code::UNKNOWN,
-                    settled: false,
-                };
-                self.note_exchange();
-            }
-            Parsed::DownModelReq => {
-                self.step = Step::Model;
-                self.announce = Announce::One;
-                self.note_exchange();
-            }
-            Parsed::DownVersionReq => {
-                if self.version.is_some() {
-                    self.step = Step::Version;
-                    self.announce = Announce::One;
-                }
-                self.note_exchange();
-            }
-            Parsed::DownUnknown => {
-                self.owe = Owe::Unknown;
-                self.note_exchange();
-            }
-            Parsed::DownUpdateFw(worded) if !worded || self.profile().update_words => {
-                self.update = UpdateFw::Requested;
-                self.owe = Owe::None;
-            }
-            Parsed::Ok | Parsed::Error | Parsed::Other | Parsed::DownUpdateFw(_) => {}
-        }
-    }
-
-    fn accept_ack(&mut self, now_ms: u64, kind: Ack, good: bool) {
+    fn accept_ack(&mut self, now_ms: u64, kind: SentLine, good: bool) {
         match kind {
-            Ack::Restore => {
+            SentLine::Restore => {
                 if good {
                     self.restore_left = 0;
                     self.note_exchange();
                 }
             }
-            Ack::Echo | Ack::Model | Ack::BleConfig | Ack::Version => {
+            SentLine::Echo | SentLine::Model | SentLine::BleConfig | SentLine::Version => {
                 if good {
                     // Each identity line advances only on its own `ok`.
                     self.step = match (self.announce, kind, self.profile.startup) {
-                        (Announce::One, _, _) => Step::Ready,
-                        (_, Ack::Echo, _) => Step::Model,
-                        (_, Ack::Model, Startup::Legacy(_)) => Step::BleConfig,
-                        (_, Ack::Model, _) | (_, Ack::BleConfig, Startup::Legacy(_))
+                        (IdentityScope::One, _, _) => IdentityLine::Ready,
+                        (_, SentLine::Echo, _) => IdentityLine::Model,
+                        (_, SentLine::Model, Startup::BleBeforeVersion(_)) => {
+                            IdentityLine::BleConfig
+                        }
+                        (_, SentLine::Model, _)
+                        | (_, SentLine::BleConfig, Startup::BleBeforeVersion(_))
                             if self.version.is_some() =>
                         {
-                            Step::Version
+                            IdentityLine::Version
                         }
                         (
                             _,
-                            Ack::Model | Ack::Version,
+                            SentLine::Model | SentLine::Version,
                             Startup::VersionFirst { ble: Some(_), .. },
-                        ) => Step::BleConfig,
-                        _ => Step::Ready,
+                        ) => IdentityLine::BleConfig,
+                        _ => IdentityLine::Ready,
                     };
-                    if matches!(self.step, Step::Ready) {
-                        self.announce = Announce::Full;
+                    if matches!(self.step, IdentityLine::Ready) {
+                        self.announce = IdentityScope::Full;
                     }
                     self.identity_at = now_ms;
                     self.note_exchange();
@@ -207,7 +135,7 @@ impl Device {
                     self.identity_at = now_ms.saturating_add(IDENTITY_RETRY_MS);
                 }
             }
-            Ack::Report => {
+            SentLine::Report => {
                 if good {
                     self.reported = self.pending_report;
                     self.note_exchange();
@@ -219,7 +147,7 @@ impl Device {
                 }
                 self.pending_report = None;
             }
-            Ack::Service91Report => {
+            SentLine::Service91Report => {
                 if good && let Some(sent) = self.service91_pending {
                     service91_merge(&mut self.service91_reported, sent);
                     self.note_exchange();
@@ -228,13 +156,13 @@ impl Device {
                 }
                 self.service91_pending = None;
             }
-            Ack::Result => {
-                self.owe = Owe::None;
+            SentLine::Result => {
+                self.owe = DueReply::None;
                 if good {
                     self.note_exchange();
                 }
             }
-            Ack::Event => {
+            SentLine::Event => {
                 if good {
                     self.pop_event();
                     self.note_exchange();
@@ -242,12 +170,12 @@ impl Device {
                     self.pop_event();
                 }
             }
-            Ack::Net | Ack::Time | Ack::Commission => {}
+            SentLine::Net | SentLine::Time | SentLine::CommissioningAnswer => {}
         }
     }
 
     /// The answer to `net` (a network token) or `time posix` (decimal seconds; 0 is no time,
-    /// v17 `0x0800C7C4`). The time itself is not kept: it only sets when to ask again. Anything
+    /// as in v17). The time itself is not kept: it only sets when to ask again. Anything
     /// else is ignored.
     fn accept_query(&mut self, now_ms: u64) {
         let reply = self.rx.get(..self.rx_len).unwrap_or_default();

@@ -1,5 +1,5 @@
-//! Boot attempts counted in a RAM word that survives a reset, and what a fault
-//! does with them. Where the word lies is the board's business.
+//! Boot attempts survive a warm reset in reserved RAM or backup registers.
+//! Each board supplies storage for the same encoded record.
 /// Record signature.
 pub const MAGIC: u32 = 0xB07A;
 /// Attempts before returning to the loader.
@@ -165,7 +165,7 @@ impl HealthyGate {
 mod tests {
     use super::*;
     #[test]
-    fn record_and_decisions() {
+    fn every_record_word_leads_to_the_right_boot_and_fault_action() {
         for count in 0u8..=255 {
             for complement in 0u8..=255 {
                 let word = MAGIC << 16 | u32::from(count) << 8 | u32::from(complement);
@@ -231,6 +231,10 @@ mod tests {
             assert_eq!(stopped(false, why), (1..=3).contains(&why), "{why}");
             assert_eq!(stopped(true, why), why != why::HAND_OVER, "{why}");
         }
+    }
+
+    #[test]
+    fn a_kept_byte_needs_its_own_tag_and_its_complement() {
         for value in 0..=255 {
             assert_eq!(untagged(7, tagged(7, value)), Some(value));
             assert_eq!(untagged(8, tagged(7, value)), None);
@@ -238,7 +242,7 @@ mod tests {
         }
     }
     #[test]
-    fn gate_requires_consecutive_progress_and_handles_wrap() {
+    fn a_start_is_healthy_only_after_progress_without_a_gap() {
         let mut gate = HealthyGate::new(0);
         for _ in 0..10 {
             assert!(!gate.slice(0));

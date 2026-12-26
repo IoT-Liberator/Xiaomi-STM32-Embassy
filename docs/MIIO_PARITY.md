@@ -3,10 +3,16 @@
 Start with the model in the [startup announcement](LINK_SERVICE.md#startup).
 An address such as `2:1` can mean fault on one purifier and power on another.
 Properties, actions and events also use independent namespaces. The [3H v17
-cache](../mcu/crates/miio-device/src/mb3.rs) and [other four profiles](../mcu/crates/profiles/src/wire.rs)
+cache](../mcu/crates/miio-device/src/properties_3h.rs) and [other four profiles](../mcu/crates/profiles/src/wire.rs)
 share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables say what the
 firmware of each model answers. [Where the original does otherwise](#differences-from-the-original-firmware)
 is a table of its own.
+
+Power writes change the requested state. A latched motor fault survives power writes
+and a processor reset. See [local restart](PANEL_INPUT.md) for panel controls.
+A 3H with a [confirmed open door](DRIVERS_DOOR_FAN.md#3h) answers
+`down set_properties 2 2 true` with `result 2 2 1`. OFF remains writable.
+Opening the door long enough to cancel a run leaves `2:2` false after closure.
 
 ## Common property lookup
 
@@ -56,10 +62,12 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
   4 and 4 Pro report 1 for the particle sensor or 2 for climate, with a
   separate stalled-motor event. 4 and 4 Pro add 4 for a missing filter tag. Zero means no listed condition. [Service 91](MIIO_EXTENSIONS.md#faults-and-identity)
   can report several conditions together.
-- [app-purifier](../mcu/apps/app-purifier/src/lib.rs) takes the filter life
-  from the [filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi). Without a
-  readable tag these reads return `-4004` and do not appear in reports. This also
-  prevents a spent-filter transition.
+- The [3H filter account](FILTER_LIFE.md#3h-tag-reconciliation) starts from
+  recognised EEPROM and reconciles a readable tag. An interrupted UID
+  update requires a complete tag read. Elite, 4, 4 Pro and Smartmi take
+  filter life from the [tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi).
+  Without a readable tag those four omit the values from reports and
+  return `-4004`. This also prevents a spent-filter transition.
 
 ## Additional product properties
 
@@ -84,7 +92,8 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 | 4, 4 Pro | 11:2 | R | Mean of the PM2.5 samples, one every five minutes switched on |
 | Elite | 2:6, 2:7 | R W | [Plasma stage and UV lamp](#ionizer-plasma-and-uv) may run |
 | 4, 4 Pro | 2:6 | R W | [Ionizer](#ionizer-plasma-and-uv) may run |
-| Elite | 9:8, 11:4 | | As on 4 and 4 Pro |
+| Elite | 9:8 | R | Reset cause as on 4 and 4 Pro |
+| Elite | 11:4 | R W | Countdown as on 4 and 4 Pro |
 | Elite | 9:12 | R | Areas in m² for the fifteen favorite levels |
 | Elite | 10:1 | W | Used filter hours, 0–10000 |
 | Elite | 12:1, 12:3 | R | Filter tag UID, first byte first, and tag page 5 as on 4 Pro |
@@ -107,8 +116,10 @@ Smartmi nor are 9 and 12 to 14.
 The original controllers of Elite, 4 and 4 Pro announce `set_mcu_auto_ota on` at
 their start. This firmware does not.
 
-Service 12 values are quoted. Without a tag they read as zeros and are not
-reported. The original firmware of both models takes any number on `9:2`.
+On Elite, 4 and 4 Pro the service 12 tag values are quoted. Without a tag
+they read as zeros and are omitted from reports. On Smartmi service 12
+counts running time and service 14 identifies the tag. The original
+firmware of 4 and 4 Pro takes any number on `9:2`.
 
 The [coarse index](DRIVER_PMS.md) has no
 mass unit and remains separate from PM10.
@@ -148,7 +159,7 @@ cannot be read. The Elite's plasma stays off in Sleep, where `2:6` reads false,
 until it is switched on there. Switching it off in any mode ends that. Off in Sleep
 does not change the other modes. The outputs are low from the first instructions
 until the settings are known. They go off at once, from the interrupt that stops
-the fan, at an open door or lid, on a fault and on 4 Pro when the
+the fan, at an open door or lid, on a fault and when the
 [deadline](SUPERVISOR_DEADLINE.md) is missed. They are also off during a stall
 pause and the update hold. The originals keep them on during a stall pause.
 Opening a contact switches the unit off, so closing it switches nothing on.
@@ -179,21 +190,18 @@ Elite and Smartmi have a light of their own:
 |---|---|---|
 | 3H, 4, 4 Pro | PM2.5 of an [H43 sensor](DRIVER_PMS.md#h43-identity-and-calibration) as sent | Divided by the sensor's own coefficient, on purpose: at 115 % a raw 60 reads 52 |
 | 3H, 4, 4 Pro | After a power cut the controller alone comes back switched off, with the child lock off. What the original ESP32 then does has not been seen | Comes back in its mode, with the lock as it was |
-| 3H | `3:6` ends at 600 | At 999 for a host that knows [service 91](MIIO_EXTENSIONS.md), otherwise at 600 |
-| 3H | Auto from 11 to 20 µg/m³ keeps the speed it had, also a high one after a quick drop | Goes down to 165 Hz |
-| 3H | Auto stays at the lowest speed when PM2.5 rises from clean air to 36–42 or to within 7 of the second limit | Goes to 165 Hz or, above that limit, one step short |
-| 4 | Auto from 17 to 20 µg/m³ keeps the speed it had | Goes down to the second step |
-| All four | An action it does not know gets an empty `result` | `-4003` |
+| 3H | `3:6` ends at 600 | Wire limit 1000 for an [extended host](MIIO_EXTENSIONS.md), otherwise 600 |
+| Elite, 4, 4 Pro, Smartmi | An action it does not know gets an empty `result` | `-4003` |
 | 4, 4 Pro, Elite | `9:11` reads −1 or 0 | Not provided, its meaning is not known |
 | 4, 4 Pro, Elite | A favorite speed that was never stored reads −1, its index 12 | The speed and index in use |
 | 4, 4 Pro | A display unit that was never stored reads −1 | 1, Celsius |
 | Elite | `9:10`, `12:2`, `12:4` and `12:5` read constants | Not provided |
 | Smartmi | `13:5`, `13:7`, `15:8`–`15:12` read constants | Not provided |
 | Smartmi | A property it does not know gets no answer | `-4001` |
-| 4 Pro, Smartmi | Auto looks at the air every two seconds | At each reading |
+| 4 Pro | Some 4 s intervals between fan speed changes at four particle frames per second in simulation | [Fixed 2 s interval](AUTO_CURVE.md#1-normal-operation-across-products) |
 | 4 Pro, Smartmi | The line of the fan's clock rests high with the fan stopped | Low |
 | 4, 4 Pro | A device that holds the sensor bus blocks it, and settings are not stored | [The bus is freed](DRIVER_I2C.md#a-blocked-bus) |
-| Elite, 4, 4 Pro | The tag reader keeps running between scans | Held in reset |
+| Elite, 4, 4 Pro | Reset state between scans remains unconfirmed | [CLRC663](DRIVER_RFID.md#start-of-the-reader) out of reset with RF field off |
 | Elite | The timer of the buzzer keeps its last pitch between tones, without a sound | Off |
 | 4 | The air-quality light at 985 Hz | 1000 Hz |
 | Smartmi | All lights on for two seconds after power is applied. The light fades in and stays on during an update | No test, no fading, dark during an update |
@@ -213,7 +221,7 @@ wire order, are
 
 The following table supplements the common properties with the 3H's
 [EEPROM slots](EEPROM_LAYOUT.md) and v17-specific controls. Stored settings
-are read from a recognized image. [Persistence](../mcu/apps/app-3h/src/control/mb3.rs)
+are read from a recognized image. [Persistence](../mcu/apps/purifier/src/storage/settings/calibration.rs)
 validates them before application and schedules writes on change.
 
 | ID | Access | Meaning and storage |
@@ -223,7 +231,7 @@ validates them before application and schedules writes on change.
 | 5:1, 6:1, 7:1 | R W | Buzzer, brightness and lock in `0x1D`, `0x1C` and `0x43` |
 | 6:6 | R W | Display enable. Off saves the preceding nonzero level in RAM. On restores it or defaults to Bright |
 | 9:1 | R W | Filter lifetime, 2000–6000 h, `0x69` |
-| 9:2 | R W | Used hours, 0 to lifetime. SET requires a recognized EEPROM and tag. Zero requests [filter reset](FILTER_LIFE.md) |
+| 9:2 | R W | Used hours, 0 to lifetime. SET requires recognized EEPROM, a closed door and a readable current tag. Zero clears [use](FILTER_LIFE.md#persistence-and-reset) without restarting the save interval |
 | 10:1–10:7 | R | Auto steps `10:1` and `10:4`, manual levels 3/2/1 at `10:2`, `10:3`, `10:5`, Sleep `10:6`, Favorite `10:7`. Slots `0x4A` down to `0x45`, then `0x4B` |
 | 10:2, 10:3, 10:5–10:7 | W | Speed, 300–2200 RPM. Updates the speed table |
 | 10:8 | R W | Measured RPM on GET. SET requests 300–2200 RPM until the mode generation changes, subject to supervision |
@@ -250,7 +258,7 @@ validates them before application and schedules writes on change.
 | 15:10 | R | Current manual level, same value as `2:4` |
 | 15:12 | R W | Display unit, `0x77`. A valid write changes it only when country is 1 |
 
-[Filter accounting](../mcu/apps/app-3h/src/filter.rs) updates time, volume
+[Filter accounting](../mcu/apps/purifier/src/storage/filter.rs) updates time, volume
 and PM2.5 statistics every 300 running seconds. Counters above `i32::MAX`
 are unavailable. Action `4:1` is absent from the v17 action table and returns
 `-4003`. Each locked short touch reaching the lock check requests event `8:1`.
@@ -269,5 +277,5 @@ The exact repetition threshold of the stock firmware is unconfirmed.
 
 [Service 91](MIIO_EXTENSIONS.md#result-codes-and-payload-limits) adds
 `-4006` for stale conditional writes. See the [link tests](../mcu/crates/link-service/tests/)
-and [product replay tests](../mcu/apps/app-purifier/tests/replay.rs) for
+and [product replay tests](../mcu/apps/purifier/tests/replay.rs) for
 synthetic request and response sequences.

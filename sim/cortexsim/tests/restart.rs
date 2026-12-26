@@ -1,23 +1,32 @@
-//! What ends a run and what comes after it, the same on all five models: a fault, a
-//! panic or a hang of the running firmware stops the fan and starts it again in the
-//! saved mode. The third one stays stopped until a power cycle. The loaders are not
-//! here: a reset starts the application again. The module `mb3` is for the 3H only.
+//! A fault, panic or hang stops the fan. The first two resets restore the
+//! saved mode unless a contact cancelled power (`restart/contact_stop.rs`)
+//! or a stall latched. The third stop lasts until a power cycle. There is
+//! no loader here. A reset enters the application directly.
 //!
 //! `fault_stop.rs` has the 3H's stop itself, `four_pro.rs` the failed starts of the 4 Pro,
-//! `boards_with_update_loader.rs` and `boards_with_loader_mark.rs` the way into a loader, and
-//! `main_loop_timing.rs` how far the main loop stays from its deadline.
+//! `update/handover.rs` and `update/page_mark.rs` the way into a loader, and
+//! `main_loop_timing.rs` the effect of a stalled task on motor timing.
 
 mod harness;
+#[path = "restart/contact_stop.rs"]
+mod contact_stop;
+#[path = "restart/saved_settings.rs"]
+mod saved_settings;
 
-use harness::any_board::{MiioLink, Other, ThreeH, Unit, both};
+crate::scenarios! { [meb1, mb5, vb4, za1] {
+    contact_stop::a_contact_edge_before_the_motor_tick_survives_reset,
+    contact_stop::an_unwritable_eeprom_cannot_revive_a_cancelled_request,
+} }
+
+use harness::unit::{MiioLink, Transfer, Slot, Unit, both};
 use harness::run_ends::End;
 
-const ENDS: [End; 5] = [End::Fault, End::Panic, End::Hang, End::MaskedHang, End::Late];
+const ENDS: [End; 6] = [End::Fault, End::Panic, End::Hang, End::MaskedHang, End::Late, End::NoStackLeft];
 
 /// Twice it starts again in its mode, the third time it stays stopped. Only a power
 /// cycle ends that.
 #[test]
-fn starts_again_twice_after_any_stop() {
+fn the_unit_starts_again_twice_after_any_stop_and_stays_stopped_after_the_third() {
     std::thread::scope(|scope| {
         for how in ENDS {
             scope.spawn(move || {
@@ -52,11 +61,11 @@ fn starts_again_twice_after_any_stop() {
 fn power_cycle(u: &mut Unit) {
     const POWER: u32 = 1 << 27 | 1 << 26;
     match &mut u.board {
-        ThreeH(s) => {
+        Slot(s) => {
             let table = s.b.boot_vtor;
             s.b.mcu.system_reset(POWER, Some(table));
         }
-        Other(s) => {
+        Transfer(s) => {
             let table = s.b.start;
             s.b.mcu.system_reset(POWER, Some(table));
         }
@@ -65,7 +74,7 @@ fn power_cycle(u: &mut Unit) {
 
 /// Ten good minutes, and the count begins again.
 #[test]
-fn forgets_the_stops_after_ten_good_minutes() {
+fn the_unit_forgets_its_stops_after_ten_good_minutes() {
     let mut u = Unit::running();
     for n in 1..=4 {
         if n == 3 {
@@ -80,12 +89,12 @@ fn forgets_the_stops_after_ten_good_minutes() {
 
 /// `91:7` names the cause, the part that ran and the reason, on every model.
 #[test]
-fn tells_how_the_last_run_ended() {
+fn service_91_tells_how_the_last_run_ended() {
     let mut u = Unit::fresh();
     u.run(1500);
     assert_eq!(u.get(91, 7), "\"0,0,0\"", "{}: at power-on", u.id);
-    // The 3H's motor goes on in its interrupt, so there the watchdog ends a hang.
-    let hang = if u.id == "mb3" { (End::Hang, "3", "0") } else { (End::Hang, "1", "3") };
+    // Motor supervision preempts a hang in thread mode. The watchdog resets the unit.
+    let hang = (End::Hang, "3", "0");
     for healthy in [true, false] {
         for (how, cause, why) in [(End::Fault, "1", "2"), (End::Panic, "1", "1"), hang, (End::MaskedHang, "3", "0"), (End::Late, "1", "3")] {
             let mut u = if healthy { Unit::running() } else { Unit::fresh() };
@@ -102,37 +111,87 @@ fn tells_how_the_last_run_ended() {
     }
 }
 
+/// A motor fault is cleared at the panel only, so a restart keeps it.
+#[test]
+fn keeps_its_latched_motor_over_a_restart() {
+    let mut u = Unit::running();
+    both!(u, b => b.fan.borrow_mut().stalled = true);
+    u.run(60_000);
+    both!(u, b => b.fan.borrow_mut().stalled = false);
+    assert_eq!(u.clock(), 0);
+    u.hang();
+    for _ in 0..200 {
+        u.run(100);
+        assert_eq!(u.clock(), 0, "the restart cleared the latch");
+    }
+    assert_eq!(u.resets(), 1);
+    power_cycle(&mut u);
+    u.run(12_000);
+    assert!(u.clock() > 0, "a power cycle clears it");
+}
+
 mod mb3 {
     use super::*;
 
-    /// The 3H's motor fault is cleared at the panel only, so a restart keeps it.
     #[test]
-    fn keeps_its_latched_motor_over_a_restart() {
+    fn a_sustained_opening_cancels_power_even_if_thread_mode_is_hung() {
         let mut u = Unit::running();
-        both!(u, b => b.fan.borrow_mut().stalled = true);
-        u.run(60_000);
-        both!(u, b => b.fan.borrow_mut().stalled = false);
-        assert_eq!(u.clock(), 0);
         u.hang();
-        for _ in 0..200 {
-            u.run(100);
-            assert_eq!(u.clock(), 0, "the restart cleared the latch");
-        }
+        u.door(true);
+        u.run(1500);
+        assert_eq!(u.clock(), 0);
+        let before = both!(u, b => b.fan.borrow().run_episodes);
+        u.door(false);
+        u.run(16_000);
         assert_eq!(u.resets(), 1);
-        power_cycle(&mut u);
-        u.run(12_000);
-        assert!(u.clock() > 0, "a power cycle clears it");
+        assert_eq!(both!(u, b => b.fan.borrow().run_episodes), before, "stale ON after watchdog");
+        assert_eq!(u.get(2, 2), "false");
+        u.on();
+        assert!(u.clock() > 0);
     }
 
     /// A debugger that halts the 3H's core stops the watchdog with it, like the timers of the
     /// supervisor.
     #[test]
-    fn watchdog_stands_still_with_its_core() {
+    fn halts_its_watchdog_with_its_core() {
         let mut u = Unit::running();
-        let ThreeH(s) = &mut u.board else { panic!("a scenario of the 3H") };
+        let Slot(s) = &mut u.board else { panic!("a scenario of the 3H") };
         const FREEZE: u32 = 0xE004_2008;
         const TIM2_TIM4_IWDG: u32 = 1 | 1 << 2 | 1 << 12;
         let sys = s.b.mcu.sys.clone();
         assert_eq!(sys.p.probe_read(&sys, FREEZE, 4) & TIM2_TIM4_IWDG, TIM2_TIM4_IWDG);
+    }
+}
+
+/// The program before this one chose a clock for the RTC. That choice outlasts a reset, and
+/// the failed starts are counted all the same.
+#[test]
+fn failed_starts_are_counted_with_a_clock_chosen_for_the_rtc() {
+    for (name, bdcr) in [("chosen", 0x0200), ("running", 0x8200)] {
+        let mut u = Unit::fresh();
+        let id = u.id;
+        // Clock and write access of the backup domain, and its control register.
+        let (enable, control) = if matches!(id, "mb3" | "meb1") { (0x4002_3840, 0x4002_3870) } else { (0x4002_101C, 0x4002_1020) };
+        let choose = |u: &mut Unit| {
+            both!(u, b => {
+                let sys = b.mcu.sys.clone();
+                for (at, bits) in [(enable, 0x1800_0000), (0x4000_7000, 0x100)] {
+                    let now = sys.p.read(&sys, at, 4);
+                    sys.p.write(&sys, at, 4, now | bits);
+                }
+                sys.p.write(&sys, control, 4, bdcr);
+            });
+        };
+        for failed in 1..=3 {
+            choose(&mut u);
+            // Behind the start of the HAL, before the healthy mark.
+            u.run(1500);
+            assert_eq!(u.failed_starts(), Some(failed), "{id}, {name}: the start is not counted");
+            // The fourth entry needs a simulated loader on 3H (see boot_attempt.rs).
+            if failed < 3 {
+                u.end(End::Fault);
+                u.run(10);
+            }
+        }
     }
 }

@@ -1,0 +1,24 @@
+//! Slot handoff and exception handling before and after the executor starts.
+#[cfg(hardware = "mb3")]
+pub(crate) mod fault;
+#[cfg(hardware = "mb3")]
+pub(crate) mod slot_entry;
+#[cfg(not(hardware = "mb3"))]
+use crate::note;
+#[cfg(not(hardware = "mb3"))]
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+    stop(note::PANIC)
+}
+
+#[cfg(not(hardware = "mb3"))]
+#[cortex_m_rt::exception]
+unsafe fn DefaultHandler(_irq: i16) {
+    stop(note::FAULT)
+}
+
+/// Resets or stays stopped, see `purifier_boards::start`.
+#[cfg(not(hardware = "mb3"))]
+fn stop(why: u8) -> ! {
+    purifier_boards::start::fault(why)
+}

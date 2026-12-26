@@ -1,16 +1,12 @@
 Board: mb3
 Suite: safety
-Fails: door_open_stops_the_clock_within_50_ms: door: clock still running after door open
+Fails: mb3::an_open_door_stops_the_fan_clock_within_50_ms: supervisor missed the open door
 
---- a/mcu/apps/app-3h/src/main.rs
-+++ b/mcu/apps/app-3h/src/main.rs
-@@ -130,7 +130,8 @@
-     }
- 
-     fn door(&mut self, now: Instant) -> Door {
--        self.filter.sample(now, self.door.is_high())
-+        let _ = self.filter.sample(now, self.door.is_high());
+--- a/mcu/apps/purifier/src/motor.rs
++++ b/mcu/apps/purifier/src/motor.rs
+@@ -143,3 +143,4 @@
+         self.outputs.sample(bits);
+-        door
++        let _ = door;
 +        Door::Closed
      }
- 
-     fn pulses(&mut self) -> u32 {

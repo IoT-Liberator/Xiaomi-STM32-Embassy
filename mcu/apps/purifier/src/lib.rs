@@ -1,0 +1,468 @@
+//! Control and output policies shared by firmware and host replay.
+//! For the 3C and 4 Lite start at segmented/mod.rs. Their board maps
+//! live in boards/purifier-f0 and their simulator in sim/segmented.
+//! `runtime/control.rs` owns the UART, event loop and Appliance on all five boards.
+//! `Cycle::step` computes demand before output-specific policy. The interrupt
+//! task in `motor.rs` makes the final drive decision on every board.
+//! `model.rs` binds output policies. Contact and tone policy lives in `power_and_tone.rs`.
+//! The model selects a hardware design shared by compatible purifiers.
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod model;
+mod outputs;
+mod power_and_tone;
+pub mod segmented;
+use link_service::{HostLink, Identity, MotorSpeeds, Snapshot};
+#[cfg(feature = "board")]
+pub use model::MODEL;
+pub use model::{motor, voice};
+use outputs::{Account, Filter, SensorPower, lights};
+pub use outputs::{Outputs, Stats};
+use product_inputs::{Model, Particles, Reading, Sample};
+use purifier_core::{
+    Controller, Mode, Request, Settings,
+    motor::{RpmLimits, RpmSupervisor},
+    profile::Rpm,
+};
+use purifier_profiles::Hardware;
+use purifier_profiles::tone::Tone;
+use purifier_runtime::{Cycle, Inputs, Supervisor};
+
+pub use outputs::Motor as Supply;
+pub use purifier_profiles::wire::product;
+
+/// What the originals allow without stored settings.
+fn outputs_allowed(model: Model, link: &mut HostLink) {
+    use model::Treatment;
+    let treatment = model::outputs(model).treatment;
+    link.model_state.ionizer = matches!(treatment, Treatment::Ionizer);
+    link.model_state.plasma.on = matches!(treatment, Treatment::PlasmaAndUv);
+    link.model_state.plasma.in_sleep = false;
+    link.model_state.uv = link.model_state.plasma.on;
+}
+
+/// Fallback in the absence of a recognised settings image.
+pub const DEFAULTS: Settings = Settings::FACTORY;
+
+/// Motor limits are distinct from the timer codec.
+#[must_use]
+pub fn supervisor(model: Model) -> RpmSupervisor {
+    let p = product(model);
+    let minimum = Rpm::new(p.speeds.sleep_rpm).unwrap();
+    let maximum = Rpm::new(*p.speeds.auto_rpm.last().unwrap()).unwrap();
+    RpmSupervisor::new(Some(RpmLimits::for_range(minimum, maximum))).unwrap()
+}
+
+/// Published by the motor executor after applying its independent decision.
+#[derive(Default)]
+pub struct Feedback {
+    /// Actual timer command.
+    pub applied: Option<Rpm>,
+    /// Tachometer reading, once a full window elapsed.
+    pub measured: Option<u16>,
+    /// Standstill qualified for an update.
+    pub stopped: bool,
+    /// Interlock, retry and fault levels and their latched edges.
+    pub supervisor: Supervisor,
+}
+
+/// Result of a completed control pass.
+pub struct Decision {
+    /// Requested speed, subject to the independent motor supervisor.
+    pub speed: Option<Rpm>,
+    /// Sensor, interlock and motor telemetry for this pass.
+    pub snapshot: Snapshot,
+    /// The other outputs.
+    pub outputs: Outputs,
+}
+
+/// Owns the link, sensor freshness and nominal demand. The motor executor enforces safety.
+pub struct Appliance {
+    /// UART session and negotiated capabilities.
+    pub link: HostLink,
+    /// The panel and the UART both issue requests to this controller.
+    pub ctl: Controller,
+    model: Model,
+    /// Sensor freshness, Auto and protocol deadlines owned by the control task.
+    pub cycle: Cycle,
+    pm: Particles,
+    latest: Option<(u64, Sample)>,
+    climate: Option<(u64, Reading)>,
+    /// Speed of the last pass.
+    speed: Option<Rpm>,
+    started: Option<u64>,
+    settled: bool,
+    tag_present: bool,
+    sensor: SensorPower,
+    held: Option<Sample>,
+    /// Values beside PM2.5 of the latest frame.
+    extra: link_service::Particles,
+    storage_fault: bool,
+    filter: Filter,
+    account: Account,
+    rescan: bool,
+    /// The open contact was reported: switch off in this pass.
+    shut: bool,
+    /// The motor fault is latched.
+    latched: bool,
+    rail: bool,
+    contacts: u8,
+    before: Option<Settings>,
+    held_for_update: bool,
+    key_pressed: bool,
+    next_second: u64,
+}
+
+impl Appliance {
+    /// Build a stopped controller. Motor timing values are our choice,
+    /// pending per-board qualification. No settings have been applied yet.
+    pub fn new(model: Model, identity: Identity, now: u64) -> Self {
+        let p = product(model);
+        let (mut link, ctl) = (
+            HostLink::new(identity, now, model),
+            Controller::for_profile(DEFAULTS, p.speeds).unwrap(),
+        );
+        outputs_allowed(model, &mut link);
+        let stale = core::num::NonZeroU32::new(5000).unwrap();
+        Self {
+            link,
+            ctl,
+            model,
+            cycle: Cycle::new(now, stale, stale),
+            pm: Particles::new(model),
+            latest: None,
+            climate: None,
+            speed: None,
+            started: None,
+            settled: false,
+            tag_present: false,
+            sensor: SensorPower::new(model, now),
+            held: None,
+            extra: link_service::Particles::default(),
+            storage_fault: false,
+            filter: Filter::new(model::outputs(model).filter),
+            account: Account::default(),
+            rescan: false,
+            shut: false,
+            latched: false,
+            rail: true,
+            contacts: 0,
+            before: None,
+            held_for_update: false,
+            key_pressed: false,
+            next_second: 0,
+        }
+    }
+
+    /// The plasma key of the Elite.
+    pub fn toggle_plasma(&mut self) {
+        let mode = self.ctl.settings().mode;
+        let runs = self.link.model_state.plasma.runs(mode == Mode::Sleep);
+        self.link.switch_plasma(!runs, mode);
+    }
+
+    /// Default settings. Each is stored as any change is. The Elite goes on running
+    /// if it was on, as with its original firmware. Counters and the filter stay.
+    pub fn factory_reset(&mut self) {
+        let d = DEFAULTS;
+        let power = if self.model.hardware() == Hardware::Meb1 {
+            self.ctl.settings().power
+        } else {
+            d.power
+        };
+        for request in [
+            Request::SetChildLock(d.child_lock),
+            Request::SetMode(d.mode),
+            Request::SetFanLevel(d.fan_level),
+            Request::SetFavoriteLevel(d.favorite_level),
+            Request::SetBuzzer(d.buzzer),
+            Request::SetBrightness(d.brightness),
+            Request::SetPower(power),
+        ] {
+            // Smartmi has no fan levels.
+            let _ = self.ctl.apply(request);
+        }
+        outputs_allowed(self.model, &mut self.link);
+        self.link.model_state.gestures = false;
+    }
+
+    /// Resolve storage exactly once, before enabling operator inputs.
+    pub fn restore(&mut self, settings: Option<Settings>) {
+        if self.settled {
+            return;
+        }
+        if let Some(valid) =
+            settings.and_then(|s| Controller::for_profile(s, product(self.model).speeds))
+        {
+            self.ctl = valid;
+        }
+        self.settled = true;
+    }
+
+    /// The settings memory cannot be read or holds nothing this board knows.
+    pub fn storage_failed(&mut self) {
+        self.storage_fault = true;
+    }
+
+    /// A responding reader alone does not establish that a tag is present.
+    pub fn tag_present(&mut self, present: bool) {
+        self.tag_present = present;
+    }
+
+    const fn fourth_generation(&self) -> bool {
+        matches!(self.model.hardware(), Hardware::Mb5 | Hardware::Vb4)
+    }
+
+    /// The use on a tag that took the password. True: write [`Self::filter_use`]
+    /// to it.
+    pub fn tag_read(&mut self, uid: [u8; 7], use_s: u32) -> bool {
+        self.tag_present = true;
+        self.filter.read(uid, use_s)
+    }
+
+    /// Pages 4 to 7 of the tag that was read last.
+    pub fn tag_pages(&mut self, pages: [u8; 16]) {
+        self.filter.describe(pages);
+    }
+
+    /// No tag, or none that can be read.
+    pub fn tag_missing(&mut self) {
+        self.tag_present = false;
+        self.filter.lost();
+    }
+
+    /// The counters of the 4 and 4 Pro as they were stored.
+    pub fn restore_stats(&mut self, stats: Stats) {
+        self.account.stats = Some(stats);
+    }
+
+    /// The counters to store. None without a memory for them.
+    #[must_use]
+    pub fn stats(&self) -> Option<Stats> {
+        self.account.stats
+    }
+
+    /// Weighted use of the filter in seconds.
+    #[must_use]
+    pub fn filter_use(&self) -> u32 {
+        self.filter.use_s()
+    }
+
+    /// A scan of a known tag has ended, well or not. The next is due after the
+    /// usual time.
+    pub fn tag_written(&mut self) {
+        self.filter.written();
+    }
+
+    /// Pair an outstanding use update with the tag that earned it.
+    #[must_use]
+    pub fn pending_tag_write(&self) -> Option<([u8; 7], u32)> {
+        if self.filter.write_due() {
+            Some((self.filter.tag()?.uid, self.filter.use_s()))
+        } else {
+            None
+        }
+    }
+
+    /// The tag has to be read now: a door was closed, or its use is behind.
+    pub fn take_scan(&mut self) -> bool {
+        core::mem::take(&mut self.rescan) || self.filter.write_due()
+    }
+
+    /// Whether a tag was read since a door was last open.
+    #[must_use]
+    pub fn tag_known(&self) -> bool {
+        self.filter.known()
+    }
+
+    /// A key had an effect. Only the Smartmi has a tone for that.
+    pub fn key_pressed(&mut self) {
+        self.key_pressed = true;
+    }
+
+    /// Process a complete or fragmented MIIO line.
+    pub fn receive(&mut self, now: u64, bytes: &[u8]) {
+        self.link.on_bytes(now, bytes, &mut self.ctl);
+    }
+
+    /// Timestamp at checksum completion, independently of host polling.
+    pub fn particle_byte(&mut self, now: u64, byte: u8) {
+        if let Some(value) = self.pm.push(byte) {
+            self.extra = link_service::Particles {
+                pm1: value.pm1,
+                pm10: value.pm10,
+                fan: value.fan,
+                ..self.extra
+            };
+            self.latest = Some((now, value));
+        }
+    }
+
+    /// A failed transaction leaves the previous sample to expire.
+    pub fn climate(&mut self, now: u64, reading: Reading) {
+        self.climate = Some((now, reading));
+    }
+
+    /// Apply the contact history and the latest sample from the motor executor.
+    pub fn control(&mut self, now_ms: u64, contacts: u8, feedback: Feedback) -> Decision {
+        let mut supervisor = feedback.supervisor;
+        supervisor.now.door_open = contacts != 0;
+        if self.settled {
+            self.contacts(contacts);
+        }
+        let set = self.ctl.settings();
+        let line = self.pm.line(now_ms);
+        let scheduled = self.sensor.step(
+            now_ms,
+            self.settled && set.power && !self.latched,
+            set.brightness > 0,
+        );
+        let sensor = line.hold.unwrap_or(scheduled);
+        self.extra.serial = self.pm.serial();
+        self.extra.kind = self.pm.kind().map(drv_pms::Kind::header);
+        let mut reading = self.latest.take();
+        let received_frame = reading.is_some();
+        if let Some((_, sample)) = reading {
+            self.held = Some(sample);
+            self.sensor.frame();
+        } else if self.sensor.dead() {
+            self.held = None;
+        } else if !self.sensor.awaited(now_ms) {
+            // Asleep, or just awake: the last reading stands.
+            reading = self.held.map(|sample| (now_ms, sample));
+        }
+        let inputs = Inputs {
+            now_ms,
+            nv_handed_over: self.settled,
+            supervisor,
+            pm: reading.map(|(at, v)| (at, v.pm25)),
+            pm_held: reading.is_some() && !received_frame,
+            climate: self
+                .climate
+                .take()
+                .map(|(at, r)| (at, (r.temp_decic, r.rh_permille))),
+        };
+        let effect = self.cycle.step(
+            inputs,
+            reading.and_then(|(at, s)| s.coarse.map(|v| (at, v))),
+            &mut self.ctl,
+            &mut self.link,
+        );
+        let p = product(self.model).speeds;
+        self.link.model_state.coarse = effect.air.coarse;
+        self.link.model_state.band = p.band(effect.air).and_then(|b| u8::try_from(b).ok());
+        let fine = purifier_core::profile::AirSample {
+            coarse: None,
+            ..effect.air
+        };
+        self.link.model_state.pm_band = p.band(fine).and_then(|b| u8::try_from(b).ok());
+        if now_ms >= self.next_second {
+            self.next_second = now_ms.saturating_add(1000);
+            let hold = &mut self.link.model_state.air_hold;
+            *hold = hold.saturating_sub(1).max(0);
+            if set.power {
+                let rpm = self.speed.map_or(0, Rpm::get);
+                self.account.second(p, rpm, effect.air.pm25);
+            }
+        }
+        let settings = self.ctl.settings();
+        let mut requested = effect.rpm;
+        if self.fourth_generation() {
+            // The band stays while the unit is off.
+            if let Some((rpm, [low, medium, _])) = requested.zip(p.manual_rpm) {
+                self.link.model_state.speed_band = Some(match rpm.get() {
+                    v if v <= low => 1,
+                    v if v <= medium => 2,
+                    _ => 3,
+                });
+            }
+            self.link.model_state.favorite_rpm = self.ctl.favorite_rpm();
+        }
+        if self.fourth_generation() && requested.is_some() {
+            // The first half-second uses Favorite 0 on both boards. Without a
+            // readable tag no mode runs faster than 600.
+            if now_ms.saturating_sub(*self.started.get_or_insert(now_ms)) < 500 {
+                requested = Rpm::new(p.sleep_rpm);
+            } else if !self.tag_present && requested.is_some_and(|rpm| rpm.get() > 600) {
+                requested = Rpm::new(600);
+            }
+        }
+        if requested.is_none() {
+            self.started = None;
+        }
+        let speed = feedback.applied;
+        self.speed = speed;
+        self.link.observe_standstill(feedback.stopped);
+        self.link.model_state.grille_open = contacts & 2 != 0;
+        let extra = &self.link.model_state;
+        // Only with a running fan behind closed covers, whatever the original allows.
+        let charged = self.settled
+            && settings.power
+            && requested.is_some()
+            && contacts == 0
+            && !self.link.update_hold();
+        let mut outputs = Outputs {
+            ionizer: charged && (extra.ionizer || extra.plasma.runs(settings.mode == Mode::Sleep)),
+            uv: charged && extra.uv,
+            sensor,
+            ..Outputs::default()
+        };
+        if let Some(hours) = self.link.model_state.filter_set.take() {
+            self.filter.set_hours(hours);
+        }
+        let band = self.link.model_state.band.unwrap_or_default();
+        self.filter.step(now_ms, settings.power, band);
+        self.link.model_state.filter_days = self.filter.days_left();
+        self.link.model_state.tag = self.filter.tag();
+        self.link.model_state.running_s = self.account.running_s();
+        self.link.model_state.cleaned = self.account.stats.map(|s| (s.volume, s.mean()));
+        self.latched = supervisor.now.latched;
+        if self.settled {
+            outputs.tone = self.tone(contacts);
+        }
+        // Dark until the settings are known, and while an update is under way.
+        if self.settled && !self.link.update_hold() {
+            let on = settings.power && !self.latched;
+            let band = self.link.model_state.band;
+            outputs.lights = lights(self.model, on, settings.brightness, band);
+        }
+        self.contacts = contacts;
+        if self.fourth_generation() {
+            self.link.model_state.filter_missing = self.filter.missing();
+            if settings.power {
+                self.rail = true;
+            }
+            outputs.rail = self.rail;
+            outputs.ask = line.send;
+        }
+        let snapshot = Snapshot {
+            door_open: contacts & 1 != 0,
+            stall_backoff: supervisor.now.stall_backoff,
+            latched: supervisor.now.latched,
+            pm25: effect.air.pm25,
+            pm_fault: effect.pm_fault && (self.sensor.awaited(now_ms) || self.sensor.dead()),
+            filter: self.filter.life(),
+            temp: effect.th.map(|t| t.0),
+            rh: effect.th.map(|t| t.1),
+            th_fault: effect.th_fault,
+            curve: Some(link_service::curve_state(&self.ctl, effect.curve_out)),
+            nvm_fault: self.storage_fault,
+            particles: if effect.air.pm25.is_some() {
+                self.extra
+            } else {
+                self.extra.stale()
+            },
+            motor: feedback.measured.map(|rpm| MotorSpeeds {
+                rpm,
+                target_rpm: speed.map_or(0, Rpm::get),
+            }),
+            ..Snapshot::default()
+        };
+        Decision {
+            speed: requested,
+            snapshot,
+            outputs,
+        }
+    }
+}

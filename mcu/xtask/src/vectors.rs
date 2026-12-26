@@ -15,7 +15,9 @@ const RESERVED_IRQS: &[u16] = &[
 const BOUND_IRQS: &[(u16, &str)] = &[
     (6, "EXTI0"),
     (10, "EXTI4"),
-    // Touch key IRQ on PC7: the embassy EXTI handler clears and masks the line and wakes its waiter.
+    // SPI2 TX: the DMA handler acknowledges one event and wakes the waiting task.
+    (15, "DMA1_STREAM4"),
+    // Touch key IRQ on PC7: acknowledges the touch line and wakes the waiting task.
     (23, "EXTI9_5"),
     (28, "TIM2"),
     // Supervisor tick and deadline: returns after a flag read, or enters the fault stop on purpose.
@@ -177,6 +179,41 @@ fn check_hardfault_entry(
     Ok(())
 }
 
+/// The HardFault vector and stack reset stub belong to the common application.
+pub fn check_hardfault(elf: &object::File<'_>) -> Result<u64> {
+    let hard = elf
+        .symbol_by_name("HardFault")
+        .context("missing HardFault")?;
+    let hard_addr = hard.address();
+    let section =
+        elf.section_by_index(hard.section_index().context("HardFault has no section")?)?;
+    check_hardfault_entry(
+        section.data()?,
+        section.address(),
+        hard_addr,
+        elf.symbol_by_name("_stack_start")
+            .context("missing _stack_start")?
+            .address(),
+        elf.symbol_by_name("__fault_hard_fault_halt")
+            .context("missing HardFault halt function")?
+            .address(),
+    )?;
+    let table = elf
+        .section_by_name(".vector_table")
+        .context("missing vector table")?
+        .data()?;
+    let vector = u32::from_le_bytes(
+        table
+            .get(12..16)
+            .context("missing HardFault vector")?
+            .try_into()?,
+    );
+    if hard_addr == 0 || u64::from(vector) != (hard_addr | 1) {
+        bail!("invalid HardFault vector");
+    }
+    Ok(hard_addr)
+}
+
 pub fn check(bytes: &[u8]) -> Result<()> {
     let elf = object::File::parse(bytes).context("parse app ELF")?;
     let symbol = |name: &str| {
@@ -193,21 +230,7 @@ pub fn check(bytes: &[u8]) -> Result<()> {
     let default = symbol("DefaultHandler")
         .context("missing DefaultHandler")?
         .address();
-    let hard = symbol("HardFault").context("missing HardFault")?;
-    let hard_addr = hard.address();
-    let section =
-        elf.section_by_index(hard.section_index().context("HardFault has no section")?)?;
-    check_hardfault_entry(
-        section.data()?,
-        section.address(),
-        hard_addr,
-        symbol("_stack_start")
-            .context("missing _stack_start")?
-            .address(),
-        symbol("__fault_hard_fault_halt")
-            .context("missing HardFault halt function")?
-            .address(),
-    )?;
+    let hard_addr = check_hardfault(&elf)?;
     let data = elf
         .section_by_name(".vector_table")
         .context("missing vector table")?
@@ -286,8 +309,8 @@ mod tests {
         assert_eq!(
             verify(&v, &b).unwrap(),
             VectorCounts {
-                default: 69,
-                bound: 9,
+                default: 68,
+                bound: 10,
                 zero: 19
             }
         );

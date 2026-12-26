@@ -1,4 +1,4 @@
-//! Supervisor safety checks.
+//! The rules of the motor supervisor. `docs/SUPERVISOR.md` lists them with the tests here.
 use purifier_core::*;
 
 fn raw() -> MotorParamsRaw {
@@ -31,7 +31,40 @@ fn run(hz: u16) -> Drive {
 }
 
 #[test]
-fn r1_unknown_params_fail_closed() {
+fn clock_and_rpm_limits_share_timing_but_keep_their_own_speed_units() {
+    use purifier_core::{motor::RpmLimits, profile::Rpm};
+
+    let clock = MotorParamsRaw::for_clock(97, 550);
+    let rpm = RpmLimits::for_range(Rpm::new(390).unwrap(), Rpm::new(2150).unwrap());
+    assert_eq!(
+        (clock.min_run_hz, clock.stall_threshold_hz, clock.max_hz),
+        (97, 97, 550)
+    );
+    assert_eq!(
+        (
+            rpm.minimum.get(),
+            rpm.stall_threshold.get(),
+            rpm.maximum.get()
+        ),
+        (390, 390, 2150)
+    );
+    assert_eq!(clock.spinup_grace_ms, 5_000);
+    assert_eq!(clock.stall_window_ms, 2_000);
+    assert_eq!(clock.retry_backoff_ms, 10_000);
+    assert_eq!(clock.max_retries, 2);
+    assert_eq!(clock.healthy_reset_ms, 30_000);
+    assert_eq!(clock.min_change_interval_ms, 500);
+
+    assert_eq!(rpm.spinup_grace_ms, clock.spinup_grace_ms);
+    assert_eq!(rpm.stall_window_ms, clock.stall_window_ms);
+    assert_eq!(rpm.retry_backoff_ms, clock.retry_backoff_ms);
+    assert_eq!(rpm.max_retries, clock.max_retries);
+    assert_eq!(rpm.healthy_reset_ms, clock.healthy_reset_ms);
+    assert_eq!(rpm.min_change_interval_ms, clock.min_change_interval_ms);
+}
+
+#[test]
+fn without_parameters_the_motor_never_runs() {
     let mut s = Supervisor::new(None);
     s.request(1000);
     let o = step(&mut s, 0, Door::Unknown, 0);
@@ -43,7 +76,7 @@ fn r1_unknown_params_fail_closed() {
     assert_eq!(step(&mut s, 1000, Door::Closed, 0).drive, Drive::Stop);
 }
 #[test]
-fn r2_door_edge_stops_immediately() {
+fn a_door_that_is_not_known_closed_stops_the_motor_at_once() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     assert_eq!(step(&mut s, 0, Door::Open, 0).drive, Drive::Stop);
@@ -53,7 +86,7 @@ fn r2_door_edge_stops_immediately() {
     assert!(o.inhibit.contains(Inhibit::DOOR));
 }
 #[test]
-fn r3_stop_immediate_and_counts_as_change() {
+fn a_stop_is_immediate_and_starts_the_interval_before_the_next_run() {
     let mut s = Supervisor::new(Some(params()));
     s.request(100);
     step(&mut s, 0, Door::Closed, 0);
@@ -64,7 +97,7 @@ fn r3_stop_immediate_and_counts_as_change() {
     assert_eq!(step(&mut s, 501, Door::Closed, 0).drive, run(200));
 }
 #[test]
-fn r4_clamp_latest_and_limit() {
+fn the_latest_request_is_clamped_and_waits_for_the_interval() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1);
     assert_eq!(step(&mut s, 0, Door::Closed, 0).drive, run(100));
@@ -74,7 +107,7 @@ fn r4_clamp_latest_and_limit() {
     assert_eq!(step(&mut s, 500, Door::Closed, 0).drive, run(2000));
 }
 #[test]
-fn r5_backoff_and_door_timers_are_independent() {
+fn the_retry_delay_runs_on_while_the_door_is_open() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     step(&mut s, 0, Door::Closed, 0);
@@ -89,7 +122,7 @@ fn r5_backoff_and_door_timers_are_independent() {
     assert_eq!(step(&mut s, 801, Door::Closed, 0).drive, run(1000));
 }
 #[test]
-fn r6_boundary_pulse_and_bounded_retries() {
+fn a_stall_is_found_at_the_exact_limit_and_retried_a_limited_number_of_times() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     step(&mut s, 0, Door::Closed, 0);
@@ -127,7 +160,7 @@ fn r6_boundary_pulse_and_bounded_retries() {
     assert_eq!(step(&mut s, 7000, Door::Open, 0).drive, Drive::Stop);
 }
 #[test]
-fn r7_attempts_persist_through_stops_and_reset_after_healthy_run() {
+fn stalls_are_counted_across_stops_until_a_healthy_run() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     step(&mut s, 0, Door::Closed, 0);
@@ -146,7 +179,7 @@ fn r7_attempts_persist_through_stops_and_reset_after_healthy_run() {
     assert_eq!(s.stall_attempts(), 0);
 }
 #[test]
-fn r8_time_saturates_and_same_time_is_safe() {
+fn time_saturates_and_a_jump_back_stops_a_running_motor() {
     assert_eq!(
         Instant::from_millis(1).millis_since(Instant::from_millis(2)),
         0
@@ -159,14 +192,14 @@ fn r8_time_saturates_and_same_time_is_safe() {
     assert_eq!(step(&mut s, 0, Door::Closed, 0).drive, Drive::Stop);
 }
 #[test]
-fn r9_below_threshold_does_not_stall() {
+fn below_the_threshold_no_stall_is_detected() {
     let mut s = Supervisor::new(Some(params()));
     s.request(499);
     step(&mut s, 0, Door::Closed, 0);
     assert_eq!(step(&mut s, 100_000, Door::Closed, 0).drive, run(499));
 }
 #[test]
-fn r10_rejects_each_invalid_parameter_rule() {
+fn parameters_that_break_a_rule_are_refused() {
     let mut r = raw();
     r.min_run_hz = 0;
     assert_eq!(MotorParams::new(r), Err(ParamsError::Frequency));
@@ -191,7 +224,7 @@ fn r10_rejects_each_invalid_parameter_rule() {
 }
 
 #[test]
-fn r6_frequency_change_does_not_restart_grace_and_zero_retries_latch() {
+fn a_speed_change_does_not_restart_the_grace_and_without_retries_a_stall_latches() {
     let mut r = raw();
     r.max_retries = 0;
     r.spinup_grace_ms = 600;
@@ -211,7 +244,7 @@ fn r6_frequency_change_does_not_restart_grace_and_zero_retries_latch() {
 }
 
 #[test]
-fn r7_clear_fault_is_a_no_op_unless_latched() {
+fn clearing_does_nothing_unless_the_fault_is_latched() {
     fn run_to_latch(poll: bool) -> (u64, u8) {
         let mut s = Supervisor::new(Some(params()));
         let mut now = 0;
@@ -260,7 +293,7 @@ fn r7_clear_fault_is_a_no_op_unless_latched() {
 }
 
 #[test]
-fn r12_request_toggle_cannot_hide_a_locked_rotor() {
+fn switching_off_and_on_cannot_hide_a_locked_rotor() {
     let mut r = raw();
     r.max_retries = 1;
     let mut s = Supervisor::new(Some(MotorParams::new(r).unwrap()));
@@ -286,7 +319,7 @@ fn r12_request_toggle_cannot_hide_a_locked_rotor() {
 }
 
 #[test]
-fn r12_door_cycling_cannot_hide_a_locked_rotor() {
+fn opening_the_door_cannot_hide_a_locked_rotor() {
     let mut r = raw();
     r.max_retries = 0;
     let mut s = Supervisor::new(Some(MotorParams::new(r).unwrap()));
@@ -304,7 +337,7 @@ fn r12_door_cycling_cannot_hide_a_locked_rotor() {
 }
 
 #[test]
-fn r12_pulse_resets_budget() {
+fn a_pulse_while_running_clears_the_time_without_pulses() {
     let mut r = raw();
     r.max_retries = 0;
     let mut s = Supervisor::new(Some(MotorParams::new(r).unwrap()));
@@ -329,7 +362,7 @@ fn r12_pulse_resets_budget() {
 }
 
 #[test]
-fn r12_pulses_while_stopped_are_ignored() {
+fn pulses_while_stopped_are_no_sign_of_recovery() {
     let mut r = raw();
     r.max_retries = 0;
     let mut s = Supervisor::new(Some(MotorParams::new(r).unwrap()));
@@ -346,7 +379,7 @@ fn r12_pulses_while_stopped_are_ignored() {
 }
 
 #[test]
-fn r13_late_pulse_after_gap_is_a_stall() {
+fn a_late_look_is_a_stall_even_with_a_pulse() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     step(&mut s, 0, Door::Closed, 0);
@@ -357,7 +390,7 @@ fn r13_late_pulse_after_gap_is_a_stall() {
 }
 
 #[test]
-fn r13_gap_just_below_window_with_pulse_is_healthy() {
+fn a_gap_just_below_the_window_with_a_pulse_is_healthy() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     step(&mut s, 0, Door::Closed, 0);
@@ -368,7 +401,7 @@ fn r13_gap_just_below_window_with_pulse_is_healthy() {
 }
 
 #[test]
-fn r13_gap_cannot_satisfy_healthy_reset() {
+fn a_gap_does_not_count_as_a_healthy_run() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     step(&mut s, 0, Door::Closed, 0);
@@ -381,7 +414,7 @@ fn r13_gap_cannot_satisfy_healthy_reset() {
 }
 
 #[test]
-fn r13_overlapping_stall_conditions_count_once() {
+fn a_stall_with_two_reasons_counts_once() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     step(&mut s, 0, Door::Closed, 0);
@@ -392,7 +425,7 @@ fn r13_overlapping_stall_conditions_count_once() {
 }
 
 #[test]
-fn r14_backwards_time_stops_and_counts_a_stall() {
+fn a_step_back_in_time_while_running_is_a_stall() {
     let mut s = Supervisor::new(Some(params()));
     s.request(100);
     step(&mut s, 1000, Door::Closed, 0);
@@ -403,7 +436,7 @@ fn r14_backwards_time_stops_and_counts_a_stall() {
 }
 
 #[test]
-fn r14_previous_step_does_not_move_backwards() {
+fn time_goes_back_until_it_passes_the_latest_time_seen() {
     let mut s = Supervisor::new(Some(params()));
     s.request(100);
     step(&mut s, 1000, Door::Closed, 0);
@@ -418,7 +451,7 @@ fn r14_previous_step_does_not_move_backwards() {
 }
 
 #[test]
-fn r14_backwards_glitch_cannot_shorten_backoff_or_rate_limit() {
+fn a_step_back_in_time_does_not_shorten_the_retry_delay() {
     let p = params();
     let mut s = Supervisor::new(Some(p));
     s.request(p.stall_threshold_hz());
@@ -441,7 +474,7 @@ fn r14_backwards_glitch_cannot_shorten_backoff_or_rate_limit() {
 }
 
 #[test]
-fn r6_pulse_at_deadline_does_not_hide_expiry() {
+fn a_pulse_at_the_stall_limit_comes_too_late() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     step(&mut s, 0, Door::Closed, 0);
@@ -460,7 +493,7 @@ fn r6_pulse_at_deadline_does_not_hide_expiry() {
 }
 
 #[test]
-fn r6_pulse_one_ms_before_deadline_is_accepted() {
+fn a_pulse_one_millisecond_before_the_limit_is_accepted() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     step(&mut s, 0, Door::Closed, 0);
@@ -472,7 +505,7 @@ fn r6_pulse_one_ms_before_deadline_is_accepted() {
 }
 
 #[test]
-fn r13_gap_exactly_window_is_stall() {
+fn a_gap_of_exactly_the_window_is_a_stall() {
     let mut s = Supervisor::new(Some(params()));
     s.request(1000);
     step(&mut s, 0, Door::Closed, 0);
@@ -483,7 +516,7 @@ fn r13_gap_exactly_window_is_stall() {
 }
 
 #[test]
-fn r14_backwards_time_while_stopped_cannot_bypass_rate_limit() {
+fn a_step_back_in_time_while_stopped_does_not_shorten_the_interval() {
     let mut s = Supervisor::new(Some(params()));
     s.request(100);
     assert_eq!(step(&mut s, 1000, Door::Closed, 0).drive, run(100));
@@ -496,4 +529,23 @@ fn r14_backwards_time_while_stopped_cannot_bypass_rate_limit() {
     assert_eq!(s.stall_attempts(), 0);
     assert_eq!(step(&mut s, 1600, Door::Closed, 0).drive, run(100));
     assert_eq!(s.stall_attempts(), 0);
+}
+
+#[test]
+fn supply_delay_neither_spends_nor_erases_the_pulseless_budget() {
+    use purifier_core::motor::Safety;
+    let mut s = Supervisor::new(Some(params()));
+    s.request(600);
+    let running =
+        |s: &mut Supervisor, t| assert!(matches!(step(s, t, Door::Closed, 0).drive, Drive::Run(_)));
+    running(&mut s, 0);
+    running(&mut s, 150);
+    s.drive_withheld();
+    // The clock is still off. Tach noise cannot clear the 150 ms already spent.
+    step(&mut s, 275, Door::Closed, 1);
+    s.drive_withheld();
+    running(&mut s, 300);
+    running(&mut s, 449);
+    assert_eq!(step(&mut s, 450, Door::Closed, 0).drive, Drive::Stop);
+    assert_eq!(s.stall_attempts(), 1);
 }

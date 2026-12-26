@@ -2,16 +2,16 @@
 //! 15:5, and the motor faults in the mask of service 91 (91:3, bit 0 stall, bit 1 latched).
 
 mod harness;
-use harness::three_h::*;
+use harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
 use cortexsim_purifier::miio::EventAnswer;
 
-fn door_events(s: &Sim, since: u64) -> usize {
+fn door_events(s: &SlotSim, since: u64) -> usize {
     s.b.host.events_since(9, 2, since).len()
 }
 
 #[test]
 fn door_event_is_reported_and_the_level_follows() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     let since = s.now_ms();
     s.b.set_door(true);
@@ -20,7 +20,7 @@ fn door_event_is_reported_and_the_level_follows() {
     s.b.set_door(false);
     s.wait_value(15, 5, "false", 1000, 200).unwrap();
     s.run(600);
-    assert_eq!(door_events(&s, since), 1, "events-door: one opening, one event");
+    assert_eq!(door_events(&s, since), 1, "one opening, one event");
 }
 
 /// The door opens and closes again within 3 ms, far less than the 200 ms
@@ -30,16 +30,16 @@ fn door_event_is_reported_and_the_level_follows() {
 #[test]
 fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
     for later in [0, 11, 23, 37] {
-        let mut s = prepare_link();
+        let mut s = slot_with_host();
         s.establish();
-        s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("events-pulse: fan did not start");
+        s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("fan did not start");
         s.run(later);
         let since = s.now_ms();
         s.b.set_door(true);
         s.run(3);
         s.b.set_door(false);
         s.run(5);
-        assert_eq!(s.clock(), 0, "events-pulse: the supervisor did not stop the fan for the short opening");
+        assert_eq!(s.clock(), 0, "the supervisor did not stop the fan for the short opening");
         s.wait_event(9, 2, 400, since).unwrap();
     }
 }
@@ -48,7 +48,7 @@ fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
 /// closes: one event.
 #[test]
 fn a_sustained_opening_is_reported_exactly_once() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     let since = s.now_ms();
     s.b.set_door(true);
@@ -56,47 +56,47 @@ fn a_sustained_opening_is_reported_exactly_once() {
     s.run(1200);
     s.b.set_door(false);
     s.run(1200);
-    assert_eq!(door_events(&s, since), 1, "events-once: the opening was reported more than once");
+    assert_eq!(door_events(&s, since), 1, "the opening was reported more than once");
 }
 
 #[test]
-fn no_event_for_a_door_already_open_at_link_up() {
-    let mut s = prepare_link();
+fn a_door_already_open_at_link_up_gives_no_event() {
+    let mut s = slot_with_host();
     s.b.set_door(true);
     s.establish();
     s.run(1000);
-    assert_eq!(door_events(&s, 0), 0, "events: unexpected initial door event");
-    assert_eq!(s.get(15, 5), "true", "events: 15:5 does not show the open door");
+    assert_eq!(door_events(&s, 0), 0, "unexpected initial door event");
+    assert_eq!(s.get(15, 5), "true", "15:5 does not show the open door");
 }
 
 /// Stock gives an event three tries (EVENT_TRIES); the door level stays
 /// readable at 15:5.
 #[test]
 fn an_unanswered_door_event_is_sent_three_times_at_most() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.b.host.event_answers.insert((9, 2), EventAnswer::None);
     let since = s.now_ms();
     s.b.set_door(true);
     s.run(6000);
-    assert_eq!(door_events(&s, since), 3, "events: expected three tries of an unanswered event");
-    assert_eq!(s.get(15, 5), "true", "events: 15:5 does not show the open door");
+    assert_eq!(door_events(&s, since), 3, "expected three tries of an unanswered event");
+    assert_eq!(s.get(15, 5), "true", "15:5 does not show the open door");
 }
 
 /// The supervisor's stall backoff and latch are bits 0 and 1 of 91:3;
 /// entering the latch clears the backoff bit.
 #[test]
 fn stall_fault_reaches_the_fault_mask() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
-    s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("events: fan did not start");
+    s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("fan did not start");
     s.run(300);
     let since = s.now_ms();
     s.b.set_stalled(true);
     // Three runs of 5 to 7 s, 10 s apart.
     s.run(48_000);
     let masks: Vec<u32> = s.b.host.values_since(91, 3, since).iter().map(|m| m.parse().unwrap()).collect();
-    assert!(masks.iter().any(|m| m & 1 != 0), "events: stall bit missing from 91:3");
-    assert!(masks.iter().any(|m| m & 2 != 0), "events: latch bit missing from 91:3");
-    assert_eq!(masks.last().unwrap() & 3, 2, "events: the latch did not clear the stall bit");
+    assert!(masks.iter().any(|m| m & 1 != 0), "stall bit missing from 91:3");
+    assert!(masks.iter().any(|m| m & 2 != 0), "latch bit missing from 91:3");
+    assert_eq!(masks.last().unwrap() & 3, 2, "the latch did not clear the stall bit");
 }

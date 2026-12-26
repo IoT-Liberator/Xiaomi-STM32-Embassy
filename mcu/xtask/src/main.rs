@@ -14,15 +14,15 @@ mod thumb;
 mod vectors;
 
 use anyhow::{Context, Result};
-use board_3h::flash_map::{self, Region};
 use clap::{Parser, Subcommand};
+use purifier_boards::flash_map::{self, Region};
 use std::{env, fs};
 
 /// Build and inspect the MCU workspace.
 #[derive(Parser)]
 struct Args {
     /// Select a board. Only mb3 produces the 3H stock slot.
-    #[arg(long, global = true, value_enum, default_value = "mb3")]
+    #[arg(long, global = true, default_value = "mb3")]
     board: board::Board,
     /// Disable network access for cargo.
     #[arg(long, global = true)]
@@ -65,7 +65,7 @@ enum Task {
         #[arg(long)]
         out: std::path::PathBuf,
     },
-    /// Validate a file without installing it.
+    /// Check file format without installing. The 4 and 4 Pro share a format.
     Verify { image: std::path::PathBuf },
     /// Check release fault handlers.
     Faults,
@@ -95,7 +95,7 @@ enum Task {
         /// Run only these, comma-separated.
         #[arg(long)]
         only: Option<String>,
-        /// Run one of several equal parts, e.g. 1/4 through 4/4.
+        /// Run one of several equal parts, e.g. 1/8 through 8/8.
         #[arg(long, conflicts_with = "only")]
         shard: Option<String>,
     },
@@ -109,28 +109,35 @@ fn main() -> Result<()> {
     };
     let board = args.board;
     match args.command {
-        Task::CheckBoard => board.check(opts)?,
+        Task::CheckBoard => board::check(board, opts)?,
         Task::Build | Task::Size { .. } | Task::Faults => {
             let elf = cargo::build(board, opts)?;
-            match board.product() {
-                Some(t) => product::run(t, &elf, &args.command)?,
-                None => slot(&elf, &args.command)?,
+            match board {
+                t if t.hardware().reference() != board::Board::Mb3 => {
+                    product::run(t, &elf, &args.command)?
+                }
+                _ => check_slot_elf(&elf, &args.command)?,
             }
             println!("{}", elf.display());
         }
         Task::Pack { out } => {
-            pack::build(board, out, opts)?;
+            pack::pack(board, out, opts)?;
         }
         Task::Release {
             files,
             public_key,
             out,
         } => release::release(&files, &public_key, &out)?,
-        Task::Verify { image } => match board.product() {
-            Some(t) => product::verify(t, &image)?,
-            None => {
+        Task::Verify { image } => match board {
+            t if t.hardware().reference() != board::Board::Mb3 => product::verify(t, &image)?,
+            _ => {
                 let header = slot_image::verify(&fs::read(image)?, &flash_map::SLOT_LAYOUT)?;
-                println!("mb3 length={} CRC={:#010x}", header.len, header.crc);
+                println!(
+                    "{} length={} CRC={:#010x}",
+                    board.id(),
+                    header.len,
+                    header.crc
+                );
             }
         },
         Task::Fmt { check } => {
@@ -146,10 +153,6 @@ fn main() -> Result<()> {
                 &[
                     "clippy",
                     "--workspace",
-                    "--exclude",
-                    board::MB3.app,
-                    "--exclude",
-                    board::MB3.board,
                     "--all-targets",
                     "--",
                     "-D",
@@ -158,11 +161,11 @@ fn main() -> Result<()> {
                 opts,
             )?;
             for board in board::Board::ALL {
-                board.lint(opts)?;
+                board::lint(board, opts)?;
             }
         }
         // The firmware itself does not build for the host.
-        Task::Test => cargo::run(&["test", "--workspace", "--exclude", board::MB3.app], opts)?,
+        Task::Test => cargo::run(&["test", "--workspace"], opts)?,
         Task::Sim {
             names,
             suite,
@@ -174,7 +177,7 @@ fn main() -> Result<()> {
 }
 
 /// Size and fault handlers of the 3H image.
-fn slot(elf: &std::path::Path, command: &Task) -> Result<()> {
+fn check_slot_elf(elf: &std::path::Path, command: &Task) -> Result<()> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     match command {
         Task::Size { budget_kib } => {

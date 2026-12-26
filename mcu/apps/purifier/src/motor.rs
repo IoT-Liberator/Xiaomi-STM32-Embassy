@@ -1,0 +1,269 @@
+//! One motor supervisor for every OLED purifier, started by `runtime/ports.rs`.
+//!
+//! **Auto to RPM.** In mcu/crates/purifier-core/src, `controller.rs` selects
+//! Auto RPM in `demand_for_frame`. For 3H, `hz_speed_table.rs` supplies
+//! `original_band` and `original_auto_rpm`. Only the optional curve uses
+//! the minute mean. The curve
+//! and startup hold are in `crates/purifier-runtime/src/cycle.rs`. Its sibling
+//! `curve_run.rs` applies the configured limits. Here `runtime/control.rs`
+//! publishes 3H demand in `update_demand`. MotorPort::requested reads
+//! DEMAND_RPM through door::requested, which rejects a cancelled request. Other boards publish a speed together
+//! with their switched outputs via `motor/outputs.rs`. They withdraw that command
+//! on an opening. The 3H can resume after a short pulse, but a sustained
+//! opening during a run cancels power (see `motor/door.rs`).
+//!
+//! **Timer conversion lives in `crates/purifier-core/src/fan.rs`.**
+//! `MotorLoop::pass` in `crates/purifier-core/src/motor.rs`
+//! calls `MotorPort::apply` below. In boards/purifier-boards/src, `resources/motor.rs`
+//! rechecks contacts in `Motor::drive` and `board/mb3.rs` selects TIM5 CH2 and
+//! profile MB3 for the 3H. `crates/profiles/src/motor.rs` selects
+//! the codec. The calibration table in `whole_hz.rs` supplies target speeds.
+//! `RpmTimer::divider` uses `Rpm::whole_hz` in `purifier-core/src/profile.rs`
+//! for 3H. The board's `drivers/fan/gated_timer.rs`
+//! writes PSC, ARR and CCR. Tachometer feedback comes from `Motor::pulse_delta`.
+//! At 1,600 RPM the 3H needs 400 Hz. At 56 MHz that is 140,000 ticks
+//! (PSC 0, ARR 139,999, CCR 70,000). Feedback uses the independent
+//! `pulses_per_rev` and edge in the motor profile.
+//!
+//! **Deadline.** `drivers/deadline.rs` in the board crate preempts a stalled
+//! supervisor. Its sibling `drivers/supervisor_timer.rs` sets up the timer. The
+//! hardware gate can stop the clock even with interrupts masked.
+//!
+//! **Stall recovery.** On the 3H, `MotorPort::report` saves the latch in retained
+//! RAM. Other boards record it before sequencing power in `motor/outputs.rs`.
+//! The board's `boot/boot_attempt.rs` preserves it across warm resets.
+//! `supervisor_task` restores it before the first motor pass.
+//!
+//! In crates/ui/src/keys, `panel/release.rs` arms the 3H restart on release.
+//! `RESTART_MS` and `CONFIRM_MS` in `mod.rs` set the hold and confirmation times.
+//! Only the next Touch press within the window emits `Effect::RestartFan`
+//! (`Panel::press` in `panel.rs`). `run_panel` in `ui/panel.rs` sends it to
+//! `runtime/control.rs` through `PANEL_EFFECTS`.
+//! `ui/effects.rs::apply_panel` calls `request_fault_clear` here. `MotorLoop::pass` consumes
+//! the request and rechecks the interlocks before applying any drive.
+use crate::status;
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use purifier_boards::{Motor, boot_attempt};
+use purifier_core::{
+    Door, Drive, Instant, Output,
+    door::DoorFilter,
+    motor::{MotorIo, MotorLoop},
+    profile::Rpm,
+};
+
+#[cfg(hardware = "mb3")]
+use core::sync::atomic::AtomicU16;
+#[cfg(hardware = "mb3")]
+use embassy_stm32::interrupt;
+#[cfg(hardware = "mb3")]
+use purifier_core::{MotorParams, StallState, motor::RpmSupervisor};
+
+#[cfg(hardware = "mb3")]
+mod door;
+#[cfg(not(hardware = "mb3"))]
+mod outputs;
+#[cfg(hardware = "mb3")]
+pub(crate) use door::{door_confirmed_open, take_contact_stop};
+#[cfg(hardware = "meb1")]
+pub(crate) use outputs::stop_for_update;
+#[cfg(not(hardware = "mb3"))]
+pub(crate) use outputs::{can_restart, contacts, feedback, request};
+
+const STANDSTILL_QUIET_MS: u32 = 500;
+pub(crate) static STANDSTILL: AtomicBool = AtomicBool::new(false);
+/// Bit 16 distinguishes a completed window at zero RPM from no reading yet.
+pub(crate) static MOTOR_RPM: AtomicU32 = AtomicU32::new(0);
+#[cfg(hardware = "mb3")]
+pub(crate) static APPLIED_HZ: AtomicU16 = AtomicU16::new(0);
+#[cfg(hardware = "mb3")]
+/// Read only through door::requested when applying speed to the timer.
+pub(crate) static DEMAND_RPM: AtomicU16 = AtomicU16::new(0);
+
+#[cfg(hardware = "mb3")]
+#[interrupt]
+fn TIM4() {
+    purifier_boards::on_deadline_interrupt(crate::boot::fault::supervisor_deadline_missed);
+}
+
+#[cfg(hardware = "mb3")]
+pub(crate) fn motor_params() -> Option<MotorParams> {
+    MotorParams::new(purifier_boards::motor_params()).ok()
+}
+
+/// The 3H panel authorizes the gesture itself. The door still gates drive.
+#[cfg(hardware = "mb3")]
+const fn can_restart() -> bool {
+    true
+}
+
+static CLEAR_FAULT: AtomicBool = AtomicBool::new(false);
+
+/// Recheck local authorization when the interrupt consumes the request.
+pub(crate) fn request_fault_clear() {
+    if can_restart() {
+        CLEAR_FAULT.store(true, Relaxed);
+    }
+}
+
+struct MotorPort {
+    hardware: Motor,
+    filter: DoorFilter,
+    #[cfg(not(hardware = "mb3"))]
+    outputs: outputs::SwitchedOutputs,
+    #[cfg(hardware = "mb3")]
+    previous: Option<Output<Rpm>>,
+    #[cfg(hardware = "mb3")]
+    opening: door::Opening,
+    #[cfg(hardware = "mb3")]
+    mismatch_reported: bool,
+}
+
+fn speed(drive: Drive<Rpm>) -> Option<Rpm> {
+    match drive {
+        Drive::Run(rpm) => Some(rpm),
+        Drive::Stop => None,
+    }
+}
+
+impl MotorIo<Rpm> for MotorPort {
+    async fn wait(&mut self) -> Instant {
+        self.hardware.wait().await;
+        Instant::from_millis(embassy_time::Instant::now().as_millis())
+    }
+
+    fn door(&mut self, now: Instant) -> Door {
+        let bits = self.hardware.interlocks();
+        let door = self.filter.sample(now, bits != 0);
+        #[cfg(hardware = "mb3")]
+        self.opening.sample(
+            now,
+            door,
+            self.previous
+                .is_some_and(|out| matches!(out.drive, Drive::Run(_))),
+        );
+        #[cfg(not(hardware = "mb3"))]
+        self.outputs.sample(bits);
+        door
+    }
+
+    fn pulses(&mut self) -> u32 {
+        self.hardware.pulse_delta()
+    }
+
+    fn measured(&mut self, rpm: u16) {
+        MOTOR_RPM.store(u32::from(rpm) | 1 << 16, Relaxed);
+    }
+
+    fn requested(&self) -> Option<Rpm> {
+        #[cfg(hardware = "mb3")]
+        {
+            door::requested()
+        }
+        #[cfg(not(hardware = "mb3"))]
+        {
+            self.outputs.requested()
+        }
+    }
+
+    fn take_clear(&mut self) -> bool {
+        CLEAR_FAULT.swap(false, Relaxed) && can_restart()
+    }
+
+    fn cleared(&mut self) {
+        #[cfg(hardware = "mb3")]
+        defmt::info!("motor: fault cleared from the panel");
+    }
+
+    fn apply(&mut self, door: Door, out: Output<Rpm>) -> Drive<Rpm> {
+        status::publish(status::levels(door, out.stall));
+        let requested = speed(out.drive);
+        #[cfg(not(hardware = "mb3"))]
+        let requested = self
+            .outputs
+            .before_drive(&mut self.hardware, door, out.stall, requested);
+        let applied = self.hardware.drive(requested);
+        #[cfg(hardware = "mb3")]
+        APPLIED_HZ.store(speed(applied).map_or(0, Rpm::whole_hz), Relaxed);
+        #[cfg(not(hardware = "mb3"))]
+        self.outputs.after_drive(&mut self.hardware, speed(applied));
+        applied
+    }
+
+    fn report(&mut self, out: Output<Rpm>, applied: Drive<Rpm>, stopped: bool) {
+        if STANDSTILL.swap(stopped, Relaxed) != stopped {
+            status::wake();
+        }
+        #[cfg(not(hardware = "mb3"))]
+        let _ = (out, applied);
+        #[cfg(hardware = "mb3")]
+        {
+            if applied != out.drive && !self.mismatch_reported {
+                defmt::error!("motor: requested drive could not be applied");
+            }
+            self.mismatch_reported = applied != out.drive;
+            if self.previous != Some(out) {
+                let hz = speed(out.drive).map_or(0, Rpm::whole_hz);
+                let stall = match out.stall {
+                    StallState::Healthy => 0u8,
+                    StallState::Backoff { .. } => 1,
+                    StallState::Latched => 2,
+                };
+                boot_attempt::note_latch(out.stall == StallState::Latched);
+                defmt::info!(
+                    "motor: hz={} inhibit={} stall={}",
+                    hz,
+                    out.inhibit.bits(),
+                    stall
+                );
+                self.previous = Some(out);
+            }
+        }
+    }
+
+    fn feed(&mut self) {
+        if self.hardware.feed(
+            #[cfg(hardware = "mb3")]
+            crate::boot::fault::supervisor_deadline_missed,
+        ) {
+            crate::health::note_supervisor_pass();
+        }
+    }
+}
+
+#[embassy_executor::task]
+async fn supervisor_task(hardware: Motor) {
+    #[cfg(hardware = "mb3")]
+    let mut supervisor = RpmSupervisor::from_clock(motor_params());
+    #[cfg(not(hardware = "mb3"))]
+    let mut supervisor = purifier::supervisor(crate::MODEL);
+    // On the 3H, the POWER branch in boot/boot_attempt.rs clears the cold-start record.
+    if boot_attempt::was_latched() {
+        supervisor.latch();
+        #[cfg(not(hardware = "mb3"))]
+        outputs::FAULT.store(true, Relaxed);
+    }
+    let port = MotorPort {
+        hardware,
+        filter: DoorFilter::new(
+            purifier_boards::DOOR_CLOSE_STABLE_MS,
+            purifier_boards::DOOR_MAX_SAMPLE_GAP_MS,
+        ),
+        #[cfg(not(hardware = "mb3"))]
+        outputs: outputs::SwitchedOutputs::default(),
+        #[cfg(hardware = "mb3")]
+        previous: None,
+        #[cfg(hardware = "mb3")]
+        opening: door::Opening::default(),
+        #[cfg(hardware = "mb3")]
+        mismatch_reported: false,
+    };
+    let pulses = purifier::motor(crate::MODEL).pulses_per_rev;
+    MotorLoop::new(supervisor, pulses, STANDSTILL_QUIET_MS)
+        .run(port)
+        .await
+}
+
+pub(crate) fn start(hardware: Motor) {
+    let executor = purifier_boards::start_motor_executor();
+    executor.spawn(supervisor_task(hardware).expect("spawn supervisor task"));
+}

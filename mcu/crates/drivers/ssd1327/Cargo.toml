@@ -10,7 +10,6 @@ publish.workspace = true
 display-core.workspace = true
 
 [dev-dependencies]
-proptest.workspace = true
 embassy-futures.workspace = true
 
 [lints]

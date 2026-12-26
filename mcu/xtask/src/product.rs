@@ -2,15 +2,19 @@
 use crate::{Task, size};
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection, ObjectSymbol};
-use slot_image::product::Target;
+use slot_image::product::Model;
 use std::{fs, path::Path};
 
-fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
+fn audit(t: Model, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     let file = object::File::parse(bytes)?;
     let table = file
         .section_by_name(".vector_table")
         .context("missing vector table")?;
-    let external = if t == Target::Meb1 { 97 } else { 60 };
+    let external = if t.hardware().reference() == Model::Meb1 {
+        97
+    } else {
+        60
+    };
     ensure!(
         table.address() == t.base() as u64 && table.size() == 4 * (16 + external),
         "wrong vector layout for {}",
@@ -18,15 +22,8 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     );
     // mb5 and vb4 have identical transport formats. Check the linked product
     // marker before extracting segments, where that distinction would be lost.
-    let id = file
-        .symbol_by_name("PURIFIER_MODEL")
-        .context("missing product marker")?;
-    let section = file.section_by_index(id.section_index().context("missing product section")?)?;
-    ensure!(
-        section.data_range(id.address(), id.size())? == Some(t.id().as_bytes()),
-        "ELF was linked for another model"
-    );
-    let region = board_3h::flash_map::Region {
+    check_marker(&file, "PURIFIER_MODEL", t.id().as_bytes())?;
+    let region = purifier_boards::flash_map::Region {
         start: t.base(),
         len: t.payload_limit() as u32,
     };
@@ -71,19 +68,22 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     Ok(())
 }
 
-/// The image can hand over to the original loader.
-fn hands_over(bytes: &[u8]) -> Result<()> {
+/// Check the bytes in the selected ELF section, including the selector.
+/// Models sharing a transport format must never share an identity.
+fn check_marker(file: &object::File<'_>, name: &str, expected: &[u8]) -> Result<()> {
+    let symbol = file
+        .symbol_by_name(name)
+        .with_context(|| format!("missing {name}"))?;
+    let section =
+        file.section_by_index(symbol.section_index().context("missing marker section")?)?;
     ensure!(
-        object::File::parse(bytes)?
-            .symbol_by_name(HANDS_OVER)
-            .is_some(),
-        "no way back to the original loader: only SWD could replace it on a unit"
+        section.data_range(symbol.address(), symbol.size())? == Some(expected),
+        "ELF was linked for another model or has a damaged {name}"
     );
     Ok(())
 }
-const HANDS_OVER: &str = "PURIFIER_HANDS_OVER";
 
-fn from_segments(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
+fn from_segments(t: Model, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
     let mut parts: Vec<_> = segments
         .iter()
         .copied()
@@ -119,7 +119,7 @@ fn from_segments(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
     Ok(image)
 }
 
-pub fn verify(t: Target, path: &Path) -> Result<()> {
+pub fn verify(t: Model, path: &Path) -> Result<()> {
     let bytes = fs::read(path)?;
     let body = t.verify(&bytes)?;
     println!(
@@ -135,22 +135,33 @@ pub fn verify(t: Target, path: &Path) -> Result<()> {
 }
 
 /// Check the ELF and put its transfer together.
-fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
+fn image(t: Model, elf: &Path) -> Result<Vec<u8>> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     audit(t, &bytes, None)?;
-    hands_over(&bytes)?;
+    crate::vectors::check_hardfault(&object::File::parse(&*bytes)?)?;
+    check_marker(
+        &object::File::parse(&*bytes)?,
+        "PURIFIER_HANDS_OVER",
+        format!("{} stock-loader", t.id()).as_bytes(),
+    )?;
     from_segments(t, &crate::pack::segments(&bytes)?)
 }
 
 /// Write the transfer of a board.
-pub fn pack(t: Target, elf: &Path, out: &Path) -> Result<()> {
-    fs::write(out, image(t, elf)?).with_context(|| format!("write {}", out.display()))?;
+pub fn pack(t: Model, elf: &Path, out: &Path) -> Result<()> {
+    crate::pack::write_image(out, &image(t, elf)?)?;
     verify(t, out)
 }
 
-pub fn run(t: Target, elf: &Path, command: &Task) -> Result<()> {
+pub fn run(t: Model, elf: &Path, command: &Task) -> Result<()> {
     match command {
-        Task::Build | Task::Faults => audit(t, &fs::read(elf)?, None),
+        Task::Build => audit(t, &fs::read(elf)?, None),
+        Task::Faults => {
+            let bytes = fs::read(elf)?;
+            audit(t, &bytes, None)?;
+            crate::vectors::check_hardfault(&object::File::parse(&*bytes)?)?;
+            Ok(())
+        }
         Task::Size { budget_kib } => audit(t, &fs::read(elf)?, *budget_kib),
         _ => bail!("not a task of {}", t.id()),
     }
@@ -161,7 +172,10 @@ mod tests {
     use super::*;
     #[test]
     fn only_execution_bytes_go_inside_the_envelope() {
-        for t in [Target::Meb1, Target::Mb5, Target::Vb4, Target::Za1] {
+        for t in Model::ALL
+            .into_iter()
+            .filter(|t| t.hardware().reference() != Model::Mb3)
+        {
             let mut v = [0u8; 8];
             v[..4].copy_from_slice(&0x20001000u32.to_le_bytes());
             v[4..].copy_from_slice(&(t.base() + 17).to_le_bytes());

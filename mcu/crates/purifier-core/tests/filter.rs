@@ -3,7 +3,7 @@ use proptest::prelude::*;
 use purifier_core::{FilterAccount, Wear, WearBands};
 
 #[test]
-fn bands_and_life() {
+fn pm25_puts_the_air_in_one_of_three_wear_bands() {
     assert!(WearBands::from_thresholds([35, 0, 115, 150, 250]).is_none());
     assert!(WearBands::from_thresholds([35, 160, 115, 150, 250]).is_none());
     let bands = WearBands::from_thresholds([35, 75, 115, 150, 250]).unwrap();
@@ -26,6 +26,10 @@ fn bands_and_life() {
     let moved = WearBands::from_thresholds([35, 100, 115, 150, 250]).unwrap();
     assert_eq!(moved.classify(true, Some(100)), Some(Wear::Light));
     assert_eq!(moved.classify(true, Some(101)), Some(Wear::Medium));
+}
+
+#[test]
+fn a_lifetime_outside_2000_to_6000_hours_becomes_3500_and_use_saturates() {
     for (hours, pct) in [(0, 100), (100, 97), (3500, 0), (4000, 0)] {
         assert_eq!(
             FilterAccount::from_stored(hours * 3600, 3500)
@@ -52,7 +56,12 @@ fn bands_and_life() {
 }
 proptest! {
     #[test]
-    fn aggregate_and_life(s in 0u32..1_000_000, a in 0u16..100, b in 0u16..100, c in 0u16..100) {
+    fn wear_adds_up_and_life_never_rises(
+        s in 0u32..1_000_000,
+        a in 0u16..100,
+        b in 0u16..100,
+        c in 0u16..100,
+    ) {
         let mut account = FilterAccount::from_stored(s, 3500);
         let mut previous = account.life().life_pct;
         for (n, wear) in [(a, Wear::Light), (b, Wear::Medium), (c, Wear::Heavy)] {
@@ -85,7 +94,7 @@ fn reference_life(stored: u32, max: u32) -> (u8, u16) {
 }
 
 #[test]
-fn hour_boundaries_and_counted_wear() {
+fn an_hour_is_full_at_3600_weighted_seconds() {
     let before = FilterAccount::from_stored(3599, 3500).life();
     assert_eq!((before.used_hours, before.life_pct), (0, 100));
     let at = FilterAccount::from_stored(3600, 3500).life();
@@ -110,7 +119,7 @@ fn hour_boundaries_and_counted_wear() {
 }
 
 #[test]
-fn life_matches_reference_across_hours() {
+fn life_and_hours_match_the_reference_at_every_hour() {
     for max in [2000, 2001, 3500, 5999, 6000] {
         for hours in 0..=6100 {
             for offset in [0, 1, 3599] {
@@ -128,7 +137,7 @@ fn life_matches_reference_across_hours() {
 
 proptest! {
     #[test]
-    fn arbitrary_life_matches_reference(stored: u32, max: u32) {
+    fn life_and_hours_match_the_reference_for_any_stored_value(stored: u32, max: u32) {
         let life = FilterAccount::from_stored(stored, max).life();
         prop_assert_eq!((life.life_pct, life.used_hours), reference_life(stored, max));
     }

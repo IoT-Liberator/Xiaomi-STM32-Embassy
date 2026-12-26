@@ -1,14 +1,14 @@
-//! Rows of docs/FUNCTIONS.md: what a key does, sounds and reports.
+//! Rows of model_expectations.md: what a key does, sounds and reports.
 
-use crate::harness::any_board::{MiioLink, Other, Setup, ThreeH, Unit};
+use crate::harness::unit::{MiioLink, Transfer, Setup, Slot, Unit};
 
 impl Unit {
     /// The power key, or the button of the 3H, goes down or up.
     fn key(&mut self, down: bool) {
         match &mut self.board {
-            ThreeH(s) => s.b.set_button(down),
-            Other(s) if s.b.touch.is_some() => s.b.set_touch(u8::from(down)),
-            Other(s) => s.b.set_key(0, down),
+            Slot(s) => s.b.set_button(down),
+            Transfer(s) if s.b.touch.is_some() => s.b.set_touch(u8::from(down)),
+            Transfer(s) => s.b.set_key(0, down),
         }
     }
     /// Hold the pair of keys that resets, for `ms`. The lines sent since.
@@ -16,12 +16,12 @@ impl Unit {
         let from = self.host().lines.len();
         for down in [true, false] {
             match &mut self.board {
-                ThreeH(s) => {
+                Slot(s) => {
                     s.b.set_touch(down);
                     s.b.set_button(down);
                 }
-                Other(s) if s.b.touch.is_some() => s.b.set_touch(if down { 6 } else { 0 }),
-                Other(s) => {
+                Transfer(s) if s.b.touch.is_some() => s.b.set_touch(if down { 6 } else { 0 }),
+                Transfer(s) => {
                     s.b.set_key(0, down);
                     s.b.set_key(1, down);
                 }
@@ -73,7 +73,8 @@ pub fn two_keys_held() -> bool {
     assert!(u.keeps(sound, "false"));
     // The Elite's original wants ten seconds, the others less than seven.
     let short = if u.id == "meb1" { 10_500 } else { 8000 };
-    for ms in [8000, short] {
+    let before_pairing = if u.id == "meb1" { 8000 } else { 4000 };
+    for ms in [before_pairing, short] {
         let lines = u.hold_pair(ms);
         assert!(!sent(&lines, "restore"), "restore after {ms} ms");
         assert_eq!(sent(&lines, "event_occured 91 1"), ms == short, "{ms} ms: {lines:?}");

@@ -2,8 +2,7 @@
 
 All five [purifier profiles](PURIFIER_PROFILES.md) use the same I²C transport.
 The build selects the [field layout](EEPROM_LAYOUT.md) and the application decides
-which changes to persist. The read lengths of the four boards
-running `app-purifier` describe the mapped settings area, without implying a physical
+which changes to persist. The read lengths of Elite, 4, 4 Pro and Smartmi describe the mapped settings area, without implying a physical
 chip capacity.
 
 | Profile | Storage bus, SCL/SDA | Rate | Bytes read per pass | Recognition at `0x0020` |
@@ -28,29 +27,33 @@ repeatability. The application still has to recognise the layout.
 
 `write_page` sends the address followed by up to 32 data bytes. A write crossing
 a 32-byte page or the configured end returns `Range` without bus traffic.
-An empty write sends nothing. Both applications keep requested and confirmed
+An empty write sends nothing. All five models keep requested and confirmed
 values separately, so a change arriving during read-back can still be saved.
-A successful MIIO setter acknowledges a change in RAM before EEPROM confirmation.
+A successful MIIO write acknowledges a change in RAM before EEPROM confirmation.
 
 ## 3H
 
-The [I2C1 task](../mcu/apps/app-3h/src/i2c1.rs) interleaves EEPROM chunks,
+The [shared bus](../mcu/apps/purifier/src/runtime/shared_bus.rs) of the 3H interleaves EEPROM chunks,
 climate steps and reader accesses. A clean boot read takes 1024 transactions,
 about two seconds at 100 kHz. A blocking transfer has a 5 ms timeout and yields
 afterwards. The motor supervisor runs on a separate interrupt executor.
 
-The [3H loader](../mcu/apps/app-3h/src/nv.rs) makes up to three verified loads,
-100 ms apart on the board and 700 ms apart in the simulator. The controller
-requests zero speed until this finishes. A recognised image supplies the
-[stored settings and RPM values](../mcu/apps/app-3h/src/control/mb3.rs).
+The [3H loader](../mcu/apps/purifier/src/storage/eeprom.rs) makes up to three verified loads,
+100 ms apart. The controller
+requests zero speed until this finishes. A host or panel command accepted
+during the read takes precedence over the corresponding stored field.
+The first persistence pass compares the resulting settings with the boot
+image. A recognised image supplies the
+[stored settings and RPM values](../mcu/apps/purifier/src/storage/settings/calibration.rs).
 An unreadable image or a verified image with a missing marker leaves the
-boot defaults in effect (power on, Auto), disables EEPROM writes and sets
+boot defaults in effect (off, Auto), disables EEPROM writes and sets
 bit 5 of the [service 91 fault mask](MIIO_EXTENSIONS.md) at `91:3`.
 A blank device follows the missing-marker path. The firmware retains a
 verified startup snapshot and logs its digest. MIIO has no full-image readout.
 
-The [storage service](../mcu/crates/purifier-sensors/src/storage.rs) writes
-changed four-byte cells. For each of up to three write attempts it polls for
+The [storage service](../mcu/crates/purifier-storage/src/sync.rs) writes
+individual four-byte settings. The [filter identity and use](FILTER_LIFE.md#3h-tag-reconciliation)
+have a separate sequence across two pages. For each of up to three write attempts it polls for
 read-back every 2 ms, up to ten reads. A mismatching reply ends that attempt.
 The task scans pending changes on request and every five seconds. It keeps
 the original startup snapshot separate from the live cells.
@@ -63,7 +66,7 @@ participates in the write path.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[Simulator storage](../mcu/apps/app-purifier/src/storage.rs) verifies a prefix
+[The settings adapter](../mcu/apps/purifier/src/storage/settings/prefix.rs) verifies a prefix
 rounded up to a 16-byte boundary before processing operator inputs. It rejects
 the 3H marker on all four targets. Elite and Smartmi also reject the 4 family
 marker. Neither has a verified positive identity marker here, so an erased
@@ -71,25 +74,39 @@ prefix can supply defaults on those two boards. On 4 and 4 Pro a matching
 marker is required even on a synthetic blank image.
 
 A failed load or rejected image leaves the application stopped by default.
-It accepts subsequent operator commands in RAM with writes disabled. This
-application does not publish the 3H storage fault bit.
+It accepts subsequent operator commands in RAM with writes disabled.
+All profiles report a storage fault at bit 5 of `91:3`.
 
-Each pass handles a due reader operation or one EEPROM transfer. A changed
-field is written at its mapped width, then read back at least 6 ms later,
-even if the write reported a bus error. A mismatch leaves the field pending.
-An unreadable pending write can delay later changes. Smartmi checkpoints
+The independent writer processes one dirty field per pass. The RFID
+task can use the bus between transfers.
+The shared writer uses the same page write and read-back policy as the 3H.
+The cursor advances after each attempt so an unreadable cell cannot starve
+the following ones. After an unverified write, the field stays dirty even
+if the requested value returns to its last verified value. Smartmi checkpoints
 its 24-byte gas record as one page-local write on a power-off transition.
-The [settings codec](../mcu/crates/product-inputs/src/nv/settings.rs) leaves
+The [settings codec](../mcu/crates/purifier-storage/src/layout/settings.rs) leaves
 unknown values and neighbouring bytes intact when a setting is unchanged.
 
 ## Simulation coverage
 
 - [Driver tests](../mcu/crates/drivers/ee24/tests/driver.rs) cover addressing,
   range checks, bus errors and page boundaries.
+- [Synchronisation tests](../mcu/crates/purifier-storage/tests/sync.rs) cover
+  verified writes, failed read-back and changes that arrive during a write.
 - [3H EEPROM scenarios](../sim/cortexsim/tests/settings_memory.rs) exercise both passes,
   blank and inconsistent images, climate polling and delayed motor start.
-- [Product scenarios](../sim/cortexsim/tests/four_boards/start_and_link.rs) seed model-specific
+- [Product scenarios](../sim/cortexsim/tests/link/start_and_link.rs) seed model-specific
   prefixes and check persisted byte counts, selected values and saved power.
 - The [EEPROM model](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ee24.rs)
   withholds its acknowledgement during a write cycle, wraps writes inside a page
   and supports injected read errors. Its write time is a datasheet value.
+
+## Settings across a firmware replacement
+
+[Cold-start scenarios](../sim/cortexsim/tests/restart/saved_settings.rs)
+use synthetic values in the 0.9.4 formats recorded at `d4c6150`. They distinguish
+a four-byte 3H mode from the single-byte 4 Pro mode, preserve adjacent bytes
+and test saved OFF and ON separately. The 3H uses a non-default calibration.
+Run `cargo xtask sim --board mb3 --suite restart saved_settings` from `mcu/`
+and repeat with `vb4`. These checks cover settings compatibility, independent
+of a loader transfer or a physical EEPROM.

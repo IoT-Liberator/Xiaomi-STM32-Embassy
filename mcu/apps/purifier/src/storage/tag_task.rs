@@ -1,0 +1,329 @@
+//! One reader task for the filter tag. The filter account requests a scan
+//! after closing the door and when a write is due. Only the matching tag
+//! in the same closed-door interval may receive the pending write.
+//! The 3H additionally binds the tag to the counter stored in its EEPROM.
+use core::cell::Cell;
+use embassy_stm32::gpio::Output;
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::signal::Signal;
+use embassy_time::{Delay, Timer};
+use embedded_hal_async::i2c::I2c;
+
+use super::{INFO_PAGE, USE_PAGE};
+use purifier_sensors::rfid::{self, TagRead, WriteStatus};
+/// The latest read, for the filter account.
+pub static TAG: Signal<CriticalSectionRawMutex, TagRead> = Signal::new();
+#[derive(Clone, Copy)]
+struct Scan {
+    generation: u32,
+    enabled: bool,
+    latest: Option<TagRead>,
+}
+static SCAN: Mutex<CriticalSectionRawMutex, Cell<Scan>> = Mutex::new(Cell::new(Scan {
+    generation: 0,
+    enabled: true,
+    latest: None,
+}));
+
+/// A tag with a readable use counter from the current closed-door period.
+#[cfg(hardware = "mb3")]
+pub fn latest() -> Option<TagRead> {
+    observed().filter(|tag| tag.use_s.is_some())
+}
+
+/// Tag telemetry may include an identity whose use page could not be read.
+#[cfg(hardware = "mb3")]
+pub fn observed() -> Option<TagRead> {
+    SCAN.lock(|scan| scan.get().latest)
+}
+
+/// Discard the tag and any in-flight observation when the door opens.
+pub fn invalidate() {
+    let invalidated = SCAN.lock(|slot| {
+        let scan = slot.get();
+        if scan.enabled {
+            slot.set(Scan {
+                generation: scan.generation.wrapping_add(1),
+                enabled: false,
+                latest: None,
+            });
+        }
+        scan.enabled
+    });
+    if invalidated {
+        TAG.reset();
+        note_use(None);
+        #[cfg(not(hardware = "mb3"))]
+        MISSING.reset();
+    }
+}
+static READ_NOW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// The use the filter account holds for the tag it was seeded from: written back to page 8.
+/// UID and use in weighted seconds.
+type WriteBack = Option<([u8; 7], u32)>;
+static WRITE_BACK: Mutex<CriticalSectionRawMutex, Cell<WriteBack>> = Mutex::new(Cell::new(None));
+
+/// Read the tag again soon (the filter door closed).
+pub fn request_read() {
+    SCAN.lock(|scan| {
+        scan.set(Scan {
+            enabled: true,
+            ..scan.get()
+        })
+    });
+    READ_NOW.signal(());
+}
+
+/// Mirror the account's write target. An unassociated account has no target.
+pub fn note_use(target: WriteBack) {
+    WRITE_BACK.lock(|cell| cell.set(target));
+}
+
+/// Request an early scan and write-back for the matching tag behind the closed door.
+#[cfg(hardware = "mb3")]
+pub fn write_now() {
+    READ_NOW.signal(());
+}
+
+#[cfg(not(hardware = "mb3"))]
+static MISSING: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// The control task alone changes the account. A fresh request supersedes
+/// a pending write if the host adjusts the hours during a scan.
+#[cfg(not(hardware = "mb3"))]
+pub(crate) fn update(app: &mut purifier::Appliance, open: bool) {
+    if open {
+        invalidate();
+        return;
+    }
+    if MISSING.try_take().is_some() && !app.tag_known() {
+        app.tag_missing();
+    }
+    if let Some(tag) = TAG.try_take()
+        && let Some(seconds) = tag.use_s
+    {
+        app.tag_read(tag.uid, seconds);
+        if let Some(pages) = tag.pages {
+            app.tag_pages(pages);
+        }
+    }
+    if app.take_scan() {
+        note_use(app.pending_tag_write());
+        app.tag_written();
+        request_read();
+    }
+}
+
+/// The alternate Elite reader has inverse reset polarity and another
+/// register map. Leave it in reset without issuing CLRC663 writes.
+async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
+    #[cfg(hardware = "meb1")]
+    {
+        reset.set_low();
+        Timer::after_millis(10).await;
+    }
+    reset.set_high();
+    Timer::after_millis(10).await;
+    #[cfg(hardware = "meb1")]
+    {
+        let version = drv_clrc663::Clrc663::new(Delay).read(bus, 0x37).await.ok();
+        if product_inputs::reader(crate::MODEL, version, None) == product_inputs::Reader::Alternate
+        {
+            reset.set_low();
+            core::future::pending::<()>().await;
+        }
+    }
+    reset.set_low();
+    Timer::after_millis(20).await;
+    #[cfg(hardware = "mb3")]
+    let _ = bus;
+    #[cfg(not(hardware = "mb3"))]
+    loop {
+        for attempt in 0..2 {
+            if attempt != 0 {
+                pulse_reset(reset).await;
+            }
+            let id = drv_clrc663::Clrc663::new(Delay)
+                .read(bus, drv_clrc663::reg::VERSION)
+                .await
+                .ok();
+            if product_inputs::reader(crate::MODEL, None, id) == product_inputs::Reader::Clrc663 {
+                return;
+            }
+        }
+        MISSING.signal(());
+        let _ =
+            embassy_time::with_timeout(embassy_time::Duration::from_secs(5), READ_NOW.wait()).await;
+    }
+}
+
+#[cfg(not(hardware = "mb3"))]
+async fn pulse_reset(reset: &mut Output<'static>) {
+    reset.set_high();
+    Timer::after_millis(10).await;
+    reset.set_low();
+    Timer::after_millis(20).await;
+}
+
+#[embassy_executor::task]
+pub async fn reader(
+    shared: &'static crate::runtime::shared_bus::SharedBus,
+    mut reset: Output<'static>,
+) {
+    let mut bus = purifier_sensors::bus::Shared(shared);
+    start(&mut bus, &mut reset).await;
+    let mut reader = drv_clrc663::Clrc663::new(Delay);
+    #[cfg(not(hardware = "mb3"))]
+    let mut tries = 0u8;
+    #[cfg(not(hardware = "mb3"))]
+    let mut restarted = false;
+    let mut errors = 0u32;
+    let mut last: Option<TagRead> = None;
+    loop {
+        let scan = SCAN.lock(Cell::get);
+        if !scan.enabled {
+            READ_NOW.wait().await;
+            continue;
+        }
+        let target = WRITE_BACK.lock(Cell::get);
+        let result = rfid::scan(
+            &mut reader,
+            &mut bus,
+            async |reader, bus, uid| {
+                let reading = protected(reader, bus, uid).await;
+                if same_scan(scan.generation) {
+                    reading
+                } else {
+                    (None, None)
+                }
+            },
+            target.map(|(uid, value)| rfid::Update {
+                uid,
+                value,
+                page: USE_PAGE,
+            }),
+        )
+        .await;
+        if !same_scan(scan.generation) {
+            READ_NOW.wait().await;
+            continue;
+        }
+        // Retry an unresponsive reader once. A missing tag must not
+        // cause a reset or discard a known filter during a periodic write.
+        #[cfg(not(hardware = "mb3"))]
+        {
+            if matches!(result, Err(drv_clrc663::Error::Bus(_))) && !restarted {
+                restarted = true;
+                pulse_reset(&mut reset).await;
+                continue;
+            }
+            restarted = false;
+            if scan.latest.is_some() && result.is_err() {
+                READ_NOW.wait().await;
+                continue;
+            }
+        }
+        #[cfg(not(hardware = "mb3"))]
+        if !matches!(&result, Ok((tag, _)) if tag.use_s.is_some()) && scan.latest.is_none() {
+            tries = tries.saturating_add(1);
+            let delay = if tries < 10 {
+                100
+            } else {
+                MISSING.signal(());
+                5000
+            };
+            if embassy_time::with_timeout(
+                embassy_time::Duration::from_millis(delay),
+                READ_NOW.wait(),
+            )
+            .await
+            .is_ok()
+            {
+                tries = 0;
+            }
+            continue;
+        }
+        match result {
+            Ok((tag, status)) => {
+                // A different UID revokes the old write target even if we
+                // could not authenticate it or read its use page.
+                WRITE_BACK.lock(|cell| {
+                    if cell.get().is_some_and(|(uid, _)| uid != tag.uid) {
+                        cell.set(None);
+                    }
+                });
+                match status {
+                    WriteStatus::Unchanged => {}
+                    WriteStatus::Confirmed { stored, value } => {
+                        defmt::info!("rfid: wrote use {} s to the tag (was {})", value, stored)
+                    }
+                    WriteStatus::Failed => defmt::warn!("rfid: writing the use to the tag failed"),
+                }
+                if last != Some(tag) {
+                    defmt::info!("rfid: tag use={} pages={}", tag.use_s, tag.pages.is_some());
+                }
+                last = Some(tag);
+                #[cfg(not(hardware = "mb3"))]
+                {
+                    tries = 0;
+                    MISSING.reset();
+                }
+                publish(Some(tag));
+                TAG.signal(tag);
+            }
+            Err(e) => {
+                publish(None);
+                TAG.reset();
+                errors = errors.saturating_add(1);
+                if errors.is_power_of_two() {
+                    match e {
+                        drv_clrc663::Error::Bus(_) => defmt::warn!("rfid: no reader ({})", errors),
+                        drv_clrc663::Error::Timeout => defmt::warn!("rfid: no tag ({})", errors),
+                        drv_clrc663::Error::Rx(r) => {
+                            defmt::warn!("rfid: reader error {=u8:02x} ({})", r, errors);
+                        }
+                        drv_clrc663::Error::Frame => defmt::warn!("rfid: bad answer ({})", errors),
+                    }
+                }
+            }
+        }
+        READ_NOW.wait().await;
+    }
+}
+
+fn same_scan(generation: u32) -> bool {
+    SCAN.lock(|scan| scan.get().generation == generation)
+}
+
+fn publish(latest: Option<TagRead>) {
+    SCAN.lock(|scan| {
+        scan.set(Scan {
+            latest,
+            ..scan.get()
+        })
+    });
+}
+
+/// Pages 4–7 and the stored use, after the password; both `None` when it is refused.
+async fn protected<B: I2c>(
+    reader: &mut drv_clrc663::Clrc663<Delay>,
+    bus: &mut B,
+    uid: &[u8; 7],
+) -> (Option<[u8; 16]>, Option<u32>) {
+    if drv_clrc663::ntag::pwd_auth(reader, bus, drv_clrc663::xiaomi::password(uid))
+        .await
+        .is_err()
+    {
+        return (None, None);
+    }
+    let pages = drv_clrc663::ntag::read(reader, bus, INFO_PAGE).await.ok();
+    let use_s = match drv_clrc663::ntag::read(reader, bus, USE_PAGE).await {
+        // v17 copies the page into its counter as stored, so the order is the core's
+        // little-endian.
+        Ok(block) => block
+            .split_first_chunk::<4>()
+            .map(|(w, _)| u32::from_le_bytes(*w)),
+        Err(_) => None,
+    };
+    (pages, use_s)
+}

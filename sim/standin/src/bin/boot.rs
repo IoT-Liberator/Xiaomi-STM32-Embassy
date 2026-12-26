@@ -3,8 +3,7 @@
 //! It is a behavioural stand-in written from `docs/STOCK_BOOTLOADER.md` (sections
 //! in brackets below), so that the update can be simulated where the real bootloader is not
 //! available. It is not a copy, contains no code, data or text of the real one, and is not
-//! compatible with it beyond what that document states. `sim/stock-bootloader/tests/
-//! test_standin.py` runs the same scenarios on both when the private capture is present and
+//! compatible with it beyond what that document states. `sim/stock-bootloader/compare.rs` runs the same scenarios on both when the private capture is present and
 //! compares what they do; `sim/standin/README.md` lists what is known to differ.
 #![no_std]
 #![no_main]

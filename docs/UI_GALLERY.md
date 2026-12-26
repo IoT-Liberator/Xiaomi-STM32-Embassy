@@ -134,7 +134,7 @@ the same eleven zeros. Neither can pair a device.
 
 ## Animated gestures
 
-These loops replay the [3H input state machine](../mcu/crates/gestures-3h/src/lib.rs)
+These loops replay the [3H input state machine](../mcu/crates/ui/src/keys/mod.rs)
 at 100 ms intervals. For single-button holds the animation begins when the
 ring appears, one second after pressing. The other boards have
 [their own controls](PANEL_INPUT.md).
@@ -172,11 +172,11 @@ Off lets the display go dark after two seconds.
 
 ## How the frames were produced
 
-- **Xiaomi 3H** uses the original v17 drawing routines running under
-  Unicorn with synthetic inputs. Each displayed window is captured from
+- **Xiaomi 3H** shows the screens of the original v17 with
+  synthetic inputs. These are historical reference frames. Each displayed window is captured from
   the simulated SPI display path. The startup sequence also matches an
   independent simulator capture. The examples are screen output for comparison.
-  The repository contains no manufacturer firmware or extracted font files.
+  The repository contains no manufacturer firmware or font files.
 - **4, 4 Pro, Elite and ZA1** run their complete original controller firmware
   in a CortexSim build with synthetic inputs. The 3H unlock screen comes from
   the same setup.
@@ -184,7 +184,7 @@ Off lets the display go dark after two seconds.
   by the [UI tests](../mcu/crates/ui/tests/golden.rs) and the animations
   produced by the [gallery example](../mcu/crates/ui/examples/gallery.rs).
   These are deterministic renders, including the zero-only pairing fixture.
-  The [simulated display suite](../sim/cortexsim/tests/display.rs) separately
+  The [simulated display suite](../sim/cortexsim/tests/display/oled_frames.rs) separately
   checks frames transmitted by the running firmware.
 - To regenerate the animations, install ImageMagick 7
   and run the following from the repository root. The command leaves the

@@ -1,6 +1,6 @@
 Board: mb3
 Suite: settings_memory
-Fails: a_read_glitch_is_caught_by_the_second_pass: verify: digest of the loaded image differs
+Fails: a_read_glitch_is_caught_by_the_second_pass: digest of the loaded image differs
 
 --- a/mcu/crates/drivers/ee24/src/lib.rs
 +++ b/mcu/crates/drivers/ee24/src/lib.rs

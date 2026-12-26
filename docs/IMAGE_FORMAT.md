@@ -18,6 +18,13 @@ vector within the file are separate quantities.
 [update entry](UPDATE_ENTRY.md) of its own. Transfer lengths describe observed
 files. They do not establish usable hardware flash boundaries.
 
+The [packer](../mcu/xtask/src/product.rs) checks the selected product
+against the `PURIFIER_MODEL` symbol in the ELF before extracting the 4
+or 4 Pro payload. A standalone `cargo xtask verify` checks the format
+of the resulting file. It accepts both files with either selector because
+[their envelopes do not identify the model](UPDATE_ENTRY.md).
+Keep the target identity with the file throughout distribution.
+
 ## Transfers of the other four models
 
 [The transfer codec](../mcu/crates/slot-image/src/product.rs) reads the
@@ -38,9 +45,44 @@ From `mcu/` run `cargo xtask pack --board mb5` and then
 `cargo xtask verify --board mb5 target/pack/mb5.bin`. The
 [ELF inspector](../mcu/xtask/src/product.rs) checks the selected
 `PURIFIER_MODEL` symbol, vector layout, reset entry, segment placement
-and memory limits. Once the ELF metadata is gone, a raw transfer alone
-cannot identify which 4 family pinout it belongs to. [The simulation](../sim/cortexsim/README.md)
+and memory limits. A valid 4 family envelope alone cannot identify the pinout.
+Rust images also include the selector in the [loader marker](UPDATE_ENTRY.md#4-4-pro-and-smartmi).
+`verify` checks the format without enforcing this marker. [The simulation](../sim/cortexsim/README.md)
 boots the verified payload directly, bypassing any vendor loader.
+
+## Signed files
+
+An updater on the host takes files of this project only [signed](INSTALL_AND_RELEASE.md#2-sign). An original
+file that the owner stores for the way back has no signature. All five models have the
+same header of 512 bytes. On the 3H it is the slot header, which has room for the signature. The other
+four get it in front of the whole transfer file, and the updater takes it off again before it
+sends the file. All numbers are little-endian unless noted.
+
+| Offset | Bytes | Contents |
+| --- | ---: | --- |
+| `0x00` | 4 | CRC of everything from `0x08` to the end, as in the [slot header](#3h-primary-slot) |
+| `0x04` | 4 | Length of the signed file |
+| `0x08` | 4 | `MSIG` |
+| `0x0C` | 2 | Format, 1 |
+| `0x0E` | 1 | Kind: 1 3H, 2 Elite, 3 the 4, 4 the 4 Pro, 5 Smartmi |
+| `0x0F` | 1 | Algorithm, 1: ECDSA P-256 with SHA-256 |
+| `0x10` | 6 | Major, minor and patch version, two bytes each |
+| `0x16` | 2 | 0 |
+| `0x18` | 4 | Build: the first eight hexadecimal digits of the commit |
+| `0x1C` | 4 | Length of the signed file again |
+| `0x20` | 8 | First eight bytes of the SHA-256 of the public key's point |
+| `0x28` | 32 | SHA-256 of everything from `0x200` on |
+| `0x48` | 64 | Signature over the 64 bytes from `0x08`: r, then s, big-endian |
+| `0x88` | 376 | `0xFF` |
+| `0x200` | | The program of the 3H, or the complete transfer file of the other models |
+
+The kind keeps a file of the 4 away from a 4 Pro. The unsigned files cannot do that.
+On the 3H the application reads its [version](../mcu/crates/slot-image/src/lib.rs) from this header. The controller
+does not check the signature. That is the updater's part, before the first byte goes out.
+
+The [release tool](../mcu/xtask/src/release.rs) turns a signed file back into the packer's output
+and compares it with the [files that ran on a unit](UNITS.md). The scenarios of `cargo xtask sim`
+take the unsigned file.
 
 ## 3H primary slot
 
@@ -51,7 +93,7 @@ The stock bootloader's slot header and hand-off are described in
 |---|---|
 | 0x000 | CRC, little-endian u32 |
 | 0x004 | Total length from slot base, little-endian u32 |
-| 0x008–0x1ff | Reserved, filled with 0xff by the packer; in a signed image 0x008–0x087 hold the signature block ([ESP32 image signing](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/docs/MCU_UPDATE.md), "Who made the image") and the rest stays 0xff |
+| 0x008–0x1ff | 0xff from the packer. In a signed file 0x008–0x087 hold the [signature](#signed-files) |
 | 0x200 | Application vector table and loadable image |
 
 The primary slot starts at `0x0800c000` and holds at most `0x34000` bytes.
@@ -68,13 +110,12 @@ lies in the image after those two vectors. These checks prevent unsafe lengths,
 unchecked data and invalid hand-off targets (sections 2, 4.2 and 8).
 
 From `mcu`, run `cargo xtask pack` to build the application and write
-`target/pack/app-3h.slot.bin`. Use `--out PATH` to select the output. Load segments use physical addresses; gaps
+`target/pack/mb3.bin`. Default packing also writes identical bytes to `target/pack/app-3h.slot.bin` for existing consumers. Use `--out PATH` to select the output. Load segments use physical addresses; gaps
 are filled with `0xff`. The length is padded to at least `0x1001` bytes, then rounded up to a
 multiple of four; the shortest output is therefore `0x1004` bytes. The packer verifies the bytes read back from disk.
 
-Run host checks with `cargo test -p slot-image -p xtask -p board-3h` from
-`mcu`. Run emulator tests with `python3 -m pytest -q -rs` from
-`sim/stock-bootloader`; its README explains the private evidence bundle.
+Run host checks with `cargo test -p slot-image -p xtask -p purifier-boards` from
+`mcu`. The [loader tests](../sim/stock-bootloader/README.md) explain the private capture and the simulations that run without it.
 
 ### Startup and validation
 
@@ -83,9 +124,8 @@ table follows at `0x0800C400`. The loader calls the reset vector without
 loading the stack pointer. The application's reset entry initializes the
 stack before the normal Rust runtime starts.
 
-[Packed-image tests](../sim/stock-bootloader/tests/test_packed_image.py)
-check the CRC and header independently. With a local capture, the Unicorn
-harness checks handoff from the primary slot and installation of a different
+[Packed-image tests](../sim/stock-bootloader/application/slot.rs)
+check the CRC and header independently. With a local capture, the CortexSim loader suite checks handoff from the primary slot and installation of a different
 valid image from staging. On a 3H unit, transfers from the stock and companion
 ESP32 firmware have both installed and started the Rust application.
 [Boot attempts](BOOT_ATTEMPT.md) and [update entry](UPDATE_ENTRY.md)

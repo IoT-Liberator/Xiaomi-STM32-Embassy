@@ -1,0 +1,68 @@
+[package]
+name = "purifier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+purifier-f0-boards.workspace = true
+miot-session.workspace = true
+purifier-boards = { workspace = true, optional = true }
+embassy-executor = { workspace = true, optional = true }
+embassy-time = { workspace = true, optional = true }
+defmt-rtt = { workspace = true, optional = true }
+embedded-hal-async = { workspace = true, optional = true }
+drv-ee24 = { workspace = true, optional = true }
+drv-clrc663 = { workspace = true, optional = true }
+purifier-sensors = { workspace = true, optional = true }
+purifier-ui = { workspace = true, features = ["embassy"], optional = true }
+cortex-m = { workspace = true, optional = true }
+cortex-m-rt = { workspace = true, optional = true }
+purifier-core.workspace = true
+purifier-runtime.workspace = true
+purifier-profiles.workspace = true
+product-inputs.workspace = true
+link-service.workspace = true
+miio-device.workspace = true
+
+drv-pms.workspace = true
+slot-image = { workspace = true, optional = true }
+
+[target.'cfg(all(target_arch = "arm", target_has_atomic = "32"))'.dependencies]
+defmt.workspace = true
+critical-section.workspace = true
+embassy-sync = { workspace = true, features = ["defmt"] }
+embassy-futures.workspace = true
+embassy-stm32.workspace = true
+embedded-io-async = "=0.7.0"
+embedded-hal.workspace = true
+drv-sht3x.workspace = true
+drv-sht4x.workspace = true
+drv-ssd1327.workspace = true
+purifier-storage.workspace = true
+
+[lints]
+workspace = true
+
+# One selector per product. Products can share the same purifier-boards feature.
+# See Model::hardware in crates/slot-image/src/product.rs and MODEL in src/model.rs.
+[features]
+mb3 = ["board", "purifier-boards/mb3"]
+meb1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/meb1"]
+mb5 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/mb5"]
+vb4 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/vb4"]
+za1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/za1"]
+# What a board needs beside the logic that the host tests.
+board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-boards", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors", "dep:slot-image"]
+
+[build-dependencies]
+slot-image.workspace = true
+
+[[bin]]
+name = "purifier"
+path = "src/main.rs"
+test = false
+bench = false
+required-features = ["board"]

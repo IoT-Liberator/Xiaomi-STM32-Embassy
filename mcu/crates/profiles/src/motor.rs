@@ -26,6 +26,19 @@ pub struct MotorProfile {
     pub pulses_per_rev: u32,
 }
 
+const MB3_TIMER_HZ: u32 = 56_000_000;
+
+/// 3H TIM5_CH2. The tachometer input is PA0.
+pub const MB3: MotorProfile = MotorProfile {
+    timer_hz: MB3_TIMER_HZ,
+    codec: RpmTimer::WholeHz32 {
+        timer_hz: MB3_TIMER_HZ,
+    },
+    active_low: false,
+    tach: Edge::Rising,
+    pulses_per_rev: 15,
+};
+
 /// Elite preserves half-Hz setpoints. TIM3_CH2 is active low.
 pub const MEB1: MotorProfile = MotorProfile {
     timer_hz: 72_000_000,

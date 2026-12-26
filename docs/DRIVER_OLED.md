@@ -3,9 +3,9 @@
 All five [purifier profiles](PURIFIER_PROFILES.md) use the same 128 × 96 grayscale
 frame. The [renderer](UI_OLED.md) sees logical pixels. The board owns reset and
 SPI2, and the controller driver translates a visible rectangle to RAM addresses.
-The table describes the implemented profiles. Elite, 4, 4 Pro and Smartmi run in
-simulation. Their command sets describe compatible interfaces and do not establish
-the exact controller marking on every panel revision.
+The table describes the implemented profiles. All five run in simulation.
+The [3H and 4 Pro](UNITS.md) have also run on hardware. Compatible command
+sets alone cannot identify the controller on every panel revision.
 
 ## Board connections
 
@@ -16,18 +16,20 @@ bytes** at the configured clock, excluding commands, setup and scheduling.
 
 | Product | Controller path | D/C | Reset | Mode | SPI clock | Frame | Transfer |
 |---|---|---|---|---:|---:|---:|---|
-| 3H (mb3) | SSD1327 | PB14 | PC6 | 0 | 7 MHz | 7.02 ms | Blocking |
-| Elite (meb1) | SSD1327 Elite | PC6 | PB14 | 0 | 2.25 MHz | 21.85 ms | Blocking |
-| 4 (mb5) | SSD1327 Fourth | PB14 | PC6 | 0 | 1.125 MHz | 43.69 ms | Blocking |
-| 4 Pro (vb4) | SSD1327 Fourth | PC6 | PC7 | 0 | 1.125 MHz | 43.69 ms | Blocking |
+| 3H (mb3) | SSD1327 | PB14 | PC6 | 0 | 7 MHz | 7.02 ms | DMA1 stream 4 |
+| Elite (meb1) | SSD1327 Elite | PC6 | PB14 | 0 | 2.25 MHz | 21.85 ms | DMA1 stream 4 |
+| 4 (mb5) | SSD1327 Fourth | PB14 | PC6 | 0 | 1.125 MHz | 43.69 ms | DMA1 channel 5 |
+| 4 Pro (vb4) | SSD1327 Fourth | PC6 | PC7 | 0 | 1.125 MHz | 43.69 ms | DMA1 channel 5 |
 | Smartmi (za1) | SSD1320 | PB14 | PC6 | 3 | 937.5 kHz | 52.43 ms | DMA1 channel 5 |
 
-The [3H task](../mcu/apps/app-3h/src/oled.rs) holds reset low for 1 ms and
-waits 10 ms after release. The [other application](../mcu/apps/app-purifier/src/main.rs)
-uses 10 ms low and 20 ms after release. On Smartmi it uses DMA through
-[purifier-ports](../mcu/boards/purifier-ports/src/board/io.rs). DMA frees the CPU
-during transmission. The application still awaits completion before reusing the
-frame or advancing its loop.
+The [3H panel task](../mcu/apps/purifier/src/ui/panel.rs) holds reset low for 1 ms and
+waits 10 ms after release. The [startup sequence on other boards](../mcu/apps/purifier/src/runtime/ports.rs)
+uses 10 ms low and 20 ms after release. All five boards use the
+[OLED transport](../mcu/boards/purifier-boards/src/drivers/oled.rs).
+[Peripheral setup](../mcu/boards/purifier-boards/src/drivers/io.rs) selects
+the bus configuration. DMA frees the CPU
+during transmission. The display task awaits completion before reusing
+the frame. Sensor and motor tasks can continue during a transfer.
 
 The [3H board](PINMAP_AC-M6-B01.md) has been observed with flex markings
 `OEL1M6034FPC-A1-E` and `XL-C 19371`. J6 exposes no frame-sync signal.
@@ -92,17 +94,19 @@ for the top layer. The command order for an enabled display depends on the panel
 | 4 and 4 Pro | `AF`, `81 10` | `AF`, `81 80` |
 | Smartmi | `AF`, `81 50`, `A4` | `AF`, `81 FF`, `A4` |
 
-[Screen](../mcu/crates/panel-service/src/screen.rs) hashes each band of eight
+[Screen](../mcu/crates/ui/src/panel/screen.rs) hashes each band of eight
 rendered rows with 32-bit FNV-1a and sends the rows from the first to the last
-band that changed. The application waits for a blocking transfer, up to 44 ms for
-a whole frame. An unchanged frame can still need a contrast change. Switching off
+band that changed. The display task waits for DMA completion. An unchanged frame can still need a contrast change. Switching off
 invalidates the hashes, so waking sends a whole fresh frame before the brightness
 commands. On a transfer error the
 service schedules reinitialization after 1 s. Input and pairing expiry continue
 during the pause. A disconnected panel can stay dark without reporting any error
 on this transmit-only bus.
 
-[Panel tests](../mcu/crates/panel-service/tests) cover command order, frame
-contents and recovery. The [3H display suite](../sim/cortexsim/tests/display.rs)
-and [other product simulations](../sim/cortexsim/tests/four_boards/panel_and_lights.rs) exercise
-the board paths. Wire timing and optical appearance need physical measurements.
+[Panel tests](../mcu/crates/ui/tests) cover command order, frame
+contents and recovery. The [display suite](../sim/cortexsim/tests/display.rs)
+compares a pairing page on all five boards and checks that cancellation
+and expiry dismiss the QR code. The [window overlay](../sim/cortexsim/tests/display/oled_frames.rs)
+and [model-specific images](../sim/cortexsim/tests/display/panel_and_lights.rs)
+exercise the board paths. Wire timing and optical appearance need
+physical measurements.

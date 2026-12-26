@@ -1,14 +1,17 @@
 # Changelog
 
-## 0.9.4 (25 December 2026)
+## 0.9.4
 
-For 3H and 4 Pro. Two 3H and one 4 Pro run it, [this was seen there](docs/UNITS.md). Elite,
-4 and Smartmi ran in the simulator only, and there is no file for them.
+An [earlier build](docs/UNITS.md) ran on two 3H units and one 4 Pro.
+The five OLED models below share the application. Elite, 4 and Smartmi have
+simulator evidence only. The 3C and 4 Lite simulation profiles are outside
+this release.
 
 Coming from 0.9.1, with [0.9.3](#093) included:
 
 - The display has a new design, the same on all models.
 - Auto, PM2.5, filter life and lights follow the original firmware more closely.
+- One application for all five models. The motor has a task of its own on every one of them.
 - After a fault the unit starts again by itself, twice. The third time it stays stopped until
   it is unplugged.
 - A blocked sensor bus no longer costs temperature, humidity and settings.
@@ -16,10 +19,25 @@ Coming from 0.9.1, with [0.9.3](#093) included:
 
 In detail:
 
+- **All models**: one [application](mcu/apps/purifier/src/main.rs), one board crate and one display crate.
+  Each board has its own packed file.
+- **All models**: the motor is supervised every 5 ms in an interrupt task. A [timer](docs/SUPERVISOR_DEADLINE.md)
+  stops the fan's clock 20 ms after the last pass, without the processor.
+- **All models**: a [latched motor fault](docs/FAULT_STOP.md) survives a restart. Only somebody at the unit can clear it.
+- **All models**: the display gets its pictures by DMA. A setting whose check fails is written again.
+- **3H**: a command that arrives while the settings are read counts more than the stored value.
+- **All models**: a fault with a used-up stack stops the fan and restarts the controller, and failed starts
+  are counted whatever clock an earlier program has chosen for the backup domain.
+- **3H**: stays off when its settings memory is erased or cannot be read, and goes off
+  after a factory reset, as the original.
+- **3H**: the use of a filter is kept together with the filter it belongs to. An open door discards the tag
+  that was read, and a later complete scan replaces an incomplete one.
+- **Elite**: the stall timer of the motor begins when its supply is ready.
+- **Smartmi**: climate and gas measurements begin again after an interrupted start.
 - **All models**: the simulator runs [the file that goes onto a unit](docs/BUILD_TARGETS.md#outputs).
   There is one build per board. A release carries only files that
   [ran on a real unit](docs/UNITS.md).
-- **All models**: [one table of functions](docs/FUNCTIONS.md), checked by the simulation.
+- **All models**: [one table of functions](sim/cortexsim/tests/functions/model_expectations.md), checked by the simulation.
 - **Elite, 4, 4 Pro and Smartmi**: PM1.0, PM10, the sensor's fan and serial number,
   the running program and the controller ID on [service 91](docs/MIIO_EXTENSIONS.md#3-service-91-properties),
   as on the 3H. `91:3` reports the settings memory.
@@ -55,12 +73,10 @@ In detail:
 - **All models**: after a fault or a hang the controller [starts again](docs/FAULT_STOP.md#after-a-stop-on-all-five)
   in the saved mode. The third time without ten good minutes in between it stays
   stopped until a power cycle. `91:7` tells how the last run ended.
-- **Elite, 4, 4 Pro and Smartmi**: a main loop that is 150 ms late stops the fan and
-  starts the controller again. On 4 Pro the fan stayed off until a power cycle.
 - **4 and Smartmi**: an update offer and three failed starts
   [hand over to the original loader](docs/UPDATE_ENTRY.md#4-4-pro-and-smartmi), as on 4 Pro.
 - **Elite**: it [takes a new application itself](docs/UPDATE_ENTRY.md#elite) by XMODEM
-  and leaves it for the loader as the original does.
+  and leaves it for the loader as the original does. A disturbed line cannot hold it there.
 - **3H**: the network reset at the keys goes only to a host known to be an original one.
 - **3H**: a counter in a memory that was never written counts.
 - **3H**: a panic is logged without its text and place. They put source paths of the machine

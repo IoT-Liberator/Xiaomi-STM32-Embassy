@@ -1,15 +1,15 @@
-Board: mb3
+Board: mb3 meb1 mb5 vb4 za1
 Suite: restart
-Fails: mb3::keeps_its_latched_motor_over_a_restart: the restart cleared the latch
+Fails: keeps_its_latched_motor_over_a_restart: the restart cleared the latch
 
---- a/mcu/apps/app-3h/src/main.rs
-+++ b/mcu/apps/app-3h/src/main.rs
-@@ -222,7 +222,7 @@
-         ),
-     };
-     let mut supervisor = Supervisor::new(motor_params());
--    if board_3h::boot_attempt::was_latched() {
+--- a/mcu/apps/purifier/src/motor.rs
++++ b/mcu/apps/purifier/src/motor.rs
+@@ -207,7 +207,7 @@
+     #[cfg(not(hardware = "mb3"))]
+     let mut supervisor = purifier::supervisor(crate::MODEL);
+     // On the 3H, the POWER branch in boot/boot_attempt.rs clears the cold-start record.
+-    if boot_attempt::was_latched() {
 +    if false {
          supervisor.latch();
-     }
-     MotorLoop::new(
+         #[cfg(not(hardware = "mb3"))]
+         outputs::FAULT.store(true, Relaxed);

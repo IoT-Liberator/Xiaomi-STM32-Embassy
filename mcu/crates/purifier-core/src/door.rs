@@ -4,8 +4,9 @@ use core::num::NonZeroU32;
 
 /// Qualifies closed samples; an open sample is reported immediately.
 ///
-/// This is sampled qualification: an opening shorter than the sampling period
-/// can be missed. The first closed sample never reports [`Door::Closed`].
+/// This filter alone can miss an opening between samples. The board also
+/// latches contact edges in `drivers/contacts/interrupts.rs`. The first
+/// closed sample never reports [`Door::Closed`].
 #[derive(Debug)]
 pub struct DoorFilter {
     stable_ms: NonZeroU32,

@@ -1,0 +1,14 @@
+Board: meb1 mb5 vb4 za1
+Suite: restart
+Fails: failed_starts_are_counted_with_a_clock_chosen_for_the_rtc: the start is not counted
+
+--- a/mcu/boards/purifier-boards/src/boot/start.rs
++++ b/mcu/boards/purifier-boards/src/boot/start.rs
+@@ -181,7 +181,6 @@
+     // SAFETY: once per reset, in thread mode, interrupts masked, before any
+     // driver exists.
+     let ready = unsafe { clean_up() };
+-    own_backup();
+     let mut word = read_record();
+     // The flags stay until they are cleared, also over later resets.
+     let flags = RCC.csr().read();

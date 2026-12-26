@@ -6,7 +6,7 @@ use purifier_core::{Instant, Pm25Tracker};
 use purifier_sensors::pm::{CoarseIndex, Receiver};
 
 #[test]
-fn completion_stamp_survives_delayed_consumption_and_partial_frames() {
+fn a_frame_is_stamped_when_its_last_byte_comes() {
     let a = encode(Reading::new(Kind::H42, 75));
     let b = encode(Reading::new(Kind::H43, 50));
     let mut rx = Receiver::new();
@@ -26,7 +26,7 @@ fn completion_stamp_survives_delayed_consumption_and_partial_frames() {
 }
 
 #[test]
-fn transmit_only_if_first_valid_frame_requests_identification() {
+fn only_the_first_valid_frame_of_an_h43_sensor_asks_for_its_identity() {
     let good = encode(Reading::new(Kind::H43, 55));
     let mut bad = good;
     bad[31] ^= 1;
@@ -44,7 +44,7 @@ fn transmit_only_if_first_valid_frame_requests_identification() {
 }
 
 #[test]
-fn coarse_index_is_limited_to_1_through_100() {
+fn the_coarse_index_is_limited_to_1_through_100() {
     assert_eq!(CoarseIndex::from_raw(0).get(), 1);
     assert_eq!(CoarseIndex::from_raw(101).get(), 100);
 }

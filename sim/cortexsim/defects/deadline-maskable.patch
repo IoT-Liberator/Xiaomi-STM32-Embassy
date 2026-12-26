@@ -1,16 +1,16 @@
 Board: mb3
 Suite: supervisor_deadline
-Fails: only_the_supervisor_deadline_is_above_the_critical_section_mask: priorities: the supervisor deadline is not above the critical-section mask
-Fails: supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt: deadline: the interrupt path did not stop the timer inside a critical section
+Fails: mb3::only_the_supervisor_deadline_is_above_the_critical_section_mask: the supervisor deadline is not above the critical-section mask
+Fails: mb3::supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt: the interrupt path did not stop the timer inside a critical section
 
---- a/mcu/apps/app-3h/src/main.rs
-+++ b/mcu/apps/app-3h/src/main.rs
-@@ -43,7 +43,7 @@
- static MOTOR_EXECUTOR: embassy_executor::InterruptExecutor =
-     embassy_executor::InterruptExecutor::new();
- /// Level of the supervisor deadline interrupt: above the critical-section mask.
--const DEADLINE_PRIORITY: interrupt::Priority = board_3h::critical::UNMASKED;
-+const DEADLINE_PRIORITY: interrupt::Priority = board_3h::critical::MASKED_FROM;
- 
- // Supervisor tick and deadline. This handler runs above the critical-section mask
- // (`board_3h::critical`), so it must not use anything a critical section protects: the tick
+--- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
++++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
+@@ -25,7 +25,7 @@
+     #[cfg(feature = "vb4")]
+     irq::TIM3::set_priority(critical::UNMASKED);
+     #[cfg(not(feature = "vb4"))]
+-    irq::TIM4::set_priority(critical::UNMASKED);
++    irq::TIM4::set_priority(critical::MASKED_FROM);
+     irq::SDIO::set_priority(Priority::P5);
+     irq::USART1::set_priority(Priority::P7);
+     #[cfg(feature = "mb3")]

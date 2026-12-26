@@ -1,0 +1,218 @@
+//! EEPROM layout selected by the hardware profile. Each map under `layout/`
+//! defines slot numbers, offsets, widths and write permissions.
+//! - 3H in `mb3.rs` uses a full verified image.
+//! - Elite in `meb1.rs`, Xiaomi 4 and 4 Pro in `mb5_vb4.rs`, and Smartmi in
+//!   `za1.rs` use the occupied prefix and preserve unknown bytes.
+//! - `layout/settings.rs` converts those fields to and from controller settings.
+//!
+//! Elite and Smartmi have no verified on-wire identity marker. Never use
+//! these maps to identify a device from EEPROM contents.
+pub mod mb3;
+mod mb5_vb4;
+mod meb1;
+mod settings;
+mod za1;
+
+use crate::{Codec, Field};
+pub use mb5_vb4::{FOUR_ADDRESSES, FOUR_MARKER, decode_four_mode, encode_four_mode};
+use purifier_profiles::{Hardware, Model};
+pub use settings::Stored;
+pub use za1::{GAS_OFFSET, GAS_SLOTS, GESTURE_ENABLE};
+
+/// Start of the 3H and 4 family markers.
+pub const MARKER_OFFSET: usize = 0x20;
+
+/// Diagnostic label, byte address, width in bytes and write permission.
+type Entry = (&'static str, u16, u8, bool);
+
+/// Logical slots common to the controller across all layouts.
+struct Slots {
+    power: usize,
+    mode: usize,
+    favorite: usize,
+    brightness: usize,
+    buzzer: usize,
+    lock: Option<usize>,
+}
+
+/// Persistent properties outside the controller settings. A layout can omit
+/// a property entirely or store it at a different slot from another board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Property {
+    /// Cleaned air in cubic metres.
+    CleanedAir,
+    /// Sum of PM2.5 mass concentrations. The 3H accumulates AQI separately.
+    Pm25Sum,
+    /// Number of PM2.5 measurements in the sum.
+    Pm25Samples,
+    /// Seconds switched on.
+    RunningSeconds,
+    /// Region code.
+    Country,
+    /// Display temperature unit in the board's encoding.
+    TemperatureUnit,
+}
+
+/// A slot number refers to a field only within its selected EEPROM layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout(Model);
+
+impl Layout {
+    /// Select a product profile explicitly.
+    #[must_use]
+    pub const fn new(model: Model) -> Self {
+        Self(model)
+    }
+
+    /// Minimum prefix covering the mapped fields. This is not a capacity claim.
+    #[must_use]
+    pub const fn prefix_len(self) -> usize {
+        match self.0.hardware() {
+            Hardware::Mb3 => mb3::SIZE,
+            Hardware::Meb1 => meb1::PREFIX_LEN,
+            Hardware::Mb5 | Hardware::Vb4 => mb5_vb4::PREFIX_LEN,
+            Hardware::Za1 => za1::PREFIX_LEN,
+        }
+    }
+
+    fn slots(self) -> Slots {
+        match self.0.hardware() {
+            Hardware::Mb3 => mb3::SLOTS,
+            Hardware::Meb1 => meb1::SLOTS,
+            Hardware::Mb5 | Hardware::Vb4 => mb5_vb4::SLOTS,
+            Hardware::Za1 => za1::SLOTS,
+        }
+    }
+
+    /// Resolve a property to its logical slot before reading or staging a word.
+    #[must_use]
+    pub const fn slot(self, property: Property) -> Option<usize> {
+        use Property::*;
+        Some(match self.0.hardware() {
+            Hardware::Mb3 => match property {
+                CleanedAir => mb3::Cell::PURIFY_VOLUME.index(),
+                RunningSeconds => mb3::Cell::USE_TIME.index(),
+                Country => mb3::Cell::COUNTRY.index(),
+                TemperatureUnit => mb3::Cell::TEMP_UNIT.index(),
+                Pm25Sum | Pm25Samples => return None,
+            },
+            Hardware::Meb1 => return None,
+            Hardware::Mb5 | Hardware::Vb4 => match property {
+                CleanedAir => mb5_vb4::CLEANED_AIR,
+                Pm25Sum => mb5_vb4::PM25_SUM,
+                Pm25Samples => mb5_vb4::PM25_SAMPLES,
+                Country => mb5_vb4::COUNTRY,
+                TemperatureUnit => mb5_vb4::TEMP_UNIT,
+                RunningSeconds => return None,
+            },
+            Hardware::Za1 => match property {
+                CleanedAir => za1::CLEANED_AIR,
+                Pm25Sum => za1::PM25_SUM,
+                Pm25Samples => za1::PM25_SAMPLES,
+                RunningSeconds => za1::USE_TIME,
+                Country | TemperatureUnit => return None,
+            },
+        })
+    }
+
+    fn has_four_marker(image: &[u8]) -> bool {
+        image[MARKER_OFFSET..MARKER_OFFSET + FOUR_MARKER.len()] == FOUR_MARKER
+    }
+
+    /// Whether a buffer contains the mapped prefix and, where known, the full marker.
+    #[must_use]
+    pub fn matches(self, image: &[u8]) -> bool {
+        image.len() >= self.prefix_len()
+            && match self.0.hardware() {
+                Hardware::Mb3 => mb3::recognises(image),
+                Hardware::Mb5 | Hardware::Vb4 => Self::has_four_marker(image),
+                Hardware::Za1 | Hardware::Meb1 => {
+                    !Self::has_four_marker(image) && !mb3::has_marker(image)
+                }
+            }
+    }
+
+    /// The original range for a mapped field, including read-only records.
+    #[must_use]
+    pub fn bytes(self, image: &[u8], slot: usize) -> Option<&[u8]> {
+        if !self.matches(image) {
+            return None;
+        }
+        let field = self.field(slot)?;
+        let start = usize::from(field.address);
+        image.get(start..start + usize::from(field.width))
+    }
+
+    /// Read one explicitly mapped scalar, respecting its width.
+    #[must_use]
+    pub fn read(self, image: &[u8], slot: usize) -> Option<u32> {
+        self.decode(slot, self.bytes(image, slot)?)
+    }
+
+    /// Patch one scalar in a RAM image. Unknown, overlapping and read-only
+    /// fields stay unchanged, as do neighbors of one-byte settings.
+    #[must_use]
+    pub fn write(self, image: &mut [u8], slot: usize, value: u32) -> bool {
+        let Some(field) = self.field(slot) else {
+            return false;
+        };
+        if !field.writable || field.width > 4 || !self.matches(image) {
+            return false;
+        }
+        let start = usize::from(field.address);
+        let Some(bytes) = image.get_mut(start..start + usize::from(field.width)) else {
+            return false;
+        };
+        self.encode(slot, value, bytes)
+    }
+
+    /// Read the six-word state without decoding or rounding its floats.
+    #[must_use]
+    pub fn gas_state(self, image: &[u8]) -> Option<[u8; 24]> {
+        if self.0.hardware() != Hardware::Za1 {
+            return None;
+        }
+        image.get(GAS_OFFSET..GAS_OFFSET + 24)?.try_into().ok()
+    }
+
+    /// Update the six gas words together within one 32-byte page in RAM.
+    #[must_use]
+    pub fn write_gas_state(self, image: &mut [u8], state: &[u8; 24]) -> bool {
+        if self.0.hardware() != Hardware::Za1 {
+            return false;
+        }
+        let Some(out) = image.get_mut(GAS_OFFSET..GAS_OFFSET + 24) else {
+            return false;
+        };
+        out.copy_from_slice(state);
+        true
+    }
+}
+
+impl Codec for Layout {
+    fn recognises(&self, image: &[u8]) -> bool {
+        self.matches(image)
+    }
+    fn record(&self, slot: usize) -> Option<&'static [usize]> {
+        match self.0.hardware() {
+            Hardware::Mb3 if mb3::FILTER_ID_RECORD.contains(&slot) => Some(&mb3::FILTER_ID_RECORD),
+            Hardware::Za1 if GAS_SLOTS.contains(&slot) => Some(&GAS_SLOTS),
+            _ => None,
+        }
+    }
+
+    fn field(&self, slot: usize) -> Option<Field> {
+        let (name, address, width, writable) = match self.0.hardware() {
+            Hardware::Mb3 => mb3::field(slot),
+            Hardware::Meb1 => meb1::field(slot),
+            Hardware::Mb5 | Hardware::Vb4 => mb5_vb4::field(slot),
+            Hardware::Za1 => za1::field(slot),
+        }?;
+        Some(Field {
+            name,
+            address,
+            width,
+            writable,
+        })
+    }
+}

@@ -2,7 +2,7 @@
 use purifier_core::RpmMeter;
 
 #[test]
-fn rpm_from_one_second_windows() {
+fn the_speed_is_counted_over_one_second() {
     let mut meter = RpmMeter::new(2);
     assert_eq!(meter.add(0, 0), None);
     let mut out = None;

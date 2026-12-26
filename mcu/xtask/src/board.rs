@@ -1,110 +1,63 @@
-//! Select a single host-side build graph per model.
+//! One application, built with exactly one board feature.
+use crate::cargo::{self, CargoOpts, TARGET};
 use anyhow::Result;
-use clap::ValueEnum;
+pub use slot_image::Model as Board;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
-pub enum Board {
-    #[default]
-    Mb3,
-    Meb1,
-    Mb5,
-    Vb4,
-    Za1,
-}
+pub const APP: &str = "purifier";
+const BOARDS: &str = "purifier-boards";
 
-#[derive(Clone, Copy)]
-pub struct Firmware {
-    pub board: &'static str,
-    pub app: &'static str,
-}
-
-pub const MB3: Firmware = Firmware {
-    board: "board-3h",
-    app: "app-3h",
-};
-
-impl Board {
-    pub const ALL: [Self; 5] = [Self::Mb3, Self::Meb1, Self::Mb5, Self::Vb4, Self::Za1];
-
-    pub fn lint(self, opts: crate::cargo::CargoOpts) -> Result<()> {
-        let packages: &[(&str, Option<&str>)] = match self {
-            Self::Mb3 => &[(MB3.board, Some("hal")), (MB3.app, None)],
-            other => &[(other.app(), Some(other.id()))],
-        };
-        for (package, feature) in packages {
-            let mut args = vec!["clippy", "-p", package, "--target", crate::cargo::TARGET];
-            args.extend(feature.iter().flat_map(|f| ["--features", f]));
-            args.extend(["--", "-D", "warnings"]);
-            crate::cargo::run(&args, opts)?;
-        }
-        Ok(())
-    }
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Mb3 => "mb3",
-            Self::Meb1 => "meb1",
-            Self::Mb5 => "mb5",
-            Self::Vb4 => "vb4",
-            Self::Za1 => "za1",
-        }
-    }
-    /// The package of its application, and the name of its ELF.
-    pub fn app(self) -> &'static str {
-        match self {
-            Self::Mb3 => MB3.app,
-            _ => "app-purifier",
-        }
-    }
-    pub const fn product(self) -> Option<slot_image::product::Target> {
-        use slot_image::product::Target;
-        Some(match self {
-            Self::Mb3 => return None,
-            Self::Meb1 => Target::Meb1,
-            Self::Mb5 => Target::Mb5,
-            Self::Vb4 => Target::Vb4,
-            Self::Za1 => Target::Za1,
-        })
-    }
-    /// Name of the packed file, the only one that is simulated and released.
-    pub fn file(self) -> String {
-        match self {
-            Self::Mb3 => format!("{}.slot.bin", MB3.app),
-            other => format!("{}.bin", other.id()),
-        }
-    }
-    pub fn check(self, opts: crate::cargo::CargoOpts) -> Result<()> {
-        let (pkg, features) = match self {
-            Self::Mb3 => (MB3.board, "hal"),
-            other => ("purifier-ports", other.id()),
-        };
-        crate::cargo::run(
+pub fn lint(board: Board, opts: CargoOpts) -> Result<()> {
+    for package in [BOARDS, APP] {
+        cargo::run(
             &[
-                "check",
+                "clippy",
                 "-p",
-                pkg,
+                package,
                 "--target",
-                crate::cargo::TARGET,
-                "--no-default-features",
+                TARGET,
                 "--features",
-                features,
+                if package == BOARDS {
+                    board.hardware().reference().id()
+                } else {
+                    board.id()
+                },
+                "--",
+                "-D",
+                "warnings",
             ],
             opts,
-        )
+        )?;
     }
+    Ok(())
+}
+
+pub fn check(board: Board, opts: CargoOpts) -> Result<()> {
+    cargo::run(
+        &[
+            "check",
+            "-p",
+            BOARDS,
+            "--target",
+            TARGET,
+            "--features",
+            board.hardware().reference().id(),
+        ],
+        opts,
+    )
+}
+
+/// Name of the packed file.
+pub fn file(board: Board) -> String {
+    format!("{}.bin", board.id())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn product_maps_do_not_inherit_the_3h_packer() {
-        for b in Board::value_variants() {
-            assert_eq!(b.product().is_none(), *b == Board::Mb3);
-            if let Some(t) = b.product() {
-                assert_eq!(t.id(), b.id());
-            }
-            assert_eq!(Some(*b), Board::from_str(b.id(), false).ok());
+    fn board_names_round_trip() {
+        for board in Board::ALL {
+            assert_eq!(board.id().parse(), Ok(board));
         }
     }
 }

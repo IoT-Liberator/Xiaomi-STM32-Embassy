@@ -1,7 +1,7 @@
-//! Rows of docs/FUNCTIONS.md: the way into an update, and the way out of a blocked bus and
+//! Rows of model_expectations.md: the way into an update, and the way out of a blocked bus and
 //! a hang.
 
-use crate::harness::any_board::{MiioLink, Setup, ThreeH, Unit, both};
+use crate::harness::unit::{MiioLink, Setup, Slot, Unit, both};
 
 impl Unit {
     /// The next transfer finds the fault: a changed setting for the memory, on the 3H the
@@ -11,7 +11,7 @@ impl Unit {
         let value = if self.get(sound.0, sound.1) == "true" { "false" } else { "true" };
         self.set(sound.0, sound.1, value);
         for on in [true, false] {
-            if let ThreeH(s) = &mut self.board {
+            if let Slot(s) = &mut self.board {
                 s.touch(on);
             }
             self.run(200);

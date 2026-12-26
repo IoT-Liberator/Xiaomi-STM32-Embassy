@@ -1,4 +1,4 @@
-//! Driver and frame tests against a recording interface.
+//! The commands of the 3H's panel, against a recording interface.
 #![allow(
     clippy::unwrap_used,
     clippy::panic,
@@ -8,7 +8,6 @@
 )]
 use drv_ssd1327::*;
 use embassy_futures::block_on;
-use proptest::prelude::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Xfer {
@@ -129,52 +128,13 @@ fn a_failed_transfer_forgets_the_brightness_so_the_next_call_resends() {
 }
 
 #[test]
-fn the_left_pixel_is_the_high_nibble() {
-    let mut frame = Framebuffer::new();
-    assert!(frame.set(0, 0, 0xA));
-    assert!(frame.set(1, 0, 0x3));
-    assert!(frame.set(127, 95, 0xF));
-    assert_eq!(frame.bytes()[0], 0xA3);
-    assert_eq!(frame.bytes()[FRAME_BYTES - 1], 0x0F);
-    assert!(!frame.set(128, 0, 1));
-    assert!(!frame.set(0, 96, 1));
-    assert_eq!(frame.get(128, 0), None);
-    frame.set(2, 0, 99);
-    assert_eq!(frame.get(2, 0), Some(15), "gray is clamped");
-}
-
-#[test]
-fn clear_fills_the_frame_and_clamps_the_gray() {
-    let mut frame = Framebuffer::new();
-    frame.clear(20);
-    assert!(frame.bytes().iter().all(|b| *b == 0xFF));
-}
-
-proptest! {
-    #[test]
-    fn set_then_get_round_trips_and_touches_one_pixel(
-        x in 0u16..WIDTH, y in 0u16..HEIGHT, gray in 0u8..16, fill in 0u8..16
-    ) {
-        let mut frame = Framebuffer::new();
-        frame.clear(fill);
-        frame.set(x, y, gray);
-        for py in 0..HEIGHT {
-            for px in 0..WIDTH {
-                let want = if (px, py) == (x, y) { gray } else { fill };
-                prop_assert_eq!(frame.get(px, py), Some(want));
-            }
-        }
-    }
-}
-
-#[test]
-fn three_h_clock_and_linear_grayscale_are_preserved() {
+fn the_3h_runs_the_fastest_scan_and_the_linear_table() {
     assert!(INIT.contains(&&[0xb3, 0xf0][..]));
     assert!(INIT.contains(&&[0xb9][..]));
 }
 
 #[test]
-fn odd_bounds_include_neighbors_without_the_intervening_row_gaps() {
+fn a_window_at_odd_pixels_is_sent_with_its_neighbours() {
     let mut panel = Ssd1327::new(Recorder::default());
     let mut frame = Framebuffer::new();
     for (y, row) in [(9, [1, 2, 3, 4]), (10, [5, 6, 7, 8])] {

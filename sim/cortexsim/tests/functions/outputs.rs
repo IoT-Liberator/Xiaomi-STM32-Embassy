@@ -1,6 +1,6 @@
-//! Rows of docs/FUNCTIONS.md: what charges or lights the air, and the lights of the panel.
+//! Rows of model_expectations.md: what charges or lights the air, and the lights of the panel.
 
-use crate::harness::any_board::{MiioLink, Other, Setup, ThreeH, Unit, both};
+use crate::harness::unit::{MiioLink, Transfer, Setup, Slot, Unit, both};
 use crate::harness::image::board_id;
 
 impl Unit {
@@ -15,21 +15,15 @@ impl Unit {
     /// Duty of the channels that show the air.
     fn air_light(&self) -> Vec<f64> {
         match &self.board {
-            ThreeH(s) => s.b.leds.iter().map(|l| l.borrow().duty()).collect(),
-            Other(s) => s.b.indicators.iter().take(3).map(|l| l.borrow().duty()).collect(),
+            Slot(s) => s.b.leds.iter().map(|l| l.borrow().duty()).collect(),
+            Transfer(s) => s.b.indicators.iter().take(3).map(|l| l.borrow().duty()).collect(),
         }
     }
     /// Duty of the keys' light, where the board has one.
     fn key_light(&self) -> Option<f64> {
         match &self.board {
-            ThreeH(_) => None,
-            Other(s) => s.b.indicators.get(3).map(|l| l.borrow().duty()),
-        }
-    }
-    fn door(&mut self, open: bool) {
-        match &mut self.board {
-            ThreeH(s) => s.b.set_door(open),
-            Other(s) => s.b.set_guard(open),
+            Slot(_) => None,
+            Transfer(s) => s.b.indicators.get(3).map(|l| l.borrow().duty()),
         }
     }
     /// An output that charges the air: with the unit and its setting, and with
@@ -74,14 +68,6 @@ impl Unit {
         assert!(!u.level(pin), "on after the door was closed");
         u.on();
         assert!(u.level(pin));
-        // A motor that does not turn stops them, too.
-        both!(u, b => b.fan.borrow_mut().stalled = true);
-        u.run(50_000);
-        assert!(!u.level(pin), "on with a stopped fan");
-        both!(u, b => b.fan.borrow_mut().stalled = false);
-        u.set(power.0, power.1, "false");
-        u.on();
-        assert!(u.level(pin));
         u.set(power.0, power.1, "false");
         u.run(100);
         assert!(!u.level(pin), "on with the unit off");
@@ -89,6 +75,20 @@ impl Unit {
         u.host().queue.push_back("down update_fw".into());
         u.run(300);
         assert!(!u.level(pin), "on during an update");
+        // A fresh unit, since the preceding one has handed over for an update.
+        let mut u = Self::silent(Setup::default());
+        u.run(3500);
+        u.keeps(setting, "true");
+        u.on();
+        assert!(u.level(pin));
+        // A motor that does not turn stops them, too.
+        both!(u, b => b.fan.borrow_mut().stalled = true);
+        u.run(60_000);
+        assert!(!u.level(pin), "on with a stopped fan");
+        both!(u, b => b.fan.borrow_mut().stalled = false);
+        u.set(power.0, power.1, "false");
+        u.on();
+        assert!(!u.level(pin), "a host power cycle cleared the fault");
         works
     }
 }
