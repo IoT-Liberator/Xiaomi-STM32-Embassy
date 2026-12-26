@@ -1,4 +1,6 @@
 //! Xiaomi Elite (meb1) wiring. Shared initialization follows in `init.rs`.
+//! See `drivers/buzzer/sequence.rs` for the separate chime strike and
+//! `drivers/air_treatment.rs` for the plasma and UV outputs.
 use super::{
     Level::{High, Low},
     idle::{af, latch},

@@ -1,6 +1,10 @@
 //! Firmware update after a MIIO request. The application decides who receives
 //! the bytes. The board owns flash access and reset in purifier-boards/src/boot.
 //!
+//! `crates/link-service/src/host_link.rs` defines `Front::update_hold` and
+//! `Front::handover_due`. In this directory, control.rs calls slot_loader
+//! and poll.rs calls ports. Elite stops the motor in ../motor/outputs.rs.
+//!
 //! | Hardware | Receiver | Board code | CortexSim test in sim/cortexsim/tests |
 //! | --- | --- | --- | --- |
 //! | 3H | Slot loader after reset | `update_entry.rs` | `update/slot_flag.rs` |

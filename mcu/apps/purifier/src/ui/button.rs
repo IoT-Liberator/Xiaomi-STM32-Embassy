@@ -1,4 +1,4 @@
-//! Polled back button: debounced edges to the panel gestures (`crate::ui::display::key`), presses to
+//! Polled back button: debounced edges to the panel gestures (`crate::ui::panel::key`), presses to
 //! the log.
 use embassy_stm32::gpio::Input;
 use embassy_time::{Duration, Timer};
@@ -14,7 +14,7 @@ pub async fn button_task(pin: Input<'static>) {
         let pressed = pin.is_low() == purifier_boards::BUTTON_ACTIVE_LOW;
         let (edge, press) = button.sample(now_ms, pressed);
         if let Some(edge) = edge {
-            crate::ui::display::key(edge);
+            crate::ui::panel::key(edge);
         }
         match press {
             Some(Press::Short) => defmt::info!("button: short"),

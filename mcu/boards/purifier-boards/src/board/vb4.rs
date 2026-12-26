@@ -1,4 +1,7 @@
 //! Xiaomi 4 Pro (vb4) wiring. Shared initialization follows in `init.rs`.
+//! The buzzer supply is separate from the tone in `drivers/buzzer/sequence.rs`.
+//! See `drivers/air_treatment.rs` for the ionizer and `drivers/contacts/interrupts.rs`
+//! for shutdown on either lid or door opening.
 use super::{
     Level::High,
     idle::{self, af, latch},

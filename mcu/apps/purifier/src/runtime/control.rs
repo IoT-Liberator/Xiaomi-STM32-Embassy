@@ -81,7 +81,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
             uart.read(&mut input),
             PM_READING.wait(),
             TH_READING.wait(),
-            crate::ui::display::PANEL_EFFECTS.receive(),
+            crate::ui::panel::PANEL_EFFECTS.receive(),
             // A supervisor level changed: report it now instead of at the next deadline.
             status::changed(),
             Timer::at(embassy_time::Instant::from_millis(deadline)),
@@ -126,7 +126,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
             }
         }
         if door_open != door_was_open || supervisor.seen.door_open {
-            crate::ui::display::local_input();
+            crate::ui::panel::local_input();
             door_was_open = door_open;
         }
         match event {
@@ -157,7 +157,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
             }
             // No controller slot left, or another window or reset pending (MIIO_EXTENSIONS.md §6).
             Some(link_service::Commission::Refused) => {
-                crate::ui::display::note(purifier_ui::Note::NoControllerSlot);
+                crate::ui::panel::note(purifier_ui::Note::NoControllerSlot);
             }
             Some(link_service::Commission::Unanswered) => {
                 defmt::warn!("panel: commissioning request not answered");
@@ -167,7 +167,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
         // The gestures run in the panel task.
         while let Some(effect) = effect_woke_with
             .take()
-            .or_else(|| crate::ui::display::PANEL_EFFECTS.try_receive().ok())
+            .or_else(|| crate::ui::panel::PANEL_EFFECTS.try_receive().ok())
         {
             // The panel ignores keys during an update; an effect queued before it is dropped.
             if !hold {
@@ -265,19 +265,19 @@ fn publish_panel(
     hold: bool,
 ) {
     if let Some(request) = link.take_qr() {
-        crate::ui::display::qr(request);
+        crate::ui::panel::qr(request);
     }
     if let Some(seconds) = link.take_identify() {
         // A request to be found beeps even with the buzzer off; not during an update.
         if seconds > 0 && !hold {
             crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Chirp);
         }
-        crate::ui::display::identify(seconds);
+        crate::ui::panel::identify(seconds);
     }
     if settings.power && !*was_powered {
         // Stock shows the filter life when the purifier is switched on.
         if let Some(life) = snap.filter {
-            crate::ui::display::note(purifier_ui::Note::FilterLife(life.life_pct));
+            crate::ui::panel::note(purifier_ui::Note::FilterLife(life.life_pct));
         }
     }
     *was_powered = settings.power;
@@ -289,7 +289,7 @@ fn publish_panel(
     };
     let mut shown = purifier_ui::panel::live_status(settings, snap, link, temp_unit);
     shown.original = link.plain_host(now_ms);
-    crate::ui::display::publish(shown);
+    crate::ui::panel::publish(shown);
 }
 
 /// Give each frame its own deadline so a stalled host cannot prevent handover.

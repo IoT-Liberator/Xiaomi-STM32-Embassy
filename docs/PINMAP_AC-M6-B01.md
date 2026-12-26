@@ -153,7 +153,7 @@ All I²C addresses are seven-bit values.
   and **high for data** (`0x0801C66C`). The window and pixel sequence at
   `0x0801C68A` distinguishes the two paths. Stock asserts PB12 at
   `0x0801E50E` and pulses PC6 at `0x0801E526–0x0801E53C`. The
-  [Rust OLED task](../mcu/apps/purifier/src/ui/display.rs) selects the panel for
+  [3H panel task](../mcu/apps/purifier/src/ui/panel.rs) selects the panel for
   each blocking transfer. Each 128 × 96 frame carries 6144 pixel bytes.
 
 ### 4.4 DMA

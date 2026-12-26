@@ -3,7 +3,8 @@
 use crate::{Error, crc, word};
 
 /// A product selector names one firmware image. Multiple products can share
-/// a [Hardware] design. Add a product here before touching any pin maps.
+/// a [Hardware] design. This registry selects executable purifier images.
+/// An appliance that keeps its original MCU firmware has no entry here.
 ///
 /// # Adding a model on existing hardware
 ///
@@ -21,7 +22,8 @@ use crate::{Error, crc, word};
 /// 4. `crates/profiles/src/wire.rs` — add the product and lookup arm. Set
 ///    the full MIIO name, bindings and speeds. Reuse proven data where equal.
 ///
-/// Three additional files register its independent regression coverage
+/// The envelope tests below exercise every selector in ALL as both writer
+/// and reader. Three files register independent regression coverage
 /// (relative to the repository root).
 ///
 /// * `sim/cortexsim/tests/harness/profile.rs` — add the expected board,
@@ -313,64 +315,91 @@ mod tests {
     extern crate std;
     use std::vec;
     #[test]
-    fn all_model_names_round_trip_and_select_the_right_3h_envelope() {
+    fn all_model_names_round_trip() {
         for board in Model::ALL {
             assert_eq!(board.id().parse(), Ok(board));
         }
         assert!("".parse::<Model>().is_err());
-        let board = Model::Mb3;
-        let size = 0x1000;
-        let mut bytes = vec![0xff; board.transfer_len(size).unwrap()];
-        let start = board.vector_offset();
-        bytes[start..start + 4].copy_from_slice(&0x2003_fff0u32.to_le_bytes());
-        bytes[start + 4..start + 8].copy_from_slice(&(board.base() + 9).to_le_bytes());
-        board.seal(&mut bytes, size).unwrap();
-        assert_eq!(board.verify(&bytes).unwrap(), &bytes[start..]);
-        assert_eq!(word(&bytes, 4), 0x1200);
-        assert!(Model::Meb1.verify(&bytes).is_err());
-        bytes[0x208] ^= 1;
-        assert_eq!(board.verify(&bytes), Err(Error::CrcMismatch));
+    }
+
+    // Only the format is observable here. Packing checks the ELF identity.
+    fn check_readers(source: Model, bytes: &[u8]) {
+        for reader in Model::ALL {
+            let pair = (source.hardware(), reader.hardware());
+            let same_format = pair.0 == pair.1
+                || matches!(
+                    pair,
+                    (Hardware::Mb5, Hardware::Vb4) | (Hardware::Vb4, Hardware::Mb5)
+                );
+            assert_eq!(
+                reader.verify(bytes).is_ok(),
+                same_format,
+                "{source:?} read as {reader:?}"
+            );
+        }
+    }
+
+    // A slot must exceed the loader's minimum length. For transfer files
+    // use a short program so padding and overhead are easy to inspect.
+    fn sample(t: Model) -> (std::vec::Vec<u8>, usize) {
+        let (used, stack, len) = match t.hardware() {
+            Hardware::Mb3 => (0x1000, 0x2003_fff0_u32, 0x1200),
+            Hardware::Meb1 => (16, 0x2000_1000, 28),
+            Hardware::Mb5 | Hardware::Vb4 => (16, 0x2000_1000, 227_330),
+            Hardware::Za1 => (16, 0x2000_1000, 236_695),
+        };
+        assert_eq!(t.transfer_len(used), Ok(len));
+        let mut bytes = vec![0xff; len];
+        let start = t.vector_offset();
+        bytes[start..start + 4].copy_from_slice(&stack.to_le_bytes());
+        bytes[start + 4..start + 8].copy_from_slice(&(t.base() + 9).to_le_bytes());
+        (bytes, used)
     }
 
     #[test]
     fn each_model_has_its_file_length_padding_and_checksums() {
-        for (t, n) in [
-            (Target::Meb1, 28),
-            (Target::Mb5, 227330),
-            (Target::Vb4, 227330),
-            (Target::Za1, 236695),
-        ] {
-            let mut bytes = vec![0; t.transfer_len(16).unwrap()];
+        for t in Model::ALL {
+            let (mut bytes, used) = sample(t);
             let start = t.vector_offset();
-            bytes[start..start + 4].copy_from_slice(&0x2000_1000u32.to_le_bytes());
-            bytes[start + 4..start + 8].copy_from_slice(&(t.base() + 9).to_le_bytes());
-            t.seal(&mut bytes, 16).unwrap();
-            assert_eq!(bytes.len(), n);
+            let n = bytes.len();
+            // The packer must overwrite uninitialised padding.
+            bytes[start + used..].fill(0);
+            t.seal(&mut bytes, used).unwrap();
             let body = t.verify(&bytes).unwrap();
             assert_eq!(word(body, 4), t.base() + 9);
-            if t == Target::Meb1 {
-                assert_eq!(word(&bytes, 4), 16);
-            } else {
-                assert!(body[16..].iter().all(|b| *b == 0xff));
+            check_readers(t, &bytes);
+            match t.hardware() {
+                Hardware::Mb3 => {
+                    assert_eq!(body, &bytes[start..]);
+                    assert_eq!(word(&bytes, 4), 0x1200);
+                }
+                Hardware::Meb1 => assert_eq!(word(&bytes, 4), 16),
+                _ => assert!(body[used..].iter().all(|b| *b == 0xff)),
             }
             assert!(t.verify(&bytes[..n - 1]).is_err());
-            bytes[start + 10] ^= 1;
+            assert_eq!(t.transfer_len(t.payload_limit() + 1), Err(Error::TooLong));
+            bytes[start + 8] ^= 1;
             assert_eq!(t.verify(&bytes), Err(Error::CrcMismatch));
+            if t.hardware() == Hardware::Mb3 {
+                continue; // Only transfer files have a second, outer CRC.
+            }
             let outer = crc(&bytes[..n - 4]);
             bytes[n - 4..].copy_from_slice(&outer.to_le_bytes());
             assert_eq!(t.verify(&bytes), Err(Error::CrcMismatch));
-            assert_eq!(t.transfer_len(t.payload_limit() + 1), Err(Error::TooLong));
         }
     }
+
     #[test]
     fn a_bad_stack_reset_or_length_is_refused_on_every_model() {
-        for t in [Target::Meb1, Target::Mb5, Target::Vb4, Target::Za1] {
+        for t in Model::ALL {
             assert!(t.verify(&[0; 7]).is_err());
-            let mut bytes = vec![0; t.transfer_len(16).unwrap()];
-            assert_eq!(t.seal(&mut bytes, 16), Err(Error::StackPointer));
+            let (mut bytes, used) = sample(t);
             let start = t.vector_offset();
+            bytes[start..start + 4].fill(0);
+            assert_eq!(t.seal(&mut bytes, used), Err(Error::StackPointer));
             bytes[start..start + 4].copy_from_slice(&0x2000_1000u32.to_le_bytes());
-            assert_eq!(t.seal(&mut bytes, 16), Err(Error::ResetVector));
+            bytes[start + 4..start + 8].fill(0);
+            assert_eq!(t.seal(&mut bytes, used), Err(Error::ResetVector));
         }
     }
 }

@@ -18,6 +18,13 @@ vector within the file are separate quantities.
 [update entry](UPDATE_ENTRY.md) of its own. Transfer lengths describe observed
 files. They do not establish usable hardware flash boundaries.
 
+The [packer](../mcu/xtask/src/product.rs) checks the selected product
+against the `PURIFIER_MODEL` symbol in the ELF before extracting the 4
+or 4 Pro payload. A standalone `cargo xtask verify` checks the format
+of the resulting file. It accepts both files with either selector because
+[their envelopes do not identify the model](UPDATE_ENTRY.md).
+Keep the target identity with the file throughout distribution.
+
 ## Transfers of the other four models
 
 [The transfer codec](../mcu/crates/slot-image/src/product.rs) reads the

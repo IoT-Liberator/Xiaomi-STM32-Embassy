@@ -28,7 +28,7 @@ the changed rows otherwise.
 
 ## 3H tasks
 
-[3H display task](../../apps/purifier/src/ui/display.rs) supplies the [SSD1327](../drivers/ssd1327/)
+[3H panel task](../../apps/purifier/src/ui/panel.rs) supplies the [SSD1327](../drivers/ssd1327/)
 driver and `Ui::new()`, the 3H profile. Pass normalized samples to
 [KeyInput](src/panel/input.rs) and dispatch its timestamped edges to the
 [3H gesture engine](src/keys/mod.rs). The application logs the

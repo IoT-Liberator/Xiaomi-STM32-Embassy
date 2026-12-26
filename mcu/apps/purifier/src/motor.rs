@@ -8,14 +8,17 @@
 //! with their switched outputs via `motor/outputs.rs`. They withdraw that command
 //! on an opening. The 3H can resume after the contact qualifies as closed.
 //!
-//! **RPM to timer.** `MotorLoop::pass` in `crates/purifier-core/src/motor.rs`
+//! **Timer conversion lives in `crates/purifier-core/src/fan.rs`.**
+//! `MotorLoop::pass` in `crates/purifier-core/src/motor.rs`
 //! calls `MotorPort::apply` below. In boards/purifier-boards/src, `resources/motor.rs`
 //! rechecks contacts in `Motor::drive` and `board/mb3.rs` selects TIM5 CH2 and
-//! profile MB3 for the 3H. The codec is in `crates/profiles/src/motor.rs` and
-//! calibration in `whole_hz.rs`. In purifier-core, `fan.rs` computes the divider
-//! (`profile.rs` defines `Rpm::whole_hz`). The board's `drivers/fan/gated_timer.rs`
+//! profile MB3 for the 3H. `crates/profiles/src/motor.rs` selects
+//! the codec. The calibration table in `whole_hz.rs` supplies target speeds.
+//! `RpmTimer::divider` uses `Rpm::whole_hz` in `purifier-core/src/profile.rs`
+//! for 3H. The board's `drivers/fan/gated_timer.rs`
 //! writes PSC, ARR and CCR. Tachometer feedback comes from `Motor::pulse_delta`.
-//! Each hertz of command represents 4 RPM. Feedback uses the independent
+//! At 1,600 RPM the 3H needs 400 Hz. At 56 MHz that is 140,000 ticks
+//! (PSC 0, ARR 139,999, CCR 70,000). Feedback uses the independent
 //! `pulses_per_rev` and edge in the motor profile.
 //!
 //! **Deadline.** `drivers/deadline.rs` in the board crate preempts a stalled
@@ -29,7 +32,8 @@
 //! In crates/ui/src/keys, `panel/release.rs` arms the 3H restart on release.
 //! `RESTART_MS` and `CONFIRM_MS` in `mod.rs` set the hold and confirmation times.
 //! Only the next Touch press within the window emits `Effect::RestartFan`
-//! (`Panel::press` in `panel.rs`). `ui/display.rs` sends it to `runtime/control.rs`.
+//! (`Panel::press` in `panel.rs`). `run_panel` in `ui/panel.rs` sends it to
+//! `runtime/control.rs` through `PANEL_EFFECTS`.
 //! `apply_panel` calls `request_fault_clear` here. `MotorLoop::pass` consumes
 //! the request and rechecks the interlocks before applying any drive.
 use crate::status;

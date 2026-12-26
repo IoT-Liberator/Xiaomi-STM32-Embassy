@@ -65,7 +65,7 @@ enum Task {
         #[arg(long)]
         out: std::path::PathBuf,
     },
-    /// Validate a file without installing it.
+    /// Check file format without installing. The 4 and 4 Pro share a format.
     Verify { image: std::path::PathBuf },
     /// Check release fault handlers.
     Faults,

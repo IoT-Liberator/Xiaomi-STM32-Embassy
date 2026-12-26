@@ -1,4 +1,6 @@
 //! Smartmi (za1) wiring. Shared initialization follows in `init.rs`.
+//! The notes in `drivers/buzzer/sequence.rs` use the timer below.
+//! The second sensor bus is configured in `drivers/i2c.rs`.
 use super::{
     Level::High,
     idle::{af, latch},

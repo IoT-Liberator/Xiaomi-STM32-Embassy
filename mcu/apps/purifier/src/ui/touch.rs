@@ -60,7 +60,7 @@ pub async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
         held = touched;
         let (edge, press) = key.sample(now_ms, touched);
         if let Some(edge) = edge {
-            crate::ui::display::key(edge);
+            crate::ui::panel::key(edge);
         }
         match press {
             Some(Press::Short) => defmt::info!("touch: short"),

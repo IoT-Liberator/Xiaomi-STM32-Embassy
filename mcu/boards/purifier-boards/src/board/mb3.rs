@@ -1,5 +1,6 @@
 //! Xiaomi 3H (mb3) wiring. Storage shares I2C1 with climate and RFID.
 //! The touch controller has its own bus. TIM4 gates TIM5 via ITR2.
+//! The buzzer task gates a single tone in `drivers/buzzer/fixed.rs`.
 use super::pinout::pinout;
 use embassy_stm32::{exti::TriggerEdge, gpio::Pull};
 pub(crate) const SENSOR_START: super::Level = super::Level::High;

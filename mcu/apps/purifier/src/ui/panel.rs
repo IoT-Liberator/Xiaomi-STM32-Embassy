@@ -1,6 +1,7 @@
-//! OLED panel task: draws the UI of `purifier-ui` from the state the control task publishes, and runs
-//! the front-panel gestures (`purifier_ui::keys`) on the key edges of the button and touch tasks.
-//! Gestures work without a display; their effects go to the control task.
+//! 3H front panel. `run_panel` dispatches button and touch edges even while
+//! the OLED is offline. `PANEL_EFFECTS` carries actions such as RestartFan
+//! to `apply_panel` in runtime/control.rs. The control task publishes the
+//! status to draw through the mailbox.
 //!
 //! Every [`TICK_MS`], or sooner when something is published, the task renders the top layer
 //! into its frame and sends the frame only when it changed (a hash of the bytes). Brightness
@@ -101,7 +102,10 @@ fn run_panel(input: &mut Panel, ui: &mut Ui, status: &Status, first: Option<Edge
 }
 
 #[embassy_executor::task]
-pub async fn oled_task(oled: purifier_boards::Oled, mut rst: embassy_stm32::gpio::Output<'static>) {
+pub async fn panel_task(
+    oled: purifier_boards::Oled,
+    mut rst: embassy_stm32::gpio::Output<'static>,
+) {
     reset(&mut rst).await;
     let mut panel = Ssd1327::new(oled);
     let mut screen = Screen::new(Ui::new());

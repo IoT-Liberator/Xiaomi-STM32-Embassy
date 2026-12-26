@@ -35,7 +35,7 @@ only when the country setting is 1. On the other four, [storage](../mcu/apps/pur
 persists the display unit on 4 and 4 Pro. Elite and Smartmi keep it in RAM.
 
 The [3H control task](../mcu/apps/purifier/src/runtime/control.rs) publishes status
-and requests through a mailbox. The [display task](../mcu/apps/purifier/src/ui/display.rs)
+and requests through a mailbox. The [panel task](../mcu/apps/purifier/src/ui/panel.rs)
 wakes after 100 ms or sooner on a key edge or mailbox change. On the other
 four boards the [polling loop](../mcu/apps/purifier/src/runtime/poll.rs)
 publishes the latest UI state and readings to the display task. The display

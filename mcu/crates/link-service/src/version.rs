@@ -1,7 +1,11 @@
 //! Installed firmware version (GET 91:5). Paths start in mcu/.
 //!
-//! For the complete request and exact wire replies open
-//! `crates/link-service/tests/service91.rs` (`get_version_uses_the_slot_before_the_workspace_and_build`).
+//! After `get_down`, the host can ask `down get_properties 91 5`.
+//! A slot reporting 2.3.4 with build 0xabcd produces
+//! `result 91 5 0 "2.3.4+0000abcd"`. Each line ends with CR.
+//! `get_version_uses_the_slot_before_the_workspace_and_build` in
+//! `crates/link-service/tests/service91.rs` exercises both sources through
+//! the parser and encoder with a matching, inconsistent or absent header.
 //!
 //! At startup both schedules call identity in `apps/purifier/src/runtime.rs`.
 //! On 3H, `boards/purifier-boards/src/boot/update_entry.rs` reads the slot.
@@ -18,7 +22,6 @@
 //! selects `Spell::Version` and `wire_value.rs` prints the four components.
 
 /// Firmware version, as 91:5 spells it.
-/// A slot reporting 2.3.4 with build 0xabcd replies `result 91 5 0 "2.3.4+0000abcd"` followed by CR.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FwVersion {
     /// Major.

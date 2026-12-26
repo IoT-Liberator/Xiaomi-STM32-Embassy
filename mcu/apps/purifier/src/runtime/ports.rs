@@ -43,10 +43,10 @@ fn spawn_tasks(spawner: Spawner, mut ports: purifier_boards::Ports, cause: u8) {
         health,
         sensors::particles,
         storage::filter,
-        ui::{button, buzzer, display, indicators, touch},
+        ui::{button, buzzer, indicators, panel, touch},
     };
     use purifier_storage::layout::mb3::SIZE;
-    let panel = ports.take_oled();
+    let oled = ports.take_oled();
     let rx = ports.take_particle_rx();
     purifier_boards::watchdog::feed();
     let nv_image =
@@ -67,7 +67,7 @@ fn spawn_tasks(spawner: Spawner, mut ports: purifier_boards::Ports, cause: u8) {
     );
     spawner.spawn(buzzer::beep_task(ports.buzzer).expect("spawn beep task"));
     spawner.spawn(indicators::aqi_led_task(ports.aqi_leds).expect("spawn AQI LED task"));
-    spawner.spawn(display::oled_task(panel, ports.oled_rst.into_task()).expect("spawn OLED task"));
+    spawner.spawn(panel::panel_task(oled, ports.oled_rst.into_task()).expect("spawn panel task"));
     spawner.spawn(button::button_task(ports.button).expect("spawn button task"));
     spawner.spawn(touch::touch_task(ports.touch_i2c, ports.touch_irq).expect("spawn touch task"));
     spawner.spawn(filter::filter_task().expect("spawn filter task"));
