@@ -18,7 +18,7 @@ pub use wind::{Mode, Speed};
 pub enum Oscillation {
     /// Oscillation disabled.
     Off,
-    /// Oscillation enabled, with an angle in degrees after one has been set.
+    /// Oscillation enabled at the current angle, including the initial setting.
     Enabled {
         /// Requested sweep angle in degrees.
         angle_degrees: Option<u8>,

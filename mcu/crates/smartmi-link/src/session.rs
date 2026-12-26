@@ -1,7 +1,8 @@
-use crate::{Revision, identity::Announcement};
+mod reports;
 
 use crate::wire::Line;
-use crate::{Dialect, Frame, Model, Properties, legacy, numeric};
+use crate::{Dialect, Frame, Model, Properties, Revision, identity::Announcement, legacy, numeric};
+pub use reports::{Fields, Reports};
 
 #[derive(Clone, Copy)]
 enum Phase {
@@ -10,6 +11,7 @@ enum Phase {
     Poll { at: u64 },
     AwaitDown { deadline: u64 },
     AwaitResult { deadline: u64 },
+    AwaitReport { deadline: u64 },
 }
 
 /// MCU side of a UART session. A bare command cannot change state before a `get_down` poll.
@@ -52,7 +54,9 @@ impl Link {
                 self.announce(sent, now_ms)
             }
             Phase::Poll { at } if now_ms >= at => self.get_down(now_ms),
-            Phase::AwaitDown { deadline } | Phase::AwaitResult { deadline }
+            Phase::AwaitDown { deadline }
+            | Phase::AwaitResult { deadline }
+            | Phase::AwaitReport { deadline }
                 if now_ms >= deadline =>
             {
                 self.get_down(now_ms)
@@ -99,7 +103,9 @@ impl Link {
                 self.schedule_poll(now_ms);
                 None
             }
-            Phase::AwaitResult { deadline } if now_ms < deadline && line == "ok" => {
+            Phase::AwaitResult { deadline } | Phase::AwaitReport { deadline }
+                if now_ms < deadline && line == "ok" =>
+            {
                 self.schedule_poll(now_ms);
                 None
             }

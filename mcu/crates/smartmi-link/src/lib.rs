@@ -9,7 +9,7 @@ mod session;
 mod wire;
 
 pub use identity::Revision;
-pub use session::Link;
+pub use session::{Fields, Link, Reports};
 pub use wire::{Frame, UartTx};
 
 /// Status codes used by the appliance property handlers.
@@ -83,6 +83,11 @@ pub enum Value {
 pub trait Properties: Clone {
     /// Exact model whose settings this instance owns.
     fn model(&self) -> Model;
+
+    /// Available change reports in application-defined order.
+    fn report_fields(&self) -> Fields {
+        Fields::Numeric(&[])
+    }
 
     /// Read a numeric MIoT property.
     fn read_numeric(&self, _siid: u16, _piid: u16) -> Result<Value, i32> {

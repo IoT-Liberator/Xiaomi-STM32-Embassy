@@ -5,6 +5,7 @@ mod capacity;
 mod climate;
 mod fan;
 mod machine;
+mod reports;
 
 use machine::{Machine, Route};
 

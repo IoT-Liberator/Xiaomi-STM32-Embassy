@@ -73,6 +73,37 @@ impl Properties for Fan {
         self.board.model()
     }
 
+    fn report_fields(&self) -> smartmi_link::Fields {
+        match self.model().dialect() {
+            Dialect::Legacy => smartmi_link::Fields::Legacy(&[
+                "speed_level",
+                "natural_level",
+                "fan_level",
+                "power",
+                "angle_enable",
+                "angle",
+                "child_lock",
+                "buzzer",
+                "led_b",
+                "poweroff_time",
+            ]),
+            Dialect::Numeric => smartmi_link::Fields::Numeric(&[
+                (2, 2),
+                (6, 8),
+                (2, 7),
+                (2, 1),
+                (2, 3),
+                (2, 5),
+                (2, 10),
+                (3, 1),
+                (4, 3),
+                (5, 1),
+                (7, 7),
+                (7, 1),
+            ]),
+        }
+    }
+
     fn read_legacy(&self, name: &str) -> Result<Value, i32> {
         if self.model().dialect() != Dialect::Legacy {
             return Err(code::NOT_FOUND);

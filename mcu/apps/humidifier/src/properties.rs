@@ -52,6 +52,25 @@ impl Properties for Humidifier {
         smartmi_link::Model::Ca4
     }
 
+    fn report_fields(&self) -> smartmi_link::Fields {
+        smartmi_link::Fields::Numeric(&[
+            (2, 1),
+            (2, 2),
+            (2, 5),
+            (2, 6),
+            (2, 7),
+            (2, 8),
+            (3, 7),
+            (3, 8),
+            (3, 9),
+            (4, 1),
+            (5, 2),
+            (6, 1),
+            (7, 1),
+            (7, 5),
+        ])
+    }
+
     fn read_numeric(&self, siid: u16, piid: u16) -> Result<Value, i32> {
         let observations = self.observations;
         match Property::at(siid, piid).ok_or(NOT_FOUND)? {

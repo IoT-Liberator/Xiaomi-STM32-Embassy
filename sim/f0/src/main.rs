@@ -14,7 +14,7 @@ use humidifier::Humidifier;
 use humidifier_boards::CA4;
 use radio::Radio;
 use smartmi_f0_board::UartPins;
-use smartmi_link::{Link, Properties, Revision};
+use smartmi_link::{Link, Properties, Reports, Revision};
 
 // Simulator-owned words at the bottom of SRAM. The host chooses the board
 // before reset and advances the application clock independently of UART time.
@@ -63,6 +63,7 @@ fn serve<A: Properties>(
 ) -> ! {
     assert!(appliance.model() == revision.model());
     let mut link = Link::simulate(revision);
+    let mut reports = Reports::new(&appliance);
     let mut uart = Radio::start(pins);
     let mut now = 0_u64;
     // SAFETY: aligned, probe-owned status word in the reserved area.
@@ -82,7 +83,7 @@ fn serve<A: Properties>(
             unsafe { SAMPLE.write_volatile(0) };
         }
         let frame = match uart.receive() {
-            Some(byte) => link.receive(byte, now, &mut appliance),
+            Some(byte) => reports.receive(&mut link, byte, now, &mut appliance),
             None => link.poll(now),
         };
         if let Some(frame) = frame {

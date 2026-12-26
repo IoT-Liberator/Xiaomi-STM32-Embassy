@@ -54,6 +54,10 @@ Setting an angle enables swing in both dialects.
 * Some ZA5 reference batches processed only the first SET. The shared link
   returns a status for each item and commits only when the full reply fits.
   This preserves a trailing power-off request.
+* One ZA5 run with floating inputs lost a child-lock setting during an
+  autonomous restore. Driving the inputs high changed the initial power state
+  and both revisions retained the setting. The application treats child lock
+  as a setting. Button wiring and restore behaviour remain unresolved.
 * The simulation models settings and time. It does not qualify a motor, feedback
   path, interlock, display, EEPROM layout, radio update or loader.
 
