@@ -27,9 +27,9 @@ edges at high rates.
 
 The [clock tree](../mcu/boards/purifier-boards/src/clocks/crystal.rs) provides
 a 56 MHz timer clock. The application preserves the v17 integer frequency table.
-For example, 390 and 391 RPM both give 97 Hz. Moving between them keeps
-the counter running. A change to 392 RPM selects 98 Hz. The
-observed feedback rate at this setting is about 97 pulses/s.
+The 390 RPM Sleep setting gives 97 Hz, with about 97 feedback pulses/s
+observed on the reference unit. A request for 391 RPM keeps the counter
+running at 97 Hz. A request for 392 RPM selects 98 Hz.
 [Auto and Sleep](AUTO_CURVE.md) describe the optional continuous curve.
 
 The [contact interrupt](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs)

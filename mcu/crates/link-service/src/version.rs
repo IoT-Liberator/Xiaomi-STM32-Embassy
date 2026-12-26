@@ -1,5 +1,6 @@
 //! Installed version and build number for 91:5. At startup `FwVersion::running`
-//! prefers the loader's signed header. Otherwise `xtask/src/cargo.rs` supplies
+//! prefers the loader's signed header. Otherwise this crate inherits the
+//! workspace version from `mcu/Cargo.toml`, and `xtask/src/cargo.rs` supplies
 //! `FIRMWARE_BUILD`. `host_link/report_state.rs` passes the tuple to the GET
 //! handler in `miio-device/src/service91.rs`.
 

@@ -15,10 +15,12 @@ use crate::{Error, crc, word};
 /// * In crates, supply profiles (lib, motor, tone, wire), product-inputs
 ///   (sensors and NV), and ui (`keys/layout.rs`, `panel/product.rs` and `ui/src/art.rs`).
 /// * In apps/purifier/src, select motor, voice and initial outputs in `lib.rs`,
-///   scheduling and panel art in `runtime/` and persistence in `storage.rs`.
+///   scheduling and panel art in `runtime/`, filter lifetime in `outputs/filter.rs`
+///   and persistence in `storage.rs`.
 /// * For validation, check vector counts in `xtask/src/product.rs`, scenario
 ///   groups in `xtask/src/sim.rs`, the register probe in
-///   `mcu/boards/purifier-boards/check_elf.py` and the `.github/workflows/cortexsim.yml` matrix. In sim/cortexsim/tests, review `harness/any_board.rs`,
+///   `mcu/boards/purifier-boards/check_elf.py` and the `.github/workflows/cortexsim.yml` matrix.
+///   In sim/cortexsim/tests, review `harness/any_board.rs`,
 ///   `harness/four_boards.rs` and the functions table in `functions/main.rs`
 ///   alongside docs/FUNCTIONS.md. The simulator needs a matching board description.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
