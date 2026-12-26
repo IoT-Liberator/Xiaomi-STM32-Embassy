@@ -231,7 +231,7 @@ impl Model {
     }
 
     /// Insert checksums into a prefilled envelope with the payload at
-    /// [the model's offset](Hardware::vector_offset). Supply the unpadded length.
+    /// [the model's offset](Self::vector_offset). Supply the unpadded length.
     pub fn seal(self, image: &mut [u8], used: usize) -> Result<(), Error> {
         if image.len() != self.transfer_len(used)? {
             return Err(Error::LengthMismatch);

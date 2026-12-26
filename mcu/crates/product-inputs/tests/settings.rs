@@ -1,6 +1,7 @@
 //! Round-trip synthetic settings through product slots and check all untouched bytes.
 use product_inputs::{
-    Model::{self, *},
+    Hardware,
+    Model::{self, Vb4, Za1},
     nv::{FOUR_MARKER, Layout, Stored},
 };
 use purifier_core::{Mode, Settings};
@@ -23,15 +24,26 @@ const DEFAULT: Stored = Stored {
     favorite_rpm: None,
 };
 
+fn small_images() -> impl Iterator<Item = Model> {
+    Model::ALL
+        .into_iter()
+        .filter(|model| model.hardware() != Hardware::Mb3)
+}
+
+fn has_four_layout(model: Model) -> bool {
+    matches!(model.hardware(), Hardware::Mb5 | Hardware::Vb4)
+}
+
 fn unknown(model: Model) -> [u8; 0x300] {
     let mut image = [0xa5; 0x300];
-    if matches!(model, Mb5 | Vb4) {
+    if has_four_layout(model) {
         image[0x20..0x30].copy_from_slice(&FOUR_MARKER);
     }
     image
 }
 fn requested(model: Model) -> Stored {
-    let manual = model != Za1;
+    let hardware = model.hardware();
+    let manual = hardware != Hardware::Za1;
     Stored {
         settings: Settings {
             power: true,
@@ -42,34 +54,34 @@ fn requested(model: Model) -> Stored {
             buzzer: false,
             brightness: 0,
         },
-        gestures: model == Za1,
-        plasma: model == Meb1,
-        plasma_in_sleep: model == Meb1,
-        uv: model == Meb1,
-        ionizer: matches!(model, Mb5 | Vb4),
-        favorite_rpm: match model {
-            Mb5 => Some(1450),
-            Vb4 => Some(1280),
+        gestures: hardware == Hardware::Za1,
+        plasma: hardware == Hardware::Meb1,
+        plasma_in_sleep: hardware == Hardware::Meb1,
+        uv: hardware == Hardware::Meb1,
+        ionizer: has_four_layout(model),
+        favorite_rpm: match model.hardware() {
+            Hardware::Mb5 => Some(1450),
+            Hardware::Vb4 => Some(1280),
             _ => None,
         },
     }
 }
 #[test]
 fn nothing_is_written_for_unchanged_or_unsupported_settings() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in small_images() {
         let mut image = unknown(model);
         let before = Stored::decode(model, &image, DEFAULT).unwrap();
         assert_eq!(before, DEFAULT);
         assert!(!before.update(model, &mut image, &before));
         let mut next = before;
-        match model {
-            Mb3 => unreachable!("the 3H has its own full-size image test"),
-            Meb1 => next.ionizer = true,
-            Mb5 | Vb4 => {
+        match model.hardware() {
+            Hardware::Mb3 => unreachable!("the 3H has its own full-size image test"),
+            Hardware::Meb1 => next.ionizer = true,
+            Hardware::Mb5 | Hardware::Vb4 => {
                 next.settings.fan_level = 3;
                 next.uv = true;
             }
-            Za1 => {
+            Hardware::Za1 => {
                 next.settings.child_lock = true;
                 next.plasma = true;
             }
@@ -81,14 +93,14 @@ fn nothing_is_written_for_unchanged_or_unsupported_settings() {
 
 #[test]
 fn a_changed_setting_touches_only_its_bytes_and_reads_back() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in small_images() {
         let mut image = unknown(model);
         let mut expected = image;
         let next = requested(model);
         assert!(next.update(model, &mut image, &DEFAULT));
-        match model {
-            Mb3 => unreachable!("the 3H has its own full-size image test"),
-            Meb1 => {
+        match model.hardware() {
+            Hardware::Mb3 => unreachable!("the 3H has its own full-size image test"),
+            Hardware::Meb1 => {
                 expected[..4].copy_from_slice(&[1, 3, 6, 3]);
                 for (offset, value) in [
                     (0x20, 0),
@@ -101,9 +113,13 @@ fn a_changed_setting_touches_only_its_bytes_and_reads_back() {
                     expected[offset] = value;
                 }
             }
-            Mb5 | Vb4 => {
+            Hardware::Mb5 | Hardware::Vb4 => {
                 expected[0x40] = 3;
-                let rpm: u32 = if model == Mb5 { 1450 } else { 1280 };
+                let rpm: u32 = if model.hardware() == Hardware::Mb5 {
+                    1450
+                } else {
+                    1280
+                };
                 for (addr, v) in [
                     (0x44, 0),
                     (0x4c, 1),
@@ -115,7 +131,7 @@ fn a_changed_setting_touches_only_its_bytes_and_reads_back() {
                     expected[addr..addr + 4].copy_from_slice(&v.to_le_bytes());
                 }
             }
-            Za1 => {
+            Hardware::Za1 => {
                 for (offset, value) in [
                     (0x40, 2),
                     (0x44, 6),
@@ -132,9 +148,9 @@ fn a_changed_setting_touches_only_its_bytes_and_reads_back() {
         assert_eq!(Stored::decode(model, &image, DEFAULT), Some(next));
         assert!(!next.update(model, &mut image, &DEFAULT));
         let back = Stored {
-            favorite_rpm: match model {
-                Mb5 => Some(450),
-                Vb4 => Some(490),
+            favorite_rpm: match model.hardware() {
+                Hardware::Mb5 => Some(450),
+                Hardware::Vb4 => Some(490),
                 _ => None,
             },
             ..DEFAULT
@@ -165,7 +181,7 @@ fn favorite_speed_outside_the_range_is_ignored() {
 }
 #[test]
 fn a_new_level_in_manual_rewrites_the_stored_mode() {
-    for model in [Mb5, Vb4] {
+    for model in small_images().filter(|m| has_four_layout(*m)) {
         let mut image = unknown(model);
         let before = requested(model);
         assert!(before.update(model, &mut image, &DEFAULT));
@@ -225,22 +241,28 @@ fn three_h_v17_words_survive_while_power_and_manual_level_change() {
     ] {
         image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
-    let before = Stored::decode(Mb3, &image, DEFAULT).unwrap();
-    assert_eq!(before.settings.mode, Mode::Manual);
-    assert_eq!(before.settings.fan_level, 2);
-    assert_eq!(before.settings.favorite_level, 6);
-    assert_eq!(before.settings.brightness, 2);
-    assert!(before.settings.power);
-    let mut next = before;
-    next.settings.fan_level = 3;
-    next.settings.power = false;
-    let mut expected = image;
-    expected[0x40] = 2;
-    expected[0x1e0] = 0;
-    assert!(next.update(Mb3, &mut image, &before));
-    assert_eq!(image, expected);
-    assert_eq!(Stored::decode(Mb3, &image, DEFAULT), Some(next));
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in Model::ALL
+        .into_iter()
+        .filter(|m| m.hardware() == Hardware::Mb3)
+    {
+        let mut image = image;
+        let before = Stored::decode(model, &image, DEFAULT).unwrap();
+        assert_eq!(before.settings.mode, Mode::Manual);
+        assert_eq!(before.settings.fan_level, 2);
+        assert_eq!(before.settings.favorite_level, 6);
+        assert_eq!(before.settings.brightness, 2);
+        assert!(before.settings.power);
+        let mut next = before;
+        next.settings.fan_level = 3;
+        next.settings.power = false;
+        let mut expected = image;
+        expected[0x40] = 2;
+        expected[0x1e0] = 0;
+        assert!(next.update(model, &mut image, &before));
+        assert_eq!(image, expected);
+        assert_eq!(Stored::decode(model, &image, DEFAULT), Some(next));
+    }
+    for model in small_images() {
         assert!(Stored::decode(model, &image, DEFAULT).is_none());
     }
 }

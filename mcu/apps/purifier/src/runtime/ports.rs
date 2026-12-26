@@ -134,6 +134,8 @@ pub(crate) async fn start(spawner: Spawner) {
         if let Some(tone) = decision.outputs.tone {
             ports.tone(tone.notes(purifier::voice(MODEL)));
         }
+        // Elite must stage the file itself before resetting. See boot/receive.rs
+        // and sim/cortexsim/tests/elite.rs. The other loaders handle the transfer.
         #[cfg(hardware = "meb1")]
         if app.link.update_hold() {
             motor::stop_for_update().await;

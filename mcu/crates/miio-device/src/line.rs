@@ -58,67 +58,30 @@ pub(crate) fn parse(line: &[u8]) -> Parsed {
     let Some(verb) = piece(line, &spans, count, 0) else {
         return Parsed::Other;
     };
-    if verb == b"ok" {
-        return if count == 1 {
-            Parsed::Ok
-        } else {
-            Parsed::Other
-        };
+    // Extra arguments make a known command malformed. Only an unknown kind
+    // should trigger the stock "command error" reply.
+    let exact = |n, parsed| if count == n { parsed } else { Parsed::Other };
+    match verb {
+        b"ok" => exact(1, Parsed::Ok),
+        b"error" => exact(1, Parsed::Error),
+        b"down" => match piece(line, &spans, count, 1) {
+            None => Parsed::Other,
+            Some(b"get_properties") => get(line, &spans, count),
+            Some(b"set_properties") => set(line, &spans, count),
+            Some(b"action") => action(line, &spans, count),
+            Some(b"none") => exact(2, Parsed::DownNone),
+            Some(b"MIIO_net_change") => net(line, &spans, count),
+            Some(b"MIIO_model_req") => exact(2, Parsed::DownModelReq),
+            Some(b"MIIO_mcu_version_req") => exact(2, Parsed::DownVersionReq),
+            Some(b"update_fw") => match (count, piece(line, &spans, count, 2)) {
+                (2, _) => Parsed::DownUpdateFw(false),
+                (3, Some(b"auto" | b"force")) => Parsed::DownUpdateFw(true),
+                _ => Parsed::Other,
+            },
+            Some(_) => Parsed::DownUnknown,
+        },
+        _ => Parsed::Other,
     }
-    if verb == b"error" {
-        return if count == 1 {
-            Parsed::Error
-        } else {
-            Parsed::Other
-        };
-    }
-    if verb != b"down" {
-        return Parsed::Other;
-    }
-    let Some(kind) = piece(line, &spans, count, 1) else {
-        return Parsed::Other;
-    };
-    if kind == b"none" {
-        return if count == 2 {
-            Parsed::DownNone
-        } else {
-            Parsed::Other
-        };
-    }
-    if kind == b"update_fw" {
-        return match (count, piece(line, &spans, count, 2)) {
-            (2, _) => Parsed::DownUpdateFw(false),
-            (3, Some(b"auto" | b"force")) => Parsed::DownUpdateFw(true),
-            _ => Parsed::Other,
-        };
-    }
-    if kind == b"MIIO_net_change" {
-        return net(line, &spans, count);
-    }
-    if kind == b"MIIO_model_req" {
-        return if count == 2 {
-            Parsed::DownModelReq
-        } else {
-            Parsed::Other
-        };
-    }
-    if kind == b"MIIO_mcu_version_req" {
-        return if count == 2 {
-            Parsed::DownVersionReq
-        } else {
-            Parsed::Other
-        };
-    }
-    if kind == b"get_properties" {
-        return get(line, &spans, count);
-    }
-    if kind == b"set_properties" {
-        return set(line, &spans, count);
-    }
-    if kind == b"action" {
-        return action(line, &spans, count);
-    }
-    Parsed::DownUnknown
 }
 
 fn get(line: &[u8], spans: &[Span], count: usize) -> Parsed {

@@ -1,5 +1,7 @@
 //! Motor scheduling on the unused SPI vector. Only the deadline handler runs
 //! above BASEPRI, so the intermediate SDIO interrupt does the actual wake-up.
+//! See crates/purifier-core/src/deadline.rs for timing and fan/gated_timer.rs
+//! for the hardware gate that stops the clock even if the task stalls.
 use crate::{critical, sup_tick};
 use cortex_m::peripheral::NVIC;
 use embassy_executor::{InterruptExecutor, SendSpawner};

@@ -57,9 +57,11 @@ fn parse(name: &str, patch: &str) -> Result<Vec<Defect>> {
             fails: fails
                 .iter()
                 .map(|(test, message)| {
+                    // Scenarios are grouped by hardware even for products sharing a board.
+                    let module = board.hardware().reference().id();
                     (
-                        test.replace("{board}", board.id()),
-                        message.replace("{board}", board.id()),
+                        test.replace("{board}", module),
+                        message.replace("{board}", module),
                     )
                 })
                 .collect(),

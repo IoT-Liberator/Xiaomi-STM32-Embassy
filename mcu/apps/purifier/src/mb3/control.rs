@@ -22,6 +22,23 @@ pub async fn control_link_task(uart: embassy_stm32::usart::BufferedUart<'static>
     run(uart).await
 }
 
+/// Publish this cycle's air sample and requested speed together in thread mode.
+/// The interrupt consumes only DEMAND_RPM. MotorPort::apply enforces the interlocks.
+fn update_demand(
+    cycle: &mut Cycle,
+    inputs: Inputs,
+    ctl: &mut purifier_core::Controller,
+    link: &mut link_service::Front,
+) -> Effects {
+    let effects = cycle.step(inputs, None, ctl, link);
+    crate::mb3::filter::note_pm(effects.air.pm25);
+    DEMAND_RPM.store(
+        effects.rpm.map_or(0, purifier_core::profile::Rpm::get),
+        Ordering::Relaxed,
+    );
+    effects
+}
+
 async fn run(mut uart: impl Read + Write) {
     use link_service::{Front, Snapshot, curve_state};
     use purifier_core::{Controller, SpeedTable};
@@ -145,7 +162,6 @@ async fn run(mut uart: impl Read + Write) {
             .map(|(at, v)| (at, (v.temp_decic, v.rh_permille)));
         let supervisor = status::take();
         let Effects {
-            rpm,
             air,
             th,
             pm_fault,
@@ -153,7 +169,9 @@ async fn run(mut uart: impl Read + Write) {
             curve_out,
             led,
             duty,
-        } = cycle.step(
+            ..
+        } = update_demand(
+            &mut cycle,
             Inputs {
                 now_ms,
                 nv_handed_over,
@@ -161,16 +179,10 @@ async fn run(mut uart: impl Read + Write) {
                 pm,
                 climate,
             },
-            None,
             &mut ctl,
             &mut link,
         );
         let pm = air.pm25;
-        crate::mb3::filter::note_pm(pm);
-        DEMAND_RPM.store(
-            rpm.map_or(0, purifier_core::profile::Rpm::get),
-            Ordering::Relaxed,
-        );
         let motor = match MOTOR_RPM.load(Ordering::Relaxed) {
             0 => None,
             word => Some(link_service::Motor {

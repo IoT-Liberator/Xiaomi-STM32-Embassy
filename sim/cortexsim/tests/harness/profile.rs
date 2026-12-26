@@ -43,6 +43,14 @@ pub fn product(model: Model) -> Product {
     }
 }
 
+/// Check the first exchange before the companion probes service 91.
+pub fn assert_startup(text: &str) {
+    let model = product(super::image::model()).model_line;
+    let expected = format!("model {model}");
+    assert!(text.split('\r').any(|line| line == expected), "missing {expected} in {text}");
+    assert!(!text.contains(" 91 "), "service 91 before the probe: {text}");
+}
+
 type Property = (u32, u32);
 enum Properties {
     ThreeH,

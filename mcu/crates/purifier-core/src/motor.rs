@@ -7,6 +7,79 @@ use crate::{
 };
 use core::{future::Future, num::NonZeroU16};
 
+/// The single owner of normal motor supervision and pulse accounting.
+pub struct MotorLoop<A> {
+    safety: A,
+    rpm: RpmMeter,
+    standstill: Standstill,
+}
+impl<A: Safety> MotorLoop<A> {
+    /// Create a supervisor using one tach pulse stream for all consumers.
+    #[must_use]
+    pub const fn new(safety: A, pulses_per_rev: u32, quiet_ms: u32) -> Self {
+        Self {
+            safety,
+            rpm: RpmMeter::new(pulses_per_rev),
+            standstill: Standstill::new(quiet_ms),
+        }
+    }
+
+    /// One event, including the final feed. No task suspension or independent feed here.
+    pub fn pass(&mut self, now: Instant, io: &mut impl MotorIo<A::Speed>) {
+        let door = io.door(now);
+        let pulses = io.pulses();
+        if let Some(value) = self.rpm.add(now.as_millis(), pulses) {
+            io.measured(value);
+        }
+        let inputs = Inputs {
+            door,
+            tach_pulses: pulses,
+        };
+        self.safety.request_speed(io.requested());
+        if io.take_clear() && self.safety.clear_latch() {
+            io.cleared();
+        }
+        let decision = self.safety.decide(now, inputs);
+        let applied = io.apply(door, decision);
+        let stopped = self.standstill.step(now, applied != Drive::Stop, pulses);
+        io.report(decision, applied, stopped);
+        io.feed();
+    }
+
+    /// Arm once on entry, then feed only after a complete pass.
+    pub async fn run(mut self, mut io: impl MotorIo<A::Speed>) -> ! {
+        io.feed();
+        loop {
+            let now = io.wait().await;
+            self.pass(now, &mut io);
+        }
+    }
+}
+
+/// Board/application boundary. The only suspension is waiting for the next event.
+pub trait MotorIo<S> {
+    /// Wait for a door transition or an independent tick, returning the observation time.
+    fn wait(&mut self) -> impl Future<Output = Instant>;
+    /// Sample every interlock. Uncertain observations must remain unknown.
+    fn door(&mut self, now: Instant) -> Door;
+    /// Atomically take all pulses since the last pass.
+    fn pulses(&mut self) -> u32;
+    /// Report a complete measurement window.
+    fn measured(&mut self, rpm: u16);
+    /// Read the requested speed, including stop.
+    fn requested(&self) -> Option<S>;
+    /// Consume a deliberate local request to clear a stall.
+    fn take_clear(&mut self) -> bool;
+    /// Indicate a successful clear.
+    fn cleared(&mut self);
+    /// Publish interlocks and apply the decision. Return the actual command.
+    fn apply(&mut self, door: Door, decision: Output<S>) -> Drive<S>;
+    /// Publish standstill, mismatch and changed status before allowing a feed.
+    fn report(&mut self, decision: Output<S>, applied: Drive<S>, stopped: bool);
+    /// Arm or feed the deadline timer. A missed deadline must take the fault path.
+    fn feed(&mut self);
+}
+
 /// Controller limits in nominal revolutions per minute with explicit timing.
 /// These are safety parameters, distinct from a list of stock operating points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,79 +217,6 @@ impl Safety for RpmSupervisor {
             drive,
             inhibit: out.inhibit,
             stall: out.stall,
-        }
-    }
-}
-
-/// Board/application boundary. The only suspension is waiting for the next event.
-pub trait MotorIo<S> {
-    /// Wait for a door transition or an independent tick, returning the observation time.
-    fn wait(&mut self) -> impl Future<Output = Instant>;
-    /// Sample every interlock. Uncertain observations must remain unknown.
-    fn door(&mut self, now: Instant) -> Door;
-    /// Atomically take all pulses since the last pass.
-    fn pulses(&mut self) -> u32;
-    /// Report a complete measurement window.
-    fn measured(&mut self, rpm: u16);
-    /// Read the requested speed, including stop.
-    fn requested(&self) -> Option<S>;
-    /// Consume a deliberate local request to clear a stall.
-    fn take_clear(&mut self) -> bool;
-    /// Indicate a successful clear.
-    fn cleared(&mut self);
-    /// Publish interlocks and apply the decision. Return the actual command.
-    fn apply(&mut self, door: Door, decision: Output<S>) -> Drive<S>;
-    /// Publish standstill, mismatch and changed status before allowing a feed.
-    fn report(&mut self, decision: Output<S>, applied: Drive<S>, stopped: bool);
-    /// Arm or feed the deadline timer. A missed deadline must take the fault path.
-    fn feed(&mut self);
-}
-
-/// The single owner of normal motor supervision and pulse accounting.
-pub struct MotorLoop<A> {
-    safety: A,
-    rpm: RpmMeter,
-    standstill: Standstill,
-}
-impl<A: Safety> MotorLoop<A> {
-    /// Create a supervisor using one tach pulse stream for all consumers.
-    #[must_use]
-    pub const fn new(safety: A, pulses_per_rev: u32, quiet_ms: u32) -> Self {
-        Self {
-            safety,
-            rpm: RpmMeter::new(pulses_per_rev),
-            standstill: Standstill::new(quiet_ms),
-        }
-    }
-
-    /// One event, including the final feed. No task suspension or independent feed here.
-    pub fn pass(&mut self, now: Instant, io: &mut impl MotorIo<A::Speed>) {
-        let door = io.door(now);
-        let pulses = io.pulses();
-        if let Some(value) = self.rpm.add(now.as_millis(), pulses) {
-            io.measured(value);
-        }
-        let inputs = Inputs {
-            door,
-            tach_pulses: pulses,
-        };
-        self.safety.request_speed(io.requested());
-        if io.take_clear() && self.safety.clear_latch() {
-            io.cleared();
-        }
-        let decision = self.safety.decide(now, inputs);
-        let applied = io.apply(door, decision);
-        let stopped = self.standstill.step(now, applied != Drive::Stop, pulses);
-        io.report(decision, applied, stopped);
-        io.feed();
-    }
-
-    /// Arm once on entry, then feed only after a complete pass.
-    pub async fn run(mut self, mut io: impl MotorIo<A::Speed>) -> ! {
-        io.feed();
-        loop {
-            let now = io.wait().await;
-            self.pass(now, &mut io);
         }
     }
 }

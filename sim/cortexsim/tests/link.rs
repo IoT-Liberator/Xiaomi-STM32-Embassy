@@ -16,8 +16,7 @@ fn the_firmware_names_its_model_and_leaves_service_91_out_before_the_probe() {
     let mut s = prepare_link();
     s.wait_line("get_down", 4000, 0).unwrap();
     let text = s.host_text(0);
-    assert!(text.contains("model zhimi.airpurifier.mb3"), "model line missing");
-    assert!(!text.contains(" 91 "), "service 91 before the probe");
+    harness::profile::assert_startup(&text);
 }
 
 #[test]

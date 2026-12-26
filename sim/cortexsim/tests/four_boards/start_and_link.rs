@@ -31,8 +31,7 @@ pub fn starts_answers_the_host_and_drives_its_fan(id: &str) {
     let mut s = start(id);
     s.wait_line("get_down", 4000, 0).unwrap();
     let text = s.b.host.lines_since("", 0).join("\r");
-    assert!(text.contains(&format!(".{id}")), "{text}");
-    assert!(!text.contains(" 91 "), "{text}");
+    crate::harness::profile::assert_startup(&text);
     s.establish();
     s.run(300);
     assert!(s.b.display.counts().0 >= 6144, "display bytes {:?}", s.b.display.counts());
