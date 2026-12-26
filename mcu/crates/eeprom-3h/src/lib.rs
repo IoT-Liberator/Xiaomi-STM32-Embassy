@@ -24,13 +24,19 @@ const MARKER_ADDRESS: usize = 0x0020;
 /// is not there.
 const MARKER: [u8; 16] = *b"smartmi_air_ma4\0";
 
+/// Whether a prefix contains the full 3H marker. Other products use this
+/// to reject a foreign layout before writing their own settings.
+#[must_use]
+pub fn has_marker(bytes: &[u8]) -> bool {
+    bytes
+        .get(MARKER_ADDRESS..)
+        .is_some_and(|rest| rest.starts_with(&MARKER))
+}
+
 /// Whether this is a whole image with the model marker.
 #[must_use]
 pub fn recognises(bytes: &[u8]) -> bool {
-    bytes.len() == SIZE
-        && bytes
-            .get(MARKER_ADDRESS..)
-            .is_some_and(|rest| rest.starts_with(&MARKER))
+    bytes.len() == SIZE && has_marker(bytes)
 }
 
 #[cfg(test)]
@@ -43,6 +49,10 @@ mod tests {
         assert!(!recognises(&image));
         image[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0");
         assert!(recognises(&image));
+        assert!(has_marker(&image[..0x30]));
+        assert!(!has_marker(&image[..0x2F]));
+        assert!(!has_marker(&[]));
+        assert!(!recognises(&image[..0x30]));
         assert!(!recognises(&image[..SIZE - 1]));
         assert!(!recognises(&[]));
         image[0x2F] = b'x';

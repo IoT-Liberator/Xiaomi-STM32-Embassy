@@ -1,6 +1,6 @@
 //! One press clock for edge-driven and polled panels. Only a configured pair
 //! may replace a key already down. Its time starts at the second press.
-use purifier_profiles::Model;
+use super::layout::KeyMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Press {
@@ -15,32 +15,8 @@ pub(crate) enum Event {
     Released { mask: u8, elapsed: u64 },
 }
 
-pub(crate) struct KeyMap {
-    pub mask: u8,
-    pub pair: u8,
-    pub pair_ms: u64,
-}
-
-impl KeyMap {
-    pub const fn for_model(model: Model) -> Self {
-        let (mask, pair, pair_ms) = match model {
-            Model::Mb3 => (3, 3, super::COMBO_PAIR_MS),
-            Model::Meb1 => (15, 6, 9900),
-            Model::Mb5 | Model::Vb4 => (7, 3, 6600),
-            Model::Za1 => (3, 3, 6100),
-        };
-        Self {
-            mask,
-            pair,
-            pair_ms,
-        }
-    }
-}
-
 impl Press {
-    pub fn sample(&mut self, model: Model, mask: u8, now: u64) -> Option<Event> {
-        let map = KeyMap::for_model(model);
-        let mask = mask & map.mask;
+    pub fn sample(&mut self, map: &KeyMap, mask: u8, now: u64) -> Option<Event> {
         if mask == 0 {
             let Self::Down { mask, at } = core::mem::replace(self, Self::Idle) else {
                 return None;

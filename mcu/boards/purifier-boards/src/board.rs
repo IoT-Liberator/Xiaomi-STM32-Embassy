@@ -1,3 +1,14 @@
+//! Owners of the purifier ports. The selected pin map supplies the HAL resources
+//! to `init`. Clock adaptation and the drivers are shared across boards.
+#[cfg(feature = "mb5")]
+mod mb5;
+#[cfg(feature = "meb1")]
+mod meb1;
+#[cfg(feature = "vb4")]
+mod vb4;
+#[cfg(feature = "za1")]
+mod za1;
+
 mod bus;
 mod buzzer;
 #[cfg(not(feature = "za1"))]
@@ -16,21 +27,10 @@ pub mod loader;
 pub mod receive;
 pub mod start;
 
-use embassy_stm32 as hal;
 use embassy_stm32::{
-    exti::{
-        ExtiInput,
-        TriggerEdge::{Falling, Rising},
-    },
-    gpio::{Input, Level, Output, OutputType, Pull, Speed},
-    i2c::I2c,
+    exti::ExtiInput,
+    gpio::{Input, Level, Output},
     mode::Blocking,
-    spi::Spi,
-    time::Hertz,
-    timer::{
-        low_level::CountingMode,
-        simple_pwm::{PwmPin, PwmPinConfig, SimplePwm},
-    },
 };
 use embedded_io::Write;
 use purifier_core::{Drive, profile::Rpm};
@@ -38,8 +38,8 @@ use purifier_core::{Drive, profile::Rpm};
 use crate::Oled;
 pub use bus::Bus;
 pub use fan::emergency_stop;
-use interrupts::{EVENTS, UartIrqs};
-use io::{Serial, i2c_config, serial_config, spi_config};
+use interrupts::EVENTS;
+use io::Serial;
 
 type Line = ExtiInput<'static, Blocking>;
 /// Longer than the longest line takes at 115200 Bd.

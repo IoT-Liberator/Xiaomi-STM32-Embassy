@@ -102,6 +102,29 @@ fn frame(a: &mut Appliance, now: u64, pm: u16, index: u16, flag: u16) {
     }
 }
 #[test]
+fn factory_reset_only_preserves_power_on_a_running_elite() {
+    for model in [Meb1, Mb5, Vb4, Za1] {
+        for power in [false, true] {
+            let mut app = purifier::Appliance::new(model, Default::default(), 0);
+            app.restore(Some(Settings {
+                power,
+                mode: Mode::Sleep,
+                buzzer: false,
+                brightness: 0,
+                ..DEFAULTS
+            }));
+            assert_eq!(app.ctl.settings().power, power);
+            app.factory_reset();
+            let expected = Settings {
+                power: model == Meb1 && power,
+                ..DEFAULTS
+            };
+            assert_eq!(app.ctl.settings(), expected, "{model:?}");
+        }
+    }
+}
+
+#[test]
 fn elite_layout_flag_changes_air_band_then_demand() {
     let mut a = unit(Meb1, Mode::Auto, 0, 1);
     frame(&mut a, 0, 20, 8, 0);

@@ -184,3 +184,53 @@ fn a_key_that_cannot_be_read_for_long_is_dropped() {
         assert!(keys.sample(8100, 0, &mut ctl).is_some());
     }
 }
+
+#[test]
+fn rear_hold_uses_the_action_threshold_even_when_the_ring_is_full() {
+    for (product, rear, after) in [(&MEB1, 8, 7001), (&MB5, 4, 7000), (&VB4, 4, 7000)] {
+        let (_, mut ctl) = product::session(product, settings());
+        let mut keys = Controls::new(product);
+        keys.sample(0, 0, &mut ctl);
+        keys.sample(100, rear, &mut ctl);
+        assert_eq!(keys.sample(99 + after, rear, &mut ctl), None);
+        let ring = keys.held(7100, ctl.settings()).unwrap();
+        assert_eq!((ring.elapsed_ms, ring.total_ms), (7000, 7000));
+        assert_eq!(keys.sample(100 + after, 0, &mut ctl), Some(Effect::Pairing));
+    }
+}
+
+#[test]
+fn smartmi_rear_taps_have_a_five_second_cutoff_and_ignore_unwired_bits() {
+    for (elapsed, expected) in [
+        (49, None),
+        (50, Some(Effect::NextBrightness)),
+        (4999, Some(Effect::NextBrightness)),
+        (5000, None),
+    ] {
+        let (_, mut ctl) = product::session(&ZA1, settings());
+        let mut keys = Controls::new(&ZA1);
+        keys.sample(0, 0, &mut ctl);
+        assert_eq!(keys.sample(100, 0xfe, &mut ctl), None);
+        assert_eq!(keys.sample(100 + elapsed, 0xfc, &mut ctl), expected);
+    }
+}
+
+#[test]
+fn the_shared_mode_key_still_controls_power_on_the_smartmi_fault_screen() {
+    let (_, mut ctl) = product::session(&ZA1, settings());
+    let mut keys = Controls::new(&ZA1);
+    keys.set_fault(true);
+    keys.sample(0, 0, &mut ctl);
+    keys.sample(100, 1, &mut ctl);
+    // While held it may still become a restart request.
+    assert_eq!(keys.sample(2_100, 1, &mut ctl), None);
+    assert_eq!(
+        keys.sample(3_099, 0, &mut ctl),
+        Some(Effect::SetPower(false))
+    );
+    keys.sample(3_200, 1, &mut ctl);
+    assert_eq!(
+        keys.sample(3_250, 0, &mut ctl),
+        Some(Effect::SetPower(true))
+    );
+}

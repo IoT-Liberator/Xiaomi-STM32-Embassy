@@ -14,7 +14,8 @@ mod settings_and_readings;
 mod update_and_recovery;
 mod unit;
 
-use harness::image::{BOARDS, board_id};
+use harness::image::board_id;
+use slot_image::Model;
 
 const TABLE: &str = include_str!("../../../../docs/FUNCTIONS.md");
 
@@ -88,7 +89,7 @@ fn the_table_is_complete() {
     let tried: Vec<&str> = CHECKS.iter().map(|c| c.0).collect();
     assert_eq!(named, tried);
     for (function, cells) in &rows {
-        assert_eq!(cells.len(), BOARDS.len(), "{function}");
+        assert_eq!(cells.len(), Model::ALL.len(), "{function}");
         for cell in cells.iter().filter(|c| *c != "yes") {
             assert!(cell.len() == 1 && TABLE.contains(&format!("\n- **{cell}** ")), "{function}: no reason {cell:?}");
         }
@@ -98,7 +99,8 @@ fn the_table_is_complete() {
 #[test]
 fn every_function_is_as_the_table_says() {
     let model = board_id();
-    let column = BOARDS.iter().position(|m| *m == model).unwrap();
+    // FUNCTIONS.md follows the build order defined in slot-image.
+    let column = Model::ALL.iter().position(|m| m.id() == model).unwrap();
     // Independent boards: one thread each.
     let results: Vec<_> = std::thread::scope(|scope| {
         let running: Vec<_> = CHECKS.iter().map(|(name, check)| (name, scope.spawn(check))).collect();

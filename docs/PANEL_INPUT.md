@@ -14,7 +14,8 @@ does not receive every key press. [UI layers](UI_OLED.md) determine what
 appears on the display.
 
 All five models use the same [press tracker](../mcu/crates/ui/src/keys/tracker.rs).
-It times each key and the pair selected by the board. The second press starts
+The [key layouts](../mcu/crates/ui/src/keys/layout.rs) assign the roles and
+timing for each panel. The tracker times each key and the selected pair. The second press starts
 the pair timer. Releasing either member ends the pair and suppresses further
 taps until all keys are up.
 

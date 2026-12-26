@@ -1,5 +1,10 @@
 //! Service 91, our extension of the MIIO properties: its values, which ids exist, and which values
 //! are reported. The caller fills a [`Service91`], the replies and the reports read it.
+//!
+//! For a GET, `line.rs` parses `DownGet`, `device/receive.rs` queues `Owe::Get` and
+//! `device/send.rs` invokes `reply.rs::write_get`. The lookup here chooses the
+//! spelling in `wire_value.rs`. For 91:5, `link-service/src/version.rs` selects
+//! the installed version and `host_link/report_state.rs` supplies the tuple.
 
 use crate::wire_value::Spell;
 

@@ -37,7 +37,7 @@ persists the display unit on 4 and 4 Pro. Elite and Smartmi keep it in RAM.
 The [3H control task](../mcu/apps/purifier/src/mb3/control.rs) publishes status
 and requests through a mailbox. The [display task](../mcu/apps/purifier/src/mb3/oled.rs)
 wakes after 100 ms or sooner on a key edge or mailbox change. On the other
-four boards the [peripheral task](../mcu/apps/purifier/src/peripherals.rs)
+four boards the [Ports control loop](../mcu/apps/purifier/src/runtime/ports.rs)
 publishes the latest UI state and readings to the display task. The display
 task owns the framebuffer and transfer history. On 4 and
 4 Pro the contact of the upper grille selects the picture of the open cover.

@@ -1,4 +1,6 @@
-//! One application. Each board supplies its own wiring and update format.
+//! One firmware entry. The 3H runs separate peripheral tasks (`runtime/mb3.rs`).
+//! Elite, 4, 4 Pro and Smartmi share the Ports loop (`runtime/ports.rs`).
+//! Both schedules use `purifier_runtime::Cycle` and the motor task in `motor.rs`.
 #![no_std]
 #![no_main]
 
@@ -11,20 +13,19 @@ mod mb3;
 mod motor;
 #[cfg(not(feature = "mb3"))]
 mod note;
-#[cfg(not(feature = "mb3"))]
-mod peripherals;
+mod runtime;
 mod status;
 #[cfg(not(feature = "mb3"))]
-use peripherals::MODEL;
+use runtime::ports::MODEL;
 #[cfg(not(feature = "mb3"))]
 mod storage;
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     #[cfg(feature = "mb3")]
-    mb3::start(spawner);
+    runtime::mb3::start(spawner);
     #[cfg(not(feature = "mb3"))]
-    peripherals::start(spawner).await;
+    runtime::ports::start(spawner).await;
 }
 
 // Reset MSP before entering Rust, even if a stack overflow caused the fault.

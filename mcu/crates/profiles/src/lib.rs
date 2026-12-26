@@ -1,4 +1,6 @@
-//! Static product data, independent of HAL and wire identifiers.
+//! Product data: speed tables below, electrical parameters in `motor.rs`,
+//! buzzer patterns in `tone.rs` and MIIO bindings in `wire.rs`. For the steps
+//! to add a model see Model in `slot-image/src/product.rs`.
 //! The speeds are those of the original firmware of each model.
 #![no_std]
 #![forbid(unsafe_code)]

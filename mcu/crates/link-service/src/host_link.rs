@@ -1,5 +1,7 @@
 //! The host link: stock MIIO, plus service 91 once the host read 91:1 (`docs/MIIO_EXTENSIONS.md`).
-//! Each application has one [`Front`]: it gives it the bytes of the UART and asks it for lines.
+//! The application feeds UART bytes to [`Front`] and asks it for lines.
+//! For reads see `report_state.rs` and `miio-device/src/service91.rs`. The
+//! `write_*` modules apply incoming SET requests.
 //!
 //! The link is not a safety input. A missing peer or a garbage byte stream leaves the
 //! controller's last settings in place. The touch panel does not go through here.

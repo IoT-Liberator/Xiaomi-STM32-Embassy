@@ -2,8 +2,9 @@
 //!
 //! The UART speaks MIIO, with our service 91 once the ESP32 read 91:1 (`docs/MIIO_EXTENSIONS.md`).
 //! The fan demand below does not treat a silent host as a stop.
-use crate::mb3::{DEMAND_RPM, MOTOR_RPM, STANDSTILL, status};
+use crate::mb3::{DEMAND_RPM, MOTOR_RPM, STANDSTILL};
 use crate::mb3::{pm::PM_READING, th::TH_READING};
+use crate::status;
 use core::sync::atomic::Ordering;
 use embassy_futures::select::{Either3, Either4};
 use purifier_runtime::{Cycle, Effects, Inputs};

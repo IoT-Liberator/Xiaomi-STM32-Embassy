@@ -23,7 +23,7 @@ bytes** at the configured clock, excluding commands, setup and scheduling.
 | Smartmi (za1) | SSD1320 | PB14 | PC6 | 3 | 937.5 kHz | 52.43 ms | DMA1 channel 5 |
 
 The [3H task](../mcu/apps/purifier/src/mb3/oled.rs) holds reset low for 1 ms and
-waits 10 ms after release. The [peripheral task](../mcu/apps/purifier/src/peripherals.rs)
+waits 10 ms after release. The [Ports control loop](../mcu/apps/purifier/src/runtime/ports.rs)
 uses 10 ms low and 20 ms after release. The four profiles use DMA through
 [purifier-boards](../mcu/boards/purifier-boards/src/board/io.rs). DMA frees the CPU
 during transmission. The display task awaits completion before reusing

@@ -65,7 +65,7 @@ pub const TOUCH: purifier_core::button::ButtonConfig = purifier_core::button::Bu
 /// `Motor1_Speed` (`0x0800CC44`), so its speed is four times the pulse rate: 15 pulses per
 /// revolution in the meter's formula. On a 3H the FG rate matches the clock (97 Hz → about
 /// 97 pulses/s), which agrees with the stock setpoints of four rpm per clock Hz.
-pub const TACH_PULSES_PER_REV: u32 = 15;
+pub const TACH_PULSES_PER_REV: u32 = purifier_profiles::motor::MB3.pulses_per_rev;
 /// Stock speed units per fan-clock Hz: the EEPROM setpoints are rpm, the clock is a quarter
 /// (390 rpm → 97 Hz).
 pub const RPM_PER_HZ: u16 = 4;
@@ -128,19 +128,10 @@ pub fn take_reset_cause() -> u8 {
 mod speeds;
 pub use speeds::*;
 
-/// Start-up settings before, or without, a recognised EEPROM image, and what a factory reset
-/// restores (`purifier/src/mb3/control.rs`). Off, as the original firmware in both cases.
+/// The 3H starts off without a recognised image and also powers off at factory reset.
 #[must_use]
 pub const fn boot_settings() -> purifier_core::Settings {
-    purifier_core::Settings {
-        power: false,
-        mode: purifier_core::Mode::Auto,
-        fan_level: 1,
-        favorite_level: 0,
-        child_lock: false,
-        buzzer: true,
-        brightness: 2,
-    }
+    purifier_core::Settings::FACTORY
 }
 
 #[cfg(feature = "hal")]

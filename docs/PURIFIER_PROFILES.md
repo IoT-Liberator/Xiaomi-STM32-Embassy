@@ -3,7 +3,7 @@
 [One application](../mcu/apps/purifier/src/main.rs) selects a board,
 its wire profile and image layout at build time. The 3H adapter owns
 the startup vector handoff and its calibrated speed tables. The other
-boards use [their peripheral bindings](../mcu/apps/purifier/src/peripherals.rs).
+boards use [the Ports control loop](../mcu/apps/purifier/src/runtime/ports.rs).
 All five use the same motor loop, watchdog policy, settings writer and
 [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs).
 Each has one image, and the [simulation](../sim/cortexsim/README.md) runs its file.

@@ -34,6 +34,21 @@ fn elite_settings_side_by_side_change_alone() {
 }
 
 #[test]
+fn elite_and_smartmi_reject_foreign_markers_even_in_a_short_prefix() {
+    for model in [Meb1, Za1] {
+        let map = Layout::new(model);
+        let mut bytes = patterned();
+        let image = &mut bytes[..map.prefix_len()];
+        assert!(map.matches(image));
+        for marker in [*b"smartmi_air_ma4\0", *b"smartmi_air_va2\0"] {
+            image[0x20..0x30].copy_from_slice(&marker);
+            assert!(!map.matches(image));
+            assert!(!map.write(image, 0, 1));
+        }
+    }
+}
+
+#[test]
 fn the_4_and_4_pro_need_their_marker_and_keep_unknown_bytes() {
     for model in [Mb5, Vb4] {
         let map = Layout::new(model);

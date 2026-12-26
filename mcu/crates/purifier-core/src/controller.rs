@@ -1,6 +1,7 @@
 //! Keeps the requested settings and turns them, with the air readings, into the speed the fan
-//! should have. The control loop of each application owns one; the host link and the panel change
-//! it through requests. The motor supervisor has the last word on the speed.
+//! should have. The host link and panel change settings through requests.
+//! `Cycle::step` (`purifier-runtime/src/cycle.rs`) calls `demand_rpm` for Auto.
+//! See `apps/purifier/src/motor.rs` for the path from requested RPM to the timer.
 use crate::curve::CurveParams;
 use crate::hz_speed_table::{Calibration, STOCK_AUTO_INTERVAL_MS, SpeedTable};
 use crate::profile::{AirSample, AutoState, Rpm, SpeedProfile, UnitSpeeds};

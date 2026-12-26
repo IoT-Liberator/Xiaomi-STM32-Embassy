@@ -1,4 +1,12 @@
 //! All boards run the same deadline-driven supervisor on the interrupt executor.
+//!
+//! Auto starts at `purifier-core/src/controller.rs` (`Controller::demand_rpm`).
+//! `purifier-runtime/src/cycle.rs` (`Cycle::step`) supplies the requested RPM to
+//! `mb3/control.rs` or `Appliance::control` in `lib.rs`. `MotorLoop::pass` in
+//! `purifier-core/src/motor.rs` decides whether to allow it. Only then does
+//! `MotorIo::apply` reach the timer registers in purifier-boards/src:
+//! - 3H: `mb3/mod.rs` (`MotorPort`) -> `fan_clock.rs` (`FanClock`).
+//! - Boards with Ports: `motor/outputs.rs` (Port) -> `board.rs` (`Motor::drive`) -> `board/fan.rs`.
 use purifier_core::{
     motor::{MotorIo, MotorLoop, RpmSupervisor},
     profile::Rpm,

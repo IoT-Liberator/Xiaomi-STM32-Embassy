@@ -46,7 +46,7 @@ arrives. The controller does not issue a break command before restarting.
 The v17 reference module at `0x08020318…0x0802053C` uses the same commands,
 omits CRC validation and computes humidity in whole percent.
 
-The [application](../mcu/apps/purifier/src/peripherals.rs) schedules
+The [application](../mcu/apps/purifier/src/runtime/ports.rs) schedules
 one poll per second using [model-selected commands](../mcu/crates/product-inputs/src/lib.rs).
 Smartmi sends `21 26` once at startup and fetches with `E0 00` on each poll.
 Its loop has no automatic periodic restart. Elite, 4 and 4 Pro send `FD`,

@@ -21,4 +21,4 @@ Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: the interrupt 
 +        #[cfg(any())]
          fault::supervisor_deadline_missed();
      } else {
-         healthy::note_supervisor_pass();
+         health::note_supervisor_pass();

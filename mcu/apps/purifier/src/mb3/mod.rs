@@ -1,28 +1,28 @@
-//! Purifier supervisor, fan and input tasks with a liveness log.
+//! 3H tasks and the MotorIo adapter. `runtime/mb3.rs` starts them.
+//! `control.rs` publishes `DEMAND_RPM`. `MotorPort::apply` converts the approved
+//! speed to whole Hz for `purifier-boards/src/fan_clock.rs`.
 
-mod aqi_led;
-mod beep;
-mod button;
-mod control;
+pub(crate) mod aqi_led;
+pub(crate) mod beep;
+pub(crate) mod button;
+pub(crate) mod control;
 pub(crate) mod fault;
-mod filter;
-use crate::health as healthy;
-mod i2c1;
+pub(crate) mod filter;
+pub(crate) mod i2c1;
 mod nv;
-mod oled;
-mod pm;
+pub(crate) mod oled;
+pub(crate) mod pm;
 mod rfid;
 mod startup;
-use crate::status;
 mod th;
-mod touch;
+pub(crate) mod touch;
+
+use crate::{health, status};
 use core::num::NonZeroU16;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 
-use embassy_executor::Spawner;
 use embassy_stm32::{interrupt, interrupt::typelevel::Interrupt as _};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use embassy_time::{Duration, Timer};
 use purifier_core::{
     Door, Drive, Instant, MotorParams, Output, StallState,
     door::DoorFilter,
@@ -83,7 +83,7 @@ fn feed_deadline(tick: &mut purifier_boards::sup_tick::SupTick) {
     } else if fed.is_err() {
         fault::supervisor_deadline_missed();
     } else {
-        healthy::note_supervisor_pass();
+        health::note_supervisor_pass();
     }
 }
 
@@ -218,52 +218,13 @@ async fn supervisor_task(
     }
     crate::motor::run(supervisor, purifier_boards::TACH_PULSES_PER_REV, port).await
 }
-#[embassy_executor::task]
-async fn heartbeat() {
-    let mut n = 0u32;
-    loop {
-        Timer::after(Duration::from_millis(500)).await;
-        n = n.wrapping_add(1);
-        defmt::info!("heartbeat {}", n);
-    }
-}
 
-pub fn start(spawner: Spawner) {
-    // SAFETY: first statement of `main`: RAM is initialised, no driver exists and interrupts
-    // are still masked (see `startup`). They stay masked until the end of this function.
-    unsafe { purifier_boards::handoff::select_runtime_vectors() };
-    // A probe attach must not trip the supervisor deadline.
-    purifier_boards::debug_halt::freeze_supervisor_timers_on_halt();
-    RESET_CAUSE.store(purifier_boards::take_reset_cause(), Ordering::Relaxed);
-    let board = purifier_boards::init();
-    purifier_boards::watchdog::feed();
-    let nv_image = cortex_m::singleton!(: [u8; eeprom_3h::SIZE] = [0xFF; eeprom_3h::SIZE])
-        .expect("EEPROM image buffer taken once");
-    defmt::info!(
-        "purifier hello: v{} miio ext {}",
-        env!("CARGO_PKG_VERSION"),
-        link_service::EXTENSION_VERSION
-    );
-    spawner.spawn(healthy::healthy_task().expect("spawn healthy task"));
-    // Lines without a driver keep their start-up level for the life of the firmware; dropping
-    // them would float the pins.
-    let purifier_boards::IdleLines {
-        pm_ctl_a: pm_set,
-        pm_ctl_b,
-        rfid_reset,
-        pb9,
-    } = board.idle;
-    core::mem::forget((pm_ctl_b, pb9));
-    spawner.spawn(heartbeat().expect("spawn heartbeat task"));
-    spawner.spawn(control::control_link_task(board.link_uart).expect("spawn control link task"));
-    spawner.spawn(pm::pm_task(board.pm_uart, pm_set).expect("spawn PM task"));
-    spawner.spawn(beep::beep_task(board.buzzer).expect("spawn beep task"));
-    spawner.spawn(aqi_led::aqi_led_task(board.aqi_leds).expect("spawn AQI LED task"));
-    spawner.spawn(oled::oled_task(board.oled).expect("spawn OLED task"));
-    spawner.spawn(button::button_task(board.button).expect("spawn button task"));
-    spawner.spawn(touch::touch_task(board.touch_i2c, board.touch_irq).expect("spawn touch task"));
-    spawner.spawn(filter::filter_task().expect("spawn filter task"));
-    spawner.spawn(i2c1::i2c1_task(board.th_i2c, nv_image, rfid_reset).expect("spawn I2C1 task"));
+/// Start the motor on SPI4 after the HAL has enabled all peripheral interrupts.
+pub(crate) fn start_motor(
+    door: purifier_boards::DoorInput,
+    fan: purifier_boards::fan_clock::FanClock,
+    tick: purifier_boards::sup_tick::SupTick,
+) {
     // Interrupt levels. The HAL left the lines it enabled at the most urgent level; all lines
     // go below the critical-section mask first, then only the supervisor deadline is raised
     // above it: no critical section can hold off the fault stop (`purifier_boards::critical`).
@@ -286,11 +247,5 @@ pub fn start(spawner: Spawner) {
     }
     let motor = MOTOR_EXECUTOR.start(interrupt::SPI4);
 
-    motor.spawn(
-        supervisor_task(board.door, board.fan_clock, board.sup_tick)
-            .expect("spawn supervisor task"),
-    );
-    // SAFETY: every driver exists and every interrupt line has its level; no critical section
-    // is active. Nothing has run with interrupts unmasked since the bootloader's hand-off.
-    unsafe { purifier_boards::critical::unmask() };
+    motor.spawn(supervisor_task(door, fan, tick).expect("spawn supervisor task"));
 }

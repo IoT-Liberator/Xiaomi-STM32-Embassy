@@ -1,5 +1,7 @@
-//! The version of this firmware: as 91:5 spells it, and its build number. The applications make it
-//! at the start.
+//! Installed version and build number for 91:5. At startup `FwVersion::running`
+//! prefers the loader's signed header. Otherwise `xtask/src/cargo.rs` supplies
+//! `FIRMWARE_BUILD`. `host_link/report_state.rs` passes the tuple to the GET
+//! handler in `miio-device/src/service91.rs`.
 
 /// Firmware version, as 91:5 spells it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -20,17 +20,7 @@ const fn clock<const N: usize>(rpm: [u16; N]) -> [u16; N] {
 /// from the fault screen.
 #[must_use]
 pub const fn motor_params() -> purifier_core::MotorParamsRaw {
-    purifier_core::MotorParamsRaw {
-        min_run_hz: STOCK_SLEEP_HZ,
-        max_hz: 550,
-        stall_threshold_hz: STOCK_SLEEP_HZ,
-        spinup_grace_ms: 5_000,
-        stall_window_ms: 2_000,
-        retry_backoff_ms: 10_000,
-        max_retries: 2,
-        healthy_reset_ms: 30_000,
-        min_change_interval_ms: 500,
-    }
+    purifier_core::MotorParamsRaw::for_clock(STOCK_SLEEP_HZ, 550)
 }
 
 /// Fan clock frequencies of the stock firmware (TIM5 output, Hz), per favorite level 0..=14.

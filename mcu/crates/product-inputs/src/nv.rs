@@ -53,8 +53,9 @@ pub const GAS_OFFSET: usize = 0x02e0;
 /// Smartmi gesture enable switch. Slot 3 immediately precedes it.
 pub const GESTURE_ENABLE: usize = 4;
 
-/// Offset, size and access of the identified fields. Offsets and widths
-/// have no relation to the 3H word map even when an address happens to match.
+/// Offset, size and access of the identified fields. Only the 3H uses
+/// the word map in `eeprom_3h`. Other products can reuse an address for
+/// a different field or width.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout(Model);
 
@@ -76,18 +77,19 @@ impl Layout {
         }
     }
 
+    fn has_four_marker(image: &[u8]) -> bool {
+        image[MARKER_OFFSET..MARKER_OFFSET + FOUR_MARKER.len()] == FOUR_MARKER
+    }
+
     /// Whether a buffer contains the mapped prefix and, where known, the full marker.
     #[must_use]
     pub fn matches(self, image: &[u8]) -> bool {
         image.len() >= self.prefix_len()
             && match self.0 {
                 Model::Mb3 => eeprom_3h::recognises(image),
-                Model::Mb5 | Model::Vb4 => {
-                    image[MARKER_OFFSET..MARKER_OFFSET + FOUR_MARKER.len()] == FOUR_MARKER
-                }
+                Model::Mb5 | Model::Vb4 => Self::has_four_marker(image),
                 Model::Za1 | Model::Meb1 => {
-                    let marker = &image[MARKER_OFFSET..MARKER_OFFSET + FOUR_MARKER.len()];
-                    marker != FOUR_MARKER && marker != b"smartmi_air_ma4\0"
+                    !Self::has_four_marker(image) && !eeprom_3h::has_marker(image)
                 }
             }
     }

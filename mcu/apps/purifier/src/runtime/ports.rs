@@ -1,3 +1,6 @@
+//! Elite, 4, 4 Pro and Smartmi. Restore settings before the first control pass.
+//! The thread owns Ports. It passes sensor data to `Appliance::control` (`lib.rs`)
+//! and publishes decisions to the interrupt-driven supervisor (`motor/outputs.rs`).
 use crate::{health, motor, note, storage};
 use embassy_executor::Spawner;
 use embassy_time::{Instant, Timer};
@@ -61,7 +64,7 @@ mod keys;
 use climate::{climate, gas_read, init_gas};
 use keys::read_panel;
 
-pub async fn start(spawner: Spawner) {
+pub(crate) async fn start(spawner: Spawner) {
     let mut ports = purifier_boards::init();
     let executor = purifier_boards::start_motor_executor();
     executor.spawn(motor::supervise(ports.take_motor()).expect("motor task"));

@@ -31,6 +31,39 @@ fn run(hz: u16) -> Drive {
 }
 
 #[test]
+fn clock_and_rpm_limits_share_timing_but_keep_their_own_speed_units() {
+    use purifier_core::{motor::RpmLimits, profile::Rpm};
+
+    let clock = MotorParamsRaw::for_clock(97, 550);
+    let rpm = RpmLimits::for_range(Rpm::new(390).unwrap(), Rpm::new(2150).unwrap());
+    assert_eq!(
+        (clock.min_run_hz, clock.stall_threshold_hz, clock.max_hz),
+        (97, 97, 550)
+    );
+    assert_eq!(
+        (
+            rpm.minimum.get(),
+            rpm.stall_threshold.get(),
+            rpm.maximum.get()
+        ),
+        (390, 390, 2150)
+    );
+    assert_eq!(clock.spinup_grace_ms, 5_000);
+    assert_eq!(clock.stall_window_ms, 2_000);
+    assert_eq!(clock.retry_backoff_ms, 10_000);
+    assert_eq!(clock.max_retries, 2);
+    assert_eq!(clock.healthy_reset_ms, 30_000);
+    assert_eq!(clock.min_change_interval_ms, 500);
+
+    assert_eq!(rpm.spinup_grace_ms, clock.spinup_grace_ms);
+    assert_eq!(rpm.stall_window_ms, clock.stall_window_ms);
+    assert_eq!(rpm.retry_backoff_ms, clock.retry_backoff_ms);
+    assert_eq!(rpm.max_retries, clock.max_retries);
+    assert_eq!(rpm.healthy_reset_ms, clock.healthy_reset_ms);
+    assert_eq!(rpm.min_change_interval_ms, clock.min_change_interval_ms);
+}
+
+#[test]
 fn without_parameters_the_motor_never_runs() {
     let mut s = Supervisor::new(None);
     s.request(1000);

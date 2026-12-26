@@ -5,6 +5,17 @@ mod common;
 use common::{motor, raw, settings};
 
 #[test]
+fn factory_settings_start_off_with_the_standard_controls() {
+    assert_eq!(
+        Settings::FACTORY,
+        Settings {
+            power: false,
+            ..settings()
+        }
+    );
+}
+
+#[test]
 fn each_mode_has_its_speed_and_a_bad_request_changes_nothing() {
     let mut ctl = Controller::new(settings(), SpeedTable::new(raw(), motor()));
     assert_eq!(ctl.demand_hz(0, None), 1000);

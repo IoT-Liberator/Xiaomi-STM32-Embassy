@@ -32,6 +32,16 @@ fn by_hand(port: Gpio, pin: usize, on: bool) {
 
 drv_i2c_v1::wires!(by_hand);
 
+/// GPIO identity for recovery, taken before the HAL consumes the pin.
+pub(super) fn pin(
+    p: &mut embassy_stm32::Peri<'static, impl embassy_stm32::gpio::Pin>,
+) -> (Gpio, usize) {
+    (
+        p.reborrow().into::<embassy_stm32::gpio::AnyPin>().block(),
+        p.pin() as usize,
+    )
+}
+
 /// Take over a bus with its final clock.
 pub(super) fn new(
     set_up: I2c<'static, Blocking, Master>,

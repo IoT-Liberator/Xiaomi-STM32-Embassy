@@ -3,6 +3,7 @@
 
 use crate::keys::{
     Effect, Effects, Key,
+    layout::KeyMap,
     tracker::{Event, Press},
 };
 use crate::{ConfirmAction, Note, Overlay, Status, Ui};
@@ -95,9 +96,11 @@ impl Panel {
             return out;
         }
         self.mask ^= bit;
-        let event = self
-            .gesture
-            .sample(purifier_profiles::Model::Mb3, self.mask, now);
+        let event = self.gesture.sample(
+            KeyMap::for_model(purifier_profiles::Model::Mb3),
+            self.mask,
+            now,
+        );
         if st.update.is_some() {
             if self.mask != 0 {
                 self.gesture = Press::WaitForRelease;

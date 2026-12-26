@@ -54,7 +54,7 @@ failed read. Bit 0 in the resulting active-high mask is the first key in the tab
 
 [Controls::sample](../mcu/crates/ui/src/panel/controls.rs) measures elapsed
 time between observations. It waits for all keys to be up initially and after
-an ambiguous overlap. The peripheral task samples the keys between sensor reads.
+an ambiguous overlap. The Ports control loop samples the keys between sensor reads.
 The display and motor each run in a separate task.
 
 [Smartmi gesture frames](../mcu/crates/product-inputs/src/lib.rs) contain five

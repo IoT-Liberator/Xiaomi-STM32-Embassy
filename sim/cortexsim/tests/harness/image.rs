@@ -9,13 +9,10 @@ fn read(var: &str) -> Option<Vec<u8>> {
     std::env::var(var).ok().map(|p| std::fs::read(&p).unwrap_or_else(|e| panic!("{var}={p}: {e}")))
 }
 
-/// The boards, in the order of the table in docs/FUNCTIONS.md.
-pub const BOARDS: [&str; 5] = ["mb3", "meb1", "mb5", "vb4", "za1"];
-
-/// The board of this run.
+/// Same ids that xtask accepts on the command line.
 pub fn board_id() -> &'static str {
-    let board = std::env::var("SIM_BOARD").expect("SIM_BOARD is not set");
-    BOARDS.into_iter().find(|b| *b == board).expect("no such board")
+    std::env::var("SIM_BOARD").expect("SIM_BOARD is not set")
+        .parse::<slot_image::Model>().expect("no such board").id()
 }
 
 /// The packed file. None for a build with a deliberate defect, which is never packed.

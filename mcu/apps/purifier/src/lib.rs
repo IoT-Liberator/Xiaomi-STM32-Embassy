@@ -1,4 +1,7 @@
 //! Control and output policies shared by firmware and host replay.
+//! `runtime/ports.rs` drives `Appliance::control` on Elite, 4, 4 Pro and Smartmi.
+//! 3H drives the same Cycle directly in `mb3/control.rs`. The shared interrupt
+//! task in `motor.rs` makes the final drive decision on every board.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -55,15 +58,7 @@ pub const fn voice(model: Model) -> Voice {
 }
 
 /// Fallback in the absence of a recognised settings image.
-pub const DEFAULTS: Settings = Settings {
-    power: false,
-    mode: Mode::Auto,
-    fan_level: 1,
-    favorite_level: 0,
-    child_lock: false,
-    buzzer: true,
-    brightness: 2,
-};
+pub const DEFAULTS: Settings = Settings::FACTORY;
 
 /// Motor limits are distinct from the timer codec.
 #[must_use]
@@ -71,18 +66,7 @@ pub fn supervisor(model: Model) -> RpmSupervisor {
     let p = product(model);
     let minimum = Rpm::new(p.speeds.sleep_rpm).unwrap();
     let maximum = Rpm::new(*p.speeds.auto_rpm.last().unwrap()).unwrap();
-    RpmSupervisor::new(Some(RpmLimits {
-        minimum,
-        maximum,
-        stall_threshold: minimum,
-        spinup_grace_ms: 5000,
-        stall_window_ms: 2000,
-        retry_backoff_ms: 10000,
-        max_retries: 2,
-        healthy_reset_ms: 30000,
-        min_change_interval_ms: 500,
-    }))
-    .unwrap()
+    RpmSupervisor::new(Some(RpmLimits::for_range(minimum, maximum))).unwrap()
 }
 
 /// Published by the motor executor after applying its independent decision.
@@ -196,7 +180,11 @@ impl Appliance {
     /// if it was on, as with its original firmware. Counters and the filter stay.
     pub fn factory_reset(&mut self) {
         let d = DEFAULTS;
-        let power = self.model == Model::Meb1 && self.ctl.settings().power;
+        let power = if self.model == Model::Meb1 {
+            self.ctl.settings().power
+        } else {
+            d.power
+        };
         for request in [
             Request::SetChildLock(d.child_lock),
             Request::SetMode(d.mode),

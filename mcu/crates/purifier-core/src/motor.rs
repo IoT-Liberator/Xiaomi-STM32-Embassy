@@ -3,7 +3,7 @@
 //! Its fault handlers and independent timer gate do not depend on this loop running.
 use crate::{
     Door, Drive, Inputs, Instant, MotorParams, MotorParamsRaw, Output, ParamsError, RpmMeter,
-    Standstill, Supervisor, profile::Rpm,
+    Standstill, Supervisor, motor_params::timing, profile::Rpm,
 };
 use core::{future::Future, num::NonZeroU16};
 
@@ -29,6 +29,24 @@ pub struct RpmLimits {
     pub healthy_reset_ms: u32,
     /// Minimum time between non-stop changes.
     pub min_change_interval_ms: u32,
+}
+
+impl RpmLimits {
+    /// Apply the shared stall and retry policy to nominal RPM limits.
+    #[must_use]
+    pub const fn for_range(minimum: Rpm, maximum: Rpm) -> Self {
+        Self {
+            minimum,
+            maximum,
+            stall_threshold: minimum,
+            spinup_grace_ms: timing::SPINUP_GRACE_MS,
+            stall_window_ms: timing::STALL_WINDOW_MS,
+            retry_backoff_ms: timing::RETRY_BACKOFF_MS,
+            max_retries: timing::MAX_RETRIES,
+            healthy_reset_ms: timing::HEALTHY_RESET_MS,
+            min_change_interval_ms: timing::MIN_CHANGE_INTERVAL_MS,
+        }
+    }
 }
 
 /// The safety state machine only compares, clamps and retains speed commands.

@@ -23,6 +23,36 @@ pub struct MotorParamsRaw {
     /// Minimum interval in milliseconds between changes to Run; at least 500.
     pub min_change_interval_ms: u32,
 }
+
+/// Shared stall and retry policy. Clock and RPM limits differ between
+/// products, but every supervisor monitors stalls from its lowest speed.
+pub(crate) mod timing {
+    pub const SPINUP_GRACE_MS: u32 = 5_000;
+    pub const STALL_WINDOW_MS: u32 = 2_000;
+    pub const RETRY_BACKOFF_MS: u32 = 10_000;
+    pub const MAX_RETRIES: u8 = 2;
+    pub const HEALTHY_RESET_MS: u32 = 30_000;
+    pub const MIN_CHANGE_INTERVAL_MS: u32 = 500;
+}
+
+impl MotorParamsRaw {
+    /// Apply the shared policy to a fan clock in whole Hz.
+    #[must_use]
+    pub const fn for_clock(min_run_hz: u16, max_hz: u16) -> Self {
+        Self {
+            min_run_hz,
+            max_hz,
+            stall_threshold_hz: min_run_hz,
+            spinup_grace_ms: timing::SPINUP_GRACE_MS,
+            stall_window_ms: timing::STALL_WINDOW_MS,
+            retry_backoff_ms: timing::RETRY_BACKOFF_MS,
+            max_retries: timing::MAX_RETRIES,
+            healthy_reset_ms: timing::HEALTHY_RESET_MS,
+            min_change_interval_ms: timing::MIN_CHANGE_INTERVAL_MS,
+        }
+    }
+}
+
 /// Validated tuning values.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MotorParams(MotorParamsRaw);

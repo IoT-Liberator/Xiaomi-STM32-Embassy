@@ -3,6 +3,18 @@
 use crate::{Error, crc, word};
 
 /// A model also selects its startup map and transfer format.
+///
+/// Adding a board starts here (ALL, id and image layout). Its id is the feature
+/// in both apps/purifier and boards/purifier-boards. Select the chip there and
+/// wire the pins in purifier-boards/src/board. The application schedule and
+/// panel art are in apps/purifier/src/runtime. Product data live in crates:
+/// profiles (speeds, motor, tone and wire), product-inputs (sensors and NV)
+/// and ui (`keys/layout.rs` and panel). `apps/purifier/src/lib.rs` selects the
+/// motor, voice and initial outputs. The shared control cycle uses profiles.
+///
+/// Check `xtask/src/sim.rs` for scenario groups, sim/cortexsim/tests/harness
+/// for board adapters, docs/FUNCTIONS.md for expectations and the `CortexSim`
+/// workflow for the CI matrix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
     /// Xiaomi 3H.
@@ -39,7 +51,7 @@ pub const MB3_SLOT: crate::Layout = crate::Layout {
 };
 
 impl Model {
-    /// Supported models in build order.
+    /// Supported models in build order, also the column order in docs/FUNCTIONS.md.
     pub const ALL: [Self; 5] = [Self::Mb3, Self::Meb1, Self::Mb5, Self::Vb4, Self::Za1];
 
     /// Stable model suffix, also the Cargo feature name.

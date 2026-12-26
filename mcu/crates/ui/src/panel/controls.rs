@@ -1,10 +1,12 @@
+//! Apply polled key actions and show hold feedback. The physical key roles,
+//! masks and thresholds live together in `keys/layout.rs`.
 use super::SerialGestures;
 use crate::keys::{
     COMBO_FACTORY_MS as FACTORY_MS, CONFIRM_MS, RESTART_MS, SHORT_MS,
-    tracker::{Event, KeyMap, Press},
+    layout::{ELITE_TAP_END_MS, HOLD_RING_MS, KeyMap, LongPress, Role},
+    tracker::{Event, Press},
 };
 use purifier_core::{Controller, Mode, Request, Settings, panel};
-use purifier_profiles::Model;
 use purifier_profiles::wire::Product;
 
 /// Feedback for a product input. The controller already received the action.
@@ -82,7 +84,7 @@ pub struct Hold {
 /// Multiple simultaneous keys never turn into independent taps. One pair of them
 /// has a hold of its own.
 pub struct Controls {
-    model: Model,
+    map: &'static KeyMap,
     state: Press,
     fault: bool,
     confirm_until: Option<u64>,
@@ -97,7 +99,7 @@ impl Controls {
     /// Select input roles for the same product as the display and link.
     pub fn new(product: &'static Product) -> Self {
         Self {
-            model: product.model,
+            map: KeyMap::for_model(product.model),
             fault: false,
             confirm_until: None,
             state: Press::WaitForRelease,
@@ -116,8 +118,7 @@ impl Controls {
     /// The two keys that belong together, and how long the original firmware wants
     /// them held.
     const fn pair(&self) -> (u8, u64) {
-        let map = KeyMap::for_model(self.model);
-        (map.pair, map.pair_ms)
+        (self.map.pair, self.map.pair_ms)
     }
 
     /// The restart gesture is only available on the motor fault screen.
@@ -130,7 +131,7 @@ impl Controls {
     }
 
     fn restart_key(&self, key: u8) -> bool {
-        self.fault && key == if self.model == Model::Za1 { 1 } else { 2 }
+        self.fault && key == self.map.restart
     }
 
     /// Take the pending change to the plasma setting exactly once.
@@ -143,7 +144,9 @@ impl Controls {
     /// known then.
     pub fn unknown(&mut self, now_ms: u64) {
         let since = *self.unread.get_or_insert(now_ms);
-        if matches!(self.state, Press::Down { .. }) && now_ms.saturating_sub(since) >= 500 {
+        if matches!(self.state, Press::Down { .. })
+            && now_ms.saturating_sub(since) >= ELITE_TAP_END_MS
+        {
             self.state = Press::WaitForRelease;
             self.confirm_until = None;
         }
@@ -154,8 +157,8 @@ impl Controls {
     /// Input must first reach the all-released state after boot.
     pub fn sample(&mut self, now_ms: u64, mask: u8, ctl: &mut Controller) -> Option<Effect> {
         self.unread = None;
-        let mask = mask & KeyMap::for_model(self.model).mask;
-        let action = match self.state.sample(self.model, mask, now_ms)? {
+        let mask = self.map.wired(mask);
+        let action = match self.state.sample(self.map, mask, now_ms)? {
             Event::Start => {
                 if let Some(until) = self.confirm_until.take()
                     && now_ms < until
@@ -180,7 +183,7 @@ impl Controls {
                 }
                 // Smartmi's power and mode share a key. A normal press when
                 // stopped must still be able to turn it back on.
-                if self.model != Model::Za1 {
+                if self.map.role(mask) != Some(Role::PowerAndMode) {
                     return None;
                 }
                 self.hold(mask, elapsed)
@@ -189,7 +192,7 @@ impl Controls {
             Event::Released { mask, elapsed } => {
                 if let Some(hold) = self.hold(mask, elapsed) {
                     hold
-                } else if mask == self.pair().0 {
+                } else if mask == self.map.pair {
                     self.let_go(elapsed)?
                 } else {
                     self.tap(mask, elapsed, ctl)?
@@ -201,7 +204,8 @@ impl Controls {
 
     /// The pair is released early. That is the way to a commissioning window.
     fn let_go(&self, elapsed: u64) -> Option<Action> {
-        (self.host == Host::Extended && elapsed >= self.pair().1).then_some(Action::UnlockAndPair)
+        (self.host == Host::Extended && elapsed >= self.map.pair_ms)
+            .then_some(Action::UnlockAndPair)
     }
 
     /// The hold under way, from one second on. None for a key without one, and for one the child
@@ -228,7 +232,7 @@ impl Controls {
         }
         let (pair, short) = self.pair();
         if mask == pair {
-            if elapsed < SHORT_MS || self.model == Model::Meb1 && settings.child_lock {
+            if elapsed < SHORT_MS || !self.map.pair_when_locked && settings.child_lock {
                 return None;
             }
             let (from, to) = match self.host {
@@ -253,40 +257,27 @@ impl Controls {
                 total_ms: u32::try_from(to.saturating_sub(from)).unwrap_or(u32::MAX),
             });
         }
-        let action = match (self.model, mask) {
-            (Model::Meb1 | Model::Mb5 | Model::Vb4, 2) => HeldKey::Lock(!settings.child_lock),
-            (Model::Meb1, 8) | (Model::Mb5 | Model::Vb4, 4) if !settings.child_lock => {
-                HeldKey::Pairing { unlock: false }
-            }
+        let action = match self.map.hold(mask)?.0 {
+            LongPress::Lock => HeldKey::Lock(!settings.child_lock),
+            LongPress::Pairing if !settings.child_lock => HeldKey::Pairing { unlock: false },
             _ => return None,
         };
         (elapsed >= SHORT_MS).then_some(Hold {
             action,
             elapsed_ms: u32::try_from(elapsed).unwrap_or(u32::MAX),
-            total_ms: 7000,
+            total_ms: HOLD_RING_MS,
         })
     }
 
     fn tap(&self, key: u8, elapsed: u64, ctl: &Controller) -> Option<Action> {
         let on = ctl.settings().power;
-        match self.model {
-            Model::Mb3 => None, // Its two keys are already qualified as edges.
-            Model::Meb1 if !(21..500).contains(&elapsed) => None,
-            Model::Mb5 | Model::Vb4 if elapsed < 30 => None,
-            Model::Za1 if elapsed < 50 => None,
-            Model::Za1 => match key {
-                1 if !on => Some(Action::Power(true)),
-                1 => Some(Action::Advance),
-                2 if elapsed < 5000 => Some(Action::Brightness),
-                _ => None,
-            },
-            Model::Meb1 | Model::Mb5 | Model::Vb4 => match key {
-                1 => Some(Action::Power(!on)),
-                2 => Some(Action::Advance),
-                4 if self.model == Model::Meb1 => Some(Action::Plasma),
-                4 | 8 => Some(Action::Brightness),
-                _ => None,
-            },
+        match self.map.tap(key, elapsed)? {
+            Role::Edge => None,
+            Role::Power => Some(Action::Power(!on)),
+            Role::PowerAndMode if !on => Some(Action::Power(true)),
+            Role::PowerAndMode | Role::ModeAndLock => Some(Action::Advance),
+            Role::Plasma => Some(Action::Plasma),
+            Role::BrightnessAndPair | Role::Brightness => Some(Action::Brightness),
         }
     }
 
@@ -300,15 +291,12 @@ impl Controls {
             };
             return (elapsed >= after).then_some(Action::FactoryReset);
         }
-        match (self.model, key, elapsed) {
-            (Model::Za1, 1, 2000..) => Some(Action::Power(false)),
-            (Model::Meb1, 2, 7001..) | (Model::Mb5 | Model::Vb4, 2, 7000..) => Some(Action::Lock),
-            // Use the companion's negotiated pairing flow for the rear key.
-            (Model::Meb1, 8, 7001..) | (Model::Mb5 | Model::Vb4, 4, 7000..) => {
-                Some(Action::Pairing)
-            }
-            _ => None,
-        }
+        let (action, after) = self.map.hold(key)?;
+        (elapsed >= after).then_some(match action {
+            LongPress::PowerOff => Action::Power(false),
+            LongPress::Lock => Action::Lock,
+            LongPress::Pairing => Action::Pairing,
+        })
     }
 
     /// Submit one validated serial ID, or None to interrupt a sequence.
@@ -319,7 +307,7 @@ impl Controls {
         id: Option<u8>,
         ctl: &mut Controller,
     ) -> Option<Effect> {
-        if self.model != Model::Za1 {
+        if !self.map.serial_gestures {
             return None;
         }
         let active = enabled && ctl.settings().power;
@@ -336,10 +324,10 @@ impl Controls {
 
     fn dispatch(&mut self, action: Action, ctl: &mut Controller) -> Option<Effect> {
         let settings = ctl.settings();
-        // Two keys work with the lock on, as in the original firmware of each model.
+        // The panel layout decides whether a chord can override the child lock.
         let free = match action {
             Action::Lock => true,
-            Action::UnlockAndPair | Action::FactoryReset => self.model != Model::Meb1,
+            Action::UnlockAndPair | Action::FactoryReset => self.map.pair_when_locked,
             _ => false,
         };
         if settings.child_lock && !free {

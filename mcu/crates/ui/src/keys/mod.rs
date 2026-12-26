@@ -1,5 +1,6 @@
-//! Front-panel input (input specification): the touch key, the back button and the filter door
-//! turned into actions, with the feedback drawn before an action applies.
+//! Panel inputs. The shared tracker measures press durations using the key
+//! layouts in `layout.rs`. Polled panels use [`crate::panel::Controls`]. The
+//! 3H receives debounced edges and uses [`Panel`] for the gestures below.
 //!
 //! Stock gestures keep their stock durations and effects: touch short = next mode, touch held
 //! 3 s = power, back short = brightness, both keys 5 s then release = pairing (network reset on
@@ -19,6 +20,7 @@
 )]
 
 mod effects;
+pub(crate) mod layout;
 mod panel;
 pub(crate) mod tracker;
 

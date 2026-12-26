@@ -9,6 +9,9 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path, process::Command};
 
+/// Boards whose runtime owns a Ports instance. The 3H schedules separate tasks.
+const PORTS: &[Board] = &[Meb1, Mb5, Vb4, Za1];
+
 /// The test files of sim/cortexsim/tests, or directories with a `main.rs`, and their boards.
 const SUITES: &[(&str, &[Board])] = &[
     ("boards_with_loader_mark", &[Mb5, Vb4, Za1]),
@@ -22,14 +25,14 @@ const SUITES: &[(&str, &[Board])] = &[
     ("events", &[Mb3]),
     ("fault_stop", &[Mb3]),
     ("filter", &[Mb3]),
-    ("four_boards", &[Meb1, Mb5, Vb4, Za1]),
+    ("four_boards", PORTS),
     ("four_pro", &[Vb4]),
     ("functions", &Board::ALL),
     ("gestures", &[Mb3]),
     ("handoff", &[Mb3]),
     ("key_sampling", &[Mb3]),
     ("link", &[Mb3]),
-    ("main_loop_timing", &[Meb1, Mb5, Vb4, Za1]),
+    ("main_loop_timing", PORTS),
     ("particles", &[Mb3]),
     ("restart", &Board::ALL),
     ("safety", &[Mb3]),
