@@ -87,47 +87,15 @@ pub fn packed() -> Vec<u8> {
     ))
     .expect("build the packed slot with cargo xtask pack")
 }
-pub fn capture_path(
-    get: impl Fn(&str) -> Option<PathBuf>,
-    start: &Path,
-) -> Result<Option<PathBuf>, &'static str> {
-    const REL: &str = "analysis/v21-rollback/current-flash-read1.bin";
-    if let Some(path) =
-        get("AP3H_STOCK_FLASH").or_else(|| get("AP3H_EVIDENCE_DIR").map(|dir| dir.join(REL)))
-    {
-        return path
-            .is_file()
-            .then_some(Some(path))
-            .ok_or("configured flash capture is missing");
-    }
-    if get("AP3H_EVIDENCE_SEARCH").as_deref() != Some(Path::new("0")) {
-        for dir in start.ancestors() {
-            let file = dir.join(".evidence").join(REL);
-            if file.is_file() {
-                return Ok(Some(file));
-            }
-            if dir.join(".git").exists() {
-                break;
-            }
-        }
-    }
-    Ok(None)
-}
+/// The local flash image of a 3H that `AP3H_STOCK_FLASH` names.
 pub fn capture() -> &'static [u8] {
     static DATA: OnceLock<Vec<u8>> = OnceLock::new();
     DATA.get_or_init(|| {
-        let path = capture_path(
-            |key| {
-                env::var_os(key)
-                    .filter(|v| !v.is_empty())
-                    .map(PathBuf::from)
-            },
-            &root().join("sim/stock-bootloader").canonicalize().unwrap(),
-        )
-        .unwrap()
-        .expect("provide AP3H_STOCK_FLASH for private tests");
-        let bytes = fs::read(path).expect("cannot read private capture");
-        assert_eq!(bytes.len(), SIZE);
+        let path = env::var_os("AP3H_STOCK_FLASH")
+            .filter(|v| !v.is_empty())
+            .expect("this test needs a local 3H flash image: name it in AP3H_STOCK_FLASH");
+        let bytes = fs::read(path).expect("cannot read the file in AP3H_STOCK_FLASH");
+        assert_eq!(bytes.len(), SIZE, "AP3H_STOCK_FLASH is not a 512 KiB image");
         bytes
     })
 }

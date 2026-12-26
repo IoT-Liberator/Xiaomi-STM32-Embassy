@@ -87,11 +87,8 @@ cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test
 ```
 
 The default bootloader run reports private tests as ignored even when a file exists.
-Selecting them requires a valid capture. An explicit missing input fails
-the test. [Image selection](image.rs) tries the direct override first,
-then `AP3H_EVIDENCE_DIR` with `analysis/v21-rollback/current-flash-read1.bin`
-beneath it, then a local `.evidence/` bundle up to the repository root.
-Set `AP3H_EVIDENCE_SEARCH=0` to disable the ancestor search.
+Selecting them requires a valid capture. Without `AP3H_STOCK_FLASH`, or with a
+file of another length, they fail. The other inputs have defaults.
 
 | Override | Default from the repository root |
 | --- | --- |
@@ -119,7 +116,7 @@ representations and files.
 - [Packed slot](application/slot.rs), [handoff](application/handoff.rs),
   [attempt count](application/attempts.rs), [faults](application/faults.rs)
   and [update entry](application/update.rs) exercise linked instructions.
-- [Model tests](models.rs) cover input selection, the reference CRC,
+- [Model tests](models.rs) cover the reference CRC,
   programming and erasure, RAM retention and the shared scenario inventory.
 
 ## Limits of the evidence

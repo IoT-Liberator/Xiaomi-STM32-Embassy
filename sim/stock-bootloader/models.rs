@@ -22,27 +22,6 @@ fn shared_cases_run_on_both_loaders() {
     assert_eq!(names.len(), 75);
 }
 #[test]
-fn capture_selection() {
-    let directory = std::env::temp_dir().join(format!("purifier-loader-{}", std::process::id()));
-    let file = directory.join("analysis/v21-rollback/current-flash-read1.bin");
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let select = |key: &str, value: &std::path::Path| {
-        capture_path(|k| (k == key).then(|| value.to_owned()), &directory)
-    };
-    assert_eq!(
-        select("AP3H_EVIDENCE_SEARCH", std::path::Path::new("0")),
-        Ok(None)
-    );
-    assert!(select("AP3H_EVIDENCE_DIR", &directory).is_err());
-    std::fs::write(&file, b"example").unwrap();
-    assert_eq!(
-        select("AP3H_EVIDENCE_DIR", &directory),
-        Ok(Some(file.clone()))
-    );
-    assert_eq!(select("AP3H_STOCK_FLASH", &file), Ok(Some(file)));
-    std::fs::remove_dir_all(directory).unwrap();
-}
-#[test]
 fn slot_header() {
     let slot = app(42, 0x1001);
     assert_eq!(word(&slot, 0), crc(&slot[8..]));
