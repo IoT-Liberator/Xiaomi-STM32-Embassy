@@ -25,3 +25,13 @@ debug = 1
 
 # Its own workspace: the simulator is not a dependency of the firmware.
 [workspace]
+
+[dev-dependencies]
+# The register probe reads the linked port layout from DWARF.
+gimli = { version = "=0.34.0", default-features = false, features = ["read"] }
+object = { version = "=0.37.3", default-features = false, features = ["read_core", "elf", "std"] }
+
+# Runs from reset with a loader, independently of the application suites.
+[[test]]
+name = "bootloader"
+path = "../stock-bootloader/main.rs"

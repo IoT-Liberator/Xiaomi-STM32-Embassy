@@ -155,22 +155,21 @@ Only 3H implements the [bootloader handover](UPDATE_ENTRY.md).
 
 ## Drawing and tests
 
-The [asset generator](../mcu/crates/ui/assets/gen.py) writes the committed
+The [asset generator](../mcu/crates/ui/assets/README.md) writes the committed
 [glyphs and icons](../mcu/crates/ui/src/assets.rs) and the
 [pictures of each model](../mcu/crates/ui/src/art.rs). The firmware build does
-not run it. It needs Python with freetype-py, Pillow and NumPy, and a folder with
-the Inter font files.
+not run it. The Rust host tool needs FreeType and the Inter font files.
 
 ```sh
-python3 mcu/crates/ui/assets/gen.py FONT_FOLDER
+cargo run --manifest-path mcu/crates/ui/assets/Cargo.toml --release --locked -- FONT_FOLDER
 ```
 
 - **Glyphs** come from Inter ([font license](../mcu/crates/ui/assets/LICENSE-OFL-copyright.txt))
   with FreeType light hinting, at whole-pixel positions. A, ~ and the heart of the
   mode symbols are glyphs too.
 - **Icons and pictures** are drawings of this project. The
-  [purifiers](../mcu/crates/ui/assets/devices.py) are projected solids and the
-  [filter](../mcu/crates/ui/assets/filter.py) is ray-marched. The Matter mark
+  [purifiers](../mcu/crates/ui/assets/devices/) are editable high-resolution silhouettes and the
+  [filter](../mcu/crates/ui/assets/src/filter.rs) is ray-marched. The Matter mark
   and the boot logo are images beside the generator.
 - **Edges** repeat exactly. The sides of the warning triangle rise 2 px for each
   pixel across, and the bar through everything that is off or reset lies at 45°

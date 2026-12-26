@@ -27,7 +27,7 @@ side.
 
 Both run the compiled Rust 3H application. The original bootloader and
 stock application are represented by [behavioral stand-ins](../sim/standin/README.md).
-Separately, [Unicorn](../sim/stock-bootloader/README.md) can run the
+Separately, [the CortexSim loader suite](../sim/stock-bootloader/README.md) can run the
 original bootloader with a local capture to check its behavior against
 the model.
 
@@ -58,7 +58,7 @@ It does not build the companion or run these launchers.
 ## Serial timing and image handoff
 
 The simulated 3H runs a bootloader, application, fan, settings and sensors.
-[The bridge](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/cortexsim/lockstep.py) exchanges UART bytes and
+The [companion bridge](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/tree/main/sim/cortexsim) exchanges UART bytes and
 virtual time. Normal traffic advances in 20 ms steps. During a transfer
 the step drops to 2 ms. In the esp-emu setup the companion adapter grants
 the ESP32 the same interval on its simulation clock.
@@ -72,10 +72,10 @@ the ESP32 the same interval on its simulation clock.
    can report the running header through [service 91](MIIO_EXTENSIONS.md#applicability).
    A return to v17 requires a separate backup. Staging is reused during transfer.
 
-The [host scenarios](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/cortexsim/test_update.py) cover upgrade,
+The host scenarios cover upgrade,
 downgrade, a round trip without a power cycle, a signing-key mismatch,
 an MCU power cut during transfer or copy, and an ESP32 restart during
-transfer. The [esp-emu scenarios](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/cortexsim/test_emu.py)
+transfer. The esp-emu scenarios
 also check that both applications boot and talk on the UART. The
 copy-interruption case belongs to the host suite.
 

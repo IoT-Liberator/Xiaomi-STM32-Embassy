@@ -1,9 +1,8 @@
 # Validate the purifier controllers locally
 
-These commands start from the root of `Xiaomi-STM32-Embassy`. They
-use the [Rust toolchain](../mcu/rust-toolchain.toml) and a local
-Python 3.11 virtual environment. The manufacturer images, a real device
-identity and a hardware probe are unnecessary for these tests.
+These commands start from the root of `Xiaomi-STM32-Embassy`. Use
+the [Rust toolchain](../mcu/rust-toolchain.toml) for the application,
+stand-ins and simulator. Device captures are optional.
 
 ## Host tests, Arm build and packing
 
@@ -38,27 +37,18 @@ and `cargo audit` in `mcu/`.
 
 ## Test the packed 3H application
 
-Activate a Python 3.11 virtual environment. Use the same environment
-for the transfer tests below. Use the pinned Unicorn version from the
-[requirements file](../sim/stock-bootloader/requirements.txt).
-
-```sh
-python3 -m pip install --require-hashes --no-deps -r sim/stock-bootloader/requirements.txt
-(
-  cd sim/stock-bootloader
-  export AP3H_EVIDENCE_SEARCH=0
-  export AP3H_PACKED_IMAGE="$PWD/../../mcu/target/pack/app-3h.slot.bin"
-  python3 -m pytest -q -rs tests/test_packed_image.py tests/test_boot_attempt.py
-)
-```
-
-The cases that need device captures show up as skipped when the private
-bundle is absent. To exercise the synthetic bootloader too, run
+Build the packed image as above. The [loader suite](../sim/stock-bootloader/README.md)
+shares its Cargo manifest and CortexSim revision with the board simulations.
 
 ```sh
 (cd sim/standin && cargo build --release --locked)
-(cd sim/stock-bootloader && AP3H_EVIDENCE_SEARCH=0 python3 -m pytest -q -rs tests/test_standin.py)
+(cd sim/cortexsim && cargo test --locked --release --test bootloader)
 ```
+
+Tests marked ignored need a [private capture](../sim/stock-bootloader/README.md#private-capture).
+With `AP3H_STOCK_FLASH` set to the absolute path of the flash image, run
+`cargo test --release --locked --test bootloader -- --include-ignored` from
+`sim/cortexsim/`. A missing input fails the selected tests.
 
 ## Simulation
 
@@ -88,7 +78,7 @@ git -C "$MCU_ROOT" rev-parse HEAD
 cat mcu-revision.txt
 ```
 
-For the test using esp-emu, the ESP32 checkout supplies the Python
+For the test using esp-emu, the ESP32 checkout supplies the host
 runtime, the ESP-IDF project and the firmware signing tools. The STM32
 checkout supplies the application and the stand-ins. See [the scenarios](END_TO_END_SIMULATION.md#serial-timing-and-image-handoff)
 for the scope of the simulation.

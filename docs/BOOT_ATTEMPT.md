@@ -113,7 +113,7 @@ motor fault survives the reset and clears on a power cycle or local confirmation
   registers r0–r3 (no stack pointer write, no push/pop, no call, no `bx` other than the final `bx lr`); `cpsid i`
   first; branches land only on instruction starts and never on the return; one branch to the runtime's reset code; `cpsie i` directly before the single, final `bx lr`. Unit tests
   reject stack-pointer writes, push/pop, calls, other `bx` forms, `cbz`, `it` blocks, high registers and a misplaced return.
-- `sim/stock-bootloader/tests/test_boot_attempt.py::test_the_attempt_counter_rises_and_returns_to_the_loader_at_its_limit` (needs only a packed image, runs
+- `sim/stock-bootloader/application/attempts.rs` (needs only a packed image, runs
   in `rust.yml`): the stage's machine code is executed for each record class; the record afterwards, the complete list
   of memory writes, PRIMASK, and on return SP, r4–r11, VTOR and the SysTick control value are checked.
 - Same file, with the private bundle (skips without it), unmodified stock bootloader:
@@ -130,7 +130,7 @@ motor fault survives the reset and clears on a power cycle or local confirmation
 
 - Faults before the mark, host: `after_fault` for every count and complement byte, and that a start which faults
   every time reaches the return to the loader after at most three starts.
-- Faults before the mark, `sim/stock-bootloader/tests/test_fault_reset.py`: the start-up table's five fault entries
+- Faults before the mark, `sim/stock-bootloader/application/faults.rs`: the start-up table's five fault entries
   write only the reset request (packed image only, runs in `rust.yml`). With the private bundle, under the unmodified
   stock bootloader: the run-time NMI and HardFault handlers, entered with the fan timer running and a count of 0 to
   3, clear the channel enable and the counter enable before the reset request and write no flash; with

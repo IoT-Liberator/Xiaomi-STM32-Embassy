@@ -16,7 +16,8 @@ use crate::{Error, crc, word};
 ///    as mb5, including `purifier-boards/mb5`.
 /// 3. `apps/purifier/src/model.rs` — bind the selector to MODEL. The existing
 ///    output policy is selected by hardware. `apps/purifier/build.rs` selects
-///    the schedule and linker layout and keeps the model's own image marker.
+///    the schedule and linker layout. See `apps/purifier/src/runtime/poll.rs`
+///    for the shared `PURIFIER_MODEL` marker on this hardware.
 /// 4. `crates/profiles/src/wire.rs` — add the product and lookup arm. Set
 ///    the full MIIO name, bindings and speeds. Reuse proven data where equal.
 ///
@@ -79,7 +80,7 @@ pub enum Model {
 ///   `purifier-storage/src/layout.rs`. Its `layout/` directory holds each map
 ///   and the common settings codec. Choose keys and display in
 ///   ui/src/{keys/layout,panel/product}.rs. Generate new art
-///   from ui/assets/{devices,gen}.py. New MIIO fields involve miio-device/src/
+///   with ui/assets/src/main.rs and the sources under ui/assets/. New MIIO fields involve miio-device/src/
 ///   profile.rs and `link-service/src/host_link/write_models.rs`.
 /// * In apps/purifier/src check `model.rs`, `lib.rs`, `storage/mod.rs`,
 ///   `motor/outputs.rs` and `health.rs` (Elite can qualify without a host reply).
@@ -90,7 +91,7 @@ pub enum Model {
 ///   For the first panel-free board omit the UI dependency, pins and tasks
 ///   together while keeping control and motor supervision.
 /// * Extend host fixtures near each affected crate, apps/purifier/tests/replay.rs,
-///   the board's `drivers/contacts/tests.rs` and `check_elf.py`. The external
+///   the board's `drivers/contacts/tests.rs` and `sim/cortexsim/examples/check_elf/profile.rs`. The external
 ///   simulator must support the hardware. In sim/cortexsim/tests review
 ///   `harness/{profile,unit,sim,image,run_ends}.rs`,
 ///   loader, restart, `sensor_bus`, `main_loop_timing`, the relevant peripheral suites and

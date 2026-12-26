@@ -7,7 +7,7 @@ supports manual dispatch. For developer commands and dependencies, see
 | Workflow | Automatic triggers | Coverage |
 | --- | --- | --- |
 | [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for all boards, host tests, 3H Arm build, size, packaging, vectors, boot harness, dependency policies and advisories |
-| [Stock bootloader emulation](../.github/workflows/stockboot.yml) | Changes to the harness, the stand-ins or the workflow in a PR or a push to `main`, plus changes to [the bootloader reference](STOCK_BOOTLOADER.md) in a PR | Python and Unicorn model tests, and the [stand-ins](../sim/standin/README.md) held to the loader's scenarios, with private capture lookup disabled |
+| [Stock bootloader emulation](../.github/workflows/stockboot.yml) | Changes to the simulator manifest or lockfile, the harness, the stand-ins or the workflow in a PR or a push to `main`, plus changes to [the bootloader reference](STOCK_BOOTLOADER.md) in a PR | CortexSim reset and transfer scenarios with the [stand-ins](../sim/standin/README.md) |
 | [CortexSim simulation](../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | The scenarios of each model on its packed file, and the deliberate defects |
 
 ## Simulation coverage
@@ -26,8 +26,9 @@ The workspace job keeps the 3H ELF for a week as an artifact, for debugging.
 
 ## Scope of the results
 
-The [bootloader harness](../sim/stock-bootloader/README.md) skips private
-capture cases when the bundle is absent. The [stand-ins](../sim/standin/README.md)
+The [bootloader harness](../sim/stock-bootloader/README.md) marks private
+capture cases as ignored. The MCU workflow runs the public application tests.
+The bootloader workflow runs the remaining public cases. The [stand-ins](../sim/standin/README.md)
 take the place of the loader and of the original application. A passing CI
 run does not imply a hardware test or a run of every model.
 

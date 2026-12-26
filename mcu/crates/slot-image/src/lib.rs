@@ -275,7 +275,7 @@ mod tests {
     }
     #[test]
     fn the_crc_matches_the_original_and_is_the_same_in_parts() {
-        // Confirmed with sim/stock-bootloader/stockboot/image.py::crc.
+        // Confirmed with sim/stock-bootloader/image.rs::crc.
         assert_eq!(crc(b"123456789"), 0x2dfd_2d88);
         assert_eq!(crc(b""), 0);
         let mut c = Crc::new();

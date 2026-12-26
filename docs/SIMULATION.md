@@ -10,7 +10,7 @@ Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 | --- | --- | --- |
 | Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
 | Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five boards with a simulated MIIO peer and board-specific peripherals |
-| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | All five boards, using Unicorn |
+| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | All five boards, using CortexSim |
 | Does a 3H image satisfy the loader's boot and handoff rules? | [Bootloader harness](../sim/stock-bootloader/README.md) | 3H slots, startup, reset, interrupted transfers and optional comparisons with a private capture |
 | Does an ESP32 sender complete a transfer through a simulated restart? | [End-to-end simulation](END_TO_END_SIMULATION.md) | Companion ESP32 project with the 3H [stand-ins](../sim/standin/README.md) |
 
@@ -21,15 +21,13 @@ board. Timing figures below are in virtual time unless stated otherwise.
 
 ## Where does the bootloader run?
 
-In this repository’s [CortexSim scenarios](../sim/cortexsim/tests/handoff.rs) the application starts
+In the [application handoff scenarios](../sim/cortexsim/tests/handoff.rs) the application starts
 with a simulated handoff. The [update tests](../sim/cortexsim/tests/update.rs)
 observe the flag and reset request on 3H. They cannot establish which slot a
-loader would choose next. The [Unicorn boot harness](../sim/stock-bootloader/README.md)
+loader would choose next. The [loader suite](../sim/stock-bootloader/README.md)
 runs a stand-in or, when supplied locally, the captured loader. Its
-[receiver tests](../sim/stock-bootloader/tests/test_update_mode.py) interrupt
-XMODEM reception and copying. The distinction is the input and the scenario.
-CortexSim also supports a full flash image through
-[`Board::from_flash_image`](https://github.com/IoT-Liberator/CortexSim/blob/dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb/crates/purifier/src/board.rs).
+[receiver tests](../sim/stock-bootloader/transfer.rs) interrupt
+XMODEM reception and copying. Both suites run on the same CortexSim revision. The loader suite starts at the flash reset vector.
 Only runs with the capture describe the behaviour of that loader. The separate register probe needs no captured code.
 
 ## Board models
@@ -131,7 +129,7 @@ exercising exception stacking or a physical stack overflow.
 In the 3H fault scenarios a reset request leaves the processor halted with its
 peripherals at their reset values and RAM retained. The test
 supplies a new [loader handoff](HANDOFF.md) without rewriting the retained
-[boot-attempt record](BOOT_ATTEMPT.md). The [packed-image fault tests](../sim/stock-bootloader/tests/test_fault_reset.py)
+[boot-attempt record](BOOT_ATTEMPT.md). The [packed-image fault tests](../sim/stock-bootloader/application/faults.rs)
 separately observe the order of writes before reset. See [fault handling](FAULT_STOP.md).
 
 ## Update paths

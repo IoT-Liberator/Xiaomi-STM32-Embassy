@@ -104,7 +104,7 @@ Embassy tick. Peripheral divisors use the final clock rates.
 
 ## Verification
 
-The [register probe](../mcu/boards/purifier-boards/check_elf.py) runs the
+The [register probe](../sim/cortexsim/examples/check_elf.rs) runs the
 compiled Rust application through initialization, exercises the
 [motor profile](../mcu/crates/profiles/src/motor.rs) and injects feedback
 and contact interrupts. See [board checks](../mcu/boards/purifier-boards/PORTS.md)

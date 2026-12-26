@@ -29,7 +29,7 @@ cannot establish electrical loads or motor dynamics. See the separate
 [record of runs on real units](../../../docs/UNITS.md).
 
 From `mcu`, use the pinned toolchain with `llvm-tools`, the ARM target,
-Python 3, pyelftools and Unicorn 2.1. No vendor firmware or capture files are needed.
+and OpenSSL. No vendor firmware or capture files are needed.
 
 ```sh
 cargo test --locked -p purifier-boards
@@ -37,10 +37,10 @@ for board in mb3 meb1 mb5 vb4 za1
 do
     cargo xtask build --board "$board" --locked
 done
-python3 boards/purifier-boards/check_elf.py
+cargo run --manifest-path ../sim/cortexsim/Cargo.toml --locked --release --example check_elf
 ```
 
-[The probe](check_elf.py) loads each application ELF, executes reset through
+[The CortexSim register probe](../../../sim/cortexsim/examples/check_elf.rs) loads each application ELF, executes reset through
 the return from `purifier_boards::init` and inspects the resulting MMIO state.
 It then calls the linked RPM driver and interrupt handlers directly. The
 test supplies oscillator and PLL readiness, GPIO latches, pending interrupts

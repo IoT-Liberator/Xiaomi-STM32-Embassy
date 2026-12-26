@@ -73,8 +73,7 @@ are filled with `0xff`. The length is padded to at least `0x1001` bytes, then ro
 multiple of four; the shortest output is therefore `0x1004` bytes. The packer verifies the bytes read back from disk.
 
 Run host checks with `cargo test -p slot-image -p xtask -p purifier-boards` from
-`mcu`. Run emulator tests with `python3 -m pytest -q -rs` from
-`sim/stock-bootloader`; its README explains the private evidence bundle.
+`mcu`. The [loader tests](../sim/stock-bootloader/README.md) explain the private capture and the simulations that run without it.
 
 ### Startup and validation
 
@@ -83,9 +82,8 @@ table follows at `0x0800C400`. The loader calls the reset vector without
 loading the stack pointer. The application's reset entry initializes the
 stack before the normal Rust runtime starts.
 
-[Packed-image tests](../sim/stock-bootloader/tests/test_packed_image.py)
-check the CRC and header independently. With a local capture, the Unicorn
-harness checks handoff from the primary slot and installation of a different
+[Packed-image tests](../sim/stock-bootloader/application/slot.rs)
+check the CRC and header independently. With a local capture, the CortexSim loader suite checks handoff from the primary slot and installation of a different
 valid image from staging. On a 3H unit, transfers from the stock and companion
 ESP32 firmware have both installed and started the Rust application.
 [Boot attempts](BOOT_ATTEMPT.md) and [update entry](UPDATE_ENTRY.md)

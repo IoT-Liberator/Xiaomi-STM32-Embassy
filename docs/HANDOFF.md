@@ -69,8 +69,8 @@ The boot-attempt stage ([boot recovery](BOOT_ATTEMPT.md)) is the first code of `
 intact, and until `__pre_init` they are. It reads and writes two words at the top of RAM, outside the linked RAM
 region; when it returns to the loader it also writes VTOR and the SysTick control register. The early fault stub also reads flash literals and writes AIRCR.
 
-Neither simulator is the device. The Unicorn harness does not model peripheral
-reset or RCC reset effects. On a real 3H the stock bootloader hands over to this firmware.
+The [loader suite](../sim/stock-bootloader/README.md) runs the linked startup code with modelled registers.
+See [unit observations](UNITS.md) for handoff on a physical 3H.
 
 ## Tests
 
@@ -79,7 +79,7 @@ reset or RCC reset effects. On a real 3H the stock bootloader hands over to this
   reset entry's first instruction is `cpsid i` and it branches to the runtime's reset code, whose first instruction is
   the call to `__pre_init`; the run-time table starts at `RUNTIME_BASE`. Unit tests refuse a run-time handler in any
   of the 113 positions, a missing mask, a different branch target and reset code that does something first.
-- `sim/stock-bootloader/tests/test_packed_image.py::test_application_cleans_up_the_handoff_state` (private bundle; skips
+- `sim/stock-bootloader/application/handoff.rs` (private bundle; skips
   without it): the unmodified bootloader hands off to the packed hardware image; the test then single-steps our code and
   checks that the first instruction masks interrupts, that every register write happens with interrupts masked and the
   vector table is not changed before RAM initialisation, that only the top of

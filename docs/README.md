@@ -11,7 +11,7 @@ API does not imply interchangeable binaries.
 | Board | Pin assignments | Implementation | Available tests |
 | --- | --- | --- | --- |
 | 3H · `mb3` | [AC-M6-B01](PINMAP_AC-M6-B01.md) | [mb3.rs](../mcu/boards/purifier-boards/src/board/mb3.rs) | Register probe, [CortexSim](../sim/cortexsim/README.md), [bootloader](STOCK_BOOTLOADER.md), [paired ESP32](END_TO_END_SIMULATION.md) |
-| Elite · `meb1` | [Elite](PINMAP_MEB1.md) | [meb1.rs](../mcu/boards/purifier-boards/src/board/meb1.rs) | [Register probe](../mcu/boards/purifier-boards/check_elf.py) and [CortexSim](../sim/cortexsim/README.md) |
+| Elite · `meb1` | [Elite](PINMAP_MEB1.md) | [meb1.rs](../mcu/boards/purifier-boards/src/board/meb1.rs) | [Register probe](../sim/cortexsim/examples/check_elf.rs) and [CortexSim](../sim/cortexsim/README.md) |
 | 4 · `mb5` | [4](PINMAP_MB5.md) | [mb5.rs](../mcu/boards/purifier-boards/src/board/mb5.rs) | Register probe and CortexSim |
 | 4 Pro · `vb4` | [4 Pro](PINMAP_VB4.md) | [vb4.rs](../mcu/boards/purifier-boards/src/board/vb4.rs) | Register probe and CortexSim |
 | Smartmi · `za1` | [Smartmi](PINMAP_ZA1.md) | [za1.rs](../mcu/boards/purifier-boards/src/board/za1.rs) | Register probe and CortexSim |
@@ -54,6 +54,6 @@ The 3H uses its original bootloader. The other targets start directly at
 their application vectors in the emulator. On those boards the address of
 the 3H boot flag can overlap application code or vectors.
 
-- [Stock loader behavior](STOCK_BOOTLOADER.md) and [the Unicorn harness](../sim/stock-bootloader/README.md)
+- [Stock loader behavior](STOCK_BOOTLOADER.md) and [the CortexSim loader tests](../sim/stock-bootloader/README.md)
 - [Startup handoff](HANDOFF.md) and [boot attempts](BOOT_ATTEMPT.md)
 - [Update entry](UPDATE_ENTRY.md), [simulated manufacturer images](../sim/standin/README.md) and [end-to-end tests](END_TO_END_SIMULATION.md)

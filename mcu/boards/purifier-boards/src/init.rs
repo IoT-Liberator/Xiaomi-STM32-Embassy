@@ -24,7 +24,7 @@ use embassy_stm32::{
 };
 
 /// Claim the selected pins once before enabling interrupts.
-// Retain this boundary for the register probe in check_elf.py.
+// Retain this boundary for the register probe in sim/cortexsim/examples/check_elf.rs.
 #[inline(never)]
 pub fn init() -> Ports {
     let mut p = wiring::pins(clocks::take());

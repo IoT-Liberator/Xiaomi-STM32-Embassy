@@ -87,7 +87,7 @@ pub fn an_open_door_stops_the_fan_under_garbage_on_the_link() {
     let mut s = slot_with_host();
     // The first start waits for the EEPROM read-out.
     s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("the clock did not reach expected value");
-    // random.Random(0x5133).randbytes(3000) in Python.
+    // Fixed noise fixture, MT19937 with seed 0x5133.
     let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/link-garbage-5133.bin")).unwrap();
     assert_eq!(data.len(), 3000);
     // Nobody reads the link while this is written.

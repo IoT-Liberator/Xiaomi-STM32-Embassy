@@ -143,7 +143,7 @@ result of a partially completed erase or program. The entry runs from
 flash. A flash stall that prevents instruction execution can also
 prevent the timeout and reset.
 
-- [Unicorn tests](../sim/stock-bootloader/tests/test_update_entry.py)
+- [CortexSim loader tests](../sim/stock-bootloader/application/update.rs)
   cover the flag writes, reset, offer, installation and interruption points.
 - [3H simulation tests](../sim/cortexsim/tests/update.rs) exercise both
   ordinary and extension-aware hosts.

@@ -14,7 +14,8 @@ See [local validation](LOCAL_VALIDATION.md) for setup commands.
 | [Display](../mcu/crates/ui/Cargo.toml) | Shared grayscale renderer and [heapless QR encoder](../mcu/crates/pairing-qr/Cargo.toml). The compiled font data is in the repository. |
 | [Build tools](../mcu/xtask/Cargo.toml) | Host CLI, ELF inspection and image packing. [Cargo configuration](../mcu/.cargo/config.toml) selects flip-link for Arm. |
 | [CortexSim](../sim/cortexsim/Cargo.toml) | Simulator for the board tests, pinned by revision in a workspace of its own. It is not a dependency of the firmware. |
-| [Unicorn](../sim/stock-bootloader/requirements.txt) | Pinned Python dependencies for the 3H boot harness. [Register replay](../mcu/boards/purifier-boards/PORTS.md) uses Unicorn and LLVM tools. |
+| [CortexSim loader tests](../sim/stock-bootloader/README.md) | The same pinned CPU model runs both loaders. [Register replay](../mcu/boards/purifier-boards/PORTS.md) also uses LLVM tools, OpenSSL, object and gimli. |
+| [Display asset generator](../mcu/crates/ui/assets/README.md) | A separate host workspace loads Inter through FreeType and reads the project artwork. Only generated tables enter the firmware. |
 
 ## Inspect one build
 

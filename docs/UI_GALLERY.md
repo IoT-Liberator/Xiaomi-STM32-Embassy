@@ -172,8 +172,8 @@ Off lets the display go dark after two seconds.
 
 ## How the frames were produced
 
-- **Xiaomi 3H** uses the original v17 drawing routines running under
-  Unicorn with synthetic inputs. Each displayed window is captured from
+- **Xiaomi 3H** shows archived output of the original v17 drawing routines with
+  synthetic inputs. These are historical reference frames. Each displayed window is captured from
   the simulated SPI display path. The startup sequence also matches an
   independent simulator capture. The examples are screen output for comparison.
   The repository contains no manufacturer firmware or extracted font files.
