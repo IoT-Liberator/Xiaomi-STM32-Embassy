@@ -310,3 +310,39 @@ fn tokens(line: &[u8]) -> Result<([Span; TOKENS], usize), ()> {
     }
     Ok((spans, count))
 }
+
+/// The numeric property subset shared by appliances on the same UART transport.
+#[allow(clippy::large_enum_variant)]
+pub enum PropertyRequest {
+    /// A batch of property addresses to read.
+    Get {
+        /// Property addresses in request order; only the first `len` are valid.
+        ids: [(u16, u16); BATCH],
+        /// Number of addresses in the batch.
+        len: u8,
+    },
+    /// A batch of properties to write.
+    Set {
+        /// Properties and scalars in request order; only the first `len` are valid.
+        props: [SetProp; BATCH],
+        /// Number of properties in the batch.
+        len: u8,
+    },
+}
+
+/// Decode a complete numeric GET or SET line, excluding its terminator.
+/// Other commands, including firmware update requests, are outside this interface.
+#[must_use]
+pub fn parse_property_request(line: &[u8]) -> Option<PropertyRequest> {
+    if line.len() > crate::LINE_MAX {
+        return None;
+    }
+    match parse(line) {
+        Parsed::DownGet { n, id } => Some(PropertyRequest::Get { ids: id, len: n }),
+        Parsed::DownSet { n, prop, .. } => Some(PropertyRequest::Set {
+            props: prop,
+            len: n,
+        }),
+        _ => None,
+    }
+}

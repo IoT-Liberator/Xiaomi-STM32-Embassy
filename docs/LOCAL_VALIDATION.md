@@ -5,6 +5,18 @@ the [Rust toolchain](../mcu/rust-toolchain.toml) for the application,
 stand-ins and simulator. Host tests and packing call `openssl` on `PATH`.
 The deliberate defects use Git and `patch`. Device captures are optional.
 
+For [simulation-only ARMv6-M profiles](../sim/f0/README.md), use the
+dedicated CortexSim target below. It runs the application libraries without
+an image header or bootloader.
+
+```sh
+(
+  cd mcu
+  rustup target add thumbv6m-none-eabi
+  cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0
+)
+```
+
 ## Host tests, Arm build and packing
 
 Install `flip-link` as described in the [quick start](../README.md#build-a-controller).

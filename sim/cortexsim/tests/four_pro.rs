@@ -5,6 +5,7 @@
 
 mod harness;
 
+use cortexsim_core::peripherals::nvic::irq::HARD_FAULT;
 use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::product::ProductOptions;
 use harness::{image::transfer_with_tag, sim::{MiioLink, TransferSim}};
@@ -73,10 +74,11 @@ impl TransferSim {
         self.b.mcu.cpu.sleeping = false;
         self.b.mcu.sys.cpu_sleeping.set(false);
     }
-    /// What a fault does: the handler's first instruction.
+    /// Enter the HardFault exception at the fault point. Replacing only the PC
+    /// would leave the interrupted instruction's IT state and stack selection active.
     fn fault(&mut self) {
-        let at = self.b.elf.symbols.iter().find(|s| s.2 == "HardFault").expect("handler").0;
-        self.b.mcu.cpu.regs.r[15] = at & !1;
+        let mcu = &mut self.b.mcu;
+        mcu.cpu.raise_sync(&mcu.sys, &mut mcu.mem, HARD_FAULT);
     }
 }
 

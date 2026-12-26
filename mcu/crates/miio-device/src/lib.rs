@@ -77,3 +77,5 @@ pub const QUERY_FIRST_MS: u64 = 5_000;
 pub const TIME_QUERY_MS: u64 = 3_600_000;
 /// Retry of the `time posix` query while the ESP32 has no time.
 pub const TIME_RETRY_MS: u64 = 60_000;
+
+pub use line::{PropertyRequest, parse_property_request};

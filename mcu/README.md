@@ -15,9 +15,11 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
 | [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
 | [apps/purifier/](apps/purifier/) | One application for 3H, Elite, 4, 4 Pro and Smartmi |
+| [apps/humidifier/](apps/humidifier/) | Smartmi humidifier ca4 simulation |
+| [apps/fan/](apps/fan/) | Smartmi fan simulations for za3, za4 and za5 |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
 
-`cargo xtask test` runs host tests across the five profiles. `cargo xtask fmt --check`
+`cargo xtask test` runs the host workspace tests. `cargo xtask fmt --check`
 checks formatting. `cargo xtask lint` covers the host workspace and all five boards.
 
 A selector names a product. Products sharing a hardware design reuse its
@@ -42,10 +44,23 @@ build time while retaining the control loop and motor supervision.
 The [product definition](crates/slot-image/src/product.rs) lists the integration
 points and the [output profile](apps/purifier/src/model.rs) selects policies.
 
-Reserve `apps/humidifier` and `apps/fan` for their own control loops when
-those families are implemented. The fan driver under `purifier-boards`
-drives a purifier motor. A standalone fan is a separate appliance. Share
-peripheral drivers and protocol codecs where the hardware and dialect match.
+The humidifier and standalone fan libraries have their own settings and
+[board observations](boards/smartmi-f0/src/lib.rs). Both use the
+[Smartmi UART link](crates/smartmi-link/src/lib.rs) for framing and property
+exchanges. The [F0 probe](../sim/f0/README.md) runs them from a simulated
+reset with a host-supplied vector table. All four start off and have no actuator
+outputs. These models are absent from the slot-image and build selectors.
+The inspected applications have Cortex-M0 code, a nominal 48 MHz clock and
+vector base `0x08002000`. The exact silicon and loader are unconfirmed.
+
+To run the application and UART fixtures, or check the libraries against the
+generic Cortex-M0 compiler target after installing it, use:
+
+```sh
+cargo test --locked -p humidifier -p humidifier-boards -p fan -p fan-boards -p smartmi-link
+cargo check --locked --target thumbv6m-none-eabi \
+    -p humidifier -p humidifier-boards -p fan -p fan-boards -p smartmi-link
+```
 
 ## Scheduling
 
