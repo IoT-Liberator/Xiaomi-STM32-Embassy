@@ -96,7 +96,7 @@ pub fn save_filter(uid: [u8; 7], adopted_use: Option<u32>) {
     SAVE.signal(());
 }
 
-/// Add `seconds` to `USE_TIME`, as v17 adds 300 every 300 running passes (`0x0800F344`).
+/// Add `seconds` to `USE_TIME`, as v17 adds 300 every 300 running passes.
 pub fn add_use_time(seconds: u32) {
     add(Cell::USE_TIME, seconds);
 }

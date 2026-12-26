@@ -42,8 +42,8 @@ impl Front {
         self.miio.settle_set(&codes);
     }
 
-    /// One property of a `set_properties`, with the v17 checks and result codes (the SET
-    /// table at RAM `0x20014704`).
+    /// One property of a `set_properties`, with the checks and result codes
+    /// of v17.
     fn code_for(&mut self, ctl: &mut Controller, index: usize, prop: SetProp) -> i32 {
         let siid = prop.siid;
         if siid == miio_device::EXT_SIID {

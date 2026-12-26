@@ -40,7 +40,7 @@ pub static MB3: SpeedProfile = SpeedProfile {
 const STANDARD_PM: [u16; 5] = [20, 35, 55, 100, 150];
 const COARSE: Option<[u16; 5]> = Some([8, 16, 24, 32, 41]);
 
-/// Elite 0057 meb1 table at 0x2000318c.
+/// Elite (meb1), original firmware 0057.
 pub static MEB1: SpeedProfile = SpeedProfile {
     favorite_rpm: &[
         470, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1550, 1600, 1650, 1700,
@@ -58,7 +58,7 @@ pub static MEB1: SpeedProfile = SpeedProfile {
     hold_ms: 5001,
 };
 
-/// Xiaomi 4 0023, RAM 0x200006fc and 0x2000072c.
+/// Xiaomi 4 (mb5), original firmware 0023.
 pub static MB5: SpeedProfile = SpeedProfile {
     favorite_rpm: &[
         450, 520, 900, 1050, 1250, 1400, 1450, 1500, 1640, 1700, 1800, 2000,
@@ -76,7 +76,7 @@ pub static MB5: SpeedProfile = SpeedProfile {
     hold_ms: 0,
 };
 
-/// Xiaomi 4 Pro 0027, RAM 0x2000022c and 0x2000025c.
+/// Xiaomi 4 Pro (vb4), original firmware 0027.
 pub static VB4: SpeedProfile = SpeedProfile {
     favorite_rpm: &[
         490, 600, 860, 900, 1050, 1200, 1280, 1360, 1440, 1520, 1580, 1650,
@@ -94,7 +94,7 @@ pub static VB4: SpeedProfile = SpeedProfile {
     hold_ms: 0,
 };
 
-/// Smartmi 0021, RAM 0x20000004. No Manual branch in the observed dispatcher.
+/// Smartmi (za1), original firmware 0021. It has no Manual mode.
 pub static ZA1: SpeedProfile = SpeedProfile {
     favorite_rpm: &[
         420, 640, 850, 960, 1030, 1250, 1360, 1410, 1510, 1560, 1660, 1700, 1850, 1980, 2150,

@@ -1,9 +1,9 @@
 //! 3H filter tag on I2C1. Read the UID, then, after the password v17 derives from
 //! it ([`drv_clrc663::xiaomi::password`]), pages 4–7 (for the host, uninterpreted) and the
-//! filter use stored on the tag (page 8, weighted seconds, as v17 reads it at `0x0800CE28`).
+//! filter use stored on the tag (page 8, weighted seconds, as v17 reads it).
 //!
 //! The tag is read at start, every 300 running seconds (asked by `filter.rs`, as v17 checks it
-//! after each 300 passes, `0x0800F478`) and, in addition to v17, when the filter door closes. The
+//! after each 300 passes) and, in addition to v17, when the filter door closes. The
 //! reader answers only with its reset line (PB8) low; v17 pulses it high for 10 ms first.
 use core::cell::Cell;
 use embassy_stm32::gpio::Output;
