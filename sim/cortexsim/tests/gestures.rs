@@ -170,3 +170,27 @@ fn both_keys_held_five_seconds_send_restore_to_a_stock_host() {
     s.wait_line("restore", 3000, since).unwrap();
     assert!(s.b.host.events_since(91, 1, since).is_empty(), "an unprobed host got event 91 1");
 }
+
+#[test]
+fn a_motor_fault_needs_local_confirmation_even_after_host_off_and_on() {
+    let mut s = prepare_link();
+    s.establish();
+    s.wait_for_clock(hz::AUTO, FIRST_START_MS).unwrap();
+    s.run(1000);
+    s.b.set_stalled(true);
+    s.run(48_000);
+    assert_eq!(s.get(91, 3).parse::<u32>().unwrap() & 3, 2);
+    s.b.set_stalled(false);
+    assert_eq!(s.set(2, 2, "false"), 0);
+    assert_eq!(s.set(2, 2, "true"), 0);
+    s.run(1500);
+    assert_eq!(s.clock(), 0);
+    assert_eq!(s.get(91, 3).parse::<u32>().unwrap() & 3, 2);
+    touch(&mut s, 3400);
+    s.run(500);
+    assert_eq!(s.clock(), 0);
+    touch(&mut s, 200);
+    s.run(2500);
+    assert_eq!(s.get(91, 3).parse::<u32>().unwrap() & 3, 0);
+    assert!(s.clock() > 0);
+}

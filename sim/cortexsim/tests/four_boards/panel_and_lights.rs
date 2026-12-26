@@ -211,3 +211,31 @@ fn confirm_restart(id: &str, s: &mut Sim) {
     s.run(2500);
     assert!(s.clock() > 0, "panel confirmation did not restart the fan");
 }
+
+/// The power key at the unit can clear a latch. Smartmi shares it with Mode.
+pub fn a_local_power_cycle_clears_the_motor_latch(id: &str) {
+    let mut s = start_with_tag(id, |_| {});
+    s.establish();
+    s.set(2, 1, "true");
+    s.run(8000);
+    assert!(s.clock() > 0);
+    let now = s.b.now_ps();
+    s.b.fan.borrow_mut().set_stalled(now, true);
+    s.run(60_000);
+    assert_ne!(s.get(91, 3).parse::<u32>().unwrap() & 2, 0, "missing motor fault");
+    s.b.fan.borrow_mut().stalled = false;
+    let press = |s: &mut Sim, duration| {
+        if id == "meb1" { s.b.set_touch(1); } else { s.b.set_key(0, true); }
+        s.run(duration);
+        if id == "meb1" { s.b.set_touch(0); } else { s.b.set_key(0, false); }
+        s.run(500);
+    };
+    press(&mut s, if id == "za1" { 2300 } else { 200 });
+    assert_eq!(s.get(2, 1), "false");
+    assert_eq!(s.clock(), 0);
+    press(&mut s, 200);
+    s.run(2500);
+    assert_eq!(s.get(2, 1), "true");
+    assert_eq!(s.get(91, 3).parse::<u32>().unwrap() & 2, 0, "local power cycle did not clear the fault");
+    assert!(s.clock() > 0);
+}

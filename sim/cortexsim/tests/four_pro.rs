@@ -55,6 +55,24 @@ impl Sim {
         self.run(1500);
         assert!(self.clock() > 100, "fan clock {}", self.clock());
     }
+    /// A hang of the main program must leave the motor executor runnable.
+    /// A stalled interrupt or BASEPRI section trips the 20 ms deadline instead
+    /// (main_loop_timing.rs). Keep the startup PRIMASK as found.
+    fn hang_thread(&mut self) {
+        let thread = |s: &Self| {
+            let cpu = &s.b.mcu.cpu;
+            cpu.ipsr & 0x1ff == 0 && cpu.regs.basepri == 0 && cpu.it_n == 0
+        };
+        let start = self.b.mcu.ns();
+        while !thread(self) {
+            let now = self.b.mcu.ns();
+            assert!(now - start < 20_000_000, "no thread-mode injection point before deadline");
+            self.b.run_until_ns(now + 500);
+        }
+        self.hang();
+        self.b.mcu.cpu.sleeping = false;
+        self.b.mcu.sys.cpu_sleeping.set(false);
+    }
     /// What a fault does: the handler's first instruction.
     fn fault(&mut self) {
         let at = self.b.elf.symbols.iter().find(|s| s.2 == "HardFault").expect("handler").0;
@@ -104,7 +122,7 @@ mod vb4 {
             let clock = s.clock();
             for n in 1..=3 {
                 assert_eq!(s.record(), count(0));
-                if hang { s.hang() } else { s.fault() }
+                if hang { s.hang_thread() } else { s.fault() }
                 // The watchdog ends a thread-mode hang. A fault stops the fan immediately.
                 for _ in 0..400 {
                     s.run(10);
@@ -126,7 +144,7 @@ mod vb4 {
         // Before the mark: a counted start, and another one.
         let mut s = plain();
         s.run(2000);
-        s.hang();
+        s.hang_thread();
         s.run(3500);
         assert_eq!(s.resets(), ["FWDGT"]);
         assert_eq!(s.record(), count(2));
@@ -135,7 +153,7 @@ mod vb4 {
         for ms in [5, 60, 200, 900] {
             let mut s = plain();
             s.run(ms);
-            s.hang();
+            s.hang_thread();
             s.run(3500);
             assert_eq!(s.resets()[0], "FWDGT", "hang at {ms} ms");
             assert_eq!(s.resets().len(), 1);
@@ -146,7 +164,7 @@ mod vb4 {
             let mut s = plain();
             s.run(8000);
             s.fan_on();
-            s.hang();
+            s.hang_thread();
             s.b.mcu.cpu.regs.primask = u32::from(masked);
             s.run(200);
             assert_eq!(s.clock() == 0, masked);
@@ -156,7 +174,7 @@ mod vb4 {
         let mut s = plain();
         s.run(8000);
         s.fan_on();
-        s.hang();
+        s.hang_thread();
         s.run(10_200);
         assert_eq!(s.b.host.lines_since("model", 0).len(), 2, "started again");
     }

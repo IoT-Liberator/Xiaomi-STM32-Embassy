@@ -37,6 +37,7 @@ macro_rules! for_each_board {
             speeds::auto_steps_are_those_of_the_original,
             panel_and_lights::sends_our_companion_no_restore_when_two_keys_are_held,
             panel_and_lights::shows_the_pictures_of_the_model,
+            panel_and_lights::a_local_power_cycle_clears_the_motor_latch,
         }
     };
 }
