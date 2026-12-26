@@ -45,10 +45,25 @@ macro_rules! enabled {
 #[cfg(feature = "ports")]
 pub(super) use enabled;
 
+// Use the same one-based channel for the HAL pin and the PAC register index.
+macro_rules! fan_route {
+    (2) => {
+        pub(crate) fn fan_channels<T, U>(pin: T) -> (Option<T>, Option<U>) {
+            (Some(pin), None)
+        }
+    };
+    (3) => {
+        pub(crate) fn fan_channels<T, U>(pin: U) -> (Option<T>, Option<U>) {
+            (None, Some(pin))
+        }
+    };
+}
+pub(super) use fan_route;
+
 macro_rules! pinout {
     (reserve($p:ident) $reserved:expr,
      profile: $profile:ident,
-     fan: $timer:ident, $pwm:ident, $channel:literal, $trigger:ident,
+     fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
      edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
      miio: $uart:ident,
      i2c { $($bus:ident: $controller:ident),+ }
@@ -60,6 +75,7 @@ macro_rules! pinout {
             fg: exti_mask!($tach), door: exti_mask!($contact),
             key: exti_mask!($key), lid: exti_mask!($($lid)?),
         };
+        super::pinout::fan_route!($channel);
         pub(crate) const FAN_CHANNEL: usize = $channel - 1;
         pub(crate) const FAN_TRIGGER: pac::timer::vals::Ts = pac::timer::vals::Ts::$trigger;
         pub(crate) use peripherals::$pwm as FanPin;

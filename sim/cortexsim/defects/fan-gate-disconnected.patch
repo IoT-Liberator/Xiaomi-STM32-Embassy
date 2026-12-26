@@ -4,12 +4,10 @@ Fails: masked_interrupts_leave_only_the_gate_to_stop_the_clock: fan timer is not
 
 --- a/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
-@@ -57,7 +57,7 @@
-     // Even masked interrupts cannot keep the output clock running past expiry.
+@@ -55,5 +55,5 @@
      TIMER.smcr().write(|w| {
          w.set_ts(FAN_TRIGGER);
 -        w.set_sms(embassy_stm32::pac::timer::vals::Sms::GATED_MODE);
 +        w.set_sms(embassy_stm32::pac::timer::vals::Sms::DISABLED);
      });
      let fan = Fan { _pwm: pwm };
-     #[cfg(feature = "mb3")]

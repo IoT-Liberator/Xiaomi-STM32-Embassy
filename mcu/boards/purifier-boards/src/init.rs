@@ -1,7 +1,7 @@
 //! Initialize peripherals for every board in the same order. Only the handle
 //! distribution at the end depends on how the application schedules its tasks.
 #[cfg(feature = "mb3")]
-use crate::{DoorInput, TouchInput};
+use crate::TouchInput;
 use crate::{
     Oled,
     board::wiring,
@@ -51,7 +51,7 @@ pub fn init() -> Board {
         embassy_stm32::gpio::Pull::Up,
         Rising,
     ));
-    #[cfg(any(feature = "meb1", feature = "za1"))]
+    #[cfg(any(feature = "meb1", feature = "za1", feature = "mb3"))]
     let lid = None;
     let key = Line::new_blocking(p.key, p.key_irq, wiring::KEY_PULL, wiring::KEY_EDGE);
     #[cfg(feature = "ports")]
@@ -142,7 +142,18 @@ pub fn init() -> Board {
     #[cfg(feature = "ports")]
     io::finish_pins();
     let storage = storage.activate();
-    let deadline = crate::sup_tick::SupTick::new(p.deadline);
+    let motor = Some(Motor {
+        fan,
+        previous_pulses: 0,
+        deadline: crate::sup_tick::SupTick::new(p.deadline),
+        #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+        rail,
+        #[cfg(feature = "meb1")]
+        release,
+        _tach: tach,
+        contact,
+        lid,
+    });
 
     #[cfg(feature = "mb3")]
     {
@@ -162,13 +173,8 @@ pub fn init() -> Board {
             ),
             button: embassy_stm32::gpio::Input::new(p.rear_button, embassy_stm32::gpio::Pull::None),
             pm_uart: pm,
-            sup_tick: deadline,
+            motor,
             link_uart: miio,
-            fan_clock: fan,
-            door: DoorInput {
-                door: contact,
-                _tach: tach,
-            },
         }
     }
     #[cfg(feature = "ports")]
@@ -180,17 +186,7 @@ pub fn init() -> Board {
         let (pm_tx, pm_rx) = pm.split();
         Ports {
             oled: Some(oled),
-            motor: Some(Motor {
-                fan,
-                deadline,
-                #[cfg(not(feature = "za1"))]
-                rail,
-                #[cfg(feature = "meb1")]
-                release,
-                _tach: tach,
-                contact,
-                lid,
-            }),
+            motor,
             oled_rst,
             rfid_rst,
             miio,

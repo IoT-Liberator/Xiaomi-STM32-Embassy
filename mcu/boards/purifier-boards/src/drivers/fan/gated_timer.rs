@@ -37,10 +37,7 @@ pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) ->
     let pin =
         PwmPin::<_, _, embassy_stm32::gpio::AfioRemapBool<false>>::new_with_config(pin, config);
 
-    #[cfg(feature = "vb4")]
-    let (ch2, ch3) = (None, Some(pin));
-    #[cfg(not(feature = "vb4"))]
-    let (ch2, ch3) = (Some(pin), None);
+    let (ch2, ch3) = crate::board::wiring::fan_channels(pin);
     let pwm = SimplePwm::new(
         timer,
         None,
@@ -60,13 +57,6 @@ pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) ->
         w.set_sms(embassy_stm32::pac::timer::vals::Sms::GATED_MODE);
     });
     let fan = Fan { _pwm: pwm };
-    #[cfg(feature = "mb3")]
-    {
-        super::FanClock {
-            drive: FanDrive::new(fan, super::WholeHz),
-        }
-    }
-    #[cfg(feature = "ports")]
     FanDrive::new(fan, MOTOR.codec)
 }
 

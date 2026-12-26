@@ -4,6 +4,9 @@ All five boards put the [supervisor](SUPERVISOR.md) between a speed
 request and the motor timer. The [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs)
 programs the PWM channel and its deadline gate. A stop disables the output
 channel and the counter. A repeated command leaves an unchanged waveform running.
+The [motor handle](../mcu/boards/purifier-boards/src/resources/motor.rs)
+takes RPM on every board and checks the contact levels and latched edges
+in the same critical section as the final timer write.
 The mapping from demand to timer registers is [board-specific](../mcu/crates/profiles/src/motor.rs).
 
 | Board | Timer output | Tachometer input | Open contacts | Supervision |
@@ -24,7 +27,8 @@ edges at high rates.
 
 The [clock tree](../mcu/boards/purifier-boards/src/clocks/crystal.rs) provides
 a 56 MHz timer clock. The application preserves the v17 integer frequency table.
-For example, the nominal 390 RPM Sleep setting gives 97 Hz. The
+For example, 390 and 391 RPM both give 97 Hz. Moving between them keeps
+the counter running. A change to 392 RPM selects 98 Hz. The
 observed feedback rate at this setting is about 97 pulses/s.
 [Auto and Sleep](AUTO_CURVE.md) describe the optional continuous curve.
 
@@ -54,7 +58,7 @@ the top grille. The 4 Pro reads the shared EXTI group for PA5, PB7 and PB9
 in a single snapshot. TIM3 gates the fan clock independently of the interrupt handler.
 
 The [controller](../mcu/apps/purifier/src/lib.rs) requests
-nominal RPM directly. The timer codec keeps fractional frequency information.
+nominal RPM directly. Elite preserves fractional frequency. The GD32 profiles truncate to whole Hz before computing their dividers.
 The [register probe](../mcu/boards/purifier-boards/PORTS.md) tests channel
 polarity, the complete command tables, contact stops, the Pro deadline and
 the feedback counters. Real motor loads and electrical stop behavior are

@@ -10,7 +10,9 @@ peripherals and interrupt lines to [initialization](src/init.rs).
 The [3H runtime](../../apps/purifier/src/runtime/mb3.rs) hands individual
 peripherals to Embassy tasks. Elite, 4, 4 Pro and Smartmi keep their buses in
 [Ports](src/resources/control.rs) in the [control loop](../../apps/purifier/src/runtime/ports.rs).
-Both schedules use the same [drivers](src/drivers/).
+Both schedules call `Board::take_motor` once. The [motor](src/resources/motor.rs)
+owns the fan output, interlocks, feedback and deadline, including on 3H.
+The [drivers](src/drivers/) receive the selected board's pin map.
 
 The [boot modules](src/boot/mod.rs) handle reset state and updates. After
 [slot handoff](src/boot/handoff.rs), the 3H tracks attempts in

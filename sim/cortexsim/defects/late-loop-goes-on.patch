@@ -4,10 +4,11 @@ Fails: the_motor_executor_is_preempted_if_it_stalls: deadline did not preempt th
 
 --- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
-@@ -67,5 +67,6 @@
+@@ -65,5 +65,7 @@
          sup_tick::recover_debug_halt();
      } else {
--        crate::start::fault(purifier_core::boot::why::DEADLINE);
+-        stop();
++        let _ = stop;
 +        crate::emergency_stop();
 +        sup_tick::recover_debug_halt();
      }

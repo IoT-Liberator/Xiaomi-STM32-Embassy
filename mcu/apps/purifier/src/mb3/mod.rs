@@ -1,6 +1,6 @@
 //! 3H tasks and the MotorIo adapter. `runtime/mb3.rs` starts them.
-//! `control.rs` publishes `DEMAND_RPM`. `MotorPort::apply` converts the approved
-//! speed to whole Hz for `purifier-boards/src/drivers/fan/gated_timer.rs`.
+//! `control.rs` publishes `DEMAND_RPM`. `MotorPort::apply` passes RPM to
+//! the shared `Motor::drive`. The timer profile quantizes them to whole Hz.
 
 pub(crate) mod aqi_led;
 pub(crate) mod beep;
@@ -17,8 +17,7 @@ mod startup;
 mod th;
 pub(crate) mod touch;
 
-use crate::{health, status};
-use core::num::NonZeroU16;
+use crate::status;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 
 use embassy_stm32::interrupt;
@@ -40,23 +39,7 @@ pub(crate) static MOTOR_RPM: AtomicU32 = AtomicU32::new(0);
 
 #[interrupt]
 fn TIM4() {
-    purifier_boards::on_deadline_interrupt(missed);
-}
-
-fn missed() {
-    if purifier_boards::debug_halt::debugger_attached() {
-        purifier_boards::sup_tick::recover_debug_halt();
-    } else {
-        fault::supervisor_deadline_missed();
-    }
-}
-
-fn feed_deadline(tick: &mut purifier_boards::sup_tick::SupTick) {
-    if tick.feed().is_err() {
-        missed();
-    } else {
-        health::note_supervisor_pass();
-    }
+    purifier_boards::on_deadline_interrupt(fault::supervisor_deadline_missed);
 }
 
 fn motor_params() -> Option<MotorParams> {
@@ -71,13 +54,10 @@ pub fn request_fault_clear() {
     CLEAR_FAULT.store(true, Ordering::Relaxed);
 }
 
-// Only the application owns the physical I/O, ISR wiring and fault injection.
-// Pulse accounting, safety and deadline feed ordering live in MotorLoop.
+// Only demand, panel state and reporting belong to this task adapter.
 struct MotorPort {
-    door: purifier_boards::DoorInput,
+    hardware: purifier_boards::Motor,
     filter: DoorFilter,
-    fan: purifier_boards::fan_clock::FanClock,
-    tick: purifier_boards::sup_tick::SupTick,
     previous: Option<Output<Rpm>>,
     mismatch_reported: bool,
 }
@@ -85,16 +65,16 @@ struct MotorPort {
 impl MotorIo<Rpm> for MotorPort {
     /// The contact interrupt stops the clock and retains short openings.
     async fn wait(&mut self) -> Instant {
-        purifier_boards::wait_for_tick().await;
+        self.hardware.wait().await;
         Instant::from_millis(embassy_time::Instant::now().as_millis())
     }
 
     fn door(&mut self, now: Instant) -> Door {
-        self.filter.sample(now, self.door.is_high())
+        self.filter.sample(now, self.hardware.interlocks() != 0)
     }
 
     fn pulses(&mut self) -> u32 {
-        purifier_boards::take_pulses()
+        self.hardware.pulse_delta()
     }
 
     fn measured(&mut self, rpm: u16) {
@@ -115,22 +95,19 @@ impl MotorIo<Rpm> for MotorPort {
 
     fn apply(&mut self, observed: Door, out: Output<Rpm>) -> Drive<Rpm> {
         status::publish(status::levels(observed, out.stall));
-        let clock = match out.drive {
-            Drive::Run(rpm) => NonZeroU16::new(rpm.whole_hz()).map_or(Drive::Stop, Drive::Run),
-            Drive::Stop => Drive::Stop,
+        let speed = match out.drive {
+            Drive::Run(rpm) => Some(rpm),
+            Drive::Stop => None,
         };
-        let applied = self.fan.apply(clock);
+        let applied = self.hardware.drive(speed);
         APPLIED_HZ.store(
             match applied {
-                Drive::Run(hz) => hz.get(),
+                Drive::Run(rpm) => rpm.whole_hz(),
                 Drive::Stop => 0,
             },
             Ordering::Relaxed,
         );
-        match applied {
-            Drive::Stop => Drive::Stop,
-            Drive::Run(_) => out.drive,
-        }
+        applied
     }
 
     fn report(&mut self, out: Output<Rpm>, applied: Drive<Rpm>, stopped: bool) {
@@ -163,20 +140,14 @@ impl MotorIo<Rpm> for MotorPort {
     }
 
     fn feed(&mut self) {
-        feed_deadline(&mut self.tick);
+        crate::motor::feed(&mut self.hardware);
     }
 }
 
 #[embassy_executor::task]
-async fn supervisor_task(
-    door: purifier_boards::DoorInput,
-    fan: purifier_boards::fan_clock::FanClock,
-    tick: purifier_boards::sup_tick::SupTick,
-) {
+async fn supervisor_task(hardware: purifier_boards::Motor) {
     let port = MotorPort {
-        door,
-        fan,
-        tick,
+        hardware,
         previous: None,
         mismatch_reported: false,
         filter: DoorFilter::new(
@@ -192,11 +163,7 @@ async fn supervisor_task(
 }
 
 /// Start the motor on SPI4 after the HAL has enabled all peripheral interrupts.
-pub(crate) fn start_motor(
-    door: purifier_boards::DoorInput,
-    fan: purifier_boards::fan_clock::FanClock,
-    tick: purifier_boards::sup_tick::SupTick,
-) {
+pub(crate) fn start_motor(hardware: purifier_boards::Motor) {
     let motor = purifier_boards::start_motor_executor();
-    motor.spawn(supervisor_task(door, fan, tick).expect("spawn supervisor task"));
+    motor.spawn(supervisor_task(hardware).expect("spawn supervisor task"));
 }

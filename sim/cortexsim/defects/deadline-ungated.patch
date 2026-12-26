@@ -6,7 +6,7 @@ Fails: masked_interrupts_close_the_hardware_gate: clock did not stop with interr
 
 --- a/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
-@@ -55,10 +55,6 @@
+@@ -52,10 +52,7 @@
          .modify(|w| w.set_ccp(CHANNEL, MOTOR.active_low));
      // The trigger routes the deadline timer's running state to this counter.
      // Even masked interrupts cannot keep the output clock running past expiry.
@@ -14,6 +14,7 @@ Fails: masked_interrupts_close_the_hardware_gate: clock did not stop with interr
 -        w.set_ts(FAN_TRIGGER);
 -        w.set_sms(embassy_stm32::pac::timer::vals::Sms::GATED_MODE);
 -    });
++    let _ = FAN_TRIGGER;
      let fan = Fan { _pwm: pwm };
-     #[cfg(feature = "mb3")]
-     {
+     FanDrive::new(fan, MOTOR.codec)
+ }

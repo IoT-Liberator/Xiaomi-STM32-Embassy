@@ -55,28 +55,26 @@ pub fn start_motor_executor() -> SendSpawner {
     EXECUTOR.start(line)
 }
 
-/// Wait for the forwarded tick below the critical-section mask.
-#[cfg(feature = "mb3")]
-pub async fn wait_for_tick() {
-    TICK.wait().await;
+#[cfg(feature = "ports")]
+pub(crate) fn stop() -> ! {
+    crate::start::fault(purifier_core::boot::why::DEADLINE);
 }
 
-#[cfg(feature = "ports")]
-pub(crate) fn missed() {
+pub(crate) fn missed(stop: fn() -> !) {
     if crate::debug_halt::debugger_attached() {
         sup_tick::recover_debug_halt();
     } else {
-        crate::start::fault(purifier_core::boot::why::DEADLINE);
+        stop();
     }
 }
 
 /// The deadline IRQ preempts critical sections. Signal only through SDIO.
 /// The application supplies the stop routine for its fault record and logger.
 #[inline(always)]
-pub fn on_deadline_interrupt(missed: impl FnOnce()) {
+pub fn on_deadline_interrupt(stop: fn() -> !) {
     match sup_tick::take_event() {
         sup_tick::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
-        sup_tick::TickEvent::DeadlineMissed => missed(),
+        sup_tick::TickEvent::DeadlineMissed => missed(stop),
         sup_tick::TickEvent::None => {}
     }
 }
@@ -84,13 +82,13 @@ pub fn on_deadline_interrupt(missed: impl FnOnce()) {
 #[cfg(feature = "vb4")]
 #[interrupt]
 fn TIM3() {
-    on_deadline_interrupt(missed);
+    on_deadline_interrupt(stop);
 }
 
 #[cfg(all(feature = "ports", not(feature = "vb4")))]
 #[interrupt]
 fn TIM4() {
-    on_deadline_interrupt(missed);
+    on_deadline_interrupt(stop);
 }
 
 #[interrupt]

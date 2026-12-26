@@ -1,7 +1,7 @@
 //! Independent handles handed to the 3H tasks in apps/purifier/src/runtime/mb3.rs.
 use crate::{
-    DoorInput, Oled, TouchInput,
-    drivers::{buzzer, fan, i2c, io::Serial, lights},
+    Oled, TouchInput,
+    drivers::{buzzer, i2c, io::Serial, lights},
 };
 use embassy_stm32::gpio::{Input, Output};
 /// Output lines that the stock firmware sets up at start-up. They are claimed and held at the
@@ -28,8 +28,7 @@ pub struct OledBus {
 }
 /// Initialized board peripherals.
 pub struct Board {
-    /// Dedicated supervisor cadence.
-    pub sup_tick: crate::sup_tick::SupTick,
+    pub(crate) motor: Option<super::Motor>,
     /// Interrupt-driven host link on USART1 PA9/PA10.
     pub link_uart: Serial,
     /// Particle sensor UART: PA12 RX and PA11 TX.
@@ -49,12 +48,8 @@ pub struct Board {
     pub idle: IdleLines,
     /// OLED panel.
     pub oled: OledBus,
-    /// Fan clock on PA1.
-    pub fan_clock: fan::FanClock,
     /// TIM8 channel 3 buzzer.
     pub buzzer: buzzer::Buzzer,
-    /// Door input on PB4, high means open.
-    pub door: DoorInput,
     /// Polled button input on PC12, with no internal pull.
     pub button: Input<'static>,
     /// The three air-quality LEDs (PA6, PA7, PB0).

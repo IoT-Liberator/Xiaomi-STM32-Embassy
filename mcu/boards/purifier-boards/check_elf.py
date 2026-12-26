@@ -94,8 +94,8 @@ EXTICR = {
 }
 
 INIT = "purifier_boards::init::init"
-DRIVE = "<purifier_boards::resources::control::Motor>::drive"
-FEED = "<purifier_boards::resources::control::Motor>::feed"
+DRIVE = "<purifier_boards::resources::motor::Motor>::drive"
+FEED = "<purifier_boards::resources::motor::Motor>::feed"
 EVENTS = "purifier_boards::drivers::contacts::EVENTS"
 
 

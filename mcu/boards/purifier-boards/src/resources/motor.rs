@@ -1,0 +1,115 @@
+//! One interrupt-owned motor, feedback counter, interlocks and deadline on every board.
+#[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+use crate::drivers::air_treatment;
+use crate::drivers::{
+    contacts::{EVENTS, Line},
+    deadline, fan,
+};
+#[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+use embassy_stm32::gpio::{Level, Output};
+use purifier_core::{Drive, profile::Rpm};
+
+/// Interrupt-task ownership of the drive, its safety inputs and its deadline.
+pub struct Motor {
+    pub(crate) fan: fan::Motor,
+    pub(crate) previous_pulses: u32,
+    pub(crate) deadline: crate::sup_tick::SupTick,
+    #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+    pub(crate) rail: Output<'static>,
+    #[cfg(feature = "meb1")]
+    pub(crate) release: Output<'static>,
+    pub(crate) _tach: Line,
+    pub(crate) contact: Line,
+    pub(crate) lid: Option<Line>,
+}
+
+impl Motor {
+    /// Count only a completed refresh as evidence of supervisor progress.
+    /// The slot application supplies its logging fault handler.
+    #[inline(never)]
+    pub fn feed(&mut self, #[cfg(feature = "mb3")] stop: fn() -> !) -> bool {
+        if self.deadline.feed().is_ok() {
+            return true;
+        }
+        #[cfg(feature = "ports")]
+        let stop = deadline::stop;
+        deadline::missed(stop);
+        false
+    }
+
+    /// Wait for the next supervisor compare event.
+    pub async fn wait(&mut self) {
+        deadline::TICK.wait().await;
+    }
+
+    /// Active-high open contacts (primary: bit 0, upper lid: bit 1).
+    /// Includes short opening pulses since the previous read.
+    pub fn interlocks(&self) -> u8 {
+        EVENTS.contacts(
+            self.contact.is_high(),
+            self.lid.as_ref().is_some_and(Line::is_high),
+        )
+    }
+
+    /// Outputs of the 4 and 4 Pro beside the fan. The motor output goes low
+    /// only behind the fan's own stop.
+    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    pub fn rail(&mut self, rail: bool) {
+        self.rail.set_level(Level::from(rail));
+    }
+
+    /// Supply and release of the motor. The clock comes later and goes first.
+    #[cfg(feature = "meb1")]
+    pub fn motor(&mut self, supply: bool, release: bool) {
+        self.rail.set_level(Level::from(supply));
+        self.release.set_level(Level::from(release));
+    }
+
+    /// Ionizer, or plasma and UV on Elite. An open contact, also one that was
+    /// open since the last pass, keeps them off here too.
+    #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+    pub fn air_treatment(&mut self, ionizer_or_plasma: bool, uv: bool) {
+        critical_section::with(|_| {
+            let closed = !self.inhibited();
+            air_treatment::set(ionizer_or_plasma && closed, uv && closed);
+        });
+    }
+
+    /// Compatibility spelling for callers of the board API.
+    #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+    pub fn charge(&mut self, ionizer: bool, uv: bool) {
+        self.air_treatment(ionizer, uv);
+    }
+
+    fn inhibited(&self) -> bool {
+        EVENTS.inhibited() || self.contact.is_high() || self.lid.as_ref().is_some_and(Line::is_high)
+    }
+
+    /// Wrapping total of the feedback edges selected by the motor profile.
+    pub fn pulses(&mut self) -> u32 {
+        EVENTS.pulses()
+    }
+
+    /// Count edges since the last supervisor pass, also across counter wrap.
+    pub fn pulse_delta(&mut self) -> u32 {
+        let total = self.pulses();
+        let delta = total.wrapping_sub(self.previous_pulses);
+        self.previous_pulses = total;
+        delta
+    }
+
+    /// Return the actual drive after the final contact and divider checks.
+    /// The EXTI stop and the task must not interleave register writes.
+    // Keep this boundary callable from the linked ELF register probe.
+    #[inline(never)]
+    pub fn drive(&mut self, rpm: Option<Rpm>) -> Drive<Rpm> {
+        critical_section::with(|_| {
+            let request = if self.inhibited() {
+                Drive::Stop
+            } else {
+                rpm.map_or(Drive::Stop, Drive::Run)
+            };
+            self.fan.apply(request)
+        })
+    }
+}

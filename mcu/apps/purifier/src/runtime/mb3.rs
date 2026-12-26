@@ -25,7 +25,8 @@ pub(crate) fn start(spawner: Spawner) {
     // A probe attach must not trip the supervisor deadline.
     purifier_boards::debug_halt::freeze_supervisor_timers_on_halt();
     RESET_CAUSE.store(purifier_boards::take_reset_cause(), Ordering::Relaxed);
-    let board = purifier_boards::init();
+    let mut board = purifier_boards::init();
+    let motor = board.take_motor();
     purifier_boards::watchdog::feed();
     let nv_image = cortex_m::singleton!(: [u8; eeprom_3h::SIZE] = [0xFF; eeprom_3h::SIZE])
         .expect("EEPROM image buffer taken once");
@@ -54,7 +55,7 @@ pub(crate) fn start(spawner: Spawner) {
     spawner.spawn(touch::touch_task(board.touch_i2c, board.touch_irq).expect("spawn touch task"));
     spawner.spawn(filter::filter_task().expect("spawn filter task"));
     spawner.spawn(i2c1::i2c1_task(board.th_i2c, nv_image, rfid_reset).expect("spawn I2C1 task"));
-    mb3::start_motor(board.door, board.fan_clock, board.sup_tick);
+    mb3::start_motor(motor);
     // SAFETY: every driver exists and every interrupt line has its level; no critical section
     // is active. Nothing has run with interrupts unmasked since the bootloader's hand-off.
     unsafe { purifier_boards::critical::unmask() };

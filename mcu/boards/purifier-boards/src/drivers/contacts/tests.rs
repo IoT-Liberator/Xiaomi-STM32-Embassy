@@ -70,7 +70,6 @@ fn touch_acknowledgement_preserves_door_and_feedback_for_their_vectors() {
     assert!(!events.inhibited());
     events.record(MB3, MB3.pending(1 << 4, snapshot));
     assert!(events.inhibited());
-    assert_eq!(events.take_pulses(), 1);
-    assert_eq!(events.take_pulses(), 0);
+    assert_eq!(events.pulses(), 1);
     assert_eq!(events.contacts(false, false), 1);
 }

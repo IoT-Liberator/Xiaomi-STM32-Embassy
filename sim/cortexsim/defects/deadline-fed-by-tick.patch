@@ -4,8 +4,8 @@ Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: clock did not 
 
 --- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
-@@ -76,5 +76,10 @@
- pub fn on_deadline_interrupt(missed: impl FnOnce()) {
+@@ -74,5 +74,10 @@
+ pub fn on_deadline_interrupt(stop: fn() -> !) {
      match sup_tick::take_event() {
 -        sup_tick::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
 +        sup_tick::TickEvent::Tick => {
@@ -14,5 +14,5 @@ Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: clock did not 
 +                .write_value(embassy_stm32::pac::timer::regs::CntCore(0));
 +            NVIC::pend(interrupt::SDIO);
 +        }
-         sup_tick::TickEvent::DeadlineMissed => missed(),
+         sup_tick::TickEvent::DeadlineMissed => missed(stop),
          sup_tick::TickEvent::None => {}

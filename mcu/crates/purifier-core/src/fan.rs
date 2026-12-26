@@ -32,6 +32,10 @@ impl Divider {
 pub trait TimerCodec {
     /// A positive nominal speed, or a frequency in whole Hz.
     type Speed: Copy + Eq;
+    /// Changes within a single timer step need no stop and restart.
+    fn same_output(&self, a: Self::Speed, b: Self::Speed) -> bool {
+        a == b
+    }
     /// Return None if the period cannot be represented.
     fn divider(&self, speed: Self::Speed) -> Option<Divider>;
 }
@@ -74,6 +78,12 @@ pub enum RpmTimer {
 
 impl TimerCodec for RpmTimer {
     type Speed = Rpm;
+    fn same_output(&self, a: Rpm, b: Rpm) -> bool {
+        match self {
+            Self::WholeHz32 { .. } => a.whole_hz() == b.whole_hz(),
+            _ => a == b,
+        }
+    }
     fn divider(&self, speed: Rpm) -> Option<Divider> {
         let (psc, ticks, ccr) = match *self {
             Self::WholeHz32 { timer_hz } => {
@@ -124,8 +134,12 @@ impl<H: FanHw, C: TimerCodec> FanDrive<H, C> {
     }
     /// Apply a request and return the drive actually applied.
     pub fn apply(&mut self, drive: Drive<C::Speed>) -> Drive<C::Speed> {
-        if self.current == Some(drive) {
-            return drive;
+        match (self.current, drive) {
+            (Some(Drive::Stop), Drive::Stop) => return drive,
+            (Some(Drive::Run(old)), Drive::Run(new)) if self.codec.same_output(old, new) => {
+                return drive;
+            }
+            _ => {}
         }
         self.hw.clock_stop();
         let divider = match drive {
@@ -198,6 +212,24 @@ mod tests {
         assert_eq!(d.apply(Drive::Stop), Drive::Stop);
         assert_eq!(d.hw.log, [Call::Stop]);
     }
+    #[test]
+    fn a_whole_hz_drive_keeps_the_counter_running_within_one_clock_step() {
+        let mut d = FanDrive::new(
+            Mock::default(),
+            RpmTimer::WholeHz32 {
+                timer_hz: FAN_TIMER_HZ,
+            },
+        );
+        let rpm = |v| Drive::Run(Rpm::new(v).unwrap());
+        assert_eq!(d.apply(rpm(390)), rpm(390));
+        assert_eq!(d.hw.log.last(), Some(&Call::Start(divider(97))));
+        d.hw.log.clear();
+        assert_eq!(d.apply(rpm(391)), rpm(391));
+        assert_eq!(d.hw.log, []);
+        assert_eq!(d.apply(rpm(392)), rpm(392));
+        assert_eq!(d.hw.log, [Call::Stop, Call::Start(divider(98))]);
+    }
+
     #[test]
     fn a_speed_the_timer_cannot_make_stops() {
         let mut d = FanDrive::new(Mock::default(), WholeHz::<1>);

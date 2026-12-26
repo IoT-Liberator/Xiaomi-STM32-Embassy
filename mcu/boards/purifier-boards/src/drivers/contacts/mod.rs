@@ -70,14 +70,8 @@ impl Events {
         }
     }
 
-    #[cfg(any(test, feature = "ports"))]
     pub(crate) fn pulses(&self) -> u32 {
         self.pulses.load(Relaxed)
-    }
-
-    #[cfg(any(test, feature = "mb3"))]
-    fn take_pulses(&self) -> u32 {
-        self.pulses.swap(0, Relaxed)
     }
 
     pub(crate) fn inhibited(&self) -> bool {
@@ -95,33 +89,6 @@ impl Events {
             | (u8::from(down[1]) << 1)
             | (u8::from(down[2]) << 2)
     }
-}
-
-/// Door and tachometer pins held by the 3H supervisor task.
-#[cfg(feature = "mb3")]
-pub struct DoorInput {
-    pub(crate) door: Line,
-    pub(crate) _tach: Line,
-}
-
-#[cfg(feature = "mb3")]
-impl DoorInput {
-    /// Consume the latched edge and sample the current contact.
-    pub fn is_high(&self) -> bool {
-        EVENTS.contacts(self.door.is_high(), false) != 0
-    }
-}
-
-/// Rising edges since the last speed sample.
-#[cfg(feature = "mb3")]
-pub fn take_pulses() -> u32 {
-    EVENTS.take_pulses()
-}
-
-#[cfg(feature = "mb3")]
-pub(crate) fn inhibited() -> bool {
-    // The timer adapter needs a final PB4 sample while DoorInput owns the pin.
-    EVENTS.inhibited() || embassy_stm32::pac::GPIOB.idr().read().0 & wiring::LINES.door != 0
 }
 
 /// Touch controller event line. Rearm it only when the task can read the controller.

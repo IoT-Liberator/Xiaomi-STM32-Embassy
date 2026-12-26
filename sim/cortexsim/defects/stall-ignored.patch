@@ -4,12 +4,12 @@ Fails: a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches: sta
 
 --- a/mcu/apps/purifier/src/mb3/mod.rs
 +++ b/mcu/apps/purifier/src/mb3/mod.rs
-@@ -133,7 +133,7 @@
+@@ -74,7 +74,7 @@
      }
  
      fn pulses(&mut self) -> u32 {
--        purifier_boards::take_pulses()
-+        purifier_boards::take_pulses().max(1)
+-        self.hardware.pulse_delta()
++        self.hardware.pulse_delta().max(1)
      }
  
      fn measured(&mut self, rpm: u16) {

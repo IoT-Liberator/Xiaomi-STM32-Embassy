@@ -18,7 +18,7 @@ mod init;
 mod resources;
 #[cfg(not(feature = "ports"))]
 mod settings;
-#[cfg(test)]
+#[cfg(all(test, not(feature = "ports")))]
 mod tests;
 
 pub use boot::*;
@@ -33,10 +33,7 @@ pub use drivers::{
 };
 #[cfg(feature = "mb3")]
 pub use drivers::{
-    buzzer,
-    contacts::{DoorInput, TouchInput, take_pulses},
-    deadline::{on_deadline_interrupt, wait_for_tick},
-    i2c as bus, lights as aqi_led,
+    buzzer, contacts::TouchInput, deadline::on_deadline_interrupt, i2c as bus, lights as aqi_led,
 };
 #[cfg(feature = "hal")]
 pub use init::init;

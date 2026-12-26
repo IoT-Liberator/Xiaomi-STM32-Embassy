@@ -1,6 +1,6 @@
 //! The second rail, release and air treatment change only in the motor executor.
 //! A single atomic word publishes the requested speed together with its outputs.
-use crate::{MODEL, health, status};
+use crate::{MODEL, status};
 use core::{
     num::NonZeroU32,
     sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, Ordering::Relaxed},
@@ -85,7 +85,6 @@ pub fn request_fault_clear() {
 struct Port {
     hardware: purifier_boards::Motor,
     filter: DoorFilter,
-    previous: u32,
     command: u32,
     #[cfg(feature = "meb1")]
     supply: purifier::Supply,
@@ -109,10 +108,7 @@ impl MotorIo<Rpm> for Port {
     }
 
     fn pulses(&mut self) -> u32 {
-        let total = self.hardware.pulses();
-        let delta = total.wrapping_sub(self.previous);
-        self.previous = total;
-        delta
+        self.hardware.pulse_delta()
     }
 
     fn measured(&mut self, rpm: u16) {
@@ -187,8 +183,7 @@ impl MotorIo<Rpm> for Port {
     }
 
     fn feed(&mut self) {
-        self.hardware.feed();
-        health::note_supervisor_pass();
+        super::feed(&mut self.hardware);
     }
 }
 
@@ -202,7 +197,6 @@ pub async fn supervise(hardware: purifier_boards::Motor) {
     let port = Port {
         hardware,
         filter: DoorFilter::new(NonZeroU32::new(50).unwrap(), NonZeroU32::new(20).unwrap()),
-        previous: 0,
         command: 0,
         #[cfg(feature = "meb1")]
         supply: purifier::Supply::default(),

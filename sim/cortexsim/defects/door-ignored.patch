@@ -4,12 +4,12 @@ Fails: an_open_door_stops_the_fan_clock_within_50_ms: supervisor missed the open
 
 --- a/mcu/apps/purifier/src/mb3/mod.rs
 +++ b/mcu/apps/purifier/src/mb3/mod.rs
-@@ -130,7 +130,8 @@
+@@ -70,7 +70,8 @@
      }
  
      fn door(&mut self, now: Instant) -> Door {
--        self.filter.sample(now, self.door.is_high())
-+        let _ = self.filter.sample(now, self.door.is_high());
+-        self.filter.sample(now, self.hardware.interlocks() != 0)
++        let _ = self.filter.sample(now, self.hardware.interlocks() != 0);
 +        Door::Closed
      }
  
