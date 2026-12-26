@@ -2,9 +2,16 @@
 //! `control.rs` publishes `DEMAND_RPM`. `MotorPort::apply` passes RPM to
 //! the shared `Motor::drive`. The timer profile quantizes them to whole Hz.
 //! The last interlock is in `boards/purifier-boards/src/resources/motor.rs`.
-//! A stall survives reset via `boot/boot_attempt.rs`. To clear it, the gesture
-//! in `crates/ui/src/keys/panel/release.rs` produces `RestartFan`. The application
-//! forwards it from `apply_panel` in `control.rs` to `request_fault_clear` here.
+//!
+//! **Stall recovery.** `MotorPort::report` saves the latch in retained RAM.
+//! `boot/boot_attempt.rs` preserves it across warm resets. `supervisor_task`
+//! restores it before the first motor pass.
+//!
+//! In crates/ui/src/keys, `panel/release.rs` arms the restart on release.
+//! Only the next Touch press within the window emits `Effect::RestartFan`
+//! (`Panel::press` in `panel.rs`). `oled.rs` sends it to `control.rs`.
+//! `apply_panel` calls `request_fault_clear` here. `MotorLoop::pass` consumes
+//! the request and rechecks the interlocks before applying any drive.
 
 pub(crate) mod aqi_led;
 pub(crate) mod beep;
@@ -50,7 +57,7 @@ fn motor_params() -> Option<MotorParams> {
     MotorParams::new(purifier_boards::motor_params()).ok()
 }
 
-/// Fan restart asked on the panel (fault screen, door closed, confirmed).
+/// One pending local confirmation. Clearing the fault never bypasses the door interlock.
 static CLEAR_FAULT: AtomicBool = AtomicBool::new(false);
 
 /// Clear the motor fault latch at the supervisor's next step.

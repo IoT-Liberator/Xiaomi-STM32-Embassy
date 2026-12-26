@@ -105,7 +105,8 @@ the build number provided by the packaging tool.
 ## MCU update hold
 
 `down update_fw` suppresses further application traffic and requests zero
-motor demand. On **3H**, the application
+motor demand. The [application](../mcu/apps/purifier/src/runtime/update.rs)
+selects the receiver. On **3H**, the application
 silences the buzzer and waits for standstill or the 1 s stop deadline.
 It flushes UART, waits 5 ms, checks again and invokes [update entry](UPDATE_ENTRY.md).
 The [stock bootloader](STOCK_BOOTLOADER.md) handles the transfer. After

@@ -8,6 +8,8 @@
 //! For GET 91:5 see `version.rs` and `tests/service91.rs` in this crate.
 //! `poll_tx` builds the view in `host_link/report_state.rs` before dispatching
 //! through `miio-device/src/device/downlink.rs`.
+//! For firmware transfers, `on_bytes` records the request. The application
+//! selects the receiver in `mcu/apps/purifier/src/runtime/update.rs`.
 
 mod actions;
 mod report_state;
@@ -226,14 +228,17 @@ impl Front {
         core::mem::take(&mut self.miio_update_silence)
     }
 
-    /// Whether a MIIO `down update_fw` is being served: the application must request zero speed.
+    /// An accepted `down update_fw` requires zero speed on every board.
+    /// Elite starts its own receiver once the motor executor cuts power.
+    /// It uses this flag directly. See `runtime/update.rs` in the application.
     #[must_use]
     pub const fn update_hold(&self) -> bool {
         self.miio_update_at.is_some()
     }
 
-    /// Whether the hand-over to the original bootloader is due: the fan stands still, or the
-    /// longest wait for it has passed.
+    /// For transfers received by the loader, wait for standstill or the deadline.
+    /// The 3H checks again after draining its UART. The other loader-driven
+    /// boards set a page mark. Elite uses [Self::update_hold] instead.
     #[must_use]
     pub fn handover_due(&self, now_ms: u64) -> bool {
         self.miio_update_at.is_some_and(|at| {

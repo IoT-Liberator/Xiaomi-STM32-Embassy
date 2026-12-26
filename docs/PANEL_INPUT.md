@@ -56,8 +56,13 @@ the lock event. Child lock blocks normal changes but allows the two-key
 combination and the fan restart prompt. A door or fault blocks ordinary
 settings changes and pairing. The update screen suppresses gestures.
 
-Confirm filter reset or fan restart with a touch within 5 s. Back or expiry
-cancels the prompt. Filter reset restarts the usage account and requests
+[Releasing the held key](../mcu/crates/ui/src/keys/panel/release.rs) opens
+the prompt. [The next press](../mcu/crates/ui/src/keys/panel.rs) confirms
+it only for Touch, strictly before 5 s have elapsed. Back or expiry cancels
+the prompt. The [gesture tests](../mcu/crates/ui/tests/gestures.rs) compare
+4,999 ms and 5,000 ms without a timer tick between release and confirmation.
+
+Filter reset restarts the usage account and requests
 updates to the [filter tag](DRIVER_RFID.md) and [EEPROM](DRIVER_EEPROM.md).
 Fan restart requests a latch clear from the [supervisor](SUPERVISOR.md).
 Other inhibits continue to apply. A factory reset switches the unit off, as

@@ -1,4 +1,6 @@
-//! One firmware entry. The 3H runs separate peripheral tasks (`runtime/mb3.rs`).
+//! One firmware entry. `apps/purifier/build.rs` resolves the Cargo feature
+//! to a product, then sets `cfg(hardware)` for that product's board.
+//! The 3H runs separate peripheral tasks (`runtime/mb3.rs`).
 //! Elite, 4, 4 Pro and Smartmi share the Ports loop (`runtime/ports.rs`).
 //! Both schedules use `purifier_runtime::Cycle` and the motor task in `motor.rs`.
 //! For control through the PWM registers see `motor.rs`. For the installed

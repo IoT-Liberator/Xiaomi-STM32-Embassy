@@ -4,7 +4,9 @@ The MCU polls the host with `get_down`. An exact `down update_fw`
 reply stops normal MIIO traffic and removes fan demand. The application
 ignores an unsolicited command or a command with extra words. All but the 3H
 also take `down update_fw auto` and `down update_fw force`. See
-[the link service](LINK_SERVICE.md) for normal polling.
+[the link service](LINK_SERVICE.md) for normal polling. The
+[update dispatcher](../mcu/apps/purifier/src/runtime/update.rs) selects
+the receiver. [Startup from the loader](HANDOFF.md) runs in the opposite direction.
 
 | Controller | After the request |
 | --- | --- |
@@ -39,7 +41,7 @@ first attempt. The path has also been used on a 3H to restore the original MCU f
 
 ## 4, 4 Pro and Smartmi
 
-Every image of these three and of the Elite carries the name of its board followed by
+Every image of these three and of the Elite carries its product selector followed by
 ` stock-loader`. `cargo xtask pack` refuses an ELF without it. **An application without
 such a way could be replaced only over SWD.**
 

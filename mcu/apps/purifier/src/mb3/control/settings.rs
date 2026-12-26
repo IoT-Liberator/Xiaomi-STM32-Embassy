@@ -2,6 +2,7 @@
 //! Controller::restore_untouched in crates/purifier-core/src/controller.rs
 //! preserves commands received during startup. The worker in ../nv.rs flushes
 //! changes via sync_field and write_verified in crates/purifier-sensors/src/storage.rs.
+//! The initial read uses `load_verified` in crates/drivers/ee24/src/lib.rs.
 use product_inputs::nv::Stored;
 
 /// The stock values of a recognised EEPROM image.

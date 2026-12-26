@@ -1,5 +1,6 @@
 //! Restore the 3H peripherals after its slot loader hands off. The rest of
 //! the boards clean up their inherited state in start.rs.
+//! For the opposite direction, a 3H firmware update, see `update_entry.rs`.
 
 // RM0402 §6.3.1–6.3.14, and Arm Cortex-M4 Devices Generic User Guide §4.3–4.4.
 // External interrupt numbers 0 through 96 require ceil(97 / 32) words.

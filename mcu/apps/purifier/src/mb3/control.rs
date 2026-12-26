@@ -3,8 +3,8 @@
 //! The UART speaks MIIO, with our service 91 once the ESP32 read 91:1 (`docs/MIIO_EXTENSIONS.md`).
 //! The fan demand below does not treat a silent host as a stop.
 //! See `../motor.rs` for the path from `DEMAND_RPM` to the timer. For the
-//! installed version see `mcu/crates/link-service/src/version.rs`. The update
-//! handoff below is exercised in `sim/cortexsim/tests/update.rs`.
+//! installed version see `mcu/crates/link-service/src/version.rs`. After replies,
+//! `runtime/update.rs` checks standstill before the 3H loader takes over.
 use crate::mb3::{DEMAND_RPM, MOTOR_RPM, STANDSTILL};
 use crate::mb3::{pm::PM_READING, th::TH_READING};
 use crate::status;
@@ -273,23 +273,7 @@ async fn run(mut uart: impl Read + Write) {
                 break;
             }
         }
-        // The supervisor wakes this task at standstill even when the host
-        // sends no more bytes after requesting an update.
-        link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
-        if link.handover_due(embassy_time::Instant::now().as_millis()) {
-            let _ = embassy_time::with_timeout(Duration::from_millis(60), uart.flush()).await;
-            Timer::after(Duration::from_millis(5)).await;
-            // The awaits above took time: decide on a fresh reading. A fan that
-            // turns again delays the hand-over, by a second at most.
-            let now_ms = embassy_time::Instant::now().as_millis();
-            link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
-            if link.handover_due(now_ms) {
-                // No flush of the log here: a blocked log transport must not be able to
-                // hold an accepted hand-over.
-                defmt::info!("update: entering the stock update window");
-                purifier_boards::update_entry::enter();
-            }
-        }
+        crate::runtime::update::slot_loader(&mut link, &mut uart).await;
     }
 }
 

@@ -40,7 +40,7 @@ pinout! {
     pm_rx: PA12,
     pm_tx: PA11,
     buzzer_timer: TIM8,
-    buzzer: PC8,
+    buzzer: PC8, // Buzzer tone on TIM8 CH3
     red_timer: TIM3,
     green_timer: TIM13,
     orange_timer: TIM14,

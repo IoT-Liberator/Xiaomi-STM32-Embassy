@@ -1,7 +1,11 @@
 //! Board scheduling. The 3H bootloader hands over with interrupts masked.
 //! Boards with Ports give the application a single owner of the shared buses.
 //! Both schedules call identity here once before serving MIIO requests.
+//! Firmware updates flow in the opposite direction. `runtime/update.rs`
+//! selects the transfer protocol after the shared MIIO request.
 use link_service::{FwVersion, Identity, LastStop};
+
+pub(crate) mod update;
 
 #[cfg(hardware = "mb3")]
 pub(crate) mod mb3;

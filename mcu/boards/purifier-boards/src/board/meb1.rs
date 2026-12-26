@@ -18,7 +18,7 @@ pinout! {
     reserve(p) [
         af(p.PA11, 8),
         af(p.PA12, 8), // USART6
-        af(p.PA7, 9),  // TIM14 tone
+        af(p.PA7, 9),  // Buzzer tone on TIM14 CH1
         af(p.PA9, 1),
         af(p.PA15, 1),
         af(p.PB10, 1),

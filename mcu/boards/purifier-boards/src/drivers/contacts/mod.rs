@@ -3,6 +3,8 @@
 //! openings even if the contact has already closed by the time it runs.
 //! See `resources/motor.rs` for the final interlock and pulse accounting.
 //! The edge and pulses per revolution come from `crates/profiles/src/motor.rs`.
+//! `init.rs` enables the edges. Only 4 and 4 Pro have a separate lid input
+//! (`board/mb5.rs` and `board/vb4.rs`).
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 #[cfg(feature = "hal")]

@@ -1,5 +1,8 @@
 //! The state of the two keys and what a press starts. The display task feeds [`Panel::dispatch`]
 //! with key edges and the time.
+//! Releasing a long press arms a confirmation in `panel/release.rs`.
+//! `press` consumes it on the next key edge. Only Touch can confirm it.
+//! `panel/held.rs` also expires the prompt when no further edge arrives.
 
 use crate::keys::{
     Effect, Effects, Key,
@@ -115,6 +118,12 @@ impl Panel {
         out
     }
 
+    fn arm_confirmation(&mut self, action: ConfirmAction, now: u64, st: &Status, ui: &mut Ui) {
+        self.confirm = Some((action, now.saturating_add(crate::keys::CONFIRM_MS)));
+        self.tick(now, st, ui);
+    }
+
+    // An edge can arrive before the next timer tick. Check its timestamp here too.
     fn press(&mut self, key: Key, now: u64, st: &Status, ui: &mut Ui, out: &mut Effects) {
         let asleep = ui.asleep(now, st);
         ui.input(now);

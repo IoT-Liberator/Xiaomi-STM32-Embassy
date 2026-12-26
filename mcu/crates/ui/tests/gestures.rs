@@ -1,4 +1,4 @@
-//! Front-panel gestures, one test per row of the input specification, plus refusals.
+//! Front-panel gestures from debounced edges through confirmation or cancellation.
 #![allow(
     clippy::unwrap_used,
     clippy::panic,
@@ -109,7 +109,7 @@ fn hold_action(o: Option<Overlay>) -> Option<HoldAction> {
 }
 
 #[test]
-fn row1_short_touch_is_the_next_mode() {
+fn short_touch_is_the_next_mode() {
     let mut r = Rig::new(st());
     r.hold(Key::Touch, 200);
     assert_eq!(r.actions(), [Effect::NextMode]);
@@ -117,7 +117,7 @@ fn row1_short_touch_is_the_next_mode() {
 }
 
 #[test]
-fn row2_touch_held_three_seconds_switches_power() {
+fn touch_held_three_seconds_switches_power() {
     let mut r = Rig::new(st());
     r.edge(Key::Touch, true);
     r.wait(1_500);
@@ -146,7 +146,7 @@ fn touch_released_before_the_ring_fills_is_cancelled() {
 }
 
 #[test]
-fn row3_short_back_is_the_next_brightness() {
+fn short_back_is_the_next_brightness() {
     let mut r = Rig::new(st());
     r.hold(Key::Back, 100);
     assert_eq!(r.actions(), [Effect::NextBrightness]);
@@ -154,7 +154,7 @@ fn row3_short_back_is_the_next_brightness() {
 }
 
 #[test]
-fn row4_back_held_three_to_six_seconds_switches_sound() {
+fn back_held_three_to_six_seconds_switches_sound() {
     let mut r = Rig::new(st());
     r.edge(Key::Back, true);
     r.wait(2_000);
@@ -166,7 +166,7 @@ fn row4_back_held_three_to_six_seconds_switches_sound() {
 }
 
 #[test]
-fn row5_back_held_six_to_ten_seconds_asks_for_the_code_with_the_extensions_only() {
+fn back_held_six_to_ten_seconds_asks_for_the_code_with_the_extensions_only() {
     let mut r = Rig::new(st());
     r.edge(Key::Back, true);
     r.wait(7_000);
@@ -198,7 +198,7 @@ fn back_held_past_ten_seconds_is_cancelled() {
 }
 
 #[test]
-fn row6_both_keys_five_seconds_then_release_is_pairing() {
+fn both_keys_five_seconds_then_release_is_pairing() {
     let mut r = Rig::new(st());
     r.edge(Key::Touch, true);
     r.wait(200);
@@ -269,7 +269,7 @@ fn both_keys_released_before_five_seconds_are_cancelled() {
 }
 
 #[test]
-fn row7_with_the_child_lock_the_combination_also_unlocks() {
+fn with_the_child_lock_the_combination_also_unlocks() {
     let mut locked = st();
     locked.child_lock = true;
     let mut r = Rig::new(locked);
@@ -288,7 +288,7 @@ fn row7_with_the_child_lock_the_combination_also_unlocks() {
 }
 
 #[test]
-fn row8_both_keys_fifteen_seconds_is_a_factory_reset_without_release() {
+fn both_keys_fifteen_seconds_is_a_factory_reset_without_release() {
     let mut r = Rig::new(st());
     r.edge(Key::Touch, true);
     r.edge(Key::Back, true);
@@ -302,7 +302,7 @@ fn row8_both_keys_fifteen_seconds_is_a_factory_reset_without_release() {
 }
 
 #[test]
-fn row9_door_open_back_five_seconds_then_a_tap_resets_the_filter() {
+fn door_open_back_five_seconds_then_a_tap_resets_the_filter() {
     let mut door = st();
     door.door_open = true;
     let mut r = Rig::new(door);
@@ -350,7 +350,7 @@ fn a_back_press_in_the_confirmation_cancels_it() {
 }
 
 #[test]
-fn row10_fault_touch_three_seconds_then_a_tap_restarts_the_fan() {
+fn fault_touch_three_seconds_then_a_tap_restarts_the_fan() {
     let mut fault = st();
     fault.fault = Some(1);
     fault.child_lock = true;
@@ -367,8 +367,29 @@ fn row10_fault_touch_three_seconds_then_a_tap_restarts_the_fan() {
             ..
         })
     ));
-    r.hold(Key::Touch, 100);
+    assert!(r.actions().is_empty());
+    r.edge(Key::Touch, true);
     assert_eq!(r.actions(), [Effect::RestartFan]);
+    r.edge(Key::Touch, false);
+    assert_eq!(r.actions(), [Effect::RestartFan]);
+}
+
+#[test]
+fn restart_requires_a_touch_strictly_before_confirmation_expires() {
+    // No intervening tick. The edge handler must enforce the deadline itself.
+    for (delay_ms, key, expected) in [
+        (4_999, Key::Touch, Some(Effect::RestartFan)),
+        (5_000, Key::Touch, None),
+        (4_999, Key::Back, None),
+    ] {
+        let mut fault = st();
+        fault.fault = Some(1);
+        let mut r = Rig::new(fault);
+        r.hold(Key::Touch, 3_000);
+        r.now += delay_ms;
+        r.edge(key, true);
+        assert_eq!(r.actions(), expected.as_slice(), "{delay_ms} ms, {key:?}");
+    }
 }
 
 #[test]

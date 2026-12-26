@@ -2,6 +2,8 @@
 //! The parser in `crates/drivers/pms/src/lib.rs` checks the frame. Only a
 //! complete reading enters `PM_READING`. `crates/purifier-runtime/src/fresh_readings.rs`
 //! uses the age limit from `boards/purifier-boards/src/settings.rs`.
+//! `crates/purifier-sensors/src/pm.rs` timestamps the completed frame.
+//! `sim/cortexsim/tests/particles.rs` exercises corruption and silence.
 use core::cell::Cell;
 use drv_pms::{
     Kind,

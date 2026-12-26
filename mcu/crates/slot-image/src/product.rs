@@ -83,6 +83,7 @@ pub enum Model {
 ///   `motor/outputs.rs` and `health.rs` (Elite can qualify without a host reply).
 ///   `main.rs` and `runtime.rs` select `runtime/ports.rs`, with climate and keys
 ///   under runtime/ports/, or `runtime/mb3.rs`, with individual tasks in mb3/.
+///   Select the update receiver in `runtime/update.rs`.
 ///   For the first panel-free board omit the UI dependency, pins and tasks
 ///   together while keeping control and motor supervision.
 /// * Extend host fixtures near each affected crate, apps/purifier/tests/replay.rs,

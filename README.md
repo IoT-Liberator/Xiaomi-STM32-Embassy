@@ -43,6 +43,8 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | --- | --- |
 | [Application entry](mcu/apps/purifier/src/main.rs) | Board selection, startup and task layout |
 | [Motor task](mcu/apps/purifier/src/motor.rs) | Auto demand, independent supervision and timer registers |
+| [Motor fault recovery](mcu/apps/purifier/src/mb3/mod.rs) | Retained fault, two-step confirmation on 3H and supervisor decision |
+| [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | Who receives the file, when the motor stops and what the loader sees |
 | [Installed version](mcu/crates/link-service/src/version.rs) | The MIIO GET path, slot header, Cargo version and build ID |
 | [Model definition](mcu/crates/slot-image/src/product.rs) | Adding a purifier on an existing board, new hardware and simulation coverage |
 | [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |
@@ -111,6 +113,7 @@ These tests do not establish that a physical bootloader accepts the image.
 
 ## Documentation
 
+- [Source readability](docs/SOURCE_READABILITY.md) defines how to evaluate a first reading and distinguish evidence from inference.
 - [Release notes](CHANGELOG.md) list what changed for each model.
 - [Documentation index](docs/README.md) groups the hardware, driver, control,
   protocol and test references by task and model.

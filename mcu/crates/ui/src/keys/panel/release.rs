@@ -1,9 +1,10 @@
 //! What letting go of a key does, by how long it was held. Called by [`Panel::key`].
+//! RestartFan and ResetFilter arm a prompt here. See `Panel::press` in
+//! `../panel.rs` for the separate Touch edge that emits the effect.
 
 use super::Panel;
 use crate::keys::{
-    CODE_MS, COMBO_PAIR_MS, CONFIRM_MS, Effect, Effects, FILTER_MS, POWER_MS, RESTART_MS, SHORT_MS,
-    SOUND_MS,
+    CODE_MS, COMBO_PAIR_MS, Effect, Effects, FILTER_MS, POWER_MS, RESTART_MS, SHORT_MS, SOUND_MS,
 };
 use crate::screens::BrightnessView;
 use crate::{ConfirmAction, Note, Overlay, Status, Ui};
@@ -85,8 +86,7 @@ impl Panel {
         self.unshow(ui);
         if fault {
             if e >= RESTART_MS {
-                self.confirm = Some((ConfirmAction::RestartFan, now.saturating_add(CONFIRM_MS)));
-                self.tick(now, st, ui);
+                self.arm_confirmation(ConfirmAction::RestartFan, now, st, ui);
             } else {
                 self.note(ui, Note::Cancelled, now);
             }
@@ -111,8 +111,7 @@ impl Panel {
         if st.door_open {
             self.unshow(ui);
             if e >= FILTER_MS {
-                self.confirm = Some((ConfirmAction::ResetFilter, now.saturating_add(CONFIRM_MS)));
-                self.tick(now, st, ui);
+                self.arm_confirmation(ConfirmAction::ResetFilter, now, st, ui);
             } else if e >= SHORT_MS {
                 self.note(ui, Note::Cancelled, now);
             }

@@ -25,6 +25,10 @@ board or the response of its motor.
 
 ## Build and verification
 
+[Source readability](SOURCE_READABILITY.md) connects implementation decisions,
+experiments and their limits. [Contributor instructions](../AGENTS.md) describe
+the ownership boundaries for changes.
+
 | Task | Reference |
 | --- | --- |
 | See what each model can do, and which image ran on a unit | [Functions](FUNCTIONS.md) · [Runs on real units](UNITS.md) |

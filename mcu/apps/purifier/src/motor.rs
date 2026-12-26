@@ -5,7 +5,8 @@
 //!
 //! **Request.** In crates/purifier-core/src, `controller.rs` selects Auto RPM
 //! in `demand_rpm` using the band in `hz_speed_table.rs`. The curve and startup
-//! hold are in `crates/purifier-runtime/src/cycle.rs`. Here `mb3/control.rs`
+//! hold are in `crates/purifier-runtime/src/cycle.rs`. Its sibling `curve_run.rs`
+//! applies the curve to the minute mean. Here `mb3/control.rs`
 //! publishes the result in `update_demand` and `mb3/mod.rs` supplies MotorPort.
 //! Other boards use `lib.rs` and `motor/outputs.rs`.
 //!

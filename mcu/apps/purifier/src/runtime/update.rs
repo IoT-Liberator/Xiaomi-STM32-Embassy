@@ -1,0 +1,55 @@
+//! Firmware update after a MIIO request. The application decides who receives
+//! the bytes. The board owns flash access and reset in purifier-boards/src/boot.
+//!
+//! | Hardware | Receiver | Board code | CortexSim test in sim/cortexsim/tests |
+//! | --- | --- | --- | --- |
+//! | 3H | Slot loader after reset | `update_entry.rs` | `update.rs` |
+//! | Elite | Running application before reset | `receive.rs` | `elite.rs` |
+//! | 4, 4 Pro, Smartmi | Page-mark loader after reset | `loader.rs` | `boards_with_loader_mark.rs` |
+//!
+//! `boot/handoff.rs` is the reverse path from the slot loader into 3H startup.
+use link_service::Front;
+
+/// Give the last 3H reply a bounded time to drain before changing the boot flag.
+#[cfg(hardware = "mb3")]
+pub(crate) async fn slot_loader(link: &mut Front, uart: &mut impl embedded_io_async::Write) {
+    use crate::mb3::STANDSTILL;
+    use core::sync::atomic::Ordering;
+    use embassy_time::{Duration, Timer};
+
+    // The supervisor wakes this task at standstill even when the host
+    // sends no more bytes after requesting an update.
+    link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
+    if link.handover_due(embassy_time::Instant::now().as_millis()) {
+        let _ = embassy_time::with_timeout(Duration::from_millis(60), uart.flush()).await;
+        Timer::after(Duration::from_millis(5)).await;
+        // The awaits above took time: decide on a fresh reading. A fan that
+        // turns again delays the hand-over, by a second at most.
+        let now_ms = embassy_time::Instant::now().as_millis();
+        link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
+        if link.handover_due(now_ms) {
+            // No flush of the log here: a blocked log transport must not be able to
+            // hold an accepted hand-over.
+            defmt::info!("update: entering the stock update window");
+            purifier_boards::update_entry::enter();
+        }
+    }
+}
+
+/// Elite must drop the motor supply before the receiver masks interrupts.
+/// Only a verified file earns the loader mark.
+#[cfg(hardware = "meb1")]
+pub(super) async fn ports(link: &Front, _: u64) {
+    if link.update_hold() {
+        crate::motor::stop_for_update().await;
+        purifier_boards::receive::take_file();
+    }
+}
+
+/// The 4, 4 Pro and Smartmi let their loader receive the file after reset.
+#[cfg(not(any(hardware = "mb3", hardware = "meb1")))]
+pub(super) async fn ports(link: &Front, now: u64) {
+    if link.handover_due(now) {
+        purifier_boards::loader::enter();
+    }
+}

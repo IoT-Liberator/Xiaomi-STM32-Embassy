@@ -7,6 +7,7 @@
 //! - Elite, 4, 4 Pro and Smartmi use backup registers. Elite receives the
 //!   file itself. The others set a page mark and reset into their loader.
 //!
+//! `mcu/apps/purifier/src/runtime/update.rs` selects the outgoing path.
 //! The 3H handover runs in `update_entry.rs` (`sim/cortexsim/tests/update.rs`).
 //! Elite receives in `receive.rs` (`sim/cortexsim/tests/elite.rs`). `loader.rs` writes
 //! the page mark on the other three boards. `handoff.rs` handles startup on 3H.

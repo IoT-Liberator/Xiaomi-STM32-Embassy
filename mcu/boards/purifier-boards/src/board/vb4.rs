@@ -21,7 +21,7 @@ pinout! {
         af(p.PA9),
         af(p.PA10),
         af(p.PA11),
-        af(p.PC9), // TIM1, TIM8
+        af(p.PC9), // Buzzer tone on TIM8 CH4
         latch(p.PA15, High),
         latch(p.PC8, High),
         latch(p.PB4, High),
@@ -34,7 +34,7 @@ pinout! {
     i2c { storage: I2C2 }
     sensor: PA1,
     rail: PB5,
-    buzzer_enable: PB14, // Tone on PC9 (TIM8 CH4).
+    buzzer_enable: PB14, // Supply enable, independent of the tone.
     deadline: TIM3,
     tach: PB9,
     contact: PC4,

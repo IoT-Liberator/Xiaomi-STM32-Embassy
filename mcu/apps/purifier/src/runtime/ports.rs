@@ -1,6 +1,7 @@
 //! Elite, 4, 4 Pro and Smartmi. Restore settings before the first control pass.
 //! The thread owns Ports. It passes sensor data to `Appliance::control` (`lib.rs`)
 //! and publishes decisions to the interrupt-driven supervisor (`motor/outputs.rs`).
+//! See `runtime/update.rs` for Elite's file receiver and the other boards' loader marks.
 use crate::MODEL;
 use crate::{health, motor, note, storage};
 use embassy_executor::Spawner;
@@ -134,17 +135,7 @@ pub(crate) async fn start(spawner: Spawner) {
         if let Some(tone) = decision.outputs.tone {
             ports.tone(tone.notes(purifier::voice(MODEL)));
         }
-        // Elite must stage the file itself before resetting. See boot/receive.rs
-        // and sim/cortexsim/tests/elite.rs. The other loaders handle the transfer.
-        #[cfg(hardware = "meb1")]
-        if app.link.update_hold() {
-            motor::stop_for_update().await;
-            purifier_boards::receive::take_file();
-        }
-        #[cfg(not(hardware = "meb1"))]
-        if app.link.handover_due(now) {
-            purifier_boards::loader::enter();
-        }
+        super::update::ports(&app.link, now).await;
         let snap = decision.snapshot;
         let settings = app.ctl.settings();
         note::step(note::HOST);
