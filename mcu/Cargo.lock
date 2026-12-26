@@ -957,6 +957,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "miot-session"
+version = "0.9.4"
+dependencies = [
+ "miio-device",
+]
+
+[[package]]
 name = "nb"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1128,6 +1135,10 @@ dependencies = [
  "libm",
  "proptest",
 ]
+
+[[package]]
+name = "purifier-f0-boards"
+version = "0.9.4"
 
 [[package]]
 name = "purifier-profiles"

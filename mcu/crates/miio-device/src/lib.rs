@@ -27,6 +27,7 @@ mod text;
 mod wire_value;
 
 pub use device::{CommissioningAnswer, Device};
+pub use line::{PropertyRequest, parse_network_reply, parse_property_request};
 pub use progress::UpdateProgress;
 pub use request::{NetState, PendingRequest, PropertyWrite, WrittenValue};
 pub use result_code::code;

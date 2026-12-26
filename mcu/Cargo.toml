@@ -5,6 +5,7 @@ resolver = "3"
 members = [
     "apps/purifier",
     "boards/purifier-boards",
+    "boards/purifier-f0",
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
@@ -17,6 +18,7 @@ members = [
     "crates/drivers/ssd1327",
     "crates/link-service",
     "crates/miio-device",
+    "crates/miot-session",
     "crates/pairing-qr",
     "crates/product-inputs",
     "crates/profiles",
@@ -37,6 +39,8 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+purifier-f0-boards = { path = "boards/purifier-f0" }
+miot-session = { path = "crates/miot-session" }
 purifier-boards = { path = "boards/purifier-boards", default-features = false }
 purifier-runtime = { path = "crates/purifier-runtime" }
 # Each ARM build selects its chip and time driver in its own package graph.

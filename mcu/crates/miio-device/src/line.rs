@@ -310,3 +310,56 @@ fn tokens(line: &[u8]) -> Result<([Span; TOKENS], usize), ()> {
     }
     Ok((spans, count))
 }
+
+/// The numeric property subset shared by appliances on the same UART transport.
+#[allow(clippy::large_enum_variant)]
+pub enum PropertyRequest {
+    /// An action without arguments.
+    Action {
+        /// Service ID.
+        siid: u16,
+        /// Action ID.
+        aiid: u16,
+    },
+    /// A batch of property addresses to read.
+    Get {
+        /// Property addresses in request order; only the first `len` are valid.
+        ids: [(u16, u16); BATCH_MAX],
+        /// Number of addresses in the batch.
+        len: u8,
+    },
+    /// A batch of properties to write.
+    Set {
+        /// Properties and scalars in request order; only the first `len` are valid.
+        props: [PropertyWrite; BATCH_MAX],
+        /// Number of properties in the batch.
+        len: u8,
+    },
+}
+
+/// Decode a complete numeric GET, SET or action line, excluding its terminator.
+/// Other commands, including firmware update requests, are outside this interface.
+#[must_use]
+pub fn parse_property_request(line: &[u8]) -> Option<PropertyRequest> {
+    if line.len() > crate::LINE_MAX {
+        return None;
+    }
+    match parse(line) {
+        Parsed::DownAction { siid, aiid } => Some(PropertyRequest::Action { siid, aiid }),
+        Parsed::DownGet { n, id } => Some(PropertyRequest::Get { ids: id, len: n }),
+        Parsed::DownSet { n, prop, .. } => Some(PropertyRequest::Set {
+            props: prop,
+            len: n,
+        }),
+        _ => None,
+    }
+}
+
+/// Decode the radio's answer to an MCU network query.
+#[must_use]
+pub fn parse_network_reply(line: &[u8]) -> Option<NetState> {
+    match net_token(line) {
+        Parsed::DownNet(state) => Some(state),
+        _ => None,
+    }
+}
