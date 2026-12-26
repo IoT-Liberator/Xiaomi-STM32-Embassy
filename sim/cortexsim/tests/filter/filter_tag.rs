@@ -199,11 +199,10 @@ impl I2cDevice for Hanging {
     }
 }
 
-fn interrupt_reader(s: &mut TransferSim) -> (Rc<Cell<bool>>, Rc<Cell<u32>>) {
-    let reader = s.b.rfid.clone().unwrap();
+fn interrupt_reader(sys: &System, reader: Rc<RefCell<Clrc663>>) -> (Rc<Cell<bool>>, Rc<Cell<u32>>) {
     let (hangs, refused) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0)));
     let mut attached = 0;
-    for bus in s.b.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut() {
+    for bus in sys.p.f4.i2c_devs.borrow_mut().iter_mut() {
         for (_, device) in bus.iter_mut().filter(|(address, _)| *address == 0x28) {
             *device = Rc::new(RefCell::new(Hanging {
                 reader: reader.clone(),
@@ -223,7 +222,7 @@ pub fn resets_a_hanging_reader() {
     for (cured, door) in [(true, false), (false, false), (true, true)] {
         let mut s = transfer_with_tag(id, |_| {});
         let reader = s.b.rfid.clone().unwrap();
-        let (hangs, refused) = interrupt_reader(&mut s);
+        let (hangs, refused) = interrupt_reader(&s.b.mcu.sys, reader.clone());
         let reset = s.b.product.reader_reset;
         let used = || reader.borrow().tag.as_ref().unwrap().word(8);
         // Fine steps: the reset pulse takes 10 ms.
@@ -360,7 +359,7 @@ pub fn reads_again_when_the_reader_answers() {
     let id = crate::harness::image::board_id();
     let mut s = transfer_with_tag(id, |_| {});
     s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
-    let (hangs, refused) = interrupt_reader(&mut s);
+    let (hangs, refused) = interrupt_reader(&s.b.mcu.sys, s.b.rfid.clone().unwrap());
     hangs.set(true);
     s.establish();
     s.run(2500);
@@ -374,4 +373,26 @@ pub fn reads_again_when_the_reader_answers() {
     s.run(7000);
     hours(&mut s, "2");
     assert!(!s.b.rfid.as_ref().unwrap().borrow().field_on());
+}
+
+/// The 3H scans again on door closure. A missing reader must not block
+/// other devices on I2C1 or allow writes through a stale tag identity.
+pub fn closing_the_door_recovers_a_silent_reader() {
+    let mut s = crate::harness::image::slot_with(|o| o.filter_tag = true);
+    let (hangs, refused) = interrupt_reader(&s.b.mcu.sys, s.b.rfid.clone());
+    hangs.set(true);
+    s.establish();
+    s.run(crate::harness::profile::FIRST_START_MS);
+    assert!(refused.get() > 0);
+    assert_eq!(s.get(91, 3).parse::<u32>().unwrap() & 32, 0, "storage fault");
+    assert!(s.clock() > 0);
+    assert_eq!(s.set(9, 2, "10"), -4002);
+    s.b.set_door(true);
+    s.run(200);
+    hangs.set(false);
+    s.b.set_door(false);
+    s.run(2000);
+    assert_eq!(s.set(9, 2, "10"), 0);
+    s.run(2000);
+    s.property(9, 2, "10");
 }

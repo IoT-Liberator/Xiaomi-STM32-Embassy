@@ -50,6 +50,11 @@ pub trait MiioLink {
         let r = self.ask(&format!("down set_properties {siid} {piid} {value}"));
         r.split(' ').nth(3).unwrap().parse().unwrap()
     }
+    /// Require the device to accept a property write.
+    #[track_caller]
+    fn change(&mut self, siid: u32, piid: u32, value: &str) {
+        assert_eq!(self.set(siid, piid, value), 0, "{siid}:{piid} {value} refused");
+    }
     /// Read `siid piid` every `every` ms until it equals `expected`. How long that took.
     fn wait_value(&mut self, siid: u32, piid: u32, expected: &str, limit: u64, every: u64) -> Result<u64, String> {
         let t0 = self.now_ms();

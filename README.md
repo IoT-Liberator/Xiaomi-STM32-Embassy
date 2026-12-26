@@ -47,7 +47,7 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | [Motor task](mcu/apps/purifier/src/motor.rs) | Auto demand, interlocks, timer registers and fault recovery |
 | [Settings and filter](mcu/apps/purifier/src/storage/mod.rs) | Restore, live commands and verified writes through [purifier-storage](mcu/crates/purifier-storage/src/lib.rs) |
 | [Particle sensor](mcu/apps/purifier/src/sensors/particles.rs) | Frame decoding, timestamps, freshness and corruption tests |
-| [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | Who receives the file, when the motor stops and what the loader sees |
+| [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | [Update scenarios](sim/cortexsim/tests/update/) for the 3H slot flag, Elite file receiver and the loader page mark on 4, 4 Pro and Smartmi |
 | [Installed version](mcu/crates/link-service/src/version.rs) | The MIIO GET path, slot header, Cargo version and build ID |
 | [Model definition](mcu/crates/slot-image/src/product.rs) | Adding a purifier on an existing board, new hardware and simulation coverage |
 | [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |

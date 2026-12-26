@@ -11,14 +11,11 @@ use std::{fs, path::Path, process::Command};
 
 /// The test files of sim/cortexsim/tests, or directories with a `main.rs`, and their boards.
 const SUITES: &[(&str, &[Board])] = &[
-    ("boards_with_loader_mark", &[Mb5, Vb4, Za1]),
-    ("boards_with_update_loader", &[Mb3, Mb5, Vb4, Za1]),
     ("boot_attempt", &[Mb3]),
     ("buzzer", &Board::ALL),
     ("climate", &[Mb3]),
     ("curve", &Board::ALL),
     ("display", &Board::ALL),
-    ("elite", &[Meb1]),
     ("events", &[Mb3]),
     ("fault_stop", &Board::ALL),
     ("filter", &Board::ALL),
@@ -37,7 +34,7 @@ const SUITES: &[(&str, &[Board])] = &[
     ("smoke", &[Mb3]),
     ("startup", &Board::ALL),
     ("supervisor_deadline", &Board::ALL),
-    ("update", &[Mb3]),
+    ("update", &Board::ALL),
 ];
 
 /// `cargo test` for these test files. Without `file` the scenarios run the program inside

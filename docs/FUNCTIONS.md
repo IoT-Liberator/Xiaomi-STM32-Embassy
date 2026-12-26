@@ -7,7 +7,7 @@ model does without one.
 
 The update row checks entry into the [update procedure](UPDATE_ENTRY.md).
 The simulated host offers an update without sending a file and observes
-a reset. Separate [Elite transfers](../sim/cortexsim/tests/elite.rs) and
+a reset. Separate [Elite transfers](../sim/cortexsim/tests/update/receiver.rs) and
 [slot tests](../sim/stock-bootloader/README.md) exercise reception and
 recovery. [Restart tests](../sim/cortexsim/tests/restart.rs) examine what
 runs after a reset.

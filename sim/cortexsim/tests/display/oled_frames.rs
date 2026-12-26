@@ -60,10 +60,6 @@ fn wait_for_oled(s: &mut SlotSim, on: bool, contrast: u8, failure: &str) {
     panic!("{failure} (on {}, contrast {:#x})", o.on, o.contrast);
 }
 
-fn set_ok(s: &mut SlotSim, siid: u32, piid: u32, v: &str) {
-    assert_eq!(s.set(siid, piid, v), 0, "{siid}:{piid} {v} refused");
-}
-
 pub fn panel_starts_like_stock_and_shows_the_boot_screen() {
     let mut s = slot_with_host();
     s.run(300);
@@ -119,7 +115,7 @@ pub fn the_boot_logo_stays_bright_and_then_applies_the_requested_dark_setting() 
     let mut s = slot_with_host();
     s.establish();
     s.run(2000);
-    set_ok(&mut s, 6, 1, "2");
+    s.change(6, 1, "2");
     assert!(s.now_ms() < 3400);
     s.run(3400 - s.now_ms());
     assert!(s.b.oled.borrow().on, "the logo went dark");
@@ -129,21 +125,21 @@ pub fn the_boot_logo_stays_bright_and_then_applies_the_requested_dark_setting() 
 
 pub fn panel_follows_brightness_and_power() {
     let mut s = main_screen();
-    set_ok(&mut s, 6, 1, "1");
+    s.change(6, 1, "1");
     wait_for_oled(&mut s, true, 0x10, "dim not applied");
-    set_ok(&mut s, 6, 1, "2");
+    s.change(6, 1, "2");
     wait_for_oled(&mut s, false, 0, "brightness off left the panel on");
-    set_ok(&mut s, 6, 1, "0");
+    s.change(6, 1, "0");
     wait_for_oled(&mut s, true, 0x80, "bright not restored");
-    set_ok(&mut s, 2, 2, "false");
+    s.change(2, 2, "false");
     wait_for_oled(&mut s, false, 0, "panel stayed on with the purifier off");
-    set_ok(&mut s, 2, 2, "true");
+    s.change(2, 2, "true");
     wait_for_oled(&mut s, true, 0x80, "panel not back on with power");
 }
 
 pub fn a_touch_leaves_the_panel_dark_while_powered_off() {
     let mut s = main_screen();
-    set_ok(&mut s, 2, 2, "false");
+    s.change(2, 2, "false");
     wait_for_oled(&mut s, false, 0, "panel stayed on with the purifier off");
     s.touch(true);
     s.run(200);
@@ -156,13 +152,13 @@ pub fn a_touch_leaves_the_panel_dark_while_powered_off() {
 
 pub fn pairing_code_is_drawn_and_hidden() {
     let mut s = main_screen();
-    set_ok(&mut s, 6, 1, "2");
+    s.change(6, 1, "2");
     wait_for_oled(&mut s, false, 0, "brightness 0 left the panel on");
-    set_ok(&mut s, 91, 20, "\"298,00000000000,0000-000-0000\"");
+    s.change(91, 20, "\"298,00000000000,0000-000-0000\"");
     wait_for_oled(&mut s, true, 0x80, "pairing code not shown bright");
     let qr = save(&s, "qr");
     should_match_golden(&qr, "qr_pairing");
-    set_ok(&mut s, 91, 20, "\"\"");
+    s.change(91, 20, "\"\"");
     wait_for_oled(&mut s, false, 0, "panel stayed on after the code was hidden");
 }
 
@@ -204,10 +200,10 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
     s.run(2000);
     let caps: u32 = s.get(91, 2).parse().unwrap();
     assert_ne!(caps & 64, 0, "capability bit 64 (identify) missing");
-    set_ok(&mut s, 5, 1, "false");
-    set_ok(&mut s, 6, 1, "2");
+    s.change(5, 1, "false");
+    s.change(6, 1, "2");
     wait_for_oled(&mut s, false, 0, "brightness off left the panel on");
-    set_ok(&mut s, 91, 21, "3");
+    s.change(91, 21, "3");
     let (mut beep, mut panel) = (vec![], vec![]);
     for _ in 0..60 {
         s.run(20);
@@ -221,9 +217,9 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
     assert!(panel.contains(&true), "identify left the panel dark");
     s.run(2000);
     wait_for_oled(&mut s, false, 0, "identify did not end");
-    set_ok(&mut s, 91, 21, "60");
+    s.change(91, 21, "60");
     s.run(300);
-    set_ok(&mut s, 91, 21, "0");
+    s.change(91, 21, "0");
     wait_for_oled(&mut s, false, 0, "identify 0 did not stop");
     s.run(1200);
     assert!(!s.b.oled.borrow().on, "panel lit after identify 0");
@@ -232,7 +228,7 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
 
 pub fn a_malformed_pairing_code_is_refused() {
     let mut s = main_screen();
-    set_ok(&mut s, 6, 1, "2");
+    s.change(6, 1, "2");
     wait_for_oled(&mut s, false, 0, "brightness off left the panel on");
     for bad in ["\"300,34970112332\"", "\"x,34970112332,MT:Y.K9042C00KA0648G00\"", "\"300,1234,MT:Y.K9042C00KA0648G00\""] {
         assert_eq!(s.set(91, 20, bad), -4005, "{bad} not refused as out of range");

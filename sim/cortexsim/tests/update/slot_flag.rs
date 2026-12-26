@@ -1,9 +1,8 @@
 //! The 3H's image description in service 91 and the stock update path (`down update_fw`:
 //! stop, flag, reset).
 
-mod harness;
-use harness::is_version;
-use harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
+use crate::harness::is_version;
+use crate::harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
 
 // mcu/boards/purifier-boards/src/boot/update_entry.rs.
 const FLAG: u32 = 0x0800_8000;
@@ -24,8 +23,7 @@ fn is_image(v: &str) -> bool {
         && crc.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-#[test]
-fn the_running_image_is_described_on_service_91() {
+pub fn the_running_image_is_described_on_service_91() {
     let mut s = slot_with_host();
     s.establish();
     let version = s.get(91, 5);
@@ -34,8 +32,7 @@ fn the_running_image_is_described_on_service_91() {
     assert!(image == "-4004" || is_image(&image), "91:4 is {image}");
 }
 
-#[test]
-fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
+pub fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     let mut s = slot_with_host();
     // The host answers every 10 ms in this test.
     s.b.opts.host_step_ms = 10;
@@ -97,8 +94,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     assert_eq!(s.read32(0x2003_FFF0), 0xB07A_00FF, "attempts not cleared after a verified flag");
 }
 
-#[test]
-fn an_update_works_for_a_host_that_never_probed_service_91() {
+pub fn an_update_works_for_a_host_that_never_probed_service_91() {
     let mut s = slot_with_host();
     s.write8(FLAG, 0x00);
     s.wait_line("get_down", 4000, 0).unwrap();
@@ -113,11 +109,9 @@ fn an_update_works_for_a_host_that_never_probed_service_91() {
     s.reset_should_have_been_requested("no system reset after update_fw");
 }
 
-
 /// No more host bytes arrive after the stop. A fresh standstill must still
 /// start the hand-over, without waiting for the one-second fallback.
-#[test]
-fn the_stopped_fan_wakes_the_update_without_more_host_traffic() {
+pub fn the_stopped_fan_wakes_the_update_without_more_host_traffic() {
     let mut s = slot_with_host();
     s.establish();
     s.wait_for_clock(hz::AUTO, FIRST_START_MS).unwrap();

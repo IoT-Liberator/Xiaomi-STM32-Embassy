@@ -107,6 +107,8 @@ impl<const HZ: u32> TimerCodec for WholeHz<HZ> {
 pub enum RpmTimer {
     /// 32-bit timer clocked directly at the kernel frequency. Round to the
     /// nearest timer tick after reducing the setpoint to a whole Hz.
+    /// On the 3H, 1600 RPM requests 400 Hz. At 56 MHz that is 140000 ticks,
+    /// with PSC = 0, ARR = 139999 and CCR = 70000.
     WholeHz32 {
         /// Timer frequency without a prescaler.
         timer_hz: u32,

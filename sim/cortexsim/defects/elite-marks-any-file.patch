@@ -1,5 +1,5 @@
 Board: meb1
-Suite: elite
+Suite: update
 Fails: meb1::leaves_a_damaged_or_incomplete_file_unmarked: damaged code: it says so
 
 --- a/mcu/boards/purifier-boards/src/boot/receive.rs

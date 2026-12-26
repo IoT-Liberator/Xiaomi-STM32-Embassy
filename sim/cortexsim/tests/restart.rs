@@ -4,7 +4,7 @@
 //! here: a reset starts the application again. The module `mb3` is for the 3H only.
 //!
 //! `fault_stop.rs` has the 3H's stop itself, `four_pro.rs` the failed starts of the 4 Pro,
-//! `boards_with_update_loader.rs` and `boards_with_loader_mark.rs` the way into a loader, and
+//! `update/handover.rs` and `update/page_mark.rs` the way into a loader, and
 //! `main_loop_timing.rs` the effect of a stalled task on motor timing.
 
 mod harness;

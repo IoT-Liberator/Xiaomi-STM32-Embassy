@@ -40,10 +40,6 @@ fn never_was(s: &mut SlotSim, siid: u32, piid: u32, v: &str, since: u64, failure
     assert!(!values.iter().any(|x| x == v), "{failure}: {values:?}");
 }
 
-fn set_ok(s: &mut SlotSim, siid: u32, piid: u32, v: &str) {
-    assert_eq!(s.set(siid, piid, v), 0, "{siid}:{piid} {v} refused");
-}
-
 fn seed_filter_use(s: &mut SlotSim, used: u32) {
     let mut ee = s.b.ee.borrow_mut();
     for (offset, value) in [(0x0244, used), (0x0298, 3500)] {
@@ -92,7 +88,7 @@ fn the_back_button_held_four_seconds_switches_sound() {
 fn both_keys_five_seconds_unlock_the_child_lock() {
     let mut s = slot_with_host();
     s.establish();
-    set_ok(&mut s, 7, 1, "true");
+    s.change(7, 1, "true");
     should_become(&mut s, 7, 1, "true", "child lock not set");
     let since = s.now_ms();
     touch(&mut s, 200);
@@ -107,7 +103,7 @@ fn both_keys_five_seconds_unlock_the_child_lock() {
 fn both_keys_fifteen_seconds_restore_the_defaults() {
     let mut s = slot_with_host();
     s.establish();
-    set_ok(&mut s, 2, 5, "1");
+    s.change(2, 5, "1");
     should_become(&mut s, 2, 5, "1", "mode not set");
     back(&mut s, 150);
     should_become(&mut s, 6, 1, "1", "brightness not set");

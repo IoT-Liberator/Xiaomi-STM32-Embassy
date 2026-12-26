@@ -1,6 +1,6 @@
 Board: mb3
 Suite: update
-Fails: the_stopped_fan_wakes_the_update_without_more_host_traffic: standstill ignored until the host timeout
+Fails: {board}::the_stopped_fan_wakes_the_update_without_more_host_traffic: standstill ignored until the host timeout
 
 --- a/mcu/apps/purifier/src/runtime/update.rs
 +++ b/mcu/apps/purifier/src/runtime/update.rs

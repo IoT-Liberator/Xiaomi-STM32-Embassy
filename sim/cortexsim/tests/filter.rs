@@ -7,6 +7,7 @@ mod filter_tag;
 mod wear;
 
 crate::scenarios! { [mb3] {
+    filter_tag::closing_the_door_recovers_a_silent_reader,
     wear::stored_filter_values_are_reported,
     wear::heavy_air_wears_at_twice_the_rate,
     wear::medium_air_wears_at_one_and_a_half_times_the_rate,

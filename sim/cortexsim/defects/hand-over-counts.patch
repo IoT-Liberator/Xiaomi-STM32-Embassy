@@ -1,6 +1,6 @@
 Board: mb3 mb5 vb4 za1
-Suite: boards_with_update_loader
-Fails: a_stop_during_the_hand_over_does_not_count: the hand-over counted
+Suite: update
+Fails: {board}::a_stop_during_the_hand_over_does_not_count: the hand-over counted
 
 --- a/mcu/crates/purifier-core/src/boot.rs
 +++ b/mcu/crates/purifier-core/src/boot.rs

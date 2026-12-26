@@ -4,6 +4,7 @@
 //! uses the age limit from `boards/purifier-boards/src/settings.rs`.
 //! `crates/purifier-sensors/src/pm.rs` timestamps the completed frame.
 //! `sim/cortexsim/tests/particles/frames.rs` exercises corruption and silence.
+//! The shared checksum and resynchronisation test is in `sim/cortexsim/tests/particles.rs`.
 use core::cell::Cell;
 use drv_pms::{
     Kind,

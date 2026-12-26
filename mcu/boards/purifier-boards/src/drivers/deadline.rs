@@ -4,6 +4,8 @@
 //! for the hardware gate that stops the clock even if the task stalls.
 //! `sup_tick.rs` programs the timer. On the 3H, a missed deadline enters
 //! `apps/purifier/src/boot/fault.rs`.
+//! With a debugger attached, `missed` rearms the timer through
+//! `sup_tick::recover_debug_halt` to allow a breakpoint to resume.
 use crate::{critical, sup_tick};
 use cortex_m::peripheral::NVIC;
 use embassy_executor::{InterruptExecutor, SendSpawner};

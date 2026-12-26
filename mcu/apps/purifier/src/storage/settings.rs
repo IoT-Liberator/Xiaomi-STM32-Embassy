@@ -1,6 +1,8 @@
 //! Restoring and persisting the 3H EEPROM layout.
 //! Controller::restore_untouched in crates/purifier-core/src/controller.rs
 //! preserves commands received during startup. The worker in eeprom.rs flushes
+//! pending changes. In `runtime/control.rs`, `nv_handed_over` marks the first
+//! comparison against restored settings. The common writer confirms
 //! changes via sync_field and write_verified in crates/purifier-storage/src/sync.rs.
 //! The initial read uses `load_verified` in crates/drivers/ee24/src/lib.rs.
 use purifier_storage::layout::Stored;

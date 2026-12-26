@@ -25,7 +25,7 @@ board. Timing figures below are in virtual time unless stated otherwise.
 - **Rust application scenarios.** All five start at the application
   [vectors](IMAGE_FORMAT.md). The [3H handoff scenarios](../sim/cortexsim/tests/handoff.rs)
   simulate inherited registers or the last instructions of a loader. The
-  [update tests](../sim/cortexsim/tests/update.rs) observe the flag and
+  [update tests](../sim/cortexsim/tests/update/slot_flag.rs) observe the flag and
   reset request. Neither set runs a manufacturer's loader.
 - **Original firmware startup.** The private [`stock` target](../sim/stock-bootloader/startup.rs)
   runs a full 3H flash image from reset. Elite, 4, 4 Pro and Smartmi start
@@ -179,7 +179,7 @@ separately observe the order of writes before reset. See [fault handling](FAULT_
 
 ## Update paths
 
-The [3H update scenarios](../sim/cortexsim/tests/update.rs) answer `get_down`
+The [3H update scenarios](../sim/cortexsim/tests/update/slot_flag.rs) answer `get_down`
 with `down update_fw`, with and without a [service 91](MIIO_EXTENSIONS.md)
 probe. The MCU stops the fan command, falls silent and waits for standstill
 or the one-second limit. The test checks the flag in sector 2, sample bytes

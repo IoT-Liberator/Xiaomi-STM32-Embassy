@@ -1,5 +1,5 @@
-//! The 3H's settings EEPROM (24C64 on I2C1), read twice at start-up and never written, with
-//! its fault at 91:3 bit 5.
+//! The 3H's settings EEPROM (24C64 on I2C1), read twice at start-up.
+//! Verify write-back after changes and fault bit 5 of 91:3 for unusable images.
 //!
 //! The read-out takes about 0.9 s per 8 KiB pass at 100 kHz. Each wait that
 //! spans it is marked and the measured time printed; see
@@ -195,4 +195,24 @@ fn an_off_command_during_the_read_out_wins_over_the_stored_on() {
     assert_eq!(s.get(2, 2), "false", "startup overwrote the command");
     assert_eq!(s.episodes(), 0, "a stopped unit started the fan");
     assert_eq!(s.b.ee.borrow().write_log, vec![(POWER_WORD, vec![0; 4])], "power off was not saved");
+}
+
+/// A valid marker from another family must not be repaired or overwritten,
+/// even if the host requests a persistent change after the restore attempt.
+#[test]
+fn the_four_family_marker_prevents_settings_writes_on_the_slot_board() {
+    let mut s = slot_with_host();
+    for (offset, &byte) in b"smartmi_air_va2\0".iter().enumerate() {
+        s.b.ee.borrow_mut().poke(0x20 + offset, byte);
+    }
+    let before = digest(&s);
+    s.establish();
+    s.run(5000);
+    assert_ne!(s.get(91, 3).parse::<u32>().unwrap() & 32, 0);
+    assert_eq!(s.get(2, 2), "false");
+    assert_eq!(s.episodes(), 0);
+    assert_eq!(s.set(2, 2, "true"), 0);
+    s.run(2000);
+    nv_should_not_be_written(&s);
+    assert_eq!(digest(&s), before);
 }

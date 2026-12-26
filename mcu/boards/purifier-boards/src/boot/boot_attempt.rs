@@ -1,5 +1,7 @@
 //! Reset-persistent words of the 3H: the boot attempt record, the count of late stops
 //! and the notes for `91:7`. The policy is shared, see [`purifier_core::boot`].
+//! `apps/purifier/src/motor.rs` restores the latch on warm starts and follows
+//! the confirmation gesture through `Effect::RestartFan`. POWER clears the note.
 pub use purifier_core::boot::*;
 /// Record address, outside linker RAM.
 pub const RECORD_ADDR: u32 = 0x2003_fff0;

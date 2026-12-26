@@ -1,13 +1,10 @@
 //! The boards that give way to their loader for an update: all but the Elite, which takes the
-//! file itself. A stop on the way there is no stop of the application (`restart.rs`).
+//! file itself. A stop on the way there is no stop of the application (`../restart.rs`).
 
-mod harness;
-
-use harness::unit::{MiioLink, Transfer, Slot, Unit, both};
+use crate::harness::unit::{MiioLink, Transfer, Slot, Unit, both};
 
 /// The hand-over to the loader hangs, after two stops that counted: it is not the third.
-#[test]
-fn a_stop_during_the_hand_over_does_not_count() {
+pub fn a_stop_during_the_hand_over_does_not_count() {
     let mut u = Unit::running();
     // Where the reason is noted: a backup register, or the 3H's reserved RAM.
     let noted = |u: &mut Unit| match &u.board {

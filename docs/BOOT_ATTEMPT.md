@@ -164,11 +164,11 @@ motor fault survives the reset and clears on a power cycle or local confirmation
   the mark check for a reset and inspect timer writes before it.
 - After the mark, [restart scenarios](../sim/cortexsim/tests/restart.rs) on all five models: a fault, a panic and a hang with and without interrupts
   start the firmware again twice in its mode and not a third time; a power cycle and ten good minutes clear the count;
-  the latched motor fault outlives a restart. In the [handover scenarios](../sim/cortexsim/tests/boards_with_update_loader.rs), on all but the Elite, a hang in the
+  the latched motor fault outlives a restart. In the [handover scenarios](../sim/cortexsim/tests/update/handover.rs), on all but the Elite, a hang in the
   hand-over does not count.
 - Defects: `fault-always-halts` must fail the tests that expect the reset, `fault-always-resets` the damaged-record
   test. `late-stops-never-end`, `watchdog-asleep` and `latch-forgotten` must fail in `restart.rs`, `hand-over-counts` in
-  `boards_with_update_loader.rs`.
+  `update/handover.rs`.
 
 ## Limits of the boot tests
 

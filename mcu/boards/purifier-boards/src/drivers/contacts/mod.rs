@@ -2,6 +2,8 @@
 //! the active lines from the selected pin map. The motor task consumes latched
 //! openings even if the contact has already closed by the time it runs.
 //! The interrupt calls `fan::emergency_stop` on an opening.
+//! For reopening the gate after closure see `DoorFilter` in
+//! `crates/purifier-core/src/door.rs` and the motor supervisor.
 //! See `resources/motor.rs` for the final interlock and pulse accounting.
 //! The edge and pulses per revolution come from `crates/profiles/src/motor.rs`.
 //! `init.rs` enables the edges. Only 4 and 4 Pro have a separate lid input

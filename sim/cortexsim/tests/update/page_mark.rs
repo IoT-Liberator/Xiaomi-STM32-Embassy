@@ -1,12 +1,10 @@
 //! The boards whose loader finds a mark in the flash when it has to stay: 4, 4 Pro and Smartmi.
 //! The firmware leaves the mark and gives way with a reset. The 3H leaves a flag instead
-//! (`update.rs`), and the Elite takes a file itself (`elite.rs`).
-
-mod harness;
+//! (`slot_flag.rs`), and the Elite takes a file itself (`receiver.rs`).
 
 use cortexsim_core::cpu::Memory;
-use harness::unit::{MiioLink, Transfer, Slot, Unit, both};
-use harness::run_ends::End;
+use crate::harness::unit::{MiioLink, Transfer, Slot, Unit, both};
+use crate::harness::run_ends::End;
 
 /// The page with the loader's mark and the first word of the application.
 fn mark(id: &str) -> (u32, u32) {
@@ -19,8 +17,7 @@ fn mark(id: &str) -> (u32, u32) {
 
 /// What the original firmware of 4, 4 Pro and Smartmi does at an update offer: the fan
 /// stops, one page is erased, the mark is written, and a reset gives way to the loader.
-#[test]
-fn the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_without_a_host() {
+pub fn the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_without_a_host() {
     for how in ["request", "request with a word", "failed starts", "no host"] {
         let request = how.starts_with("request");
         let mut u = Unit::with_host(if how == "no host" { 0 } else { 20 });

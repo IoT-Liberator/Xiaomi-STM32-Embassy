@@ -3,10 +3,11 @@
 //!
 //! | Hardware | Receiver | Board code | CortexSim test in sim/cortexsim/tests |
 //! | --- | --- | --- | --- |
-//! | 3H | Slot loader after reset | `update_entry.rs` | `update.rs` |
-//! | Elite | Running application before reset | `receive.rs` | `elite.rs` |
-//! | 4, 4 Pro, Smartmi | Page-mark loader after reset | `loader.rs` | `boards_with_loader_mark.rs` |
+//! | 3H | Slot loader after reset | `update_entry.rs` | `update/slot_flag.rs` |
+//! | Elite | Running application before reset | `receive.rs` | `update/receiver.rs` |
+//! | 4, 4 Pro, Smartmi | Page-mark loader after reset | `loader.rs` | `update/page_mark.rs` |
 //!
+//! Run `cargo xtask sim --board <selector> --suite update` from mcu/.
 //! `boot/handoff.rs` is the reverse path from the slot loader into 3H startup.
 use link_service::Front;
 

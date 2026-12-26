@@ -48,7 +48,12 @@ fn application_selects_its_vectors_and_repeats_a_mismatched_read() {
     assert_eq!(unit.resets(), 0);
 }
 
-crate::scenarios! { [meb1, mb5, vb4, za1] {
+crate::scenarios! { [meb1] {
+    transfer::starts_from_an_inherited_state,
+    transfer::supervision_marks_a_boot_healthy_without_a_host,
+} }
+
+crate::scenarios! { [mb5, vb4, za1] {
     transfer::starts_from_an_inherited_state,
 } }
 
@@ -146,5 +151,17 @@ mod transfer {
         u.on();
         assert!(u.clock() > 0, "fan did not start");
         assert_eq!(u.resets(), 0);
+    }
+
+    /// The Elite has no automatic fallback to a polling loader. A working
+    /// motor supervisor alone qualifies the boot even if the host stays silent.
+    pub fn supervision_marks_a_boot_healthy_without_a_host() {
+        use cortexsim_core::cpu::Memory;
+        let mut u = Unit::with_host(0);
+        u.run(61_000);
+        assert_eq!(u.resets(), 0);
+        let b = u.transfer();
+        assert_eq!(b.mcu.mem.read32(0x4000_2870), 0xb07a, "boot signature");
+        assert_eq!(b.mcu.mem.read32(0x4000_2874), 0xff, "attempt count");
     }
 }

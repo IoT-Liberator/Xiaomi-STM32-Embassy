@@ -146,11 +146,6 @@ impl Unit {
     pub fn accepts(&mut self, siid: u32, piid: u32, value: &str) -> bool {
         self.set(siid, piid, value) == 0
     }
-    /// It has to take it.
-    #[track_caller]
-    pub fn change(&mut self, siid: u32, piid: u32, value: &str) {
-        assert_eq!(self.set(siid, piid, value), 0, "{siid}:{piid} {value}");
-    }
     pub fn number(&mut self, id: (u32, u32)) -> Option<f64> {
         self.get(id.0, id.1).parse().ok().filter(|v| *v >= 0.0)
     }

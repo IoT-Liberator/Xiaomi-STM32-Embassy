@@ -68,8 +68,8 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 | [Particles](tests/particles.rs), [climate](tests/climate.rs), [bus](tests/sensor_bus.rs) | H44 checksum rejection and resynchronisation on all five boards, freshness, power lines, sensor identity and bus recovery |
 | [Settings](tests/settings_memory.rs), [saved power](tests/link/start_and_link.rs), [filter](tests/filter.rs) | Two-pass reads, foreign images, EEPROM retention, [filter](../../docs/FILTER_LIFE.md) use and tag changes on all five boards |
 | [Panel](tests/display.rs), [keys](tests/key_sampling.rs), [gestures](tests/gestures.rs), [buzzer](tests/buzzer.rs) | [Pixel comparisons](../golden/ui/), brightness, panel startup, local fault recovery, lock, buzzer at fault and update entry, network reset |
-| [Loader flag](tests/update.rs), [flash mark](tests/boards_with_loader_mark.rs), [update handoff](tests/boards_with_update_loader.rs) | Stop before update, marker or flag, reset and recovery when the handoff stalls |
-| [Elite file receiver](tests/elite.rs) | Whole, damaged, interrupted and repeated transfers, with the marker only after a complete valid image |
+| [Loader flag](tests/update/slot_flag.rs), [flash mark](tests/update/page_mark.rs), [update handoff](tests/update/handover.rs) | Stop before update, marker or flag, reset and recovery when the handoff stalls |
+| [Elite file receiver](tests/update/receiver.rs) | Whole, damaged, interrupted and repeated transfers, with the marker only after a complete valid image |
 | [4 Pro peripherals](tests/four_pro.rs) | Wi-Fi supply, tone sequence, watchdog and inherited RAM state |
 
 Faults enter from outside the firmware. The [slot handoff](tests/harness/handoff.rs)

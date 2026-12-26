@@ -15,6 +15,8 @@
 //! calibration in `whole_hz.rs`. In purifier-core, `fan.rs` computes the divider
 //! (`profile.rs` defines `Rpm::whole_hz`). The board's `drivers/fan/gated_timer.rs`
 //! writes PSC, ARR and CCR. Tachometer feedback comes from `Motor::pulse_delta`.
+//! Each hertz of command represents 4 RPM. Feedback uses the independent
+//! `pulses_per_rev` and edge in the motor profile.
 //!
 //! **Deadline.** `drivers/deadline.rs` in the board crate preempts a stalled
 //! supervisor. The timer gate can stop the clock even with interrupts masked.
