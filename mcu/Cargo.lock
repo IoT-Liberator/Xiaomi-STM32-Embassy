@@ -770,6 +770,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "fan"
+version = "0.9.4"
+dependencies = [
+ "fan-boards",
+ "smartmi-link",
+]
+
+[[package]]
+name = "fan-boards"
+version = "0.9.4"
+dependencies = [
+ "smartmi-f0-board",
+ "smartmi-link",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -860,6 +876,22 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "humidifier"
+version = "0.9.4"
+dependencies = [
+ "humidifier-boards",
+ "smartmi-link",
+]
+
+[[package]]
+name = "humidifier-boards"
+version = "0.9.4"
+dependencies = [
+ "smartmi-f0-board",
+ "smartmi-link",
+]
 
 [[package]]
 name = "ident_case"
@@ -1389,6 +1421,17 @@ name = "smallvec"
 version = "1.16.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
+
+[[package]]
+name = "smartmi-f0-board"
+version = "0.9.4"
+
+[[package]]
+name = "smartmi-link"
+version = "0.9.4"
+dependencies = [
+ "miio-device",
+]
 
 [[package]]
 name = "stable_deref_trait"

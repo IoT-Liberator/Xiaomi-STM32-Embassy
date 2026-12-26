@@ -1,0 +1,15 @@
+[package]
+name = "fan"
+description = "Host-testable Smartmi standing fan application state"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+smartmi-link.workspace = true
+fan-boards = { path = "../../boards/fan-boards" }
+
+[lints]
+workspace = true

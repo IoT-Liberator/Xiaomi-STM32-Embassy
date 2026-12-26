@@ -3,8 +3,13 @@
 [workspace]
 resolver = "3"
 members = [
+    "apps/fan",
+    "apps/humidifier",
     "apps/purifier",
+    "boards/fan-boards",
+    "boards/humidifier-boards",
     "boards/purifier-boards",
+    "boards/smartmi-f0",
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
@@ -25,6 +30,7 @@ members = [
     "crates/purifier-sensors",
     "crates/purifier-storage",
     "crates/slot-image",
+    "crates/smartmi-link",
     "crates/ui",
     "xtask",
 ]
@@ -37,6 +43,8 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+smartmi-f0-board = { path = "boards/smartmi-f0" }
+smartmi-link = { path = "crates/smartmi-link" }
 purifier-boards = { path = "boards/purifier-boards", default-features = false }
 purifier-runtime = { path = "crates/purifier-runtime" }
 # Each ARM build selects its chip and time driver in its own package graph.
