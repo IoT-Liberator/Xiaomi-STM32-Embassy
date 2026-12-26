@@ -9,14 +9,14 @@ use purifier_storage::{
     Storage,
     layout::{
         Layout,
-        mb3::{Cell, FilterUid},
+        mb3::{Cell, FilterId},
     },
 };
 
 const USED: usize = 0x0244;
-const UID: usize = 0x0400;
-const OLD_UID: [u8; 7] = [1, 2, 3, 4, 5, 6, 7];
-const NEW_UID: [u8; 7] = [8, 9, 10, 11, 12, 13, 14];
+const FILTER_ID_ADDRESS: usize = 0x0400;
+const OLD_FILTER_ID: [u8; 7] = [1, 2, 3, 4, 5, 6, 7];
+const NEW_FILTER_ID: [u8; 7] = [8, 9, 10, 11, 12, 13, 14];
 const OLD_USE: u32 = 360_000;
 const NEW_USE: u32 = 180;
 
@@ -32,8 +32,8 @@ impl Eeprom {
         let mut bytes = [0xff; 8192];
         bytes[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0");
         bytes[USED..USED + 4].copy_from_slice(&OLD_USE.to_le_bytes());
-        bytes[UID..UID + 7].copy_from_slice(&OLD_UID);
-        bytes[UID + 7] = 0x5a;
+        bytes[FILTER_ID_ADDRESS..FILTER_ID_ADDRESS + 7].copy_from_slice(&OLD_FILTER_ID);
+        bytes[FILTER_ID_ADDRESS + 7] = 0x5a;
         Self {
             bytes,
             fail_use: false,
@@ -99,7 +99,7 @@ fn stored_use(eeprom: &Eeprom) -> u32 {
 }
 
 #[test]
-fn the_replacement_uid_is_never_valid_while_its_use_write_fails() {
+fn the_replacement_filter_id_is_never_valid_while_its_use_write_fails() {
     block_on(async {
         let mut eeprom = Eeprom::new();
         let storage = storage();
@@ -107,16 +107,17 @@ fn the_replacement_uid_is_never_valid_while_its_use_write_fails() {
         eeprom.fail_use = true;
         assert!(
             !storage
-                .persist_filter_use(&mut eeprom, &mut Delay, Some(NEW_UID), NEW_USE)
+                .persist_filter_use(&mut eeprom, &mut Delay, Some(NEW_FILTER_ID), NEW_USE)
                 .await
         );
 
         assert!(
-            eeprom.bytes[UID + 7] != 0x5a || eeprom.bytes[UID..UID + 7] == OLD_UID,
-            "new UID became valid while FILTER_USE still belongs to the old UID"
+            eeprom.bytes[FILTER_ID_ADDRESS + 7] != 0x5a
+                || eeprom.bytes[FILTER_ID_ADDRESS..FILTER_ID_ADDRESS + 7] == OLD_FILTER_ID,
+            "new filter ID became valid while FILTER_USE still belongs to the old filter ID"
         );
         assert_eq!(stored_use(&eeprom), OLD_USE);
-        assert_eq!(storage.filter_uid(), Some(FilterUid::Interrupted));
+        assert_eq!(storage.filter_id(), Some(FilterId::Interrupted));
         // A bad use word does not prevent unrelated settings from being saved.
         storage.want(Cell::USE_TIME.index(), 12);
         storage
@@ -129,7 +130,12 @@ fn the_replacement_uid_is_never_valid_while_its_use_write_fails() {
 #[test]
 fn each_interrupted_page_write_reopens_as_a_complete_pair_or_needs_a_tag() {
     block_on(async {
-        let pages = [(UID, 8), (UID, 8), (USED, 4), (UID, 8)];
+        let pages = [
+            (FILTER_ID_ADDRESS, 8),
+            (FILTER_ID_ADDRESS, 8),
+            (USED, 4),
+            (FILTER_ID_ADDRESS, 8),
+        ];
         for (page, &(_, width)) in pages.iter().enumerate() {
             for cut in 0..(1 << width) {
                 let mut eeprom = Eeprom::new();
@@ -139,35 +145,35 @@ fn each_interrupted_page_write_reopens_as_a_complete_pair_or_needs_a_tag() {
                 assert_eq!(running.load(&mut eeprom, &mut [0; 8192]).await, Ok(true));
                 assert!(
                     !running
-                        .persist_filter_use(&mut eeprom, &mut Delay, Some(NEW_UID), NEW_USE)
+                        .persist_filter_use(&mut eeprom, &mut Delay, Some(NEW_FILTER_ID), NEW_USE)
                         .await
                 );
                 assert_eq!(eeprom.writes, pages[..page], "page {page}, mask {cut:#x}");
 
                 let restarted = storage();
                 assert_eq!(restarted.load(&mut eeprom, &mut [0; 8192]).await, Ok(true));
-                match restarted.filter_uid().unwrap() {
-                    FilterUid::Known(OLD_UID) => assert_eq!(stored_use(&eeprom), OLD_USE),
-                    FilterUid::Known(NEW_UID) => assert_eq!(stored_use(&eeprom), NEW_USE),
-                    FilterUid::Interrupted => {
+                match restarted.filter_id().unwrap() {
+                    FilterId::Known(OLD_FILTER_ID) => assert_eq!(stored_use(&eeprom), OLD_USE),
+                    FilterId::Known(NEW_FILTER_ID) => assert_eq!(stored_use(&eeprom), NEW_USE),
+                    FilterId::Interrupted => {
                         assert!(
                             !restarted
                                 .persist_filter_use(&mut eeprom, &mut Delay, None, 45)
                                 .await
                         );
                     }
-                    uid => {
-                        panic!("unexpected filter UID after page {page}, mask {cut:#x}: {uid:?}")
+                    _ => {
+                        panic!("unexpected filter ID after page {page}, mask {cut:#x}")
                     }
                 }
 
                 eeprom.before_cut = usize::MAX;
                 assert!(
                     restarted
-                        .persist_filter_use(&mut eeprom, &mut Delay, Some(NEW_UID), NEW_USE)
+                        .persist_filter_use(&mut eeprom, &mut Delay, Some(NEW_FILTER_ID), NEW_USE)
                         .await
                 );
-                assert_eq!(restarted.filter_uid(), Some(FilterUid::Known(NEW_UID)));
+                assert_eq!(restarted.filter_id(), Some(FilterId::Known(NEW_FILTER_ID)));
                 assert_eq!(stored_use(&eeprom), NEW_USE);
             }
         }
@@ -175,13 +181,13 @@ fn each_interrupted_page_write_reopens_as_a_complete_pair_or_needs_a_tag() {
 }
 
 #[test]
-fn stock_without_a_uid_and_normal_updates_keep_the_existing_layout() {
+fn stock_without_a_filter_id_and_normal_updates_keep_the_existing_layout() {
     block_on(async {
         let mut eeprom = Eeprom::new();
-        eeprom.bytes[UID..UID + 8].fill(0xff);
+        eeprom.bytes[FILTER_ID_ADDRESS..FILTER_ID_ADDRESS + 8].fill(0xff);
         let storage = storage();
         assert_eq!(storage.load(&mut eeprom, &mut [0; 8192]).await, Ok(true));
-        assert_eq!(storage.filter_uid(), Some(FilterUid::Unset));
+        assert_eq!(storage.filter_id(), Some(FilterId::Unset));
         assert!(
             storage
                 .persist_filter_use(&mut eeprom, &mut Delay, None, OLD_USE + 1)
@@ -191,16 +197,19 @@ fn stock_without_a_uid_and_normal_updates_keep_the_existing_layout() {
 
         assert!(
             storage
-                .persist_filter_use(&mut eeprom, &mut Delay, Some(OLD_UID), OLD_USE + 1)
+                .persist_filter_use(&mut eeprom, &mut Delay, Some(OLD_FILTER_ID), OLD_USE + 1)
                 .await
         );
-        assert_eq!(storage.filter_uid(), Some(FilterUid::Known(OLD_UID)));
-        assert_eq!(&eeprom.bytes[UID..UID + 7], &OLD_UID);
-        assert_eq!(eeprom.bytes[UID + 7], 0x5a);
+        assert_eq!(storage.filter_id(), Some(FilterId::Known(OLD_FILTER_ID)));
+        assert_eq!(
+            &eeprom.bytes[FILTER_ID_ADDRESS..FILTER_ID_ADDRESS + 7],
+            &OLD_FILTER_ID
+        );
+        assert_eq!(eeprom.bytes[FILTER_ID_ADDRESS + 7], 0x5a);
         eeprom.writes.clear();
         assert!(
             storage
-                .persist_filter_use(&mut eeprom, &mut Delay, Some(OLD_UID), OLD_USE + 2)
+                .persist_filter_use(&mut eeprom, &mut Delay, Some(OLD_FILTER_ID), OLD_USE + 2)
                 .await
         );
         assert_eq!(eeprom.writes, [(USED, 4)]);

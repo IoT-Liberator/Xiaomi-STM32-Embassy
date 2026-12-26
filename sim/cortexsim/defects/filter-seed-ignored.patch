@@ -11,6 +11,6 @@ Fails: mb3::an_exhausted_filter_reports_zero: exhausted life missing
          return;
      };
 +    let used = used.min(0);
-     let mut recovering = eeprom::filter_uid() == FilterUid::Interrupted;
+     let mut recovering = eeprom::filter_id() == FilterId::Interrupted;
      let mut account =
          Accounting::<SAVE_PASSES>::from_stored(if recovering { 0 } else { used }, max);

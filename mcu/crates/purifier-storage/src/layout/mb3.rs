@@ -46,7 +46,7 @@ pub(super) fn field(slot: usize) -> Option<Entry> {
     Some((name, address, 4, writable))
 }
 
-/// One EEPROM word this firmware keeps. All but the filter's UID are fields of v17.
+/// One EEPROM word this firmware keeps. All but the filter ID are fields of v17.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell(usize);
 impl Cell {
@@ -91,10 +91,10 @@ impl Cell {
     pub const fn cola(i: usize) -> Self {
         Self(24 + if i < 8 { i } else { 7 })
     }
-    /// UID of the filter whose use `FILTER_USE` holds, outside v17's table (see [`filter_uid`]).
-    pub const FILTER_UID_LO: Self = Self(32);
-    /// Last three UID bytes and the validity tag.
-    pub const FILTER_UID_HI: Self = Self(33);
+    /// ID of the filter whose use `FILTER_USE` holds, outside v17's table (see [`filter_id`]).
+    pub const FILTER_ID_LO: Self = Self(32);
+    /// Last three filter ID bytes and the validity tag.
+    pub const FILTER_ID_HI: Self = Self(33);
     /// The `i`-th level speed.
     #[must_use]
     pub const fn level_speed(i: usize) -> Self {
@@ -104,19 +104,19 @@ impl Cell {
 const CELL_COUNT: usize = 34;
 /// Our own words, in a page that v17 never maps or reads: its fields end at `0x02E3`, but for
 /// one at `0x1FE0`.
-const FILTER_UID_ADDRESS: u16 = 0x0400;
-/// Top byte of [`Cell::FILTER_UID_HI`] when the words hold a UID.
-const FILTER_UID_TAG: u8 = 0x5A;
-const FILTER_UID_UPDATING: u8 = 0;
-pub(crate) const FILTER_UID_RECORD: [usize; 2] =
-    [Cell::FILTER_UID_LO.index(), Cell::FILTER_UID_HI.index()];
+const FILTER_ID_ADDRESS: u16 = 0x0400;
+/// Top byte of [`Cell::FILTER_ID_HI`] when the words hold a filter ID.
+const FILTER_ID_TAG: u8 = 0x5A;
+const FILTER_ID_UPDATING: u8 = 0;
+pub(crate) const FILTER_ID_RECORD: [usize; 2] =
+    [Cell::FILTER_ID_LO.index(), Cell::FILTER_ID_HI.index()];
 
 /// Whether the saved filter use can be associated with an RFID tag.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FilterUid {
-    /// The stock image has never stored a UID. The original filter use still applies.
+pub enum FilterId {
+    /// The stock image has never stored a filter ID. The original filter use still applies.
     Unset,
-    /// The UID and use may be from different updates. Reconcile from a readable tag.
+    /// The filter ID and use may be from different updates. Reconcile from a readable tag.
     Interrupted,
     /// A complete association.
     Known([u8; 7]),
@@ -155,8 +155,8 @@ const CELLS: [(&str, u16); CELL_COUNT] = [
     ("cola1[1]", 0x02C4),
     ("cola1[2]", 0x02C8),
     ("cola1[3]", 0x02CC),
-    ("filter_uid_lo", FILTER_UID_ADDRESS),
-    ("filter_uid_hi", FILTER_UID_ADDRESS + 4),
+    ("filter_id_lo", FILTER_ID_ADDRESS),
+    ("filter_id_hi", FILTER_ID_ADDRESS + 4),
 ];
 
 impl Cell {
@@ -177,42 +177,42 @@ impl Cell {
     }
 }
 
-/// Encode the private UID extension. Stock v17 does not keep a UID.
+/// Encode the private filter ID extension. Stock v17 does not keep a filter ID.
 #[must_use]
-pub fn uid_words(uid: [u8; 7]) -> [u32; 2] {
+pub fn filter_id_words(filter_id: [u8; 7]) -> [u32; 2] {
     [
-        u32::from_le_bytes([uid[0], uid[1], uid[2], uid[3]]),
-        u32::from_le_bytes([uid[4], uid[5], uid[6], FILTER_UID_TAG]),
+        u32::from_le_bytes([filter_id[0], filter_id[1], filter_id[2], filter_id[3]]),
+        u32::from_le_bytes([filter_id[4], filter_id[5], filter_id[6], FILTER_ID_TAG]),
     ]
 }
 
 /// Read the private extension when it has a valid tag.
 #[must_use]
-pub fn filter_uid(words: [u32; 2]) -> Option<[u8; 7]> {
-    match filter_uid_state(words) {
-        FilterUid::Known(uid) => Some(uid),
-        FilterUid::Unset | FilterUid::Interrupted => None,
+pub fn filter_id(words: [u32; 2]) -> Option<[u8; 7]> {
+    match filter_id_state(words) {
+        FilterId::Known(filter_id) => Some(filter_id),
+        FilterId::Unset | FilterId::Interrupted => None,
     }
 }
 
-/// Decode the existing UID and validity bytes, including incomplete writes.
+/// Decode the existing filter ID and validity bytes, including incomplete writes.
 #[must_use]
-pub fn filter_uid_state(words: [u32; 2]) -> FilterUid {
+pub fn filter_id_state(words: [u32; 2]) -> FilterId {
     let lo = words[0].to_le_bytes();
     let hi = words[1].to_le_bytes();
-    let uid = [lo[0], lo[1], lo[2], lo[3], hi[0], hi[1], hi[2]];
-    if hi[3] == FILTER_UID_TAG && uid != [0xff; 7] {
-        FilterUid::Known(uid)
+    let filter_id = [lo[0], lo[1], lo[2], lo[3], hi[0], hi[1], hi[2]];
+    if hi[3] == FILTER_ID_TAG && filter_id != [0xff; 7] {
+        FilterId::Known(filter_id)
     } else if words == [u32::MAX; 2] {
-        FilterUid::Unset
+        FilterId::Unset
     } else {
-        FilterUid::Interrupted
+        FilterId::Interrupted
     }
 }
 
-pub(crate) fn unconfirmed_uid(mut words: [u32; 2]) -> [u32; 2] {
+pub(crate) fn unconfirmed_filter_id(mut words: [u32; 2]) -> [u32; 2] {
     let mut hi = words[1].to_le_bytes();
-    hi[3] = FILTER_UID_UPDATING;
+    hi[3] = FILTER_ID_UPDATING;
     words[1] = u32::from_le_bytes(hi);
     words
 }
@@ -247,11 +247,17 @@ mod tests {
             assert!(CELLS[..i].iter().all(|&(_, addr)| addr != start));
             assert_eq!(Cell::mapping(i).unwrap().2, i != Cell::HW_VERSION.index());
         }
-        assert_eq!(CELLS[Cell::FILTER_UID_LO.index()].1, 0x0400);
-        assert_eq!(CELLS[Cell::FILTER_UID_HI.index()].1, 0x0404);
-        assert_eq!(filter_uid([u32::MAX; 2]), None);
-        let uid = [4, 5, 6, 7, 8, 9, 10];
-        assert_eq!(uid_words(uid), [0x0706_0504, 0x5a0a_0908]);
-        assert_eq!(filter_uid(uid_words(uid)), Some(uid));
+        assert_eq!(CELLS[Cell::FILTER_ID_LO.index()].1, 0x0400);
+        assert_eq!(CELLS[Cell::FILTER_ID_HI.index()].1, 0x0404);
+        assert_eq!(filter_id([u32::MAX; 2]), None);
+        let expected_filter_id = [4, 5, 6, 7, 8, 9, 10];
+        assert_eq!(
+            filter_id_words(expected_filter_id),
+            [0x0706_0504, 0x5a0a_0908]
+        );
+        assert_eq!(
+            filter_id(filter_id_words(expected_filter_id)),
+            Some(expected_filter_id)
+        );
     }
 }

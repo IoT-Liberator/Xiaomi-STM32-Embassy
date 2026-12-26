@@ -4,7 +4,7 @@
 //! After an interrupted reassignment, recover from a complete tag read.
 //! Only the associated tag receives write-back. Early saves follow explicit
 //! changes or replacement; routine saves occur every [`SAVE_PASSES`] running seconds.
-use crate::storage::eeprom::{self, FilterUid};
+use crate::storage::eeprom::{self, FilterId};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use embassy_time::{Duration, Ticker, Timer};
 use purifier_core::{FilterLife, Wear, WearBands, curve};
@@ -117,7 +117,7 @@ pub async fn filter_task() {
     let Some((used, max)) = crate::storage::eeprom::filter_seed() else {
         return;
     };
-    let mut recovering = eeprom::filter_uid() == FilterUid::Interrupted;
+    let mut recovering = eeprom::filter_id() == FilterId::Interrupted;
     let mut account =
         Accounting::<SAVE_PASSES>::from_stored(if recovering { 0 } else { used }, max);
     if !recovering {
@@ -129,9 +129,9 @@ pub async fn filter_task() {
         if let Some(tag) = crate::storage::tag_task::TAG.try_take()
             && let Some(decision) = account.reconcile(
                 tag,
-                match eeprom::filter_uid() {
-                    FilterUid::Known(uid) => Some(uid),
-                    FilterUid::Interrupted | FilterUid::Unset => None,
+                match eeprom::filter_id() {
+                    FilterId::Known(filter_id) => Some(filter_id),
+                    FilterId::Interrupted | FilterId::Unset => None,
                 },
                 |other, tag, stored| recovering || accept_replacement_or_newer(other, tag, stored),
             )
@@ -162,11 +162,11 @@ pub async fn filter_task() {
             crate::storage::eeprom::save_filter_use(0);
             write_now = account.write_back().is_some();
         }
-        if let Some((uid, used)) = SET_USE.lock(core::cell::Cell::take)
-            && crate::storage::tag_task::latest().is_some_and(|tag| tag.uid == uid)
+        if let Some((filter_id, used)) = SET_USE.lock(core::cell::Cell::take)
+            && crate::storage::tag_task::latest().is_some_and(|tag| tag.uid == filter_id)
             && account
                 .write_back()
-                .is_some_and(|(active, _)| active == uid)
+                .is_some_and(|(active, _)| active == filter_id)
         {
             defmt::info!("filter: use set to {} s", used);
             account.set_use(used);
