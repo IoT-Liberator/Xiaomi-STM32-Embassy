@@ -122,6 +122,9 @@ fn compare(
                         "{id} INTENTIONAL_DIFFERENCE NormalOffHz OEM={idle} candidate-required=0"
                     );
                 }
+            } else {
+                success = false;
+                eprintln!("{id} EMULATOR_UNCERTAIN missing original OFF observation");
             }
             for (case, observed, expected) in sample.samples(auto_hz, idle) {
                 let status = match original(pin, case, observed, expected, registry) {
@@ -166,6 +169,9 @@ fn compare(
                     success = false;
                     eprintln!("{id} CANDIDATE_FAIL NormalOffHz expected=0 observed={clock}");
                 }
+            } else {
+                success = false;
+                eprintln!("{id} CANDIDATE_FAIL missing OFF observation");
             }
             for (case, observed, expected) in sample.samples(auto_hz, 0) {
                 let status = if observed == expected {
@@ -217,9 +223,16 @@ fn an_exception_matches_one_image_and_failure_only() {
         running: 212,
         off: true,
         still_off: true,
+        normal_off: Some(0),
         ..Default::default()
     };
     let bad = || Observation { pm: 20, ..good() };
+    let no_off = || Observation {
+        normal_off: None,
+        ..good()
+    };
+    assert!(!compare(&pin, Ok(no_off()), Ok(good()), &[]));
+    assert!(!compare(&pin, Ok(good()), Ok(no_off()), &[]));
     assert!(compare(&pin, Ok(good()), Ok(good()), &[]));
     assert!(compare(&pin, Ok(bad()), Ok(good()), &[exception]));
     assert!(!compare(&pin, Ok(bad()), Ok(bad()), &[exception]));
@@ -247,4 +260,14 @@ fn an_exception_matches_one_image_and_failure_only() {
     assert_eq!(verdict(&other, case, 74, 74), Verdict::Stale);
     pin.digest.replace_range(0..1, "e");
     assert_eq!(verdict(&pin, case, 20, 74), Verdict::Unexpected);
+}
+
+#[test]
+fn a_command_error_precedes_a_later_result() {
+    let lines = [
+        (1, "get_down".into()),
+        (2, "error".into()),
+        (3, "result 2 1 0".into()),
+    ];
+    assert_eq!(firmware_scenarios::command_reply(&lines), Some("error"));
 }

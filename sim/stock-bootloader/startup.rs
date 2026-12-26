@@ -33,12 +33,9 @@ struct Profile {
 impl Profile {
     fn new(id: &'static str) -> Self {
         // The F0 simulation targets have no installable slot profile.
-        let model = match id {
-            "mb4" => "zhimi.airpurifier.mb4",
-            "mb4a" => "zhimi.airp.mb4a",
-            "rmb1" => "zhimi.airp.rmb1",
-            _ => harness::profile::product(id.parse::<Model>().expect("board")).model_line,
-        };
+        let model = firmware_scenarios::segmented_model(id).unwrap_or_else(|| {
+            harness::profile::product(id.parse::<Model>().expect("board")).model_line
+        });
         Self {
             id,
             model,

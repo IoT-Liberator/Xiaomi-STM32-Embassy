@@ -21,9 +21,9 @@ without requiring a particular revision.
 | 4 | `PEMU_MB5_STOCK` | Transfer, reset handler from the payload vector table | Listed writes to the boot alias and timer registers |
 | 4 Pro | `PEMU_VB4_STOCK` | Transfer, reset handler from the payload vector table | Listed writes to the boot alias, flash and timer registers |
 | Smartmi | `PEMU_ZA1_STOCK` | Transfer, reset handler from the payload vector table | Listed timer register writes |
-| 3C (mb4) | `PEMU_MB4_STOCK` | Transfer, application vectors | Listed timer and I²C accesses |
-| 3C (mb4a) | `PEMU_MB4A_STOCK` | Transfer, application vectors | Listed timer and I²C accesses |
-| 4 Lite | `PEMU_RMB1_STOCK` | Transfer, application vectors | Listed timer, GPIO and I²C accesses |
+| 3C (mb4) | `PEMU_MB4_STOCK` | Transfer, payload vectors | Listed timer and I²C accesses |
+| 3C (mb4a) | `PEMU_MB4A_STOCK` | Transfer, payload vectors | Listed timer and I²C accesses |
+| 4 Lite | `PEMU_RMB1_STOCK` | Transfer, payload vectors | Listed timer, GPIO and I²C accesses |
 
 Use absolute paths to local images outside the repository. From `mcu/`
 run one case or all eight. A missing input fails its selected case.
@@ -39,7 +39,7 @@ diagnostic buffer. A full buffer, an unknown access or a reset fails the
 experiment. The candidate must have **no** reported accesses. The original
 flash must still match the whole input on 3H, or the [transfer payload](../../docs/IMAGE_FORMAT.md)
 on the other boards. The seven transfer files contain no original loader.
-Application startup alone provides no evidence of loader acceptance,
+Booting the payload alone provides no evidence of loader acceptance,
 installation or recovery.
 
 ## Compare a reference and an ELF
@@ -80,9 +80,9 @@ recloses it for 2 s and checks for unintended starts. The readings are
 command signals in a model. They do not measure mechanical stopping time
 or certify the independent motor protection deadline.
 
-The 4 Pro 0027 and Smartmi 0021 have a separate idle-clock check. Each
+Each pair also exercises an explicit restart and normal stop. Each
 must produce the same signal after a contact stop and after a normal
-ON and OFF command. The original idle command measures 2 Hz. The candidate
+ON and OFF command. On 4 Pro 0027 and Smartmi 0021 the original idle command measures 2 Hz. The candidate
 must gate the clock at 0 Hz. The report names this intentional difference.
 It does not establish how a real motor driver responds to 2 Hz.
 

@@ -44,10 +44,7 @@ fn ask(b: &mut ProductBoard, cmd: &str, expected: &str) {
     b.host.queue.push_back(format!("down {cmd}"));
     for _ in 0..100 {
         run(b, 20);
-        if let Some((_, answer)) = b.host.lines[before..]
-            .iter()
-            .find(|(_, line)| line.starts_with("result ") || line.starts_with("error "))
-        {
+        if let Some(answer) = firmware_scenarios::command_reply(&b.host.lines[before..]) {
             assert_eq!(answer, expected);
             return;
         }
@@ -59,26 +56,32 @@ fn ask(b: &mut ProductBoard, cmd: &str, expected: &str) {
     );
 }
 
-fn exercise(id: &str, model: &str, hz: u32) {
+fn reject_updates(b: &mut ProductBoard, expected_hz: u32) {
+    // A simulation profile must reject every loader request and keep polling.
+    for command in ["update_fw", "update_fw auto", "update_fw force"] {
+        ask(b, command, "error \"command error\" -5001");
+        assert_eq!(b.fan.borrow().clock_hz(), expected_hz);
+        assert_eq!(b.ee.borrow().data_writes, 0);
+    }
+}
+
+fn exercise(id: &str, hz: u32) {
+    let model = format!("model {}", firmware_scenarios::segmented_model(id).unwrap());
     let mut b = start(id);
     run(&mut b, 1500);
     assert!(
-        b.host.lines.iter().any(|(_, line)| line == model),
+        b.host.lines.iter().any(|(_, line)| line == &model),
         "pc={:x}, lines={:?}",
         b.mcu.cpu.regs.r[15],
         b.host.lines
     );
     assert_eq!(b.fan.borrow().clock_hz(), 0);
-    // A simulation profile must reject every loader request and keep polling.
-    for command in ["update_fw", "update_fw auto", "update_fw force"] {
-        ask(&mut b, command, "error \"command error\" -5001");
-        assert_eq!(b.fan.borrow().clock_hz(), 0);
-        assert_eq!(b.ee.borrow().data_writes, 0);
-    }
+    reject_updates(&mut b, 0);
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     run(&mut b, 2000);
     ask(&mut b, "get_properties 3 4", "result 3 4 0 74");
     assert_eq!(b.fan.borrow().clock_hz(), hz);
+    reject_updates(&mut b, hz);
     let cortexsim_purifier::product::Display::Digits(panel) = &b.display else {
         panic!("expected a segment display")
     };
@@ -118,12 +121,20 @@ fn exercise(id: &str, model: &str, hz: u32) {
     run(&mut b, 20);
     assert_eq!(b.fan.borrow().clock_hz(), 0);
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    let starts = b.fan.borrow().run_episodes;
     b.set_guard(false);
     run(&mut b, 250);
     ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
     assert_eq!(b.fan.borrow().clock_hz(), 0);
     assert_eq!(b.ee.borrow().data_writes, 0);
+    assert_eq!(b.fan.borrow().run_episodes, starts);
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    run(&mut b, 200);
+    assert_eq!(b.fan.borrow().run_episodes, starts + 1);
+    assert_eq!(
+        b.fan.borrow().clock_hz(),
+        if id == "rmb1" { 105 } else { 97 }
+    );
     b.fan.borrow_mut().set_stalled(b.now_ps(), true);
     run(&mut b, 6500);
     assert_eq!(b.fan.borrow().clock_hz(), 0);
@@ -132,13 +143,13 @@ fn exercise(id: &str, model: &str, hz: u32) {
 }
 #[test]
 fn mb4() {
-    exercise("mb4", "model zhimi.airpurifier.mb4", 212);
+    exercise("mb4", 212);
 }
 #[test]
 fn mb4a() {
-    exercise("mb4a", "model zhimi.airp.mb4a", 212);
+    exercise("mb4a", 212);
 }
 #[test]
 fn rmb1() {
-    exercise("rmb1", "model zhimi.airp.rmb1", 279);
+    exercise("rmb1", 279);
 }

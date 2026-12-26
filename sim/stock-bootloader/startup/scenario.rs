@@ -1,4 +1,5 @@
 //! One script for both images. Only normalized results may leave the harness.
+use super::harness::miio::{read_property, write_property};
 use super::{oracle::Observation, Machine, Profile};
 use cortexsim_core::mcu::Stop;
 
@@ -36,11 +37,11 @@ impl<B: Machine> Experiment<'_, B> {
 
     /// Wait for one complete reply before sending another command.
     fn request(&mut self, command: String) -> Result<String, &'static str> {
-        let n = self.board.host().results.len();
+        let n = self.board.host().lines.len();
         self.board.host().queue.push_back(command);
         for _ in 0..100 {
             self.run_for(20)?;
-            if let Some((_, reply)) = self.board.host().results.get(n) {
+            if let Some(reply) = firmware_scenarios::command_reply(&self.board.host().lines[n..]) {
                 // Elite pads even a successful reply with a trailing space.
                 return Ok(reply.trim_end_matches(' ').to_owned());
             }
@@ -49,7 +50,7 @@ impl<B: Machine> Experiment<'_, B> {
     }
 
     fn read(&mut self, (s, p): (u32, u32)) -> Result<String, &'static str> {
-        let reply = self.request(format!("down get_properties {s} {p}"))?;
+        let reply = self.request(read_property(s, p))?;
         reply
             .strip_prefix(&format!("result {s} {p} 0 "))
             .map(str::to_string)
@@ -99,7 +100,7 @@ impl<B: Machine> Experiment<'_, B> {
         }
 
         let (s, p) = self.profile.power;
-        let reply = self.request(format!("down set_properties {s} {p} true"))?;
+        let reply = self.request(write_property(s, p, "true"))?;
         if reply != format!("result {s} {p} 0") {
             return Err("power command rejected");
         }
@@ -126,11 +127,12 @@ impl<B: Machine> Experiment<'_, B> {
         observation.restarts = (episodes(self.board) - starts)
             .try_into()
             .map_err(|_| "invalid start count")?;
-        if matches!(self.profile.id, "vb4" | "za1") {
-            // Measure the command for a normal OFF independently. These two
-            // originals keep a slow clock at rest. The candidate must gate it.
+        // Confirm that a new request works and measure normal OFF independently
+        // of the contact. The 4 Pro and Smartmi originals keep a slow idle clock.
+        {
             for on in [true, false] {
-                let reply = self.request(format!("down set_properties {s} {p} {on}"))?;
+                let reply =
+                    self.request(write_property(s, p, if on { "true" } else { "false" }))?;
                 if reply != format!("result {s} {p} 0") {
                     return Err("normal ON or OFF rejected");
                 }
