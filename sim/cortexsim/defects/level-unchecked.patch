@@ -6,10 +6,10 @@ Fails: mb3::a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door: expec
 +++ b/mcu/crates/link-service/src/host_link/write_models.rs
 @@ -15,7 +15,7 @@
      let request = match (field, prop.value) {
-         (Power, Scalar::Bool(on)) => Some(Request::SetPower(on)),
-         (Mode, Scalar::Int(n)) => mode_from_code(n).map(Request::SetMode),
--        (Preset, Scalar::Int(n)) => u8::try_from(n).ok().map(Request::SetFanLevel),
-+        (Preset, Scalar::Int(n)) => u8::try_from(n).ok().map(|level| Request::SetFanLevel(level.min(3))),
-         (Favorite, Scalar::Int(n)) => u8::try_from(n).ok().map(Request::SetFavoriteLevel),
-         (Brightness, Scalar::Int(n)) => u8::try_from(n)
+         (Power, WrittenValue::Bool(on)) => Some(Request::SetPower(on)),
+         (Mode, WrittenValue::Int(n)) => mode_from_code(n).map(Request::SetMode),
+-        (Preset, WrittenValue::Int(n)) => u8::try_from(n).ok().map(Request::SetFanLevel),
++        (Preset, WrittenValue::Int(n)) => u8::try_from(n).ok().map(|level| Request::SetFanLevel(level.min(3))),
+         (Favorite, WrittenValue::Int(n)) => u8::try_from(n).ok().map(Request::SetFavoriteLevel),
+         (Brightness, WrittenValue::Int(n)) => u8::try_from(n)
              .ok()

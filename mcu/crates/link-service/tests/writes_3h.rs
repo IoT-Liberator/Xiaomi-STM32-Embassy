@@ -1,4 +1,4 @@
-//! What the host writes to a 3H and which actions it runs, through [`link_service::Front`]: the
+//! What the host writes to a 3H and which actions it runs, through [`link_service::HostLink`]: the
 //! effect on the controller and on the values of the EEPROM, and the result codes.
 
 mod common;
@@ -75,8 +75,8 @@ fn the_display_switch_keeps_the_brightness_and_the_host_counts_it_down() {
     assert_eq!(pull(&mut link, &ctl, 801), b"result 6 1 0\r");
 }
 
-fn eeprom_values() -> link_service::Stock {
-    link_service::Stock {
+fn eeprom_values() -> link_service::EepromValues {
+    link_service::EepromValues {
         speeds: [2150, 1900, 1600, 1300, 770, 390, 2150],
         filter_max_h: 3500,
         aqi_good: 75,
@@ -97,7 +97,7 @@ fn eeprom_values() -> link_service::Stock {
 fn writes_to_the_settings_memory_are_checked_and_kept() {
     let mut ctl = ctl();
     let mut link = new_link();
-    link.set_stock(Some(eeprom_values()));
+    link.set_eeprom_values(Some(eeprom_values()));
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(
@@ -109,8 +109,8 @@ fn writes_to_the_settings_memory_are_checked_and_kept() {
         pull(&mut link, &ctl, 3),
         b"result 9 1 0 9 1 -4005 10 2 0 10 1 -4003 10 7 0 13 6 0 13 6 -4005 9 2 -4002 15 12 0 15 11 0 15 12 0 10 10 0\r"
     );
-    assert!(link.take_stock_changed());
-    let s = *link.stock().unwrap();
+    assert!(link.take_eeprom_values_changed());
+    let s = *link.eeprom_values().unwrap();
     assert_eq!(s.filter_max_h, 4000);
     assert_eq!(s.speeds, [2150, 1800, 1600, 1300, 770, 390, 2150]);
     assert_eq!(s.aqi_good, 36);
@@ -153,7 +153,7 @@ fn garbage_does_not_change_settings() {
 fn a_text_for_the_app_is_stored() {
     let mut ctl = ctl();
     let mut link = new_link();
-    link.set_stock(Some(eeprom_values()));
+    link.set_eeprom_values(Some(eeprom_values()));
     identify(&mut link, &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(
@@ -162,8 +162,11 @@ fn a_text_for_the_app_is_stored() {
         &mut ctl,
     );
     assert_eq!(pull(&mut link, &ctl, 3), b"result 15 4 0\r");
-    assert!(link.take_stock_changed());
-    assert_eq!(&link.stock().unwrap().cola[..18], b"abcdefghijklmnopqr");
+    assert!(link.take_eeprom_values_changed());
+    assert_eq!(
+        &link.eeprom_values().unwrap().cola[..18],
+        b"abcdefghijklmnopqr"
+    );
 }
 
 #[test]
@@ -172,7 +175,7 @@ fn a_touch_while_locked_raises_an_event() {
     let mut link = new_link();
     ready_to_poll(&mut link, &mut ctl);
     link.on_bytes(4, b"down none\r", &mut ctl);
-    link.child_lock_trigger();
+    link.report_locked_touch();
     let mut now = 5;
     loop {
         let line = pull(&mut link, &ctl, now);
@@ -193,8 +196,8 @@ fn a_motor_speed_from_the_host_is_handed_over_once() {
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"down set_properties 10 8 1200 10 8 100\r", &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 3), b"result 10 8 0 10 8 -4005\r");
-    assert_eq!(link.take_motor_set(), Some((1200, ctl.mode_gen())));
-    assert_eq!(link.take_motor_set(), None);
+    assert_eq!(link.take_motor_speed(), Some((1200, ctl.mode_gen())));
+    assert_eq!(link.take_motor_speed(), None);
 }
 
 #[test]
@@ -231,7 +234,7 @@ fn filter_hours_require_a_current_tag_behind_a_closed_door() {
     ] {
         let mut ctl = ctl();
         let mut link = new_link();
-        link.set_stock(Some(eeprom_values()));
+        link.set_eeprom_values(Some(eeprom_values()));
         identify(&mut link, &mut ctl);
         let snap = Snapshot {
             door_open,

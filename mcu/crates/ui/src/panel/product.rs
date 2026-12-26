@@ -9,7 +9,7 @@ use crate::{
 use display_core::{Brightness, Framebuffer, Interface, Panel, Window};
 use drv_ssd1320::Ssd1320;
 use drv_ssd1327::{Ssd1327, Variant};
-use link_service::{Commission, Front, NetState, QrRequest, Snapshot};
+use link_service::{CommissioningAnswer, HostLink, NetState, QrRequest, Snapshot};
 use purifier_core::{Mode, Settings};
 use purifier_profiles::Hardware;
 use purifier_profiles::wire::Product;
@@ -110,7 +110,7 @@ impl ProductPanel {
 
     /// Show feedback for an effect already applied by the input handler.
     /// No settings are changed here.
-    pub fn feedback(&mut self, now_ms: u64, effect: Effect, link: &mut Front) {
+    pub fn feedback(&mut self, now_ms: u64, effect: Effect, link: &mut HostLink) {
         if link.update_hold() {
             return;
         }
@@ -119,13 +119,13 @@ impl ProductPanel {
         self.preview = None;
         match effect {
             Effect::LockedTouch => {
-                link.child_lock_trigger();
+                link.report_locked_touch();
                 ui.show(Overlay::Note(Note::ChildLock), now_ms);
             }
             Effect::Pairing => {
                 if ui.qr_shown(now_ms) {
                     ui.toggle_qr_page();
-                } else if link.plain_host(now_ms) {
+                } else if link.is_original_host(now_ms) {
                     link.request_restore();
                     ui.show(Overlay::Note(Note::Resetting), now_ms);
                 } else if !link.request_commissioning() {
@@ -149,7 +149,7 @@ impl ProductPanel {
 
     /// Show the ring of a key that is held, or remove it once the key is up. A code on the
     /// screen stays: the hold only turns its page.
-    pub fn holding(&mut self, now_ms: u64, hold: Option<Hold>, link: &Front) {
+    pub fn holding(&mut self, now_ms: u64, hold: Option<Hold>, link: &HostLink) {
         let ui = &mut self.ui;
         match hold {
             Some(hold) if !link.update_hold() && !ui.qr_shown(now_ms) => {
@@ -169,7 +169,7 @@ impl ProductPanel {
                         return;
                     }
                     HeldKey::Lock(on) => HoldAction::Lock(on),
-                    HeldKey::Pairing { unlock } if link.plain_host(now_ms) => {
+                    HeldKey::Pairing { unlock } if link.is_original_host(now_ms) => {
                         HoldAction::NetworkReset { unlock }
                     }
                     HeldKey::Pairing { unlock } => HoldAction::Pairing { unlock },
@@ -205,7 +205,7 @@ impl ProductPanel {
     pub fn status_from_link(
         &mut self,
         now_ms: u64,
-        link: &mut Front,
+        link: &mut HostLink,
         settings: Settings,
         snap: &Snapshot,
     ) -> Status {
@@ -233,21 +233,21 @@ impl ProductPanel {
             self.chirp = seconds > 0 && !link.update_hold();
             ui.identify(u32::from(seconds), now_ms);
         }
-        if let Some(Commission::Refused) = link.take_commissioning() {
+        if let Some(CommissioningAnswer::Refused) = link.take_commissioning() {
             ui.show(Overlay::Note(Note::NoControllerSlot), now_ms);
         }
         let mut st = live_status(settings, snap, link, TempUnit::Celsius);
-        st.cover_open = link.product.grille_open;
+        st.cover_open = link.model_state.grille_open;
         st.functions = Functions {
             ionizer: matches!(self.model.hardware(), Hardware::Mb5 | Hardware::Vb4)
-                && link.product.ionizer,
+                && link.model_state.ionizer,
             plasma: self.model.hardware() == Hardware::Meb1
-                && link.product.plasma.runs(settings.mode == Mode::Sleep),
-            uv: self.model.hardware() == Hardware::Meb1 && link.product.uv,
+                && link.model_state.plasma.runs(settings.mode == Mode::Sleep),
+            uv: self.model.hardware() == Hardware::Meb1 && link.model_state.uv,
         };
         st.second = match self.model.hardware() {
-            Hardware::Za1 => link.product.gas.map(product_level::gas),
-            _ => link.product.coarse.map(product_level::coarse),
+            Hardware::Za1 => link.model_state.gas.map(product_level::gas),
+            _ => link.model_state.coarse.map(product_level::coarse),
         };
         match self.preview.take() {
             Some(Effect::NextBrightness) => ui.show(Overlay::Brightness(st.brightness), now_ms),
@@ -352,7 +352,7 @@ impl PanelOutput {
 
 /// Live settings, readings, network and update state shared by all panels.
 #[must_use]
-pub fn live_status(settings: Settings, snap: &Snapshot, link: &Front, unit: TempUnit) -> Status {
+pub fn live_status(settings: Settings, snap: &Snapshot, link: &HostLink, unit: TempUnit) -> Status {
     let mut st = status(settings);
     st.matter = link.extended();
     st.net = match link.network() {

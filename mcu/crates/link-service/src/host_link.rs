@@ -1,5 +1,5 @@
-//! Stock MIIO and service 91. A GET of 91:1 enables spontaneous extension reports.
-//! The application feeds UART bytes to [`Front`] and asks it for lines.
+//! Original MIIO and service 91. A GET of 91:1 enables spontaneous extension reports.
+//! The application feeds UART bytes to [`HostLink`] and asks it for lines.
 //! For reads see `report_state.rs` and `miio-device/src/service91.rs`. The
 //! `write_*` modules apply incoming SET requests.
 //!
@@ -20,11 +20,11 @@ mod write_service91;
 
 pub use write_service91::IDENTIFY_MAX_S;
 
-use miio_device::{Commission, Device, LastStop, View};
+use miio_device::{CommissioningAnswer, Device, DeviceState, LastStop};
 use purifier_core::{Controller, Settings};
 
 use crate::version::version_digits;
-use crate::{FwVersion, QrRequest, Snapshot, Stock};
+use crate::{EepromValues, FwVersion, QrRequest, Snapshot};
 
 /// Longest wait for a standstill between a MIIO `down update_fw` and the hand-over to the stock
 /// bootloader. The stock application waits about 250 ms and does not look at the fan; the stock
@@ -49,9 +49,9 @@ pub struct Identity {
 }
 
 /// The one owner of the MCU UART.
-pub struct Front {
+pub struct HostLink {
     /// Model-specific telemetry and requested settings of the Elite, 4, 4 Pro and Smartmi.
-    pub product: miio_device::profile::ProductData,
+    pub model_state: miio_device::profile::ModelState,
     miio: Device,
     identity: Identity,
     /// The latest 91:20 request, until the display takes it ([`Self::take_qr`]).
@@ -71,9 +71,9 @@ pub struct Front {
     filter_was_spent: bool,
     was_stalled: bool,
     /// EEPROM-backed stock values; `None` without a recognised image.
-    stock: Option<Stock>,
-    /// A MIIO write changed [`Self::stock`] since [`Self::take_stock_changed`].
-    stock_changed: bool,
+    eeprom_values: Option<EepromValues>,
+    /// A MIIO write changed [`Self::eeprom_values`] since [`Self::take_eeprom_values_changed`].
+    eeprom_values_changed: bool,
     /// Filter use asked by MIIO 9:2, weighted seconds.
     filter_use_set: Option<u32>,
     /// Last MIIO 13:9.
@@ -90,13 +90,13 @@ pub struct Front {
     curve_ready: bool,
 }
 
-impl Front {
+impl HostLink {
     /// Use the wire profile of the same model selected for the board and loader.
     #[must_use]
     pub fn new(identity: Identity, now_ms: u64, model: purifier_profiles::Model) -> Self {
         let profile = &purifier_profiles::wire::product(model).wire;
         Self {
-            product: miio_device::profile::ProductData::default(),
+            model_state: miio_device::profile::ModelState::default(),
             miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
             identity,
             qr: None,
@@ -108,8 +108,8 @@ impl Front {
             grille_was_open: false,
             filter_was_spent: false,
             was_stalled: false,
-            stock: None,
-            stock_changed: false,
+            eeprom_values: None,
+            eeprom_values_changed: false,
             filter_use_set: None,
             aqi_heartbeat: 0,
             saved_brightness: None,
@@ -127,30 +127,30 @@ impl Front {
 
     /// Take the direct RPM and generation together. A later property in the
     /// same batch can already have superseded the speed.
-    pub fn take_motor_set(&mut self) -> Option<(u32, u16)> {
+    pub fn take_motor_speed(&mut self) -> Option<(u32, u16)> {
         self.motor_set.take()
     }
 
     /// Install the EEPROM-backed values (none without a recognised image).
-    pub fn set_stock(&mut self, stock: Option<Stock>) {
-        self.stock = stock;
+    pub fn set_eeprom_values(&mut self, values: Option<EepromValues>) {
+        self.eeprom_values = values;
     }
 
     /// The EEPROM-backed values.
     #[must_use]
-    pub const fn stock(&self) -> Option<&Stock> {
-        self.stock.as_ref()
+    pub const fn eeprom_values(&self) -> Option<&EepromValues> {
+        self.eeprom_values.as_ref()
     }
 
     /// The EEPROM-backed values, for the statistics the application counts. A change here is
-    /// not a MIIO write: [`Self::take_stock_changed`] does not report it.
-    pub const fn stock_mut(&mut self) -> Option<&mut Stock> {
-        self.stock.as_mut()
+    /// not a MIIO write: [`Self::take_eeprom_values_changed`] does not report it.
+    pub const fn eeprom_values_mut(&mut self) -> Option<&mut EepromValues> {
+        self.eeprom_values.as_mut()
     }
 
     /// Whether a MIIO write changed the stock values since the previous call.
-    pub fn take_stock_changed(&mut self) -> bool {
-        core::mem::take(&mut self.stock_changed)
+    pub fn take_eeprom_values_changed(&mut self) -> bool {
+        core::mem::take(&mut self.eeprom_values_changed)
     }
 
     /// Filter use set by MIIO 9:2, weighted seconds, once.
@@ -160,7 +160,7 @@ impl Front {
 
     /// Take the latest pairing-code request for the display. Disarming hides the code.
     pub fn take_qr(&mut self) -> Option<QrRequest> {
-        if self.miio.take_disarmed() {
+        if self.miio.take_extension_lost() {
             // A Show written in the same read is from a host that is gone too.
             self.qr = None;
             // Identify belongs to the host that is gone too.
@@ -194,8 +194,8 @@ impl Front {
     }
 
     /// A key touched while the child lock is on: event 8:1 (child-lock trigger).
-    pub fn child_lock_trigger(&mut self) {
-        let (s, e) = self.miio.profile().locked;
+    pub fn report_locked_touch(&mut self) {
+        let (s, e) = self.miio.profile().locked_key_event;
         let _ = self.miio.push_event(s, e);
     }
 
@@ -203,13 +203,13 @@ impl Front {
     /// code and the Matter steps of the panel exist only then.
     #[must_use]
     pub const fn extended(&self) -> bool {
-        self.miio.armed()
+        self.miio.extended()
     }
 
-    /// Whether the panel may ask this host to forget its network ([`Device::plain_host`]).
+    /// Whether the panel may ask this host to forget its network ([`Device::is_original_host`]).
     #[must_use]
-    pub fn plain_host(&self, now_ms: u64) -> bool {
-        self.miio.plain_host(now_ms)
+    pub fn is_original_host(&self, now_ms: u64) -> bool {
+        self.miio.is_original_host(now_ms)
     }
 
     /// Ask the host to open a commissioning window (`event_occured 91 1`); `false` when it
@@ -219,7 +219,7 @@ impl Front {
     }
 
     /// How the host answered the last commissioning request, once.
-    pub fn take_commissioning(&mut self) -> Option<Commission> {
+    pub fn take_commissioning(&mut self) -> Option<CommissioningAnswer> {
         self.miio.take_commissioning()
     }
 
@@ -290,7 +290,7 @@ impl Front {
     /// Whether the host has answered this MCU since start.
     #[must_use]
     pub const fn host_acknowledged(&self) -> bool {
-        self.miio.exchanged()
+        self.miio.host_answered()
     }
 
     /// Absolute time of the next useful [`Self::poll_tx`].
@@ -303,13 +303,13 @@ impl Front {
         }
     }
 
-    /// Stock MIIO events (v17): 9:2 when the door opens while the purifier is on, 9:1 when the
+    /// Original MIIO events (v17): 9:2 when the door opens while the purifier is on, 9:1 when the
     /// filter life reaches 0. Only the first poll after a change counts.
-    fn miio_events(&mut self, settings: Settings, view: &View, stalled: bool) {
+    fn miio_events(&mut self, settings: Settings, view: &DeviceState, stalled: bool) {
         let profile = self.miio.profile();
         if stalled
             && !self.was_stalled
-            && let Some((s, e)) = profile.stalled
+            && let Some((s, e)) = profile.motor_stalled_event
         {
             let _ = self.miio.push_event(s, e);
         }
@@ -322,23 +322,23 @@ impl Front {
         if view.door_open
             && !self.door_was_open
             && settings.power
-            && let Some((s, e)) = profile.door
+            && let Some((s, e)) = profile.door_opened_event
         {
             let _ = self.miio.push_event(s, e);
         }
         {
             if self.miio.ready()
                 && settings.power
-                && view.product.grille_open
+                && view.model_state.grille_open
                 && !self.grille_was_open
-                && let Some((s, e)) = profile.grille
+                && let Some((s, e)) = profile.grille_opened_event
             {
                 let _ = self.miio.push_event(s, e);
             }
-            self.grille_was_open = view.product.grille_open;
+            self.grille_was_open = view.model_state.grille_open;
         }
         if spent && !self.filter_was_spent {
-            let (s, e) = profile.spent;
+            let (s, e) = profile.filter_spent_event;
             let _ = self.miio.push_event(s, e);
         }
         self.door_was_open = view.door_open;

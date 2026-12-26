@@ -84,7 +84,7 @@ lies in the image after those two vectors. These checks prevent unsafe lengths,
 unchecked data and invalid hand-off targets (sections 2, 4.2 and 8).
 
 From `mcu`, run `cargo xtask pack` to build the application and write
-`target/pack/app-3h.slot.bin`. Use `--out PATH` to select the output. Load segments use physical addresses; gaps
+`target/pack/mb3.bin`. Use `--out PATH` to select the output. Load segments use physical addresses; gaps
 are filled with `0xff`. The length is padded to at least `0x1001` bytes, then rounded up to a
 multiple of four; the shortest output is therefore `0x1004` bytes. The packer verifies the bytes read back from disk.
 

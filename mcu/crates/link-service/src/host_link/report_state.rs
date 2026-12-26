@@ -5,33 +5,34 @@
 //! `identity.fw` in `mcu/apps/purifier/src/runtime.rs`. See `version.rs` in
 //! link-service for selection and `wire_value.rs` in miio-device for encoding.
 
-use miio_device::{Ext, LastStop, Service91, View, caps};
+use miio_device::{DeviceState, LastStop, Service91, Values3h, capabilities};
 use purifier_core::Settings;
 
-use super::Front;
-use crate::stock;
+use super::HostLink;
+use crate::eeprom_values;
 use crate::{Snapshot, fault_mask, mode_code};
 
-impl Front {
-    pub(super) fn view_of(&self, settings: Settings, snap: Snapshot) -> View {
+impl HostLink {
+    pub(super) fn view_of(&self, settings: Settings, snap: Snapshot) -> DeviceState {
         let particles = snap.particles;
-        let mut ext_caps = caps::PAIRING_CODE | caps::WINDOW_INDICATOR | caps::IDENTIFY;
+        let mut ext_caps =
+            capabilities::PAIRING_CODE | capabilities::WINDOW_INDICATOR | capabilities::IDENTIFY;
         if self.curve_ready {
-            ext_caps |= caps::CURVES;
+            ext_caps |= capabilities::CURVES;
         }
         if particles.pm1.is_some() || particles.pm10.is_some() {
-            ext_caps |= caps::PM1_PM10;
+            ext_caps |= capabilities::PM1_PM10;
         }
         if particles.fan.is_some() {
-            ext_caps |= caps::SENSOR_FAN;
+            ext_caps |= capabilities::SENSOR_FAN;
         }
         if particles.serial.is_some() {
-            ext_caps |= caps::SENSOR_SERIAL;
+            ext_caps |= capabilities::SENSOR_SERIAL;
         }
         let fw = self.identity.fw;
         let faults = fault_mask(&snap);
         let service91 = Service91 {
-            caps: ext_caps,
+            capabilities: ext_caps,
             faults,
             image: self.identity.image,
             version: (fw.major, fw.minor, fw.patch, fw.build),
@@ -47,41 +48,43 @@ impl Front {
             sensor_kind: particles.kind,
             curve: snap.curve.map(|c| c.fields),
         };
-        let bands = self.stock.map_or(stock::STOCK_BANDS, |s| s.bands());
-        let ext = Ext {
-            filter_max_h: self.stock.map(|s| s.filter_max_h),
+        let bands = self
+            .eeprom_values
+            .map_or(eeprom_values::AQI_BANDS, |s| s.bands());
+        let values_3h = Values3h {
+            filter_max_h: self.eeprom_values.map(|s| s.filter_max_h),
             filter_use_h: snap.filter.map(|life| u32::from(life.used_hours)),
-            speeds: self.stock.map(|s| s.speeds),
-            favorite_index: self.stock.map(|s| s.favorite_index()),
-            use_time_s: self.stock.map(|s| s.use_time_s),
-            purify_volume: self.stock.map(|s| s.purify_volume),
-            aqi_sum: self.stock.map(|s| s.aqi_sum),
-            aqi_samples: self.stock.map(|s| s.aqi_samples),
+            speeds: self.eeprom_values.map(|s| s.speeds),
+            favorite_index: self.eeprom_values.map(|s| s.favorite_index()),
+            use_time_s: self.eeprom_values.map(|s| s.use_time_s),
+            purify_volume: self.eeprom_values.map(|s| s.purify_volume),
+            aqi_sum: self.eeprom_values.map(|s| s.aqi_sum),
+            aqi_samples: self.eeprom_values.map(|s| s.aqi_samples),
             aqi_bands: Some(bands),
-            aqi_level: snap.pm25.map(|pm| stock::aqi_band(pm, bands)),
+            aqi_level: snap.pm25.map(|pm| eeprom_values::aqi_band(pm, bands)),
             aqi_heartbeat: self.aqi_heartbeat,
             tag_uid: snap.filter_tag.map(|tag| tag.uid),
             tag_pages: snap.filter_tag.and_then(|tag| tag.pages),
-            app_extra: self.stock.map(|s| s.app_extra),
-            country: self.stock.map(|s| s.country),
+            app_extra: self.eeprom_values.map(|s| s.app_extra),
+            country: self.eeprom_values.map(|s| s.country),
             channel: 0,
-            cola: self.stock.map(|s| s.cola),
+            cola: self.eeprom_values.map(|s| s.cola),
             reboot_cause: self.reboot_cause,
-            hw_version: self.stock.map(|s| s.hw_version),
-            i2c_errors: self.stock.map(|s| s.i2c_errors),
-            temp_unit: self.stock.map(|s| s.temp_unit),
+            hw_version: self.eeprom_values.map(|s| s.hw_version),
+            i2c_errors: self.eeprom_values.map(|s| s.i2c_errors),
+            temp_unit: self.eeprom_values.map(|s| s.temp_unit),
         };
-        View {
-            product: self.product,
+        DeviceState {
+            model_state: self.model_state,
             power: settings.power,
             mode: mode_code(settings.mode),
             preset: settings.fan_level,
             favorite: settings.favorite_level,
             pm25: snap.pm25,
-            pm25_wide: self.miio.armed(),
+            pm25_wide: self.miio.extended(),
             humidity: humidity_percent(snap.rh),
             temp_deci: snap.temp,
-            fault: if self.miio.profile().stalled.is_some() {
+            fault: if self.miio.profile().motor_stalled_event.is_some() {
                 if snap.pm_fault {
                     1
                 } else if snap.th_fault {
@@ -90,7 +93,7 @@ impl Front {
                     self.missing_filter()
                 }
             } else {
-                stock_fault(&snap)
+                fault_code(&snap)
             },
             filter_life: snap.filter.map(|life| life.life_pct),
             filter_hours: snap
@@ -102,14 +105,14 @@ impl Front {
             motor_rpm: snap.motor.map(|motor| motor.rpm),
             motor_set_rpm: snap.motor.map(|motor| motor.target_rpm),
             door_open: snap.door_open,
-            ext,
+            values_3h,
             service91,
         }
     }
 
     /// Fault number of a missing filter, the last in rank.
     const fn missing_filter(&self) -> u8 {
-        if self.product.filter_missing {
+        if self.model_state.filter_missing {
             return 4;
         }
         0
@@ -119,7 +122,7 @@ impl Front {
 /// One stock fault number: 1 m1_run, 2 m1_stuck, 3 no_sensor, 4 a temperature/humidity fault.
 /// A latched motor fault wins, then a stall backoff, then the PM sensor, then the TH sensor.
 /// Door and the NVM flag are not stock fault numbers.
-fn stock_fault(snap: &Snapshot) -> u8 {
+fn fault_code(snap: &Snapshot) -> u8 {
     if snap.latched {
         2
     } else if snap.stall_backoff {

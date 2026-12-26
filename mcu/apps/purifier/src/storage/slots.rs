@@ -20,7 +20,7 @@ const EEPROM: Ee24 = match Ee24::new(0x50, LEN) {
 };
 
 fn requested(app: &Appliance) -> Stored {
-    let extra = app.link.product;
+    let extra = app.link.model_state;
     Stored {
         settings: app.ctl.settings(),
         gestures: extra.gestures,
@@ -77,7 +77,7 @@ impl Storage {
         }
         if verified && let Some(s) = Stored::decode(MODEL, &self.target, requested(app)) {
             self.snapshot = Some(s);
-            let extra = &mut app.link.product;
+            let extra = &mut app.link.model_state;
             extra.gestures = s.gestures;
             (extra.plasma.on, extra.plasma.in_sleep) = (s.plasma, s.plasma_in_sleep);
             extra.uv = s.uv;
@@ -149,7 +149,7 @@ impl Storage {
             changed |= next.update(MODEL, &mut self.target, &previous);
             self.snapshot = Some(next);
         }
-        let unit = app.link.product.fahrenheit;
+        let unit = app.link.model_state.fahrenheit;
         if unit != self.fahrenheit
             && let Some(slot) = LAYOUT.slot(Property::TemperatureUnit)
         {
@@ -171,7 +171,7 @@ impl Storage {
             }
             self.stats = Some(stats);
         }
-        let country = app.link.product.country;
+        let country = app.link.model_state.country;
         if country != self.country
             && let Some(slot) = LAYOUT.slot(Property::Country)
             && let Some(code) = country

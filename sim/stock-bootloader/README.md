@@ -95,7 +95,7 @@ Set `AP3H_EVIDENCE_SEARCH=0` to disable the ancestor search.
 
 | Override | Default from the repository root |
 | --- | --- |
-| `AP3H_PACKED_IMAGE` | `mcu/target/pack/app-3h.slot.bin` |
+| `AP3H_PACKED_IMAGE` | `mcu/target/pack/mb3.bin` |
 | `AP3H_PACKED_ELF` | `mcu/target/mb3/thumbv7em-none-eabihf/release/purifier` |
 | `AP3H_STANDIN_DIR` | `sim/standin/target/thumbv7em-none-eabihf/release/` |
 

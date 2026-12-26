@@ -12,19 +12,19 @@
 mod common;
 
 use miio_device::{
-    COMMISSION_TRIES, Commission, Device, LastStop, PEER_LOST_MS, POLL_MS, REPLY_MS, Service91,
-    View, caps,
+    COMMISSION_TRIES, CommissioningAnswer, Device, DeviceState, LastStop, PEER_LOST_MS, POLL_MS,
+    REPLY_MS, Service91, capabilities,
 };
 
-fn view() -> View {
-    View {
+fn view() -> DeviceState {
+    DeviceState {
         power: true,
         service91: Service91 {
             last_stop: LastStop {
                 cause: 3,
                 note: Some((7, 1)),
             },
-            caps: caps::PAIRING_CODE | caps::CURVES,
+            capabilities: capabilities::PAIRING_CODE | capabilities::CURVES,
             faults: 0,
             image: Some((171_728, 0x0a1b_2c3d)),
             version: (0, 1, 0, 0x2a),
@@ -59,14 +59,14 @@ fn view() -> View {
     }
 }
 
-fn pull(device: &mut Device, now: u64, view: &View) -> String {
+fn pull(device: &mut Device, now: u64, view: &DeviceState) -> String {
     let mut out = [0u8; 512];
     let n = device.poll_tx(now, view, &mut out);
     String::from_utf8(out[..n].to_vec()).unwrap()
 }
 
 /// Identity lines and the stock report, acknowledged; returns the time.
-fn ready(device: &mut Device, view: &View) -> u64 {
+fn ready(device: &mut Device, view: &DeviceState) -> u64 {
     assert_eq!(pull(device, 0, view), "model zhimi.airpurifier.mb3\r");
     device.push(1, b"ok\r");
     assert!(pull(device, 1, view).starts_with("ble_config"));
@@ -81,7 +81,7 @@ fn ready(device: &mut Device, view: &View) -> u64 {
 }
 
 /// Ask with `get_properties` at the next poll and return the result line.
-fn get(device: &mut Device, view: &View, now: u64, ids: &str) -> String {
+fn get(device: &mut Device, view: &DeviceState, now: u64, ids: &str) -> String {
     assert_eq!(pull(device, now, view), "get_down\r");
     device.push(now, format!("down get_properties {ids}\r").as_bytes());
     let line = pull(device, now, view);
@@ -100,7 +100,7 @@ fn an_original_host_never_sees_service_91() {
         assert!(!line.contains(" 91 "), "an original host was sent {line}");
         device.push(now, b"down none\r");
     }
-    assert!(!device.armed());
+    assert!(!device.extended());
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn reading_the_version_turns_service_91_on_and_answers_1() {
     let mut device = Device::new(0, *b"0100");
     let now = ready(&mut device, &view) + POLL_MS;
     assert_eq!(get(&mut device, &view, now, "91 1"), "result 91 1 0 1\r");
-    assert!(device.armed());
+    assert!(device.extended());
 }
 
 #[test]
@@ -198,13 +198,13 @@ fn a_host_silent_for_three_seconds_is_no_longer_extended() {
     while now < last_answer + PEER_LOST_MS - REPLY_MS {
         now += 100;
         let _ = pull(&mut device, now, &view);
-        assert!(device.armed());
+        assert!(device.extended());
     }
     now = last_answer + PEER_LOST_MS + 1;
     let _ = pull(&mut device, now, &view);
-    assert!(!device.armed());
-    assert!(device.take_disarmed());
-    assert!(!device.take_disarmed());
+    assert!(!device.extended());
+    assert!(device.take_extension_lost());
+    assert!(!device.take_extension_lost());
 }
 
 #[test]
@@ -214,7 +214,7 @@ fn a_host_back_after_a_silence_gets_the_identity_lines_and_is_extended_again() {
     let mut now = ready(&mut device, &view) + POLL_MS;
     get(&mut device, &view, now, "91 1");
     let last_answer = now;
-    while device.armed() {
+    while device.extended() {
         now += 100;
         let _ = pull(&mut device, now, &view);
     }
@@ -236,7 +236,7 @@ fn a_host_back_after_a_silence_gets_the_identity_lines_and_is_extended_again() {
     device.push(now, b"ok\r");
     now += POLL_MS;
     assert_eq!(get(&mut device, &view, now, "91 1"), "result 91 1 0 1\r");
-    assert!(device.armed());
+    assert!(device.extended());
 }
 
 #[test]
@@ -251,12 +251,18 @@ fn the_host_accepts_or_refuses_a_commissioning_request() {
     now += 1;
     assert_eq!(pull(&mut device, now, &view), "event_occured 91 1\r");
     device.push(now, b"ok\r");
-    assert_eq!(device.take_commissioning(), Some(Commission::Accepted));
+    assert_eq!(
+        device.take_commissioning(),
+        Some(CommissioningAnswer::Accepted)
+    );
     assert!(device.request_commissioning());
     now += 1;
     assert_eq!(pull(&mut device, now, &view), "event_occured 91 1\r");
     device.push(now, b"error\r");
-    assert_eq!(device.take_commissioning(), Some(Commission::Refused));
+    assert_eq!(
+        device.take_commissioning(),
+        Some(CommissioningAnswer::Refused)
+    );
 }
 
 #[test]
@@ -279,7 +285,10 @@ fn a_commissioning_request_is_sent_three_times_at_most() {
         }
     }
     assert_eq!(sends, usize::from(COMMISSION_TRIES));
-    assert_eq!(device.take_commissioning(), Some(Commission::Unanswered));
+    assert_eq!(
+        device.take_commissioning(),
+        Some(CommissioningAnswer::Unanswered)
+    );
 }
 
 #[test]

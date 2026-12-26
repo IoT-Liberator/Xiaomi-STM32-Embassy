@@ -14,7 +14,7 @@ pub mod i2c;
 mod oled;
 #[cfg(feature = "hal")]
 pub use oled::{Oled, TransferError};
-pub mod sup_tick;
+pub mod supervisor_timer;
 
 #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
 pub(crate) mod air_treatment;

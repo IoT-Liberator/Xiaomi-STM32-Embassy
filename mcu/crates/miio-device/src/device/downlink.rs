@@ -3,13 +3,16 @@
 //! next transmit poll. A GET reads the current view at that point.
 //! `service91.rs` selects extension values and `wire_value.rs` encodes them.
 
-use super::{Ack, Announce, Device, Owe, Step, UpdateFw};
+use super::{Device, DueReply, IdentityLine, IdentityScope, SentLine, UpdateFw};
 use crate::line::Parsed;
 use crate::profile::Profile;
 use crate::service91::service91_value;
 use crate::text::Writer;
-use crate::wire_value::{Spell, write_value};
-use crate::{BATCH, EXT_SIID, NetState, SetProp, TEXT_MAX, View, code, service91_listed};
+use crate::wire_value::{WireValue, write_value};
+use crate::{
+    BATCH_MAX, DeviceState, EXTENSION_SERVICE, NetState, PropertyWrite, TEXT_MAX, code,
+    service91_listed,
+};
 
 impl Device {
     pub(super) fn accept_down(&mut self, parsed: &Parsed) {
@@ -29,19 +32,19 @@ impl Device {
                 if id
                     .iter()
                     .take(usize::from(n))
-                    .any(|&pair| pair == (EXT_SIID, 1))
+                    .any(|&pair| pair == (EXTENSION_SERVICE, 1))
                 {
-                    self.armed = true;
+                    self.extended = true;
                     self.ever_armed = true;
                 }
-                self.owe = Owe::Get { n, id };
+                self.owe = DueReply::Get { n, id };
                 self.note_exchange();
             }
             Parsed::DownSet { n, ref prop, text } => {
                 self.queue_set(n, prop, text);
             }
             Parsed::DownAction { siid, aiid } => {
-                self.owe = Owe::Action {
+                self.owe = DueReply::Action {
                     siid,
                     aiid,
                     code: code::UNKNOWN,
@@ -50,43 +53,48 @@ impl Device {
                 self.note_exchange();
             }
             Parsed::DownModelReq => {
-                self.step = Step::Model;
-                self.announce = Announce::One;
+                self.step = IdentityLine::Model;
+                self.announce = IdentityScope::One;
                 self.note_exchange();
             }
             Parsed::DownVersionReq => {
                 if self.version.is_some() {
-                    self.step = Step::Version;
-                    self.announce = Announce::One;
+                    self.step = IdentityLine::Version;
+                    self.announce = IdentityScope::One;
                 }
                 self.note_exchange();
             }
             Parsed::DownUnknown => {
-                self.owe = Owe::Unknown;
+                self.owe = DueReply::Unknown;
                 self.note_exchange();
             }
-            Parsed::DownUpdateFw(worded) if !worded || self.profile().update_words => {
+            Parsed::DownUpdateFw(worded) if !worded || self.profile().takes_update_words => {
                 self.update = UpdateFw::Requested;
-                self.owe = Owe::None;
+                self.owe = DueReply::None;
             }
             Parsed::Ok | Parsed::Error | Parsed::Other | Parsed::DownUpdateFw(_) => {}
         }
     }
 
-    pub(super) fn send_owed(&mut self, now_ms: u64, view: &View, out: &mut [u8]) -> Option<usize> {
-        if matches!(self.owe, Owe::None) {
+    pub(super) fn send_owed(
+        &mut self,
+        now_ms: u64,
+        view: &DeviceState,
+        out: &mut [u8],
+    ) -> Option<usize> {
+        if matches!(self.owe, DueReply::None) {
             return None;
         }
         let mut writer = Writer::new(out);
-        if matches!(self.owe, Owe::Unknown) {
+        if matches!(self.owe, DueReply::Unknown) {
             writer.str("error \"command error\" -5001").ok()?;
         } else {
             writer.str("result").ok()?;
         }
         match self.owe {
-            Owe::Get { n, id } => write_get(&mut writer, n, &id, view, self.profile).ok()?,
-            Owe::Set { n, prop, code, .. } => write_set(&mut writer, n, &prop, &code).ok()?,
-            Owe::Action {
+            DueReply::Get { n, id } => write_get(&mut writer, n, &id, view, self.profile).ok()?,
+            DueReply::Set { n, prop, code, .. } => write_set(&mut writer, n, &prop, &code).ok()?,
+            DueReply::Action {
                 siid, aiid, code, ..
             } => {
                 writer.sp().ok()?;
@@ -96,19 +104,19 @@ impl Device {
                 writer.sp().ok()?;
                 writer.i32(code).ok()?;
             }
-            Owe::Unknown => {}
-            Owe::None => return None,
+            DueReply::Unknown => {}
+            DueReply::None => return None,
         }
         writer.cr().ok()?;
         let n = writer.len();
-        self.arm_ack(now_ms, Ack::Result);
+        self.arm_ack(now_ms, SentLine::Result);
         Some(n)
     }
 }
 
 /// Service 91 is shared. Only the 3H uses the EEPROM-backed property list.
-fn lookup(siid: u16, piid: u16, view: &View, profile: &Profile) -> Result<Spell, i32> {
-    if siid == EXT_SIID && service91_listed(piid) {
+fn lookup(siid: u16, piid: u16, view: &DeviceState, profile: &Profile) -> Result<WireValue, i32> {
+    if siid == EXTENSION_SERVICE && service91_listed(piid) {
         return service91_value(siid, piid, &view.service91).ok_or(code::FAILED);
     }
     profile.read((siid, piid), view)
@@ -117,8 +125,8 @@ fn lookup(siid: u16, piid: u16, view: &View, profile: &Profile) -> Result<Spell,
 fn write_get(
     writer: &mut Writer<'_>,
     n: u8,
-    id: &[(u16, u16); BATCH],
-    view: &View,
+    id: &[(u16, u16); BATCH_MAX],
+    view: &DeviceState,
     profile: &Profile,
 ) -> Result<(), ()> {
     let mut index = 0usize;
@@ -141,7 +149,7 @@ fn write_get_one(
     writer: &mut Writer<'_>,
     siid: u16,
     piid: u16,
-    view: &View,
+    view: &DeviceState,
     profile: &Profile,
 ) -> Result<(), ()> {
     writer.sp()?;
@@ -160,7 +168,7 @@ fn write_get_one(
 }
 
 impl Device {
-    fn queue_set(&mut self, n: u8, prop: &[SetProp; BATCH], text: (u16, u16, u8)) {
+    fn queue_set(&mut self, n: u8, prop: &[PropertyWrite; BATCH_MAX], text: (u16, u16, u8)) {
         self.text_index = text.2;
         let (start, end) = (usize::from(text.0), usize::from(text.1));
         let bytes = self.rx.get(start..end).unwrap_or_default();
@@ -170,10 +178,10 @@ impl Device {
             dst.copy_from_slice(src);
         }
         self.text_len = u8::try_from(len).unwrap_or(0);
-        self.owe = Owe::Set {
+        self.owe = DueReply::Set {
             n,
             prop: *prop,
-            code: [code::UNKNOWN; BATCH],
+            code: [code::UNKNOWN; BATCH_MAX],
             settled: false,
         };
         self.note_exchange();
@@ -183,8 +191,8 @@ impl Device {
 fn write_set(
     writer: &mut Writer<'_>,
     n: u8,
-    prop: &[SetProp; BATCH],
-    code: &[i32; BATCH],
+    prop: &[PropertyWrite; BATCH_MAX],
+    code: &[i32; BATCH_MAX],
 ) -> Result<(), ()> {
     let mut index = 0usize;
     while index < usize::from(n) {

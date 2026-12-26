@@ -44,7 +44,7 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
     health::step();
     let cause = purifier_boards::take_reset_cause();
     let mut app = Appliance::new(MODEL, crate::runtime::identity(cause), ms());
-    app.link.product.reset_cause = cause;
+    app.link.model_state.reset_cause = cause;
     let mut keys = Controls::new(product(MODEL));
     let mut touch = product_inputs::EliteTouch::new();
     let mut gestures = product_inputs::Gestures::new();
@@ -128,9 +128,9 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
                 app.climate(ms(), r);
             }
             if let Some(compensate) = gas_feature {
-                app.link.product.gas =
+                app.link.model_state.gas =
                     gas_read(&mut ports, &mut gas_state, reading.filter(|_| compensate)).await;
-                if app.link.product.gas.is_some() {
+                if app.link.model_state.gas.is_some() {
                     store.note_gas(&gas_state);
                 } else {
                     gas_feature = None;
@@ -144,7 +144,7 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
         note::step(note::DISPLAY);
         if now >= next_frame {
             let mut status = panel.status_from_link(now, &mut app.link, settings, &snap);
-            if app.link.product.fahrenheit {
+            if app.link.model_state.fahrenheit {
                 status.temp_unit = purifier_ui::panel::TempUnit::Fahrenheit;
                 status.temp = snap.temp.map(|v| status.temp_unit.from_tenths_c(v));
             }

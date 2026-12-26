@@ -112,7 +112,7 @@ for use, elapsed running time, purified volume, the AQI sum and sample count.
 It asks for a fresh tag scan at the same time. The AQI increment is the
 current PM2.5 reading or zero when absent. The volume increment is
 `300 * CADR / 3600` for the requested speed at that boundary, or zero when
-the speed does not match the [3H table](../mcu/crates/link-service/src/stock.rs).
+the speed does not match the [3H table](../mcu/crates/link-service/src/eeprom_values.rs).
 These statistics have a separate cadence from the weighted counter.
 
 The [panel reset](PANEL_INPUT.md) clears use and restarts the 300-second

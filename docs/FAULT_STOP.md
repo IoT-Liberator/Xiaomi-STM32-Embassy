@@ -116,7 +116,7 @@ ST-Link V2 clears `DBGMCU_APB1_FZ`, as observed on the bench. The halt would the
 restart the firmware. So a missed
 deadline is also checked against `DHCSR.C_DEBUGEN` (`debug_halt::debugger_attached`): while a probe
 has enabled halting debug, the miss counts as a debug halt, the freeze is set again and the deadline
-restarts (`sup_tick::recover_debug_halt`); the fan clock, gated by the deadline counter, runs again
+restarts (`supervisor_timer::recover_debug_halt`); the fan clock, gated by the deadline counter, runs again
 with it. While a probe is attached the freeze is also renewed every 500 ms, so that a halt does not end in a watchdog reset. Only a probe sets `C_DEBUGEN` and only a power-on clears it, so a unit without a probe keeps
 the supervisor unchanged. After a probe was attached the supervisor stays lenient until the next
 power-on; a bench unit that matters for a safety test is power-cycled first.

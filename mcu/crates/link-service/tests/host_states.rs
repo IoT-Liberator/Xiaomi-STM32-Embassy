@@ -1,4 +1,4 @@
-//! What the host says about itself and what the link does about it, through [`link_service::Front`]:
+//! What the host says about itself and what the link does about it, through [`link_service::HostLink`]:
 //! its network, the progress of its update, the update of the controller, and the door event.
 
 mod common;

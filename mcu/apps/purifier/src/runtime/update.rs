@@ -1,8 +1,8 @@
 //! Firmware update after a MIIO request. The application decides who receives
 //! the bytes. The board owns flash access and reset in purifier-boards/src/boot.
 //!
-//! `crates/link-service/src/host_link.rs` defines `Front::update_hold` and
-//! `Front::handover_due`. In this directory, control.rs calls slot_loader
+//! `crates/link-service/src/host_link.rs` defines `HostLink::update_hold` and
+//! `HostLink::handover_due`. In this directory, control.rs calls slot_loader
 //! and poll.rs calls ports. Elite stops the motor in ../motor/outputs.rs.
 //!
 //! | Hardware | Receiver | Board code | CortexSim test in sim/cortexsim/tests |
@@ -14,11 +14,11 @@
 //! Run `cargo xtask sim --board <selector> --suite update` from mcu/.
 //! `sim/cortexsim/tests/update/main.rs` selects the scenarios for each board.
 //! `boot/handoff.rs` is the reverse path from the slot loader into 3H startup.
-use link_service::Front;
+use link_service::HostLink;
 
 /// Give the last 3H reply a bounded time to drain before changing the boot flag.
 #[cfg(hardware = "mb3")]
-pub(crate) async fn slot_loader(link: &mut Front, uart: &mut impl embedded_io_async::Write) {
+pub(crate) async fn slot_loader(link: &mut HostLink, uart: &mut impl embedded_io_async::Write) {
     use crate::motor::STANDSTILL;
     use core::sync::atomic::Ordering;
     use embassy_time::{Duration, Timer};
@@ -45,7 +45,7 @@ pub(crate) async fn slot_loader(link: &mut Front, uart: &mut impl embedded_io_as
 /// Elite must drop the motor supply before the receiver masks interrupts.
 /// Only a verified file earns the loader mark.
 #[cfg(hardware = "meb1")]
-pub(super) async fn ports(link: &Front, _: u64) {
+pub(super) async fn ports(link: &HostLink, _: u64) {
     if link.update_hold() {
         crate::motor::stop_for_update().await;
         purifier_boards::receive::take_file();
@@ -54,7 +54,7 @@ pub(super) async fn ports(link: &Front, _: u64) {
 
 /// The 4, 4 Pro and Smartmi let their loader receive the file after reset.
 #[cfg(not(any(hardware = "mb3", hardware = "meb1")))]
-pub(super) async fn ports(link: &Front, now: u64) {
+pub(super) async fn ports(link: &HostLink, now: u64) {
     if link.handover_due(now) {
         purifier_boards::loader::enter();
     }

@@ -35,14 +35,14 @@ pub static PM_IDENTITY: Mutex<CriticalSectionRawMutex, Cell<Option<Identity>>> =
 
 /// PM1.0, PM10 and the sensor's own fan speed from the latest frame (MIIO 91:10–91:12); each
 /// `None` where this kind of sensor does not send it.
-pub static PM_EXTRA: Mutex<CriticalSectionRawMutex, Cell<Extra>> =
+pub static PM_EXTRA: Mutex<CriticalSectionRawMutex, Cell<ModelProperty>> =
     Mutex::new(Cell::new((None, None, None)));
 
 /// Header byte of the sensor in use, once a frame came (MIIO 91:14).
 static PM_KIND: Mutex<CriticalSectionRawMutex, Cell<Option<u8>>> = Mutex::new(Cell::new(None));
 
 /// PM1.0, PM10 and the sensor fan speed.
-type Extra = (Option<u16>, Option<u16>, Option<u16>);
+type ModelProperty = (Option<u16>, Option<u16>, Option<u16>);
 
 /// What the sensor reports beyond PM2.5, for a fresh reading.
 pub fn particles() -> link_service::Particles {

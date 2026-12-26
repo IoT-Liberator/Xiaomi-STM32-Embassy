@@ -98,14 +98,14 @@ fn publish(life: FilterLife) {
 /// grows by the clean air delivery of the speed the fan is asked for (nothing at a speed outside
 /// the stock list), and the PM2.5 reading joins the AQI mean (13:2, 13:3).
 fn volume(seconds: u32, hz: u32) -> u32 {
-    use link_service::stock::{FAVORITE_RPM, Stock};
+    use link_service::eeprom_values::{EepromValues, FAVORITE_RPM};
     // The speed list is in rpm, four per hertz, rounded down to the clock (390 rpm -> 97 Hz).
     let rpm = FAVORITE_RPM
         .iter()
         .copied()
         .find(|rpm| rpm / u32::from(purifier_boards::RPM_PER_HZ) == hz)
         .unwrap_or(0);
-    Stock::volume_for(seconds, rpm)
+    EepromValues::volume_for(seconds, rpm)
 }
 
 /// Seed the account at startup and count each second of applied fan drive.
