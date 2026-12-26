@@ -2,6 +2,9 @@
 //!
 //! The UART speaks MIIO, with our service 91 once the ESP32 read 91:1 (`docs/MIIO_EXTENSIONS.md`).
 //! The fan demand below does not treat a silent host as a stop.
+//! See `../motor.rs` for the path from `DEMAND_RPM` to the timer. For the
+//! installed version see `mcu/crates/link-service/src/version.rs`. The update
+//! handoff below is exercised in `sim/cortexsim/tests/update.rs`.
 use crate::mb3::{DEMAND_RPM, MOTOR_RPM, STANDSTILL};
 use crate::mb3::{pm::PM_READING, th::TH_READING};
 use crate::status;
@@ -52,7 +55,7 @@ async fn run(mut uart: impl Read + Write) {
             }),
         },
         now_ms,
-        product_inputs::Model::Mb3,
+        purifier_boards::MODEL,
     );
     link.set_reboot_cause(crate::mb3::RESET_CAUSE.load(Ordering::Relaxed));
     let mut nv_handed_over = false;

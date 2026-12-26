@@ -910,6 +910,7 @@ dependencies = [
  "proptest",
  "purifier-core",
  "purifier-profiles",
+ "slot-image",
 ]
 
 [[package]]

@@ -28,6 +28,20 @@ For the clock source and timer frequencies see [clocks](boards/purifier-boards/s
 The [boot modules](boards/purifier-boards/src/boot/) cover reset state,
 image layout and loader handoff.
 
+## Application boundaries
+
+Use one application per appliance family. A purifier with or without a panel
+belongs in `apps/purifier`. All current targets use a panel. A first headless
+target will need to omit panel resources, input handling and display tasks at
+build time while retaining the control loop and motor supervision.
+The [product definition](crates/slot-image/src/product.rs) lists the integration
+points and the [output profile](apps/purifier/src/model.rs) selects policies.
+
+Reserve `apps/humidifier` and `apps/fan` for their own control loops when
+those families are implemented. The fan driver under `purifier-boards`
+drives a purifier motor. A standalone fan is a separate appliance. Share
+peripheral drivers and protocol codecs where the hardware and dialect match.
+
 ## Scheduling
 
 The [entry point](apps/purifier/src/main.rs) binds the selected peripherals.

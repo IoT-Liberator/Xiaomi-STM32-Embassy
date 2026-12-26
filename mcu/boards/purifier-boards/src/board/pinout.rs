@@ -1,6 +1,6 @@
 //! One declaration supplies HAL ownership, direct register access and EXTI masks.
 //! Channel numbers in the maps are one-based as in the peripheral manual.
-//! The HAL checks pin routing when init.rs consumes Pins.
+//! The HAL checks pin routing when `init.rs` consumes Pins.
 macro_rules! exti_mask {
     () => {
         0
@@ -79,6 +79,8 @@ macro_rules! pinout {
         pub(crate) const FAN_CHANNEL: usize = $channel - 1;
         pub(crate) const FAN_TRIGGER: pac::timer::vals::Ts = pac::timer::vals::Ts::$trigger;
         pub(crate) use peripherals::$pwm as FanPin;
+        /// Product bound to this pin map, including the loader layout.
+        pub const MODEL: slot_image::Model = purifier_profiles::wire::$profile.model;
         pub(crate) use crate::timing::$profile as CLOCKS;
         pub(crate) use purifier_profiles::motor::$profile as MOTOR;
         pub(crate) use embassy_stm32::{

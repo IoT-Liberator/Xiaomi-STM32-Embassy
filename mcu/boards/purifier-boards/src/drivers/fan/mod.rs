@@ -1,6 +1,7 @@
-//! Fan command for every board. The wiring selects the timer and trigger.
-//! `gated_timer.rs` generates the waveform and gates it on the supervisor deadline.
-//! The drive remembers the last applied speed to avoid restarting a running fan.
+//! Fan timer output. The public motor handle in `resources/motor.rs` checks
+//! interlocks before calling `FanDrive::apply` in `crates/purifier-core/src/fan.rs`.
+//! The board map selects the encoding in `crates/profiles/src/motor.rs`.
+//! Here `gated_timer.rs` binds the codec and writes the timer registers.
 #[cfg(not(feature = "ports"))]
 pub use purifier_core::fan::WholeHz;
 pub use purifier_core::fan::{Divider, FanDrive, FanHw};
@@ -13,7 +14,7 @@ pub use gated_timer::emergency_stop;
 pub(crate) use gated_timer::new;
 
 #[cfg(feature = "hal")]
-pub(crate) type Motor = FanDrive<gated_timer::Fan, purifier_core::fan::RpmTimer>;
+pub(crate) type FanOutput = FanDrive<gated_timer::Fan, purifier_core::fan::RpmTimer>;
 
 /// TIM5 kernel clock on the 3H (APB1 timers).
 #[cfg(not(feature = "ports"))]

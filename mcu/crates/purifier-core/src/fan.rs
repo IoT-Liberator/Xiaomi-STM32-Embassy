@@ -1,7 +1,10 @@
 //! Timer encoding and ordered, nonblocking fan control.
+//! For the full Auto path start at `mcu/apps/purifier/src/motor.rs`.
+//! The board calls apply from `resources/motor.rs` and implements `FanHw` in
+//! `drivers/fan/gated_timer.rs`. The codec comes from `crates/profiles/src/motor.rs`.
 use crate::{Drive, profile::Rpm};
 use core::num::NonZeroU16;
-/// Timer prescaler, auto-reload and channel 2 compare values.
+/// Timer prescaler, auto-reload and channel compare values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Divider {
     /// Prescaler register.
@@ -32,7 +35,7 @@ impl Divider {
 pub trait TimerCodec {
     /// A positive nominal speed, or a frequency in whole Hz.
     type Speed: Copy + Eq;
-    /// Changes within a single timer step need no stop and restart.
+    /// Reuse identical requests. `WholeHz32` also coalesces requests in the same Hz.
     fn same_output(&self, a: Self::Speed, b: Self::Speed) -> bool {
         a == b
     }

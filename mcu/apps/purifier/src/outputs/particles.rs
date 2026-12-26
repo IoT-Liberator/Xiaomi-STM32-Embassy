@@ -1,11 +1,9 @@
+//! Particle sensor duty cycle and missing-frame detection.
+use crate::model::{SensorSchedule, outputs};
 use product_inputs::Model;
 /// Longest time from waking the sensor to its first frame before silence is a
 /// fault.
 const SENSOR_FAULT_MS: u64 = 14_000;
-
-/// The Smartmi keeps its sensor on for this long after the start and after the unit
-/// went off.
-const LAG_MS: u64 = 2000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sensor {
@@ -16,7 +14,7 @@ enum Sensor {
 /// The particle sensor runs with the unit. While the unit is off, or on with a
 /// dark display, it wakes for a few seconds now and then.
 pub(crate) struct SensorPower {
-    model: Model,
+    schedule: SensorSchedule,
     state: Sensor,
     powered: bool,
     /// A frame came since the last wake.
@@ -27,16 +25,16 @@ pub(crate) struct SensorPower {
 
 impl SensorPower {
     pub(crate) const fn new(model: Model, now: u64) -> Self {
-        let first = match model {
-            Model::Mb5 | Model::Vb4 => 4500,
-            Model::Za1 => LAG_MS,
-            Model::Mb3 | Model::Meb1 => 0,
+        let schedule = outputs(model).sensor;
+        let first = match schedule {
+            SensorSchedule::Periodic { initial_ms } => initial_ms,
+            SensorSchedule::WithPower { lag_ms } => lag_ms,
         };
         Self {
-            model,
+            schedule,
             state: Sensor::Running {
                 since: now,
-                until: Some(now.saturating_add(first)),
+                until: Some(now.saturating_add(first as u64)),
             },
             powered: false,
             heard: false,
@@ -57,8 +55,8 @@ impl SensorPower {
 
     /// Whether the sensor's line is high.
     pub(crate) fn step(&mut self, now: u64, power: bool, lit: bool) -> bool {
-        if matches!(self.model, Model::Meb1 | Model::Za1) {
-            return self.with_power(now, power);
+        if let SensorSchedule::WithPower { lag_ms } = self.schedule {
+            return self.with_power(now, power, u64::from(lag_ms));
         }
         let rises = power && !self.powered;
         self.powered = power;
@@ -93,8 +91,7 @@ impl SensorPower {
     }
 
     /// Elite and Smartmi: it runs while the unit is on, on Smartmi a little longer.
-    fn with_power(&mut self, now: u64, power: bool) -> bool {
-        let lag = if self.model == Model::Za1 { LAG_MS } else { 0 };
+    fn with_power(&mut self, now: u64, power: bool, lag: u64) -> bool {
         self.state = match self.state {
             Sensor::Sleeping { .. } if power => Sensor::Running {
                 since: now,

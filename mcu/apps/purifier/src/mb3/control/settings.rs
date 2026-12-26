@@ -1,5 +1,5 @@
 //! Restoring and persisting the 3H EEPROM layout.
-use product_inputs::{Model, nv::Stored};
+use product_inputs::nv::Stored;
 
 /// The stock values of a recognised EEPROM image.
 pub(super) fn load_stock() -> Option<link_service::Stock> {
@@ -43,7 +43,7 @@ pub(super) fn restore_settings(
 ) -> (purifier_core::Settings, bool) {
     let defaults = Stored::from_settings(purifier_boards::boot_settings());
     let saved = crate::mb3::nv::image()
-        .and_then(|image| Stored::decode(Model::Mb3, image, defaults))
+        .and_then(|image| Stored::decode(purifier_boards::MODEL, image, defaults))
         .unwrap_or(defaults)
         .settings;
     let favorite_requested = ctl.restore_untouched(saved);
@@ -140,7 +140,7 @@ pub(super) fn persist(
     let stock = *stock;
     if let Some(before) = persisted.replace(settings) {
         Stored::from_settings(settings).changes(
-            Model::Mb3,
+            purifier_boards::MODEL,
             &Stored::from_settings(before),
             crate::mb3::nv::want_slot,
         );

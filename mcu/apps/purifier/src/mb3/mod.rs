@@ -1,6 +1,10 @@
-//! 3H tasks and the MotorIo adapter. `runtime/mb3.rs` starts them.
+//! 3H tasks and the `MotorIo` adapter. `runtime/mb3.rs` starts them.
 //! `control.rs` publishes `DEMAND_RPM`. `MotorPort::apply` passes RPM to
 //! the shared `Motor::drive`. The timer profile quantizes them to whole Hz.
+//! The last interlock is in `boards/purifier-boards/src/resources/motor.rs`.
+//! A stall survives reset via `boot/boot_attempt.rs`. To clear it, the gesture
+//! in `crates/ui/src/keys/panel/release.rs` produces `RestartFan`. The application
+//! forwards it from `apply_panel` in `control.rs` to `request_fault_clear` here.
 
 pub(crate) mod aqi_led;
 pub(crate) mod beep;

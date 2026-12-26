@@ -1,3 +1,5 @@
+//! Air quality and key indicators selected in `model.rs`.
+use crate::model::{Indicators, outputs};
 use product_inputs::Model;
 /// Channels of the lights of a board, at most.
 pub const LAMPS: usize = 5;
@@ -22,9 +24,9 @@ const ELITE_LIGHT: [[u8; 3]; 6] = [
 pub(crate) fn lights(model: Model, on: bool, brightness: u8, band: Option<u8>) -> [u8; LAMPS] {
     let level = brightness.min(2);
     let band = band.filter(|_| on && level > 0).map(usize::from);
-    match model {
-        Model::Mb3 => [0; LAMPS],
-        Model::Mb5 | Model::Vb4 => {
+    match outputs(model).indicators {
+        Indicators::SeparateTask => [0; LAMPS],
+        Indicators::TwoColour => {
             let [green, red] = band
                 .and_then(|band| {
                     let row = FOUR_LIGHT.get(usize::from(level.checked_sub(1)?))?;
@@ -33,7 +35,7 @@ pub(crate) fn lights(model: Model, on: bool, brightness: u8, band: Option<u8>) -
                 .unwrap_or_default();
             [green, red, 0, 0, 0]
         }
-        Model::Meb1 => {
+        Indicators::ThreeColourWithKeys => {
             let colour = band.and_then(|band| ELITE_LIGHT.get(band));
             let [a, b, c] = colour
                 .copied()
@@ -43,7 +45,7 @@ pub(crate) fn lights(model: Model, on: bool, brightness: u8, band: Option<u8>) -
             let keys = if on && level == 2 { 100 } else { 10 };
             [a, b, c, if on { keys } else { 0 }, keys]
         }
-        Model::Za1 => {
+        Indicators::BandWithKeys => {
             let duty = if level == 1 { 15 } else { 30 };
             let mut lamps = [0; LAMPS];
             if let Some(lamp) = band.and_then(|band| lamps.get_mut(band / 2)) {

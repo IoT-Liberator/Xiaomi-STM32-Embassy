@@ -1,12 +1,20 @@
-//! One pin map per Cargo selector. The selected map is `wiring` in init.rs.
-//! To add a model, start at Model in mcu/crates/slot-image/src/product.rs.
-//! pinout.rs derives register handles and interrupt masks from the HAL tokens.
+//! One pin map per Cargo selector. The selected map is `wiring` in `init.rs`.
+//! To add a model, start at Model in `mcu/crates/slot-image/src/product.rs`.
+//! `pinout.rs` derives register handles and interrupt masks from the HAL tokens.
 #[cfg(feature = "ports")]
 use embassy_stm32::gpio::Level;
 #[cfg(feature = "ports")]
 pub(crate) mod idle;
 #[cfg(feature = "hal")]
 mod pinout;
+
+// Host tests use no pin map. Every linked image selects exactly one.
+const SELECTED: usize = cfg!(feature = "mb3") as usize
+    + cfg!(feature = "meb1") as usize
+    + cfg!(feature = "mb5") as usize
+    + cfg!(feature = "vb4") as usize
+    + cfg!(feature = "za1") as usize;
+const _: () = assert!(matches!(SELECTED, 0 | 1), "select one board per ELF");
 
 #[cfg(feature = "mb3")]
 pub(crate) mod mb3;

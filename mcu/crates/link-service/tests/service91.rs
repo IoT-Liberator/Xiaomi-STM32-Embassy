@@ -41,15 +41,14 @@ struct Rig {
 
 impl Rig {
     fn new(active: bool) -> Self {
+        Self::with_version(active, FwVersion::running(None))
+    }
+
+    fn with_version(active: bool, fw: FwVersion) -> Self {
         let mut rig = Self {
             link: Front::new(
                 Identity {
-                    fw: FwVersion {
-                        major: 0,
-                        minor: 1,
-                        patch: 0,
-                        build: 0,
-                    },
+                    fw,
                     image: Some((1000, 0xdead_beef)),
                     uid: None,
                     last_stop: None,
@@ -117,6 +116,34 @@ impl Rig {
     fn set(&mut self, piid: u16, value: &str) -> String {
         self.ask(&format!("down set_properties 91 {piid} \"{value}\""))
     }
+}
+
+/// Exercise the real downlink parser, the pending GET and the complete reply.
+/// The 3H reads the MSIG bytes in boards/purifier-boards/src/boot/update_entry.rs.
+#[test]
+fn get_version_uses_the_slot_before_the_workspace_and_build() {
+    const GET: &str = "down get_properties 91 5";
+    let mut header = [0; slot_image::SIGNED_HEADER_LEN];
+    let length = 8192_u32.to_le_bytes();
+    header[4..8].copy_from_slice(&length);
+    header[8..12].copy_from_slice(b"MSIG");
+    header[12..16].copy_from_slice(&[1, 0, 1, 1]); // Format, kind and algorithm.
+    header[16..22].copy_from_slice(&[2, 0, 3, 0, 4, 0]); // 2.3.4
+    header[24..28].copy_from_slice(&0xabcd_u32.to_le_bytes());
+    header[28..32].copy_from_slice(&length);
+    let ask = |bytes: &[u8]| {
+        let version = FwVersion::running(slot_image::signed_version(bytes));
+        Rig::with_version(true, version).ask(GET)
+    };
+    assert_eq!(ask(&header), "result 91 5 0 \"2.3.4+0000abcd\"\r");
+
+    // A block for a different length cannot name the installed application.
+    header[28] = 1;
+    let build = u32::from_str_radix(option_env!("FIRMWARE_BUILD").unwrap_or(""), 16).unwrap_or(0);
+    let version = env!("CARGO_PKG_VERSION");
+    let expected = format!("result 91 5 0 \"{version}+{build:08x}\"\r");
+    assert_eq!(ask(&header), expected);
+    assert_eq!(ask(&[]), expected);
 }
 
 #[test]

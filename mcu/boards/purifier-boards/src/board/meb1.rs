@@ -24,7 +24,7 @@ pinout! {
         af(p.PB10, 1),
         af(p.PC7, 3),
         af(p.PC8, 3),
-        latch(p.PA1, Low),
+        latch(p.PA1, Low), // Chime strike, separate from the PA7 tone
         latch(p.PB1, High),
         latch(p.PC10, High),
         latch(p.PC13, High),

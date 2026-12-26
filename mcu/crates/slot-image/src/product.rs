@@ -2,27 +2,73 @@
 //! The other boards receive a transport envelope around the program.
 use crate::{Error, crc, word};
 
-/// A model also selects its startup map and transfer format.
+/// Register a purifier (paths relative to mcu/). Each selector names one
+/// product, pin map and image. UI is a peripheral choice within apps/purifier.
+/// Keep future appliance families in separate applications.
 ///
-/// Adding a model with an existing chip and loader:
+/// # Every product
 ///
-/// * Define the id, ALL entry, memory and transfer layout here. Match the id
-///   to Cargo features in `apps/purifier` and `boards/purifier-boards`.
-/// * In purifier-boards/src, register the map in `board/mod.rs`. Use a sibling
-///   such as `board/vb4.rs` for pins, timer routing and EXTI lines. Check
-///   `clocks/timing.rs`, `drivers/contacts/interrupts.rs` and `drivers/io.rs`.
-///   Review `init.rs`, `resources/` and `boot/` for hardware differences.
-/// * In crates, supply profiles (lib, motor, tone, wire), product-inputs
-///   (sensors and NV), and ui (`keys/layout.rs`, `panel/product.rs` and `ui/src/art.rs`).
-/// * In apps/purifier/src, select motor, voice and initial outputs in `lib.rs`,
-///   scheduling and panel art in `runtime/`, filter lifetime in `outputs/filter.rs`
-///   and persistence in `storage.rs`.
-/// * For validation, check vector counts in `xtask/src/product.rs`, scenario
-///   groups in `xtask/src/sim.rs`, the register probe in
-///   `mcu/boards/purifier-boards/check_elf.py` and the `.github/workflows/cortexsim.yml` matrix.
-///   In sim/cortexsim/tests, review `harness/any_board.rs`,
-///   `harness/four_boards.rs` and the functions table in `functions/main.rs`
-///   alongside docs/FUNCTIONS.md. The simulator needs a matching board description.
+/// * Here add the variant, ALL column, id, parse error, RAM and payload limit.
+///   Check base, vector offset, padding, transfer length, seal and verify.
+///   `FromStr`, `apps/purifier/build.rs` and `xtask/src/board.rs` consume ALL or id.
+/// * Match the selector in `apps/purifier/Cargo.toml` and
+///   `boards/purifier-boards/Cargo.toml` (HAL chip, time driver, startup).
+///   In `boards/purifier-boards/src/board/mod.rs` add it to SELECTED and
+///   export its module as wiring. Declare `board/<id>.rs` like `board/mb5.rs`.
+///   `pinout.rs` uses the profile token for MODEL, CLOCKS and MOTOR.
+/// * In `crates/profiles/src/wire.rs` register the Product and its MIIO bindings.
+///   Supply or reuse speeds in `lib.rs`. Match the pin map token in `motor.rs` and
+///   `boards/purifier-boards/src/clocks/timing.rs`.
+/// * In crates/product-inputs/src choose climate conversion in `lib.rs`, sensor
+///   calibration in `particles.rs` and storage layout and fields in `nv.rs` and
+///   `nv/settings.rs`. Check both decode and write paths, including wildcards.
+/// * In `apps/purifier/src/model.rs` choose motor, voice, filter lifetime,
+///   indicators, particle schedule and air treatment. Review `lib.rs` for startup,
+///   reset and speed limits. Ports boards also select `storage.rs` counter slots
+///   and `runtime/ports.rs` peripherals. The 3H schedule lives in `runtime/mb3.rs`.
+/// * Current UI builds require `crates/ui/src/keys/layout.rs` and `panel/product.rs`
+///   (both match Model exhaustively). Select art in `runtime/ports.rs`.
+///
+/// # Only where hardware or protocol differs
+///
+/// * For new drawings edit `crates/ui/assets/devices.py` and generate `art.rs`
+///   via `crates/ui/assets/gen.py`. For the first panel-free board, separate
+///   the panel dependency, task and pins in the application, the two manifests,
+///   `init.rs` and resources/. Keep the same control and motor tasks.
+/// * New data or actions may need `crates/profiles/src/tone.rs`,
+///   `crates/miio-device/src/profile.rs` and `crates/link-service/src/host_link/write_models.rs`.
+///   In apps/purifier/src check `motor/outputs.rs` for supply sequencing,
+///   `storage/tag.rs` for RFID and `runtime/ports/{climate,keys}.rs` for inputs.
+/// * In boards/purifier-boards/src check feature selections in `lib.rs`, `init.rs`,
+///   `board/{idle,pinout}.rs`, `resources/{mod,control,motor,tasks}.rs` and
+///   `clocks/{mod,crystal,timing}.rs`. Check the following drivers/ files even when
+///   reusing a chip, since routes may be selected by a feature. Review
+///   `io.rs` (UART/SPI), `i2c.rs` (recovery), `contacts/{mod,interrupts}.rs` (EXTI),
+///   `fan/gated_timer.rs` (PWM pin), `deadline.rs` (TIM/SPI vectors), `sup_tick.rs`,
+///   `critical.rs`, `debug_halt.rs` and `watchdog.rs`. Check `mod.rs`, `pwm.rs`,
+///   `lights/mod.rs`, `buzzer/{mod,fixed,sequence}.rs`, `oled.rs` and `air_treatment.rs`
+///   for fitted outputs. Avoid adding drivers for identical peripherals.
+/// * Boot: `boot/mod.rs` selects reset and flash support (`start.rs`, `identity.rs`,
+///   `flash.rs`), flag page (`loader.rs`), staged receive (`receive.rs`) or 3H slot
+///   (`flash_map.rs`, `boot_attempt.rs`, `handoff.rs`, `update_entry.rs`). A different
+///   map also affects the two `build.rs` files, memory.x and `xtask/src/product.rs`
+///   vector count. A different CPU target affects `xtask/src/cargo.rs`.
+///
+/// # Coverage and distribution (repository root)
+///
+/// * Add host cases beside the affected crates, `mcu/apps/purifier/tests/replay.rs`,
+///   `mcu/boards/purifier-boards/src/drivers/contacts/tests.rs` and
+///   `mcu/boards/purifier-boards/check_elf.py`
+///   expectations. Extend `mcu/xtask/src/sim.rs` suites and the batch matrix
+///   in `.github/workflows/cortexsim.yml`. The pinned `CortexSim` dependency must
+///   provide the board before its scenarios can run.
+/// * In sim/cortexsim/tests adapt `harness/{any_board,four_boards}.rs`, the
+///   applicable startup, loader, `sensor_bus`, restart, `main_loop_timing` and
+///   `four_boards` scenarios. Match `functions/main.rs` to the `docs/FUNCTIONS.md`
+///   column in ALL order. Review `sim/cortexsim/defects/*.patch` board lists.
+/// * Update `README.md` and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md`. Only
+///   after physical qualification record `docs/UNITS.md` and review the release
+///   allowlist in `mcu/xtask/src/release.rs` separately.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
     /// Xiaomi 3H.

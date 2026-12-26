@@ -17,7 +17,7 @@ pinout! {
         af(p.PA7),
         af(p.PB0),
         af(p.PB1),
-        af(p.PC8), // TIM3, TIM8
+        af(p.PC8), // Buzzer tone on TIM8 CH3
         latch(p.PC2, High),
         latch(p.PC12, High),
     ],

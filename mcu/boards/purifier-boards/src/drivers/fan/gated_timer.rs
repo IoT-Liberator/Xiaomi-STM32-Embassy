@@ -1,6 +1,6 @@
 //! Program the selected PWM channel and keep its counter gated by the deadline timer.
 //! The 3H uses TIM5 on PA1. PC2 stays an input because its role and polarity are unknown.
-use super::{Divider, FanDrive, FanHw, Motor};
+use super::{Divider, FanDrive, FanHw, FanOutput};
 use crate::board::wiring::{
     FAN_CHANNEL as CHANNEL, FAN_TIMER as TIMER, FAN_TRIGGER, FanPin, FanTimer, MOTOR,
 };
@@ -18,7 +18,7 @@ pub(crate) struct Fan {
     _pwm: SimplePwm<'static, FanTimer>,
 }
 
-pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) -> Motor {
+pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) -> FanOutput {
     // Preserve each output's startup slew rate and frequency until the first drive.
     #[cfg(feature = "mb3")]
     let pin = PwmPin::new(pin, OutputType::PushPull);

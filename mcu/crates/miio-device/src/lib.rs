@@ -8,6 +8,9 @@
 //!
 //! No allocation. No function panics on input. A byte stream that is not MIIO is discarded
 //! and does not change the [`View`] the caller supplies.
+//! Follow GET through `line.rs`, `device/receive.rs`, `device/send.rs` and `reply.rs`.
+//! For the 91:5 version source and a full exchange see `link-service/src/version.rs`
+//! and `link-service/tests/service91.rs`.
 #![no_std]
 #![forbid(unsafe_code)]
 

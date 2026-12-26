@@ -2,13 +2,17 @@
 //! `runtime/ports.rs` drives `Appliance::control` on Elite, 4, 4 Pro and Smartmi.
 //! 3H drives the same Cycle directly in `mb3/control.rs`. The shared interrupt
 //! task in `motor.rs` makes the final drive decision on every board.
+//! `model.rs` binds output policies. Panel interactions live in `panel.rs`.
+//! The board pin map supplies the model used by both schedules.
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod model;
 mod outputs;
 mod panel;
 use link_service::{Front, Identity, Motor, Snapshot};
-use outputs::{Account, Filter, Lifetime, SensorPower, lights};
+pub use model::{motor, voice};
+use outputs::{Account, Filter, SensorPower, lights};
 pub use outputs::{Outputs, Stats};
 use product_inputs::{Model, Particles, Reading, Sample};
 use purifier_core::{
@@ -16,45 +20,20 @@ use purifier_core::{
     motor::{RpmLimits, RpmSupervisor},
     profile::Rpm,
 };
-use purifier_profiles::{
-    motor,
-    tone::{Tone, Voice},
-};
+use purifier_profiles::tone::Tone;
 use purifier_runtime::{Cycle, Inputs, Supervisor};
 
 pub use outputs::Motor as Supply;
 pub use purifier_profiles::wire::product;
 
-/// Electrical parameters remain separate from the speed tables.
-#[must_use]
-pub const fn motor(model: Model) -> motor::MotorProfile {
-    match model {
-        Model::Mb3 => motor::MB3,
-        Model::Meb1 => motor::MEB1,
-        Model::Mb5 => motor::MB5,
-        Model::Vb4 => motor::VB4,
-        Model::Za1 => motor::ZA1,
-    }
-}
-
 /// What the originals allow without stored settings.
 fn outputs_allowed(model: Model, link: &mut Front) {
-    link.product.ionizer = matches!(model, Model::Mb5 | Model::Vb4);
-    link.product.plasma.on = matches!(model, Model::Meb1);
+    use model::Treatment;
+    let treatment = model::outputs(model).treatment;
+    link.product.ionizer = matches!(treatment, Treatment::Ionizer);
+    link.product.plasma.on = matches!(treatment, Treatment::PlasmaAndUv);
     link.product.plasma.in_sleep = false;
-    link.product.uv = matches!(model, Model::Meb1);
-}
-
-/// The buzzer's tones of each model.
-#[must_use]
-pub const fn voice(model: Model) -> Voice {
-    match model {
-        Model::Mb3 => Voice::ThreeH,
-        Model::Meb1 => Voice::Elite,
-        Model::Mb5 => Voice::Four,
-        Model::Vb4 => Voice::Pro,
-        Model::Za1 => Voice::Smartmi,
-    }
+    link.product.uv = link.product.plasma.on;
 }
 
 /// Fallback in the absence of a recognised settings image.
@@ -155,7 +134,7 @@ impl Appliance {
             held: None,
             extra: link_service::Particles::default(),
             storage_fault: false,
-            filter: Filter::new(Lifetime::of(model)),
+            filter: Filter::new(model::outputs(model).filter),
             account: Account::default(),
             rescan: false,
             shut: false,
@@ -387,7 +366,7 @@ impl Appliance {
             }
             self.link.product.favorite_rpm = self.ctl.favorite_rpm();
         }
-        if matches!(self.model, Model::Mb5 | Model::Vb4) && requested.is_some() {
+        if self.fourth_generation() && requested.is_some() {
             // The first half-second uses Favorite 0 on both boards. Without a
             // readable tag no mode runs faster than 600.
             if now_ms.saturating_sub(*self.started.get_or_insert(now_ms)) < 500 {

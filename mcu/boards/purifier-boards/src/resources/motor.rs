@@ -1,4 +1,6 @@
 //! One interrupt-owned motor, feedback counter, interlocks and deadline on every board.
+//! `Motor::drive` passes the allowed RPM to `FanDrive::apply` (`crates/purifier-core/src/fan.rs`).
+//! `drivers/fan/gated_timer.rs` owns the register writes and emergency stop.
 #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
 use crate::drivers::air_treatment;
 use crate::drivers::{
@@ -11,7 +13,7 @@ use purifier_core::{Drive, profile::Rpm};
 
 /// Interrupt-task ownership of the drive, its safety inputs and its deadline.
 pub struct Motor {
-    pub(crate) fan: fan::Motor,
+    pub(crate) fan: fan::FanOutput,
     pub(crate) previous_pulses: u32,
     pub(crate) deadline: crate::sup_tick::SupTick,
     #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]

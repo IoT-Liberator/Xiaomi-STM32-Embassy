@@ -169,7 +169,11 @@ fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
 
 #[test]
 fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
-    use purifier_core::{Mode, profile::Rpm};
+    use purifier_core::{
+        Mode,
+        fan::{Divider, TimerCodec},
+        profile::Rpm,
+    };
     for (mode, levels) in [
         (Mode::Manual, 3),
         (Mode::Favorite, 15),
@@ -204,6 +208,20 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
                     Mode::Auto => [97, 165, 192, 325, 400, 475, 537][step],
                 };
                 assert_eq!(out.rpm.map(Rpm::whole_hz), Some(expected));
+                // The board applies this codec after supervision. Check the actual
+                // TIM5 period and compare, including rounding at the low Auto step.
+                let hz = u32::from(expected);
+                let ticks = (56_000_000 + hz / 2) / hz;
+                assert_eq!(
+                    purifier_profiles::motor::MB3
+                        .codec
+                        .divider(out.rpm.unwrap()),
+                    Some(Divider {
+                        psc: 0,
+                        arr: ticks - 1,
+                        ccr: ticks / 2
+                    })
+                );
             }
         }
     }

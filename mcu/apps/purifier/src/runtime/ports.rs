@@ -8,23 +8,16 @@ use embedded_hal_async::i2c::I2c;
 use link_service::{FwVersion, Identity, LINE_OUT};
 use product_inputs::Model;
 use purifier::{Appliance, product};
+pub use purifier_boards::MODEL;
 use purifier_boards::Ports;
 use purifier_ui::panel::{Controls, ProductPanel};
 
 #[cfg(feature = "meb1")]
-pub const MODEL: Model = Model::Meb1;
-#[cfg(feature = "meb1")]
 use purifier_ui::panel::art::ELITE as ART;
-#[cfg(feature = "mb5")]
-pub const MODEL: Model = Model::Mb5;
 #[cfg(feature = "mb5")]
 use purifier_ui::panel::art::FOUR as ART;
 #[cfg(feature = "vb4")]
-pub const MODEL: Model = Model::Vb4;
-#[cfg(feature = "vb4")]
 use purifier_ui::panel::art::FOUR_PRO as ART;
-#[cfg(feature = "za1")]
-pub const MODEL: Model = Model::Za1;
 #[cfg(feature = "za1")]
 use purifier_ui::panel::art::SMARTMI as ART;
 

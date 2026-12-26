@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn the_filter_wears_by_time_and_air_and_the_tag_wins() {
-        let mut f = Filter::new(Lifetime::of(Model::Vb4));
+        let mut f = Filter::new(crate::model::outputs(Model::Vb4).filter);
         assert_eq!(f.life(), None);
         assert!(!f.read([1; 7], 3600));
         for s in 0..=300 {
@@ -135,7 +135,7 @@ mod tests {
             (7000, 0, 0),
             (9000, 0, 0),
         ] {
-            let mut f = Filter::new(Lifetime::of(Model::Vb4));
+            let mut f = Filter::new(crate::model::outputs(Model::Vb4).filter);
             f.read([1; 7], hours * 3600);
             let life = f.life().unwrap();
             assert_eq!(
@@ -189,13 +189,17 @@ mod tests {
             (Model::Za1, 10, 99),
             (Model::Za1, 4000, 0),
         ] {
-            assert_eq!(Lifetime::of(model).percent(used), percent, "{model:?}");
+            assert_eq!(
+                crate::model::outputs(model).filter.percent(used),
+                percent,
+                "{model:?}"
+            );
         }
     }
 
     #[test]
     fn the_host_sets_the_hours_of_a_known_tag() {
-        let mut f = Filter::new(Lifetime::of(Model::Vb4));
+        let mut f = Filter::new(crate::model::outputs(Model::Vb4).filter);
         f.set_hours(5);
         assert!(!f.write_due());
         f.read([1; 7], 3600);

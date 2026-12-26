@@ -1,4 +1,7 @@
 //! Interrupt-driven PM sensor reception in thread mode.
+//! The parser in `crates/drivers/pms/src/lib.rs` checks the frame. Only a
+//! complete reading enters `PM_READING`. `crates/purifier-runtime/src/fresh_readings.rs`
+//! uses the age limit from `boards/purifier-boards/src/settings.rs`.
 use core::cell::Cell;
 use drv_pms::{
     Kind,

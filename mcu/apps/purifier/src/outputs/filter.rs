@@ -1,5 +1,6 @@
+//! Filter wear and tag accounting. See `model.rs` for lifetime and rounding.
 use miio_device::profile::Tag;
-use product_inputs::Model;
+
 use purifier_core::FilterLife;
 /// Hours a filter lasts at the lowest wear, and how the rest is rounded.
 #[derive(Clone, Copy)]
@@ -10,16 +11,6 @@ pub(crate) struct Lifetime {
 }
 
 impl Lifetime {
-    pub(crate) const fn of(model: Model) -> Self {
-        Self {
-            hours: match model {
-                Model::Meb1 => 8200,
-                Model::Mb5 | Model::Vb4 => 7000,
-                Model::Mb3 | Model::Za1 => 3500,
-            },
-            floor: matches!(model, Model::Za1),
-        }
-    }
     pub(super) fn percent(self, used: u32) -> u8 {
         let left = if self.floor {
             self.hours.saturating_sub(used).saturating_mul(100) / self.hours

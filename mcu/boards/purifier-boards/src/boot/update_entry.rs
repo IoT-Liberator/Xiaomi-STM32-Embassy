@@ -1,6 +1,8 @@
 //! 3H slot metadata and update entry. Clear the attempt record only after
 //! verifying the byte flag in sector 2.
 //! Only `enter` writes flash registers, and only for the sector 2 flag.
+//! `running_version` reads the MSIG fields decoded by `crates/slot-image/src/lib.rs`.
+//! `crates/link-service/src/version.rs` chooses what to report over MIIO 91:5.
 use crate::flash_map;
 /// Sector containing the mode flag.
 pub const FLAG_SECTOR: u8 = 2;

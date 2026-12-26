@@ -5,8 +5,10 @@
 //! stay when one replaces the other. Each [`Cell`] keeps the stored word and the wanted one, and
 //! the writer brings the device to the wanted words, one page write for each, read back. It
 //! writes only into an image with the model marker. [`image`] stays as it was read at the start.
+//! `control/settings.rs` handles commands during restore. The write and
+//! readback are in `mcu/crates/purifier-sensors/src/storage.rs`.
 use core::sync::atomic::{AtomicU8, Ordering};
-use product_inputs::{Model, nv::Layout};
+use product_inputs::nv::Layout;
 use purifier_sensors::storage::{Storage, Sync};
 
 /// Result of the start-up read-out.
@@ -26,7 +28,8 @@ static IMAGE: embassy_sync::blocking_mutex::CriticalSectionMutex<
     core::cell::Cell<Option<&'static [u8; eeprom_3h::SIZE]>>,
 > = embassy_sync::blocking_mutex::CriticalSectionMutex::new(core::cell::Cell::new(None));
 pub use eeprom_3h::Cell;
-static SETTINGS: Storage<Layout, { Cell::COUNT }> = Storage::new(EEPROM, Layout::new(Model::Mb3));
+static SETTINGS: Storage<Layout, { Cell::COUNT }> =
+    Storage::new(EEPROM, Layout::new(purifier_boards::MODEL));
 static SAVE: embassy_sync::signal::Signal<
     embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
     (),

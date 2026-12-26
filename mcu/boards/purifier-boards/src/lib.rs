@@ -1,5 +1,5 @@
-//! One pin map per board in board/, one peripheral setup in init.rs.
-//! - board/{mb3,meb1,mb5,vb4,za1}.rs: pins, timers, buses and active levels.
+//! One pin map per board in board/, one peripheral setup in `init.rs`.
+//! - `board/{mb3,meb1,mb5,vb4,za1}.rs`: pins, timers, buses and active levels.
 //! - drivers/: fan, contacts, lights, buzzer, watchdog and communication.
 //! - clocks/: clock sources and divisors. boot/: reset records and loader protocols.
 //! - resources/: handles passed to Embassy tasks or kept by the control loop.
@@ -21,6 +21,8 @@ mod settings;
 #[cfg(all(test, not(feature = "ports")))]
 mod tests;
 
+#[cfg(feature = "hal")]
+pub use board::wiring::MODEL;
 pub use boot::*;
 pub use clocks::timing;
 #[cfg(feature = "ports")]
@@ -41,17 +43,3 @@ pub use init::init;
 pub use resources::*;
 #[cfg(not(feature = "ports"))]
 pub use {drivers::fan as fan_clock, purifier_profiles::whole_hz::*, settings::*};
-
-#[cfg(any(
-    all(
-        feature = "mb3",
-        any(feature = "meb1", feature = "mb5", feature = "vb4", feature = "za1")
-    ),
-    all(
-        feature = "meb1",
-        any(feature = "mb5", feature = "vb4", feature = "za1")
-    ),
-    all(feature = "mb5", any(feature = "vb4", feature = "za1")),
-    all(feature = "vb4", feature = "za1"),
-))]
-compile_error!("select one board per ELF");

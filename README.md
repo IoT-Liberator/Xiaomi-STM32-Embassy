@@ -36,9 +36,16 @@ measurements. The [board comparison](docs/PURIFIER_PROFILES.md) lists the parts
 of each board. To follow the implementation, open the file named after the
 selector in [board/](mcu/boards/purifier-boards/src/board/), then choose the
 peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
-The [application entry](mcu/apps/purifier/src/main.rs) selects the task layout.
-The [model definition](mcu/crates/slot-image/src/product.rs) lists the integration
-points for adding a board.
+
+## Reading the firmware
+
+| Start with | What it connects |
+| --- | --- |
+| [Application entry](mcu/apps/purifier/src/main.rs) | Board selection, startup and task layout |
+| [Motor task](mcu/apps/purifier/src/motor.rs) | Auto demand, independent supervision and timer registers |
+| [Installed version](mcu/crates/link-service/src/version.rs) | The MIIO GET path, slot header, Cargo version and build ID |
+| [Model definition](mcu/crates/slot-image/src/product.rs) | Required edits for a new purifier, hardware choices and simulation coverage |
+| [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |
 
 ## What changes with the Rust firmware
 

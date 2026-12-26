@@ -23,7 +23,7 @@ fn variant(model: Model) -> Option<Variant> {
     }
 }
 
-/// A short-lived board borrow. Retain the brightness cache in ProductPanel
+/// A short-lived board borrow. Retain the brightness cache in `PanelOutput`
 /// across updates, even when the bus belongs to a larger set of peripherals.
 struct Connection<'a, I> {
     model: Model,

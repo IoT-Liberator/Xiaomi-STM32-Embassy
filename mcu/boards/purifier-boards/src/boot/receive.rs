@@ -7,13 +7,13 @@
 //!
 //! Interrupts are masked and the fan stands. Nothing here returns.
 use super::start;
+use crate::MODEL;
 use cortex_m::peripheral::SCB;
 use embassy_stm32::pac::{FLASH, TIM5, USART1, flash::vals::Psize};
 use purifier_core::{
     boot::why,
     xmodem::{ACK, CAN, DATA, Got, NAK, Receiver, START},
 };
-use slot_image::product::Target;
 
 /// Room for the file: sectors 6 and 7.
 const AREA: u32 = 0x0804_0000;
@@ -25,9 +25,9 @@ const MARK_SECTOR: u8 = 1;
 const MARK_VALUE: u32 = 0xAAAA_AAAA;
 
 const _: () = {
-    let own = Target::Meb1.base();
-    assert!(MARK + 0x4000 <= own && own + Target::Meb1.payload_limit() as u32 <= AREA);
-    assert!(Target::Meb1.payload_limit() + 12 <= AREA_LEN);
+    let own = MODEL.base();
+    assert!(MARK + 0x4000 <= own && own + MODEL.payload_limit() as u32 <= AREA);
+    assert!(MODEL.payload_limit() + 12 <= AREA_LEN);
     // It goes out a word at a time.
     assert!(DATA.is_multiple_of(4));
 };
@@ -155,7 +155,7 @@ fn right(received: usize) -> bool {
         .and_then(|code| (code as usize).checked_add(12))
         .filter(|len| received.checked_sub(*len).is_some_and(|rest| rest < DATA))
         .and_then(|len| area.get(..len))
-        .is_some_and(|file| Target::Meb1.verify(file).is_ok());
+        .is_some_and(|file| MODEL.verify(file).is_ok());
     if !whole {
         // The original says so until it is heard. Three times are enough to be read.
         for _ in 0..3 {

@@ -1,11 +1,15 @@
 //! Boot records, reset diagnostics and firmware updates.
 //!
 //! The loader determines where a reset leaves the attempt record and how
-//! an update is requested. All boards follow the policy in purifier_core::boot.
+//! an update is requested. All boards follow the policy in `purifier_core::boot`.
 //!
 //! - 3H uses reserved RAM and a flash slot. Host tools also read its layout.
 //! - Elite, 4, 4 Pro and Smartmi use backup registers. Elite receives the
 //!   file itself. The others set a page mark and reset into their loader.
+//!
+//! The 3H handover runs in `update_entry.rs` (`sim/cortexsim/tests/update.rs`).
+//! Elite receives in `receive.rs` (`sim/cortexsim/tests/elite.rs`). `loader.rs` writes
+//! the page mark on the other three boards. `handoff.rs` handles startup on 3H.
 
 #[cfg(feature = "hal")]
 mod flash;

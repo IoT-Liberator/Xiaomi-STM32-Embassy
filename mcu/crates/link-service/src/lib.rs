@@ -1,4 +1,7 @@
 //! Sans-I/O host link of the MCU: MIIO with our service 91 extension (`docs/MIIO_EXTENSIONS.md`).
+//! For a GET start with `version.rs` (91:5) and `host_link/report_state.rs`.
+//! The UART parser and reply encoder live in miio-device/src. See
+//! `tests/service91.rs` for requests and exact replies through Front.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(

@@ -5,6 +5,8 @@
 //! `device/send.rs` invokes `reply.rs::write_get`. The lookup here chooses the
 //! spelling in `wire_value.rs`. For 91:5, `link-service/src/version.rs` selects
 //! the installed version and `host_link/report_state.rs` supplies the tuple.
+//! For an executable request and reply with and without a slot header,
+//! see `mcu/crates/link-service/tests/service91.rs`.
 
 use crate::wire_value::Spell;
 

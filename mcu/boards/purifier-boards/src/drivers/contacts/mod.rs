@@ -1,6 +1,8 @@
 //! Tachometer, door, lid and key edges on every board. `interrupts.rs` captures
 //! the active lines from the selected pin map. The motor task consumes latched
 //! openings even if the contact has already closed by the time it runs.
+//! See `resources/motor.rs` for the final interlock and pulse accounting.
+//! The edge and pulses per revolution come from `crates/profiles/src/motor.rs`.
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 #[cfg(feature = "hal")]

@@ -11,5 +11,5 @@ Fails: a_unit_without_usable_settings_starts_off: settings memory erased: the un
 -    let defaults = Stored::from_settings(purifier_boards::boot_settings());
 +    let defaults = Stored::from_settings(purifier_core::Settings { power: true, ..purifier_boards::boot_settings() });
      let saved = crate::mb3::nv::image()
-         .and_then(|image| Stored::decode(Model::Mb3, image, defaults))
+         .and_then(|image| Stored::decode(purifier_boards::MODEL, image, defaults))
          .unwrap_or(defaults)
