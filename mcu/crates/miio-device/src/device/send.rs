@@ -1,50 +1,15 @@
-//! One function for each kind of line the device sends. Each returns `None` while its line is not
-//! due. [`Device::poll_tx`] calls them in order.
+//! Spontaneous reports, identity and polling. [`Device::poll_tx`] sends
+//! pending command replies first through `downlink.rs`.
 
-use super::{Ack, Device, Owe, Phase, Query, Step, Wait};
+use super::{Ack, Device, Phase, Query, Step, Wait};
+use crate::profile::Profile;
 use crate::profile::Startup;
-use crate::reply::{write_get, write_report, write_set};
 use crate::service91::Service91Report;
 use crate::text::{Writer, write_line};
-use crate::wire_value::write_csv;
+use crate::wire_value::{Spell, write_csv, write_value};
 use crate::{EXT_SIID, POLL_MS, REPLY_MS, SERVICE91_REPORT_MIN_MS, TIME_RETRY_MS, View};
 
 impl Device {
-    pub(super) fn send_owed(&mut self, now_ms: u64, view: &View, out: &mut [u8]) -> Option<usize> {
-        if matches!(self.owe, Owe::None) {
-            return None;
-        }
-        let mut writer = Writer::new(out);
-        if matches!(self.owe, Owe::Unknown) {
-            writer.str("error \"command error\" -5001").ok()?;
-        } else {
-            writer.str("result").ok()?;
-        }
-        match self.owe {
-            Owe::Get { n, id } => write_get(&mut writer, n, &id, view, self.profile).ok()?,
-            Owe::Set { n, prop, code, .. } => write_set(&mut writer, n, &prop, &code).ok()?,
-            Owe::Action {
-                siid, aiid, code, ..
-            } => {
-                writer.sp().ok()?;
-                writer.u16(siid).ok()?;
-                writer.sp().ok()?;
-                writer.u16(aiid).ok()?;
-                writer.sp().ok()?;
-                writer.i32(code).ok()?;
-            }
-            Owe::Unknown => {}
-            Owe::None => return None,
-        }
-        writer.cr().ok()?;
-        let n = writer.len();
-        self.arm(Wait::Ack {
-            kind: Ack::Result,
-            deadline: now_ms.saturating_add(REPLY_MS),
-        });
-        Some(n)
-    }
-
     pub(super) fn send_model(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
         if !matches!(self.step, Step::Model) || now_ms < self.identity_at {
             return None;
@@ -258,4 +223,24 @@ impl Device {
             deadline: now_ms.saturating_add(REPLY_MS),
         });
     }
+}
+
+fn write_report(writer: &mut Writer<'_>, view: &View, profile: &Profile) -> Result<bool, ()> {
+    let mut any = false;
+    let mut push = |(siid, piid), value: Option<Spell>| -> Result<(), ()> {
+        if let Some(spell) = value {
+            writer.sp()?;
+            writer.u16(siid)?;
+            writer.sp()?;
+            writer.u16(piid)?;
+            writer.sp()?;
+            write_value(writer, spell)?;
+            any = true;
+        }
+        Ok(())
+    };
+    profile
+        .reports()
+        .try_for_each(|&(key, field)| push(key, profile.value(field, view)))?;
+    Ok(any)
 }

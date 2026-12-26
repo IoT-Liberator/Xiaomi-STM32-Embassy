@@ -1,17 +1,18 @@
 //! From the bytes of the UART to lines, and what each line changes: a command of the host, or its
-//! answer to a line of ours. [`Device::push`] calls it.
+//! answer to a line of ours. [`Device::push`] calls it. A response to `get_down`
+//! goes to `downlink.rs` for dispatch and reply.
 
-use super::{Ack, Announce, Device, Owe, Phase, Step, UpdateFw, Wait};
+use super::{Ack, Announce, Device, Owe, Phase, Step, Wait};
 use crate::line::{self, Parsed};
 use crate::profile::Startup;
 use crate::service91::service91_merge;
 use crate::{
-    BATCH, Commission, EVENT_TRIES, EXT_SIID, HOST_GAP_MS, IDENTITY_RETRY_MS, LINE_MAX, NetState,
-    REPORT_RETRY_MS, TEXT_MAX, TIME_QUERY_MS, code,
+    Commission, EVENT_TRIES, HOST_GAP_MS, IDENTITY_RETRY_MS, LINE_MAX, REPORT_RETRY_MS,
+    TIME_QUERY_MS,
 };
 
 impl Device {
-    fn note_exchange(&mut self) {
+    pub(super) fn note_exchange(&mut self) {
         self.exchanged = true;
     }
 
@@ -92,82 +93,6 @@ impl Device {
                 self.accept_ack(now_ms, kind, matches!(parsed, Parsed::Ok));
             }
             Phase::Idle => {}
-        }
-    }
-
-    fn accept_down(&mut self, parsed: &Parsed) {
-        match *parsed {
-            Parsed::DownNone => self.note_exchange(),
-            Parsed::DownNet(state) => {
-                self.net = Some(state);
-                self.note_exchange();
-            }
-            Parsed::DownUpdating(percent) => {
-                self.net = Some(NetState::Updating);
-                self.progress.note(percent);
-                self.note_exchange();
-            }
-            Parsed::DownGet { n, id } => {
-                // Armed from the answer to a read of 91:1 on (`MIIO_EXTENSIONS.md` §2).
-                if id
-                    .iter()
-                    .take(usize::from(n))
-                    .any(|&pair| pair == (EXT_SIID, 1))
-                {
-                    self.armed = true;
-                    self.ever_armed = true;
-                }
-                self.owe = Owe::Get { n, id };
-                self.note_exchange();
-            }
-            Parsed::DownSet { n, prop, text } => {
-                self.text_index = text.2;
-                let (start, end) = (usize::from(text.0), usize::from(text.1));
-                let bytes = self.rx.get(start..end).unwrap_or_default();
-                let len = bytes.len().min(TEXT_MAX);
-                self.text_complete = bytes.len() <= TEXT_MAX;
-                if let (Some(dst), Some(src)) = (self.text.get_mut(..len), bytes.get(..len)) {
-                    dst.copy_from_slice(src);
-                }
-                self.text_len = u8::try_from(len).unwrap_or(0);
-                self.owe = Owe::Set {
-                    n,
-                    prop,
-                    code: [code::UNKNOWN; BATCH],
-                    settled: false,
-                };
-                self.note_exchange();
-            }
-            Parsed::DownAction { siid, aiid } => {
-                self.owe = Owe::Action {
-                    siid,
-                    aiid,
-                    code: code::UNKNOWN,
-                    settled: false,
-                };
-                self.note_exchange();
-            }
-            Parsed::DownModelReq => {
-                self.step = Step::Model;
-                self.announce = Announce::One;
-                self.note_exchange();
-            }
-            Parsed::DownVersionReq => {
-                if self.version.is_some() {
-                    self.step = Step::Version;
-                    self.announce = Announce::One;
-                }
-                self.note_exchange();
-            }
-            Parsed::DownUnknown => {
-                self.owe = Owe::Unknown;
-                self.note_exchange();
-            }
-            Parsed::DownUpdateFw(worded) if !worded || self.profile().update_words => {
-                self.update = UpdateFw::Requested;
-                self.owe = Owe::None;
-            }
-            Parsed::Ok | Parsed::Error | Parsed::Other | Parsed::DownUpdateFw(_) => {}
         }
     }
 

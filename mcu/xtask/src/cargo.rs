@@ -21,6 +21,22 @@ pub fn root() -> Result<PathBuf> {
         .to_path_buf())
 }
 
+pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
+    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
+    cmd.current_dir(root()?).env("FIRMWARE_BUILD", commit());
+    if opts.offline {
+        cmd.arg("--offline");
+    }
+    if opts.locked && args.first() != Some(&"fmt") {
+        cmd.arg("--locked");
+    }
+    let status = cmd.args(args).status().context("run cargo")?;
+    if !status.success() {
+        bail!("cargo command failed: {status}");
+    }
+    Ok(())
+}
+
 /// The first eight digits of the commit, for `91:5`. Empty with uncommitted
 /// changes or without Git: such an image is not named after a commit.
 fn commit() -> &'static str {
@@ -43,22 +59,6 @@ fn commit() -> &'static str {
             _ => String::new(),
         }
     })
-}
-
-pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
-    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
-    cmd.current_dir(root()?).env("FIRMWARE_BUILD", commit());
-    if opts.offline {
-        cmd.arg("--offline");
-    }
-    if opts.locked && args.first() != Some(&"fmt") {
-        cmd.arg("--locked");
-    }
-    let status = cmd.args(args).status().context("run cargo")?;
-    if !status.success() {
-        bail!("cargo command failed: {status}");
-    }
-    Ok(())
 }
 
 /// Build the firmware of a board: always the release image, there is no other.

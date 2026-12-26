@@ -58,6 +58,24 @@ pub(crate) fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), (
             writer.str(word)?;
             writer.byte(b'"')
         }
+        Spell::Image(len, crc) => {
+            writer.byte(b'"')?;
+            writer.u32(len)?;
+            writer.byte(b',')?;
+            hex_fixed(writer, &crc.to_be_bytes())?;
+            writer.byte(b'"')
+        }
+        Spell::Version(major, minor, patch, build) => {
+            writer.byte(b'"')?;
+            writer.u16(major)?;
+            writer.byte(b'.')?;
+            writer.u16(minor)?;
+            writer.byte(b'.')?;
+            writer.u16(patch)?;
+            writer.byte(b'+')?;
+            hex_fixed(writer, &build.to_be_bytes())?;
+            writer.byte(b'"')
+        }
         Spell::Bands(bands) => {
             writer.byte(b'"')?;
             for (index, value) in bands.into_iter().enumerate() {
@@ -100,24 +118,6 @@ pub(crate) fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), (
                 }
                 None => writer.str(",-,-")?,
             }
-            writer.byte(b'"')
-        }
-        Spell::Image(len, crc) => {
-            writer.byte(b'"')?;
-            writer.u32(len)?;
-            writer.byte(b',')?;
-            hex_fixed(writer, &crc.to_be_bytes())?;
-            writer.byte(b'"')
-        }
-        Spell::Version(major, minor, patch, build) => {
-            writer.byte(b'"')?;
-            writer.u16(major)?;
-            writer.byte(b'.')?;
-            writer.u16(minor)?;
-            writer.byte(b'.')?;
-            writer.u16(patch)?;
-            writer.byte(b'+')?;
-            hex_fixed(writer, &build.to_be_bytes())?;
             writer.byte(b'"')
         }
         Spell::Hex(bytes, len) => {

@@ -26,32 +26,6 @@ members = [
     "crates/ui",
     "xtask",
 ]
-default-members = [
-    "apps/purifier",
-    "boards/purifier-boards",
-    "crates/display-core",
-    "crates/drivers/clrc663",
-    "crates/drivers/ee24",
-    "crates/drivers/i2c-v1",
-    "crates/drivers/pms",
-    "crates/drivers/sensirion",
-    "crates/drivers/sht3x",
-    "crates/drivers/sht4x",
-    "crates/drivers/ssd1320",
-    "crates/drivers/ssd1327",
-    "crates/eeprom-3h",
-    "crates/link-service",
-    "crates/miio-device",
-    "crates/pairing-qr",
-    "crates/product-inputs",
-    "crates/profiles",
-    "crates/purifier-core",
-    "crates/purifier-runtime",
-    "crates/purifier-sensors",
-    "crates/slot-image",
-    "crates/ui",
-    "xtask",
-]
 
 [workspace.package]
 version = "0.9.4"

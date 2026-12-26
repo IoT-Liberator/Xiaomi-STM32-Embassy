@@ -1,8 +1,8 @@
 //! Service 91, our extension of the MIIO properties: its values, which ids exist, and which values
 //! are reported. The caller fills a [`Service91`], the replies and the reports read it.
 //!
-//! For a GET, `line.rs` parses `DownGet`, `device/receive.rs` queues `Owe::Get` and
-//! `device/send.rs` invokes `reply.rs::write_get`. The lookup here chooses the
+//! For a GET, `line.rs` parses `DownGet`, then `device/downlink.rs` queues
+//! `Owe::Get` and writes the result. The lookup here chooses the
 //! spelling in `wire_value.rs`. For 91:5, `link-service/src/version.rs` selects
 //! the installed version and `host_link/report_state.rs` supplies the tuple.
 //! For an executable request and reply with and without a slot header,
@@ -47,6 +47,38 @@ pub struct Service91 {
     pub sensor_kind: Option<u8>,
     /// 91:30, the curve state; `None` stands for an absent optional field (`-`).
     pub curve: Option<[Option<i32>; CURVE_FIELDS]>,
+}
+
+/// Service 91 values (`MIIO_EXTENSIONS.md` §3). The write-only ids have none.
+pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<Spell> {
+    if siid != EXT_SIID {
+        return None;
+    }
+    match piid {
+        1 => Some(Spell::Num(EXTENSION_VERSION)),
+        2 => Some(Spell::Num(ext.caps)),
+        3 => Some(Spell::Num(ext.faults)),
+        4 => ext.image.map(|(len, crc)| Spell::Image(len, crc)),
+        5 => {
+            let (major, minor, patch, build) = ext.version;
+            Some(Spell::Version(major, minor, patch, build))
+        }
+        6 => ext.uid.map(|uid| Spell::Hex(uid, 12)),
+        7 => Some(Spell::LastStop(ext.last_stop)),
+        10 => ext.pm1.map(Spell::Num),
+        11 => ext.pm10.map(Spell::Num),
+        12 => ext.sensor_fan.map(Spell::Num),
+        13 => ext.sensor_serial.map(|words| {
+            let mut bytes = [0u8; 12];
+            for (dst, word) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(words) {
+                *dst = word.to_be_bytes();
+            }
+            Spell::Hex(bytes, 10)
+        }),
+        14 => ext.sensor_kind.map(Spell::Kind),
+        30 => ext.curve.map(Spell::Csv),
+        _ => None,
+    }
 }
 
 /// How the previous run of the controller ended (91:7).
@@ -118,38 +150,6 @@ pub(crate) fn service91_merge(into: &mut Service91Report, sent: Service91Report)
     }
     if sent.curve.is_some() {
         into.curve = sent.curve;
-    }
-}
-
-/// Service 91 values (`MIIO_EXTENSIONS.md` §3). The write-only ids have none.
-pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<Spell> {
-    if siid != EXT_SIID {
-        return None;
-    }
-    match piid {
-        1 => Some(Spell::Num(EXTENSION_VERSION)),
-        2 => Some(Spell::Num(ext.caps)),
-        3 => Some(Spell::Num(ext.faults)),
-        4 => ext.image.map(|(len, crc)| Spell::Image(len, crc)),
-        5 => {
-            let (major, minor, patch, build) = ext.version;
-            Some(Spell::Version(major, minor, patch, build))
-        }
-        6 => ext.uid.map(|uid| Spell::Hex(uid, 12)),
-        7 => Some(Spell::LastStop(ext.last_stop)),
-        10 => ext.pm1.map(Spell::Num),
-        11 => ext.pm10.map(Spell::Num),
-        12 => ext.sensor_fan.map(Spell::Num),
-        13 => ext.sensor_serial.map(|words| {
-            let mut bytes = [0u8; 12];
-            for (dst, word) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(words) {
-                *dst = word.to_be_bytes();
-            }
-            Spell::Hex(bytes, 10)
-        }),
-        14 => ext.sensor_kind.map(Spell::Kind),
-        30 => ext.curve.map(Spell::Csv),
-        _ => None,
     }
 }
 

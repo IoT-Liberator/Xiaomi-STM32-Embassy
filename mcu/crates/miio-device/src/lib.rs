@@ -8,7 +8,7 @@
 //!
 //! No allocation. No function panics on input. A byte stream that is not MIIO is discarded
 //! and does not change the [`View`] the caller supplies.
-//! Follow GET through `line.rs`, `device/receive.rs`, `device/send.rs` and `reply.rs`.
+//! Follow GET from `line.rs` through `device/downlink.rs` to `wire_value.rs`.
 //! For the 91:5 version source and a full exchange see `link-service/src/version.rs`
 //! and `link-service/tests/service91.rs`.
 #![no_std]
@@ -19,7 +19,6 @@ mod line;
 mod mb3;
 pub mod profile;
 mod progress;
-mod reply;
 mod request;
 mod result_code;
 mod service91;

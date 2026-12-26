@@ -34,6 +34,25 @@ pub fn header(data: &[u8]) -> Option<Header> {
         len: word(data, 4),
     })
 }
+/// Bytes of the slot header read by [`signed_version`]: the CRC and length words and the start of
+/// the signature block (`docs/IMAGE_FORMAT.md`) up to its image length.
+pub const SIGNED_HEADER_LEN: usize = 0x20;
+/// The version in the signature block of a signed image, from the first [`SIGNED_HEADER_LEN`]
+/// bytes of the slot: `(major, minor, patch, build)`. None for an image without a block, or with a block for another length. The signature
+/// itself is the ESP32's to check; the slot CRC, which the bootloader checks, covers the block.
+#[must_use]
+pub fn signed_version(header: &[u8]) -> Option<(u16, u16, u16, u32)> {
+    const MAGIC: &[u8; 4] = b"MSIG";
+    if header.len() < SIGNED_HEADER_LEN || &header[8..12] != MAGIC {
+        return None;
+    }
+    let half = |offset: usize| u16::from_le_bytes([header[offset], header[offset + 1]]);
+    // Format 1, kind 1 (application), algorithm 1 (ECDSA P-256), a zero pad.
+    if half(12) != 1 || header[14] != 1 || header[15] != 1 || half(22) != 0 {
+        return None;
+    }
+    (word(header, 28) == word(header, 4)).then(|| (half(16), half(18), half(20), word(header, 24)))
+}
 /// Image validation failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -109,25 +128,6 @@ pub fn crc(data: &[u8]) -> u32 {
 }
 fn word(data: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
-}
-/// Bytes of the slot header read by [`signed_version`]: the CRC and length words and the start of
-/// the signature block (`docs/IMAGE_FORMAT.md`) up to its image length.
-pub const SIGNED_HEADER_LEN: usize = 0x20;
-/// The version in the signature block of a signed image, from the first [`SIGNED_HEADER_LEN`]
-/// bytes of the slot: `(major, minor, patch, build)`. None for an image without a block, or with a block for another length. The signature
-/// itself is the ESP32's to check; the slot CRC, which the bootloader checks, covers the block.
-#[must_use]
-pub fn signed_version(header: &[u8]) -> Option<(u16, u16, u16, u32)> {
-    const MAGIC: &[u8; 4] = b"MSIG";
-    if header.len() < SIGNED_HEADER_LEN || &header[8..12] != MAGIC {
-        return None;
-    }
-    let half = |offset: usize| u16::from_le_bytes([header[offset], header[offset + 1]]);
-    // Format 1, kind 1 (application), algorithm 1 (ECDSA P-256), a zero pad.
-    if half(12) != 1 || header[14] != 1 || header[15] != 1 || half(22) != 0 {
-        return None;
-    }
-    (word(header, 28) == word(header, 4)).then(|| (half(16), half(18), half(20), word(header, 24)))
 }
 /// Write the header and validate a complete image.
 pub fn seal(image: &mut [u8], layout: &Layout) -> Result<Header, Error> {

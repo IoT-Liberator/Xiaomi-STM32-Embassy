@@ -3,6 +3,7 @@
 //! exchange.
 
 mod commissioning;
+mod downlink;
 mod receive;
 mod schedule;
 mod send;

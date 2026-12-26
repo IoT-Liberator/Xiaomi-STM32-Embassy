@@ -7,7 +7,7 @@
 //! controller's last settings in place. The touch panel does not go through here.
 //! For GET 91:5 see `version.rs` and `tests/service91.rs` in this crate.
 //! `poll_tx` builds the view in `host_link/report_state.rs` before dispatching
-//! through `miio-device/src/device/send.rs` and `miio-device/src/reply.rs`.
+//! through `miio-device/src/device/downlink.rs`.
 
 mod actions;
 mod report_state;

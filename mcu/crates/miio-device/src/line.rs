@@ -121,6 +121,31 @@ pub(crate) fn parse(line: &[u8]) -> Parsed {
     Parsed::DownUnknown
 }
 
+fn get(line: &[u8], spans: &[Span], count: usize) -> Parsed {
+    let Some(pairs) = batch_len(count, 2) else {
+        return Parsed::Other;
+    };
+    let mut id = [(0u16, 0u16); BATCH];
+    let mut index = 0usize;
+    while index < pairs {
+        let base = index.saturating_mul(2).saturating_add(2);
+        let Some(siid) = ident(piece(line, spans, count, base)) else {
+            return Parsed::Other;
+        };
+        let Some(piid) = ident(piece(line, spans, count, base.saturating_add(1))) else {
+            return Parsed::Other;
+        };
+        if let Some(slot) = id.get_mut(index) {
+            *slot = (siid, piid);
+        }
+        index = index.saturating_add(1);
+    }
+    let Ok(n) = u8::try_from(pairs) else {
+        return Parsed::Other;
+    };
+    Parsed::DownGet { n, id }
+}
+
 fn net(line: &[u8], spans: &[Span], count: usize) -> Parsed {
     if count == 4 {
         // `updating <percent>`: only that token takes a value, only 0–100 in plain digits.
@@ -155,31 +180,6 @@ pub(crate) fn net_token(token: &[u8]) -> Parsed {
 /// A whole line that is one decimal `u32` (the answer to `time posix`).
 pub(crate) fn decimal(line: &[u8]) -> Option<u32> {
     unsigned(line)
-}
-
-fn get(line: &[u8], spans: &[Span], count: usize) -> Parsed {
-    let Some(pairs) = batch_len(count, 2) else {
-        return Parsed::Other;
-    };
-    let mut id = [(0u16, 0u16); BATCH];
-    let mut index = 0usize;
-    while index < pairs {
-        let base = index.saturating_mul(2).saturating_add(2);
-        let Some(siid) = ident(piece(line, spans, count, base)) else {
-            return Parsed::Other;
-        };
-        let Some(piid) = ident(piece(line, spans, count, base.saturating_add(1))) else {
-            return Parsed::Other;
-        };
-        if let Some(slot) = id.get_mut(index) {
-            *slot = (siid, piid);
-        }
-        index = index.saturating_add(1);
-    }
-    let Ok(n) = u8::try_from(pairs) else {
-        return Parsed::Other;
-    };
-    Parsed::DownGet { n, id }
 }
 
 fn set(line: &[u8], spans: &[Span], count: usize) -> Parsed {
