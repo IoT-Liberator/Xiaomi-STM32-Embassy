@@ -1,19 +1,17 @@
-//! Select the pin map by the Cargo feature with the same name.
-//! 3H also provides the host-side flash layout used by xtask.
-//! Each other map calls `pinout!` for its HAL resources. See `idle.rs` for
-//! reserved lines, `inputs.rs` for EXTI snapshots and `timing.rs` for clocks.
-#[cfg(not(feature = "ports"))]
-pub(crate) mod mb3;
+//! One pin map per Cargo selector. The selected map is `wiring` in init.rs.
+//! To add a model, start at Model in mcu/crates/slot-image/src/product.rs.
+//! pinout.rs derives register handles and interrupt masks from the HAL tokens.
 #[cfg(feature = "ports")]
 use embassy_stm32::gpio::Level;
 #[cfg(feature = "ports")]
 pub(crate) mod idle;
-#[cfg(any(test, feature = "ports"))]
-pub(crate) mod inputs;
-#[cfg(feature = "ports")]
+#[cfg(feature = "hal")]
 mod pinout;
-pub mod timing;
 
+#[cfg(feature = "mb3")]
+pub(crate) mod mb3;
+#[cfg(feature = "mb3")]
+pub(crate) use mb3 as wiring;
 #[cfg(feature = "meb1")]
 pub(crate) mod meb1;
 #[cfg(feature = "meb1")]

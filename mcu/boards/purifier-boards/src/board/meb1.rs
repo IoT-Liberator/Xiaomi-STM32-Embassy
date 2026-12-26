@@ -1,4 +1,4 @@
-//! Xiaomi Elite (meb1) wiring. Shared initialization follows in `ports/init.rs`.
+//! Xiaomi Elite (meb1) wiring. Shared initialization follows in `init.rs`.
 use super::{
     Level::{High, Low},
     idle::{af, latch},
@@ -11,6 +11,8 @@ pub(crate) const CONTACT_PULL: Pull = Pull::Up;
 pub(crate) const KEY_PULL: Pull = Pull::None;
 pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Falling;
 pub(crate) const STORAGE_HZ: u32 = 400_000;
+
+pub(crate) use super::idle::{PB3 as UV, PC11 as PLASMA};
 
 pinout! {
     reserve(p) [
@@ -27,24 +29,21 @@ pinout! {
         latch(p.PC10, High),
         latch(p.PC13, High),
         latch(p.PC14, High),
-        latch(p.PB3, Low),  // UV
-        latch(p.PC11, Low), // Plasma
+        UV.claim(p.PB3),
+        PLASMA.claim(p.PC11),
     ],
     profile: MEB1,
-    fan_timer: TIM3,
+    fan: TIM3, PB5, 2, ITR3,
+    edges { tach: EXTI4, contact: EXTI5, key: EXTI10 }
     miio: USART1,
     i2c { storage: I2C1, climate: I2C3 }
     sensor: PA0,
     rail: PD2,
     release: PC0,
-    fan_pwm: PB5,
     deadline: TIM4,
     tach: PB4,
-    tach_irq: EXTI4,
     contact: PA5,
-    contact_irq: EXTI5,
     key: PA10,
-    key_irq: EXTI10,
 
     storage_scl: PB8,
     storage_sda: PB9,

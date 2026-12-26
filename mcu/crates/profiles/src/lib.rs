@@ -6,11 +6,12 @@
 #![forbid(unsafe_code)]
 pub mod motor;
 pub mod tone;
+pub mod whole_hz;
 pub use slot_image::Model;
 
 use purifier_core::profile::SpeedProfile;
 
-/// Favorite speeds of the 3H. The board derives its whole-Hz timer values from these RPMs.
+/// Favorite speeds of the 3H. whole_hz.rs derives the timer values from these RPMs.
 pub const MB3_FAVORITE_RPM: [u32; 15] = [
     390, 660, 770, 1200, 1250, 1300, 1360, 1410, 1510, 1560, 1600, 1700, 1900, 1980, 2150,
 ];

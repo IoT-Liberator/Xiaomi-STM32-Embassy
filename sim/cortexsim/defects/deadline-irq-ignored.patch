@@ -5,20 +5,12 @@ Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: the interrupt 
 
 --- a/mcu/apps/purifier/src/mb3/mod.rs
 +++ b/mcu/apps/purifier/src/mb3/mod.rs
-@@ -55,6 +55,8 @@
-             cortex_m::peripheral::NVIC::pend(interrupt::SDIO);
-         }
-         purifier_boards::sup_tick::TickEvent::DeadlineMissed => {
-+            embassy_stm32::pac::TIM4.dier().modify(|w| w.set_uie(false));
-+            #[cfg(any())]
-             if purifier_boards::debug_halt::debugger_attached() {
-                 // A probe halted the core (debug_halt.rs); not a stalled supervisor.
-                 purifier_boards::sup_tick::recover_debug_halt();
-@@ -83,6 +85,7 @@
-         // A probe halted the core (debug_halt.rs); not a stalled supervisor.
-         purifier_boards::sup_tick::recover_debug_halt();
-     } else if fed.is_err() {
-+        #[cfg(any())]
-         fault::supervisor_deadline_missed();
-     } else {
-         health::note_supervisor_pass();
+@@ -46,7 +46,3 @@
+ fn missed() {
+-    if purifier_boards::debug_halt::debugger_attached() {
+-        purifier_boards::sup_tick::recover_debug_halt();
+-    } else {
+-        fault::supervisor_deadline_missed();
+-    }
++    embassy_stm32::pac::TIM4.dier().modify(|w| w.set_uie(false));
+ }

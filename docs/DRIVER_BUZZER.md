@@ -1,8 +1,10 @@
 # Buzzer and identify feedback
 
-All five models drive their buzzer. [3H task](../mcu/apps/purifier/src/mb3/beep.rs)
-connects the [shared scheduler](../mcu/crates/ui/src/panel/outputs.rs) to its
-output. The other four play [notes](#elite-4-4-pro-and-smartmi).
+The [buzzer driver](../mcu/boards/purifier-boards/src/drivers/buzzer/mod.rs)
+configures a PWM channel and sets the period and duty on all five boards.
+The [3H task](../mcu/apps/purifier/src/mb3/beep.rs) switches a fixed pitch on
+and off under the [panel scheduler](../mcu/crates/ui/src/panel/outputs.rs).
+The other four play [sequences of notes](#elite-4-4-pro-and-smartmi).
 
 ## 3H behavior
 
@@ -19,9 +21,9 @@ output. The other four play [notes](#elite-4-4-pro-and-smartmi).
 
 ## Elite, 4, 4 Pro and Smartmi
 
-One [driver](../mcu/boards/purifier-boards/src/ports/tone_sequence.rs) serves the four
-boards. The timer's interrupt counts the periods of each note, so that drawing
-the display does not stretch it. The duty cycle is 50%.
+The [sequencer](../mcu/boards/purifier-boards/src/drivers/buzzer/sequence.rs)
+counts timer periods in the interrupt handler so that drawing the display
+does not stretch a note. The duty cycle is 50%.
 
 | Model | Output |
 | --- | --- |
@@ -51,7 +53,7 @@ The identify chirp sounds on every model whatever the preference.
 
 ## Electrical output and limits
 
-The [3H driver](../mcu/boards/purifier-boards/src/board/mb3/buzzer.rs) configures PC8 as AF3
+The [fixed-tone output](../mcu/boards/purifier-boards/src/drivers/buzzer/fixed.rs) configures PC8 as AF3
 push-pull and TIM8 channel 3 in PWM mode 1. The target frequency is 3100 Hz
 and the duty cycle is 50%. The timer runs at the APB2 timer clock with a
 period of `floor(clock / 3100)` ticks. Compare preload is disabled. Writing

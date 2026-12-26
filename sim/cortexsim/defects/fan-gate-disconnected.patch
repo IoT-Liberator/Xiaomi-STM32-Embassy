@@ -2,14 +2,14 @@ Board: meb1 mb5 vb4 za1
 Suite: main_loop_timing
 Fails: masked_interrupts_leave_only_the_gate_to_stop_the_clock: fan timer is not gated
 
---- a/mcu/boards/purifier-boards/src/ports/fan.rs
-+++ b/mcu/boards/purifier-boards/src/ports/fan.rs
-@@ -36,7 +36,7 @@
-         } else {
-             Ts::ITR3
-         });
--        w.set_sms(Sms::GATED_MODE);
-+        w.set_sms(Sms::DISABLED);
+--- a/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
++++ b/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
+@@ -57,7 +57,7 @@
+     // Even masked interrupts cannot keep the output clock running past expiry.
+     TIMER.smcr().write(|w| {
+         w.set_ts(FAN_TRIGGER);
+-        w.set_sms(embassy_stm32::pac::timer::vals::Sms::GATED_MODE);
++        w.set_sms(embassy_stm32::pac::timer::vals::Sms::DISABLED);
      });
-     FanDrive::new(Fan { _pwm: pwm }, MOTOR.codec)
- }
+     let fan = Fan { _pwm: pwm };
+     #[cfg(feature = "mb3")]

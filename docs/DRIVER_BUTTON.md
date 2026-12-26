@@ -24,7 +24,7 @@ or a 50 ms timer triggers a read. Touch has no additional debounce. The bus
 timeout is 5 ms. A failed read counts as released. The task waits 1 s after a
 read error in the loop.
 
-The [touch interrupt](../mcu/boards/purifier-boards/src/board/mb3/contacts.rs) masks
+The [touch interrupt](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs) masks
 and acknowledges only EXTI7. The task rearms it when ready to sample again.
 The [concurrent edge test](../sim/cortexsim/tests/key_sampling.rs) holds the
 tachometer and door interrupts pending while the touch handler runs. EXTI0
@@ -44,7 +44,7 @@ two outputs from each sample.
 
 ## Elite, 4, 4 Pro and Smartmi sampling
 
-[Ports::buttons](../mcu/boards/purifier-boards/src/ports/mod.rs) combines the level
+[Ports::buttons](../mcu/boards/purifier-boards/src/resources/control.rs) combines the level
 of the first input with a latched EXTI event and samples the remaining GPIOs.
 On Elite the first bit signals a pending touch read: the controller's line falls
 when a key is touched and again when it is released, and rises once the status is

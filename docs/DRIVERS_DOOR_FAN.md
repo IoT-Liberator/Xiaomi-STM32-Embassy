@@ -1,8 +1,9 @@
 # Contacts, fan output and speed feedback
 
 All five boards put the [supervisor](SUPERVISOR.md) between a speed
-request and the motor timer. A stop disables the output channel and the
-counter. A repeated command leaves an unchanged waveform running.
+request and the motor timer. The [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs)
+programs the PWM channel and its deadline gate. A stop disables the output
+channel and the counter. A repeated command leaves an unchanged waveform running.
 The mapping from demand to timer registers is [board-specific](../mcu/crates/profiles/src/motor.rs).
 
 | Board | Timer output | Tachometer input | Open contacts | Supervision |
@@ -21,18 +22,20 @@ edges at high rates.
 
 ## 3H
 
-The [board](../mcu/boards/purifier-boards/src/board/mb3.rs) uses a 56 MHz timer
-clock. The application preserves the v17 integer frequency table.
+The [clock tree](../mcu/boards/purifier-boards/src/clocks/crystal.rs) provides
+a 56 MHz timer clock. The application preserves the v17 integer frequency table.
 For example, the nominal 390 RPM Sleep setting gives 97 Hz. The
 observed feedback rate at this setting is about 97 pulses/s.
 [Auto and Sleep](AUTO_CURVE.md) describe the optional continuous curve.
 
-The contact interrupt stops TIM5 and latches the opening. The supervisor wakes on a TIM4 compare approximately
+The [contact interrupt](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs)
+stops TIM5 and latches the opening. The supervisor wakes on a TIM4 compare approximately
 5 ms after each feed. A high sample opens the door immediately. Closed
-samples must span 50 ms with no gap above 20 ms. An opening that fits
-inside an interrupt re-arm gap can go unseen. The [simulated door tests](../sim/cortexsim/tests/safety.rs)
-also check the poll path with the edge interrupt disabled. Their 50 ms
-limit is a simulation criterion, not a physical stopping time.
+samples must span 50 ms with no gap above 20 ms. Only the touch input
+masks its own line until the task rearms it. The door input remains armed.
+The [simulated door tests](../sim/cortexsim/tests/safety.rs) also check the
+poll path with the edge interrupt disabled. The 50 ms limit applies to
+the simulation. Physical stopping time remains unmeasured.
 
 The firmware leaves PC2 untouched, which may be a brake line. The pin assignment
 is inferred. Its electrical effect, the state of PA1 when the
@@ -41,7 +44,7 @@ See [fault stops](FAULT_STOP.md) and [the TIM4 gate](SUPERVISOR_DEADLINE.md).
 
 ## Elite, 4, 4 Pro and Smartmi
 
-The [board IRQ handlers](../mcu/boards/purifier-boards/src/ports/interrupts.rs)
+The [board IRQ handlers](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs)
 stop the fan timer on an opening edge and latch each contact separately.
 The software consumes the latch and samples the actual levels in the next
 control pass. On the 4 and 4 Pro, either contact stops the motor and

@@ -10,7 +10,8 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 
 - The fan stops first, and with it the ionizer, plasma and UV. Then the controller
   resets.
-- A 3 s watchdog turns a hang into a reset, also with all interrupts masked.
+- The [3 s watchdog](../mcu/boards/purifier-boards/src/drivers/watchdog.rs) resets
+  a stalled controller even when all interrupts are masked.
 - Before the [healthy mark](BOOT_ATTEMPT.md) the start counts as failed.
 - After it the firmware starts again in the saved mode. The third such stop keeps it
   stopped until a power cycle. Ten minutes of good running clear the count.
@@ -31,7 +32,7 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 
 ## Elite, 4, 4 Pro and Smartmi
 
-The four share the [start code](../mcu/boards/purifier-boards/src/ports/start.rs). The
+The four share the [start code](../mcu/boards/purifier-boards/src/boot/start.rs). The
 record is in backup data registers 9 and 10, the count of late stops in 11 and the
 notes in 7, 8, 12 and 13. They survive a reset whatever the loader does with RAM. The
 original firmware of the 4 Pro uses registers 1 and 2. A power cycle starts a new

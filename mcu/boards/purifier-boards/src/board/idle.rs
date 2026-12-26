@@ -82,3 +82,33 @@ pub(super) fn af(pin: Peri<'static, impl Pin>, number: u8) -> Flex<'static> {
     pin.set_as_af_unchecked(number, AfType::output(OutputType::PushPull, speed));
     pin
 }
+
+// Emergency stops also run before init can hand out any GPIO handles.
+// Bind each register address to the same pin type consumed at startup.
+#[cfg(not(feature = "za1"))]
+macro_rules! active_high {
+    ($pin:ident, $port:ident, $bit:literal) => {
+        pub(crate) struct $pin;
+        impl $pin {
+            pub(super) fn claim(
+                self,
+                pin: Peri<'static, embassy_stm32::peripherals::$pin>,
+            ) -> Flex<'static> {
+                latch(pin, Level::Low)
+            }
+            pub(crate) fn set(self, high: bool) {
+                let bit = if high { $bit } else { $bit + 16 };
+                embassy_stm32::pac::$port
+                    .bsrr()
+                    .write_value(embassy_stm32::pac::gpio::regs::Bsrr(1 << bit));
+            }
+        }
+    };
+}
+
+#[cfg(feature = "meb1")]
+active_high!(PB3, GPIOB, 3);
+#[cfg(feature = "meb1")]
+active_high!(PC11, GPIOC, 11);
+#[cfg(any(feature = "mb5", feature = "vb4"))]
+active_high!(PC13, GPIOC, 13);

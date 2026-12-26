@@ -1,0 +1,257 @@
+//! The Elite takes a new application itself, as its original firmware does. The file
+//! goes into the upper half of the flash as it comes, with its header and checksums.
+//! Only when all of it is there and right, a mark tells the loader. Until then the
+//! application that runs is the one that starts again, whatever happens.
+//!
+//! What the loader does with file and mark has not been seen.
+//!
+//! Interrupts are masked and the fan stands. Nothing here returns.
+use super::start;
+use cortex_m::peripheral::SCB;
+use embassy_stm32::pac::{FLASH, TIM5, USART1, flash::vals::Psize};
+use purifier_core::{
+    boot::why,
+    xmodem::{ACK, CAN, DATA, Got, NAK, Receiver, START},
+};
+use slot_image::product::Target;
+
+/// Room for the file: sectors 6 and 7.
+const AREA: u32 = 0x0804_0000;
+const AREA_LEN: usize = 0x4_0000;
+const AREA_SECTORS: [u8; 2] = [6, 7];
+/// The mark, in a sector that is neither loader nor application.
+const MARK: u32 = 0x0800_4000;
+const MARK_SECTOR: u8 = 1;
+const MARK_VALUE: u32 = 0xAAAA_AAAA;
+
+const _: () = {
+    let own = Target::Meb1.base();
+    assert!(MARK + 0x4000 <= own && own + Target::Meb1.payload_limit() as u32 <= AREA);
+    assert!(Target::Meb1.payload_limit() + 12 <= AREA_LEN);
+    // It goes out a word at a time.
+    assert!(DATA.is_multiple_of(4));
+};
+
+/// Silence after which a block is asked for once more, and how often. These are the
+/// original's: the sender knows them.
+const QUIET_MS: u32 = 140;
+const REQUESTS: u8 = 20;
+/// The host's `ok` to `result "ready"`.
+const OK_MS: u32 = 2000;
+/// Lines in front of it that are something else.
+const OTHER_LINES: u8 = 3;
+
+/// Take a file and reset. With the right one behind the mark the loader has something
+/// to do, in every other case this application starts again.
+pub fn take_file() -> ! {
+    cortex_m::interrupt::disable();
+    start::stop_fan();
+    start::note_stop(why::HAND_OVER);
+    // An erase stands still for up to two seconds, also for the watchdog's food.
+    crate::watchdog::extend_for_update();
+    unlock();
+    if no_mark()
+        && AREA_SECTORS.into_iter().all(erase)
+        && ready()
+        && file().is_some_and(right)
+        && mark()
+    {
+        start::write_record(purifier_core::boot::encode(0));
+    }
+    SCB::sys_reset()
+}
+
+/// The mark of an earlier update goes before the area does: with it the loader could
+/// take half a file for a whole one.
+fn no_mark() -> bool {
+    // SAFETY: mapped flash.
+    let word = unsafe { (MARK as *const u32).read_volatile() };
+    word == u32::MAX || erase(MARK_SECTOR)
+}
+
+/// Tell the host, and wait for its `ok`.
+fn ready() -> bool {
+    send(b"result \"ready\"\r");
+    // Nobody listened during the erases and while this went out. What is there now cannot
+    // be the answer yet.
+    while byte(0).is_some() {}
+    let mut line = [0; 5];
+    let mut len = 0usize;
+    let mut others = 0;
+    while let Some(byte) = byte(OK_MS) {
+        if byte != b'\r' {
+            if let Some(place) = line.get_mut(len) {
+                *place = byte;
+            }
+            len = len.saturating_add(1);
+            continue;
+        }
+        match line.get(..len) {
+            Some(b"ok") => return true,
+            Some(b"error") => return false,
+            // The end of something the host was still sending.
+            _ if others < OTHER_LINES => others += 1,
+            _ => return false,
+        }
+        len = 0;
+    }
+    false
+}
+
+/// Write what comes. The number of bytes, or None when it did not come to an end.
+fn file() -> Option<usize> {
+    let mut receiver = Receiver::new();
+    let mut len = 0usize;
+    let mut requests = 0;
+    send(&[START]);
+    loop {
+        let answer = match byte(QUIET_MS).map(|b| receiver.byte(b)) {
+            Some(Got::More) => continue,
+            Some(Got::Block) => {
+                if len >= AREA_LEN || !program(AREA + len as u32, receiver.data()) {
+                    return give_up();
+                }
+                len += DATA;
+                requests = 0;
+                ACK
+            }
+            Some(Got::Again) => ACK,
+            Some(Got::End) => {
+                send(&[ACK]);
+                return Some(len);
+            }
+            Some(Got::Cancelled) => return None,
+            quiet_or_bad => {
+                if quiet_or_bad.is_some() {
+                    // Let the rest of it pass.
+                    while byte(10).is_some() {}
+                }
+                receiver.quiet();
+                if requests >= REQUESTS {
+                    return give_up();
+                }
+                requests += 1;
+                NAK
+            }
+        };
+        send(&[answer]);
+    }
+}
+
+fn give_up() -> Option<usize> {
+    send(&[CAN; 3]);
+    None
+}
+
+/// Whether the flash holds a whole file with right checksums. The last block is filled
+/// up, and nothing else may follow.
+fn right(received: usize) -> bool {
+    // SAFETY: mapped flash that nothing writes any more.
+    let area = unsafe { core::slice::from_raw_parts(AREA as *const u8, received.min(AREA_LEN)) };
+    let whole = area
+        .get(4..8)
+        .and_then(|w| w.try_into().ok())
+        .map(u32::from_le_bytes)
+        .and_then(|code| (code as usize).checked_add(12))
+        .filter(|len| received.checked_sub(*len).is_some_and(|rest| rest < DATA))
+        .and_then(|len| area.get(..len))
+        .is_some_and(|file| Target::Meb1.verify(file).is_ok());
+    if !whole {
+        // The original says so until it is heard. Three times are enough to be read.
+        for _ in 0..3 {
+            send(b"mcu_boot fail\r");
+            if byte(500).is_some() {
+                break;
+            }
+        }
+    }
+    whole
+}
+
+fn mark() -> bool {
+    erase(MARK_SECTOR) && program(MARK, &MARK_VALUE.to_le_bytes())
+}
+
+/// Milliseconds go by on Embassy's timer, which counts microseconds.
+fn byte(limit_ms: u32) -> Option<u8> {
+    let mut last = TIM5.cnt().read() as u16;
+    let mut us = 0u32;
+    loop {
+        let status = USART1.sr().read();
+        // Reading the data clears an overrun, too: during an erase nobody listens.
+        if status.rxne() || status.ore() {
+            let byte = USART1.dr().read().0 as u8;
+            if status.rxne() {
+                return Some(byte);
+            }
+        }
+        let now = TIM5.cnt().read() as u16;
+        us += u32::from(now.wrapping_sub(last));
+        last = now;
+        start::feed_watchdog();
+        if us >= limit_ms * 1000 {
+            return None;
+        }
+    }
+}
+
+fn send(bytes: &[u8]) {
+    for byte in bytes {
+        while !USART1.sr().read().txe() {}
+        USART1.dr().write(|w| w.0 = (*byte).into());
+    }
+    while !USART1.sr().read().tc() {}
+}
+
+fn unlock() {
+    // The caches may hold what was there before.
+    FLASH.acr().modify(|w| w.set_dcen(false));
+    FLASH.acr().modify(|w| w.set_dcrst(true));
+    FLASH.acr().modify(|w| w.set_dcrst(false));
+    super::flash::unlock_if_locked();
+}
+
+/// Wait for the flash. A hang ends with the watchdog.
+fn done() -> bool {
+    while FLASH.sr().read().bsy() {}
+    let sr = FLASH.sr().read();
+    // Written as 1 to clear.
+    FLASH.sr().write_value(sr);
+    super::flash::succeeded(sr)
+}
+
+fn erase(sector: u8) -> bool {
+    done();
+    FLASH.cr().write(|w| {
+        w.set_ser(true);
+        w.set_snb(sector);
+        w.set_psize(Psize::PSIZE32);
+    });
+    FLASH.cr().modify(|w| w.set_strt(true));
+    let erased = done();
+    FLASH.cr().write(|_| {});
+    start::feed_watchdog();
+    erased
+}
+
+/// Program whole words and read them back.
+fn program(at: u32, data: &[u8]) -> bool {
+    FLASH.cr().write(|w| {
+        w.set_pg(true);
+        w.set_psize(Psize::PSIZE32);
+    });
+    let written = data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip((at..).step_by(4))
+        .all(|(word, at)| {
+            let word = u32::from_le_bytes(*word);
+            // SAFETY: an erased word of a sector that holds neither loader nor application.
+            unsafe { (at as *mut u32).write_volatile(word) };
+            // SAFETY: the same word.
+            done() && unsafe { (at as *const u32).read_volatile() } == word
+        });
+    FLASH.cr().write(|_| {});
+    written
+}

@@ -20,6 +20,14 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 `cargo xtask test` runs host tests across the five profiles. `cargo xtask fmt --check`
 checks formatting. `cargo xtask lint` covers the host workspace and all five boards.
 
+Each selector has a [pin map](boards/purifier-boards/src/board/).
+[Initialization](boards/purifier-boards/src/init.rs) binds those pins to
+[drivers](boards/purifier-boards/src/drivers/) and hands the
+[resources](boards/purifier-boards/src/resources/mod.rs) to the application.
+For the clock source and timer frequencies see [clocks](boards/purifier-boards/src/clocks/).
+The [boot modules](boards/purifier-boards/src/boot/) cover reset state,
+image layout and loader handoff.
+
 ## Scheduling
 
 The [entry point](apps/purifier/src/main.rs) binds the selected peripherals.

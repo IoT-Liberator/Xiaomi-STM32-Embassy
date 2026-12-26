@@ -9,16 +9,16 @@ use crate::{Error, crc, word};
 /// * Define the id, ALL entry, memory and transfer layout here. Match the id
 ///   to Cargo features in `apps/purifier` and `boards/purifier-boards`.
 /// * In purifier-boards/src, register the map in `board/mod.rs`. Use a sibling
-///   such as `board/vb4.rs` for pins. Match EXTI masks in `board/inputs.rs`,
-///   clocks in `board/timing.rs` and interrupt bindings in `ports/interrupts.rs`.
-///   Review `ports/init.rs`, `ports/io.rs` and the selected loader for HAL differences.
+///   such as `board/vb4.rs` for pins, timer routing and EXTI lines. Check
+///   `clocks/timing.rs`, `drivers/contacts/interrupts.rs` and `drivers/io.rs`.
+///   Review `init.rs`, `resources/` and `boot/` for hardware differences.
 /// * In crates, supply profiles (lib, motor, tone, wire), product-inputs
-///   (sensors and NV), and ui (`keys/layout.rs`, `panel/product.rs` and art).
+///   (sensors and NV), and ui (`keys/layout.rs`, `panel/product.rs` and `ui/src/art.rs`).
 /// * In apps/purifier/src, select motor, voice and initial outputs in `lib.rs`,
 ///   scheduling and panel art in `runtime/` and persistence in `storage.rs`.
 /// * For validation, check vector counts in `xtask/src/product.rs`, scenario
-///   groups in `xtask/src/sim.rs`, the register probe in `check_elf.py` and the
-///   `cortexsim.yml` matrix. In sim/cortexsim/tests, review `harness/any_board.rs`,
+///   groups in `xtask/src/sim.rs`, the register probe in
+///   `mcu/boards/purifier-boards/check_elf.py` and the `.github/workflows/cortexsim.yml` matrix. In sim/cortexsim/tests, review `harness/any_board.rs`,
 ///   `harness/four_boards.rs` and the functions table in `functions/main.rs`
 ///   alongside docs/FUNCTIONS.md. The simulator needs a matching board description.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,29 +1,87 @@
-//! Typed HAL resources for boards initialized by `ports/init.rs`.
-//! The fan and host drivers access registers directly after the HAL takes
-//! their tokens. Derive both handles from the same peripheral name.
-// Name each HAL token by function while retaining its concrete type. This lets
-// the HAL check pin routing and prevents claiming the same pin twice. Recovery
-// must drive the same I2C controller the HAL sets up, even after clock changes.
+//! One declaration supplies HAL ownership, direct register access and EXTI masks.
+//! Channel numbers in the maps are one-based as in the peripheral manual.
+//! The HAL checks pin routing when init.rs consumes Pins.
+macro_rules! exti_mask {
+    () => {
+        0
+    };
+    (EXTI0) => {
+        1 << 0
+    };
+    (EXTI2) => {
+        1 << 2
+    };
+    (EXTI4) => {
+        1 << 4
+    };
+    (EXTI5) => {
+        1 << 5
+    };
+    (EXTI7) => {
+        1 << 7
+    };
+    (EXTI9) => {
+        1 << 9
+    };
+    (EXTI10) => {
+        1 << 10
+    };
+}
+pub(super) use exti_mask;
+
+// Early faults can precede timer initialization. Only touch a clocked timer.
+#[cfg(feature = "ports")]
+macro_rules! enabled {
+    (TIM2) => {
+        pac::RCC.apb1enr().read().tim2en()
+    };
+    (TIM3) => {
+        pac::RCC.apb1enr().read().tim3en()
+    };
+    (TIM4) => {
+        pac::RCC.apb1enr().read().tim4en()
+    };
+}
+#[cfg(feature = "ports")]
+pub(super) use enabled;
+
 macro_rules! pinout {
     (reserve($p:ident) $reserved:expr,
      profile: $profile:ident,
-     fan_timer: $timer:ident,
+     fan: $timer:ident, $pwm:ident, $channel:literal, $trigger:ident,
+     edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
      miio: $uart:ident,
      i2c { $($bus:ident: $controller:ident),+ }
      $($name:ident: $pin:ident),+ $(,)?) => {
         use embassy_stm32::{Peri, pac, peripherals};
 
-        pub(crate) use crate::board::inputs::$profile as LINES;
+        use super::pinout::exti_mask;
+        pub(crate) const LINES: crate::drivers::contacts::Lines = crate::drivers::contacts::Lines {
+            fg: exti_mask!($tach), door: exti_mask!($contact),
+            key: exti_mask!($key), lid: exti_mask!($($lid)?),
+        };
+        pub(crate) const FAN_CHANNEL: usize = $channel - 1;
+        pub(crate) const FAN_TRIGGER: pac::timer::vals::Ts = pac::timer::vals::Ts::$trigger;
+        pub(crate) use peripherals::$pwm as FanPin;
         pub(crate) use crate::timing::$profile as CLOCKS;
         pub(crate) use purifier_profiles::motor::$profile as MOTOR;
         pub(crate) use embassy_stm32::{
-            interrupt::$uart as HOST_IRQ, pac::$uart as HOST_UART,
             pac::$timer as FAN_TIMER, peripherals::$timer as FanTimer,
         };
 
+        #[cfg(feature = "ports")]
+        pub(crate) use embassy_stm32::{interrupt::$uart as HOST_IRQ, pac::$uart as HOST_UART};
+        #[cfg(feature = "ports")]
+        pub(crate) fn fan_clocked() -> bool { super::pinout::enabled!($timer) }
         pub(crate) struct Pins {
+            pub(crate) fan_pwm: Peri<'static, FanPin>,
+            pub(crate) tach_irq: Peri<'static, peripherals::$tach>,
+            pub(crate) contact_irq: Peri<'static, peripherals::$contact>,
+            pub(crate) key_irq: Peri<'static, peripherals::$key>,
+            $(pub(crate) lid_irq: Peri<'static, peripherals::$lid>,)?
             pub(crate) fan_timer: Peri<'static, FanTimer>,
             pub(crate) miio: Peri<'static, peripherals::$uart>,
+            #[cfg(feature = "ports")]
             pub(crate) reserved: super::idle::Reserved,
             $(pub(crate) $bus: (Peri<'static, peripherals::$controller>, pac::i2c::I2c),)+
             $(pub(crate) $name: Peri<'static, peripherals::$pin>,)+
@@ -31,7 +89,13 @@ macro_rules! pinout {
 
         pub(crate) fn pins($p: embassy_stm32::Peripherals) -> Pins {
             Pins {
+                #[cfg(feature = "ports")]
                 reserved: $reserved,
+                fan_pwm: $p.$pwm,
+                tach_irq: $p.$tach,
+                contact_irq: $p.$contact,
+                key_irq: $p.$key,
+                $(lid_irq: $p.$lid,)?
                 fan_timer: $p.$timer,
                 miio: $p.$uart,
                 $($bus: ($p.$controller, pac::$controller),)+

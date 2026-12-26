@@ -33,7 +33,12 @@ The example QR contains `0000-000-0000` and cannot commission a device.
 
 The pin maps distinguish assignments confirmed by inference from electrical
 measurements. The [board comparison](docs/PURIFIER_PROFILES.md) lists the parts
-of each board.
+of each board. To follow the implementation, open the file named after the
+selector in [board/](mcu/boards/purifier-boards/src/board/), then choose the
+peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
+The [application entry](mcu/apps/purifier/src/main.rs) selects the task layout.
+The [model definition](mcu/crates/slot-image/src/product.rs) lists the integration
+points for adding a board.
 
 ## What changes with the Rust firmware
 

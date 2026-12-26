@@ -1,18 +1,13 @@
 //! A healthy boot needs sustained motor supervision. All models except Elite also need a host answer.
-#[cfg(feature = "mb3")]
 use purifier_boards::boot_attempt as record;
-#[cfg(not(feature = "mb3"))]
-use purifier_boards::start as record;
 use purifier_core::boot::{GOOD_MS, HealthyGate, step};
 
-pub fn step() {
-    #[cfg(feature = "mb3")]
-    purifier_boards::watchdog::feed();
-    #[cfg(not(feature = "mb3"))]
-    record::feed_watchdog();
-}
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use embassy_time::{Duration, Instant, Timer};
+
+pub fn step() {
+    purifier_boards::watchdog::feed();
+}
 
 static SUPERVISOR_PASSES: AtomicU32 = AtomicU32::new(0);
 static HOST_ANSWERED: AtomicBool = AtomicBool::new(false);

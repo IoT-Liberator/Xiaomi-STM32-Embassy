@@ -1,15 +1,29 @@
-# Board bindings of Elite, 4, 4 Pro and Smartmi
+# Board bindings and register checks
 
-[Documentation](../../../docs/README.md) · [Board comparison](../../../docs/PURIFIER_PROFILES.md) · [3H pin map](../../../docs/PINMAP_AC-M6-B01.md)
+[Documentation](../../../docs/README.md) · [Board comparison](../../../docs/PURIFIER_PROFILES.md) · [Build targets](../../../docs/BUILD_TARGETS.md)
 
 All five boards share [the purifier application](../../apps/purifier/src/main.rs).
-Each target selects a separate [peripheral configuration](Cargo.toml).
-The pin maps below cover all GPIOs inferred from the stock firmware. The
-[bindings](src/ports/init.rs) set them up. The tests on this page establish register
-behavior, no electrical loads or motor dynamics. [Runs on real units](../../../docs/UNITS.md)
-are listed apart.
+The [Cargo selector](Cargo.toml) picks one map. Each map supplies the pins,
+peripherals and interrupt lines to [initialization](src/init.rs).
+
+[Peripheral ownership](src/resources/mod.rs) depends on the task layout.
+The [3H runtime](../../apps/purifier/src/runtime/mb3.rs) hands individual
+peripherals to Embassy tasks. Elite, 4, 4 Pro and Smartmi keep their buses in
+[Ports](src/resources/control.rs) in the [control loop](../../apps/purifier/src/runtime/ports.rs).
+Both schedules use the same [drivers](src/drivers/).
+
+The [boot modules](src/boot/mod.rs) handle reset state and updates. After
+[slot handoff](src/boot/handoff.rs), the 3H tracks attempts in
+[reserved RAM](src/boot/boot_attempt.rs). The other boards use
+[backup registers](src/boot/start.rs).
 
 ## Reproduce the register checks
+
+The probe covers Elite, 4, 4 Pro and Smartmi. For 3H see the
+[simulation scenarios](../../../sim/cortexsim/README.md) and
+[bootloader tests](../../../docs/STOCK_BOOTLOADER.md). Register checks
+cannot establish electrical loads or motor dynamics. See the separate
+[record of runs on real units](../../../docs/UNITS.md).
 
 From `mcu`, use the pinned toolchain with `llvm-tools`, the ARM target,
 Python 3, pyelftools and Unicorn 2.1. No vendor firmware or capture files are needed.
@@ -45,41 +59,47 @@ latched contact stops. It also checks the motor's deadline before arming and
 after a synthetic expiry. Use [CortexSim](../../../sim/cortexsim/tests/four_boards/main.rs)
 for application interaction, serial traffic, sensor reads and display transfers.
 
-## Clock and interrupt ownership
+## Wiring, clocks and interrupts
 
 | Profile | SYS / APB1 MHz | Motor | Tach | Open contacts | MIIO / particles |
 | --- | --- | --- | --- | --- | --- |
-| meb1 | 72 / 36 | TIM3 ch2 PB5 active low | PB4 | PA5 | USART1 / USART2 |
-| mb5 | 72 / 36 | TIM2 ch2 PA1 | PA0 | PB4 / PD2 | USART1 / UART4 |
-| vb4 | 72 / 36 | TIM4 ch3 PB8 | PB9 | PC4 / PA5 | UART4 / USART2 |
-| za1 | 120 / 60 | TIM2 ch2 PA1 | PA0 | PB4 | USART2 / UART4 |
+| [mb3](src/board/mb3.rs) | 56 / 28 | TIM5 ch2 PA1 | PA0 | PB4 | USART1 / USART6 |
+| [meb1](src/board/meb1.rs) | 72 / 36 | TIM3 ch2 PB5 active low | PB4 | PA5 | USART1 / USART2 |
+| [mb5](src/board/mb5.rs) | 72 / 36 | TIM2 ch2 PA1 | PA0 | PB4 / PD2 | USART1 / UART4 |
+| [vb4](src/board/vb4.rs) | 72 / 36 | TIM4 ch3 PB8 | PB9 | PC4 / PA5 | UART4 / USART2 |
+| [za1](src/board/za1.rs) | 120 / 60 | TIM2 ch2 PA1 | PA0 | PB4 | USART2 / UART4 |
 
-- TIM5 supplies 1 MHz Embassy ticks. Elite uses the native HSI16 PLL.
+- The [3H clock tree](src/clocks/crystal.rs) assumes a 16 MHz crystal and uses TIM2 for
+  Embassy time. The other four boards use TIM5. Elite uses the native HSI16 PLL.
   The 4 uses HSE16 divided by two and multiplied by nine. Its unused
   ADC retains the F103 HAL's default prescaler.
 - The Pro and Smartmi bootstrap on HSI, then use GD32 extended multipliers
-  18 and 30 with high-drive status. [The adapter](src/ports/clock_tree.rs)
+  18 and 30 with high-drive status. [The adapter](src/clocks/mod.rs)
   reprograms TIM5 before its first use. The F103 HAL's private frequency
   table still describes bootstrap clocks. New peripherals on these boards
-  must use [the effective frequencies](src/board/timing.rs). The port supplies
+  must use [the effective frequencies](src/clocks/timing.rs). The port supplies
   explicit SPI divisors, UART BRR and I²C timings. Smartmi uses 60 / 300 / 60
   for FREQ, CCR and TRISE on both buses.
-- A rising contact edge directly removes PWM and sets a latch. The next
+- A rising [contact edge](src/drivers/contacts/interrupts.rs) stops the
+  [fan output](src/drivers/fan/gated_timer.rs) and sets a latch. The next
   sample consumes that latch and also reads the live contact levels.
   Pro EXTI9_5 handles PB9, PB7 and PA5 from a single pending snapshot.
   The first supervisor feed arms the independent one-pulse [deadline](../../../docs/SUPERVISOR_DEADLINE.md),
-  TIM3 on 4 Pro and TIM4 on the others. Its IRQ stops PWM and what charges the
-  air at 20 ms and resets. Even with the IRQ masked, the timer gate
-  stops the fan clock. The watchdog resets the unit.
-- I²C uses [a blocking master of its own](../../../docs/DRIVER_I2C.md) with the same 5 ms transaction timeout
-  and masked event/error interrupt lines as 3H. The shared EEPROM driver
-  reads 16-byte chunks. A full 32-byte page write takes about 3.2 ms at
-  100 kHz before the device's separate programming interval.
-- [Display transfers](src/shared/oled.rs) use SPI2 TX on DMA1 channel 5 (GD32)
+  TIM3 on 4 Pro and TIM4 on the others. In normal operation a missed 20 ms
+  deadline triggers an interrupt that disables PWM
+  and any air treatment outputs, then resets the controller. Even with the
+  interrupt masked, the timer gate stops the fan clock and the
+  [watchdog](src/drivers/watchdog.rs) resets the unit.
+- The [I²C driver](src/drivers/i2c.rs) uses a [blocking master](../../../docs/DRIVER_I2C.md)
+  with a 5 ms transaction timeout and masked event and error interrupts.
+  The shared EEPROM driver reads 16-byte chunks. A full 32-byte page write
+  takes about 3.2 ms at 100 kHz before the device's separate programming interval.
+- [Display transfers](src/drivers/oled.rs) use SPI2 TX on DMA1 channel 5 (GD32)
   or DMA1 stream 4 (STM32F412). Smartmi uses mode 3 and receives gestures
   through interrupt-buffered USART1. All other panels use mode 0.
-- [Reserved alternate functions](src/board/idle.rs) keep diagnostic UARTs idle, and the
-  timer pins of the [lights](src/ports/light.rs) and tones low until those start.
-  Initial GPIO levels do not establish the electrical function of a pin.
-- [One module](src/ports/air_treatment.rs) switches the ionizer of 4 and 4 Pro on PC13 and
+- The [lights](src/drivers/lights/mod.rs) and [buzzer](src/drivers/buzzer/mod.rs)
+  use the same [PWM channel setup](src/drivers/pwm.rs). The 3H connects
+  its pins after starting the timers at zero duty. The other boards
+  [reserve the pins](src/board/idle.rs) before enabling the timers.
+- [Air treatment](src/drivers/air_treatment.rs) switches the ionizer of 4 and 4 Pro on PC13 and
   plasma and UV of the Elite on PC11 and PB3. Every emergency stop switches them off.

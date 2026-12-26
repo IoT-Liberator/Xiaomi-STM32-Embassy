@@ -8,7 +8,8 @@ not reach the healthy mark, the fourth start hands control back to the bootloade
 
 ## The record
 
-One word in the last 16 bytes of RAM (`purifier_boards::boot_attempt`, `RECORD_ADDR = 0x2003FFF0`). The next three hold the
+The [attempt record](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs)
+occupies the first word of the last 16 bytes of RAM (`RECORD_ADDR = 0x2003FFF0`). The next three hold the
 count of late stops with the mark of this run, the note for [`91:7`](MIIO_EXTENSIONS.md#last-stop) and the note of the run before. Each has a tag and a complement. `memory.x` ends the linked RAM region 16 bytes early, so no section, no stack and no RAM initialisation
 touches them. The word holds a 16-bit signature, the count and the complement of the count; only counts 0 to 3 are
 valid. Every update is a single store, so a reset cannot leave a half-written record. Any other value reads as "no
@@ -107,8 +108,7 @@ motor fault survives the reset and clears on a power cycle or local confirmation
 
 ## Tests
 
-
-- Host: `purifier-boards` unit tests for `encode`/`decode`/`on_boot` (every count and complement byte) and `HealthyGate`.
+- [Host tests](../mcu/crates/purifier-core/src/boot.rs) cover `encode`/`decode`/`on_boot` (every count and complement byte) and `HealthyGate`.
 - `cargo xtask faults` (static, release image): the reset entry consists only of instructions from an allowlist with
   registers r0–r3 (no stack pointer write, no push/pop, no call, no `bx` other than the final `bx lr`); `cpsid i`
   first; branches land only on instruction starts and never on the return; one branch to the runtime's reset code; `cpsie i` directly before the single, final `bx lr`. Unit tests

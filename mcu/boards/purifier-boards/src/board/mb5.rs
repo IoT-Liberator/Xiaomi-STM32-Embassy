@@ -1,6 +1,6 @@
-//! Xiaomi 4 (mb5) wiring. Shared initialization follows in `ports/init.rs`.
+//! Xiaomi 4 (mb5) wiring. Shared initialization follows in `init.rs`.
 use super::{
-    Level::{High, Low},
+    Level::High,
     idle::{self, af, latch},
     pinout::pinout,
 };
@@ -11,6 +11,8 @@ pub(crate) const CONTACT_PULL: Pull = Pull::Up;
 pub(crate) const KEY_PULL: Pull = Pull::Up;
 pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Falling;
 pub(crate) const STORAGE_HZ: u32 = 100_000;
+
+pub(crate) use super::idle::PC13 as IONIZER;
 
 pinout! {
     reserve(p) [
@@ -23,24 +25,20 @@ pinout! {
         latch(p.PA5, High),
         latch(p.PA11, High),
         latch(p.PC7, High),
-        latch(p.PC13, Low),
+        IONIZER.claim(p.PC13),
     ],
     profile: MB5,
-    fan_timer: TIM2,
+    fan: TIM2, PA1, 2, ITR3,
+    edges { tach: EXTI0, contact: EXTI4, key: EXTI10, lid: EXTI2 }
     miio: USART1,
     i2c { storage: I2C1 }
     sensor: PA15,
     rail: PC3,
-    fan_pwm: PA1,
     deadline: TIM4,
     tach: PA0,
-    tach_irq: EXTI0,
     contact: PB4,
-    contact_irq: EXTI4,
     lid: PD2,
-    lid_irq: EXTI2,
     key: PB10,
-    key_irq: EXTI10,
     key2: PB11,
     key3: PC12,
 

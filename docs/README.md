@@ -10,14 +10,16 @@ API does not imply interchangeable binaries.
 
 | Board | Pin assignments | Implementation | Available tests |
 | --- | --- | --- | --- |
-| 3H · `mb3` | [AC-M6-B01](PINMAP_AC-M6-B01.md) | [purifier-boards](../mcu/boards/purifier-boards/src/) and [purifier](../mcu/apps/purifier/src/mb3/) | [CortexSim](../sim/cortexsim/README.md), [bootloader](STOCK_BOOTLOADER.md), [paired ESP32](END_TO_END_SIMULATION.md) |
-| Elite · `meb1` | [Elite](PINMAP_MEB1.md) | [F412 binding](../mcu/boards/purifier-boards/PORTS.md) | [Register probe](../mcu/boards/purifier-boards/check_elf.py) and [CortexSim](../sim/cortexsim/tests/four_boards/main.rs) |
-| 4 · `mb5` | [4](PINMAP_MB5.md) | [F103RC binding](../mcu/boards/purifier-boards/PORTS.md) | Register probe and CortexSim |
-| 4 Pro · `vb4` | [4 Pro](PINMAP_VB4.md) | [F103RC binding](../mcu/boards/purifier-boards/PORTS.md) | Register probe and CortexSim |
-| Smartmi · `za1` | [Smartmi](PINMAP_ZA1.md) | [F103RE binding](../mcu/boards/purifier-boards/PORTS.md) | Register probe and CortexSim |
+| 3H · `mb3` | [AC-M6-B01](PINMAP_AC-M6-B01.md) | [mb3.rs](../mcu/boards/purifier-boards/src/board/mb3.rs) | [CortexSim](../sim/cortexsim/README.md), [bootloader](STOCK_BOOTLOADER.md), [paired ESP32](END_TO_END_SIMULATION.md) |
+| Elite · `meb1` | [Elite](PINMAP_MEB1.md) | [meb1.rs](../mcu/boards/purifier-boards/src/board/meb1.rs) | [Register probe](../mcu/boards/purifier-boards/check_elf.py) and [CortexSim](../sim/cortexsim/tests/four_boards/main.rs) |
+| 4 · `mb5` | [4](PINMAP_MB5.md) | [mb5.rs](../mcu/boards/purifier-boards/src/board/mb5.rs) | Register probe and CortexSim |
+| 4 Pro · `vb4` | [4 Pro](PINMAP_VB4.md) | [vb4.rs](../mcu/boards/purifier-boards/src/board/vb4.rs) | Register probe and CortexSim |
+| Smartmi · `za1` | [Smartmi](PINMAP_ZA1.md) | [za1.rs](../mcu/boards/purifier-boards/src/board/za1.rs) | Register probe and CortexSim |
 
-Elite, 4, 4 Pro and Smartmi share [purifier](../mcu/apps/purifier/src/).
-Their tests use a serial host model. GPIO and timer replay can confirm
+All five models run [purifier](../mcu/apps/purifier/src/main.rs).
+The [board bindings](../mcu/boards/purifier-boards/PORTS.md) connect each
+pin map to the [peripheral drivers](../mcu/boards/purifier-boards/src/drivers/).
+The simulator supplies a serial host model. GPIO and timer replay can confirm
 a mapping in software. It cannot establish the electrical state of a real
 board or the response of its motor.
 

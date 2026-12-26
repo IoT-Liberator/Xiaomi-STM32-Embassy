@@ -1,10 +1,12 @@
 # Controller profiles and shared drivers
 
 [One application](../mcu/apps/purifier/src/main.rs) selects a board,
-its wire profile and image layout at build time. The 3H adapter owns
-the startup vector handoff and its calibrated speed tables. The other
-boards use [the Ports control loop](../mcu/apps/purifier/src/runtime/ports.rs).
-All five use the same motor loop, watchdog policy, settings writer and
+its wire profile and image layout at build time. The [3H startup](../mcu/apps/purifier/src/runtime/mb3.rs)
+distributes peripherals among Embassy tasks after the loader handoff.
+The [Ports control loop](../mcu/apps/purifier/src/runtime/ports.rs) keeps
+the buses together on Elite, 4, 4 Pro and Smartmi.
+All five use the same [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/),
+motor loop, watchdog policy, settings writer and
 [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs).
 Each has one image, and the [simulation](../sim/cortexsim/README.md) runs its file.
 

@@ -62,7 +62,7 @@ the pad driver, independently of the bus bit rate.
 
 ## Clocks, motor and contacts
 
-The [clock adapter](../mcu/boards/purifier-boards/src/ports/clock_tree.rs)
+The [clock adapter](../mcu/boards/purifier-boards/src/clocks/mod.rs)
 uses internal 8 MHz / 2 × 18 with the GD32 PLL extension. SYSCLK, APB2
 and timer kernels run at 72 MHz, APB1 at 36 MHz. TIM5 supplies the 1 MHz
 Embassy tick. Peripheral divisors use the final clock rates.
@@ -75,12 +75,12 @@ Embassy tick. Peripheral divisors use the final clock rates.
   The electrical action of these auxiliary signals remains uncertain.
 - PB9 counts falling edges (stock IRQ 23 at `0x08030840`). A simulated
   225 edges in one second yields 900 RPM, implying 15 counted edges per
-  revolution. In Rust, [EXTI9_5](../mcu/boards/purifier-boards/src/ports/interrupts.rs)
+  revolution. In Rust, [EXTI9_5](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs)
   handles PB9, PB7 and PA5 from a single pending snapshot.
 - PC4 and PA5 high indicate an open filter door and upper lid respectively
   (`0x0800A9CE` and `0x0800A9EC`). The Rust handlers stop PWM and latch
   the opening on either rising edge. The supervisor also checks both levels.
-- The [simulated TIM3 deadline](../mcu/boards/purifier-boards/src/ports/deadline.rs)
+- The [simulated TIM3 deadline](../mcu/boards/purifier-boards/src/drivers/deadline.rs)
   starts with the motor executor. TIM3 gates TIM4 after 20 ms without a feed,
   even with interrupts masked. See [the timer routes](SUPERVISOR_DEADLINE.md).
 

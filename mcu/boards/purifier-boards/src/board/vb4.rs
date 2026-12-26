@@ -1,6 +1,6 @@
-//! Xiaomi 4 Pro (vb4) wiring. Shared initialization follows in `ports/init.rs`.
+//! Xiaomi 4 Pro (vb4) wiring. Shared initialization follows in `init.rs`.
 use super::{
-    Level::{High, Low},
+    Level::High,
     idle::{self, af, latch},
     pinout::pinout,
 };
@@ -11,6 +11,8 @@ pub(crate) const CONTACT_PULL: Pull = Pull::Up;
 pub(crate) const KEY_PULL: Pull = Pull::Up;
 pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Falling;
 pub(crate) const STORAGE_HZ: u32 = 100_000;
+
+pub(crate) use super::idle::PC13 as IONIZER;
 
 pinout! {
     reserve(p) [
@@ -23,25 +25,21 @@ pinout! {
         latch(p.PA15, High),
         latch(p.PC8, High),
         latch(p.PB4, High),
-        latch(p.PC13, Low),
+        IONIZER.claim(p.PC13),
     ],
     profile: VB4,
-    fan_timer: TIM4,
+    fan: TIM4, PB8, 3, ITR2,
+    edges { tach: EXTI9, contact: EXTI4, key: EXTI7, lid: EXTI5 }
     miio: UART4,
     i2c { storage: I2C2 }
     sensor: PA1,
     rail: PB5,
-    buzzer: PB14,
-    fan_pwm: PB8,
+    buzzer_enable: PB14, // Tone on PC9 (TIM8 CH4).
     deadline: TIM3,
     tach: PB9,
-    tach_irq: EXTI9,
     contact: PC4,
-    contact_irq: EXTI4,
     lid: PA5,
-    lid_irq: EXTI5,
     key: PB7,
-    key_irq: EXTI7,
     key2: PB6,
     key3: PB0,
 

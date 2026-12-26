@@ -1,6 +1,6 @@
 //! 3H tasks and the MotorIo adapter. `runtime/mb3.rs` starts them.
 //! `control.rs` publishes `DEMAND_RPM`. `MotorPort::apply` converts the approved
-//! speed to whole Hz for `purifier-boards/src/board/mb3/fan_clock.rs`.
+//! speed to whole Hz for `purifier-boards/src/drivers/fan/gated_timer.rs`.
 
 pub(crate) mod aqi_led;
 pub(crate) mod beep;
@@ -21,8 +21,8 @@ use crate::{health, status};
 use core::num::NonZeroU16;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 
-use embassy_stm32::{interrupt, interrupt::typelevel::Interrupt as _};
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use embassy_stm32::interrupt;
+
 use purifier_core::{
     Door, Drive, Instant, MotorParams, Output, StallState,
     door::DoorFilter,
@@ -34,54 +34,26 @@ pub(crate) static APPLIED_HZ: AtomicU16 = AtomicU16::new(0);
 pub(crate) static DEMAND_RPM: AtomicU16 = AtomicU16::new(0);
 /// MIIO 15:6, read from the reset flags at start.
 pub(crate) static RESET_CAUSE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
-static SUP_TICK: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// Measured motor speed for the link: 0 = none yet, else the speed in rpm with bit 16 set.
 pub(crate) static MOTOR_RPM: AtomicU32 = AtomicU32::new(0);
-static MOTOR_EXECUTOR: embassy_executor::InterruptExecutor =
-    embassy_executor::InterruptExecutor::new();
-/// Level of the supervisor deadline interrupt: above the critical-section mask.
-const DEADLINE_PRIORITY: interrupt::Priority = purifier_boards::critical::UNMASKED;
 
-// Supervisor tick and deadline. This handler runs above the critical-section mask
-// (`purifier_boards::critical`), so it must not use anything a critical section protects: the tick
-// is passed on by pending the forwarder below, and a missed deadline never returns.
 #[interrupt]
-unsafe fn TIM4() {
-    match purifier_boards::sup_tick::take_event() {
-        purifier_boards::sup_tick::TickEvent::Tick => {
-            cortex_m::peripheral::NVIC::pend(interrupt::SDIO);
-        }
-        purifier_boards::sup_tick::TickEvent::DeadlineMissed => {
-            if purifier_boards::debug_halt::debugger_attached() {
-                // A probe halted the core (debug_halt.rs); not a stalled supervisor.
-                purifier_boards::sup_tick::recover_debug_halt();
-            } else {
-                fault::supervisor_deadline_missed();
-            }
-        }
-        purifier_boards::sup_tick::TickEvent::None => {}
+fn TIM4() {
+    purifier_boards::on_deadline_interrupt(missed);
+}
+
+fn missed() {
+    if purifier_boards::debug_halt::debugger_attached() {
+        purifier_boards::sup_tick::recover_debug_halt();
+    } else {
+        fault::supervisor_deadline_missed();
     }
 }
-// SDIO is unused on this board; its vector forwards the supervisor tick to the task, below the
-// critical-section mask where signalling is allowed.
-#[interrupt]
-unsafe fn SDIO() {
-    SUP_TICK.signal(());
-}
-// SPI4 is unused on this board and hosts the motor executor at P6.
-#[interrupt]
-unsafe fn SPI4() {
-    // SAFETY: only this interrupt calls the executor callback.
-    unsafe { MOTOR_EXECUTOR.on_interrupt() };
-}
+
 fn feed_deadline(tick: &mut purifier_boards::sup_tick::SupTick) {
-    let fed = tick.feed();
-    if fed.is_err() && purifier_boards::debug_halt::debugger_attached() {
-        // A probe halted the core (debug_halt.rs); not a stalled supervisor.
-        purifier_boards::sup_tick::recover_debug_halt();
-    } else if fed.is_err() {
-        fault::supervisor_deadline_missed();
+    if tick.feed().is_err() {
+        missed();
     } else {
         health::note_supervisor_pass();
     }
@@ -113,7 +85,7 @@ struct MotorPort {
 impl MotorIo<Rpm> for MotorPort {
     /// The contact interrupt stops the clock and retains short openings.
     async fn wait(&mut self) -> Instant {
-        SUP_TICK.wait().await;
+        purifier_boards::wait_for_tick().await;
         Instant::from_millis(embassy_time::Instant::now().as_millis())
     }
 
@@ -225,27 +197,6 @@ pub(crate) fn start_motor(
     fan: purifier_boards::fan_clock::FanClock,
     tick: purifier_boards::sup_tick::SupTick,
 ) {
-    // Interrupt levels. The HAL left the lines it enabled at the most urgent level; all lines
-    // go below the critical-section mask first, then only the supervisor deadline is raised
-    // above it: no critical section can hold off the fault stop (`purifier_boards::critical`).
-    purifier_boards::critical::lower_all_interrupts();
-    interrupt::typelevel::TIM4::set_priority(DEADLINE_PRIORITY);
-    // The tick forwarder and the motor executor preempt everything except the deadline
-    // and the edge and time-base interrupts that wake them (default level).
-    interrupt::typelevel::SDIO::set_priority(interrupt::Priority::P5);
-    interrupt::typelevel::SPI4::set_priority(interrupt::Priority::P6);
-    // The link and sensor UART interrupts stay below the motor executor: no amount of
-    // traffic can preempt or delay the supervisor.
-    interrupt::typelevel::USART1::set_priority(interrupt::Priority::P7);
-    interrupt::typelevel::USART6::set_priority(interrupt::Priority::P7);
-    // The touch edge only wakes a thread-mode task; it stays below the motor executor.
-    interrupt::typelevel::EXTI9_5::set_priority(interrupt::Priority::P7);
-    // SAFETY: both lines have dedicated handlers and their levels are set.
-    unsafe {
-        cortex_m::peripheral::NVIC::unmask(interrupt::TIM4);
-        cortex_m::peripheral::NVIC::unmask(interrupt::SDIO);
-    }
-    let motor = MOTOR_EXECUTOR.start(interrupt::SPI4);
-
+    let motor = purifier_boards::start_motor_executor();
     motor.spawn(supervisor_task(door, fan, tick).expect("spawn supervisor task"));
 }

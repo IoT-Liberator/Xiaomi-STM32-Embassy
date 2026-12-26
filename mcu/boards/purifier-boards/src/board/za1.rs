@@ -1,4 +1,4 @@
-//! Smartmi (za1) wiring. Shared initialization follows in `ports/init.rs`.
+//! Smartmi (za1) wiring. Shared initialization follows in `init.rs`.
 use super::{
     Level::High,
     idle::{af, latch},
@@ -22,18 +22,15 @@ pinout! {
         latch(p.PC12, High),
     ],
     profile: ZA1,
-    fan_timer: TIM2,
+    fan: TIM2, PA1, 2, ITR3,
+    edges { tach: EXTI0, contact: EXTI4, key: EXTI7 }
     miio: USART2,
     i2c { storage: I2C1, climate: I2C2 }
     sensor: PA15,
-    fan_pwm: PA1,
     deadline: TIM4,
     tach: PA0,
-    tach_irq: EXTI0,
     contact: PB4,
-    contact_irq: EXTI4,
     key: PC7,
-    key_irq: EXTI7,
     key2: PC15,
 
     storage_scl: PB6,

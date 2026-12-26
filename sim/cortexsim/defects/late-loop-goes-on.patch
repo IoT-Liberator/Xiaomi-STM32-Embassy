@@ -2,13 +2,13 @@ Board: meb1 mb5 vb4 za1
 Suite: main_loop_timing
 Fails: the_motor_executor_is_preempted_if_it_stalls: deadline did not preempt the motor task
 
---- a/mcu/boards/purifier-boards/src/ports/deadline.rs
-+++ b/mcu/boards/purifier-boards/src/ports/deadline.rs
-@@ -53,5 +53,6 @@
+--- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
++++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
+@@ -67,5 +67,6 @@
          sup_tick::recover_debug_halt();
      } else {
--        super::start::fault(purifier_core::boot::why::DEADLINE);
-+        super::emergency_stop();
+-        crate::start::fault(purifier_core::boot::why::DEADLINE);
++        crate::emergency_stop();
 +        sup_tick::recover_debug_halt();
      }
  }

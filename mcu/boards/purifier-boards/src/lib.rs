@@ -1,27 +1,49 @@
-//! Hardware for the five purifier models. Start with the file named after
-//! the board in `board/`: mb3 (3H), meb1 (Elite), mb5 (4), vb4 (4 Pro) or za1 (Smartmi).
+//! One pin map per board in board/, one peripheral setup in init.rs.
+//! - board/{mb3,meb1,mb5,vb4,za1}.rs: pins, timers, buses and active levels.
+//! - drivers/: fan, contacts, lights, buzzer, watchdog and communication.
+//! - clocks/: clock sources and divisors. boot/: reset records and loader protocols.
+//! - resources/: handles passed to Embassy tasks or kept by the control loop.
 //!
-//! - `board/mb3.rs` gives each 3H task its own peripherals. Its dedicated
-//!   drivers, boot record and slot handoff live in `board/mb3/`.
-//! - `ports/init.rs` turns the other four pin maps into one `Ports` instance.
-//!   The drivers that share that ownership model live in `ports/`.
-//! - `shared/` contains the I2C, OLED, interrupt and timer code used by both.
-//!
-//! The application imports its selected board through this crate root.
+//! The host packer uses the slot layout without pulling in the HAL.
 #![no_std]
 #![deny(unsafe_code)]
 
 mod board;
-mod shared;
-pub use board::timing;
-pub use shared::sup_tick;
+mod boot;
+pub mod clocks;
+mod drivers;
 #[cfg(feature = "hal")]
-pub use shared::{Oled, TransferError, critical, debug_halt, sup_tick::SUPERVISOR_PERIOD_MS};
-
+mod init;
+#[cfg(feature = "hal")]
+mod resources;
 #[cfg(not(feature = "ports"))]
-pub use board::mb3::*;
+mod settings;
+#[cfg(test)]
+mod tests;
+
+pub use boot::*;
+pub use clocks::timing;
+#[cfg(feature = "ports")]
+pub use drivers::fan::emergency_stop;
+pub use drivers::sup_tick;
+#[cfg(feature = "hal")]
+pub use drivers::{
+    Oled, TransferError, critical, deadline::start_motor_executor, debug_halt,
+    sup_tick::SUPERVISOR_PERIOD_MS, watchdog,
+};
 #[cfg(feature = "mb3")]
-pub use shared::i2c as bus;
+pub use drivers::{
+    buzzer,
+    contacts::{DoorInput, TouchInput, take_pulses},
+    deadline::{on_deadline_interrupt, wait_for_tick},
+    i2c as bus, lights as aqi_led,
+};
+#[cfg(feature = "hal")]
+pub use init::init;
+#[cfg(feature = "hal")]
+pub use resources::*;
+#[cfg(not(feature = "ports"))]
+pub use {drivers::fan as fan_clock, purifier_profiles::whole_hz::*, settings::*};
 
 #[cfg(any(
     all(
@@ -36,18 +58,3 @@ pub use shared::i2c as bus;
     all(feature = "vb4", feature = "za1"),
 ))]
 compile_error!("select one board per ELF");
-
-#[cfg(feature = "ports")]
-#[allow(unsafe_code)]
-mod ports;
-#[cfg(all(feature = "ports", not(feature = "meb1")))]
-pub use ports::loader;
-#[cfg(feature = "meb1")]
-pub use ports::receive;
-#[cfg(feature = "ports")]
-pub use ports::start;
-#[cfg(feature = "ports")]
-pub use ports::{
-    Bus, Motor, Ports, emergency_stop, init, program, start_motor_executor, take_reset_cause,
-    unique_id,
-};

@@ -167,7 +167,7 @@ impl MotorIo<Rpm> for Port {
             self.hardware.rail(false);
         }
         #[cfg(not(feature = "za1"))]
-        self.hardware.charge(
+        self.hardware.air_treatment(
             speed.is_some() && self.command & ION != 0,
             speed.is_some() && self.command & UV != 0,
         );
