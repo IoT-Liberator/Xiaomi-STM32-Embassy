@@ -52,7 +52,8 @@ boots the verified payload directly, bypassing any vendor loader.
 
 ## Signed files
 
-An updater on the host takes only [signed files](INSTALL_AND_RELEASE.md#2-sign). All five models have the
+An updater on the host takes files of this project only [signed](INSTALL_AND_RELEASE.md#2-sign). An original
+file that the owner stores for the way back has no signature. All five models have the
 same header of 512 bytes. On the 3H it is the slot header, which has room for the signature. The other
 four get it in front of the whole transfer file, and the updater takes it off again before it
 sends the file. All numbers are little-endian unless noted.

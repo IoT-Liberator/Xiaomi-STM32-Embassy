@@ -24,7 +24,7 @@ envelope, so keep the name of the board with the file.
 
 ## 2. Sign
 
-The companion takes only files that are signed with the key it was built with. The key
+The companion takes a file of this project only when it is signed with the key it was built with. The key
 is ECDSA P-256. The private half stays outside every repository. The signing tool is in the
 companion's repository:
 
