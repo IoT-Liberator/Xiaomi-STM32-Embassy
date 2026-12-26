@@ -22,12 +22,10 @@ values are excluded from this reference.
 ## 1. 3H device and addressing
 
 The 3H uses an 8192-byte 24C64-class device on I2C1 (PB6/PB7, 100 kHz,
-address `0x50`). See the [3H pin map](PINMAP_AC-M6-B01.md). The reference
-routines `0x080235F4` and `0x080236C2` use `page * 32 + offset`.
-The v17 writer at `0x080166FA` resolves queued slot IDs through a RAM
-table at `0x20000078`. Its inferred 120 entries cover IDs `0x00…0x77`.
-v17 does not check the index. The count follows from the next object in
-its data section. Sections 2 to 4 list every slot with a place of its own.
+address `0x50`). See the [3H pin map](PINMAP_AC-M6-B01.md). An address in
+v17 is `page * 32 + offset`. v17 finds the address of a slot ID in a table.
+It probably has 120 entries, for IDs `0x00…0x77`. v17 does not check the
+index. Sections 2 to 4 list every slot with a place of its own.
 
 57 entries resolve to page `0xFF`, offset zero (`0x1FE0`). Slot `0x1D`
 uses that address for the buzzer. The other 56 are parked there. No
@@ -37,33 +35,33 @@ whole-device CRC has been identified in v17.
 
 Each numeric entry is a four-byte word. H marks a confirmed role and
 address, M a confirmed location with some context-dependent interpretation.
-Code addresses refer to 3H v17. The last column also records the Rust
-application's interpretation where available.
+The last column describes 3H v17 and, where available, the Rust
+application's interpretation.
 
-| Address | Len | Slot | Field | Conf. | Reference evidence | Interpretation or range |
-|---|---|---|---|---|---|---|
-| `0x0020` | 16 | – | `MARKER` | H | init `0x08016E8C` reads 16 bytes (`0x08016F3A`), compares 15 with the model text | Rust requires `smartmi_air_ma4` + NUL |
-| `0x0040` | 4 | `0x00` | `MODE` | M | setter `0x08018334` | 0 Auto, 1 Sleep, 2/4/5 Manual levels 3/2/1, 6 Favorite |
-| `0x0048` | 4 | `0x0C` | `USE_TIME` | M | setter `0x08018FE4`. Task `0x0800F274` adds 300 per 300 running passes (`0x0800F344`) | Rust counts seconds |
-| `0x004C` | 4 | `0x0D` | `APP_EXTRA` | M | setter `0x08018F64` | Exposed to the app, purpose unknown |
-| `0x0050` | 4 | `0x1C` | `LED_LEVEL` | H | setter `0x08018998` | 0…2 |
-| `0x0058` | 4 | `0x74` | `I2C_RECOVERIES` | H | incremented at `0x08021368`/`0x08021408` after more than four consecutive bus errors, saved through `0x08018050` | – |
-| `0x01E0` | 4 | `0x3F` | `RUN_STATE` | H | getter `0x080184EA`. 1 = the periodic task accumulates use time, volume, AQI samples | – |
-| `0x01E4` | 4 | `0x41` | `STORED_VERSION` | H | init compares with the firmware's own version (17) and rewrites | – |
-| `0x01E8` | 4 | `0x43` | `CHILD_LOCK` | H | setter `0x08019070` | 0…1 |
-| `0x01F0` | 4 | `0x53` | `COUNTRY` | M | setter `0x08019128` | code mapping unknown |
-| `0x01F4` | 4 | `0x71` | `AQI_THRESHOLD_GOOD_H` | H | setter `0x080180CC` | Upper limit of good air, 36…114, default 75. v17 also checks it against other limits |
-| `0x01F8` | 4 | `0x73` | `LED_STATE` | M | setter `0x08018A40` | Display on or off, apart from `LED_LEVEL` |
-| `0x0200…0x0214` | 6 × 4 | `0x45…0x4A` | `LEVEL_SPEED[0…5]` | H | setter `0x08018514` | 300…2200 RPM in the Rust adapter |
-| `0x0218` | 4 | `0x4B` | `FAVORITE_SPEED` | H | setter `0x08018890` | 300…2200 RPM in the Rust adapter |
-| `0x0244` | 4 | `0x59` | `FILTER_USE` | H | setter `0x08018C50` stores `a + 3b/2 + 2c` weighted seconds, divided by 3600 at `0x08018CC4` | – |
-| `0x0248` | 4 | `0x5A` | `PURIFY_VOLUME` | M | setter `0x08018D44` | Rust uses the CADR table |
-| `0x024C` | 4 | `0x5B` | `AQI_SUM` | H | `0x08018DA8` | – |
-| `0x0250` | 4 | `0x5C` | `AQI_SAMPLES` | H | `0x08018DA8` | – |
-| `0x0298` | 4 | `0x69` | `FILTER_MAX_TIME` | H | hours, used by `0x08018CC4` (remaining life) | 2000…6000, default 3500 |
-| `0x02A0` | 16 | `0x54` | `COLA0` | M | `0x08019354` ("Cola0") | opaque, may identify the device |
-| `0x02C0` | 16 | `0x55` | `COLA1` | M | `0x080193D8` ("Cola1") | opaque |
-| `0x1FE0` | 4 | `0x1D` | `BEEP_STATE` | H | setter `0x08018AE8`, read at boot | shared with all parked slots |
+| Address | Len | Slot | Field | Conf. | Interpretation or range |
+|---|---|---|---|---|---|
+| `0x0020` | 16 | – | `MARKER` | H | v17 reads 16 bytes at the start and compares 15 with the model text. Rust requires `smartmi_air_ma4` + NUL |
+| `0x0040` | 4 | `0x00` | `MODE` | M | 0 Auto, 1 Sleep, 2/4/5 Manual levels 3/2/1, 6 Favorite |
+| `0x0048` | 4 | `0x0C` | `USE_TIME` | M | v17 adds 300 per 300 running passes, Rust counts seconds |
+| `0x004C` | 4 | `0x0D` | `APP_EXTRA` | M | Exposed to the app, purpose unknown |
+| `0x0050` | 4 | `0x1C` | `LED_LEVEL` | H | 0…2 |
+| `0x0058` | 4 | `0x74` | `I2C_RECOVERIES` | H | Incremented after more than four consecutive bus errors, then saved |
+| `0x01E0` | 4 | `0x3F` | `RUN_STATE` | H | 1 = use time, volume and AQI samples accumulate |
+| `0x01E4` | 4 | `0x41` | `STORED_VERSION` | H | v17 compares it with its own version (17) at the start and rewrites it |
+| `0x01E8` | 4 | `0x43` | `CHILD_LOCK` | H | 0…1 |
+| `0x01F0` | 4 | `0x53` | `COUNTRY` | M | code mapping unknown |
+| `0x01F4` | 4 | `0x71` | `AQI_THRESHOLD_GOOD_H` | H | Upper limit of good air, 36…114, default 75. v17 also checks it against other limits |
+| `0x01F8` | 4 | `0x73` | `LED_STATE` | M | Display on or off, apart from `LED_LEVEL` |
+| `0x0200…0x0214` | 6 × 4 | `0x45…0x4A` | `LEVEL_SPEED[0…5]` | H | 300…2200 RPM in the Rust adapter |
+| `0x0218` | 4 | `0x4B` | `FAVORITE_SPEED` | H | 300…2200 RPM in the Rust adapter |
+| `0x0244` | 4 | `0x59` | `FILTER_USE` | H | `a + 3b/2 + 2c` weighted seconds, divided by 3600 for hours |
+| `0x0248` | 4 | `0x5A` | `PURIFY_VOLUME` | M | Rust uses the CADR table |
+| `0x024C` | 4 | `0x5B` | `AQI_SUM` | H | – |
+| `0x0250` | 4 | `0x5C` | `AQI_SAMPLES` | H | – |
+| `0x0298` | 4 | `0x69` | `FILTER_MAX_TIME` | H | Hours, for the remaining life. 2000…6000, default 3500 |
+| `0x02A0` | 16 | `0x54` | `COLA0` | M | "Cola0", opaque, may identify the device |
+| `0x02C0` | 16 | `0x55` | `COLA1` | M | "Cola1", opaque |
+| `0x1FE0` | 4 | `0x1D` | `BEEP_STATE` | H | Read at boot, shared with all parked slots |
 
 The [3H adapter](../mcu/apps/purifier/src/storage/settings.rs) divides level RPM
 by four to obtain whole fan-clock Hz. Level 0 supplies Sleep, levels 1, 3
@@ -98,14 +96,14 @@ The application uses two of the words, at `0x0240` and `0x02E0`.
 | `0x01EC` | 4 | `0x44` | Unknown |
 | `0x0220` | 28 | `0x4C…0x52` | Seven unknown words after the speeds |
 | `0x0240` | 4 | `0x57` | Read-only hardware version in the application cell map |
-| `0x0260` | 24 | `0x5D…0x62` | Six words whose range v17 checks at boot. Defaults 81000 and 28800 (`0x08017854`, `0x08017888`) correspond to 22:30 and 08:00 if interpreted as seconds of day. Schedule semantics remain unconfirmed. |
+| `0x0260` | 24 | `0x5D…0x62` | Six words whose range v17 checks at boot. Defaults 81000 and 28800 correspond to 22:30 and 08:00 if interpreted as seconds of day. Schedule semantics remain unconfirmed. |
 | `0x0280` | 24 | `0x63…0x68` | Unknown |
 | `0x02E0` | 32 | `0x77` | First four bytes used for display unit by the application, remainder reserved |
 
 ## 5. 3H reference boot behaviour
 
-The stock initializer at `0x08016E8C` reads 16 bytes at `0x0020` and compares
-the first 15 with the model text. On a failed read or a mismatch it writes
+At the start stock reads 16 bytes at `0x0020` and compares the first 15
+with the model text. On a failed read or a mismatch it writes
 the marker and initializes fields to defaults. It also checks individual
 fields and can replace invalid values. Observed defaults include 75 for
 the second air-quality limit and 3500 hours for filter life.
@@ -137,7 +135,7 @@ starts from its stored use. The UID record remains compatible with existing
 The [live cell map](../mcu/crates/purifier-storage/src/layout/mb3.rs) contains 34
 aligned words including the two UID words. The hardware version at `0x0240`
 is read-only. The first word at `0x02E0` holds the display unit. The
-3H MIIO setter `15:12` accepts 0 or 1 and changes this field only when
+3H MIIO property `15:12` accepts 0 or 1 and changes this field only when
 the country value is 1.
 
 The [3H writer](../mcu/apps/purifier/src/storage/eeprom.rs) saves changed settings, speed
@@ -231,8 +229,8 @@ remain untouched.
 images to check exact byte changes and preservation of adjacent fields.
 The [3H address test](../mcu/crates/purifier-storage/tests/mb3.rs) checks the
 cells of the firmware against sections 2 to 4. The
-[3H capture tests](../mcu/crates/purifier-storage/tests/captured_image.rs) read an
-image captured from a unit. Name the file in `AP3H_EEPROM_IMAGE` and run
+[3H capture tests](../mcu/crates/purifier-storage/tests/captured_image.rs) read a
+local image. Name the file in `AP3H_EEPROM_IMAGE` and run
 `cargo test -p purifier-storage --test captured_image -- --nocapture` in `mcu/`.
 Without the variable they print `SKIP`. With a file that is missing they
 fail. Captures are excluded from the repository.
