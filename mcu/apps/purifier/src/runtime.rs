@@ -1,18 +1,15 @@
 //! Board scheduling. The 3H loader enters with interrupts enabled.
 //! In `boot/slot_entry.rs`, the first instruction of `__early_reset` masks them.
-//! ports.rs hands each bus to one owner. control.rs receives sensor events
-//! during restore. poll.rs consumes task events after the settings prefix is restored.
-//! Both schedules call identity here once before serving MIIO requests.
+//! ports.rs hands each bus to one owner. control.rs awaits UART, sensor,
+//! panel and motor events in one Embassy task on every OLED board.
+//! The installed identity is derived once before serving MIIO requests.
 //! Firmware updates flow in the opposite direction. `runtime/update.rs`
 //! selects the transfer protocol after the shared MIIO request.
 use link_service::{FwVersion, Identity, LastStop};
 
 pub(crate) mod update;
 
-#[cfg(hardware = "mb3")]
 mod control;
-#[cfg(not(hardware = "mb3"))]
-mod poll;
 pub(crate) mod ports;
 pub(crate) mod shared_bus;
 

@@ -4,7 +4,9 @@
 the full SHA-256 of each reference and runs the same [scenario](../stock-bootloader/startup/scenario.rs)
 against each side. [purifiers.txt](purifiers.txt) pins the controller,
 board revision identifier, source region, four-digit version and file digest.
-The 3H input is a private full-flash capture, so its region is recorded as
+The 3H input is a private full-flash capture. The runner also uses this
+verified file for the complete [loader suite](../stock-bootloader/README.md#3h-loader),
+including interruption and recovery. The source region is recorded as
 local. The other seven inputs are application transfers for the German channel.
 
 ## Comparison matrix
@@ -17,11 +19,11 @@ differences. They do not exempt a candidate from the zero-clock requirement.
 
 | Model | Profile | Original entry | Candidate | Additional evidence outside this comparison |
 | --- | --- | --- | --- | --- |
-| 3H | mb3 | Captured loader | OLED ELF | [Slot selection, interrupted transfers and recovery](../stock-bootloader/README.md#3h-loader) |
-| Elite | meb1 | Application | OLED ELF | [In-application receiver](../cortexsim/tests/update/receiver.rs) |
-| 4 | mb5 | Application | OLED ELF | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
-| 4 Pro | vb4 | Application | OLED ELF, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
-| Smartmi | za1 | Application | OLED ELF, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
+| 3H | mb3 | Captured loader | Packed image | [Slot selection, interrupted transfers and recovery](../stock-bootloader/README.md#3h-loader) |
+| Elite | meb1 | Application | Packed image | [In-application receiver](../cortexsim/tests/update/receiver.rs) |
+| 4 | mb5 | Application | Packed image | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
+| 4 Pro | vb4 | Application | Packed image, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
+| Smartmi | za1 | Application | Packed image, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
 | 3C | mb4 | Application | Simulation ELF | [Combined key and refusal of updates](../segmented/scenarios.rs) |
 | 3C | mb4a | Application | Simulation ELF | [Separate mode key and refusal of updates](../segmented/scenarios.rs) |
 | 4 Lite | rmb1 | Application | Simulation ELF | [Climate CRC, mode key and refusal of updates](../segmented/scenarios.rs) |

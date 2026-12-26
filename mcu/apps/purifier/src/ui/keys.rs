@@ -18,6 +18,11 @@ enum Input {
 // Preserve key transitions and byte order even during a slow control pass.
 static INPUTS: Channel<CriticalSectionRawMutex, Input, 32> = Channel::new();
 
+/// Wake control without consuming the first sample in a sequence.
+pub(crate) async fn ready() {
+    INPUTS.ready_to_receive().await;
+}
+
 #[embassy_executor::task]
 pub(crate) async fn sample(mut ports: KeyInputs, bus: &'static SharedBus) {
     let mut touch = Touch::new(bus);

@@ -6,7 +6,8 @@
 //! the minute mean. The curve
 //! and startup hold are in `crates/purifier-runtime/src/cycle.rs`. Its sibling
 //! `curve_run.rs` applies the configured limits. Here `runtime/control.rs`
-//! publishes 3H demand in `update_demand`. Other boards publish a speed together
+//! publishes 3H demand in `update_demand`. MotorPort::requested reads
+//! DEMAND_RPM through door::requested, which rejects a cancelled request. Other boards publish a speed together
 //! with their switched outputs via `motor/outputs.rs`. They withdraw that command
 //! on an opening. The 3H can resume after a short pulse, but a sustained
 //! opening during a run cancels power (see `motor/door.rs`).
@@ -38,7 +39,7 @@
 //! Only the next Touch press within the window emits `Effect::RestartFan`
 //! (`Panel::press` in `panel.rs`). `run_panel` in `ui/panel.rs` sends it to
 //! `runtime/control.rs` through `PANEL_EFFECTS`.
-//! `apply_panel` calls `request_fault_clear` here. `MotorLoop::pass` consumes
+//! `ui/effects.rs::apply_panel` calls `request_fault_clear` here. `MotorLoop::pass` consumes
 //! the request and rechecks the interlocks before applying any drive.
 use crate::status;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -75,6 +76,7 @@ pub(crate) static MOTOR_RPM: AtomicU32 = AtomicU32::new(0);
 #[cfg(hardware = "mb3")]
 pub(crate) static APPLIED_HZ: AtomicU16 = AtomicU16::new(0);
 #[cfg(hardware = "mb3")]
+/// Read only through door::requested when applying speed to the timer.
 pub(crate) static DEMAND_RPM: AtomicU16 = AtomicU16::new(0);
 
 #[cfg(hardware = "mb3")]

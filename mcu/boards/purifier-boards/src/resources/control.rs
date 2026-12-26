@@ -1,38 +1,14 @@
 //! I/O borrowed by the control loop between motor and display updates.
 use super::Ports;
-use crate::drivers::{buzzer, contacts::EVENTS, io, lights};
+use crate::drivers::{buzzer, contacts::EVENTS, lights};
 use embassy_stm32::gpio::{Input, Level};
+#[cfg(any(feature = "mb5", feature = "vb4"))]
 use embedded_io::Write;
-
-/// Longer than the longest line takes at 115200 Bd.
-const LINE_TIME: embassy_time::Duration = embassy_time::Duration::from_millis(60);
 
 impl Ports {
     /// OLED reset is active low.
     pub fn oled_reset(&mut self, asserted: bool) {
         self.oled_rst.handle.set_level(Level::from(!asserted));
-    }
-
-    /// Enqueue a complete MIIO transmission. The UART interrupt drains it.
-    pub fn uart_write(&mut self, bytes: &[u8]) {
-        // The buffer holds a whole line. With the last one gone the write cannot
-        // wait. A line for which there is no room in time is left out whole.
-        let start = embassy_time::Instant::now();
-        while !io::sent() {
-            if start.elapsed() > LINE_TIME {
-                io::send();
-                return;
-            }
-        }
-        self.miio.handle.write_all(bytes).expect("MIIO transmit");
-        // The driver starts its interrupt only for an empty buffer, as it was
-        // before the copy. Bytes left behind by that race go out now.
-        io::send();
-    }
-
-    /// Take one buffered MIIO byte without waiting.
-    pub fn uart_read(&mut self) -> Option<u8> {
-        io::byte(&mut self.miio.handle)
     }
 
     /// Send a question to the particle sensor. One is out at a time and fits the
@@ -66,7 +42,7 @@ impl super::KeyInputs {
     pub fn gesture_read(&mut self) -> Option<u8> {
         #[cfg(feature = "za1")]
         {
-            io::byte(&mut self.gestures)
+            crate::drivers::io::byte(&mut self.gestures)
         }
         #[cfg(not(feature = "za1"))]
         {

@@ -77,7 +77,7 @@ in a single snapshot. TIM3 gates the fan clock independently of the interrupt ha
 
 An opening also [cancels saved power](../mcu/boards/purifier-boards/src/boot/start.rs)
 in backup register 15. Either the interrupt or the motor task can record it.
-After a reset, [settings restore](../mcu/apps/purifier/src/storage/slots.rs)
+After a reset, [settings restore](../mcu/apps/purifier/src/storage/settings/prefix.rs)
 keeps the mode and speed but ignores a stale ON and schedules OFF for writeback.
 Only a fresh drive accepted with the contacts closed clears the cancellation.
 The [restart scenarios](../sim/cortexsim/tests/restart/contact_stop.rs)

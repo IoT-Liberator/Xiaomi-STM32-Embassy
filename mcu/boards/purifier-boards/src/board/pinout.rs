@@ -92,8 +92,6 @@ macro_rules! pinout {
         };
 
         #[cfg(feature = "polled-io")]
-        pub(crate) use embassy_stm32::{interrupt::$uart as HOST_IRQ, pac::$uart as HOST_UART};
-        #[cfg(feature = "polled-io")]
         pub(crate) fn fan_clocked() -> bool { super::pinout::enabled!($timer) }
         pub(crate) struct Pins {
             pub(crate) fan_pwm: Peri<'static, FanPin>,

@@ -163,7 +163,14 @@ fn compare(
     }
     match candidate {
         Ok(sample) => {
-            eprintln!("{id} CANDIDATE startup PASS");
+            // The simulated panels must announce the pinned four-digit
+            // protocol identity. This field does not identify a released build.
+            if firmware_scenarios::segmented_model(id).is_some() && sample.version != pin.version {
+                success = false;
+                eprintln!("{id} CANDIDATE_FAIL panel version mismatch");
+            } else {
+                eprintln!("{id} CANDIDATE startup PASS");
+            }
             if let Some(clock) = sample.normal_off {
                 if clock != 0 {
                     success = false;
@@ -234,6 +241,11 @@ fn an_exception_matches_one_image_and_failure_only() {
     assert!(!compare(&pin, Ok(no_off()), Ok(good()), &[]));
     assert!(!compare(&pin, Ok(good()), Ok(no_off()), &[]));
     assert!(compare(&pin, Ok(good()), Ok(good()), &[]));
+    let wrong = Observation {
+        version: "9999".into(),
+        ..good()
+    };
+    assert!(!compare(&pin, Ok(good()), Ok(wrong), &[]));
     assert!(compare(&pin, Ok(bad()), Ok(good()), &[exception]));
     assert!(!compare(&pin, Ok(bad()), Ok(bad()), &[exception]));
     assert!(!compare(&pin, Ok(good()), Ok(good()), &[exception]));

@@ -1,6 +1,6 @@
 //! 3H front panel. `run_panel` dispatches button and touch edges even while
 //! the OLED is offline. `PANEL_EFFECTS` carries actions such as RestartFan
-//! to `apply_panel` in runtime/control.rs. The control task publishes the
+//! to `apply_panel` in ui/effects.rs. The control task publishes the
 //! status to draw through the mailbox.
 //!
 //! Every [`TICK_MS`], or sooner when something is published, the task renders the top layer

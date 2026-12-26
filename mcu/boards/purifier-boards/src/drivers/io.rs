@@ -1,9 +1,7 @@
 //! Buffered serial ports, display DMA and pin setup. I2C owns its own IRQ policy.
-#[cfg(feature = "polled-io")]
-use crate::board::wiring::{HOST_IRQ, HOST_UART};
 use crate::clocks::CLOCKS;
 use embassy_stm32::{self as hal, peripherals, spi, time::Hertz, usart};
-#[cfg(feature = "polled-io")]
+#[cfg(feature = "za1")]
 use embedded_io::{Read, ReadReady};
 embassy_stm32::bind_interrupts!(pub(crate) struct UartIrqs {
     #[cfg(not(feature = "vb4"))]
@@ -26,20 +24,7 @@ embassy_stm32::bind_interrupts!(pub(crate) struct DisplayIrq {
 
 pub(crate) type Serial = usart::BufferedUart<'static>;
 
-/// Let the interrupt of the host line look at its buffer.
-#[cfg(feature = "polled-io")]
-pub(crate) fn send() {
-    cortex_m::peripheral::NVIC::pend(HOST_IRQ);
-}
-
-/// The last line to the host has left its buffer.
-#[cfg(feature = "polled-io")]
-pub(crate) fn sent() -> bool {
-    let cr1 = HOST_UART.cr1().read();
-    !cr1.txeie() && !cr1.tcie()
-}
-
-#[cfg(feature = "polled-io")]
+#[cfg(feature = "za1")]
 pub(crate) fn byte(uart: &mut Serial) -> Option<u8> {
     if !uart.read_ready().ok()? {
         return None;

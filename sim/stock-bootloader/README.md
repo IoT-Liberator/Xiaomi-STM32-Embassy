@@ -42,7 +42,7 @@ on the other boards. The seven transfer files contain no original loader.
 Booting the payload alone provides no evidence of loader acceptance,
 installation or recovery.
 
-## Compare a reference and an ELF
+## Compare a reference and a candidate
 
 Use only authorized local images on a trusted machine. Keep paths, files,
 UART transcripts and diagnostic traces private. The harness logs only
@@ -59,7 +59,8 @@ model and announced version.
 | Variable | Value |
 | --- | --- |
 | `PEMU_MB4_STOCK` | Absolute path to the original input listed above |
-| `PEMU_MB4_ELF` | Absolute path to the candidate ELF for the same profile |
+| `PEMU_MB4_ELF` | Simulation-only ELF for a segmented panel |
+| `PEMU_MB3_PACK` | Packed candidate file for an OLED board, substituting its uppercase profile in the name |
 | `PEMU_MB4_SHA256` | SHA-256 of the entire original file, 64 lowercase hex characters |
 | `PEMU_MB4_VERSION` | Four digits announced by the original on MIIO |
 | `PEMU_MB4_REGION` | Source region from the manifest |

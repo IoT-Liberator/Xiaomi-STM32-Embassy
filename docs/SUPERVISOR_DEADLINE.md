@@ -32,6 +32,16 @@ progress from both executors. A hang in the motor executor itself trips the
 deadline. The [common stop policy](FAULT_STOP.md#after-a-stop-on-all-five)
 then applies. A debugger that has enabled halting debug changes this policy.
 
+## Measuring control and motor scheduling
+
+Run `cargo xtask sim --board mb3 --suite control_timing under_load -- --nocapture`
+from `mcu/`. Repeat with each OLED selector. The [same workload](../sim/cortexsim/tests/control_timing.rs)
+observes the longest interval between inputs to the control task and the
+longest interval between hardware timer feeds separately. The former
+includes time asleep waiting for the next event. A retained-RAM watchpoint
+on 3H and peripheral write observers elsewhere read the input step.
+Only the independent motor executor must keep feeding the timer within 20 ms.
+
 ## 3H register example
 
 | Register | Setting at 56 MHz | Purpose |

@@ -124,5 +124,5 @@ restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 and acknowledgment handling. [HostLink tests](../mcu/crates/link-service/tests/)
 exercise controller effects and service 91. The [link suite](../sim/cortexsim/tests/link.rs) shares startup,
 [host loss and noisy-link scenarios](../sim/cortexsim/tests/link/host_commands.rs)
-across all five boards. The [polling board cases](../sim/cortexsim/tests/link/start_and_link.rs)
+across all five boards. The [transfer image scenarios](../sim/cortexsim/tests/link/start_and_link.rs)
 add profile-specific settings and transfer checks.

@@ -24,7 +24,7 @@ taps until all keys are up.
 [Panel::dispatch](../mcu/crates/ui/src/keys/panel.rs) consumes timestamped
 touch and back-button edges, then advances the hold and confirmation timers.
 The [panel task](../mcu/apps/purifier/src/ui/panel.rs) sends effects to
-[apply_panel](../mcu/apps/purifier/src/runtime/control.rs) through the eight-entry
+[apply_panel](../mcu/apps/purifier/src/ui/effects.rs) through the eight-entry
 `PANEL_EFFECTS` queue. An incoming effect is dropped if the queue is full.
 The gesture engine works during display recovery.
 

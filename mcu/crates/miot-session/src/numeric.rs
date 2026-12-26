@@ -5,6 +5,8 @@ use miio_device::{PropertyRequest, WrittenValue, parse_property_request};
 use crate::wire::Line;
 use crate::{Frame, Properties, Value, code};
 
+/// Only properties and numeric actions have handlers. In particular every
+/// update_fw request receives command error -5001 without a handoff.
 pub(crate) fn reply(line: &str, properties: &mut impl Properties) -> Option<Frame> {
     let request = parse_property_request(line.as_bytes());
     request

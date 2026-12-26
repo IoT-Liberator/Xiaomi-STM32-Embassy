@@ -12,7 +12,7 @@ calls `Ports::take_motor` once. The [motor](src/resources/motor.rs) owns
 the fan output, interlocks, feedback and deadline. Each display and particle
 receiver also has a single owner. The I²C buses are [shared](../../apps/purifier/src/runtime/shared_bus.rs)
 between the climate task and the users of the EEPROM, the tag reader and the touch keys, one
-transfer at a time. On Elite, 4, 4 Pro and Smartmi the [polling loop](../../apps/purifier/src/runtime/poll.rs)
+transfer at a time. On Elite, 4, 4 Pro and Smartmi the [control task](../../apps/purifier/src/runtime/control.rs)
 borrows the remaining ports between control passes.
 The [drivers](src/drivers/) receive the selected board's pin map.
 

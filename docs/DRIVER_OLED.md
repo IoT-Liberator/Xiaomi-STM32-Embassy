@@ -23,7 +23,7 @@ bytes** at the configured clock, excluding commands, setup and scheduling.
 | Smartmi (za1) | SSD1320 | PB14 | PC6 | 3 | 937.5 kHz | 52.43 ms | DMA1 channel 5 |
 
 The [3H panel task](../mcu/apps/purifier/src/ui/panel.rs) holds reset low for 1 ms and
-waits 10 ms after release. The [polling loop](../mcu/apps/purifier/src/runtime/poll.rs)
+waits 10 ms after release. The [startup sequence on other boards](../mcu/apps/purifier/src/runtime/ports.rs)
 uses 10 ms low and 20 ms after release. All five boards use the
 [OLED transport](../mcu/boards/purifier-boards/src/drivers/oled.rs).
 [Peripheral setup](../mcu/boards/purifier-boards/src/drivers/io.rs) selects

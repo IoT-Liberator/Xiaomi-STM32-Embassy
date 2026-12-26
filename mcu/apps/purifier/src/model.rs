@@ -1,4 +1,4 @@
-//! Output choices for Appliance in the polling loop and in host replay.
+//! Output choices for Appliance in the control task and in host replay.
 //! On the 3H, `runtime/ports.rs` starts separate tasks. Its filter lifetime
 //! comes from EEPROM (`storage/filter.rs` and `storage/eeprom.rs`), the key tone from
 //! `ui/buzzer.rs` and `purifier_boards::BEEP`, and indicators from `ui/indicators.rs`.

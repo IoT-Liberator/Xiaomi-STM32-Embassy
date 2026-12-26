@@ -5,6 +5,10 @@
 pub(crate) mod button;
 #[cfg(hardware = "mb3")]
 pub(crate) mod buzzer;
+#[cfg(not(hardware = "mb3"))]
+pub(crate) mod display;
+#[cfg(hardware = "mb3")]
+pub(crate) mod effects;
 #[cfg(hardware = "mb3")]
 pub(crate) mod indicators;
 #[cfg(not(hardware = "mb3"))]

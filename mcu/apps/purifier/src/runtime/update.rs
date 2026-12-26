@@ -3,7 +3,7 @@
 //!
 //! `crates/link-service/src/host_link.rs` defines `HostLink::update_hold` and
 //! `HostLink::handover_due`. In this directory, control.rs calls slot_loader
-//! and poll.rs calls ports. Elite stops the motor in ../motor/outputs.rs.
+//! or ports after the last reply. Elite stops the motor in ../motor/outputs.rs.
 //!
 //! | Hardware | Receiver | Board code | CortexSim test in sim/cortexsim/tests |
 //! | --- | --- | --- | --- |

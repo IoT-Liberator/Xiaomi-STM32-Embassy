@@ -38,7 +38,7 @@ pub struct Ports {
     /// Reader reset polarity depends on the controller.
     pub(crate) rfid_rst: Option<Output<'static>>,
     /// Buffered link to the host.
-    pub miio: Port<Serial>,
+    pub(crate) miio: Option<Serial>,
     pub(crate) pm_rx: Option<BufferedUartRx<'static>>,
     /// Keep TX driven even while the particle sensor only streams data.
     pub pm_tx: Port<BufferedUartTx<'static>>,
@@ -89,6 +89,11 @@ pub struct KeyInputs {
 }
 
 impl Ports {
+    /// One buffered UART goes to the control task on every board.
+    pub fn take_host(&mut self) -> Serial {
+        self.miio.take().expect("host UART already claimed")
+    }
+
     /// Move ownership of reset to the RFID task.
     pub fn take_reader_reset(&mut self) -> Output<'static> {
         self.rfid_rst.take().expect("reader reset already claimed")

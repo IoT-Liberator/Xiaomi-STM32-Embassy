@@ -63,7 +63,7 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 | [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss, [service 91](../../docs/MIIO_EXTENSIONS.md), door events and stall mask |
 | [Auto and Favorite](tests/curve.rs) | PM2.5 samples, settling time and measured clock in [one comparator](tests/curve/speeds.rs), [custom curves](../../docs/AUTO_CURVE.md), restored speeds |
 | [Motor safety](tests/safety.rs), [fault stop](tests/fault_stop.rs) | Watchdog, stalled motor task, unexpected IRQ before and after the healthy mark, contact stops, retries, latch and air treatment power |
-| [Timing](tests/main_loop_timing.rs), [supervisor deadline](tests/supervisor_deadline.rs) | Polling loop gaps under load, lost timer interrupts, hardware gating with interrupts masked and TIM4 to TIM5 trigger timing on 3H |
+| [Timing](tests/main_loop_timing.rs), [supervisor deadline](tests/supervisor_deadline.rs) | [Control and motor gaps under load](tests/control_timing.rs), lost timer interrupts, hardware gating with interrupts masked and TIM4 to TIM5 trigger timing on 3H |
 | [Restart](tests/restart.rs) | Fault, panic, hang and missed deadline, recovery of the saved mode, third-stop lockout and reason in `91:7` |
 | [Particles](tests/particles.rs), [climate](tests/climate.rs), [bus](tests/sensor_bus.rs) | H44 checksum rejection and resynchronisation on all five boards, freshness, power lines, sensor identity and bus recovery |
 | [Settings](tests/settings_memory.rs), [saved power](tests/link/start_and_link.rs), [filter](tests/filter.rs) | Two-pass reads, foreign images, EEPROM retention, [filter](../../docs/FILTER_LIFE.md) use and tag changes on all five boards |

@@ -1,9 +1,11 @@
 //! Exercise the actual ARMv6-M image. Expected levels come from independent
 //! input sweeps. No original image or host-side device model is required.
+//! ../cortexsim/lib.rs supplies the execution marker and reference identities.
+//! The MIoT parser in mcu/crates/miot-session/src/numeric.rs rejects update_fw.
 use cortexsim_core::mcu::Stop;
 use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
 
-fn start(id: &str) -> ProductBoard {
+fn start(id: &str, permitted: bool) -> ProductBoard {
     let name = format!("PEMU_{}_ELF", id.to_ascii_uppercase());
     let elf = std::fs::read(std::env::var_os(&name).expect(&name)).expect("candidate ELF");
     let mut board = ProductBoard::new(
@@ -15,7 +17,9 @@ fn start(id: &str) -> ProductBoard {
         },
     )
     .unwrap();
-    firmware_scenarios::enable_f0_simulation(&mut board.mcu);
+    if permitted {
+        firmware_scenarios::enable_f0_simulation(&mut board.mcu);
+    }
     board.pms.borrow_mut().pm25 = 74;
     board
 }
@@ -67,7 +71,13 @@ fn reject_updates(b: &mut ProductBoard, expected_hz: u32) {
 
 fn exercise(id: &str, hz: u32) {
     let model = format!("model {}", firmware_scenarios::segmented_model(id).unwrap());
-    let mut b = start(id);
+    let mut unmarked = start(id, false);
+    run(&mut unmarked, 500);
+    assert!(unmarked.host.lines.is_empty());
+    assert_eq!(unmarked.fan.borrow().run_episodes, 0);
+    assert_eq!(unmarked.fan.borrow().clock_hz(), 0);
+    assert_eq!(unmarked.ee.borrow().data_writes, 0);
+    let mut b = start(id, true);
     run(&mut b, 1500);
     assert!(
         b.host.lines.iter().any(|(_, line)| line == &model),

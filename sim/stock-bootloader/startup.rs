@@ -1,4 +1,4 @@
-//! Same serial startup and safety scenarios for original firmware and candidate ELFs.
+//! Same serial startup and safety scenarios for original firmware and candidate images.
 //! A full 3H capture starts at its loader. Transfers and ELFs start at the application.
 //! See README.md for private inputs and the scope of each observation.
 #[path = "startup/exceptions.rs"]
@@ -92,7 +92,18 @@ impl Profile {
                 }
                 Board::from_flash_image(image, options)
             } else {
-                Board::new(image, options)
+                use cortexsim_purifier::elf::{Elf, Segment};
+                use slot_image::product::MB3_SLOT;
+                let slot = Elf {
+                    entry: 0,
+                    segments: vec![Segment {
+                        paddr: MB3_SLOT.slot_base,
+                        data: image.to_vec(),
+                    }],
+                    symbols: Vec::new(),
+                    markers: Vec::new(),
+                };
+                Board::from_image(slot, MB3_SLOT.slot_base + MB3_SLOT.vector_offset, options)
             }
             .map_err(|_| "invalid 3H image")?;
             board.mcu.stop_on_strict = false;
@@ -113,7 +124,7 @@ impl Profile {
                 filter_tag: true,
                 ..Default::default()
             };
-            let mut board = if original {
+            let mut board = if original || p.chip.family != cortexsim_core::chip::Family::Stm32F0 {
                 ProductBoard::from_transfer(p, image, options)
             } else {
                 ProductBoard::new(p, image, options)

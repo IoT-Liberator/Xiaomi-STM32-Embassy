@@ -84,7 +84,20 @@ impl Source {
     }
 
     pub fn candidate(&self) -> Result<Vec<u8>, &'static str> {
-        file(&format!("{}_ELF", self.prefix))
+        let profile = self
+            .pin
+            .as_ref()
+            .ok_or("missing comparison profile")?
+            .profile;
+        if firmware_scenarios::segmented_model(profile).is_some() {
+            return file(&format!("{}_ELF", self.prefix));
+        }
+        let pack = file(&format!("{}_PACK", self.prefix))?;
+        let model: slot_image::Model = profile.parse().map_err(|_| "unknown image profile")?;
+        model
+            .verify(&pack)
+            .map_err(|_| "invalid candidate transfer")?;
+        Ok(pack)
     }
 }
 

@@ -1,24 +1,13 @@
 //! Restore the mapped EEPROM prefix and stage updates for the EEPROM task.
 //! The climate task uses the same bus on 4 and 4 Pro, between two transfers.
-use crate::MODEL;
 use crate::runtime::shared_bus::SharedBus;
-use drv_ee24::{CHUNK, Ee24};
-use embassy_time::Delay;
+use crate::{MODEL, storage::eeprom::LEN};
 use product_inputs::Hardware;
 use purifier::{Appliance, Stats};
 use purifier_sensors::bus::Shared;
-use purifier_storage::Storage as SettingsMemory;
 use purifier_storage::layout::{Layout, Property, Stored};
 
 const LAYOUT: Layout = Layout::new(MODEL);
-// Read just the occupied prefix, rounded to the verified driver's chunk size.
-// The physical capacity of these boards has not been established.
-const LEN: usize = LAYOUT.prefix_len().div_ceil(CHUNK) * CHUNK;
-const EEPROM: Ee24 = match Ee24::new(0x50, LEN) {
-    Some(device) => device,
-    None => panic!("invalid EEPROM prefix"),
-};
-
 fn requested(app: &Appliance) -> Stored {
     let extra = app.link.model_state;
     Stored {
@@ -31,9 +20,6 @@ fn requested(app: &Appliance) -> Stored {
         favorite_rpm: app.ctl.favorite_rpm().map(|(rpm, _)| rpm),
     }
 }
-
-/// Tries to read the settings at the start.
-const LOADS: u8 = 3;
 
 /// Only the occupied prefix is needed for decoding and staging changes.
 /// The shared writer confirms each mapped field by reading it back.
@@ -63,14 +49,8 @@ impl Storage {
     /// Resolve settings before enabling operator input. An unreadable image
     /// leaves writes disabled while the controller uses its stopped defaults.
     pub(crate) async fn load(&mut self, app: &mut Appliance) {
-        // A bus that was blocked is free after the first try.
-        let mut verified = false;
-        for _ in 0..LOADS {
-            if let Ok(recognised) = MEMORY.load(&mut Shared(self.bus), &mut self.target).await {
-                verified = recognised;
-                break;
-            }
-        }
+        let verified = crate::storage::eeprom::load(&mut Shared(self.bus), &mut self.target).await
+            == Some(true);
         if verified && let Some(s) = Stored::decode(MODEL, &self.target, requested(app)) {
             self.snapshot = Some(s);
             let extra = &mut app.link.model_state;
@@ -105,7 +85,10 @@ impl Storage {
         if self.snapshot.is_none() {
             app.storage_failed();
         }
-        app.restore(self.snapshot.map(|s| super::restorable(s.settings)));
+        app.restore(
+            self.snapshot
+                .map(|s| crate::storage::restorable(s.settings)),
+        );
         if matches!(MODEL.hardware(), Hardware::Mb5 | Hardware::Vb4)
             && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm)
         {
@@ -178,23 +161,7 @@ impl Storage {
             self.country = country;
         }
         if changed {
-            MEMORY.stage(&self.target);
+            crate::storage::eeprom::SETTINGS.stage(&self.target);
         }
-    }
-}
-
-static MEMORY: SettingsMemory<Layout, 64> = SettingsMemory::new(EEPROM, LAYOUT);
-
-/// Only the writer touches the bus after startup. Control may stage newer
-/// values during a write. Readback confirms the value actually sent.
-#[embassy_executor::task]
-pub(crate) async fn writer(bus: &'static SharedBus) {
-    let mut cursor = 0;
-    loop {
-        embassy_time::Timer::after_millis(5).await;
-        crate::note::step(crate::note::STORAGE);
-        MEMORY
-            .flush_next(&mut cursor, &mut Shared(bus), &mut Delay)
-            .await;
     }
 }

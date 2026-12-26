@@ -10,6 +10,8 @@
 mod harness;
 #[path = "restart/contact_stop.rs"]
 mod contact_stop;
+#[path = "restart/saved_settings.rs"]
+mod saved_settings;
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     contact_stop::a_contact_edge_before_the_motor_tick_survives_reset,

@@ -167,7 +167,7 @@ pub fn init() -> Ports {
         oled: Some(oled),
         oled_rst: Port { handle: oled_rst },
         rfid_rst: Some(rfid_rst),
-        miio: Port { handle: miio },
+        miio: Some(miio),
         pm_rx: Some(pm_rx),
         pm_tx: Port { handle: pm_tx },
         storage: Some(storage),

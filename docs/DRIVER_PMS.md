@@ -24,7 +24,7 @@ four profiles also require the high byte to be zero. The
 The product determines what individual words mean.
 
 The [3H receiver](../mcu/crates/purifier-sensors/src/pm.rs) timestamps
-a complete frame. On the other boards the [UART task](../mcu/apps/purifier/src/runtime/poll.rs)
+a complete frame. On the other boards the [UART task](../mcu/apps/purifier/src/sensors/stream.rs)
 timestamps each batch of up to 32 bytes before queuing it. The
 [parser's caller](../mcu/apps/purifier/src/lib.rs) uses the time of the
 batch containing the final byte. Queue delays cannot make it newer.

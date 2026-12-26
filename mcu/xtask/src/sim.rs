@@ -14,6 +14,7 @@ const SUITES: &[(&str, &[Board])] = &[
     ("boot_attempt", &[Mb3]),
     ("buzzer", &Board::ALL),
     ("climate", &[Mb3]),
+    ("control_timing", &Board::ALL),
     ("curve", &Board::ALL),
     ("display", &Board::ALL),
     ("events", &[Mb3]),
@@ -91,7 +92,7 @@ pub fn scenarios(
 }
 
 /// In no module of another board.
-fn is_for(board: Board, name: &str) -> bool {
+pub(super) fn is_for(board: Board, name: &str) -> bool {
     Board::ALL
         .iter()
         .find(|b| name.split("::").any(|part| part == b.id()))

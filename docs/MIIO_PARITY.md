@@ -221,7 +221,7 @@ wire order, are
 
 The following table supplements the common properties with the 3H's
 [EEPROM slots](EEPROM_LAYOUT.md) and v17-specific controls. Stored settings
-are read from a recognized image. [Persistence](../mcu/apps/purifier/src/storage/settings.rs)
+are read from a recognized image. [Persistence](../mcu/apps/purifier/src/storage/settings/calibration.rs)
 validates them before application and schedules writes on change.
 
 | ID | Access | Meaning and storage |

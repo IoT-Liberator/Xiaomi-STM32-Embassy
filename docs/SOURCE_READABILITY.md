@@ -8,16 +8,16 @@ On the 3H, a stalled fan can remain inhibited across a warm reset. [Boot state](
 
 With the fault displayed and door closed, holding Touch for three seconds and [releasing it](../mcu/crates/ui/src/keys/panel/release.rs) offers a restart. The [press handler](../mcu/crates/ui/src/keys/panel.rs) consumes the pending action. Only Touch before the deadline emits the effect. The [gesture test](../mcu/crates/ui/tests/gestures.rs) compares 4,999 ms with 5,000 ms without a timer tick between edges. A test that advanced the timer throughout the wait could miss an error in the edge handler.
 
-[Panel effects](../mcu/apps/purifier/src/runtime/control.rs) reach the [supervisor pass](../mcu/crates/purifier-core/src/motor.rs) through a one-shot request. [The motor resource](../mcu/boards/purifier-boards/src/resources/motor.rs) still checks contacts before applying drive. A gesture test proves the timing of the request. Evidence of motor motion requires an observation beyond that test.
+[Panel effects](../mcu/apps/purifier/src/ui/effects.rs) reach the [supervisor pass](../mcu/crates/purifier-core/src/motor.rs) through a one-shot request. [The motor resource](../mcu/boards/purifier-boards/src/resources/motor.rs) still checks contacts before applying drive. A gesture test proves the timing of the request. Evidence of motor motion requires an observation beyond that test.
 
 ## Can restoration overwrite a live command?
 
 Every OLED image enters [the same runtime](../mcu/apps/purifier/src/runtime/ports.rs).
 The 3H has to accept commands during the full EEPROM read. The
 [shared bus](../mcu/apps/purifier/src/runtime/shared_bus.rs) lets climate samples
-and tag reads in between two chunks of that read. The [settings adapter](../mcu/apps/purifier/src/storage/settings.rs)
+and tag reads in between two chunks of that read. The [settings adapter](../mcu/apps/purifier/src/storage/settings/calibration.rs)
 restores only fields untouched by live requests. Boards that read a
-[prefix](../mcu/apps/purifier/src/storage/slots.rs) complete restoration
+[prefix](../mcu/apps/purifier/src/storage/settings/prefix.rs) complete restoration
 before their first control pass.
 
 Follow both paths into [the same writer](../mcu/crates/purifier-storage/src/sync.rs).

@@ -31,13 +31,13 @@ unit. A firmware links only the pictures of its own model.
 | Smartmi (za1) | None | 0–14 | `16:1`, 1 °C or 2 °F | Two GPIO keys and serial gestures |
 
 The [3H settings](MIIO_PARITY.md#3h-v17-compatibility) apply unit changes
-only when the country setting is 1. On the other four, [storage](../mcu/apps/purifier/src/storage/slots.rs)
+only when the country setting is 1. On the other four, [storage](../mcu/apps/purifier/src/storage/settings/prefix.rs)
 persists the display unit on 4 and 4 Pro. Elite and Smartmi keep it in RAM.
 
 The [3H control task](../mcu/apps/purifier/src/runtime/control.rs) publishes status
 and requests through a mailbox. The [panel task](../mcu/apps/purifier/src/ui/panel.rs)
 wakes after 100 ms or sooner on a key edge or mailbox change. On the other
-four boards the [polling loop](../mcu/apps/purifier/src/runtime/poll.rs)
+four boards the [control task](../mcu/apps/purifier/src/runtime/control.rs)
 publishes the latest UI state and readings to the display task. The display
 task owns the framebuffer and transfer history. On 4 and
 4 Pro the contact of the upper grille selects the picture of the open cover.
