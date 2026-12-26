@@ -37,7 +37,9 @@ Paths are relative to `mcu/`. `<board>` is a selector from the table above and
 
 Omitting the selector chooses `mb3`. `check-board` compiles the board crate
 alone. That checks the pin routes, except those of the lights and the buzzer
-of 4, 4 Pro and Smartmi. `build` also checks the ELF. An image names the
+of 4, 4 Pro and Smartmi. Use `faults` to check the fault entry in the ELF,
+and `size` to check flash usage. `pack` checks the HardFault stack switch on
+every board and the two startup tables on the 3H. An image names the
 commit it was built from in [`91:5`](MIIO_EXTENSIONS.md#faults-and-identity),
 if nothing was changed since. None of these commands installs firmware. Keep
 the original bootloader.

@@ -412,6 +412,7 @@ class Probe:
         u.reg_write(UC_ARM_REG_LR, sentinel | 1)
         u.emu_start(self.symbols[symbol] | 1, sentinel, count=100000)
         assert u.reg_read(UC_ARM_REG_PC) == sentinel, symbol
+        return u.reg_read(UC_ARM_REG_R0)
 
     def edge(self, line, others=0):
         irq, suffix = (
@@ -444,7 +445,7 @@ class Probe:
         self.call(FEED, self.drive_state)
         assert self.rd(timer + 8) & 0x77 == (0x25 if self.model == "vb4" else 0x35)
         for rpm in p.rpm:
-            self.call(DRIVE, self.drive_state, rpm)
+            assert self.call(DRIVE, self.drive_state, rpm) == rpm, "incorrect applied speed"
             ticks = (
                 4000000 // rpm
                 if self.f4
@@ -461,7 +462,7 @@ class Probe:
             assert self.rd(timer + 32) >> (4 * (channel - 1)) & 3 == (
                 3 if self.f4 else 1
             )
-        self.call(DRIVE, self.drive_state, 0)
+        assert self.call(DRIVE, self.drive_state, 0) == 0
         assert self.stopped()
         self.call(DRIVE, self.drive_state, 900)
         # 225 falling edges per second correspond to 900 RPM.
@@ -480,7 +481,7 @@ class Probe:
             assert self.rd(self.exti + 8) & (1 << line)
             self.edge(line)
             assert self.stopped()
-            self.call(DRIVE, self.drive_state, 1400)
+            assert self.call(DRIVE, self.drive_state, 1400) == 0, "reported motion after EXTI stop"
             assert self.stopped()
             cpu.context_restore(state)
             cpu.mem_write(0x20000000, ram)

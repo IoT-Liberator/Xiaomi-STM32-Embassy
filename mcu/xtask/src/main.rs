@@ -95,7 +95,7 @@ enum Task {
         /// Run only these, comma-separated.
         #[arg(long)]
         only: Option<String>,
-        /// Run one of several equal parts, e.g. 1/4 through 4/4.
+        /// Run one of several equal parts, e.g. 1/8 through 8/8.
         #[arg(long, conflicts_with = "only")]
         shard: Option<String>,
     },

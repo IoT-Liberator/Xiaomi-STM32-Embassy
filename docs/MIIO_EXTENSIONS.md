@@ -159,7 +159,7 @@ subject to the [model's sensor conversion](DRIVER_PMS.md). Smartmi keeps
 [The fault mask](../mcu/crates/link-service/src/modes_and_faults.rs) combines independent
 conditions. Bit 0 indicates stall backoff, bit 1 a latched motor stop, bit 2
 stale PM data and bit 3 stale [temperature or humidity](DRIVER_TH.md).
-The applications use 5 s freshness limits. Bit 5 is an unreadable or
+The application uses 5 s freshness limits. Bit 5 is an unreadable or
 unrecognized settings EEPROM. Door and grille states are
 separate. No other bits are currently populated.
 

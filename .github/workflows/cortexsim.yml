@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        batch: [mb3, meb1, mb5, vb4, za1, defects-1, defects-2, defects-3, defects-4]
+        batch: [mb3, meb1, mb5, vb4, za1, defects-1, defects-2, defects-3, defects-4, defects-5, defects-6, defects-7, defects-8]
     defaults:
       run:
         working-directory: mcu
@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: |
           case "$BATCH" in
-            defects-*) cargo xtask sim-defects --shard "${BATCH#defects-}/4" ;;
+            defects-*) cargo xtask sim-defects --shard "${BATCH#defects-}/8" ;;
             *) cargo xtask sim --board "$BATCH" ;;
           esac
         env:

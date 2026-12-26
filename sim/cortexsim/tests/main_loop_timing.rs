@@ -15,6 +15,51 @@ fn the_motor_preempts_a_hung_main_task_until_the_watchdog_resets_the_unit() {
     assert_eq!(u.resets(), 1, "{}: watchdog failed to reset", u.id);
 }
 
+/// While the main task is hung it cannot withdraw the speed posted before
+/// the opening. The motor executor must keep it off independently.
+#[test]
+fn closing_a_contact_cannot_restart_a_hung_unit() {
+    let mut u = Unit::running();
+    let id = u.id;
+    let charge: &[(u8, u8)] = match id {
+        "meb1" => &[(2, 11), (1, 3)],
+        "mb5" | "vb4" => &[(2, 13)],
+        _ => &[],
+    };
+    u.hang();
+    u.one_of_four().set_guard(true);
+    u.run(20);
+    assert_eq!(u.clock(), 0, "{id}: did not stop at an open door");
+    let runs = u.one_of_four().fan.borrow().run_episodes;
+    u.one_of_four().set_guard(false);
+    // Past the 50 ms close qualification and the 500 ms speed limiter.
+    for elapsed in 1..=110 {
+        u.run(10);
+        let b = u.one_of_four();
+        assert_eq!(b.fan.borrow().run_episodes, runs, "{id}: restarted within {} ms", elapsed * 10);
+        for &(port, pin) in charge {
+            assert!(!b.mcu.sys.p.f4.level(port, pin), "{id}: air treatment resumed");
+        }
+    }
+    assert_eq!(u.resets(), 0, "{id}: reset before the watchdog");
+}
+
+/// Once the control task has switched off, a fresh power command works.
+#[test]
+fn the_contact_stop_allows_a_new_start_after_the_unit_switches_off() {
+    let mut u = Unit::running();
+    u.one_of_four().set_guard(true);
+    u.run(20);
+    u.one_of_four().set_guard(false);
+    u.run(1100);
+    assert_eq!(u.clock(), 0, "{}: restarted on closure", u.id);
+    let (s, p) = u.ids().power;
+    assert_eq!(u.get(s, p), "false");
+    u.change(s, p, "true");
+    u.run(1100);
+    assert!(u.clock() > 0, "{}: fresh start blocked", u.id);
+}
+
 /// (deadline, fan, fan channel enable, trigger select + gated mode).
 fn route(id: &str) -> (u32, u32, u32, u32) {
     const TIM2: u32 = 0x4000_0000;

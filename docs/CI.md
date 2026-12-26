@@ -12,12 +12,12 @@ supports manual dispatch. For developer commands and dependencies, see
 
 ## Simulation coverage
 
-The [CortexSim workflow](../.github/workflows/cortexsim.yml) runs nine jobs on
+The [CortexSim workflow](../.github/workflows/cortexsim.yml) runs thirteen jobs on
 every pull request and every push to `main`.
 
 One job per board runs `cargo xtask sim --board <board>`: it packs the image,
 prints its SHA-256 and runs the [scenarios](../sim/cortexsim/README.md) on that
-file. The four `defects` jobs share the [deliberate defects](../sim/cortexsim/README.md#deliberate-defects).
+file. The eight `defects` jobs share the [deliberate defects](../sim/cortexsim/README.md#deliberate-defects).
 A defect that no longer applies to the sources fails the job. CI uses no release
 key and publishes nothing.
 

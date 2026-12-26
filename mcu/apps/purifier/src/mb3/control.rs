@@ -270,6 +270,9 @@ async fn run(mut uart: impl Read + Write) {
                 break;
             }
         }
+        // The supervisor wakes this task at standstill even when the host
+        // sends no more bytes after requesting an update.
+        link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
         if link.handover_due(embassy_time::Instant::now().as_millis()) {
             let _ = embassy_time::with_timeout(Duration::from_millis(60), uart.flush()).await;
             Timer::after(Duration::from_millis(5)).await;

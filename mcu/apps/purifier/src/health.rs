@@ -1,4 +1,4 @@
-//! Mark a boot healthy only after sustained supervisor progress and an answer from the host.
+//! A healthy boot needs sustained motor supervision. All models except Elite also need a host answer.
 #[cfg(feature = "mb3")]
 use purifier_boards::boot_attempt as record;
 #[cfg(not(feature = "mb3"))]
@@ -33,8 +33,8 @@ pub fn note_host_answer() {
 }
 /// Six consecutive slices with progress provide positive evidence of supervisor operation.
 /// Once the first feed arms the deadline, a later stall ends in the fault stop
-/// (SUPERVISOR_DEADLINE.md). The mark also waits for the host: an image that cannot talk to the
-/// ESP32 must not clear its attempts, or the stock ESP32 could not replace it.
+/// (SUPERVISOR_DEADLINE.md). Models with an update window in their loader
+/// wait for a host answer before clearing attempts. Elite receives the file in the application.
 #[embassy_executor::task]
 pub async fn healthy_task() {
     let start = Instant::now();

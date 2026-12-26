@@ -138,19 +138,26 @@ pub fn verify(t: Target, path: &Path) -> Result<()> {
 fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     audit(t, &bytes, None)?;
+    crate::vectors::check_hardfault(&object::File::parse(&*bytes)?)?;
     hands_over(&bytes)?;
     from_segments(t, &crate::pack::segments(&bytes)?)
 }
 
 /// Write the transfer of a board.
 pub fn pack(t: Target, elf: &Path, out: &Path) -> Result<()> {
-    fs::write(out, image(t, elf)?).with_context(|| format!("write {}", out.display()))?;
+    crate::pack::write_image(out, &image(t, elf)?)?;
     verify(t, out)
 }
 
 pub fn run(t: Target, elf: &Path, command: &Task) -> Result<()> {
     match command {
-        Task::Build | Task::Faults => audit(t, &fs::read(elf)?, None),
+        Task::Build => audit(t, &fs::read(elf)?, None),
+        Task::Faults => {
+            let bytes = fs::read(elf)?;
+            audit(t, &bytes, None)?;
+            crate::vectors::check_hardfault(&object::File::parse(&*bytes)?)?;
+            Ok(())
+        }
         Task::Size { budget_kib } => audit(t, &fs::read(elf)?, *budget_kib),
         _ => bail!("not a task of {}", t.id()),
     }

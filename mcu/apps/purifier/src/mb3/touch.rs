@@ -5,10 +5,9 @@
 //! The key then counts as released, and after an error the task waits before it reads again, so
 //! a floating interrupt line cannot keep the bus busy.
 use embassy_futures::select::select;
-use embassy_stm32::{exti::ExtiInput, mode::Async};
 use embassy_time::{Duration, Timer};
 use embedded_hal::i2c::I2c;
-use purifier_boards::bus::Bus;
+use purifier_boards::{TouchInput, bus::Bus};
 use purifier_core::button::Press;
 use purifier_ui::panel::KeyInput;
 
@@ -27,7 +26,7 @@ fn read_touched(i2c: &mut Bus) -> Result<bool, ()> {
 }
 
 #[embassy_executor::task]
-pub async fn touch_task(mut i2c: Bus, mut irq: ExtiInput<'static, Async>) {
+pub async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
     let mut key = KeyInput::new(purifier_ui::keys::Key::Touch, purifier_boards::TOUCH);
     let mut errors = 0u32;
     // The first sample only sets the starting state, so a key held at start is not a press.

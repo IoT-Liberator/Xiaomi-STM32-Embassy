@@ -124,9 +124,14 @@ pub fn pack(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Path
         t if t != crate::board::Board::Mb3 => crate::product::pack(t, &elf, &out)?,
         _ => pack_slot(&elf, &out)?,
     }
-    refuse_source_paths(&fs::read(&out)?)?;
     println!("{} SHA-256 {}", out.display(), sha256(&out)?);
     Ok((elf, out))
+}
+
+/// Check the finished bytes before replacing any previous file.
+pub(super) fn write_image(out: &Path, image: &[u8]) -> Result<()> {
+    refuse_source_paths(image)?;
+    fs::write(out, image).with_context(|| format!("write {}", out.display()))
 }
 
 /// Refuse a file for a unit that holds a source path. The compiler puts one there for each
@@ -166,10 +171,12 @@ fn sha256(path: &Path) -> Result<String> {
 
 fn pack_slot(elf_path: &Path, out: &Path) -> Result<()> {
     let bytes = fs::read(elf_path).with_context(|| format!("read {}", elf_path.display()))?;
+    crate::vectors::check(&bytes)?;
+    crate::startup::check(&bytes)?;
     let segments = segments(&bytes)?;
     let layout = &purifier_boards::flash_map::SLOT_LAYOUT;
     let image = slot_from_segments(&segments, layout, purifier_boards::flash_map::APP_BASE)?;
-    fs::write(out, &image).with_context(|| format!("write {}", out.display()))?;
+    write_image(out, &image)?;
     let written = fs::read(out).with_context(|| format!("read back {}", out.display()))?;
     let header = slot_image::verify(&written, layout).context("verify written image")?;
     let vector = usize::try_from(layout.vector_offset)?;

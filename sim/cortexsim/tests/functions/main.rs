@@ -115,3 +115,9 @@ fn every_function_is_as_the_table_says() {
     }
     assert!(wrong.is_empty(), "{model}:\n{}", wrong.join("\n"));
 }
+
+/// Judge the bus mutation on its own, without running the unrelated table rows.
+#[test]
+fn the_controller_frees_a_blocked_bus_at_start_and_while_running() {
+    assert!(update_and_recovery::free_a_blocked_sensor_bus(), "sensor bus not recovered");
+}

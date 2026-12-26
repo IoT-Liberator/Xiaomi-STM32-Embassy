@@ -1,6 +1,6 @@
 # Firmware scenarios on CortexSim
 
-The five purifier applications run here on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
+The purifier application runs here for all five boards on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
 a Cortex-M simulator with models of the boards. The scenarios are Rust
 tests in virtual time, with synthetic peripherals and a MIIO peer. The
 [simulation guide](../../docs/SIMULATION.md) explains what they can
@@ -15,7 +15,7 @@ cargo xtask sim                       # 3H
 cargo xtask sim --board meb1          # or mb5, vb4, za1
 cargo xtask sim --board vb4 door      # only the scenarios with this word in their name
 cargo xtask sim --suite restart       # only this test file
-cargo xtask sim-defects               # or --only NAME, --shard 1/4
+cargo xtask sim-defects               # or --only NAME, --shard 1/8
 ```
 
 `xtask` packs the image of the board, prints its SHA-256 and runs the scenarios on
@@ -109,8 +109,9 @@ scenarios runs a manufacturer bootloader.
 ## Deliberate defects
 
 Each file in [`defects/`](defects/) is a patch with one defect. Its header names
-the board, the suite (a file in `tests/`), and the scenarios that must fail, by their
-function names, each with the message it must fail with.
+one or more boards, the suite (a file in `tests/`), and the scenarios that must fail, by their
+function names, each with the message it must fail with. A shared patch runs once per listed board.
+`{board}` in a scenario or message expands to its board id. Shards use separate working directories.
 `sim-defects` copies the sources into `target/defects`, applies the patch, builds
 the copy with the ordinary command and runs the scenarios the header names. They
 must pass without the defect first. A name that no scenario has, another failure or a setup

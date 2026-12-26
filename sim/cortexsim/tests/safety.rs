@@ -52,6 +52,10 @@ fn an_open_door_stops_the_fan_clock_within_50_ms() {
     eprintln!("door reaction: {elapsed} us");
     assert!(elapsed <= 50_000);
     assert_eq!(s.episodes(), episodes);
+    // EXTI and the timer interlock can stop the clock even if the
+    // supervisor ignores the contact. Check its observation as well.
+    s.establish();
+    assert_eq!(s.get(15, 5), "true", "supervisor missed the open door");
 }
 
 #[test]
@@ -133,15 +137,7 @@ fn an_open_door_is_caught_by_the_poll_without_an_edge_interrupt() {
     // NVIC_ICER0 bit 10 = EXTI4 (the door line).
     s.write32(0xE000_E180, 0x400);
     assert_eq!(s.read32(0xE000_E100) & 0x400, 0, "EXTI4 still enabled");
-    // Each 5 ms pass masks the line (EXTI_IMR bit 4) for about 11 us while it re-arms its wait. An edge in
-    // that gap leaves nothing pending, so open the door outside it.
-    let mut waited = 0;
-    while s.read32(0x4001_3C00) & 0x10 == 0 {
-        assert!(waited < 1000, "the door line stayed masked for 1 ms");
-        let next = s.b.mcu.ns() + 1000;
-        s.b.run_until_ns(next);
-        waited += 1;
-    }
+    assert_ne!(s.read32(0x4001_3C00) & 0x10, 0, "door interrupt line masked");
     let before = s.episodes();
     let opened = s.now_us();
     s.b.set_door(true);

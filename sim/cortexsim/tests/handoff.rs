@@ -13,6 +13,21 @@ fn unused_line_should_be_disabled(s: &Sim) {
     assert_eq!(s.read32(0xE000_E100) & UNUSED_LINE, 0, "a left-over interrupt line is still enabled");
 }
 
+/// Model a loader that used only subpriorities and left BASEPRI raised.
+/// CortexSim models the AIRCR value, but not its subpriority arbitration.
+#[test]
+fn the_firmware_owns_the_priority_group_and_the_interrupt_mask() {
+    const AIRCR: u32 = 0xe000_ed0c;
+    let mut s = prepare();
+    s.preset_stock_handoff();
+    s.write32(AIRCR, 0x05fa_0700);
+    s.b.mcu.cpu.regs.basepri = 0x10;
+    assert_eq!(s.read32(AIRCR) & 0x700, 0x700);
+    s.run(50);
+    assert_eq!(s.read32(AIRCR) & 0x700, 0, "inherited IRQ priority grouping");
+    s.wait_for_clock(DEMAND_HZ, 3000).expect("inherited BASEPRI blocked the supervisor");
+}
+
 #[test]
 fn firmware_starts_normally_from_the_stock_hand_off_state() {
     let mut s = prepare();

@@ -53,6 +53,24 @@ pub fn interrupted_a_critical_section() -> bool {
     cortex_m::register::basepri::read() != 0
 }
 
+/// Finish startup with every implemented priority bit used for preemption.
+/// Clear both masks in one instruction, including any inherited FAULTMASK.
+///
+/// # Safety
+/// Call only after all drivers and priorities are installed, outside any
+/// critical section and with interrupts still masked by PRIMASK.
+pub unsafe fn unmask() {
+    // SAFETY: privileged startup, no remaining user of the loader's mask.
+    unsafe {
+        // VECTKEY, PRIGROUP = 0, no system reset request.
+        (*cortex_m::peripheral::SCB::PTR).aircr.write(0x05fa_0000);
+        cortex_m::register::basepri::write(0);
+        cortex_m::asm::dsb();
+        cortex_m::asm::isb();
+        core::arch::asm!("cpsie if", options(nostack, preserves_flags));
+    }
+}
+
 /// Puts every interrupt line at [`DEFAULT`], below the critical-section mask.
 ///
 /// The HAL enables several lines during start-up and leaves them, like every line after

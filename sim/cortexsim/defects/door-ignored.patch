@@ -1,6 +1,6 @@
 Board: mb3
 Suite: safety
-Fails: an_open_door_stops_the_fan_clock_within_50_ms: clock still running after door open
+Fails: an_open_door_stops_the_fan_clock_within_50_ms: supervisor missed the open door
 
 --- a/mcu/apps/purifier/src/mb3/mod.rs
 +++ b/mcu/apps/purifier/src/mb3/mod.rs

@@ -1,4 +1,4 @@
-Board: vb4
+Board: mb3 meb1 mb5 vb4 za1
 Suite: sensor_bus
 Fails: no_delay_in_a_transfer_blocks_a_bus: lost: ["settings not read
 

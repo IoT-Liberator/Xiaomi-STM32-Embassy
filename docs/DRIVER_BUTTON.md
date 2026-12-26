@@ -24,6 +24,12 @@ or a 50 ms timer triggers a read. Touch has no additional debounce. The bus
 timeout is 5 ms. A failed read counts as released. The task waits 1 s after a
 read error in the loop.
 
+The [touch interrupt](../mcu/boards/purifier-boards/src/contacts.rs) masks
+and acknowledges only EXTI7. The task rearms it when ready to sample again.
+The [concurrent edge test](../sim/cortexsim/tests/key_sampling.rs) holds the
+tachometer and door interrupts pending while the touch handler runs. EXTI0
+and EXTI4 must both stay pending and enabled until their own handlers run.
+
 [KeyInput](../mcu/crates/ui/src/panel/input.rs) adopts the first stable
 level silently. A key held at startup produces no action on release. There are
 two outputs from each sample.

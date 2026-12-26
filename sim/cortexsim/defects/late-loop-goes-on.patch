@@ -1,4 +1,4 @@
-Board: mb5
+Board: meb1 mb5 vb4 za1
 Suite: main_loop_timing
 Fails: the_motor_executor_is_preempted_if_it_stalls: deadline did not preempt the motor task
 

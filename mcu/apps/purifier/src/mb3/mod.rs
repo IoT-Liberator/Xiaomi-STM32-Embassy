@@ -292,5 +292,5 @@ pub fn start(spawner: Spawner) {
     );
     // SAFETY: every driver exists and every interrupt line has its level; no critical section
     // is active. Nothing has run with interrupts unmasked since the bootloader's hand-off.
-    unsafe { cortex_m::interrupt::enable() };
+    unsafe { purifier_boards::critical::unmask() };
 }

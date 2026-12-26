@@ -1,4 +1,4 @@
-Board: mb5
+Board: mb3 meb1 mb5 vb4 za1
 Suite: restart
 Fails: the_unit_starts_again_twice_after_any_stop_and_stays_stopped_after_the_third: Unmapped
 

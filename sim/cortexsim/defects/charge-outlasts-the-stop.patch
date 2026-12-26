@@ -1,6 +1,6 @@
-Board: meb1
+Board: meb1 mb5 vb4
 Suite: four_boards
-Fails: meb1::stops_charging_at_an_open_door: outputs behind an open door
+Fails: {board}::stops_charging_at_an_open_door: outputs behind an open door
 
 --- a/mcu/boards/purifier-boards/src/board/fan.rs
 +++ b/mcu/boards/purifier-boards/src/board/fan.rs

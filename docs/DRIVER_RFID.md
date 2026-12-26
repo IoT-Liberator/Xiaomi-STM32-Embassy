@@ -27,7 +27,7 @@ flush the FIFO, clear interrupt flags and poll IRQ0 up to 60 times with a
 500 µs delay between unsuccessful polls. Bus transfer time is additional.
 The driver handles CRC_A in software. Selection uses REQA and anticollision
 through the cascade levels, checking the block check character and SAK CRC.
-The applications expect a seven-byte UID and a final SAK of zero.
+The application expects a seven-byte UID and a final SAK of zero.
 
 A 3H bench filter matched an NTAG213 with ATQA `00 44` and capability
 container `E1 10 12 00`. Its four-bit write acknowledgement can raise

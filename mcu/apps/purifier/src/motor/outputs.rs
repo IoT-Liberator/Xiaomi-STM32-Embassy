@@ -29,6 +29,9 @@ pub async fn stop_for_update() {
 const RAIL: u32 = 1 << 16;
 const ION: u32 = 1 << 17;
 const UV: u32 = 1 << 18;
+// On these four models an opening switches the unit off. A qualified
+// closure alone cannot reinstate a command posted before the opening.
+const WAIT_FOR_STOP: u32 = 1 << 20;
 static COMMAND: AtomicU32 = AtomicU32::new(RAIL);
 static CONTACTS: AtomicU8 = AtomicU8::new(0);
 static OPENED: AtomicU8 = AtomicU8::new(0);
@@ -41,13 +44,18 @@ static STOPPED: AtomicBool = AtomicBool::new(false);
 pub fn request(decision: &Decision) {
     let speed = u32::from(decision.speed.map_or(0, Rpm::get));
     let out = decision.outputs;
-    COMMAND.store(
-        speed
-            | (u32::from(out.rail) * RAIL)
-            | (u32::from(out.ionizer) * ION)
-            | (u32::from(out.uv) * UV),
-        Relaxed,
-    );
+    let command = speed
+        | (u32::from(out.rail) * RAIL)
+        | (u32::from(out.ionizer) * ION)
+        | (u32::from(out.uv) * UV);
+    if speed == 0 {
+        // The control task has withdrawn its previous run request.
+        COMMAND.store(command, Relaxed);
+    } else {
+        // An opening can interrupt the control pass even after it sampled
+        // the contacts. Preserve that stop in the same atomic word.
+        COMMAND.update(Relaxed, Relaxed, |old| command | (old & WAIT_FOR_STOP));
+    }
 }
 
 pub fn contacts() -> u8 {
@@ -90,8 +98,11 @@ impl MotorIo<Rpm> for Port {
     }
 
     fn door(&mut self, now: Instant) -> Door {
-        self.command = COMMAND.load(Relaxed);
         let bits = self.hardware.interlocks();
+        if bits != 0 {
+            COMMAND.fetch_or(WAIT_FOR_STOP, Relaxed);
+        }
+        self.command = COMMAND.load(Relaxed);
         OPENED.fetch_or(bits, Relaxed);
         CONTACTS.store(bits, Relaxed);
         self.filter.sample(now, bits != 0)
@@ -109,6 +120,9 @@ impl MotorIo<Rpm> for Port {
     }
 
     fn requested(&self) -> Option<Rpm> {
+        if self.command & WAIT_FOR_STOP != 0 {
+            return None;
+        }
         Rpm::new(self.command as u16)
     }
     fn take_clear(&mut self) -> bool {
@@ -143,7 +157,11 @@ impl MotorIo<Rpm> for Port {
         if self.command & RAIL != 0 {
             self.hardware.rail(true);
         }
-        self.hardware.drive(speed);
+        let applied = self.hardware.drive(speed);
+        let speed = match applied {
+            Drive::Run(v) => Some(v),
+            Drive::Stop => None,
+        };
         #[cfg(any(feature = "mb5", feature = "vb4"))]
         if speed.is_none() && self.command & RAIL == 0 {
             self.hardware.rail(false);
@@ -154,12 +172,12 @@ impl MotorIo<Rpm> for Port {
             speed.is_some() && self.command & UV != 0,
         );
         #[cfg(feature = "meb1")]
-        if self.command == UPDATE {
+        if self.command & UPDATE != 0 {
             self.hardware.motor(false, false);
             SUPPLY_OFF.signal(());
         }
         SPEED.store(speed.map_or(0, Rpm::get), Relaxed);
-        speed.map_or(Drive::Stop, Drive::Run)
+        applied
     }
 
     fn report(&mut self, _: Output<Rpm>, _: Drive<Rpm>, stopped: bool) {

@@ -1,0 +1,15 @@
+Board: meb1 mb5 vb4 za1
+Suite: main_loop_timing
+Fails: masked_interrupts_leave_only_the_gate_to_stop_the_clock: fan timer is not gated
+
+--- a/mcu/boards/purifier-boards/src/board/fan.rs
++++ b/mcu/boards/purifier-boards/src/board/fan.rs
+@@ -36,7 +36,7 @@
+         } else {
+             Ts::ITR3
+         });
+-        w.set_sms(Sms::GATED_MODE);
++        w.set_sms(Sms::DISABLED);
+     });
+     FanDrive::new(Fan { _pwm: pwm }, MOTOR.codec)
+ }

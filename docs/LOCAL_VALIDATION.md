@@ -83,8 +83,7 @@ CortexSim at the pinned revision on the first run. Nothing else is installed.
 Substitute `mb5`, `vb4` or `za1` for `meb1` to run each other model.
 The [deliberate defects](../sim/cortexsim/README.md#deliberate-defects) run with
 `cargo xtask sim-defects` from `mcu/`.
-To reproduce a single CI shard, pass `--shard 1/4`, `--shard 2/4`,
-`--shard 3/4` or `--shard 4/4`.
+To reproduce a single CI shard, pass `--shard 1/8` through `--shard 8/8`.
 
 ## ESP32 sender and esp-emu
 

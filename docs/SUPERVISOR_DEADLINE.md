@@ -77,8 +77,13 @@ TIM5 adds a few timer-clock cycles that are not measured here.
 (`purifier_boards::critical`). Initialization keeps interrupts masked until every driver exists, then puts all
 interrupt lines (97 on STM32F412, 60 in the GD32 vector table) at priority 2 (the HAL leaves the lines it enables at priority 0), gives the tick
 forwarder, the motor executor and the UARTs their levels, and raises the deadline timer alone to priority 0.
-A critical section therefore excludes every handler that may use one, but not the
-deadline handler.
+Before enabling interrupts, [startup](../mcu/boards/purifier-boards/src/critical.rs)
+sets AIRCR.PRIGROUP to zero so all priority bits select preemption levels. It clears
+BASEPRI, then enables interrupts and faults together. A critical section excludes
+every handler that may use one, while the deadline handler can still preempt it.
+The [3H hand-off test](../sim/cortexsim/tests/handoff.rs) starts with PRIGROUP
+set to seven and BASEPRI raised. CortexSim checks the AIRCR value and the
+effect of BASEPRI. It does not model subpriority arbitration or FAULTMASK.
 
 The rule that makes this sound: code at priority 0 must not touch anything a critical section
 protects. The TIM4 handler reads and clears timer flags, pends an interrupt, and on a miss writes

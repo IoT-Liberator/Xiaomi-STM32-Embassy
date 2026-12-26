@@ -85,7 +85,7 @@ fn no_delay_in_a_transfer_blocks_a_bus() {
 
 /// A sensor bus that is blocked from before the start does not make the start a failed
 /// one: the healthy mark comes in its usual time, also when a device never lets go. The
-/// main loop stays far from its deadline of 150 ms.
+/// longest continuous CPU use after the healthy mark stays below 75 ms.
 #[test]
 fn a_blocked_bus_does_not_fail_the_start() {
     std::thread::scope(|scope| {

@@ -313,11 +313,10 @@ embassy_stm32::bind_interrupts!(struct Irqs {
     DMA1_STREAM4 => embassy_stm32::dma::InterruptHandler<embassy_stm32::peripherals::DMA1_CH4>;
     USART1 => embassy_stm32::usart::BufferedInterruptHandler<embassy_stm32::peripherals::USART1>;
     USART6 => embassy_stm32::usart::BufferedInterruptHandler<embassy_stm32::peripherals::USART6>;
-    EXTI9_5 => embassy_stm32::exti::InterruptHandler<embassy_stm32::interrupt::typelevel::EXTI9_5>;
 });
 
 #[cfg(feature = "mb3")]
-use super::contacts::Line;
+use super::contacts::{Line, TouchInput};
 /// Initialized board peripherals.
 #[cfg(feature = "hal")]
 pub struct Board {
@@ -337,7 +336,7 @@ pub struct Board {
     /// with a bus timeout (an absent controller ends each transfer in an error, never a hang).
     pub touch_i2c: bus::Bus,
     /// Touch controller interrupt on PC7, rising edge, no internal pull.
-    pub touch_irq: embassy_stm32::exti::ExtiInput<'static, embassy_stm32::mode::Async>,
+    pub touch_irq: TouchInput,
     /// Lines held at their stock start-up level.
     pub idle: IdleLines,
     /// OLED panel.
@@ -445,12 +444,12 @@ pub fn init() -> Board {
         oled,
         th_i2c,
         touch_i2c,
-        touch_irq: embassy_stm32::exti::ExtiInput::new(
+        touch_irq: TouchInput(Line::new_blocking(
             p.PC7,
             p.EXTI7,
             embassy_stm32::gpio::Pull::None,
-            Irqs,
-        ),
+            embassy_stm32::exti::TriggerEdge::Rising,
+        )),
         buzzer: buzzer::Buzzer::new(p.TIM8, p.PC8),
         aqi_leds: aqi_led::AqiLeds::new((p.TIM3, p.TIM13, p.TIM14), (p.PA6, p.PA7, p.PB0)),
         button: embassy_stm32::gpio::Input::new(p.PC12, embassy_stm32::gpio::Pull::None),

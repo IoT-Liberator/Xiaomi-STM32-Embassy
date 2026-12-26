@@ -1,4 +1,4 @@
-Board: za1
+Board: meb1 mb5 vb4 za1
 Suite: restart
 Fails: failed_starts_are_counted_with_a_clock_chosen_for_the_rtc: the start is not counted
 

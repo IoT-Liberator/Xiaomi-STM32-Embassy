@@ -19,7 +19,7 @@ pub mod buzzer;
 #[cfg(feature = "mb3")]
 mod contacts;
 #[cfg(feature = "mb3")]
-pub use contacts::{DoorInput, take_pulses};
+pub use contacts::{DoorInput, TouchInput, take_pulses};
 /// Clock tree.
 #[cfg(not(feature = "ports"))]
 pub mod clocks;

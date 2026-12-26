@@ -140,19 +140,19 @@ impl Motor {
         EVENTS.pulses()
     }
 
-    /// Apply a nominal RPM without rounding to whole Hz in the caller.
+    /// Return the actual drive after the final contact and divider checks.
     /// The EXTI stop and the task must not interleave register writes.
     // Keep this boundary callable from the linked ELF register probe.
     #[inline(never)]
-    pub fn drive(&mut self, rpm: Option<Rpm>) {
+    pub fn drive(&mut self, rpm: Option<Rpm>) -> Drive<Rpm> {
         critical_section::with(|_| {
             let request = if self.inhibited() {
                 Drive::Stop
             } else {
                 rpm.map_or(Drive::Stop, Drive::Run)
             };
-            self.fan.apply(request);
-        });
+            self.fan.apply(request)
+        })
     }
 }
 

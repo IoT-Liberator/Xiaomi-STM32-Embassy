@@ -54,8 +54,10 @@ interrupts masked; `main` unmasks them, after the runtime has initialised RAM.
 Deliberately untouched: the backup domain (including RTC and backup registers), RCC_CSR, the watchdogs
 (none is started), DBGMCU and the low-power clock enable registers. Also not restored: `PLLI2SCFGR`, `SSCGR`
 and `DCKCFGR` (the measured hand-off state gives no sign that the bootloader changes them), and the system
-control block apart from the SysTick and PendSV pending bits (system handler priorities, fault enables, MPU).
-So this is a clean-up of the measured hand-off state, not a full reset.
+control block apart from the SysTick and PendSV pending bits during this early clean-up.
+Once the drivers are ready, [interrupt setup](SUPERVISOR_DEADLINE.md#interrupt-priorities)
+also sets AIRCR.PRIGROUP and clears the inherited masks. System handler priorities,
+fault enables and MPU configuration remain as the loader left them.
 
 Resetting GPIOA to GPIOC returns every pin to its reset state (floating input, except the debug pins). That
 is the state the pins are in at every power-on until some code configures them, but what the fan driver does

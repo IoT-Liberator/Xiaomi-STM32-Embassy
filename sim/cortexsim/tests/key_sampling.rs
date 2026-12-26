@@ -6,6 +6,34 @@ use harness::three_h::*;
 
 // Touch key --------------------------------------------------------------
 
+/// Hold the other two vectors pending at the NVIC while the PC7 vector runs.
+/// A shared EXTI pending register must not make the touch handler own all bits.
+#[test]
+fn the_touch_interrupt_leaves_pending_motor_and_door_edges_armed() {
+    const EXTI_IMR: u32 = 0x4001_3c00;
+    const EXTI_PR: u32 = EXTI_IMR + 0x14;
+    const MOTOR_LINES: u32 = 1 | (1 << 4);
+    const MOTOR_IRQS: u32 = (1 << 6) | (1 << 10);
+    let mut s = prepare_link();
+    s.establish();
+    s.wait_for_clock(hz::AUTO, 4000).unwrap();
+    s.run(1000); // Let the simulated fan reach speed before masking the tach interrupt.
+    s.write32(0xe000_e180, MOTOR_IRQS);
+    s.run(25);
+    s.b.set_door(true);
+    s.run(1);
+    assert_eq!(s.read32(EXTI_PR) & MOTOR_LINES, MOTOR_LINES);
+    let reads = s.b.touch.borrow().status_reads;
+    s.touch(true);
+    s.run(25);
+    assert!(s.b.touch.borrow().status_reads > reads, "PC7 was not serviced");
+    assert_eq!(s.read32(EXTI_IMR) & MOTOR_LINES, MOTOR_LINES, "PC7 masked motor lines");
+    assert_eq!(s.read32(EXTI_PR) & MOTOR_LINES, MOTOR_LINES, "PC7 consumed motor edges");
+    s.write32(0xe000_e100, MOTOR_IRQS);
+    s.run(5);
+    assert_eq!(s.read32(EXTI_PR) & MOTOR_LINES, 0, "pending interrupt not serviced");
+}
+
 #[test]
 fn a_short_touch_is_reported_once_as_key_0() {
     let mut s = prepare_link();

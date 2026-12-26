@@ -112,3 +112,21 @@ fn an_update_works_for_a_host_that_never_probed_service_91() {
     s.reset_should_have_been_requested("no system reset after update_fw");
 }
 
+
+/// No more host bytes arrive after the stop. A fresh standstill must still
+/// start the hand-over, without waiting for the one-second fallback.
+#[test]
+fn the_stopped_fan_wakes_the_update_without_more_host_traffic() {
+    let mut s = prepare_link();
+    s.establish();
+    s.wait_for_clock(hz::AUTO, FIRST_START_MS).unwrap();
+    s.run(1000);
+    s.write8(FLAG, 0);
+    s.b.host.poll_update = true;
+    s.wait_for_clock(0, 1000).expect("no update stop");
+    s.b.host.silent = true;
+    s.b.set_stalled(true);
+    let erase_ms = cortexsim_core::f4::flash::erase_us(2, 0) / 1000;
+    s.run(800 + erase_ms);
+    assert_eq!(s.read8(FLAG), 1, "standstill ignored until the host timeout");
+}
