@@ -58,10 +58,10 @@ in 36…114 µg/m³, with a default of 75.
 | Above 150 | Heavy | 2 |
 
 3H v17 accumulates light, medium and heavy passes separately and stores
-`a + 3b/2 + 2c` (`0x08018C50`, `0x0800F274`). Rust counts in half-seconds
+`a + 3b/2 + 2c`. Rust counts in half-seconds
 with saturating arithmetic and saves whole weighted seconds. The one-second
-Rust tick is explicit. The original pass duration was inferred from the
-hours conversion.
+Rust tick is explicit. The original pass duration of one second is
+inferred.
 
 [`FILTER_USE` at `0x0244` and `FILTER_MAX_TIME` at `0x0298`](EEPROM_LAYOUT.md)
 supply the starting values. The maximum is in hours, valid from 2000 to
@@ -74,7 +74,7 @@ remaining_percent = max(max_hours - used_hours, 0) * 100 / max_hours
 
 For example, 300 medium-wear seconds add 450 weighted seconds. The reported
 hours increase only at a whole-hour boundary. Rust reports zero once the
-maximum is reached, where v17 (`0x08018CC4`) returns −1. A transition to
+maximum is reached, where v17 returns −1. A transition to
 zero percent queues `event_occured 9 1` on 3H. The wire caps
 reported use at 10,000 hours.
 

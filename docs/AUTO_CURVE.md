@@ -145,7 +145,7 @@ field encoding. Read `91:1` to enable extension reports. In `91:2` the mask
 | `91:30` | `power,mode,mode_gen,last_mode_cause,active,auto_rev,auto_gamma,auto_offset,auto_cap,sleep_rev,sleep_gamma,sleep_offset,sleep_cap,pm25_avg_x10,curve_target,ramp_cmd` | All |
 | `91:31` | `set,rev,gamma_x100,offset,cap` | All. Replace Auto (0) or Sleep (1) with a nonzero revision. |
 | `91:32` | `mode,expect_gen,require_set,require_rev,start` | All. Switch context or start with a matching mode, generation and set revision. |
-| `91:33` | `expect_gen,power,mode` | Shared conditional setter independent of curve activation. A dash omits a field. |
+| `91:33` | `expect_gen,power,mode` | Shared conditional write, independent of curve activation. A dash omits a field. |
 
 For `91:32`, a context change (`start=0`) requires power on and a current
 mode of Auto or Sleep. It preserves the generation and records cause 1.
@@ -170,8 +170,7 @@ outside continuous operation. Extension reports are at least 200 ms apart.
 The 3H reports measured RPM on `10:8` and the applied clock multiplied by
 four on `10:9`. The [meter](../mcu/crates/purifier-core/src/rpm.rs) uses
 one-second windows with 15 pulses per revolution. The controller monitors
-rotation for faults and leaves the clock command open-loop, like v17
-(`0x0800CC84`, `0x0800CD26`).
+rotation for faults and leaves the clock command open-loop, like v17.
 
 - [Control tests](../mcu/crates/purifier-core/tests/curve/) compare the
   formula with a reference and exercise activation, ramp and mode changes.

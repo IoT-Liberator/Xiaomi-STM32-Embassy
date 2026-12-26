@@ -172,11 +172,11 @@ Off lets the display go dark after two seconds.
 
 ## How the frames were produced
 
-- **Xiaomi 3H** shows archived output of the original v17 drawing routines with
+- **Xiaomi 3H** shows the screens of the original v17 with
   synthetic inputs. These are historical reference frames. Each displayed window is captured from
   the simulated SPI display path. The startup sequence also matches an
   independent simulator capture. The examples are screen output for comparison.
-  The repository contains no manufacturer firmware or extracted font files.
+  The repository contains no manufacturer firmware or font files.
 - **4, 4 Pro, Elite and ZA1** run their complete original controller firmware
   in a CortexSim build with synthetic inputs. The 3H unlock screen comes from
   the same setup.

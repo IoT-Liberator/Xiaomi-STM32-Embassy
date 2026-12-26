@@ -137,12 +137,11 @@ stopped at 600 µg/m³ there, although this firmware does not limit `91:11`.
 
 ## Reference behaviour and tests
 
-The 3H v17 variant selector is at `0x0800E06E` and the parser at `0x0801FBFC`.
-Its seven-byte command `0x59` (`0x0801FFC2`) is undocumented. The Rust
-application sends only the H43 identity requests. It keeps PC10 high and
+The original 3H v17 also sends a seven-byte command `0x59`, which is
+undocumented. The Rust application sends only the H43 identity requests. It keeps PC10 high and
 pulses PA15 only during identification. The precise function of these lines
-is unconfirmed. The v17 timer at `0x0800E074` and callback at `0x0800DF4C`
-also switch PA15 after 150 two-second ticks awake, with conditional sleep
+is unconfirmed. v17 also switches PA15 on a timer, after 150 two-second
+ticks awake, with conditional sleep
 intervals of 60 or 300 ticks and seven warm-up ticks. The Rust application
 does not reproduce that duty cycle.
 

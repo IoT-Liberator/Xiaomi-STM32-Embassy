@@ -110,8 +110,8 @@ replaced only over SWD.
 ## The file for each model
 
 What an updater on the ESP32 has to know. **Unit**: seen on a real unit. **Sim**: seen
-in the simulation with the original application. **File**: read from the layout of an
-original file. All numbers are little-endian. The CRC is CRC-32 with the reflected
+in the simulation with the original application. **File**: the layout of the
+original files. All numbers are little-endian. The CRC is CRC-32 with the reflected
 polynomial `0xEDB88320`, start value 0 and no final inversion.
 
 | | 4 | 4 Pro | Smartmi | Elite |

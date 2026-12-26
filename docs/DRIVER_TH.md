@@ -43,7 +43,7 @@ by a separate six-byte read, retaining the shared bus lock for the pair.
 A bus error or three successive rejected frames schedules another start.
 A bus outage increments the 3H I²C error count once until a valid reading
 arrives. The controller does not issue a break command before restarting.
-The v17 reference module at `0x08020318…0x0802053C` uses the same commands,
+The original v17 uses the same commands,
 omits CRC validation and computes humidity in whole percent.
 
 The [application](../mcu/apps/purifier/src/runtime/poll.rs) schedules

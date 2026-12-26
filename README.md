@@ -32,8 +32,8 @@ The example QR contains `0000-000-0000` and cannot commission a device.
 | 4 Pro | `zhimi.airp.vb4` | `vb4` | 72 MHz | SSD1327 | [4 Pro](docs/PINMAP_VB4.md) |
 | Smartmi | `zhimi.airpurifier.za1` | `za1` | 120 MHz | SSD1320 | [Smartmi](docs/PINMAP_ZA1.md) |
 
-The pin maps distinguish assignments inferred from firmware from those
-checked on hardware. The [board comparison](docs/PURIFIER_PROFILES.md) lists the parts
+The pin maps distinguish inferred assignments from those checked on
+hardware. The [board comparison](docs/PURIFIER_PROFILES.md) lists the parts
 of each board. To follow the implementation, open the file named after the
 selector in [board/](mcu/boards/purifier-boards/src/board/), then choose the
 peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
