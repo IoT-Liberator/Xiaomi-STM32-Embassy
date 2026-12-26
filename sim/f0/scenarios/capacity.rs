@@ -52,14 +52,14 @@ fn a_malformed_batch_does_not_apply_its_prefix() {
 fn response_overflow_rejects_the_whole_transaction() {
     // At 510 bytes these replies have room only for one more byte before CR.
     let get = format!("down get_properties{}\r", " 65535 65535".repeat(28));
-    let full = format!("result{}\r", " 65535 65535 -4001".repeat(28));
     let get_too_long = format!("down get_properties{} 2 1\r", " 65535 65535".repeat(28));
     let set_too_long = format!(
         "down set_properties 2 1 true{}\r",
         " 65535 65535 0".repeat(28)
     );
-    for board in [CA4, ZA5] {
+    for (board, status) in [(CA4, -4001), (ZA5, -4005)] {
         let mut m = board.boot();
+        let full = format!("result{}\r", format!(" 65535 65535 {status}").repeat(28));
         request(&mut m, get.as_bytes(), full.as_bytes());
         request(&mut m, get_too_long.as_bytes(), COMMAND_ERROR);
         request(&mut m, set_too_long.as_bytes(), COMMAND_ERROR);

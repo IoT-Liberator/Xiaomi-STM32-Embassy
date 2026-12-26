@@ -4,10 +4,10 @@ use super::{request, CA4};
 
 #[test]
 fn bad_climate_data_does_not_hide_water_fault_or_speed() {
-    const READ: &[u8] = b"down get_properties 3 7 3 9 2 2 2 7 7 1\r";
+    const READ: &[u8] = b"down get_properties 3 7 3 8 3 9 2 2 2 7 7 1\r";
     // SHT3x raw 0x6666 and 0x8000, each followed by a Sensirion CRC.
     const VALID: [u32; 5] = [0x8093_6666, 0xa200, 0, 128, 2000];
-    const RESPONSE: &[u8] = b"result 3 7 0 25.0 3 9 0 50 2 2 0 0 2 7 0 128 7 1 0 2000\r";
+    const RESPONSE: &[u8] = b"result 3 7 0 25.0 3 8 0 77.0 3 9 0 50 2 2 0 0 2 7 0 128 7 1 0 2000\r";
     let mut m = CA4.boot();
     m.sample(&VALID);
     request(&mut m, READ, RESPONSE);
@@ -19,7 +19,7 @@ fn bad_climate_data_does_not_hide_water_fault_or_speed() {
         request(
             &mut m,
             READ,
-            b"result 3 7 -4004 3 9 -4004 2 2 0 3 2 7 0 0 7 1 0 0\r",
+            b"result 3 7 -4004 3 8 -4004 3 9 -4004 2 2 0 3 2 7 0 0 7 1 0 0\r",
         );
         m.sample(&VALID);
         request(&mut m, READ, RESPONSE);
@@ -28,12 +28,12 @@ fn bad_climate_data_does_not_hide_water_fault_or_speed() {
     request(
         &mut m,
         READ,
-        b"result 3 7 0 25.0 3 9 0 50 2 2 -4004 2 7 -4004 7 1 -4004\r",
+        b"result 3 7 0 25.0 3 8 0 77.0 3 9 0 50 2 2 -4004 2 7 -4004 7 1 -4004\r",
     );
     m.sample(&[u32::MAX; 5]);
     request(
         &mut m,
         READ,
-        b"result 3 7 -4004 3 9 -4004 2 2 -4004 2 7 -4004 7 1 -4004\r",
+        b"result 3 7 -4004 3 8 -4004 3 9 -4004 2 2 -4004 2 7 -4004 7 1 -4004\r",
     );
 }

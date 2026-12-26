@@ -123,7 +123,7 @@ fn za5_tries_the_alternate_address_only_after_address_nack() {
     bus.measurement(0x44, WARM);
     bus.sample(&mut m, b"result 7 7 0 25.0 7 1 0 50\r");
     m.reset();
-    m.exchange(b"", ZA5.model);
+    ZA5.startup(&mut m);
     request(&mut m, GET, MISSING);
 }
 

@@ -22,6 +22,16 @@ enum Setting {
 }
 
 impl Setting {
+    fn requires_power(self, dialect: Dialect) -> bool {
+        // A gear can switch on any fan. Only ZA5 also allows a percentage
+        // to switch it on. The named level setters need power first.
+        match self {
+            Self::Mode | Self::Angle | Self::Swing | Self::OffDelay => true,
+            Self::Speed | Self::NaturalLevel => dialect == Dialect::Legacy,
+            _ => false,
+        }
+    }
+
     fn legacy(name: &str) -> Option<Self> {
         Some(match name {
             "power" => Self::Power,
@@ -76,9 +86,6 @@ impl Properties for Fan {
             return Err(code::UNKNOWN);
         }
         let setting = Setting::legacy(name).ok_or(code::UNKNOWN)?;
-        if !self.on && setting != Setting::Power {
-            return Err(code::POWER_OFF);
-        }
         self.write(setting, Dialect::Legacy, value)
     }
 
@@ -103,21 +110,22 @@ impl Fan {
     fn read(&self, setting: Setting, dialect: Dialect) -> Result<Value, i32> {
         Ok(match setting {
             Setting::Power => flag_value(self.on, dialect),
-            Setting::Mode => match (self.wind.mode(), dialect) {
+            Setting::Mode => match (self.wind.mode, dialect) {
                 (Mode::Natural, Dialect::Legacy) => Value::Text("natural"),
                 (Mode::Straight, Dialect::Legacy) => Value::Text("normal"),
                 (Mode::Natural, Dialect::Numeric) => Value::Int(0),
                 (Mode::Straight, Dialect::Numeric) => Value::Int(1),
             },
-            Setting::Gear => self.wind.active_speed().gear()?,
-            Setting::Speed if dialect == Dialect::Legacy => self.wind.straight_percent()?,
-            Setting::Speed => self.wind.active_speed().percent()?,
-            Setting::NaturalLevel => self.wind.natural_percent()?,
+            Setting::Gear => Value::Int(self.wind.gear().into()),
+            Setting::NaturalLevel if self.wind.mode == Mode::Straight => Value::Int(0),
+            Setting::Speed | Setting::NaturalLevel => {
+                Value::Int(self.wind.percent().ok_or(code::FAILED)?.into())
+            }
             Setting::Swing => flag_value(self.oscillating, dialect),
-            Setting::Angle => Value::Int(self.angle.ok_or(code::FAILED)?.into()),
+            Setting::Angle => Value::Int(self.angle.into()),
             Setting::ChildLock => flag_value(self.child_lock, dialect),
             Setting::Buzzer if dialect == Dialect::Legacy => Value::Int(i32::from(self.buzzer)),
-            Setting::Buzzer => Value::Bool(self.buzzer),
+            Setting::Buzzer => Value::Bool(self.buzzer != 0),
             Setting::Brightness => Value::Int(self.brightness.into()),
             Setting::OffDelay => Value::Int(
                 i32::try_from(self.remaining_ms.div_ceil(1000)).map_err(|_| code::FAILED)?,
@@ -133,29 +141,33 @@ impl Fan {
 
     fn write(&mut self, setting: Setting, dialect: Dialect, value: Value) -> Result<(), i32> {
         let legacy = dialect == Dialect::Legacy;
+        if !self.on && setting.requires_power(dialect) {
+            return Err(if legacy {
+                code::POWER_OFF
+            } else {
+                code::FAILED
+            });
+        }
         match setting {
             Setting::Power => self.set_power(flag(value, dialect)?),
-            Setting::Mode => self.wind.set_mode(mode(value, dialect)?),
-            Setting::Gear => self.wind.set_active_speed(Speed::Gear(level(value, 1, 4)?)),
+            Setting::Mode => self.wind.mode = mode(value, dialect)?,
+            Setting::Gear => self.select_speed(Speed::Gear(level(value, 1, 4)?)),
             Setting::Speed => {
                 let percent = level(value, 1, 100)?;
+                self.select_speed(Speed::Percent(percent));
                 if legacy {
-                    self.wind.set_straight_percent(percent);
-                } else {
-                    self.wind.set_active_speed(Speed::Percent(percent));
+                    self.wind.mode = Mode::Straight;
                 }
             }
             Setting::NaturalLevel => self.wind.set_natural_percent(level(value, 0, 100)?),
             Setting::Swing => self.oscillating = flag(value, dialect)?,
             Setting::Angle => {
-                self.angle = Some(level(value, if legacy { 0 } else { 30 }, 120)?);
-                if legacy {
-                    self.oscillating = true;
-                }
+                self.angle = level(value, if legacy { 0 } else { 30 }, 120)?;
+                self.oscillating = true;
             }
             Setting::ChildLock => self.child_lock = flag(value, dialect)?,
-            Setting::Buzzer if legacy => self.buzzer = level(value, 0, 1)? == 1,
-            Setting::Buzzer => self.buzzer = flag(value, dialect)?,
+            Setting::Buzzer if legacy => self.buzzer = level(value, 0, 2)?,
+            Setting::Buzzer => self.buzzer = u8::from(flag(value, dialect)?),
             Setting::Brightness => self.brightness = level(value, 0, if legacy { 2 } else { 100 })?,
             Setting::OffDelay => {
                 let maximum = if legacy { i32::MAX } else { 36_000 };

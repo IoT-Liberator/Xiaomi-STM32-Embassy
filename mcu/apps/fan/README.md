@@ -1,26 +1,64 @@
 # Smartmi fan application
 
-The library runs the settings and property logic for three exact model IDs.
-The [board profiles](../../boards/fan-boards/src/lib.rs) identify which UART
-dialect is observed for each model, along with known pins and peripherals.
-The [shared link](../../crates/smartmi-link/src/lib.rs) owns UART framing.
+The [fan](src/lib.rs) holds the requested state. The [property map](src/properties.rs)
+translates two radio dialects into that state. The [shared link](../../crates/smartmi-link/src/lib.rs)
+handles line framing, polling and revision-specific replies. The [board profiles](../../boards/fan-boards/src/lib.rs)
+describe observed pins and peripherals. No application request can drive an output.
 
-| Model ID | MCU versions inspected | Property dialect | Evidence |
-| --- | --- | --- | --- |
-| `zhimi.fan.za3` | 0013 | Named MiIO | Offline inspection and [public UART observations](https://github.com/deviant-aut/esphome-zhimi-miio/blob/main/docs/PROTOCOL.md) |
-| `zhimi.fan.za4` | 0013, 0014 | Named MiIO | Offline inspection confirms the same implemented setter names as za3. The settings model uses the za3 observations for argument syntax and ranges pending za4 captures. |
-| `zhimi.fan.za5` | 0018, 0024 | Numeric MIoT | Offline inspection establishes the dialect. [Published MIoT properties](https://home.miot-spec.com/spec/zhimi.fan.za5) provide the candidate IDs and ranges. On-device UART parity for individual properties is unverified. |
+| Model ID | MCU revisions inspected | Property dialect |
+| --- | --- | --- |
+| `zhimi.fan.za3` | 0013 | Named MiIO |
+| `zhimi.fan.za4` | 0013, 0014 | Named MiIO |
+| `zhimi.fan.za5` | 0018, 0024 | Numeric MIoT |
 
-Both dialects model power, speed, wind mode, oscillation, swing angle, child
-lock, buzzer, display brightness and an off delay. The application stores a
-requested gear or a percentage without inferring the conversion between them.
-Defaults describe a fresh simulation, with demand initially off. On za5 a
-simulator can supply a climate sample, or leave it unavailable. The library
-exposes no board startup, motor commands, profile for the stock loader, or
-release image. Motor power, feedback, protection and PCB population need
-physical qualification before implementing any of those paths.
+## What the simulation models
 
-From the MCU workspace, run `cargo test -p fan -p fan-boards` for the
-hand-authored fixtures. Board tests distinguish static observations from
-deployment support. Application tests check UART exchanges and settings,
-including legacy power-off rejection, mode changes, and numeric range handling.
+The reference applications ran offline on the CortexSim STM32F030C8 model
+with a synthetic radio and an erased EEPROM peer. Their runs continued past
+unmodeled register accesses, including I2C2 own-address and timer registers.
+The resulting UART exchanges identify settings behaviour under those conditions.
+The exact MCU and populated components remain unconfirmed.
+
+All three models start off, in straight mode, at 1% speed with swing disabled,
+a 120° angle, no child lock and no timer. ZA3 and ZA4 report gear 0 until the
+first power or gear selection, with brightness 0 and buzzer level 2. ZA5 reports
+gear 1, brightness 100 and buzzer enabled. These values depend on the EEPROM
+fixture. With no EEPROM peer, ZA5 instead reported natural mode, zero brightness
+and a disabled buzzer. The application stores no settings across resets.
+
+The [speed model](src/wind.rs) retains an exact percentage when one is requested.
+A gear request selects the corresponding preset. Both dialects showed the same
+presets and the same transitions at 27/28, 54/55 and 80/81 percent.
+
+| Gear | Preset | Percentages reporting this gear |
+| --- | --- | --- |
+| 1 | 1% | 1–27 |
+| 2 | 35% | 28–54 |
+| 3 | 74% | 55–80 |
+| 4 | 100% | 81–100 |
+
+A valid gear request switches on any fan. ZA5 also accepts a percentage while
+off. Both dialects allow panel settings while off and reject changes to mode,
+swing, angle and the off delay. ZA3 and ZA4 also require power for the named
+speed setters. Their `natural_level` replaces the current speed. Setting it to
+zero keeps that speed and restores straight mode. A nonzero `speed_level` also
+selects straight mode. ZA5 preserves the selected mode on speed changes.
+Setting an angle enables swing in both dialects.
+
+## Limits and checks
+
+* ZA5 reference runs reported 25.0 °C and 50% before a sample arrived, even
+  with no sensor peer. The application reports missing measurements until a
+  valid sample arrives. The [sensor scenarios](../../../sim/f0/scenarios/climate.rs)
+  exercise I2C2, both SHT3x addresses and failure recovery with synthetic frames.
+* Some ZA5 reference batches processed only the first SET. The shared link
+  returns a status for each item and commits only when the full reply fits.
+  This preserves a trailing power-off request.
+* The simulation models settings and time. It does not qualify a motor, feedback
+  path, interlock, display, EEPROM layout, radio update or loader.
+
+From `mcu/`, run `cargo test --locked -p fan -p fan-boards` for host checks.
+With the `thumbv6m-none-eabi` target installed, run
+`cargo test --locked --release --manifest-path ../sim/cortexsim/Cargo.toml --test f0`
+for the [UART scenarios](../../../sim/f0/scenarios/fan.rs) on the simulated core.
+The simulation probe has no boot vectors or release image.

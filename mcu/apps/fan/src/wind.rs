@@ -1,6 +1,5 @@
-//! Discrete and stepless requests share the same wind mode state.
-
-use smartmi_link::{Value, code};
+//! Gear and percentage are two views of one speed. A gear selects a preset,
+//! but writing a percentage keeps that exact value within its gear.
 
 /// Airflow pattern requested by the user.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -21,80 +20,70 @@ pub enum Speed {
 }
 
 impl Speed {
-    pub(super) fn gear(self) -> Result<Value, i32> {
+    // Measured at each transition in both UART dialects. The inverse mapping
+    // selects one specific preset within each range.
+    fn gear(self) -> u8 {
         match self {
-            Self::Gear(n) => Ok(Value::Int(n.into())),
-            Self::Percent(_) => Err(code::FAILED),
+            Self::Gear(n) => n,
+            Self::Percent(1..=27) => 1,
+            Self::Percent(28..=54) => 2,
+            Self::Percent(55..=80) => 3,
+            Self::Percent(_) => 4,
         }
     }
 
-    pub(super) fn percent(self) -> Result<Value, i32> {
+    fn percent(self) -> Option<u8> {
         match self {
-            Self::Percent(n) => Ok(Value::Int(n.into())),
-            Self::Gear(_) => Err(code::FAILED),
+            Self::Gear(1) => Some(1),
+            Self::Gear(2) => Some(35),
+            Self::Gear(3) => Some(74),
+            Self::Gear(4) => Some(100),
+            Self::Gear(_) => None,
+            Self::Percent(n) => Some(n),
         }
     }
 }
 
 #[derive(Clone)]
 pub(super) struct Wind {
-    straight: Speed,
-    natural: Option<Speed>,
+    pub(super) mode: Mode,
+    // Legacy startup reports gear 0 and speed 1 until a level is selected.
+    selected: Option<Speed>,
 }
 
 impl Wind {
-    pub(super) const fn new() -> Self {
+    pub(super) const fn new(selected: Option<Speed>) -> Self {
         Self {
-            straight: Speed::Gear(1),
-            natural: None,
-        }
-    }
-
-    pub(super) const fn mode(&self) -> Mode {
-        if self.natural.is_some() {
-            Mode::Natural
-        } else {
-            Mode::Straight
+            mode: Mode::Straight,
+            selected,
         }
     }
 
     pub(super) const fn active_speed(&self) -> Speed {
-        match self.natural {
+        match self.selected {
             Some(speed) => speed,
-            None => self.straight,
+            None => Speed::Gear(1),
         }
     }
 
-    pub(super) fn set_mode(&mut self, mode: Mode) {
-        match mode {
-            Mode::Natural => {
-                self.natural.get_or_insert(self.straight);
-            }
-            Mode::Straight => {
-                self.straight = self.active_speed();
-                self.natural = None;
-            }
-        }
+    pub(super) fn gear(&self) -> u8 {
+        self.selected.map_or(0, Speed::gear)
     }
 
-    pub(super) fn set_active_speed(&mut self, speed: Speed) {
-        *self.natural.as_mut().unwrap_or(&mut self.straight) = speed;
+    pub(super) fn percent(&self) -> Option<u8> {
+        self.active_speed().percent()
     }
 
-    pub(super) fn set_straight_percent(&mut self, percent: u8) {
-        self.straight = Speed::Percent(percent);
-        self.natural = None;
+    pub(super) fn select(&mut self, speed: Speed) {
+        self.selected = Some(speed);
     }
 
     pub(super) fn set_natural_percent(&mut self, percent: u8) {
-        self.natural = (percent != 0).then_some(Speed::Percent(percent));
-    }
-
-    pub(super) fn straight_percent(&self) -> Result<Value, i32> {
-        self.straight.percent()
-    }
-
-    pub(super) fn natural_percent(&self) -> Result<Value, i32> {
-        self.natural.map_or(Ok(Value::Int(0)), Speed::percent)
+        if percent == 0 {
+            self.mode = Mode::Straight;
+        } else {
+            self.mode = Mode::Natural;
+            self.select(Speed::Percent(percent));
+        }
     }
 }

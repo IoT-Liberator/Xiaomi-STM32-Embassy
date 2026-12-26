@@ -2,11 +2,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod identity;
 mod legacy;
 mod numeric;
 mod session;
 mod wire;
 
+pub use identity::Revision;
 pub use session::Link;
 pub use wire::{Frame, UartTx};
 

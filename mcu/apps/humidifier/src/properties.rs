@@ -16,6 +16,7 @@ enum Property {
     WaterLevel,
     Dry,
     Temperature,
+    Fahrenheit,
     RelativeHumidity,
     Alarm,
     Brightness,
@@ -34,6 +35,7 @@ impl Property {
             (2, 7) => Some(Self::WaterLevel),
             (2, 8) => Some(Self::Dry),
             (3, 7) => Some(Self::Temperature),
+            (3, 8) => Some(Self::Fahrenheit),
             (3, 9) => Some(Self::RelativeHumidity),
             (4, 1) => Some(Self::Alarm),
             (5, 2) => Some(Self::Brightness),
@@ -63,11 +65,21 @@ impl Properties for Humidifier {
             Property::Clean => Ok(Value::Bool(self.clean_requested)),
             Property::Fault => measurement(observations.fault_code, 15),
             Property::WaterLevel => measurement(observations.water_level, 128),
-            Property::Temperature => observations
-                .temperature_tenths_celsius
-                .filter(|value| (-400..=1250).contains(value))
-                .map(Value::DecimalTenths)
-                .ok_or(FAILED),
+            property @ (Property::Temperature | Property::Fahrenheit) => {
+                let celsius = observations
+                    .temperature_tenths_celsius
+                    .filter(|value| (-400..=1250).contains(value))
+                    .ok_or(FAILED)?;
+                let tenths = if matches!(property, Property::Fahrenheit) {
+                    // Round once, to the nearest tenth. The validated Celsius
+                    // range keeps the scaled value within a signed 16-bit word.
+                    let scaled = celsius * 9;
+                    (scaled + 2 * scaled.signum()) / 5 + 320
+                } else {
+                    celsius
+                };
+                Ok(Value::DecimalTenths(tenths))
+            }
             Property::RelativeHumidity => measurement(observations.relative_humidity_percent, 100),
             Property::ActualSpeed => measurement(observations.actual_speed_rpm, 2000),
         }
@@ -91,6 +103,7 @@ impl Properties for Humidifier {
             Property::Fault
             | Property::WaterLevel
             | Property::Temperature
+            | Property::Fahrenheit
             | Property::RelativeHumidity
             | Property::ActualSpeed => return Err(NOT_WRITABLE),
         }
@@ -146,6 +159,25 @@ mod tests {
         assert_eq!(unit.write_numeric(2, 1, Value::Bool(true)), Ok(()));
         assert_eq!(unit.demand(), Demand::Manual(FanLevel::Three));
         assert_eq!(unit.read_numeric(2, 6), Ok(Value::Int(65)));
+    }
+
+    #[test]
+    fn both_temperature_units_follow_the_same_observation() {
+        let mut unit = Humidifier::default();
+        for (celsius, fahrenheit) in [(-400, -400), (-3, 315), (0, 320), (251, 772), (1250, 2570)] {
+            unit.observe(Observations {
+                temperature_tenths_celsius: Some(celsius),
+                ..Observations::default()
+            });
+            assert_eq!(
+                unit.read_numeric(3, 8),
+                Ok(Value::DecimalTenths(fahrenheit))
+            );
+            assert_eq!(unit.write_numeric(3, 8, Value::Int(0)), Err(NOT_WRITABLE));
+            assert_eq!(unit.read_numeric(3, 7), Ok(Value::DecimalTenths(celsius)));
+        }
+        unit.observe(Observations::default());
+        assert_eq!(unit.read_numeric(3, 8), Err(FAILED));
     }
 
     #[test]

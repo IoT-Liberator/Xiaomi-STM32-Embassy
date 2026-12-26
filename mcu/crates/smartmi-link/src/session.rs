@@ -1,4 +1,4 @@
-use core::fmt::Write;
+use crate::{Revision, identity::Announcement};
 
 use crate::wire::Line;
 use crate::{Dialect, Frame, Model, Properties, legacy, numeric};
@@ -6,7 +6,7 @@ use crate::{Dialect, Frame, Model, Properties, legacy, numeric};
 #[derive(Clone, Copy)]
 enum Phase {
     Announce,
-    AwaitModel { deadline: u64 },
+    AwaitIdentity { sent: Announcement, deadline: u64 },
     Poll { at: u64 },
     AwaitDown { deadline: u64 },
     AwaitResult { deadline: u64 },
@@ -16,6 +16,7 @@ enum Phase {
 /// The caller supplies monotonic milliseconds and handles transmission of returned frames.
 pub struct Link {
     model: Model,
+    revision: Option<Revision>,
     phase: Phase,
     rx: [u8; miio_device::LINE_MAX],
     len: usize,
@@ -23,10 +24,11 @@ pub struct Link {
 }
 
 impl Link {
-    /// Start a session for an exact product ID.
+    /// Start a model-only session without claiming a particular MCU version.
     pub const fn new(model: Model) -> Self {
         Self {
             model,
+            revision: None,
             phase: Phase::Announce,
             rx: [0; miio_device::LINE_MAX],
             len: 0,
@@ -34,11 +36,21 @@ impl Link {
         }
     }
 
+    /// Simulate a specific reference revision, including the version and BLE lines.
+    pub const fn simulate(revision: Revision) -> Self {
+        Self {
+            revision: Some(revision),
+            ..Self::new(revision.model())
+        }
+    }
+
     /// Advance the transmit side, including timeouts for an unanswered exchange.
     pub fn poll(&mut self, now_ms: u64) -> Option<Frame> {
         match self.phase {
-            Phase::Announce => self.announce(now_ms),
-            Phase::AwaitModel { deadline } if now_ms >= deadline => self.announce(now_ms),
+            Phase::Announce => self.announce(Announcement::first(self.revision), now_ms),
+            Phase::AwaitIdentity { sent, deadline } if now_ms >= deadline => {
+                self.announce(sent, now_ms)
+            }
             Phase::Poll { at } if now_ms >= at => self.get_down(now_ms),
             Phase::AwaitDown { deadline } | Phase::AwaitResult { deadline }
                 if now_ms >= deadline =>
@@ -80,9 +92,14 @@ impl Link {
         }
         let line = core::str::from_utf8(&self.rx[..len]).ok()?;
         match self.phase {
-            Phase::AwaitModel { deadline } | Phase::AwaitResult { deadline }
-                if now_ms < deadline && line == "ok" =>
-            {
+            Phase::AwaitIdentity { sent, deadline } if now_ms < deadline && line == "ok" => {
+                if let Some(next) = sent.next(self.revision) {
+                    return self.announce(next, now_ms);
+                }
+                self.schedule_poll(now_ms);
+                None
+            }
+            Phase::AwaitResult { deadline } if now_ms < deadline && line == "ok" => {
                 self.schedule_poll(now_ms);
                 None
             }
@@ -95,12 +112,8 @@ impl Link {
                         self.schedule_poll(now_ms);
                         None
                     }
-                    "MIIO_model_req" => self.announce(now_ms),
                     _ => {
-                        let frame = match self.model.dialect() {
-                            Dialect::Numeric => numeric::reply(line, properties),
-                            Dialect::Legacy => legacy::reply(command, properties),
-                        }?;
+                        let frame = self.respond(line, command, properties)?;
                         self.phase = Phase::AwaitResult {
                             deadline: reply_deadline(now_ms),
                         };
@@ -112,14 +125,36 @@ impl Link {
         }
     }
 
-    fn announce(&mut self, now_ms: u64) -> Option<Frame> {
+    fn respond(
+        &self,
+        line: &str,
+        command: &str,
+        properties: &mut impl Properties,
+    ) -> Option<Frame> {
+        // CA4 announces its identity at startup but rejects both downlink requests.
+        if self.revision != Some(Revision::Ca4V17) {
+            match command {
+                "MIIO_model_req" => return Announcement::Model.frame(self.model, self.revision),
+                "MIIO_mcu_version_req" if self.revision.is_some() => {
+                    return Announcement::Version.frame(self.model, self.revision);
+                }
+                _ => {}
+            }
+        }
+        match self.model.dialect() {
+            Dialect::Numeric => numeric::reply(line, properties, self.revision),
+            Dialect::Legacy => legacy::reply(command, properties),
+        }
+    }
+
+    fn announce(&mut self, sent: Announcement, now_ms: u64) -> Option<Frame> {
         self.discard_partial_line();
-        let mut frame = Line::new();
-        write!(frame, "model {}", self.model.id()).ok()?;
-        self.phase = Phase::AwaitModel {
+        let frame = sent.frame(self.model, self.revision)?;
+        self.phase = Phase::AwaitIdentity {
+            sent,
             deadline: reply_deadline(now_ms),
         };
-        Some(frame.finish())
+        Some(frame)
     }
 
     fn discard_partial_line(&mut self) {

@@ -9,7 +9,7 @@ mod properties;
 mod wind;
 
 use fan_boards::BoardProfile;
-use smartmi_link::Model;
+use smartmi_link::{Dialect, Model};
 use wind::Wind;
 pub use wind::{Mode, Speed};
 
@@ -65,27 +65,29 @@ pub struct Fan {
     on: bool,
     wind: Wind,
     oscillating: bool,
-    angle: Option<u8>,
+    angle: u8,
     // These are protocol settings only. They are not wired to I/O.
     child_lock: bool,
-    buzzer: bool,
+    // Legacy accepts levels 0..=2. Numeric MIoT uses false/true.
+    buzzer: u8,
     brightness: u8,
     remaining_ms: u64,
     climate: Option<Climate>,
 }
 
 impl Fan {
-    /// Create an initially off simulation instance. The settings are not persisted.
+    /// Start off using the simulated erased-EEPROM settings. No persistence is modeled.
     pub const fn new(board: &'static BoardProfile) -> Self {
+        let legacy = matches!(board.model().dialect(), Dialect::Legacy);
         Self {
             board,
             on: false,
-            wind: Wind::new(),
+            wind: Wind::new(if legacy { None } else { Some(Speed::Gear(1)) }),
             oscillating: false,
-            angle: None,
+            angle: 120,
             child_lock: false,
-            buzzer: false,
-            brightness: 0,
+            buzzer: if legacy { 2 } else { 1 },
+            brightness: if legacy { 0 } else { 100 },
             remaining_ms: 0,
             climate: None,
         }
@@ -100,11 +102,11 @@ impl Fan {
     pub const fn demand(&self) -> Demand {
         if self.on {
             Demand::On {
-                mode: self.wind.mode(),
+                mode: self.wind.mode,
                 speed: self.wind.active_speed(),
                 oscillation: if self.oscillating {
                     Oscillation::Enabled {
-                        angle_degrees: self.angle,
+                        angle_degrees: Some(self.angle),
                     }
                 } else {
                     Oscillation::Off
@@ -137,9 +139,17 @@ impl Fan {
         }
     }
 
+    fn select_speed(&mut self, speed: Speed) {
+        self.wind.select(speed);
+        self.on = true;
+    }
+
     fn set_power(&mut self, on: bool) {
-        self.on = on;
-        if !on {
+        if on {
+            // First power-on selects gear 1. Later cycles resume the last speed.
+            self.select_speed(self.wind.active_speed());
+        } else {
+            self.on = false;
             self.remaining_ms = 0;
         }
     }

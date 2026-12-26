@@ -67,17 +67,22 @@ fn legacy_command_round_trips_select_the_exact_model() {
 }
 
 #[test]
-fn legacy_wind_mode_switch_preserves_speed_and_tracks_two_levels() {
+fn legacy_natural_level_replaces_the_speed_until_the_next_speed_request() {
     let mut fan = Fan::new(&ZA3);
     fan.write_legacy("power", Value::Text("on")).unwrap();
     fan.write_legacy("speed_level", Value::Int(60)).unwrap();
     fan.write_legacy("mode", Value::Text("natural")).unwrap();
     assert_eq!(fan.read_legacy("natural_level"), Ok(Value::Int(60)));
+    assert_eq!(
+        fan.write_legacy("speed_level", Value::Int(0)),
+        Err(code::BAD_VALUE)
+    );
+    assert_eq!(fan.read_legacy("natural_level"), Ok(Value::Int(60)));
     fan.write_legacy("natural_level", Value::Int(40)).unwrap();
-    assert_eq!(fan.read_legacy("speed_level"), Ok(Value::Int(60)));
+    assert_eq!(fan.read_legacy("speed_level"), Ok(Value::Int(40)));
     fan.write_legacy("natural_level", Value::Int(0)).unwrap();
     assert_eq!(fan.read_legacy("mode"), Ok(Value::Text("normal")));
-    assert_eq!(fan.read_legacy("speed_level"), Ok(Value::Int(60)));
+    assert_eq!(fan.read_legacy("speed_level"), Ok(Value::Int(40)));
     fan.write_legacy("mode", Value::Text("natural")).unwrap();
     fan.write_legacy("natural_level", Value::Int(40)).unwrap();
     fan.write_legacy("mode", Value::Text("normal")).unwrap();
@@ -119,7 +124,7 @@ fn legacy_angle_enables_oscillation_and_rejects_malformed_values() {
 }
 
 #[test]
-fn za5_wire_speaks_numeric_and_keeps_angle_and_swing_separate() {
+fn za5_angle_enables_swing_and_percentage_preserves_natural_mode() {
     let mut fan = Fan::new(&ZA5);
     let mut link = Link::new(fan.model());
     assert_eq!(link.poll(0).unwrap().as_bytes(), b"model zhimi.fan.za5\r");
@@ -141,7 +146,9 @@ fn za5_wire_speaks_numeric_and_keeps_angle_and_swing_separate() {
         Demand::On {
             mode: Mode::Natural,
             speed: Speed::Percent(45),
-            oscillation: Oscillation::Off,
+            oscillation: Oscillation::Enabled {
+                angle_degrees: Some(90)
+            },
         },
     );
     assert_eq!(
@@ -149,7 +156,15 @@ fn za5_wire_speaks_numeric_and_keeps_angle_and_swing_separate() {
         Err(code::BAD_VALUE)
     );
     assert_eq!(fan.read_numeric(2, 5), Ok(Value::Int(90)));
-    assert_eq!(fan.read_numeric(2, 2), Err(code::FAILED));
+    assert_eq!(fan.read_numeric(2, 2), Ok(Value::Int(2)));
+    fan.write_numeric(2, 1, Value::Bool(false)).unwrap();
+    assert_eq!(fan.demand(), Demand::Off);
+    assert_eq!(fan.read_numeric(2, 3), Ok(Value::Bool(true)));
+    assert_eq!(fan.read_numeric(2, 5), Ok(Value::Int(90)));
+    fan.write_numeric(2, 1, Value::Bool(true)).unwrap();
+    fan.write_numeric(2, 3, Value::Bool(false)).unwrap();
+    assert_eq!(fan.read_numeric(2, 5), Ok(Value::Int(90)));
+    assert_eq!(fan.read_numeric(2, 3), Ok(Value::Bool(false)));
     assert_eq!(fan.read_legacy("power"), Err(code::NOT_FOUND));
 }
 

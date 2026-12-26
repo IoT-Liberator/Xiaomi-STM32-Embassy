@@ -3,22 +3,31 @@ use core::fmt::{self, Write};
 use miio_device::{PropertyRequest, Scalar, parse_property_request};
 
 use crate::wire::Line;
-use crate::{Frame, Properties, Value, code};
+use crate::{Frame, Model, Properties, Revision, Value, code};
 
-pub(crate) fn reply(line: &str, properties: &mut impl Properties) -> Option<Frame> {
+pub(crate) fn reply(
+    line: &str,
+    properties: &mut impl Properties,
+    revision: Option<Revision>,
+) -> Option<Frame> {
     let request = parse_property_request(line.as_bytes());
     request
-        .and_then(|request| result(request, properties).ok())
+        .and_then(|request| result(request, properties, revision).ok())
         .or_else(|| Line::from_line("error \"command error\" -5001"))
 }
 
-fn result(request: PropertyRequest, properties: &mut impl Properties) -> Result<Frame, fmt::Error> {
+fn result(
+    request: PropertyRequest,
+    properties: &mut impl Properties,
+    revision: Option<Revision>,
+) -> Result<Frame, fmt::Error> {
+    let model = revision.map(Revision::model);
     let mut frame = Line::new();
     frame.write_str("result")?;
     match request {
         PropertyRequest::Get { ids, len } => {
             for (siid, piid) in ids.into_iter().take(usize::from(len)) {
-                write_get(&mut frame, properties, siid, piid)?;
+                write_get(&mut frame, properties, siid, piid, model)?;
             }
         }
         PropertyRequest::Set { props, len } => {
@@ -35,6 +44,21 @@ fn result(request: PropertyRequest, properties: &mut impl Properties) -> Result<
                     .write_numeric(item.siid, item.piid, value)
                     .err()
                     .unwrap_or(code::OK);
+                // ZA5 replies without an address when the only SET has no
+                // handler. Keep every address in a batch, including failures.
+                let status = match (model, status) {
+                    (Some(Model::Za5), code::NOT_WRITABLE | code::UNKNOWN) if len == 1 => {
+                        frame.write_str(" -4006")?;
+                        continue;
+                    }
+                    (Some(Model::Za5), code::BAD_VALUE) => -4003,
+                    (Some(Model::Ca4), code::BAD_VALUE)
+                        if matches!((item.siid, item.piid), (2, 5 | 6) | (5, 2)) =>
+                    {
+                        -4002
+                    }
+                    _ => status,
+                };
                 write!(frame, " {} {} {status}", item.siid, item.piid)?;
             }
             *properties = staged;
@@ -43,13 +67,20 @@ fn result(request: PropertyRequest, properties: &mut impl Properties) -> Result<
     Ok(frame.finish())
 }
 
-fn write_get(frame: &mut Line, properties: &impl Properties, siid: u16, piid: u16) -> fmt::Result {
+fn write_get(
+    frame: &mut Line,
+    properties: &impl Properties,
+    siid: u16,
+    piid: u16,
+    model: Option<Model>,
+) -> fmt::Result {
     write!(frame, " {siid} {piid}")?;
     match properties.read_numeric(siid, piid) {
         Ok(value) => {
             write!(frame, " {} ", code::OK)?;
             frame.value(value)
         }
+        Err(code::NOT_FOUND) if model == Some(Model::Za5) => frame.write_str(" -4005"),
         Err(status) => write!(frame, " {status}"),
     }
 }

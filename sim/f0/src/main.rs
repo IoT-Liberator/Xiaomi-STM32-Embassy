@@ -14,7 +14,7 @@ use humidifier::Humidifier;
 use humidifier_boards::CA4;
 use radio::Radio;
 use smartmi_f0_board::UartPins;
-use smartmi_link::{Link, Properties};
+use smartmi_link::{Link, Properties, Revision};
 
 // Simulator-owned words at the bottom of SRAM. The host chooses the board
 // before reset and advances the application clock independently of UART time.
@@ -28,14 +28,22 @@ pub extern "C" fn probe() -> ! {
     // SAFETY: the runner reserves aligned words outside the stack in probe.x.
     match unsafe { SELECTOR.read_volatile() } {
         1 => serve(
+            Revision::Ca4V17,
             CA4.radio_uart,
             Humidifier::default(),
             |_, _| {},
             ca4::sample,
         ),
-        id @ 2..=4 => {
-            let board = [&ZA3, &ZA4, &ZA5][id as usize - 2];
+        id @ (2..=4 | 8 | 9) => {
+            let (board, revision) = match id {
+                2 => (&ZA3, Revision::Za3V13),
+                3 => (&ZA4, Revision::Za4V14),
+                4 => (&ZA5, Revision::Za5V24),
+                8 => (&ZA4, Revision::Za4V13),
+                _ => (&ZA5, Revision::Za5V18),
+            };
             serve(
+                revision,
                 board.radio_uart,
                 Fan::new(board),
                 Fan::elapse,
@@ -47,12 +55,14 @@ pub extern "C" fn probe() -> ! {
 }
 
 fn serve<A: Properties>(
+    revision: Revision,
     pins: UartPins,
     mut appliance: A,
     advance: impl Fn(&mut A, u64),
     sample: impl Fn(&mut A),
 ) -> ! {
-    let mut link = Link::new(appliance.model());
+    assert!(appliance.model() == revision.model());
+    let mut link = Link::simulate(revision);
     let mut uart = Radio::start(pins);
     let mut now = 0_u64;
     // SAFETY: aligned, probe-owned status word in the reserved area.
