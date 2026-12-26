@@ -26,8 +26,8 @@ fn each_cell_is_the_word_of_the_layout_document() {
         (Cell::TEMP_UNIT, 0x02E0),
         (Cell::HW_VERSION, 0x0240),
         (Cell::I2C_ERRORS, 0x0058),
-        (Cell::FILTER_UID_LO, 0x0400),
-        (Cell::FILTER_UID_HI, 0x0404),
+        (Cell::FILTER_ID_LO, 0x0400),
+        (Cell::FILTER_ID_HI, 0x0404),
     ] {
         assert_eq!(address(cell), at, "{cell:?}");
     }

@@ -65,7 +65,7 @@ fn a_captured_image_is_recognised_and_its_settings_are_in_range() {
 fn a_captured_image_holds_nothing_outside_the_documented_fields() {
     let Some(image) = captured() else { return };
     assert_eq!(image.len(), SIZE);
-    let ours = [Cell::FILTER_UID_LO, Cell::FILTER_UID_HI].map(|cell| {
+    let ours = [Cell::FILTER_ID_LO, Cell::FILTER_ID_HI].map(|cell| {
         let at = usize::from(Cell::mapping(cell.index()).unwrap().1);
         at..at + 4
     });

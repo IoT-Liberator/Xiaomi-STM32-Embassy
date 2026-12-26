@@ -30,16 +30,16 @@ static IMAGE: embassy_sync::blocking_mutex::CriticalSectionMutex<
     core::cell::Cell<Option<&'static [u8; mb3::SIZE]>>,
 > = embassy_sync::blocking_mutex::CriticalSectionMutex::new(core::cell::Cell::new(None));
 pub use mb3::Cell;
-pub use mb3::FilterUid;
+pub use mb3::FilterId;
 static SETTINGS: Storage<Layout, { Cell::COUNT }> = Storage::new(EEPROM, Layout::new(crate::MODEL));
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct FilterRequest {
-    uid: Option<[u8; 7]>,
+    filter_id: Option<[u8; 7]>,
     used: Option<u32>,
 }
 static FILTER: embassy_sync::blocking_mutex::CriticalSectionMutex<core::cell::Cell<FilterRequest>> =
     embassy_sync::blocking_mutex::CriticalSectionMutex::new(core::cell::Cell::new(FilterRequest {
-        uid: None,
+        filter_id: None,
         used: None,
     }));
 static SAVE: embassy_sync::signal::Signal<
@@ -77,19 +77,19 @@ pub fn save_filter_use(used: u32) {
 }
 
 /// Identity associated with the running account, or the state recovered at boot.
-pub fn filter_uid() -> FilterUid {
-    FILTER.lock(|request| request.get().uid).map_or_else(
-        || SETTINGS.filter_uid().unwrap_or(FilterUid::Unset),
-        FilterUid::Known,
+pub fn filter_id() -> FilterId {
+    FILTER.lock(|request| request.get().filter_id).map_or_else(
+        || SETTINGS.filter_id().unwrap_or(FilterId::Unset),
+        FilterId::Known,
     )
 }
 
 /// Pair a complete tag read with its adopted use or the unchanged stock word.
-pub fn save_filter(uid: [u8; 7], adopted_use: Option<u32>) {
+pub fn save_filter(filter_id: [u8; 7], adopted_use: Option<u32>) {
     let stored = value(Cell::FILTER_USE);
     FILTER.lock(|request| {
         request.set(FilterRequest {
-            uid: Some(uid),
+            filter_id: Some(filter_id),
             used: adopted_use.or(request.get().used).or(stored),
         });
     });
@@ -145,7 +145,7 @@ pub async fn run<B: embedded_hal_async::i2c::I2c>(
             && let Some(used) = pending.used
         {
             if SETTINGS
-                .persist_filter_use(bus, &mut embassy_time::Delay, pending.uid, used)
+                .persist_filter_use(bus, &mut embassy_time::Delay, pending.filter_id, used)
                 .await
             {
                 FILTER.lock(|request| {
