@@ -6,6 +6,11 @@ use super::{host::Host, image::*, machine::*};
 use bus::{attach, Access};
 use std::{cell::Cell, collections::BTreeSet, rc::Rc};
 
+/// Pair each flash store at the peripheral with its CPU watchpoint.
+pub fn observe_flash(m: &Machine, request: Rc<Cell<Option<u8>>>) {
+    attach(m, FLASH, Access::Flash(request));
+}
+
 /// The captured receiver accesses reserved USART1 words after a 1 KiB STX
 /// packet. The reference bench supplies zero-initialized storage at those
 /// offsets. This experiment makes no claim about the physical device.

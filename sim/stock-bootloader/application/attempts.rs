@@ -120,6 +120,7 @@ fn silent_window(m: &mut Machine) {
 /// for an image. The loader itself is the sole writer of the flag here.
 pub(super) fn silent_recovery(m: &mut Machine, slot: &[u8]) {
     m.stop_at_app = false;
+    m.observe_recovery();
     silent_window(m);
     assert_eq!(m.first_poll_record, Some(encoded(0)));
     assert_eq!(record(m), encoded(0));

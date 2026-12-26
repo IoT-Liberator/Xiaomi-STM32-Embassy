@@ -131,11 +131,12 @@ impl Probe {
         self.vector(irq, name);
         let pending = self.profile.exti() + 20;
         let edges = (1 << line) | other;
-        self.wr(pending, edges);
+        // Deliver an unrelated vector at the same time. Its pending bit
+        // belongs to another handler, even when both share EXTI_PR.
+        let unrelated = if line == 0 { 1 << 4 } else { 1 };
+        self.raise_edges(edges | unrelated);
         self.call(name, 0, 0);
-        // Inspect the acknowledgement before applying write-one-to-clear.
-        assert_eq!(self.rd(pending), edges, "EXTI acknowledgement");
-        self.wr(pending, 0);
+        assert_eq!(self.rd(pending), unrelated, "EXTI acknowledgement");
     }
 
     fn check_stopped(&self, stopped: bool) {

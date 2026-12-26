@@ -95,7 +95,11 @@ impl Peripheral for Registers {
                 }
             }
         }
-        words.insert(addr, value);
+        if addr == p.exti() + 20 {
+            *words.entry(addr).or_default() &= !value;
+        } else {
+            words.insert(addr, value);
+        }
     }
 }
 
@@ -174,6 +178,14 @@ impl Probe {
 
     pub fn rd(&self, addr: u32) -> u32 {
         self.mcu.mem.read32(addr)
+    }
+
+    /// Inject pending edges as the external lines would. Only a guest
+    /// write of ones to EXTI_PR can acknowledge them.
+    pub fn raise_edges(&self, edges: u32) {
+        self.words
+            .borrow_mut()
+            .insert(self.profile.exti() + 20, edges);
     }
 
     pub fn wr(&mut self, addr: u32, value: u32) {

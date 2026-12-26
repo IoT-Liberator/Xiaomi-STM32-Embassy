@@ -16,6 +16,7 @@ pub(super) enum Access {
     GpioInput(Rc<Cell<u64>>),
     ReservedUart(Rc<ReservedUart>),
     HoldPll,
+    Flash(Rc<Cell<Option<u8>>>),
 }
 
 struct Observed {
@@ -89,7 +90,14 @@ impl Peripheral for Observed {
             }
             _ => {}
         }
-        self.device.write_sized(sys, offset, size, value)
+        let erase =
+            matches!(self.access, Access::Flash(_)) && offset == 0x10 && value & (1 << 16) != 0;
+        let requests = || sys.p.f4.flash_erase_req.borrow().len();
+        let before = erase.then(requests);
+        self.device.write_sized(sys, offset, size, value);
+        if let Some(n) = before {
+            assert_eq!(requests(), n + 1, "erase rejected or mass erase requested");
+        }
     }
     fn peek(&self, offset: u32) -> Option<u32> {
         self.device.peek(offset)
@@ -143,6 +151,10 @@ impl Peripheral for Observed {
         self.device.dma_step(sys, requests)
     }
     fn flash_store(&mut self, sys: &System, addr: u32, size: u32, value: u32, cells: &[Cell<u8>]) {
+        if let Access::Flash(request) = &self.access {
+            assert_eq!(size, 1, "expected byte programming");
+            assert!(request.replace(Some(value as u8)).is_none());
+        }
         self.device.flash_store(sys, addr, size, value, cells)
     }
 }

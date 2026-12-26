@@ -7,6 +7,7 @@ use cortexsim_core::{
     cpu::Memory,
     mcu::{Mcu, Stop},
 };
+use std::{cell::Cell, rc::Rc};
 
 pub const RECORD_ADDR: u32 = 0x2003_fff0;
 pub const RCC: u32 = 0x4002_3800;
@@ -26,6 +27,7 @@ pub enum Exit {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Changes {
     pub erases: Vec<u32>,
+    pub inexact: Vec<(u32, u8)>,
     pub writes: Vec<(u32, u8)>,
     pub operations: Vec<Operation>,
 }
@@ -59,6 +61,9 @@ pub struct Machine {
     pub fill: u8,
     pub chunk_ms: u64,
     pub first_poll_record: Option<u32>,
+    recovery: bool,
+    requested: Rc<Cell<Option<u8>>>,
+    pub expect_overlap: bool,
     boot: Vec<u8>,
 }
 impl Machine {
@@ -85,19 +90,38 @@ impl Machine {
             fill: 0,
             chunk_ms: 100,
             first_poll_record: None,
+            recovery: false,
+            requested: Rc::default(),
+            expect_overlap: false,
             boot: bytes[..0x8000].to_vec(),
         };
         m.observe();
         m
     }
     fn observe(&mut self) {
+        super::observation::observe_flash(self, Rc::clone(&self.requested));
         self.mcu.sys.watch_writes(Some((0x4000_0000, 0xe010_0000)));
         assert!(self.mcu.sys.swd.add_watch(1, BASE, SIZE as u32) >= 0);
         assert!(self.mcu.sys.swd.add_watch(2, VECTOR + 4, 4) >= 0);
     }
+    /// Stop immediately after each USART1 data or FLASH_CR store. The
+    /// return stub must leave all flag updates to the loader.
+    pub fn observe_recovery(&mut self) {
+        assert!(self.host.polls.is_empty());
+        for addr in [USART1 + 4, FLASH + 16] {
+            assert!(self.mcu.sys.swd.add_watch(1, addr, 4) >= 0);
+        }
+        self.recovery = true;
+    }
     pub fn reboot(&mut self, retain_ram: bool) {
         let data = self.bytes(BASE, SIZE);
         let mut next = Self::from_flash(&data, std::mem::take(&mut self.host));
+        next.mcu
+            .sys
+            .p
+            .f4
+            .uart_instant_tx
+            .set(self.mcu.sys.p.f4.uart_instant_tx.get());
         next.fill = self.fill;
         next.stop_at_app = self.stop_at_app;
         next.chunk_ms = self.chunk_ms;
@@ -133,6 +157,16 @@ impl Machine {
     }
     fn capture_operations(&mut self) {
         for (cycle, addr, value) in self.mcu.sys.take_watched_writes() {
+            // The silent recovery test checks that every line is get_down.
+            // Read RAM at the instruction writing the first line terminator,
+            // independently of UART serialization and host scheduling.
+            if self.recovery
+                && addr == USART1 + 4
+                && value as u8 == b'\r'
+                && self.first_poll_record.is_none()
+            {
+                self.first_poll_record = Some(self.reg(RECORD_ADDR));
+            }
             if addr == FLASH + 16 && value & START_ERASE == START_ERASE {
                 let sector = (value >> 3) & 15;
                 assert!((2..8).contains(&sector));
@@ -164,7 +198,7 @@ impl Machine {
             };
             let host = &mut self.host;
             let debug = &mut self.debug;
-            let polls = host.polls.len();
+
             let stop = self.mcu.run_until(until, &mut |sys, _| {
                 let mut reply = Vec::new();
                 {
@@ -181,11 +215,20 @@ impl Machine {
                 }
                 Ok(None)
             });
-            if polls == 0 && !self.host.polls.is_empty() {
-                self.first_poll_record = Some(self.reg(RECORD_ADDR));
-            }
             self.capture_operations();
+            if self.recovery && matches!(stop, Stop::Watch(_, 1)) {
+                // A data watchpoint stops at the instruction after the store.
+                assert!(
+                    (BASE..FLAG).contains(&self.pc()),
+                    "store outside the loader"
+                );
+            }
             match stop {
+                Stop::Watch(addr, 1)
+                    if self.recovery && (addr == USART1 + 4 || addr == FLASH + 16) =>
+                {
+                    self.mcu.resume_watch();
+                }
                 Stop::Watch(addr, 1) if (BASE..BASE + SIZE as u32).contains(&addr) => {
                     self.mcu.resume_watch();
                     assert!(
@@ -193,6 +236,14 @@ impl Machine {
                         "unexpected write outside slots"
                     );
                     let byte = self.mcu.mem.read8_raw(addr);
+                    let request = self.requested.take().expect("unobserved flash store");
+                    if request != byte {
+                        assert!(
+                            self.expect_overlap && addr >= SECONDARY,
+                            "inexact programming"
+                        );
+                        self.changes.inexact.push((addr, request));
+                    }
                     self.changes.operations.push(Operation::Program(addr, byte));
                     self.changes.writes.push((addr, byte));
                 }
@@ -228,6 +279,7 @@ impl Machine {
     pub fn check(&self) {
         assert!(self.matches(BASE, &self.boot), "loader sectors changed");
         assert_eq!(self.mcu.sys.strict_errors(), 0);
+        assert!(self.requested.get().is_none());
         assert_eq!(
             self.mcu.sys.p.f4.flash_programmed.get(),
             self.changes.writes.len() as u64

@@ -130,7 +130,9 @@ fn staging(boot: &[u8], n: usize, copy: bool) {
 fn oversize(boot: &[u8]) {
     let big = app(0x22, 0x38000);
     let mut m = Machine::new(boot, 0, &primary_slot(), &big, Host::silent());
+    m.expect_overlap = true;
     let h = m.follow();
+    assert!(!h[0].1.inexact.is_empty());
     assert!(h.len() <= 4 && h.last().unwrap().0 == Exit::Reset);
     assert!(h[0]
         .1
