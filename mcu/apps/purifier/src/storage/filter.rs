@@ -11,7 +11,7 @@ use purifier_core::{FilterLife, Wear, WearBands, curve};
 use purifier_sensors::filter::{Accounting, accept_replacement_or_newer};
 
 const VALID: u32 = 1 << 31;
-/// Running seconds between EEPROM saves and tag checks (v17 `0x0800F274`: every 300 passes).
+/// Running seconds between EEPROM saves and tag checks (v17: every 300 passes).
 pub const SAVE_PASSES: u32 = 300;
 static LIFE: AtomicU32 = AtomicU32::new(0);
 static RESET: AtomicBool = AtomicBool::new(false);
@@ -56,7 +56,7 @@ pub fn reset() {
     RESET.store(true, Ordering::Relaxed);
 }
 
-/// Set the filter use (MIIO 9:2, v17 `0x0801223C`): saved to the EEPROM and to the tag.
+/// Set the filter use (MIIO 9:2): saved to the EEPROM and to the tag.
 pub fn set_use(weighted_s: u32) {
     if let Some(tag) = crate::storage::tag_task::latest() {
         SET_USE.lock(|request| request.set(Some((tag.uid, weighted_s))));
@@ -94,7 +94,7 @@ fn publish(life: FilterLife) {
     }
 }
 
-/// v17 `0x0800F358`..`0x0800F37A`, every [`SAVE_PASSES`] running seconds: the purified volume
+/// As in v17, every [`SAVE_PASSES`] running seconds: the purified volume
 /// grows by the clean air delivery of the speed the fan is asked for (nothing at a speed outside
 /// the stock list), and the PM2.5 reading joins the AQI mean (13:2, 13:3).
 fn volume(seconds: u32, hz: u32) -> u32 {
@@ -185,7 +185,7 @@ pub async fn filter_task() {
             crate::motor::DEMAND_RPM.load(Ordering::Relaxed) / purifier_boards::RPM_PER_HZ,
         );
         if let Some(stats) = account.tick(wear.map(Wear::half_seconds), pm25, demand, volume) {
-            // v17 0x0800F336..0x0800F478, after 300 running passes.
+            // As v17 after 300 running passes.
             crate::storage::eeprom::add_use_time(stats.running_s);
             crate::storage::eeprom::add(crate::storage::eeprom::Cell::PURIFY_VOLUME, stats.volume);
             crate::storage::eeprom::add(crate::storage::eeprom::Cell::AQI_SUM, stats.aqi);

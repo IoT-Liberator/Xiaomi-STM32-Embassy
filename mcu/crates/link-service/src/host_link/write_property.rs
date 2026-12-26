@@ -43,8 +43,7 @@ impl HostLink {
         self.miio.answer_set(&codes);
     }
 
-    /// One property of a `set_properties`, with the v17 checks and result codes (the SET
-    /// table at RAM `0x20014704`).
+    /// One property of a `set_properties`, with the v17 checks and result codes.
     fn code_for(&mut self, ctl: &mut Controller, index: usize, prop: PropertyWrite) -> i32 {
         let siid = prop.siid;
         if siid == miio_device::EXTENSION_SERVICE {

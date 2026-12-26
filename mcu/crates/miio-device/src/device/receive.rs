@@ -175,7 +175,7 @@ impl Device {
     }
 
     /// The answer to `net` (a network token) or `time posix` (decimal seconds; 0 is no time,
-    /// v17 `0x0800C7C4`). The time itself is not kept: it only sets when to ask again. Anything
+    /// as in v17). The time itself is not kept: it only sets when to ask again. Anything
     /// else is ignored.
     fn accept_query(&mut self, now_ms: u64) {
         let reply = self.rx.get(..self.rx_len).unwrap_or_default();

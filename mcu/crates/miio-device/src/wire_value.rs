@@ -15,7 +15,7 @@ pub(crate) enum WireValue {
     Word(&'static str),
     /// `"35,75,115,150,250"`.
     Bands([u16; 5]),
-    /// `"%x:%x:%x:%x:%x:%x:%x"` of the UID, last byte first (v17 `0x0800CECA`).
+    /// `"%x:%x:%x:%x:%x:%x:%x"` of the UID, last byte first (as v17 sends it).
     Uid([u8; 7]),
     /// `"%02X:…"` of the UID, first byte first.
     UidText([u8; 7]),

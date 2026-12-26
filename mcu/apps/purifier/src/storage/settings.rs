@@ -62,7 +62,7 @@ pub(crate) fn restore_settings(
 }
 
 /// Speeds from the stock values: the level speeds give sleep, the three manual levels and the
-/// Auto steps (v17 speed index map, `0x08018514`), the favorite speed runs Favorite. Each
+/// Auto steps (mapped as in v17), the favorite speed runs Favorite. Each
 /// is kept inside the motor range; speeds outside 300–2200 rpm, or a table that does not
 /// validate, leave the current one.
 pub(crate) fn apply_speeds(

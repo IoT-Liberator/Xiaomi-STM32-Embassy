@@ -18,7 +18,7 @@ pub const BUZZER_TONE_HZ: u32 = 3_100;
 pub const BEEP: purifier_core::beep::BeepConfig = purifier_core::beep::BeepConfig { chirp_ms: 60 };
 /// Button sampling period in milliseconds.
 pub const BUTTON_POLL_MS: u64 = 10;
-/// The rear button pulls its line low. Inferred from the original firmware, not measured.
+/// The rear button pulls its line low. Inferred, not measured.
 pub const BUTTON_ACTIVE_LOW: bool = true;
 /// Touch controller 7-bit I2C address on I2C3.
 pub const TOUCH_ADDR: u8 = 0x10;
@@ -35,8 +35,8 @@ pub const TOUCH: purifier_core::button::ButtonConfig = purifier_core::button::Bu
 };
 
 /// Tach pulses per revolution in the stock speed scale. v17 counts the FG pulses of ten
-/// 500 ms timer ticks (`0x0800CBE8`, period set at `0x0800CDEE`) and stores pulses × 4 / 5 as
-/// `Motor1_Speed` (`0x0800CC44`), so its speed is four times the pulse rate: 15 pulses per
+/// 500 ms timer ticks and takes pulses × 4 / 5 as the
+/// speed, so its speed is four times the pulse rate: 15 pulses per
 /// revolution in the meter's formula. On a 3H the FG rate matches the clock (97 Hz → about
 /// 97 pulses/s), which agrees with the stock setpoints of four rpm per clock Hz.
 pub const TACH_PULSES_PER_REV: u32 = purifier_profiles::motor::MB3.pulses_per_rev;

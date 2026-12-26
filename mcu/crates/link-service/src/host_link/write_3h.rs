@@ -33,7 +33,7 @@ impl HostLink {
                     code::BAD_VALUE
                 }
             }
-            // 6:6 switches the display (v17 `0x08011EB0`): off keeps the brightness and turns
+            // 6:6 switches the display, as in v17: off keeps the brightness and turns
             // the display off; on gives back the kept brightness when the display is off.
             (6, 6, WrittenValue::Bool(on)) => {
                 let now = ctl.settings().brightness;
@@ -53,7 +53,7 @@ impl HostLink {
                 };
                 apply_code(ctl, Request::SetBrightness(target), code::FAILED)
             }
-            // 10:8 sets the motor speed directly in v17 (`0x08012044`): the fan runs at it
+            // 10:8 sets the motor speed directly in v17: the fan runs at it
             // until the next power or mode change.
             (10, 8, WrittenValue::Int(value)) => {
                 if eeprom_values::SPEED_RPM.contains(&value) {
@@ -63,7 +63,7 @@ impl HostLink {
                     code::BAD_VALUE
                 }
             }
-            // 15:4 (v17 `0x0801253C`): the string fills the two 16-byte cola fields.
+            // 15:4 as in v17: the string fills the two 16-byte cola fields.
             (15, 4, WrittenValue::Text) => {
                 // As v17: at most the two fields, a longer value is cut.
                 let mut cola = [0u8; 32];
@@ -93,7 +93,7 @@ impl HostLink {
                         eeprom_values::FAVORITE_RPM.get(usize::from(level)),
                     )
                 {
-                    // v17 `0x08018890`: the favorite speed becomes the listed speed.
+                    // As in v17: the favorite speed becomes the listed speed.
                     values.speeds[eeprom_values::SPEED_FAVORITE] = rpm;
                     self.eeprom_values_changed = true;
                 }
@@ -136,7 +136,7 @@ impl HostLink {
             (9, 1) if eeprom_values::FILTER_MAX_H.contains(&value) => {
                 values.filter_max_h = value.unsigned_abs();
             }
-            // 9:2 sets the filter use in hours (v17 `0x0801223C`): up to the lifetime, and
+            // 9:2 sets the filter use in hours, as in v17: up to the lifetime, and
             // only with a tag to write it to.
             (9, 2) => {
                 if value < 0 || value.unsigned_abs() > values.filter_max_h {
@@ -166,7 +166,7 @@ impl HostLink {
             (13, 6) if EepromValues::aqi_good_ok(value) => values.aqi_good = value.unsigned_abs(),
             (15, 1) => values.app_extra = value,
             (15, 11) => values.country = value,
-            // v17 `0x08019198`: 0 or 1, taken only while the country is 1.
+            // As in v17: 0 or 1, taken only while the country is 1.
             (15, 12) if value == 0 || value == 1 => {
                 if values.country != 1 {
                     return code::OK;

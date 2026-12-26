@@ -18,7 +18,7 @@ the initial use count.
 
 The [CLRC663 driver](../mcu/crates/drivers/clrc663/src/chip.rs) writes a
 register number, issues STOP and then reads one byte in a separate transfer.
-This matches 3H v17 at `0x0801B204`. A combined write/read returned incorrect
+This matches 3H v17. A combined write/read returned incorrect
 values on the observed 3H reader. Its Version register (`0x7F`) returned
 `0x18` and it acknowledged only with PB8 low.
 
@@ -61,7 +61,7 @@ The MCU passes product codes to the host without assigning filter names.
 Code `11` was observed on a grey filter. Other colour and product mappings
 are unconfirmed.
 
-Stock 3H v17 (`0x0800CE28`) remembers the previous UID only in RAM.
+Stock 3H v17 remembers the previous UID only in RAM.
 The Rust application also keeps a UID in [two EEPROM words](EEPROM_LAYOUT.md#7-3h-application-writes).
 The [reconciliation rule](FILTER_LIFE.md#3h-tag-reconciliation) prevents a
 lagging counter on the same filter from reducing the recorded use.

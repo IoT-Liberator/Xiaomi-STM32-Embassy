@@ -1,8 +1,8 @@
 # 3H stock bootloader, update and recovery
 
-This reference covers the AC-M6-B01 bootloader captured with firmware v17.
+This reference covers the AC-M6-B01 bootloader of a unit with firmware v17.
 For startup on all five boards see the [original firmware tests](../sim/stock-bootloader/README.md#original-firmware-startup).
-Only the full 3H flash input contains the loader examined here.
+Only the full 3H flash input contains the loader described here.
 
 **Reproduction.** The Rust [bootloader tests](../sim/stock-bootloader/README.md)
 run both the unmodified loader from sectors 0–1 and a public stand-in on
@@ -19,11 +19,11 @@ original-slot and v17 update-entry tests use the captured flash directly.
 
 **Reading the evidence.** [T] names a Rust test or the helper containing
 its assertions. Shared cases expand into separate tests for each loader.
-[A] identifies a disassembly address. [I] marks an inference.
+[C] marks a confirmed fact without a test of its own. [I] marks an inference.
 
 | Module | What to inspect |
 | --- | --- |
-| [machine](../sim/stock-bootloader/machine.rs) | Reset, execution stops, flash tracing and checks |
+| [machine](../sim/stock-bootloader/machine.rs) | Reset, execution stops, flash monitoring and checks |
 | [decision](../sim/stock-bootloader/decision.rs) | Flag, slot selection, recovery and handoff |
 | [transfer](../sim/stock-bootloader/transfer.rs) | Polls, replies, receiver faults and update entry |
 | [interruption](../sim/stock-bootloader/interruption.rs) | Flash cut points and subsequent boots |
@@ -70,7 +70,7 @@ vector of image X, and the primary slot holds X byte for byte. It says nothing a
    image in §4.2 damaged both slots.
    [T `transfer::long_block`, `transfer::second`, `decision::oversize`]
 7. **No watchdog start or feed was observed.** [T `observation::watchdog`]
-8. **Sectors 0–1 retained the loader.** The traced writes to sector 2 were
+8. **Sectors 0–1 retained the loader.** The observed writes to sector 2 were
    confined to the flag byte, apart from sector erasure.
    [T `machine::Machine::run_for`, `machine::Machine::check`]
 
@@ -79,14 +79,13 @@ vector of image X, and the primary slot holds X byte for byte. It says nothing a
 | Sector | Range | Use | Evidence |
 |---|---|---|---|
 | 0–1 | `0x08000000–0x08007FFF` | bootloader code and data | reset vector; never written [T `machine::Machine::check`] |
-| 2 | `0x08008000–0x0800BFFF` | mode flag = the single byte at `0x08008000` | [A `0x080040B4`] |
-| 3–5 | `0x0800C000–0x0803FFFF` | **primary** slot, `0x34000` bytes: header at `0x0800C000`, vector table at `0x0800C200` | [A `0x08003DEE`], erase set [T `decision::pair`] |
-| 6–7 | `0x08040000–0x0807FFFF` | **staging** (secondary) slot, `0x40000` bytes: header at `0x08040000` | [A `0x08003F90`], erase set [T `transfer::install`] |
+| 2 | `0x08008000–0x0800BFFF` | mode flag = the single byte at `0x08008000` | [C] |
+| 3–5 | `0x0800C000–0x0803FFFF` | **primary** slot, `0x34000` bytes: header at `0x0800C000`, vector table at `0x0800C200` | [C], erase set [T `decision::pair`] |
+| 6–7 | `0x08040000–0x0807FFFF` | **staging** (secondary) slot, `0x40000` bytes: header at `0x08040000` | [C], erase set [T `transfer::install`] |
 
 Slot header: word 0 = CRC, word 1 = total length in bytes counted from the slot base. The CRC
-covers `[slot+8, slot+length)`: reflected polynomial `0xEDB88320`, initial value 0, no final XOR
-[A `0x08003E10` table, `0x08003E58` update]. The independent [image builder](../sim/stock-bootloader/image.rs)
-agrees with the packer [T `models::bitwise_crc_agrees_with_packer`] and
+covers `[slot+8, slot+length)`: reflected polynomial `0xEDB88320`, initial value 0, no final
+XOR [C]. The independent [image builder](../sim/stock-bootloader/image.rs) agrees with the packer [T `models::bitwise_crc_agrees_with_packer`] and
 the bootloader accepts images it produces [T `decision::length`].
 
 ## 3. State diagram
@@ -137,15 +136,14 @@ Every transition is covered by a row in §4–§6.
 | `0x00` | Verify, then jump to the app. USART1 stays silent. | [T `decision::captured::zero_flag`] |
 | `0x01`, `0x5A`, `0x80`, `0xFF` | Update window; when it ends, sector 2 is erased, the flag is programmed to `0x00`, system reset; the next boot takes the flag-zero path. | [T `decision::flag`] |
 
-The code compares against zero only [A `0x080040C0`]. A separate loop for a `0xFF` state with a
-10-pass limit exists [A `0x08003EF6–0x08003F50`] but the state byte is forced to 1 on entry
-[A `0x08003E94`], and the measured window is 100 passes for flag `0xFF` too.
+Only zero is special [C]. A shorter window of 10 passes for a `0xFF` flag exists but is never
+used [C]. The measured window is 100 passes for flag `0xFF` too.
 
 Who writes the flag:
 
 | Writer | Value | When | Evidence |
 |---|---|---|---|
-| v17 app, routine `0x080199F6` | `0x01` (after erasing sector 2) | then waits 200 ms and requests a system reset according to disassembly. The test stops at the flag write. Its caller `0x08011518` handles the keyword `update_fw` in the reply to the application's own `get_down` poll; preconditions and timing: **open question Q1**. | [T `transfer::original_update_entry`], [A `0x08019A24–0x08019A2A`] |
+| v17 app | `0x01` (after erasing sector 2) | then waits 200 ms and requests a system reset [C]. The test stops at the flag write. The app does this on the keyword `update_fw` in the reply to the application's own `get_down` poll; preconditions and timing: **open question Q1**. | [T `transfer::original_update_entry`] |
 | bootloader, start of a transfer | sector 2 erased, so `0xFF` | before staging is erased | [T `transfer::install`] |
 | bootloader, EOT | `0x00` | before the reset | same |
 | bootloader, window expiry | `0x00` | before the reset | [T `decision::flag`] |
@@ -183,20 +181,20 @@ Details that matter:
   The table's "corrupt / same" cell is the case where staging is corrupt in the same way.
 - **CRC field 0 is a bypass.** A primary whose CRC field is zero is started (when no eligible
   staging image is copied over it first) without any
-  integrity check [A `0x08004074`], and without a length check: lengths 0, `0x0FFF`, `0x74000`
-  and `0xFFFFFFFF` all boot [T `decision::unchecked`]. A staging image with CRC field zero is never copied
-  [A `0x08003FC8`].
+  integrity check [C], and without a length check: lengths 0, `0x0FFF`, `0x74000`
+  and `0xFFFFFFFF` all boot [T `decision::unchecked`]. A staging image with CRC field zero
+  is never copied [C].
 - **Length bounds.** Primary: `0x0FFF` rejected, `0x1000`, `0x1001`, `0x33FFF`, `0x34000`
-  accepted [T `decision::length`]; the code's upper limit is `< 0x74000`
-  [A `0x08004050`]. The same range is applied to the primary again right after a copy
-  [A `0x08004018–0x08004022`], so a staging length of exactly `0x74000` would pass the staging
+  accepted [T `decision::length`]; the loader's upper limit
+  is `< 0x74000` [C]. The same range is applied to the primary again right after a
+  copy [C], so a staging length of exactly `0x74000` would pass the staging
   check and fail this one (it cannot fit the slot in any case). Staging is copied only if its length is `> 0x1000`
-  [T `decision::staging`] and `<= 0x74000` [A `0x08003FB0`].
+  [T `decision::staging`] and `<= 0x74000` [C].
 - **The upper limit is larger than the slot.** A CRC-valid staging image of length `0x38000`
   is copied past the end of the primary slot into staging itself; in the model the result is the
   brick loop with both slots destroyed [T `decision::oversize`].
   The exact end state is model-dependent, because the copy programs cells that are not erased
-  (§9); that the copy overwrites staging follows from the copy loop alone [A `0x08003FEA–0x08004006`].
+  (§9); that the copy overwrites staging is certain [C].
   **Our packer must refuse any image longer than `0x34000` bytes including the `0x200` header.**
   v17 is `0x32204` bytes long, so the headroom over stock is `0x1DFC` bytes.
 
@@ -205,16 +203,16 @@ Details that matter:
 The handoff test stops at the application entry [T `decision::handoff`].
 It checks the USART divisors, enable bits and total debug byte count.
 The GPIO and DMA clock details and individual line lengths below are
-observations from the original trace.
+observations of the original loader in the simulator.
 
 | Item | Value | Consequence for our app |
 |---|---|---|
-| Entry | value at `0x0800C204`, reached by a call from `0x08003E04` (LR = `0x08003E07`) | returning enters the update loop (§5.1); never return by accident |
+| Entry | value at `0x0800C204`, reached by a call, so LR points into the loader | returning enters the update loop (§5.1); never return by accident |
 | VTOR | `0x0800C200` | — |
 | Stack pointer | **not** loaded from `0x0800C200`; still the bootloader's stack (within `0x40` bytes below its initial value) | the app must set MSP itself before using the stack in earnest |
 | PRIMASK | 0, thread mode | interrupts are globally enabled |
 | NVIC | lines 15, 57, 58, 70 left enabled | disable and clear NVIC before installing handlers |
-| SysTick | `CTRL = 0x5` measured: running, interrupt disabled (the bit is cleared at [A `0x080041A4`]) | reprogram it |
+| SysTick | `CTRL = 0x5` measured: running, interrupt disabled (the loader clears the bit [C]) | reprogram it |
 | Clocks | PLL from HSE selected, `PLLCFGR = 0x22400E08` (same as v17's app, PINMAP §clocks) | do not assume reset-state RCC |
 | Peripherals left on | USART1 and USART2 enabled (`BRR 0x1E6` and `0xF3`), GPIOA/B/C, DMA2 clocks | reset them (RCC reset registers) first |
 | Flash | locked | — |
@@ -227,12 +225,12 @@ observations from the original trace.
 |---|---|---|
 | Link | USART1 (PA9/PA10, AF7), divisor `0x1E6` — the MIIO link of PINMAP, 115200 baud if HSE is 16 MHz [I, as in PINMAP] | [T `decision::handoff`] for the registers |
 | Debug text | USART2, transmit only | [T `decision::handoff`] |
-| Poll | the bootloader sends `get_down` + CR and waits up to 100 ms for a reply | [T `transfer::window`], [A `0x08004B14`] timeout argument |
+| Poll | the bootloader sends `get_down` + CR and waits up to 100 ms for a reply | [T `transfer::window`], timeout [C] |
 | Passes | exactly 100, then flag = 0 and reset | [T `transfer::window`] |
 | Silent peer | The captured loader produced 99 intervals of 141 ms in virtual time on CortexSim `dc4942a`. The test accepts 130–150 ms. The stand-in with instantaneous TX produced 205 ms per interval. | [T `transfer::original_window`, `transfer::public_window`] |
-| Accepted reply | second space-separated token begins with `update_fw`; the first token and a trailing CR are not checked | [T `transfer::reply`], [A `0x0800421A–0x08004246`] |
+| Accepted reply | second space-separated token begins with `update_fw`; the first token and a trailing CR are not checked | [T `transfer::reply`], [C] |
 | Ignored replies | `down none`, `ok`, `error`, `update_fw` alone, a near-miss keyword | [T `transfer::reply`] |
-| On acceptance | sends a 14-byte `result` line (text at `0x080050B4`), then starts the receiver | [T `transfer::reply`] |
+| On acceptance | sends a 14-byte `result` line, then starts the receiver | [T `transfer::reply`] |
 
 USART1 stayed silent on the flag-zero path [T `decision::captured::zero_flag`].
 The monitor saw no GPIO input reads with pins held low or high on that path
@@ -241,8 +239,8 @@ and RAM markers remain open (Q5).
 
 ### 5.1 Entering the window by returning from the app
 
-`0x08003DEC` calls the app entry [A `0x08003E04`]; if that call returns, main continues at
-`0x080040EC` into the same delay and update loop as for a non-zero flag [A `0x080040EC–0x08004106`].
+The loader calls the app entry. If that call returns, the loader continues with the same delay
+and update loop as for a non-zero flag [C].
 
 | App behaviour before returning | Result | Evidence |
 |---|---|---|
@@ -255,26 +253,26 @@ intact, had not touched the bootloader's RAM, left interrupts unmasked and SysTi
 had not reconfigured clocks, USART1, GPIO or the SysTick reload. The stub is nine instructions
 long [T `transfer::returns`]. The [boot-attempt tests](BOOT_ATTEMPT.md#tests) also exercise the compiled Rust application.
 
-## 6. The XMODEM-like receiver (`0x080043AC`)
+## 6. The XMODEM-like receiver
 
 | Behaviour | Measured | Evidence |
 |---|---|---|
 | Start | erase sector 2 (flag now `0xFF`), erase sectors 6 and 7, then send `C` | [T `transfer::install`] |
-| Modes | XMODEM-CRC (CRC-16, polynomial `0x1021`, big-endian) first; after 32 unanswered `C` it switches to NAK and 8-bit checksum | [T `transfer::checksum`], [A `0x080042C8`] |
+| Modes | XMODEM-CRC (CRC-16, polynomial `0x1021`, big-endian) first; after 32 unanswered `C` it switches to NAK and 8-bit checksum | [T `transfer::checksum`], [C] |
 | Block size | 128 bytes (SOH). Data is programmed to `0x08040000 + offset` as each block arrives, then ACK | [T `transfer::install`] |
 | Sequence | 8-bit, wraps: 288 blocks received in order | [T `transfer::wrap`] |
 | Bad check value, bad complement | NAK, block accepted on resend | [T `transfer::retry`] |
 | Repeated block (previous number) | ACK, not written again | same |
 | Out-of-sequence block (a later number) | More than 40 NAKs with no cancellation in 60 s of virtual time | [T `transfer::missing`] |
-| Waiting for a block | 500 ms per byte wait [A `0x08004308`]. 32 failed waits for a block start (the counter at [A `0x08004420`] also counts unexpected bytes, not only timeouts): the first time, while still in CRC mode, this switches to checksum mode [A `0x080044D4–0x080044E2`]; otherwise → three CAN, back to polling. The pass counter is *not* restarted. | [T `transfer::stalled`] |
-| Error budget | 25 [A `0x080043C6`], refilled by each new block. Repeats of the already-acknowledged block spend it: 24 repeats are acknowledged, the 25th is answered with a cancel. | [T `transfer::repeating`] |
+| Waiting for a block | 500 ms per byte wait [C]. 32 failed waits for a block start (unexpected bytes count too, not only timeouts [C]): the first time, while still in CRC mode, this switches to checksum mode [C]; otherwise → three CAN, back to polling. The pass counter is *not* restarted. | [T `transfer::stalled`] |
+| Error budget | 25 [C], refilled by each new block. Repeats of the already-acknowledged block spend it: 24 repeats are acknowledged, the 25th is answered with a cancel. | [T `transfer::repeating`] |
 | CAN CAN from the sender | ACK, back to polling | [T `transfer::cancelled`] |
 | EOT | erase sector 2, flag = `0x00`, ACK, system reset | [T `transfer::install`] |
 | Missing EOT | not needed for installation: a complete, CRC-valid staging image is installed at the next flag-zero boot anyway | [T `transfer::incomplete`] |
 | Empty transfer (EOT at once) | staging is erased all the same; primary keeps running | [T `transfer::empty`] |
 | **Second transfer in one session** | the staging write offset is not reset: the retry is written after the aborted bytes and cannot validate. A retry after the bootloader has reset works. | [T `transfer::second`] |
-| **1024-byte block (STX)** | With the register model in §9, only the initial `C` appeared in the receiver log through 36 s of virtual time from reset. No staging byte was programmed. The flag stayed at `0xFF`. A cold boot with a silent host ran 100 polls and returned to the primary image. [T `transfer::captured::long_packet`] **Static evidence.** STX selects a `0x400`-byte receive [A `0x0800445E`], yet a good block is written with a fixed length of `0x80` [A `0x08004594`], and the packet buffer at `0x20002308` is followed `0x14C` bytes later by other RAM objects including the UART handles at `0x20002574` and `0x200025B4` [A `0x080043E2`, `0x08002E08`]. So even a "working" 1K transfer would store one eighth of the data, and the receive overwrites live RAM; what the real device does after that is unpredictable [I]. Never send STX. | as cited |
-| Image size limit | none found in the receiver. More than `0x40000` bytes was **not tested**: Q4. | [A `0x08004288`] |
+| **1024-byte block (STX)** | With the register model in §9, only the initial `C` appeared in the receiver log through 36 s of virtual time from reset. No staging byte was programmed. The flag stayed at `0xFF`. A cold boot with a silent host ran 100 polls and returned to the primary image. [T `transfer::captured::long_packet`] **Why.** STX selects a `0x400`-byte receive, yet a good block is written with a fixed length of `0x80`, and the packet buffer holds only `0x14C` bytes. Other data of the loader follows it, including its UART state [C]. So even a "working" 1K transfer would store one eighth of the data, and the receive overwrites live RAM; what the real device does after that is unpredictable [I]. Never send STX. | as cited |
+| Image size limit | none found in the receiver. More than `0x40000` bytes was **not tested**: Q4. | [C] |
 
 The receiver validates nothing about the image. Validation is the CRC check at the next boot (§4.2).
 
@@ -297,10 +295,10 @@ the carriage return after byte 14. See also [end-to-end simulation](END_TO_END_S
 
 ## 7. Power-cut behaviour
 
-Each cut stops execution when the trace records the Nth erase command or
+Each cut stops execution when the monitor records the Nth erase command or
 byte program. The test takes the resulting flash bytes into a fresh CPU,
 RAM and peripheral state with a silent host. The model updates flash at
-the operation boundary and accounts for busy time separately. The trace
+the operation boundary and accounts for busy time separately. The monitor
 cannot establish when a physical cell finishes changing. Sampling uses
 one pair of synthetic images and excludes torn operations (Q6).
 
@@ -337,14 +335,14 @@ copy it and start it at every boot. From there only the app can reopen the windo
 
 ## 9. Model limits
 
-The [test harness](../sim/stock-bootloader/README.md) runs one captured
-revision and a public stand-in. Only the captured cases provide evidence
-about the original loader. Other revisions or units may differ.
+The [test harness](../sim/stock-bootloader/README.md) runs one original
+revision and a public stand-in. Only the cases with the original loader
+describe it. Other revisions or units may differ.
 
 - **Time and interrupts.** CortexSim executes the instruction stream,
   including delay loops, with the STM32F412 clock model and a 16 MHz HSE.
   SysTick exceptions and peripheral delays use simulated time. The nominal
-  100 ms delay argument [A `0x08004116`] does not determine the measured
+  100 ms delay [C] does not determine the measured
   poll interval (§5). External interrupt traffic and real elapsed time
   remain unverified. [T `observation::update_window_peripherals`]
 - **Repeatability.** The staged boot comparison varies RAM fill and host
@@ -382,9 +380,9 @@ about the original loader. Other revisions or units may differ.
 
 | ID | What remains uncertain |
 | --- | --- |
-| Q1 | The v17 command table routes `update_fw` to the update routine through a poll reply. The routine sends no reply itself. Exact timing, trailing characters and any fan or door preconditions are unconfirmed. The [stand-in application](../sim/standin/README.md) makes simplifying assumptions. |
+| Q1 | v17 takes `update_fw` as a reply to its poll and enters the update. It sends no reply itself. Exact timing, trailing characters and any fan or door preconditions are unconfirmed. The [stand-in application](../sim/standin/README.md) makes simplifying assumptions. |
 | Q2 | Poll intervals and receiver waits use virtual time. Hardware timing remains unverified. |
-| Q3 | The flash capture does not establish option-byte settings, write protection, the hardware watchdog option or brownout behavior. |
+| Q3 | The flash contents do not establish option-byte settings, write protection, the hardware watchdog option or brownout behavior. |
 | Q4 | The model ends at `0x0807FFFF`. It cannot characterize access beyond the end of flash. |
 | Q5 | No sampled boot path uses a GPIO to enter the window. Untested startup paths and reset causes remain possible. |
 | Q6 | Flash operations are atomic in the harness. Power loss during a single erase or program is unmodeled. |

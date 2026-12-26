@@ -29,7 +29,7 @@ repeatability. The application still has to recognise the layout.
 a 32-byte page or the configured end returns `Range` without bus traffic.
 An empty write sends nothing. All five models keep requested and confirmed
 values separately, so a change arriving during read-back can still be saved.
-A successful MIIO setter acknowledges a change in RAM before EEPROM confirmation.
+A successful MIIO write acknowledges a change in RAM before EEPROM confirmation.
 
 ## 3H
 

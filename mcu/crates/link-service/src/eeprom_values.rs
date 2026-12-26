@@ -6,9 +6,9 @@
 
 use purifier_profiles::whole_hz::STOCK_PM25_BANDS;
 pub use purifier_profiles::{MB3_CADR as CADR, MB3_FAVORITE_RPM as FAVORITE_RPM};
-/// Range a MIIO 10:x speed write accepts (v17 `0x08018514`), rpm.
+/// Range a MIIO 10:x speed write accepts, as in v17, rpm.
 pub const SPEED_RPM: core::ops::RangeInclusive<i32> = 300..=2200;
-/// Range of MIIO 9:1, the filter lifetime in hours (v17 `0x08018B9C`).
+/// Range of MIIO 9:1, the filter lifetime in hours, as in v17.
 pub const FILTER_MAX_H: core::ops::RangeInclusive<i32> = 2000..=6000;
 /// Position of [`EepromValues::speeds`] entries: 10:1 … 10:7.
 pub const SPEED_FAVORITE: usize = 6;
@@ -82,14 +82,14 @@ impl EepromValues {
     }
 
     /// Whether `value` is a "good" threshold v17 accepts: strictly between the first and the
-    /// third band limit (`0x080180CC`).
+    /// third band limit.
     #[must_use]
     pub fn aqi_good_ok(value: i32) -> bool {
         let [low, _, high, ..] = STOCK_PM25_BANDS;
         value > i32::from(low) && value < i32::from(high)
     }
 
-    /// Purified volume for `seconds` at `rpm` (v17 `0x08018CFC`): nothing at a speed that is
+    /// Purified volume for `seconds` at `rpm`, as in v17: nothing at a speed that is
     /// not in the list.
     #[must_use]
     pub fn volume_for(seconds: u32, rpm: u32) -> u32 {
