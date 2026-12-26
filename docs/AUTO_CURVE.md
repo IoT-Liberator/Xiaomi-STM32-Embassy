@@ -51,7 +51,7 @@ measured on the original firmware, on the 3H with two settings memories. 4 Pro
 and Smartmi follow each reading. Their originals look at the air every two seconds.
 
 With no fresh observation, normal Auto falls back to the profile's sleep
-speed. The [4 and 4 Pro application](../mcu/apps/app-purifier/src/lib.rs)
+speed. The [4 and 4 Pro application](../mcu/apps/purifier/src/lib.rs)
 also starts at that speed for 500 ms. The [nominal profiles](../mcu/crates/profiles/src/lib.rs)
 and [band selector](../mcu/crates/purifier-core/src/profile.rs) define these
 policies.
@@ -175,5 +175,5 @@ rotation for faults and leaves the clock command open-loop, like v17
   writes, inactive curves and stale generations.
 - The [common test](../sim/cortexsim/tests/functions/curve.rs) compares the running curve
   with the formula on every model. The [3H scenarios](../sim/cortexsim/tests/curve.rs)
-  add reports, a restart and the speeds of the unit. [Nominal control tests](../mcu/apps/app-purifier/tests/replay.rs)
+  add reports, a restart and the speeds of the unit. [Nominal control tests](../mcu/apps/purifier/tests/replay.rs)
   exercise Elite and 4 Pro band selection separately.

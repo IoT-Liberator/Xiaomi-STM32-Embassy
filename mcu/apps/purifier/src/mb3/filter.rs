@@ -1,0 +1,187 @@
+//! Counts weighted running time: each running second wears the filter by the PM2.5 class of
+//! the latest reading, as v17 does; stopped time does not count. The recognised EEPROM image
+//! supplies the starting values and the "good" threshold; a filter tag seen for the first time
+//! since start replaces the use with the value stored on the tag, as v17 does (`0x0800CE28`),
+//! and the use is written back to that tag (`rfid.rs`). The use goes to the EEPROM every
+//! [`SAVE_PASSES`] running seconds and at once after a reset (`nv.rs`), as v17 does.
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use embassy_time::{Duration, Ticker, Timer};
+use purifier_core::{FilterLife, Wear, WearBands, curve};
+use purifier_sensors::filter::{Accounting, accept_replacement_or_newer};
+
+const VALID: u32 = 1 << 31;
+/// Running seconds between EEPROM saves and tag checks (v17 `0x0800F274`: every 300 passes).
+pub const SAVE_PASSES: u32 = 300;
+static LIFE: AtomicU32 = AtomicU32::new(0);
+static RESET: AtomicBool = AtomicBool::new(false);
+/// Filter use set over MIIO 9:2, weighted seconds; taken when [`SET_USE_PENDING`] is set.
+static SET_USE: AtomicU32 = AtomicU32::new(0);
+static SET_USE_PENDING: AtomicBool = AtomicBool::new(false);
+/// Filter lifetime set over MIIO 9:1, hours; 0 = no change.
+static SET_MAX: AtomicU32 = AtomicU32::new(0);
+/// Latest PM2.5 value the control loop used, with [`VALID`] set when there is one.
+static PM: AtomicU32 = AtomicU32::new(0);
+
+/// The PM2.5 value of this control tick, for the wear of the coming seconds.
+pub fn note_pm(pm25: Option<u16>) {
+    PM.store(pm25.map_or(0, |v| VALID | u32::from(v)), Ordering::Relaxed);
+}
+
+fn latest_pm() -> Option<u16> {
+    let value = PM.load(Ordering::Relaxed);
+    if value & VALID == 0 {
+        None
+    } else {
+        u16::try_from(value & 0xFFFF).ok()
+    }
+}
+
+/// The wear bands of this unit: the stock PM2.5 limits with the EEPROM "good" threshold.
+fn bands() -> WearBands {
+    let [_, b1, b2, b3, b4, b5] =
+        curve::anchor_x(crate::mb3::nv::value(crate::mb3::nv::Cell::AQI_GOOD));
+    WearBands::from_thresholds([b1, b2, b3, b4, b5]).unwrap_or(STOCK_BANDS)
+}
+
+const STOCK_BANDS: WearBands = match WearBands::from_thresholds(purifier_boards::STOCK_PM25_BANDS) {
+    Some(bands) => bands,
+    None => panic!("stock PM2.5 bands"),
+};
+
+/// New filter: life back to 100 % at the next second, saved to the EEPROM and to the tag.
+pub fn reset() {
+    RESET.store(true, Ordering::Relaxed);
+}
+
+/// Set the filter use (MIIO 9:2, v17 `0x0801223C`): saved to the EEPROM and to the tag.
+pub fn set_use(weighted_s: u32) {
+    SET_USE.store(weighted_s, Ordering::Relaxed);
+    SET_USE_PENDING.store(true, Ordering::Release);
+}
+
+/// Set the filter lifetime in hours (MIIO 9:1); the EEPROM write is the caller's.
+pub fn set_max_hours(hours: u32) {
+    SET_MAX.store(hours, Ordering::Relaxed);
+}
+
+/// Latest filter life, or unknown until a recognised image has been read.
+pub fn life() -> Option<FilterLife> {
+    let value = LIFE.load(Ordering::Relaxed);
+    if value & VALID == 0 {
+        None
+    } else {
+        let [low, high, life_pct, _] = value.to_le_bytes();
+        Some(FilterLife {
+            life_pct,
+            used_hours: u16::from_le_bytes([low, high]),
+        })
+    }
+}
+
+fn publish(life: FilterLife) {
+    let value = VALID | (u32::from(life.life_pct) << 16) | u32::from(life.used_hours);
+    if LIFE.swap(value, Ordering::Relaxed) != value {
+        defmt::info!(
+            "filter: used={} h life={} %",
+            life.used_hours,
+            life.life_pct
+        );
+        crate::status::wake();
+    }
+}
+
+/// v17 `0x0800F358`..`0x0800F37A`, every [`SAVE_PASSES`] running seconds: the purified volume
+/// grows by the clean air delivery of the speed the fan is asked for (nothing at a speed outside
+/// the stock list), and the PM2.5 reading joins the AQI mean (13:2, 13:3).
+fn volume(seconds: u32, hz: u32) -> u32 {
+    use link_service::stock::{FAVORITE_RPM, Stock};
+    // The speed list is in rpm, four per hertz, rounded down to the clock (390 rpm -> 97 Hz).
+    let rpm = FAVORITE_RPM
+        .iter()
+        .copied()
+        .find(|rpm| rpm / u32::from(purifier_boards::RPM_PER_HZ) == hz)
+        .unwrap_or(0);
+    Stock::volume_for(seconds, rpm)
+}
+
+/// Seed the account at startup and count each second of applied fan drive.
+#[embassy_executor::task]
+pub async fn filter_task() {
+    while crate::mb3::nv::state() == crate::mb3::nv::NvState::Pending {
+        Timer::after_millis(100).await;
+    }
+    let Some((used, max)) = crate::mb3::nv::filter_seed() else {
+        return;
+    };
+    let mut account = Accounting::<SAVE_PASSES>::from_stored(used, max);
+    publish(account.life());
+    let mut ticker = Ticker::every(Duration::from_secs(1));
+    loop {
+        ticker.next().await;
+        if let Some(tag) = crate::mb3::rfid::TAG.try_take()
+            && let Some(decision) = account.reconcile(
+                tag,
+                crate::mb3::nv::filter_uid(),
+                accept_replacement_or_newer,
+            )
+        {
+            if decision.adopted {
+                defmt::info!(
+                    "filter: tag use {} s taken (other filter: {})",
+                    decision.tag_s,
+                    decision.other_filter
+                );
+                crate::mb3::nv::save_filter_use(account.stored_use());
+            } else {
+                defmt::warn!(
+                    "filter: tag use {} s is behind the EEPROM ({} s); keeping the EEPROM",
+                    decision.tag_s,
+                    account.stored_use()
+                );
+            }
+            crate::mb3::nv::save_filter_uid(tag.uid);
+        }
+        if RESET.swap(false, Ordering::Relaxed) {
+            defmt::info!("filter: reset");
+            account.reset();
+            crate::mb3::nv::save_filter_use(0);
+            if let Some((uid, _)) = account.write_back() {
+                crate::mb3::rfid::note_use(uid, 0);
+                crate::mb3::rfid::write_now();
+            }
+        }
+        if SET_USE_PENDING.swap(false, Ordering::Acquire) {
+            let used = SET_USE.load(Ordering::Relaxed);
+            defmt::info!("filter: use set to {} s", used);
+            account.set_use(used);
+            crate::mb3::nv::save_filter_use(used);
+            if let Some((uid, _)) = account.write_back() {
+                crate::mb3::rfid::note_use(uid, used);
+                crate::mb3::rfid::write_now();
+            }
+        }
+        let max = SET_MAX.swap(0, Ordering::Relaxed);
+        if max != 0 {
+            account.set_max_hours(max);
+        }
+        let running = crate::mb3::APPLIED_HZ.load(Ordering::Relaxed) > 0;
+        // The "good" threshold can change over MIIO (13:6).
+        let pm25 = latest_pm();
+        let wear = bands().classify(running, pm25);
+        let demand =
+            u32::from(crate::mb3::DEMAND_RPM.load(Ordering::Relaxed) / purifier_boards::RPM_PER_HZ);
+        if let Some(stats) = account.tick(wear.map(Wear::half_seconds), pm25, demand, volume) {
+            // v17 0x0800F336..0x0800F478, after 300 running passes.
+            crate::mb3::nv::add_use_time(stats.running_s);
+            crate::mb3::nv::add(crate::mb3::nv::Cell::PURIFY_VOLUME, stats.volume);
+            crate::mb3::nv::add(crate::mb3::nv::Cell::AQI_SUM, stats.aqi);
+            crate::mb3::nv::add(crate::mb3::nv::Cell::AQI_SAMPLES, 1);
+            crate::mb3::nv::save_filter_use(account.stored_use());
+            crate::mb3::rfid::write_now();
+        }
+        if let Some((uid, used)) = account.write_back() {
+            crate::mb3::rfid::note_use(uid, used);
+        }
+        publish(account.life());
+    }
+}

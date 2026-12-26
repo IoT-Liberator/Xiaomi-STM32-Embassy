@@ -22,6 +22,8 @@ pub enum Field {
     TargetRpm,
     Door,
     Product(Extra),
+    Stored(super::Address),
+    DisplayOn,
 }
 
 /// Additional values kept out of the v17 wire cache.

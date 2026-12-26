@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use drv_ssd1327::{Framebuffer, HEIGHT, WIDTH};
-use gestures_3h::{
+use purifier_ui::keys::{
     CODE_MS, COMBO_FACTORY_MS, COMBO_PAIR_MS, FILTER_MS, Key, POWER_MS, Panel, RESTART_MS,
     SHORT_MS, SOUND_MS,
 };

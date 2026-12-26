@@ -31,14 +31,8 @@ pub enum Startup {
 /// Product-specific properties in report order. A field may have multiple addresses.
 pub type Bindings = &'static [(Address, Field)];
 
-/// The stock 3H has extra EEPROM-backed values and its own read/write conventions.
-#[derive(Clone, Copy)]
-pub enum Properties {
-    /// The 3H: the list and the formats of stock v17.
-    V17,
-    /// Product bindings, followed by any product-specific additions.
-    Mapped(Bindings, Bindings),
-}
+/// Common report fields and model additions in transmission order.
+pub type Properties = (Bindings, Bindings);
 
 /// A static MIIO description supplied by the application.
 pub struct Profile {
@@ -75,18 +69,25 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// Fields that can be sent in a change notification.
+    pub(super) fn reports(&self) -> impl Iterator<Item = &'static (Address, Field)> {
+        let (base, extra) = self.properties;
+        base.iter().chain(extra)
+    }
+
     /// Resolve aliases for both reads and writes.
     #[must_use]
     pub fn field(&self, id: Address) -> Option<Field> {
-        match self.properties {
-            Properties::V17 => None,
-            Properties::Mapped(base, extra) => base
-                .iter()
-                .chain(extra)
-                .chain(self.quiet)
-                .find(|(key, _)| *key == id)
-                .map(|(_, f)| *f),
-        }
+        self.reports()
+            .chain(self.quiet)
+            .find(|(key, _)| *key == id)
+            .map(|(_, f)| *f)
+    }
+
+    /// Whether this profile uses 3H v17's EEPROM and validation rules.
+    #[must_use]
+    pub const fn uses_v17(&self) -> bool {
+        matches!(self.startup, Startup::Legacy(_))
     }
 
     /// The same mapping converts brightness in either direction.
@@ -113,7 +114,25 @@ impl Profile {
             Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife,
             Humidity, Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
         };
+        let v17 = self.uses_v17();
         match field {
+            Fault if v17 && v.fault > 5 => None,
+            Mode if v17 && v.mode > 3 => None,
+            Preset if v17 && !(1..=3).contains(&v.preset) => None,
+            Brightness if v17 && v.brightness > 2 => None,
+            Favorite if v17 => v
+                .ext
+                .favorite_index
+                .filter(|&index| index <= 14)
+                .or_else(|| (v.favorite <= 14).then_some(v.favorite))
+                .map(|index| Spell::Num(index.into())),
+            Pm25 if v17 && v.pm25_wide => v.pm25.map(|pm| Spell::Num(pm.min(1000))),
+            Temperature if v17 => v
+                .temp_deci
+                .filter(|t| (-400..=1250).contains(t))
+                .map(Spell::Deci),
+            Field::Stored((s, p)) => crate::mb3::ext_value(s, p, &v.ext),
+            Field::DisplayOn => (v.brightness <= 2).then_some(Spell::Bool(v.brightness != 2)),
             Power => Some(Spell::Bool(v.power)),
             Fault => Some(Spell::Num(v.fault.into())),
             Mode => Some(Spell::Num(v.mode.into())),
@@ -143,7 +162,10 @@ impl Profile {
                 .motor_rpm
                 .filter(|&rpm| rpm <= self.rpm_limit)
                 .map(Spell::Num),
-            TargetRpm => v.motor_set_rpm.filter(|&rpm| rpm <= 2000).map(Spell::Num),
+            TargetRpm => v
+                .motor_set_rpm
+                .filter(|&rpm| rpm <= if v17 { 3000 } else { 2000 })
+                .map(Spell::Num),
             Door => Some(Spell::Bool(v.door_open)),
             Field::Product(extra) => v.product.value(extra, v),
         }
@@ -151,11 +173,11 @@ impl Profile {
 }
 
 /// The 3H.
-pub static MB3: Profile = Profile {
+pub const MB3: Profile = Profile {
     model: "zhimi.airpurifier.mb3",
     startup: Startup::Legacy(super::BLE_PRODUCT),
-    properties: Properties::V17,
-    quiet: &[],
+    properties: (crate::mb3::REPORT, &[]),
+    quiet: crate::mb3::QUIET,
     rpm_limit: 3000,
     inverted_brightness: true,
     pm_limit: 600,

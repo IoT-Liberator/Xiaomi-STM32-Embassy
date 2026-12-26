@@ -19,7 +19,7 @@ pytestmark = pytest.mark.stock
 @pytest.fixture
 def entry_address(packed_image):
     default = (Path(__file__).resolve().parents[3] /
-               'mcu/target/mb3/thumbv7em-none-eabihf/release/app-3h')
+               'mcu/target/mb3/thumbv7em-none-eabihf/release/purifier')
     path = Path(os.environ.get('AP3H_PACKED_ELF', str(default)))
     if not path.is_file():
         if 'AP3H_PACKED_ELF' in os.environ:

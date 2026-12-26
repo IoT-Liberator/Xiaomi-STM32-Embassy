@@ -134,7 +134,7 @@ the same eleven zeros. Neither can pair a device.
 
 ## Animated gestures
 
-These loops replay the [3H input state machine](../mcu/crates/gestures-3h/src/lib.rs)
+These loops replay the [3H input state machine](../mcu/crates/ui/src/keys/mod.rs)
 at 100 ms intervals. For single-button holds the animation begins when the
 ring appears, one second after pressing. The other boards have
 [their own controls](PANEL_INPUT.md).

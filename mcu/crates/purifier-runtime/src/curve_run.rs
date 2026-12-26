@@ -1,4 +1,4 @@
-//! Feeds the one-minute mean of PM2.5 and asks the curve for the speed. Both cycles use it.
+//! Feeds the one-minute mean of PM2.5 and asks the curve for the speed.
 use crate::Inputs;
 use link_service::{CurveOutput, Front};
 use purifier_core::{Controller, Pm25Mean, curve, demand_ramp, mean};
@@ -19,7 +19,7 @@ impl CurveRun {
         }
     }
 
-    /// The demand in the unit of the board's table: the curve where it applies, else `stepped`.
+    /// RPM enters and leaves the layer. The 3H retains its whole-Hz ramp and 91:30 fields.
     pub(super) fn step(
         &mut self,
         input: Inputs,
@@ -42,6 +42,7 @@ impl CurveRun {
         }
         let set = ctl.current_set();
         let pm25_avg_x10 = self.mean.mean_x10(now_ms);
+        let resolution = ctl.rpm_per_curve_unit();
         let out = self.layer.step(&demand_ramp::Inputs {
             now_ms,
             // Row 1, including a condition that came and went since the previous pass.
@@ -59,9 +60,9 @@ impl CurveRun {
                     auto_no_reading: ctl.auto_no_reading().unwrap_or(0),
                 }),
             mean_x10: pm25_avg_x10,
-            stepped,
+            stepped: stepped / resolution,
             floor: if set == Some(curve::CurveSet::Auto) {
-                floor
+                floor / resolution
             } else {
                 0
             },
@@ -71,6 +72,6 @@ impl CurveRun {
             curve_target: out.curve_target,
             ramp_cmd: out.ramp_cmd,
         };
-        (out.demand, telemetry)
+        (out.demand.saturating_mul(resolution), telemetry)
     }
 }

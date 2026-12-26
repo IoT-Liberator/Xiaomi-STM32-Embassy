@@ -1,7 +1,5 @@
-//! One pass of the control loop, without executor, peripherals or storage format: the readings and
-//! the supervisor's state go in, the wanted speed and what to report come out. [`Cycle`] is for
-//! the 3H, [`NominalCycle`] for the other four models. The control loop of each application
-//! calls them.
+//! One pass of the control loop. The readings and supervisor's state go in,
+//! the wanted speed and what to report come out.
 #![no_std]
 #![forbid(unsafe_code)]
 use core::future::Future;
@@ -9,11 +7,9 @@ use embassy_futures::select::{Either3, Either4, select3, select4};
 use link_service::SupervisorLevels;
 
 mod curve_run;
+mod cycle;
 mod fresh_readings;
-mod hz_cycle;
-mod rpm_cycle;
-pub use hz_cycle::{Cycle, Effects};
-pub use rpm_cycle::{NominalCycle, NominalEffects};
+pub use cycle::{Cycle, Effects};
 
 /// The winning wakeup. A UART win still requires draining the other mailboxes.
 pub type Wake<U, P, T, E> = Either4<U, Either3<P, T, E>, (), ()>;

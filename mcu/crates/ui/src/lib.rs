@@ -25,6 +25,8 @@ mod effect;
 mod feedback;
 pub mod fmt;
 pub mod gfx;
+pub mod keys;
+pub mod panel;
 pub use effect::{Edge, Effect};
 mod profile;
 pub use pairing_qr as qr;

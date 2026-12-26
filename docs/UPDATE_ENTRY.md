@@ -24,7 +24,7 @@ the first standstill indication after the request, up to
 drive and 500 ms without tachometer pulses. Reaching the time limit does
 not prove the rotor is stationary.
 
-[The entry routine](../mcu/boards/board-3h/src/update_entry.rs) masks
+[The entry routine](../mcu/boards/purifier-boards/src/update_entry.rs) masks
 interrupts, stops the clock. With
 the supervisor interrupt masked, the timer gate can still close. The
 routine erases sector 2 and programs the single flag byte at `0x08008000`
@@ -43,7 +43,7 @@ Every image of these three and of the Elite carries the name of its board follow
 ` stock-loader`. `cargo xtask pack` refuses an ELF without it. **An application without
 such a way could be replaced only over SWD.**
 
-These three have the [hand-over](../mcu/boards/purifier-ports/src/board/loader.rs).
+These three have the [hand-over](../mcu/boards/purifier-boards/src/board/loader.rs).
 
 The controller stops the fan and what charges the air, waits for standstill or one
 second and masks interrupts. It erases one page of 2 KiB, programs `01 ff ff ff` at its
@@ -69,7 +69,7 @@ from the host for 60 s counts as failed.
 
 ## Elite
 
-The original application receives the file itself. So does [this firmware](../mcu/boards/purifier-ports/src/board/receive.rs),
+The original application receives the file itself. So does [this firmware](../mcu/boards/purifier-boards/src/board/receive.rs),
 and it leaves the same bytes and the same mark behind:
 
 1. The fan, its supply, plasma and UV go off. A mark of an earlier update is erased

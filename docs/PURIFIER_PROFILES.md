@@ -1,9 +1,11 @@
 # Controller profiles and shared drivers
 
-Each build selects one board, one product and its image layout. The 3H
-application owns its boot protocol and update handoff. The other four
-targets share [one application](../mcu/apps/app-purifier/src/main.rs)
-and a [host-testable control loop](../mcu/apps/app-purifier/src/lib.rs).
+[One application](../mcu/apps/purifier/src/main.rs) selects a board,
+its wire profile and image layout at build time. The 3H adapter owns
+the startup vector handoff and its calibrated speed tables. The other
+boards use [their peripheral bindings](../mcu/apps/purifier/src/peripherals.rs).
+All five use the same motor loop, watchdog policy, settings writer and
+[control cycle](../mcu/crates/purifier-runtime/src/cycle.rs).
 Each has one image, and the [simulation](../sim/cortexsim/README.md) runs its file.
 
 | Product | Model suffix | Embassy peripheral definitions and time driver | Favorite levels | Manual | Auto inputs |
@@ -15,20 +17,20 @@ Each has one image, and the [simulation](../sim/cortexsim/README.md) runs its fi
 | [Smartmi](PINMAP_ZA1.md) | za1 | STM32F103RE, TIM5 | 15 | absent | PM2.5 |
 
 The last three builds use F103 peripheral descriptions on a Cortex-M4F
-target. The [board adapter](../mcu/boards/purifier-ports/PORTS.md) owns
+target. The [board adapter](../mcu/boards/purifier-boards/PORTS.md) owns
 GD32 clock programming, UART division, SPI rate and I²C timing. In particular
 the HAL's internal clock table retains the bootstrap rate on 4 Pro and Smartmi.
 A peripheral added to either port must use the effective frequencies.
 
-## What the applications share
+## Shared control and board differences
 
 | Component | Shared behavior | Board-specific decisions |
 | --- | --- | --- |
-| [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | 3H uses `Cycle` with a clock in Hz. The other targets use `NominalCycle` with RPM. |
-| [Speed profiles](../mcu/crates/profiles/src/lib.rs) | Auto bands, Favorite levels and optional Manual speeds | 3H can restore calibrated tables. Its continuous [AutoCurve](AUTO_CURVE.md) requires explicit activation in simulation. |
+| [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | The cycle requests RPM. The 3H clock uses whole Hz. |
+| [Speed profiles](../mcu/crates/profiles/src/lib.rs) | Auto bands, Favorite levels and optional Manual speeds | 3H can restore calibrated tables. Its continuous [AutoCurve](AUTO_CURVE.md) activates when the companion writes its parameters. |
 | [Motor supervision](SUPERVISOR.md) | Limits, minimum change interval, stall detection and retries | [Pin routing, timer encoding, contacts and deadlines](DRIVERS_DOOR_FAN.md) |
 | [Sensor services](../mcu/crates/purifier-sensors/src/) | Particle frames, Sensirion checksums, storage interfaces and filter accounting primitives | [Product adapters](../mcu/crates/product-inputs/src/) select the frame fields, compensation and layout. The 3H retains its [v17 EEPROM codec](../mcu/crates/eeprom-3h/src/). |
-| [Panel](../mcu/crates/panel-service/README.md) | Rendering, one 6,144-byte framebuffer, brightness and overlays | OLED commands, key roles, gestures, buzzer and indicator wiring vary. See the [display gallery](UI_GALLERY.md). |
+| [Panel](../mcu/crates/ui/PANEL.md) | Rendering, one 6,144-byte framebuffer, brightness and overlays | OLED commands, key roles, gestures, buzzer and indicator wiring vary. See the [display gallery](UI_GALLERY.md). |
 | [MIIO](LINK_SERVICE.md) | Session handling, a controller paired with the right wire profile and [negotiated extensions](MIIO_EXTENSIONS.md#applicability) | Identity, property addresses, units and optional sensors differ. |
 | [Build and image tools](BUILD_TARGETS.md) | One board and one memory map per Cargo invocation | Only the 3H owns its [boot protocol](STOCK_BOOTLOADER.md), recovery record and update flag. |
 
@@ -40,7 +42,7 @@ A peripheral added to either port must use the effective frequencies.
   the fields actually offered by each product. A Smartmi tach reading above
   3,000 RPM is unavailable. A unitless coarse index never becomes PM10 mass.
 * [Sensor input](../mcu/crates/product-inputs/src) separates the secondary
-  H44 word from the PM2.5 measurement. In the [Elite replay](../mcu/apps/app-purifier/tests/replay.rs), changing byte 29
+  H44 word from the PM2.5 measurement. In the [Elite replay](../mcu/apps/purifier/tests/replay.rs), changing byte 29
   from 0 to 1 with PM2.5 fixed at 20 changes the secondary index from 8 to 39 and Auto band from 0 to 4. The
   4 Pro chooses the higher band across 36 combinations. The 4 ends
   a change [one step early near a limit](AUTO_CURVE.md#3h-and-4-near-a-limit).
@@ -63,7 +65,7 @@ A peripheral added to either port must use the effective frequencies.
 * The 4 and 4 Pro show the air quality in two lights. All four have
   [tones](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
   On Elite the physical role of the single PA5 contact remains provisional.
-* [Storage](../mcu/apps/app-purifier/src/storage.rs) reads the mapped
+* [Storage](../mcu/apps/purifier/src/storage.rs) reads the mapped
   prefix twice and writes changed fields with separate read-back. The 4
   family expects `smartmi_air_va2`. Elite and Smartmi have no confirmed
   identity marker. Board selection determines the layout. A persistently
@@ -90,7 +92,7 @@ the Rust application and restored v17 on a 3H. These observations refer
 to the tested unit and builds. They do not establish that every
 combination of board, firmware and bootloader works.
 
-Elite, 4, 4 Pro and Smartmi have [register-level tests](../mcu/boards/purifier-ports/PORTS.md)
+Elite, 4, 4 Pro and Smartmi have [register-level tests](../mcu/boards/purifier-boards/PORTS.md)
 and [simulation tests](../sim/cortexsim/tests/four_boards/main.rs). The latter run the [packed file](IMAGE_FORMAT.md).
 These four suites use a scripted MIIO host. The [paired tests](END_TO_END_SIMULATION.md)
 of the [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)

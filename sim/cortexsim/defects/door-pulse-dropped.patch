@@ -2,8 +2,8 @@ Board: mb3
 Suite: events
 Fails: a_door_opening_shorter_than_the_link_poll_is_still_reported: event 9 2 missing
 
---- a/mcu/apps/app-3h/src/status.rs
-+++ b/mcu/apps/app-3h/src/status.rs
+--- a/mcu/apps/purifier/src/status.rs
++++ b/mcu/apps/purifier/src/status.rs
 @@ -25,19 +25,9 @@
  
  /// Supervisor side: publish the levels of the step just taken.

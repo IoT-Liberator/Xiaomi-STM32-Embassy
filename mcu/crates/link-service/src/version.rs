@@ -14,6 +14,37 @@ pub struct FwVersion {
     pub build: u32,
 }
 
+// Fail at compile time if a workspace version cannot fit in 91:5.
+const fn component(text: &str) -> u16 {
+    let Ok(value) = u16::from_str_radix(text, 10) else {
+        unreachable!()
+    };
+    value
+}
+
+impl FwVersion {
+    /// 91:5 names the installed version. Only a loader retaining a signed
+    /// header can override the version built into the application.
+    #[must_use]
+    pub const fn running(signed: Option<(u16, u16, u16, u32)>) -> Self {
+        const BUILT: FwVersion = FwVersion {
+            major: component(env!("CARGO_PKG_VERSION_MAJOR")),
+            minor: component(env!("CARGO_PKG_VERSION_MINOR")),
+            patch: component(env!("CARGO_PKG_VERSION_PATCH")),
+            build: build(option_env!("FIRMWARE_BUILD")),
+        };
+        match signed {
+            Some((major, minor, patch, build)) => Self {
+                major,
+                minor,
+                patch,
+                build,
+            },
+            None => BUILT,
+        }
+    }
+}
+
 /// The build number of 91:5 from `FIRMWARE_BUILD`, eight hex digits that xtask
 /// takes from the commit. 0 without one.
 #[must_use]

@@ -14,7 +14,7 @@ before interpreting a buffer.
 | [4 and 4 Pro](#4-and-4-pro) | Same 42 address positions, separate RPM tables | `0x0000…0x00FF` |
 | [Smartmi](#smartmi) | Single-byte settings and six gas words | `0x0000…0x02FF` |
 
-Offsets are byte addresses. Multi-byte scalars are little-endian. [`app-purifier`](../mcu/apps/app-purifier/src/storage.rs)
+Offsets are byte addresses. Multi-byte scalars are little-endian. [`purifier`](../mcu/apps/purifier/src/storage.rs)
 rounds each mapped prefix up to the next 16-byte boundary.
 The prefix size does not establish physical capacity. Device-specific
 values are excluded from this reference.
@@ -65,7 +65,7 @@ application's interpretation where available.
 | `0x02C0` | 16 | `0x55` | `COLA1` | M | `0x080193D8` ("Cola1") | opaque |
 | `0x1FE0` | 4 | `0x1D` | `BEEP_STATE` | H | setter `0x08018AE8`, read at boot | shared with all parked slots |
 
-The [3H adapter](../mcu/apps/app-3h/src/control/mb3.rs) divides level RPM
+The [3H adapter](../mcu/apps/purifier/src/mb3/control/mb3.rs) divides level RPM
 by four to obtain whole fan-clock Hz. Level 0 supplies Sleep, levels 1, 3
 and 4 supply the three Manual settings, and all six drive stepped Auto.
 The 3H wire order `10:1…10:6` reverses the EEPROM level order. Favorite
@@ -132,7 +132,7 @@ is read-only. The first word at `0x02E0` holds the display unit. The
 3H MIIO setter `15:12` accepts 0 or 1 and changes this field only when
 the country value is 1.
 
-The [3H writer](../mcu/apps/app-3h/src/nv.rs) saves changed settings, speed
+The [3H writer](../mcu/apps/purifier/src/mb3/nv.rs) saves changed settings, speed
 values, filter statistics and other mapped values as individual verified
 words. A panel factory reset uses the same path for changed settings.
 
@@ -141,7 +141,7 @@ words. A panel factory reset uses the same path for changed settings.
 The [layout codec](../mcu/crates/product-inputs/src/nv.rs) defines offsets
 and widths. [`Stored`](../mcu/crates/product-inputs/src/nv/settings.rs)
 decodes recognised fields independently and encodes changes relative to
-the preceding settings. [Application storage](../mcu/apps/app-purifier/src/storage.rs)
+the preceding settings. [Application storage](../mcu/apps/purifier/src/storage.rs)
 handles marker checks, display units, gas checkpoints and verified writes.
 Unknown values retain the caller's defaults in RAM without being rewritten
 on load.

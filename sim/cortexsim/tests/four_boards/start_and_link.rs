@@ -36,6 +36,18 @@ pub fn starts_answers_the_host_and_drives_its_fan(id: &str) {
     s.establish();
     s.run(300);
     assert!(s.b.display.counts().0 >= 6144, "display bytes {:?}", s.b.display.counts());
+    if id == "meb1" {
+        // DMA1 stream 4 targets SPI2's data register. This model exposes
+        // the stream registers but has no per-length transfer counters.
+        assert_eq!(s.reg(0x4002_6078), 0x4000_380c, "OLED DMA destination");
+        assert_eq!(s.reg(0x4002_6004) & 0x0d, 0, "OLED DMA errors");
+    } else {
+        // DMA1 channel 5 (GD32 DMA0 channel 4) carries the entire 128×96
+        // four-bit frame in a single transfer.
+        let dma = &s.b.mcu.sys.p.f4.gd.dma_transfers;
+        assert!(dma.borrow().contains_key(&(0, 4, 6144)), "missing full frame: {:?}", dma.borrow());
+        assert_eq!(s.reg(0x4002_0000) & 0x0888_8888, 0, "DMA errors");
+    }
     if id == "za1" {
         assert_eq!(s.reg(0x4000_5804) & 63, 60);
         assert_eq!(s.reg(0x4000_581C), 300);
@@ -43,11 +55,6 @@ pub fn starts_answers_the_host_and_drives_its_fan(id: &str) {
         let Display::Ssd1320(d) = &s.b.display else { panic!("panel") };
         let prefix: String = d.borrow().cmd_log.iter().map(|b| format!("{b:02X}")).collect();
         assert!(prefix.contains("FD12AE200021104F22005F"), "{prefix}");
-        // DMA1 channel 5 (DMA0 channel 4 here) carried whole frames in
-        // three parts, and no channel reports an error.
-        let parts = s.b.mcu.sys.p.f4.gd.dma_transfers.borrow().get(&(0, 4, 2048)).copied();
-        assert!(parts.unwrap_or(0) >= 3, "frames by DMA");
-        assert_eq!(s.reg(0x4002_0000) & 0x0888_8888, 0, "DMA errors");
         s.ask("down set_properties 2 1 true 2 5 1");
         s.property(2, 5, "1");
     } else {
@@ -173,6 +180,39 @@ pub fn reads_its_sensors_and_keeps_its_settings(id: &str) {
             s.property(15, 1, "11");
         }
     }
+}
+
+/// The second boot reads the actual bytes programmed by the first. A known
+/// foreign marker must instead leave the settings memory untouched.
+pub fn restores_its_settings_and_preserves_a_foreign_image(id: &str) {
+    let mut first = start(id);
+    first.establish();
+    let (siid, piid) = if id == "za1" { (6, 1) } else { (13, 2) };
+    assert_eq!(first.set(2, 1, "true"), 0);
+    assert_eq!(first.set(siid, piid, "1"), 0);
+    first.run(1200);
+    let mut restored = start(id);
+    {
+        let mut memory = restored.b.ee.borrow_mut();
+        for address in 0..0x300 {
+            memory.poke(address, first.saved(address));
+        }
+    }
+    restored.establish();
+    restored.property(2, 1, "true");
+    restored.property(siid, piid, "1");
+    assert_eq!(restored.b.ee.borrow().data_writes, 0, "boot rewrote the image");
+
+    let mut foreign = start(id);
+    for (offset, &byte) in b"smartmi_air_ma4\0".iter().enumerate() {
+        foreign.b.ee.borrow_mut().poke(0x20 + offset, byte);
+    }
+    foreign.establish();
+    assert_ne!(foreign.get(91, 3).parse::<u32>().unwrap() & 32, 0, "missing storage fault");
+    foreign.property(2, 1, "false");
+    assert_eq!(foreign.set(2, 1, "true"), 0);
+    foreign.run(1000);
+    assert_eq!(foreign.b.ee.borrow().data_writes, 0, "foreign settings overwritten");
 }
 
 pub fn starts_with_saved_power_and_stops_for_an_update(id: &str) {

@@ -93,6 +93,9 @@ fn a_stopped_fan_does_not_wear_the_filter() {
     let mut s = prepare_link();
     seed_filter(&s, 363_590, 3500);
     s.establish();
+    // Complete the initial settings read before exercising an operator change.
+    s.run(FIRST_START_MS);
+    assert!(s.clock() > 0, "the fan never ran before switch-off");
     assert_eq!(s.set(2, 2, "false"), 0, "power off refused");
     let (h, _) = collect_filter(&mut s, 0, 20_000);
     assert!(h.contains(&100), "initial hour missing");

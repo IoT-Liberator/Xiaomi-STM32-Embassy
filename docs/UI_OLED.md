@@ -4,7 +4,7 @@
 
 The [shared renderer](../mcu/crates/ui/src/ui.rs) draws into one 128 × 96
 frame with 16 gray levels. `Ui::render` returns the brightness for the
-visible layer. The [panel service](../mcu/crates/panel-service/README.md)
+visible layer. The [panel service](../mcu/crates/ui/PANEL.md)
 sends changed frames and handles display recovery. All five profiles use
 the same drawing code.
 
@@ -31,14 +31,15 @@ unit. A firmware links only the pictures of its own model.
 | Smartmi (za1) | None | 0–14 | `16:1`, 1 °C or 2 °F | Two GPIO keys and serial gestures |
 
 The [3H settings](MIIO_PARITY.md#3h-v17-compatibility) apply unit changes
-only when the country setting is 1. On the other four, [storage](../mcu/apps/app-purifier/src/storage.rs)
+only when the country setting is 1. On the other four, [storage](../mcu/apps/purifier/src/storage.rs)
 persists the display unit on 4 and 4 Pro. Elite and Smartmi keep it in RAM.
 
-The [3H control task](../mcu/apps/app-3h/src/control.rs) publishes status
-and requests through a mailbox. The [display task](../mcu/apps/app-3h/src/oled.rs)
+The [3H control task](../mcu/apps/purifier/src/mb3/control.rs) publishes status
+and requests through a mailbox. The [display task](../mcu/apps/purifier/src/mb3/oled.rs)
 wakes after 100 ms or sooner on a key edge or mailbox change. On the other
-four boards [app-purifier](../mcu/apps/app-purifier/src/main.rs) refreshes in
-its main loop, scheduling the next refresh 50 ms after completion. On 4 and
+four boards the [peripheral task](../mcu/apps/purifier/src/peripherals.rs)
+publishes the latest UI state and readings to the display task. The display
+task owns the framebuffer and transfer history. On 4 and
 4 Pro the contact of the upper grille selects the picture of the open cover.
 
 ## Layer order and brightness
@@ -67,7 +68,7 @@ filter follows it: a power-on at the unit shows the remaining life for 3 s when
 it is known. A power-on over the network does not.
 
 Mode and brightness feedback last 2 s. See the [animated hold examples](UI_GALLERY.md#animated-gestures).
-The [3H gesture engine](../mcu/crates/gestures-3h/src/lib.rs)
+The [3H gesture engine](../mcu/crates/ui/src/keys/mod.rs)
 updates hold rings with elapsed time. The two-key factory reset countdown
 runs from the 5 s commissioning threshold to the 15 s reset threshold.
 Filter reset and fan restart each wait 5 s for a confirming touch, with the
@@ -128,7 +129,7 @@ Expiration and dismissal are processed even while the display bus is offline.
 ## Update progress
 
 The [gallery](UI_GALLERY.md#update-progress) compares the original 3H update
-notice with the Rust screen at 42%. All five applications accept
+notice with the Rust screen at 42%. All five boards accept
 `down MIIO_net_change updating` with or without
 a percentage. The extension adds a progress bar and numeric percentage to
 the host update screen. Only decimal digits from 0 to 100 are accepted.
@@ -145,7 +146,7 @@ The MCU displays reported steps without estimating progress from elapsed time.
 and highest step across intervening network states and a host restart. When
 the update screen returns, it draws the highest step. Without a percentage in
 the session the bar is empty. A lower value after a step in 51–99 sets the
-regression flag. Only the 3H [runtime](../mcu/crates/purifier-runtime/src/hz_cycle.rs)
+regression flag. Only the 3H [runtime](../mcu/crates/purifier-runtime/src/cycle.rs)
 uses that flag to hold the AQI LED red. Duplicates do not set it. Zero, 100
 or MCU reset clears it. The next value after 100 starts a new session.
 

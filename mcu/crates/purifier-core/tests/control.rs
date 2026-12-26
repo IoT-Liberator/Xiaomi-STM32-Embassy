@@ -198,3 +198,34 @@ fn sensor_silence_boundaries_and_resume() {
     t.update(at(301), 12);
     assert!(!t.silent(at(301)));
 }
+
+#[test]
+fn the_startup_read_respects_accepted_requests_even_if_idempotent() {
+    let mut ctl = Controller::new(settings(), SpeedTable::new(raw(), motor()));
+    let saved = Settings {
+        power: false,
+        mode: Mode::Sleep,
+        favorite_level: 5,
+        fan_level: 3,
+        brightness: 0,
+        buzzer: false,
+        child_lock: true,
+    };
+    assert_eq!(
+        ctl.apply(Request::SetBrightness(3)),
+        Err(Reject::OutOfRange)
+    );
+    assert_eq!(ctl.apply(Request::SetFavoriteLevel(0)), Ok(false));
+    assert_eq!(ctl.set_if_gen(0, Some(true), None), Ok(false));
+    assert_eq!(ctl.apply(Request::SetBuzzer(true)), Ok(false));
+    assert!(ctl.restore_untouched(saved));
+    assert_eq!(
+        ctl.settings(),
+        Settings {
+            power: true,
+            favorite_level: 0,
+            buzzer: true,
+            ..saved
+        }
+    );
+}

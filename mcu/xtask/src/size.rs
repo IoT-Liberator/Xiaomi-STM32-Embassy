@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
-use board_3h::flash_map::Region;
 use object::{Object, ObjectSection, SectionFlags, read::elf::ProgramHeader};
+use purifier_boards::flash_map::Region;
 
 #[derive(Debug)]
 pub struct Section {

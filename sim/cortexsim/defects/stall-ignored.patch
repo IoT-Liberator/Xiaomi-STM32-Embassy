@@ -2,14 +2,14 @@ Board: mb3
 Suite: safety
 Fails: a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches: stalled clock did not stop
 
---- a/mcu/apps/app-3h/src/main.rs
-+++ b/mcu/apps/app-3h/src/main.rs
+--- a/mcu/apps/purifier/src/mb3/mod.rs
++++ b/mcu/apps/purifier/src/mb3/mod.rs
 @@ -133,7 +133,7 @@
      }
  
      fn pulses(&mut self) -> u32 {
--        TACH.swap(0, Ordering::Relaxed)
-+        TACH.swap(0, Ordering::Relaxed).max(1)
+-        purifier_boards::take_pulses()
++        purifier_boards::take_pulses().max(1)
      }
  
      fn measured(&mut self, rpm: u16) {

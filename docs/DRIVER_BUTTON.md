@@ -15,16 +15,16 @@ and selected events. It has no raw key stream.
 
 ## 3H sampling and debounce
 
-The [back button task](../mcu/apps/app-3h/src/button.rs) treats PC12 as active
+The [back button task](../mcu/apps/purifier/src/mb3/button.rs) treats PC12 as active
 low, an inferred [3H polarity](PINMAP_AC-M6-B01.md). It samples PC12 with a
 10 ms delay after each sample. A change must remain stable for 30 ms. Returning
-to the old level cancels a pending change. The [touch task](../mcu/apps/app-3h/src/touch.rs)
+to the old level cancels a pending change. The [touch task](../mcu/apps/purifier/src/mb3/touch.rs)
 reads an initial state, then waits for a rising edge. While held, another edge
 or a 50 ms timer triggers a read. Touch has no additional debounce. The bus
 timeout is 5 ms. A failed read counts as released. The task waits 1 s after a
 read error in the loop.
 
-[KeyInput](../mcu/crates/panel-service/src/input.rs) adopts the first stable
+[KeyInput](../mcu/crates/ui/src/panel/input.rs) adopts the first stable
 level silently. A key held at startup produces no action on release. There are
 two outputs from each sample.
 
@@ -38,7 +38,7 @@ two outputs from each sample.
 
 ## Elite, 4, 4 Pro and Smartmi sampling
 
-[Ports::buttons](../mcu/boards/purifier-ports/src/board.rs) combines the level
+[Ports::buttons](../mcu/boards/purifier-boards/src/board.rs) combines the level
 of the first input with a latched EXTI event and samples the remaining GPIOs.
 On Elite the first bit signals a pending touch read: the controller's line falls
 when a key is touched and again when it is released, and rises once the status is
@@ -46,10 +46,10 @@ read. [EliteTouch](../mcu/crates/product-inputs/src/lib.rs) keeps the four statu
 bits in between, reads them at every sample while a key is down and repeats a
 failed read. Bit 0 in the resulting active-high mask is the first key in the table.
 
-[Controls::sample](../mcu/crates/panel-service/src/controls.rs) measures elapsed
+[Controls::sample](../mcu/crates/ui/src/panel/controls.rs) measures elapsed
 time between observations. It waits for all keys to be up initially and after
-an ambiguous overlap. Sampling shares the main loop with sensor and display I/O,
-so the loop's 5 ms delay does not guarantee a 5 ms sampling period.
+an ambiguous overlap. The peripheral task samples the keys between sensor reads.
+The display and motor each run in a separate task.
 
 [Smartmi gesture frames](../mcu/crates/product-inputs/src/lib.rs) contain five
 bytes, `1A 00 id 00 check`. The check bytes for IDs 1–5 are `BF 92 66 C8 3C`,
@@ -57,6 +57,6 @@ respectively. A new `1A` restarts framing. Only validated IDs reach the gesture
 qualifier. Disabling gestures clears the decoder and the pending repeat count.
 
 The [button](../sim/cortexsim/tests/key_sampling.rs) and [touch](../sim/cortexsim/tests/key_sampling.rs)
-suites exercise the 3H path. [Product tests](../mcu/crates/panel-service/tests/product_keys.rs)
+suites exercise the 3H path. [Product tests](../mcu/crates/ui/tests/product_keys.rs)
 cover timing and actions for the other boards. Electrical polarity and timing
 on those boards still require physical verification.

@@ -15,6 +15,8 @@ const RESERVED_IRQS: &[u16] = &[
 const BOUND_IRQS: &[(u16, &str)] = &[
     (6, "EXTI0"),
     (10, "EXTI4"),
+    // SPI2 TX: the DMA handler acknowledges one event and wakes the waiting task.
+    (15, "DMA1_STREAM4"),
     // Touch key IRQ on PC7: the embassy EXTI handler clears and masks the line and wakes its waiter.
     (23, "EXTI9_5"),
     (28, "TIM2"),
@@ -286,8 +288,8 @@ mod tests {
         assert_eq!(
             verify(&v, &b).unwrap(),
             VectorCounts {
-                default: 69,
-                bound: 9,
+                default: 68,
+                bound: 10,
                 zero: 19
             }
         );

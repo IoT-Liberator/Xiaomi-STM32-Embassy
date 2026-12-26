@@ -52,7 +52,7 @@ fn unsigned(signed: &[u8]) -> Result<(Board, Vec<u8>)> {
             // The 3H's own header has room for the block, and its CRC covers it.
             let mut file = signed.to_vec();
             file[BLOCK].fill(0xff);
-            slot_image::seal(&mut file, &board_3h::flash_map::SLOT_LAYOUT)
+            slot_image::seal(&mut file, &purifier_boards::flash_map::SLOT_LAYOUT)
                 .context("not a 3H file")?;
             Ok((Board::Mb3, file))
         }
@@ -210,7 +210,7 @@ mod tests {
     }
 
     fn mb3() -> Vec<u8> {
-        use board_3h::flash_map::{APP_BASE, SLOT_LAYOUT};
+        use purifier_boards::flash_map::{APP_BASE, SLOT_LAYOUT};
         let mut code = [0; 64];
         code[..4].copy_from_slice(&0x2004_0000_u32.to_le_bytes());
         code[4..8].copy_from_slice(&(APP_BASE + 9).to_le_bytes());

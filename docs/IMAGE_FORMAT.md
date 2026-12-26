@@ -72,7 +72,7 @@ From `mcu`, run `cargo xtask pack` to build the application and write
 are filled with `0xff`. The length is padded to at least `0x1001` bytes, then rounded up to a
 multiple of four; the shortest output is therefore `0x1004` bytes. The packer verifies the bytes read back from disk.
 
-Run host checks with `cargo test -p slot-image -p xtask -p board-3h` from
+Run host checks with `cargo test -p slot-image -p xtask -p purifier-boards` from
 `mcu`. Run emulator tests with `python3 -m pytest -q -rs` from
 `sim/stock-bootloader`; its README explains the private evidence bundle.
 

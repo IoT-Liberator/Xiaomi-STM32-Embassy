@@ -106,12 +106,32 @@ fn panel_starts_like_stock_and_shows_the_boot_screen() {
     std::fs::write(frame_dir().join("display-main-panel.png"), cortexsim_purifier::devices::ssd1327::png_gray8(128, panel.len() / 128, &panel)).unwrap();
 }
 
+/// Brightness commands act on the main screen. The 3400 ms boot animation
+/// always uses full brightness, even if the host has already changed it.
+fn main_screen() -> Sim {
+    let mut s = prepare_link();
+    s.establish();
+    s.run(3800_u64.saturating_sub(s.now_ms()));
+    wait_for_oled(&mut s, true, 0x80, "main screen did not light");
+    s
+}
+
 #[test]
-fn panel_follows_brightness_and_power() {
+fn the_boot_logo_stays_bright_and_then_applies_the_requested_dark_setting() {
     let mut s = prepare_link();
     s.establish();
     s.run(2000);
-    wait_for_oled(&mut s, true, 0x80, "not bright at start");
+    set_ok(&mut s, 6, 1, "2");
+    assert!(s.now_ms() < 3400);
+    s.run(3400 - s.now_ms());
+    assert!(s.b.oled.borrow().on, "the logo went dark");
+    assert_eq!(s.b.oled.borrow().contrast, 0x80);
+    wait_for_oled(&mut s, false, 0, "the main screen ignored the dark setting");
+}
+
+#[test]
+fn panel_follows_brightness_and_power() {
+    let mut s = main_screen();
     set_ok(&mut s, 6, 1, "1");
     wait_for_oled(&mut s, true, 0x10, "dim not applied");
     set_ok(&mut s, 6, 1, "2");
@@ -126,10 +146,7 @@ fn panel_follows_brightness_and_power() {
 
 #[test]
 fn a_touch_leaves_the_panel_dark_while_powered_off() {
-    let mut s = prepare_link();
-    s.establish();
-    s.run(2000);
-    wait_for_oled(&mut s, true, 0x80, "not bright at start");
+    let mut s = main_screen();
     set_ok(&mut s, 2, 2, "false");
     wait_for_oled(&mut s, false, 0, "panel stayed on with the purifier off");
     s.touch(true);
@@ -143,10 +160,7 @@ fn a_touch_leaves_the_panel_dark_while_powered_off() {
 
 #[test]
 fn pairing_code_is_drawn_and_hidden() {
-    let mut s = prepare_link();
-    s.establish();
-    s.run(2000);
-    wait_for_oled(&mut s, true, 0x80, "not bright at start");
+    let mut s = main_screen();
     set_ok(&mut s, 6, 1, "2");
     wait_for_oled(&mut s, false, 0, "brightness 0 left the panel on");
     set_ok(&mut s, 91, 20, "\"298,00000000000,0000-000-0000\"");
@@ -216,9 +230,7 @@ fn identify_beeps_once_and_blinks_the_dark_panel() {
 
 #[test]
 fn a_malformed_pairing_code_is_refused() {
-    let mut s = prepare_link();
-    s.establish();
-    s.run(2000);
+    let mut s = main_screen();
     set_ok(&mut s, 6, 1, "2");
     wait_for_oled(&mut s, false, 0, "brightness off left the panel on");
     for bad in ["\"300,34970112332\"", "\"x,34970112332,MT:Y.K9042C00KA0648G00\"", "\"300,1234,MT:Y.K9042C00KA0648G00\""] {

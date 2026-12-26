@@ -9,7 +9,7 @@ peripherals and clocks enabled, and its own stack pointer.
 ## The start-up vector table
 
 A request on one of the enabled lines can arrive before our first instruction. The table the bootloader selects is
-therefore a start-up-only table (`app-3h/src/startup.rs`, section `.early_vectors`, region `EARLY` in `memory.x`):
+therefore a start-up-only table (`purifier/src/mb3/startup.rs`, section `.early_vectors`, region `EARLY` in `memory.x`):
 
 | Entry | Stub | What it does |
 |---|---|---|
@@ -31,8 +31,8 @@ bootloader does not) and jumps to the clean-up.
 
 ## The clean-up
 
-`__pre_init` (assembly, `app-3h`) runs with interrupts masked since the reset entry and jumps to the clean-up
-(`board_3h::handoff::sanitize`). The clean-up stops SysTick, clears its pending exception and
+`__pre_init` (assembly, `purifier`) runs with interrupts masked since the reset entry and jumps to the clean-up
+(`purifier_boards::handoff::sanitize`). The clean-up stops SysTick, clears its pending exception and
 PendSV, disables and clears every implemented NVIC interrupt word and sets all interrupt priorities to zero. It enables
 HSI and requests it as the system clock (only the switch field at first, so no bus prescaler changes while the
 core still runs from the PLL), with bounded polling for readiness and the switch. Only after confirmation does it disable the external oscillator and PLLs,

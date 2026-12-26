@@ -12,9 +12,7 @@ See [the UART session](LINK_SERVICE.md) for line framing and timing,
 
 ## Applicability
 
-The table describes what [app-3h](../mcu/apps/app-3h/src/control.rs) and
-[app-purifier](../mcu/apps/app-purifier/src/lib.rs), the application of the other
-four, supply. **R** means GET, **W** means SET and **N** means change notification
+The table lists the [application](../mcu/apps/purifier/) features by board. **R** means GET, **W** means SET and **N** means change notification
 while armed. A dash means the application supplies no value or action.
 Properties and events have separate namespaces.
 
@@ -171,7 +169,7 @@ separate. No other bits are currently populated.
 | `91:5` | `"<major>.<minor>.<patch>+<8 hex digits>"` | Version of the running image on 3H if it is signed, otherwise the package version with the first eight digits of the commit. Zero for a build with uncommitted changes |
 | `91:6` | 24 lower-case hex digits | 96-bit MCU ID |
 
-The [3H slot reader](../mcu/boards/board-3h/src/update_entry.rs) checks that
+The [3H slot reader](../mcu/boards/purifier-boards/src/update_entry.rs) checks that
 the stored length fits the slot and the CRC is nonzero. It returns these
 header fields without recalculating the CRC. The [version decoder](../mcu/crates/slot-image/src/lib.rs)
 uses a recognized `MSIG` block with a matching length. A host can compare

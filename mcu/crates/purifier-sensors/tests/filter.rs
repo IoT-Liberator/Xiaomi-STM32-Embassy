@@ -1,4 +1,4 @@
-//! Host tests for the running-time and UID policies consumed by app-3h.
+//! Host tests for the running-time and UID policies used by the 3H.
 use purifier_core::{Wear, WearBands};
 use purifier_sensors::{
     filter::{Accounting, Decision, Statistics, accept_replacement_or_newer},

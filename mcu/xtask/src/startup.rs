@@ -10,8 +10,8 @@ use crate::{
     vectors::VECTORS,
 };
 use anyhow::{Context, Result, bail};
-use board_3h::flash_map::{APP_BASE, EARLY_VECTORS_LEN, RUNTIME_BASE};
 use object::{Object, ObjectSection, ObjectSymbol};
+use purifier_boards::flash_map::{APP_BASE, EARLY_VECTORS_LEN, RUNTIME_BASE};
 
 /// What each entry of the start-up table must point to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

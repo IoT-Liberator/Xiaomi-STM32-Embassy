@@ -57,6 +57,8 @@ pub struct SpeedProfile {
     pub sleep_rpm: u16,
     /// Target for each band.
     pub auto_rpm: [u16; AUTO_STEPS],
+    /// An additional Auto step between clean air and the first band (3H).
+    pub auto_low_rpm: Option<u16>,
     /// Inclusive upper PM2.5 limits.
     pub pm25_limits: [u16; 5],
     /// Inclusive upper coarse-index limits.
@@ -188,6 +190,18 @@ pub struct UnitSpeeds {
 }
 
 impl UnitSpeeds {
+    /// Convert a validated 3H timer table once, on load or calibration.
+    pub(crate) fn from_clock(raw: crate::SpeedTableRaw) -> Self {
+        let rpm = |hz: u16| hz.saturating_mul(4);
+        Self {
+            favorite_rpm: raw.favorite_hz.map(rpm),
+            active: crate::FAVORITE_LEVEL_MAX + 1,
+            manual_rpm: Some(raw.manual_hz.map(rpm)),
+            sleep_rpm: rpm(raw.sleep_hz),
+            auto_rpm: raw.auto_steps.map(|step| rpm(step.hz)),
+        }
+    }
+
     /// The active part of the unit table.
     #[must_use]
     pub fn favorites(&self) -> &[u16] {

@@ -200,3 +200,73 @@ fn bad_readback_stays_dirty_and_an_interleaved_target_survives() {
         assert_eq!(bus.image[1], 2);
     })
 }
+
+#[test]
+fn returning_to_the_previous_value_after_failed_readback_repairs_the_cell() {
+    block_on(async {
+        let storage = settings();
+        let mut bus = Fake::default();
+        let mut image = [0; 64];
+        storage.load(&mut bus, &mut image).await.unwrap();
+        let mut cursor = 0;
+        image[1] = 1;
+        image[4] = 22;
+        storage.stage(&image);
+        bus.corrupt_after = bus.reads;
+        storage
+            .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
+            .await;
+        assert_eq!(bus.image[1], 1);
+        // The user undoes the setting before we can read it back.
+        image[1] = 0x55;
+        storage.stage(&image);
+        bus.corrupt_after = usize::MAX;
+        storage
+            .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
+            .await;
+        assert_eq!(bus.image[4], 22);
+        storage
+            .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
+            .await;
+        assert_eq!(bus.image, image);
+    })
+}
+
+#[test]
+fn a_changed_word_in_a_record_programs_the_six_words_together() {
+    // Mirrors Smartmi's gas record. The final physical word precedes
+    // the others in the logical slot table.
+    struct Group;
+    impl Codec for Group {
+        fn recognises(&self, image: &[u8]) -> bool {
+            image.len() == 64
+        }
+        fn record(&self, _: usize) -> Option<&'static [usize]> {
+            Some(&[1, 2, 3, 4, 5, 0])
+        }
+        fn field(&self, index: usize) -> Option<Field> {
+            Some(Field {
+                address: *[52, 32, 36, 40, 44, 48].get(index)?,
+                name: "gas",
+                width: 4,
+                writable: true,
+            })
+        }
+    }
+    block_on(async {
+        let storage: Storage<Group, 6> = Storage::new(Ee24::new(0x50, 64).unwrap(), Group);
+        let mut bus = Fake::default();
+        let mut image = [0; 64];
+        storage.load(&mut bus, &mut image).await.unwrap();
+        image[54] = 0xff;
+        storage.stage(&image);
+        let mut cursor = 0;
+        for _ in 0..2 {
+            storage
+                .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
+                .await;
+        }
+        assert_eq!(bus.image, image);
+        assert_eq!(bus.writes, [(32, 24)]);
+    });
+}

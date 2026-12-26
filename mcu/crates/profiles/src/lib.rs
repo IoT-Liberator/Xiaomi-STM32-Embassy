@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 pub mod motor;
 pub mod tone;
+pub use slot_image::Model;
 
 use purifier_core::profile::SpeedProfile;
 
@@ -15,6 +16,23 @@ pub const MB3_FAVORITE_RPM: [u32; 15] = [
 pub const MB3_CADR: [u32; 15] = [
     36, 49, 108, 185, 204, 209, 230, 251, 268, 282, 288, 319, 336, 376, 405,
 ];
+
+/// Factory settings of the 3H. The unit's EEPROM can replace these at boot.
+/// Auto also has an intermediate 660 rpm step below the first anchor.
+pub static MB3: SpeedProfile = SpeedProfile {
+    favorite_rpm: &MB3_FAVORITE_RPM,
+    cadr: Some(&MB3_CADR),
+    manual_rpm: Some([770, 1600, 1900]),
+    sleep_rpm: 390,
+    auto_rpm: [390, 770, 1300, 1600, 1900, 2150],
+    auto_low_rpm: Some(660),
+    pm25_limits: [35, 75, 115, 150, 250],
+    coarse_limits: None,
+    top_from: 251,
+    margin: 7,
+    interval_ms: 10_000,
+    hold_ms: 0,
+};
 
 const STANDARD_PM: [u16; 5] = [20, 35, 55, 100, 150];
 const COARSE: Option<[u16; 5]> = Some([8, 16, 24, 32, 41]);
@@ -28,6 +46,7 @@ pub static MEB1: SpeedProfile = SpeedProfile {
     manual_rpm: Some([900, 1150, 1400]),
     sleep_rpm: 470,
     auto_rpm: [470, 900, 1150, 1250, 1400, 1700],
+    auto_low_rpm: None,
     pm25_limits: STANDARD_PM,
     coarse_limits: COARSE,
     top_from: 151,
@@ -45,6 +64,7 @@ pub static MB5: SpeedProfile = SpeedProfile {
     manual_rpm: Some([900, 1250, 1500]),
     sleep_rpm: 450,
     auto_rpm: [450, 900, 1050, 1250, 1500, 2000],
+    auto_low_rpm: None,
     pm25_limits: STANDARD_PM,
     coarse_limits: None,
     top_from: 150,
@@ -62,6 +82,7 @@ pub static VB4: SpeedProfile = SpeedProfile {
     manual_rpm: Some([860, 1050, 1360]),
     sleep_rpm: 490,
     auto_rpm: [490, 860, 900, 1050, 1360, 1650],
+    auto_low_rpm: None,
     pm25_limits: STANDARD_PM,
     coarse_limits: COARSE,
     top_from: 150,
@@ -80,6 +101,7 @@ pub static ZA1: SpeedProfile = SpeedProfile {
     manual_rpm: None,
     sleep_rpm: 420,
     auto_rpm: [420, 640, 1250, 1410, 1700, 2150],
+    auto_low_rpm: None,
     pm25_limits: [20, 35, 40, 55, 150],
     coarse_limits: None,
     top_from: 151,

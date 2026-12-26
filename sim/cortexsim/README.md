@@ -46,8 +46,8 @@ and tries every row. What the table promises must work, and what it leaves out
 must be missing for the reason given there. A new function goes into the table
 and into this test.
 
-[`tests/restart.rs`](tests/restart.rs) ends a run by a fault, a panic, a hang and a late
-main loop. The unit starts again in its mode, the third time it stays stopped until a
+[`tests/restart.rs`](tests/restart.rs) ends a run by a fault, a panic, a hang and a missed
+motor deadline. The unit starts again in its mode, the third time it stays stopped until a
 power cycle, and `91:7` tells how the run ended.
 
 The 4, 4 Pro and Smartmi hand over to their loader at an update offer, after three failed
@@ -57,7 +57,8 @@ A hang on the way there does not count as a stop, nor on the 3H
 
 [`tests/sensor_bus.rs`](tests/sensor_bus.rs) holds an I2C bus blocked, through a start too,
 and interrupts transfers anywhere. [`tests/main_loop_timing.rs`](tests/main_loop_timing.rs)
-is for all but the 3H. It measures how long the main loop takes.
+is for all but the 3H. It measures the gap between supervisor feeds under load and checks that
+the hardware gate stops the clock even with all interrupts masked.
 
 ## 3H scenarios
 
@@ -101,7 +102,7 @@ The Elite writes a new application itself. [`tests/elite.rs`](tests/elite.rs) se
 files, whole, damaged, disturbed on the way and cut off, and checks what is left in the
 flash for its loader: the file, and a mark only behind a whole and right one.
 
-The [board register probe](../../mcu/boards/purifier-ports/PORTS.md)
+The [board register probe](../../mcu/boards/purifier-boards/PORTS.md)
 covers additional pin, timer, feedback and interrupt behaviour. None of these
 scenarios runs a manufacturer bootloader.
 

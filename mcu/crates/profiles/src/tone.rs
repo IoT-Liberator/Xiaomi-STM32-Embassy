@@ -1,4 +1,4 @@
-//! Tones of the Elite, 4, 4 Pro and Smartmi as notes: frequency in Hz and
+//! Tones of the purifiers as notes: frequency in Hz and
 //! duration in ms. 0 Hz is a pause.
 
 /// Pitch and duration.
@@ -7,6 +7,8 @@ pub type Note = (u16, u16);
 /// The set of tones of a model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Voice {
+    /// Xiaomi 3H, a single 60 ms key acknowledgement.
+    ThreeH,
     /// Xiaomi Elite: a chime, struck once for each note, that dies away by itself.
     Elite,
     /// Xiaomi 4: one pitch.
@@ -41,6 +43,10 @@ impl Tone {
     #[must_use]
     pub const fn notes(self, voice: Voice) -> &'static [Note] {
         match voice {
+            Voice::ThreeH => match self {
+                Self::Key => &[(3100, 60)],
+                _ => &[],
+            },
             Voice::Elite => self.elite(),
             Voice::Four => self.four(),
             Voice::Pro => self.pro(),
@@ -129,12 +135,12 @@ impl Speaker {
     /// Changes of settings sound whoever made them, not only for a key.
     #[must_use]
     pub const fn follows_settings(self) -> bool {
-        !matches!(self.voice, Voice::Smartmi)
+        !matches!(self.voice, Voice::ThreeH | Voice::Smartmi)
     }
     /// An open contact has a tone of its own, and the unit that goes off behind it
     /// none.
     #[must_use]
     pub const fn announces_opening(self) -> bool {
-        !matches!(self.voice, Voice::Pro)
+        !matches!(self.voice, Voice::ThreeH | Voice::Pro)
     }
 }

@@ -1,10 +1,9 @@
 //! The part of the controller for the curve of Auto and Sleep: its anchors from the speed table,
 //! its two parameter sets, and the conditional commands of the host (`91:31` to `91:33`).
-use super::{CAUSE_CONTEXT, CAUSE_INTENT, Controller, Speeds};
+use super::{AutoPolicy, CAUSE_CONTEXT, CAUSE_INTENT, Controller, field};
 use crate::curve::{self, ANCHORS, CurveParams, CurveSet};
-use crate::hz_speed_table::SpeedTable;
 use crate::profile::AirSample;
-use crate::settings::Mode;
+use crate::settings::{Mode, Request};
 
 /// One curve parameter set with the host revision that set it; revision 0 is the boot default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,31 +40,28 @@ impl Controller {
     /// PM2.5 of the curve anchors: 0 and the limits between the Auto bands.
     #[must_use]
     pub fn anchor_x(&self) -> [u16; ANCHORS] {
-        let limit = |i: usize| match &self.speeds {
-            Speeds::Clock(Some(SpeedTable(table))) => table
-                .auto_steps
-                .get(i)
-                .map(|step| step.pm25_at_least.saturating_sub(1)),
-            Speeds::Clock(None) => curve::STOCK_X.get(i).copied(),
-            Speeds::Nominal(profile, _) => match i.checked_sub(1) {
-                Some(band) => profile.pm25_limits.get(band).copied(),
-                None => Some(0),
-            },
+        let [b1, b2, b3, b4, b5] = match self.policy {
+            AutoPolicy::Mb3(Some(cal)) => cal.limits,
+            AutoPolicy::Mb3(None) => return curve::STOCK_X,
+            AutoPolicy::Profile(profile) => profile.pm25_limits,
         };
-        core::array::from_fn(|i| limit(i).unwrap_or(0))
+        [0, b1, b2, b3, b4, b5]
     }
-    /// Speeds of the curve anchors: the Auto speeds, in the unit of the table.
+    /// Speeds in the units of the wire curve. Integer rounding stays identical
+    /// to deployed 3H controllers through every step of the ramp.
     #[must_use]
     pub fn anchor_y(&self) -> Option<[u16; ANCHORS]> {
-        match &self.speeds {
-            Speeds::Clock(table) => table.map(|SpeedTable(t)| t.auto_steps.map(|step| step.hz)),
-            Speeds::Nominal(_, table) => Some(table.auto_rpm),
-        }
+        let resolution = self.rpm_per_curve_unit();
+        Some(
+            self.speeds?
+                .auto_rpm
+                .map(|rpm| rpm.checked_div(resolution).unwrap_or(0)),
+        )
     }
     /// Auto speed for the band of the coarse particles, 0 without them.
     #[must_use]
     pub fn coarse_floor(&self, sample: AirSample) -> u16 {
-        let Speeds::Nominal(profile, table) = &self.speeds else {
+        let (AutoPolicy::Profile(profile), Some(table)) = (self.policy, &self.speeds) else {
             return 0;
         };
         let coarse = AirSample {
@@ -78,12 +74,12 @@ impl Controller {
             .copied()
             .unwrap_or(0)
     }
-    /// Speed of Auto without a PM2.5 reading, from the speed table.
+    /// Fallback Auto speed in wire units.
     #[must_use]
     pub fn auto_no_reading(&self) -> Option<u16> {
-        match self.speeds {
-            Speeds::Clock(table) => table.map(|SpeedTable(t)| t.auto_no_reading_hz),
-            Speeds::Nominal(_, table) => Some(table.sleep_rpm),
+        match self.policy {
+            AutoPolicy::Mb3(cal) => cal.map(|v| v.fallback_rpm / 4),
+            AutoPolicy::Profile(_) => Some(self.speeds?.sleep_rpm),
         }
     }
     /// One curve set.
@@ -165,7 +161,9 @@ impl Controller {
         }
         let mut next = self.settings;
         next.mode = mode;
+        self.requested |= field(Request::SetMode(mode));
         if start {
+            self.requested |= field(Request::SetPower(true));
             next.power = true;
             self.mode_gen = self.mode_gen.wrapping_add(1);
             Ok(self.commit(next, CAUSE_INTENT))
@@ -196,9 +194,11 @@ impl Controller {
         }
         let mut next = self.settings;
         if let Some(power) = power {
+            self.requested |= field(Request::SetPower(power));
             next.power = power;
         }
         if let Some(mode) = mode {
+            self.requested |= field(Request::SetMode(mode));
             next.mode = mode;
         }
         self.mode_gen = self.mode_gen.wrapping_add(1);

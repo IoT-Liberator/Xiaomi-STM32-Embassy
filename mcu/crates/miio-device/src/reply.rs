@@ -1,11 +1,11 @@
 //! The properties in the lines `result` and `properties_changed`. [`crate::Device`] calls it when it
 //! sends one of them.
 
-use crate::profile::{Profile, Properties};
+use crate::profile::Profile;
 use crate::service91::service91_value;
 use crate::text::Writer;
 use crate::wire_value::{Spell, write_value};
-use crate::{BATCH, EXT_SIID, SetProp, View, code, mb3, service91_listed};
+use crate::{BATCH, EXT_SIID, SetProp, View, code, service91_listed};
 
 pub(crate) fn write_get(
     writer: &mut Writer<'_>,
@@ -91,15 +91,9 @@ pub(crate) fn write_report(
         }
         Ok(())
     };
-    match profile.properties {
-        Properties::V17 => mb3::FIELDS
-            .into_iter()
-            .try_for_each(|id| push(id, mb3::lookup(id.0, id.1, view).ok()))?,
-        Properties::Mapped(base, extra) => base
-            .iter()
-            .chain(extra)
-            .try_for_each(|&(key, field)| push(key, profile.value(field, view)))?,
-    }
+    profile
+        .reports()
+        .try_for_each(|&(key, field)| push(key, profile.value(field, view)))?;
     Ok(any)
 }
 
@@ -108,8 +102,5 @@ fn lookup(siid: u16, piid: u16, view: &View, profile: &Profile) -> Result<Spell,
     if siid == EXT_SIID && service91_listed(piid) {
         return service91_value(siid, piid, &view.service91).ok_or(code::FAILED);
     }
-    match profile.properties {
-        Properties::V17 => mb3::lookup(siid, piid, view),
-        Properties::Mapped(..) => profile.read((siid, piid), view),
-    }
+    profile.read((siid, piid), view)
 }

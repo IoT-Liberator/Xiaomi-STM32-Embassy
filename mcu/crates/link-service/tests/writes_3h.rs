@@ -187,7 +187,7 @@ fn motor_write_and_reboot_cause_follow_v17() {
     assert_eq!(pull(&mut link, &ctl, 2), b"get_down\r");
     link.on_bytes(3, b"down set_properties 10 8 1200 10 8 100\r", &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 3), b"result 10 8 0 10 8 -4005\r");
-    assert_eq!(link.take_motor_set(), Some(1200));
+    assert_eq!(link.take_motor_set(), Some((1200, ctl.mode_gen())));
     assert_eq!(link.take_motor_set(), None);
     link.on_bytes(4, b"ok\r", &mut ctl);
     let mut now = 400;

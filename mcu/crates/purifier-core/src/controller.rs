@@ -2,7 +2,7 @@
 //! should have. The control loop of each application owns one; the host link and the panel change
 //! it through requests. The motor supervisor has the last word on the speed.
 use crate::curve::CurveParams;
-use crate::hz_speed_table::{STOCK_AUTO_INTERVAL_MS, SpeedTable};
+use crate::hz_speed_table::{Calibration, STOCK_AUTO_INTERVAL_MS, SpeedTable};
 use crate::profile::{AirSample, AutoState, Rpm, SpeedProfile, UnitSpeeds};
 use crate::settings::{
     BRIGHTNESS_MAX, FAN_LEVEL_MAX, FAN_LEVEL_MIN, FAVORITE_LEVEL_MAX, FAVORITE_RPM, Mode, Reject,
@@ -17,17 +17,33 @@ pub const CAUSE_INTENT: u8 = 0;
 /// A mode change by a context switch (`91:32` without start).
 pub const CAUSE_CONTEXT: u8 = 1;
 
-// The 3H works in whole Hz of its fan clock, the four other models in RPM.
-#[derive(Clone, Copy)]
-enum Speeds {
-    Clock(Option<SpeedTable>),
-    Nominal(&'static SpeedProfile, UnitSpeeds),
+/// The 3H has one additional Auto step and unit-specific thresholds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AutoPolicy {
+    Mb3(Option<Calibration>),
+    Profile(&'static SpeedProfile),
+}
+
+// Accepted commands win over the settings read asynchronously at boot,
+// including an idempotent command such as On while the unit reports On.
+const fn field(request: Request) -> u8 {
+    match request {
+        Request::SetPower(_) => 1,
+        Request::SetMode(_) => 2,
+        Request::SetFanLevel(_) => 4,
+        Request::SetFavoriteLevel(_) | Request::SetFavoriteRpm(_) => 8,
+        Request::SetChildLock(_) => 16,
+        Request::SetBuzzer(_) => 32,
+        Request::SetBrightness(_) => 64,
+    }
 }
 
 /// Owns requested settings and a validated speed table.
 pub struct Controller {
     settings: Settings,
-    speeds: Speeds,
+    requested: u8,
+    speeds: Option<UnitSpeeds>,
+    policy: AutoPolicy,
     auto_band: AutoState,
     mode_gen: u16,
     last_mode_cause: u8,
@@ -35,31 +51,21 @@ pub struct Controller {
     power_dip: bool,
     auto: CurveSlot,
     sleep: CurveSlot,
-    /// Favorite clock that replaces the level's entry, for a favorite speed that is not one of
-    /// the levels (stock MIIO 10:7).
-    favorite_hz: Option<u16>,
-    /// Favorite speed that no level has, on products with nominal speeds.
+    /// Favorite speed that overrides the current level.
     favorite_rpm: Option<Rpm>,
 }
 impl Controller {
     /// Clamp initial settings to device ranges.
     #[must_use]
-    pub const fn new(mut initial: Settings, table: Option<SpeedTable>) -> Self {
-        if initial.fan_level < FAN_LEVEL_MIN {
-            initial.fan_level = FAN_LEVEL_MIN;
-        }
-        if initial.fan_level > FAN_LEVEL_MAX {
-            initial.fan_level = FAN_LEVEL_MAX;
-        }
-        if initial.favorite_level > FAVORITE_LEVEL_MAX {
-            initial.favorite_level = FAVORITE_LEVEL_MAX;
-        }
-        if initial.brightness > BRIGHTNESS_MAX {
-            initial.brightness = BRIGHTNESS_MAX;
-        }
+    pub fn new(mut initial: Settings, table: Option<SpeedTable>) -> Self {
+        initial.fan_level = initial.fan_level.clamp(FAN_LEVEL_MIN, FAN_LEVEL_MAX);
+        initial.favorite_level = initial.favorite_level.min(FAVORITE_LEVEL_MAX);
+        initial.brightness = initial.brightness.min(BRIGHTNESS_MAX);
         Self {
             settings: initial,
-            speeds: Speeds::Clock(table),
+            requested: 0,
+            speeds: table.map(|t| UnitSpeeds::from_clock(t.0)),
+            policy: AutoPolicy::Mb3(table.map(|t| t.0.into())),
             auto_band: AutoState::new(),
             mode_gen: 0,
             last_mode_cause: CAUSE_INTENT,
@@ -72,7 +78,6 @@ impl Controller {
                 rev: 0,
                 params: CurveParams::SLEEP_DEFAULT,
             },
-            favorite_hz: None,
             favorite_rpm: None,
         }
     }
@@ -83,53 +88,66 @@ impl Controller {
             return None;
         }
         let mut controller = Self::new(initial, None);
-        controller.speeds = Speeds::Nominal(profile, profile.speeds()?);
+        controller.policy = match profile.auto_low_rpm {
+            Some(low_rpm) => AutoPolicy::Mb3(Some(Calibration {
+                limits: profile.pm25_limits,
+                low_rpm,
+                fallback_rpm: profile.sleep_rpm,
+            })),
+            None => AutoPolicy::Profile(profile),
+        };
+        controller.speeds = Some(profile.speeds()?);
         Some(controller)
     }
 
-    /// The speeds of the model, or None on the 3H, which works in whole Hz.
+    /// Service 91 and the 3H curve use whole clock Hz. Demand and the
+    /// motor supervisor use RPM regardless of this wire resolution.
     #[must_use]
-    pub const fn profile(&self) -> Option<&'static SpeedProfile> {
-        match self.speeds {
-            Speeds::Nominal(p, _) => Some(p),
-            Speeds::Clock(_) => None,
+    pub const fn rpm_per_curve_unit(&self) -> u16 {
+        match self.policy {
+            AutoPolicy::Mb3(_) => 4,
+            AutoPolicy::Profile(_) => 1,
         }
     }
 
     /// Whether this controller supports the three-level Manual mode.
     #[must_use]
     pub fn has_manual(&self) -> bool {
-        self.profile()
-            .is_none_or(|profile| profile.manual_rpm.is_some())
+        self.speeds.is_none_or(|table| table.manual_rpm.is_some())
     }
 
-    /// Nominal demand before safety and quantization. None on the 3H, which works in whole
-    /// Hz. Missing air samples use the sleep target.
+    /// Requested speed before safety checks. Missing calibration inhibits demand.
     #[must_use]
     pub fn demand_rpm(&mut self, now_ms: u64, sample: AirSample) -> Option<Rpm> {
-        let Speeds::Nominal(profile, table) = &self.speeds else {
-            return None;
-        };
+        let table = self.speeds.as_ref()?;
         if !self.settings.power {
             return None;
         }
-        let band = if self.settings.mode == Mode::Auto {
-            self.auto_band.step(profile, now_ms, sample)
-        } else {
-            None
+        let band = match (self.settings.mode, self.policy) {
+            (Mode::Favorite, _) if self.favorite_rpm.is_some() => return self.favorite_rpm,
+            (Mode::Auto, AutoPolicy::Mb3(Some(cal))) => {
+                let Some(pm) = sample.pm25 else {
+                    self.auto_band = AutoState::new();
+                    return Rpm::new(cal.fallback_rpm);
+                };
+                let (band, near) = cal.stock_band(pm);
+                let step = self
+                    .auto_band
+                    .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 0);
+                return Rpm::new(cal.stock_auto_rpm(&table.auto_rpm, step));
+            }
+            (Mode::Auto, AutoPolicy::Profile(profile)) => {
+                self.auto_band.step(profile, now_ms, sample)
+            }
+            _ => None,
         };
-        match self.favorite_rpm {
-            Some(rpm) if self.settings.mode == Mode::Favorite => Some(rpm),
-            _ => table.demand(self.settings, band),
-        }
+        table.demand(self.settings, band)
     }
 
-    /// Favorite speed, and whether a level has it. None on the 3H, which works in whole Hz.
+    /// Favorite speed and whether it is taken from a level.
     #[must_use]
     pub fn favorite_rpm(&self) -> Option<(u16, bool)> {
-        let Speeds::Nominal(_, table) = &self.speeds else {
-            return None;
-        };
+        let table = self.speeds.as_ref()?;
         match self.favorite_rpm {
             Some(rpm) => Some((rpm.get(), false)),
             None => table
@@ -139,21 +157,45 @@ impl Controller {
         }
     }
 
-    /// Replace the speed table of the 3H, whose speeds are in its EEPROM or changed at run
-    /// time. `None` stops the fan, as at start without a table.
+    /// Replace the 3H settings-memory calibration. None stops the fan.
     pub fn set_table(&mut self, table: Option<SpeedTable>) {
-        if let Speeds::Clock(current) = &mut self.speeds
-            && *current != table
-        {
-            *current = table;
-            self.auto_band = AutoState::new();
+        if matches!(self.policy, AutoPolicy::Mb3(_)) {
+            let policy = AutoPolicy::Mb3(table.map(|t| t.0.into()));
+            let speeds = table.map(|t| UnitSpeeds::from_clock(t.0));
+            if self.policy != policy || self.speeds != speeds {
+                self.auto_band = AutoState::new();
+                self.policy = policy;
+                self.speeds = speeds;
+            }
         }
     }
-    /// Run Favorite at `hz` instead of the level's entry; `None` goes back to the entry. The
-    /// caller keeps it inside the motor range, as [`SpeedTable::new`] does for the table.
+
+    /// Restore the 3H favorite from its calibrated clock value.
     pub fn set_favorite_hz(&mut self, hz: Option<u16>) {
-        self.favorite_hz = hz.filter(|hz| *hz > 0);
+        self.favorite_rpm = hz.and_then(|v| v.checked_mul(4)).and_then(Rpm::new);
     }
+    /// Restore the decoded settings once, when the startup read finishes.
+    /// Keep every field already set through an accepted command. Returns
+    /// whether a local or host favorite superseded the stored calibration.
+    pub fn restore_untouched(&mut self, saved: Settings) -> bool {
+        let favorite = Request::SetFavoriteLevel(saved.favorite_level);
+        let requested = self.requested;
+        for request in [
+            Request::SetMode(saved.mode),
+            Request::SetFanLevel(saved.fan_level),
+            favorite,
+            Request::SetBrightness(saved.brightness),
+            Request::SetChildLock(saved.child_lock),
+            Request::SetBuzzer(saved.buzzer),
+            Request::SetPower(saved.power),
+        ] {
+            if requested & field(request) == 0 {
+                let _ = self.apply(request);
+            }
+        }
+        requested & field(favorite) != 0
+    }
+
     /// Apply an absolute, idempotent request.
     ///
     /// # Errors
@@ -170,15 +212,18 @@ impl Controller {
                 next.fan_level = v;
             }
             Request::SetFavoriteLevel(v)
-                if self.profile().map_or(v <= FAVORITE_LEVEL_MAX, |p| {
-                    usize::from(v) < p.favorite_rpm.len()
-                }) =>
+                if self
+                    .speeds
+                    .as_ref()
+                    .map_or(v <= FAVORITE_LEVEL_MAX, |table| {
+                        usize::from(v) < table.favorites().len()
+                    }) =>
             {
                 next.favorite_level = v;
                 favorite = None;
             }
             Request::SetFavoriteRpm(v) if FAVORITE_RPM.contains(&v) => {
-                let Speeds::Nominal(_, table) = &self.speeds else {
+                let Some(table) = self.speeds.as_ref() else {
                     return Err(Reject::OutOfRange);
                 };
                 let level = table.favorites().iter().position(|&rpm| rpm == v);
@@ -194,6 +239,7 @@ impl Controller {
             Request::SetBrightness(v) if v <= BRIGHTNESS_MAX => next.brightness = v,
             _ => return Err(Reject::OutOfRange),
         }
+        self.requested |= field(r);
         if matches!(r, Request::SetPower(_) | Request::SetMode(_)) {
             // Every accepted power or mode intent, also one that changes nothing.
             self.mode_gen = self.mode_gen.wrapping_add(1);
@@ -238,41 +284,10 @@ impl Controller {
     pub const fn settings(&self) -> Settings {
         self.settings
     }
-    /// Compute requested Hz; unknown tables fail closed.
+    /// 3H timer value for board calibration tests.
     #[must_use]
     pub fn demand_hz(&mut self, now_ms: u64, pm25: Option<u16>) -> u16 {
-        let Speeds::Clock(Some(SpeedTable(t))) = self.speeds else {
-            return 0;
-        };
-        if !self.settings.power {
-            return 0;
-        }
-        match self.settings.mode {
-            Mode::Sleep => t.sleep_hz,
-            Mode::Manual => match self.settings.fan_level {
-                1 => t.manual_hz.first().copied().unwrap_or(0),
-                2 => t.manual_hz.get(1).copied().unwrap_or(0),
-                _ => t.manual_hz.get(2).copied().unwrap_or(0),
-            },
-            Mode::Favorite => self.favorite_hz.unwrap_or_else(|| {
-                t.favorite_hz
-                    .get(usize::from(self.settings.favorite_level))
-                    .copied()
-                    .unwrap_or(0)
-            }),
-            Mode::Auto => match pm25 {
-                None => {
-                    self.auto_band = AutoState::new();
-                    t.auto_no_reading_hz
-                }
-                Some(pm) => {
-                    let (band, near) = t.stock_band(pm);
-                    let step = self
-                        .auto_band
-                        .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 0);
-                    t.stock_auto_hz(step)
-                }
-            },
-        }
+        self.demand_rpm(now_ms, AirSample { pm25, coarse: None })
+            .map_or(0, Rpm::whole_hz)
     }
 }

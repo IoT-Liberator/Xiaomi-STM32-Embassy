@@ -69,6 +69,7 @@ impl Layout {
     #[must_use]
     pub const fn prefix_len(self) -> usize {
         match self.0 {
+            Model::Mb3 => eeprom_3h::SIZE,
             Model::Meb1 => 0x161,
             Model::Mb5 | Model::Vb4 => 0xf4,
             Model::Za1 => GAS_OFFSET + 24,
@@ -80,10 +81,14 @@ impl Layout {
     pub fn matches(self, image: &[u8]) -> bool {
         image.len() >= self.prefix_len()
             && match self.0 {
+                Model::Mb3 => eeprom_3h::recognises(image),
                 Model::Mb5 | Model::Vb4 => {
                     image[MARKER_OFFSET..MARKER_OFFSET + FOUR_MARKER.len()] == FOUR_MARKER
                 }
-                _ => true,
+                Model::Za1 | Model::Meb1 => {
+                    let marker = &image[MARKER_OFFSET..MARKER_OFFSET + FOUR_MARKER.len()];
+                    marker != FOUR_MARKER && marker != b"smartmi_air_ma4\0"
+                }
             }
     }
 
@@ -148,8 +153,16 @@ impl Codec for Layout {
     fn recognises(&self, image: &[u8]) -> bool {
         self.matches(image)
     }
+    fn record(&self, slot: usize) -> Option<&'static [usize]> {
+        (self.0 == Model::Za1 && GAS_SLOTS.contains(&slot)).then_some(&GAS_SLOTS)
+    }
+
     fn field(&self, slot: usize) -> Option<Field> {
         let (name, address, width, writable) = match self.0 {
+            Model::Mb3 => {
+                let (name, address, writable) = eeprom_3h::Cell::mapping(slot)?;
+                (name, address, 4, writable)
+            }
             // Logical identifiers follow the Elite startup-read sequence.
             Model::Meb1 => match slot {
                 0 => ("power", 0, 1, true),

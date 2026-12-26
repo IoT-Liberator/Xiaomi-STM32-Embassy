@@ -2,13 +2,13 @@ Board: meb1
 Suite: four_boards
 Fails: meb1::powers_its_sensor_and_motor: the sensor sleeps with the unit on
 
---- a/mcu/apps/app-purifier/src/main.rs
-+++ b/mcu/apps/app-purifier/src/main.rs
-@@ -258,7 +258,6 @@
+--- a/mcu/apps/purifier/src/peripherals.rs
++++ b/mcu/apps/purifier/src/peripherals.rs
+@@ -242,7 +242,6 @@
          note::step(note::CONTROL);
-         let decision = app.step(now, ports.interlocks(), ports.pulses());
-         ports.drive(decision.speed);
+         let decision = app.control(now, motor::contacts(), motor::feedback());
+         motor::request(&decision);
 -        ports.sensor(decision.outputs.sensor);
          ports.lights(decision.outputs.lights);
-         #[cfg(feature = "meb1")]
-         ports.motor(decision.outputs.rail, decision.outputs.release);
+         #[cfg(any(feature = "mb5", feature = "vb4"))]
+         if let Some(bytes) = decision.outputs.ask {

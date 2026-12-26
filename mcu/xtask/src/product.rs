@@ -26,7 +26,7 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
         section.data_range(id.address(), id.size())? == Some(t.id().as_bytes()),
         "ELF was linked for another model"
     );
-    let region = board_3h::flash_map::Region {
+    let region = purifier_boards::flash_map::Region {
         start: t.base(),
         len: t.payload_limit() as u32,
     };

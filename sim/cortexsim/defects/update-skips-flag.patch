@@ -3,8 +3,8 @@ Suite: update
 Fails: miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets: flag byte not programmed
 Fails: an_update_works_for_a_host_that_never_probed_service_91: flag byte not programmed
 
---- a/mcu/boards/board-3h/src/update_entry.rs
-+++ b/mcu/boards/board-3h/src/update_entry.rs
+--- a/mcu/boards/purifier-boards/src/update_entry.rs
++++ b/mcu/boards/purifier-boards/src/update_entry.rs
 @@ -66,58 +66,7 @@
      // However this ends, it is no stop that counts.
      #[cfg(target_os = "none")]

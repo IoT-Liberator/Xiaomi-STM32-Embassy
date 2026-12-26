@@ -4,7 +4,7 @@
 mod harness;
 use harness::{is_version, three_h::*};
 
-// mcu/boards/board-3h/src/update_entry.rs.
+// mcu/boards/purifier-boards/src/update_entry.rs.
 const FLAG: u32 = 0x0800_8000;
 const SECTOR2_END: u32 = 0x0800_BFFF;
 const OUTSIDE: [u32; 4] = [0x0800_0000, 0x0800_3FFC, 0x0800_4000, 0x0800_7FFF];

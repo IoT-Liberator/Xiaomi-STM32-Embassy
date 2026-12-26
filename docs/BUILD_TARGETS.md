@@ -11,14 +11,14 @@ decides what a release may carry.
 
 | Selector | Application | Peripheral definitions | Embassy timer | Fan output |
 | --- | --- | --- | --- | --- |
-| [mb3](PINMAP_AC-M6-B01.md) | `app-3h` | STM32F412RE | TIM2 | TIM5 CH2 |
-| [meb1](PINMAP_MEB1.md) | `app-purifier` | STM32F412RE | TIM5 | TIM3 CH2 |
-| [mb5](PINMAP_MB5.md) | `app-purifier` | STM32F103RC | TIM5 | TIM2 CH2 |
-| [vb4](PINMAP_VB4.md) | `app-purifier` | STM32F103RC | TIM5 | TIM4 CH3 |
-| [za1](PINMAP_ZA1.md) | `app-purifier` | STM32F103RE | TIM5 | TIM2 CH2 |
+| [mb3](PINMAP_AC-M6-B01.md) | `purifier` | STM32F412RE | TIM2 | TIM5 CH2 |
+| [meb1](PINMAP_MEB1.md) | `purifier` | STM32F412RE | TIM5 | TIM3 CH2 |
+| [mb5](PINMAP_MB5.md) | `purifier` | STM32F103RC | TIM5 | TIM2 CH2 |
+| [vb4](PINMAP_VB4.md) | `purifier` | STM32F103RC | TIM5 | TIM4 CH3 |
+| [za1](PINMAP_ZA1.md) | `purifier` | STM32F103RE | TIM5 | TIM2 CH2 |
 
 The last three selectors use the F103 peripheral descriptions for GD32
-devices with a Cortex-M4F core. The [board adapter](../mcu/boards/purifier-ports/PORTS.md)
+devices with a Cortex-M4F core. The [board adapter](../mcu/boards/purifier-boards/PORTS.md)
 sets the effective clock rates and peripheral timing. F103 support alone
 does not configure the GD32 PLL at those rates.
 
@@ -29,7 +29,7 @@ Paths are relative to `mcu/`. `<board>` is a selector from the table above and
 
 | Command | Result |
 | --- | --- |
-| `cargo xtask build --board <board>` | `target/<board>/<target>/release/app-purifier`. For `mb3` it is `app-3h` |
+| `cargo xtask build --board <board>` | `target/<board>/<target>/release/purifier` |
 | `cargo xtask pack --board <board>` | `target/pack/<board>.bin`, for `mb3` `target/pack/app-3h.slot.bin`. `--out PATH` names another place. Refuses a file that holds a source path of the build machine. Prints the SHA-256 |
 | `cargo xtask sim --board <board>` | Packs, then runs the [scenarios](../sim/cortexsim/README.md) of the board on that file |
 | `cargo xtask verify --board <board> FILE` | Checks the [format](IMAGE_FORMAT.md) of a file |

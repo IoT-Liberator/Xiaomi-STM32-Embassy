@@ -63,6 +63,7 @@ fn unchanged_fields_keep_unknown_values_and_unsupported_commands_are_ignored() {
         assert!(!before.update(model, &mut image, &before));
         let mut next = before;
         match model {
+            Mb3 => unreachable!("the 3H has its own full-size image test"),
             Meb1 => next.ionizer = true,
             Mb5 | Vb4 => {
                 next.settings.fan_level = 3;
@@ -86,6 +87,7 @@ fn model_settings_round_trip_and_exact_fields_change() {
         let next = requested(model);
         assert!(next.update(model, &mut image, &DEFAULT));
         match model {
+            Mb3 => unreachable!("the 3H has its own full-size image test"),
             Meb1 => {
                 expected[..4].copy_from_slice(&[1, 3, 6, 3]);
                 for (offset, value) in [
@@ -208,4 +210,37 @@ fn invalid_scalars_fall_back_independently_no_other_fields_are_repaired() {
     let mut bad = DEFAULT;
     bad.settings.mode = Mode::Manual;
     assert!(!bad.update(Za1, &mut unknown(Za1), &DEFAULT));
+}
+
+#[test]
+fn three_h_v17_words_survive_while_power_and_manual_level_change() {
+    let mut image = [0xff; eeprom_3h::SIZE];
+    image[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0");
+    for (offset, value) in [
+        (0x244, 8449_u32 * 3600),
+        (0x218, 1360),
+        (0x40, 4),
+        (0x1e0, 1),
+        (0x50, 0),
+    ] {
+        image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let before = Stored::decode(Mb3, &image, DEFAULT).unwrap();
+    assert_eq!(before.settings.mode, Mode::Manual);
+    assert_eq!(before.settings.fan_level, 2);
+    assert_eq!(before.settings.favorite_level, 6);
+    assert_eq!(before.settings.brightness, 2);
+    assert!(before.settings.power);
+    let mut next = before;
+    next.settings.fan_level = 3;
+    next.settings.power = false;
+    let mut expected = image;
+    expected[0x40] = 2;
+    expected[0x1e0] = 0;
+    assert!(next.update(Mb3, &mut image, &before));
+    assert_eq!(image, expected);
+    assert_eq!(Stored::decode(Mb3, &image, DEFAULT), Some(next));
+    for model in [Meb1, Mb5, Vb4, Za1] {
+        assert!(Stored::decode(model, &image, DEFAULT).is_none());
+    }
 }

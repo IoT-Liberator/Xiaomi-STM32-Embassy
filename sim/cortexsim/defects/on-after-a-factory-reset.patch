@@ -1,0 +1,15 @@
+Board: mb3
+Suite: gestures
+Fails: both_keys_fifteen_seconds_restore_the_defaults: the unit is on after a factory reset
+
+--- a/mcu/boards/purifier-boards/src/mb3.rs
++++ b/mcu/boards/purifier-boards/src/mb3.rs
+@@ -348,7 +348,7 @@
+ #[must_use]
+ pub const fn boot_settings() -> purifier_core::Settings {
+     purifier_core::Settings {
+-        power: false,
++        power: true,
+         mode: purifier_core::Mode::Auto,
+         fan_level: 1,
+         favorite_level: 0,

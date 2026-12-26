@@ -9,16 +9,15 @@ use purifier_core::{Controller, Mode};
 use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
 
 fn product(p: &'static Product) -> (Front, Controller) {
-    let (mut link, mut ctl) = Front::for_product(
+    let mut link = Front::new(
         Identity {
             fw: fw(),
             ..Identity::default()
         },
         0,
-        ctl().settings(),
-        p,
-    )
-    .unwrap();
+        p.model,
+    );
+    let mut ctl = Controller::for_profile(ctl().settings(), p.speeds).unwrap();
     let lines: &[&[u8]] = match p.wire.model {
         "zhimi.airp.meb1" => &[
             b"echo off\r",

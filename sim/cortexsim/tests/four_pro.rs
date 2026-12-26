@@ -105,8 +105,12 @@ mod vb4 {
             for n in 1..=3 {
                 assert_eq!(s.record(), count(0));
                 if hang { s.hang() } else { s.fault() }
-                s.run(200);
-                assert!(s.clock() == 0 || !hang && n < 3, "the fan stops first");
+                // The watchdog ends a thread-mode hang. A fault stops the fan immediately.
+                for _ in 0..400 {
+                    s.run(10);
+                    if s.clock() == 0 { break; }
+                }
+                assert_eq!(s.clock(), 0, "the fan stops first");
                 s.run(12_000);
                 assert_eq!(s.resets().len(), n);
                 let after = if n < 3 { clock } else { 0 };
@@ -123,9 +127,8 @@ mod vb4 {
         let mut s = plain();
         s.run(2000);
         s.hang();
-        s.run(300);
-        // The main loop runs already, so the motor's deadline ends it.
-        assert_eq!(s.resets(), ["SYSRESETREQ"]);
+        s.run(3500);
+        assert_eq!(s.resets(), ["FWDGT"]);
         assert_eq!(s.record(), count(2));
         // Also in the first instructions, while drivers start and while the
         // settings are read.
@@ -133,25 +136,22 @@ mod vb4 {
             let mut s = plain();
             s.run(ms);
             s.hang();
-            s.run(if ms < 200 { 3500 } else { 300 });
-            // From the first pass of the main loop on, the motor's deadline is faster.
-            let cause = if ms < 200 { "FWDGT" } else { "SYSRESETREQ" };
-            assert_eq!(s.resets()[0], cause, "hang at {ms} ms");
+            s.run(3500);
+            assert_eq!(s.resets()[0], "FWDGT", "hang at {ms} ms");
             assert_eq!(s.resets().len(), 1);
             assert_eq!(s.record() >> 8 & 0xFF, 2);
         }
-        // After it: the motor's deadline ends the run, and with interrupts masked the
-        // watchdog.
-        for (masked, cause) in [(false, "SYSRESETREQ"), (true, "FWDGT")] {
+        // The hardware gate stops the clock if the supervisor also hangs.
+        for masked in [false, true] {
             let mut s = plain();
             s.run(8000);
             s.fan_on();
             s.hang();
             s.b.mcu.cpu.regs.primask = u32::from(masked);
             s.run(200);
-            assert_eq!(s.clock() == 0, !masked);
+            assert_eq!(s.clock() == 0, masked);
             s.run(10_000);
-            assert_eq!(s.resets(), [cause]);
+            assert_eq!(s.resets(), ["FWDGT"]);
         }
         let mut s = plain();
         s.run(8000);

@@ -368,3 +368,4 @@ mod tests {
 }
 
 pub mod product;
+pub use product::Model;

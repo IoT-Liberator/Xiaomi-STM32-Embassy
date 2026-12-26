@@ -1,6 +1,6 @@
 # Filter life
 
-The [3H application](../mcu/apps/app-3h/src/filter.rs) tracks weighted
+The [3H application](../mcu/apps/purifier/src/mb3/filter.rs) tracks weighted
 running time, reconciles it with the filter tag and reports remaining life.
 The [counter](../mcu/crates/purifier-core/src/filter.rs) and
 [accounting service](../mcu/crates/purifier-sensors/src/filter.rs) are reusable.

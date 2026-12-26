@@ -29,6 +29,7 @@ macro_rules! for_each_board {
         scenarios! { $id:
             start_and_link::starts_answers_the_host_and_drives_its_fan,
             start_and_link::reads_its_sensors_and_keeps_its_settings,
+            start_and_link::restores_its_settings_and_preserves_a_foreign_image,
             start_and_link::starts_with_saved_power_and_stops_for_an_update,
             start_and_link::runs_with_every_device_live,
             start_and_link::describes_its_program,
@@ -58,6 +59,7 @@ macro_rules! for_the_4_and_4_pro {
             doors_and_charging::stays_off_after_an_open_door,
             panel_and_lights::resets_the_network_of_an_original_host,
             panel_and_lights::shows_the_air_in_two_lights,
+            panel_and_lights::restarts_a_stalled_fan_only_from_the_panel,
         }
     };
 }

@@ -77,64 +77,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
-name = "app-3h"
-version = "0.9.4"
-dependencies = [
- "board-3h",
- "cortex-m",
- "cortex-m-rt",
- "critical-section",
- "defmt 1.2.0",
- "defmt-rtt",
- "drv-clrc663",
- "drv-ee24",
- "drv-pms",
- "drv-sht3x",
- "drv-ssd1327",
- "eeprom-3h",
- "embassy-executor",
- "embassy-futures",
- "embassy-stm32",
- "embassy-sync",
- "embassy-time",
- "embedded-hal 1.0.0",
- "embedded-hal-async",
- "embedded-io-async 0.7.0",
- "gestures-3h",
- "link-service",
- "panel-service",
- "purifier-core",
- "purifier-runtime",
- "purifier-sensors",
- "purifier-ui",
-]
-
-[[package]]
-name = "app-purifier"
-version = "0.9.4"
-dependencies = [
- "cortex-m",
- "cortex-m-rt",
- "defmt-rtt",
- "drv-clrc663",
- "drv-ee24",
- "drv-pms",
- "embassy-executor",
- "embassy-time",
- "embedded-hal-async",
- "link-service",
- "miio-device",
- "panel-service",
- "product-inputs",
- "purifier-core",
- "purifier-ports",
- "purifier-profiles",
- "purifier-runtime",
- "purifier-sensors",
- "slot-image",
-]
-
-[[package]]
 name = "as-slice"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -189,19 +131,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "44c051592f59fe68053524b4c4935249b806f72c1f544cfb7abe4f57c3be258e"
 dependencies = [
  "aligned",
-]
-
-[[package]]
-name = "board-3h"
-version = "0.9.4"
-dependencies = [
- "cortex-m",
- "critical-section",
- "drv-i2c-v1",
- "embassy-stm32",
- "embassy-time",
- "purifier-core",
- "slot-image",
 ]
 
 [[package]]
@@ -899,17 +828,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gestures-3h"
-version = "0.9.4"
-dependencies = [
- "drv-ssd1327",
- "embassy-futures",
- "panel-service",
- "proptest",
- "purifier-ui",
-]
-
-[[package]]
 name = "getrandom"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1102,22 +1020,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "panel-service"
-version = "0.9.4"
-dependencies = [
- "display-core",
- "drv-ssd1320",
- "drv-ssd1327",
- "embassy-futures",
- "embassy-sync",
- "embassy-time",
- "link-service",
- "purifier-core",
- "purifier-profiles",
- "purifier-ui",
-]
-
-[[package]]
 name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1146,6 +1048,7 @@ dependencies = [
  "drv-sensirion",
  "drv-sht3x",
  "drv-sht4x",
+ "eeprom-3h",
  "libm",
  "purifier-core",
  "purifier-profiles",
@@ -1169,22 +1072,52 @@ dependencies = [
 ]
 
 [[package]]
-name = "purifier-core"
-version = "0.9.4"
-dependencies = [
- "libm",
- "proptest",
-]
-
-[[package]]
-name = "purifier-ports"
+name = "purifier"
 version = "0.9.4"
 dependencies = [
  "cortex-m",
+ "cortex-m-rt",
+ "critical-section",
+ "defmt 1.2.0",
+ "defmt-rtt",
+ "drv-clrc663",
+ "drv-ee24",
+ "drv-pms",
+ "drv-sht3x",
+ "drv-ssd1327",
+ "eeprom-3h",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-stm32",
+ "embassy-sync",
+ "embassy-time",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-io-async 0.7.0",
+ "link-service",
+ "miio-device",
+ "product-inputs",
+ "purifier-boards",
+ "purifier-core",
+ "purifier-profiles",
+ "purifier-runtime",
+ "purifier-sensors",
+ "purifier-ui",
+ "slot-image",
+]
+
+[[package]]
+name = "purifier-boards"
+version = "0.9.4"
+dependencies = [
+ "cortex-m",
+ "critical-section",
  "display-core",
  "drv-i2c-v1",
  "embassy-embedded-hal",
+ "embassy-executor",
  "embassy-stm32",
+ "embassy-sync",
  "embassy-time",
  "embedded-io 0.7.1",
  "purifier-core",
@@ -1193,20 +1126,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "purifier-core"
+version = "0.9.4"
+dependencies = [
+ "libm",
+ "proptest",
+]
+
+[[package]]
 name = "purifier-profiles"
 version = "0.9.4"
 dependencies = [
  "miio-device",
  "purifier-core",
+ "slot-image",
 ]
 
 [[package]]
 name = "purifier-runtime"
 version = "0.9.4"
 dependencies = [
- "board-3h",
  "embassy-futures",
  "link-service",
+ "purifier-boards",
  "purifier-core",
  "purifier-profiles",
  "purifier-sensors",
@@ -1233,10 +1175,16 @@ name = "purifier-ui"
 version = "0.9.4"
 dependencies = [
  "display-core",
+ "drv-ssd1320",
  "drv-ssd1327",
- "gestures-3h",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "link-service",
  "pairing-qr",
  "proptest",
+ "purifier-core",
+ "purifier-profiles",
 ]
 
 [[package]]
@@ -1731,9 +1679,9 @@ name = "xtask"
 version = "0.9.4"
 dependencies = [
  "anyhow",
- "board-3h",
  "clap",
  "object",
+ "purifier-boards",
  "serde_json",
  "slot-image",
 ]

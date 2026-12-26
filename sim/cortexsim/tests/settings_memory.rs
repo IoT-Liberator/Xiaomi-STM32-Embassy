@@ -125,23 +125,39 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
     assert!(s.log_contains("power=false"), "the stored Off was not restored");
 }
 
+/// As the original firmware does: off, in Auto.
 #[test]
-fn a_failed_read_out_runs_the_motor_only_after_it_has_ended() {
+fn a_unit_without_usable_settings_starts_off() {
+    let damage: [(&str, fn(&mut Sim)); 3] = [
+        ("erased", |s| s.b.ee.borrow_mut().blank()),
+        ("no value for on or off", |s| s.b.ee.borrow_mut().poke(POWER_WORD + 1, 0x5A)),
+        ("unreadable", |s| s.b.ee.borrow_mut().noisy = true),
+    ];
+    for (what, spoil) in damage {
+        let mut s = prepare_link();
+        spoil(&mut s);
+        s.establish();
+        s.run(8000);
+        assert_eq!(s.get(2, 2), "false", "settings memory {what}: the unit is on");
+        assert_eq!(s.get(2, 5), "0", "settings memory {what}: not in Auto");
+        assert_eq!(s.episodes(), 0, "settings memory {what}: the motor ran");
+    }
+}
+
+#[test]
+fn a_unit_with_an_unreadable_settings_memory_can_be_switched_on() {
     let mut s = prepare_link();
     s.b.ee.borrow_mut().noisy = true;
-    let mut started = false;
-    for _ in 0..800 {
-        s.run(10);
-        if s.clock() > 0 {
-            started = true;
-            break;
-        }
-    }
-    eprintln!("motor started at {} ms", s.now_ms());
-    assert!(started, "the motor did not start after the failed read-out");
+    s.establish();
+    s.run(8000);
     let reads = s.b.ee.borrow().reads;
-    s.run(1000);
-    assert_eq!(s.b.ee.borrow().reads, reads, "the motor ran while the EEPROM was still being read");
+    assert_eq!(s.set(2, 2, "true"), 0, "settings memory unreadable: power on refused");
+    let started = (0..800).any(|_| {
+        s.run(10);
+        s.clock() > 0
+    });
+    assert!(started, "settings memory unreadable: the motor did not start");
+    assert_eq!(s.b.ee.borrow().reads, reads, "settings memory unreadable: it is still being read");
 }
 
 /// With a filter tag fitted the
@@ -161,4 +177,18 @@ fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
     let mut hi = uid[4..].to_vec();
     hi.push(0x5A);
     assert_eq!(e.write_log, vec![(0x0400, std::mem::take(&mut lo)), (0x0404, std::mem::take(&mut hi))], "UID words not at 0x0400/0x0404");
+}
+
+#[test]
+fn an_off_command_during_the_read_out_wins_over_the_stored_on() {
+    let mut s = prepare_link();
+    s.b.ee.borrow_mut().glitch_on_read = 100;
+    s.establish();
+    assert_eq!(s.set(2, 2, "false"), 0, "power off refused");
+    assert!(!s.log_contains("nv: recognised"), "test did not overlap the EEPROM load");
+    s.run(6000);
+    assert!(s.log_contains("nv: recognised"), "the read-out never finished");
+    assert_eq!(s.get(2, 2), "false", "startup overwrote the command");
+    assert_eq!(s.episodes(), 0, "a stopped unit started the fan");
+    assert_eq!(s.b.ee.borrow().write_log, vec![(POWER_WORD, vec![0; 4])], "power off was not saved");
 }

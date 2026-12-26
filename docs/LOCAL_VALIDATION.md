@@ -32,7 +32,7 @@ and `cargo audit` in `mcu/`.
 ## Check the other four boards
 
 Run the following loop from `mcu/`. The [board reference](BUILD_TARGETS.md)
-lists the ELF paths. The optional [register probe](../mcu/boards/purifier-ports/PORTS.md)
+lists the ELF paths. The optional [register probe](../mcu/boards/purifier-boards/PORTS.md)
 uses all four release ELFs and tests the compiled pin and timing configuration.
 
 ```sh

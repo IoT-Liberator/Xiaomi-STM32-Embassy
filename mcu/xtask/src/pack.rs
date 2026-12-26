@@ -116,13 +116,13 @@ pub fn pack(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Path
         bail!("these sources carry a deliberate defect, nothing is packed from them");
     }
     let elf = crate::cargo::build(board, opts)?;
-    let out = out.unwrap_or_else(|| root.join("target/pack").join(board.file()));
+    let out = out.unwrap_or_else(|| root.join("target/pack").join(crate::board::file(board)));
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
-    match board.product() {
-        Some(t) => crate::product::pack(t, &elf, &out)?,
-        None => pack_slot(&elf, &out)?,
+    match board {
+        t if t != crate::board::Board::Mb3 => crate::product::pack(t, &elf, &out)?,
+        _ => pack_slot(&elf, &out)?,
     }
     refuse_source_paths(&fs::read(&out)?)?;
     println!("{} SHA-256 {}", out.display(), sha256(&out)?);
@@ -167,8 +167,8 @@ fn sha256(path: &Path) -> Result<String> {
 fn pack_slot(elf_path: &Path, out: &Path) -> Result<()> {
     let bytes = fs::read(elf_path).with_context(|| format!("read {}", elf_path.display()))?;
     let segments = segments(&bytes)?;
-    let layout = &board_3h::flash_map::SLOT_LAYOUT;
-    let image = slot_from_segments(&segments, layout, board_3h::flash_map::APP_BASE)?;
+    let layout = &purifier_boards::flash_map::SLOT_LAYOUT;
+    let image = slot_from_segments(&segments, layout, purifier_boards::flash_map::APP_BASE)?;
     fs::write(out, &image).with_context(|| format!("write {}", out.display()))?;
     let written = fs::read(out).with_context(|| format!("read back {}", out.display()))?;
     let header = slot_image::verify(&written, layout).context("verify written image")?;
@@ -186,7 +186,7 @@ fn pack_slot(elf_path: &Path, out: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use board_3h::flash_map::{APP_BASE, SLOT_LAYOUT};
+    use purifier_boards::flash_map::{APP_BASE, SLOT_LAYOUT};
     fn vectors() -> [u8; 12] {
         let mut bytes = [0u8; 12];
         bytes[..4].copy_from_slice(&0x2004_0000u32.to_le_bytes());

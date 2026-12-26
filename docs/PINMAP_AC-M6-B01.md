@@ -42,7 +42,7 @@ The connector order and any external pulls require separate evidence.
 The external frequency follows from the PLL ratio, the SysTick reload,
 three UART divisors (§4.2) and the 7 MHz PWM calculation at `0x0801405A`.
 These agree on the frequency assumed by the firmware. The
-[Rust clock tree](../mcu/boards/board-3h/src/clocks.rs) uses that value.
+[Rust clock tree](../mcu/boards/purifier-boards/src/clocks.rs) uses that value.
 
 ## 3. Pin table (LQFP64, pin-name order)
 
@@ -107,7 +107,7 @@ Additional package connections outside the 29 configured GPIOs follow.
 
 The stock PWM mode 1 helper at `0x08014044` uses a 7 MHz counter.
 It sets `ARR = floor(7000000 / Hz) − 1` and `CCR = floor(ARR × duty / 100)`.
-The [LED driver](../mcu/boards/board-3h/src/aqi_led.rs) uses the three
+The [LED driver](../mcu/boards/purifier-boards/src/aqi_led.rs) uses the three
 observed colors. The [buzzer](DRIVER_BUZZER.md) has its own channel.
 Rust assigns the Embassy time driver to TIM2 and the supervisor to TIM4.
 
@@ -122,7 +122,7 @@ the STM32 side. The ESP32 receives on IO16 and transmits on IO17.
 | USART2 | PA2 / PA3 | 115200, `0xF3` | Blocking console output | Setup `0x08022744`, log path `0x080163BE` and `0x080291E8` |
 | USART6 | PA11 / PA12 | 9600, `0x16C9` | Particle sensor, DMA RX | Setup `0x0802278E`, PM `0x0801EFB2–0x0801FFF0` |
 
-The [Rust board](../mcu/boards/board-3h/src/lib.rs) uses interrupt-buffered
+The [Rust board](../mcu/boards/purifier-boards/src/mb3.rs) uses interrupt-buffered
 USART1 and USART6. The [particle sensor](DRIVER_PMS.md) has two control
 outputs. A one-second low pulse on PA15 restored the `0x43` frame stream
 on the bench. The stock PM routine toggles PA15 at `0x08020070–0x0802007E`
@@ -140,20 +140,20 @@ All I²C addresses are seven-bit values.
 | I2C3 | PA8 SCL, PC9 SDA | 100 kHz | Touch controller `0x10`, status register `0x15` | `0x080221C4` / `0x20034E8C` |
 | SPI2 | PB13 SCK, PB15 MOSI | 7 MHz | SSD1327-compatible OLED, TX only, mode 0, 8 bits, software CS | `0x08022328` / `0x20034DE0` |
 
-- The [shared I2C1 bus](../mcu/apps/app-3h/src/i2c1.rs) serves the
+- The [shared I2C1 bus](../mcu/apps/purifier/src/mb3/i2c1.rs) serves the
   [EEPROM](DRIVER_EEPROM.md) (`0x08023648`), [climate sensor](DRIVER_TH.md)
   (`0x08020370–0x0802045E`) and [RFID reader](DRIVER_RFID.md)
   (`0x0801B1EC–0x0801B452`). The bench reader acknowledged `0x28` with
   PB8 low and returned Version `0x18`, consistent with the CLRC663 family.
   The stock reset sequence holds PB8 high for 10 ms and then low for 10 ms
   (`0x0801B8AE–0x0801B8BC`).
-- The [touch task](../mcu/apps/app-3h/src/touch.rs) uses the dedicated bus.
+- The [touch task](../mcu/apps/purifier/src/mb3/touch.rs) uses the dedicated bus.
   The stock accessors are `0x08020BA4` and `0x08020BE8`.
 - The [OLED](DRIVER_OLED.md) uses PB14 **low for commands** (`0x0801C5EC`)
   and **high for data** (`0x0801C66C`). The window and pixel sequence at
   `0x0801C68A` distinguishes the two paths. Stock asserts PB12 at
   `0x0801E50E` and pulses PC6 at `0x0801E526–0x0801E53C`. The
-  [Rust OLED task](../mcu/apps/app-3h/src/oled.rs) selects the panel for
+  [Rust OLED task](../mcu/apps/purifier/src/mb3/oled.rs) selects the panel for
   each blocking transfer. Each 128 × 96 frame carries 6144 pixel bytes.
 
 ### 4.4 DMA
@@ -182,7 +182,7 @@ follows the state machine at `0x0800E214`. Rust polls it every 10 ms with
 - **PA1 command.** The stock speed paths at `0x0800CD22`, `0x0800CD64` and
   `0x0800CD9A` truncate RPM / 4 to whole hertz. The routine at `0x0801AE42`
   accepts 0–3200 Hz, applies nominal 50% duty and stops the channel at zero.
-  For example, 390 RPM requests 97 Hz. The [Rust driver](../mcu/boards/board-3h/src/fan_clock.rs)
+  For example, 390 RPM requests 97 Hz. The [Rust driver](../mcu/boards/purifier-boards/src/fan_clock.rs)
   retains this frequency convention and uses the full 32-bit TIM5 counter.
 - **PA0 feedback.** IRQ 6 (`0x08035A9C`) increments `0x20035340` via
   `0x0801AF0A`. Every ten 500 ms intervals v17 multiplies the count by 4/5

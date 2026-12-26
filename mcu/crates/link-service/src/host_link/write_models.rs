@@ -1,6 +1,4 @@
-//! Writes of the Elite, 4, 4 Pro and Smartmi: from the meaning their table gives an address to a
-//! request to the controller.
-
+//! Common property writes. Model-specific extensions are resolved separately.
 use miio_device::profile::{Extra, Field, Profile};
 use miio_device::{Scalar, SetProp, code};
 use purifier_core::{Controller, Mode, Request};

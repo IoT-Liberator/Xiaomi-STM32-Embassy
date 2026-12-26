@@ -74,14 +74,6 @@ impl Unit {
         assert!(!u.level(pin), "on after the door was closed");
         u.on();
         assert!(u.level(pin));
-        // A motor that does not turn stops them, too.
-        both!(u, b => b.fan.borrow_mut().stalled = true);
-        u.run(50_000);
-        assert!(!u.level(pin), "on with a stopped fan");
-        both!(u, b => b.fan.borrow_mut().stalled = false);
-        u.set(power.0, power.1, "false");
-        u.on();
-        assert!(u.level(pin));
         u.set(power.0, power.1, "false");
         u.run(100);
         assert!(!u.level(pin), "on with the unit off");
@@ -89,6 +81,20 @@ impl Unit {
         u.host().queue.push_back("down update_fw".into());
         u.run(300);
         assert!(!u.level(pin), "on during an update");
+        // A fresh unit, since the preceding one has handed over for an update.
+        let mut u = Self::silent(Setup::default());
+        u.run(3500);
+        u.keeps(setting, "true");
+        u.on();
+        assert!(u.level(pin));
+        // A motor that does not turn stops them, too.
+        both!(u, b => b.fan.borrow_mut().stalled = true);
+        u.run(60_000);
+        assert!(!u.level(pin), "on with a stopped fan");
+        both!(u, b => b.fan.borrow_mut().stalled = false);
+        u.set(power.0, power.1, "false");
+        u.on();
+        assert!(!u.level(pin), "a host power cycle cleared the fault");
         works
     }
 }

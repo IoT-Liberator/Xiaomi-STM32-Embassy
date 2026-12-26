@@ -65,7 +65,7 @@ pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
 /// Returns the ELF.
 pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
     let dir = format!("target/{}", board.id());
-    let package = board.app();
+    let package = crate::board::APP;
     let mut args = vec![
         "build",
         "--release",
@@ -76,7 +76,7 @@ pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
         "--target-dir",
         &dir,
     ];
-    if board.product().is_some() {
+    {
         args.extend(["--no-default-features", "--features", board.id()]);
     }
     run(&args, opts)?;

@@ -5,8 +5,8 @@ use miio_device::{Scalar, SetProp, code};
 use purifier_core::{Controller, Request};
 
 use super::Front;
+use super::write_models::mapped_code;
 use super::write_property::apply_code;
-use crate::mode_from_code;
 use crate::stock::{self, Stock};
 
 /// Largest value of MIIO 13:9 (AQI update heartbeat) the schema allows.
@@ -52,7 +52,7 @@ impl Front {
             // until the next power or mode change.
             (10, 8, Scalar::Int(value)) => {
                 if stock::SPEED_RPM.contains(&value) {
-                    self.motor_set = Some(value.unsigned_abs());
+                    self.motor_set = Some((value.unsigned_abs(), ctl.mode_gen()));
                     code::OK
                 } else {
                     code::BAD_VALUE
@@ -94,11 +94,21 @@ impl Front {
                 }
                 result
             }
-            _ if !writable(siid, piid) => code::UNKNOWN,
-            _ => match request_of(prop) {
-                Some(request) => apply_code(ctl, request, code::BAD_VALUE),
-                None => code::BAD_VALUE,
-            },
+            _ => {
+                use miio_device::profile::Field;
+                let profile = self.miio.profile();
+                match profile.field((siid, piid)) {
+                    Some(
+                        Field::Power
+                        | Field::Mode
+                        | Field::Buzzer
+                        | Field::Brightness
+                        | Field::ChildLock
+                        | Field::Preset,
+                    ) if (siid, piid) != (15, 10) => mapped_code(ctl, profile, prop),
+                    _ => code::UNKNOWN,
+                }
+            }
         }
     }
 
@@ -157,29 +167,4 @@ impl Front {
         self.stock_changed = true;
         code::OK
     }
-}
-
-/// Properties this device writes through [`request_of`].
-fn writable(siid: u16, piid: u16) -> bool {
-    matches!((siid, piid), (2, 2 | 4 | 5) | (5, 1) | (6, 1) | (7, 1))
-}
-
-fn request_of(prop: SetProp) -> Option<Request> {
-    match (prop.siid, prop.piid, prop.value) {
-        (2, 2, Scalar::Bool(value)) => Some(Request::SetPower(value)),
-        (2, 5, Scalar::Int(value)) => mode_from_code(value).map(Request::SetMode),
-        (2, 4, Scalar::Int(value)) => u8::try_from(value).ok().map(Request::SetFanLevel),
-        (5, 1, Scalar::Bool(value)) => Some(Request::SetBuzzer(value)),
-        (6, 1, Scalar::Int(value)) => u8::try_from(value)
-            .ok()
-            .filter(|level| *level <= purifier_core::BRIGHTNESS_MAX)
-            .map(|level| Request::SetBrightness(miio_brightness(level))),
-        (7, 1, Scalar::Bool(value)) => Some(Request::SetChildLock(value)),
-        _ => None,
-    }
-}
-
-/// MIIO 6:1 counts down (0 brightest, 2 off); the settings count up (2 bright, 0 off).
-const fn miio_brightness(level: u8) -> u8 {
-    purifier_core::BRIGHTNESS_MAX.saturating_sub(level)
 }

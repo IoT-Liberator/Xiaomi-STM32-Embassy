@@ -11,24 +11,13 @@ pub use drv_sensirion::{FrameError, Reading};
 pub use gas::{Gas, GasSample};
 pub use particles::{Line, Particles, Sample};
 
-/// Board family selected by the application.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Model {
-    /// Xiaomi Elite.
-    Meb1,
-    /// Xiaomi 4.
-    Mb5,
-    /// Xiaomi 4 Pro.
-    Vb4,
-    /// Smartmi.
-    Za1,
-}
+pub use purifier_profiles::Model;
 
 /// Periodic start or restart command. Single-shot devices have no start command.
 #[must_use]
 pub const fn climate_start(model: Model) -> Option<[u8; 2]> {
     match model {
-        Model::Za1 => Some(drv_sht3x::CMD_START_PERIODIC),
+        Model::Mb3 | Model::Za1 => Some(drv_sht3x::CMD_START_PERIODIC),
         _ => None,
     }
 }
@@ -39,7 +28,7 @@ pub const fn climate_start(model: Model) -> Option<[u8; 2]> {
 pub const fn climate_request(model: Model) -> (&'static [u8], u32) {
     use drv_sht4x::{Conversion, MEASURE};
     match model {
-        Model::Za1 => (&drv_sht3x::CMD_FETCH, 0),
+        Model::Mb3 | Model::Za1 => (&drv_sht3x::CMD_FETCH, 0),
         Model::Meb1 => (&[MEASURE], Conversion::MilliUnits.delay_ms()),
         Model::Mb5 | Model::Vb4 => (&[MEASURE], Conversion::WholePercent.delay_ms()),
     }
@@ -49,7 +38,7 @@ pub const fn climate_request(model: Model) -> (&'static [u8], u32) {
 /// CRC validation and signed temperatures are retained on all boards.
 pub fn climate(model: Model, frame: &[u8; 6]) -> Result<Reading, FrameError> {
     match model {
-        Model::Za1 => drv_sht3x::decode(frame),
+        Model::Mb3 | Model::Za1 => drv_sht3x::decode(frame),
         Model::Meb1 => drv_sht4x::Conversion::MilliUnits.decode(frame),
         Model::Mb5 | Model::Vb4 => drv_sht4x::Conversion::WholePercent.decode(frame),
     }

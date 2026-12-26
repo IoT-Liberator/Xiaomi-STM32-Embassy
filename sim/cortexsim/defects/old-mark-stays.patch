@@ -2,8 +2,8 @@ Board: meb1
 Suite: elite
 Fails: meb1::starts_again_after_a_silent_cancelled_or_too_long_transfer: no ok: no mark, not even an old one
 
---- a/mcu/boards/purifier-ports/src/board/receive.rs
-+++ b/mcu/boards/purifier-ports/src/board/receive.rs
+--- a/mcu/boards/purifier-boards/src/board/receive.rs
++++ b/mcu/boards/purifier-boards/src/board/receive.rs
 @@ -69,7 +69,7 @@
  fn no_mark() -> bool {
      // SAFETY: mapped flash.

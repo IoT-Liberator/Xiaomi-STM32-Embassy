@@ -1,11 +1,12 @@
-//! Transfer envelopes of the Elite, 4, 4 Pro and Smartmi. The envelope is never
-//! mapped at the execution address. The bootloader and installation rules are
-//! outside this module.
+//! Model, startup map and transfer format. The 3H loader keeps its slot header.
+//! The other boards receive a transport envelope around the program.
 use crate::{Error, crc, word};
 
 /// A model also selects its startup map and transfer format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Target {
+pub enum Model {
+    /// Xiaomi 3H.
+    Mb3,
     /// Xiaomi Elite.
     Meb1,
     /// Xiaomi 4.
@@ -16,10 +17,35 @@ pub enum Target {
     Za1,
 }
 
-impl Target {
+/// Compatibility name for existing packaging clients.
+pub use Model as Target;
+
+impl core::str::FromStr for Model {
+    type Err = &'static str;
+    fn from_str(id: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|board| board.id() == id)
+            .ok_or("expected mb3, meb1, mb5, vb4 or za1")
+    }
+}
+
+/// 3H primary application slot, including the header.
+pub const MB3_SLOT: crate::Layout = crate::Layout {
+    slot_base: 0x0800_c000,
+    vector_offset: 0x200,
+    max_len: 0x34000,
+    ram: 0x2000_0000..0x2004_0000,
+};
+
+impl Model {
+    /// Supported models in build order.
+    pub const ALL: [Self; 5] = [Self::Mb3, Self::Meb1, Self::Mb5, Self::Vb4, Self::Za1];
+
     /// Stable model suffix, also the Cargo feature name.
     pub const fn id(self) -> &'static str {
         match self {
+            Self::Mb3 => "mb3",
             Self::Meb1 => "meb1",
             Self::Mb5 => "mb5",
             Self::Vb4 => "vb4",
@@ -30,6 +56,7 @@ impl Target {
     /// Address of the first vector word in the MCU address space.
     pub const fn base(self) -> u32 {
         match self {
+            Self::Mb3 => MB3_SLOT.slot_base + MB3_SLOT.vector_offset,
             Self::Za1 => 0x0800_2000,
             _ => 0x0800_8000,
         }
@@ -38,7 +65,7 @@ impl Target {
     /// RAM of the linker scripts, not a physical chip ID.
     pub const fn ram_bytes(self) -> u32 {
         1024 * match self {
-            Self::Meb1 => 256,
+            Self::Mb3 | Self::Meb1 => 256,
             Self::Mb5 | Self::Vb4 => 48,
             Self::Za1 => 64,
         }
@@ -48,6 +75,7 @@ impl Target {
     /// This does not establish a writable flash boundary on a physical board.
     pub const fn payload_limit(self) -> usize {
         match self {
+            Self::Mb3 => (MB3_SLOT.max_len - MB3_SLOT.vector_offset) as usize,
             Self::Meb1 => 0x38000,
             Self::Mb5 | Self::Vb4 => 0x377fc,
             Self::Za1 => 236_689,
@@ -59,7 +87,7 @@ impl Target {
     #[must_use]
     pub const fn program_len(self, used: usize) -> usize {
         match self {
-            Self::Meb1 => used,
+            Self::Mb3 | Self::Meb1 => used,
             _ => self.payload_limit(),
         }
     }
@@ -73,6 +101,7 @@ impl Target {
             return Err(Error::TooLong);
         }
         Ok(match self {
+            Self::Mb3 => used + self.vector_offset(),
             Self::Meb1 => used + 12,
             _ => self.payload_limit() + 6,
         })
@@ -81,6 +110,7 @@ impl Target {
     /// Offset of the initial stack pointer within a transfer.
     pub const fn vector_offset(self) -> usize {
         match self {
+            Self::Mb3 => MB3_SLOT.vector_offset as usize,
             Self::Meb1 => 8,
             _ => 0,
         }
@@ -91,6 +121,9 @@ impl Target {
     pub fn seal(self, image: &mut [u8], used: usize) -> Result<(), Error> {
         if image.len() != self.transfer_len(used)? {
             return Err(Error::LengthMismatch);
+        }
+        if self == Self::Mb3 {
+            return crate::seal(image, &MB3_SLOT).map(|_| ());
         }
         let crc_pos = image.len() - 4;
         if self == Self::Meb1 {
@@ -112,6 +145,10 @@ impl Target {
     /// Validate the observed envelope and return the executable region,
     /// including any GD32 padding but excluding all transport verification bytes.
     pub fn verify(self, image: &[u8]) -> Result<&[u8], Error> {
+        if self == Self::Mb3 {
+            crate::verify(image, &MB3_SLOT)?;
+            return Ok(&image[self.vector_offset()..]);
+        }
         let used = match self {
             Self::Meb1 if image.len() >= 8 => word(image, 4) as usize,
             Self::Meb1 => return Err(Error::TooShort),
@@ -154,6 +191,26 @@ mod tests {
     use super::*;
     extern crate std;
     use std::vec;
+    #[test]
+    fn all_model_names_round_trip_and_select_the_right_3h_envelope() {
+        for board in Model::ALL {
+            assert_eq!(board.id().parse(), Ok(board));
+        }
+        assert!("".parse::<Model>().is_err());
+        let board = Model::Mb3;
+        let size = 0x1000;
+        let mut bytes = vec![0xff; board.transfer_len(size).unwrap()];
+        let start = board.vector_offset();
+        bytes[start..start + 4].copy_from_slice(&0x2003_fff0u32.to_le_bytes());
+        bytes[start + 4..start + 8].copy_from_slice(&(board.base() + 9).to_le_bytes());
+        board.seal(&mut bytes, size).unwrap();
+        assert_eq!(board.verify(&bytes).unwrap(), &bytes[start..]);
+        assert_eq!(word(&bytes, 4), 0x1200);
+        assert!(Model::Meb1.verify(&bytes).is_err());
+        bytes[0x208] ^= 1;
+        assert_eq!(board.verify(&bytes), Err(Error::CrcMismatch));
+    }
+
     #[test]
     fn model_transfer_envelopes() {
         for (t, n) in [

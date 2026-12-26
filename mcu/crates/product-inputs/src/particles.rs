@@ -178,7 +178,7 @@ impl Particles {
                 pm
             }
             (Model::Za1, Kind::H44) => raw.max(1),
-            (Model::Mb5 | Model::Vb4, Kind::H42) => drv_pms::stock_h42(raw),
+            (Model::Mb3 | Model::Mb5 | Model::Vb4, Kind::H42) => drv_pms::stock_h42(raw),
             (Model::Vb4, Kind::H44) if self.last == Some(Kind::H44) => {
                 // The autodetection frame sets the type only. Dedicated
                 // frames then populate the secondary word at bytes 10–11.

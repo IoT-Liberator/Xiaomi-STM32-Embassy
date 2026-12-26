@@ -55,6 +55,7 @@ impl Rig {
                     last_stop: None,
                 },
                 0,
+                purifier_profiles::Model::Mb3,
             ),
             ctl: controller(active),
             now: 0,

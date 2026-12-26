@@ -13,12 +13,17 @@ Commissioning uses [service 91](MIIO_EXTENSIONS.md#6-panel-requests). The host
 does not receive every key press. [UI layers](UI_OLED.md) determine what
 appears on the display.
 
+All five models use the same [press tracker](../mcu/crates/ui/src/keys/tracker.rs).
+It times each key and the pair selected by the board. The second press starts
+the pair timer. Releasing either member ends the pair and suppresses further
+taps until all keys are up.
+
 ## 3H
 
-[Panel::dispatch](../mcu/crates/gestures-3h/src/panel.rs) consumes timestamped
+[Panel::dispatch](../mcu/crates/ui/src/keys/panel.rs) consumes timestamped
 touch and back-button edges, then advances the hold and confirmation timers.
-The [OLED task](../mcu/apps/app-3h/src/oled.rs) sends effects to
-[apply_panel](../mcu/apps/app-3h/src/control.rs) through the eight-entry
+The [OLED task](../mcu/apps/purifier/src/mb3/oled.rs) sends effects to
+[apply_panel](../mcu/apps/purifier/src/mb3/control.rs) through the eight-entry
 `PANEL_EFFECTS` queue. An incoming effect is dropped if the queue is full.
 The gesture engine works during display recovery.
 
@@ -54,15 +59,16 @@ Confirm filter reset or fan restart with a touch within 5 s. Back or expiry
 cancels the prompt. Filter reset restarts the usage account and requests
 updates to the [filter tag](DRIVER_RFID.md) and [EEPROM](DRIVER_EEPROM.md).
 Fan restart requests a latch clear from the [supervisor](SUPERVISOR.md).
-Other inhibits continue to apply. Factory reset uses the normal settings
-persistence path and does not schedule an MCU reboot.
+Other inhibits continue to apply. A factory reset switches the unit off, as
+the original firmware does. It uses the normal settings persistence path and
+does not schedule an MCU reboot.
 
 ## Elite, 4 and 4 Pro
 
-The [Controls](../mcu/crates/panel-service/src/controls.rs) state machine
+The [Controls](../mcu/crates/ui/src/panel/controls.rs) state machine
 waits for all keys to be released after startup or an overlap. It accepts a
 single key at a time. A hold fires once when sampled at or beyond its threshold,
-including on release. The following actions describe the application of the other four models.
+including on release.
 
 | Key | Tap | Elite hold | 4 and 4 Pro hold |
 |---|---|---|---|
@@ -129,14 +135,20 @@ frames do not generate observations.
 
 ## Shared rules for Elite, 4, 4 Pro and Smartmi
 
-Child lock blocks all local actions except the mode-key lock toggle where
+On the motor fault screen, hold Mode (the front key on Smartmi) for 3 s,
+release it and tap the same key within 5 s to request a fan restart.
+The countdown expires even when the display is offline. A different key
+cancels the prompt. Turning the unit off and on with the local power key
+can also clear the latch. A host power command leaves it set.
+
+Child lock blocks all local actions except the restart confirmation, the mode-key lock toggle where
 available and the [two keys](#two-keys). A blocked action requests the profile's lock event and shows a
 notice with a padlock. On Elite, 4 and 4 Pro hold Mode as specified above to
 unlock. On Smartmi clear `7:1` from the host.
 
 With power off, power, lock and pairing actions remain available where mapped. The application skips key samples during MCU update hold.
-[ProductPanel::feedback](../mcu/crates/panel-service/src/product.rs) shows
+[ProductPanel::feedback](../mcu/crates/ui/src/panel/product.rs) shows
 the result of an action that `Controls` has already applied.
 
-See the [3H gesture tests](../mcu/crates/gestures-3h/tests/input.rs), [3H input
-simulation](../sim/cortexsim/tests/gestures.rs) and [product panel tests](../mcu/crates/panel-service/tests/product_keys.rs).
+See the [3H gesture tests](../mcu/crates/ui/tests/gestures.rs), [3H input
+simulation](../sim/cortexsim/tests/gestures.rs) and [product panel tests](../mcu/crates/ui/tests/product_keys.rs).

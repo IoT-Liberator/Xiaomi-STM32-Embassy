@@ -48,6 +48,12 @@ impl<const HZ: u32> TimerCodec for WholeHz<HZ> {
 /// Timing strategies independent of channel, polarity and physical stop policy.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RpmTimer {
+    /// 32-bit timer clocked directly at the kernel frequency. Round to the
+    /// nearest timer tick after reducing the setpoint to a whole Hz.
+    WholeHz32 {
+        /// Timer frequency without a prescaler.
+        timer_hz: u32,
+    },
     /// Floor the period directly in RPM units, retaining fractional Hz.
     Direct16 {
         /// Actual prescaler register value.
@@ -70,6 +76,9 @@ impl TimerCodec for RpmTimer {
     type Speed = Rpm;
     fn divider(&self, speed: Rpm) -> Option<Divider> {
         let (psc, ticks, ccr) = match *self {
+            Self::WholeHz32 { timer_hz } => {
+                return Divider::for_hz(timer_hz, NonZeroU16::new(speed.whole_hz())?);
+            }
             Self::Direct16 { psc, counter_hz } => {
                 let ticks = counter_hz
                     .checked_mul(4)?

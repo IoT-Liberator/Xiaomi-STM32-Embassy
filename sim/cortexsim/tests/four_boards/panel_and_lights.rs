@@ -175,4 +175,39 @@ pub fn shows_the_air_and_lights_its_keys(id: &str) {
     s.run(3000);
     let line = if elite { (0, 0) } else { (0, 15) };
     assert!(!s.level(line), "the sensor runs on after the motor fault");
+    confirm_restart(id, &mut s);
+}
+
+pub fn restarts_a_stalled_fan_only_from_the_panel(id: &str) {
+    let mut s = start_with_tag(id, |_| {});
+    s.establish();
+    s.set(2, 1, "true");
+    s.run(8000);
+    assert!(s.clock() > 0);
+    let now = s.b.now_ps();
+    s.b.fan.borrow_mut().set_stalled(now, true);
+    s.run(60_000);
+    assert_ne!(s.get(91, 3).parse::<u32>().unwrap() & 2, 0, "missing motor fault");
+    confirm_restart(id, &mut s);
+}
+
+fn confirm_restart(id: &str, s: &mut Sim) {
+    let elite = id == "meb1";
+    s.b.fan.borrow_mut().stalled = false;
+    s.set(2, 1, "false");
+    s.set(2, 1, "true");
+    s.run(1500);
+    assert_eq!(s.clock(), 0, "a host power cycle cleared the motor fault");
+    let press = |s: &mut Sim, duration| {
+        let key = if id == "za1" { 0 } else { 1 };
+        if elite { s.b.set_touch(2); } else { s.b.set_key(key, true); }
+        s.run(duration);
+        if elite { s.b.set_touch(0); } else { s.b.set_key(key, false); }
+        s.run(500);
+    };
+    press(s, 3400);
+    assert_eq!(s.clock(), 0, "hold without confirmation restarted the fan");
+    press(s, 200);
+    s.run(2500);
+    assert!(s.clock() > 0, "panel confirmation did not restart the fan");
 }

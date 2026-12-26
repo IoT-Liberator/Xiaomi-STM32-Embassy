@@ -2,8 +2,8 @@ Board: mb3
 Suite: safety
 Fails: an_open_door_stops_the_fan_clock_within_50_ms: clock still running after door open
 
---- a/mcu/apps/app-3h/src/main.rs
-+++ b/mcu/apps/app-3h/src/main.rs
+--- a/mcu/apps/purifier/src/mb3/mod.rs
++++ b/mcu/apps/purifier/src/mb3/mod.rs
 @@ -130,7 +130,8 @@
      }
  

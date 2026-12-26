@@ -2,14 +2,14 @@ Board: mb3
 Suite: safety
 Fails: healthy_fan_runs_for_30_s_without_a_stop: unexpected run episodes
 
---- a/mcu/apps/app-3h/src/main.rs
-+++ b/mcu/apps/app-3h/src/main.rs
+--- a/mcu/apps/purifier/src/mb3/mod.rs
++++ b/mcu/apps/purifier/src/mb3/mod.rs
 @@ -133,7 +133,7 @@
      }
  
      fn pulses(&mut self) -> u32 {
--        TACH.swap(0, Ordering::Relaxed)
-+        TACH.swap(0, Ordering::Relaxed).min(0)
+-        purifier_boards::take_pulses()
++        purifier_boards::take_pulses().min(0)
      }
  
      fn measured(&mut self, rpm: u16) {

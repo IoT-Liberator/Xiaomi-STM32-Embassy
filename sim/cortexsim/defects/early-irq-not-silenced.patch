@@ -2,8 +2,8 @@ Board: mb3
 Suite: handoff
 Fails: a_request_arriving_around_the_hand_off_never_reaches_a_run_time_handler: the start-up table did not mask interrupts
 
---- a/mcu/apps/app-3h/src/startup.rs
-+++ b/mcu/apps/app-3h/src/startup.rs
+--- a/mcu/apps/purifier/src/mb3/startup.rs
++++ b/mcu/apps/purifier/src/mb3/startup.rs
 @@ -139,7 +139,6 @@
      ".type __early_mask,%function",
      ".thumb_func",

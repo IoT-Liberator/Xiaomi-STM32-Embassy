@@ -2,7 +2,7 @@
 //! run takes.
 use crate::board::Board;
 use anyhow::{Context, Result, ensure};
-use clap::ValueEnum;
+
 use std::{fs, path::Path};
 
 /// A patch and what its header says.
@@ -31,7 +31,8 @@ fn parse(name: &str, patch: &str) -> Result<Defect> {
     };
     for line in patch.lines().take_while(|l| !l.starts_with("--- ")) {
         if let Some(board) = line.strip_prefix("Board: ") {
-            defect.board = Board::from_str(board, false)
+            defect.board = board
+                .parse()
                 .map_err(|e| anyhow::anyhow!("{name}: board {board}: {e}"))?;
         } else if let Some(suite) = line.strip_prefix("Suite: ") {
             suite.clone_into(&mut defect.suite);

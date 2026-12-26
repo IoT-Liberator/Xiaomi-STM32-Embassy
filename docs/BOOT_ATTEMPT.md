@@ -8,7 +8,7 @@ not reach the healthy mark, the fourth start hands control back to the bootloade
 
 ## The record
 
-One word in the last 16 bytes of RAM (`board_3h::boot_attempt`, `RECORD_ADDR = 0x2003FFF0`). The next three hold the
+One word in the last 16 bytes of RAM (`purifier_boards::boot_attempt`, `RECORD_ADDR = 0x2003FFF0`). The next three hold the
 count of late stops with the mark of this run, the note for [`91:7`](MIIO_EXTENSIONS.md#last-stop) and the note of the run before. Each has a tag and a complement. `memory.x` ends the linked RAM region 16 bytes early, so no section, no stack and no RAM initialisation
 touches them. The word holds a 16-bit signature, the count and the complement of the count; only counts 0 to 3 are
 valid. Every update is a single store, so a reset cannot leave a half-written record. Any other value reads as "no
@@ -20,9 +20,9 @@ capture, is below `0x20000800`); the emulator test below checks that it leaves t
 
 ## The stage
 
-First code of the reset entry (`__early_reset`, `app-3h/src/startup.rs`), after `cpsid i`. It uses r0–r3 only, no
+First code of the reset entry (`__early_reset`, `purifier/src/mb3/startup.rs`), after `cpsid i`. It uses r0–r3 only, no
 stack and no call, so the bootloader's stack pointer, link register and callee-saved registers are intact if it returns.
-`board_3h::boot_attempt::on_boot` is the same decision as a host-testable function:
+`purifier_boards::boot_attempt::on_boot` is the same decision as a host-testable function:
 
 | Record at entry | Stage does | Record afterwards |
 |---|---|---|
@@ -35,7 +35,7 @@ device that keeps resetting therefore offers a 20 s update window after every th
 
 ## The healthy mark
 
-`app-3h/src/healthy.rs`: the supervisor counts every pass that fed its deadline timer. A thread-mode task looks at
+`purifier/src/health.rs`: the supervisor counts every pass that fed its deadline timer. A thread-mode task looks at
 that counter every 500 ms and writes count 0 once six consecutive slices each saw progress
 (`boot_attempt::HealthyGate`, host-tested), about 3 s after the start. Both numbers are placeholders without bench
 data. The mark therefore needs positive evidence that the supervisor runs; a supervisor that never started (and so
@@ -53,8 +53,8 @@ mark is never written and the device ends up in the window after the third reset
 
 A fault stops the fan clock and then requests a system reset. Every
 run-time fault path (panic, HardFault, NMI and unexpected interrupts, a missed supervisor deadline) ends in the same
-tail (`app-3h/src/fault.rs`): interrupts masked, stop, diagnostics, stop again, then one read of the record and
-`board_3h::boot_attempt::after_fault` (pure, host-tested):
+tail (`purifier/src/mb3/fault.rs`): interrupts masked, stop, diagnostics, stop again, then one read of the record and
+`purifier_boards::boot_attempt::after_fault` (pure, host-tested):
 
 | Record when the handler reads it | Handler does |
 |---|---|
@@ -76,8 +76,8 @@ With a fault in every start, the sequence is: three starts, then the bootloader'
 beginning, for as long as the device has power. Nothing limits the number of such cycles. Each of the three starts
 runs the normal firmware until its fault, so each may start the fan and stop it again; the mark comes about 3 s after
 the start at the earliest (six consecutive 500 ms slices with supervisor progress; a slice without progress restarts
-the count, so 3 s is the nominal time, not a bound). Door and stall supervision apply in each start as usual; a motor
-fault latched in one start is not remembered by the next (it is not remembered across a power cycle either).
+the count, so 3 s is the nominal time, not a bound). Door and stall supervision apply in each start as usual; a latched
+motor fault survives the reset and clears on a power cycle or local confirmation.
 
 ## What this does not cover
 
@@ -108,7 +108,7 @@ fault latched in one start is not remembered by the next (it is not remembered a
 ## Tests
 
 
-- Host: `board-3h` unit tests for `encode`/`decode`/`on_boot` (every count and complement byte) and `HealthyGate`.
+- Host: `purifier-boards` unit tests for `encode`/`decode`/`on_boot` (every count and complement byte) and `HealthyGate`.
 - `cargo xtask faults` (static, release image): the reset entry consists only of instructions from an allowlist with
   registers r0–r3 (no stack pointer write, no push/pop, no call, no `bx` other than the final `bx lr`); `cpsid i`
   first; branches land only on instruction starts and never on the return; one branch to the runtime's reset code; `cpsie i` directly before the single, final `bx lr`. Unit tests

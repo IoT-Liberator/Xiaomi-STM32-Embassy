@@ -155,7 +155,29 @@ pub fn time_left_to_pair() -> bool {
 pub fn identify_on_the_display() -> bool {
     let mut u = Unit::new(Setup::default());
     u.run(3000);
-    u.accepts(91, 21, "3") && u.picture_changes(2000)
+    // DMA can finish before the host sees the acknowledgement. The identify
+    // image stays in display RAM while the panel itself switches off and on.
+    let before = u.frame();
+    if !u.accepts(91, 21, "3") {
+        return false;
+    }
+    let lit = |u: &Unit| match &u.board {
+        ThreeH(s) => s.b.oled.borrow().on,
+        Other(s) => s.b.display.on(),
+    };
+    let mut previous = lit(&u);
+    let mut changes = 0;
+    let mut picture = false;
+    for _ in 0..20 {
+        u.run(100);
+        let on = lit(&u);
+        if on != previous {
+            changes += 1;
+            previous = on;
+        }
+        picture |= on && u.frame() != before;
+    }
+    picture && changes >= 2
 }
 
 /// `91:21` identify with a sound.

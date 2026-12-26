@@ -24,22 +24,22 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 | | 3H | Elite, 4, 4 Pro, Smartmi |
 |---|---|---|
 | Failed starts, late stops, notes | Last 16 bytes of RAM | Backup registers |
-| Mark | Supervisor progress and an answer of the host | Main loop progress, except on Elite also an answer of the host |
+| Mark | Supervisor progress and an answer of the host | Supervisor progress and a host answer, except Elite which receives updates itself |
 | After three failed starts in a row | The loader's update window | [The loader](UPDATE_ENTRY.md#4-4-pro-and-smartmi). Elite: [stopped](UPDATE_ENTRY.md#elite) until a power cycle |
-| Loss or delay of the control loop | [Hardware gate](SUPERVISOR_DEADLINE.md) after 20 ms, then a reset | Timer interrupt after 150 ms, which resets |
-| Latched motor fault | Kept over a restart. Cleared at the panel or by a power cycle | Cleared by switching off and on, or by a restart |
+| Loss or delay of the motor task | [Hardware gate](SUPERVISOR_DEADLINE.md) after 20 ms, then a reset | Hardware gate after 20 ms, then a reset |
+| Latched motor fault | Kept over a restart. Cleared at the panel or by a power cycle | Kept over a restart. Confirm on the panel, use the local power key or cycle mains power |
 
 ## Elite, 4, 4 Pro and Smartmi
 
-The four share the [start code](../mcu/boards/purifier-ports/src/board/start.rs). The
+The four share the [start code](../mcu/boards/purifier-boards/src/board/start.rs). The
 record is in backup data registers 9 and 10, the count of late stops in 11 and the
 notes in 7, 8, 12 and 13. They survive a reset whatever the loader does with RAM. The
 original firmware of the 4 Pro uses registers 1 and 2. A power cycle starts a new
 count.
 
-- The healthy mark comes after six slices of 500 ms in which the main loop ran.
-- The watchdog runs from the first instructions on. Once the main loop runs, the
-  [motor's deadline](SUPERVISOR_DEADLINE.md) ends a hang ahead of it.
+- The healthy mark comes after six slices of 500 ms in which both executors ran.
+- The watchdog runs from the first instructions on. The [motor deadline](SUPERVISOR_DEADLINE.md) protects the fan independently.
+  Only a thread-mode task that sees supervisor progress feeds the watchdog.
 - Before RAM is initialised the code masks interrupts, selects its own stack and
   switches off SysTick and every interrupt line. On 4 Pro it also puts the clock, DMA
   and peripherals back to reset. What the loaders leave behind is not known, nor
@@ -88,7 +88,7 @@ remains unverified; see [SUPERVISOR_DEADLINE.md](SUPERVISOR_DEADLINE.md).
 A probe halts the core briefly when it attaches, reads or writes memory, or detaches. The supervisor
 deadline on TIM4 would keep counting through such a halt, and the next run of the core would take the
 missed-deadline stop. The firmware therefore sets `DBGMCU_APB1_FZ` for TIM2, TIM4 and the watchdog before it starts the watchdog
-(`board_3h::debug_halt`): all three stop while the core is halted, so a debug halt is invisible to the
+(`purifier_boards::debug_halt`): all three stop while the core is halted, so a debug halt is invisible to the
 supervisor and to Embassy time. The fan clock (TIM5) and the buzzer (TIM8) keep running. Without a
 debugger the bits have no effect. A probe that halts the core before `main` has run (for example,
 right after a power-on) can still trip the deadline once.

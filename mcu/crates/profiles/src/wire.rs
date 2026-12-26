@@ -7,7 +7,6 @@ use miio_device::profile::{
         Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
     },
     Profile,
-    Properties::Mapped,
     Startup::VersionFirst,
 };
 use miio_device::profile::{Extra, Field::Product as Aux};
@@ -15,10 +14,32 @@ use purifier_core::profile::SpeedProfile;
 
 /// Wire and controller data selected as one unit.
 pub struct Product {
+    /// Key shared with the board and transfer format.
+    pub model: crate::Model,
     /// Stock UART dialect.
     pub wire: Profile,
     /// Nominal controller speeds.
     pub speeds: &'static SpeedProfile,
+}
+
+/// Wire and factory settings of the 3H.
+pub static MB3: Product = Product {
+    model: crate::Model::Mb3,
+    wire: miio_device::profile::MB3,
+    speeds: &crate::MB3,
+};
+
+/// Profile selected by the build's model.
+#[must_use]
+pub const fn product(model: crate::Model) -> &'static Product {
+    use crate::Model;
+    match model {
+        Model::Mb3 => &MB3,
+        Model::Meb1 => &MEB1,
+        Model::Mb5 => &MB5,
+        Model::Vb4 => &VB4,
+        Model::Za1 => &ZA1,
+    }
 }
 
 const MODERN: Bindings = &[
@@ -119,7 +140,7 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
             echo_off: elite,
             ble: Some(ble),
         },
-        properties: Mapped(MODERN, extra),
+        properties: (MODERN, extra),
         quiet: &[],
         rpm_limit: u16::MAX,
         inverted_brightness: false,
@@ -141,6 +162,7 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
 }
 /// Xiaomi Elite.
 pub static MEB1: Product = Product {
+    model: crate::Model::Meb1,
     wire: Profile {
         quiet: ELITE_QUIET,
         ..modern("zhimi.airp.meb1", 7979, ELITE, true)
@@ -149,6 +171,7 @@ pub static MEB1: Product = Product {
 };
 /// Xiaomi 4.
 pub static MB5: Product = Product {
+    model: crate::Model::Mb5,
     wire: Profile {
         quiet: FOUR_QUIET,
         ..modern("zhimi.airp.mb5", 5318, FOUR, false)
@@ -157,6 +180,7 @@ pub static MB5: Product = Product {
 };
 /// Xiaomi 4 Pro. Both favorite indices address the same controller field.
 pub static VB4: Product = Product {
+    model: crate::Model::Vb4,
     wire: Profile {
         quiet: PRO_QUIET,
         ..modern("zhimi.airp.vb4", 4589, PRO, false)
@@ -165,13 +189,14 @@ pub static VB4: Product = Product {
 };
 /// Smartmi. This product exposes neither Manual nor a preset level.
 pub static ZA1: Product = Product {
+    model: crate::Model::Za1,
     wire: Profile {
         model: "zhimi.airpurifier.za1",
         startup: VersionFirst {
             echo_off: false,
             ble: None,
         },
-        properties: Mapped(
+        properties: (
             &[
                 ((2, 1), Power),
                 ((2, 2), Fault),

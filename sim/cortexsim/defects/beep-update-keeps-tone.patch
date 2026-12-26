@@ -2,14 +2,14 @@ Board: mb3
 Suite: buzzer
 Fails: update_hold_silences_the_panel: tone during update hold
 
---- a/mcu/apps/app-3h/src/control.rs
-+++ b/mcu/apps/app-3h/src/control.rs
+--- a/mcu/apps/purifier/src/mb3/control.rs
++++ b/mcu/apps/purifier/src/mb3/control.rs
 @@ -146,7 +146,7 @@
              Either4::Third(()) | Either4::Fourth(()) => {}
          }
          let hold = link.update_hold();
 -        if link.take_update_silence() {
 +        if link.take_update_silence() && false {
-             crate::beep::request(crate::beep::BeepRequest::Silence);
+             crate::mb3::beep::request(crate::mb3::beep::BeepRequest::Silence);
          }
          match link.take_commissioning() {

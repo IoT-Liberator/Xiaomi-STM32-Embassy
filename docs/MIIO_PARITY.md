@@ -8,6 +8,9 @@ share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables say what th
 firmware of each model answers. [Where the original does otherwise](#differences-from-the-original-firmware)
 is a table of its own.
 
+Power writes change the requested state. A latched motor fault survives power writes
+and a processor reset. See [local restart](PANEL_INPUT.md) for panel controls.
+
 ## Common property lookup
 
 **R** denotes GET and **W** denotes SET. A dash means the profile has no
@@ -56,7 +59,7 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
   4 and 4 Pro report 1 for the particle sensor or 2 for climate, with a
   separate stalled-motor event. 4 and 4 Pro add 4 for a missing filter tag. Zero means no listed condition. [Service 91](MIIO_EXTENSIONS.md#faults-and-identity)
   can report several conditions together.
-- [app-purifier](../mcu/apps/app-purifier/src/lib.rs) takes the filter life
+- [purifier](../mcu/apps/purifier/src/lib.rs) takes the filter life
   from the [filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi). Without a
   readable tag these reads return `-4004` and do not appear in reports. This also
   prevents a spent-filter transition.
@@ -213,7 +216,7 @@ wire order, are
 
 The following table supplements the common properties with the 3H's
 [EEPROM slots](EEPROM_LAYOUT.md) and v17-specific controls. Stored settings
-are read from a recognized image. [Persistence](../mcu/apps/app-3h/src/control/mb3.rs)
+are read from a recognized image. [Persistence](../mcu/apps/purifier/src/mb3/control/mb3.rs)
 validates them before application and schedules writes on change.
 
 | ID | Access | Meaning and storage |
@@ -250,7 +253,7 @@ validates them before application and schedules writes on change.
 | 15:10 | R | Current manual level, same value as `2:4` |
 | 15:12 | R W | Display unit, `0x77`. A valid write changes it only when country is 1 |
 
-[Filter accounting](../mcu/apps/app-3h/src/filter.rs) updates time, volume
+[Filter accounting](../mcu/apps/purifier/src/mb3/filter.rs) updates time, volume
 and PM2.5 statistics every 300 running seconds. Counters above `i32::MAX`
 are unavailable. Action `4:1` is absent from the v17 action table and returns
 `-4003`. Each locked short touch reaching the lock check requests event `8:1`.
@@ -269,5 +272,5 @@ The exact repetition threshold of the stock firmware is unconfirmed.
 
 [Service 91](MIIO_EXTENSIONS.md#result-codes-and-payload-limits) adds
 `-4006` for stale conditional writes. See the [link tests](../mcu/crates/link-service/tests/)
-and [product replay tests](../mcu/apps/app-purifier/tests/replay.rs) for
+and [product replay tests](../mcu/apps/purifier/tests/replay.rs) for
 synthetic request and response sequences.

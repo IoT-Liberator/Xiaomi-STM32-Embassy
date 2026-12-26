@@ -24,7 +24,7 @@ four profiles also require the high byte to be zero. The
 The product determines what individual words mean.
 
 The [3H receiver](../mcu/crates/purifier-sensors/src/pm.rs) and the
-[application of the others](../mcu/apps/app-purifier/src/lib.rs) timestamp
+[sensor input on the other boards](../mcu/apps/purifier/src/lib.rs) timestamp
 accepted readings when the parser finishes a frame. Time spent waiting in
 the UART buffer precedes that timestamp. Invalid frames never refresh the
 [reading](../mcu/crates/purifier-core/src/air.rs). At five seconds without
@@ -53,7 +53,7 @@ publication limit. The 3H reports a raw 0 and 1 unchanged, 4 and 4 Pro as 0.
 
 ## H43 identity and calibration
 
-On 3H the [PM task](../mcu/apps/app-3h/src/pm.rs) publishes the first
+On 3H the [PM task](../mcu/apps/purifier/src/mb3/pm.rs) publishes the first
 valid reading before attempting identification. If that first frame is H43,
 it asks the [Cubic PM2008MZ](PM2008M_UART.md) for software version, serial
 number and calibration, waiting up to 500 ms for each answer. The first
@@ -143,6 +143,6 @@ does not reproduce that duty cycle.
   parsing. The [3H PM simulation](../sim/cortexsim/tests/particles.rs) covers
   streaming, recovery, expiry, door interlocks under load and the Cubic
   identity exchange.
-- [Controller tests](../mcu/apps/app-purifier/tests/replay.rs) and
+- [Controller tests](../mcu/apps/purifier/tests/replay.rs) and
   [product simulation](../sim/cortexsim/tests/four_boards/start_and_link.rs) exercise
   coarse-index classification and the UART-to-MIIO path.

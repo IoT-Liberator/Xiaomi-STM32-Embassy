@@ -1,0 +1,414 @@
+//! Settings, and the use of the filter on its tag.
+//! One bus owner serializes all transactions, including climate on 4/4 Pro.
+use crate::MODEL;
+use drv_clrc663::{Clrc663, ntag, reg, select, xiaomi};
+use drv_ee24::{CHUNK, Ee24};
+use embassy_time::{Delay, Duration, Instant, with_timeout};
+use product_inputs::{
+    Gas, Model, Reader,
+    nv::{Layout, Stored},
+    reader,
+};
+use purifier::{Appliance, Stats};
+use purifier_boards::Ports;
+use purifier_sensors::storage::Storage as SettingsMemory;
+
+const LAYOUT: Layout = Layout::new(MODEL);
+// Read just the occupied prefix, rounded to the verified driver's chunk size.
+// The physical capacity of these boards has not been established.
+const LEN: usize = LAYOUT.prefix_len().div_ceil(CHUNK) * CHUNK;
+const EEPROM: Ee24 = match Ee24::new(0x50, LEN) {
+    Some(device) => device,
+    None => panic!("invalid EEPROM prefix"),
+};
+
+fn requested(app: &Appliance) -> Stored {
+    let extra = app.link.product;
+    Stored {
+        settings: app.ctl.settings(),
+        gestures: extra.gestures,
+        plasma: extra.plasma.on,
+        plasma_in_sleep: extra.plasma.in_sleep,
+        uv: extra.uv,
+        ionizer: extra.ionizer,
+        favorite_rpm: app.ctl.favorite_rpm().map(|(rpm, _)| rpm),
+    }
+}
+
+/// Tries to read the settings at the start.
+const LOADS: u8 = 3;
+
+/// Only the occupied prefix is needed for decoding and staging changes.
+/// The shared writer confirms each mapped field by reading it back.
+pub(super) struct Storage {
+    memory: SettingsMemory<Layout, 64>,
+    target: [u8; LEN],
+    snapshot: Option<Stored>,
+    fahrenheit: bool,
+    country: Option<i32>,
+    stats: Option<Stats>,
+    cursor: usize,
+    gas: Option<[u8; 24]>,
+    reader: Probe,
+}
+
+impl Storage {
+    pub(super) const fn new() -> Self {
+        Self {
+            memory: SettingsMemory::new(EEPROM, LAYOUT),
+            target: [0; LEN],
+            snapshot: None,
+            fahrenheit: false,
+            country: None,
+            stats: None,
+            cursor: 0,
+            gas: None,
+            reader: Probe {
+                phase: Phase::Reset,
+                due: 0,
+                tries: 0,
+                restarted: false,
+            },
+        }
+    }
+
+    /// Resolve settings before enabling operator input. An unreadable image
+    /// leaves writes disabled while the controller uses its stopped defaults.
+    pub(super) async fn load(&mut self, ports: &mut Ports, app: &mut Appliance) {
+        // A bus that was blocked is free after the first try.
+        let mut verified = false;
+        for _ in 0..LOADS {
+            if let Ok(recognised) = self.memory.load(ports.storage(), &mut self.target).await {
+                verified = recognised;
+                break;
+            }
+        }
+        if verified && let Some(s) = Stored::decode(MODEL, &self.target, requested(app)) {
+            self.snapshot = Some(s);
+            let extra = &mut app.link.product;
+            extra.gestures = s.gestures;
+            (extra.plasma.on, extra.plasma.in_sleep) = (s.plasma, s.plasma_in_sleep);
+            extra.uv = s.uv;
+            extra.ionizer = s.ionizer;
+            if matches!(MODEL, Model::Mb5 | Model::Vb4)
+                && let Some(unit @ 1..=2) = LAYOUT.read(&self.target, 40)
+            {
+                extra.fahrenheit = unit == 2;
+            }
+            self.fahrenheit = extra.fahrenheit;
+            if FOUR {
+                extra.country = LAYOUT
+                    .read(&self.target, COUNTRY_SLOT)
+                    .map(u32::cast_signed);
+                self.country = extra.country;
+            }
+            let word = |slot: Option<usize>| LAYOUT.read(&self.target, slot?);
+            if let [Some(volume), Some(pm25_sum), Some(samples)] = STATS_SLOTS.map(word) {
+                let stats = Stats {
+                    volume,
+                    pm25_sum,
+                    samples,
+                    running_s: word(USE_TIME_SLOT).unwrap_or_default(),
+                };
+                self.stats = Some(stats);
+                app.restore_stats(stats);
+            }
+        }
+        if self.snapshot.is_none() {
+            app.storage_failed();
+        }
+        app.restore(self.snapshot.map(|s| s.settings));
+        if FOUR && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm) {
+            let _ = app.ctl.apply(purifier_core::Request::SetFavoriteRpm(rpm));
+        }
+    }
+
+    /// Restore the six Smartmi words only after a verified boot read.
+    pub(super) fn gas(&self) -> Gas {
+        self.snapshot
+            .and_then(|_| LAYOUT.gas_state(&self.target))
+            .and_then(|state| Gas::restore(&state))
+            .unwrap_or_default()
+    }
+
+    /// Cache live gas history in RAM. There is no stock restart
+    /// handoff, so checkpoint once at power-off instead of on each reading.
+    pub(super) fn note_gas(&mut self, gas: &Gas) {
+        if MODEL == Model::Za1 && self.snapshot.is_some() {
+            self.gas = Some(gas.state());
+        }
+    }
+
+    fn observe(&mut self, app: &Appliance) {
+        let Some(previous) = self.snapshot else {
+            return;
+        };
+        let next = requested(app);
+        let mut changed = false;
+        if previous.settings.power
+            && !next.settings.power
+            && let Some(state) = self.gas.take()
+        {
+            changed |= LAYOUT.write_gas_state(&mut self.target, &state);
+        }
+        if next != previous {
+            changed |= next.update(MODEL, &mut self.target, &previous);
+            self.snapshot = Some(next);
+        }
+        let unit = app.link.product.fahrenheit;
+        if matches!(MODEL, Model::Mb5 | Model::Vb4) && unit != self.fahrenheit {
+            changed |= LAYOUT.write(&mut self.target, 40, if unit { 2 } else { 1 });
+            self.fahrenheit = unit;
+        }
+        if let Some(stats) = app.stats()
+            && self.stats != Some(stats)
+        {
+            let [volume, sum, samples] = STATS_SLOTS;
+            for (slot, value) in [
+                (volume, stats.volume),
+                (sum, stats.pm25_sum),
+                (samples, stats.samples),
+                (USE_TIME_SLOT, stats.running_s),
+            ] {
+                if let Some(slot) = slot {
+                    changed |= LAYOUT.write(&mut self.target, slot, value);
+                }
+            }
+            self.stats = Some(stats);
+        }
+        let country = app.link.product.country;
+        if FOUR
+            && country != self.country
+            && let Some(code) = country
+        {
+            changed |= LAYOUT.write(&mut self.target, COUNTRY_SLOT, code.cast_unsigned());
+            self.country = country;
+        }
+        if changed {
+            self.memory.stage(&self.target);
+        }
+    }
+
+    /// Reset, protocol start, tag selection and field shutdown share the loop
+    /// with the motor. Never combine a timed RF exchange and a write cycle.
+    pub(super) async fn tick(&mut self, ports: &mut Ports, app: &mut Appliance, now_ms: u64) {
+        self.observe(app);
+        if self.reader.phase == Phase::Start && app.take_scan() {
+            self.reader.tries = 0;
+            self.reader.due = now_ms;
+        }
+        if now_ms >= self.reader.due {
+            self.reader.step(ports, app).await;
+        } else if self.snapshot.is_some() {
+            self.memory
+                .flush_next(&mut self.cursor, ports.storage(), &mut Delay)
+                .await;
+        }
+    }
+}
+
+/// What only the 4 and 4 Pro store and do.
+const FOUR: bool = matches!(MODEL, Model::Mb5 | Model::Vb4);
+/// Slots with cleaned air, the sum of the PM2.5 samples and their number.
+const STATS_SLOTS: [Option<usize>; 3] = match MODEL {
+    Model::Mb5 | Model::Vb4 => [Some(28), Some(29), Some(30)],
+    Model::Za1 => [Some(6), Some(7), Some(8)],
+    Model::Meb1 | Model::Mb3 => [None; 3],
+};
+/// Slot with the seconds switched on.
+const USE_TIME_SLOT: Option<usize> = match MODEL {
+    Model::Za1 => Some(5),
+    _ => None,
+};
+/// EEPROM slot of the country on 4 and 4 Pro.
+const COUNTRY_SLOT: usize = 23;
+/// NTAG page with the filter's use in weighted seconds.
+const USE_PAGE: u8 = 8;
+/// First of the four pages that describe the filter.
+const NAME_PAGE: u8 = 4;
+/// Scans without a readable tag until the filter counts as missing.
+const TRIES: u8 = 10;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Reset,
+    AlternateRelease,
+    AlternateVersion,
+    Release,
+    Version,
+    Start,
+    Select,
+    /// The tag is selected and the field stays on up to the end.
+    Read([u8; 7]),
+    /// Its description, once per tag.
+    Pages,
+    Write(u32),
+}
+struct Probe {
+    phase: Phase,
+    due: u64,
+    tries: u8,
+    /// The reader was reset because it did not start, and has not worked since.
+    restarted: bool,
+}
+
+/// Limit of one exchange with the tag, or two short ones. The fan's supervisor
+/// waits for the bus.
+const EXCHANGE: Duration = Duration::from_millis(45);
+
+impl Probe {
+    /// The reader does not answer. It is reset once, which ends
+    /// a hang. With that in vain a known tag waits for the next write or an
+    /// opened door; otherwise the search goes on.
+    fn failed(&mut self, app: &mut Appliance) {
+        if !core::mem::replace(&mut self.restarted, true) {
+            self.schedule(Phase::Reset, 0);
+        } else if app.tag_known() {
+            self.rest(app);
+        } else {
+            self.restarted = false;
+            app.tag_missing();
+            self.schedule(Phase::Reset, 5000);
+        }
+    }
+
+    fn schedule(&mut self, phase: Phase, delay: u64) {
+        self.phase = phase;
+        self.due = Instant::now().as_millis().saturating_add(delay);
+    }
+
+    /// The scan is over. A known tag is read again when a door closed or when
+    /// its use is to be written; a missing one is looked for again.
+    async fn finish(&mut self, ports: &mut Ports, app: &mut Appliance, found: bool) {
+        let _ = Clrc663::new(Delay).field(ports.storage(), false).await;
+        if found || app.tag_known() {
+            // Also after a scan that failed: with no door opened the filter is
+            // still there. Its use goes on counting and is written next time.
+            self.rest(app);
+            return;
+        }
+        self.tries = self.tries.saturating_add(1).min(TRIES);
+        if self.tries == TRIES {
+            app.tag_missing();
+        }
+        self.schedule(Phase::Start, if self.tries < TRIES { 100 } else { 5000 });
+    }
+
+    /// Nothing to do until a door closes or the next write is due.
+    fn rest(&mut self, app: &mut Appliance) {
+        app.tag_written();
+        self.tries = 0;
+        self.restarted = false;
+        self.schedule(Phase::Start, 0);
+        self.due = u64::MAX;
+    }
+
+    async fn step(&mut self, ports: &mut Ports, app: &mut Appliance) {
+        let mut chip = Clrc663::new(Delay);
+        match self.phase {
+            Phase::Reset => {
+                let elite = MODEL == Model::Meb1;
+                ports.rfid_reset(!elite);
+                self.schedule(
+                    if elite {
+                        Phase::AlternateRelease
+                    } else {
+                        Phase::Release
+                    },
+                    10,
+                );
+            }
+            Phase::AlternateRelease => {
+                ports.rfid_reset(true);
+                self.schedule(Phase::AlternateVersion, 10);
+            }
+            Phase::AlternateVersion => {
+                let id = chip.read(ports.storage(), 0x37).await.ok();
+                if reader(MODEL, id, None) == Reader::Alternate {
+                    // Inverse reset polarity and FIFO 0x09 require another
+                    // driver. Leave that reader in reset and never send CLRC
+                    // register writes to it.
+                    ports.rfid_reset(false);
+                    app.tag_present(false);
+                    self.due = u64::MAX;
+                } else {
+                    self.schedule(Phase::Release, 0);
+                }
+            }
+            Phase::Release => {
+                ports.rfid_reset(false);
+                self.schedule(Phase::Version, 10);
+            }
+            Phase::Version => {
+                let version = chip.read(ports.storage(), reg::VERSION).await.ok();
+                if reader(MODEL, None, version) == Reader::Clrc663 {
+                    self.schedule(Phase::Start, 0);
+                } else {
+                    self.failed(app);
+                }
+            }
+            Phase::Start => {
+                let bus = ports.storage();
+                if matches!(
+                    with_timeout(Duration::from_millis(35), chip.start(bus)).await,
+                    Ok(Ok(_))
+                ) {
+                    self.restarted = false;
+                    self.schedule(Phase::Select, 0);
+                } else {
+                    let _ = chip.field(bus, false).await;
+                    self.failed(app);
+                }
+            }
+            Phase::Select => {
+                let bus = ports.storage();
+                // Version detection alone cannot indicate a filter. Require
+                // a completed anticollision cascade with a seven-byte UID.
+                let selected =
+                    with_timeout(Duration::from_millis(45), select(&mut chip, bus)).await;
+                let uid = match &selected {
+                    Ok(Ok(tag)) if tag.sak == 0 => <[u8; 7]>::try_from(tag.uid()).ok(),
+                    _ => None,
+                };
+                match uid {
+                    Some(uid) => self.schedule(Phase::Read(uid), 0),
+                    None => self.finish(ports, app, false).await,
+                }
+            }
+            Phase::Read(uid) => {
+                let bus = ports.storage();
+                let read = async {
+                    ntag::pwd_auth(&mut chip, bus, xiaomi::password(&uid)).await?;
+                    ntag::read(&mut chip, bus, USE_PAGE).await
+                };
+                let Ok(Ok([a, b, c, d, ..])) = with_timeout(EXCHANGE, read).await else {
+                    self.finish(ports, app, false).await;
+                    return;
+                };
+                if app.tag_read(uid, u32::from_le_bytes([a, b, c, d])) {
+                    self.schedule(Phase::Write(app.filter_use()), 0);
+                } else if app.tag_unnamed() {
+                    self.schedule(Phase::Pages, 0);
+                } else {
+                    self.finish(ports, app, true).await;
+                }
+            }
+            Phase::Pages => {
+                // Without an answer the next scan asks again.
+                let read = ntag::read(&mut chip, ports.storage(), NAME_PAGE);
+                if let Ok(Ok(pages)) = with_timeout(EXCHANGE, read).await {
+                    app.tag_pages(pages);
+                }
+                self.finish(ports, app, true).await;
+            }
+            Phase::Write(value) => {
+                let bytes = value.to_le_bytes();
+                let write = ntag::write(&mut chip, ports.storage(), USE_PAGE, bytes);
+                // A write that failed or went wrong shows at the next one: the
+                // tag is read first, and its page compared.
+                let _ = with_timeout(EXCHANGE, write).await;
+                self.finish(ports, app, true).await;
+            }
+        }
+    }
+}

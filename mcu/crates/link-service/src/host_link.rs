@@ -13,7 +13,6 @@ mod write_service91;
 
 pub use write_service91::IDENTIFY_MAX_S;
 
-use miio_device::profile::Profile;
 use miio_device::{Commission, Device, LastStop, View};
 use purifier_core::{Controller, Settings};
 
@@ -76,8 +75,8 @@ pub struct Front {
     saved_brightness: Option<u8>,
     /// A filter tag was read (MIIO 9:2 needs one, as v17 reads the tag first).
     tag_present: bool,
-    /// MIIO 10:8: a motor speed written directly (rpm), for the application to run.
-    motor_set: Option<u32>,
+    /// Direct speed and the power/mode generation when MIIO 10:8 was accepted.
+    motor_set: Option<(u32, u16)>,
     /// MIIO 15:6: why the MCU last started (0 hardware, 1 software, 3 watchdog).
     reboot_cause: u8,
     /// The board has a curve: 91:31 and 91:32 are taken (latest snapshot).
@@ -85,26 +84,10 @@ pub struct Front {
 }
 
 impl Front {
-    /// The link of a 3H. The caller makes the controller.
+    /// Use the wire profile of the same model selected for the board and loader.
     #[must_use]
-    pub fn new(identity: Identity, now_ms: u64) -> Self {
-        Self::start(identity, now_ms, &miio_device::profile::MB3)
-    }
-
-    /// The link and the controller of an Elite, 4, 4 Pro or Smartmi, both from the tables of
-    /// the model. `None` when the speed table does not accept the settings.
-    #[must_use]
-    pub fn for_product(
-        identity: Identity,
-        now_ms: u64,
-        initial: Settings,
-        product: &'static purifier_profiles::wire::Product,
-    ) -> Option<(Self, Controller)> {
-        let ctl = Controller::for_profile(initial, product.speeds)?;
-        Some((Self::start(identity, now_ms, &product.wire), ctl))
-    }
-
-    fn start(identity: Identity, now_ms: u64, profile: &'static Profile) -> Self {
+    pub fn new(identity: Identity, now_ms: u64, model: purifier_profiles::Model) -> Self {
+        let profile = &purifier_profiles::wire::product(model).wire;
         Self {
             product: miio_device::profile::ProductData::default(),
             miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
@@ -135,8 +118,9 @@ impl Front {
         self.reboot_cause = cause;
     }
 
-    /// Take a MIIO 10:8 motor speed (rpm) the ESP32 wrote.
-    pub fn take_motor_set(&mut self) -> Option<u32> {
+    /// Take the direct RPM and generation together. A later property in the
+    /// same batch can already have superseded the speed.
+    pub fn take_motor_set(&mut self) -> Option<(u32, u16)> {
         self.motor_set.take()
     }
 

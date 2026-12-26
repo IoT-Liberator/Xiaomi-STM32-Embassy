@@ -2,8 +2,8 @@ Board: meb1
 Suite: four_boards
 Fails: meb1::stops_charging_at_an_open_door: outputs behind an open door
 
---- a/mcu/boards/purifier-ports/src/board/fan.rs
-+++ b/mcu/boards/purifier-ports/src/board/fan.rs
+--- a/mcu/boards/purifier-boards/src/board/fan.rs
++++ b/mcu/boards/purifier-boards/src/board/fan.rs
 @@ -48,7 +48,7 @@
  pub fn emergency_stop() {
      stop_clock();

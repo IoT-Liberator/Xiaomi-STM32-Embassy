@@ -37,7 +37,7 @@ the page back before confirming a write.
 
 ## 3H tag contents and schedule
 
-The [3H reader task](../mcu/apps/app-3h/src/rfid.rs) holds reset high for
+The [3H reader task](../mcu/apps/purifier/src/mb3/rfid.rs) holds reset high for
 10 ms, drives it low and waits 20 ms. It scans at boot, after the filter
 door closes and on request from the filter task, normally every 300 running
 seconds. It asks the reader to turn the field off after each scan.
@@ -67,7 +67,7 @@ a shortened interval and retain 80 after restart.
 
 ## Start of the reader
 
-The [probe state machine](../mcu/apps/app-purifier/src/storage.rs) advances
+The [probe state machine](../mcu/apps/purifier/src/storage.rs) advances
 one step at a time alongside the motor and settings loop. A CLRC663 probe
 asserts reset high, releases it low and checks register `0x7F` for `0x18`
 or `0x1A`. The FIFO register is `0x05`. Elite first probes the opposite
@@ -85,7 +85,7 @@ firmware leaves it running with the field off.
 
 The tag counts when it takes the password and page 8 can be read. Without
 such a tag no mode runs faster than 600 RPM on 4 and 4 Pro. The
-[tag rules](../mcu/apps/app-purifier/src/four.rs) are the same on the four boards:
+[tag rules](../mcu/apps/purifier/src/outputs/filter.rs) are the same on the four boards:
 
 - It is read at the start and after a door or the lid closes. Ten failed
   scans, 100 ms apart, make the filter count as missing: no filter life, and

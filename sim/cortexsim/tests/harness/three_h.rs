@@ -52,6 +52,7 @@ pub fn prepare_link() -> Sim {
     prepare_with(|_| {})
 }
 
+/// Its settings memory is that of a unit that was on, unless the scenario brings its own.
 pub fn prepare_with(f: impl FnOnce(&mut Options)) -> Sim {
     let symbols = image::elf("mb3");
     let mut o = Options { fan: FanParams::bench_3h(), ..Options::default() };
@@ -62,8 +63,21 @@ pub fn prepare_with(f: impl FnOnce(&mut Options)) -> Sim {
     }
     let at = |name: &str| elf.symbols.iter().find(|s| s.2 == name).map(|s| s.0);
     let rtt = Rtt { at: at("_SEGGER_RTT").expect("the image has no log"), read: 0, bytes: vec![] };
+    let used = o.eeprom.is_none();
     let b = Board::from_image(elf, SLOT + 0x200, o).expect("board");
+    if used {
+        store_word(&b, POWER_WORD, 1);
+    }
     Sim { b, table: Table::from_elf(&symbols).expect("log messages"), rtt }
+}
+
+/// Where the settings memory keeps on or off.
+pub const POWER_WORD: usize = 0x01E0;
+
+fn store_word(b: &Board, at: usize, value: u32) {
+    for (i, byte) in value.to_le_bytes().into_iter().enumerate() {
+        b.ee.borrow_mut().poke(at + i, byte);
+    }
 }
 
 /// Where the packed file goes, header first.

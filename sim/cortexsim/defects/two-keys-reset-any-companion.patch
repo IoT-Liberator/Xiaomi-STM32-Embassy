@@ -2,8 +2,8 @@ Board: meb1
 Suite: four_boards
 Fails: meb1::sends_our_companion_no_restore_when_two_keys_are_held: restore to our companion
 
---- a/mcu/crates/panel-service/src/controls.rs
-+++ b/mcu/crates/panel-service/src/controls.rs
+--- a/mcu/crates/ui/src/panel/controls.rs
++++ b/mcu/crates/ui/src/panel/controls.rs
 @@ -269,8 +269,8 @@
      fn hold(&self, key: u8, elapsed: u64) -> Option<Action> {
          let (pair, short) = self.pair();

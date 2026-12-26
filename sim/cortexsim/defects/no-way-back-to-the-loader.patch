@@ -2,8 +2,8 @@ Board: mb5
 Suite: boards_with_loader_mark
 Fails: the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_without_a_host: failed starts: the mark
 
---- a/mcu/boards/purifier-ports/src/board/start.rs
-+++ b/mcu/boards/purifier-ports/src/board/start.rs
+--- a/mcu/boards/purifier-boards/src/board/start.rs
++++ b/mcu/boards/purifier-boards/src/board/start.rs
 @@ -164,7 +164,7 @@
      write_record(next);
      if action == Action::ReturnToLoader {

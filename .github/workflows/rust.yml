@@ -64,7 +64,7 @@ jobs:
         with:
           name: mcu-elf-unsigned-dev
           retention-days: 7
-          path: mcu/target/mb3/thumbv7em-none-eabihf/release/app-3h
+          path: mcu/target/mb3/thumbv7em-none-eabihf/release/purifier
   supply-chain:
     name: cargo-deny, cargo-audit
     runs-on: ubuntu-24.04

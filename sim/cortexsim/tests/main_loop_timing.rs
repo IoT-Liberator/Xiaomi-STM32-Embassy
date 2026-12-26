@@ -1,28 +1,97 @@
-//! The main loop of the Elite, 4, 4 Pro and Smartmi drives the motor and has a deadline of
-//! 150 ms: a hang ends the run soon after it, and no step of the work comes near it. The 3H
-//! drives its motor from an interrupt (`supervisor_deadline.rs`).
+//! Motor scheduling and deadline on Elite, 4, 4 Pro and Smartmi.
+//! See `supervisor_deadline.rs` for the 3H.
 
 mod harness;
 
 use harness::any_board::{MiioLink, Unit};
 
-/// The main loop is late for the motor: that ends the run well before the watchdog acts.
-/// The 3H drives its motor from an interrupt, which goes on.
 #[test]
-fn a_hang_stops_the_fan_within_200_ms() {
+fn the_motor_preempts_a_hung_main_task_until_the_watchdog_resets_the_unit() {
     let mut u = Unit::running();
     u.hang();
-    u.run(140);
-    assert!(u.clock() > 0 && u.resets() == 0, "{}: too early", u.id);
-    u.run(30);
-    assert_eq!((u.clock(), u.resets()), (0, 1), "{}", u.id);
+    u.run(200);
+    assert!(u.clock() > 0 && u.resets() == 0, "{}: motor did not preempt the hang", u.id);
+    u.run(3500);
+    assert_eq!(u.resets(), 1, "{}: watchdog failed to reset", u.id);
 }
 
-/// How long the main loop of the four takes for a pass and for its longest step, which
-/// has to end before the motor's deadline of 150 ms. Also with parts that do not answer
-/// and a host that never stops writing.
+/// (deadline, fan, fan channel enable, trigger select + gated mode).
+fn route(id: &str) -> (u32, u32, u32, u32) {
+    const TIM2: u32 = 0x4000_0000;
+    const TIM3: u32 = 0x4000_0400;
+    const TIM4: u32 = 0x4000_0800;
+    match id {
+        "meb1" => (TIM4, TIM3, 0x10, 0x35),
+        "mb5" | "za1" => (TIM4, TIM2, 0x10, 0x35),
+        "vb4" => (TIM3, TIM4, 0x100, 0x25),
+        _ => unreachable!(),
+    }
+}
+
 #[test]
-fn no_step_comes_near_the_deadline() {
+fn masked_interrupts_leave_only_the_gate_to_stop_the_clock() {
+    let mut u = Unit::running();
+    let (deadline, fan, channel, trigger) = route(u.id);
+    let sys = u.one_of_four().mcu.sys.clone();
+    let read = |at| sys.p.probe_read(&sys, at, 4);
+    assert_eq!(read(fan + 8) & 0x77, trigger, "fan timer is not gated");
+    assert_eq!(read(deadline) & 9, 9);
+    assert_eq!(read(deadline + 4) & 0x70, 0x10);
+    assert_eq!(read(deadline + 0x28), if u.id == "za1" { 1199 } else { 719 });
+    assert_eq!(read(deadline + 0x2c), 1999);
+    assert_eq!(read(deadline + 0x34), 499);
+
+    sys.watch_writes(Some((deadline + 0x24, deadline + 0x28)));
+    u.run(50);
+    u.hang();
+    u.one_of_four().mcu.cpu.regs.primask = 1;
+    u.run(21);
+    assert_eq!(u.clock(), 0, "clock continued while interrupts were masked");
+    assert_eq!(u.resets(), 0);
+    assert_eq!(read(deadline) & 1, 0);
+    assert_eq!(read(fan) & 1, 1, "software stopped the timer");
+    assert_ne!(read(fan + 0x20) & channel, 0, "software disabled the fan channel");
+    let last = sys.take_watched_writes().last().expect("motor feed").0;
+    let feed_us = sys.p.f4.clocks.borrow().ns(last) / 1000;
+    let stop_us = u.one_of_four().fan.borrow().last_stop_us;
+    assert!((19_900..=20_100).contains(&(stop_us - feed_us)), "stop at {stop_us} us, last feed at {feed_us} us");
+}
+
+#[test]
+fn the_deadline_preempts_a_stalled_critical_section() {
+    let mut u = Unit::running();
+    // Only the deadline handler may run while a critical section is held.
+    let deadline = if u.id == "vb4" { 29 } else { 30 };
+    let lines = if u.id == "meb1" { 97 } else { 60 };
+    let sys = u.one_of_four().mcu.sys.clone();
+    for line in 0..lines {
+        let priorities = sys.p.probe_read(&sys, 0xE000_E400 + (line & !3), 4);
+        let priority = priorities >> ((line % 4) * 8) & 0xFF;
+        assert_eq!(priority < 0x10, line == deadline, "{}: IRQ {line}, priority {priority:#x}", u.id);
+    }
+    u.hang();
+    u.one_of_four().mcu.cpu.regs.basepri = 0x10;
+    u.run(30);
+    assert_eq!(u.resets(), 1, "deadline did not preempt BASEPRI");
+    assert_eq!(u.clock(), 0);
+}
+
+#[test]
+fn the_motor_executor_is_preempted_if_it_stalls() {
+    let mut u = Unit::running();
+    let at = u.endless_loop();
+    let level = 16 + if u.id == "meb1" { 84 } else { 51 };
+    u.go_to_from(level, at);
+    assert_eq!(u.one_of_four().mcu.cpu.ipsr & 0x1ff, level);
+    u.run(30);
+    assert_eq!(u.resets(), 1, "deadline did not preempt the motor task");
+    assert_eq!(u.clock(), 0);
+}
+
+/// Time between main task passes and supervisor feeds, including a busy host,
+/// moving contacts and buses with absent peripherals.
+#[test]
+fn the_supervisor_keeps_its_deadline_under_load() {
     let mut longest = (0.0, 0.0);
     for what in ["start", "running", "busy host", "doors", "no storage, tag or climate sensor", "no tag"] {
         let results = std::thread::scope(|scope| {
@@ -30,10 +99,10 @@ fn no_step_comes_near_the_deadline() {
             [false, true].map(|steps| scope.spawn(move || gaps(what, steps))).map(|t| t.join().unwrap())
         });
         let [pass, step] = results;
-        eprintln!("{what}: pass {pass:.0} ms, step {step:.0} ms");
+        eprintln!("{what}: pass {pass:.3} ms, step {step:.3} ms");
         longest = (pass.max(longest.0), step.max(longest.1));
     }
-    assert!(longest.1 < 100.0, "a step of {:.0} ms", longest.1);
+    assert!(longest.1 < 20.0, "a step of {:.0} ms", longest.1);
 }
 
 /// The longest time in ms between two writes.

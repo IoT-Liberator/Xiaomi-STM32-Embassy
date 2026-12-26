@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+eeprom-3h.workspace = true
 drv-pms.workspace = true
 drv-sht3x.workspace = true
 drv-sht4x.workspace = true

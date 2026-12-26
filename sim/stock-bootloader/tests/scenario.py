@@ -10,7 +10,7 @@ from stockboot.machine import Machine
 
 MCU = Path(__file__).resolve().parents[3] / 'mcu'
 SOURCE = ''.join((MCU / f).read_text() for f in (
-    'boards/board-3h/src/boot_attempt.rs', 'crates/purifier-core/src/boot.rs'))
+    'boards/purifier-boards/src/boot_attempt.rs', 'crates/purifier-core/src/boot.rs'))
 
 
 def constant(name):

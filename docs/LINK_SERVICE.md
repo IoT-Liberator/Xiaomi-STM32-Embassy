@@ -2,7 +2,7 @@
 
 [Property and event lookup](MIIO_PARITY.md) · [Extensions by board and sensor](MIIO_EXTENSIONS.md#applicability) · [Purifier profiles](PURIFIER_PROFILES.md)
 
-All five applications use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
+All five models use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
 [Front](../mcu/crates/link-service/src/host_link.rs) applies incoming settings and
 actions to the controller, converts application snapshots into wire values
 and exposes pending panel requests. The board supplies UART I/O, the clock,
@@ -90,26 +90,22 @@ guarantee a sensor reading or a board output.
 
 ## Application integration
 
-On 3H, [the control task](../mcu/apps/app-3h/src/control.rs) owns USART1,
-the settings controller and `Front::new`. It restores recognized
-[EEPROM settings](DRIVER_EEPROM.md) and publishes fan-clock demand through
-`DEMAND_HZ`. The [supervisor](../mcu/apps/app-3h/src/main.rs) runs on an
-interrupt executor. A [status word](../mcu/apps/app-3h/src/status.rs)
-preserves current levels and new assertions between passes. The motor
-[deadline](SUPERVISOR_DEADLINE.md) is independent of link scheduling.
-UART read and write errors delay the control task by 10 ms.
+The application passes the board's model to `Front::new`. It selects the
+[profile](../mcu/crates/profiles/src/wire.rs) that determines startup, bindings,
+report order and quiet properties. The same [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs)
+processes the sensor mailboxes, controller settings, [panel](PANEL_INPUT.md)
+and supervisor observations for all models. It holds demand at zero until
+[settings](DRIVER_EEPROM.md) are settled. The motor supervisor receives RPM.
+The 3H retains its whole-Hz curve resolution on the wire and in the ramp.
 
-For Elite, 4, 4 Pro and Smartmi, [Appliance](../mcu/apps/app-purifier/src/lib.rs)
-uses `Front::for_product` to select both the wire map and a matching
-nominal-RPM controller. The [main loop](../mcu/apps/app-purifier/src/main.rs)
-drains buffered input, applies local actions, supervises the requested RPM
-and supplies the resulting snapshot to `poll_tx`. These applications run in
-simulation. They have separate storage and [panel](PANEL_INPUT.md) paths.
+`FwVersion::running` reports the version retained in a signed header on the 3H
+when available. Otherwise the application reports the workspace version and
+the build number provided by the packaging tool.
 
 ## MCU update hold
 
 `down update_fw` suppresses further application traffic and requests zero
-motor demand. On **3H**, [the application](../mcu/apps/app-3h/src/control.rs)
+motor demand. On **3H**, the application
 silences the buzzer and waits for standstill or the 1 s stop deadline.
 It flushes UART, waits 5 ms, checks again and invokes [update entry](UPDATE_ENTRY.md).
 The [stock bootloader](STOCK_BOOTLOADER.md) handles the transfer. After

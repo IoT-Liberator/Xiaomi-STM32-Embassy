@@ -14,12 +14,24 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | --- | --- |
 | [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
 | [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
-| [apps/app-3h/](apps/app-3h/) | The 3H application |
-| [apps/app-purifier/](apps/app-purifier/) | One application for Elite, 4, 4 Pro and Smartmi |
+| [apps/purifier/](apps/purifier/) | One application for 3H, Elite, 4, 4 Pro and Smartmi |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
 
 `cargo xtask test` runs host tests across the five profiles. `cargo xtask fmt --check`
 checks formatting. `cargo xtask lint` covers the host workspace and all five boards.
+
+## Scheduling
+
+The [entry point](apps/purifier/src/main.rs) binds the selected peripherals.
+The [motor task](apps/purifier/src/motor.rs) runs on an interrupt executor.
+Only a completed motor pass feeds the independent timer. A thread-mode
+[health task](apps/purifier/src/health.rs) feeds the watchdog after observing
+progress on the motor executor. See [deadlines](../docs/SUPERVISOR_DEADLINE.md).
+
+The controller consumes timestamped particle readings and publishes display
+updates. The display task owns the SPI DMA transfer. On 4 and 4 Pro one bus
+owner serializes EEPROM, filter and climate transactions. The 3H binding
+handles its loader handoff, calibrated speeds and separate touch bus.
 
 ## Selecting a board
 
@@ -34,7 +46,7 @@ depend on the model, sensor and negotiated capabilities.
 
 ### Elite, 4, 4 Pro and Smartmi
 
-The four [board bindings](boards/purifier-ports/PORTS.md) use TIM5 for
+The four [board bindings](boards/purifier-boards/PORTS.md) use TIM5 for
 Embassy time.
 Run the following locally. The [simulation](../docs/LOCAL_VALIDATION.md#simulation)
 needs nothing beyond the Rust toolchain.
@@ -68,7 +80,7 @@ cargo xtask verify target/pack/app-3h.slot.bin
 cargo xtask faults
 ```
 
-The application budget is 200 KiB. [The flash map](boards/board-3h/memory.x)
+The application budget is 200 KiB. [The flash map](boards/purifier-boards/memory.x)
 and [bootloader reference](../docs/STOCK_BOOTLOADER.md) distinguish the
 208 KiB primary slot from staging and the boot flag. The 3H retains its
 original bootloader. **Never install an ELF.**

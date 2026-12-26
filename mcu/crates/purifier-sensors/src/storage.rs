@@ -24,6 +24,11 @@ pub trait Codec {
     fn recognises(&self, image: &[u8]) -> bool;
     /// Define field boundaries and write permissions.
     fn field(&self, index: usize) -> Option<Field>;
+    /// Slots programmed as one page record, in physical order. The first
+    /// slot identifies the record. The bus owner stages its words together.
+    fn record(&self, _index: usize) -> Option<&'static [usize]> {
+        None
+    }
     /// Decode a scalar from exactly its mapped bytes. Longer fields have no scalar.
     fn decode(&self, _index: usize, data: &[u8]) -> Option<u32> {
         let mut bytes = [0u8; 4];
@@ -51,6 +56,7 @@ pub struct Storage<C, const N: usize> {
     recognised: AtomicBool,
     target: [AtomicU32; N],
     confirmed: [AtomicU32; N],
+    unverified: [AtomicBool; N],
 }
 
 /// Result for one dirty field in a sync pass.
@@ -74,6 +80,7 @@ impl<C: Codec, const N: usize> Storage<C, N> {
             recognised: AtomicBool::new(false),
             target: [const { AtomicU32::new(0) }; N],
             confirmed: [const { AtomicU32::new(0) }; N],
+            unverified: [const { AtomicBool::new(false) }; N],
         }
     }
 
@@ -153,6 +160,7 @@ impl<C: Codec, const N: usize> Storage<C, N> {
                 let Some(v) = self.codec.decode(index, bytes) else {
                     return Ok(false);
                 };
+                self.unverified[index].store(false, Ordering::Relaxed);
                 stored.store(v, Ordering::Relaxed);
                 target.store(v, Ordering::Relaxed);
             }
@@ -161,41 +169,121 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         Ok(true)
     }
 
-    /// One pass over dirty scalars. A request received during read-back stays pending.
+    /// Stage only writable scalars from the owner's edited image. This also
+    /// keeps read-only fields and unmapped bytes out of page writes.
+    pub fn stage(&self, image: &[u8]) {
+        if !self.recognised.load(Ordering::Acquire) || !self.codec.recognises(image) {
+            return;
+        }
+        for index in 0..N {
+            let Some(field) = self.codec.field(index) else {
+                continue;
+            };
+            if field.writable && field.width <= 4 {
+                let start = usize::from(field.address);
+                if let Some(bytes) = image.get(start..start + usize::from(field.width))
+                    && let Some(value) = self.codec.decode(index, bytes)
+                {
+                    self.want(index, value);
+                }
+            }
+        }
+    }
+
+    /// One pass over dirty fields. A request received during read-back stays pending.
     pub async fn flush<B: I2c, D: DelayNs>(
         &self,
         bus: &mut B,
         delay: &mut D,
         mut report: impl FnMut(&'static str, Sync),
     ) {
-        for (index, (stored, target)) in self.confirmed.iter().zip(&self.target).enumerate() {
-            let v = target.load(Ordering::Relaxed);
-            if v == stored.load(Ordering::Relaxed) {
-                continue;
-            }
-            let Some(field) = self.codec.field(index) else {
-                continue;
-            };
-            if !self.recognised.load(Ordering::Acquire) {
-                report(field.name, Sync::Held);
-                break;
-            }
-            let mut word = [0u8; 4];
-            let Some(bytes) = word.get_mut(..usize::from(field.width)) else {
-                continue;
-            };
-            if field.writable
-                && self.codec.encode(index, v, bytes)
-                && self
-                    .write_verified(bus, delay, usize::from(field.address), bytes)
-                    .await
-            {
-                stored.store(v, Ordering::Relaxed);
-                report(field.name, Sync::Saved(v));
-            } else {
-                report(field.name, Sync::Failed);
+        for index in 0..N {
+            if let Some((name, result)) = self.sync_field(index, bus, delay).await {
+                report(name, result);
+                if result == Sync::Held {
+                    break;
+                }
             }
         }
+    }
+
+    /// Program at most one dirty field per turn on a shared sensor bus.
+    /// Continue after the last attempt so a bad cell cannot starve the rest.
+    pub async fn flush_next<B: I2c, D: DelayNs>(
+        &self,
+        cursor: &mut usize,
+        bus: &mut B,
+        delay: &mut D,
+    ) {
+        for _ in 0..N {
+            let index = *cursor % N;
+            *cursor = (index + 1) % N;
+            if self.sync_field(index, bus, delay).await.is_some() {
+                break;
+            }
+        }
+    }
+
+    async fn sync_field<B: I2c, D: DelayNs>(
+        &self,
+        index: usize,
+        bus: &mut B,
+        delay: &mut D,
+    ) -> Option<(&'static str, Sync)> {
+        let single = [index];
+        let slots = self.codec.record(index).unwrap_or(&single);
+        if slots.first() != Some(&index) {
+            return None;
+        }
+        let unverified = self.unverified.get(index)?;
+        if !unverified.load(Ordering::Relaxed)
+            && slots.iter().all(|&slot| {
+                self.target.get(slot).map(|v| v.load(Ordering::Relaxed))
+                    == self.confirmed.get(slot).map(|v| v.load(Ordering::Relaxed))
+            })
+        {
+            return None;
+        }
+        let first = self.codec.field(index)?;
+        if !self.recognised.load(Ordering::Acquire) {
+            return Some((first.name, Sync::Held));
+        }
+        let start = usize::from(first.address);
+        let mut page = [0; PAGE];
+        let mut len = 0;
+        for &slot in slots {
+            let field = self.codec.field(slot)?;
+            let value = self.target.get(slot)?.load(Ordering::Relaxed);
+            let end = len + usize::from(field.width);
+            if !field.writable
+                || usize::from(field.address) != start + len
+                || !self.codec.encode(slot, value, page.get_mut(len..end)?)
+            {
+                return Some((first.name, Sync::Failed));
+            }
+            len = end;
+        }
+        // Even a failed transfer may have programmed the field. Force
+        // read-back on the next pass if the target returns to its old value.
+        unverified.store(true, Ordering::Relaxed);
+        if !self.write_verified(bus, delay, start, &page[..len]).await {
+            return Some((first.name, Sync::Failed));
+        }
+        // Decode the exact bytes that were verified: a concurrent request may
+        // already have replaced the target.
+        for &slot in slots {
+            let field = self.codec.field(slot)?;
+            let offset = usize::from(field.address) - start;
+            let value = self
+                .codec
+                .decode(slot, page.get(offset..offset + usize::from(field.width))?)?;
+            self.confirmed.get(slot)?.store(value, Ordering::Relaxed);
+        }
+        unverified.store(false, Ordering::Relaxed);
+        Some((
+            first.name,
+            Sync::Saved(self.confirmed.get(index)?.load(Ordering::Relaxed)),
+        ))
     }
 
     /// Keep the 3H programming interval, attempts and read-back policy.

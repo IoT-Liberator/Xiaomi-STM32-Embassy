@@ -52,6 +52,7 @@ fn front() -> Front {
             last_stop: None,
         },
         0,
+        purifier_profiles::Model::Mb3,
     )
 }
 

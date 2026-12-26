@@ -2,8 +2,8 @@ Board: mb3
 Suite: settings_memory
 Fails: a_blank_eeprom_is_reported_as_a_storage_fault: 91:3 bit 5 missing
 
---- a/mcu/apps/app-3h/src/nv.rs
-+++ b/mcu/apps/app-3h/src/nv.rs
+--- a/mcu/apps/purifier/src/mb3/nv.rs
++++ b/mcu/apps/purifier/src/mb3/nv.rs
 @@ -161,7 +161,7 @@
  pub fn fault() -> bool {
      match state() {

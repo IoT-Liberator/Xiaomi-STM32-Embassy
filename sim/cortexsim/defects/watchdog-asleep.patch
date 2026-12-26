@@ -1,10 +1,10 @@
 Board: meb1
-Suite: restart
-Fails: the_unit_starts_again_twice_after_any_stop_and_stays_stopped_after_the_third: MaskedHang 1: the fan ran on
+Suite: main_loop_timing
+Fails: the_motor_preempts_a_hung_main_task_until_the_watchdog_resets_the_unit: watchdog failed to reset
 
---- a/mcu/boards/purifier-ports/src/board/start.rs
-+++ b/mcu/boards/purifier-ports/src/board/start.rs
-@@ -344,7 +344,6 @@
+--- a/mcu/boards/purifier-boards/src/board/start.rs
++++ b/mcu/boards/purifier-boards/src/board/start.rs
+@@ -382,7 +382,6 @@
      IWDG.pr()
          .write(|w| w.set_pr(pac::iwdg::vals::Pr::DIVIDE_BY32));
      IWDG.rlr().write(|w| w.set_rl(WATCHDOG_RELOAD));

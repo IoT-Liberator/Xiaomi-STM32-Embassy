@@ -17,7 +17,7 @@ Direction is relative to the MCU. Stock init is the flash address of the
 GPIO configuration call. Pins can share a call. PP means push-pull and
 OD means open-drain. SCL is readable for clock stretching. The GPIO mode
 column describes the stock mux. EXTI lines, reserved functions and held
-levels describe the [Rust binding](../mcu/boards/purifier-ports/src/board.rs).
+levels describe the [Rust binding](../mcu/boards/purifier-boards/src/board.rs).
 Reserved pins retain their mode with the peripheral idle.
 
 AF numbers use the STM32F4 convention. The default here is low output
@@ -64,7 +64,7 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 
 ## Clocks and motor
 
-The [clock setup](../mcu/boards/purifier-ports/src/board/clocks.rs) uses
+The [clock setup](../mcu/boards/purifier-boards/src/board/clocks.rs) uses
 HSI16 with PLL M = 16, N = 144 and P = 2. SYSCLK, APB2 and timer kernels
 run at 72 MHz, APB1 at 36 MHz. TIM5 supplies 1 MHz Embassy time. TIM2
 belongs to the backlight pin pair.
@@ -79,7 +79,7 @@ belongs to the backlight pin pair.
 - PA5 high clears the running state and lowers PC0 at `0x0800AA08`.
   The stock motor sequence also uses PD2 (`0x0800E320–0x0800E350`).
   The identity of the protected cover and the electrical action of PC0
-  and PD2 are uncertain. The [Rust interrupt](../mcu/boards/purifier-ports/src/board/interrupts.rs)
+  and PD2 are uncertain. The [Rust interrupt](../mcu/boards/purifier-boards/src/board/interrupts.rs)
   disables the PWM on opening and latches the event for the supervisor.
 
 ## Buses and panel
@@ -88,7 +88,7 @@ belongs to the backlight pin pair.
   on PA3. Its TX pad is mapped even though TE is clear. The stock
   diagnostic port uses USART6 at 115200 baud. Rust reserves that pair.
 - I2C1 at 400 kHz serves the [EEPROM](DRIVER_EEPROM.md) at `0x50` and
-  [RFID](DRIVER_RFID.md) at `0x28`. The [reader selection](../mcu/apps/app-purifier/src/storage.rs)
+  [RFID](DRIVER_RFID.md) at `0x28`. The [reader selection](../mcu/apps/purifier/src/storage.rs)
   tests the alternate reader with a low-to-high PC12 transition. The
   CLRC663-compatible path releases reset low. The alternate register map
   is recognized and left in reset.
@@ -107,10 +107,10 @@ belongs to the backlight pin pair.
 
 ## Verification
 
-The [register probe](../mcu/boards/purifier-ports/check_elf.py) runs the
+The [register probe](../mcu/boards/purifier-boards/check_elf.py) runs the
 compiled Rust application through initialization, exercises the
 [motor profile](../mcu/crates/profiles/src/motor.rs) and injects feedback
-and contact interrupts. See [board checks](../mcu/boards/purifier-ports/PORTS.md)
+and contact interrupts. See [board checks](../mcu/boards/purifier-boards/PORTS.md)
 for reproduction and [simulation tests](../sim/cortexsim/tests/four_boards/main.rs)
 for application behavior. These are simulator results. Physical wiring,
 external bias, motor response and connector order require separate evidence.

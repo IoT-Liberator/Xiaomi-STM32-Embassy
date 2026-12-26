@@ -36,6 +36,31 @@ pub struct RpmLimits {
 /// state as a supervisor of a clock in Hz.
 pub struct RpmSupervisor(Supervisor);
 impl RpmSupervisor {
+    /// Restore a latch remembered across reset. Only local acknowledgement clears it.
+    pub fn latch(&mut self) {
+        self.0.latch();
+    }
+
+    /// Convert a validated 3H calibration to RPM. Overflow disables the motor.
+    #[must_use]
+    pub fn from_clock(motor: Option<MotorParams>) -> Self {
+        let params = motor.and_then(|m| {
+            MotorParams::new(MotorParamsRaw {
+                min_run_hz: m.min_run_hz().checked_mul(4)?,
+                max_hz: m.max_hz().checked_mul(4)?,
+                stall_threshold_hz: m.stall_threshold_hz().checked_mul(4)?,
+                spinup_grace_ms: m.spinup_grace_ms(),
+                stall_window_ms: m.stall_window_ms(),
+                retry_backoff_ms: m.retry_backoff_ms(),
+                max_retries: m.max_retries(),
+                healthy_reset_ms: m.healthy_reset_ms(),
+                min_change_interval_ms: m.min_change_interval_ms(),
+            })
+            .ok()
+        });
+        Self(Supervisor::new(params))
+    }
+
     /// Construct an RPM-domain supervisor. Absent limits inhibit operation.
     ///
     /// # Errors

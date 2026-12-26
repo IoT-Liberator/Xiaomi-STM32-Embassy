@@ -10,7 +10,7 @@ Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 | --- | --- | --- |
 | Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
 | Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five boards with a simulated MIIO peer and board-specific peripherals |
-| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-ports/PORTS.md) | Elite, 4, 4 Pro and Smartmi, using Unicorn |
+| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | Elite, 4, 4 Pro and Smartmi, using Unicorn |
 | Does a 3H image satisfy the loader's boot and handoff rules? | [Bootloader harness](../sim/stock-bootloader/README.md) | 3H slots, startup, reset, interrupted transfers and optional comparisons with a private capture |
 | Does an ESP32 sender complete a transfer through a simulated restart? | [End-to-end simulation](END_TO_END_SIMULATION.md) | Companion ESP32 project with the 3H [stand-ins](../sim/standin/README.md) |
 
@@ -77,8 +77,8 @@ the rotor stopped.
 
 The other four profiles compare commanded timer registers and exercise
 contact stops. Their fan models use placeholder delay and inertia. All
-four have an independent [deadline interrupt](SUPERVISOR_DEADLINE.md). The 3H
-timer-gate results apply only to 3H.
+five have a [hardware gate](SUPERVISOR_DEADLINE.md). The deadline tests mask
+interrupts and check that the fan clock stops with its timer still enabled.
 
 ### Time on buses and in flash
 
@@ -109,7 +109,7 @@ differences.
 ## Faults and reset
 
 The [restart scenarios](../sim/cortexsim/tests/restart.rs) end the run of each model by
-a fault, a panic, a hang and a late loop, up to the third time and a power cycle.
+a fault, a panic, a hang and a missed motor deadline, up to the third time and a power cycle.
 The [3H fault scenarios](../sim/cortexsim/tests/fault_stop.rs) cover failures before
 and after the healthy mark, damaged records and multiple unsuccessful
 starts. The exhausted-stack test enters HardFault directly, without

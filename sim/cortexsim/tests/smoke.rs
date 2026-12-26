@@ -43,6 +43,6 @@ fn lines_without_a_driver_have_the_stock_start_up_levels() {
 fn the_log_has_a_greeting_and_heartbeats() {
     let mut s = prepare();
     s.run(1200);
-    assert!(s.log_contains("app-3h hello"), "no greeting: {:?}", s.log());
+    assert!(s.log_contains("purifier hello"), "no greeting: {:?}", s.log());
     assert!(s.log_contains("heartbeat 2"), "no second heartbeat: {:?}", s.log());
 }

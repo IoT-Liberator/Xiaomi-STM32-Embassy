@@ -2,7 +2,7 @@
 //! due. [`Device::poll_tx`] calls them in order.
 
 use super::{Ack, Device, Owe, Phase, Query, Step, Wait};
-use crate::profile::{Properties, Startup};
+use crate::profile::Startup;
 use crate::reply::{write_get, write_report, write_set};
 use crate::service91::Service91Report;
 use crate::text::{Writer, write_line};
@@ -146,25 +146,13 @@ impl Device {
         self.report_retry_owed = false;
         // Compare only the values the peer actually acknowledged. A mapped
         // tachometer, for example, is reported even though v17 only reads it.
-        let part = match self.profile.properties {
-            Properties::V17 => {
-                let part = view.report_part();
-                if self.reported == Some(part) {
-                    return None;
-                }
-                part
-            }
-            Properties::Mapped(base, extra) => {
-                if let Some(previous) = &self.reported
-                    && base.iter().chain(extra).all(|&(_, field)| {
-                        self.profile.value(field, previous) == self.profile.value(field, view)
-                    })
-                {
-                    return None;
-                }
-                *view
-            }
-        };
+        if let Some(previous) = &self.reported
+            && self.profile.reports().all(|&(_, field)| {
+                self.profile.value(field, previous) == self.profile.value(field, view)
+            })
+        {
+            return None;
+        }
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
             if !write_report(w, view, self.profile)? {
@@ -172,7 +160,7 @@ impl Device {
             }
             Ok(())
         })?;
-        self.pending_report = Some(part);
+        self.pending_report = Some(*view);
         self.arm_ack(now_ms, Ack::Report);
         Some(n)
     }

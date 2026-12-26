@@ -15,7 +15,7 @@ Direction is relative to the MCU. Stock init is the flash address of the
 GPIO configuration call. Pins can share a call. PP means push-pull and
 OD means open-drain. SCL is readable for clock stretching. The GPIO mode
 column describes the stock mux. EXTI lines, reserved functions and held
-levels describe the [Rust binding](../mcu/boards/purifier-ports/src/board.rs).
+levels describe the [Rust binding](../mcu/boards/purifier-boards/src/board.rs).
 Reserved pins retain their mode with the peripheral idle.
 
 The table uses STM32 peripheral names. The F1-style mux uses fixed AF
@@ -58,7 +58,7 @@ the pad driver, independently of the bus bit rate.
 
 ## Clocks, motor and contact
 
-The [clock adapter](../mcu/boards/purifier-ports/src/board/clocks.rs)
+The [clock adapter](../mcu/boards/purifier-boards/src/board/clocks.rs)
 uses internal 8 MHz / 2 × 30 with the GD32 PLL extension. SYSCLK, APB2
 and timer kernels run at 120 MHz, APB1 at 60 MHz. TIM5 uses PSC = 119
 for the 1 MHz Embassy tick. Both I²C buses use explicit FREQ / CCR /
@@ -72,7 +72,7 @@ TRISE values of 60 / 300 / 60 after the clock switch.
   edges in one second implies 15 counted edges per revolution.
 - Stock monitors both edges of PB4 and PC7. Rust uses the rising
   edge of each. PB4 high indicates an open filter door. The
-  [interrupt handler](../mcu/boards/purifier-ports/src/board/interrupts.rs)
+  [interrupt handler](../mcu/boards/purifier-boards/src/board/interrupts.rs)
   stops PWM and latches the opening. The supervisor also checks the level.
   The external bias on these floating inputs is unknown.
 
@@ -92,17 +92,17 @@ TRISE values of 60 / 300 / 60 after the clock switch.
   at `0x58`. Both buses run at 100 kHz. Addresses are seven-bit.
 - The [SSD1320-compatible panel](DRIVER_OLED.md) uses SPI2 mode 3 at
   937.5 kHz. Byte columns 16–79 and rows 0–95 cover the 128 × 96 frame.
-  The [application](../mcu/apps/app-purifier/Cargo.toml) selects DMA1
+  The [application](../mcu/apps/purifier/Cargo.toml) selects DMA1
   channel 5 for display TX. USART1 gesture RX uses interrupts so the
   DMA channel is free. TIM3 drives the four lights at 1 kHz. The loads on
   PC2 and PC12 lack physical confirmation.
 
 ## Verification
 
-The [register probe](../mcu/boards/purifier-ports/check_elf.py) runs the
+The [register probe](../mcu/boards/purifier-boards/check_elf.py) runs the
 compiled Rust application through initialization, exercises the
 [motor profile](../mcu/crates/profiles/src/motor.rs) and injects feedback
-and contact interrupts. See [board checks](../mcu/boards/purifier-ports/PORTS.md)
+and contact interrupts. See [board checks](../mcu/boards/purifier-boards/PORTS.md)
 for reproduction and [simulation tests](../sim/cortexsim/tests/four_boards/main.rs)
 for application behavior. These are simulator results. Physical wiring,
 external bias, motor response and connector order require separate evidence.

@@ -6,20 +6,18 @@ the last step. It returns the permitted drive and fault state. Door
 and stall stops take precedence over a requested speed. A host or panel
 command cannot write the motor timer directly.
 
-The 3H operates in whole Hz. [RpmSupervisor](../mcu/crates/purifier-core/src/motor.rs)
-uses the same rules in nominal RPM on the other boards. The configured
-minimum equals the stall threshold in all current applications.
+[MotorLoop](../mcu/crates/purifier-core/src/motor.rs) runs on the interrupt
+executor every 5 ms on all five boards. The supervisor receives RPM. The 3H
+output rounds down to whole Hz at four RPM per Hz. Other boards encode
+their own timer dividers. Each minimum is also the stall threshold.
 
-| Build | Running range | Spin-up grace | Stall window | Backoff | Retries | Healthy reset |
+| Model | Running range | Spin-up grace | Stall window | Backoff | Retries | Healthy reset |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 3H firmware | 97–550 Hz | 5 s | 2 s | 10 s | 2 | 30 s |
-| 3H simulator | 200–3,200 Hz | 1 s | 1 s | 2 s | 2 | 10 s |
-| Elite, 4, 4 Pro, Smartmi simulators | Sleep to highest Auto speed in the [selected profile](../mcu/crates/profiles/src/lib.rs) | 5 s | 2 s | 10 s | 2 | 30 s |
+| 3H | 388–2,200 RPM (97–550 Hz) | 5 s | 2 s | 10 s | 2 | 30 s |
+| Elite, 4, 4 Pro, Smartmi | Sleep to highest Auto speed in the [selected profile](../mcu/crates/profiles/src/lib.rs) | 5 s | 2 s | 10 s | 2 | 30 s |
 
 The common minimum interval between running speed changes is 500 ms.
-The [3H settings](../mcu/boards/board-3h/src/lib.rs) separate synthetic
-timings from hardware settings. For [the simulator ports](../mcu/apps/app-purifier/src/lib.rs),
-these values describe a control policy. They are not measurements of each motor.
+CortexSim runs the same packed file as the unit, including its motor limits.
 
 ```mermaid
 stateDiagram-v2
@@ -50,10 +48,11 @@ and at most ten retries. Zero retries latches on the first stall.
 
 ## Fault clearing and timing
 
-A clear only affects a latched stall. The 3H exposes a local, confirmed
-[fan restart](UI_GALLERY.md#animated-gestures). In the other four
-targets, an off-to-on power transition requests a latch clear. Neither
-action bypasses an open contact or the minimum change interval.
+A latched stall survives a processor reset. A user can confirm a
+[fan restart](PANEL_INPUT.md) at the panel. On Elite, 4, 4 Pro and Smartmi,
+switching back on with the local power key also requests a clear.
+Host power commands preserve the latch. A clear still requires a qualified
+closed contact before the timer can start.
 
 A positive pulse count is evidence of edges, not adequate fan speed.
 The algorithm also needs continuing control passes and a working time

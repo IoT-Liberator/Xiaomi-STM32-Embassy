@@ -115,6 +115,10 @@ fn both_keys_fifteen_seconds_restore_the_defaults() {
     both(&mut s, 15500);
     should_become(&mut s, 2, 5, "0", "factory reset did not restore the mode");
     should_become(&mut s, 6, 1, "0", "factory reset did not restore the brightness");
+    // As with the original firmware the unit goes off, and stays so after a power cut.
+    should_become(&mut s, 2, 2, "false", "the unit is on after a factory reset");
+    assert_eq!(s.clock(), 0, "the fan runs after a factory reset");
+    assert_eq!(s.b.ee.borrow().peek(POWER_WORD), 0, "the factory reset did not store off");
     s.wait_line("restore", 3000, since).unwrap();
     // Passing the 5 s mark on the way does not ask for pairing.
     let pairing = s.b.host.events_since(91, 1, since);

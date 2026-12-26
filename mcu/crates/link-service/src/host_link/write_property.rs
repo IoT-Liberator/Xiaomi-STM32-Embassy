@@ -2,7 +2,7 @@
 //! action go to the code for their service or model, and the results back to the device. The link
 //! calls it after every read of the UART.
 
-use miio_device::profile::{Extra, Field, Properties};
+use miio_device::profile::{Extra, Field};
 use miio_device::{BATCH, Pending, Scalar, SetProp, code};
 use purifier_core::{Controller, Request};
 
@@ -50,7 +50,7 @@ impl Front {
             return self.service91_code(ctl, index, prop);
         }
         let profile = self.miio.profile();
-        if let Properties::Mapped(..) = profile.properties {
+        if !profile.uses_v17() {
             if self.product.power_refused
                 && profile.field((siid, prop.piid)) == Some(Field::Power)
                 && prop.value == Scalar::Bool(true)

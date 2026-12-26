@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- One application, board crate and UI crate for all five models. Each board has
+  its own packed file. All use the RPM control cycle, independent 5 ms motor
+  task, 20 ms timer gate, DMA display and verified settings writer.
+- Motor faults survive a reset. Clearing a fault requires local interaction.
+  A short cover opening still switches off Elite, 4, 4 Pro and Smartmi.
+- The HardFault handler restores its stack before calling Rust. Backup records
+  survive clock selection by an earlier program.
+- **3H**: stays off when its settings memory is erased or cannot be read, and goes off
+  after a factory reset, as the original.
+- Commands received while loading settings take precedence over stored values.
+  A failed EEPROM verification leaves the field pending for the next write.
+
 ## 0.9.4 (25 December 2026)
 
 For 3H and 4 Pro. Two 3H and one 4 Pro run it, [this was seen there](docs/UNITS.md). Elite,

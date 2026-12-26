@@ -7,7 +7,7 @@ use purifier_core::{
     profile::{AirSample, Rpm, SpeedProfile},
 };
 use purifier_profiles::{
-    MB5, MEB1, VB4, ZA1,
+    MB3, MB5, MEB1, VB4, ZA1,
     motor::{self, Edge, MotorProfile},
 };
 use std::cell::RefCell;
@@ -47,6 +47,16 @@ fn replay(profile: &SpeedProfile, motor: MotorProfile, psc: u16, arr: &[u32], co
 #[test]
 fn timer_feedback_and_stop_for_each_product() {
     replay(
+        &MB3,
+        motor::MB3,
+        0,
+        &[
+            577319, 339393, 291666, 186666, 179486, 172307, 164705, 159090, 148540, 143589, 139999,
+            131764, 117894, 113130, 104282,
+        ],
+        0,
+    );
+    replay(
         &MEB1,
         motor::MEB1,
         71,
@@ -82,6 +92,7 @@ fn timer_feedback_and_stop_for_each_product() {
         1,
     );
     for (profile, low, edge) in [
+        (motor::MB3, false, Edge::Rising),
         (motor::MEB1, true, Edge::Falling),
         (motor::MB5, false, Edge::Falling),
         (motor::VB4, false, Edge::Falling),

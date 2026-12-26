@@ -36,7 +36,7 @@ when the display selects Fahrenheit.
 
 ## Polling and recovery
 
-The [3H task](../mcu/apps/app-3h/src/th.rs) calls
+The [3H task](../mcu/apps/purifier/src/mb3/th.rs) calls
 [`Climate::periodic`](../mcu/crates/purifier-sensors/src/climate.rs) once a
 second. The first step sends `21 26`. Each later step sends `E0 00` followed
 by a separate six-byte read, retaining the shared bus lock for the pair.
@@ -46,7 +46,7 @@ arrives. The controller does not issue a break command before restarting.
 The v17 reference module at `0x08020318…0x0802053C` uses the same commands,
 omits CRC validation and computes humidity in whole percent.
 
-The [application](../mcu/apps/app-purifier/src/main.rs) schedules
+The [application](../mcu/apps/purifier/src/peripherals.rs) schedules
 one poll per second using [model-selected commands](../mcu/crates/product-inputs/src/lib.rs).
 Smartmi sends `21 26` once at startup and fetches with `E0 00` on each poll.
 Its loop has no automatic periodic restart. Elite, 4 and 4 Pro send `FD`,
