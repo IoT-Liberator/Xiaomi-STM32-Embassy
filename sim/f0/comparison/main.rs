@@ -44,14 +44,23 @@ fn run() -> Result<ExitCode, &'static str> {
         return Err("wrong input length or SHA-256");
     }
     let mut status = ExitCode::SUCCESS;
+    let mut output = Vec::new();
     for script in scenarios::scripts(selector) {
         let commands = script.iter().map(|case| case.command).collect::<Vec<_>>();
         let trace = reference::run(&image, selector, &commands)?;
-        let result = report(pin, script, &trace)?;
+        let result = report(pin, script, &trace, &mut output)?;
         if status == ExitCode::SUCCESS || result == ExitCode::FAILURE {
             status = result;
         }
     }
+    // Only the typed reporter writes to this file. A trusted runner can
+    // discard the entire emulator process's stdout and stderr independently.
+    if let Some(path) = std::env::var_os("SMARTMI_RESULT_FILE") {
+        std::fs::File::create_new(path).and_then(|mut file| file.write_all(&output))
+    } else {
+        io::stdout().lock().write_all(&output)
+    }
+    .map_err(|_| "result output unavailable")?;
     Ok(status)
 }
 
@@ -69,8 +78,12 @@ fn report(
     pin: Pin,
     script: &[scenarios::Case],
     trace: &trace::Trace,
+    output: &mut Vec<u8>,
 ) -> Result<ExitCode, &'static str> {
     let mut status = ExitCode::SUCCESS;
+    let mut emit = |args: std::fmt::Arguments<'_>| {
+        writeln!(output, "{args}").map_err(|_| "result formatting failed")
+    };
     let (mut matched, mut differences) = (0, 0);
     for (index, reply) in trace.replies.iter().enumerate() {
         let case = &script[index];
@@ -90,30 +103,32 @@ fn report(
             &signature,
             verdict::EXCEPTIONS,
         );
-        println!(
+        emit(format_args!(
             "{} {} {} {} matched={}",
             pin.model,
             pin.version,
             case.name,
             outcome.label(),
             same
-        );
+        ))?;
         record(&mut status, outcome);
     }
 
-    trace.gaps.report(pin.selector);
+    for line in trace.gaps.lines(pin.selector) {
+        emit(format_args!("{line}"))?;
+    }
     let (identity_match, errors) = trace.identity_result(&pin.identity());
     let identity = if identity_match && errors == 0 {
         Outcome::Pass
     } else {
         failure(errors)
     };
-    println!(
+    emit(format_args!(
         "{} {} identity {} matched={identity_match}",
         pin.model,
         pin.version,
         identity.label()
-    );
+    ))?;
     record(&mut status, identity);
     if let Some(reason) = trace.stop {
         let outcome = failure(trace.strict_errors);
@@ -122,22 +137,22 @@ fn report(
         } else {
             "radio"
         };
-        println!(
+        emit(format_args!(
             "{} {} {} {} reason={}",
             pin.model,
             pin.version,
             at,
             outcome.label(),
             reason
-        );
+        ))?;
         record(&mut status, outcome);
     }
-    println!(
+    emit(format_args!(
         "model={} region={} revision={} version={} payload_sha256={} first_case={} identity_match={} matched={} differences={} strict_errors={} attempted={} unanswered={} unattempted={} reports={}",
         pin.model, pin.region, pin.selector, pin.version, pin.payload, script[0].name, identity_match,
         matched, differences, trace.strict_errors, trace.attempted,
         trace.attempted - trace.replies.len(), script.len() - trace.attempted, trace.reports
-    );
+    ))?;
     Ok(status)
 }
 

@@ -75,7 +75,10 @@ cargo build --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --exa
 
 The adapter verifies the transfer digest before removing its four-byte trailer
 and checks the payload digest before simulation. It prints only verdicts,
-public identifiers, hashes and counts. Keep inputs in isolated, temporary
+public identifiers, hashes and counts. In automation, set `SMARTMI_RESULT_FILE`
+to an unused path on the private volume. Publish only that structured report.
+Discard both process streams, including any diagnostics from dependencies.
+Keep inputs in isolated, temporary
 storage outside the checkout. Never put original files, extracts, memory,
 credentials, raw traces or disassembly in logs, caches or artifacts. Do not
 publish executables with embedded inputs.

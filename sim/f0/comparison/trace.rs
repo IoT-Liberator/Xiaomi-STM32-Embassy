@@ -194,16 +194,25 @@ mod tests {
         let down = trace.receive("get_down".into(), &commands, 0).unwrap();
         trace.stop = Some("reference receive path unavailable");
         assert_eq!(trace.attempted, 0);
-        assert_eq!(report(pin, script, &trace), Ok(ExitCode::FAILURE));
+        assert_eq!(
+            report(pin, script, &trace, &mut Vec::new()),
+            Ok(ExitCode::FAILURE)
+        );
 
         trace.sent(down);
         trace.stop = trace.receive("get_down".into(), &commands, 0).err();
         assert_eq!(trace.stop, Some("missing command reply"));
         assert_eq!(trace.attempted, 1);
         assert!(trace.replies.is_empty());
-        assert_eq!(report(pin, script, &trace), Ok(ExitCode::FAILURE));
+        assert_eq!(
+            report(pin, script, &trace, &mut Vec::new()),
+            Ok(ExitCode::FAILURE)
+        );
         trace.strict_errors = 1;
-        assert_eq!(report(pin, script, &trace), Ok(ExitCode::from(2)));
+        assert_eq!(
+            report(pin, script, &trace, &mut Vec::new()),
+            Ok(ExitCode::from(2))
+        );
     }
 
     #[test]
@@ -224,13 +233,20 @@ mod tests {
                 .unwrap();
             trace.strict_errors = 1;
             trace.stop = Some("reference radio timeout");
-            assert_eq!(report(pin, script, &trace), Ok(expected));
+            let mut output = Vec::new();
+            assert_eq!(report(pin, script, &trace, &mut output), Ok(expected));
+            let report = String::from_utf8(output).unwrap();
+            assert!(!report.contains("result wrong"));
+            assert!(report.contains("EMULATOR_UNCERTAIN"));
         }
         let mut trace = boot(pin);
         trace.identity[0].line = "model wrong".into();
         trace.strict_errors = 1;
         trace.stop = Some("reference execution stopped");
-        assert_eq!(report(pin, script, &trace), Ok(ExitCode::FAILURE));
+        assert_eq!(
+            report(pin, script, &trace, &mut Vec::new()),
+            Ok(ExitCode::FAILURE)
+        );
     }
 
     #[test]
@@ -250,7 +266,10 @@ mod tests {
             .receive(script[0].expected.into(), &commands, 1)
             .unwrap();
         assert!(trace.complete(&commands));
-        assert_eq!(report(pin, script, &trace), Ok(ExitCode::from(2)));
+        assert_eq!(
+            report(pin, script, &trace, &mut Vec::new()),
+            Ok(ExitCode::from(2))
+        );
     }
 
     #[test]
@@ -266,7 +285,10 @@ mod tests {
                 }
                 assert!(trace.complete(&commands));
                 assert_eq!(trace.attempted, script.len());
-                assert_eq!(report(pin, script, &trace), Ok(ExitCode::SUCCESS));
+                assert_eq!(
+                    report(pin, script, &trace, &mut Vec::new()),
+                    Ok(ExitCode::SUCCESS)
+                );
             }
         }
     }

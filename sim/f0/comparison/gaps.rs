@@ -41,19 +41,13 @@ pub fn summarize(errors: &[StrictError]) -> Gaps {
 }
 
 impl Gaps {
-    fn lines(&self, selector: u32) -> impl Iterator<Item = String> + '_ {
+    pub fn lines(&self, selector: u32) -> impl Iterator<Item = String> + '_ {
         self.0.iter().map(move |((name, access), group)| {
             format!(
                 "selector={selector} peripheral={name} access={access} count={} first_instruction={}",
                 group.count, group.first_instruction
             )
         })
-    }
-
-    pub fn report(&self, selector: u32) {
-        for line in self.lines(selector) {
-            println!("{line}");
-        }
     }
 }
 
