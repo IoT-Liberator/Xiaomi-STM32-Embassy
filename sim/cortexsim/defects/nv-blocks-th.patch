@@ -2,19 +2,17 @@ Board: mb3
 Suite: settings_memory
 Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use: T/RH polling waited for the read-out
 
---- a/mcu/apps/purifier/src/runtime/shared_bus.rs
-+++ b/mcu/apps/purifier/src/runtime/shared_bus.rs
-@@ -21,10 +21,7 @@
-     );
-     let mut nv_bus = Shared(&bus);
-     let rfid = crate::storage::tag_task::poll(Shared(&bus), rfid_reset);
--    embassy_futures::join::join3(
--        crate::storage::eeprom::run(&mut nv_bus, image),
--        crate::sensors::climate::poll(&bus),
--        rfid,
--    )
--    .await;
+--- a/mcu/apps/purifier/src/sensors/climate.rs
++++ b/mcu/apps/purifier/src/sensors/climate.rs
+@@ -27,6 +27,11 @@
+     let mut sensor = Climate::new(SENSOR);
+     let mut errors = 0u32;
+     let mut first = true;
 +    // The sensor waits for the whole read-out.
-+    crate::storage::eeprom::load(&mut nv_bus, image).await;
-+    embassy_futures::join::join(crate::sensors::climate::poll(&bus), rfid).await;
- }
++    #[cfg(hardware = "mb3")]
++    while crate::storage::eeprom::state() == crate::storage::eeprom::NvState::Pending {
++        Timer::after_millis(10).await;
++    }
+     loop {
+         note_step(step::CLIMATE);
+         let now = || Instant::now().as_millis();

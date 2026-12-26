@@ -50,8 +50,6 @@ pub const PM_STALE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(
     None => core::num::NonZeroU32::MIN,
 };
 
-/// T/RH polling interval, configured board value.
-pub const TH_POLL_MS: u32 = 1000;
 /// T/RH freshness timeout, configured board value.
 pub const TH_STALE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(5000) {
     Some(value) => value,

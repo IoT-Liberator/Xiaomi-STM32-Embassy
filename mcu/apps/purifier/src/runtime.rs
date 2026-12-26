@@ -14,8 +14,7 @@ mod control;
 #[cfg(not(hardware = "mb3"))]
 mod poll;
 pub(crate) mod ports;
-#[cfg(hardware = "mb3")]
-mod shared_bus;
+pub(crate) mod shared_bus;
 
 /// The installed image (91:4), version (91:5), chip ID and previous stop.
 /// Only the 3H keeps the signed header in the running application's slot.

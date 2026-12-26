@@ -12,34 +12,14 @@ pub use particles::{Line, Particles, Sample};
 
 pub use purifier_profiles::{Hardware, Model};
 
-/// Periodic start or restart command. Single-shot devices have no start command.
+/// The SHT4x of a model, by its rounding. None: it has a SHT3x, which measures every second by
+/// itself and is asked for the latest result. Both are at the same address.
 #[must_use]
-pub const fn climate_start(model: Model) -> Option<[u8; 2]> {
+pub const fn on_request_climate(model: Model) -> Option<drv_sht4x::Conversion> {
     match model.hardware() {
-        Hardware::Mb3 | Hardware::Za1 => Some(drv_sht3x::CMD_START_PERIODIC),
-        _ => None,
-    }
-}
-
-/// Conversion request and delay in milliseconds. Keep the SHT3x fetch/read
-/// pair together. Other clients can use the bus during the SHT4x delay.
-#[must_use]
-pub const fn climate_request(model: Model) -> (&'static [u8], u32) {
-    use drv_sht4x::{Conversion, MEASURE};
-    match model.hardware() {
-        Hardware::Mb3 | Hardware::Za1 => (&drv_sht3x::CMD_FETCH, 0),
-        Hardware::Meb1 => (&[MEASURE], Conversion::MilliUnits.delay_ms()),
-        Hardware::Mb5 | Hardware::Vb4 => (&[MEASURE], Conversion::WholePercent.delay_ms()),
-    }
-}
-
-/// Decode climate readings in tenths of a degree and tenths of a percent.
-/// CRC validation and signed temperatures are retained on all boards.
-pub fn climate(model: Model, frame: &[u8; 6]) -> Result<Reading, FrameError> {
-    match model.hardware() {
-        Hardware::Mb3 | Hardware::Za1 => drv_sht3x::decode(frame),
-        Hardware::Meb1 => drv_sht4x::Conversion::MilliUnits.decode(frame),
-        Hardware::Mb5 | Hardware::Vb4 => drv_sht4x::Conversion::WholePercent.decode(frame),
+        Hardware::Mb3 | Hardware::Za1 => None,
+        Hardware::Meb1 => Some(drv_sht4x::Conversion::MilliUnits),
+        Hardware::Mb5 | Hardware::Vb4 => Some(drv_sht4x::Conversion::WholePercent),
     }
 }
 

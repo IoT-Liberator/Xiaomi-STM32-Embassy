@@ -1,12 +1,14 @@
 //! Restore the mapped EEPROM prefix and alternate pending writes with filter tag reads.
-//! One bus owner serializes all transactions, including climate on 4/4 Pro.
+//! The climate task uses the same bus on 4 and 4 Pro, between two transfers.
 use super::tag_poll::Probe;
 use crate::MODEL;
+use crate::runtime::shared_bus::SharedBus;
 use drv_ee24::{CHUNK, Ee24};
 use embassy_time::Delay;
-use product_inputs::{Gas, Hardware};
+use product_inputs::Hardware;
 use purifier::{Appliance, Stats};
 use purifier_boards::Ports;
+use purifier_sensors::bus::Shared;
 use purifier_storage::Storage as SettingsMemory;
 use purifier_storage::layout::{Layout, Property, Stored};
 
@@ -47,10 +49,11 @@ pub(crate) struct Storage {
     cursor: usize,
     gas: Option<[u8; 24]>,
     reader: Probe,
+    bus: &'static SharedBus,
 }
 
 impl Storage {
-    pub(crate) const fn new() -> Self {
+    pub(crate) const fn new(bus: &'static SharedBus) -> Self {
         Self {
             memory: SettingsMemory::new(EEPROM, LAYOUT),
             target: [0; LEN],
@@ -61,16 +64,21 @@ impl Storage {
             cursor: 0,
             gas: None,
             reader: Probe::new(),
+            bus,
         }
     }
 
     /// Resolve settings before enabling operator input. An unreadable image
     /// leaves writes disabled while the controller uses its stopped defaults.
-    pub(crate) async fn load(&mut self, ports: &mut Ports, app: &mut Appliance) {
+    pub(crate) async fn load(&mut self, app: &mut Appliance) {
         // A bus that was blocked is free after the first try.
         let mut verified = false;
         for _ in 0..LOADS {
-            if let Ok(recognised) = self.memory.load(ports.storage(), &mut self.target).await {
+            if let Ok(recognised) = self
+                .memory
+                .load(&mut Shared(self.bus), &mut self.target)
+                .await
+            {
                 verified = recognised;
                 break;
             }
@@ -117,19 +125,21 @@ impl Storage {
         }
     }
 
+    #[cfg(hardware = "za1")]
     /// Restore the six Smartmi words only after a verified boot read.
-    pub(crate) fn gas(&self) -> Gas {
+    pub(crate) fn gas(&self) -> product_inputs::Gas {
         self.snapshot
             .and_then(|_| LAYOUT.gas_state(&self.target))
-            .and_then(|state| Gas::restore(&state))
+            .and_then(|state| product_inputs::Gas::restore(&state))
             .unwrap_or_default()
     }
 
+    #[cfg(hardware = "za1")]
     /// Cache live gas history in RAM. There is no stock restart
     /// handoff, so checkpoint once at power-off instead of on each reading.
-    pub(crate) fn note_gas(&mut self, gas: &Gas) {
-        if MODEL.hardware() == Hardware::Za1 && self.snapshot.is_some() {
-            self.gas = Some(gas.state());
+    pub(crate) fn note_gas(&mut self, history: [u8; 24]) {
+        if self.snapshot.is_some() {
+            self.gas = Some(history);
         }
     }
 
@@ -189,10 +199,10 @@ impl Storage {
     pub(crate) async fn tick(&mut self, ports: &mut Ports, app: &mut Appliance, now_ms: u64) {
         self.observe(app);
         if self.reader.due(app, now_ms) {
-            self.reader.step(ports, app).await;
+            self.reader.step(ports, self.bus, app).await;
         } else if self.snapshot.is_some() {
             self.memory
-                .flush_next(&mut self.cursor, ports.storage(), &mut Delay)
+                .flush_next(&mut self.cursor, &mut Shared(self.bus), &mut Delay)
                 .await;
         }
     }

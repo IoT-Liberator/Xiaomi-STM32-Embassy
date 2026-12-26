@@ -1,24 +1,40 @@
 //! Buttons, touch and gestures.
-use crate::{MODEL, motor, note};
+use crate::{MODEL, motor, note, runtime::shared_bus::SharedBus};
 use embedded_hal_async::i2c::I2c;
 use product_inputs::Hardware;
 use purifier::Appliance;
 use purifier_boards::Ports;
+use purifier_sensors::bus::Shared;
 use purifier_ui::panel::{Controls, ProductPanel};
 use purifier_ui::panel::{Effect, Host};
+/// The touch controller of the Elite, on the bus of its climate sensor. The keys of the other
+/// models have lines of their own.
+pub(crate) struct Touch {
+    keys: product_inputs::EliteTouch,
+    bus: &'static SharedBus,
+}
+
+impl Touch {
+    pub(crate) const fn new(bus: &'static SharedBus) -> Self {
+        Self {
+            keys: product_inputs::EliteTouch::new(),
+            bus,
+        }
+    }
+}
+
 /// The keys that are down, or None when that is not known.
-async fn sample_keys(ports: &mut Ports, touch: &mut product_inputs::EliteTouch) -> Option<u8> {
+async fn sample_keys(ports: &mut Ports, touch: &mut Touch) -> Option<u8> {
     let mask = ports.buttons();
     if MODEL.hardware() != Hardware::Meb1 {
         return Some(mask);
     }
     // The only input of this board is the controller's signal.
-    if !touch.due(mask & 1 != 0) {
+    if !touch.keys.due(mask & 1 != 0) {
         return Some(0);
     }
     let mut raw = [0];
-    let status = ports
-        .climate()
+    let status = Shared(touch.bus)
         .write_read(
             product_inputs::ELITE_TOUCH_ADDRESS,
             &[product_inputs::ELITE_TOUCH_STATUS],
@@ -27,7 +43,7 @@ async fn sample_keys(ports: &mut Ports, touch: &mut product_inputs::EliteTouch) 
         .await
         .ok()
         .map(|()| raw[0]);
-    touch.read(status)
+    touch.keys.read(status)
 }
 
 pub(crate) async fn read_panel(
@@ -35,7 +51,7 @@ pub(crate) async fn read_panel(
     app: &mut Appliance,
     panel: &mut ProductPanel,
     keys: &mut Controls,
-    touch: &mut product_inputs::EliteTouch,
+    touch: &mut Touch,
     gestures: &mut product_inputs::Gestures,
     now: u64,
 ) {

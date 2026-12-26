@@ -12,12 +12,8 @@ use embassy_stm32::{
     usart::{BufferedUartRx, BufferedUartTx},
 };
 
-/// The shared bus task supplies its own yielding adapter between transfers.
-#[cfg(feature = "mb3")]
+/// An I2C bus. Each transfer blocks for 5 ms at most. The application shares it between tasks.
 pub type Bus = i2c::Bus;
-/// A single polling owner needs no arbitration between transfers.
-#[cfg(feature = "polled-io")]
-pub type Bus = embassy_embedded_hal::adapter::BlockingAsync<i2c::Bus>;
 
 /// A peripheral whose owner depends on the scheduling policy. Polling code
 /// borrows through Ports methods so it cannot bypass framing or reset rules.
@@ -49,9 +45,9 @@ pub struct Ports {
     /// Sensor supply or SET line.
     pub sensor: Port<Output<'static>>,
     /// EEPROM and tag reader, also climate on boards with one shared bus.
-    pub storage: Port<Bus>,
+    pub(crate) storage: Option<Bus>,
     #[cfg(any(feature = "meb1", feature = "za1"))]
-    pub(crate) climate: Bus,
+    pub(crate) climate: Option<Bus>,
     #[cfg(feature = "za1")]
     pub(crate) gestures: Serial,
     #[cfg(feature = "vb4")]
@@ -96,6 +92,19 @@ impl Ports {
     /// Transfer the SPI bus and display control lines to the display task once.
     pub fn take_oled(&mut self) -> Oled {
         self.oled.take().expect("display already claimed")
+    }
+
+    /// Transfer the bus of the EEPROM and the tag reader once. On 3H, 4 and 4 Pro the climate
+    /// sensor is on it too.
+    pub fn take_storage(&mut self) -> Bus {
+        self.storage.take().expect("storage bus already claimed")
+    }
+
+    /// Transfer the bus of the climate sensor once. On Elite the touch keys are on it, on
+    /// Smartmi the gas sensor.
+    #[cfg(any(feature = "meb1", feature = "za1"))]
+    pub fn take_climate(&mut self) -> Bus {
+        self.climate.take().expect("climate bus already claimed")
     }
 
     /// Hand the sensor RX ring to its receiver task.

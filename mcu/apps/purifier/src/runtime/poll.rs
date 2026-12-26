@@ -1,13 +1,13 @@
 //! Elite, 4, 4 Pro and Smartmi. Restore settings before the first control pass.
-//! The thread owns Ports. It passes sensor data to `Appliance::control` (`lib.rs`)
-//! and publishes decisions to the interrupt-driven supervisor (`motor/outputs.rs`).
+//! The loop owns Ports and shares the I2C buses with the climate task. It passes sensor data
+//! to `Appliance::control` (`lib.rs`) and publishes decisions to the interrupt-driven
+//! supervisor (`motor/outputs.rs`).
 //! See `runtime/update.rs` for Elite's file receiver and the other boards' loader marks.
 use crate::MODEL;
 use crate::{health, motor, note, storage};
 use embassy_executor::Spawner;
 use embassy_time::{Instant, Timer};
 use link_service::LINE_OUT;
-use product_inputs::Hardware;
 use purifier::{Appliance, product};
 use purifier_boards::Ports;
 use purifier_ui::panel::{Controls, ProductPanel};
@@ -37,8 +37,9 @@ fn ms() -> u64 {
     Instant::now().as_millis()
 }
 
-use crate::sensors::climate_poll::{Climate, gas_read, init_gas};
-use crate::ui::keys::read_panel;
+use super::shared_bus::{SharedBus, share};
+use crate::sensors::climate::{TH_READING, climate_task};
+use crate::ui::keys::{Touch, read_panel};
 
 pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
     health::step();
@@ -46,7 +47,6 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
     let mut app = Appliance::new(MODEL, crate::runtime::identity(cause), ms());
     app.link.product.reset_cause = cause;
     let mut keys = Controls::new(product(MODEL));
-    let mut touch = product_inputs::EliteTouch::new();
     let mut gestures = product_inputs::Gestures::new();
     let mut panel = ProductPanel::new(product(MODEL), &ART);
     ports.oled_reset(true);
@@ -55,21 +55,28 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
     Timer::after_millis(20).await;
     panel.ui().boot(ms());
     spawner.spawn(display(ports.take_oled()).expect("display task"));
-    let mut climate = Climate::start(&mut ports).await;
-    let mut gas_feature = if MODEL.hardware() == Hardware::Za1 {
-        init_gas(&mut ports).await
-    } else {
-        None
-    };
     spawner.spawn(particle_rx(ports.take_particle_rx()).expect("particle receiver"));
-    let mut store = storage::Storage::new();
+    let storage_bus: &'static SharedBus = share!(ports.take_storage());
+    // On 4 and 4 Pro everything is on one bus.
+    #[cfg(any(hardware = "meb1", hardware = "za1"))]
+    let climate_bus: &'static SharedBus = share!(ports.take_climate());
+    #[cfg(any(hardware = "mb5", hardware = "vb4"))]
+    let climate_bus = storage_bus;
+    let mut touch = Touch::new(climate_bus);
+    let mut store = storage::Storage::new(storage_bus);
     health::step();
-    store.load(&mut ports, &mut app).await;
+    store.load(&mut app).await;
     health::step();
     spawner.spawn(health::healthy_task().expect("health task"));
-    let mut gas_state = store.gas();
+    spawner.spawn(
+        climate_task(
+            climate_bus,
+            #[cfg(hardware = "za1")]
+            crate::sensors::gas::GasSensor::new(store.gas()),
+        )
+        .expect("climate task"),
+    );
     let mut tx = [0; LINE_OUT];
-    let mut next_climate = 0;
     let mut next_frame = 0;
 
     loop {
@@ -88,6 +95,16 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
                 break;
             };
             app.particle_byte(at, byte);
+        }
+        if let Some((at, reading)) = TH_READING.try_take() {
+            app.climate(at, reading);
+        }
+        #[cfg(hardware = "za1")]
+        if let Some((tvoc, history)) = crate::sensors::gas::TVOC.try_take() {
+            app.link.product.gas = tvoc;
+            if tvoc.is_some() {
+                store.note_gas(history);
+            }
         }
         read_panel(
             &mut ports,
@@ -120,27 +137,6 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
         }
         note::step(note::STORAGE);
         store.tick(&mut ports, &mut app, ms()).await;
-        note::step(note::CLIMATE);
-        if now >= next_climate {
-            next_climate = now.saturating_add(1000);
-            let reading = climate.sample(&mut ports).await;
-            if let Some(r) = reading {
-                app.climate(ms(), r);
-            }
-            if let Some(compensate) = gas_feature {
-                app.link.product.gas =
-                    gas_read(&mut ports, &mut gas_state, reading.filter(|_| compensate)).await;
-                if app.link.product.gas.is_some() {
-                    store.note_gas(&gas_state);
-                } else {
-                    gas_feature = None;
-                }
-            } else if MODEL.hardware() == Hardware::Za1 {
-                // A failed startup or a sensor power cut loses measurement
-                // mode. Re-identify on the climate cadence before sampling.
-                gas_feature = init_gas(&mut ports).await;
-            }
-        }
         note::step(note::DISPLAY);
         if now >= next_frame {
             let mut status = panel.status_from_link(now, &mut app.link, settings, &snap);

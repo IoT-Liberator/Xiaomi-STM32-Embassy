@@ -3,10 +3,11 @@
 [One application](../mcu/apps/purifier/src/main.rs) selects a board,
 its wire profile and image layout at build time. [Startup](../mcu/apps/purifier/src/runtime/ports.rs)
 takes the same [ports](../mcu/boards/purifier-boards/src/resources/mod.rs)
-on all boards. On 3H it distributes the peripherals among Embassy tasks
-so the controller can accept commands during the full EEPROM read.
-The [polling loop](../mcu/apps/purifier/src/runtime/poll.rs) keeps
-the buses together on Elite, 4, 4 Pro and Smartmi.
+on all boards. The motor, the display, the particle receiver and the
+[climate sensor](DRIVER_TH.md#polling-and-recovery) have tasks of their own on every board. On 3H
+the other peripherals have too, so the controller can accept commands during the full EEPROM read.
+On Elite, 4, 4 Pro and Smartmi a [loop](../mcu/apps/purifier/src/runtime/poll.rs) serves settings,
+filter tag, keys and host in turn.
 All five use the same [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/),
 motor loop, watchdog policy, settings writer and
 [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs).
