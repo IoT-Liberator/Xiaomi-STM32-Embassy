@@ -43,7 +43,7 @@ In detail:
 - **All models**: the simulator runs [the file that goes onto a unit](docs/BUILD_TARGETS.md#outputs).
   There is one build per board. A release carries only files that
   [ran on a real unit](docs/UNITS.md).
-- **All models**: [one table of functions](docs/FUNCTIONS.md), checked by the simulation.
+- **All models**: [one table of functions](sim/cortexsim/tests/functions/model_expectations.md), checked by the simulation.
 - **Elite, 4, 4 Pro and Smartmi**: PM1.0, PM10, the sensor's fan and serial number,
   the running program and the controller ID on [service 91](docs/MIIO_EXTENSIONS.md#3-service-91-properties),
   as on the 3H. `91:3` reports the settings memory.

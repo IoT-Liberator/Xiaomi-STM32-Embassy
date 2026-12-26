@@ -2,6 +2,11 @@
 #![forbid(unsafe_code)]
 //! The program image as the original bootloaders take it: its header, checksums and limits. The
 //! packer seals images with it, the updates of the controller check them.
+//!
+//! The product registry lives in `product.rs`. Keeping the selector and
+//! its image layout together lets the build script, firmware, packer and
+//! simulator agree on a target without pulling the HAL into host tools.
+//! See [Model] for the steps to register a product, including its tests.
 
 /// Size of the CRC and length words.
 pub const HEADER_LEN: usize = 8;

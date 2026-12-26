@@ -1,4 +1,4 @@
-//! Rows of docs/FUNCTIONS.md: the way into an update, and the way out of a blocked bus and
+//! Rows of model_expectations.md: the way into an update, and the way out of a blocked bus and
 //! a hang.
 
 use crate::harness::unit::{MiioLink, Setup, Slot, Unit, both};

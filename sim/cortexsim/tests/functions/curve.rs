@@ -1,4 +1,4 @@
-//! Rows of docs/FUNCTIONS.md: Auto as the original has it, and on a curve that the host
+//! Rows of model_expectations.md: Auto as the original has it, and on a curve that the host
 //! wrote (docs/AUTO_CURVE.md).
 
 use crate::harness::unit::{MiioLink, Setup, Unit, both};

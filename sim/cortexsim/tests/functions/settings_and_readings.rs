@@ -1,4 +1,4 @@
-//! Rows of docs/FUNCTIONS.md: the settings the unit keeps and the readings it gives to every
+//! Rows of model_expectations.md: the settings the unit keeps and the readings it gives to every
 //! host, original or ours.
 
 use crate::harness::unit::{MiioLink, Setup, Unit, both};

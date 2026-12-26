@@ -57,7 +57,7 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 
 | Topic | What the scenarios observe |
 | --- | --- |
-| [Function coverage](tests/functions/main.rs) | Each row of the [function table](../../docs/FUNCTIONS.md), including absence checks and a documented reason for each gap |
+| [Function coverage](tests/functions/main.rs) | Each row of the [function table](tests/functions/model_expectations.md), including absence checks and a documented reason for each gap |
 | [Startup on all boards](tests/startup.rs) | Vector tables, retry after a mismatched EEPROM read, fault bit and reset count. Transfer images also inherit a running PLL, SysTick and a pending IRQ. |
 | [3H startup](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Slot vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
 | [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss, [service 91](../../docs/MIIO_EXTENSIONS.md), door events and stall mask |

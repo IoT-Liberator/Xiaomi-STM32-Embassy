@@ -1,4 +1,4 @@
-//! Rows of docs/FUNCTIONS.md: what charges or lights the air, and the lights of the panel.
+//! Rows of model_expectations.md: what charges or lights the air, and the lights of the panel.
 
 use crate::harness::unit::{MiioLink, Transfer, Setup, Slot, Unit, both};
 use crate::harness::image::board_id;

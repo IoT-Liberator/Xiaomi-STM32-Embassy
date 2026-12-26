@@ -1,3 +1,5 @@
+# Product registry and instructions for adding a model: crates/slot-image/src/product.rs.
+# The same Model selects the hardware, image format and independent simulation profile.
 [workspace]
 resolver = "3"
 members = [

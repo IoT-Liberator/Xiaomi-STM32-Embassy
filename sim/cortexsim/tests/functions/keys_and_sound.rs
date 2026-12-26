@@ -1,4 +1,4 @@
-//! Rows of docs/FUNCTIONS.md: what a key does, sounds and reports.
+//! Rows of model_expectations.md: what a key does, sounds and reports.
 
 use crate::harness::unit::{MiioLink, Transfer, Setup, Slot, Unit};
 

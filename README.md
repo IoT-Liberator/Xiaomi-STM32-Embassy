@@ -10,8 +10,8 @@ installed on hardware. Elite, 4 and Smartmi have run only in simulation.
 Releases require signed copies of applications that ran on a unit.
 Signing changes the 3H slot header.
 
-[What each model can do](docs/FUNCTIONS.md) is one table for all five. The
-simulation checks every row of it.
+[What each model can do](sim/cortexsim/tests/functions/model_expectations.md)
+is also the source of the [per-model regression checks](docs/FUNCTIONS.md).
 
 | Xiaomi 3H · Auto | Rust · Auto | ESP32 update | Factory reset | Pairing demo |
 | :---: | :---: | :---: | :---: | :---: |
@@ -50,6 +50,7 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | [Update scenarios](sim/cortexsim/tests/update/) for the 3H slot flag, Elite file receiver and the loader page mark on 4, 4 Pro and Smartmi |
 | [Installed version](mcu/crates/link-service/src/version.rs) | The MIIO GET path, slot header, Cargo version and build ID |
 | [Model definition](mcu/crates/slot-image/src/product.rs) | Adding a purifier on an existing board, new hardware and simulation coverage |
+| [Expected functions by model](sim/cortexsim/tests/functions/model_expectations.md) | [CortexSim tests](sim/cortexsim/tests/functions/main.rs) compile the table and exercise each row on the selected image |
 | [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |
 
 ## What changes with the Rust firmware

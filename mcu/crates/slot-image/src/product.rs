@@ -26,8 +26,8 @@ use crate::{Error, crc, word};
 ///
 /// * `sim/cortexsim/tests/harness/profile.rs` — add the expected board,
 ///   column label and MIIO name to product(). Hardware expectations stay shared.
-/// * `docs/FUNCTIONS.md` — add the column in ALL order. The executable
-///   contract is `sim/cortexsim/tests/functions/main.rs`.
+/// * `sim/cortexsim/tests/functions/model_expectations.md` — add the column in ALL order. The executable
+///   contract is compiled into `sim/cortexsim/tests/functions/main.rs` with `include_str!`.
 /// * `.github/workflows/cortexsim.yml` — add the selector to the batch matrix.
 ///   `sim/cortexsim/examples/check_elf.rs` checks the new ELF against the
 ///   register profile of the same reference board without a second selector.
@@ -148,7 +148,7 @@ pub const MB3_SLOT: crate::Layout = crate::Layout {
 };
 
 impl Model {
-    /// Supported models in build order, also the column order in docs/FUNCTIONS.md.
+    /// Supported models in build order, also the column order of the scenario table.
     pub const ALL: [Self; 5] = [Self::Mb3, Self::Meb1, Self::Mb5, Self::Vb4, Self::Za1];
 
     /// Stable model suffix, also the Cargo feature name.

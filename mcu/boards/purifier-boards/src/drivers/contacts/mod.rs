@@ -4,6 +4,8 @@
 //! The interrupt calls `fan::emergency_stop` on an opening.
 //! For reopening the gate after closure see `DoorFilter` in
 //! `crates/purifier-core/src/door.rs` and the motor supervisor.
+//! `apps/purifier/src/motor/outputs.rs` withdraws a latched request on the
+//! four boards that require a fresh command after closure.
 //! See `resources/motor.rs` for the final interlock and pulse accounting.
 //! The edge and pulses per revolution come from `crates/profiles/src/motor.rs`.
 //! `init.rs` enables the edges. Only 4 and 4 Pro have a separate lid input
