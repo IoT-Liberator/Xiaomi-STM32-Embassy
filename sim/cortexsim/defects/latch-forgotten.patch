@@ -1,4 +1,4 @@
-Board: mb3
+Board: mb3 meb1 mb5 vb4 za1
 Suite: restart
 Fails: keeps_its_latched_motor_over_a_restart: the restart cleared the latch
 

@@ -1,0 +1,70 @@
+//! Contact events on the transfer products. Elite has no contact event.
+//! Smartmi sends 9:2. The 4 and 4 Pro distinguish the lower door from the lid.
+use crate::harness::unit::{Contact, MiioLink, Unit};
+use cortexsim_purifier::miio::EventAnswer;
+
+fn opening(contact: Contact) -> Option<u32> {
+    match (crate::harness::image::board_id(), contact) {
+        ("meb1", Contact::Door) => None,
+        ("za1", Contact::Door) => Some(2),
+        ("mb5" | "vb4", Contact::Door) => Some(3),
+        ("mb5" | "vb4", Contact::Lid) => Some(4),
+        _ => unreachable!(),
+    }
+}
+
+fn count(u: &mut Unit, since: u64, event: Option<u32>, expected: usize) {
+    for e in 2..=4 {
+        let n = if Some(e) == event { expected } else { 0 };
+        assert_eq!(u.host().events_since(9, e, since).len(), n, "event 9:{e}");
+    }
+}
+
+pub fn a_short_contact_pulse_stops_the_fan_and_reports_only_wired_events() {
+    let mut u = Unit::new(Default::default());
+    for &contact in Contact::fitted() {
+        let event = opening(contact);
+        for phase in [0, 11, 23, 37] {
+            u.on();
+            u.run(phase);
+            assert!(u.clock() > 0);
+            let since = u.now_ms();
+            contact.set(&mut u, true);
+            u.run(3);
+            contact.set(&mut u, false);
+            u.run(5);
+            assert_eq!(u.clock(), 0, "fan running after pulse");
+            u.run(1500);
+            assert_eq!(u.get(2, 1), "false", "power after pulse");
+            count(&mut u, since, event, 1);
+            assert_eq!(u.clock(), 0);
+        }
+    }
+}
+
+pub fn a_contact_present_at_start_is_not_an_opening() {
+    for &contact in Contact::fitted() {
+        let mut u = Unit::startup();
+        contact.set(&mut u, true);
+        u.establish();
+        u.run(2000);
+        count(&mut u, 0, None, 0);
+        if matches!(u.id, "mb5" | "vb4") {
+            assert_eq!(u.get(9, 6), if contact == Contact::Lid { "false" } else { "true" });
+        }
+    }
+}
+
+pub fn an_unanswered_contact_event_gets_three_attempts() {
+    for &contact in Contact::fitted() {
+        let event = opening(contact);
+        let mut u = Unit::running();
+        u.host().event_answers.insert((9, event.unwrap()), EventAnswer::None);
+        let since = u.now_ms();
+        contact.set(&mut u, true);
+        u.run(6000);
+        count(&mut u, since, event, 3);
+        assert_eq!(u.get(2, 1), "false");
+        assert_eq!(u.clock(), 0);
+    }
+}

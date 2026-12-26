@@ -1,7 +1,7 @@
-//! The 3H's MIIO link with a host standing in for the ESP32: identity, the probe of
+//! The MIIO link with a host standing in for the ESP32: identity, the probe of
 //! service 91, requests, a host that falls silent, and garbage on the line.
 
-use crate::harness::is_version;
+use crate::harness::{is_version, unit::{Unit, both}};
 use crate::harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
 
 fn assert_clock_stays_zero(s: &mut SlotSim, ms: u64) {
@@ -60,56 +60,92 @@ pub fn a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door() {
     assert_clock_stays_zero(&mut s, 500);
 }
 
+/// A fixed speed makes an unexpected change observable even while the air varies.
+fn online() -> Unit {
+    let mut u = Unit::new(Default::default());
+    if u.id == "mb3" {
+        u.change(2, 5, "3");
+        u.change(2, 4, "3");
+    } else {
+        for (s, p, v) in u.favorite_run() {
+            u.change(s, p, v);
+        }
+    }
+    u.run(FIRST_START_MS);
+    assert!(u.clock() > 0);
+    if u.id == "mb3" {
+        assert_eq!(u.clock(), hz::MANUAL[2]);
+    }
+    u
+}
+
+/// Only the 3H resumes automatically. The others must withdraw their run request.
+fn close(u: &mut Unit, before: u32) {
+    u.door(false);
+    u.run(1050);
+    assert_eq!(u.clock(), if u.id == "mb3" { before } else { 0 }, "clock after closing");
+}
+
 pub fn host_loss_keeps_the_fan_running_and_the_interlock_alive() {
-    let mut s = slot_with_host();
-    s.establish();
-    s.set(2, 5, "3");
-    s.set(2, 4, "3");
-    // The first start waits for the EEPROM read-out.
-    s.wait_for_clock(hz::MANUAL[2], FIRST_START_MS).expect("the clock did not reach expected value");
-    s.host_silent(true);
-    let since = s.now_ms();
-    s.run(9000);
-    let before = s.pulses();
-    s.run(1000);
-    let after = s.pulses();
-    assert_eq!(s.clock(), hz::MANUAL[2], "the clock after host loss");
+    let mut u = online();
+    let clock = u.clock();
+    u.host().silent = true;
+    let since = u.now_ms();
+    u.run(9000);
+    let before = both!(u, b => b.fan.borrow().fg_pulses);
+    u.run(1000);
+    let after = both!(u, b => b.fan.borrow().fg_pulses);
+    assert_eq!(u.clock(), clock, "the clock after host loss");
     assert!(after > before, "tach pulses stopped after host loss");
-    let reports = s.b.host.lines_since("properties_changed 91", since + 3500);
-    assert!(reports.is_empty(), "service 91 still reported to a silent host");
-    s.b.set_door(true);
-    s.wait_for_clock(0, 50).expect("door failed to stop the clock");
-    s.b.set_door(false);
-    s.wait_for_clock(hz::MANUAL[2], 1050).expect("the clock failed to resume");
+    assert!(u.host().lines_since("properties_changed 91", since + 3500).is_empty());
+    u.door(true);
+    u.run(50);
+    assert_eq!(u.clock(), 0, "door failed to stop the clock");
+    close(&mut u, clock);
+    u.host().silent = false;
+    assert_eq!(u.get(91, 1), "1", "no response when the host returns");
+}
+
+fn send(u: &mut Unit, bytes: &[u8]) {
+    // The host connects to USART1, except on 4 Pro (UART4) and Smartmi (USART2).
+    let (port, base) = match u.id {
+        "vb4" => (4, 0x4000_4c00),
+        "za1" => (2, 0x4000_4400),
+        _ => (1, 0x4001_1000),
+    };
+    both!(u, b => {
+        let sys = &b.mcu.sys;
+        sys.p.f4.uart_rx.borrow_mut()[port].extend(bytes);
+        sys.p.rx_byte(sys, base, 0);
+    });
 }
 
 pub fn an_open_door_stops_the_fan_under_garbage_on_the_link() {
-    let mut s = slot_with_host();
-    // The first start waits for the EEPROM read-out.
-    s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("the clock did not reach expected value");
+    let mut u = online();
+    let clock = u.clock();
     // Fixed noise fixture, MT19937 with seed 0x5133.
-    let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/link-garbage-5133.bin")).unwrap();
+    let data = include_bytes!("../data/link-garbage-5133.bin");
     assert_eq!(data.len(), 3000);
-    // Nobody reads the link while this is written.
-    s.b.opts.host_step_ms = 0;
+    both!(u, b => b.opts.host_step_ms = 0);
     let mut pressed = 0;
-    for chunk in 0..300 {
-        if chunk == 150 {
-            pressed = s.now_us();
-            s.b.set_door(true);
+    for (i, chunk) in data.chunks_exact(10).enumerate() {
+        if i == 150 {
+            assert_eq!(u.clock(), clock, "stopped before the opening");
+            pressed = both!(u, b => b.mcu.ns() / 1000);
+            u.door(true);
         }
-        s.usart1_write(&data[chunk * 10..(chunk + 1) * 10]);
-        s.run(1);
+        send(&mut u, chunk);
+        u.run(1);
     }
-    s.b.opts.host_step_ms = 20;
-    assert_eq!(s.clock(), 0, "reaction under link garbage exceeded 50 ms");
-    let stopped = s.b.fan.borrow().last_stop_us;
-    let elapsed = stopped as i64 - pressed as i64;
-    assert!((0..=50_000).contains(&elapsed), "reaction under link garbage exceeded 50 ms ({elapsed} us)");
-    assert_clock_stays_zero(&mut s, 200);
-    s.b.set_door(false);
+    let stopped = both!(u, b => b.fan.borrow().last_stop_us);
+    assert!((pressed..=pressed + 50_000).contains(&stopped), "reaction under link garbage exceeded 50 ms");
+    for _ in 0..20 {
+        u.run(10);
+        assert_eq!(u.clock(), 0, "clock running with the door open");
+    }
     // One CR ends whatever line the flood left open.
-    s.usart1_write(b"\r");
-    s.establish();
-    s.wait_for_clock(hz::AUTO, 1100).expect("the clock did not reach expected value");
+    send(&mut u, b"\r");
+    both!(u, b => b.opts.host_step_ms = 20);
+    u.establish();
+    close(&mut u, clock);
 }

@@ -52,7 +52,8 @@ A blank device follows the missing-marker path. The firmware retains a
 verified startup snapshot and logs its digest. MIIO has no full-image readout.
 
 The [storage service](../mcu/crates/purifier-storage/src/sync.rs) writes
-changed four-byte cells. For each of up to three write attempts it polls for
+individual four-byte settings. The [filter identity and use](FILTER_LIFE.md#3h-tag-reconciliation)
+have a separate sequence across two pages. For each of up to three write attempts it polls for
 read-back every 2 ms, up to ten reads. A mismatching reply ends that attempt.
 The task scans pending changes on request and every five seconds. It keeps
 the original startup snapshot separate from the live cells.
@@ -65,7 +66,7 @@ participates in the write path.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[The storage task](../mcu/apps/purifier/src/storage/slots.rs) verifies a prefix
+[The polling loop's storage adapter](../mcu/apps/purifier/src/storage/slots.rs) verifies a prefix
 rounded up to a 16-byte boundary before processing operator inputs. It rejects
 the 3H marker on all four targets. Elite and Smartmi also reject the 4 family
 marker. Neither has a verified positive identity marker here, so an erased

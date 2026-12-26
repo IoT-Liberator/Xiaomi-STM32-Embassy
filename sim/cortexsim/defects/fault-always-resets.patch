@@ -1,6 +1,6 @@
 Board: mb3
 Suite: fault_stop
-Fails: a_fault_with_a_damaged_record_halts: reset requested without a valid record
+Fails: mb3::a_fault_with_a_damaged_record_halts: reset requested without a valid record
 
 --- a/mcu/apps/purifier/src/boot/fault.rs
 +++ b/mcu/apps/purifier/src/boot/fault.rs

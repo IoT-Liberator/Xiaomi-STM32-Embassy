@@ -32,7 +32,7 @@ Properties and events have separate namespaces.
 | `91:14` sensor kind | R | Yes | Yes | Yes | Yes | Yes | `"H42"`, `"H43"` or `"H44"` |
 | `91:20` pairing code | W | Both pages | Both pages | Both pages | Both pages | QR page only | [QR and manual digits](#4-pairing-and-window-timer) on the OLED |
 | `91:20` window only | W | Yes | Yes | Yes | Yes | Yes | Main-screen countdown without disclosing a code |
-| `91:21` identify | W | Blink and chirp | Blink | Blink | Blink and tone | Blink | [Visual identification](#4a-identify) for up to 600 s |
+| `91:21` identify | W | Blink and chirp | Blink and tone | Blink and tone | Blink and tone | Blink and tone | [Visual identification](#4a-identify) for up to 600 s |
 | `91:30` curve state | R N | Yes | Yes | Yes | Yes | Yes | Includes the generation, also before the curve is in use |
 | `91:31` set curve | W | Yes | Yes | Yes | Yes | Yes | Replace one Auto or Sleep curve in RAM |
 | `91:32` conditional mode | W | Yes | Yes | Yes | Yes | Yes | Match generation, curve revision and starting state |
@@ -142,8 +142,8 @@ encoded for `91:13` as 20 quoted lower-case hex digits in big-endian word order.
 
 `91:14` names the header byte. It has no value before the first valid frame,
 then stays through a silence of the sensor and follows three frames in a row of
-another kind. While the sensor of a 4 or 4 Pro sleeps, these values stand like
-their PM2.5.
+another kind. On Elite, 4, 4 Pro and Smartmi, readings can stand through
+sensor sleep and warm-up under the [same rules as PM2.5](DRIVER_PMS.md#frame-and-freshness).
 
 Elite and 4 Pro can supply
 a **unitless** coarse-particle index on `3:8` and a band on `3:9`. Smartmi's
@@ -159,14 +159,16 @@ subject to the [model's sensor conversion](DRIVER_PMS.md). Smartmi keeps
 [The fault mask](../mcu/crates/link-service/src/modes_and_faults.rs) combines independent
 conditions. Bit 0 indicates stall backoff, bit 1 a latched motor stop, bit 2
 stale PM data and bit 3 stale [temperature or humidity](DRIVER_TH.md).
-The application uses 5 s freshness limits. Bit 5 is an unreadable or
+Climate and particle samples have a 5 s freshness limit. The polling
+boards [retain particle readings](DRIVER_PMS.md#frame-and-freshness)
+through scheduled sleep and warm-up. Bit 5 is an unreadable or
 unrecognized settings EEPROM. Door and grille states are
 separate. No other bits are currently populated.
 
 | Property | Quoted result | Source |
 |---|---|---|
 | `91:4` | `"<decimal length>,<8 hex digits>"` | 3H: from the running [slot](IMAGE_FORMAT.md). Others: the program in the [transfer file](IMAGE_FORMAT.md) with its padding, without the checksums of the file |
-| `91:5` | `"<major>.<minor>.<patch>+<8 hex digits>"` | Version of the running image on 3H if it is signed, otherwise the package version with the first eight digits of the commit. Zero for a build with uncommitted changes |
+| `91:5` | `"<major>.<minor>.<patch>+<8 hex digits>"` | Version of the running image on 3H if it is signed, otherwise the package version with the first eight digits of the commit. Zero when tracked files have changed or Git cannot supply the commit |
 | `91:6` | 24 lower-case hex digits | 96-bit MCU ID |
 
 The [3H slot reader](../mcu/boards/purifier-boards/src/boot/update_entry.rs) checks that
@@ -177,8 +179,8 @@ uses a recognized `MSIG` block with a matching length. A host can compare
 
 ### Last stop
 
-`91:7` is `"<cause>,<step>,<stop>"`, read only, for the start before the present
-one, in the same form on all five models.
+`91:7` is read-only. All five models return `"<cause>,<step>,<stop>"`.
+The cause describes the current start. Step and stop describe the previous run.
 
 | Field | Values |
 |---|---|
@@ -189,8 +191,7 @@ one, in the same form on all five models.
 Stop 5 says that the run ended for an update, not whether the update succeeded.
 Step and stop are [kept over a reset](FAULT_STOP.md#after-a-stop-on-all-five) and not
 over a loss of power. A controller that stays stopped does not answer, so after
-unplugging it nothing is left to read. On the 3H the motor's supervisor runs beside
-these steps and is not one of them.
+unplugging it nothing is left to read. On all five boards the motor supervisor runs independently of these steps.
 
 ## 4. Pairing and window timer
 

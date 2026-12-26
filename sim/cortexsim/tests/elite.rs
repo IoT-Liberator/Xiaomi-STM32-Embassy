@@ -147,6 +147,19 @@ impl Unit {
 mod meb1 {
     use super::*;
 
+    /// The Elite has no automatic fallback to a polling loader. A working
+    /// motor supervisor alone qualifies the boot even if the host stays silent.
+    #[test]
+    fn supervision_marks_a_boot_healthy_without_a_host() {
+        use cortexsim_core::cpu::Memory;
+        let mut u = harness::unit::Unit::with_host(0);
+        u.run(61_000);
+        assert_eq!(u.resets(), 0);
+        let b = u.transfer();
+        assert_eq!(b.mcu.mem.read32(0x4000_2870), 0xb07a, "boot signature");
+        assert_eq!(b.mcu.mem.read32(0x4000_2874), 0xff, "attempt count");
+    }
+
     /// The whole of our own packed file, or a small one for a build that is not packed.
     #[test]
     fn takes_a_whole_file_and_marks_it() {
@@ -251,6 +264,35 @@ mod meb1 {
         u.send(&[4]);
         u.run(1500);
         u.check(&f, true, "after all that");
+    }
+
+    /// Incoming bytes are not evidence of progress. Neither phase may
+    /// strand the appliance in the receiver while feeding the watchdog.
+    #[test]
+    fn noise_cannot_keep_the_receiver_alive() {
+        for phase in ["ready", "waiting for a block", "draining a bad block"] {
+            let mut u = Unit::new();
+            u.offer();
+            if phase == "ready" {
+                assert!(!u.answer(6000).is_empty());
+                u.run(5);
+            } else {
+                u.ready();
+                if phase == "draining a bad block" {
+                    u.send(&block(7, &[0; 128]));
+                    u.run(13);
+                }
+            }
+            for _ in 0..800 {
+                u.send(b"x");
+                u.run(5);
+                if !u.sim.b.reset_log.is_empty() {
+                    break;
+                }
+            }
+            assert_eq!(u.sim.resets(), ["SYSRESETREQ"], "{phase}");
+            u.check(&[], false, phase);
+        }
     }
 
     /// A host that goes silent, gives up or has too much. The application starts again.

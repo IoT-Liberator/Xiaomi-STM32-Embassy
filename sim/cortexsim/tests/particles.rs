@@ -23,7 +23,14 @@ crate::scenarios! { [mb3] {
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     particle_sensor::names_its_particle_sensor,
+    particle_sensor::contact_stop_during_a_particle_flood,
 } }
+
+mod fixed_header {
+    crate::scenarios! { [meb1, za1] {
+        particle_sensor::only_h44_is_accepted,
+    } }
+}
 
 mod sensor_line {
     crate::scenarios! { [mb5, vb4] {
@@ -35,6 +42,7 @@ mod sensor_line {
 mod supply {
     crate::scenarios! { [meb1] {
         particle_sensor::powers_its_sensor_and_motor,
+        particle_sensor::rotor_receives_the_full_grace_after_supply_preparation,
     } }
 }
 
@@ -42,4 +50,35 @@ mod power {
     crate::scenarios! { [za1] {
         particle_sensor::powers_its_sensor,
     } }
+}
+
+/// H44 needs no calibration on any of the five controllers. Observe a real
+/// transmitted frame in each phase so a sleeping sensor cannot pass the test.
+#[test]
+fn only_complete_frames_with_a_good_checksum_replace_the_reading() {
+    use harness::unit::{both, MiioLink, Setup, Unit};
+    let mut u = Unit::new(Setup::default());
+    u.on();
+    let (service, field) = u.ids().pm25;
+    assert_eq!(u.get(service, field), "60");
+    let before = both!(u, b => {
+        let mut p = b.pms.borrow_mut();
+        p.corrupt_checksum = true;
+        p.pm25 = 200;
+        p.frames_sent
+    });
+    u.run(2000);
+    assert!(both!(u,b => b.pms.borrow().frames_sent) > before);
+    assert_eq!(u.get(service, field), "60", "accepted a bad checksum");
+    both!(u, b => {
+        let now = b.now_ps();
+        let mut p = b.pms.borrow_mut();
+        p.send_garbage(now, 7);
+        p.send_truncated(now, 20);
+        p.corrupt_checksum = false;
+        p.pm25 = 120;
+    });
+    u.run(3500);
+    assert_eq!(u.get(service, field), "120", "failed to resynchronize");
+    assert_eq!(u.resets(), 0);
 }

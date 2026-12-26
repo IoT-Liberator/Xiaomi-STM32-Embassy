@@ -2,13 +2,14 @@
 
 These commands start from the root of `Xiaomi-STM32-Embassy`. Use
 the [Rust toolchain](../mcu/rust-toolchain.toml) for the application,
-stand-ins and simulator. Device captures are optional.
+stand-ins and simulator. Host tests and packing call `openssl` on `PATH`.
+The deliberate defects use Git and `patch`. Device captures are optional.
 
 ## Host tests, Arm build and packing
 
 Install `flip-link` as described in the [quick start](../README.md#build-a-controller).
 Host tests and lint run alongside the board builds. The [board reference](BUILD_TARGETS.md)
-lists the ELF paths. The optional [register probe](../mcu/boards/purifier-boards/PORTS.md)
+lists the ELF paths. The [register probe](../mcu/boards/purifier-boards/PORTS.md)
 reads all five release ELFs to check the compiled pin and timing configuration.
 
 ```sh
@@ -29,31 +30,44 @@ reads all five release ELFs to check the compiled pin and timing configuration.
     if [ "$board" = mb3 ]; then file=app-3h.slot.bin; fi
     cargo xtask verify --board "$board" "target/pack/$file"
   done
+  cargo run --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example check_elf
+)
+```
+
+The [artwork generator](../mcu/crates/ui/assets/README.md) is a separate
+workspace. To run its CI checks from the repository root, use
+
+```sh
+(
+  cd mcu/crates/ui/assets
+  set -e
+  cargo fmt --check
+  cargo clippy --locked --all-targets -- -D warnings
+  cargo test --locked
 )
 ```
 
 The dependency checks run separately through `cargo deny --locked check`
 and `cargo audit` in `mcu/`.
 
-## Test the packed 3H application
+## Original firmware and the 3H loader
 
-Build the packed image as above. The [loader suite](../sim/stock-bootloader/README.md)
-shares its Cargo manifest and CortexSim revision with the board simulations.
+Both targets share the simulator manifest. Run the following commands
+from `mcu/` so rustup selects the firmware toolchain.
 
-```sh
-(cd sim/standin && cargo build --release --locked)
-(cd sim/cortexsim && cargo test --locked --release --test bootloader)
-```
+| Question | Command | Inputs |
+| --- | --- | --- |
+| Does original firmware start and poll the host? | `cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored` | [One private image per selected board](../sim/stock-bootloader/README.md#original-firmware-startup). Append a selector such as `vb4` for one model. |
+| How does the 3H loader select, update and recover a slot? | `cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader` | Packed 3H application and [locally built stand-ins](../sim/standin/README.md#local-build-and-tests) |
+| Does the captured 3H loader match those observations? | Append `-- --include-ignored` to the bootloader command | Same public inputs and [a 512 KiB 3H flash capture](../sim/stock-bootloader/README.md#private-capture) |
 
-Tests marked ignored need a [private capture](../sim/stock-bootloader/README.md#private-capture).
-With `AP3H_STOCK_FLASH` set to the absolute path of the flash image, run
-`cargo test --release --locked --test bootloader -- --include-ignored` from
-`sim/cortexsim/`. A missing input fails the selected tests.
+A selected private case fails if its input is unavailable. The board
+simulations below need none of these private inputs.
 
 ## Simulation
 
 The [scenarios](../sim/cortexsim/README.md) are Rust tests. Cargo fetches
-CortexSim at the pinned revision on the first run. Nothing else is installed.
+CortexSim at the pinned revision on the first run.
 
 ```sh
 (cd mcu && XTASK_LOCKED=1 cargo xtask sim --board mb3)

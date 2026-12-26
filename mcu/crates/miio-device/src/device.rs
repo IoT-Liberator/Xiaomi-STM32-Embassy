@@ -30,7 +30,7 @@ enum Step {
 /// What follows an acknowledged identity line.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Announce {
-    /// The start-up sequence: model, BLE configuration, version.
+    /// The complete sequence selected by the product profile.
     Full,
     /// One line the ESP32 asked for with `MIIO_model_req` or `MIIO_mcu_version_req`.
     One,

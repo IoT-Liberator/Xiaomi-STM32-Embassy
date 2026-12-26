@@ -1,140 +1,112 @@
-//! The 3H's buzzer, by the waveform on PC8 (TIM8_CH3). It sounds while the pin toggles.
+//! Buzzer waveforms at fault and update entry. The 3H has a fixed pitch.
+//! The other boards run a sequence of notes and pauses.
 
 mod harness;
-use harness::{image::slot_with_host, peripherals::key_events_between, profile::hz, sim::{MiioLink, SlotSim}};
+#[path = "buzzer/fixed_pitch.rs"]
+mod mb3;
 
-const BOOT_EXTRA_MS: u64 = 4000;
+crate::scenarios! { [meb1, mb5, vb4, za1] {
+    transfer::a_fault_silences_a_running_tone_without_a_reset,
+    transfer::an_update_uses_the_board_tone_then_falls_silent,
+} }
 
-fn set_ok(s: &mut SlotSim, siid: u32, piid: u32, v: &str) {
-    assert_eq!(s.set(siid, piid, v), 0, "{siid}:{piid} {v} refused");
-}
+mod transfer {
+    //! Sequenced notes use TIM14 with a chime on Elite and TIM8 elsewhere.
+    use crate::harness::{
+        run_ends::End,
+        unit::{MiioLink, Unit},
+    };
 
-/// A 100 ms back press, sampled every 5 ms from the press.
-fn press_back_and_sample(s: &mut SlotSim) -> Vec<bool> {
-    s.button(true);
-    let mut v = s.sample_buzzer(100, 5);
-    s.button(false);
-    v.extend(s.sample_buzzer(400, 5));
-    v
-}
-
-fn silent(s: &mut SlotSim, ms: u64, step: u64, msg: &str) {
-    let t0 = s.b.now_ps();
-    let v = s.sample_buzzer(ms, step);
-    if v.contains(&true) {
-        let b = s.b.buzzer.borrow();
-        let h: Vec<_> = b.history.iter().rev().take(4).map(|(t, w)| ((*t as i64 - t0 as i64) / 1_000_000, w.freq_hz() as u32)).collect();
-        panic!("{msg}: samples {v:?}; last changes (us from the window, Hz) {h:?}; log tail {:?}", s.log().iter().rev().take(4).collect::<Vec<_>>());
-    }
-}
-
-#[test]
-fn the_buzzer_is_silent_at_startup_and_chirps_at_3100_hz() {
-    let mut s = slot_with_host();
-    silent(&mut s, 1000, 10, "sounded at startup");
-    let (psc, arr) = (s.read32(0x4001_0428), s.read32(0x4001_042C));
-    let hz = 56e6 / ((psc + 1) as f64 * (arr + 1) as f64);
-    assert!((3090.0..=3110.0).contains(&hz), "wrong frequency {hz}");
-    // And on the pin: the first chirp's tone.
-    s.button(true);
-    let mut f = 0.0;
-    for _ in 0..100 {
-        s.run(1);
-        f = s.b.buzzer.borrow().freq_hz();
-        if f > 0.0 {
-            break;
+    /// With a damaged record the fault path must halt. Otherwise resetting
+    /// the peripherals could hide a failure to silence the buzzer.
+    pub fn a_fault_silences_a_running_tone_without_a_reset() {
+        let mut u = Unit::running();
+        assert_eq!(u.get(91, 1), "1");
+        assert_eq!(u.failed_starts(), Some(0));
+        let high = if u.id == "meb1" {
+            0x4000_2870
+        } else {
+            0x4000_6c24
+        };
+        let sys = u.transfer().mcu.sys.clone();
+        sys.p.probe_write(&sys, high, 4, 0);
+        assert_eq!(u.failed_starts(), None);
+        u.change(91, 21, "3");
+        for _ in 0..100 {
+            if u.transfer().buzzer.borrow().toggling() {
+                break;
+            }
+            u.run(1);
         }
-    }
-    s.button(false);
-    assert!((3090.0..=3110.0).contains(&f), "pin tone {f} Hz");
-}
-
-#[test]
-fn a_button_chirps_without_a_link_and_with_buzzer_enabled() {
-    let mut s = slot_with_host();
-    s.run(300);
-    let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
-    assert!((8..=18).contains(&n), "offline chirp duration incorrect ({n})");
-    s.establish();
-    set_ok(&mut s, 5, 1, "true");
-    let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
-    assert!((8..=18).contains(&n), "enabled chirp duration incorrect ({n})");
-    // The chirp length on the pin, exactly.
-    let b = s.b.buzzer.borrow();
-    let last_on = b.history.iter().rev().find(|h| matches!(h.1, cortexsim_core::f4::Wave::Periodic { .. })).unwrap().0;
-    eprintln!("chirp: {} us of tone", b.toggling_ps(last_on, u64::MAX) / 1_000_000);
-}
-
-#[test]
-fn buzzer_setting_suppresses_chirps_but_not_presses() {
-    let mut s = slot_with_host();
-    s.establish();
-    set_ok(&mut s, 5, 1, "false");
-    let before = s.key_counts();
-    assert!(!press_back_and_sample(&mut s).contains(&true), "chirp despite disabled setting");
-    assert!(!key_events_between(before, s.key_counts()).is_empty(), "the press was not recognised");
-}
-
-#[test]
-fn update_hold_silences_the_panel() {
-    let mut s = slot_with_host();
-    s.establish();
-    // The EEPROM read-out (blocking, at the 100 kHz bus rate, the first
-    // ~2 s) and the frames of the boot logo (blocking SPI, the first ~3.4 s)
-    // keep the control task from the line, past the first silent sample:
-    // start after both (CortexSim's docs/SCENARIO_TIMING.md).
-    s.run(BOOT_EXTRA_MS);
-    set_ok(&mut s, 5, 1, "true");
-    s.host_silent(true);
-    let now = s.now_ms();
-    s.wait_line("get_down", 2000, now).unwrap();
-    s.button(true);
-    let mut sounding = false;
-    // The press is seen after the 30 ms debounce at a
-    // 10 ms poll, so the chirp starts 30-40 ms after the press plus the
-    // panel's reaction, 43 ms (CortexSim's docs/SCENARIO_TIMING.md).
-    for _ in 0..30 {
-        s.run(2);
-        sounding = s.buzzer_sounding();
-        if sounding {
-            break;
+        assert!(
+            u.transfer().buzzer.borrow().toggling(),
+            "identify did not sound"
+        );
+        u.end(End::Fault);
+        u.run(5);
+        assert_eq!(u.clock(), 0);
+        assert!(
+            !u.transfer().buzzer.borrow().toggling(),
+            "buzzer not silenced"
+        );
+        if u.id == "meb1" {
+            assert!(!sys.p.f4.level(0, 1), "chime strike active");
         }
+        u.run(2000);
+        assert!(!u.transfer().buzzer.borrow().toggling());
+        assert_eq!(u.resets(), 0, "a reset could hide a running tone");
     }
-    assert!(sounding, "the press did not chirp");
-    s.host_write_raw("down update_fw");
-    // The press redraws the panel, a 6 KiB frame sent with
-    // blocking SPI at 7 MHz (SPI2 BR=/4 of 28 MHz), which holds the beep
-    // task for ~10 ms; the tone stops ~14.4 ms after the line
-    // (CortexSim's docs/SCENARIO_TIMING.md).
-    s.run(20);
-    silent(&mut s, 30, 2, "tone during update hold");
-    s.button(false);
-    silent(&mut s, 100, 10, "tone during update hold");
-    s.button(true);
-    silent(&mut s, 100, 10, "tone during update hold");
-    s.button(false);
-    silent(&mut s, 400, 10, "tone during update hold");
-    // The hand-over then resets the chip (stock
-    // flag protocol) and the core waits, as under the stock loader.
-    s.run(1500);
-    assert_eq!(s.b.reset_log.len(), 1, "no system reset after update_fw");
-    assert_eq!(s.read32(0x0800_8000) & 0xFF, 1, "flag byte not programmed");
-    assert_eq!(s.read32(0xE000_ED08), 0, "VTOR not at its reset value");
-    assert_eq!(s.read32(0x4000_0C2C), 0xFFFF_FFFF, "TIM5 ARR not at its reset value");
-    assert!(!s.buzzer_sounding());
-}
 
-#[test]
-fn the_fan_clock_is_unchanged_by_buzzer_requests() {
-    let mut s = slot_with_host();
-    s.establish();
-    s.wait_for_clock(hz::AUTO, 4000).expect("fan did not start");
-    set_ok(&mut s, 5, 1, "true");
-    s.button(true);
-    s.run(100);
-    s.button(false);
-    for _ in 0..50 {
-        s.run(10);
-        assert_eq!(s.clock(), hz::AUTO);
+    /// The update offer drives the tone output on 4 and 4 Pro. Smartmi has no
+    /// update tone. Elite stops the sequencer when it takes the file.
+    pub fn an_update_uses_the_board_tone_then_falls_silent() {
+        let mut u = Unit::running();
+        let expected = match u.id {
+            "meb1" => None,
+            "mb5" => Some(3171),
+            "vb4" => Some(1976),
+            "za1" => None,
+            _ => unreachable!(),
+        };
+        let buzzer = u.transfer().buzzer.clone();
+        assert!(!buzzer.borrow().toggling());
+        let sys = u.transfer().mcu.sys.clone();
+        if u.id == "meb1" {
+            sys.watch_writes(Some((0x4002_0018, 0x4002_001c)));
+        }
+        let start = buzzer.borrow().history.len();
+        u.host().queue.push_back("down update_fw".into());
+        for _ in 0..1000 {
+            u.run(1);
+            if u.clock() == 0 {
+                break;
+            }
+        }
+        assert_eq!(u.clock(), 0, "update did not stop the fan");
+        u.run(350);
+        assert_eq!(u.resets(), 0, "a reset could hide a running tone");
+        let b = buzzer.borrow();
+        assert!(!b.toggling(), "tone after the update signal");
+        let heard = b.history[start..]
+            .iter()
+            .find(|(_, wave)| (0.01..0.99).contains(&wave.duty()))
+            .map(|(_, wave)| wave.freq_hz().round() as u32);
+        if u.id == "meb1" {
+            // The receiver stops PA1 before the six-millisecond strike
+            // has elapsed. The first pitched note has not started yet.
+            let writes = sys.take_watched_writes();
+            let start = writes.iter().position(|w| w.2 & 2 != 0).expect("no strike");
+            let end = writes[start + 1..]
+                .iter()
+                .find(|w| w.2 & (2 << 16) != 0)
+                .expect("strike held");
+            let clock = sys.p.f4.clocks.borrow();
+            let ns = clock.ns(end.0) - clock.ns(writes[start].0);
+            assert!((1..6_000_000).contains(&ns), "strike lasted {ns} ns");
+            assert!(!sys.p.f4.level(0, 1));
+        }
+        // The timer counts whole microseconds per period.
+        let expected = expected.map(|hz| (1_000_000.0 / (1_000_000 / hz) as f64).round() as u32);
+        assert_eq!(heard, expected, "update tone");
     }
 }

@@ -1,6 +1,6 @@
 Board: mb3
 Suite: supervisor_deadline
-Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: clock did not stop after the supervisor stalled
+Fails: mb3::stalled_supervisor_is_preempted_by_the_deadline_interrupt: clock did not stop after the supervisor stalled
 
 --- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs

@@ -1,5 +1,5 @@
 //! The firmware under test, as `cargo xtask sim` names it: SIM_BOARD is the board, SIM_FILE
-//! the packed file, the bytes that go onto a unit, and SIM_ELF gives the names of its
+//! the unsigned packer output, and SIM_ELF gives the names of its
 //! symbols and log messages. Without SIM_FILE the program in the ELF runs.
 
 use super::{

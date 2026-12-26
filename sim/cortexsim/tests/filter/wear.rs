@@ -1,7 +1,8 @@
 //! The 3H's filter use and life (4:5 hours, 4:3 percent) from the EEPROM, and how the air
 //! wears the filter.
 
-use crate::harness::{image::slot_with_host, profile::FIRST_START_MS, sim::{MiioLink, SlotSim}};
+use crate::harness::{image::{slot_with, slot_with_host}, profile::FIRST_START_MS, sim::{MiioLink, SlotSim}};
+use cortexsim_purifier::devices::{Ntag, Password};
 use std::collections::BTreeSet;
 
 fn seed_word(s: &SlotSim, offset: usize, value: u32) {
@@ -127,4 +128,97 @@ pub fn an_exhausted_filter_reports_zero() {
     seed_filter(&s, 7_203_600, 2000);
     s.establish();
     only_filter(&mut s, 0, 3000, 2001, 0, "exhausted life missing");
+}
+
+pub fn requires_current_readable_tag_to_set_use() {
+    let mut s = slot_with(|o| o.filter_tag = true);
+    let reader = s.b.rfid.clone();
+    s.establish();
+    s.run(FIRST_START_MS);
+    assert_eq!(s.set(9, 2, "10"), 0);
+    s.run(2000);
+    s.property(9, 2, "10");
+
+    s.b.set_door(true);
+    s.run(200);
+    let mut tag = reader.borrow_mut().tag.take().unwrap();
+    assert_eq!(s.set(9, 2, "20"), -4002, "open with no tag");
+    s.b.set_door(false);
+    s.run(2000);
+    assert_eq!(s.set(9, 2, "20"), -4002, "closed with no tag");
+
+    s.b.set_door(true);
+    s.run(200);
+    let password = core::mem::replace(&mut tag.password, Password::Fixed([1, 2, 3, 4]));
+    reader.borrow_mut().tag = Some(tag);
+    s.b.set_door(false);
+    s.run(2000);
+    assert_eq!(s.set(9, 2, "20"), -4002, "UID read but use page refused");
+    s.property(9, 2, "10");
+
+    s.b.set_door(true);
+    s.run(200);
+    reader.borrow_mut().tag.as_mut().unwrap().password = password;
+    s.b.set_door(false);
+    s.run(2000);
+    assert_eq!(s.set(9, 2, "20"), 0, "same tag becomes readable again");
+    s.run(2000);
+    s.property(9, 2, "20");
+}
+
+pub fn compares_a_returning_tag_after_an_unreadable_replacement() {
+    let mut s = slot_with(|o| o.filter_tag = true);
+    let reader = s.b.rfid.clone();
+    seed_filter(&s, 3600, 3500);
+    reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 3600);
+    s.establish();
+    s.run(FIRST_START_MS);
+    assert_eq!(s.set(2, 2, "false"), 0);
+    s.property(4, 5, "1");
+
+    s.b.set_door(true);
+    s.run(200);
+    let mut original = reader.borrow_mut().tag.take().unwrap();
+    let replacement = Ntag::new([4, 17, 18, 19, 20, 21, 22], Password::Fixed([1, 2, 3, 4]));
+    reader.borrow_mut().tag = Some(replacement);
+    s.b.set_door(false);
+    s.run(2000);
+    assert_eq!(s.set(9, 2, "3"), -4002);
+
+    s.b.set_door(true);
+    s.run(200);
+    original.set_word(8, 7200);
+    reader.borrow_mut().tag = Some(original);
+    s.b.set_door(false);
+    s.run(2000);
+    assert_eq!(reader.borrow().tag.as_ref().unwrap().word(8), 7200);
+    s.property(4, 5, "2");
+    let ee = s.b.ee.borrow();
+    assert_eq!(u32::from_le_bytes(core::array::from_fn(|i| ee.peek(0x0244 + i))), 7200);
+}
+
+pub fn recovers_an_interrupted_filter_binding_from_its_tag() {
+    let mut s = slot_with(|o| o.filter_tag = true);
+    let reader = s.b.rfid.clone();
+    let mut tag = reader.borrow_mut().tag.take().unwrap();
+    tag.set_word(8, 36_000);
+    let uid = tag.uid();
+    seed_filter(&s, 360_000, 3500);
+    s.b.ee.borrow_mut().poke(0x0407, 0);
+    s.establish();
+    s.run(FIRST_START_MS);
+    s.property(4, 5, "-4004");
+
+    s.b.set_door(true);
+    s.run(200);
+    reader.borrow_mut().tag = Some(tag);
+    s.b.set_door(false);
+    s.run(3000);
+    s.property(4, 5, "10");
+    let memory = s.b.ee.borrow();
+    assert_eq!(
+        (0..7).map(|offset| memory.peek(0x0400 + offset)).collect::<Vec<_>>(),
+        uid
+    );
+    assert_eq!(memory.peek(0x0407), 0x5a);
 }

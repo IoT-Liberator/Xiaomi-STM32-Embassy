@@ -160,10 +160,8 @@ fn a_unit_with_an_unreadable_settings_memory_can_be_switched_on() {
     assert_eq!(s.b.ee.borrow().reads, reads, "settings memory unreadable: it is still being read");
 }
 
-/// With a filter tag fitted the
-/// firmware records the tag's UID in the EEPROM at start (two words of its
-/// own at 0x0400, DRIVER_RFID.md), so "never written" holds only without
-/// a tag.
+/// A fitted filter assigns the use in the stock word to a UID. The extension
+/// stays invalid while its seven UID bytes are changed.
 #[test]
 fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
     let mut s = slot_with_host();
@@ -173,10 +171,16 @@ fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
     s.run(4000);
     let e = s.b.ee.borrow();
     eprintln!("EEPROM page writes: {:02x?}", e.write_log);
-    let mut lo = uid[..4].to_vec();
-    let mut hi = uid[4..].to_vec();
-    hi.push(0x5A);
-    assert_eq!(e.write_log, vec![(0x0400, std::mem::take(&mut lo)), (0x0404, std::mem::take(&mut hi))], "UID words not at 0x0400/0x0404");
+    let mut empty = vec![0xFF; 7];
+    empty.push(0);
+    let mut pending = uid.to_vec();
+    pending.push(0);
+    let mut committed = uid.to_vec();
+    committed.push(0x5A);
+    assert_eq!(
+        e.write_log,
+        [(0x0400, empty), (0x0400, pending), (0x0400, committed)]
+    );
 }
 
 #[test]

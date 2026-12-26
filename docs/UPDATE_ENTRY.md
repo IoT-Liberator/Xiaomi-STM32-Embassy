@@ -77,11 +77,13 @@ and it leaves the same bytes and the same mark behind:
 1. The fan, its supply, plasma and UV go off. A mark of an earlier update is erased
    first. Then `0x08040000` to `0x0807FFFF` is, in about two seconds, in which the MCU
    does not listen.
-2. It sends `result "ready"` and waits 2 s for an `ok`.
+2. It sends `result "ready"` and waits up to 2 s in total for an `ok`.
+   An incomplete line cannot extend that deadline.
 3. It sends `C` and takes the file with XMODEM, 128 bytes to a block, with CRC. The file
    goes into the flash as it comes, with header and checksums, from `0x08040000` on.
 4. After 140 ms of silence it asks with `NAK`. After 20 such requests in a row it sends
-   three `CAN` and gives up.
+   three `CAN` and gives up. The same 21 intervals limit time without a
+   new block, including noise, repeated blocks and draining a damaged frame.
 5. After `EOT` it checks what is in the flash. If all of it is right, it erases
    `0x08004000` to `0x08007FFF`, writes `0xAAAAAAAA` at the start and resets. If not, it
    sends `mcu_boot fail` and resets.
@@ -135,7 +137,7 @@ These files have no number for the model. The kind in the header of a
 
 ## Interruption and coverage
 
-With an initially clear flag, loss of power before erase leaves the
+On 3H with an initially clear flag, loss of power before erase leaves the
 existing application selected. After a completed erase (`0xff`) or
 successful programming (`0x01`), the loader opens its update window.
 The simulation models cuts between operations. It cannot establish the

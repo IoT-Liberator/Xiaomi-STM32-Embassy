@@ -1,3 +1,5 @@
+//! The exchange with the host after the start: events, network state, updates, `restore`, the
+//! queries of our own, refused reports, and input that is no line.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -9,8 +11,6 @@
     clippy::assert_is_empty,
     unused_must_use
 )]
-//! The exchange with the host after the start: events, network state, updates, `restore`, the
-//! queries of our own, refused reports, and input that is no line.
 
 mod common;
 

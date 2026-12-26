@@ -1,16 +1,10 @@
 //! Rows of docs/FUNCTIONS.md: the model line and what service 91 adds for our companion
 //! (docs/MIIO_EXTENSIONS.md), but for its curves.
 
-use crate::harness::unit::{MiioLink, Transfer, Setup, Slot, Unit, both};
+use crate::harness::unit::{MiioLink, Setup, Unit, both};
 use crate::harness::is_version;
 
 impl Unit {
-    fn frame(&mut self) -> Vec<u8> {
-        match &mut self.board {
-            Slot(s) => s.b.oled.borrow().ram_frame(96),
-            Transfer(s) => s.b.display.frame(),
-        }
-    }
     /// Whether the display ever shows something else than now within `ms`.
     fn picture_changes(&mut self, ms: u64) -> bool {
         let before = self.frame();
@@ -21,20 +15,42 @@ impl Unit {
     }
 }
 
+/// The startup announcement precedes the first get_down. Only a fresh
+/// response, after the peer actually transmitted its request, counts.
+fn answers(u: &mut Unit) -> bool {
+    const REQUEST: &str = "down MIIO_model_req";
+    let model = crate::harness::profile::product(crate::harness::image::model()).model_line;
+    let expected = format!("model {model}");
+    let start = u.host().sent.len();
+    let received = u.host().lines.len();
+    u.host().queue.push_back(REQUEST.into());
+    (0..100).any(|_| {
+        u.run(20);
+        let host = u.host();
+        let Some((sent, _)) = host.sent[start..].iter().find(|(_, line)| line == REQUEST) else {
+            return false;
+        };
+        host.lines[received..].iter().any(|(at, line)| at > sent && *line == expected)
+    })
+}
+
+#[test]
+fn the_first_model_request_needs_its_own_answer() {
+    let mut u = Unit::silent(Setup::default());
+    assert!(answers(&mut u));
+    let host = u.host();
+    let models: Vec<_> = host.lines.iter().filter(|(_, l)| l.starts_with("model ")).collect();
+    assert_eq!(models.len(), 2, "startup and the requested model");
+    assert_eq!(models[0].1, models[1].1);
+    let first_poll = host.first("get_down").unwrap().0;
+    assert!(models[0].0 <= first_poll && models[1].0 > first_poll);
+    assert!(answers(&mut u), "the previous reply was reused");
+}
+
 /// Model line on request, in every state.
 pub fn model_line() -> bool {
-    // Before the start sequence is through, running, off, after a fault.
+    // At the first poll, running, off, after a fault.
     let mut u = Unit::silent(Setup::default());
-    let model = crate::harness::profile::product(crate::harness::image::model()).model_line;
-    let answers = |u: &mut Unit| {
-        let line = format!("model {model}");
-        let n = u.host().lines_since(&line, 0).len();
-        u.host().queue.push_back("down MIIO_model_req".into());
-        (0..100).any(|_| {
-            u.run(20);
-            u.host().lines_since(&line, 0).len() > n
-        })
-    };
     let mut all = answers(&mut u);
     u.run(3500);
     u.on();
@@ -52,7 +68,33 @@ pub fn model_line() -> bool {
 /// `91:2` capabilities.
 pub fn capabilities() -> bool {
     let mut u = Unit::new(Setup::default());
-    u.get(91, 2).parse::<u32>().is_ok_and(|v| v & 97 == 97)
+    u.on();
+    // H44 adds PM1.0/PM10 to the four base functions. It has no fan
+    // telemetry or serial number. An unavailable value is distinct from
+    // an unknown property, or a request to change a read-only property.
+    assert_eq!(u.get(91, 14), r#""H44""#);
+    assert_eq!(u.get(91, 12), "-4004");
+    assert_eq!(u.get(91, 13), "-4004");
+    assert_eq!(u.get(91, 8), "-4001");
+    assert_eq!(u.set(91, 8, "0"), -4003);
+    assert_eq!(u.set(91, 2, "0"), -4002);
+    u.get(91, 2) == "103"
+}
+
+#[test]
+fn the_host_can_distinguish_absent_data_and_unsupported_commands() {
+    assert!(capabilities());
+    let mut u = Unit::new(Setup::default());
+    if matches!(u.id, "mb3" | "za1") {
+        assert_eq!(u.set(2, 6, "true"), -4003, "no ionizer");
+    }
+    if u.id != "meb1" {
+        assert_eq!(u.set(2, 7, "true"), -4003, "no UV lamp");
+    } else {
+        for p in [1, 2] {
+            assert_eq!(u.get(11, p), "-4001", "no cleaned-air counters on Elite");
+        }
+    }
 }
 
 /// `91:3` sensor fault, raised and cleared.
@@ -119,14 +161,22 @@ pub fn pm1_and_pm10() -> bool {
 pub fn fan_of_the_particle_sensor() -> bool {
     let mut u = Unit::new(Setup { sensor: Some(0x42), ..Default::default() });
     u.on();
-    u.get(91, 12) == "640"
+    let value = u.get(91, 12);
+    if matches!(u.id, "meb1" | "za1") {
+        assert_eq!(value, "-4004", "H42 is unsupported");
+    }
+    value == "640"
 }
 
 /// `91:13` serial number of the particle sensor.
 pub fn serial_number_of_the_particle_sensor() -> bool {
     let mut u = Unit::new(Setup { sensor: Some(0x43), ..Default::default() });
     u.on();
-    u.get(91, 13) == "\"00000001000200030004\""
+    let value = u.get(91, 13);
+    if matches!(u.id, "meb1" | "za1") {
+        assert_eq!(value, "-4004", "H43 is unsupported");
+    }
+    value == r#""00000001000200030004""#
 }
 
 /// `91:14` kind of particle sensor.
@@ -160,16 +210,12 @@ pub fn identify_on_the_display() -> bool {
     if !u.accepts(91, 21, "3") {
         return false;
     }
-    let lit = |u: &Unit| match &u.board {
-        Slot(s) => s.b.oled.borrow().on,
-        Transfer(s) => s.b.display.on(),
-    };
-    let mut previous = lit(&u);
+    let mut previous = u.panel_lit();
     let mut changes = 0;
     let mut picture = false;
     for _ in 0..20 {
         u.run(100);
-        let on = lit(&u);
+        let on = u.panel_lit();
         if on != previous {
             changes += 1;
             previous = on;
@@ -187,10 +233,52 @@ pub fn identify_with_a_sound() -> bool {
     u.accepts(91, 21, "3") && u.sounds(500)
 }
 
+/// Power, mode and the wrapping 16-bit settings generation as reported by 91:30.
+fn settings(u: &mut Unit) -> [u16; 3] {
+    let report = u.get(91, 30);
+    let mut fields = report.trim_matches('"').split(',');
+    std::array::from_fn(|_| fields.next().unwrap().parse().unwrap())
+}
+
 /// `91:33` settings on a condition.
 pub fn settings_on_a_condition() -> bool {
     let mut u = Unit::new(Setup::default());
     let power = u.ids().power;
-    let done = (0..8).any(|gen_| u.accepts(91, 33, &format!("\"{gen_},1,1\"")));
-    done && u.get(power.0, power.1) == "true" && !u.accepts(91, 33, "\"999,0,-\"")
+    let generation = settings(&mut u)[2];
+    let write = |generation, values: &str| format!(r#""{generation},{values}""#);
+    if !u.accepts(91, 33, &write(generation, "1,1")) {
+        return false;
+    }
+    let next = generation.wrapping_add(1);
+    let accepted = [1, 1, next];
+    assert_eq!(settings(&mut u), accepted, "a paired write advances once");
+    assert_eq!(u.set(91, 33, &write(generation, "0,0")), -4006);
+    assert_eq!(settings(&mut u), accepted, "a stale request took effect");
+    assert_eq!(u.set(91, 33, &write(next, "-,-")), -4005);
+    if u.id == "za1" {
+        assert_eq!(u.set(91, 33, &write(next, "0,3")), -4003, "Smartmi has no Manual");
+    }
+    settings(&mut u) == accepted && u.get(power.0, power.1) == "true"
+}
+
+#[test]
+fn conditional_settings_require_the_current_generation() {
+    assert!(settings_on_a_condition());
+}
+
+#[test]
+fn invalid_panel_requests_are_refused() {
+    let mut u = Unit::new(Setup::default());
+    let (s, p) = u.ids().light;
+    let dark = if matches!(u.id, "mb3" | "za1") { "2" } else { "0" };
+    u.change(s, p, dark);
+    u.run(4000);
+    assert!(!u.panel_lit(), "panel did not switch off");
+    for bad in [r#""300,00000000000""#, r#""x,00000000000,TEST""#, r#""300,1234,TEST""#] {
+        assert_eq!(u.set(91, 20, bad), -4005, "invalid pairing code {bad}");
+    }
+    assert_eq!(u.set(91, 21, "601"), -4005, "identify longer than ten minutes");
+    u.run(300);
+    assert!(!u.panel_lit(), "an invalid request woke the display");
+    assert!(u.accepts(91, 20, r#""60,00000000000,TEST""#));
 }

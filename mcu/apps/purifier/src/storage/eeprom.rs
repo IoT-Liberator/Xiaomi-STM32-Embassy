@@ -3,8 +3,9 @@
 //!
 //! The fields are those of the original firmware (`docs/EEPROM_LAYOUT.md`), so that the settings
 //! stay when one replaces the other. Each [`Cell`] keeps the stored word and the wanted one, and
-//! the writer brings the device to the wanted words, one page write for each, read back. It
-//! writes only into an image with the model marker. [`image`] stays as it was read at the start.
+//! the writer brings the device to the wanted words and confirms them by read-back. The filter
+//! has an ordered write for the UID and use across two pages. Only recognised images are
+//! written. [`image`] stays as it was read at the start.
 //! The layout in crates/purifier-storage/src/layout.rs uses layout/mb3.rs
 //! for the marker and field addresses. `settings.rs` handles commands during restore. The write and
 //! readback are in `mcu/crates/purifier-storage/src/sync.rs`.
@@ -29,7 +30,18 @@ static IMAGE: embassy_sync::blocking_mutex::CriticalSectionMutex<
     core::cell::Cell<Option<&'static [u8; mb3::SIZE]>>,
 > = embassy_sync::blocking_mutex::CriticalSectionMutex::new(core::cell::Cell::new(None));
 pub use mb3::Cell;
+pub use mb3::FilterUid;
 static SETTINGS: Storage<Layout, { Cell::COUNT }> = Storage::new(EEPROM, Layout::new(crate::MODEL));
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FilterRequest {
+    uid: Option<[u8; 7]>,
+    used: Option<u32>,
+}
+static FILTER: embassy_sync::blocking_mutex::CriticalSectionMutex<core::cell::Cell<FilterRequest>> =
+    embassy_sync::blocking_mutex::CriticalSectionMutex::new(core::cell::Cell::new(FilterRequest {
+        uid: None,
+        used: None,
+    }));
 static SAVE: embassy_sync::signal::Signal<
     embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
     (),
@@ -55,20 +67,33 @@ pub fn image() -> Option<&'static [u8; mb3::SIZE]> {
 }
 /// Ask for `FILTER_USE` to become `used` weighted seconds (`docs/EEPROM_LAYOUT.md`).
 pub fn save_filter_use(used: u32) {
-    want(Cell::FILTER_USE, used);
+    FILTER.lock(|request| {
+        request.set(FilterRequest {
+            used: Some(used),
+            ..request.get()
+        })
+    });
+    SAVE.signal(());
 }
 
-/// UID of the filter `FILTER_USE` belongs to. `None` until this firmware has seen a tag (v17
-/// keeps no UID), or without a recognised image.
-pub fn filter_uid() -> Option<[u8; 7]> {
-    mb3::filter_uid([value(Cell::FILTER_UID_LO)?, value(Cell::FILTER_UID_HI)?])
+/// Identity associated with the running account, or the state recovered at boot.
+pub fn filter_uid() -> FilterUid {
+    FILTER.lock(|request| request.get().uid).map_or_else(
+        || SETTINGS.filter_uid().unwrap_or(FilterUid::Unset),
+        FilterUid::Known,
+    )
 }
 
-/// Remember the filter whose weighted use is kept in EEPROM.
-pub fn save_filter_uid(uid: [u8; 7]) {
-    let [lo, hi] = mb3::uid_words(uid);
-    want(Cell::FILTER_UID_LO, lo);
-    want(Cell::FILTER_UID_HI, hi);
+/// Pair a complete tag read with its adopted use or the unchanged stock word.
+pub fn save_filter(uid: [u8; 7], adopted_use: Option<u32>) {
+    let stored = value(Cell::FILTER_USE);
+    FILTER.lock(|request| {
+        request.set(FilterRequest {
+            uid: Some(uid),
+            used: adopted_use.or(request.get().used).or(stored),
+        });
+    });
+    SAVE.signal(());
 }
 
 /// Add `seconds` to `USE_TIME`, as v17 adds 300 every 300 running passes (`0x0800F344`).
@@ -76,22 +101,22 @@ pub fn add_use_time(seconds: u32) {
     add(Cell::USE_TIME, seconds);
 }
 
-/// Add to a counter cell. It wraps.
+/// Add to a counter in the recognised image.
 pub fn add(cell: Cell, amount: u32) {
-    if SETTINGS.add(cell.index(), amount) {
+    if state() == NvState::Recognised && SETTINGS.add(cell.index(), amount) {
         SAVE.signal(());
     }
 }
 
-/// Ask for `cell` to hold `value`. The newest value wins; it is written once a recognised
-/// image is loaded.
+/// Ask for `cell` to hold `value` in the recognised image.
 pub fn want(cell: Cell, value: u32) {
     want_slot(cell.index(), value);
 }
 
-/// Submit a field selected by the shared settings codec.
+/// Submit a field after restore. The control task retains startup commands
+/// separately until the EEPROM image is known.
 pub fn want_slot(slot: usize, value: u32) {
-    if SETTINGS.want(slot, value) {
+    if state() == NvState::Recognised && SETTINGS.want(slot, value) {
         SAVE.signal(());
     }
 }
@@ -115,8 +140,28 @@ pub async fn run<B: embedded_hal_async::i2c::I2c>(
         // Woken by a new value, and every few seconds for a write to try again.
         let _ = embassy_time::with_timeout(embassy_time::Duration::from_secs(5), SAVE.wait()).await;
         purifier_boards::boot_attempt::note_step(purifier_boards::boot_attempt::step::STORAGE);
+        let pending = FILTER.lock(core::cell::Cell::get);
+        if state() == NvState::Recognised
+            && let Some(used) = pending.used
+        {
+            if SETTINGS
+                .persist_filter_use(bus, &mut embassy_time::Delay, pending.uid, used)
+                .await
+            {
+                FILTER.lock(|request| {
+                    if request.get() == pending {
+                        request.set(FilterRequest {
+                            used: None,
+                            ..pending
+                        });
+                    }
+                });
+            } else {
+                defmt::warn!("nv: filter use or identity write failed");
+            }
+        }
         SETTINGS
-            .flush(
+            .flush_mb3_settings(
                 bus,
                 &mut embassy_time::Delay,
                 |name, outcome| match outcome {

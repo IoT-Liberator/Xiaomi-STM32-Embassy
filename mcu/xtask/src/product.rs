@@ -22,14 +22,7 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     );
     // mb5 and vb4 have identical transport formats. Check the linked product
     // marker before extracting segments, where that distinction would be lost.
-    let id = file
-        .symbol_by_name("PURIFIER_MODEL")
-        .context("missing product marker")?;
-    let section = file.section_by_index(id.section_index().context("missing product section")?)?;
-    ensure!(
-        section.data_range(id.address(), id.size())? == Some(t.id().as_bytes()),
-        "ELF was linked for another model"
-    );
+    check_marker(&file, "PURIFIER_MODEL", t.id().as_bytes())?;
     let region = purifier_boards::flash_map::Region {
         start: t.base(),
         len: t.payload_limit() as u32,
@@ -75,17 +68,20 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     Ok(())
 }
 
-/// The image can hand over to the original loader.
-fn hands_over(bytes: &[u8]) -> Result<()> {
+/// Check the bytes in the selected ELF section, including the selector.
+/// Models sharing a transport format must never share an identity.
+fn check_marker(file: &object::File<'_>, name: &str, expected: &[u8]) -> Result<()> {
+    let symbol = file
+        .symbol_by_name(name)
+        .with_context(|| format!("missing {name}"))?;
+    let section =
+        file.section_by_index(symbol.section_index().context("missing marker section")?)?;
     ensure!(
-        object::File::parse(bytes)?
-            .symbol_by_name(HANDS_OVER)
-            .is_some(),
-        "no way back to the original loader: only SWD could replace it on a unit"
+        section.data_range(symbol.address(), symbol.size())? == Some(expected),
+        "ELF was linked for another model or has a damaged {name}"
     );
     Ok(())
 }
-const HANDS_OVER: &str = "PURIFIER_HANDS_OVER";
 
 fn from_segments(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
     let mut parts: Vec<_> = segments
@@ -143,7 +139,11 @@ fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     audit(t, &bytes, None)?;
     crate::vectors::check_hardfault(&object::File::parse(&*bytes)?)?;
-    hands_over(&bytes)?;
+    check_marker(
+        &object::File::parse(&*bytes)?,
+        "PURIFIER_HANDS_OVER",
+        format!("{} stock-loader", t.id()).as_bytes(),
+    )?;
     from_segments(t, &crate::pack::segments(&bytes)?)
 }
 

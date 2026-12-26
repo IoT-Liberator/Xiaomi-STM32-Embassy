@@ -1,6 +1,32 @@
 //! The limits and times the motor supervisor works with, checked once at the start
 //! (`docs/SUPERVISOR.md`). The board supplies the values, [`crate::Supervisor`] reads them.
 
+use core::num::NonZeroU16;
+
+/// Limits in the same speed unit as the requests, thresholds and output.
+/// These are safety parameters, distinct from a list of stock operating points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpeedLimits<S> {
+    /// Lowest nonzero target.
+    pub minimum: S,
+    /// Highest permitted target.
+    pub maximum: S,
+    /// Begin tach monitoring here.
+    pub stall_threshold: S,
+    /// Initial pulse grace period.
+    pub spinup_grace_ms: u32,
+    /// No-pulse window.
+    pub stall_window_ms: u32,
+    /// Delay before retry.
+    pub retry_backoff_ms: u32,
+    /// Retry budget before latching.
+    pub max_retries: u8,
+    /// Continuous healthy run before clearing the retry counter.
+    pub healthy_reset_ms: u32,
+    /// Minimum time between non-stop changes.
+    pub min_change_interval_ms: u32,
+}
+
 /// Unvalidated tuning values.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MotorParamsRaw {
@@ -55,7 +81,7 @@ impl MotorParamsRaw {
 
 /// Validated tuning values.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct MotorParams(MotorParamsRaw);
+pub struct MotorParams(SpeedLimits<NonZeroU16>);
 /// Invalid parameter rule.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ParamsError {
@@ -78,43 +104,50 @@ impl MotorParams {
     /// # Errors
     /// Returns the first violated parameter rule.
     pub const fn new(r: MotorParamsRaw) -> Result<Self, ParamsError> {
-        if r.min_run_hz == 0
-            || r.min_run_hz > r.stall_threshold_hz
-            || r.stall_threshold_hz > r.max_hz
-        {
+        let (Some(minimum), Some(stall_threshold), Some(maximum)) = (
+            NonZeroU16::new(r.min_run_hz),
+            NonZeroU16::new(r.stall_threshold_hz),
+            NonZeroU16::new(r.max_hz),
+        ) else {
+            return Err(ParamsError::Frequency);
+        };
+        if r.min_run_hz > r.stall_threshold_hz || r.stall_threshold_hz > r.max_hz {
             return Err(ParamsError::Frequency);
         }
-        if r.stall_window_ms == 0 {
-            return Err(ParamsError::StallWindow);
+        let limits = SpeedLimits {
+            minimum,
+            maximum,
+            stall_threshold,
+            spinup_grace_ms: r.spinup_grace_ms,
+            stall_window_ms: r.stall_window_ms,
+            retry_backoff_ms: r.retry_backoff_ms,
+            max_retries: r.max_retries,
+            healthy_reset_ms: r.healthy_reset_ms,
+            min_change_interval_ms: r.min_change_interval_ms,
+        };
+        match limits.validate_timing() {
+            Ok(()) => Ok(Self(limits)),
+            Err(error) => Err(error),
         }
-        if r.min_change_interval_ms < 500 {
-            return Err(ParamsError::ChangeInterval);
-        }
-        if r.retry_backoff_ms < r.min_change_interval_ms {
-            return Err(ParamsError::Backoff);
-        }
-        if r.healthy_reset_ms < r.stall_window_ms {
-            return Err(ParamsError::HealthyReset);
-        }
-        if r.max_retries > 10 {
-            return Err(ParamsError::MaxRetries);
-        }
-        Ok(Self(r))
+    }
+
+    pub(crate) const fn limits(self) -> SpeedLimits<NonZeroU16> {
+        self.0
     }
     /// Minimum running command.
     #[must_use]
     pub const fn min_run_hz(self) -> u16 {
-        self.0.min_run_hz
+        self.0.minimum.get()
     }
     /// Maximum command.
     #[must_use]
     pub const fn max_hz(self) -> u16 {
-        self.0.max_hz
+        self.0.maximum.get()
     }
     /// Stall detection threshold.
     #[must_use]
     pub const fn stall_threshold_hz(self) -> u16 {
-        self.0.stall_threshold_hz
+        self.0.stall_threshold.get()
     }
     /// Spin-up grace.
     #[must_use]
@@ -145,5 +178,40 @@ impl MotorParams {
     #[must_use]
     pub const fn min_change_interval_ms(self) -> u32 {
         self.0.min_change_interval_ms
+    }
+}
+
+impl<S> SpeedLimits<S> {
+    pub(crate) const fn validate_timing(&self) -> Result<(), ParamsError> {
+        if self.stall_window_ms == 0 {
+            return Err(ParamsError::StallWindow);
+        }
+        if self.min_change_interval_ms < 500 {
+            return Err(ParamsError::ChangeInterval);
+        }
+        if self.retry_backoff_ms < self.min_change_interval_ms {
+            return Err(ParamsError::Backoff);
+        }
+        if self.healthy_reset_ms < self.stall_window_ms {
+            return Err(ParamsError::HealthyReset);
+        }
+        if self.max_retries > 10 {
+            return Err(ParamsError::MaxRetries);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn try_map<T>(self, convert: impl Fn(S) -> Option<T>) -> Option<SpeedLimits<T>> {
+        Some(SpeedLimits {
+            minimum: convert(self.minimum)?,
+            maximum: convert(self.maximum)?,
+            stall_threshold: convert(self.stall_threshold)?,
+            spinup_grace_ms: self.spinup_grace_ms,
+            stall_window_ms: self.stall_window_ms,
+            retry_backoff_ms: self.retry_backoff_ms,
+            max_retries: self.max_retries,
+            healthy_reset_ms: self.healthy_reset_ms,
+            min_change_interval_ms: self.min_change_interval_ms,
+        })
     }
 }

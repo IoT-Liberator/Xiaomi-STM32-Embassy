@@ -139,3 +139,71 @@ pub fn notices_a_dead_sensor_in_the_dark() {
 pub fn powers_its_sensor() {
     powers_its_sensor_and_motor();
 }
+
+/// Stay stopped after closing the contact until a new power request.
+pub fn contact_stop_during_a_particle_flood() {
+    use crate::harness::unit::Unit;
+    let mut u = Unit::running();
+    let pms = u.transfer().pms.clone();
+    pms.borrow_mut().period_ms = 32;
+    u.run(1500);
+    // Prove traffic immediately before the edge. On Elite the contact
+    // also removes sensor power, so post-edge traffic is not required.
+    let before = pms.borrow().frames_sent;
+    u.run(160);
+    assert!(pms.borrow().frames_sent >= before + 3, "no particle flood");
+    u.door(true);
+    u.run(50);
+    assert_eq!(u.clock(), 0);
+    u.run(1000);
+    u.door(false);
+    u.run(1500);
+    assert_eq!(u.clock(), 0);
+    assert_eq!(u.resets(), 0);
+}
+
+/// H42 and H43 are valid frames on other products. Neither may replace a
+/// measurement or initiate a calibration exchange on a fixed H44 input.
+pub fn only_h44_is_accepted() {
+    use crate::harness::unit::{Setup, Unit};
+    let mut u = Unit::new(Setup::default());
+    u.on();
+    let (siid, piid) = u.ids().pm25;
+    let sensor = u.transfer().pms.clone();
+    for header in [0x42, 0x43] {
+        let before = sensor.borrow().frames_sent;
+        sensor.borrow_mut().header = header;
+        sensor.borrow_mut().pm25 = 300;
+        u.run(2000);
+        assert!(sensor.borrow().frames_sent > before);
+        assert_eq!(u.get(siid, piid), "60", "accepted header {header:#x}");
+        assert_eq!(sensor.borrow().requests, 0);
+        sensor.borrow_mut().header = 0x44;
+        sensor.borrow_mut().pm25 = 60;
+        u.run(2000);
+        assert_eq!(u.get(siid, piid), "60");
+    }
+}
+
+/// Supply preparation cannot consume the rotor's spin-up grace. Measure
+/// from the first timer output, with no tach feedback at all.
+pub fn rotor_receives_the_full_grace_after_supply_preparation() {
+    let mut s = transfer_with_tag("meb1", |_| {});
+    s.establish();
+    s.run(3000);
+    s.b.fan.borrow_mut().set_stalled(s.b.now_ps(), true);
+    assert_eq!(s.set(2, 1, "true"), 0);
+    for _ in 0..1000 {
+        if s.clock() > 0 { break; }
+        s.run(1);
+    }
+    assert!(s.clock() > 0);
+    for elapsed in 1..=705 {
+        s.run(10);
+        if s.clock() == 0 {
+            assert!((699..=701).contains(&elapsed), "first stop after {} ms of drive", elapsed * 10);
+            return;
+        }
+    }
+    panic!("no stop after grace and stall window");
+}

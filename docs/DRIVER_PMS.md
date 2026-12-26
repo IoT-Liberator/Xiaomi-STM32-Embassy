@@ -8,10 +8,10 @@ secondary readings and UART commands depend on the product.
 | Profile | UART, RX/TX | Accepted headers | PM2.5 property | Additional readings |
 | --- | --- | --- | --- | --- |
 | [3H](PINMAP_AC-M6-B01.md) | USART6 PA12/PA11 | H42, H43, H44 | `3:6` | `91:10…14` |
-| [Elite](PINMAP_MEB1.md) | USART2 PA3/PA2 | H44 | `3:4` | `91:10…14`, coarse index `3:8`, air band `3:9` |
+| [Elite](PINMAP_MEB1.md) | USART2 PA3/PA2 | H44 | `3:4` | `91:10`, `91:11`, `91:14`, coarse index `3:8`, air band `3:9` |
 | [4](PINMAP_MB5.md) | UART4 PC11/PC10 | H42, H43, H44 | `3:4` | `91:10…14` |
 | [4 Pro](PINMAP_VB4.md) | USART2 PA3/PA2 | H42, H43, H44 | `3:4` | `91:10…14`, coarse index `3:8`, air band `3:9` |
-| [Smartmi](PINMAP_ZA1.md) | UART4 PC11/PC10 | H44 | `3:6` | `91:10…14`, separate [gas sensor](DRIVER_TH.md#smartmi-gas-compensation) |
+| [Smartmi](PINMAP_ZA1.md) | UART4 PC11/PC10 | H44 | `3:6` | `91:10`, `91:11`, `91:14`, separate [gas sensor](DRIVER_TH.md#smartmi-gas-compensation) |
 
 ## Frame and freshness
 
@@ -23,14 +23,24 @@ four profiles also require the high byte to be zero. The
 [PMS5003 manual layout](PMS5003_UART.md) describes the baseline frame.
 The product determines what individual words mean.
 
-The [3H receiver](../mcu/crates/purifier-sensors/src/pm.rs) and the
-[sensor input on the other boards](../mcu/apps/purifier/src/lib.rs) timestamp
-accepted readings when the parser finishes a frame. Time spent waiting in
-the UART buffer precedes that timestamp. Invalid frames never refresh the
-[reading](../mcu/crates/purifier-core/src/air.rs). At five seconds without
-a valid PM2.5 sample, including after boot, the value becomes unavailable
-and `91:3` bit 2 is set. The next valid frame clears the bit. The coarse
-index has its own five-second lifetime.
+The [3H receiver](../mcu/crates/purifier-sensors/src/pm.rs) timestamps
+a complete frame. On the other boards the [UART task](../mcu/apps/purifier/src/runtime/poll.rs)
+timestamps each batch of up to 32 bytes before queuing it. The
+[parser's caller](../mcu/apps/purifier/src/lib.rs) uses the time of the
+batch containing the final byte. Queue delays cannot make it newer.
+
+The [shared tracker](../mcu/crates/purifier-runtime/src/fresh_readings.rs)
+expires a reading at five seconds. At expiry, or after five seconds
+without a first sample, bit 2 of `91:3` is set. A valid frame clears it. Corrupt frames never supply a new sample.
+The [coarse index](../mcu/crates/purifier-runtime/src/cycle.rs) has a
+separate tracker with the same interval.
+
+On Elite, 4, 4 Pro and Smartmi the [power schedule](../mcu/apps/purifier/src/outputs/particles.rs)
+allows the controller to resubmit a previous valid sample with the current
+time during sleep and the first 14 s after waking. On 4 and 4 Pro two
+consecutive wake periods without a frame end that hold. The five-second
+limit runs from the last submission, so it cannot bound the age of the
+original UART measurement during a hold.
 
 The [MIIO wire profiles](../mcu/crates/profiles/src/wire.rs) cap PM2.5 at
 1000 µg/m³ for Elite, 4 and 4 Pro, and 600 for Smartmi. The 3H wire limit
@@ -139,10 +149,13 @@ does not reproduce that duty cycle.
 - [Frame tests](../mcu/crates/drivers/pms/tests/frames.rs) and
   [product vectors](../mcu/crates/product-inputs/tests/profiles.rs) cover
   the H42 conversion, H44 layouts and invalid frames.
+- [The H44 scenario](../sim/cortexsim/tests/particles.rs) checks the MIIO
+  reading on all five boards after a bad checksum and after the parser
+  recovers from noise and a partial frame.
 - [Cubic tests](../mcu/crates/drivers/pms/tests/cubic.rs) exercise reply
   parsing. The [3H PM simulation](../sim/cortexsim/tests/particles/frames.rs) covers
   streaming, recovery, expiry, door interlocks under load and the Cubic
   identity exchange.
 - [Controller tests](../mcu/apps/purifier/tests/replay.rs) and
-  [product simulation](../sim/cortexsim/tests/link/start_and_link.rs) exercise
+  [product simulations](../sim/cortexsim/tests/particles/particle_sensor.rs) exercise
   coarse-index classification and the UART-to-MIIO path.

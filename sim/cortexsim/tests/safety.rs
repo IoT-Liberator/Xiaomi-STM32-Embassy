@@ -61,3 +61,18 @@ fn the_motor_executor_is_preempted_if_it_stalls() {
     assert_eq!(u.resets(), 1, "deadline did not preempt the motor task");
     assert_eq!(u.clock(), 0);
 }
+
+#[path = "safety/contact_and_stall.rs"]
+mod contact_and_stall;
+
+// These products withdraw the demand after an opening. The 3H resumes instead,
+// and has its own recovery checks in fan_interlock.
+mod transfer {
+    crate::scenarios! { [meb1, mb5, vb4, za1] {
+        contact_and_stall::saved_power_cannot_start_the_fan_behind_an_open_contact,
+        contact_and_stall::polling_stops_the_fan_even_without_the_contact_irq,
+        contact_and_stall::a_transient_stall_recovers_after_the_backoff,
+        contact_and_stall::a_persistent_stall_retries_twice_and_ignores_noise_when_latched,
+        contact_and_stall::a_contact_opened_in_backoff_cancels_the_retry,
+    } }
+}

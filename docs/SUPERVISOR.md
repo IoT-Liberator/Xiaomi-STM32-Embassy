@@ -7,17 +7,28 @@ and stall stops take precedence over a requested speed. A host or panel
 command cannot write the motor timer directly.
 
 [MotorLoop](../mcu/crates/purifier-core/src/motor.rs) runs on the interrupt
-executor every 5 ms on all five boards. The supervisor receives RPM. The 3H
-output rounds down to whole Hz at four RPM per Hz. Other boards encode
-their own timer dividers. Each minimum is also the stall threshold.
+executor. A timer requests the next pass about 5 ms after each completed
+pass. All five applications use `RpmSupervisor`, which passes
+[`SpeedLimits<Rpm>`](../mcu/crates/purifier-core/src/motor_params.rs)
+to `Supervisor<Rpm>`. Requests, stall thresholds and decisions use the
+same unit. The 3H adapter converts the validated clock limits from Hz to
+RPM at startup. Each minimum below is also the stall threshold.
+The [timer profiles](../mcu/crates/profiles/src/motor.rs)
+determine the waveform at the board boundary.
 
-| Model | Running range | Spin-up grace | Stall window | Backoff | Retries | Healthy reset |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 3H | 388–2,200 RPM (97–550 Hz) | 5 s | 2 s | 10 s | 2 | 30 s |
-| Elite, 4, 4 Pro, Smartmi | Sleep to highest Auto speed in the [selected profile](../mcu/crates/profiles/src/lib.rs) | 5 s | 2 s | 10 s | 2 | 30 s |
+| Model | Supervisor range in RPM | Fan clock | Additional condition |
+| --- | ---: | --- | --- |
+| 3H | 388–2,200 | TIM5 CH2, 97–550 Hz | Whole Hz, four RPM per Hz |
+| Elite | 470–1,700 | TIM3 CH2, active low | Supply must be ready before the clock starts |
+| 4 | 450–2,000 | TIM2 CH2 | [Filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi) required above 600 RPM |
+| 4 Pro | 490–1,650 | TIM4 CH3 | Filter tag required above 600 RPM |
+| Smartmi | 420–2,150 | TIM2 CH2 | No filter-dependent speed cap |
 
-The common minimum interval between running speed changes is 500 ms.
-CortexSim runs the same packed file as the unit, including its motor limits.
+On the [four polling boards](../mcu/apps/purifier/src/lib.rs) the limits come
+from the [Sleep and highest Auto speeds](../mcu/crates/profiles/src/lib.rs).
+All five use a 500 ms minimum interval between running speed changes, 5 s
+of spin-up grace, a 2 s stall window, 10 s of backoff and two retries.
+A healthy run resets the retry counter after 30 s.
 
 ```mermaid
 stateDiagram-v2
@@ -33,10 +44,23 @@ stateDiagram-v2
 | --- | --- |
 | R1–R2 | Missing parameters or a door that is open or unknown inhibit running. |
 | R3–R5 | Stop takes effect immediately and counts as a change. The latest running request wins after the minimum interval. Requests survive door and backoff inhibits. |
-| R6–R7 | Running above or at the threshold starts a grace period. A pulse must arrive strictly before the stall deadline. A stall enters backoff or latches the fault. Stops and speed changes cannot erase retry history. Continuous healthy operation resets the counter. |
+| R6–R7 | Applied drive at or above the threshold starts the grace period. A pulse must arrive strictly before the stall deadline. A stall enters backoff or latches the fault. Stops and speed changes cannot erase retry history. Continuous healthy operation resets the counter. |
 | R8–R11 | Invalid limits are rejected. Time arithmetic saturates. Equal timestamps add zero elapsed time. Below the threshold there is no stall detection. |
 | R12 | Cumulative monitored time without an accepted pulse survives stops. Cycling power demand or the door cannot restart the grace period indefinitely. Pulses reported while stopped do not count as recovery. |
 | R13–R14 | A sampling gap at least as long as the stall window after monitored running counts as a stall, even with pulses. Backward time after any running output also records a stall. Neither case shortens backoff. |
+
+For R6–R7, the [output adapter](../mcu/apps/purifier/src/motor/outputs.rs)
+can still return `Stop` after the supervisor decides to run. This ends
+the current monitoring period and preserves both the retry history and
+the accumulated running time without a pulse. A gap in supervision
+still counts from the decision to run.
+
+On Elite the [300 ms supply lead](../mcu/apps/purifier/src/outputs/supply.rs)
+precedes the fan clock. With uninterrupted drive, regular passes and
+no feedback, the first stall is due 7 s after drive begins on every board.
+The [Elite scenario](../sim/cortexsim/tests/particles/particle_sensor.rs)
+`rotor_receives_the_full_grace_after_supply_preparation` measures this
+interval from the first timer output.
 
 The supervisor accepts only ordered nonzero limits, a nonzero stall
 window, a change interval of at least 500 ms, a backoff at least as

@@ -3,6 +3,8 @@ mod harness;
 
 #[path = "link/host_commands.rs"]
 mod host_commands;
+#[path = "link/contact_events.rs"]
+mod contact_events;
 #[path = "link/start_and_link.rs"]
 mod start_and_link;
 
@@ -21,6 +23,10 @@ crate::scenarios! { [mb3] {
 } }
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
+    host_commands::host_loss_keeps_the_fan_running_and_the_interlock_alive,
+    host_commands::an_open_door_stops_the_fan_under_garbage_on_the_link,
+    contact_events::a_short_contact_pulse_stops_the_fan_and_reports_only_wired_events,
+    contact_events::a_contact_present_at_start_is_not_an_opening,
     start_and_link::starts_answers_the_host_and_drives_its_fan,
     start_and_link::reads_its_sensors_and_keeps_its_settings,
     start_and_link::restores_its_settings_and_preserves_a_foreign_image,
@@ -32,5 +38,11 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
 mod areas {
     crate::scenarios! { [mb5, vb4] {
         start_and_link::answers_band_country_timer_and_areas,
+    } }
+}
+
+mod unanswered {
+    crate::scenarios! { [mb5, vb4, za1] {
+        contact_events::an_unanswered_contact_event_gets_three_attempts,
     } }
 }

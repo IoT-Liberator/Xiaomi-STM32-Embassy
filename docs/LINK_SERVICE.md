@@ -30,7 +30,8 @@ capped at 99 per component. [Service 91](MIIO_EXTENSIONS.md#faults-and-identity)
 provides the full version. `down MIIO_model_req` and `down MIIO_mcu_version_req`
 repeat just the requested line, at any time: also before the start sequence is
 through, with the unit off and after a motor fault. Only the MCU update hold is
-silent. The [common test](FUNCTIONS.md) asks every model in these states.
+silent. The [common test](../sim/cortexsim/tests/functions/service_91.rs) requests the
+model line on each board in these states.
 
 ## Line exchange
 
@@ -108,7 +109,8 @@ the build number provided by the packaging tool.
 motor demand. The [application](../mcu/apps/purifier/src/runtime/update.rs)
 selects the receiver. On **3H**, the application
 silences the buzzer and waits for standstill or the 1 s stop deadline.
-It flushes UART, waits 5 ms, checks again and invokes [update entry](UPDATE_ENTRY.md).
+It allows up to 60 ms for the UART to drain, waits 5 ms and checks
+standstill and the deadline again before [update entry](UPDATE_ENTRY.md).
 The [stock bootloader](STOCK_BOOTLOADER.md) handles the transfer. After
 restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 
@@ -120,5 +122,7 @@ restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 
 [Device tests](../mcu/crates/miio-device/tests/) exercise parsing, deadlines
 and acknowledgment handling. [Front tests](../mcu/crates/link-service/tests/)
-exercise controller effects and service 91. The simulation has separate [3H link](../sim/cortexsim/tests/link/host_commands.rs)
-and [other product](../sim/cortexsim/tests/link/start_and_link.rs) suites.
+exercise controller effects and service 91. The [link suite](../sim/cortexsim/tests/link.rs) shares startup,
+[host loss and noisy-link scenarios](../sim/cortexsim/tests/link/host_commands.rs)
+across all five boards. The [polling board cases](../sim/cortexsim/tests/link/start_and_link.rs)
+add profile-specific settings and transfer checks.

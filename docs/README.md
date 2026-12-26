@@ -8,13 +8,19 @@ Start with the model identifier on the MIIO link. The board identifier
 selects the pin assignments and the image format. A common controller
 API does not imply interchangeable binaries.
 
-| Board | Pin assignments | Implementation | Available tests |
+All five have a [register probe](../mcu/boards/purifier-boards/PORTS.md),
+[packed application tests](../sim/cortexsim/README.md), optional
+[original firmware tests](../sim/stock-bootloader/README.md#original-firmware-startup)
+and [paired ESP32 scenarios](END_TO_END_SIMULATION.md). The last column
+shows where the original firmware starts in the private startup test.
+
+| Board | Pin assignments | Implementation | Original firmware entry |
 | --- | --- | --- | --- |
-| 3H · `mb3` | [AC-M6-B01](PINMAP_AC-M6-B01.md) | [mb3.rs](../mcu/boards/purifier-boards/src/board/mb3.rs) | Register probe, [CortexSim](../sim/cortexsim/README.md), [bootloader](STOCK_BOOTLOADER.md), [paired ESP32](END_TO_END_SIMULATION.md) |
-| Elite · `meb1` | [Elite](PINMAP_MEB1.md) | [meb1.rs](../mcu/boards/purifier-boards/src/board/meb1.rs) | [Register probe](../sim/cortexsim/examples/check_elf.rs) and [CortexSim](../sim/cortexsim/README.md) |
-| 4 · `mb5` | [4](PINMAP_MB5.md) | [mb5.rs](../mcu/boards/purifier-boards/src/board/mb5.rs) | Register probe and CortexSim |
-| 4 Pro · `vb4` | [4 Pro](PINMAP_VB4.md) | [vb4.rs](../mcu/boards/purifier-boards/src/board/vb4.rs) | Register probe and CortexSim |
-| Smartmi · `za1` | [Smartmi](PINMAP_ZA1.md) | [za1.rs](../mcu/boards/purifier-boards/src/board/za1.rs) | Register probe and CortexSim |
+| 3H · `mb3` | [AC-M6-B01](PINMAP_AC-M6-B01.md) | [mb3.rs](../mcu/boards/purifier-boards/src/board/mb3.rs) | [Loader](STOCK_BOOTLOADER.md) at flash reset |
+| Elite · `meb1` | [Elite](PINMAP_MEB1.md) | [meb1.rs](../mcu/boards/purifier-boards/src/board/meb1.rs) | Application at `0x08008000` |
+| 4 · `mb5` | [4](PINMAP_MB5.md) | [mb5.rs](../mcu/boards/purifier-boards/src/board/mb5.rs) | Application at `0x08008000` |
+| 4 Pro · `vb4` | [4 Pro](PINMAP_VB4.md) | [vb4.rs](../mcu/boards/purifier-boards/src/board/vb4.rs) | Application at `0x08008000` |
+| Smartmi · `za1` | [Smartmi](PINMAP_ZA1.md) | [za1.rs](../mcu/boards/purifier-boards/src/board/za1.rs) | Application at `0x08002000` |
 
 All five models run [purifier](../mcu/apps/purifier/src/main.rs).
 The [board bindings](../mcu/boards/purifier-boards/PORTS.md) connect each
@@ -48,12 +54,17 @@ the ownership boundaries for changes.
 | Panel | [Input behavior](PANEL_INPUT.md) · [Buttons](DRIVER_BUTTON.md) · [OLED transport](DRIVER_OLED.md) · [UI and fonts](UI_OLED.md) · [Buzzer](DRIVER_BUZZER.md) |
 | Serial interface | [Link service](LINK_SERVICE.md) · [MIIO properties](MIIO_PARITY.md) · [Service 91](MIIO_EXTENSIONS.md) |
 
-## 3H boot and update
+## Boot and update
 
-The 3H uses its original bootloader. The other targets start directly at
-their application vectors in the emulator. On those boards the address of
-the 3H boot flag can overlap application code or vectors.
+[Update entry](UPDATE_ENTRY.md) identifies the receiver for each board.
+The 3H application sets a flag. The 4, 4 Pro and Smartmi write a page
+mark. Elite receives and checks the file itself before writing its mark.
+The [image formats](IMAGE_FORMAT.md) show why the 3H flag address would
+overlap code or vectors on the others.
 
-- [Stock loader behavior](STOCK_BOOTLOADER.md) and [the CortexSim loader tests](../sim/stock-bootloader/README.md)
-- [Startup handoff](HANDOFF.md) and [boot attempts](BOOT_ATTEMPT.md)
-- [Update entry](UPDATE_ENTRY.md), [simulated manufacturer images](../sim/standin/README.md) and [end-to-end tests](END_TO_END_SIMULATION.md)
+- [Reset and fault policy](FAULT_STOP.md) covers all five boards.
+- [3H handoff](HANDOFF.md) and [boot attempts](BOOT_ATTEMPT.md) explain
+  entry through the slot vectors and the return to the loader.
+- The [3H loader suite](../sim/stock-bootloader/README.md#public-tests)
+  uses [stand-ins](../sim/standin/README.md) or an optional loader capture.
+  The [paired update](END_TO_END_SIMULATION.md#update-of-the-3h) uses the stand-ins.

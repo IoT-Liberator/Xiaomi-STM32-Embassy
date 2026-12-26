@@ -1,8 +1,8 @@
 Board: mb3
 Suite: supervisor_deadline
-Fails: fan_timer_is_gated_by_the_deadline_timer: fan timer is not gated
-Fails: lost_timer_interrupts_close_the_hardware_gate: clock did not stop within 50 ms
-Fails: masked_interrupts_close_the_hardware_gate: clock did not stop with interrupts masked
+Fails: mb3::fan_timer_is_gated_by_the_deadline_timer: fan timer is not gated
+Fails: mb3::lost_timer_interrupts_close_the_hardware_gate: clock did not stop within 50 ms
+Fails: mb3::masked_interrupts_close_the_hardware_gate: clock did not stop with interrupts masked
 
 --- a/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs

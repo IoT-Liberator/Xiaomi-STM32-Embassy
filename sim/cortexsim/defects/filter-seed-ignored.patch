@@ -6,11 +6,11 @@ Fails: mb3::an_exhausted_filter_reports_zero: exhausted life missing
 
 --- a/mcu/apps/purifier/src/storage/filter.rs
 +++ b/mcu/apps/purifier/src/storage/filter.rs
-@@ -113,6 +113,7 @@
+@@ -117,6 +117,7 @@
      let Some((used, max)) = crate::storage::eeprom::filter_seed() else {
          return;
      };
 +    let used = used.min(0);
-     let mut account = Accounting::<SAVE_PASSES>::from_stored(used, max);
-     publish(account.life());
-     let mut ticker = Ticker::every(Duration::from_secs(1));
+     let mut recovering = eeprom::filter_uid() == FilterUid::Interrupted;
+     let mut account =
+         Accounting::<SAVE_PASSES>::from_stored(if recovering { 0 } else { used }, max);

@@ -38,9 +38,18 @@ From `mcu/` run `cargo xtask pack --board mb5` and then
 `cargo xtask verify --board mb5 target/pack/mb5.bin`. The
 [ELF inspector](../mcu/xtask/src/product.rs) checks the selected
 `PURIFIER_MODEL` symbol, vector layout, reset entry, segment placement
-and memory limits. Once the ELF metadata is gone, a raw transfer alone
-cannot identify which 4 family pinout it belongs to. [The simulation](../sim/cortexsim/README.md)
+and memory limits. A valid 4 family envelope alone cannot identify the pinout.
+Rust images also include the selector in the [loader marker](UPDATE_ENTRY.md#4-4-pro-and-smartmi).
+`verify` checks the format without enforcing this marker. [The simulation](../sim/cortexsim/README.md)
 boots the verified payload directly, bypassing any vendor loader.
+
+### Signed copies
+
+The [release tool](../mcu/xtask/src/release.rs) compares each signed copy
+with the [packer output recorded for the unit](UNITS.md). A signed 4 Pro
+copy has a separate 512-byte header before the transfer. On 3H the signature
+fits inside the existing slot header and the slot CRC changes. The
+`cargo xtask sim` scenarios take the unsigned packer output.
 
 ## 3H primary slot
 

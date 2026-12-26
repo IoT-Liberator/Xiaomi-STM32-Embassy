@@ -6,9 +6,12 @@ use std::rc::Rc;
 
 use cortexsim_core::f4::I2cDevice;
 use cortexsim_core::system::System;
-use cortexsim_purifier::devices::{Clrc663, Password};
+use cortexsim_purifier::devices::{Clrc663, Ntag, Password};
 
-use crate::harness::{image::{transfer_with, transfer_with_tag}, sim::{MiioLink, TransferSim}};
+use crate::harness::{
+    image::{transfer_with, transfer_with_tag},
+    sim::{Machine, MiioLink, TransferSim},
+};
 
 /// The reader is optional, and the top Favorite level needs a tag.
 pub fn needs_a_tag_for_the_top_favorite() {
@@ -107,13 +110,20 @@ pub fn describes_its_filter() {
 pub fn counts_the_filter_on_its_tag() {
     let id = crate::harness::image::board_id();
     let mut s = transfer_with_tag(id, |_| {});
+    // Keep each product in its 1.5× wear bands. The 4 and 4 Pro use the
+    // fixture's default sample, which is already in that range.
+    match id {
+        "meb1" => s.b.set_pm25(86),
+        "za1" => s.b.set_pm25(45),
+        _ => {}
+    }
     let reader = s.b.rfid.clone().unwrap();
     reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
     let used = || reader.borrow().tag.as_ref().unwrap().word(8);
     s.establish();
     s.set(2, 1, "true");
     s.run(3000);
-    s.property(4, 3, "2");
+    hours(&mut s, "2");
     s.run(290_000);
     assert_eq!(used(), 7200, "written too early");
     s.run(15_000);
@@ -131,8 +141,13 @@ pub fn counts_the_filter_on_its_tag() {
     reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 3600 * 700);
     s.b.set_guard(false);
     s.run(1500);
-    s.property(4, 1, "90");
-    s.property(4, 3, "700");
+    let (life_piid, remaining) = match id {
+        "meb1" => (1, "92"),
+        "za1" => (3, "80"),
+        _ => (1, "90"),
+    };
+    s.property(4, life_piid, remaining);
+    hours(&mut s, "700");
 }
 
 /// Out of reach without an opened door, past the time of a write.
@@ -184,19 +199,32 @@ impl I2cDevice for Hanging {
     }
 }
 
+fn interrupt_reader(s: &mut TransferSim) -> (Rc<Cell<bool>>, Rc<Cell<u32>>) {
+    let reader = s.b.rfid.clone().unwrap();
+    let (hangs, refused) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0)));
+    let mut attached = 0;
+    for bus in s.b.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut() {
+        for (_, device) in bus.iter_mut().filter(|(address, _)| *address == 0x28) {
+            *device = Rc::new(RefCell::new(Hanging {
+                reader: reader.clone(),
+                hangs: hangs.clone(),
+                refused: refused.clone(),
+            }));
+            attached += 1;
+        }
+    }
+    assert_eq!(attached, 1, "one simulated CLRC663");
+    (hangs, refused)
+}
+
 pub fn resets_a_hanging_reader() {
     let id = crate::harness::image::board_id();
     // A hang that a reset ends, one that it does not, and one with a door.
     for (cured, door) in [(true, false), (false, false), (true, true)] {
         let mut s = transfer_with_tag(id, |_| {});
         let reader = s.b.rfid.clone().unwrap();
-        let (hangs, refused) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0)));
+        let (hangs, refused) = interrupt_reader(&mut s);
         let reset = s.b.product.reader_reset;
-        for bus in s.b.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut() {
-            for d in bus.iter_mut().filter(|d| d.0 == 0x28) {
-                d.1 = Rc::new(RefCell::new(Hanging { reader: reader.clone(), hangs: hangs.clone(), refused: refused.clone() }));
-            }
-        }
         let used = || reader.borrow().tag.as_ref().unwrap().word(8);
         // Fine steps: the reset pulse takes 10 ms.
         let watch = |s: &mut TransferSim, ms: u64| {
@@ -234,4 +262,116 @@ pub fn resets_a_hanging_reader() {
         assert!(refused.get() <= before, "no search: {} starts refused", refused.get() - before);
         assert!(!reader.borrow().field_on());
     }
+}
+
+fn hours(s: &mut TransferSim, expected: &str) {
+    s.property(4, if s.id == "za1" { 5 } else { 3 }, expected);
+}
+
+fn identity(s: &mut TransferSim, uid: [u8; 7]) {
+    let text = if s.id == "meb1" {
+        uid.into_iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
+    } else {
+        uid.into_iter().rev().map(|b| format!("{b:x}")).collect::<Vec<_>>().join(":")
+    };
+    s.property(if s.id == "za1" { 14 } else { 12 }, 1, &format!("\"{text}\""));
+}
+
+pub fn does_not_wear_while_powered_off() {
+    let id = crate::harness::image::board_id();
+    let mut s = transfer_with_tag(id, |_| {});
+    let reader = s.b.rfid.clone().unwrap();
+    reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7190);
+    s.establish();
+    assert_eq!(s.set(2, 1, "false"), 0);
+    s.run(3000);
+    assert_eq!(s.clock(), 0);
+    hours(&mut s, "1");
+    s.run(24_000);
+    hours(&mut s, "1");
+    assert_eq!(reader.borrow().tag.as_ref().unwrap().word(8), 7190);
+    assert_eq!(s.set(2, 1, "true"), 0);
+    s.run(24_000);
+    assert!(s.clock() > 0);
+    hours(&mut s, "2");
+}
+
+pub fn finds_a_new_tag_after_failed_scans() {
+    let id = crate::harness::image::board_id();
+    let mut s = transfer_with_tag(id, |_| {});
+    let reader = s.b.rfid.clone().unwrap();
+    reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
+    s.establish();
+    s.run(2000);
+    hours(&mut s, "2");
+    s.b.set_guard(true);
+    s.run(250);
+    reader.borrow_mut().tag = None;
+    s.b.set_guard(false);
+    s.run(3500);
+    hours(&mut s, "-4004");
+    assert!(!reader.borrow().field_on());
+
+    let uid = [4, 17, 18, 19, 20, 21, 22];
+    let mut tag = Ntag::new(uid, Password::Any);
+    tag.set_word(8, 32_400);
+    reader.borrow_mut().tag = Some(tag);
+    // No door edge: the missing-tag search has to find the replacement.
+    s.run(7000);
+    identity(&mut s, uid);
+    hours(&mut s, "9");
+    assert!(!reader.borrow().field_on());
+}
+
+pub fn retries_after_the_selected_tag_is_replaced() {
+    let id = crate::harness::image::board_id();
+    let mut s = transfer_with_tag(id, |_| {});
+    let reader = s.b.rfid.clone().unwrap();
+    reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
+    s.establish();
+    s.run(2000);
+    s.b.set_guard(true);
+    s.run(250);
+    let before = reader.borrow().transceives;
+    s.b.set_guard(false);
+    // REQA and two pairs of anticollision/SELECT exchanges select a seven-byte UID.
+    for _ in 0..2000 {
+        s.run(1);
+        if reader.borrow().transceives - before >= 5 {
+            break;
+        }
+    }
+    assert_eq!(reader.borrow().transceives - before, 5, "stop at the second SELECT");
+
+    let uid = [4, 25, 26, 27, 28, 29, 30];
+    let mut tag = Ntag::new(uid, Password::Any);
+    tag.set_word(8, 52_200);
+    reader.borrow_mut().tag = Some(tag);
+    s.run(7000);
+    identity(&mut s, uid);
+    hours(&mut s, "14");
+    let r = reader.borrow();
+    let tag = r.tag.as_ref().unwrap();
+    assert_eq!(tag.word(8), 52_200);
+    assert!(tag.writes.is_empty());
+}
+
+pub fn reads_again_when_the_reader_answers() {
+    let id = crate::harness::image::board_id();
+    let mut s = transfer_with_tag(id, |_| {});
+    s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
+    let (hangs, refused) = interrupt_reader(&mut s);
+    hangs.set(true);
+    s.establish();
+    s.run(2500);
+    assert!(refused.get() > 0);
+    hours(&mut s, "-4004");
+    assert_eq!(s.set(2, 1, "true"), 0);
+    s.run(1000);
+    assert!(s.clock() > 0, "the reader does not own motor control");
+
+    hangs.set(false);
+    s.run(7000);
+    hours(&mut s, "2");
+    assert!(!s.b.rfid.as_ref().unwrap().borrow().field_on());
 }

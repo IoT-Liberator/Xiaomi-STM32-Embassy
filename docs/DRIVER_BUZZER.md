@@ -31,8 +31,10 @@ does not stretch a note. The duty cycle is 50%.
 | 4, Smartmi | TIM8 channel 3 on PC8 |
 | 4 Pro | TIM8 channel 4 on PC9. PB14 goes high with the first tone and stays high |
 
-[Each model](../mcu/crates/profiles/src/tone.rs) has the tones of its original
-firmware. The table gives pitch in Hz and length in ms.
+The [tone profiles](../mcu/crates/profiles/src/tone.rs) define the
+requests below. Pitch is in Hz and length in ms. The timer rounds each
+period down to a whole microsecond, so the output pitch can be slightly
+higher than requested.
 
 | Cause | Elite | 4 | 4 Pro | Smartmi |
 | --- | --- | --- | --- | --- |
@@ -46,6 +48,13 @@ firmware. The table gives pitch in Hz and length in ms.
 | Door or lid closed | 2445 | 3171, twice 100 | 1318, 1046, 122 each | 2494, twice 100, 50 apart |
 | Child lock on or off | 2445 | 3171, three times 100 | 1976, three times 61 | silent |
 | Controller update offered | 2445 | 3171, twice 100 | 1976, twice 61 | silent |
+
+An update can cut a request short. In the [update scenario](../sim/cortexsim/tests/buzzer.rs)
+with the fan running, Elite starts the PA1 strike. The
+[file receiver](../mcu/boards/purifier-boards/src/boot/receive.rs)
+silences the driver before the 6 ms pulse completes. No 2445 Hz waveform
+appears in that run. On 4 and 4 Pro the update offer produces a tone.
+Smartmi does not request one.
 
 The buzzer preference mutes all of them. On 4 and 4 Pro the child lock's tone
 sounds nevertheless. A new tone replaces the one that sounds. Faults silence it.
@@ -61,6 +70,6 @@ zero to CCR3 drives the pin low while the timer keeps running.
 
 [Fault handlers](FAULT_STOP.md) stop the fan before silencing the buzzer. A
 CPU stall without a handler can leave a tone active. The [fan deadline](SUPERVISOR_DEADLINE.md)
-does not gate TIM8. The [simulation suite](../sim/cortexsim/tests/buzzer.rs)
-observes timer registers. It cannot establish the output stage's current,
+does not gate TIM8 or TIM14. The [simulation suite](../sim/cortexsim/tests/buzzer.rs)
+observes timer registers and pin waveforms. It cannot establish the output stage's current,
 the sound level or whether the low level is electrically silent.

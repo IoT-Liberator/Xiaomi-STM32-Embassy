@@ -2,9 +2,12 @@
 
 | Model | On a real unit | In the simulator |
 |---|---|---|
-| 3H | 0.9.4, on two units, installed by the original loader | The present file, every scenario |
-| 4 Pro | 0.9.3 and 0.9.4, installed by the original loader | The present file, every scenario |
-| Elite, 4, Smartmi | Nothing | The present file, every scenario |
+| 3H | 0.9.4, on two units, installed by the original loader | [Packed application scenarios](../sim/cortexsim/README.md) for `mb3` |
+| 4 Pro | 0.9.3 and 0.9.4, installed by the original loader | Packed application scenarios for `vb4` |
+| Elite, 4, Smartmi | Nothing | Packed application scenarios for `meb1`, `mb5` and `za1` |
+
+The simulator column describes the [CI jobs](CI.md) for a revision.
+It does not record their results or a run of a private firmware image.
 
 Updates: a 3H and a 4 Pro were taken back to their original firmware through the
 original loader. How the loaders of [Elite, 4 and Smartmi](UPDATE_ENTRY.md#the-file-for-each-model)
@@ -47,6 +50,7 @@ refuses every other file. All models are built and simulated in [CI](CI.md) all 
 ## Add a run
 
 Build the file from a commit on `main` without local changes. `91:5` on the unit
-then names that commit, and `91:4` the length and CRC-32 of the program. Add the
+then names that commit. [Property `91:4`](MIIO_EXTENSIONS.md#faults-and-identity)
+reports the running slot on 3H and the program region on the other boards. Add the
 row in a pull request of its own. No serial numbers, tokens, tag numbers or names
 of units.

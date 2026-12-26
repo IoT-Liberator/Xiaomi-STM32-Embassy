@@ -15,13 +15,31 @@ crate::scenarios! { [mb3] {
     wear::an_unrecognised_eeprom_gives_no_filter_values,
     wear::an_out_of_range_filter_life_falls_back_to_the_default,
     wear::an_exhausted_filter_reports_zero,
+    wear::requires_current_readable_tag_to_set_use,
+    wear::compares_a_returning_tag_after_an_unreadable_replacement,
+    wear::recovers_an_interrupted_filter_binding_from_its_tag,
 } }
 
-crate::scenarios! { [mb5, vb4] {
+macro_rules! transfer_filter_scenarios {
+    ([$($board:ident),+] { $(filter_tag::$case:ident,)+ }) => {
+        crate::scenarios! { [$($board),+] {
+            filter_tag::counts_the_filter_on_its_tag,
+            filter_tag::does_not_wear_while_powered_off,
+            filter_tag::finds_a_new_tag_after_failed_scans,
+            filter_tag::retries_after_the_selected_tag_is_replaced,
+            $(filter_tag::$case,)+
+        } }
+    };
+}
+
+transfer_filter_scenarios! { [mb5, vb4] {
     filter_tag::needs_a_tag_for_the_top_favorite,
     filter_tag::needs_a_readable_tag_above_600,
     filter_tag::describes_its_filter,
-    filter_tag::counts_the_filter_on_its_tag,
     filter_tag::leaves_a_silent_tag_alone,
     filter_tag::resets_a_hanging_reader,
+} }
+
+transfer_filter_scenarios! { [meb1, za1] {
+    filter_tag::reads_again_when_the_reader_answers,
 } }

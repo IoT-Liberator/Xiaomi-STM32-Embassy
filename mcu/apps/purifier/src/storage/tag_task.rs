@@ -16,12 +16,44 @@ use super::{INFO_PAGE, USE_PAGE};
 use purifier_sensors::rfid::{self, TagRead, WriteStatus};
 /// The latest read, for the filter account.
 pub static TAG: Signal<CriticalSectionRawMutex, TagRead> = Signal::new();
-/// The latest read, for telemetry.
-static LATEST: Mutex<CriticalSectionRawMutex, Cell<Option<TagRead>>> = Mutex::new(Cell::new(None));
+#[derive(Clone, Copy)]
+struct Scan {
+    generation: u32,
+    enabled: bool,
+    latest: Option<TagRead>,
+}
+static SCAN: Mutex<CriticalSectionRawMutex, Cell<Scan>> = Mutex::new(Cell::new(Scan {
+    generation: 0,
+    enabled: true,
+    latest: None,
+}));
 
-/// The latest successful read, if any.
+/// A tag with a readable use counter from the current closed-door period.
 pub fn latest() -> Option<TagRead> {
-    LATEST.lock(Cell::get)
+    observed().filter(|tag| tag.use_s.is_some())
+}
+
+/// Tag telemetry may include an identity whose use page could not be read.
+pub fn observed() -> Option<TagRead> {
+    SCAN.lock(|scan| scan.get().latest)
+}
+
+/// Discard the tag and any in-flight observation when the door opens.
+pub fn invalidate() {
+    let invalidated = SCAN.lock(|slot| {
+        let scan = slot.get();
+        if scan.enabled {
+            slot.set(Scan {
+                generation: scan.generation.wrapping_add(1),
+                enabled: false,
+                latest: None,
+            });
+        }
+        scan.enabled
+    });
+    if invalidated {
+        TAG.reset();
+    }
 }
 static READ_NOW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// The use the filter account holds for the tag it was seeded from: written back to page 8.
@@ -31,16 +63,21 @@ static WRITE_BACK: Mutex<CriticalSectionRawMutex, Cell<WriteBack>> = Mutex::new(
 
 /// Read the tag again soon (the filter door closed).
 pub fn request_read() {
+    SCAN.lock(|scan| {
+        scan.set(Scan {
+            enabled: true,
+            ..scan.get()
+        })
+    });
     READ_NOW.signal(());
 }
 
-/// The account's use for the tag `uid`, to be written back at the next read, as v17 does for
-/// the tag it already knows. Only for the tag whose stored use seeded the account.
-pub fn note_use(uid: [u8; 7], use_s: u32) {
-    WRITE_BACK.lock(|cell| cell.set(Some((uid, use_s))));
+/// Mirror the account's write target. An unassociated account has no target.
+pub fn note_use(target: WriteBack) {
+    WRITE_BACK.lock(|cell| cell.set(target));
 }
 
-/// The filter was reset: write the zero use to the tag now, not at the next periodic read.
+/// Request an early scan and write-back for the matching tag behind the closed door.
 pub fn write_now() {
     READ_NOW.signal(());
 }
@@ -55,20 +92,43 @@ pub async fn poll<B: I2c>(mut bus: B, mut reset: Output<'static>) -> ! {
     let mut errors = 0u32;
     let mut last: Option<TagRead> = None;
     loop {
+        let scan = SCAN.lock(Cell::get);
+        if !scan.enabled {
+            READ_NOW.wait().await;
+            continue;
+        }
         let target = WRITE_BACK.lock(Cell::get);
-        match rfid::scan(
+        let result = rfid::scan(
             &mut reader,
             &mut bus,
-            protected,
+            async |reader, bus, uid| {
+                let reading = protected(reader, bus, uid).await;
+                if same_scan(scan.generation) {
+                    reading
+                } else {
+                    (None, None)
+                }
+            },
             target.map(|(uid, value)| rfid::Update {
                 uid,
                 value,
                 page: USE_PAGE,
             }),
         )
-        .await
-        {
+        .await;
+        if !same_scan(scan.generation) {
+            READ_NOW.wait().await;
+            continue;
+        }
+        match result {
             Ok((tag, status)) => {
+                // A different UID revokes the old write target even if we
+                // could not authenticate it or read its use page.
+                WRITE_BACK.lock(|cell| {
+                    if cell.get().is_some_and(|(uid, _)| uid != tag.uid) {
+                        cell.set(None);
+                    }
+                });
                 match status {
                     WriteStatus::Unchanged => {}
                     WriteStatus::Confirmed { stored, value } => {
@@ -85,10 +145,12 @@ pub async fn poll<B: I2c>(mut bus: B, mut reset: Output<'static>) -> ! {
                     );
                 }
                 last = Some(tag);
-                LATEST.lock(|cell| cell.set(Some(tag)));
+                publish(Some(tag));
                 TAG.signal(tag);
             }
             Err(e) => {
+                publish(None);
+                TAG.reset();
                 errors = errors.saturating_add(1);
                 if errors.is_power_of_two() {
                     match e {
@@ -104,6 +166,19 @@ pub async fn poll<B: I2c>(mut bus: B, mut reset: Output<'static>) -> ! {
         }
         READ_NOW.wait().await;
     }
+}
+
+fn same_scan(generation: u32) -> bool {
+    SCAN.lock(|scan| scan.get().generation == generation)
+}
+
+fn publish(latest: Option<TagRead>) {
+    SCAN.lock(|scan| {
+        scan.set(Scan {
+            latest,
+            ..scan.get()
+        })
+    });
 }
 
 /// Pages 4–7 and the stored use, after the password; both `None` when it is refused.

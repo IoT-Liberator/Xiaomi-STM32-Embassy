@@ -39,8 +39,8 @@ two outputs from each sample.
 - [Button](../mcu/crates/purifier-core/src/button.rs) classifies a press as
   long once while held, or short on release. Long thresholds are 1500 ms for
   back and 2000 ms for touch, measured from the qualified down edge. The
-  four-entry `BUTTON_PRESSES` queue feeds simulator observations. These
-  thresholds do not control the power gesture.
+  tasks log the classification through `defmt`. Only the edges control
+  the power gesture.
 
 ## Elite, 4, 4 Pro and Smartmi sampling
 
@@ -62,7 +62,7 @@ bytes, `1A 00 id 00 check`. The check bytes for IDs 1–5 are `BF 92 66 C8 3C`,
 respectively. A new `1A` restarts framing. Only validated IDs reach the gesture
 qualifier. Disabling gestures clears the decoder and the pending repeat count.
 
-The [button](../sim/cortexsim/tests/key_sampling.rs) and [touch](../sim/cortexsim/tests/key_sampling.rs)
-suites exercise the 3H path. [Product tests](../mcu/crates/ui/tests/product_keys.rs)
+The [button and touch scenarios](../sim/cortexsim/tests/key_sampling.rs)
+exercise the 3H path. [Product tests](../mcu/crates/ui/tests/product_keys.rs)
 cover timing and actions for the other boards. Electrical polarity and timing
 on those boards still require physical verification.

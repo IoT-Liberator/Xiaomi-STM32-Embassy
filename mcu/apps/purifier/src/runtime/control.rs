@@ -115,9 +115,24 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
                 link.set_stock(Some(stock));
             }
         }
+        let supervisor = status::take();
+        let door_open = supervisor.now.door_open;
+        // A brief opening may already be over when UART input wakes us.
+        // Discard the old UID before that input can set filter hours.
+        if door_open || supervisor.seen.door_open || door_was_open {
+            crate::storage::tag_task::invalidate();
+            if !door_open {
+                crate::storage::tag_task::request_read();
+            }
+        }
+        if door_open != door_was_open || supervisor.seen.door_open {
+            crate::ui::display::local_input();
+            door_was_open = door_open;
+        }
         match event {
             Either4::First(Ok(n)) => {
                 link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
+                link.observe_filter_tag(door_open, crate::storage::tag_task::latest().is_some());
                 link.on_bytes(now_ms, &input[..n], &mut ctl);
             }
             Either4::First(Err(_)) => {
@@ -166,7 +181,6 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
         let climate = th_woke_with
             .or_else(|| TH_READING.try_take())
             .map(|(at, v)| (at, (v.temp_decic, v.rh_permille)));
-        let supervisor = status::take();
         let Effects {
             air,
             th,
@@ -213,7 +227,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
             pm_fault,
             curve: None,
             motor,
-            filter_tag: crate::storage::tag_task::latest().map(|tag| link_service::FilterTag {
+            filter_tag: crate::storage::tag_task::observed().map(|tag| link_service::FilterTag {
                 uid: tag.uid,
                 pages: tag.pages,
             }),
@@ -242,14 +256,6 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
             }
         }
         was_powered = settings.power;
-        if snap.door_open != door_was_open {
-            crate::ui::display::local_input();
-            if !snap.door_open {
-                // A filter may have been changed: read its tag again.
-                crate::storage::tag_task::request_read();
-            }
-            door_was_open = snap.door_open;
-        }
         // MIIO 15:12, kept in the EEPROM: 1 shows Fahrenheit.
         let temp_unit = if link.stock().is_some_and(|s| s.temp_unit == 1) {
             purifier_ui::screens::TempUnit::Fahrenheit

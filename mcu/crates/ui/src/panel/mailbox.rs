@@ -1,3 +1,4 @@
+//! Pass status and display requests from the control loop to the rendering task.
 use crate::{Note, Overlay, Status, Ui};
 use core::cell::RefCell;
 use embassy_sync::{

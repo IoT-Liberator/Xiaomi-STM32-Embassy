@@ -530,3 +530,22 @@ fn a_step_back_in_time_while_stopped_does_not_shorten_the_interval() {
     assert_eq!(step(&mut s, 1600, Door::Closed, 0).drive, run(100));
     assert_eq!(s.stall_attempts(), 0);
 }
+
+#[test]
+fn supply_delay_neither_spends_nor_erases_the_pulseless_budget() {
+    use purifier_core::motor::Safety;
+    let mut s = Supervisor::new(Some(params()));
+    s.request(600);
+    let running =
+        |s: &mut Supervisor, t| assert!(matches!(step(s, t, Door::Closed, 0).drive, Drive::Run(_)));
+    running(&mut s, 0);
+    running(&mut s, 150);
+    s.drive_withheld();
+    // The clock is still off. Tach noise cannot clear the 150 ms already spent.
+    step(&mut s, 275, Door::Closed, 1);
+    s.drive_withheld();
+    running(&mut s, 300);
+    running(&mut s, 449);
+    assert_eq!(step(&mut s, 450, Door::Closed, 0).drive, Drive::Stop);
+    assert_eq!(s.stall_attempts(), 1);
+}

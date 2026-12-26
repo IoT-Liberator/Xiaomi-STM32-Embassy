@@ -1,7 +1,7 @@
 Board: mb3
 Suite: supervisor_deadline
-Fails: lost_supervisor_tick_stops_the_clock_and_requests_a_reset: the interrupt path did not stop the timer
-Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: the interrupt path did not stop the timer
+Fails: mb3::lost_supervisor_tick_stops_the_clock_and_requests_a_reset: the interrupt path did not stop the timer
+Fails: mb3::stalled_supervisor_is_preempted_by_the_deadline_interrupt: the interrupt path did not stop the timer
 
 --- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs

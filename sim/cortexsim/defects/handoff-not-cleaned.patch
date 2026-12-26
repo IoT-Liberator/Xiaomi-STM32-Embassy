@@ -11,6 +11,6 @@ Fails: a_request_arriving_around_the_hand_off_never_reaches_a_run_time_handler: 
      // masked, before RAM and drivers are initialised.
 -    let on_hsi = unsafe { purifier_boards::handoff::sanitize() };
 +    let on_hsi = true;
-     // A hang from here on ends in a reset. The loader, which may have its window open for
-     // 20 s, never runs with it.
+     // A hang from here on ends in a reset. Start the watchdog only after
+     // the loader has closed its update window and handed over the slot.
      purifier_boards::watchdog::start();

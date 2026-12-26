@@ -1,16 +1,17 @@
 # 3H stock bootloader, update and recovery
 
 This reference covers the AC-M6-B01 bootloader captured with firmware v17.
-For other products see [image formats](IMAGE_FORMAT.md).
+For startup on all five boards see the [original firmware tests](../sim/stock-bootloader/README.md#original-firmware-startup).
+Only the full 3H flash input contains the loader examined here.
 
 **Reproduction.** The Rust [bootloader tests](../sim/stock-bootloader/README.md)
 run both the unmodified loader from sectors 0–1 and a public stand-in on
 CortexSim. Build the packed application and stand-ins as described there.
 To include the original, set `AP3H_STOCK_FLASH` to an external 512 KiB
-capture and run the following command from `sim/cortexsim`.
+capture and run the following command from `mcu/`.
 
 ```sh
-cargo test --release --locked --test bootloader -- --include-ignored
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader -- --include-ignored
 ```
 
 Most cases supply synthetic slots, a flag byte and a scripted host. The
@@ -351,8 +352,11 @@ about the original loader. Other revisions or units may differ.
   comparisons cover the selected cases only.
   [T `decision::deterministic`, `observation::staged_boot_is_independent_of_host_slice_length`,
   `transfer::schedule`]
-- **Flash.** Watchpoints record erases and programmed bytes. The harness
-  checks loader contents, programmed byte counts and strict model errors.
+- **Flash.** The [bus monitor](../sim/stock-bootloader/observation/bus.rs)
+  checks that the controller accepts each erase request. The [machine](../sim/stock-bootloader/machine.rs)
+  compares requested and stored bytes at program watchpoints and records
+  overlap in the oversized case. It checks loader contents, programmed
+  byte counts and strict model errors.
   Recovery tests use the flash state described in §7. Programming already
   written cells in the oversized image case depends on flash model
   semantics. Option bytes, protection and analogue failure modes remain

@@ -31,13 +31,13 @@ A peripheral added to either port must use the effective frequencies.
 | Component | Shared behavior | Board-specific decisions |
 | --- | --- | --- |
 | [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | The cycle requests RPM. The 3H clock uses whole Hz. |
-| [Speed profiles](../mcu/crates/profiles/src/lib.rs) | Auto bands, Favorite levels and optional Manual speeds | 3H can restore calibrated tables. Its continuous [AutoCurve](AUTO_CURVE.md) activates when the companion writes its parameters. |
+| [Speed profiles](../mcu/crates/profiles/src/lib.rs) | Auto bands, Favorite levels, optional Manual speeds and [AutoCurve](AUTO_CURVE.md) after the host supplies parameters | 3H can restore calibrated tables. Elite and 4 Pro can use the coarse index. |
 | [Motor supervision](SUPERVISOR.md) | Limits, minimum change interval, stall detection and retries | [Pin routing, timer encoding, contacts and deadlines](DRIVERS_DOOR_FAN.md) |
 | [Sensor services](../mcu/crates/purifier-sensors/src/) | Particle frames, Sensirion checksums and filter accounting primitives | [Product adapters](../mcu/crates/product-inputs/src/) select the frame fields and compensation. |
 | [EEPROM storage](../mcu/crates/purifier-storage/src/) | Verified reads, field updates and write verification | [Layout maps](../mcu/crates/purifier-storage/src/layout/) define slot addresses, widths and write permissions for the five boards. |
 | [Panel](../mcu/crates/ui/PANEL.md) | Rendering, one 6,144-byte framebuffer, brightness and overlays | OLED commands, key roles, gestures, buzzer and indicator wiring vary. See the [display gallery](UI_GALLERY.md). |
 | [MIIO](LINK_SERVICE.md) | Session handling, a controller paired with the right wire profile and [negotiated extensions](MIIO_EXTENSIONS.md#applicability) | Identity, property addresses, units and optional sensors differ. |
-| [Build and image tools](BUILD_TARGETS.md) | One board and one memory map per Cargo invocation | Only the 3H owns its [boot protocol](STOCK_BOOTLOADER.md), recovery record and update flag. |
+| [Build and image tools](BUILD_TARGETS.md) | One board and one memory map per Cargo invocation | [Update entry](UPDATE_ENTRY.md) uses the 3H flag, a page mark on 4, 4 Pro and Smartmi, or Elite's in-application receiver. |
 
 ## Model behavior
 
@@ -64,7 +64,8 @@ A peripheral added to either port must use the effective frequencies.
   in a row without a frame drop it and report fault 1. The original firmware of
   the 4 Pro reports it at the third, that of the 4 never does.
 * The particle sensor of Elite and Smartmi runs with the unit, on Smartmi 2 s
-  longer. Silence for 14 s is a fault.
+  longer. After waking, the controller can [retain a previous sample](DRIVER_PMS.md#frame-and-freshness)
+  for 14 s. The fault timer counts 5 s from the last submission.
 * An open door or lid switches the unit off on all four. Power on while it is open
   is refused with code 1 on 4 and 4 Pro. Elite and Smartmi accept it and stay off.
 * The 4 and 4 Pro show the air quality in two lights. All four have
@@ -73,8 +74,8 @@ A peripheral added to either port must use the effective frequencies.
 * [Storage](../mcu/apps/purifier/src/storage/slots.rs) reads the mapped
   prefix twice and writes changed fields with separate read-back. The 4
   family expects `smartmi_air_va2`. Elite and Smartmi have no confirmed
-  identity marker. Board selection determines the layout. A persistently
-  unreadable write can leave later changes waiting. Smartmi stores gesture
+  identity marker. Board selection determines the layout. The [write cursor](DRIVER_EEPROM.md#elite-4-4-pro-and-smartmi)
+  advances even when verification fails. Smartmi stores gesture
   enable at `0x45` and checkpoints its 24-byte TVOC state at `0x2e0` on
   power-off. Its child lock is volatile.
 * All four take the [filter life](FILTER_LIFE.md) from the tag. The alternate
@@ -86,7 +87,8 @@ A peripheral added to either port must use the effective frequencies.
   [restart rule](FAULT_STOP.md#after-a-stop-on-all-five) of the 3H.
   Masked interrupts, power stages, real fan feedback, sensor calibration,
   filter hardware and physical clock stability remain unqualified.
-* [H42 readings](DRIVER_PMS.md#h42-calibration) have one conversion on all boards.
+* 3H, 4 and 4 Pro share the [H42 conversion](DRIVER_PMS.md#h42-calibration).
+  Elite and Smartmi accept only H44.
 
 ## Verification by model
 
@@ -94,7 +96,9 @@ The [table of unit runs](UNITS.md) says what has run where. The 3H application
 has run on a physical AC-M6-B01 with both the original ESP32 and the companion
 firmware. The original bootloader has installed
 the Rust application and restored v17 on a 3H. These observations refer
-to the tested unit and builds. They do not establish that every
+to the tested units and builds. The [4 Pro](PINMAP_VB4.md#verification)
+also ran the Rust firmware and returned to the original firmware.
+These observations do not establish that every
 combination of board, firmware and bootloader works.
 
 All five boards have [register-level tests](../mcu/boards/purifier-boards/PORTS.md)

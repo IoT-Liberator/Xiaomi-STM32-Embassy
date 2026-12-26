@@ -10,8 +10,10 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 
 - The fan stops first, and with it the ionizer, plasma and UV. Then the controller
   resets.
-- The [3 s watchdog](../mcu/boards/purifier-boards/src/drivers/watchdog.rs) resets
-  a stalled controller even when all interrupts are masked.
+- The [watchdog](../mcu/boards/purifier-boards/src/drivers/watchdog.rs)
+  has a nominal 3 s timeout during normal operation and can reset the
+  controller with all interrupts masked. The [Elite receiver](../mcu/boards/purifier-boards/src/boot/receive.rs)
+  extends it during updates to allow time for flash erasure.
 - Before the [healthy mark](BOOT_ATTEMPT.md) the start counts as failed.
 - After it the firmware starts again in the saved mode. The third such stop keeps it
   stopped until a power cycle. Ten minutes of good running clear the count.
@@ -34,17 +36,23 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 
 The four share the [start code](../mcu/boards/purifier-boards/src/boot/start.rs). The
 record is in backup data registers 9 and 10, the count of late stops in 11 and the
-notes in 7, 8, 12 and 13. They survive a reset whatever the loader does with RAM. The
+notes in 7, 8, 12 and 13. Register 14 retains the motor fault latch. They survive a reset whatever the loader does with RAM. The
 original firmware of the 4 Pro uses registers 1 and 2. A power cycle starts a new
 count.
 
-- The healthy mark comes after six slices of 500 ms in which both executors ran.
+- The healthy mark requires six consecutive 500 ms slices with motor
+  progress. The 4, 4 Pro and Smartmi also require a host answer.
 - The watchdog runs from the first instructions on. The [motor deadline](SUPERVISOR_DEADLINE.md) protects the fan independently.
-  Only a thread-mode task that sees supervisor progress feeds the watchdog.
+  During normal operation the [health task](../mcu/apps/purifier/src/health.rs)
+  feeds the watchdog when it sees supervisor progress. Startup, update and
+  the stopped state have their own feeds.
 - Before RAM is initialised the code masks interrupts, selects its own stack and
-  switches off SysTick and every interrupt line. On 4 Pro it also puts the clock, DMA
-  and peripherals back to reset. What the loaders leave behind is not known, nor
-  which pins of the other boards the Wi-Fi module depends on.
+  switches off SysTick and every interrupt line. On 4, 4 Pro and Smartmi
+  it switches to the internal oscillator and stops the PLL before changing
+  its multiplier. On 4 Pro it also keeps PC8 high and resets DMA and the
+  other peripherals. The [startup scenarios](../sim/cortexsim/tests/startup.rs)
+  supply a synthetic initial state. The actual loader state and the Wi-Fi
+  supply pins on the other boards remain unconfirmed.
 
 ## 3H runtime
 
@@ -65,6 +73,13 @@ logger can lose the message.
 
 ## Simulation coverage
 
+The [interrupt scenarios](../sim/cortexsim/tests/fault_stop.rs)
+pend an unused interrupt before and after the healthy mark. The
+transfer boards must stop the fan timer, request a software reset,
+count the restart and report the fault through `91:7`. The [3H cases](../sim/cortexsim/tests/fault_stop/slot.rs)
+inspect retained RAM and the fault log. The [buzzer tests](../sim/cortexsim/tests/buzzer.rs)
+inject a fault with a damaged boot record to inspect the halted outputs.
+
 The injected undefined instruction escalates to HardFault, because UsageFault
 is disabled, as on hardware. The scenarios do not provoke a real stack
 overflow. The HardFault test jumps to the handler with an exhausted MSP; it
@@ -77,22 +92,24 @@ Neither test establishes physical fan stop behavior.
 
 ## Known limits
 
-A lost TIM4 tick, a spinning task or a core lockup closes the fan clock gate within the
-deadline. A blocked logger, or any other critical section that does not end, does not hold off
-the interrupt stop: critical sections leave the deadline interrupt enabled. Only
-PRIMASK and a processor that executes nothing leave the gate alone.
-The RTT log never blocks. Physical stop behaviour
-remains unverified; see [SUPERVISOR_DEADLINE.md](SUPERVISOR_DEADLINE.md).
+A lost supervisor tick or a stalled motor executor leaves the fan clock
+gate to close at the [deadline](SUPERVISOR_DEADLINE.md). A stalled thread
+alone can leave the motor executor running until the watchdog resets the unit. A blocked logger, or any other critical section that does not end, does not hold off
+the interrupt stop: critical sections leave the deadline interrupt enabled. If the CPU stalls, PRIMASK stays set or the timer interrupts are disabled,
+the gate must stop the clock without a handler. Physical stop behaviour
+remains unverified. See [the deadline tests](SUPERVISOR_DEADLINE.md).
 
 ## Debug halts on 3H
 
 A probe halts the core briefly when it attaches, reads or writes memory, or detaches. The supervisor
 deadline on TIM4 would keep counting through such a halt, and the next run of the core would take the
-missed-deadline stop. The firmware therefore sets `DBGMCU_APB1_FZ` for TIM2, TIM4 and the watchdog before it starts the watchdog
-(`purifier_boards::debug_halt`): all three stop while the core is halted, so a debug halt is invisible to the
-supervisor and to Embassy time. The fan clock (TIM5) and the buzzer (TIM8) keep running. Without a
-debugger the bits have no effect. A probe that halts the core before `main` has run (for example,
-right after a power-on) can still trip the deadline once.
+missed-deadline stop. The [3H watchdog startup](../mcu/boards/purifier-boards/src/drivers/watchdog.rs)
+sets `DBGMCU_APB1_FZ` for TIM2, TIM4 and the watchdog before arming
+the watchdog. [Runtime startup](../mcu/apps/purifier/src/runtime/ports.rs)
+repeats this step. Those three timers stop during a debug halt while
+the fan clock (TIM5) and buzzer (TIM8) continue. The other four boards
+set their [freeze bits](../mcu/boards/purifier-boards/src/drivers/debug_halt.rs)
+when [starting the motor executor](../mcu/boards/purifier-boards/src/drivers/deadline.rs).
 
 The freeze alone does not hold: attaching to the running firmware with probe-rs 0.32 through an
 ST-Link V2 clears `DBGMCU_APB1_FZ`, as observed on the bench. The halt would then trip the deadline and

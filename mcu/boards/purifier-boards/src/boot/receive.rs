@@ -74,11 +74,12 @@ fn ready() -> bool {
     send(b"result \"ready\"\r");
     // Nobody listened during the erases and while this went out. What is there now cannot
     // be the answer yet.
-    while byte(0).is_some() {}
+    let mut response = Window::new(OK_MS);
+    while response.byte(0).is_some() {}
     let mut line = [0; 5];
     let mut len = 0usize;
     let mut others = 0;
-    while let Some(byte) = byte(OK_MS) {
+    while let Some(byte) = response.byte(OK_MS) {
         if byte != b'\r' {
             if let Some(place) = line.get_mut(len) {
                 *place = byte;
@@ -104,8 +105,16 @@ fn file() -> Option<usize> {
     let mut len = 0usize;
     let mut requests = 0;
     send(&[START]);
+    // Allow the same initial wait and retry windows as a silent sender.
+    // Only a new block advances the file. Noise and duplicates do not.
+    const PROGRESS_MS: u32 = QUIET_MS * (REQUESTS as u32 + 1);
+    let mut progress = Window::new(PROGRESS_MS);
     loop {
-        let answer = match byte(QUIET_MS).map(|b| receiver.byte(b)) {
+        let input = progress.byte(QUIET_MS);
+        if progress.expired() {
+            return give_up();
+        }
+        let answer = match input.map(|b| receiver.byte(b)) {
             Some(Got::More) => continue,
             Some(Got::Block) => {
                 if len >= AREA_LEN || !program(AREA + len as u32, receiver.data()) {
@@ -113,6 +122,7 @@ fn file() -> Option<usize> {
                 }
                 len += DATA;
                 requests = 0;
+                progress = Window::new(PROGRESS_MS);
                 ACK
             }
             Some(Got::Again) => ACK,
@@ -124,10 +134,10 @@ fn file() -> Option<usize> {
             quiet_or_bad => {
                 if quiet_or_bad.is_some() {
                     // Let the rest of it pass.
-                    while byte(10).is_some() {}
+                    while progress.byte(10).is_some() {}
                 }
                 receiver.quiet();
-                if requests >= REQUESTS {
+                if progress.expired() || requests >= REQUESTS {
                     return give_up();
                 }
                 requests += 1;
@@ -160,7 +170,7 @@ fn right(received: usize) -> bool {
         // The original says so until it is heard. Three times are enough to be read.
         for _ in 0..3 {
             send(b"mcu_boot fail\r");
-            if byte(500).is_some() {
+            if Window::new(500).byte(500).is_some() {
                 break;
             }
         }
@@ -172,25 +182,49 @@ fn mark() -> bool {
     erase(MARK_SECTOR) && program(MARK, &MARK_VALUE.to_le_bytes())
 }
 
-/// Milliseconds go by on Embassy's timer, which counts microseconds.
-fn byte(limit_ms: u32) -> Option<u8> {
-    let mut last = TIM5.cnt().read() as u16;
-    let mut us = 0u32;
-    loop {
-        let status = USART1.sr().read();
-        // Reading the data clears an overrun, too: during an erase nobody listens.
-        if status.rxne() || status.ore() {
-            let byte = USART1.dr().read().0 as u8;
-            if status.rxne() {
-                return Some(byte);
-            }
+/// Poll the free-running microsecond counter even while bytes arrive.
+/// Elapsed time spans reads. Successful flash programming starts a new
+/// window, so the counter need only cover the interval between UART polls.
+struct Window {
+    last: u16,
+    remaining_us: u32,
+}
+
+impl Window {
+    fn new(ms: u32) -> Self {
+        Self {
+            last: TIM5.cnt().read() as u16,
+            remaining_us: ms * 1000,
         }
-        let now = TIM5.cnt().read() as u16;
-        us += u32::from(now.wrapping_sub(last));
-        last = now;
-        start::feed_watchdog();
-        if us >= limit_ms * 1000 {
-            return None;
+    }
+
+    fn expired(&self) -> bool {
+        self.remaining_us == 0
+    }
+
+    fn byte(&mut self, quiet_ms: u32) -> Option<u8> {
+        let mut quiet_us = quiet_ms * 1000;
+        loop {
+            let now = TIM5.cnt().read() as u16;
+            let elapsed = u32::from(now.wrapping_sub(self.last));
+            self.last = now;
+            self.remaining_us = self.remaining_us.saturating_sub(elapsed);
+            if self.expired() {
+                return None;
+            }
+            let status = USART1.sr().read();
+            // The data read also clears an overrun from the erase.
+            if status.rxne() || status.ore() {
+                let byte = USART1.dr().read().0 as u8;
+                if status.rxne() {
+                    return Some(byte);
+                }
+            }
+            start::feed_watchdog();
+            quiet_us = quiet_us.saturating_sub(elapsed);
+            if quiet_us == 0 {
+                return None;
+            }
         }
     }
 }

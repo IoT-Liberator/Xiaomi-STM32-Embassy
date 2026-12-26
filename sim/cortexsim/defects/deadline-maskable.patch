@@ -1,7 +1,7 @@
 Board: mb3
 Suite: supervisor_deadline
-Fails: only_the_supervisor_deadline_is_above_the_critical_section_mask: the supervisor deadline is not above the critical-section mask
-Fails: supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt: the interrupt path did not stop the timer inside a critical section
+Fails: mb3::only_the_supervisor_deadline_is_above_the_critical_section_mask: the supervisor deadline is not above the critical-section mask
+Fails: mb3::supervisor_starved_by_a_critical_section_is_stopped_by_the_deadline_interrupt: the interrupt path did not stop the timer inside a critical section
 
 --- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs

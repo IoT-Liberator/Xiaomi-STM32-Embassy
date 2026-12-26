@@ -1,6 +1,6 @@
 Board: mb3
 Suite: buzzer
-Fails: buzzer_setting_suppresses_chirps_but_not_presses: chirp despite disabled setting
+Fails: mb3::buzzer_setting_suppresses_chirps_but_not_presses: chirp despite disabled setting
 
 --- a/mcu/apps/purifier/src/runtime/control.rs
 +++ b/mcu/apps/purifier/src/runtime/control.rs

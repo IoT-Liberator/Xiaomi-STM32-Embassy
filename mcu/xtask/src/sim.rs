@@ -14,14 +14,14 @@ const SUITES: &[(&str, &[Board])] = &[
     ("boards_with_loader_mark", &[Mb5, Vb4, Za1]),
     ("boards_with_update_loader", &[Mb3, Mb5, Vb4, Za1]),
     ("boot_attempt", &[Mb3]),
-    ("buzzer", &[Mb3]),
+    ("buzzer", &Board::ALL),
     ("climate", &[Mb3]),
     ("curve", &Board::ALL),
     ("display", &Board::ALL),
     ("elite", &[Meb1]),
     ("events", &[Mb3]),
-    ("fault_stop", &[Mb3]),
-    ("filter", &[Mb3, Mb5, Vb4]),
+    ("fault_stop", &Board::ALL),
+    ("filter", &Board::ALL),
     ("four_pro", &[Vb4]),
     ("functions", &Board::ALL),
     ("gestures", &[Mb3]),
@@ -35,16 +35,26 @@ const SUITES: &[(&str, &[Board])] = &[
     ("sensor_bus", &Board::ALL),
     ("settings_memory", &[Mb3]),
     ("smoke", &[Mb3]),
-    ("supervisor_deadline", &[Mb3]),
+    ("startup", &Board::ALL),
+    ("supervisor_deadline", &Board::ALL),
     ("update", &[Mb3]),
 ];
 
 /// `cargo test` for these test files. Without `file` the scenarios run the program inside
 /// the ELF.
-pub fn command(board: Board, elf: &Path, file: Option<&Path>, suites: &[&str]) -> Result<Command> {
+pub fn command(
+    board: Board,
+    elf: &Path,
+    file: Option<&Path>,
+    suites: &[&str],
+    opts: CargoOpts,
+) -> Result<Command> {
     let mut c = Command::new("cargo");
     c.current_dir(crate::cargo::root()?.join("../sim/cortexsim"))
         .args(["test", "--release", "--locked", "--no-fail-fast"]);
+    if opts.offline {
+        c.arg("--offline");
+    }
     // This crate has its own workspace and builds for the host.
     c.env_remove("CARGO_TARGET_DIR")
         .env_remove("RUSTFLAGS")
@@ -63,8 +73,13 @@ pub fn command(board: Board, elf: &Path, file: Option<&Path>, suites: &[&str]) -
 }
 
 /// The scenarios for a board in these test files.
-pub fn scenarios(board: Board, elf: &Path, suites: &[&str]) -> Result<Vec<String>> {
-    let out = command(board, elf, None, suites)?
+pub fn scenarios(
+    board: Board,
+    elf: &Path,
+    suites: &[&str],
+    opts: CargoOpts,
+) -> Result<Vec<String>> {
+    let out = command(board, elf, None, suites, opts)?
         .args(["--", "--list", "--format", "terse"])
         .stderr(std::process::Stdio::inherit())
         .output()?;
@@ -116,11 +131,11 @@ pub fn run(
         suite.unwrap_or_default()
     );
     let (elf, file) = crate::pack::pack(board, None, opts)?;
-    let mut names = scenarios(board, &elf, &suites)?;
+    let mut names = scenarios(board, &elf, &suites, opts)?;
     names.retain(|n| words.is_empty() || words.iter().any(|w| n.contains(w)));
     // Without a name the test programs would run everything.
     ensure!(!names.is_empty(), "no such scenario for {}", board.id());
-    let out = command(board, &elf, Some(&file), &suites)?
+    let out = command(board, &elf, Some(&file), &suites, opts)?
         .args(["--", "--exact"])
         .args(&names)
         .args(options)

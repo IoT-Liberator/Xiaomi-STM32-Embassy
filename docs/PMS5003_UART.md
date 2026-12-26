@@ -140,7 +140,7 @@ The table gives complete command frames in hexadecimal.
 | PM2.5 | H42 readings are [converted](DRIVER_PMS.md#h42-calibration). The 3H H43 bench sensor repeated PM2.5 in both fields and stopped at 2300 µg/m³. |
 | Bytes 10–11 | The original 3H H42 sensor sends its fan speed here. Elite and 4 Pro can use these bytes as a [unitless coarse index](DRIVER_PMS.md#h44-secondary-channel) on H44. |
 | Bytes 28–29 | The 3H bench sensors sent `9A 00` (H42) and `80 00` (H43). Elite uses the low nibble of byte 29 to select the secondary channel. |
-| Host commands | 3H Rust sends [Cubic identity requests](PM2008M_UART.md) when its first valid frame is H43. The 4 and 4 Pro do the same, Elite and Smartmi send none. |
+| Host commands | 3H, 4 and 4 Pro send [Cubic identity requests](PM2008M_UART.md) on an initial H43 frame or a [confirmed switch](DRIVER_PMS.md#h43-identity-and-calibration) to H43. Elite and Smartmi send none. |
 
 The 3H v17 handler at `0x0801FFC2` uses `42 4D 59 00 01 00 E9` and
 `42 4D 59 00 00 00 E8` with a 500 ms transmit timeout. Its three call sites

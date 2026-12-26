@@ -107,6 +107,20 @@ const CELL_COUNT: usize = 34;
 const FILTER_UID_ADDRESS: u16 = 0x0400;
 /// Top byte of [`Cell::FILTER_UID_HI`] when the words hold a UID.
 const FILTER_UID_TAG: u8 = 0x5A;
+const FILTER_UID_UPDATING: u8 = 0;
+pub(crate) const FILTER_UID_RECORD: [usize; 2] =
+    [Cell::FILTER_UID_LO.index(), Cell::FILTER_UID_HI.index()];
+
+/// Whether the saved filter use can be associated with an RFID tag.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FilterUid {
+    /// The stock image has never stored a UID. The original filter use still applies.
+    Unset,
+    /// The UID and use may be from different updates. Reconcile from a readable tag.
+    Interrupted,
+    /// A complete association.
+    Known([u8; 7]),
+}
 /// Name and address of each cell, in [`Cell`] order.
 const CELLS: [(&str, u16); CELL_COUNT] = [
     ("filter_use", 0x0244),
@@ -175,9 +189,32 @@ pub fn uid_words(uid: [u8; 7]) -> [u32; 2] {
 /// Read the private extension when it has a valid tag.
 #[must_use]
 pub fn filter_uid(words: [u32; 2]) -> Option<[u8; 7]> {
+    match filter_uid_state(words) {
+        FilterUid::Known(uid) => Some(uid),
+        FilterUid::Unset | FilterUid::Interrupted => None,
+    }
+}
+
+/// Decode the existing UID and validity bytes, including incomplete writes.
+#[must_use]
+pub fn filter_uid_state(words: [u32; 2]) -> FilterUid {
     let lo = words[0].to_le_bytes();
     let hi = words[1].to_le_bytes();
-    (hi[3] == FILTER_UID_TAG).then_some([lo[0], lo[1], lo[2], lo[3], hi[0], hi[1], hi[2]])
+    let uid = [lo[0], lo[1], lo[2], lo[3], hi[0], hi[1], hi[2]];
+    if hi[3] == FILTER_UID_TAG && uid != [0xff; 7] {
+        FilterUid::Known(uid)
+    } else if words == [u32::MAX; 2] {
+        FilterUid::Unset
+    } else {
+        FilterUid::Interrupted
+    }
+}
+
+pub(crate) fn unconfirmed_uid(mut words: [u32; 2]) -> [u32; 2] {
+    let mut hi = words[1].to_le_bytes();
+    hi[3] = FILTER_UID_UPDATING;
+    words[1] = u32::from_le_bytes(hi);
+    words
 }
 
 #[cfg(test)]

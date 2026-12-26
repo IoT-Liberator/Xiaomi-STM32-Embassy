@@ -35,3 +35,8 @@ object = { version = "=0.37.3", default-features = false, features = ["read_core
 [[test]]
 name = "bootloader"
 path = "../stock-bootloader/main.rs"
+
+# Private stock images are optional, independently of the synthetic loader tests.
+[[test]]
+name = "stock"
+path = "../stock-bootloader/startup.rs"

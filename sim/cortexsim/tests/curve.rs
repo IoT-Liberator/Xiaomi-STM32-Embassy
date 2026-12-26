@@ -16,6 +16,8 @@ crate::scenarios! { [mb3] {
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     speeds::auto_steps_are_those_of_the_original,
+    curve_settings::a_curve_write_is_applied_and_reported,
+    curve_settings::the_first_write_puts_the_curve_in_use_until_a_restart,
 } }
 
 mod favorite {

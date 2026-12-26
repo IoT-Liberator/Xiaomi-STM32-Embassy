@@ -7,7 +7,7 @@
 //!
 //! * its reset entry masks interrupts with its first instruction;
 //! * a left-over request masks interrupts and resumes; a fault requests a system reset;
-//! * `main` selects the run-time table (the `cortex-m-rt` one, right behind this one) only
+//! * `runtime::ports::start` selects the run-time table (the `cortex-m-rt` one, right behind this one) only
 //!   after RAM is initialised, and unmasks interrupts once every driver exists and every
 //!   interrupt line has its priority.
 //!
@@ -166,8 +166,8 @@ extern "C" fn handoff_sanitize() {
     // SAFETY: reached only from `__pre_init`: once per reset, thread mode, interrupts
     // masked, before RAM and drivers are initialised.
     let on_hsi = unsafe { purifier_boards::handoff::sanitize() };
-    // A hang from here on ends in a reset. The loader, which may have its window open for
-    // 20 s, never runs with it.
+    // A hang from here on ends in a reset. Start the watchdog only after
+    // the loader has closed its update window and handed over the slot.
     purifier_boards::watchdog::start();
     if !on_hsi {
         cortex_m::peripheral::SCB::sys_reset();

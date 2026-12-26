@@ -3,9 +3,9 @@
 All five [purifier profiles](PURIFIER_PROFILES.md) use the same 128 × 96 grayscale
 frame. The [renderer](UI_OLED.md) sees logical pixels. The board owns reset and
 SPI2, and the controller driver translates a visible rectangle to RAM addresses.
-The table describes the implemented profiles. Elite, 4, 4 Pro and Smartmi run in
-simulation. Their command sets describe compatible interfaces and do not establish
-the exact controller marking on every panel revision.
+The table describes the implemented profiles. All five run in simulation.
+The [3H and 4 Pro](UNITS.md) have also run on hardware. Compatible command
+sets alone cannot identify the controller on every panel revision.
 
 ## Board connections
 
@@ -104,6 +104,9 @@ during the pause. A disconnected panel can stay dark without reporting any error
 on this transmit-only bus.
 
 [Panel tests](../mcu/crates/ui/tests) cover command order, frame
-contents and recovery. The [3H display suite](../sim/cortexsim/tests/display/oled_frames.rs)
-and [other product simulations](../sim/cortexsim/tests/display/panel_and_lights.rs) exercise
-the board paths. Wire timing and optical appearance need physical measurements.
+contents and recovery. The [display suite](../sim/cortexsim/tests/display.rs)
+compares a pairing page on all five boards and checks that cancellation
+and expiry dismiss the QR code. The [window overlay](../sim/cortexsim/tests/display/oled_frames.rs)
+and [model-specific images](../sim/cortexsim/tests/display/panel_and_lights.rs)
+exercise the board paths. Wire timing and optical appearance need
+physical measurements.

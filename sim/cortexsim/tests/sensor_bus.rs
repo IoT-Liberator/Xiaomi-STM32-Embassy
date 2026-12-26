@@ -148,3 +148,52 @@ fn a_blocked_bus_does_not_fail_the_start() {
         }
     });
 }
+
+#[path = "sensor_bus/climate.rs"]
+mod climate;
+
+// The 3H has its own streaming SHT3x checks in climate.rs. The four others
+// fetch temperature and humidity in the main loop, including Smartmi's SHT3x.
+crate::scenarios! { [meb1, mb5, vb4, za1] {
+    climate::corrupt_climate_frames_expire_and_valid_measurements_resume,
+    climate::a_silent_climate_sensor_raises_and_clears_the_fault,
+} }
+
+mod periodic {
+    crate::scenarios! { [za1] {
+        climate::periodic_measurement_resumes_after_the_sensor_loses_its_mode,
+    } }
+}
+
+mod separate {
+    crate::scenarios! { [mb3, meb1, za1] {
+        climate::a_blocked_second_bus_leaves_storage_working_and_recovers,
+    } }
+}
+
+mod gas {
+    use super::*;
+    crate::scenarios! { [za1] {
+        gas::resumes_gas_measurements_after_a_silent_start,
+    } }
+
+    pub fn resumes_gas_measurements_after_a_silent_start() {
+        let mut u = Unit::startup();
+        let gas = u.transfer().gas.as_ref().unwrap().clone();
+        gas.borrow_mut().silent = true;
+        u.run(4000);
+        assert_eq!(gas.borrow().measurements, 0);
+        gas.borrow_mut().silent = false;
+        u.on();
+        // Humidity compensation is sent on the sixth good measurement.
+        u.run(3000);
+        assert!(gas.borrow().measurements > 0, "gas identification did not resume");
+        assert!(gas.borrow().compensations > 0, "no humidity compensation");
+        assert!(u.number((3, 1)).is_some());
+        gas.borrow_mut().power_cut();
+        let before = gas.borrow().measurements;
+        u.run(5000);
+        assert!(gas.borrow().measurements > before, "measurement did not recover");
+        assert_eq!(u.resets(), 0);
+    }
+}

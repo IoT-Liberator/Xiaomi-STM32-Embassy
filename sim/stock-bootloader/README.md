@@ -1,13 +1,50 @@
-# Boot and recovery on the 3H controller
+# Original firmware startup and 3H loader recovery
 
-Start here to follow the controller from power-on through slot selection,
-an update over MIIO and XMODEM, or recovery after a failed start. This is
-a Rust test target in the [CortexSim workspace](../cortexsim/Cargo.toml).
-It uses the same pinned CPU and STM32F412 model as the [board scenarios](../cortexsim/README.md).
+The [CortexSim workspace](../cortexsim/Cargo.toml) defines two test targets.
+`stock` observes the same MIIO startup signals from original firmware on
+each supported controller. `bootloader` examines the 3H loader's slot
+selection, transfer and recovery in detail. Both use the same simulator
+revision as the [Rust firmware scenarios](../cortexsim/README.md).
+
+## Original firmware startup
+
+[The startup test](startup.rs) runs each selected image for 8 s of virtual
+time with a simulated host. It requires zero resets and checks that the
+expected `model` line, `mcu_version` with four decimal digits and a
+`get_down` poll occur in that order. The test checks the version format
+without requiring a particular revision.
+
+| Model | Private file variable | Starting point | Accesses permitted by `check_accesses` when the simulator reports an error |
+| --- | --- | --- | --- |
+| 3H | `PEMU_MB3_STOCK` | Full 512 KiB flash, including the loader | None |
+| Elite | `PEMU_MEB1_STOCK` | Transfer, application vectors | None |
+| 4 | `PEMU_MB5_STOCK` | Transfer, application vectors | Listed writes to the boot alias and timer registers |
+| 4 Pro | `PEMU_VB4_STOCK` | Transfer, application vectors | Listed writes to the boot alias, flash and timer registers |
+| Smartmi | `PEMU_ZA1_STOCK` | Transfer, application vectors | Listed timer register writes |
+
+Use absolute paths to local images outside the repository. From `mcu/`
+run one case or all five. A missing input fails its selected case.
+
+```sh
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored mb3
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored
+```
+
+These cases are ignored by default. They collect model errors throughout
+the run. Of the accesses flagged by the simulator, only the listed writes
+are accepted.
+After the run the test compares flash with the entire input on 3H
+and with the loaded [transfer payload](../../docs/IMAGE_FORMAT.md)
+on the other boards. The exceptions belong only to
+this original firmware test. The four transfer files contain no loader,
+so they give no evidence of loader acceptance, installation or recovery.
+
+## 3H loader
+
 The [bootloader reference](../../docs/STOCK_BOOTLOADER.md) identifies the
 observations that apply to the original AC-M6-B01.
 
-## Choose a starting point
+### Choose a starting point
 
 | Starting state | Execution | Evidence |
 | --- | --- | --- |
@@ -21,14 +58,16 @@ to a device. Each power cut affects a private in-memory flash image.
 
 ## Public tests
 
-Run these commands from the repository root with the [MCU toolchain](../../mcu/rust-toolchain.toml)
-and [Arm linker](../../docs/LOCAL_VALIDATION.md). Both sets of inputs are
-required for the complete public run.
+From `mcu/`, build the 3H slot and [the two stand-ins](../standin/README.md#local-build-and-tests)
+before running the complete public suite. Use the [firmware toolchain and
+linker](../../docs/LOCAL_VALIDATION.md). The stand-ins have their own
+Cargo target and linker configuration.
 
 ```sh
-(cd mcu && XTASK_LOCKED=1 cargo xtask pack --board mb3)
-(cd sim/standin && cargo build --release --locked)
-(cd sim/cortexsim && cargo test --release --locked --test bootloader)
+cargo xtask pack --board mb3 --locked
+toolchain=$(rustup show active-toolchain | cut -d ' ' -f1)
+(cd ../sim/standin && cargo +"$toolchain" build --release --locked)
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader
 ```
 
 [CI](../../docs/CI.md) runs the application group with the packed image
@@ -39,13 +78,15 @@ and the other public tests with the stand-ins. Use `-- application::` or
 
 To include comparisons against the original loader, supply an absolute
 path to a 512 KiB 3H flash capture in `AP3H_STOCK_FLASH`. Keep it outside
-the repository. From `sim/cortexsim` run the following command.
+the repository. This variable belongs to `bootloader`. The independent
+`stock` test uses `PEMU_MB3_STOCK`. From `mcu/`, after preparing the public
+inputs, run the following command.
 
 ```sh
-cargo test --release --locked --test bootloader -- --include-ignored
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader -- --include-ignored
 ```
 
-The default run reports these tests as ignored even when a file exists.
+The default bootloader run reports private tests as ignored even when a file exists.
 Selecting them requires a valid capture. An explicit missing input fails
 the test. [Image selection](image.rs) tries the direct override first,
 then `AP3H_EVIDENCE_DIR` with `analysis/v21-rollback/current-flash-read1.bin`

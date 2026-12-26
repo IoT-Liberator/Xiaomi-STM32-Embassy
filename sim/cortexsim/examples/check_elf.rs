@@ -26,21 +26,21 @@ fn main() {
                 return;
             }
             "--target-dir" => dir = args.next().expect("expected target directory").into(),
-            id => models.push(
-                profile::PROFILES
-                    .iter()
-                    .find(|p| p.id == id)
-                    .unwrap_or_else(|| panic!("unknown board {id}")),
-            ),
+            id => models.push(id.parse::<slot_image::Model>().expect("unknown product")),
         }
     }
     if models.is_empty() {
-        models.extend(profile::PROFILES);
+        models.extend(slot_image::Model::ALL);
     }
     let nm = linked::llvm_nm();
-    for p in models {
+    for model in models {
+        let board = model.hardware().reference().id();
+        let p = profile::PROFILES
+            .iter()
+            .find(|p| p.id == board)
+            .expect("register profile");
         let path = dir
-            .join(p.id)
+            .join(model.id())
             .join("thumbv7em-none-eabihf/release/purifier");
         let mut probe = machine::Probe::boot(p, &path, &nm);
         probe.pins();
@@ -48,7 +48,7 @@ fn main() {
         probe.motor();
         println!(
             "PASS {} pins={} motor={} fg=225 contacts={} deadline=20 sha256={}",
-            p.id,
+            model.id(),
             p.pin_count,
             p.rpm.len(),
             1 + usize::from(p.lines.2.is_some()),

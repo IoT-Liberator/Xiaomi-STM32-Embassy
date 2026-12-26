@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- One CortexSim revision runs the packed applications, register checks and
+  [boot tests](sim/stock-bootloader/README.md). Local original images can
+  exercise startup on all five boards. Only a full capture includes a loader.
+  The display asset generator also runs in Rust.
+- The motor stall timer counts applied drive, excluding the Elite supply lead.
+  The Elite receiver returns to the application if UART noise prevents progress.
+- Smartmi restarts climate and gas measurements after a lost initialization.
+  The 3H pairs filter identity with verified use and discards a stale tag
+  when the door opens. A later complete scan can replace an incomplete one.
+
 - One application, board crate and UI crate for all five models. Each board has
   its own packed file. All use the RPM control cycle, independent 5 ms motor
   task, 20 ms timer gate, DMA display and verified settings writer.

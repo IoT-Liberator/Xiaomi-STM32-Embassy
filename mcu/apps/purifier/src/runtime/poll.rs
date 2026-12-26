@@ -6,7 +6,6 @@ use crate::MODEL;
 use crate::{health, motor, note, storage};
 use embassy_executor::Spawner;
 use embassy_time::{Instant, Timer};
-use embedded_hal_async::i2c::I2c;
 use link_service::LINE_OUT;
 use product_inputs::Hardware;
 use purifier::{Appliance, product};
@@ -38,7 +37,7 @@ fn ms() -> u64 {
     Instant::now().as_millis()
 }
 
-use crate::sensors::climate_poll::{climate, gas_read, init_gas};
+use crate::sensors::climate_poll::{Climate, gas_read, init_gas};
 use crate::ui::keys::read_panel;
 
 pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
@@ -56,10 +55,8 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
     Timer::after_millis(20).await;
     panel.ui().boot(ms());
     spawner.spawn(display(ports.take_oled()).expect("display task"));
-    if let Some(cmd) = product_inputs::climate_start(MODEL) {
-        let _ = ports.climate().write(0x44, &cmd).await;
-    }
-    let gas_feature = if MODEL.hardware() == Hardware::Za1 {
+    let mut climate = Climate::start(&mut ports).await;
+    let mut gas_feature = if MODEL.hardware() == Hardware::Za1 {
         init_gas(&mut ports).await
     } else {
         None
@@ -126,7 +123,7 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
         note::step(note::CLIMATE);
         if now >= next_climate {
             next_climate = now.saturating_add(1000);
-            let reading = climate(&mut ports).await;
+            let reading = climate.sample(&mut ports).await;
             if let Some(r) = reading {
                 app.climate(ms(), r);
             }
@@ -135,7 +132,13 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
                     gas_read(&mut ports, &mut gas_state, reading.filter(|_| compensate)).await;
                 if app.link.product.gas.is_some() {
                     store.note_gas(&gas_state);
+                } else {
+                    gas_feature = None;
                 }
+            } else if MODEL.hardware() == Hardware::Za1 {
+                // A failed startup or a sensor power cut loses measurement
+                // mode. Re-identify on the climate cadence before sampling.
+                gas_feature = init_gas(&mut ports).await;
             }
         }
         note::step(note::DISPLAY);

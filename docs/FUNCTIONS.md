@@ -5,6 +5,13 @@ reads this table and tries every row on the packed file of every model. A
 function marked **yes** must work there. A letter names the reason below why a
 model does without one.
 
+The update row checks entry into the [update procedure](UPDATE_ENTRY.md).
+The simulated host offers an update without sending a file and observes
+a reset. Separate [Elite transfers](../sim/cortexsim/tests/elite.rs) and
+[slot tests](../sim/stock-bootloader/README.md) exercise reception and
+recovery. [Restart tests](../sim/cortexsim/tests/restart.rs) examine what
+runs after a reset.
+
 | Function | 3H | Elite | 4 | 4 Pro | Smartmi |
 |---|---|---|---|---|---|
 | Settings: power, mode, favorite, lock, sound, brightness | yes | yes | yes | yes | yes |

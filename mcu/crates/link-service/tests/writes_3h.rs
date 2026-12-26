@@ -220,3 +220,42 @@ fn a_batch_that_arrives_in_two_parts_sets_level_and_mode() {
     assert_eq!(ctl.settings().mode, Mode::Manual);
     assert_eq!(ctl.settings().fan_level, 1);
 }
+
+#[test]
+fn filter_hours_require_a_current_tag_behind_a_closed_door() {
+    use link_service::{FilterTag, LINE_OUT, Snapshot};
+    for (door_open, lost_before_reply, accepted) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mut ctl = ctl();
+        let mut link = new_link();
+        link.set_stock(Some(eeprom_values()));
+        identify(&mut link, &mut ctl);
+        let snap = Snapshot {
+            door_open,
+            filter_tag: Some(FilterTag {
+                uid: [1; 7],
+                pages: None,
+            }),
+            ..Snapshot::default()
+        };
+        let mut out = [0; LINE_OUT];
+        assert_eq!(
+            link.poll_tx(2, ctl.settings(), snap, &mut out),
+            Some(&b"get_down\r"[..])
+        );
+        if lost_before_reply {
+            link.observe_filter_tag(false, false);
+        }
+        link.on_bytes(3, b"down set_properties 9 2 10\r", &mut ctl);
+        let result = if accepted {
+            &b"result 9 2 0\r"[..]
+        } else {
+            &b"result 9 2 -4002\r"[..]
+        };
+        assert_eq!(pull(&mut link, &ctl, 3), result);
+        assert_eq!(link.take_filter_use(), accepted.then_some(36_000));
+    }
+}

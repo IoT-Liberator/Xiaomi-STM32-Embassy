@@ -1,3 +1,4 @@
+//! Run Cargo for the selected firmware target and record the build identity.
 use anyhow::{Context, Result, bail};
 use std::{
     env,

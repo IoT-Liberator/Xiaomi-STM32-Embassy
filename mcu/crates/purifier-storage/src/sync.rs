@@ -4,6 +4,8 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use drv_ee24::{Ee24, LoadError, PAGE};
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};
 
+mod filter_binding;
+
 /// One mapped field. Access, width, address and data interpretation belong to the codec.
 #[derive(Clone, Copy, Debug)]
 pub struct Field {
@@ -103,7 +105,9 @@ impl<C: Codec, const N: usize> Storage<C, N> {
             .then_some((target, usize::from(field.width)))
     }
 
-    /// Record a new target. Return whether the writer should wake.
+    /// Record a target for the current image. Return whether the writer should wake.
+    /// Submit live requests after the owner's successful load. Loading an image
+    /// initializes the target fields from that image.
     pub fn want(&self, index: usize, value: u32) -> bool {
         let Some((target, width)) = self.writable_scalar(index) else {
             return false;
@@ -134,7 +138,8 @@ impl<C: Codec, const N: usize> Storage<C, N> {
             .is_ok()
     }
 
-    /// Verify the caller's full buffer. Ok(false) preserves the backup while keeping writes off.
+    /// Verify the caller's full buffer and initialize the stored and target values.
+    /// Ok(false) preserves the backup while keeping writes off.
     pub async fn load<B: I2c>(
         &self,
         bus: &mut B,
@@ -196,9 +201,22 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         &self,
         bus: &mut B,
         delay: &mut D,
+        report: impl FnMut(&'static str, Sync),
+    ) {
+        self.flush_except(bus, delay, &[], report).await;
+    }
+
+    async fn flush_except<B: I2c, D: DelayNs>(
+        &self,
+        bus: &mut B,
+        delay: &mut D,
+        skip: &[usize],
         mut report: impl FnMut(&'static str, Sync),
     ) {
         for index in 0..N {
+            if skip.contains(&index) {
+                continue;
+            }
             if let Some((name, result)) = self.sync_field(index, bus, delay).await {
                 report(name, result);
                 if result == Sync::Held {

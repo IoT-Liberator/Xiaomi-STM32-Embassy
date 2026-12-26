@@ -1,3 +1,11 @@
+//! Hostile byte streams against the device parser.
+//!
+//! A MIIO line is printable ASCII (`0x20..=0x7E`) ended by CR. One LF immediately after
+//! that CR is part of the terminator. Any other byte, anywhere, poisons the line until
+//! the next CR, including backspace, DEL, a raw LF, and a 512th byte. The poison survives
+//! the reply deadline. The shared test module implements that rule. It does not call the crate.
+//! Replaying the lines it accepts on a clean device must produce the same sets, network
+//! tokens, and result lines as the raw stream.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -9,14 +17,6 @@
     clippy::assert_is_empty,
     unused_must_use
 )]
-//! Hostile byte streams against the device parser.
-//!
-//! A MIIO line is printable ASCII (`0x20..=0x7E`) ended by CR. One LF immediately after
-//! that CR is part of the terminator. Any other byte, anywhere, poisons the line until
-//! the next CR, including backspace, DEL, a raw LF, and a 512th byte. The poison survives
-//! the reply deadline. The shared test module implements that rule. It does not call the crate.
-//! Replaying the lines it accepts on a clean device must produce the same sets, network
-//! tokens, and result lines as the raw stream.
 
 mod common;
 #[path = "common/expected_lines.rs"]

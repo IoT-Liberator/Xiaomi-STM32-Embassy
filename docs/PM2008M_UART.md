@@ -1,12 +1,12 @@
 # PM2008M UART protocol
 
-Only the [3H PM task](../mcu/apps/purifier/src/sensors/particles.rs) sends Cubic requests,
-and only for an H43 sensor detected on its first valid frame. The replacement
-PM2008MZ V3 normally sends [Plantower-style frames](PMS5003_UART.md).
-On that sensor even an identity read stops the spontaneous stream.
-[3H recovery and calibration](DRIVER_PMS.md#h43-identity-and-calibration)
-describe how the task resumes reception. The 4 and 4 Pro accept H43 frames
-without running this exchange.
+The [3H PM task](../mcu/apps/purifier/src/sensors/particles.rs) and
+the [4 and 4 Pro receiver](../mcu/crates/product-inputs/src/particles.rs)
+send Cubic requests when the first valid frame is H43 or a
+[change to H43](DRIVER_PMS.md#h43-identity-and-calibration) is confirmed.
+Elite and Smartmi accept only H44. The replacement PM2008MZ V3 normally
+sends [Plantower-style frames](PMS5003_UART.md). On the 3H bench sensor
+even an identity read stopped the spontaneous stream.
 
 The tables describe the UART interface from Cubic Sensor and Instrument Co.,
 *Specification: Laser Particle Sensor Module, item PM2008M-M*, V0.3,
@@ -75,7 +75,7 @@ sequenceDiagram
 | `0x1E` | Software version | `11 01 1E D0` | — | 13 ASCII bytes, for example `PM V1.26.5.28` |
 | `0x1F` | Serial number | `11 01 1F CF` | — | 10 bytes = five big-endian 16-bit numbers |
 
-The command table describes the sensor protocol. The 3H driver uses only the three identity reads. A calibration write
+The command table describes the sensor protocol. The three boards use only the identity reads. A calibration write
 would change the sensor’s reported PM1.0, PM2.5 and PM10. Even a read can interrupt the H43 stream.
 
 The manual’s serial example `00 00 00 7E 09 07 07 0E 0D 72` decodes to 0, 126, 2311, 1806, 3442, printed as

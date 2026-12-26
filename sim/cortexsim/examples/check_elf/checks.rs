@@ -226,6 +226,20 @@ impl Probe {
                 probe.check_stopped(true);
             });
         }
+        // On the 4 Pro the lid, tachometer and key share one vector.
+        // Count the pulse even though the same interrupt must stop the fan.
+        if let Some(line) = lid.filter(|line| (5..=9).contains(line)) {
+            self.isolated(|probe| {
+                probe.edge(line, (1 << fg) | other);
+                probe.check_stopped(true);
+                assert_eq!(
+                    probe.rd(probe.symbols[EVENTS]),
+                    226,
+                    "simultaneous tach edge"
+                );
+                assert_eq!(probe.call(DRIVE, probe.motor, 1400), 0, "lid interlock");
+            });
+        }
         self.deadline();
     }
 

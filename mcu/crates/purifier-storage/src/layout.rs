@@ -194,7 +194,13 @@ impl Codec for Layout {
         self.matches(image)
     }
     fn record(&self, slot: usize) -> Option<&'static [usize]> {
-        (self.0.hardware() == Hardware::Za1 && GAS_SLOTS.contains(&slot)).then_some(&GAS_SLOTS)
+        match self.0.hardware() {
+            Hardware::Mb3 if mb3::FILTER_UID_RECORD.contains(&slot) => {
+                Some(&mb3::FILTER_UID_RECORD)
+            }
+            Hardware::Za1 if GAS_SLOTS.contains(&slot) => Some(&GAS_SLOTS),
+            _ => None,
+        }
     }
 
     fn field(&self, slot: usize) -> Option<Field> {

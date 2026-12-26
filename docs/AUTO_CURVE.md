@@ -9,9 +9,10 @@ controller the host writes them again.
 
 ## 1. Normal operation across products
 
-PM2.5 limits are inclusive upper bounds in µg/m³. Five limits separate six
-bands. The values in a row are in increasing band order, before interlocks
-and transition timing. The 3H board commands its fan in clock Hz. The other
+The five PM2.5 limits in µg/m³ separate six bands. Each limit belongs
+to the lower band. For motor demand, 4 and 4 Pro select the highest band
+already at 150. The commands below are in increasing band order, before
+interlocks and transition timing. The 3H board commands its fan in clock Hz. The other
 boards request nominal RPM and convert to timer settings at the board boundary.
 
 | Profile | PM2.5 limits | Auto commands | Sleep | Additional policy |
@@ -63,7 +64,9 @@ The [runtime](../mcu/crates/purifier-runtime/src/curve_run.rs) maintains a
 not in use. Every second it records the latest reading if it is younger than
 three seconds, otherwise a gap. It caps readings at 1000 µg/m³ so a high
 measurement still contributes. A valid mean needs 30 valid entries and
-a latest reading younger than five seconds. The result is rounded half up
+a latest reading younger than five seconds. These ages count from the
+[last submission](DRIVER_PMS.md#frame-and-freshness). A reading retained
+during sensor sleep can represent an older frame. The mean is rounded half up
 to tenths of a µg/m³. After a scheduling gap over ten seconds the tick
 schedule restarts at the current time.
 

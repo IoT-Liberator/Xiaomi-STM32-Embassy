@@ -1,3 +1,4 @@
+//! Check the keys, modes and pictures available on each panel.
 #![allow(clippy::unwrap_used, missing_docs)]
 use purifier_ui::{
     Profile, art,

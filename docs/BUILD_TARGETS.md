@@ -1,8 +1,8 @@
 # MCU build targets
 
 Run `cargo xtask` from [the Rust workspace](../mcu/README.md). The board is the
-only choice. Each has one build, the optimized image that ships, and the
-simulator runs its packed file. All Arm builds target `thumbv7em-none-eabihf`.
+only choice. Each has one optimized build and the simulator runs its
+packed file. All Arm builds target `thumbv7em-none-eabihf`.
 The selector determines the controller, serial identity, linker map and
 packaging rules.
 
@@ -41,7 +41,7 @@ of 4, 4 Pro and Smartmi. Use `faults` to check the fault entry in the ELF,
 and `size` to check flash usage. `pack` checks the HardFault stack switch on
 every board and the two startup tables on the 3H. An image names the
 commit it was built from in [`91:5`](MIIO_EXTENSIONS.md#faults-and-identity),
-if nothing was changed since. None of these commands installs firmware. Keep
+when Git reports no changes to tracked files. None of these commands installs firmware. Keep
 the original bootloader.
 
 ## Wi-Fi processor

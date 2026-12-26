@@ -4,10 +4,11 @@ Rust and Embassy firmware for five air purifier controllers. The MCU reads
 sensors, controls the fan, drives the OLED and handles local input. A separate
 Wi-Fi processor communicates with the MCU over MIIO UART.
 
-Each model has one image. The simulator runs the same file that goes onto a
-unit. A 3H and a 4 Pro have run this firmware, the other three only the simulator.
-[One table](docs/UNITS.md) says which file ran where. A release carries only files
-that ran on a real unit.
+The simulator runs the packed application built for each model.
+[Runs on real units](docs/UNITS.md) identifies the 3H and 4 Pro builds
+installed on hardware. Elite, 4 and Smartmi have run only in simulation.
+Releases require signed copies of applications that ran on a unit.
+Signing changes the 3H slot header.
 
 [What each model can do](docs/FUNCTIONS.md) is one table for all five. The
 simulation checks every row of it.
@@ -31,8 +32,8 @@ The example QR contains `0000-000-0000` and cannot commission a device.
 | 4 Pro | `zhimi.airp.vb4` | `vb4` | 72 MHz | SSD1327 | [4 Pro](docs/PINMAP_VB4.md) |
 | Smartmi | `zhimi.airpurifier.za1` | `za1` | 120 MHz | SSD1320 | [Smartmi](docs/PINMAP_ZA1.md) |
 
-The pin maps distinguish assignments confirmed by inference from electrical
-measurements. The [board comparison](docs/PURIFIER_PROFILES.md) lists the parts
+The pin maps distinguish assignments inferred from firmware from those
+checked on hardware. The [board comparison](docs/PURIFIER_PROFILES.md) lists the parts
 of each board. To follow the implementation, open the file named after the
 selector in [board/](mcu/boards/purifier-boards/src/board/), then choose the
 peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
@@ -56,7 +57,7 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 - **[AutoCurve](docs/AUTO_CURVE.md)** can replace the six Auto bands and
   fixed Sleep speed of every model with a continuous response to the one-minute PM2.5 average.
   Auto and Sleep each have a curve, offset and speed cap. Without parameters from
-  the host the original response stays.
+  the host the [default speed tables](docs/AUTO_CURVE.md#1-normal-operation-across-products) apply.
 - **[One display](docs/UI_GALLERY.md)** for all five models. Icons follow what the
   unit can do, and the alerts for the fan, door and cover show the unit itself.
 - **[Update progress](docs/UI_GALLERY.md#update-progress)** adds a bar and
@@ -69,7 +70,8 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 
 ## Run the host tests
 
-Install Rust through rustup. The [toolchain file](mcu/rust-toolchain.toml)
+Install Rust through rustup and make `openssl` available on `PATH` for
+the host tests and packer. The [toolchain file](mcu/rust-toolchain.toml)
 selects the compiler and Arm target. From the repository root, run
 
 ```sh
@@ -77,8 +79,9 @@ cd mcu
 cargo xtask test --locked
 ```
 
-Host tests run without a purifier or ESP32 SDK. Tests against private
-captures skip those comparisons when the files are absent.
+Host tests run without a purifier or ESP32 SDK. The private EEPROM
+comparisons are optional. [Tests of original firmware](sim/stock-bootloader/README.md)
+run separately.
 
 ## Build a controller
 
@@ -92,7 +95,7 @@ cargo xtask size --board mb3
 ```
 
 Replace `mb3` with any selector in the table for a different build.
-The [workspace guide](mcu/README.md) lists the output paths.
+The [board reference](docs/BUILD_TARGETS.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original
 bootloader. **Do not flash an ELF, nor the
 file of a model without a [run on a real unit](docs/UNITS.md).**
@@ -110,7 +113,11 @@ cargo xtask sim --board meb1
 ```
 
 `sim` packs the image, prints its SHA-256 and runs the scenarios of the board on
-that file, with a simulated MIIO peer.
+that file with a simulated MIIO peer. On all five boards, the
+[startup test](sim/cortexsim/tests/startup.rs) checks the selected vector
+tables and recovery from an inconsistent EEPROM read. The
+[particle test](sim/cortexsim/tests/particles.rs) checks that a corrupt
+H44 frame leaves the reading unchanged and a good one restores the stream.
 These tests do not establish that a physical bootloader accepts the image.
 
 ## Documentation
@@ -121,8 +128,12 @@ These tests do not establish that a physical bootloader accepts the image.
   protocol and test references by task and model.
 - [Motor supervision](docs/SUPERVISOR.md) explains how door contacts, speed
   limits and tachometer feedback affect a fan request.
-- [Local validation](docs/LOCAL_VALIDATION.md) covers the host, emulator and
-  [3H bootloader harness](sim/stock-bootloader/README.md).
+- [Local validation](docs/LOCAL_VALIDATION.md) covers host tests and simulation.
+  [Original firmware tests](sim/stock-bootloader/README.md#original-firmware-startup)
+  check the model, version announcement and first subsequent poll on
+  all five boards. Only the 3H image includes its loader. The separate
+  [loader suite](sim/stock-bootloader/README.md#3h-loader) covers 3H slot
+  selection and recovery.
 - [MIIO and service 91](docs/LINK_SERVICE.md) describe the serial connection.
   [Xiaomi-ESP32-Matter](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
   contains the Wi-Fi and Matter firmware. It also works with the original

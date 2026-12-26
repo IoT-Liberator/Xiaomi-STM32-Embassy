@@ -1,3 +1,9 @@
+//! The MIIO line rule through [`Front`].
+//!
+//! A line is printable ASCII (`0x20..=0x7E`) ended by CR. One LF immediately after that
+//! CR is part of the terminator. Any other byte poisons the line until the next CR.
+//! The shared test module implements that rule. It does not call the device. Replaying the lines it
+//! accepts must leave the same settings as feeding the raw bytes.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -7,12 +13,6 @@
     clippy::cast_possible_truncation,
     clippy::unreadable_literal
 )]
-//! The MIIO line rule through [`Front`].
-//!
-//! A line is printable ASCII (`0x20..=0x7E`) ended by CR. One LF immediately after that
-//! CR is part of the terminator. Any other byte poisons the line until the next CR.
-//! The shared test module implements that rule. It does not call the device. Replaying the lines it
-//! accepts must leave the same settings as feeding the raw bytes.
 
 mod common;
 #[path = "../../miio-device/tests/common/expected_lines.rs"]

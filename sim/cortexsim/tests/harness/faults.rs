@@ -1,6 +1,6 @@
-//! Faults of the 3H made from outside, on the image as it ships: a panic, a wrong
-//! instruction, a stray interrupt, a hang. `fault_stop.rs` and `supervisor_deadline.rs` make
-//! them and look at the stop that follows.
+//! Inject a panic, an invalid instruction, a stray interrupt or a hang into
+//! the packed 3H image. The fault-stop and supervisor-deadline tests observe
+//! the resulting shutdown.
 
 use super::deadline_timer::Deadline;
 use super::{image::slot_without_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};

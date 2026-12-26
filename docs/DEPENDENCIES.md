@@ -12,9 +12,9 @@ See [local validation](LOCAL_VALIDATION.md) for setup commands.
 | [Embassy STM32 on the other four boards](../mcu/boards/purifier-boards/Cargo.toml) | F412RE, F103RC or F103RE feature graph per target. TIM5 runs Embassy time. [Clock adjustments](../mcu/boards/purifier-boards/PORTS.md) belong to the port. |
 | [Shared application](../mcu/apps/purifier/Cargo.toml) | Thread and interrupt executors, BASEPRI critical sections, Cortex-M runtime, selected board, controller, link and panel services |
 | [Display](../mcu/crates/ui/Cargo.toml) | Shared grayscale renderer and [heapless QR encoder](../mcu/crates/pairing-qr/Cargo.toml). The compiled font data is in the repository. |
-| [Build tools](../mcu/xtask/Cargo.toml) | Host CLI, ELF inspection and image packing. [Cargo configuration](../mcu/.cargo/config.toml) selects flip-link for Arm. |
+| [Build tools](../mcu/xtask/Cargo.toml) | Host CLI, ELF inspection and image packing. [Cargo configuration](../mcu/.cargo/config.toml) selects flip-link for Arm. Packing and release tests call `openssl`. The defect runner uses `git` and `patch`. |
 | [CortexSim](../sim/cortexsim/Cargo.toml) | Simulator for the board tests, pinned by revision in a workspace of its own. It is not a dependency of the firmware. |
-| [CortexSim loader tests](../sim/stock-bootloader/README.md) | The same pinned CPU model runs both loaders. [Register replay](../mcu/boards/purifier-boards/PORTS.md) also uses LLVM tools, OpenSSL, object and gimli. |
+| [CortexSim startup tests](../sim/stock-bootloader/README.md) | The pinned simulator runs original applications on all five boards. The 3H loader tests compare the stand-in and the captured loader. [Register replay](../mcu/boards/purifier-boards/PORTS.md) also uses LLVM tools, OpenSSL, object and gimli. |
 | [Display asset generator](../mcu/crates/ui/assets/README.md) | A separate host workspace loads Inter through FreeType and reads the project artwork. Only generated tables enter the firmware. |
 
 ## Inspect one build

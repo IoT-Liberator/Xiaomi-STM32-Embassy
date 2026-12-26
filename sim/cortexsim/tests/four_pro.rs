@@ -1,7 +1,7 @@
-//! The 4 Pro beyond the shared suites and `restart.rs`: failed starts, the watchdog, a loader
-//! that uses all of RAM, an inherited state, the Wi-Fi module's supply and the tones. The
-//! original loader is not here: its content is not known, and a reset starts the
-//! application again.
+//! The 4 Pro behind a synthetic loader that uses all RAM. These cases
+//! also cover the watchdog, the Wi-Fi supply and the panel tones. For
+//! inherited clocks and interrupts see startup.rs. No original loader
+//! runs here. After reset the CPU enters the application again.
 
 mod harness;
 
@@ -229,28 +229,6 @@ mod vb4 {
         assert!(s.resets().is_empty());
         s.run(2500);
         assert_eq!(s.resets(), ["SYSRESETREQ"]);
-    }
-
-    /// Left behind by whatever ran before: a running SysTick, an enabled
-    /// interrupt that is pending, a timer and the clock on its PLL.
-    #[test]
-    fn starts_from_an_inherited_state() {
-        let mut s = plain();
-        let sys = s.b.mcu.sys.clone();
-        let w = |a: u32, v: u32| sys.p.write(&sys, a, 4, v);
-        w(0x4002_1004, 0x0804_0400); // 72 MHz, APB1 at half of it
-        w(0x4002_1000, 0x0100_0083); // IRC8M and the PLL on
-        w(0x4002_101C, 1 << 1 | 1 << 18); // TIMER2 and USART2
-        w(0x4000_040C, 1);
-        w(0x4000_0400, 1);
-        w(0xE000_E100, 1 << 29);
-        w(0xE000_E200, 1 << 29);
-        w(0xE000_E014, 999);
-        w(0xE000_E010, 7);
-        s.run(8000);
-        assert_eq!(s.record(), count(0));
-        assert!(s.resets().is_empty(), "{:?}", s.resets());
-        s.fan_on();
     }
 
     #[test]

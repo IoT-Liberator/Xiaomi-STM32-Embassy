@@ -44,7 +44,7 @@ pub fn endless_loop(id: &str, mem: &mut impl Memory) -> u32 {
 /// CRC-32 as the packed files have it.
 pub fn crc32(data: &[u8]) -> u32 {
     data.iter().fold(0, |crc, byte| {
-        (0..8).fold(crc ^ u32::from(*byte), |c, _| c >> 1 ^ (c & 1) * 0xEDB8_8320)
+        (0..8).fold(crc ^ u32::from(*byte), |c, _| (c >> 1) ^ ((c & 1) * 0xEDB8_8320))
     })
 }
 

@@ -1,7 +1,7 @@
 //! I2C1 has one owner task. EEPROM read-out, T/RH polling and the filter tag reader run
 //! concurrently, one chunk, sensor step or register access at a time, so the sensor stale limit
 //! does not depend on the EEPROM or the tag.
-//! Each transfer blocks thread mode for at most the bus timeout and then yields.
+//! The transfer timeout excludes waiting for BUSY and bus recovery. The task yields between transfers.
 use purifier_sensors::bus::{BlockingBus, Shared};
 
 /// Load the EEPROM while polling the sensor on the same bus.

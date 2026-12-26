@@ -124,6 +124,14 @@ These two words fall outside the v17 slot map. They associate the
 [wear counter](FILTER_LIFE.md) with the last readable filter. The
 [RFID reader](DRIVER_RFID.md) handles tag pages separately.
 
+When a different filter is saved, the writer first verifies the existing UID
+record with its validity byte set to `0`. It then verifies the new UID and the
+use at `0x0244` before restoring `0x5A`. An interrupted record is recovered
+from the next complete tag read. A stock image with eight erased bytes still
+starts from its stored use. The UID record remains compatible with existing
+3H images, and periodic use writes for the same filter still write only
+`0x0244`.
+
 ## 7. 3H application writes
 
 The [live cell map](../mcu/crates/purifier-storage/src/layout/mb3.rs) contains 34

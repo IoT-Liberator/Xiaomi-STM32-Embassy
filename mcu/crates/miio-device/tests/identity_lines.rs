@@ -1,3 +1,5 @@
+//! The lines with which the controller announces itself: their order, their repeats and the
+//! requests of the host for one of them.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -9,8 +11,6 @@
     clippy::assert_is_empty,
     unused_must_use
 )]
-//! The lines with which the controller announces itself: their order, their repeats and the
-//! requests of the host for one of them.
 
 mod common;
 

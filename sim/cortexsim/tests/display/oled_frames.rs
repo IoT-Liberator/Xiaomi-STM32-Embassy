@@ -1,5 +1,5 @@
-//! The 3H's SSD1327 panel on SPI2. Frames are compared with the goldens of sim/golden/ui
-//! pixel for pixel and written as PNG for review.
+//! OLED comparisons against sim/golden/ui. The window indicator is shared by
+//! all models. The 3H also saves its SSD1327 frames as PNG for review.
 
 use crate::harness;
 use crate::harness::{image::slot_with_host, sim::{MiioLink, SlotSim}};
@@ -167,26 +167,35 @@ pub fn pairing_code_is_drawn_and_hidden() {
 }
 
 pub fn a_window_without_a_code_marks_the_main_screen() {
-    let mut s = slot_with_host();
-    s.establish();
-    s.run(4000);
-    wait_for_oled(&mut s, true, 0x80, "not bright at start");
-    let caps: u32 = s.get(91, 2).parse().unwrap();
+    use harness::unit::{Slot, Transfer, Unit};
+    let mut u = Unit::new(Default::default());
+    u.on();
+    if let Slot(s) = &mut u.board {
+        wait_for_oled(s, true, 0x80, "not bright at start");
+    }
+    let caps: u32 = u.get(91, 2).parse().unwrap();
     assert_ne!(caps & 32, 0, "capability bit 32 (window indicator) missing");
-    // The time left at the top right; the Matter mark in place of the Wi-Fi icon.
+    let picture = |u: &Unit, name| match &u.board {
+        Slot(s) => save(s, name),
+        Transfer(_) => u.frame(),
+    };
+    // The timer replaces a blank area, PM10 or TVOC, depending on the model.
     let (r, mark) = ((90, 0, 127, 15), (84, 73, 103, 95));
-    let before = save(&s, "plain");
-    assert!(region(&before, r.0, r.1, r.2, r.3).iter().all(|&p| p == 0), "a timer without a window");
-    set_ok(&mut s, 91, 20, "\"300\"");
-    s.run(300);
-    let marked = save(&s, "window");
+    let before = picture(&u, "plain");
+    let ordinary = region(&before, r.0, r.1, r.2, r.3);
+    if u.id == "mb3" {
+        assert!(ordinary.iter().all(|&p| p == 0), "a timer without a window");
+    }
+    u.change(91, 20, r#""300""#);
+    u.run(300);
+    let marked = picture(&u, "window");
     region_should_match_golden(&marked, "main_window_300", r);
     region_should_match_golden(&marked, "main_window_300", mark);
-    assert!(s.b.oled.borrow().on, "panel went off with the mark");
-    set_ok(&mut s, 91, 20, "\"\"");
-    s.run(300);
-    let after = save(&s, "hidden");
-    assert!(region(&after, r.0, r.1, r.2, r.3).iter().all(|&p| p == 0), "the timer stayed");
+    assert!(u.panel_lit(), "panel went off with the mark");
+    u.change(91, 20, r#""""#);
+    u.run(300);
+    let after = picture(&u, "hidden");
+    assert_eq!(region(&after, r.0, r.1, r.2, r.3), ordinary, "timer stayed");
 }
 
 pub fn identify_beeps_once_and_blinks_the_dark_panel() {

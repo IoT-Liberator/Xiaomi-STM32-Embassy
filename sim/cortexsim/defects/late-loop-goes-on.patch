@@ -1,4 +1,4 @@
-Board: meb1 mb5 vb4 za1
+Board: mb3 meb1 mb5 vb4 za1
 Suite: safety
 Fails: the_motor_executor_is_preempted_if_it_stalls: deadline did not preempt the motor task
 

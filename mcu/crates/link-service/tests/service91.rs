@@ -1,3 +1,5 @@
+//! Service 91 through [`Front`] (`docs/MIIO_EXTENSIONS.md`): the pairing code, the curve writes
+//! with their result codes, the fault mask and the capability bits.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -5,8 +7,6 @@
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects
 )]
-//! Service 91 through [`Front`] (`docs/MIIO_EXTENSIONS.md`): the pairing code, the curve writes
-//! with their result codes, the fault mask and the capability bits.
 use link_service::{
     CurveOutput, Front, FwVersion, Identity, LINE_OUT, Particles, QrRequest, Snapshot, curve_state,
 };

@@ -6,6 +6,10 @@ tests in virtual time, with synthetic peripherals and a MIIO peer. The
 [simulation guide](../../docs/SIMULATION.md) explains what they can
 establish, and [CI coverage](../../docs/CI.md) what runs automatically.
 
+The [original firmware tests](../stock-bootloader/README.md) use the same
+manifest. They cover startup on each board and a separate 3H loader suite.
+`cargo xtask sim` selects only Rust application scenarios.
+
 ## Run
 
 From `mcu/`, with the [firmware toolchain](../../docs/LOCAL_VALIDATION.md):
@@ -19,21 +23,22 @@ cargo xtask sim-defects               # or --only NAME, --shard 1/8
 ```
 
 `xtask` packs the image of the board, prints its SHA-256 and runs the scenarios on
-that file, the bytes that go onto a unit. The ELF beside it gives the names of
+the unsigned [packer output](../../docs/IMAGE_FORMAT.md#signed-copies). The ELF beside it gives the names of
 symbols and log messages ([`image.rs`](tests/harness/image.rs)). Options of the test program go after
 `--`, for example `-- --nocapture`. A scenario also fails when the firmware uses a register or an address that
 the simulator does not model.
 
 ## Where to start
 
-Each topic has one test entry in [tests/](tests/). Open [link.rs](tests/link.rs)
+The [suite list](../../mcu/xtask/src/sim.rs) shows which boards each test file covers.
+In [tests/](tests/) open [link.rs](tests/link.rs)
 for the first MIIO exchange, [safety.rs](tests/safety.rs) for motor interlocks
 or [curve.rs](tests/curve.rs) for the Auto speed tables. A plain test runs
 on every board in that suite. The `scenarios!` lists in those files map
 additional measurements to the hardware that supports them. The generated
 name carries the hardware selector, for example `mb5::auto_steps_are_those_of_the_original`.
 
-[xtask](../../mcu/xtask/src/sim.rs) registers the suites, selects the
+`xtask` selects the
 hardware of the requested product and checks that every selected case ran.
 The [independent profile](tests/harness/profile.rs) supplies the expected
 MIIO identity, property IDs, buses and motor response. A product reusing
@@ -52,16 +57,17 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 
 | Topic | What the scenarios observe |
 | --- | --- |
-| [Function coverage](tests/functions/main.rs) | Each row of the [function table](../../docs/FUNCTIONS.md), including the reason an unavailable feature is missing |
-| [Startup](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Slot vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
+| [Function coverage](tests/functions/main.rs) | Each row of the [function table](../../docs/FUNCTIONS.md), including absence checks and a documented reason for each gap |
+| [Startup on all boards](tests/startup.rs) | Vector tables, retry after a mismatched EEPROM read, fault bit and reset count. Transfer images also inherit a running PLL, SysTick and a pending IRQ. |
+| [3H startup](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Slot vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
 | [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss, [service 91](../../docs/MIIO_EXTENSIONS.md), door events and stall mask |
 | [Auto and Favorite](tests/curve.rs) | PM2.5 samples, settling time and measured clock in [one comparator](tests/curve/speeds.rs), [custom curves](../../docs/AUTO_CURVE.md), restored speeds |
-| [Motor safety](tests/safety.rs), [fault stop](tests/fault_stop.rs) | Watchdog and stalled motor task on every board, contact stops, retries, latch and air treatment power |
-| [Timing](tests/main_loop_timing.rs), [supervisor deadline](tests/supervisor_deadline.rs) | Polling loop gaps under load, hardware gating with interrupts masked and TIM4 to TIM5 trigger timing |
+| [Motor safety](tests/safety.rs), [fault stop](tests/fault_stop.rs) | Watchdog, stalled motor task, unexpected IRQ before and after the healthy mark, contact stops, retries, latch and air treatment power |
+| [Timing](tests/main_loop_timing.rs), [supervisor deadline](tests/supervisor_deadline.rs) | Polling loop gaps under load, lost timer interrupts, hardware gating with interrupts masked and TIM4 to TIM5 trigger timing on 3H |
 | [Restart](tests/restart.rs) | Fault, panic, hang and missed deadline, recovery of the saved mode, third-stop lockout and reason in `91:7` |
-| [Particles](tests/particles.rs), [climate](tests/climate.rs), [bus](tests/sensor_bus.rs) | Frame integrity, freshness, power lines, sensor identity and recovery from stuck or interrupted transfers |
-| [Settings](tests/settings_memory.rs), [saved power](tests/link/start_and_link.rs), [filter](tests/filter.rs) | Two-pass reads, foreign images, EEPROM retention, wear rates and tag usage |
-| [Panel](tests/display.rs), [keys](tests/key_sampling.rs), [gestures](tests/gestures.rs), [buzzer](tests/buzzer.rs) | [Pixel comparisons](../golden/ui/), brightness, panel startup, local fault recovery, lock, tones and network reset |
+| [Particles](tests/particles.rs), [climate](tests/climate.rs), [bus](tests/sensor_bus.rs) | H44 checksum rejection and resynchronisation on all five boards, freshness, power lines, sensor identity and bus recovery |
+| [Settings](tests/settings_memory.rs), [saved power](tests/link/start_and_link.rs), [filter](tests/filter.rs) | Two-pass reads, foreign images, EEPROM retention, [filter](../../docs/FILTER_LIFE.md) use and tag changes on all five boards |
+| [Panel](tests/display.rs), [keys](tests/key_sampling.rs), [gestures](tests/gestures.rs), [buzzer](tests/buzzer.rs) | [Pixel comparisons](../golden/ui/), brightness, panel startup, local fault recovery, lock, buzzer at fault and update entry, network reset |
 | [Loader flag](tests/update.rs), [flash mark](tests/boards_with_loader_mark.rs), [update handoff](tests/boards_with_update_loader.rs) | Stop before update, marker or flag, reset and recovery when the handoff stalls |
 | [Elite file receiver](tests/elite.rs) | Whole, damaged, interrupted and repeated transfers, with the marker only after a complete valid image |
 | [4 Pro peripherals](tests/four_pro.rs) | Wi-Fi supply, tone sequence, watchdog and inherited RAM state |
@@ -78,8 +84,9 @@ Each file in [`defects/`](defects/) is a patch with one defect. Its header names
 one or more boards, the suite (a file in `tests/`), and the scenarios that must fail, by their
 function names, each with the message it must fail with. A shared patch runs once per listed board.
 `{board}` in a scenario or message expands to its board id. Shards use separate working directories.
-`sim-defects` copies the sources into `target/defects`, applies the patch, builds
-the copy with the ordinary command and runs the scenarios the header names. They
+`sim-defects` uses Git and `patch` to copy tracked MCU sources into
+`target/defects`, apply the patch and build a separate ELF. The selected
+scenarios run from the ELF without packing a transfer. They
 must pass without the defect first. A name that no scenario has, another failure or a setup
 error does not count. A patch that does not apply stops the run. The copy is
 marked, and `pack` refuses it.

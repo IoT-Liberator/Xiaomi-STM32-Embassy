@@ -10,7 +10,8 @@ has them, and runs these with each controller:
 | Readings, settings and commands | yes | yes |
 | [AutoCurve](AUTO_CURVE.md), with a restart of the controller | yes | yes |
 | Hang, two restarts and the final stop | yes | yes |
-| Filter with a tag, ionizer, plasma and UV | — | yes |
+| Filter with a tag | — | yes |
+| Air treatment | — | Ionizer on 4 and 4 Pro, plasma and UV on Elite. Smartmi has neither. |
 
 This repository tests the [update of the other four](UPDATE_ENTRY.md) with the
 controller alone.

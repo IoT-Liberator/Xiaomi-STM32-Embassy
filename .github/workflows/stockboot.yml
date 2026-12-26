@@ -1,10 +1,10 @@
 name: Stock bootloader emulation
 on:
   pull_request:
-    paths: ['sim/stock-bootloader/**', 'sim/cortexsim/Cargo.*', 'sim/standin/**', 'docs/STOCK_BOOTLOADER.md', '.github/workflows/stockboot.yml']
+    paths: ['sim/stock-bootloader/**', 'sim/cortexsim/Cargo.*', 'sim/cortexsim/tests/harness/**', 'sim/standin/**', 'docs/STOCK_BOOTLOADER.md', '.github/workflows/stockboot.yml']
   push:
     branches: [main]
-    paths: ['sim/stock-bootloader/**', 'sim/cortexsim/Cargo.*', 'sim/standin/**', '.github/workflows/stockboot.yml']
+    paths: ['sim/stock-bootloader/**', 'sim/cortexsim/Cargo.*', 'sim/cortexsim/tests/harness/**', 'sim/standin/**', '.github/workflows/stockboot.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +30,8 @@ jobs:
           cp ../../mcu/rust-toolchain.toml .
           rustup show active-toolchain || rustup toolchain install
           cargo build --release --locked
+      - name: Compile the five stock startup cases without private inputs
+        run: cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock --no-run
       - name: Exercise the stand-ins and loader model
         # The MCU workflow runs application:: on its freshly packed slot.
         run: "cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader -- --skip application::"

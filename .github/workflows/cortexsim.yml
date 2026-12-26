@@ -44,7 +44,10 @@ jobs:
         run: |
           case "$BATCH" in
             defects-*) cargo xtask sim-defects --shard "${BATCH#defects-}/8" ;;
-            *) cargo xtask sim --board "$BATCH" ;;
+            *)
+              cargo xtask sim --board "$BATCH"
+              cargo run --manifest-path ../sim/cortexsim/Cargo.toml --locked --release --example check_elf -- "$BATCH"
+              ;;
           esac
         env:
           BATCH: ${{ matrix.batch }}

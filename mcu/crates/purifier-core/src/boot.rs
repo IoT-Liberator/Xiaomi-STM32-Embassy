@@ -1,5 +1,5 @@
-//! Boot attempts counted in a RAM word that survives a reset, and what a fault
-//! does with them. Where the word lies is the board's business.
+//! Boot attempts survive a warm reset in reserved RAM or backup registers.
+//! Each board supplies storage for the same encoded record.
 /// Record signature.
 pub const MAGIC: u32 = 0xB07A;
 /// Attempts before returning to the loader.

@@ -1,3 +1,4 @@
+//! Measure linked flash sections and check that they fit the selected application region.
 use anyhow::{Context, Result, bail};
 use object::{Object, ObjectSection, SectionFlags, read::elf::ProgramHeader};
 use purifier_boards::flash_map::Region;

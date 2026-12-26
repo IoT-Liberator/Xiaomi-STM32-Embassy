@@ -251,6 +251,12 @@ impl Front {
         self.standstill = standstill;
     }
 
+    /// Refresh the precondition of a filter-use write. The reader can lose
+    /// the tag between a poll and its reply, even with the door closed.
+    pub fn observe_filter_tag(&mut self, door_open: bool, current: bool) {
+        self.tag_present = !door_open && current;
+    }
+
     /// Consume UART bytes. Applies a `set_properties` or an action before returning, so the
     /// result line the next [`Self::poll_tx`] sends matches what the controller did.
     pub fn on_bytes(&mut self, now_ms: u64, bytes: &[u8], ctl: &mut Controller) {
@@ -270,7 +276,7 @@ impl Front {
         snap: Snapshot,
         out: &'a mut [u8; LINE_OUT],
     ) -> Option<&'a [u8]> {
-        self.tag_present = snap.filter_tag.is_some();
+        self.observe_filter_tag(snap.door_open, snap.filter_tag.is_some());
         self.curve_ready = snap.curve.is_some_and(|c| c.ready);
         let view = self.view_of(settings, snap);
         self.miio_events(settings, &view, snap.latched);

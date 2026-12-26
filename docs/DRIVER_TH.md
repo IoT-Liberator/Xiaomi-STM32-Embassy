@@ -48,8 +48,10 @@ omits CRC validation and computes humidity in whole percent.
 
 The [application](../mcu/apps/purifier/src/runtime/poll.rs) schedules
 one poll per second using [model-selected commands](../mcu/crates/product-inputs/src/lib.rs).
-Smartmi sends `21 26` once at startup and fetches with `E0 00` on each poll.
-Its loop has no automatic periodic restart. Elite, 4 and 4 Pro send `FD`,
+The [Smartmi adapter](../mcu/apps/purifier/src/sensors/climate_poll.rs)
+keeps the same [periodic SHT3x driver](../mcu/crates/drivers/sht3x/src/lib.rs)
+as the 3H between polls. A failed start, bus error or three rejected
+frames trigger another start attempt. Elite, 4 and 4 Pro send `FD`,
 wait the interval above and read six bytes. The EEPROM and reader share
 the climate bus on 3H, 4 and 4 Pro. Elite shares it with the touch controller.
 
@@ -70,7 +72,10 @@ carries humidity on Elite, 4 and 4 Pro.
 On every sixth valid gas frame, feature values 32…63 after masking with
 `0xF1FF` allow an absolute-humidity command (`20 61`, two data bytes and CRC)
 when the same poll produced valid climate data. A failed gas poll withdraws
-the index immediately. The [EEPROM layout](EEPROM_LAYOUT.md) reserves six
+the index immediately. If startup or a measurement fails, the
+[control loop](../mcu/apps/purifier/src/runtime/poll.rs) calls
+`init_gas` again on the one-second climate schedule. After identification
+succeeds, sampling resumes on the next poll. The [EEPROM layout](EEPROM_LAYOUT.md) reserves six
 words for the Smartmi estimator.
 
 ## Verification
@@ -81,6 +86,12 @@ words for the Smartmi estimator.
 - [3H climate scenarios](../sim/cortexsim/tests/climate.rs) exercise signed
   temperatures, CRC rejection, expiry and restart. A silent sensor does not
   acknowledge, so they also exercise bus errors.
+- [Polling scenarios](../sim/cortexsim/tests/sensor_bus/climate.rs) exercise
+  CRC rejection, silence and recovery on the other four boards, including
+  loss of periodic mode on Smartmi.
+- The [Smartmi bus scenario](../sim/cortexsim/tests/sensor_bus.rs) starts
+  with a silent gas sensor. It checks measurement and compensation when
+  the sensor answers and resumed measurement after a sensor power cut.
 - [Product scenarios](../sim/cortexsim/tests/link/start_and_link.rs) exercise both
   protocols and Smartmi compensation. [Gas vectors](../mcu/crates/product-inputs/tests/gas.rs)
   cover the estimator and its retained state.

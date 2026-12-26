@@ -1,9 +1,10 @@
 //! Shared high-priority motor loop. No executor, board, logging or atomics here.
 //! The application supplies event waiting, input sampling and synchronous output.
 //! Its fault handlers and independent timer gate do not depend on this loop running.
+pub use crate::motor_params::SpeedLimits;
 use crate::{
-    Door, Drive, Inputs, Instant, MotorParams, MotorParamsRaw, Output, ParamsError, RpmMeter,
-    Standstill, Supervisor, motor_params::timing, profile::Rpm,
+    Door, Drive, Inputs, Instant, MotorParams, Output, ParamsError, RpmMeter, Standstill,
+    Supervisor, motor_params::timing, profile::Rpm,
 };
 use core::{future::Future, num::NonZeroU16};
 
@@ -41,6 +42,9 @@ impl<A: Safety> MotorLoop<A> {
         }
         let decision = self.safety.decide(now, inputs);
         let applied = io.apply(door, decision);
+        if applied == Drive::Stop && decision.drive != Drive::Stop {
+            self.safety.drive_withheld();
+        }
         let stopped = self.standstill.step(now, applied != Drive::Stop, pulses);
         io.report(decision, applied, stopped);
         io.feed();
@@ -80,29 +84,8 @@ pub trait MotorIo<S> {
     fn feed(&mut self);
 }
 
-/// Controller limits in nominal revolutions per minute with explicit timing.
-/// These are safety parameters, distinct from a list of stock operating points.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RpmLimits {
-    /// Lowest nonzero target.
-    pub minimum: Rpm,
-    /// Highest permitted target.
-    pub maximum: Rpm,
-    /// Begin tach monitoring here.
-    pub stall_threshold: Rpm,
-    /// Initial pulse grace period.
-    pub spinup_grace_ms: u32,
-    /// No-pulse window.
-    pub stall_window_ms: u32,
-    /// Delay before retry.
-    pub retry_backoff_ms: u32,
-    /// Retry budget before latching.
-    pub max_retries: u8,
-    /// Continuous healthy run before clearing the retry counter.
-    pub healthy_reset_ms: u32,
-    /// Minimum time between non-stop changes.
-    pub min_change_interval_ms: u32,
-}
+/// Positive nominal speeds in revolutions per minute.
+pub type RpmLimits = SpeedLimits<Rpm>;
 
 impl RpmLimits {
     /// Apply the shared stall and retry policy to nominal RPM limits.
@@ -122,10 +105,8 @@ impl RpmLimits {
     }
 }
 
-/// The safety state machine only compares, clamps and retains speed commands.
-/// Inside, the fields named after Hz hold RPM, thresholds included. Never expose the inner
-/// state as a supervisor of a clock in Hz.
-pub struct RpmSupervisor(Supervisor);
+/// The supervisor and its output share a single unit, including during clamping.
+pub struct RpmSupervisor(Supervisor<Rpm>);
 impl RpmSupervisor {
     /// Restore a latch remembered across reset. Only local acknowledgement clears it.
     pub fn latch(&mut self) {
@@ -135,21 +116,11 @@ impl RpmSupervisor {
     /// Convert a validated 3H calibration to RPM. Overflow disables the motor.
     #[must_use]
     pub fn from_clock(motor: Option<MotorParams>) -> Self {
-        let params = motor.and_then(|m| {
-            MotorParams::new(MotorParamsRaw {
-                min_run_hz: m.min_run_hz().checked_mul(Rpm::RPM_PER_HZ)?,
-                max_hz: m.max_hz().checked_mul(Rpm::RPM_PER_HZ)?,
-                stall_threshold_hz: m.stall_threshold_hz().checked_mul(Rpm::RPM_PER_HZ)?,
-                spinup_grace_ms: m.spinup_grace_ms(),
-                stall_window_ms: m.stall_window_ms(),
-                retry_backoff_ms: m.retry_backoff_ms(),
-                max_retries: m.max_retries(),
-                healthy_reset_ms: m.healthy_reset_ms(),
-                min_change_interval_ms: m.min_change_interval_ms(),
-            })
-            .ok()
+        let limits = motor.and_then(|m| {
+            m.limits()
+                .try_map(|hz| Rpm::new(hz.get().checked_mul(Rpm::RPM_PER_HZ)?))
         });
-        Self(Supervisor::new(params))
+        Self(Supervisor::with_limits(limits))
     }
 
     /// Construct an RPM-domain supervisor. Absent limits inhibit operation.
@@ -157,22 +128,13 @@ impl RpmSupervisor {
     /// # Errors
     /// The limits break a rule of [`MotorParams::new`].
     pub fn new(limits: Option<RpmLimits>) -> Result<Self, ParamsError> {
-        let params = limits
-            .map(|v| {
-                MotorParams::new(MotorParamsRaw {
-                    min_run_hz: v.minimum.get(),
-                    max_hz: v.maximum.get(),
-                    stall_threshold_hz: v.stall_threshold.get(),
-                    spinup_grace_ms: v.spinup_grace_ms,
-                    stall_window_ms: v.stall_window_ms,
-                    retry_backoff_ms: v.retry_backoff_ms,
-                    max_retries: v.max_retries,
-                    healthy_reset_ms: v.healthy_reset_ms,
-                    min_change_interval_ms: v.min_change_interval_ms,
-                })
-            })
-            .transpose()?;
-        Ok(Self(Supervisor::new(params)))
+        if let Some(v) = limits {
+            if v.minimum > v.stall_threshold || v.stall_threshold > v.maximum {
+                return Err(ParamsError::Frequency);
+            }
+            v.validate_timing()?;
+        }
+        Ok(Self(Supervisor::with_limits(limits)))
     }
 }
 
@@ -184,11 +146,17 @@ pub trait Safety {
     fn request_speed(&mut self, speed: Option<Self::Speed>);
     /// Acknowledge a deliberate request to clear a latched stall.
     fn clear_latch(&mut self) -> bool;
+    /// The actuator kept the clock off despite a run decision. Authorities
+    /// without a separate pulse monitor need no adjustment.
+    fn drive_withheld(&mut self) {}
     /// Step the safety state machine.
     fn decide(&mut self, now: Instant, inputs: Inputs) -> Output<Self::Speed>;
 }
 impl Safety for Supervisor {
     type Speed = NonZeroU16;
+    fn drive_withheld(&mut self) {
+        Supervisor::drive_withheld(self);
+    }
     fn request_speed(&mut self, speed: Option<Self::Speed>) {
         self.request(speed.map_or(0, NonZeroU16::get));
     }
@@ -201,22 +169,16 @@ impl Safety for Supervisor {
 }
 impl Safety for RpmSupervisor {
     type Speed = Rpm;
+    fn drive_withheld(&mut self) {
+        self.0.drive_withheld();
+    }
     fn request_speed(&mut self, speed: Option<Rpm>) {
-        self.0.request(speed.map_or(0, Rpm::get));
+        self.0.request_speed_in_unit(speed);
     }
     fn clear_latch(&mut self) -> bool {
         self.0.clear_fault()
     }
     fn decide(&mut self, now: Instant, inputs: Inputs) -> Output<Rpm> {
-        let out = self.0.step(now, inputs);
-        let drive = match out.drive {
-            Drive::Run(value) => Drive::Run(Rpm::from(value)),
-            Drive::Stop => Drive::Stop,
-        };
-        Output {
-            drive,
-            inhibit: out.inhibit,
-            stall: out.stall,
-        }
+        self.0.step(now, inputs)
     }
 }

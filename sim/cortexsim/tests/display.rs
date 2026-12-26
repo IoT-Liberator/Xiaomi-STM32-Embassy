@@ -5,6 +5,8 @@ mod harness;
 mod oled_frames;
 #[path = "display/panel_and_lights.rs"]
 mod panel_and_lights;
+#[path = "display/keys.rs"]
+mod keys;
 
 crate::scenarios! { [mb3] {
     oled_frames::panel_starts_like_stock_and_shows_the_boot_screen,
@@ -18,6 +20,9 @@ crate::scenarios! { [mb3] {
 } }
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
+    oled_frames::a_window_without_a_code_marks_the_main_screen,
+    keys::a_power_key_held_at_boot_and_a_bounce_have_no_effect,
+    keys::a_hold_fires_once_and_never_taps_on_release,
     panel_and_lights::sends_our_companion_no_restore_when_two_keys_are_held,
     panel_and_lights::shows_the_pictures_of_the_model,
     panel_and_lights::a_local_power_cycle_clears_the_motor_latch,
@@ -35,4 +40,38 @@ mod two_lights {
         panel_and_lights::shows_the_air_in_two_lights,
         panel_and_lights::restarts_a_stalled_fan_only_from_the_panel,
     } }
+}
+
+/// The pairing page is common to the five panels. A changing frame alone
+/// cannot distinguish this code from a clock tick or a brightness overlay.
+#[test]
+fn the_pairing_picture_is_exact_and_disappears_on_cancel_or_expiry() {
+    use harness::unit::{MiioLink, Unit};
+    let mut u = Unit::new(Default::default());
+    u.on();
+    let (size, reference) = harness::golden("qr_pairing");
+    assert_eq!(size, (128, 96));
+    let matches_qr = |frame: &[u8]| {
+        assert_eq!(frame.len(), reference.len());
+        // The countdown is to the right of the QR, which fills the left 87 columns.
+        (0..96).all(|row| {
+            let at = row * 128;
+            frame[at..at + 87] == reference[at..at + 87]
+        })
+    };
+    assert!(!matches_qr(&u.frame()));
+    u.change(91, 20, r#""298,00000000000,0000-000-0000""#);
+    u.run(300);
+    let shown = u.frame();
+    assert_eq!(shown.len(), reference.len());
+    let diff = shown.iter().zip(&reference).filter(|(p, q)| p != q).count();
+    assert_eq!(diff, 0, "pixels different from qr_pairing");
+    u.change(91, 20, r#""""#);
+    u.run(300);
+    assert!(!matches_qr(&u.frame()), "code remained after cancellation");
+    u.change(91, 20, r#""1,00000000000,0000-000-0000""#);
+    u.run(300);
+    assert!(matches_qr(&u.frame()), "one-second request was ignored");
+    u.run(1000);
+    assert!(!matches_qr(&u.frame()), "expired code remained on screen");
 }

@@ -1,3 +1,4 @@
+//! Translate sampled keys and serial gestures into panel input events.
 use crate::Edge;
 use purifier_core::{
     Instant,

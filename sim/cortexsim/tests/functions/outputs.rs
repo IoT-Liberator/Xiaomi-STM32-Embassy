@@ -26,12 +26,6 @@ impl Unit {
             Transfer(s) => s.b.indicators.get(3).map(|l| l.borrow().duty()),
         }
     }
-    fn door(&mut self, open: bool) {
-        match &mut self.board {
-            Slot(s) => s.b.set_door(open),
-            Transfer(s) => s.b.set_guard(open),
-        }
-    }
     /// An output that charges the air: with the unit and its setting, and with
     /// nothing else.
     fn follows(pin: (u8, u8), setting: (u32, u32)) -> bool {

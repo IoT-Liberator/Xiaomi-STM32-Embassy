@@ -40,6 +40,29 @@ pub struct Unit {
     pub board: Board,
 }
 
+/// Independent stimuli. Only the 4 and 4 Pro have a separate upper lid.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Contact {
+    Door,
+    Lid,
+}
+
+impl Contact {
+    pub fn fitted() -> &'static [Self] {
+        match image::board_id() {
+            "mb5" | "vb4" => &[Self::Door, Self::Lid],
+            _ => &[Self::Door],
+        }
+    }
+
+    pub fn set(self, u: &mut Unit, open: bool) {
+        match self {
+            Self::Door => u.door(open),
+            Self::Lid => u.transfer().set_lid(open),
+        }
+    }
+}
+
 /// For a unit whose functions are tried.
 #[derive(Default)]
 pub struct Setup {
@@ -139,6 +162,25 @@ impl Unit {
         let p = self.ids().power;
         assert!(self.keeps(p, "true"), "{} does not switch on", self.id);
         self.run(5000);
+    }
+    /// The entire visible display RAM in row order, including when the panel is off.
+    pub fn frame(&self) -> Vec<u8> {
+        match &self.board {
+            Slot(s) => s.b.oled.borrow().ram_frame(96),
+            Transfer(s) => s.b.display.frame(),
+        }
+    }
+    pub fn panel_lit(&self) -> bool {
+        match &self.board {
+            Slot(s) => s.b.oled.borrow().on,
+            Transfer(s) => s.b.display.on(),
+        }
+    }
+    pub fn door(&mut self, open: bool) {
+        match &mut self.board {
+            Slot(s) => s.b.set_door(open),
+            Transfer(s) => s.b.set_guard(open),
+        }
     }
     pub fn clock(&mut self) -> u32 {
         both!(self, b => b.fan.borrow().clock_hz())

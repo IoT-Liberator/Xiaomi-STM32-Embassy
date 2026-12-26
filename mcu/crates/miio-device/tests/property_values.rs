@@ -1,3 +1,5 @@
+//! What a GET, a SET and a report of the 3H carry: the values, their formats, their ranges and the
+//! result codes.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -9,8 +11,6 @@
     clippy::assert_is_empty,
     unused_must_use
 )]
-//! What a GET, a SET and a report of the 3H carry: the values, their formats, their ranges and the
-//! result codes.
 
 mod common;
 

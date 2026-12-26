@@ -14,7 +14,7 @@ use super::identity::WATCHDOG_RESET;
 pub use crate::drivers::watchdog::feed as feed_watchdog;
 use crate::drivers::{buzzer, fan, watchdog};
 use cortex_m::peripheral::{NVIC, SCB, SYST};
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 use embassy_stm32::pac::rcc::regs;
 use embassy_stm32::pac::{self, RCC};
 use purifier_core::boot::{
@@ -156,7 +156,7 @@ pub(super) fn reset_flags() -> u32 {
 }
 
 /// Iterations to wait for a clock, a few cycles each.
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 const CLOCK_WAIT: usize = 100_000;
 
 // Runs before RAM is initialised, on the stack `set-sp` has just selected.
@@ -246,10 +246,10 @@ fn hold_wifi() {
 /// Interrupt lines, 32 in each register.
 const LINES: usize = if cfg!(feature = "meb1") { 4 } else { 2 };
 
-/// Put back to reset what the stage before may have left running: SysTick and the
-/// interrupts, on the 4 Pro also the clock, DMA channels and the peripherals. On the
-/// others it is not established which of their pins the Wi-Fi module depends on. The
-/// watchdog cannot be stopped. False: the core is not on its internal oscillator.
+/// Disable SysTick and inherited interrupts. GD32 boards return to the
+/// internal oscillator before changing the PLL. Only the 4 Pro also resets
+/// DMA and peripheral blocks while keeping the Wi-Fi supply asserted.
+/// The watchdog stays active. A failed clock switch aborts startup.
 unsafe fn clean_up() -> bool {
     // SAFETY: the caller has the core and the peripherals to itself.
     let nvic = unsafe {
@@ -262,9 +262,15 @@ unsafe fn clean_up() -> bool {
         .take(LINES)
         .for_each(|r| unsafe { r.write(u32::MAX) });
     #[cfg(feature = "vb4")]
-    if !reset_peripherals() {
+    hold_wifi();
+    // GD32 accepts a new multiplier only with the PLL off. Switch before
+    // either the HAL clock setup or the 4 Pro's power block reset.
+    #[cfg(not(feature = "meb1"))]
+    if !on_internal_clock() {
         return false;
     }
+    #[cfg(feature = "vb4")]
+    reset_peripherals();
     // SAFETY: as above; pending PendSV and SysTick go too.
     unsafe {
         nvic.icpr.iter().take(LINES).for_each(|r| r.write(u32::MAX));
@@ -274,13 +280,7 @@ unsafe fn clean_up() -> bool {
 }
 
 #[cfg(feature = "vb4")]
-fn reset_peripherals() -> bool {
-    hold_wifi();
-    // The clock first: a reset of the power block ends the mode that the
-    // fastest clocks need.
-    if !on_internal_clock() {
-        return false;
-    }
+fn reset_peripherals() {
     RCC.ahbenr().modify(|w| {
         w.set_dma1en(true);
         w.set_dma2en(true);
@@ -300,10 +300,9 @@ fn reset_peripherals() -> bool {
     RCC.apb2rstr().write_value(regs::Apb2rstr(0));
     RCC.apb1enr().write_value(regs::Apb1enr(0));
     RCC.apb2enr().write_value(regs::Apb2enr(0));
-    true
 }
 
-#[cfg(feature = "vb4")]
+#[cfg(not(feature = "meb1"))]
 fn on_internal_clock() -> bool {
     let wait = |done: fn() -> bool| (0..CLOCK_WAIT).any(|_| done());
     RCC.cr().modify(|w| w.set_hsion(true));

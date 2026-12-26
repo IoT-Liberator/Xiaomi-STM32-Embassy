@@ -51,7 +51,8 @@ peripheral drivers and protocol codecs where the hardware and dialect match.
 
 The [entry point](apps/purifier/src/main.rs) binds the selected peripherals.
 The [motor task](apps/purifier/src/motor.rs) runs on an interrupt executor.
-Only a completed motor pass feeds the independent timer. A thread-mode
+It arms the independent timer once, then feeds it at the end of each
+completed motor pass. A thread-mode
 [health task](apps/purifier/src/health.rs) feeds the watchdog after observing
 progress on the motor executor. See [deadlines](../docs/SUPERVISOR_DEADLINE.md).
 
@@ -62,9 +63,11 @@ handles its loader handoff, calibrated speeds and separate touch bus.
 
 ## Selecting a board
 
-The board is the only choice. There is one build of each: the optimized image
-that ships, with its log in RAM (RTT). The simulator runs its packed file. No
-code asks whether it is simulated, and no feature changes what an image does.
+The board selects the optimized build. The simulator runs its unsigned
+[packed file](../docs/IMAGE_FORMAT.md#signed-copies) and uses the matching
+ELF for symbols. The [3H smoke tests](../sim/cortexsim/tests/smoke.rs)
+also read the RTT log in RAM. Simulation needs no firmware feature or
+separate build.
 
 The default is `mb3`. Each selector
 links a separate binary with its own [clock and pin assignments](../docs/PURIFIER_PROFILES.md).
@@ -103,6 +106,8 @@ and [bootloader reference](../docs/STOCK_BOOTLOADER.md) distinguish the
 original bootloader. **Never install an ELF.**
 
 The [scenario guide](../sim/cortexsim/README.md) describes the suites
-and the deliberate defects they must notice. The [EEPROM tests](../docs/EEPROM_LAYOUT.md) that
+and the deliberate defects they must notice. The separate [original
+firmware tests](../sim/stock-bootloader/README.md) cover startup on all
+five boards and loader recovery on 3H. The [EEPROM tests](../docs/EEPROM_LAYOUT.md) that
 need a local capture use `AP3H_EEPROM_IMAGE` and skip those comparisons
 when no fixture is available.

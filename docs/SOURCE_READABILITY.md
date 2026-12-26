@@ -29,7 +29,7 @@ stored on the device. Inspect the readback and the [failure cases](../mcu/crates
 
 An accepted MIIO update request inhibits demand. The [application](../mcu/apps/purifier/src/runtime/update.rs) selects the transfer mechanism. On 3H the loader receives the file after reset. On Elite the running application receives and verifies the file before writing the mark. On 4, 4 Pro and Smartmi the application requests the loader through a page mark.
 
-The [3H scenarios](../sim/cortexsim/tests/update.rs) observe the flag and reset. The [Elite scenarios](../sim/cortexsim/tests/elite.rs) distinguish a complete file from an interrupted transfer. Neither result establishes how an unobserved loader handles a power cut. Record the selector, firmware revision, image format and test environment when comparing results. See [transfer details](UPDATE_ENTRY.md) and [runs on equipment](UNITS.md).
+The [3H scenarios](../sim/cortexsim/tests/update.rs) observe the flag and reset. The [Elite scenarios](../sim/cortexsim/tests/elite.rs) distinguish a complete file from an interrupted transfer. The [page mark tests](../sim/cortexsim/tests/boards_with_loader_mark.rs) observe the flash change and reset on 4, 4 Pro and Smartmi. The separate [original firmware tests](../sim/stock-bootloader/README.md) cover startup on all five models. Only the 3H capture contains a loader, so power loss during loader operation on the other boards remains untested. Record the selector, firmware revision, image format and test environment when comparing results. See [transfer details](UPDATE_ENTRY.md) and [runs on equipment](UNITS.md).
 
 ## Ten browsing questions
 

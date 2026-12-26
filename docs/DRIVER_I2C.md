@@ -15,16 +15,19 @@ during recovery. See the pin maps for
 | 4 Pro | I2C2 | I2C2 | — |
 | Smartmi | I2C1 | I2C2, with the gas sensor | — |
 
-A transfer takes 5 ms at most, then it is an error for its caller.
+The master sets a 5 ms deadline after the bus is free. It checks that
+deadline while waiting for a missing register flag. Waiting for the bus,
+recovery and interrupt latency can add to the time seen by the caller.
 
 ## The end of a read
 
-A device sends one byte more for every byte that is acknowledged. If the last
-acknowledge is withdrawn too late, it can hold SDA low afterwards, and no STOP is
-possible. The master takes the last three bytes while the controller stretches the
-clock, so an interrupt of any length in between does no harm. Two bytes need two
-register accesses without an interrupt between them. A single byte is refused before
-it begins. A transfer starts only when the STOP of the one before is through.
+A device sends another byte after each ACK. Withdrawing ACK too late
+can leave SDA low and prevent STOP. For the last three bytes, the
+controller stretches the clock while the master changes ACK. A
+two-byte read needs two register accesses without an interrupt between
+them. For a one-byte read the master clears ACK before releasing the
+clock, then reads that byte. The previous STOP must finish before the
+next transfer starts.
 
 ## A blocked bus
 
@@ -52,12 +55,15 @@ memory. Settings that could not be read are not written over.
 - [Host tests](../mcu/crates/drivers/i2c-v1/tests/master.rs) run reads of one to nine
   bytes with random delays of up to 3 ms before any register access.
 - The simulation [blocks each bus](../sim/cortexsim/tests/functions/update_and_recovery.rs)
-  of each model while it runs and before it starts. It
+  of each model while it runs. The startup case holds the first bus in the
+  model's list before loading settings. The simulation also
   [holds a line for good](../sim/cortexsim/tests/sensor_bus.rs), and stops the core in the
   middle of transfers.
-- A start with a blocked bus [is not a failed one](../sim/cortexsim/tests/sensor_bus.rs):
-  the healthy mark comes in its usual time. The program works for 31 ms at most without a
-  rest, with the bus blocked as without.
+- [Startup scenarios](../sim/cortexsim/tests/sensor_bus.rs) hold all
+  buses before startup, including the case where SDA stays low. They
+  require zero resets, a host reply and a healthy mark within 1 s of the
+  unobstructed case. After the mark, sampled intervals without CPU sleep
+  must stay below 75 ms in the simulator.
 - On one 4 Pro the climate sensor had stopped answering. It answered again after the update
   to this driver. Whether the steps above freed the bus or the restart through the loader
   did is not known. Nothing else here has been tried on a unit.

@@ -1,4 +1,4 @@
-Board: meb1 mb5 vb4 za1
+Board: mb3 meb1 mb5 vb4 za1
 Suite: safety
 Fails: the_motor_preempts_a_hung_main_task_until_the_watchdog_resets_the_unit: watchdog failed to reset
 

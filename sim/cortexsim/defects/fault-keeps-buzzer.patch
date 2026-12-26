@@ -1,6 +1,6 @@
 Board: mb3
 Suite: fault_stop
-Fails: a_fault_silences_the_buzzer: buzzer not silenced
+Fails: mb3::a_fault_silences_the_buzzer: buzzer not silenced
 
 --- a/mcu/apps/purifier/src/boot/fault.rs
 +++ b/mcu/apps/purifier/src/boot/fault.rs

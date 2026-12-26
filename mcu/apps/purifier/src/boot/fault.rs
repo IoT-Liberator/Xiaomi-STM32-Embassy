@@ -1,6 +1,6 @@
 //! Fault handlers stop the fan before diagnostics, then reset. The next start decides
-//! whether it runs (BOOT_ATTEMPT.md). Reset also restores TIM5 and GPIO ports to reset state. A blocked logger prevents the reset,
-//! just as it prevents repeated stops; the clock has already been stopped once.
+//! whether it runs (BOOT_ATTEMPT.md). If diagnostics block before the reset request,
+//! the fan clock has already been stopped and the active watchdog can still reset the MCU.
 use core::sync::atomic::{AtomicBool, Ordering};
 use cortex_m_rt::exception;
 use purifier_boards::boot_attempt::why;

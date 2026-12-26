@@ -37,6 +37,12 @@ jobs:
         run: cargo xtask lint
       - name: Tests
         run: cargo xtask test
+      - name: Artwork generator
+        working-directory: mcu/crates/ui/assets
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Release build
         run: cargo xtask build
       - name: Size

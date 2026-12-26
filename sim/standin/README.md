@@ -3,8 +3,8 @@
 **Simulation only. Never flash or distribute these binaries as device firmware.**
 These two Rust programs let the [3H end-to-end simulation](../../docs/END_TO_END_SIMULATION.md)
 exercise updates without manufacturer binaries. They model the AC-M6-B01
-only. Elite, 4, 4 Pro and Smartmi use [direct payload startup](../cortexsim/README.md)
-in their own simulations.
+only. The [original firmware startup tests](../stock-bootloader/README.md#original-firmware-startup)
+use the captured 3H loader and start the other four applications directly.
 
 | Image | Target region | Role |
 | --- | --- | --- |
@@ -20,12 +20,13 @@ no original manufacturer code or data.
 ## Local build and tests
 
 This [Cargo workspace](Cargo.toml) is separate from `mcu/` and has no
-external dependencies. Install the `thumbv7em-none-eabihf` target for
-the active toolchain. Run from the repository root.
+external dependencies. Start in `mcu/` to select the firmware toolchain.
+Build in the stand-in workspace so Cargo uses its Arm target and linker scripts.
 
 ```sh
-(cd sim/standin && cargo build --release --locked)
-(cd sim/cortexsim && cargo test --locked --release --test bootloader -- --skip application::)
+toolchain=$(rustup show active-toolchain | cut -d ' ' -f1)
+(cd ../sim/standin && cargo +"$toolchain" build --release --locked)
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --locked --release --test bootloader -- --skip application::
 ```
 
 The [ELF loader](../stock-bootloader/image.rs) looks in
@@ -63,7 +64,8 @@ When a private capture is available, the [comparison suite](../stock-bootloader/
 on both loaders. It compares boot outcomes, serial output, the ordered flash
 operations and the final flash bytes outside the loader. It normalises
 the loader's `result` text and allows for the receiver timeout difference.
-Select these private comparisons explicitly with `-- --include-ignored compare::`.
+Set up the [private capture](../stock-bootloader/README.md#private-capture)
+and replace `-- --skip application::` above with `-- --ignored compare::`.
 
 ## Known differences
 

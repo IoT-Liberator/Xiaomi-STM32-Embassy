@@ -43,7 +43,7 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
                 .flat_map(|d| d.scenarios())
                 .collect();
             let elf = build(&tree, defect.board, opts)?;
-            let known = sim::scenarios(defect.board, &elf, &[suite])?;
+            let known = sim::scenarios(defect.board, &elf, &[suite], opts)?;
             for name in &judges {
                 ensure!(
                     known.iter().any(|k| k == name),
@@ -51,7 +51,7 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
                     defect.board.id()
                 );
             }
-            let out = judge(defect.board, &elf, suite, judges)?;
+            let out = judge(defect.board, &elf, suite, judges, opts)?;
             if !out.status.success() {
                 print!("{}", String::from_utf8_lossy(&out.stdout));
                 bail!("{suite} fails without a defect: it cannot judge one");
@@ -61,7 +61,7 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
         let file = dir.join(format!("{}.patch", defect.name));
         patch(&tree, &file, false)?;
         let result = build(&tree, defect.board, opts)
-            .and_then(|elf| judge(defect.board, &elf, suite, defect.scenarios()));
+            .and_then(|elf| judge(defect.board, &elf, suite, defect.scenarios(), opts));
         patch(&tree, &file, true)?;
         let out = result.with_context(|| defect.name.clone())?;
         let text = String::from_utf8_lossy(&out.stdout);
@@ -93,8 +93,9 @@ fn judge<'a>(
     elf: &Path,
     suite: &str,
     names: impl IntoIterator<Item = &'a str>,
+    opts: CargoOpts,
 ) -> Result<Output> {
-    Ok(sim::command(board, elf, None, &[suite])?
+    Ok(sim::command(board, elf, None, &[suite], opts)?
         .args(["--", "--exact"])
         .args(names)
         .output()?)
