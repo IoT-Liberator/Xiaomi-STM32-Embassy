@@ -3,9 +3,9 @@
 //! Both schedules call identity here once before serving MIIO requests.
 use link_service::{FwVersion, Identity, LastStop};
 
-#[cfg(feature = "mb3")]
+#[cfg(hardware = "mb3")]
 pub(crate) mod mb3;
-#[cfg(not(feature = "mb3"))]
+#[cfg(not(hardware = "mb3"))]
 pub(crate) mod ports;
 
 /// The installed image (91:4), version (91:5), chip ID and previous stop.
@@ -13,16 +13,16 @@ pub(crate) mod ports;
 /// See `boards/purifier-boards/src/boot/update_entry.rs` and
 /// `crates/link-service/src/version.rs` for the decoder and build fallback.
 pub(crate) fn identity(cause: u8) -> Identity {
-    #[cfg(feature = "mb3")]
+    #[cfg(hardware = "mb3")]
     let (version, image, note) = (
         purifier_boards::update_entry::running_version(),
         purifier_boards::update_entry::running_slot(),
         Some(purifier_boards::boot_attempt::last_note()),
     );
-    #[cfg(not(feature = "mb3"))]
+    #[cfg(not(hardware = "mb3"))]
     let (version, image, note) = (
         None,
-        Some(purifier_boards::program(purifier_boards::MODEL)),
+        Some(purifier_boards::program(crate::MODEL)),
         crate::note::last(),
     );
     Identity {

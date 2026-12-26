@@ -20,7 +20,12 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 `cargo xtask test` runs host tests across the five profiles. `cargo xtask fmt --check`
 checks formatting. `cargo xtask lint` covers the host workspace and all five boards.
 
-Each selector has a [pin map](boards/purifier-boards/src/board/).
+A selector names a product. Products sharing a hardware design reuse its
+[pin map](boards/purifier-boards/src/board/). The [model registry](crates/slot-image/src/product.rs)
+lists four firmware edits and three regression edits for a compatible model.
+The application feature selects the product and enables its physical board.
+[build.rs](apps/purifier/build.rs) derives the hardware configuration for tasks,
+while [model.rs](apps/purifier/src/model.rs) keeps the product identity.
 [Initialization](boards/purifier-boards/src/init.rs) binds those pins to
 [drivers](boards/purifier-boards/src/drivers/) and hands the
 [resources](boards/purifier-boards/src/resources/mod.rs) to the application.

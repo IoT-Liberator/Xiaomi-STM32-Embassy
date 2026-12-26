@@ -19,7 +19,7 @@ const PAGE: u32 = if cfg!(feature = "za1") {
 };
 /// The page is neither in our own image, whatever its size, nor in the vectors.
 const _: () = {
-    let own = crate::MODEL;
+    let own = crate::board::wiring::REFERENCE;
     let end = own.base() + own.payload_limit() as u32;
     assert!(PAGE + 0x800 <= own.base() || PAGE >= end);
 };

@@ -9,10 +9,14 @@ fn read(var: &str) -> Option<Vec<u8>> {
     std::env::var(var).ok().map(|p| std::fs::read(&p).unwrap_or_else(|e| panic!("{var}={p}: {e}")))
 }
 
-/// Same ids that xtask accepts on the command line.
-pub fn board_id() -> &'static str {
+/// The product selected by xtask retains its own identity on shared hardware.
+pub fn model() -> slot_image::Model {
     std::env::var("SIM_BOARD").expect("SIM_BOARD is not set")
-        .parse::<slot_image::Model>().expect("no such board").id()
+        .parse().expect("no such product")
+}
+
+pub fn board_id() -> &'static str {
+    super::profile::product(model()).board.reference().id()
 }
 
 /// The packed file. None for a build with a deliberate defect, which is never packed.

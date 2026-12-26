@@ -59,16 +59,16 @@ pub async fn healthy_task() {
             continue;
         }
         supervised = supervised || gate.slice(passes);
-        let answered = cfg!(feature = "meb1") || HOST_ANSWERED.load(Ordering::Relaxed);
+        let answered = cfg!(hardware = "meb1") || HOST_ANSWERED.load(Ordering::Relaxed);
         if supervised && answered {
             record::mark_healthy();
             marked = Some(Instant::now());
             continue;
         }
         if !answered && start.elapsed() >= HOST_ANSWER_BOUND {
-            #[cfg(feature = "mb3")]
+            #[cfg(hardware = "mb3")]
             crate::mb3::fault::host_never_answered();
-            #[cfg(not(feature = "mb3"))]
+            #[cfg(not(hardware = "mb3"))]
             record::fault(purifier_core::boot::why::NO_HOST);
         }
     }

@@ -113,7 +113,9 @@ fn main() -> Result<()> {
         Task::Build | Task::Size { .. } | Task::Faults => {
             let elf = cargo::build(board, opts)?;
             match board {
-                t if t != board::Board::Mb3 => product::run(t, &elf, &args.command)?,
+                t if t.hardware().reference() != board::Board::Mb3 => {
+                    product::run(t, &elf, &args.command)?
+                }
                 _ => check_slot_elf(&elf, &args.command)?,
             }
             println!("{}", elf.display());
@@ -127,10 +129,15 @@ fn main() -> Result<()> {
             out,
         } => release::release(&files, &public_key, &out)?,
         Task::Verify { image } => match board {
-            t if t != board::Board::Mb3 => product::verify(t, &image)?,
+            t if t.hardware().reference() != board::Board::Mb3 => product::verify(t, &image)?,
             _ => {
                 let header = slot_image::verify(&fs::read(image)?, &flash_map::SLOT_LAYOUT)?;
-                println!("mb3 length={} CRC={:#010x}", header.len, header.crc);
+                println!(
+                    "{} length={} CRC={:#010x}",
+                    board.id(),
+                    header.len,
+                    header.crc
+                );
             }
         },
         Task::Fmt { check } => {

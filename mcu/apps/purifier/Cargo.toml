@@ -43,7 +43,8 @@ eeprom-3h.workspace = true
 [lints]
 workspace = true
 
-# One image per board: these name the board and nothing else.
+# One selector per product. Products can share the same purifier-boards feature.
+# See Model::hardware in crates/slot-image/src/product.rs and MODEL in src/model.rs.
 [features]
 mb3 = ["board", "purifier-boards/mb3"]
 meb1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/meb1"]

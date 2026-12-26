@@ -16,7 +16,11 @@ pub fn lint(board: Board, opts: CargoOpts) -> Result<()> {
                 "--target",
                 TARGET,
                 "--features",
-                board.id(),
+                if package == BOARDS {
+                    board.hardware().reference().id()
+                } else {
+                    board.id()
+                },
                 "--",
                 "-D",
                 "warnings",
@@ -36,7 +40,7 @@ pub fn check(board: Board, opts: CargoOpts) -> Result<()> {
             "--target",
             TARGET,
             "--features",
-            board.id(),
+            board.hardware().reference().id(),
         ],
         opts,
     )

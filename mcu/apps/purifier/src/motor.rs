@@ -27,14 +27,14 @@ pub async fn run(safety: RpmSupervisor, pulses: u32, port: impl MotorIo<Rpm>) ->
         .await
 }
 
-#[cfg(not(feature = "mb3"))]
+#[cfg(not(hardware = "mb3"))]
 mod outputs;
-#[cfg(not(feature = "mb3"))]
+#[cfg(not(hardware = "mb3"))]
 pub use outputs::*;
 
 pub(crate) fn feed(hardware: &mut purifier_boards::Motor) {
     if hardware.feed(
-        #[cfg(feature = "mb3")]
+        #[cfg(hardware = "mb3")]
         crate::mb3::fault::supervisor_deadline_missed,
     ) {
         crate::health::note_supervisor_pass();

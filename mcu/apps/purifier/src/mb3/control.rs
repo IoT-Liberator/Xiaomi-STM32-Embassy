@@ -43,11 +43,7 @@ async fn run(mut uart: impl Read + Write) {
     DEMAND_RPM.store(0, Ordering::Relaxed);
     let now_ms = embassy_time::Instant::now().as_millis();
     let cause = crate::mb3::RESET_CAUSE.load(Ordering::Relaxed);
-    let mut link = Front::new(
-        crate::runtime::identity(cause),
-        now_ms,
-        purifier_boards::MODEL,
-    );
+    let mut link = Front::new(crate::runtime::identity(cause), now_ms, crate::MODEL);
     link.set_reboot_cause(cause);
     let mut nv_handed_over = false;
     // Favorite level at the previous pass: a change from elsewhere (MIIO, panel) moves the

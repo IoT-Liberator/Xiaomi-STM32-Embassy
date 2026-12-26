@@ -3,7 +3,7 @@
 //! 3H drives the same Cycle directly in `mb3/control.rs`. The shared interrupt
 //! task in `motor.rs` makes the final drive decision on every board.
 //! `model.rs` binds output policies. Panel interactions live in `panel.rs`.
-//! The board pin map supplies the model used by both schedules.
+//! The model selects a hardware design shared by compatible purifiers.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -11,6 +11,8 @@ mod model;
 mod outputs;
 mod panel;
 use link_service::{Front, Identity, Motor, Snapshot};
+#[cfg(feature = "board")]
+pub use model::MODEL;
 pub use model::{motor, voice};
 use outputs::{Account, Filter, SensorPower, lights};
 pub use outputs::{Outputs, Stats};
@@ -20,6 +22,7 @@ use purifier_core::{
     motor::{RpmLimits, RpmSupervisor},
     profile::Rpm,
 };
+use purifier_profiles::Hardware;
 use purifier_profiles::tone::Tone;
 use purifier_runtime::{Cycle, Inputs, Supervisor};
 
@@ -159,7 +162,7 @@ impl Appliance {
     /// if it was on, as with its original firmware. Counters and the filter stay.
     pub fn factory_reset(&mut self) {
         let d = DEFAULTS;
-        let power = if self.model == Model::Meb1 {
+        let power = if self.model.hardware() == Hardware::Meb1 {
             self.ctl.settings().power
         } else {
             d.power
@@ -204,7 +207,7 @@ impl Appliance {
     }
 
     const fn fourth_generation(&self) -> bool {
-        matches!(self.model, Model::Mb5 | Model::Vb4)
+        matches!(self.model.hardware(), Hardware::Mb5 | Hardware::Vb4)
     }
 
     /// The use on a tag that took the password. True: write [`Self::filter_use`]

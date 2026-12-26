@@ -25,7 +25,7 @@ impl Unit {
 pub fn model_line() -> bool {
     // Before the start sequence is through, running, off, after a fault.
     let mut u = Unit::silent(Setup::default());
-    let model = u.expected().model_line;
+    let model = crate::harness::profile::product(crate::harness::image::model()).model_line;
     let answers = |u: &mut Unit| {
         let line = format!("model {model}");
         let n = u.host().lines_since(&line, 0).len();

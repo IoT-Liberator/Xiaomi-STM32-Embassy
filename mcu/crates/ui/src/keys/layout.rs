@@ -1,6 +1,7 @@
 //! Button roles and timing of each panel, in logical mask order (bit 0 first).
 //! The press tracker only needs the wired bits and the permitted two-key chord.
 //! Controls resolves these roles against the current power, lock and host state.
+use purifier_profiles::Hardware;
 use purifier_profiles::Model;
 
 /// A missing Elite sample is tolerable only within its tap window.
@@ -40,8 +41,8 @@ pub(crate) struct KeyMap {
 impl KeyMap {
     pub const fn for_model(model: Model) -> &'static Self {
         use Role::*;
-        match model {
-            Model::Mb3 => &Self {
+        match model.hardware() {
+            Hardware::Mb3 => &Self {
                 roles: &[Edge, Edge],
                 pair: 0b11,
                 pair_ms: super::COMBO_PAIR_MS,
@@ -52,7 +53,7 @@ impl KeyMap {
                 tap_end_ms: None,
                 hold_ms: 0,
             },
-            Model::Meb1 => &Self {
+            Hardware::Meb1 => &Self {
                 roles: &[Power, ModeAndLock, Plasma, BrightnessAndPair],
                 pair: 0b0110,
                 pair_ms: 9_900,
@@ -63,7 +64,7 @@ impl KeyMap {
                 tap_end_ms: Some(ELITE_TAP_END_MS),
                 hold_ms: HOLD_RING_MS as u64 + 1,
             },
-            Model::Mb5 | Model::Vb4 => &Self {
+            Hardware::Mb5 | Hardware::Vb4 => &Self {
                 roles: &[Power, ModeAndLock, BrightnessAndPair],
                 pair: 0b011,
                 pair_ms: 6_600,
@@ -74,7 +75,7 @@ impl KeyMap {
                 tap_end_ms: None,
                 hold_ms: HOLD_RING_MS as u64,
             },
-            Model::Za1 => &Self {
+            Hardware::Za1 => &Self {
                 roles: &[PowerAndMode, Brightness],
                 pair: 0b11,
                 pair_ms: 6_100,

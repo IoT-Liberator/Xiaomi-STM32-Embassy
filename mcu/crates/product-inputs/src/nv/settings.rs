@@ -4,6 +4,7 @@ use super::{GESTURE_ENABLE, Layout, decode_four_mode, encode_four_mode};
 use crate::Model;
 use eeprom_3h::Cell;
 use purifier_core::{FAVORITE_RPM, Mode, Settings};
+use purifier_profiles::Hardware;
 use purifier_profiles::wire::product;
 
 /// Persistent settings and model-specific switches, before interlocks.
@@ -36,8 +37,8 @@ struct Slots {
 
 impl Slots {
     fn new(model: Model) -> Self {
-        match model {
-            Model::Mb3 => Self {
+        match model.hardware() {
+            Hardware::Mb3 => Self {
                 power: Cell::RUN_STATE.index(),
                 mode: Cell::MODE.index(),
                 favorite: Cell::FAVORITE_SPEED.index(),
@@ -45,7 +46,7 @@ impl Slots {
                 buzzer: Cell::BEEP.index(),
                 lock: Some(Cell::CHILD_LOCK.index()),
             },
-            Model::Meb1 => Self {
+            Hardware::Meb1 => Self {
                 power: 0,
                 mode: 1,
                 favorite: 2,
@@ -53,7 +54,7 @@ impl Slots {
                 buzzer: 5,
                 lock: Some(6),
             },
-            Model::Mb5 | Model::Vb4 => Self {
+            Hardware::Mb5 | Hardware::Vb4 => Self {
                 power: 5,
                 mode: 0,
                 favorite: 15,
@@ -63,7 +64,7 @@ impl Slots {
             },
             // Smartmi 0x60 is a one-shot handoff with 0x47. Leave both
             // untouched when changing ordinary child-lock state.
-            Model::Za1 => Self {
+            Hardware::Za1 => Self {
                 power: 0x3f,
                 mode: 0,
                 favorite: 3,
@@ -126,7 +127,10 @@ impl Stored {
             settings.brightness = product.wire.brightness(raw as u8);
         }
         let speeds = product.speeds;
-        let compound = matches!(model, Model::Mb3 | Model::Mb5 | Model::Vb4);
+        let compound = matches!(
+            model.hardware(),
+            Hardware::Mb3 | Hardware::Mb5 | Hardware::Vb4
+        );
         let favorite = read(slots.favorite)?;
         if compound {
             if let Some(index) = speeds.favorite_index(favorite) {
@@ -143,9 +147,9 @@ impl Stored {
         }
         let raw = read(slots.mode)?;
         let mode = if compound {
-            match (model, raw) {
-                (Model::Mb3, 2) => Some((3, 3)),
-                (Model::Mb3, 3) => None,
+            match (model.hardware(), raw) {
+                (Hardware::Mb3, 2) => Some((3, 3)),
+                (Hardware::Mb3, 3) => None,
                 _ => decode_four_mode(raw),
             }
         } else {
@@ -163,9 +167,9 @@ impl Stored {
                 settings.fan_level = level;
             }
         }
-        match model {
-            Model::Mb3 => {}
-            Model::Meb1 => {
+        match model.hardware() {
+            Hardware::Mb3 => {}
+            Hardware::Meb1 => {
                 if let Some(level @ 1..=3) = read(3) {
                     settings.fan_level = level as u8;
                 }
@@ -173,8 +177,8 @@ impl Stored {
                 out.plasma_in_sleep = !flag(10, !out.plasma_in_sleep);
                 out.uv = flag(11, out.uv);
             }
-            Model::Mb5 | Model::Vb4 => out.ionizer = flag(35, out.ionizer),
-            Model::Za1 => out.gestures = flag(GESTURE_ENABLE, out.gestures),
+            Hardware::Mb5 | Hardware::Vb4 => out.ionizer = flag(35, out.ionizer),
+            Hardware::Za1 => out.gestures = flag(GESTURE_ENABLE, out.gestures),
         }
         speeds.accepts(*settings).then_some(out)
     }
@@ -222,7 +226,10 @@ impl Stored {
                 u32::from(product.wire.brightness(next.brightness)),
             );
         }
-        let compound = matches!(model, Model::Mb3 | Model::Mb5 | Model::Vb4);
+        let compound = matches!(
+            model.hardware(),
+            Hardware::Mb3 | Hardware::Mb5 | Hardware::Vb4
+        );
         if compound {
             if let Some(rpm) = self.favorite_rpm
                 && self.favorite_rpm != before.favorite_rpm
@@ -240,7 +247,7 @@ impl Stored {
                 if let Some(value) = encode_four_mode(code, next.fan_level) {
                     set(
                         slots.mode,
-                        if model == Model::Mb3 && value == 3 {
+                        if model.hardware() == Hardware::Mb3 && value == 3 {
                             2
                         } else {
                             value
@@ -251,9 +258,9 @@ impl Stored {
                 set(slots.mode, u32::from(code));
             }
         }
-        match model {
-            Model::Mb3 => {}
-            Model::Meb1 => {
+        match model.hardware() {
+            Hardware::Mb3 => {}
+            Hardware::Meb1 => {
                 if next.fan_level != old.fan_level {
                     set(3, u32::from(next.fan_level));
                 }
@@ -267,12 +274,12 @@ impl Stored {
                     set(11, u32::from(self.uv));
                 }
             }
-            Model::Mb5 | Model::Vb4 => {
+            Hardware::Mb5 | Hardware::Vb4 => {
                 if self.ionizer != before.ionizer {
                     set(35, u32::from(self.ionizer));
                 }
             }
-            Model::Za1 => {
+            Hardware::Za1 => {
                 if self.gestures != before.gestures {
                     set(GESTURE_ENABLE, u32::from(self.gestures));
                 }

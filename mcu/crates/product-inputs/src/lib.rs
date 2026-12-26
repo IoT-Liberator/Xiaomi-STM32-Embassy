@@ -11,13 +11,13 @@ pub use drv_sensirion::{FrameError, Reading};
 pub use gas::{Gas, GasSample};
 pub use particles::{Line, Particles, Sample};
 
-pub use purifier_profiles::Model;
+pub use purifier_profiles::{Hardware, Model};
 
 /// Periodic start or restart command. Single-shot devices have no start command.
 #[must_use]
 pub const fn climate_start(model: Model) -> Option<[u8; 2]> {
-    match model {
-        Model::Mb3 | Model::Za1 => Some(drv_sht3x::CMD_START_PERIODIC),
+    match model.hardware() {
+        Hardware::Mb3 | Hardware::Za1 => Some(drv_sht3x::CMD_START_PERIODIC),
         _ => None,
     }
 }
@@ -27,20 +27,20 @@ pub const fn climate_start(model: Model) -> Option<[u8; 2]> {
 #[must_use]
 pub const fn climate_request(model: Model) -> (&'static [u8], u32) {
     use drv_sht4x::{Conversion, MEASURE};
-    match model {
-        Model::Mb3 | Model::Za1 => (&drv_sht3x::CMD_FETCH, 0),
-        Model::Meb1 => (&[MEASURE], Conversion::MilliUnits.delay_ms()),
-        Model::Mb5 | Model::Vb4 => (&[MEASURE], Conversion::WholePercent.delay_ms()),
+    match model.hardware() {
+        Hardware::Mb3 | Hardware::Za1 => (&drv_sht3x::CMD_FETCH, 0),
+        Hardware::Meb1 => (&[MEASURE], Conversion::MilliUnits.delay_ms()),
+        Hardware::Mb5 | Hardware::Vb4 => (&[MEASURE], Conversion::WholePercent.delay_ms()),
     }
 }
 
 /// Decode climate readings in tenths of a degree and tenths of a percent.
 /// CRC validation and signed temperatures are retained on all boards.
 pub fn climate(model: Model, frame: &[u8; 6]) -> Result<Reading, FrameError> {
-    match model {
-        Model::Mb3 | Model::Za1 => drv_sht3x::decode(frame),
-        Model::Meb1 => drv_sht4x::Conversion::MilliUnits.decode(frame),
-        Model::Mb5 | Model::Vb4 => drv_sht4x::Conversion::WholePercent.decode(frame),
+    match model.hardware() {
+        Hardware::Mb3 | Hardware::Za1 => drv_sht3x::decode(frame),
+        Hardware::Meb1 => drv_sht4x::Conversion::MilliUnits.decode(frame),
+        Hardware::Mb5 | Hardware::Vb4 => drv_sht4x::Conversion::WholePercent.decode(frame),
     }
 }
 
@@ -102,7 +102,7 @@ pub enum Reader {
 /// reset high then low, reading 0x7f. No writes are made by this selector.
 #[must_use]
 pub const fn reader(model: Model, reg37: Option<u8>, reg7f: Option<u8>) -> Reader {
-    if matches!(model, Model::Meb1) && matches!(reg37, Some(0xa1)) {
+    if matches!(model.hardware(), Hardware::Meb1) && matches!(reg37, Some(0xa1)) {
         Reader::Alternate
     } else if matches!(reg7f, Some(0x18 | 0x1a)) {
         Reader::Clrc663

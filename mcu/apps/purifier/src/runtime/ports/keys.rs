@@ -1,11 +1,11 @@
 //! Buttons, touch and gestures.
-use super::{Appliance, Controls, MODEL, Model, Ports, ProductPanel, motor, note};
+use super::{Appliance, Controls, Hardware, MODEL, Ports, ProductPanel, motor, note};
 use embedded_hal_async::i2c::I2c;
 use purifier_ui::panel::{Effect, Host};
 /// The keys that are down, or None when that is not known.
 async fn sample_keys(ports: &mut Ports, touch: &mut product_inputs::EliteTouch) -> Option<u8> {
     let mask = ports.buttons();
-    if MODEL != Model::Meb1 {
+    if MODEL.hardware() != Hardware::Meb1 {
         return Some(mask);
     }
     // The only input of this board is the controller's signal.

@@ -11,23 +11,22 @@ use defmt_rtt as _;
 use embassy_executor::Spawner;
 
 mod health;
-#[cfg(feature = "mb3")]
+#[cfg(hardware = "mb3")]
 mod mb3;
 mod motor;
-#[cfg(not(feature = "mb3"))]
+#[cfg(not(hardware = "mb3"))]
 mod note;
 mod runtime;
 mod status;
-#[cfg(not(feature = "mb3"))]
-use runtime::ports::MODEL;
-#[cfg(not(feature = "mb3"))]
+use purifier::MODEL;
+#[cfg(not(hardware = "mb3"))]
 mod storage;
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
-    #[cfg(feature = "mb3")]
+    #[cfg(hardware = "mb3")]
     runtime::mb3::start(spawner);
-    #[cfg(not(feature = "mb3"))]
+    #[cfg(not(hardware = "mb3"))]
     runtime::ports::start(spawner).await;
 }
 
@@ -48,8 +47,8 @@ core::arch::global_asm!(
 
 #[unsafe(export_name = "__fault_hard_fault_halt")]
 extern "C" fn hard_fault_halt() -> ! {
-    #[cfg(feature = "mb3")]
+    #[cfg(hardware = "mb3")]
     mb3::fault::hard_fault_halt();
-    #[cfg(not(feature = "mb3"))]
+    #[cfg(not(hardware = "mb3"))]
     purifier_boards::start::fault(note::FAULT);
 }

@@ -7,7 +7,7 @@ Fails: an_earlier_unhealthy_attempt_is_counted: healthy mark missing
 +++ b/mcu/apps/purifier/src/health.rs
 @@ -66,7 +66,6 @@
          supervised = supervised || gate.slice(passes);
-         let answered = cfg!(feature = "meb1") || HOST_ANSWERED.load(Ordering::Relaxed);
+         let answered = cfg!(hardware = "meb1") || HOST_ANSWERED.load(Ordering::Relaxed);
          if supervised && answered {
 -            record::mark_healthy();
              marked = Some(Instant::now());

@@ -7,7 +7,7 @@
 pub mod motor;
 pub mod tone;
 pub mod whole_hz;
-pub use slot_image::Model;
+pub use slot_image::{Hardware, Model};
 
 use purifier_core::profile::SpeedProfile;
 

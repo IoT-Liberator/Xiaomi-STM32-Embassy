@@ -87,7 +87,7 @@ fn is_for(board: Board, name: &str) -> bool {
     Board::ALL
         .iter()
         .find(|b| name.split("::").any(|part| part == b.id()))
-        .is_none_or(|b| *b == board)
+        .is_none_or(|b| *b == board.hardware().reference())
 }
 
 /// How many scenarios passed, from the summaries of the test programs.
@@ -108,7 +108,9 @@ pub fn run(
 ) -> Result<()> {
     let suites: Vec<&str> = SUITES
         .iter()
-        .filter(|s| s.1.contains(&board) && suite.is_none_or(|only| only == s.0))
+        .filter(|s| {
+            s.1.contains(&board.hardware().reference()) && suite.is_none_or(|only| only == s.0)
+        })
         .map(|s| s.0)
         .collect();
     ensure!(

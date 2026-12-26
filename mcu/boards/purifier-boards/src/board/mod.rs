@@ -1,4 +1,5 @@
-//! One pin map per Cargo selector. The selected map is `wiring` in `init.rs`.
+//! Each hardware design has one pin map. Products sharing the same wiring
+//! select the same board feature in apps/purifier/Cargo.toml. See mb5.rs for the 4.
 //! To add a model, start at Model in `mcu/crates/slot-image/src/product.rs`.
 //! `pinout.rs` derives register handles and interrupt masks from the HAL tokens.
 #[cfg(feature = "ports")]

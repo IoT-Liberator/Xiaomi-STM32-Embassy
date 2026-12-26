@@ -14,7 +14,7 @@ mod settings_and_readings;
 mod update_and_recovery;
 mod unit;
 
-use harness::image::board_id;
+use harness::{image, profile};
 use slot_image::Model;
 
 const TABLE: &str = include_str!("../../../../docs/FUNCTIONS.md");
@@ -75,7 +75,7 @@ fn rows() -> Vec<(String, Vec<String>)> {
         })
         .collect();
     let head = rows.remove(0);
-    assert_eq!(head.1, ["3H", "Elite", "4", "4 Pro", "Smartmi"]);
+    assert_eq!(head.1, Model::ALL.map(|model| profile::product(model).column));
     rows.remove(0);
     rows
 }
@@ -98,7 +98,7 @@ fn the_table_is_complete() {
 
 #[test]
 fn every_function_is_as_the_table_says() {
-    let model = board_id();
+    let model = image::model().id();
     // FUNCTIONS.md follows the build order defined in slot-image.
     let column = Model::ALL.iter().position(|m| m.id() == model).unwrap();
     // Independent boards: one thread each.

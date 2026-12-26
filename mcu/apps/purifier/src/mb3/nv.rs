@@ -28,8 +28,7 @@ static IMAGE: embassy_sync::blocking_mutex::CriticalSectionMutex<
     core::cell::Cell<Option<&'static [u8; eeprom_3h::SIZE]>>,
 > = embassy_sync::blocking_mutex::CriticalSectionMutex::new(core::cell::Cell::new(None));
 pub use eeprom_3h::Cell;
-static SETTINGS: Storage<Layout, { Cell::COUNT }> =
-    Storage::new(EEPROM, Layout::new(purifier_boards::MODEL));
+static SETTINGS: Storage<Layout, { Cell::COUNT }> = Storage::new(EEPROM, Layout::new(crate::MODEL));
 static SAVE: embassy_sync::signal::Signal<
     embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
     (),

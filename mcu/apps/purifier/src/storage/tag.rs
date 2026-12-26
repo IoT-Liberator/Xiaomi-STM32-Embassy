@@ -1,5 +1,5 @@
 //! Filter tag discovery, reading and accounting.
-use super::{Appliance, MODEL, Model, Ports};
+use super::{Appliance, Hardware, MODEL, Ports};
 use drv_clrc663::{Clrc663, ntag, reg, select, xiaomi};
 use embassy_time::{Delay, Duration, Instant, with_timeout};
 use product_inputs::{Reader, reader};
@@ -103,7 +103,7 @@ impl Probe {
         let mut chip = Clrc663::new(Delay);
         match self.phase {
             Phase::Reset => {
-                let elite = MODEL == Model::Meb1;
+                let elite = MODEL.hardware() == Hardware::Meb1;
                 ports.rfid_reset(!elite);
                 self.schedule(
                     if elite {

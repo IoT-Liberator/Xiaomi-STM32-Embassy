@@ -79,8 +79,9 @@ macro_rules! pinout {
         pub(crate) const FAN_CHANNEL: usize = $channel - 1;
         pub(crate) const FAN_TRIGGER: pac::timer::vals::Ts = pac::timer::vals::Ts::$trigger;
         pub(crate) use peripherals::$pwm as FanPin;
-        /// Product bound to this pin map, including the loader layout.
-        pub const MODEL: slot_image::Model = purifier_profiles::wire::$profile.model;
+        #[cfg(feature = "ports")]
+        /// Reference layout for the bootloader of this board.
+        pub(crate) const REFERENCE: slot_image::Model = purifier_profiles::wire::$profile.model;
         pub(crate) use crate::timing::$profile as CLOCKS;
         pub(crate) use purifier_profiles::motor::$profile as MOTOR;
         pub(crate) use embassy_stm32::{

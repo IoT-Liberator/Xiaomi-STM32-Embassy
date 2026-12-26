@@ -3,12 +3,29 @@
 //! comes from EEPROM (`mb3/filter.rs` and `mb3/nv.rs`), the key tone from
 //! `mb3/beep.rs` and `purifier_boards::BEEP`, and indicators from `mb3/aqi_led.rs`.
 //! The Mb3 arm below describes the generic API.
-//! Adding hardware starts at Model in
-//! `mcu/crates/slot-image/src/product.rs`. Wire bindings and Auto tables live
-//! in `crates/profiles/src/wire.rs` and `lib.rs`. A panel is a separate peripheral.
+//! For new models see `mcu/crates/slot-image/src/product.rs`. Bind the new
+//! selector below. Reuse an existing Hardware arm for identical electronics.
+//! Wire bindings and speeds live in crates/profiles/src/{wire,lib}.rs.
 use crate::outputs::Lifetime;
 use product_inputs::Model;
+use purifier_profiles::Hardware;
 use purifier_profiles::{motor, tone::Voice};
+
+/// The selected firmware identity. Board pins follow the hardware feature.
+#[cfg(feature = "mb3")]
+pub const MODEL: Model = Model::Mb3;
+/// The selected firmware identity.
+#[cfg(feature = "meb1")]
+pub const MODEL: Model = Model::Meb1;
+/// The selected firmware identity.
+#[cfg(feature = "mb5")]
+pub const MODEL: Model = Model::Mb5;
+/// The selected firmware identity.
+#[cfg(feature = "vb4")]
+pub const MODEL: Model = Model::Vb4;
+/// The selected firmware identity.
+#[cfg(feature = "za1")]
+pub const MODEL: Model = Model::Za1;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Indicators {
@@ -44,8 +61,8 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
     use Indicators::*;
     use SensorSchedule::*;
     use Treatment::*;
-    match model {
-        Model::Mb3 => OutputProfile {
+    match model.hardware() {
+        Hardware::Mb3 => OutputProfile {
             motor: motor::MB3,
             voice: Voice::ThreeH,
             filter: Lifetime {
@@ -56,7 +73,7 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
             sensor: Periodic { initial_ms: 0 },
             treatment: None,
         },
-        Model::Meb1 => OutputProfile {
+        Hardware::Meb1 => OutputProfile {
             motor: motor::MEB1,
             voice: Voice::Elite,
             filter: Lifetime {
@@ -67,9 +84,9 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
             sensor: WithPower { lag_ms: 0 },
             treatment: PlasmaAndUv,
         },
-        Model::Mb5 => fourth_generation(motor::MB5, Voice::Four),
-        Model::Vb4 => fourth_generation(motor::VB4, Voice::Pro),
-        Model::Za1 => OutputProfile {
+        Hardware::Mb5 => fourth_generation(motor::MB5, Voice::Four),
+        Hardware::Vb4 => fourth_generation(motor::VB4, Voice::Pro),
+        Hardware::Za1 => OutputProfile {
             motor: motor::ZA1,
             voice: Voice::Smartmi,
             filter: Lifetime {

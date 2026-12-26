@@ -10,7 +10,11 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     let table = file
         .section_by_name(".vector_table")
         .context("missing vector table")?;
-    let external = if t == Target::Meb1 { 97 } else { 60 };
+    let external = if t.hardware().reference() == Target::Meb1 {
+        97
+    } else {
+        60
+    };
     ensure!(
         table.address() == t.base() as u64 && table.size() == 4 * (16 + external),
         "wrong vector layout for {}",
@@ -168,7 +172,10 @@ mod tests {
     use super::*;
     #[test]
     fn only_execution_bytes_go_inside_the_envelope() {
-        for t in Target::ALL.into_iter().filter(|t| *t != Target::Mb3) {
+        for t in Target::ALL
+            .into_iter()
+            .filter(|t| t.hardware().reference() != Target::Mb3)
+        {
             let mut v = [0u8; 8];
             v[..4].copy_from_slice(&0x20001000u32.to_le_bytes());
             v[4..].copy_from_slice(&(t.base() + 17).to_le_bytes());

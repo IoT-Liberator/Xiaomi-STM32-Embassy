@@ -2,96 +2,43 @@
 //! The other boards receive a transport envelope around the program.
 use crate::{Error, crc, word};
 
-/// Register a purifier (paths relative to mcu/). Each selector names one
-/// product, pin map and image. UI is a peripheral choice within apps/purifier.
-/// Keep future appliance families in separate applications.
+/// A product selector names one firmware image. Multiple products can share
+/// a [Hardware] design. Add a product here before touching any pin maps.
 ///
-/// # Every product
+/// # Adding a model on existing hardware
 ///
-/// * Here add the variant, ALL column, id, parse error, RAM and payload limit.
-///   Check base, vector offset, padding, transfer length, seal and verify.
-///   `FromStr`, `apps/purifier/build.rs` and `xtask/src/board.rs` consume ALL or id.
-/// * Match the selector in `apps/purifier/Cargo.toml` and
-///   `boards/purifier-boards/Cargo.toml` (HAL chip, time driver, startup).
-///   In `boards/purifier-boards/src/board/mod.rs` add it to SELECTED and
-///   export its module as wiring. Declare `board/<id>.rs` like `board/mb5.rs`.
-///   `pinout.rs` uses the profile token for MODEL, CLOCKS and MOTOR.
-/// * In `crates/profiles/src/wire.rs` register the Product and its MIIO bindings.
-///   Supply or reuse speeds in `lib.rs`. Match the pin map token in `motor.rs` and
-///   `boards/purifier-boards/src/clocks/timing.rs`.
-/// * In crates/product-inputs/src choose climate conversion in `lib.rs`, sensor
-///   calibration in `particles.rs` and storage layout and fields in `nv.rs` and
-///   `nv/settings.rs`. Check both decode and write paths, including wildcards.
-/// * In `apps/purifier/src/model.rs` choose motor, voice, filter lifetime,
-///   indicators, particle schedule and air treatment. Review `lib.rs` for startup,
-///   reset and speed limits. Ports boards also select `storage.rs` counter slots
-///   and `runtime/ports.rs` peripherals. For 3H, `runtime/mb3.rs` starts the
-///   separate filter, sound, LED and sensor tasks in mb3/.
-/// * Current UI builds require `crates/ui/src/keys/layout.rs` and `panel/product.rs`
-///   (both match Model exhaustively). Select art in `runtime/ports.rs`.
+/// For a product with the 4's electronics, EEPROM, panel, controls and loader,
+/// the complete firmware edit set is four files (relative to mcu/).
 ///
-/// # Worked scope for another board with the 4's wiring and loader
+/// 1. Here add the variant, ALL entry, id, parser message and hardware arm.
+///    Use `Hardware::Mb5`. Layout and transfer rules below follow that choice.
+/// 2. `apps/purifier/Cargo.toml` — add a selector using the same feature list
+///    as mb5, including `purifier-boards/mb5`.
+/// 3. `apps/purifier/src/model.rs` — bind the selector to MODEL. The existing
+///    output policy is selected by hardware. `apps/purifier/build.rs` selects
+///    the schedule and linker layout and keeps the model's own image marker.
+/// 4. `crates/profiles/src/wire.rs` — add the product and lookup arm. Set
+///    the full MIIO name, bindings and speeds. Reuse proven data where equal.
 ///
-/// These are the firmware edits for a distinct selector reusing the 4's
-/// speeds, timer and artwork. Reuse the existing implementations. Extend
-/// each mb5 feature branch, including negated conditions, for the new id.
+/// Three additional files register its independent regression coverage
+/// (relative to the repository root).
 ///
-/// * crates/ — `slot-image/src/product.rs`, `profiles/src/{wire,motor}.rs`,
-///   `product-inputs/src/{lib,particles,nv,nv/settings}.rs`,
-///   `ui/src/{keys/layout,panel/product}.rs`.
-/// * apps/purifier/ — `Cargo.toml`, `src/{model,lib,storage,motor/outputs,runtime/ports}.rs`.
-/// * boards/purifier-boards/ — `Cargo.toml`, then under src/ add `board/<id>.rs`.
-///   Edit `board/{mod,idle}.rs`, `clocks/{mod,timing}.rs`, `init.rs`,
-///   `resources/{control,motor}.rs`, `drivers/{mod,io}.rs`, plus
-///   `drivers/{contacts/interrupts,fan/gated_timer,lights/mod}.rs`.
+/// * `sim/cortexsim/tests/harness/profile.rs` — add the expected board,
+///   column label and MIIO name to product(). Hardware expectations stay shared.
+/// * `docs/FUNCTIONS.md` — add the column in ALL order. The executable
+///   contract is `sim/cortexsim/tests/functions/main.rs`.
+/// * `.github/workflows/cortexsim.yml` — add the selector to the batch matrix.
+///   `mcu/xtask/src/sim.rs` reuses the board's suites. Feature-specific defect
+///   lists live in `sim/cortexsim/defects/*.patch`.
 ///
-/// # Other hardware and protocol choices
+/// Keep README.md and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md` in sync.
+/// Distribution is separate. Only after physical qualification record
+/// `docs/UNITS.md` and review `mcu/xtask/src/release.rs`.
 ///
-/// * For new drawings edit `crates/ui/assets/devices.py` and generate `art.rs`
-///   via `crates/ui/assets/gen.py`. For the first panel-free board, separate
-///   the panel dependency, task and pins in the application, the two manifests,
-///   `init.rs` and resources/. Keep the same control and motor tasks.
-/// * New data or actions may need `crates/profiles/src/tone.rs`,
-///   `crates/miio-device/src/profile.rs` and `crates/link-service/src/host_link/write_models.rs`.
-///   In apps/purifier/src review `health.rs` (only Elite may boot without
-///   a host reply), `main.rs`, `runtime.rs` and `motor.rs` for task selection,
-///   `motor/outputs.rs` for supply sequencing,
-///   `storage/tag.rs` for RFID and `runtime/ports/{climate,keys}.rs` for inputs.
-/// * In boards/purifier-boards/src check feature selections in `lib.rs`, `init.rs`,
-///   `board/{idle,pinout}.rs`, `resources/{mod,control,motor,tasks}.rs` and
-///   `clocks/{mod,crystal,timing}.rs`. Check the following drivers/ files even when
-///   reusing a chip, since routes may be selected by a feature. Review
-///   `io.rs` (UART/SPI), `i2c.rs` (recovery), `contacts/{mod,interrupts}.rs` (EXTI),
-///   `fan/gated_timer.rs` (PWM pin), `deadline.rs` (TIM/SPI vectors), `sup_tick.rs`,
-///   `critical.rs`, `debug_halt.rs` and `watchdog.rs`. Check `mod.rs`, `pwm.rs`,
-///   `lights/mod.rs`, `buzzer/{mod,fixed,sequence}.rs`, `oled.rs` and `air_treatment.rs`
-///   for fitted outputs. Avoid adding drivers for identical peripherals.
-/// * Boot: `boot/mod.rs` selects reset and flash support (`start.rs`, `identity.rs`,
-///   `flash.rs`), flag page (`loader.rs`), staged receive (`receive.rs`) or 3H slot
-///   (`flash_map.rs`, `boot_attempt.rs`, `handoff.rs`, `update_entry.rs`). A different
-///   map also affects the two `build.rs` files, memory.x and `xtask/src/product.rs`
-///   vector count. A different CPU target affects `xtask/src/cargo.rs`.
+/// # When the hardware differs
 ///
-/// # Coverage and distribution (repository root)
-///
-/// * Add host cases beside the affected crates, `mcu/apps/purifier/tests/replay.rs`,
-///   `mcu/boards/purifier-boards/src/drivers/contacts/tests.rs` and
-///   `mcu/boards/purifier-boards/check_elf.py`
-///   expectations. Extend `mcu/xtask/src/sim.rs` suites and the batch matrix
-///   in `.github/workflows/cortexsim.yml`. The pinned `CortexSim` dependency must
-///   provide the board before its scenarios can run.
-/// * In sim/cortexsim/tests add independent RAM, IRQ, bus, MIIO and Auto
-///   expectations in `harness/profile.rs`. Review
-///   `harness/{any_board,four_boards,three_h,image,run_ends}.rs` and the
-///   applicable startup, loader,
-///   `sensor_bus`, restart, `main_loop_timing` and
-///   `four_boards` scenarios. Match `functions/main.rs` to the `docs/FUNCTIONS.md`
-///   column in ALL order. Review `functions/{curve,keys_and_sound,outputs}.rs`
-///   and `functions/{service_91,settings_and_readings,update_and_recovery}.rs`.
-///   Review `sim/cortexsim/defects/*.patch` board lists.
-/// * Update `README.md` and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md`. Only
-///   after physical qualification record `docs/UNITS.md` and review the release
-///   allowlist in `mcu/xtask/src/release.rs` separately.
+/// Follow [Hardware] below for additional changes. A panel-free purifier
+/// belongs in apps/purifier. Other appliance families own their control loops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
     /// Xiaomi 3H.
@@ -104,6 +51,72 @@ pub enum Model {
     Vb4,
     /// Smartmi.
     Za1,
+}
+
+/// Electrical design and loader shared by compatible product selectors.
+/// A product's MIIO name and selector are independent of this choice.
+///
+/// For a new design add a variant, reference product and layout here.
+/// The paths below start in mcu/.
+///
+/// * In boards/purifier-boards register the HAL and time driver in Cargo.toml.
+///   Under src/ register SELECTED and wiring in `board/mod.rs` and add a map
+///   like `board/mb5.rs`. `board/pinout.rs` binds CLOCKS, MOTOR and REFERENCE.
+///   Review `board/idle.rs`, `clocks/{mod,timing,crystal}.rs`, `init.rs` and
+///   `resources/{mod,control,motor,tasks}.rs` for ownership and safe levels.
+/// * In drivers/ check feature conditions (including negations) in `mod.rs`,
+///   `io.rs`, `i2c.rs`, `contacts/{mod,interrupts}.rs`, `fan/gated_timer.rs`,
+///   `deadline.rs`, `sup_tick.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
+///   `lights/mod.rs`, `buzzer/{mod,fixed,sequence}.rs`, `pwm.rs`, `oled.rs` and
+///   `air_treatment.rs`. Add drivers only for new peripherals.
+/// * Boot support lives in `boot/mod.rs`, `start.rs`, `identity.rs`, `flash.rs`,
+///   `loader.rs` (page mark), `receive.rs` (staged transfer) and the 3H slot
+///   modules `flash_map.rs`, `boot_attempt.rs`, `handoff.rs`, `update_entry.rs`.
+///   New architectures may need memory.x, both build.rs files, xtask/src/
+///   {main,board,cargo,product,pack}.rs and different vector counts.
+/// * In crates/ choose profiles/src/{lib,motor,tone}.rs, calibration and
+///   EEPROM in product-inputs/src/{lib,particles,nv,nv/settings}.rs, keys
+///   and display in ui/src/{keys/layout,panel/product}.rs. Generate new art
+///   from ui/assets/{devices,gen}.py. New MIIO fields involve miio-device/src/
+///   profile.rs and `link-service/src/host_link/write_models.rs`.
+/// * In apps/purifier/src check `model.rs`, `lib.rs`, `storage.rs`, `storage/tag.rs`,
+///   `motor/outputs.rs` and `health.rs` (Elite can qualify without a host reply).
+///   `main.rs` and `runtime.rs` select `runtime/ports.rs`, with climate and keys
+///   under runtime/ports/, or `runtime/mb3.rs`, with individual tasks in mb3/.
+///   For the first panel-free board omit the UI dependency, pins and tasks
+///   together while keeping control and motor supervision.
+/// * Extend host fixtures near each affected crate, apps/purifier/tests/replay.rs,
+///   the board's `drivers/contacts/tests.rs` and `check_elf.py`. The external
+///   simulator must support the hardware. In sim/cortexsim/tests review
+///   `harness/{profile,any_board,four_boards,three_h,image,run_ends}.rs`,
+///   loader, restart, `sensor_bus`, `main_loop_timing`, `four_boards/` and
+///   functions/ scenarios. Select suites in `mcu/xtask/src/sim.rs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hardware {
+    /// 3H.
+    Mb3,
+    /// Elite.
+    Meb1,
+    /// 4.
+    Mb5,
+    /// 4 Pro.
+    Vb4,
+    /// Smartmi.
+    Za1,
+}
+
+impl Hardware {
+    /// Reference unit for the pin map, Cargo board feature and simulator.
+    #[must_use]
+    pub const fn reference(self) -> Model {
+        match self {
+            Self::Mb3 => Model::Mb3,
+            Self::Meb1 => Model::Meb1,
+            Self::Mb5 => Model::Mb5,
+            Self::Vb4 => Model::Vb4,
+            Self::Za1 => Model::Za1,
+        }
+    }
 }
 
 /// Compatibility name for existing packaging clients.
@@ -142,32 +155,44 @@ impl Model {
         }
     }
 
+    /// Reuse a platform only when its wiring, inputs and loader agree.
+    #[must_use]
+    pub const fn hardware(self) -> Hardware {
+        match self {
+            Self::Mb3 => Hardware::Mb3,
+            Self::Meb1 => Hardware::Meb1,
+            Self::Mb5 => Hardware::Mb5,
+            Self::Vb4 => Hardware::Vb4,
+            Self::Za1 => Hardware::Za1,
+        }
+    }
+
     /// Address of the first vector word in the MCU address space.
     pub const fn base(self) -> u32 {
-        match self {
-            Self::Mb3 => MB3_SLOT.slot_base + MB3_SLOT.vector_offset,
-            Self::Za1 => 0x0800_2000,
+        match self.hardware() {
+            Hardware::Mb3 => MB3_SLOT.slot_base + MB3_SLOT.vector_offset,
+            Hardware::Za1 => 0x0800_2000,
             _ => 0x0800_8000,
         }
     }
 
     /// RAM of the linker scripts, not a physical chip ID.
     pub const fn ram_bytes(self) -> u32 {
-        1024 * match self {
-            Self::Mb3 | Self::Meb1 => 256,
-            Self::Mb5 | Self::Vb4 => 48,
-            Self::Za1 => 64,
+        1024 * match self.hardware() {
+            Hardware::Mb3 | Hardware::Meb1 => 256,
+            Hardware::Mb5 | Hardware::Vb4 => 48,
+            Hardware::Za1 => 64,
         }
     }
 
     /// Size available for executable bytes in the observed transfer envelope.
     /// This does not establish a writable flash boundary on a physical board.
     pub const fn payload_limit(self) -> usize {
-        match self {
-            Self::Mb3 => (MB3_SLOT.max_len - MB3_SLOT.vector_offset) as usize,
-            Self::Meb1 => 0x38000,
-            Self::Mb5 | Self::Vb4 => 0x377fc,
-            Self::Za1 => 236_689,
+        match self.hardware() {
+            Hardware::Mb3 => (MB3_SLOT.max_len - MB3_SLOT.vector_offset) as usize,
+            Hardware::Meb1 => 0x38000,
+            Hardware::Mb5 | Hardware::Vb4 => 0x377fc,
+            Hardware::Za1 => 236_689,
         }
     }
 
@@ -175,8 +200,8 @@ impl Model {
     /// included.
     #[must_use]
     pub const fn program_len(self, used: usize) -> usize {
-        match self {
-            Self::Mb3 | Self::Meb1 => used,
+        match self.hardware() {
+            Hardware::Mb3 | Hardware::Meb1 => used,
             _ => self.payload_limit(),
         }
     }
@@ -189,33 +214,33 @@ impl Model {
         if used > self.payload_limit() {
             return Err(Error::TooLong);
         }
-        Ok(match self {
-            Self::Mb3 => used + self.vector_offset(),
-            Self::Meb1 => used + 12,
+        Ok(match self.hardware() {
+            Hardware::Mb3 => used + self.vector_offset(),
+            Hardware::Meb1 => used + 12,
             _ => self.payload_limit() + 6,
         })
     }
 
     /// Offset of the initial stack pointer within a transfer.
     pub const fn vector_offset(self) -> usize {
-        match self {
-            Self::Mb3 => MB3_SLOT.vector_offset as usize,
-            Self::Meb1 => 8,
+        match self.hardware() {
+            Hardware::Mb3 => MB3_SLOT.vector_offset as usize,
+            Hardware::Meb1 => 8,
             _ => 0,
         }
     }
 
     /// Insert checksums into a prefilled envelope with the payload at
-    /// [the model's offset](Self::vector_offset). Supply the unpadded length.
+    /// [the model's offset](Hardware::vector_offset). Supply the unpadded length.
     pub fn seal(self, image: &mut [u8], used: usize) -> Result<(), Error> {
         if image.len() != self.transfer_len(used)? {
             return Err(Error::LengthMismatch);
         }
-        if self == Self::Mb3 {
+        if self.hardware() == Hardware::Mb3 {
             return crate::seal(image, &MB3_SLOT).map(|_| ());
         }
         let crc_pos = image.len() - 4;
-        if self == Self::Meb1 {
+        if self.hardware() == Hardware::Meb1 {
             let checksum = crc(&image[8..crc_pos]);
             image[..4].copy_from_slice(&checksum.to_le_bytes());
             image[4..8].copy_from_slice(&(used as u32).to_le_bytes());
@@ -234,13 +259,13 @@ impl Model {
     /// Validate the observed envelope and return the executable region,
     /// including any GD32 padding but excluding all transport verification bytes.
     pub fn verify(self, image: &[u8]) -> Result<&[u8], Error> {
-        if self == Self::Mb3 {
+        if self.hardware() == Hardware::Mb3 {
             crate::verify(image, &MB3_SLOT)?;
             return Ok(&image[self.vector_offset()..]);
         }
-        let used = match self {
-            Self::Meb1 if image.len() >= 8 => word(image, 4) as usize,
-            Self::Meb1 => return Err(Error::TooShort),
+        let used = match self.hardware() {
+            Hardware::Meb1 if image.len() >= 8 => word(image, 4) as usize,
+            Hardware::Meb1 => return Err(Error::TooShort),
             _ => self.payload_limit(),
         };
         if image.len() != self.transfer_len(used)? {
@@ -251,8 +276,8 @@ impl Model {
             return Err(Error::CrcMismatch);
         }
         let data = &image[self.vector_offset()..][..used];
-        let valid = match self {
-            Self::Meb1 => word(image, 0) == crc(data),
+        let valid = match self.hardware() {
+            Hardware::Meb1 => word(image, 0) == crc(data),
             _ => image[used..end] == checksums(data),
         };
         if !valid {

@@ -4,6 +4,7 @@
 //! selection must come from the board profile. Never use them for autodetection.
 mod settings;
 use crate::Model;
+use purifier_profiles::Hardware;
 use purifier_sensors::storage::{Codec, Field};
 pub use settings::Stored;
 
@@ -69,11 +70,11 @@ impl Layout {
     /// Minimum prefix covering the mapped fields. This is not a capacity claim.
     #[must_use]
     pub const fn prefix_len(self) -> usize {
-        match self.0 {
-            Model::Mb3 => eeprom_3h::SIZE,
-            Model::Meb1 => 0x161,
-            Model::Mb5 | Model::Vb4 => 0xf4,
-            Model::Za1 => GAS_OFFSET + 24,
+        match self.0.hardware() {
+            Hardware::Mb3 => eeprom_3h::SIZE,
+            Hardware::Meb1 => 0x161,
+            Hardware::Mb5 | Hardware::Vb4 => 0xf4,
+            Hardware::Za1 => GAS_OFFSET + 24,
         }
     }
 
@@ -85,10 +86,10 @@ impl Layout {
     #[must_use]
     pub fn matches(self, image: &[u8]) -> bool {
         image.len() >= self.prefix_len()
-            && match self.0 {
-                Model::Mb3 => eeprom_3h::recognises(image),
-                Model::Mb5 | Model::Vb4 => Self::has_four_marker(image),
-                Model::Za1 | Model::Meb1 => {
+            && match self.0.hardware() {
+                Hardware::Mb3 => eeprom_3h::recognises(image),
+                Hardware::Mb5 | Hardware::Vb4 => Self::has_four_marker(image),
+                Hardware::Za1 | Hardware::Meb1 => {
                     !Self::has_four_marker(image) && !eeprom_3h::has_marker(image)
                 }
             }
@@ -131,7 +132,7 @@ impl Layout {
     /// Read the six-word state without decoding or rounding its floats.
     #[must_use]
     pub fn gas_state(self, image: &[u8]) -> Option<[u8; 24]> {
-        if self.0 != Model::Za1 {
+        if self.0.hardware() != Hardware::Za1 {
             return None;
         }
         image.get(GAS_OFFSET..GAS_OFFSET + 24)?.try_into().ok()
@@ -140,7 +141,7 @@ impl Layout {
     /// Update the six gas words together within one 32-byte page in RAM.
     #[must_use]
     pub fn write_gas_state(self, image: &mut [u8], state: &[u8; 24]) -> bool {
-        if self.0 != Model::Za1 {
+        if self.0.hardware() != Hardware::Za1 {
             return false;
         }
         let Some(out) = image.get_mut(GAS_OFFSET..GAS_OFFSET + 24) else {
@@ -156,17 +157,17 @@ impl Codec for Layout {
         self.matches(image)
     }
     fn record(&self, slot: usize) -> Option<&'static [usize]> {
-        (self.0 == Model::Za1 && GAS_SLOTS.contains(&slot)).then_some(&GAS_SLOTS)
+        (self.0.hardware() == Hardware::Za1 && GAS_SLOTS.contains(&slot)).then_some(&GAS_SLOTS)
     }
 
     fn field(&self, slot: usize) -> Option<Field> {
-        let (name, address, width, writable) = match self.0 {
-            Model::Mb3 => {
+        let (name, address, width, writable) = match self.0.hardware() {
+            Hardware::Mb3 => {
                 let (name, address, writable) = eeprom_3h::Cell::mapping(slot)?;
                 (name, address, 4, writable)
             }
             // Logical identifiers follow the Elite startup-read sequence.
-            Model::Meb1 => match slot {
+            Hardware::Meb1 => match slot {
                 0 => ("power", 0, 1, true),
                 1 => ("mode", 1, 1, true),
                 2 => ("favorite_index", 2, 1, true),
@@ -184,7 +185,7 @@ impl Codec for Layout {
                 14 => ("serial", 0x120, 20, false),
                 _ => return None,
             },
-            Model::Mb5 | Model::Vb4 => {
+            Hardware::Mb5 | Hardware::Vb4 => {
                 let address = *FOUR_ADDRESSES.get(slot)?;
                 let (name, width, writable) = match slot {
                     0 => ("mode_and_level", 1, true),
@@ -206,7 +207,7 @@ impl Codec for Layout {
                 };
                 (name, address, width, writable)
             }
-            Model::Za1 => match slot {
+            Hardware::Za1 => match slot {
                 0 => ("mode", 0x40, 1, true),
                 3 => ("favorite_index", 0x44, 1, true),
                 5 => ("use_time", 0x48, 4, true),

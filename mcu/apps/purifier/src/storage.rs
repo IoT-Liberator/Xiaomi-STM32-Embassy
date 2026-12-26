@@ -5,7 +5,7 @@ mod tag;
 use drv_ee24::{CHUNK, Ee24};
 use embassy_time::Delay;
 use product_inputs::{
-    Gas, Model,
+    Gas, Hardware,
     nv::{Layout, Stored},
 };
 use purifier::{Appliance, Stats};
@@ -85,7 +85,7 @@ impl Storage {
             (extra.plasma.on, extra.plasma.in_sleep) = (s.plasma, s.plasma_in_sleep);
             extra.uv = s.uv;
             extra.ionizer = s.ionizer;
-            if matches!(MODEL, Model::Mb5 | Model::Vb4)
+            if matches!(MODEL.hardware(), Hardware::Mb5 | Hardware::Vb4)
                 && let Some(unit @ 1..=2) = LAYOUT.read(&self.target, 40)
             {
                 extra.fahrenheit = unit == 2;
@@ -129,7 +129,7 @@ impl Storage {
     /// Cache live gas history in RAM. There is no stock restart
     /// handoff, so checkpoint once at power-off instead of on each reading.
     pub(super) fn note_gas(&mut self, gas: &Gas) {
-        if MODEL == Model::Za1 && self.snapshot.is_some() {
+        if MODEL.hardware() == Hardware::Za1 && self.snapshot.is_some() {
             self.gas = Some(gas.state());
         }
     }
@@ -151,7 +151,7 @@ impl Storage {
             self.snapshot = Some(next);
         }
         let unit = app.link.product.fahrenheit;
-        if matches!(MODEL, Model::Mb5 | Model::Vb4) && unit != self.fahrenheit {
+        if matches!(MODEL.hardware(), Hardware::Mb5 | Hardware::Vb4) && unit != self.fahrenheit {
             changed |= LAYOUT.write(&mut self.target, 40, if unit { 2 } else { 1 });
             self.fahrenheit = unit;
         }
@@ -199,16 +199,16 @@ impl Storage {
 }
 
 /// What only the 4 and 4 Pro store and do.
-const FOUR: bool = matches!(MODEL, Model::Mb5 | Model::Vb4);
+const FOUR: bool = matches!(MODEL.hardware(), Hardware::Mb5 | Hardware::Vb4);
 /// Slots with cleaned air, the sum of the PM2.5 samples and their number.
-const STATS_SLOTS: [Option<usize>; 3] = match MODEL {
-    Model::Mb5 | Model::Vb4 => [Some(28), Some(29), Some(30)],
-    Model::Za1 => [Some(6), Some(7), Some(8)],
-    Model::Meb1 | Model::Mb3 => [None; 3],
+const STATS_SLOTS: [Option<usize>; 3] = match MODEL.hardware() {
+    Hardware::Mb5 | Hardware::Vb4 => [Some(28), Some(29), Some(30)],
+    Hardware::Za1 => [Some(6), Some(7), Some(8)],
+    Hardware::Meb1 | Hardware::Mb3 => [None; 3],
 };
 /// Slot with the seconds switched on.
-const USE_TIME_SLOT: Option<usize> = match MODEL {
-    Model::Za1 => Some(5),
+const USE_TIME_SLOT: Option<usize> = match MODEL.hardware() {
+    Hardware::Za1 => Some(5),
     _ => None,
 };
 /// EEPROM slot of the country on 4 and 4 Pro.

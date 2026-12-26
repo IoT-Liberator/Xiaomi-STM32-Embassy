@@ -10,5 +10,5 @@ Fails: meb1::powers_its_sensor_and_motor: the sensor sleeps with the unit on
          motor::request(&decision);
 -        ports.sensor(decision.outputs.sensor);
          ports.lights(decision.outputs.lights);
-         #[cfg(any(feature = "mb5", feature = "vb4"))]
+         #[cfg(any(hardware = "mb5", hardware = "vb4"))]
          if let Some(bytes) = decision.outputs.ask {

@@ -1,4 +1,4 @@
-//! Generate only the memory map for the selected board.
+//! Select the task layout by hardware and link the image for this product.
 use slot_image::product::Target;
 use std::{env, fs, path::PathBuf};
 fn main() {
@@ -6,6 +6,12 @@ fn main() {
         .into_iter()
         .filter(|t| env::var_os(format!("CARGO_FEATURE_{}", t.id().to_uppercase())).is_some())
         .collect();
+    for model in Target::ALL {
+        println!(
+            "cargo:rustc-check-cfg=cfg(hardware, values(\"{}\"))",
+            model.hardware().reference().id()
+        );
+    }
     if env::var_os("CARGO_FEATURE_BOARD").is_none() {
         return;
     }
@@ -13,7 +19,9 @@ fn main() {
         panic!("choose a single product through cargo xtask build --board MODEL");
     };
     println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
-    if *t == Target::Mb3 {
+    let hardware = t.hardware().reference();
+    println!("cargo:rustc-cfg=hardware=\"{}\"", hardware.id());
+    if hardware == Target::Mb3 {
         // The 3H loader needs two vector tables and a dedicated linker script.
         return;
     }

@@ -121,7 +121,9 @@ pub fn pack(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Path
         fs::create_dir_all(parent)?;
     }
     match board {
-        t if t != crate::board::Board::Mb3 => crate::product::pack(t, &elf, &out)?,
+        t if t.hardware().reference() != crate::board::Board::Mb3 => {
+            crate::product::pack(t, &elf, &out)?
+        }
         _ => pack_slot(&elf, &out)?,
     }
     println!("{} SHA-256 {}", out.display(), sha256(&out)?);

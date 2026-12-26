@@ -11,15 +11,16 @@ use drv_ssd1320::Ssd1320;
 use drv_ssd1327::{Ssd1327, Variant};
 use link_service::{Commission, Front, NetState, QrRequest, Snapshot};
 use purifier_core::{Mode, Settings};
+use purifier_profiles::Hardware;
 use purifier_profiles::wire::Product;
 
 use purifier_profiles::Model;
 
 fn variant(model: Model) -> Option<Variant> {
-    match model {
-        Model::Meb1 => Some(Variant::Elite),
-        Model::Mb5 | Model::Vb4 => Some(Variant::Fourth),
-        Model::Mb3 | Model::Za1 => None,
+    match model.hardware() {
+        Hardware::Meb1 => Some(Variant::Elite),
+        Hardware::Mb5 | Hardware::Vb4 => Some(Variant::Fourth),
+        Hardware::Mb3 | Hardware::Za1 => None,
     }
 }
 
@@ -79,7 +80,7 @@ impl ProductPanel {
     #[must_use]
     pub fn new(product: &'static Product, art: &'static Art) -> Self {
         let speeds = product.speeds;
-        let bar = if product.model == Model::Za1 {
+        let bar = if product.model.hardware() == Hardware::Za1 {
             BarKind::Tvoc
         } else if speeds.coarse_limits.is_some() {
             BarKind::Pm10
@@ -238,13 +239,14 @@ impl ProductPanel {
         let mut st = live_status(settings, snap, link, TempUnit::Celsius);
         st.cover_open = link.product.grille_open;
         st.functions = Functions {
-            ionizer: matches!(self.model, Model::Mb5 | Model::Vb4) && link.product.ionizer,
-            plasma: self.model == Model::Meb1
+            ionizer: matches!(self.model.hardware(), Hardware::Mb5 | Hardware::Vb4)
+                && link.product.ionizer,
+            plasma: self.model.hardware() == Hardware::Meb1
                 && link.product.plasma.runs(settings.mode == Mode::Sleep),
-            uv: self.model == Model::Meb1 && link.product.uv,
+            uv: self.model.hardware() == Hardware::Meb1 && link.product.uv,
         };
-        st.second = match self.model {
-            Model::Za1 => link.product.gas.map(product_level::gas),
+        st.second = match self.model.hardware() {
+            Hardware::Za1 => link.product.gas.map(product_level::gas),
             _ => link.product.coarse.map(product_level::coarse),
         };
         match self.preview.take() {

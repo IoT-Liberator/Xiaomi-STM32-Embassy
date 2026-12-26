@@ -21,8 +21,6 @@ mod settings;
 #[cfg(all(test, not(feature = "ports")))]
 mod tests;
 
-#[cfg(feature = "hal")]
-pub use board::wiring::MODEL;
 pub use boot::*;
 pub use clocks::timing;
 #[cfg(feature = "ports")]

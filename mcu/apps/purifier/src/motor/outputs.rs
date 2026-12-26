@@ -10,17 +10,17 @@ use purifier_core::{
     Door, Drive, Instant, Output, StallState, door::DoorFilter, motor::MotorIo, profile::Rpm,
 };
 
-#[cfg(feature = "meb1")]
+#[cfg(hardware = "meb1")]
 static SUPPLY_OFF: embassy_sync::signal::Signal<
     embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
     (),
 > = embassy_sync::signal::Signal::new();
-#[cfg(feature = "meb1")]
+#[cfg(hardware = "meb1")]
 const UPDATE: u32 = 1 << 19;
 
 /// The flash receiver masks interrupts. Wait for the motor interrupt to drop
 /// the rail and air treatment before handing the board to the receiver.
-#[cfg(feature = "meb1")]
+#[cfg(hardware = "meb1")]
 pub async fn stop_for_update() {
     COMMAND.store(UPDATE, Relaxed);
     SUPPLY_OFF.wait().await;
@@ -86,7 +86,7 @@ struct Port {
     hardware: purifier_boards::Motor,
     filter: DoorFilter,
     command: u32,
-    #[cfg(feature = "meb1")]
+    #[cfg(hardware = "meb1")]
     supply: purifier::Supply,
 }
 
@@ -136,7 +136,7 @@ impl MotorIo<Rpm> for Port {
             Drive::Stop => None,
             Drive::Run(v) => Some(v),
         };
-        #[cfg(feature = "meb1")]
+        #[cfg(hardware = "meb1")]
         let speed = {
             let (rail, release, ready) = self.supply.step(
                 embassy_time::Instant::now().as_millis(),
@@ -149,7 +149,7 @@ impl MotorIo<Rpm> for Port {
             self.hardware.motor(rail, release);
             speed.filter(|_| ready)
         };
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        #[cfg(any(hardware = "mb5", hardware = "vb4"))]
         if self.command & RAIL != 0 {
             self.hardware.rail(true);
         }
@@ -158,16 +158,16 @@ impl MotorIo<Rpm> for Port {
             Drive::Run(v) => Some(v),
             Drive::Stop => None,
         };
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        #[cfg(any(hardware = "mb5", hardware = "vb4"))]
         if speed.is_none() && self.command & RAIL == 0 {
             self.hardware.rail(false);
         }
-        #[cfg(not(feature = "za1"))]
+        #[cfg(not(hardware = "za1"))]
         self.hardware.air_treatment(
             speed.is_some() && self.command & ION != 0,
             speed.is_some() && self.command & UV != 0,
         );
-        #[cfg(feature = "meb1")]
+        #[cfg(hardware = "meb1")]
         if self.command & UPDATE != 0 {
             self.hardware.motor(false, false);
             SUPPLY_OFF.signal(());
@@ -198,7 +198,7 @@ pub async fn supervise(hardware: purifier_boards::Motor) {
         hardware,
         filter: DoorFilter::new(NonZeroU32::new(50).unwrap(), NonZeroU32::new(20).unwrap()),
         command: 0,
-        #[cfg(feature = "meb1")]
+        #[cfg(hardware = "meb1")]
         supply: purifier::Supply::default(),
     };
     super::run(safety, purifier::motor(MODEL).pulses_per_rev, port).await

@@ -1,24 +1,24 @@
 //! Elite, 4, 4 Pro and Smartmi. Restore settings before the first control pass.
 //! The thread owns Ports. It passes sensor data to `Appliance::control` (`lib.rs`)
 //! and publishes decisions to the interrupt-driven supervisor (`motor/outputs.rs`).
+use crate::MODEL;
 use crate::{health, motor, note, storage};
 use embassy_executor::Spawner;
 use embassy_time::{Instant, Timer};
 use embedded_hal_async::i2c::I2c;
 use link_service::LINE_OUT;
-use product_inputs::Model;
+use product_inputs::Hardware;
 use purifier::{Appliance, product};
-pub use purifier_boards::MODEL;
 use purifier_boards::Ports;
 use purifier_ui::panel::{Controls, ProductPanel};
 
-#[cfg(feature = "meb1")]
+#[cfg(hardware = "meb1")]
 use purifier_ui::panel::art::ELITE as ART;
-#[cfg(feature = "mb5")]
+#[cfg(hardware = "mb5")]
 use purifier_ui::panel::art::FOUR as ART;
-#[cfg(feature = "vb4")]
+#[cfg(hardware = "vb4")]
 use purifier_ui::panel::art::FOUR_PRO as ART;
-#[cfg(feature = "za1")]
+#[cfg(hardware = "za1")]
 use purifier_ui::panel::art::SMARTMI as ART;
 
 // Kept by build.rs for xtask. The 4 and 4 Pro envelopes alone cannot tell
@@ -79,7 +79,7 @@ pub(crate) async fn start(spawner: Spawner) {
     if let Some(cmd) = product_inputs::climate_start(MODEL) {
         let _ = ports.climate().write(0x44, &cmd).await;
     }
-    let gas_feature = if MODEL == Model::Za1 {
+    let gas_feature = if MODEL.hardware() == Hardware::Za1 {
         init_gas(&mut ports).await
     } else {
         None
@@ -127,19 +127,19 @@ pub(crate) async fn start(spawner: Spawner) {
         motor::request(&decision);
         ports.sensor(decision.outputs.sensor);
         ports.lights(decision.outputs.lights);
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        #[cfg(any(hardware = "mb5", hardware = "vb4"))]
         if let Some(bytes) = decision.outputs.ask {
             ports.pm_write(&bytes);
         }
         if let Some(tone) = decision.outputs.tone {
             ports.tone(tone.notes(purifier::voice(MODEL)));
         }
-        #[cfg(feature = "meb1")]
+        #[cfg(hardware = "meb1")]
         if app.link.update_hold() {
             motor::stop_for_update().await;
             purifier_boards::receive::take_file();
         }
-        #[cfg(not(feature = "meb1"))]
+        #[cfg(not(hardware = "meb1"))]
         if app.link.handover_due(now) {
             purifier_boards::loader::enter();
         }

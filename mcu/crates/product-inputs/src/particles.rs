@@ -4,6 +4,7 @@ use drv_pms::{
     Kind, Parser,
     cubic::{self, AnswerParser, Identity},
 };
+use purifier_profiles::Hardware;
 use purifier_sensors::pm::{CoarseIndex, Plugged};
 
 /// One valid received frame.
@@ -153,7 +154,7 @@ impl Particles {
             return None;
         }
         let kind = frame.kind();
-        if matches!(self.model, Model::Za1 | Model::Meb1) && kind != Kind::H44 {
+        if matches!(self.model.hardware(), Hardware::Za1 | Hardware::Meb1) && kind != Kind::H44 {
             return None;
         }
         let (first, changed) = self.plugged.track(kind);
@@ -165,8 +166,8 @@ impl Particles {
         }
         let raw = frame.pm25();
         let mut coarse = None;
-        let pm25 = match (self.model, kind) {
-            (Model::Meb1, Kind::H44) => {
+        let pm25 = match (self.model.hardware(), kind) {
+            (Hardware::Meb1, Kind::H44) => {
                 let pm = raw.clamp(1, 600);
                 let index = if frame.error() & 15 == 1 {
                     let delta = frame.words()[2].saturating_sub(pm);
@@ -177,9 +178,9 @@ impl Particles {
                 coarse = Some(CoarseIndex::from_raw(index));
                 pm
             }
-            (Model::Za1, Kind::H44) => raw.max(1),
-            (Model::Mb3 | Model::Mb5 | Model::Vb4, Kind::H42) => drv_pms::stock_h42(raw),
-            (Model::Vb4, Kind::H44) if self.last == Some(Kind::H44) => {
+            (Hardware::Za1, Kind::H44) => raw.max(1),
+            (Hardware::Mb3 | Hardware::Mb5 | Hardware::Vb4, Kind::H42) => drv_pms::stock_h42(raw),
+            (Hardware::Vb4, Kind::H44) if self.last == Some(Kind::H44) => {
                 // The autodetection frame sets the type only. Dedicated
                 // frames then populate the secondary word at bytes 10–11.
                 coarse = Some(CoarseIndex::from_raw(frame.words()[3]));

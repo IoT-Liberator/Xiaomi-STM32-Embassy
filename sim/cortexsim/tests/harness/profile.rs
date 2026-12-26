@@ -3,7 +3,45 @@
 //! For the external board and the simulated peripherals see four_boards.rs and three_h.rs.
 
 use super::any_board::Unit;
-use slot_image::Model;
+use slot_image::{Hardware, Model};
+
+/// Which board to simulate, which column to test, and what the device must call itself.
+/// Keep these expectations independent of the application's profile and pin selection.
+pub struct Product {
+    pub board: Hardware,
+    pub column: &'static str,
+    pub model_line: &'static str,
+}
+
+pub fn product(model: Model) -> Product {
+    match model {
+        Model::Mb3 => Product {
+            board: Hardware::Mb3,
+            column: "3H",
+            model_line: "zhimi.airpurifier.mb3",
+        },
+        Model::Meb1 => Product {
+            board: Hardware::Meb1,
+            column: "Elite",
+            model_line: "zhimi.airp.meb1",
+        },
+        Model::Mb5 => Product {
+            board: Hardware::Mb5,
+            column: "4",
+            model_line: "zhimi.airp.mb5",
+        },
+        Model::Vb4 => Product {
+            board: Hardware::Vb4,
+            column: "4 Pro",
+            model_line: "zhimi.airp.vb4",
+        },
+        Model::Za1 => Product {
+            board: Hardware::Za1,
+            column: "Smartmi",
+            model_line: "zhimi.airpurifier.za1",
+        },
+    }
+}
 
 type Property = (u32, u32);
 enum Properties {
@@ -13,7 +51,6 @@ enum Properties {
 }
 
 pub struct Expected {
-    pub model_line: &'static str,
     pub spare_ram: u32,
     pub motor_irq: u32,
     buses: &'static [usize],
@@ -29,9 +66,8 @@ pub fn expected(id: &str) -> Expected {
     const FOUR_PM: [i32; 6] = [0, 20, 35, 55, 100, 150];
     const SPI4: u32 = 84;
     const SPI3: u32 = 51;
-    match id.parse::<Model>().expect("board selector") {
-        Model::Mb3 => Expected {
-            model_line: "zhimi.airpurifier.mb3",
+    match product(id.parse::<Model>().expect("board selector")).board {
+        Hardware::Mb3 => Expected {
             spare_ram: 0x2001_0000,
             motor_irq: SPI4,
             buses: &[1, 3],
@@ -42,8 +78,7 @@ pub fn expected(id: &str) -> Expected {
             pm25: [0, 35, 75, 115, 150, 250],
             speeds: [97, 192, 325, 400, 475, 537],
         },
-        Model::Meb1 => Expected {
-            model_line: "zhimi.airp.meb1",
+        Hardware::Meb1 => Expected {
             spare_ram: 0x2001_0000,
             motor_irq: SPI4,
             buses: &[1, 3],
@@ -54,8 +89,7 @@ pub fn expected(id: &str) -> Expected {
             pm25: FOUR_PM,
             speeds: [470, 900, 1150, 1250, 1400, 1700],
         },
-        Model::Mb5 => Expected {
-            model_line: "zhimi.airp.mb5",
+        Hardware::Mb5 => Expected {
             spare_ram: 0x2000_4000,
             motor_irq: SPI3,
             buses: &[1],
@@ -66,8 +100,7 @@ pub fn expected(id: &str) -> Expected {
             pm25: FOUR_PM,
             speeds: [450, 900, 1050, 1250, 1500, 2000],
         },
-        Model::Vb4 => Expected {
-            model_line: "zhimi.airp.vb4",
+        Hardware::Vb4 => Expected {
             spare_ram: 0x2000_4000,
             motor_irq: SPI3,
             buses: &[2],
@@ -78,8 +111,7 @@ pub fn expected(id: &str) -> Expected {
             pm25: FOUR_PM,
             speeds: [490, 860, 900, 1050, 1360, 1650],
         },
-        Model::Za1 => Expected {
-            model_line: "zhimi.airpurifier.za1",
+        Hardware::Za1 => Expected {
             spare_ram: 0x2000_4000,
             motor_irq: SPI3,
             buses: &[1, 2],
