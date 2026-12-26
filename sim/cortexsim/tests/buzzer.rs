@@ -1,16 +1,16 @@
 //! The 3H's buzzer, by the waveform on PC8 (TIM8_CH3). It sounds while the pin toggles.
 
 mod harness;
-use harness::three_h::*;
+use harness::{image::slot_with_host, peripherals::key_events_between, profile::hz, sim::{MiioLink, SlotSim}};
 
 const BOOT_EXTRA_MS: u64 = 4000;
 
-fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
+fn set_ok(s: &mut SlotSim, siid: u32, piid: u32, v: &str) {
     assert_eq!(s.set(siid, piid, v), 0, "{siid}:{piid} {v} refused");
 }
 
 /// A 100 ms back press, sampled every 5 ms from the press.
-fn press_back_and_sample(s: &mut Sim) -> Vec<bool> {
+fn press_back_and_sample(s: &mut SlotSim) -> Vec<bool> {
     s.button(true);
     let mut v = s.sample_buzzer(100, 5);
     s.button(false);
@@ -18,7 +18,7 @@ fn press_back_and_sample(s: &mut Sim) -> Vec<bool> {
     v
 }
 
-fn silent(s: &mut Sim, ms: u64, step: u64, msg: &str) {
+fn silent(s: &mut SlotSim, ms: u64, step: u64, msg: &str) {
     let t0 = s.b.now_ps();
     let v = s.sample_buzzer(ms, step);
     if v.contains(&true) {
@@ -30,7 +30,7 @@ fn silent(s: &mut Sim, ms: u64, step: u64, msg: &str) {
 
 #[test]
 fn the_buzzer_is_silent_at_startup_and_chirps_at_3100_hz() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     silent(&mut s, 1000, 10, "sounded at startup");
     let (psc, arr) = (s.read32(0x4001_0428), s.read32(0x4001_042C));
     let hz = 56e6 / ((psc + 1) as f64 * (arr + 1) as f64);
@@ -51,7 +51,7 @@ fn the_buzzer_is_silent_at_startup_and_chirps_at_3100_hz() {
 
 #[test]
 fn a_button_chirps_without_a_link_and_with_buzzer_enabled() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.run(300);
     let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
     assert!((8..=18).contains(&n), "offline chirp duration incorrect ({n})");
@@ -67,7 +67,7 @@ fn a_button_chirps_without_a_link_and_with_buzzer_enabled() {
 
 #[test]
 fn buzzer_setting_suppresses_chirps_but_not_presses() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     set_ok(&mut s, 5, 1, "false");
     let before = s.key_counts();
@@ -77,7 +77,7 @@ fn buzzer_setting_suppresses_chirps_but_not_presses() {
 
 #[test]
 fn update_hold_silences_the_panel() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     // The EEPROM read-out (blocking, at the 100 kHz bus rate, the first
     // ~2 s) and the frames of the boot logo (blocking SPI, the first ~3.4 s)
@@ -126,7 +126,7 @@ fn update_hold_silences_the_panel() {
 
 #[test]
 fn the_fan_clock_is_unchanged_by_buzzer_requests() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.wait_for_clock(hz::AUTO, 4000).expect("fan did not start");
     set_ok(&mut s, 5, 1, "true");

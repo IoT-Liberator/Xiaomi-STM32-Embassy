@@ -9,7 +9,7 @@
 
 mod harness;
 
-use harness::any_board::{MiioLink, Other, ThreeH, Unit, both};
+use harness::unit::{MiioLink, Transfer, Slot, Unit, both};
 use harness::run_ends::End;
 
 const ENDS: [End; 6] = [End::Fault, End::Panic, End::Hang, End::MaskedHang, End::Late, End::NoStackLeft];
@@ -52,11 +52,11 @@ fn the_unit_starts_again_twice_after_any_stop_and_stays_stopped_after_the_third(
 fn power_cycle(u: &mut Unit) {
     const POWER: u32 = 1 << 27 | 1 << 26;
     match &mut u.board {
-        ThreeH(s) => {
+        Slot(s) => {
             let table = s.b.boot_vtor;
             s.b.mcu.system_reset(POWER, Some(table));
         }
-        Other(s) => {
+        Transfer(s) => {
             let table = s.b.start;
             s.b.mcu.system_reset(POWER, Some(table));
         }
@@ -129,7 +129,7 @@ mod mb3 {
     #[test]
     fn halts_its_watchdog_with_its_core() {
         let mut u = Unit::running();
-        let ThreeH(s) = &mut u.board else { panic!("a scenario of the 3H") };
+        let Slot(s) = &mut u.board else { panic!("a scenario of the 3H") };
         const FREEZE: u32 = 0xE004_2008;
         const TIM2_TIM4_IWDG: u32 = 1 | 1 << 2 | 1 << 12;
         let sys = s.b.mcu.sys.clone();

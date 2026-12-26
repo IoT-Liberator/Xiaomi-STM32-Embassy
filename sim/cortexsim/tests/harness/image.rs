@@ -2,17 +2,29 @@
 //! the packed file, the bytes that go onto a unit, and SIM_ELF gives the names of its
 //! symbols and log messages. Without SIM_FILE the program in the ELF runs.
 
-use cortexsim_purifier::elf::Elf;
+use super::{
+    log::Log,
+    sim::{Sim, SlotSim, TransferSim},
+};
 use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
+use cortexsim_purifier::{
+    board::{Board, Options},
+    devices::fan::FanParams,
+    elf::{Elf, Segment},
+};
 
 fn read(var: &str) -> Option<Vec<u8>> {
-    std::env::var(var).ok().map(|p| std::fs::read(&p).unwrap_or_else(|e| panic!("{var}={p}: {e}")))
+    std::env::var(var)
+        .ok()
+        .map(|p| std::fs::read(&p).unwrap_or_else(|e| panic!("{var}={p}: {e}")))
 }
 
 /// The product selected by xtask retains its own identity on shared hardware.
 pub fn model() -> slot_image::Model {
-    std::env::var("SIM_BOARD").expect("SIM_BOARD is not set")
-        .parse().expect("no such product")
+    std::env::var("SIM_BOARD")
+        .expect("SIM_BOARD is not set")
+        .parse()
+        .expect("no such product")
 }
 
 pub fn board_id() -> &'static str {
@@ -30,8 +42,8 @@ pub fn elf(id: &str) -> Vec<u8> {
     read("SIM_ELF").expect("SIM_ELF is not set")
 }
 
-/// One of the four boards with its packed file, or with the program in the ELF.
-pub fn board(p: &'static Product, o: ProductOptions) -> ProductBoard {
+/// CortexSim decodes a product transfer before loading its code.
+fn board(p: &'static Product, o: ProductOptions) -> ProductBoard {
     let elf = elf(p.id);
     let Some(file) = file() else {
         return ProductBoard::new(p, &elf, o).expect("board");
@@ -40,3 +52,79 @@ pub fn board(p: &'static Product, o: ProductOptions) -> ProductBoard {
     b.elf.symbols = Elf::parse(&elf).expect("ELF").symbols;
     b
 }
+
+/// With a blank EEPROM (including the stock marker on the 4 and 4 Pro),
+/// the particle sensor sends only what the scenario injects.
+pub fn transfer_with_manual_particles(id: &str) -> TransferSim {
+    transfer_with(id, |o| o.pms_period_ms = 0)
+}
+
+pub fn transfer_with(id: &str, f: impl FnOnce(&mut ProductOptions)) -> TransferSim {
+    let p = Product::by_id(id).unwrap();
+    // The sensor sleeps until the firmware raises its line, as on a unit.
+    let mut o = ProductOptions {
+        pms_control: true,
+        ..Default::default()
+    };
+    f(&mut o);
+    Sim {
+        log: None,
+        b: board(p, o),
+        id: p.id,
+    }
+}
+
+/// With a filter tag.
+pub fn transfer_with_tag(id: &str, f: impl FnOnce(&mut ProductOptions)) -> TransferSim {
+    transfer_with(id, |o| {
+        o.filter_tag = true;
+        f(o);
+    })
+}
+
+/// A board with no host on the MIIO link.
+pub fn slot_without_host() -> SlotSim {
+    slot_with(|o| o.host_step_ms = 0)
+}
+
+/// The MIIO host answers every 20 ms.
+pub fn slot_with_host() -> SlotSim {
+    slot_with(|_| {})
+}
+
+/// Its settings memory is that of a unit that was on, unless the scenario brings its own.
+pub fn slot_with(f: impl FnOnce(&mut Options)) -> SlotSim {
+    let symbols = elf("mb3");
+    let mut o = Options {
+        fan: FanParams::bench_3h(),
+        ..Options::default()
+    };
+    f(&mut o);
+    let mut elf = Elf::parse(&symbols).expect("ELF");
+    if let Some(data) = file() {
+        elf.segments = vec![Segment { paddr: SLOT, data }];
+    }
+    let log = Log::from_elf(&symbols, &elf);
+    let used = o.eeprom.is_none();
+    let b = Board::from_image(elf, SLOT + 0x200, o).expect("board");
+    if used {
+        store_word(&b, POWER_WORD, 1);
+    }
+    Sim {
+        b,
+        id: "mb3",
+        log: Some(log),
+    }
+}
+
+/// Where the settings memory keeps on or off.
+pub const POWER_WORD: usize = 0x01E0;
+
+fn store_word(b: &Board, at: usize, value: u32) {
+    for (i, byte) in value.to_le_bytes().into_iter().enumerate() {
+        b.ee.borrow_mut().poke(at + i, byte);
+    }
+}
+
+/// Where the packed file goes, header first.
+const SLOT: u32 = 0x0800_C000;

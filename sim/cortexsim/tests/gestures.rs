@@ -2,21 +2,21 @@
 //! reports.
 
 mod harness;
-use harness::three_h::*;
+use harness::{image::{slot_with_host, POWER_WORD}, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
 
-fn touch(s: &mut Sim, ms: u64) {
+fn touch(s: &mut SlotSim, ms: u64) {
     s.touch(true);
     s.run(ms);
     s.touch(false);
 }
 
-fn back(s: &mut Sim, ms: u64) {
+fn back(s: &mut SlotSim, ms: u64) {
     s.button(true);
     s.run(ms);
     s.button(false);
 }
 
-fn both(s: &mut Sim, ms: u64) {
+fn both(s: &mut SlotSim, ms: u64) {
     s.touch(true);
     s.run(200);
     s.button(true);
@@ -25,7 +25,7 @@ fn both(s: &mut Sim, ms: u64) {
     s.touch(false);
 }
 
-fn should_become(s: &mut Sim, siid: u32, piid: u32, v: &str, failure: &str) {
+fn should_become(s: &mut SlotSim, siid: u32, piid: u32, v: &str, failure: &str) {
     if let Err(e) = s.wait_value(siid, piid, v, 1500, 100) {
         panic!("{failure}: {e}");
     }
@@ -33,18 +33,18 @@ fn should_become(s: &mut Sim, siid: u32, piid: u32, v: &str, failure: &str) {
 
 /// `siid piid` was not `value` in any report or read since `since`, nor
 /// after 600 ms more.
-fn never_was(s: &mut Sim, siid: u32, piid: u32, v: &str, since: u64, failure: &str) {
+fn never_was(s: &mut SlotSim, siid: u32, piid: u32, v: &str, since: u64, failure: &str) {
     s.run(600);
     s.get(siid, piid);
     let values = s.b.host.values_since(siid, piid, since);
     assert!(!values.iter().any(|x| x == v), "{failure}: {values:?}");
 }
 
-fn set_ok(s: &mut Sim, siid: u32, piid: u32, v: &str) {
+fn set_ok(s: &mut SlotSim, siid: u32, piid: u32, v: &str) {
     assert_eq!(s.set(siid, piid, v), 0, "{siid}:{piid} {v} refused");
 }
 
-fn seed_filter_use(s: &mut Sim, used: u32) {
+fn seed_filter_use(s: &mut SlotSim, used: u32) {
     let mut ee = s.b.ee.borrow_mut();
     for (offset, value) in [(0x0244, used), (0x0298, 3500)] {
         for i in 0..4 {
@@ -55,7 +55,7 @@ fn seed_filter_use(s: &mut Sim, used: u32) {
 
 #[test]
 fn a_short_touch_is_the_next_mode() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     touch(&mut s, 200);
     should_become(&mut s, 2, 5, "1", "short touch did not move Auto to Sleep");
@@ -63,7 +63,7 @@ fn a_short_touch_is_the_next_mode() {
 
 #[test]
 fn a_touch_held_three_seconds_switches_power() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     let since = s.now_ms();
     touch(&mut s, 2000);
@@ -74,7 +74,7 @@ fn a_touch_held_three_seconds_switches_power() {
 
 #[test]
 fn a_short_back_press_is_the_next_brightness() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     back(&mut s, 150);
     should_become(&mut s, 6, 1, "1", "short back press did not dim");
@@ -82,7 +82,7 @@ fn a_short_back_press_is_the_next_brightness() {
 
 #[test]
 fn the_back_button_held_four_seconds_switches_sound() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     back(&mut s, 4000);
     should_become(&mut s, 5, 1, "false", "back held 4 s did not switch sound off");
@@ -90,7 +90,7 @@ fn the_back_button_held_four_seconds_switches_sound() {
 
 #[test]
 fn both_keys_five_seconds_unlock_the_child_lock() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     set_ok(&mut s, 7, 1, "true");
     should_become(&mut s, 7, 1, "true", "child lock not set");
@@ -105,7 +105,7 @@ fn both_keys_five_seconds_unlock_the_child_lock() {
 
 #[test]
 fn both_keys_fifteen_seconds_restore_the_defaults() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     set_ok(&mut s, 2, 5, "1");
     should_become(&mut s, 2, 5, "1", "mode not set");
@@ -127,7 +127,7 @@ fn both_keys_fifteen_seconds_restore_the_defaults() {
 
 #[test]
 fn the_back_button_held_five_seconds_behind_an_open_door_and_a_tap_reset_the_filter() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     seed_filter_use(&mut s, 6_300_000);
     s.establish();
     s.b.set_door(true);
@@ -142,7 +142,7 @@ fn the_back_button_held_five_seconds_behind_an_open_door_and_a_tap_reset_the_fil
 
 #[test]
 fn a_filter_reset_without_the_tap_does_nothing() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     seed_filter_use(&mut s, 6_300_000);
     s.establish();
     let since = s.now_ms();
@@ -159,7 +159,7 @@ fn a_filter_reset_without_the_tap_does_nothing() {
 /// factory reset.
 #[test]
 fn both_keys_held_five_seconds_send_restore_to_a_stock_host() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.wait_line("get_down", 4000, 0).unwrap();
     let since = s.now_ms();
     both(&mut s, 6000);
@@ -173,7 +173,7 @@ fn both_keys_held_five_seconds_send_restore_to_a_stock_host() {
 
 #[test]
 fn a_motor_fault_needs_local_confirmation_even_after_host_off_and_on() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.wait_for_clock(hz::AUTO, FIRST_START_MS).unwrap();
     s.run(1000);

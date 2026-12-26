@@ -12,8 +12,8 @@ Fails: an_undefined_instruction_after_the_healthy_mark_stops_the_fan_and_request
 Fails: an_unexpected_interrupt_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: no reset after the healthy mark
 Fails: a_supervisor_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: no reset after the healthy mark
 
---- a/mcu/apps/purifier/src/mb3/fault.rs
-+++ b/mcu/apps/purifier/src/mb3/fault.rs
+--- a/mcu/apps/purifier/src/boot/fault.rs
++++ b/mcu/apps/purifier/src/boot/fault.rs
 @@ -18,9 +18,7 @@
      stop();
      purifier_boards::boot_attempt::note_stop(why);

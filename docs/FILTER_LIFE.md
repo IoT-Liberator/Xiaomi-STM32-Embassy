@@ -1,6 +1,6 @@
 # Filter life
 
-The [3H application](../mcu/apps/purifier/src/mb3/filter.rs) tracks weighted
+The [3H application](../mcu/apps/purifier/src/storage/filter.rs) tracks weighted
 running time, reconciles it with the filter tag and reports remaining life.
 The [counter](../mcu/crates/purifier-core/src/filter.rs) and
 [accounting service](../mcu/crates/purifier-sensors/src/filter.rs) are reusable.
@@ -113,6 +113,6 @@ write-back when an associated UID is available. The link's success reply
 does not confirm either physical write.
 
 [Accounting tests](../mcu/crates/purifier-sensors/tests/filter.rs) cover
-tag and counter policy. The [3H filter simulation](../sim/cortexsim/tests/filter.rs)
+tag and counter policy. The [3H filter simulation](../sim/cortexsim/tests/filter/wear.rs)
 covers restored values, the three wear rates, stopped operation, invalid
 lifetime and missing storage. The [OLED reference](UI_OLED.md) describes the display.

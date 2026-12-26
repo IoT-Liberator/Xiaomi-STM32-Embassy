@@ -7,24 +7,29 @@ use super::{
 use embassy_stm32::{exti::TriggerEdge, gpio::Pull};
 
 pub(crate) const RAIL_START: super::Level = Low;
+pub(crate) const SENSOR_START: super::Level = super::Level::Low;
+pub(crate) const RFID_RESET_START: super::Level = super::Level::Low;
 pub(crate) const CONTACT_PULL: Pull = Pull::Up;
 pub(crate) const KEY_PULL: Pull = Pull::None;
 pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Falling;
 pub(crate) const STORAGE_HZ: u32 = 400_000;
 
-pub(crate) use super::idle::{PB3 as UV, PC11 as PLASMA};
+pub(crate) use super::idle::{PA1 as CHIME_STRIKE, PB3 as UV, PC11 as PLASMA};
 
 pinout! {
-    reserve(p) [
+    profile: MEB1,
+    fan: TIM3, PB5, 2, ITR3,
+    buzzer: TIM14, PA7, 1,
+    reserve(p, tone_pin) [
         af(p.PA11, 8),
         af(p.PA12, 8), // USART6
-        af(p.PA7, 9),  // Buzzer tone on TIM14 CH1
+        af(tone_pin, 9),
         af(p.PA9, 1),
         af(p.PA15, 1),
         af(p.PB10, 1),
         af(p.PC7, 3),
         af(p.PC8, 3),
-        latch(p.PA1, Low), // Chime strike, separate from the PA7 tone
+        CHIME_STRIKE.claim(p.PA1),
         latch(p.PB1, High),
         latch(p.PC10, High),
         latch(p.PC13, High),
@@ -32,8 +37,6 @@ pinout! {
         UV.claim(p.PB3),
         PLASMA.claim(p.PC11),
     ],
-    profile: MEB1,
-    fan: TIM3, PB5, 2, ITR3,
     edges { tach: EXTI4, contact: EXTI5, key: EXTI10 }
     miio: USART1,
     i2c { storage: I2C1, climate: I2C3 }

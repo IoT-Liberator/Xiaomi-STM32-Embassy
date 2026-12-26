@@ -1,213 +1,93 @@
-//! Elite, 4, 4 Pro and Smartmi. Restore settings before the first control pass.
-//! The thread owns Ports. It passes sensor data to `Appliance::control` (`lib.rs`)
-//! and publishes decisions to the interrupt-driven supervisor (`motor/outputs.rs`).
-//! See `runtime/update.rs` for Elite's file receiver and the other boards' loader marks.
-use crate::MODEL;
-use crate::{health, motor, note, storage};
+//! One entry from main.rs for all purifiers. init.rs builds the Ports in
+//! boards/purifier-boards/src/resources/mod.rs. Only the motor executor can
+//! drive the fan. The thread executor handles the host, panel and sensors.
+//!
+//! The 3H loader needs vector selection before peripheral setup. Its EEPROM
+//! read overlaps MIIO and climate samples (control.rs and shared_bus.rs).
+//! The other boards restore a prefix before polling their devices in poll.rs.
 use embassy_executor::Spawner;
-use embassy_time::{Instant, Timer};
-use embedded_hal_async::i2c::I2c;
-use link_service::LINE_OUT;
-use product_inputs::Hardware;
-use purifier::{Appliance, product};
-use purifier_boards::Ports;
-use purifier_ui::panel::{Controls, ProductPanel};
-
-#[cfg(hardware = "meb1")]
-use purifier_ui::panel::art::ELITE as ART;
-#[cfg(hardware = "mb5")]
-use purifier_ui::panel::art::FOUR as ART;
-#[cfg(hardware = "vb4")]
-use purifier_ui::panel::art::FOUR_PRO as ART;
-#[cfg(hardware = "za1")]
-use purifier_ui::panel::art::SMARTMI as ART;
-
-// Kept by build.rs for xtask. The 4 and 4 Pro envelopes alone cannot tell
-// whether a binary was linked for the correct set of peripherals.
-#[unsafe(no_mangle)]
-static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
-    *env!("PRODUCT").as_bytes().as_array().unwrap();
-
-/// Marks an image that can be replaced without SWD, in the ELF and in the packed file:
-/// it hands over to the original loader, on Elite after it has taken the file itself.
-#[unsafe(no_mangle)]
-static PURIFIER_HANDS_OVER: [u8; HANDS_OVER.len()] = *HANDS_OVER.as_bytes().as_array().unwrap();
-const HANDS_OVER: &str = concat!(env!("PRODUCT"), " stock-loader");
-
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
-    stop(note::PANIC)
-}
-
-#[cortex_m_rt::exception]
-unsafe fn DefaultHandler(_irq: i16) {
-    stop(note::FAULT)
-}
-
-/// Resets or stays stopped, see `purifier_boards::start`.
-fn stop(why: u8) -> ! {
-    purifier_boards::start::fault(why)
-}
-
-fn ms() -> u64 {
-    Instant::now().as_millis()
-}
-
-mod climate;
-mod keys;
-use climate::{climate, gas_read, init_gas};
-use keys::read_panel;
+#[cfg(hardware = "mb3")]
+use embassy_time::{Duration, Timer};
 
 pub(crate) async fn start(spawner: Spawner) {
-    let mut ports = purifier_boards::init();
-    let executor = purifier_boards::start_motor_executor();
-    executor.spawn(motor::supervise(ports.take_motor()).expect("motor task"));
-    purifier_boards::start::unmask();
-    health::step();
-    let cause = purifier_boards::take_reset_cause();
-    let mut app = Appliance::new(MODEL, crate::runtime::identity(cause), ms());
-    app.link.product.reset_cause = cause;
-    let mut keys = Controls::new(product(MODEL));
-    let mut touch = product_inputs::EliteTouch::new();
-    let mut gestures = product_inputs::Gestures::new();
-    let mut panel = ProductPanel::new(product(MODEL), &ART);
-    ports.oled_reset(true);
-    Timer::after_millis(10).await;
-    ports.oled_reset(false);
-    Timer::after_millis(20).await;
-    panel.ui().boot(ms());
-    spawner.spawn(display(ports.take_oled()).expect("display task"));
-    if let Some(cmd) = product_inputs::climate_start(MODEL) {
-        let _ = ports.climate().write(0x44, &cmd).await;
-    }
-    let gas_feature = if MODEL.hardware() == Hardware::Za1 {
-        init_gas(&mut ports).await
-    } else {
-        None
+    #[cfg(hardware = "mb3")]
+    let cause = {
+        // SAFETY: boot/slot_entry.rs masked interrupts before RAM setup.
+        // No driver exists yet and interrupts stay masked through task setup.
+        unsafe { purifier_boards::handoff::select_runtime_vectors() };
+        purifier_boards::debug_halt::freeze_supervisor_timers_on_halt();
+        purifier_boards::take_reset_cause()
     };
-    spawner.spawn(particle_rx(ports.take_particle_rx()).expect("particle receiver"));
-    let mut store = storage::Storage::new();
-    health::step();
-    store.load(&mut ports, &mut app).await;
-    health::step();
-    spawner.spawn(health::healthy_task().expect("health task"));
-    let mut gas_state = store.gas();
-    let mut tx = [0; LINE_OUT];
-    let mut next_climate = 0;
-    let mut next_frame = 0;
+    let mut ports = purifier_boards::init();
+    let motor = ports.take_motor();
+    #[cfg(hardware = "mb3")]
+    spawn_tasks(spawner, ports, cause);
+    crate::motor::start(motor);
 
-    loop {
-        let now = ms();
-        if app.link.host_acknowledged() {
-            health::note_host_answer();
-        }
-        note::step(note::INPUT);
-        // Drain a bounded chunk from each RX ring even on a permanently busy link.
-        for _ in 0..128 {
-            let Some(b) = ports.uart_read() else { break };
-            app.receive(now, &[b]);
-        }
-        for _ in 0..64 {
-            let Ok((at, byte)) = PARTICLES.try_receive() else {
-                break;
-            };
-            app.particle_byte(at, byte);
-        }
-        read_panel(
-            &mut ports,
-            &mut app,
-            &mut panel,
-            &mut keys,
-            &mut touch,
-            &mut gestures,
-            now,
+    #[cfg(hardware = "mb3")]
+    // SAFETY: all drivers and priorities are ready and no critical section is active.
+    unsafe {
+        purifier_boards::critical::unmask()
+    };
+    #[cfg(not(hardware = "mb3"))]
+    {
+        purifier_boards::start::unmask();
+        super::poll::run(spawner, ports).await;
+    }
+}
+
+#[cfg(hardware = "mb3")]
+fn spawn_tasks(spawner: Spawner, mut ports: purifier_boards::Ports, cause: u8) {
+    use super::{control, shared_bus};
+    use crate::{
+        health,
+        sensors::particles,
+        storage::filter,
+        ui::{button, buzzer, display, indicators, touch},
+    };
+    use purifier_storage::layout::mb3::SIZE;
+    let panel = ports.take_oled();
+    let rx = ports.take_particle_rx();
+    purifier_boards::watchdog::feed();
+    let nv_image =
+        cortex_m::singleton!(: [u8; SIZE] = [0xFF; SIZE]).expect("EEPROM image buffer taken once");
+    defmt::info!(
+        "purifier hello: v{} miio ext {}",
+        env!("CARGO_PKG_VERSION"),
+        link_service::EXTENSION_VERSION
+    );
+    spawner.spawn(health::healthy_task().expect("spawn healthy task"));
+    spawner.spawn(heartbeat().expect("spawn heartbeat task"));
+    spawner.spawn(
+        control::control_link_task(ports.miio.into_task(), cause).expect("spawn control link task"),
+    );
+    spawner.spawn(
+        particles::pm_task(rx, ports.pm_tx.into_task(), ports.sensor.into_task())
+            .expect("spawn PM task"),
+    );
+    spawner.spawn(buzzer::beep_task(ports.buzzer).expect("spawn beep task"));
+    spawner.spawn(indicators::aqi_led_task(ports.aqi_leds).expect("spawn AQI LED task"));
+    spawner.spawn(display::oled_task(panel, ports.oled_rst.into_task()).expect("spawn OLED task"));
+    spawner.spawn(button::button_task(ports.button).expect("spawn button task"));
+    spawner.spawn(touch::touch_task(ports.touch_i2c, ports.touch_irq).expect("spawn touch task"));
+    spawner.spawn(filter::filter_task().expect("spawn filter task"));
+    spawner.spawn(
+        shared_bus::i2c1_task(
+            ports.storage.into_task(),
+            nv_image,
+            ports.rfid_rst.into_task(),
         )
-        .await;
-        note::step(note::CONTROL);
-        let decision = app.control(now, motor::contacts(), motor::feedback());
-        motor::request(&decision);
-        ports.sensor(decision.outputs.sensor);
-        ports.lights(decision.outputs.lights);
-        #[cfg(any(hardware = "mb5", hardware = "vb4"))]
-        if let Some(bytes) = decision.outputs.ask {
-            ports.pm_write(&bytes);
-        }
-        if let Some(tone) = decision.outputs.tone {
-            ports.tone(tone.notes(purifier::voice(MODEL)));
-        }
-        super::update::ports(&app.link, now).await;
-        let snap = decision.snapshot;
-        let settings = app.ctl.settings();
-        note::step(note::HOST);
-        if let Some(frame) = app.link.poll_tx(now, settings, snap, &mut tx) {
-            ports.uart_write(frame);
-        }
-        note::step(note::STORAGE);
-        store.tick(&mut ports, &mut app, ms()).await;
-        note::step(note::CLIMATE);
-        if now >= next_climate {
-            next_climate = now.saturating_add(1000);
-            let reading = climate(&mut ports).await;
-            if let Some(r) = reading {
-                app.climate(ms(), r);
-            }
-            if let Some(compensate) = gas_feature {
-                app.link.product.gas =
-                    gas_read(&mut ports, &mut gas_state, reading.filter(|_| compensate)).await;
-                if app.link.product.gas.is_some() {
-                    store.note_gas(&gas_state);
-                }
-            }
-        }
-        note::step(note::DISPLAY);
-        if now >= next_frame {
-            let mut status = panel.status_from_link(now, &mut app.link, settings, &snap);
-            if app.link.product.fahrenheit {
-                status.temp_unit = purifier_ui::panel::TempUnit::Fahrenheit;
-                status.temp = snap.temp.map(|v| status.temp_unit.from_tenths_c(v));
-            }
-            DISPLAY.signal(panel.snapshot(status));
-            if panel.take_chirp() {
-                ports.tone(purifier_profiles::tone::Tone::Key.notes(purifier::voice(MODEL)));
-            }
-            next_frame = ms().saturating_add(50);
-        }
-        note::step(note::IDLE);
-        embassy_futures::select::select(crate::status::changed(), Timer::after_millis(5)).await;
-    }
+        .expect("spawn I2C1 task"),
+    );
 }
 
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use purifier_ui::panel::{PanelOutput, PanelUpdate};
-static DISPLAY: Signal<CriticalSectionRawMutex, PanelUpdate> = Signal::new();
-
+#[cfg(hardware = "mb3")]
 #[embassy_executor::task]
-async fn display(mut oled: purifier_boards::Oled) {
-    let mut output = PanelOutput::new();
+async fn heartbeat() {
+    let mut n = 0u32;
     loop {
-        let update = DISPLAY.wait().await;
-        let _ = output.tick(ms(), update, &mut oled).await;
-    }
-}
-
-// Timestamp bytes on reception so a busy EEPROM or climate bus cannot
-// extend the freshness of a completed frame.
-static PARTICLES: embassy_sync::channel::Channel<CriticalSectionRawMutex, (u64, u8), 128> =
-    embassy_sync::channel::Channel::new();
-
-#[embassy_executor::task]
-async fn particle_rx(mut rx: embassy_stm32::usart::BufferedUartRx<'static>) {
-    use embedded_io_async::Read;
-    let mut buffer = [0; 32];
-    loop {
-        match rx.read(&mut buffer).await {
-            Ok(0) | Err(_) => Timer::after_millis(5).await,
-            Ok(count) => {
-                let at = ms();
-                for &byte in &buffer[..count] {
-                    PARTICLES.send((at, byte)).await;
-                }
-            }
-        }
+        Timer::after(Duration::from_millis(500)).await;
+        n = n.wrapping_add(1);
+        defmt::info!("heartbeat {}", n);
     }
 }

@@ -2,7 +2,7 @@
 //! climate fault.
 
 mod harness;
-use harness::three_h::*;
+use harness::{image::slot_with_host, profile::hz, sim::{MiioLink, SlotSim}};
 
 const NONE: &str = "-4004";
 
@@ -12,15 +12,15 @@ fn expected(temp: i32, rh: u32) -> (String, String) {
     (t, ((rh + 5) / 10).min(100).to_string())
 }
 
-fn climate_now(s: &mut Sim) -> (String, String) {
+fn climate_now(s: &mut SlotSim) -> (String, String) {
     (s.get(3, 8), s.get(3, 7))
 }
 
-fn wait_for_climate(s: &mut Sim, temp: i32, rh: u32, limit: u64) {
+fn wait_for_climate(s: &mut SlotSim, temp: i32, rh: u32, limit: u64) {
     wait_for_climate_or(s, temp, rh, limit, "reading not reported");
 }
 
-fn wait_for_climate_or(s: &mut Sim, temp: i32, rh: u32, limit: u64, failure: &str) {
+fn wait_for_climate_or(s: &mut SlotSim, temp: i32, rh: u32, limit: u64, failure: &str) {
     let want = expected(temp, rh);
     let mut now = (String::new(), String::new());
     let t0 = s.now_ms();
@@ -35,13 +35,13 @@ fn wait_for_climate_or(s: &mut Sim, temp: i32, rh: u32, limit: u64, failure: &st
     panic!("{failure} (3:8 {}, 3:7 {})", now.0, now.1);
 }
 
-fn climate_state(s: &mut Sim) -> (bool, bool) {
+fn climate_state(s: &mut SlotSim) -> (bool, bool) {
     let (t, h) = climate_now(s);
     let mask: u32 = s.get(91, 3).parse().unwrap();
     (t == NONE && h == NONE, mask & 8 != 0)
 }
 
-fn wait_for_climate_fault(s: &mut Sim, active: bool, limit: u64) {
+fn wait_for_climate_fault(s: &mut SlotSim, active: bool, limit: u64) {
     let t0 = s.now_ms();
     let mut st = (false, false);
     while s.now_ms() - t0 < limit {
@@ -57,7 +57,7 @@ fn wait_for_climate_fault(s: &mut Sim, active: bool, limit: u64) {
     panic!("91:3 bit 3 is {}", st.1);
 }
 
-fn climate_stays(s: &mut Sim, null: bool, fault: bool, duration: u64, failure: &str) {
+fn climate_stays(s: &mut SlotSim, null: bool, fault: bool, duration: u64, failure: &str) {
     let t0 = s.now_ms();
     while s.now_ms() - t0 < duration {
         assert_eq!(climate_state(s), (null, fault), "{failure}");
@@ -67,7 +67,7 @@ fn climate_stays(s: &mut Sim, null: bool, fault: bool, duration: u64, failure: &
 
 #[test]
 fn air_telemetry_carries_temperature_and_humidity() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.b.sht.borrow_mut().temp_deci_c = 234;
     s.b.sht.borrow_mut().rh_permille = 456;
     s.establish();
@@ -82,7 +82,7 @@ fn air_telemetry_carries_temperature_and_humidity() {
 
 #[test]
 fn corrupt_frames_are_never_reported() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.b.sht.borrow_mut().temp_deci_c = 234;
     s.establish();
     wait_for_climate(&mut s, 234, 400, 5000);
@@ -104,7 +104,7 @@ fn corrupt_frames_are_never_reported() {
 
 #[test]
 fn a_silent_sensor_is_reported_as_no_reading_and_as_a_fault() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     wait_for_climate(&mut s, 215, 400, 5000);
     // A reading comes before the settings are restored and the fan starts;
@@ -122,7 +122,7 @@ fn a_silent_sensor_is_reported_as_no_reading_and_as_a_fault() {
 
 #[test]
 fn a_sensor_that_never_answers_is_a_fault_from_boot() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.b.sht.borrow_mut().silent = true;
     s.establish();
     wait_for_climate_fault(&mut s, true, 8000);
@@ -131,7 +131,7 @@ fn a_sensor_that_never_answers_is_a_fault_from_boot() {
 
 #[test]
 fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     wait_for_climate(&mut s, 215, 400, 5000);
     s.b.sht.borrow_mut().lose_mode();

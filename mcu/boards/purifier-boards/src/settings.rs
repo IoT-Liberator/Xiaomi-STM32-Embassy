@@ -65,18 +65,6 @@ pub const NV_LOAD_ATTEMPTS: u8 = 3;
 /// Pause between failed EEPROM load attempts, configured board value.
 pub const NV_RETRY_MS: u32 = 100;
 
-/// Continuous closed samples needed before allowing a start.
-pub const DOOR_CLOSE_STABLE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(50) {
-    Some(value) => value,
-    None => core::num::NonZeroU32::MIN,
-};
-
-/// Maximum gap between door samples during qualification.
-pub const DOOR_MAX_SAMPLE_GAP_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(20) {
-    Some(value) => value,
-    None => core::num::NonZeroU32::MIN,
-};
-
 /// The 3H starts off without a recognised image and also powers off at factory reset.
 #[must_use]
 pub const fn boot_settings() -> purifier_core::Settings {

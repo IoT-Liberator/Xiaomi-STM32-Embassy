@@ -5,7 +5,7 @@
 mod harness;
 
 use cortexsim_core::cpu::Memory;
-use harness::any_board::{MiioLink, Other, ThreeH, Unit, both};
+use harness::unit::{MiioLink, Transfer, Slot, Unit, both};
 use harness::run_ends::End;
 
 /// The page with the loader's mark and the first word of the application.
@@ -26,14 +26,14 @@ fn the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_without_a
         let mut u = Unit::with_host(if how == "no host" { 0 } else { 20 });
         let (page, vectors) = mark(u.id);
         let id = u.id;
-        let b = u.one_of_four();
+        let b = u.transfer();
         for at in (page - 4..page + 0x800).step_by(4) {
             b.mcu.load(&(0xA500_0000 | at).to_le_bytes(), at);
         }
         let first = b.mcu.mem.read32(vectors);
         let word = |u: &Unit, at: u32| match &u.board {
-            Other(s) => s.word(at),
-            ThreeH(_) => 0,
+            Transfer(s) => s.word(at),
+            Slot(_) => 0,
         };
         let expected = match how {
             _ if request => {
@@ -69,7 +69,7 @@ fn the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_without_a
         assert!((1..0x200).all(|i| word(&u, page + 4 * i) == u32::MAX), "{id}: one page erased");
         assert_eq!((word(&u, page - 4), word(&u, vectors)), (0xA500_0000 | (page - 4), first), "{id}: nothing else");
         if request {
-            let b = u.one_of_four();
+            let b = u.transfer();
             assert_eq!(b.reset_log[0].1, "SYSRESETREQ");
             assert!(b.fan.borrow().last_stop_us + 40_000 < b.reset_log[0].0 / 1000, "the fan stops first");
         }

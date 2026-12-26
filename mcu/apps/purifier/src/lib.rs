@@ -1,15 +1,15 @@
 //! Control and output policies shared by firmware and host replay.
-//! `runtime/ports.rs` drives `Appliance::control` on Elite, 4, 4 Pro and Smartmi.
-//! 3H drives the same Cycle directly in `mb3/control.rs`. The shared interrupt
+//! `runtime/poll.rs` drives `Appliance::control` on Elite, 4, 4 Pro and Smartmi.
+//! 3H drives the same Cycle directly in `runtime/control.rs`. The shared interrupt
 //! task in `motor.rs` makes the final drive decision on every board.
-//! `model.rs` binds output policies. Panel interactions live in `panel.rs`.
+//! `model.rs` binds output policies. Contact and tone policy lives in `power_and_tone.rs`.
 //! The model selects a hardware design shared by compatible purifiers.
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod model;
 mod outputs;
-mod panel;
+mod power_and_tone;
 use link_service::{Front, Identity, Motor, Snapshot};
 #[cfg(feature = "board")]
 pub use model::MODEL;

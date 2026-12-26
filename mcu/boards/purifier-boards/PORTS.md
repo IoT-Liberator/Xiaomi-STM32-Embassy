@@ -6,12 +6,14 @@ All five boards share [the purifier application](../../apps/purifier/src/main.rs
 The [Cargo selector](Cargo.toml) picks one map. Each map supplies the pins,
 peripherals and interrupt lines to [initialization](src/init.rs).
 
-[Peripheral ownership](src/resources/mod.rs) depends on the task layout.
-The [3H runtime](../../apps/purifier/src/runtime/mb3.rs) hands individual
-peripherals to Embassy tasks. Elite, 4, 4 Pro and Smartmi keep their buses in
-[Ports](src/resources/control.rs) in the [control loop](../../apps/purifier/src/runtime/ports.rs).
-Both schedules call `Board::take_motor` once. The [motor](src/resources/motor.rs)
-owns the fan output, interlocks, feedback and deadline, including on 3H.
+[Initialization](src/init.rs) returns the same [Ports](src/resources/mod.rs)
+type on every board. [Startup](../../apps/purifier/src/runtime/ports.rs)
+calls `Ports::take_motor` once. The [motor](src/resources/motor.rs) owns
+the fan output, interlocks, feedback and deadline. Each display and particle
+receiver also has a single owner. On 3H the [shared bus task](../../apps/purifier/src/runtime/shared_bus.rs)
+interleaves climate and filter transactions with EEPROM access. On Elite, 4,
+4 Pro and Smartmi the [polling loop](../../apps/purifier/src/runtime/poll.rs)
+borrows the remaining ports between control passes.
 The [drivers](src/drivers/) receive the selected board's pin map.
 
 The [boot modules](src/boot/mod.rs) handle reset state and updates. After
@@ -21,9 +23,8 @@ The [boot modules](src/boot/mod.rs) handle reset state and updates. After
 
 ## Reproduce the register checks
 
-The probe covers Elite, 4, 4 Pro and Smartmi. For 3H see the
-[simulation scenarios](../../../sim/cortexsim/README.md) and
-[bootloader tests](../../../docs/STOCK_BOOTLOADER.md). Register checks
+The probe covers all five boards. For loader behaviour see the separate
+[bootloader tests](../../../sim/stock-bootloader/README.md). Register checks
 cannot establish electrical loads or motor dynamics. See the separate
 [record of runs on real units](../../../docs/UNITS.md).
 
@@ -32,7 +33,7 @@ Python 3, pyelftools and Unicorn 2.1. No vendor firmware or capture files are ne
 
 ```sh
 cargo test --locked -p purifier-boards
-for board in meb1 mb5 vb4 za1
+for board in mb3 meb1 mb5 vb4 za1
 do
     cargo xtask build --board "$board" --locked
 done
@@ -47,18 +48,20 @@ and timer expiry. It uses the workspace's optimized Rust calling convention
 and the current event counter layout. An ABI or layout change may require
 an update to the probe.
 
-| Profile | Checked pins | Positive requests | Falling FG edges | Contact stops | First PSC / ARR / CCR |
+| Profile | Checked pins | Positive requests | FG edges | Contact stops | First PSC / ARR / CCR |
 | --- | ---: | ---: | ---: | ---: | --- |
+| [3H (mb3)](../../../docs/PINMAP_AC-M6-B01.md) | 26 | 26 | 225 | 1 | 0 / 577319 / 288660 |
 | [Elite (meb1)](../../../docs/PINMAP_MEB1.md) | 36 | 25 | 225 | 1 | 71 / 8509 / 4255 |
 | [4 (mb5)](../../../docs/PINMAP_MB5.md) | 31 | 22 | 225 | 2 | 71 / 8927 / 4463 |
 | [4 Pro (vb4)](../../../docs/PINMAP_VB4.md) | 32 | 22 | 225 | 2 | 576 / 1023 / 511 |
 | [Smartmi (za1)](../../../docs/PINMAP_ZA1.md) | 29 | 22 | 225 | 1 | 960 / 1189 / 594 |
 
+The tachometer counts rising edges on 3H and falling edges on the other boards.
 Repeated nominal speeds are intentional. Each table includes Auto, Sleep,
 Favorite and any Manual entries. The probe checks disabled output on
 startup and stop, PWM mode, polarity, pin assignment, IRQ vectors and
 latched contact stops. It also checks the motor's deadline before arming and
-after a synthetic expiry. Use [CortexSim](../../../sim/cortexsim/tests/four_boards/main.rs)
+after a synthetic expiry. Use [CortexSim](../../../sim/cortexsim/README.md)
 for application interaction, serial traffic, sensor reads and display transfers.
 
 ## Wiring, clocks and interrupts

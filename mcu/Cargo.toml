@@ -13,7 +13,6 @@ members = [
     "crates/drivers/sht4x",
     "crates/drivers/ssd1320",
     "crates/drivers/ssd1327",
-    "crates/eeprom-3h",
     "crates/link-service",
     "crates/miio-device",
     "crates/pairing-qr",
@@ -22,6 +21,7 @@ members = [
     "crates/purifier-core",
     "crates/purifier-runtime",
     "crates/purifier-sensors",
+    "crates/purifier-storage",
     "crates/slot-image",
     "crates/ui",
     "xtask",
@@ -60,6 +60,7 @@ libm = { version = "=0.2.16", default-features = false }
 drv-sensirion = { path = "crates/drivers/sensirion" }
 drv-sht4x = { path = "crates/drivers/sht4x" }
 purifier-sensors = { path = "crates/purifier-sensors" }
+purifier-storage = { path = "crates/purifier-storage" }
 drv-sht3x = { path = "crates/drivers/sht3x" }
 drv-clrc663 = { path = "crates/drivers/clrc663" }
 drv-ee24 = { path = "crates/drivers/ee24" }
@@ -72,7 +73,6 @@ purifier-ui = { path = "crates/ui" }
 pairing-qr = { path = "crates/pairing-qr" }
 # MIT; no heap, no unsafe. QR codes of the pairing screen.
 qrcodegen-no-heap = "=1.8.1"
-eeprom-3h = { path = "crates/eeprom-3h" }
 slot-image = { path = "crates/slot-image" }
 purifier-core = { path = "crates/purifier-core" }
 product-inputs = { path = "crates/product-inputs" }

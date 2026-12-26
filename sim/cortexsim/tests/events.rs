@@ -2,16 +2,16 @@
 //! 15:5, and the motor faults in the mask of service 91 (91:3, bit 0 stall, bit 1 latched).
 
 mod harness;
-use harness::three_h::*;
+use harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
 use cortexsim_purifier::miio::EventAnswer;
 
-fn door_events(s: &Sim, since: u64) -> usize {
+fn door_events(s: &SlotSim, since: u64) -> usize {
     s.b.host.events_since(9, 2, since).len()
 }
 
 #[test]
 fn door_event_is_reported_and_the_level_follows() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     let since = s.now_ms();
     s.b.set_door(true);
@@ -30,7 +30,7 @@ fn door_event_is_reported_and_the_level_follows() {
 #[test]
 fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
     for later in [0, 11, 23, 37] {
-        let mut s = prepare_link();
+        let mut s = slot_with_host();
         s.establish();
         s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("fan did not start");
         s.run(later);
@@ -48,7 +48,7 @@ fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
 /// closes: one event.
 #[test]
 fn a_sustained_opening_is_reported_exactly_once() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     let since = s.now_ms();
     s.b.set_door(true);
@@ -61,7 +61,7 @@ fn a_sustained_opening_is_reported_exactly_once() {
 
 #[test]
 fn a_door_already_open_at_link_up_gives_no_event() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.b.set_door(true);
     s.establish();
     s.run(1000);
@@ -73,7 +73,7 @@ fn a_door_already_open_at_link_up_gives_no_event() {
 /// readable at 15:5.
 #[test]
 fn an_unanswered_door_event_is_sent_three_times_at_most() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.b.host.event_answers.insert((9, 2), EventAnswer::None);
     let since = s.now_ms();
@@ -87,7 +87,7 @@ fn an_unanswered_door_event_is_sent_three_times_at_most() {
 /// entering the latch clears the backoff bit.
 #[test]
 fn stall_fault_reaches_the_fault_mask() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("fan did not start");
     s.run(300);

@@ -2,7 +2,7 @@
 
 The [buzzer driver](../mcu/boards/purifier-boards/src/drivers/buzzer/mod.rs)
 configures a PWM channel and sets the period and duty on all five boards.
-The [3H task](../mcu/apps/purifier/src/mb3/beep.rs) switches a fixed pitch on
+The [3H task](../mcu/apps/purifier/src/ui/buzzer.rs) switches a fixed pitch on
 and off under the [panel scheduler](../mcu/crates/ui/src/panel/outputs.rs).
 The other four play [sequences of notes](#elite-4-4-pro-and-smartmi).
 

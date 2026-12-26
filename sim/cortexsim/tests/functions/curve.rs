@@ -1,7 +1,7 @@
 //! Rows of docs/FUNCTIONS.md: Auto as the original has it, and on a curve that the host
 //! wrote (docs/AUTO_CURVE.md).
 
-use crate::harness::any_board::{MiioLink, Setup, Unit, both};
+use crate::harness::unit::{MiioLink, Setup, Unit, both};
 
 impl Unit {
     /// The speed that drives the motor, in that unit.

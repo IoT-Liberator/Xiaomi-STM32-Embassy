@@ -103,6 +103,6 @@ The [register probe](../mcu/boards/purifier-boards/check_elf.py) runs the
 compiled Rust application through initialization, exercises the
 [motor profile](../mcu/crates/profiles/src/motor.rs) and injects feedback
 and contact interrupts. See [board checks](../mcu/boards/purifier-boards/PORTS.md)
-for reproduction and [simulation tests](../sim/cortexsim/tests/four_boards/main.rs)
+for reproduction and [simulation tests](../sim/cortexsim/README.md)
 for application behavior. These are simulator results. Physical wiring,
 external bias, motor response and connector order require separate evidence.

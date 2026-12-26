@@ -461,10 +461,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "eeprom-3h"
-version = "0.9.4"
-
-[[package]]
 name = "embassy-embedded-hal"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1050,9 +1046,7 @@ dependencies = [
  "drv-sensirion",
  "drv-sht3x",
  "drv-sht4x",
- "eeprom-3h",
  "libm",
- "purifier-core",
  "purifier-profiles",
  "purifier-sensors",
 ]
@@ -1087,7 +1081,6 @@ dependencies = [
  "drv-pms",
  "drv-sht3x",
  "drv-ssd1327",
- "eeprom-3h",
  "embassy-executor",
  "embassy-futures",
  "embassy-stm32",
@@ -1104,6 +1097,7 @@ dependencies = [
  "purifier-profiles",
  "purifier-runtime",
  "purifier-sensors",
+ "purifier-storage",
  "purifier-ui",
  "slot-image",
 ]
@@ -1170,6 +1164,17 @@ dependencies = [
  "embedded-hal-async",
  "embedded-io-async 0.7.0",
  "purifier-core",
+]
+
+[[package]]
+name = "purifier-storage"
+version = "0.9.4"
+dependencies = [
+ "drv-ee24",
+ "embassy-futures",
+ "embedded-hal-async",
+ "purifier-core",
+ "purifier-profiles",
 ]
 
 [[package]]

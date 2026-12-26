@@ -1,5 +1,5 @@
 Board: meb1 mb5 vb4
-Suite: four_boards
+Suite: safety
 Fails: {board}::stops_charging_at_an_open_door: outputs behind an open door
 
 --- a/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs

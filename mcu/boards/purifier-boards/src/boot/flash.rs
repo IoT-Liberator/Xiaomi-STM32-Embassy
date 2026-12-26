@@ -9,7 +9,7 @@ pub(super) fn write_unlock_keys() {
     FLASH.keyr().write_value(0xCDEF_89AB);
 }
 
-#[cfg(feature = "ports")]
+#[cfg(feature = "backup-registers")]
 pub(super) fn unlock_if_locked() {
     if FLASH.cr().read().lock() {
         write_unlock_keys();

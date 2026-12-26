@@ -21,7 +21,7 @@ capture, is below `0x20000800`); the emulator test below checks that it leaves t
 
 ## The stage
 
-First code of the reset entry (`__early_reset`, `purifier/src/mb3/startup.rs`), after `cpsid i`. It uses r0–r3 only, no
+First code of the reset entry (`__early_reset`, `purifier/src/boot/slot_entry.rs`), after `cpsid i`. It uses r0–r3 only, no
 stack and no call, so the bootloader's stack pointer, link register and callee-saved registers are intact if it returns.
 `purifier_boards::boot_attempt::on_boot` is the same decision as a host-testable function:
 
@@ -54,7 +54,7 @@ mark is never written and the device ends up in the window after the third reset
 
 A fault stops the fan clock and then requests a system reset. Every
 run-time fault path (panic, HardFault, NMI and unexpected interrupts, a missed supervisor deadline) ends in the same
-tail (`purifier/src/mb3/fault.rs`): interrupts masked, stop, diagnostics, stop again, then one read of the record and
+tail (`purifier/src/boot/fault.rs`): interrupts masked, stop, diagnostics, stop again, then one read of the record and
 `purifier_boards::boot_attempt::after_fault` (pure, host-tested):
 
 | Record when the handler reads it | Handler does |

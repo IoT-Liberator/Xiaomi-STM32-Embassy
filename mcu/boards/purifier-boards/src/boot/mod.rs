@@ -17,29 +17,29 @@ mod flash;
 #[cfg(feature = "hal")]
 #[allow(unsafe_code)]
 mod identity;
-#[cfg(feature = "ports")]
+#[cfg(feature = "backup-registers")]
 pub use identity::program;
 #[cfg(feature = "hal")]
 pub use identity::{take_reset_cause, unique_id};
 
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "backup-registers"))]
 #[allow(unsafe_code)]
 pub mod boot_attempt;
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "backup-registers"))]
 pub mod flash_map;
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "backup-registers"))]
 #[allow(unsafe_code)]
 pub mod handoff;
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "backup-registers"))]
 #[allow(unsafe_code)]
 pub mod update_entry;
 
-#[cfg(feature = "ports")]
+#[cfg(feature = "backup-registers")]
 #[allow(unsafe_code)]
 pub mod start;
-#[cfg(feature = "ports")]
+#[cfg(feature = "backup-registers")]
 pub use start as boot_attempt;
-#[cfg(all(feature = "ports", not(feature = "meb1")))]
+#[cfg(all(feature = "backup-registers", not(feature = "meb1")))]
 #[allow(unsafe_code)]
 pub mod loader;
 #[cfg(feature = "meb1")]

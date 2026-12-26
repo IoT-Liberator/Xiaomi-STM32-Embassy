@@ -61,9 +61,7 @@ pub(crate) fn init() {
 /// The chime's line. The other boards have none.
 fn strike(on: bool) {
     #[cfg(feature = "meb1")]
-    pac::GPIOA
-        .bsrr()
-        .write_value(pac::gpio::regs::Bsrr(1 << if on { 1 } else { 17 }));
+    crate::board::wiring::CHIME_STRIKE.set(on);
     #[cfg(not(feature = "meb1"))]
     let _ = on;
 }

@@ -22,8 +22,8 @@ bytes** at the configured clock, excluding commands, setup and scheduling.
 | 4 Pro (vb4) | SSD1327 Fourth | PC6 | PC7 | 0 | 1.125 MHz | 43.69 ms | DMA1 channel 5 |
 | Smartmi (za1) | SSD1320 | PB14 | PC6 | 3 | 937.5 kHz | 52.43 ms | DMA1 channel 5 |
 
-The [3H task](../mcu/apps/purifier/src/mb3/oled.rs) holds reset low for 1 ms and
-waits 10 ms after release. The [Ports control loop](../mcu/apps/purifier/src/runtime/ports.rs)
+The [3H task](../mcu/apps/purifier/src/ui/display.rs) holds reset low for 1 ms and
+waits 10 ms after release. The [polling loop](../mcu/apps/purifier/src/runtime/poll.rs)
 uses 10 ms low and 20 ms after release. All five boards use the
 [OLED transport](../mcu/boards/purifier-boards/src/drivers/oled.rs).
 [Peripheral setup](../mcu/boards/purifier-boards/src/drivers/io.rs) selects
@@ -104,6 +104,6 @@ during the pause. A disconnected panel can stay dark without reporting any error
 on this transmit-only bus.
 
 [Panel tests](../mcu/crates/ui/tests) cover command order, frame
-contents and recovery. The [3H display suite](../sim/cortexsim/tests/display.rs)
-and [other product simulations](../sim/cortexsim/tests/four_boards/panel_and_lights.rs) exercise
+contents and recovery. The [3H display suite](../sim/cortexsim/tests/display/oled_frames.rs)
+and [other product simulations](../sim/cortexsim/tests/display/panel_and_lights.rs) exercise
 the board paths. Wire timing and optical appearance need physical measurements.

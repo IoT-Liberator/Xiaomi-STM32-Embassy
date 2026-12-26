@@ -1,10 +1,9 @@
-//! Per-product sensor and EEPROM formats. Pin selection, scheduling, physical
+//! Per-product sensor and panel input formats. Pin selection, scheduling, physical
 //! I²C transactions and button/gesture actions are supplied by the caller.
 #![no_std]
 #![forbid(unsafe_code)]
 
 pub mod gas;
-pub mod nv;
 mod particles;
 pub use drv_pms::stock_h42;
 pub use drv_sensirion::{FrameError, Reading};

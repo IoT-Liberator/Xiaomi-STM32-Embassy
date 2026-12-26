@@ -216,7 +216,7 @@ wire order, are
 
 The following table supplements the common properties with the 3H's
 [EEPROM slots](EEPROM_LAYOUT.md) and v17-specific controls. Stored settings
-are read from a recognized image. [Persistence](../mcu/apps/purifier/src/mb3/control/settings.rs)
+are read from a recognized image. [Persistence](../mcu/apps/purifier/src/storage/settings.rs)
 validates them before application and schedules writes on change.
 
 | ID | Access | Meaning and storage |
@@ -253,7 +253,7 @@ validates them before application and schedules writes on change.
 | 15:10 | R | Current manual level, same value as `2:4` |
 | 15:12 | R W | Display unit, `0x77`. A valid write changes it only when country is 1 |
 
-[Filter accounting](../mcu/apps/purifier/src/mb3/filter.rs) updates time, volume
+[Filter accounting](../mcu/apps/purifier/src/storage/filter.rs) updates time, volume
 and PM2.5 statistics every 300 running seconds. Counters above `i32::MAX`
 are unavailable. Action `4:1` is absent from the v17 action table and returns
 `-4003`. Each locked short touch reaching the lock check requests event `8:1`.

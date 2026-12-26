@@ -152,5 +152,5 @@ prevent the timeout and reset.
   back after three failed starts and without a host.
 - [Elite tests](../sim/cortexsim/tests/elite.rs) send our own file and damaged,
   short, long and interrupted ones, and cut the power at 36 moments.
-- [Product tests](../sim/cortexsim/tests/four_boards/start_and_link.rs) check that the word at the
+- [Product tests](../sim/cortexsim/tests/link/start_and_link.rs) check that the word at the
   3H flag address never changes.

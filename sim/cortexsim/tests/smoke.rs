@@ -2,11 +2,11 @@
 //! the log.
 
 mod harness;
-use harness::three_h::*;
+use harness::{image::slot_without_host, sim::MiioLink};
 
 #[test]
 fn the_firmware_starts_from_the_primary_slot() {
-    let mut s = prepare();
+    let mut s = slot_without_host();
     assert_eq!(s.read32(0xE000_ED08), 0x0800_C200, "the simulator must start from the slot's vector table");
     s.run(100);
     assert_eq!(s.read32(0xE000_ED08), 0x0800_C400, "the run-time vector table was not selected");
@@ -16,7 +16,7 @@ fn the_firmware_starts_from_the_primary_slot() {
 
 #[test]
 fn the_core_runs_from_the_pll_at_56_mhz() {
-    let mut s = prepare();
+    let mut s = slot_without_host();
     s.run(100);
     let cfgr = s.read32(0x4002_3808);
     assert_eq!((cfgr >> 2) & 3, 2, "system clock is not the PLL");
@@ -29,7 +29,7 @@ fn the_core_runs_from_the_pll_at_56_mhz() {
 
 #[test]
 fn lines_without_a_driver_have_the_stock_start_up_levels() {
-    let mut s = prepare();
+    let mut s = slot_without_host();
     s.run(100);
     for (port, pin, level) in [(0x4002_0000u32, 15, 1), (0x4002_0800, 10, 1), (0x4002_0400, 8, 0), (0x4002_0400, 9, 1)] {
         let moder = s.read32(port);
@@ -41,7 +41,7 @@ fn lines_without_a_driver_have_the_stock_start_up_levels() {
 
 #[test]
 fn the_log_has_a_greeting_and_heartbeats() {
-    let mut s = prepare();
+    let mut s = slot_without_host();
     s.run(1200);
     assert!(s.log_contains("purifier hello"), "no greeting: {:?}", s.log());
     assert!(s.log_contains("heartbeat 2"), "no second heartbeat: {:?}", s.log());

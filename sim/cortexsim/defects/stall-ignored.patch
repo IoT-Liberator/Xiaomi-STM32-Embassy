@@ -1,15 +1,11 @@
 Board: mb3
 Suite: safety
-Fails: a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches: stalled clock did not stop
+Fails: mb3::a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches: stalled clock did not stop
 
---- a/mcu/apps/purifier/src/mb3/mod.rs
-+++ b/mcu/apps/purifier/src/mb3/mod.rs
-@@ -74,7 +74,7 @@
-     }
- 
+--- a/mcu/apps/purifier/src/motor.rs
++++ b/mcu/apps/purifier/src/motor.rs
+@@ -119,3 +119,3 @@
      fn pulses(&mut self) -> u32 {
 -        self.hardware.pulse_delta()
 +        self.hardware.pulse_delta().max(1)
      }
- 
-     fn measured(&mut self, rpm: u16) {

@@ -1,14 +1,14 @@
 //! Effective clocks are owned here. No writes to Embassy's private clock table.
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "polled-io"))]
 mod crystal;
 pub mod timing;
 #[cfg(feature = "hal")]
 pub(crate) use crate::board::wiring::CLOCKS;
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "polled-io"))]
 pub use crystal::*;
 #[cfg(feature = "hal")]
 use embassy_stm32 as hal;
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 use hal::rcc::*;
 
 #[cfg(feature = "hal")]
@@ -22,7 +22,7 @@ pub(crate) fn take() -> hal::Peripherals {
     p
 }
 
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 fn config() -> hal::Config {
     let mut c = hal::Config::default();
     c.enable_debug_during_sleep = false;

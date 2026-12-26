@@ -10,34 +10,11 @@ use purifier_ui::keys::{
     CODE_MS, COMBO_FACTORY_MS, COMBO_PAIR_MS, FILTER_MS, Key, POWER_MS, Panel, RESTART_MS,
     SHORT_MS, SOUND_MS,
 };
-use purifier_ui::{
-    NetUi, Status, Ui,
-    screens::{BrightnessView, Functions, ModeView, TempUnit},
-    ui::BOOT_MS,
-};
+use purifier_ui::{Status, Ui, ui::BOOT_MS};
 
-fn status() -> Status {
-    Status {
-        powered: true,
-        mode: ModeView::Auto,
-        pm25: Some(12),
-        temp: Some(22),
-        temp_unit: TempUnit::Celsius,
-        rh: Some(45),
-        net: NetUi::Online,
-        child_lock: false,
-        door_open: false,
-        cover_open: false,
-        functions: Functions::default(),
-        second: None,
-        fault: None,
-        update: None,
-        brightness: BrightnessView::Bright,
-        sound: true,
-        matter: true,
-        original: false,
-    }
-}
+#[path = "../fixtures/online.rs"]
+mod online;
+use online::status;
 
 fn encode(path: &Path, frames: &[u8]) -> io::Result<()> {
     let mut command = Command::new("magick");

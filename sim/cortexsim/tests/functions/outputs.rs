@@ -1,6 +1,6 @@
 //! Rows of docs/FUNCTIONS.md: what charges or lights the air, and the lights of the panel.
 
-use crate::harness::any_board::{MiioLink, Other, Setup, ThreeH, Unit, both};
+use crate::harness::unit::{MiioLink, Transfer, Setup, Slot, Unit, both};
 use crate::harness::image::board_id;
 
 impl Unit {
@@ -15,21 +15,21 @@ impl Unit {
     /// Duty of the channels that show the air.
     fn air_light(&self) -> Vec<f64> {
         match &self.board {
-            ThreeH(s) => s.b.leds.iter().map(|l| l.borrow().duty()).collect(),
-            Other(s) => s.b.indicators.iter().take(3).map(|l| l.borrow().duty()).collect(),
+            Slot(s) => s.b.leds.iter().map(|l| l.borrow().duty()).collect(),
+            Transfer(s) => s.b.indicators.iter().take(3).map(|l| l.borrow().duty()).collect(),
         }
     }
     /// Duty of the keys' light, where the board has one.
     fn key_light(&self) -> Option<f64> {
         match &self.board {
-            ThreeH(_) => None,
-            Other(s) => s.b.indicators.get(3).map(|l| l.borrow().duty()),
+            Slot(_) => None,
+            Transfer(s) => s.b.indicators.get(3).map(|l| l.borrow().duty()),
         }
     }
     fn door(&mut self, open: bool) {
         match &mut self.board {
-            ThreeH(s) => s.b.set_door(open),
-            Other(s) => s.b.set_guard(open),
+            Slot(s) => s.b.set_door(open),
+            Transfer(s) => s.b.set_guard(open),
         }
     }
     /// An output that charges the air: with the unit and its setting, and with

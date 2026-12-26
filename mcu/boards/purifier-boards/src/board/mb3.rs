@@ -2,15 +2,18 @@
 //! The touch controller has its own bus. TIM4 gates TIM5 via ITR2.
 use super::pinout::pinout;
 use embassy_stm32::{exti::TriggerEdge, gpio::Pull};
+pub(crate) const SENSOR_START: super::Level = super::Level::High;
+pub(crate) const RFID_RESET_START: super::Level = super::Level::High;
 pub(crate) const CONTACT_PULL: Pull = Pull::None;
 pub(crate) const KEY_PULL: Pull = Pull::None;
 pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Rising;
 pub(crate) const STORAGE_HZ: u32 = 100_000;
 
 pinout! {
-    reserve(p) (),
     profile: MB3,
     fan: TIM5, PA1, 2, ITR2,
+    buzzer: TIM8, PC8, 3,
+    reserve(p, tone_pin) (),
     edges { tach: EXTI0, contact: EXTI4, key: EXTI7 }
     miio: USART1,
     i2c { storage: I2C1, touch: I2C3 }
@@ -39,8 +42,6 @@ pinout! {
     pm: USART6,
     pm_rx: PA12,
     pm_tx: PA11,
-    buzzer_timer: TIM8,
-    buzzer: PC8, // Buzzer tone on TIM8 CH3
     red_timer: TIM3,
     green_timer: TIM13,
     orange_timer: TIM14,

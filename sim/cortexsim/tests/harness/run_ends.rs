@@ -1,7 +1,7 @@
 //! The ways in which a scenario ends the run of any board: a fault, a panic, a hang, or a task
 //! that comes too late. `restart.rs` tries all of them.
 
-use super::any_board::{MiioLink, Unit, both};
+use super::unit::{MiioLink, Unit, both};
 use super::spare_ram;
 use cortexsim_core::cpu::Memory;
 

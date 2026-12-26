@@ -4,7 +4,7 @@
 
 mod harness;
 
-use harness::any_board::{MiioLink, Setup, Unit, both};
+use harness::unit::{MiioLink, Setup, Unit, both};
 
 /// A device that never lets go: the unit starts, says what is wrong, runs on, and leaves
 /// the stored settings alone, also when the line comes back.

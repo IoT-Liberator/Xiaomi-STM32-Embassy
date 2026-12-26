@@ -2,7 +2,7 @@
  * Primary slot starts 0x0800C000 with a 512-byte stock header.
  * The stock bootloader selects the vector table at 0x0800C200 and calls its reset entry with
  * interrupts enabled. That address holds the start-up-only table (EARLY, .early_vectors, see
- * purifier/src/mb3/startup.rs); the run-time table of cortex-m-rt (.vector_table) starts FLASH.
+ * purifier/src/boot/slot_entry.rs); the run-time table of cortex-m-rt (.vector_table) starts FLASH.
  * VTOR constraint: both addresses are 512-byte aligned, so each table must stay <= 512 bytes
  * (F412: 16 + 97 vectors = 452 bytes; cortex-m-rt asserts this for its table at link time).
  * Staging slot starts 0x08040000 and occupies the final 256 KiB. */

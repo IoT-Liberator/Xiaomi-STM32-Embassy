@@ -6,15 +6,15 @@
 //! CortexSim's docs/SCENARIO_TIMING.md.
 
 mod harness;
-use harness::three_h::*;
+use harness::{image::{slot_with_host, POWER_WORD}, sim::{MiioLink, SlotSim}};
 
-fn nv_should_not_be_written(s: &Sim) {
+fn nv_should_not_be_written(s: &SlotSim) {
     assert_eq!(s.b.ee.borrow().data_writes, 0, "the EEPROM was written");
     assert_eq!(s.b.ee.borrow().write_cycles, 0, "a write cycle started");
 }
 
 /// Run until the log has `text`; the time it was found (ms).
-fn wait_log(s: &mut Sim, text: &str, limit: u64) -> Option<u64> {
+fn wait_log(s: &mut SlotSim, text: &str, limit: u64) -> Option<u64> {
     let t0 = s.now_ms();
     while s.now_ms() - t0 < limit {
         s.run(100);
@@ -25,13 +25,13 @@ fn wait_log(s: &mut Sim, text: &str, limit: u64) -> Option<u64> {
     None
 }
 
-fn digest(s: &Sim) -> String {
+fn digest(s: &SlotSim) -> String {
     format!("{:08x}", s.b.ee.borrow().digest())
 }
 
 #[test]
 fn the_whole_eeprom_is_read_twice_and_never_written() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     {
         let mut e = s.b.ee.borrow_mut();
         for (a, v) in [(0x0000, 1), (0x0040, 2), (0x0203, 3), (0x1000, 4), (0x1FFF, 5)] {
@@ -51,7 +51,7 @@ fn the_whole_eeprom_is_read_twice_and_never_written() {
 
 #[test]
 fn a_blank_eeprom_is_reported_as_a_storage_fault() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.b.ee.borrow_mut().blank();
     let d = digest(&s);
     s.establish();
@@ -63,7 +63,7 @@ fn a_blank_eeprom_is_reported_as_a_storage_fault() {
 
 #[test]
 fn a_read_glitch_is_caught_by_the_second_pass() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.b.ee.borrow_mut().glitch_on_read = 100;
     let d = digest(&s);
     s.establish();
@@ -77,7 +77,7 @@ fn a_read_glitch_is_caught_by_the_second_pass() {
 
 #[test]
 fn an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.b.ee.borrow_mut().noisy = true;
     s.establish();
     s.run(8000);
@@ -98,7 +98,7 @@ fn an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stay
 
 #[test]
 fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     {
         let mut e = s.b.ee.borrow_mut();
         for a in 0x01E0..=0x01E3 {
@@ -128,13 +128,13 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
 /// As the original firmware does: off, in Auto.
 #[test]
 fn a_unit_without_usable_settings_starts_off() {
-    let damage: [(&str, fn(&mut Sim)); 3] = [
+    let damage: [(&str, fn(&mut SlotSim)); 3] = [
         ("erased", |s| s.b.ee.borrow_mut().blank()),
         ("no value for on or off", |s| s.b.ee.borrow_mut().poke(POWER_WORD + 1, 0x5A)),
         ("unreadable", |s| s.b.ee.borrow_mut().noisy = true),
     ];
     for (what, spoil) in damage {
-        let mut s = prepare_link();
+        let mut s = slot_with_host();
         spoil(&mut s);
         s.establish();
         s.run(8000);
@@ -146,7 +146,7 @@ fn a_unit_without_usable_settings_starts_off() {
 
 #[test]
 fn a_unit_with_an_unreadable_settings_memory_can_be_switched_on() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.b.ee.borrow_mut().noisy = true;
     s.establish();
     s.run(8000);
@@ -166,7 +166,7 @@ fn a_unit_with_an_unreadable_settings_memory_can_be_switched_on() {
 /// a tag.
 #[test]
 fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     let uid = [0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58];
     s.b.rfid.borrow_mut().tag = Some(cortexsim_purifier::devices::Ntag::new(uid, cortexsim_purifier::devices::Password::Any));
     s.establish();
@@ -181,7 +181,7 @@ fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
 
 #[test]
 fn an_off_command_during_the_read_out_wins_over_the_stored_on() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.b.ee.borrow_mut().glitch_on_read = 100;
     s.establish();
     assert_eq!(s.set(2, 2, "false"), 0, "power off refused");

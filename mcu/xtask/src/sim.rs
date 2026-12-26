@@ -9,9 +9,6 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path, process::Command};
 
-/// Boards whose runtime owns a Ports instance. The 3H schedules separate tasks.
-const PORTS: &[Board] = &[Meb1, Mb5, Vb4, Za1];
-
 /// The test files of sim/cortexsim/tests, or directories with a `main.rs`, and their boards.
 const SUITES: &[(&str, &[Board])] = &[
     ("boards_with_loader_mark", &[Mb5, Vb4, Za1]),
@@ -19,23 +16,22 @@ const SUITES: &[(&str, &[Board])] = &[
     ("boot_attempt", &[Mb3]),
     ("buzzer", &[Mb3]),
     ("climate", &[Mb3]),
-    ("curve", &[Mb3]),
-    ("display", &[Mb3]),
+    ("curve", &Board::ALL),
+    ("display", &Board::ALL),
     ("elite", &[Meb1]),
     ("events", &[Mb3]),
     ("fault_stop", &[Mb3]),
-    ("filter", &[Mb3]),
-    ("four_boards", PORTS),
+    ("filter", &[Mb3, Mb5, Vb4]),
     ("four_pro", &[Vb4]),
     ("functions", &Board::ALL),
     ("gestures", &[Mb3]),
     ("handoff", &[Mb3]),
     ("key_sampling", &[Mb3]),
-    ("link", &[Mb3]),
-    ("main_loop_timing", PORTS),
-    ("particles", &[Mb3]),
+    ("link", &Board::ALL),
+    ("main_loop_timing", &[Meb1, Mb5, Vb4, Za1]),
+    ("particles", &Board::ALL),
     ("restart", &Board::ALL),
-    ("safety", &[Mb3]),
+    ("safety", &Board::ALL),
     ("sensor_bus", &Board::ALL),
     ("settings_memory", &[Mb3]),
     ("smoke", &[Mb3]),

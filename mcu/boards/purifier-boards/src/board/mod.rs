@@ -2,12 +2,13 @@
 //! select the same board feature in apps/purifier/Cargo.toml. See mb5.rs for the 4.
 //! To add a model, start at Model in `mcu/crates/slot-image/src/product.rs`.
 //! `pinout.rs` derives register handles and interrupt masks from the HAL tokens.
+//! Each `buzzer` route gives the timer, tone pin and one-based channel.
 //! `init.rs` binds the pins to the drivers. See `drivers/i2c.rs` for buses,
-//! `drivers/buzzer/mod.rs` for tone channels and `drivers/air_treatment.rs`
+//! `drivers/buzzer/mod.rs` for PWM and `drivers/air_treatment.rs`
 //! for the outputs gated by motor safety.
 #[cfg(feature = "ports")]
 use embassy_stm32::gpio::Level;
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 pub(crate) mod idle;
 #[cfg(feature = "hal")]
 mod pinout;

@@ -2,14 +2,14 @@ Board: mb3
 Suite: settings_memory
 Fails: a_unit_without_usable_settings_starts_off: settings memory erased: the unit is on
 
---- a/mcu/apps/purifier/src/mb3/control/settings.rs
-+++ b/mcu/apps/purifier/src/mb3/control/settings.rs
+--- a/mcu/apps/purifier/src/storage/settings.rs
++++ b/mcu/apps/purifier/src/storage/settings.rs
 @@ -41,7 +41,7 @@
- pub(super) fn restore_settings(
+ pub(crate) fn restore_settings(
      ctl: &mut purifier_core::Controller,
  ) -> (purifier_core::Settings, bool) {
 -    let defaults = Stored::from_settings(purifier_boards::boot_settings());
 +    let defaults = Stored::from_settings(purifier_core::Settings { power: true, ..purifier_boards::boot_settings() });
-     let saved = crate::mb3::nv::image()
+     let saved = crate::storage::eeprom::image()
          .and_then(|image| Stored::decode(crate::MODEL, image, defaults))
          .unwrap_or(defaults)

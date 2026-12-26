@@ -28,7 +28,7 @@ the changed rows otherwise.
 
 ## 3H tasks
 
-[3H display task](../../apps/purifier/src/mb3/oled.rs) supplies the [SSD1327](../drivers/ssd1327/)
+[3H display task](../../apps/purifier/src/ui/display.rs) supplies the [SSD1327](../drivers/ssd1327/)
 driver and `Ui::new()`, the 3H profile. Pass normalized samples to
 [KeyInput](src/panel/input.rs) and dispatch its timestamped edges to the
 [3H gesture engine](src/keys/mod.rs). The application logs the
@@ -41,7 +41,7 @@ take board callbacks for tones and indicator brightness.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[Ports control loop](../../apps/purifier/src/runtime/ports.rs) uses the same
+[polling loop](../../apps/purifier/src/runtime/poll.rs) uses the same
 [product](../profiles/src/wire.rs) for the controller, link, `Controls`
 and `ProductPanel`. The UI needs only the availability of Manual mode, the
 reading of the bar and the [pictures](../ui/src/art.rs) of the unit, which the

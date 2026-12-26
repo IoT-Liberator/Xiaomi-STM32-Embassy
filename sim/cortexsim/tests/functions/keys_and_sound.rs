@@ -1,14 +1,14 @@
 //! Rows of docs/FUNCTIONS.md: what a key does, sounds and reports.
 
-use crate::harness::any_board::{MiioLink, Other, Setup, ThreeH, Unit};
+use crate::harness::unit::{MiioLink, Transfer, Setup, Slot, Unit};
 
 impl Unit {
     /// The power key, or the button of the 3H, goes down or up.
     fn key(&mut self, down: bool) {
         match &mut self.board {
-            ThreeH(s) => s.b.set_button(down),
-            Other(s) if s.b.touch.is_some() => s.b.set_touch(u8::from(down)),
-            Other(s) => s.b.set_key(0, down),
+            Slot(s) => s.b.set_button(down),
+            Transfer(s) if s.b.touch.is_some() => s.b.set_touch(u8::from(down)),
+            Transfer(s) => s.b.set_key(0, down),
         }
     }
     /// Hold the pair of keys that resets, for `ms`. The lines sent since.
@@ -16,12 +16,12 @@ impl Unit {
         let from = self.host().lines.len();
         for down in [true, false] {
             match &mut self.board {
-                ThreeH(s) => {
+                Slot(s) => {
                     s.b.set_touch(down);
                     s.b.set_button(down);
                 }
-                Other(s) if s.b.touch.is_some() => s.b.set_touch(if down { 6 } else { 0 }),
-                Other(s) => {
+                Transfer(s) if s.b.touch.is_some() => s.b.set_touch(if down { 6 } else { 0 }),
+                Transfer(s) => {
                     s.b.set_key(0, down);
                     s.b.set_key(1, down);
                 }

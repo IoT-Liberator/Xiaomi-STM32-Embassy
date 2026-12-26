@@ -4,9 +4,9 @@ Fails: closing_a_contact_cannot_restart_a_hung_unit: restarted within
 
 --- a/mcu/apps/purifier/src/motor/outputs.rs
 +++ b/mcu/apps/purifier/src/motor/outputs.rs
-@@ -100,7 +100,7 @@
-     fn door(&mut self, now: Instant) -> Door {
-         let bits = self.hardware.interlocks();
+@@ -81,7 +81,7 @@
+     /// Latch an opening before reading the matching speed and supply command.
+     pub(super) fn sample(&mut self, bits: u8) {
          if bits != 0 {
 -            COMMAND.fetch_or(WAIT_FOR_STOP, Relaxed);
 +            COMMAND.fetch_or(0, Relaxed);

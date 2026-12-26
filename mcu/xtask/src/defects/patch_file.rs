@@ -140,7 +140,7 @@ mod tests {
     fn a_shared_defect_runs_on_each_board_it_names() {
         let cases = parse(
             "x",
-            "Board: mb5 vb4\nSuite: four_boards\nFails: {board}::check: missing",
+            "Board: mb5 vb4\nSuite: safety\nFails: {board}::check: missing",
         )
         .unwrap();
         let selected = select(&cases, Some("x"), None).unwrap();

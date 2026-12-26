@@ -1,13 +1,13 @@
 Board: mb3
 Suite: filter
-Fails: stored_filter_values_are_reported: stored values missing
-Fails: an_out_of_range_filter_life_falls_back_to_the_default: default life missing
-Fails: an_exhausted_filter_reports_zero: exhausted life missing
+Fails: mb3::stored_filter_values_are_reported: stored values missing
+Fails: mb3::an_out_of_range_filter_life_falls_back_to_the_default: default life missing
+Fails: mb3::an_exhausted_filter_reports_zero: exhausted life missing
 
---- a/mcu/apps/purifier/src/mb3/filter.rs
-+++ b/mcu/apps/purifier/src/mb3/filter.rs
+--- a/mcu/apps/purifier/src/storage/filter.rs
++++ b/mcu/apps/purifier/src/storage/filter.rs
 @@ -113,6 +113,7 @@
-     let Some((used, max)) = crate::mb3::nv::filter_seed() else {
+     let Some((used, max)) = crate::storage::eeprom::filter_seed() else {
          return;
      };
 +    let used = used.min(0);

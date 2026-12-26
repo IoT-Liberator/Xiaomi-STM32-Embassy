@@ -1,9 +1,9 @@
 //! Buffered serial ports, display DMA and pin setup. I2C owns its own IRQ policy.
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 use crate::board::wiring::{HOST_IRQ, HOST_UART};
 use crate::clocks::CLOCKS;
 use embassy_stm32::{self as hal, peripherals, spi, time::Hertz, usart};
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 use embedded_io::{Read, ReadReady};
 embassy_stm32::bind_interrupts!(pub(crate) struct UartIrqs {
     #[cfg(not(feature = "vb4"))]
@@ -27,19 +27,19 @@ embassy_stm32::bind_interrupts!(pub(crate) struct DisplayIrq {
 pub(crate) type Serial = usart::BufferedUart<'static>;
 
 /// Let the interrupt of the host line look at its buffer.
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 pub(crate) fn send() {
     cortex_m::peripheral::NVIC::pend(HOST_IRQ);
 }
 
 /// The last line to the host has left its buffer.
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 pub(crate) fn sent() -> bool {
     let cr1 = HOST_UART.cr1().read();
     !cr1.txeie() && !cr1.tcie()
 }
 
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 pub(crate) fn byte(uart: &mut Serial) -> Option<u8> {
     if !uart.read_ready().ok()? {
         return None;
@@ -60,7 +60,7 @@ pub(crate) fn serial_config(baud: u32) -> usart::Config {
 
 pub(crate) fn spi_config() -> spi::Config {
     let mut c = spi::Config::default();
-    #[cfg(feature = "ports")]
+    #[cfg(feature = "polled-io")]
     {
         c.gpio_speed = hal::gpio::Speed::Low;
     }
@@ -111,7 +111,7 @@ pub(crate) fn retime() {
 /// Embassy defaults to medium-speed UART TX and a pull on SPI SCK.
 /// Match each product's observed GPIO settings after the HAL claims the pins.
 #[cfg(feature = "meb1")]
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 pub(crate) fn finish_pins() {
     use hal::pac::{
         GPIOA, GPIOB, GPIOC, USART2,
@@ -135,7 +135,7 @@ pub(crate) fn finish_pins() {
 }
 
 #[cfg(not(feature = "meb1"))]
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 pub(crate) fn finish_pins() {
     use hal::pac::{AFIO, GPIOA, GPIOC, gpio::vals::Mode};
     // PA2 on 4 is reserved for its diagnostic UART.

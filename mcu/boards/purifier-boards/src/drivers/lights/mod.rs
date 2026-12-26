@@ -10,7 +10,7 @@ mod indicator;
 pub use indicator::AqiLeds;
 
 /// Maximum number of independent light levels in an update.
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 pub(crate) const LAMPS: usize = 5;
 #[cfg(feature = "mb3")]
 const LAMPS: usize = 3;
@@ -19,7 +19,7 @@ const LAMPS: usize = 3;
 // scales by the reload value (699), while the other boards scale by 1000.
 #[cfg(feature = "mb3")]
 const STEPS: u32 = indicator::COUNTER_HZ / 10_000;
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 const STEPS: u32 = 1000;
 const FULL: u32 = if cfg!(feature = "mb3") {
     STEPS - 1
@@ -65,14 +65,14 @@ macro_rules! channels {
                 $(
                     #[cfg(feature = "mb3")]
                     { pwm::channel!(timer, $channel, write); }
-                    #[cfg(feature = "ports")]
+                    #[cfg(feature = "polled-io")]
                     { pwm::channel!(timer, $channel, modify); }
                 )+
                 $(timer.bdtr().modify(|w| w.$main(true));)?
                 timer.egr().write(|w| w.set_ug(true));
                 #[cfg(feature = "mb3")]
                 timer.cr1().write(|w| w.set_cen(true));
-                #[cfg(feature = "ports")]
+                #[cfg(feature = "polled-io")]
                 timer.cr1().modify(|w| w.set_cen(true));
             )+
         }

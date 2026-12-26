@@ -13,7 +13,7 @@ use link_service::Front;
 /// Give the last 3H reply a bounded time to drain before changing the boot flag.
 #[cfg(hardware = "mb3")]
 pub(crate) async fn slot_loader(link: &mut Front, uart: &mut impl embedded_io_async::Write) {
-    use crate::mb3::STANDSTILL;
+    use crate::motor::STANDSTILL;
     use core::sync::atomic::Ordering;
     use embassy_time::{Duration, Timer};
 

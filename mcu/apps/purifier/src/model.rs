@@ -1,7 +1,7 @@
-//! Output choices for Appliance in the Ports loop and in host replay.
-//! On the 3H, `runtime/mb3.rs` starts separate tasks. Its filter lifetime
-//! comes from EEPROM (`mb3/filter.rs` and `mb3/nv.rs`), the key tone from
-//! `mb3/beep.rs` and `purifier_boards::BEEP`, and indicators from `mb3/aqi_led.rs`.
+//! Output choices for Appliance in the polling loop and in host replay.
+//! On the 3H, `runtime/ports.rs` starts separate tasks. Its filter lifetime
+//! comes from EEPROM (`storage/filter.rs` and `storage/eeprom.rs`), the key tone from
+//! `ui/buzzer.rs` and `purifier_boards::BEEP`, and indicators from `ui/indicators.rs`.
 //! The Mb3 arm below describes the generic API.
 //! For new models see `mcu/crates/slot-image/src/product.rs`. Bind the new
 //! selector below. Reuse an existing Hardware arm for identical electronics.

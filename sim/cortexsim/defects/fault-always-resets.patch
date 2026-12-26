@@ -2,8 +2,8 @@ Board: mb3
 Suite: fault_stop
 Fails: a_fault_with_a_damaged_record_halts: reset requested without a valid record
 
---- a/mcu/apps/purifier/src/mb3/fault.rs
-+++ b/mcu/apps/purifier/src/mb3/fault.rs
+--- a/mcu/apps/purifier/src/boot/fault.rs
++++ b/mcu/apps/purifier/src/boot/fault.rs
 @@ -18,9 +18,7 @@
      stop();
      purifier_boards::boot_attempt::note_stop(why);

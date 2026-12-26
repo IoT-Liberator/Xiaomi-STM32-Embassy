@@ -2,7 +2,7 @@
 //! interlocks before calling `FanDrive::apply` in `crates/purifier-core/src/fan.rs`.
 //! The board map selects the encoding in `crates/profiles/src/motor.rs`.
 //! Here `gated_timer.rs` binds the codec and writes the timer registers.
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "polled-io"))]
 pub use purifier_core::fan::WholeHz;
 pub use purifier_core::fan::{Divider, FanDrive, FanHw};
 
@@ -17,5 +17,5 @@ pub(crate) use gated_timer::new;
 pub(crate) type FanOutput = FanDrive<gated_timer::Fan, purifier_core::fan::RpmTimer>;
 
 /// TIM5 kernel clock on the 3H (APB1 timers).
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "polled-io"))]
 pub const FAN_TIMER_HZ: u32 = crate::clocks::APB1_TIMER_HZ;

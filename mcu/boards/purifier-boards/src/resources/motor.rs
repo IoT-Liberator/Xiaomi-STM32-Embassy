@@ -33,7 +33,7 @@ impl Motor {
         if self.deadline.feed().is_ok() {
             return true;
         }
-        #[cfg(feature = "ports")]
+        #[cfg(not(feature = "mb3"))]
         let stop = deadline::stop;
         deadline::missed(stop);
         false

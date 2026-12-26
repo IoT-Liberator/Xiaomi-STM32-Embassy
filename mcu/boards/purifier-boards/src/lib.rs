@@ -12,21 +12,21 @@ mod board;
 mod boot;
 pub mod clocks;
 mod drivers;
-#[cfg(feature = "hal")]
+#[cfg(feature = "ports")]
 mod init;
-#[cfg(feature = "hal")]
+#[cfg(feature = "ports")]
 mod resources;
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "polled-io"))]
 mod settings;
-#[cfg(all(test, not(feature = "ports")))]
+#[cfg(all(test, not(feature = "polled-io")))]
 mod tests;
 
 pub use boot::*;
 pub use clocks::timing;
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 pub use drivers::fan::emergency_stop;
 pub use drivers::sup_tick;
-#[cfg(feature = "hal")]
+#[cfg(feature = "ports")]
 pub use drivers::{
     Oled, TransferError, critical, deadline::start_motor_executor, debug_halt,
     sup_tick::SUPERVISOR_PERIOD_MS, watchdog,
@@ -35,9 +35,21 @@ pub use drivers::{
 pub use drivers::{
     buzzer, contacts::TouchInput, deadline::on_deadline_interrupt, i2c as bus, lights as aqi_led,
 };
-#[cfg(feature = "hal")]
+#[cfg(feature = "ports")]
 pub use init::init;
-#[cfg(feature = "hal")]
+#[cfg(feature = "ports")]
 pub use resources::*;
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "polled-io"))]
 pub use {drivers::fan as fan_clock, purifier_profiles::whole_hz::*, settings::*};
+
+/// Continuous closed samples needed before allowing a start.
+pub const DOOR_CLOSE_STABLE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(50) {
+    Some(value) => value,
+    None => core::num::NonZeroU32::MIN,
+};
+
+/// Maximum gap between door samples during qualification.
+pub const DOOR_MAX_SAMPLE_GAP_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(20) {
+    Some(value) => value,
+    None => core::num::NonZeroU32::MIN,
+};

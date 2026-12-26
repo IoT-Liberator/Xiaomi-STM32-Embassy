@@ -42,8 +42,10 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | Start with | What it connects |
 | --- | --- |
 | [Application entry](mcu/apps/purifier/src/main.rs) | Board selection, startup and task layout |
-| [Motor task](mcu/apps/purifier/src/motor.rs) | Auto demand, independent supervision and timer registers |
-| [Motor fault recovery](mcu/apps/purifier/src/mb3/mod.rs) | Retained fault, two-step confirmation on 3H and supervisor decision |
+| [Board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per purifier, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
+| [Motor task](mcu/apps/purifier/src/motor.rs) | Auto demand, interlocks, timer registers and fault recovery |
+| [Settings and filter](mcu/apps/purifier/src/storage/mod.rs) | Restore, live commands and verified writes through [purifier-storage](mcu/crates/purifier-storage/src/lib.rs) |
+| [Particle sensor](mcu/apps/purifier/src/sensors/particles.rs) | Frame decoding, timestamps, freshness and corruption tests |
 | [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | Who receives the file, when the motor stops and what the loader sees |
 | [Installed version](mcu/crates/link-service/src/version.rs) | The MIIO GET path, slot header, Cargo version and build ID |
 | [Model definition](mcu/crates/slot-image/src/product.rs) | Adding a purifier on an existing board, new hardware and simulation coverage |

@@ -7,6 +7,8 @@ use super::{
 use embassy_stm32::{exti::TriggerEdge, gpio::Pull};
 
 pub(crate) const RAIL_START: super::Level = High;
+pub(crate) const SENSOR_START: super::Level = super::Level::Low;
+pub(crate) const RFID_RESET_START: super::Level = super::Level::Low;
 pub(crate) const CONTACT_PULL: Pull = Pull::Up;
 pub(crate) const KEY_PULL: Pull = Pull::Up;
 pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Falling;
@@ -15,20 +17,21 @@ pub(crate) const STORAGE_HZ: u32 = 100_000;
 pub(crate) use super::idle::PC13 as IONIZER;
 
 pinout! {
-    reserve(p) [
+    profile: MB5,
+    fan: TIM2, PA1, 2, ITR3,
+    buzzer: TIM8, PC8, 3,
+    reserve(p, tone_pin) [
         af(p.PA2),
         idle::rx(p.PA3), // USART2
         af(p.PA6),
         af(p.PA7),
         af(p.PB0),
-        af(p.PC8), // Buzzer tone on TIM8 CH3
+        af(tone_pin),
         latch(p.PA5, High),
         latch(p.PA11, High),
         latch(p.PC7, High),
         IONIZER.claim(p.PC13),
     ],
-    profile: MB5,
-    fan: TIM2, PA1, 2, ITR3,
     edges { tach: EXTI0, contact: EXTI4, key: EXTI10, lid: EXTI2 }
     miio: USART1,
     i2c { storage: I2C1 }

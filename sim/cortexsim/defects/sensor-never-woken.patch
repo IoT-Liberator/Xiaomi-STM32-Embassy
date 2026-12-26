@@ -1,9 +1,9 @@
 Board: meb1
-Suite: four_boards
-Fails: meb1::powers_its_sensor_and_motor: the sensor sleeps with the unit on
+Suite: particles
+Fails: supply::meb1::powers_its_sensor_and_motor: the sensor sleeps with the unit on
 
---- a/mcu/apps/purifier/src/runtime/ports.rs
-+++ b/mcu/apps/purifier/src/runtime/ports.rs
+--- a/mcu/apps/purifier/src/runtime/poll.rs
++++ b/mcu/apps/purifier/src/runtime/poll.rs
 @@ -242,7 +242,6 @@
          note::step(note::CONTROL);
          let decision = app.control(now, motor::contacts(), motor::feedback());

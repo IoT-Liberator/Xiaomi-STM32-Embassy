@@ -174,6 +174,6 @@ rotation for faults and leaves the clock command open-loop, like v17
 - [Wire tests](../mcu/crates/link-service/tests/service91.rs) exercise accepted
   writes, inactive curves and stale generations.
 - The [common test](../sim/cortexsim/tests/functions/curve.rs) compares the running curve
-  with the formula on every model. The [3H scenarios](../sim/cortexsim/tests/curve.rs)
+  with the formula on every model. The [3H scenarios](../sim/cortexsim/tests/curve/curve_settings.rs)
   add reports, a restart and the speeds of the unit. [Nominal control tests](../mcu/apps/purifier/tests/replay.rs)
   exercise Elite and 4 Pro band selection separately.

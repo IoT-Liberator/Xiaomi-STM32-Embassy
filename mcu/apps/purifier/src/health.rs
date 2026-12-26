@@ -67,7 +67,7 @@ pub async fn healthy_task() {
         }
         if !answered && start.elapsed() >= HOST_ANSWER_BOUND {
             #[cfg(hardware = "mb3")]
-            crate::mb3::fault::host_never_answered();
+            crate::boot::fault::host_never_answered();
             #[cfg(not(hardware = "mb3"))]
             record::fault(purifier_core::boot::why::NO_HOST);
         }

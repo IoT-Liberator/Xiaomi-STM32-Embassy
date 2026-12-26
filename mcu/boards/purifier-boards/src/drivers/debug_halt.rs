@@ -10,7 +10,7 @@ pub fn freeze_supervisor_timers_on_halt() {
     freeze.modify(|w| {
         #[cfg(feature = "mb3")]
         w.set_tim2(true);
-        #[cfg(feature = "ports")]
+        #[cfg(not(feature = "mb3"))]
         w.set_tim5(true);
         #[cfg(feature = "vb4")]
         w.set_tim3(true);

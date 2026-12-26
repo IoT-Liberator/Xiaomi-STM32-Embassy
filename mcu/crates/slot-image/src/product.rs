@@ -63,7 +63,7 @@ pub enum Model {
 ///   Under src/ register SELECTED and wiring in `board/mod.rs` and add a map
 ///   like `board/mb5.rs`. `board/pinout.rs` binds CLOCKS, MOTOR and REFERENCE.
 ///   Review `board/idle.rs`, `clocks/{mod,timing,crystal}.rs`, `init.rs` and
-///   `resources/{mod,control,motor,tasks}.rs` for ownership and safe levels.
+///   `resources/{mod,control,motor}.rs` for ownership and safe levels.
 /// * In drivers/ check feature conditions (including negations) in `mod.rs`,
 ///   `io.rs`, `i2c.rs`, `contacts/{mod,interrupts}.rs`, `fan/gated_timer.rs`,
 ///   `deadline.rs`, `sup_tick.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
@@ -74,23 +74,26 @@ pub enum Model {
 ///   modules `flash_map.rs`, `boot_attempt.rs`, `handoff.rs`, `update_entry.rs`.
 ///   New architectures may need memory.x, both build.rs files, xtask/src/
 ///   {main,board,cargo,product,pack}.rs and different vector counts.
-/// * In crates/ choose profiles/src/{lib,motor,tone}.rs, calibration and
-///   EEPROM in product-inputs/src/{lib,particles,nv,nv/settings}.rs, keys
-///   and display in ui/src/{keys/layout,panel/product}.rs. Generate new art
+/// * In crates/ choose profiles/src/{lib,motor,tone}.rs and sensor calibration
+///   in product-inputs/src/{lib,particles}.rs. Select an EEPROM map in
+///   `purifier-storage/src/layout.rs`. Its `layout/` directory holds each map
+///   and the common settings codec. Choose keys and display in
+///   ui/src/{keys/layout,panel/product}.rs. Generate new art
 ///   from ui/assets/{devices,gen}.py. New MIIO fields involve miio-device/src/
 ///   profile.rs and `link-service/src/host_link/write_models.rs`.
-/// * In apps/purifier/src check `model.rs`, `lib.rs`, `storage.rs`, `storage/tag.rs`,
+/// * In apps/purifier/src check `model.rs`, `lib.rs`, `storage/mod.rs`,
 ///   `motor/outputs.rs` and `health.rs` (Elite can qualify without a host reply).
-///   `main.rs` and `runtime.rs` select `runtime/ports.rs`, with climate and keys
-///   under runtime/ports/, or `runtime/mb3.rs`, with individual tasks in mb3/.
+///   `main.rs` enters `runtime/ports.rs` on every board. Inspect the polling
+///   loop in `runtime/poll.rs` or event handling in `runtime/control.rs`,
+///   plus `sensors/`, `ui/` and `boot/` according to the hardware.
 ///   Select the update receiver in `runtime/update.rs`.
 ///   For the first panel-free board omit the UI dependency, pins and tasks
 ///   together while keeping control and motor supervision.
 /// * Extend host fixtures near each affected crate, apps/purifier/tests/replay.rs,
 ///   the board's `drivers/contacts/tests.rs` and `check_elf.py`. The external
 ///   simulator must support the hardware. In sim/cortexsim/tests review
-///   `harness/{profile,any_board,four_boards,three_h,image,run_ends}.rs`,
-///   loader, restart, `sensor_bus`, `main_loop_timing`, `four_boards/` and
+///   `harness/{profile,unit,sim,image,run_ends}.rs`,
+///   loader, restart, `sensor_bus`, `main_loop_timing`, the relevant peripheral suites and
 ///   functions/ scenarios. Select suites in `mcu/xtask/src/sim.rs`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hardware {

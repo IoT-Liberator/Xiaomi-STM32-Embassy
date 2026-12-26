@@ -1,6 +1,7 @@
 //! Board scheduling. The 3H loader enters with interrupts enabled.
-//! In `mb3/startup.rs`, the first instruction of `__early_reset` masks them.
-//! Boards with Ports give the application a single owner of the shared buses.
+//! In `boot/slot_entry.rs`, the first instruction of `__early_reset` masks them.
+//! ports.rs hands each bus to one owner. control.rs receives sensor events
+//! during restore. poll.rs services devices in turn after restore.
 //! Both schedules call identity here once before serving MIIO requests.
 //! Firmware updates flow in the opposite direction. `runtime/update.rs`
 //! selects the transfer protocol after the shared MIIO request.
@@ -9,9 +10,12 @@ use link_service::{FwVersion, Identity, LastStop};
 pub(crate) mod update;
 
 #[cfg(hardware = "mb3")]
-pub(crate) mod mb3;
+mod control;
 #[cfg(not(hardware = "mb3"))]
+mod poll;
 pub(crate) mod ports;
+#[cfg(hardware = "mb3")]
+mod shared_bus;
 
 /// The installed image (91:4), version (91:5), chip ID and previous stop.
 /// Only the 3H keeps the signed header in the running application's slot.

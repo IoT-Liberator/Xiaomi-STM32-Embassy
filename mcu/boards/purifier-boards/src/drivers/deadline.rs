@@ -3,7 +3,7 @@
 //! See crates/purifier-core/src/deadline.rs for timing and fan/gated_timer.rs
 //! for the hardware gate that stops the clock even if the task stalls.
 //! `sup_tick.rs` programs the timer. On the 3H, a missed deadline enters
-//! `apps/purifier/src/mb3/fault.rs`.
+//! `apps/purifier/src/boot/fault.rs`.
 use crate::{critical, sup_tick};
 use cortex_m::peripheral::NVIC;
 use embassy_executor::{InterruptExecutor, SendSpawner};
@@ -23,7 +23,7 @@ pub(crate) static TICK: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// interrupts. The returned spawner is reserved for the motor task.
 pub fn start_motor_executor() -> SendSpawner {
     use interrupt::typelevel as irq;
-    #[cfg(feature = "ports")]
+    #[cfg(not(feature = "mb3"))]
     crate::debug_halt::freeze_supervisor_timers_on_halt();
     critical::lower_all_interrupts();
     #[cfg(feature = "vb4")]
@@ -37,7 +37,7 @@ pub fn start_motor_executor() -> SendSpawner {
         irq::USART6::set_priority(Priority::P7);
         irq::EXTI9_5::set_priority(Priority::P7);
     }
-    #[cfg(feature = "ports")]
+    #[cfg(not(feature = "mb3"))]
     irq::USART2::set_priority(Priority::P7);
     #[cfg(not(any(feature = "meb1", feature = "mb3")))]
     irq::UART4::set_priority(Priority::P7);
@@ -59,7 +59,7 @@ pub fn start_motor_executor() -> SendSpawner {
     EXECUTOR.start(line)
 }
 
-#[cfg(feature = "ports")]
+#[cfg(not(feature = "mb3"))]
 pub(crate) fn stop() -> ! {
     crate::start::fault(purifier_core::boot::why::DEADLINE);
 }
@@ -89,7 +89,7 @@ fn TIM3() {
     on_deadline_interrupt(stop);
 }
 
-#[cfg(all(feature = "ports", not(feature = "vb4")))]
+#[cfg(all(not(feature = "mb3"), not(feature = "vb4")))]
 #[interrupt]
 fn TIM4() {
     on_deadline_interrupt(stop);

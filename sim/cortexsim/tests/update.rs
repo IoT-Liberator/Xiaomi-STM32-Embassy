@@ -2,14 +2,15 @@
 //! stop, flag, reset).
 
 mod harness;
-use harness::{is_version, three_h::*};
+use harness::is_version;
+use harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
 
 // mcu/boards/purifier-boards/src/boot/update_entry.rs.
 const FLAG: u32 = 0x0800_8000;
 const SECTOR2_END: u32 = 0x0800_BFFF;
 const OUTSIDE: [u32; 4] = [0x0800_0000, 0x0800_3FFC, 0x0800_4000, 0x0800_7FFF];
 
-fn read_slot_samples(s: &Sim) -> Vec<u8> {
+fn read_slot_samples(s: &SlotSim) -> Vec<u8> {
     [0x0800_C000u32, 0x0800_C200].iter().flat_map(|&b| (0..16).map(move |o| b + o)).map(|a| s.read8(a)).collect()
 }
 
@@ -25,7 +26,7 @@ fn is_image(v: &str) -> bool {
 
 #[test]
 fn the_running_image_is_described_on_service_91() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     let version = s.get(91, 5);
     assert!(is_version(&version), "91:5 is {version}");
@@ -35,7 +36,7 @@ fn the_running_image_is_described_on_service_91() {
 
 #[test]
 fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     // The host answers every 10 ms in this test.
     s.b.opts.host_step_ms = 10;
     for a in OUTSIDE {
@@ -98,7 +99,7 @@ fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
 
 #[test]
 fn an_update_works_for_a_host_that_never_probed_service_91() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.write8(FLAG, 0x00);
     s.wait_line("get_down", 4000, 0).unwrap();
     s.wait_for_clock(hz::AUTO, 3000).expect("auto fan did not start");
@@ -117,7 +118,7 @@ fn an_update_works_for_a_host_that_never_probed_service_91() {
 /// start the hand-over, without waiting for the one-second fallback.
 #[test]
 fn the_stopped_fan_wakes_the_update_without_more_host_traffic() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.wait_for_clock(hz::AUTO, FIRST_START_MS).unwrap();
     s.run(1000);

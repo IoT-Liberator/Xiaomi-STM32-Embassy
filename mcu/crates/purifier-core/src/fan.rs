@@ -4,6 +4,56 @@
 //! `drivers/fan/gated_timer.rs`. The codec comes from `crates/profiles/src/motor.rs`.
 use crate::{Drive, profile::Rpm};
 use core::num::NonZeroU16;
+/// Raw outputs of the fan drive. Implementations must not block.
+pub trait FanHw {
+    /// Stop the clock.
+    fn clock_stop(&mut self);
+    /// Start the clock with the given divider.
+    fn clock_start(&mut self, divider: Divider);
+}
+
+/// Fan drive sequencing and applied state.
+pub struct FanDrive<H: FanHw, C: TimerCodec> {
+    codec: C,
+    hw: H,
+    current: Option<Drive<C::Speed>>,
+}
+impl<H: FanHw, C: TimerCodec> FanDrive<H, C> {
+    /// Construct a drive and immediately apply stop.
+    pub fn new(hw: H, codec: C) -> Self {
+        let mut this = Self {
+            hw,
+            codec,
+            current: None,
+        };
+        this.apply(Drive::Stop);
+        this
+    }
+    /// Apply a request and return the drive actually applied.
+    pub fn apply(&mut self, drive: Drive<C::Speed>) -> Drive<C::Speed> {
+        match (self.current, drive) {
+            (Some(Drive::Stop), Drive::Stop) => return drive,
+            (Some(Drive::Run(old)), Drive::Run(new)) if self.codec.same_output(old, new) => {
+                return drive;
+            }
+            _ => {}
+        }
+        self.hw.clock_stop();
+        let divider = match drive {
+            Drive::Run(speed) => self.codec.divider(speed),
+            Drive::Stop => None,
+        };
+        let applied = if let Some(divider) = divider {
+            self.hw.clock_start(divider);
+            drive
+        } else {
+            Drive::Stop
+        };
+        self.current = Some(applied);
+        applied
+    }
+}
+
 /// Timer prescaler, auto-reload and channel compare values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Divider {
@@ -108,55 +158,6 @@ impl TimerCodec for RpmTimer {
             return None;
         }
         Some(Divider { psc, arr, ccr })
-    }
-}
-/// Raw outputs of the fan drive. Implementations must not block.
-pub trait FanHw {
-    /// Stop the clock.
-    fn clock_stop(&mut self);
-    /// Start the clock with the given divider.
-    fn clock_start(&mut self, divider: Divider);
-}
-
-/// Fan drive sequencing and applied state.
-pub struct FanDrive<H: FanHw, C: TimerCodec> {
-    codec: C,
-    hw: H,
-    current: Option<Drive<C::Speed>>,
-}
-impl<H: FanHw, C: TimerCodec> FanDrive<H, C> {
-    /// Construct a drive and immediately apply stop.
-    pub fn new(hw: H, codec: C) -> Self {
-        let mut this = Self {
-            hw,
-            codec,
-            current: None,
-        };
-        this.apply(Drive::Stop);
-        this
-    }
-    /// Apply a request and return the drive actually applied.
-    pub fn apply(&mut self, drive: Drive<C::Speed>) -> Drive<C::Speed> {
-        match (self.current, drive) {
-            (Some(Drive::Stop), Drive::Stop) => return drive,
-            (Some(Drive::Run(old)), Drive::Run(new)) if self.codec.same_output(old, new) => {
-                return drive;
-            }
-            _ => {}
-        }
-        self.hw.clock_stop();
-        let divider = match drive {
-            Drive::Run(speed) => self.codec.divider(speed),
-            Drive::Stop => None,
-        };
-        let applied = if let Some(divider) = divider {
-            self.hw.clock_start(divider);
-            drive
-        } else {
-            Drive::Stop
-        };
-        self.current = Some(applied);
-        applied
     }
 }
 

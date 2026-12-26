@@ -2,8 +2,8 @@ Board: mb3
 Suite: buzzer
 Fails: buzzer_setting_suppresses_chirps_but_not_presses: chirp despite disabled setting
 
---- a/mcu/apps/purifier/src/mb3/control.rs
-+++ b/mcu/apps/purifier/src/mb3/control.rs
+--- a/mcu/apps/purifier/src/runtime/control.rs
++++ b/mcu/apps/purifier/src/runtime/control.rs
 @@ -315,7 +315,7 @@
  ) {
      use purifier_core::{Request, panel};

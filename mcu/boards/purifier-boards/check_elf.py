@@ -1,7 +1,7 @@
 """Run linked release ELF startup and isolated register checks in Unicorn.
 
 From mcu, first build each product with xtask. Run
-    python3 boards/purifier-boards/check_elf.py meb1 mb5 vb4 za1
+    python3 boards/purifier-boards/check_elf.py mb3 meb1 mb5 vb4 za1
 with Unicorn 2.1, pyelftools and the Rust llvm-tools component. Only application ELFs
 are needed. The probe executes startup through board initialization, then
 calls the linked drive function and IRQ handlers synchronously. It assumes
@@ -14,6 +14,7 @@ import hashlib
 import shutil
 import struct
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,18 +41,35 @@ from unicorn.arm_const import (
 # GPIO V1 keys encode the complete four-bit CNF:MODE field. GPIO V2 keys
 # encode mode or AF, pull, speed and output type, in that order.
 F4_PINS = {
-    ("in", 1, 0, 0): "PA5",
-    ("in", 0, 0, 0): "PA10 PB4",
-    ("out", 0, 0, 0): "PA0 PA1 PB1 PB3 PB14 PC0 PC6 PC10 PC11 PC12 PC13 PD2",
-    ("out", 1, 0, 0): "PB12 PC14",
-    (1, 0, 0, 0): "PA9 PA15 PB10",
-    (2, 0, 0, 0): "PB5",
-    (3, 0, 0, 0): "PC7 PC8",
-    (4, 1, 0, 1): "PA8 PB8 PB9 PC9",
-    (5, 0, 0, 0): "PB13 PB15",
-    (7, 0, 3, 0): "PA2 PA3 PB6 PB7",
-    (8, 0, 3, 0): "PA11 PA12",
-    (9, 0, 0, 0): "PA7",
+    "mb3": {
+        ("in", 0, 0, 0): "PA0 PB4 PC7 PC12",
+        ("out", 0, 0, 0): "PA15 PB8 PB9 PB12 PB14 PC6 PC10",
+        (2, 0, 3, 0): "PA1",
+        (2, 0, 0, 0): "PB0",
+        (3, 0, 0, 0): "PC8",
+        (4, 1, 1, 1): "PA8 PB6 PB7 PC9",
+        (5, 2, 3, 0): "PB13",
+        (5, 0, 3, 0): "PB15",
+        (7, 0, 1, 0): "PA9",
+        (7, 0, 0, 0): "PA10",
+        (8, 0, 1, 0): "PA11",
+        (8, 0, 0, 0): "PA12",
+        (9, 0, 0, 0): "PA6 PA7",
+    },
+    "meb1": {
+        ("in", 1, 0, 0): "PA5",
+        ("in", 0, 0, 0): "PA10 PB4",
+        ("out", 0, 0, 0): "PA0 PA1 PB1 PB3 PB14 PC0 PC6 PC10 PC11 PC12 PC13 PD2",
+        ("out", 1, 0, 0): "PB12 PC14",
+        (1, 0, 0, 0): "PA9 PA15 PB10",
+        (2, 0, 0, 0): "PB5",
+        (3, 0, 0, 0): "PC7 PC8",
+        (4, 1, 0, 1): "PA8 PB8 PB9 PC9",
+        (5, 0, 0, 0): "PB13 PB15",
+        (7, 0, 3, 0): "PA2 PA3 PB6 PB7",
+        (8, 0, 3, 0): "PA11 PA12",
+        (9, 0, 0, 0): "PA7",
+    },
 }
 F1_PINS = {
     "mb5": {
@@ -76,17 +94,21 @@ F1_PINS = {
         14: "PB6 PB7 PB10 PB11",
     },
 }
+F4_U1, F4_U6 = 0x40011000, 0x40011400
 U1, U2, U4 = 0x40013800, 0x40004400, 0x40004C00
 T2, T3, T4, T5 = 0x40000000, 0x40000400, 0x40000800, 0x40000C00
 I1, I2, I3 = 0x40005400, 0x40005800, 0x40005C00
+VTOR = 0xE000ED08
 # Initial high latches include input pull-ups on F1 and idle CS on all boards.
 HIGH = {
+    "mb3": "PA15 PB8 PB9 PB12 PC10",
     "meb1": "PB1 PB12 PC0 PC10 PC13 PC14",
     "mb5": "PA5 PA11 PB4 PB10 PB11 PB12 PC3 PC7 PC12 PD2",
     "vb4": "PA5 PA15 PB0 PB4 PB5 PB6 PB7 PB12 PC4 PC8",
     "za1": "PB12 PC2 PC12",
 }
 EXTICR = {
+    "mb3": (0, 0x2001, 0),
     "meb1": (0, 0x0001, 0),
     "mb5": (0x0300, 0x0001, 0x0100),
     "vb4": (0, 0x1002, 0x0010),
@@ -100,28 +122,87 @@ EVENTS = "purifier_boards::drivers::contacts::EVENTS"
 
 
 @dataclass(frozen=True)
+class Fan:
+    timer: int
+    channel: int
+    psc: int
+    trigger: int
+    ticks: Callable[[int], int]
+    active_low: bool = False
+    rising_feedback: bool = False
+    # Some timers subtract a count from half the period.
+    compare_offset: int = 0
+
+
+def rounded_ticks(rpm):
+    # TIM5 accepts the full 32-bit period, rounded to the nearest tick.
+    hz = rpm // 4
+    return (56_000_000 + hz // 2) // hz
+
+
+def direct_ticks(rpm):
+    return 4_000_000 // rpm
+
+
+def truncated_ticks(rpm):
+    return 1_000_000 // (rpm // 4)
+
+
+def slow_ticks(rpm):
+    return 125_000 // (rpm // 4)
+
+
+@dataclass(frozen=True)
 class Product:
     pin_count: int
     rcc: int
     spi2: int
     uart_brr: dict
-    i2c: tuple
-    # (timer, channel, prescaler)
-    fan: tuple
+    # Bus address to CR2 frequency, CCR and TRISE.
+    i2c: dict
+    fan: Fan
     # (feedback, primary contact, optional lid, key)
     exti: tuple
     # Auto, Sleep, Favorite, Manual (where present).
     rpm: tuple
+    vectors: int = 0x08008000
+    early_vectors: int = 0
+    timer_mhz: int = 72
+    timebase: int = T5
+    deadline: int = T4
+    pllcfgr: int = 0
+    i2c1_pin: int = 6
+    high_drive: bool = False
+    # Air treatment pins must stay low throughout initialization.
+    inactive: tuple = ()
 
 
 PRODUCTS = {
+    "mb3": Product(
+        26,
+        0x100A,
+        0x34C,
+        {F4_U1: 486, F4_U6: 5833},
+        {I1: (28, 140, 29), I3: (28, 140, 29)},
+        Fan(T5, 2, 0, 2, rounded_ticks, rising_feedback=True),
+        (0, 4, None, 7),
+        (390, 660, 770, 1300, 1600, 1900, 2150)
+        + (390,)
+        + (390, 660, 770, 1200, 1250, 1300, 1360, 1410, 1510, 1560, 1600, 1700, 1900, 1980, 2150)
+        + (770, 1600, 1900),
+        vectors=0x0800C400,
+        early_vectors=0x0800C200,
+        timer_mhz=56,
+        timebase=T2,
+        pllcfgr=0x02400E08,  # HSE / 8 * 56 / 2, no PLLR output.
+    ),
     "meb1": Product(
         36,
         0x100A,
         0x35C,
-        {0x40011000: 625, U2: 3750},
-        (I1, I3),
-        (T3, 2, 71),
+        {F4_U1: 625, U2: 3750},
+        {I1: (36, 0x801E, 11), I3: (36, 180, 37)},
+        Fan(T3, 2, 71, 3, direct_ticks, active_low=True),
         (4, 5, None, 10),
         (470, 900, 1150, 1250, 1400, 1700)
         + (470,)
@@ -143,40 +224,47 @@ PRODUCTS = {
             1700,
         )
         + (900, 1150, 1400),
+        pllcfgr=0x22002410,
+        i2c1_pin=8,
+        inactive=("PB3", "PC11"),
     ),
     "mb5": Product(
         31,
         0x001F840A,
         0x364,
         {U1: 625, U4: 3750},
-        (I1,),
-        (T2, 2, 71),
+        {I1: (36, 180, 37)},
+        Fan(T2, 2, 71, 3, truncated_ticks, compare_offset=-1),
         (0, 4, 2, 10),
         (450, 900, 1050, 1250, 1500, 2000)
         + (450,)
         + (450, 520, 900, 1050, 1250, 1400, 1450, 1500, 1640, 1700, 1800, 2000)
         + (900, 1250, 1500),
+        inactive=("PC13",),
     ),
     "vb4": Product(
         32,
         0x0804040A,
         0x364,
         {U4: 313, U2: 3750},
-        (I2,),
-        (T4, 3, 576),
+        {I2: (36, 180, 37)},
+        Fan(T4, 3, 576, 2, slow_ticks, compare_offset=-1),
         (9, 4, 5, 7),
         (490, 860, 900, 1050, 1360, 1650)
         + (490,)
         + (490, 600, 860, 900, 1050, 1200, 1280, 1360, 1440, 1520, 1580, 1650)
         + (860, 1050, 1360),
+        deadline=T3,
+        high_drive=True,
+        inactive=("PC13",),
     ),
     "za1": Product(
         29,
         0x0834040A,
         0x36F,
         {U2: 521, U4: 6250, U1: 12500},
-        (I1, I2),
-        (T2, 2, 960),
+        {I1: (60, 300, 60), I2: (60, 300, 60)},
+        Fan(T2, 2, 960, 3, slow_ticks, compare_offset=-1),
         (0, 4, None, 7),
         (420, 640, 1250, 1410, 1700, 2150)
         + (420,)
@@ -197,6 +285,9 @@ PRODUCTS = {
             1980,
             2150,
         ),
+        vectors=0x08002000,
+        timer_mhz=120,
+        high_drive=True,
     ),
 }
 
@@ -230,14 +321,13 @@ def motor_offset(elf):
 class Probe:
     def __init__(self, model, elf):
         self.model = model
-        self.product = PRODUCTS[model]
-        self.f4 = model == "meb1"
-        self.deadline = T3 if model == "vb4" else T4
+        product = PRODUCTS[model]
+        self.product = product
+        self.f4 = model in F4_PINS
         self.rcc = 0x40023800 if self.f4 else 0x40021000
         self.cfgr = self.rcc + (8 if self.f4 else 4)
         self.exti = 0x40013C00 if self.f4 else 0x40010400
         self.gpio = 0x40020000 if self.f4 else 0x40010800
-        self.base = 0x08002000 if model == "za1" else 0x08008000
         self.cpu = u = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         u.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
         for start, size in [
@@ -257,7 +347,7 @@ class Probe:
         # Pull-ups on the idle buses. Otherwise initialization enters bus
         # recovery, which needs a running time base outside this register probe.
         if self.f4:
-            self.wr(self.gpio + 0x410, 3 << 8)
+            self.wr(self.gpio + 0x410, 3 << product.i2c1_pin)
             self.wr(self.gpio + 0x010, 1 << 8)
             self.wr(self.gpio + 0x810, 1 << 9)
         else:
@@ -284,8 +374,14 @@ class Probe:
             )
             if kind == 1 and size:
                 u.mem_write(pa, raw[offset : offset + size])
-        assert self.rd(self.base + 4) == entry
-        u.reg_write(UC_ARM_REG_SP, self.rd(self.base))
+        assert self.rd(product.vectors + 4) == entry
+        # A slot loader calls the early vector first. That code installs
+        # the stack before branching to the ELF's normal reset entry.
+        if product.early_vectors:
+            self.wr(VTOR, product.early_vectors)
+            entry = self.rd(product.early_vectors + 4)
+            assert entry == self.symbols["__early_reset"] | 1
+        u.reg_write(UC_ARM_REG_SP, self.rd(product.vectors))
         # Ports is returned indirectly. Capture the caller's destination at
         # init entry and stop upon return before the first bus transaction.
         start = self.symbols[INIT]
@@ -293,13 +389,15 @@ class Probe:
         assert u.reg_read(UC_ARM_REG_PC) == start, (
             "boot did not reach port initialization"
         )
+        if product.early_vectors:
+            assert self.rd(VTOR) == product.vectors
         self.drive_state = u.reg_read(UC_ARM_REG_R0) + motor_offset(elf)
         after_init = u.reg_read(UC_ARM_REG_LR) & ~1
         u.emu_start(start | 1, after_init, count=2_000_000)
         assert u.reg_read(UC_ARM_REG_PC) == after_init, (
-            "port initialization did not return"
+            f"port initialization did not return (pc={u.reg_read(UC_ARM_REG_PC):#x})"
         )
-        assert not self.rd(self.deadline) & 1, "deadline armed before first drive"
+        assert not self.rd(product.deadline) & 1, "deadline armed before first drive"
 
     def rd(self, addr):
         return int.from_bytes(self.cpu.mem_read(addr, 4), "little")
@@ -308,15 +406,16 @@ class Probe:
         self.cpu.mem_write(addr, struct.pack("<I", value))
 
     def latches(self, _cpu, _access, addr, _size, value, _ctx):
-        if addr % 1024 == (24 if self.f4 else 16):
+        bsrr = 24 if self.f4 else 16
+        if addr % 1024 == bsrr:
             set_bits, clear_bits = value & 0xFFFF, value >> 16
             self.wr(addr - 4, (self.rd(addr - 4) | set_bits) & ~clear_bits)
-            if self.f4 and addr == self.gpio + 0x418:
-                assert not set_bits & (1 << 3)
-            if self.f4 and addr == self.gpio + 0x818:
-                assert not set_bits & (1 << 11)
-            if self.model in ("mb5", "vb4") and addr == self.gpio + 0x810:
-                assert not set_bits & (1 << 13)
+            for name in self.product.inactive:
+                if addr == self.port(name) + bsrr:
+                    assert not set_bits & (1 << int(name[2:])), name
+
+    def port(self, name):
+        return self.gpio + (ord(name[1]) - ord("A")) * 1024
 
     def ready(self, _cpu, _access, addr, _size, _value, _ctx):
         # Model only ready bits and idle UARTs. Firmware supplies every
@@ -324,6 +423,9 @@ class Probe:
         if addr == self.rcc:
             cr = self.rd(addr)
             self.wr(addr, (cr & ~0x2A020002) | ((cr & 0x15010001) << 1))
+        elif self.f4 and addr == self.rcc + 0x74:
+            # LSI follows the enable bit in RCC_CSR.
+            self.wr(addr, (self.rd(addr) & ~2) | ((self.rd(addr) & 1) << 1))
         elif addr == self.cfgr:
             self.wr(addr, (self.rd(addr) & ~12) | ((self.rd(addr) & 3) << 2))
         elif addr == 0x40007004:
@@ -333,10 +435,10 @@ class Probe:
 
     def pins(self):
         seen = set()
-        expected = F4_PINS if self.f4 else F1_PINS[self.model]
+        expected = (F4_PINS if self.f4 else F1_PINS)[self.model]
         for mode, group in expected.items():
             for name in group.split():
-                port = self.gpio + (ord(name[1]) - ord("A")) * 1024
+                port = self.port(name)
                 i = int(name[2:])
                 if self.f4:
                     kind = self.rd(port) >> (i * 2) & 3
@@ -367,25 +469,30 @@ class Probe:
     def vector(self, irq, symbol):
         handler = self.symbols[symbol]
         assert handler != self.symbols["DefaultHandler"], symbol
-        assert self.rd(self.base + 4 * (16 + irq)) == handler | 1, symbol
+        vector = self.product.vectors + 4 * (16 + irq)
+        assert self.rd(vector) == handler | 1, symbol
 
     def divisors(self):
         p = self.product
-        self.vector(50, "TIM5")
+        timebase = p.timebase
+        time_irq = (28, "TIM2") if timebase == T2 else (50, "TIM5")
+        self.vector(*time_irq)
         self.vector(15, "DMA1_STREAM4" if self.f4 else "DMA1_CHANNEL5")
         assert self.rd(self.cfgr) == p.rcc, hex(self.rd(self.cfgr))
         if self.f4:
-            assert self.rd(self.rcc + 4) == 0x22002410
+            assert self.rd(self.rcc + 4) == p.pllcfgr
+        if self.f4 and U2 in p.uart_brr:
             assert self.rd(U2 + 12) & 12 == 4
-        if self.model in ("vb4", "za1"):
+        if p.high_drive:
             assert self.rd(0x40007000) & 0x3C000 == 0x3C000
         if not self.f4:
             assert self.rd(0x40010004) == 0x02000000
-        assert self.rd(T5 + 40) == (119 if self.model == "za1" else 71)
-        assert self.rd(T5) & 1
+        assert self.rd(timebase + 40) == p.timer_mhz - 1
+        assert self.rd(timebase) & 1
         assert self.rd(0x40003800) == p.spi2
         uart_irqs = {
-            0x40011000: (37, "USART1"),
+            F4_U1: (37, "USART1"),
+            F4_U6: (71, "USART6"),
             U1: (37, "USART1"),
             U2: (38, "USART2"),
             U4: (52, "UART4"),
@@ -394,10 +501,7 @@ class Probe:
             self.vector(*uart_irqs[uart])
             assert self.rd(uart + 8) == brr
             assert self.rd(uart + 12) & 0x20, "RXNE interrupt disabled"
-        for bus in p.i2c:
-            expected = (60, 300, 60) if self.model == "za1" else (36, 180, 37)
-            if self.f4 and bus == I1:
-                expected = (36, 0x801E, 11)
+        for bus, expected in p.i2c.items():
             assert (
                 self.rd(bus + 4) & 63,
                 self.rd(bus + 28),
@@ -430,44 +534,43 @@ class Probe:
         self.wr(self.exti + 20, 0)  # W1C
 
     def stopped(self):
-        timer, channel, _ = self.product.fan
+        timer, channel = self.product.fan.timer, self.product.fan.channel
         return not self.rd(timer) & 1 and not self.rd(timer + 32) & (
             1 << (4 * channel - 4)
         )
 
     def motor(self):
         p = self.product
-        timer, channel, psc = p.fan
+        timer, channel, psc = p.fan.timer, p.fan.channel, p.fan.psc
         fg, door, lid, key = p.exti
-        assert self.rd(self.exti + 12) & (1 << fg)
-        assert not self.rd(self.exti + 8) & (1 << fg)
+        rising = p.fan.rising_feedback
+        assert bool(self.rd(self.exti + 8) & (1 << fg)) == rising
+        assert bool(self.rd(self.exti + 12) & (1 << fg)) != rising
         assert self.stopped()
         self.call(FEED, self.drive_state)
-        assert self.rd(timer + 8) & 0x77 == (0x25 if self.model == "vb4" else 0x35)
+        assert self.rd(timer + 8) & 0x77 == ((p.fan.trigger << 4) | 5)
         for rpm in p.rpm:
             assert self.call(DRIVE, self.drive_state, rpm) == rpm, "incorrect applied speed"
-            ticks = (
-                4000000 // rpm
-                if self.f4
-                else (1000000 if self.model == "mb5" else 125000) // (rpm // 4)
-            )
+            ticks = p.fan.ticks(rpm)
             assert (
                 self.rd(timer + 40),
                 self.rd(timer + 44),
                 self.rd(timer + 48 + channel * 4),
-            ) == (psc, ticks - 1, ticks // 2 - int(not self.f4))
+            ) == (psc, ticks - 1, ticks // 2 + p.fan.compare_offset)
             assert self.rd(timer) & 1
             mode = self.rd(timer + (0x18 if channel == 2 else 0x1C))
             assert mode >> (12 if channel == 2 else 4) & 7 == 6  # PWM1
             assert self.rd(timer + 32) >> (4 * (channel - 1)) & 3 == (
-                3 if self.f4 else 1
+                3 if p.fan.active_low else 1
             )
         assert self.call(DRIVE, self.drive_state, 0) == 0
         assert self.stopped()
         self.call(DRIVE, self.drive_state, 900)
-        # 225 falling edges per second correspond to 900 RPM.
+        # 225 feedback edges per second correspond to 900 RPM.
+        # Include the key in simultaneous pending events if it shares EXTI9_5.
+        other = (1 << key) if 5 <= key <= 9 and 5 <= fg <= 9 else 0
         for _ in range(225):
-            self.edge(fg, (1 << key) if self.model == "vb4" else 0)
+            self.edge(fg, other)
         # The atomic pulse total is the first word of the current Events layout.
         assert self.rd(self.symbols[EVENTS]) == 225 and not self.stopped()
         # Restore the same running state between independent fault cases.
@@ -486,7 +589,7 @@ class Probe:
             cpu.context_restore(state)
             cpu.mem_write(0x20000000, ram)
             cpu.mem_write(0x40000000, regs)
-        timer, psc = self.deadline, 1199 if self.model == "za1" else 719
+        timer, psc = p.deadline, p.timer_mhz * 10 - 1
         irq = (29, "TIM3") if timer == T3 else (30, "TIM4")
         assert self.rd(timer + 40) == psc and self.rd(timer + 44) == 1999
         assert self.rd(timer) & 9 == 9 and self.rd(timer + 12) & 3 == 3

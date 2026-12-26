@@ -1,5 +1,5 @@
 Board: meb1 mb5 vb4 za1
-Suite: four_boards
+Suite: display
 Fails: {board}::sends_our_companion_no_restore_when_two_keys_are_held: restore to our companion
 
 --- a/mcu/crates/ui/src/panel/controls.rs

@@ -10,7 +10,7 @@ Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 | --- | --- | --- |
 | Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
 | Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five boards with a simulated MIIO peer and board-specific peripherals |
-| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | Elite, 4, 4 Pro and Smartmi, using Unicorn |
+| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | All five boards, using Unicorn |
 | Does a 3H image satisfy the loader's boot and handoff rules? | [Bootloader harness](../sim/stock-bootloader/README.md) | 3H slots, startup, reset, interrupted transfers and optional comparisons with a private capture |
 | Does an ESP32 sender complete a transfer through a simulated restart? | [End-to-end simulation](END_TO_END_SIMULATION.md) | Companion ESP32 project with the 3H [stand-ins](../sim/standin/README.md) |
 
@@ -18,6 +18,19 @@ Simulation observes firmware decisions, peripheral writes and model output.
 It cannot establish physical fan motion, electrical isolation, panel
 brightness, sensor calibration or reliable operation on a particular
 board. Timing figures below are in virtual time unless stated otherwise.
+
+## Where does the bootloader run?
+
+In this repository’s [CortexSim scenarios](../sim/cortexsim/tests/handoff.rs) the application starts
+with a simulated handoff. The [update tests](../sim/cortexsim/tests/update.rs)
+observe the flag and reset request on 3H. They cannot establish which slot a
+loader would choose next. The [Unicorn boot harness](../sim/stock-bootloader/README.md)
+runs a stand-in or, when supplied locally, the captured loader. Its
+[receiver tests](../sim/stock-bootloader/tests/test_update_mode.py) interrupt
+XMODEM reception and copying. The distinction is the input and the scenario.
+CortexSim also supports a full flash image through
+[`Board::from_flash_image`](https://github.com/IoT-Liberator/CortexSim/blob/dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb/crates/purifier/src/board.rs).
+Only runs with the capture describe the behaviour of that loader. The separate register probe needs no captured code.
 
 ## Board models
 
@@ -69,7 +82,7 @@ It records each start and stop. It turns with the inertia seen on a bench and
 gives one FG pulse per clock period. A stall suppresses the feedback. The
 scenarios use the motor limits and speeds of the shipping image.
 
-The [safety scenarios](../sim/cortexsim/tests/safety.rs) open PB4 with EXTI4
+The [safety scenarios](../sim/cortexsim/tests/safety/fan_interlock.rs) open PB4 with EXTI4
 disabled and check that the 5 ms poll stops the clock within 50 ms.
 The pending interrupt must remain unserviced. PC2 must stay unconfigured. A
 stopped clock cannot tell the test when

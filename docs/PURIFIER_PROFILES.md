@@ -1,9 +1,11 @@
 # Controller profiles and shared drivers
 
 [One application](../mcu/apps/purifier/src/main.rs) selects a board,
-its wire profile and image layout at build time. The [3H startup](../mcu/apps/purifier/src/runtime/mb3.rs)
-distributes peripherals among Embassy tasks after the loader handoff.
-The [Ports control loop](../mcu/apps/purifier/src/runtime/ports.rs) keeps
+its wire profile and image layout at build time. [Startup](../mcu/apps/purifier/src/runtime/ports.rs)
+takes the same [ports](../mcu/boards/purifier-boards/src/resources/mod.rs)
+on all boards. On 3H it distributes the peripherals among Embassy tasks
+so the controller can accept commands during the full EEPROM read.
+The [polling loop](../mcu/apps/purifier/src/runtime/poll.rs) keeps
 the buses together on Elite, 4, 4 Pro and Smartmi.
 All five use the same [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/),
 motor loop, watchdog policy, settings writer and
@@ -31,7 +33,8 @@ A peripheral added to either port must use the effective frequencies.
 | [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | The cycle requests RPM. The 3H clock uses whole Hz. |
 | [Speed profiles](../mcu/crates/profiles/src/lib.rs) | Auto bands, Favorite levels and optional Manual speeds | 3H can restore calibrated tables. Its continuous [AutoCurve](AUTO_CURVE.md) activates when the companion writes its parameters. |
 | [Motor supervision](SUPERVISOR.md) | Limits, minimum change interval, stall detection and retries | [Pin routing, timer encoding, contacts and deadlines](DRIVERS_DOOR_FAN.md) |
-| [Sensor services](../mcu/crates/purifier-sensors/src/) | Particle frames, Sensirion checksums, storage interfaces and filter accounting primitives | [Product adapters](../mcu/crates/product-inputs/src/) select the frame fields, compensation and layout. The 3H retains its [v17 EEPROM codec](../mcu/crates/eeprom-3h/src/). |
+| [Sensor services](../mcu/crates/purifier-sensors/src/) | Particle frames, Sensirion checksums and filter accounting primitives | [Product adapters](../mcu/crates/product-inputs/src/) select the frame fields and compensation. |
+| [EEPROM storage](../mcu/crates/purifier-storage/src/) | Verified reads, field updates and write verification | [Layout maps](../mcu/crates/purifier-storage/src/layout/) define slot addresses, widths and write permissions for the five boards. |
 | [Panel](../mcu/crates/ui/PANEL.md) | Rendering, one 6,144-byte framebuffer, brightness and overlays | OLED commands, key roles, gestures, buzzer and indicator wiring vary. See the [display gallery](UI_GALLERY.md). |
 | [MIIO](LINK_SERVICE.md) | Session handling, a controller paired with the right wire profile and [negotiated extensions](MIIO_EXTENSIONS.md#applicability) | Identity, property addresses, units and optional sensors differ. |
 | [Build and image tools](BUILD_TARGETS.md) | One board and one memory map per Cargo invocation | Only the 3H owns its [boot protocol](STOCK_BOOTLOADER.md), recovery record and update flag. |
@@ -67,7 +70,7 @@ A peripheral added to either port must use the effective frequencies.
 * The 4 and 4 Pro show the air quality in two lights. All four have
   [tones](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
   On Elite the physical role of the single PA5 contact remains provisional.
-* [Storage](../mcu/apps/purifier/src/storage.rs) reads the mapped
+* [Storage](../mcu/apps/purifier/src/storage/slots.rs) reads the mapped
   prefix twice and writes changed fields with separate read-back. The 4
   family expects `smartmi_air_va2`. Elite and Smartmi have no confirmed
   identity marker. Board selection determines the layout. A persistently
@@ -94,9 +97,9 @@ the Rust application and restored v17 on a 3H. These observations refer
 to the tested unit and builds. They do not establish that every
 combination of board, firmware and bootloader works.
 
-Elite, 4, 4 Pro and Smartmi have [register-level tests](../mcu/boards/purifier-boards/PORTS.md)
-and [simulation tests](../sim/cortexsim/tests/four_boards/main.rs). The latter run the [packed file](IMAGE_FORMAT.md).
-These four suites use a scripted MIIO host. The [paired tests](END_TO_END_SIMULATION.md)
+All five boards have [register-level tests](../mcu/boards/purifier-boards/PORTS.md)
+and [simulation tests](../sim/cortexsim/README.md). The latter run the [packed file](IMAGE_FORMAT.md).
+The scenarios use a scripted MIIO host. The [paired tests](END_TO_END_SIMULATION.md)
 of the [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
 run all five controllers, and an update on the 3H.
 

@@ -22,7 +22,7 @@ pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) ->
     // Preserve each output's startup slew rate and frequency until the first drive.
     #[cfg(feature = "mb3")]
     let pin = PwmPin::new(pin, OutputType::PushPull);
-    #[cfg(feature = "ports")]
+    #[cfg(not(feature = "mb3"))]
     let config = embassy_stm32::timer::simple_pwm::PwmPinConfig {
         #[cfg(feature = "meb1")]
         pull: embassy_stm32::gpio::Pull::None,
@@ -73,7 +73,7 @@ impl FanHw for Fan {
             TIMER.arr().write_value(d.arr);
             TIMER.ccr(CHANNEL).write_value(d.ccr);
         }
-        #[cfg(feature = "ports")]
+        #[cfg(not(feature = "mb3"))]
         {
             // The profile's RPM codec has checked the period fits these registers.
             TIMER.arr().write(|w| w.set_arr(d.arr as u16));

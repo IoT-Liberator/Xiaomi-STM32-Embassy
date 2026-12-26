@@ -1,5 +1,5 @@
-//! Initialize peripherals for every board in the same order. Only the handle
-//! distribution at the end depends on how the application schedules its tasks.
+//! Initialize every board through its pin map. Power and reset transitions
+//! keep their board-specific order before the shared Ports value is returned.
 #[cfg(feature = "mb3")]
 use crate::TouchInput;
 use crate::{
@@ -15,6 +15,8 @@ use crate::{
     },
     resources::*,
 };
+#[cfg(feature = "mb3")]
+use core::mem::ManuallyDrop;
 use embassy_stm32::{
     exti::TriggerEdge::Rising,
     gpio::{Level, Output, Speed},
@@ -24,10 +26,10 @@ use embassy_stm32::{
 /// Claim the selected pins once before enabling interrupts.
 // Retain this boundary for the register probe in check_elf.py.
 #[inline(never)]
-pub fn init() -> Board {
+pub fn init() -> Ports {
     let mut p = wiring::pins(clocks::take());
-    #[cfg(feature = "ports")]
-    let sensor = Output::new(p.sensor, Level::Low, Speed::Low);
+    #[cfg(feature = "polled-io")]
+    let sensor = Output::new(p.sensor, wiring::SENSOR_START, Speed::Low);
     #[cfg(any(feature = "mb5", feature = "vb4", feature = "meb1"))]
     let rail = Output::new(p.rail, wiring::RAIL_START, Speed::Low);
     #[cfg(feature = "meb1")]
@@ -54,7 +56,7 @@ pub fn init() -> Board {
     #[cfg(any(feature = "meb1", feature = "za1", feature = "mb3"))]
     let lid = None;
     let key = Line::new_blocking(p.key, p.key_irq, wiring::KEY_PULL, wiring::KEY_EDGE);
-    #[cfg(feature = "ports")]
+    #[cfg(feature = "polled-io")]
     let other_keys = [
         #[cfg(not(feature = "meb1"))]
         Some(embassy_stm32::gpio::Input::new(p.key2, wiring::KEY_PULL)),
@@ -73,15 +75,18 @@ pub fn init() -> Board {
     let touch = i2c::configure!(p.touch, p.touch_scl, p.touch_sda, 100_000);
 
     #[cfg(feature = "mb3")]
-    let idle = IdleLines {
-        pm_ctl_a: Output::new(p.sensor, Level::High, Speed::Low),
-        pm_ctl_b: Output::new(p.sensor_aux, Level::High, Speed::Low),
-        rfid_reset: Output::new(p.rfid_rst, Level::High, Speed::Low),
-        pb9: Output::new(p.idle_high, Level::High, Speed::Low),
+    let (sensor, idle_high, rfid_rst) = {
+        // The SET line is driven only after the touch and storage buses are configured.
+        // PC10 and PB9 have no task owner. Dropping their pins would float the lines.
+        let sensor = Output::new(p.sensor, wiring::SENSOR_START, Speed::Low);
+        let aux = ManuallyDrop::new(Output::new(p.sensor_aux, Level::High, Speed::Low));
+        let reset = Output::new(p.rfid_rst, wiring::RFID_RESET_START, Speed::Low);
+        let idle = ManuallyDrop::new(Output::new(p.idle_high, Level::High, Speed::Low));
+        (sensor, [aux, idle], reset)
     };
     let oled_rst = Output::new(p.oled_rst, Level::Low, Speed::Low);
-    #[cfg(feature = "ports")]
-    let rfid_rst = Output::new(p.rfid_rst, Level::Low, Speed::Low);
+    #[cfg(feature = "polled-io")]
+    let rfid_rst = Output::new(p.rfid_rst, wiring::RFID_RESET_START, Speed::Low);
     let oled = Oled {
         cs: Output::new(p.oled_cs, Level::High, Speed::Low),
         dc: Output::new(p.oled_dc, Level::Low, Speed::Low),
@@ -139,7 +144,7 @@ pub fn init() -> Board {
 
     #[cfg(any(feature = "vb4", feature = "za1"))]
     io::retime();
-    #[cfg(feature = "ports")]
+    #[cfg(feature = "polled-io")]
     io::finish_pins();
     let storage = storage.activate();
     let motor = Some(Motor {
@@ -155,55 +160,51 @@ pub fn init() -> Board {
         lid,
     });
 
-    #[cfg(feature = "mb3")]
-    {
-        Board {
-            idle,
-            oled: OledBus {
-                panel: oled,
-                reset: oled_rst,
-            },
-            th_i2c: storage,
-            touch_i2c: touch.activate(),
-            touch_irq: TouchInput(key),
-            buzzer: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
-            aqi_leds: lights::AqiLeds::new(
-                (p.red_timer, p.green_timer, p.orange_timer),
-                (p.green, p.orange, p.red),
-            ),
-            button: embassy_stm32::gpio::Input::new(p.rear_button, embassy_stm32::gpio::Pull::None),
-            pm_uart: pm,
-            motor,
-            link_uart: miio,
-        }
-    }
-    #[cfg(feature = "ports")]
-    {
-        let storage = Bus::new(storage);
+    #[cfg(feature = "polled-io")]
+    let storage = Bus::new(storage);
+    #[cfg(any(feature = "meb1", feature = "za1"))]
+    let climate = Bus::new(climate.activate());
+    #[cfg(feature = "polled-io")]
+    buzzer::init();
+    let (pm_tx, pm_rx) = pm.split();
+    Ports {
+        motor,
+        oled: Some(oled),
+        oled_rst: Port { handle: oled_rst },
+        rfid_rst: Port { handle: rfid_rst },
+        miio: Port { handle: miio },
+        pm_rx: Some(pm_rx),
+        pm_tx: Port { handle: pm_tx },
+        storage: Port { handle: storage },
+        sensor: Port { handle: sensor },
+        #[cfg(feature = "za1")]
+        gestures,
         #[cfg(any(feature = "meb1", feature = "za1"))]
-        let climate = Bus::new(climate.activate());
-        buzzer::init();
-        let (pm_tx, pm_rx) = pm.split();
-        Ports {
-            oled: Some(oled),
-            motor,
-            oled_rst,
-            rfid_rst,
-            miio,
-            pm_rx: Some(pm_rx),
-            _pm_tx: pm_tx,
-            #[cfg(feature = "za1")]
-            gestures,
-            storage,
-            #[cfg(any(feature = "meb1", feature = "za1"))]
-            climate,
-            sensor,
-            #[cfg(feature = "vb4")]
-            buzzer_enable,
-            light: lights::Light::new(),
-            _reserved: p.reserved,
-            key,
-            other_keys,
-        }
+        climate,
+        #[cfg(feature = "vb4")]
+        buzzer_enable,
+        #[cfg(feature = "polled-io")]
+        light: lights::Light::new(),
+        #[cfg(feature = "polled-io")]
+        _reserved: p.reserved,
+        #[cfg(feature = "polled-io")]
+        key,
+        #[cfg(feature = "polled-io")]
+        other_keys,
+        #[cfg(feature = "mb3")]
+        _idle_high: idle_high,
+        #[cfg(feature = "mb3")]
+        touch_i2c: touch.activate(),
+        #[cfg(feature = "mb3")]
+        touch_irq: TouchInput(key),
+        #[cfg(feature = "mb3")]
+        buzzer: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
+        #[cfg(feature = "mb3")]
+        aqi_leds: lights::AqiLeds::new(
+            (p.red_timer, p.green_timer, p.orange_timer),
+            (p.green, p.orange, p.red),
+        ),
+        #[cfg(feature = "mb3")]
+        button: embassy_stm32::gpio::Input::new(p.rear_button, embassy_stm32::gpio::Pull::None),
     }
 }

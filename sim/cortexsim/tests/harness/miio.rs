@@ -1,13 +1,21 @@
 //! The companion on the MIIO link of a board: it sends commands and looks at what the
 //! firmware answers and reports. The same for each kind of simulated board.
 
-use cortexsim_purifier::miio::{MiioHost, tokens};
+use cortexsim_purifier::miio::{tokens, MiioHost};
 
 pub trait MiioLink {
     /// Run `ms` of virtual time.
     fn run(&mut self, ms: u64);
     fn host(&mut self) -> &mut MiioHost;
     fn now_ms(&self) -> u64;
+
+    /// The first exchange must name the selected product and remain compatible
+    /// with a host that has not probed service 91.
+    fn check_startup(&mut self) {
+        self.wait_line("get_down", 4000, 0).unwrap();
+        let text = self.host().lines_since("", 0).join("\r");
+        super::profile::assert_startup(&text);
+    }
 
     /// Answer the next poll with `line`; the `result` line that follows within two seconds.
     #[track_caller]
@@ -30,7 +38,11 @@ pub trait MiioLink {
     fn get(&mut self, siid: u32, piid: u32) -> String {
         let r = self.ask(&format!("down get_properties {siid} {piid}"));
         let t = tokens(&r.split(' ').skip(1).collect::<Vec<_>>());
-        if t[2] == "0" { t[3].clone() } else { t[2].clone() }
+        if t[2] == "0" {
+            t[3].clone()
+        } else {
+            t[2].clone()
+        }
     }
     /// The code of the answer, 0 for a value that was taken.
     #[track_caller]

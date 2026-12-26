@@ -3,7 +3,7 @@
 
 mod harness;
 
-use harness::any_board::{MiioLink, Other, ThreeH, Unit, both};
+use harness::unit::{MiioLink, Transfer, Slot, Unit, both};
 
 /// The hand-over to the loader hangs, after two stops that counted: it is not the third.
 #[test]
@@ -11,8 +11,8 @@ fn a_stop_during_the_hand_over_does_not_count() {
     let mut u = Unit::running();
     // Where the reason is noted: a backup register, or the 3H's reserved RAM.
     let noted = |u: &mut Unit| match &u.board {
-        ThreeH(s) => s.read32(0x2003_FFF8) >> 12 & 7,
-        Other(s) => s.reg(0x4000_6C20),
+        Slot(s) => s.read32(0x2003_FFF8) >> 12 & 7,
+        Transfer(s) => s.reg(0x4000_6C20),
     };
     for n in 1..=2 {
         u.hang();

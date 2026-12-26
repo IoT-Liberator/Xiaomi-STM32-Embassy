@@ -37,7 +37,7 @@ stops TIM5 and latches the opening. The supervisor wakes on a TIM4 compare appro
 5 ms after each feed. A high sample opens the door immediately. Closed
 samples must span 50 ms with no gap above 20 ms. Only the touch input
 masks its own line until the task rearms it. The door input remains armed.
-The [simulated door tests](../sim/cortexsim/tests/safety.rs) also check the
+The [simulated door tests](../sim/cortexsim/tests/safety/fan_interlock.rs) also check the
 poll path with the edge interrupt disabled. The 50 ms limit applies to
 the simulation. Physical stopping time remains unmeasured.
 

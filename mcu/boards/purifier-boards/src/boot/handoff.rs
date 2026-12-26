@@ -81,7 +81,7 @@ pub unsafe fn sanitize() -> bool {
 /// Selects the run-time vector table (`.vector_table` of `cortex-m-rt`).
 ///
 /// Until this call the start-up table at the head of the slot image is in use, whose entries do
-/// not depend on RAM contents (`purifier/src/mb3/startup.rs`).
+/// not depend on RAM contents (`purifier/src/boot/slot_entry.rs`).
 ///
 /// # Safety
 /// Call once, with interrupts masked, after RAM is initialised and before any driver exists.

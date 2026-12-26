@@ -71,21 +71,24 @@ links a separate binary with its own [clock and pin assignments](../docs/PURIFIE
 The [MIIO link](../docs/LINK_SERVICE.md) is shared. [Extensions](../docs/MIIO_EXTENSIONS.md#applicability)
 depend on the model, sensor and negotiated capabilities.
 
-### Elite, 4, 4 Pro and Smartmi
+### Build and simulate any board
 
-The four [board bindings](boards/purifier-boards/PORTS.md) use TIM5 for
-Embassy time.
-Run the following locally. The [simulation](../docs/LOCAL_VALIDATION.md#simulation)
-needs nothing beyond the Rust toolchain.
+The [board bindings](boards/purifier-boards/PORTS.md) select TIM2 for
+Embassy time on 3H and TIM5 on the other boards. The 3H drives its fan
+from TIM5 channel 2. Run the [same commands](../docs/LOCAL_VALIDATION.md#simulation)
+for each board. The transfer filename follows the loader format.
 
 ```sh
 export XTASK_LOCKED=1
-for board in meb1 mb5 vb4 za1
+for board in mb3 meb1 mb5 vb4 za1
 do
     cargo xtask build --board "$board"
     cargo xtask size --board "$board"
+    cargo xtask faults --board "$board"
     cargo xtask pack --board "$board"
-    cargo xtask verify --board "$board" "target/pack/$board.bin"
+    file="$board.bin"
+    if [ "$board" = mb3 ]; then file=app-3h.slot.bin; fi
+    cargo xtask verify --board "$board" "target/pack/$file"
     cargo xtask sim --board "$board"
 done
 ```
@@ -94,25 +97,12 @@ done
 memory placement. A valid [transfer](../docs/IMAGE_FORMAT.md) does not say that
 the image was [tried on a unit](../docs/UNITS.md).
 
-### 3H
-
-The 3H uses TIM2 for Embassy time and TIM5 channel 2 for the fan clock.
-
-```sh
-export XTASK_LOCKED=1
-cargo xtask build
-cargo xtask size
-cargo xtask pack
-cargo xtask verify target/pack/app-3h.slot.bin
-cargo xtask faults
-```
-
-The application budget is 200 KiB. [The flash map](boards/purifier-boards/memory.x)
+The 3H application budget is 200 KiB. [The flash map](boards/purifier-boards/memory.x)
 and [bootloader reference](../docs/STOCK_BOOTLOADER.md) distinguish the
 208 KiB primary slot from staging and the boot flag. The 3H retains its
 original bootloader. **Never install an ELF.**
 
 The [scenario guide](../sim/cortexsim/README.md) describes the suites
 and the deliberate defects they must notice. The [EEPROM tests](../docs/EEPROM_LAYOUT.md) that
-need a local capture use `AP3H_EVIDENCE_DIR` and skip those comparisons
+need a local capture use `AP3H_EEPROM_IMAGE` and skip those comparisons
 when no fixture is available.

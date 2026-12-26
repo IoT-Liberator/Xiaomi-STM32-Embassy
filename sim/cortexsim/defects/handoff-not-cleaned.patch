@@ -3,8 +3,8 @@ Suite: handoff
 Fails: firmware_starts_normally_from_the_stock_hand_off_state: fan did not start
 Fails: a_request_arriving_around_the_hand_off_never_reaches_a_run_time_handler: fan did not start after a request around the hand-off
 
---- a/mcu/apps/purifier/src/mb3/startup.rs
-+++ b/mcu/apps/purifier/src/mb3/startup.rs
+--- a/mcu/apps/purifier/src/boot/slot_entry.rs
++++ b/mcu/apps/purifier/src/boot/slot_entry.rs
 @@ -168,7 +168,7 @@
  extern "C" fn handoff_sanitize() {
      // SAFETY: reached only from `__pre_init`: once per reset, thread mode, interrupts

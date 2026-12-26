@@ -3,33 +3,11 @@
 use display_core::{Brightness, Framebuffer, Panel, Window};
 use embassy_futures::block_on;
 use purifier_ui::panel::Screen;
-use purifier_ui::{
-    NetUi, Status, Ui,
-    screens::{BrightnessView, Functions, ModeView, TempUnit},
-};
+use purifier_ui::{Status, Ui, screens::BrightnessView};
 
-fn status() -> Status {
-    Status {
-        powered: true,
-        mode: ModeView::Auto,
-        pm25: Some(12),
-        temp: Some(22),
-        temp_unit: TempUnit::Celsius,
-        rh: Some(45),
-        net: NetUi::Online,
-        child_lock: false,
-        door_open: false,
-        cover_open: false,
-        functions: Functions::default(),
-        second: None,
-        fault: None,
-        update: None,
-        brightness: BrightnessView::Bright,
-        sound: true,
-        matter: true,
-        original: false,
-    }
-}
+#[path = "../fixtures/online.rs"]
+mod online;
+use online::status;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Operation {

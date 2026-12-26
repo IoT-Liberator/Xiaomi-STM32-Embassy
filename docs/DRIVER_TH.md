@@ -36,7 +36,7 @@ when the display selects Fahrenheit.
 
 ## Polling and recovery
 
-The [3H task](../mcu/apps/purifier/src/mb3/th.rs) calls
+The [3H task](../mcu/apps/purifier/src/sensors/climate.rs) calls
 [`Climate::periodic`](../mcu/crates/purifier-sensors/src/climate.rs) once a
 second. The first step sends `21 26`. Each later step sends `E0 00` followed
 by a separate six-byte read, retaining the shared bus lock for the pair.
@@ -46,7 +46,7 @@ arrives. The controller does not issue a break command before restarting.
 The v17 reference module at `0x08020318…0x0802053C` uses the same commands,
 omits CRC validation and computes humidity in whole percent.
 
-The [application](../mcu/apps/purifier/src/runtime/ports.rs) schedules
+The [application](../mcu/apps/purifier/src/runtime/poll.rs) schedules
 one poll per second using [model-selected commands](../mcu/crates/product-inputs/src/lib.rs).
 Smartmi sends `21 26` once at startup and fetches with `E0 00` on each poll.
 Its loop has no automatic periodic restart. Elite, 4 and 4 Pro send `FD`,
@@ -81,6 +81,6 @@ words for the Smartmi estimator.
 - [3H climate scenarios](../sim/cortexsim/tests/climate.rs) exercise signed
   temperatures, CRC rejection, expiry and restart. A silent sensor does not
   acknowledge, so they also exercise bus errors.
-- [Product scenarios](../sim/cortexsim/tests/four_boards/start_and_link.rs) exercise both
+- [Product scenarios](../sim/cortexsim/tests/link/start_and_link.rs) exercise both
   protocols and Smartmi compensation. [Gas vectors](../mcu/crates/product-inputs/tests/gas.rs)
   cover the estimator and its retained state.

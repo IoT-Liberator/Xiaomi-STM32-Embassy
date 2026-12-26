@@ -3,6 +3,10 @@ import re
 import struct
 from pathlib import Path
 
+import pytest
+from unicorn import UC_HOOK_MEM_WRITE
+from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_SP
+
 from stockboot import image
 from stockboot.flash import BASE
 from stockboot.host import Host
@@ -183,3 +187,63 @@ def elf_symbol_in_image(path, name, packed):
             assert data[start:start + size] == packed[slot_off:slot_off + size], 'ELF and packed image differ'
             return value
     raise AssertionError('missing ELF symbol ' + name)
+
+
+def record_bytes(count):
+    return struct.pack('<I', encode(count))
+
+
+def record(m):
+    return bytes(m.uc.mem_read(RECORD_ADDR, 4))
+
+
+def start_until_stack_replaced(m, packed_image):
+    """Stop at hand-off, then step only as far as the application's stack switch."""
+    m.stop_at_app = True
+    out = m.run(BIG)
+    reset = struct.unpack_from('<I', packed_image, 0x204)[0]
+    assert out.kind == 'APP_ENTERED' and out.pc == reset & ~1
+    sp = struct.unpack_from('<I', packed_image, 0x200)[0]
+    assert m.uc.reg_read(UC_ARM_REG_SP) != sp
+    m.stop_at_app = False
+    for _ in range(300):
+        pc = m.uc.reg_read(UC_ARM_REG_PC)
+        m._last_block = (None, 0)
+        m.uc.emu_start(pc | 1, 0xFFFFFFF0, count=1)
+        if m.uc.reg_read(UC_ARM_REG_SP) == sp:
+            return
+    pytest.fail('application did not replace the stack within 300 instructions')
+
+
+def assert_silent_recovery(m, packed_image, host):
+    """Check that the loader reopens its update window and clears the attempt record."""
+    app_flash_writes = []
+
+    def observe_flash(uc, access, address, size, value, _):
+        pc = uc.reg_read(UC_ARM_REG_PC)
+        if image.PRIMARY <= pc < image.PRIMARY + len(packed_image):
+            app_flash_writes.append((pc, address, size, value))
+
+    m.uc.hook_add(UC_HOOK_MEM_WRITE, observe_flash, begin=image.FLASH_BASE,
+                  end=image.FLASH_BASE + image.FLASH_SIZE - 1)
+    first_poll_records = []
+    on_line = host._on_line
+
+    def observe_poll(usart, line):
+        if line == b'get_down' and not first_poll_records:
+            first_poll_records.append(record(m))
+        on_line(usart, line)
+
+    host._on_line = observe_poll
+    m.stop_at_app = False
+    out = m.run(BIG)
+    assert out.kind == 'RESET_REQUESTED'
+    assert host.lines == [b'get_down'] * 100 and host.polls == 100
+    assert first_poll_records == [record_bytes(0)] and record(m) == record_bytes(0)
+    assert erased(m.boot_events()) == [2] and flag_writes(m.boot_events()) == [0] and flag(m) == 0
+    assert not app_flash_writes
+    assert not [e for e in m.boot_events()
+                if e.kind in ('erase', 'program', 'rejected')
+                and image.PRIMARY <= e.pc < image.PRIMARY + len(packed_image)]
+    assert_loader_sectors_untouched(m)
+    assert_exact(m)

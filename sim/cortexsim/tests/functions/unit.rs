@@ -1,6 +1,6 @@
 //! What more than one group of functions does with a unit.
 
-use crate::harness::any_board::{MiioLink, Unit, both};
+use crate::harness::unit::{MiioLink, Unit, both};
 
 impl Unit {
     /// No coarse particles, on the boards that count them.

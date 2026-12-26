@@ -53,7 +53,7 @@ publication limit. The 3H reports a raw 0 and 1 unchanged, 4 and 4 Pro as 0.
 
 ## H43 identity and calibration
 
-On 3H the [PM task](../mcu/apps/purifier/src/mb3/pm.rs) publishes the first
+On 3H the [PM task](../mcu/apps/purifier/src/sensors/particles.rs) publishes the first
 valid reading before attempting identification. If that first frame is H43,
 it asks the [Cubic PM2008MZ](PM2008M_UART.md) for software version, serial
 number and calibration, waiting up to 500 ms for each answer. The first
@@ -140,9 +140,9 @@ does not reproduce that duty cycle.
   [product vectors](../mcu/crates/product-inputs/tests/profiles.rs) cover
   the H42 conversion, H44 layouts and invalid frames.
 - [Cubic tests](../mcu/crates/drivers/pms/tests/cubic.rs) exercise reply
-  parsing. The [3H PM simulation](../sim/cortexsim/tests/particles.rs) covers
+  parsing. The [3H PM simulation](../sim/cortexsim/tests/particles/frames.rs) covers
   streaming, recovery, expiry, door interlocks under load and the Cubic
   identity exchange.
 - [Controller tests](../mcu/apps/purifier/tests/replay.rs) and
-  [product simulation](../sim/cortexsim/tests/four_boards/start_and_link.rs) exercise
+  [product simulation](../sim/cortexsim/tests/link/start_and_link.rs) exercise
   coarse-index classification and the UART-to-MIIO path.

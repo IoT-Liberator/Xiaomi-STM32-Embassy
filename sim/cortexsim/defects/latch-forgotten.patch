@@ -2,14 +2,14 @@ Board: mb3
 Suite: restart
 Fails: keeps_its_latched_motor_over_a_restart: the restart cleared the latch
 
---- a/mcu/apps/purifier/src/mb3/mod.rs
-+++ b/mcu/apps/purifier/src/mb3/mod.rs
-@@ -213,7 +213,7 @@
-         ),
-     };
+--- a/mcu/apps/purifier/src/motor.rs
++++ b/mcu/apps/purifier/src/motor.rs
+@@ -206,7 +206,7 @@
      let mut supervisor = RpmSupervisor::from_clock(motor_params());
--    if purifier_boards::boot_attempt::was_latched() {
+     #[cfg(not(hardware = "mb3"))]
+     let mut supervisor = purifier::supervisor(crate::MODEL);
+-    if boot_attempt::was_latched() {
 +    if false {
          supervisor.latch();
-     }
-     crate::motor::run(supervisor, purifier_boards::TACH_PULSES_PER_REV, port).await
+         #[cfg(not(hardware = "mb3"))]
+         outputs::FAULT.store(true, Relaxed);

@@ -1,5 +1,5 @@
 //! I2C transport for all boards. The 3H tasks use the blocking master
-//! directly. Ports adapts it to the async API used by its sensor tasks.
+//! directly. The polling loop uses an async adapter.
 //! GPIO recovery uses the F4 mode register or the F1/GD32 pin configuration.
 use embassy_stm32::{
     i2c::{I2c, Master},
@@ -86,7 +86,7 @@ pub(crate) fn config(hz: u32) -> embassy_stm32::i2c::Config {
     let mut c = embassy_stm32::i2c::Config::default();
     c.frequency = embassy_stm32::time::Hertz(hz);
     c.timeout = embassy_time::Duration::from_millis(u64::from(TIMEOUT_MS));
-    #[cfg(feature = "ports")]
+    #[cfg(feature = "polled-io")]
     {
         c.gpio_speed = embassy_stm32::gpio::Speed::Low;
     }

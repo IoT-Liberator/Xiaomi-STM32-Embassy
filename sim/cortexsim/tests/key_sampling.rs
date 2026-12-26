@@ -2,7 +2,7 @@
 //! presses (key 0 touch, key 1 button).
 
 mod harness;
-use harness::three_h::*;
+use harness::{image::slot_with_host, profile::hz, sim::MiioLink};
 
 // Touch key --------------------------------------------------------------
 
@@ -14,7 +14,7 @@ fn the_touch_interrupt_leaves_pending_motor_and_door_edges_armed() {
     const EXTI_PR: u32 = EXTI_IMR + 0x14;
     const MOTOR_LINES: u32 = 1 | (1 << 4);
     const MOTOR_IRQS: u32 = (1 << 6) | (1 << 10);
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.wait_for_clock(hz::AUTO, 4000).unwrap();
     s.run(1000); // Let the simulated fan reach speed before masking the tach interrupt.
@@ -36,7 +36,7 @@ fn the_touch_interrupt_leaves_pending_motor_and_door_edges_armed() {
 
 #[test]
 fn a_short_touch_is_reported_once_as_key_0() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.touch(true);
     s.run(200);
@@ -47,7 +47,7 @@ fn a_short_touch_is_reported_once_as_key_0() {
 
 #[test]
 fn a_touch_held_two_seconds_is_a_long_press() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.touch(true);
     assert!(s.observe_keys(1500).is_empty(), "long press before two seconds");
@@ -58,7 +58,7 @@ fn a_touch_held_two_seconds_is_a_long_press() {
 
 #[test]
 fn the_status_register_is_read_only_when_the_controller_signals() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     let before = s.b.touch.borrow().status_reads;
     s.observe_keys(1000);
@@ -69,7 +69,7 @@ fn the_status_register_is_read_only_when_the_controller_signals() {
 
 #[test]
 fn a_short_press_is_reported_once() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.button(true);
     s.run(100);
@@ -79,7 +79,7 @@ fn a_short_press_is_reported_once() {
 
 #[test]
 fn a_long_press_is_reported_while_held_and_not_again_on_release() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.button(true);
     assert_eq!(s.observe_keys(1800), vec![(1, true)], "long press missing");
@@ -89,7 +89,7 @@ fn a_long_press_is_reported_while_held_and_not_again_on_release() {
 
 #[test]
 fn a_bounce_shorter_than_the_debounce_time_is_ignored() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     let mut all = vec![];
     for _ in 0..5 {
@@ -105,7 +105,7 @@ fn a_bounce_shorter_than_the_debounce_time_is_ignored() {
 /// press and a release around a 100 ms hold is one press.
 #[test]
 fn contact_bounce_on_press_and_release_is_one_press() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     let t = s.b.now_ps();
     {
@@ -118,7 +118,7 @@ fn contact_bounce_on_press_and_release_is_one_press() {
 
 #[test]
 fn a_button_held_at_start_reports_nothing_for_that_press() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.button(true);
     let initial = s.key_counts();
     s.establish();
@@ -134,7 +134,7 @@ fn a_button_held_at_start_reports_nothing_for_that_press() {
 
 #[test]
 fn the_fan_is_not_affected_by_the_button() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     // The first start is ~2 s after boot.
     s.wait_for_clock(hz::AUTO, 4000).expect("fan changed");
@@ -158,7 +158,7 @@ fn the_fan_is_not_affected_by_the_button() {
 /// the compare value and the press arrives.
 #[test]
 fn thread_mode_timers_survive_a_compare_value_of_zero() {
-    let mut s = prepare_link();
+    let mut s = slot_with_host();
     s.establish();
     s.run(500);
     s.host_silent(true);

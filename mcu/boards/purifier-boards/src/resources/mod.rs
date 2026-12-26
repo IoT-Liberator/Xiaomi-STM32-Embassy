@@ -1,26 +1,110 @@
-//! Peripheral ownership after common initialization in init.rs.
-//! Board distributes handles to individual tasks. Ports retains the buses
-//! in the control loop and hands off the display and the motor once.
+//! One set of ports returned by init.rs on every board. The motor, panel
+//! and particle receiver each have one owner. Remaining ports can move to
+//! tasks or stay with the control loop (borrowed operations in control.rs).
 mod motor;
 pub use motor::Motor;
-
-#[cfg(feature = "mb3")]
-mod tasks;
-#[cfg(feature = "mb3")]
-pub use tasks::{Board, IdleLines, OledBus};
-
-#[cfg(feature = "ports")]
+#[cfg(feature = "polled-io")]
 mod control;
-#[cfg(feature = "ports")]
-pub use control::{Bus, Ports};
 
-/// The board handle retained by control-loop applications.
-#[cfg(feature = "ports")]
-pub type Board = Ports;
+use crate::{
+    Oled,
+    drivers::{i2c, io::Serial, lights},
+};
+use embassy_stm32::{
+    gpio::{Input, Output},
+    usart::{BufferedUartRx, BufferedUartTx},
+};
 
-impl Board {
+/// The shared bus task supplies its own yielding adapter between transfers.
+#[cfg(feature = "mb3")]
+pub type Bus = i2c::Bus;
+/// A single polling owner needs no arbitration between transfers.
+#[cfg(feature = "polled-io")]
+pub type Bus = embassy_embedded_hal::adapter::BlockingAsync<i2c::Bus>;
+
+/// A peripheral whose owner depends on the scheduling policy. Polling code
+/// borrows through Ports methods so it cannot bypass framing or reset rules.
+pub struct Port<T> {
+    pub(crate) handle: T,
+}
+
+#[cfg(feature = "mb3")]
+impl<T> Port<T> {
+    /// Move the handle to its dedicated Embassy task during startup.
+    pub fn into_task(self) -> T {
+        self.handle
+    }
+}
+
+/// Physical interfaces claimed at startup. Clock and pin selection stay in the board crate.
+pub struct Ports {
+    pub(crate) motor: Option<Motor>,
+    pub(crate) oled: Option<Oled>,
+    /// Active-low panel reset.
+    pub oled_rst: Port<Output<'static>>,
+    /// Reader reset polarity depends on the controller.
+    pub rfid_rst: Port<Output<'static>>,
+    /// Buffered link to the host.
+    pub miio: Port<Serial>,
+    pub(crate) pm_rx: Option<BufferedUartRx<'static>>,
+    /// Keep TX driven even while the particle sensor only streams data.
+    pub pm_tx: Port<BufferedUartTx<'static>>,
+    /// Sensor supply or SET line.
+    pub sensor: Port<Output<'static>>,
+    /// EEPROM and tag reader, also climate on boards with one shared bus.
+    pub storage: Port<Bus>,
+    #[cfg(any(feature = "meb1", feature = "za1"))]
+    pub(crate) climate: Bus,
+    #[cfg(feature = "za1")]
+    pub(crate) gestures: Serial,
+    #[cfg(feature = "vb4")]
+    pub(crate) buzzer_enable: Output<'static>,
+    #[cfg(feature = "polled-io")]
+    pub(crate) key: crate::drivers::contacts::Line,
+    #[cfg(feature = "mb3")]
+    /// Rising edge from the touch controller.
+    pub touch_irq: crate::TouchInput,
+
+    #[cfg(feature = "polled-io")]
+    pub(crate) light: lights::Light,
+    #[cfg(feature = "polled-io")]
+    pub(crate) _reserved: crate::board::idle::Reserved,
+    #[cfg(feature = "polled-io")]
+    pub(crate) other_keys: [Option<Input<'static>>; 2],
+
+    /// Dedicated touch controller bus.
+    #[cfg(feature = "mb3")]
+    pub touch_i2c: i2c::Bus,
+    #[cfg(feature = "mb3")]
+    /// Fixed-pitch buzzer controlled by the tone task.
+    pub buzzer: crate::buzzer::Buzzer,
+    #[cfg(feature = "mb3")]
+    /// Air quality indicators beside the display.
+    pub aqi_leds: lights::AqiLeds,
+    #[cfg(feature = "mb3")]
+    /// Rear panel button sampled independently of touch events.
+    pub button: Input<'static>,
+    /// PC10 (possible second sensor line) and PB9 (function unknown).
+    /// Both stay high for the lifetime of the firmware.
+    #[cfg(feature = "mb3")]
+    pub(crate) _idle_high: [core::mem::ManuallyDrop<Output<'static>>; 2],
+}
+
+impl Ports {
     /// Transfer the motor, its interlocks and its deadline to the executor once.
     pub fn take_motor(&mut self) -> Motor {
         self.motor.take().expect("motor already claimed")
+    }
+
+    /// Transfer the SPI bus and display control lines to the display task once.
+    pub fn take_oled(&mut self) -> Oled {
+        self.oled.take().expect("display already claimed")
+    }
+
+    /// Hand the sensor RX ring to its receiver task.
+    pub fn take_particle_rx(&mut self) -> BufferedUartRx<'static> {
+        self.pm_rx
+            .take()
+            .expect("particle receiver already claimed")
     }
 }

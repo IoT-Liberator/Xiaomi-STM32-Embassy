@@ -140,20 +140,20 @@ All I²C addresses are seven-bit values.
 | I2C3 | PA8 SCL, PC9 SDA | 100 kHz | Touch controller `0x10`, status register `0x15` | `0x080221C4` / `0x20034E8C` |
 | SPI2 | PB13 SCK, PB15 MOSI | 7 MHz | SSD1327-compatible OLED, TX only, mode 0, 8 bits, software CS | `0x08022328` / `0x20034DE0` |
 
-- The [shared I2C1 bus](../mcu/apps/purifier/src/mb3/i2c1.rs) serves the
+- The [shared I2C1 bus](../mcu/apps/purifier/src/runtime/shared_bus.rs) serves the
   [EEPROM](DRIVER_EEPROM.md) (`0x08023648`), [climate sensor](DRIVER_TH.md)
   (`0x08020370–0x0802045E`) and [RFID reader](DRIVER_RFID.md)
   (`0x0801B1EC–0x0801B452`). The bench reader acknowledged `0x28` with
   PB8 low and returned Version `0x18`, consistent with the CLRC663 family.
   The stock reset sequence holds PB8 high for 10 ms and then low for 10 ms
   (`0x0801B8AE–0x0801B8BC`).
-- The [touch task](../mcu/apps/purifier/src/mb3/touch.rs) uses the dedicated bus.
+- The [touch task](../mcu/apps/purifier/src/ui/touch.rs) uses the dedicated bus.
   The stock accessors are `0x08020BA4` and `0x08020BE8`.
 - The [OLED](DRIVER_OLED.md) uses PB14 **low for commands** (`0x0801C5EC`)
   and **high for data** (`0x0801C66C`). The window and pixel sequence at
   `0x0801C68A` distinguishes the two paths. Stock asserts PB12 at
   `0x0801E50E` and pulses PC6 at `0x0801E526–0x0801E53C`. The
-  [Rust OLED task](../mcu/apps/purifier/src/mb3/oled.rs) selects the panel for
+  [Rust OLED task](../mcu/apps/purifier/src/ui/display.rs) selects the panel for
   each blocking transfer. Each 128 × 96 frame carries 6144 pixel bytes.
 
 ### 4.4 DMA

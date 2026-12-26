@@ -1,7 +1,7 @@
 //! Rows of docs/FUNCTIONS.md: the settings the unit keeps and the readings it gives to every
 //! host, original or ours.
 
-use crate::harness::any_board::{MiioLink, Setup, Unit, both};
+use crate::harness::unit::{MiioLink, Setup, Unit, both};
 
 /// Use of the filter on its tag, whichever way the board holds its reader.
 trait Tagged {

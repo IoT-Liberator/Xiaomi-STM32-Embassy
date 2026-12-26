@@ -1,61 +1,16 @@
-//! Buses and GPIOs retained by the control loop after the motor task starts.
-use crate::{
-    Motor,
-    board::idle,
-    drivers::{
-        buzzer,
-        contacts::{EVENTS, Line},
-        io, lights,
-    },
-};
-/// Peripheral transfers use the blocking master through an async adapter.
-pub type Bus = embassy_embedded_hal::adapter::BlockingAsync<crate::drivers::i2c::Bus>;
-
-use embassy_stm32::gpio::{Input, Level, Output};
+//! I/O borrowed by the control loop between motor and display updates.
+use super::{Bus, Ports};
+use crate::drivers::{buzzer, contacts::EVENTS, io, lights};
+use embassy_stm32::gpio::{Input, Level};
 use embedded_io::Write;
-
-use crate::Oled;
-use io::Serial;
 
 /// Longer than the longest line takes at 115200 Bd.
 const LINE_TIME: embassy_time::Duration = embassy_time::Duration::from_millis(60);
 
-/// Resources for one purifier. No GD32 peripheral requiring clock adaptation
-/// can be reconfigured outside this crate.
-pub struct Ports {
-    /// OLED transfer interface. Reset remains a separate GPIO operation.
-    pub(crate) oled: Option<Oled>,
-    pub(crate) motor: Option<Motor>,
-    pub(crate) oled_rst: Output<'static>,
-    pub(crate) rfid_rst: Output<'static>,
-    pub(crate) miio: Serial,
-    pub(crate) pm_rx: Option<embassy_stm32::usart::BufferedUartRx<'static>>,
-    // Dropping TX floats its GPIO even on boards which only listen.
-    pub(crate) _pm_tx: embassy_stm32::usart::BufferedUartTx<'static>,
-    #[cfg(feature = "za1")]
-    pub(crate) gestures: Serial,
-    pub(crate) storage: Bus,
-    #[cfg(any(feature = "meb1", feature = "za1"))]
-    pub(crate) climate: Bus,
-    /// Sensor supply, motor output and, on the 4 Pro, the buzzer's.
-    pub(crate) sensor: Output<'static>,
-    #[cfg(feature = "vb4")]
-    pub(crate) buzzer_enable: Output<'static>,
-    pub(crate) light: lights::Light,
-    pub(crate) _reserved: idle::Reserved,
-    pub(crate) key: Line,
-    pub(crate) other_keys: [Option<Input<'static>>; 2],
-}
-
 impl Ports {
-    /// Transfer the SPI bus and display control lines to the display task once.
-    pub fn take_oled(&mut self) -> Oled {
-        self.oled.take().expect("display already claimed")
-    }
-
     /// EEPROM and RFID bus.
     pub fn storage(&mut self) -> &mut Bus {
-        &mut self.storage
+        &mut self.storage.handle
     }
 
     /// Climate sensor bus, shared with storage on 4 and 4 Pro.
@@ -66,18 +21,18 @@ impl Ports {
         }
         #[cfg(any(feature = "mb5", feature = "vb4"))]
         {
-            &mut self.storage
+            &mut self.storage.handle
         }
     }
 
     /// OLED reset is active low.
     pub fn oled_reset(&mut self, asserted: bool) {
-        self.oled_rst.set_level(Level::from(!asserted));
+        self.oled_rst.handle.set_level(Level::from(!asserted));
     }
 
     /// Raw reset level. RFID controller variants differ in polarity.
     pub fn rfid_reset(&mut self, high: bool) {
-        self.rfid_rst.set_level(Level::from(high));
+        self.rfid_rst.handle.set_level(Level::from(high));
     }
 
     /// Enqueue a complete MIIO transmission. The UART interrupt drains it.
@@ -91,7 +46,7 @@ impl Ports {
                 return;
             }
         }
-        self.miio.write_all(bytes).expect("MIIO transmit");
+        self.miio.handle.write_all(bytes).expect("MIIO transmit");
         // The driver starts its interrupt only for an empty buffer, as it was
         // before the copy. Bytes left behind by that race go out now.
         io::send();
@@ -99,21 +54,14 @@ impl Ports {
 
     /// Take one buffered MIIO byte without waiting.
     pub fn uart_read(&mut self) -> Option<u8> {
-        io::byte(&mut self.miio)
-    }
-
-    /// Hand the sensor RX ring to its receiver task. The control task retains TX.
-    pub fn take_particle_rx(&mut self) -> embassy_stm32::usart::BufferedUartRx<'static> {
-        self.pm_rx
-            .take()
-            .expect("particle receiver already claimed")
+        io::byte(&mut self.miio.handle)
     }
 
     /// Send a question to the particle sensor. One is out at a time and fits the
     /// buffer, so this does not wait.
     #[cfg(any(feature = "mb5", feature = "vb4"))]
     pub fn pm_write(&mut self, bytes: &[u8; 4]) {
-        let _ = self._pm_tx.write_all(bytes);
+        let _ = self.pm_tx.handle.write_all(bytes);
     }
 
     /// Take one gesture byte on Smartmi. Other products have no such port.
@@ -145,7 +93,7 @@ impl Ports {
 
     /// The particle sensor runs while its line is high.
     pub fn sensor(&mut self, on: bool) {
-        self.sensor.set_level(Level::from(on));
+        self.sensor.handle.set_level(Level::from(on));
     }
 
     /// Start a tone.

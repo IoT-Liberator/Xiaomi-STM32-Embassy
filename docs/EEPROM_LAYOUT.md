@@ -9,12 +9,12 @@ before interpreting a buffer.
 
 | Profile | Codec and fields | Verified read region |
 | --- | --- | --- |
-| [3H](#1-3h-device-and-addressing) | [`eeprom-3h`](../mcu/crates/eeprom-3h/src/lib.rs) | `0x0000…0x1FFF` |
-| [Elite](#elite) | [`Layout::new(Model::Meb1)`](../mcu/crates/product-inputs/src/nv.rs) | `0x0000…0x016F` |
-| [4 and 4 Pro](#4-and-4-pro) | Same 42 address positions, separate RPM tables | `0x0000…0x00FF` |
-| [Smartmi](#smartmi) | Single-byte settings and six gas words | `0x0000…0x02FF` |
+| [3H](#1-3h-device-and-addressing) | [v17 word map](../mcu/crates/purifier-storage/src/layout/mb3.rs) | `0x0000…0x1FFF` |
+| [Elite](#elite) | [Startup slots](../mcu/crates/purifier-storage/src/layout/meb1.rs) | `0x0000…0x016F` |
+| [4 and 4 Pro](#4-and-4-pro) | [Shared 42-slot map](../mcu/crates/purifier-storage/src/layout/mb5_vb4.rs), separate RPM tables | `0x0000…0x00FF` |
+| [Smartmi](#smartmi) | [Single-byte settings and six gas words](../mcu/crates/purifier-storage/src/layout/za1.rs) | `0x0000…0x02FF` |
 
-Offsets are byte addresses. Multi-byte scalars are little-endian. [`purifier`](../mcu/apps/purifier/src/storage.rs)
+Offsets are byte addresses. Multi-byte scalars are little-endian. [`purifier`](../mcu/apps/purifier/src/storage/slots.rs)
 rounds each mapped prefix up to the next 16-byte boundary.
 The prefix size does not establish physical capacity. Device-specific
 values are excluded from this reference.
@@ -65,7 +65,7 @@ application's interpretation where available.
 | `0x02C0` | 16 | `0x55` | `COLA1` | M | `0x080193D8` ("Cola1") | opaque |
 | `0x1FE0` | 4 | `0x1D` | `BEEP_STATE` | H | setter `0x08018AE8`, read at boot | shared with all parked slots |
 
-The [3H adapter](../mcu/apps/purifier/src/mb3/control/settings.rs) divides level RPM
+The [3H adapter](../mcu/apps/purifier/src/storage/settings.rs) divides level RPM
 by four to obtain whole fan-clock Hz. Level 0 supplies Sleep, levels 1, 3
 and 4 supply the three Manual settings, and all six drive stepped Auto.
 The 3H wire order `10:1…10:6` reverses the EEPROM level order. Favorite
@@ -126,23 +126,25 @@ These two words fall outside the v17 slot map. They associate the
 
 ## 7. 3H application writes
 
-The [live cell map](../mcu/crates/eeprom-3h/src/settings.rs) contains 34
+The [live cell map](../mcu/crates/purifier-storage/src/layout/mb3.rs) contains 34
 aligned words including the two UID words. The hardware version at `0x0240`
 is read-only. The first word at `0x02E0` holds the display unit. The
 3H MIIO setter `15:12` accepts 0 or 1 and changes this field only when
 the country value is 1.
 
-The [3H writer](../mcu/apps/purifier/src/mb3/nv.rs) saves changed settings, speed
+The [3H writer](../mcu/apps/purifier/src/storage/eeprom.rs) saves changed settings, speed
 values, filter statistics and other mapped values as individual verified
 words. A panel factory reset uses the same path for changed settings.
 
-## Simulator layouts
+## Elite, 4, 4 Pro and Smartmi layouts
 
-The [layout codec](../mcu/crates/product-inputs/src/nv.rs) defines offsets
-and widths. [`Stored`](../mcu/crates/product-inputs/src/nv/settings.rs)
+The [layout codec](../mcu/crates/purifier-storage/src/layout.rs) checks the
+marker where available and selects the field map. [`Stored`](../mcu/crates/purifier-storage/src/layout/settings.rs)
 decodes recognised fields independently and encodes changes relative to
-the preceding settings. [Application storage](../mcu/apps/purifier/src/storage.rs)
-handles marker checks, display units, gas checkpoints and verified writes.
+the preceding settings. [Application storage](../mcu/apps/purifier/src/storage/slots.rs)
+requests counters, display units and country codes by property. It stages
+gas checkpoints and delegates [write verification](../mcu/crates/purifier-storage/src/sync.rs)
+to the shared storage service.
 Unknown values retain the caller's defaults in RAM without being rewritten
 on load.
 
@@ -201,7 +203,10 @@ field. Slots assigned to `0x1FE0` are outside the mapped prefix.
 | `0x0044` | 1 | Favorite index 0…14 |
 | `0x0045` | 1 | Gesture enable |
 | `0x0046` | 1 | Buzzer |
+| `0x0048` | 4 | Seconds switched on |
 | `0x01E0` | 1 | Power |
+| `0x0248` | 4 | Cleaned air in m³ |
+| `0x024C`, `0x0250` | 4 each | Sum and number of the PM2.5 samples |
 | `0x02A4` | 1 | Brightness, 0 bright through 2 off |
 | `0x02E0…0x02F7` | 24 | Six little-endian gas estimator words |
 
@@ -213,13 +218,13 @@ remain untouched.
 
 ## Verification
 
-[Layout tests](../mcu/crates/product-inputs/tests/nv.rs) and
-[settings tests](../mcu/crates/product-inputs/tests/settings.rs) use synthetic
+[Layout tests](../mcu/crates/purifier-storage/tests/layout.rs) and
+[settings tests](../mcu/crates/purifier-storage/tests/settings.rs) use synthetic
 images to check exact byte changes and preservation of adjacent fields.
-The [3H address test](../mcu/crates/eeprom-3h/tests/layout.rs) checks the
+The [3H address test](../mcu/crates/purifier-storage/tests/mb3.rs) checks the
 cells of the firmware against sections 2 to 4. The
-[3H capture tests](../mcu/crates/eeprom-3h/tests/captured_image.rs) read an
+[3H capture tests](../mcu/crates/purifier-storage/tests/captured_image.rs) read an
 image captured from a unit. Name the file in `AP3H_EEPROM_IMAGE` and run
-`cargo test -p eeprom-3h --test captured_image -- --nocapture` in `mcu/`.
+`cargo test -p purifier-storage --test captured_image -- --nocapture` in `mcu/`.
 Without the variable they print `SKIP`. With a file that is missing they
 fail. Captures are excluded from the repository.

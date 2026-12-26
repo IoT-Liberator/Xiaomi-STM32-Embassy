@@ -31,13 +31,13 @@ unit. A firmware links only the pictures of its own model.
 | Smartmi (za1) | None | 0–14 | `16:1`, 1 °C or 2 °F | Two GPIO keys and serial gestures |
 
 The [3H settings](MIIO_PARITY.md#3h-v17-compatibility) apply unit changes
-only when the country setting is 1. On the other four, [storage](../mcu/apps/purifier/src/storage.rs)
+only when the country setting is 1. On the other four, [storage](../mcu/apps/purifier/src/storage/slots.rs)
 persists the display unit on 4 and 4 Pro. Elite and Smartmi keep it in RAM.
 
-The [3H control task](../mcu/apps/purifier/src/mb3/control.rs) publishes status
-and requests through a mailbox. The [display task](../mcu/apps/purifier/src/mb3/oled.rs)
+The [3H control task](../mcu/apps/purifier/src/runtime/control.rs) publishes status
+and requests through a mailbox. The [display task](../mcu/apps/purifier/src/ui/display.rs)
 wakes after 100 ms or sooner on a key edge or mailbox change. On the other
-four boards the [Ports control loop](../mcu/apps/purifier/src/runtime/ports.rs)
+four boards the [polling loop](../mcu/apps/purifier/src/runtime/poll.rs)
 publishes the latest UI state and readings to the display task. The display
 task owns the framebuffer and transfer history. On 4 and
 4 Pro the contact of the upper grille selects the picture of the open cover.
@@ -190,6 +190,6 @@ The [pixel comparisons](../mcu/crates/ui/tests/golden.rs) check the
 [reference frames](../sim/golden/ui/) of all five models.
 `UI_GOLDEN_UPDATE=1 cargo test -p purifier-ui --test golden` rewrites them.
 [Profile tests](../mcu/crates/ui/tests/profile.rs) cover the mode list and the
-pictures. In simulation the [3H](../sim/cortexsim/tests/display.rs) and
-[the other four](../sim/cortexsim/tests/four_boards/panel_and_lights.rs) are compared with the same
+pictures. In simulation the [3H](../sim/cortexsim/tests/display/oled_frames.rs) and
+[the other four](../sim/cortexsim/tests/display/panel_and_lights.rs) are compared with the same
 frames as they reach the panel.

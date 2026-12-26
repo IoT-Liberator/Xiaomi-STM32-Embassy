@@ -1,8 +1,8 @@
 //! Independent expectations for shared CortexSim scenarios. Only the selector
 //! comes from slot-image. Values here must remain independent of firmware profiles.
-//! For the external board and the simulated peripherals see four_boards.rs and three_h.rs.
+//! For the external board and the simulated peripherals see image.rs and peripherals.rs.
 
-use super::any_board::Unit;
+use super::unit::Unit;
 use slot_image::{Hardware, Model};
 
 /// Which board to simulate, which column to test, and what the device must call itself.
@@ -53,7 +53,7 @@ pub fn assert_startup(text: &str) {
 
 type Property = (u32, u32);
 enum Properties {
-    ThreeH,
+    Slot,
     Smartmi,
     Modern { favorite: Property },
 }
@@ -79,7 +79,7 @@ pub fn expected(id: &str) -> Expected {
             spare_ram: 0x2001_0000,
             motor_irq: SPI4,
             buses: &[1, 3],
-            ids: Properties::ThreeH,
+            ids: Properties::Slot,
             set_filter_hours: (9, 2),
             cleaned_air: [(13, 1), (13, 2)],
             speed_per_hz: 1,
@@ -167,7 +167,7 @@ impl Unit {
 
     pub fn ids(&self) -> Ids {
         match self.expected().ids {
-            Properties::ThreeH => Ids {
+            Properties::Slot => Ids {
                 power: (2, 2),
                 mode: (2, 5),
                 pm25: (3, 6),
@@ -211,4 +211,21 @@ impl Unit {
             },
         }
     }
+}
+
+/// The first fan start may take up to 3000 ms:
+/// the firmware reads the 8 KiB EEPROM twice before it runs the motor, at
+/// 100 kHz (about 1.9 s), while the boot logo takes about 0.4 s of the same time
+/// (CortexSim's docs/SCENARIO_TIMING.md, `safety.rs`). Only waits for the first start use
+/// it; a scenario's own limit is kept when it is larger.
+pub const FIRST_START_MS: u64 = 3000;
+
+/// Fan clocks of the image, Hz: a quarter of the speed in rpm.
+pub mod hz {
+    /// Auto with the simulated sensor at rest, corrected to 50 µg/m³.
+    pub const AUTO: u32 = 192;
+    /// Sleep, also Auto in clean air and without a reading.
+    pub const LOWEST: u32 = 97;
+    /// Manual levels 1 to 3.
+    pub const MANUAL: [u32; 3] = [192, 400, 475];
 }

@@ -1,4 +1,4 @@
-//! The 4 Pro beyond `four_boards` and `restart.rs`: failed starts, the watchdog, a loader
+//! The 4 Pro beyond the shared suites and `restart.rs`: failed starts, the watchdog, a loader
 //! that uses all of RAM, an inherited state, the Wi-Fi module's supply and the tones. The
 //! original loader is not here: its content is not known, and a reset starts the
 //! application again.
@@ -7,19 +7,19 @@ mod harness;
 
 use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::product::ProductOptions;
-use harness::four_boards::{MiioLink, Sim, start_with_tag};
+use harness::{image::transfer_with_tag, sim::{MiioLink, TransferSim}};
 
 /// The record of failed starts: backup data registers 9 and 10.
 const RECORD: [u32; 2] = [0x4000_6C24, 0x4000_6C28];
 const PAGE: u32 = 0x0800_7800;
 
-fn start(f: impl FnOnce(&mut ProductOptions)) -> Sim {
-    start_with_tag("vb4", |o| {
+fn start(f: impl FnOnce(&mut ProductOptions)) -> TransferSim {
+    transfer_with_tag("vb4", |o| {
         o.after_reset = AfterReset::Boot;
         f(o);
     })
 }
-fn plain() -> Sim {
+fn plain() -> TransferSim {
     start(|_| {})
 }
 
@@ -27,7 +27,7 @@ fn count(n: u8) -> u32 {
     0xB07A << 16 | u32::from(n) << 8 | u32::from(!n)
 }
 
-impl Sim {
+impl TransferSim {
     fn record(&self) -> u32 {
         let [high, low] = RECORD.map(|at| self.reg(at));
         high << 16 | low
@@ -257,7 +257,7 @@ mod vb4 {
     fn plays_the_notes_of_the_original() {
         let mut s = plain();
         /// The notes heard since `from` (ps): whole Hz and ms.
-        fn heard(s: &Sim, from: u64) -> Vec<(u32, u32)> {
+        fn heard(s: &TransferSim, from: u64) -> Vec<(u32, u32)> {
             let b = s.b.buzzer.borrow();
             let end = s.b.now_ps();
             // The same note again is only the simulator's bookkeeping.
@@ -279,7 +279,7 @@ mod vb4 {
             out.iter().map(|n| (n.0, (n.1 as f64 / 1e9).round() as u32)).collect()
         }
         #[track_caller]
-        fn expect(s: &mut Sim, what: &str, notes: &[(u32, u32)]) {
+        fn expect(s: &mut TransferSim, what: &str, notes: &[(u32, u32)]) {
             let from = s.b.now_ps();
             if !what.is_empty() {
                 s.b.host.queue.push_back(format!("down set_properties {what}"));

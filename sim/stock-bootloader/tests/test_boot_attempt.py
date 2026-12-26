@@ -10,7 +10,7 @@ from stockboot import image
 from stockboot.host import ACK, CRC_REQ, Host
 from scenario import (BIG, LIMIT, OFFER, PRIMARY_SECTORS, RECORD_ADDR, STAGING_SECTORS,
                       assert_exact, assert_loader_sectors_untouched, encode, erased, flag, flag_writes, machine,
-                      programmed, silent)
+                      programmed, silent, record, record_bytes, start_until_stack_replaced, assert_silent_recovery)
 
 @pytest.mark.parametrize('initial,returned,expected', [
     (0, False, 1), (0xFFFFFFFF, False, 1),
@@ -57,32 +57,6 @@ def test_the_attempt_counter_rises_and_returns_to_the_loader_at_its_limit(packed
         assert [uc.reg_read(r) for r in regs] == [0xAABB0000 + i for i in range(8)]
 
 
-def record_bytes(count):
-    return struct.pack('<I', encode(count))
-
-
-def record(m):
-    return bytes(m.uc.mem_read(RECORD_ADDR, 4))
-
-
-def start_until_stack_replaced(m, packed_image):
-    """Stop at hand-off, then step only as far as the application's stack switch."""
-    m.stop_at_app = True
-    out = m.run(BIG)
-    reset = struct.unpack_from('<I', packed_image, 0x204)[0]
-    assert out.kind == 'APP_ENTERED' and out.pc == reset & ~1
-    sp = struct.unpack_from('<I', packed_image, 0x200)[0]
-    assert m.uc.reg_read(UC_ARM_REG_SP) != sp
-    m.stop_at_app = False
-    for _ in range(300):
-        pc = m.uc.reg_read(UC_ARM_REG_PC)
-        m._last_block = (None, 0)
-        m.uc.emu_start(pc | 1, 0xFFFFFFF0, count=1)
-        if m.uc.reg_read(UC_ARM_REG_SP) == sp:
-            return
-    pytest.fail('application did not replace the stack within 300 instructions')
-
-
 @pytest.mark.stock
 @pytest.mark.parametrize('initial', [record_bytes(2) + bytes(12), bytes(range(16))],
                          ids=['valid-record', 'arbitrary-pattern'])
@@ -119,36 +93,7 @@ def test_the_loader_gets_its_window_after_three_unhealthy_boots(boot, packed_ima
     # No hook on RAM writes here: with one, even if it does nothing, Unicorn 2.1.4 runs the bootloader
     # differently. test_the_attempt_counter_rises_and_returns_to_the_loader_at_its_limit lists every write of the stage for this record.
     # Hooks belong to a particular Unicorn instance, so install this one after the last reset.
-    app_flash_writes = []
-
-    def observe_flash(uc, access, address, size, value, _):
-        pc = uc.reg_read(UC_ARM_REG_PC)
-        if image.PRIMARY <= pc < image.PRIMARY + len(packed_image):
-            app_flash_writes.append((pc, address, size, value))
-
-    m.uc.hook_add(UC_HOOK_MEM_WRITE, observe_flash, begin=image.FLASH_BASE,
-                  end=image.FLASH_BASE + image.FLASH_SIZE - 1)
-    first_poll_records = []
-    on_line = host._on_line
-
-    def observe_poll(usart, line):
-        if line == b'get_down' and not first_poll_records:
-            first_poll_records.append(record(m))
-        on_line(usart, line)
-
-    host._on_line = observe_poll
-    m.stop_at_app = False
-    out = m.run(BIG)
-    assert out.kind == 'RESET_REQUESTED'
-    assert host.lines == [b'get_down'] * 100 and host.polls == 100
-    assert first_poll_records == [record_bytes(0)] and record(m) == record_bytes(0)
-    assert erased(m.boot_events()) == [2] and flag_writes(m.boot_events()) == [0] and flag(m) == 0
-    assert not app_flash_writes
-    assert not [e for e in m.boot_events()
-                if e.kind in ('erase', 'program', 'rejected')
-                and image.PRIMARY <= e.pc < image.PRIMARY + len(packed_image)]
-    assert_loader_sectors_untouched(m)
-    assert_exact(m)
+    assert_silent_recovery(m, packed_image, host)
 
     m.reboot(keep_ram=True)
     assert record(m) == record_bytes(0)

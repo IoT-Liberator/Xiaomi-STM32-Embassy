@@ -1,14 +1,14 @@
 //! Rows of docs/FUNCTIONS.md: the model line and what service 91 adds for our companion
 //! (docs/MIIO_EXTENSIONS.md), but for its curves.
 
-use crate::harness::any_board::{MiioLink, Other, Setup, ThreeH, Unit, both};
+use crate::harness::unit::{MiioLink, Transfer, Setup, Slot, Unit, both};
 use crate::harness::is_version;
 
 impl Unit {
     fn frame(&mut self) -> Vec<u8> {
         match &mut self.board {
-            ThreeH(s) => s.b.oled.borrow().ram_frame(96),
-            Other(s) => s.b.display.frame(),
+            Slot(s) => s.b.oled.borrow().ram_frame(96),
+            Transfer(s) => s.b.display.frame(),
         }
     }
     /// Whether the display ever shows something else than now within `ms`.
@@ -161,8 +161,8 @@ pub fn identify_on_the_display() -> bool {
         return false;
     }
     let lit = |u: &Unit| match &u.board {
-        ThreeH(s) => s.b.oled.borrow().on,
-        Other(s) => s.b.display.on(),
+        Slot(s) => s.b.oled.borrow().on,
+        Transfer(s) => s.b.display.on(),
     };
     let mut previous = lit(&u);
     let mut changes = 0;

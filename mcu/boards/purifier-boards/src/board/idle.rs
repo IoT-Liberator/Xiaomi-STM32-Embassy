@@ -107,6 +107,8 @@ macro_rules! active_high {
 }
 
 #[cfg(feature = "meb1")]
+active_high!(PA1, GPIOA, 1);
+#[cfg(feature = "meb1")]
 active_high!(PB3, GPIOB, 3);
 #[cfg(feature = "meb1")]
 active_high!(PC11, GPIOC, 11);

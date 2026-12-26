@@ -2,9 +2,9 @@
 //! The 3H gets its version from its slot header in update_entry.rs.
 
 /// Power-on reset. The slot loader also treats a brown-out as a fresh start.
-#[cfg(feature = "ports")]
+#[cfg(feature = "backup-registers")]
 const POWER: u32 = 1 << 27;
-#[cfg(not(feature = "ports"))]
+#[cfg(not(feature = "backup-registers"))]
 pub(super) const POWER: u32 = 1 << 25 | 1 << 27;
 /// A stalled application is reset by the independent watchdog.
 pub(super) const WATCHDOG_RESET: u32 = 1 << 29;
@@ -13,9 +13,9 @@ pub(super) const WATCHDOG_RESET: u32 = 1 << 29;
 #[must_use]
 pub fn take_reset_cause() -> u8 {
     // Pre-init on the backup-register boards consumes the flags and keeps a copy.
-    #[cfg(feature = "ports")]
+    #[cfg(feature = "backup-registers")]
     let flags = super::start::reset_flags();
-    #[cfg(not(feature = "ports"))]
+    #[cfg(not(feature = "backup-registers"))]
     let flags = {
         let rcc = embassy_stm32::pac::RCC;
         let flags = rcc.csr().read().0;
@@ -47,7 +47,7 @@ pub fn unique_id() -> [u8; 12] {
 
 /// Length and CRC-32 of the running application, as its transfer file has them:
 /// the program with its padding, without the file's own checksums.
-#[cfg(feature = "ports")]
+#[cfg(feature = "backup-registers")]
 #[must_use]
 pub fn program(target: slot_image::product::Target) -> (u32, u32) {
     unsafe extern "C" {

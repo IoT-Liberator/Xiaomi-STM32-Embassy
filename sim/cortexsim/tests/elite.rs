@@ -7,7 +7,7 @@ mod harness;
 
 use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::cosim::cut_power;
-use harness::four_boards::{MiioLink, Sim, start_with_tag};
+use harness::{image::transfer_with_tag, sim::{MiioLink, TransferSim}};
 use harness::{crc32, image};
 
 const AREA: u32 = 0x0804_0000;
@@ -20,7 +20,7 @@ const NAK: u8 = 0x15;
 const CAN: u8 = 0x18;
 
 struct Unit {
-    sim: Sim,
+    sim: TransferSim,
     /// Bytes of the link that a scenario has seen.
     seen: usize,
 }
@@ -55,7 +55,7 @@ fn block(number: usize, data: &[u8]) -> Vec<u8> {
 impl Unit {
     /// Running, with the fan on.
     fn new() -> Self {
-        let mut u = Unit { sim: start_with_tag("meb1", |o| o.after_reset = AfterReset::Boot), seen: 0 };
+        let mut u = Unit { sim: transfer_with_tag("meb1", |o| o.after_reset = AfterReset::Boot), seen: 0 };
         // Left there by an earlier update.
         for (i, word) in [0xAAAA_AAAAu32, 1, 2].into_iter().enumerate() {
             u.sim.b.mcu.load(&word.to_le_bytes(), MARK + 4 * i as u32);

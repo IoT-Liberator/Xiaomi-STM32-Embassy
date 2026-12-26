@@ -46,7 +46,7 @@ pub(crate) static EVENTS: Events = Events::new();
 pub(crate) struct Events {
     pulses: AtomicU32,
     contacts: AtomicU8,
-    #[cfg(any(test, feature = "ports"))]
+    #[cfg(any(test, feature = "polled-io"))]
     key: AtomicU8,
 }
 
@@ -55,7 +55,7 @@ impl Events {
         Self {
             pulses: AtomicU32::new(0),
             contacts: AtomicU8::new(0),
-            #[cfg(any(test, feature = "ports"))]
+            #[cfg(any(test, feature = "polled-io"))]
             key: AtomicU8::new(0),
         }
     }
@@ -68,7 +68,7 @@ impl Events {
         if open != 0 {
             self.contacts.fetch_or(open, Relaxed);
         }
-        #[cfg(any(test, feature = "ports"))]
+        #[cfg(any(test, feature = "polled-io"))]
         if pending & lines.key != 0 {
             self.key.store(1, Relaxed);
         }
@@ -86,7 +86,7 @@ impl Events {
         self.contacts.swap(0, Relaxed) | u8::from(door) | (u8::from(lid) << 1)
     }
 
-    #[cfg(any(test, feature = "ports"))]
+    #[cfg(any(test, feature = "polled-io"))]
     pub(crate) fn keys(&self, down: [bool; 3]) -> u8 {
         self.key.swap(0, Relaxed)
             | u8::from(down[0])

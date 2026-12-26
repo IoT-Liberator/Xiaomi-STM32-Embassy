@@ -11,7 +11,7 @@ from stockboot import flash, image
 from stockboot.host import Host
 from stockboot.machine import Outcome
 from test_packed_image import Startup
-from test_boot_attempt import record, record_bytes
+from scenario import record, record_bytes
 
 pytestmark = pytest.mark.stock
 

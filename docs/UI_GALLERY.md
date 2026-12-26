@@ -184,7 +184,7 @@ Off lets the display go dark after two seconds.
   by the [UI tests](../mcu/crates/ui/tests/golden.rs) and the animations
   produced by the [gallery example](../mcu/crates/ui/examples/gallery.rs).
   These are deterministic renders, including the zero-only pairing fixture.
-  The [simulated display suite](../sim/cortexsim/tests/display.rs) separately
+  The [simulated display suite](../sim/cortexsim/tests/display/oled_frames.rs) separately
   checks frames transmitted by the running firmware.
 - To regenerate the animations, install ImageMagick 7
   and run the following from the repository root. The command leaves the

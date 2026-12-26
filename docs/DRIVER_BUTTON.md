@@ -15,10 +15,10 @@ and selected events. It has no raw key stream.
 
 ## 3H sampling and debounce
 
-The [back button task](../mcu/apps/purifier/src/mb3/button.rs) treats PC12 as active
+The [back button task](../mcu/apps/purifier/src/ui/button.rs) treats PC12 as active
 low, an inferred [3H polarity](PINMAP_AC-M6-B01.md). It samples PC12 with a
 10 ms delay after each sample. A change must remain stable for 30 ms. Returning
-to the old level cancels a pending change. The [touch task](../mcu/apps/purifier/src/mb3/touch.rs)
+to the old level cancels a pending change. The [touch task](../mcu/apps/purifier/src/ui/touch.rs)
 reads an initial state, then waits for a rising edge. While held, another edge
 or a 50 ms timer triggers a read. Touch has no additional debounce. The bus
 timeout is 5 ms. A failed read counts as released. The task waits 1 s after a
@@ -54,7 +54,7 @@ failed read. Bit 0 in the resulting active-high mask is the first key in the tab
 
 [Controls::sample](../mcu/crates/ui/src/panel/controls.rs) measures elapsed
 time between observations. It waits for all keys to be up initially and after
-an ambiguous overlap. The Ports control loop samples the keys between sensor reads.
+an ambiguous overlap. The polling loop samples the keys between sensor reads.
 The display and motor each run in a separate task.
 
 [Smartmi gesture frames](../mcu/crates/product-inputs/src/lib.rs) contain five

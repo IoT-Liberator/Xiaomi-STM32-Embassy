@@ -8,8 +8,9 @@ identity and a hardware probe are unnecessary for these tests.
 ## Host tests, Arm build and packing
 
 Install `flip-link` as described in the [quick start](../README.md#build-a-controller).
-The host tests and the lint cover all five boards. The other commands
-build and check 3H, as in the [Rust workflow](CI.md).
+Host tests and lint run alongside the board builds. The [board reference](BUILD_TARGETS.md)
+lists the ELF paths. The optional [register probe](../mcu/boards/purifier-boards/PORTS.md)
+reads all five release ELFs to check the compiled pin and timing configuration.
 
 ```sh
 (
@@ -19,32 +20,21 @@ build and check 3H, as in the [Rust workflow](CI.md).
   cargo xtask fmt --check
   cargo xtask lint
   cargo xtask test
-  cargo xtask build
-  cargo xtask size
-  cargo xtask pack
-  cargo xtask faults
+  for board in mb3 meb1 mb5 vb4 za1
+  do
+    cargo xtask build --board "$board"
+    cargo xtask size --board "$board"
+    cargo xtask faults --board "$board"
+    cargo xtask pack --board "$board"
+    file="$board.bin"
+    if [ "$board" = mb3 ]; then file=app-3h.slot.bin; fi
+    cargo xtask verify --board "$board" "target/pack/$file"
+  done
 )
 ```
 
 The dependency checks run separately through `cargo deny --locked check`
 and `cargo audit` in `mcu/`.
-
-## Check the other four boards
-
-Run the following loop from `mcu/`. The [board reference](BUILD_TARGETS.md)
-lists the ELF paths. The optional [register probe](../mcu/boards/purifier-boards/PORTS.md)
-uses all four release ELFs and tests the compiled pin and timing configuration.
-
-```sh
-export XTASK_LOCKED=1
-for board in meb1 mb5 vb4 za1
-do
-    cargo xtask pack --board "$board"
-    cargo xtask verify --board "$board" "target/pack/$board.bin"
-done
-```
-
-Return to the repository root for the Python examples.
 
 ## Test the packed 3H application
 

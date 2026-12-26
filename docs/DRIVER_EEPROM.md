@@ -33,25 +33,25 @@ A successful MIIO setter acknowledges a change in RAM before EEPROM confirmation
 
 ## 3H
 
-The [I2C1 task](../mcu/apps/purifier/src/mb3/i2c1.rs) interleaves EEPROM chunks,
+The [I2C1 task](../mcu/apps/purifier/src/runtime/shared_bus.rs) interleaves EEPROM chunks,
 climate steps and reader accesses. A clean boot read takes 1024 transactions,
 about two seconds at 100 kHz. A blocking transfer has a 5 ms timeout and yields
 afterwards. The motor supervisor runs on a separate interrupt executor.
 
-The [3H loader](../mcu/apps/purifier/src/mb3/nv.rs) makes up to three verified loads,
+The [3H loader](../mcu/apps/purifier/src/storage/eeprom.rs) makes up to three verified loads,
 100 ms apart. The controller
 requests zero speed until this finishes. A host or panel command accepted
 during the read takes precedence over the corresponding stored field.
 The first persistence pass compares the resulting settings with the boot
 image. A recognised image supplies the
-[stored settings and RPM values](../mcu/apps/purifier/src/mb3/control/settings.rs).
+[stored settings and RPM values](../mcu/apps/purifier/src/storage/settings.rs).
 An unreadable image or a verified image with a missing marker leaves the
 boot defaults in effect (off, Auto), disables EEPROM writes and sets
 bit 5 of the [service 91 fault mask](MIIO_EXTENSIONS.md) at `91:3`.
 A blank device follows the missing-marker path. The firmware retains a
 verified startup snapshot and logs its digest. MIIO has no full-image readout.
 
-The [storage service](../mcu/crates/purifier-sensors/src/storage.rs) writes
+The [storage service](../mcu/crates/purifier-storage/src/sync.rs) writes
 changed four-byte cells. For each of up to three write attempts it polls for
 read-back every 2 ms, up to ten reads. A mismatching reply ends that attempt.
 The task scans pending changes on request and every five seconds. It keeps
@@ -65,7 +65,7 @@ participates in the write path.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[The storage task](../mcu/apps/purifier/src/storage.rs) verifies a prefix
+[The storage task](../mcu/apps/purifier/src/storage/slots.rs) verifies a prefix
 rounded up to a 16-byte boundary before processing operator inputs. It rejects
 the 3H marker on all four targets. Elite and Smartmi also reject the 4 family
 marker. Neither has a verified positive identity marker here, so an erased
@@ -82,16 +82,18 @@ The cursor advances after each attempt so an unreadable cell cannot starve
 the following ones. After an unverified write, the field stays dirty even
 if the requested value returns to its last verified value. Smartmi checkpoints
 its 24-byte gas record as one page-local write on a power-off transition.
-The [settings codec](../mcu/crates/product-inputs/src/nv/settings.rs) leaves
+The [settings codec](../mcu/crates/purifier-storage/src/layout/settings.rs) leaves
 unknown values and neighbouring bytes intact when a setting is unchanged.
 
 ## Simulation coverage
 
 - [Driver tests](../mcu/crates/drivers/ee24/tests/driver.rs) cover addressing,
   range checks, bus errors and page boundaries.
+- [Synchronisation tests](../mcu/crates/purifier-storage/tests/sync.rs) cover
+  verified writes, failed read-back and changes that arrive during a write.
 - [3H EEPROM scenarios](../sim/cortexsim/tests/settings_memory.rs) exercise both passes,
   blank and inconsistent images, climate polling and delayed motor start.
-- [Product scenarios](../sim/cortexsim/tests/four_boards/start_and_link.rs) seed model-specific
+- [Product scenarios](../sim/cortexsim/tests/link/start_and_link.rs) seed model-specific
   prefixes and check persisted byte counts, selected values and saved power.
 - The [EEPROM model](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ee24.rs)
   withholds its acknowledgement during a write cycle, wraps writes inside a page

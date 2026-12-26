@@ -37,7 +37,7 @@ the page back before confirming a write.
 
 ## 3H tag contents and schedule
 
-The [3H reader task](../mcu/apps/purifier/src/mb3/rfid.rs) holds reset high for
+The [3H reader task](../mcu/apps/purifier/src/storage/tag_task.rs) holds reset high for
 10 ms, drives it low and waits 20 ms. It scans at boot, after the filter
 door closes and on request from the filter task, normally every 300 running
 seconds. It asks the reader to turn the field off after each scan.
@@ -67,7 +67,7 @@ a shortened interval and retain 80 after restart.
 
 ## Start of the reader
 
-The [probe state machine](../mcu/apps/purifier/src/storage/tag.rs) advances
+The [probe state machine](../mcu/apps/purifier/src/storage/tag_poll.rs) advances
 one step at a time alongside the motor and settings loop. A CLRC663 probe
 asserts reset high, releases it low and checks register `0x7F` for `0x18`
 or `0x1A`. The FIFO register is `0x05`. Elite first probes the opposite
@@ -111,6 +111,6 @@ write on other hardware.
 [Reader tests](../mcu/crates/drivers/clrc663/tests/reader.rs) exercise
 register traffic and frame handling. [Scan tests](../mcu/crates/purifier-sensors/tests/rfid.rs)
 cover UID matching and write verification. [Product tests](../mcu/crates/product-inputs/tests/profiles.rs)
-cover reader selection, and [the simulation](../sim/cortexsim/tests/four_boards/filter_tag.rs)
+cover reader selection, and [the simulation](../sim/cortexsim/tests/filter/filter_tag.rs)
 exercises the no-tag motor rule. No simulator result establishes electrical
 compatibility with the reader fitted to a particular unit.

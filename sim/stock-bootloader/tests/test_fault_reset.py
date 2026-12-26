@@ -5,10 +5,9 @@ import pytest
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_PRIMASK
 
-from scenario import (BIG, RECORD_ADDR, assert_exact, assert_loader_sectors_untouched, encode, erased, flag,
-                      flag_writes, machine, silent)
+from scenario import (RECORD_ADDR, assert_exact, assert_loader_sectors_untouched, assert_silent_recovery,
+                      encode, machine, record, record_bytes, silent, start_until_stack_replaced)
 from stockboot import image
-from test_boot_attempt import record, record_bytes, start_until_stack_replaced
 from test_packed_image import Startup
 
 
@@ -138,33 +137,7 @@ def test_three_faulting_starts_reach_the_loader_window(boot, packed_image):
         assert record(m) == record_bytes(count)
 
     # Watch the fourth entry and the loader's own flag operations separately.
-    app_flash_writes = []
-    def observe_flash(uc, access, address, size, value, _):
-        pc = uc.reg_read(UC_ARM_REG_PC)
-        if image.PRIMARY <= pc < image.PRIMARY + len(packed_image):
-            app_flash_writes.append((pc, address, size, value))
-
-    m.uc.hook_add(UC_HOOK_MEM_WRITE, observe_flash, begin=image.FLASH_BASE,
-                  end=image.FLASH_BASE + image.FLASH_SIZE - 1)
-    first_poll_records = []
-    on_line = host._on_line
-    def observe_poll(usart, line):
-        if line == b'get_down' and not first_poll_records:
-            first_poll_records.append(record(m))
-        on_line(usart, line)
-    host._on_line = observe_poll
-    m.stop_at_app = False
-    out = m.run(BIG)
-    assert out.kind == 'RESET_REQUESTED'
-    assert host.lines == [b'get_down'] * 100 and host.polls == 100
-    assert first_poll_records == [record_bytes(0)] and record(m) == record_bytes(0)
-    assert erased(m.boot_events()) == [2] and flag_writes(m.boot_events()) == [0] and flag(m) == 0
-    assert not app_flash_writes
-    assert not [e for e in m.boot_events()
-                if e.kind in ('erase', 'program', 'rejected')
-                and image.PRIMARY <= e.pc < image.PRIMARY + len(packed_image)]
-    assert_loader_sectors_untouched(m)
-    assert_exact(m)
+    assert_silent_recovery(m, packed_image, host)
 
     m.reboot(keep_ram=True)
     assert record(m) == record_bytes(0)

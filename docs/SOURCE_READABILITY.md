@@ -1,14 +1,29 @@
 # Reading a controller from request to physical output
 
-**Can an accepted command start a motor?** A request alone cannot answer the question. Follow the input that produced it, the component that can refuse it and the observable output. The [contributor guide](../AGENTS.md) defines the ownership boundaries. Two examples show how to read across them.
+**Can an accepted command start a motor?** A request alone cannot answer the question. Follow the input that produced it, the component that can refuse it and the observable output. The [contributor guide](../AGENTS.md) defines the ownership boundaries. Three examples show how to read across them.
 
 ## When does a restart request take effect?
 
-On the 3H, a stalled fan can remain inhibited across a warm reset. [Boot state](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs) retains the latch in RAM. In the [3H motor adapter](../mcu/apps/purifier/src/mb3/mod.rs), `MotorPort::report` records latch changes. On startup, `supervisor_task` restores the latch before the first motor pass. A power-on reset has different semantics.
+On the 3H, a stalled fan can remain inhibited across a warm reset. [Boot state](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs) retains the latch in RAM. In the [shared motor supervisor](../mcu/apps/purifier/src/motor.rs), `MotorPort::report` records latch changes. On startup, `supervisor_task` restores the latch before the first motor pass. A power-on reset has different semantics.
 
 With the fault displayed and door closed, holding Touch for three seconds and [releasing it](../mcu/crates/ui/src/keys/panel/release.rs) offers a restart. The [press handler](../mcu/crates/ui/src/keys/panel.rs) consumes the pending action. Only Touch before the deadline emits the effect. The [gesture test](../mcu/crates/ui/tests/gestures.rs) compares 4,999 ms with 5,000 ms without a timer tick between edges. A test that advanced the timer throughout the wait could miss an error in the edge handler.
 
-[Panel effects](../mcu/apps/purifier/src/mb3/control.rs) reach the [supervisor pass](../mcu/crates/purifier-core/src/motor.rs) through a one-shot request. [The motor resource](../mcu/boards/purifier-boards/src/resources/motor.rs) still checks contacts before applying drive. A gesture test proves the timing of the request. Evidence of motor motion requires an observation beyond that test.
+[Panel effects](../mcu/apps/purifier/src/runtime/control.rs) reach the [supervisor pass](../mcu/crates/purifier-core/src/motor.rs) through a one-shot request. [The motor resource](../mcu/boards/purifier-boards/src/resources/motor.rs) still checks contacts before applying drive. A gesture test proves the timing of the request. Evidence of motor motion requires an observation beyond that test.
+
+## Can restoration overwrite a live command?
+
+Every image enters [the same runtime](../mcu/apps/purifier/src/runtime/ports.rs).
+The 3H has to accept commands during the full EEPROM read. The
+[shared bus task](../mcu/apps/purifier/src/runtime/shared_bus.rs) interleaves
+climate samples and tag reads with that read. The [settings adapter](../mcu/apps/purifier/src/storage/settings.rs)
+restores only fields untouched by live requests. Boards that read a
+[prefix](../mcu/apps/purifier/src/storage/slots.rs) complete restoration
+before their first control pass.
+
+Follow both paths into [the same writer](../mcu/crates/purifier-storage/src/sync.rs).
+A [layout](../mcu/crates/purifier-storage/src/layout.rs) defines which fields
+can change. A successful bus transaction alone cannot confirm the bytes
+stored on the device. Inspect the readback and the [failure cases](../mcu/crates/purifier-storage/tests/sync.rs).
 
 ## Who receives a firmware update?
 

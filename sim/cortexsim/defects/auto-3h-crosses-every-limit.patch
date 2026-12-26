@@ -1,6 +1,6 @@
 Board: mb3
-Suite: particles
-Fails: auto_steps_are_those_of_the_original: wrong steps:
+Suite: curve
+Fails: mb3::auto_steps_are_those_of_the_original: wrong steps:
 
 --- a/mcu/crates/purifier-core/src/hz_speed_table.rs
 +++ b/mcu/crates/purifier-core/src/hz_speed_table.rs

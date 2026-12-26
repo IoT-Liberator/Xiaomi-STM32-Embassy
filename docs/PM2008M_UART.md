@@ -1,6 +1,6 @@
 # PM2008M UART protocol
 
-Only the [3H PM task](../mcu/apps/purifier/src/mb3/pm.rs) sends Cubic requests,
+Only the [3H PM task](../mcu/apps/purifier/src/sensors/particles.rs) sends Cubic requests,
 and only for an H43 sensor detected on its first valid frame. The replacement
 PM2008MZ V3 normally sends [Plantower-style frames](PMS5003_UART.md).
 On that sensor even an identity read stops the spontaneous stream.

@@ -9,7 +9,7 @@ peripherals and clocks enabled, and its own stack pointer.
 ## The start-up vector table
 
 A request on one of the enabled lines can arrive before our first instruction. The table the bootloader selects is
-therefore a start-up-only table (`purifier/src/mb3/startup.rs`, section `.early_vectors`, region `EARLY` in `memory.x`):
+therefore a start-up-only table (`purifier/src/boot/slot_entry.rs`, section `.early_vectors`, region `EARLY` in `memory.x`):
 
 | Entry | Stub | What it does |
 |---|---|---|

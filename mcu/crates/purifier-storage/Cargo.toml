@@ -1,0 +1,20 @@
+[package]
+name = "purifier-storage"
+description = "Purifier EEPROM layouts, settings and verified synchronisation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+drv-ee24.workspace = true
+embedded-hal-async.workspace = true
+purifier-core.workspace = true
+purifier-profiles.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true
+
+[lints]
+workspace = true

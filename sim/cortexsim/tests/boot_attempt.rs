@@ -4,7 +4,7 @@
 //! The machine starts without a host on the link; a step brings it up.
 
 mod harness;
-use harness::three_h::*;
+use harness::{image::slot_without_host, profile::hz, sim::{MiioLink, SlotSim}};
 
 const DEMAND_HZ: u32 = hz::AUTO;
 // RECORD_ADDR from mcu/boards/purifier-boards/src/boot/boot_attempt.rs, MAGIC and LIMIT
@@ -15,11 +15,11 @@ const ONE: u32 = 0xB07A_01FE;
 const TWO: u32 = 0xB07A_02FD;
 const THREE: u32 = 0xB07A_03FC;
 
-fn record_should_be(s: &Sim, word: u32) {
+fn record_should_be(s: &SlotSim, word: u32) {
     assert_eq!(s.read32(RECORD), word, "wrong record word");
 }
 
-fn wait_for_healthy_record(s: &mut Sim) {
+fn wait_for_healthy_record(s: &mut SlotSim) {
     for _ in (0..5000).step_by(50) {
         if s.read32(RECORD) == ZERO {
             return;
@@ -29,12 +29,12 @@ fn wait_for_healthy_record(s: &mut Sim) {
     panic!("healthy mark missing");
 }
 
-fn loader_pc_should_be_stopped(s: &Sim) {
+fn loader_pc_should_be_stopped(s: &SlotSim) {
     assert_eq!(s.pc(), 0x0800_010C, "loader did not regain control");
 }
 
 /// The ESP32 starts answering from now on.
-fn host_comes_up(s: &mut Sim) {
+fn host_comes_up(s: &mut SlotSim) {
     s.host_start();
     let now = s.now_ms();
     s.wait_line("get_down", 4000, now).unwrap();
@@ -42,7 +42,7 @@ fn host_comes_up(s: &mut Sim) {
 
 #[test]
 fn a_fresh_start_counts_one_attempt_and_marks_it_healthy() {
-    let mut s = prepare();
+    let mut s = slot_without_host();
     s.run(500);
     record_should_be(&s, ONE);
     s.run(2000);
@@ -57,7 +57,7 @@ fn a_fresh_start_counts_one_attempt_and_marks_it_healthy() {
 
 #[test]
 fn an_earlier_unhealthy_attempt_is_counted() {
-    let mut s = prepare();
+    let mut s = slot_without_host();
     s.write32(RECORD, TWO);
     s.run(500);
     record_should_be(&s, THREE);
@@ -69,7 +69,7 @@ fn an_earlier_unhealthy_attempt_is_counted() {
 /// is never cleared and the MCU stops the fan and resets.
 #[test]
 fn without_an_answer_from_the_host_the_boot_stays_counted_and_resets() {
-    let mut s = prepare();
+    let mut s = slot_without_host();
     s.run(59_000);
     record_should_be(&s, ONE);
     s.run(1500);
@@ -79,7 +79,7 @@ fn without_an_answer_from_the_host_the_boot_stays_counted_and_resets() {
 
 #[test]
 fn a_damaged_record_is_a_fresh_start() {
-    let mut s = prepare();
+    let mut s = slot_without_host();
     s.write32(RECORD, 0xB07A_0300);
     s.run(500);
     record_should_be(&s, ONE);
@@ -88,7 +88,7 @@ fn a_damaged_record_is_a_fresh_start() {
 
 #[test]
 fn after_three_unhealthy_attempts_control_returns_to_the_loader() {
-    let mut s = prepare();
+    let mut s = slot_without_host();
     s.write32(RECORD, THREE);
     s.preset_stock_handoff();
     s.install_loader_epilogue();
