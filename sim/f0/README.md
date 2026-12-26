@@ -41,7 +41,8 @@ device loader or actuator driver. Never convert the probe to a device image.
 [Numeric and named transcripts](comparison/scenarios.rs) specify expected model,
 MCU and BLE lines independently for each simulated reference revision.
 [Session tests](scenarios/reports.rs) check coalesced changes, missing and late
-acknowledgements, and observations that arrive while a report is in flight.
+acknowledgements, repeated losses of a correction back to the original value,
+and observations that disappear or change while a report is in flight.
 The simulation starts with power off. It uses project poll and reply intervals.
 It does not reproduce every stock host query, retry period or autonomous restore.
 

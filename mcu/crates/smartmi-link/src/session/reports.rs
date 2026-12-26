@@ -5,7 +5,7 @@ use core::fmt::{self, Write};
 use super::{Link, Phase, reply_deadline};
 use crate::{Dialect, Event, Frame, Properties, Value, wire::Line};
 
-/// The application selects fields and their wire order. Read-only telemetry
+/// The application supplies a stable field order for the whole session. Read-only telemetry
 /// that is unavailable is omitted until a valid reading arrives.
 pub enum Fields {
     /// Service and property IDs following `properties_changed`.
@@ -18,6 +18,9 @@ pub enum Fields {
 pub struct Reports<A> {
     confirmed: A,
     sent: Option<A>,
+    // Every field the peer might have observed since its last timely ACK.
+    // Replacing the sent snapshot alone would lose a correction on retry.
+    unconfirmed: u64,
     event: Option<Event>,
 }
 
@@ -27,6 +30,7 @@ impl<A: Properties> Reports<A> {
         Self {
             confirmed: initial.clone(),
             sent: None,
+            unconfirmed: 0,
             event: None,
         }
     }
@@ -50,6 +54,7 @@ impl<A: Properties> Reports<A> {
             Phase::AwaitReport { .. } => {
                 if let Some(sent) = self.sent.take() {
                     self.confirmed = sent;
+                    self.unconfirmed = 0;
                 }
             }
             Phase::AwaitEvent { .. } => self.event = None,
@@ -66,7 +71,8 @@ impl<A: Properties> Reports<A> {
                     };
                     return Line::from_line(line);
                 }
-                let report = self.changes(state).ok()??;
+                let (report, pending) = self.changes(state).ok()??;
+                self.unconfirmed = pending;
                 self.sent = Some(state.clone());
                 link.phase = Phase::AwaitReport {
                     deadline: reply_deadline(now_ms),
@@ -78,26 +84,38 @@ impl<A: Properties> Reports<A> {
         reply
     }
 
-    fn changed(&self, current: &A, read: impl Fn(&A) -> Result<Value, i32>) -> Option<Value> {
+    fn changed(
+        &self,
+        index: usize,
+        current: &A,
+        pending: &mut u64,
+        read: impl Fn(&A) -> Result<Value, i32>,
+    ) -> Option<Value> {
         let value = read(current).ok()?;
-        // If a report timed out, either endpoint may have the newer value.
-        // Include a change back to the old value in that case as well.
-        (read(&self.confirmed) != Ok(value)
-            || self
-                .sent
-                .as_ref()
-                .is_some_and(|sent| read(sent) != Ok(value)))
-        .then_some(value)
+        // A lost ACK and a lost frame are indistinguishable. Keep sending
+        // the latest value even when it returns to the confirmed baseline.
+        // Longer lists can safely resend their tail while a report is pending.
+        let bit = 1_u64.checked_shl(index as u32).unwrap_or(0);
+        let retry = self.unconfirmed & bit != 0 || (bit == 0 && self.sent.is_some());
+        if !retry && read(&self.confirmed) == Ok(value) {
+            return None;
+        }
+        *pending |= bit;
+        Some(value)
     }
 
-    fn changes(&self, state: &A) -> Result<Option<Frame>, fmt::Error> {
+    fn changes(&self, state: &A) -> Result<Option<(Frame, u64)>, fmt::Error> {
+        // Only commit the new field mask if the whole frame fits.
+        let mut pending = self.unconfirmed;
         let mut line = Line::new();
         let mut any = false;
         match state.report_fields() {
             Fields::Numeric(fields) => {
                 line.write_str("properties_changed")?;
-                for &(s, p) in fields {
-                    if let Some(value) = self.changed(state, |a| a.read_numeric(s, p)) {
+                for (index, &(s, p)) in fields.iter().enumerate() {
+                    if let Some(value) =
+                        self.changed(index, state, &mut pending, |a| a.read_numeric(s, p))
+                    {
                         write!(line, " {s} {p} ")?;
                         line.value(value)?;
                         any = true;
@@ -106,8 +124,10 @@ impl<A: Properties> Reports<A> {
             }
             Fields::Legacy(fields) => {
                 line.write_str("props")?;
-                for &name in fields {
-                    if let Some(value) = self.changed(state, |a| a.read_legacy(name)) {
+                for (index, &name) in fields.iter().enumerate() {
+                    if let Some(value) =
+                        self.changed(index, state, &mut pending, |a| a.read_legacy(name))
+                    {
                         write!(line, " {name} ")?;
                         line.value(value)?;
                         any = true;
@@ -115,6 +135,6 @@ impl<A: Properties> Reports<A> {
                 }
             }
         }
-        Ok(any.then(|| line.finish()))
+        Ok(any.then(|| (line.finish(), pending)))
     }
 }
