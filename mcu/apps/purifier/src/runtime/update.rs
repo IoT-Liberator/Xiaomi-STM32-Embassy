@@ -8,6 +8,7 @@
 //! | 4, 4 Pro, Smartmi | Page-mark loader after reset | `loader.rs` | `update/page_mark.rs` |
 //!
 //! Run `cargo xtask sim --board <selector> --suite update` from mcu/.
+//! `sim/cortexsim/tests/update/main.rs` selects the scenarios for each board.
 //! `boot/handoff.rs` is the reverse path from the slot loader into 3H startup.
 use link_service::Front;
 

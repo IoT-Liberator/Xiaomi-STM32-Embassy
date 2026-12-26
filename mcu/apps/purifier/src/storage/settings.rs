@@ -106,14 +106,15 @@ pub(crate) fn apply_speeds(ctl: &mut purifier_core::Controller, stock: &link_ser
     }
 }
 
-/// Write a changed setting or stock value to the EEPROM, as v17's setters do, and apply what a
-/// MIIO write changed. Values only read (and perhaps never valid) are not rewritten. Nothing
-/// happens without a recognised image.
-pub(crate) fn persist(
+/// Stage changed settings and apply stock values received over MIIO.
+/// `settings_baseline` suppresses duplicate requests. The EEPROM worker
+/// advances `Storage::confirmed` only after a successful read-back.
+/// A field that was only read may be invalid and must remain untouched.
+pub(crate) fn stage_changes(
     ctl: &mut purifier_core::Controller,
     link: &mut link_service::Front,
     favorite_seen: &mut u8,
-    persisted: &mut Option<purifier_core::Settings>,
+    settings_baseline: &mut Option<purifier_core::Settings>,
 ) {
     use crate::storage::eeprom::{Cell, value, want};
     let settings = ctl.settings();
@@ -144,7 +145,7 @@ pub(crate) fn persist(
         }
     }
     let stock = *stock;
-    if let Some(before) = persisted.replace(settings) {
+    if let Some(before) = settings_baseline.replace(settings) {
         Stored::from_settings(settings).changes(
             crate::MODEL,
             &Stored::from_settings(before),

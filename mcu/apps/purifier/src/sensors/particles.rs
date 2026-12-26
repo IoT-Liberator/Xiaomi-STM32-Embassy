@@ -2,6 +2,7 @@
 //! The parser in `crates/drivers/pms/src/lib.rs` checks the frame. Only a
 //! complete reading enters `PM_READING`. `crates/purifier-runtime/src/fresh_readings.rs`
 //! uses the age limit from `boards/purifier-boards/src/settings.rs`.
+//! `Fresh` in `crates/purifier-core/src/air.rs` expires a sample at that limit.
 //! `crates/purifier-sensors/src/pm.rs` timestamps the completed frame.
 //! `sim/cortexsim/tests/particles/frames.rs` exercises corruption and silence.
 //! The shared checksum and resynchronisation test is in `sim/cortexsim/tests/particles.rs`.

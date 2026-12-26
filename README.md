@@ -44,7 +44,7 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | --- | --- |
 | [Application entry](mcu/apps/purifier/src/main.rs) | Board selection, startup and task layout |
 | [Board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per purifier, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
-| [Motor task](mcu/apps/purifier/src/motor.rs) | Auto demand, interlocks, timer registers and fault recovery |
+| [Motor task](mcu/apps/purifier/src/motor.rs) | Auto demand, door interlock, separate lid on 4 and 4 Pro, timer registers and fault recovery |
 | [Settings and filter](mcu/apps/purifier/src/storage/mod.rs) | Restore, live commands and verified writes through [purifier-storage](mcu/crates/purifier-storage/src/lib.rs) |
 | [Particle sensor](mcu/apps/purifier/src/sensors/particles.rs) | Frame decoding, timestamps, freshness and corruption tests |
 | [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | [Update scenarios](sim/cortexsim/tests/update/) for the 3H slot flag, Elite file receiver and the loader page mark on 4, 4 Pro and Smartmi |
@@ -97,6 +97,7 @@ cargo xtask size --board mb3
 ```
 
 Replace `mb3` with any selector in the table for a different build.
+The [build command](mcu/xtask/src/cargo.rs) selects the target, features and build ID.
 The [board reference](docs/BUILD_TARGETS.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original
 bootloader. **Do not flash an ELF, nor the

@@ -17,10 +17,10 @@ without requiring a particular revision.
 | Model | Private file variable | Starting point | Accesses permitted by `check_accesses` when the simulator reports an error |
 | --- | --- | --- | --- |
 | 3H | `PEMU_MB3_STOCK` | Full 512 KiB flash, including the loader | None |
-| Elite | `PEMU_MEB1_STOCK` | Transfer, application vectors | None |
-| 4 | `PEMU_MB5_STOCK` | Transfer, application vectors | Listed writes to the boot alias and timer registers |
-| 4 Pro | `PEMU_VB4_STOCK` | Transfer, application vectors | Listed writes to the boot alias, flash and timer registers |
-| Smartmi | `PEMU_ZA1_STOCK` | Transfer, application vectors | Listed timer register writes |
+| Elite | `PEMU_MEB1_STOCK` | Transfer, reset handler from the payload vector table | None |
+| 4 | `PEMU_MB5_STOCK` | Transfer, reset handler from the payload vector table | Listed writes to the boot alias and timer registers |
+| 4 Pro | `PEMU_VB4_STOCK` | Transfer, reset handler from the payload vector table | Listed writes to the boot alias, flash and timer registers |
+| Smartmi | `PEMU_ZA1_STOCK` | Transfer, reset handler from the payload vector table | Listed timer register writes |
 
 Use absolute paths to local images outside the repository. From `mcu/`
 run one case or all five. A missing input fails its selected case.

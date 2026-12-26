@@ -14,7 +14,7 @@ use core::sync::atomic::Ordering;
 use embassy_futures::select::{Either3, Either4};
 use purifier_runtime::{Cycle, Effects, Inputs};
 
-use crate::storage::settings::{apply_speeds, load_stock, persist, restore_settings};
+use crate::storage::settings::{apply_speeds, load_stock, restore_settings, stage_changes};
 use embassy_time::{Duration, Timer};
 use embedded_io_async::{Read, Write};
 use purifier_core::Instant;
@@ -67,8 +67,8 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
     // Favorite level at the previous pass: a change from elsewhere (MIIO, panel) moves the
     // stock favorite speed to that level's speed, as MIIO 10:10 does.
     let mut favorite_seen = ctl.settings().favorite_level;
-    // Settings as last written (or as restored): only a change is written, as v17's setters do.
-    let mut persisted: Option<purifier_core::Settings> = None;
+    // Compare against the restored settings, then the last values sent to the writer.
+    let mut settings_baseline: Option<purifier_core::Settings> = None;
     let mut input = [0u8; 128];
     let mut output = [0u8; link_service::LINE_OUT];
     let mut read_errors = 0u32;
@@ -102,7 +102,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
             // The first persistence pass compares against the decoded image,
             // so accepted host and panel commands during the read are saved.
             let (saved, favorite_requested) = restore_settings(&mut ctl);
-            persisted = Some(saved);
+            settings_baseline = Some(saved);
             if let Some(stock) = load_stock() {
                 apply_speeds(&mut ctl, &stock);
                 // Even a command selecting the boot default can replace
@@ -174,7 +174,12 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
                 apply_panel(effect, &mut ctl, &mut link);
             }
         }
-        persist(&mut ctl, &mut link, &mut favorite_seen, &mut persisted);
+        stage_changes(
+            &mut ctl,
+            &mut link,
+            &mut favorite_seen,
+            &mut settings_baseline,
+        );
         // Take a pending reading on every pass, whichever source woke the task: the select polls the
         // link first, so sustained link traffic must not be able to starve the sensor input.
         let pm = woke_with.or_else(|| PM_READING.try_take());

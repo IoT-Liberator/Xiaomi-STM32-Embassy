@@ -1,5 +1,5 @@
 //! Start an original image on each supported controller. A full capture
-//! starts at the loader. An update file starts at the application vectors.
+//! starts at the loader. A transfer starts at the reset handler in its payload.
 //! Both must identify the product, announce a version and poll the host.
 #[path = "../cortexsim/tests/harness/mod.rs"]
 mod harness;

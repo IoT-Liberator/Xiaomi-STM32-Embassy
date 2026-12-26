@@ -18,6 +18,7 @@
 //! selects `Spell::Version` and `wire_value.rs` prints the four components.
 
 /// Firmware version, as 91:5 spells it.
+/// A slot reporting 2.3.4 with build 0xabcd replies `result 91 5 0 "2.3.4+0000abcd"` followed by CR.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FwVersion {
     /// Major.
