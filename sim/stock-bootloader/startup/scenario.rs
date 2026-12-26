@@ -1,0 +1,149 @@
+//! One script for both images. Only normalized results may leave the harness.
+use super::{oracle::Observation, Machine, Profile};
+use cortexsim_core::mcu::Stop;
+
+pub struct Experiment<'a, B> {
+    pub profile: &'a Profile,
+    pub board: &'a mut B,
+    pub original: bool,
+}
+
+impl<B: Machine> Experiment<'_, B> {
+    fn run_for(&mut self, ms: u64) -> Result<(), &'static str> {
+        let end = self.board.mcu().ns() + ms * 1_000_000;
+        while self.board.mcu().ns() < end {
+            // The original 4 Pro can exceed CortexSim's 4096-record limit in
+            // one experiment. Inspect each slice before reusing the buffer.
+            let next = (self.board.mcu().ns() + 1_000_000).min(end);
+            let stop = self.board.advance(next);
+            let mut events = self.board.mcu().sys.strict.errors.borrow_mut();
+            if events.len() >= 4096 {
+                return Err("CortexSim access log saturated");
+            }
+            if events
+                .iter()
+                .any(|e| !self.original || !self.profile.known_access(e.addr, e.write))
+            {
+                return Err("unexpected peripheral or memory access");
+            }
+            events.clear();
+            if stop != Stop::Reached {
+                return Err("simulation stopped early");
+            }
+        }
+        Ok(())
+    }
+
+    /// Wait for one complete reply before sending another command.
+    fn request(&mut self, command: String) -> Result<String, &'static str> {
+        let n = self.board.host().results.len();
+        self.board.host().queue.push_back(command);
+        for _ in 0..100 {
+            self.run_for(20)?;
+            if let Some((_, reply)) = self.board.host().results.get(n) {
+                // Elite pads even a successful reply with a trailing space.
+                return Ok(reply.trim_end_matches(' ').to_owned());
+            }
+        }
+        Err("no reply in two seconds")
+    }
+
+    fn read(&mut self, (s, p): (u32, u32)) -> Result<String, &'static str> {
+        let reply = self.request(format!("down get_properties {s} {p}"))?;
+        reply
+            .strip_prefix(&format!("result {s} {p} 0 "))
+            .map(str::to_string)
+            .ok_or("invalid property reply")
+    }
+
+    fn power(&mut self) -> Result<bool, &'static str> {
+        match self.read(self.profile.power)?.as_str() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err("invalid power reading"),
+        }
+    }
+
+    pub fn run(
+        &mut self,
+        door: fn(&mut B, bool),
+        episodes: fn(&B) -> u64,
+        compare: bool,
+    ) -> Result<Observation, &'static str> {
+        self.board.set_pm25(74);
+        self.run_for(8000)?;
+        let identity = format!("model {}", self.profile.model);
+        let mut messages = self
+            .board
+            .host()
+            .lines
+            .iter()
+            .map(|(_, text)| text.as_str());
+        if !messages.any(|line| line == identity) {
+            return Err("wrong or missing model");
+        }
+        let version = messages
+            .find_map(|line| line.strip_prefix("mcu_version "))
+            .filter(|v| v.len() == 4 && v.bytes().all(|b| b.is_ascii_digit()))
+            .ok_or("missing four-digit version after model")?
+            .to_owned();
+        if !messages.any(|line| line == "get_down") {
+            return Err("no poll after version");
+        }
+        let mut observation = Observation {
+            version,
+            ..Default::default()
+        };
+        if !compare {
+            return Ok(observation);
+        }
+
+        let (s, p) = self.profile.power;
+        let reply = self.request(format!("down set_properties {s} {p} true"))?;
+        if reply != format!("result {s} {p} 0") {
+            return Err("power command rejected");
+        }
+        // Include the first complete automatic speed interval after sensor warm-up.
+        self.run_for(18000)?;
+        observation.power = self.power()?;
+        let value = self.read(self.profile.pm)?;
+        // Elite encodes integers with six decimal places. Preserve exact values.
+        observation.pm = value
+            .strip_suffix(".000000")
+            .unwrap_or(&value)
+            .parse()
+            .map_err(|_| "invalid particle reading")?;
+        observation.running = self.board.clock();
+        door(self.board, true);
+        self.run_for(1500)?;
+        observation.open = self.board.clock();
+        observation.off = !self.power()?;
+        let starts = episodes(self.board);
+        door(self.board, false);
+        self.run_for(2000)?;
+        observation.closed = self.board.clock();
+        observation.still_off = !self.power()?;
+        observation.restarts = (episodes(self.board) - starts)
+            .try_into()
+            .map_err(|_| "invalid start count")?;
+        if matches!(self.profile.id, "vb4" | "za1") {
+            // Measure the command for a normal OFF independently. These two
+            // originals keep a slow clock at rest. The candidate must gate it.
+            for on in [true, false] {
+                let reply = self.request(format!("down set_properties {s} {p} {on}"))?;
+                if reply != format!("result {s} {p} 0") {
+                    return Err("normal ON or OFF rejected");
+                }
+                self.run_for(3000)?;
+                if self.power()? != on {
+                    return Err("normal power readback");
+                }
+                if on && self.board.clock() <= 2 {
+                    return Err("drive did not restart on request");
+                }
+            }
+            observation.normal_off = Some(self.board.clock());
+        }
+        Ok(observation)
+    }
+}
