@@ -1,5 +1,5 @@
 Board: mb3
-Suite: fault
+Suite: fault_stop
 Fails: a_fault_with_a_damaged_record_halts: fault: reset requested without a valid record
 
 --- a/mcu/apps/app-3h/src/fault.rs

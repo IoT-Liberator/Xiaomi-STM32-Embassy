@@ -1,3 +1,6 @@
+//! Static check of the 3H's run-time vector table and of the way into its fault stop: every
+//! interrupt has a handler that was looked at, and HardFault loads a good stack first.
+//! `cargo xtask faults` runs it on the release ELF, together with `startup`.
 use anyhow::{Context, Result, bail};
 use object::{Object, ObjectSection, ObjectSymbol};
 

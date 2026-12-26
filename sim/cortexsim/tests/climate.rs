@@ -1,8 +1,8 @@
-//! The SHT3x on I2C1 through the MIIO
-//! link (3:8 temperature, 3:7 humidity, 91:3 bit 3 climate fault).
+//! The 3H's SHT3x on I2C1 through the MIIO link: 3:8 temperature, 3:7 humidity, 91:3 bit 3
+//! climate fault.
 
-mod common;
-use common::*;
+mod harness;
+use harness::three_h::*;
 
 const NONE: &str = "-4004";
 
@@ -13,7 +13,7 @@ fn expected(temp: i32, rh: u32) -> (String, String) {
 }
 
 fn climate_now(s: &mut Sim) -> (String, String) {
-    (s.host_get(3, 8), s.host_get(3, 7))
+    (s.get(3, 8), s.get(3, 7))
 }
 
 fn wait_for_climate(s: &mut Sim, temp: i32, rh: u32, limit: u64) {
@@ -23,34 +23,34 @@ fn wait_for_climate(s: &mut Sim, temp: i32, rh: u32, limit: u64) {
 fn wait_for_climate_or(s: &mut Sim, temp: i32, rh: u32, limit: u64, failure: &str) {
     let want = expected(temp, rh);
     let mut now = (String::new(), String::new());
-    let t0 = s.host_now();
-    while s.host_now() - t0 < limit {
+    let t0 = s.now_ms();
+    while s.now_ms() - t0 < limit {
         now = climate_now(s);
         if now == want {
-            eprintln!("climate {want:?} after {} ms", s.host_now() - t0);
+            eprintln!("climate {want:?} after {} ms", s.now_ms() - t0);
             return;
         }
-        s.run_ms(100);
+        s.run(100);
     }
     panic!("{failure} (3:8 {}, 3:7 {})", now.0, now.1);
 }
 
 fn climate_state(s: &mut Sim) -> (bool, bool) {
     let (t, h) = climate_now(s);
-    let mask: u32 = s.host_get(91, 3).parse().unwrap();
+    let mask: u32 = s.get(91, 3).parse().unwrap();
     (t == NONE && h == NONE, mask & 8 != 0)
 }
 
 fn wait_for_climate_fault(s: &mut Sim, active: bool, limit: u64) {
-    let t0 = s.host_now();
+    let t0 = s.now_ms();
     let mut st = (false, false);
-    while s.host_now() - t0 < limit {
+    while s.now_ms() - t0 < limit {
         st = climate_state(s);
         if st == (active, active) {
-            eprintln!("climate fault={active} after {} ms", s.host_now() - t0);
+            eprintln!("climate fault={active} after {} ms", s.now_ms() - t0);
             return;
         }
-        s.run_ms(100);
+        s.run(100);
     }
     assert!(!active || st.0, "stale: reading kept after the sensor went silent");
     assert!(active || !st.0, "climate: reading not reported");
@@ -58,10 +58,10 @@ fn wait_for_climate_fault(s: &mut Sim, active: bool, limit: u64) {
 }
 
 fn climate_stays(s: &mut Sim, null: bool, fault: bool, duration: u64, failure: &str) {
-    let t0 = s.host_now();
-    while s.host_now() - t0 < duration {
+    let t0 = s.now_ms();
+    while s.now_ms() - t0 < duration {
         assert_eq!(climate_state(s), (null, fault), "{failure}");
-        s.run_ms(100);
+        s.run(100);
     }
 }
 
@@ -93,11 +93,11 @@ fn corrupt_frames_are_never_reported() {
         th.temp_deci_c = 300;
         th.rh_permille = 500;
     }
-    let t0 = s.host_now();
-    while s.host_now() - t0 < 3000 {
+    let t0 = s.now_ms();
+    while s.now_ms() - t0 < 3000 {
         let (t, h) = climate_now(&mut s);
         assert!(["23.4", NONE].contains(&t.as_str()) && ["40", NONE].contains(&h.as_str()), "crc: corrupt reading reported ({t}, {h})");
-        s.run_ms(100);
+        s.run(100);
     }
     assert!(s.b.sht.borrow().frames_read - before >= 3, "crc: the sensor was not read while corrupt");
 }
@@ -146,10 +146,10 @@ fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
         th.corrupt_crc = true;
         th.temp_deci_c = 215;
     }
-    let t0 = s.host_now();
+    let t0 = s.now_ms();
     while s.b.sht.borrow().start_commands == 2 {
-        assert!(s.host_now() - t0 < 10_000, "restart: readings did not resume: no new start after bad frames");
-        s.run_ms(100);
+        assert!(s.now_ms() - t0 < 10_000, "restart: readings did not resume: no new start after bad frames");
+        s.run(100);
     }
     s.b.sht.borrow_mut().corrupt_crc = false;
     wait_for_climate_or(&mut s, 215, 400, 10_000, "restart: readings did not resume");

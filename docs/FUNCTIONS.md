@@ -1,6 +1,6 @@
 # Functions of the five models
 
-What the firmware of each model does. The [simulation](../sim/cortexsim/tests/functions.rs)
+What the firmware of each model does. The [simulation](../sim/cortexsim/tests/functions/main.rs)
 reads this table and tries every row on the packed file of every model. A
 function marked **yes** must work there. A letter names the reason below why a
 model does without one.

@@ -1,4 +1,5 @@
-"""Unicorn model of the STM32F412 as far as the stock bootloader exercises it.
+"""Unicorn model of the STM32F412 as far as the stock bootloader exercises it: the core, its
+memories, SysTick and one life from reset to the next. ``registers`` has the peripherals.
 
 Our own code. It loads a flash image supplied by the caller and embeds nothing from the
 stock firmware; addresses of stock routines appear only as documented facts (``STOCK``).
@@ -11,7 +12,6 @@ from __future__ import annotations
 
 import hashlib
 import struct
-from dataclasses import dataclass, field
 
 from unicorn import (UC_ARCH_ARM, UC_HOOK_BLOCK, UC_HOOK_MEM_WRITE,
                      UC_MODE_MCLASS, UC_MODE_THUMB, Uc, UcError)
@@ -20,24 +20,11 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK,
                                UC_ARM_REG_SP, UC_ARM_REG_XPSR, UC_ARM_REG_CONTROL)
 
 from . import flash as fl
+from .flash import BOOT_END
+from .outcome import Outcome
+from .registers import SYST_CSR, SYST_RVR, USARTS, VTOR, Registers, Usart
 
 RAM_BASE, RAM_SIZE = 0x20000000, 0x40000
-BOOT_END = 0x08008000          # first address outside the bootloader code sectors 0-1
-PERIPH = {
-    0x40000000: 'TIM2', 0x40000400: 'TIM3', 0x40000800: 'TIM4', 0x40000C00: 'TIM5',
-    0x40002800: 'RTC', 0x40002C00: 'WWDG', 0x40003000: 'IWDG', 0x40003800: 'SPI2',
-    0x40004400: 'USART2', 0x40004800: 'USART3', 0x40005400: 'I2C1', 0x40007000: 'PWR',
-    0x40010000: 'TIM1', 0x40011000: 'USART1', 0x40011400: 'USART6', 0x40012000: 'ADC1',
-    0x40013800: 'SYSCFG', 0x40013C00: 'EXTI', 0x40020000: 'GPIOA', 0x40020400: 'GPIOB',
-    0x40020800: 'GPIOC', 0x40020C00: 'GPIOD', 0x40021C00: 'GPIOH', 0x40023000: 'CRC',
-    0x40023800: 'RCC', 0x40023C00: 'FLASH', 0x40026000: 'DMA1', 0x40026400: 'DMA2',
-    0xE000E000: 'SCS', 0xE000EC00: 'SCS', 0xE000E400: 'SCS', 0xE000E800: 'SCS',
-}
-USARTS = {0x40011000: 'USART1', 0x40004400: 'USART2', 0x40004800: 'USART3', 0x40011400: 'USART6'}
-SYST_CSR, SYST_RVR, SYST_CVR = 0xE000E010, 0xE000E014, 0xE000E018
-VTOR, AIRCR, ICSR = 0xE000ED08, 0xE000ED0C, 0xE000ED04
-NVIC_ISER, NVIC_ICER = 0xE000E100, 0xE000E180
-IWDG_KR = 0x40003000
 EXC_RETURN = 0xFFFFFFF9
 
 # Facts about the stock bootloader (addresses only), see docs/STOCK_BOOTLOADER.md.
@@ -47,28 +34,7 @@ STOCK = {
 }
 
 
-def periph_name(addr: int) -> str:
-    return PERIPH.get(addr & ~0x3FF, '?%08X' % (addr & ~0x3FF))
-
-
-@dataclass
-class Outcome:
-    kind: str                       # APP_ENTERED RESET_REQUESTED HANG FAULT LIMIT STOPPED
-    pc: int = 0
-    detail: str = ''
-    handoff: dict = field(default_factory=dict)
-
-    def __repr__(self):
-        return 'Outcome(%s pc=%08X %s)' % (self.kind, self.pc, self.detail)
-
-
-class Usart:
-    def __init__(self, name):
-        self.name, self.rx, self.tx = name, [], bytearray()
-        self.regs = {}
-
-
-class Machine:
+class Machine(Registers):
     """One power-on life of the MCU. ``reboot()`` gives the next life on the same flash."""
 
     def __init__(self, flash_image: bytes, ram_fill: int = 0, fast_delay: bool = True, host=None,
@@ -135,9 +101,6 @@ class Machine:
     # ---------------------------------------------------------------- helpers
     def _pcreg(self):
         return self.uc.reg_read(UC_ARM_REG_PC)
-
-    def _touch(self, addr, kind):
-        self.touched.setdefault(periph_name(addr), set()).add(kind)
 
     def _tick_period(self):
         return max(1, (self.reg.get(SYST_RVR, 0) + 1) // self.tick_scale)
@@ -206,118 +169,6 @@ class Machine:
             if len(self.flash.events) - self._boot_event_start >= self.cut_after_flash_events:
                 self._stop = Outcome('POWER_CUT', self._pcreg(), 'after flash event %d' % self.cut_after_flash_events)
                 self.uc.emu_stop()
-
-    def _mmio_read(self, uc, offset, size, base):
-        addr = base + offset
-        if base == 0x42000000:
-            target = 0x40000000 + ((offset // 32) & ~3)
-            bit = ((offset // 32) & 3) * 8 + (offset % 32) // 4
-            return (self._read_reg(target) >> bit) & 1
-        value = self._read_reg(addr & ~3) & 0xFFFFFFFF
-        return (value >> ((addr & 3) * 8)) & ((1 << (size * 8)) - 1)
-
-    def _read_reg(self, a):
-        self._touch(a, 'r')
-        v = self.reg.get(a, 0)
-        base = a & ~0x3FF
-        if base == fl.REGS:
-            self._sync_flash()
-            return self.flash.read_reg(a - fl.REGS)
-        if base in self.usart:
-            u, off = self.usart[base], a - base
-            if off == 0:
-                return 0xC0 | (0x20 if u.rx else 0)
-            if off == 4:
-                return u.rx.pop(0) if u.rx else 0
-            return v
-        if 0x40020000 <= base <= 0x40021C00 and a - base == 0x10:
-            self.idr_reads.append((self._pcreg(), a))
-            return self.gpio_idr & 0xFFFF
-        if a == 0x40023800:                       # RCC_CR: ready follows on
-            return v | ((v & 0x01010001) << 1) | 0x3
-        if a == 0x40023808:                       # RCC_CFGR: SWS follows SW
-            return (v & ~0xC) | ((v & 3) << 2)
-        if a in (0x40023870, 0x40023874):         # BDCR / CSR oscillators ready
-            return v | ((v & 1) << 1)
-        if a == 0x40007004:                       # PWR_CSR: regulator ready flags
-            return v | 0x4000 | 0x10000 | 0x20000
-        if a == SYST_CSR:
-            flag = 0x10000 if (self.next_tick is not None and self.time >= self.next_tick and not v & 2) else 0
-            if flag:
-                self.next_tick += self._tick_period()
-            return v | flag
-        if a == SYST_CVR:
-            if self.next_tick is None:
-                return 0
-            return max(0, self.next_tick - self.time) & 0xFFFFFF
-        return v
-
-    def _mmio_write(self, uc, offset, size, value, base):
-        addr = base + offset
-        pc = self._pcreg()
-        if base == 0x42000000:
-            target = 0x40000000 + ((offset // 32) & ~3)
-            bit = ((offset // 32) & 3) * 8 + (offset % 32) // 4
-            cur = self.reg.get(target, 0)
-            self._write_reg(target, (cur & ~(1 << bit)) | ((value & 1) << bit), pc)
-            return
-        a = addr & ~3
-        if size != 4:
-            sh = (addr & 3) * 8
-            mask = ((1 << (size * 8)) - 1) << sh
-            value = (self.reg.get(a, 0) & ~mask) | ((value << sh) & mask)
-        self._write_reg(a, value & 0xFFFFFFFF, pc)
-
-    def _write_reg(self, a, value, pc):
-        self._touch(a, 'w')
-        base = a & ~0x3FF
-        if base == fl.REGS:
-            before = len(self.flash.events)
-            self.flash.write_reg(a - fl.REGS, value, self.time, pc)
-            if len(self.flash.events) > before:
-                ev = self.flash.events[-1]
-                self.uc.mem_write(ev.address, b'\xff' * ev.size)
-                self.uc.ctl_remove_cache(ev.address, ev.address + ev.size) if ev.address < BOOT_END else None
-                self._flash_event_check(before)
-            return
-        if base in self.usart:
-            u, off = self.usart[base], a - base
-            if off == 4:
-                u.tx.append(value & 0xFF)
-                if self.host is not None:
-                    self.host.on_tx(self, u, value & 0xFF)
-                return
-            u.regs[off] = value
-            self.reg[a] = value
-            return
-        if a == IWDG_KR:
-            self.iwdg.append((self.time, pc, value & 0xFFFF))
-        elif a == SYST_CSR:
-            if value & 1 and self.next_tick is None:
-                self.next_tick = self.time + self._tick_period()
-            elif not value & 1:
-                self.next_tick = None
-        elif a == VTOR:
-            self.vtor_writes.append(value)
-        elif a == AIRCR:
-            if (value >> 16) == 0x05FA and value & 4:
-                self._stop = Outcome('RESET_REQUESTED', pc)
-                self.uc.emu_stop()
-        elif NVIC_ISER <= a < NVIC_ISER + 0x20:
-            for bit in range(32):
-                if value >> bit & 1:
-                    self.irq_enables.add((a - NVIC_ISER) * 8 + bit)
-            return
-        elif NVIC_ICER <= a < NVIC_ICER + 0x20:
-            for bit in range(32):
-                if value >> bit & 1:
-                    self.irq_enables.discard((a - NVIC_ICER) * 8 + bit)
-            return
-        elif base == 0x40020000 or 0x40020000 <= base <= 0x40021C00:
-            if a - base == 0x18:                  # GPIO BSRR -> ODR
-                odr = self.reg.get(base + 0x14, 0)
-                self.reg[base + 0x14] = (odr | (value & 0xFFFF)) & ~(value >> 16)
-        self.reg[a] = value
 
     # ---------------------------------------------------------------- exceptions
     def _enter_systick(self):

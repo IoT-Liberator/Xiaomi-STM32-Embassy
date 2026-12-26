@@ -3,13 +3,12 @@
 //! came from 0x08040000 on, and a mark at 0x08004000 only behind a whole and right one.
 //! Without the mark the application that runs starts again.
 
-mod image;
+mod harness;
 
-use cortexsim_core::cpu::Memory;
-use cortexsim_core::mcu::Stop;
 use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::cosim::cut_power;
-use cortexsim_purifier::product::{ProductBoard, ProductOptions, MEB1};
+use harness::four_boards::{MiioLink, Sim, start_with_tag};
+use harness::{crc32, image};
 
 const AREA: u32 = 0x0804_0000;
 const MARK: u32 = 0x0800_4000;
@@ -21,14 +20,11 @@ const NAK: u8 = 0x15;
 const CAN: u8 = 0x18;
 
 struct Unit {
-    b: ProductBoard,
+    sim: Sim,
     /// Bytes of the link that a scenario has seen.
     seen: usize,
 }
 
-fn crc32(data: &[u8]) -> u32 {
-    data.iter().fold(0, |crc, byte| (0..8).fold(crc ^ u32::from(*byte), |c, _| c >> 1 ^ (c & 1) * 0xEDB8_8320))
-}
 fn crc16(data: &[u8]) -> u16 {
     data.iter().fold(0, |crc, byte| (0..8).fold(crc ^ u16::from(*byte) << 8, |c, _| c << 1 ^ (c >> 15) * 0x1021))
 }
@@ -59,59 +55,56 @@ fn block(number: usize, data: &[u8]) -> Vec<u8> {
 impl Unit {
     /// Running, with the fan on.
     fn new() -> Self {
-        let o = ProductOptions { pms_control: true, filter_tag: true, after_reset: AfterReset::Boot, ..Default::default() };
-        let mut u = Unit { b: image::board(&MEB1, o), seen: 0 };
+        let mut u = Unit { sim: start_with_tag("meb1", |o| o.after_reset = AfterReset::Boot), seen: 0 };
         // Left there by an earlier update.
         for (i, word) in [0xAAAA_AAAAu32, 1, 2].into_iter().enumerate() {
-            u.b.mcu.load(&word.to_le_bytes(), MARK + 4 * i as u32);
+            u.sim.b.mcu.load(&word.to_le_bytes(), MARK + 4 * i as u32);
         }
         for at in [AREA, AREA + 0x3_0000] {
-            u.b.mcu.load(&OLD.to_le_bytes(), at);
+            u.sim.b.mcu.load(&OLD.to_le_bytes(), at);
         }
         u.run(8000);
-        u.b.host.queue.push_back("down set_properties 2 1 true".into());
+        u.sim.b.host.queue.push_back("down set_properties 2 1 true".into());
         u.run(3000);
         assert!(u.clock() > 0, "the fan runs");
         u
     }
     fn run(&mut self, ms: u64) {
-        assert_eq!(self.b.run_ms(ms), Stop::Reached);
-        let e = self.b.mcu.sys.strict.errors.borrow();
-        assert!(e.is_empty(), "unmapped/unmodelled: {:?}", &e[..e.len().min(4)]);
+        self.sim.run(ms);
     }
     fn clock(&self) -> u32 {
-        self.b.fan.borrow().clock_hz()
+        self.sim.clock()
     }
     fn word(&self, at: u32) -> u32 {
-        self.b.mcu.mem.read32(at)
+        self.sim.word(at)
     }
     fn send(&mut self, bytes: &[u8]) {
-        self.b.mcu.sys.p.f4.uart_rx.borrow_mut()[1].extend(bytes);
+        self.sim.b.mcu.sys.p.f4.uart_rx.borrow_mut()[1].extend(bytes);
     }
     /// What has come since the last call, waiting for the first byte.
     fn answer(&mut self, limit_ms: u64) -> Vec<u8> {
         for _ in 0..limit_ms {
-            if self.b.serial[1].len() > self.seen {
+            if self.sim.b.serial[1].len() > self.seen {
                 break;
             }
             self.run(1);
         }
-        let new = self.b.serial[1][self.seen..].iter().map(|b| b.1).collect();
-        self.seen = self.b.serial[1].len();
+        let new = self.sim.b.serial[1][self.seen..].iter().map(|b| b.1).collect();
+        self.seen = self.sim.b.serial[1].len();
         new
     }
     /// Offer a file. The simulated host is out of it from then on.
     fn offer(&mut self) {
-        self.b.host.queue.push_back("down update_fw auto".into());
-        while !self.b.host.queue.is_empty() {
+        self.sim.b.host.queue.push_back("down update_fw auto".into());
+        while !self.sim.b.host.queue.is_empty() {
             self.run(20);
         }
-        self.b.opts.host_step_ms = 0;
+        self.sim.b.opts.host_step_ms = 0;
         self.run(60);
-        self.seen = self.b.serial[1].len();
+        self.seen = self.sim.b.serial[1].len();
         assert_eq!(self.clock(), 0, "the fan stops first");
         for pin in [(2, 11), (1, 3), (3, 2)] {
-            assert!(!self.b.mcu.sys.p.f4.level(pin.0, pin.1), "plasma, UV and the motor's supply are off");
+            assert!(!self.sim.level(pin), "plasma, UV and the motor's supply are off");
         }
     }
     /// Up to the request for the first block.
@@ -141,7 +134,7 @@ impl Unit {
     }
     /// The application runs again as before, by a wanted reset.
     fn runs_again(&mut self, own: &[u32], why: &str) {
-        self.b.opts.host_step_ms = 20;
+        self.sim.b.opts.host_step_ms = 20;
         self.run(12_000);
         assert!(self.clock() > 0, "{why}: the application starts again in its mode");
         assert_eq!(self.own(), own, "{why}: our own area");
@@ -163,7 +156,7 @@ fn takes_a_file_and_marks_it() {
     u.send(&[4]);
     assert_eq!(u.answer(100), [ACK]);
     u.run(1500);
-    assert_eq!(u.b.reset_log.iter().map(|r| r.1).collect::<Vec<_>>(), ["SYSRESETREQ"]);
+    assert_eq!(u.sim.resets(), ["SYSRESETREQ"]);
     u.check(&f, true, "a whole file");
     u.runs_again(&own, "a whole file");
 }
@@ -212,7 +205,7 @@ fn marks_nothing_else() {
         said.extend(u.answer(1));
         assert!(said.windows(9).any(|w| w == b"boot fail"), "{why}: it says so");
         u.run(1500);
-        assert_eq!(u.b.reset_log.len(), 1, "{why}");
+        assert_eq!(u.sim.b.reset_log.len(), 1, "{why}");
         u.check(&f, false, why);
         u.runs_again(&own, why);
     }
@@ -291,7 +284,7 @@ fn gives_up() {
             }
             u.run(200);
         }
-        assert_eq!(u.b.reset_log.len(), 1, "{why}");
+        assert_eq!(u.sim.b.reset_log.len(), 1, "{why}");
         u.check(&[], false, why);
         u.runs_again(&own, why);
     }
@@ -327,8 +320,8 @@ fn survives_a_power_cut() {
                         }
                     }
                     let before = u.word(AREA + 0x3_0000);
-                    let table = u.b.start;
-                    cut_power(&mut u.b.mcu, table);
+                    let table = u.sim.b.start;
+                    cut_power(&mut u.sim.b.mcu, table);
                     if u.word(MARK) == 0xAAAA_AAAA {
                         // The old one, before the area is touched, or the new one.
                         if u.word(AREA) == OLD {
@@ -369,10 +362,9 @@ fn a_hang_in_the_transfer_ends() {
     u.offer();
     u.ready();
     u.blocks(&file(1000));
-    u.b.mcu.mem.write32(0x2001_0000, 0xE7FE_E7FE);
-    u.b.mcu.cpu.regs.r[15] = 0x2001_0000;
+    u.sim.hang();
     u.run(40_000);
-    assert_eq!(u.b.reset_log.iter().map(|r| r.1).collect::<Vec<_>>(), ["IWDG"]);
+    assert_eq!(u.sim.resets(), ["IWDG"]);
     u.check(&[], false, "a hang");
     u.runs_again(&own, "a hang");
 }

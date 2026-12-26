@@ -1,5 +1,5 @@
 Board: mb5
-Suite: restart
+Suite: boards_with_loader_mark
 Fails: hands_over_to_the_loader: failed starts: the mark
 
 --- a/mcu/boards/purifier-ports/src/board/start.rs

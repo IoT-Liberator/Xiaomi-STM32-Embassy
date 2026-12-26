@@ -1,0 +1,178 @@
+//! The keys that reset, the pictures on the display and the lights of the panel.
+
+use crate::harness::four_boards::{MiioLink, Sim, start, start_with_tag};
+use crate::harness::golden;
+
+/// Two keys held for eight seconds: our companion never gets `restore`, which it
+/// takes for a factory reset.
+pub fn two_keys_leave_our_companion_alone(id: &str) {
+    let mut s = start(id);
+    s.establish();
+    assert_eq!(s.get(91, 1), "1");
+    let press = |s: &mut Sim, down: bool| {
+        if s.b.touch.is_some() {
+            s.b.set_touch(if down { 6 } else { 0 });
+        } else {
+            s.b.set_key(0, down);
+            s.b.set_key(1, down);
+        }
+    };
+    press(&mut s, true);
+    s.run(8000);
+    press(&mut s, false);
+    s.run(2000);
+    assert!(s.b.host.lines_since("restore", 0).is_empty(), "restore to our companion");
+}
+
+/// The brightness key held for 7 s: an original host is told to forget its
+/// network, ours is asked for a pairing window instead.
+pub fn resets_the_network_of_an_original_host(id: &str) {
+    let hold = |s: &mut Sim, ms: u64| {
+        let t = s.b.now_ps();
+        s.b.keys[2].borrow_mut().press_for(t, ms);
+        s.run(ms + 1500);
+    };
+    let restores = |s: &Sim| s.b.host.lines_since("restore", 0).len();
+    let mut s = start_with_tag(id, |_| {});
+    s.wait_line("get_down", 4000, 0).unwrap();
+    s.run(5000);
+    hold(&mut s, 7300);
+    assert_eq!(restores(&s), 0, "too early to know the host");
+    s.run(25_000);
+    hold(&mut s, 6700);
+    assert_eq!(restores(&s), 0, "let go too early");
+    hold(&mut s, 7300);
+    assert_eq!(restores(&s), 1);
+    assert!(s.b.host.events_since(91, 1, 0).is_empty());
+
+    let mut s = start_with_tag(id, |_| {});
+    s.establish();
+    s.run(40_000);
+    hold(&mut s, 7300);
+    assert_eq!((restores(&s), s.b.host.events_since(91, 1, 0).len()), (0, 1));
+    // Quiet for a while, and back.
+    s.b.host.silent = true;
+    s.run(10_000);
+    hold(&mut s, 7300);
+    s.b.host.silent = false;
+    s.run(40_000);
+    hold(&mut s, 7300);
+    assert_eq!(restores(&s), 0);
+}
+
+/// The frames that reach the panel are the reference pictures of the model.
+pub fn shows_the_pictures_of_the_model(id: &str) {
+    let mut s = start(id);
+    let model = match id {
+        "mb5" => "4",
+        "vb4" => "4pro",
+        "meb1" => "elite",
+        _ => "za1",
+    };
+    s.establish();
+    s.set(2, 1, "true");
+    // Past the boot logo and the filter.
+    s.run(8000);
+    let shown = |s: &Sim, name: &str| {
+        let (_, golden) = golden(&format!("{model}_{name}"));
+        let diff = s.b.display.frame().iter().zip(&golden).filter(|(a, b)| a != b).count();
+        assert_eq!(diff, 0, "{id}: {diff} pixels differ from {name}");
+    };
+    let door = if id == "meb1" { "cover" } else { "door" };
+    s.b.set_guard(true);
+    s.run(300);
+    shown(&s, door);
+    s.b.set_guard(false);
+    s.run(300);
+    if s.is_4_or_4_pro() {
+        s.b.set_lid(true);
+        s.run(300);
+        shown(&s, "cover");
+    }
+}
+
+pub fn shows_the_air_in_two_lights(id: &str) {
+    let mut s = start_with_tag(id, |_| {});
+    let duty = |s: &Sim| {
+        let d: Vec<u32> = s.b.indicators.iter().map(|i| (i.borrow().duty() * 100.0).round() as u32).collect();
+        // The 4 Pro's first one is not used.
+        if d.len() == 3 { if id == "vb4" { (d[1], d[2]) } else { (d[0], d[2]) } } else { panic!("{d:?}") }
+    };
+    s.establish();
+    s.run(1000);
+    assert_eq!(duty(&s), (0, 0));
+    s.set(2, 1, "true");
+    s.set(13, 2, "2");
+    for (pm, full, dim) in [(10, (4, 0), (3, 0)), (30, (6, 9), (2, 3)), (50, (1, 9), (1, 4)), (120, (0, 7), (0, 3))] {
+        s.b.pms.borrow_mut().pm25 = pm;
+        s.run(2500);
+        assert_eq!(duty(&s), full, "{pm}");
+        s.set(13, 2, "1");
+        s.run(300);
+        assert_eq!(duty(&s), dim, "{pm}");
+        s.set(13, 2, "2");
+    }
+    s.set(2, 1, "false");
+    s.run(300);
+    assert_eq!(duty(&s), (0, 0));
+}
+
+/// Elite and Smartmi: three channels show the air, the others light the keys.
+pub fn shows_the_air_and_lights_its_keys(id: &str) {
+    let mut s = start_with_tag(id, |_| {});
+    let duty = |s: &Sim| -> Vec<u32> { s.b.indicators.iter().map(|i| (i.borrow().duty() * 100.0).round() as u32).collect() };
+    let elite = id == "meb1";
+    // Per PM2.5 the lights at full and at reduced brightness.
+    let bands: [(u16, &[u32], &[u32]); 4] = if elite {
+        [(10, &[0, 0, 70, 100, 100], &[0, 0, 14, 10, 10]), (30, &[100, 50, 40, 100, 100], &[20, 10, 8, 10, 10]), (50, &[100, 15, 5, 100, 100], &[20, 3, 1, 10, 10]), (120, &[0, 100, 0, 100, 100], &[0, 20, 0, 10, 10])]
+    } else {
+        [(10, &[30, 0, 0, 70], &[15, 0, 0, 50]), (30, &[30, 0, 0, 70], &[15, 0, 0, 50]), (50, &[0, 30, 0, 70], &[0, 15, 0, 50]), (120, &[0, 0, 30, 70], &[0, 0, 15, 50])]
+    };
+    let (dark, off): (&[u32], &[u32]) = if elite { (&[0, 0, 0, 10, 10], &[0, 0, 0, 0, 10]) } else { (&[0, 0, 0, 10], &[0, 0, 0, 10]) };
+    // The Smartmi counts its brightness down.
+    let (brightness, [bright, dimmed, none]) = if elite { ((13, 2), ["2", "1", "0"]) } else { ((6, 1), ["0", "1", "2"]) };
+    // Nothing flashes before the settings are known.
+    for _ in 0..400 {
+        s.run(5);
+        assert!(duty(&s)[..3] == [0; 3] && (duty(&s) == off || duty(&s).iter().all(|d| *d == 0)), "{:?}", duty(&s));
+    }
+    s.establish();
+    s.set(2, 1, "true");
+    s.set(brightness.0, brightness.1, bright);
+    for (pm, full, dim) in bands {
+        s.b.pms.borrow_mut().pm25 = pm;
+        s.run(2500);
+        for (level, expected) in [(dimmed, dim), (none, dark), (bright, full)] {
+            s.set(brightness.0, brightness.1, level);
+            s.run(300);
+            assert_eq!(duty(&s), expected, "{id} at {pm}, brightness {level}");
+        }
+    }
+    let lit = bands[3].1;
+    s.b.set_guard(true);
+    s.run(100);
+    assert_eq!(duty(&s), off, "open door");
+    s.b.set_guard(false);
+    s.set(2, 1, "true");
+    s.run(4000);
+    assert_eq!(duty(&s), lit);
+    s.set(2, 1, "false");
+    s.run(300);
+    assert_eq!(duty(&s), off, "switched off");
+    // A motor that stands still for good: the panel shows the fault, the light no air.
+    s.set(2, 1, "true");
+    s.run(4000);
+    let now = s.b.now_ps();
+    s.b.fan.borrow_mut().set_stalled(now, true);
+    let mut waited = 0;
+    while s.get(91, 3).parse::<u32>().unwrap() & 2 == 0 {
+        s.run(1000);
+        waited += 1;
+        assert!(waited < 200, "the motor fault does not latch");
+    }
+    s.run(300);
+    assert_eq!(duty(&s), off, "motor fault");
+    s.run(3000);
+    let line = if elite { (0, 0) } else { (0, 15) };
+    assert!(!s.level(line), "the sensor runs on after the motor fault");
+}

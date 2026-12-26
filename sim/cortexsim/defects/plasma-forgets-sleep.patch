@@ -1,6 +1,6 @@
 Board: meb1
-Suite: products
-Fails: meb1_keeps_its_plasma_out_of_sleep: assertion `left == right` failed: step 0
+Suite: four_boards
+Fails: meb1::keeps_its_plasma_out_of_sleep: assertion `left == right` failed: step 0
 
 --- a/mcu/crates/miio-device/src/profile/model_state.rs
 +++ b/mcu/crates/miio-device/src/profile/model_state.rs

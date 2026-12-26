@@ -1,5 +1,5 @@
 Board: mb3
-Suite: fault
+Suite: supervisor_deadline
 Fails: lost_supervisor_tick_stops_the_clock_and_requests_a_reset: deadline: the interrupt path did not stop the timer
 Fails: stalled_supervisor_is_preempted_by_the_deadline_interrupt: deadline: the interrupt path did not stop the timer
 

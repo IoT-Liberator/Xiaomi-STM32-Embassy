@@ -109,7 +109,7 @@ The [register probe](../mcu/boards/purifier-ports/check_elf.py) runs the
 compiled Rust application through initialization, exercises the
 [motor profile](../mcu/crates/profiles/src/motor.rs) and injects feedback
 and contact interrupts. See [board checks](../mcu/boards/purifier-ports/PORTS.md)
-for reproduction and [simulation tests](../sim/cortexsim/tests/products.rs)
+for reproduction and [simulation tests](../sim/cortexsim/tests/four_boards/main.rs)
 for application behavior. On [one unit](UNITS.md) sensors, display, keys, fan and filter
 reader worked with these assignments. External bias and connector order
 require separate evidence.

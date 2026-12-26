@@ -20,15 +20,15 @@ cargo xtask sim-defects               # or --only NAME, --shard 1/4
 
 `xtask` packs the image of the board, prints its SHA-256 and runs the scenarios on
 that file, the bytes that go onto a unit. The ELF beside it gives the names of
-symbols and log messages ([`tests/common/mod.rs`](tests/common/mod.rs),
-[`tests/image/mod.rs`](tests/image/mod.rs)). Options of the test program go after
+symbols and log messages ([`image.rs`](tests/harness/image.rs)). Options of the test program go after
 `--`, for example `-- --nocapture`. A scenario also fails when the firmware uses a register or an address that
 the simulator does not model.
 
 Only the scenarios of the board are started, and the run fails if not every one of
 them ran. [`sim.rs`](../../mcu/xtask/src/sim.rs) has the test files of each board. A
-scenario with a board in its name, such as `mb5::…` or `mb5_…`, is for that board. A new
-test file goes into that list.
+scenario in a module with the name of a board, such as `mb5::…`, is for that board. A new
+test file goes into that list. The boards themselves, and what can be done to them, are in
+[`tests/harness/`](tests/harness/mod.rs).
 
 Unusual states are made from outside: a silent sensor, a noisy EEPROM, a panic, a
 hang, a lost interrupt. The firmware has no code for the tests.
@@ -38,27 +38,34 @@ The simulator's revision is fixed in [`Cargo.toml`](Cargo.toml) and
 
 ## All models
 
-[`tests/functions.rs`](tests/functions.rs) reads the [table of functions](../../docs/FUNCTIONS.md)
+[`tests/functions/`](tests/functions/main.rs) reads the [table of functions](../../docs/FUNCTIONS.md)
 and tries every row. What the table promises must work, and what it leaves out
 must be missing for the reason given there. A new function goes into the table
 and into this test.
 
 [`tests/restart.rs`](tests/restart.rs) ends a run by a fault, a panic, a hang and a late
 main loop. The unit starts again in its mode, the third time it stays stopped until a
-power cycle, and `91:7` tells how the run ended. The 4, 4 Pro and Smartmi hand over to
-their loader at an update offer, after three failed starts and without a host. The file
-also measures how long the main loop takes and holds a sensor bus blocked through a start.
+power cycle, and `91:7` tells how the run ended.
+
+The 4, 4 Pro and Smartmi hand over to their loader at an update offer, after three failed
+starts and without a host ([`boards_with_loader_mark.rs`](tests/boards_with_loader_mark.rs)).
+A hang on the way there does not count as a stop, nor on the 3H
+([`boards_with_update_loader.rs`](tests/boards_with_update_loader.rs)).
+
+[`tests/sensor_bus.rs`](tests/sensor_bus.rs) holds an I2C bus blocked, through a start too,
+and interrupts transfers anywhere. [`tests/main_loop_timing.rs`](tests/main_loop_timing.rs)
+is for all but the 3H. It measures how long the main loop takes.
 
 ## 3H scenarios
 
 | Topic | Files | What to inspect |
 | --- | --- | --- |
-| Startup | [Smoke](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/bootattempt.rs) | Startup and runtime vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
-| Motor | [Safety](tests/safety.rs), [fault injection](tests/fault.rs) | Door response, stall retries, latch, clock gating, missing supervisor ticks and faults before and after the healthy mark |
+| Startup | [Smoke](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Startup and runtime vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
+| Motor | [Safety](tests/safety.rs), [fault stop](tests/fault_stop.rs), [supervisor deadline](tests/supervisor_deadline.rs) | Door response, stall retries, latch, clock gating, missing supervisor ticks and faults before and after the healthy mark |
 | Host | [Link](tests/link.rs), [events](tests/events.rs), [update](tests/update.rs) | MIIO identity, [service 91](../../docs/MIIO_EXTENSIONS.md), host loss, door events, stall mask, update flag and reset request |
-| Sensing | [Particles](tests/pm.rs), [climate](tests/climate.rs) | Frame integrity, freshness, recovery, Auto demand and interlocks during a sensor flood |
-| Storage | [EEPROM](tests/nv.rs), [filter](tests/filter.rs) | Two-pass reads, delayed start, bad images, wear rates and exhausted filters |
-| Panel | [Button and touch](tests/keys.rs), [input](tests/input.rs), [buzzer](tests/buzzer.rs), [display](tests/display.rs) | Key timing, lock and reset gestures, tones, panel startup, [pixel comparisons](../golden/ui/), pairing and identify |
+| Sensing | [Particles](tests/particles.rs), [climate](tests/climate.rs) | Frame integrity, freshness, recovery, Auto demand and interlocks during a sensor flood |
+| Storage | [EEPROM](tests/settings_memory.rs), [filter](tests/filter.rs) | Two-pass reads, delayed start, bad images, wear rates and exhausted filters |
+| Panel | [Button and touch](tests/key_sampling.rs), [gestures](tests/gestures.rs), [buzzer](tests/buzzer.rs), [display](tests/display.rs) | Key timing, lock and reset gestures, tones, panel startup, [pixel comparisons](../golden/ui/), pairing and identify |
 | AutoCurve | [Curve](tests/curve.rs) | [Curve](../../docs/AUTO_CURVE.md) reports, restart and the speeds of the unit |
 
 The [update with the ESP32](../../docs/END_TO_END_SIMULATION.md)
@@ -66,7 +73,8 @@ is a separate test in the companion repository.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[`tests/products.rs`](tests/products.rs) starts each board for every scenario.
+[`tests/four_boards/`](tests/four_boards/main.rs) starts each board for every scenario. Its
+`main.rs` says which scenario is for which board.
 
 1. Establish MIIO, select Sleep and compare timer registers, display
    traffic, saved settings and contact stops. On 4 and 4 Pro the filter
@@ -82,7 +90,7 @@ is a separate test in the companion repository.
 
 On the 4 and 4 Pro more scenarios cover the particle sensor's supply, doors and
 lid, the limit without a readable filter tag, the use written to the tag and the
-air-quality light. [`tests/pro.rs`](tests/pro.rs) adds the 4 Pro's tones, failed
+air-quality light. [`tests/four_pro.rs`](tests/four_pro.rs) adds the 4 Pro's tones, failed
 starts, watchdog, and starts from an inherited state and behind a loader that uses all of
 RAM.
 

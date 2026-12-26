@@ -49,10 +49,11 @@ memory. Settings that could not be read are not written over.
 
 - [Host tests](../mcu/crates/drivers/i2c-v1/tests/master.rs) run reads of one to nine
   bytes with random delays of up to 3 ms before any register access.
-- The [simulation](../sim/cortexsim/tests/functions.rs) blocks each bus of each model
-  while it runs and before it starts, holds a line for good, and stops the core in the
+- The simulation [blocks each bus](../sim/cortexsim/tests/functions/update_and_recovery.rs)
+  of each model while it runs and before it starts. It
+  [holds a line for good](../sim/cortexsim/tests/sensor_bus.rs), and stops the core in the
   middle of transfers.
-- A start with a blocked bus [is not a failed one](../sim/cortexsim/tests/restart.rs):
+- A start with a blocked bus [is not a failed one](../sim/cortexsim/tests/sensor_bus.rs):
   the healthy mark comes in its usual time. The program works for 31 ms at most without a
   rest, with the bus blocked as without.
 - On one 4 Pro the climate sensor had stopped answering. It answered again after the update

@@ -1,0 +1,155 @@
+//! Faults of the 3H made from outside, on the image as it ships: a panic, a wrong
+//! instruction, a stray interrupt, a hang. `fault_stop.rs` and `supervisor_deadline.rs` make
+//! them and look at the stop that follows.
+
+use super::deadline_timer::Deadline;
+use super::three_h::*;
+
+pub const DEMAND_HZ: u32 = hz::AUTO;
+pub const RECORD: u32 = 0x2003_FFF0;
+
+pub fn prepare_fault() -> (Sim, Deadline) {
+    let s = prepare();
+    let d = Deadline::watch(&s);
+    (s, d)
+}
+
+/// The record of failed starts.
+pub fn record(s: &Sim) -> u32 {
+    s.read32(RECORD)
+}
+
+pub fn start_healthy_fan(s: &mut Sim, failure: &str) {
+    // The first start waits for the EEPROM read-out.
+    if let Err(e) = s.wait_for_clock(DEMAND_HZ, FIRST_START_MS) {
+        panic!("{failure}: {e}");
+    }
+    s.run(300);
+}
+
+/// The healthy mark needs an answer from the host: stand in for it.
+fn answer_the_host(s: &mut Sim) {
+    s.host_start();
+    let now = s.now_ms();
+    s.wait_line("get_down", 4000, now).unwrap();
+}
+
+pub fn wait_for_fault_healthy_mark(s: &mut Sim) {
+    answer_the_host(s);
+    for _ in (0..5000).step_by(50) {
+        if record(s) == 0xB07A_00FF {
+            return;
+        }
+        s.run(50);
+    }
+    panic!("fault: healthy mark missing");
+}
+
+#[derive(Clone, Copy)]
+pub enum Fault {
+    /// A panic in the main program.
+    Panic,
+    UndefinedInstruction,
+    /// A request on a line without a handler.
+    StrayInterrupt,
+    /// A panic in the task that drives the motor.
+    SupervisorPanic,
+    /// That task never returns.
+    SupervisorStall,
+    /// The main program hangs with every interrupt masked.
+    MaskedStall,
+    /// It hangs inside a critical section.
+    SectionStall,
+}
+
+/// RAM between the stack and what else is in use.
+const SPARE: u32 = 0x2001_0000;
+/// Exception number of the interrupt that runs the motor's tasks (SPI4).
+const MOTOR_TASKS: u32 = 16 + 84;
+/// SPI5: unused, no handler.
+const STRAY: u32 = 85;
+
+/// Run until the processor executes at this level: 0 the main program, else
+/// the number of the exception.
+fn run_to(s: &mut Sim, level: u32) {
+    for _ in 0..200_000 {
+        let cpu = &s.b.mcu.cpu;
+        if cpu.ipsr & 0x1FF == level && cpu.regs.primask == 0 && cpu.regs.basepri == 0 {
+            return;
+        }
+        let next = s.b.mcu.ns() + 500;
+        s.b.run_until_ns(next);
+    }
+    panic!("fault: the processor never ran at level {level}");
+}
+
+/// Go on at `address`, as after a call from where the program is.
+fn go_to(s: &mut Sim, address: u32) {
+    s.b.mcu.cpu.regs.r[15] = address | 1;
+    s.b.mcu.cpu.sleeping = false;
+    s.b.mcu.sys.cpu_sleeping.set(false);
+}
+
+/// Fail like `None.expect(text)` there.
+fn panic_with(s: &mut Sim, text: &str) {
+    let expect = s.b.elf.symbols.iter().find(|x| x.2.contains("option") && x.2.ends_with("expect_failed"));
+    let expect = expect.expect("the panic of expect()").0;
+    let (words, name) = (SPARE + 0x40, "test");
+    for (i, b) in text.bytes().enumerate() {
+        s.write8(SPARE + i as u32, b);
+    }
+    for (i, b) in name.bytes().chain([0]).enumerate() {
+        s.write8(words + 0x20 + i as u32, b);
+    }
+    // The place in the source: file name, its length, line, column.
+    for (i, w) in [words + 0x20, name.len() as u32, 1, 1].into_iter().enumerate() {
+        s.write32(words + 4 * i as u32, w);
+    }
+    let r = &mut s.b.mcu.cpu.regs.r;
+    (r[0], r[1], r[2]) = (SPARE, text.len() as u32, words);
+    go_to(s, expect);
+}
+
+pub fn inject_fault(s: &mut Sim, fault: Fault) {
+    let supervisor = matches!(fault, Fault::SupervisorPanic | Fault::SupervisorStall);
+    run_to(s, if supervisor { MOTOR_TASKS } else { 0 });
+    // `b .` and an undefined instruction.
+    s.write32(SPARE + 0x80, 0xDE00_E7FE);
+    match fault {
+        Fault::Panic => panic_with(s, "injected"),
+        Fault::SupervisorPanic => panic_with(s, "injected supervisor panic"),
+        Fault::UndefinedInstruction => go_to(s, SPARE + 0x82),
+        Fault::StrayInterrupt => {
+            s.write32(0xE000_E200 + 4 * (STRAY / 32), 1 << (STRAY % 32));
+            s.write32(0xE000_E100 + 4 * (STRAY / 32), 1 << (STRAY % 32));
+        }
+        Fault::SupervisorStall => go_to(s, SPARE + 0x80),
+        Fault::MaskedStall => {
+            s.b.mcu.cpu.regs.primask = 1;
+            go_to(s, SPARE + 0x80);
+        }
+        Fault::SectionStall => {
+            s.b.mcu.cpu.regs.basepri = 0x10;
+            go_to(s, SPARE + 0x80);
+        }
+    }
+}
+
+pub fn wait_for_stop(s: &mut Sim, msg: &str) {
+    if let Err(e) = s.wait_for_clock(0, 50) {
+        panic!("{msg}: {e}");
+    }
+}
+
+pub fn clock_stays_stopped(s: &mut Sim) {
+    for _ in 0..50 {
+        s.run(100);
+        assert_eq!(s.clock(), 0, "fault: clock restarted after fault");
+    }
+}
+
+pub fn fault_log_should_contain(s: &Sim, expected: &[&str]) {
+    for t in expected {
+        assert!(s.log_contains(t), "fault: missing expected log {t}: {:?}", s.log());
+    }
+}

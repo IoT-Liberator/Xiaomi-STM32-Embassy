@@ -145,10 +145,10 @@ prevent the timeout and reset.
   cover the flag writes, reset, offer, installation and interruption points.
 - [3H simulation tests](../sim/cortexsim/tests/update.rs) exercise both
   ordinary and extension-aware hosts.
-- [Restart tests](../sim/cortexsim/tests/restart.rs) check on 4, 4 Pro and Smartmi
+- [Loader mark tests](../sim/cortexsim/tests/boards_with_loader_mark.rs) check on 4, 4 Pro and Smartmi
   the page, its neighbours, the order of fan stop, erase and reset, the way
   back after three failed starts and without a host.
 - [Elite tests](../sim/cortexsim/tests/elite.rs) send our own file and damaged,
   short, long and interrupted ones, and cut the power at 36 moments.
-- [Product tests](../sim/cortexsim/tests/products.rs) check that the word at the
+- [Product tests](../sim/cortexsim/tests/four_boards/start_and_link.rs) check that the word at the
   3H flag address never changes.

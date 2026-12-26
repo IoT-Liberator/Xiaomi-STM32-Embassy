@@ -1,6 +1,6 @@
 Board: mb3
 Suite: restart
-Fails: the_3h_keeps_its_latched_motor_over_a_restart: the restart cleared the latch
+Fails: mb3::keeps_its_latched_motor_over_a_restart: the restart cleared the latch
 
 --- a/mcu/apps/app-3h/src/main.rs
 +++ b/mcu/apps/app-3h/src/main.rs
