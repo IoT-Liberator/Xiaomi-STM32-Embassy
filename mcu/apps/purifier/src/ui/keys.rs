@@ -7,6 +7,10 @@ use product_inputs::Hardware;
 use purifier::Appliance;
 use purifier_boards::KeyInputs;
 
+use purifier_sensors::bus::Shared;
+use purifier_ui::panel::{Controls, ProductPanel};
+use purifier_ui::panel::{Effect, Host};
+
 enum Input {
     Gesture(u8),
     Sample(u64, Option<u8>),
@@ -29,9 +33,6 @@ pub(crate) async fn sample(mut ports: KeyInputs, bus: &'static SharedBus) {
         Timer::after_millis(5).await;
     }
 }
-use purifier_sensors::bus::Shared;
-use purifier_ui::panel::{Controls, ProductPanel};
-use purifier_ui::panel::{Effect, Host};
 /// The touch controller of the Elite, on the bus of its climate sensor. The keys of the other
 /// models have lines of their own.
 struct Touch {

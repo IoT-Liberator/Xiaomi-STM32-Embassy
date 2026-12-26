@@ -9,9 +9,11 @@ Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 | Question | Environment | Coverage |
 | --- | --- | --- |
 | Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
-| Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five boards with a simulated MIIO peer and board-specific peripherals |
+| Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five OLED boards with a simulated MIIO peer and board-specific peripherals |
+| Can 3C and 4 Lite start, sample sensors and refuse updates? | [ARM scenarios](../sim/segmented/scenarios.rs) | Three simulation-only F0 profiles |
+| How do readings and contact stops compare to the originals? | [Private comparison](../sim/comparison/README.md) | Identical stimuli on eight pairs of images |
 | Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | All five boards, using CortexSim |
-| Does the original application announce its model and poll the host? | [Original firmware startup](../sim/stock-bootloader/README.md#original-firmware-startup) | All five boards with private images. Only the 3H input includes its loader. |
+| Does the original application announce its model and poll the host? | [Original firmware startup](../sim/stock-bootloader/README.md#original-firmware-startup) | Eight profiles with private images. Only the 3H input includes its loader. |
 | Does a 3H image satisfy the loader's boot and handoff rules? | [Bootloader harness](../sim/stock-bootloader/README.md) | 3H slots, startup, reset, interrupted transfers and optional comparisons with a private capture |
 | Does an ESP32 sender complete a transfer through a simulated restart? | [End-to-end simulation](END_TO_END_SIMULATION.md) | Companion ESP32 project with the 3H [stand-ins](../sim/standin/README.md) |
 
@@ -22,15 +24,19 @@ board. Timing figures below are in virtual time unless stated otherwise.
 
 ## Where does the bootloader run?
 
-- **Rust application scenarios.** All five start at the application
+- **OLED application scenarios.** All five start at the application
   [vectors](IMAGE_FORMAT.md). The [3H handoff scenarios](../sim/cortexsim/tests/handoff.rs)
   simulate inherited registers or the last instructions of a loader. The
   [update tests](../sim/cortexsim/tests/update/slot_flag.rs) observe the flag and
   reset request. Neither set runs a manufacturer's loader.
 - **Original firmware startup.** The private [`stock` target](../sim/stock-bootloader/startup.rs)
-  runs a full 3H flash image from reset. Elite, 4, 4 Pro and Smartmi start
+  runs a full 3H flash image from reset. The seven other profiles start
   from their transfer payloads. The [startup matrix](../sim/stock-bootloader/README.md#original-firmware-startup)
-  lists the permitted model errors and the observations shared by all five.
+  lists model limitations by profile.
+- **Segment display controllers.** [The two 3C revisions and 4 Lite](../sim/segmented/README.md)
+  run from application vectors with an SRAM marker supplied by the simulator.
+  The [common comparison](../sim/comparison/README.md) checks UART responses,
+  particle measurements, motor commands and contact behaviour on eight profiles.
 - **3H slot selection and recovery.** The [`bootloader` target](../sim/stock-bootloader/README.md#public-tests)
   runs a stand-in or, when selected explicitly, the captured loader.
   [Transfer tests](../sim/stock-bootloader/transfer.rs) exercise the receiver.

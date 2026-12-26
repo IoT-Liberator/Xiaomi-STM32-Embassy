@@ -28,7 +28,7 @@ impl Controller {
         let s = self.settings;
         let mut frame = Display {
             ram: [0; 14],
-            on: self.lite(),
+            on: self.indexed(),
             level: 0,
         };
         if !s.power || !self.display_enabled || (s.brightness == 0 && !self.wake_display) {
@@ -39,7 +39,7 @@ impl Controller {
         if let Some(pm) = self.pm {
             digits(pm.min(999), &mut masks[..3]);
         }
-        if self.lite() {
+        if self.indexed() {
             frame.level = if s.brightness == 2 { 3 } else { 1 };
             if let Some((temp, rh)) = self.climate {
                 if (0..100).contains(&temp) {

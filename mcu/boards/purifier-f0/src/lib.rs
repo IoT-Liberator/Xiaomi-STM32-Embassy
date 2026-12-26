@@ -6,15 +6,24 @@
 mod pins;
 pub use pins::*;
 
-/// Pin allocation and key arrangement on the segmented panels.
+/// Local controls, in the order of the two active-low inputs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Model {
-    /// 3C with a power and mode key.
-    Mb4,
-    /// 3C with separate power and mode keys.
-    Mb4a,
-    /// 4 Lite with a three-wire panel.
-    Rmb1,
+pub enum KeyLayout {
+    /// A combined power and mode key, then a brightness key.
+    Combined,
+    /// Separate power and mode keys with a long press to toggle lock.
+    ModeWithLock,
+    /// Separate power and mode keys. A mode tap wakes a dark display.
+    ModeWithWake,
+}
+
+/// How the host selects Favorite speed and addresses panel functions.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Controls {
+    /// Direct RPM and eight nonzero brightness levels.
+    DirectRpm,
+    /// Fifteen Favorite levels, two nonzero brightness levels and numeric actions.
+    Indexed,
 }
 use Pin::{Pa, Pb, Pf};
 
@@ -57,7 +66,10 @@ pub struct ClimateBus {
 /// Pin assignments from register setup and interaction with the simulated board.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BoardProfile {
-    model: Model,
+    /// Behaviour of short and long presses.
+    pub key_layout: KeyLayout,
+    /// Protocol and speed table.
+    pub controls: Controls,
     /// Identity expected by the radio.
     pub radio_id: &'static str,
     /// BLE product and protocol version in the reference dialogue.
@@ -92,13 +104,6 @@ pub struct BoardProfile {
     pub normal_boot_high: Option<Pin>,
 }
 
-impl BoardProfile {
-    /// Identity of the controller that owns this map.
-    pub const fn model(&self) -> Model {
-        self.model
-    }
-}
-
 const SERIAL_A: UartPins = UartPins {
     instance: 2,
     tx: Pa(2),
@@ -109,7 +114,8 @@ const SERIAL_A: UartPins = UartPins {
 
 /// First 3C. PB14 serves as power and mode, PB13 controls brightness.
 pub const MB4: BoardProfile = BoardProfile {
-    model: Model::Mb4,
+    key_layout: KeyLayout::Combined,
+    controls: Controls::DirectRpm,
     radio_id: "zhimi.airpurifier.mb4",
     ble: (2819, 1234),
     particle_enable: Some(Pa(8)),
@@ -155,7 +161,7 @@ pub const MB4: BoardProfile = BoardProfile {
 
 /// Later 3C. PB13 toggles power, PB14 selects mode and controls the lock.
 pub const MB4A: BoardProfile = BoardProfile {
-    model: Model::Mb4a,
+    key_layout: KeyLayout::ModeWithLock,
     radio_id: "zhimi.airp.mb4a",
     ble: (4692, 1234),
     stock_version: "0012",
@@ -165,7 +171,8 @@ pub const MB4A: BoardProfile = BoardProfile {
 
 /// 4 Lite with a separate climate sensor, a three-wire panel and reversed UART roles.
 pub const RMB1: BoardProfile = BoardProfile {
-    model: Model::Rmb1,
+    key_layout: KeyLayout::ModeWithWake,
+    controls: Controls::Indexed,
     radio_id: "zhimi.airp.rmb1",
     ble: (5251, 58),
     particle_enable: None,

@@ -8,7 +8,7 @@ Start with the model identifier on the MIIO link. The board identifier
 selects the pin assignments and the image format. A common controller
 API does not imply interchangeable binaries.
 
-All five have a [register probe](../mcu/boards/purifier-boards/PORTS.md),
+All five OLED boards have a [register probe](../mcu/boards/purifier-boards/PORTS.md),
 [packed application tests](../sim/cortexsim/README.md), optional
 [original firmware tests](../sim/stock-bootloader/README.md#original-firmware-startup)
 and [paired ESP32 scenarios](END_TO_END_SIMULATION.md). The last column
@@ -22,7 +22,11 @@ shows where the original firmware starts in the private startup test.
 | 4 Pro · `vb4` | [4 Pro](PINMAP_VB4.md) | [vb4.rs](../mcu/boards/purifier-boards/src/board/vb4.rs) | Application at `0x08008000` |
 | Smartmi · `za1` | [Smartmi](PINMAP_ZA1.md) | [za1.rs](../mcu/boards/purifier-boards/src/board/za1.rs) | Application at `0x08002000` |
 
-All five models run [purifier](../mcu/apps/purifier/src/main.rs).
+The two 3C profiles and 4 Lite use the [F0 board maps](../mcu/boards/purifier-f0/README.md).
+They boot at application vectors in the [segmented display scenarios](../sim/segmented/scenarios.rs).
+See the [comparison matrix](../sim/comparison/README.md) for all seven models.
+
+All five OLED models run [purifier](../mcu/apps/purifier/src/main.rs).
 The [board bindings](../mcu/boards/purifier-boards/PORTS.md) connect each
 pin map to the [peripheral drivers](../mcu/boards/purifier-boards/src/drivers/).
 The simulator supplies a serial host model. GPIO and timer replay can confirm
@@ -56,7 +60,7 @@ the ownership boundaries for changes.
 
 ## Boot and update
 
-[Install, take back and release](INSTALL_AND_RELEASE.md) follows a file from the
+[Installation, restoration and release](INSTALL_AND_RELEASE.md) follows a file from the
 build to a unit and back to the original firmware.
 
 [Update entry](UPDATE_ENTRY.md) identifies the receiver for each board.

@@ -7,6 +7,33 @@ board revision identifier, source region, four-digit version and file digest.
 The 3H input is a private full-flash capture, so its region is recorded as
 local. The other seven inputs are application transfers for the German channel.
 
+## Comparison matrix
+
+Each pair receives the [same sequence](../stock-bootloader/startup/scenario.rs).
+The [oracle](../stock-bootloader/startup/oracle.rs) checks identity, polling,
+power, a 74 µg/m³ input, settled Auto command, an open contact and closure
+without a restart. The two idle-clock exceptions below are deliberate command
+differences. They do not exempt a candidate from the zero-clock requirement.
+
+| Model | Profile | Original entry | Candidate | Additional evidence outside this comparison |
+| --- | --- | --- | --- | --- |
+| 3H | mb3 | Captured loader | OLED ELF | [Slot selection, interrupted transfers and recovery](../stock-bootloader/README.md#3h-loader) |
+| Elite | meb1 | Application | OLED ELF | [In-application receiver](../cortexsim/tests/update/receiver.rs) |
+| 4 | mb5 | Application | OLED ELF | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
+| 4 Pro | vb4 | Application | OLED ELF, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
+| Smartmi | za1 | Application | OLED ELF, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
+| 3C | mb4 | Application | Simulation ELF | [Combined key and refusal of updates](../segmented/scenarios.rs) |
+| 3C | mb4a | Application | Simulation ELF | [Separate mode key and refusal of updates](../segmented/scenarios.rs) |
+| 4 Lite | rmb1 | Application | Simulation ELF | [Climate CRC, mode key and refusal of updates](../segmented/scenarios.rs) |
+
+The [packed OLED scenarios](../cortexsim/README.md) cover additional timing,
+faults, persistence and gestures on the candidate. Their results are separate
+from the paired observations. With application-only originals the actual loader,
+partition boundaries and recovery after flash loss remain unverified. For F0,
+[unresolved hardware and persistence questions](../segmented/README.md#limits)
+preclude installation. Only [recorded unit runs](../../docs/UNITS.md) constitute
+physical evidence for the specific images listed there.
+
 ## Private inputs
 
 On an isolated machine, set `OEM_REFERENCE_DIR` to an operator-managed,

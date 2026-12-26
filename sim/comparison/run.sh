@@ -9,9 +9,9 @@ temp=$(mktemp -d "$TMPDIR/purifier.XXXXXXXX")
 trap 'rm -rf -- "$temp"' EXIT
 export XTASK_LOCKED=1 CARGO_NET_OFFLINE=true RUST_BACKTRACE=0
 # Compile before bringing a reference into the temporary directory.
-cargo test --release --locked --manifest-path ../sim/cortexsim/Cargo.toml --test stock --no-run
+cargo test --release --locked --manifest-path ../sim/cortexsim/Cargo.toml --test stock
 failed=0
-while read -r profile revision region version digest extra; do
+while read -r profile revision region version digest extra || [[ -n $profile ]]; do
   [[ -n $profile && $profile != "#" ]] || continue
   [[ $profile =~ ^[a-z0-9]+$ && $digest =~ ^[0-9a-f]{64}$ && -z $extra ]] || exit 1
   case "$profile" in

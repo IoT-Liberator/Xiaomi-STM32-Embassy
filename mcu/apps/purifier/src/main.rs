@@ -1,4 +1,6 @@
-//! One firmware entry. `apps/purifier/build.rs` resolves the Cargo feature
+//! OLED firmware entry. The 3C and 4 Lite simulation enters the same
+//! package through src/segmented/mod.rs from sim/segmented/src/main.rs.
+//! `apps/purifier/build.rs` resolves the Cargo feature
 //! to a product, then sets `cfg(hardware)` for that product's board.
 //! The 3H loader enters through boot/slot_entry.rs before main. Its linker
 //! map is boards/purifier-boards/memory.x. Other maps come from build.rs.

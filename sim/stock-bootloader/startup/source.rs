@@ -87,3 +87,37 @@ impl Source {
         file(&format!("{}_ELF", self.prefix))
     }
 }
+
+/// A missing row would silently remove a board from the private comparison.
+pub fn check_inventory(profiles: &[&str]) {
+    let mut remaining = profiles.to_vec();
+    for row in include_str!("../../comparison/purifiers.txt").lines() {
+        let mut fields = row.split_whitespace();
+        let Some(profile) = fields.next() else {
+            continue;
+        };
+        if profile == "#" {
+            continue;
+        }
+        let index = remaining
+            .iter()
+            .position(|&id| id == profile)
+            .expect("duplicate or unknown comparison profile");
+        remaining.swap_remove(index);
+        let [_, _, version, digest]: [&str; 4] = fields
+            .collect::<Vec<_>>()
+            .try_into()
+            .expect("expected revision, region, version and SHA-256");
+        assert!(version.len() == 4 && version.bytes().all(|b| b.is_ascii_digit()));
+        assert!(
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
+    }
+    assert!(
+        remaining.is_empty(),
+        "missing comparison pins for {remaining:?}"
+    );
+}

@@ -4,7 +4,7 @@ use purifier_f0_boards::Pin;
 pub const RCC: u32 = 0x4002_1000;
 const FLASH_ACR: u32 = 0x4002_2000;
 const GPIO_A: u32 = 0x4800_0000;
-pub const GPIO_B: u32 = 0x4800_0400;
+
 pub fn read(address: u32) -> u32 {
     // SAFETY: this module uses aligned, word-readable simulated registers.
     unsafe { (address as *const u32).read_volatile() }
@@ -30,12 +30,7 @@ pub fn clocks() {
 }
 
 pub fn alternate_function(pin: Pin, af: u8) {
-    let (port, gate, index) = match pin {
-        Pin::Pa(index) => (GPIO_A, 17, index),
-        Pin::Pb(index) => (GPIO_B, 18, index),
-        _ => panic!(),
-    };
-    update(RCC + 0x14, 0, 1 << gate);
+    let (port, index) = gpio(pin);
     let afr = port + 0x20 + u32::from(index / 8) * 4;
     let shift = index % 8 * 4;
     update(afr, 15 << shift, u32::from(af) << shift);

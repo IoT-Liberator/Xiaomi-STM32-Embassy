@@ -1,4 +1,6 @@
 //! Control and output policies shared by firmware and host replay.
+//! For the 3C and 4 Lite start at segmented/mod.rs. Their board maps
+//! live in boards/purifier-f0 and their simulator in sim/segmented.
 //! `runtime/poll.rs` drives `Appliance::control` on Elite, 4, 4 Pro and Smartmi.
 //! 3H drives the same Cycle directly in `runtime/control.rs`. The shared interrupt
 //! task in `motor.rs` makes the final drive decision on every board.

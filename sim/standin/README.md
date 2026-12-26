@@ -4,7 +4,7 @@
 These two Rust programs let the [3H end-to-end simulation](../../docs/END_TO_END_SIMULATION.md)
 exercise updates without manufacturer binaries. They model the AC-M6-B01
 only. The [original firmware startup tests](../stock-bootloader/README.md#original-firmware-startup)
-use the captured 3H loader and start the other four applications directly.
+use the captured 3H loader and start the other seven applications directly.
 
 | Image | Target region | Role |
 | --- | --- | --- |

@@ -1,4 +1,6 @@
 //! CortexSim reset entry for the segmented purifier controls.
+//! ../scenarios.rs seeds SRAM and tests the UART. The MIoT session has no update
+//! handler. BoardProfile::key_layout selects Controller::release behaviour.
 //! No transfer header, installer, loader entry, EEPROM writes or hardware target.
 #![no_std]
 #![no_main]
@@ -36,7 +38,8 @@ pub extern "C" fn reset() -> ! {
     if let Some(pin) = BOARD.held_low {
         registers::output(pin, false);
     }
-    let mut uart = radio::Radio::start(BOARD.radio_uart);
+    let uart = radio::Radio::start(BOARD.radio_uart);
+    let mut reply = radio::Reply::default();
     let pms = radio::Radio::start(BOARD.pms_uart);
     let mut parser = drv_pms::Parser::new();
     let mut state = Controller::new(&BOARD);
@@ -100,12 +103,11 @@ pub extern "C" fn reset() -> ! {
             }
             refresh = now + 50;
         }
-        let frame = match uart.receive() {
-            Some(byte) => reports.receive(&mut link, byte, now, &mut state),
-            None => link.poll(now),
-        };
-        if let Some(frame) = frame {
-            let _ = frame.send(&mut uart);
+        if !reply.sending(&uart) {
+            reply.enqueue(match uart.receive() {
+                Some(byte) => reports.receive(&mut link, byte, now, &mut state),
+                None => link.poll(now),
+            });
         }
     }
 }

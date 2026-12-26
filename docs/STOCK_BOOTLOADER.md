@@ -1,7 +1,7 @@
 # 3H stock bootloader, update and recovery
 
 This reference covers the AC-M6-B01 bootloader of a unit with firmware v17.
-For startup on all five boards see the [original firmware tests](../sim/stock-bootloader/README.md#original-firmware-startup).
+For startup on all eight profiles see the [original firmware tests](../sim/stock-bootloader/README.md#original-firmware-startup).
 Only the full 3H flash input contains the loader described here.
 
 **Reproduction.** The Rust [bootloader tests](../sim/stock-bootloader/README.md)

@@ -66,7 +66,7 @@ participates in the write path.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[The polling loop's storage adapter](../mcu/apps/purifier/src/storage/slots.rs) verifies a prefix
+[The settings adapter](../mcu/apps/purifier/src/storage/slots.rs) verifies a prefix
 rounded up to a 16-byte boundary before processing operator inputs. It rejects
 the 3H marker on all four targets. Elite and Smartmi also reject the 4 family
 marker. Neither has a verified positive identity marker here, so an erased
@@ -77,7 +77,8 @@ A failed load or rejected image leaves the application stopped by default.
 It accepts subsequent operator commands in RAM with writes disabled.
 All profiles report a storage fault at bit 5 of `91:3`.
 
-Each pass handles a due reader operation or one dirty EEPROM field.
+The independent writer processes one dirty field per pass. The RFID
+task can use the bus between transfers.
 The shared writer uses the same page write and read-back policy as the 3H.
 The cursor advances after each attempt so an unreadable cell cannot starve
 the following ones. After an unverified write, the field stays dirty even

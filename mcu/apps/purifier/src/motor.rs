@@ -1,9 +1,11 @@
-//! One motor supervisor for every purifier, started by `runtime/ports.rs`.
+//! One motor supervisor for every OLED purifier, started by `runtime/ports.rs`.
 //!
 //! **Auto to RPM.** In mcu/crates/purifier-core/src, `controller.rs` selects
-//! Auto RPM in `demand_rpm` using the band in `hz_speed_table.rs`. The curve
+//! Auto RPM in `demand_for_frame`. For 3H, `hz_speed_table.rs` supplies
+//! `original_band` and `original_auto_rpm`. Only the optional curve uses
+//! the minute mean. The curve
 //! and startup hold are in `crates/purifier-runtime/src/cycle.rs`. Its sibling
-//! `curve_run.rs` applies the curve to the minute mean. Here `runtime/control.rs`
+//! `curve_run.rs` applies the configured limits. Here `runtime/control.rs`
 //! publishes 3H demand in `update_demand`. Other boards publish a speed together
 //! with their switched outputs via `motor/outputs.rs`. They withdraw that command
 //! on an opening. The 3H can resume after a short pulse, but a sustained

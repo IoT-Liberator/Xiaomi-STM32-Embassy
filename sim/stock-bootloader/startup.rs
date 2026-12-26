@@ -198,10 +198,18 @@ fn check(id: &'static str) {
 }
 
 macro_rules! stock_images {
-    ($($id:ident),*) => {$(
+    ($($id:ident),*) => {
         #[test]
-        #[ignore = "requires a local stock image"]
-        fn $id(){check(stringify!($id))}
-    )*};
+        fn every_comparison_has_one_pin() {
+            source::check_inventory(&[$(stringify!($id)),*]);
+        }
+        $(
+            #[test]
+            #[ignore = "requires a local stock image"]
+            fn $id() {
+                check(stringify!($id))
+            }
+        )*
+    };
 }
 stock_images! { mb3, meb1, mb5, vb4, za1, mb4, mb4a, rmb1 }

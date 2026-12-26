@@ -5,7 +5,7 @@ pub use display::Display;
 mod properties;
 use miot_session::Identity;
 use purifier_core::{Mode, Settings};
-use purifier_f0_boards::{BoardProfile, Model};
+use purifier_f0_boards::{BoardProfile, Controls, KeyLayout};
 
 /// The bands describe settled measurements. No hysteresis was visible
 /// during the rising and falling sweeps at the tested cadence.
@@ -46,11 +46,11 @@ pub struct Controller {
 impl Controller {
     /// Start with volatile settings only. EEPROM writes await validation of the records.
     pub fn new(board: &'static BoardProfile) -> Self {
-        let lite = board.climate.is_some();
+        let indexed = board.controls == Controls::Indexed;
         Self {
             board,
             settings: Settings {
-                brightness: if lite { 2 } else { 8 },
+                brightness: if indexed { 2 } else { 8 },
                 favorite_level: 14,
                 ..Settings::FACTORY
             },
@@ -77,8 +77,8 @@ impl Controller {
         }
     }
 
-    fn lite(&self) -> bool {
-        self.board.climate.is_some()
+    fn indexed(&self) -> bool {
+        self.board.controls == Controls::Indexed
     }
 
     /// Requested settings, before applying the contact and stall interlocks.
@@ -126,7 +126,7 @@ impl Controller {
         if !self.settings.power || self.open || self.stalled {
             return 0;
         }
-        let bands = if self.lite() { &FOUR_LITE } else { &THREE_C };
+        let bands = if self.indexed() { &FOUR_LITE } else { &THREE_C };
         match self.settings.mode {
             Mode::Auto => {
                 bands.hz[bands
@@ -134,7 +134,9 @@ impl Controller {
                     .partition_point(|&limit| limit < self.pm.unwrap_or(0))]
             }
             Mode::Sleep => bands.hz[0],
-            Mode::Favorite if self.lite() => FAVORITE_HZ[usize::from(self.settings.favorite_level)],
+            Mode::Favorite if self.indexed() => {
+                FAVORITE_HZ[usize::from(self.settings.favorite_level)]
+            }
             Mode::Favorite => self.favorite_rpm / 4,
             Mode::Manual => 0,
         }
@@ -151,14 +153,14 @@ impl Controller {
     /// Apply a debounced key release in board order. The first 3C combines
     /// power and mode. Only the later 3C toggled lock with a five-second hold.
     pub fn release(&mut self, key: usize, held_ms: u64) {
-        if self.board.model() == Model::Mb4a && key == 1 && held_ms >= 5000 {
+        if self.board.key_layout == KeyLayout::ModeWithLock && key == 1 && held_ms >= 5000 {
             self.settings.child_lock = !self.settings.child_lock;
             return;
         }
         if self.settings.child_lock || key > 1 || self.open {
             return;
         }
-        if self.board.model() == Model::Mb4 && key == 0 && held_ms >= 2000 {
+        if self.board.key_layout == KeyLayout::Combined && key == 0 && held_ms >= 2000 {
             self.power(false);
             return;
         }
@@ -168,7 +170,7 @@ impl Controller {
         if key == 0 && !self.settings.power {
             self.stalled = false;
             self.power(true);
-        } else if self.board.model() == Model::Mb4 {
+        } else if self.board.key_layout == KeyLayout::Combined {
             if key == 0 {
                 self.cycle_mode()
             } else {
@@ -181,7 +183,10 @@ impl Controller {
         } else if key == 0 {
             self.power(false);
         } else if self.settings.power {
-            if self.lite() && self.settings.brightness == 0 && !self.wake_display {
+            if self.board.key_layout == KeyLayout::ModeWithWake
+                && self.settings.brightness == 0
+                && !self.wake_display
+            {
                 self.wake_display = true;
             } else {
                 self.cycle_mode();

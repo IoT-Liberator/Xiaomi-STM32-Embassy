@@ -1,7 +1,6 @@
 //! Polled 8N1 transport on the radio pins from the selected board profile.
 use crate::registers::{RCC, alternate_function, read, update, write};
-use core::convert::Infallible;
-use miot_session::UartTx;
+use miot_session::Frame;
 use purifier_f0_boards::{STOCK_SYSTEM_CLOCK_HZ, UartPins};
 
 const USART1: u32 = 0x4001_3800;
@@ -35,14 +34,32 @@ impl Radio {
     }
 }
 
-impl UartTx for Radio {
-    type Error = Infallible;
+/// The radio replies only after a complete line. Interleave each transmitted
+/// byte with contact checks and sensor sampling, even if TXE stays low.
+#[derive(Default)]
+pub struct Reply {
+    pending: Option<Frame>,
+    offset: usize,
+}
 
-    fn write_frame(&mut self, bytes: &[u8]) -> Result<(), Infallible> {
-        for &byte in bytes {
-            while read(self.0 + ISR) & (1 << 7) == 0 {}
-            write(self.0 + TDR, byte.into());
+impl Reply {
+    pub fn enqueue(&mut self, frame: Option<Frame>) {
+        self.pending = frame;
+        self.offset = 0;
+    }
+
+    pub fn sending(&mut self, radio: &Radio) -> bool {
+        let Some(frame) = &self.pending else {
+            return false;
+        };
+        if read(radio.0 + ISR) & (1 << 7) != 0 {
+            let bytes = frame.as_bytes();
+            write(radio.0 + TDR, bytes[self.offset].into());
+            self.offset += 1;
+            if self.offset == bytes.len() {
+                self.pending = None;
+            }
         }
-        Ok(())
+        true
     }
 }

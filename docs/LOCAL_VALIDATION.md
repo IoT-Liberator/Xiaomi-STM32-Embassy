@@ -48,6 +48,12 @@ workspace. To run its CI checks from the repository root, use
 The dependency checks run separately through `cargo deny --locked check`
 and `cargo audit` in `mcu/`.
 
+## Segment display controllers
+
+[Build the simulation ELFs](../sim/segmented/README.md) and run their public
+scenarios with `sim/segmented/test.sh`. The [private comparison](../sim/comparison/README.md)
+uses the same candidate build command and verifies every reference digest.
+
 ## Original firmware and the 3H loader
 
 Both targets share the simulator manifest. Run the following commands

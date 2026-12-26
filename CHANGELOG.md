@@ -2,9 +2,10 @@
 
 ## 0.9.4
 
-For 3H and 4 Pro. An earlier build of this version runs on two 3H and one 4 Pro,
-[this was seen there](docs/UNITS.md). Elite, 4 and Smartmi ran in the simulator only, and there is
-no file for them.
+An [earlier build](docs/UNITS.md) ran on two 3H units and one 4 Pro.
+The five OLED models below share the application. Elite, 4 and Smartmi have
+simulator evidence only. The 3C and 4 Lite simulation profiles are outside
+this release.
 
 Coming from 0.9.1, with [0.9.3](#093) included:
 

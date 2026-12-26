@@ -1,4 +1,8 @@
-# Install, take back and release
+# Installation, restoration and release
+
+This procedure covers the five OLED profiles only. The 3C and 4 Lite
+[simulation targets](../sim/segmented/README.md) cannot be packaged or installed.
+Keep the original controller firmware on those devices.
 
 The controller has no way to load a file by itself. The Wi-Fi processor sends it over
 the serial link, and it needs the
@@ -25,13 +29,11 @@ envelope, so keep the name of the board with the file.
 ## 2. Sign
 
 The companion takes a file of this project only when it is signed with the key it was built with. The key
-is ECDSA P-256. The private half stays outside every repository. The signing tool is in the
-companion's repository:
-
-```sh
-python3 tools/sign-mcu-image.py sign --product vb4 --key PRIVATE.pem --version 0.9.4 vb4.bin vb4.signed.bin
-python3 tools/sign-mcu-image.py verify --public-key PUBLIC.pem vb4.signed.bin
-```
+is ECDSA P-256. The private half stays outside every repository. Use the companion's [signing and verification commands](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/f5c303e8ed645d6a1528f5b4f8e1c9d0204f7062/docs/MCU_UPDATE.md)
+from its checkout. For 4 Pro, give `sign` the packed `vb4.bin`, `--product vb4`,
+`--key` and `--version`. Write the result to `vb4.signed.bin`. Run `verify`
+on that file with `--public-key` set to the key trusted by the companion.
+Compute the transfer digest over the signed file.
 
 `--product` is `meb1`, `mb5`, `vb4` or `za1`. For the 3H leave it out. The build behind the
 version, as in `0.9.4+BUILD`, is the first eight hexadecimal digits of the commit as a decimal
@@ -69,11 +71,12 @@ has every parameter and every result.
 
 What the controller does with the request is in [update entry](UPDATE_ENTRY.md).
 
-## 5. Take it back
+## 5. Restore the original firmware
 
 `mcu.install` with `{"image": "stock"}` sends the stored original file the same way. The
-settings memory is not touched, and both firmwares keep their settings in the same fields. The original firmware does not
-report which file runs, so `boot` 3 is the best result here.
+transfer restores the application only. It does not restore an EEPROM backup.
+The original firmware does not identify a build. Check `boot` 3 and normal
+MIIO operation. This cannot prove a byte-for-byte match in flash.
 
 If the application does not start, the controller hands over to the loader after
 three failed starts, and the companion can send a file again. On 4 and Smartmi the loader's part in

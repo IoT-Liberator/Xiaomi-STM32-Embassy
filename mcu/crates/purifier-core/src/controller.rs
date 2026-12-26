@@ -1,6 +1,7 @@
 //! Keeps the requested settings and turns them, with the air readings, into the speed the fan
 //! should have. The host link and panel change settings through requests.
-//! `Cycle::step` (`purifier-runtime/src/cycle.rs`) calls `demand_rpm` for Auto.
+//! `Cycle::step` (`purifier-runtime/src/cycle.rs`) calls `demand_for_frame` for Auto.
+//! `demand_rpm` is a convenience adapter for callers supplying a new sample each time.
 //! See `apps/purifier/src/motor.rs` for the path from requested RPM to the timer.
 use crate::curve::CurveParams;
 use crate::hz_speed_table::{Calibration, STOCK_AUTO_INTERVAL_MS, SpeedTable};

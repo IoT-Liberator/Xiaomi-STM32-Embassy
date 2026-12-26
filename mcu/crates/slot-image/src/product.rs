@@ -36,6 +36,12 @@ use crate::{Error, crc, word};
 ///   `mcu/xtask/src/sim.rs` reuses the board's suites. Feature-specific defect
 ///   lists live in `sim/cortexsim/defects/*.patch`.
 ///
+/// For a model with a legally available reference file, also register
+/// the reference separately in sim/comparison/purifiers.txt and the private
+/// scenario in sim/stock-bootloader/startup.rs. These inputs are independent
+/// of the public regression suite. The 3C and 4 Lite have simulation-only
+/// profiles in boards/purifier-f0. Do not select an OLED transfer by default.
+///
 /// Keep README.md and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md` in sync.
 /// Distribution is separate. Only after physical qualification record
 /// `docs/UNITS.md` and review `mcu/xtask/src/release.rs`.

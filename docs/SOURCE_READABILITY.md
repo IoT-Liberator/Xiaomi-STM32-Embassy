@@ -12,7 +12,7 @@ With the fault displayed and door closed, holding Touch for three seconds and [r
 
 ## Can restoration overwrite a live command?
 
-Every image enters [the same runtime](../mcu/apps/purifier/src/runtime/ports.rs).
+Every OLED image enters [the same runtime](../mcu/apps/purifier/src/runtime/ports.rs).
 The 3H has to accept commands during the full EEPROM read. The
 [shared bus](../mcu/apps/purifier/src/runtime/shared_bus.rs) lets climate samples
 and tag reads in between two chunks of that read. The [settings adapter](../mcu/apps/purifier/src/storage/settings.rs)
@@ -29,7 +29,7 @@ stored on the device. Inspect the readback and the [failure cases](../mcu/crates
 
 An accepted MIIO update request inhibits demand. The [application](../mcu/apps/purifier/src/runtime/update.rs) selects the transfer mechanism. On 3H the loader receives the file after reset. On Elite the running application receives and verifies the file before writing the mark. On 4, 4 Pro and Smartmi the application requests the loader through a page mark.
 
-The [3H scenarios](../sim/cortexsim/tests/update/slot_flag.rs) observe the flag and reset. The [Elite scenarios](../sim/cortexsim/tests/update/receiver.rs) distinguish a complete file from an interrupted transfer. The [page mark tests](../sim/cortexsim/tests/update/page_mark.rs) observe the flash change and reset on 4, 4 Pro and Smartmi. The separate [original firmware tests](../sim/stock-bootloader/README.md) cover startup on all five models. Only the 3H capture contains a loader, so power loss during loader operation on the other boards remains untested. Record the selector, firmware revision, image format and test environment when comparing results. See [transfer details](UPDATE_ENTRY.md) and [runs on equipment](UNITS.md).
+The [3H scenarios](../sim/cortexsim/tests/update/slot_flag.rs) observe the flag and reset. The [Elite scenarios](../sim/cortexsim/tests/update/receiver.rs) distinguish a complete file from an interrupted transfer. The [page mark tests](../sim/cortexsim/tests/update/page_mark.rs) observe the flash change and reset on 4, 4 Pro and Smartmi. The separate [original firmware tests](../sim/stock-bootloader/README.md) cover startup on all eight profiles across seven models. The [segmented-panel scenarios](../sim/segmented/scenarios.rs) require a negative reply to all three update requests. Only the 3H capture contains a loader, so power loss during loader operation on the other boards remains untested. Record the selector, firmware revision, image format and test environment when comparing results. See [transfer details](UPDATE_ENTRY.md) and [runs on equipment](UNITS.md).
 
 ## Ten browsing questions
 

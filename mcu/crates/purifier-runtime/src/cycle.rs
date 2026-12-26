@@ -1,4 +1,7 @@
-//! One control pass for all boards. All motor requests are RPM.
+//! Control cycle for the five OLED profiles. The particle frame timestamp
+//! reaches Controller::demand_for_frame in purifier-core/src/controller.rs.
+//! Only a configured curve uses the minute mean in curve_run.rs. The
+//! application passes the result in RPM to apps/purifier/src/motor.rs.
 use crate::Inputs;
 use crate::curve_run::CurveRun;
 use crate::fresh_readings::{Readings, Sensors};

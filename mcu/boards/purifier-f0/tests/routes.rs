@@ -1,6 +1,6 @@
 //! Register and pin assignments expected independently of profile construction.
 
-use purifier_f0_boards::Model;
+use purifier_f0_boards::{Controls, KeyLayout};
 use purifier_f0_boards::{
     MB4, MB4A,
     Pin::{Pa, Pb, Pf},
@@ -9,11 +9,12 @@ use purifier_f0_boards::{
 
 #[test]
 fn the_two_3c_revisions_exchange_keys() {
-    for (board, model, keys) in [
-        (MB4, Model::Mb4, [Pb(14), Pb(13)]),
-        (MB4A, Model::Mb4a, [Pb(13), Pb(14)]),
+    for (board, layout, keys) in [
+        (MB4, KeyLayout::Combined, [Pb(14), Pb(13)]),
+        (MB4A, KeyLayout::ModeWithLock, [Pb(13), Pb(14)]),
     ] {
-        assert_eq!(board.model(), model);
+        assert_eq!(board.key_layout, layout);
+        assert_eq!(board.controls, Controls::DirectRpm);
         assert_eq!(board.keys, keys);
         assert_eq!(
             (
@@ -57,7 +58,8 @@ fn the_two_3c_revisions_exchange_keys() {
 #[test]
 fn four_lite_separates_storage_and_climate() {
     let board = RMB1;
-    assert_eq!(board.model(), Model::Rmb1);
+    assert_eq!(board.key_layout, KeyLayout::ModeWithWake);
+    assert_eq!(board.controls, Controls::Indexed);
     assert_eq!(board.keys, [Pb(14), Pb(15)]);
     assert_eq!(
         (
@@ -132,7 +134,7 @@ fn no_active_signal_shares_a_pad() {
             pins.extend([c.scl, c.sda]);
         }
         for (i, pin) in pins.iter().enumerate() {
-            assert!(!pins[..i].contains(pin), "{:?} {pin:?}", b.model());
+            assert!(!pins[..i].contains(pin), "{:?} {pin:?}", b.radio_id);
         }
     }
 }

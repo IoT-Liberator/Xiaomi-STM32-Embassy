@@ -14,10 +14,10 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | --- | --- |
 | [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
 | [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
-| [apps/purifier/](apps/purifier/) | One application for 3H, Elite, 4, 4 Pro and Smartmi |
+| [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment board simulations](../sim/segmented/README.md) |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
 
-`cargo xtask test` runs host tests across the five profiles. `cargo xtask fmt --check`
+`cargo xtask test` runs host tests across eight profiles. `cargo xtask fmt --check`
 checks formatting. `cargo xtask lint` covers the host workspace and all five boards.
 
 A selector names a product. Products sharing a hardware design reuse its
@@ -107,6 +107,6 @@ original bootloader. **Never install an ELF.**
 The [scenario guide](../sim/cortexsim/README.md) describes the suites
 and the deliberate defects they must notice. The separate [original
 firmware tests](../sim/stock-bootloader/README.md) cover startup on all
-five boards and loader recovery on 3H. The [EEPROM tests](../docs/EEPROM_LAYOUT.md) that
+eight profiles and loader recovery on 3H. The [EEPROM tests](../docs/EEPROM_LAYOUT.md) that
 need a local capture use `AP3H_EEPROM_IMAGE` and skip those comparisons
 when no fixture is available.

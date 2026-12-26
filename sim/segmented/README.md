@@ -19,7 +19,8 @@ sim/segmented/test.sh
 Auto bands in both directions, Favorite limits, the two 3C key layouts,
 4 Lite display wake, locked controls and rejected firmware update requests.
 The [ARM scenarios](scenarios.rs) boot each ELF through its vector table,
-exchange commands at the radio UART and feed H44 samples on the other UART.
+reject all three update requests on the radio UART, resume normal polling
+and receive H44 samples on the other UART.
 They observe the digits, timer output, touch of the mode key, filter door,
 stalled feedback and recovery policy. Only 4 Lite uses the climate sensor.
 The [private comparison](../comparison/README.md) runs an independent set

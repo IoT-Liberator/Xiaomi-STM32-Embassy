@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# scenarios.rs starts each ELF at src/main.rs::reset and tests the UART, including
+# rejected update requests. The test target is registered in ../cortexsim/Cargo.toml.
 set -eu
 cd "$(dirname "$0")/../../mcu"
 for board in mb4 mb4a rmb1; do

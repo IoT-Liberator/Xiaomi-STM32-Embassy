@@ -4,15 +4,19 @@ Rust and Embassy firmware for five OLED air purifier controllers.
 The same [purifier application](mcu/apps/purifier/) contains
 [3C and 4 Lite simulation profiles](sim/segmented/README.md).
 [Reference comparisons](sim/comparison/README.md) cover eight board profiles across seven products.
- The MCU reads
-sensors, controls the fan, drives the OLED and handles local input. A separate
+The MCU reads sensors, controls the fan, drives the display and handles local input. A separate
 Wi-Fi processor communicates with the MCU over MIIO UART.
 
-The simulator runs the packed application built for each model.
+The OLED simulations exercise packed applications. For 3C (`mb4`, `mb4a`)
+and 4 Lite (`rmb1`), [test.sh](sim/segmented/test.sh) runs the
+[ARM scenarios](sim/segmented/scenarios.rs) on simulation-only ELFs.
+The [board profiles](mcu/boards/purifier-f0/src/lib.rs) select the key layout
+used by the [controller](mcu/apps/purifier/src/segmented/mod.rs).
 [Runs on real units](docs/UNITS.md) identifies the 3H and 4 Pro builds
 installed on hardware. Elite, 4 and Smartmi have run only in simulation.
 Releases require signed copies of applications that ran on a unit.
-Signing changes the 3H slot header.
+Signing changes the 3H slot header. See the [glossary](docs/README.md#glossary)
+for controller, protocol and update terms.
 
 [What each model can do](sim/cortexsim/tests/functions/model_expectations.md)
 is also the source of the [per-model regression checks](docs/FUNCTIONS.md).
@@ -26,7 +30,7 @@ of all five models beside the Rust UI,
 animated button holds and examples of the pairing and update screens.
 The example QR contains `0000-000-0000` and cannot commission a device.
 
-## Supported boards
+## OLED boards
 
 | Purifier | MIIO model | Selector | CPU clock | OLED | Pin map |
 | --- | --- | --- | ---: | --- | --- |
@@ -110,7 +114,7 @@ The [build command](mcu/xtask/src/cargo.rs) selects the target, features and bui
 The [board reference](docs/BUILD_TARGETS.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original
 bootloader. **Do not flash an ELF, nor the
-file of a model without a [run on a real unit](docs/UNITS.md).** [Install, take back and release](docs/INSTALL_AND_RELEASE.md)
+file of a model without a [run on a real unit](docs/UNITS.md).** [Installation, restoration and release](docs/INSTALL_AND_RELEASE.md)
 has the steps.
 
 ## Run a virtual purifier

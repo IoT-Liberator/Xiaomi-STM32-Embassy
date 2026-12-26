@@ -39,11 +39,15 @@ fn run(b: &mut ProductBoard, ms: u64) {
 }
 
 fn ask(b: &mut ProductBoard, cmd: &str, expected: &str) {
-    let before = b.host.results.len();
+    // The simulator records protocol errors in lines, but only successes in results.
+    let before = b.host.lines.len();
     b.host.queue.push_back(format!("down {cmd}"));
     for _ in 0..100 {
         run(b, 20);
-        if let Some((_, answer)) = b.host.results.get(before) {
+        if let Some((_, answer)) = b.host.lines[before..]
+            .iter()
+            .find(|(_, line)| line.starts_with("result ") || line.starts_with("error "))
+        {
             assert_eq!(answer, expected);
             return;
         }
@@ -65,6 +69,12 @@ fn exercise(id: &str, model: &str, hz: u32) {
         b.host.lines
     );
     assert_eq!(b.fan.borrow().clock_hz(), 0);
+    // A simulation profile must reject every loader request and keep polling.
+    for command in ["update_fw", "update_fw auto", "update_fw force"] {
+        ask(&mut b, command, "error \"command error\" -5001");
+        assert_eq!(b.fan.borrow().clock_hz(), 0);
+        assert_eq!(b.ee.borrow().data_writes, 0);
+    }
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     run(&mut b, 2000);
     ask(&mut b, "get_properties 3 4", "result 3 4 0 74");

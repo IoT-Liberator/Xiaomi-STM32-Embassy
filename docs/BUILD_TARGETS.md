@@ -2,7 +2,9 @@
 
 Run `cargo xtask` from [the Rust workspace](../mcu/README.md). The board is the
 only choice. Each has one optimized build and the simulator runs its
-packed file. All Arm builds target `thumbv7em-none-eabihf`.
+packed file. These five OLED images target `thumbv7em-none-eabihf`.
+The [3C and 4 Lite simulations](../sim/segmented/README.md) use
+`thumbv6m-none-eabi` outside packaging and release selection.
 The selector determines the controller, serial identity, linker map and
 packaging rules.
 
