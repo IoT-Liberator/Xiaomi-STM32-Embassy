@@ -89,9 +89,7 @@ do
     cargo xtask size --board "$board"
     cargo xtask faults --board "$board"
     cargo xtask pack --board "$board"
-    file="$board.bin"
-    if [ "$board" = mb3 ]; then file=app-3h.slot.bin; fi
-    cargo xtask verify --board "$board" "target/pack/$file"
+    cargo xtask verify --board "$board" "target/pack/$board.bin"
     cargo xtask sim --board "$board"
 done
 ```

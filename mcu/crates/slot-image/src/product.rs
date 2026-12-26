@@ -71,7 +71,7 @@ pub enum Model {
 ///   `resources/{mod,control,motor}.rs` for ownership and safe levels.
 /// * In drivers/ check feature conditions (including negations) in `mod.rs`,
 ///   `io.rs`, `i2c.rs`, `contacts/{mod,interrupts}.rs`, `fan/gated_timer.rs`,
-///   `deadline.rs`, `sup_tick.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
+///   `deadline.rs`, `supervisor_timer.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
 ///   `lights/mod.rs`, `buzzer/{mod,fixed,sequence}.rs`, `pwm.rs`, `oled.rs` and
 ///   `air_treatment.rs`. Add drivers only for new peripherals.
 /// * Boot support lives in `boot/mod.rs`, `start.rs`, `identity.rs`, `flash.rs`,

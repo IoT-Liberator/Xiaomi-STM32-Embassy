@@ -3,7 +3,7 @@
 Start with the model in the [startup announcement](LINK_SERVICE.md#startup).
 An address such as `2:1` can mean fault on one purifier and power on another.
 Properties, actions and events also use independent namespaces. The [3H v17
-cache](../mcu/crates/miio-device/src/mb3.rs) and [other four profiles](../mcu/crates/profiles/src/wire.rs)
+cache](../mcu/crates/miio-device/src/properties_3h.rs) and [other four profiles](../mcu/crates/profiles/src/wire.rs)
 share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables say what the
 firmware of each model answers. [Where the original does otherwise](#differences-from-the-original-firmware)
 is a table of its own.

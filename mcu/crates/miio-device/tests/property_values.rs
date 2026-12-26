@@ -24,7 +24,7 @@ fn a_set_returns_its_codes_and_a_get_the_values() {
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
     device.push(3, b"down set_properties 2 2 true 5 1 false 2 5 3\r");
-    device.settle_set(&[0, 0, 0]);
+    device.answer_set(&[0, 0, 0]);
     assert_eq!(pull(&mut device, 3, &view), b"result 2 2 0 5 1 0 2 5 0\r");
     device.push(4, b"ok\r");
     assert_eq!(pull(&mut device, 2 + POLL_MS, &view), b"get_down\r");
@@ -107,10 +107,10 @@ fn a_quoted_set_value_is_kept_for_the_caller() {
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
     device.push(3, b"down set_properties 15 4 \"hello\" 2 2 true\r");
     assert_eq!(
-        device.set_prop(0).map(|p| p.value),
-        Some(miio_device::Scalar::Text)
+        device.pending_write(0).map(|p| p.value),
+        Some(miio_device::WrittenValue::Text)
     );
-    assert_eq!(device.set_text(), b"hello");
+    assert_eq!(device.pending_text(), b"hello");
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn pm25_is_sent_up_to_1000_to_an_extended_host() {
 fn the_further_properties_of_the_3h_have_the_original_formats() {
     let mut device = device();
     let mut view = view();
-    view.ext = miio_device::Ext {
+    view.values_3h = miio_device::Values3h {
         filter_max_h: Some(3500),
         filter_use_h: Some(12),
         speeds: Some([2150, 1900, 1600, 1300, 770, 390, 2150]),
@@ -202,8 +202,8 @@ fn the_further_properties_of_the_3h_have_the_original_formats() {
         b"result 13 7 0 0 13 8 0 1 13 9 0 60 14 1 0 \"80:5d:3c:b:2:a1:4\" 14 3 0 \"a:b:c:d\" 14 5 0 \"ff:10:0:1\" 15 1 0 -2 15 2 0 44 15 4 0 \"abcde\" 15 9 0 30797 15 11 0 44 15 12 0 0\r"
     );
     device.push(402, b"ok\r");
-    view.ext.aqi_level = None;
-    view.ext.tag_pages = None;
+    view.values_3h.aqi_level = None;
+    view.values_3h.tag_pages = None;
     assert_eq!(pull(&mut device, 800, &view), b"get_down\r");
     device.push(801, b"down get_properties 13 5 13 7 14 2\r");
     assert_eq!(
@@ -216,8 +216,8 @@ fn the_further_properties_of_the_3h_have_the_original_formats() {
 fn a_counter_beyond_the_int_range_is_left_out() {
     let mut device = device();
     let mut view = view();
-    view.ext.use_time_s = Some(u32::MAX);
-    view.ext.purify_volume = Some(1_000);
+    view.values_3h.use_time_s = Some(u32::MAX);
+    view.values_3h.purify_volume = Some(1_000);
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
     device.push(3, b"down none\r");
@@ -235,9 +235,9 @@ fn erased_eeprom_words_stay_out_of_the_report() {
     let mut device = device();
     let mut view = view();
     view.favorite = 7;
-    view.ext.favorite_index = Some(15);
-    view.ext.aqi_bands = Some([35, 65_535, 115, 150, 250]);
-    view.ext.temp_unit = Some(-1);
+    view.values_3h.favorite_index = Some(15);
+    view.values_3h.aqi_bands = Some([35, 65_535, 115, 150, 250]);
+    view.values_3h.temp_unit = Some(-1);
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
     device.push(3, b"down none\r");

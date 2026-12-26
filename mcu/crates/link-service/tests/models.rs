@@ -1,15 +1,15 @@
-//! The Elite, 4, 4 Pro and Smartmi through [`link_service::Front`]: each has its own addresses,
+//! The Elite, 4, 4 Pro and Smartmi through [`link_service::HostLink`]: each has its own addresses,
 //! limits, events and extra functions.
 
 mod common;
 
 use common::{ctl, deliver_down, fw, pull};
-use link_service::{Front, Identity, LINE_OUT, Snapshot};
+use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
 use purifier_core::{Controller, Mode};
 use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
 
-fn link_of(p: &'static Product) -> (Front, Controller) {
-    let mut link = Front::new(
+fn link_of(p: &'static Product) -> (HostLink, Controller) {
+    let mut link = HostLink::new(
         Identity {
             fw: fw(),
             ..Identity::default()
@@ -46,7 +46,7 @@ fn link_of(p: &'static Product) -> (Front, Controller) {
     (link, ctl)
 }
 
-fn with_snapshot(link: &mut Front, ctl: &Controller, now: u64, snap: Snapshot) -> String {
+fn with_snapshot(link: &mut HostLink, ctl: &Controller, now: u64, snap: Snapshot) -> String {
     let mut out = [0; LINE_OUT];
     let bytes = link
         .poll_tx(now, ctl.settings(), snap, &mut out)
@@ -56,7 +56,7 @@ fn with_snapshot(link: &mut Front, ctl: &Controller, now: u64, snap: Snapshot) -
 
 fn running(rpm: u16) -> Snapshot {
     Snapshot {
-        motor: Some(link_service::Motor {
+        motor: Some(link_service::MotorSpeeds {
             rpm,
             target_rpm: 1200,
         }),
@@ -92,7 +92,7 @@ fn the_4_pro_has_two_addresses_for_one_favorite_level_and_refuses_a_target_speed
         b"result 9 5 0 15 1 -4005 9 4 -4002\r"
     );
     assert_eq!(ctl.settings().favorite_level, 6);
-    assert_eq!(link.take_motor_set(), None);
+    assert_eq!(link.take_motor_speed(), None);
     let mut now = 1;
     for (set, level) in [
         (b"down set_properties 15 1 8\r".as_slice(), 8),
@@ -240,8 +240,8 @@ fn speed_mode_action_and_stall_event_do_not_mix_at_their_shared_address() {
 fn elite_and_4_pro_report_coarse_dust_as_an_index_never_as_pm10() {
     for profile in [&MEB1, &VB4] {
         let (mut link, mut ctl) = link_of(profile);
-        link.product.coarse = Some(39);
-        link.product.band = Some(4);
+        link.model_state.coarse = Some(39);
+        link.model_state.band = Some(4);
         link.on_bytes(1, b"down get_properties 3 4 3 8 3 9 91 11\r", &mut ctl);
         let snap = Snapshot {
             pm25: Some(20),
@@ -263,12 +263,12 @@ fn each_model_takes_only_the_switches_it_has() {
             b"down set_properties 2 6 true 2 7 true 15 13 true 16 1 2\r",
             &mut ctl,
         );
-        assert_eq!(link.product.plasma.on, std::ptr::eq(p, &MEB1));
-        assert_eq!(link.product.uv, link.product.plasma.on);
-        assert_eq!(link.product.gestures, std::ptr::eq(p, &ZA1));
-        assert_eq!(link.product.fahrenheit, link.product.gestures);
+        assert_eq!(link.model_state.plasma.on, std::ptr::eq(p, &MEB1));
+        assert_eq!(link.model_state.uv, link.model_state.plasma.on);
+        assert_eq!(link.model_state.gestures, std::ptr::eq(p, &ZA1));
+        assert_eq!(link.model_state.fahrenheit, link.model_state.gestures);
         assert_eq!(
-            link.product.ionizer,
+            link.model_state.ionizer,
             std::ptr::eq(p, &MB5) || std::ptr::eq(p, &VB4)
         );
     }

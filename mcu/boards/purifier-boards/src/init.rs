@@ -149,7 +149,7 @@ pub fn init() -> Ports {
     let motor = Some(Motor {
         fan,
         previous_pulses: 0,
-        deadline: crate::drivers::sup_tick::SupTick::new(p.deadline),
+        deadline: crate::drivers::supervisor_timer::SupervisorTimer::new(p.deadline),
         #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
         rail,
         #[cfg(feature = "meb1")]

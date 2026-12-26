@@ -1,22 +1,21 @@
-//! Stock v17 settings that live in the EEPROM and are served on MIIO: per-mode motor speeds,
+//! Original settings (v17) that live in the EEPROM and are served on MIIO: per-mode motor speeds,
 //! filter lifetime, AQI "good" threshold, country, temperature unit and the statistics
 //! (`docs/MIIO_PARITY.md`). The application loads them from a recognised EEPROM
-//! image, [`crate::Front`] changes them on a MIIO `set_properties`, and the application writes
+//! image, [`crate::HostLink`] changes them on a MIIO `set_properties`, and the application writes
 //! the changes back and applies the speeds.
 
+use purifier_profiles::whole_hz::STOCK_PM25_BANDS;
 pub use purifier_profiles::{MB3_CADR as CADR, MB3_FAVORITE_RPM as FAVORITE_RPM};
 /// Range a MIIO 10:x speed write accepts (v17 `0x08018514`), rpm.
 pub const SPEED_RPM: core::ops::RangeInclusive<i32> = 300..=2200;
 /// Range of MIIO 9:1, the filter lifetime in hours (v17 `0x08018B9C`).
 pub const FILTER_MAX_H: core::ops::RangeInclusive<i32> = 2000..=6000;
-/// Stock AQI band limits; the second is the per-unit "good" threshold (MIIO 13:6).
-pub const STOCK_BANDS: [u16; 5] = [35, 75, 115, 150, 250];
-/// Position of [`Stock::speeds`] entries: 10:1 … 10:7.
+/// Position of [`EepromValues::speeds`] entries: 10:1 … 10:7.
 pub const SPEED_FAVORITE: usize = 6;
 
 /// The EEPROM-backed values, as v17 keeps them in its configuration block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stock {
+pub struct EepromValues {
     /// MIIO 10:1–10:7, rpm. 10:1 … 10:6 are the EEPROM level speeds 5 … 0 (10:6 sleep, 10:5
     /// level 1, 10:3 level 2, 10:2 level 3; 10:4 and 10:1 the other Auto steps), 10:7 the
     /// favorite speed.
@@ -41,13 +40,13 @@ pub struct Stock {
     pub use_time_s: u32,
     /// MIIO 13:1.
     pub purify_volume: u32,
-    /// Sum of the AQI samples; 13:2 is the sum over [`Stock::aqi_samples`].
+    /// Sum of the AQI samples; 13:2 is the sum over [`EepromValues::aqi_samples`].
     pub aqi_sum: u32,
     /// MIIO 13:3.
     pub aqi_samples: u32,
 }
 
-impl Stock {
+impl EepromValues {
     /// The six EEPROM level speeds (`LEVEL_SPEED[0..6]`) from 10:6 down to 10:1.
     #[must_use]
     pub const fn level_speeds(&self) -> [u32; 6] {
@@ -78,7 +77,7 @@ impl Stock {
     /// AQI band limits with this unit's "good" threshold.
     #[must_use]
     pub fn bands(&self) -> [u16; 5] {
-        let [a, _, c, d, e] = STOCK_BANDS;
+        let [a, _, c, d, e] = STOCK_PM25_BANDS;
         [a, u16::try_from(self.aqi_good).unwrap_or(u16::MAX), c, d, e]
     }
 
@@ -86,7 +85,7 @@ impl Stock {
     /// third band limit (`0x080180CC`).
     #[must_use]
     pub fn aqi_good_ok(value: i32) -> bool {
-        let [low, _, high, ..] = STOCK_BANDS;
+        let [low, _, high, ..] = STOCK_PM25_BANDS;
         value > i32::from(low) && value < i32::from(high)
     }
 
@@ -124,9 +123,9 @@ mod tests {
     #[test]
     fn speeds_are_kept_in_the_order_of_their_properties() {
         let level = [390, 770, 1300, 1600, 1900, 2150];
-        let speeds = Stock::speeds_from(level, 2150);
+        let speeds = EepromValues::speeds_from(level, 2150);
         assert_eq!(speeds, [2150, 1900, 1600, 1300, 770, 390, 2150]);
-        let stock = Stock {
+        let values = EepromValues {
             speeds,
             filter_max_h: 3500,
             aqi_good: 75,
@@ -141,27 +140,27 @@ mod tests {
             aqi_sum: 0,
             aqi_samples: 0,
         };
-        assert_eq!(stock.level_speeds(), level);
-        assert_eq!(stock.favorite_index(), 14);
+        assert_eq!(values.level_speeds(), level);
+        assert_eq!(values.favorite_index(), 14);
         assert_eq!(favorite_index(1000), None);
     }
 
     #[test]
     fn volume_is_counted_only_at_a_listed_speed() {
-        assert_eq!(Stock::volume_for(300, 2150), 33);
-        assert_eq!(Stock::volume_for(300, 1000), 0);
+        assert_eq!(EepromValues::volume_for(300, 2150), 33);
+        assert_eq!(EepromValues::volume_for(300, 1000), 0);
     }
 
     #[test]
     fn the_good_limit_lies_strictly_between_its_neighbours() {
-        assert!(Stock::aqi_good_ok(36) && Stock::aqi_good_ok(114));
-        assert!(!Stock::aqi_good_ok(35) && !Stock::aqi_good_ok(115));
+        assert!(EepromValues::aqi_good_ok(36) && EepromValues::aqi_good_ok(114));
+        assert!(!EepromValues::aqi_good_ok(35) && !EepromValues::aqi_good_ok(115));
     }
 
     #[test]
     fn a_band_begins_above_its_lower_limit() {
-        assert_eq!(aqi_band(35, STOCK_BANDS), 0);
-        assert_eq!(aqi_band(36, STOCK_BANDS), 1);
-        assert_eq!(aqi_band(251, STOCK_BANDS), 5);
+        assert_eq!(aqi_band(35, STOCK_PM25_BANDS), 0);
+        assert_eq!(aqi_band(36, STOCK_PM25_BANDS), 1);
+        assert_eq!(aqi_band(251, STOCK_PM25_BANDS), 5);
     }
 }

@@ -83,7 +83,7 @@ pub fn input(key: &str, default: &str) -> PathBuf {
 pub fn packed() -> Vec<u8> {
     fs::read(input(
         "AP3H_PACKED_IMAGE",
-        "mcu/target/pack/app-3h.slot.bin",
+        "mcu/target/pack/mb3.bin",
     ))
     .expect("build the packed slot with cargo xtask pack")
 }

@@ -133,14 +133,14 @@ fn elite_layout_flag_changes_air_band_then_demand() {
     // The motor has its supply first.
     assert!(first.speed.is_none() && first.outputs.rail && first.outputs.release);
     assert_eq!(
-        (a.link.product.coarse, a.link.product.band),
+        (a.link.model_state.coarse, a.link.model_state.band),
         (Some(8), Some(0))
     );
     assert_eq!(a.step(300, 0, 0).speed.map(Rpm::get), Some(470));
     frame(&mut a, 301, 20, 8, 1);
     assert_eq!(a.step(301, 0, 0).speed.map(Rpm::get), Some(470));
     assert_eq!(
-        (a.link.product.coarse, a.link.product.band),
+        (a.link.model_state.coarse, a.link.model_state.band),
         (Some(39), Some(4))
     );
     for i in 1..=5 {
@@ -197,10 +197,10 @@ fn fourth_generation_startup_and_maximum_without_tag() {
         let lid = a.step(1515, 2, 225);
         assert!(lid.speed.is_none());
         assert!(!lid.snapshot.door_open);
-        assert!(a.link.product.grille_open);
+        assert!(a.link.model_state.grille_open);
         let both = a.step(1520, 3, 225);
         assert!(both.speed.is_none());
-        assert!(both.snapshot.door_open && a.link.product.grille_open);
+        assert!(both.snapshot.door_open && a.link.model_state.grille_open);
     }
 }
 #[test]
@@ -213,7 +213,7 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
             a.step(0, 0, 0);
             frame(&mut a, 501, pm, index, 0);
             let d = a.step(501, 0, 100);
-            assert_eq!(a.link.product.band, Some(i.max(j) as u8));
+            assert_eq!(a.link.model_state.band, Some(i.max(j) as u8));
             assert_eq!(
                 d.speed.unwrap().get(),
                 product(Vb4).speeds.auto_rpm[i.max(j)]
@@ -268,7 +268,7 @@ fn four_switches_off_at_an_open_door_and_stays_off() {
         // The first pass reports the contact with the unit still on.
         let open = a.step(1000, contact, 0);
         assert!(open.speed.is_none() && open.outputs.rail);
-        assert!(a.ctl.settings().power && a.link.product.power_refused);
+        assert!(a.ctl.settings().power && a.link.model_state.power_refused);
         let off = a.step(1005, contact, 0);
         assert!(!a.ctl.settings().power);
         assert_eq!(off.outputs.rail, rail);
@@ -279,7 +279,7 @@ fn four_switches_off_at_an_open_door_and_stays_off() {
         for now in [1015, 5000] {
             assert!(a.step(now, 0, 0).speed.is_none());
         }
-        assert!(!a.link.product.power_refused);
+        assert!(!a.link.model_state.power_refused);
         assert!(
             a.take_scan() && !a.tag_known(),
             "the filter may be another one"

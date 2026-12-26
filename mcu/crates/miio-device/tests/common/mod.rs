@@ -2,14 +2,14 @@
 //! this directory share it; not each of them uses all of it.
 #![allow(dead_code)]
 
-use miio_device::{Device, View};
+use miio_device::{Device, DeviceState};
 
 pub fn device() -> Device {
     Device::new(0, *b"0100")
 }
 
-pub fn view() -> View {
-    View {
+pub fn view() -> DeviceState {
+    DeviceState {
         power: false,
         mode: 0,
         preset: 1,
@@ -27,19 +27,19 @@ pub fn view() -> View {
         motor_rpm: Some(390),
         motor_set_rpm: Some(388),
         door_open: false,
-        product: miio_device::profile::ProductData::default(),
-        ext: miio_device::Ext::default(),
+        model_state: miio_device::profile::ModelState::default(),
+        values_3h: miio_device::Values3h::default(),
         service91: miio_device::Service91::default(),
     }
 }
 
-pub fn pull(device: &mut Device, now: u64, view: &View) -> Vec<u8> {
+pub fn pull(device: &mut Device, now: u64, view: &DeviceState) -> Vec<u8> {
     let mut out = [0u8; 512];
     let n = device.poll_tx(now, view, &mut out);
     out[..n].to_vec()
 }
 
-pub fn identify(device: &mut Device, view: &View) {
+pub fn identify(device: &mut Device, view: &DeviceState) {
     assert_eq!(pull(device, 0, view), b"model zhimi.airpurifier.mb3\r");
     device.push(1, b"ok\r");
     assert_eq!(pull(device, 1, view), b"ble_config set 1182 0100\r");
@@ -48,7 +48,7 @@ pub fn identify(device: &mut Device, view: &View) {
     device.push(2, b"ok\r");
 }
 
-pub fn ready(device: &mut Device, view: &View) {
+pub fn ready(device: &mut Device, view: &DeviceState) {
     identify(device, view);
     assert_eq!(pull(device, 2, view), b"get_down\r");
 }

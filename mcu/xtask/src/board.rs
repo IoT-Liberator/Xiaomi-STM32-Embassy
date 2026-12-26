@@ -46,12 +46,9 @@ pub fn check(board: Board, opts: CargoOpts) -> Result<()> {
     )
 }
 
-/// Preserve the stock slot filename expected by the loader tests.
+/// Name of the packed file.
 pub fn file(board: Board) -> String {
-    match board {
-        Board::Mb3 => "app-3h.slot.bin".into(),
-        other => format!("{}.bin", other.id()),
-    }
+    format!("{}.bin", board.id())
 }
 
 #[cfg(test)]

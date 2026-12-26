@@ -25,11 +25,11 @@ pub use boot::*;
 pub use clocks::timing;
 #[cfg(feature = "hal")]
 pub use drivers::fan::emergency_stop;
-pub use drivers::sup_tick;
+pub use drivers::supervisor_timer;
 #[cfg(feature = "ports")]
 pub use drivers::{
     Oled, TransferError, critical, deadline::start_motor_executor, debug_halt,
-    sup_tick::SUPERVISOR_PERIOD_MS, watchdog,
+    supervisor_timer::SUPERVISOR_PERIOD_MS, watchdog,
 };
 #[cfg(feature = "mb3")]
 pub use drivers::{

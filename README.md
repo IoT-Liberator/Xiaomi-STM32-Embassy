@@ -45,7 +45,7 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | [Application entry](mcu/apps/purifier/src/main.rs) | Board selection, startup and task layout |
 | [Board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per purifier, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
 | [Motor task](mcu/apps/purifier/src/motor.rs) | [Auto demand](mcu/crates/purifier-core/src/controller.rs), [RPM to pulses](mcu/crates/purifier-core/src/fan.rs) and [timer registers](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs) |
-| [Supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](mcu/boards/purifier-boards/src/drivers/sup_tick.rs), [rearming policy](mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
+| [Supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
 | [Contacts and tachometer · `contacts/mod.rs`](mcu/boards/purifier-boards/src/drivers/contacts/mod.rs) | [Interrupts](mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs), immediate stop and separate lid on 4 and 4 Pro |
 | [Motor fault recovery](mcu/boards/purifier-boards/src/boot/boot_attempt.rs) | Retained latch, [3H panel gestures](mcu/apps/purifier/src/ui/panel.rs) and [local restart request](mcu/apps/purifier/src/runtime/control.rs) |
 | [Settings and filter](mcu/apps/purifier/src/storage/mod.rs) | Restore, live commands and verified writes through [purifier-storage](mcu/crates/purifier-storage/src/lib.rs) |

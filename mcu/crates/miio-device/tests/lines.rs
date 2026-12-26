@@ -24,19 +24,22 @@ mod expected_lines;
 
 use common::{device, identify, pull, view};
 use expected_lines::{ExpectedLines, Pump, split_stream};
-use miio_device::{Device, LINE_MAX, NetState, POLL_MS, Pending, REPLY_MS, Scalar, SetProp, View};
+use miio_device::{
+    Device, DeviceState, LINE_MAX, NetState, POLL_MS, PendingRequest, PropertyWrite, REPLY_MS,
+    WrittenValue,
+};
 use proptest::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Effect {
-    Set(Vec<SetProp>),
+    Set(Vec<PropertyWrite>),
     Net(NetState),
     Result(Vec<u8>),
 }
 
 struct Session {
     dev: Device,
-    view: View,
+    view: DeviceState,
     effects: Vec<Effect>,
     net: Option<NetState>,
 }
@@ -87,17 +90,17 @@ impl Session {
     }
 
     fn take_set(&mut self) {
-        if self.dev.pending() != Pending::Set {
+        if self.dev.pending() != PendingRequest::Set {
             return;
         }
         let mut props = Vec::new();
         let mut index = 0usize;
-        while index < self.dev.set_len() {
-            props.push(self.dev.set_prop(index).expect("pending property"));
+        while index < self.dev.pending_set_len() {
+            props.push(self.dev.pending_write(index).expect("pending property"));
             index += 1;
         }
         self.effects.push(Effect::Set(props));
-        self.dev.settle_set(&[0; 8]);
+        self.dev.answer_set(&[0; 8]);
     }
 
     fn take_net(&mut self) {
@@ -204,7 +207,7 @@ fn the_command_after_a_spoiled_line_is_taken() {
     assert!(raw.iter().any(|effect| matches!(
         effect,
         Effect::Set(props) if props.first().is_some_and(|prop| {
-            prop.siid == 2 && prop.piid == 2 && prop.value == Scalar::Bool(true)
+            prop.siid == 2 && prop.piid == 2 && prop.value == WrittenValue::Bool(true)
         })
     )));
     assert_eq!(raw, spec);
@@ -222,7 +225,7 @@ fn a_control_byte_spoils_the_line_instead_of_editing_it() {
     dev.push(10, b"down set_proper\nties 2 2 true\r");
     assert_ne!(
         dev.pending(),
-        Pending::Set,
+        PendingRequest::Set,
         "an LF inside the line was deleted and the command ran"
     );
 
@@ -230,7 +233,7 @@ fn a_control_byte_spoils_the_line_instead_of_editing_it() {
     dev.push(1_010, b"down set_properties 2 2 fals\x08e\r");
     assert_ne!(
         dev.pending(),
-        Pending::Set,
+        PendingRequest::Set,
         "backspace edited the buffer into a command"
     );
 
@@ -238,15 +241,18 @@ fn a_control_byte_spoils_the_line_instead_of_editing_it() {
     dev.push(2_010, b"down set_properties 2 2 tru\x7fe\r");
     assert_ne!(
         dev.pending(),
-        Pending::Set,
+        PendingRequest::Set,
         "DEL edited the buffer into a command"
     );
 
     assert_eq!(pull(&mut dev, 2 + 3 * REPLY_MS, &view), b"get_down\r");
     dev.push(3_010, b"down set_properties 2 2 true\r\n");
-    assert_eq!(dev.pending(), Pending::Set);
-    assert_eq!(dev.set_prop(0).expect("property").value, Scalar::Bool(true));
-    dev.settle_set(&[0]);
+    assert_eq!(dev.pending(), PendingRequest::Set);
+    assert_eq!(
+        dev.pending_write(0).expect("property").value,
+        WrittenValue::Bool(true)
+    );
+    dev.answer_set(&[0]);
 
     let mut now = 3_010u64;
     let mut saw_down = false;
@@ -268,7 +274,7 @@ fn a_control_byte_spoils_the_line_instead_of_editing_it() {
     dev.push(now, b"\ndown set_properties 2 2 false\r");
     assert_ne!(
         dev.pending(),
-        Pending::Set,
+        PendingRequest::Set,
         "a second LF, after the terminator LF was already used, still started a command"
     );
 }

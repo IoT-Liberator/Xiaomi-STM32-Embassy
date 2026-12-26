@@ -127,7 +127,7 @@ fn an_update_request_is_taken_once_and_silences_the_device() {
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
     assert!(!device.take_update_request());
     device.push(3, b"down update_fw\r");
-    assert!(device.update_quiet());
+    assert!(device.silenced_by_update());
     assert!(device.take_update_request());
     assert!(!device.take_update_request());
     // Quiet: no poll, no report, whatever arrives, until the reset that follows.
@@ -136,7 +136,7 @@ fn an_update_request_is_taken_once_and_silences_the_device() {
         assert!(pull(&mut device, t, &view).is_empty());
     }
     assert_eq!(device.next_deadline_ms(), u64::MAX);
-    assert!(device.update_quiet());
+    assert!(device.silenced_by_update());
     assert!(!device.take_update_request());
 }
 
@@ -151,7 +151,7 @@ fn an_update_request_with_another_word_or_outside_a_poll_is_ignored() {
     assert_eq!(pull(&mut device, 3, &view), b"get_down\r");
     device.push(4, b"down update_fw now\r");
     assert!(!device.take_update_request());
-    assert!(!device.update_quiet());
+    assert!(!device.silenced_by_update());
 }
 
 #[test]

@@ -1,9 +1,9 @@
 //! Replay ordering at the link task boundary.
-use link_service::{Front, Identity, LINE_OUT, Snapshot};
+use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
 use purifier_core::{Controller, Instant, MotorParams, Request, SpeedTable};
 use purifier_runtime::{Cycle, Inputs};
 
-fn setup() -> (Cycle, Controller, Front) {
+fn setup() -> (Cycle, Controller, HostLink) {
     let motor = MotorParams::new(purifier_boards::motor_params()).unwrap();
     let ctl = Controller::new(
         purifier_core::Settings {
@@ -19,7 +19,7 @@ fn setup() -> (Cycle, Controller, Front) {
             purifier_boards::TH_STALE_MS,
         ),
         ctl,
-        Front::new(Identity::default(), 0, purifier_profiles::Model::Mb3),
+        HostLink::new(Identity::default(), 0, purifier_profiles::Model::Mb3),
     )
 }
 fn ready(now_ms: u64) -> Inputs {
@@ -139,7 +139,7 @@ fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
         let mut initial = purifier_boards::boot_settings();
         initial.mode = Mode::Sleep;
         initial.power = true;
-        let mut link = Front::new(Identity::default(), 0, product.model);
+        let mut link = HostLink::new(Identity::default(), 0, product.model);
         let mut ctl = Controller::for_profile(initial, product.speeds).unwrap();
         let mut cycle = Cycle::new(
             0,

@@ -15,7 +15,7 @@ fn slot_layout_matches_memory_map() {
     assert!(include_str!("../memory.x").contains("RAM : ORIGIN = 0x20000000, LENGTH = 256K - 16"));
 }
 #[test]
-fn stock_speeds_are_ordered_like_the_stock_cycle() {
+fn the_original_speeds_have_the_order_of_the_original_cycle() {
     assert!(super::STOCK_FAVORITE_HZ.windows(2).all(|w| w[0] <= w[1]));
     assert!(super::STOCK_MANUAL_HZ.windows(2).all(|w| w[0] < w[1]));
     // Manual levels 1 and 3 run at favorite levels 2 and 12; sleep at favorite level 0.
@@ -36,7 +36,7 @@ fn hardware_motor_params_validate_and_fit_the_stock_table() {
     );
 }
 #[test]
-fn stock_table_validates_and_bands_follow_the_stock_limits() {
+fn the_speed_table_is_valid_and_its_bands_follow_the_original_limits() {
     let motor = purifier_core::MotorParams::new(super::motor_params()).unwrap();
     let table = purifier_core::SpeedTable::new(super::speed_table(), motor).unwrap();
     let settings = running();

@@ -3,7 +3,7 @@ use crate::Inputs;
 use crate::curve_run::CurveRun;
 use crate::fresh_readings::{Readings, Sensors};
 use core::num::NonZeroU32;
-use link_service::{CurveOutput, Front};
+use link_service::{CurveOutput, HostLink};
 use purifier_core::air::Fresh;
 use purifier_core::profile::{AirSample, Rpm};
 use purifier_core::{Controller, Instant, indicator};
@@ -72,7 +72,7 @@ impl Cycle {
         input: Inputs,
         coarse: Option<(u64, CoarseIndex)>,
         ctl: &mut Controller,
-        link: &mut Front,
+        link: &mut HostLink,
     ) -> Effects {
         let Readings {
             pm,
@@ -114,9 +114,9 @@ impl Cycle {
         nv_handed_over: bool,
         demand: u16,
         ctl: &Controller,
-        link: &mut Front,
+        link: &mut HostLink,
     ) -> Option<Rpm> {
-        if let Some((value, generation)) = link.take_motor_set() {
+        if let Some((value, generation)) = link.take_motor_speed() {
             self.motor_override = u16::try_from(value)
                 .ok()
                 .and_then(Rpm::new)
@@ -140,7 +140,7 @@ impl Cycle {
         now_ms: u64,
         pm: Option<u16>,
         ctl: &Controller,
-        link: &Front,
+        link: &HostLink,
     ) -> (Option<u8>, u8) {
         let settings = ctl.settings();
         let led = if ctl.curve_active() {

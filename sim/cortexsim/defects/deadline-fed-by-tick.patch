@@ -6,13 +6,13 @@ Fails: mb3::stalled_supervisor_is_preempted_by_the_deadline_interrupt: clock did
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
 @@ -74,5 +74,10 @@
  pub fn on_deadline_interrupt(stop: fn() -> !) {
-     match sup_tick::take_event() {
--        sup_tick::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
-+        sup_tick::TickEvent::Tick => {
+     match supervisor_timer::take_event() {
+-        supervisor_timer::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
++        supervisor_timer::TickEvent::Tick => {
 +            embassy_stm32::pac::TIM4
 +                .cnt()
 +                .write_value(embassy_stm32::pac::timer::regs::CntCore(0));
 +            NVIC::pend(interrupt::SDIO);
 +        }
-         sup_tick::TickEvent::DeadlineMissed => missed(stop),
-         sup_tick::TickEvent::None => {}
+         supervisor_timer::TickEvent::DeadlineMissed => missed(stop),
+         supervisor_timer::TickEvent::None => {}

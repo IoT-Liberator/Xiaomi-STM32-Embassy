@@ -39,7 +39,7 @@ pub(crate) async fn read_panel(
     gestures: &mut product_inputs::Gestures,
     now: u64,
 ) {
-    let enabled = app.link.product.gestures && !app.link.update_hold();
+    let enabled = app.link.model_state.gestures && !app.link.update_hold();
     if !enabled {
         *gestures = product_inputs::Gestures::new();
         keys.gesture(false, None, &mut app.ctl);
@@ -59,7 +59,7 @@ pub(crate) async fn read_panel(
             Some(mask) => {
                 keys.set_host(if app.link.extended() {
                     Host::Extended
-                } else if app.link.plain_host(now) {
+                } else if app.link.is_original_host(now) {
                     Host::Original
                 } else {
                     Host::Unknown

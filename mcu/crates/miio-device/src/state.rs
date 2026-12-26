@@ -1,5 +1,5 @@
 //! What the caller knows of the purifier at one moment, and which part of it is reported when it
-//! changes. The caller fills a [`View`] for each [`crate::Device::poll_tx`].
+//! changes. The caller fills a [`DeviceState`] for each [`crate::Device::poll_tx`].
 
 use crate::{Service91, profile};
 
@@ -7,9 +7,9 @@ use crate::{Service91, profile};
 /// with a nonzero status so the map does not cache a fabricated reading.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct View {
+pub struct DeviceState {
     /// Readings and controls of the Elite, 4, 4 Pro and Smartmi.
-    pub product: profile::ProductData,
+    pub model_state: profile::ModelState,
     /// Power, MIIO 2:2.
     pub power: bool,
     /// Mode 2:5. 0 auto, 1 sleep, 2 favorite, 3 manual.
@@ -46,7 +46,7 @@ pub struct View {
     /// Filter door 15:5, `true` when open. Read only; not reported.
     pub door_open: bool,
     /// The stock properties beyond the ESP32 map: EEPROM settings, statistics, tag strings.
-    pub ext: Ext,
+    pub values_3h: Values3h,
     /// Service 91, our extension.
     pub service91: Service91,
 }
@@ -54,7 +54,7 @@ pub struct View {
 /// Stock v17 properties the ESP32 map does not read. `None` (or the default) where this unit
 /// has no value: a GET answers [`crate::code::FAILED`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Ext {
+pub struct Values3h {
     /// Filter lifetime 9:1, hours (2000–6000).
     pub filter_max_h: Option<u32>,
     /// Filter use 9:2, whole hours, unclamped (4:5 is the same value capped).
@@ -62,7 +62,7 @@ pub struct Ext {
     /// Motor speeds 10:1–10:7, rpm, in property order.
     pub speeds: Option<[u32; 7]>,
     /// Favorite index 10:10 from the favorite speed: its place in the stock speed list, 15 when
-    /// it is not one of them. Overrides [`View::favorite`] when set.
+    /// it is not one of them. Overrides [`DeviceState::favorite`] when set.
     pub favorite_index: Option<u8>,
     /// Use time 12:1, seconds.
     pub use_time_s: Option<u32>,
@@ -70,7 +70,7 @@ pub struct Ext {
     pub purify_volume: Option<u32>,
     /// Sum and count of the AQI samples: 13:2 is the mean, 13:3 the count.
     pub aqi_sum: Option<u32>,
-    /// See [`Ext::aqi_sum`].
+    /// See [`Values3h::aqi_sum`].
     pub aqi_samples: Option<u32>,
     /// AQI band limits 13:4; the second is 13:6.
     pub aqi_bands: Option<[u16; 5]>,

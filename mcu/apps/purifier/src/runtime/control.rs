@@ -14,7 +14,7 @@ use core::sync::atomic::Ordering;
 use embassy_futures::select::{Either3, Either4};
 use purifier_runtime::{Cycle, Effects, Inputs};
 
-use crate::storage::settings::{apply_speeds, load_stock, restore_settings, stage_changes};
+use crate::storage::settings::{apply_speeds, load_eeprom_values, restore_settings, stage_changes};
 use embassy_time::{Duration, Timer};
 use embedded_io_async::{Read, Write};
 use purifier_core::Instant;
@@ -30,7 +30,7 @@ fn update_demand(
     cycle: &mut Cycle,
     inputs: Inputs,
     ctl: &mut purifier_core::Controller,
-    link: &mut link_service::Front,
+    link: &mut link_service::HostLink,
 ) -> Effects {
     let effects = cycle.step(inputs, None, ctl, link);
     crate::storage::filter::note_pm(effects.air.pm25);
@@ -42,7 +42,7 @@ fn update_demand(
 }
 
 async fn run(mut uart: impl Read + Write, cause: u8) {
-    use link_service::{Front, Snapshot, curve_state};
+    use link_service::{HostLink, Snapshot, curve_state};
     use purifier_core::{Controller, SpeedTable};
     let table = crate::motor::motor_params()
         .and_then(|motor| SpeedTable::new(purifier_boards::speed_table(), motor));
@@ -61,7 +61,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
     // motor in between.
     DEMAND_RPM.store(0, Ordering::Relaxed);
     let now_ms = embassy_time::Instant::now().as_millis();
-    let mut link = Front::new(crate::runtime::identity(cause), now_ms, crate::MODEL);
+    let mut link = HostLink::new(crate::runtime::identity(cause), now_ms, crate::MODEL);
     link.set_reboot_cause(cause);
     let mut nv_handed_over = false;
     // Favorite level at the previous pass: a change from elsewhere (MIIO, panel) moves the
@@ -103,8 +103,8 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
             // so accepted host and panel commands during the read are saved.
             let (saved, favorite_requested) = restore_settings(&mut ctl);
             settings_baseline = Some(saved);
-            if let Some(stock) = load_stock() {
-                apply_speeds(&mut ctl, &stock);
+            if let Some(values) = load_eeprom_values() {
+                apply_speeds(&mut ctl, &values);
                 // Even a command selecting the boot default can replace
                 // a custom RPM that has no favorite index.
                 favorite_seen = if favorite_requested {
@@ -112,7 +112,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
                 } else {
                     saved.favorite_level
                 };
-                link.set_stock(Some(stock));
+                link.set_eeprom_values(Some(values));
             }
         }
         let supervisor = status::take();
@@ -152,14 +152,14 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
             crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Silence);
         }
         match link.take_commissioning() {
-            Some(link_service::Commission::Accepted) => {
+            Some(link_service::CommissioningAnswer::Accepted) => {
                 defmt::info!("panel: host opens a commissioning window");
             }
             // No controller slot left, or another window or reset pending (MIIO_EXTENSIONS.md §6).
-            Some(link_service::Commission::Refused) => {
+            Some(link_service::CommissioningAnswer::Refused) => {
                 crate::ui::panel::note(purifier_ui::Note::NoControllerSlot);
             }
-            Some(link_service::Commission::Unanswered) => {
+            Some(link_service::CommissioningAnswer::Unanswered) => {
                 defmt::warn!("panel: commissioning request not answered");
             }
             None => {}
@@ -210,7 +210,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
         let pm = air.pm25;
         let motor = match MOTOR_RPM.load(Ordering::Relaxed) {
             0 => None,
-            word => Some(link_service::Motor {
+            word => Some(link_service::MotorSpeeds {
                 rpm: u16::try_from(word & 0xFFFF).unwrap_or(u16::MAX),
                 // The applied clock in the stock speed scale (setpoints are four times the Hz).
                 target_rpm: crate::motor::APPLIED_HZ
@@ -257,7 +257,7 @@ async fn run(mut uart: impl Read + Write, cause: u8) {
 
 /// Keep presentation side effects out of the decision that sets motor demand.
 fn publish_panel(
-    link: &mut link_service::Front,
+    link: &mut link_service::HostLink,
     settings: purifier_core::Settings,
     snap: &link_service::Snapshot,
     was_powered: &mut bool,
@@ -282,20 +282,20 @@ fn publish_panel(
     }
     *was_powered = settings.power;
     // MIIO 15:12, kept in the EEPROM: 1 shows Fahrenheit.
-    let temp_unit = if link.stock().is_some_and(|s| s.temp_unit == 1) {
+    let temp_unit = if link.eeprom_values().is_some_and(|s| s.temp_unit == 1) {
         purifier_ui::screens::TempUnit::Fahrenheit
     } else {
         purifier_ui::screens::TempUnit::Celsius
     };
     let mut shown = purifier_ui::panel::live_status(settings, snap, link, temp_unit);
-    shown.original = link.plain_host(now_ms);
+    shown.original = link.is_original_host(now_ms);
     crate::ui::panel::publish(shown);
 }
 
 /// Give each frame its own deadline so a stalled host cannot prevent handover.
 async fn send_replies(
     uart: &mut impl Write,
-    link: &mut link_service::Front,
+    link: &mut link_service::HostLink,
     settings: purifier_core::Settings,
     snap: link_service::Snapshot,
     output: &mut [u8; link_service::LINE_OUT],
@@ -333,7 +333,7 @@ fn apply_requests(
 fn apply_panel(
     effect: purifier_ui::keys::Effect,
     ctl: &mut purifier_core::Controller,
-    link: &mut link_service::Front,
+    link: &mut link_service::HostLink,
 ) {
     use purifier_core::{Request, panel};
     use purifier_ui::keys::Effect;
@@ -345,7 +345,7 @@ fn apply_panel(
             }
         }
         Effect::NextMode => apply_requests(ctl, panel::next_mode_for(ctl).requests()),
-        Effect::LockedTouch => link.child_lock_trigger(),
+        Effect::LockedTouch => link.report_locked_touch(),
         Effect::NextBrightness => {
             apply_requests(ctl, panel::next_brightness(ctl.settings()).requests());
         }
@@ -364,7 +364,7 @@ fn apply_panel(
                 apply_requests(ctl, [Request::SetChildLock(false)].into_iter());
             }
             // Our ESP32 takes it for a factory reset, and it may not have asked for 91:1 yet.
-            if link.plain_host(embassy_time::Instant::now().as_millis()) {
+            if link.is_original_host(embassy_time::Instant::now().as_millis()) {
                 link.request_restore();
             } else {
                 defmt::warn!("panel: network reset not sent (host not known yet)");

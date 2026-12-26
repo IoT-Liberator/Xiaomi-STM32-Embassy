@@ -49,7 +49,7 @@ that counter every 500 ms and writes count 0 once six consecutive slices each sa
 data. The mark therefore needs positive evidence that the supervisor runs; a supervisor that never started (and so
 never armed its deadline) is not marked healthy. Once the initial feed has armed the deadline, a later stall ends in the
 fault stop ([SUPERVISOR_DEADLINE.md](SUPERVISOR_DEADLINE.md)). The mark also needs an answer from the host: an
-acknowledged MIIO line or poll (`Front::host_acknowledged`). An image that cannot talk to the ESP32 must
+acknowledged MIIO line or poll (`HostLink::host_acknowledged`). An image that cannot talk to the ESP32 must
 not clear its attempts, because the stock ESP32 can only replace it through the loader window. Without any answer for
 `HOST_ANSWER_BOUND` (60 s) after the start the firmware stops the fan and resets, a counted unhealthy attempt; the
 fourth start hands control to the loader window. The purifier still runs during those 60 s, and once the host has

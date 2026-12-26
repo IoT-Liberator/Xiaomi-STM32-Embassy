@@ -41,11 +41,11 @@ impl DeadlineHw for TimerHw {
 }
 /// Exclusive owner of the deadline timer.
 #[cfg(feature = "hal")]
-pub struct SupTick {
+pub struct SupervisorTimer {
     deadline: Deadline<TimerHw>,
 }
 #[cfg(feature = "hal")]
-impl SupTick {
+impl SupervisorTimer {
     /// Configure the timer without arming it.
     pub fn new(tim: embassy_stm32::Peri<'static, TimerInstance>) -> Self {
         let timer = embassy_stm32::timer::low_level::Timer::new(tim);

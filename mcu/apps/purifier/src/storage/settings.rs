@@ -8,7 +8,7 @@
 use purifier_storage::layout::Stored;
 
 /// The stock values of a recognised EEPROM image.
-pub(crate) fn load_stock() -> Option<link_service::Stock> {
+pub(crate) fn load_eeprom_values() -> Option<link_service::EepromValues> {
     use crate::storage::eeprom::{Cell, value};
     let mut level = [0u32; 6];
     for (i, slot) in level.iter_mut().enumerate() {
@@ -26,8 +26,8 @@ pub(crate) fn load_stock() -> Option<link_service::Stock> {
         }
     }
     let signed = |cell| value(cell).map(|v| i32::from_ne_bytes(v.to_ne_bytes()));
-    Some(link_service::Stock {
-        speeds: link_service::Stock::speeds_from(level, value(Cell::FAVORITE_SPEED)?),
+    Some(link_service::EepromValues {
+        speeds: link_service::EepromValues::speeds_from(level, value(Cell::FAVORITE_SPEED)?),
         filter_max_h: value(Cell::FILTER_MAX)?,
         aqi_good: value(Cell::AQI_GOOD)?,
         app_extra: signed(Cell::APP_EXTRA)?,
@@ -65,7 +65,10 @@ pub(crate) fn restore_settings(
 /// Auto steps (v17 speed index map, `0x08018514`), the favorite speed runs Favorite. Each
 /// is kept inside the motor range; speeds outside 300–2200 rpm, or a table that does not
 /// validate, leave the current one.
-pub(crate) fn apply_speeds(ctl: &mut purifier_core::Controller, stock: &link_service::Stock) {
+pub(crate) fn apply_speeds(
+    ctl: &mut purifier_core::Controller,
+    values: &link_service::EepromValues,
+) {
     use purifier_core::SpeedTable;
     let Some(motor) = crate::motor::motor_params() else {
         return;
@@ -74,12 +77,12 @@ pub(crate) fn apply_speeds(ctl: &mut purifier_core::Controller, stock: &link_ser
         let hz = u16::try_from(rpm / u32::from(purifier_boards::RPM_PER_HZ)).unwrap_or(u16::MAX);
         hz.clamp(motor.min_run_hz(), motor.max_hz())
     };
-    let level = stock.level_speeds();
+    let level = values.level_speeds();
     let in_range = |rpm: u32| {
-        i32::try_from(rpm).is_ok_and(|rpm| link_service::stock::SPEED_RPM.contains(&rpm))
+        i32::try_from(rpm).is_ok_and(|rpm| link_service::eeprom_values::SPEED_RPM.contains(&rpm))
     };
     // A speed v17 would not have stored (a blank or foreign image) leaves the board's table.
-    ctl.set_favorite_hz(in_range(stock.favorite_rpm()).then(|| hz(stock.favorite_rpm())));
+    ctl.set_favorite_hz(in_range(values.favorite_rpm()).then(|| hz(values.favorite_rpm())));
     if !level.into_iter().all(in_range) {
         return;
     }
@@ -88,11 +91,11 @@ pub(crate) fn apply_speeds(ctl: &mut purifier_core::Controller, stock: &link_ser
     raw.auto_no_reading_hz = raw.sleep_hz;
     raw.manual_hz = [hz(level[1]), hz(level[3]), hz(level[4])];
     // A threshold the original would not take leaves its default, not a table without order.
-    let good = i32::try_from(stock.aqi_good).unwrap_or(i32::MAX);
-    let bands = if link_service::Stock::aqi_good_ok(good) {
-        stock.bands()
+    let good = i32::try_from(values.aqi_good).unwrap_or(i32::MAX);
+    let bands = if link_service::EepromValues::aqi_good_ok(good) {
+        values.bands()
     } else {
-        link_service::stock::STOCK_BANDS
+        purifier_boards::STOCK_PM25_BANDS
     };
     for (i, step) in raw.auto_steps.iter_mut().enumerate() {
         step.hz = level.get(i).map_or(step.hz, |&rpm| hz(rpm));
@@ -112,39 +115,41 @@ pub(crate) fn apply_speeds(ctl: &mut purifier_core::Controller, stock: &link_ser
 /// A field that was only read may be invalid and must remain untouched.
 pub(crate) fn stage_changes(
     ctl: &mut purifier_core::Controller,
-    link: &mut link_service::Front,
+    link: &mut link_service::HostLink,
     favorite_seen: &mut u8,
     settings_baseline: &mut Option<purifier_core::Settings>,
 ) {
     use crate::storage::eeprom::{Cell, value, want};
     let settings = ctl.settings();
-    let mut changed = link.take_stock_changed();
+    let mut changed = link.take_eeprom_values_changed();
     if let Some(used) = link.take_filter_use() {
         crate::storage::filter::set_use(used);
     }
-    let Some(stock) = link.stock_mut() else {
+    let Some(values) = link.eeprom_values_mut() else {
         return;
     };
     if settings.favorite_level != *favorite_seen {
         *favorite_seen = settings.favorite_level;
-        if let Some(&rpm) = link_service::stock::FAVORITE_RPM.get(usize::from(*favorite_seen)) {
-            changed |= stock.speeds[link_service::stock::SPEED_FAVORITE] != rpm;
-            stock.speeds[link_service::stock::SPEED_FAVORITE] = rpm;
+        if let Some(&rpm) =
+            link_service::eeprom_values::FAVORITE_RPM.get(usize::from(*favorite_seen))
+        {
+            changed |= values.speeds[link_service::eeprom_values::SPEED_FAVORITE] != rpm;
+            values.speeds[link_service::eeprom_values::SPEED_FAVORITE] = rpm;
         }
     }
     // The statistics are counted by the filter task straight into the EEPROM cells.
     for (field, cell) in [
-        (&mut stock.use_time_s, Cell::USE_TIME),
-        (&mut stock.purify_volume, Cell::PURIFY_VOLUME),
-        (&mut stock.aqi_sum, Cell::AQI_SUM),
-        (&mut stock.aqi_samples, Cell::AQI_SAMPLES),
-        (&mut stock.i2c_errors, Cell::I2C_ERRORS),
+        (&mut values.use_time_s, Cell::USE_TIME),
+        (&mut values.purify_volume, Cell::PURIFY_VOLUME),
+        (&mut values.aqi_sum, Cell::AQI_SUM),
+        (&mut values.aqi_samples, Cell::AQI_SAMPLES),
+        (&mut values.i2c_errors, Cell::I2C_ERRORS),
     ] {
         if let Some(v) = value(cell) {
             *field = v;
         }
     }
-    let stock = *stock;
+    let values = *values;
     if let Some(before) = settings_baseline.replace(settings) {
         Stored::from_settings(settings).changes(
             crate::MODEL,
@@ -156,18 +161,18 @@ pub(crate) fn stage_changes(
         return;
     }
     let word = |v: i32| u32::from_ne_bytes(v.to_ne_bytes());
-    for (i, rpm) in stock.level_speeds().into_iter().enumerate() {
+    for (i, rpm) in values.level_speeds().into_iter().enumerate() {
         want(Cell::level_speed(i), rpm);
     }
-    want(Cell::FAVORITE_SPEED, stock.favorite_rpm());
-    want(Cell::FILTER_MAX, stock.filter_max_h);
-    want(Cell::AQI_GOOD, stock.aqi_good);
-    want(Cell::APP_EXTRA, word(stock.app_extra));
-    want(Cell::COUNTRY, word(stock.country));
-    want(Cell::TEMP_UNIT, word(stock.temp_unit));
-    for (i, bytes) in stock.cola.as_chunks::<4>().0.iter().enumerate() {
+    want(Cell::FAVORITE_SPEED, values.favorite_rpm());
+    want(Cell::FILTER_MAX, values.filter_max_h);
+    want(Cell::AQI_GOOD, values.aqi_good);
+    want(Cell::APP_EXTRA, word(values.app_extra));
+    want(Cell::COUNTRY, word(values.country));
+    want(Cell::TEMP_UNIT, word(values.temp_unit));
+    for (i, bytes) in values.cola.as_chunks::<4>().0.iter().enumerate() {
         want(Cell::cola(i), u32::from_le_bytes(*bytes));
     }
-    apply_speeds(ctl, &stock);
-    crate::storage::filter::set_max_hours(stock.filter_max_h);
+    apply_speeds(ctl, &values);
+    crate::storage::filter::set_max_hours(values.filter_max_h);
 }

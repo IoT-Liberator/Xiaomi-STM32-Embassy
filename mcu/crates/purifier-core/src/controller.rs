@@ -131,11 +131,11 @@ impl Controller {
                     self.auto_band = AutoState::new();
                     return Rpm::new(cal.fallback_rpm);
                 };
-                let (band, near) = cal.stock_band(pm);
+                let (band, near) = cal.original_band(pm);
                 let step = self
                     .auto_band
                     .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 0);
-                return Rpm::new(cal.stock_auto_rpm(&table.auto_rpm, step));
+                return Rpm::new(cal.original_auto_rpm(&table.auto_rpm, step));
             }
             (Mode::Auto, AutoPolicy::Profile(profile)) => {
                 self.auto_band.step(profile, now_ms, sample)

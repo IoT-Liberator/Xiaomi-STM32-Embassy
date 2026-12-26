@@ -1,6 +1,6 @@
 # Motor supervision deadlines
 
-The [supervisor timer](../mcu/boards/purifier-boards/src/drivers/sup_tick.rs)
+The [supervisor timer](../mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs)
 feeds a hardware gate on the fan clock. Each board uses the same 10 µs tick,
 compare value 499 (5 ms), reload value 1999 (20 ms) and one-pulse mode.
 The gate closes when the deadline counter stops, including when every interrupt

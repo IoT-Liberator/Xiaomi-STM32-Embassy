@@ -3,7 +3,7 @@
 [Property and event lookup](MIIO_PARITY.md) · [Extensions by board and sensor](MIIO_EXTENSIONS.md#applicability) · [Purifier profiles](PURIFIER_PROFILES.md)
 
 All five models use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
-[Front](../mcu/crates/link-service/src/host_link.rs) applies incoming settings and
+[HostLink](../mcu/crates/link-service/src/host_link.rs) applies incoming settings and
 actions to the controller, converts application snapshots into wire values
 and exposes pending panel requests. The board supplies UART I/O, the clock,
 sensor data, storage and motor supervision.
@@ -80,7 +80,7 @@ A GET of `91:1` arms extension notifications and panel commissioning.
 The MCU sends extension changes in their own `properties_changed` lines,
 spaced by at least 200 ms. After 3 s without a poll reply it disarms,
 restarts identification and dismisses pairing and identify feedback.
-The application consumes `Front::take_qr` before `Front::take_identify`
+The application consumes `HostLink::take_qr` before `HostLink::take_identify`
 so disarming can cancel both. Direct reads and writes are handled even
 when unsolicited extension traffic is disabled.
 
@@ -91,7 +91,7 @@ guarantee a sensor reading or a board output.
 
 ## Application integration
 
-The application passes the board's model to `Front::new`. It selects the
+The application passes the board's model to `HostLink::new`. It selects the
 [profile](../mcu/crates/profiles/src/wire.rs) that determines startup, bindings,
 report order and quiet properties. The same [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs)
 processes the sensor mailboxes, controller settings, [panel](PANEL_INPUT.md)
@@ -121,7 +121,7 @@ restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 ## Tests
 
 [Device tests](../mcu/crates/miio-device/tests/) exercise parsing, deadlines
-and acknowledgment handling. [Front tests](../mcu/crates/link-service/tests/)
+and acknowledgment handling. [HostLink tests](../mcu/crates/link-service/tests/)
 exercise controller effects and service 91. The [link suite](../sim/cortexsim/tests/link.rs) shares startup,
 [host loss and noisy-link scenarios](../sim/cortexsim/tests/link/host_commands.rs)
 across all five boards. The [polling board cases](../sim/cortexsim/tests/link/start_and_link.rs)

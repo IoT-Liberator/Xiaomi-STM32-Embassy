@@ -6,7 +6,7 @@ Fails: mb3::stalled_supervisor_is_preempted_by_the_deadline_interrupt: the inter
 --- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
 @@ -65,5 +65,6 @@
-         sup_tick::recover_debug_halt();
+         supervisor_timer::recover_debug_halt();
      } else {
 -        stop();
 +        let _ = stop;

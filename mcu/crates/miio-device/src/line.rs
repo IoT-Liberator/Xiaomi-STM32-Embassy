@@ -1,10 +1,10 @@
 //! One MIIO line, already stripped of its CR. Total over any byte string.
 
-use crate::{NetState, Scalar, SetProp};
+use crate::{NetState, PropertyWrite, WrittenValue};
 
 /// Two leading tokens plus 32 set triples.
-const TOKENS: usize = 2 + 3 * BATCH;
-const BATCH: usize = crate::BATCH;
+const TOKENS: usize = 2 + 3 * BATCH_MAX;
+const BATCH_MAX: usize = crate::BATCH_MAX;
 
 #[derive(Clone, Copy)]
 struct Span {
@@ -25,11 +25,11 @@ pub(crate) enum Parsed {
     DownUpdating(u8),
     DownGet {
         n: u8,
-        id: [(u16, u16); BATCH],
+        id: [(u16, u16); BATCH_MAX],
     },
     DownSet {
         n: u8,
-        prop: [SetProp; BATCH],
+        prop: [PropertyWrite; BATCH_MAX],
         /// Bytes of the first quoted value, without the quotes, and the index of its property
         /// (`u8::MAX` when there is none).
         text: (u16, u16, u8),
@@ -88,7 +88,7 @@ fn get(line: &[u8], spans: &[Span], count: usize) -> Parsed {
     let Some(pairs) = batch_len(count, 2) else {
         return Parsed::Other;
     };
-    let mut id = [(0u16, 0u16); BATCH];
+    let mut id = [(0u16, 0u16); BATCH_MAX];
     let mut index = 0usize;
     while index < pairs {
         let base = index.saturating_mul(2).saturating_add(2);
@@ -149,7 +149,7 @@ fn set(line: &[u8], spans: &[Span], count: usize) -> Parsed {
     let Some(triples) = batch_len(count, 3) else {
         return Parsed::Other;
     };
-    let mut prop = [SetProp::EMPTY; BATCH];
+    let mut prop = [PropertyWrite::EMPTY; BATCH_MAX];
     let mut text = (0u16, 0u16, u8::MAX);
     let mut index = 0usize;
     while index < triples {
@@ -164,7 +164,7 @@ fn set(line: &[u8], spans: &[Span], count: usize) -> Parsed {
             return Parsed::Other;
         };
         let value = scalar(raw);
-        if value == Scalar::Text
+        if value == WrittenValue::Text
             && text.2 == u8::MAX
             && let Some(span) = spans.get(base.saturating_add(2))
             && let Ok(at) = u8::try_from(index)
@@ -172,7 +172,7 @@ fn set(line: &[u8], spans: &[Span], count: usize) -> Parsed {
             text = (span.start.saturating_add(1), span.end.saturating_sub(1), at);
         }
         if let Some(slot) = prop.get_mut(index) {
-            *slot = SetProp { siid, piid, value };
+            *slot = PropertyWrite { siid, piid, value };
         }
         index = index.saturating_add(1);
     }
@@ -202,7 +202,7 @@ fn batch_len(count: usize, width: usize) -> Option<usize> {
         return None;
     }
     let n = body.checked_div(width)?;
-    (1..=BATCH).contains(&n).then_some(n)
+    (1..=BATCH_MAX).contains(&n).then_some(n)
 }
 
 fn ident(token: Option<&[u8]>) -> Option<u16> {
@@ -210,17 +210,17 @@ fn ident(token: Option<&[u8]>) -> Option<u16> {
     u16::try_from(value).ok().filter(|id| *id >= 1)
 }
 
-fn scalar(token: &[u8]) -> Scalar {
+fn scalar(token: &[u8]) -> WrittenValue {
     if token == b"true" {
-        Scalar::Bool(true)
+        WrittenValue::Bool(true)
     } else if token == b"false" {
-        Scalar::Bool(false)
+        WrittenValue::Bool(false)
     } else if let Some(value) = integer(token) {
-        Scalar::Int(value)
+        WrittenValue::Int(value)
     } else if token.len() >= 2 && token.starts_with(b"\"") && token.ends_with(b"\"") {
-        Scalar::Text
+        WrittenValue::Text
     } else {
-        Scalar::Unsupported
+        WrittenValue::Unsupported
     }
 }
 

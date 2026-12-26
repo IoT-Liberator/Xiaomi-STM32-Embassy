@@ -9,7 +9,7 @@ use miio_device::profile::{
     Profile,
     Startup::VersionFirst,
 };
-use miio_device::profile::{Extra, Field::Product as Aux};
+use miio_device::profile::{Field::ModelSpecific, ModelProperty};
 use purifier_core::profile::SpeedProfile;
 
 /// Wire and controller data selected as one unit.
@@ -57,16 +57,16 @@ const MODERN: Bindings = &[
     ((13, 2), Brightness),
 ];
 const FOUR: Bindings = &[
-    ((2, 5), Aux(Extra::SpeedBand)),
+    ((2, 5), ModelSpecific(ModelProperty::SpeedBand)),
     ((9, 4), TargetRpm),
-    ((9, 5), Aux(Extra::FavoriteLevel)),
+    ((9, 5), ModelSpecific(ModelProperty::FavoriteLevel)),
     ((9, 6), Door),
-    ((9, 9), Aux(Extra::ManualLevel)),
-    ((2, 6), Aux(Extra::Ionizer)),
-    ((14, 1), Aux(Extra::Units)),
-    ((4, 4), Aux(Extra::FilterDays)),
-    ((9, 2), Aux(Extra::FavoriteRpm)),
-    ((12, 1), Aux(Extra::TagUid)),
+    ((9, 9), ModelSpecific(ModelProperty::ManualLevel)),
+    ((2, 6), ModelSpecific(ModelProperty::Ionizer)),
+    ((14, 1), ModelSpecific(ModelProperty::Units)),
+    ((4, 4), ModelSpecific(ModelProperty::FilterDays)),
+    ((9, 2), ModelSpecific(ModelProperty::FavoriteRpm)),
+    ((12, 1), ModelSpecific(ModelProperty::TagUid)),
 ];
 const PRO: Bindings = &[
     FOUR[0],
@@ -74,50 +74,50 @@ const PRO: Bindings = &[
     FOUR[2],
     FOUR[3],
     FOUR[4],
-    ((15, 1), Aux(Extra::FavoriteLevel)),
-    ((2, 6), Aux(Extra::Ionizer)),
-    ((14, 1), Aux(Extra::Units)),
-    ((3, 8), Aux(Extra::Index)),
-    ((3, 9), Aux(Extra::Band)),
-    ((4, 4), Aux(Extra::FilterDays)),
-    ((9, 2), Aux(Extra::FavoriteRpm)),
-    ((12, 1), Aux(Extra::TagUid)),
-    ((12, 3), Aux(Extra::TagProduct)),
+    ((15, 1), ModelSpecific(ModelProperty::FavoriteLevel)),
+    ((2, 6), ModelSpecific(ModelProperty::Ionizer)),
+    ((14, 1), ModelSpecific(ModelProperty::Units)),
+    ((3, 8), ModelSpecific(ModelProperty::Index)),
+    ((3, 9), ModelSpecific(ModelProperty::Band)),
+    ((4, 4), ModelSpecific(ModelProperty::FilterDays)),
+    ((9, 2), ModelSpecific(ModelProperty::FavoriteRpm)),
+    ((12, 1), ModelSpecific(ModelProperty::TagUid)),
+    ((12, 3), ModelSpecific(ModelProperty::TagProduct)),
 ];
 const ELITE: Bindings = &[
     ((2, 5), Preset),
     ((14, 1), Favorite),
-    ((3, 8), Aux(Extra::Index)),
-    ((3, 9), Aux(Extra::Band)),
-    ((2, 6), Aux(Extra::Plasma)),
-    ((2, 7), Aux(Extra::Uv)),
-    ((15, 1), Aux(Extra::Units)),
+    ((3, 8), ModelSpecific(ModelProperty::Index)),
+    ((3, 9), ModelSpecific(ModelProperty::Band)),
+    ((2, 6), ModelSpecific(ModelProperty::Plasma)),
+    ((2, 7), ModelSpecific(ModelProperty::Uv)),
+    ((15, 1), ModelSpecific(ModelProperty::Units)),
 ];
 
 /// Read but never reported. On 4, tag page 5 is hex as well.
 const FOUR_QUIET: Bindings = &[
-    ((12, 2), Aux(Extra::TagPage(0))),
-    ((12, 3), Aux(Extra::TagPage(1))),
-    ((12, 4), Aux(Extra::TagPage(2))),
-    ((12, 5), Aux(Extra::TagPage(3))),
-    ((9, 8), Aux(Extra::ResetCause)),
-    ((9, 10), Aux(Extra::Country)),
-    ((11, 3), Aux(Extra::PmBand)),
-    ((11, 4), Aux(Extra::AirHold)),
-    ((10, 1), Aux(Extra::UsedHours)),
-    ((11, 1), Aux(Extra::Volume)),
-    ((11, 2), Aux(Extra::MeanPm25)),
+    ((12, 2), ModelSpecific(ModelProperty::TagPage(0))),
+    ((12, 3), ModelSpecific(ModelProperty::TagPage(1))),
+    ((12, 4), ModelSpecific(ModelProperty::TagPage(2))),
+    ((12, 5), ModelSpecific(ModelProperty::TagPage(3))),
+    ((9, 8), ModelSpecific(ModelProperty::ResetCause)),
+    ((9, 10), ModelSpecific(ModelProperty::Country)),
+    ((11, 3), ModelSpecific(ModelProperty::PmBand)),
+    ((11, 4), ModelSpecific(ModelProperty::AirHold)),
+    ((10, 1), ModelSpecific(ModelProperty::UsedHours)),
+    ((11, 1), ModelSpecific(ModelProperty::Volume)),
+    ((11, 2), ModelSpecific(ModelProperty::MeanPm25)),
 ];
 /// Elite: areas for its fifteen favorite levels.
 const ELITE_AREAS: &str =
     "7~13,11~19,14~24,16~28,19~33,22~38,25~43,27~47,30~52,33~58,35~61,37~63,38~65,40~69,42~72";
 const ELITE_QUIET: Bindings = &[
-    ((9, 8), Aux(Extra::ResetCause)),
-    ((9, 12), Aux(Extra::Text(ELITE_AREAS))),
-    ((10, 1), Aux(Extra::SetUsedHours)),
-    ((11, 4), Aux(Extra::AirHold)),
-    ((12, 1), Aux(Extra::TagUidText)),
-    ((12, 3), Aux(Extra::TagProduct)),
+    ((9, 8), ModelSpecific(ModelProperty::ResetCause)),
+    ((9, 12), ModelSpecific(ModelProperty::Text(ELITE_AREAS))),
+    ((10, 1), ModelSpecific(ModelProperty::SetUsedHours)),
+    ((11, 4), ModelSpecific(ModelProperty::AirHold)),
+    ((12, 1), ModelSpecific(ModelProperty::TagUidText)),
+    ((12, 3), ModelSpecific(ModelProperty::TagProduct)),
 ];
 const PRO_QUIET: Bindings = &[
     FOUR_QUIET[0],
@@ -130,7 +130,7 @@ const PRO_QUIET: Bindings = &[
     FOUR_QUIET[8],
     FOUR_QUIET[9],
     FOUR_QUIET[10],
-    ((9, 12), Aux(Extra::Areas)),
+    ((9, 12), ModelSpecific(ModelProperty::Areas)),
 ];
 
 const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> Profile {
@@ -141,30 +141,30 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
             ble: Some(ble),
         },
         properties: (MODERN, extra),
-        quiet: &[],
+        unreported: &[],
         rpm_limit: u16::MAX,
         inverted_brightness: false,
         pm_limit: 1000,
         hours_limit: 65000,
-        door: if elite { None } else { Some((9, 3)) },
-        grille: if elite { None } else { Some((9, 4)) },
-        locked: (9, 2),
-        spent: (9, 5),
-        stalled: Some((9, 1)),
+        door_opened_event: if elite { None } else { Some((9, 3)) },
+        grille_opened_event: if elite { None } else { Some((9, 4)) },
+        locked_key_event: (9, 2),
+        filter_spent_event: (9, 5),
+        motor_stalled_event: Some((9, 1)),
         actions: [
             Some((2, 1)),
             Some((9, 1)),
             Some((9, 2)),
             if elite { None } else { Some((4, 1)) },
         ],
-        update_words: true,
+        takes_update_words: true,
     }
 }
 /// Xiaomi Elite.
 pub static MEB1: Product = Product {
     model: crate::Model::Meb1,
     wire: Profile {
-        quiet: ELITE_QUIET,
+        unreported: ELITE_QUIET,
         ..modern("zhimi.airp.meb1", 7979, ELITE, true)
     },
     speeds: &super::MEB1,
@@ -173,7 +173,7 @@ pub static MEB1: Product = Product {
 pub static MB5: Product = Product {
     model: crate::Model::Mb5,
     wire: Profile {
-        quiet: FOUR_QUIET,
+        unreported: FOUR_QUIET,
         ..modern("zhimi.airp.mb5", 5318, FOUR, false)
     },
     speeds: &super::MB5,
@@ -182,7 +182,7 @@ pub static MB5: Product = Product {
 pub static VB4: Product = Product {
     model: crate::Model::Vb4,
     wire: Profile {
-        quiet: PRO_QUIET,
+        unreported: PRO_QUIET,
         ..modern("zhimi.airp.vb4", 4589, PRO, false)
     },
     speeds: &super::VB4,
@@ -210,39 +210,42 @@ pub static ZA1: Product = Product {
                 ((6, 1), Brightness),
                 ((7, 1), ChildLock),
                 ((10, 11), MotorRpm),
-                ((3, 1), Aux(Extra::Gas)),
-                ((15, 13), Aux(Extra::Gestures)),
-                ((16, 1), Aux(Extra::Units)),
+                ((3, 1), ModelSpecific(ModelProperty::Gas)),
+                ((15, 13), ModelSpecific(ModelProperty::Gestures)),
+                ((16, 1), ModelSpecific(ModelProperty::Units)),
             ],
             &[],
         ),
-        quiet: &[
+        unreported: &[
             ((10, 10), Favorite),
-            ((9, 1), Aux(Extra::FilterHoursMax(3500))),
-            ((9, 2), Aux(Extra::UsedHours)),
-            ((12, 1), Aux(Extra::RunningSeconds)),
-            ((13, 1), Aux(Extra::Volume)),
-            ((13, 2), Aux(Extra::MeanPm25)),
-            ((13, 4), Aux(Extra::Text("20,35,40,55,150"))),
-            ((13, 8), Aux(Extra::PmBand)),
-            ((14, 1), Aux(Extra::TagUid)),
-            ((14, 2), Aux(Extra::TagPageBack(0))),
-            ((14, 3), Aux(Extra::TagPageBack(1))),
-            ((14, 4), Aux(Extra::TagPageBack(2))),
-            ((14, 5), Aux(Extra::TagPageBack(3))),
-            ((15, 6), Aux(Extra::ResetCause)),
+            ((9, 1), ModelSpecific(ModelProperty::FilterHoursMax(3500))),
+            ((9, 2), ModelSpecific(ModelProperty::UsedHours)),
+            ((12, 1), ModelSpecific(ModelProperty::RunningSeconds)),
+            ((13, 1), ModelSpecific(ModelProperty::Volume)),
+            ((13, 2), ModelSpecific(ModelProperty::MeanPm25)),
+            (
+                (13, 4),
+                ModelSpecific(ModelProperty::Text("20,35,40,55,150")),
+            ),
+            ((13, 8), ModelSpecific(ModelProperty::PmBand)),
+            ((14, 1), ModelSpecific(ModelProperty::TagUid)),
+            ((14, 2), ModelSpecific(ModelProperty::TagPageBack(0))),
+            ((14, 3), ModelSpecific(ModelProperty::TagPageBack(1))),
+            ((14, 4), ModelSpecific(ModelProperty::TagPageBack(2))),
+            ((14, 5), ModelSpecific(ModelProperty::TagPageBack(3))),
+            ((15, 6), ModelSpecific(ModelProperty::ResetCause)),
         ],
         rpm_limit: 3000,
         inverted_brightness: true,
         pm_limit: 600,
         hours_limit: 15000,
-        door: Some((9, 2)),
-        grille: None,
-        spent: (9, 1),
-        locked: (8, 1),
-        stalled: None,
+        door_opened_event: Some((9, 2)),
+        grille_opened_event: None,
+        filter_spent_event: (9, 1),
+        locked_key_event: (8, 1),
+        motor_stalled_event: None,
         actions: [None; 4],
-        update_words: true,
+        takes_update_words: true,
     },
     speeds: &super::ZA1,
 };
