@@ -1,0 +1,66 @@
+//! Run the actual appliance protocol and state on a simulated ARMv6-M core.
+//! Only the radio has a peripheral adapter. No loader, interrupts or actuators.
+#![no_std]
+#![no_main]
+
+mod radio;
+
+use fan::Fan;
+use fan_boards::{ZA3, ZA4, ZA5};
+use humidifier::Humidifier;
+use humidifier_boards::CA4;
+use radio::Radio;
+use smartmi_f0_board::UartPins;
+use smartmi_link::{Link, Properties};
+
+// Simulator-owned words at the bottom of SRAM. The host chooses the board
+// before reset and advances the application clock independently of UART time.
+const SELECTOR: *const u32 = 0x2000_0000 as _;
+const MILLIS: *const u32 = 0x2000_0004 as _;
+const STATUS: *mut u32 = 0x2000_0008 as _;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn probe() -> ! {
+    // SAFETY: the runner reserves aligned words outside the stack in probe.x.
+    match unsafe { SELECTOR.read_volatile() } {
+        1 => serve(CA4.radio_uart, Humidifier::default(), |_, _| {}),
+        id @ 2..=4 => {
+            let board = [&ZA3, &ZA4, &ZA5][id as usize - 2];
+            serve(board.radio_uart, Fan::new(board), Fan::elapse)
+        }
+        _ => panic!(),
+    }
+}
+
+fn serve<A: Properties>(pins: UartPins, mut appliance: A, advance: impl Fn(&mut A, u64)) -> ! {
+    let mut link = Link::new(appliance.model());
+    let mut uart = Radio::start(pins);
+    let mut now = 0_u64;
+    // SAFETY: aligned, probe-owned status word in the reserved area.
+    unsafe { STATUS.write_volatile(1) };
+    loop {
+        // SAFETY: aligned word written by the peer outside the stack.
+        let tick = unsafe { MILLIS.read_volatile() };
+        let elapsed = u64::from(tick.wrapping_sub(now as u32));
+        if elapsed != 0 {
+            advance(&mut appliance, elapsed);
+            now += elapsed;
+        }
+        let frame = match uart.receive() {
+            Some(byte) => link.receive(byte, now, &mut appliance),
+            None => link.poll(now),
+        };
+        if let Some(frame) = frame {
+            frame.send(&mut uart).unwrap();
+        }
+    }
+}
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+    // SAFETY: this word is reserved even if startup fails.
+    unsafe { STATUS.write_volatile(0xdead) };
+    loop {
+        core::hint::spin_loop();
+    }
+}
