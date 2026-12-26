@@ -100,7 +100,7 @@ impl Device {
     pub(super) fn tick(&mut self, now_ms: u64) {
         if self.extended && now_ms >= self.down_seen_ms.saturating_add(PEER_LOST_MS) {
             self.lose_extension();
-            // IdentityScope again, as after a restart: the host takes a new `model` line for one
+            // Announce again, as after a restart: the host takes a new `model` line for one
             // and probes 91:1 again, so the extension re-arms once it answers.
             self.step = Self::first(self.profile.startup);
             self.ready_at = None;

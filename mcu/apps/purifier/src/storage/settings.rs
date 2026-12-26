@@ -95,7 +95,7 @@ pub(crate) fn apply_speeds(
     let bands = if link_service::EepromValues::aqi_good_ok(good) {
         values.bands()
     } else {
-        link_service::eeprom_values::AQI_BANDS
+        purifier_boards::STOCK_PM25_BANDS
     };
     for (i, step) in raw.auto_steps.iter_mut().enumerate() {
         step.hz = level.get(i).map_or(step.hz, |&rpm| hz(rpm));

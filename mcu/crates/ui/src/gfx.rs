@@ -186,7 +186,7 @@ pub struct Style {
     pub font: &'static Font,
     /// Gray level, 0–15.
     pub level: u8,
-    /// ModelProperty pixels between characters.
+    /// Extra pixels between characters.
     pub tracking: i32,
 }
 

@@ -50,7 +50,7 @@ impl HostLink {
         };
         let bands = self
             .eeprom_values
-            .map_or(eeprom_values::AQI_BANDS, |s| s.bands());
+            .map_or(purifier_profiles::whole_hz::STOCK_PM25_BANDS, |s| s.bands());
         let values_3h = Values3h {
             filter_max_h: self.eeprom_values.map(|s| s.filter_max_h),
             filter_use_h: snap.filter.map(|life| u32::from(life.used_hours)),

@@ -15,7 +15,7 @@ use purifier_core::{Drive, profile::Rpm};
 pub struct Motor {
     pub(crate) fan: fan::FanOutput,
     pub(crate) previous_pulses: u32,
-    pub(crate) deadline: crate::drivers::supervisor_timer::SupTick,
+    pub(crate) deadline: crate::drivers::supervisor_timer::SupervisorTimer,
     #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
     pub(crate) rail: Output<'static>,
     #[cfg(feature = "meb1")]

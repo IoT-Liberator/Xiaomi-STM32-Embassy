@@ -35,18 +35,28 @@ pub static PM_IDENTITY: Mutex<CriticalSectionRawMutex, Cell<Option<Identity>>> =
 
 /// PM1.0, PM10 and the sensor's own fan speed from the latest frame (MIIO 91:10–91:12); each
 /// `None` where this kind of sensor does not send it.
-pub static PM_EXTRA: Mutex<CriticalSectionRawMutex, Cell<ModelProperty>> =
-    Mutex::new(Cell::new((None, None, None)));
+pub static BESIDE_PM25: Mutex<CriticalSectionRawMutex, Cell<BesidePm25>> =
+    Mutex::new(Cell::new(BesidePm25 {
+        pm1: None,
+        pm10: None,
+        fan: None,
+    }));
 
 /// Header byte of the sensor in use, once a frame came (MIIO 91:14).
 static PM_KIND: Mutex<CriticalSectionRawMutex, Cell<Option<u8>>> = Mutex::new(Cell::new(None));
 
-/// PM1.0, PM10 and the sensor fan speed.
-type ModelProperty = (Option<u16>, Option<u16>, Option<u16>);
+/// What a frame carries beside PM2.5.
+#[derive(Clone, Copy)]
+pub struct BesidePm25 {
+    pm1: Option<u16>,
+    pm10: Option<u16>,
+    /// Speed of the sensor's own fan.
+    fan: Option<u16>,
+}
 
 /// What the sensor reports beyond PM2.5, for a fresh reading.
 pub fn particles() -> link_service::Particles {
-    let (pm1, pm10, fan) = PM_EXTRA.lock(Cell::get);
+    let BesidePm25 { pm1, pm10, fan } = BESIDE_PM25.lock(Cell::get);
     link_service::Particles {
         pm1,
         pm10,
@@ -148,7 +158,13 @@ pub async fn pm_task(
                     );
                 }
                 let pm25 = report(&reading, calibration);
-                PM_EXTRA.lock(|c| c.set((reading.pm1(), reading.pm10(), reading.fan_speed())));
+                BESIDE_PM25.lock(|c| {
+                    c.set(BesidePm25 {
+                        pm1: reading.pm1(),
+                        pm10: reading.pm10(),
+                        fan: reading.fan_speed(),
+                    })
+                });
                 PM_READING.signal((sample.at_ms, pm25));
                 if sample.first {
                     defmt::info!(

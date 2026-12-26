@@ -4,13 +4,12 @@
 //! image, [`crate::HostLink`] changes them on a MIIO `set_properties`, and the application writes
 //! the changes back and applies the speeds.
 
+use purifier_profiles::whole_hz::STOCK_PM25_BANDS;
 pub use purifier_profiles::{MB3_CADR as CADR, MB3_FAVORITE_RPM as FAVORITE_RPM};
 /// Range a MIIO 10:x speed write accepts (v17 `0x08018514`), rpm.
 pub const SPEED_RPM: core::ops::RangeInclusive<i32> = 300..=2200;
 /// Range of MIIO 9:1, the filter lifetime in hours (v17 `0x08018B9C`).
 pub const FILTER_MAX_H: core::ops::RangeInclusive<i32> = 2000..=6000;
-/// Original AQI band limits; the second is the per-unit "good" threshold (MIIO 13:6).
-pub const AQI_BANDS: [u16; 5] = [35, 75, 115, 150, 250];
 /// Position of [`EepromValues::speeds`] entries: 10:1 … 10:7.
 pub const SPEED_FAVORITE: usize = 6;
 
@@ -78,7 +77,7 @@ impl EepromValues {
     /// AQI band limits with this unit's "good" threshold.
     #[must_use]
     pub fn bands(&self) -> [u16; 5] {
-        let [a, _, c, d, e] = AQI_BANDS;
+        let [a, _, c, d, e] = STOCK_PM25_BANDS;
         [a, u16::try_from(self.aqi_good).unwrap_or(u16::MAX), c, d, e]
     }
 
@@ -86,7 +85,7 @@ impl EepromValues {
     /// third band limit (`0x080180CC`).
     #[must_use]
     pub fn aqi_good_ok(value: i32) -> bool {
-        let [low, _, high, ..] = AQI_BANDS;
+        let [low, _, high, ..] = STOCK_PM25_BANDS;
         value > i32::from(low) && value < i32::from(high)
     }
 
@@ -160,8 +159,8 @@ mod tests {
 
     #[test]
     fn a_band_begins_above_its_lower_limit() {
-        assert_eq!(aqi_band(35, AQI_BANDS), 0);
-        assert_eq!(aqi_band(36, AQI_BANDS), 1);
-        assert_eq!(aqi_band(251, AQI_BANDS), 5);
+        assert_eq!(aqi_band(35, STOCK_PM25_BANDS), 0);
+        assert_eq!(aqi_band(36, STOCK_PM25_BANDS), 1);
+        assert_eq!(aqi_band(251, STOCK_PM25_BANDS), 5);
     }
 }

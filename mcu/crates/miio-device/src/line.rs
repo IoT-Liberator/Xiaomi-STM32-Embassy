@@ -58,7 +58,7 @@ pub(crate) fn parse(line: &[u8]) -> Parsed {
     let Some(verb) = piece(line, &spans, count, 0) else {
         return Parsed::Other;
     };
-    // ModelProperty arguments make a known command malformed. Only an unknown kind
+    // Extra arguments make a known command malformed. Only an unknown kind
     // should trigger the stock "command error" reply.
     let exact = |n, parsed| if count == n { parsed } else { Parsed::Other };
     match verb {

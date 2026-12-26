@@ -19,7 +19,7 @@
 //! In crates/miio-device/src, `line.rs` parses the request. In `device/receive.rs`,
 //! `Wait::Down` admits a reply to the pending get_down poll. `device/downlink.rs`
 //! queues it and writes the result (`accept_down`, `send_owed`, `lookup`). `service91.rs`
-//! selects `Spell::Version` and `wire_value.rs` prints the four components.
+//! selects `WireValue::Version` and `wire_value.rs` prints the four components.
 
 /// Firmware version, as 91:5 spells it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
