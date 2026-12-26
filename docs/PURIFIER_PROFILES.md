@@ -42,7 +42,7 @@ A peripheral added to either port must use the effective frequencies.
 ## Model behavior
 
 * The same `2:4 = 1, 2:5 = 3` batch selects Manual level 1 on 3H, Sleep
-  with preset 3 on Elite, 4 and 4 Pro, and produces two errors on Smartmi.
+  with preset 3 on Elite and Manual level 3 on 4 and 4 Pro, and produces two errors on Smartmi.
   The two 4 Pro Favorite addresses share one controller field. Reports compare
   the fields actually offered by each product. A Smartmi tach reading above
   3,000 RPM is unavailable. A unitless coarse index never becomes PM10 mass.

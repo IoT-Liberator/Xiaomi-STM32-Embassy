@@ -23,7 +23,7 @@ cargo xtask sim-defects               # or --only NAME, --shard 1/8
 ```
 
 `xtask` packs the image of the board, prints its SHA-256 and runs the scenarios on
-the unsigned [packer output](../../docs/IMAGE_FORMAT.md#signed-copies). The ELF beside it gives the names of
+the unsigned [packer output](../../docs/IMAGE_FORMAT.md#signed-files). The ELF beside it gives the names of
 symbols and log messages ([`image.rs`](tests/harness/image.rs)). Options of the test program go after
 `--`, for example `-- --nocapture`. A scenario also fails when the firmware uses a register or an address that
 the simulator does not model.
