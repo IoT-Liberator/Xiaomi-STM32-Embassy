@@ -137,12 +137,7 @@ pub async fn poll<B: I2c>(mut bus: B, mut reset: Output<'static>) -> ! {
                     WriteStatus::Failed => defmt::warn!("rfid: writing the use to the tag failed"),
                 }
                 if last != Some(tag) {
-                    defmt::info!(
-                        "rfid: tag {=[u8]:02x} use={} pages={}",
-                        tag.uid,
-                        tag.use_s,
-                        tag.pages.is_some()
-                    );
+                    defmt::info!("rfid: tag use={} pages={}", tag.use_s, tag.pages.is_some());
                 }
                 last = Some(tag);
                 publish(Some(tag));

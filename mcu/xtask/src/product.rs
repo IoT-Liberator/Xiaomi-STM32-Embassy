@@ -2,15 +2,15 @@
 use crate::{Task, size};
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection, ObjectSymbol};
-use slot_image::product::Target;
+use slot_image::product::Model;
 use std::{fs, path::Path};
 
-fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
+fn audit(t: Model, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     let file = object::File::parse(bytes)?;
     let table = file
         .section_by_name(".vector_table")
         .context("missing vector table")?;
-    let external = if t.hardware().reference() == Target::Meb1 {
+    let external = if t.hardware().reference() == Model::Meb1 {
         97
     } else {
         60
@@ -83,7 +83,7 @@ fn check_marker(file: &object::File<'_>, name: &str, expected: &[u8]) -> Result<
     Ok(())
 }
 
-fn from_segments(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
+fn from_segments(t: Model, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
     let mut parts: Vec<_> = segments
         .iter()
         .copied()
@@ -119,7 +119,7 @@ fn from_segments(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
     Ok(image)
 }
 
-pub fn verify(t: Target, path: &Path) -> Result<()> {
+pub fn verify(t: Model, path: &Path) -> Result<()> {
     let bytes = fs::read(path)?;
     let body = t.verify(&bytes)?;
     println!(
@@ -135,7 +135,7 @@ pub fn verify(t: Target, path: &Path) -> Result<()> {
 }
 
 /// Check the ELF and put its transfer together.
-fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
+fn image(t: Model, elf: &Path) -> Result<Vec<u8>> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     audit(t, &bytes, None)?;
     crate::vectors::check_hardfault(&object::File::parse(&*bytes)?)?;
@@ -148,12 +148,12 @@ fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
 }
 
 /// Write the transfer of a board.
-pub fn pack(t: Target, elf: &Path, out: &Path) -> Result<()> {
+pub fn pack(t: Model, elf: &Path, out: &Path) -> Result<()> {
     crate::pack::write_image(out, &image(t, elf)?)?;
     verify(t, out)
 }
 
-pub fn run(t: Target, elf: &Path, command: &Task) -> Result<()> {
+pub fn run(t: Model, elf: &Path, command: &Task) -> Result<()> {
     match command {
         Task::Build => audit(t, &fs::read(elf)?, None),
         Task::Faults => {
@@ -172,9 +172,9 @@ mod tests {
     use super::*;
     #[test]
     fn only_execution_bytes_go_inside_the_envelope() {
-        for t in Target::ALL
+        for t in Model::ALL
             .into_iter()
-            .filter(|t| t.hardware().reference() != Target::Mb3)
+            .filter(|t| t.hardware().reference() != Model::Mb3)
         {
             let mut v = [0u8; 8];
             v[..4].copy_from_slice(&0x20001000u32.to_le_bytes());

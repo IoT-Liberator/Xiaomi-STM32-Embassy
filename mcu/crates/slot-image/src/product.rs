@@ -128,9 +128,6 @@ impl Hardware {
     }
 }
 
-/// Compatibility name for existing packaging clients.
-pub use Model as Target;
-
 impl core::str::FromStr for Model {
     type Err = &'static str;
     fn from_str(id: &str) -> Result<Self, Self::Err> {

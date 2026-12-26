@@ -49,7 +49,7 @@ pub fn unique_id() -> [u8; 12] {
 /// the program with its padding, without the file's own checksums.
 #[cfg(feature = "backup-registers")]
 #[must_use]
-pub fn program(target: slot_image::product::Target) -> (u32, u32) {
+pub fn program(target: slot_image::product::Model) -> (u32, u32) {
     unsafe extern "C" {
         static __sidata: u32;
         static __sdata: u32;

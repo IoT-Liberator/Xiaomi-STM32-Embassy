@@ -101,7 +101,7 @@ pub(super) async fn run(spawner: Spawner, mut ports: Ports) {
         }
         #[cfg(hardware = "za1")]
         if let Some((tvoc, history)) = crate::sensors::gas::TVOC.try_take() {
-            app.link.product.gas = tvoc;
+            app.link.model_state.gas = tvoc;
             if tvoc.is_some() {
                 store.note_gas(history);
             }

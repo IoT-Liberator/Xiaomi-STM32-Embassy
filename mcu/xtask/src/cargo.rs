@@ -69,7 +69,7 @@ fn commit() -> &'static str {
 pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
     let dir = format!("target/{}", board.id());
     let package = crate::board::APP;
-    let mut args = vec![
+    let args = [
         "build",
         "--release",
         "-p",
@@ -78,10 +78,10 @@ pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
         TARGET,
         "--target-dir",
         &dir,
+        "--no-default-features",
+        "--features",
+        board.id(),
     ];
-    {
-        args.extend(["--no-default-features", "--features", board.id()]);
-    }
     run(&args, opts)?;
     Ok(root()?
         .join(&dir)
