@@ -1,9 +1,12 @@
 //! Run the actual appliance protocol and state on a simulated ARMv6-M core.
-//! Only the radio has a peripheral adapter. No loader, interrupts or actuators.
+//! No loader, interrupts or actuators.
 #![no_std]
 #![no_main]
 
+mod ca4;
+mod climate;
 mod radio;
+mod registers;
 
 use fan::Fan;
 use fan_boards::{ZA3, ZA4, ZA5};
@@ -18,21 +21,37 @@ use smartmi_link::{Link, Properties};
 const SELECTOR: *const u32 = 0x2000_0000 as _;
 const MILLIS: *const u32 = 0x2000_0004 as _;
 const STATUS: *mut u32 = 0x2000_0008 as _;
+const SAMPLE: *mut u32 = 0x2000_000c as _;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn probe() -> ! {
     // SAFETY: the runner reserves aligned words outside the stack in probe.x.
     match unsafe { SELECTOR.read_volatile() } {
-        1 => serve(CA4.radio_uart, Humidifier::default(), |_, _| {}),
+        1 => serve(
+            CA4.radio_uart,
+            Humidifier::default(),
+            |_, _| {},
+            ca4::sample,
+        ),
         id @ 2..=4 => {
             let board = [&ZA3, &ZA4, &ZA5][id as usize - 2];
-            serve(board.radio_uart, Fan::new(board), Fan::elapse)
+            serve(
+                board.radio_uart,
+                Fan::new(board),
+                Fan::elapse,
+                climate::sample,
+            )
         }
         _ => panic!(),
     }
 }
 
-fn serve<A: Properties>(pins: UartPins, mut appliance: A, advance: impl Fn(&mut A, u64)) -> ! {
+fn serve<A: Properties>(
+    pins: UartPins,
+    mut appliance: A,
+    advance: impl Fn(&mut A, u64),
+    sample: impl Fn(&mut A),
+) -> ! {
     let mut link = Link::new(appliance.model());
     let mut uart = Radio::start(pins);
     let mut now = 0_u64;
@@ -45,6 +64,12 @@ fn serve<A: Properties>(pins: UartPins, mut appliance: A, advance: impl Fn(&mut 
         if elapsed != 0 {
             advance(&mut appliance, elapsed);
             now += elapsed;
+        }
+        // SAFETY: the runner sets this aligned request word after supplying
+        // a complete observation. Clearing it acknowledges consumption.
+        if unsafe { SAMPLE.read_volatile() } == 1 {
+            sample(&mut appliance);
+            unsafe { SAMPLE.write_volatile(0) };
         }
         let frame = match uart.receive() {
             Some(byte) => link.receive(byte, now, &mut appliance),

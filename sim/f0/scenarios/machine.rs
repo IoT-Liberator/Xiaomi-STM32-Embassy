@@ -5,6 +5,7 @@ use cortexsim_core::{
     chip::STM32F030C8,
     cpu::Memory,
     f0::rcc::CSR_PINRSTF,
+    f4::I2cRef,
     mcu::{Mcu, Stop},
 };
 use cortexsim_purifier::elf::Elf;
@@ -14,6 +15,8 @@ const FLASH: u32 = 0x0800_0000;
 const SELECTOR: u32 = 0x2000_0000;
 const MILLIS: u32 = 0x2000_0004;
 const STATUS: u32 = 0x2000_0008;
+const SAMPLE: u32 = 0x2000_000c;
+const PAYLOAD: u32 = 0x2000_0010;
 const STACK_BOTTOM: u32 = 0x2000_0100;
 const STACK_TOP: u32 = 0x2000_2000;
 const RCC: u32 = 0x4002_1000;
@@ -60,6 +63,7 @@ pub enum Route {
 pub struct Machine {
     mcu: Mcu,
     route: Route,
+    i2c2: bool,
 }
 
 impl Machine {
@@ -93,7 +97,11 @@ impl Machine {
         // The last 64 bytes of the peer's reserved page guard its mailbox.
         mcu.load(&[0xa5; 64], STACK_BOTTOM - 64);
         mcu.start_at_vector_table(FLASH);
-        Self { mcu, route }
+        Self {
+            mcu,
+            route,
+            i2c2: false,
+        }
     }
 
     pub fn reset(&mut self) {
@@ -101,7 +109,30 @@ impl Machine {
         // the next handshake must come from fresh application state.
         self.mcu.mem.write32(MILLIS, 0);
         self.mcu.mem.write32(STATUS, 0);
+        self.i2c2 = false;
         self.mcu.system_reset(CSR_PINRSTF, Some(FLASH));
+    }
+
+    pub fn attach_i2c2(&self, address: u8, target: I2cRef) {
+        self.mcu.sys.p.f4.i2c_devs.borrow_mut()[2].push((address, target));
+    }
+
+    #[track_caller]
+    pub fn sample(&mut self, words: &[u32]) {
+        for (index, word) in words.iter().enumerate() {
+            self.mcu.mem.write32(PAYLOAD + 4 * index as u32, *word);
+        }
+        self.mcu.mem.write32(SAMPLE, 1);
+        self.i2c2 = self.mcu.mem.read32(SELECTOR) == super::ZA5.selector;
+        // Two simulated milliseconds cover both addresses and a complete
+        // 100 kHz transfer. This does not advance the radio polling clock.
+        self.run_for(96_000);
+        assert_eq!(
+            self.mcu.mem.read32(SAMPLE),
+            0,
+            "sensor request still pending"
+        );
+        assert!(self.mcu.sys.p.f4.uart_tx.borrow()[1].is_empty());
     }
 
     #[track_caller]
@@ -122,22 +153,8 @@ impl Machine {
         // Allow CPU time for parsing and formatting independently of the
         // virtual application clock. Wire time advances on the MCU clock.
         let bytes = (input.len() + expected.len()) as u64;
-        let until = m.now() + bytes * (FRAME_CYCLES + 1000) + 50_000;
-        let stop = m.run_until(until, &mut |_, _| Ok(None));
-        assert_eq!(stop, Stop::Reached, "PC={:#x}", m.cpu.regs.r[15]);
-        assert_eq!(m.cpu.ipsr, 0, "exception trapped, SP={:#x}", m.cpu.sp());
-        assert_eq!(m.mem.read32(STATUS), 1, "probe startup or panic");
-        assert!((STACK_BOTTOM..=STACK_TOP).contains(&m.cpu.sp()));
-        for addr in (STACK_BOTTOM - 64..STACK_BOTTOM).step_by(4) {
-            assert_eq!(m.mem.read32(addr), 0xa5a5_a5a5, "stack guard at {addr:#x}");
-        }
-        check_radio(m, self.route);
-        assert!(
-            m.sys.strict.errors.borrow().is_empty(),
-            "{:?}",
-            m.sys.strict.errors
-        );
-
+        self.run_for(bytes * (FRAME_CYCLES + 1000) + 50_000);
+        let m = &self.mcu;
         let tx = std::mem::take(&mut m.sys.p.f4.uart_tx.borrow_mut()[1]);
         for pair in tx.windows(2) {
             assert_eq!(
@@ -156,11 +173,31 @@ impl Machine {
             String::from_utf8_lossy(&actual)
         );
     }
+
+    #[track_caller]
+    fn run_for(&mut self, cycles: u64) {
+        let m = &mut self.mcu;
+        let until = m.now() + cycles;
+        let stop = m.run_until(until, &mut |_, _| Ok(None));
+        assert_eq!(stop, Stop::Reached, "PC={:#x}", m.cpu.regs.r[15]);
+        assert_eq!(m.cpu.ipsr, 0, "exception trapped, SP={:#x}", m.cpu.sp());
+        assert_eq!(m.mem.read32(STATUS), 1, "probe startup or panic");
+        assert!((STACK_BOTTOM..=STACK_TOP).contains(&m.cpu.sp()));
+        for addr in (STACK_BOTTOM - 64..STACK_BOTTOM).step_by(4) {
+            assert_eq!(m.mem.read32(addr), 0xa5a5_a5a5, "stack guard at {addr:#x}");
+        }
+        check_peripherals(m, self.route, self.i2c2);
+        assert!(
+            m.sys.strict.errors.borrow().is_empty(),
+            "{:?}",
+            m.sys.strict.errors
+        );
+    }
 }
 
 // The USART peer works even with an incorrect pin mux. Check the actual GPIO
 // registers separately, including the reset state of every non-radio output.
-fn check_radio(m: &Mcu, route: Route) {
+fn check_peripherals(m: &Mcu, route: Route, i2c2: bool) {
     let reg = |addr| m.sys.p.read(&m.sys, addr, 4);
     assert_eq!(m.sys.p.f4.clocks.borrow().current().hclk, 48_000_000);
     let gate = match route {
@@ -173,7 +210,20 @@ fn check_radio(m: &Mcu, route: Route) {
         "AHB: only SRAM, flash and the radio GPIO port"
     );
     assert_eq!(reg(RCC + 0x18), 1 << 14, "APB2: only USART1");
-    assert_eq!(reg(RCC + 0x1c), 0, "APB1: no timers or other devices");
+    assert_eq!(
+        reg(RCC + 0x1c),
+        u32::from(i2c2) << 22,
+        "APB1: no timers or unrelated devices"
+    );
+    if i2c2 {
+        let i2c = 0x4000_5800;
+        assert_eq!(reg(i2c), 1, "I2C2 enabled without interrupts or DMA");
+        assert_eq!(
+            reg(i2c + 0x18),
+            1,
+            "I2C2 idle with all transfer flags cleared except TXE"
+        );
+    }
     assert_eq!(reg(USART1), 0x0d, "USART1 UE, RE and TE");
     assert_eq!(reg(USART1 + 4), 0, "one stop bit");
     assert_eq!(reg(USART1 + 8), 0, "no DMA or flow control");
@@ -198,6 +248,14 @@ fn check_radio(m: &Mcu, route: Route) {
             (1, Route::Pb6Pb7) => mode |= 2 << 12 | 2 << 14, // AF0
             _ => {}
         }
+        let open_drain = if index == 1 && i2c2 {
+            mode |= 2 << 20 | 2 << 22; // PB10, PB11
+            af[1] = 1 << 8 | 1 << 12;
+            1 << 10 | 1 << 11
+        } else {
+            0
+        };
+        assert_eq!(port.otyper, open_drain, "GPIO {index} OTYPER");
         assert_eq!(port.moder, mode, "GPIO {index} MODER");
         assert_eq!(port.afr, af, "GPIO {index} AFR");
         assert_eq!(port.odr, 0, "GPIO {index} ODR");

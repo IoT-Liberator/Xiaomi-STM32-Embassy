@@ -1,8 +1,8 @@
 //! Independent radio transcripts for the simulation-only ARMv6-M appliance probe.
 
-#[path = "f0/capacity.rs"]
+mod ca4;
 mod capacity;
-#[path = "f0/machine.rs"]
+mod climate;
 mod machine;
 
 use machine::{Machine, Route};

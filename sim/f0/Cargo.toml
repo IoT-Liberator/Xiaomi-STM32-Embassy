@@ -9,6 +9,7 @@ publish = false
 license = "Apache-2.0"
 
 [dependencies]
+drv-sht3x = { path = "../../mcu/crates/drivers/sht3x" }
 fan = { path = "../../mcu/apps/fan" }
 fan-boards = { path = "../../mcu/boards/fan-boards" }
 humidifier = { path = "../../mcu/apps/humidifier" }

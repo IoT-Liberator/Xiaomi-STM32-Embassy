@@ -40,3 +40,8 @@ path = "../stock-bootloader/main.rs"
 [[test]]
 name = "stock"
 path = "../stock-bootloader/startup.rs"
+
+# A simulation-only ARMv6-M probe. These models cannot be packed as slot images.
+[[test]]
+name = "f0"
+path = "../f0/scenarios/main.rs"
