@@ -1,6 +1,8 @@
 //! A reply to `get_down` arrives as a parsed line from `receive.rs`.
 //! `accept_down` records the command. `send_owed` writes its result at the
 //! next transmit poll. A GET reads the current view at that point.
+//! The host supplies the same view to GET and change reports through
+//! `build_property_state` in `link-service/src/host_link/property_state.rs`.
 //! `service91.rs` selects extension values and `wire_value.rs` encodes them.
 
 use super::{Device, DueReply, IdentityLine, IdentityScope, SentLine, UpdateFw};

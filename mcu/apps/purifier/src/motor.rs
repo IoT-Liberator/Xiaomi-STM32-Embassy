@@ -1,31 +1,34 @@
 //! One motor supervisor for every OLED purifier, started by `runtime/ports.rs`.
 //!
-//! **Auto to RPM.** On 3H, sensors/particles/identified.rs sends PM_READING
-//! to runtime/control.rs. update_demand passes it through Appliance::step
-//! in lib.rs to Cycle::step. In mcu/crates/purifier-runtime/src,
-//! `cycle.rs` holds startup until settings arrive. Its sibling `curve_run.rs`
-//! uses fresh PM2.5 until the minute mean is ready. In purifier-core/src,
-//! `curve.rs` interpolates the six speeds and `demand_ramp.rs` advances the
-//! command every 100 ms. The 3H controller converts clock units to RPM.
-//! Here `runtime/control.rs`
-//! publishes 3H demand in `update_demand`. MotorPort::requested reads
-//! DEMAND_RPM through door::requested, which rejects a cancelled request. Other boards publish a speed together
-//! with their switched outputs via `motor/outputs.rs`. They withdraw that command
-//! on an opening. The 3H can resume after a short pulse, but a sustained
-//! opening during a run cancels power (see `motor/door.rs`).
+//! **3H Auto, from a particle frame to TIM5** (paths relative to mcu/).
 //!
-//! **Timer conversion lives in `crates/purifier-core/src/fan.rs`.**
-//! `MotorLoop::pass` in `crates/purifier-core/src/motor.rs`
-//! calls `MotorPort::apply` below. In boards/purifier-boards/src, `resources/motor.rs`
-//! rechecks contacts in `Motor::drive` and `board/mb3.rs` selects TIM5 CH2 and
-//! profile MB3 for the 3H. `crates/profiles/src/motor.rs` selects
-//! the codec. The calibration table in `whole_hz.rs` supplies target speeds.
-//! `RpmTimer::divider` uses `Rpm::whole_hz` in `purifier-core/src/profile.rs`
-//! for 3H. The board's `drivers/fan/gated_timer.rs`
-//! writes PSC, ARR and CCR. Tachometer feedback comes from `Motor::pulse_delta`.
-//! At 1,600 RPM the 3H needs 400 Hz. At 56 MHz that is 140,000 ticks
-//! (PSC 0, ARR 139,999, CCR 70,000). Feedback uses the independent
-//! `pulses_per_rev` and edge in the motor profile.
+//! 1. Sample. In this application, `sensors/particles/identified.rs` publishes
+//!    PM_READING. In `runtime/control.rs`, `update_demand` calls `Appliance::step`
+//!    in `lib.rs`. `crates/purifier-runtime/src/cycle.rs` holds startup until
+//!    settings arrive. Its sibling `curve_run.rs` uses fresh PM2.5 until the
+//!    minute mean is ready.
+//! 2. Request. In `crates/purifier-core/src`, `demand_ramp.rs` calls
+//!    `curve.rs` to interpolate six speeds and advances the command every
+//!    100 ms. `CurveRun::step` converts the 3H command to RPM. `update_demand`
+//!    publishes DEMAND_RPM. This ends the control task's part of the path.
+//! 3. Supervise. The interrupt task runs `MotorLoop::pass` in
+//!    `crates/purifier-core/src/motor.rs`. It reads `MotorPort::requested`
+//!    here, checks contacts and feedback, then calls `MotorPort::apply`.
+//!    In `boards/purifier-boards/src/resources/motor.rs`, `Motor::drive`
+//!    rechecks the contacts before passing the decision to the fan.
+//! 4. Encode. In `crates/purifier-core/src/fan.rs`, `FanDrive::apply` calls
+//!    `RpmTimer::divider` for a changed speed. The MB3 profile in
+//!    `crates/profiles/src/motor.rs` selects whole Hz. At 1,600 RPM the
+//!    command is 400 Hz, or 140,000 ticks of the 56 MHz timer.
+//! 5. Drive. In `boards/purifier-boards/src`, `board/mb3.rs` selects TIM5 CH2.
+//!    In `drivers/fan/gated_timer.rs`, `clock_start` writes PSC, ARR and CCR
+//!    (0, 139,999 and 70,000 in this example). Feedback via `Motor::pulse_delta`
+//!    uses the motor profile's independent tachometer edge and pulses per turn.
+//!
+//! **Open contacts.** On 3H, `motor/door.rs` can resume after a short pulse.
+//! A sustained opening during a run cancels power and `door::requested`
+//! rejects the request. The other OLED boards publish speed together with
+//! switched outputs via `motor/outputs.rs` and withdraw both on opening.
 //!
 //! **Deadline.** `drivers/deadline.rs` in the board crate preempts a stalled
 //! supervisor. Its sibling `drivers/supervisor_timer.rs` sets up the timer. The

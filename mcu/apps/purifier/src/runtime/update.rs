@@ -3,7 +3,8 @@
 //!
 //! `crates/link-service/src/host_link.rs` defines `HostLink::update_hold` and
 //! `HostLink::handover_due`. In this directory, control.rs calls slot_loader
-//! or ports after the last reply. Elite stops the motor in ../motor/outputs.rs.
+//! or start_receiver_if_ready after the last reply. Elite stops the motor
+//! in ../motor/outputs.rs before starting the in-application receiver.
 //!
 //! | Hardware | Receiver | Board code | CortexSim test in sim/cortexsim/tests |
 //! | --- | --- | --- | --- |
@@ -45,7 +46,7 @@ pub(crate) async fn slot_loader(link: &mut HostLink, uart: &mut impl embedded_io
 /// Elite must drop the motor supply before the receiver masks interrupts.
 /// Only a verified file earns the loader mark.
 #[cfg(hardware = "meb1")]
-pub(super) async fn ports(link: &HostLink, _: u64) {
+pub(super) async fn start_receiver_if_ready(link: &HostLink, _: u64) {
     if link.update_hold() {
         crate::motor::stop_for_update().await;
         purifier_boards::receive::take_file();
@@ -54,7 +55,7 @@ pub(super) async fn ports(link: &HostLink, _: u64) {
 
 /// The 4, 4 Pro and Smartmi let their loader receive the file after reset.
 #[cfg(not(any(hardware = "mb3", hardware = "meb1")))]
-pub(super) async fn ports(link: &HostLink, now: u64) {
+pub(super) async fn start_receiver_if_ready(link: &HostLink, now: u64) {
     if link.handover_due(now) {
         purifier_boards::loader::enter();
     }

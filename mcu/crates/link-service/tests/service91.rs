@@ -18,7 +18,7 @@ const CODE: &str = "MT:Y.K9042C00KA0648G00";
 
 /// Exercise the real downlink parser, the pending GET and the complete reply.
 /// Follow the installed identity from apps/purifier/src/runtime.rs through
-/// crates/link-service/src/version.rs to host_link/report_state.rs. The test supplies
+/// crates/link-service/src/version.rs to host_link/property_state.rs. The test supplies
 /// the bytes that boards/purifier-boards/src/boot/slot_identity.rs reads on 3H.
 /// In crates/miio-device/src, device/receive.rs admits a reply during Wait::Down
 /// and device/downlink.rs queues the GET parsed by line.rs.

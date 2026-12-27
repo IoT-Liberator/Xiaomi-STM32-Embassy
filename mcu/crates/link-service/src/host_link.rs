@@ -1,18 +1,18 @@
 //! Original MIIO and service 91. A GET of 91:1 enables spontaneous extension reports.
 //! The application feeds UART bytes to [`HostLink`] and asks it for lines.
-//! For reads see `report_state.rs` and `miio-device/src/service91.rs`. The
+//! For reads see `property_state.rs` and `miio-device/src/service91.rs`. The
 //! `write_*` modules apply incoming SET requests.
 //!
 //! The link is not a safety input. A missing peer or a garbage byte stream leaves the
 //! controller's last settings in place. The touch panel does not go through here.
 //! For GET 91:5 see `version.rs` and `tests/service91.rs` in this crate.
-//! `poll_tx` builds the view in `host_link/report_state.rs` before dispatching
+//! `poll_tx` builds the view in `host_link/property_state.rs` before dispatching
 //! through `miio-device/src/device/downlink.rs`.
 //! For firmware transfers, `on_bytes` records the request. The application
 //! selects the receiver in `mcu/apps/purifier/src/runtime/update.rs`.
 
 mod actions;
-mod report_state;
+mod property_state;
 mod write_3h;
 mod write_models;
 mod write_property;
@@ -278,7 +278,7 @@ impl HostLink {
     ) -> Option<&'a [u8]> {
         self.observe_filter_tag(snap.door_open, snap.filter_tag.is_some());
         self.curve_ready = snap.curve.is_some_and(|c| c.ready);
-        let view = self.build_report_state(settings, snap);
+        let view = self.build_property_state(settings, snap);
         self.miio_events(settings, &view, snap.latched);
         let n = self.miio.poll_tx(now_ms, &view, out);
         if n == 0 {

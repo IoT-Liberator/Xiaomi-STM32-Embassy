@@ -15,7 +15,7 @@
 //! `mcu/Cargo.toml`. `xtask/src/cargo.rs` supplies `FIRMWARE_BUILD` from the first
 //! eight hex digits of HEAD when tracked files are clean, otherwise an empty value.
 //!
-//! On GET, `host_link/report_state.rs` puts the chosen fields in `Service91`.
+//! On GET, `host_link/property_state.rs` puts the chosen fields in `Service91`.
 //! In crates/miio-device/src, `line.rs` parses the request. In `device/receive.rs`,
 //! `Wait::Down` admits a reply to the pending get_down poll. `device/downlink.rs`
 //! queues it and writes the result (`accept_down`, `send_owed`, `lookup`). `service91.rs`

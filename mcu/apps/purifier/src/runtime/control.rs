@@ -246,7 +246,7 @@ pub(super) async fn run(
         super::update::slot_loader(app.link_mut(), &mut uart).await;
         #[cfg(not(hardware = "mb3"))]
         {
-            super::update::ports(app.link(), ms()).await;
+            super::update::start_receiver_if_ready(app.link(), ms()).await;
             let now = now_ms;
             note::step(note::STORAGE);
             store.observe(app);

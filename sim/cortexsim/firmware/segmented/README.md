@@ -43,6 +43,19 @@ leave the fan stopped. A new press after closure or feedback recovery
 must work. On 4 Lite both stops end the temporary display wake. These
 are candidate safety policies tested in simulation.
 
+## Stack use during a radio request
+
+The [linker map](sim.x) reserves the first word of the 8 KiB SRAM for the
+simulator. The minute of particle history stays in
+[PolledInputs](../../../../mcu/apps/purifier/src/polled_inputs.rs) so that an
+atomic MIoT write can stage a copy of the appliance without copying the history.
+The [control pass](../../../../mcu/apps/purifier/src/lib.rs) returns from
+`clock_hz` before [Reply::service](src/radio.rs) needs its frame buffers.
+[write_result](../../../../mcu/crates/miot-session/src/numeric.rs) stages the
+write and formats every status into the caller's line before committing.
+These functions stay out of line to limit overlapping stack allocations.
+Recheck stack use on the compiled images when changing these boundaries.
+
 ## Radio behaviour
 
 The [telemetry policy](../../../../mcu/apps/purifier/src/miot/telemetry.rs)
