@@ -54,8 +54,9 @@ use slot_image::{Error, crc, word};
 ///
 /// * `sim/comparison/build.sh` selects pack or simulator ELF for candidate.sh.
 /// * `sim/comparison/purifiers/main.rs` registers the exact test in stock_images!
-///   and selects the simulated device. Product::by_id must know the selector
-///   in the pinned CortexSim revision, even for electrically identical hardware.
+///   and selects the receiver from the independent hardware expectation.
+///   A 3H variant reuses the full-flash and slot harness. Transfer images
+///   need the selector in the pinned CortexSim Product::by_id registry.
 /// * `sim/comparison/purifiers.txt` pins the identity, region, version and digest.
 ///   The public check reads the version without downloading a reference image.
 /// * `sim/comparison/purifiers/profiles.rs` — add an entry in for_selector
@@ -149,8 +150,8 @@ pub enum Hardware {
 
 impl Hardware {
     /// Reference unit for the pin map, Cargo board feature and packed-image
-    /// scenarios. The stock comparison uses the product selector directly
-    /// in CortexSim Product::by_id, even for a regional variant of this unit.
+    /// scenarios. The stock comparison selects the 3H slot by hardware.
+    /// Transfer images use the product selector in CortexSim Product::by_id.
     #[must_use]
     pub const fn reference(self) -> Model {
         match self {

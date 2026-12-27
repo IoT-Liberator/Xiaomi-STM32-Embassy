@@ -24,6 +24,7 @@ use source::Source;
 struct Profile {
     id: &'static str,
     model: &'static str,
+    oled_board: Option<Hardware>,
     expectations: &'static profiles::Expectations,
     network: &'static str,
 }
@@ -31,12 +32,17 @@ struct Profile {
 impl Profile {
     fn new(id: &'static str) -> Self {
         // The STM32F0 simulation targets have no installable slot profile.
-        let model = firmware_scenarios::segmented_model(id).unwrap_or_else(|| {
-            harness::profile::product(id.parse::<Model>().expect("board")).model_line
-        });
+        let (model, oled_board) = match firmware_scenarios::segmented_model(id) {
+            Some(model) => (model, None),
+            None => {
+                let product = harness::profile::product(id.parse::<Model>().expect("board"));
+                (product.model_line, Some(product.board))
+            }
+        };
         Self {
             id,
             model,
+            oled_board,
             expectations: profiles::for_selector(id),
             network: "offline",
         }
@@ -59,7 +65,7 @@ impl Profile {
                 (0x4000_2004 | 0x4800_1420, _) | (0x4000_5408 | 0x4000_5808, true)
             ),
             _ if !write => false,
-            _ => match self.id.parse::<Model>().expect("board").hardware() {
+            _ => match self.oled_board.expect("unregistered segment panel") {
                 Hardware::Mb3 | Hardware::Meb1 => false,
                 Hardware::Mb5 => matches!(addr, 0xe17f | 0x4000_0444 | 0x4001_3420),
                 Hardware::Vb4 => matches!(
@@ -77,7 +83,7 @@ impl Profile {
         original: bool,
         compare: bool,
     ) -> Result<Observation, &'static str> {
-        if self.id == "mb3" {
+        if self.oled_board == Some(Hardware::Mb3) {
             let options = Options {
                 fan: FanParams::bench_3h(),
                 instant_log_uart: false,
@@ -245,3 +251,18 @@ macro_rules! stock_images {
     };
 }
 stock_images! { mb3, meb1, mb5, vb4, za1, mb4, mb4a, rmb1 }
+
+#[test]
+fn slot_loader_follows_the_board_when_the_radio_identity_changes() {
+    let alias = Profile {
+        id: "regional-variant",
+        model: "test.airpurifier.regional",
+        ..Profile::new("mb3")
+    };
+    // Empty input distinguishes the slot loader's length check from a
+    // product lookup without executing any firmware.
+    assert!(matches!(
+        alias.observe(&[], true, true),
+        Err("expected complete flash")
+    ));
+}
