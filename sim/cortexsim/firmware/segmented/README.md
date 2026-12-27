@@ -27,7 +27,8 @@ event relative to the power report. A simulated cloud status is a UART
 input. These tests make no connection to a remote service.
 The [ARM scenarios](../../tests/segmented.rs) boot each ELF through its vector table,
 reject all three update requests on the radio UART, resume normal polling
-and receive H44 samples on the other UART. The tests compare the entire
+and receive H42, H43 and H44 samples on the other UART. With the radio silent,
+the timer must follow the H44 floor and drop it after each sensor change. The tests compare the entire
 flash before and after each refusal, check for unwanted fan starts and
 EEPROM writes, and require an empty strict-access log. A stream of corrupt
 frames must leave the last sample intact, then let it expire. Good frames

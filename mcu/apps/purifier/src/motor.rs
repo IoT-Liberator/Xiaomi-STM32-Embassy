@@ -3,7 +3,7 @@
 //! **3H Auto, from a particle frame to TIM5** (paths relative to mcu/).
 //!
 //! 1. Sample. In this application, `sensors/particles/identified.rs` publishes
-//!    PM_READING. In `runtime/control.rs`, `update_demand` calls `Appliance::step`
+//!    PM_READING. In `runtime/control.rs`, `update_demand` calls `Appliance::step_with_coarse`
 //!    in `lib.rs`. `crates/purifier-runtime/src/cycle.rs` holds startup until
 //!    settings arrive. Its sibling `curve_run.rs` uses fresh PM2.5 until the
 //!    minute mean is ready.

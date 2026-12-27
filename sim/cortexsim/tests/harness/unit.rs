@@ -104,7 +104,7 @@ impl Unit {
         let mut u = Self::start(AfterReset::Halt, 20, true);
         both!(u, b => {
             let mut p = b.pms.borrow_mut();
-            (p.header, p.pm1, p.pm25, p.pm10, p.words[0]) = (setup.sensor.unwrap_or(0x44), 7, 60, 91, 640);
+            (p.header, p.pm1, p.pm25, p.pm10) = (setup.sensor.unwrap_or(0x44), 7, 60, 91);
             b.ee.borrow_mut().noisy = setup.noisy_storage;
         });
         u
@@ -157,6 +157,14 @@ impl Unit {
         let p = self.ids().power;
         assert!(self.keeps(p, "true"), "{} does not switch on", self.id);
         self.run(5000);
+    }
+    /// Send a frame through the UART at the current time, independent of the sensor schedule.
+    pub fn send_particle_frame(&mut self) {
+        both!(self, b => {
+            let mut sensor = b.pms.borrow_mut();
+            let frame = sensor.frame();
+            sensor.send(b.now_ps(), &frame);
+        });
     }
     /// The entire visible display RAM in row order, including when the panel is off.
     pub fn frame(&self) -> Vec<u8> {

@@ -22,13 +22,13 @@ crate::scenarios! { [mb3] {
 } }
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
-    particle_sensor::names_its_particle_sensor,
     particle_sensor::contact_stop_during_a_particle_flood,
 } }
 
-mod fixed_header {
-    crate::scenarios! { [meb1, za1] {
-        particle_sensor::only_h44_is_accepted,
+mod interchangeable_sensor {
+    crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        particle_sensor::names_its_particle_sensor,
+        particle_sensor::auto_uses_only_the_current_h44_index,
     } }
 }
 

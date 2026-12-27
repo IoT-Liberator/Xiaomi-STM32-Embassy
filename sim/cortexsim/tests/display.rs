@@ -29,14 +29,10 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
 } }
 
 mod interchangeable_sensor {
-    crate::scenarios! { [mb3, mb5, vb4] {
+    // Smartmi's main panel reserves its secondary channel for its gas sensor.
+    crate::scenarios! { [mb3, meb1, mb5, vb4] {
         oled_frames::the_bar_tracks_fresh_pm10_and_falls_back_to_pm25,
-    } }
-}
-
-mod coarse_sensor {
-    crate::scenarios! { [vb4] {
-        oled_frames::the_4_pro_bar_follows_the_verified_sensor_kind,
+        oled_frames::the_bar_distinguishes_the_coarse_index_from_pm10,
     } }
 }
 

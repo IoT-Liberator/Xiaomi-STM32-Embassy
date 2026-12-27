@@ -1,36 +1,45 @@
 # Particulate sensors
 
-All five [purifier profiles](PURIFIER_PROFILES.md) receive 32-byte frames at
+All seven purifiers accept 32-byte H42, H43 and H44 frames at
 9600 bit/s, 8N1. The [shared parser](../mcu/crates/drivers/pms/src/lib.rs)
-recovers framing one byte at a time after a failed candidate. Calibration,
-secondary readings and UART commands depend on the product.
+recovers framing one byte at a time after a failed candidate. The latest valid header selects the channels. Board wiring determines whether
+the MCU can query an H43. The radio protocol determines which properties the
+factory host can read.
 
-| Profile | UART, RX/TX | Accepted headers | PM2.5 property | Additional readings |
+| Profile | UART, RX/TX | H43 operation | PM2.5 property | Additional readings |
 | --- | --- | --- | --- | --- |
-| [3H](PINMAP_MB3.md) | USART6 PA12/PA11 | H42, H43, H44 | `3:6` | `91:10…14` |
-| [Elite](PINMAP_MEB1.md) | USART2 PA3/PA2 | H44 | `3:4` | `91:10`, `91:11`, `91:14`, coarse index `3:8`, air band `3:9` |
-| [4](PINMAP_MB5.md) | UART4 PC11/PC10 | H42, H43, H44 | `3:4` | `91:10…14` |
-| [4 Pro](PINMAP_VB4.md) | USART2 PA3/PA2 | H42, H43, H44 | `3:4` | `91:10…14`, coarse index `3:8`, air band `3:9` |
-| [Smartmi](PINMAP_ZA1.md) | UART4 PC11/PC10 | H44 | `3:6` | `91:10`, `91:11`, `91:14`, separate [gas sensor](DRIVER_TH.md#smartmi-gas-compensation) |
+| [3H](PINMAP_MB3.md) | USART6 PA12/PA11 | Query and resume | `3:6` | `91:10…15` |
+| [Elite](PINMAP_MEB1.md) | USART2 PA3/PA2 | Receive | `3:4` | `91:10…12`, `91:14…15`, coarse index `3:8`, air band `3:9` |
+| [4](PINMAP_MB5.md) | UART4 PC11/PC10 | Query and resume | `3:4` | `91:10…15` |
+| [4 Pro](PINMAP_VB4.md) | USART2 PA3/PA2 | Query and resume | `3:4` | `91:10…15`, coarse index `3:8`, air band `3:9` |
+| [Smartmi](PINMAP_ZA1.md) | UART4 PC11/PC10 | Receive | `3:6` | `91:10…12`, `91:14…15`, separate [gas sensor](DRIVER_TH.md#smartmi-gas-compensation) |
+| [3C](PINMAP_MB4.md) and [revision A](PINMAP_MB4A.md) | USART2 PA3/PA2 | Receive | `3:4` | Numeric MIoT, simulation only |
+| [4 Lite](PINMAP_RMB1.md) | USART1 PA10/PA9 | Receive | `3:4` | Numeric MIoT, simulation only |
+
+Frame compatibility alone cannot establish electrical or mechanical compatibility.
+The segment displays have no secondary bar. Auto still uses the index locally.
 
 ## Frame and freshness
 
 H42, H43 and H44 name the first byte (`42`, `43` or `44` in hexadecimal).
 The next byte is `4D`, followed by the length `00 1C`, 13 big-endian
 words and a big-endian checksum equal to the sum of bytes 0–29. PM2.5 is
-at bytes 6–7. The 3H parser checks only the low length byte. The other
+at bytes 6–7. The 3H and segment controllers check only the low length byte. The other
 four profiles also require the high byte to be zero. The
 [PMS5003 manual layout](PMS5003_UART.md) describes the baseline frame.
-The product determines what individual words mean.
+The header identifies a frame layout. It cannot prove the manufacturer or part number.
 
 The [3H receiver](../mcu/crates/purifier-sensors/src/pm.rs) timestamps
-a complete frame. On the other boards the [UART task](../mcu/apps/purifier/src/sensors/particles/buffered.rs)
+a complete frame. On the four other OLED boards the [UART task](../mcu/apps/purifier/src/sensors/particles/buffered.rs)
 timestamps each batch of up to 32 bytes before queuing it. The
 [parser's caller](../mcu/apps/purifier/src/lib.rs) uses the time of the
 batch containing the final byte. Queue delays cannot make it newer.
+The [segment input loop](../mcu/apps/purifier/src/polled_inputs.rs) timestamps
+both channels together when the checksum arrives. It rejects a nonzero error
+byte on H42 and H43. H44 uses that byte for layout selection.
 
 The [shared tracker](../mcu/crates/purifier-runtime/src/fresh_readings.rs)
-expires a reading at five seconds. At expiry, or after five seconds
+expires a reading at five seconds. On OLED units at expiry, or after five seconds
 without a first sample, bit 2 of `91:3` is set. A valid frame clears it. Corrupt frames never supply a new sample.
 The [coarse index](../mcu/crates/purifier-runtime/src/cycle.rs) has a
 separate tracker with the same interval. A valid frame without an index
@@ -52,7 +61,7 @@ values supplied to [Auto control](AUTO_CURVE.md).
 
 ## H42 calibration
 
-All boards that take H42 frames share [one conversion](../mcu/crates/drivers/pms/src/lib.rs),
+All boards share [one conversion](../mcu/crates/drivers/pms/src/lib.rs),
 that of the originals. It truncates `3800 * raw / (6200 - 3 * raw)`, with the
 floating-point results 40 → 24, 496 → 399 and 800 → 799, and gives 999 from 1000 on.
 
@@ -60,8 +69,9 @@ floating-point results 40 → 24, 496 → 399 and 800 → 799, and gives 999 fro
 |---|---:|---:|---:|---:|---:|---:|---:|
 | µg/m³ | 6 | 24 | 47 | 215 | 399 | 799 | 999 |
 
-Just below 1000 the curve goes past 999. The 3H ends there, and 4 and 4 Pro at their
-publication limit. The 3H reports a raw 0 and 1 unchanged, 4 and 4 Pro as 0.
+Just below 1000 the curve goes past 999. The 3H and segment controllers
+cap the result at 999 and preserve a raw 0 or 1. The other OLED controllers
+convert both to zero and apply their publication limit on the wire.
 
 ## H43 identity and calibration
 
@@ -85,8 +95,10 @@ another while running goes unnoticed until a restart.
 
 The 4 and 4 Pro ask the same three questions and take the coefficient out in
 the same way. Their [receiver](../mcu/crates/product-inputs/src/particles.rs)
-keeps the sensor awake for it and then holds its line low for 1.1 s. Elite and
-Smartmi accept no H43 sensor.
+keeps the sensor awake for it and then holds its line low for 1.1 s. Elite, Smartmi, 3C and
+4 Lite read H43 passively. They use the incoming PM2.5 without a calibration
+reply. Sending a query would risk stopping the stream without a verified way
+to restart it.
 
 ## Sensors of other models
 
@@ -97,23 +109,27 @@ coarse index, and its air band comes from PM2.5 alone.
 
 ## H44 secondary channel
 
-[`Particles::push`](../mcu/crates/product-inputs/src/particles.rs) applies
-these policies to H44 frames. Offsets count from zero.
+[`CoarseIndex::from_frame`](../mcu/crates/purifier-sensors/src/pm.rs) follows
+the Elite layout selector on **every** board, starting with the first valid H44 frame.
+Offsets count from zero. When the low nibble of byte 29 is 1, the index is
+`max(word_at_8 - raw_pm25, 0) * 13 / 20`, truncated. Otherwise the index comes
+from bytes 10–11. Both paths clamp to 1…100. With raw PM2.5 of 20, word at
+8 of 80 and word at 10 of 8, changing the selector from 0 to 1 raises the
+index from 8 to 39. The same [Auto floor](AUTO_CURVE.md) then applies across
+models, using each motor's speed table.
 
-- **Elite** clamps PM2.5 to 1…600. When the low nibble of byte 29 is 1,
-  the coarse index is `max(word_at_8 - pm25, 0) * 13 / 20`, truncated.
-  Otherwise it comes from bytes 10–11. With PM2.5 = 20, bytes 8–9 = 80
-  and bytes 10–11 = 8, changing byte 29 from 0 to 1 changes the index
-  from 8 to 39 and the air band from 0 to 4. The original firmware sometimes
-  reports a small held value for raw 1. This firmware reports the raw value.
-- **4 Pro** takes raw PM2.5 immediately. Bytes 10–11 supply an index
-  only when the preceding accepted frame was also H44.
-- **4** and **3H** take raw PM2.5. **Smartmi** raises zero to one.
+This is a control policy inferred from OEM behaviour. The reference 4 Pro
+uses the direct word even for selector 1. The physical meanings of the two
+words across sensor variants remain unconfirmed. Keep the index unitless.
+Only H42 qualifies for the PM10 bar. Smartmi gives a fresh TVOC reading
+priority on the display. H44 PM2.5 retains the existing ranges of 1…600 on
+Elite and at least 1 on Smartmi. Other controllers use raw H44 PM2.5.
+The index always uses the raw pair before these limits, so a PM2.5 ceiling
+cannot inflate the difference.
 
-Both index paths clamp to 1…100. The index is unitless. The OLED reserves PM10 for
-a qualified mass channel. The existing `91:11` mapping retains its
-assumed H44 interpretation for compatibility. Elite and 4 Pro publish the higher
-of the available fine and coarse bands as `3:9`, even while the fan is ramping.
+All five OLED boards answer [`91:15`](MIIO_EXTENSIONS.md#particle-readings)
+while an index is fresh. Elite and 4 Pro retain the factory `3:8` property
+and publish the higher of the fine and coarse bands as `3:9`.
 
 ## Additional fields
 
@@ -126,12 +142,12 @@ is provisional. Only H42 supplies a qualified PM10 reading to the display.
 | --- | --- | --- | --- |
 | CF=1 PM2.5 and atmospheric PM2.5 | Both | Both equal | Both |
 | CF=1 PM1.0, PM10 and atmospheric PM10 | Present | Absent | Assumed |
-| Bytes 10–11 | Sensor fan speed | Unused | Atmospheric PM1.0 |
+| Bytes 10–11 | Sensor fan speed | Unused | Direct index or unused, physical meaning uncertain |
 | Six particle counts | Present | Absent | Assumed |
 | Bytes 28–29 | Observed `9A 00` | Observed `80 00` | Version and error accessors |
 
 On the 3H bench sensor, bytes 10–11 rose through 0, 26, 398 and 645 after
-power-up, then fell to zero when its fan stopped. The boards offer PM1.0, PM10 and sensor fan speed at `91:10`, `91:11` and
+power-up, then fell to zero when its fan stopped. The OLED boards offer PM1.0, PM10 and sensor fan speed at `91:10`, `91:11` and
 `91:12` when present and fresh, and the kind of sensor at `91:14`. The cached H43 serial at `91:13` survives PM expiry,
 up to another kind of sensor.
 
@@ -162,3 +178,6 @@ does not reproduce that duty cycle.
 - [Controller tests](../mcu/apps/purifier/tests/replay.rs) and
   [product simulations](../sim/cortexsim/tests/particles/particle_sensor.rs) exercise
   coarse-index classification and the UART-to-MIIO path.
+- [Segment controller tests](../mcu/apps/purifier/tests/segmented.rs) and
+  [ARM scenarios](../sim/cortexsim/tests/segmented.rs) switch between all
+  three headers while observing the Auto command on both 3C revisions and 4 Lite.

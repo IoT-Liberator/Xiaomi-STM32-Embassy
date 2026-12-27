@@ -24,7 +24,7 @@ use purifier_core::boot::step;
 use {
     crate::{
         motor::{DEMAND_RPM, MOTOR_RPM, STANDSTILL},
-        sensors::particles::PM_READING,
+        sensors::particles::{PM_READING, ParticleReading},
         storage::settings::FullImageSettings,
     },
     core::sync::atomic::Ordering,
@@ -60,6 +60,8 @@ pub(super) async fn run(
     let mut was_powered = app.settings().power;
     #[cfg(hardware = "mb3")]
     let mut door_was_open = false;
+    #[cfg(hardware = "mb3")]
+    let mut last_particles: Option<ParticleReading> = None;
     #[cfg(not(hardware = "mb3"))]
     let mut keys = purifier_ui::panel::Controls::new(purifier::product(MODEL));
     #[cfg(not(hardware = "mb3"))]
@@ -118,7 +120,7 @@ pub(super) async fn run(
         };
         let mut th_woke_with = None;
         #[cfg(hardware = "mb3")]
-        let mut woke_with = None;
+        let mut pm_woke_with = None;
         #[cfg(hardware = "mb3")]
         let mut effect_woke_with = None;
         match event {
@@ -144,7 +146,7 @@ pub(super) async fn run(
 
             Either4::Second(Either3::Second(reading)) => th_woke_with = Some(reading),
             #[cfg(hardware = "mb3")]
-            Either4::Second(Either3::First(reading)) => woke_with = Some(reading),
+            Either4::Second(Either3::First(reading)) => pm_woke_with = Some(reading),
             #[cfg(hardware = "mb3")]
             Either4::Second(Either3::Third(effect)) => effect_woke_with = Some(effect),
             #[cfg(not(hardware = "mb3"))]
@@ -165,9 +167,14 @@ pub(super) async fn run(
                     .apply(purifier_core::Request::SetPower(false));
             }
             full_image.observe(app);
-            // Take a pending reading on every pass, whichever source woke the task: the select polls the
-            // link first, so sustained link traffic must not be able to starve the sensor input.
-            let pm = woke_with.or_else(|| PM_READING.try_take());
+            // Take the newest pending reading even if the host UART woke the task.
+            let new_particles = PM_READING.try_take().or(pm_woke_with).and_then(|frame| {
+                // An identity answer updates the serial without acquiring a new sample.
+                let previous = last_particles.replace(frame);
+                previous
+                    .is_none_or(|previous| previous.sequence != frame.sequence)
+                    .then_some(frame)
+            });
 
             let climate = climate.map(|(at, v)| (at, (v.temp_decic, v.rh_permille)));
             let (mut snap, curve_out) = update_demand(
@@ -176,10 +183,14 @@ pub(super) async fn run(
                     now_ms,
                     nv_handed_over,
                     supervisor,
-                    pm,
+                    pm: new_particles
+                        .as_ref()
+                        .map(|frame| (frame.at_ms, frame.pm25)),
                     pm_held: false,
                     climate,
                 },
+                new_particles.as_ref(),
+                last_particles.as_ref(),
             );
             let settings = app.settings();
             if settings.power && !was_powered && nv_handed_over {
@@ -277,8 +288,11 @@ pub(super) async fn run(
 fn update_demand(
     app: &mut purifier::Appliance,
     inputs: Inputs,
+    new_particles: Option<&ParticleReading>,
+    last_particles: Option<&ParticleReading>,
 ) -> (Snapshot, link_service::CurveOutput) {
     let supervisor = inputs.supervisor;
+    let coarse = new_particles.and_then(|frame| frame.coarse.map(|value| (frame.at_ms, value)));
     let Effects {
         air,
         th,
@@ -288,7 +302,7 @@ fn update_demand(
         led,
         duty,
         rpm,
-    } = app.step(inputs);
+    } = app.step_with_coarse(inputs, coarse);
     crate::storage::filter::note_pm(air.pm25);
     DEMAND_RPM.store(
         rpm.map_or(0, purifier_core::profile::Rpm::get),
@@ -306,6 +320,8 @@ fn update_demand(
         }),
     };
     crate::ui::indicators::show(led, duty);
+    let particles =
+        last_particles.map_or_else(link_service::Particles::default, |frame| frame.particles);
     let snap = Snapshot {
         filter: crate::storage::filter::life(),
         temp: th.map(|v| v.0),
@@ -316,7 +332,7 @@ fn update_demand(
         stall_backoff: supervisor.now.stall_backoff,
         latched: supervisor.now.latched,
         pm25: pm,
-        display_pm10: pm.and_then(|_| crate::sensors::particles::display_pm10()),
+        display_pm10: pm.and_then(|_| last_particles.and_then(|frame| frame.display_pm10)),
         pm_fault,
         curve: None,
         motor,
@@ -324,11 +340,10 @@ fn update_demand(
             uid: tag.uid,
             pages: tag.pages,
         }),
-        // Only with a fresh PM2.5: the other values come from the same frames.
         particles: if pm.is_some() {
-            crate::sensors::particles::particles()
+            particles
         } else {
-            crate::sensors::particles::particles().stale()
+            particles.stale()
         },
     };
 

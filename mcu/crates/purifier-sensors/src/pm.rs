@@ -6,7 +6,24 @@ use embedded_io_async::Read;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoarseIndex(u8);
 impl CoarseIndex {
-    /// Clamp a model-specific index to its reported range.
+    /// Apply the Elite interpretation to every H44 stream. Neither the
+    /// difference nor the direct word establishes a PM10 concentration.
+    #[must_use]
+    pub fn from_frame(frame: &Reading) -> Option<Self> {
+        if frame.kind() != Kind::H44 {
+            return None;
+        }
+        let words = frame.words();
+        let index = if frame.error() & 0x0f == 1 {
+            let difference = words[2].saturating_sub(frame.pm25());
+            (u32::from(difference) * 13 / 20) as u16
+        } else {
+            words[3]
+        };
+        Some(Self::from_raw(index))
+    }
+
+    /// Clamp a decoded index to its reported range.
     #[must_use]
     pub fn from_raw(value: u16) -> Self {
         Self(value.clamp(1, 100) as u8)

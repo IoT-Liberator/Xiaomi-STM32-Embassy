@@ -754,3 +754,39 @@ fn missing_filter_ack_retries_only_the_unconfirmed_frame() {
         ["properties_changed 4 1 100 4 3 0 4 4 291"]
     );
 }
+
+#[test]
+fn switching_particle_sensors_replaces_both_auto_inputs() {
+    use drv_pms::{Kind, Reading, encode};
+    for (board, fine, derived, direct) in [
+        (&MB4, 212, 425, 500),
+        (&MB4A, 212, 425, 500),
+        (&RMB1, 130, 379, 474),
+    ] {
+        let mut unit = running(board);
+        let mut inputs = PolledInputs::new(false);
+        let mut now = 0;
+        for (kind, status, expected) in [
+            (Kind::H44, 0xf1, derived),
+            (Kind::H43, 0, fine),
+            (Kind::H44, 0, direct),
+            (Kind::H42, 0, fine),
+        ] {
+            let mut words = [0; 13];
+            words[1] = if kind == Kind::H42 { 33 } else { 20 };
+            words[2] = 80;
+            words[3] = 42;
+            words[12] = status;
+            let bytes = encode(Reading::from_words(kind, words));
+            for _ in 0..400 {
+                now += 100;
+                for byte in bytes {
+                    unit.particles(inputs.particles(now, Some(byte)));
+                }
+                unit.clock_hz(now, &mut inputs);
+            }
+            assert_eq!(unit.read_numeric(3, 4), Ok(Int(20)), "{kind:?}");
+            assert_eq!(unit.clock_hz(now, &mut inputs), expected, "{kind:?}");
+        }
+    }
+}

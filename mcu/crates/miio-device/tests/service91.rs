@@ -36,6 +36,7 @@ fn view() -> DeviceState {
             sensor_fan: None,
             sensor_serial: Some([0x0102, 0x0304, 0xa0b0, 0x0000, 0xffff]),
             sensor_kind: Some(0x44),
+            coarse: Some(39),
             curve: Some([
                 Some(1),
                 Some(0),
@@ -129,11 +130,11 @@ fn values_of_service_91_are_written_as_documented() {
          91 13 0 \"01020304a0b00000ffff\" 91 14 0 \"H44\"\r"
     );
     let next = device.next_deadline_ms();
-    let line = get(&mut device, &view, next, "91 30 91 20 91 8 91 31");
+    let line = get(&mut device, &view, next, "91 30 91 20 91 8 91 31 91 15");
     assert_eq!(
         line,
         "result 91 30 0 \"1,0,8,1,1,3,100,0,5,1,100,0,5,123,640,640\" 91 20 -4004 91 8 -4001 \
-         91 31 -4004\r"
+         91 31 -4004 91 15 0 39\r"
     );
 }
 

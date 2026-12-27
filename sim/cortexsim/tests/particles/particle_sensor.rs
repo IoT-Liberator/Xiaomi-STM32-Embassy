@@ -1,6 +1,10 @@
 //! The particle sensor: its supply, its three kinds, and a sensor that has gone silent.
 
-use crate::harness::{image::transfer_with_tag, sim::MiioLink};
+use crate::harness::{
+    image::transfer_with_tag,
+    miio::reported_properties,
+    unit::{both, MiioLink, Setup, Unit},
+};
 
 pub fn reads_particles_through_the_sensor_line() {
     let id = crate::harness::image::board_id();
@@ -72,42 +76,187 @@ pub fn powers_its_sensor_and_motor() {
     assert!(!s.level(sensor));
 }
 
-/// PM1.0, PM10, the sensor's fan and its kind. The 4 and 4 Pro take all three kinds.
+/// Companion fields follow the installed sensor. H43 identification is only
+/// available on controllers with a qualified UART transmit and SET recovery path.
 pub fn names_its_particle_sensor() {
-    let id = crate::harness::image::board_id();
-    let mut s = transfer_with_tag(id, |_| {});
-    {
-        let mut p = s.b.pms.borrow_mut();
-        (p.header, p.pm1, p.pm25, p.pm10, p.words[0]) = (0x44, 7, 12, 21, 9);
-    }
-    s.establish();
-    s.set(2, 1, "true");
-    s.run(5000);
-    for (piid, value) in [(14, "\"H44\""), (10, "7"), (11, "21"), (12, "-4004"), (13, "-4004"), (2, "103")] {
-        s.property(91, piid, value);
-    }
-    if !s.is_4_or_4_pro() {
-        return;
-    }
-    s.b.pms.borrow_mut().header = 0x42;
-    s.run(5000);
-    for (piid, value) in [(14, "\"H42\""), (10, "7"), (11, "21"), (12, "9"), (2, "111")] {
-        s.property(91, piid, value);
-    }
-    {
-        let mut p = s.b.pms.borrow_mut();
+    let mut u = Unit::new(Setup::default());
+    let check = |u: &mut Unit, expected: [(u32, &str); 6]| {
+        for (piid, value) in expected {
+            assert_eq!(u.get(91, piid), value, "{} 91:{piid}", u.id);
+        }
+    };
+    u.on();
+    let h44 = [
+        (14, r#""H44""#),
+        (10, "7"),
+        (11, "91"),
+        (12, "-4004"),
+        (13, "-4004"),
+        (2, "103"),
+    ];
+    check(&mut u, h44);
+
+    both!(u, b => {
+        let mut p = b.pms.borrow_mut();
+        (p.header, p.words[0]) = (0x42, 640);
+    });
+    u.run(5000);
+    check(
+        &mut u,
+        [
+            (14, r#""H42""#),
+            (10, "7"),
+            (11, "91"),
+            (12, "640"),
+            (13, "-4004"),
+            (2, "111"),
+        ],
+    );
+
+    let can_identify = matches!(u.id, "mb3" | "mb5" | "vb4");
+    let before = both!(u, b => {
+        let mut p = b.pms.borrow_mut();
         (p.header, p.pm25) = (0x43, 300);
-    }
-    // Three questions, a second of low line, then its calibration of 1.15 is out.
-    s.run(12_000);
-    for (piid, value) in [(14, "\"H43\""), (10, "-4004"), (11, "-4004"), (12, "-4004"), (13, "\"00000001000200030004\""), (2, "115")] {
-        s.property(91, piid, value);
-    }
-    s.property(3, 4, "260");
-    assert_eq!(s.b.pms.borrow().requests, 3);
-    s.run(20_000);
-    assert_eq!(s.b.pms.borrow().requests, 3, "asked again");
-    s.property(2, 2, "0");
+        p.requests
+    });
+    // The third H43 starts identification where possible. After the SET pulse
+    // the stream resumes with the calibration of 1.15 (300 becomes 260).
+    u.run(10_000);
+    let (serial, caps, reading, request_count) = if can_identify {
+        (r#""00000001000200030004""#, "115", "260", 3)
+    } else {
+        ("-4004", "99", "300", 0)
+    };
+    check(
+        &mut u,
+        [
+            (14, r#""H43""#),
+            (10, "-4004"),
+            (11, "-4004"),
+            (12, "-4004"),
+            (13, serial),
+            (2, caps),
+        ],
+    );
+    let (siid, piid) = u.ids().pm25;
+    assert_eq!(
+        u.get(siid, piid),
+        reading,
+        "H43 stream or calibration missing"
+    );
+    assert_eq!(
+        both!(u, b => b.pms.borrow().requests) - before,
+        request_count
+    );
+    u.run(3000);
+    assert_eq!(
+        both!(u, b => b.pms.borrow().requests) - before,
+        request_count,
+        "asked again"
+    );
+
+    both!(u, b => {
+        let mut p = b.pms.borrow_mut();
+        (p.header, p.words[0]) = (0x44, 8);
+    });
+    u.run(5000);
+    check(&mut u, h44);
+    assert_eq!(
+        u.get(siid, piid),
+        "300",
+        "H43 calibration survived replacement"
+    );
+    assert_eq!(u.resets(), 0);
+}
+
+/// A clean fine reading and one H44 frame are enough for the unitless index
+/// to raise Auto. Another sensor kind or silence removes that floor.
+pub fn auto_uses_only_the_current_h44_index() {
+    let mut u = Unit::silent(Setup::default());
+    both!(u, b => b.pms.borrow_mut().period_ms = 0);
+    u.run(3500);
+    u.on();
+    let (_, speeds) = u.anchors();
+    let target = |u: &mut Unit| -> i32 {
+        u.get(91, 30)
+            .trim_matches('"')
+            .split(',')
+            .nth(14)
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let send = |u: &mut Unit, header, pm10, index, flag| {
+        both!(u, b => {
+            let mut p = b.pms.borrow_mut();
+            (p.header, p.pm25, p.pm10, p.words[0], p.words[9]) = (header, 20, pm10, index, flag);
+        });
+        u.send_particle_frame();
+        u.run(500);
+    };
+
+    // The direct index is 80. The low PM2.5 and third word cannot reach the top band.
+    send(&mut u, 0x44, 30, 80, 0);
+    assert_eq!(
+        target(&mut u),
+        speeds[5],
+        "the first H44 did not raise Auto"
+    );
+    assert_eq!(u.get(91, 15), "80");
+    let (siid, piid) = u.ids().pm25;
+    assert_eq!(u.get(siid, piid), "20");
+
+    // The low flag nibble is 1. The index is (70 - 20) * 13 / 20 = 32,
+    // which reaches band 3 despite the unchanged direct word.
+    send(&mut u, 0x44, 70, 80, 0xa1);
+    assert_eq!(
+        target(&mut u),
+        speeds[3],
+        "Auto did not use the flagged index"
+    );
+    assert_eq!(u.get(91, 15), "32");
+    assert_eq!(u.set(91, 15, "100"), -4002, "the index accepts writes");
+    assert_eq!(u.get(91, 15), "32");
+
+    send(&mut u, 0x42, 200, 80, 0);
+    assert_eq!(
+        u.get(91, 11),
+        "200",
+        "the H42 frame did not replace H44 data"
+    );
+    assert!(
+        target(&mut u) <= speeds[1],
+        "the old coarse floor survived replacement"
+    );
+    assert_eq!(u.get(91, 15), "-4004", "the old index survived replacement");
+
+    send(&mut u, 0x44, 30, 80, 0);
+    assert_eq!(target(&mut u), speeds[5], "H44 did not restore the floor");
+    assert_eq!(u.get(91, 15), "80");
+    u.run(2500);
+    assert_eq!(u.get(91, 15), "80", "the index expired early");
+    u.run(3500);
+    assert_eq!(
+        target(&mut u),
+        speeds[0],
+        "the coarse floor survived expiry"
+    );
+    assert_eq!(u.get(91, 15), "-4004", "the index survived expiry");
+
+    send(&mut u, 0x44, 30, 80, 0);
+    assert_eq!(
+        target(&mut u),
+        speeds[5],
+        "the floor did not recover after silence"
+    );
+    assert_eq!(u.get(91, 15), "80");
+    assert!(
+        reported_properties(&u.host().lines)
+            .iter()
+            .all(|(id, _)| *id != (91, 15)),
+        "announced the GET-only index"
+    );
+    assert_eq!(u.resets(), 0);
 }
 
 /// A dark display lets the sensor sleep: it may not hide a dead one.
@@ -142,7 +291,6 @@ pub fn powers_its_sensor() {
 
 /// Stay stopped after closing the contact until a new power request.
 pub fn contact_stop_during_a_particle_flood() {
-    use crate::harness::unit::Unit;
     let mut u = Unit::running();
     let pms = u.transfer().pms.clone();
     pms.borrow_mut().period_ms = 32;
@@ -160,29 +308,6 @@ pub fn contact_stop_during_a_particle_flood() {
     u.run(1500);
     assert_eq!(u.clock(), 0);
     assert_eq!(u.resets(), 0);
-}
-
-/// H42 and H43 are valid frames on other products. Neither may replace a
-/// measurement or initiate a calibration exchange on a fixed H44 input.
-pub fn only_h44_is_accepted() {
-    use crate::harness::unit::{Setup, Unit};
-    let mut u = Unit::new(Setup::default());
-    u.on();
-    let (siid, piid) = u.ids().pm25;
-    let sensor = u.transfer().pms.clone();
-    for header in [0x42, 0x43] {
-        let before = sensor.borrow().frames_sent;
-        sensor.borrow_mut().header = header;
-        sensor.borrow_mut().pm25 = 300;
-        u.run(2000);
-        assert!(sensor.borrow().frames_sent > before);
-        assert_eq!(u.get(siid, piid), "60", "accepted header {header:#x}");
-        assert_eq!(sensor.borrow().requests, 0);
-        sensor.borrow_mut().header = 0x44;
-        sensor.borrow_mut().pm25 = 60;
-        u.run(2000);
-        assert_eq!(u.get(siid, piid), "60");
-    }
 }
 
 /// Supply preparation cannot consume the rotor's spin-up grace. Measure

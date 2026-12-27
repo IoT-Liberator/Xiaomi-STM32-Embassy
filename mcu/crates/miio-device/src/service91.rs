@@ -45,6 +45,8 @@ pub struct Service91 {
     pub sensor_serial: Option<[u16; 5]>,
     /// 91:14, header byte of the particle sensor's frames, which names its kind.
     pub sensor_kind: Option<u8>,
+    /// 91:15, fresh unitless coarse index, independent of the factory schema.
+    pub coarse: Option<u16>,
     /// 91:30, the curve state; `None` stands for an absent optional field (`-`).
     pub curve: Option<[Option<i32>; CURVE_FIELDS]>,
 }
@@ -76,6 +78,7 @@ pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<W
             WireValue::Hex(bytes, 10)
         }),
         14 => ext.sensor_kind.map(WireValue::Kind),
+        15 => ext.coarse.map(WireValue::Num),
         30 => ext.curve.map(WireValue::Csv),
         _ => None,
     }
@@ -156,7 +159,7 @@ pub(crate) fn service91_merge(into: &mut Service91Report, sent: Service91Report)
 /// Whether a service 91 id is in `MIIO_EXTENSIONS.md` §3.
 #[must_use]
 pub const fn service91_listed(piid: u16) -> bool {
-    matches!(piid, 1..=7 | 10..=14 | 20 | 21 | 30..=33)
+    matches!(piid, 1..=7 | 10..=15 | 20 | 21 | 30..=33)
 }
 
 /// Whether a service 91 id is written (91:20, 91:21 and 91:31–91:33).

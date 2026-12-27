@@ -59,7 +59,6 @@ pub fn sleep_defaults_to_the_minimum() -> bool {
 /// `91:31` curve with its gamma.
 pub fn curve_with_its_gamma() -> bool {
     let mut u = Unit::new(Setup::default());
-    u.quiet_coarse();
     u.on();
     if !u.accepts(91, 31, "\"0,1,150,0,5\"") || !u.accepts(91, 31, "\"1,2,100,0,1\"") {
         return false;
@@ -86,7 +85,9 @@ pub fn curve_with_its_gamma() -> bool {
 /// Coarse particles hold the curve up.
 pub fn coarse_particles_hold_it_up() -> bool {
     // The simulated index of 100 is in the highest band, PM2.5 of 60 is not.
-    let mut u = Unit::new(Setup::default());
+    let mut u = Unit::silent(Setup::default());
+    both!(u, b => b.pms.borrow_mut().words[0] = 100);
+    u.run(3500);
     u.on();
     u.run(50_000);
     assert_eq!(
@@ -94,18 +95,11 @@ pub fn coarse_particles_hold_it_up() -> bool {
         Some(0),
         "the host changed the default Auto set"
     );
-    let (x, y) = u.anchors();
-    if u.runs_at(y[5]) {
-        return true;
-    }
-    // A profile without the coarse channel must still follow the fine
-    // particle curve. A stopped motor or an arbitrary lower speed fails.
-    let i = x.iter().rposition(|x| *x < 60).unwrap();
-    let fine = y[i] + ((y[i + 1] - y[i]) * (60 - x[i]) + (x[i + 1] - x[i]) / 2) / (x[i + 1] - x[i]);
-    assert!(
-        u.runs_at(fine),
-        "expected fine demand {fine}, got {}",
-        u.demand()
+    let (_, speeds) = u.anchors();
+    assert_eq!(
+        u.curve()[14],
+        Some(speeds[5]),
+        "the H44 index did not raise the target"
     );
-    false
+    u.runs_at(speeds[5])
 }

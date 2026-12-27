@@ -181,6 +181,26 @@ fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
     b.set_key(0, false);
     run(&mut b, 22_000);
     assert_eq!(b.fan.borrow().clock_hz(), target_hz);
+    // Keep fine pollution below the first threshold. The H44 selector
+    // produces index 39, whereas the direct word 8 would add no floor.
+    let (floor, minimum) = if id == "rmb1" { (379, 105) } else { (425, 97) };
+    for (header, status, expected, duration) in [
+        (0x44, 1, floor, 20_000),
+        (0x43, 0, minimum, 100_000),
+        (0x44, 1, floor, 20_000),
+        (0x42, 0, minimum, 40_000),
+    ] {
+        {
+            let mut sensor = b.pms.borrow_mut();
+            sensor.header = header;
+            sensor.pm25 = 0;
+            sensor.pm10 = 60;
+            sensor.words[0] = 8;
+            sensor.words[9] = status;
+        }
+        run(&mut b, duration);
+        assert_eq!(b.fan.borrow().clock_hz(), expected, "{id} H{header:02x}");
+    }
     assert_eq!(b.fan.borrow().run_episodes, 1);
     b.set_guard(true);
     run(&mut b, 125);

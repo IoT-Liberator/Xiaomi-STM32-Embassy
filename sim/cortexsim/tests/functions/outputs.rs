@@ -109,7 +109,6 @@ pub fn light_for_the_air_quality() -> bool {
     let light = u.ids().light;
     let bright = u.brightness()[0];
     assert!(u.keeps(light, bright));
-    u.quiet_coarse();
     both!(u, b => b.pms.borrow_mut().pm25 = 200);
     u.on();
     u.run(8000);

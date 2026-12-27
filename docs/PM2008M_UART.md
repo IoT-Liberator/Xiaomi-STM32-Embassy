@@ -4,7 +4,7 @@ The [3H PM task](../mcu/apps/purifier/src/sensors/particles.rs) and
 the [4 and 4 Pro receiver](../mcu/crates/product-inputs/src/particles.rs)
 send Cubic requests when the first valid frame is H43 or a
 [change to H43](DRIVER_PMS.md#h43-identity-and-calibration) is confirmed.
-Elite and Smartmi accept only H44. The replacement PM2008MZ V3 normally
+Elite, Smartmi, 3C and 4 Lite receive H43 without sending requests. The replacement PM2008MZ V3 normally
 sends [Plantower-style frames](PMS5003_UART.md). On the 3H bench sensor
 even an identity read stopped the spontaneous stream.
 

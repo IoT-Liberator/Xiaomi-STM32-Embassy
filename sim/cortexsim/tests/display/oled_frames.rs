@@ -264,7 +264,8 @@ pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
     assert!(top(&high) > top(&low));
 
     both!(unit, board => board.pms.borrow_mut().header = 0x43);
-    unit.run(3800);
+    // Let the running sensor pass the wake grace period before taking it offline.
+    unit.run(7500);
     let fine = unit.frame();
     assert!(
         label(&fine).iter().all(|&pixel| pixel == 0),
@@ -284,24 +285,24 @@ pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
     );
 }
 
-/// The 4 Pro can alternate between H42 concentration and the H44 coarse
-/// index. An H43 frame invalidates both secondary values immediately.
-pub fn the_4_pro_bar_follows_the_verified_sensor_kind() {
-    use harness::image::transfer_with_manual_particles;
+/// A new valid frame replaces the secondary display value. The H44 index
+/// has its own label and scale. H43 returns the display to the fine reading.
+pub fn the_bar_distinguishes_the_coarse_index_from_pm10() {
+    use harness::unit::{both, Setup, Unit};
 
-    let mut s = transfer_with_manual_particles("vb4");
-    s.establish();
-    assert_eq!(s.set(2, 1, "true"), 0);
-    s.run(5000);
+    let mut u = Unit::silent(Setup::default());
+    both!(u, b => b.pms.borrow_mut().period_ms = 0);
+    u.run(3500);
+    u.on();
 
-    let page = |s: &mut harness::sim::TransferSim, header, index| {
-        {
-            let mut sensor = s.b.pms.borrow_mut();
+    let page = |u: &mut Unit, header, index| {
+        both!(u, b => {
+            let mut sensor = b.pms.borrow_mut();
             (sensor.header, sensor.pm25, sensor.pm10, sensor.words[0]) = (header, 12, 10, index);
-        }
-        s.b.send_particles();
-        s.run(300);
-        let frame = s.b.display.frame();
+        });
+        u.send_particle_frame();
+        u.run(300);
+        let frame = u.frame();
         (
             region(&frame, 90, 0, 127, 15),
             frame[26 * 128 + 116],
@@ -309,54 +310,25 @@ pub fn the_4_pro_bar_follows_the_verified_sensor_kind() {
         )
     };
 
-    let target = |s: &mut harness::sim::TransferSim| -> u32 {
-        s.get(91, 30)
-            .trim_matches('"')
-            .split(',')
-            .nth(14)
-            .unwrap()
-            .parse()
-            .unwrap()
-    };
-
-    let (pm10, top, bottom) = page(&mut s, 0x42, 0);
+    let (pm10, top, bottom) = page(&mut u, 0x42, 0);
     assert!(pm10.iter().any(|&pixel| pixel > 0), "PM10 label missing");
     assert!(bottom > top);
-    let (pending, top, bottom) = page(&mut s, 0x44, 80);
-    assert!(
-        pending.iter().all(|&pixel| pixel == 0),
-        "coarse appeared on the first H44"
-    );
-    assert!(bottom > top);
-    assert!(
-        (490..900).contains(&target(&mut s)),
-        "an unverified coarse sample raised Auto"
-    );
-    let (coarse, top, bottom) = page(&mut s, 0x44, 80);
+    let (coarse, top, bottom) = page(&mut u, 0x44, 80);
     assert!(
         coarse.iter().any(|&pixel| pixel > 0),
-        "coarse label missing"
+        "coarse label missing after the first H44 frame"
     );
     assert_ne!(coarse, pm10, "a coarse index was presented as PM10");
     assert!(
         top > 0 && top == bottom,
         "the high index did not fill the bar"
     );
-    assert_eq!(
-        target(&mut s),
-        1650,
-        "the verified coarse index did not raise Auto"
-    );
-    let (fallback, top, bottom) = page(&mut s, 0x43, 0);
-    assert_eq!(
-        fallback, pending,
+    let (fallback, top, bottom) = page(&mut u, 0x43, 0);
+    assert!(
+        fallback.iter().all(|&pixel| pixel == 0),
         "the old coarse label survived the sensor change"
     );
     assert!(bottom > top);
-    assert!(
-        (490..900).contains(&target(&mut s)),
-        "the old coarse index still raised Auto"
-    );
 }
 
 pub fn identify_beeps_once_and_blinks_the_dark_panel() {

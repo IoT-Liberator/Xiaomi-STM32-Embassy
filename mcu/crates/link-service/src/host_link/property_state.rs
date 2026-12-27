@@ -47,6 +47,7 @@ impl HostLink {
             sensor_fan: particles.fan,
             sensor_serial: particles.serial,
             sensor_kind: particles.kind,
+            coarse: self.model_state.coarse,
             curve: snap.curve.map(|c| c.fields),
         };
         let bands = self

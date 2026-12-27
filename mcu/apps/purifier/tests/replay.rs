@@ -243,9 +243,8 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
             let mut a = unit(Vb4, Mode::Auto, 0, 1);
             frame(&mut a, 0, pm, index, 0);
             a.step(0, 0, 0);
+            assert_eq!(a.link().model_state.band, Some(i.max(j) as u8));
             frame(&mut a, 501, pm, index, 0);
-            // The first H44 frame identifies the sensor and reports only fine
-            // particles. The second updates telemetry before Auto samples again.
             let initial = a.step(501, 0, 100);
             assert_eq!(initial.speed.unwrap().get(), 522);
             assert_eq!(a.link().model_state.band, Some(i.max(j) as u8));
@@ -434,7 +433,7 @@ fn every_board_tells_what_its_particle_sensor_sends() {
 
 #[test]
 fn secondary_mass_requires_a_fresh_frame_even_when_the_radio_keeps_the_last_value() {
-    for model in [Mb5, Vb4] {
+    for model in [Meb1, Mb5, Vb4, Za1] {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))

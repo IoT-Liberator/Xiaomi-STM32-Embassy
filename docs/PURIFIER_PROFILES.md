@@ -107,8 +107,8 @@ boards run simulation ELFs, and their settings are volatile.
   [restart rule](FAULT_STOP.md#after-a-stop-on-all-five) of the 3H.
   Masked interrupts, power stages, real fan feedback, sensor calibration,
   filter hardware and physical clock stability remain unqualified.
-* 3H, 4 and 4 Pro share the [H42 conversion](DRIVER_PMS.md#h42-calibration).
-  Elite and Smartmi accept only H44.
+* All seven purifiers accept [H42, H43 and H44](DRIVER_PMS.md).
+  The latest valid frame determines which channels Auto can use.
 
 ## Verification by model
 

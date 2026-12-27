@@ -677,6 +677,7 @@ dependencies = [
  "purifier-models",
  "purifier-profiles",
  "purifier-runtime",
+ "purifier-sensors",
  "purifier-storage",
 ]
 

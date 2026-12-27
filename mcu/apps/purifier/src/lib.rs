@@ -211,11 +211,18 @@ impl Appliance {
         self.io.cycle.deadline(now, self.io.link.next_deadline_ms())
     }
 
-    /// Feed the single-sensor path through the same cycle as dual-input units.
-    pub fn step(&mut self, inputs: Inputs) -> purifier_runtime::Effects {
-        self.io
+    /// Advance the controller and expose only the current frame's fresh index.
+    pub fn step_with_coarse(
+        &mut self,
+        inputs: Inputs,
+        coarse: Option<(u64, purifier_sensors::pm::CoarseIndex)>,
+    ) -> purifier_runtime::Effects {
+        let effect = self
+            .io
             .cycle
-            .step(inputs, None, &mut self.ctl, &mut self.io.link)
+            .step(inputs, coarse, &mut self.ctl, &mut self.io.link);
+        self.io.link.model_state.coarse = effect.air.coarse;
+        effect
     }
 
     /// Build a stopped controller. Motor timing values are our choice,
@@ -439,14 +446,11 @@ impl Appliance {
                 .take()
                 .map(|(at, r)| (at, (r.temp_decic, r.rh_permille))),
         };
-        let effect = self.io.cycle.step(
+        let effect = self.step_with_coarse(
             inputs,
             frame.and_then(|f| f.sample.coarse.map(|v| (f.at_ms, v))),
-            &mut self.ctl,
-            &mut self.io.link,
         );
         let p = product(self.io.model).speeds;
-        self.io.link.model_state.coarse = effect.air.coarse;
         self.io.link.model_state.band = p.band(effect.air).and_then(|b| u8::try_from(b).ok());
         let fine = purifier_core::profile::AirSample {
             coarse: None,
@@ -690,7 +694,7 @@ impl Appliance<SegmentPanel> {
         input.supervisor.now.latched = self.io.stalled;
         let air = purifier_core::profile::AirSample {
             pm25: self.io.pm.map(|(_, value)| value),
-            coarse: None,
+            coarse: inputs.coarse(now_ms),
         };
         let (rpm, _) = inputs.curve.step(input, air, &mut self.ctl, false);
         let hz = rpm.map_or(0, Rpm::whole_hz);

@@ -91,3 +91,28 @@ fn another_kind_counts_after_three_frames_in_a_row() {
     // A wrong first frame does not stick.
     assert_eq!(run(&[H42, H43, H43, H43])[3], (true, true));
 }
+
+#[test]
+fn only_h44_has_an_index_and_its_status_selects_the_layout() {
+    for (kind, status, upper, expected) in [
+        (Kind::H42, 0, 80, None),
+        (Kind::H43, 1, 80, None),
+        (Kind::H44, 0, 80, Some(8)),
+        (Kind::H44, 2, 80, Some(8)),
+        (Kind::H44, 1, 80, Some(39)),
+        (Kind::H44, 0xf1, 81, Some(39)),
+        (Kind::H44, 1, 19, Some(1)),
+        (Kind::H44, 1, u16::MAX, Some(100)),
+    ] {
+        let mut words = [0; 13];
+        words[1] = 20;
+        words[2] = upper;
+        words[3] = 8;
+        words[12] = status;
+        let frame = Reading::from_words(kind, words);
+        assert_eq!(
+            CoarseIndex::from_frame(&frame).map(CoarseIndex::get),
+            expected
+        );
+    }
+}

@@ -159,22 +159,27 @@ pub fn pm1_and_pm10() -> bool {
 
 /// `91:12` fan of the particle sensor.
 pub fn fan_of_the_particle_sensor() -> bool {
-    let mut u = Unit::new(Setup { sensor: Some(0x42), ..Default::default() });
+    let mut u = Unit::silent(Setup {
+        sensor: Some(0x42),
+        ..Default::default()
+    });
+    both!(u, b => b.pms.borrow_mut().words[0] = 640);
+    u.run(3500);
     u.on();
-    let value = u.get(91, 12);
-    if matches!(u.id, "meb1" | "za1") {
-        assert_eq!(value, "-4004", "H42 is unsupported");
-    }
-    value == "640"
+    u.get(91, 12) == "640"
 }
 
 /// `91:13` serial number of the particle sensor.
 pub fn serial_number_of_the_particle_sensor() -> bool {
-    let mut u = Unit::new(Setup { sensor: Some(0x43), ..Default::default() });
+    let mut u = Unit::new(Setup {
+        sensor: Some(0x43),
+        ..Default::default()
+    });
     u.on();
     let value = u.get(91, 13);
     if matches!(u.id, "meb1" | "za1") {
-        assert_eq!(value, "-4004", "H43 is unsupported");
+        assert_eq!(u.get(91, 14), r#""H43""#);
+        assert_eq!(value, "-4004", "passive H43 reception has no serial number");
     }
     value == r#""00000001000200030004""#
 }

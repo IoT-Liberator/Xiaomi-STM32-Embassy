@@ -15,7 +15,7 @@ defmt-rtt = { workspace = true, optional = true }
 embedded-hal-async = { workspace = true, optional = true }
 drv-ee24 = { workspace = true, optional = true }
 drv-clrc663 = { workspace = true, optional = true }
-purifier-sensors = { workspace = true, optional = true }
+purifier-sensors.workspace = true
 purifier-ui = { workspace = true, features = ["embassy"], optional = true }
 cortex-m = { workspace = true, optional = true }
 cortex-m-rt = { workspace = true, optional = true }
@@ -53,7 +53,7 @@ mb5 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/m
 vb4 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/vb4"]
 za1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/za1"]
 # What a board needs beside the logic that the host tests.
-board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors"]
+board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663"]
 
 [build-dependencies]
 purifier-models.workspace = true
