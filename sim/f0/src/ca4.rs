@@ -13,16 +13,22 @@ pub fn sample(unit: &mut Humidifier) {
         let [e, f, ..] = read(MAILBOX + 0x14).to_le_bytes();
         Some([a, b, c, d, e, f])
     };
-    let climate = frame.and_then(|bytes| drv_sht3x::decode(&bytes).ok());
     // An out-of-width word (e.g. u32::MAX) means no measurement.
-    unit.observe(Observations {
+    let mut snapshot = Observations {
         auxiliary: take_auxiliary(),
         fault_code: read(MAILBOX + 0x18).try_into().ok(),
         water_level: read(MAILBOX + 0x1c).try_into().ok(),
         actual_speed_rpm: read(MAILBOX + 0x20).try_into().ok(),
-        temperature_tenths_celsius: climate.map(|r| r.temp_decic),
-        relative_humidity_percent: climate.map(|r| (r.rh_permille / 10) as u8),
-    });
+        ..Observations::default()
+    };
+    if let Some(bytes @ [high, low, ..]) = frame
+        && let Ok(reading) = drv_sht3x::decode(&bytes)
+    {
+        snapshot.relative_humidity_percent = Some((reading.rh_permille / 10) as u8);
+        unit.observe_sht3x(snapshot, u16::from_be_bytes([high, low]));
+    } else {
+        unit.observe(snapshot);
+    }
 }
 
 fn take_auxiliary() -> Option<[u16; 3]> {

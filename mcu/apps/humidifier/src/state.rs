@@ -71,6 +71,7 @@ pub struct Humidifier {
     pub(crate) controls_locked: bool,
     pub(crate) clean_requested: bool,
     pub(crate) observations: Observations,
+    pub(crate) temperature_tenths_fahrenheit: Option<i16>,
 }
 
 impl Default for Humidifier {
@@ -85,6 +86,7 @@ impl Default for Humidifier {
             controls_locked: false,
             clean_requested: false,
             observations: Observations::default(),
+            temperature_tenths_fahrenheit: None,
         }
     }
 }
@@ -107,8 +109,36 @@ impl Humidifier {
         }
     }
 
+    /// Replace the snapshot using the temperature word from a validated
+    /// SHT3x frame. The raw word supersedes the snapshot's Celsius field.
+    pub fn observe_sht3x(&mut self, mut snapshot: Observations, raw: u16) {
+        const SCALE: i32 = u16::MAX as i32;
+        // The full 16-bit scale maps to -45..130 °C or -49..266 °F.
+        // Check the CA4 range before rounding either display value.
+        let celsius = i32::from(raw) * 1750 - 450 * SCALE;
+        if !(-400 * SCALE..=1250 * SCALE).contains(&celsius) {
+            snapshot.temperature_tenths_celsius = None;
+            self.observe(snapshot);
+            return;
+        }
+
+        let fahrenheit = i32::from(raw) * 3150 - 490 * SCALE;
+        let nearest = |n: i32| ((n + n.signum() * (SCALE / 2)) / SCALE) as i16;
+        snapshot.temperature_tenths_celsius = Some(nearest(celsius));
+        self.temperature_tenths_fahrenheit = Some(nearest(fahrenheit));
+        self.observations = snapshot;
+    }
+
     /// Replace the entire observation snapshot, including explicitly missing readings.
-    pub fn observe(&mut self, snapshot: Observations) {
+    pub fn observe(&mut self, mut snapshot: Observations) {
+        // Hosts that supply tenths of a degree have already rounded Celsius.
+        snapshot.temperature_tenths_celsius = snapshot
+            .temperature_tenths_celsius
+            .filter(|value| (-400..=1250).contains(value));
+        self.temperature_tenths_fahrenheit = snapshot.temperature_tenths_celsius.map(|value| {
+            let scaled = value * 9;
+            (scaled + 2 * scaled.signum()) / 5 + 320
+        });
         self.observations = snapshot;
     }
 }

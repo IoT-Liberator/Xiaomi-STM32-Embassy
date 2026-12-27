@@ -95,21 +95,14 @@ impl Properties for Humidifier {
             Property::Clean => Ok(Value::Bool(self.clean_requested)),
             Property::Fault => measurement(observations.fault_code, 15),
             Property::WaterLevel => measurement(observations.water_level, 128),
-            property @ (Property::Temperature | Property::Fahrenheit) => {
-                let celsius = observations
-                    .temperature_tenths_celsius
-                    .filter(|value| (-400..=1250).contains(value))
-                    .ok_or(FAILED)?;
-                let tenths = if matches!(property, Property::Fahrenheit) {
-                    // Round once, to the nearest tenth. The validated Celsius
-                    // range keeps the scaled value within a signed 16-bit word.
-                    let scaled = celsius * 9;
-                    (scaled + 2 * scaled.signum()) / 5 + 320
-                } else {
-                    celsius
-                };
-                Ok(Value::DecimalTenths(tenths))
-            }
+            Property::Temperature => observations
+                .temperature_tenths_celsius
+                .map(Value::DecimalTenths)
+                .ok_or(FAILED),
+            Property::Fahrenheit => self
+                .temperature_tenths_fahrenheit
+                .map(Value::DecimalTenths)
+                .ok_or(FAILED),
             Property::RelativeHumidity => measurement(observations.relative_humidity_percent, 100),
             Property::ActualSpeed => measurement(observations.actual_speed_rpm, 2000),
         }
@@ -193,6 +186,40 @@ mod tests {
         assert_eq!(unit.write_numeric(2, 1, Value::Bool(true)), Ok(()));
         assert_eq!(unit.demand(), Demand::Manual(FanLevel::Three));
         assert_eq!(unit.read_numeric(2, 6), Ok(Value::Int(65)));
+    }
+
+    #[test]
+    fn sht3x_temperatures_round_independently_and_clear_together() {
+        let mut unit = Humidifier::default();
+        for (raw, celsius, fahrenheit) in [
+            (0x0751, -400, -400),
+            (0x1000, -341, -293),
+            (0x4000, -12, 298),
+            (0x4c00, 70, 445),
+            (0x5c00, 179, 642),
+            (0xf8ae, 1250, 2570),
+        ] {
+            unit.observe_sht3x(Observations::default(), raw);
+            assert_eq!(unit.read_numeric(3, 7), Ok(Value::DecimalTenths(celsius)));
+            assert_eq!(
+                unit.read_numeric(3, 8),
+                Ok(Value::DecimalTenths(fahrenheit))
+            );
+        }
+
+        // A host supplying only rounded Celsius cannot provide the extra precision.
+        unit.observe(Observations {
+            temperature_tenths_celsius: Some(70),
+            ..Observations::default()
+        });
+        assert_eq!(unit.read_numeric(3, 8), Ok(Value::DecimalTenths(446)));
+
+        // The two words adjacent to the allowed range would round to its endpoints.
+        for raw in [0x0750, 0xf8af, u16::MAX] {
+            unit.observe_sht3x(Observations::default(), raw);
+            assert_eq!(unit.read_numeric(3, 7), Err(FAILED));
+            assert_eq!(unit.read_numeric(3, 8), Err(FAILED));
+        }
     }
 
     #[test]

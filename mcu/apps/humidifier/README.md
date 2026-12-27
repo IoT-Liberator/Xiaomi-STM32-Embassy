@@ -10,11 +10,17 @@ cleaning, lock and measurements are cleared on restart.
 
 Fault code, water level, temperature, relative humidity and motor speed come
 from an observation snapshot. A missing measurement returns an unavailable
-result. Water level uses the raw range 0–128 in the specification. Temperature
-is supplied in tenths of a degree Celsius. The Celsius and Fahrenheit getters
-share that observation. Conversion rounds to the nearest tenth of a degree.
-A missing or invalid observation leaves both values unavailable. The
-[decision function](src/control.rs) compares whole-percent humidity with
+result. Water level uses the raw range 0–128 in the specification. For a validated
+SHT3x sample, [the application](src/state.rs) checks the unrounded temperature
+against the −40 to 125 °C range. It rounds Celsius and Fahrenheit separately
+from the same sensor word to avoid rounding twice. A caller supplying only
+tenths of a degree Celsius gets Fahrenheit converted from that value.
+A missing or invalid temperature leaves both values unavailable. For values
+just below zero, the reference can emit `-0.0`. The application represents
+tenths as signed integers and emits `0.0` for zero on either scale. A byte
+comparison still reports this difference.
+
+The [decision function](src/control.rs) compares whole-percent humidity with
 the requested target, with no inferred hysteresis. It distinguishes missing
 data, a reported fault, an empty tank and a satisfied target. Drying and
 cleaning are settings only. Motor control remains unqualified.
