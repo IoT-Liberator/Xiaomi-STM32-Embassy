@@ -128,8 +128,8 @@ models, using each motor's speed table.
 This is a control policy inferred from OEM behaviour. The reference 4 Pro
 uses the direct word even for selector 1. The physical meanings of the two
 words across sensor variants remain unconfirmed. Keep the index unitless.
-Only H42 qualifies for the PM10 bar. Smartmi gives a fresh TVOC reading
-priority on the display. H44 PM2.5 retains the existing ranges of 1…600 on
+With H44 the bar shows the index even when TVOC is available. If the
+index disappears, a fresh TVOC reading takes precedence over H42 PM10. H44 PM2.5 retains the existing ranges of 1…600 on
 Elite and at least 1 on Smartmi. Other controllers use raw H44 PM2.5.
 The index always uses the raw pair before these limits, so a PM2.5 ceiling
 cannot inflate the difference.

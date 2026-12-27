@@ -153,6 +153,13 @@ All five return the [H44 index](DRIVER_PMS.md#h44-secondary-channel) on
 the value unavailable (`-4004`), even during a radio hold. This read-only
 extension adds no notifications and leaves the `91:2` bit mask unchanged.
 
+The [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/f5c303e8ed645d6a1528f5b4f8e1c9d0204f7062/main/matter_runtime.cpp#L435-L459)
+uses `91:11` for the numeric PM10 measurement in Matter. The H44 selector
+never changes that field. For PM2.5 = 20, word at offset 8 = 80 and word
+at offset 10 = 8, `91:11` stays 80. Selector 1 gives index 39 and three
+lit segments. Selector 0 gives index 8 and one lit segment. This describes
+the wire contract. The absolute accuracy of H44 PM10 is unverified.
+
 Elite and 4 Pro can supply
 a **unitless** coarse-particle index on `3:8` and a band on `3:9`. Smartmi's
 gas reading is a separate property, `3:1`. None of these is a PM10 concentration.

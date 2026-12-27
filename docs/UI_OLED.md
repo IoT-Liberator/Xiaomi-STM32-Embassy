@@ -84,9 +84,11 @@ The [main screen](UI_GALLERY.md#readings) has PM2.5 in large digits, a bar of
 four segments, and below the line temperature, relative humidity, Wi-Fi and the
 symbol of the mode. The icons beside the PM2.5 label show the ionizer, plasma or
 UV while they are on, and the child lock. Dashes replace the PM2.5 digits when
-PM2.5 is unavailable. The bar uses the first available reading among TVOC,
-COARSE, PM10 and PM2.5, in that order. TVOC can be available independently of
-PM2.5. The bar disappears when all four are unavailable. Only H42 currently
+PM2.5 is unavailable. The bar uses the first available reading among COARSE,
+TVOC, PM10 and PM2.5, in that order. A fresh H44 index takes precedence
+because it can raise Auto demand. TVOC can still appear after the index
+expires or when another sensor is installed. The [numeric PM10 field](MIIO_EXTENSIONS.md#particle-readings)
+remains independent of the bar. The bar disappears when all four are unavailable. Only H42 currently
 supplies qualified PM10 mass. A valid particle frame clears the previous
 COARSE or PM10 value when it lacks that channel.
 

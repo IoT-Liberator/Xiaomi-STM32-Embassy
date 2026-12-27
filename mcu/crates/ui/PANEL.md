@@ -45,9 +45,9 @@ take board callbacks for tones and indicator brightness.
 [product](../profiles/src/wire.rs) for the controller, link, `Controls`
 and `ProductPanel`. The panel profile supplies the availability of Manual
 mode and the [pictures](../ui/src/art.rs) of the unit. The live status selects
-the right-hand bar for every OLED panel. A valid TVOC reading takes priority,
-then a coarse-particle index or physical PM10 concentration when the particle
-sensor provides them. Without a secondary reading, the bar follows PM2.5 and
+the right-hand bar for every OLED panel. A fresh H44 index takes priority so
+the bar reflects the Auto floor. Next come TVOC and H42 PM10. The numeric
+PM10 field for Matter remains separate. Without a secondary reading, the bar follows PM2.5 and
 has no separate label. If neither reading is available, the bar disappears.
 
 1. Supply the actual initial active-high key mask to [Controls::sample](src/panel/controls.rs).

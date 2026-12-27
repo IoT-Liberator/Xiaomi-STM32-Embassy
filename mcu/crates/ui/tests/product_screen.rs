@@ -227,6 +227,7 @@ fn the_status_has_the_functions_the_second_reading_and_the_grille() {
         (&VB4, Some(30), None, None, Some(Coarse(30))),
         (&VB4, None, None, Some(0), Some(Pm10(0))),
         (&VB4, None, None, None, None),
+        (&ZA1, Some(39), Some(61), None, Some(Coarse(39))),
         (&ZA1, None, Some(61), Some(35), Some(Tvoc(61))),
         (&ZA1, None, None, Some(35), Some(Pm10(35))),
     ] {

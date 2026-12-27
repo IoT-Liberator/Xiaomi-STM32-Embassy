@@ -363,16 +363,13 @@ pub fn live_status(settings: Settings, snap: &Snapshot, link: &HostLink, unit: T
     st.fault = snap.latched.then_some(1);
     st.door_open = snap.door_open;
     st.pm25 = snap.pm25;
+    // Show the index that sets the Auto floor even when TVOC is available.
     st.secondary = link
         .model_state
-        .gas
-        .map(SecondaryReading::Tvoc)
-        .or_else(|| {
-            link.model_state
-                .coarse
-                .filter(|v| (1..=100).contains(v))
-                .map(SecondaryReading::Coarse)
-        })
+        .coarse
+        .filter(|v| (1..=100).contains(v))
+        .map(SecondaryReading::Coarse)
+        .or_else(|| link.model_state.gas.map(SecondaryReading::Tvoc))
         .or_else(|| snap.display_pm10.map(SecondaryReading::Pm10));
     st.temp_unit = unit;
     st.temp = snap.temp.map(|temp| st.temp_unit.from_tenths_c(temp));
