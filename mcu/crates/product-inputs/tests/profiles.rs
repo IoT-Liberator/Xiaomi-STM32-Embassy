@@ -98,13 +98,23 @@ fn elite_and_smartmi_take_only_whole_h44_frames_and_smartmi_reports_at_least_1()
         for kind in [Kind::H42, Kind::H43] {
             assert_eq!(feed(&mut rx, frame(kind, 22, 10, 1)), None);
         }
+    }
+}
+
+#[test]
+fn the_four_strict_receivers_reject_a_nonzero_high_length_byte_then_recover() {
+    for model in [Meb1, Mb5, Vb4, Za1] {
+        let mut rx = Particles::new(model);
         let mut f = frame(Kind::H44, 22, 10, 1);
         f[31] ^= 1;
         assert_eq!(feed(&mut rx, f), None);
         f[2] = 1;
         let sum = f[..30].iter().map(|&v| u16::from(v)).sum::<u16>();
         f[30..].copy_from_slice(&sum.to_be_bytes());
-        assert_eq!(feed(&mut rx, f), None);
+        // The shared decoder used directly on 3H accepts this same frame.
+        assert!(drv_pms::decode(&f).is_some());
+        assert_eq!(feed(&mut rx, f), None, "{model:?}");
+        assert_eq!(rx.kind(), None);
         assert_eq!(feed(&mut rx, frame(Kind::H44, 22, 10, 1)).unwrap().pm25, 22);
     }
 }

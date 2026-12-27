@@ -1,4 +1,7 @@
 //! Frames of the particle sensors, found in a byte stream.
+//! The 3H uses `decode` directly through `Parser`. The low length byte
+//! must be 0x1C. Both bytes contribute to the checksum. For other OLED
+//! boards, product-inputs/src/particles.rs also requires a zero high byte.
 //! [`stock_h42`] is the conversion for header-0x42 sensors on every board.
 #![no_std]
 #![forbid(unsafe_code)]

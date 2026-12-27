@@ -14,31 +14,41 @@ fn both_ends_of_the_range_survive_encoding_for_every_kind() {
         }
     }
 }
-#[test]
-fn a_frame_needs_its_second_header_byte_and_its_length() {
-    let mut f = encode(reading(Kind::H42, 25));
-    f[1] = 0;
-    assert_eq!(decode(&f), None);
-    let mut f = encode(reading(Kind::H42, 25));
-    f[3] = 0;
-    assert_eq!(decode(&f), None);
+fn update_checksum(frame: &mut [u8; FRAME_LEN]) {
+    let sum = frame[..30].iter().map(|&v| u16::from(v)).sum::<u16>();
+    frame[30..].copy_from_slice(&sum.to_be_bytes());
 }
+
 #[test]
-fn the_high_byte_of_the_length_is_not_checked() {
-    let mut f = encode(reading(Kind::H42, 25));
-    f[2] = 1;
-    f[31] += 1;
-    assert!(decode(&f).is_some());
-    let mut f = [0xff; FRAME_LEN];
-    f[0] = 0x42;
-    f[1] = 0x4d;
-    f[3] = 0x1c;
-    let sum = f[..30]
-        .iter()
-        .fold(0u16, |a, &b| a.wrapping_add(u16::from(b)));
-    f[30..].copy_from_slice(&sum.to_be_bytes());
-    assert!(decode(&f).is_some());
+fn a_frame_needs_its_second_header_byte_and_low_length_byte_even_with_a_valid_checksum() {
+    for kind in [Kind::H42, Kind::H43, Kind::H44] {
+        for index in [1, 3] {
+            let mut frame = encode(reading(kind, 25));
+            frame[index] = 0;
+            update_checksum(&mut frame);
+            assert_eq!(decode(&frame), None, "{kind:?} byte {index}");
+        }
+    }
 }
+
+#[test]
+fn the_high_length_byte_affects_the_checksum_but_does_not_select_the_frame_size() {
+    for kind in [Kind::H42, Kind::H43, Kind::H44] {
+        let sample = reading(kind, 25);
+        let mut frame = encode(sample);
+        frame[2] = 1;
+        assert_eq!(decode(&frame), None);
+        update_checksum(&mut frame);
+        assert_eq!(decode(&frame), Some(sample));
+    }
+    let mut frame = [0xff; FRAME_LEN];
+    frame[0] = 0x42;
+    frame[1] = 0x4d;
+    frame[3] = 0x1c;
+    update_checksum(&mut frame);
+    assert!(decode(&frame).is_some());
+}
+
 #[test]
 fn a_wrong_high_byte_of_the_checksum_is_refused() {
     let mut f = encode(reading(Kind::H42, 25));
