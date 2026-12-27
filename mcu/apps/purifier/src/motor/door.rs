@@ -1,5 +1,6 @@
-//! The 3H stops the clock on every edge. A sustained opening also cancels
-//! the running request. A stalled thread cannot turn that stop into a pause.
+//! The 3H stops the clock on the rising edge of the opening contact.
+//! The supervisor samples closure independently. A sustained opening cancels
+//! the running request even if the control task stalls.
 use super::{DEMAND_RPM, Door, Instant, Rpm, retained_state, status};
 use core::sync::atomic::{
     AtomicBool,

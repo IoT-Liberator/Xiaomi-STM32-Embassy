@@ -1,8 +1,9 @@
 //! Interrupt-driven PM sensor reception in thread mode.
 //! The parser in `crates/drivers/pms/src/lib.rs` checks the frame. Only a
-//! complete reading enters `PM_READING`. `crates/purifier-runtime/src/fresh_readings.rs`
-//! uses PM_STALE_MS from `crates/purifier-core/src/air.rs`.
-//! `Fresh` in `crates/purifier-core/src/air.rs` expires a sample at that limit.
+//! complete reading enters `PM_READING`. In `runtime/control.rs`, `run`
+//! consumes the sample and `update_demand` publishes the resulting RPM.
+//! `crates/purifier-runtime/src/fresh_readings.rs` uses `Fresh` from
+//! `crates/purifier-core/src/air.rs` to expire a sample at PM_STALE_MS.
 //! `crates/purifier-sensors/src/pm.rs` timestamps the completed frame.
 //! `sim/cortexsim/tests/particles/frames.rs` exercises corruption and silence.
 //! The shared checksum and resynchronisation test is in `sim/cortexsim/tests/particles.rs`.
