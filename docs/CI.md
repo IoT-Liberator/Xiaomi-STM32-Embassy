@@ -6,14 +6,14 @@ supports manual dispatch. For developer commands and dependencies, see
 
 | Workflow | Automatic triggers | Coverage |
 | --- | --- | --- |
-| [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for all boards, host and [artwork generator](../mcu/crates/ui/assets/README.md) tests, 3H Arm build, size, packaging, vectors, boot harness, dependency policies and advisories |
+| [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for all boards, host, [Smartmi gallery](SMARTMI_GALLERY.md) and [artwork generator](../mcu/crates/ui/assets/README.md) tests, 3H Arm build, size, packaging, vectors, boot harness, dependency policies and advisories |
 | [Stock bootloader emulation](../.github/workflows/stockboot.yml) | Changes to the simulator manifest or lockfile, the loader tests, reference comparison files, the shared scenario harness, the stand-ins or the workflow in a PR or a push to `main`, plus changes to [the bootloader reference](STOCK_BOOTLOADER.md) in a PR | 3H reset and transfer scenarios with the [stand-ins](../sim/standin/README.md). Tests inventory and comparison rules on synthetic data. |
-| [CortexSim simulation](../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | Packed OLED scenarios, ELF register checks, deliberate defects and segmented panel ELFs |
-| [Private OEM comparison](../.github/workflows/oem-comparison.yml) | Manual dispatch on protected `main` only | [Eight pinned profiles](../sim/comparison/README.md) on an isolated runner. No firmware uploads. |
+| [CortexSim simulation](../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | Packed OLED scenarios, ELF register checks, deliberate defects, segmented purifier panel ELFs and Smartmi F0 probe scenarios |
+| [Private OEM comparison](../.github/workflows/oem-comparison.yml) | Manual dispatch on protected `main` only | [Eight purifier profiles](../sim/comparison/README.md) and [six Smartmi references](../sim/f0/comparison/README.md) on an isolated runner. No firmware uploads. |
 
 ## Simulation coverage
 
-The [CortexSim workflow](../.github/workflows/cortexsim.yml) runs fourteen jobs on
+The [CortexSim workflow](../.github/workflows/cortexsim.yml) runs fifteen jobs on
 every pull request and every push to `main`.
 
 One job per OLED board runs `cargo xtask sim --board <board>`. It packs the image,
@@ -21,8 +21,10 @@ prints its SHA-256 and runs the [scenarios](../sim/cortexsim/README.md) on that
 file. It then runs the [register probe](../mcu/boards/purifier-boards/PORTS.md)
 on that board's release ELF. The eight `defects` jobs share the [deliberate defects](../sim/cortexsim/README.md#deliberate-defects).
 A defect that no longer applies to the sources fails the job. The panel job
-builds the [three F0 profiles](../sim/segmented/README.md) for CortexSim only. The separate
-[artwork workspace](../mcu/crates/ui/assets/README.md) gets formatting,
+builds the [three segmented purifier profiles](../sim/segmented/README.md)
+for CortexSim. The `f0` job runs the [Smartmi application probe](../sim/f0/README.md)
+and tests the [reference adapter policy](../sim/f0/comparison/README.md)
+with synthetic data. The separate [artwork workspace](../mcu/crates/ui/assets/README.md) gets formatting,
 Clippy and host tests in the Rust workflow. CI uses no release key and
 publishes no firmware release.
 
@@ -37,9 +39,11 @@ share the `bootloader` target. The MCU workflow selects `application::`
 on the freshly packed slot. The stock bootloader workflow skips this group
 and runs the other public tests with [stand-ins](../sim/standin/README.md).
 Public jobs use no original images. The [`stock` target](../sim/stock-bootloader/README.md#original-firmware-startup)
-runs its public rule tests and leaves the eight private cases for the
-dedicated workflow. That workflow requires a restricted runner group and
-authorized input storage. A skipped or unconfigured workflow supplies
+runs its public rule tests and leaves the eight private purifier cases for
+the dedicated workflow. The same workflow compares the six Smartmi
+references across CA4, ZA3, ZA4 and ZA5 using the shared runner and input
+provider. It uses cached Rust dependencies in offline mode and requires a
+restricted runner group and authorized input storage. A skipped or unconfigured workflow supplies
 no comparison evidence. No job tests a physical unit.
 
 The [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)

@@ -1,6 +1,10 @@
 # Firmware scenarios on CortexSim
 
-The purifier application runs here for all five boards on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
+For the [Smartmi fan and humidifier](../f0/README.md) and [3C and 4 Lite](../segmented/README.md)
+simulations, use the separate F0 scenarios in this workspace. The
+[function guide](../../docs/FUNCTIONS.md) links the tests by appliance.
+
+The purifier application runs here for all five OLED boards on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
 a Cortex-M simulator with models of the boards. The scenarios are Rust
 tests in virtual time, with synthetic peripherals and a MIIO peer. The
 [simulation guide](../../docs/SIMULATION.md) explains what they can

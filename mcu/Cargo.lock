@@ -1449,6 +1449,16 @@ name = "smartmi-f0-board"
 version = "0.9.4"
 
 [[package]]
+name = "smartmi-gallery"
+version = "0.9.4"
+dependencies = [
+ "fan",
+ "fan-boards",
+ "humidifier",
+ "smartmi-link",
+]
+
+[[package]]
 name = "smartmi-link"
 version = "0.9.4"
 dependencies = [

@@ -1,5 +1,7 @@
 # Simulating an appliance on the F030
 
+[Fan controls](../../docs/FAN.md) · [Humidifier controls](../../docs/HUMIDIFIER.md) · [Board maps](../../docs/SMARTMI_BOARDS.md) · [Smartmi UI gallery](../../docs/SMARTMI_GALLERY.md)
+
 The [runner](scenarios/machine.rs) executes a freestanding ARMv6-M [probe](src/main.rs)
 on the pinned CortexSim STM32F030C8 model. Each scenario exercises the application's
 actual property handlers, UART parser, reply formatter and timers. It does not run

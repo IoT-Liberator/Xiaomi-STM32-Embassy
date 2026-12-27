@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="264" viewBox="0 0 440 264" role="img" aria-labelledby="name description" font-family="Inter, -apple-system, BlinkMacSystemFont, Arial, sans-serif">
+  <title id="name">Smartmi simulation · ZA5 · 0024 · OFF</title>
+  <desc id="description">Simulation. SAVED SPEED 35%. Standby. SWING Off. OFF TIMER Off. CONTROLS Unlocked.</desc>
+  <defs>
+    <linearGradient id="glass" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#142735"/>
+      <stop offset="1" stop-color="#0b151f"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#afc3d5" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#afc3d5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="1" y="1" width="438" height="262" rx="22" fill="url(#glass)" stroke="#334655" stroke-width="2"/>
+  <g transform="translate(330 122)">
+    <circle r="102" fill="url(#halo)"/>
+    <circle r="50" fill="#0b1821" stroke="#30424e" stroke-width="1.5"/>
+    <g fill="none" stroke-width="7" stroke-linecap="round" transform="rotate(135)">
+      <circle r="63.662" stroke="#354958" stroke-dasharray="300 100"/>
+      <circle r="63.662" stroke="#afc3d5" stroke-dasharray="105 400"/>
+    </g>
+    <g fill="#afc3d5"><circle r="7"/><path transform="rotate(0)" d="M-5 -11C-15 -28 -6 -40 10 -37Q21 -35 15 -26Q9 -13 3 -10Z"/><path transform="rotate(60)" d="M-5 -11C-15 -28 -6 -40 10 -37Q21 -35 15 -26Q9 -13 3 -10Z"/><path transform="rotate(120)" d="M-5 -11C-15 -28 -6 -40 10 -37Q21 -35 15 -26Q9 -13 3 -10Z"/><path transform="rotate(180)" d="M-5 -11C-15 -28 -6 -40 10 -37Q21 -35 15 -26Q9 -13 3 -10Z"/><path transform="rotate(240)" d="M-5 -11C-15 -28 -6 -40 10 -37Q21 -35 15 -26Q9 -13 3 -10Z"/><path transform="rotate(300)" d="M-5 -11C-15 -28 -6 -40 10 -37Q21 -35 15 -26Q9 -13 3 -10Z"/></g>
+  </g>
+  <g font-size="15" font-weight="600" letter-spacing="1.2">
+    <text x="26" y="34" fill="#f3f7fb">ZA5<tspan dx="12" fill="#849bad">/</tspan><tspan dx="12" fill="#c1d3df">0024</tspan></text>
+    <rect x="162" y="16" width="46" height="23" rx="6" fill="#284053"/>
+    <text x="185" y="32" fill="#c6d8e6" font-size="12" text-anchor="middle">SIM</text>
+    <text x="413" y="34" text-anchor="end" fill="#afc3d5">OFF</text>
+  </g>
+  <text x="26" y="72" font-size="13" fill="#adc4d2" font-weight="600" letter-spacing="1.8">SAVED SPEED</text>
+  <text x="22" y="142" fill="#f5f9fc" font-size="76" font-weight="600" letter-spacing="-2">35<tspan dx="5" font-size="35" font-weight="400">%</tspan></text>
+  <text x="26" y="176" fill="#d3e2ec" font-size="20">Standby</text>
+  <path d="M26 195H414 M155 210V245 M291 210V245" stroke="#344653" fill="none"/>
+  <g font-size="12" letter-spacing="1.2" font-weight="600" fill="#a2bbcc">
+    <text x="26" y="218">SWING</text>
+    <text x="175" y="218">OFF TIMER</text>
+    <text x="311" y="218">CONTROLS</text>
+  </g>
+  <g font-size="20" font-weight="600" fill="#eff7fc">
+    <text x="26" y="244">Off</text>
+    <text x="175" y="244">Off</text>
+    <text x="311" y="244">Unlocked</text>
+  </g>
+</svg>

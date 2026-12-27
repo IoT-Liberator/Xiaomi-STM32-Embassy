@@ -1,5 +1,8 @@
 # Smartmi fan application
 
+Start with the [fan guide](../../../docs/FAN.md) for controls and UART examples
+and the [Smartmi UI gallery](../../../docs/SMARTMI_GALLERY.md) for simulated states.
+
 The [fan](src/lib.rs) holds the requested state. The [property map](src/properties.rs)
 translates two radio dialects into that state. The [shared link](../../crates/smartmi-link/src/lib.rs)
 handles line framing, polling and revision-specific replies. The [board profiles](../../boards/fan-boards/src/lib.rs)
@@ -68,15 +71,8 @@ the transition to a long hold. The application consumes a decoded event
 and assigns no debounce interval, pin polarity or physical threshold.
 
 The [speed model](src/wind.rs) retains an exact percentage when one is requested.
-A gear request selects the corresponding preset. Both dialects showed the same
-presets and the same transitions at 27/28, 54/55 and 80/81 percent.
-
-| Gear | Preset | Percentages reporting this gear |
-| --- | --- | --- |
-| 1 | 1% | 1–27 |
-| 2 | 35% | 28–54 |
-| 3 | 74% | 55–80 |
-| 4 | 100% | 81–100 |
+See [gear presets and percentage ranges](../../../docs/FAN.md#power-and-controls)
+for the transitions measured in both dialects.
 
 A valid gear request switches on any fan. ZA5 also accepts a percentage while
 off. Both dialects allow panel settings while off and reject changes to mode,

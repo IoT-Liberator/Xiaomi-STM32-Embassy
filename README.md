@@ -1,5 +1,45 @@
 # Xiaomi-STM32-Embassy
 
+Three Rust applications cover seven air purifiers, three Smartmi standing
+fans and one Smartmi evaporative humidifier. The Wi-Fi processor talks to
+the controller over UART. Start with the appliance and its radio model ID.
+
+| Application | Models | What you can run |
+| --- | --- | --- |
+| [Air purifier](mcu/apps/purifier/) | 3H, Elite, 4, 4 Pro, Smartmi ZA1, 3C and 4 Lite | [Five OLED builds](#oled-boards) and [3C and 4 Lite simulations](sim/segmented/README.md) |
+| [Fan](docs/FAN.md) | Standing Fan 2 (ZA3), Standing Fan 2S (ZA4) and ZA5 | [Host controls](mcu/apps/fan/) and [CortexSim scenarios](sim/f0/scenarios/fan.rs) |
+| [Humidifier](docs/HUMIDIFIER.md) | Evaporative Humidifier 2 (CA4) | [Host controls](mcu/apps/humidifier/) and [CortexSim scenarios](sim/f0/scenarios/ca4.rs) |
+
+[Purifier OLED gallery](docs/UI_GALLERY.md) · [Smartmi UI gallery](docs/SMARTMI_GALLERY.md) · [Local tests](docs/LOCAL_VALIDATION.md) · [Documentation](docs/README.md)
+
+## Smartmi fans and humidifier
+
+| [Fan · natural wind](docs/FAN.md) | [Humidifier · automatic mode](docs/HUMIDIFIER.md) |
+| :---: | :---: |
+| [![ZA3 at 63 percent with 60 degree swing and one minute remaining](docs/images/smartmi-f0/za3-natural.svg)](docs/SMARTMI_GALLERY.md#za3) | [![CA4 requesting humidification at 69 percent with a 70 percent target](docs/images/smartmi-f0/ca4-demand.svg)](docs/SMARTMI_GALLERY.md#ca4) |
+
+[**Open the Smartmi UI gallery**](docs/SMARTMI_GALLERY.md) to follow a
+stall, a held stop, a restart under lock and a tank running dry. These
+views show the Rust applications running on a computer. The physical
+indicator layouts remain unverified.
+
+| Radio model | MCU versions | UART properties | Board profile |
+| --- | --- | --- | --- |
+| `zhimi.fan.za3` | `0013` | Named MiIO | [ZA3](mcu/boards/fan-boards/src/lib.rs#L110) |
+| `zhimi.fan.za4` | `0013`, `0014` | Named MiIO | [ZA4](mcu/boards/fan-boards/src/lib.rs#L124) |
+| `zhimi.fan.za5` | `0018`, `0024` | Numeric MIoT | [ZA5](mcu/boards/fan-boards/src/lib.rs#L138) |
+| `zhimi.humidifier.ca4` | `0017` | Numeric MIoT | [CA4](mcu/boards/humidifier-boards/) |
+
+The [board maps](docs/SMARTMI_BOARDS.md) distinguish observed connections
+from open hardware questions. The two applications run as libraries on the
+host and in a [CortexSim probe](sim/f0/README.md). Neither has a motor
+driver, installation image or update path.
+
+[Run the Smartmi tests](docs/LOCAL_VALIDATION.md#smartmi-fans-and-humidifier) ·
+[Compare with original firmware](sim/f0/comparison/README.md)
+
+## Air purifiers
+
 Five OLED air purifiers build the same Rust and Embassy executable,
 [`purifier`](mcu/apps/purifier/src/main.rs). From `mcu/`, run
 `cargo xtask build --board mb3` for the 3H. The selector chooses the
@@ -7,7 +47,7 @@ hardware and the loader entry. Every OLED build starts its tasks in
 [`runtime/ports.rs`](mcu/apps/purifier/src/runtime/ports.rs).
 The same [purifier application](mcu/apps/purifier/) contains
 [3C and 4 Lite simulation profiles](sim/segmented/README.md).
-[Reference comparisons](sim/comparison/README.md) cover eight board profiles across seven products.
+[Reference comparisons](sim/comparison/README.md) cover eight board profiles across seven purifiers.
 The MCU reads sensors, controls the fan, drives the display and handles local input. A separate
 Wi-Fi processor communicates with the MCU over MIIO UART.
 
@@ -21,7 +61,7 @@ The [linker script](sim/segmented/sim.x) reserves the first word for this marker
 The [build feature](sim/segmented/build.sh) selects the board.
 The [numeric MIoT parser](mcu/crates/miot-session/src/numeric.rs) rejects update requests.
 [Runs on real units](docs/UNITS.md) identifies the 3H and 4 Pro builds
-installed on hardware. Elite, 4 and Smartmi have run only in simulation.
+installed on hardware. Elite, 4 and Smartmi ZA1 have run only in simulation.
 Releases require signed copies of applications that ran on a unit.
 Signing changes the 3H slot header. See the [glossary](docs/README.md#glossary)
 for controller, protocol and update terms.
@@ -58,8 +98,11 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 
 | Start with | What it connects |
 | --- | --- |
-| [Build command](mcu/xtask/src/main.rs) | [Cargo options](mcu/xtask/src/cargo.rs), [application feature](mcu/apps/purifier/Cargo.toml) and [linker selection](mcu/apps/purifier/build.rs) |
-| [Application entry](mcu/apps/purifier/src/main.rs) | [Slot handoff](mcu/apps/purifier/src/boot/slot_entry.rs), [task startup](mcu/apps/purifier/src/runtime/ports.rs) and [common control loop](mcu/apps/purifier/src/runtime/control.rs) |
+| [Standing fan](mcu/apps/fan/src/lib.rs) | [Wind and gear selection](mcu/apps/fan/src/wind.rs), [panel actions](mcu/apps/fan/src/panel.rs) and [restart preferences](mcu/apps/fan/src/settings.rs) |
+| [Humidifier](mcu/apps/humidifier/src/lib.rs) | [Water, climate and demand](mcu/apps/humidifier/src/control.rs) and [numeric properties](mcu/apps/humidifier/src/properties.rs) |
+| [Shared Smartmi link](mcu/crates/smartmi-link/src/lib.rs) | [Radio identities](mcu/crates/smartmi-link/src/identity.rs), [polling and events](mcu/crates/smartmi-link/src/session.rs) and [UART tests](sim/f0/scenarios/) |
+| [Purifier build command](mcu/xtask/src/main.rs) | [Cargo options](mcu/xtask/src/cargo.rs), [application feature](mcu/apps/purifier/Cargo.toml) and [linker selection](mcu/apps/purifier/build.rs) |
+| [Purifier entry](mcu/apps/purifier/src/main.rs) | [Slot handoff](mcu/apps/purifier/src/boot/slot_entry.rs), [task startup](mcu/apps/purifier/src/runtime/ports.rs) and [common control loop](mcu/apps/purifier/src/runtime/control.rs) |
 | [Board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per purifier, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
 | [Motor task](mcu/apps/purifier/src/motor.rs) | [Auto demand](mcu/crates/purifier-core/src/controller.rs), [RPM to pulses](mcu/crates/purifier-core/src/fan.rs) and [timer registers](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs) |
 | [Supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
@@ -78,12 +121,12 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 ## What changes with the Rust firmware
 
 - **[AutoCurve](docs/AUTO_CURVE.md)** can replace the six Auto bands and
-  fixed Sleep speed of every model with a continuous response to the one-minute PM2.5 average.
+  fixed Sleep speed of each OLED purifier with a continuous response to the one-minute PM2.5 average.
   The 3H has an extra intermediate speed within its first band, giving seven
   possible stepped Auto speeds for six curve anchors. Auto and Sleep each have
   a curve, offset and speed cap. Without parameters from
   the host the [default speed tables](docs/AUTO_CURVE.md#1-normal-operation-across-products) apply.
-- **[One display](docs/UI_GALLERY.md)** for all five models. Icons follow what the
+- **[One display](docs/UI_GALLERY.md)** for all five OLED purifiers. Icons follow what the
   unit can do, and the alerts for the fan, door and cover show the unit itself.
 - **[Update progress](docs/UI_GALLERY.md#update-progress)** adds a bar and
   the highest percentage reported by the ESP32. Without a percentage the
@@ -104,7 +147,7 @@ cd mcu
 cargo xtask test --locked
 ```
 
-Host tests run without a purifier or ESP32 SDK. The private EEPROM
+Host tests run without an appliance or ESP32 SDK. The private EEPROM
 comparisons are optional. [Tests of original firmware](sim/stock-bootloader/README.md)
 run separately.
 
@@ -119,7 +162,7 @@ cargo xtask build --board mb3
 cargo xtask size --board mb3
 ```
 
-Replace `mb3` with any selector in the table for a different build.
+Replace `mb3` with a selector from [OLED boards](#oled-boards) for a different build.
 The [build command](mcu/xtask/src/cargo.rs) selects the target, features and build ID.
 The [board reference](docs/BUILD_TARGETS.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original
@@ -153,7 +196,9 @@ These tests do not establish that a physical bootloader accepts the image.
 - [Release notes](CHANGELOG.md) list what changed for each model.
 - [Documentation index](docs/README.md) groups the hardware, driver, control,
   protocol and test references by task and model.
-- [Motor supervision](docs/SUPERVISOR.md) explains how door contacts, speed
+- [Fan](docs/FAN.md) and [humidifier](docs/HUMIDIFIER.md) cover controls,
+  serial exchanges, fault handling and restart behavior for each revision.
+- [Purifier motor supervision](docs/SUPERVISOR.md) explains how door contacts, speed
   limits and tachometer feedback affect a fan request.
 - [Local validation](docs/LOCAL_VALIDATION.md) covers host tests and simulation.
   [Original firmware tests](sim/stock-bootloader/README.md#original-firmware-startup)

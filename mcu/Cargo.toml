@@ -35,6 +35,7 @@ members = [
     "crates/slot-image",
     "crates/smartmi-link",
     "crates/ui",
+    "tools/smartmi-gallery",
     "xtask",
 ]
 

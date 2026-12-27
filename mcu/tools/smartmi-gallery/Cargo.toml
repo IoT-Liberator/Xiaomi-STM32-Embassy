@@ -1,0 +1,17 @@
+[package]
+name = "smartmi-gallery"
+description = "Host views of the fan and humidifier application models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fan = { path = "../../apps/fan" }
+fan-boards = { path = "../../boards/fan-boards" }
+humidifier = { path = "../../apps/humidifier" }
+smartmi-link.workspace = true
+
+[lints]
+workspace = true
