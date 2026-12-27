@@ -24,7 +24,7 @@ pub(crate) struct Telemetry {
     snapshot: u32,
     next_snapshot_ms: u64,
     repeat_snapshot: bool,
-    pub now_ms: u64,
+    now_ms: u64,
 }
 
 impl Telemetry {

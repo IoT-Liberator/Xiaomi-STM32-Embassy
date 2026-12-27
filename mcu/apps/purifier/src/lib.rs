@@ -662,14 +662,14 @@ impl Appliance<SegmentPanel> {
     }
 
     /// The simulator checks its contact and lost-feedback latch on every pass.
-    /// The controller computes the same nominal demand as for a timer on an OLED board.
+    /// Pass the local poll time directly. The ramp must advance even when
+    /// neither radio telemetry nor tachometer readings are being refreshed.
     // Release the curve's working space before formatting a radio reply.
     #[inline(never)]
-    pub fn clock_hz(&mut self, inputs: &mut PolledInputs) -> u16 {
+    pub fn clock_hz(&mut self, now_ms: u64, inputs: &mut PolledInputs) -> u16 {
         // The polled UART needs service between individual bytes. A new sensor
         // frame can change the Auto clock only on a ramp tick. Never defer a
         // contact, a stall, a power transition or a change to a fixed speed.
-        let now_ms = self.io.telemetry.now_ms;
         let auto = self.ctl.settings().power
             && self.ctl.settings().mode == Mode::Auto
             && !self.io.open

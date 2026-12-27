@@ -1,4 +1,6 @@
-//! Control cycle for OLED profiles: sensor freshness, shared curve and link effects.
+//! OLED sensor freshness, speed request and link effects.
+//! `CurveRun::step` in `curve_run.rs` supplies the local demand. `request`
+//! below resolves a direct speed command before the motor task sees the RPM.
 use crate::Inputs;
 use crate::curve_run::CurveRun;
 use crate::fresh_readings::{Readings, Sensors};

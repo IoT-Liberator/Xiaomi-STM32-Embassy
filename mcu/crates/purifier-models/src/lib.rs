@@ -1,5 +1,11 @@
 //! Model, startup map and transfer format. The 3H loader keeps its slot header.
-//! The other boards receive a transport envelope around the program.
+//! The other installable images use a transport envelope around the program.
+//!
+//! Adding a product? `Model` below lists the firmware, simulation and CI edits
+//! for a new identity on an existing board. The board feature reuses the
+//! entire wiring map. For example, an Elite variant uses `purifier-boards/meb1`
+//! and the existing `boards/purifier-boards/src/board/meb1.rs`.
+//! For a different electrical design, also follow `Hardware` below.
 //! apps/purifier/Cargo.toml declares the product features. The radio identity
 //! belongs to crates/profiles/src/wire.rs. Paths start at mcu/.
 //! The low-level slot header codec lives in slot-image. The registry and

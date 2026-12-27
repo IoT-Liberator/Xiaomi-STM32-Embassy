@@ -1,4 +1,10 @@
 //! Shared speed control for OLED and segment panels.
+//!
+//! The caller supplies the poll time and acquisition times. On 3H, `cycle.rs`
+//! passes the requested RPM back to `apps/purifier/src/runtime/control.rs`.
+//! Follow DEMAND_RPM into `apps/purifier/src/motor.rs` for the interlocks and
+//! `boards/purifier-boards/src/drivers/fan/gated_timer.rs` for the pulse output.
+//! Segment panels call this layer directly from `Appliance::clock_hz`.
 use crate::Inputs;
 use link_service::CurveOutput;
 use purifier_core::{

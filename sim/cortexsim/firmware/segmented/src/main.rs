@@ -72,7 +72,7 @@ fn run() -> ! {
         state.particles(inputs.particles(now, pms.receive()));
         inputs.feedback(&mut state, now, high(BOARD.fg), hz != 0);
         state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
-        let demand = state.clock_hz(&mut inputs);
+        let demand = state.clock_hz(now, &mut inputs);
         if demand != hz {
             hz = demand;
             waveform(BOARD.fan_clock, hz);
