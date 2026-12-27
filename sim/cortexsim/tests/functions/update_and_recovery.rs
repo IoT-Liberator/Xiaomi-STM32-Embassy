@@ -22,10 +22,18 @@ impl Unit {
 /// Update of the controller at the request of the host.
 pub fn update_at_the_request_of_the_host() -> bool {
     let mut u = Unit::new(Setup::default());
+    u.on();
+    assert!(u.clock() > 0);
+    assert_eq!(u.resets(), 0);
     u.host().queue.push_back("down update_fw".into());
     // The Elite asks for the file first, which this host does not have.
     u.run(if u.id == "meb1" { 8000 } else { 3000 });
-    u.resets() > 0
+    // A watchdog reset must not masquerade as an intentional handoff.
+    both!(u, b => {
+        assert_eq!(b.reset_log.len(), 1);
+        assert_eq!(b.reset_log[0].1, "SYSRESETREQ");
+        b.fan.borrow().clock_hz() == 0
+    })
 }
 
 /// Free a blocked sensor bus, running and at the start.

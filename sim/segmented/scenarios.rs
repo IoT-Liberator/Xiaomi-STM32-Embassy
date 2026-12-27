@@ -69,6 +69,31 @@ fn reject_updates(b: &mut ProductBoard, expected_hz: u32) {
     }
 }
 
+/// An invalid frame must neither replace nor refresh the last good sample.
+fn particle_loss_and_recovery(b: &mut ProductBoard, idle_hz: u32, active_hz: u32) {
+    let before = {
+        let mut sensor = b.pms.borrow_mut();
+        sensor.corrupt_checksum = true;
+        sensor.pm25 = 200;
+        sensor.frames_sent
+    };
+    run(b, 2000);
+    assert!(b.pms.borrow().frames_sent > before);
+    ask(b, "get_properties 3 4", "result 3 4 0 74");
+    assert_eq!(b.fan.borrow().clock_hz(), active_hz);
+    run(b, 3500);
+    ask(b, "get_properties 3 4", "result 3 4 -4004");
+    assert_eq!(b.fan.borrow().clock_hz(), idle_hz);
+    {
+        let mut sensor = b.pms.borrow_mut();
+        sensor.pm25 = 74;
+        sensor.corrupt_checksum = false;
+    }
+    run(b, 2000);
+    ask(b, "get_properties 3 4", "result 3 4 0 74");
+    assert_eq!(b.fan.borrow().clock_hz(), active_hz);
+}
+
 fn exercise(id: &str, hz: u32) {
     let model = format!("model {}", firmware_scenarios::segmented_model(id).unwrap());
     let mut unmarked = start(id, false);
@@ -92,6 +117,8 @@ fn exercise(id: &str, hz: u32) {
     ask(&mut b, "get_properties 3 4", "result 3 4 0 74");
     assert_eq!(b.fan.borrow().clock_hz(), hz);
     reject_updates(&mut b, hz);
+    let idle_hz = if id == "rmb1" { 105 } else { 97 };
+    particle_loss_and_recovery(&mut b, idle_hz, hz);
     let cortexsim_purifier::product::Display::Digits(panel) = &b.display else {
         panic!("expected a segment display")
     };
@@ -122,10 +149,7 @@ fn exercise(id: &str, hz: u32) {
     b.set_key(usize::from(id != "mb4"), false);
     run(&mut b, 50);
     ask(&mut b, "get_properties 2 4", "result 2 4 0 1");
-    assert_eq!(
-        b.fan.borrow().clock_hz(),
-        if id == "rmb1" { 105 } else { 97 }
-    );
+    assert_eq!(b.fan.borrow().clock_hz(), idle_hz);
     ask(&mut b, "set_properties 8 1 true", "result 8 1 0");
     b.set_guard(true);
     run(&mut b, 20);
@@ -141,15 +165,18 @@ fn exercise(id: &str, hz: u32) {
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     run(&mut b, 200);
     assert_eq!(b.fan.borrow().run_episodes, starts + 1);
-    assert_eq!(
-        b.fan.borrow().clock_hz(),
-        if id == "rmb1" { 105 } else { 97 }
-    );
+    assert_eq!(b.fan.borrow().clock_hz(), idle_hz);
+    let feedback = b.fan.borrow().fg_pulses;
+    run(&mut b, 1000);
+    assert!(b.fan.borrow().fg_pulses > feedback);
     b.fan.borrow_mut().set_stalled(b.now_ps(), true);
     run(&mut b, 6500);
     assert_eq!(b.fan.borrow().clock_hz(), 0);
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
+    assert_eq!(b.fan.borrow().run_episodes, starts + 1);
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    assert_eq!(b.ee.borrow().data_writes, 0);
 }
 #[test]
 fn mb4() {

@@ -20,11 +20,13 @@ crate::scenarios! { [mb3] {
     host_commands::a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door,
     host_commands::host_loss_keeps_the_fan_running_and_the_interlock_alive,
     host_commands::an_open_door_stops_the_fan_under_garbage_on_the_link,
+    host_commands::a_short_door_pulse_under_link_noise_preserves_the_contact_policy,
 } }
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     host_commands::host_loss_keeps_the_fan_running_and_the_interlock_alive,
     host_commands::an_open_door_stops_the_fan_under_garbage_on_the_link,
+    host_commands::a_short_door_pulse_under_link_noise_preserves_the_contact_policy,
     contact_events::a_short_contact_pulse_stops_the_fan_and_reports_only_wired_events,
     contact_events::a_contact_present_at_start_is_not_an_opening,
     host_commands::a_speed_burst_obeys_the_motor_change_interval,

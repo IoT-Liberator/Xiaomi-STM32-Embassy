@@ -79,9 +79,8 @@ fn online() -> Unit {
     u
 }
 
-/// Only the 3H resumes automatically. The others must withdraw their run request.
-fn close(u: &mut Unit, before: u32) {
-    u.door(false);
+/// Only the 3H retains the request across a brief interruption.
+fn check_after_pulse(u: &mut Unit, before: u32) {
     u.run(1050);
     assert_eq!(u.clock(), if u.id == "mb3" { before } else { 0 }, "clock after closing");
 }
@@ -101,7 +100,8 @@ pub fn host_loss_keeps_the_fan_running_and_the_interlock_alive() {
     u.door(true);
     u.run(50);
     assert_eq!(u.clock(), 0, "door failed to stop the clock");
-    close(&mut u, clock);
+    u.door(false);
+    check_after_pulse(&mut u, clock);
     u.host().silent = false;
     assert_eq!(u.get(91, 1), "1", "no response when the host returns");
 }
@@ -120,9 +120,8 @@ fn send(u: &mut Unit, bytes: &[u8]) {
     });
 }
 
-pub fn an_open_door_stops_the_fan_under_garbage_on_the_link() {
-    let mut u = online();
-    let clock = u.clock();
+/// Interrupt a running fan halfway through the same burst in both cases.
+fn noisy_opening(u: &mut Unit, clock: u32, pulse: bool) {
     // Fixed noise fixture, MT19937 with seed 0x5133.
     let data = include_bytes!("../data/link-garbage-5133.bin");
     assert_eq!(data.len(), 3000);
@@ -134,20 +133,47 @@ pub fn an_open_door_stops_the_fan_under_garbage_on_the_link() {
             pressed = both!(u, b => b.mcu.ns() / 1000);
             u.door(true);
         }
-        send(&mut u, chunk);
+        if pulse && i == 200 {
+            assert_eq!(u.clock(), 0, "pulse failed to stop the fan");
+            u.door(false);
+        }
+        send(u, chunk);
         u.run(1);
     }
     let stopped = both!(u, b => b.fan.borrow().last_stop_us);
     assert!((pressed..=pressed + 50_000).contains(&stopped), "reaction under link garbage exceeded 50 ms");
-    for _ in 0..20 {
-        u.run(10);
-        assert_eq!(u.clock(), 0, "clock running with the door open");
+    if !pulse {
+        for _ in 0..20 {
+            u.run(10);
+            assert_eq!(u.clock(), 0, "clock running with the door open");
+        }
     }
     // One CR ends whatever line the flood left open.
-    send(&mut u, b"\r");
+    send(u, b"\r");
     both!(u, b => b.opts.host_step_ms = 20);
     u.establish();
-    close(&mut u, clock);
+}
+
+pub fn a_short_door_pulse_under_link_noise_preserves_the_contact_policy() {
+    let mut u = online();
+    let clock = u.clock();
+    noisy_opening(&mut u, clock, true);
+    check_after_pulse(&mut u, clock);
+}
+
+pub fn an_open_door_stops_the_fan_under_garbage_on_the_link() {
+    let mut u = online();
+    let clock = u.clock();
+    noisy_opening(&mut u, clock, false);
+    u.door(false);
+    for _ in 0..105 {
+        u.run(10);
+        assert_eq!(u.clock(), 0, "closing the door revived the cancelled request");
+    }
+    let power = u.ids().power;
+    assert_eq!(u.get(power.0, power.1), "false");
+    u.on();
+    assert_eq!(u.clock(), clock, "fresh ON did not restore the requested speed");
 }
 
 /// All transfer products support Favorite, including Smartmi without Manual.
