@@ -45,49 +45,56 @@ fn each_network_state_from_the_host_is_kept() {
 
 #[test]
 fn the_update_bar_keeps_its_maximum_and_a_step_back_after_the_restart_turns_red() {
-    let mut ctl = ctl();
-    let mut link = new_link();
-    identify(&mut link, &mut ctl);
-    let mut now = 2;
-    let mut seen = Vec::new();
-    for line in [
-        &b"down MIIO_net_change updating 50\r"[..],
-        b"down MIIO_net_change updating 51\r",
-        b"down MIIO_net_change updating 72\r",
-        // The ESP32 restarts and reports its network before the next step.
-        b"down MIIO_net_change offline\r",
-        b"down MIIO_net_change updating 51\r",
-        b"down MIIO_net_change updating 72\r",
-        b"down MIIO_net_change updating 80\r",
-    ] {
-        deliver_down(&mut link, &mut ctl, &mut now, line);
-        let p = link.update_progress();
-        seen.push((link.network(), p.shown(), p.red()));
+    use purifier_profiles::Model::{Mb3, Mb5, Meb1, Vb4, Za1};
+    for model in [Mb3, Meb1, Mb5, Vb4, Za1] {
+        let mut ctl = ctl();
+        let identity = link_service::Identity {
+            fw: common::fw(),
+            ..Default::default()
+        };
+        let mut link = link_service::HostLink::new(identity, 0, model);
+        let mut now = 0;
+        let mut seen = Vec::new();
+        for line in [
+            &b"down MIIO_net_change updating 50\r"[..],
+            b"down MIIO_net_change updating 51\r",
+            b"down MIIO_net_change updating 72\r",
+            // The ESP32 restarts and reports its network before the next step.
+            b"down MIIO_net_change offline\r",
+            b"down MIIO_net_change updating 51\r",
+            b"down MIIO_net_change updating 72\r",
+            b"down MIIO_net_change updating 80\r",
+        ] {
+            deliver_down(&mut link, &mut ctl, &mut now, line);
+            let p = link.update_progress();
+            seen.push((link.network(), p.shown(), p.red()));
+        }
+        use link_service::NetState::{Offline, Updating};
+        assert_eq!(
+            seen,
+            [
+                (Some(Updating), Some(50), false),
+                (Some(Updating), Some(51), false),
+                (Some(Updating), Some(72), false),
+                (Some(Offline), Some(72), false),
+                (Some(Updating), Some(72), true),
+                (Some(Updating), Some(72), true),
+                (Some(Updating), Some(80), true),
+            ]
+        );
+        // The confirmation ends the session and releases the LED.
+        deliver_down(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down MIIO_net_change updating 100\r",
+        );
+        assert_eq!(
+            (link.update_progress().shown(), link.update_progress().red()),
+            (Some(100), false)
+        );
+        assert!(!link.extended(), "progress requires no service 91 probe");
     }
-    use link_service::NetState::{Offline, Updating};
-    assert_eq!(
-        seen,
-        [
-            (Some(Updating), Some(50), false),
-            (Some(Updating), Some(51), false),
-            (Some(Updating), Some(72), false),
-            (Some(Offline), Some(72), false),
-            (Some(Updating), Some(72), true),
-            (Some(Updating), Some(72), true),
-            (Some(Updating), Some(80), true),
-        ]
-    );
-    // The confirmation ends the session and releases the LED.
-    deliver_down(
-        &mut link,
-        &mut ctl,
-        &mut now,
-        b"down MIIO_net_change updating 100\r",
-    );
-    assert_eq!(
-        (link.update_progress().shown(), link.update_progress().red()),
-        (Some(100), false)
-    );
 }
 
 #[test]

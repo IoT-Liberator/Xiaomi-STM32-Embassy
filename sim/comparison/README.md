@@ -19,8 +19,9 @@ each pinned original. Each side must satisfy the independently recorded
 expectations. No reference file is needed to evaluate a pull request.
 
 Every profile gets two fresh boots. The simulated radio answers `net` with
-`cloud` or `offline`, provides a synthetic address and a prefixed EU country
-reply, and has no valid clock. Neither scenario contacts Xiaomi. The test
+`cloud` or `offline`, provides a synthetic address and has no valid clock.
+The country reply is bare `EU` on mb4a and prefixed `country_code EU` on the
+other profiles that ask. Neither scenario contacts Xiaomi. The test
 does not determine which messages the real ESP32 forwards to a server.
 
 | Profile | Extra radio queries | Offline reports | Contact sequence when reporting | Additional GETs after OFF |

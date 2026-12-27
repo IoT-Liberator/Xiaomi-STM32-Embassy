@@ -55,7 +55,6 @@ impl Device {
         match self.phase {
             Phase::Await(Wait::Down { .. }) => {
                 self.phase = Phase::Idle;
-                self.down_seen_ms = now_ms;
                 // Behind a gap there may be another host: it starts, or it was replaced.
                 if self.ready_at.is_none() || now_ms.saturating_sub(self.heard_ms) > HOST_GAP_MS {
                     self.ready_at = Some(now_ms);

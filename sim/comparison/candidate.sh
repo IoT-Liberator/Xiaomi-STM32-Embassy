@@ -7,7 +7,7 @@ source ../sim/comparison/build.sh
 for profile in "${@:?specify at least one profile}"; do
   build_candidate "$profile"
   log=$(cargo test --release --locked --manifest-path ../sim/cortexsim/Cargo.toml \
-    --test stock -- --ignored --exact "$profile" --nocapture 2>&1) || {
+    --test stock -- --ignored --exact "$profile" --nocapture --test-threads=2 2>&1) || {
     printf '%s\n' "$log"
     exit 1
   }

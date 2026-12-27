@@ -174,6 +174,7 @@ impl Profile {
             profile: self,
             board,
             original: source.is_some(),
+            replies: 0,
         }
         .run(door, episodes, compare);
         let mcu = board.mcu();

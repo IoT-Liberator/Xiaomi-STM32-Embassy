@@ -237,6 +237,10 @@ fn a_host_back_after_a_silence_gets_the_identity_lines_and_is_extended_again() {
     now += POLL_MS;
     assert_eq!(get(&mut device, &view, now, "91 1"), "result 91 1 0 1\r");
     assert!(device.extended());
+    // The replacement radio never acknowledged the old radio's snapshot.
+    assert!(pull(&mut device, now, &view).starts_with("properties_changed 2 2 true "));
+    device.push(now, b"ok\r");
+    assert!(pull(&mut device, now, &view).starts_with("properties_changed 91 "));
 }
 
 #[test]

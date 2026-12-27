@@ -63,11 +63,6 @@ The SET parser retains only the first quoted value in a batch. Send text
 writes separately. A successful setting request can change a target while
 the [motor supervisor](SUPERVISOR.md) still inhibits output.
 
-After 5 s the MCU can query `net` once and `time posix` between polls.
-A positive time sets the next query one hour later. Without a valid time
-the retry interval is one minute. The returned network state feeds the
-[OLED](UI_OLED.md).
-
 ## Reports and events
 
 - `properties_changed` starts with available fields. Subsequent lines contain
@@ -78,7 +73,9 @@ the retry interval is one minute. The returned network state feeds the
 - With a factory host, Elite and Smartmi send ordinary reports and events
   only while connected to the cloud. GET and SET still work offline.
   Reconnection publishes current state without replaying old openings.
-  Elite announces OFF before event 9:4. An extended host can receive
+  Elite attempts the OFF report before event 9:4. A missing acknowledgement
+  cannot block subsequent polls. After 3 s without a poll reply both profiles
+  require a fresh network state before publishing to a factory host. An extended host can receive
   local telemetry independently of Xiaomi cloud connectivity.
 - Ordinary `event_occured S E` messages use a four-entry queue and up to
   three sends per event. The product selects the [event numbers](MIIO_PARITY.md#actions-and-events).

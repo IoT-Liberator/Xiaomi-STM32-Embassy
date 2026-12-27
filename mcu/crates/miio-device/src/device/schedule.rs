@@ -2,7 +2,7 @@
 //! reply does not come. The caller asks [`Device::poll_tx`] for a line and sleeps until
 //! [`Device::next_deadline_ms`].
 
-use super::{Device, DueReply, IdentityLine, IdentityScope, Phase, SentLine, Wait};
+use super::{Device, DueReply, EventStage, IdentityLine, IdentityScope, Phase, SentLine, Wait};
 use crate::text::write_line;
 use crate::{DeviceState, EVENT_TRIES, PEER_LOST_MS};
 
@@ -36,22 +36,27 @@ impl Device {
         if let Some(n) = self.send_restore(now_ms, out) {
             return n;
         }
-        // The controller latches a short contact pulse one pass before
-        // applying OFF. Keep the event queued through that pass.
-        let off_first = self.profile.notifications == crate::profile::Notifications::CloudOffFirst
+        if self.profile.notifications == crate::profile::Notifications::CloudOffFirst
             && !self.extended
             && self.event_count > 0
             && self.events.first().copied() == self.profile.door_opened_event
-            && self.event_sends == 0;
-        if off_first
-            && !view.power
-            && let Some(n) = self.send_report(now_ms, view, out)
+            && self.event_stage != EventStage::Sending
         {
-            return n;
+            // A short opening is latched one control pass before OFF.
+            if view.power && self.event_stage == EventStage::Queued {
+                self.event_stage = EventStage::WaitingForOff;
+                return 0;
+            }
+            // Give OFF priority just once. A lost ACK or a fresh ON
+            // must still let the event and the next command poll through.
+            self.event_stage = EventStage::Sending;
+            if !view.power
+                && let Some(n) = self.send_report(now_ms, view, out)
+            {
+                return n;
+            }
         }
-        if (!off_first || !view.power)
-            && let Some(n) = self.send_event(now_ms, out)
-        {
+        if let Some(n) = self.send_event(now_ms, out) {
             return n;
         }
         if let Some(n) = self.send_commission(now_ms, out) {
@@ -75,7 +80,7 @@ impl Device {
         if self.silenced_by_update() {
             return u64::MAX;
         }
-        match self.phase {
+        let next = match self.phase {
             Phase::Await(Wait::SentLine { deadline, .. } | Wait::Down { deadline }) => deadline,
             Phase::Idle => {
                 let mut when = self.next_poll;
@@ -95,7 +100,6 @@ impl Device {
                     when = when.min(self.report_retry_at);
                 }
                 if self.extended {
-                    when = when.min(self.down_seen_ms.saturating_add(PEER_LOST_MS));
                     if self.commission.is_some() {
                         when = when.min(self.commission_at);
                     }
@@ -109,18 +113,29 @@ impl Device {
                 }
                 when
             }
+        };
+        next.min(self.peer_deadline())
+    }
+
+    /// Only poll replies renew the radio session. An unanswered optional
+    /// query or a report awaiting an ACK must not extend its lifetime.
+    fn peer_deadline(&self) -> u64 {
+        if self.ready_at.is_some() {
+            self.heard_ms.saturating_add(PEER_LOST_MS)
+        } else {
+            u64::MAX
         }
     }
 
     pub(super) fn tick(&mut self, now_ms: u64) {
-        if self.extended && now_ms >= self.down_seen_ms.saturating_add(PEER_LOST_MS) {
-            self.lose_extension();
-            // Announce again, as after a restart: the host takes a new `model` line for one
-            // and probes 91:1 again, so the extension re-arms once it answers.
-            self.step = Self::first(self.profile.startup);
-            self.ready_at = None;
-            self.announce = IdentityScope::Full;
-            self.identity_at = now_ms;
+        if now_ms >= self.peer_deadline() {
+            if self.extended {
+                // A new model line prompts the companion to probe 91:1 again.
+                self.step = Self::first(self.profile.startup);
+                self.announce = IdentityScope::Full;
+                self.identity_at = now_ms;
+            }
+            self.peer_lost();
         }
         let Some(deadline) = self.wait_deadline() else {
             return;

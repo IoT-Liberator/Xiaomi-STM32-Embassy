@@ -2,6 +2,8 @@
 //! limits, events and extra functions.
 
 mod common;
+#[path = "models/continuity.rs"]
+mod continuity;
 #[path = "models/property_reads.rs"]
 mod property_reads;
 

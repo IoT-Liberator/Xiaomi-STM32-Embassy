@@ -28,7 +28,7 @@ while read -r profile revision region version digest extra || [[ -n $profile ]];
   export "${prefix}_REGION=$region" "${prefix}_REVISION=$revision" "${prefix}_VERSION=$version"
   log="$temp/$profile.log"
   if ! PEMU_COMPARE=1 cargo test --release --locked --manifest-path ../sim/cortexsim/Cargo.toml \
-    --test stock -- --ignored --exact "$profile" --nocapture > "$log" 2>&1; then
+    --test stock -- --ignored --exact "$profile" --nocapture --test-threads=2 > "$log" 2>&1; then
     failed=1
     echo "$profile comparison failed"
   fi

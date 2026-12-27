@@ -7,6 +7,7 @@ pub struct Experiment<'a, B> {
     pub profile: &'a Profile,
     pub board: &'a mut B,
     pub original: bool,
+    pub replies: usize,
 }
 
 impl<B: Machine> Experiment<'_, B> {
@@ -25,7 +26,7 @@ impl<B: Machine> Experiment<'_, B> {
                 && self.profile.id == "meb1"
                 && self.board.host().lines[n..]
                     .iter()
-                    .any(|(_, v)| v == "event_occured 9 4 ")
+                    .any(|(_, v)| v.strip_prefix(super::harness::miio::EVENT) == Some(" 9 4 "))
                 && self.board.host().sent.len() == sent
             {
                 let sys = &self.board.mcu().sys;
@@ -50,22 +51,28 @@ impl<B: Machine> Experiment<'_, B> {
         Ok(())
     }
 
-    /// Wait for one complete reply before sending another command.
-    fn request(&mut self, command: String) -> Result<String, &'static str> {
-        let n = self.board.host().lines.len();
-        self.board.host().queue.push_back(command);
+    /// Return the line offset immediately after delivery, not enqueue time.
+    /// The radio answers get_down in the same simulated millisecond.
+    fn request(&mut self, command: String) -> Result<(usize, String), &'static str> {
+        let host = self.board.host();
+        let n = host.lines.len();
+        let sent = host.sent.len();
+        host.queue.push_back(command.clone());
         for _ in 0..100 {
             self.run_for(20)?;
-            if let Some(reply) = firmware_scenarios::command_reply(&self.board.host().lines[n..]) {
-                // Elite pads even a successful reply with a trailing space.
-                return Ok(reply.trim_end_matches(' ').to_owned());
+            let host = self.board.host();
+            if let Some((index, reply)) =
+                delivered_reply(&host.lines[n..], &host.sent[sent..], &command)?
+            {
+                self.replies += 1;
+                return Ok((n + index, reply.trim_end_matches(' ').to_owned()));
             }
         }
         Err("no reply in two seconds")
     }
 
     fn read(&mut self, (s, p): (u32, u32)) -> Result<String, &'static str> {
-        let reply = self.request(read_property(s, p))?;
+        let (_, reply) = self.request(read_property(s, p))?;
         reply
             .strip_prefix(&format!("result {s} {p} 0 "))
             .map(str::to_string)
@@ -114,16 +121,16 @@ impl<B: Machine> Experiment<'_, B> {
             return Ok(observation);
         }
 
-        let mut phases = super::uart::Phases {
-            start: self.board.host().lines.len(),
-            ..Default::default()
-        };
         observation.startup_hz = self.board.clock();
         observation.startup_starts = episodes(self.board)
             .try_into()
             .map_err(|_| "invalid startup count")?;
         let (s, p) = self.profile.power;
-        let reply = self.request(write_property(s, p, "true"))?;
+        let (start, reply) = self.request(write_property(s, p, "true"))?;
+        let mut phases = super::uart::Phases {
+            start,
+            ..Default::default()
+        };
         if reply != format!("result {s} {p} 0") {
             return Err("power command rejected");
         }
@@ -180,6 +187,7 @@ impl<B: Machine> Experiment<'_, B> {
             .and_then(|n| n.try_into().ok())
             .ok_or("invalid open-contact start count")?;
         observation.resumed_open |= self.board.clock() > idle;
+        phases.close = self.board.host().lines.len();
         door(self.board, false);
         self.run_for(2000)?;
         observation.closed = self.board.clock();
@@ -190,13 +198,14 @@ impl<B: Machine> Experiment<'_, B> {
         // Confirm that a new request works and measure normal OFF independently
         // of the contact. The 4 Pro and Smartmi originals keep a slow idle clock.
         {
-            phases.restart = self.board.host().lines.len();
             for on in [true, false] {
-                if !on {
-                    phases.stop = self.board.host().lines.len();
-                }
-                let reply =
+                let (delivered, reply) =
                     self.request(write_property(s, p, if on { "true" } else { "false" }))?;
+                if on {
+                    phases.restart = delivered;
+                } else {
+                    phases.stop = delivered;
+                }
                 if reply != format!("result {s} {p} 0") {
                     return Err("normal ON or OFF rejected");
                 }
@@ -222,6 +231,7 @@ impl<B: Machine> Experiment<'_, B> {
         {
             return Err("missing coasting feedback");
         }
+        phases.replies = self.replies;
         super::uart::check(
             self.profile,
             self.original,
@@ -245,4 +255,46 @@ fn the_idle_clock_exception_never_applies_to_the_candidate() {
         assert_eq!(idle_hz(model, "9999", true), 0);
     }
     assert_eq!(idle_hz("mb3", "0017", true), 0);
+}
+
+type Line = (u64, String);
+
+fn delivered_reply<'a>(
+    lines: &'a [Line],
+    sent: &[Line],
+    command: &str,
+) -> Result<Option<(usize, &'a str)>, &'static str> {
+    let Some((at, _)) = sent.iter().find(|(_, s)| s == command) else {
+        return if firmware_scenarios::command_reply(lines).is_some() {
+            Err("reply before delivery")
+        } else {
+            Ok(None)
+        };
+    };
+    let poll = lines
+        .iter()
+        .position(|(t, line)| t == at && line == "get_down")
+        .ok_or("command delivered without poll")?;
+    let delivered = poll + 1;
+    if firmware_scenarios::command_reply(&lines[..delivered]).is_some() {
+        return Err("reply before poll");
+    }
+    Ok(firmware_scenarios::command_reply(&lines[delivered..]).map(|text| (delivered, text)))
+}
+
+#[test]
+fn the_queue_is_not_proof_of_command_delivery() {
+    let command = &read_property(2, 1);
+    let sent = [(12, command.to_owned())];
+    let poll = (12, "get_down".to_owned());
+    let result = (13, "result 2 1 0 false".to_owned());
+    assert!(delivered_reply(std::slice::from_ref(&result), &[], command).is_err());
+    assert!(delivered_reply(&[result.clone(), poll.clone()], &sent, command).is_err());
+    assert!(delivered_reply(&[poll.clone()], &sent, command)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        delivered_reply(&[poll, result], &sent, command).unwrap(),
+        Some((1, "result 2 1 0 false"))
+    );
 }

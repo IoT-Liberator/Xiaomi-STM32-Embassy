@@ -3,6 +3,11 @@
 
 use cortexsim_purifier::miio::{tokens, MiioHost};
 
+/// Verbs used by the simulated peer for ordinary MIIO traffic.
+pub const REPORT: &str = "properties_changed";
+pub const EVENT: &str = "event_occured";
+pub const BLE_SET: &str = "ble_config set";
+
 /// Build the same command for the candidate and original peers.
 pub fn read_property(siid: u32, piid: u32) -> String {
     format!("down get_properties {siid} {piid}")

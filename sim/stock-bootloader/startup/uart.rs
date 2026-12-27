@@ -1,6 +1,9 @@
 //! Compare the factory host's view without exporting frames or arbitrary values.
 //! Command results are checked synchronously in scenario.rs.
-use super::Profile;
+use super::{
+    harness::miio::{EVENT, REPORT},
+    Profile,
+};
 use cortexsim_purifier::miio::tokens;
 
 type Address = (u32, u32);
@@ -62,6 +65,8 @@ impl Profile {
 pub struct Phases {
     pub start: usize,
     pub open: usize,
+    pub close: usize,
+    pub replies: usize,
     pub restart: usize,
     pub stop: usize,
 }
@@ -85,11 +90,15 @@ impl Reports {
             return Err("invalid report length");
         }
         self.count += 1;
+        let mut keys = std::collections::BTreeSet::new();
         for triple in values.chunks_exact(3) {
             let key: Address = (
                 triple[0].parse().map_err(|_| "invalid service")?,
                 triple[1].parse().map_err(|_| "invalid property")?,
             );
+            if !keys.insert(key) {
+                return Err("duplicate property in report");
+            }
             let v = triple[2].as_str();
             if key.0 == 91 {
                 return Err("unnegotiated service 91");
@@ -104,19 +113,24 @@ impl Reports {
                 {
                     return Err("power report out of phase");
                 }
-                if !on && (phases.open..phases.restart).contains(&n) {
+                if !on && (phases.open..phases.close).contains(&n) {
                     self.off.get_or_insert(n);
                 }
                 if self.power.last().copied().unwrap_or(false) != on {
                     self.power.push(on);
                 }
             }
-            if key == p.pm && n < phases.open && matches!(v, "74" | "74.000000") {
-                self.pm = true;
+            if n < phases.open {
+                if key == p.pm {
+                    self.pm = matches!(v, "74" | "74.000000");
+                }
+                match key {
+                    (3, 7) => self.temp = v == "22",
+                    (3, 1) => self.humidity = v == "47",
+                    (10, 10) => self.favorite = v == "14",
+                    _ => {}
+                }
             }
-            self.temp |= key == (3, 7) && v == "22";
-            self.humidity |= key == (3, 1) && v == "47";
-            self.favorite |= key == (10, 10) && v == "14";
         }
         Ok(())
     }
@@ -128,10 +142,14 @@ pub fn check<'a>(
     phases: &Phases,
     lines: impl Iterator<Item = &'a str>,
 ) -> Check {
-    let (mut ble, mut version, mut mac, mut country, mut net, mut time, mut ota) =
-        (false, false, false, false, false, false, 0);
+    let (mut ble, mut mac, mut country, mut net, mut time, mut ota) =
+        (false, false, false, false, false, 0);
     let mut reports = Reports::default();
     let mut polls = 0;
+    let mut replies = 0;
+    let mut announced = false;
+    let mut echo = false;
+    let mut version: Option<&str> = None;
     for (n, line) in lines.enumerate() {
         let words: Vec<_> = line.split_ascii_whitespace().collect();
         match words.as_slice() {
@@ -140,36 +158,50 @@ pub fn check<'a>(
                     && digits.len() == 4
                     && digits.bytes().all(|b| b.is_ascii_digit()) =>
             {
-                if version == (p.id == "mb3") {
+                if !announced || version.is_some() == (p.id == "mb3") {
                     return Err("BLE announcement order");
                 }
                 ble = true;
             }
-            ["mcu_version", _] => version = true,
+            ["mcu_version", digits] => {
+                if !announced || version.is_some_and(|seen| seen != *digits) {
+                    return Err("inconsistent version announcement");
+                }
+                version = Some(digits);
+            }
             ["net"] => net = true,
             ["mac"] => mac = true,
             ["country_code"] => country = true,
             ["time", "posix"] if p.id == "mb3" => time = true,
             ["time"] if matches!(p.id, "mb4" | "mb4a") => time = true,
-            ["get_down"] => polls += 1,
+            ["get_down"] if (ble && version.is_some()) || (p.id == "rmb1" && !announced) => {
+                polls += 1
+            }
             ["set_mcu_auto_ota", "on"] if original => ota += 1,
             ["set_mcu_auto_ota", ..] => return Err("unexpected automatic update configuration"),
-            ["properties_changed", fields @ ..] => reports.record(p, fields, n, phases)?,
-            ["event_occured", "9", event] if *event == p.door_event() => {
-                if !(phases.open..phases.restart).contains(&n) || reports.door.replace(n).is_some()
-                {
+            [REPORT, fields @ ..] => reports.record(p, fields, n, phases)?,
+            [EVENT, "9", event] if *event == p.door_event() => {
+                if !(phases.open..phases.close).contains(&n) || reports.door.replace(n).is_some() {
                     return Err("duplicate or misplaced door event");
                 }
             }
-            ["model", name] if *name == p.model => {}
-            ["echo", "off"] if p.id == "meb1" => {}
-            ["result", ..] => {}
+            ["model", name] if *name == p.model => {
+                if (p.id == "meb1" && !echo) || (p.id == "rmb1" && polls == 0) {
+                    return Err("missing startup preamble");
+                }
+                announced = true;
+            }
+            ["echo", "off"] if p.id == "meb1" && !announced => echo = true,
+            ["result", ..] => replies += 1,
             _ => return Err("unexpected UART message"),
         }
     }
+    if replies != phases.replies {
+        return Err("unmatched command result");
+    }
     let id = p.id;
     let cloud = p.network == "cloud";
-    if !ble || !version || !net || polls == 0 {
+    if !ble || version.is_none() || !net || polls == 0 {
         return Err("incomplete factory handshake");
     }
     if mac != matches!(id, "meb1" | "mb5" | "vb4" | "mb4" | "mb4a") {
@@ -215,13 +247,18 @@ pub fn check<'a>(
     Ok(())
 }
 
+#[cfg(test)]
+use super::harness::miio::BLE_SET;
+
 #[test]
 fn an_offline_elite_must_accept_commands_without_leaking_telemetry() {
     let profile = Profile::new("meb1");
     let phases = Phases::default();
     let lines = [
+        "echo off",
+        "model zhimi.airp.meb1",
         "mcu_version 0001",
-        "ble_config set 7979 0001",
+        &format!("{BLE_SET} 7979 0001"),
         "mac",
         "country_code",
         "net",
@@ -235,14 +272,15 @@ fn an_offline_elite_must_accept_commands_without_leaking_telemetry() {
             lines.iter().copied().chain([extra]),
         )
     };
-    assert!(run("result 2 1 0 false").is_ok());
+    assert!(run("get_down").is_ok());
+    assert!(run("result 2 1 0 false").is_err());
     for line in [
-        "properties_changed 2 1 false",
-        "properties_changed 91 3 0",
-        "event_occured 9 4",
+        &format!("{REPORT} 2 1 false"),
+        &format!("{REPORT} 91 3 0"),
+        &format!("{EVENT} 9 4"),
         "set_mcu_auto_ota on",
         "time posix",
-        "ble_config set 1167 0001",
+        &format!("{BLE_SET} 1167 0001"),
     ] {
         assert!(run(line).is_err());
     }
@@ -253,22 +291,25 @@ fn an_offline_elite_must_accept_commands_without_leaking_telemetry() {
 fn an_oem_update_request_cannot_become_a_candidate_requirement() {
     let profile = Profile::new("mb5");
     let phases = Phases {
-        start: 5,
-        open: 6,
-        restart: 8,
-        stop: 9,
+        start: 6,
+        open: 7,
+        close: 9,
+        replies: 0,
+        restart: 9,
+        stop: 10,
     };
     let lines = [
+        "model zhimi.airp.mb5",
         "mcu_version 0023",
-        "ble_config set 5318 0023",
+        &format!("{BLE_SET} 5318 0023"),
         "mac",
         "net",
         "get_down",
-        "properties_changed 2 1 true 3 4 74",
-        "event_occured 9 3 ",
-        "properties_changed 2 1 false",
-        "properties_changed 2 1 true",
-        "properties_changed 2 1 false",
+        &format!("{REPORT} 2 1 true 3 4 74"),
+        &format!("{EVENT} 9 3 "),
+        &format!("{REPORT} 2 1 false"),
+        &format!("{REPORT} 2 1 true"),
+        &format!("{REPORT} 2 1 false"),
     ];
     let run = |original, lines: &[&str]| check(&profile, original, &phases, lines.iter().copied());
     assert!(run(false, &lines).is_ok());
@@ -277,14 +318,16 @@ fn an_oem_update_request_cannot_become_a_candidate_requirement() {
     stock.push("set_mcu_auto_ota on");
     assert!(run(true, &stock).is_ok());
     assert!(run(false, &stock).is_err());
-    for (i, s) in [
-        (3, "properties_changed 2 1 true"),
-        (5, "properties_changed 2 1 true"),
-        (5, "properties_changed 2 1 true 3 4 74 91 3 0"),
-        (6, "event_occured 9 4"),
-        (7, "event_occured 9 3"),
-        (9, "get_down"),
-    ] {
+    let mutations: &[(usize, &str)] = &[
+        (4, &format!("{REPORT} 2 1 true")),
+        (6, &format!("{REPORT} 2 1 true")),
+        (6, &format!("{REPORT} 2 1 true 3 4 74 91 3 0")),
+        (6, &format!("{REPORT} 2 1 true 3 4 74 3 4 999")),
+        (7, &format!("{EVENT} 9 4")),
+        (8, &format!("{EVENT} 9 3")),
+        (10, "get_down"),
+    ];
+    for &(i, s) in mutations {
         let mut bad = lines;
         bad[i] = s;
         assert!(run(false, &bad).is_err());

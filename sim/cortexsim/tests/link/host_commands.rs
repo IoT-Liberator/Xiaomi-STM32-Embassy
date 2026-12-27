@@ -16,7 +16,7 @@ pub fn the_probe_arms_service_91() {
     s.establish();
     let since = s.now_ms();
     s.run(1000);
-    let reports = s.b.host.lines_since("properties_changed 91", since);
+    let reports = s.b.host.lines_since(&format!("{} 91", crate::harness::miio::REPORT), since);
     assert!(!reports.is_empty(), "no service 91 report after the probe");
     let version = s.get(91, 5);
     assert!(is_version(&version), "91:5 spelling {version}");
@@ -96,7 +96,7 @@ pub fn host_loss_keeps_the_fan_running_and_the_interlock_alive() {
     let after = both!(u, b => b.fan.borrow().fg_pulses);
     assert_eq!(u.clock(), clock, "the clock after host loss");
     assert!(after > before, "tach pulses stopped after host loss");
-    assert!(u.host().lines_since("properties_changed 91", since + 3500).is_empty());
+    assert!(u.host().lines_since(&format!("{} 91", crate::harness::miio::REPORT), since + 3500).is_empty());
     u.door(true);
     u.run(50);
     assert_eq!(u.clock(), 0, "door failed to stop the clock");

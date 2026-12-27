@@ -152,97 +152,35 @@ fn compare(
     exceptions::validate(registry);
     let id = pin.profile;
     let auto_hz = auto_clock(id);
-    let online = pin.network == "cloud";
+    let timing = |offline, cloud| match pin.network {
+        "offline" => offline,
+        "cloud" => cloud,
+        _ => panic!("missing network expectation"),
+    };
     // First 1 ms sample at idle in this fixed trace. The original loop
     // phase varies by image. This is a regression fingerprint, not a physical limit.
     let original_stop_ms = match id {
-        "mb3" => {
-            if online {
-                1263
-            } else {
-                1300
-            }
-        }
-        "meb1" => {
-            if online {
-                508
-            } else {
-                519
-            }
-        }
-        "mb5" => {
-            if online {
-                1060
-            } else {
-                1084
-            }
-        }
-        "vb4" => {
-            if online {
-                891
-            } else {
-                955
-            }
-        }
-        "za1" => {
-            if online {
-                97
-            } else {
-                87
-            }
-        }
-        "mb4" => {
-            if online {
-                1048
-            } else {
-                1027
-            }
-        }
-        "mb4a" => {
-            if online {
-                386
-            } else {
-                322
-            }
-        }
-        "rmb1" => {
-            if online {
-                347
-            } else {
-                345
-            }
-        }
+        "mb3" => timing(1300, 1263),
+        "meb1" => timing(519, 508),
+        "mb5" => timing(1084, 1060),
+        "vb4" => timing(955, 891),
+        "za1" => timing(87, 97),
+        "mb4" => timing(1027, 1048),
+        "mb4a" => timing(322, 386),
+        "rmb1" => timing(345, 347),
         _ => unreachable!(),
     };
     let mut success = true;
     let idle = idle_hz(id, &pin.version, true);
     let idle_ms = match (id, idle) {
-        ("vb4", 2) => {
-            if online {
-                894
-            } else {
-                958
-            }
-        }
-        ("za1", 2) => {
-            if online {
-                98
-            } else {
-                89
-            }
-        }
+        ("vb4", 2) => timing(958, 894),
+        ("za1", 2) => timing(89, 98),
         _ => 0,
     };
     // The pinned 4 Lite changes to 3 Hz through a brief zero crossing
     // before stopping. Its final idle frequency is still zero.
     let initial_three_hz_ms = match (id, pin.version.as_str()) {
-        ("rmb1", "0058") => {
-            if online {
-                345
-            } else {
-                344
-            }
-        }
+        ("rmb1", "0058") => timing(344, 345),
         _ => 0,
     };
     match reference {
@@ -442,6 +380,11 @@ fn an_exception_matches_one_image_and_failure_only() {
     };
     assert!(!compare(&pin, Ok(good(1027)), Ok(wrong), &[]));
     assert!(compare(&pin, Ok(bad(1027)), Ok(good(1)), &[exception]));
+    let cloud = Pin {
+        network: "cloud",
+        ..pin.clone()
+    };
+    assert!(!exception.matches(&cloud, case));
     assert!(!compare(&pin, Ok(bad(1027)), Ok(bad(1)), &[exception]));
     assert!(!compare(&pin, Ok(good(1027)), Ok(good(1)), &[exception]));
     assert!(!compare(&pin, Ok(bad(1027)), Ok(good(1)), &[]));

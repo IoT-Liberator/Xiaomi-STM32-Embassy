@@ -70,6 +70,15 @@ enum Phase {
     Await(Wait),
 }
 
+/// Progress of the oldest queued event. On radios that need OFF first,
+/// allow one control pass for the contact latch and one report attempt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EventStage {
+    Queued,
+    WaitingForOff,
+    Sending,
+}
+
 // No heap here: the batch arrays stay inline, as in the stock MCU.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy)]
@@ -118,8 +127,6 @@ pub struct Device {
     /// Since when this host answers without a gap, and its last answer to a poll.
     ready_at: Option<u64>,
     heard_ms: u64,
-    /// Last answer to `get_down` while extended.
-    down_seen_ms: u64,
     /// The host stopped answering with the extension since [`Device::take_extension_lost`].
     extension_lost: bool,
     /// Service 91 values the host acknowledged, and the ones on their way.
@@ -156,6 +163,7 @@ pub struct Device {
     /// `event_occured` lines owed, oldest first.
     events: [(u16, u16); EVENT_QUEUE],
     event_count: u8,
+    event_stage: EventStage,
     /// Sends of the oldest event so far.
     event_sends: u8,
     /// First quoted value of the pending `set_properties`, and the index of its property.
@@ -228,7 +236,6 @@ impl Device {
             ever_armed: false,
             ready_at: None,
             heard_ms: 0,
-            down_seen_ms: now_ms,
             extension_lost: false,
             service91_reported: Service91Report::default(),
             service91_pending: None,
@@ -253,6 +260,7 @@ impl Device {
             announce: IdentityScope::Full,
             events: [(0, 0); EVENT_QUEUE],
             event_count: 0,
+            event_stage: EventStage::Queued,
             event_sends: 0,
             text: [0; TEXT_MAX],
             text_len: 0,
@@ -295,19 +303,22 @@ impl Device {
         core::mem::take(&mut self.extension_lost)
     }
 
-    fn lose_extension(&mut self) {
-        if self.extended {
-            self.extended = false;
-            if self.profile.notifications != profile::Notifications::Always {
-                self.net = None;
-                self.event_count = 0;
-                self.event_sends = 0;
-                self.report_retry_owed = false;
-                self.query = Query::Net;
-                self.time_at = 0;
-            }
-            self.extension_lost = true;
+    fn peer_lost(&mut self) {
+        // A replacement radio has no acknowledged property baseline.
+        self.ready_at = None;
+        self.reported = None;
+        self.pending_report = None;
+        if self.profile.notifications != profile::Notifications::Always {
+            self.net = None;
+            self.clear_notifications();
+            self.query = Query::Net;
+            self.time_at = 0;
         }
+        if !self.extended {
+            return;
+        }
+        self.extended = false;
+        self.extension_lost = true;
         self.service91_reported = Service91Report::default();
         self.service91_pending = None;
         self.curve_owed = false;
@@ -357,13 +368,18 @@ impl Device {
             || self.net == Some(NetState::Cloud)
     }
 
+    fn clear_notifications(&mut self) {
+        self.event_count = 0;
+        self.event_sends = 0;
+        self.event_stage = EventStage::Queued;
+        self.report_retry_owed = false;
+    }
+
     fn network_changed(&mut self, state: NetState) {
         let was_online = self.net == Some(NetState::Cloud);
         self.net = Some(state);
         if !self.publishes() {
-            self.event_count = 0;
-            self.event_sends = 0;
-            self.report_retry_owed = false;
+            self.clear_notifications();
         }
         if state == NetState::Cloud && !was_online {
             if self.profile.notifications != profile::Notifications::Always {
@@ -403,6 +419,7 @@ impl Device {
         }
         self.events.copy_within(1..count, 0);
         self.event_count = self.event_count.saturating_sub(1);
+        self.event_stage = EventStage::Queued;
         self.event_sends = 0;
     }
 
