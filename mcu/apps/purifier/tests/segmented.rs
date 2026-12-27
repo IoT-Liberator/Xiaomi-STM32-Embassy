@@ -14,59 +14,70 @@ fn running(board: &'static BoardProfile) -> Appliance<SegmentPanel> {
     unit
 }
 
+/// Drive each control pass with a fresh frame, covering the 60 s mean and
+/// the 35.2 s worst-case downward ramp before inspecting a settled speed.
+fn hold_particles(unit: &mut Appliance<SegmentPanel>, now: &mut u64, pm: u16) {
+    for _ in 0..1000 {
+        *now += 100;
+        unit.particles(Some((*now, pm)));
+        unit.sample_feedback(*now, 0);
+        unit.clock_hz();
+    }
+}
+
 #[test]
 fn pm_sweeps_in_both_directions() {
-    for (profile, points) in [
-        (
-            &MB4,
-            [
-                (35, 97),
-                (36, 212),
-                (74, 212),
-                (75, 312),
-                (115, 312),
-                (116, 400),
-                (149, 400),
-                (150, 425),
-                (249, 425),
-                (250, 500),
-            ],
-        ),
-        (
-            &MB4A,
-            [
-                (35, 97),
-                (36, 212),
-                (74, 212),
-                (75, 312),
-                (115, 312),
-                (116, 400),
-                (149, 400),
-                (150, 425),
-                (249, 425),
-                (250, 500),
-            ],
-        ),
-        (
-            &RMB1,
-            [
-                (20, 105),
-                (21, 130),
-                (35, 130),
-                (36, 230),
-                (55, 230),
-                (56, 279),
-                (100, 279),
-                (101, 379),
-                (150, 379),
-                (151, 474),
-            ],
-        ),
+    // Independently interpolated RPM from the reference speed runs and the
+    // common PM2.5 anchors at 0, 20, 35, 55, 100 and 150 µg/m³.
+    let points = [
+        (0, 388, 420),
+        (10, 618, 470),
+        (20, 848, 520),
+        (21, 875, 547),
+        (35, 1248, 920),
+        (36, 1266, 930),
+        (55, 1600, 1116),
+        (56, 1602, 1125),
+        (74, 1642, 1285),
+        (75, 1644, 1294),
+        (100, 1700, 1516),
+        (101, 1706, 1524),
+        (115, 1790, 1630),
+        (116, 1796, 1638),
+        (125, 1850, 1706),
+        (149, 1994, 1888),
+        (150, 2000, 1896),
+        (151, 2000, 1896),
+        (249, 2000, 1896),
+        (250, 2000, 1896),
+    ];
+    // One percent of the reference span, rounded in RPM. A difference of
+    // exactly that size must move the accepted target, so allow one RPM less.
+    for (profile, lite, dead_band_rpm, expected_74_hz) in [
+        (&MB4, false, 16, 410),
+        (&MB4A, false, 16, 410),
+        (&RMB1, true, 15, 321),
     ] {
         let mut unit = running(profile);
-        for (pm, hz) in points.into_iter().chain(points.into_iter().rev()) {
-            unit.particles(Some(pm));
-            assert_eq!(unit.clock_hz(), hz);
+        let mut now = 0;
+        hold_particles(&mut unit, &mut now, 74);
+        assert_eq!(unit.clock_hz(), expected_74_hz);
+        // A 1 µg/m³ rise here changes the ideal target by 2 RPM on 3C
+        // and 9 RPM on 4 Lite. Both changes are inside the dead band.
+        hold_particles(&mut unit, &mut now, 75);
+        assert_eq!(unit.clock_hz(), expected_74_hz);
+
+        let tolerance = dead_band_rpm - 1;
+        for (pm, three_c_rpm, lite_rpm) in points.into_iter().chain(points.into_iter().rev()) {
+            let target = if lite { lite_rpm } else { three_c_rpm };
+            let expected = (target - tolerance) / 4..=(target + tolerance) / 4;
+            hold_particles(&mut unit, &mut now, pm);
+            let measured = unit.clock_hz();
+            assert!(
+                expected.contains(&measured),
+                "{} at {pm} µg/m³: {measured} Hz, expected {expected:?}",
+                profile.protocol.radio_id,
+            );
         }
     }
 }
@@ -296,16 +307,23 @@ fn feedback_follows_the_rotor_across_power_transitions() {
 fn reported_particle_warmup_never_enters_control_or_hides_expiry() {
     for (profile, ms) in [(&MB4, 22_120), (&MB4A, 12_220)] {
         let mut unit = running(profile);
-        unit.particles(Some(74));
+        for now in (100..ms).step_by(100) {
+            unit.particles(Some((now, 74)));
+            unit.sample_feedback(now, 0);
+            unit.clock_hz();
+        }
         unit.sample_feedback(ms - 1, 0);
         assert_eq!(unit.report_value(3, 4), Ok(Int(20)));
         assert_eq!(unit.read_numeric(3, 4), Ok(Int(74)));
-        assert_eq!(unit.clock_hz(), 212);
+        // 20 µg/m³ would hold a 3C at 212 Hz. Both revisions are already
+        // above that speed, even when the radio is still reporting 20.
+        assert!(unit.clock_hz() > 212);
+
         unit.particles(None);
         assert_eq!(unit.read_numeric(3, 4), Err(-4004));
         unit.sample_feedback(ms, 0);
         assert_eq!(unit.report_value(3, 4), Err(-4004));
-        unit.particles(Some(74));
+        unit.particles(Some((ms, 74)));
         assert_eq!(unit.report_value(3, 4), Ok(Int(74)));
     }
 }
@@ -363,6 +381,7 @@ struct Radio {
     unit: Appliance<SegmentPanel>,
     now: u64,
     cloud: bool,
+    pm25: Option<u16>,
     lines: Vec<(u64, String)>,
     drop_filter_ack: bool,
     drop_off_acks: usize,
@@ -378,6 +397,7 @@ impl Radio {
             unit,
             now: 0,
             cloud,
+            pm25: None,
             lines: Vec::new(),
             drop_filter_ack: false,
             drop_off_acks: 0,
@@ -388,7 +408,13 @@ impl Radio {
     fn advance(&mut self, ms: u64) {
         let end = self.now + ms;
         while self.now < end {
+            if self.now.is_multiple_of(100)
+                && let Some(pm) = self.pm25
+            {
+                self.unit.particles(Some((self.now, pm)));
+            }
             self.unit.sample_feedback(self.now, 0);
+            self.unit.clock_hz();
             let mut frame = self.reports.poll(&mut self.link, self.now, &mut self.unit);
             while let Some(out) = frame {
                 let line = std::str::from_utf8(out.as_bytes()).unwrap().trim_end();
@@ -571,7 +597,7 @@ fn cloud_snapshots_retain_field_order_and_network_cadence() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut radio = Radio::new(profile, true);
         let lite = profile == &RMB1;
-        radio.unit.particles(Some(74));
+        radio.pm25 = Some(74);
         if lite {
             radio.unit.environment(Some((22, 47)));
         }

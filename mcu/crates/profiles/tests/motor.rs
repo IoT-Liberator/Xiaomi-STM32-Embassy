@@ -1,10 +1,10 @@
 //! Timer registers for each favorite speed, as the original firmware sets them.
 use core::future::{Future, ready};
 use purifier_core::{
-    Controller, Door, Drive, Inhibit, Instant, Mode, Output, RpmMeter, Settings,
+    Door, Drive, Inhibit, Instant, Output, RpmMeter,
     fan::{Divider, FanDrive, FanHw, TimerCodec},
     motor::{MotorIo, MotorLoop, RpmLimits, RpmSupervisor},
-    profile::{AirSample, Rpm, SpeedProfile},
+    profile::{Rpm, SpeedProfile},
 };
 use purifier_profiles::{
     MB3, MB5, MEB1, VB4, ZA1,
@@ -152,19 +152,6 @@ impl MotorIo<Rpm> for Port<'_> {
 
 #[test]
 fn an_open_door_stops_the_motor_in_the_same_pass_and_the_deadline_is_fed_last() {
-    let mut ctl = Controller::for_profile(
-        Settings {
-            power: true,
-            mode: Mode::Sleep,
-            fan_level: 1,
-            favorite_level: 0,
-            child_lock: false,
-            buzzer: true,
-            brightness: 1,
-        },
-        &MEB1,
-    )
-    .unwrap();
     // Test timings only. Product timing and routing need separate qualification.
     let limits = RpmLimits {
         minimum: Rpm::new(470).unwrap(),
@@ -181,7 +168,7 @@ fn an_open_door_stops_the_motor_in_the_same_pass_and_the_deadline_is_fed_last() 
     let timer = Timer::default();
     let mut port = Port {
         fan: FanDrive::new(&timer, motor::MEB1.codec),
-        target: ctl.demand_rpm(0, AirSample::default()),
+        target: Rpm::new(470),
         door: Door::Closed,
         decision: None,
         rpm: None,

@@ -174,56 +174,66 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
         fan::{Divider, TimerCodec},
         profile::Rpm,
     };
-    for (mode, levels) in [
-        (Mode::Manual, 3),
-        (Mode::Favorite, 15),
-        (Mode::Sleep, 1),
-        (Mode::Auto, 1),
-    ] {
-        for level in 0..levels {
-            let (mut cycle, mut calibrated, mut link) = setup();
-            let mut profile =
-                Controller::for_profile(calibrated.settings(), &purifier_profiles::MB3).unwrap();
-            for ctl in [&mut calibrated, &mut profile] {
-                ctl.apply(Request::SetMode(mode)).unwrap();
-                if mode == Mode::Manual {
-                    ctl.apply(Request::SetFanLevel(level + 1)).unwrap();
-                } else if mode == Mode::Favorite {
-                    ctl.apply(Request::SetFavoriteLevel(level)).unwrap();
-                }
-            }
-            for (step, pm) in [0, 21, 43, 83, 123, 158, 258].into_iter().enumerate() {
-                let now = step as u64 * 10_000;
-                let mut input = ready(now);
-                input.pm = Some((now, pm));
-                let out = cycle.step(input, None, &mut calibrated, &mut link);
-                let reference = profile.demand_rpm(now, out.air);
-                assert_eq!(out.rpm.map(Rpm::whole_hz), reference.map(Rpm::whole_hz));
-                let expected = match mode {
-                    Mode::Manual => [192, 400, 475][usize::from(level)],
-                    Mode::Favorite => [
-                        97, 165, 192, 300, 312, 325, 340, 352, 377, 390, 400, 425, 475, 495, 537,
-                    ][usize::from(level)],
-                    Mode::Sleep => 97,
-                    Mode::Auto => [97, 165, 192, 325, 400, 475, 537][step],
-                };
-                assert_eq!(out.rpm.map(Rpm::whole_hz), Some(expected));
-                // The board applies this codec after supervision. Check the actual
-                // TIM5 period and compare, including rounding at the low Auto step.
-                let hz = u32::from(expected);
-                let ticks = (56_000_000 + hz / 2) / hz;
-                assert_eq!(
-                    purifier_profiles::motor::MB3
-                        .codec
-                        .divider(out.rpm.unwrap()),
-                    Some(Divider {
-                        psc: 0,
-                        arr: ticks - 1,
-                        ccr: ticks / 2
-                    })
-                );
+    use purifier_runtime::CurveRun;
+    let manual = [192, 400, 475]
+        .into_iter()
+        .enumerate()
+        .map(|(level, hz)| (Mode::Manual, level as u8 + 1, 0, hz));
+    let favorite = [
+        97, 165, 192, 300, 312, 325, 340, 352, 377, 390, 400, 425, 475, 495, 537,
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(level, hz)| (Mode::Favorite, level as u8, 0, hz));
+    let auto = [0, 20, 35, 55, 100, 150]
+        .into_iter()
+        .zip([97, 192, 325, 400, 475, 537])
+        .map(|(pm, hz)| (Mode::Auto, 0, pm, hz));
+    for (mode, level, pm, expected) in
+        manual
+            .chain(favorite)
+            .chain(auto)
+            .chain([(Mode::Sleep, 0, 150, 97)])
+    {
+        let (mut cycle, mut calibrated, mut link) = setup();
+        let mut profile =
+            Controller::for_profile(calibrated.settings(), &purifier_profiles::MB3).unwrap();
+        let mut curve = CurveRun::new(0);
+        for ctl in [&mut calibrated, &mut profile] {
+            ctl.apply(Request::SetMode(mode)).unwrap();
+            if mode == Mode::Manual {
+                ctl.apply(Request::SetFanLevel(level)).unwrap();
+            } else if mode == Mode::Favorite {
+                ctl.apply(Request::SetFavoriteLevel(level)).unwrap();
             }
         }
+        let mut rpm = None;
+        for now in (0..=45_000).step_by(100) {
+            let input = Inputs {
+                pm: Some((now, pm)),
+                ..ready(now)
+            };
+            let out = cycle.step(input, None, &mut calibrated, &mut link);
+            let reference = curve.step(input, out.air, &mut profile, false).0;
+            assert_eq!(out.rpm.map(Rpm::whole_hz), reference.map(Rpm::whole_hz));
+            rpm = out.rpm;
+        }
+        assert_eq!(
+            rpm.map(Rpm::whole_hz),
+            Some(expected),
+            "{mode:?} PM2.5={pm}"
+        );
+        // Check the actual TIM5 period and compare, including rounding at the low Auto anchor.
+        let hz = u32::from(expected);
+        let ticks = (56_000_000 + hz / 2) / hz;
+        assert_eq!(
+            purifier_profiles::motor::MB3.codec.divider(rpm.unwrap()),
+            Some(Divider {
+                psc: 0,
+                arr: ticks - 1,
+                ccr: ticks / 2
+            })
+        );
     }
 }
 
@@ -253,12 +263,12 @@ fn restored_fault_blocks_the_3h_motor_until_local_acknowledgement() {
 }
 
 #[test]
-fn the_elite_needs_a_new_particle_frame_to_confirm_an_auto_step() {
-    use purifier_core::{Mode, profile::Rpm};
+fn auto_uses_fresh_pm_during_warmup_then_uses_the_mean_and_recovers_after_silence() {
+    use purifier_core::{Mode, Settings};
     use purifier_profiles::wire::MEB1;
 
     let mut ctl = Controller::for_profile(
-        purifier_core::Settings {
+        Settings {
             power: true,
             mode: Mode::Auto,
             ..purifier_boards::boot_settings()
@@ -272,28 +282,103 @@ fn the_elite_needs_a_new_particle_frame_to_confirm_an_auto_step() {
         purifier_boards::PM_STALE_MS,
         purifier_boards::TH_STALE_MS,
     );
-    for now in 0..=15000 {
-        let mut input = ready(now);
-        // Link and supervisor wakeups between frames must not confirm a band.
-        if now % 1000 == 0 {
-            let pm = match now {
-                0 | 7000 | 10000.. => 6,
-                _ => 170,
-            };
-            input.pm = Some((now, pm));
-        } else if (6000..7000).contains(&now) {
-            // While the sensor wakes, its previous value still feeds the display.
-            input.pm = Some((now, 170));
-            input.pm_held = true;
-        }
-        let expected = match now {
-            6000..7000 | 8000..15000 => 1700,
-            _ => 470,
-        };
-        let actual = cycle
-            .step(input, None, &mut ctl, &mut link)
-            .rpm
-            .map(Rpm::get);
-        assert_eq!(actual, Some(expected), "at {now} ms");
+    let reading = |now, pm| Inputs {
+        pm: Some((now, pm)),
+        ..ready(now)
+    };
+
+    let first = cycle.step(reading(0, 170), None, &mut ctl, &mut link);
+    assert_eq!(first.curve_out.pm25_avg_x10, None);
+    assert_eq!(first.curve_out.curve_target, 1700);
+    assert_eq!(first.curve_out.ramp_cmd, 470);
+    for now in (1000..30000).step_by(1_000) {
+        let out = cycle.step(reading(now, 10), None, &mut ctl, &mut link);
+        assert_eq!(out.curve_out.pm25_avg_x10, None);
+        assert_eq!(out.curve_out.curve_target, 685);
     }
+    let mean = cycle.step(reading(30000, 170), None, &mut ctl, &mut link);
+    assert_eq!(mean.curve_out.pm25_avg_x10, Some(153));
+    assert_eq!(mean.curve_out.curve_target, 799);
+
+    let silent = cycle.step(ready(35000), None, &mut ctl, &mut link);
+    assert!(silent.pm_fault);
+    assert_eq!(silent.curve_out.pm25_avg_x10, None);
+    assert_eq!(silent.curve_out.curve_target, 470);
+    let recovered = cycle.step(reading(35100, 170), None, &mut ctl, &mut link);
+    assert!(!recovered.pm_fault);
+    assert!(recovered.curve_out.pm25_avg_x10.is_some());
+    assert!(recovered.curve_out.curve_target > 470);
+
+    let recovered = cycle.step(reading(96000, 170), None, &mut ctl, &mut link);
+    assert_eq!(recovered.curve_out.pm25_avg_x10, None);
+    assert_eq!(recovered.curve_out.curve_target, 1700);
+}
+
+#[test]
+fn held_display_readings_do_not_keep_auto_above_its_silence_target() {
+    let (mut cycle, mut ctl, mut link) = setup();
+    let live = Inputs {
+        pm: Some((0, 170)),
+        ..ready(0)
+    };
+    assert_eq!(
+        cycle
+            .step(live, None, &mut ctl, &mut link)
+            .curve_out
+            .curve_target,
+        537
+    );
+    let held = Inputs {
+        pm: Some((5000, 170)),
+        pm_held: true,
+        ..ready(5000)
+    };
+    let out = cycle.step(held, None, &mut ctl, &mut link);
+    assert_eq!(out.air.pm25, Some(170));
+    assert_eq!(out.curve_out.curve_target, 97);
+}
+
+#[test]
+fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
+    use purifier_core::{Mode, Settings};
+    use purifier_profiles::wire::VB4;
+    use purifier_sensors::pm::CoarseIndex;
+
+    let mut ctl = Controller::for_profile(
+        Settings {
+            power: true,
+            mode: Mode::Auto,
+            ..purifier_boards::boot_settings()
+        },
+        VB4.speeds,
+    )
+    .unwrap();
+    let mut link = HostLink::new(Identity::default(), 0, VB4.model);
+    let mut cycle = Cycle::new(
+        0,
+        purifier_boards::PM_STALE_MS,
+        purifier_boards::TH_STALE_MS,
+    );
+    let reading = |now, pm| Inputs {
+        pm: Some((now, pm)),
+        ..ready(now)
+    };
+    let coarse = CoarseIndex::from_raw(39);
+    let first = cycle.step(reading(0, 6), Some((0, coarse)), &mut ctl, &mut link);
+    assert_eq!(first.air.coarse, Some(39));
+    assert_eq!(first.curve_out.curve_target, 1360);
+
+    let mut held = reading(0, 6);
+    held.now_ms = 250;
+    held.pm_held = true;
+    let out = cycle.step(held, None, &mut ctl, &mut link);
+    assert_eq!(out.air.coarse, Some(39));
+    assert_eq!(out.curve_out.curve_target, 1360);
+
+    let out = cycle.step(reading(300, 6), None, &mut ctl, &mut link);
+    assert_eq!(out.air.coarse, None);
+    assert_eq!(out.curve_out.curve_target, 601);
+    held.now_ms = 400;
+    let out = cycle.step(held, Some((0, coarse)), &mut ctl, &mut link);
+    assert_eq!(out.air.coarse, None);
 }

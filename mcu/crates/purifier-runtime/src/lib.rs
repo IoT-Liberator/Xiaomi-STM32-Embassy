@@ -9,6 +9,7 @@ use link_service::SupervisorLevels;
 mod curve_run;
 mod cycle;
 mod fresh_readings;
+pub use curve_run::CurveRun;
 pub use cycle::{Cycle, Effects};
 
 /// The winning wakeup. A UART win still requires draining the other mailboxes.

@@ -21,6 +21,10 @@ impl<T: Copy> Fresh<T> {
             reading: None,
         }
     }
+    /// Clear a value that the latest frame explicitly reports as absent.
+    pub fn clear(&mut self) {
+        self.reading = None;
+    }
     /// Replace the latest reading.
     pub fn update(&mut self, now: Instant, value: T) {
         self.reading = Some((now, value));
@@ -28,9 +32,13 @@ impl<T: Copy> Fresh<T> {
     /// Return the reading while its age is below the limit; backwards time has age zero.
     #[must_use]
     pub fn current(&self, now: Instant) -> Option<T> {
-        self.reading.and_then(|(at, value)| {
-            (now.millis_since(at) < u64::from(self.stale_after_ms.get())).then_some(value)
-        })
+        self.current_sample(now).map(|(_, value)| value)
+    }
+    /// Preserve the source timestamp when handing a reading to a time-based average.
+    #[must_use]
+    pub fn current_sample(&self, now: Instant) -> Option<(Instant, T)> {
+        self.reading
+            .filter(|(at, _)| now.millis_since(*at) < u64::from(self.stale_after_ms.get()))
     }
     /// Whether the sensor has been silent for the stale limit.
     #[must_use]

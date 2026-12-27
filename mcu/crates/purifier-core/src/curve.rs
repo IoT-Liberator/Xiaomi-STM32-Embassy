@@ -2,21 +2,17 @@
 //!
 //! The curve maps the one-minute PM2.5 mean to a motor command, in the units of the board's
 //! speed table: whole Hz on the 3H, RPM on the others. It passes through six anchors: the Auto
-//! speeds at PM2.5 of 0 and at the five limits between the Auto bands. Between two anchors
+//! speeds at common PM2.5 concentrations from 0 to 150 µg/m³. Between two anchors
 //! `v = yᵢ + (yᵢ₊₁ − yᵢ)·t^γ`; past the last anchor `v = y₅`; a cap then limits `v` to the speed
 //! of one anchor. The host may move anchors 1–5 by an offset.
 //!
-//! The curve runs from the first parameter set the host writes. Before that Auto and Sleep
-//! keep the original steps.
+//! Auto uses the boot curve as soon as the unit has valid speed calibration. A host may
+//! customize the two parameter sets independently.
 
 /// Number of anchors.
 pub const ANCHORS: usize = 6;
-/// PM2.5 of the anchors in µg/m³; anchor 2 is replaced by the EEPROM threshold.
-pub const STOCK_X: [u16; ANCHORS] = [0, 35, 75, 115, 150, 250];
-/// Lowest EEPROM threshold taken as anchor 2.
-pub const X2_MIN: u32 = 36;
-/// Highest EEPROM threshold taken as anchor 2.
-pub const X2_MAX: u32 = 114;
+/// Shared PM2.5 curve anchors in µg/m³.
+pub const PM25_ANCHORS: [u16; ANCHORS] = [0, 20, 35, 55, 100, 150];
 /// Smallest γ, times 100.
 pub const GAMMA_X100_MIN: u16 = 60;
 /// Largest γ, times 100.
@@ -97,19 +93,6 @@ impl CurveParams {
     }
 }
 
-/// Anchor 2 from the raw EEPROM threshold: the value itself within
-/// [`X2_MIN`]..=[`X2_MAX`], otherwise 75.
-#[must_use]
-pub fn anchor_x(threshold_good_h: Option<u32>) -> [u16; ANCHORS] {
-    let mut x = STOCK_X;
-    if let Some(raw) = threshold_good_h.filter(|v| (X2_MIN..=X2_MAX).contains(v))
-        && let (Some(slot), Ok(value)) = (x.get_mut(2), u16::try_from(raw))
-    {
-        *slot = value;
-    }
-    x
-}
-
 /// The speed that caps a curve.
 #[must_use]
 pub fn cap_speed(y: [u16; ANCHORS], cap: u8) -> u16 {
@@ -123,25 +106,43 @@ pub fn cap_speed(y: [u16; ANCHORS], cap: u8) -> u16 {
 /// [`CurveParams::shifted`]), anchor speeds `y`, γ and cap (`docs/AUTO_CURVE.md`).
 #[must_use]
 pub fn command(xs: [i16; ANCHORS], ys: [u16; ANCHORS], params: CurveParams, pm25_x10: u16) -> u16 {
-    let pm = f32::from(pm25_x10) / 10.0;
-    let gamma = f32::from(params.gamma_x100) / 100.0;
-    let mut value = f32::from(ys.last().copied().unwrap_or(0));
-    for seg in 0..ANCHORS.saturating_sub(1) {
-        let next = seg.saturating_add(1);
-        let (Some(&x_lo), Some(&x_hi), Some(&y_lo), Some(&y_hi)) =
-            (xs.get(seg), xs.get(next), ys.get(seg), ys.get(next))
-        else {
+    let cap = cap_speed(ys, params.cap);
+    let pm = i32::from(pm25_x10);
+    for (x_pair, y_pair) in xs.windows(2).zip(ys.windows(2)) {
+        let ([x_lo, x_hi], [y_lo, y_hi]) = (x_pair, y_pair) else {
             break;
         };
-        let (x_lo, x_hi) = (f32::from(x_lo), f32::from(x_hi));
-        if pm >= x_lo && pm < x_hi {
-            let frac = (pm - x_lo) / (x_hi - x_lo);
-            let rise = f32::from(y_hi) - f32::from(y_lo);
-            value = f32::from(y_lo) + rise * libm::powf(frac, gamma);
-            break;
+        let low_x10 = i32::from(*x_lo).saturating_mul(10);
+        let high_x10 = i32::from(*x_hi).saturating_mul(10);
+        if !(low_x10..high_x10).contains(&pm) {
+            continue;
         }
+        let speed = if params.gamma_x100 == 100 && low_x10 >= 0 && y_lo <= y_hi {
+            let position = pm.abs_diff(low_x10);
+            let width = high_x10.abs_diff(low_x10);
+            let rise = u32::from(y_hi.saturating_sub(*y_lo));
+            linear_speed(*y_lo, rise, position, width)
+        } else {
+            let pm = f32::from(pm25_x10) / 10.0;
+            let (x_lo, x_hi) = (f32::from(*x_lo), f32::from(*x_hi));
+            let frac = (pm - x_lo) / (x_hi - x_lo);
+            let rise = f32::from(*y_hi) - f32::from(*y_lo);
+            let gamma = f32::from(params.gamma_x100) / 100.0;
+            round_half_up(f32::from(*y_lo) + rise * libm::powf(frac, gamma))
+        };
+        return speed.min(cap);
     }
-    round_half_up(value.min(f32::from(cap_speed(ys, params.cap))))
+    ys.last().copied().unwrap_or(0).min(cap)
+}
+
+fn linear_speed(low: u16, rise: u32, position: u32, width: u32) -> u16 {
+    // Position and rise each fit in u16. Round by the remainder so half-up does
+    // not require adding half the width to a possibly near-u32::MAX product.
+    let numerator = rise.wrapping_mul(position);
+    let units = numerator.checked_div(width).unwrap_or(0);
+    let remainder = numerator.wrapping_sub(units.wrapping_mul(width));
+    let rounded = units.saturating_add(u32::from(remainder.saturating_mul(2) >= width));
+    low.saturating_add(u16::try_from(rounded).unwrap_or(u16::MAX))
 }
 
 #[allow(

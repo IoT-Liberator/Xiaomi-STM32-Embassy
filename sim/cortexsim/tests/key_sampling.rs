@@ -2,7 +2,11 @@
 //! presses (key 0 touch, key 1 button).
 
 mod harness;
-use harness::{image::slot_with_host, profile::hz, sim::MiioLink};
+use harness::{
+    image::{slot_with_clean_air, slot_with_host},
+    profile::hz,
+    sim::MiioLink,
+};
 
 // Touch key --------------------------------------------------------------
 
@@ -14,9 +18,9 @@ fn the_touch_interrupt_leaves_pending_motor_and_door_edges_armed() {
     const EXTI_PR: u32 = EXTI_IMR + 0x14;
     const MOTOR_LINES: u32 = 1 | (1 << 4);
     const MOTOR_IRQS: u32 = (1 << 6) | (1 << 10);
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.establish();
-    s.wait_for_clock(hz::AUTO, 4000).unwrap();
+    s.wait_for_clock(hz::LOWEST, 4000).unwrap();
     s.run(1000); // Let the simulated fan reach speed before masking the tach interrupt.
     s.write32(0xe000_e180, MOTOR_IRQS);
     s.run(25);
@@ -26,12 +30,27 @@ fn the_touch_interrupt_leaves_pending_motor_and_door_edges_armed() {
     let reads = s.b.touch.borrow().status_reads;
     s.touch(true);
     s.run(25);
-    assert!(s.b.touch.borrow().status_reads > reads, "PC7 was not serviced");
-    assert_eq!(s.read32(EXTI_IMR) & MOTOR_LINES, MOTOR_LINES, "PC7 masked motor lines");
-    assert_eq!(s.read32(EXTI_PR) & MOTOR_LINES, MOTOR_LINES, "PC7 consumed motor edges");
+    assert!(
+        s.b.touch.borrow().status_reads > reads,
+        "PC7 was not serviced"
+    );
+    assert_eq!(
+        s.read32(EXTI_IMR) & MOTOR_LINES,
+        MOTOR_LINES,
+        "PC7 masked motor lines"
+    );
+    assert_eq!(
+        s.read32(EXTI_PR) & MOTOR_LINES,
+        MOTOR_LINES,
+        "PC7 consumed motor edges"
+    );
     s.write32(0xe000_e100, MOTOR_IRQS);
     s.run(5);
-    assert_eq!(s.read32(EXTI_PR) & MOTOR_LINES, 0, "pending interrupt not serviced");
+    assert_eq!(
+        s.read32(EXTI_PR) & MOTOR_LINES,
+        0,
+        "pending interrupt not serviced"
+    );
 }
 
 #[test]
@@ -50,7 +69,10 @@ fn a_touch_held_two_seconds_is_a_long_press() {
     let mut s = slot_with_host();
     s.establish();
     s.touch(true);
-    assert!(s.observe_keys(1500).is_empty(), "long press before two seconds");
+    assert!(
+        s.observe_keys(1500).is_empty(),
+        "long press before two seconds"
+    );
     assert_eq!(s.observe_keys(800), vec![(0, true)], "long press missing");
     s.touch(false);
     assert!(s.observe_keys(400).is_empty(), "press after long press");
@@ -62,7 +84,11 @@ fn the_status_register_is_read_only_when_the_controller_signals() {
     s.establish();
     let before = s.b.touch.borrow().status_reads;
     s.observe_keys(1000);
-    assert_eq!(s.b.touch.borrow().status_reads, before, "bus polled without a touch");
+    assert_eq!(
+        s.b.touch.borrow().status_reads,
+        before,
+        "bus polled without a touch"
+    );
 }
 
 // Rear button ------------------------------------------------------------
@@ -74,7 +100,11 @@ fn a_short_press_is_reported_once() {
     s.button(true);
     s.run(100);
     s.button(false);
-    assert_eq!(s.observe_keys(300), vec![(1, false)], "press missing or repeated");
+    assert_eq!(
+        s.observe_keys(300),
+        vec![(1, false)],
+        "press missing or repeated"
+    );
 }
 
 #[test]
@@ -113,7 +143,11 @@ fn contact_bounce_on_press_and_release_is_one_press() {
         b.bounce(t, 5, 1000, true);
         b.bounce(t + 100_000_000_000, 5, 1000, false);
     }
-    assert_eq!(s.observe_keys(500), vec![(1, false)], "a bouncing press was not one press");
+    assert_eq!(
+        s.observe_keys(500),
+        vec![(1, false)],
+        "a bouncing press was not one press"
+    );
 }
 
 #[test]
@@ -134,10 +168,10 @@ fn a_button_held_at_start_reports_nothing_for_that_press() {
 
 #[test]
 fn the_fan_is_not_affected_by_the_button() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.establish();
     // The first start is ~2 s after boot.
-    s.wait_for_clock(hz::AUTO, 4000).expect("fan changed");
+    s.wait_for_clock(hz::LOWEST, 4000).expect("fan changed");
     let before = s.clock();
     s.button(true);
     s.run(100);
@@ -175,5 +209,9 @@ fn thread_mode_timers_survive_a_compare_value_of_zero() {
     s.host_silent(false);
     s.run(100);
     s.button(false);
-    assert_eq!(s.observe_keys(300), vec![(1, false)], "timers did not resume");
+    assert_eq!(
+        s.observe_keys(300),
+        vec![(1, false)],
+        "timers did not resume"
+    );
 }

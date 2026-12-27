@@ -7,15 +7,15 @@ use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
 
 #[test]
 fn mb4() {
-    exercise("mb4", 212);
+    exercise("mb4", 410);
 }
 #[test]
 fn mb4a() {
-    exercise("mb4a", 212);
+    exercise("mb4a", 410);
 }
 #[test]
 fn rmb1() {
-    exercise("rmb1", 279);
+    exercise("rmb1", 321);
 }
 
 fn start(id: &str, permitted: bool) -> ProductBoard {
@@ -109,6 +109,7 @@ fn particle_loss_and_recovery(b: &mut ProductBoard, idle_hz: u32, active_hz: u32
     ask(b, "get_properties 3 4", "result 3 4 0 74");
     run(b, 3500);
     ask(b, "get_properties 3 4", "result 3 4 -4004");
+    run(b, 37_000);
     assert_eq!(b.fan.borrow().clock_hz(), idle_hz);
     {
         let mut sensor = b.pms.borrow_mut();
@@ -117,6 +118,7 @@ fn particle_loss_and_recovery(b: &mut ProductBoard, idle_hz: u32, active_hz: u32
     }
     run(b, 2000);
     ask(b, "get_properties 3 4", "result 3 4 0 74");
+    run(b, 20_000);
     assert_eq!(b.fan.borrow().clock_hz(), active_hz);
 }
 
@@ -161,7 +163,7 @@ fn interrupted_power_press(id: &str, stall: bool) {
     assert_eq!(b.fan.borrow().run_episodes, stops + 1);
 }
 
-fn exercise(id: &str, hz: u32) {
+fn exercise(id: &str, target_hz: u32) {
     let model = format!("model {}", firmware_scenarios::segmented_model(id).unwrap());
     // Observe both images through the 3C announcement at 2.3 s and the
     // unanswered MAC request's one-second timeout. A shorter negative
@@ -213,10 +215,19 @@ fn exercise(id: &str, hz: u32) {
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     run(&mut b, 2000);
     ask(&mut b, "get_properties 3 4", "result 3 4 0 74");
-    assert_eq!(b.fan.borrow().clock_hz(), hz);
-    reject_updates(&mut b, hz);
     let idle_hz = if id == "rmb1" { 105 } else { 97 };
-    particle_loss_and_recovery(&mut b, idle_hz, hz);
+    assert!(
+        b.fan.borrow().clock_hz() > idle_hz,
+        "Auto waited for the minute mean"
+    );
+    run(&mut b, 20_000);
+    let active_hz = b.fan.borrow().clock_hz();
+    // At 74 the common curve is 19/45 of the way from the 55 to the
+    // 100 µg/m³ anchor. The clock readout is in whole Hz.
+    assert_eq!(active_hz, target_hz, "{id} settled Auto clock");
+    assert_eq!(b.fan.borrow().run_episodes, 1, "{id} restarted during the ramp");
+    reject_updates(&mut b, active_hz);
+    particle_loss_and_recovery(&mut b, idle_hz, active_hz);
     let cortexsim_purifier::product::Display::Digits(panel) = &b.display else {
         panic!("expected a segment display")
     };

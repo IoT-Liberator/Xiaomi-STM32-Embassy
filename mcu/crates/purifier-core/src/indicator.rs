@@ -4,6 +4,22 @@
 //! the first LED, 2-3 the second and 4-5 the third. LED brightness follows the display
 //! brightness: 10 % duty when bright, 3 % when dim, off when the display is off.
 
+/// Default fine-particle reporting bands on the 3H.
+pub const MB3_PM25_LIMITS: [u16; 5] = [35, 75, 115, 150, 250];
+
+/// The original 3H filter and indicator thresholds. EEPROM supplies the second
+/// limit from 36 through 114 µg/m³, including both endpoints.
+#[must_use]
+pub fn mb3_pm25_limits(threshold_good_h: Option<u32>) -> [u16; 5] {
+    let mut limits = MB3_PM25_LIMITS;
+    if let Some(raw) = threshold_good_h.filter(|v| (36..=114).contains(v))
+        && let (Some(slot), Ok(value)) = (limits.get_mut(1), u16::try_from(raw))
+    {
+        *slot = value;
+    }
+    limits
+}
+
 /// PM2.5 band 0..=5 for a reading, given the five band limits (upper bound inclusive).
 #[must_use]
 pub fn band(pm25: u16, limits: [u16; 5]) -> u8 {
@@ -34,7 +50,7 @@ pub const fn duty_percent(brightness: u8) -> u8 {
     }
 }
 
-/// LED thresholds while the curve is in use: three bands.
+/// LED thresholds when a host customizes either curve: three bands.
 pub const LED_THRESHOLDS: [u16; 2] = [75, 150];
 /// Falling hysteresis in µg/m³.
 pub const HYSTERESIS: u16 = 3;
@@ -104,6 +120,19 @@ pub fn indicator_input(mean: &crate::mean::Pm25Mean, now_ms: u64) -> Option<u16>
 mod tests {
     use super::*;
     const STOCK: [u16; 5] = [35, 75, 115, 150, 250];
+
+    #[test]
+    fn only_a_valid_eeprom_limit_replaces_the_default_second_mb3_band() {
+        for (raw, expected) in [
+            (None, 75),
+            (Some(35), 75),
+            (Some(36), 36),
+            (Some(114), 114),
+            (Some(115), 75),
+        ] {
+            assert_eq!(mb3_pm25_limits(raw), [35, expected, 115, 150, 250]);
+        }
+    }
 
     #[test]
     fn bands_follow_the_stock_limits() {

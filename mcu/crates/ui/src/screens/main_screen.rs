@@ -43,17 +43,26 @@ pub fn main_screen(fb: &mut Framebuffer, v: &MainView) {
     if let Some(secs) = v.window {
         let style = Style::new(&a::TIMER, WHITE);
         text_right(fb, style, 127, 14, mm_ss(secs).as_str());
-    } else {
-        let label = match v.bar {
+    } else if let Some(bar) = v.bar {
+        let label = match bar.kind {
             BarKind::Pm25 => "",
             BarKind::Pm10 => "PM10",
+            BarKind::Coarse => "COARSE",
             BarKind::Tvoc => "TVOC",
         };
-        text_right(fb, Style::new(&a::SECOND, WHITE), 126, 14, label);
+        let style = Style::new(&a::SECOND, WHITE);
+        let style = if bar.kind == BarKind::Coarse {
+            style.tracked(-1)
+        } else {
+            style
+        };
+        text_right(fb, style, 126, 14, label);
     }
-    for i in 0..4u8 {
-        let gray = if i < v.lit { WHITE } else { level::BAR_OFF };
-        bitmap_moved(fb, &a::BAR, 0, -11 * i32::from(i), gray);
+    if let Some(bar) = v.bar {
+        for i in 0..4u8 {
+            let gray = if i < bar.lit { WHITE } else { level::BAR_OFF };
+            bitmap_moved(fb, &a::BAR, 0, -11 * i32::from(i), gray);
+        }
     }
     block(fb, 0, 71, 128, 1, level::LINE);
     climate(fb, v);

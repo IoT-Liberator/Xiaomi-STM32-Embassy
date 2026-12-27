@@ -128,9 +128,8 @@ pub struct Oled {
     speed: Option<Rpm>,
     started: Option<u64>,
     settled: bool,
-    tag_present: bool,
     sensor: SensorPower,
-    held: Option<Sample>,
+    held: Option<(u64, Sample)>,
     /// Values beside PM2.5 of the latest frame.
     extra: link_service::Particles,
     storage_fault: bool,
@@ -205,7 +204,6 @@ impl Appliance {
             speed: None,
             started: None,
             settled: false,
-            tag_present: false,
             sensor: SensorPower::new(model, now),
             held: None,
             extra: link_service::Particles::default(),
@@ -275,11 +273,6 @@ impl Appliance {
         self.io.storage_fault = true;
     }
 
-    /// A responding reader alone does not establish that a tag is present.
-    pub fn tag_present(&mut self, present: bool) {
-        self.io.tag_present = present;
-    }
-
     const fn fourth_generation(&self) -> bool {
         matches!(self.io.model.hardware(), Hardware::Mb5 | Hardware::Vb4)
     }
@@ -287,7 +280,6 @@ impl Appliance {
     /// The use on a tag that took the password. True: write [`Self::filter_use`]
     /// to it.
     pub fn tag_read(&mut self, uid: [u8; 7], use_s: u32) -> bool {
-        self.io.tag_present = true;
         self.io.filter.read(uid, use_s)
     }
 
@@ -298,7 +290,6 @@ impl Appliance {
 
     /// No tag, or none that can be read.
     pub fn tag_missing(&mut self) {
-        self.io.tag_present = false;
         self.io.filter.lost();
     }
 
@@ -393,14 +384,14 @@ impl Appliance {
         self.io.extra.kind = self.io.pm.kind().map(drv_pms::Kind::header);
         let mut reading = self.io.latest.take();
         let received_frame = reading.is_some();
-        if let Some((_, sample)) = reading {
-            self.io.held = Some(sample);
+        if reading.is_some() {
+            self.io.held = reading;
             self.io.sensor.frame();
         } else if self.io.sensor.dead() {
             self.io.held = None;
         } else if !self.io.sensor.awaited(now_ms) {
             // Asleep, or just awake: the last reading stands.
-            reading = self.io.held.map(|sample| (now_ms, sample));
+            reading = self.io.held.map(|(_, sample)| (now_ms, sample));
         }
         let inputs = Inputs {
             now_ms,
@@ -442,7 +433,10 @@ impl Appliance {
         if self.fourth_generation() {
             // The band stays while the unit is off.
             if let Some((rpm, [low, medium, _])) = requested.zip(p.manual_rpm) {
-                self.io.link.model_state.speed_band = Some(match rpm.get() {
+                // Property 2:5 describes the requested level. Reporting every
+                // intermediate ramp crossing would add spurious radio packets.
+                let target = Rpm::new(effect.curve_out.curve_target).unwrap_or(rpm);
+                self.io.link.model_state.speed_band = Some(match target.get() {
                     v if v <= low => 1,
                     v if v <= medium => 2,
                     _ => 3,
@@ -451,12 +445,10 @@ impl Appliance {
             self.io.link.model_state.favorite_rpm = self.ctl.favorite_rpm();
         }
         if self.fourth_generation() && requested.is_some() {
-            // The first half-second uses Favorite 0 on both boards. Without a
-            // readable tag no mode runs faster than 600.
+            // Both fan drives start at their minimum for half a second.
+            // Filter identity only affects accounting and diagnostics.
             if now_ms.saturating_sub(*self.io.started.get_or_insert(now_ms)) < 500 {
                 requested = Rpm::new(p.sleep_rpm);
-            } else if !self.io.tag_present && requested.is_some_and(|rpm| rpm.get() > 600) {
-                requested = Rpm::new(600);
             }
         }
         if requested.is_none() {
@@ -512,6 +504,14 @@ impl Appliance {
             stall_backoff: supervisor.now.stall_backoff,
             latched: supervisor.now.latched,
             pm25: effect.air.pm25,
+            // Retained wire values must not refresh a secondary display channel.
+            display_pm10: self
+                .io
+                .held
+                .filter(|(at, _)| {
+                    now_ms.saturating_sub(*at) < u64::from(purifier_core::air::PM_STALE_MS.get())
+                })
+                .and_then(|(_, sample)| sample.display_pm10),
             pm_fault: effect.pm_fault && (self.io.sensor.awaited(now_ms) || self.io.sensor.dead()),
             filter: self.io.filter.life(),
             temp: effect.th.map(|t| t.0),
@@ -546,7 +546,9 @@ pub struct SegmentPanel {
     keys: [Press; 2],
     open: bool,
     stalled: bool,
-    pm: Option<u16>,
+    pm: Option<(u64, u16)>,
+    curve: purifier_runtime::CurveRun,
+    auto_clock: Option<u16>,
     climate: Option<(i16, u8)>,
     telemetry: Telemetry,
     event: Option<(u16, u16)>,
@@ -571,6 +573,8 @@ impl Appliance<SegmentPanel> {
             open: false,
             stalled: false,
             pm: None,
+            curve: purifier_runtime::CurveRun::new(0),
+            auto_clock: None,
             climate: None,
             telemetry: Telemetry::new(board),
             event: None,
@@ -608,6 +612,7 @@ impl Appliance<SegmentPanel> {
     fn power(&mut self, on: bool) {
         let power = on && !self.io.open && !self.io.stalled;
         if power != self.settings().power {
+            self.io.auto_clock = None;
             self.schedule_power_report(power);
             let _ = self.ctl.apply(Request::SetPower(power));
         }
@@ -621,8 +626,8 @@ impl Appliance<SegmentPanel> {
         }
     }
 
-    /// Validated PM2.5 in micrograms per cubic metre. None means unavailable.
-    pub fn particles(&mut self, pm: Option<u16>) {
+    /// Frame completion time and valid PM2.5 in µg/m³. Polls do not renew the timestamp.
+    pub fn particles(&mut self, pm: Option<(u64, u16)>) {
         self.io.pm = pm;
     }
 
@@ -634,9 +639,35 @@ impl Appliance<SegmentPanel> {
     /// The simulator checks its contact and lost-feedback latch on every pass.
     /// The controller computes the same nominal demand as for a timer on an OLED board.
     pub fn clock_hz(&mut self) -> u16 {
-        if self.io.open || self.io.stalled {
-            return 0;
+        // The polled UART needs service between individual bytes. A new sensor
+        // frame can change the Auto clock only on a ramp tick. Never defer a
+        // contact, a stall, a power transition or a change to a fixed speed.
+        let now_ms = self.io.telemetry.now_ms;
+        let auto = self.ctl.settings().power
+            && self.ctl.settings().mode == Mode::Auto
+            && !self.io.open
+            && !self.io.stalled;
+        if auto
+            && let Some(hz) = self.io.auto_clock
+            && now_ms < self.io.curve.deadline()
+        {
+            return hz;
         }
-        self.ctl.demand_hz(self.io.telemetry.now_ms, self.io.pm)
+        let mut input = Inputs {
+            now_ms,
+            nv_handed_over: true,
+            pm: self.io.pm,
+            ..Inputs::default()
+        };
+        input.supervisor.now.door_open = self.io.open;
+        input.supervisor.now.latched = self.io.stalled;
+        let air = purifier_core::profile::AirSample {
+            pm25: self.io.pm.map(|(_, value)| value),
+            coarse: None,
+        };
+        let (rpm, _) = self.io.curve.step(input, air, &mut self.ctl, false);
+        let hz = rpm.map_or(0, Rpm::whole_hz);
+        self.io.auto_clock = (auto && hz > 0).then_some(hz);
+        hz
     }
 }

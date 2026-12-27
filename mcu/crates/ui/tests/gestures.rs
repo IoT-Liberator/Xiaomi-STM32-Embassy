@@ -26,7 +26,7 @@ fn st() -> Status {
         door_open: false,
         cover_open: false,
         functions: Functions::default(),
-        second: None,
+        secondary: None,
         fault: None,
         update: None,
         brightness: BrightnessView::Bright,
@@ -498,11 +498,7 @@ fn touch_power_cutoff_is_three_seconds_on_release() {
 fn next_mode_preview_uses_the_renderers_profile() {
     let mut rig = Rig::new(st());
     rig.st.mode = ModeView::Sleep;
-    rig.ui = Ui::with_profile(purifier_ui::Profile::new(
-        false,
-        purifier_ui::screens::BarKind::Tvoc,
-        &purifier_ui::art::SMARTMI,
-    ));
+    rig.ui = Ui::with_profile(purifier_ui::Profile::new(false, &purifier_ui::art::SMARTMI));
     rig.ui.input(T0);
     rig.hold(Key::Touch, 100);
     assert_eq!(rig.actions(), [Effect::NextMode]);

@@ -83,9 +83,11 @@ pub fn transfer_with_tag(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Trans
     })
 }
 
-/// A board with no host on the MIIO link.
+/// No host on the MIIO link. Clean air keeps the Auto demand constant.
 pub fn slot_without_host() -> SlotSim {
-    slot_with(|o| o.host_step_ms = 0)
+    let s = slot_with(|o| o.host_step_ms = 0);
+    s.b.pms.borrow_mut().pm25 = 0;
+    s
 }
 
 /// The MIIO host answers every 20 ms.
@@ -93,12 +95,20 @@ pub fn slot_with_host() -> SlotSim {
     slot_with(|_| {})
 }
 
+/// A constant minimum Auto speed for scenarios that exercise controls other than air quality.
+pub fn slot_with_clean_air() -> SlotSim {
+    let s = slot_with_host();
+    s.b.pms.borrow_mut().pm25 = 0;
+    s
+}
+
 /// The link can come up before the saved ON has been read. Wait for
 /// actual fan drive before testing gestures or events that require power.
 pub fn running_slot() -> SlotSim {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.establish();
-    s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("fan did not start");
+    s.wait_for_clock(hz::LOWEST, FIRST_START_MS)
+        .expect("fan did not start");
     s
 }
 

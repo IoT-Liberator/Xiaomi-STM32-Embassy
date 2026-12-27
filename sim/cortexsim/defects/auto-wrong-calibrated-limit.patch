@@ -1,0 +1,15 @@
+Board: mb3
+Suite: curve
+Fails: mb3::the_curve_uses_calibrated_speeds_and_common_limits: wrong calibrated curve at 35:
+
+--- a/mcu/crates/purifier-core/src/curve.rs
++++ b/mcu/crates/purifier-core/src/curve.rs
+@@ -12,7 +12,7 @@
+ /// Number of anchors.
+ pub const ANCHORS: usize = 6;
+ /// Shared PM2.5 curve anchors in µg/m³.
+-pub const PM25_ANCHORS: [u16; ANCHORS] = [0, 20, 35, 55, 100, 150];
++pub const PM25_ANCHORS: [u16; ANCHORS] = [0, 20, 60, 75, 100, 150];
+ /// Smallest γ, times 100.
+ pub const GAMMA_X100_MIN: u16 = 60;
+ /// Largest γ, times 100.

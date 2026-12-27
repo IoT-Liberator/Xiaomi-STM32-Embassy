@@ -1,6 +1,6 @@
 use crate::{
     art::{Art, THREE_H},
-    screens::{BarKind, ModeView},
+    screens::ModeView,
 };
 
 /// UI projection of a product's capabilities. The controller remains the
@@ -8,21 +8,18 @@ use crate::{
 #[derive(Clone, Copy, Debug)]
 pub struct Profile {
     manual: bool,
-    /// What the bar on the main screen measures.
-    pub bar: BarKind,
     /// The pictures of the unit.
     pub art: &'static Art,
 }
 
 impl Profile {
     /// Air Purifier 3H.
-    pub const THREE_H: Self = Self::new(true, BarKind::Pm25, &THREE_H);
+    pub const THREE_H: Self = Self::new(true, &THREE_H);
 
-    /// Build from the presence of a manual speed table, the reading of the
-    /// bar and the pictures of the unit.
+    /// Build from the presence of a manual speed table and the pictures of the unit.
     #[must_use]
-    pub const fn new(manual: bool, bar: BarKind, art: &'static Art) -> Self {
-        Self { manual, bar, art }
+    pub const fn new(manual: bool, art: &'static Art) -> Self {
+        Self { manual, art }
     }
 
     /// Available modes in panel order. Favorite keeps the selected speed.

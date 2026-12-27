@@ -143,12 +143,18 @@ fn elite_layout_flag_changes_air_band_then_demand() {
         (a.link().model_state.coarse, a.link().model_state.band),
         (Some(39), Some(4))
     );
-    for i in 1..=5 {
-        a.step(i * 1000, 0, i as u32 * 45);
-    }
-    frame(&mut a, 5302, 20, 8, 1);
-    assert_eq!(a.step(5302, 0, 225).speed.map(Rpm::get), Some(1400));
+    assert_eq!(settle(&mut a, 20, 8, 1).get(), 1400);
 }
+
+// A full upward ramp takes 17.6 s. Keep the sensor and tachometer live throughout.
+fn settle(a: &mut Appliance, pm: u16, index: u16, flag: u16) -> Rpm {
+    for ms in (600..19_000).step_by(100) {
+        frame(a, ms, pm, index, flag);
+        a.step(ms, 0, (ms / 5) as u32);
+    }
+    a.step(19_000, 0, 3800).speed.unwrap()
+}
+
 #[test]
 fn elite_all_25_motor_commands() {
     let vectors = [
@@ -162,11 +168,17 @@ fn elite_all_25_motor_commands() {
             7..=21 => unit(Meb1, Mode::Favorite, (i - 7) as u8, 1),
             _ => unit(Meb1, Mode::Manual, 0, (i - 21) as u8),
         };
-        if i < 6 {
-            frame(&mut a, 0, [10, 21, 36, 56, 101, 151][i], 1, 0);
+        // The minimum is the no-reading fallback. Elite clamps a live zero to one.
+        let pm = [None, Some(20), Some(35), Some(55), Some(100), Some(150)]
+            .get(i)
+            .copied()
+            .flatten();
+        if let Some(value) = pm {
+            frame(&mut a, 0, value, 1, 0);
         }
         assert!(a.step(0, 0, 0).speed.is_none());
-        let speed = a.step(300, 0, 0).speed.unwrap();
+        let first = a.step(300, 0, 0).speed.unwrap();
+        let speed = pm.map_or(first, |value| settle(&mut a, value, 1, 0));
         assert_eq!(speed.get(), want);
         let divider = motor(Meb1).codec.divider(speed).unwrap();
         let period = 4_000_000 / u32::from(want);
@@ -184,8 +196,12 @@ fn fourth_generation_startup_and_maximum_without_tag() {
             a.step(0, 0, 0).speed.map(Rpm::get),
             Some(product(m).speeds.sleep_rpm)
         );
-        assert_eq!(a.step(500, 0, 100).speed.map(Rpm::get), Some(600));
-        a.tag_present(true);
+        let maximum = if m == Mb5 { 2000 } else { 1650 };
+        assert_eq!(
+            a.step(499, 0, 100).speed.map(Rpm::get),
+            Some(product(m).speeds.sleep_rpm)
+        );
+        assert_eq!(a.step(500, 0, 100).speed.map(Rpm::get), Some(maximum));
         let run = a.step(1000, 0, 225);
         assert_eq!(run.speed.unwrap().get(), if m == Mb5 { 2000 } else { 1650 });
         assert_eq!(run.snapshot.motor.unwrap().rpm, 900);
@@ -206,26 +222,39 @@ fn fourth_generation_startup_and_maximum_without_tag() {
     }
 }
 #[test]
+fn speed_band_tracks_the_target_once_during_a_continuous_ramp() {
+    for model in [Mb5, Vb4] {
+        let mut a = unit(model, Mode::Auto, 0, 1);
+        for ms in (0..20_000).step_by(100) {
+            frame(&mut a, ms, 74, 1, 0);
+            let d = a.step(ms, 0, (ms / 5) as u32);
+            if ms == 0 {
+                assert_eq!(d.speed.unwrap().get(), product(model).speeds.sleep_rpm);
+            }
+            assert_eq!(a.link().model_state.speed_band, Some(3), "{model:?} {ms}");
+        }
+    }
+}
+
+#[test]
 fn every_pair_of_pro_bands_uses_the_worse_reading() {
     for (i, pm) in [10, 21, 36, 56, 101, 151].into_iter().enumerate() {
         for (j, index) in [4, 9, 17, 25, 33, 42].into_iter().enumerate() {
             let mut a = unit(Vb4, Mode::Auto, 0, 1);
-            a.tag_present(true);
             frame(&mut a, 0, pm, index, 0);
             a.step(0, 0, 0);
             frame(&mut a, 501, pm, index, 0);
             // The first H44 frame identifies the sensor and reports only fine
             // particles. The second updates telemetry before Auto samples again.
             let initial = a.step(501, 0, 100);
-            assert_eq!(
-                initial.speed.unwrap().get(),
-                product(Vb4).speeds.auto_rpm[i]
-            );
+            assert_eq!(initial.speed.unwrap().get(), 522);
             assert_eq!(a.link().model_state.band, Some(i.max(j) as u8));
-            let d = a.step(2000, 0, 400);
+            let fine = [675, 863, 908, 1057, 1366, 1650][i];
+            let floor = [490, 860, 900, 1050, 1360, 1650][j];
             assert_eq!(
-                d.speed.unwrap().get(),
-                product(Vb4).speeds.auto_rpm[i.max(j)]
+                settle(&mut a, pm, index, 0).get(),
+                fine.max(floor),
+                "pm={pm}, index={index}"
             );
         }
     }
@@ -244,25 +273,41 @@ fn no_start_before_storage_and_no_zero_as_pwm() {
 }
 
 #[test]
-fn four_without_a_tag_never_runs_above_600() {
-    for m in [Mb5, Vb4] {
-        for (mode, level) in [(Mode::Auto, 1), (Mode::Manual, 3), (Mode::Favorite, 1)] {
-            let mut a = unit(m, mode, 10, level);
-            for now in [0, 600] {
-                frame(&mut a, now, 200, 60, 0);
-                a.step(now, 0, 0);
+fn filter_identity_never_limits_motor_demand() {
+    for model in [Mb5, Vb4] {
+        for (mode, level) in [
+            (Mode::Auto, 1),
+            (Mode::Manual, 3),
+            (Mode::Favorite, 1),
+            (Mode::Sleep, 1),
+        ] {
+            let mut absent = unit(model, mode, 10, level);
+            let mut tagged = unit(model, mode, 10, level);
+            assert!(!tagged.tag_read([1; 7], 0));
+            for tick in 0..=80 {
+                let ms = tick * 500;
+                if tick == 70 {
+                    tagged.tag_missing();
+                }
+                if tick == 74 {
+                    tagged.tag_read([2; 7], 0);
+                }
+                for a in [&mut absent, &mut tagged] {
+                    frame(a, ms, 200, 60, 0);
+                }
+                let actual = absent.step(ms, 0, tick as u32 * 100).speed;
+                let other = tagged.step(ms, 0, tick as u32 * 100).speed;
+                assert_eq!(actual, other, "{model:?} {mode:?} at {ms} ms");
+                if tick >= 68 {
+                    let rpm = actual.unwrap().get();
+                    if mode == Mode::Sleep {
+                        assert_eq!(rpm, product(model).speeds.sleep_rpm);
+                    } else {
+                        assert!(rpm > 600, "{model:?} {mode:?} at {ms} ms");
+                    }
+                }
             }
-            assert_eq!(
-                a.step(610, 0, 100).speed.map(Rpm::get),
-                Some(600),
-                "{mode:?}"
-            );
-            assert!(!a.tag_read([1; 7], 0));
-            assert!(a.step(1200, 0, 200).speed.unwrap().get() > 600, "{mode:?}");
         }
-        // Sleep is slower than that anyway.
-        let mut a = unit(m, Mode::Sleep, 0, 1);
-        assert!(a.step(600, 0, 0).speed.unwrap().get() < 600);
     }
 }
 #[test]
@@ -388,6 +433,29 @@ fn every_board_tells_what_its_particle_sensor_sends() {
 }
 
 #[test]
+fn secondary_mass_requires_a_fresh_frame_even_when_the_radio_keeps_the_last_value() {
+    for model in [Mb5, Vb4] {
+        let mut a = unit(model, Mode::Auto, 0, 1);
+        a.controller_mut()
+            .apply(purifier_core::Request::SetPower(false))
+            .unwrap();
+        let mut words = [0; 13];
+        words[1] = 30;
+        words[2] = 80;
+        for byte in encode(Reading::from_words(Kind::H42, words)) {
+            a.particle_byte(0, byte);
+        }
+        assert_eq!(a.step(0, 0, 0).snapshot.display_pm10, Some(80));
+        assert_eq!(a.step(4999, 0, 0).snapshot.display_pm10, Some(80));
+        let expired = a.step(5000, 0, 0).snapshot;
+        assert_eq!(expired.particles.pm10, Some(80));
+        assert_eq!(expired.display_pm10, None);
+        frame(&mut a, 5010, 20, 8, 0);
+        assert_eq!(a.step(5010, 0, 0).snapshot.display_pm10, None);
+    }
+}
+
+#[test]
 fn values_stay_while_the_sensor_sleeps() {
     for model in [Mb5, Vb4] {
         let mut a = unit(model, Mode::Auto, 0, 1);
@@ -411,7 +479,6 @@ fn values_stay_while_the_sensor_sleeps() {
 fn a_written_curve_drives_every_board() {
     for model in [Meb1, Mb5, Vb4, Za1] {
         let mut a = unit(model, Mode::Auto, 0, 1);
-        a.tag_present(true);
         let params = purifier_core::curve::CurveParams {
             gamma_x100: 150,
             offset: 0,
@@ -419,7 +486,7 @@ fn a_written_curve_drives_every_board() {
         };
         let mut last = (0, 0);
         for ms in (0..90_000u64).step_by(5) {
-            // The motor runs at the original step first.
+            // Start on the local default, then change the shape during the ramp.
             if ms == 8_000 {
                 a.controller_mut()
                     .set_curve(purifier_core::CurveSet::Auto, 1, params)

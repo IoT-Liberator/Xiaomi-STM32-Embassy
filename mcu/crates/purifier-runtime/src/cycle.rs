@@ -1,7 +1,4 @@
-//! Control cycle for the five OLED profiles. The particle frame timestamp
-//! reaches Controller::demand_for_frame in purifier-core/src/controller.rs.
-//! Only a configured curve uses the minute mean in curve_run.rs. The
-//! application passes the result in RPM to apps/purifier/src/motor.rs.
+//! Control cycle for OLED profiles: sensor freshness, shared curve and link effects.
 use crate::Inputs;
 use crate::curve_run::CurveRun;
 use crate::fresh_readings::{Readings, Sensors};
@@ -9,7 +6,7 @@ use core::num::NonZeroU32;
 use link_service::{CurveOutput, HostLink};
 use purifier_core::air::Fresh;
 use purifier_core::profile::{AirSample, Rpm};
-use purifier_core::{Controller, Instant, indicator};
+use purifier_core::{Controller, CurveSet, Instant, indicator};
 use purifier_sensors::pm::CoarseIndex;
 
 /// Thread-mode state. Only the board converts the final request to a timer value.
@@ -57,13 +54,10 @@ impl Cycle {
     /// Earliest protocol or measurement transition.
     #[must_use]
     pub fn deadline(&self, now: Instant, link_deadline_ms: u64) -> u64 {
-        let at = self.sensors.deadline(now, link_deadline_ms);
-        let at = at.min(self.curve.mean_next_ms);
         let at = self
-            .curve
-            .layer
-            .next_tick_ms()
-            .map_or(at, |tick| at.min(tick));
+            .sensors
+            .deadline(now, link_deadline_ms)
+            .min(self.curve.deadline());
         self.coarse
             .next_change(now)
             .map_or(at, |t| at.min(t.as_millis()))
@@ -83,8 +77,12 @@ impl Cycle {
             pm_fault,
             th_fault,
         } = self.sensors.update(input);
-        if let Some((at, value)) = coarse {
-            self.coarse.update(Instant::from_millis(at), value);
+        if !input.pm_held {
+            if let Some((at, value)) = coarse {
+                self.coarse.update(Instant::from_millis(at), value);
+            } else if input.pm.is_some() {
+                self.coarse.clear();
+            }
         }
         let air = AirSample {
             pm25: pm,
@@ -93,17 +91,8 @@ impl Cycle {
                 .current(Instant::from_millis(input.now_ms))
                 .map(|v| u16::from(v.get())),
         };
-        let frame_ms = if input.pm_held {
-            None
-        } else {
-            input.pm.map(|(at, _)| at).max(coarse.map(|(at, _)| at))
-        };
-        let stepped = ctl
-            .demand_for_frame(input.now_ms, air, frame_ms)
-            .map_or(0, Rpm::get);
-        let floor = ctl.coarse_floor(air);
-        let (demand, curve_out) = self.curve.step(input, ctl, link, stepped, floor);
-        let rpm = self.request(input.nv_handed_over, demand, ctl, link);
+        let (demand, curve_out) = self.curve.step(input, air, ctl, link.update_hold());
+        let rpm = self.request(demand, ctl, link);
         let (led, duty) = self.indicator(input.now_ms, pm, ctl, link);
         Effects {
             rpm,
@@ -121,8 +110,7 @@ impl Cycle {
     /// request. It cannot bypass the interlocks or pending memory read.
     fn request(
         &mut self,
-        nv_handed_over: bool,
-        demand: u16,
+        demand: Option<Rpm>,
         ctl: &Controller,
         link: &mut HostLink,
     ) -> Option<Rpm> {
@@ -138,10 +126,7 @@ impl Cycle {
         {
             self.motor_override = None;
         }
-        if !nv_handed_over {
-            return None;
-        }
-        let requested = Rpm::new(demand)?;
+        let requested = demand?;
         Some(self.motor_override.map_or(requested, |(rpm, _)| rpm))
     }
 
@@ -153,12 +138,12 @@ impl Cycle {
         link: &HostLink,
     ) -> (Option<u8>, u8) {
         let settings = ctl.settings();
-        let led = if ctl.curve_active() {
+        let customized = ctl.curve(CurveSet::Auto).rev != 0 || ctl.curve(CurveSet::Sleep).rev != 0;
+        let led = if ctl.curve_ready() && customized {
             self.led_bands
                 .update(indicator::indicator_input(&self.curve.mean, now_ms))
         } else {
-            let [_, b1, b2, b3, b4, b5] = ctl.anchor_x();
-            pm.map(|v| indicator::led(indicator::band(v, [b1, b2, b3, b4, b5])))
+            pm.map(|v| indicator::led(indicator::band(v, ctl.pm25_limits())))
         };
         let duty = if settings.power {
             indicator::duty_percent(settings.brightness)

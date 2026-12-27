@@ -56,6 +56,7 @@ fn the_4_and_4_pro_convert_h42_frames_as_the_original_and_only_the_pro_takes_a_c
                     coarse: None,
                     pm1: Some(0),
                     pm10: Some(80),
+                    display_pm10: Some(80),
                     fan: Some(50),
                 }
             );
@@ -79,6 +80,25 @@ fn the_4_and_4_pro_convert_h42_frames_as_the_original_and_only_the_pro_takes_a_c
     }
 }
 #[test]
+fn a_sensor_change_replaces_the_secondary_measurements_in_the_same_frame() {
+    let mut rx = Particles::new(Vb4);
+    for (kind, coarse, display_pm10) in [
+        (Kind::H44, None, None),
+        (Kind::H44, Some(60), None),
+        (Kind::H43, None, None),
+        (Kind::H44, None, None),
+        (Kind::H44, Some(60), None),
+        (Kind::H42, None, Some(80)),
+        (Kind::H43, None, None),
+    ] {
+        let sample = feed(&mut rx, frame(kind, 30, 60, 0)).unwrap();
+        assert_eq!(sample.coarse.map(|i| i.get()), coarse);
+        assert_eq!(sample.display_pm10, display_pm10);
+        assert_eq!(sample.pm10, (kind != Kind::H43).then_some(80));
+    }
+}
+
+#[test]
 fn elite_and_smartmi_take_only_whole_h44_frames_and_smartmi_reports_at_least_1() {
     let mut rx = Particles::new(Za1);
     for raw in 0..=1000 {
@@ -89,6 +109,7 @@ fn elite_and_smartmi_take_only_whole_h44_frames_and_smartmi_reports_at_least_1()
                 coarse: None,
                 pm1: Some(0),
                 pm10: Some(80),
+                display_pm10: None,
                 fan: None,
             })
         );

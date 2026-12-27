@@ -10,7 +10,7 @@ the initial use count.
 | --- | --- | --- | --- |
 | [3H](PINMAP_MB3.md) | I2C1 PB6/PB7 | PB8 | Read tag identity, product fields and use. Write and verify page 8. |
 | [Elite](PINMAP_MEB1.md) | I2C1 PB8/PB9 | PC12 | Read identity, product fields and use. Update page 8 on the CLRC663 path only. |
-| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | PB8 | Read tag identity and product fields. Read and write the filter's use. No speed above 600 RPM without it. |
+| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | PB8 | Read tag identity and product fields. Read and write the filter's use. |
 | [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | PB2 | Same as 4. |
 | [Smartmi](PINMAP_ZA1.md) | I2C1 PB6/PB7 | PB8 | Read identity, product fields and use. Update page 8. |
 
@@ -87,8 +87,8 @@ establish that a filter is present.
 
 ### Elite, 4, 4 Pro and Smartmi
 
-The tag counts when it takes the password and page 8 can be read. Without
-such a tag no mode runs faster than 600 RPM on 4 and 4 Pro. The
+The tag counts when it takes the password and page 8 can be read. Tag availability affects
+filter diagnostics and wear accounting only. Motor speed is independent of it. The
 [tag rules](../mcu/apps/purifier/src/outputs/filter.rs) are the same on the four boards:
 
 - It is read at the start and after a door or the lid closes. Ten failed
@@ -117,5 +117,5 @@ register traffic and frame handling. [Scan tests](../mcu/crates/purifier-sensors
 cover UID matching and write verification. [Product tests](../mcu/crates/product-inputs/tests/profiles.rs)
 cover reader selection. The [transfer scenarios](../sim/cortexsim/tests/filter/filter_tag.rs)
 cover wear while running, a stopped unit, a failed scan and a different
-UID during selection. The 600 RPM limit applies only to 4 and 4 Pro. No simulator result establishes electrical
+UID during selection. No simulator result establishes electrical
 compatibility with the reader fitted to a particular unit.

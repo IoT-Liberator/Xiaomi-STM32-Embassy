@@ -42,7 +42,7 @@ for the first MIIO exchange, [safety.rs](tests/safety.rs) for motor interlocks
 or [curve.rs](tests/curve.rs) for the Auto speed tables. A plain test runs
 on every board in that suite. The `scenarios!` lists in those files map
 additional measurements to the hardware that supports them. The generated
-name carries the hardware selector, for example `mb5::auto_steps_are_those_of_the_original`.
+name carries the hardware selector, for example `mb5::auto_uses_fresh_samples_then_the_minute_mean`.
 
 `xtask` selects the
 hardware of the requested product and checks that every selected case ran.

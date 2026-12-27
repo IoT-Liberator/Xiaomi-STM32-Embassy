@@ -335,6 +335,16 @@ fn curve_writes_reach_the_controller_and_stale_ones_are_refused() {
 }
 
 #[test]
+fn calibrated_curve_reports_boot_parameters_without_a_write() {
+    let mut rig = Rig::new(true);
+    let response = rig.ask("down get_properties 91 30");
+    assert!(
+        response.contains(",1,0,100,0,5,0,100,0,0,-,0,0"),
+        "{response}"
+    );
+}
+
+#[test]
 fn without_an_active_curve_the_curve_writes_are_unknown() {
     let mut rig = Rig::new(false);
     assert_eq!(rig.set(31, "0,3,120,5,4"), "result 91 31 -4003\r");

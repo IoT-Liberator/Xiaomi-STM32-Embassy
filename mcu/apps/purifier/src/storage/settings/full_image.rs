@@ -60,7 +60,7 @@ fn restore_settings(ctl: &mut purifier_core::Controller) -> (purifier_core::Sett
 }
 
 /// Speeds from the stock values: the level speeds give sleep, the three manual levels and the
-/// Auto steps (mapped as in v17), the favorite speed runs Favorite. Each
+/// Auto anchors, the favorite speed runs Favorite. Each
 /// is kept inside the motor range; speeds outside 300–2200 rpm, or a table that does not
 /// validate, leave the current one.
 fn apply_speeds(ctl: &mut purifier_core::Controller, values: &link_service::EepromValues) {
@@ -83,21 +83,9 @@ fn apply_speeds(ctl: &mut purifier_core::Controller, values: &link_service::Eepr
     }
     let mut raw = purifier_boards::speed_table();
     raw.sleep_hz = hz(level[0]);
-    raw.auto_no_reading_hz = raw.sleep_hz;
     raw.manual_hz = [hz(level[1]), hz(level[3]), hz(level[4])];
-    // A threshold the original would not take leaves its default, not a table without order.
-    let good = i32::try_from(values.aqi_good).unwrap_or(i32::MAX);
-    let bands = if link_service::EepromValues::aqi_good_ok(good) {
-        values.bands()
-    } else {
-        purifier_boards::STOCK_PM25_BANDS
-    };
-    for (i, step) in raw.auto_steps.iter_mut().enumerate() {
-        step.hz = level.get(i).map_or(step.hz, |&rpm| hz(rpm));
-        if let Some(limit) = i.checked_sub(1).and_then(|b| bands.get(b)) {
-            step.pm25_at_least = limit.saturating_add(1);
-        }
-    }
+    raw.auto_hz = level.map(hz);
+    raw.indicator_limits = purifier_core::indicator::mb3_pm25_limits(Some(values.aqi_good));
     match SpeedTable::new(raw, motor) {
         Some(table) => ctl.set_table(Some(table)),
         None => defmt::warn!("nv: stored speeds do not make a valid table; kept the current one"),

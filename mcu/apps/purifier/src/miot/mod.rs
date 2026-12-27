@@ -82,7 +82,7 @@ impl Properties for Appliance<SegmentPanel> {
                 Mode::Favorite => 2,
                 _ => 0,
             }),
-            (3, 4) => Int(self.io.pm.ok_or(code::FAILED)?.into()),
+            (3, 4) => Int(self.io.pm.ok_or(code::FAILED)?.1.into()),
             (3, 1) if indexed => Int(self.io.climate.ok_or(code::FAILED)?.1.into()),
             (3, 7) if indexed => Int(self.io.climate.ok_or(code::FAILED)?.0.into()),
             // Volatile defaults from a blank simulated EEPROM.

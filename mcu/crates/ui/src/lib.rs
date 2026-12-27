@@ -35,6 +35,7 @@ pub mod ring;
 pub mod screens;
 mod status;
 pub mod ui;
+pub use status::SecondaryReading;
 
 pub use ui::{
     ConfirmAction, Frame, Function, HoldAction, NetUi, Note, Overlay, QrRefused, Status, Ui,

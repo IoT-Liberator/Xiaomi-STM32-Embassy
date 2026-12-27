@@ -36,10 +36,10 @@ zeros, labels the measurement and adds a bar of four segments.
 | **Higher PM10 or TVOC** | — | — | <img src="images/4-pro/xiaomi/second-reading.png" alt="4 Pro: Higher PM10 or TVOC" width="128"> | <img src="images/elite/xiaomi/second-reading.png" alt="Elite: Higher PM10 or TVOC" width="128"> | <img src="images/smartmi/xiaomi/second-reading.png" alt="ZA1: Higher PM10 or TVOC" width="128"> | <img src="../sim/golden/ui/4pro_main_high.png" alt="Rust UI: Higher PM10 or TVOC" width="128"> |
 | **Wi-Fi unprovisioned** | <img src="images/3h/xiaomi/network-unprovisioned.png" alt="3H: Wi-Fi unprovisioned" width="128"> | <img src="images/4/xiaomi/network-unprovisioned.png" alt="4: Wi-Fi unprovisioned" width="128"> | <img src="images/4-pro/xiaomi/network-unprovisioned.png" alt="4 Pro: Wi-Fi unprovisioned" width="128"> | <img src="images/elite/xiaomi/network-unprovisioned.png" alt="Elite: Wi-Fi unprovisioned" width="128"> | <img src="images/smartmi/xiaomi/network-unprovisioned.png" alt="ZA1: Wi-Fi unprovisioned" width="128"> | <img src="../sim/golden/ui/net_unprovisioned.png" alt="Rust UI: Wi-Fi unprovisioned" width="128"> |
 
-- **Bar:** the original one shows PM10 on the 4 Pro and Elite, and TVOC on ZA1.
-  So does the Rust UI, with the name above the bar. On the 3H and 4 it follows
-  PM2.5. The original screens of the row on PM10 and TVOC have 6 µg/m³ PM2.5 and
-  48% humidity.
+- The original screens show PM10 on 4 Pro and Elite, and TVOC on ZA1.
+  The Rust [bar](UI_OLED.md) labels a unitless index COARSE. The label
+  PM10 requires an identified mass channel. The original secondary
+  reading examples have 6 µg/m³ PM2.5 and 48% humidity.
 - **Function icons:** beside the PM2.5 label, while the ionizer, plasma, UV or
   child lock is on.
 - **Fahrenheit:** the unit changes independently of the particle reading. The

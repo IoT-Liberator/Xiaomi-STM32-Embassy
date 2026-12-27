@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- All OLED models use the [Elite key pitch](docs/DRIVER_BUZZER.md).
+  The four piezo outputs play a short acknowledgement.
+
+- All seven purifiers use [local Auto control](docs/AUTO_CURVE.md). The
+  3C and 4 Lite remain simulation targets. A host can tune OLED models.
+- The [OLED bar](docs/UI_OLED.md) follows fresh sensor channels and labels
+  a dimensionless coarse index separately from PM10 mass.
+- The 4 and 4 Pro retain filter diagnostics and accounting at all speeds.
+  Missing tag data no longer limits the motor to 600 RPM.
+
 ## 0.9.4
 
 An [earlier build](docs/UNITS.md) ran on two 3H units and one 4 Pro.
@@ -54,7 +66,7 @@ In detail:
 - **Elite and Smartmi**: the [air-quality light and the light behind the keys](docs/MIIO_PARITY.md#lights).
 - **Elite**: the motor has its supply before the clock. The plasma stage stays off
   in Sleep until it is switched on there.
-- **3H and 4**: Auto [ends a change one step early](docs/AUTO_CURVE.md#3h-and-4-near-a-limit)
+- **3H and 4**: Auto [ends a change one step early](docs/AUTO_CURVE.md)
   near a limit and looks at the air every ten seconds, as the originals.
 - **3H**: PM2.5 of an H42 sensor is [converted](docs/DRIVER_PMS.md#h42-calibration) as on the
   original. A raw 300 reads 215 µg/m³.

@@ -1,6 +1,6 @@
 //! The curve itself: anchors, gamma, offset and cap, against a reference in f64.
 use super::{Y, params};
-use purifier_core::curve::{self, CurveParams, STOCK_X};
+use purifier_core::curve::{self, CurveParams, PM25_ANCHORS};
 
 fn reference(xs: [i16; 6], ys: [u16; 6], params: CurveParams, pm: f64) -> f64 {
     let gamma = f64::from(params.gamma_x100) / 100.0;
@@ -21,7 +21,7 @@ fn reference(xs: [i16; 6], ys: [u16; 6], params: CurveParams, pm: f64) -> f64 {
 fn the_curve_passes_the_anchors_for_every_gamma() {
     for g in [60, 100, 200] {
         let p = params(g, 0, 5);
-        let x = p.shifted(STOCK_X).unwrap();
+        let x = p.shifted(PM25_ANCHORS).unwrap();
         for i in 0..6 {
             let pm = u16::try_from(x[i]).unwrap() * 10;
             assert_eq!(curve::command(x, Y, p, pm), Y[i], "gamma {g} anchor {i}");
@@ -35,7 +35,7 @@ fn the_curve_follows_the_f64_reference_within_one_unit_and_never_falls() {
         for offset in [-20, -5, 0, 15, 40] {
             for cap in 0..=5 {
                 let p = params(g, offset, cap);
-                let Some(x) = p.shifted(STOCK_X) else {
+                let Some(x) = p.shifted(PM25_ANCHORS) else {
                     continue;
                 };
                 let mut last = 0;
@@ -55,23 +55,23 @@ fn the_curve_follows_the_f64_reference_within_one_unit_and_never_falls() {
 }
 
 #[test]
-fn the_curve_has_the_documented_values_at_10_and_55() {
-    for (g, at10, at55) in [(100, 499, 1035), (160, 441, 945), (60, 569, 1120)] {
+fn the_curve_interpolates_at_10_and_hits_the_anchor_at_55() {
+    for (g, at10) in [(100, 580), (160, 515), (60, 641)] {
         let p = params(g, 0, 5);
-        let x = p.shifted(STOCK_X).unwrap();
+        let x = p.shifted(PM25_ANCHORS).unwrap();
         assert!(curve::command(x, Y, p, 100).abs_diff(at10) <= 1, "g {g}");
-        assert!(curve::command(x, Y, p, 550).abs_diff(at55) <= 1, "g {g}");
+        assert_eq!(curve::command(x, Y, p, 550), 1600, "g {g}");
     }
 }
 
 #[test]
 fn the_cap_flattens_the_curve() {
     let p = params(100, 0, 2);
-    let x = p.shifted(STOCK_X).unwrap();
+    let x = p.shifted(PM25_ANCHORS).unwrap();
     assert_eq!(curve::command(x, Y, p, 2_000), 1_300);
     assert_eq!(curve::command(x, Y, p, 750), 1_300);
     let sleep = CurveParams::SLEEP_DEFAULT;
-    let x = sleep.shifted(STOCK_X).unwrap();
+    let x = sleep.shifted(PM25_ANCHORS).unwrap();
     for pm in [0, 100, 5_000, 10_000] {
         assert_eq!(curve::command(x, Y, sleep, pm), 390);
     }
@@ -79,36 +79,42 @@ fn the_cap_flattens_the_curve() {
 
 #[test]
 fn parameters_beyond_their_limits_are_refused_and_anchor_1_never_goes_below_10() {
-    assert!(params(100, -20, 5).shifted(STOCK_X).is_some());
-    assert!(params(100, 40, 5).shifted(STOCK_X).is_some());
-    assert!(params(100, -21, 5).shifted(STOCK_X).is_none());
-    assert!(params(100, 41, 5).shifted(STOCK_X).is_none());
-    // An offset that takes anchor 1 below 10 stops there, whatever the first limit of the board.
-    let four = [0, 20, 35, 55, 100, 150];
+    assert!(params(100, -20, 5).shifted(PM25_ANCHORS).is_some());
+    assert!(params(100, 40, 5).shifted(PM25_ANCHORS).is_some());
+    assert!(params(100, -21, 5).shifted(PM25_ANCHORS).is_none());
+    assert!(params(100, 41, 5).shifted(PM25_ANCHORS).is_none());
     for offset in [-20, -11, -10] {
-        let x = params(100, offset, 5).shifted(four).unwrap();
+        let x = params(100, offset, 5).shifted(PM25_ANCHORS).unwrap();
         assert_eq!(x, [0, 10, 25, 45, 90, 140], "{offset}");
     }
-    assert_eq!(params(100, -20, 5).shifted(STOCK_X).unwrap()[1], 15);
-    // With x₂ = 36 and offset 0 the segment is 1 wide.
-    let x2_36 = curve::anchor_x(Some(36));
-    assert_eq!(x2_36[2], 36);
-    assert!(params(100, 0, 5).shifted(x2_36).is_some());
-    let x2_114 = curve::anchor_x(Some(114));
-    assert!(params(100, 0, 5).shifted(x2_114).is_some());
-    assert!(params(59, 0, 5).shifted(STOCK_X).is_none());
-    assert!(params(201, 0, 5).shifted(STOCK_X).is_none());
-    assert!(params(100, 0, 6).shifted(STOCK_X).is_none());
+    assert!(params(59, 0, 5).shifted(PM25_ANCHORS).is_none());
+    assert!(params(201, 0, 5).shifted(PM25_ANCHORS).is_none());
+    assert!(params(100, 0, 6).shifted(PM25_ANCHORS).is_none());
 }
 
 #[test]
-fn anchor_2_is_the_stored_threshold_within_36_to_114_and_the_curve_hits_it() {
-    assert_eq!(curve::anchor_x(Some(35))[2], 75);
-    assert_eq!(curve::anchor_x(Some(115))[2], 75);
-    assert_eq!(curve::anchor_x(None)[2], 75);
-    for x2 in [36u16, 114] {
-        let p = params(100, 0, 5);
-        let x = p.shifted(curve::anchor_x(Some(u32::from(x2)))).unwrap();
-        assert_eq!(curve::command(x, Y, p, x2 * 10), Y[2], "x2 {x2}");
+fn integer_linear_curve_rounds_half_up_and_obeys_the_cap_at_boundaries() {
+    let p = CurveParams::AUTO_DEFAULT;
+    let x = p.shifted(PM25_ANCHORS).unwrap();
+    let y = [100, 101, 200, 201, 202, 203];
+    for (pm, expect) in [
+        (0, 100),
+        (99, 100),
+        (100, 101),
+        (199, 101),
+        (200, 101),
+        (350, 200),
+        (1500, 203),
+    ] {
+        assert_eq!(curve::command(x, y, p, pm), expect, "pm={pm}");
     }
+    let capped = params(100, 0, 1);
+    for pm in [100, 200, 201, 350, 1500, u16::MAX] {
+        assert_eq!(curve::command(x, y, capped, pm), 101);
+    }
+    // A wide, valid segment can place the two factors close to the u16 maximum.
+    let wide = [0, 6_554, 8_000, 10_000, 12_000, 14_000];
+    let tall = [1, u16::MAX, u16::MAX, u16::MAX, u16::MAX, u16::MAX];
+    let want = reference(wide, tall, p, f64::from(u16::MAX) / 10.0).round();
+    assert!((f64::from(curve::command(wide, tall, p, u16::MAX)) - want).abs() < f64::EPSILON);
 }

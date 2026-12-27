@@ -32,7 +32,7 @@ See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves
 | `91:21` identify on the display | yes | yes | yes | yes | yes |
 | `91:21` identify with a sound | yes | yes | yes | yes | yes |
 | `91:30` curve state | yes | yes | yes | yes | yes |
-| Auto and Sleep as the original until a curve is written | yes | yes | yes | yes | yes |
+| Sleep defaults to the minimum | yes | yes | yes | yes | yes |
 | `91:31` curve with its gamma | yes | yes | yes | yes | yes |
 | Coarse particles hold the curve up | N | yes | N | yes | N |
 | `91:33` settings on a condition | yes | yes | yes | yes | yes |
@@ -49,7 +49,7 @@ See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves
 
 - **I** This model has no ionizer.
 - **K** The keys of this model have no light of their own.
-- **N** The original of this model does not look at coarse particles.
+- **N** This model has no verified coarse particle index.
 - **S** The sensor of this model sends neither. It takes H44 frames only.
 - **T** The original of this model does not count them.
 - **U** This model has no UV lamp.

@@ -4,9 +4,13 @@
 //! The machine starts without a host on the link; a step brings it up.
 
 mod harness;
-use harness::{image::slot_without_host, profile::hz, sim::{MiioLink, SlotSim}};
+use harness::{
+    image::slot_without_host,
+    profile::hz,
+    sim::{MiioLink, SlotSim},
+};
 
-const DEMAND_HZ: u32 = hz::AUTO;
+const DEMAND_HZ: u32 = hz::LOWEST;
 // RECORD_ADDR from mcu/boards/purifier-boards/src/boot/retained_state/ram.rs, MAGIC and LIMIT
 // from mcu/crates/purifier-core/src/boot.rs.
 const RECORD: u32 = 0x2003_FFF0;
@@ -52,7 +56,8 @@ fn a_fresh_start_counts_one_attempt_and_marks_it_healthy() {
     record_should_be(&s, ONE);
     host_comes_up(&mut s);
     wait_for_healthy_record(&mut s);
-    s.wait_for_clock(DEMAND_HZ, 3000).expect("fan did not start");
+    s.wait_for_clock(DEMAND_HZ, 3000)
+        .expect("fan did not start");
 }
 
 #[test]
@@ -83,7 +88,8 @@ fn a_damaged_record_is_a_fresh_start() {
     s.write32(RECORD, 0xB07A_0300);
     s.run(500);
     record_should_be(&s, ONE);
-    s.wait_for_clock(DEMAND_HZ, 3000).expect("fan did not start");
+    s.wait_for_clock(DEMAND_HZ, 3000)
+        .expect("fan did not start");
 }
 
 #[test]

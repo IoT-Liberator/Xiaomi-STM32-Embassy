@@ -1,4 +1,4 @@
-//! Filter wear, authenticated usage and limits with no readable tag.
+//! Filter wear, authenticated usage and motor startup with and without a tag.
 mod harness;
 
 #[path = "filter/filter_tag.rs"]
@@ -37,8 +37,8 @@ macro_rules! transfer_filter_scenarios {
 }
 
 transfer_filter_scenarios! { [mb5, vb4] {
-    filter_tag::needs_a_tag_for_the_top_favorite,
-    filter_tag::needs_a_readable_tag_above_600,
+    filter_tag::favorite_speed_does_not_depend_on_the_reader,
+    filter_tag::tag_authentication_changes_accounting_not_motor_speed,
     filter_tag::describes_its_filter,
     filter_tag::leaves_a_silent_tag_alone,
     filter_tag::resets_a_hanging_reader,

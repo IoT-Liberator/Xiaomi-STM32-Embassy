@@ -154,6 +154,10 @@ fn compare(
                 "{id} INTENTIONAL_DIFFERENCE ContactStopMs OEM-reference={original_stop_ms} candidate-required={}",
                 CANDIDATE_STOP.first_zero_ms,
             );
+            eprintln!(
+                "{id} INTENTIONAL_DIFFERENCE AutoClockHz OEM-reference={} candidate-required={}",
+                expected.original_auto_hz, expected.candidate_auto_hz,
+            );
             if let Some(clock) = sample.normal_off {
                 if clock != idle {
                     success = false;
@@ -174,7 +178,7 @@ fn compare(
                     "{id} INTENTIONAL_DIFFERENCE InitialThreeHzMs OEM={initial_three_hz_ms} candidate-required=0"
                 );
             }
-            for (case, observed, expected) in sample.samples(expected.auto_hz, &stop) {
+            for (case, observed, expected) in sample.samples(expected.original_auto_hz, &stop) {
                 let status = match original(pin, case, observed, expected, registry) {
                     Verdict::Pass => "PASS",
                     Verdict::Expected => "OEM_EXPECTED_FAIL",
@@ -238,7 +242,9 @@ pub fn check_candidate(
                 success = false;
                 eprintln!("{id} CANDIDATE_FAIL missing OFF observation");
             }
-            for (case, observed, expected) in sample.samples(expected.auto_hz, &CANDIDATE_STOP) {
+            for (case, observed, expected) in
+                sample.samples(expected.candidate_auto_hz, &CANDIDATE_STOP)
+            {
                 let status = if observed == expected {
                     "PASS"
                 } else {
@@ -288,7 +294,7 @@ fn an_exception_matches_one_image_and_failure_only() {
         version: pin.version.clone(),
         power: true,
         pm: 74,
-        running: 212,
+        running: if stop == 1 { 410 } else { 212 },
         off: true,
         still_off: true,
         normal_off: Some(0),
@@ -306,7 +312,14 @@ fn an_exception_matches_one_image_and_failure_only() {
     assert!(!compare(&pin, Ok(good(1027)), Ok(no_off(1)), &[]));
     assert!(compare(&pin, Ok(good(1027)), Ok(good(1)), &[]));
     for candidate in [
-        good(1027),
+        Observation {
+            running: 212,
+            ..good(1)
+        },
+        Observation {
+            running: 410,
+            ..good(1027)
+        },
         Observation {
             open_starts: 1,
             ..good(1)
@@ -393,7 +406,7 @@ fn the_4_lite_opening_transition_is_exact_and_reference_only() {
         version: "0058".into(),
         power: true,
         pm: 74,
-        running: 279,
+        running: 321,
         off: true,
         still_off: true,
         normal_off: Some(0),
@@ -401,6 +414,7 @@ fn the_4_lite_opening_transition_is_exact_and_reference_only() {
     };
     let reference = || Observation {
         stop_ms: Some(345),
+        running: 279,
         open_starts: 1,
         initial_three_hz_ms: 344,
         ..stopped()

@@ -144,7 +144,9 @@ pub(super) struct Expectations {
     pub(super) running_polls: Cadence,
     pub(super) offline_reports: Plan,
     pub(super) cloud_reports: Plan,
-    pub(super) auto_hz: u32,
+    // Clock at PM2.5 = 74 after 18 s, measured in whole timer Hz.
+    pub(super) original_auto_hz: u32,
+    pub(super) candidate_auto_hz: u32,
     original_stop_ms: NetworkTiming,
     original_opening: OriginalOpening,
 }
@@ -245,7 +247,8 @@ static MB3: Expectations = Expectations {
     running_polls: Cadence::fixed(180),
     offline_reports: MB3_OFFLINE,
     cloud_reports: MB3_CLOUD,
-    auto_hz: 97,
+    original_auto_hz: 97,
+    candidate_auto_hz: 432,
     original_stop_ms: NetworkTiming::new(1300, 1263),
     original_opening: OriginalOpening::Stops,
 };
@@ -273,7 +276,8 @@ static MEB1: Expectations = Expectations {
     running_polls: Cadence::sampled(220, 200..=240),
     offline_reports: SILENT,
     cloud_reports: MEB1_CLOUD,
-    auto_hz: 313,
+    original_auto_hz: 313,
+    candidate_auto_hz: 328,
     original_stop_ms: NetworkTiming::new(519, 508),
     original_opening: OriginalOpening::Stops,
 };
@@ -299,7 +303,8 @@ static MB5: Expectations = Expectations {
     running_polls: Cadence::fixed(140),
     offline_reports: MB5_OFFLINE,
     cloud_reports: MB5_CLOUD,
-    auto_hz: 312,
+    original_auto_hz: 312,
+    candidate_auto_hz: 339,
     original_stop_ms: NetworkTiming::new(1084, 1060),
     original_opening: OriginalOpening::Stops,
 };
@@ -325,7 +330,8 @@ static VB4: Expectations = Expectations {
     running_polls: Cadence::fixed(140),
     offline_reports: VB4_OFFLINE,
     cloud_reports: VB4_CLOUD,
-    auto_hz: 262,
+    original_auto_hz: 262,
+    candidate_auto_hz: 295,
     original_stop_ms: NetworkTiming::new(955, 891),
     original_opening: OriginalOpening::IdleClock {
         version: "0027",
@@ -361,7 +367,8 @@ static ZA1: Expectations = Expectations {
     running_polls: Cadence::fixed(400),
     offline_reports: SILENT,
     cloud_reports: ZA1_CLOUD,
-    auto_hz: 425,
+    original_auto_hz: 425,
+    candidate_auto_hz: 383,
     original_stop_ms: NetworkTiming::new(87, 97),
     original_opening: OriginalOpening::IdleClock {
         version: "0021",
@@ -391,7 +398,8 @@ static MB4: Expectations = Expectations {
     running_polls: Cadence::fixed(160),
     offline_reports: MB4_OFFLINE,
     cloud_reports: MB4_CLOUD,
-    auto_hz: 212,
+    original_auto_hz: 212,
+    candidate_auto_hz: 410,
     original_stop_ms: NetworkTiming::new(1027, 1048),
     original_opening: OriginalOpening::Stops,
 };
@@ -417,7 +425,8 @@ static MB4A: Expectations = Expectations {
     running_polls: Cadence::fixed(200),
     offline_reports: MB4A_OFFLINE,
     cloud_reports: MB4A_CLOUD,
-    auto_hz: 212,
+    original_auto_hz: 212,
+    candidate_auto_hz: 410,
     original_stop_ms: NetworkTiming::new(322, 386),
     original_opening: OriginalOpening::Stops,
 };
@@ -450,7 +459,8 @@ static RMB1: Expectations = Expectations {
     running_polls: Cadence::sampled(220, 200..=280),
     offline_reports: SILENT,
     cloud_reports: RMB1_CLOUD,
-    auto_hz: 279,
+    original_auto_hz: 279,
+    candidate_auto_hz: 321,
     original_stop_ms: NetworkTiming::new(345, 347),
     // This original briefly passes through 3 Hz and still ends at zero.
     original_opening: OriginalOpening::BriefThreeHz {

@@ -2,12 +2,12 @@
 //!
 //! **Auto to RPM.** On 3H, sensors/particles/identified.rs sends PM_READING
 //! to runtime/control.rs. update_demand passes it through Appliance::step
-//! in lib.rs to Cycle::step. In mcu/crates/purifier-core/src, `controller.rs` selects
-//! Auto RPM in `demand_for_frame`. For 3H, `hz_speed_table.rs` supplies
-//! `original_band` and `original_auto_rpm`. Only the optional curve uses
-//! the minute mean. The curve
-//! and startup hold are in `crates/purifier-runtime/src/cycle.rs`. Its sibling
-//! `curve_run.rs` applies the configured limits. Here `runtime/control.rs`
+//! in lib.rs to Cycle::step. In mcu/crates/purifier-runtime/src,
+//! `cycle.rs` holds startup until settings arrive. Its sibling `curve_run.rs`
+//! uses fresh PM2.5 until the minute mean is ready. In purifier-core/src,
+//! `curve.rs` interpolates the six speeds and `demand_ramp.rs` advances the
+//! command every 100 ms. The 3H controller converts clock units to RPM.
+//! Here `runtime/control.rs`
 //! publishes 3H demand in `update_demand`. MotorPort::requested reads
 //! DEMAND_RPM through door::requested, which rejects a cancelled request. Other boards publish a speed together
 //! with their switched outputs via `motor/outputs.rs`. They withdraw that command

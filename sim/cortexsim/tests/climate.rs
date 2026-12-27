@@ -2,7 +2,11 @@
 //! climate fault.
 
 mod harness;
-use harness::{image::slot_with_host, profile::hz, sim::{MiioLink, SlotSim}};
+use harness::{
+    image::{slot_with_clean_air, slot_with_host},
+    profile::hz,
+    sim::{MiioLink, SlotSim},
+};
 
 const NONE: &str = "-4004";
 
@@ -96,24 +100,37 @@ fn corrupt_frames_are_never_reported() {
     let t0 = s.now_ms();
     while s.now_ms() - t0 < 3000 {
         let (t, h) = climate_now(&mut s);
-        assert!(["23.4", NONE].contains(&t.as_str()) && ["40", NONE].contains(&h.as_str()), "corrupt reading reported ({t}, {h})");
+        assert!(
+            ["23.4", NONE].contains(&t.as_str()) && ["40", NONE].contains(&h.as_str()),
+            "corrupt reading reported ({t}, {h})"
+        );
         s.run(100);
     }
-    assert!(s.b.sht.borrow().frames_read - before >= 3, "the sensor was not read while corrupt");
+    assert!(
+        s.b.sht.borrow().frames_read - before >= 3,
+        "the sensor was not read while corrupt"
+    );
 }
 
 #[test]
 fn a_silent_sensor_is_reported_as_no_reading_and_as_a_fault() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.establish();
     wait_for_climate(&mut s, 215, 400, 5000);
     // A reading comes before the settings are restored and the fan starts;
     // the comparison needs a running fan.
-    s.wait_for_clock(hz::AUTO, 3000).expect("the fan did not start");
+    s.wait_for_clock(hz::LOWEST, 3000)
+        .expect("the fan did not start");
     let clock = s.clock();
     s.b.sht.borrow_mut().silent = true;
     wait_for_climate_fault(&mut s, true, 8000);
-    climate_stays(&mut s, true, true, 1500, "the no-reading state did not hold");
+    climate_stays(
+        &mut s,
+        true,
+        true,
+        1500,
+        "the no-reading state did not hold",
+    );
     assert_eq!(s.clock(), clock, "fan clock changed");
     s.b.sht.borrow_mut().silent = false;
     wait_for_climate_fault(&mut s, false, 6000);
@@ -126,7 +143,13 @@ fn a_sensor_that_never_answers_is_a_fault_from_boot() {
     s.b.sht.borrow_mut().silent = true;
     s.establish();
     wait_for_climate_fault(&mut s, true, 8000);
-    climate_stays(&mut s, true, true, 1500, "the no-reading state did not hold");
+    climate_stays(
+        &mut s,
+        true,
+        true,
+        1500,
+        "the no-reading state did not hold",
+    );
 }
 
 #[test]
@@ -148,11 +171,13 @@ fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
     }
     let t0 = s.now_ms();
     while s.b.sht.borrow().start_commands == 2 {
-        assert!(s.now_ms() - t0 < 10_000, "readings did not resume: no new start after bad frames");
+        assert!(
+            s.now_ms() - t0 < 10_000,
+            "readings did not resume: no new start after bad frames"
+        );
         s.run(100);
     }
     s.b.sht.borrow_mut().corrupt_crc = false;
     wait_for_climate_or(&mut s, 215, 400, 10_000, "readings did not resume");
     assert_eq!(s.b.sht.borrow().start_commands, 3, "unexpected start count");
 }
-

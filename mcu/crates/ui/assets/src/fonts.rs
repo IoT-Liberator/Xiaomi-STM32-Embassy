@@ -112,7 +112,7 @@ impl Fonts {
             ("PM", light, 56, &[DIGITS][..]),
             ("PM_SMALL", light, 47, &[DIGITS]),
             ("LABEL", regular, 11, &[DIGITS, "PM2.5:", "Do not unplug"]),
-            ("SECOND", medium, 8, &["PM10", "TVOC"]),
+            ("SECOND", medium, 8, &["PM10", "COARSE", "TVOC"]),
             ("TIMER", medium, 10, &[DIGITS, ":"]),
             ("CLIMATE", light, 20, &[DIGITS, "−"]),
             ("UNIT", regular, 10, &[DIGITS, "°CF%:"]),

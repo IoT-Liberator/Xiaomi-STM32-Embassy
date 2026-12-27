@@ -1,7 +1,7 @@
 //! Particle readings of Elite, 4, 4 Pro and Smartmi from the frames of their sensors.
 use super::Model;
 use drv_pms::{
-    Kind, Parser,
+    Kind, Parser, Reading,
     cubic::{self, AnswerParser, Identity},
 };
 use purifier_profiles::Hardware;
@@ -18,6 +18,8 @@ pub struct Sample {
     pub pm1: Option<u16>,
     /// See `pm1`.
     pub pm10: Option<u16>,
+    /// Physical PM10, µg/m³, when established by the current sensor's frame layout.
+    pub display_pm10: Option<u16>,
     /// Speed of the sensor's own fan, only from an H42 sensor.
     pub fan: Option<u16>,
 }
@@ -165,40 +167,45 @@ impl Particles {
             self.asking = Asking::Question(0, None);
         }
         let raw = frame.pm25();
-        let mut coarse = None;
         let pm25 = match (self.model.hardware(), kind) {
-            (Hardware::Meb1, Kind::H44) => {
-                let pm = raw.clamp(1, 600);
-                let index = if frame.error() & 15 == 1 {
-                    let delta = frame.words()[2].saturating_sub(pm);
-                    (u32::from(delta) * 13 / 20) as u16
-                } else {
-                    frame.words()[3]
-                };
-                coarse = Some(CoarseIndex::from_raw(index));
-                pm
-            }
+            (Hardware::Meb1, Kind::H44) => raw.clamp(1, 600),
             (Hardware::Za1, Kind::H44) => raw.max(1),
             (Hardware::Mb3 | Hardware::Mb5 | Hardware::Vb4, Kind::H42) => drv_pms::stock_h42(raw),
-            (Hardware::Vb4, Kind::H44) if self.last == Some(Kind::H44) => {
-                // The autodetection frame sets the type only. Dedicated
-                // frames then populate the secondary word at bytes 10–11.
-                coarse = Some(CoarseIndex::from_raw(frame.words()[3]));
-                raw
-            }
             (_, Kind::H43) => match self.identity.calibration {
                 Some(coefficient) => cubic::uncalibrate(raw, coefficient),
                 None => raw,
             },
             _ => raw,
         };
+        let coarse = self.coarse_index(&frame, pm25);
         self.last = Some(kind);
         Some(Sample {
             pm25,
             coarse,
             pm1: frame.pm1(),
             pm10: frame.pm10(),
+            display_pm10: frame.physical_pm10(),
             fan: frame.fan_speed(),
         })
+    }
+
+    /// The H44 header is shared. Only these proven board and frame combinations
+    /// give a meaning to the secondary word.
+    fn coarse_index(&self, frame: &Reading, pm25: u16) -> Option<CoarseIndex> {
+        if frame.kind() != Kind::H44 {
+            return None;
+        }
+        let index = match self.model.hardware() {
+            Hardware::Meb1 if frame.error() & 15 == 1 => {
+                let delta = frame.words()[2].saturating_sub(pm25);
+                (u32::from(delta) * 13 / 20) as u16
+            }
+            Hardware::Meb1 => frame.words()[3],
+            // The first H44 frame sets the type. The next one populates the
+            // index at bytes 10–11. A different frame kind loses the index at once.
+            Hardware::Vb4 if self.last == Some(Kind::H44) => frame.words()[3],
+            _ => return None,
+        };
+        Some(CoarseIndex::from_raw(index))
     }
 }

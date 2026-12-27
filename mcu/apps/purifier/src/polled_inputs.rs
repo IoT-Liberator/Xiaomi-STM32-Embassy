@@ -24,14 +24,16 @@ impl PolledInputs {
     }
 
     /// Only a complete, validated reading renews the common particle lifetime.
-    pub fn particles(&mut self, now_ms: u64, byte: Option<u8>) -> Option<u16> {
+    pub fn particles(&mut self, now_ms: u64, byte: Option<u8>) -> Option<(u64, u16)> {
         let now = Instant::from_millis(now_ms);
         if let Some(frame) = byte.and_then(|byte| self.parser.push(byte))
             && frame.error() == 0
         {
             self.particles.update(now, frame.reported_pm25());
         }
-        self.particles.current(now)
+        self.particles
+            .current_sample(now)
+            .map(|(at, pm)| (at.as_millis(), pm))
     }
 
     /// Sample before accepting key releases. The conservative six-second limit

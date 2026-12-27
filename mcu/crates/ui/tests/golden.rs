@@ -16,9 +16,10 @@ use std::path::PathBuf;
 
 use drv_ssd1327::{Brightness, Framebuffer, HEIGHT, WIDTH};
 use purifier_ui::ring::STEPS;
-use purifier_ui::screens::{BarKind, BrightnessView, Functions, ModeView, TempUnit};
+use purifier_ui::screens::{BrightnessView, Functions, ModeView, TempUnit};
 use purifier_ui::{
-    ConfirmAction, Function, HoldAction, NetUi, Note, Overlay, Profile, Status, Ui, art,
+    ConfirmAction, Function, HoldAction, NetUi, Note, Overlay, Profile, SecondaryReading, Status,
+    Ui, art,
 };
 
 /// Time of every scene: before the first burn-in shift, panel awake.
@@ -28,10 +29,10 @@ const T0: u64 = 20_000;
 pub const PAYLOAD: &str = "0000-000-0000";
 pub const MANUAL: &str = "00000000000";
 
-const FOUR: Profile = Profile::new(true, BarKind::Pm25, &art::FOUR);
-const FOUR_PRO: Profile = Profile::new(true, BarKind::Pm10, &art::FOUR_PRO);
-const ELITE: Profile = Profile::new(true, BarKind::Pm10, &art::ELITE);
-const SMARTMI: Profile = Profile::new(false, BarKind::Tvoc, &art::SMARTMI);
+const FOUR: Profile = Profile::new(true, &art::FOUR);
+const FOUR_PRO: Profile = Profile::new(true, &art::FOUR_PRO);
+const ELITE: Profile = Profile::new(true, &art::ELITE);
+const SMARTMI: Profile = Profile::new(false, &art::SMARTMI);
 
 fn base() -> Status {
     Status {
@@ -46,7 +47,7 @@ fn base() -> Status {
         door_open: false,
         cover_open: false,
         functions: Functions::default(),
-        second: None,
+        secondary: None,
         fault: None,
         update: None,
         brightness: BrightnessView::Bright,
@@ -297,20 +298,25 @@ fn models(v: &mut Scenes) {
         ("za1", SMARTMI),
     ] {
         let (ion, plasma) = (name.starts_with('4'), name == "elite");
+        let second = |high| match name {
+            "4pro" | "elite" => Some(SecondaryReading::Coarse(if high { 30 } else { 8 })),
+            "za1" => Some(SecondaryReading::Tvoc(if high { 350 } else { 60 })),
+            _ => None,
+        };
         let status = Status {
             functions: Functions {
                 ionizer: ion,
                 plasma,
                 uv: plasma,
             },
-            second: Some(0),
+            secondary: second(false),
             ..base()
         };
         if name != "3h" {
             v.on(&format!("{name}_main"), profile, status, Shown::None);
             let high = Status {
                 pm25: Some(135),
-                second: Some(2),
+                secondary: second(true),
                 ..status
             };
             v.on(&format!("{name}_main_high"), profile, high, Shown::None);

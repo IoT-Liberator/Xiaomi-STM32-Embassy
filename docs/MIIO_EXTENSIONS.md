@@ -231,10 +231,10 @@ disabled, except during MCU update hold. The other models play their key [tone](
 
 ## 5. Curves and conditional settings
 
-The [curve](AUTO_CURVE.md) is there on all five models and waits for its
-parameters. Until the first accepted `91:31`, Auto and Sleep keep the original
-steps and field 5 of `91:30` is 0. A restart of the controller sets it back to 0
-and forgets the parameters, so a host sends both sets again when it sees that.
+The [curve](AUTO_CURVE.md) runs locally on all five OLED models once
+the speed table is ready. Field 5 of `91:30` then reads 1. The controller
+forgets custom parameters at restart. Check the Auto and Sleep revision
+fields independently. Zero means the local default, even with field 5 set.
 Speeds are in the unit of the board, Hz of the fan clock on 3H and RPM elsewhere.
 
 All four records use quoted comma-separated decimal fields. `-` denotes an

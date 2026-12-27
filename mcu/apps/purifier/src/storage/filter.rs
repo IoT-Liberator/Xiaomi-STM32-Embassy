@@ -8,7 +8,7 @@
 use crate::storage::eeprom::{self, FilterId};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use embassy_time::{Duration, Ticker, Timer};
-use purifier_core::{FilterLife, Wear, WearBands, curve};
+use purifier_core::{FilterLife, Wear, WearBands, indicator};
 use purifier_sensors::filter::{Accounting, accept_replacement_or_newer};
 
 const VALID: u32 = 1 << 31;
@@ -41,10 +41,10 @@ fn latest_pm() -> Option<u16> {
 
 /// The wear bands of this unit: the stock PM2.5 limits with the EEPROM "good" threshold.
 fn bands() -> WearBands {
-    let [_, b1, b2, b3, b4, b5] = curve::anchor_x(crate::storage::eeprom::value(
+    let limits = indicator::mb3_pm25_limits(crate::storage::eeprom::value(
         crate::storage::eeprom::Cell::AQI_GOOD,
     ));
-    WearBands::from_thresholds([b1, b2, b3, b4, b5]).unwrap_or(STOCK_BANDS)
+    WearBands::from_thresholds(limits).unwrap_or(STOCK_BANDS)
 }
 
 const STOCK_BANDS: WearBands = match WearBands::from_thresholds(purifier_boards::STOCK_PM25_BANDS) {

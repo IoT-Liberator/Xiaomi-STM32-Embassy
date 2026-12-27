@@ -1,12 +1,12 @@
 //! Panel frames, key combinations, status lights and motor fault recovery.
 mod harness;
 
+#[path = "display/keys.rs"]
+mod keys;
 #[path = "display/oled_frames.rs"]
 mod oled_frames;
 #[path = "display/panel_and_lights.rs"]
 mod panel_and_lights;
-#[path = "display/keys.rs"]
-mod keys;
 
 crate::scenarios! { [mb3] {
     oled_frames::panel_starts_like_stock_and_shows_the_boot_screen,
@@ -27,6 +27,18 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     panel_and_lights::shows_the_pictures_of_the_model,
     panel_and_lights::a_local_power_cycle_clears_the_motor_latch,
 } }
+
+mod interchangeable_sensor {
+    crate::scenarios! { [mb3, mb5, vb4] {
+        oled_frames::the_bar_tracks_fresh_pm10_and_falls_back_to_pm25,
+    } }
+}
+
+mod coarse_sensor {
+    crate::scenarios! { [vb4] {
+        oled_frames::the_4_pro_bar_follows_the_verified_sensor_kind,
+    } }
+}
 
 mod lit_keys {
     crate::scenarios! { [meb1, za1] {

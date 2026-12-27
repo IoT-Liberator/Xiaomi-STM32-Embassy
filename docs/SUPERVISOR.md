@@ -24,8 +24,8 @@ determine the waveform at the board boundary.
 | --- | ---: | --- | --- |
 | 3H | 388–2,200 | TIM5 CH2, 97–550 Hz | Whole Hz, four RPM per Hz |
 | Elite | 470–1,700 | TIM3 CH2, active low | Supply must be ready before the clock starts |
-| 4 | 450–2,000 | TIM2 CH2 | [Filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi) required above 600 RPM |
-| 4 Pro | 490–1,650 | TIM4 CH3 | Filter tag required above 600 RPM |
+| 4 | 450–2,000 | TIM2 CH2 | 500 ms at minimum on start |
+| 4 Pro | 490–1,650 | TIM4 CH3 | 500 ms at minimum on start |
 | Smartmi | 420–2,150 | TIM2 CH2 | No filter-dependent speed cap |
 
 On the [four boards with switched outputs](../mcu/apps/purifier/src/lib.rs) the limits come

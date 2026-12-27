@@ -26,7 +26,9 @@ fn every_string_drawn_has_its_glyphs() {
     }
     assert!(a::NAME.covers("Child lock") && a::NAME.covers("Unlocked"));
     assert!(a::LABEL.covers("PM2.5") && a::LABEL.covers("Do not unplug"));
-    assert!(a::SECOND.covers("PM10") && a::SECOND.covers("TVOC"));
+    for label in ["PM10", "COARSE", "TVOC"] {
+        assert!(a::SECOND.covers(label), "{label}");
+    }
     assert!(a::CLIMATE.covers("\u{2212}0123456789"));
     assert!(a::UNIT.covers("\u{b0}C\u{b0}F%"));
     assert!(a::UPDATE.covers("0123456789%") && a::PERCENT_SIGN.covers("%"));

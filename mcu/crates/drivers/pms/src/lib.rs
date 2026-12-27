@@ -106,10 +106,16 @@ impl Reading {
     pub fn pm1(&self) -> Option<u16> {
         self.full().then(|| self.word(0))
     }
-    /// PM10 at CF=1, µg/m³. Not sent by header-0x43 sensors.
+    /// The CF=1 PM10 field reported by the legacy service, µg/m³.
     #[must_use]
     pub fn pm10(&self) -> Option<u16> {
         self.full().then(|| self.word(2))
+    }
+    /// Physical PM10 at CF=1, µg/m³, from a frame with a known layout.
+    /// A generic H44 header does not establish the concentration layout.
+    #[must_use]
+    pub fn physical_pm10(&self) -> Option<u16> {
+        matches!(self.kind, Kind::H42).then(|| self.word(2))
     }
     /// Speed of the sensor's own fan, in the sensor's unit (about 620 while running). Only the
     /// header-0x42 sensor sends it, in word 3 where the manual puts atmospheric PM1.0: it rises

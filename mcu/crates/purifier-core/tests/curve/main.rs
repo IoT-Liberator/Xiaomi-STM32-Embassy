@@ -1,10 +1,8 @@
 //! The curve of Auto and Sleep (`docs/AUTO_CURVE.md`), from the PM2.5 readings to the demand, one
 //! file for each step. Here is what more than one of them needs.
-use purifier_core::curve::{CurveParams, STOCK_X};
 use purifier_core::mean::{self, Pm25Mean};
-use purifier_core::{
-    AutoStep, Mode, MotorParams, MotorParamsRaw, Settings, SpeedTable, SpeedTableRaw,
-};
+use purifier_core::{Mode, MotorParams, MotorParamsRaw, Settings, SpeedTable, SpeedTableRaw};
+use purifier_core::{curve::CurveParams, indicator::MB3_PM25_LIMITS};
 
 mod commands;
 mod demand_ramp;
@@ -48,22 +46,13 @@ fn table(y: [u16; 6]) -> SpeedTable {
         min_change_interval_ms: 500,
     })
     .unwrap();
-    let mut from = 0;
     SpeedTable::new(
         SpeedTableRaw {
             manual_hz: [600, 1000, 1600],
             sleep_hz: y[0],
             favorite_hz: [1000; 15],
-            auto_steps: core::array::from_fn(|i| {
-                let step = AutoStep {
-                    pm25_at_least: from,
-                    hz: y[i],
-                };
-                from = STOCK_X.get(i + 1).map_or(0, |x| x + 1);
-                step
-            }),
-            auto_low_hz: y[0],
-            auto_no_reading_hz: y[0],
+            auto_hz: y,
+            indicator_limits: MB3_PM25_LIMITS,
         },
         motor,
     )

@@ -1,0 +1,17 @@
+Board: mb5
+Suite: curve
+Fails: mb5::auto_uses_fresh_samples_then_the_minute_mean: mb5: the default curve did not use fresh particles before the mean
+
+--- a/mcu/crates/purifier-runtime/src/curve_run.rs
++++ b/mcu/crates/purifier-runtime/src/curve_run.rs
+@@ -50,9 +50,7 @@
+         let set = ctl.current_set();
+         let pm25_avg_x10 = self.mean.mean_x10(now_ms);
+         let pm25_x10 = match set {
+-            Some(CurveSet::Auto) => {
+-                pm25_avg_x10.or_else(|| self.mean.current(now_ms).map(|pm| pm.saturating_mul(10)))
+-            }
++            Some(CurveSet::Auto) => pm25_avg_x10,
+             Some(CurveSet::Sleep) if ctl.curve(CurveSet::Sleep).rev != 0 => pm25_avg_x10,
+             _ => None,
+         };

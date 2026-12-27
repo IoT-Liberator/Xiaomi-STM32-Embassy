@@ -1,5 +1,4 @@
-//! The filter's tag and its reader: the limit of the speed without a tag, the use that is
-//! written to it, what it says about the filter, and a tag or a reader that does not answer.
+//! The filter tag, reader and accounting, including faults and recovery.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -13,46 +12,89 @@ use crate::harness::{
     sim::{Machine, MiioLink, TransferSim},
 };
 
-/// The reader is optional, and the top Favorite level needs a tag.
-pub fn needs_a_tag_for_the_top_favorite() {
+/// With or without a reader, the first half-second protects startup and then
+/// the motor reaches the requested Favorite speed.
+pub fn favorite_speed_does_not_depend_on_the_reader() {
     let id = crate::harness::image::board_id();
-    for (reader, tag, rpm) in [(false, false, Some("600")), (true, true, None)] {
+    let (minimum_hz, maximum_rpm) = if id == "vb4" {
+        (122, 1650)
+    } else {
+        (112, 2000)
+    };
+    for (reader, tag) in [(false, false), (true, true)] {
         let mut s = transfer_with(id, |o| (o.reader, o.filter_tag) = (reader, tag));
         s.establish();
-        s.set(2, 1, "true");
-        s.run(1000);
-        s.set(9, 5, "11");
-        s.set(2, 4, "2");
+        assert_eq!(s.set(2, 1, "false"), 0);
+        assert_eq!(s.set(9, 5, "11"), 0);
+        assert_eq!(s.set(2, 4, "2"), 0);
         s.run(700);
-        let v = s.get(9, 4);
-        match rpm {
-            Some(r) => assert_eq!(v, r, "no reader"),
-            None => assert!(v.parse::<u32>().unwrap() > 600, "with a tag: {v}"),
+        assert_eq!(s.clock(), 0);
+
+        s.b.host
+            .queue
+            .push_back("down set_properties 2 1 true".into());
+        for _ in 0..200 {
+            s.run(5);
+            if s.clock() > 0 {
+                break;
+            }
         }
+        assert!(
+            s.clock().abs_diff(minimum_hz) <= 1,
+            "{id} did not start at minimum"
+        );
+        for _ in 0..94 {
+            s.run(5);
+            assert!(
+                s.clock().abs_diff(minimum_hz) <= 1,
+                "{id} accelerated early"
+            );
+        }
+        s.run(700);
+        s.property(9, 4, &maximum_rpm.to_string());
+        assert!(
+            s.clock().abs_diff(maximum_rpm / 4) <= 1,
+            "{id} did not reach Favorite"
+        );
     }
 }
 
-pub fn needs_a_readable_tag_above_600() {
+/// Missing and unreadable tags remain visible in telemetry without limiting
+/// the motor in either Auto or Favorite.
+pub fn tag_authentication_changes_accounting_not_motor_speed() {
     let id = crate::harness::image::board_id();
-    // A tag, none, and one that refuses the password.
+    let maximum_rpm: u32 = if id == "vb4" { 1650 } else { 2000 };
     for (tag, wrong) in [(true, false), (false, false), (true, true)] {
         let mut s = transfer_with_tag(id, |o| o.filter_tag = tag);
+        {
+            let mut sensor = s.b.pms.borrow_mut();
+            sensor.header = 0x44;
+            sensor.pm25 = 180;
+        }
         if wrong {
-            s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().password = Password::Fixed([1, 2, 3, 4]);
+            s.b.rfid
+                .as_ref()
+                .unwrap()
+                .borrow_mut()
+                .tag
+                .as_mut()
+                .unwrap()
+                .password = Password::Fixed([1, 2, 3, 4]);
         }
         let fits = tag && !wrong;
         s.establish();
         s.set(2, 1, "true");
-        s.run(6000);
+        s.run(25_000);
         s.property(2, 2, if fits { "0" } else { "4" });
-        // Particles at 86: band 3.
         for mode in ["0", "2"] {
             s.set(9, 5, "11");
             s.set(2, 4, mode);
-            s.run(3000);
-            let v: u32 = s.get(9, 4).parse().unwrap();
-            assert_eq!(v > 600, fits, "{id} mode {mode}: {v}");
-            assert!(v >= 600);
+            s.run(1500);
+            s.property(9, 4, &maximum_rpm.to_string());
+            assert!(
+                s.clock().abs_diff(maximum_rpm / 4) <= 1,
+                "{id} mode {mode}: wrong motor clock"
+            );
         }
         s.property(4, 1, if fits { "100" } else { "-4004" });
         s.property(4, 4, if fits { "291" } else { "-4004" });
@@ -63,16 +105,44 @@ pub fn needs_a_readable_tag_above_600() {
 pub fn describes_its_filter() {
     let id = crate::harness::image::board_id();
     let mut s = transfer_with_tag(id, |_| {});
-    let pages = [[0xA1, 0x02, 0x0C, 0xFF], *b"0011", [0x17, 0x0B, 0x05, 0x00], [0, 1, 0xFE, 0x20]];
-    s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().pages[4..8].copy_from_slice(&pages);
+    let pages = [
+        [0xA1, 0x02, 0x0C, 0xFF],
+        *b"0011",
+        [0x17, 0x0B, 0x05, 0x00],
+        [0, 1, 0xFE, 0x20],
+    ];
+    s.b.rfid
+        .as_ref()
+        .unwrap()
+        .borrow_mut()
+        .tag
+        .as_mut()
+        .unwrap()
+        .pages[4..8]
+        .copy_from_slice(&pages);
     s.establish();
     s.run(2000);
-    let uid = s.b.rfid.as_ref().unwrap().borrow().tag.as_ref().unwrap().uid();
-    let hex = |b: &mut dyn Iterator<Item = u8>| b.map(|b| format!("{b:x}")).collect::<Vec<_>>().join(":");
+    let uid =
+        s.b.rfid
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .tag
+            .as_ref()
+            .unwrap()
+            .uid();
+    let hex =
+        |b: &mut dyn Iterator<Item = u8>| b.map(|b| format!("{b:x}")).collect::<Vec<_>>().join(":");
     let uid = hex(&mut uid.into_iter().rev());
     // 4 Pro reads page 5 as a number, 4 gives its bytes.
     let product = if id == "vb4" { "11" } else { "30:30:31:31" };
-    for (piid, value) in [(1, uid.as_str()), (2, "a1:2:c:ff"), (3, product), (4, "17:b:5:0"), (5, "0:1:fe:20")] {
+    for (piid, value) in [
+        (1, uid.as_str()),
+        (2, "a1:2:c:ff"),
+        (3, product),
+        (4, "17:b:5:0"),
+        (5, "0:1:fe:20"),
+    ] {
         s.property(12, piid, &format!("\"{value}\""));
     }
     assert!(s.ask("down set_properties 12 3 5").ends_with("12 3 -4003"));
@@ -95,7 +165,14 @@ pub fn describes_its_filter() {
     ] {
         s.b.set_guard(true);
         s.run(500);
-        s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().pages[5] = page;
+        s.b.rfid
+            .as_ref()
+            .unwrap()
+            .borrow_mut()
+            .tag
+            .as_mut()
+            .unwrap()
+            .pages[5] = page;
         s.b.set_guard(false);
         s.run(3000);
         let value = if id == "vb4" { number } else { bytes };
@@ -136,13 +213,22 @@ pub fn counts_the_filter_on_its_tag() {
     assert!((7640..=7651).contains(&now), "{now}");
     let r = reader.borrow();
     let writes = &r.tag.as_ref().unwrap().writes;
-    assert_eq!(writes.iter().map(|w| w.0).collect::<Vec<_>>(), [8], "one page, once");
+    assert_eq!(
+        writes.iter().map(|w| w.0).collect::<Vec<_>>(),
+        [8],
+        "one page, once"
+    );
     assert!(!r.field_on());
     drop(r);
     // Another filter counts from what its tag says.
     s.b.set_guard(true);
     s.run(200);
-    reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 3600 * 700);
+    reader
+        .borrow_mut()
+        .tag
+        .as_mut()
+        .unwrap()
+        .set_word(8, 3600 * 700);
     s.b.set_guard(false);
     s.run(1500);
     let (life_piid, remaining) = match id {
@@ -262,7 +348,11 @@ pub fn resets_a_hanging_reader() {
         s.property(4, 1, "100");
         let before = refused.get();
         s.run(20_000);
-        assert!(refused.get() <= before, "no search: {} starts refused", refused.get() - before);
+        assert!(
+            refused.get() <= before,
+            "no search: {} starts refused",
+            refused.get() - before
+        );
         assert!(!reader.borrow().field_on());
     }
 }
@@ -273,11 +363,22 @@ fn hours(s: &mut TransferSim, expected: &str) {
 
 fn identity(s: &mut TransferSim, uid: [u8; 7]) {
     let text = if s.id == "meb1" {
-        uid.into_iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
+        uid.into_iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<Vec<_>>()
+            .join(":")
     } else {
-        uid.into_iter().rev().map(|b| format!("{b:x}")).collect::<Vec<_>>().join(":")
+        uid.into_iter()
+            .rev()
+            .map(|b| format!("{b:x}"))
+            .collect::<Vec<_>>()
+            .join(":")
     };
-    s.property(if s.id == "za1" { 14 } else { 12 }, 1, &format!("\"{text}\""));
+    s.property(
+        if s.id == "za1" { 14 } else { 12 },
+        1,
+        &format!("\"{text}\""),
+    );
 }
 
 pub fn does_not_wear_while_powered_off() {
@@ -344,7 +445,11 @@ pub fn retries_after_the_selected_tag_is_replaced() {
             break;
         }
     }
-    assert_eq!(reader.borrow().transceives - before, 5, "stop at the second SELECT");
+    assert_eq!(
+        reader.borrow().transceives - before,
+        5,
+        "stop at the second SELECT"
+    );
 
     let uid = [4, 25, 26, 27, 28, 29, 30];
     let mut tag = Ntag::new(uid, Password::Any);
@@ -362,7 +467,14 @@ pub fn retries_after_the_selected_tag_is_replaced() {
 pub fn reads_again_when_the_reader_answers() {
     let id = crate::harness::image::board_id();
     let mut s = transfer_with_tag(id, |_| {});
-    s.b.rfid.as_ref().unwrap().borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
+    s.b.rfid
+        .as_ref()
+        .unwrap()
+        .borrow_mut()
+        .tag
+        .as_mut()
+        .unwrap()
+        .set_word(8, 7200);
     let (hangs, refused) = interrupt_reader(&s.b.mcu.sys, s.b.rfid.clone().unwrap());
     hangs.set(true);
     s.establish();
@@ -388,7 +500,11 @@ pub fn closing_the_door_recovers_a_silent_reader() {
     s.establish();
     s.run(crate::harness::profile::FIRST_START_MS);
     assert!(refused.get() > 0);
-    assert_eq!(s.get(91, 3).parse::<u32>().unwrap() & 32, 0, "storage fault");
+    assert_eq!(
+        s.get(91, 3).parse::<u32>().unwrap() & 32,
+        0,
+        "storage fault"
+    );
     assert!(s.clock() > 0);
     assert_eq!(s.set(9, 2, "10"), -4002);
     s.b.set_door(true);

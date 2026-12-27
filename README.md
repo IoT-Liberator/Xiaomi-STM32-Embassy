@@ -91,12 +91,10 @@ with the segment display simulations. Each appliance family has its own
 
 ## What changes with the Rust firmware
 
-- **[AutoCurve](docs/AUTO_CURVE.md)** can replace the six Auto bands and
-  fixed Sleep speed of each OLED model with a continuous response to the one-minute PM2.5 average.
-  The 3H has an extra intermediate speed within its first band, giving seven
-  possible stepped Auto speeds for six curve anchors. Auto and Sleep each have
-  a curve, offset and speed cap. Without parameters from
-  the host the [default speed tables](docs/AUTO_CURVE.md#1-normal-operation-across-products) apply.
+- **[AutoCurve](docs/AUTO_CURVE.md)** runs on all seven purifiers with the
+  factory radio or without a host. PM2.5 sets the continuous target. A fresh
+  coarse index can raise it. Each motor retains its calibrated speeds.
+  Sleep starts at minimum. OLED hosts can tune the two curves independently.
 - **[One display](docs/UI_GALLERY.md)** for all five OLED models. Icons follow what the
   unit can do, and the alerts for the fan, door and cover show the unit itself.
 - **[Update progress](docs/UI_GALLERY.md#update-progress)** adds a bar and

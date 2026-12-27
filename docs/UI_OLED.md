@@ -10,17 +10,17 @@ the same drawing code.
 
 ## Product differences
 
-[Profile](../mcu/crates/ui/src/profile.rs) holds what differs: the mode list,
-the reading of the bar and the [pictures](../mcu/crates/ui/src/art.rs) of the
-unit. A firmware links only the pictures of its own model.
+[Profile](../mcu/crates/ui/src/profile.rs) selects modes, function icons
+and [pictures](../mcu/crates/ui/src/art.rs). The active sensor supplies
+the bar reading. An image links only the pictures for its enclosure.
 
-| Product | Bar | Function icons | Pictures |
-|---|---|---|---|
-| 3H (mb3) | PM2.5 | None | Fan, filter door |
-| 4 (mb5) | PM2.5 | Ionizer | Fan, filter door, top cover |
-| 4 Pro (vb4) | PM10 | Ionizer | Fan, filter door, top cover |
-| Elite (meb1) | PM10 | Plasma, UV | Fan, top cover |
-| Smartmi (za1) | TVOC | None | Fan, filter door |
+| Product | Function icons | Pictures |
+|---|---|---|
+| 3H (mb3) | None | Fan, filter door |
+| 4 (mb5) | Ionizer | Fan, filter door, top cover |
+| 4 Pro (vb4) | Ionizer | Fan, filter door, top cover |
+| Elite (meb1) | Plasma, UV | Fan, top cover |
+| Smartmi (za1) | None | Fan, filter door |
 
 | Product | Manual levels | Favorite indices | Display unit property | Input path |
 |---|---|---|---|---|
@@ -84,12 +84,15 @@ The [main screen](UI_GALLERY.md#readings) has PM2.5 in large digits, a bar of
 four segments, and below the line temperature, relative humidity, Wi-Fi and the
 symbol of the mode. The icons beside the PM2.5 label show the ionizer, plasma or
 UV while they are on, and the child lock. Without a reading there are dashes, and
-the bar is empty.
+the bar disappears. The bar uses the first available reading in this order
+of priority — TVOC, COARSE, PM10, PM2.5. Only H42 currently supplies a
+qualified PM10 mass. A valid frame without a secondary channel clears it.
 
 | Bar | Segments 1–4 |
 |---|---|
 | PM2.5 | Up to 35, 75, 150 µg/m³ and above, with 3 µg/m³ hysteresis |
-| PM10 | [Coarse index](DRIVER_PMS.md#h44-secondary-channel) up to 8, 24, 41 and above |
+| PM10 | Up to 35, 75, 150 µg/m³ and above |
+| COARSE | [Coarse index](DRIVER_PMS.md#h44-secondary-channel) up to 8, 24, 41 and above |
 | TVOC | [Gas reading](../mcu/crates/product-inputs/src/gas.rs) up to 60, 300, 400 and above |
 
 The bar is independent of the product's [fan speed profile](PURIFIER_PROFILES.md).
@@ -123,7 +126,7 @@ switch for the 21-digit form.
 
 [Identify](MIIO_EXTENSIONS.md#4a-identify) blinks a Matter mark in a ring, 500 ms
 Bright and 500 ms Off, over main, feedback and boot, even when power is off. Update, fault, door
-and pairing keep their own brightness. Only 3H drives a [buzzer](DRIVER_BUZZER.md).
+and pairing keep their own brightness. All five OLED models request a [chirp](DRIVER_BUZZER.md) at the start.
 Expiration and dismissal are processed even while the display bus is offline.
 
 ## Update progress
@@ -145,7 +148,9 @@ The MCU displays reported steps without estimating progress from elapsed time.
 [UpdateProgress](../mcu/crates/miio-device/src/progress.rs) retains the last
 and highest step across intervening network states and a host restart. When
 the update screen returns, it draws the highest step. Without a percentage in
-the session the bar is empty. A lower value after a step in 51–99 sets the
+the session the bar disappears. The bar uses the first available reading in this order
+of priority — TVOC, COARSE, PM10, PM2.5. Only H42 currently supplies a
+qualified PM10 mass. A valid frame without a secondary channel clears it. A lower value after a step in 51–99 sets the
 regression flag. Only the 3H [runtime](../mcu/crates/purifier-runtime/src/cycle.rs)
 uses that flag to hold the AQI LED red. Duplicates do not set it. Zero, 100
 or MCU reset clears it. The next value after 100 starts a new session.

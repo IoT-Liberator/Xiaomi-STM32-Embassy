@@ -23,7 +23,6 @@ impl Appliance {
         }
         if contacts == 0 && self.io.contacts != 0 {
             self.io.filter.forget();
-            self.io.tag_present = false;
             self.io.rescan = true;
         }
     }

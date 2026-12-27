@@ -1,6 +1,10 @@
 //! The speeds of Favorite and Auto.
 
-use crate::harness::{image::transfer_with_tag, sim::{Machine, MiioLink, Sim}};
+use crate::harness::{
+    image::transfer_with_tag,
+    sim::MiioLink,
+    unit::{both, Unit},
+};
 
 /// An EEPROM word that is no favorite speed stays as it is until a favorite is
 /// chosen.
@@ -21,7 +25,10 @@ pub fn keeps_an_unknown_favorite_word() {
         s.set(8, 1, "true");
         s.run(1500);
         let changed: Vec<usize> = (0..0x800).filter(|&i| s.saved(i) != before[i]).collect();
-        assert!(!changed.is_empty() && changed.iter().all(|i| (0x54..0x58).contains(i)), "{word}: {changed:x?}");
+        assert!(
+            !changed.is_empty() && changed.iter().all(|i| (0x54..0x58).contains(i)),
+            "{word}: {changed:x?}"
+        );
         s.set(9, 5, "3");
         s.run(1500);
         let saved = u32::from_le_bytes(std::array::from_fn(|i| s.saved(0x74 + i)));
@@ -36,11 +43,21 @@ pub fn runs_at_a_favorite_speed() {
     let mut s = transfer_with_tag(id, |_| {});
     s.establish();
     let vb4 = id == "vb4";
-    let (low, medium, level4, top) = if vb4 { (860, 1050, 1050, 1650) } else { (900, 1250, 1250, 2000) };
+    let (low, medium, level4, top) = if vb4 {
+        (860, 1050, 1050, 1650)
+    } else {
+        (900, 1250, 1250, 2000)
+    };
     s.ask("down set_properties 2 1 true 2 4 2 9 5 4");
     s.run(1500);
     s.property(9, 2, &level4.to_string());
-    for (rpm, level, band) in [(low, "2", "1"), (low + 1, "12", "2"), (medium, "4", "2"), (medium + 1, "12", "3"), (1111, "12", if vb4 { "3" } else { "2" })] {
+    for (rpm, level, band) in [
+        (low, "2", "1"),
+        (low + 1, "12", "2"),
+        (medium, "4", "2"),
+        (medium + 1, "12", "3"),
+        (1111, "12", if vb4 { "3" } else { "2" }),
+    ] {
         s.set(9, 2, &rpm.to_string());
         s.run(700);
         s.property(9, 2, &rpm.to_string());
@@ -70,7 +87,11 @@ pub fn runs_at_a_favorite_speed() {
     s.property(9, 2, "2300");
     s.property(9, 4, &top.to_string());
     for bad in ["199", "2301", "-5", "70000", "true"] {
-        assert!(s.ask(&format!("down set_properties 9 2 {bad}")).ends_with("9 2 -4005"), "{bad}");
+        assert!(
+            s.ask(&format!("down set_properties 9 2 {bad}"))
+                .ends_with("9 2 -4005"),
+            "{bad}"
+        );
     }
     // The band stays when the unit goes off.
     s.set(2, 1, "false");
@@ -79,40 +100,56 @@ pub fn runs_at_a_favorite_speed() {
     s.property(9, 2, "2300");
 }
 
-/// Auto runs the speeds of the original for each reading, on the way up and down:
-/// PM2.5, then the clock of the fan in Hz.
-pub fn auto_steps_are_those_of_the_original() {
-    let id = crate::harness::image::board_id();
-    let mut s = transfer_with_tag(id, |_| {});
-    // How long the original can take, with the ramp of the motor.
-    let (steps, limit): (&[(u16, u32)], u64) = match id {
-        "meb1" => (&[(20, 118), (21, 225), (35, 225), (36, 288), (55, 288), (56, 313), (100, 313), (101, 350), (150, 350), (151, 425), (150, 350), (100, 313), (55, 288), (35, 225), (20, 118)], 8000),
-        "vb4" => (&[(20, 122), (21, 215), (35, 215), (36, 225), (55, 225), (56, 262), (100, 262), (101, 340), (149, 340), (150, 412), (149, 340), (100, 262), (55, 225), (35, 215), (20, 122)], 4000),
-        "za1" => (&[(20, 105), (21, 160), (35, 160), (36, 312), (40, 312), (41, 352), (55, 352), (56, 425), (150, 425), (151, 538), (150, 425), (55, 352), (40, 312), (35, 160), (20, 105)], 4000),
-        // Within 7 of a limit a change ends one step early. At 17–20 it keeps its speed.
-        _ => (&[(18, 112), (35, 112), (36, 225), (17, 225), (20, 225), (16, 112), (43, 262), (55, 262), (63, 312), (17, 312), (16, 112), (63, 312), (35, 262), (16, 112), (101, 312), (108, 375), (56, 375), (55, 312), (158, 500), (101, 500), (100, 375), (143, 375)], 12_500),
+/// With no host parameters, Auto uses a fresh sample at boot and then the minute mean.
+pub fn auto_uses_fresh_samples_then_the_minute_mean() {
+    let mut unit = Unit::silent(Default::default());
+    let (_, speeds) = unit.anchors();
+    both!(unit, board => {
+        let mut particles = board.pms.borrow_mut();
+        particles.pm25 = 20;
+        particles.words[0] = 0;
+    });
+    unit.run(3500);
+    unit.on();
+    let curve = |unit: &mut Unit| {
+        unit.get(91, 30)
+            .trim_matches('"')
+            .split(',')
+            .map(|field| field.parse::<i32>().ok())
+            .collect::<Vec<_>>()
     };
-    s.b.set_pm25(steps[0].0);
-    s.establish();
-    s.set(2, 1, "true");
-    if let Err(failure) = verify_auto(&mut s, steps.iter().copied(), limit) {
-        panic!("{id} {failure}");
-    }
-}
+    let at_boot = curve(&mut unit);
+    assert_eq!(
+        (at_boot[4], at_boot[5], at_boot[9], at_boot[13], at_boot[14]),
+        (Some(1), Some(0), Some(0), None, Some(speeds[1])),
+        "{}: the default curve did not use fresh particles before the mean: {at_boot:?}",
+        unit.id,
+    );
 
-/// Apply each sample for the original settling time.
-pub fn verify_auto<B: Machine>(
-    sim: &mut Sim<B>,
-    samples: impl IntoIterator<Item = (u16, u32)>,
-    settle_ms: u64,
-) -> Result<(), String> {
-    for (pm, expected) in samples {
-        sim.b.set_pm25(pm);
-        sim.run(settle_ms);
-        let clock = sim.clock();
-        if clock == 0 || clock.abs_diff(expected) > 1 {
-            return Err(format!("at {pm}: {clock} Hz, the original {expected}"));
-        }
-    }
-    Ok(())
+    unit.run(30_000);
+    assert_eq!(curve(&mut unit)[13], Some(200));
+    both!(unit, board => board.pms.borrow_mut().pm25 = 60);
+    unit.run(3000);
+    let response = curve(&mut unit);
+    assert!((201..600).contains(&response[13].unwrap()), "{response:?}");
+
+    unit.run(80_000);
+    let settled = curve(&mut unit);
+    assert_eq!(settled[13], Some(600));
+    // PM2.5 = 60 is one ninth of the way from 55 to 100.
+    let target = speeds[3] + (speeds[4] - speeds[3] + 4) / 9;
+    let deadband = (speeds[5] - speeds[0] + 50) / 100;
+    let reported = settled[14].unwrap();
+    assert!(
+        reported.abs_diff(target) <= deadband as u32,
+        "{}: wrong default demand at 60: {settled:?}, expected {target}",
+        unit.id,
+    );
+    assert_eq!(settled[15], Some(reported), "the ramp did not finish");
+    let scale = unit.expected().speed_per_hz;
+    assert!(
+        (unit.clock() * scale).abs_diff(reported as u32) <= scale,
+        "{}: the default curve did not drive the motor at {reported}",
+        unit.id,
+    );
 }

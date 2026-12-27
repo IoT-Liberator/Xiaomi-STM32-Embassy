@@ -2,14 +2,14 @@ Board: mb3
 Suite: settings_memory
 Fails: an_early_on_command_starts_the_motor_only_after_read_out: the motor ran before settings were read
 
---- a/mcu/crates/purifier-runtime/src/cycle.rs
-+++ b/mcu/crates/purifier-runtime/src/cycle.rs
-@@ -128,7 +128,7 @@
-         {
-             self.motor_override = None;
-         }
--        if !nv_handed_over {
-+        if !nv_handed_over && false {
-             return None;
-         }
-         let requested = Rpm::new(demand)?;
+--- a/mcu/crates/purifier-runtime/src/curve_run.rs
++++ b/mcu/crates/purifier-runtime/src/curve_run.rs
+@@ -60,7 +60,7 @@
+         let off = ctl.take_power_dip();
+         let out = self.layer.step(&demand_ramp::Inputs {
+             now_ms,
+-            inhibit: input.supervisor.inhibits() || !input.nv_handed_over,
++            inhibit: input.supervisor.inhibits(),
+             off,
+             update_hold,
+             set,

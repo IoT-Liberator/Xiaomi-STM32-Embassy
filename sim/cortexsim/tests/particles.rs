@@ -9,7 +9,7 @@ mod particle_sensor;
 crate::scenarios! { [mb3] {
     frames::pm_reading_reaches_air_telemetry,
     frames::header_0x42_readings_are_corrected_over_the_whole_range,
-    frames::auto_mode_follows_pm25_steps,
+    frames::auto_uses_the_corrected_pm25_on_startup,
     frames::corrupt_frames_are_ignored,
     frames::sensor_silence_falls_back_to_the_no_reading_speed,
     frames::parser_resynchronises_after_garbage_and_a_truncated_frame,

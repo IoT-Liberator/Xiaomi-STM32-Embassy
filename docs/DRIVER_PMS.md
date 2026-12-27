@@ -33,7 +33,9 @@ The [shared tracker](../mcu/crates/purifier-runtime/src/fresh_readings.rs)
 expires a reading at five seconds. At expiry, or after five seconds
 without a first sample, bit 2 of `91:3` is set. A valid frame clears it. Corrupt frames never supply a new sample.
 The [coarse index](../mcu/crates/purifier-runtime/src/cycle.rs) has a
-separate tracker with the same interval.
+separate tracker with the same interval. A valid frame without an index
+clears it immediately. Stored radio values cannot refresh the control mean,
+the coarse minimum or the physical PM10 bar.
 
 On Elite, 4, 4 Pro and Smartmi the [power schedule](../mcu/apps/purifier/src/outputs/particles.rs)
 allows the controller to resubmit a previous valid sample with the current
@@ -108,15 +110,15 @@ these policies to H44 frames. Offsets count from zero.
   only when the preceding accepted frame was also H44.
 - **4** and **3H** take raw PM2.5. **Smartmi** raises zero to one.
 
-Both index paths clamp to 1…100. The index is unitless. Only a physical
-PM10 concentration may occupy `91:11`. Elite and 4 Pro publish the higher
-of the available fine and coarse bands as `3:9`, even while a motor change
-is waiting for its transition delay.
+Both index paths clamp to 1…100. The index is unitless. The OLED reserves PM10 for
+a qualified mass channel. The existing `91:11` mapping retains its
+assumed H44 interpretation for compatibility. Elite and 4 Pro publish the higher
+of the available fine and coarse bands as `3:9`, even while the fan is ramping.
 
 ## Additional fields
 
 All boards use the generic `Reading` accessors for service 91. The
-interpretation of H44 follows the manual, beside the coarse index above.
+mass interpretation of H44 is provisional. No sensor data sheet confirms it.
 
 | Reading | H42 | H43 | H44 |
 | --- | --- | --- | --- |

@@ -3,9 +3,13 @@
 //! the resulting shutdown.
 
 use super::deadline_timer::Deadline;
-use super::{image::slot_without_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
+use super::{
+    image::slot_without_host,
+    profile::{hz, FIRST_START_MS},
+    sim::{MiioLink, SlotSim},
+};
 
-pub const DEMAND_HZ: u32 = hz::AUTO;
+pub const DEMAND_HZ: u32 = hz::LOWEST;
 pub const RECORD: u32 = 0x2003_FFF0;
 
 pub fn prepare_fault() -> (SlotSim, Deadline) {
@@ -92,7 +96,11 @@ fn go_to(s: &mut SlotSim, address: u32) {
 
 /// Fail like `None.expect(text)` there.
 fn panic_with(s: &mut SlotSim, text: &str) {
-    let expect = s.b.elf.symbols.iter().find(|x| x.2.contains("option") && x.2.ends_with("expect_failed"));
+    let expect =
+        s.b.elf
+            .symbols
+            .iter()
+            .find(|x| x.2.contains("option") && x.2.ends_with("expect_failed"));
     let expect = expect.expect("the panic of expect()").0;
     let (words, name) = (SPARE + 0x40, "test");
     for (i, b) in text.bytes().enumerate() {
@@ -102,7 +110,10 @@ fn panic_with(s: &mut SlotSim, text: &str) {
         s.write8(words + 0x20 + i as u32, b);
     }
     // The place in the source: file name, its length, line, column.
-    for (i, w) in [words + 0x20, name.len() as u32, 1, 1].into_iter().enumerate() {
+    for (i, w) in [words + 0x20, name.len() as u32, 1, 1]
+        .into_iter()
+        .enumerate()
+    {
         s.write32(words + 4 * i as u32, w);
     }
     let r = &mut s.b.mcu.cpu.regs.r;

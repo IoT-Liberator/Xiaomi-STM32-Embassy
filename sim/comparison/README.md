@@ -137,6 +137,15 @@ without a restart. The differences in clock timing below are deliberate. They do
 | 3C | mb4a | Application | Simulation ELF | [Separate mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
 | 4 Lite | rmb1 | Application | Simulation ELF | [Climate CRC, mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
 
+### Auto target
+
+At 74 µg/m³ the original follows its own speed policy and the candidate
+uses [the default continuous curve](../../docs/AUTO_CURVE.md). The
+[profile expectations](../stock-bootloader/startup/profiles.rs) pin both
+timer frequencies independently. The log identifies the intentional difference
+as `AutoClockHz`. A mismatch on either side fails comparison. The input,
+readback, observation time, UART schedule and interlock checks still apply.
+
 ### Contact timing
 
 Before the first ON request both images must have zero starts and a

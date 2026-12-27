@@ -1,18 +1,15 @@
 //! Check the keys, modes and pictures available on each panel.
 #![allow(clippy::unwrap_used, missing_docs)]
-use purifier_ui::{
-    Profile, art,
-    screens::{BarKind, ModeView::*},
-};
+use purifier_ui::{Profile, art, screens::ModeView::*};
 
 #[test]
 fn a_unit_without_manual_speeds_skips_the_levels() {
-    let ui = Profile::new(false, BarKind::Tvoc, &art::SMARTMI);
+    let ui = Profile::new(false, &art::SMARTMI);
     assert_eq!(ui.cycle(), [Sleep, Favorite(0), Auto]);
     assert_eq!(ui.next_mode(Sleep), Favorite(0));
     assert_eq!(ui.next_mode(Favorite(9)), Auto);
     assert_eq!(ui.next_mode(Auto), Sleep);
-    let four = Profile::new(true, BarKind::Pm10, &art::FOUR_PRO);
+    let four = Profile::new(true, &art::FOUR_PRO);
     for profile in [four, Profile::THREE_H] {
         assert_eq!(profile.next_mode(Sleep), Level(1));
         assert_eq!(profile.next_mode(Level(3)), Favorite(0));

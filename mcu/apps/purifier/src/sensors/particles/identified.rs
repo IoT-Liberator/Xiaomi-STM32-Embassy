@@ -39,6 +39,7 @@ pub static BESIDE_PM25: Mutex<CriticalSectionRawMutex, Cell<BesidePm25>> =
     Mutex::new(Cell::new(BesidePm25 {
         pm1: None,
         pm10: None,
+        display_pm10: None,
         fan: None,
     }));
 
@@ -50,13 +51,14 @@ static PM_KIND: Mutex<CriticalSectionRawMutex, Cell<Option<u8>>> = Mutex::new(Ce
 pub struct BesidePm25 {
     pm1: Option<u16>,
     pm10: Option<u16>,
+    display_pm10: Option<u16>,
     /// Speed of the sensor's own fan.
     fan: Option<u16>,
 }
 
 /// What the sensor reports beyond PM2.5, for a fresh reading.
 pub fn particles() -> link_service::Particles {
-    let BesidePm25 { pm1, pm10, fan } = BESIDE_PM25.lock(Cell::get);
+    let BesidePm25 { pm1, pm10, fan, .. } = BESIDE_PM25.lock(Cell::get);
     link_service::Particles {
         pm1,
         pm10,
@@ -64,6 +66,12 @@ pub fn particles() -> link_service::Particles {
         serial: PM_IDENTITY.lock(Cell::get).and_then(|id| id.serial),
         kind: PM_KIND.lock(Cell::get),
     }
+}
+
+/// A physically qualified PM10 observation from the latest frame.
+/// The consumer checks freshness with the same frame's PM2.5.
+pub fn display_pm10() -> Option<u16> {
+    BESIDE_PM25.lock(Cell::get).display_pm10
 }
 
 /// How long to wait for each identity answer.
@@ -162,6 +170,7 @@ pub async fn pm_task(
                     c.set(BesidePm25 {
                         pm1: reading.pm1(),
                         pm10: reading.pm10(),
+                        display_pm10: reading.physical_pm10(),
                         fan: reading.fan_speed(),
                     })
                 });

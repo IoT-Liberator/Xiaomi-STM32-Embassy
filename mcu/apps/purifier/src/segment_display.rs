@@ -37,7 +37,7 @@ impl Appliance<SegmentPanel> {
         }
         frame.on = true;
         let mut masks = [0; 7];
-        if let Some(pm) = self.io.pm {
+        if let Some((_, pm)) = self.io.pm {
             digits(pm.min(999), &mut masks[..3]);
         }
         if three_wire {

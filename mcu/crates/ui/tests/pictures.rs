@@ -11,9 +11,9 @@ mod scene;
 use drv_ssd1327::{Brightness, Framebuffer};
 use proptest::prelude::*;
 use purifier_ui::ring::{Ring, STEPS, steps_for};
-use purifier_ui::screens::{BarKind, ModeView, NetIcon};
+use purifier_ui::screens::{ModeView, NetIcon};
 use purifier_ui::ui::{BOOT_MS, net_icon};
-use purifier_ui::{HoldAction, NetUi, Note, Overlay, Profile, Ui, art};
+use purifier_ui::{HoldAction, NetUi, Note, Overlay, Profile, SecondaryReading, Ui, art};
 use scene::{HOLDS, frame, same, st};
 
 /// Lit segments of the bar on the right.
@@ -44,17 +44,38 @@ fn pm25_bar_has_hysteresis_of_three() {
 }
 
 #[test]
-fn bar_of_a_second_reading_ignores_pm25() {
-    for bar in [BarKind::Pm10, BarKind::Tvoc] {
-        let mut ui = Ui::with_profile(Profile::new(true, bar, &art::FOUR_PRO));
-        let mut s = st();
-        s.pm25 = Some(300);
-        assert_eq!(lit(&frame(&mut ui, 1_000, &s).0), 0, "no second reading");
-        for (level, segments) in [(0, 1), (1, 2), (3, 4), (9, 4)] {
-            s.second = Some(level);
-            assert_eq!(lit(&frame(&mut ui, 1_000, &s).0), segments);
-        }
+fn the_right_bar_follows_live_measurements_and_clears_its_label() {
+    let mut ui = Ui::with_profile(Profile::new(true, &art::FOUR_PRO));
+    let mut s = st();
+    let mut labels = Vec::new();
+    for (pm25, second, segments) in [
+        (Some(300), Some(SecondaryReading::Coarse(8)), 1),
+        (Some(300), Some(SecondaryReading::Pm10(39)), 2),
+        (None, Some(SecondaryReading::Pm10(80)), 3),
+        (Some(300), Some(SecondaryReading::Tvoc(0)), 1),
+        (Some(300), None, 4),
+        (None, None, 0),
+    ] {
+        (s.pm25, s.secondary) = (pm25, second);
+        let (fb, _) = frame(&mut ui, 1_000, &s);
+        let label: Vec<_> = (7..14)
+            .flat_map(|y| (96..127).map(move |x| (x, y)))
+            .map(|(x, y)| fb.get(x, y).unwrap())
+            .collect();
+        assert_eq!(lit(&fb), segments);
+        assert_eq!(label.iter().any(|&pixel| pixel != 0), second.is_some());
+        assert_eq!(fb.get(116, 60), Some(if segments == 0 { 0 } else { 15 }));
+        labels.push(label);
     }
+    assert_ne!(
+        labels[0], labels[1],
+        "coarse index and PM10 have different labels"
+    );
+    assert_eq!(
+        labels[1], labels[2],
+        "PM10 label stays when PM2.5 is missing"
+    );
+    assert_ne!(labels[1], labels[3], "TVOC keeps its separate label");
 }
 
 #[test]
@@ -85,7 +106,7 @@ fn every_hold_has_a_picture_of_its_own() {
 #[test]
 fn an_open_cover_and_an_open_door_have_their_own_pictures() {
     let shot = |art, door, cover| {
-        let mut ui = Ui::with_profile(Profile::new(true, BarKind::Pm10, art));
+        let mut ui = Ui::with_profile(Profile::new(true, art));
         let mut s = st();
         (s.door_open, s.cover_open) = (door, cover);
         frame(&mut ui, 0, &s)
@@ -113,7 +134,7 @@ fn the_warning_triangle_never_moves() {
         &art::ELITE,
         &art::SMARTMI,
     ] {
-        let mut ui = Ui::with_profile(Profile::new(true, BarKind::Pm25, model));
+        let mut ui = Ui::with_profile(Profile::new(true, model));
         s.fault = Some(1);
         alerts.push(frame(&mut ui, 0, &s).0);
         s.fault = None;

@@ -1,6 +1,6 @@
 //! Product speed data and unit-local tables. No device IDs or timer resources.
 use crate::{AUTO_STEPS, FAVORITE_LEVELS, Mode, Settings};
-use core::{cmp::Ordering, num::NonZeroU16};
+use core::num::NonZeroU16;
 
 /// A positive nominal motor speed. Absence of a command means stop.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -44,11 +44,22 @@ impl Rpm {
 pub struct AirSample {
     /// Fine particles, µg/m³.
     pub pm25: Option<u16>,
-    /// Dimensionless 1..=100. Only interpreted by dual-input products.
+    /// Dimensionless 1..=100. Present only in a frame that reports it.
     pub coarse: Option<u16>,
 }
 
-/// Stock data and Auto policy for one product. The ordinal is local to this table.
+/// Inclusive upper bounds for the common coarse-index bands.
+pub const COARSE_INDEX_LIMITS: [u16; 5] = [8, 16, 24, 32, 41];
+
+/// Coarse speed-floor band based solely on a valid index in the current sample.
+#[must_use]
+pub fn coarse_band(coarse: Option<u16>) -> Option<usize> {
+    coarse
+        .filter(|value| (1..=100).contains(value))
+        .map(|value| COARSE_INDEX_LIMITS.partition_point(|limit| *limit < value))
+}
+
+/// Model-local speed calibration and air quality reporting bands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpeedProfile {
     /// Highest brightness request accepted by this panel.
@@ -63,20 +74,12 @@ pub struct SpeedProfile {
     pub sleep_rpm: u16,
     /// Target for each band.
     pub auto_rpm: [u16; AUTO_STEPS],
-    /// An additional Auto step between clean air and the first band (3H).
-    pub auto_low_rpm: Option<u16>,
+    /// Use the 3H settings memory and whole clock Hz for the curve and service 91.
+    pub calibrated_clock: bool,
     /// Inclusive upper PM2.5 limits.
     pub pm25_limits: [u16; 5],
-    /// Inclusive upper coarse-index limits.
-    pub coarse_limits: Option<[u16; 5]>,
-    /// PM2.5 from which Auto runs its highest speed.
-    pub top_from: u16,
-    /// Within this distance of a PM2.5 limit Auto ends its change one step early.
-    pub margin: u16,
-    /// Auto looks at the air in this interval while its speed fits. 0: at each reading.
-    pub interval_ms: u64,
-    /// Hold after the last sensor frame matching the active band, in milliseconds.
-    pub hold_ms: u64,
+    /// Legacy properties include the coarse index in the reported air band.
+    pub reports_coarse: bool,
 }
 
 impl SpeedProfile {
@@ -132,27 +135,17 @@ impl SpeedProfile {
             }
     }
 
-    /// Fresh observations map independently to ordinals before selecting the higher one.
+    /// Air-quality reporting band, with coarse particles on the models that expose them.
     #[must_use]
     pub fn band(&self, sample: AirSample) -> Option<usize> {
         let fine = sample
             .pm25
             .map(|pm| self.pm25_limits.partition_point(|v| *v < pm));
-        let coarse = self
-            .coarse_limits
-            .zip(sample.coarse.filter(|v| (1..=100).contains(v)))
-            .map(|(limits, value)| limits.partition_point(|v| *v < value));
-        fine.max(coarse)
-    }
-
-    /// Whether a reading is so close to a limit that Auto does not cross it yet.
-    fn near_limit(&self, pm: u16) -> bool {
-        self.margin > 0
-            && self.pm25_limits.iter().enumerate().any(|(i, limit)| {
-                // The way down to the lowest step is shorter.
-                let below = if i == 0 { FIRST_BELOW } else { self.margin };
-                (limit.saturating_sub(below)..=limit.saturating_add(self.margin)).contains(&pm)
-            })
+        if self.reports_coarse {
+            fine.max(coarse_band(sample.coarse))
+        } else {
+            fine
+        }
     }
 
     /// Copy the static defaults into bounded RAM before applying any unit calibration.
@@ -162,9 +155,6 @@ impl SpeedProfile {
             .cadr
             .is_some_and(|c| c.len() != self.favorite_rpm.len())
             || !self.pm25_limits.is_sorted_by(|a, b| a < b)
-            || self
-                .coarse_limits
-                .is_some_and(|v| !v.is_sorted_by(|a, b| a < b))
         {
             return None;
         }
@@ -189,9 +179,9 @@ pub struct UnitSpeeds {
     active: u8,
     /// Levels 1 through 3 when present.
     pub manual_rpm: Option<[u16; 3]>,
-    /// Sleep target and fallback without observations.
+    /// Sleep speed with the default parameter set.
     pub sleep_rpm: u16,
-    /// Speeds in Auto band order.
+    /// Speeds at the six curve anchors.
     pub auto_rpm: [u16; AUTO_STEPS],
 }
 
@@ -204,7 +194,7 @@ impl UnitSpeeds {
             active: crate::FAVORITE_LEVEL_MAX + 1,
             manual_rpm: Some(raw.manual_hz.map(rpm)),
             sleep_rpm: rpm(raw.sleep_hz),
-            auto_rpm: raw.auto_steps.map(|step| rpm(step.hz)),
+            auto_rpm: raw.auto_hz.map(rpm),
         }
     }
 
@@ -227,105 +217,14 @@ impl UnitSpeeds {
             && self.sleep_rpm > 0
     }
 
-    pub(crate) fn demand(&self, settings: Settings, band: Option<usize>) -> Option<Rpm> {
+    pub(crate) fn fixed_demand(&self, settings: Settings) -> Option<Rpm> {
         let rpm = match settings.mode {
-            Mode::Sleep => self.sleep_rpm,
-            Mode::Auto => band
-                .and_then(|i| self.auto_rpm.get(i))
-                .copied()
-                .unwrap_or(self.sleep_rpm),
+            Mode::Auto | Mode::Sleep => return None,
             Mode::Favorite => *self.favorites().get(usize::from(settings.favorite_level))?,
             Mode::Manual => *self
                 .manual_rpm?
                 .get(usize::from(settings.fan_level.checked_sub(1)?))?,
         };
         Rpm::new(rpm)
-    }
-}
-
-/// Distance below the first limit from which Auto goes down to its lowest step.
-const FIRST_BELOW: u16 = 3;
-
-/// Auto state is reset on power, mode and calibration changes.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct AutoState {
-    step: Option<usize>,
-    since_ms: u64,
-}
-
-impl AutoState {
-    pub const fn new() -> Self {
-        Self {
-            step: None,
-            since_ms: 0,
-        }
-    }
-
-    /// The step to run for this air.
-    pub fn step(
-        &mut self,
-        profile: &SpeedProfile,
-        now_ms: u64,
-        sample: AirSample,
-        frame_ms: Option<u64>,
-    ) -> Option<usize> {
-        let Some(mut band) = profile.band(sample) else {
-            *self = Self::default();
-            return None;
-        };
-        if sample.pm25.is_some_and(|pm| pm >= profile.top_from) {
-            band = AUTO_STEPS - 1;
-        }
-        if profile.hold_ms > 0 {
-            return Some(self.after_hold(frame_ms, band, profile.hold_ms));
-        }
-        let near = sample.pm25.is_some_and(|pm| profile.near_limit(pm));
-        Some(self.follow(now_ms, band, near, profile.interval_ms, 1))
-    }
-
-    // A change is not a confirmation. Reversals can follow one frame apart
-    // until another frame agrees with the current step.
-    fn after_hold(&mut self, frame_ms: Option<u64>, band: usize, hold_ms: u64) -> usize {
-        let current = self.step.unwrap_or(band);
-        let Some(at) = frame_ms else { return current };
-        if band == current {
-            self.since_ms = at;
-        } else if at.saturating_sub(self.since_ms) < hold_ms {
-            return current;
-        }
-        self.step = Some(band);
-        band
-    }
-
-    /// Go to the step of a band, near a limit one short of it.
-    pub fn follow(
-        &mut self,
-        now_ms: u64,
-        band: usize,
-        near: bool,
-        interval_ms: u64,
-        first_band_above_clean: usize,
-    ) -> usize {
-        if let Some(step) = self.step
-            && now_ms.saturating_sub(self.since_ms) < interval_ms
-        {
-            return step;
-        }
-        let previous = self.step.unwrap_or(0);
-        let step = match band.cmp(&previous) {
-            // The margin above clean air cannot select an intermediate
-            // speed on the way up. The margin below retains any prior speed.
-            Ordering::Greater if near && band == first_band_above_clean && previous == 0 => 0,
-            Ordering::Less if near && band == 0 => previous,
-            Ordering::Greater if near => band.saturating_sub(1),
-            Ordering::Less if near => band.saturating_add(1),
-            _ => band,
-        };
-        // A step short of the band is looked at again with the next reading.
-        if step == band {
-            self.since_ms = now_ms;
-        }
-        self.step = Some(step);
-        step
     }
 }

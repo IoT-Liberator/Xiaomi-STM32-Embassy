@@ -1,8 +1,8 @@
 //! The part of the controller for the curve of Auto and Sleep: its anchors from the speed table,
 //! its two parameter sets, and the conditional commands of the host (`91:31` to `91:33`).
-use super::{AutoPolicy, CAUSE_CONTEXT, CAUSE_INTENT, Controller, field};
-use crate::curve::{self, ANCHORS, CurveParams, CurveSet};
-use crate::profile::{AirSample, Rpm};
+use super::{CAUSE_CONTEXT, CAUSE_INTENT, Controller, field};
+use crate::curve::{ANCHORS, CurveParams, CurveSet, PM25_ANCHORS};
+use crate::profile::{AirSample, coarse_band};
 use crate::settings::{Mode, Request};
 
 /// One curve parameter set with the host revision that set it; revision 0 is the boot default.
@@ -19,7 +19,7 @@ pub struct CurveSlot {
 pub enum CurveReject {
     /// A value is out of range, or the request is malformed.
     OutOfRange,
-    /// The curve is not active on this board.
+    /// The speed calibration is unavailable.
     Unsupported,
     /// The state the request was conditional on has changed.
     Stale,
@@ -29,23 +29,17 @@ impl Controller {
     /// Whether the board has a curve: the host may write its parameters.
     #[must_use]
     pub fn curve_ready(&self) -> bool {
-        self.anchor_y().is_some()
+        self.speeds.is_some()
     }
-    /// Whether the curve runs in place of the Auto steps and the fixed Sleep speed: from the
-    /// first parameters the host wrote since the start.
+    /// Whether calibrated Auto and Sleep use the curve.
     #[must_use]
     pub fn curve_active(&self) -> bool {
-        self.curve_ready() && (self.auto.rev != 0 || self.sleep.rev != 0)
+        self.curve_ready()
     }
-    /// PM2.5 of the curve anchors: 0 and the limits between the Auto bands.
+    /// Shared PM2.5 anchors for every calibrated profile.
     #[must_use]
-    pub fn anchor_x(&self) -> [u16; ANCHORS] {
-        let [b1, b2, b3, b4, b5] = match self.policy {
-            AutoPolicy::Mb3(Some(cal)) => cal.limits,
-            AutoPolicy::Mb3(None) => return curve::STOCK_X,
-            AutoPolicy::Profile(profile) => profile.pm25_limits,
-        };
-        [0, b1, b2, b3, b4, b5]
+    pub const fn anchor_x(&self) -> [u16; ANCHORS] {
+        PM25_ANCHORS
     }
     /// Speeds in the units of the wire curve. Integer rounding stays identical
     /// to deployed 3H controllers through every step of the ramp.
@@ -58,29 +52,26 @@ impl Controller {
                 .map(|rpm| rpm.checked_div(resolution).unwrap_or(0)),
         )
     }
+    /// The default Sleep set uses the unit's calibrated minimum speed.
+    #[must_use]
+    pub fn curve_anchors(&self, set: CurveSet) -> Option<[u16; ANCHORS]> {
+        let mut speeds = self.anchor_y()?;
+        if set == CurveSet::Sleep && self.sleep.rev == 0 {
+            speeds[0] = self
+                .speeds?
+                .sleep_rpm
+                .checked_div(self.rpm_per_curve_unit())?;
+        }
+        Some(speeds)
+    }
+
     /// Auto speed for the band of the coarse particles, 0 without them.
     #[must_use]
     pub fn coarse_floor(&self, sample: AirSample) -> u16 {
-        let (AutoPolicy::Profile(profile), Some(table)) = (self.policy, &self.speeds) else {
-            return 0;
-        };
-        let coarse = AirSample {
-            pm25: None,
-            ..sample
-        };
-        profile
-            .band(coarse)
-            .and_then(|band| table.auto_rpm.get(band))
+        coarse_band(sample.coarse)
+            .and_then(|band| self.speeds.as_ref()?.auto_rpm.get(band))
             .copied()
             .unwrap_or(0)
-    }
-    /// Fallback Auto speed in wire units.
-    #[must_use]
-    pub fn auto_no_reading(&self) -> Option<u16> {
-        match self.policy {
-            AutoPolicy::Mb3(cal) => cal.map(|v| v.fallback_rpm / Rpm::RPM_PER_HZ),
-            AutoPolicy::Profile(_) => Some(self.speeds?.sleep_rpm),
-        }
     }
     /// One curve set.
     #[must_use]
@@ -103,7 +94,7 @@ impl Controller {
     ///
     /// # Errors
     /// `OutOfRange` for revision 0, a value out of range or anchors that no longer increase;
-    /// then `Unsupported` while the curve is inactive.
+    /// then `Unsupported` without speed calibration.
     pub fn set_curve(
         &mut self,
         set: CurveSet,
@@ -128,7 +119,7 @@ impl Controller {
     ///
     /// # Errors
     /// In order: `OutOfRange` for a pair other than (Auto, Auto) or (Sleep, Sleep) or revision 0;
-    /// `Unsupported` while the curve is inactive; `Stale` when the generation or the revision
+    /// `Unsupported` without speed calibration; `Stale` when the generation or the revision
     /// differ, or for a switch the power is off or the mode is neither Auto nor Sleep, or for a
     /// start the power is on.
     pub fn set_mode_if(

@@ -7,10 +7,10 @@
 //! carries a Matter mark and the time left. A fault or an open door clears the pairing QR for good (it comes
 //! back only with a new request) and any feedback that does not belong on those screens.
 
-use crate::Profile;
 use crate::feedback::draw_overlay;
 use crate::gfx;
-use crate::screens::{self, BarKind, BrightnessView, MainView, ModeView};
+use crate::screens::{self, BarKind, BarView, BrightnessView, MainView, ModeView};
+use crate::{Profile, SecondaryReading};
 use display_core::{Brightness, Framebuffer};
 
 mod pairing;
@@ -34,9 +34,9 @@ pub const IDENTIFY_MAX_S: u32 = 600;
 /// Identify: the panel is lit for this long, then dark for as long.
 pub const IDENTIFY_BLINK_MS: u64 = 500;
 
-/// PM2.5 band edges and their hysteresis, µg/m³.
+/// Mass-concentration display band edges in µg/m³.
 pub const BAND_EDGES: [u16; 3] = [35, 75, 150];
-/// Hysteresis of the band bar.
+/// PM2.5 band hysteresis in µg/m³.
 pub const BAND_HYSTERESIS: u16 = 3;
 
 /// Burn-in offsets, one step per [`SHIFT_MS`]. Every one keeps the whole main screen visible.
@@ -296,16 +296,11 @@ impl Ui {
             screens::boot(fb, u32::try_from(ms).unwrap_or(0));
             Layer::Boot
         } else {
-            let level = match self.profile.bar {
-                BarKind::Pm25 => st.pm25.map(|_| band),
-                BarKind::Pm10 | BarKind::Tvoc => st.second,
-            };
             screens::main_screen(
                 fb,
                 &MainView {
                     pm25: st.pm25,
-                    bar: self.profile.bar,
-                    lit: level.map_or(0, |l| l.min(3) + 1),
+                    bar: air_bar(st, band),
                     mode: st.mode,
                     net: net_icon(st.net, now),
                     lock: st.child_lock,
@@ -342,6 +337,40 @@ impl Ui {
         }
         Frame { brightness }
     }
+}
+
+// Use the panel's concentration scale for PM10, independently of PM2.5
+// hysteresis and of the Auto controller's speed curves.
+fn air_bar(status: &Status, pm25_band: u8) -> Option<BarView> {
+    let (kind, level) = match status.secondary {
+        Some(SecondaryReading::Pm10(pm)) => (
+            BarKind::Pm10,
+            u8::try_from(BAND_EDGES.iter().take_while(|&&edge| pm > edge).count()).unwrap_or(3),
+        ),
+        Some(SecondaryReading::Coarse(index)) => (
+            BarKind::Coarse,
+            match index {
+                0..=8 => 0,
+                9..=24 => 1,
+                25..=41 => 2,
+                _ => 3,
+            },
+        ),
+        Some(SecondaryReading::Tvoc(index)) => (
+            BarKind::Tvoc,
+            match index {
+                0..=60 => 0,
+                61..=300 => 1,
+                301..=400 => 2,
+                _ => 3,
+            },
+        ),
+        None => (BarKind::Pm25, status.pm25.map(|_| pm25_band)?),
+    };
+    Some(BarView {
+        kind,
+        lit: level + 1,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

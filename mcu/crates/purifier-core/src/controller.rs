@@ -1,11 +1,8 @@
-//! Keeps the requested settings and turns them, with the air readings, into the speed the fan
-//! should have. The host link and panel change settings through requests.
-//! `Cycle::step` (`purifier-runtime/src/cycle.rs`) calls `demand_for_frame` for Auto.
-//! `demand_rpm` is a convenience adapter for callers supplying a new sample each time.
-//! See `apps/purifier/src/motor.rs` for the path from requested RPM to the timer.
+//! Keeps panel and host requests, calibrated speeds and curve parameters.
+//! `CurveRun` in `purifier-runtime` converts air readings into Auto and Sleep demand.
 use crate::curve::CurveParams;
-use crate::hz_speed_table::{Calibration, STOCK_AUTO_INTERVAL_MS, SpeedTable};
-use crate::profile::{AirSample, AutoState, Rpm, SpeedProfile, UnitSpeeds};
+use crate::hz_speed_table::SpeedTable;
+use crate::profile::{Rpm, SpeedProfile, UnitSpeeds};
 use crate::settings::{
     BRIGHTNESS_MAX, FAN_LEVEL_MAX, FAN_LEVEL_MIN, FAVORITE_LEVEL_MAX, FAVORITE_RPM, Mode, Reject,
     Request, Settings,
@@ -19,11 +16,11 @@ pub const CAUSE_INTENT: u8 = 0;
 /// A mode change by a context switch (`91:32` without start).
 pub const CAUSE_CONTEXT: u8 = 1;
 
-/// The 3H has one additional Auto step and unit-specific thresholds.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum AutoPolicy {
-    Mb3(Option<Calibration>),
-    Profile(&'static SpeedProfile),
+/// The 3H stores per-unit clock frequencies. Other models use nominal RPM.
+#[derive(Clone, Copy)]
+enum SpeedSource {
+    CalibratedClock,
+    Nominal(&'static SpeedProfile),
 }
 
 // Accepted commands win over the settings read asynchronously at boot,
@@ -46,8 +43,8 @@ pub struct Controller {
     settings: Settings,
     requested: u8,
     speeds: Option<UnitSpeeds>,
-    policy: AutoPolicy,
-    auto_band: AutoState,
+    source: SpeedSource,
+    pm25_limits: [u16; 5],
     mode_gen: u16,
     last_mode_cause: u8,
     /// Power was off at some point since the flag was last taken.
@@ -76,8 +73,8 @@ impl Controller {
             settings: initial,
             requested: 0,
             speeds: table.map(|t| UnitSpeeds::from_clock(t.0)),
-            policy: AutoPolicy::Mb3(table.map(|t| t.0.into())),
-            auto_band: AutoState::new(),
+            source: SpeedSource::CalibratedClock,
+            pm25_limits: display_limits(table),
             mode_gen: 0,
             last_mode_cause: CAUSE_INTENT,
             power_dip: !initial.power,
@@ -99,14 +96,10 @@ impl Controller {
             return None;
         }
         let mut controller = Self::with_brightness(initial, None, profile.brightness_max);
-        controller.policy = match profile.auto_low_rpm {
-            Some(low_rpm) => AutoPolicy::Mb3(Some(Calibration {
-                limits: profile.pm25_limits,
-                low_rpm,
-                fallback_rpm: profile.sleep_rpm,
-            })),
-            None => AutoPolicy::Profile(profile),
-        };
+        if !profile.calibrated_clock {
+            controller.source = SpeedSource::Nominal(profile);
+        }
+        controller.pm25_limits = profile.pm25_limits;
         controller.speeds = Some(profile.speeds()?);
         Some(controller)
     }
@@ -115,16 +108,16 @@ impl Controller {
     /// motor supervisor use RPM regardless of this wire resolution.
     #[must_use]
     pub const fn rpm_per_curve_unit(&self) -> u16 {
-        match self.policy {
-            AutoPolicy::Mb3(_) => Rpm::RPM_PER_HZ,
-            AutoPolicy::Profile(_) => 1,
+        match self.source {
+            SpeedSource::CalibratedClock => Rpm::RPM_PER_HZ,
+            SpeedSource::Nominal(_) => 1,
         }
     }
 
     fn brightness_max(&self) -> u8 {
-        match self.policy {
-            AutoPolicy::Mb3(_) => BRIGHTNESS_MAX,
-            AutoPolicy::Profile(profile) => profile.brightness_max,
+        match self.source {
+            SpeedSource::CalibratedClock => BRIGHTNESS_MAX,
+            SpeedSource::Nominal(profile) => profile.brightness_max,
         }
     }
 
@@ -134,46 +127,17 @@ impl Controller {
         self.speeds.is_none_or(|table| table.manual_rpm.is_some())
     }
 
-    /// Requested speed before safety checks. Missing calibration inhibits demand.
+    /// Requested Manual or Favorite speed before safety checks.
     #[must_use]
-    pub fn demand_rpm(&mut self, now_ms: u64, sample: AirSample) -> Option<Rpm> {
-        self.demand_for_frame(now_ms, sample, Some(now_ms))
-    }
-
-    /// One fresh sample can span several control passes. The 3H and other
-    /// interval-based profiles use control time (`now_ms`) in `AutoState::follow`.
-    /// Only profiles with a nonzero `hold_ms` require a new frame to confirm
-    /// a band. `AutoState::after_hold` uses that frame's acquisition time.
-    #[must_use]
-    pub fn demand_for_frame(
-        &mut self,
-        now_ms: u64,
-        sample: AirSample,
-        frame_ms: Option<u64>,
-    ) -> Option<Rpm> {
+    pub fn fixed_demand(&self) -> Option<Rpm> {
         let table = self.speeds.as_ref()?;
         if !self.settings.power {
             return None;
         }
-        let band = match (self.settings.mode, self.policy) {
-            (Mode::Favorite, _) if self.favorite_rpm.is_some() => return self.favorite_rpm,
-            (Mode::Auto, AutoPolicy::Mb3(Some(cal))) => {
-                let Some(pm) = sample.pm25 else {
-                    self.auto_band = AutoState::new();
-                    return Rpm::new(cal.fallback_rpm);
-                };
-                let (band, near) = cal.original_band(pm);
-                let step = self
-                    .auto_band
-                    .follow(now_ms, band, near, STOCK_AUTO_INTERVAL_MS, 2);
-                return Rpm::new(cal.original_auto_rpm(&table.auto_rpm, step));
-            }
-            (Mode::Auto, AutoPolicy::Profile(profile)) => {
-                self.auto_band.step(profile, now_ms, sample, frame_ms)
-            }
-            _ => None,
-        };
-        table.demand(self.settings, band)
+        if self.settings.mode == Mode::Favorite && self.favorite_rpm.is_some() {
+            return self.favorite_rpm;
+        }
+        table.fixed_demand(self.settings)
     }
 
     /// Favorite speed and whether it is taken from a level.
@@ -191,15 +155,16 @@ impl Controller {
 
     /// Replace the 3H settings-memory calibration. None stops the fan.
     pub fn set_table(&mut self, table: Option<SpeedTable>) {
-        if matches!(self.policy, AutoPolicy::Mb3(_)) {
-            let policy = AutoPolicy::Mb3(table.map(|t| t.0.into()));
-            let speeds = table.map(|t| UnitSpeeds::from_clock(t.0));
-            if self.policy != policy || self.speeds != speeds {
-                self.auto_band = AutoState::new();
-                self.policy = policy;
-                self.speeds = speeds;
-            }
+        if matches!(self.source, SpeedSource::CalibratedClock) {
+            self.speeds = table.map(|t| UnitSpeeds::from_clock(t.0));
+            self.pm25_limits = display_limits(table);
         }
+    }
+
+    /// Model-specific fine-particle bands used for display and reporting.
+    #[must_use]
+    pub const fn pm25_limits(&self) -> [u16; 5] {
+        self.pm25_limits
     }
 
     /// Restore the 3H favorite from its calibrated clock value.
@@ -283,9 +248,6 @@ impl Controller {
         Ok(self.commit(next, CAUSE_INTENT) || speed)
     }
     fn commit(&mut self, next: Settings, cause: u8) -> bool {
-        if next.power != self.settings.power || next.mode != self.settings.mode {
-            self.auto_band = AutoState::new();
-        }
         if next.mode != self.settings.mode {
             self.last_mode_cause = cause;
         }
@@ -318,10 +280,12 @@ impl Controller {
     pub const fn settings(&self) -> Settings {
         self.settings
     }
-    /// 3H timer value for board calibration tests.
-    #[must_use]
-    pub fn demand_hz(&mut self, now_ms: u64, pm25: Option<u16>) -> u16 {
-        self.demand_rpm(now_ms, AirSample { pm25, coarse: None })
-            .map_or(0, Rpm::whole_hz)
+}
+
+fn display_limits(table: Option<SpeedTable>) -> [u16; 5] {
+    if let Some(table) = table {
+        table.0.indicator_limits
+    } else {
+        crate::indicator::MB3_PM25_LIMITS
     }
 }

@@ -272,7 +272,7 @@ pub(super) async fn run(
 /// Publish this cycle's air sample and requested speed together in thread mode.
 /// MotorPort::apply enforces the interlocks.
 /// Follow Cycle::step in mcu/crates/purifier-runtime/src/cycle.rs to
-/// Controller::demand_for_frame. The interrupt in motor.rs consumes DEMAND_RPM.
+/// CurveRun::step in curve_run.rs. The interrupt in motor.rs consumes DEMAND_RPM.
 fn update_demand(
     app: &mut purifier::Appliance,
     inputs: Inputs,
@@ -315,6 +315,7 @@ fn update_demand(
         stall_backoff: supervisor.now.stall_backoff,
         latched: supervisor.now.latched,
         pm25: pm,
+        display_pm10: pm.and_then(|_| crate::sensors::particles::display_pm10()),
         pm_fault,
         curve: None,
         motor,

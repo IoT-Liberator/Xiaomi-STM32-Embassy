@@ -75,7 +75,7 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 | Elite, 4 Pro | 3:8 | R | Coarse particle index, 1–100, unitless |
 | Elite, 4 Pro | 3:9 | R | Air-quality band, 0–5 |
 | 4, 4 Pro | 4:4 | R | Days until the [filter](FILTER_LIFE.md#elite-4-4-pro-and-smartmi) is worn |
-| 4, 4 Pro | 2:5 | R W | Band of the requested speed, 1 up to that of manual level 1, 2 up to level 2, 3 above. It stays when the unit goes off. A write selects Manual at that level, as on 9:9 |
+| 4, 4 Pro | 2:5 | R W | Band of the requested target before ramping, 1 up to that of manual level 1, 2 up to level 2, 3 above. It stays when the unit goes off. A write selects Manual at that level, as on 9:9 |
 | 4, 4 Pro | 9:2 | R W | Favorite speed, 200–2300 RPM. It need not be in the list. The motor keeps to its own range |
 | 4, 4 Pro | 12:1 | R | [Filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi) UID, last byte first |
 | 4, 4 Pro | 12:2, 12:4, 12:5 | R | Tag pages 4, 6 and 7, four hex bytes each. Not in reports |

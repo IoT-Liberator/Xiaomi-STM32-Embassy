@@ -49,48 +49,14 @@ pub const STOCK_PM25_BANDS: [u16; 5] = MB3.pm25_limits;
 /// level 3 and the maximum favorite speed.
 pub const STOCK_AUTO_HZ: [u16; purifier_core::AUTO_STEPS] = clock(MB3.auto_rpm);
 
-/// Stock Auto fan clock from 21 to 35 µg/m³, not a setting of the unit (Hz).
-pub const STOCK_AUTO_LOW_HZ: u16 = MB3.auto_low_rpm.unwrap() / RPM_PER_HZ;
-
-/// The stock speed table of the reference unit. Stock enters a band above its lower limit, so
-/// each step starts one above the previous band's limit. Auto without a PM2.5 reading runs at
-/// the sleep speed.
+/// The reference unit's clock calibration and independent indicator thresholds.
 #[must_use]
 pub const fn speed_table() -> purifier_core::SpeedTableRaw {
-    use purifier_core::{AutoStep, SpeedTableRaw};
-    let [b0, b1, b2, b3, b4] = STOCK_PM25_BANDS;
-    let [h0, h1, h2, h3, h4, h5] = STOCK_AUTO_HZ;
-    SpeedTableRaw {
+    purifier_core::SpeedTableRaw {
         manual_hz: STOCK_MANUAL_HZ,
         sleep_hz: STOCK_SLEEP_HZ,
         favorite_hz: STOCK_FAVORITE_HZ,
-        auto_steps: [
-            AutoStep {
-                pm25_at_least: 0,
-                hz: h0,
-            },
-            AutoStep {
-                pm25_at_least: b0.saturating_add(1),
-                hz: h1,
-            },
-            AutoStep {
-                pm25_at_least: b1.saturating_add(1),
-                hz: h2,
-            },
-            AutoStep {
-                pm25_at_least: b2.saturating_add(1),
-                hz: h3,
-            },
-            AutoStep {
-                pm25_at_least: b3.saturating_add(1),
-                hz: h4,
-            },
-            AutoStep {
-                pm25_at_least: b4.saturating_add(1),
-                hz: h5,
-            },
-        ],
-        auto_low_hz: STOCK_AUTO_LOW_HZ,
-        auto_no_reading_hz: STOCK_SLEEP_HZ,
+        auto_hz: STOCK_AUTO_HZ,
+        indicator_limits: STOCK_PM25_BANDS,
     }
 }

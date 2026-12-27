@@ -19,20 +19,18 @@ pub const MEAN_MAX_AGE_MS: u64 = 5_000;
 /// Largest reading in µg/m³ that the mean uses; a larger reading counts as this value.
 pub const VALID_MAX: u16 = 1_000;
 
+// A gap fits into each u16 slot because valid readings are bounded by VALID_MAX.
+const GAP: u16 = u16::MAX;
+
 /// Ring of one-second PM2.5 entries.
 #[derive(Clone, Debug)]
 pub struct Pm25Mean {
-    ring: [Option<u16>; ENTRIES],
-    /// Slot of the next entry.
-    next: usize,
-    /// Entries written so far, up to [`ENTRIES`].
-    len: usize,
-    valid: usize,
-    sum: u32,
+    ring: [u16; ENTRIES],
     /// Latest reading: time and value.
     latest: Option<(u64, u16)>,
-    /// Time of the latest valid reading.
-    last_valid_at: Option<u64>,
+    sum: u32,
+    next: u8,
+    valid: u8,
 }
 
 impl Default for Pm25Mean {
@@ -46,13 +44,11 @@ impl Pm25Mean {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            ring: [None; ENTRIES],
-            next: 0,
-            len: 0,
-            valid: 0,
-            sum: 0,
+            ring: [GAP; ENTRIES],
             latest: None,
-            last_valid_at: None,
+            sum: 0,
+            next: 0,
+            valid: 0,
         }
     }
 
@@ -60,47 +56,49 @@ impl Pm25Mean {
     /// [`VALID_MAX`]: very high pollution must drive the fan up, not look like a silent sensor.
     pub fn reading(&mut self, at_ms: u64, pm25: u16) {
         self.latest = Some((at_ms, pm25.min(VALID_MAX)));
-        self.last_valid_at = Some(at_ms);
     }
 
     /// Add the entry of one tick at `now_ms`.
     pub fn tick(&mut self, now_ms: u64) {
         let entry = self
             .latest
-            .filter(|&(at, _)| now_ms.saturating_sub(at) < ENTRY_MAX_AGE_MS)
-            .map(|(_, value)| value);
-        if let Some(slot) = self.ring.get_mut(self.next) {
-            if self.len == ENTRIES {
-                if let Some(old) = slot.take() {
-                    self.valid = self.valid.saturating_sub(1);
-                    self.sum = self.sum.saturating_sub(u32::from(old));
-                }
-            } else {
-                self.len = self.len.saturating_add(1);
+            .filter(|&(at, _)| {
+                now_ms
+                    .checked_sub(at)
+                    .is_some_and(|age| age < ENTRY_MAX_AGE_MS)
+            })
+            .map_or(GAP, |(_, value)| value);
+        if let Some(slot) = self.ring.get_mut(usize::from(self.next)) {
+            if *slot != GAP {
+                self.valid = self.valid.saturating_sub(1);
+                self.sum = self.sum.saturating_sub(u32::from(*slot));
             }
-            if let Some(value) = entry {
+            if entry != GAP {
                 self.valid = self.valid.saturating_add(1);
-                self.sum = self.sum.saturating_add(u32::from(value));
+                self.sum = self.sum.saturating_add(u32::from(entry));
             }
             *slot = entry;
         }
         self.next = self.next.saturating_add(1);
-        if self.next >= ENTRIES {
+        if usize::from(self.next) >= ENTRIES {
             self.next = 0;
         }
     }
 
     /// Entries in the ring that are no gap.
     #[must_use]
-    pub const fn valid_entries(&self) -> usize {
-        self.valid
+    pub fn valid_entries(&self) -> usize {
+        usize::from(self.valid)
     }
 
     /// Whether the latest valid reading is younger than [`MEAN_MAX_AGE_MS`] at `now_ms`.
     #[must_use]
     pub fn sensor_alive(&self, now_ms: u64) -> bool {
-        self.last_valid_at
-            .is_some_and(|at| now_ms.saturating_sub(at) < MEAN_MAX_AGE_MS)
+        self.latest.is_some_and(|(at, _)| {
+            now_ms
+                .checked_sub(at)
+                .is_some_and(|age| age < MEAN_MAX_AGE_MS)
+        })
     }
 
     /// Latest valid reading at `now_ms`, while the sensor is alive.
@@ -116,10 +114,10 @@ impl Pm25Mean {
     /// fewer than [`MIN_VALID`] valid entries or the sensor is silent.
     #[must_use]
     pub fn mean_x10(&self, now_ms: u64) -> Option<u16> {
-        if self.valid < MIN_VALID || !self.sensor_alive(now_ms) {
+        if self.valid_entries() < MIN_VALID || !self.sensor_alive(now_ms) {
             return None;
         }
-        let n = u32::try_from(self.valid).ok()?;
+        let n = u32::from(self.valid);
         let x10 = self
             .sum
             .checked_mul(10)?

@@ -19,7 +19,7 @@ sim/cortexsim/firmware/segmented/test.sh
 ```
 
 [Host tests](../../../../mcu/apps/purifier/tests/segmented.rs) exercise adjacent
-Auto bands in both directions, Favorite limits, the two 3C key layouts,
+Auto anchors in both directions, Favorite limits, the two 3C key layouts,
 4 Lite display wake, locked controls and rejected firmware update requests.
 The radio peer checks both cloud and offline traffic, region replies, filter
 defaults, freewheeling RPM, countdown steps and the order of the contact
@@ -82,7 +82,7 @@ The simulation images never enter the product registry or packer.
 
 | Question | Evidence and remaining work |
 | --- | --- |
-| Auto timing | The table represents settled values. The observed change times varied by sample phase. The simulation candidate currently follows each valid sample. The 3C response during initial warm-up requires further comparison. |
+| Auto timing | [Local Auto](../../../../docs/AUTO_CURVE.md) follows fresh samples until the mean is valid. The fan timer buffers period changes while running. The 3C radio warm-up affects reporting only. |
 | Safety | The simulated controller inhibits the clock on the open contact and latches missing feedback after six seconds. This is a conservative test policy. The OLED controllers' independent hardware deadline has not been established for STM32F0. Confirm signal polarity, time limits, speed scaling, stop behaviour, watchdog and reset handling on a bench. |
 | Segment display | Digit frames and the observed mode indicators are exercised. Controller part numbers, all icon meanings, buzzer patterns, brightness transitions and physical key behaviour still need qualification. |
 | State | Settings are volatile. The STM32F0 EEPROM layouts, busy timing, record validation and restore sequence remain incomplete. The tests require zero writes. Only settings on the OLED controllers have a persistence implementation. |

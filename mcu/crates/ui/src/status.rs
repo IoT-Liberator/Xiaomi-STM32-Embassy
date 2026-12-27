@@ -23,6 +23,17 @@ pub enum NetUi {
     Updating,
 }
 
+/// A live measurement for the right-hand bar, with its own scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecondaryReading {
+    /// Physical PM10 concentration, µg/m³.
+    Pm10(u16),
+    /// Unitless coarse-particle index, 1–100.
+    Coarse(u16),
+    /// The gas sensor's unitless TVOC reading.
+    Tvoc(u16),
+}
+
 /// The device state the screens show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Status {
@@ -48,8 +59,8 @@ pub struct Status {
     pub cover_open: bool,
     /// Functions switched on.
     pub functions: Functions,
-    /// Level 0–3 of the bar, where it does not show PM2.5.
-    pub second: Option<u8>,
+    /// Live secondary measurement. Without one, the bar follows PM2.5.
+    pub secondary: Option<SecondaryReading>,
     /// Latched motor fault code.
     pub fault: Option<u8>,
     /// Update in progress, with the percentage when known.
