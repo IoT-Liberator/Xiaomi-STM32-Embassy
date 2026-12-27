@@ -11,6 +11,7 @@ pub struct Observation {
     pub stop_ms: Option<u32>,
     pub resumed_open: bool,
     pub open_starts: u32,
+    pub initial_three_hz_ms: u32,
     pub idle_transition_ms: Option<u32>,
     pub power: bool,
     pub pm: u32,
@@ -30,6 +31,7 @@ pub enum Case {
     ContactStopMs,
     ResumedWhileOpen,
     OpenClockStarts,
+    InitialThreeHzMs,
     IdleTransitionMs,
     PowerOn,
     ParticleReading,
@@ -48,13 +50,23 @@ impl Observation {
         idle_hz: u32,
         stop_ms: u32,
         idle_ms: u32,
-    ) -> [(Case, u32, u32); 14] {
+        initial_three_hz_ms: u32,
+    ) -> [(Case, u32, u32); 15] {
         use Case::*;
         [
             (StartupClockHz, self.startup_hz, 0),
             (StartsBeforeOn, self.startup_starts, 0),
             (ContactStopMs, self.stop_ms.unwrap_or(1501), stop_ms),
-            (OpenClockStarts, self.open_starts, u32::from(idle_hz != 0)),
+            (
+                OpenClockStarts,
+                self.open_starts,
+                u32::from(idle_hz != 0) + u32::from(initial_three_hz_ms != 0),
+            ),
+            (
+                InitialThreeHzMs,
+                self.initial_three_hz_ms,
+                initial_three_hz_ms,
+            ),
             (
                 IdleTransitionMs,
                 self.idle_transition_ms.unwrap_or(0),
@@ -156,13 +168,21 @@ fn compare(
         ("za1", 2) => 89,
         _ => 0,
     };
+    // The pinned 4 Lite changes to 3 Hz through a brief zero crossing
+    // before stopping. Its final idle frequency is still zero.
+    let initial_three_hz_ms = match (id, pin.version.as_str()) {
+        ("rmb1", "0058") => 344,
+        _ => 0,
+    };
     match reference {
         Ok(sample) if sample.version == pin.version => {
             eprintln!(
                 "{id} version={} sha256={} OEM startup PASS",
                 pin.version, pin.digest
             );
-            eprintln!("{id} INTENTIONAL_DIFFERENCE ContactStopMs OEM-reference={original_stop_ms} candidate-required=1");
+            eprintln!(
+                "{id} INTENTIONAL_DIFFERENCE ContactStopMs OEM-reference={original_stop_ms} candidate-required=1"
+            );
             if let Some(clock) = sample.normal_off {
                 if clock != idle {
                     success = false;
@@ -178,9 +198,18 @@ fn compare(
                 success = false;
                 eprintln!("{id} EMULATOR_UNCERTAIN missing original OFF observation");
             }
-            for (case, observed, expected) in
-                sample.samples(auto_hz, idle, original_stop_ms, idle_ms)
-            {
+            if initial_three_hz_ms != 0 {
+                eprintln!(
+                    "{id} INTENTIONAL_DIFFERENCE InitialThreeHzMs OEM={initial_three_hz_ms} candidate-required=0"
+                );
+            }
+            for (case, observed, expected) in sample.samples(
+                auto_hz,
+                idle,
+                original_stop_ms,
+                idle_ms,
+                initial_three_hz_ms,
+            ) {
                 let status = match original(pin, case, observed, expected, registry) {
                     Verdict::Pass => "PASS",
                     Verdict::Expected => "OEM_EXPECTED_FAIL",
@@ -234,7 +263,7 @@ fn compare(
                 success = false;
                 eprintln!("{id} CANDIDATE_FAIL missing OFF observation");
             }
-            for (case, observed, expected) in sample.samples(auto_hz, 0, 1, 0) {
+            for (case, observed, expected) in sample.samples(auto_hz, 0, 1, 0, 0) {
                 let status = if observed == expected {
                     "PASS"
                 } else {
@@ -365,4 +394,76 @@ fn a_command_error_precedes_a_later_result() {
         (3, "result 2 1 0".into()),
     ];
     assert_eq!(firmware_scenarios::command_reply(&lines), Some("error"));
+}
+
+#[test]
+fn the_4_lite_opening_transition_is_exact_and_reference_only() {
+    let mut pin = Pin {
+        profile: "rmb1",
+        revision: "rmb1".into(),
+        region: "de".into(),
+        version: "0058".into(),
+        digest: "a".repeat(64),
+    };
+    let stopped = || Observation {
+        stop_ms: Some(1),
+        version: "0058".into(),
+        power: true,
+        pm: 74,
+        running: 279,
+        off: true,
+        still_off: true,
+        normal_off: Some(0),
+        ..Default::default()
+    };
+    let reference = || Observation {
+        stop_ms: Some(345),
+        open_starts: 1,
+        initial_three_hz_ms: 344,
+        ..stopped()
+    };
+    let matches = |pin: &Pin, original, candidate| compare(pin, Ok(original), Ok(candidate), &[]);
+    assert!(matches(&pin, reference(), stopped()));
+    for starts in [0, 2] {
+        assert!(!matches(
+            &pin,
+            Observation {
+                open_starts: starts,
+                ..reference()
+            },
+            stopped()
+        ));
+    }
+    for duration in [0, 343, 345] {
+        assert!(!matches(
+            &pin,
+            Observation {
+                initial_three_hz_ms: duration,
+                ..reference()
+            },
+            stopped()
+        ));
+    }
+    assert!(!matches(
+        &pin,
+        reference(),
+        Observation {
+            open_starts: 1,
+            ..stopped()
+        }
+    ));
+    assert!(!matches(
+        &pin,
+        reference(),
+        Observation {
+            initial_three_hz_ms: 344,
+            ..stopped()
+        }
+    ));
+    pin.version = "0059".into();
+    let changed = |sample| Observation {
+        version: pin.version.clone(),
+        ..sample
+    };
+    assert!(!matches(&pin, changed(reference()), changed(stopped())));
 }

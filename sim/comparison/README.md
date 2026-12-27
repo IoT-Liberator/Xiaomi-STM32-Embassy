@@ -14,8 +14,7 @@ local. The other seven inputs are application transfers for the German channel.
 Each pair receives the [same sequence](../stock-bootloader/startup/scenario.rs).
 The [oracle](../stock-bootloader/startup/oracle.rs) checks identity, polling,
 power, a 74 µg/m³ input, settled Auto command, an open contact and closure
-without a restart. The two idle-clock exceptions below are deliberate command
-differences. They do not exempt a candidate from the zero-clock requirement.
+without a restart. The differences in clock timing below are deliberate. They do not exempt a candidate from the zero-clock requirement.
 
 | Model | Profile | Original entry | Candidate | Additional evidence outside this comparison |
 | --- | --- | --- | --- | --- |
@@ -37,7 +36,15 @@ query. Every profile must first reach zero. The 4 Pro 0027 original
 reaches zero at 955 ms and starts its 2 Hz idle signal at 958 ms.
 Smartmi 0021 reaches zero at 87 ms and enters idle at 89 ms.
 Each of those references must have exactly one such transition.
-All other references and every candidate must have zero starts in
+
+On 4 Lite 0058 the command changes from 279 Hz to 3 Hz through a brief
+zero crossing in the first millisecond. CortexSim counts one new clock
+start. The first 344 samples must all read 3 Hz. Sample 345 must read
+zero. This is a transition before the sampled stop, distinct from
+the two original idle signals above. It does not establish a mechanical
+restart or an original defect.
+
+The remaining references and every candidate must have zero starts in
 this interval. A sample above the permitted idle rate after stopping
 also fails the check. The exact
 reference times in the [oracle](../stock-bootloader/startup/oracle.rs)

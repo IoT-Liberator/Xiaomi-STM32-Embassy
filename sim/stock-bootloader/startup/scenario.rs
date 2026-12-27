@@ -128,6 +128,15 @@ impl<B: Machine> Experiment<'_, B> {
         for elapsed in 1..=1500 {
             self.run_for(1)?;
             let hz = self.board.clock();
+            // The 4 Lite reference briefly disables the clock when it
+            // changes to 3 Hz. Require the edge in the first interval,
+            // then count only consecutive samples from the opening.
+            if hz == 3
+                && elapsed == observation.initial_three_hz_ms + 1
+                && episodes(self.board) == starts_before_opening + 1
+            {
+                observation.initial_three_hz_ms = elapsed;
+            }
             if hz == 0 {
                 observation.stop_ms.get_or_insert(elapsed);
             } else if observation.stop_ms.is_some() {
