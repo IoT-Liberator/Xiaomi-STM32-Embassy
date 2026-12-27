@@ -99,7 +99,13 @@ fn serve<A: decision::Simulated + storage::Settings>(
             unsafe { SAMPLE.write_volatile(0) };
         }
         capture.poll();
-        let local = decision::take_panel(&mut appliance);
+        let local = decision::take_panel().and_then(|action| {
+            if revision == Revision::Ca4V17 {
+                return None;
+            }
+            store.before_panel(&mut appliance);
+            appliance.panel_action(action)
+        });
         let frame = match uart.receive() {
             Some(byte) => reports.receive(&mut link, byte, now, &mut appliance),
             None => link.poll(now),

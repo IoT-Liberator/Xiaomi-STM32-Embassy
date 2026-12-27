@@ -141,3 +141,41 @@ fn legacy_panel_stop_respects_the_lock_and_preserves_the_speed() {
         request(&mut m, board.dialect.read, board.dialect.off);
     }
 }
+
+#[test]
+fn the_first_gesture_after_reconnection_uses_the_retained_lock_and_speed() {
+    for (board, on, lock) in [(ZA5_V18, false, true), (ZA5, true, false)] {
+        for edited in [false, true] {
+            let mut m = board.boot();
+            request(
+                &mut m,
+                b"down set_properties 6 8 45 3 1 true\r",
+                b"result 6 8 0 3 1 0\r",
+            );
+            m.write_input(0x40, 1);
+            m.reset();
+            board.startup(&mut m);
+            if edited {
+                request(&mut m, b"down set_properties 4 3 75\r", b"result 4 3 0\r");
+            }
+            m.write_input(0x40, 0);
+            gesture(&mut m, SPEED);
+            assert_eq!(m.output(0x28), u32::from(on));
+            let expected = format!("result 2 1 0 {on} 3 1 0 {lock} 6 8 0 45\r");
+            request(
+                &mut m,
+                b"down get_properties 2 1 3 1 6 8\r",
+                expected.as_bytes(),
+            );
+            m.reset();
+            board.startup(&mut m);
+            let brightness = if edited { 75 } else { 100 };
+            let expected = format!("result 2 1 0 false 4 3 0 {brightness}\r");
+            request(
+                &mut m,
+                b"down get_properties 2 1 4 3\r",
+                expected.as_bytes(),
+            );
+        }
+    }
+}

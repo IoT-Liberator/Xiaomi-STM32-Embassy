@@ -51,7 +51,7 @@ pub fn discard_panel() {
 
 /// Consume the request even when inhibited. Clearing a fault must never
 /// start a unit on the strength of a gesture made during the fault.
-pub fn take_panel(unit: &mut impl Simulated) -> Option<u8> {
+pub fn take_panel() -> Option<PanelAction> {
     let code = read(PANEL);
     if code == 0 {
         return None;
@@ -60,7 +60,7 @@ pub fn take_panel(unit: &mut impl Simulated) -> Option<u8> {
     if read(INJECTED_FAULT) != 0 {
         return None;
     }
-    unit.panel_action(match code {
+    Some(match code {
         1 => PanelAction::Speed,
         2 => PanelAction::Swing,
         3 => PanelAction::Stop,

@@ -161,6 +161,19 @@ impl Store {
             }
         }
 
+        self.sync(unit);
+    }
+
+    /// A gesture depends on the lock and active preset. At a cold reconnect
+    /// recover both before deciding whether the action is allowed. Flush
+    /// earlier edits even if the recovered lock rejects this gesture.
+    pub fn before_panel(&mut self, unit: &mut impl Settings) {
+        if self.connection == Connection::AbsentAtBoot {
+            self.sync(unit);
+        }
+    }
+
+    fn sync(&mut self, unit: &mut impl Settings) {
         let failure = read(FAILURE);
         if failure == 1 {
             if self.connection == Connection::Online {

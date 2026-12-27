@@ -38,8 +38,9 @@ power. No model restores a timer. The legacy models restore buzzer level 1
 as 2, as observed after reset.
 
 The [simulated store](../../../sim/f0/src/storage.rs) applies missing-memory
-preferences only at cold start. When storage returns, pending edits or a
-new accepted command trigger recovery. Untouched preferences come from the
+preferences only at cold start. When storage returns, pending edits, a
+new accepted command or a panel action trigger recovery. The lock and speed
+are recovered before the panel action is evaluated. Untouched preferences come from the
 latest valid record or the erased defaults. Losing storage during a live
 session preserves the existing settings. The [storage tests](../../../sim/f0/scenarios/storage.rs)
 also cover corrupt records and a reset between writes.
