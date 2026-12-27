@@ -426,3 +426,105 @@ fn za5_power_and_timer_alone_never_create_a_settings_record() {
         assert_eq!(journal(&m), before);
     }
 }
+
+#[test]
+fn legacy_absent_boot_uses_zero_angle_and_buzzer_until_blank_storage_returns() {
+    for board in [ZA3, ZA4_V13, ZA4] {
+        let mut m = board.boot();
+        let get = b"down get_prop \"angle\",\"buzzer\",\"led_b\"\r";
+        let empty = journal(&m);
+        request(&mut m, get, b"result 120,2,0\r");
+        absent_boot(board, &mut m);
+        request(&mut m, get, b"result 0,0,0\r");
+        request(&mut m, board.dialect.turn_on, OK);
+        request(&mut m, get, b"result 0,0,0\r");
+        request(&mut m, b"down set_led_b 2\r", OK);
+        assert_eq!(journal(&m), empty);
+
+        m.write_input(0x40, 0);
+        request(&mut m, get, b"result 120,2,2\r");
+        request(&mut m, board.dialect.read, board.dialect.on);
+        m.reset();
+        board.startup(&mut m);
+        request(&mut m, get, b"result 120,2,2\r");
+        request(&mut m, board.dialect.read, board.dialect.off);
+    }
+}
+
+#[test]
+fn za5_absent_boot_preferences_never_stand_in_for_missing_climate() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        let get = b"down get_properties 2 7 4 3 5 1 7 1 7 7\r";
+        let defaults = b"result 2 7 0 1 4 3 0 100 5 1 0 true 7 1 -4004 7 7 -4004\r";
+        let empty = journal(&m);
+        request(&mut m, get, defaults);
+        absent_boot(board, &mut m);
+        request(
+            &mut m,
+            get,
+            b"result 2 7 0 0 4 3 0 0 5 1 0 false 7 1 -4004 7 7 -4004\r",
+        );
+        m.write_input(0x40, 0);
+        request(&mut m, board.dialect.turn_on, board.dialect.accepted);
+        request(&mut m, get, defaults);
+        request(&mut m, board.dialect.read, board.dialect.on);
+        assert_eq!(journal(&m), empty);
+    }
+}
+
+#[test]
+fn za5_reconnect_accepts_an_explicit_zero_but_ignores_a_rejected_edit() {
+    for board in [ZA5_V18, ZA5] {
+        for (corrupt, expected_buzzer) in [(false, false), (true, true)] {
+            let mut m = board.boot();
+            request(
+                &mut m,
+                b"down set_properties 4 3 42 5 1 false\r",
+                b"result 4 3 0 5 1 0\r",
+            );
+            if corrupt {
+                m.write_input(0x5c, m.output(0x5c) ^ 1);
+            }
+            absent_boot(board, &mut m);
+            let before = journal(&m);
+            request(
+                &mut m,
+                b"down set_properties 4 3 0 2 7 0\r",
+                b"result 4 3 0 2 7 -4004\r",
+            );
+            assert_eq!(journal(&m), before);
+            m.write_input(0x40, 0);
+            let get = b"down get_properties 2 7 4 3 5 1\r";
+            let expected = format!("result 2 7 0 1 4 3 0 0 5 1 0 {expected_buzzer}\r");
+            request(&mut m, get, expected.as_bytes());
+            m.reset();
+            board.startup(&mut m);
+            request(&mut m, get, expected.as_bytes());
+        }
+    }
+}
+
+#[test]
+fn unplugging_a_blank_store_preserves_the_live_lock_and_erased_defaults() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        let empty = journal(&m);
+        request(&mut m, b"down set_properties 3 1 true\r", b"result 3 1 0\r");
+        assert_eq!(journal(&m), empty);
+        m.write_input(0x40, 1);
+        request(&mut m, b"down set_properties 4 3 75\r", b"result 4 3 0\r");
+        let get = b"down get_properties 2 7 4 3 5 1 3 1\r";
+        let live = b"result 2 7 0 1 4 3 0 75 5 1 0 true 3 1 0 true\r";
+        request(&mut m, get, live);
+        m.write_input(0x40, 0);
+        request(&mut m, get, live);
+        m.reset();
+        board.startup(&mut m);
+        request(
+            &mut m,
+            get,
+            b"result 2 7 0 1 4 3 0 75 5 1 0 true 3 1 0 false\r",
+        );
+    }
+}

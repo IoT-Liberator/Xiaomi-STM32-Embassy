@@ -14,21 +14,35 @@ describe observed pins and peripherals. No application request can drive an outp
 ## What the simulation models
 
 The reference applications ran offline on the CortexSim STM32F030C8 model
-with a synthetic radio and an erased EEPROM peer. Their runs continued past
-unmodeled register accesses, including I2C2 own-address and timer registers.
-The resulting UART exchanges identify settings behaviour under those conditions.
-The exact MCU and populated components remain unconfirmed.
+with a synthetic radio. They accessed timer offsets that the model reports
+as unsupported. The measurements below describe the simulations that
+continued after those diagnostics. The exact MCU and populated components
+remain unconfirmed.
 
-All three models start off, in straight mode, at 1% speed with swing disabled,
-a 120° angle, no child lock and no timer. ZA3 and ZA4 report gear 0 until the
-first power or gear selection, with brightness 0 and buzzer level 2. ZA5 reports
-gear 1, brightness 100 and buzzer enabled. These values depend on the EEPROM
-fixture. With no EEPROM peer, ZA5 instead reported natural mode, zero brightness
-and a disabled buzzer. The [restart record](src/settings.rs) retains the
-observed speed, mode, swing, angle and indicator preferences. A running
-ZA5 0018 can retain its lock. ZA5 0024 clears it. Both start off even when
-the 0018 reference would have restored power. No model restores a timer.
-The legacy models restore buzzer level 1 as 2, as observed after reset.
+All three models start off at 1% speed with swing disabled, no child lock
+and no timer. ZA3 and ZA4 report gear 0 until the first power or gear
+selection. ZA5 reports gear 1. Cold preferences depend on the response
+from the simulated memory.
+
+| Models | Memory at boot | Mode | Angle | Brightness | Buzzer |
+| --- | --- | --- | --- | --- | --- |
+| ZA3, ZA4 | Erased | Straight | 120° | 0 | 2 |
+| ZA3, ZA4 | Absent | Straight | 0° | 0 | 0 |
+| ZA5 | Erased | Straight | 120° | 100 | On |
+| ZA5 | Absent | Natural | 120° | 0 | Off |
+
+The [restart record](src/settings.rs) retains speed, mode, swing, angle and
+indicator preferences. A running ZA5 0018 can retain its lock. ZA5 0024
+clears it. Both start off even when the 0018 reference would have restored
+power. No model restores a timer. The legacy models restore buzzer level 1
+as 2, as observed after reset.
+
+The [simulated store](../../../sim/f0/src/storage.rs) applies missing-memory
+preferences only at cold start. When storage returns, pending edits or a
+new accepted command trigger recovery. Untouched preferences come from the
+latest valid record or the erased defaults. Losing storage during a live
+session preserves the existing settings. The [storage tests](../../../sim/f0/scenarios/storage.rs)
+also cover corrupt records and a reset between writes.
 
 The [speed model](src/wind.rs) retains an exact percentage when one is requested.
 A gear request selects the corresponding preset. Both dialects showed the same
@@ -53,15 +67,20 @@ Setting an angle enables swing in both dialects.
 
 * ZA5 reference runs reported 25.0 °C and 50% before a sample arrived, even
   with no sensor peer. The application reports missing measurements until a
-  valid sample arrives. The [sensor scenarios](../../../sim/f0/scenarios/climate.rs)
+  valid sample arrives. In both revisions, corrupting either CRC still
+  produced readings in the reference simulation. The candidate rejects
+  these samples. The [sensor scenarios](../../../sim/f0/scenarios/climate.rs)
   exercise I2C2, both SHT3x addresses and failure recovery with synthetic frames.
-* Some ZA5 reference batches processed only the first SET. The shared link
-  returns a status for each item and commits only when the full reply fits.
-  This preserves a trailing power-off request.
-* One ZA5 run with floating inputs lost a child-lock setting during an
-  autonomous restore. Driving the inputs high changed the initial power state
-  and both revisions retained the setting. The application treats child lock
-  as a setting. Button wiring and restore behaviour remain unresolved.
+* Both ZA5 revisions answered some multi-property writes with one status,
+  sometimes rejecting even the first item. An ON followed by OFF in a single
+  request left both reference simulations on. Sending the requests separately
+  left both off. The shared link returns a status for each item and commits
+  only when the full reply fits. This preserves a trailing power-off request.
+* In one ZA5 0018 simulation with undriven inputs, an acknowledged lock
+  request read back as unlocked shortly before a restore notification.
+  Driving only the simulated PB12 input high after 300 ms changed the
+  readback to locked and no restore was observed in the same window.
+  This does not establish a physical button assignment or reset policy.
 * The [fault scenarios](../../../sim/f0/scenarios/decision.rs) supply a stall
   diagnosis and check the legacy or numeric event and power-off. They do
   not determine a physical timeout or feedback pin.

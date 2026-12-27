@@ -108,3 +108,77 @@ fn the_gear_changes_at_the_same_percentages_in_both_dialects() {
         }
     }
 }
+
+#[test]
+fn legacy_stall_cancels_the_timer_and_rejects_repeated_speed_changes() {
+    for board in [ZA3, ZA4_V13, ZA4] {
+        let mut m = board.boot();
+        request(&mut m, LEGACY.turn_on, OK);
+        request(&mut m, b"down set_speed_level 55\r", OK);
+        request(&mut m, b"down set_poweroff_time 30\r", OK);
+        // Only a positive diagnosis trips the request. Time alone cannot
+        // supply a motor observation in the simulation.
+        m.exchange(b"ok\r", b"");
+        m.advance(12_000, super::POLL);
+        m.exchange(LEGACY.read, LEGACY.on);
+        m.write_input(0x24, 2);
+        m.exchange(b"", b"");
+        for level in [1, 27, 28, 54, 55, 80, 81, 100] {
+            let set = format!("down set_speed_level {level}\r");
+            request(&mut m, set.as_bytes(), b"error \"device_poweroff\" -6011\r");
+            request(
+                &mut m,
+                b"down get_prop \"power\",\"speed_level\",\"poweroff_time\"\r",
+                b"result \"off\",55,0\r",
+            );
+        }
+        m.write_input(0x24, 0);
+        request(&mut m, LEGACY.read, LEGACY.off);
+        request(&mut m, LEGACY.turn_on, OK);
+        request(&mut m, LEGACY.read, LEGACY.on);
+    }
+}
+
+#[test]
+fn za5_off_at_the_end_of_a_batch_is_never_lost() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        request(
+            &mut m,
+            b"down set_properties 2 1 true 2 1 false\r",
+            b"result 2 1 0 2 1 0\r",
+        );
+        request(&mut m, board.dialect.read, board.dialect.off);
+        request(&mut m, board.dialect.turn_on, board.dialect.accepted);
+        request(
+            &mut m,
+            b"down set_properties 4 3 42 6 8 74 2 1 false\r",
+            b"result 4 3 0 6 8 0 2 1 0\r",
+        );
+        request(
+            &mut m,
+            b"down get_properties 4 3 6 8 2 1\r",
+            b"result 4 3 0 42 6 8 0 74 2 1 0 false\r",
+        );
+    }
+}
+
+#[test]
+fn za5_countdown_uses_elapsed_time_across_readback_phases() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        request(&mut m, board.dialect.turn_on, board.dialect.accepted);
+        request(&mut m, b"down set_properties 2 10 5\r", b"result 2 10 0\r");
+        for (elapsed, remaining, power) in [
+            (564, 5, true),
+            (500, 4, true),
+            (3_935, 1, true),
+            (200, 0, false),
+        ] {
+            m.exchange(b"ok\r", b"");
+            m.advance(elapsed, super::POLL);
+            let line = format!("result 2 10 0 {remaining} 2 1 0 {power}\r");
+            m.exchange(b"down get_properties 2 10 2 1\r", line.as_bytes());
+        }
+    }
+}

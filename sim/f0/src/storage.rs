@@ -13,6 +13,7 @@ const B: u32 = MAILBOX + 0x60;
 const FORMAT: u32 = 0x5301_0000;
 
 pub trait Settings: Clone {
+    fn start_without_storage(&mut self) {}
     fn snapshot(&self) -> [u8; 8];
     fn merge(&mut self, saved: &Self, touched: u8);
     fn running_lock(&self) -> u8 {
@@ -22,6 +23,10 @@ pub trait Settings: Clone {
 }
 
 impl Settings for Fan {
+    fn start_without_storage(&mut self) {
+        Fan::start_without_storage(self);
+    }
+
     fn running_lock(&self) -> u8 {
         self.running_lock_mask()
     }
@@ -83,11 +88,18 @@ fn checksum(header: u32, data: &[u8; 8]) -> u32 {
     crc.finish()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Connection {
+    Online,
+    AbsentAtBoot,
+    Detached,
+}
+
 pub struct Store {
     tag: u32,
     active: Option<Record>,
     defaults: [u8; 8],
-    disconnected: bool,
+    connection: Connection,
     pending: u8,
     running_lock: u8,
     revision: Revision,
@@ -99,35 +111,39 @@ impl Store {
         // model with the same simulated storage cannot cross-load settings.
         let tag = FORMAT | (read(MAILBOX) << 8);
         let defaults = unit.snapshot();
-        let mut active = None;
-        let disconnected = read(FAILURE) == 1;
-        if disconnected {
-            write(STATUS, 1); // device absent
+        let (active, connection) = if read(FAILURE) == 1 {
+            unit.start_without_storage();
+            write(STATUS, 1);
+            (None, Connection::AbsentAtBoot)
         } else {
-            let mut candidates = [Record::read(A, tag), Record::read(B, tag)];
-            if let [Some(a), Some(b)] = &candidates
-                && b.sequence == a.sequence.wrapping_add(1)
-            {
-                candidates.swap(0, 1);
-            }
-            write(STATUS, 0); // erased or invalid, keep cold defaults
-            for record in candidates.into_iter().flatten() {
-                if unit.restore(revision, record.settings) {
-                    active = Some(record);
-                    write(STATUS, 2);
-                    break;
-                }
-            }
-        }
+            (Self::read_latest(tag, revision, unit), Connection::Online)
+        };
         Self {
             tag,
             active,
             defaults,
-            disconnected,
+            connection,
             pending: 0,
             running_lock: unit.running_lock(),
             revision,
         }
+    }
+
+    fn read_latest(tag: u32, revision: Revision, unit: &mut impl Settings) -> Option<Record> {
+        let mut candidates = [Record::read(A, tag), Record::read(B, tag)];
+        if let [Some(a), Some(b)] = &candidates
+            && b.sequence == a.sequence.wrapping_add(1)
+        {
+            candidates.swap(0, 1);
+        }
+        for record in candidates.into_iter().flatten() {
+            if unit.restore(revision, record.settings) {
+                write(STATUS, 2);
+                return Some(record);
+            }
+        }
+        write(STATUS, 0); // erased or invalid
+        None
     }
 
     /// Some(0) is an accepted volatile write. None means there was no
@@ -140,18 +156,20 @@ impl Store {
         if accepted.is_none() && changed == 0 {
             // Complete preferences explicitly queued during an outage once
             // the device returns. A torn commit is not a reconnect.
-            if !self.disconnected || self.pending == 0 || read(FAILURE) == 1 {
+            if self.connection == Connection::Online || self.pending == 0 || read(FAILURE) == 1 {
                 return;
             }
         }
 
         let failure = read(FAILURE);
         if failure == 1 {
-            self.disconnected = true;
+            if self.connection == Connection::Online {
+                self.connection = Connection::Detached;
+            }
             write(STATUS, 1);
             return;
         }
-        if self.disconnected {
+        if self.connection != Connection::Online {
             self.reconnect(unit);
         }
         if self.pending != 0 {
@@ -161,16 +179,18 @@ impl Store {
 
     fn reconnect(&mut self, unit: &mut impl Settings) {
         // Validate both slots before choosing the next one to overwrite.
-        // Only a missing cold start needs to import preferences. A running
-        // session already has them, including any live buzzer value.
+        // Even a blank device may have been attached to a live session.
+        // Import cold preferences only if the initial read never happened.
         let mut saved = unit.clone();
-        let recovered = Self::load(self.revision, &mut saved);
-        if self.active.is_none() && recovered.active.is_some() {
+        self.active = Self::read_latest(self.tag, self.revision, &mut saved);
+        // Keep the erased defaults captured before applying any fallback.
+        if self.connection == Connection::AbsentAtBoot
+            && (self.active.is_some() || saved.restore(self.revision, self.defaults))
+        {
             unit.merge(&saved, self.pending);
             self.running_lock = unit.running_lock();
         }
-        self.active = recovered.active;
-        self.disconnected = false;
+        self.connection = Connection::Online;
     }
 
     fn save(&mut self, mut settings: [u8; 8], failure: u32) {

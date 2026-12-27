@@ -218,3 +218,34 @@ fn rejected_records_preserve_the_live_session() {
         assert_eq!(fan.demand(), Demand::Off);
     }
 }
+
+#[test]
+fn missing_memory_starts_off_with_the_observed_fallback_preferences() {
+    for board in [&ZA3, &ZA4] {
+        let mut unit = Fan::new(board);
+        assert_eq!(unit.settings(), [0, 1, 0, 0, 120, 0, 2, 0]);
+        unit.write_legacy("fan_level", Value::Int(3)).unwrap();
+        unit.start_without_storage();
+        assert_eq!(unit.demand(), Demand::Off);
+        assert_eq!(unit.settings(), [0, 1, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(unit.read_legacy("fan_level"), Ok(Value::Int(0)));
+        unit.write_legacy("power", Value::Text("on")).unwrap();
+        unit.write_legacy("power", Value::Text("off")).unwrap();
+        assert_eq!(unit.read_legacy("angle"), Ok(Value::Int(0)));
+        assert_eq!(unit.read_legacy("buzzer"), Ok(Value::Int(0)));
+    }
+
+    let mut unit = Fan::new(&ZA5);
+    assert_eq!(unit.settings(), [0, 1, 0, 0, 120, 100, 1, 0]);
+    unit.write_numeric(2, 1, Value::Bool(true)).unwrap();
+    unit.write_numeric(3, 1, Value::Bool(true)).unwrap();
+    unit.write_numeric(2, 10, Value::Int(45)).unwrap();
+    unit.observe_climate(Climate::new(210, 62));
+    unit.start_without_storage();
+    assert_eq!(unit.demand(), Demand::Off);
+    assert_eq!(unit.settings(), [0, 1, 1, 0, 120, 0, 0, 0]);
+    assert_eq!(unit.read_numeric(2, 10), Ok(Value::Int(0)));
+    assert_eq!(unit.read_numeric(3, 1), Ok(Value::Bool(false)));
+    assert_eq!(unit.read_numeric(7, 1), Err(code::FAILED));
+    assert_eq!(unit.read_numeric(7, 7), Err(code::FAILED));
+}

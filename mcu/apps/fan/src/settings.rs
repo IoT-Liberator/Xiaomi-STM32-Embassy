@@ -73,6 +73,21 @@ impl Fan {
         ]
     }
 
+    /// Simulate a cold start with no response from the memory peer. An
+    /// erased device has different defaults. Losing storage during a live
+    /// session must never call this reset path.
+    pub fn start_without_storage(&mut self) {
+        *self = Self::new(self.board);
+        self.buzzer = 0;
+        match self.model().dialect() {
+            Dialect::Legacy => self.angle = 0,
+            Dialect::Numeric => {
+                self.wind.mode = Mode::Natural;
+                self.brightness = 0;
+            }
+        }
+    }
+
     /// Import preferences after a boot without storage. The caller supplies
     /// a validated cold start for this model and the union of accepted field
     /// masks. Power, timers, observations and pending events stay live.
