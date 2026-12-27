@@ -22,7 +22,7 @@ fn handle(group: u32) {
         crate::drivers::fan::emergency_stop();
         // Reset can arrive before the motor task samples this edge.
         #[cfg(feature = "backup-registers")]
-        crate::start::note_contact_stop();
+        crate::retained_state::note_contact_stop();
     }
     EVENTS.record(LINES, pending);
     #[cfg(feature = "mb3")]

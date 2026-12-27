@@ -94,6 +94,9 @@ enum Task {
     },
     /// Check that the scenarios reject every defect of sim/cortexsim/defects.
     SimDefects {
+        /// Check the simulation-only segment panels instead of the OLED images.
+        #[arg(long, conflicts_with_all = ["only", "shard"])]
+        segmented: bool,
         /// Run only these, comma-separated.
         #[arg(long)]
         only: Option<String>,
@@ -173,7 +176,12 @@ fn main() -> Result<()> {
             suite,
             options,
         } => sim::run(board, suite.as_deref(), &names, &options, opts)?,
-        Task::SimDefects { only, shard } => defects::run(only.as_deref(), shard.as_deref(), opts)?,
+        Task::SimDefects {
+            segmented: true, ..
+        } => defects::segmented::run()?,
+        Task::SimDefects { only, shard, .. } => {
+            defects::run(only.as_deref(), shard.as_deref(), opts)?
+        }
     }
     Ok(())
 }

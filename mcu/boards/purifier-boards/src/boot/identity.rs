@@ -14,7 +14,7 @@ pub(super) const WATCHDOG_RESET: u32 = 1 << 29;
 pub fn take_reset_cause() -> u8 {
     // Pre-init on the backup-register boards consumes the flags and keeps a copy.
     #[cfg(feature = "backup-registers")]
-    let flags = super::start::reset_flags();
+    let flags = super::retained_state::reset_flags();
     #[cfg(not(feature = "backup-registers"))]
     let flags = {
         let rcc = embassy_stm32::pac::RCC;

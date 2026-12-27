@@ -1,0 +1,67 @@
+//! Exercise the ARMv6-M simulation ELFs without giving them a transfer
+//! format or an installer selector. Only the isolated build is patched.
+use super::{copy, patch, verify};
+use anyhow::{Context, Result, ensure};
+use std::process::Command;
+
+pub fn run() -> Result<()> {
+    let root = crate::cargo::root()?;
+    let repo = root.parent().context("repository")?;
+    let tree = repo.join("sim/cortexsim/target/defects/segmented");
+    copy(repo, &tree, &["mcu", "sim/segmented"])?;
+    let test = || {
+        Command::new(repo.join("sim/segmented/test.sh"))
+            .arg(&tree)
+            .output()
+    };
+    let baseline = test()?;
+    let results = String::from_utf8_lossy(&baseline.stdout);
+    print!("{results}");
+    ensure!(
+        baseline.status.success(),
+        "segment panel baseline failed: {}",
+        String::from_utf8_lossy(&baseline.stderr)
+    );
+    let boards = ["mb4", "mb4a", "rmb1"];
+    for board in boards {
+        ensure!(
+            results
+                .lines()
+                .any(|line| line == format!("test {board} ... ok")),
+            "missing baseline for {board}"
+        );
+    }
+    for (name, reason) in [
+        (
+            "segmented/defects/marker-ignored",
+            "unmarked image reached UART",
+        ),
+        (
+            "segmented/defects/contact-ignored",
+            "contact did not stop drive",
+        ),
+        (
+            "segmented/defects/stall-ignored",
+            "lost feedback did not stop drive",
+        ),
+        (
+            "cortexsim/defects/pm-checksum-ignored",
+            "accepted a bad checksum",
+        ),
+    ] {
+        let file = repo.join(format!("sim/{name}.patch"));
+        patch(&tree, &file, false)?;
+        let result = test();
+        patch(&tree, &file, true)?;
+        let out = result?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        ensure!(!out.status.success(), "{name} went unnoticed");
+        let expected = boards.map(|id| (id.to_owned(), reason.to_owned()));
+        verify(&text, &expected)
+            .with_context(|| format!("{name}: {text}\n{}", String::from_utf8_lossy(&out.stderr)))?;
+        for board in boards {
+            println!("{board} {name} noticed");
+        }
+    }
+    Ok(())
+}

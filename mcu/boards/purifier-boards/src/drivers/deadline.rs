@@ -63,7 +63,7 @@ pub fn start_motor_executor() -> SendSpawner {
 
 #[cfg(not(feature = "mb3"))]
 pub(crate) fn stop() -> ! {
-    crate::start::fault(purifier_core::boot::why::DEADLINE);
+    crate::retained_state::fault(purifier_core::boot::why::DEADLINE);
 }
 
 pub(crate) fn missed(stop: fn() -> !) {

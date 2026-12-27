@@ -117,11 +117,11 @@ core::arch::global_asm!(
     "b 1b",
     ".size __early_fault, . - __early_fault",
     ".ltorg",
-    record = const purifier_boards::boot_attempt::RECORD_ADDR,
-    limit = const purifier_boards::boot_attempt::LIMIT,
-    signature = const purifier_boards::boot_attempt::MAGIC << 16,
-    fresh = const purifier_boards::boot_attempt::encode(1),
-    zero = const purifier_boards::boot_attempt::encode(0),
+    record = const purifier_boards::retained_state::RECORD_ADDR,
+    limit = const purifier_boards::retained_state::LIMIT,
+    signature = const purifier_boards::retained_state::MAGIC << 16,
+    fresh = const purifier_boards::retained_state::encode(1),
+    zero = const purifier_boards::retained_state::encode(0),
     loader = const purifier_boards::flash_map::BOOTLOADER.start,
 );
 
@@ -172,7 +172,7 @@ extern "C" fn handoff_sanitize() {
     if !on_hsi {
         cortex_m::peripheral::SCB::sys_reset();
     }
-    if !purifier_boards::boot_attempt::may_run() {
+    if !purifier_boards::retained_state::may_run() {
         // The third late stop. Nothing is driven: every peripheral is in reset.
         loop {
             purifier_boards::watchdog::feed();

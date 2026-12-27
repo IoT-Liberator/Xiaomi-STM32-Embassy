@@ -142,8 +142,8 @@ pub async fn pm_task(
             .await
         {
             Ok(Some(sample)) => {
-                purifier_boards::boot_attempt::note_step(
-                    purifier_boards::boot_attempt::step::INPUT,
+                purifier_boards::retained_state::note_step(
+                    purifier_boards::retained_state::step::INPUT,
                 );
                 let reading = sample.raw;
                 if sample.first || sample.changed {

@@ -86,9 +86,9 @@ pub enum Model {
 ///   `deadline.rs`, `supervisor_timer.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
 ///   `lights/mod.rs`, `buzzer/{mod,fixed,sequence}.rs`, `pwm.rs`, `oled.rs` and
 ///   `air_treatment.rs`. Add drivers only for new peripherals.
-/// * Boot support lives in `boot/mod.rs`, `start.rs`, `identity.rs`, `flash.rs`,
+/// * Boot support lives in `boot/mod.rs`, `retained_state/backup_registers.rs`, `identity.rs`, `flash.rs`,
 ///   `loader.rs` (page mark), `receive.rs` (staged transfer) and the 3H slot
-///   modules `flash_map.rs`, `boot_attempt.rs`, `handoff.rs`, `update_entry.rs`.
+///   modules `flash_map.rs`, `retained_state/ram.rs`, `handoff.rs`, `update_entry.rs`.
 ///   New architectures may need memory.x, both build.rs files, xtask/src/
 ///   {main,board,cargo,product,pack}.rs and different vector counts.
 /// * In crates/ choose profiles/src/{lib,motor,tone}.rs and sensor calibration

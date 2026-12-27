@@ -4,7 +4,7 @@ use super::{MOTOR_RPM, STANDSTILL};
 use crate::status;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, Ordering::Relaxed};
 use purifier::{Decision, Feedback};
-use purifier_boards::{Motor, boot_attempt};
+use purifier_boards::{Motor, retained_state};
 use purifier_core::{Door, StallState, profile::Rpm};
 
 #[cfg(hardware = "meb1")]
@@ -105,7 +105,7 @@ impl SwitchedOutputs {
     ) -> Option<Rpm> {
         let latched = stall == StallState::Latched;
         if FAULT.swap(latched, Relaxed) != latched {
-            boot_attempt::note_latch(latched);
+            retained_state::note_latch(latched);
         }
         #[cfg(not(hardware = "meb1"))]
         let _ = door;

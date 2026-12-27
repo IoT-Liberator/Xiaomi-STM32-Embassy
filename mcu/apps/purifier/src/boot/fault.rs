@@ -3,7 +3,7 @@
 //! the fan clock has already been stopped and the active watchdog can still reset the MCU.
 use core::sync::atomic::{AtomicBool, Ordering};
 use cortex_m_rt::exception;
-use purifier_boards::boot_attempt::why;
+use purifier_boards::retained_state::why;
 
 static LOGGING: AtomicBool = AtomicBool::new(false);
 
@@ -16,10 +16,10 @@ fn stop() {
 fn stop_then_reset_or_halt(why: u8) -> ! {
     cortex_m::interrupt::disable();
     stop();
-    purifier_boards::boot_attempt::note_stop(why);
-    let word = purifier_boards::boot_attempt::read();
-    if purifier_boards::boot_attempt::after_fault(word)
-        == purifier_boards::boot_attempt::AfterFault::Reset
+    purifier_boards::retained_state::note_stop(why);
+    let word = purifier_boards::retained_state::read();
+    if purifier_boards::retained_state::after_fault(word)
+        == purifier_boards::retained_state::AfterFault::Reset
     {
         cortex_m::peripheral::SCB::sys_reset();
     }

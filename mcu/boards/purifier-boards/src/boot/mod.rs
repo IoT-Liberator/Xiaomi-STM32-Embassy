@@ -1,5 +1,6 @@
 //! Boot records, reset diagnostics and firmware updates.
 //!
+//! retained_state/ stores latched faults, cancelled power and restart counts.
 //! The loader determines where a reset leaves the attempt record and how
 //! an update is requested. All boards follow the policy in `purifier_core::boot`.
 //!
@@ -23,22 +24,15 @@ pub use identity::program;
 pub use identity::{take_reset_cause, unique_id};
 
 #[cfg(not(feature = "backup-registers"))]
-#[allow(unsafe_code)]
-pub mod boot_attempt;
-#[cfg(not(feature = "backup-registers"))]
 pub mod flash_map;
 #[cfg(not(feature = "backup-registers"))]
 #[allow(unsafe_code)]
 pub mod handoff;
+pub mod retained_state;
 #[cfg(not(feature = "backup-registers"))]
 #[allow(unsafe_code)]
 pub mod update_entry;
 
-#[cfg(feature = "backup-registers")]
-#[allow(unsafe_code)]
-pub mod start;
-#[cfg(feature = "backup-registers")]
-pub use start as boot_attempt;
 #[cfg(all(feature = "backup-registers", not(feature = "meb1")))]
 #[allow(unsafe_code)]
 pub mod loader;

@@ -86,7 +86,7 @@ pub async fn writer(
                 .await;
         #[cfg(not(hardware = "mb3"))]
         embassy_time::Timer::after_millis(5).await;
-        purifier_boards::boot_attempt::note_step(purifier_core::boot::step::STORAGE);
+        purifier_boards::retained_state::note_step(purifier_core::boot::step::STORAGE);
         #[cfg(hardware = "mb3")]
         image::flush(&mut bus, &mut held_logged).await;
         #[cfg(not(hardware = "mb3"))]

@@ -55,7 +55,7 @@ pub fn enter() -> ! {
     crate::drivers::fan::emergency_stop();
     // However this ends, it is no stop that counts.
     #[cfg(target_os = "none")]
-    crate::boot_attempt::note_stop(crate::boot_attempt::why::HAND_OVER);
+    crate::retained_state::note_stop(crate::retained_state::why::HAND_OVER);
     let written = {
         use embassy_stm32::pac::{FLASH, flash::vals::Psize};
         // Bounded wait: several seconds at the core clock (a few cycles per pass), well above
@@ -111,7 +111,7 @@ pub fn enter() -> ! {
     // repeated failures still reach the loader window.
     #[cfg(target_os = "none")]
     if written {
-        crate::boot_attempt::clear_attempts();
+        crate::retained_state::clear_attempts();
     }
     #[cfg(not(target_os = "none"))]
     let _ = written;

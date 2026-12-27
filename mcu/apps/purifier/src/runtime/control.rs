@@ -16,7 +16,7 @@ use crate::{sensors::climate::TH_READING, status};
 use embassy_futures::select::{Either3, Either4};
 use embassy_time::{Duration, Timer};
 use embedded_io_async::{Read, Write};
-use purifier_boards::boot_attempt::note_step;
+use purifier_boards::retained_state::note_step;
 use purifier_core::boot::step;
 #[cfg(hardware = "mb3")]
 use {
@@ -48,7 +48,7 @@ pub(super) async fn run(
             .and_then(|motor| SpeedTable::new(purifier_boards::speed_table(), motor));
         // Count input from the start, but never announce ON after a retained contact stop.
         let unsettled = purifier_core::Settings {
-            power: !purifier_boards::boot_attempt::power_cancelled(),
+            power: !purifier_boards::retained_state::power_cancelled(),
             ..purifier_boards::boot_settings()
         };
         app.ctl = Controller::new(unsettled, table);

@@ -1,6 +1,6 @@
 //! Pre-init and fault recovery on the backup-register boards (Elite, 4,
 //! 4 Pro and Smartmi). The 3H keeps the same policy with retained RAM
-//! in boot_attempt.rs and resets inherited peripherals in handoff.rs.
+//! in ram.rs and resets inherited peripherals in ../handoff.rs.
 //!
 //! A start is counted in the backup registers until the application marks it
 //! healthy. A fault before that mark stops the fan and resets, and the watchdog
@@ -10,7 +10,7 @@
 //!
 //! A fault or a hang behind the mark starts the application again as well. The
 //! third one stays stopped until a power cycle. Ten good minutes clear the count.
-use super::identity::WATCHDOG_RESET;
+use crate::boot::identity::WATCHDOG_RESET;
 pub use crate::drivers::watchdog::feed as feed_watchdog;
 use crate::drivers::{buzzer, fan, watchdog};
 use cortex_m::peripheral::{NVIC, SCB, SYST};
@@ -61,6 +61,7 @@ pub(crate) fn note_drive_started() {
     }
 }
 
+/// Only local panel input may clear the latch. See apps/purifier/src/ui/keys.rs.
 /// Record a change of the supervisor's motor fault latch.
 pub fn note_latch(latched: bool) {
     keep(LATCH, if latched { MOTOR_FAULT } else { 0 });
@@ -156,7 +157,7 @@ pub fn last_note() -> (u8, u8) {
     (step, stop)
 }
 
-pub(super) fn read_record() -> u32 {
+pub(in crate::boot) fn read_record() -> u32 {
     open_backup();
     let [high, low] = RECORD.map(|n| u32::from(kept(n)));
     high << 16 | low
@@ -164,7 +165,7 @@ pub(super) fn read_record() -> u32 {
 
 /// The high half is always the signature, so a reset between the two writes
 /// leaves the old or the new record, or none on the very first.
-pub(super) fn write_record(word: u32) {
+pub(in crate::boot) fn write_record(word: u32) {
     open_backup();
     for (n, half) in RECORD.into_iter().zip([word >> 16, word & 0xffff]) {
         keep(n, half as u16);
@@ -172,7 +173,7 @@ pub(super) fn write_record(word: u32) {
 }
 
 /// The reset flags this start has found, where the register has them.
-pub(super) fn reset_flags() -> u32 {
+pub(in crate::boot) fn reset_flags() -> u32 {
     u32::from(kept(FLAGS)) << 16
 }
 
@@ -230,7 +231,7 @@ extern "C" fn prepare() {
     write_record(next);
     if action == Action::ReturnToLoader {
         #[cfg(not(feature = "meb1"))]
-        super::loader::enter();
+        crate::boot::loader::enter();
         #[cfg(feature = "meb1")]
         halt()
     }
@@ -348,7 +349,7 @@ fn on_internal_clock() -> bool {
 }
 
 /// The fan's timer is not clocked before the drivers exist.
-pub(super) fn stop_fan() {
+pub(in crate::boot) fn stop_fan() {
     if crate::board::wiring::fan_clocked() {
         fan::emergency_stop();
     }

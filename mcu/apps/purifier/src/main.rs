@@ -52,5 +52,5 @@ extern "C" fn hard_fault_halt() -> ! {
     #[cfg(hardware = "mb3")]
     boot::fault::hard_fault_halt();
     #[cfg(not(hardware = "mb3"))]
-    purifier_boards::start::fault(note::FAULT);
+    purifier_boards::retained_state::fault(note::FAULT);
 }

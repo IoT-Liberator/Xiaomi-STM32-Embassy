@@ -12,7 +12,7 @@ pub(crate) use settings::Storage;
 /// Keep the decoded settings as the writeback baseline. After a contact
 /// stop, restore a copy with power off, even if the last write was interrupted.
 fn restorable(mut settings: purifier_core::Settings) -> purifier_core::Settings {
-    if purifier_boards::boot_attempt::power_cancelled() {
+    if purifier_boards::retained_state::power_cancelled() {
         settings.power = false;
     }
     settings

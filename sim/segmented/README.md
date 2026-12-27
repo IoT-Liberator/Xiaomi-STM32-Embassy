@@ -31,6 +31,18 @@ stalled feedback and recovery policy. Only 4 Lite uses the climate sensor.
 The [private comparison](../comparison/README.md) runs an independent set
 of common observations on each original and candidate.
 
+## Deliberate defects
+
+From `mcu/`, run `cargo xtask sim-defects --segmented` to reproduce
+the segment panel CI job. The [runner](../../mcu/xtask/src/defects/segmented.rs)
+first requires a passing scenario on every unmodified profile. It then
+builds the ELF from an isolated copy with one defect at a time. The
+[panel patches](defects/) disable the SRAM check, the contact stop or
+the reaction to lost feedback. The [checksum patch](../cortexsim/defects/pm-checksum-ignored.patch)
+also runs on the five OLED controllers. All three profiles must fail at
+the named assertion for each defect. A build error cannot satisfy the test.
+The simulation images never enter the product registry or packer.
+
 ## Limits
 
 | Question | Evidence and remaining work |

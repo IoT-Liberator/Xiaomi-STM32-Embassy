@@ -36,7 +36,7 @@ pub(crate) async fn start(spawner: Spawner) {
     #[cfg(not(hardware = "mb3"))]
     let cause = {
         crate::motor::start(motor);
-        purifier_boards::start::unmask();
+        purifier_boards::retained_state::unmask();
         purifier_boards::take_reset_cause()
     };
     health::step();

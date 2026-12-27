@@ -54,7 +54,7 @@ impl Motor {
         // A contact already high at boot need not have raised an interrupt.
         #[cfg(feature = "backup-registers")]
         if open != 0 {
-            crate::start::note_contact_stop();
+            crate::retained_state::note_contact_stop();
         }
         open
     }
@@ -120,7 +120,7 @@ impl Motor {
             let applied = self.fan.apply(request);
             // A new opening must not interleave with clearing the old stop.
             if matches!(applied, Drive::Run(_)) {
-                crate::boot_attempt::note_drive_started();
+                crate::retained_state::note_drive_started();
             }
             applied
         })

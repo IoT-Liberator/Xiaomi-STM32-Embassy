@@ -31,7 +31,7 @@
 //!
 //! **Stall recovery.** On the 3H, `MotorPort::report` saves the latch in retained
 //! RAM. Other boards record it before sequencing power in `motor/outputs.rs`.
-//! The board's `boot/boot_attempt.rs` preserves it across warm resets.
+//! The board's `boot/retained_state/ram.rs` preserves it across warm resets.
 //! `supervisor_task` restores it before the first motor pass.
 //!
 //! In crates/ui/src/keys, `panel/release.rs` arms the 3H restart on release.
@@ -43,7 +43,7 @@
 //! the request and rechecks the interlocks before applying any drive.
 use crate::status;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use purifier_boards::{Motor, boot_attempt};
+use purifier_boards::{Motor, retained_state};
 use purifier_core::{
     Door, Drive, Instant, Output,
     door::DoorFilter,
@@ -208,7 +208,7 @@ impl MotorIo<Rpm> for MotorPort {
                     StallState::Backoff { .. } => 1,
                     StallState::Latched => 2,
                 };
-                boot_attempt::note_latch(out.stall == StallState::Latched);
+                retained_state::note_latch(out.stall == StallState::Latched);
                 defmt::info!(
                     "motor: hz={} inhibit={} stall={}",
                     hz,
@@ -236,8 +236,8 @@ async fn supervisor_task(hardware: Motor) {
     let mut supervisor = RpmSupervisor::from_clock(motor_params());
     #[cfg(not(hardware = "mb3"))]
     let mut supervisor = purifier::supervisor(crate::MODEL);
-    // On the 3H, the POWER branch in boot/boot_attempt.rs clears the cold-start record.
-    if boot_attempt::was_latched() {
+    // On the 3H, the POWER branch in boot/retained_state/ram.rs clears the cold-start record.
+    if retained_state::was_latched() {
         supervisor.latch();
         #[cfg(not(hardware = "mb3"))]
         outputs::FAULT.store(true, Relaxed);

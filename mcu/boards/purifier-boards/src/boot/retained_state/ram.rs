@@ -48,7 +48,7 @@ impl Word {
 #[cfg(feature = "hal")]
 #[must_use]
 pub fn may_run() -> bool {
-    use super::identity::{POWER, WATCHDOG_RESET};
+    use crate::boot::identity::{POWER, WATCHDOG_RESET};
     let flags = embassy_stm32::pac::RCC.csr().read().0;
     let (late, note) = if flags & POWER != 0 {
         (0, 0)
@@ -78,6 +78,8 @@ pub fn note_stop(why: u8) {
         NOTE.set(note | (why & 7) << 4);
     }
 }
+/// On the fault screen, hold and confirm Touch. See crates/ui/src/keys/panel.rs
+/// and apps/purifier/src/ui/effects.rs for the local RestartFan request.
 /// Keep the motor's latch over a restart, or let it go.
 #[cfg(feature = "hal")]
 pub fn note_latch(latched: bool) {

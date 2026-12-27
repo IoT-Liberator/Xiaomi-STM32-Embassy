@@ -3,7 +3,7 @@
 //!
 //! On one 4 Pro the loader then took the original image. Its content is not known,
 //! so what follows a power cut between erase and write stays open.
-use super::start;
+use super::retained_state;
 use core::ptr;
 use cortex_m::peripheral::SCB;
 use embassy_stm32::pac::FLASH;
@@ -72,10 +72,10 @@ fn write_mark() -> bool {
 /// 3 s, whatever the clock.
 pub fn enter() -> ! {
     cortex_m::interrupt::disable();
-    start::stop_fan();
-    start::note_stop(why::HAND_OVER);
+    retained_state::stop_fan();
+    retained_state::note_stop(why::HAND_OVER);
     if write_mark() {
-        start::write_record(encode(0));
+        retained_state::write_record(encode(0));
     }
     SCB::sys_reset()
 }

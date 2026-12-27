@@ -44,7 +44,7 @@ pub async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
         } else {
             irq.wait_for_rising_edge().await;
         }
-        purifier_boards::boot_attempt::note_step(purifier_boards::boot_attempt::step::KEYS);
+        purifier_boards::retained_state::note_step(purifier_boards::retained_state::step::KEYS);
         let now_ms = embassy_time::Instant::now().as_millis();
         let read = read_touched(&mut i2c);
         let touched = match read {

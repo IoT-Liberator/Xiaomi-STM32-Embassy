@@ -1,5 +1,5 @@
 //! A healthy boot needs sustained motor supervision. All models except Elite also need a host answer.
-use purifier_boards::boot_attempt as record;
+use purifier_boards::retained_state as record;
 use purifier_core::boot::{GOOD_MS, HealthyGate, step};
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
