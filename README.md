@@ -21,9 +21,9 @@ the controller over UART. Start with the appliance and its radio model ID.
 | `zhimi.fan.za5` | `0018`, `0024` | Numeric MIoT | [ZA5](mcu/boards/fan-boards/src/lib.rs#L138) |
 | `zhimi.humidifier.ca4` | `0017` | Numeric MIoT | [CA4](mcu/boards/humidifier-boards/) |
 
-The fans have status LEDs. The humidifier shows humidity and water level
-on a numeric display. [Panel documentation](docs/SMARTMI_BOARDS.md#control-panels)
-and the observed buses have yet to identify an OLED on any of these models.
+The fans have status LEDs. The humidifier shows relative humidity during
+use and water level while filling. The [panel evidence](docs/SMARTMI_BOARDS.md#control-panels)
+points to fixed segments and indicators. No OLED is confirmed on these four models.
 
 The two applications run as libraries on the host and in a
 [CortexSim probe](sim/f0/README.md). Neither has a motor driver,

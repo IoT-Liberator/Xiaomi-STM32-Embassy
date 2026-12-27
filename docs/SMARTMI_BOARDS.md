@@ -47,8 +47,14 @@ the panel part number on each board revision. The CA4 manual leaves the
 display technology unspecified. Its water percentage also needs a verified
 conversion from the [raw radio value](HUMIDIFIER.md#water-climate-and-the-control-decision).
 
-The bus observations below identify connections. Mapping a command to a
-visible indicator still requires a matching observation on the panel.
+The [reference versions](../sim/f0/comparison/pins.tsv) also give evidence
+about the kind of data sent to the panel. In the CA4 0017 application,
+the display routine assembles 14 bytes of segment and indicator data,
+with separate enable and brightness commands. ZA5 addresses 18 individual
+channels on its display bus. These observations come from the original
+applications. They support a fixed indicator layout. They do not identify
+the panel components or map each bit or channel to a visible element.
+
 The [fan panel tests](../sim/f0/scenarios/panel.rs) exercise input handling
 only.
 

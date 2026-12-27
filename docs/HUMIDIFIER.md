@@ -10,7 +10,8 @@ adapter, and physical qualification is pending.
 
 The [physical panel](SMARTMI_BOARDS.md#control-panels) normally shows
 relative humidity. While filling, it shows the water level as a percentage.
-The manual leaves the display technology unspecified.
+The original application updates segments and indicators. The display
+controller part number remains unknown.
 
 ## Try it locally
 
