@@ -2,11 +2,11 @@
 //! has access to the image source and the expected replies. A trace collected
 //! past an unmodelled access is diagnostic, even if all the replies match.
 
+use crate::eeprom::Eeprom;
 use crate::scenarios::{self, Fixture};
 use crate::trace::{Response, Trace};
 use cortexsim_core::{
     chip::STM32F030C8,
-    f0::tim::TimerBusMode,
     f4::I2cDevice,
     mcu::{Mcu, Stop},
     system::System,
@@ -22,7 +22,7 @@ pub(crate) fn run(
     image: &[u8],
     selector: u32,
     fixture: Fixture,
-    mode: TimerBusMode,
+    experiment: crate::timers::Experiment,
     commands: &[&str],
 ) -> Result<Trace, &'static str> {
     let mut mcu = Mcu::new(&STM32F030C8);
@@ -31,30 +31,26 @@ pub(crate) fn run(
         return Err("invalid application extent");
     }
     mcu.sys.strict.on.set(true);
-    mcu.sys.p.f4.f0.timer_bus.set_mode(mode);
+    experiment.configure(&mcu.sys.p.f4.f0.timer_bus)?;
     mcu.stop_on_strict = true;
     mcu.load(&vec![0xff; flash_size], FLASH);
     mcu.load(image, APPLICATION);
-    let mut sample = connect(&mcu, selector, fixture)?;
+    let eeprom = (selector != 1 && fixture != Fixture::NoEeprom)
+        .then(|| Rc::new(RefCell::new(Eeprom::filled(0xff))));
+    let mut sample = connect(&mcu, selector, fixture, eeprom.clone())?;
     mcu.start_at_vector_table(APPLICATION);
 
     let mut trace = Trace::default();
     trace.stop = exchange(&mut mcu, commands, &mut trace, &mut sample).err();
+    if let Some(peer) = eeprom {
+        let mut memory = peer.borrow_mut();
+        trace.eeprom = Some(std::mem::take(&mut memory.events));
+        trace.eeprom_ns = std::mem::take(&mut memory.event_ns);
+    }
     trace.strict_errors = mcu.sys.strict_errors();
     trace.interruptions = mcu.sys.p.f4.f0.usart_interruptions[0].get();
     trace.gaps = crate::gaps::summarize(&mcu.sys.strict.errors.borrow());
-    for (address, _) in crate::gaps::TIMER_WORDS {
-        let (reads, writes) = mcu
-            .sys
-            .p
-            .f4
-            .f0
-            .timer_bus
-            .counts(address)
-            .ok_or("unknown timer experiment")?;
-        trace.timer_reads += reads;
-        trace.timer_writes += writes;
-    }
+    trace.timers = crate::timers::Activity::capture(&mcu.sys.p.f4.f0.timer_bus)?;
     Ok(trace)
 }
 
@@ -87,7 +83,12 @@ impl Fixture {
     }
 }
 
-fn connect(mcu: &Mcu, selector: u32, fixture: Fixture) -> Result<Sample, &'static str> {
+fn connect(
+    mcu: &Mcu,
+    selector: u32,
+    fixture: Fixture,
+    eeprom: Option<Rc<RefCell<Eeprom>>>,
+) -> Result<Sample, &'static str> {
     let sys = &mcu.sys;
     match selector {
         1 => {
@@ -96,14 +97,17 @@ fn connect(mcu: &Mcu, selector: u32, fixture: Fixture) -> Result<Sample, &'stati
             const AHBENR: u32 = 0x4002_1014;
             let clocks = sys.p.read(sys, AHBENR, 4);
             sys.p.write(sys, AHBENR, 4, clocks | (1 << 19));
+            if let Fixture::InitializePreferences(fill) = fixture {
+                return Ok(Sample::Gpio(crate::ca4_bus::Peer::preferences(sys, fill)));
+            }
             if let Some(frame) = fixture.sensor_frame(selector) {
                 return Ok(Sample::Gpio(crate::ca4_bus::Peer::new(sys, frame)));
             }
         }
         2..=4 | 8 | 9 => {
             let bus = &mut sys.p.f4.i2c_devs.borrow_mut()[2];
-            if fixture != Fixture::NoEeprom {
-                bus.push((0x50, Rc::new(RefCell::new(Eeprom::erased()))));
+            if let Some(peer) = eeprom {
+                bus.push((0x50, peer));
             }
             if let Some(frame) = fixture.sensor_frame(selector) {
                 let peer = Rc::new(RefCell::new(Climate {
@@ -134,6 +138,20 @@ fn uncertain_at(cycle: u64, strict: Option<u64>, paused: Option<u64>) -> bool {
     strict.is_some_and(|at| at <= cycle) || paused.is_some_and(|at| at < cycle)
 }
 
+// Copy the entire completed TX batch before the parser can return on
+// the last reply or a framing error. A terminal emulator stop can also
+// leave transmitted bytes in the current slice.
+fn finish_slice(sys: &System, trace: &mut Trace, stop: Stop) -> Result<(), &'static str> {
+    let clocks = sys.p.f4.clocks.borrow();
+    for byte in &sys.p.f4.uart_tx.borrow()[1] {
+        trace.transmitted(byte.byte, clocks.ns(byte.cycle));
+    }
+    match stop {
+        Stop::Reached => Ok(()),
+        _ => Err("reference execution stopped"),
+    }
+}
+
 fn exchange(
     mcu: &mut Mcu,
     commands: &[&str],
@@ -146,7 +164,7 @@ fn exchange(
     let sys = mcu.sys.clone();
     let mut pending: Option<(u64, Response)> = None;
     let mut line = Vec::new();
-    let mut first_strict = (sys.strict_errors() != 0).then_some(mcu.now());
+    let mut first_strict = sys.strict.errors.borrow().first().map(|error| error.at);
     while mcu.ns() < deadline {
         if let Sample::Sweep { next_ms } = sample {
             if mcu.ns() >= u64::from(*next_ms) * NS_PER_MS {
@@ -167,18 +185,23 @@ fn exchange(
             }
         }
         // Observe the UART every 100 us at the 48 MHz operating clock.
-        match mcu.run_until(mcu.now() + 4800, &mut |sys, _| {
-            if let Sample::Gpio(peer) = sample {
-                peer.service(sys);
+        // A strict diagnostic is a debugger stop. Restarting a full slice
+        // there would move the radio and pin edges in the control run.
+        let until = mcu.now() + 4800;
+        let stop = loop {
+            match mcu.run_until(until, &mut |sys, _| {
+                if let Sample::Gpio(peer) = sample {
+                    peer.service(sys);
+                }
+                Ok(None)
+            }) {
+                Stop::Strict(error) => {
+                    first_strict.get_or_insert(error.at);
+                }
+                stop => break stop,
             }
-            Ok(None)
-        }) {
-            Stop::Reached => (),
-            Stop::Strict(_) => {
-                first_strict.get_or_insert(mcu.now());
-            }
-            _ => return Err("reference execution stopped"),
-        }
+        };
+        finish_slice(&sys, trace, stop)?;
         if let Some((_, response)) = pending.take_if(|(due, _)| mcu.ns() >= *due) {
             let bytes = match &response {
                 Response::Service(text) => text.bytes(),
@@ -215,52 +238,6 @@ fn exchange(
         }
     }
     Err("reference radio timeout")
-}
-
-// Exercise a 16-bit address pointer and immediate byte writes. This models
-// neither the physical capacity nor the device's page programming time.
-struct Eeprom {
-    bytes: Vec<u8>,
-    address: u16,
-    address_bytes: u8,
-}
-
-impl Eeprom {
-    fn erased() -> Self {
-        Self {
-            bytes: vec![0xff; 1 << 16],
-            address: 0,
-            address_bytes: 0,
-        }
-    }
-}
-
-impl I2cDevice for Eeprom {
-    fn start(&mut self, _: &System, read: bool) -> bool {
-        if !read {
-            self.address_bytes = 2;
-        }
-        true
-    }
-
-    fn write(&mut self, _: &System, byte: u8) -> bool {
-        if self.address_bytes > 0 {
-            self.address = (self.address << 8) | u16::from(byte);
-            self.address_bytes -= 1;
-        } else {
-            self.bytes[self.address as usize] = byte;
-            self.address = self.address.wrapping_add(1);
-        }
-        true
-    }
-
-    fn read(&mut self, _: &System) -> u8 {
-        let byte = self.bytes[self.address as usize];
-        self.address = self.address.wrapping_add(1);
-        byte
-    }
-
-    fn stop(&mut self, _: &System) {}
 }
 
 #[derive(Default)]
@@ -302,6 +279,40 @@ impl I2cDevice for Climate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_slices_keep_every_byte_even_after_a_line_terminator() {
+        use cortexsim_core::f4::UartByte;
+        let mcu = Mcu::new(&STM32F030C8);
+        let sys = &mcu.sys;
+        let mut prefix = Trace::default();
+        for byte in [b'a', b'\r'] {
+            prefix.transmitted(byte, 0);
+        }
+        let bytes = [
+            UartByte {
+                cycle: 1,
+                byte: b'a',
+            },
+            UartByte {
+                cycle: 2,
+                byte: b'\r',
+            },
+            UartByte {
+                cycle: 3,
+                byte: b'b',
+            },
+        ];
+        sys.p.f4.uart_tx.borrow_mut()[1].extend(bytes);
+        let mut normal = Trace::default();
+        let mut stopped = Trace::default();
+        assert_eq!(finish_slice(sys, &mut normal, Stop::Reached), Ok(()));
+        assert!(finish_slice(sys, &mut stopped, Stop::Host).is_err());
+        assert!(!normal.same_uart(&prefix));
+        assert!(normal.same_uart(&stopped));
+        assert_eq!(normal.max_skew_ns(&stopped), Some(0));
+        assert_eq!(sys.p.f4.uart_tx.borrow()[1], bytes);
+    }
 
     #[test]
     fn late_diagnostics_in_the_same_uart_slice_do_not_relabel_a_reply() {

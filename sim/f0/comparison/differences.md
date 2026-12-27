@@ -10,7 +10,7 @@ cannot replace the original row.
 
 | Rows | Count | Observation and disposition |
 | --- | ---: | --- |
-| 001–002, 004, 015 | 4 | CA4 mixed reads depend on initial settings. Explicitly setting four preferences before the replay resolved these reads. The power-up state of the physical panel is unknown. |
+| 001–002, 004, 015 | 4 | CA4 mixed reads depend on initial settings. A uniform simulated EEPROM fill of 0x01 led the reference to initialize its preferences. All four reads then matched without setup commands. The power-up state of the physical panel is unknown. |
 | 003, 005–006 | 3 | CA4 returned ambiguous errors for unknown addresses. The candidate [keeps each address](../scenarios/ca4.rs), preserves the order of valid neighbours and reports a status per property. |
 | 007–013, 017, 019, 021, 023, 028 | 12 | [CA4 0017](../../../mcu/apps/humidifier/README.md) starts 2:10 at zero and 2:11 at 200. The latter accounts for these twelve corrections. Neither field is used as motor feedback. |
 | 029 | 1 | A valid climate transfer and an explicit stationary speed sample matched. Removing the speed sample broke the match. |
@@ -31,7 +31,7 @@ cannot replace the original row.
 The original 112 rows include five storage controls and nine empty-tank
 controls. The subsequent 98 consist of 96 differing replies and two
 incomplete exchanges. Keep the denominator and inputs fixed when comparing
-the two candidate builds.
+candidate builds.
 
 | Inputs | Earlier matches | Current matches | Newly matching rows |
 | --- | ---: | ---: | --- |
@@ -46,18 +46,40 @@ capture windows. Their results cannot be added to the historical score.
 
 | Family | Rows investigated | Matched under controlled inputs | Still different under those inputs |
 | --- | ---: | ---: | --- |
-| CA4 | 21 | 14 | Four initial settings and three unknown-address replies |
+| CA4 | 21 | 18 | Three unknown-address replies after preference initialization |
 | ZA3 and ZA4 | 49 | 49 | None. The original interruption at 087 remains recorded |
 | ZA5 | 28 | 16 | Ten batch effects and two countdowns |
 
-On CA4, valid sensor and storage peers, explicit zero water, stationary
-speed and no reported fault yielded 63 of 70 matches. The 0017 startup
-values require no injected auxiliary words. Setting the same preferences
-before the queries resolved the remaining four settings differences.
-The candidate continues to return one addressed status per property.
-Fourteen isolated unknown-address trials produced twelve malformed
-reference groups, one address or count mismatch and one correctly
-addressed response. No reference failure is waived.
+## The last 19 controlled differences
+
+The fixed-input replay still scores 1,192, 1,197 and 1,210 respectively.
+The simulator change alone altered no candidate replies. The preference
+change affected rows 001, 002, 004 and 015, with no gains or losses on
+those inputs. The following experiments explain why the same
+four rows can match when the reference initializes its settings.
+
+For CA4, the six sessions with a simulated sensor, zero water, stationary
+speed and no reported fault originally gave 63/70. The [0017 startup
+preferences](../../../mcu/apps/humidifier/README.md) bring that to 64/70
+with erased storage. With a uniform 0x01 fill the score changes from
+63/70 to 67/70. Cases 001, 002, 004 and 015 then agree. An explicit OFF and
+restart preserve the settings. Erased storage can request power and
+lock the panel on the reference. The candidate starts off and unlocked.
+
+| Rows | Independent observation | Candidate rule |
+| --- | --- | --- |
+| 003 | A trailing unknown GET lacks a complete addressed status. The four valid neighbours agree when read alone. | Keep every requested address in order. |
+| 005 | A mixed SET has a malformed status group. Subsequent reads confirm the valid edits. | Report each rejection and retain valid edits. |
+| 006 | A GET containing 2:3 and 2:4 returns a different address. The remaining fields agree when requested separately. | Preserve both missing addresses and all later fields. |
+| 036–038, 048–050 | In a batch, a mode change can succeed alone while a leading preset can be rejected despite being valid separately. Readback confirms omitted changes. | Process the complete representable request, including a final OFF. |
+| 041–042, 053–054 | A lock followed by brightness sets only the lock. Reversing the fields can reject brightness and leave both unchanged. | Preserve each independent status and the resulting settings. |
+| 039, 051 | Around 541 ms after arming from idle, the reference reported 4 s and the candidate 5 s. | Start the full duration at each accepted request. |
+
+A separate isolated probe found an actionable discrepancy. On CA4 0017,
+GET 2:3 returns `-4001`, while SET 2:3 returns `-4002`. The latter was
+previously `-4003`. Both operations now have [shared assertions](scenarios.rs).
+This does not change the three malformed or misaddressed rows. No OEM
+failure is waived.
 
 A separate powered-time test changed from 16 to 58 matches out of 58.
 The counter at 2:9 follows elapsed whole clock boundaries while power is
@@ -81,7 +103,7 @@ Extending the sweep to 65 commands exposed a spontaneous restore on
 both ZA4 revisions after 56 replies. Keeping the same PA4 cadence through
 the fourth pulse at 16 s yielded 195 of 195 matches across the three
 revisions. Without PA4 the restore returned. Without PA3 the stall returned.
-The adapter still rejects an unexpected line.
+The adapter records an unsolicited restore separately and rejects unknown lines.
 
 Two repeated-GET trials on ZA3 gated USART1 72 cycles into a 4,170-cycle
 frame. The previous simulator completed the byte with the clock stopped.
@@ -98,12 +120,26 @@ separate trials the reference stayed on after a batch ending in OFF.
 Individual requests in order reached OFF on both peers. The candidate
 returns a status for each representable operation and honors the final OFF.
 
+Across both revisions, the reference returned one status for each of 64
+multi-property writes. In 22 cases the single status or resulting state
+differed from sending that property alone. The candidate matched the final
+state of the split operations in all 64 cases. In a separate set of 24 GET
+sequences the reference preserved request order and duplicate addresses.
+
 On both revisions, the first observed OFF after requesting one second
 from idle was at 278 ms on the reference and 1,039 ms on the candidate.
-These are observation times, not exact switching instants. A replacement
+The OFF transitions occurred at or before those reads. A replacement
 timer on the reference could retain the previous phase. The candidate
 starts a fresh interval and supports cancellation. No fixed subtraction
 can describe both cases.
+
+A phase-based model explained 581 of 582 reads. The candidate met the
+elapsed-duration assertion in 582 of 582. For the one sample starting 5.521 µs
+after a predicted tick on 0018, the reference still showed 2 s. At exactly +5
+µs in separate controls, shortening the query from 33 to 25 bytes reversed the
+two revisions' readbacks. In all 674 boundary controls the next read showed 1
+s. Inserting extra observation points in 48 controls left the results
+unchanged. A request timestamp alone cannot locate the sampling instant.
 
 On both ZA5 revisions, a fixed high or low input behaved like the undriven
 control. Continuous edges suppressed the stall report through 25 simulated
@@ -127,6 +163,29 @@ bus responses. UART data and EEPROM write sequences agreed across modes.
 The observed timestamps differed by up to 170 µs. Nonzero reads also changed
 the attempted writes. A strict diagnostic therefore still limits what can be
 concluded about the reference. These observations grant no OEM exceptions.
+
+## Isolating the five timer words
+
+[RM0360](https://www.st.com/resource/en/reference_manual/DM00091010.pdf)
+tables 51, 53 and 58 leave these offsets without an implemented register
+on the F030x8 model. Treat every substituted read as a hypothesis.
+In particular, none of 0, 1 or all ones has low bits `110`.
+
+| Offset | References | Effect in isolated controls |
+| --- | --- | --- |
+| TIM14 + 0x04 | All fans | Both writes copied their full read values. |
+| TIM16 + 0x08 | ZA3, ZA4 | The first write cleared bit seven. The second copied the new read. |
+| TIM17 + 0x08 | ZA3, ZA4 | Both writes behaved like TIM16 in independent probes. |
+| TIM6 + 0x08 | ZA5 | A read of 6 suppressed one software start in the ten-command script. |
+| TIM14 + 0x08 | ZA5 | A read of 6 suppressed four starts in that script. Alternating 6 and 0 suppressed only the corresponding starts. |
+
+Across 880 isolated write probes the masks were reproducible. In 101
+complete diagnostic runs, including repeats, all 1,088 command replies
+matched. In 18 runs other peripheral writes and timing changed despite
+equal UART and EEPROM contents. Both ZA5 revisions showed this effect.
+The [adapter](timers.rs) compares software starts and timing separately
+from data. These experiments establish software sensitivity. They do
+not determine what the physical bus returns.
 
 ## What still needs physical measurements
 

@@ -6,20 +6,36 @@ pub(crate) struct Observation {
     pub uncertain: bool,
 }
 
+/// Private I²C activity, including pointer bytes, repeated starts and
+/// partial writes. Compare the sequence even when final memory agrees.
+#[derive(PartialEq, Eq)]
+pub(crate) enum EepromEvent {
+    Start { read: bool },
+    Write(u8),
+    Read(u8),
+    Stop,
+}
+
 #[derive(Default)]
 pub(crate) struct Trace {
     pub gaps: crate::gaps::Gaps,
     // Keep service traffic and unsolicited reports in order. Never serialize
     // this vector. Sensitivity runs export just an equality result.
     uart: Vec<String>,
+    // Retain every transmitted byte, including an unterminated suffix.
+    wire: Vec<u8>,
+    completed_ns: Vec<u64>,
+    pub eeprom: Option<Vec<EepromEvent>>,
+    pub eeprom_ns: Vec<u64>,
     pub interruptions: u64,
-    pub timer_reads: u64,
-    pub timer_writes: u64,
+    pub timers: crate::timers::Activity,
     identity: Vec<Observation>,
     pub replies: Vec<Observation>,
     pub strict_errors: usize,
     pub attempted: usize,
     pub reports: usize,
+    pub restore_requests: usize,
+    pub first_restore_uncertain: Option<bool>,
     pub stop_on_line: Option<bool>,
     pub stop: Option<&'static str>,
 }
@@ -29,13 +45,45 @@ pub(crate) enum Response {
     Command(String),
 }
 
+fn max_offset(left: &[u64], right: &[u64]) -> Option<u64> {
+    if left.len() != right.len() {
+        return None;
+    }
+    left.iter().zip(right).map(|(a, b)| a.abs_diff(*b)).max()
+}
+
 impl Trace {
     pub fn uncertain(&self) -> bool {
         self.strict_errors != 0 || self.interruptions != 0
     }
 
     pub fn same_uart(&self, other: &Self) -> bool {
-        self.uart == other.uart && self.attempted == other.attempted && self.stop == other.stop
+        self.uart == other.uart
+            && self.wire == other.wire
+            && self.attempted == other.attempted
+            && self.stop == other.stop
+            && self.interruptions == other.interruptions
+    }
+
+    pub fn transmitted(&mut self, byte: u8, ns: u64) {
+        self.wire.push(byte);
+        self.completed_ns.push(ns);
+    }
+
+    // Only align times when the entire exchange is comparable.
+    pub fn max_skew_ns(&self, other: &Self) -> Option<u64> {
+        if !self.same_uart(other) {
+            return None;
+        }
+        max_offset(&self.completed_ns, &other.completed_ns)
+    }
+
+    pub fn eeprom_skew_ns(&self, other: &Self) -> Option<u64> {
+        let events = self.eeprom.as_ref()?;
+        if self.eeprom != other.eeprom || events.len() != self.eeprom_ns.len() {
+            return None;
+        }
+        max_offset(&self.eeprom_ns, &other.eeprom_ns)
     }
 
     pub fn awaiting_reply(&self) -> bool {
@@ -78,6 +126,13 @@ impl Trace {
 
         self.uart.push(line.clone());
         match line.as_str() {
+            // Acknowledge only on the synthetic radio. Preserve the
+            // unexpected request in the verdict, even if polling resumes.
+            "restore" if self.identity.len() == 3 && !self.awaiting_reply() => {
+                self.restore_requests += 1;
+                self.first_restore_uncertain.get_or_insert(uncertain);
+                return Ok(Service("ok"));
+            }
             "country_code" | "mac" => return Ok(Service("ok")),
             "net" => return Ok(Service("local")),
             "time posix" => return Ok(Service("1700000000")),
@@ -368,6 +423,40 @@ mod tests {
             assert!(report.contains("strict_errors=0"));
             assert!(!report.contains("early mismatch"));
         }
+    }
+
+    #[test]
+    fn an_unrequested_restore_remains_visible_after_polling_resumes() {
+        let pin = Pin::find(9).unwrap();
+        let (fixture, script) = scenarios::scripts(9)[0];
+        let commands = [script[0].command];
+        for (uncertain, status) in [(false, ExitCode::FAILURE), (true, ExitCode::from(2))] {
+            let mut trace = boot(pin);
+            let ack = trace
+                .receive("restore".into(), &commands, uncertain)
+                .unwrap();
+            assert!(matches!(ack, Response::Service("ok")));
+            trace.sent(ack);
+            assert_eq!(trace.attempted, 0);
+            send(&mut trace, &commands, uncertain);
+            trace
+                .receive(script[0].expected.into(), &commands, uncertain)
+                .unwrap();
+            assert!(trace.complete(&commands));
+            trace.strict_errors = 1; // A later diagnostic cannot erase an earlier failure.
+            let mut output = Vec::new();
+            assert_eq!(
+                report(pin, fixture, &script[..1], &trace, &mut output),
+                Ok(status)
+            );
+            assert!(String::from_utf8(output)
+                .unwrap()
+                .contains("restore_requests=1"));
+        }
+        let mut trace = boot(pin);
+        send(&mut trace, &commands, false);
+        assert!(trace.receive("restore".into(), &commands, false).is_err());
+        assert!(trace.awaiting_reply());
     }
 
     #[test]

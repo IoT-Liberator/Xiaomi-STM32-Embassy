@@ -52,12 +52,16 @@ fn scenario_bytes(pin: Pin, fixture: Fixture, prefix: &[Case]) -> Vec<u8> {
     append(
         match fixture {
             Fixture::Standard => "standard",
+            Fixture::InitializePreferences(_) => "initialize-preferences",
             Fixture::NoEeprom => "absent-eeprom",
             Fixture::Sustained => "locked-sweep",
             Fixture::AfterClimateSample(_) => "first-valid-sht3x",
         }
         .as_bytes(),
     );
+    if let Fixture::InitializePreferences(fill) = fixture {
+        append(&[fill]);
+    }
     if fixture == Fixture::Sustained {
         for ms in [
             scenarios::FIRST_EDGE_MS,
@@ -213,9 +217,27 @@ mod tests {
     }
 
     #[test]
+    fn memory_initialization_is_distinct_from_an_ordinary_cold_start() {
+        let pin = Pin::find(1).unwrap();
+        let &(fixture, script) = scripts(1)
+            .iter()
+            .find(|(f, _)| matches!(f, Fixture::InitializePreferences(_)))
+            .unwrap();
+        let bytes = scenario_bytes(pin, fixture, script);
+        assert_ne!(bytes, scenario_bytes(pin, Fixture::Standard, script));
+        assert_ne!(
+            bytes,
+            scenario_bytes(pin, Fixture::InitializePreferences(0xff), script)
+        );
+    }
+
+    #[test]
     fn a_different_sensor_frame_invalidates_a_scenario_fingerprint() {
         let pin = Pin::find(1).unwrap();
-        let script = scripts(1)[2].1;
+        let &(_, script) = scripts(1)
+            .iter()
+            .find(|(f, _)| matches!(f, Fixture::AfterClimateSample(_)))
+            .unwrap();
         let fingerprint_for =
             |frame| fingerprint(pin, Fixture::AfterClimateSample(frame), script).unwrap();
         let frame = [0x66, 0x66, 0x93, 0x80, 0, 0xa2];

@@ -1,9 +1,11 @@
 //! Trusted runner adapter. Read one authorized image on stdin, emit only
 //! allowlisted metadata and verdicts. The public F0 tests need no image.
 mod ca4_bus;
+mod eeprom;
 mod gaps;
 mod reference;
 mod scenarios;
+mod timers;
 mod trace;
 mod verdict;
 
@@ -49,20 +51,24 @@ fn run() -> Result<ExitCode, &'static str> {
     let mut output = Vec::new();
     for &(fixture, script) in scenarios::scripts(selector) {
         let commands = script.iter().map(|case| case.command).collect::<Vec<_>>();
-        let trace = reference::run(&image, selector, fixture, TimerBusMode::Strict, &commands)?;
+        let trace = reference::run(
+            &image,
+            selector,
+            fixture,
+            timers::Experiment::All(TimerBusMode::Strict),
+            &commands,
+        )?;
         let result = report(pin, fixture, script, &trace, &mut output)?;
         // A sensitivity experiment never adjudicates a command or consults
         // the exception list. Preserve the verdict from the strict boot.
         if selector != 1 && trace.strict_errors != 0 {
-            use TimerBusMode::{ReadBit0, ReadHigh, ReadZero};
-            for mode in [ReadZero, ReadBit0, ReadHigh] {
-                let control = reference::run(&image, selector, fixture, mode, &commands)?;
-                writeln!(output,
-                    "selector={selector} first_case={} timer_mode={mode:?} reads={} zero_writes={} same_uart={} strict_errors={}",
-                    script[0].name, control.timer_reads, control.timer_writes,
-                    trace.same_uart(&control), control.strict_errors
-                ).map_err(|_| "result formatting failed")?;
-            }
+            timers::compare(
+                selector,
+                script[0].name,
+                &trace,
+                |experiment| reference::run(&image, selector, fixture, experiment, &commands),
+                &mut output,
+            )?;
         }
         if status == ExitCode::SUCCESS || result == ExitCode::FAILURE {
             status = result;
@@ -156,6 +162,18 @@ fn report(
             "{} {} {} EMULATOR_UNCERTAIN usart1_interruptions={}",
             pin.model, pin.version, script[0].name, trace.interruptions
         ))?;
+    }
+    if let Some(uncertain) = trace.first_restore_uncertain {
+        let outcome = failure(uncertain);
+        emit(format_args!(
+            "{} {} {} {} restore_requests={}",
+            pin.model,
+            pin.version,
+            script[0].name,
+            outcome.label(),
+            trace.restore_requests
+        ))?;
+        record(&mut status, outcome);
     }
     if let Some(reason) = trace.stop {
         let outcome = failure(trace.stop_on_line.unwrap_or_else(|| trace.uncertain()));

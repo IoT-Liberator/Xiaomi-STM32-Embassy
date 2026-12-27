@@ -17,8 +17,8 @@ doctest = false
 purifier-models = { path = "../../mcu/crates/purifier-models" }
 slot-image = { path = "../../mcu/crates/slot-image" }
 # One pinned revision for both.
-cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "db832c88720d63278face68c6217e4668ec23c40" }
-cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "db832c88720d63278face68c6217e4668ec23c40" }
+cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "98369489a2ab1c506c7dbdb46cf34130acebb77d" }
+cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "98369489a2ab1c506c7dbdb46cf34130acebb77d" }
 
 [profile.release]
 opt-level = 3

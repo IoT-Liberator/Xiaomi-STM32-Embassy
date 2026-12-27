@@ -5,12 +5,15 @@ use std::collections::BTreeMap;
 
 // RM0360 tables 51, 53 and 58. These offsets are reserved on the
 // simulated part even where other timers implement a CR2 or SMCR.
-pub const TIMER_WORDS: [(u32, &str); 5] = [
-    (0x4000_1008, "TIM6.reserved08"),
-    (0x4000_2004, "TIM14.reserved04"),
-    (0x4000_2008, "TIM14.reserved08"),
-    (0x4001_4408, "TIM16.reserved08"),
-    (0x4001_4808, "TIM17.reserved08"),
+// Each row includes the read pattern used to isolate one word. At the
+// two read-only offsets, 0b110 exercises a three-bit trigger comparison.
+// Bit seven distinguishes a masked write from a copy on the others.
+pub const TIMER_WORDS: [(u32, &str, u32); 5] = [
+    (0x4000_1008, "TIM6.reserved08", 6),
+    (0x4000_2004, "TIM14.reserved04", 0x80),
+    (0x4000_2008, "TIM14.reserved08", 6),
+    (0x4001_4408, "TIM16.reserved08", 0x80),
+    (0x4001_4808, "TIM17.reserved08", 0x80),
 ];
 
 fn peripheral(address: u32) -> &'static str {
@@ -21,8 +24,8 @@ fn peripheral(address: u32) -> &'static str {
         0x4000_2844 => "RTC.ALRMASSR",
         _ => TIMER_WORDS
             .iter()
-            .find(|(offset, _)| *offset == address)
-            .map_or("OTHER", |(_, label)| *label),
+            .find(|(offset, ..)| *offset == address)
+            .map_or("OTHER", |(_, label, _)| *label),
     }
 }
 
@@ -38,7 +41,11 @@ pub fn summarize(errors: &[StrictError]) -> Gaps {
     let mut groups = BTreeMap::new();
     for error in errors {
         let access = if error.write { "write" } else { "read" };
-        let key = (peripheral(error.addr), access);
+        let name = match error.kind {
+            cortexsim_core::system::StrictKind::Unmapped => "OTHER",
+            cortexsim_core::system::StrictKind::Unmodelled => peripheral(error.addr),
+        };
+        let key = (name, access);
         let group = groups.entry(key).or_insert(Group {
             count: 0,
             first_instruction: error.at,
@@ -50,6 +57,10 @@ pub fn summarize(errors: &[StrictError]) -> Gaps {
 }
 
 impl Gaps {
+    pub fn read(&self, name: &'static str) -> bool {
+        self.0.contains_key(&(name, "read"))
+    }
+
     pub fn lines(&self, selector: u32) -> impl Iterator<Item = String> + '_ {
         self.0.iter().map(move |((name, access), group)| {
             format!(

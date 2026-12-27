@@ -58,6 +58,7 @@ const fn case(name: &'static str, command: &'static str, expected: &'static str)
 pub enum Fixture {
     Standard,
     NoEeprom,
+    InitializePreferences(u8),
     Sustained,
     AfterClimateSample([u8; 6]),
 }
@@ -70,6 +71,7 @@ pub fn scripts(selector: u32) -> &'static [Script] {
         1 => &[
             (Standard, HUMIDIFIER),
             (Standard, PANEL),
+            (InitializePreferences(1), INITIAL_PREFERENCES),
             (
                 AfterClimateSample([0x66, 0x66, 0x93, 0x80, 0, 0xa2]),
                 CA4_SAMPLE,
@@ -92,6 +94,7 @@ pub fn scripts(selector: u32) -> &'static [Script] {
             (NoEeprom, NUMERIC_NO_EEPROM),
             (AfterClimateSample(ZA5_FRAME), ZA5_SAMPLE),
             (Standard, SPLIT_STOP),
+            (Standard, ZA5_SEPARATE),
         ],
         _ => panic!("missing scenario set"),
     }
@@ -155,6 +158,38 @@ const NUMERIC_NO_EEPROM: &[Case] = &[
     case("absent_running", NUMERIC_PANEL, NUMERIC_FALLBACK),
     case("absent_disable", "set_properties 2 1 false", "result 2 1 0"),
     case("absent_stopped", NUMERIC_PANEL, NUMERIC_FALLBACK),
+];
+
+// A uniform synthetic memory pattern requests initialization on CA4.
+// The candidate starts with no journal. Neither peer may start the motor.
+const INITIAL_PREFERENCES: &[Case] = &[
+    case(
+        "initial_mode",
+        "get_properties 2 1 2 6 2 8 2 5",
+        "result 2 1 0 false 2 6 0 70 2 8 0 true 2 5 0 0",
+    ),
+    case(
+        "initial_panel",
+        "get_properties 4 1 5 2 6 1 7 5",
+        "result 4 1 0 true 5 2 0 2 6 1 0 false 7 5 0 false",
+    ),
+    case("read_unavailable", "get_properties 2 3", "result 2 3 -4001"),
+    case(
+        "write_unavailable",
+        "set_properties 2 3 1",
+        "result 2 3 -4002",
+    ),
+    case("confirm_off", "set_properties 2 1 false", "result 2 1 0"),
+    case(
+        "retained_mode",
+        "get_properties 2 1 2 6 2 8",
+        "result 2 1 0 false 2 6 0 70 2 8 0 true",
+    ),
+    case(
+        "retained_panel",
+        "get_properties 4 1 5 2 6 1",
+        "result 4 1 0 true 5 2 0 2 6 1 0 false",
+    ),
 ];
 
 const HUMIDIFIER: &[Case] = &[
@@ -315,6 +350,40 @@ const SPLIT_STOP: &[Case] = &[
     case("split_running", "get_properties 2 1", "result 2 1 0 true"),
     case("split_off", "set_properties 2 1 false", "result 2 1 0"),
     case("split_stopped", "get_properties 2 1", "result 2 1 0 false"),
+];
+
+// Split the settings so a rejected batch cannot mask a readback or
+// turn a countdown phase difference into a parsing difference.
+const ZA5_SEPARATE: &[Case] = &[
+    case("separate_lock", "set_properties 3 1 true", "result 3 1 0"),
+    case("brightness", "set_properties 4 3 67", "result 4 3 0"),
+    case(
+        "stopped",
+        "get_properties 2 1 3 1 4 3",
+        "result 2 1 0 false 3 1 0 true 4 3 0 67",
+    ),
+    case("start", "set_properties 2 1 true", "result 2 1 0"),
+    case("separate_mode", "set_properties 2 7 0", "result 2 7 0"),
+    case("angle", "set_properties 2 5 63", "result 2 5 0"),
+    case(
+        "swinging",
+        "get_properties 2 7 2 5 2 3",
+        "result 2 7 0 0 2 5 0 63 2 3 0 true",
+    ),
+    case("disable_swing", "set_properties 2 3 false", "result 2 3 0"),
+    case(
+        "stationary",
+        "get_properties 2 7 2 5 2 3",
+        "result 2 7 0 0 2 5 0 63 2 3 0 false",
+    ),
+    case("delay", "set_properties 2 10 5", "result 2 10 0"),
+    case("cancel", "set_properties 2 10 0", "result 2 10 0"),
+    case(
+        "still_on",
+        "get_properties 2 10 2 1",
+        "result 2 10 0 0 2 1 0 true",
+    ),
+    case("stop", "set_properties 2 1 false", "result 2 1 0"),
 ];
 
 // A synthetic input trace for both peers. Leave each input undriven

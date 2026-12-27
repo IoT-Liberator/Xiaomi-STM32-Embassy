@@ -4,7 +4,7 @@ The [scenario table](scenarios.rs) fixes the commands and the expected replies
 independently of either implementation. Each script starts from a fresh boot.
 The first two check settings and boundary values. All fans also run without
 EEPROM. The climate scripts wait for a complete SHT3x transfer before sending
-the first query. Together the 27 boots exercise 81 identity lines and 374
+the first query. Together the 30 boots exercise 90 identity lines and 407
 command replies. See the [exploratory comparisons](differences.md) for the
 separate investigation of 112 historical rows.
 
@@ -12,12 +12,12 @@ separate investigation of 112 historical rows.
 
 | Model | Reference | Region | Selector | Script | Observed boundary and remaining bench work |
 | --- | --- | --- | --- | --- | --- |
-| ca4 | 0017 | de | 1 | 12 + 7 + 2 + 1 + 1 numeric | GPIOC clock pre-enabled at reference entry. Check the real handoff, water sensor, software I²C devices, UART2, drying and cleaning. |
+| ca4 | 0017 | de | 1 | 12 + 7 + 7 + 2 + 1 + 1 numeric | GPIOC clock pre-enabled at reference entry. Check the real handoff, water sensor, software I²C devices, UART2, drying and cleaning. |
 | za3 | 0013 | de | 2 | 12 + 13 + 5 + 65 named | Diagnostic boot. Confirm tach input, control outputs, protection thresholds and buttons. |
 | za4 | 0013 | de | 8 | 12 + 13 + 5 + 65 named | BLE version 1234. Confirm battery, feedback and display hardware independently of za3. |
 | za4 | 0014 | ru | 3 | 12 + 13 + 5 + 65 named | BLE version 0014. Recheck button and restart behavior on this revision. |
-| za5 | 0018 | de | 9 | 10 + 12 + 5 + 2 + 4 numeric | Lock restore depends on the saved running state. Confirm retained state, actuator and battery protections. |
-| za5 | 0024 | i2 | 4 | 10 + 12 + 5 + 2 + 4 numeric | Lock cleared on simulated restart. Confirm display, feedback, SHT timing and fault conditions. |
+| za5 | 0018 | de | 9 | 10 + 12 + 5 + 2 + 4 + 13 numeric | The reference can resume a saved running state. The candidate [restores the lock](../scenarios/storage.rs) but stays off. Confirm retained state, actuator and battery protections. |
+| za5 | 0024 | i2 | 4 | 10 + 12 + 5 + 2 + 4 + 13 numeric | The reference restarted off. The candidate clears the lock and stays off. Confirm display, feedback, SHT timing and fault conditions. |
 
 The [reference adapter](reference.rs) starts at the application vectors, with
 no original loader. A cold GPIOC access on ca4 fails strict checking without
@@ -26,11 +26,19 @@ memory or with no device at the storage address. The latter is a cold boot
 condition. Unplugging a live store has separate [candidate tests](../scenarios/storage.rs).
 
 The [GPIO peer](ca4_bus.rs) watches PB10/PB11 edges for CA4. It implements
-an ideal immediately ready SHT3x at address 0x44. A complete read requires
+one peer per boot. The climate scripts use an immediately ready SHT3x at
+address 0x44. A complete read requires
 all six bytes, the final NACK and STOP. The ZA5 peer uses I2C2 and a
 different sample from the startup placeholders. Both implementations
 receive the same synthetic frame for a given test. The candidate must
 also pass CRC and recovery tests on its own.
+
+The CA4 preference script instead selects a [memory peer](eeprom.rs) at
+0x50 with a two-byte, high-byte-first pointer. A uniform fill of 0x01
+induces initialization in the simulated reference. Only a STOP ending a
+data write makes the script ready. The candidate starts with no valid
+journal. Readbacks check the initial preferences and an explicit OFF
+without inferring the original record layout or physical page timing.
 
 The sustained ZA3/ZA4 script locks the panel, requests power, sets and
 reads 30 percentages, then checks the running state and shutdown. A synthetic
@@ -42,19 +50,44 @@ starts the signal schedule after its handshake and timer setup, with requests
 spaced 260 ms apart. Both peers see four complete pulses. These are controlled
 inputs with no inferred physical polarity or trip threshold.
 
-The ZA5 script issues ON and OFF separately. The candidate must also honor
-OFF at the end of a batch. The CA4 script reads the idle clock and the two
-revision-specific fields together after a sequence of settings changes.
+The ZA5 scripts issue ON and OFF separately, exercise lock and brightness
+while stopped, read back swing angle and cancel a running countdown.
+An unsolicited `restore` between transactions receives a simulated
+acknowledgement so the next command can run. It remains a separate failure
+or uncertainty at the time observed. It never satisfies a command or
+performs a real reset. The candidate must also honor OFF at the end of a batch.
+The CA4 script reads the idle clock and the two revision-specific fields
+together after a sequence of settings changes.
 
 The pinned emulator models target address configuration and sub-second
 RTC alarms. The remaining fan diagnostics in the fixed scripts concern five reserved
 words on the F030x8 model. [Peripheral diagnostics](gaps.rs) report public
 labels, access direction, counts and first instruction counts. Unknown
-addresses are grouped as OTHER. For a fan boot with strict diagnostics,
-the adapter repeats the script using zero, bit 0 and all ones as experimental
-read values. Each run reports its access counts, residual strict errors and
-whether the ordered UART lines and completion state matched the strict boot.
-The controls cannot grant a pass. Nonzero writes remain strict in all modes.
+addresses are grouped as OTHER. An unmapped timer address stays in OTHER.
+
+## Timer sensitivity
+
+The [controls](timers.rs) replay each fan script that recorded strict
+diagnostics. The three common read patterns (zero, bit zero and all ones)
+are compared with the strict boot. A second set changes a single word
+relative to the zero run. A reported `exercised=false` means the override
+served no clocked, aligned word read at the requested address. Reads at
+other words cannot count toward it.
+
+| Target | Value in isolation | Question |
+| --- | ---: | --- |
+| TIM6 + 0x08, TIM14 + 0x08 | 6 | Does the application skip a software counter start when the low three bits are 110? |
+| TIM14 + 0x04, TIM16 + 0x08, TIM17 + 0x08 | 128 | Does the application copy bit seven or clear it before a write? |
+
+Reports compare the complete transmitted USART1 byte sequence, including an
+unfinished line, and the ordered fan EEPROM transactions, including pointer
+bytes and repeated STARTs. Each control reports counts, equality flags and
+maximum absolute time differences in simulated nanoseconds for transmitted
+bytes and I²C events. Clocked timer starts count CR1 writes raising CEN. Equal
+byte streams alone cannot establish equal timer activity. A missing or
+incomparable time series reports `unavailable`. Strict stops resume within the
+current poll interval so a diagnostic does not restart the radio clock.
+Nonzero writes remain strict in all modes. No control can grant a pass.
 
 A strict fault or a suspended USART1 frame limits the inference from that
 point onward. The adapter compares the cycle of the line terminator with

@@ -1,8 +1,8 @@
-//! Ideal PB10/PB11 climate peer for the CA4 reference simulation.
-//! SCL and SDA have pull-ups. Only a selected 0x44 device can pull SDA low.
-//! A single-shot conversion is immediately ready. The peer also accepts
-//! the fetch command before readout. No EEPROM or other sensors respond.
+//! PB10/PB11 with pull-ups. Each script selects one peer, either
+//! an immediately ready SHT3x at 0x44 or a memory at 0x50.
+//! The unselected device must leave SDA released.
 
+use crate::eeprom::Eeprom;
 use cortexsim_core::{f4::signals::HwEvent, system::System};
 
 const PORT_B: u8 = 1;
@@ -22,11 +22,14 @@ enum Phase {
     Argument(u8),
     Read(usize),
     AwaitStop,
+    MemoryWrite,
+    MemoryRead,
 }
 
 #[derive(Default)]
 pub(super) struct Peer {
     frame: [u8; 6],
+    memory: Option<Eeprom>,
     cursor: usize,
     scl: bool,
     phase: Phase,
@@ -55,6 +58,13 @@ impl Peer {
             cursor: hub.pin_events.borrow().len(),
             scl: true,
             ..Self::default()
+        }
+    }
+
+    pub(super) fn preferences(sys: &System, fill: u8) -> Self {
+        Self {
+            memory: Some(Eeprom::filled(fill)),
+            ..Self::new(sys, [0; 6])
         }
     }
 
@@ -87,7 +97,18 @@ impl Peer {
 
     // SDA falling while SCL is high starts or restarts a transaction.
     fn boundary(&mut self, stop: bool) {
-        self.complete |= stop && matches!(self.phase, Phase::AwaitStop);
+        if let Some(memory) = &mut self.memory {
+            if stop
+                && matches!(
+                    self.phase,
+                    Phase::MemoryWrite | Phase::MemoryRead | Phase::AwaitStop
+                )
+            {
+                self.complete |= memory.end();
+            }
+        } else {
+            self.complete |= stop && matches!(self.phase, Phase::AwaitStop);
+        }
         self.phase = if stop { Phase::Idle } else { Phase::Address };
         self.clocks = 0;
         self.byte = 0;
@@ -110,6 +131,31 @@ impl Peer {
     // The receiver owns the ninth clock. Verify the byte actually seen
     // on SDA, including the controller's ACKs and final NACK.
     fn after_ack(&mut self, high: bool) -> Phase {
+        if let Some(memory) = &mut self.memory {
+            return match self.phase {
+                Phase::Address if !high && self.byte >> 1 == 0x50 => {
+                    let read = self.byte & 1 != 0;
+                    memory.begin(read);
+                    if read {
+                        Phase::MemoryRead
+                    } else {
+                        Phase::MemoryWrite
+                    }
+                }
+                Phase::MemoryWrite if !high => {
+                    memory.put(self.byte);
+                    Phase::MemoryWrite
+                }
+                Phase::MemoryRead if memory.take() == self.byte => {
+                    if high {
+                        Phase::AwaitStop
+                    } else {
+                        Phase::MemoryRead
+                    }
+                }
+                _ => Phase::Idle,
+            };
+        }
         if let Phase::Read(index) = self.phase {
             return match (
                 self.byte == self.frame[index],
@@ -137,6 +183,16 @@ impl Peer {
 
     // Only change SDA while the clock is low.
     fn fall(&self) -> bool {
+        if let Some(memory) = &self.memory {
+            return match self.phase {
+                Phase::Address if self.clocks == 8 => self.byte >> 1 != 0x50,
+                Phase::MemoryWrite if self.clocks == 8 => false,
+                Phase::MemoryRead if self.clocks < 8 => {
+                    memory.current() & (0x80 >> self.clocks) != 0
+                }
+                _ => true,
+            };
+        }
         match self.phase {
             Phase::Read(index) if self.clocks < 8 => self.frame[index] & (0x80 >> self.clocks) != 0,
             _ if self.clocks == 8 => self.accept().is_none(),
@@ -189,6 +245,105 @@ mod tests {
         for byte in [0x88, 0x2c, 0x06] {
             assert!(send(peer, byte));
         }
+        peer.boundary(true);
+    }
+
+    #[test]
+    fn memory_requires_a_data_write_and_stop_before_the_first_request() {
+        let mut peer = Peer {
+            memory: Some(Eeprom::filled(1)),
+            ..Peer::default()
+        };
+        peer.boundary(false);
+        assert!(!send(&mut peer, 0x88));
+        peer.boundary(false);
+        for byte in [0xa0, 0xff, 0xff] {
+            assert!(send(&mut peer, byte));
+        }
+        peer.boundary(false);
+        assert!(send(&mut peer, 0xa1));
+        assert_eq!(receive(&mut peer, true), 1);
+        peer.boundary(true);
+        assert!(!peer.complete());
+
+        peer.boundary(false);
+        for byte in [0xa0, 0xff, 0xff, 0x35, 0x7a] {
+            assert!(send(&mut peer, byte));
+        }
+        assert!(!peer.complete());
+        peer.boundary(true);
+        assert!(peer.complete());
+        peer.boundary(false);
+        for byte in [0xa0, 0xff, 0xff] {
+            assert!(send(&mut peer, byte));
+        }
+        peer.boundary(false);
+        assert!(send(&mut peer, 0xa1));
+        assert_eq!(receive(&mut peer, false), 0x35);
+        assert_eq!(receive(&mut peer, true), 0x7a);
+        peer.boundary(true);
+    }
+
+    #[test]
+    fn a_read_stop_cannot_complete_a_write_interrupted_by_a_repeated_start() {
+        let mut peer = Peer {
+            memory: Some(Eeprom::filled(1)),
+            ..Peer::default()
+        };
+        peer.boundary(false);
+        for byte in [0xa0, 0x00, 0x02, 0x35] {
+            assert!(send(&mut peer, byte));
+        }
+        peer.boundary(false);
+        assert!(send(&mut peer, 0xa1));
+        assert_eq!(receive(&mut peer, true), 1);
+        peer.boundary(true);
+        assert!(!peer.complete());
+
+        peer.boundary(false);
+        for byte in [0xa0, 0x00, 0x02] {
+            assert!(send(&mut peer, byte));
+        }
+        peer.boundary(false);
+        assert!(send(&mut peer, 0xa1));
+        assert_eq!(receive(&mut peer, true), 0x35);
+        peer.boundary(true);
+        assert!(!peer.complete());
+
+        peer.boundary(false);
+        for byte in [0xa0, 0x00, 0x03, 0x7a] {
+            assert!(send(&mut peer, byte));
+        }
+        assert!(!peer.complete());
+        peer.boundary(true);
+        assert!(peer.complete());
+    }
+
+    #[test]
+    fn an_incomplete_address_preserves_the_next_read_address() {
+        let mut peer = Peer {
+            memory: Some(Eeprom::filled(1)),
+            ..Peer::default()
+        };
+        peer.boundary(false);
+        for byte in [0xa0, 0x00, 0x01, 0x35] {
+            assert!(send(&mut peer, byte));
+        }
+        peer.boundary(true);
+
+        peer.boundary(false);
+        for byte in [0xa0, 0x00, 0x01] {
+            assert!(send(&mut peer, byte));
+        }
+        peer.boundary(false);
+        for byte in [0xa0, 0xff] {
+            assert!(send(&mut peer, byte));
+        }
+        peer.boundary(true);
+
+        peer.boundary(false);
+        assert!(send(&mut peer, 0xa1));
+        assert_eq!(receive(&mut peer, true), 0x35);
         peer.boundary(true);
     }
 
