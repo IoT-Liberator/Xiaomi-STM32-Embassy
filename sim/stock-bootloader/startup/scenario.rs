@@ -122,29 +122,30 @@ impl<B: Machine> Experiment<'_, B> {
         let starts_before_opening = episodes(self.board);
         door(self.board, true);
         let idle = super::oracle::idle_hz(self.profile.id, &observation.version, self.original);
-        let mut stopped_at = None;
-        // Count edges as well as sampling the clock. A short restart can
-        // end between samples or while the host waits for power readback.
+        // A stopped reference can enter its documented 2 Hz idle state.
+        // Count every zero-to-nonzero edge, including sub-sample pulses
+        // and any start during the power query. The candidate must have none.
         for elapsed in 1..=1500 {
             self.run_for(1)?;
-            if self.board.clock() <= idle {
-                if stopped_at.is_none() {
-                    stopped_at = Some(episodes(self.board));
-                    observation.stop_ms = Some(elapsed);
-                }
+            let hz = self.board.clock();
+            if hz == 0 {
+                observation.stop_ms.get_or_insert(elapsed);
             } else if observation.stop_ms.is_some() {
-                observation.resumed_open = true;
+                if hz == idle {
+                    observation.idle_transition_ms.get_or_insert(elapsed);
+                } else {
+                    observation.resumed_open = true;
+                }
             }
         }
         observation.open = self.board.clock();
         observation.off = !self.power()?;
         let starts = episodes(self.board);
-        if stopped_at != Some(starts)
-            || self.board.clock() > idle
-            || (!self.original && starts != starts_before_opening)
-        {
-            observation.resumed_open = true;
-        }
+        observation.open_starts = starts
+            .checked_sub(starts_before_opening)
+            .and_then(|n| n.try_into().ok())
+            .ok_or("invalid open-contact start count")?;
+        observation.resumed_open |= self.board.clock() > idle;
         door(self.board, false);
         self.run_for(2000)?;
         observation.closed = self.board.clock();

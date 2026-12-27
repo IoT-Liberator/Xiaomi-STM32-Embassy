@@ -32,10 +32,14 @@ differences. They do not exempt a candidate from the zero-clock requirement.
 
 Before the first ON request both images must have zero starts and a
 zero clock. After opening the contact the harness samples the clock
-every millisecond for 1.5 s. A quiet sample means zero Hz, except for
-the two named original revisions with a 2 Hz idle clock. From the first
-quiet sample through the open-contact power query, a new start or a
-subsequent sample above idle fails the check. The exact
+every millisecond for 1.5 s and counts clock starts through the power
+query. Every profile must first reach zero. The 4 Pro 0027 original
+reaches zero at 955 ms and starts its 2 Hz idle signal at 958 ms.
+Smartmi 0021 reaches zero at 87 ms and enters idle at 89 ms.
+Each of those references must have exactly one such transition.
+All other references and every candidate must have zero starts in
+this interval. A sample above the permitted idle rate after stopping
+also fails the check. The exact
 reference times in the [oracle](../stock-bootloader/startup/oracle.rs)
 identify this input sequence and polling phase. They are reproducibility
 checks for the pinned files. They do not measure worst-case latency,

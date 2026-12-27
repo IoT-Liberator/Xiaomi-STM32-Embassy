@@ -10,6 +10,8 @@ pub struct Observation {
     pub startup_starts: u32,
     pub stop_ms: Option<u32>,
     pub resumed_open: bool,
+    pub open_starts: u32,
+    pub idle_transition_ms: Option<u32>,
     pub power: bool,
     pub pm: u32,
     pub running: u32,
@@ -27,6 +29,8 @@ pub enum Case {
     StartsBeforeOn,
     ContactStopMs,
     ResumedWhileOpen,
+    OpenClockStarts,
+    IdleTransitionMs,
     PowerOn,
     ParticleReading,
     AutoClockHz,
@@ -38,12 +42,24 @@ pub enum Case {
 }
 
 impl Observation {
-    fn samples(&self, auto_hz: u32, idle_hz: u32, stop_ms: u32) -> [(Case, u32, u32); 12] {
+    fn samples(
+        &self,
+        auto_hz: u32,
+        idle_hz: u32,
+        stop_ms: u32,
+        idle_ms: u32,
+    ) -> [(Case, u32, u32); 14] {
         use Case::*;
         [
             (StartupClockHz, self.startup_hz, 0),
             (StartsBeforeOn, self.startup_starts, 0),
             (ContactStopMs, self.stop_ms.unwrap_or(1501), stop_ms),
+            (OpenClockStarts, self.open_starts, u32::from(idle_hz != 0)),
+            (
+                IdleTransitionMs,
+                self.idle_transition_ms.unwrap_or(0),
+                idle_ms,
+            ),
             (ResumedWhileOpen, u32::from(self.resumed_open), 0),
             (PowerOn, u32::from(self.power), 1),
             (ParticleReading, self.pm, 74),
@@ -135,6 +151,11 @@ fn compare(
     };
     let mut success = true;
     let idle = idle_hz(id, &pin.version, true);
+    let idle_ms = match (id, idle) {
+        ("vb4", 2) => 958,
+        ("za1", 2) => 89,
+        _ => 0,
+    };
     match reference {
         Ok(sample) if sample.version == pin.version => {
             eprintln!(
@@ -157,7 +178,9 @@ fn compare(
                 success = false;
                 eprintln!("{id} EMULATOR_UNCERTAIN missing original OFF observation");
             }
-            for (case, observed, expected) in sample.samples(auto_hz, idle, original_stop_ms) {
+            for (case, observed, expected) in
+                sample.samples(auto_hz, idle, original_stop_ms, idle_ms)
+            {
                 let status = match original(pin, case, observed, expected, registry) {
                     Verdict::Pass => "PASS",
                     Verdict::Expected => "OEM_EXPECTED_FAIL",
@@ -211,7 +234,7 @@ fn compare(
                 success = false;
                 eprintln!("{id} CANDIDATE_FAIL missing OFF observation");
             }
-            for (case, observed, expected) in sample.samples(auto_hz, 0, 1) {
+            for (case, observed, expected) in sample.samples(auto_hz, 0, 1, 0) {
                 let status = if observed == expected {
                     "PASS"
                 } else {
@@ -278,6 +301,14 @@ fn an_exception_matches_one_image_and_failure_only() {
     assert!(compare(&pin, Ok(good(1027)), Ok(good(1)), &[]));
     for candidate in [
         good(1027),
+        Observation {
+            open_starts: 1,
+            ..good(1)
+        },
+        Observation {
+            idle_transition_ms: Some(2),
+            ..good(1)
+        },
         Observation {
             startup_starts: 1,
             ..good(1)
