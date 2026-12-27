@@ -62,3 +62,16 @@ fn explicit_absence_lasts_until_a_new_snapshot_or_restart() {
     assert!(unit.restore_settings(initial));
     expect_fields(&unit, Some(0), Some(200));
 }
+
+#[test]
+fn unavailable_property_has_a_revision_specific_write_status_only() {
+    let mut unit = Humidifier::for_revision(Revision::Ca4V17);
+    let initial = unit;
+    for value in [Value::Bool(true), Value::Int(1), Value::Int(99)] {
+        assert_eq!(unit.write_numeric(2, 3, value), Err(-4002));
+        assert_eq!(unit.read_numeric(2, 3), Err(-4001));
+        assert_eq!(unit.write_numeric(99, 99, value), Err(-4003));
+        assert_eq!(Humidifier::default().write_numeric(2, 3, value), Err(-4003));
+        assert_eq!(unit, initial);
+    }
+}

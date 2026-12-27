@@ -164,6 +164,58 @@ fn za5_off_at_the_end_of_a_batch_is_never_lost() {
 }
 
 #[test]
+fn za5_repeated_addresses_keep_order_and_report_each_rejection() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        request(
+            &mut m,
+            b"down set_properties 2 2 0 2 2 3 2 2 5 6 8 101\r",
+            b"result 2 2 -4003 2 2 0 2 2 -4003 6 8 -4003\r",
+        );
+        request(
+            &mut m,
+            b"down get_properties 2 2 6 8 2 2 2 1\r",
+            b"result 2 2 0 3 6 8 0 74 2 2 0 3 2 1 0 true\r",
+        );
+        request(
+            &mut m,
+            b"down set_properties 2 2 3 2 2 4 2 1 false\r",
+            b"result 2 2 0 2 2 0 2 1 0\r",
+        );
+        request(
+            &mut m,
+            b"down get_properties 2 1 2 2 6 8\r",
+            b"result 2 1 0 false 2 2 0 4 6 8 0 100\r",
+        );
+    }
+}
+
+#[test]
+fn za5_resubmitting_the_same_delay_starts_a_full_interval() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        let set = b"down set_properties 2 10 5\r";
+        let accepted = b"result 2 10 0\r";
+        request(&mut m, b"down set_properties 2 1 true\r", b"result 2 1 0\r");
+        request(&mut m, set, accepted);
+        m.exchange(b"ok\r", b"");
+        m.advance(500, super::POLL);
+        m.exchange(set, accepted);
+        for (elapsed, remaining, on) in [
+            (800, 5, true),
+            (900, 4, true),
+            (2_999, 1, true),
+            (301, 0, false),
+        ] {
+            m.exchange(b"ok\r", b"");
+            m.advance(elapsed, super::POLL);
+            let line = format!("result 2 10 0 {remaining} 2 1 0 {on}\r");
+            m.exchange(b"down get_properties 2 10 2 1\r", line.as_bytes());
+        }
+    }
+}
+
+#[test]
 fn za5_countdown_uses_elapsed_time_across_readback_phases() {
     for board in [ZA5_V18, ZA5] {
         let mut m = board.boot();

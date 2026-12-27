@@ -105,10 +105,19 @@ impl Humidifier {
     /// Select protocol defaults for an identified revision. Generic sessions
     /// and other revisions do not inherit CA4 0017 startup values.
     pub fn for_revision(revision: Revision) -> Self {
-        Self {
+        let mut unit = Self {
             revision: Some(revision),
             ..Self::default()
+        };
+        // Revision 0017 writes these preferences when initializing its storage.
+        // Power, manual operation and lock remain off at a fresh start.
+        if revision == Revision::Ca4V17 {
+            unit.target_humidity = 70;
+            unit.dry_enabled = true;
+            unit.alarm_enabled = true;
+            unit.brightness = 2;
         }
+        unit
     }
 
     /// Override the current snapshot's raw fields independently. A subsequent

@@ -26,8 +26,20 @@ fn ca4_distinguishes_humidity_hold_dry_tank_and_missing_feedback() {
     let mut m = CA4.boot();
     request(&mut m, NUMERIC.turn_on, NUMERIC.accepted);
     assert_eq!(m.output(0x28), 2);
-    // 25 degrees, 50% RH. The default simulation target is 50%.
+    // Two adjacent raw humidity readings straddle the 70% startup target.
+    // The sensor adapter truncates to whole percentages.
+    let read = b"down get_properties 3 9 2 6\r";
+    m.sample(&[0xb393_6666, 0xab33, 0, 100, 0]);
+    request(&mut m, read, b"result 3 9 0 70 2 6 0 70\r");
+    assert_eq!(m.output(0x28), 5);
+    m.sample(&[0xb393_6666, 0x9a32, 0, 100, 0]);
+    request(&mut m, read, b"result 3 9 0 69 2 6 0 70\r");
+    assert_eq!(m.output(0x28), 1);
+
+    // Keep the 50% RH sample fixed while changing only the target.
     m.sample(&[0x8093_6666, 0xa200, 0, 100, 0]);
+    assert_eq!(m.output(0x28), 1);
+    request(&mut m, b"down set_properties 2 6 50\r", b"result 2 6 0\r");
     assert_eq!(m.output(0x28), 5);
     request(&mut m, b"down set_properties 2 6 51\r", b"result 2 6 0\r");
     assert_eq!(m.output(0x28), 1);

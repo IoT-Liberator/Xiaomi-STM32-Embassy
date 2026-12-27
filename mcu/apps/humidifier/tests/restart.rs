@@ -1,7 +1,7 @@
 //! CA4 settings survive simulated power loss independently of sensor data.
 
 use humidifier::{Demand, Humidifier, Observations};
-use smartmi_link::{Properties, Value};
+use smartmi_link::{Properties, Revision, Value};
 
 fn running() -> Humidifier {
     let mut unit = Humidifier::default();
@@ -98,4 +98,30 @@ fn invalid_bytes_cannot_partially_replace_live_preferences() {
         assert!(!unit.restore_settings(record));
         assert_eq!(unit, before);
     }
+}
+
+#[test]
+fn only_ca4_0017_uses_the_observed_initial_preferences() {
+    let generic = Humidifier::default().settings();
+    assert_eq!(generic, [50, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(
+        Humidifier::for_revision(Revision::Za5V24).settings(),
+        generic
+    );
+
+    let mut unit = Humidifier::for_revision(Revision::Ca4V17);
+    assert_eq!(unit.settings(), [70, 2, 1, 1, 0, 0, 0, 0]);
+    assert_eq!(unit.demand(), Demand::Off);
+    assert_eq!(unit.read_numeric(2, 5), Ok(Value::Int(0)));
+    assert_eq!(unit.read_numeric(6, 1), Ok(Value::Bool(false)));
+
+    // Invalid storage cannot overwrite the initial state. A complete valid
+    // record takes precedence, including explicit zero and false preferences.
+    let before = unit;
+    assert!(!unit.restore_settings([29, 1, 0, 0, 0, 0, 0, 0]));
+    assert_eq!(unit, before);
+    assert!(unit.restore_settings(generic));
+    assert_eq!(unit.settings(), generic);
+    assert_eq!(unit.demand(), Demand::Off);
+    assert_eq!(unit.read_numeric(2, 11), Ok(Value::Int(200)));
 }

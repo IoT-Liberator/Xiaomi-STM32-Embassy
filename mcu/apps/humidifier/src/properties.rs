@@ -2,7 +2,7 @@
 //! specification and the community UART configuration.
 
 use smartmi_link::{
-    Properties, Value,
+    Properties, Revision, Value,
     code::{BAD_VALUE, FAILED, NOT_FOUND, NOT_WRITABLE, UNKNOWN},
 };
 
@@ -114,6 +114,11 @@ impl Properties for Humidifier {
     }
 
     fn write_numeric(&mut self, siid: u16, piid: u16, value: Value) -> Result<(), i32> {
+        // CA4 0017 rejects writes to 2:3 even though a read has no
+        // value. Its function is unknown. Never change a setting here.
+        if (self.revision, siid, piid) == (Some(Revision::Ca4V17), 2, 3) {
+            return Err(NOT_WRITABLE);
+        }
         match Property::at(siid, piid).ok_or(UNKNOWN)? {
             Property::On => self.set_power(boolean(value)?),
             Property::FanLevel if self.observations.water_level == Some(0) => {

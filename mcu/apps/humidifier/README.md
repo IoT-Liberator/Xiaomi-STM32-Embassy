@@ -3,11 +3,22 @@
 The application handles numeric MIoT requests for `zhimi.humidifier.ca4`.
 Power, fan level and target humidity determine the requested humidification
 mode. Drying, alarm, brightness, physical-control lock and cleaning requests
-are stored as separate settings. The default off state, automatic fan level
-and 50% target are initial conditions for local tests. The [restart record](src/settings.rs)
-keeps the humidity target, brightness, drying and alarm preferences. It also
-saves the [power counter](src/power_time.rs) on a radio OFF request. Power,
-cleaning, lock and measurements are cleared on restart.
+are stored as separate settings. Both the generic host model and the CA4 0017
+simulation start off in automatic mode with controls unlocked. The generic
+target is 50%. CA4 0017 starts at 70% with drying and alarm enabled and
+brightness 2. These preferences alone cannot request power.
+
+With the simulated EEPROM filled with 0x01, the reference initialized its
+preferences to these values. They survived an explicit OFF request and a
+restart. Changing only the stored target demonstrated that 30 and 80 are
+valid, while 29 and 81 fall back to 70. Erased or absent memory could also
+cause a power request and a locked panel in the reference. The simulator
+always starts off and unlocked. Factory programming remains unconfirmed.
+
+The [restart record](src/settings.rs) keeps the humidity target, brightness,
+drying and alarm preferences. It also saves the [power counter](src/power_time.rs)
+on a radio OFF request. A valid record overrides the initial preferences.
+Power, cleaning, lock and measurements are cleared on restart.
 
 Fault code, water level, temperature, relative humidity and motor speed come
 from an observation snapshot. A missing measurement returns an unavailable
@@ -35,6 +46,11 @@ changing the pulse rate on PA11 changed the speed at 7:1 while 2:11
 remained at its startup value of 200. The byte at 2:10 started at zero.
 Both fields stayed constant across the tested power, climate and EEPROM
 inputs. Their physical meaning and any later transitions remain unknown.
+
+A read of 2:3 on revision 0017 returns `-4001`. Writes with boolean and
+numeric values return `-4002` and leave all settings unchanged. The field
+has no assigned function. Other unknown addresses keep their own status
+and position in a batch.
 
 Only `Humidifier::for_revision(Revision::Ca4V17)` supplies those startup
 values. The simulator can override the 2:10 byte and 2:11 word independently

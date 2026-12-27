@@ -245,3 +245,94 @@ fn revision_startup_values_and_explicit_overrides_are_independent_of_speed() {
         request(&mut m, read, b"result 2 10 0 0 2 11 0 200 7 1 0 580\r");
     }
 }
+
+#[test]
+fn initialized_preferences_survive_off_and_yield_to_an_explicit_record() {
+    let mut m = CA4.boot();
+    let read = b"down get_properties 2 1 2 6 2 8 4 1 5 2 6 1 2 5 7 5\r";
+    let initial = b"result 2 1 0 false 2 6 0 70 2 8 0 true 4 1 0 true 5 2 0 2 6 1 0 false 2 5 0 0 7 5 0 false\r";
+    request(&mut m, read, initial);
+    request(
+        &mut m,
+        b"down set_properties 2 1 false\r",
+        b"result 2 1 0\r",
+    );
+    request(&mut m, read, initial);
+    m.reset();
+    CA4.startup(&mut m);
+    request(&mut m, read, initial);
+
+    request(
+        &mut m,
+        b"down set_properties 2 6 46 2 8 false 4 1 false 5 2 0\r",
+        b"result 2 6 0 2 8 0 4 1 0 5 2 0\r",
+    );
+    let saved = b"result 2 1 0 false 2 6 0 46 2 8 0 false 4 1 0 false 5 2 0 0 6 1 0 false 2 5 0 0 7 5 0 false\r";
+    request(&mut m, read, saved);
+    m.reset();
+    CA4.startup(&mut m);
+    request(&mut m, read, saved);
+}
+
+#[test]
+fn missing_addresses_never_hide_adjacent_results_or_change_preferences() {
+    let mut m = CA4.boot();
+    m.sample(&[0x8093_6666, 0xa200, 0, 0, 317]);
+    request(
+        &mut m,
+        b"down set_properties 2 1 false 2 6 46\r",
+        b"result 2 1 0 2 6 0\r",
+    );
+    request(
+        &mut m,
+        b"down get_properties 2 1 2 11 3 8 7 1 99 99\r",
+        b"result 2 1 0 false 2 11 0 200 3 8 0 77.0 7 1 0 317 99 99 -4001\r",
+    );
+    request(
+        &mut m,
+        b"down set_properties 99 99 1\r",
+        b"result 99 99 -4003\r",
+    );
+    request(
+        &mut m,
+        b"down get_properties 2 1 2 3 2 4 2 9 2 10 2 11\r",
+        b"result 2 1 0 false 2 3 -4001 2 4 -4001 2 9 0 0 2 10 0 0 2 11 0 200\r",
+    );
+    m.reset();
+    CA4.startup(&mut m);
+    request(
+        &mut m,
+        b"down get_properties 2 1 2 6\r",
+        b"result 2 1 0 false 2 6 0 46\r",
+    );
+}
+
+#[test]
+fn ca4_0017_rejects_writes_to_the_unavailable_property() {
+    let mut m = CA4.boot();
+    request(
+        &mut m,
+        b"down set_properties 2 1 false 2 6 45\r",
+        b"result 2 1 0 2 6 0\r",
+    );
+    request(
+        &mut m,
+        b"down set_properties 2 3 1\r",
+        b"result 2 3 -4002\r",
+    );
+    request(
+        &mut m,
+        b"down set_properties 2 3 99 2 6 46\r",
+        b"result 2 3 -4002 2 6 0\r",
+    );
+    request(
+        &mut m,
+        b"down set_properties 2 6 47 2 3 2\r",
+        b"result 2 6 0 2 3 -4002\r",
+    );
+    request(
+        &mut m,
+        b"down get_properties 2 3 2 6 2 3\r",
+        b"result 2 3 -4001 2 6 0 47 2 3 -4001\r",
+    );
+}

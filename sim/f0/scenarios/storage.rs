@@ -132,7 +132,8 @@ fn checksum_and_board_identity_protect_the_previous_slot() {
     m.write_input(0x50, m.output(0x50) ^ (1 << 8));
     m.reset();
     CA4.startup(&mut m);
-    verify_target(&mut m, 50);
+    // Neither slot is usable. Revision 0017 starts at 70% with power off.
+    verify_target(&mut m, 70);
 }
 
 #[test]
@@ -169,20 +170,23 @@ fn reconnect_after_an_absent_boot_never_overwrites_the_latest_slot_first() {
 
 #[test]
 fn a_default_value_set_after_reconnect_is_still_an_explicit_write() {
-    let mut m = CA4.boot();
-    target(&mut m, 65);
-    m.write_input(0x40, 1);
-    m.reset();
-    CA4.startup(&mut m);
-    m.write_input(0x40, 0);
-    verify_target(&mut m, 50);
-    // Merely reading the live default must not change the retained record.
-    assert_eq!(m.output(0x44), 1);
-    target(&mut m, 50);
-    assert_eq!(m.output(0x44), 4);
-    m.reset();
-    CA4.startup(&mut m);
-    verify_target(&mut m, 50);
+    // Exercise both the 0017 startup target and a non-default edit.
+    for chosen in [70, 50] {
+        let mut m = CA4.boot();
+        target(&mut m, 65);
+        m.write_input(0x40, 1);
+        m.reset();
+        CA4.startup(&mut m);
+        m.write_input(0x40, 0);
+        verify_target(&mut m, 70);
+        // Merely reading the live default must not change the retained record.
+        assert_eq!(m.output(0x44), 1);
+        target(&mut m, chosen);
+        assert_eq!(m.output(0x44), 4);
+        m.reset();
+        CA4.startup(&mut m);
+        verify_target(&mut m, chosen);
+    }
 }
 
 #[test]
