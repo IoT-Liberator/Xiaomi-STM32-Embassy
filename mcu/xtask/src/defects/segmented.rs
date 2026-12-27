@@ -8,7 +8,15 @@ pub fn run() -> Result<()> {
     let root = crate::cargo::root()?;
     let repo = root.parent().context("repository")?;
     let tree = repo.join("sim/cortexsim/target/defects/segmented");
-    copy(repo, &tree, &["mcu", "sim/cortexsim/firmware/segmented"])?;
+    copy(
+        repo,
+        &tree,
+        &[
+            "mcu",
+            "sim/cortexsim/firmware/segmented",
+            "sim/cortexsim/firmware/stm32f030",
+        ],
+    )?;
     let test = || {
         Command::new(repo.join("sim/cortexsim/firmware/segmented/test.sh"))
             .arg(&tree)

@@ -3,7 +3,7 @@
 
 use crate::registers::{MAILBOX, RCC, read, update, write};
 use core::arch::asm;
-use smartmi_f0_board::STOCK_APPLICATION_BASE;
+use stm32f0_wiring::STOCK_APPLICATION_BASE;
 
 const SRAM: u32 = 0x2000_0000;
 const SYSCFG: u32 = 0x4001_0000;

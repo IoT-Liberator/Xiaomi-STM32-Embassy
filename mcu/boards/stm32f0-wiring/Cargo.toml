@@ -1,5 +1,5 @@
 [package]
-name = "smartmi-f0-board"
+name = "stm32f0-wiring"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

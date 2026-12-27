@@ -13,6 +13,7 @@ mb4a = []
 rmb1 = []
 
 [dependencies]
+stm32f0-wiring = { path = "../../../../mcu/boards/stm32f0-wiring" }
 purifier = { path = "../../../../mcu/apps/purifier" }
 purifier-boards = { path = "../../../../mcu/boards/purifier-boards" }
 miot-session = { path = "../../../../mcu/crates/miot-session" }

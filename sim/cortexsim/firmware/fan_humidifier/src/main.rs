@@ -11,6 +11,8 @@ mod climate;
 mod decision;
 mod radio;
 mod registers;
+#[path = "../../stm32f030/mod.rs"]
+mod stm32f030;
 mod storage;
 
 use fan::Fan;
@@ -19,8 +21,8 @@ use humidifier::Humidifier;
 use humidifier_boards::CA4;
 use radio::Radio;
 use registers::MAILBOX;
-use smartmi_f0_board::UartPins;
 use smartmi_link::{Link, Reports, Revision};
+use stm32f0_wiring::UartPins;
 
 // Simulator-owned words above the RAM vectors. The host chooses the board
 // before reset and advances the application clock independently of UART time.
@@ -77,6 +79,7 @@ fn serve<A: decision::Simulated + storage::Settings>(
     let mut store = storage::Store::load(revision, &mut appliance);
     let mut link = Link::simulate(revision);
     let mut reports = Reports::new(&appliance);
+    stm32f030::clocks();
     let mut uart = Radio::start(pins);
     let mut capture = capture::Capture::new(channel);
     let mut now = 0_u64;

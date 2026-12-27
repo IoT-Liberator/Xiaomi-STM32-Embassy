@@ -5,7 +5,7 @@
 use crate::registers::{GPIO_B, RCC, alternate_function, read, update, write};
 use fan::{Climate, Fan};
 use fan_boards::ZA5;
-use smartmi_f0_board::Pin;
+use stm32f0_wiring::Pin;
 
 const I2C2: u32 = 0x4000_5800;
 const CR2: u32 = I2C2 + 0x04;

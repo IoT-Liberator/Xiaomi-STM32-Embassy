@@ -45,10 +45,10 @@ The [product definition](crates/purifier-models/src/lib.rs) lists the integratio
 points and the [output profile](apps/purifier/src/model.rs) selects policies.
 
 The humidifier and standalone fan libraries have their own settings and
-[board observations](boards/smartmi-f0/src/lib.rs). The
+[board observations](boards/stm32f0-wiring/src/lib.rs). The
 [Smartmi link](crates/smartmi-link/src/session.rs) chooses the announcement
 order and dialect. It shares [framing, acknowledgements and numeric transactions](crates/miot-session/src/lib.rs)
-with the segment display controllers. The [fan and humidifier simulator](../sim/f0/README.md)
+with the segment display controllers. The [fan and humidifier simulator](../sim/cortexsim/firmware/fan_humidifier/README.md)
 runs the fans and humidifier from a simulated
 reset with a host-supplied vector table. All four start off and have no actuator
 outputs. These models are absent from the slot-image and build selectors.

@@ -16,14 +16,14 @@ separate investigation of 112 historical rows.
 | za3 | 0013 | de | 2 | 12 + 13 + 5 + 65 named | Diagnostic boot. Confirm tach input, control outputs, protection thresholds and buttons. |
 | za4 | 0013 | de | 8 | 12 + 13 + 5 + 65 named | BLE version 1234. Confirm battery, feedback and display hardware independently of za3. |
 | za4 | 0014 | ru | 3 | 12 + 13 + 5 + 65 named | BLE version 0014. Recheck button and restart behavior on this revision. |
-| za5 | 0018 | de | 9 | 10 + 12 + 5 + 2 + 4 + 13 numeric | The reference can resume a saved running state. The candidate [restores the lock](../scenarios/storage.rs) but stays off. Confirm retained state, actuator and battery protections. |
+| za5 | 0018 | de | 9 | 10 + 12 + 5 + 2 + 4 + 13 numeric | The reference can resume a saved running state. The candidate [restores the lock](../../cortexsim/tests/fan_humidifier/storage.rs) but stays off. Confirm retained state, actuator and battery protections. |
 | za5 | 0024 | i2 | 4 | 10 + 12 + 5 + 2 + 4 + 13 numeric | The reference restarted off. The candidate clears the lock and stays off. Confirm display, feedback, SHT timing and fault conditions. |
 
 The [reference adapter](reference.rs) starts at the application vectors, with
 no original loader. A cold GPIOC access on ca4 fails strict checking without
 the stated clock assumption. Fan fixtures start with erased, immediate-write I²C
 memory or with no device at the storage address. The latter is a cold boot
-condition. Unplugging a live store has separate [candidate tests](../scenarios/storage.rs).
+condition. Unplugging a live store has separate [candidate tests](../../cortexsim/tests/fan_humidifier/storage.rs).
 
 The [GPIO peer](ca4_bus.rs) watches PB10/PB11 edges for CA4. It implements
 one peer per boot. The climate scripts use an immediately ready SHT3x at
@@ -61,7 +61,7 @@ together after a sequence of settings changes.
 
 The pinned emulator models target address configuration and sub-second
 RTC alarms. The remaining fan diagnostics in the fixed scripts concern five reserved
-words on the F030x8 model. [Peripheral diagnostics](gaps.rs) report public
+words on the STM32F030x8 model. [Peripheral diagnostics](gaps.rs) report public
 labels, access direction, counts and first instruction counts. Unknown
 addresses are grouped as OTHER. An unmapped timer address stays in OTHER.
 
@@ -98,7 +98,7 @@ bytes after the fault remain `EMULATOR_UNCERTAIN`. Earlier failures still
 take precedence. The summary distinguishes commands that received an answer,
 commands delivered without a reply, and commands never sent.
 
-The [candidate](../scenarios/main.rs) starts in the [reset harness](../BOOT.md)
+The [candidate](../../cortexsim/tests/fan_humidifier/main.rs) starts in the [reset harness](../../cortexsim/firmware/fan_humidifier/BOOT.md)
 and must pass every assertion with no strict errors. It starts off, never
 energizes anything, treats missing measurements as unavailable and rejects bad
 climate CRCs. It keeps every SET status that fits and rejects an unrepresentable
@@ -113,16 +113,16 @@ Public pull requests build and run the candidate plus the reference adapter's
 policy tests. They have no access to the private corpus. From `mcu/`, run
 
 ```sh
-cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test fan_humidifier
 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference
 ```
 
-The [shared runner](../../comparison/README.md) covers all three appliance
-families. Its [Smartmi step](../../comparison/smartmi.sh) runs the candidate
+The [shared runner](../README.md) covers all three appliance
+families. Its [Smartmi step](../smartmi.sh) runs the candidate
 before requesting the six [pinned inputs](pins.tsv) from the same provider
 as the purifiers. The reference adapter has no network client. Follow the
-[private input rules](../../comparison/README.md#private-inputs) and the
-[project interpretation of Articles 5(3) and 6](../../comparison/README.md#basis-for-observation).
+[private input rules](../README.md#private-inputs) and the
+[project interpretation of Articles 5(3) and 6](../README.md#basis-for-observation).
 Never run untrusted pull request code with corpus access.
 
 Build the adapter on a trusted runner with OpenSSL on PATH. Invoke it once per

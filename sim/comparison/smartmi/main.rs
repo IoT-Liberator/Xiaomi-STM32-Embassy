@@ -1,5 +1,5 @@
 //! Trusted runner adapter. Read one authorized image on stdin, emit only
-//! allowlisted metadata and verdicts. The public F0 tests need no image.
+//! allowlisted metadata and verdicts. The public STM32F0 tests need no image.
 mod ca4_bus;
 mod eeprom;
 mod gaps;

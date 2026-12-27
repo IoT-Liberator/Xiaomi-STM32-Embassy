@@ -1,4 +1,6 @@
-//! Passive metadata for the observed Smartmi STM32F0-family applications.
+//! Passive wiring types for the STM32F0 (Arm Cortex-M0) simulation profiles.
+//! Purifier, fan and humidifier boards select their own routes and peripherals.
+//! The base and clock describe the observed images, not an installer layout.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -17,6 +19,8 @@ pub enum Pin {
     Pb(u8),
     /// Port C.
     Pc(u8),
+    /// Port F.
+    Pf(u8),
 }
 
 /// Observed UART pinmux and bit rate. The profiled UARTs use 8N1 framing.

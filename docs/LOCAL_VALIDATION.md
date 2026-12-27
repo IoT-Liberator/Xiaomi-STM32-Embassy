@@ -56,16 +56,16 @@ uses the same candidate build command and verifies every reference digest.
 
 ## Smartmi fans and humidifier
 
-The [simulation-only ARMv6-M probe](../sim/f0/README.md) runs the application
+The [simulation-only ARMv6-M probe](../sim/cortexsim/firmware/fan_humidifier/README.md) runs the application
 libraries with a host-supplied reset handoff. The second command tests the
-[comparison rules](../sim/f0/comparison/README.md) with synthetic data.
+[comparison rules](../sim/comparison/smartmi/README.md) with synthetic data.
 Neither command requires access to reference firmware.
 
 ```sh
 (
   cd mcu
   rustup target add thumbv6m-none-eabi
-  cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0
+  cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test fan_humidifier
   cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference
 )
 ```

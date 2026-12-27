@@ -2,39 +2,7 @@
 
 use purifier_profiles::segmented::ProtocolProfile;
 
-/// Vector base in the observed stock images. The loader region is absent.
-pub const STOCK_APPLICATION_BASE: u32 = 0x0800_2000;
-
-/// Nominal SYSCLK after selecting HSI/2 and PLL ×12.
-pub const STOCK_SYSTEM_CLOCK_HZ: u32 = 48_000_000;
-
-/// An STM32 GPIO port and index.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Pin {
-    /// Port A.
-    Pa(u8),
-    /// Port B.
-    Pb(u8),
-    /// Port C.
-    Pc(u8),
-    /// Port F.
-    Pf(u8),
-}
-
-/// Observed UART pinmux and bit rate. The profiled UARTs use 8N1 framing.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct UartPins {
-    /// USART peripheral number.
-    pub instance: u8,
-    /// MCU transmit pin.
-    pub tx: Pin,
-    /// MCU receive pin.
-    pub rx: Pin,
-    /// Alternate function common to both pins.
-    pub alternate_function: u8,
-    /// Configured bits per second.
-    pub baud: u32,
-}
+pub use stm32f0_wiring::{I2cBus, Pin, STOCK_APPLICATION_BASE, STOCK_SYSTEM_CLOCK_HZ, UartPins};
 
 pub(super) const USART2_PA2_PA3: UartPins = UartPins {
     instance: 2,
@@ -43,19 +11,6 @@ pub(super) const USART2_PA2_PA3: UartPins = UartPins {
     alternate_function: 1,
     baud: 9600,
 };
-
-/// I²C bus observation. An address or probe does not establish a fitted part.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct I2cBus {
-    /// Clock pin.
-    pub scl: Pin,
-    /// Data pin.
-    pub sda: Pin,
-    /// Peripheral number and alternate function for hardware I²C.
-    pub peripheral: Option<(u8, u8)>,
-    /// Seven-bit addresses observed in transactions or probes.
-    pub addresses: &'static [u8],
-}
 
 /// Local controls, in the order of the two active-low inputs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

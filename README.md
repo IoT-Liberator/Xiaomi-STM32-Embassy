@@ -62,6 +62,11 @@ simulator's SRAM marker at the location reserved by the
 outside the packer and installer. The scenarios check that the MCU refuses
 update requests.
 
+The [fan and humidifier firmware](sim/cortexsim/firmware/fan_humidifier/README.md)
+shares the [STM32F030 clock, GPIO and UART](sim/cortexsim/firmware/stm32f030/)
+with the segment display simulations. Each appliance family has its own
+[application](mcu/apps/) and [pin maps](mcu/boards/).
+
 ## Reading the firmware
 
 | Start with | What it connects |

@@ -11,17 +11,17 @@ cannot replace the original row.
 | Rows | Count | Observation and disposition |
 | --- | ---: | --- |
 | 001–002, 004, 015 | 4 | CA4 mixed reads depend on initial settings. A uniform simulated EEPROM fill of 0x01 led the reference to initialize its preferences. All four reads then matched without setup commands. The power-up state of the physical panel is unknown. |
-| 003, 005–006 | 3 | CA4 returned ambiguous errors for unknown addresses. The candidate [keeps each address](../scenarios/ca4.rs), preserves the order of valid neighbours and reports a status per property. |
+| 003, 005–006 | 3 | CA4 returned ambiguous errors for unknown addresses. The candidate [keeps each address](../../cortexsim/tests/fan_humidifier/ca4.rs), preserves the order of valid neighbours and reports a status per property. |
 | 007–013, 017, 019, 021, 023, 028 | 12 | [CA4 0017](../../../mcu/apps/humidifier/README.md) starts 2:10 at zero and 2:11 at 200. The latter accounts for these twelve corrections. Neither field is used as motor feedback. |
 | 029 | 1 | A valid climate transfer and an explicit stationary speed sample matched. Removing the speed sample broke the match. |
 | 014, 016, 018, 020, 022, 024–027 | 9 | CA4 level changes were refused with a measured empty tank. A nonzero sample yielded different results. Tests separate empty, missing and valid measurements and preserve other writes in the same batch. |
 | 030–033, 045 | 5 | The cold fallback assumed erased storage even when the fan had no EEPROM peer. [Corrected](../../../mcu/apps/fan/README.md) on all five fan images. Repeated before power-on, while running and after power-off. |
 | 034–035, 040, 043, 046–047, 052, 055 | 8 | ZA5 returned climate values before its first conversion. Two reads also included missing-storage settings. The candidate withholds missing readings and rejects damaged CRCs. The shared script now waits for an actual transfer. |
-| 036–038, 041–042, 048–050, 053–054 | 10 | Six ZA5 batch writes and four subsequent reads diverged. Separate requests reached OFF on both implementations. Combining ON and OFF left the reference on. The candidate [executes the complete batch](../scenarios/fan.rs), including the trailing OFF. |
+| 036–038, 041–042, 048–050, 053–054 | 10 | Six ZA5 batch writes and four subsequent reads diverged. Separate requests reached OFF on both implementations. Combining ON and OFF left the reference on. The candidate [executes the complete batch](../../cortexsim/tests/fan_humidifier/fan.rs), including the trailing OFF. |
 | 039, 051 | 2 | After idle the reference could decrement before the first read and stop early. The candidate keeps the full interval from SET, including after replacement and across clock wrap. |
 | 044 | 1 | ZA5 0018 lock readback changed when varying one input or delaying the first request. The restore notification occurred later. Pin function, polarity and startup ordering remain unconfirmed. |
 | 056 | 1 | The CA4 restart matched with a retained simulated memory peer. The candidate uses an independent journal. The physical storage layout remains unknown. |
-| 057–086, 088–105 | 48 | Legacy fans stopped in a no-feedback setup. Regular synthetic edges on the reference PA3 input removed 24 rejected speed changes and 24 differing reads. A diagnosis injected into the candidate separately demonstrated the stopped path. The [ARM scenario](../scenarios/fan.rs) asserts the stop, timer cancellation and repeated refusals. It does not infer a trip threshold from the replay. |
+| 057–086, 088–105 | 48 | Legacy fans stopped in a no-feedback setup. Regular synthetic edges on the reference PA3 input removed 24 rejected speed changes and 24 differing reads. A diagnosis injected into the candidate separately demonstrated the stopped path. The [ARM scenario](../../cortexsim/tests/fan_humidifier/fan.rs) asserts the stop, timer cancellation and repeated refusals. It does not infer a trip threshold from the replay. |
 | 087 | 1 | A new identity interrupted a ZA4 0014 GET. Repeating the GET after announcement matched. The first request remains unanswered. |
 | 106 | 1 | The ZA5 0024 reply arrived about 15 ms beyond the old capture limit. Extending the same exchange preserved its prefix and yielded a match. |
 | 107–112 | 6 | A transition on two simulated ZA5 inputs at 300 ms started the reference before the first SET. This changed swing acceptance and two reads on each revision. Stable inputs from reset and a read after conversion gave 34/34 in a separate control. Actual wiring and idle levels remain unknown. |
@@ -151,13 +151,13 @@ It does not copy the delay between the reference warning and OFF.
 
 CA4 converts the same validated sensor word independently into Celsius and
 Fahrenheit. Quantizing Celsius first can change the Fahrenheit result.
-The [GPIO tests](../scenarios/ca4_bus.rs) exercise positive and negative
+The [GPIO tests](../../cortexsim/tests/fan_humidifier/ca4_bus.rs) exercise positive and negative
 temperatures and recovery after a failed transfer. On 36 controlled samples
 the numerical values agreed. Two reference strings displayed negative zero.
 The candidate formats integral zero tenths as 0.0. The comparison remains
 byte-exact.
 
-The F030x8 model reports five reserved timer words in the fan applications.
+The STM32F030x8 model reports five reserved timer words in the fan applications.
 The exploratory sensitivity runs compared 75 fan sessions with each of three
 bus responses. UART data and EEPROM write sequences agreed across modes.
 The observed timestamps differed by up to 170 µs. Nonzero reads also changed
@@ -168,7 +168,7 @@ concluded about the reference. These observations grant no OEM exceptions.
 
 [RM0360](https://www.st.com/resource/en/reference_manual/DM00091010.pdf)
 tables 51, 53 and 58 leave these offsets without an implemented register
-on the F030x8 model. Treat every substituted read as a hypothesis.
+on the STM32F030x8 model. Treat every substituted read as a hypothesis.
 In particular, none of 0, 1 or all ones has low bits `110`.
 
 | Offset | References | Effect in isolated controls |

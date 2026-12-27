@@ -168,9 +168,9 @@ mod tests {
             .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
         files.sort();
-        // These panels boot isolated ARMv6-M ELFs in defects/segmented.rs.
+        // These two suites boot isolated ARMv6-M ELFs without packer selectors.
         let mut registered: Vec<_> = SUITES.iter().map(|s| s.0).collect();
-        registered.push("segmented");
+        registered.extend(["segmented", "fan_humidifier"]);
         registered.sort_unstable();
         assert_eq!(files, registered);
     }

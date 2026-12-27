@@ -9,7 +9,7 @@ members = [
     "boards/fan-boards",
     "boards/humidifier-boards",
     "boards/purifier-boards",
-    "boards/smartmi-f0",
+    "boards/stm32f0-wiring",
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
@@ -46,7 +46,7 @@ publish = false
 
 [workspace.dependencies]
 miot-session = { path = "crates/miot-session" }
-smartmi-f0-board = { path = "boards/smartmi-f0" }
+stm32f0-wiring = { path = "boards/stm32f0-wiring" }
 smartmi-link = { path = "crates/smartmi-link" }
 purifier-boards = { path = "boards/purifier-boards", default-features = false }
 purifier-runtime = { path = "crates/purifier-runtime" }

@@ -34,21 +34,21 @@ fn probe() -> &'static Elf {
             .args([
                 "build",
                 "--manifest-path",
-                "../f0/Cargo.toml",
+                "firmware/fan_humidifier/Cargo.toml",
                 "--release",
                 "--locked",
                 "--target",
                 target,
                 "--target-dir",
-                "../f0/target",
+                "firmware/fan_humidifier/target",
             ])
             .env_remove("RUSTFLAGS")
             .env_remove("CARGO_ENCODED_RUSTFLAGS")
             .status()
-            .expect("build the F0 probe");
-        assert!(result.success(), "failed to build the F0 probe");
+            .expect("build the STM32F0 probe");
+        assert!(result.success(), "failed to build the STM32F0 probe");
         let binary = dir
-            .join("../f0/target")
+            .join("firmware/fan_humidifier/target")
             .join(target)
             .join("release/appliance-probe");
         Elf::parse(&fs::read(binary).unwrap()).unwrap()
@@ -329,7 +329,7 @@ fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool, capt
 impl Drop for Machine {
     fn drop(&mut self) {
         eprintln!(
-            "F0 stack: selector={} headroom={} bytes",
+            "STM32F0 stack: selector={} headroom={} bytes",
             self.output(0),
             self.stack_headroom()
         );

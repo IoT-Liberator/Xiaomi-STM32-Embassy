@@ -10,6 +10,8 @@ mod climate;
 mod display;
 mod radio;
 mod registers;
+#[path = "../../stm32f030/mod.rs"]
+mod stm32f030;
 use miot_session::Reports;
 use purifier::{Appliance, PolledInputs};
 #[cfg(feature = "mb4")]

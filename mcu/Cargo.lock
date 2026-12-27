@@ -781,8 +781,8 @@ dependencies = [
 name = "fan-boards"
 version = "0.9.4"
 dependencies = [
- "smartmi-f0-board",
  "smartmi-link",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -889,8 +889,8 @@ dependencies = [
 name = "humidifier-boards"
 version = "0.9.4"
 dependencies = [
- "smartmi-f0-board",
  "smartmi-link",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -1160,6 +1160,7 @@ dependencies = [
  "purifier-models",
  "purifier-profiles",
  "slot-image",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -1440,10 +1441,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 
 [[package]]
-name = "smartmi-f0-board"
-version = "0.9.4"
-
-[[package]]
 name = "smartmi-link"
 version = "0.9.4"
 dependencies = [
@@ -1481,6 +1478,10 @@ dependencies = [
  "cortex-m-rt",
  "defmt 0.3.101",
 ]
+
+[[package]]
+name = "stm32f0-wiring"
+version = "0.9.4"
 
 [[package]]
 name = "strsim"

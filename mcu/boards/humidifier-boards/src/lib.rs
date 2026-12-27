@@ -8,8 +8,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use smartmi_f0_board::{I2cBus, Pin, UartPins};
 use smartmi_link::Model;
+use stm32f0_wiring::{I2cBus, Pin, UartPins};
 
 /// The three-wire, least-significant-bit first display connection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

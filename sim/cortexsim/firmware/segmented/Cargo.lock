@@ -688,6 +688,7 @@ dependencies = [
  "purifier-models",
  "purifier-profiles",
  "slot-image",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -828,6 +829,7 @@ dependencies = [
  "miot-session",
  "purifier",
  "purifier-boards",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -880,6 +882,10 @@ dependencies = [
  "cortex-m-rt",
  "defmt 0.3.101",
 ]
+
+[[package]]
+name = "stm32f0-wiring"
+version = "0.9.4"
 
 [[package]]
 name = "syn"

@@ -1,6 +1,6 @@
 # Smartmi reset and fault simulation
 
-The [runner](scenarios/boot.rs) starts a CortexSim STM32F030C8 at the reset
+The [runner](../../tests/fan_humidifier/boot.rs) starts a CortexSim STM32F030C8 at the reset
 vectors in flash. A six-instruction handoff masks interrupts, loads the
 application stack pointer and branches through the application's Thumb entry.
 The [probe](src/boot.rs) copies the 48 application vectors into SRAM, selects
@@ -61,7 +61,7 @@ the watchdog at the end of each main-loop pass. These are simulation settings.
 The original watchdog configuration and physical oscillator tolerance need
 bench evidence.
 
-The [boot tests](scenarios/boot.rs) check both sides of the handoff. A bad
+The [boot tests](../../tests/fan_humidifier/boot.rs) check both sides of the handoff. A bad
 Thumb entry or an undefined instruction before remapping reaches the loader
 trap, before watchdog startup. A later HardFault or unexpected IRQ31 reaches
 the application trap and records its exception number. In the latter cases
@@ -82,8 +82,8 @@ From `mcu/`, with `thumbv6m-none-eabi` installed, run the boot cases or the
 whole suite with per-instance stack measurements.
 
 ```sh
-cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0 boot::
-cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0 -- --nocapture
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test fan_humidifier boot::
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test fan_humidifier -- --nocapture
 ```
 
 The simulator cannot validate real bootloader compatibility, brownout

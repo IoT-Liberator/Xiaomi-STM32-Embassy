@@ -12,8 +12,8 @@ dependencies = [
  "humidifier",
  "humidifier-boards",
  "slot-image",
- "smartmi-f0-board",
  "smartmi-link",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -55,8 +55,8 @@ dependencies = [
 name = "fan-boards"
 version = "0.9.4"
 dependencies = [
- "smartmi-f0-board",
  "smartmi-link",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -70,8 +70,8 @@ dependencies = [
 name = "humidifier-boards"
 version = "0.9.4"
 dependencies = [
- "smartmi-f0-board",
  "smartmi-link",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -90,12 +90,12 @@ name = "slot-image"
 version = "0.9.4"
 
 [[package]]
-name = "smartmi-f0-board"
-version = "0.9.4"
-
-[[package]]
 name = "smartmi-link"
 version = "0.9.4"
 dependencies = [
  "miot-session",
 ]
+
+[[package]]
+name = "stm32f0-wiring"
+version = "0.9.4"

@@ -37,12 +37,12 @@ clears it. Both start off even when the 0018 reference would have restored
 power. No model restores a timer. The legacy models restore buzzer level 1
 as 2, as observed after reset.
 
-The [simulated store](../../../sim/f0/src/storage.rs) applies missing-memory
+The [simulated store](../../../sim/cortexsim/firmware/fan_humidifier/src/storage.rs) applies missing-memory
 preferences only at cold start. When storage returns, pending edits, a
 new accepted command or a panel action trigger recovery. The lock and speed
 are recovered before the panel action is evaluated. Untouched preferences come from the
 latest valid record or the erased defaults. Losing storage during a live
-session preserves the existing settings. The [storage tests](../../../sim/f0/scenarios/storage.rs)
+session preserves the existing settings. The [storage tests](../../../sim/cortexsim/tests/fan_humidifier/storage.rs)
 also cover corrupt records and a reset between writes.
 
 Each fan image configures PA3 in AF0 with TIM15 channel 2 capturing input
@@ -52,7 +52,7 @@ the simulated stall. This is a repeatable input dependency on the emulator.
 The electrical signal, pulse scale and physical protection limits remain
 unknown. The profile only records the pin configuration.
 
-The [virtual panel](../../../sim/f0/scenarios/panel.rs) supplies decoded
+The [virtual panel](../../../sim/cortexsim/tests/fan_humidifier/panel.rs) supplies decoded
 gestures. The legacy profiles also sample a held stop. Unlocking while it
 remains asserted cancels demand and the timer. Releasing it before unlock
 leaves the request unchanged. The stop is volatile. On ZA5, a short
@@ -92,7 +92,7 @@ Setting an angle enables swing in both dialects.
   with no sensor peer. The application reports missing measurements until a
   valid sample arrives. In both revisions, corrupting either CRC still
   produced readings in the reference simulation. The candidate rejects
-  these samples. The [sensor scenarios](../../../sim/f0/scenarios/climate.rs)
+  these samples. The [sensor scenarios](../../../sim/cortexsim/tests/fan_humidifier/climate.rs)
   exercise I2C2, both SHT3x addresses and failure recovery with synthetic frames.
 * Both ZA5 revisions answered some multi-property writes with one status,
   sometimes rejecting even the first item. An ON followed by OFF in a single
@@ -104,7 +104,7 @@ Setting an angle enables swing in both dialects.
   Driving only the simulated PB12 input high after 300 ms changed the
   readback to locked and no restore was observed in the same window.
   This does not establish a physical button assignment or reset policy.
-* The [fault scenarios](../../../sim/f0/scenarios/decision.rs) supply a stall
+* The [fault scenarios](../../../sim/cortexsim/tests/fan_humidifier/decision.rs) supply a stall
   diagnosis and check the legacy or numeric event and power-off. They do
   not determine a physical timeout or feedback pin.
 * The simulation models settings and time. It does not qualify a motor, feedback
@@ -112,6 +112,6 @@ Setting an angle enables swing in both dialects.
 
 From `mcu/`, run `cargo test --locked -p fan -p fan-boards` for host checks.
 With the `thumbv6m-none-eabi` target installed, run
-`cargo test --locked --release --manifest-path ../sim/cortexsim/Cargo.toml --test f0`
-for the [UART scenarios](../../../sim/f0/scenarios/fan.rs) on the simulated core.
+`cargo test --locked --release --manifest-path ../sim/cortexsim/Cargo.toml --test fan_humidifier`
+for the [UART scenarios](../../../sim/cortexsim/tests/fan_humidifier/fan.rs) on the simulated core.
 The simulation probe has no boot vectors or release image.

@@ -6,7 +6,7 @@ mod ca4_bus;
 mod capacity;
 mod capture;
 mod climate;
-#[path = "../comparison/scenarios.rs"]
+#[path = "../../../comparison/smartmi/scenarios.rs"]
 mod comparison;
 mod decision;
 mod fan;

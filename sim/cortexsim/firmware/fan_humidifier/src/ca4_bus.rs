@@ -4,12 +4,12 @@
 
 use crate::registers::{GPIO_B, MAILBOX, RCC, read, update, write};
 use humidifier_boards::CA4;
-use smartmi_f0_board::Pin;
+use stm32f0_wiring::Pin;
 
 const REQUEST: u32 = MAILBOX + 0x70;
 const IDR: u32 = GPIO_B + 0x10;
 const BSRR: u32 = GPIO_B + 0x18;
-const BUS: smartmi_f0_board::I2cBus = CA4.climate_and_eeprom;
+const BUS: stm32f0_wiring::I2cBus = CA4.climate_and_eeprom;
 const SCL: u32 = mask(BUS.scl);
 const SDA: u32 = mask(BUS.sda);
 

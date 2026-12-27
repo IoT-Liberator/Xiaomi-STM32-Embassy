@@ -17,7 +17,7 @@ provider=${OEM_REFERENCE_DIR:?set the private input directory}
 unset OEM_REFERENCE_DIR
 cargo test --manifest-path "$manifest" --release --locked --example "$example"
 cargo build --manifest-path "$manifest" --release --locked --example "$example"
-if ! cargo test --manifest-path "$manifest" --release --locked --test f0 -- \
+if ! cargo test --manifest-path "$manifest" --release --locked --test fan_humidifier -- \
     --exact "$candidate" > "$log" 2>&1 ||
     ! grep -q '^test result: ok. 1 passed; 0 failed;' "$log"; then
   echo 'Smartmi CANDIDATE_FAIL'
@@ -55,5 +55,5 @@ while IFS=$'\t' read -r selector model region version digest _ || [[ -n $selecto
     2) if [[ $status == 0 ]]; then status=2; fi ;;
     *) status=1 ;;
   esac
-done < ../sim/f0/comparison/pins.tsv
+done < ../sim/comparison/smartmi/pins.tsv
 exit "$status"

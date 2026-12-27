@@ -80,12 +80,12 @@ are unverified.
 
 ## Simulation evidence
 
-The [CA4 scenarios](../../../sim/f0/scenarios/ca4.rs) inject a six-byte
+The [CA4 scenarios](../../../sim/cortexsim/tests/fan_humidifier/ca4.rs) inject a six-byte
 SHT3x frame and independently supplied water, speed and fault observations.
-An optional [GPIO peer](../../../sim/f0/scenarios/ca4_bus.rs) checks software
+An optional [GPIO peer](../../../sim/cortexsim/tests/fan_humidifier/ca4_bus.rs) checks software
 I²C reads on PB10/PB11. NACK or invalid CRC clears the climate observation
 until a new sample succeeds. Bus timing and the second sensor are unverified.
-The [ARMv6-M runner](../../../sim/f0/README.md) simulates version 0017.
+The [ARMv6-M runner](../../../sim/cortexsim/firmware/fan_humidifier/README.md) simulates version 0017.
 It announces the MCU version before the model and BLE product 1366.
 Only empty downlink slots carry coalesced changes. Unavailable sensor values
 are omitted. The session remembers the last acknowledged observation.

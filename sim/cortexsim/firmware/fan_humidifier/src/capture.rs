@@ -3,7 +3,7 @@
 //! a healthy motor or a fault. Only the test peer can request capture.
 use crate::registers::{MAILBOX, RCC, alternate_function, read, update, write};
 use fan_boards::TimerChannel;
-use smartmi_f0_board::STOCK_SYSTEM_CLOCK_HZ;
+use stm32f0_wiring::STOCK_SYSTEM_CLOCK_HZ;
 
 const ARM: u32 = MAILBOX + 0x78;
 const SAMPLES: u32 = MAILBOX + 0x7c;
