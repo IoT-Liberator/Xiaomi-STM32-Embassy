@@ -4,8 +4,7 @@ Fails: mb3::sensor_silence_falls_back_to_the_no_reading_speed: no-reading speed 
 
 --- a/mcu/crates/purifier-core/src/mean.rs
 +++ b/mcu/crates/purifier-core/src/mean.rs
-@@ -97,6 +97,6 @@
-         self.latest.is_some_and(|(at, _)| {
+@@ -98,5 +98,5 @@
              now_ms
                  .checked_sub(at)
 -                .is_some_and(|age| age < MEAN_MAX_AGE_MS)
