@@ -1,11 +1,13 @@
 //! Trusted runner adapter. Read one authorized image on stdin, emit only
 //! allowlisted metadata and verdicts. The public F0 tests need no image.
+mod ca4_bus;
 mod gaps;
 mod reference;
 mod scenarios;
 mod trace;
 mod verdict;
 
+use cortexsim_core::f0::tim::TimerBusMode;
 use std::io::{self, Read, Write};
 use std::process::{Command, ExitCode, Stdio};
 use verdict::{Outcome, Pin};
@@ -45,10 +47,23 @@ fn run() -> Result<ExitCode, &'static str> {
     }
     let mut status = ExitCode::SUCCESS;
     let mut output = Vec::new();
-    for script in scenarios::scripts(selector) {
+    for &(fixture, script) in scenarios::scripts(selector) {
         let commands = script.iter().map(|case| case.command).collect::<Vec<_>>();
-        let trace = reference::run(&image, selector, &commands)?;
-        let result = report(pin, script, &trace, &mut output)?;
+        let trace = reference::run(&image, selector, fixture, TimerBusMode::Strict, &commands)?;
+        let result = report(pin, fixture, script, &trace, &mut output)?;
+        // A sensitivity experiment never adjudicates a command or consults
+        // the exception list. Preserve the verdict from the strict boot.
+        if selector != 1 && trace.strict_errors != 0 {
+            use TimerBusMode::{ReadBit0, ReadHigh, ReadZero};
+            for mode in [ReadZero, ReadBit0, ReadHigh] {
+                let control = reference::run(&image, selector, fixture, mode, &commands)?;
+                writeln!(output,
+                    "selector={selector} first_case={} timer_mode={mode:?} reads={} zero_writes={} same_uart={} strict_errors={}",
+                    script[0].name, control.timer_reads, control.timer_writes,
+                    trace.same_uart(&control), control.strict_errors
+                ).map_err(|_| "result formatting failed")?;
+            }
+        }
         if status == ExitCode::SUCCESS || result == ExitCode::FAILURE {
             status = result;
         }
@@ -76,6 +91,7 @@ fn record(status: &mut ExitCode, outcome: Outcome) {
 
 fn report(
     pin: Pin,
+    fixture: scenarios::Fixture,
     script: &[scenarios::Case],
     trace: &trace::Trace,
     output: &mut Vec<u8>,
@@ -97,6 +113,7 @@ fn report(
         };
         let outcome = verdict::classify(
             pin,
+            fixture,
             &script[..=index],
             same,
             reply.strict_errors,

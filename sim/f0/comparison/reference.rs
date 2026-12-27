@@ -2,9 +2,11 @@
 //! has access to the image source and the expected replies. A trace collected
 //! past an unmodelled access is diagnostic, even if all the replies match.
 
+use crate::scenarios::Fixture;
 use crate::trace::{Response, Trace};
 use cortexsim_core::{
     chip::STM32F030C8,
+    f0::tim::TimerBusMode,
     f4::I2cDevice,
     mcu::{Mcu, Stop},
     system::System,
@@ -16,27 +18,74 @@ const APPLICATION: u32 = FLASH + 8192;
 const USART1: u32 = 0x4001_3800;
 const NS_PER_MS: u64 = 1_000_000;
 
-pub(crate) fn run(image: &[u8], selector: u32, commands: &[&str]) -> Result<Trace, &'static str> {
+pub(crate) fn run(
+    image: &[u8],
+    selector: u32,
+    fixture: Fixture,
+    mode: TimerBusMode,
+    commands: &[&str],
+) -> Result<Trace, &'static str> {
     let mut mcu = Mcu::new(&STM32F030C8);
     let flash_size = STM32F030C8.flash_size as usize;
     if image.len() < 8 || image.len() > flash_size - (APPLICATION - FLASH) as usize {
         return Err("invalid application extent");
     }
     mcu.sys.strict.on.set(true);
+    mcu.sys.p.f4.f0.timer_bus.set_mode(mode);
     mcu.stop_on_strict = true;
     mcu.load(&vec![0xff; flash_size], FLASH);
     mcu.load(image, APPLICATION);
-    connect(&mcu, selector)?;
+    let mut sample = connect(&mcu, selector, fixture)?;
     mcu.start_at_vector_table(APPLICATION);
 
     let mut trace = Trace::default();
-    trace.stop = exchange(&mut mcu, commands, &mut trace).err();
+    trace.stop = exchange(&mut mcu, commands, &mut trace, &mut sample).err();
     trace.strict_errors = mcu.sys.strict_errors();
     trace.gaps = crate::gaps::summarize(&mcu.sys.strict.errors.borrow());
+    for (address, _) in crate::gaps::TIMER_WORDS {
+        let (reads, writes) = mcu
+            .sys
+            .p
+            .f4
+            .f0
+            .timer_bus
+            .counts(address)
+            .ok_or("unknown timer experiment")?;
+        trace.timer_reads += reads;
+        trace.timer_writes += writes;
+    }
     Ok(trace)
 }
 
-fn connect(mcu: &Mcu, selector: u32) -> Result<(), &'static str> {
+enum Sample {
+    Immediate,
+    Gpio(crate::ca4_bus::Peer),
+    I2c(Rc<RefCell<Climate>>),
+}
+
+impl Sample {
+    fn ready(&self) -> bool {
+        match self {
+            Self::Immediate => true,
+            Self::Gpio(peer) => peer.complete(),
+            Self::I2c(peer) => peer.borrow().complete,
+        }
+    }
+}
+
+impl Fixture {
+    // All ZA5 boots attach the sensor, including those without EEPROM.
+    // The fingerprint must cover the frame even before a scripted GET.
+    pub(crate) fn sensor_frame(self, selector: u32) -> Option<[u8; 6]> {
+        match (selector, self) {
+            (1 | 4 | 9, Self::AfterClimateSample(frame)) => Some(frame),
+            (4 | 9, _) => Some(crate::scenarios::ZA5_FRAME),
+            _ => None,
+        }
+    }
+}
+
+fn connect(mcu: &Mcu, selector: u32, fixture: Fixture) -> Result<Sample, &'static str> {
     let sys = &mcu.sys;
     match selector {
         1 => {
@@ -45,20 +94,37 @@ fn connect(mcu: &Mcu, selector: u32) -> Result<(), &'static str> {
             const AHBENR: u32 = 0x4002_1014;
             let clocks = sys.p.read(sys, AHBENR, 4);
             sys.p.write(sys, AHBENR, 4, clocks | (1 << 19));
+            if let Some(frame) = fixture.sensor_frame(selector) {
+                return Ok(Sample::Gpio(crate::ca4_bus::Peer::new(sys, frame)));
+            }
         }
         2..=4 | 8 | 9 => {
             let bus = &mut sys.p.f4.i2c_devs.borrow_mut()[2];
-            bus.push((0x50, Rc::new(RefCell::new(Eeprom::erased()))));
-            if matches!(selector, 4 | 9) {
-                bus.push((0x44, Rc::new(RefCell::new(Climate::default()))));
+            if fixture != Fixture::NoEeprom {
+                bus.push((0x50, Rc::new(RefCell::new(Eeprom::erased()))));
+            }
+            if let Some(frame) = fixture.sensor_frame(selector) {
+                let peer = Rc::new(RefCell::new(Climate {
+                    frame,
+                    ..Climate::default()
+                }));
+                bus.push((0x44, peer.clone()));
+                if matches!(fixture, Fixture::AfterClimateSample(_)) {
+                    return Ok(Sample::I2c(peer));
+                }
             }
         }
         _ => return Err("unknown reference fixture"),
     }
-    Ok(())
+    Ok(Sample::Immediate)
 }
 
-fn exchange(mcu: &mut Mcu, commands: &[&str], trace: &mut Trace) -> Result<(), &'static str> {
+fn exchange(
+    mcu: &mut Mcu,
+    commands: &[&str],
+    trace: &mut Trace,
+    sample: &mut Sample,
+) -> Result<(), &'static str> {
     // Startup can occupy 2.5 seconds before the first poll. Allow a
     // further one-second radio timeout per requested exchange.
     let deadline = (3000 + 1000 * commands.len() as u64) * NS_PER_MS;
@@ -67,7 +133,12 @@ fn exchange(mcu: &mut Mcu, commands: &[&str], trace: &mut Trace) -> Result<(), &
     let mut line = Vec::new();
     while mcu.ns() < deadline {
         // Observe the UART every 100 us at the 48 MHz operating clock.
-        match mcu.run_until(mcu.now() + 4800, &mut |_, _| Ok(None)) {
+        match mcu.run_until(mcu.now() + 4800, &mut |sys, _| {
+            if let Sample::Gpio(peer) = sample {
+                peer.service(sys);
+            }
+            Ok(None)
+        }) {
             Stop::Reached | Stop::Strict(_) => (),
             _ => return Err("reference execution stopped"),
         }
@@ -92,7 +163,10 @@ fn exchange(mcu: &mut Mcu, commands: &[&str], trace: &mut Trace) -> Result<(), &
             if pending.is_some() {
                 return Err("overlapping radio exchanges");
             }
-            let response = trace.receive(incoming, commands, sys.strict_errors())?;
+            // Answer early polls with an empty downlink. The script starts
+            // only after the peer delivered a full frame on the actual bus.
+            let available = if sample.ready() { commands } else { &[] };
+            let response = trace.receive(incoming, available, sys.strict_errors())?;
             if trace.complete(commands) {
                 return Ok(());
             }
@@ -150,18 +224,21 @@ impl I2cDevice for Eeprom {
 
 #[derive(Default)]
 struct Climate {
+    frame: [u8; 6],
+    complete: bool,
     command: Vec<u8>,
     index: usize,
 }
 
 impl I2cDevice for Climate {
     fn start(&mut self, _: &System, read: bool) -> bool {
-        if read {
-            self.index = 0;
-            return self.command == [0x24, 0];
-        }
+        // Each read consumes the preceding conversion, even if the
+        // controller aborts before the last byte. A repeated START
+        // discards any incomplete transfer.
+        self.index = 0;
+        let ready = self.command == [0x24, 0];
         self.command.clear();
-        true
+        !read || ready
     }
 
     fn write(&mut self, _: &System, byte: u8) -> bool {
@@ -170,12 +247,66 @@ impl I2cDevice for Climate {
     }
 
     fn read(&mut self, _: &System) -> u8 {
-        // Synthetic SHT3x measurement, 20.625 °C and 59.376 % RH with CRCs.
-        let sample = [0x60, 0x00, 0xd4, 0x98, 0x00, 0xfb];
-        let byte = sample.get(self.index).copied().unwrap_or(0xff);
+        let byte = self.frame.get(self.index).copied().unwrap_or(0xff);
         self.index += 1;
         byte
     }
 
-    fn stop(&mut self, _: &System) {}
+    fn stop(&mut self, _: &System) {
+        self.complete |= self.index == self.frame.len();
+        self.index = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn climate_conversion_cannot_be_reused_after_an_interrupted_transfer() {
+        let mcu = Mcu::new(&STM32F030C8);
+        let sys = &mcu.sys;
+        for (count, repeated_start) in [(1, false), (6, true)] {
+            let mut peer = Climate::default();
+            assert!(peer.start(sys, false));
+            assert!(peer.write(sys, 0x24));
+            assert!(peer.write(sys, 0));
+            peer.stop(sys);
+            assert!(peer.start(sys, true));
+            for _ in 0..count {
+                peer.read(sys);
+            }
+            if repeated_start {
+                assert!(peer.start(sys, false));
+            }
+            peer.stop(sys);
+            assert!(!peer.complete);
+            assert!(!peer.start(sys, true));
+        }
+    }
+
+    #[test]
+    fn climate_readiness_requires_a_full_conversion_and_stop() {
+        let mcu = Mcu::new(&STM32F030C8);
+        let sys = &mcu.sys;
+        let frame = crate::scenarios::ZA5_FRAME;
+        let mut peer = Climate {
+            frame,
+            ..Climate::default()
+        };
+        assert!(!peer.start(sys, true));
+        for count in [1, 5, 7, 6] {
+            assert!(peer.start(sys, false));
+            assert!(peer.write(sys, 0x24));
+            assert!(peer.write(sys, 0));
+            peer.stop(sys);
+            assert!(peer.start(sys, true));
+            for i in 0..count {
+                assert_eq!(peer.read(sys), frame.get(i).copied().unwrap_or(0xff));
+            }
+            assert!(!peer.complete);
+            peer.stop(sys);
+            assert_eq!(peer.complete, count == 6);
+        }
+    }
 }

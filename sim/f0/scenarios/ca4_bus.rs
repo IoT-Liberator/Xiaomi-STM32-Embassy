@@ -128,7 +128,11 @@ pub(super) fn check_released(sys: &System) {
     assert!(sys.p.f4.level(1, 10) && sys.p.f4.level(1, 11));
 }
 
-fn sample(m: &mut Machine, frame: [u8; 6], nack: Option<usize>, expected: &[u8]) {
+pub(super) fn shared_sample(m: &mut Machine, frame: [u8; 6]) {
+    transfer(m, frame, None);
+}
+
+fn transfer(m: &mut Machine, frame: [u8; 6], nack: Option<usize>) {
     m.ca4_bus = Some(Peer::new(&m.mcu.sys, frame, nack));
     m.write_input(REQUEST, 1);
     // Deliberately valid, different direct data. A failed transfer must
@@ -136,6 +140,10 @@ fn sample(m: &mut Machine, frame: [u8; 6], nack: Option<usize>, expected: &[u8])
     m.sample(&DIRECT);
     assert_eq!(m.output(REQUEST), 0);
     assert!(m.ca4_bus.as_ref().unwrap().script.is_empty());
+}
+
+fn sample(m: &mut Machine, frame: [u8; 6], nack: Option<usize>, expected: &[u8]) {
+    transfer(m, frame, nack);
     request(m, READ, expected);
 }
 
@@ -179,5 +187,26 @@ fn request_is_one_shot_and_reset_discards_an_unconsumed_request() {
         }
         m.sample(&DIRECT);
         request(&mut m, READ, b"result 3 7 0 -0.5 3 9 0 65 2 7 0 124\r");
+    }
+}
+
+#[test]
+fn gpio_conversion_rounds_each_scale_before_reporting() {
+    let mut m = CA4.boot();
+    let get = b"down get_properties 3 8 3 7 3 9\r";
+    for (frame, expected) in [
+        (
+            [0x4c, 0, 0xbc, 0x80, 0, 0xa2],
+            "result 3 8 0 44.5 3 7 0 7.0 3 9 0 50\r",
+        ),
+        (
+            [0x10, 0, 0xef, 0x80, 0, 0xa2],
+            "result 3 8 0 -29.3 3 7 0 -34.1 3 9 0 50\r",
+        ),
+    ] {
+        transfer(&mut m, frame, None);
+        request(&mut m, get, expected.as_bytes());
+        transfer(&mut m, frame, Some(3));
+        request(&mut m, get, b"result 3 8 -4004 3 7 -4004 3 9 -4004\r");
     }
 }

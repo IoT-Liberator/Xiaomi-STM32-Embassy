@@ -56,15 +56,26 @@ impl Bus {
     }
 
     #[track_caller]
-    fn sample(&self, m: &mut Machine, expected: &[u8]) {
+    fn transfer(&self, m: &mut Machine) {
         m.sample(&[]);
         assert!(
             self.0.borrow().is_empty(),
             "missing I2C events: {:?}",
             self.0
         );
+    }
+
+    #[track_caller]
+    fn sample(&self, m: &mut Machine, expected: &[u8]) {
+        self.transfer(m);
         request(m, GET, expected);
     }
+}
+
+pub(super) fn shared_sample(m: &mut Machine, frame: [u8; 6]) {
+    let bus = Bus::attach(m);
+    bus.measurement(0x44, frame);
+    bus.transfer(m);
 }
 
 struct Target {

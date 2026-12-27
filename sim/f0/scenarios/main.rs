@@ -290,8 +290,19 @@ fn za5_distinguishes_invalid_values_from_missing_handlers() {
 #[test]
 fn candidate_satisfies_every_shared_radio_oracle() {
     for board in ALL {
-        for script in comparison::scripts(board.selector) {
-            let mut machine = board.boot();
+        for &(fixture, script) in comparison::scripts(board.selector) {
+            let mut machine = Machine::new(board.selector, board.route);
+            if fixture == comparison::Fixture::NoEeprom {
+                machine.write_input(0x40, 1);
+            }
+            board.startup(&mut machine);
+            if let comparison::Fixture::AfterClimateSample(frame) = fixture {
+                match board.selector {
+                    1 => ca4_bus::shared_sample(&mut machine, frame),
+                    4 | 9 => climate::shared_sample(&mut machine, frame),
+                    _ => panic!("missing climate fixture"),
+                }
+            }
             for case in script {
                 eprintln!(
                     "checking candidate selector={} case={}",

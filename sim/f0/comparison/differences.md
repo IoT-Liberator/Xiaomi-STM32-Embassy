@@ -1,0 +1,84 @@
+# Smartmi exploratory comparisons
+
+The first replay used 81 sessions on six application revisions. It matched
+261 of 261 announcements and 1,184 of 1,296 requested replies. The 112 rows
+below include 110 different replies and two incomplete exchanges. The IDs
+refer to the original ordering and remain stable across reruns. This is a
+record of observations, independent of the [shared assertions](scenarios.rs).
+A follow-up with changed input, a later observation or an extra request
+cannot replace the original row.
+
+| Rows | Count | Observation and disposition |
+| --- | ---: | --- |
+| 001–002, 004, 015 | 4 | CA4 mixed reads depend on initial settings. Explicitly setting four preferences before the replay resolved these reads. The power-up state of the physical panel is unknown. |
+| 003, 005–006 | 3 | CA4 returned ambiguous errors for unknown addresses. The candidate [keeps each address](../scenarios/ca4.rs), preserves the order of valid neighbours and reports a status per property. |
+| 007–013, 017, 019, 021, 023, 028–029 | 13 | With a software bus peer and explicit water, speed, fault and auxiliary observations the reads agree. No values are inferred from floating pins. The source and interpretation of the three auxiliary fields still need measurements. |
+| 014, 016, 018, 020, 022, 024–027 | 9 | CA4 level changes were refused with a measured empty tank. A nonzero sample yielded different results. Tests separate empty, missing and valid measurements and preserve other writes in the same batch. |
+| 030–033, 045 | 5 | The cold fallback assumed erased storage even when the fan had no EEPROM peer. [Corrected](../../../mcu/apps/fan/README.md) on all five fan images. Repeated before power-on, while running and after power-off. |
+| 034–035, 040, 043, 046–047, 052, 055 | 8 | ZA5 returned climate values before its first conversion. Two reads also included missing-storage settings. The candidate withholds missing readings and rejects damaged CRCs. The shared script now waits for an actual transfer. |
+| 036–038, 041–042, 048–050, 053–054 | 10 | Six ZA5 batch writes and four subsequent reads diverged. Separate requests reached OFF on both implementations. Combining ON and OFF left the reference on. The candidate [executes the complete batch](../scenarios/fan.rs), including the trailing OFF. |
+| 039, 051 | 2 | Moving the read 500 ms later aligned the remaining seconds. The candidate times the requested interval from SET, rounds the display up and keeps the full interval. |
+| 044 | 1 | ZA5 0018 lock readback changed when varying one input or delaying the first request. The restore notification occurred later. Pin function, polarity and startup ordering remain unconfirmed. |
+| 056 | 1 | The CA4 restart matched with a retained simulated memory peer. The candidate uses an independent journal. The physical storage layout remains unknown. |
+| 057–086, 088–105 | 48 | Legacy fans stopped in a no-feedback setup. Regular synthetic edges on the reference PA3 input removed 24 rejected speed changes and 24 differing reads. A diagnosis injected into the candidate separately demonstrated the stopped path. The [ARM scenario](../scenarios/fan.rs) asserts the stop, timer cancellation and repeated refusals. It does not infer a trip threshold from the replay. |
+| 087 | 1 | A new identity interrupted a ZA4 0014 GET. Repeating the GET after announcement matched. The first request remains unanswered. |
+| 106 | 1 | The ZA5 0024 reply arrived about 15 ms beyond the old capture limit. Extending the same exchange preserved its prefix and yielded a match. |
+| 107–112 | 6 | A transition on two simulated ZA5 inputs at 300 ms started the reference before the first SET. This changed swing acceptance and two reads on each revision. Stable inputs from reset and a read after conversion gave 34/34 in a separate control. Actual wiring and idle levels remain unknown. |
+
+## Separate input controls
+
+Keeping all the historical inputs fixed yields 1,184 matches, including
+the original assumption of erased memory on the candidate. With storage
+absent on **both** sides in the five affected sessions, the candidate now
+matches 1,189 replies. Adding an explicit zero-water sample to the two
+affected CA4 sessions raises the count to 1,198. Only five gains come
+from the storage correction. No previously matching reply changed in
+these controls.
+
+A separate CA4 run with the bus peer and explicit water, speed, fault
+and auxiliary inputs matched 63 of 70. After setting the four start-up
+preferences explicitly, 67 of 70 matched. The remaining three involved
+unknown addresses. The injected measurements and settings do not
+establish defaults. Never add gains across overlapping controls.
+
+## Sustained fan controls
+
+On the three legacy images, 87 of 136 sustained replies initially matched.
+A single rising edge left that result unchanged. Alternating PA3 every
+10 ms from 2.2 s removed all 48 speed discrepancies. Two ZA4 queries were
+interrupted by announcements, leaving 134 matches. A separate controlled
+run with the lock set first, the same edge train and three short PA4
+pulses matched 136 of 136 without interruption. These are diagnostic
+stimuli, with no implication about how to drive a device.
+
+On both ZA5 revisions, a fixed high or low input behaved like the undriven
+control. Continuous edges suppressed the stall report through 25 simulated
+seconds. Removing the signal delayed the warning and the later OFF report.
+The alternative uses an explicit synthetic fault to cancel demand immediately.
+It does not copy the delay between the reference warning and OFF.
+
+## Other findings
+
+CA4 converts the same validated sensor word independently into Celsius and
+Fahrenheit. Quantizing Celsius first can change the Fahrenheit result.
+The [GPIO tests](../scenarios/ca4_bus.rs) exercise positive and negative
+temperatures and recovery after a failed transfer. On 36 controlled samples
+the numerical values agreed. Two reference strings displayed negative zero.
+The candidate formats integral zero tenths as 0.0. The comparison remains
+byte-exact.
+
+The F030x8 model reports five reserved timer words in the fan applications.
+The exploratory sensitivity runs compared 75 fan sessions with each of three
+bus responses. UART data and EEPROM write sequences agreed across modes.
+The observed timestamps differed by up to 170 µs. Nonzero reads also changed
+the attempted writes. A strict diagnostic therefore still limits what can be
+concluded about the reference. These observations grant no OEM exceptions.
+
+## What still needs physical measurements
+
+Confirm the actual microcontroller, loader handoff, pin functions and pull
+levels on each revision. Exercise both CA4 buses, the secondary serial link,
+water sensing, panel and motor feedback. Measure fan tach signals, oscillation,
+display and battery behaviour, power interruption and fault recovery. Neither
+the synthetic store nor the injected trip specifies physical programming
+time, feedback thresholds or actuator safety.

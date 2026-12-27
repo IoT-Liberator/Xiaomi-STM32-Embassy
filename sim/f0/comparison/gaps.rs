@@ -3,17 +3,25 @@
 use cortexsim_core::system::StrictError;
 use std::collections::BTreeMap;
 
+// RM0360 tables 51, 53 and 58. These offsets are reserved on the
+// simulated part even where other timers implement a CR2 or SMCR.
+pub const TIMER_WORDS: [(u32, &str); 5] = [
+    (0x4000_1008, "TIM6.reserved08"),
+    (0x4000_2004, "TIM14.reserved04"),
+    (0x4000_2008, "TIM14.reserved08"),
+    (0x4001_4408, "TIM16.reserved08"),
+    (0x4001_4808, "TIM17.reserved08"),
+];
+
 fn peripheral(address: u32) -> &'static str {
     match address {
         0x4800_0800 => "GPIOC.MODER",
         0x4000_5808 => "I2C2.OAR1",
-        0x4000_2844 => "RTC",
-        0x4000_1008 => "TIM6.SMCR",
-        0x4000_2004 => "TIM14.CR2",
-        0x4000_2008 => "TIM14.SMCR",
-        0x4001_4408 => "TIM16.SMCR",
-        0x4001_4808 => "TIM17.SMCR",
-        _ => "OTHER",
+        0x4000_2844 => "RTC.ALRMASSR",
+        _ => TIMER_WORDS
+            .iter()
+            .find(|(offset, _)| *offset == address)
+            .map_or("OTHER", |(_, label)| *label),
     }
 }
 
@@ -83,8 +91,8 @@ mod tests {
             gaps.lines(8).collect::<Vec<_>>(),
             [
                 "selector=8 peripheral=I2C2.OAR1 access=write count=1 first_instruction=50",
-                "selector=8 peripheral=TIM14.CR2 access=read count=1 first_instruction=75",
-                "selector=8 peripheral=TIM14.CR2 access=write count=2 first_instruction=76",
+                "selector=8 peripheral=TIM14.reserved04 access=read count=1 first_instruction=75",
+                "selector=8 peripheral=TIM14.reserved04 access=write count=2 first_instruction=76",
             ]
         );
     }

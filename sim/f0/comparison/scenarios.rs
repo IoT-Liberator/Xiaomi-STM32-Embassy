@@ -54,14 +54,105 @@ const fn case(name: &'static str, command: &'static str, expected: &'static str)
     }
 }
 
-pub fn scripts(selector: u32) -> [&'static [Case]; 2] {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Fixture {
+    Standard,
+    NoEeprom,
+    AfterClimateSample([u8; 6]),
+}
+
+pub type Script = (Fixture, &'static [Case]);
+
+pub fn scripts(selector: u32) -> &'static [Script] {
+    use Fixture::*;
     match selector {
-        1 => [HUMIDIFIER, PANEL],
-        2 | 3 | 8 => [LEGACY, LEGACY_EDGES],
-        4 | 9 => [NUMERIC, NUMERIC_EDGES],
+        1 => &[
+            (Standard, HUMIDIFIER),
+            (Standard, PANEL),
+            (
+                AfterClimateSample([0x66, 0x66, 0x93, 0x80, 0, 0xa2]),
+                CA4_SAMPLE,
+            ),
+            (AfterClimateSample([0x4c, 0, 0xbc, 0x80, 0, 0xa2]), CA4_COOL),
+            (
+                AfterClimateSample([0x10, 0, 0xef, 0x80, 0, 0xa2]),
+                CA4_FREEZING,
+            ),
+        ],
+        2 | 3 | 8 => &[
+            (Standard, LEGACY),
+            (Standard, LEGACY_EDGES),
+            (NoEeprom, LEGACY_NO_EEPROM),
+        ],
+        4 | 9 => &[
+            (Standard, NUMERIC),
+            (Standard, NUMERIC_EDGES),
+            (NoEeprom, NUMERIC_NO_EEPROM),
+            (AfterClimateSample(ZA5_FRAME), ZA5_SAMPLE),
+        ],
         _ => panic!("missing scenario set"),
     }
 }
+
+// Both peers receive the same CRC-bearing bytes. Wait for a completed
+// bus transfer so startup placeholders cannot satisfy the oracle.
+pub const ZA5_FRAME: [u8; 6] = [0x60, 0, 0xd4, 0x98, 0, 0xfb];
+const CA4_COOL: &[Case] = &[case(
+    "climate_rounding",
+    "get_properties 3 7 3 8 3 9",
+    "result 3 7 0 7.0 3 8 0 44.5 3 9 0 50",
+)];
+const CA4_FREEZING: &[Case] = &[case(
+    "climate_negative",
+    "get_properties 3 8 3 7 3 9",
+    "result 3 8 0 -29.3 3 7 0 -34.1 3 9 0 50",
+)];
+const CA4_SAMPLE: &[Case] = &[
+    case(
+        "climate",
+        "get_properties 3 7 3 8 3 9",
+        "result 3 7 0 25.0 3 8 0 77.0 3 9 0 50",
+    ),
+    case(
+        "climate_reverse",
+        "get_properties 3 9 3 8 3 7",
+        "result 3 9 0 50 3 8 0 77.0 3 7 0 25.0",
+    ),
+];
+const ZA5_SAMPLE: &[Case] = &[
+    case(
+        "climate",
+        "get_properties 7 7 7 1",
+        "result 7 7 0 20.6 7 1 0 59",
+    ),
+    case(
+        "climate_reverse",
+        "get_properties 7 1 7 7",
+        "result 7 1 0 59 7 7 0 20.6",
+    ),
+];
+
+// Removing the device at power-up differs from attaching erased storage.
+// Keep measurements out of these reads so a missing sample cannot mask a
+// settings regression.
+const LEGACY_PANEL: &str = r#"get_prop "angle","buzzer""#;
+const LEGACY_FALLBACK: &str = "result 0,0";
+const LEGACY_NO_EEPROM: &[Case] = &[
+    case("absent_cold", LEGACY_PANEL, LEGACY_FALLBACK),
+    case("absent_enable", r#"set_power "on""#, OK),
+    case("absent_running", LEGACY_PANEL, LEGACY_FALLBACK),
+    case("absent_disable", r#"set_power "off""#, OK),
+    case("absent_stopped", LEGACY_PANEL, LEGACY_FALLBACK),
+];
+const NUMERIC_PANEL: &str = "get_properties 2 7 2 5 4 3 5 1";
+const NUMERIC_FALLBACK: &str = "result 2 7 0 0 2 5 0 120 4 3 0 0 5 1 0 false";
+const NUMERIC_NO_EEPROM: &[Case] = &[
+    case("absent_cold", NUMERIC_PANEL, NUMERIC_FALLBACK),
+    case("absent_enable", "set_properties 2 1 true", "result 2 1 0"),
+    case("absent_running", NUMERIC_PANEL, NUMERIC_FALLBACK),
+    case("absent_disable", "set_properties 2 1 false", "result 2 1 0"),
+    case("absent_stopped", NUMERIC_PANEL, NUMERIC_FALLBACK),
+];
 
 const HUMIDIFIER: &[Case] = &[
     case("power_off", "set_properties 2 1 false", "result 2 1 0"),

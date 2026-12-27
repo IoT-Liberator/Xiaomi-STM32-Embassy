@@ -9,6 +9,11 @@ pub(crate) struct Observation {
 #[derive(Default)]
 pub(crate) struct Trace {
     pub gaps: crate::gaps::Gaps,
+    // Keep service traffic and unsolicited reports in order. Never serialize
+    // this vector. Sensitivity runs export just an equality result.
+    uart: Vec<String>,
+    pub timer_reads: u64,
+    pub timer_writes: u64,
     identity: Vec<Observation>,
     pub replies: Vec<Observation>,
     pub strict_errors: usize,
@@ -23,6 +28,10 @@ pub(crate) enum Response {
 }
 
 impl Trace {
+    pub fn same_uart(&self, other: &Self) -> bool {
+        self.uart == other.uart && self.attempted == other.attempted && self.stop == other.stop
+    }
+
     pub fn awaiting_reply(&self) -> bool {
         self.attempted > self.replies.len()
     }
@@ -61,6 +70,7 @@ impl Trace {
     ) -> Result<Response, &'static str> {
         use Response::{Command, Service};
 
+        self.uart.push(line.clone());
         match line.as_str() {
             "country_code" | "mac" => return Ok(Service("ok")),
             "net" => return Ok(Service("local")),
@@ -188,14 +198,20 @@ mod tests {
     #[test]
     fn a_stop_before_uart_delivery_and_a_missing_reply_have_different_counts() {
         let pin = Pin::find(1).unwrap();
-        let script = scenarios::scripts(pin.selector)[0];
+        let script = scenarios::scripts(pin.selector)[0].1;
         let commands = [script[0].command, script[1].command];
         let mut trace = boot(pin);
         let down = trace.receive("get_down".into(), &commands, 0).unwrap();
         trace.stop = Some("reference receive path unavailable");
         assert_eq!(trace.attempted, 0);
         assert_eq!(
-            report(pin, script, &trace, &mut Vec::new()),
+            report(
+                pin,
+                scenarios::Fixture::Standard,
+                script,
+                &trace,
+                &mut Vec::new()
+            ),
             Ok(ExitCode::FAILURE)
         );
 
@@ -205,12 +221,24 @@ mod tests {
         assert_eq!(trace.attempted, 1);
         assert!(trace.replies.is_empty());
         assert_eq!(
-            report(pin, script, &trace, &mut Vec::new()),
+            report(
+                pin,
+                scenarios::Fixture::Standard,
+                script,
+                &trace,
+                &mut Vec::new()
+            ),
             Ok(ExitCode::FAILURE)
         );
         trace.strict_errors = 1;
         assert_eq!(
-            report(pin, script, &trace, &mut Vec::new()),
+            report(
+                pin,
+                scenarios::Fixture::Standard,
+                script,
+                &trace,
+                &mut Vec::new()
+            ),
             Ok(ExitCode::from(2))
         );
     }
@@ -218,7 +246,7 @@ mod tests {
     #[test]
     fn a_late_strict_stop_cannot_hide_a_cleanly_observed_mismatch() {
         let pin = Pin::find(1).unwrap();
-        let script = scenarios::scripts(pin.selector)[0];
+        let script = scenarios::scripts(pin.selector)[0].1;
         let commands = [script[0].command, script[1].command];
         for (first, expected) in [
             (script[0].expected, ExitCode::from(2)),
@@ -234,7 +262,16 @@ mod tests {
             trace.strict_errors = 1;
             trace.stop = Some("reference radio timeout");
             let mut output = Vec::new();
-            assert_eq!(report(pin, script, &trace, &mut output), Ok(expected));
+            assert_eq!(
+                report(
+                    pin,
+                    scenarios::Fixture::Standard,
+                    script,
+                    &trace,
+                    &mut output
+                ),
+                Ok(expected)
+            );
             let report = String::from_utf8(output).unwrap();
             assert!(!report.contains("result wrong"));
             assert!(report.contains("EMULATOR_UNCERTAIN"));
@@ -244,7 +281,13 @@ mod tests {
         trace.strict_errors = 1;
         trace.stop = Some("reference execution stopped");
         assert_eq!(
-            report(pin, script, &trace, &mut Vec::new()),
+            report(
+                pin,
+                scenarios::Fixture::Standard,
+                script,
+                &trace,
+                &mut Vec::new()
+            ),
             Ok(ExitCode::FAILURE)
         );
     }
@@ -252,7 +295,7 @@ mod tests {
     #[test]
     fn a_matching_identity_completed_after_a_strict_fault_is_uncertain() {
         let pin = Pin::find(1).unwrap();
-        let script = &scenarios::scripts(pin.selector)[0][..1];
+        let script = &scenarios::scripts(pin.selector)[0].1[..1];
         let commands = [script[0].command];
         let mut trace = boot(pin);
         let last = trace.identity.pop().unwrap();
@@ -267,16 +310,38 @@ mod tests {
             .unwrap();
         assert!(trace.complete(&commands));
         assert_eq!(
-            report(pin, script, &trace, &mut Vec::new()),
+            report(
+                pin,
+                scenarios::Fixture::Standard,
+                script,
+                &trace,
+                &mut Vec::new()
+            ),
             Ok(ExitCode::from(2))
         );
+    }
+
+    #[test]
+    fn timer_controls_compare_reports_as_well_as_commands_and_stops() {
+        let pin = Pin::find(3).unwrap();
+        let mut a = boot(pin);
+        let mut b = boot(pin);
+        a.receive("props led_b 1".into(), &[], 2).unwrap();
+        b.receive("props led_b 1".into(), &[], 0).unwrap();
+        assert!(a.same_uart(&b));
+        a.receive("props led_b 2".into(), &[], 2).unwrap();
+        b.receive("props led_b 1".into(), &[], 0).unwrap();
+        assert!(!a.same_uart(&b));
+        b.uart.clone_from(&a.uart);
+        b.stop = Some("reference radio timeout");
+        assert!(!a.same_uart(&b));
     }
 
     #[test]
     fn public_transcripts_finish_with_exactly_one_reply_per_command() {
         for selector in [1, 2, 3, 4, 8, 9] {
             let pin = Pin::find(selector).unwrap();
-            for script in scenarios::scripts(selector) {
+            for &(fixture, script) in scenarios::scripts(selector) {
                 let commands: Vec<_> = script.iter().map(|case| case.command).collect();
                 let mut trace = boot(pin);
                 for case in script {
@@ -286,7 +351,7 @@ mod tests {
                 assert!(trace.complete(&commands));
                 assert_eq!(trace.attempted, script.len());
                 assert_eq!(
-                    report(pin, script, &trace, &mut Vec::new()),
+                    report(pin, fixture, script, &trace, &mut Vec::new()),
                     Ok(ExitCode::SUCCESS)
                 );
             }
