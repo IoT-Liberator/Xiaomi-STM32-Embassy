@@ -1,5 +1,9 @@
 //! The reference version belongs to a simulated exchange, never to an update.
-use crate::{Frame, wire::Line};
+use crate::{
+    Frame, Properties, Reports, numeric,
+    session::{Endpoint, Handshake},
+    wire::Line,
+};
 use core::fmt::Write;
 
 /// Identity supplied by the selected board profile.
@@ -13,21 +17,20 @@ pub struct Identity {
     pub ble: (u16, u16),
 }
 
+/// Identity fields in the order selected by a session profile.
 #[derive(Clone, Copy)]
-pub(super) enum Announcement {
+pub enum Announcement {
+    /// Exact model identifier.
     Model,
+    /// MCU revision.
     Version,
+    /// BLE product and protocol revision.
     Ble,
 }
+
 impl Announcement {
-    pub(super) fn next(self) -> Option<Self> {
-        match self {
-            Self::Model => Some(Self::Version),
-            Self::Version => Some(Self::Ble),
-            Self::Ble => None,
-        }
-    }
-    pub(super) fn frame(self, id: Identity) -> Option<Frame> {
+    /// Encode a single field of the given identity.
+    pub fn frame(self, id: Identity) -> Option<Frame> {
         let mut line = Line::new();
         match self {
             Self::Model => write!(line, "model {}", id.model),
@@ -36,5 +39,47 @@ impl Announcement {
         }
         .ok()?;
         Some(line.finish())
+    }
+}
+
+impl Handshake for Identity {
+    const NETWORK: bool = true;
+
+    fn announce(self, field: Announcement) -> Option<Frame> {
+        field.frame(self)
+    }
+}
+
+impl<A: Properties> Endpoint<A> for Identity {
+    type Event = (u16, u16);
+
+    fn owns(self, unit: &A) -> bool {
+        unit.model() == self.model
+    }
+
+    fn set_cloud(self, unit: &mut A, connected: bool) {
+        unit.set_cloud(connected);
+    }
+
+    fn respond(self, unit: &mut A, line: &str, command: &str) -> Option<Frame> {
+        match command {
+            "MIIO_model_req" => Announcement::Model.frame(self),
+            "MIIO_mcu_version_req" => Announcement::Version.frame(self),
+            _ => numeric::reply(line, unit, &self),
+        }
+    }
+
+    fn take_event(unit: &mut A) -> Option<Self::Event> {
+        unit.take_event()
+    }
+
+    fn event(self, (service, event): Self::Event) -> Option<Frame> {
+        let mut line = Line::new();
+        write!(line, "event_occured {service} {event}").ok()?;
+        Some(line.finish())
+    }
+
+    fn changes(unit: &A, history: &mut Reports<A>) -> Option<Frame> {
+        history.numeric_changes(unit, unit.report_fields(), A::read_numeric)
     }
 }

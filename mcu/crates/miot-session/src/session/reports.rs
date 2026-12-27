@@ -1,35 +1,42 @@
 //! Send a coherent change set in an idle poll. A late acknowledgement must
 //! never advance the baseline to a value the radio has not seen.
-use core::fmt::{self, Write};
+use core::fmt::Write;
 
-use super::{Link, Phase, reply_deadline};
-use crate::{Frame, Properties, Value, wire::Line};
+use super::{Endpoint, Phase, Session, reply_deadline};
+use crate::{Frame, Value, wire::Line};
 
 /// Service and property IDs in transmission order.
 pub type Fields = &'static [(u16, u16)];
 
+/// Numeric property changes and service/event pairs.
+pub type Reports<A> = Delivery<A, (u16, u16)>;
+
 /// State of the radio's view of an appliance. Keep one per session.
-pub struct Reports<A> {
+pub struct Delivery<A, E> {
     confirmed: A,
     sent: Option<A>,
-    event: Option<(u16, u16)>,
+    // A correction back to the baseline also needs an ACK. Keep the union
+    // of fields sent since the last ACK, including through multiple losses.
+    unconfirmed: u64,
+    event: Option<E>,
 }
 
-impl<A: Properties> Reports<A> {
+impl<A: Clone, E: Copy> Delivery<A, E> {
     /// Treat the initial settings as the baseline for subsequent changes.
     pub fn new(initial: &A) -> Self {
         Self {
             confirmed: initial.clone(),
             sent: None,
+            unconfirmed: 0,
             event: None,
         }
     }
 
     /// Process one byte and use an empty downlink slot for change reporting.
     /// A busy radio always gets its command response first.
-    pub fn receive(
+    pub fn receive<P: Endpoint<A, Event = E>>(
         &mut self,
-        link: &mut Link,
+        link: &mut Session<P>,
         byte: u8,
         now_ms: u64,
         state: &mut A,
@@ -44,22 +51,27 @@ impl<A: Properties> Reports<A> {
             Phase::AwaitReport { .. } => {
                 if let Some(sent) = self.sent.take() {
                     self.confirmed = sent;
+                    self.unconfirmed = 0;
                 }
             }
             Phase::AwaitEvent { .. } => self.event = None,
             // A downlink with no result leaves a slot for a pending event
             // or a changed property. Keep events until their own ACK arrives.
             Phase::AwaitDown { .. } => {
-                self.event = self.event.or_else(|| state.take_event());
-                if let Some((service, event)) = self.event {
-                    let mut line = Line::new();
-                    write!(line, "event_occured {service} {event}").ok()?;
+                self.event = self.event.or_else(|| P::take_event(state));
+                if let Some(event) = self.event {
+                    let frame = link.profile.event(event)?;
                     link.phase = Phase::AwaitEvent {
                         deadline: reply_deadline(now_ms),
                     };
-                    return Some(line.finish());
+                    return Some(frame);
                 }
-                let report = self.changes(state).ok()??;
+                let previous = self.unconfirmed;
+                let Some(report) = P::changes(state, self) else {
+                    // A report that could not be formatted never left the MCU.
+                    self.unconfirmed = previous;
+                    return None;
+                };
                 self.sent = Some(state.clone());
                 link.phase = Phase::AwaitReport {
                     deadline: reply_deadline(now_ms),
@@ -71,30 +83,43 @@ impl<A: Properties> Reports<A> {
         reply
     }
 
-    fn changed(&self, current: &A, read: impl Fn(&A) -> Result<Value, i32>) -> Option<Value> {
+    /// Return and remember a field when the radio might have another value.
+    /// Use the same field order throughout a session, including unavailable fields.
+    pub fn changed(
+        &mut self,
+        index: usize,
+        current: &A,
+        read: impl Fn(&A) -> Result<Value, i32>,
+    ) -> Option<Value> {
         let value = read(current).ok()?;
-        // If a report timed out, either endpoint may have the newer value.
-        // Include a change back to the old value in that case as well.
-        (read(&self.confirmed) != Ok(value)
-            || self
-                .sent
-                .as_ref()
-                .is_some_and(|sent| read(sent) != Ok(value)))
-        .then_some(value)
+        // All current lists fit. For longer lists, conservatively retransmit
+        // entries beyond the bitmap whenever a report is still outstanding.
+        let bit = 1_u64.checked_shl(index as u32).unwrap_or(0);
+        let pending = self.unconfirmed & bit != 0 || (bit == 0 && self.sent.is_some());
+        if !pending && read(&self.confirmed) == Ok(value) {
+            return None;
+        }
+        self.unconfirmed |= bit;
+        Some(value)
     }
 
-    fn changes(&self, state: &A) -> Result<Option<Frame>, fmt::Error> {
+    /// Format numeric changes in the application-defined field order.
+    pub fn numeric_changes(
+        &mut self,
+        state: &A,
+        fields: Fields,
+        read: impl Fn(&A, u16, u16) -> Result<Value, i32>,
+    ) -> Option<Frame> {
         let mut line = Line::new();
         let mut any = false;
-        let fields = state.report_fields();
-        line.write_str("properties_changed")?;
-        for &(s, p) in fields {
-            if let Some(value) = self.changed(state, |a| a.read_numeric(s, p)) {
-                write!(line, " {s} {p} ")?;
-                line.value(value)?;
+        line.write_str("properties_changed").ok()?;
+        for (index, &(s, p)) in fields.iter().enumerate() {
+            if let Some(value) = self.changed(index, state, |a| read(a, s, p)) {
+                write!(line, " {s} {p} ").ok()?;
+                line.value(value).ok()?;
                 any = true;
             }
         }
-        Ok(any.then(|| line.finish()))
+        any.then(|| line.finish())
     }
 }

@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        batch: [mb3, meb1, mb5, vb4, za1, defects-1, defects-2, defects-3, defects-4, defects-5, defects-6, defects-7, defects-8]
+        batch: [f0, mb3, meb1, mb5, vb4, za1, defects-1, defects-2, defects-3, defects-4, defects-5, defects-6, defects-7, defects-8]
     defaults:
       run:
         working-directory: mcu
@@ -35,14 +35,27 @@ jobs:
           workspaces: |
             mcu
             sim/cortexsim
+            sim/f0
           key: ${{ matrix.batch }}
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+      - if: matrix.batch != 'f0'
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: flip-link@0.1.12
       - name: Run the scenarios
         shell: bash
         run: |
           case "$BATCH" in
+            f0)
+              rustup target add thumbv6m-none-eabi
+              cargo fmt --manifest-path ../sim/f0/Cargo.toml --check
+              rustfmt --edition 2021 --check ../sim/f0/scenarios/main.rs ../sim/f0/comparison/main.rs
+              # No reference image, private network or credentials in pull requests.
+              cargo clippy --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference -- -D warnings
+              cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference
+              cargo clippy --manifest-path ../sim/f0/Cargo.toml --release --locked --target thumbv6m-none-eabi -- -D warnings
+              cargo clippy --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0 -- -D warnings
+              cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0
+              ;;
             defects-*) cargo xtask sim-defects --shard "${BATCH#defects-}/8" ;;
             *)
               cargo xtask sim --board "$BATCH"

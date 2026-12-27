@@ -3,9 +3,14 @@
 [workspace]
 resolver = "3"
 members = [
+    "apps/fan",
+    "apps/humidifier",
     "apps/purifier",
+    "boards/fan-boards",
+    "boards/humidifier-boards",
     "boards/purifier-boards",
     "boards/purifier-f0",
+    "boards/smartmi-f0",
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
@@ -28,6 +33,7 @@ members = [
     "crates/purifier-storage",
     "crates/purifier-models",
     "crates/slot-image",
+    "crates/smartmi-link",
     "crates/ui",
     "xtask",
 ]
@@ -42,6 +48,8 @@ publish = false
 [workspace.dependencies]
 purifier-f0-boards = { path = "boards/purifier-f0" }
 miot-session = { path = "crates/miot-session" }
+smartmi-f0-board = { path = "boards/smartmi-f0" }
+smartmi-link = { path = "crates/smartmi-link" }
 purifier-boards = { path = "boards/purifier-boards", default-features = false }
 purifier-runtime = { path = "crates/purifier-runtime" }
 # Each ARM build selects its chip and time driver in its own package graph.

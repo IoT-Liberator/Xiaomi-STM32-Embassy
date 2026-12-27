@@ -1,14 +1,17 @@
-//! Numeric MIoT sessions for controllers that retain their original loader.
+//! UART framing, session timing and numeric MIoT requests for appliance controllers.
 //! The caller owns hardware and policy. There is no update handler.
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod identity;
-mod numeric;
-mod session;
-mod wire;
+/// Numeric command handling and transactional multi-property replies.
+pub mod numeric;
+/// Common handshake, polling and acknowledgement state machine.
+pub mod session;
+/// Fixed-capacity UART frame construction.
+pub mod wire;
 
-pub use identity::Identity;
+pub use identity::{Announcement, Identity};
 pub use session::{Fields, Link, Reports};
 pub use wire::{Frame, UartTx};
 
@@ -70,3 +73,6 @@ pub trait Properties: Clone {
         Err(code::UNKNOWN)
     }
 }
+
+#[cfg(test)]
+mod tests;
