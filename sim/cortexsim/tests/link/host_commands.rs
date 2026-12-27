@@ -179,7 +179,16 @@ pub fn an_open_door_stops_the_fan_under_garbage_on_the_link() {
 /// All transfer products support Favorite, including Smartmi without Manual.
 /// Queue commands faster than the motor can accept new nonzero speeds.
 pub fn a_speed_burst_obeys_the_motor_change_interval() {
-    let mut u = Unit::running();
+    for extended in [false, true] {
+        let mut u = Unit::running();
+        if extended {
+            u.establish();
+        }
+        check_speed_burst(u, extended);
+    }
+}
+
+fn check_speed_burst(mut u: Unit, extended: bool) {
     let (siid, piid) = u.ids().favorite;
     let mut previous = u.clock();
     let mut changes = vec![];
@@ -196,10 +205,15 @@ pub fn a_speed_burst_obeys_the_motor_change_interval() {
             previous = speed;
         }
     }
-    // Polls are at least 200 ms apart. Confirm that accepted requests
-    // outnumber the six changes the motor can make in three seconds.
+    // Factory Smartmi uses 400 ms polls plus a 100 ms result slot.
+    // The negotiated link must still overdrive the 500 ms motor limit.
+    let factory_smartmi = !extended && u.id == "za1";
     let replies = &u.host().results[before..];
-    assert!(replies.len() > 6, "only {} commands", replies.len());
+    if factory_smartmi {
+        assert_eq!(replies.len(), 6, "factory command cadence");
+    } else {
+        assert!(replies.len() > 6, "only {} commands", replies.len());
+    }
     assert!(replies.iter().all(|(_, r)| r.split_whitespace().nth(3) == Some("0")), "{replies:?}");
     assert!(changes.len() >= 3, "too few changes: {changes:?}");
     assert!(changes.windows(2).all(|p| p[1] - p[0] >= 500), "{changes:?}");
