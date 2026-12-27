@@ -26,7 +26,7 @@ does not determine which messages the real ESP32 forwards to a server.
 
 | Profile | Extra radio queries | Offline reports | Contact sequence when reporting | Additional GETs after OFF |
 | --- | --- | --- | --- | --- |
-| mb3 | `time posix` online | Yes | 9:2 then OFF | Filter life and hours |
+| mb3 | `time posix` online | Yes | 9:2 then OFF | Filter life, hours and limit, speed table, Favorite and temperature unit |
 | meb1 | MAC, country | No | OFF then 9:4 | 9:10–11, Favorite |
 | mb5, vb4 | MAC | Yes | 9:3 then OFF | 9:2, 9:5, 9:11, 14:1 |
 | za1 | Country | No | 9:2 then OFF | Favorite, 13:5, 13:7, 15:8–9 |

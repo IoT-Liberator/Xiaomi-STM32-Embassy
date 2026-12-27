@@ -51,11 +51,14 @@ impl HostLink {
         let bands = self
             .eeprom_values
             .map_or(purifier_profiles::whole_hz::STOCK_PM25_BANDS, |s| s.bands());
+        let radio_settings = self
+            .eeprom_values
+            .map(eeprom_values::EepromValues::for_radio);
         let values_3h = Values3h {
-            filter_max_h: self.eeprom_values.map(|s| s.filter_max_h),
+            filter_max_h: radio_settings.map(|s| s.filter_max_h),
             filter_use_h: snap.filter.map(|life| u32::from(life.used_hours)),
-            speeds: self.eeprom_values.map(|s| s.speeds),
-            favorite_index: self.eeprom_values.map(|s| s.favorite_index()),
+            speeds: radio_settings.map(|s| s.speeds),
+            favorite_index: radio_settings.map(|s| s.favorite_index()),
             use_time_s: self.eeprom_values.map(|s| s.use_time_s),
             purify_volume: self.eeprom_values.map(|s| s.purify_volume),
             aqi_sum: self.eeprom_values.map(|s| s.aqi_sum),
@@ -72,7 +75,7 @@ impl HostLink {
             reboot_cause: self.reboot_cause,
             hw_version: self.eeprom_values.map(|s| s.hw_version),
             i2c_errors: self.eeprom_values.map(|s| s.i2c_errors),
-            temp_unit: self.eeprom_values.map(|s| s.temp_unit),
+            temp_unit: radio_settings.map(|s| s.temp_unit),
         };
         DeviceState {
             model_state: miio_device::profile::ModelState {

@@ -47,6 +47,27 @@ pub struct EepromValues {
 }
 
 impl EepromValues {
+    /// Factory GET defaults for erased words in a recognized image. Apply to a
+    /// copy only. Neither the speed controller nor persistence consumes it.
+    pub(crate) fn for_radio(mut self) -> Self {
+        let defaults = Self::speeds_from(
+            purifier_profiles::MB3.auto_rpm.map(u32::from),
+            FAVORITE_RPM[14],
+        );
+        for (speed, default) in self.speeds.iter_mut().zip(defaults) {
+            if *speed == u32::MAX {
+                *speed = default;
+            }
+        }
+        if self.filter_max_h == u32::MAX {
+            self.filter_max_h = u32::from(purifier_core::filter::FilterAccount::LIFE_DEFAULT_HOURS);
+        }
+        if self.temp_unit == -1 {
+            self.temp_unit = 0;
+        }
+        self
+    }
+
     /// The six EEPROM level speeds (`LEVEL_SPEED[0..6]`) from 10:6 down to 10:1.
     #[must_use]
     pub const fn level_speeds(&self) -> [u32; 6] {

@@ -128,6 +128,11 @@ mass unit and remains separate from PM10.
 
 ### Factory reads before configuration
 
+On 3H with a valid marker, erased words read as the factory speed table,
+Favorite 14 (2150 RPM), a 3500 h filter limit and Celsius. These defaults
+apply to the radio view only. Stored values, including a Favorite selection
+of zero, take precedence. An unrecognized image cannot supply a table.
+
 With erased settings, 4 and 4 Pro expose −1 on `9:2` and `14:1`, and 12 on
 `9:5`. Elite and Smartmi expose Favorite 14. These encodings describe the
 wire state and never set a motor target. A valid explicit selection replaces
