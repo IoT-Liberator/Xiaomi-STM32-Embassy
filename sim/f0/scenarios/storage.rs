@@ -528,3 +528,31 @@ fn unplugging_a_blank_store_preserves_the_live_lock_and_erased_defaults() {
         );
     }
 }
+
+#[test]
+fn ca4_trip_preserves_the_pending_off_checkpoint_during_a_storage_outage() {
+    for offline in [false, true] {
+        let p = CA4.dialect;
+        let mut m = CA4.boot();
+        request(&mut m, p.turn_on, p.accepted);
+        for _ in 0..3 {
+            request(&mut m, p.read, p.on);
+        }
+        m.write_input(0x40, u32::from(offline));
+        request(&mut m, b"down set_properties 2 1 false\r", p.accepted); // t=1000ms
+        request(&mut m, p.turn_on, p.accepted); // t=1200ms
+        for _ in 0..4 {
+            request(&mut m, p.read, p.on);
+        }
+        m.write_input(0x24, 1);
+        m.exchange(b"", b"");
+        assert_eq!(m.output(0x28), 6);
+        m.write_input(0x24, 0);
+        m.write_input(0x40, 0);
+        m.exchange(b"", b"");
+        request(&mut m, b"down get_properties 2 9\r", b"result 2 9 0 2\r");
+        m.reset();
+        CA4.startup(&mut m);
+        request(&mut m, b"down get_properties 2 9\r", b"result 2 9 0 1\r");
+    }
+}

@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod control;
+mod power_time;
 mod properties;
 mod settings;
 mod state;

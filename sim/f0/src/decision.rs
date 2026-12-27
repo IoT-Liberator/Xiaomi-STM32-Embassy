@@ -3,28 +3,40 @@
 use crate::registers::{MAILBOX, read, write};
 use fan::{Fan, PanelAction};
 use humidifier::{Decision, Humidifier};
-use smartmi_link::{Dialect, Properties, Value};
+use smartmi_link::Properties;
 
 const INJECTED_FAULT: u32 = MAILBOX + 0x24;
+const LEGACY_STOP: u32 = MAILBOX + 0x88;
 const PANEL: u32 = MAILBOX + 0x74;
 const DECISION: u32 = MAILBOX + 0x28;
 
 /// Codes are observation points for the simulator, never driver commands.
 pub trait Simulated: Properties {
     fn decision_code(&self) -> u32;
-    fn report_stall(&mut self) {}
+    fn trip(&mut self, stall: bool);
+    fn sample_stop(&mut self) {}
     fn panel_action(&mut self, _: PanelAction) -> Option<u8> {
         None
     }
 }
 
 impl Simulated for Fan {
+    fn sample_stop(&mut self) {
+        // The level is sampled again after each command, including an
+        // unlock. Legacy power is volatile and never dirties the journal.
+        self.sample_legacy_stop(read(LEGACY_STOP) == 1);
+    }
+
     fn panel_action(&mut self, action: PanelAction) -> Option<u8> {
         self.panel(action)
     }
 
-    fn report_stall(&mut self) {
-        Fan::report_stall(self);
+    fn trip(&mut self, stall: bool) {
+        if stall {
+            self.report_stall();
+        } else {
+            self.cancel_request();
+        }
     }
 
     fn decision_code(&self) -> u32 {
@@ -33,6 +45,10 @@ impl Simulated for Fan {
 }
 
 impl Simulated for Humidifier {
+    fn trip(&mut self, _: bool) {
+        self.cancel_request();
+    }
+
     fn decision_code(&self) -> u32 {
         match self.decision() {
             Decision::Off => 0,
@@ -45,7 +61,8 @@ impl Simulated for Humidifier {
     }
 }
 
-pub fn discard_panel() {
+pub fn reset_panel() {
+    write(LEGACY_STOP, 0);
     write(PANEL, 0);
 }
 
@@ -56,7 +73,7 @@ pub fn take_panel() -> Option<PanelAction> {
     if code == 0 {
         return None;
     }
-    discard_panel();
+    write(PANEL, 0);
     if read(INJECTED_FAULT) != 0 {
         return None;
     }
@@ -71,18 +88,12 @@ pub fn take_panel() -> Option<PanelAction> {
 pub fn observe(unit: &mut impl Simulated) {
     let fault = read(INJECTED_FAULT);
     if fault != 0 {
-        if fault == 2 {
-            unit.report_stall();
-        }
-        // Cancel intent, including the off timer. Clearing a simulated
-        // trip does not replay a request issued while it was active.
-        match unit.model().dialect() {
-            Dialect::Legacy => unit.write_legacy("power", Value::Text("off")),
-            Dialect::Numeric => unit.write_numeric(2, 1, Value::Bool(false)),
-        }
-        .unwrap();
+        // A trip cancels demand without acknowledging a radio command
+        // or overwriting an earlier checkpoint awaiting storage.
+        unit.trip(fault == 2);
         write(DECISION, 6);
     } else {
+        unit.sample_stop();
         write(DECISION, unit.decision_code());
     }
 }

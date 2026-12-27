@@ -1,3 +1,5 @@
+use smartmi_link::Revision;
+
 /// The selected fan level. The wire value zero selects automatic mode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -54,15 +56,20 @@ pub struct Observations {
     pub relative_humidity_percent: Option<u8>,
     /// Reported fan speed in revolutions per minute.
     pub actual_speed_rpm: Option<u16>,
-    /// Raw values at 2:9 through 2:11 when provided by a reference fixture.
-    /// Their physical meaning is unresolved. They never select a motor speed.
+    /// The last two words supply 2:10 and 2:11. The first stays reserved for
+    /// compatibility with three-word fixtures. It cannot replace the 2:9 clock.
     pub auxiliary: Option<[u16; 3]>,
 }
 
 /// Volatile CA4 settings and observations for the host model.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Humidifier {
+    pub(crate) revision: Option<Revision>,
+    // None selects the startup values. A supplied pair can independently
+    // mark either channel unavailable without reintroducing a startup value.
+    pub(crate) auxiliary_override: Option<[Option<u16>; 2]>,
     pub(crate) on: bool,
+    pub(crate) power_time: crate::power_time::PowerTime,
     pub(crate) fan_level: FanLevel,
     pub(crate) target_humidity: u8,
     pub(crate) dry_enabled: bool,
@@ -77,7 +84,10 @@ pub struct Humidifier {
 impl Default for Humidifier {
     fn default() -> Self {
         Self {
+            revision: None,
+            auxiliary_override: None,
             on: false,
+            power_time: Default::default(),
             fan_level: FanLevel::Auto,
             target_humidity: 50,
             dry_enabled: false,
@@ -92,6 +102,42 @@ impl Default for Humidifier {
 }
 
 impl Humidifier {
+    /// Select protocol defaults for an identified revision. Generic sessions
+    /// and other revisions do not inherit CA4 0017 startup values.
+    pub fn for_revision(revision: Revision) -> Self {
+        Self {
+            revision: Some(revision),
+            ..Self::default()
+        }
+    }
+
+    /// Override the current snapshot's raw fields independently. A subsequent
+    /// observation replaces both, even if the new climate sample fails its CRC.
+    pub fn override_auxiliary(&mut self, byte: Option<u8>, word: Option<u16>) {
+        self.auxiliary_override = Some([byte.map(u16::from), word]);
+    }
+
+    pub(crate) fn auxiliary_fields(&self) -> [Option<u16>; 2] {
+        if let Some(fields) = self.auxiliary_override {
+            return fields;
+        }
+        if let Some([_, first, second]) = self.observations.auxiliary {
+            // Old host fixtures use three u16 words. Keep their generic
+            // interface while respecting the byte-wide 2:10 in revision 0017.
+            let first = match self.revision {
+                Some(Revision::Ca4V17) => u8::try_from(first).ok().map(u16::from),
+                _ => Some(first),
+            };
+            return [first, Some(second)];
+        }
+        match self.revision {
+            // In the simulated application 2:10 starts zeroed and 2:11 is
+            // initialized separately. Neither field is the 7:1 speed reading.
+            Some(Revision::Ca4V17) => [Some(0), Some(200)],
+            _ => [None, None],
+        }
+    }
+
     /// The humidification mode requested by the current settings.
     ///
     /// The settings are independent of observed water, measured humidity and
@@ -125,12 +171,14 @@ impl Humidifier {
         let fahrenheit = i32::from(raw) * 3150 - 490 * SCALE;
         let nearest = |n: i32| ((n + n.signum() * (SCALE / 2)) / SCALE) as i16;
         snapshot.temperature_tenths_celsius = Some(nearest(celsius));
+        self.auxiliary_override = None;
         self.temperature_tenths_fahrenheit = Some(nearest(fahrenheit));
         self.observations = snapshot;
     }
 
     /// Replace the entire observation snapshot, including explicitly missing readings.
     pub fn observe(&mut self, mut snapshot: Observations) {
+        self.auxiliary_override = None;
         // Hosts that supply tenths of a degree have already rounded Celsius.
         snapshot.temperature_tenths_celsius = snapshot
             .temperature_tenths_celsius

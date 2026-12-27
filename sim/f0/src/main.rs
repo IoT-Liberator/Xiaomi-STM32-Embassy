@@ -33,14 +33,17 @@ const SAMPLE: *mut u32 = (MAILBOX + 12) as _;
 pub extern "C" fn probe() -> ! {
     // SAFETY: the runner reserves aligned words outside the stack in probe.x.
     match unsafe { SELECTOR.read_volatile() } {
-        1 => serve(
-            Revision::Ca4V17,
-            CA4.radio_uart,
-            None,
-            Humidifier::default(),
-            |_, _| {},
-            ca4::sample,
-        ),
+        1 => {
+            let revision = Revision::Ca4V17;
+            serve(
+                revision,
+                CA4.radio_uart,
+                None,
+                Humidifier::for_revision(revision),
+                Humidifier::elapse,
+                ca4::sample,
+            )
+        }
         id @ (2..=4 | 8 | 9) => {
             let (board, revision) = match id {
                 2 => (&ZA3, Revision::Za3V13),
@@ -78,7 +81,7 @@ fn serve<A: decision::Simulated + storage::Settings>(
     let mut capture = capture::Capture::new(channel);
     let mut now = 0_u64;
     ca4_bus::reset();
-    decision::discard_panel();
+    decision::reset_panel();
     registers::write(MAILBOX + 0x30, 0); // discard any pre-reset auxiliary request
     decision::observe(&mut appliance);
     // SAFETY: aligned, probe-owned status word in the reserved area.

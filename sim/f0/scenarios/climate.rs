@@ -1,7 +1,7 @@
 //! A scripted SHT3x peer on ZA5 I2C2. Validate every START, byte and STOP
 //! independently of the probe, then read the result over USART1.
 
-use super::{machine::Machine, request, ZA3, ZA4, ZA5};
+use super::{machine::Machine, request, ZA3, ZA4, ZA5, ZA5_V18};
 use cortexsim_core::{f4::I2cDevice, system::System};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
@@ -192,5 +192,39 @@ fn legacy_fans_leave_the_shared_eeprom_bus_untouched() {
         Bus::attach(&m);
         m.sample(&[]);
         request(&mut m, board.dialect.read, board.dialect.off);
+    }
+}
+
+#[test]
+fn za5_mixed_reads_distinguish_a_real_sample_from_unavailable_climate() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        let bus = Bus::attach(&m);
+        let get = b"down get_properties 7 1 2 1 7 7 6 8\r";
+        let missing = b"result 7 1 -4004 2 1 0 true 7 7 -4004 6 8 0 43\r";
+        request(&mut m, b"down set_properties 6 8 43\r", b"result 6 8 0\r");
+        request(&mut m, get, missing);
+
+        // A genuine reading can equal the provisional values seen at startup.
+        bus.measurement(0x44, WARM);
+        bus.transfer(&mut m);
+        request(
+            &mut m,
+            get,
+            b"result 7 1 0 50 2 1 0 true 7 7 0 25.0 6 8 0 43\r",
+        );
+
+        let mut corrupt = WARM;
+        corrupt[5] ^= 1;
+        bus.measurement(0x44, corrupt);
+        bus.transfer(&mut m);
+        request(&mut m, get, missing);
+        bus.measurement(0x44, COLD);
+        bus.transfer(&mut m);
+        request(
+            &mut m,
+            get,
+            b"result 7 1 0 65 2 1 0 true 7 7 0 -0.5 6 8 0 43\r",
+        );
     }
 }

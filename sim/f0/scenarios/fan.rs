@@ -182,3 +182,47 @@ fn za5_countdown_uses_elapsed_time_across_readback_phases() {
         }
     }
 }
+
+#[test]
+fn za5_mixed_batch_keeps_valid_edits_and_honors_the_final_stop() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        request(&mut m, board.dialect.turn_on, board.dialect.accepted);
+        request(
+            &mut m,
+            b"down set_properties 2 2 0 6 8 41 2 2 5 2 5 77 6 8 101 4 3 19 2 1 false\r",
+            b"result 2 2 -4003 6 8 0 2 2 -4003 2 5 0 6 8 -4003 4 3 0 2 1 0\r",
+        );
+        let get = b"down get_properties 2 1 2 2 6 8 2 3 2 5 4 3\r";
+        let expected = b"result 2 1 0 false 2 2 0 2 6 8 0 41 2 3 0 true 2 5 0 77 4 3 0 19\r";
+        request(&mut m, get, expected);
+        m.reset();
+        board.startup(&mut m);
+        request(&mut m, get, expected);
+    }
+}
+
+#[test]
+fn za5_can_replace_and_cancel_a_timer_across_clock_wrap() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        m.exchange(b"ok\r", b"");
+        m.advance(u32::MAX - 1_000, super::POLL);
+        m.exchange(board.dialect.turn_on, board.dialect.accepted);
+        request(&mut m, b"down set_properties 2 10 3\r", b"result 2 10 0\r");
+
+        // Replace the timer after wrap, then cancel past the original deadline.
+        m.exchange(b"ok\r", b"");
+        m.advance(950, super::POLL);
+        m.exchange(b"down set_properties 2 10 5\r", b"result 2 10 0\r");
+        m.exchange(b"ok\r", b"");
+        m.advance(2_300, super::POLL);
+        m.exchange(b"down set_properties 2 10 0\r", b"result 2 10 0\r");
+        m.exchange(b"ok\r", b"");
+        m.advance(5_000, super::POLL);
+        m.exchange(
+            b"down get_properties 2 10 2 1\r",
+            b"result 2 10 0 0 2 1 0 true\r",
+        );
+    }
+}

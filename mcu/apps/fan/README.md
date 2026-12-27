@@ -53,7 +53,9 @@ The electrical signal, pulse scale and physical protection limits remain
 unknown. The profile only records the pin configuration.
 
 The [virtual panel](../../../sim/f0/scenarios/panel.rs) supplies decoded
-gestures. The legacy profiles accept an unlocked stop only. On ZA5, a short
+gestures. The legacy profiles also sample a held stop. Unlocking while it
+remains asserted cancels demand and the timer. Releasing it before unlock
+leaves the request unchanged. The stop is volatile. On ZA5, a short
 speed action starts at the retained setting or selects the
 next preset while running. A swing action toggles oscillation only while on.
 The lock at the time of release inhibits both actions. A separate stop action

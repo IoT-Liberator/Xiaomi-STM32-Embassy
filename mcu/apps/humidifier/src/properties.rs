@@ -15,6 +15,7 @@ pub(super) enum Property {
     TargetHumidity,
     WaterLevel,
     Dry,
+    PoweredSeconds,
     Auxiliary(usize),
     Temperature,
     Fahrenheit,
@@ -35,7 +36,8 @@ impl Property {
             (2, 6) => Some(Self::TargetHumidity),
             (2, 7) => Some(Self::WaterLevel),
             (2, 8) => Some(Self::Dry),
-            (2, 9..=11) => Some(Self::Auxiliary(usize::from(piid - 9))),
+            (2, 9) => Some(Self::PoweredSeconds),
+            (2, 10..=11) => Some(Self::Auxiliary(usize::from(piid - 10))),
             (3, 7) => Some(Self::Temperature),
             (3, 8) => Some(Self::Fahrenheit),
             (3, 9) => Some(Self::RelativeHumidity),
@@ -84,9 +86,12 @@ impl Properties for Humidifier {
             Property::FanLevel => Ok(Value::Int(self.fan_level as i32)),
             Property::TargetHumidity => Ok(Value::Int(i32::from(self.target_humidity))),
             Property::Dry => Ok(Value::Bool(self.dry_enabled)),
-            Property::Auxiliary(index) => observations
-                .auxiliary
-                .and_then(|values| values.get(index).copied())
+            Property::PoweredSeconds => Ok(Value::Int(self.power_time.seconds())),
+            Property::Auxiliary(index) => self
+                .auxiliary_fields()
+                .get(index)
+                .copied()
+                .flatten()
                 .map(|v| Value::Int(i32::from(v)))
                 .ok_or(FAILED),
             Property::Alarm => Ok(Value::Bool(self.alarm_enabled)),
@@ -110,7 +115,7 @@ impl Properties for Humidifier {
 
     fn write_numeric(&mut self, siid: u16, piid: u16, value: Value) -> Result<(), i32> {
         match Property::at(siid, piid).ok_or(UNKNOWN)? {
-            Property::On => self.on = boolean(value)?,
+            Property::On => self.set_power(boolean(value)?),
             Property::FanLevel if self.observations.water_level == Some(0) => {
                 return Err(NOT_WRITABLE);
             }
@@ -127,6 +132,7 @@ impl Properties for Humidifier {
             Property::ControlsLocked => self.controls_locked = boolean(value)?,
             Property::Clean => self.clean_requested = boolean(value)?,
             Property::Fault
+            | Property::PoweredSeconds
             | Property::Auxiliary(_)
             | Property::WaterLevel
             | Property::Temperature

@@ -1,4 +1,4 @@
-//! The host supplies a decoded gesture, never an electrical level.
+//! The host supplies decoded gestures and an independent legacy stop level.
 //! Verify its effect through the radio and through the independent decision word.
 use super::{request, Machine, ZA5, ZA5_V18};
 
@@ -177,5 +177,78 @@ fn the_first_gesture_after_reconnection_uses_the_retained_lock_and_speed() {
                 expected.as_bytes(),
             );
         }
+    }
+}
+
+const LEGACY_STOP: u32 = 0x88;
+
+fn stop_input(m: &mut Machine, level: u32) {
+    m.write_input(LEGACY_STOP, level);
+    m.exchange(b"", b"");
+    assert_eq!(m.output(LEGACY_STOP), level);
+}
+
+#[test]
+fn legacy_unlock_while_stop_is_asserted_cancels_the_request() {
+    use super::{OK, ZA3, ZA4, ZA4_V13};
+    for board in [ZA3, ZA4_V13, ZA4] {
+        let p = board.dialect;
+        let mut m = board.boot();
+        request(&mut m, p.turn_on, OK);
+        request(&mut m, b"down set_speed_level 42\r", OK);
+        request(&mut m, b"down set_poweroff_time 30\r", OK);
+        request(&mut m, b"down set_child_lock \"on\"\r", OK);
+        stop_input(&mut m, 1);
+        request(&mut m, p.read, p.on);
+        assert_eq!(m.output(0x28), 1);
+
+        // Only the lock changes. A second stop gesture would hide an edge-only implementation.
+        request(&mut m, b"down set_child_lock \"off\"\r", OK);
+        assert_eq!(m.output(0x28), 0);
+        assert_eq!(m.output(LEGACY_STOP), 1);
+        request(
+            &mut m,
+            b"down get_prop \"power\",\"speed_level\",\"poweroff_time\"\r",
+            b"result \"off\",42,0\r",
+        );
+        request(&mut m, p.turn_on, OK);
+        request(&mut m, p.read, p.off);
+        stop_input(&mut m, 0);
+        request(&mut m, p.read, p.off);
+    }
+}
+
+#[test]
+fn released_legacy_stop_cannot_replay_on_unlock_or_reset() {
+    use super::{OK, ZA3, ZA4, ZA4_V13};
+    for board in [ZA3, ZA4_V13, ZA4] {
+        let p = board.dialect;
+        let mut m = board.boot();
+        request(&mut m, p.turn_on, OK);
+        request(&mut m, b"down set_child_lock \"on\"\r", OK);
+        stop_input(&mut m, 1);
+        stop_input(&mut m, 0);
+        request(&mut m, b"down set_child_lock \"off\"\r", OK);
+        request(&mut m, p.read, p.on);
+        stop_input(&mut m, u32::MAX);
+        request(&mut m, p.read, p.on);
+        stop_input(&mut m, 1);
+        assert_eq!(m.output(0x28), 0);
+        m.reset();
+        board.startup(&mut m);
+        assert_eq!(m.output(LEGACY_STOP), 0);
+        request(&mut m, p.turn_on, OK);
+        request(&mut m, p.read, p.on);
+    }
+}
+
+#[test]
+fn legacy_stop_input_does_not_apply_to_numeric_appliances() {
+    for board in [super::CA4, ZA5_V18, ZA5] {
+        let p = board.dialect;
+        let mut m = board.boot();
+        request(&mut m, p.turn_on, p.accepted);
+        stop_input(&mut m, 1);
+        request(&mut m, p.read, p.on);
     }
 }

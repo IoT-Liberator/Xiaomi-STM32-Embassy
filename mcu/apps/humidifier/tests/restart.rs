@@ -90,6 +90,7 @@ fn invalid_bytes_cannot_partially_replace_live_preferences() {
         (5, 1),
         (6, 1),
         (7, 1),
+        (7, 0x80), // A zero time must have the untagged encoding.
     ] {
         let mut unit = before;
         let mut record = [55, 1, 1, 1, 0, 0, 0, 0];

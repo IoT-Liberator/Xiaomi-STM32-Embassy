@@ -73,7 +73,7 @@ fn extra_ca4_fields_are_observations_only() {
 fn ca4_auxiliary_values_are_one_shot_full_width_and_discarded_on_reset() {
     let mut m = CA4.boot();
     for (raw, expected) in [
-        (200, "result 2 11 0 200\r"),
+        (201, "result 2 11 0 201\r"),
         (65_536, "result 2 11 -4004\r"),
     ] {
         m.write_input(0x30, 1);
@@ -84,18 +84,18 @@ fn ca4_auxiliary_values_are_one_shot_full_width_and_discarded_on_reset() {
         request(
             &mut m,
             b"down get_properties 2 11\r",
-            b"result 2 11 -4004\r",
+            b"result 2 11 0 200\r",
         );
     }
     m.write_input(0x30, 1);
-    m.write_input(0x3c, 200);
+    m.write_input(0x3c, 456);
     m.reset();
     CA4.startup(&mut m);
     m.sample(&[0x8093_6666, 0xa200, 0, 0, 0]);
     request(
         &mut m,
         b"down get_properties 2 11\r",
-        b"result 2 11 -4004\r",
+        b"result 2 11 0 200\r",
     );
 }
 

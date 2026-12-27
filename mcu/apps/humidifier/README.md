@@ -5,7 +5,8 @@ Power, fan level and target humidity determine the requested humidification
 mode. Drying, alarm, brightness, physical-control lock and cleaning requests
 are stored as separate settings. The default off state, automatic fan level
 and 50% target are initial conditions for local tests. The [restart record](src/settings.rs)
-keeps the humidity target, brightness, drying and alarm preferences. Power,
+keeps the humidity target, brightness, drying and alarm preferences. It also
+saves the [power counter](src/power_time.rs) on a radio OFF request. Power,
 cleaning, lock and measurements are cleared on restart.
 
 Fault code, water level, temperature, relative humidity and motor speed come
@@ -29,9 +30,37 @@ The model is a library with no startup code or motor output adapter.
 The property addresses and types are from the
 [CA4 MIoT specification](https://home.miot-spec.com/spec/zhimi.humidifier.ca4)
 and the [community UART configuration](https://github.com/dhewg/esphome-miot/pull/32).
-The two sources give different roles to 2:11, so the model exposes measured
-speed at 7:1. The raw reference values at 2:9 through 2:11 are available
-only when supplied by the simulator. No write can set a speed through them.
+The two sources give different roles to 2:11. In a CA4 0017 simulation,
+changing the pulse rate on PA11 changed the speed at 7:1 while 2:11
+remained at its startup value of 200. The byte at 2:10 started at zero.
+Both fields stayed constant across the tested power, climate and EEPROM
+inputs. Their physical meaning and any later transitions remain unknown.
+
+Only `Humidifier::for_revision(Revision::Ca4V17)` supplies those startup
+values. The simulator can override the 2:10 byte and 2:11 word independently
+for one snapshot. An out-of-width value makes just that field unavailable.
+The next ordinary observation or restart restores the startup values.
+Generic fixtures still accept two full-width words. Mailbox offset 0x34
+is reserved. Neither field sets a speed.
+
+## Powered seconds
+
+A controlled CA4 simulation with an erased or zero-filled EEPROM and a
+valid SHT3x peer showed that 2:9 advances once per whole application second
+while power is requested. This includes an empty tank with zero reported
+rotation. It cannot establish actual motor runtime. Changing the phase of
+the ON request changed the delay to the first increment. The counter keeps
+the clock phase while off, and reading or replacing a sensor snapshot
+does not set it.
+
+An OFF request preserved the total across a simulated restart. Interrupting
+the session while on lost the unfinished interval, even after changing the
+humidity target. The two-slot simulator journal preserves this distinction.
+A zero last word remains valid for older records. A nonzero checkpoint uses
+the high bit as a format marker and the low 31 bits for seconds. The existing
+checksum covers the entire record. The simulation saturates at the largest
+signed wire integer. Rollover, actual EEPROM timing and the physical layout
+are unverified.
 
 ## Simulation evidence
 

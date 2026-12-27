@@ -65,7 +65,10 @@ It does not reproduce every stock host query, retry period or autonomous restore
 * The [virtual panel](scenarios/panel.rs) supplies one decoded gesture in
   the mailbox at offset 0x74. Speed, swing and stop use values 1, 2 and 3.
   The probe consumes each gesture once and discards requests on reset or
-  during a trip. It never interprets floating GPIO levels as a request.
+  during a trip. A separate input at 0x88 supplies a held stop to ZA3
+  and ZA4. Only 1 asserts it. The probe samples this level after each
+  command so unlocking while held can cancel the running request. Reset
+  clears the input. No floating GPIO level becomes a panel request.
 * [Decision tests](scenarios/decision.rs) inject diagnosed faults and observe
   the resulting requests. They make no inference about raw ADC thresholds.
 * [Restart tests](scenarios/storage.rs) retain two synthetic records across a

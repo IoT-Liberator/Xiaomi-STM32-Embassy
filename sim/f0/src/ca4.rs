@@ -15,7 +15,6 @@ pub fn sample(unit: &mut Humidifier) {
     };
     // An out-of-width word (e.g. u32::MAX) means no measurement.
     let mut snapshot = Observations {
-        auxiliary: take_auxiliary(),
         fault_code: read(MAILBOX + 0x18).try_into().ok(),
         water_level: read(MAILBOX + 0x1c).try_into().ok(),
         actual_speed_rpm: read(MAILBOX + 0x20).try_into().ok(),
@@ -29,17 +28,13 @@ pub fn sample(unit: &mut Humidifier) {
     } else {
         unit.observe(snapshot);
     }
-}
-
-fn take_auxiliary() -> Option<[u16; 3]> {
+    // 0x34 is reserved. A bad override invalidates only its own field.
     let present = read(MAILBOX + 0x30);
     write(MAILBOX + 0x30, 0);
-    if present != 1 {
-        return None;
+    if present == 1 {
+        unit.override_auxiliary(
+            read(MAILBOX + 0x38).try_into().ok(),
+            read(MAILBOX + 0x3c).try_into().ok(),
+        );
     }
-    Some([
-        read(MAILBOX + 0x34).try_into().ok()?,
-        read(MAILBOX + 0x38).try_into().ok()?,
-        read(MAILBOX + 0x3c).try_into().ok()?,
-    ])
 }

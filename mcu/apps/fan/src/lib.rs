@@ -5,26 +5,16 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod panel;
 mod properties;
 mod settings;
 mod wind;
 
 use fan_boards::BoardProfile;
+pub use panel::PanelAction;
 use smartmi_link::{Dialect, Model};
 use wind::Wind;
 pub use wind::{Mode, Speed};
-
-/// Decoded gestures observed in fan simulations. No pin assignment,
-/// electrical polarity or hold duration is implied.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PanelAction {
-    /// Start at the retained setting or advance one preset while running.
-    Speed,
-    /// Toggle oscillation while running.
-    Swing,
-    /// Cancel the running request. Only ZA5 permits this while locked.
-    Stop,
-}
 
 /// The application request for oscillation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -132,40 +122,9 @@ impl Fan {
         }
     }
 
-    /// Handle one simulated panel event. Return the accepted settings mask
-    /// for the journal, including zero for an accepted volatile action.
-    pub fn panel(&mut self, action: PanelAction) -> Option<u8> {
-        use properties::Setting;
-        // Legacy trials identify only a lockable stop. In ZA5 simulations
-        // a hold stopped a running fan even with the controls locked.
-        let za5 = self.model() == Model::Za5;
-        let supported = match action {
-            PanelAction::Speed | PanelAction::Swing => za5 && !self.child_lock,
-            PanelAction::Stop => za5 || !self.child_lock,
-        };
-        if !supported {
-            return None;
-        }
-        let setting = match action {
-            PanelAction::Speed if self.on => {
-                self.select_speed(Speed::Gear(self.wind.gear() % 4 + 1));
-                Setting::Gear
-            }
-            PanelAction::Speed => {
-                self.set_power(true);
-                Setting::Power
-            }
-            PanelAction::Swing if self.on => {
-                self.oscillating = !self.oscillating;
-                Setting::Swing
-            }
-            PanelAction::Stop if self.on => {
-                self.set_power(false);
-                Setting::Power
-            }
-            PanelAction::Swing | PanelAction::Stop => return None,
-        };
-        Some(self.settings_mask(Some(setting)))
+    /// Cancel demand and the off timer without changing user preferences.
+    pub fn cancel_request(&mut self) {
+        self.set_power(false);
     }
 
     /// Cancel a running request and queue the observed stall notification.
