@@ -48,28 +48,17 @@ cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test
 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference
 ```
 
-The [shared runner](../../comparison/README.md) invokes both families. Its
-[Smartmi step](../../comparison/smartmi.sh) runs the candidate before using
-the same input provider as the purifiers. The reference adapter is a consumer
-for a trusted private runner. It has no
-network client. Use a reviewed, immutable checkout and build it separately from
-credentialed retrieval. Never run untrusted pull request code with corpus access.
-The trusted provider must match model, region, version and SHA-256 against
-[pins.tsv](pins.tsv). Use an official authorized channel only after checking
-the terms and the operator's entitlement. When rights are unclear or access
-requires authentication, use only a lawfully acquired private copy. Public CDN
-availability alone grants no unrestricted license. Do not bypass access controls.
-
-The project reads [Directive 2009/24/EC, Article 5(3)](https://eur-lex.europa.eu/legal-content/RO/TXT/?uri=CELEX:32009L0024)
-as permitting an authorized user to study, observe or test a program to
-understand its underlying principles while performing acts they are entitled
-to perform. Article 6 addresses interoperability only under its specific
-conditions. Neither provision is treated here as authorization to distribute
-firmware or to obtain a copy without permission.
+The [shared runner](../../comparison/README.md) covers all three appliance
+families. Its [Smartmi step](../../comparison/smartmi.sh) runs the candidate
+before requesting the six [pinned inputs](pins.tsv) from the same provider
+as the purifiers. The reference adapter has no network client. Follow the
+[private input rules](../../comparison/README.md#private-inputs) and the
+[project interpretation of Articles 5(3) and 6](../../comparison/README.md#basis-for-observation).
+Never run untrusted pull request code with corpus access.
 
 Build the adapter on a trusted runner with OpenSSL on PATH. Invoke it once per
 selector, supplying an authorized transfer or its verified payload on stdin.
-For example, for the humidifier, with the working directory still at `mcu/`,
+From `mcu/`, the humidifier uses selector 1.
 
 ```sh
 cargo build --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference
@@ -81,8 +70,7 @@ and checks the payload digest before simulation. It prints only verdicts,
 public identifiers, hashes and counts. In automation, set `SMARTMI_RESULT_FILE`
 to an unused path on the private volume. Publish only that structured report.
 Discard both process streams, including any diagnostics from dependencies.
-Keep inputs in isolated, temporary
-storage outside the checkout. Never put original files, extracts, memory,
+Keep inputs in isolated, temporary storage outside the checkout. Never put original files, extracts, memory,
 credentials, raw traces or disassembly in logs, caches or artifacts. Do not
 publish executables with embedded inputs.
 

@@ -45,21 +45,23 @@ The [product definition](crates/purifier-models/src/lib.rs) lists the integratio
 points and the [output profile](apps/purifier/src/model.rs) selects policies.
 
 The humidifier and standalone fan libraries have their own settings and
-[board observations](boards/smartmi-f0/src/lib.rs). Both use the
-[Smartmi UART link](crates/smartmi-link/src/lib.rs) for framing and property
-exchanges. The [F0 probe](../sim/f0/README.md) runs them from a simulated
+[board observations](boards/smartmi-f0/src/lib.rs). The
+[Smartmi link](crates/smartmi-link/src/session.rs) chooses the announcement
+order and dialect. It shares [framing, acknowledgements and numeric transactions](crates/miot-session/src/lib.rs)
+with the segment display controllers. The [F0 probe](../sim/f0/README.md)
+runs the fans and humidifier from a simulated
 reset with a host-supplied vector table. All four start off and have no actuator
 outputs. These models are absent from the slot-image and build selectors.
 The inspected applications have Cortex-M0 code, a nominal 48 MHz clock and
 vector base `0x08002000`. The exact silicon and loader are unconfirmed.
 
 To run the application and UART fixtures, or check the libraries against the
-generic Cortex-M0 compiler target after installing it, use:
+generic Cortex-M0 compiler target, run the following commands.
 
 ```sh
-cargo test --locked -p humidifier -p humidifier-boards -p fan -p fan-boards -p smartmi-link
+cargo test --locked -p humidifier -p humidifier-boards -p fan -p fan-boards -p smartmi-link -p miot-session
 cargo check --locked --target thumbv6m-none-eabi \
-    -p humidifier -p humidifier-boards -p fan -p fan-boards -p smartmi-link
+    -p humidifier -p humidifier-boards -p fan -p fan-boards -p smartmi-link -p miot-session
 ```
 
 ## Scheduling

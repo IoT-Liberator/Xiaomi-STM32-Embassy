@@ -1,17 +1,20 @@
 # Comparing controller behaviour with reference firmware
 
-[run.sh](run.sh) builds the candidate from a reviewed checkout, verifies
-the full SHA-256 of each reference and runs the same [scenario](../stock-bootloader/startup/scenario.rs)
-against each side. [purifiers.txt](purifiers.txt) pins the controller,
+[run.sh](run.sh) compares eight purifier profiles and [six Smartmi fan and
+humidifier revisions](#smartmi-fans-and-humidifier). It builds the candidate
+from a reviewed checkout and verifies the full SHA-256 of each reference.
+Each pair runs the same scenarios against independent expectations.
+
+## Comparison matrix
+
+[purifiers.txt](purifiers.txt) pins the controller,
 board revision identifier, source region, four-digit version and file digest.
 The 3H input is a private full-flash capture. The runner also uses this
 verified file for the complete [loader suite](../stock-bootloader/README.md#3h-loader),
 including interruption and recovery. The source region is recorded as
-local. The other seven inputs are application transfers for the German channel.
+local. The other seven purifier inputs are application transfers for the German channel.
 
-## Comparison matrix
-
-Each pair receives the [same sequence](../stock-bootloader/startup/scenario.rs).
+Each purifier pair receives the [same sequence](../stock-bootloader/startup/scenario.rs).
 The [oracle](../stock-bootloader/startup/oracle.rs) checks identity, polling,
 power, a 74 µg/m³ input, settled Auto command, an open contact and closure
 without a restart. The differences in clock timing below are deliberate. They do not exempt a candidate from the zero-clock requirement.
