@@ -208,7 +208,7 @@ fn check_window(header: u8) {
     let caps: u32 = u.get(91, 2).parse().unwrap();
     assert_ne!(caps & 32, 0, "capability bit 32 (window indicator) missing");
     let picture = |u: &Unit, name| match &u.board {
-        Slot(s) => save(s, name),
+        Slot(s) => save(s, &format!("h{header:02x}-{name}")),
         Transfer(_) => u.frame(),
     };
     // The timer replaces a blank area or a secondary label, depending on the model.

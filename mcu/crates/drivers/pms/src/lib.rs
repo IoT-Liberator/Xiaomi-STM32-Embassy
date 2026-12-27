@@ -250,6 +250,10 @@ impl Parser {
     }
     /// Push one byte; returns a reading when it completes a valid frame.
     pub fn push(&mut self, byte: u8) -> Option<Reading> {
+        self.push_frame(byte, LengthCheck::LowByte)
+    }
+
+    fn push_frame(&mut self, byte: u8, length: LengthCheck) -> Option<Reading> {
         if let Some(slot) = self.buf.get_mut(self.len) {
             *slot = byte;
             self.len = self.len.saturating_add(1);
@@ -257,7 +261,11 @@ impl Parser {
         if self.len < FRAME_LEN {
             return None;
         }
-        if let Some(r) = decode(&self.buf) {
+        // Reject an impossible length before consuming the frame. The next
+        // header may already be in the buffer, even if the checksum matches.
+        if (length == LengthCheck::LowByte || self.buf.get(2) == Some(&0))
+            && let Some(r) = decode(&self.buf)
+        {
             self.len = 0;
             Some(r)
         } else {
@@ -270,10 +278,7 @@ impl Parser {
     /// `push` for diagnostics. A nonzero status is unqualified on H42/H43,
     /// whereas H44 uses this byte to select a secondary channel layout.
     pub fn push_measurement(&mut self, byte: u8, length: LengthCheck) -> Option<Reading> {
-        let reading = self.push(byte)?;
-        if length == LengthCheck::BothBytes && self.buf.get(2) != Some(&0) {
-            return None;
-        }
+        let reading = self.push_frame(byte, length)?;
         (reading.kind() == Kind::H44 || reading.error() == 0).then_some(reading)
     }
 

@@ -138,9 +138,9 @@ The table gives complete command frames in hexadecimal.
 | --- | --- |
 | First byte | H42, H43 or H44 on every [purifier](DRIVER_PMS.md). The 3H v17 tells the variants apart. |
 | PM2.5 | H42 readings are [converted](DRIVER_PMS.md#h42-calibration). The 3H H43 bench sensor repeated PM2.5 in both fields and stopped at 2300 µg/m³. |
-| Bytes 10–11 | The original 3H H42 sensor sends its fan speed here. Elite and 4 Pro can use these bytes as a [unitless coarse index](DRIVER_PMS.md#h44-secondary-channel) on H44. |
-| Bytes 28–29 | The 3H bench sensors sent `9A 00` (H42) and `80 00` (H43). Elite uses the low nibble of byte 29 to select the secondary channel. |
-| Host commands | 3H, 4 and 4 Pro send [Cubic identity requests](PM2008M_UART.md) on an initial H43 frame or a [confirmed switch](DRIVER_PMS.md#h43-identity-and-calibration) to H43. Elite and Smartmi send none. |
+| Bytes 10–11 | The original 3H H42 sensor sends its fan speed here. On all seven purifiers, H44 uses these bytes as a [unitless coarse index](DRIVER_PMS.md#h44-secondary-channel) unless the selector is 1. |
+| Bytes 28–29 | The 3H bench sensors sent `9A 00` (H42) and `80 00` (H43). All H44 receivers apply the Elite layout selector in the low nibble of byte 29. |
+| Host commands | 3H, 4 and 4 Pro send [Cubic identity requests](PM2008M_UART.md) on an initial H43 frame or a [confirmed switch](DRIVER_PMS.md#h43-identity-and-calibration) to H43. Elite, Smartmi, 3C and 4 Lite receive passively. |
 
 The original 3H v17 sends `42 4D 59 00 01 00 E9` and
 `42 4D 59 00 00 00 E8` with a 500 ms transmit timeout, as part of its mode

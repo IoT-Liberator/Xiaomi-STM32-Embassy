@@ -35,9 +35,10 @@ pub struct Service91 {
     pub uid: Option<[u8; 12]>,
     /// 91:7, how the start before this one ended.
     pub last_stop: LastStop,
-    /// 91:10, PM1.0 in µg/m³.
+    /// 91:10, H42 PM1.0 in µg/m³ or the H44 compatibility word at offset 4.
     pub pm1: Option<u16>,
-    /// 91:11, PM10 in µg/m³.
+    /// 91:11, H42 PM10 in µg/m³ or the H44 compatibility word at offset 8.
+    /// Matter treats both as PM10. The H44 mass interpretation is provisional.
     pub pm10: Option<u16>,
     /// 91:12, speed of the particle sensor's own fan.
     pub sensor_fan: Option<u16>,

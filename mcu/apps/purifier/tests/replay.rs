@@ -432,6 +432,26 @@ fn every_board_tells_what_its_particle_sensor_sends() {
 }
 
 #[test]
+fn sleeping_sensor_keeps_the_radio_value_but_never_renews_the_auto_index() {
+    for model in [Meb1, Mb5, Vb4, Za1] {
+        let mut a = unit(model, Mode::Auto, 0, 1);
+        a.controller_mut()
+            .apply(purifier_core::Request::SetPower(false))
+            .unwrap();
+        frame(&mut a, 0, 20, 8, 1);
+        let fresh = a.step(0, 0, 0).snapshot;
+        assert_eq!(ext(&mut a, 1000, fresh, 11), "0 80");
+        assert_eq!(ext(&mut a, 2000, fresh, 15), "0 39");
+        a.step(4999, 0, 0);
+        assert_eq!(a.link().model_state.coarse, Some(39));
+        let held = a.step(5000, 0, 0).snapshot;
+        assert_eq!(a.link().model_state.coarse, None);
+        assert_eq!(ext(&mut a, 5000, held, 15), "-4004");
+        assert_eq!(ext(&mut a, 6000, held, 11), "0 80");
+    }
+}
+
+#[test]
 fn secondary_mass_requires_a_fresh_frame_even_when_the_radio_keeps_the_last_value() {
     for model in [Meb1, Mb5, Vb4, Za1] {
         let mut a = unit(model, Mode::Auto, 0, 1);

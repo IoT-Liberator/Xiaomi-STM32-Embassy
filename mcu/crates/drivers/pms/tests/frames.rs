@@ -287,3 +287,26 @@ fn raw_diagnostics_retain_status_but_only_h44_uses_it_as_a_selector() {
         }
     }
 }
+
+#[test]
+fn strict_length_rejection_recovers_a_valid_frame_inside_the_false_candidate() {
+    // A damaged prefix and the first 28 bytes of the actual frame happen
+    // to sum correctly. The impossible length must still slide by one byte.
+    let prefix = [0x42, 0x4d, 1, 0x1c];
+    let mut valid = encode(reading(Kind::H44, 75));
+    let sum = prefix
+        .iter()
+        .chain(&valid[..26])
+        .copied()
+        .map(u16::from)
+        .sum::<u16>();
+    valid[26..28].copy_from_slice(&sum.to_be_bytes());
+    update_checksum(&mut valid);
+    let stream = [&prefix[..], &valid].concat();
+    assert!(decode(stream[..FRAME_LEN].try_into().unwrap()).is_some());
+    let mut parser = Parser::new();
+    let result = stream
+        .into_iter()
+        .find_map(|b| parser.push_measurement(b, drv_pms::LengthCheck::BothBytes));
+    assert_eq!(result, decode(&valid));
+}
