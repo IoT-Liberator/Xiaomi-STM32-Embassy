@@ -158,7 +158,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rounding_follows_the_examples() {
+    fn halves_are_rounded_up() {
         assert_eq!(round_half_up(201.787), 202);
         assert_eq!(round_half_up(201.5), 202);
         assert_eq!(round_half_up(201.49), 201);

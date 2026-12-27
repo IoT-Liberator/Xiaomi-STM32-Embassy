@@ -1,3 +1,4 @@
+//! Panel-specific SSD1327 initialization and brightness settings.
 use display_core::{Brightness, Interface};
 
 use crate::{

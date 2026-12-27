@@ -1,57 +1,25 @@
-//! Per-product sensor and EEPROM formats. Pin selection, scheduling, physical
+//! Per-product sensor and panel input formats. Pin selection, scheduling, physical
 //! I²C transactions and button/gesture actions are supplied by the caller.
 #![no_std]
 #![forbid(unsafe_code)]
 
 pub mod gas;
-pub mod nv;
 mod particles;
 pub use drv_pms::stock_h42;
 pub use drv_sensirion::{FrameError, Reading};
 pub use gas::{Gas, GasSample};
 pub use particles::{Line, Particles, Sample};
 
-/// Board family selected by the application.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Model {
-    /// Xiaomi Elite.
-    Meb1,
-    /// Xiaomi 4.
-    Mb5,
-    /// Xiaomi 4 Pro.
-    Vb4,
-    /// Smartmi.
-    Za1,
-}
+pub use purifier_profiles::{Hardware, Model};
 
-/// Periodic start or restart command. Single-shot devices have no start command.
+/// The SHT4x of a model, by its rounding. None: it has a SHT3x, which measures every second by
+/// itself and is asked for the latest result. Both are at the same address.
 #[must_use]
-pub const fn climate_start(model: Model) -> Option<[u8; 2]> {
-    match model {
-        Model::Za1 => Some(drv_sht3x::CMD_START_PERIODIC),
-        _ => None,
-    }
-}
-
-/// Conversion request and delay in milliseconds. Keep the SHT3x fetch/read
-/// pair together. Other clients can use the bus during the SHT4x delay.
-#[must_use]
-pub const fn climate_request(model: Model) -> (&'static [u8], u32) {
-    use drv_sht4x::{Conversion, MEASURE};
-    match model {
-        Model::Za1 => (&drv_sht3x::CMD_FETCH, 0),
-        Model::Meb1 => (&[MEASURE], Conversion::MilliUnits.delay_ms()),
-        Model::Mb5 | Model::Vb4 => (&[MEASURE], Conversion::WholePercent.delay_ms()),
-    }
-}
-
-/// Decode climate readings in tenths of a degree and tenths of a percent.
-/// CRC validation and signed temperatures are retained on all boards.
-pub fn climate(model: Model, frame: &[u8; 6]) -> Result<Reading, FrameError> {
-    match model {
-        Model::Za1 => drv_sht3x::decode(frame),
-        Model::Meb1 => drv_sht4x::Conversion::MilliUnits.decode(frame),
-        Model::Mb5 | Model::Vb4 => drv_sht4x::Conversion::WholePercent.decode(frame),
+pub const fn on_request_climate(model: Model) -> Option<drv_sht4x::Conversion> {
+    match model.hardware() {
+        Hardware::Mb3 | Hardware::Za1 => None,
+        Hardware::Meb1 => Some(drv_sht4x::Conversion::MilliUnits),
+        Hardware::Mb5 | Hardware::Vb4 => Some(drv_sht4x::Conversion::WholePercent),
     }
 }
 
@@ -113,7 +81,7 @@ pub enum Reader {
 /// reset high then low, reading 0x7f. No writes are made by this selector.
 #[must_use]
 pub const fn reader(model: Model, reg37: Option<u8>, reg7f: Option<u8>) -> Reader {
-    if matches!(model, Model::Meb1) && matches!(reg37, Some(0xa1)) {
+    if matches!(model.hardware(), Hardware::Meb1) && matches!(reg37, Some(0xa1)) {
         Reader::Alternate
     } else if matches!(reg7f, Some(0x18 | 0x1a)) {
         Reader::Clrc663

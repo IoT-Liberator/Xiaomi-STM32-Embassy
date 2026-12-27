@@ -9,7 +9,7 @@ fn filter() -> DoorFilter {
 }
 
 #[test]
-fn qualification_open_gaps_and_backwards_time() {
+fn the_door_counts_as_closed_only_after_samples_without_a_gap() {
     let mut f = filter();
     let at = Instant::from_millis;
     assert_eq!(f.sample(at(0), false), Door::Unknown);
@@ -29,7 +29,7 @@ fn qualification_open_gaps_and_backwards_time() {
 
 proptest! {
     #[test]
-    fn closed_requires_a_bounded_sampled_closed_span(
+    fn any_closed_report_follows_a_long_enough_row_of_closed_samples(
         samples in prop::collection::vec((-25i16..35, any::<bool>()), 0..200)
     ) {
         let mut filter = filter();

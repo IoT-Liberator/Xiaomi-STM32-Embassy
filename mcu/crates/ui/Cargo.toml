@@ -7,14 +7,23 @@ license.workspace = true
 publish.workspace = true
 description = "Shared purifier screens and semantic panel effects"
 
+[features]
+embassy = ["dep:embassy-futures", "dep:embassy-time"]
+
 [dependencies]
+drv-ssd1320.workspace = true
+drv-ssd1327.workspace = true
+purifier-profiles.workspace = true
+link-service.workspace = true
+embassy-futures = { workspace = true, optional = true }
+embassy-sync.workspace = true
+embassy-time = { workspace = true, optional = true }
+purifier-core.workspace = true
 display-core.workspace = true
 pairing-qr.workspace = true
 
 [dev-dependencies]
-drv-ssd1327.workspace = true
-# For the gallery example, which replays the 3H's keys.
-gestures-3h.workspace = true
+embassy-futures.workspace = true
 proptest.workspace = true
 
 [lints]

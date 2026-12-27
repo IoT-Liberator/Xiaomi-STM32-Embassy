@@ -1,6 +1,6 @@
-//! Filter wear accounting. The remaining-life calculation follows 0x08018CC4;
-//! weighted aggregation follows 0x08018C50 and 0x0800F274.
-//! Where the stock routine returns -1 for an exhausted filter, we report 0 percent.
+//! Filter wear accounting. The remaining life and the weighted sum are
+//! calculated as in the 3H's original firmware 17.
+//! Where the original gives -1 for an exhausted filter, we report 0 percent.
 
 /// Wear incurred per running second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,10 +25,10 @@ impl Wear {
     }
 }
 
-/// PM2.5 classes that decide the wear of a running second, as v17 does: its class byte is the
-/// PM2.5 band of the six-band table (`0x0800DE6A`..`0x0800DEF2`, thresholds read through
-/// `0x08018174`), and its periodic pass counts classes 0–1 as light, 2–3 as medium and 4–5 as
-/// heavy (`0x0800F274`).
+/// PM2.5 classes that decide the wear of a running second, as v17 does: its class is the
+/// PM2.5 band, one of six between five thresholds.
+/// Each periodic pass counts classes 0–1 as light, 2–3 as medium and 4–5 as
+/// heavy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WearBands {
     light_max: u16,

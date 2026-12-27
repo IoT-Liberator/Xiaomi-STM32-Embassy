@@ -1,0 +1,248 @@
+//! The 3H's particle sensor on USART6: its parser, the reading at 3:6, the Auto speed table
+//! and the fault at 91:3 bit 2.
+
+use crate::harness::{image::slot_with_host, sim::{Machine, MiioLink, SlotSim}};
+
+fn wait_for_air(s: &mut SlotSim, value: u32, limit: u64, failure: &str) {
+    match s.wait_value(3, 6, &value.to_string(), limit, 200) {
+        Ok(t) => eprintln!("3:6 = {value} after {t} ms"),
+        Err(e) => panic!("{failure}: {e}"),
+    }
+}
+
+fn near(clock: u32, expected: u32) -> bool {
+    clock > 0 && clock.abs_diff(expected) <= 1
+}
+
+fn clock_stays(s: &mut SlotSim, expected: u32, duration: u64, failure: &str) {
+    let mut t = 0;
+    while t < duration {
+        s.run(50);
+        t += 50;
+        let c = s.clock();
+        let ok = if expected == 0 { c == 0 } else { near(c, expected) };
+        assert!(ok, "{failure} (clock {c})");
+    }
+}
+
+fn wait_for_clock_near(s: &mut SlotSim, expected: u32, max_ms: u64, failure: &str) -> u64 {
+    let mut t = 0;
+    while t < max_ms {
+        s.run(10);
+        t += 10;
+        if near(s.clock(), expected) {
+            return t;
+        }
+    }
+    panic!("{failure} (clock {})", s.clock());
+}
+
+fn wait_for_mask_bit(s: &mut SlotSim, bit: u32, expected: u32, limit: u64, failure: &str) {
+    let t0 = s.now_ms();
+    while s.now_ms() - t0 < limit {
+        let m: u32 = s.get(91, 3).parse().unwrap();
+        if m & bit == expected {
+            eprintln!("91:3 bit {bit} = {expected} after {} ms", s.now_ms() - t0);
+            return;
+        }
+        s.run(100);
+    }
+    panic!("{failure}");
+}
+
+// The first motor start is ~2.4 s after boot (EEPROM read-out at
+// 100 kHz and the boot logo, CortexSim's docs/SCENARIO_TIMING.md); waits that span it get 2 s more.
+const BOOT_EXTRA_MS: u64 = 2000;
+// While its speed fits, Auto looks at the air every ten seconds.
+const LOOK_MS: u64 = 10_000;
+
+pub fn pm_reading_reaches_air_telemetry() {
+    let mut s = slot_with_host();
+    s.establish();
+    wait_for_air(&mut s, 54, 2500, "initial Air reading missing");
+    s.b.set_pm25(63);
+    wait_for_air(&mut s, 39, 2500, "PM 39 missing");
+}
+
+pub fn header_0x42_readings_are_corrected_over_the_whole_range() {
+    let mut s = slot_with_host();
+    s.establish();
+    s.b.set_pm25(2300);
+    wait_for_air(&mut s, 999, 2500, "raw 2300 not reported as 999");
+    s.b.set_pm25(300);
+    wait_for_air(&mut s, 215, 2500, "raw 300 not reported as 215");
+    s.b.set_pm25(20000);
+    wait_for_air(&mut s, 999, 2500, "raw 20000 not capped at 999");
+    s.b.set_pm25(1);
+    wait_for_air(&mut s, 1, 2500, "raw 1 not reported as 1");
+    s.b.pms.borrow_mut().header = 0x43;
+    s.b.set_pm25(300);
+    wait_for_air(&mut s, 300, 2500, "header 0x43 was corrected");
+}
+
+pub fn auto_mode_follows_pm25_steps() {
+    let mut s = slot_with_host();
+    let mut first = true;
+    for (value, speed) in [(10, 97), (100, 192), (160, 325), (300, 475), (2300, 537), (0, 97)] {
+        s.b.set_pm25(value);
+        s.run(1100);
+        let limit = 1900 + if first { BOOT_EXTRA_MS } else { LOOK_MS };
+        first = false;
+        wait_for_clock_near(&mut s, speed, limit, &format!("wrong clock for PM {value}"));
+    }
+}
+
+pub fn corrupt_frames_are_ignored() {
+    let mut s = slot_with_host();
+    s.establish();
+    s.b.set_pm25(10);
+    wait_for_clock_near(&mut s, 97, 3000, "initial speed not reached");
+    let since = s.now_ms();
+    s.b.pms.borrow_mut().corrupt_checksum = true;
+    s.b.set_pm25(300);
+    // Long enough for Auto to look at the air once more.
+    for _ in 0..(LOOK_MS + 3000) / 50 {
+        s.run(50);
+        assert!(s.clock().abs_diff(97) <= 1, "clock changed on corrupt frames");
+    }
+    assert!(!s.b.host.values_since(3, 6, since).contains(&"215".to_string()), "corrupt PM appeared in 3:6");
+    s.b.pms.borrow_mut().corrupt_checksum = false;
+    wait_for_clock_near(&mut s, 475, 3000 + LOOK_MS, "valid reading did not recover");
+}
+
+pub fn sensor_silence_falls_back_to_the_no_reading_speed() {
+    let mut s = slot_with_host();
+    s.establish();
+    s.b.set_pm25(300);
+    wait_for_clock_near(&mut s, 475, 3000, "initial speed not reached");
+    s.b.pms.borrow_mut().enabled = false;
+    for _ in 0..7 {
+        clock_stays(&mut s, 475, 500, "reading expired too early");
+    }
+    let (mut air, mut clock) = (false, false);
+    let t0 = s.now_ms();
+    while s.now_ms() - t0 < 3000 && !(air && clock) {
+        clock |= s.clock() == 97;
+        air |= s.get(3, 6) == "-4004";
+        if !(air && clock) {
+            s.run(100);
+        }
+    }
+    assert!(clock, "no-reading speed not reached");
+    assert!(air, "3:6 still has a value");
+    s.b.pms.borrow_mut().enabled = true;
+    wait_for_clock_near(&mut s, 475, 3000, "sensor did not recover");
+}
+
+pub fn parser_resynchronises_after_garbage_and_a_truncated_frame() {
+    let mut s = slot_with_host();
+    s.b.set_pm25(10);
+    wait_for_clock_near(&mut s, 97, 3000 + BOOT_EXTRA_MS, "initial speed not reached");
+    let now = s.b.now_ps();
+    s.b.pms.borrow_mut().send_garbage(now, 7);
+    s.b.pms.borrow_mut().send_truncated(now, 20);
+    s.b.set_pm25(200);
+    wait_for_clock_near(&mut s, 400, 3500 + LOOK_MS, "did not resynchronise");
+}
+
+pub fn all_three_header_kinds_are_accepted() {
+    let mut s = slot_with_host();
+    s.b.pms.borrow_mut().header = 0x43;
+    // The same speed before and after the identity gives the calibration: 100 and 86.
+    s.b.set_pm25(100);
+    wait_for_clock_near(&mut s, 325, 3000 + BOOT_EXTRA_MS, "0x43 was not accepted");
+    s.b.pms.borrow_mut().header = 0x44;
+    s.b.set_pm25(10);
+    wait_for_clock_near(&mut s, 97, 3000 + LOOK_MS, "0x44 was not accepted");
+}
+
+pub fn manual_mode_ignores_pm25() {
+    let mut s = slot_with_host();
+    s.establish();
+    assert_eq!(s.set(2, 5, "3"), 0, "mode refused");
+    assert_eq!(s.set(2, 4, "1"), 0, "level refused");
+    wait_for_clock_near(&mut s, 192, 3000, "manual speed not reached");
+    s.b.set_pm25(300);
+    clock_stays(&mut s, 192, 2500, "PM changed manual speed");
+}
+
+pub fn an_open_door_stops_the_fan_under_a_flood_of_sensor_frames() {
+    let mut s = slot_with_host();
+    s.b.set_pm25(300);
+    wait_for_clock_near(&mut s, 475, 3000 + BOOT_EXTRA_MS, "initial speed not reached");
+    s.b.pms.borrow_mut().period_ms = 32;
+    let pressed = s.now_us();
+    s.b.set_door(true);
+    s.run(50);
+    assert_eq!(s.clock(), 0, "door did not stop clock within 50 ms");
+    let elapsed = s.b.fan.borrow().last_stop_us - pressed;
+    assert!(elapsed <= 50_000, "door stop exceeded 50 ms");
+    s.b.set_pm25(10);
+    clock_stays(&mut s, 0, 1000, "clock ran with door open");
+    s.b.set_pm25(217);
+    clock_stays(&mut s, 0, 1000, "clock ran with door open");
+}
+
+pub fn sensor_silence_raises_and_clears_the_pm_sensor_fault() {
+    let mut s = slot_with_host();
+    s.establish();
+    wait_for_air(&mut s, 54, 2500, "initial reading missing");
+    let m: u32 = s.get(91, 3).parse().unwrap();
+    assert_eq!(m & 4, 0, "fault set with the sensor flowing");
+    s.run(1200);
+    let m: u32 = s.get(91, 3).parse().unwrap();
+    assert_eq!(m & 4, 0, "fault with sensor flowing");
+    s.b.pms.borrow_mut().enabled = false;
+    wait_for_mask_bit(&mut s, 4, 4, 7500, "raised fault missing from 91:3");
+    s.b.pms.borrow_mut().enabled = true;
+    wait_for_mask_bit(&mut s, 4, 0, 3500, "fault not cleared in 91:3");
+}
+
+/// A header-0x43 sensor (Cubic PM2008MZ) is asked for its identity, which
+/// stops its stream until the 1 s SET pulse (bench, DRIVER_PMS.md); the
+/// serial number reaches 91:13 and the stream comes back.
+pub fn a_header_0x43_sensor_is_identified_and_streams_again() {
+    let mut s = slot_with_host();
+    s.b.pms.borrow_mut().header = 0x43;
+    s.establish();
+    s.run(4000);
+    let sent: Vec<u8> = s.b.serial[6].iter().map(|b| b.1).collect();
+    assert_eq!(sent, [0x11, 0x01, 0x1E, 0xD0, 0x11, 0x01, 0x1F, 0xCF, 0x11, 0x01, 0x07, 0xE7], "unexpected requests");
+    assert!(s.log_contains("pm: sensor b\"PM V3.01.1.01\", serial [0, 1, 2, 3, 4], calibration Some(115)"), "{:?}", s.log());
+    assert_eq!(s.get(91, 13), "\"00000001000200030004\"");
+    let frames = s.b.pms.borrow().frames_sent;
+    s.run(3000);
+    assert!(s.b.pms.borrow().frames_sent >= frames + 2, "the stream did not come back after the SET pulse");
+    // With the coefficient read (1.15) the value is reported with it
+    // divided out: 300 * 100 / 115 = 260 (DRIVER_PMS.md).
+    s.b.pms.borrow_mut().pm25 = 300;
+    s.wait_value(3, 6, "260", 2500, 200).expect("readings did not resume");
+}
+
+/// Plugging in another sensor while running: the serial number and the
+/// calibration of the old one go, and a header-0x43 sensor that comes later is
+/// identified too.
+pub fn a_sensor_swapped_while_running_is_noticed() {
+    let mut s = slot_with_host();
+    let swap = |s: &SlotSim, header: u8| s.b.pms.borrow_mut().header = header;
+    let serial_bit = |s: &mut SlotSim| s.get(91, 2).parse::<u32>().unwrap() >> 4 & 1;
+    swap(&s, 0x43);
+    s.b.set_pm25(300);
+    s.establish();
+    s.wait_value(3, 6, "260", 9000, 200).expect("the first sensor was not calibrated");
+    assert_eq!(s.get(91, 13), "\"00000001000200030004\"");
+    assert_eq!(serial_bit(&mut s), 1);
+    assert_eq!(s.get(91, 14), "\"H43\"");
+    swap(&s, 0x44);
+    s.run(5000);
+    assert_eq!(s.get(3, 6), "300", "the old calibration stayed");
+    assert_eq!(s.get(91, 13), "-4004", "the old serial number stayed");
+    assert_eq!(serial_bit(&mut s), 0);
+    assert_eq!(s.get(91, 14), "\"H44\"");
+    let requests = s.b.pms.borrow().requests;
+    swap(&s, 0x43);
+    s.wait_value(3, 6, "260", 9000, 200).expect("the sensor was not identified again");
+    assert_eq!(s.get(91, 13), "\"00000001000200030004\"");
+    s.run(10_000);
+    assert_eq!(s.b.pms.borrow().requests, requests + 3, "identified once");
+}

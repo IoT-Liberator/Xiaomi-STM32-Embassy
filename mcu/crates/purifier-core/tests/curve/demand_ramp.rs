@@ -49,7 +49,7 @@ fn run(
 }
 
 #[test]
-fn rows_one_to_three_stop_at_once_and_restart_the_ramp_from_y0() {
+fn a_fault_power_off_and_an_update_stop_at_once_and_restart_the_ramp() {
     let mut layer = Layer::new();
     let (out, now) = run(&mut layer, inputs(0, Some(2_500)), 0, 40_000);
     assert_eq!(out.demand, 2_150);
@@ -99,7 +99,7 @@ fn coarse_particles_hold_auto_up_but_not_above_the_cap() {
 }
 
 #[test]
-fn a_lost_reading_in_auto_runs_at_the_capped_no_reading_speed_and_in_sleep_at_y0() {
+fn without_a_mean_auto_runs_the_capped_no_reading_speed_and_sleep_the_lowest() {
     let mut layer = Layer::new();
     let base = inputs(0, None);
     assert_eq!(Layer::row(&base), Row::AutoNoMean);
@@ -140,7 +140,7 @@ fn manual_and_an_inactive_curve_keep_the_speed_of_the_table() {
 }
 
 #[test]
-fn entering_from_manual_starts_at_the_published_demand() {
+fn a_curve_entered_from_manual_starts_at_the_manual_speed() {
     let mut layer = Layer::new();
     let manual = Inputs {
         set: None,
@@ -213,7 +213,7 @@ fn the_ramp_never_overshoots_and_takes_the_specified_time() {
 }
 
 #[test]
-fn spans_zero_and_one_step_by_one_unit() {
+fn a_very_narrow_curve_still_moves_by_one_unit() {
     for (y, target) in [([500u16; 6], 500u16), ([500, 500, 500, 500, 500, 501], 501)] {
         let mut layer = Layer::new();
         let base = Inputs {
@@ -242,7 +242,7 @@ fn spans_zero_and_one_step_by_one_unit() {
 }
 
 #[test]
-fn the_dead_band_holds_small_moves_inside_one_row() {
+fn the_dead_band_holds_small_moves_of_the_target() {
     // Span 1760 → dead band 18 units.
     let mut layer = Layer::new();
     let base = inputs(0, Some(100));

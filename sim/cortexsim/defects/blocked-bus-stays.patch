@@ -1,6 +1,6 @@
-Board: mb5
+Board: mb3 meb1 mb5 vb4 za1
 Suite: functions
-Fails: every_function_is_as_the_table_says: Free a blocked sensor bus, running and at the start: the table says "yes", tried: false
+Fails: the_controller_frees_a_blocked_bus_at_start_and_while_running: sensor bus not recovered
 
 --- a/mcu/crates/drivers/i2c-v1/src/master/recovery.rs
 +++ b/mcu/crates/drivers/i2c-v1/src/master/recovery.rs

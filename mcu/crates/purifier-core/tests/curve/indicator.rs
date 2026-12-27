@@ -20,7 +20,7 @@ fn bands_rise_at_the_threshold_and_fall_three_below() {
 }
 
 #[test]
-fn the_indicator_follows_the_reading_while_warming_up_and_nothing_when_silent() {
+fn the_light_follows_the_reading_until_there_is_a_mean_and_goes_out_in_silence() {
     let mut m = Pm25Mean::new();
     assert_eq!(indicator_input(&m, 0), None, "before the first reading");
     m.reading(0, 80);

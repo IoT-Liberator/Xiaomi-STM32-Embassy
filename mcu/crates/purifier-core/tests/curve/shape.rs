@@ -55,7 +55,7 @@ fn the_curve_follows_the_f64_reference_within_one_unit_and_never_falls() {
 }
 
 #[test]
-fn the_illustrative_values_at_10_and_55() {
+fn the_curve_has_the_documented_values_at_10_and_55() {
     for (g, at10, at55) in [(100, 499, 1035), (160, 441, 945), (60, 569, 1120)] {
         let p = params(g, 0, 5);
         let x = p.shifted(STOCK_X).unwrap();
@@ -78,7 +78,7 @@ fn the_cap_flattens_the_curve() {
 }
 
 #[test]
-fn offsets_at_their_limits_and_segments_narrower_than_one() {
+fn parameters_beyond_their_limits_are_refused_and_anchor_1_never_goes_below_10() {
     assert!(params(100, -20, 5).shifted(STOCK_X).is_some());
     assert!(params(100, 40, 5).shifted(STOCK_X).is_some());
     assert!(params(100, -21, 5).shifted(STOCK_X).is_none());
@@ -102,7 +102,7 @@ fn offsets_at_their_limits_and_segments_narrower_than_one() {
 }
 
 #[test]
-fn anchor_two_comes_from_the_eeprom_unchanged_and_the_curve_hits_it() {
+fn anchor_2_is_the_stored_threshold_within_36_to_114_and_the_curve_hits_it() {
     assert_eq!(curve::anchor_x(Some(35))[2], 75);
     assert_eq!(curve::anchor_x(Some(115))[2], 75);
     assert_eq!(curve::anchor_x(None)[2], 75);

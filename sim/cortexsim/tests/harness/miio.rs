@@ -1,13 +1,30 @@
 //! The companion on the MIIO link of a board: it sends commands and looks at what the
 //! firmware answers and reports. The same for each kind of simulated board.
 
-use cortexsim_purifier::miio::{MiioHost, tokens};
+use cortexsim_purifier::miio::{tokens, MiioHost};
+
+/// Build the same command for the candidate and original peers.
+pub fn read_property(siid: u32, piid: u32) -> String {
+    format!("down get_properties {siid} {piid}")
+}
+
+pub fn write_property(siid: u32, piid: u32, value: &str) -> String {
+    format!("down set_properties {siid} {piid} {value}")
+}
 
 pub trait MiioLink {
     /// Run `ms` of virtual time.
     fn run(&mut self, ms: u64);
     fn host(&mut self) -> &mut MiioHost;
     fn now_ms(&self) -> u64;
+
+    /// The first exchange must name the selected product and remain compatible
+    /// with a host that has not probed service 91.
+    fn check_startup(&mut self) {
+        self.wait_line("get_down", 4000, 0).unwrap();
+        let text = self.host().lines_since("", 0).join("\r");
+        super::profile::assert_startup(&text);
+    }
 
     /// Answer the next poll with `line`; the `result` line that follows within two seconds.
     #[track_caller]
@@ -28,15 +45,24 @@ pub trait MiioLink {
     /// The value as text, or the code if it is not 0.
     #[track_caller]
     fn get(&mut self, siid: u32, piid: u32) -> String {
-        let r = self.ask(&format!("down get_properties {siid} {piid}"));
+        let r = self.ask(&read_property(siid, piid));
         let t = tokens(&r.split(' ').skip(1).collect::<Vec<_>>());
-        if t[2] == "0" { t[3].clone() } else { t[2].clone() }
+        if t[2] == "0" {
+            t[3].clone()
+        } else {
+            t[2].clone()
+        }
     }
     /// The code of the answer, 0 for a value that was taken.
     #[track_caller]
     fn set(&mut self, siid: u32, piid: u32, value: &str) -> i64 {
-        let r = self.ask(&format!("down set_properties {siid} {piid} {value}"));
+        let r = self.ask(&write_property(siid, piid, value));
         r.split(' ').nth(3).unwrap().parse().unwrap()
+    }
+    /// Require the device to accept a property write.
+    #[track_caller]
+    fn change(&mut self, siid: u32, piid: u32, value: &str) {
+        assert_eq!(self.set(siid, piid, value), 0, "{siid}:{piid} {value} refused");
     }
     /// Read `siid piid` every `every` ms until it equals `expected`. How long that took.
     fn wait_value(&mut self, siid: u32, piid: u32, expected: &str, limit: u64, every: u64) -> Result<u64, String> {

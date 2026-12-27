@@ -135,7 +135,7 @@ mod tests {
         }
     }
     #[test]
-    fn reload_bounds() {
+    fn the_reload_values_give_the_deadline_at_every_clock() {
         assert_eq!(
             Reload::for_clock(56_000_000),
             Some(Reload {
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(Reload::for_clock(100_001), None);
     }
     #[test]
-    fn feeds_and_latched_misses() {
+    fn a_missed_deadline_cannot_be_fed_again() {
         let mut d = Deadline::new(Mock::default());
         assert_eq!(d.feed(), Ok(()));
         assert_eq!(d.hw.calls, vec!["restart", "enable"]);
@@ -182,7 +182,7 @@ mod tests {
         assert_eq!(d.hw.calls, [] as [&str; 0]);
     }
     #[test]
-    fn classify_prefers_update_and_clears_only_compare() {
+    fn a_miss_goes_before_a_tick_and_stays_set() {
         let mut hw = Mock::default();
         hw.status.update = true;
         hw.status.compare = true;

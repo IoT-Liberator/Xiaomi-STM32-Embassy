@@ -2,8 +2,8 @@
 
 [Property and event lookup](MIIO_PARITY.md) · [Extensions by board and sensor](MIIO_EXTENSIONS.md#applicability) · [Purifier profiles](PURIFIER_PROFILES.md)
 
-All five applications use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
-[Front](../mcu/crates/link-service/src/host_link.rs) applies incoming settings and
+All five models use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
+[HostLink](../mcu/crates/link-service/src/host_link.rs) applies incoming settings and
 actions to the controller, converts application snapshots into wire values
 and exposes pending panel requests. The board supplies UART I/O, the clock,
 sensor data, storage and motor supervision.
@@ -30,7 +30,8 @@ capped at 99 per component. [Service 91](MIIO_EXTENSIONS.md#faults-and-identity)
 provides the full version. `down MIIO_model_req` and `down MIIO_mcu_version_req`
 repeat just the requested line, at any time: also before the start sequence is
 through, with the unit off and after a motor fault. Only the MCU update hold is
-silent. The [common test](FUNCTIONS.md) asks every model in these states.
+silent. The [common test](../sim/cortexsim/tests/functions/service_91.rs) requests the
+model line on each board in these states.
 
 ## Line exchange
 
@@ -79,7 +80,7 @@ A GET of `91:1` arms extension notifications and panel commissioning.
 The MCU sends extension changes in their own `properties_changed` lines,
 spaced by at least 200 ms. After 3 s without a poll reply it disarms,
 restarts identification and dismisses pairing and identify feedback.
-The application consumes `Front::take_qr` before `Front::take_identify`
+The application consumes `HostLink::take_qr` before `HostLink::take_identify`
 so disarming can cancel both. Direct reads and writes are handled even
 when unsolicited extension traffic is disabled.
 
@@ -90,28 +91,26 @@ guarantee a sensor reading or a board output.
 
 ## Application integration
 
-On 3H, [the control task](../mcu/apps/app-3h/src/control.rs) owns USART1,
-the settings controller and `Front::new`. It restores recognized
-[EEPROM settings](DRIVER_EEPROM.md) and publishes fan-clock demand through
-`DEMAND_HZ`. The [supervisor](../mcu/apps/app-3h/src/main.rs) runs on an
-interrupt executor. A [status word](../mcu/apps/app-3h/src/status.rs)
-preserves current levels and new assertions between passes. The motor
-[deadline](SUPERVISOR_DEADLINE.md) is independent of link scheduling.
-UART read and write errors delay the control task by 10 ms.
+The application passes the board's model to `HostLink::new`. It selects the
+[profile](../mcu/crates/profiles/src/wire.rs) that determines startup, bindings,
+report order and quiet properties. The same [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs)
+processes the sensor mailboxes, controller settings, [panel](PANEL_INPUT.md)
+and supervisor observations for all models. It holds demand at zero until
+[settings](DRIVER_EEPROM.md) are settled. The motor supervisor receives RPM.
+The 3H retains its whole-Hz curve resolution on the wire and in the ramp.
 
-For Elite, 4, 4 Pro and Smartmi, [Appliance](../mcu/apps/app-purifier/src/lib.rs)
-uses `Front::for_product` to select both the wire map and a matching
-nominal-RPM controller. The [main loop](../mcu/apps/app-purifier/src/main.rs)
-drains buffered input, applies local actions, supervises the requested RPM
-and supplies the resulting snapshot to `poll_tx`. These applications run in
-simulation. They have separate storage and [panel](PANEL_INPUT.md) paths.
+`FwVersion::running` reports the version retained in a signed header on the 3H
+when available. Otherwise the application reports the workspace version and
+the build number provided by the packaging tool.
 
 ## MCU update hold
 
 `down update_fw` suppresses further application traffic and requests zero
-motor demand. On **3H**, [the application](../mcu/apps/app-3h/src/control.rs)
+motor demand. The [application](../mcu/apps/purifier/src/runtime/update.rs)
+selects the receiver. On **3H**, the application
 silences the buzzer and waits for standstill or the 1 s stop deadline.
-It flushes UART, waits 5 ms, checks again and invokes [update entry](UPDATE_ENTRY.md).
+It allows up to 60 ms for the UART to drain, waits 5 ms and checks
+standstill and the deadline again before [update entry](UPDATE_ENTRY.md).
 The [stock bootloader](STOCK_BOOTLOADER.md) handles the transfer. After
 restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 
@@ -122,6 +121,8 @@ restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 ## Tests
 
 [Device tests](../mcu/crates/miio-device/tests/) exercise parsing, deadlines
-and acknowledgment handling. [Front tests](../mcu/crates/link-service/tests/)
-exercise controller effects and service 91. The simulation has separate [3H link](../sim/cortexsim/tests/link.rs)
-and [other product](../sim/cortexsim/tests/four_boards/start_and_link.rs) suites.
+and acknowledgment handling. [HostLink tests](../mcu/crates/link-service/tests/)
+exercise controller effects and service 91. The [link suite](../sim/cortexsim/tests/link.rs) shares startup,
+[host loss and noisy-link scenarios](../sim/cortexsim/tests/link/host_commands.rs)
+across all five boards. The [transfer image scenarios](../sim/cortexsim/tests/link/start_and_link.rs)
+add profile-specific settings and transfer checks.

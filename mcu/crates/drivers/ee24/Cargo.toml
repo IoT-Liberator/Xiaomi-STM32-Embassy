@@ -10,6 +10,7 @@ publish.workspace = true
 embedded-hal-async.workspace = true
 
 [dev-dependencies]
+embassy-futures.workspace = true
 proptest.workspace = true
 
 [lints]

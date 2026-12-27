@@ -127,12 +127,12 @@ mod tests {
     }
 
     #[test]
-    fn three_leds_two_bands_each() {
+    fn each_led_serves_two_bands() {
         assert_eq!([0, 1, 2, 3, 4, 5].map(led), [0, 0, 1, 1, 2, 2]);
     }
 
     #[test]
-    fn duty_follows_brightness() {
+    fn the_light_is_off_dim_or_bright_with_the_display() {
         assert_eq!([0, 1, 2].map(duty_percent), [0, 3, 10]);
     }
 }

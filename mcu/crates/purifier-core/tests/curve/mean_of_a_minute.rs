@@ -58,7 +58,7 @@ fn the_ring_wraps_after_sixty_entries() {
 }
 
 #[test]
-fn the_largest_sum_and_rounding_by_tenths() {
+fn the_mean_holds_the_largest_sum_and_rounds_to_tenths() {
     let (m, now) = filled(1_000, 60);
     assert_eq!(m.mean_x10(now - 1_000), Some(10_000));
     // 30 × 10 + 1 × 11 = 311 over 31 → 100.32… → 100 tenths after rounding (1003.2 → 1003).

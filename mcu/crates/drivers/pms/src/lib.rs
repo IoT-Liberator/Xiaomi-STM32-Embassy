@@ -1,4 +1,7 @@
 //! Frames of the particle sensors, found in a byte stream.
+//! The 3H uses `decode` directly through `Parser`. The low length byte
+//! must be 0x1C. Both bytes contribute to the checksum. For other OLED
+//! boards, product-inputs/src/particles.rs also requires a zero high byte.
 //! [`stock_h42`] is the conversion for header-0x42 sensors on every board.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -143,7 +146,7 @@ impl Reading {
 pub const REPORTED_MAX: u16 = 999;
 
 /// The conversion of the originals for header-0x42 sensors, before display limits
-/// (`0x0801FE28…0x0801FE98` in the 3H's firmware 17):
+/// (as in the 3H's firmware 17):
 /// `0.38 × raw / (0.62 - 0.0003 × raw)`, and 999 from 1000 on.
 ///
 /// The three exact results reflect floating-point truncation in the original
@@ -169,7 +172,8 @@ pub fn stock_h42(raw: u16) -> u16 {
     }
 }
 
-/// Validate exactly one frame.
+/// Validate exactly one frame. The 3H accepts any high length byte when
+/// the checksum covers it. See docs/DRIVER_PMS.md for the profile rules.
 #[must_use]
 pub fn decode(frame: &[u8; FRAME_LEN]) -> Option<Reading> {
     let kind = Kind::from_header(*frame.first()?)?;

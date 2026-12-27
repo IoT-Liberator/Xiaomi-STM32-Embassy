@@ -1,6 +1,6 @@
 Board: mb3
-Suite: particles
-Fails: auto_steps_are_those_of_the_original: steps:
+Suite: curve
+Fails: mb3::auto_steps_are_those_of_the_original: wrong steps:
 
 --- a/mcu/crates/purifier-core/src/hz_speed_table.rs
 +++ b/mcu/crates/purifier-core/src/hz_speed_table.rs
@@ -11,5 +11,5 @@ Fails: auto_steps_are_those_of_the_original: steps:
 -const STOCK_MARGIN: u16 = 7;
 +const STOCK_MARGIN: u16 = 0;
  
- impl SpeedTableRaw {
-     /// Step of the 3H for a reading, 0 to 6, and whether it is near a limit. Step 1 is
+ /// Additional automatic step and calibrated thresholds from the 3H.
+ #[derive(Clone, Copy, PartialEq, Eq)]

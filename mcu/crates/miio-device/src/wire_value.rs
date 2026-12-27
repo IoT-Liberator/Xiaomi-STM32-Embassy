@@ -5,7 +5,7 @@ use crate::text::Writer;
 use crate::{CURVE_FIELDS, LastStop};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Spell {
+pub(crate) enum WireValue {
     Bool(bool),
     Num(u16),
     Deci(i16),
@@ -15,7 +15,7 @@ pub(crate) enum Spell {
     Word(&'static str),
     /// `"35,75,115,150,250"`.
     Bands([u16; 5]),
-    /// `"%x:%x:%x:%x:%x:%x:%x"` of the UID, last byte first (v17 `0x0800CECA`).
+    /// `"%x:%x:%x:%x:%x:%x:%x"` of the UID, last byte first (as v17 sends it).
     Uid([u8; 7]),
     /// `"%02X:…"` of the UID, first byte first.
     UidText([u8; 7]),
@@ -41,24 +41,42 @@ pub(crate) enum Spell {
 
 /// A counter as MIIO carries it: the stock grammar's integers stop at `i32::MAX`, so a larger
 /// value (an erased EEPROM cell reads `0xFFFF_FFFF`) is no value at all.
-pub(crate) fn big(value: u32) -> Option<Spell> {
-    (value <= i32::MAX.unsigned_abs()).then_some(Spell::Big(value))
+pub(crate) fn big(value: u32) -> Option<WireValue> {
+    (value <= i32::MAX.unsigned_abs()).then_some(WireValue::Big(value))
 }
 
-pub(crate) fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), ()> {
+pub(crate) fn write_value(writer: &mut Writer<'_>, spell: WireValue) -> Result<(), ()> {
     match spell {
-        Spell::Bool(true) => writer.str("true"),
-        Spell::Bool(false) => writer.str("false"),
-        Spell::Num(value) => writer.u16(value),
-        Spell::Deci(value) => writer.deci(value),
-        Spell::Int(value) => writer.i32(value),
-        Spell::Big(value) => writer.u32(value),
-        Spell::Word(word) => {
+        WireValue::Bool(true) => writer.str("true"),
+        WireValue::Bool(false) => writer.str("false"),
+        WireValue::Num(value) => writer.u16(value),
+        WireValue::Deci(value) => writer.deci(value),
+        WireValue::Int(value) => writer.i32(value),
+        WireValue::Big(value) => writer.u32(value),
+        WireValue::Word(word) => {
             writer.byte(b'"')?;
             writer.str(word)?;
             writer.byte(b'"')
         }
-        Spell::Bands(bands) => {
+        WireValue::Image(len, crc) => {
+            writer.byte(b'"')?;
+            writer.u32(len)?;
+            writer.byte(b',')?;
+            hex_fixed(writer, &crc.to_be_bytes())?;
+            writer.byte(b'"')
+        }
+        WireValue::Version(major, minor, patch, build) => {
+            writer.byte(b'"')?;
+            writer.u16(major)?;
+            writer.byte(b'.')?;
+            writer.u16(minor)?;
+            writer.byte(b'.')?;
+            writer.u16(patch)?;
+            writer.byte(b'+')?;
+            hex_fixed(writer, &build.to_be_bytes())?;
+            writer.byte(b'"')
+        }
+        WireValue::Bands(bands) => {
             writer.byte(b'"')?;
             for (index, value) in bands.into_iter().enumerate() {
                 if index > 0 {
@@ -68,8 +86,8 @@ pub(crate) fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), (
             }
             writer.byte(b'"')
         }
-        Spell::Uid(uid) => hex_list(writer, uid.iter().rev().copied()),
-        Spell::UidText(uid) => {
+        WireValue::Uid(uid) => hex_list(writer, uid.iter().rev().copied()),
+        WireValue::UidText(uid) => {
             writer.byte(b'"')?;
             for (index, byte) in uid.into_iter().enumerate() {
                 if index > 0 {
@@ -81,14 +99,14 @@ pub(crate) fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), (
             }
             writer.byte(b'"')
         }
-        Spell::Page(page) => hex_list(writer, page.into_iter()),
-        Spell::Quoted(value) => {
+        WireValue::Page(page) => hex_list(writer, page.into_iter()),
+        WireValue::Quoted(value) => {
             writer.byte(b'"')?;
             writer.u16(value)?;
             writer.byte(b'"')
         }
-        Spell::Csv(fields) => write_csv(writer, &fields),
-        Spell::LastStop(last) => {
+        WireValue::Csv(fields) => write_csv(writer, &fields),
+        WireValue::LastStop(last) => {
             writer.byte(b'"')?;
             writer.u16(last.cause.into())?;
             match last.note {
@@ -102,35 +120,17 @@ pub(crate) fn write_value(writer: &mut Writer<'_>, spell: Spell) -> Result<(), (
             }
             writer.byte(b'"')
         }
-        Spell::Image(len, crc) => {
-            writer.byte(b'"')?;
-            writer.u32(len)?;
-            writer.byte(b',')?;
-            hex_fixed(writer, &crc.to_be_bytes())?;
-            writer.byte(b'"')
-        }
-        Spell::Version(major, minor, patch, build) => {
-            writer.byte(b'"')?;
-            writer.u16(major)?;
-            writer.byte(b'.')?;
-            writer.u16(minor)?;
-            writer.byte(b'.')?;
-            writer.u16(patch)?;
-            writer.byte(b'+')?;
-            hex_fixed(writer, &build.to_be_bytes())?;
-            writer.byte(b'"')
-        }
-        Spell::Hex(bytes, len) => {
+        WireValue::Hex(bytes, len) => {
             writer.byte(b'"')?;
             hex_fixed(writer, bytes.get(..usize::from(len)).unwrap_or_default())?;
             writer.byte(b'"')
         }
-        Spell::Kind(header) => {
+        WireValue::Kind(header) => {
             writer.str("\"H")?;
             hex_fixed(writer, &[header])?;
             writer.byte(b'"')
         }
-        Spell::Cola(cola) => {
+        WireValue::Cola(cola) => {
             writer.byte(b'"')?;
             let (first, second) = cola.split_at(16);
             for half in [first, second] {

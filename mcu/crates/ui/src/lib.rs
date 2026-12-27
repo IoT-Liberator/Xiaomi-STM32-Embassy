@@ -6,7 +6,7 @@
 //! - [`screens`]: every screen, drawn whole.
 //! - [`ui`]: the layer stack, panel brightness, wake, dimming and burn-in shift.
 //!
-//! Fonts (Inter, SIL OFL 1.1), icons and pictures are prerendered by `assets/gen.py` into
+//! Fonts (Inter, SIL OFL 1.1), icons and pictures are prerendered by `assets/src/main.rs` into
 //! [`assets`] and [`art`]; only rings are antialiased at run time.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -25,6 +25,8 @@ mod effect;
 mod feedback;
 pub mod fmt;
 pub mod gfx;
+pub mod keys;
+pub mod panel;
 pub use effect::{Edge, Effect};
 mod profile;
 pub use pairing_qr as qr;

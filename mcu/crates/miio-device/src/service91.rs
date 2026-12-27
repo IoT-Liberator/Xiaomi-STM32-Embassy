@@ -1,13 +1,20 @@
 //! Service 91, our extension of the MIIO properties: its values, which ids exist, and which values
 //! are reported. The caller fills a [`Service91`], the replies and the reports read it.
+//!
+//! For a GET, `line.rs` parses `DownGet`, then `device/downlink.rs` queues
+//! `DueReply::Get` and writes the result. The lookup here chooses the
+//! spelling in `wire_value.rs`. For 91:5, `link-service/src/version.rs` selects
+//! the installed version and `host_link/report_state.rs` supplies the tuple.
+//! For an executable request and reply with and without a slot header,
+//! see `mcu/crates/link-service/tests/service91.rs`.
 
-use crate::wire_value::Spell;
+use crate::wire_value::WireValue;
 
 /// Fields of the curve state, 91:30.
 pub const CURVE_FIELDS: usize = 16;
 /// The `MIoT` service of our extensions (`docs/MIIO_EXTENSIONS.md`): 91, away from the services
 /// stock devices use.
-pub const EXT_SIID: u16 = 91;
+pub const EXTENSION_SERVICE: u16 = 91;
 /// Fields of 91:30 that change on their own and are read by GET, not reported.
 const CURVE_RUNNING: usize = 3;
 /// Extension version answered at 91:1.
@@ -16,8 +23,8 @@ pub const EXTENSION_VERSION: u16 = 1;
 /// Service 91 values (`docs/MIIO_EXTENSIONS.md` §3). `None` is answered [`crate::code::FAILED`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Service91 {
-    /// 91:2, capability bits ([`caps`]).
-    pub caps: u16,
+    /// 91:2, capability bits ([`capabilities`]).
+    pub capabilities: u16,
     /// 91:3, one bit per fault code.
     pub faults: u16,
     /// 91:4, length and CRC-32 of the running image.
@@ -42,6 +49,38 @@ pub struct Service91 {
     pub curve: Option<[Option<i32>; CURVE_FIELDS]>,
 }
 
+/// Service 91 values (`MIIO_EXTENSIONS.md` §3). The write-only ids have none.
+pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<WireValue> {
+    if siid != EXTENSION_SERVICE {
+        return None;
+    }
+    match piid {
+        1 => Some(WireValue::Num(EXTENSION_VERSION)),
+        2 => Some(WireValue::Num(ext.capabilities)),
+        3 => Some(WireValue::Num(ext.faults)),
+        4 => ext.image.map(|(len, crc)| WireValue::Image(len, crc)),
+        5 => {
+            let (major, minor, patch, build) = ext.version;
+            Some(WireValue::Version(major, minor, patch, build))
+        }
+        6 => ext.uid.map(|uid| WireValue::Hex(uid, 12)),
+        7 => Some(WireValue::LastStop(ext.last_stop)),
+        10 => ext.pm1.map(WireValue::Num),
+        11 => ext.pm10.map(WireValue::Num),
+        12 => ext.sensor_fan.map(WireValue::Num),
+        13 => ext.sensor_serial.map(|words| {
+            let mut bytes = [0u8; 12];
+            for (dst, word) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(words) {
+                *dst = word.to_be_bytes();
+            }
+            WireValue::Hex(bytes, 10)
+        }),
+        14 => ext.sensor_kind.map(WireValue::Kind),
+        30 => ext.curve.map(WireValue::Csv),
+        _ => None,
+    }
+}
+
 /// How the previous run of the controller ended (91:7).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LastStop {
@@ -54,7 +93,7 @@ pub struct LastStop {
 }
 
 /// Capability bits of 91:2.
-pub mod caps {
+pub mod capabilities {
     /// 91:20, the pairing code.
     pub const PAIRING_CODE: u16 = 1;
     /// 91:30–91:33, the curves.
@@ -111,38 +150,6 @@ pub(crate) fn service91_merge(into: &mut Service91Report, sent: Service91Report)
     }
     if sent.curve.is_some() {
         into.curve = sent.curve;
-    }
-}
-
-/// Service 91 values (`MIIO_EXTENSIONS.md` §3). The write-only ids have none.
-pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<Spell> {
-    if siid != EXT_SIID {
-        return None;
-    }
-    match piid {
-        1 => Some(Spell::Num(EXTENSION_VERSION)),
-        2 => Some(Spell::Num(ext.caps)),
-        3 => Some(Spell::Num(ext.faults)),
-        4 => ext.image.map(|(len, crc)| Spell::Image(len, crc)),
-        5 => {
-            let (major, minor, patch, build) = ext.version;
-            Some(Spell::Version(major, minor, patch, build))
-        }
-        6 => ext.uid.map(|uid| Spell::Hex(uid, 12)),
-        7 => Some(Spell::LastStop(ext.last_stop)),
-        10 => ext.pm1.map(Spell::Num),
-        11 => ext.pm10.map(Spell::Num),
-        12 => ext.sensor_fan.map(Spell::Num),
-        13 => ext.sensor_serial.map(|words| {
-            let mut bytes = [0u8; 12];
-            for (dst, word) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(words) {
-                *dst = word.to_be_bytes();
-            }
-            Spell::Hex(bytes, 10)
-        }),
-        14 => ext.sensor_kind.map(Spell::Kind),
-        30 => ext.curve.map(Spell::Csv),
-        _ => None,
     }
 }
 

@@ -1,0 +1,116 @@
+//! A bad climate reading must never refresh the age of the last good one.
+//! The SHT3x measures periodically. The SHT4x takes one sample on request.
+use crate::harness::unit::{MiioLink, Setup, Slot, Unit, both};
+
+fn faults(u: &mut Unit) -> u32 {
+    u.get(91, 3).parse().unwrap()
+}
+
+fn readings(u: &mut Unit) -> [String; 2] {
+    [u.ids().temperature, u.ids().humidity].map(|(s, p)| u.get(s, p))
+}
+
+fn set_fault(u: &mut Unit, silent: bool, corrupt: bool) -> u64 {
+    let board = u.transfer();
+    macro_rules! configure {
+        ($device:expr) => {{
+            let mut sensor = $device.borrow_mut();
+            sensor.corrupt_crc = corrupt;
+            sensor.silent = silent;
+            sensor.temp_deci_c = 300;
+            sensor.rh_permille = 700;
+            sensor.frames_read
+        }};
+    }
+    if let Some(device) = &board.sht3x {
+        configure!(device)
+    } else {
+        configure!(board.sht4x.as_ref().unwrap())
+    }
+}
+
+fn rejected(silent: bool) {
+    let mut u = Unit::new(Setup::default());
+    u.on();
+    let before = readings(&mut u);
+    assert_eq!(faults(&mut u) & 8, 0);
+    let count = set_fault(&mut u, silent, !silent);
+    // A previous sample may remain visible until the five-second freshness limit.
+    for _ in 0..14 {
+        u.run(500);
+        for (sample, valid) in readings(&mut u).iter().zip(&before) {
+            assert!(sample == valid || sample == "-4004", "corrupt reading reported: {sample}");
+        }
+    }
+    assert_eq!(readings(&mut u), ["-4004", "-4004"], "stale climate values");
+    assert_eq!(faults(&mut u) & 8, 8);
+    let end = set_fault(&mut u, false, false);
+    if !silent {
+        assert!(end > count, "no corrupt frame reached the controller");
+    }
+    u.run(4000);
+    assert_eq!(faults(&mut u) & 8, 0);
+    let after = readings(&mut u);
+    assert_ne!(before, after);
+    assert!(after.iter().all(|v| v.parse::<f32>().is_ok_and(|n| n > 0.0)));
+    assert_eq!(u.resets(), 0);
+}
+
+pub fn corrupt_climate_frames_expire_and_valid_measurements_resume() {
+    rejected(false);
+}
+
+pub fn a_silent_climate_sensor_raises_and_clears_the_fault() {
+    rejected(true);
+}
+
+pub fn periodic_measurement_resumes_after_the_sensor_loses_its_mode() {
+    let mut u = Unit::new(Setup::default());
+    let sensor = u.transfer().sht3x.clone().unwrap();
+    let starts = sensor.borrow().start_commands;
+    assert!(starts > 0);
+    let before = readings(&mut u);
+    sensor.borrow_mut().lose_mode();
+    sensor.borrow_mut().temp_deci_c = 300;
+    u.run(8000);
+    assert!(sensor.borrow().start_commands > starts, "periodic mode was not restarted");
+    assert_eq!(faults(&mut u) & 8, 0);
+    assert_ne!(readings(&mut u)[0], before[0]);
+    assert_eq!(u.resets(), 0);
+}
+
+pub fn a_blocked_second_bus_leaves_storage_working_and_recovers() {
+    let mut u = Unit::silent(Setup::default());
+    let bus = u.buses()[1];
+    both!(u, b => b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, u32::MAX));
+    u.run(8000);
+    let sound = u.ids().sound;
+    let original = u.get(sound.0, sound.1);
+    let writes = both!(u, b => b.ee.borrow().data_writes);
+    let wanted = if original == "true" { "false" } else { "true" };
+    assert!(u.keeps(sound, wanted));
+    u.run(3000);
+    assert!(both!(u, b => b.ee.borrow().data_writes) > writes);
+    assert_eq!(faults(&mut u) & 32, 0, "storage fault on a separate bus");
+    let temperature = u.ids().temperature;
+    if u.id == "mb3" {
+        assert!(u.number(temperature).is_some());
+    } else {
+        assert_eq!(faults(&mut u) & 8, 8);
+        assert!(u.number(temperature).is_none());
+    }
+    both!(u, b => b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, 0));
+    if let Slot(s) = &mut u.board {
+        let before = s.b.touch.borrow().status_reads;
+        s.touch(true);
+        s.run(200);
+        s.touch(false);
+        s.run(500);
+        assert!(s.b.touch.borrow().status_reads > before);
+    }
+    u.run(8000);
+    assert_eq!(faults(&mut u) & (8 | 32), 0);
+    assert!(u.number(temperature).is_some());
+    assert_eq!(u.get(sound.0, sound.1), wanted);
+    assert_eq!(u.resets(), 0);
+}

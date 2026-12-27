@@ -23,7 +23,7 @@ impl Interface for Recorder {
 }
 
 #[test]
-fn startup_uses_board_specific_order_and_includes_the_post_power_command() {
+fn each_panel_starts_in_its_own_order_and_with_its_own_pauses() {
     for model in [Variant::Elite, Variant::Fourth] {
         let mut bus = Recorder::default();
         block_on(model.initialize(&mut &mut bus)).unwrap();
@@ -61,7 +61,7 @@ fn startup_uses_board_specific_order_and_includes_the_post_power_command() {
 }
 
 #[test]
-fn contrast_levels_and_power_follow_the_selected_panel() {
+fn each_panel_has_its_own_contrast() {
     for (model, bright, dim) in [(Variant::Elite, 0xff, 0x40), (Variant::Fourth, 0x80, 0x10)] {
         let mut bus = Recorder::default();
         for level in [Brightness::Bright, Brightness::Off, Brightness::Dim] {

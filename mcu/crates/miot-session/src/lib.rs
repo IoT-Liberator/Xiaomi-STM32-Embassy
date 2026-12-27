@@ -1,0 +1,72 @@
+//! Numeric MIoT sessions for controllers that retain their original loader.
+//! The caller owns hardware and policy. There is no update handler.
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod identity;
+mod numeric;
+mod session;
+mod wire;
+
+pub use identity::Identity;
+pub use session::{Fields, Link, Reports};
+pub use wire::{Frame, UartTx};
+
+/// Status codes used by the appliance property handlers.
+pub mod code {
+    pub use miio_device::code::*;
+
+    /// A compact appliance returned a bare status for a missing handler.
+    pub const NO_HANDLER: i32 = -4006;
+}
+
+/// A scalar exchanged with the appliance logic.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Value {
+    /// Boolean literal.
+    Bool(bool),
+    /// Bare signed decimal integer.
+    Int(i32),
+    /// Signed decimal measurement in tenths of the reported unit.
+    DecimalTenths(i16),
+    /// Quoted protocol keyword from the application's static vocabulary.
+    Text(&'static str),
+    /// Value present but outside the supported scalar types.
+    Unsupported,
+}
+
+/// Typed property access. A successful write changes the application model only.
+/// Cloning must produce independent state. A SET batch is staged until its
+/// complete reply fits the radio line. Property writes must have no I/O effects.
+pub trait Properties: Clone {
+    /// Exact model whose settings this instance owns.
+    fn model(&self) -> &'static str;
+
+    /// Apply a numeric action if this model has an action handler.
+    fn action(&mut self, _siid: u16, _aiid: u16) -> Result<(), i32> {
+        Err(code::NO_HANDLER)
+    }
+
+    /// Take the next pending event in protocol order.
+    fn take_event(&mut self) -> Option<(u16, u16)> {
+        None
+    }
+
+    /// Observe the radio's network status, independent of physical connectivity.
+    fn set_cloud(&mut self, _connected: bool) {}
+
+    /// Available change reports in application-defined order.
+    fn report_fields(&self) -> Fields {
+        &[]
+    }
+
+    /// Read a numeric MIoT property.
+    fn read_numeric(&self, _siid: u16, _piid: u16) -> Result<Value, i32> {
+        Err(code::NOT_FOUND)
+    }
+
+    /// Apply a numeric MIoT setting.
+    fn write_numeric(&mut self, _siid: u16, _piid: u16, _value: Value) -> Result<(), i32> {
+        Err(code::UNKNOWN)
+    }
+}

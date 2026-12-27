@@ -1,7 +1,7 @@
-//! Rows of docs/FUNCTIONS.md: the settings the unit keeps and the readings it gives to every
+//! Rows of model_expectations.md: the settings the unit keeps and the readings it gives to every
 //! host, original or ours.
 
-use crate::harness::any_board::{MiioLink, Setup, Unit, both};
+use crate::harness::unit::{MiioLink, Setup, Unit, both};
 
 /// Use of the filter on its tag, whichever way the board holds its reader.
 trait Tagged {
@@ -58,7 +58,7 @@ pub fn used_filter_hours() -> bool {
     let mut u = Unit::new(Setup::default());
     u.on();
     let hours = u.ids().hours;
-    let set = if matches!(u.id, "mb3" | "za1") { (9, 2) } else { (10, 1) };
+    let set = u.expected().set_filter_hours;
     for h in [100u32, 0] {
         if !u.accepts(set.0, set.1, &h.to_string()) {
             return false;
@@ -78,7 +78,7 @@ pub fn used_filter_hours() -> bool {
 pub fn cleaned_air_and_mean_pm25() -> bool {
     let mut u = Unit::new(Setup::default());
     u.on();
-    let [air, mean] = if matches!(u.id, "mb3" | "za1") { [(13, 1), (13, 2)] } else { [(11, 1), (11, 2)] };
+    let [air, mean] = u.expected().cleaned_air;
     let before = u.get(air.0, air.1);
     u.run(310_000);
     let after = u.get(air.0, air.1);

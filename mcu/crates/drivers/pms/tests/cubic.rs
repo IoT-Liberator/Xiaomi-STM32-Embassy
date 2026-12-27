@@ -32,7 +32,7 @@ fn requests_have_valid_checksums() {
 }
 
 #[test]
-fn bench_answers_give_the_identity() {
+fn recorded_answers_between_noise_give_the_identity() {
     // A Plantower frame tail and noise before, between and after the answers.
     let mut s = vec![0x43, 0x4D, 0x00, 0x1C, 0x16, 0x99];
     s.extend_from_slice(VERSION);
@@ -55,7 +55,7 @@ fn bench_answers_give_the_identity() {
 }
 
 #[test]
-fn bad_checksum_and_out_of_range_are_ignored() {
+fn a_wrong_checksum_and_an_impossible_coefficient_are_ignored() {
     let mut bad = CALIBRATION.to_vec();
     bad[4] ^= 1;
     assert!(parse(&bad).is_empty());
@@ -83,12 +83,17 @@ fn uncalibrate_divides_by_the_coefficient() {
 }
 
 proptest! {
- #[test] fn arbitrary_no_panic(s in prop::collection::vec(any::<u8>(), 0..2048)) { let _ = parse(&s); }
- #[test] fn answer_survives_any_prefix(prefix in prop::collection::vec(any::<u8>(), 0..80)) {
-     let mut s = prefix;
-     s.extend_from_slice(&[0; 60]);
-     s.extend_from_slice(SERIAL);
-     let answers = parse(&s);
-     prop_assert_eq!(answers.last().map(|a| a.0), Some(0x1F));
- }
+    #[test]
+    fn any_bytes_are_parsed_without_a_panic(s in prop::collection::vec(any::<u8>(), 0..2048)) {
+        let _ = parse(&s);
+    }
+
+    #[test]
+    fn an_answer_is_found_after_any_bytes(prefix in prop::collection::vec(any::<u8>(), 0..80)) {
+        let mut s = prefix;
+        s.extend_from_slice(&[0; 60]);
+        s.extend_from_slice(SERIAL);
+        let answers = parse(&s);
+        prop_assert_eq!(answers.last().map(|a| a.0), Some(0x1F));
+    }
 }

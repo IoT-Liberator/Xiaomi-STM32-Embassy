@@ -36,7 +36,6 @@ pub struct Statistics {
 pub struct Accounting<const EVERY: u32> {
     account: FilterAccount,
     passes: u32,
-    last_uid: Option<[u8; 7]>,
     seeded_by: Option<[u8; 7]>,
 }
 
@@ -47,7 +46,6 @@ impl<const EVERY: u32> Accounting<EVERY> {
         Self {
             account: FilterAccount::from_stored(used_s, max_hours),
             passes: 0,
-            last_uid: None,
             seeded_by: None,
         }
     }
@@ -60,10 +58,11 @@ impl<const EVERY: u32> Accounting<EVERY> {
         known: Option<[u8; 7]>,
         accept: impl FnOnce(bool, u32, u32) -> bool,
     ) -> Option<Decision> {
-        if self.last_uid == Some(tag.uid) {
+        if self.seeded_by == Some(tag.uid) {
             return None;
         }
-        self.last_uid = Some(tag.uid);
+        // A new UID cancels write-back immediately. Only a complete read
+        // consumes that replacement, so a later valid sample can seed it.
         self.seeded_by = None;
         let tag_s = tag.use_s?;
         let other_filter = known.is_some_and(|uid| uid != tag.uid);

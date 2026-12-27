@@ -37,10 +37,11 @@ pub fn patch(tree: &Path, patch: &Path, reverse: bool) -> Result<()> {
 
 /// Bring the copy up to date with the tracked sources. A file that is the same
 /// keeps its time, so that Cargo reuses the last build of the copy.
-pub fn copy(repository: &Path, to: &Path) -> Result<()> {
+pub fn copy(repository: &Path, to: &Path, directories: &[&str]) -> Result<()> {
     let list = Command::new("git")
         .current_dir(repository)
-        .args(["ls-files", "-z", "mcu"])
+        .args(["ls-files", "-z", "--"])
+        .args(directories)
         .output()
         .context("list the sources")?;
     ensure!(list.status.success(), "the sources are not in Git");
@@ -58,7 +59,9 @@ pub fn copy(repository: &Path, to: &Path) -> Result<()> {
         }
         wanted.push(into);
     }
-    prune(&to.join("mcu"), &wanted)?;
+    for directory in directories {
+        prune(&to.join(directory), &wanted)?;
+    }
     fs::write(to.join("mcu").join(DEFECT), "")?;
     Ok(())
 }
@@ -100,5 +103,5 @@ pub fn build(copy: &Path, board: Board, opts: CargoOpts) -> Result<PathBuf> {
         .join(board.id())
         .join(cargo::TARGET)
         .join("release")
-        .join(board.app()))
+        .join(crate::board::APP))
 }

@@ -52,6 +52,7 @@ const SHIFTS: [(i32, i32); 8] = [
 ];
 
 /// The screen state.
+#[derive(Clone)]
 pub struct Ui {
     profile: Profile,
     /// Feedback, visible from `.1` until `.2`.
@@ -180,7 +181,7 @@ impl Ui {
         now < self.awake_until
     }
 
-    fn update_band(&mut self, pm: Option<u16>) -> u8 {
+    pub(crate) fn update_band(&mut self, pm: Option<u16>) -> u8 {
         let Some(pm) = pm else { return self.band };
         let mut band = 0;
         for (i, &edge) in BAND_EDGES.iter().enumerate() {

@@ -1,8 +1,10 @@
 # Buzzer and identify feedback
 
-All five models drive their buzzer. [app-3h](../mcu/apps/app-3h/src/beep.rs)
-connects the [shared scheduler](../mcu/crates/panel-service/src/outputs.rs) to its
-output. The other four play [notes](#elite-4-4-pro-and-smartmi).
+The [buzzer driver](../mcu/boards/purifier-boards/src/drivers/buzzer/mod.rs)
+configures a PWM channel and sets the period and duty on all five boards.
+The [3H task](../mcu/apps/purifier/src/ui/buzzer.rs) switches a fixed pitch on
+and off under the [panel scheduler](../mcu/crates/ui/src/panel/outputs.rs).
+The other four play [sequences of notes](#elite-4-4-pro-and-smartmi).
 
 ## 3H behavior
 
@@ -19,9 +21,9 @@ output. The other four play [notes](#elite-4-4-pro-and-smartmi).
 
 ## Elite, 4, 4 Pro and Smartmi
 
-One [driver](../mcu/boards/purifier-ports/src/board/buzzer.rs) serves the four
-boards. The timer's interrupt counts the periods of each note, so that drawing
-the display does not stretch it. The duty cycle is 50%.
+The [sequencer](../mcu/boards/purifier-boards/src/drivers/buzzer/sequence.rs)
+counts timer periods in the interrupt handler so that drawing the display
+does not stretch a note. The duty cycle is 50%.
 
 | Model | Output |
 | --- | --- |
@@ -29,8 +31,10 @@ the display does not stretch it. The duty cycle is 50%.
 | 4, Smartmi | TIM8 channel 3 on PC8 |
 | 4 Pro | TIM8 channel 4 on PC9. PB14 goes high with the first tone and stays high |
 
-[Each model](../mcu/crates/profiles/src/tone.rs) has the tones of its original
-firmware. The table gives pitch in Hz and length in ms.
+The [tone profiles](../mcu/crates/profiles/src/tone.rs) define the
+requests below. Pitch is in Hz and length in ms. The timer rounds each
+period down to a whole microsecond, so the output pitch can be slightly
+higher than requested.
 
 | Cause | Elite | 4 | 4 Pro | Smartmi |
 | --- | --- | --- | --- | --- |
@@ -45,13 +49,20 @@ firmware. The table gives pitch in Hz and length in ms.
 | Child lock on or off | 2445 | 3171, three times 100 | 1976, three times 61 | silent |
 | Controller update offered | 2445 | 3171, twice 100 | 1976, twice 61 | silent |
 
+An update can cut a request short. In the [update scenario](../sim/cortexsim/tests/buzzer.rs)
+with the fan running, Elite starts the PA1 strike. The
+[file receiver](../mcu/boards/purifier-boards/src/boot/receive.rs)
+silences the driver before the 6 ms pulse completes. No 2445 Hz waveform
+appears in that run. On 4 and 4 Pro the update offer produces a tone.
+Smartmi does not request one.
+
 The buzzer preference mutes all of them. On 4 and 4 Pro the child lock's tone
 sounds nevertheless. A new tone replaces the one that sounds. Faults silence it.
 The identify chirp sounds on every model whatever the preference.
 
 ## Electrical output and limits
 
-The [3H driver](../mcu/boards/board-3h/src/buzzer.rs) configures PC8 as AF3
+The [fixed-tone output](../mcu/boards/purifier-boards/src/drivers/buzzer/fixed.rs) configures PC8 as AF3
 push-pull and TIM8 channel 3 in PWM mode 1. The target frequency is 3100 Hz
 and the duty cycle is 50%. The timer runs at the APB2 timer clock with a
 period of `floor(clock / 3100)` ticks. Compare preload is disabled. Writing
@@ -59,6 +70,6 @@ zero to CCR3 drives the pin low while the timer keeps running.
 
 [Fault handlers](FAULT_STOP.md) stop the fan before silencing the buzzer. A
 CPU stall without a handler can leave a tone active. The [fan deadline](SUPERVISOR_DEADLINE.md)
-does not gate TIM8. The [simulation suite](../sim/cortexsim/tests/buzzer.rs)
-observes timer registers. It cannot establish the output stage's current,
+does not gate TIM8 or TIM14. The [simulation suite](../sim/cortexsim/tests/buzzer.rs)
+observes timer registers and pin waveforms. It cannot establish the output stage's current,
 the sound level or whether the low level is electrically silent.

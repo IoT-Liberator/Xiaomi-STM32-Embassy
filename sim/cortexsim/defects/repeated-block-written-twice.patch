@@ -1,15 +1,15 @@
 Board: meb1
-Suite: elite
-Fails: asks_again_for_a_disturbed_block: after all that
+Suite: update
+Fails: meb1::asks_again_for_a_disturbed_block: after all that
 
 --- a/mcu/crates/purifier-core/src/xmodem.rs
 +++ b/mcu/crates/purifier-core/src/xmodem.rs
 @@ -108,7 +108,7 @@
              self.started = true;
-             Got::Block
+             Received::Block
          } else if self.started && number == self.next.wrapping_sub(1) {
--            Got::Again
-+            Got::Block
+-            Received::Again
++            Received::Block
          } else {
-             Got::Bad
+             Received::Bad
          }

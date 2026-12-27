@@ -20,7 +20,7 @@ const BLOCK: usize = DATA + 5;
 
 /// What a byte has brought.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Got {
+pub enum Received {
     /// Nothing yet.
     More,
     /// The next block, in [`Receiver::data`].
@@ -77,18 +77,18 @@ impl Receiver {
     }
 
     /// Take a byte.
-    pub fn byte(&mut self, byte: u8) -> Got {
+    pub fn byte(&mut self, byte: u8) -> Received {
         if self.len == 0 {
             let cancels = core::mem::take(&mut self.cancels);
             match byte {
                 SOH => {}
-                EOT => return Got::End,
-                CAN if cancels > 0 => return Got::Cancelled,
+                EOT => return Received::End,
+                CAN if cancels > 0 => return Received::Cancelled,
                 CAN => {
                     self.cancels = 1;
-                    return Got::More;
+                    return Received::More;
                 }
-                _ => return Got::More,
+                _ => return Received::More,
             }
         }
         if let Some(place) = self.block.get_mut(self.len) {
@@ -96,21 +96,21 @@ impl Receiver {
         }
         self.len = self.len.saturating_add(1);
         if self.len < BLOCK {
-            return Got::More;
+            return Received::More;
         }
         self.len = 0;
         let [_, number, complement, .., high, low] = self.block;
         if number != !complement || crc(self.data()) != u16::from_be_bytes([high, low]) {
-            return Got::Bad;
+            return Received::Bad;
         }
         if number == self.next {
             self.next = self.next.wrapping_add(1);
             self.started = true;
-            Got::Block
+            Received::Block
         } else if self.started && number == self.next.wrapping_sub(1) {
-            Got::Again
+            Received::Again
         } else {
-            Got::Bad
+            Received::Bad
         }
     }
 }
@@ -140,33 +140,33 @@ mod tests {
         b.extend(crc(&[fill; DATA]).to_be_bytes());
         b
     }
-    fn feed(r: &mut Receiver, bytes: &[u8]) -> Got {
-        let got: Vec<Got> = bytes.iter().map(|b| r.byte(*b)).collect();
-        let early = got.iter().rev().skip(1).filter(|g| **g != Got::More);
+    fn feed(r: &mut Receiver, bytes: &[u8]) -> Received {
+        let got: Vec<Received> = bytes.iter().map(|b| r.byte(*b)).collect();
+        let early = got.iter().rev().skip(1).filter(|g| **g != Received::More);
         assert_eq!(early.count(), 0, "{got:?}");
-        got.last().copied().unwrap_or(Got::More)
+        got.last().copied().unwrap_or(Received::More)
     }
 
     #[test]
-    fn blocks_in_order_wrap_and_end() {
+    fn blocks_in_order_are_taken_past_number_255_until_the_end() {
         assert_eq!(crc(b"123456789"), 0x31C3);
         let mut r = Receiver::new();
         for n in (0..=255).cycle().skip(1).take(600) {
-            assert_eq!(feed(&mut r, &block(n, n ^ 0x5a)), Got::Block);
+            assert_eq!(feed(&mut r, &block(n, n ^ 0x5a)), Received::Block);
             assert_eq!(r.data(), [n ^ 0x5a; DATA]);
         }
-        assert_eq!(r.byte(EOT), Got::End);
+        assert_eq!(r.byte(EOT), Received::End);
     }
 
     #[test]
     fn a_repeated_block_is_told_from_a_lost_one() {
         let mut r = Receiver::new();
         // Before the first block there is none to repeat.
-        assert_eq!(feed(&mut r, &block(0, 1)), Got::Bad);
-        assert_eq!(feed(&mut r, &block(1, 1)), Got::Block);
-        assert_eq!(feed(&mut r, &block(1, 1)), Got::Again);
-        assert_eq!(feed(&mut r, &block(3, 3)), Got::Bad);
-        assert_eq!(feed(&mut r, &block(2, 2)), Got::Block);
+        assert_eq!(feed(&mut r, &block(0, 1)), Received::Bad);
+        assert_eq!(feed(&mut r, &block(1, 1)), Received::Block);
+        assert_eq!(feed(&mut r, &block(1, 1)), Received::Again);
+        assert_eq!(feed(&mut r, &block(3, 3)), Received::Bad);
+        assert_eq!(feed(&mut r, &block(2, 2)), Received::Block);
     }
 
     #[test]
@@ -175,25 +175,25 @@ mod tests {
             let mut r = Receiver::new();
             let flip = |(i, b)| if i == at { b ^ 0x10 } else { b };
             let b: Vec<u8> = block(1, 7).into_iter().enumerate().map(flip).collect();
-            assert_eq!(feed(&mut r, &b), Got::Bad, "byte {at}");
-            assert_eq!(feed(&mut r, &block(1, 7)), Got::Block);
+            assert_eq!(feed(&mut r, &b), Received::Bad, "byte {at}");
+            assert_eq!(feed(&mut r, &block(1, 7)), Received::Block);
         }
         // Half of one, and silence.
         let mut r = Receiver::new();
         let half: Vec<u8> = block(1, 7).into_iter().take(60).collect();
-        assert_eq!(feed(&mut r, &half), Got::More);
+        assert_eq!(feed(&mut r, &half), Received::More);
         r.quiet();
-        assert_eq!(feed(&mut r, &block(1, 7)), Got::Block);
+        assert_eq!(feed(&mut r, &block(1, 7)), Received::Block);
     }
 
     #[test]
     fn only_two_cancels_in_a_row_end_it() {
         let mut r = Receiver::new();
         for b in [CAN, b'x', CAN] {
-            assert_eq!(r.byte(b), Got::More);
+            assert_eq!(r.byte(b), Received::More);
         }
-        assert_eq!(r.byte(CAN), Got::Cancelled);
+        assert_eq!(r.byte(CAN), Received::Cancelled);
         // A block of 1024 bytes is no block here.
-        assert_eq!(r.byte(0x02), Got::More);
+        assert_eq!(r.byte(0x02), Received::More);
     }
 }

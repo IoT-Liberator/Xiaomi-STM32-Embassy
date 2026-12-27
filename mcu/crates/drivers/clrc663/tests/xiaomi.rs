@@ -26,7 +26,7 @@ fn sha1_matches_the_standard_examples() {
 }
 
 #[test]
-fn password_of_an_example_uid() {
+fn an_example_uid_gives_its_password() {
     // Example UID, computed with an independent SHA-1.
     assert_eq!(
         password(&[0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66]),

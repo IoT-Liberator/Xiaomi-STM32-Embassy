@@ -1,30 +1,20 @@
-//! Rows of docs/FUNCTIONS.md: Auto as the original has it, and on a curve that the host
+//! Rows of model_expectations.md: Auto as the original has it, and on a curve that the host
 //! wrote (docs/AUTO_CURVE.md).
 
-use crate::harness::any_board::{MiioLink, Setup, Unit, both};
+use crate::harness::unit::{MiioLink, Setup, Unit, both};
 
 impl Unit {
-    /// PM2.5 and speeds of the curve's anchors, in the unit of the board.
-    fn anchors(&self) -> ([i32; 6], [i32; 6]) {
-        let four = [0, 20, 35, 55, 100, 150];
-        match self.id {
-            "mb3" => ([0, 35, 75, 115, 150, 250], [97, 192, 325, 400, 475, 537]),
-            "meb1" => (four, [470, 900, 1150, 1250, 1400, 1700]),
-            "mb5" => (four, [450, 900, 1050, 1250, 1500, 2000]),
-            "vb4" => (four, [490, 860, 900, 1050, 1360, 1650]),
-            _ => ([0, 20, 35, 40, 55, 150], [420, 640, 1250, 1410, 1700, 2150]),
-        }
-    }
     /// The speed that drives the motor, in that unit.
     fn demand(&mut self) -> i32 {
+        let scale = self.expected().speed_per_hz;
         both!(self, b => {
             let hz = f64::from(b.fan.borrow().clock_hz());
-            if self.id == "mb3" { hz as i32 } else { (hz * 4.0).round() as i32 }
+            if scale == 1 { hz as i32 } else { (hz * f64::from(scale)).round() as i32 }
         })
     }
     /// Whether the motor gets this speed. The simulator tells whole Hz.
     fn runs_at(&mut self, speed: i32) -> bool {
-        let unit = if self.id == "mb3" { 1 } else { 4 };
+        let unit = self.expected().speed_per_hz;
         self.demand().abs_diff(speed) <= unit
     }
     /// The fields of 91:30.
@@ -94,6 +84,15 @@ pub fn coarse_particles_hold_it_up() -> bool {
     u.on();
     assert!(u.accepts(91, 31, "\"0,1,100,0,5\""));
     u.run(50_000);
-    let (_, y) = u.anchors();
-    u.runs_at(y[5])
+    let (x, y) = u.anchors();
+    if u.runs_at(y[5]) {
+        return true;
+    }
+    // A profile without the coarse channel must still follow the fine
+    // particle curve. A stopped motor or an arbitrary lower speed fails.
+    let i = x.iter().rposition(|x| *x < 60).unwrap();
+    let fine = y[i] + ((y[i + 1] - y[i]) * (60 - x[i]) + (x[i + 1] - x[i]) / 2)
+        / (x[i + 1] - x[i]);
+    assert!(u.runs_at(fine), "expected fine demand {fine}, got {}", u.demand());
+    false
 }

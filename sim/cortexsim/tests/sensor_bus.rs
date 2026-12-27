@@ -4,7 +4,7 @@
 
 mod harness;
 
-use harness::any_board::{MiioLink, Setup, Unit, both};
+use harness::unit::{MiioLink, Setup, Unit, both};
 
 /// A device that never lets go: the unit starts, says what is wrong, runs on, and leaves
 /// the stored settings alone, also when the line comes back.
@@ -80,12 +80,12 @@ fn no_delay_in_a_transfer_blocks_a_bus() {
         })).collect();
         runs.into_iter().filter_map(|run| run.join().unwrap()).collect()
     });
-    assert!(lost.is_empty(), "bus: {lost:?}");
+    assert!(lost.is_empty(), "lost: {lost:?}");
 }
 
 /// A sensor bus that is blocked from before the start does not make the start a failed
 /// one: the healthy mark comes in its usual time, also when a device never lets go. The
-/// main loop stays far from its deadline of 150 ms.
+/// longest continuous CPU use after the healthy mark stays below 75 ms.
 #[test]
 fn a_blocked_bus_does_not_fail_the_start() {
     std::thread::scope(|scope| {
@@ -118,6 +118,8 @@ fn a_blocked_bus_does_not_fail_the_start() {
                         });
                         let (s, p, _) = u.favorite_run()[1];
                         u.change(s, p, "1");
+                        // The changes took a while in which nobody looked for a rest.
+                        since = None;
                     }
                     both!(u, b => {
                         let now = b.mcu.ns();
@@ -147,4 +149,52 @@ fn a_blocked_bus_does_not_fail_the_start() {
             assert!(busy < 75_000, "{name}: {busy} us without a rest");
         }
     });
+}
+
+#[path = "sensor_bus/climate.rs"]
+mod climate;
+
+// The 3H has its own SHT3x checks in climate.rs.
+crate::scenarios! { [meb1, mb5, vb4, za1] {
+    climate::corrupt_climate_frames_expire_and_valid_measurements_resume,
+    climate::a_silent_climate_sensor_raises_and_clears_the_fault,
+} }
+
+mod periodic {
+    crate::scenarios! { [za1] {
+        climate::periodic_measurement_resumes_after_the_sensor_loses_its_mode,
+    } }
+}
+
+mod separate {
+    crate::scenarios! { [mb3, meb1, za1] {
+        climate::a_blocked_second_bus_leaves_storage_working_and_recovers,
+    } }
+}
+
+mod gas {
+    use super::*;
+    crate::scenarios! { [za1] {
+        gas::resumes_gas_measurements_after_a_silent_start,
+    } }
+
+    pub fn resumes_gas_measurements_after_a_silent_start() {
+        let mut u = Unit::startup();
+        let gas = u.transfer().gas.as_ref().unwrap().clone();
+        gas.borrow_mut().silent = true;
+        u.run(4000);
+        assert_eq!(gas.borrow().measurements, 0);
+        gas.borrow_mut().silent = false;
+        u.on();
+        // Humidity compensation is sent on the sixth good measurement.
+        u.run(3000);
+        assert!(gas.borrow().measurements > 0, "gas identification did not resume");
+        assert!(gas.borrow().compensations > 0, "no humidity compensation");
+        assert!(u.number((3, 1)).is_some());
+        gas.borrow_mut().power_cut();
+        let before = gas.borrow().measurements;
+        u.run(5000);
+        assert!(gas.borrow().measurements > before, "measurement did not recover");
+        assert_eq!(u.resets(), 0);
+    }
 }

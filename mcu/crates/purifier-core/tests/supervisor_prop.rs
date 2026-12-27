@@ -1,17 +1,15 @@
-//! Supervisor safety checks.
+//! The rules of the motor supervisor (`docs/SUPERVISOR.md`) under any sequence of inputs.
 use proptest::prelude::*;
 use purifier_core::*;
 
+/// Milliseconds since the last step, door, pulses, request, and whether to clear the fault.
 type Action = (u16, u8, u32, u16, bool);
-fn params(
-    min: u16,
-    spread: u16,
-    offset: u16,
-    window: u16,
-    interval: u16,
-    retries: u8,
-    grace: u16,
-) -> MotorParams {
+/// Milliseconds since the last step, door and request, without any pulse.
+type PulselessAction = (u16, u8, u16);
+/// Lowest speed, range above it, threshold above it, stall window, interval, retries and grace.
+type Config = (u16, u16, u16, u16, u16, u8, u16);
+
+fn params((min, spread, offset, window, interval, retries, grace): Config) -> MotorParams {
     let max = min.saturating_add(spread);
     let threshold = min.saturating_add(offset.min(spread));
     let interval = u32::from(interval) + 500;
@@ -41,7 +39,7 @@ fn actions() -> impl Strategy<Value = Vec<Action>> {
         1..100,
     )
 }
-fn settings() -> impl Strategy<Value = (u16, u16, u16, u16, u16, u8, u16)> {
+fn configs() -> impl Strategy<Value = Config> {
     (
         1_u16..=30000,
         0_u16..=30000,
@@ -51,6 +49,21 @@ fn settings() -> impl Strategy<Value = (u16, u16, u16, u16, u16, u8, u16)> {
         any::<u8>(),
         any::<u16>(),
     )
+}
+fn pulseless_actions() -> impl Strategy<Value = Vec<PulselessAction>> {
+    prop::collection::vec((0_u16..=1000, 0_u8..=2, any::<u16>()), 1..500)
+}
+fn step(s: &mut Supervisor, now: u64, door: Door, tach_pulses: u32) -> Output {
+    s.step(Instant::from_millis(now), Inputs { door, tach_pulses })
+}
+/// The drive runs fast enough for the stall watch.
+fn monitored(drive: Drive, p: MotorParams) -> bool {
+    matches!(drive, Drive::Run(hz) if hz.get() >= p.stall_threshold_hz())
+}
+/// The longest running time without a pulse before the fault latches, with steps of at most 1 s.
+fn pulseless_bound(p: MotorParams) -> u64 {
+    let budget = u64::from(p.spinup_grace_ms()) + u64::from(p.stall_window_ms());
+    (u64::from(p.max_retries()) + 1) * (budget + 1000)
 }
 fn door(n: u8) -> Door {
     match n {
@@ -131,8 +144,8 @@ fn check_sequence(
 }
 
 #[test]
-fn checker_is_not_vacuous() {
-    let p = params(100, 1900, 400, 199, 0, 0, 100);
+fn the_checker_sees_runs_holds_and_latches() {
+    let p = params((100, 1900, 400, 199, 0, 0, 100));
     let sequence = [
         (0, 0, 0, 100, false),
         (100, 0, 0, 1000, false),
@@ -145,123 +158,160 @@ fn checker_is_not_vacuous() {
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
+
     #[test]
-    fn p1_p3_p4_p5_p7_sequences(config in settings(), sequence in actions(), present in any::<bool>()) {
-        let p = params(config.0, config.1, config.2, config.3, config.4, config.5, config.6);
-        check_sequence(p, present, &sequence)?;
+    fn any_sequence_of_inputs_keeps_the_supervisor_rules(
+        config in configs(),
+        sequence in actions(),
+        present in any::<bool>(),
+    ) {
+        check_sequence(params(config), present, &sequence)?;
     }
+
     #[test]
-    fn p2_unknown_params_never_run(sequence in actions()) {
+    fn without_parameters_no_sequence_runs_the_motor(sequence in actions()) {
         let mut s = Supervisor::new(None);
         let mut now = 0_u64;
         for (delta, d, pulses, req, clear) in sequence {
-            now = now.saturating_add(u64::from(delta)); s.request(req);
-            if clear { s.clear_fault(); }
-            prop_assert_eq!(s.step(Instant::from_millis(now), Inputs { door: door(d), tach_pulses: pulses }).drive, Drive::Stop);
+            now = now.saturating_add(u64::from(delta));
+            s.request(req);
+            if clear {
+                s.clear_fault();
+            }
+            prop_assert_eq!(step(&mut s, now, door(d), pulses).drive, Drive::Stop);
         }
     }
+
     #[test]
-    fn p6_dead_tach_has_bounded_run_episodes(config in settings()) {
-        let p = params(config.0, config.1, config.2, config.3, config.4, config.5, config.6);
-        let mut s = Supervisor::new(Some(p)); s.request(p.stall_threshold_hz());
-        let mut episodes = 0_u8; let mut previous: Drive = Drive::Stop;
+    fn a_motor_without_pulses_starts_once_and_once_for_each_retry(config in configs()) {
+        let p = params(config);
+        let mut s = Supervisor::new(Some(p));
+        s.request(p.stall_threshold_hz());
+        let mut episodes = 0_u8;
+        let mut previous: Drive = Drive::Stop;
         let mut now = 0_u64;
         loop {
-            let o = s.step(Instant::from_millis(now), Inputs { door: Door::Closed, tach_pulses: 0 });
-            if previous == Drive::Stop && matches!(o.drive, Drive::Run(_)) { episodes = episodes.saturating_add(1); }
+            let o = step(&mut s, now, Door::Closed, 0);
+            if previous == Drive::Stop && matches!(o.drive, Drive::Run(_)) {
+                episodes = episodes.saturating_add(1);
+            }
             previous = o.drive;
-            if o.stall == StallState::Latched { break; }
+            if o.stall == StallState::Latched {
+                break;
+            }
             let delta = if matches!(o.drive, Drive::Run(_)) {
                 (u64::from(p.stall_window_ms()) / 2).max(1)
-            } else { u64::from(p.retry_backoff_ms()) };
+            } else {
+                u64::from(p.retry_backoff_ms())
+            };
             now = now.saturating_add(delta);
         }
         prop_assert_eq!(episodes, p.max_retries() + 1);
         prop_assert_eq!(s.output().stall, StallState::Latched);
     }
+
     #[test]
-    fn p5_latch_survives_arbitrary_events(config in settings(), sequence in actions()) {
-        let p = params(config.0, config.1, config.2, config.3, config.4, 0, config.6);
+    fn a_latched_fault_survives_any_event(config in configs(), sequence in actions()) {
+        let (min, spread, offset, window, interval, _, grace) = config;
+        let p = params((min, spread, offset, window, interval, 0, grace));
         let mut s = Supervisor::new(Some(p));
         s.request(p.stall_threshold_hz());
         let mut now = 0_u64;
-        s.step(Instant::from_millis(now), Inputs { door: Door::Closed, tach_pulses: 0 });
+        step(&mut s, now, Door::Closed, 0);
         now += u64::from(p.spinup_grace_ms()) + u64::from(p.stall_window_ms());
-        prop_assert_eq!(s.step(Instant::from_millis(now), Inputs { door: Door::Closed, tach_pulses: 0 }).stall, StallState::Latched);
+        prop_assert_eq!(step(&mut s, now, Door::Closed, 0).stall, StallState::Latched);
         for (delta, d, pulses, req, _) in sequence {
             now = now.saturating_add(u64::from(delta));
             s.request(req);
-            let out = s.step(Instant::from_millis(now), Inputs { door: door(d), tach_pulses: pulses });
+            let out = step(&mut s, now, door(d), pulses);
             prop_assert_eq!(out.drive, Drive::Stop);
             prop_assert_eq!(out.stall, StallState::Latched);
         }
     }
 
     #[test]
-    fn p8_pulseless_run_is_bounded(config in settings(), sequence in prop::collection::vec((0_u16..=1000, 0_u8..=2, any::<u16>()), 1..500)) {
-        let p = params(config.0, config.1, config.2, config.3, config.4, config.5, config.6);
+    fn the_running_time_without_pulses_is_bounded(
+        config in configs(),
+        sequence in pulseless_actions(),
+    ) {
+        let p = params(config);
         let mut s = Supervisor::new(Some(p));
-        let budget = u64::from(p.spinup_grace_ms()) + u64::from(p.stall_window_ms());
-        let bound = (u64::from(p.max_retries()) + 1) * (budget + 1000);
+        let bound = pulseless_bound(p);
         let mut total = 0_u64;
         let mut now = 0_u64;
         let mut previous: Drive = Drive::Stop;
         for (delta, d, request) in sequence {
-            if matches!(previous, Drive::Run(hz) if hz.get() >= p.stall_threshold_hz()) { total += u64::from(delta); }
+            if monitored(previous, p) {
+                total += u64::from(delta);
+            }
             now += u64::from(delta);
             s.request(request);
-            let out = s.step(Instant::from_millis(now), Inputs { door: door(d), tach_pulses: 0 });
+            let out = step(&mut s, now, door(d), 0);
             prop_assert!(total <= bound);
-            if s.stall_attempts() > p.max_retries() { prop_assert_eq!(out.stall, StallState::Latched); }
+            if s.stall_attempts() > p.max_retries() {
+                prop_assert_eq!(out.stall, StallState::Latched);
+            }
             previous = out.drive;
         }
         // Exercise the bound even when random traffic happens to leave the motor off.
-        // Every advance remains within D=1000 ms and every run is shorter than
+        // No step is longer than 1000 ms and every run is shorter than
         // the per-episode stall timeout, so only the cumulative rule can latch.
+        let budget = u64::from(p.spinup_grace_ms()) + u64::from(p.stall_window_ms());
         if budget > 1 && p.stall_window_ms() > 1 {
             let run_ms = (budget - 1).min(1000).min(u64::from(p.stall_window_ms()) - 1);
             for _ in 0..1_000_000 {
-                if s.output().stall == StallState::Latched { break; }
+                if s.output().stall == StallState::Latched {
+                    break;
+                }
                 s.request(0);
-                let out = s.step(Instant::from_millis(now), Inputs { door: Door::Closed, tach_pulses: 0 });
-                previous = out.drive;
+                previous = step(&mut s, now, Door::Closed, 0).drive;
                 for _ in 0..6 {
                     now += 1000;
-                    if matches!(previous, Drive::Run(hz) if hz.get() >= p.stall_threshold_hz()) { total += 1000; }
-                    let out = s.step(Instant::from_millis(now), Inputs { door: Door::Closed, tach_pulses: 0 });
-                    previous = out.drive;
+                    if monitored(previous, p) {
+                        total += 1000;
+                    }
+                    previous = step(&mut s, now, Door::Closed, 0).drive;
                 }
                 s.request(p.stall_threshold_hz());
-                let out = s.step(Instant::from_millis(now), Inputs { door: Door::Closed, tach_pulses: 0 });
-                previous = out.drive;
+                previous = step(&mut s, now, Door::Closed, 0).drive;
                 now += run_ms;
-                if matches!(previous, Drive::Run(hz) if hz.get() >= p.stall_threshold_hz()) { total += run_ms; }
+                if monitored(previous, p) {
+                    total += run_ms;
+                }
                 s.request(0);
-                let out = s.step(Instant::from_millis(now), Inputs { door: Door::Closed, tach_pulses: 0 });
+                let out = step(&mut s, now, Door::Closed, 0);
                 prop_assert!(total <= bound);
-                if s.stall_attempts() > p.max_retries() { prop_assert_eq!(out.stall, StallState::Latched); }
+                if s.stall_attempts() > p.max_retries() {
+                    prop_assert_eq!(out.stall, StallState::Latched);
+                }
             }
             prop_assert_eq!(s.output().stall, StallState::Latched);
         }
     }
 
     #[test]
-    fn p9_polled_clears_preserve_pulseless_bound(config in settings(), sequence in prop::collection::vec((0_u16..=1000, 0_u8..=2, any::<u16>()), 1..500)) {
-        let p = params(config.0, config.1, config.2, config.3, config.4, config.5, config.6);
-        let bound = (u64::from(p.max_retries()) + 1) * (u64::from(p.spinup_grace_ms()) + u64::from(p.stall_window_ms()) + 1000);
+    fn clearing_all_the_time_does_not_extend_the_running_time_without_pulses(
+        config in configs(),
+        sequence in pulseless_actions(),
+    ) {
+        let p = params(config);
+        let bound = pulseless_bound(p);
         let mut s = Supervisor::new(Some(p));
         let mut total = 0_u64;
         let mut now = 0_u64;
         let mut previous: Drive = Drive::Stop;
         for (delta, d, request) in sequence {
-            if s.clear_fault() { total = 0; }
-            if matches!(previous, Drive::Run(hz) if hz.get() >= p.stall_threshold_hz()) { total += u64::from(delta); }
+            if s.clear_fault() {
+                total = 0;
+            }
+            if monitored(previous, p) {
+                total += u64::from(delta);
+            }
             now += u64::from(delta);
             s.request(request);
-            let out = s.step(Instant::from_millis(now), Inputs { door: door(d), tach_pulses: 0 });
+            let out = step(&mut s, now, door(d), 0);
             prop_assert!(total <= bound);
             previous = out.drive;
         }
     }
-
 }

@@ -1,6 +1,7 @@
 //! The speeds of the 3H in whole Hz of its fan clock, and the PM2.5 steps of its Auto. The board
 //! crate and the settings memory supply the values, [`crate::Controller`] reads them.
 use crate::MotorParams;
+use crate::profile::Rpm;
 use crate::settings::FAVORITE_LEVEL_MAX;
 
 /// Number of automatic steps (the stock PM2.5 bands).
@@ -40,18 +41,33 @@ const STOCK_CLEAN_AGAIN: u16 = 10;
 /// Distance from a limit within which a change ends one step early.
 const STOCK_MARGIN: u16 = 7;
 
-impl SpeedTableRaw {
+/// Additional automatic step and calibrated thresholds from the 3H.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Calibration {
+    pub limits: [u16; 5],
+    pub low_rpm: u16,
+    pub fallback_rpm: u16,
+}
+
+impl From<SpeedTableRaw> for Calibration {
+    fn from(raw: SpeedTableRaw) -> Self {
+        let [_, b1, b2, b3, b4, b5] = raw.auto_steps;
+        Self {
+            limits: [b1, b2, b3, b4, b5].map(|s| s.pm25_at_least.saturating_sub(1)),
+            low_rpm: raw.auto_low_hz.saturating_mul(Rpm::RPM_PER_HZ),
+            fallback_rpm: raw.auto_no_reading_hz.saturating_mul(Rpm::RPM_PER_HZ),
+        }
+    }
+}
+
+impl Calibration {
     /// Step of the 3H for a reading, 0 to 6, and whether it is near a limit. Step 1 is
-    /// `auto_low_hz`, each later one has its place in `auto_steps`.
-    pub(super) fn stock_band(&self, pm: u16) -> (usize, bool) {
+    /// the intermediate speed, each later one has its place in the Auto table.
+    pub(super) fn original_band(&self, pm: u16) -> (usize, bool) {
         if pm <= STOCK_CLEAN {
             return (0, pm > STOCK_CLEAN_AGAIN);
         }
-        let limits = self
-            .auto_steps
-            .iter()
-            .skip(1)
-            .map(|next| next.pm25_at_least.saturating_sub(1));
+        let limits = self.limits.into_iter();
         let above = limits.clone().filter(|limit| *limit < pm).count();
         let band = above.saturating_add(1);
         let near = limits.into_iter().any(|l| l.abs_diff(pm) <= STOCK_MARGIN);
@@ -59,15 +75,15 @@ impl SpeedTableRaw {
         (band, near && band > 1)
     }
 
-    pub(super) fn stock_auto_hz(&self, step: usize) -> u16 {
-        let speed = |i: usize| self.auto_steps.get(i).map(|step| step.hz);
+    pub(super) fn original_auto_rpm(&self, speeds: &[u16; AUTO_STEPS], step: usize) -> u16 {
+        let speed = |i: usize| speeds.get(i).copied();
         let (Some(first), Some(second)) = (speed(0), speed(1)) else {
             return 0;
         };
         match step {
             0 => first,
             // The other speeds are the unit's. This one stays between them.
-            1 => self.auto_low_hz.clamp(first, second),
+            1 => self.low_rpm.clamp(first, second),
             _ => speed(step.saturating_sub(1)).unwrap_or(0),
         }
     }
@@ -80,7 +96,7 @@ impl SpeedTable {
     /// Validate monotonicity and require every frequency to fit the validated motor range.
     #[must_use]
     pub fn new(raw: SpeedTableRaw, motor: MotorParams) -> Option<Self> {
-        let range = motor.min_run_hz()..=motor.max_hz();
+        let range = motor.min_run_hz()..=motor.max_hz().min(u16::MAX / Rpm::RPM_PER_HZ);
         let in_range = raw
             .manual_hz
             .into_iter()

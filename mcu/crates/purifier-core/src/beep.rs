@@ -81,13 +81,17 @@ mod tests {
     }
 
     #[test]
-    fn replacement_chirp_and_zero_lengths() {
+    fn a_new_chirp_replaces_the_old_one() {
         let mut b = Beeper::new(config());
         b.chirp(at(0));
         b.chirp(at(50));
         assert!(b.poll(at(109)).sounding);
         assert!(!b.poll(at(110)).sounding);
         assert_eq!(b.poll(at(110)).next, None);
+    }
+
+    #[test]
+    fn a_length_of_zero_makes_no_sound() {
         let mut b = Beeper::new(BeepConfig { chirp_ms: 0 });
         b.chirp(at(0));
         assert!(!b.poll(at(0)).sounding);
@@ -95,20 +99,27 @@ mod tests {
 
     proptest! {
         #[test]
-        fn chirp_is_bounded(start in 0u64..1_000_000, last in 0u64..1000, duration in 0u16..200) {
+        fn repeated_chirps_never_sound_longer_than_one(
+            start in 0u64..1_000_000,
+            last in 0u64..1000,
+            duration in 0u16..200,
+        ) {
             let mut b = Beeper::new(BeepConfig { chirp_ms: duration });
             b.chirp(at(start));
             b.chirp(at(start.saturating_add(last)));
             let end = start.saturating_add(last).saturating_add(u64::from(duration));
             let mut sounding_ms = 0u64;
             for offset in 0..u64::from(duration).saturating_add(20) {
-                if b.poll(at(start.saturating_add(last).saturating_add(offset))).sounding {
+                let now = start.saturating_add(last).saturating_add(offset);
+                if b.poll(at(now)).sounding {
                     sounding_ms = sounding_ms.saturating_add(1);
                 }
             }
             prop_assert!(sounding_ms <= u64::from(duration));
             b.chirp(at(start.saturating_add(last)));
-            if duration > 0 { prop_assert!(b.poll(at(end.saturating_sub(1))).sounding); }
+            if duration > 0 {
+                prop_assert!(b.poll(at(end.saturating_sub(1))).sounding);
+            }
             prop_assert!(!b.poll(at(end)).sounding);
         }
     }

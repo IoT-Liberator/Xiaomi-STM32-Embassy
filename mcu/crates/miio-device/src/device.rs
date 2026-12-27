@@ -3,22 +3,23 @@
 //! exchange.
 
 mod commissioning;
+mod downlink;
 mod receive;
 mod schedule;
 mod send;
 mod settle;
 
-pub use commissioning::Commission;
+pub use commissioning::CommissioningAnswer;
 
 use crate::profile::{self, Profile, Startup};
 use crate::service91::Service91Report;
 use crate::{
-    BATCH, EVENT_QUEUE, HOST_GAP_MS, LINE_MAX, NetState, PLAIN_HOST_MS, QUERY_FIRST_MS,
-    RESTORE_TRIES, SetProp, TEXT_MAX, UpdateProgress, View,
+    BATCH_MAX, DeviceState, EVENT_QUEUE, HOST_GAP_MS, LINE_MAX, NetState, ORIGINAL_HOST_MS,
+    PropertyWrite, QUERY_FIRST_MS, RESTORE_TRIES, TEXT_MAX, UpdateProgress,
 };
 
 #[derive(Clone, Copy)]
-enum Step {
+enum IdentityLine {
     Echo,
     Model,
     BleConfig,
@@ -28,17 +29,17 @@ enum Step {
 
 /// What follows an acknowledged identity line.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Announce {
-    /// The start-up sequence: model, BLE configuration, version.
+enum IdentityScope {
+    /// The complete sequence selected by the product profile.
     Full,
     /// One line the ESP32 asked for with `MIIO_model_req` or `MIIO_mcu_version_req`.
     One,
 }
 
 #[derive(Clone, Copy)]
-enum Ack {
+enum SentLine {
     /// `event_occured 91 1`: `ok` admits it, `error` refuses it.
-    Commission,
+    CommissioningAnswer,
     /// `properties_changed` of service 91.
     Service91Report,
     Echo,
@@ -57,7 +58,7 @@ enum Ack {
 
 #[derive(Clone, Copy)]
 enum Wait {
-    Ack { kind: Ack, deadline: u64 },
+    SentLine { kind: SentLine, deadline: u64 },
     Down { deadline: u64 },
 }
 
@@ -70,16 +71,16 @@ enum Phase {
 // No heap here: the batch arrays stay inline, as in the stock MCU.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy)]
-enum Owe {
+enum DueReply {
     None,
     Get {
         n: u8,
-        id: [(u16, u16); BATCH],
+        id: [(u16, u16); BATCH_MAX],
     },
     Set {
         n: u8,
-        prop: [SetProp; BATCH],
-        code: [i32; BATCH],
+        prop: [PropertyWrite; BATCH_MAX],
+        code: [i32; BATCH_MAX],
         settled: bool,
     },
     Action {
@@ -102,23 +103,23 @@ pub struct Device {
     /// The previous byte was CR. One following LF is part of that terminator.
     after_cr: bool,
     phase: Phase,
-    owe: Owe,
+    owe: DueReply,
     /// The host acknowledged a line or answered a poll.
     exchanged: bool,
     started_ms: u64,
     next_poll: u64,
     version: Option<[u8; 4]>,
     /// The host read 91:1: service 91 is sent (`MIIO_EXTENSIONS.md` §2).
-    armed: bool,
+    extended: bool,
     /// The host has read 91:1 since this device was made.
     ever_armed: bool,
     /// Since when this host answers without a gap, and its last answer to a poll.
     ready_at: Option<u64>,
     heard_ms: u64,
-    /// Last answer to `get_down` while armed.
+    /// Last answer to `get_down` while extended.
     down_seen_ms: u64,
-    /// The extension was disarmed since [`Device::take_disarmed`].
-    disarmed: bool,
+    /// The host stopped answering with the extension since [`Device::take_extension_lost`].
+    extension_lost: bool,
     /// Service 91 values the host acknowledged, and the ones on their way.
     service91_reported: Service91Report,
     service91_pending: Option<Service91Report>,
@@ -134,12 +135,12 @@ pub struct Device {
     /// Sends of the commissioning request so far; `None` when none is pending.
     commission: Option<u8>,
     commission_at: u64,
-    commission_outcome: Option<Commission>,
-    step: Step,
+    commission_outcome: Option<CommissioningAnswer>,
+    step: IdentityLine,
     /// Earliest time of the next identity line; each line is repeated until its `ok`.
     identity_at: u64,
-    reported: Option<View>,
-    pending_report: Option<View>,
+    reported: Option<DeviceState>,
+    pending_report: Option<DeviceState>,
     net: Option<NetState>,
     /// Update percentages from `MIIO_net_change updating <n>`.
     progress: UpdateProgress,
@@ -148,7 +149,7 @@ pub struct Device {
     update: UpdateFw,
     /// `restore` sends left (the panel's network reset).
     restore_left: u8,
-    announce: Announce,
+    announce: IdentityScope,
     /// `event_occured` lines owed, oldest first.
     events: [(u16, u16); EVENT_QUEUE],
     event_count: u8,
@@ -197,10 +198,10 @@ impl Device {
         self.profile
     }
 
-    fn first(startup: Startup) -> Step {
+    fn first(startup: Startup) -> IdentityLine {
         match startup {
-            Startup::VersionFirst { echo_off: true, .. } => Step::Echo,
-            _ => Step::Model,
+            Startup::VersionFirst { echo_off: true, .. } => IdentityLine::Echo,
+            _ => IdentityLine::Model,
         }
     }
 
@@ -213,17 +214,17 @@ impl Device {
             discard: false,
             after_cr: false,
             phase: Phase::Idle,
-            owe: Owe::None,
+            owe: DueReply::None,
             exchanged: false,
             started_ms: now_ms,
             next_poll: now_ms,
             version,
-            armed: false,
+            extended: false,
             ever_armed: false,
             ready_at: None,
             heard_ms: 0,
             down_seen_ms: now_ms,
-            disarmed: false,
+            extension_lost: false,
             service91_reported: Service91Report::default(),
             service91_pending: None,
             service91_report_at: now_ms,
@@ -243,7 +244,7 @@ impl Device {
             progress: UpdateProgress::new(),
             update: UpdateFw::None,
             restore_left: 0,
-            announce: Announce::Full,
+            announce: IdentityScope::Full,
             events: [(0, 0); EVENT_QUEUE],
             event_count: 0,
             event_sends: 0,
@@ -259,37 +260,37 @@ impl Device {
     /// Whether the identity lines are through and the device polls.
     #[must_use]
     pub const fn ready(&self) -> bool {
-        matches!(self.step, Step::Ready)
+        matches!(self.step, IdentityLine::Ready)
     }
 
     /// Whether the host read 91:1 and still answers: service 91 goes out.
     #[must_use]
-    pub const fn armed(&self) -> bool {
-        self.armed
+    pub const fn extended(&self) -> bool {
+        self.extended
     }
 
     /// Whether the host has completed an exchange since the start: acknowledged a line or
     /// answered a poll.
     #[must_use]
-    pub const fn exchanged(&self) -> bool {
+    pub const fn host_answered(&self) -> bool {
         self.exchanged
     }
 
-    /// Whether the extension was disarmed (peer lost) since the previous call.
-    pub fn take_disarmed(&mut self) -> bool {
-        core::mem::take(&mut self.disarmed)
+    /// Whether a host with the extension went silent since the previous call.
+    pub fn take_extension_lost(&mut self) -> bool {
+        core::mem::take(&mut self.extension_lost)
     }
 
-    fn disarm(&mut self) {
-        if self.armed {
-            self.armed = false;
-            self.disarmed = true;
+    fn lose_extension(&mut self) {
+        if self.extended {
+            self.extended = false;
+            self.extension_lost = true;
         }
         self.service91_reported = Service91Report::default();
         self.service91_pending = None;
         self.curve_owed = false;
         if self.commission.take().is_some() {
-            self.commission_outcome = Some(Commission::Unanswered);
+            self.commission_outcome = Some(CommissioningAnswer::Unanswered);
         }
     }
 
@@ -305,15 +306,15 @@ impl Device {
     }
 
     /// Whether the host is one that knows `restore` as the reset of its network: it answers for
-    /// [`PLAIN_HOST_MS`] and has never read 91:1. A host with the extension takes `restore` for
+    /// [`ORIGINAL_HOST_MS`] and has never read 91:1. A host with the extension takes `restore` for
     /// a factory reset, also while it is quiet or has just started.
     #[must_use]
-    pub fn plain_host(&self, now_ms: u64) -> bool {
+    pub fn is_original_host(&self, now_ms: u64) -> bool {
         !self.ever_armed
             && now_ms.saturating_sub(self.heard_ms) <= HOST_GAP_MS
             && self
                 .ready_at
-                .is_some_and(|since| now_ms.saturating_sub(since) >= PLAIN_HOST_MS)
+                .is_some_and(|since| now_ms.saturating_sub(since) >= ORIGINAL_HOST_MS)
     }
 
     /// Whether a `restore` is still to be sent or acknowledged.
@@ -376,14 +377,14 @@ impl Device {
 
     /// Whether `down update_fw` silenced the device.
     #[must_use]
-    pub const fn update_quiet(&self) -> bool {
+    pub const fn silenced_by_update(&self) -> bool {
         !matches!(self.update, UpdateFw::None)
     }
 
     /// Feed UART bytes.
     pub fn push(&mut self, now_ms: u64, bytes: &[u8]) {
         self.tick(now_ms);
-        if self.update_quiet() {
+        if self.silenced_by_update() {
             return;
         }
         for byte in bytes {

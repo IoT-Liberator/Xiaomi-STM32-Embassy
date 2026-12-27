@@ -15,7 +15,7 @@ use purifier_ui::{HoldAction, NetUi, Note, Overlay, Ui};
 use scene::{MANUAL, PAYLOAD, frame, same, st};
 
 #[test]
-fn panel_follows_setting_wake_and_idle() {
+fn the_brightness_follows_the_setting_a_key_and_idle_time() {
     let mut ui = Ui::new();
     let mut s = st();
     ui.input(0);
@@ -69,7 +69,7 @@ fn panel_follows_setting_wake_and_idle() {
 }
 
 #[test]
-fn fault_door_and_qr_light_the_panel_by_themselves() {
+fn a_fault_an_open_door_and_a_code_light_the_panel() {
     let mut ui = Ui::new();
     let mut s = st();
     s.brightness = BrightnessView::Off;
@@ -131,7 +131,7 @@ fn identify_blinks_the_panel_until_it_ends_or_stops() {
 }
 
 #[test]
-fn feedback_times_out_and_fault_clears_the_wrong_kind() {
+fn feedback_ends_in_time_and_a_fault_keeps_only_its_own() {
     let mut ui = Ui::new();
     let mut s = st();
     ui.show(Overlay::Mode(ModeView::Sleep), 0);
@@ -166,7 +166,7 @@ fn feedback_times_out_and_fault_clears_the_wrong_kind() {
 }
 
 #[test]
-fn update_screen_beats_feedback() {
+fn an_update_is_shown_over_feedback() {
     let mut ui = Ui::new();
     let mut s = st();
     ui.show(Overlay::Note(Note::ChildLock), 0);

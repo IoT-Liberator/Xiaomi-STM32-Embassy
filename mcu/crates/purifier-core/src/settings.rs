@@ -31,6 +31,21 @@ pub struct Settings {
     /// Requested display brightness.
     pub brightness: u8,
 }
+
+impl Settings {
+    /// Start-up settings when no stored image is recognised. A reset can
+    /// preserve the current power state where the product requires it.
+    pub const FACTORY: Self = Self {
+        power: false,
+        mode: Mode::Auto,
+        fan_level: FAN_LEVEL_MIN,
+        favorite_level: 0,
+        child_lock: false,
+        buzzer: true,
+        brightness: BRIGHTNESS_MAX,
+    };
+}
+
 /// An absolute settings request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {

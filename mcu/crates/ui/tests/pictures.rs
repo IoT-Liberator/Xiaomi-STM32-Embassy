@@ -197,7 +197,7 @@ fn boot_logo_brightens_turns_and_makes_way() {
 }
 
 #[test]
-fn ring_fill_steps() {
+fn the_ring_fills_in_proportion_to_the_time() {
     assert_eq!(steps_for(0, 3_000), 0);
     assert_eq!(steps_for(1_500, 3_000), STEPS / 2);
     assert_eq!(steps_for(9_000, 3_000), STEPS);
@@ -228,7 +228,7 @@ proptest! {
     }
 
     #[test]
-    fn any_main_status_renders(pm in proptest::option::of(0u16..=u16::MAX), t in proptest::option::of(-100i16..200),
+    fn any_status_can_be_drawn(pm in proptest::option::of(0u16..=u16::MAX), t in proptest::option::of(-100i16..200),
                                rh in proptest::option::of(0u8..=255), fav in 0u8..=255, now in 0u64..10_000_000) {
         let mut ui = Ui::new();
         let mut s = st();

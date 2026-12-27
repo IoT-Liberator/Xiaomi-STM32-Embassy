@@ -73,7 +73,7 @@ fn a_window_without_a_code_marks_the_main_screen_until_it_ends() {
 }
 
 #[test]
-fn qr_expires_is_capped_and_refuses_bad_input() {
+fn a_code_ends_in_time_and_bad_input_is_refused() {
     let mut ui = Ui::new();
     let s = st();
     ui.show_qr(PAYLOAD, MANUAL, 10_000, 0).unwrap();
@@ -94,7 +94,7 @@ fn qr_expires_is_capped_and_refuses_bad_input() {
 }
 
 #[test]
-fn qr_versions_and_scale() {
+fn a_longer_payload_gets_a_larger_code_of_smaller_modules() {
     let q = Qr::encode(PAYLOAD).unwrap();
     assert_eq!((q.side(), q.scale()), (21, 3));
     let q = Qr::encode("MT:Y.K9042C00KA0648G00ABCDEFGHIJ").unwrap();

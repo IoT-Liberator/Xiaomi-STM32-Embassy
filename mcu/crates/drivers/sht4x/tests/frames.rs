@@ -3,7 +3,7 @@ use drv_sensirion::{FrameError, Reading, encode};
 use drv_sht4x::Conversion::{MilliUnits, WholePercent};
 
 #[test]
-fn signed_temperature_and_rh_resolution() {
+fn each_conversion_rounds_as_its_original_firmware() {
     for (t, rh, elite, series4) in [
         (0, 0, (-450, 0), (-450, 0)),
         (1, 1, (-449, 0), (-449, 0)),
@@ -20,6 +20,10 @@ fn signed_temperature_and_rh_resolution() {
             );
         }
     }
+}
+
+#[test]
+fn a_word_of_all_ones_is_no_reading_for_the_4_and_4_pro() {
     assert_eq!(
         WholePercent.decode(&encode(65535, 0)),
         Err(FrameError::Invalid)
@@ -28,12 +32,16 @@ fn signed_temperature_and_rh_resolution() {
         WholePercent.decode(&encode(0, 65535)),
         Err(FrameError::Invalid)
     );
+}
+
+#[test]
+fn each_conversion_has_its_waiting_time() {
     assert_eq!(MilliUnits.delay_ms(), 20);
     assert_eq!(WholePercent.delay_ms(), 10);
 }
 
 #[test]
-fn rejects_single_bit_errors_in_both_words() {
+fn a_single_wrong_bit_is_refused() {
     for i in 0..48 {
         let mut frame = encode(24000, 30000);
         frame[i / 8] ^= 1 << (i % 8);

@@ -21,12 +21,14 @@ pub enum Field {
     MotorRpm,
     TargetRpm,
     Door,
-    Product(Extra),
+    ModelSpecific(ModelProperty),
+    Stored(super::Address),
+    DisplayOn,
 }
 
 /// Additional values kept out of the v17 wire cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Extra {
+pub enum ModelProperty {
     /// Coarse particle index, no mass unit.
     Index,
     /// PM classification (0..5).

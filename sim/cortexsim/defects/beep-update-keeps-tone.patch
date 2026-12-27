@@ -1,15 +1,15 @@
 Board: mb3
 Suite: buzzer
-Fails: update_hold_silences_the_panel: buzzer: tone during update hold
+Fails: mb3::update_hold_silences_the_panel: tone during update hold
 
---- a/mcu/apps/app-3h/src/control.rs
-+++ b/mcu/apps/app-3h/src/control.rs
-@@ -146,7 +146,7 @@
-             Either4::Third(()) | Either4::Fourth(()) => {}
-         }
-         let hold = link.update_hold();
--        if link.take_update_silence() {
-+        if link.take_update_silence() && false {
-             crate::beep::request(crate::beep::BeepRequest::Silence);
-         }
-         match link.take_commissioning() {
+--- a/mcu/apps/purifier/src/ui/effects.rs
++++ b/mcu/apps/purifier/src/ui/effects.rs
+@@ -7,7 +7,7 @@
+     mut effect_woke_with: Option<purifier_ui::keys::Effect>,
+ ) {
+     let hold = app.link.update_hold();
+-    if app.link.take_update_silence() {
++    if app.link.take_update_silence() && false {
+         crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Silence);
+     }
+     match app.link.take_commissioning() {

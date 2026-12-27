@@ -1,18 +1,15 @@
-Board: mb5
-Suite: restart
-Fails: starts_again_twice_after_any_stop: mb5, Late: resets
+Board: mb3 meb1 mb5 vb4 za1
+Suite: safety
+Fails: the_motor_executor_is_preempted_if_it_stalls: deadline did not preempt the motor task
 
---- a/mcu/boards/purifier-ports/src/board/deadline.rs
-+++ b/mcu/boards/purifier-ports/src/board/deadline.rs
-@@ -58,8 +58,9 @@
+--- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
++++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
+@@ -65,5 +65,7 @@
+         supervisor_timer::recover_debug_halt();
+     } else {
+-        stop();
++        let _ = stop;
++        crate::emergency_stop();
++        supervisor_timer::recover_debug_halt();
+     }
  }
- 
- /// The main loop did not come round in time.
--pub(super) fn trip() -> ! {
--    super::start::fault(purifier_core::boot::why::DEADLINE)
-+pub(super) fn trip() {
-+    super::emergency_stop();
-+    TIMER.dier().write(|w| w.set_uie(false));
- }
- 
- fn expired() {

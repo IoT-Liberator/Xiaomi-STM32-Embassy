@@ -1,0 +1,17 @@
+[package]
+name = "purifier-ui-assets"
+version = "0.1.0"
+description = "Host renderer for the 128 × 96 purifier display"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# Host image and font libraries never enter the firmware dependency graph.
+[workspace]
+
+[dependencies]
+freetype-rs = { version = "=0.39.0", features = ["bundled"] }
+png = "0.18"
+
+[lints.rust]
+unsafe_code = "forbid"

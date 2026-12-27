@@ -1,7 +1,7 @@
 //! The ways in which a scenario ends the run of any board: a fault, a panic, a hang, or a task
 //! that comes too late. `restart.rs` tries all of them.
 
-use super::any_board::{MiioLink, Unit, both};
+use super::unit::{MiioLink, Unit, both};
 use super::spare_ram;
 use cortexsim_core::cpu::Memory;
 
@@ -17,6 +17,8 @@ pub enum End {
     MaskedHang,
     /// What drives the motor is 400 ms late, once, and goes on.
     Late,
+    /// The failing instruction used up the entire stack.
+    NoStackLeft,
 }
 
 impl Unit {
@@ -46,10 +48,10 @@ impl Unit {
             }
             End::Hang => self.hang(),
             End::Late => {
-                // The 3H's supervisor runs in the interrupt of SPI4.
-                let level = if self.id == "mb3" { 16 + 84 } else { 0 };
+                let level = 16 + self.expected().motor_irq;
                 let at = self.endless_loop();
                 let back = self.go_to_from(level, at);
+                assert_eq!(both!(self, b => b.mcu.cpu.ipsr & 0x1ff), level, "motor task did not run");
                 let resets = self.resets();
                 for _ in 0..40 {
                     self.run(10);
@@ -58,6 +60,19 @@ impl Unit {
                 if self.resets() == resets {
                     both!(self, b => b.mcu.cpu.regs.r[15] = back);
                 }
+            }
+            End::NoStackLeft => {
+                // As the core comes to the handler: at its level, with the frame below RAM.
+                // From there the program must not use this stack, or the run fails.
+                let at = self.symbol("HardFault");
+                self.go_to(at);
+                both!(self, b => {
+                    b.mcu.sys.p.nvic.borrow_mut().push_active(-13);
+                    b.mcu.sys.vect_active.set(3);
+                    b.mcu.cpu.ipsr = 3;
+                    b.mcu.cpu.regs.r[13] = 0x1FFF_FFE0;
+                    b.mcu.cpu.regs.msp = 0x1FFF_FFE0;
+                });
             }
             End::MaskedHang => {
                 self.hang();

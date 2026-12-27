@@ -1,15 +1,15 @@
 Board: mb3
 Suite: link
-Fails: commands_are_requests: commands: expected -4005 for level 9
+Fails: mb3::a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door: expected -4005 for level 9
 
---- a/mcu/crates/link-service/src/host_link/write_3h.rs
-+++ b/mcu/crates/link-service/src/host_link/write_3h.rs
-@@ -168,7 +168,7 @@
-     match (prop.siid, prop.piid, prop.value) {
-         (2, 2, Scalar::Bool(value)) => Some(Request::SetPower(value)),
-         (2, 5, Scalar::Int(value)) => mode_from_code(value).map(Request::SetMode),
--        (2, 4, Scalar::Int(value)) => u8::try_from(value).ok().map(Request::SetFanLevel),
-+        (2, 4, Scalar::Int(value)) => u8::try_from(value).ok().map(|level| Request::SetFanLevel(level.min(3))),
-         (5, 1, Scalar::Bool(value)) => Some(Request::SetBuzzer(value)),
-         (6, 1, Scalar::Int(value)) => u8::try_from(value)
+--- a/mcu/crates/link-service/src/host_link/write_models.rs
++++ b/mcu/crates/link-service/src/host_link/write_models.rs
+@@ -15,7 +15,7 @@
+     let request = match (field, prop.value) {
+         (Power, WrittenValue::Bool(on)) => Some(Request::SetPower(on)),
+         (Mode, WrittenValue::Int(n)) => mode_from_code(n).map(Request::SetMode),
+-        (Preset, WrittenValue::Int(n)) => u8::try_from(n).ok().map(Request::SetFanLevel),
++        (Preset, WrittenValue::Int(n)) => u8::try_from(n).ok().map(|level| Request::SetFanLevel(level.min(3))),
+         (Favorite, WrittenValue::Int(n)) => u8::try_from(n).ok().map(Request::SetFavoriteLevel),
+         (Brightness, WrittenValue::Int(n)) => u8::try_from(n)
              .ok()

@@ -1,101 +1,204 @@
-# 3H bootloader and packed-image tests
+# Original firmware startup and 3H loader recovery
 
-This Python harness uses Unicorn to model the Cortex-M4, memory, flash
-controller, serial peer and SysTick of the AC-M6-B01. It can exercise the
-[3H stand-ins](../standin/README.md), a locally packed Rust application
-and, when supplied separately, a private 3H flash capture. The repository
-contains no manufacturer firmware. All tests run locally in memory and
-require no device connection.
+The [CortexSim workspace](../cortexsim/Cargo.toml) defines the test targets.
+`stock` observes the same MIIO startup signals from original firmware on
+each supported controller. `bootloader` examines the 3H loader's slot
+selection, transfer and recovery in detail. Both use the same simulator
+revision as the [Rust firmware scenarios](../cortexsim/README.md).
 
-The [bootloader reference](../../docs/STOCK_BOOTLOADER.md) documents the
-observed 3H behaviour. The [CortexSim scenarios](../cortexsim/README.md) cover the
-five application builds. Elite, 4, 4 Pro and Smartmi have separate
-[image formats](../../docs/IMAGE_FORMAT.md) and do not use this harness.
+## Original firmware startup
 
-## Run locally
+[The startup test](startup.rs) runs each selected image for 8 s of virtual
+time with a simulated host. It requires zero resets and checks that the
+expected `model` line, `mcu_version` with four decimal digits and a
+`get_down` poll occur in that order. The test checks the version format
+without requiring a particular revision.
 
-Use an active Python 3.11 virtual environment and the Arm tools described
-in [local validation](../../docs/LOCAL_VALIDATION.md). The following
-commands start at the repository root and include the synthetic images
-and the 3H application. [Dependencies](requirements.txt) are pinned by hash.
+| Model | Private file variable | Starting point | Accesses permitted by `Profile::known_access` when the simulator reports an error |
+| --- | --- | --- | --- |
+| 3H | `PEMU_MB3_STOCK` | Full 512 KiB flash, including the loader | None |
+| Elite | `PEMU_MEB1_STOCK` | Transfer, reset handler from the payload vector table | None |
+| 4 | `PEMU_MB5_STOCK` | Transfer, reset handler from the payload vector table | Listed writes to the boot alias and timer registers |
+| 4 Pro | `PEMU_VB4_STOCK` | Transfer, reset handler from the payload vector table | Listed writes to the boot alias, flash and timer registers |
+| Smartmi | `PEMU_ZA1_STOCK` | Transfer, reset handler from the payload vector table | Listed timer register writes |
+| 3C (mb4) | `PEMU_MB4_STOCK` | Transfer, payload vectors | Listed timer and I²C accesses |
+| 3C (mb4a) | `PEMU_MB4A_STOCK` | Transfer, payload vectors | Listed timer and I²C accesses |
+| 4 Lite | `PEMU_RMB1_STOCK` | Transfer, payload vectors | Listed timer, GPIO and I²C accesses |
+
+Use absolute paths to local images outside the repository. From `mcu/`
+run one case or all eight. A missing input fails its selected case.
 
 ```sh
-python3 -m pip install --require-hashes --no-deps -r sim/stock-bootloader/requirements.txt
-(cd mcu && cargo xtask pack)
-(cd sim/standin && cargo build --release --locked)
-(cd sim/stock-bootloader && AP3H_EVIDENCE_SEARCH=0 python3 -m pytest -q -rs)
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb3
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored
 ```
 
-`pytest -rs` shows why tests skipped. For a minimal check of the Python
-models alone, run the following after installing the dependencies.
+The tests are ignored unless selected. The harness checks the address
+and direction of each reported access before clearing CortexSim's bounded
+diagnostic buffer. A full buffer, an unknown access or a reset fails the
+experiment. The candidate must have **no** reported accesses. The original
+flash must still match the whole input on 3H, or the [transfer payload](../../docs/IMAGE_FORMAT.md)
+on the other boards. The seven transfer files contain no original loader.
+Booting the payload alone provides no evidence of loader acceptance,
+installation or recovery.
 
-```sh
-(cd sim/stock-bootloader && python3 -m pytest -q tests/test_models.py)
-```
+## Compare a reference and a candidate
 
-The [fixtures](tests/conftest.py) select inputs independently. Paths below
-are relative to the repository root unless supplied through the environment.
-Use absolute paths for overrides if invoking pytest from different directories.
+Use only authorized local images on a trusted machine. Keep paths, files,
+UART transcripts and diagnostic traces private. The harness logs only
+test outcomes, numeric observations, firmware versions and digests.
+It has no network client. Never give an untrusted build access to the
+images or credentials.
 
-| Input | Default | Override and missing-input behaviour |
-| --- | --- | --- |
-| 3H packed slot | `mcu/target/pack/app-3h.slot.bin` | `AP3H_PACKED_IMAGE`. Tests needing an absent slot skip. |
-| Matching release ELF | `mcu/target/mb3/thumbv7em-none-eabihf/release/app-3h` | `AP3H_PACKED_ELF`. Update-entry cases skip if the default is missing and fail for a missing explicit override. |
-| Stand-in ELFs | `sim/standin/target/thumbv7em-none-eabihf/release/` | `AP3H_STANDIN_DIR`. Missing default images skip dependent tests. A configured directory missing a required image fails. |
-| Private 512 KiB 3H flash capture | Optional | `AP3H_STOCK_FLASH` or `AP3H_EVIDENCE_DIR`. A configured missing file or bundle fails. |
+The [input reader](startup/source.rs) expects the variables below for each
+selected profile. Substitute its uppercase ID for `MB4`. Take the expected
+digest from the approved manifest independently of the input file. OpenSSL
+hashes the bytes used in the simulation. The harness checks the original
+model and announced version.
 
-### Optional capture
-
-[Evidence lookup](stockboot/evidence.py) checks the direct flash file,
-then the bundle root, then `.evidence/` from the harness directory up to
-the repository root. `AP3H_EVIDENCE_SEARCH=0` disables only the automatic
-directory search. Explicit overrides still apply. Without any capture,
-tests marked `stock` skip. See [CI coverage](../../docs/CI.md) for what runs
-without private inputs.
-
-Most stock scenarios use only the first 32 KiB of the capture (sectors
-0 and 1) and construct the slots and flag synthetically. The original slot
-startup and isolated original application entry cases use the full capture.
-Keep capture files outside version control. Test failures should report
-offsets, counts or digests without printing captured bytes.
-
-## Test coverage
-
-| Tests | Behaviour |
+| Variable | Value |
 | --- | --- |
-| [Models](tests/test_models.py) | Evidence selection, synthetic images, CRC, flash operations and RAM retention |
-| [Stand-ins](tests/test_standin.py) | Shared loader scenarios, handoff and window timing, synthetic application and optional side-by-side comparisons |
-| [Boot decision](tests/test_boot_decision.py) | Mode flag, primary/staging combinations, reset behaviour, [handoff](../../docs/HANDOFF.md) and peripheral use |
-| [Update receiver](tests/test_update_mode.py) | MIIO polls, XMODEM responses, retries, transfer and copy interruptions, original application's flag operation |
-| [Packed image](tests/test_packed_image.py) | Length, CRC and startup vectors. With the loader, primary and staged boot, stack restoration, interrupt masking and clock cleanup. |
-| [Boot attempts](tests/test_boot_attempt.py) | [Retained boot record](../../docs/BOOT_ATTEMPT.md), healthy mark and return to the update window |
-| [Fault reset](tests/test_fault_reset.py) | Early handler entries, [stop and reset ordering](../../docs/FAULT_STOP.md), post-mark halt and consecutive failed starts |
-| [Update entry](tests/test_update_entry.py) | Match the entry symbol against the packed slot, then check [flag writes and restart](../../docs/UPDATE_ENTRY.md) with the captured loader |
+| `PEMU_MB4_STOCK` | Absolute path to the original input listed above |
+| `PEMU_MB4_ELF` | Simulation-only ELF for a segmented panel |
+| `PEMU_MB3_PACK` | Packed candidate file for an OLED board, substituting its uppercase profile in the name |
+| `PEMU_MB4_SHA256` | SHA-256 of the entire original file, 64 lowercase hex characters |
+| `PEMU_MB4_VERSION` | Four digits announced by the original on MIIO |
+| `PEMU_MB4_REGION` | Source region from the manifest |
+| `PEMU_MB4_REVISION` | Board revision from the manifest |
 
-The local [capture comparison](tools/leakcheck.py) checks this harness,
-the [stand-in sources](../standin/), the [stock loader reference](../../docs/STOCK_BOOTLOADER.md)
-and [end-to-end simulation document](../../docs/END_TO_END_SIMULATION.md).
-It compares selected 12-byte windows and hexadecimal byte sequences,
-reporting file names and offsets. It cannot establish that every possible
-representation of captured material is absent.
+From `mcu/`, run the public registry tests and then the private comparison.
 
-## Model boundaries
+```sh
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock
+PEMU_COMPARE=1 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb4 --nocapture
+```
 
-- [Machine](stockboot/machine.py) counts one virtual unit per two bytes of
-  executed code. These units do not measure processor cycles. Its
-  [registers](stockboot/registers.py) are a file of their own. SysTick
-  supplies millisecond ticks. `tick_scale` shortens the instruction interval
-  between ticks. A fast-forwarded busy loop delivers one SysTick and has a
-  separate comparison against execution without that shortcut.
-- The model delivers SysTick exceptions only. `wfi` advances to the next
-  tick or the run limit when interrupts are off. Direct fault-handler entry
-  bypasses exception stacking. A handoff observation establishes that
-  control reached the application entry, without exercising all its tasks.
-- [Flash](stockboot/flash.py) records ordered operations. A simulated
-  power cut occurs between atomic operations. No test reproduces a torn
-  physical erase or program operation, option bytes or hardware watchdog
-  configuration.
-- The [serial host](stockboot/host.py) provides poll replies and a simulated
-  sender. Receive buffering is unbounded, so line noise and UART overrun
-  are outside the model. The [image builder](stockboot/image.py) and
-  [ELF loader](stockboot/standin.py) supply deterministic synthetic inputs.
+[One script](startup/scenario.rs) drives both sides with an H44 particle
+sensor at 74 µg/m³, a synthetic radio peer and fresh memory. After startup
+it requests power, waits 18 s, checks readback and samples the Auto clock.
+It opens the filter compartment for 1.5 s before querying power, then
+recloses it for 2 s and checks for unintended starts. The readings are
+command signals in a model. They do not measure mechanical stopping time
+or certify the independent motor protection deadline.
+
+Each pair also exercises an explicit restart and normal stop. Each
+must produce the same signal after a contact stop and after a normal
+ON and OFF command. On 4 Pro 0027 and Smartmi 0021 the original idle command measures 2 Hz. The candidate
+must gate the clock at 0 Hz. The report names this intentional difference.
+It does not establish how a real motor driver responds to 2 Hz.
+
+The two 3C revisions and 4 Lite run on CortexSim's STM32F030C8 model.
+Their exact silicon and electrical behaviour still require a bench check.
+Only the [simulator ELF](../cortexsim/lib.rs) receives the reserved SRAM
+marker. The original transfer receives no marker.
+
+The [oracle](startup/oracle.rs) evaluates each observation independently.
+A candidate failure always fails the comparison. A new original failure,
+an uncertain simulator result or a stale exception also fails it.
+A confirmed original defect may yield `OEM_EXPECTED_FAIL` only when
+the [registry](startup/exceptions.rs) matches the profile, board revision,
+region, firmware version, file digest, scenario, expected value and actual
+value. Include a reproducible procedure, evidence and reason with every
+entry. A passing result on the same board revision and region flags an
+obsolete entry for review, including after a version change.
+
+## 3H loader
+
+The [bootloader reference](../../docs/STOCK_BOOTLOADER.md) identifies the
+observations that apply to the original AC-M6-B01.
+
+### Choose a starting point
+
+| Starting state | Execution | Evidence |
+| --- | --- | --- |
+| [Simulated handoff](../cortexsim/tests/handoff.rs) | The application starts with inherited peripheral state | Cleanup, interrupts and application behaviour |
+| [Public stand-ins](../standin/README.md) | The CPU resets into a locally built loader and reads synthetic slots | Repeatable tests of the loader contract without a private image |
+| [Captured loader](decision.rs) | Sectors 0 and 1 contain the unmodified loader supplied at test time | Slot decisions, receiver behaviour and comparison with the stand-in |
+| [Packed application](application.rs) | The linked slot runs from its vectors or receives control from the captured loader | Stack, fault handling, boot records and update entry |
+
+The manufacturer firmware is absent from the repository. No test connects
+to a device. Each power cut affects a private in-memory flash image.
+
+## Public tests
+
+From `mcu/`, build the 3H slot and [the two stand-ins](../standin/README.md#local-build-and-tests)
+before running the complete public suite. Use the [firmware toolchain and
+linker](../../docs/LOCAL_VALIDATION.md). The stand-ins have their own
+Cargo target and linker configuration.
+
+```sh
+cargo xtask pack --board mb3 --locked
+toolchain=$(rustup show active-toolchain | cut -d ' ' -f1)
+(cd ../sim/standin && cargo +"$toolchain" build --release --locked)
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader
+```
+
+[CI](../../docs/CI.md) runs the application group with the packed image
+and the other public tests with the stand-ins. Use `-- application::` or
+`-- --skip application::` respectively after the test target to run one group.
+
+## Private capture
+
+To include comparisons against the original loader, supply an absolute
+path to a 512 KiB 3H flash capture in `AP3H_STOCK_FLASH`. Keep it outside
+the repository. This variable belongs to `bootloader`. The independent
+`stock` test uses `PEMU_MB3_STOCK`. From `mcu/`, after preparing the public
+inputs, run the following command.
+
+```sh
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader -- --include-ignored
+```
+
+The default bootloader run reports private tests as ignored even when a file exists.
+Selecting them requires a valid capture. Without `AP3H_STOCK_FLASH`, or with a
+file of another length, they fail. The other inputs have defaults.
+
+| Override | Default from the repository root |
+| --- | --- |
+| `AP3H_PACKED_IMAGE` | `mcu/target/pack/mb3.bin` |
+| `AP3H_PACKED_ELF` | `mcu/target/mb3/thumbv7em-none-eabihf/release/purifier` |
+| `AP3H_STANDIN_DIR` | `sim/standin/target/thumbv7em-none-eabihf/release/` |
+
+Most comparisons pair the captured loader with synthetic slots. The
+original slot and original application update-entry cases use the entire
+capture. The [privacy test](privacy.rs) compares selected source files and
+documents with nontrivial 12-byte windows and hexadecimal runs in the local
+image. It reports file names and offsets. These checks cover only those
+representations and files.
+
+## Read the scenarios
+
+- [Boot decisions](decision.rs) cover both slots, lengths, checksum fields,
+  repeated resets and the processor state at the handoff.
+- [The peer](host.rs) supplies the host side of [the transfer](transfer.rs).
+  Inspect its block numbers, retries and responses alongside [flash operations](machine.rs).
+- [Interruption tests](interruption.rs) stop after selected erase or program
+  operations. They examine the next boot with a fresh host.
+- [Side-by-side tests](compare.rs) compare the serial exchange, ordered flash
+  operations, reset sequence and final flash outside the bootloader sectors.
+- [Packed slot](application/slot.rs), [handoff](application/handoff.rs),
+  [attempt count](application/attempts.rs), [faults](application/faults.rs)
+  and [update entry](application/update.rs) exercise linked instructions.
+- [Model tests](models.rs) cover the reference CRC,
+  programming and erasure, RAM retention and the shared scenario inventory.
+
+## Limits of the evidence
+
+CortexSim advances virtual clocks. The peer queues complete responses so the
+stand-in can read them on successive ticks. The wire comparison observes
+register writes without serialization delay. A comparison of timeouts must
+use the same timing boundary. The 1 KiB STX case with the captured receiver
+uses a [local model](observation/bus.rs) of three reserved USART1 offsets.
+Its response is conditional on those values. Other scenarios keep the
+standard peripheral model. The clock-switch failure case forces only the
+clock source status bits.
+
+The interruption scenarios restart from the bytes visible after each
+selected operation. They do not predict the contents of a real cell
+during loss of supply. Observing entry into a slot proves neither complete
+application startup nor successful operation on a physical purifier.
+
+The fault cases enter the selected handler directly with active timer
+outputs. They check stop and reset order without simulating exception
+stacking. The update cases locate the entry symbol in the ELF and verify
+its bytes against the slot before execution.

@@ -1,6 +1,6 @@
 Board: mb3
 Suite: key_sampling
-Fails: a_bounce_shorter_than_the_debounce_time_is_ignored: button: bounce reported
+Fails: a_bounce_shorter_than_the_debounce_time_is_ignored: bounce reported
 
 --- a/mcu/crates/purifier-core/src/button.rs
 +++ b/mcu/crates/purifier-core/src/button.rs

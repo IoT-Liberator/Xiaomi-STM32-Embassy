@@ -98,7 +98,7 @@ mod tests {
         })
     }
     #[test]
-    fn short_long_bounce_and_boundaries() {
+    fn short_and_long_presses_start_at_their_exact_times() {
         let mut b = button();
         assert_eq!(b.sample(at(0), false), None);
         assert_eq!(b.sample(at(10), false), None);
@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(b.sample(at(79), false), None);
     }
     #[test]
-    fn startup_held_and_burst() {
+    fn a_key_held_at_start_reports_nothing_until_released() {
         let mut b = button();
         b.sample(at(0), true);
         b.sample(at(10), true);
@@ -135,7 +135,9 @@ mod tests {
     }
     proptest::proptest! {
         #[test]
-        fn sweep(samples in proptest::collection::vec((0u64..15, proptest::bool::ANY), 0..300)) {
+        fn any_input_gives_at_most_one_report_a_press(
+            samples in proptest::collection::vec((0u64..15, proptest::bool::ANY), 0..300),
+        ) {
             let mut b = button();
             let mut now = 0u64;
             let mut actions = 0u32;
@@ -146,12 +148,14 @@ mod tests {
                 let action = b.sample(at(now), pressed);
                 if old == Some(false) && b.state == Some(true) {
                     actions = 0;
-                    proptest::prop_assert!(candidate.is_some_and(|(value, since)| value && at(now).millis_since(since) >= 10));
+                    let settled = candidate.is_some_and(|(value, since)| {
+                        value && at(now).millis_since(since) >= 10
+                    });
+                    proptest::prop_assert!(settled);
                 }
                 if action.is_some() {
                     actions = actions.saturating_add(1);
                     proptest::prop_assert!(actions <= 1);
-
                 }
             }
         }

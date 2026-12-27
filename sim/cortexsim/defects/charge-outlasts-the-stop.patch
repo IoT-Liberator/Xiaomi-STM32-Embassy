@@ -1,15 +1,15 @@
-Board: meb1
-Suite: four_boards
-Fails: meb1::stops_charging_at_an_open_door: outputs behind an open door
+Board: meb1 mb5 vb4
+Suite: safety
+Fails: {board}::stops_charging_at_an_open_door: outputs behind an open door
 
---- a/mcu/boards/purifier-ports/src/board/fan.rs
-+++ b/mcu/boards/purifier-ports/src/board/fan.rs
-@@ -48,7 +48,7 @@
+--- a/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
++++ b/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
+@@ -101,7 +101,7 @@
  pub fn emergency_stop() {
      stop_clock();
-     #[cfg(not(feature = "za1"))]
--    super::charge::off();
-+    let _ = super::charge::off;
+     #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+-    crate::drivers::air_treatment::off();
++    let _ = crate::drivers::air_treatment::off;
  }
  
  fn stop_clock() {

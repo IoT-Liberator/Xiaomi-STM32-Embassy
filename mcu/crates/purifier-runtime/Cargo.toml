@@ -16,7 +16,7 @@ embassy-futures.workspace = true
 
 [dev-dependencies]
 purifier-profiles.workspace = true
-board-3h.workspace = true
+purifier-boards.workspace = true
 
 [lints]
 workspace = true

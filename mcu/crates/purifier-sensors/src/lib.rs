@@ -8,4 +8,3 @@ pub mod climate;
 pub mod filter;
 pub mod pm;
 pub mod rfid;
-pub mod storage;

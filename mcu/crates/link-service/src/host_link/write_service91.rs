@@ -1,20 +1,20 @@
 //! Writes of service 91: the pairing code, identify, and the curves with their conditional mode and
 //! power changes (`docs/MIIO_EXTENSIONS.md`).
 
-use miio_device::{Scalar, SetProp, code};
+use miio_device::{PropertyWrite, WrittenValue, code};
 use purifier_core::{Controller, CurveReject, CurveSet};
 
-use super::Front;
+use super::HostLink;
 use crate::mode_from_code;
 
 /// Longest identify 91:21 accepts, in seconds.
 pub const IDENTIFY_MAX_S: u16 = 600;
 
-impl Front {
+impl HostLink {
     /// The quoted value of property `index` of the pending set, whole; `None` otherwise.
     fn text_of(&self, index: usize) -> Option<&[u8]> {
-        (self.miio.set_text_index() == index && self.miio.set_text_complete())
-            .then(|| self.miio.set_text())
+        (self.miio.pending_text_index() == index && self.miio.pending_text_complete())
+            .then(|| self.miio.pending_text())
     }
 
     /// A write of service 91 (MIIO_EXTENSIONS.md §3–§5).
@@ -22,7 +22,7 @@ impl Front {
         &mut self,
         ctl: &mut Controller,
         index: usize,
-        prop: SetProp,
+        prop: PropertyWrite,
     ) -> i32 {
         let piid = prop.piid;
         if !miio_device::service91_listed(piid) {
@@ -33,14 +33,17 @@ impl Front {
         }
         if piid == 21 {
             return match prop.value {
-                Scalar::Int(n) if (0..=i32::from(IDENTIFY_MAX_S)).contains(&n) => {
+                WrittenValue::Int(n) if (0..=i32::from(IDENTIFY_MAX_S)).contains(&n) => {
                     self.identify = u16::try_from(n).ok();
                     code::OK
                 }
                 _ => code::BAD_VALUE,
             };
         }
-        let Some(text) = self.text_of(index).filter(|_| prop.value == Scalar::Text) else {
+        let Some(text) = self
+            .text_of(index)
+            .filter(|_| prop.value == WrittenValue::Text)
+        else {
             return code::BAD_VALUE;
         };
         if piid == 20 {
