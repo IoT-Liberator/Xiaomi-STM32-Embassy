@@ -97,9 +97,13 @@ Only the [simulator ELF](../cortexsim/lib.rs) receives the reserved SRAM
 marker. The original transfer receives no marker.
 
 The [oracle](../comparison/purifiers/oracle.rs) evaluates each observation against the
-[measured expectations for the product](../comparison/purifiers/profiles.rs). The stock
-comparison selects the CortexSim device by product ID. An identical pin
-map alone establishes neither the radio identity nor the timing.
+[measured expectations for the product](../comparison/purifiers/profiles.rs).
+The [comparison runner](../comparison/purifiers/main.rs) uses the independent
+[board profile](../cortexsim/tests/harness/profile.rs) to select the full-flash
+and slot loader for 3H hardware. Other boards use the product selector to
+look up the CortexSim device. Every selector needs its own reference identity
+and UART expectations, even when two products share a pin map.
+
 A candidate failure always fails the comparison. A new original failure,
 an uncertain simulator result or a stale exception also fails it.
 A confirmed original defect may yield `OEM_EXPECTED_FAIL` only when
