@@ -163,8 +163,12 @@ fn interrupted_power_press(id: &str, stall: bool) {
 
 fn exercise(id: &str, hz: u32) {
     let model = format!("model {}", firmware_scenarios::segmented_model(id).unwrap());
+    // Observe both images through the 3C announcement at 2.3 s and the
+    // unanswered MAC request's one-second timeout. A shorter negative
+    // observation would miss an image that ignored the simulation marker.
+    const STARTUP_MS: u64 = 3600;
     let mut unmarked = start(id, false);
-    run(&mut unmarked, 500);
+    run(&mut unmarked, STARTUP_MS);
     assert!(
         unmarked.host.lines.is_empty(),
         "unmarked image reached UART"
@@ -173,9 +177,7 @@ fn exercise(id: &str, hz: u32) {
     assert_eq!(unmarked.fan.borrow().clock_hz(), 0);
     assert_eq!(unmarked.ee.borrow().data_writes, 0);
     let mut b = start(id, true);
-    // The test peer leaves MAC unanswered. Give the announcement at 2.3 s
-    // and its one-second metadata timeout time to complete before checking country.
-    run(&mut b, 3600);
+    run(&mut b, STARTUP_MS);
     assert!(
         b.host.lines.iter().any(|(_, line)| line == &model),
         "pc={:x}, lines={:?}",
