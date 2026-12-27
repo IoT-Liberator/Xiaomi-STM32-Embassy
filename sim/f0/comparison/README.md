@@ -33,7 +33,7 @@ receive the same synthetic frame for a given test. The candidate must
 also pass CRC and recovery tests on its own.
 
 The pinned emulator models target address configuration and sub-second
-RTC alarms. The remaining observed fan diagnostics concern five reserved
+RTC alarms. The remaining fan diagnostics in the fixed scripts concern five reserved
 words on the F030x8 model. [Peripheral diagnostics](gaps.rs) report public
 labels, access direction, counts and first instruction counts. Unknown
 addresses are grouped as OTHER. For a fan boot with strict diagnostics,

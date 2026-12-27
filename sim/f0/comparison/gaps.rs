@@ -16,6 +16,7 @@ pub const TIMER_WORDS: [(u32, &str); 5] = [
 fn peripheral(address: u32) -> &'static str {
     match address {
         0x4800_0800 => "GPIOC.MODER",
+        0x4002_1018 => "RCC.APB2ENR",
         0x4000_5808 => "I2C2.OAR1",
         0x4000_2844 => "RTC.ALRMASSR",
         _ => TIMER_WORDS
@@ -94,6 +95,15 @@ mod tests {
                 "selector=8 peripheral=TIM14.reserved04 access=read count=1 first_instruction=75",
                 "selector=8 peripheral=TIM14.reserved04 access=write count=2 first_instruction=76",
             ]
+        );
+    }
+
+    #[test]
+    fn clock_gate_diagnostics_stay_distinct_from_reserved_timer_words() {
+        let gaps = summarize(&[error(0x4002_1018, true, 123)]);
+        assert_eq!(
+            gaps.lines(2).collect::<Vec<_>>(),
+            ["selector=2 peripheral=RCC.APB2ENR access=write count=1 first_instruction=123"]
         );
     }
 

@@ -48,8 +48,16 @@ A single rising edge left that result unchanged. Alternating PA3 every
 10 ms from 2.2 s removed all 48 speed discrepancies. Two ZA4 queries were
 interrupted by announcements, leaving 134 matches. A separate controlled
 run with the lock set first, the same edge train and three short PA4
-pulses matched 136 of 136 without interruption. These are diagnostic
-stimuli, with no implication about how to drive a device.
+pulses matched 136 of 136 without interruption. These counts used the
+experimental zero-read bus model. The same lock and pulse controls
+without PA3 transitions gave 118 matches and three stall warnings.
+These are diagnostic stimuli, with no implication about how to drive a device.
+
+A separate repeated-GET experiment on ZA3 gated USART1 while a byte was
+in flight. The pinned simulator reports the clock change at RCC.APB2ENR
+and continues the transfer. The ordinary speed sweep gated an idle port.
+Treat the in-flight experiment as uncertain pending a measurement of
+whether that byte completes, stalls or is discarded on the actual device.
 
 On both ZA5 revisions, a fixed high or low input behaved like the undriven
 control. Continuous edges suppressed the stall report through 25 simulated
