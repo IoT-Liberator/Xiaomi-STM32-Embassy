@@ -10,8 +10,9 @@ See [local validation](LOCAL_VALIDATION.md) for setup commands.
 | --- | --- |
 | [Embassy STM32 on 3H](../mcu/boards/purifier-boards/Cargo.toml) | STM32F412RE peripheral access. TIM2 runs Embassy time. TIM5 drives the motor. |
 | [Embassy STM32 on the other four boards](../mcu/boards/purifier-boards/Cargo.toml) | F412RE, F103RC or F103RE feature graph per target. TIM5 runs Embassy time. [Clock adjustments](../mcu/boards/purifier-boards/PORTS.md) belong to the port. |
-| [Shared application](../mcu/apps/purifier/Cargo.toml) | Thread and interrupt executors, BASEPRI critical sections, Cortex-M runtime, selected board, controller, link and panel services |
-| [Display](../mcu/crates/ui/Cargo.toml) | Shared grayscale renderer and [heapless QR encoder](../mcu/crates/pairing-qr/Cargo.toml). The compiled font data is in the repository. |
+| [Purifier application](../mcu/apps/purifier/Cargo.toml) | Thread and interrupt executors, BASEPRI critical sections, Cortex-M runtime, selected board, controller, link and panel services |
+| [Smartmi F0 probe](../sim/f0/Cargo.toml) | Simulation target for the [fan](../mcu/apps/fan/Cargo.toml) and [humidifier](../mcu/apps/humidifier/Cargo.toml) with the [shared UART link](../mcu/crates/smartmi-link/Cargo.toml). |
+| [Purifier display](../mcu/crates/ui/Cargo.toml) | Shared grayscale renderer and [heapless QR encoder](../mcu/crates/pairing-qr/Cargo.toml). The compiled font data is in the repository. |
 | [Build tools](../mcu/xtask/Cargo.toml) | Host CLI, ELF inspection and image packing. [Cargo configuration](../mcu/.cargo/config.toml) selects flip-link for Arm. Packing and release tests call `openssl`. The defect runner uses `git` and `patch`. |
 | [CortexSim](../sim/cortexsim/Cargo.toml) | Simulator for the board tests, pinned by revision in a workspace of its own. It is not a dependency of the firmware. |
 | [CortexSim startup tests](../sim/stock-bootloader/README.md) | The pinned simulator runs original applications on all five boards. The 3H loader tests compare the stand-in and the captured loader. [Register replay](../mcu/boards/purifier-boards/PORTS.md) also uses LLVM tools, OpenSSL, object and gimli. |
@@ -27,5 +28,5 @@ cargo tree --locked -p purifier --target thumbv7em-none-eabihf --features za1 -e
 ```
 
 The [stand-ins](../sim/standin/README.md) form a separate Rust workspace.
-The [gallery example](../mcu/crates/ui/examples/gallery.rs) uses
+The [OLED gallery example](../mcu/crates/ui/examples/gallery.rs) uses
 ImageMagick 7 to encode its frames. Neither is required for application builds.

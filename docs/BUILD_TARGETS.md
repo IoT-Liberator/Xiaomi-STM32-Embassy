@@ -1,12 +1,13 @@
 # MCU build targets
 
-Run `cargo xtask` from [the Rust workspace](../mcu/README.md). The board is the
-only choice. Each has one optimized build and the simulator runs its
-packed file. These five OLED images target `thumbv7em-none-eabihf`.
+Run `cargo xtask` from [the Rust workspace](../mcu/README.md). Each of the
+five OLED purifiers has one optimized build for `thumbv7em-none-eabihf`.
+The simulator runs its packed file.
 The [3C and 4 Lite simulations](../sim/segmented/README.md) use
-`thumbv6m-none-eabi` outside packaging and release selection.
-The selector determines the controller, serial identity, linker map and
-packaging rules.
+`thumbv6m-none-eabi` outside packaging and release selection, as does the
+[Smartmi fan and humidifier probe](#smartmi-simulation-targets).
+The OLED selector determines the controller, serial identity, linker map
+and packaging rules.
 
 The [table of unit runs](UNITS.md) says which model has run on a real unit and
 decides what a release may carry.
@@ -45,6 +46,17 @@ every board and the two startup tables on the 3H. An image names the
 commit it was built from in [`91:5`](MIIO_EXTENSIONS.md#faults-and-identity),
 when Git reports no changes to tracked files. None of these commands installs firmware. Keep
 the original bootloader.
+
+## Smartmi simulation targets
+
+The [fan](FAN.md) and [humidifier](HUMIDIFIER.md) are separate Rust
+application libraries with [Smartmi F0 board profiles](SMARTMI_BOARDS.md).
+CA4 uses the humidifier application, and ZA3, ZA4 and ZA5 use the fan
+application. The [CortexSim probe](../sim/f0/README.md) links those libraries
+for `thumbv6m-none-eabi` and loads the resulting ELF with a synthetic reset
+handoff. The ELF is for simulation only. Run the
+[Smartmi validation commands](LOCAL_VALIDATION.md#smartmi-fans-and-humidifier)
+for the host and probe builds.
 
 ## Wi-Fi processor
 

@@ -1,4 +1,4 @@
-# Validate the purifier controllers locally
+# Validate the appliance controllers locally
 
 These commands start from the root of `Xiaomi-STM32-Embassy`. Use
 the [Rust toolchain](../mcu/rust-toolchain.toml) for the application,
@@ -56,10 +56,17 @@ uses the same candidate build command and verifies every reference digest.
 
 ## Smartmi fans and humidifier
 
-The [simulation-only ARMv6-M probe](../sim/f0/README.md) runs the application
-libraries with a host-supplied reset handoff. The second command tests the
-[comparison rules](../sim/f0/comparison/README.md) with synthetic data.
-Neither command requires access to reference firmware.
+The [fan](FAN.md) and [humidifier](HUMIDIFIER.md) host tests run as part of
+`cargo xtask test`. To run just the Smartmi applications, boards and link, use
+
+```sh
+(cd mcu && cargo test --locked -p fan -p fan-boards -p humidifier -p humidifier-boards -p smartmi-link)
+```
+
+The [simulation-only ARMv6-M probe](../sim/f0/README.md) runs those
+application libraries with a host-supplied reset handoff. The following
+commands exercise the probe and test the [comparison rules](../sim/f0/comparison/README.md)
+with synthetic inputs. Both run without reference firmware.
 
 ```sh
 (
@@ -69,6 +76,10 @@ Neither command requires access to reference firmware.
   cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference
 )
 ```
+
+For the six pinned Smartmi reference images, follow the
+[private comparison instructions](../sim/f0/comparison/README.md#public-and-private-execution)
+on a trusted runner.
 
 ## Original firmware and the 3H loader
 

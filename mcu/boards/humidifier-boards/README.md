@@ -1,5 +1,8 @@
 # CA4 board observations
 
+See the [Smartmi board comparison](../../../docs/SMARTMI_BOARDS.md#ca4-pin-map)
+for the pin map, revision differences and scenario evidence.
+
 The profile describes evidence from the production CA4 0017 application.
 The image starts at 0x08002000, configures SYSCLK nominally at 48 MHz and
 sets up a Cortex-M0 peripheral layout consistent with STM32F0. The bootloader
