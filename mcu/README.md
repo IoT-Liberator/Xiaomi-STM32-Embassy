@@ -15,14 +15,17 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
 | [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
 | [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment board simulations](../sim/cortexsim/firmware/segmented/README.md) |
-| [apps/humidifier/](apps/humidifier/) | Smartmi humidifier ca4 simulation |
-| [apps/fan/](apps/fan/) | Smartmi fan simulations for za3, za4 and za5 |
+| [apps/humidifier/](apps/humidifier/) | [Humidifier guide](../docs/HUMIDIFIER.md) · CA4 automatic and manual control |
+| [apps/fan/](apps/fan/) | [Fan guide](../docs/FAN.md) · ZA3, ZA4 and ZA5 wind, panel and restart behavior |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
 
 `cargo xtask test` runs the host workspace tests. `cargo xtask fmt --check`
 checks formatting. `cargo xtask lint` covers the host workspace and all five OLED boards.
 
-A selector names a product. Products sharing a hardware design reuse its
+The [Smartmi fan and humidifier profiles](../docs/SMARTMI_BOARDS.md) run
+in [simulation](../sim/cortexsim/firmware/fan_humidifier/README.md) only.
+
+An OLED selector names a purifier. Products sharing a hardware design reuse its
 [pin map](boards/purifier-boards/src/board/). The [model registry](crates/purifier-models/src/lib.rs)
 lists the firmware, packed-image tests and factory UART checks for another
 OLED product that shares a board. Each new comparison needs a reference pin

@@ -1,5 +1,8 @@
 # CA4 humidifier model
 
+See the [humidifier guide](../../../docs/HUMIDIFIER.md) for running the model,
+using its radio interface and interpreting control and restart behavior.
+
 The application handles numeric MIoT requests for `zhimi.humidifier.ca4`.
 Power, fan level and target humidity determine the requested humidification
 mode. Drying, alarm, brightness, physical-control lock and cleaning requests

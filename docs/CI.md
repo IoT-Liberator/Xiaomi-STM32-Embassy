@@ -9,7 +9,7 @@ supports manual dispatch. For developer commands and dependencies, see
 | [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for the workspace and five OLED boards, host and [artwork generator](../mcu/crates/ui/assets/README.md) tests, 3H Arm build, size, packaging, vectors, boot harness, dependency policies and advisories |
 | [Stock bootloader emulation](../.github/workflows/stockboot.yml) | Changes to the simulator manifest or lockfile, the loader tests, reference comparison files, the shared scenario harness, the stand-ins or the workflow in a PR or a push to `main`, plus changes to [the bootloader reference](STOCK_BOOTLOADER.md) in a PR | 3H reset and transfer scenarios with the [stand-ins](../sim/standin/README.md). Tests inventory and comparison rules on synthetic data. |
 | [CortexSim simulation](../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | Packed OLED scenarios, ELF register checks, deliberate defects, segment panel ELFs, fan and humidifier tests and candidate UART checks |
-| [Private OEM comparison](../.github/workflows/oem-comparison.yml) | Manual dispatch on protected `main` only | [Eight purifier profiles and six fan and humidifier revisions](../sim/comparison/README.md) on an isolated runner. No firmware uploads. |
+| [Private OEM comparison](../.github/workflows/oem-comparison.yml) | Manual dispatch on protected `main` only | [Eight purifier profiles](../sim/comparison/README.md) and [six Smartmi references](../sim/comparison/smartmi/README.md) on an isolated runner. No firmware uploads. |
 
 ## Simulation coverage
 
@@ -43,9 +43,11 @@ share the `bootloader` target. The MCU workflow selects `application::`
 on the freshly packed slot. The stock bootloader workflow skips this group
 and runs the other public tests with [stand-ins](../sim/standin/README.md).
 Public jobs use no original images. The [`stock` target](../sim/stock-bootloader/README.md#original-firmware-startup)
-runs its public rule tests and leaves the eight private cases for the
-dedicated workflow. That workflow requires a restricted runner group and
-authorized input storage. A skipped or unconfigured workflow supplies
+runs its public rule tests and leaves the eight private purifier cases for
+the dedicated workflow. The same workflow compares the six Smartmi
+references across CA4, ZA3, ZA4 and ZA5 using the shared runner and input
+provider. It uses cached Rust dependencies in offline mode and requires a
+restricted runner group and authorized input storage. A skipped or unconfigured workflow supplies
 no comparison evidence. No job tests a physical unit.
 
 The [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)

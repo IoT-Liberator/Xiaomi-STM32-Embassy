@@ -1,5 +1,9 @@
 # Firmware scenarios on CortexSim
 
+The [Smartmi fan and humidifier](firmware/fan_humidifier/README.md) and
+[3C and 4 Lite](firmware/segmented/README.md) have separate simulation targets.
+The [function guide](../../docs/FUNCTIONS.md) links the tests by appliance.
+
 The five packed OLED images and three segment panel ELFs run on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
 a Cortex-M simulator with models of the boards. The scenarios are Rust
 tests in virtual time, with synthetic peripherals and a MIIO peer. The

@@ -1,4 +1,23 @@
-# Air purifier controller documentation
+# Controller documentation
+
+[Air purifiers](#air-purifiers) · [Standing fans](FAN.md) · [Evaporative humidifier](HUMIDIFIER.md) · [Local validation](LOCAL_VALIDATION.md)
+
+## Smartmi fans and humidifier
+
+For a model ID starting with `zhimi.fan.` or `zhimi.humidifier.`, use the
+guides below. The Smartmi air purifier (`zhimi.airpurifier.za1`) is an
+[OLED board](#air-purifiers).
+
+| Task | Start here |
+| --- | --- |
+| Set speed, swing or a timer and interpret a stall | [Fan guide](FAN.md) · [ZA3, ZA4 and ZA5 application](../mcu/apps/fan/) |
+| Trace water level and humidity through an automatic cycle | [Humidifier guide](HUMIDIFIER.md) · [CA4 application](../mcu/apps/humidifier/) |
+| Identify the physical indicators and display connections | [Control panels](SMARTMI_BOARDS.md#control-panels) |
+| Identify a board, peripheral or revision | [Pin maps and evidence](SMARTMI_BOARDS.md) · [Radio identities](../mcu/crates/smartmi-link/src/identity.rs) |
+| Find the test for a specific function | [Smartmi scenario matrix](FUNCTIONS.md#smartmi-fans-and-humidifier) |
+| Run a simulation or interpret a difference | [Host tests](LOCAL_VALIDATION.md#smartmi-fans-and-humidifier) · [CortexSim probe](../sim/cortexsim/firmware/fan_humidifier/README.md) · [Reference comparisons](../sim/comparison/smartmi/README.md) |
+
+## Air purifiers
 
 [Build the firmware](../README.md#build-a-controller) · [Run local tests](LOCAL_VALIDATION.md) · [Compare boards](PURIFIER_PROFILES.md)
 
@@ -52,7 +71,7 @@ the ownership boundaries for changes.
 
 | Topic | Reference |
 | --- | --- |
-| Fan control | [Control and speed profiles](PURIFIER_PROFILES.md) · [Auto curves](AUTO_CURVE.md) · [Supervisor](SUPERVISOR.md) · [Door, tachometer and PWM](DRIVERS_DOOR_FAN.md) |
+| Purifier fan control | [Control and speed profiles](PURIFIER_PROFILES.md) · [Auto curves](AUTO_CURVE.md) · [Supervisor](SUPERVISOR.md) · [Door, tachometer and PWM](DRIVERS_DOOR_FAN.md) |
 | Failure response | [Fault stops](FAULT_STOP.md) · [Deadlines and timer gates](SUPERVISOR_DEADLINE.md) |
 | Particle sensing | [Driver and calibration](DRIVER_PMS.md) · [PMS5003 UART](PMS5003_UART.md) · [PM2008M UART](PM2008M_UART.md) |
 | Climate and gas | [Temperature and humidity](DRIVER_TH.md) · [Smartmi gas processing](../mcu/crates/product-inputs/src/gas.rs) |
@@ -61,6 +80,8 @@ the ownership boundaries for changes.
 | Serial interface | [Link service](LINK_SERVICE.md) · [MIIO properties](MIIO_PARITY.md) · [Service 91](MIIO_EXTENSIONS.md) |
 
 ## Boot and update
+
+The installation and update procedures apply only to OLED purifiers.
 
 [Installation, restoration and release](INSTALL_AND_RELEASE.md) follows a file from the
 build to a unit and back to the original firmware.

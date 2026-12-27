@@ -1,4 +1,4 @@
-# Purifier simulation coverage and limits
+# Appliance simulation coverage and limits
 
 Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 [scenario guide](../sim/cortexsim/README.md) for commands and scenarios.
@@ -11,6 +11,8 @@ Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 | Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
 | Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five OLED boards with a simulated MIIO peer and board-specific peripherals |
 | Can 3C and 4 Lite start, sample sensors and refuse updates? | [Arm scenarios](../sim/cortexsim/tests/segmented.rs) | Three simulation-only STM32F0 Cortex-M0 profiles |
+| What do the Smartmi fan and humidifier applications request and report? | [Smartmi CortexSim probe](../sim/cortexsim/firmware/fan_humidifier/README.md) | CA4, ZA3, ZA4 and ZA5 protocol, inputs, fault decisions and restart behaviour |
+| How do Smartmi responses compare to the originals? | [Smartmi reference comparison](../sim/comparison/smartmi/README.md) | Shared UART oracles across six pinned reference versions on a trusted runner |
 | How do readings and contact stops compare to the originals? | [Private comparison](../sim/comparison/README.md) | Identical stimuli on eight pairs of images |
 | Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | All five boards, using CortexSim |
 | Does the original application announce its model and poll the host? | [Original firmware startup](../sim/stock-bootloader/README.md#original-firmware-startup) | Eight profiles with private images. Only the 3H input includes its loader. |
@@ -44,9 +46,20 @@ board. Timing figures below are in virtual time unless stated otherwise.
   reception, copying and erasure. Some [packed application tests](../sim/stock-bootloader/application.rs)
   start directly at slot vectors to isolate the entry code.
 
-All three use the same CortexSim revision. Only a run with a captured
+These harnesses use the same CortexSim revision. Only a run with a captured
 loader describes that loader. The separate register probe needs no
 captured code.
+
+## Smartmi fans and humidifier
+
+The [CortexSim probe](../sim/cortexsim/firmware/fan_humidifier/README.md) links the [fan](FAN.md) and
+[humidifier](HUMIDIFIER.md) application libraries for the STM32F030C8
+simulator model. A synthetic handoff provides vectors and retained state.
+The [board profiles](SMARTMI_BOARDS.md) record the evidence for UART pins
+and modeled inputs. Scenarios cover UART replies and reports, virtual panel
+gestures, climate frames, fault decisions and a synthetic settings journal.
+The probe does not drive the [physical indicators](SMARTMI_BOARDS.md#control-panels).
+Motor motion, electrical timing and EEPROM behaviour require physical validation.
 
 ## Board models
 
