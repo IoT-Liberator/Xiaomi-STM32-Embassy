@@ -124,8 +124,10 @@ impl Controller {
         self.demand_for_frame(now_ms, sample, Some(now_ms))
     }
 
-    /// The current sample can survive many control passes. Only a new particle
-    /// frame can confirm a band, at the time the sensor supplied that frame.
+    /// One fresh sample can span several control passes. The 3H and other
+    /// interval-based profiles use control time (now_ms) in AutoState::follow.
+    /// Only profiles with a nonzero hold_ms require a new frame to confirm
+    /// a band. AutoState::after_hold uses that frame's acquisition time.
     #[must_use]
     pub fn demand_for_frame(
         &mut self,

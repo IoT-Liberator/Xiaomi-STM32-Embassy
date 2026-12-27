@@ -102,7 +102,9 @@ const fn can_restart() -> bool {
 
 static CLEAR_FAULT: AtomicBool = AtomicBool::new(false);
 
-/// Recheck local authorization when the interrupt consumes the request.
+/// Queue the local acknowledgement from ui/effects.rs (3H) or ui/keys.rs.
+/// MotorLoop::pass in purifier-core/src/motor.rs calls MotorPort::take_clear
+/// to recheck authorization in the interrupt before clearing the latch.
 pub(crate) fn request_fault_clear() {
     if can_restart() {
         CLEAR_FAULT.store(true, Relaxed);
