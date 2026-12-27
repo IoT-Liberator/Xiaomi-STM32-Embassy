@@ -139,7 +139,7 @@ The application passes the board's model to `HostLink::new`. It selects the
 [profile](../mcu/crates/profiles/src/wire.rs) that determines startup, bindings,
 report order and quiet properties. The same [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs)
 processes the sensor mailboxes, controller settings, [panel](PANEL_INPUT.md)
-and supervisor observations for all models. It holds demand at zero until
+and supervisor observations for the five OLED models. It holds demand at zero until
 [settings](DRIVER_EEPROM.md) are settled. The motor supervisor receives RPM.
 The 3H retains its whole-Hz curve resolution on the wire and in the ramp.
 

@@ -1,6 +1,8 @@
 //! One Embassy control task for every OLED purifier. It awaits UART, sensor,
 //! panel and supervisor events, consumes a coherent snapshot and sends replies.
-//! The motor executor in ../motor.rs independently enforces the interlocks.
+//! ports.rs starts the independent sensor, key, storage, display and motor tasks.
+//! This loop orders their messages against UART input. It never waits for a
+//! motor pass. The motor executor in ../motor.rs enforces the interlocks.
 //! The full EEPROM read overlaps commands on 3H (storage/settings.rs).
 //! The other boards restore their settings prefix before joining this loop.
 //! The installed version comes from crates/link-service/src/version.rs.

@@ -36,7 +36,7 @@ when the display selects Fahrenheit.
 
 ## Polling and recovery
 
-One [climate task](../mcu/apps/purifier/src/sensors/climate.rs) runs on every model. It asks
+One [climate task](../mcu/apps/purifier/src/sensors/climate.rs) runs on every OLED model. It asks
 the [sensor](../mcu/crates/purifier-sensors/src/climate.rs) and waits a second.
 
 - **3H and Smartmi:** the first step sends `21 26`. Each later step sends `E0 00` followed

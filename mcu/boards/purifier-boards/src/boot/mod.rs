@@ -2,7 +2,7 @@
 //!
 //! retained_state/ stores latched faults, cancelled power and restart counts.
 //! The loader determines where a reset leaves the attempt record and how
-//! an update is requested. All boards follow the policy in `purifier_core::boot`.
+//! an update is requested. All OLED boards follow the policy in `purifier_core::boot`.
 //!
 //! - 3H uses reserved RAM and a flash slot. Host tools also read its layout.
 //! - Elite, 4, 4 Pro and Smartmi use backup registers. Elite receives the

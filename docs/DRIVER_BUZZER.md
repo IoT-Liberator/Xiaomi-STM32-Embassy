@@ -58,7 +58,7 @@ Smartmi does not request one.
 
 The buzzer preference mutes all of them. On 4 and 4 Pro the child lock's tone
 sounds nevertheless. A new tone replaces the one that sounds. Faults silence it.
-The identify chirp sounds on every model whatever the preference.
+The identify chirp sounds on every OLED model whatever the preference.
 
 ## Electrical output and limits
 

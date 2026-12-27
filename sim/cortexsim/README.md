@@ -1,10 +1,16 @@
 # Firmware scenarios on CortexSim
 
-The purifier application runs here for all five boards on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
+The five packed OLED images and three segment panel ELFs run on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
 a Cortex-M simulator with models of the boards. The scenarios are Rust
 tests in virtual time, with synthetic peripherals and a MIIO peer. The
 [simulation guide](../../docs/SIMULATION.md) explains what they can
 establish, and [CI coverage](../../docs/CI.md) what runs automatically.
+
+[Segment panel tests](tests/segmented.rs) exercise 3C and 4 Lite. The
+[fan and humidifier suite](tests/fan_humidifier/main.rs) exercises the other
+appliance families. Their simulation firmware shares [clock and GPIO setup](firmware/stm32f030/mod.rs)
+and a [polled UART](firmware/stm32f030/uart.rs). The reset vectors and pin
+assignments remain specific to each design.
 
 The [original firmware tests](../stock-bootloader/README.md) use the same
 manifest. They cover startup on each board and a separate 3H loader suite.
@@ -58,7 +64,7 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 | Topic | What the scenarios observe |
 | --- | --- |
 | [Function coverage](tests/functions/main.rs) | Each row of the [function table](tests/functions/model_expectations.md), including absence checks and a documented reason for each gap |
-| [Startup on all boards](tests/startup.rs) | Vector tables, retry after a mismatched EEPROM read, fault bit and reset count. Transfer images also inherit a running PLL, SysTick and a pending IRQ. |
+| [Startup on OLED boards](tests/startup.rs) | Vector tables, retry after a mismatched EEPROM read, fault bit and reset count. Transfer images also inherit a running PLL, SysTick and a pending IRQ. |
 | [3H startup](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Slot vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
 | [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss, [service 91](../../docs/MIIO_EXTENSIONS.md), door events and stall mask |
 | [Auto and Favorite](tests/curve.rs) | PM2.5 samples, settling time and measured clock in [one comparator](tests/curve/speeds.rs), [custom curves](../../docs/AUTO_CURVE.md), restored speeds |

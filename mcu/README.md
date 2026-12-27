@@ -24,7 +24,9 @@ checks formatting. `cargo xtask lint` covers the host workspace and all five OLE
 
 A selector names a product. Products sharing a hardware design reuse its
 [pin map](boards/purifier-boards/src/board/). The [model registry](crates/purifier-models/src/lib.rs)
-lists four firmware edits and three regression edits for a compatible model.
+lists the firmware, packed-image tests and factory UART checks for another
+OLED product that shares a board. Each new comparison needs a reference pin
+and [timing expectations](../sim/stock-bootloader/startup/uart/timing.rs).
 The application feature selects the product and enables its physical board.
 [build.rs](apps/purifier/build.rs) derives the hardware configuration for tasks,
 while [model.rs](apps/purifier/src/model.rs) keeps the product identity.
