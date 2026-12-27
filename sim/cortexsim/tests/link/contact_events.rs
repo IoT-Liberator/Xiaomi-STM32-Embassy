@@ -59,6 +59,11 @@ pub fn an_unanswered_contact_event_gets_three_attempts() {
     for &contact in Contact::fitted() {
         let event = opening(contact);
         let mut u = Unit::running();
+        // A stock host receives no offline events on Elite and Smartmi.
+        // Confirm delivery of the cloud token with a subsequent power read.
+        u.host().network = "cloud".into();
+        u.host().queue.push_back("down MIIO_net_change cloud".into());
+        assert_eq!(u.get(2, 1), "true");
         u.host().event_answers.insert((9, event.unwrap()), EventAnswer::None);
         let since = u.now_ms();
         contact.set(&mut u, true);
