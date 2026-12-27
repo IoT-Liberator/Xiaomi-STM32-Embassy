@@ -3,7 +3,7 @@
 
 pub(crate) struct Observation {
     pub line: String,
-    pub strict_errors: usize,
+    pub uncertain: bool,
 }
 
 #[derive(Default)]
@@ -12,6 +12,7 @@ pub(crate) struct Trace {
     // Keep service traffic and unsolicited reports in order. Never serialize
     // this vector. Sensitivity runs export just an equality result.
     uart: Vec<String>,
+    pub interruptions: u64,
     pub timer_reads: u64,
     pub timer_writes: u64,
     identity: Vec<Observation>,
@@ -19,6 +20,7 @@ pub(crate) struct Trace {
     pub strict_errors: usize,
     pub attempted: usize,
     pub reports: usize,
+    pub stop_on_line: Option<bool>,
     pub stop: Option<&'static str>,
 }
 
@@ -28,6 +30,10 @@ pub(crate) enum Response {
 }
 
 impl Trace {
+    pub fn uncertain(&self) -> bool {
+        self.strict_errors != 0 || self.interruptions != 0
+    }
+
     pub fn same_uart(&self, other: &Self) -> bool {
         self.uart == other.uart && self.attempted == other.attempted && self.stop == other.stop
     }
@@ -50,15 +56,15 @@ impl Trace {
 
     /// The first wrong announcement is decisive. A complete identity is
     /// known at its last line, and a missing suffix only at the terminal stop.
-    pub fn identity_result(&self, expected: &[String; 3]) -> (bool, usize) {
+    pub fn identity_result(&self, expected: &[String; 3]) -> (bool, bool) {
         for (observed, want) in self.identity.iter().zip(expected) {
             if observed.line != *want {
-                return (false, observed.strict_errors);
+                return (false, observed.uncertain);
             }
         }
         match self.identity.as_slice() {
-            [_, _, last] => (true, last.strict_errors),
-            _ => (false, self.strict_errors),
+            [_, _, last] => (true, last.uncertain),
+            _ => (false, self.uncertain()),
         }
     }
 
@@ -66,7 +72,7 @@ impl Trace {
         &mut self,
         line: String,
         commands: &[&str],
-        strict_errors: usize,
+        uncertain: bool,
     ) -> Result<Response, &'static str> {
         use Response::{Command, Service};
 
@@ -95,10 +101,7 @@ impl Trace {
         let version = line.starts_with("mcu_version ");
         let identity = model || version || line.starts_with("ble_config set ");
         let reply = line.starts_with("result ") || line.starts_with("error ");
-        let observed = Observation {
-            line,
-            strict_errors,
-        };
+        let observed = Observation { line, uncertain };
         if self.awaiting_reply() {
             let command = commands[self.replies.len()];
             if reply
@@ -131,15 +134,17 @@ mod tests {
     fn boot(pin: Pin) -> Trace {
         let mut trace = Trace::default();
         for line in pin.identity() {
-            let response = trace.receive(line, &[], 0).unwrap();
+            let response = trace.receive(line, &[], false).unwrap();
             assert!(matches!(response, Response::Service("ok")));
             trace.sent(response);
         }
         trace
     }
 
-    fn send(trace: &mut Trace, commands: &[&str], errors: usize) {
-        let down = trace.receive("get_down".into(), commands, errors).unwrap();
+    fn send(trace: &mut Trace, commands: &[&str], uncertain: bool) {
+        let down = trace
+            .receive("get_down".into(), commands, uncertain)
+            .unwrap();
         assert!(matches!(&down, Response::Command(text)
             if text == &format!("down {}", commands[trace.attempted])));
         trace.sent(down);
@@ -149,7 +154,7 @@ mod tests {
     fn only_observed_services_and_reports_may_interrupt_an_exchange() {
         let mut trace = boot(Pin::find(1).unwrap());
         let commands = ["get_properties 2 1"];
-        send(&mut trace, &commands, 0);
+        send(&mut trace, &commands, false);
         for (request, expected) in [
             ("net", "local"),
             ("time posix", "1700000000"),
@@ -158,22 +163,26 @@ mod tests {
             ("props led_b 1", "ok"),
             ("properties_changed 2 1 true", "ok"),
         ] {
-            let service = trace.receive(request.into(), &commands, 0).unwrap();
+            let service = trace.receive(request.into(), &commands, false).unwrap();
             assert!(matches!(service, Response::Service(s) if s == expected));
             trace.sent(service);
         }
         assert_eq!(trace.reports, 2);
         assert!(trace.awaiting_reply());
         assert_eq!(trace.attempted, 1);
-        assert!(trace.receive("model wrong".into(), &commands, 0).is_err());
-        assert!(trace.receive("unknown".into(), &commands, 0).is_err());
+        assert!(trace
+            .receive("model wrong".into(), &commands, false)
+            .is_err());
+        assert!(trace.receive("unknown".into(), &commands, false).is_err());
         assert!(!trace.complete(&commands));
     }
 
     #[test]
     fn duplicate_announcements_and_unsolicited_results_stop_the_script() {
         let mut early = Trace::default();
-        assert!(early.receive("get_down".into(), &["get_prop"], 0).is_err());
+        assert!(early
+            .receive("get_down".into(), &["get_prop"], false)
+            .is_err());
         let mut trace = boot(Pin::find(2).unwrap());
         for line in [
             "model wrong",
@@ -185,12 +194,14 @@ mod tests {
             "props",
             "",
         ] {
-            assert!(trace.receive(line.into(), &[], 0).is_err());
+            assert!(trace.receive(line.into(), &[], false).is_err());
         }
         assert!(trace.replies.is_empty());
         let commands = ["MIIO_model_req"];
-        send(&mut trace, &commands, 0);
-        trace.receive("model wrong".into(), &commands, 0).unwrap();
+        send(&mut trace, &commands, false);
+        trace
+            .receive("model wrong".into(), &commands, false)
+            .unwrap();
         assert_eq!(trace.replies[0].line, "model wrong");
         assert!(trace.complete(&commands));
     }
@@ -201,7 +212,7 @@ mod tests {
         let script = scenarios::scripts(pin.selector)[0].1;
         let commands = [script[0].command, script[1].command];
         let mut trace = boot(pin);
-        let down = trace.receive("get_down".into(), &commands, 0).unwrap();
+        let down = trace.receive("get_down".into(), &commands, false).unwrap();
         trace.stop = Some("reference receive path unavailable");
         assert_eq!(trace.attempted, 0);
         assert_eq!(
@@ -216,7 +227,7 @@ mod tests {
         );
 
         trace.sent(down);
-        trace.stop = trace.receive("get_down".into(), &commands, 0).err();
+        trace.stop = trace.receive("get_down".into(), &commands, false).err();
         assert_eq!(trace.stop, Some("missing command reply"));
         assert_eq!(trace.attempted, 1);
         assert!(trace.replies.is_empty());
@@ -253,11 +264,11 @@ mod tests {
             ("result wrong", ExitCode::FAILURE),
         ] {
             let mut trace = boot(pin);
-            send(&mut trace, &commands, 0);
-            trace.receive(first.into(), &commands, 0).unwrap();
-            send(&mut trace, &commands, 1);
+            send(&mut trace, &commands, false);
+            trace.receive(first.into(), &commands, false).unwrap();
+            send(&mut trace, &commands, true);
             trace
-                .receive(script[1].expected.into(), &commands, 1)
+                .receive(script[1].expected.into(), &commands, true)
                 .unwrap();
             trace.strict_errors = 1;
             trace.stop = Some("reference radio timeout");
@@ -300,13 +311,13 @@ mod tests {
         let mut trace = boot(pin);
         let last = trace.identity.pop().unwrap();
         assert!(!trace.complete(&commands));
-        assert!(trace.receive("get_down".into(), &commands, 0).is_err());
-        trace.receive(last.line, &commands, 1).unwrap();
+        assert!(trace.receive("get_down".into(), &commands, false).is_err());
+        trace.receive(last.line, &commands, true).unwrap();
         trace.strict_errors = 1;
-        assert_eq!(trace.identity_result(&pin.identity()), (true, 1));
-        send(&mut trace, &commands, 1);
+        assert_eq!(trace.identity_result(&pin.identity()), (true, true));
+        send(&mut trace, &commands, true);
         trace
-            .receive(script[0].expected.into(), &commands, 1)
+            .receive(script[0].expected.into(), &commands, true)
             .unwrap();
         assert!(trace.complete(&commands));
         assert_eq!(
@@ -322,15 +333,53 @@ mod tests {
     }
 
     #[test]
+    fn a_suspended_frame_only_limits_conclusions_from_that_point_onward() {
+        let pin = Pin::find(1).unwrap();
+        let script = &scenarios::scripts(pin.selector)[0].1[..2];
+        let commands = [script[0].command, script[1].command];
+        for (first, status) in [
+            (script[0].expected, ExitCode::from(2)),
+            ("result early mismatch", ExitCode::FAILURE),
+        ] {
+            let mut trace = boot(pin);
+            send(&mut trace, &commands, false);
+            trace.receive(first.into(), &commands, false).unwrap();
+            send(&mut trace, &commands, false);
+            trace.interruptions = 1;
+            trace
+                .receive(script[1].expected.into(), &commands, true)
+                .unwrap();
+            assert!(!trace.replies[0].uncertain);
+            assert!(trace.replies[1].uncertain);
+            let mut output = Vec::new();
+            assert_eq!(
+                report(
+                    pin,
+                    scenarios::Fixture::Standard,
+                    script,
+                    &trace,
+                    &mut output
+                ),
+                Ok(status)
+            );
+            let report = String::from_utf8(output).unwrap();
+            assert!(report.contains("mixed_targets EMULATOR_UNCERTAIN matched=true"));
+            assert!(report.contains("usart1_interruptions=1"));
+            assert!(report.contains("strict_errors=0"));
+            assert!(!report.contains("early mismatch"));
+        }
+    }
+
+    #[test]
     fn timer_controls_compare_reports_as_well_as_commands_and_stops() {
         let pin = Pin::find(3).unwrap();
         let mut a = boot(pin);
         let mut b = boot(pin);
-        a.receive("props led_b 1".into(), &[], 2).unwrap();
-        b.receive("props led_b 1".into(), &[], 0).unwrap();
+        a.receive("props led_b 1".into(), &[], true).unwrap();
+        b.receive("props led_b 1".into(), &[], false).unwrap();
         assert!(a.same_uart(&b));
-        a.receive("props led_b 2".into(), &[], 2).unwrap();
-        b.receive("props led_b 1".into(), &[], 0).unwrap();
+        a.receive("props led_b 2".into(), &[], true).unwrap();
+        b.receive("props led_b 1".into(), &[], false).unwrap();
         assert!(!a.same_uart(&b));
         b.uart.clone_from(&a.uart);
         b.stop = Some("reference radio timeout");
@@ -345,8 +394,10 @@ mod tests {
                 let commands: Vec<_> = script.iter().map(|case| case.command).collect();
                 let mut trace = boot(pin);
                 for case in script {
-                    send(&mut trace, &commands, 0);
-                    trace.receive(case.expected.into(), &commands, 0).unwrap();
+                    send(&mut trace, &commands, false);
+                    trace
+                        .receive(case.expected.into(), &commands, false)
+                        .unwrap();
                 }
                 assert!(trace.complete(&commands));
                 assert_eq!(trace.attempted, script.len());

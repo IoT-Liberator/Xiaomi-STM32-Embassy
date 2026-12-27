@@ -67,6 +67,7 @@ pub struct Machine {
     route: Route,
     i2c2: bool,
     pub(super) capture: bool,
+    pub(super) schedule: Option<super::capture::Schedule>,
 }
 
 impl Machine {
@@ -86,6 +87,7 @@ impl Machine {
             route,
             i2c2: false,
             capture: false,
+            schedule: None,
             ca4_bus: None,
         }
     }
@@ -99,6 +101,7 @@ impl Machine {
         // observation from a request made in the new session.
         self.i2c2 = false;
         self.capture = false;
+        self.schedule = None;
         self.ca4_bus = None;
         self.mcu.system_reset(flags, Some(boot::FLASH));
     }
@@ -193,8 +196,20 @@ impl Machine {
 
     #[track_caller]
     pub(super) fn run_for(&mut self, cycles: u64) {
+        let until = self.mcu.now() + cycles;
+        if let Some(mut schedule) = self.schedule.take() {
+            while schedule.deadline() <= until {
+                self.run_to(schedule.deadline());
+                schedule.drive(self);
+            }
+            self.schedule = Some(schedule);
+        }
+        self.run_to(until);
+    }
+
+    #[track_caller]
+    fn run_to(&mut self, until: u64) {
         let m = &mut self.mcu;
-        let until = m.now() + cycles;
         let stop = m.run_until(until, &mut |sys, _| {
             if let Some(peer) = &mut self.ca4_bus {
                 peer.poll(sys);
@@ -202,6 +217,11 @@ impl Machine {
             Ok(None)
         });
         assert_eq!(stop, Stop::Reached, "PC={:#x}", m.cpu.regs.r[15]);
+        assert_eq!(
+            m.sys.p.f4.f0.usart_interruptions[0].get(),
+            0,
+            "USART1 clock stopped mid-frame"
+        );
         assert_eq!(m.cpu.ipsr, 0, "exception trapped, SP={:#x}", m.cpu.sp());
         assert_eq!(m.mem.read32(STATUS), 1, "probe startup or panic");
         assert!((STACK_BOTTOM..=STACK_TOP).contains(&m.cpu.sp()));

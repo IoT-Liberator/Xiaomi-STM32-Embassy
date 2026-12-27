@@ -58,6 +58,7 @@ const fn case(name: &'static str, command: &'static str, expected: &'static str)
 pub enum Fixture {
     Standard,
     NoEeprom,
+    Sustained,
     AfterClimateSample([u8; 6]),
 }
 
@@ -83,12 +84,14 @@ pub fn scripts(selector: u32) -> &'static [Script] {
             (Standard, LEGACY),
             (Standard, LEGACY_EDGES),
             (NoEeprom, LEGACY_NO_EEPROM),
+            (Sustained, LEGACY_SWEEP),
         ],
         4 | 9 => &[
             (Standard, NUMERIC),
             (Standard, NUMERIC_EDGES),
             (NoEeprom, NUMERIC_NO_EEPROM),
             (AfterClimateSample(ZA5_FRAME), ZA5_SAMPLE),
+            (Standard, SPLIT_STOP),
         ],
         _ => panic!("missing scenario set"),
     }
@@ -189,6 +192,11 @@ const HUMIDIFIER: &[Case] = &[
         "model_request",
         "MIIO_model_req",
         r#"error "command error" -5001"#,
+    ),
+    case(
+        "idle_counter_and_fields",
+        "get_properties 2 9 2 10 2 11",
+        "result 2 9 0 0 2 10 0 0 2 11 0 200",
     ),
 ];
 
@@ -299,3 +307,102 @@ macro_rules! edges {
 }
 
 edges!((27, 1), (28, 2), (54, 2), (55, 3), (80, 3), (81, 4));
+
+// Issue ON and OFF in distinct transactions. A separate candidate test
+// also requires the final OFF in a single multi-property transaction.
+const SPLIT_STOP: &[Case] = &[
+    case("split_on", "set_properties 2 1 true", "result 2 1 0"),
+    case("split_running", "get_properties 2 1", "result 2 1 0 true"),
+    case("split_off", "set_properties 2 1 false", "result 2 1 0"),
+    case("split_stopped", "get_properties 2 1", "result 2 1 0 false"),
+];
+
+// A synthetic input trace for both peers. Leave each input undriven
+// until its first event. A level here has no assigned physical meaning.
+pub const EDGE_MS: u32 = 10;
+pub const FIRST_EDGE_MS: u32 = 2200;
+pub const FIRST_STOP_MS: u32 = 3400;
+pub const STOP_PERIOD_MS: u32 = 4200;
+pub const HOLD_MS: u32 = 80;
+
+pub fn feedback(ms: u32) -> Option<bool> {
+    let ticks = ms.checked_sub(FIRST_EDGE_MS)? / EDGE_MS;
+    Some(ticks.is_multiple_of(2))
+}
+
+pub fn stop_level(ms: u32) -> Option<bool> {
+    Some(ms.checked_sub(FIRST_STOP_MS)? % STOP_PERIOD_MS < HOLD_MS)
+}
+
+// Keep the lock asserted throughout a long sweep. Expected gear values
+// are written out independently of the application's percentage mapping.
+macro_rules! sweep {
+    ($(($percent:literal, $level:literal)),* $(,)?) => {
+        const LEGACY_SWEEP: &[Case] = &[
+            case("sweep_lock", r#"set_child_lock "on""#, OK),
+            case("sweep_start", r#"set_power "on""#, OK),
+            $(
+                case(concat!("sweep_set_", $percent), concat!("set_speed_level ", $percent), OK),
+                case(concat!("sweep_get_", $percent),
+                    r#"get_prop "fan_level","speed_level","natural_level""#,
+                    concat!("result ", $level, ",", $percent, ",0")),
+            )*
+            case("sweep_running", r#"get_prop "power","child_lock""#, r#"result "on","on""#),
+            case("sweep_stop", r#"set_power "off""#, OK),
+            case("sweep_stopped", r#"get_prop "power""#, r#"result "off""#),
+        ];
+    };
+}
+
+sweep!(
+    (1, 1),
+    (24, 1),
+    (25, 1),
+    (26, 1),
+    (27, 1),
+    (28, 2),
+    (34, 2),
+    (35, 2),
+    (36, 2),
+    (49, 2),
+    (50, 2),
+    (51, 2),
+    (54, 2),
+    (55, 3),
+    (60, 3),
+    (65, 3),
+    (66, 3),
+    (67, 3),
+    (70, 3),
+    (73, 3),
+    (74, 3),
+    (75, 3),
+    (76, 3),
+    (79, 3),
+    (80, 3),
+    (81, 4),
+    (82, 4),
+    (90, 4),
+    (99, 4),
+    (100, 4),
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_inputs_include_every_pulse_and_both_edges() {
+        assert_eq!(feedback(2199), None);
+        assert_eq!(feedback(2200), Some(true));
+        assert_eq!(feedback(2209), Some(true));
+        assert_eq!(feedback(2210), Some(false));
+        assert_eq!(stop_level(3399), None);
+        for at in [3400, 7600, 11800, 16000] {
+            assert_ne!(stop_level(at - 1), Some(true));
+            assert_eq!(stop_level(at), Some(true));
+            assert_eq!(stop_level(at + 79), Some(true));
+            assert_eq!(stop_level(at + 80), Some(false));
+        }
+    }
+}

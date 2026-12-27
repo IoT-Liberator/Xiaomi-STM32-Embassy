@@ -2,7 +2,7 @@
 //! has access to the image source and the expected replies. A trace collected
 //! past an unmodelled access is diagnostic, even if all the replies match.
 
-use crate::scenarios::Fixture;
+use crate::scenarios::{self, Fixture};
 use crate::trace::{Response, Trace};
 use cortexsim_core::{
     chip::STM32F030C8,
@@ -41,6 +41,7 @@ pub(crate) fn run(
     let mut trace = Trace::default();
     trace.stop = exchange(&mut mcu, commands, &mut trace, &mut sample).err();
     trace.strict_errors = mcu.sys.strict_errors();
+    trace.interruptions = mcu.sys.p.f4.f0.usart_interruptions[0].get();
     trace.gaps = crate::gaps::summarize(&mcu.sys.strict.errors.borrow());
     for (address, _) in crate::gaps::TIMER_WORDS {
         let (reads, writes) = mcu
@@ -59,6 +60,7 @@ pub(crate) fn run(
 
 enum Sample {
     Immediate,
+    Sweep { next_ms: u32 },
     Gpio(crate::ca4_bus::Peer),
     I2c(Rc<RefCell<Climate>>),
 }
@@ -66,7 +68,7 @@ enum Sample {
 impl Sample {
     fn ready(&self) -> bool {
         match self {
-            Self::Immediate => true,
+            Self::Immediate | Self::Sweep { .. } => true,
             Self::Gpio(peer) => peer.complete(),
             Self::I2c(peer) => peer.borrow().complete,
         }
@@ -116,7 +118,20 @@ fn connect(mcu: &Mcu, selector: u32, fixture: Fixture) -> Result<Sample, &'stati
         }
         _ => return Err("unknown reference fixture"),
     }
-    Ok(Sample::Immediate)
+    Ok(if fixture == Fixture::Sustained {
+        Sample::Sweep {
+            next_ms: scenarios::FIRST_EDGE_MS,
+        }
+    } else {
+        Sample::Immediate
+    })
+}
+
+// A slice can contain the final stop bit of a reply and a later
+// diagnostic. Attribute each line at its terminator. On a falling RCC
+// edge the USART retires the byte due on that edge before it pauses.
+fn uncertain_at(cycle: u64, strict: Option<u64>, paused: Option<u64>) -> bool {
+    strict.is_some_and(|at| at <= cycle) || paused.is_some_and(|at| at < cycle)
 }
 
 fn exchange(
@@ -131,7 +146,26 @@ fn exchange(
     let sys = mcu.sys.clone();
     let mut pending: Option<(u64, Response)> = None;
     let mut line = Vec::new();
+    let mut first_strict = (sys.strict_errors() != 0).then_some(mcu.now());
     while mcu.ns() < deadline {
+        if let Sample::Sweep { next_ms } = sample {
+            if mcu.ns() >= u64::from(*next_ms) * NS_PER_MS {
+                let hub = &sys.p.f4;
+                if hub.ports.borrow()[0].mode(3) != 2
+                    || hub.ports.borrow()[0].afr[0] >> 12 & 15 != 0
+                {
+                    return Err("TIM15 input route unavailable");
+                }
+                hub.drive_pin(&sys, 0, 3, scenarios::feedback(*next_ms));
+                if let Some(high) = scenarios::stop_level(*next_ms) {
+                    if hub.ports.borrow()[0].mode(4) != 0 {
+                        return Err("panel input unavailable");
+                    }
+                    hub.drive_pin(&sys, 0, 4, Some(high));
+                }
+                *next_ms += scenarios::EDGE_MS;
+            }
+        }
         // Observe the UART every 100 us at the 48 MHz operating clock.
         match mcu.run_until(mcu.now() + 4800, &mut |sys, _| {
             if let Sample::Gpio(peer) = sample {
@@ -139,7 +173,10 @@ fn exchange(
             }
             Ok(None)
         }) {
-            Stop::Reached | Stop::Strict(_) => (),
+            Stop::Reached => (),
+            Stop::Strict(_) => {
+                first_strict.get_or_insert(mcu.now());
+            }
             _ => return Err("reference execution stopped"),
         }
         if let Some((_, response)) = pending.take_if(|(due, _)| mcu.ns() >= *due) {
@@ -158,6 +195,9 @@ fn exchange(
                 line.push(byte.byte);
                 continue;
             }
+            let paused = sys.p.f4.f0.first_usart_interruption[0].get();
+            let uncertain = uncertain_at(byte.cycle, first_strict, paused);
+            trace.stop_on_line = Some(uncertain);
             let incoming = String::from_utf8(std::mem::take(&mut line))
                 .map_err(|_| "invalid reference line")?;
             if pending.is_some() {
@@ -166,7 +206,8 @@ fn exchange(
             // Answer early polls with an empty downlink. The script starts
             // only after the peer delivered a full frame on the actual bus.
             let available = if sample.ready() { commands } else { &[] };
-            let response = trace.receive(incoming, available, sys.strict_errors())?;
+            let response = trace.receive(incoming, available, uncertain)?;
+            trace.stop_on_line = None;
             if trace.complete(commands) {
                 return Ok(());
             }
@@ -261,6 +302,16 @@ impl I2cDevice for Climate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_diagnostics_in_the_same_uart_slice_do_not_relabel_a_reply() {
+        assert!(!super::uncertain_at(2880, Some(2887), None));
+        assert!(!super::uncertain_at(2880, None, Some(2887)));
+        assert!(!super::uncertain_at(2880, None, Some(2880)));
+        assert!(super::uncertain_at(2880, Some(2880), None));
+        assert!(super::uncertain_at(2888, None, Some(2887)));
+        assert!(super::uncertain_at(2888, Some(2887), None));
+    }
 
     #[test]
     fn climate_conversion_cannot_be_reused_after_an_interrupted_transfer() {

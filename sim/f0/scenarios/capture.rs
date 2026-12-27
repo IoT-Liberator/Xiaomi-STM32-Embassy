@@ -76,3 +76,58 @@ fn overcapture_is_visible_and_a_later_edge_recovers() {
     assert_eq!(m.output(SAMPLES), 2);
     assert_eq!(m.output(OVERRUNS), 1);
 }
+
+/// Split emulator runs at input transitions, including transitions that
+/// fall inside the wire time of a command or reply.
+pub(super) struct Schedule {
+    origin: u64,
+    next_ms: u32,
+    rising: u32,
+}
+
+impl Schedule {
+    pub fn deadline(&self) -> u64 {
+        self.origin + u64::from(self.next_ms) * 48_000
+    }
+
+    pub fn drive(&mut self, m: &mut Machine) {
+        use super::comparison::{feedback, stop_level, EDGE_MS};
+        assert_eq!(m.output(SAMPLES), self.rising);
+        assert_eq!(m.output(OVERRUNS), 0);
+        let high = feedback(self.next_ms).unwrap();
+        edge(m, high);
+        self.rising += u32::from(high);
+        if let Some(asserted) = stop_level(self.next_ms) {
+            m.write_input(0x88, u32::from(asserted));
+        }
+        self.next_ms += EDGE_MS;
+    }
+}
+
+pub(super) fn sweep(m: &mut Machine, script: &[super::comparison::Case]) {
+    use super::comparison::{FIRST_EDGE_MS, FIRST_STOP_MS, HOLD_MS, STOP_PERIOD_MS};
+    m.capture = true;
+    m.write_input(ARM, 1);
+    m.run_for(48_000);
+    let origin = m.mcu.now();
+    m.schedule = Some(Schedule {
+        origin,
+        next_ms: FIRST_EDGE_MS,
+        rising: 0,
+    });
+    // Give both peers time to observe four complete stop pulses.
+    const POLL_MS: u32 = 260;
+    for (index, case) in script.iter().enumerate() {
+        m.exchange(b"ok\r", b"");
+        let poll_at = origin + (index as u64 + 1) * u64::from(POLL_MS) * 48_000;
+        m.run_for(poll_at - m.mcu.now());
+        m.advance(POLL_MS, super::POLL);
+        let line = format!("down {}\r", case.command);
+        let reply = format!("{}\r", case.expected);
+        m.exchange(line.as_bytes(), reply.as_bytes());
+    }
+    let schedule = m.schedule.take().unwrap();
+    assert!(schedule.next_ms > FIRST_STOP_MS + 3 * STOP_PERIOD_MS + HOLD_MS);
+    assert_eq!(m.output(SAMPLES), schedule.rising);
+    assert_eq!(m.output(OVERRUNS), 0);
+}

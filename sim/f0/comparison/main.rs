@@ -116,7 +116,7 @@ fn report(
             fixture,
             &script[..=index],
             same,
-            reply.strict_errors,
+            reply.uncertain,
             &signature,
             verdict::EXCEPTIONS,
         );
@@ -134,11 +134,11 @@ fn report(
     for line in trace.gaps.lines(pin.selector) {
         emit(format_args!("{line}"))?;
     }
-    let (identity_match, errors) = trace.identity_result(&pin.identity());
-    let identity = if identity_match && errors == 0 {
+    let (identity_match, uncertain) = trace.identity_result(&pin.identity());
+    let identity = if identity_match && !uncertain {
         Outcome::Pass
     } else {
-        failure(errors)
+        failure(uncertain)
     };
     emit(format_args!(
         "{} {} identity {} matched={identity_match}",
@@ -147,8 +147,18 @@ fn report(
         identity.label()
     ))?;
     record(&mut status, identity);
+    // A diagnostic after the last complete reply still limits the boot.
+    if trace.uncertain() {
+        record(&mut status, Outcome::Uncertain);
+    }
+    if trace.interruptions != 0 {
+        emit(format_args!(
+            "{} {} {} EMULATOR_UNCERTAIN usart1_interruptions={}",
+            pin.model, pin.version, script[0].name, trace.interruptions
+        ))?;
+    }
     if let Some(reason) = trace.stop {
-        let outcome = failure(trace.strict_errors);
+        let outcome = failure(trace.stop_on_line.unwrap_or_else(|| trace.uncertain()));
         let at = if trace.awaiting_reply() {
             script[trace.replies.len()].name
         } else {
@@ -173,8 +183,8 @@ fn report(
     Ok(status)
 }
 
-fn failure(strict_errors: usize) -> Outcome {
-    if strict_errors == 0 {
+fn failure(uncertain: bool) -> Outcome {
+    if !uncertain {
         Outcome::Unexpected
     } else {
         Outcome::Uncertain

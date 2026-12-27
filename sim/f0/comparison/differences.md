@@ -12,12 +12,13 @@ cannot replace the original row.
 | --- | ---: | --- |
 | 001–002, 004, 015 | 4 | CA4 mixed reads depend on initial settings. Explicitly setting four preferences before the replay resolved these reads. The power-up state of the physical panel is unknown. |
 | 003, 005–006 | 3 | CA4 returned ambiguous errors for unknown addresses. The candidate [keeps each address](../scenarios/ca4.rs), preserves the order of valid neighbours and reports a status per property. |
-| 007–013, 017, 019, 021, 023, 028–029 | 13 | With a software bus peer and explicit water, speed, fault and auxiliary observations the reads agree. No values are inferred from floating pins. The source and interpretation of the three auxiliary fields still need measurements. |
+| 007–013, 017, 019, 021, 023, 028 | 12 | [CA4 0017](../../../mcu/apps/humidifier/README.md) starts 2:10 at zero and 2:11 at 200. The latter accounts for these twelve corrections. Neither field is used as motor feedback. |
+| 029 | 1 | A valid climate transfer and an explicit stationary speed sample matched. Removing the speed sample broke the match. |
 | 014, 016, 018, 020, 022, 024–027 | 9 | CA4 level changes were refused with a measured empty tank. A nonzero sample yielded different results. Tests separate empty, missing and valid measurements and preserve other writes in the same batch. |
 | 030–033, 045 | 5 | The cold fallback assumed erased storage even when the fan had no EEPROM peer. [Corrected](../../../mcu/apps/fan/README.md) on all five fan images. Repeated before power-on, while running and after power-off. |
 | 034–035, 040, 043, 046–047, 052, 055 | 8 | ZA5 returned climate values before its first conversion. Two reads also included missing-storage settings. The candidate withholds missing readings and rejects damaged CRCs. The shared script now waits for an actual transfer. |
 | 036–038, 041–042, 048–050, 053–054 | 10 | Six ZA5 batch writes and four subsequent reads diverged. Separate requests reached OFF on both implementations. Combining ON and OFF left the reference on. The candidate [executes the complete batch](../scenarios/fan.rs), including the trailing OFF. |
-| 039, 051 | 2 | Moving the read 500 ms later aligned the remaining seconds. The candidate times the requested interval from SET, rounds the display up and keeps the full interval. |
+| 039, 051 | 2 | After idle the reference could decrement before the first read and stop early. The candidate keeps the full interval from SET, including after replacement and across clock wrap. |
 | 044 | 1 | ZA5 0018 lock readback changed when varying one input or delaying the first request. The restore notification occurred later. Pin function, polarity and startup ordering remain unconfirmed. |
 | 056 | 1 | The CA4 restart matched with a retained simulated memory peer. The candidate uses an independent journal. The physical storage layout remains unknown. |
 | 057–086, 088–105 | 48 | Legacy fans stopped in a no-feedback setup. Regular synthetic edges on the reference PA3 input removed 24 rejected speed changes and 24 differing reads. A diagnosis injected into the candidate separately demonstrated the stopped path. The [ARM scenario](../scenarios/fan.rs) asserts the stop, timer cancellation and repeated refusals. It does not infer a trip threshold from the replay. |
@@ -25,21 +26,44 @@ cannot replace the original row.
 | 106 | 1 | The ZA5 0024 reply arrived about 15 ms beyond the old capture limit. Extending the same exchange preserved its prefix and yielded a match. |
 | 107–112 | 6 | A transition on two simulated ZA5 inputs at 300 ms started the reference before the first SET. This changed swing acceptance and two reads on each revision. Stable inputs from reset and a read after conversion gave 34/34 in a separate control. Actual wiring and idle levels remain unknown. |
 
-## Separate input controls
+## Replaying the 98 differences
 
-Keeping all the historical inputs fixed yields 1,184 matches, including
-the original assumption of erased memory on the candidate. With storage
-absent on **both** sides in the five affected sessions, the candidate now
-matches 1,189 replies. Adding an explicit zero-water sample to the two
-affected CA4 sessions raises the count to 1,198. Only five gains come
-from the storage correction. No previously matching reply changed in
-these controls.
+The original 112 rows include five storage controls and nine empty-tank
+controls. The subsequent 98 consist of 96 differing replies and two
+incomplete exchanges. Keep the denominator and inputs fixed when comparing
+the two candidate builds.
 
-A separate CA4 run with the bus peer and explicit water, speed, fault
-and auxiliary inputs matched 63 of 70. After setting the four start-up
-preferences explicitly, 67 of 70 matched. The remaining three involved
-unknown addresses. The injected measurements and settings do not
-establish defaults. Never add gains across overlapping controls.
+| Inputs | Earlier matches | Current matches | Newly matching rows |
+| --- | ---: | ---: | --- |
+| Historical | 1,184 | 1,192 | 007–013, 023 |
+| Same missing memory in five sessions | 1,189 | 1,197 | 007–013, 023 |
+| Same memory plus zero water in two sessions | 1,198 | 1,210 | 007–013, 017, 019, 021, 023, 028 |
+
+Each row covers 1,296 requested replies and preserves all previous matches
+on the same inputs. The last row still has 84 differences and two incomplete
+exchanges. The following controlled comparisons use different inputs or
+capture windows. Their results cannot be added to the historical score.
+
+| Family | Rows investigated | Matched under controlled inputs | Still different under those inputs |
+| --- | ---: | ---: | --- |
+| CA4 | 21 | 14 | Four initial settings and three unknown-address replies |
+| ZA3 and ZA4 | 49 | 49 | None. The original interruption at 087 remains recorded |
+| ZA5 | 28 | 16 | Ten batch effects and two countdowns |
+
+On CA4, valid sensor and storage peers, explicit zero water, stationary
+speed and no reported fault yielded 63 of 70 matches. The 0017 startup
+values require no injected auxiliary words. Setting the same preferences
+before the queries resolved the remaining four settings differences.
+The candidate continues to return one addressed status per property.
+Fourteen isolated unknown-address trials produced twelve malformed
+reference groups, one address or count mismatch and one correctly
+addressed response. No reference failure is waived.
+
+A separate powered-time test changed from 16 to 58 matches out of 58.
+The counter at 2:9 follows elapsed whole clock boundaries while power is
+requested. An explicit OFF saves the total. An injected trip must leave a
+pending checkpoint intact during a storage outage. These checks cover
+the application clock and journal, independently of physical motor time.
 
 ## Sustained fan controls
 
@@ -53,11 +77,33 @@ experimental zero-read bus model. The same lock and pulse controls
 without PA3 transitions gave 118 matches and three stall warnings.
 These are diagnostic stimuli, with no implication about how to drive a device.
 
-A separate repeated-GET experiment on ZA3 gated USART1 while a byte was
-in flight. The pinned simulator reports the clock change at RCC.APB2ENR
-and continues the transfer. The ordinary speed sweep gated an idle port.
-Treat the in-flight experiment as uncertain pending a measurement of
-whether that byte completes, stalls or is discarded on the actual device.
+Extending the sweep to 65 commands exposed a spontaneous restore on
+both ZA4 revisions after 56 replies. Keeping the same PA4 cadence through
+the fourth pulse at 16 s yielded 195 of 195 matches across the three
+revisions. Without PA4 the restore returned. Without PA3 the stall returned.
+The adapter still rejects an unexpected line.
+
+Two repeated-GET trials on ZA3 gated USART1 72 cycles into a 4,170-cycle
+frame. The previous simulator completed the byte with the clock stopped.
+CortexSim now delivers it 4,098 cycles after the clock resumes. Both
+trials kept all 73 reply hashes. A completed host byte cannot establish
+whether a physical receiver can decode a stretched bit.
+
+## ZA5 timing and batches
+
+Across 16 sessions, a completed climate transfer, defined panel inputs
+and a complete observation window brought 224 matches to 240 out of 252
+under two request schedules. The same 12 replies still differed. In six
+separate trials the reference stayed on after a batch ending in OFF.
+Individual requests in order reached OFF on both peers. The candidate
+returns a status for each representable operation and honors the final OFF.
+
+On both revisions, the first observed OFF after requesting one second
+from idle was at 278 ms on the reference and 1,039 ms on the candidate.
+These are observation times, not exact switching instants. A replacement
+timer on the reference could retain the previous phase. The candidate
+starts a fresh interval and supports cancellation. No fixed subtraction
+can describe both cases.
 
 On both ZA5 revisions, a fixed high or low input behaved like the undriven
 control. Continuous edges suppressed the stall report through 25 simulated

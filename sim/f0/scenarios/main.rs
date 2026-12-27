@@ -303,6 +303,10 @@ fn candidate_satisfies_every_shared_radio_oracle() {
                     _ => panic!("missing climate fixture"),
                 }
             }
+            if fixture == comparison::Fixture::Sustained {
+                capture::sweep(&mut machine, script);
+                continue;
+            }
             for case in script {
                 eprintln!(
                     "checking candidate selector={} case={}",

@@ -53,10 +53,22 @@ fn scenario_bytes(pin: Pin, fixture: Fixture, prefix: &[Case]) -> Vec<u8> {
         match fixture {
             Fixture::Standard => "standard",
             Fixture::NoEeprom => "absent-eeprom",
+            Fixture::Sustained => "locked-sweep",
             Fixture::AfterClimateSample(_) => "first-valid-sht3x",
         }
         .as_bytes(),
     );
+    if fixture == Fixture::Sustained {
+        for ms in [
+            scenarios::FIRST_EDGE_MS,
+            scenarios::EDGE_MS,
+            scenarios::FIRST_STOP_MS,
+            scenarios::STOP_PERIOD_MS,
+            scenarios::HOLD_MS,
+        ] {
+            append(&ms.to_le_bytes());
+        }
+    }
     if let Some(frame) = fixture.sensor_frame(pin.selector) {
         append(&frame);
     }
@@ -111,11 +123,11 @@ pub fn classify(
     fixture: Fixture,
     prefix: &[Case],
     matches: bool,
-    strict_errors: usize,
+    uncertain: bool,
     signature: &str,
     exceptions: &[Exception],
 ) -> Outcome {
-    if strict_errors != 0 {
+    if uncertain {
         return Outcome::Uncertain;
     }
     let Some(case) = prefix.last() else {
@@ -230,22 +242,31 @@ mod tests {
             evidence: "synthetic",
             reason: "exercise adjudication",
         }];
-        let verdict = |script: &[Case]| classify(pin, fixture, script, false, 0, "known", &known);
+        let verdict =
+            |script: &[Case]| classify(pin, fixture, script, false, false, "known", &known);
         assert_eq!(verdict(prefix), Outcome::Expected);
         assert_eq!(
-            classify(pin, Fixture::NoEeprom, prefix, false, 0, "known", &known),
+            classify(
+                pin,
+                Fixture::NoEeprom,
+                prefix,
+                false,
+                false,
+                "known",
+                &known
+            ),
             Outcome::Unexpected
         );
         assert_eq!(
-            classify(pin, fixture, prefix, true, 0, "fixed", &known),
+            classify(pin, fixture, prefix, true, false, "fixed", &known),
             Outcome::Stale
         );
         assert_eq!(
-            classify(pin, fixture, prefix, false, 0, "changed", &known),
+            classify(pin, fixture, prefix, false, false, "changed", &known),
             Outcome::Unexpected
         );
         assert_eq!(
-            classify(other, fixture, prefix, false, 0, "known", &known),
+            classify(other, fixture, prefix, false, false, "known", &known),
             Outcome::Unexpected
         );
         assert_eq!(verdict(&prefix[1..]), Outcome::Unexpected);
@@ -259,7 +280,7 @@ mod tests {
         }
         for same in [false, true] {
             assert_eq!(
-                classify(pin, fixture, prefix, same, 1, "known", &known),
+                classify(pin, fixture, prefix, same, true, "known", &known),
                 Outcome::Uncertain
             );
         }
