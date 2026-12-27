@@ -29,7 +29,7 @@ board. Timing figures below are in virtual time unless stated otherwise.
   simulate inherited registers or the last instructions of a loader. The
   [update tests](../sim/cortexsim/tests/update/slot_flag.rs) observe the flag and
   reset request. Neither set runs a manufacturer's loader.
-- **Original firmware startup.** The private [`stock` target](../sim/stock-bootloader/startup.rs)
+- **Original firmware startup.** The private [`stock` target](../sim/comparison/purifiers/main.rs)
   runs a full 3H flash image from reset. The seven other profiles start
   from their transfer payloads. The [startup matrix](../sim/stock-bootloader/README.md#original-firmware-startup)
   lists model limitations by profile.

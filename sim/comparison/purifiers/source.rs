@@ -101,7 +101,7 @@ impl Source {
 /// A missing row would silently remove a board from the private comparison.
 pub fn check_inventory(profiles: &[&str]) {
     let mut remaining = profiles.to_vec();
-    for row in include_str!("../../comparison/purifiers.txt").lines() {
+    for row in include_str!("../purifiers.txt").lines() {
         let mut fields = row.split_whitespace();
         let Some(profile) = fields.next() else {
             continue;
@@ -133,7 +133,7 @@ pub fn check_inventory(profiles: &[&str]) {
 }
 
 pub fn pinned_version(id: &str) -> &'static str {
-    include_str!("../../comparison/purifiers.txt")
+    include_str!("../purifiers.txt")
         .lines()
         .filter_map(|line| {
             let mut fields = line.split_whitespace();

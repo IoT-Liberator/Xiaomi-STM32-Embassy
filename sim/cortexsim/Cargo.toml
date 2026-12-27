@@ -40,7 +40,7 @@ path = "../stock-bootloader/main.rs"
 # Private stock images are optional, independently of the synthetic loader tests.
 [[test]]
 name = "stock"
-path = "../stock-bootloader/startup.rs"
+path = "../comparison/purifiers/main.rs"
 
 # Reads only a pre-authorized reference through stdin on a trusted runner.
 [[example]]

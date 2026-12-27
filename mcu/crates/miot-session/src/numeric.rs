@@ -53,21 +53,24 @@ impl<A: Properties> Numeric<A> for Identity {
 /// Only property requests and numeric actions have handlers. An update_fw
 /// request receives command error -5001 without a handoff.
 pub fn reply<A: Clone>(line: &str, unit: &mut A, protocol: &impl Numeric<A>) -> Option<Frame> {
-    parse_property_request(line.as_bytes())
-        .and_then(|request| result(request, unit, protocol).ok())
-        .or_else(|| Line::from_line("error \"command error\" -5001"))
+    if let Some(request) = parse_property_request(line.as_bytes()) {
+        let mut frame = Line::new();
+        if let Ok(accepted) = write_result(request, unit, protocol, &mut frame) {
+            return Some(frame.finish_set(accepted));
+        }
+    }
+    Line::from_line("error \"command error\" -5001")
 }
 
-// Parsing a batch and constructing its response both need large buffers.
-// Keep formatting out of the main loop's stack frame on small controllers,
-// so its scratch space is not reserved during parsing or identity retries.
+// Keep the duplicate used for atomic SET out of the parser's stack frame.
+// Write into the caller's line so only one large reply buffer stays live.
 #[inline(never)]
-fn result<A: Clone>(
+fn write_result<A: Clone>(
     request: PropertyRequest,
     unit: &mut A,
     protocol: &impl Numeric<A>,
-) -> Result<Frame, fmt::Error> {
-    let mut frame = Line::new();
+    frame: &mut Line,
+) -> Result<Option<u8>, fmt::Error> {
     frame.write_str("result")?;
     let mut accepted = None;
     match request {
@@ -120,5 +123,5 @@ fn result<A: Clone>(
             *unit = staged;
         }
     }
-    Ok(frame.finish_set(accepted))
+    Ok(accepted)
 }

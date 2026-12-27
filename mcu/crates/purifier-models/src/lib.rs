@@ -47,15 +47,15 @@ use slot_image::{Error, crc, word};
 /// existing packet plans. Verify each expectation against its own reference.
 ///
 /// * `sim/comparison/build.sh` selects pack or simulator ELF for candidate.sh.
-/// * `sim/stock-bootloader/startup.rs` registers the exact test in stock_images!
+/// * `sim/comparison/purifiers/main.rs` registers the exact test in stock_images!
 ///   and selects the simulated device. Product::by_id must know the selector
 ///   in the pinned CortexSim revision, even for electrically identical hardware.
 /// * `sim/comparison/purifiers.txt` pins the identity, region, version and digest.
 ///   The public check reads the version without downloading a reference image.
-/// * `sim/stock-bootloader/startup/profiles.rs` — add an entry in for_selector
+/// * `sim/comparison/purifiers/profiles.rs` — add an entry in for_selector
 ///   with measured clock and stop values, metadata, property queries, update
 ///   policy, poll intervals and packet plans. Only new packet sequences need
-///   new constants in `sim/stock-bootloader/startup/uart/timing.rs`.
+///   new constants in `sim/comparison/purifiers/uart/timing.rs`.
 ///
 /// Without a verified reference the comparison remains unqualified. Only the
 /// private run reads the authorized original. Review exceptions independently.

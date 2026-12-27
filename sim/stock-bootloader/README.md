@@ -8,7 +8,7 @@ revision as the [Rust firmware scenarios](../cortexsim/README.md).
 
 ## Original firmware startup
 
-[The startup test](startup.rs) runs each selected image for 8 s of virtual
+[The startup test](../comparison/purifiers/main.rs) runs each selected image for 8 s of virtual
 time with a simulated host. It requires zero resets and checks that the
 expected `model` line, `mcu_version` with four decimal digits and a
 `get_down` poll occur in that order. The test checks the version format
@@ -50,7 +50,7 @@ test outcomes, numeric observations, firmware versions and digests.
 It has no network client. Never give an untrusted build access to the
 images or credentials.
 
-The [input reader](startup/source.rs) expects the variables below for each
+The [input reader](../comparison/purifiers/source.rs) expects the variables below for each
 selected profile. Substitute its uppercase ID for `MB4`. Take the expected
 digest from the approved manifest independently of the input file. OpenSSL
 hashes the bytes used in the simulation. The harness checks the original
@@ -73,10 +73,10 @@ cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test
 PEMU_COMPARE=1 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb4 --nocapture
 ```
 
-[One script](startup/scenario.rs) drives both sides with an H44 particle
+[One script](../comparison/purifiers/scenario.rs) drives both sides with an H44 particle
 sensor at 74 µg/m³, a synthetic radio peer and the board model's initial
 memory. On 3H the settings marker is valid and the wear counter is erased.
-The [UART oracle](startup/uart.rs) checks two separate runs per image,
+The [UART oracle](../comparison/purifiers/uart.rs) checks two separate runs per image,
 with the peer answering `cloud` and `offline`. See the [contract and
 deliberate differences](../comparison/README.md#factory-radio-over-uart). After startup
 it requests power, waits 18 s, checks readback and samples the Auto clock.
@@ -96,14 +96,14 @@ Their exact silicon and electrical behaviour still require a bench check.
 Only the [simulator ELF](../cortexsim/lib.rs) receives the reserved SRAM
 marker. The original transfer receives no marker.
 
-The [oracle](startup/oracle.rs) evaluates each observation against the
-[measured expectations for the product](startup/profiles.rs). The stock
+The [oracle](../comparison/purifiers/oracle.rs) evaluates each observation against the
+[measured expectations for the product](../comparison/purifiers/profiles.rs). The stock
 comparison selects the CortexSim device by product ID. An identical pin
 map alone establishes neither the radio identity nor the timing.
 A candidate failure always fails the comparison. A new original failure,
 an uncertain simulator result or a stale exception also fails it.
 A confirmed original defect may yield `OEM_EXPECTED_FAIL` only when
-the [registry](startup/exceptions.rs) matches the profile, board revision,
+the [registry](../comparison/purifiers/exceptions.rs) matches the profile, board revision,
 region, firmware version, file digest, network state, scenario, expected value and actual
 value. Include a reproducible procedure, evidence and reason with every
 entry. A passing result on the same board revision and region flags an

@@ -17,7 +17,7 @@ local. The other seven purifier inputs are application transfers for the German 
 ## Factory radio over UART
 
 [Public CI](../../.github/workflows/cortexsim.yml) builds each candidate and
-runs the [same UART checks](../stock-bootloader/startup/uart.rs) as the
+runs the [same UART checks](purifiers/uart.rs) as the
 private comparison. Run `sim/comparison/candidate.sh mb3 meb1 mb5 vb4 za1 mb4 mb4a rmb1`
 to reproduce this part without private inputs. The private run also boots
 each pinned original. Each side must satisfy the independently recorded
@@ -47,9 +47,9 @@ progress.
 
 ### Report grouping and cadence
 
-The [factory expectations](../stock-bootloader/startup/profiles.rs) select the
+The [factory expectations](purifiers/profiles.rs) select the
 poll cadence, radio queries and packet sequences by product. The independent
-[packet plans](../stock-bootloader/startup/uart/timing.rs) name every packet
+[packet plans](purifiers/uart/timing.rs) name every packet
 and its ordered service/property pairs for each phase.
 Both images must send exactly these packets. An extra retry, missing refresh,
 split snapshot or reordered field fails even when every final GET is correct.
@@ -65,7 +65,7 @@ split snapshot or reordered field fails even when every final GET is correct.
 | 3C | mb4a | 5 | 7 | 200 |
 | 4 Lite | rmb1 | 0 | 8 | 200–220 typical |
 
-The [timing check](../stock-bootloader/startup/uart/reports.rs) measures
+The [timing check](purifiers/uart/reports.rs) measures
 from boot for initialization and from the command response or contact edge
 for the other reports. The radio samples every 20 ms. A measured interval
 can shift by one sample when its endpoints round in opposite directions.
@@ -75,7 +75,7 @@ bounds the time between packets so that two individually valid deadlines
 cannot collapse into one transmission. The motor interlock has its own
 stricter check.
 
-The [poll check](../stock-bootloader/startup/uart/polls.rs) compares consecutive
+The [poll check](purifiers/uart/polls.rs) compares consecutive
 uninterrupted polls before and during operation. The total number of polls
 also depends on initialization, command latency, competing UART traffic and
 the duration of the final readback. It is recorded separately.
@@ -121,8 +121,8 @@ separate from displaying progress and from user-requested MCU transfers.
 
 ## Comparison matrix
 
-Each purifier pair receives the [same sequence](../stock-bootloader/startup/scenario.rs).
-The [oracle](../stock-bootloader/startup/oracle.rs) checks identity, polling,
+Each purifier pair receives the [same sequence](purifiers/scenario.rs).
+The [oracle](purifiers/oracle.rs) checks identity, polling,
 power, a 74 µg/m³ input, settled Auto command, an open contact and closure
 without a restart. The differences in clock timing below are deliberate. They do not exempt a candidate from the zero-clock requirement.
 
@@ -141,7 +141,7 @@ without a restart. The differences in clock timing below are deliberate. They do
 
 At 74 µg/m³ the original follows its own speed policy and the candidate
 uses [the default continuous curve](../../docs/AUTO_CURVE.md). The
-[profile expectations](../stock-bootloader/startup/profiles.rs) pin both
+[profile expectations](purifiers/profiles.rs) pin both
 timer frequencies independently. The log identifies the intentional difference
 as `AutoClockHz`. A mismatch on either side fails comparison. The input,
 readback, observation time, UART schedule and interlock checks still apply.
@@ -168,7 +168,7 @@ restart or an original defect.
 The remaining references and every candidate must have zero starts in
 this interval. A sample above the permitted idle rate after stopping
 also fails the check. The exact
-reference times in the [factory expectations](../stock-bootloader/startup/profiles.rs)
+reference times in the [factory expectations](purifiers/profiles.rs)
 identify this input sequence and polling phase. They are reproducibility
 checks for the pinned files. They do not measure worst-case latency,
 rotor standstill or a physical safety limit.
@@ -222,7 +222,7 @@ temporary volume for `TMPDIR`. From the repository root run
 sim/comparison/run.sh
 ```
 
-Each input is checked again inside the [test process](../stock-bootloader/startup/source.rs).
+Each input is checked again inside the [test process](purifiers/source.rs).
 The harness reads the exact bytes it hashes. Temporary inputs and test
 logs are removed on exit. Destroy the temporary volume at teardown even
 if the runner is interrupted. Never put original files, memory or serial
@@ -244,7 +244,7 @@ Public jobs use synthetic inputs, candidate simulations and the comparison
 rule tests. No private job should be counted as passed until it actually
 ran on the reported commit. See the [outcomes and exception rules](../stock-bootloader/README.md).
 A new deviation fails comparison. Only a narrowly reproduced original
-failure for one network state can enter the [exception registry](../stock-bootloader/startup/exceptions.rs).
+failure for one network state can enter the [exception registry](purifiers/exceptions.rs).
 A corrected original makes the entry stale. The candidate must still
 pass the independent expectation.
 

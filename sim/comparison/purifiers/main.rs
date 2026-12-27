@@ -1,19 +1,13 @@
 //! Same serial startup and safety scenarios for original firmware and candidate images.
 //! A full 3H capture starts at its loader. Transfers and ELFs start at the application.
-//! See README.md for private inputs and the scope of each observation.
-#[path = "startup/exceptions.rs"]
+//! See ../README.md for private inputs and the scope of each observation.
 mod exceptions;
-#[path = "../cortexsim/tests/harness/mod.rs"]
+#[path = "../../cortexsim/tests/harness/mod.rs"]
 mod harness;
-#[path = "startup/oracle.rs"]
 mod oracle;
-#[path = "startup/profiles.rs"]
 mod profiles;
-#[path = "startup/scenario.rs"]
 mod scenario;
-#[path = "startup/source.rs"]
 mod source;
-#[path = "startup/uart.rs"]
 mod uart;
 
 use cortexsim_core::cpu::Memory;

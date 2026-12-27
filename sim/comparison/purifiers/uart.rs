@@ -8,11 +8,8 @@ use super::{
 };
 use cortexsim_purifier::miio::tokens;
 
-#[path = "uart/polls.rs"]
 pub(super) mod polls;
-#[path = "uart/reports.rs"]
 pub(super) mod reports;
-#[path = "uart/timing.rs"]
 pub(super) mod timing;
 
 type Check = Result<(), &'static str>;
