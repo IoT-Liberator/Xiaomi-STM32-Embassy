@@ -5,6 +5,19 @@
 use cortexsim_core::mcu::Stop;
 use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
 
+#[test]
+fn mb4() {
+    exercise("mb4", 212);
+}
+#[test]
+fn mb4a() {
+    exercise("mb4a", 212);
+}
+#[test]
+fn rmb1() {
+    exercise("rmb1", 279);
+}
+
 fn start(id: &str, permitted: bool) -> ProductBoard {
     let name = format!("PEMU_{}_ELF", id.to_ascii_uppercase());
     let elf = std::fs::read(std::env::var_os(&name).expect(&name)).expect("candidate ELF");
@@ -244,16 +257,4 @@ fn exercise(id: &str, hz: u32) {
     assert_eq!(b.ee.borrow().data_writes, 0);
     interrupted_power_press(id, false);
     interrupted_power_press(id, true);
-}
-#[test]
-fn mb4() {
-    exercise("mb4", 212);
-}
-#[test]
-fn mb4a() {
-    exercise("mb4a", 212);
-}
-#[test]
-fn rmb1() {
-    exercise("rmb1", 279);
 }

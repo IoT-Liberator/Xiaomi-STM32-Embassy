@@ -34,53 +34,6 @@ pub(crate) fn consume(
         }
     }
 }
-/// Keep presentation side effects out of the decision that sets motor demand.
-pub(crate) fn publish_panel(
-    link: &mut link_service::HostLink,
-    settings: purifier_core::Settings,
-    snap: &link_service::Snapshot,
-    was_powered: &mut bool,
-    now_ms: u64,
-    hold: bool,
-) {
-    if let Some(request) = link.take_qr() {
-        crate::ui::panel::qr(request);
-    }
-    if let Some(seconds) = link.take_identify() {
-        // A request to be found beeps even with the buzzer off; not during an update.
-        if seconds > 0 && !hold {
-            crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Chirp);
-        }
-        crate::ui::panel::identify(seconds);
-    }
-    if settings.power && !*was_powered {
-        // Stock shows the filter life when the purifier is switched on.
-        if let Some(life) = snap.filter {
-            crate::ui::panel::note(purifier_ui::Note::FilterLife(life.life_pct));
-        }
-    }
-    *was_powered = settings.power;
-    // MIIO 15:12, kept in the EEPROM: 1 shows Fahrenheit.
-    let temp_unit = if link.eeprom_values().is_some_and(|s| s.temp_unit == 1) {
-        purifier_ui::screens::TempUnit::Fahrenheit
-    } else {
-        purifier_ui::screens::TempUnit::Celsius
-    };
-    let mut shown = purifier_ui::panel::live_status(settings, snap, link, temp_unit);
-    shown.original = link.is_original_host(now_ms);
-    crate::ui::panel::publish(shown);
-}
-
-fn apply_requests(
-    ctl: &mut purifier_core::Controller,
-    requests: impl Iterator<Item = purifier_core::Request>,
-) {
-    for request in requests {
-        if ctl.apply(request).is_err() {
-            defmt::warn!("panel: request out of range");
-        }
-    }
-}
 
 /// Apply one panel gesture (`purifier_ui::keys`). The settings a factory reset restores and a filter
 /// reset reach the EEPROM through `storage/eeprom.rs` like any other change.
@@ -93,6 +46,7 @@ fn apply_panel(
     use purifier_ui::keys::Effect;
     let chirp = ctl.settings().buzzer;
     match effect {
+        Effect::RestartFan => crate::motor::request_fault_clear(),
         Effect::Chirp | Effect::Beep => {
             if chirp {
                 crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Chirp);
@@ -147,6 +101,53 @@ fn apply_panel(
         Effect::ResetFilter => {
             crate::storage::filter::reset();
         }
-        Effect::RestartFan => crate::motor::request_fault_clear(),
+    }
+}
+
+/// Keep presentation side effects out of the decision that sets motor demand.
+pub(crate) fn publish_panel(
+    link: &mut link_service::HostLink,
+    settings: purifier_core::Settings,
+    snap: &link_service::Snapshot,
+    was_powered: &mut bool,
+    now_ms: u64,
+    hold: bool,
+) {
+    if let Some(request) = link.take_qr() {
+        crate::ui::panel::qr(request);
+    }
+    if let Some(seconds) = link.take_identify() {
+        // A request to be found beeps even with the buzzer off; not during an update.
+        if seconds > 0 && !hold {
+            crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Chirp);
+        }
+        crate::ui::panel::identify(seconds);
+    }
+    if settings.power && !*was_powered {
+        // Stock shows the filter life when the purifier is switched on.
+        if let Some(life) = snap.filter {
+            crate::ui::panel::note(purifier_ui::Note::FilterLife(life.life_pct));
+        }
+    }
+    *was_powered = settings.power;
+    // MIIO 15:12, kept in the EEPROM: 1 shows Fahrenheit.
+    let temp_unit = if link.eeprom_values().is_some_and(|s| s.temp_unit == 1) {
+        purifier_ui::screens::TempUnit::Fahrenheit
+    } else {
+        purifier_ui::screens::TempUnit::Celsius
+    };
+    let mut shown = purifier_ui::panel::live_status(settings, snap, link, temp_unit);
+    shown.original = link.is_original_host(now_ms);
+    crate::ui::panel::publish(shown);
+}
+
+fn apply_requests(
+    ctl: &mut purifier_core::Controller,
+    requests: impl Iterator<Item = purifier_core::Request>,
+) {
+    for request in requests {
+        if ctl.apply(request).is_err() {
+            defmt::warn!("panel: request out of range");
+        }
     }
 }

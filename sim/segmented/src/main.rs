@@ -1,5 +1,6 @@
 //! CortexSim reset entry for the segmented purifier controls.
-//! ../scenarios.rs seeds SRAM and tests the UART. The MIoT session has no update
+//! ../sim.x reserves the first SRAM word and sets the reset vector.
+//! ../scenarios.rs seeds that word and tests the UART. The MIoT session has no update
 //! handler. crates/miot-session/src/numeric.rs returns the command error.
 //! BoardProfile::key_layout selects Controller::release behaviour.
 //! No transfer header, installer, loader entry, EEPROM writes or hardware target.

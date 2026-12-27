@@ -4,12 +4,12 @@ Fails: mb3::buzzer_setting_suppresses_chirps_but_not_presses: chirp despite disa
 
 --- a/mcu/apps/purifier/src/ui/effects.rs
 +++ b/mcu/apps/purifier/src/ui/effects.rs
-@@ -315,7 +315,7 @@
+@@ -44,7 +44,7 @@
  ) {
      use purifier_core::{Request, panel};
      use purifier_ui::keys::Effect;
 -    let chirp = ctl.settings().buzzer;
 +    let chirp = true;
      match effect {
+         Effect::RestartFan => crate::motor::request_fault_clear(),
          Effect::Chirp | Effect::Beep => {
-             if chirp {

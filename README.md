@@ -17,6 +17,7 @@ and 4 Lite (`rmb1`), [test.sh](sim/segmented/test.sh) runs the
 The [board profiles](mcu/boards/purifier-f0/src/lib.rs) select the key layout
 used by the [controller](mcu/apps/purifier/src/segmented/mod.rs).
 [CortexSim](sim/cortexsim/lib.rs) supplies the SRAM execution marker for [reset](sim/segmented/src/main.rs).
+The [linker script](sim/segmented/sim.x) reserves the first word for this marker.
 The [build feature](sim/segmented/build.sh) selects the board.
 The [numeric MIoT parser](mcu/crates/miot-session/src/numeric.rs) rejects update requests.
 [Runs on real units](docs/UNITS.md) identifies the 3H and 4 Pro builds
