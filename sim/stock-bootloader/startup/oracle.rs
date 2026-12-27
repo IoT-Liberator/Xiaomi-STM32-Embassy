@@ -94,6 +94,14 @@ pub fn report(
     compare(pin, reference, candidate, EXCEPTIONS)
 }
 
+/// Only these original versions use a nonzero idle clock.
+pub fn idle_hz(id: &str, version: &str, original: bool) -> u32 {
+    match (original, id, version) {
+        (true, "vb4", "0027") | (true, "za1", "0021") => 2,
+        _ => 0,
+    }
+}
+
 fn compare(
     pin: &Pin,
     reference: Result<Observation, &'static str>,
@@ -126,10 +134,7 @@ fn compare(
         _ => unreachable!(),
     };
     let mut success = true;
-    let idle = match (id, pin.version.as_str()) {
-        ("vb4", "0027") | ("za1", "0021") => 2,
-        _ => 0,
-    };
+    let idle = idle_hz(id, &pin.version, true);
     match reference {
         Ok(sample) if sample.version == pin.version => {
             eprintln!(

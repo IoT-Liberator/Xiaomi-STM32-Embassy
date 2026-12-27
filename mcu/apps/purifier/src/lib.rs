@@ -124,12 +124,12 @@ impl Appliance {
             Controller::for_profile(DEFAULTS, p.speeds).unwrap(),
         );
         outputs_allowed(model, &mut link);
-        let stale = core::num::NonZeroU32::new(5000).unwrap();
+        use purifier_core::air::{PM_STALE_MS, TH_STALE_MS};
         Self {
             link,
             ctl,
             model,
-            cycle: Cycle::new(now, stale, stale),
+            cycle: Cycle::new(now, PM_STALE_MS, TH_STALE_MS),
             pm: Particles::new(model),
             latest: None,
             climate: None,

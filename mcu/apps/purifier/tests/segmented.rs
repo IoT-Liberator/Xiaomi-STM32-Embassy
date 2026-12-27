@@ -189,3 +189,41 @@ fn only_polled_commands_are_accepted_and_updates_remain_unavailable() {
         assert_eq!(unit.clock_hz(), 0);
     }
 }
+
+#[test]
+fn an_interlock_ends_the_temporary_display_wake() {
+    for stall in [false, true] {
+        let mut unit = running(&RMB1);
+        unit.write_numeric(13, 2, Int(0)).unwrap();
+        unit.release(1, 200);
+        assert_eq!(unit.display().level, 1);
+        if stall {
+            unit.stall();
+        } else {
+            unit.contact(true);
+            unit.contact(false);
+        }
+        unit.release(0, 200);
+        assert!(unit.settings().power);
+        assert_eq!(unit.display().ram, [0; 14]);
+        unit.release(1, 200);
+        assert_eq!(unit.settings().mode, Mode::Auto);
+        assert_eq!(unit.display().level, 1);
+    }
+}
+
+#[test]
+fn a_key_pressed_behind_an_open_contact_is_not_a_restart() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        let mut unit = running(profile);
+        unit.contact(true);
+        unit.sample_keys(100, [true, false]);
+        unit.contact(false);
+        unit.sample_keys(200, [true, false]);
+        unit.sample_keys(300, [false, false]);
+        assert_eq!(unit.clock_hz(), 0);
+        unit.sample_keys(400, [true, false]);
+        unit.sample_keys(600, [false, false]);
+        assert!(unit.clock_hz() > 0);
+    }
+}

@@ -31,6 +31,11 @@ stalled feedback and recovery policy. Only 4 Lite uses the climate sensor.
 The [private comparison](../comparison/README.md) runs an independent set
 of common observations on each original and candidate.
 
+An opening or a stall cancels a held Power key. Releasing it must
+leave the fan stopped. A new press after closure or feedback recovery
+must work. On 4 Lite both stops end the temporary display wake. These
+are candidate safety policies tested in simulation.
+
 ## Deliberate defects
 
 From `mcu/`, run `cargo xtask sim-defects --segmented` to reproduce

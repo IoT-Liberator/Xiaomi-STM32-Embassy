@@ -4,6 +4,7 @@ mod display;
 pub use display::Display;
 mod properties;
 use miot_session::Identity;
+pub use purifier_core::air::PM_STALE_MS;
 use purifier_core::{Mode, Settings};
 use purifier_f0_boards::{BoardProfile, Controls, KeyLayout};
 
@@ -25,12 +26,21 @@ const FAVORITE_HZ: [u16; 15] = [
     105, 130, 155, 180, 205, 230, 254, 279, 305, 329, 355, 379, 405, 448, 474,
 ];
 
+/// A held key remains cancelled until it is physically released.
+#[derive(Clone, Copy)]
+enum Press {
+    Released,
+    Held(u64),
+    Cancelled,
+}
+
 /// Controls and sampled values. No constructor can start the fan.
 #[derive(Clone)]
 pub struct Controller {
     board: &'static BoardProfile,
     settings: Settings,
     favorite_rpm: u16,
+    keys: [Press; 2],
     open: bool,
     stalled: bool,
     pm: Option<u16>,
@@ -55,6 +65,7 @@ impl Controller {
                 ..Settings::FACTORY
             },
             favorite_rpm: 2000,
+            keys: [Press::Released; 2],
             open: false,
             stalled: false,
             pm: None,
@@ -92,7 +103,7 @@ impl Controller {
             if self.settings.power {
                 self.event = Some((9, 3));
             }
-            self.settings.power = false;
+            self.power(false);
         }
         self.open = open;
     }
@@ -100,7 +111,7 @@ impl Controller {
     /// Inhibit remote restarts until a local acknowledgement.
     pub fn stall(&mut self) {
         self.stalled = true;
-        self.settings.power = false;
+        self.power(false);
         self.event = Some((9, 1));
     }
 
@@ -108,6 +119,11 @@ impl Controller {
         self.settings.power = on && !self.open && !self.stalled;
         if !self.settings.power {
             self.wake_display = false;
+            for key in &mut self.keys {
+                if matches!(key, Press::Held(_)) {
+                    *key = Press::Cancelled;
+                }
+            }
         }
     }
 
@@ -148,6 +164,27 @@ impl Controller {
             Mode::Sleep => Mode::Favorite,
             _ => Mode::Auto,
         };
+    }
+
+    /// Sample after checking the contact and feedback. A press spanning
+    /// a stop cannot count as a fresh acknowledgement, even after closure.
+    pub fn sample_keys(&mut self, now_ms: u64, down: [bool; 2]) {
+        for (index, pressed) in down.into_iter().enumerate() {
+            if pressed {
+                if self.open {
+                    self.keys[index] = Press::Cancelled;
+                } else if matches!(self.keys[index], Press::Released) {
+                    self.keys[index] = Press::Held(now_ms);
+                }
+            } else if let Press::Held(start) =
+                core::mem::replace(&mut self.keys[index], Press::Released)
+            {
+                let elapsed = now_ms.saturating_sub(start);
+                if elapsed >= 30 {
+                    self.release(index, elapsed);
+                }
+            }
+        }
     }
 
     /// Apply a debounced key release in board order. The first 3C combines

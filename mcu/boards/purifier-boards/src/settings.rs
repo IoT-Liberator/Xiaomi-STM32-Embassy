@@ -44,17 +44,9 @@ pub const TACH_PULSES_PER_REV: u32 = purifier_profiles::motor::MB3.pulses_per_re
 /// (390 rpm → 97 Hz).
 pub const RPM_PER_HZ: u16 = purifier_core::profile::Rpm::RPM_PER_HZ;
 
-/// Particle reading expiry interval.
-pub const PM_STALE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(5000) {
-    Some(value) => value,
-    None => core::num::NonZeroU32::MIN,
-};
+/// Shared sensor freshness intervals used by the control cycle.
+pub use purifier_core::air::{PM_STALE_MS, TH_STALE_MS};
 
-/// T/RH freshness timeout, configured board value.
-pub const TH_STALE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(5000) {
-    Some(value) => value,
-    None => core::num::NonZeroU32::MIN,
-};
 /// T/RH bus timeout, configured board value.
 pub const TH_BUS_TIMEOUT_MS: u32 = crate::drivers::BUS_TIMEOUT_MS;
 

@@ -32,8 +32,10 @@ differences. They do not exempt a candidate from the zero-clock requirement.
 
 Before the first ON request both images must have zero starts and a
 zero clock. After opening the contact the harness samples the clock
-every millisecond for 1.5 s. It records the first sample at or below
-2 Hz and fails if a subsequent sample returns to drive. The exact
+every millisecond for 1.5 s. A quiet sample means zero Hz, except for
+the two named original revisions with a 2 Hz idle clock. From the first
+quiet sample through the open-contact power query, a new start or a
+subsequent sample above idle fails the check. The exact
 reference times in the [oracle](../stock-bootloader/startup/oracle.rs)
 identify this input sequence and polling phase. They are reproducibility
 checks for the pinned files. They do not measure worst-case latency,

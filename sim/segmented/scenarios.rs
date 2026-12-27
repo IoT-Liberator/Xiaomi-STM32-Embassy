@@ -88,7 +88,11 @@ fn particle_loss_and_recovery(b: &mut ProductBoard, idle_hz: u32, active_hz: u32
     };
     run(b, 2000);
     assert!(b.pms.borrow().frames_sent > before);
-    assert_eq!(b.fan.borrow().clock_hz(), active_hz, "accepted a bad checksum");
+    assert_eq!(
+        b.fan.borrow().clock_hz(),
+        active_hz,
+        "accepted a bad checksum"
+    );
     ask(b, "get_properties 3 4", "result 3 4 0 74");
     run(b, 3500);
     ask(b, "get_properties 3 4", "result 3 4 -4004");
@@ -103,11 +107,55 @@ fn particle_loss_and_recovery(b: &mut ProductBoard, idle_hz: u32, active_hz: u32
     assert_eq!(b.fan.borrow().clock_hz(), active_hz);
 }
 
+/// A release can acknowledge a fault only if the press began after it.
+fn interrupted_power_press(id: &str, stall: bool) {
+    let mut b = start(id, true);
+    run(&mut b, 1500);
+    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    run(&mut b, 2000);
+    assert!(b.fan.borrow().clock_hz() > 0);
+    if stall {
+        b.fan.borrow_mut().set_stalled(b.now_ps(), true);
+        run(&mut b, 5500);
+    }
+    assert!(b.fan.borrow().clock_hz() > 0);
+    b.set_key(0, true);
+    run(&mut b, 50);
+    if stall {
+        run(&mut b, 1200);
+    } else {
+        b.set_guard(true);
+        run(&mut b, 100);
+        b.set_guard(false);
+        run(&mut b, 50);
+    }
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    let stops = b.fan.borrow().run_episodes;
+    b.set_key(0, false);
+    run(&mut b, 250);
+    assert_eq!(
+        b.fan.borrow().run_episodes,
+        stops,
+        "stale key release restarted drive"
+    );
+    ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
+    b.fan.borrow_mut().set_stalled(b.now_ps(), false);
+    b.set_key(0, true);
+    run(&mut b, 200);
+    b.set_key(0, false);
+    run(&mut b, 250);
+    assert!(b.fan.borrow().clock_hz() > 0);
+    assert_eq!(b.fan.borrow().run_episodes, stops + 1);
+}
+
 fn exercise(id: &str, hz: u32) {
     let model = format!("model {}", firmware_scenarios::segmented_model(id).unwrap());
     let mut unmarked = start(id, false);
     run(&mut unmarked, 500);
-    assert!(unmarked.host.lines.is_empty(), "unmarked image reached UART");
+    assert!(
+        unmarked.host.lines.is_empty(),
+        "unmarked image reached UART"
+    );
     assert_eq!(unmarked.fan.borrow().run_episodes, 0);
     assert_eq!(unmarked.fan.borrow().clock_hz(), 0);
     assert_eq!(unmarked.ee.borrow().data_writes, 0);
@@ -184,12 +232,18 @@ fn exercise(id: &str, hz: u32) {
     assert!(b.fan.borrow().fg_pulses > feedback);
     b.fan.borrow_mut().set_stalled(b.now_ps(), true);
     run(&mut b, 6500);
-    assert_eq!(b.fan.borrow().clock_hz(), 0, "lost feedback did not stop drive");
+    assert_eq!(
+        b.fan.borrow().clock_hz(),
+        0,
+        "lost feedback did not stop drive"
+    );
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
     assert_eq!(b.fan.borrow().run_episodes, starts + 1);
     assert_eq!(b.fan.borrow().clock_hz(), 0);
     assert_eq!(b.ee.borrow().data_writes, 0);
+    interrupted_power_press(id, false);
+    interrupted_power_press(id, true);
 }
 #[test]
 fn mb4() {

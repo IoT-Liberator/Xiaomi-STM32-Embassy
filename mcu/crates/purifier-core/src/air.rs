@@ -2,6 +2,11 @@
 use crate::Instant;
 use core::num::NonZeroU32;
 
+/// Maximum age of a particle sample, measured from frame completion.
+pub const PM_STALE_MS: NonZeroU32 = NonZeroU32::new(5000).expect("positive particle lifetime");
+/// Climate samples have their own validity interval, independent of the PM stream.
+pub const TH_STALE_MS: NonZeroU32 = NonZeroU32::new(5000).expect("positive climate lifetime");
+
 /// Latest reading of a sensor, with an age limit.
 pub struct Fresh<T: Copy> {
     stale_after_ms: NonZeroU32,

@@ -119,13 +119,19 @@ impl<B: Machine> Experiment<'_, B> {
             .parse()
             .map_err(|_| "invalid particle reading")?;
         observation.running = self.board.clock();
+        let starts_before_opening = episodes(self.board);
         door(self.board, true);
-        // A 2 Hz idle signal is present on two reference revisions. Measure
-        // the first quiet sample and keep checking for a return to drive.
+        let idle = super::oracle::idle_hz(self.profile.id, &observation.version, self.original);
+        let mut stopped_at = None;
+        // Count edges as well as sampling the clock. A short restart can
+        // end between samples or while the host waits for power readback.
         for elapsed in 1..=1500 {
             self.run_for(1)?;
-            if self.board.clock() <= 2 {
-                observation.stop_ms.get_or_insert(elapsed);
+            if self.board.clock() <= idle {
+                if stopped_at.is_none() {
+                    stopped_at = Some(episodes(self.board));
+                    observation.stop_ms = Some(elapsed);
+                }
             } else if observation.stop_ms.is_some() {
                 observation.resumed_open = true;
             }
@@ -133,6 +139,12 @@ impl<B: Machine> Experiment<'_, B> {
         observation.open = self.board.clock();
         observation.off = !self.power()?;
         let starts = episodes(self.board);
+        if stopped_at != Some(starts)
+            || self.board.clock() > idle
+            || (!self.original && starts != starts_before_opening)
+        {
+            observation.resumed_open = true;
+        }
         door(self.board, false);
         self.run_for(2000)?;
         observation.closed = self.board.clock();
@@ -161,4 +173,15 @@ impl<B: Machine> Experiment<'_, B> {
         }
         Ok(observation)
     }
+}
+
+#[test]
+fn the_idle_clock_exception_never_applies_to_the_candidate() {
+    use super::oracle::idle_hz;
+    for (model, version) in [("vb4", "0027"), ("za1", "0021")] {
+        assert_eq!(idle_hz(model, version, true), 2);
+        assert_eq!(idle_hz(model, version, false), 0);
+        assert_eq!(idle_hz(model, "9999", true), 0);
+    }
+    assert_eq!(idle_hz("mb3", "0017", true), 0);
 }
