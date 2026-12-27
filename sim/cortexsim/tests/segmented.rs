@@ -61,14 +61,17 @@ fn run(b: &mut ProductBoard, ms: u64) {
 }
 
 fn ask(b: &mut ProductBoard, cmd: &str, expected: &str) {
+    assert_eq!(reply(b, cmd), expected);
+}
+
+fn reply(b: &mut ProductBoard, cmd: &str) -> String {
     // The simulator records protocol errors in lines, but only successes in results.
     let before = b.host.lines.len();
     b.host.queue.push_back(format!("down {cmd}"));
     for _ in 0..100 {
         run(b, 20);
         if let Some(answer) = firmware_scenarios::command_reply(&b.host.lines[before..]) {
-            assert_eq!(answer, expected);
-            return;
+            return answer.to_owned();
         }
     }
     panic!(
@@ -106,7 +109,11 @@ fn particle_loss_and_recovery(b: &mut ProductBoard, idle_hz: u32, active_hz: u32
         active_hz,
         "accepted a bad checksum"
     );
-    ask(b, "get_properties 3 4", "result 3 4 0 74");
+    // A replacement reading can reach GET before the next ramp step.
+    // Only the injected value identifies this specific decoder defect.
+    let reading = reply(b, "get_properties 3 4");
+    assert_ne!(reading, "result 3 4 0 200", "accepted a bad checksum");
+    assert_eq!(reading, "result 3 4 0 74");
     run(b, 3500);
     ask(b, "get_properties 3 4", "result 3 4 -4004");
     run(b, 37_000);
@@ -161,6 +168,24 @@ fn interrupted_power_press(id: &str, stall: bool) {
     run(&mut b, 250);
     assert!(b.fan.borrow().clock_hz() > 0);
     assert_eq!(b.fan.borrow().run_episodes, stops + 1);
+}
+
+/// No network status, acknowledgments or settings arrive from the radio.
+fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
+    let mut b = start(id, true);
+    b.host.silent = true;
+    run(&mut b, 8000);
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    b.set_key(0, true);
+    run(&mut b, 200);
+    b.set_key(0, false);
+    run(&mut b, 22_000);
+    assert_eq!(b.fan.borrow().clock_hz(), target_hz);
+    assert_eq!(b.fan.borrow().run_episodes, 1);
+    b.set_guard(true);
+    run(&mut b, 125);
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    assert!(b.host.sent.is_empty());
 }
 
 fn exercise(id: &str, target_hz: u32) {
@@ -225,7 +250,11 @@ fn exercise(id: &str, target_hz: u32) {
     // At 74 the common curve is 19/45 of the way from the 55 to the
     // 100 µg/m³ anchor. The clock readout is in whole Hz.
     assert_eq!(active_hz, target_hz, "{id} settled Auto clock");
-    assert_eq!(b.fan.borrow().run_episodes, 1, "{id} restarted during the ramp");
+    assert_eq!(
+        b.fan.borrow().run_episodes,
+        1,
+        "{id} restarted during the ramp"
+    );
     reject_updates(&mut b, active_hz);
     particle_loss_and_recovery(&mut b, idle_hz, active_hz);
     let cortexsim_purifier::product::Display::Digits(panel) = &b.display else {
@@ -304,4 +333,5 @@ fn exercise(id: &str, target_hz: u32) {
     }
     interrupted_power_press(id, false);
     interrupted_power_press(id, true);
+    local_auto_without_radio_replies(id, target_hz);
 }

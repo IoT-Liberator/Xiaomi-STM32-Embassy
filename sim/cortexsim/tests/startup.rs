@@ -48,6 +48,53 @@ fn application_selects_its_vectors_and_repeats_a_mismatched_read() {
     assert_eq!(unit.resets(), 0);
 }
 
+/// A local start must settle at the calibrated Auto target for 74 µg/m³
+/// even if the radio never acknowledges a single line.
+#[test]
+fn local_auto_without_radio_replies() {
+    use harness::unit::{Slot, Transfer};
+    let mut u = Unit::startup();
+    let expected_hz = match profile::product(image::model()).board {
+        Hardware::Mb3 => 432,
+        Hardware::Meb1 => 328,
+        Hardware::Mb5 => 339,
+        Hardware::Vb4 => 295,
+        Hardware::Za1 => 383,
+    };
+    if let Slot(s) = &mut u.board {
+        // The standard slot fixture restores power on. Start from a saved off state.
+        s.b.ee.borrow_mut().poke(image::POWER_WORD, 0);
+    }
+    both!(u, b => {
+        b.host.silent = true;
+        let mut pms = b.pms.borrow_mut();
+        pms.header = 0x44;
+        pms.pm25 = 74;
+    });
+    u.run(8000);
+    assert_eq!(u.clock(), 0);
+    // The 3H toggles power on release after a long touch.
+    let hold_ms = if matches!(u.board, Slot(_)) {
+        3200
+    } else {
+        200
+    };
+    for down in [true, false] {
+        match &mut u.board {
+            Slot(s) => s.b.set_touch(down),
+            Transfer(s) if s.b.touch.is_some() => s.b.set_touch(u8::from(down)),
+            Transfer(s) => s.b.set_key(0, down),
+        }
+        u.run(if down { hold_ms } else { 22_000 });
+    }
+    assert_eq!(u.clock(), expected_hz);
+    u.door(true);
+    u.run(125);
+    assert_eq!(u.clock(), 0);
+    assert!(u.host().sent.is_empty());
+    assert_eq!(u.resets(), 0);
+}
+
 crate::scenarios! { [meb1] {
     transfer::starts_from_an_inherited_state,
     transfer::supervision_marks_a_boot_healthy_without_a_host,

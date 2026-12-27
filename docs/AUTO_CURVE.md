@@ -5,6 +5,14 @@ can move the fan without a Wi-Fi processor, cloud connection or parameter write.
 The 3C and 4 Lite run only in simulation. The five OLED models also expose
 [service 91](MIIO_EXTENSIONS.md#5-curves-and-conditional-settings) for tuning.
 
+The [OLED startup scenarios](../sim/cortexsim/tests/startup.rs) and
+[segment panel scenarios](../sim/cortexsim/tests/segmented.rs) exercise
+a local start with a silent radio. From power off, they press the power key,
+wait 22 seconds after release at 74 µg/m³, check the calibrated timer output
+and open the filter contact. The radio sends zero replies throughout.
+The separate [UART comparison](../sim/comparison/README.md) includes a
+responsive peer in both offline and cloud states.
+
 ## 1. Normal operation across products
 
 The common PM2.5 anchors are 0, 20, 35, 55, 100 and 150 µg/m³.
