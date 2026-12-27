@@ -93,7 +93,16 @@ impl Reports {
         }
     }
 
-    pub(super) fn deadline(&self) -> u64 {
+    // After the first filter notification, reserve both remaining slots.
+    // The last gap is 120 ms, longer than the 100 ms minimum packet spacing.
+    fn finishing_filter_identity(&self, style: ReportStyle) -> bool {
+        style == ReportStyle::FilterDetails && matches!(self.network.remaining.len(), 1 | 2)
+    }
+
+    pub(super) fn deadline(&self, style: ReportStyle) -> u64 {
+        if self.finishing_filter_identity(style) {
+            return self.network.due().max(self.next_frame);
+        }
         if self.changes != 0 {
             return self.next_frame;
         }
@@ -122,10 +131,10 @@ impl Reports {
         }
         // The three filter identity packets form an ordered burst. Never
         // interleave them with a fan refresh that asks for the same fields.
-        if profile.reporting == ReportStyle::FilterDetails
-            && self.network.due() <= now
-            && self.network.remaining.len() <= 2
-        {
+        if self.finishing_filter_identity(profile.reporting) {
+            if now < self.network.due() {
+                return None;
+            }
             return Some((
                 Source::Network,
                 Packet::Group(self.network.remaining.first()?.1),
@@ -339,5 +348,40 @@ fn factory_value(profile: &Profile, view: &DeviceState, key: Address) -> Option<
                 .unwrap_or(WireValue::Int(-1)),
         ),
         _ => profile.value(profile.field(key)?, view),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_identity_keeps_its_last_slot_when_a_power_refresh_is_already_due() {
+        let profile = Profile {
+            reporting: ReportStyle::FilterDetails,
+            ..crate::profile::MB3
+        };
+        let mut reports = Reports::default();
+        reports.network.start(0, packets::online(profile.reporting));
+        reports.network.advance(); // Cloud snapshot.
+        reports.network.advance(); // Filter life.
+        reports.network.advance(); // Filter product.
+        reports.fan(profile.reporting, 8000, true, false);
+        reports.power.advance(); // Power was already reported.
+        reports.next_frame = 8420;
+        assert_eq!(reports.deadline(profile.reporting), 8440);
+        for now in 8420..8440 {
+            assert!(reports.next(now, &profile).is_none());
+        }
+        assert!(matches!(
+            reports.next(8440, &profile),
+            Some((Source::Network, Packet::Group([(9, 12)])))
+        ));
+        reports.pending = Some(Source::Network);
+        reports.acknowledge();
+        assert!(matches!(
+            reports.next(8540, &profile),
+            Some((Source::Power, Packet::Group([(12, 3)])))
+        ));
     }
 }

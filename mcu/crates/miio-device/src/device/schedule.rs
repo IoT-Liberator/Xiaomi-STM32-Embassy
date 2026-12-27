@@ -96,7 +96,11 @@ impl Device {
                 if matches!(self.step, IdentityLine::Ready) {
                     when = when.min(self.time_at);
                     if !self.extended && self.publishes() {
-                        when = when.min(self.factory.deadline().max(self.report_retry_at));
+                        when = when.min(
+                            self.factory
+                                .deadline(self.profile.reporting)
+                                .max(self.report_retry_at),
+                        );
                     }
                 }
                 if self.report_retry_owed {
