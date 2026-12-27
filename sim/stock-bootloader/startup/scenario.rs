@@ -80,7 +80,7 @@ impl<B: Machine> Experiment<'_, B> {
             .lines
             .iter()
             .map(|(_, text)| text.as_str());
-        if !messages.any(|line| line == identity) {
+        if messages.find(|line| line.starts_with("model ")) != Some(identity.as_str()) {
             return Err("wrong or missing model");
         }
         let version = messages
@@ -99,6 +99,10 @@ impl<B: Machine> Experiment<'_, B> {
             return Ok(observation);
         }
 
+        observation.startup_hz = self.board.clock();
+        observation.startup_starts = episodes(self.board)
+            .try_into()
+            .map_err(|_| "invalid startup count")?;
         let (s, p) = self.profile.power;
         let reply = self.request(write_property(s, p, "true"))?;
         if reply != format!("result {s} {p} 0") {
@@ -115,11 +119,42 @@ impl<B: Machine> Experiment<'_, B> {
             .parse()
             .map_err(|_| "invalid particle reading")?;
         observation.running = self.board.clock();
+        let starts_before_opening = episodes(self.board);
         door(self.board, true);
-        self.run_for(1500)?;
+        let idle = super::oracle::idle_hz(self.profile.id, &observation.version, self.original);
+        // A stopped reference can enter its documented 2 Hz idle state.
+        // Count every zero-to-nonzero edge, including sub-sample pulses
+        // and any start during the power query. The candidate must have none.
+        for elapsed in 1..=1500 {
+            self.run_for(1)?;
+            let hz = self.board.clock();
+            // The 4 Lite reference briefly disables the clock when it
+            // changes to 3 Hz. Require the edge in the first interval,
+            // then count only consecutive samples from the opening.
+            if hz == 3
+                && elapsed == observation.initial_three_hz_ms + 1
+                && episodes(self.board) == starts_before_opening + 1
+            {
+                observation.initial_three_hz_ms = elapsed;
+            }
+            if hz == 0 {
+                observation.stop_ms.get_or_insert(elapsed);
+            } else if observation.stop_ms.is_some() {
+                if hz == idle {
+                    observation.idle_transition_ms.get_or_insert(elapsed);
+                } else {
+                    observation.resumed_open = true;
+                }
+            }
+        }
         observation.open = self.board.clock();
         observation.off = !self.power()?;
         let starts = episodes(self.board);
+        observation.open_starts = starts
+            .checked_sub(starts_before_opening)
+            .and_then(|n| n.try_into().ok())
+            .ok_or("invalid open-contact start count")?;
+        observation.resumed_open |= self.board.clock() > idle;
         door(self.board, false);
         self.run_for(2000)?;
         observation.closed = self.board.clock();
@@ -148,4 +183,15 @@ impl<B: Machine> Experiment<'_, B> {
         }
         Ok(observation)
     }
+}
+
+#[test]
+fn the_idle_clock_exception_never_applies_to_the_candidate() {
+    use super::oracle::idle_hz;
+    for (model, version) in [("vb4", "0027"), ("za1", "0021")] {
+        assert_eq!(idle_hz(model, version, true), 2);
+        assert_eq!(idle_hz(model, version, false), 0);
+        assert_eq!(idle_hz(model, "9999", true), 0);
+    }
+    assert_eq!(idle_hz("mb3", "0017", true), 0);
 }

@@ -1,0 +1,7 @@
+--- a/sim/segmented/src/main.rs
++++ b/sim/segmented/src/main.rs
+@@ -61,3 +61,3 @@
+         previous = tick;
+-        state.contact(high(BOARD.door));
++        state.contact(false);
+         if let Some(byte) = pms.receive()

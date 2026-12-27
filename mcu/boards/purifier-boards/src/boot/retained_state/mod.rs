@@ -1,0 +1,19 @@
+//! State that survives a warm reset. A halted fan stays latched across
+//! a restart. A contact stop takes precedence over an older EEPROM setting.
+//! Both records also hold the attempt count and the last stop reason.
+//!
+//! The 3H reserves the top of SRAM (ram.rs). A loader that uses that RAM
+//! requires the backup domain instead (backup_registers.rs). The motor task
+//! in apps/purifier/src/motor.rs restores the latch before it can drive.
+//! For the local acknowledgement see ui/effects.rs and ui/keys.rs there.
+#[cfg(not(feature = "backup-registers"))]
+#[allow(unsafe_code)]
+mod ram;
+#[cfg(not(feature = "backup-registers"))]
+pub use ram::*;
+
+#[cfg(feature = "backup-registers")]
+#[allow(unsafe_code)]
+mod backup_registers;
+#[cfg(feature = "backup-registers")]
+pub use backup_registers::*;

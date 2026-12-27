@@ -9,7 +9,7 @@ use purifier_ui::panel::KeyInput;
 pub async fn button_task(pin: Input<'static>) {
     let mut button = KeyInput::new(purifier_ui::keys::Key::Back, purifier_boards::BUTTON);
     loop {
-        purifier_boards::boot_attempt::note_step(purifier_boards::boot_attempt::step::KEYS);
+        purifier_boards::retained_state::note_step(purifier_boards::retained_state::step::KEYS);
         let now_ms = embassy_time::Instant::now().as_millis();
         let pressed = pin.is_low() == purifier_boards::BUTTON_ACTIVE_LOW;
         let (edge, press) = button.sample(now_ms, pressed);

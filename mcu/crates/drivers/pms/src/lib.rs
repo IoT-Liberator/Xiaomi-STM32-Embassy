@@ -169,7 +169,8 @@ pub fn stock_h42(raw: u16) -> u16 {
     }
 }
 
-/// Validate exactly one frame.
+/// Validate exactly one frame. The 3H accepts any high length byte when
+/// the checksum covers it. See docs/DRIVER_PMS.md for the profile rules.
 #[must_use]
 pub fn decode(frame: &[u8; FRAME_LEN]) -> Option<Reading> {
     let kind = Kind::from_header(*frame.first()?)?;

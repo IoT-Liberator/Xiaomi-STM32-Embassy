@@ -1,6 +1,8 @@
 //! CortexSim reset entry for the segmented purifier controls.
-//! ../scenarios.rs seeds SRAM and tests the UART. The MIoT session has no update
-//! handler. BoardProfile::key_layout selects Controller::release behaviour.
+//! ../sim.x reserves the first SRAM word and sets the reset vector.
+//! ../scenarios.rs seeds that word and tests the UART. The MIoT session has no update
+//! handler. crates/miot-session/src/numeric.rs returns the command error.
+//! BoardProfile::key_layout selects Controller::release behaviour.
 //! No transfer header, installer, loader entry, EEPROM writes or hardware target.
 #![no_std]
 #![no_main]
@@ -9,7 +11,7 @@ mod display;
 mod radio;
 mod registers;
 use miot_session::{Link, Reports};
-use purifier::segmented::Controller;
+use purifier::segmented::{Controller, PM_STALE_MS};
 #[cfg(feature = "mb4")]
 use purifier_f0_boards::MB4 as BOARD;
 #[cfg(feature = "mb4a")]
@@ -54,21 +56,11 @@ pub extern "C" fn reset() -> ! {
     let mut last_edge = 0;
     let mut edge = high(BOARD.fg);
     let mut hz = 0;
-    let mut keys = [None; 2];
     loop {
         let tick = ticks();
         now += u64::from(tick.wrapping_sub(previous));
         previous = tick;
         state.contact(high(BOARD.door));
-        for (i, key) in keys.iter_mut().enumerate() {
-            if !high(BOARD.keys[i]) {
-                key.get_or_insert(now);
-            } else if let Some(start) = key.take()
-                && now - start >= 30
-            {
-                state.release(i, now - start);
-            }
-        }
         if let Some(byte) = pms.receive()
             && let Some(frame) = parser.push(byte)
             && frame.error() == 0
@@ -76,7 +68,7 @@ pub extern "C" fn reset() -> ! {
             state.particles(Some(frame.reported_pm25()));
             last_sample = now;
         }
-        if now - last_sample > 5000 {
+        if now - last_sample >= u64::from(PM_STALE_MS.get()) {
             state.particles(None);
         }
         let rising = high(BOARD.fg);
@@ -87,6 +79,7 @@ pub extern "C" fn reset() -> ! {
         if hz != 0 && now - last_edge > 6000 {
             state.stall();
         }
+        state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
         let demand = state.clock_hz();
         if demand != hz {
             hz = demand;

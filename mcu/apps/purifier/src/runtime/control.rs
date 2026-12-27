@@ -16,14 +16,14 @@ use crate::{sensors::climate::TH_READING, status};
 use embassy_futures::select::{Either3, Either4};
 use embassy_time::{Duration, Timer};
 use embedded_io_async::{Read, Write};
-use purifier_boards::boot_attempt::note_step;
+use purifier_boards::retained_state::note_step;
 use purifier_core::boot::step;
 #[cfg(hardware = "mb3")]
 use {
     crate::{
         motor::{DEMAND_RPM, MOTOR_RPM, STANDSTILL},
         sensors::particles::PM_READING,
-        storage::settings::Calibration,
+        storage::settings::FullImageSettings,
     },
     core::sync::atomic::Ordering,
     link_service::{Snapshot, curve_state},
@@ -48,7 +48,7 @@ pub(super) async fn run(
             .and_then(|motor| SpeedTable::new(purifier_boards::speed_table(), motor));
         // Count input from the start, but never announce ON after a retained contact stop.
         let unsettled = purifier_core::Settings {
-            power: !purifier_boards::boot_attempt::power_cancelled(),
+            power: !purifier_boards::retained_state::power_cancelled(),
             ..purifier_boards::boot_settings()
         };
         app.ctl = Controller::new(unsettled, table);
@@ -57,7 +57,7 @@ pub(super) async fn run(
         DEMAND_RPM.store(0, Ordering::Relaxed);
     }
     #[cfg(hardware = "mb3")]
-    let mut calibration = Calibration::default();
+    let mut full_image = FullImageSettings::default();
     #[cfg(hardware = "mb3")]
     let mut was_powered = app.ctl.settings().power;
     #[cfg(hardware = "mb3")]
@@ -95,7 +95,7 @@ pub(super) async fn run(
         note_step(step::INPUT);
         let now_ms = ms();
         #[cfg(hardware = "mb3")]
-        let nv_handed_over = calibration.restore_ready(app);
+        let nv_handed_over = full_image.restore_ready(app);
         #[cfg(hardware = "mb3")]
         let (supervisor, refusal, powered_before_input) = {
             let supervisor = status::take();
@@ -164,7 +164,7 @@ pub(super) async fn run(
             {
                 let _ = app.ctl.apply(purifier_core::Request::SetPower(false));
             }
-            calibration.observe(app);
+            full_image.observe(app);
             // Take a pending reading on every pass, whichever source woke the task: the select polls the
             // link first, so sustained link traffic must not be able to starve the sensor input.
             let pm = woke_with.or_else(|| PM_READING.try_take());

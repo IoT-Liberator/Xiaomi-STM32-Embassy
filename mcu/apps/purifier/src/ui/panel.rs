@@ -123,8 +123,8 @@ pub async fn panel_task(
                 now,
                 RETRY_MS,
                 |ui, status, at| {
-                    purifier_boards::boot_attempt::note_step(
-                        purifier_boards::boot_attempt::step::DISPLAY,
+                    purifier_boards::retained_state::note_step(
+                        purifier_boards::retained_state::step::DISPLAY,
                     );
                     run_panel(&mut input, ui, status, edge.take(), at);
                 },

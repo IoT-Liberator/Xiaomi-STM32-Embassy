@@ -34,7 +34,7 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 
 ## Elite, 4, 4 Pro and Smartmi
 
-The four share the [start code](../mcu/boards/purifier-boards/src/boot/start.rs). The
+The four share the [start code](../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs). The
 record is in backup data registers 9 and 10, the count of late stops in 11 and the
 notes in 7, 8, 12 and 13. Register 14 retains the motor fault latch. They survive a reset whatever the loader does with RAM. The
 original firmware of the 4 Pro uses registers 1 and 2. A power cycle starts a new

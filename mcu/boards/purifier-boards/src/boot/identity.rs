@@ -14,7 +14,7 @@ pub(super) const WATCHDOG_RESET: u32 = 1 << 29;
 pub fn take_reset_cause() -> u8 {
     // Pre-init on the backup-register boards consumes the flags and keeps a copy.
     #[cfg(feature = "backup-registers")]
-    let flags = super::start::reset_flags();
+    let flags = super::retained_state::reset_flags();
     #[cfg(not(feature = "backup-registers"))]
     let flags = {
         let rcc = embassy_stm32::pac::RCC;
@@ -49,7 +49,7 @@ pub fn unique_id() -> [u8; 12] {
 /// the program with its padding, without the file's own checksums.
 #[cfg(feature = "backup-registers")]
 #[must_use]
-pub fn program(target: slot_image::product::Model) -> (u32, u32) {
+pub fn program(target: purifier_models::Model) -> (u32, u32) {
     unsafe extern "C" {
         static __sidata: u32;
         static __sdata: u32;

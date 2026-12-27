@@ -12,4 +12,4 @@ Fails: meb1::leaves_a_damaged_or_incomplete_file_unmarked: damaged code: it says
 +        && file().is_some()
          && mark()
      {
-         start::write_record(purifier_core::boot::encode(0));
+         retained_state::write_record(purifier_core::boot::encode(0));

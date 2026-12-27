@@ -1,13 +1,13 @@
 //! Product data: speed tables below, electrical parameters in `motor.rs`,
 //! buzzer patterns in `tone.rs` and MIIO bindings in `wire.rs`. For the steps
-//! to add a model see Model in `slot-image/src/product.rs`.
+//! to add a model see Model in `purifier-models/src/lib.rs`.
 //! The speeds are those of the original firmware of each model.
 #![no_std]
 #![forbid(unsafe_code)]
 pub mod motor;
 pub mod tone;
 pub mod whole_hz;
-pub use slot_image::{Hardware, Model};
+pub use purifier_models::{Hardware, Model};
 
 use purifier_core::profile::SpeedProfile;
 

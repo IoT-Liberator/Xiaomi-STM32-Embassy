@@ -175,12 +175,12 @@ fn stage_changes(
 /// The startup read and the first write share a baseline. A command arriving
 /// during the read must take precedence even when it selects a default.
 #[derive(Default)]
-pub(crate) struct Calibration {
+pub(crate) struct FullImageSettings {
     baseline: Option<purifier_core::Settings>,
     favorite: u8,
 }
 
-impl Calibration {
+impl FullImageSettings {
     pub(crate) fn restore_ready(&mut self, app: &mut purifier::Appliance) -> bool {
         if self.baseline.is_none()
             && !matches!(

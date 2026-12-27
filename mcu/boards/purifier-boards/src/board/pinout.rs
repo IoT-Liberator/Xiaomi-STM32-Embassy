@@ -84,7 +84,7 @@ macro_rules! pinout {
         pub(crate) use peripherals::$pwm as FanPin;
         #[cfg(feature = "polled-io")]
         /// Reference layout for the bootloader of this board.
-        pub(crate) const REFERENCE: slot_image::Model = purifier_profiles::wire::$profile.model;
+        pub(crate) const REFERENCE: purifier_models::Model = purifier_profiles::wire::$profile.model;
         pub(crate) use crate::timing::$profile as CLOCKS;
         pub(crate) use purifier_profiles::motor::$profile as MOTOR;
         pub(crate) use embassy_stm32::{

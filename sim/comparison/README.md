@@ -14,8 +14,7 @@ local. The other seven inputs are application transfers for the German channel.
 Each pair receives the [same sequence](../stock-bootloader/startup/scenario.rs).
 The [oracle](../stock-bootloader/startup/oracle.rs) checks identity, polling,
 power, a 74 µg/m³ input, settled Auto command, an open contact and closure
-without a restart. The two idle-clock exceptions below are deliberate command
-differences. They do not exempt a candidate from the zero-clock requirement.
+without a restart. The differences in clock timing below are deliberate. They do not exempt a candidate from the zero-clock requirement.
 
 | Model | Profile | Original entry | Candidate | Additional evidence outside this comparison |
 | --- | --- | --- | --- | --- |
@@ -27,6 +26,38 @@ differences. They do not exempt a candidate from the zero-clock requirement.
 | 3C | mb4 | Application | Simulation ELF | [Combined key and refusal of updates](../segmented/scenarios.rs) |
 | 3C | mb4a | Application | Simulation ELF | [Separate mode key and refusal of updates](../segmented/scenarios.rs) |
 | 4 Lite | rmb1 | Application | Simulation ELF | [Climate CRC, mode key and refusal of updates](../segmented/scenarios.rs) |
+
+### Contact timing
+
+Before the first ON request both images must have zero starts and a
+zero clock. After opening the contact the harness samples the clock
+every millisecond for 1.5 s and counts clock starts through the power
+query. Every profile must first reach zero. The 4 Pro 0027 original
+reaches zero at 955 ms and starts its 2 Hz idle signal at 958 ms.
+Smartmi 0021 reaches zero at 87 ms and enters idle at 89 ms.
+Each of those references must have exactly one such transition.
+
+On 4 Lite 0058 the command changes from 279 Hz to 3 Hz through a brief
+zero crossing in the first millisecond. CortexSim counts one new clock
+start. The first 344 samples must all read 3 Hz. Sample 345 must read
+zero. This is a transition before the sampled stop, distinct from
+the two original idle signals above. It does not establish a mechanical
+restart or an original defect.
+
+The remaining references and every candidate must have zero starts in
+this interval. A sample above the permitted idle rate after stopping
+also fails the check. The exact
+reference times in the [oracle](../stock-bootloader/startup/oracle.rs)
+identify this input sequence and polling phase. They are reproducibility
+checks for the pinned files. They do not measure worst-case latency,
+rotor standstill or a physical safety limit.
+
+All eight candidates must reach idle on the first sample, remain at
+zero at the end of the opening and stay off after closure. The controller
+deliberately stops driving immediately instead of waiting for the
+original polling interval. The reference behaviour is recorded separately
+from confirmed original defects. The test then requests a fresh start
+and a normal stop on both sides.
 
 The [packed OLED scenarios](../cortexsim/README.md) cover additional timing,
 faults, persistence and gestures on the candidate. Their results are separate

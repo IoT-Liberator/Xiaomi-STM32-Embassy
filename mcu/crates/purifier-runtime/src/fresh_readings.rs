@@ -1,4 +1,7 @@
 //! The last PM2.5 and climate readings, which expire when their sensor falls silent.
+//! Appliance::new in apps/purifier/src/lib.rs passes PM_STALE_MS and TH_STALE_MS
+//! from crates/purifier-core/src/air.rs to Cycle::new. Fresh::current there
+//! checks the sample timestamp, so a delayed consumer cannot extend its life.
 use crate::Inputs;
 use core::num::NonZeroU32;
 use purifier_core::{Instant, Pm25Tracker, air::Fresh};

@@ -125,7 +125,7 @@ polynomial `0xEDB88320`, start value 0 and no final inversion.
 | Who takes it | The loader, not seen | The loader (Unit) | The loader, not seen | The application, the original's and ours (Sim). Installing is the loader's part, not seen |
 | A transfer that breaks off | Not known. Expect no application | Not known here. Expect no application | Not known. Expect no application | The old application starts again (Sim) |
 
-The limits of the first two words are those of [our packer](../mcu/crates/slot-image/src/product.rs).
+The limits of the first two words are those of [our packer](../mcu/crates/purifier-models/src/lib.rs).
 Whether the loaders check them is not known. 4 and 4 Pro have the same envelope and
 address: **the file does not say for which of the two it is.** Text inside the code
 does, in our images the name of the board in front of `stock-loader`.

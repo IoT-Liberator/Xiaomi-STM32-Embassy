@@ -31,7 +31,8 @@
 //!
 //! **Stall recovery.** On the 3H, `MotorPort::report` saves the latch in retained
 //! RAM. Other boards record it before sequencing power in `motor/outputs.rs`.
-//! The board's `boot/boot_attempt.rs` preserves it across warm resets.
+//! In boot/retained_state, ram.rs stores the 3H latch. backup_registers.rs
+//! stores it for Elite, 4, 4 Pro and Smartmi.
 //! `supervisor_task` restores it before the first motor pass.
 //!
 //! In crates/ui/src/keys, `panel/release.rs` arms the 3H restart on release.
@@ -39,11 +40,14 @@
 //! Only the next Touch press within the window emits `Effect::RestartFan`
 //! (`Panel::press` in `panel.rs`). `run_panel` in `ui/panel.rs` sends it to
 //! `runtime/control.rs` through `PANEL_EFFECTS`.
-//! `ui/effects.rs::apply_panel` calls `request_fault_clear` here. `MotorLoop::pass` consumes
-//! the request and rechecks the interlocks before applying any drive.
+//! On 3H, `ui/effects.rs::apply_panel` forwards that gesture. On the other
+//! boards `ui/keys.rs::read_panel` accepts RestartFan or a local off-to-on
+//! transition when the fault and contact checks in can_restart allow it.
+//! Both paths call request_fault_clear. MotorLoop::pass in purifier-core
+//! consumes the request and rechecks the interlocks before applying drive.
 use crate::status;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use purifier_boards::{Motor, boot_attempt};
+use purifier_boards::{Motor, retained_state};
 use purifier_core::{
     Door, Drive, Instant, Output,
     door::DoorFilter,
@@ -98,7 +102,9 @@ const fn can_restart() -> bool {
 
 static CLEAR_FAULT: AtomicBool = AtomicBool::new(false);
 
-/// Recheck local authorization when the interrupt consumes the request.
+/// Queue the local acknowledgement from `ui/effects.rs` (3H) or `ui/keys.rs`.
+/// `MotorLoop::pass` in `purifier-core/src/motor.rs` calls `MotorPort::take_clear`
+/// to recheck authorization in the interrupt before clearing the latch.
 pub(crate) fn request_fault_clear() {
     if can_restart() {
         CLEAR_FAULT.store(true, Relaxed);
@@ -208,7 +214,7 @@ impl MotorIo<Rpm> for MotorPort {
                     StallState::Backoff { .. } => 1,
                     StallState::Latched => 2,
                 };
-                boot_attempt::note_latch(out.stall == StallState::Latched);
+                retained_state::note_latch(out.stall == StallState::Latched);
                 defmt::info!(
                     "motor: hz={} inhibit={} stall={}",
                     hz,
@@ -236,8 +242,8 @@ async fn supervisor_task(hardware: Motor) {
     let mut supervisor = RpmSupervisor::from_clock(motor_params());
     #[cfg(not(hardware = "mb3"))]
     let mut supervisor = purifier::supervisor(crate::MODEL);
-    // On the 3H, the POWER branch in boot/boot_attempt.rs clears the cold-start record.
-    if boot_attempt::was_latched() {
+    // On the 3H, the POWER branch in boot/retained_state/ram.rs clears the cold-start record.
+    if retained_state::was_latched() {
         supervisor.latch();
         #[cfg(not(hardware = "mb3"))]
         outputs::FAULT.store(true, Relaxed);

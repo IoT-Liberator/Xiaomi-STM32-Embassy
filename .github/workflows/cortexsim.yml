@@ -78,4 +78,4 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install
       - run: rustup target add thumbv6m-none-eabi
       - run: cargo fmt --manifest-path ../sim/segmented/Cargo.toml --check
-      - run: ../sim/segmented/test.sh
+      - run: cargo xtask sim-defects --segmented

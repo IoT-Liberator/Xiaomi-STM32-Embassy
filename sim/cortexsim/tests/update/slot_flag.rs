@@ -2,16 +2,12 @@
 //! stop, flag, reset).
 
 use crate::harness::is_version;
-use crate::harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
+use crate::harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::MiioLink};
 
 // mcu/boards/purifier-boards/src/boot/update_entry.rs.
 const FLAG: u32 = 0x0800_8000;
 const SECTOR2_END: u32 = 0x0800_BFFF;
 const OUTSIDE: [u32; 4] = [0x0800_0000, 0x0800_3FFC, 0x0800_4000, 0x0800_7FFF];
-
-fn read_slot_samples(s: &SlotSim) -> Vec<u8> {
-    [0x0800_C000u32, 0x0800_C200].iter().flat_map(|&b| (0..16).map(move |o| b + o)).map(|a| s.read8(a)).collect()
-}
 
 fn is_image(v: &str) -> bool {
     // "\d+,[0-9a-f]{8}"
@@ -42,12 +38,14 @@ pub fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     s.write8(FLAG, 0x00);
     s.write8(0x0800_8001, 0x5A);
     s.write8(SECTOR2_END, 0x5A);
-    let before = read_slot_samples(&s);
+    let flash = firmware_scenarios::FlashSnapshot::capture(&s.b.mcu);
     s.establish();
     s.set(2, 5, "3");
     s.set(2, 4, "3");
     s.wait_for_clock(hz::MANUAL[2], FIRST_START_MS).expect("fan did not reach level 3");
-    // A counted attempt (record word for one, boot_attempt.rs): only a
+    s.run(2000);
+    let writes = s.b.ee.borrow().data_writes;
+    // A counted attempt (record word for one, retained_state/ram.rs): only a
     // verified flag clears it.
     s.write32(0x2003_FFF0, 0xB07A_01FE);
     s.b.host.poll_update = true;
@@ -89,7 +87,8 @@ pub fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     for a in OUTSIDE {
         assert_eq!(s.read8(a), 0x5A, "flash outside the flag sector changed");
     }
-    assert_eq!(before, read_slot_samples(&s), "flash outside the flag sector changed");
+    flash.check(&s.b.mcu, &[FLAG..SECTOR2_END + 1]);
+    assert_eq!(s.b.ee.borrow().data_writes, writes, "EEPROM writes during update");
     s.reset_should_have_been_requested("no system reset after update_fw");
     assert_eq!(s.read32(0x2003_FFF0), 0xB07A_00FF, "attempts not cleared after a verified flag");
 }

@@ -20,7 +20,7 @@ fn read(var: &str) -> Option<Vec<u8>> {
 }
 
 /// The product selected by xtask retains its own identity on shared hardware.
-pub fn model() -> slot_image::Model {
+pub fn model() -> purifier_models::Model {
     std::env::var("SIM_BOARD")
         .expect("SIM_BOARD is not set")
         .parse()

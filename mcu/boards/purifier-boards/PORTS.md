@@ -18,8 +18,8 @@ The [drivers](src/drivers/) receive the selected board's pin map.
 
 The [boot modules](src/boot/mod.rs) handle reset state and updates. After
 [slot handoff](src/boot/handoff.rs), the 3H tracks attempts in
-[reserved RAM](src/boot/boot_attempt.rs). The other boards use
-[backup registers](src/boot/start.rs).
+[reserved RAM](src/boot/retained_state/ram.rs). The other boards use
+[backup registers](src/boot/retained_state/backup_registers.rs).
 
 ## Reproduce the register checks
 

@@ -1,6 +1,6 @@
 //! Each hardware design has one pin map. Products sharing the same wiring
 //! select the same board feature in apps/purifier/Cargo.toml. See mb5.rs for the 4.
-//! To add a model, start at Model in `mcu/crates/slot-image/src/product.rs`.
+//! To add a model, start at Model in `mcu/crates/purifier-models/src/lib.rs`.
 //! `pinout.rs` derives register handles and interrupt masks from the HAL tokens.
 //! Each `buzzer` route gives the timer, tone pin and one-based channel.
 //! `init.rs` binds the pins to the drivers. See `drivers/i2c.rs` for buses,

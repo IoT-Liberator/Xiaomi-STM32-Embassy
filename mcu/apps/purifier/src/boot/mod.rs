@@ -20,5 +20,5 @@ unsafe fn DefaultHandler(_irq: i16) {
 /// Resets or stays stopped, see `purifier_boards::start`.
 #[cfg(not(hardware = "mb3"))]
 fn stop(why: u8) -> ! {
-    purifier_boards::start::fault(why)
+    purifier_boards::retained_state::fault(why)
 }

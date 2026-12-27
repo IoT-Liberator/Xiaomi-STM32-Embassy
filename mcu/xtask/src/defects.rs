@@ -3,6 +3,7 @@
 //! built with the ordinary command, and the scenarios the patch names must
 //! fail with the message it names. The firmware sources know nothing of it.
 mod patch_file;
+pub mod segmented;
 mod working_copy;
 
 use crate::{
@@ -28,7 +29,7 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
         Some(part) => tree.with_file_name(format!("defects-{}", part.replace('/', "-"))),
         None => tree,
     };
-    copy(repository, &tree)?;
+    copy(repository, &tree, &["mcu"])?;
     // Suites whose judging scenarios were found to pass without a defect.
     let mut passed: Vec<(Board, &str)> = Vec::new();
     // Every one runs, so one wrong verdict does not hide the next.

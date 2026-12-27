@@ -3,7 +3,7 @@
 use crate::runtime::shared_bus::SharedBus;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Delay, Duration, Instant, Timer};
-use purifier_boards::boot_attempt::note_step;
+use purifier_boards::retained_state::note_step;
 use purifier_core::boot::step;
 use purifier_sensors::climate::{Climate, Sample, Step};
 

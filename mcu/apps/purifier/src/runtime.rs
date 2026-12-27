@@ -22,7 +22,7 @@ pub(crate) fn identity(cause: u8) -> Identity {
     let (version, image, note) = (
         purifier_boards::update_entry::running_version(),
         purifier_boards::update_entry::running_slot(),
-        Some(purifier_boards::boot_attempt::last_note()),
+        Some(purifier_boards::retained_state::last_note()),
     );
     #[cfg(not(hardware = "mb3"))]
     let (version, image, note) = (

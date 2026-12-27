@@ -18,6 +18,65 @@ enum Input {
 // Preserve key transitions and byte order even during a slow control pass.
 static INPUTS: Channel<CriticalSectionRawMutex, Input, 32> = Channel::new();
 
+/// Apply local input on the control task. Only a deliberate panel action
+/// can request a restart. The motor supervisor checks the contacts again.
+pub(crate) fn read_panel(
+    app: &mut Appliance,
+    panel: &mut ProductPanel,
+    keys: &mut Controls,
+    gestures: &mut product_inputs::Gestures,
+    now: u64,
+) {
+    let enabled = app.link.model_state.gestures && !app.link.update_hold();
+    if !enabled {
+        *gestures = product_inputs::Gestures::new();
+        keys.gesture(false, None, &mut app.ctl);
+    }
+    while let Ok(input) = INPUTS.try_receive() {
+        let (now, mask) = match input {
+            Input::Gesture(b) => {
+                if let Some(id) = gestures.push(b, enabled)
+                    && let Some(effect) = keys.gesture(enabled, Some(id), &mut app.ctl)
+                {
+                    panel.feedback(now, effect, &mut app.link);
+                }
+                continue;
+            }
+            Input::Sample(at, mask) => (at, mask),
+        };
+        if !app.link.update_hold() {
+            keys.set_fault(motor::can_restart());
+            match mask {
+                None => keys.unknown(now),
+                Some(mask) => {
+                    keys.set_host(if app.link.extended() {
+                        Host::Extended
+                    } else if app.link.is_original_host(now) {
+                        Host::Original
+                    } else {
+                        Host::Unknown
+                    });
+                    let was_on = app.ctl.settings().power;
+                    if let Some(effect) = keys.sample(now, mask, &mut app.ctl) {
+                        if effect == Effect::RestartFan || (!was_on && app.ctl.settings().power) {
+                            motor::request_fault_clear();
+                        }
+                        app.key_pressed();
+                        if effect == Effect::FactoryReset {
+                            app.factory_reset();
+                        }
+                        panel.feedback(now, effect, &mut app.link);
+                    }
+                }
+            }
+            panel.holding(now, keys.held(now, app.ctl.settings()), &app.link);
+            if keys.take_plasma_toggle() {
+                app.toggle_plasma();
+            }
+        }
+    }
+}
+
 /// Wake control without consuming the first sample in a sequence.
 pub(crate) async fn ready() {
     INPUTS.ready_to_receive().await;
@@ -75,61 +134,4 @@ async fn sample_keys(ports: &mut KeyInputs, touch: &mut Touch) -> Option<u8> {
         .ok()
         .map(|()| raw[0]);
     touch.keys.read(status)
-}
-
-pub(crate) fn read_panel(
-    app: &mut Appliance,
-    panel: &mut ProductPanel,
-    keys: &mut Controls,
-    gestures: &mut product_inputs::Gestures,
-    now: u64,
-) {
-    let enabled = app.link.model_state.gestures && !app.link.update_hold();
-    if !enabled {
-        *gestures = product_inputs::Gestures::new();
-        keys.gesture(false, None, &mut app.ctl);
-    }
-    while let Ok(input) = INPUTS.try_receive() {
-        let (now, mask) = match input {
-            Input::Gesture(b) => {
-                if let Some(id) = gestures.push(b, enabled)
-                    && let Some(effect) = keys.gesture(enabled, Some(id), &mut app.ctl)
-                {
-                    panel.feedback(now, effect, &mut app.link);
-                }
-                continue;
-            }
-            Input::Sample(at, mask) => (at, mask),
-        };
-        if !app.link.update_hold() {
-            keys.set_fault(motor::can_restart());
-            match mask {
-                None => keys.unknown(now),
-                Some(mask) => {
-                    keys.set_host(if app.link.extended() {
-                        Host::Extended
-                    } else if app.link.is_original_host(now) {
-                        Host::Original
-                    } else {
-                        Host::Unknown
-                    });
-                    let was_on = app.ctl.settings().power;
-                    if let Some(effect) = keys.sample(now, mask, &mut app.ctl) {
-                        if effect == Effect::RestartFan || (!was_on && app.ctl.settings().power) {
-                            motor::request_fault_clear();
-                        }
-                        app.key_pressed();
-                        if effect == Effect::FactoryReset {
-                            app.factory_reset();
-                        }
-                        panel.feedback(now, effect, &mut app.link);
-                    }
-                }
-            }
-            panel.holding(now, keys.held(now, app.ctl.settings()), &app.link);
-            if keys.take_plasma_toggle() {
-                app.toggle_plasma();
-            }
-        }
-    }
 }

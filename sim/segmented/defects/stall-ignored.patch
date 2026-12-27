@@ -1,0 +1,7 @@
+--- a/sim/segmented/src/main.rs
++++ b/sim/segmented/src/main.rs
+@@ -88,3 +88,3 @@
+         if hz != 0 && now - last_edge > 6000 {
+-            state.stall();
++            // Ignore lost feedback.
+         }

@@ -11,25 +11,6 @@ impl Unit {
             Transfer(s) => s.b.set_key(0, down),
         }
     }
-    /// Hold the pair of keys that resets, for `ms`. The lines sent since.
-    fn hold_pair(&mut self, ms: u64) -> Vec<String> {
-        let from = self.host().lines.len();
-        for down in [true, false] {
-            match &mut self.board {
-                Slot(s) => {
-                    s.b.set_touch(down);
-                    s.b.set_button(down);
-                }
-                Transfer(s) if s.b.touch.is_some() => s.b.set_touch(if down { 6 } else { 0 }),
-                Transfer(s) => {
-                    s.b.set_key(0, down);
-                    s.b.set_key(1, down);
-                }
-            }
-            self.run(if down { ms } else { 1500 });
-        }
-        self.host().lines[from..].iter().map(|l| l.1.clone()).collect()
-    }
     /// Press it for 200 ms: whether that gives a sound.
     fn press_sounds(&mut self) -> bool {
         self.key(true);

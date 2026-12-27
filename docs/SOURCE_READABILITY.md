@@ -4,7 +4,7 @@
 
 ## When does a restart request take effect?
 
-On the 3H, a stalled fan can remain inhibited across a warm reset. [Boot state](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs) retains the latch in RAM. In the [shared motor supervisor](../mcu/apps/purifier/src/motor.rs), `MotorPort::report` records latch changes. On startup, `supervisor_task` restores the latch before the first motor pass. A power-on reset has different semantics.
+On the 3H, a stalled fan can remain inhibited across a warm reset. [Boot state](../mcu/boards/purifier-boards/src/boot/retained_state/ram.rs) retains the latch in RAM. In the [shared motor supervisor](../mcu/apps/purifier/src/motor.rs), `MotorPort::report` records latch changes. On startup, `supervisor_task` restores the latch before the first motor pass. A power-on reset has different semantics.
 
 With the fault displayed and door closed, holding Touch for three seconds and [releasing it](../mcu/crates/ui/src/keys/panel/release.rs) offers a restart. The [press handler](../mcu/crates/ui/src/keys/panel.rs) consumes the pending action. Only Touch before the deadline emits the effect. The [gesture test](../mcu/crates/ui/tests/gestures.rs) compares 4,999 ms with 5,000 ms without a timer tick between edges. A test that advanced the timer throughout the wait could miss an error in the edge handler.
 
@@ -15,7 +15,7 @@ With the fault displayed and door closed, holding Touch for three seconds and [r
 Every OLED image enters [the same runtime](../mcu/apps/purifier/src/runtime/ports.rs).
 The 3H has to accept commands during the full EEPROM read. The
 [shared bus](../mcu/apps/purifier/src/runtime/shared_bus.rs) lets climate samples
-and tag reads in between two chunks of that read. The [settings adapter](../mcu/apps/purifier/src/storage/settings/calibration.rs)
+and tag reads in between two chunks of that read. The [settings adapter](../mcu/apps/purifier/src/storage/settings/full_image.rs)
 restores only fields untouched by live requests. Boards that read a
 [prefix](../mcu/apps/purifier/src/storage/settings/prefix.rs) complete restoration
 before their first control pass.

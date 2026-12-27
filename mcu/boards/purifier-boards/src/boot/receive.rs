@@ -6,7 +6,7 @@
 //! What the loader does with file and mark has not been seen.
 //!
 //! Interrupts are masked and the fan stands. Nothing here returns.
-use super::start;
+use super::retained_state;
 use crate::board::wiring::REFERENCE;
 use cortex_m::peripheral::SCB;
 use embassy_stm32::pac::{FLASH, TIM5, USART1, flash::vals::Psize};
@@ -45,8 +45,8 @@ const OTHER_LINES: u8 = 3;
 /// to do, in every other case this application starts again.
 pub fn take_file() -> ! {
     cortex_m::interrupt::disable();
-    start::stop_fan();
-    start::note_stop(why::HAND_OVER);
+    retained_state::stop_fan();
+    retained_state::note_stop(why::HAND_OVER);
     // An erase stands still for up to two seconds, also for the watchdog's food.
     crate::drivers::watchdog::extend_for_update();
     unlock();
@@ -56,7 +56,7 @@ pub fn take_file() -> ! {
         && file().is_some_and(right)
         && mark()
     {
-        start::write_record(purifier_core::boot::encode(0));
+        retained_state::write_record(purifier_core::boot::encode(0));
     }
     SCB::sys_reset()
 }
@@ -220,7 +220,7 @@ impl Window {
                     return Some(byte);
                 }
             }
-            start::feed_watchdog();
+            retained_state::feed_watchdog();
             quiet_us = quiet_us.saturating_sub(elapsed);
             if quiet_us == 0 {
                 return None;
@@ -264,7 +264,7 @@ fn erase(sector: u8) -> bool {
     FLASH.cr().modify(|w| w.set_strt(true));
     let erased = done();
     FLASH.cr().write(|_| {});
-    start::feed_watchdog();
+    retained_state::feed_watchdog();
     erased
 }
 

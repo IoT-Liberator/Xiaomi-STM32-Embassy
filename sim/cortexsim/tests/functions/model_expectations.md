@@ -3,7 +3,7 @@
 [The test runner](main.rs) compiles this table into the CortexSim suite.
 Each **yes** must work on the packed image. Each letter requires the
 corresponding absence and names the reason below. Keep the columns in
-[model order](../../../../mcu/crates/slot-image/src/product.rs).
+[model order](../../../../mcu/crates/purifier-models/src/lib.rs).
 See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves.
 
 | Function | 3H | Elite | 4 | 4 Pro | Smartmi |

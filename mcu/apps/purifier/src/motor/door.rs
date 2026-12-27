@@ -1,6 +1,6 @@
 //! The 3H stops the clock on every edge. A sustained opening also cancels
 //! the running request. A stalled thread cannot turn that stop into a pause.
-use super::{DEMAND_RPM, Door, Instant, Rpm, boot_attempt, status};
+use super::{DEMAND_RPM, Door, Instant, Rpm, retained_state, status};
 use core::sync::atomic::{
     AtomicBool,
     Ordering::{Acquire, Relaxed, Release},
@@ -35,7 +35,7 @@ impl Opening {
         let since = *self.since.get_or_insert(now);
         if now.millis_since(since) >= CONFIRM_OPEN_MS && !CONFIRMED.swap(true, Relaxed) {
             if self.interrupted_run {
-                boot_attempt::note_contact_stop();
+                retained_state::note_contact_stop();
                 CANCELLED.store(true, Release);
             }
             status::wake();

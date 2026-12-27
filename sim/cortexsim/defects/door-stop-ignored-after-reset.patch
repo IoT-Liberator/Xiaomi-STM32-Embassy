@@ -2,8 +2,8 @@ Board: mb3
 Suite: restart
 Fails: mb3::a_sustained_opening_cancels_power_even_if_thread_mode_is_hung: stale ON after watchdog
 
---- a/mcu/boards/purifier-boards/src/boot/boot_attempt.rs
-+++ b/mcu/boards/purifier-boards/src/boot/boot_attempt.rs
+--- a/mcu/boards/purifier-boards/src/boot/retained_state/ram.rs
++++ b/mcu/boards/purifier-boards/src/boot/retained_state/ram.rs
 @@ -61,3 +61,3 @@
      let stop = stopped(flags & WATCHDOG_RESET != 0, note >> 4 & 7);
 -    let cancelled = late & CONTACT_STOP;

@@ -4,6 +4,10 @@ mod harness;
 use cortexsim_core::mcu::Stop;
 use harness::unit::{both, MiioLink, Slot, Transfer, Unit};
 
+// CONTROL is written only by runtime/control.rs. The PM task can also
+// write INPUT on 3H, so INPUT is not a control-loop timestamp.
+const CONTROL: u32 = 3;
+
 /// Time between main task passes and supervisor feeds, including a busy host,
 /// moving contacts and buses with absent peripherals.
 #[test]
@@ -18,7 +22,7 @@ fn the_supervisor_keeps_its_deadline_under_load() {
         "no tag",
     ] {
         let results = std::thread::scope(|scope| {
-            // Pass: the main loop notes its first step. Step: the deadline's count restarts.
+            // Pass: control processes its event. Step: the deadline's count restarts.
             [false, true]
                 .map(|steps| scope.spawn(move || gaps(what, steps)))
                 .map(|t| t.join().unwrap())
@@ -97,7 +101,7 @@ fn gaps(what: &str, steps: bool) -> f64 {
                 match slot.b.run_until_ns(end) {
                     Stop::Reached => break,
                     Stop::Watch(addr, 1) if addr == at => {
-                        if slot.word(at) >> 8 & 15 == 1 {
+                        if slot.word(at) >> 8 & 15 == CONTROL {
                             times.push(slot.b.mcu.ns() as f64 / 1e6);
                         }
                         slot.b.mcu.resume_watch();
@@ -112,12 +116,14 @@ fn gaps(what: &str, steps: bool) -> f64 {
             times.extend(
                 sys.take_watched_writes()
                     .iter()
-                    .filter(|w| w.1 == at && (steps || w.2 & 0xFF == 1))
+                    .filter(|w| w.1 == at && (steps || w.2 & 0xFF == CONTROL))
                     .map(|w| clocks.ns(w.0) as f64 / 1e6),
             );
         }
     }
     assert_eq!(u.resets(), 0, "{} {what}: a reset", u.id);
     assert!(times.len() > 100, "{what}: only {} writes", times.len());
+    // A task that stops writing near the end must not shorten its worst gap.
+    times.push(both!(u, b => b.mcu.ns()) as f64 / 1e6);
     times.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max)
 }

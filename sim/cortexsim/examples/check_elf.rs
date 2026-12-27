@@ -22,17 +22,17 @@ fn main() {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
-                let ids = slot_image::Model::ALL.map(slot_image::Model::id);
+                let ids = purifier_models::Model::ALL.map(purifier_models::Model::id);
                 println!("Usage: check_elf [--target-dir DIR] [MODEL ...]");
                 println!("Models (default all): {}", ids.join(" "));
                 return;
             }
             "--target-dir" => dir = args.next().expect("expected target directory").into(),
-            id => models.push(id.parse::<slot_image::Model>().expect("unknown product")),
+            id => models.push(id.parse::<purifier_models::Model>().expect("unknown product")),
         }
     }
     if models.is_empty() {
-        models.extend(slot_image::Model::ALL);
+        models.extend(purifier_models::Model::ALL);
     }
     let nm = linked::llvm_nm();
     for model in models {

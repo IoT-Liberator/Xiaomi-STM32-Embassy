@@ -28,6 +28,8 @@ pub fn the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_witho
             b.mcu.load(&(0xA500_0000 | at).to_le_bytes(), at);
         }
         let first = b.mcu.mem.read32(vectors);
+        let flash = firmware_scenarios::FlashSnapshot::capture(&b.mcu);
+        let mut writes = None;
         let word = |u: &Unit, at: u32| match &u.board {
             Transfer(s) => s.word(at),
             Slot(_) => 0,
@@ -39,6 +41,7 @@ pub fn the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_witho
                 u.change(s, p, v);
                 u.run(2000);
                 assert!(u.clock() > 0);
+                writes = Some(u.transfer().ee.borrow().data_writes);
                 both!(u, b => b.host.queue.push_back(if how == "request" { "down update_fw" } else { "down update_fw auto" }.into()));
                 1
             }
@@ -65,8 +68,10 @@ pub fn the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_witho
         assert_eq!((word(&u, page), u.resets()), (0xFFFF_FF01, expected), "{id}, {how}: the mark");
         assert!((1..0x200).all(|i| word(&u, page + 4 * i) == u32::MAX), "{id}: one page erased");
         assert_eq!((word(&u, page - 4), word(&u, vectors)), (0xA500_0000 | (page - 4), first), "{id}: nothing else");
-        if request {
+        flash.check(&u.transfer().mcu, &[page..page + 0x800]);
+        if let Some(before) = writes {
             let b = u.transfer();
+            assert_eq!(b.ee.borrow().data_writes, before, "EEPROM writes during update");
             assert_eq!(b.reset_log[0].1, "SYSRESETREQ");
             assert!(b.fan.borrow().last_stop_us + 40_000 < b.reset_log[0].0 / 1000, "the fan stops first");
         }

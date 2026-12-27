@@ -6,6 +6,13 @@ use super::source::Pin;
 #[derive(Default)]
 pub struct Observation {
     pub version: String,
+    pub startup_hz: u32,
+    pub startup_starts: u32,
+    pub stop_ms: Option<u32>,
+    pub resumed_open: bool,
+    pub open_starts: u32,
+    pub initial_three_hz_ms: u32,
+    pub idle_transition_ms: Option<u32>,
     pub power: bool,
     pub pm: u32,
     pub running: u32,
@@ -19,6 +26,13 @@ pub struct Observation {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Case {
+    StartupClockHz,
+    StartsBeforeOn,
+    ContactStopMs,
+    ResumedWhileOpen,
+    OpenClockStarts,
+    InitialThreeHzMs,
+    IdleTransitionMs,
     PowerOn,
     ParticleReading,
     AutoClockHz,
@@ -30,9 +44,35 @@ pub enum Case {
 }
 
 impl Observation {
-    fn samples(&self, auto_hz: u32, idle_hz: u32) -> [(Case, u32, u32); 8] {
+    fn samples(
+        &self,
+        auto_hz: u32,
+        idle_hz: u32,
+        stop_ms: u32,
+        idle_ms: u32,
+        initial_three_hz_ms: u32,
+    ) -> [(Case, u32, u32); 15] {
         use Case::*;
         [
+            (StartupClockHz, self.startup_hz, 0),
+            (StartsBeforeOn, self.startup_starts, 0),
+            (ContactStopMs, self.stop_ms.unwrap_or(1501), stop_ms),
+            (
+                OpenClockStarts,
+                self.open_starts,
+                u32::from(idle_hz != 0) + u32::from(initial_three_hz_ms != 0),
+            ),
+            (
+                InitialThreeHzMs,
+                self.initial_three_hz_ms,
+                initial_three_hz_ms,
+            ),
+            (
+                IdleTransitionMs,
+                self.idle_transition_ms.unwrap_or(0),
+                idle_ms,
+            ),
+            (ResumedWhileOpen, u32::from(self.resumed_open), 0),
             (PowerOn, u32::from(self.power), 1),
             (ParticleReading, self.pm, 74),
             (AutoClockHz, self.running, auto_hz),
@@ -82,6 +122,14 @@ pub fn report(
     compare(pin, reference, candidate, EXCEPTIONS)
 }
 
+/// Only these original versions use a nonzero idle clock.
+pub fn idle_hz(id: &str, version: &str, original: bool) -> u32 {
+    match (original, id, version) {
+        (true, "vb4", "0027") | (true, "za1", "0021") => 2,
+        _ => 0,
+    }
+}
+
 fn compare(
     pin: &Pin,
     reference: Result<Observation, &'static str>,
@@ -100,9 +148,30 @@ fn compare(
         "rmb1" => 279,
         _ => panic!("missing automatic speed expectation"),
     };
+    // First 1 ms sample at idle in this fixed trace. The original loop
+    // phase varies by image. This is a regression fingerprint, not a physical limit.
+    let original_stop_ms = match id {
+        "mb3" => 1300,
+        "meb1" => 519,
+        "mb5" => 1084,
+        "vb4" => 955,
+        "za1" => 87,
+        "mb4" => 1027,
+        "mb4a" => 322,
+        "rmb1" => 345,
+        _ => unreachable!(),
+    };
     let mut success = true;
-    let idle = match (id, pin.version.as_str()) {
-        ("vb4", "0027") | ("za1", "0021") => 2,
+    let idle = idle_hz(id, &pin.version, true);
+    let idle_ms = match (id, idle) {
+        ("vb4", 2) => 958,
+        ("za1", 2) => 89,
+        _ => 0,
+    };
+    // The pinned 4 Lite changes to 3 Hz through a brief zero crossing
+    // before stopping. Its final idle frequency is still zero.
+    let initial_three_hz_ms = match (id, pin.version.as_str()) {
+        ("rmb1", "0058") => 344,
         _ => 0,
     };
     match reference {
@@ -110,6 +179,9 @@ fn compare(
             eprintln!(
                 "{id} version={} sha256={} OEM startup PASS",
                 pin.version, pin.digest
+            );
+            eprintln!(
+                "{id} INTENTIONAL_DIFFERENCE ContactStopMs OEM-reference={original_stop_ms} candidate-required=1"
             );
             if let Some(clock) = sample.normal_off {
                 if clock != idle {
@@ -126,7 +198,18 @@ fn compare(
                 success = false;
                 eprintln!("{id} EMULATOR_UNCERTAIN missing original OFF observation");
             }
-            for (case, observed, expected) in sample.samples(auto_hz, idle) {
+            if initial_three_hz_ms != 0 {
+                eprintln!(
+                    "{id} INTENTIONAL_DIFFERENCE InitialThreeHzMs OEM={initial_three_hz_ms} candidate-required=0"
+                );
+            }
+            for (case, observed, expected) in sample.samples(
+                auto_hz,
+                idle,
+                original_stop_ms,
+                idle_ms,
+                initial_three_hz_ms,
+            ) {
                 let status = match original(pin, case, observed, expected, registry) {
                     Verdict::Pass => "PASS",
                     Verdict::Expected => "OEM_EXPECTED_FAIL",
@@ -180,7 +263,7 @@ fn compare(
                 success = false;
                 eprintln!("{id} CANDIDATE_FAIL missing OFF observation");
             }
-            for (case, observed, expected) in sample.samples(auto_hz, 0) {
+            for (case, observed, expected) in sample.samples(auto_hz, 0, 1, 0, 0) {
                 let status = if observed == expected {
                     "PASS"
                 } else {
@@ -223,7 +306,8 @@ fn an_exception_matches_one_image_and_failure_only() {
         evidence: "synthetic",
         reason: "example",
     };
-    let good = || Observation {
+    let good = |stop| Observation {
+        stop_ms: Some(stop),
         version: pin.version.clone(),
         power: true,
         pm: 74,
@@ -233,23 +317,51 @@ fn an_exception_matches_one_image_and_failure_only() {
         normal_off: Some(0),
         ..Default::default()
     };
-    let bad = || Observation { pm: 20, ..good() };
-    let no_off = || Observation {
-        normal_off: None,
-        ..good()
+    let bad = |stop| Observation {
+        pm: 20,
+        ..good(stop)
     };
-    assert!(!compare(&pin, Ok(no_off()), Ok(good()), &[]));
-    assert!(!compare(&pin, Ok(good()), Ok(no_off()), &[]));
-    assert!(compare(&pin, Ok(good()), Ok(good()), &[]));
+    let no_off = |stop| Observation {
+        normal_off: None,
+        ..good(stop)
+    };
+    assert!(!compare(&pin, Ok(no_off(1027)), Ok(good(1)), &[]));
+    assert!(!compare(&pin, Ok(good(1027)), Ok(no_off(1)), &[]));
+    assert!(compare(&pin, Ok(good(1027)), Ok(good(1)), &[]));
+    for candidate in [
+        good(1027),
+        Observation {
+            open_starts: 1,
+            ..good(1)
+        },
+        Observation {
+            idle_transition_ms: Some(2),
+            ..good(1)
+        },
+        Observation {
+            startup_starts: 1,
+            ..good(1)
+        },
+        Observation {
+            resumed_open: true,
+            ..good(1)
+        },
+        Observation {
+            stop_ms: None,
+            ..good(1)
+        },
+    ] {
+        assert!(!compare(&pin, Ok(good(1027)), Ok(candidate), &[]));
+    }
     let wrong = Observation {
         version: "9999".into(),
-        ..good()
+        ..good(1)
     };
-    assert!(!compare(&pin, Ok(good()), Ok(wrong), &[]));
-    assert!(compare(&pin, Ok(bad()), Ok(good()), &[exception]));
-    assert!(!compare(&pin, Ok(bad()), Ok(bad()), &[exception]));
-    assert!(!compare(&pin, Ok(good()), Ok(good()), &[exception]));
-    assert!(!compare(&pin, Ok(bad()), Ok(good()), &[]));
+    assert!(!compare(&pin, Ok(good(1027)), Ok(wrong), &[]));
+    assert!(compare(&pin, Ok(bad(1027)), Ok(good(1)), &[exception]));
+    assert!(!compare(&pin, Ok(bad(1027)), Ok(bad(1)), &[exception]));
+    assert!(!compare(&pin, Ok(good(1027)), Ok(good(1)), &[exception]));
+    assert!(!compare(&pin, Ok(bad(1027)), Ok(good(1)), &[]));
     let verdict =
         |pin: &Pin, case, observed, expected| original(pin, case, observed, expected, &[exception]);
     assert_eq!(verdict(&pin, case, 20, 74), Verdict::Expected);
@@ -282,4 +394,76 @@ fn a_command_error_precedes_a_later_result() {
         (3, "result 2 1 0".into()),
     ];
     assert_eq!(firmware_scenarios::command_reply(&lines), Some("error"));
+}
+
+#[test]
+fn the_4_lite_opening_transition_is_exact_and_reference_only() {
+    let mut pin = Pin {
+        profile: "rmb1",
+        revision: "rmb1".into(),
+        region: "de".into(),
+        version: "0058".into(),
+        digest: "a".repeat(64),
+    };
+    let stopped = || Observation {
+        stop_ms: Some(1),
+        version: "0058".into(),
+        power: true,
+        pm: 74,
+        running: 279,
+        off: true,
+        still_off: true,
+        normal_off: Some(0),
+        ..Default::default()
+    };
+    let reference = || Observation {
+        stop_ms: Some(345),
+        open_starts: 1,
+        initial_three_hz_ms: 344,
+        ..stopped()
+    };
+    let matches = |pin: &Pin, original, candidate| compare(pin, Ok(original), Ok(candidate), &[]);
+    assert!(matches(&pin, reference(), stopped()));
+    for starts in [0, 2] {
+        assert!(!matches(
+            &pin,
+            Observation {
+                open_starts: starts,
+                ..reference()
+            },
+            stopped()
+        ));
+    }
+    for duration in [0, 343, 345] {
+        assert!(!matches(
+            &pin,
+            Observation {
+                initial_three_hz_ms: duration,
+                ..reference()
+            },
+            stopped()
+        ));
+    }
+    assert!(!matches(
+        &pin,
+        reference(),
+        Observation {
+            open_starts: 1,
+            ..stopped()
+        }
+    ));
+    assert!(!matches(
+        &pin,
+        reference(),
+        Observation {
+            initial_three_hz_ms: 344,
+            ..stopped()
+        }
+    ));
+    pin.version = "0059".into();
+    let changed = |sample| Observation {
+        version: pin.version.clone(),
+        ..sample
+    };
+    assert!(!matches(&pin, changed(reference()), changed(stopped())));
 }

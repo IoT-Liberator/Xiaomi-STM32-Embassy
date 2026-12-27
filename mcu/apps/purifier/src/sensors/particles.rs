@@ -1,7 +1,7 @@
 //! Interrupt-driven PM sensor reception in thread mode.
 //! The parser in `crates/drivers/pms/src/lib.rs` checks the frame. Only a
 //! complete reading enters `PM_READING`. `crates/purifier-runtime/src/fresh_readings.rs`
-//! uses the age limit from `boards/purifier-boards/src/settings.rs`.
+//! uses PM_STALE_MS from `crates/purifier-core/src/air.rs`.
 //! `Fresh` in `crates/purifier-core/src/air.rs` expires a sample at that limit.
 //! `crates/purifier-sensors/src/pm.rs` timestamps the completed frame.
 //! `sim/cortexsim/tests/particles/frames.rs` exercises corruption and silence.
@@ -142,8 +142,8 @@ pub async fn pm_task(
             .await
         {
             Ok(Some(sample)) => {
-                purifier_boards::boot_attempt::note_step(
-                    purifier_boards::boot_attempt::step::INPUT,
+                purifier_boards::retained_state::note_step(
+                    purifier_boards::retained_state::step::INPUT,
                 );
                 let reading = sample.raw;
                 if sample.first || sample.changed {

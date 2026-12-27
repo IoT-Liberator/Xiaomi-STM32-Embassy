@@ -2,8 +2,8 @@ Board: mb3
 Suite: settings_memory
 Fails: a_unit_without_usable_settings_starts_off: settings memory erased: the unit is on
 
---- a/mcu/apps/purifier/src/storage/settings/calibration.rs
-+++ b/mcu/apps/purifier/src/storage/settings/calibration.rs
+--- a/mcu/apps/purifier/src/storage/settings/full_image.rs
++++ b/mcu/apps/purifier/src/storage/settings/full_image.rs
 @@ -46,6 +46,6 @@
  /// A missing marker or an unavailable device leaves the boot defaults in effect.
  fn restore_settings(ctl: &mut purifier_core::Controller) -> (purifier_core::Settings, bool) {

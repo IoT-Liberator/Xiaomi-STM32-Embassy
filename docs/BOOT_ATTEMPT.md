@@ -16,7 +16,7 @@ registers and different recovery paths.
 
 ## The record
 
-The [attempt record](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs)
+The [attempt record](../mcu/boards/purifier-boards/src/boot/retained_state/ram.rs)
 occupies the first word of the last 16 bytes of RAM (`RECORD_ADDR = 0x2003FFF0`). The next three hold the
 count of late stops with the mark of this run, the note for [`91:7`](MIIO_EXTENSIONS.md#last-stop) and the note of the run before. Each has a tag and a complement. `memory.x` ends the linked RAM region 16 bytes early, so no section, no stack and no RAM initialisation
 touches them. The word holds a 16-bit signature, the count and the complement of the count; only counts 0 to 3 are
@@ -31,7 +31,7 @@ is below `0x20000800`); the emulator test below checks that it leaves the record
 
 The [reset entry](../mcu/apps/purifier/src/boot/slot_entry.rs) checks the attempt word immediately after `cpsid i`. It uses r0–r3 only, no
 stack and no call, so the bootloader's stack pointer, link register and callee-saved registers are intact if it returns.
-`purifier_boards::boot_attempt::on_boot` is the same decision as a host-testable function:
+`purifier_core::boot::on_boot` is the same decision as a host-testable function:
 
 | Record at entry | Stage does | Record afterwards |
 |---|---|---|
@@ -45,7 +45,7 @@ Clearing the count on return gives the application three new attempts after the 
 
 The supervisor counts successful deadline feeds. A [thread-mode task](../mcu/apps/purifier/src/health.rs) looks at
 that counter every 500 ms and writes count 0 once six consecutive slices each saw progress
-(`boot_attempt::HealthyGate`, host-tested), about 3 s after the start. Both numbers are placeholders without bench
+(`purifier_core::boot::HealthyGate`, host-tested), about 3 s after the start. Both numbers are placeholders without bench
 data. The mark therefore needs positive evidence that the supervisor runs; a supervisor that never started (and so
 never armed its deadline) is not marked healthy. Once the initial feed has armed the deadline, a later stall ends in the
 fault stop ([SUPERVISOR_DEADLINE.md](SUPERVISOR_DEADLINE.md)). The mark also needs an answer from the host: an
@@ -70,12 +70,12 @@ decides whether to reset.
 | count 0 to 3 | system reset request; the record is left as it is |
 | no valid record | halts, repeating the stop: there is nothing to count with |
 
-The next start judges the stop before RAM is initialised (`boot_attempt::may_run`). If the run before had its mark and
+The next start judges the stop before RAM is initialised (`retained_state::may_run`). If the run before had its mark and
 ended in a panic, a fault, a missed deadline or a watchdog reset, it is a late stop. The third one leaves everything in
 reset and waits for a power cycle. A power-on reset clears the late-stop count and latch. Ten minutes after the mark the count is
 cleared. A latched motor fault is kept in the note and restored, so that a restart does not clear it.
 
-[`mark_healthy`](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs) writes the healthy bit
+[`mark_healthy`](../mcu/boards/purifier-boards/src/boot/retained_state/ram.rs) writes the healthy bit
 in the late-stop word before clearing the separate attempt word. A fault
 between the two stores can therefore leave both a healthy bit and a
 nonzero attempt count. The tests below do not inject this interleaving.

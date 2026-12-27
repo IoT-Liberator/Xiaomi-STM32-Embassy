@@ -36,10 +36,12 @@ then applies. A debugger that has enabled halting debug changes this policy.
 
 Run `cargo xtask sim --board mb3 --suite control_timing under_load -- --nocapture`
 from `mcu/`. Repeat with each OLED selector. The [same workload](../sim/cortexsim/tests/control_timing.rs)
-observes the longest interval between inputs to the control task and the
+observes the longest interval between control passes and the
 longest interval between hardware timer feeds separately. The former
 includes time asleep waiting for the next event. A retained-RAM watchpoint
-on 3H and peripheral write observers elsewhere read the input step.
+on 3H and peripheral write observers elsewhere read the CONTROL step (3).
+Only the control task writes this value. The 3H particle task can also
+write INPUT (1) while the control task sleeps.
 Only the independent motor executor must keep feeding the timer within 20 ms.
 
 ## 3H register example

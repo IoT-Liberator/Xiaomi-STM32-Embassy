@@ -55,7 +55,7 @@ An opening of 300 ms switched it off in one run while 500 ms at another
 point did not. These observations establish no fixed original threshold.
 The [public scenarios](../sim/cortexsim/tests/safety/fan_interlock.rs)
 check the sustained stop, command refusal and short pulse separately.
-If the control task hangs before saving OFF, a [retained bit](../mcu/boards/purifier-boards/src/boot/boot_attempt.rs)
+If the control task hangs before saving OFF, a [retained bit](../mcu/boards/purifier-boards/src/boot/retained_state/ram.rs)
 prevents restart after the watchdog reset. This assumes preservation
 of the reserved RAM and does not cover loss of power before writeback.
 
@@ -75,7 +75,7 @@ control pass. On the 4 and 4 Pro, either contact stops the motor and
 the top grille. The 4 Pro reads the shared EXTI group for PA5, PB7 and PB9
 in a single snapshot. TIM3 gates the fan clock independently of the interrupt handler.
 
-An opening also [cancels saved power](../mcu/boards/purifier-boards/src/boot/start.rs)
+An opening also [cancels saved power](../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs)
 in backup register 15. Either the interrupt or the motor task can record it.
 After a reset, [settings restore](../mcu/apps/purifier/src/storage/settings/prefix.rs)
 keeps the mode and speed but ignores a stale ON and schedules OFF for writeback.
