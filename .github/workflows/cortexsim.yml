@@ -46,6 +46,7 @@ jobs:
             defects-*) cargo xtask sim-defects --shard "${BATCH#defects-}/8" ;;
             *)
               cargo xtask sim --board "$BATCH"
+              ../sim/comparison/candidate.sh "$BATCH"
               cargo run --manifest-path ../sim/cortexsim/Cargo.toml --locked --release --example check_elf -- "$BATCH"
               ;;
           esac
@@ -66,3 +67,4 @@ jobs:
       - run: rustup target add thumbv6m-none-eabi
       - run: cargo fmt --manifest-path ../sim/segmented/Cargo.toml --check
       - run: cargo xtask sim-defects --segmented
+      - run: ../sim/comparison/candidate.sh mb4 mb4a rmb1

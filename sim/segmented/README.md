@@ -18,6 +18,10 @@ sim/segmented/test.sh
 [Host tests](../../mcu/apps/purifier/tests/segmented.rs) exercise adjacent
 Auto bands in both directions, Favorite limits, the two 3C key layouts,
 4 Lite display wake, locked controls and rejected firmware update requests.
+The radio peer checks both cloud and offline traffic, region replies, filter
+defaults, freewheeling RPM, countdown steps and the order of the contact
+event relative to the power report. A simulated cloud status is a UART
+input. These tests make no connection to a remote service.
 The [ARM scenarios](scenarios.rs) boot each ELF through its vector table,
 reject all three update requests on the radio UART, resume normal polling
 and receive H44 samples on the other UART. The tests compare the entire
@@ -35,6 +39,29 @@ An opening or a stall cancels a held Power key. Releasing it must
 leave the fan stopped. A new press after closure or feedback recovery
 must work. On 4 Lite both stops end the temporary display wake. These
 are candidate safety policies tested in simulation.
+
+## Radio behaviour
+
+The [telemetry policy](../../mcu/apps/purifier/src/segmented/telemetry.rs)
+selects the [session schedule](../../mcu/crates/miot-session/src/session/queries.rs).
+The 3C revisions request a MAC, and only the later revision requests a
+country code. They send changes offline and repeat their initial cloud
+snapshot. With the fan running, opening the contact reports power off
+before event 9:3. Both revisions use 20 for PM in warmup notifications.
+Control and direct reads still depend on validated sensor samples.
+
+4 Lite polls before announcing its identity and requests the country
+without the MAC. Offline it still answers commands and checks the network,
+but suppresses changes and events. When connected, it sends a single
+snapshot with climate, reports the filter separately after power-on and
+sends the contact event before the power-off report. On all profiles the
+interlock stops the drive independently of UART ordering or acknowledgement.
+
+The RPM readout uses measured feedback, including coast-down. The filter
+values describe blank simulated storage and the 4 Lite reset action only.
+Countdown expiry does not operate the motor. The 4 Lite simulation rejects
+values outside the unsigned 16-bit range instead of wrapping them. No
+profile enables automatic MCU updates.
 
 ## Deliberate defects
 

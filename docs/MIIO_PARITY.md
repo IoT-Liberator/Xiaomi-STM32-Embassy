@@ -41,8 +41,7 @@ binding. A listed value can still be unavailable.
 
 The 3H also accepts a direct speed request on `10:8`. Its `15:10` is a
 read-only alias of `2:4`. The two favorite addresses of 4 Pro share one
-setting. Smartmi `10:10` is readable and
-writable but omitted from notifications. Measured speed above 3000 RPM is
+setting. Smartmi `10:10` is readable, writable and included in notifications. Measured speed above 3000 RPM is
 unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 2000 RPM.
 
@@ -113,8 +112,11 @@ minutes. A new memory reads as −1 and the counters go on from there, as in the
 original. `9:8` to `9:12` and the services 10 and 11 are not in reports, on
 Smartmi nor are 9 and 12 to 14.
 
-The original controllers of Elite, 4 and 4 Pro announce `set_mcu_auto_ota on` at
-their start. This firmware does not.
+The [pinned factory runs](../sim/comparison/README.md) show
+`set_mcu_auto_ota on` on 4, 4 Pro and 4 Lite. Elite 0057 does not emit it
+in this sequence. The candidate must never issue the command. Its effect
+on actual radio updates remains unqualified. The host can still describe
+an ESP32 update using [progress messages](LINK_SERVICE.md#line-exchange).
 
 On Elite, 4 and 4 Pro the service 12 tag values are quoted. Without a tag
 they read as zeros and are omitted from reports. On Smartmi service 12
@@ -123,6 +125,19 @@ firmware of 4 and 4 Pro takes any number on `9:2`.
 
 The [coarse index](DRIVER_PMS.md) has no
 mass unit and remains separate from PM10.
+
+### Factory reads before configuration
+
+With erased settings, 4 and 4 Pro expose −1 on `9:2` and `14:1`, and 12 on
+`9:5`. Elite and Smartmi expose Favorite 14. These encodings describe the
+wire state and never set a motor target. A valid explicit selection replaces
+the initial value even when it equals the internal default.
+
+The pinned reads give `9:11` = 0 on 4 and −1 on 4 Pro. Elite returns 0 on
+`9:10`. Its `9:11` packs two uppercase country bytes in network order.
+A bare `EU` gives 17749 and a prefixed `country_code EU` gives 0.
+Smartmi returns 1 on `13:5` and `13:7`, and 0 on `15:8` and `15:9` in
+this fixture. The meaning of `15:10–12` remains unresolved.
 
 ## Actions and events
 
@@ -134,7 +149,7 @@ mass unit and remains separate from PM10.
 | Action, filter use back to 0 | — | — | 4:1 | 4:1 | — |
 | Event, locked input | 8:1 | 9:2 | 9:2 | 9:2 | 8:1 |
 | Event, motor latch | — | 9:1 | 9:1 | 9:1 | — |
-| Event, door opening | 9:2 | — | 9:3 | 9:3 | 9:2 |
+| Event, door opening | 9:2 | 9:4 | 9:3 | 9:3 | 9:2 |
 | Event, grille opening | — | — | 9:4 | 9:4 | — |
 | Event, filter spent | 9:1 | 9:5 | 9:5 | 9:5 | 9:1 |
 
@@ -192,11 +207,8 @@ Elite and Smartmi have a light of their own:
 | 3H, 4, 4 Pro | After a power cut the controller alone comes back switched off, with the child lock off. What the original ESP32 then does has not been seen | Comes back in its mode, with the lock as it was |
 | 3H | `3:6` ends at 600 | Wire limit 1000 for an [extended host](MIIO_EXTENSIONS.md), otherwise 600 |
 | Elite, 4, 4 Pro, Smartmi | An action it does not know gets an empty `result` | `-4003` |
-| 4, 4 Pro, Elite | `9:11` reads −1 or 0 | Not provided, its meaning is not known |
-| 4, 4 Pro, Elite | A favorite speed that was never stored reads −1, its index 12 | The speed and index in use |
-| 4, 4 Pro | A display unit that was never stored reads −1 | 1, Celsius |
-| Elite | `9:10`, `12:2`, `12:4` and `12:5` read constants | Not provided |
-| Smartmi | `13:5`, `13:7`, `15:8`–`15:12` read constants | Not provided |
+| Elite | Additional tag reads on `12:2`, `12:4` and `12:5` | Unmapped |
+| Smartmi | Additional reads on `15:10`–`15:12` | Unmapped |
 | Smartmi | A property it does not know gets no answer | `-4001` |
 | 4 Pro | Some 4 s intervals between fan speed changes at four particle frames per second in simulation | [Fixed 2 s interval](AUTO_CURVE.md#1-normal-operation-across-products) |
 | 4 Pro, Smartmi | The line of the fan's clock rests high with the fan stopped | Low |
@@ -210,8 +222,7 @@ Elite and Smartmi have a light of their own:
 
 The 3H profile keeps the v17 property and action IDs. The Rust parser
 accepts 32 entries per batch with a 511-byte line limit. The v17 result
-buffer held 300 bytes. It sends a snapshot of
-up to 20 available properties when reported values change. The entries, in
+buffer held 300 bytes. The candidate sends up to 20 available properties in the first report, then only changed values. The entries, in
 wire order, are
 
 ```text

@@ -10,7 +10,7 @@ mod climate;
 mod display;
 mod radio;
 mod registers;
-use miot_session::{Link, Reports};
+use miot_session::Reports;
 use purifier::segmented::{Controller, PM_STALE_MS};
 #[cfg(feature = "mb4")]
 use purifier_f0_boards::MB4 as BOARD;
@@ -48,7 +48,7 @@ pub extern "C" fn reset() -> ! {
     let mut sensor = BOARD.climate.map(climate::Sensor::new);
     let mut panel = None;
     let mut refresh = 0;
-    let mut link = Link::new(state.identity());
+    let mut link = state.radio_link();
     let mut reports = Reports::new(&state);
     let mut now = 0u64;
     let mut previous = ticks();
@@ -72,7 +72,9 @@ pub extern "C" fn reset() -> ! {
             state.particles(None);
         }
         let rising = high(BOARD.fg);
-        if !edge && rising || hz == 0 {
+        let pulse = !edge && rising;
+        state.sample_feedback(now, u32::from(pulse));
+        if pulse || hz == 0 {
             last_edge = now;
         }
         edge = rising;

@@ -9,6 +9,54 @@ verified file for the complete [loader suite](../stock-bootloader/README.md#3h-l
 including interruption and recovery. The source region is recorded as
 local. The other seven inputs are application transfers for the German channel.
 
+## Factory radio over UART
+
+[Public CI](../../.github/workflows/cortexsim.yml) builds each candidate and
+runs the [same UART checks](../stock-bootloader/startup/uart.rs) as the
+private comparison. Run `sim/comparison/candidate.sh mb3 meb1 mb5 vb4 za1 mb4 mb4a rmb1`
+to reproduce this part without private inputs. The private run also boots
+each pinned original. Each side must satisfy the independently recorded
+expectations. No reference file is needed to evaluate a pull request.
+
+Every profile gets two fresh boots. The simulated radio answers `net` with
+`cloud` or `offline`, provides a synthetic address and a prefixed EU country
+reply, and has no valid clock. Neither scenario contacts Xiaomi. The test
+does not determine which messages the real ESP32 forwards to a server.
+
+| Profile | Extra radio queries | Offline reports | Contact sequence when reporting | Additional GETs after OFF |
+| --- | --- | --- | --- | --- |
+| mb3 | `time posix` online | Yes | 9:2 then OFF | Filter life and hours |
+| meb1 | MAC, country | No | OFF then 9:4 | 9:10–11, Favorite |
+| mb5, vb4 | MAC | Yes | 9:3 then OFF | 9:2, 9:5, 9:11, 14:1 |
+| za1 | Country | No | 9:2 then OFF | Favorite, 13:5, 13:7, 15:8–9 |
+| mb4, mb4a | MAC, bare `time`, country on mb4a | Yes | OFF then 9:3 | Filter life and hours, RPM, countdown |
+| rmb1 | Country | No | 9:3 then OFF | Filter life, hours and days, RPM, country, countdown |
+
+The oracle checks identity order and BLE product, polling, successful SET
+and GET responses, PM notification, power transitions, contact events and
+offline silence where applicable. It rejects duplicate openings, early ON,
+unexpected commands and unsolicited service 91. A negotiated host keeps
+[its extensions](../../docs/MIIO_EXTENSIONS.md), including ESP32 update
+progress. Neither MCU version equality across builds nor byte-for-byte
+packet equality is the target. Decimal padding, grouping and repeated
+snapshots may differ. Poll and report counts are diagnostics. Boot delay,
+exact polling cadence, all sensor transients, retained user settings and
+other radio states are outside the paired assertions.
+
+### Automatic MCU update remains disabled
+
+Only mb5 0023, vb4 0027 and rmb1 0058 emit `set_mcu_auto_ota on` with the
+acknowledging test peer. The candidate must emit **zero** automatic update
+configuration commands on every profile. No command was sent to a device.
+
+In separate eight-second simulator trials with a 5 ms peer and no positive
+acknowledgement, the 4 and 4 Pro repeated the request and requested reboot.
+The 4 Lite continued after three requests. Results varied with peer timing
+on the 4. The command can reach a configuration write in the original
+4 and 4 Pro radio software. Persistence, download, offer and installation
+effects, and the 4 Lite radio implementation remain unverified. Keep this
+separate from displaying progress and from user-requested MCU transfers.
+
 ## Comparison matrix
 
 Each pair receives the [same sequence](../stock-bootloader/startup/scenario.rs).
@@ -33,14 +81,16 @@ Before the first ON request both images must have zero starts and a
 zero clock. After opening the contact the harness samples the clock
 every millisecond for 1.5 s and counts clock starts through the power
 query. Every profile must first reach zero. The 4 Pro 0027 original
-reaches zero at 955 ms and starts its 2 Hz idle signal at 958 ms.
-Smartmi 0021 reaches zero at 87 ms and enters idle at 89 ms.
+reaches zero at 955 ms offline and starts its 2 Hz idle signal at 958 ms.
+Online those samples are 891 and 894 ms. Smartmi 0021 reaches zero at
+87 ms and enters idle at 89 ms offline, or 97 and 98 ms online.
 Each of those references must have exactly one such transition.
 
 On 4 Lite 0058 the command changes from 279 Hz to 3 Hz through a brief
-zero crossing in the first millisecond. CortexSim counts one new clock
-start. The first 344 samples must all read 3 Hz. Sample 345 must read
-zero. This is a transition before the sampled stop, distinct from
+zero crossing in the first millisecond offline or the second online. CortexSim counts one new clock
+start. Offline samples 1–344 must read 3 Hz and sample 345 must read zero.
+Online sample 1 retains 279 Hz, samples 2–346 must read 3 Hz and sample
+347 must read zero. This is a transition before the sampled stop, distinct from
 the two original idle signals above. It does not establish a mechanical
 restart or an original defect.
 
@@ -112,7 +162,7 @@ Public jobs use synthetic inputs, candidate simulations and the comparison
 rule tests. No private job should be counted as passed until it actually
 ran on the reported commit. See the [outcomes and exception rules](../stock-bootloader/README.md).
 A new deviation fails comparison. Only a narrowly reproduced original
-failure can enter the [exception registry](../stock-bootloader/startup/exceptions.rs).
+failure for one network state can enter the [exception registry](../stock-bootloader/startup/exceptions.rs).
 A corrected original makes the entry stale. The candidate must still
 pass the independent expectation.
 

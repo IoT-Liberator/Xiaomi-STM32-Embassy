@@ -19,11 +19,11 @@ impl Device {
         match *parsed {
             Parsed::DownNone => self.note_exchange(),
             Parsed::DownNet(state) => {
-                self.net = Some(state);
+                self.network_changed(state);
                 self.note_exchange();
             }
             Parsed::DownUpdating(percent) => {
-                self.net = Some(NetState::Updating);
+                self.network_changed(NetState::Updating);
                 self.progress.note(percent);
                 self.note_exchange();
             }
@@ -34,6 +34,14 @@ impl Device {
                     .take(usize::from(n))
                     .any(|&pair| pair == (EXTENSION_SERVICE, 1))
                 {
+                    if !self.extended
+                        && self
+                            .profile
+                            .reports()
+                            .any(|(_, field)| field.needs_probe_for_report())
+                    {
+                        self.reported = None;
+                    }
                     self.extended = true;
                     self.ever_armed = true;
                 }

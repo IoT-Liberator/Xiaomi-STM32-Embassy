@@ -2,7 +2,7 @@
 //! reports.
 
 mod harness;
-use harness::{image::{slot_with_host, POWER_WORD}, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
+use harness::{image::{running_slot, slot_with_host, POWER_WORD}, sim::{MiioLink, SlotSim}};
 
 fn touch(s: &mut SlotSim, ms: u64) {
     s.touch(true);
@@ -51,16 +51,14 @@ fn seed_filter_use(s: &mut SlotSim, used: u32) {
 
 #[test]
 fn a_short_touch_is_the_next_mode() {
-    let mut s = slot_with_host();
-    s.establish();
+    let mut s = running_slot();
     touch(&mut s, 200);
     should_become(&mut s, 2, 5, "1", "short touch did not move Auto to Sleep");
 }
 
 #[test]
 fn a_touch_held_three_seconds_switches_power() {
-    let mut s = slot_with_host();
-    s.establish();
+    let mut s = running_slot();
     let since = s.now_ms();
     touch(&mut s, 2000);
     never_was(&mut s, 2, 2, "false", since, "power switched before three seconds");
@@ -169,9 +167,7 @@ fn both_keys_held_five_seconds_send_restore_to_a_stock_host() {
 
 #[test]
 fn a_motor_fault_needs_local_confirmation_even_after_host_off_and_on() {
-    let mut s = slot_with_host();
-    s.establish();
-    s.wait_for_clock(hz::AUTO, FIRST_START_MS).unwrap();
+    let mut s = running_slot();
     s.run(1000);
     s.b.set_stalled(true);
     s.run(48_000);

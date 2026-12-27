@@ -8,6 +8,7 @@ pub const EXCEPTIONS: &[Exception] = &[];
 /// and malformed replies cannot be excused by this registry.
 #[derive(Clone, Copy)]
 pub struct Exception {
+    pub network: &'static str,
     pub profile: &'static str,
     pub revision: &'static str,
     pub region: &'static str,
@@ -23,7 +24,8 @@ pub struct Exception {
 
 impl Exception {
     pub fn applies(&self, pin: &Pin, case: Case) -> bool {
-        self.profile == pin.profile
+        self.network == pin.network
+            && self.profile == pin.profile
             && self.revision == pin.revision
             && self.region == pin.region
             && self.scenario == case
@@ -35,6 +37,7 @@ impl Exception {
 
 pub fn validate(registry: &[Exception]) {
     for entry in registry {
+        assert!(matches!(entry.network, "offline" | "cloud"));
         assert_ne!(entry.expected, entry.observed);
         assert!(entry.version.len() == 4 && entry.version.bytes().all(|b| b.is_ascii_digit()));
         assert!(

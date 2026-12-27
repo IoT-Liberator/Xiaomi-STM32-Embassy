@@ -1,8 +1,8 @@
 //! What the host can read: the settings and the latest snapshot as the values of the properties. The
 //! link makes them anew for each line it sends.
 //!
-//! The installed version (91:5) stays fixed. Both schedules initialise
-//! `identity.fw` in `mcu/apps/purifier/src/runtime.rs`. See `version.rs` in
+//! The installed version (91:5) stays fixed. The application supplies
+//! `identity.fw` at startup. See `version.rs` in
 //! link-service for selection and `wire_value.rs` in miio-device for encoding.
 
 use miio_device::{DeviceState, LastStop, Service91, Values3h, capabilities};
@@ -75,11 +75,19 @@ impl HostLink {
             temp_unit: self.eeprom_values.map(|s| s.temp_unit),
         };
         DeviceState {
-            model_state: self.model_state,
+            model_state: miio_device::profile::ModelState {
+                radio_country: self.miio.country_code(),
+                ..self.model_state
+            },
             power: settings.power,
             mode: mode_code(settings.mode),
             preset: settings.fan_level,
-            favorite: settings.favorite_level,
+            // Both index-based profiles report 14 with an erased Favorite byte.
+            favorite: if self.model_state.favorite_unset {
+                14
+            } else {
+                settings.favorite_level
+            },
             pm25: snap.pm25,
             pm25_wide: self.miio.extended(),
             humidity: humidity_percent(snap.rh),

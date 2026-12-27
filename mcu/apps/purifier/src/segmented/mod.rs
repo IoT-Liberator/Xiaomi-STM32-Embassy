@@ -3,10 +3,12 @@
 mod display;
 pub use display::Display;
 mod properties;
+mod telemetry;
 use miot_session::Identity;
 pub use purifier_core::air::PM_STALE_MS;
 use purifier_core::{Mode, Settings};
 use purifier_f0_boards::{BoardProfile, Controls, KeyLayout};
+use telemetry::Telemetry;
 
 /// The bands describe settled measurements. No hysteresis was visible
 /// during the rising and falling sweeps at the tested cadence.
@@ -45,7 +47,7 @@ pub struct Controller {
     stalled: bool,
     pm: Option<u16>,
     climate: Option<(i16, u8)>,
-    cloud: bool,
+    telemetry: Telemetry,
     event: Option<(u16, u16)>,
     display_enabled: bool,
     wake_display: bool,
@@ -70,7 +72,7 @@ impl Controller {
             stalled: false,
             pm: None,
             climate: None,
-            cloud: false,
+            telemetry: Telemetry::new(board),
             event: None,
             display_enabled: true,
             wake_display: false,
@@ -100,7 +102,7 @@ impl Controller {
     /// An opening cancels the last power request even with locked controls.
     pub fn contact(&mut self, open: bool) {
         if open && !self.open {
-            if self.settings.power {
+            if self.settings.power && self.reports_enabled() {
                 self.event = Some((9, 3));
             }
             self.power(false);
@@ -112,7 +114,9 @@ impl Controller {
     pub fn stall(&mut self) {
         self.stalled = true;
         self.power(false);
-        self.event = Some((9, 1));
+        if self.reports_enabled() {
+            self.event = Some((9, 1));
+        }
     }
 
     fn power(&mut self, on: bool) {

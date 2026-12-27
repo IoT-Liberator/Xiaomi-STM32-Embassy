@@ -80,6 +80,11 @@ reported use at 10,000 hours.
 
 ## 3H tag reconciliation
 
+An erased 3H filter-use word (`0xFFFFFFFF`) can coexist with a valid settings
+marker. Until a readable tag or explicit filter reset establishes wear,
+the controller withholds both filter readings and the spent-filter event.
+It continues counting appliance runtime and rescanning the tag.
+
 The first readable UID after boot and each change of UID trigger a comparison.
 Repeated scans of the same established UID skip this decision. The table describes
 the decision when [tag page 8](DRIVER_RFID.md#3h-tag-contents-and-schedule)

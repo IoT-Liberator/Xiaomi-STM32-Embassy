@@ -130,15 +130,8 @@ pub fn idle_hz(id: &str, version: &str, original: bool) -> u32 {
     }
 }
 
-fn compare(
-    pin: &Pin,
-    reference: Result<Observation, &'static str>,
-    candidate: Result<Observation, &'static str>,
-    registry: &[Exception],
-) -> bool {
-    exceptions::validate(registry);
-    let id = pin.profile;
-    let auto_hz = match id {
+fn auto_clock(id: &str) -> u32 {
+    match id {
         "mb3" => 97,
         "meb1" => 313,
         "mb5" => 312,
@@ -147,31 +140,109 @@ fn compare(
         "mb4" | "mb4a" => 212,
         "rmb1" => 279,
         _ => panic!("missing automatic speed expectation"),
-    };
+    }
+}
+
+fn compare(
+    pin: &Pin,
+    reference: Result<Observation, &'static str>,
+    candidate: Result<Observation, &'static str>,
+    registry: &[Exception],
+) -> bool {
+    exceptions::validate(registry);
+    let id = pin.profile;
+    let auto_hz = auto_clock(id);
+    let online = pin.network == "cloud";
     // First 1 ms sample at idle in this fixed trace. The original loop
     // phase varies by image. This is a regression fingerprint, not a physical limit.
     let original_stop_ms = match id {
-        "mb3" => 1300,
-        "meb1" => 519,
-        "mb5" => 1084,
-        "vb4" => 955,
-        "za1" => 87,
-        "mb4" => 1027,
-        "mb4a" => 322,
-        "rmb1" => 345,
+        "mb3" => {
+            if online {
+                1263
+            } else {
+                1300
+            }
+        }
+        "meb1" => {
+            if online {
+                508
+            } else {
+                519
+            }
+        }
+        "mb5" => {
+            if online {
+                1060
+            } else {
+                1084
+            }
+        }
+        "vb4" => {
+            if online {
+                891
+            } else {
+                955
+            }
+        }
+        "za1" => {
+            if online {
+                97
+            } else {
+                87
+            }
+        }
+        "mb4" => {
+            if online {
+                1048
+            } else {
+                1027
+            }
+        }
+        "mb4a" => {
+            if online {
+                386
+            } else {
+                322
+            }
+        }
+        "rmb1" => {
+            if online {
+                347
+            } else {
+                345
+            }
+        }
         _ => unreachable!(),
     };
     let mut success = true;
     let idle = idle_hz(id, &pin.version, true);
     let idle_ms = match (id, idle) {
-        ("vb4", 2) => 958,
-        ("za1", 2) => 89,
+        ("vb4", 2) => {
+            if online {
+                894
+            } else {
+                958
+            }
+        }
+        ("za1", 2) => {
+            if online {
+                98
+            } else {
+                89
+            }
+        }
         _ => 0,
     };
     // The pinned 4 Lite changes to 3 Hz through a brief zero crossing
     // before stopping. Its final idle frequency is still zero.
     let initial_three_hz_ms = match (id, pin.version.as_str()) {
-        ("rmb1", "0058") => 344,
+        ("rmb1", "0058") => {
+            if online {
+                345
+            } else {
+                344
+            }
+        }
         _ => 0,
     };
     match reference {
@@ -244,11 +315,21 @@ fn compare(
             eprintln!("{id} {status} {reason}");
         }
     }
+    success & check_candidate(id, &pin.version, candidate)
+}
+
+pub fn check_candidate(
+    id: &str,
+    version: &str,
+    candidate: Result<Observation, &'static str>,
+) -> bool {
+    let auto_hz = auto_clock(id);
+    let mut success = true;
     match candidate {
         Ok(sample) => {
             // The simulated panels must announce the pinned four-digit
             // protocol identity. This field does not identify a released build.
-            if firmware_scenarios::segmented_model(id).is_some() && sample.version != pin.version {
+            if firmware_scenarios::segmented_model(id).is_some() && sample.version != version {
                 success = false;
                 eprintln!("{id} CANDIDATE_FAIL panel version mismatch");
             } else {
@@ -286,6 +367,7 @@ fn compare(
 #[test]
 fn an_exception_matches_one_image_and_failure_only() {
     let mut pin = Pin {
+        network: "offline",
         profile: "mb4",
         revision: "a".into(),
         region: "local".into(),
@@ -294,6 +376,7 @@ fn an_exception_matches_one_image_and_failure_only() {
     };
     let case = Case::ParticleReading;
     let exception = Exception {
+        network: "offline",
         profile: "mb4",
         revision: "a",
         region: "local",
@@ -399,6 +482,7 @@ fn a_command_error_precedes_a_later_result() {
 #[test]
 fn the_4_lite_opening_transition_is_exact_and_reference_only() {
     let mut pin = Pin {
+        network: "offline",
         profile: "rmb1",
         revision: "rmb1".into(),
         region: "de".into(),

@@ -57,12 +57,20 @@ impl HostLink {
             return OPEN;
         }
         if !profile.uses_mb3_properties() {
-            if let Some(Field::ModelSpecific(extra)) = profile.field((siid, prop.piid)) {
+            let field = profile.field((siid, prop.piid));
+            if let Some(Field::ModelSpecific(extra)) = field {
                 return match extra {
-                    ModelProperty::FavoriteRpm
-                    | ModelProperty::FavoriteLevel
-                    | ModelProperty::SpeedBand
-                    | ModelProperty::ManualLevel => speed_code(ctl, extra, prop.value),
+                    ModelProperty::FavoriteRpm | ModelProperty::FavoriteLevel => {
+                        let code = speed_code(ctl, extra, prop.value);
+                        if code == code::OK {
+                            self.model_state.favorite_unset = false;
+                            self.model_state.favorite_rpm = ctl.favorite_rpm();
+                        }
+                        code
+                    }
+                    ModelProperty::SpeedBand | ModelProperty::ManualLevel => {
+                        speed_code(ctl, extra, prop.value)
+                    }
                     ModelProperty::Plasma => {
                         let WrittenValue::Bool(on) = prop.value else {
                             return code::BAD_VALUE;
@@ -73,7 +81,11 @@ impl HostLink {
                     _ => self.model_state.write(extra, prop.value),
                 };
             }
-            return mapped_code(ctl, profile, prop);
+            let result = mapped_code(ctl, profile, prop);
+            if result == code::OK && field == Some(Field::Favorite) {
+                self.model_state.favorite_unset = false;
+            }
+            return result;
         }
         self.mb3_code(ctl, index, prop)
     }

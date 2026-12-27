@@ -64,11 +64,11 @@ impl Device {
                 self.accept_down(parsed);
             }
             Phase::Await(Wait::SentLine {
-                kind: SentLine::Net | SentLine::Time,
+                kind: kind @ (SentLine::Net | SentLine::Time | SentLine::Mac | SentLine::Country),
                 ..
             }) => {
                 self.phase = Phase::Idle;
-                self.accept_query(now_ms);
+                self.accept_query(kind, now_ms);
             }
             Phase::Await(Wait::SentLine {
                 kind: SentLine::CommissioningAnswer,
@@ -170,27 +170,42 @@ impl Device {
                     self.pop_event();
                 }
             }
-            SentLine::Net | SentLine::Time | SentLine::CommissioningAnswer => {}
+            SentLine::Mac
+            | SentLine::Country
+            | SentLine::Net
+            | SentLine::Time
+            | SentLine::CommissioningAnswer => {}
         }
     }
 
-    /// The answer to `net` (a network token) or `time posix` (decimal seconds; 0 is no time,
-    /// as in v17). The time itself is not kept: it only sets when to ask again. Anything
-    /// else is ignored.
-    fn accept_query(&mut self, now_ms: u64) {
+    // Bind each reply to its request. A numeric MAC must never set the clock.
+    fn accept_query(&mut self, kind: SentLine, now_ms: u64) {
         let reply = self.rx.get(..self.rx_len).unwrap_or_default();
-        if let Parsed::DownNet(state) = line::net_token(reply) {
-            self.net = Some(state);
-            self.note_exchange();
-            return;
-        }
-        match line::decimal(reply) {
-            Some(posix) if posix > 0 => {
-                self.time_at = now_ms.saturating_add(TIME_QUERY_MS);
-                self.note_exchange();
+        match kind {
+            SentLine::Net => {
+                if let Parsed::DownNet(state) = line::net_token(reply) {
+                    self.network_changed(state);
+                    self.note_exchange();
+                }
             }
-            Some(_) => self.note_exchange(),
-            None => {}
+            SentLine::Country => {
+                if let [a, b] = reply
+                    && a.is_ascii_uppercase()
+                    && b.is_ascii_uppercase()
+                {
+                    self.country = u16::from_be_bytes([*a, *b]);
+                    self.note_exchange();
+                }
+            }
+            SentLine::Time => {
+                if let Some(posix) = line::decimal(reply) {
+                    if posix > 0 {
+                        self.time_at = now_ms.saturating_add(TIME_QUERY_MS);
+                    }
+                    self.note_exchange();
+                }
+            }
+            _ => {}
         }
     }
 }

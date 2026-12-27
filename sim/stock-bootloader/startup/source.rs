@@ -8,11 +8,11 @@ use std::{
 pub struct Source {
     pub image: Vec<u8>,
     pub pin: Option<Pin>,
-    prefix: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Pin {
+    pub network: &'static str,
     pub profile: &'static str,
     pub revision: String,
     pub region: String,
@@ -73,6 +73,7 @@ impl Source {
                 "expected four version digits"
             );
             Pin {
+                network: "offline",
                 profile,
                 revision: field("REVISION"),
                 region: field("REGION"),
@@ -80,19 +81,15 @@ impl Source {
                 digest,
             }
         });
-        Self { image, pin, prefix }
+        Self { image, pin }
     }
 
-    pub fn candidate(&self) -> Result<Vec<u8>, &'static str> {
-        let profile = self
-            .pin
-            .as_ref()
-            .ok_or("missing comparison profile")?
-            .profile;
+    pub fn candidate(profile: &str) -> Result<Vec<u8>, &'static str> {
+        let prefix = format!("PEMU_{}", profile.to_ascii_uppercase());
         if firmware_scenarios::segmented_model(profile).is_some() {
-            return file(&format!("{}_ELF", self.prefix));
+            return file(&format!("{}_ELF", prefix));
         }
-        let pack = file(&format!("{}_PACK", self.prefix))?;
+        let pack = file(&format!("{}_PACK", prefix))?;
         let model: purifier_models::Model = profile.parse().map_err(|_| "unknown image profile")?;
         model
             .verify(&pack)
@@ -133,4 +130,15 @@ pub fn check_inventory(profiles: &[&str]) {
         remaining.is_empty(),
         "missing comparison pins for {remaining:?}"
     );
+}
+
+pub fn pinned_version(id: &str) -> &'static str {
+    include_str!("../../comparison/purifiers.txt")
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            (fields.next()? == id).then(|| fields.nth(2)).flatten()
+        })
+        .next()
+        .expect("missing profile version")
 }

@@ -46,12 +46,8 @@ pub(super) async fn run(
         use purifier_core::{Controller, SpeedTable};
         let table = crate::motor::motor_params()
             .and_then(|motor| SpeedTable::new(purifier_boards::speed_table(), motor));
-        // Count input from the start, but never announce ON after a retained contact stop.
-        let unsettled = purifier_core::Settings {
-            power: !purifier_boards::retained_state::power_cancelled(),
-            ..purifier_boards::boot_settings()
-        };
-        app.ctl = Controller::new(unsettled, table);
+        // Accept early commands, but never announce ON on the assumption that it was saved.
+        app.ctl = Controller::new(purifier_boards::boot_settings(), table);
         // No demand until the EEPROM read-out is settled: a unit that was off must not run the
         // motor in between.
         DEMAND_RPM.store(0, Ordering::Relaxed);
@@ -182,6 +178,11 @@ pub(super) async fn run(
                 },
             );
             let settings = app.ctl.settings();
+            if settings.power && !was_powered && nv_handed_over {
+                // Restoring ON can leave a one-pass power dip in the ramp.
+                // Recheck demand even with a silent host and no filter reading.
+                status::wake();
+            }
             let hold = app.link.update_hold();
             crate::ui::effects::publish_panel(
                 &mut app.link,

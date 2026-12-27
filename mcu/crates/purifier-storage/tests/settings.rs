@@ -67,6 +67,45 @@ fn requested(model: Model) -> Stored {
     }
 }
 #[test]
+fn first_favorite_initializes_only_a_verified_erased_slot() {
+    for model in small_images() {
+        let layout = Layout::new(model);
+        let desired = requested(model);
+        let mut bytes = unknown(model);
+        assert!(!layout.favorite_erased(&[]));
+        assert!(!layout.favorite_erased(&bytes));
+        assert!(!desired.initialize_favorite(model, &mut bytes));
+        assert_eq!(bytes, unknown(model));
+        bytes.fill(0xff);
+        if has_four_layout(model) {
+            assert!(!desired.initialize_favorite(model, &mut bytes));
+            bytes[0x20..0x30].copy_from_slice(&FOUR_MARKER);
+        }
+        assert!(layout.favorite_erased(&bytes));
+        assert!(desired.initialize_favorite(model, &mut bytes));
+        assert!(!layout.favorite_erased(&bytes));
+        assert!(!DEFAULT.initialize_favorite(model, &mut bytes));
+        let saved = Stored::decode(model, &bytes, DEFAULT).unwrap();
+        assert_eq!(
+            saved.settings.favorite_level,
+            desired.settings.favorite_level
+        );
+        assert_eq!(saved.favorite_rpm, desired.favorite_rpm);
+        assert_eq!(
+            Stored {
+                settings: Settings {
+                    favorite_level: 0,
+                    ..saved.settings
+                },
+                favorite_rpm: None,
+                ..saved
+            },
+            DEFAULT
+        );
+    }
+}
+
+#[test]
 fn nothing_is_written_for_unchanged_or_unsupported_settings() {
     for model in small_images() {
         let mut image = unknown(model);

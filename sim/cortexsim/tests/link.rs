@@ -46,7 +46,7 @@ mod areas {
 }
 
 mod unanswered {
-    crate::scenarios! { [mb5, vb4, za1] {
+    crate::scenarios! { [meb1, mb5, vb4, za1] {
         contact_events::an_unanswered_contact_event_gets_three_attempts,
     } }
 }

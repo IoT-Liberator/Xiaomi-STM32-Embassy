@@ -26,6 +26,13 @@ pub enum Field {
     DisplayOn,
 }
 
+impl Field {
+    /// Factory radios read motor feedback on demand.
+    pub(crate) const fn needs_probe_for_report(self) -> bool {
+        matches!(self, Self::MotorRpm | Self::TargetRpm | Self::Door)
+    }
+}
+
 /// Additional values kept out of the v17 wire cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelProperty {
@@ -65,6 +72,10 @@ pub enum ModelProperty {
     ResetCause,
     /// Dialling code of the country, -1 until the host has written one.
     Country,
+    /// Two letters returned by the radio's `country_code` query, packed in wire order.
+    RadioCountry,
+    /// Observed GET reply for an address with no known writable setting.
+    Fixed(i32),
     /// Band of PM2.5 alone, 0 to 5.
     PmBand,
     /// Seconds left of what the host wrote.

@@ -223,7 +223,7 @@ fn net_and_time_are_asked_between_polls() {
     assert_eq!(pull(&mut device, now + 200, &view), b"get_down\r");
     device.push(now + 201, b"down MIIO_net_change stop\r");
     assert_eq!(device.network(), Some(NetState::Stop));
-    // With a time from the ESP32 the next question comes after an hour, not after a minute.
+    // The clock stays quiet offline even after the refresh deadline.
     let due = now + 4 + miio_device::TIME_QUERY_MS;
     now += 201;
     while now + POLL_MS < due {
@@ -235,6 +235,10 @@ fn net_and_time_are_asked_between_polls() {
     now += POLL_MS;
     assert_eq!(pull(&mut device, now, &view), b"get_down\r");
     device.push(now, b"down none\r");
+    assert!(pull(&mut device, now, &view).is_empty());
+    now += POLL_MS;
+    assert_eq!(pull(&mut device, now, &view), b"get_down\r");
+    device.push(now, b"down MIIO_net_change cloud\r");
     assert_eq!(pull(&mut device, now, &view), b"time posix\r");
 }
 

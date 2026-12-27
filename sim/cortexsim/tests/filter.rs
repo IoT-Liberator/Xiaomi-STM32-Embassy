@@ -9,6 +9,9 @@ mod wear;
 crate::scenarios! { [mb3] {
     filter_tag::closing_the_door_recovers_a_silent_reader,
     wear::stored_filter_values_are_reported,
+    wear::an_erased_counter_takes_its_first_value_from_the_tag,
+    wear::an_erased_counter_without_a_tag_still_counts_machine_runtime,
+    wear::a_new_tag_cannot_roll_back_a_valid_counter_without_a_saved_uid,
     wear::heavy_air_wears_at_twice_the_rate,
     wear::medium_air_wears_at_one_and_a_half_times_the_rate,
     wear::clean_air_wears_at_the_base_rate,

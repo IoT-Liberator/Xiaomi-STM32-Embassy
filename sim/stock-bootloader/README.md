@@ -74,7 +74,11 @@ PEMU_COMPARE=1 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release 
 ```
 
 [One script](startup/scenario.rs) drives both sides with an H44 particle
-sensor at 74 µg/m³, a synthetic radio peer and fresh memory. After startup
+sensor at 74 µg/m³, a synthetic radio peer and the board model's initial
+memory. On 3H the settings marker is valid and the wear counter is erased.
+The [UART oracle](startup/uart.rs) checks two separate runs per image,
+with the peer answering `cloud` and `offline`. See the [contract and
+deliberate differences](../comparison/README.md#factory-radio-over-uart). After startup
 it requests power, waits 18 s, checks readback and samples the Auto clock.
 It opens the filter compartment for 1.5 s before querying power, then
 recloses it for 2 s and checks for unintended starts. The readings are
@@ -97,7 +101,7 @@ A candidate failure always fails the comparison. A new original failure,
 an uncertain simulator result or a stale exception also fails it.
 A confirmed original defect may yield `OEM_EXPECTED_FAIL` only when
 the [registry](startup/exceptions.rs) matches the profile, board revision,
-region, firmware version, file digest, scenario, expected value and actual
+region, firmware version, file digest, network state, scenario, expected value and actual
 value. Include a reproducible procedure, evidence and reason with every
 entry. A passing result on the same board revision and region flags an
 obsolete entry for review, including after a version change.

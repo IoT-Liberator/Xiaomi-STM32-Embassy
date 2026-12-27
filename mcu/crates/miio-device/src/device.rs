@@ -50,6 +50,8 @@ enum SentLine {
     Report,
     Result,
     Event,
+    Mac,
+    Country,
     /// `net`: the reply is the network token.
     Net,
     /// `time posix`: the reply is the time in seconds, 0 when the ESP32 has none.
@@ -142,6 +144,7 @@ pub struct Device {
     reported: Option<DeviceState>,
     pending_report: Option<DeviceState>,
     net: Option<NetState>,
+    country: u16,
     /// Update percentages from `MIIO_net_change updating <n>`.
     progress: UpdateProgress,
     /// After `down update_fw` the device sends nothing until the reset: the stock bootloader,
@@ -167,9 +170,11 @@ pub struct Device {
     time_at: u64,
 }
 
-/// The next query to the ESP32: `net` once, then `time posix`.
+/// Advance even if an optional radio query is unanswered.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Query {
+    Mac,
+    Country,
     Net,
     Time,
 }
@@ -241,6 +246,7 @@ impl Device {
             reported: None,
             pending_report: None,
             net: None,
+            country: 0,
             progress: UpdateProgress::new(),
             update: UpdateFw::None,
             restore_left: 0,
@@ -252,8 +258,16 @@ impl Device {
             text_len: 0,
             text_index: u8::MAX,
             text_complete: true,
-            query: Query::Net,
-            time_at: now_ms.saturating_add(QUERY_FIRST_MS),
+            query: match profile.radio_info {
+                profile::RadioInfo::Clock => Query::Net,
+                profile::RadioInfo::Country => Query::Country,
+                _ => Query::Mac,
+            },
+            time_at: if profile.notifications == profile::Notifications::Always {
+                now_ms.saturating_add(QUERY_FIRST_MS)
+            } else {
+                now_ms
+            },
         }
     }
 
@@ -284,6 +298,14 @@ impl Device {
     fn lose_extension(&mut self) {
         if self.extended {
             self.extended = false;
+            if self.profile.notifications != profile::Notifications::Always {
+                self.net = None;
+                self.event_count = 0;
+                self.event_sends = 0;
+                self.report_retry_owed = false;
+                self.query = Query::Net;
+                self.time_at = 0;
+            }
             self.extension_lost = true;
         }
         self.service91_reported = Service91Report::default();
@@ -323,10 +345,43 @@ impl Device {
         self.restore_left > 0
     }
 
+    /// Country encoded as two ASCII bytes, zero until a valid bare reply.
+    #[must_use]
+    pub const fn country_code(&self) -> u16 {
+        self.country
+    }
+
+    fn publishes(&self) -> bool {
+        self.profile.notifications == profile::Notifications::Always
+            || self.extended
+            || self.net == Some(NetState::Cloud)
+    }
+
+    fn network_changed(&mut self, state: NetState) {
+        let was_online = self.net == Some(NetState::Cloud);
+        self.net = Some(state);
+        if !self.publishes() {
+            self.event_count = 0;
+            self.event_sends = 0;
+            self.report_retry_owed = false;
+        }
+        if state == NetState::Cloud && !was_online {
+            if self.profile.notifications != profile::Notifications::Always {
+                self.reported = None;
+            }
+            if self.query == Query::Time && self.profile.radio_info == profile::RadioInfo::Clock {
+                self.time_at = 0;
+            }
+        }
+    }
+
     /// Queue `event_occured <siid> <eiid>`, sent once the identification lines are through and
     /// repeated up to [`crate::EVENT_TRIES`] times until the ESP32 answers `ok`. `false` when the
     /// queue is full; the event is then lost.
     pub fn push_event(&mut self, siid: u16, eiid: u16) -> bool {
+        if !self.publishes() {
+            return false;
+        }
         let Some(slot) = self.events.get_mut(usize::from(self.event_count)) else {
             return false;
         };

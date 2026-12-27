@@ -6,7 +6,7 @@ use miio_device::profile::{
         Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife, Humidity,
         Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
     },
-    Profile,
+    Notifications, Profile, RadioInfo,
     Startup::VersionFirst,
 };
 use miio_device::profile::{Field::ModelSpecific, ModelProperty};
@@ -107,12 +107,15 @@ const FOUR_QUIET: Bindings = &[
     ((10, 1), ModelSpecific(ModelProperty::UsedHours)),
     ((11, 1), ModelSpecific(ModelProperty::Volume)),
     ((11, 2), ModelSpecific(ModelProperty::MeanPm25)),
+    ((9, 11), ModelSpecific(ModelProperty::Fixed(0))),
 ];
 /// Elite: areas for its fifteen favorite levels.
 const ELITE_AREAS: &str =
     "7~13,11~19,14~24,16~28,19~33,22~38,25~43,27~47,30~52,33~58,35~61,37~63,38~65,40~69,42~72";
 const ELITE_QUIET: Bindings = &[
     ((9, 8), ModelSpecific(ModelProperty::ResetCause)),
+    ((9, 10), ModelSpecific(ModelProperty::Fixed(0))),
+    ((9, 11), ModelSpecific(ModelProperty::RadioCountry)),
     ((9, 12), ModelSpecific(ModelProperty::Text(ELITE_AREAS))),
     ((10, 1), ModelSpecific(ModelProperty::SetUsedHours)),
     ((11, 4), ModelSpecific(ModelProperty::AirHold)),
@@ -130,6 +133,7 @@ const PRO_QUIET: Bindings = &[
     FOUR_QUIET[8],
     FOUR_QUIET[9],
     FOUR_QUIET[10],
+    ((9, 11), ModelSpecific(ModelProperty::Fixed(-1))),
     ((9, 12), ModelSpecific(ModelProperty::Areas)),
 ];
 
@@ -146,7 +150,17 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
         inverted_brightness: false,
         pm_limit: 1000,
         hours_limit: 65000,
-        door_opened_event: if elite { None } else { Some((9, 3)) },
+        radio_info: if elite {
+            RadioInfo::MacAndCountry
+        } else {
+            RadioInfo::Mac
+        },
+        notifications: if elite {
+            Notifications::CloudOffFirst
+        } else {
+            Notifications::Always
+        },
+        door_opened_event: Some((9, if elite { 4 } else { 3 })),
         grille_opened_event: if elite { None } else { Some((9, 4)) },
         locked_key_event: (9, 2),
         filter_spent_event: (9, 5),
@@ -194,8 +208,10 @@ pub static ZA1: Product = Product {
         model: "zhimi.airpurifier.za1",
         startup: VersionFirst {
             echo_off: false,
-            ble: None,
+            ble: Some(1167),
         },
+        radio_info: RadioInfo::Country,
+        notifications: Notifications::Cloud,
         properties: (
             &[
                 ((2, 1), Power),
@@ -209,6 +225,7 @@ pub static ZA1: Product = Product {
                 ((5, 1), Buzzer),
                 ((6, 1), Brightness),
                 ((7, 1), ChildLock),
+                ((10, 10), Favorite),
                 ((10, 11), MotorRpm),
                 ((3, 1), ModelSpecific(ModelProperty::Gas)),
                 ((15, 13), ModelSpecific(ModelProperty::Gestures)),
@@ -217,7 +234,6 @@ pub static ZA1: Product = Product {
             &[],
         ),
         unreported: &[
-            ((10, 10), Favorite),
             ((9, 1), ModelSpecific(ModelProperty::FilterHoursMax(3500))),
             ((9, 2), ModelSpecific(ModelProperty::UsedHours)),
             ((12, 1), ModelSpecific(ModelProperty::RunningSeconds)),
@@ -227,6 +243,8 @@ pub static ZA1: Product = Product {
                 (13, 4),
                 ModelSpecific(ModelProperty::Text("20,35,40,55,150")),
             ),
+            ((13, 5), ModelSpecific(ModelProperty::Fixed(1))),
+            ((13, 7), ModelSpecific(ModelProperty::Fixed(1))),
             ((13, 8), ModelSpecific(ModelProperty::PmBand)),
             ((14, 1), ModelSpecific(ModelProperty::TagUid)),
             ((14, 2), ModelSpecific(ModelProperty::TagPageBack(0))),
@@ -234,6 +252,8 @@ pub static ZA1: Product = Product {
             ((14, 4), ModelSpecific(ModelProperty::TagPageBack(2))),
             ((14, 5), ModelSpecific(ModelProperty::TagPageBack(3))),
             ((15, 6), ModelSpecific(ModelProperty::ResetCause)),
+            ((15, 8), ModelSpecific(ModelProperty::Fixed(0))),
+            ((15, 9), ModelSpecific(ModelProperty::Fixed(0))),
         ],
         rpm_limit: 3000,
         inverted_brightness: true,

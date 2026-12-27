@@ -77,4 +77,4 @@ pub const QUERY_FIRST_MS: u64 = 5_000;
 /// Period of the `time posix` query once the ESP32 gave a time.
 pub const TIME_QUERY_MS: u64 = 3_600_000;
 /// Retry of the `time posix` query while the ESP32 has no time.
-pub const TIME_RETRY_MS: u64 = 60_000;
+pub const TIME_RETRY_MS: u64 = 1_000;

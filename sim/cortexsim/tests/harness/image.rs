@@ -4,7 +4,8 @@
 
 use super::{
     log::Log,
-    sim::{Sim, SlotSim, TransferSim},
+    profile::{hz, FIRST_START_MS},
+    sim::{MiioLink, Sim, SlotSim, TransferSim},
 };
 use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
 use cortexsim_purifier::{
@@ -90,6 +91,15 @@ pub fn slot_without_host() -> SlotSim {
 /// The MIIO host answers every 20 ms.
 pub fn slot_with_host() -> SlotSim {
     slot_with(|_| {})
+}
+
+/// The link can come up before the saved ON has been read. Wait for
+/// actual fan drive before testing gestures or events that require power.
+pub fn running_slot() -> SlotSim {
+    let mut s = slot_with_host();
+    s.establish();
+    s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("fan did not start");
+    s
 }
 
 /// Its settings memory is that of a unit that was on, unless the scenario brings its own.

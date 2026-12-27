@@ -8,11 +8,36 @@ use crate::{Frame, Properties, Value, wire::Line};
 /// Service and property IDs in transmission order.
 pub type Fields = &'static [(u16, u16)];
 
+/// How an application groups changes during one idle downlink slot.
+pub struct ReportPlan {
+    /// Properties to inspect, in wire order.
+    pub fields: Fields,
+    /// Send these members even when equal to the acknowledged value.
+    pub include: Fields,
+    /// Send this separate group after the first frame is acknowledged.
+    pub follow_up: Fields,
+    /// Prioritize an event over a simultaneous property change.
+    pub event_first: bool,
+}
+
+impl ReportPlan {
+    /// Default to a single frame of changed properties, after any event.
+    pub fn changes(fields: Fields) -> Self {
+        Self {
+            fields,
+            include: &[],
+            follow_up: &[],
+            event_first: true,
+        }
+    }
+}
+
 /// State of the radio's view of an appliance. Keep one per session.
 pub struct Reports<A> {
     confirmed: A,
     sent: Option<A>,
     event: Option<(u16, u16)>,
+    follow_up: Fields,
 }
 
 impl<A: Properties> Reports<A> {
@@ -22,6 +47,7 @@ impl<A: Properties> Reports<A> {
             confirmed: initial.clone(),
             sent: None,
             event: None,
+            follow_up: &[],
         }
     }
 
@@ -39,19 +65,31 @@ impl<A: Properties> Reports<A> {
         if !matches!(link.phase, Phase::Poll { .. }) {
             return reply;
         }
+        let Some(plan) = state.report_plan(&self.confirmed) else {
+            self.event = None;
+            self.sent = None;
+            self.follow_up = &[];
+            state.take_event();
+            return reply;
+        };
         match before {
             // Only a valid, timely "ok" leaves AwaitReport for Poll.
             Phase::AwaitReport { .. } => {
                 if let Some(sent) = self.sent.take() {
                     self.confirmed = sent;
+                    return self.send_follow_up(link, now_ms);
                 }
+                self.follow_up = &[];
             }
             Phase::AwaitEvent { .. } => self.event = None,
             // A downlink with no result leaves a slot for a pending event
             // or a changed property. Keep events until their own ACK arrives.
             Phase::AwaitDown { .. } => {
                 self.event = self.event.or_else(|| state.take_event());
-                if let Some((service, event)) = self.event {
+                let report = self.changes(state, &plan);
+                if (plan.event_first || matches!(report, Ok(None)))
+                    && let Some((service, event)) = self.event
+                {
                     let mut line = Line::new();
                     write!(line, "event_occured {service} {event}").ok()?;
                     link.phase = Phase::AwaitEvent {
@@ -59,7 +97,12 @@ impl<A: Properties> Reports<A> {
                     };
                     return Some(line.finish());
                 }
-                let report = self.changes(state).ok()??;
+                let Some(report) = report.ok()? else {
+                    // A follow-up whose ACK timed out remains due unless
+                    // a newer change replaced it.
+                    return self.send_follow_up(link, now_ms);
+                };
+                self.follow_up = plan.follow_up;
                 self.sent = Some(state.clone());
                 link.phase = Phase::AwaitReport {
                     deadline: reply_deadline(now_ms),
@@ -83,13 +126,39 @@ impl<A: Properties> Reports<A> {
         .then_some(value)
     }
 
-    fn changes(&self, state: &A) -> Result<Option<Frame>, fmt::Error> {
+    fn send_follow_up(&self, link: &mut Link, now_ms: u64) -> Option<Frame> {
+        if self.follow_up.is_empty() || self.sent.is_some() {
+            return None;
+        }
+        let report = Self::encode(self.follow_up, |s, p| {
+            self.confirmed.report_value(s, p).ok()
+        })
+        .ok()??;
+        link.phase = Phase::AwaitReport {
+            deadline: reply_deadline(now_ms),
+        };
+        Some(report)
+    }
+
+    fn changes(&self, state: &A, plan: &ReportPlan) -> Result<Option<Frame>, fmt::Error> {
+        Self::encode(plan.fields, |s, p| {
+            if plan.include.contains(&(s, p)) {
+                state.report_value(s, p).ok()
+            } else {
+                self.changed(state, |a| a.report_value(s, p))
+            }
+        })
+    }
+
+    fn encode(
+        fields: Fields,
+        read: impl Fn(u16, u16) -> Option<Value>,
+    ) -> Result<Option<Frame>, fmt::Error> {
         let mut line = Line::new();
         let mut any = false;
-        let fields = state.report_fields();
         line.write_str("properties_changed")?;
         for &(s, p) in fields {
-            if let Some(value) = self.changed(state, |a| a.read_numeric(s, p)) {
+            if let Some(value) = read(s, p) {
                 write!(line, " {s} {p} ")?;
                 line.value(value)?;
                 any = true;

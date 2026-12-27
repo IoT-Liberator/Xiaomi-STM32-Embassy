@@ -1,8 +1,11 @@
+mod queries;
 mod reports;
+use queries::Queries;
+pub use queries::{Query, Schedule};
 
 use crate::wire::Line;
 use crate::{Frame, Identity, Properties, identity::Announcement, numeric};
-pub use reports::{Fields, Reports};
+pub use reports::{Fields, ReportPlan, Reports};
 
 #[derive(Clone, Copy)]
 enum Phase {
@@ -11,7 +14,7 @@ enum Phase {
     Poll { at: u64 },
     AwaitDown { deadline: u64 },
     AwaitResult { deadline: u64 },
-    AwaitNetwork { deadline: u64 },
+    AwaitQuery { query: Query, deadline: u64 },
     AwaitEvent { deadline: u64 },
     AwaitReport { deadline: u64 },
 }
@@ -21,6 +24,7 @@ enum Phase {
 pub struct Link {
     identity: Identity,
     phase: Phase,
+    queries: Queries,
     rx: [u8; miio_device::LINE_MAX],
     len: usize,
     discard_line: bool,
@@ -29,7 +33,13 @@ pub struct Link {
 impl Link {
     /// One identity for the life of the connection.
     pub const fn new(identity: Identity) -> Self {
+        Self::with_schedule(identity, Schedule::BASIC)
+    }
+
+    /// Use the selected radio's metadata requests and poll intervals.
+    pub const fn with_schedule(identity: Identity, schedule: Schedule) -> Self {
         Self {
+            queries: Queries::new(schedule),
             identity,
             phase: Phase::Announce,
             rx: [0; miio_device::LINE_MAX],
@@ -41,19 +51,22 @@ impl Link {
     /// Advance the transmit side, including timeouts for an unanswered exchange.
     pub fn poll(&mut self, now_ms: u64) -> Option<Frame> {
         match self.phase {
+            Phase::Announce if self.queries.schedule.poll_before_identity => {
+                self.query(Query::Poll, now_ms)
+            }
             Phase::Announce => self.announce(Announcement::Model, now_ms),
             Phase::AwaitIdentity { sent, deadline } if now_ms >= deadline => {
                 self.announce(sent, now_ms)
             }
-            Phase::Poll { at } if now_ms >= at => self.get_down(now_ms),
+            Phase::Poll { at } if now_ms >= at => self.next_query(now_ms),
             Phase::AwaitDown { deadline }
-            | Phase::AwaitNetwork { deadline }
+            | Phase::AwaitQuery { deadline, .. }
             | Phase::AwaitEvent { deadline }
             | Phase::AwaitResult { deadline }
             | Phase::AwaitReport { deadline }
                 if now_ms >= deadline =>
             {
-                self.get_down(now_ms)
+                self.next_query(now_ms)
             }
             _ => None,
         }
@@ -94,16 +107,15 @@ impl Link {
                 if let Some(next) = sent.next() {
                     return self.announce(next, now_ms);
                 }
-                self.phase = Phase::AwaitNetwork {
-                    deadline: reply_deadline(now_ms),
-                };
-                Line::from_line("net")
+                self.next_query(now_ms)
             }
-            Phase::AwaitNetwork { deadline }
+            Phase::AwaitQuery { query, deadline }
                 if now_ms < deadline && properties.model() == self.identity.model =>
             {
-                let net = miio_device::parse_network_reply(line.as_bytes())?;
-                properties.set_cloud(net == miio_device::NetState::Cloud);
+                self.queries.accept(now_ms, query, line, properties)?;
+                if matches!(query, Query::Mac | Query::Country) {
+                    return self.next_query(now_ms);
+                }
                 self.schedule_poll(now_ms);
                 None
             }
@@ -122,7 +134,9 @@ impl Link {
                 if let Some(token) = command.strip_prefix("MIIO_net_change ")
                     && let Some(net) = miio_device::parse_network_reply(token.as_bytes())
                 {
-                    properties.set_cloud(net == miio_device::NetState::Cloud);
+                    let online = net == miio_device::NetState::Cloud;
+                    self.queries.network(now_ms, online);
+                    properties.set_cloud(online);
                     self.schedule_poll(now_ms);
                     return None;
                 }
@@ -173,17 +187,32 @@ impl Link {
         self.len = 0;
     }
 
-    fn get_down(&mut self, now_ms: u64) -> Option<Frame> {
+    fn next_query(&mut self, now_ms: u64) -> Option<Frame> {
+        if core::mem::take(&mut self.queries.schedule.poll_before_identity) {
+            return self.announce(Announcement::Model, now_ms);
+        }
+        let query = self.queries.next(now_ms);
+        self.query(query, now_ms)
+    }
+
+    fn query(&mut self, query: Query, now_ms: u64) -> Option<Frame> {
         self.discard_partial_line();
-        self.phase = Phase::AwaitDown {
-            deadline: reply_deadline(now_ms),
+        let deadline = reply_deadline(now_ms);
+        self.phase = match query {
+            Query::Poll => Phase::AwaitDown { deadline },
+            _ => Phase::AwaitQuery { query, deadline },
         };
-        Line::from_line("get_down")
+        Line::from_line(query.command())
     }
 
     fn schedule_poll(&mut self, now_ms: u64) {
+        let delay = if self.queries.schedule.startup.is_empty() {
+            self.queries.schedule.poll_ms
+        } else {
+            0
+        };
         self.phase = Phase::Poll {
-            at: now_ms.saturating_add(miio_device::POLL_MS),
+            at: now_ms.saturating_add(delay),
         };
     }
 }

@@ -2,8 +2,8 @@
 //! pending command replies first through `downlink.rs`.
 
 use super::{Device, IdentityLine, Phase, Query, SentLine, Wait};
-use crate::profile::Profile;
 use crate::profile::Startup;
+use crate::profile::{Profile, RadioInfo};
 use crate::service91::Service91Report;
 use crate::text::{Writer, write_line};
 use crate::wire_value::{WireValue, write_csv, write_value};
@@ -107,22 +107,16 @@ impl Device {
         view: &DeviceState,
         out: &mut [u8],
     ) -> Option<usize> {
-        if !matches!(self.step, IdentityLine::Ready) || now_ms < self.report_retry_at {
-            return None;
-        }
-        self.report_retry_owed = false;
-        // Compare only the values the peer actually acknowledged. A mapped
-        // tachometer, for example, is reported even though v17 only reads it.
-        if let Some(previous) = &self.reported
-            && self.profile.reports().all(|&(_, field)| {
-                self.profile.value(field, previous) == self.profile.value(field, view)
-            })
+        if !matches!(self.step, IdentityLine::Ready)
+            || !self.publishes()
+            || now_ms < self.report_retry_at
         {
             return None;
         }
+        self.report_retry_owed = false;
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
-            if !write_report(w, view, self.profile)? {
+            if !write_report(w, view, self.profile, self.reported.as_ref(), self.extended)? {
                 return Err(());
             }
             Ok(())
@@ -196,25 +190,41 @@ impl Device {
         Some(n)
     }
 
-    /// `net` once, then `time posix`. This controller has no use for the time; it asks because
-    /// the original firmware does.
+    /// Optional factory queries never take priority over a poll or reply.
     pub(super) fn send_query(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if !matches!(self.step, IdentityLine::Ready) {
+        if !matches!(self.step, IdentityLine::Ready) || now_ms < self.time_at {
             return None;
         }
-        if now_ms < self.time_at {
-            return None;
-        }
-        if self.query == Query::Net {
-            let n = write_line(out, |w| w.str("net"))?;
-            self.query = Query::Time;
-            self.arm_ack(now_ms, SentLine::Net);
-            self.time_at = now_ms;
-            return Some(n);
-        }
-        let n = write_line(out, |w| w.str("time posix"))?;
-        self.time_at = now_ms.saturating_add(TIME_RETRY_MS);
-        self.arm_ack(now_ms, SentLine::Time);
+        let (text, sent, next) = match self.query {
+            Query::Mac => (
+                "mac",
+                SentLine::Mac,
+                if self.profile.radio_info == RadioInfo::MacAndCountry {
+                    Query::Country
+                } else {
+                    Query::Net
+                },
+            ),
+            Query::Country => ("country_code", SentLine::Country, Query::Net),
+            Query::Net => ("net", SentLine::Net, Query::Time),
+            Query::Time => {
+                if self.profile.radio_info != RadioInfo::Clock
+                    || self.net != Some(crate::NetState::Cloud)
+                {
+                    self.time_at = u64::MAX;
+                    return None;
+                }
+                ("time posix", SentLine::Time, Query::Time)
+            }
+        };
+        let n = write_line(out, |w| w.str(text))?;
+        self.time_at = if self.query == Query::Time {
+            now_ms.saturating_add(TIME_RETRY_MS)
+        } else {
+            now_ms
+        };
+        self.query = next;
+        self.arm_ack(now_ms, sent);
         Some(n)
     }
 
@@ -234,6 +244,8 @@ fn write_report(
     writer: &mut Writer<'_>,
     view: &DeviceState,
     profile: &Profile,
+    previous: Option<&DeviceState>,
+    extended: bool,
 ) -> Result<bool, ()> {
     let mut any = false;
     let mut push = |(siid, piid), value: Option<WireValue>| -> Result<(), ()> {
@@ -248,8 +260,15 @@ fn write_report(
         }
         Ok(())
     };
-    profile
-        .reports()
-        .try_for_each(|&(key, field)| push(key, profile.value(field, view)))?;
+    profile.reports().try_for_each(|&(key, field)| {
+        if !extended && field.needs_probe_for_report() {
+            return Ok(());
+        }
+        let value = profile.value(field, view);
+        if previous.is_some_and(|p| profile.value(field, p) == value) {
+            return Ok(());
+        }
+        push(key, value)
+    })?;
     Ok(any)
 }

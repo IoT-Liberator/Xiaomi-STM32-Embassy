@@ -64,6 +64,42 @@ pub fn stored_filter_values_are_reported() {
     only_filter(&mut s, 0, 3000, 100, 97, "stored values missing");
 }
 
+pub fn an_erased_counter_takes_its_first_value_from_the_tag() {
+    for (used, hours, percent) in [(0, 0, 100), (360_000, 100, 97)] {
+        let mut s = slot_with(|o| o.filter_tag = true);
+        s.b.rfid.borrow_mut().tag.as_mut().unwrap().set_word(8, used);
+        s.establish();
+        only_filter(&mut s, 0, 5000, hours, percent, "erased counter reported as filter use");
+        assert!(s.b.host.events_since(9, 1, 0).is_empty(), "false spent-filter event");
+    }
+}
+
+pub fn an_erased_counter_without_a_tag_still_counts_machine_runtime() {
+    let mut s = slot_with_host();
+    seed_word(&s, 0x0048, 0);
+    s.establish();
+    // Cross a 300-second save boundary with no source of filter use.
+    s.run(5000);
+    let scans = s.b.rfid.borrow().field_on_count;
+    s.run(305_000);
+    assert!(s.b.rfid.borrow().field_on_count > scans, "missing periodic tag scan");
+    s.property(4, 5, "-4004");
+    s.property(4, 3, "-4004");
+    assert!(s.b.host.events_since(9, 1, 0).is_empty());
+    let ee = s.b.ee.borrow();
+    assert_eq!(&ee.memory[0x0048..0x004c], &300u32.to_le_bytes());
+    assert_eq!(&ee.memory[0x0244..0x0248], &[0xff; 4]);
+}
+
+pub fn a_new_tag_cannot_roll_back_a_valid_counter_without_a_saved_uid() {
+    let mut s = slot_with(|o| o.filter_tag = true);
+    seed_filter(&s, 360_000, 3500);
+    s.b.rfid.borrow_mut().tag.as_mut().unwrap().set_word(8, 0);
+    s.establish();
+    only_filter(&mut s, 0, 5000, 100, 97, "valid use rolled back");
+    assert_eq!(&s.b.ee.borrow().memory[0x0244..0x0248], &360_000u32.to_le_bytes());
+}
+
 pub fn heavy_air_wears_at_twice_the_rate() {
     let mut s = slot_with_host();
     // PM2.5 200 is above 150. The first second, before a reading, counts
@@ -128,6 +164,7 @@ pub fn an_exhausted_filter_reports_zero() {
     seed_filter(&s, 7_203_600, 2000);
     s.establish();
     only_filter(&mut s, 0, 3000, 2001, 0, "exhausted life missing");
+    assert_eq!(s.b.host.events_since(9, 1, 0).len(), 1, "missing or repeated spent-filter event");
 }
 
 pub fn requires_current_readable_tag_to_set_use() {

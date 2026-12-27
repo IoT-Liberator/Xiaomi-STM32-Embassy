@@ -21,7 +21,7 @@ A version announcement is `mcu_version <ver>`. A BLE announcement is
 | [Elite](PINMAP_MEB1.md) | `zhimi.airp.meb1` | USART1 PB6 / PB7 | `echo off`, model, version, BLE | 7979 |
 | [4](PINMAP_MB5.md) | `zhimi.airp.mb5` | USART1 PA9 / PA10 | Model, version, BLE | 5318 |
 | [4 Pro](PINMAP_VB4.md) | `zhimi.airp.vb4` | UART4 PC10 / PC11 | Model, version, BLE | 4589 |
-| [Smartmi](PINMAP_ZA1.md) | `zhimi.airpurifier.za1` | USART2 PA2 / PA3 | Model, version | — |
+| [Smartmi](PINMAP_ZA1.md) | `zhimi.airpurifier.za1` | USART2 PA2 / PA3 | Model, version, BLE | 1167 |
 
 The MCU sends `model <model>` and waits for each announcement's own `ok`
 before advancing. An explicit refusal delays the retry by 300 ms. The
@@ -40,6 +40,13 @@ byte or overflow discards the line through the next CR. One reply can be
 outstanding at a time. The reply timeout is 1 s. The MCU sends `get_down`
 every 200 ms when ready and free to send. The host can answer `down none`
 or supply one command.
+
+All five OLED profiles query `net`. Elite, 4 and 4 Pro ask for `mac` without
+retaining it. Elite and Smartmi ask for `country_code`. Only the 3H asks
+for `time posix`, while connected to the cloud. A zero time is retried
+after one second. A valid time defers the next request for an hour.
+A failed metadata request does not stall the command poll.
+The [segment panels](../sim/segmented/README.md) use their own radio schedules.
 
 | Command after `down` | Behavior |
 |---|---|
@@ -63,10 +70,16 @@ the retry interval is one minute. The returned network state feeds the
 
 ## Reports and events
 
-- `properties_changed` sends the profile's available reportable fields
-  when their values differ from the last acknowledged snapshot. Unsupported
-  readings are omitted. An explicit `error` defers the next report by 5 s.
-  A timeout clears the pending transmission without acknowledging it.
+- `properties_changed` starts with available fields. Subsequent lines contain
+  only values changed since the last acknowledged report. An explicit
+  `error` defers retries by 5 s. A timeout invalidates the baseline.
+  Motor feedback, target speed and door state remain readable at their
+  mapped addresses and enter notifications after the host probes 91:1.
+- With a factory host, Elite and Smartmi send ordinary reports and events
+  only while connected to the cloud. GET and SET still work offline.
+  Reconnection publishes current state without replaying old openings.
+  Elite announces OFF before event 9:4. An extended host can receive
+  local telemetry independently of Xiaomi cloud connectivity.
 - Ordinary `event_occured S E` messages use a four-entry queue and up to
   three sends per event. The product selects the [event numbers](MIIO_PARITY.md#actions-and-events).
   A short contact pulse can be retained even if the contact has closed by

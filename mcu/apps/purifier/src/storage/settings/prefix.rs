@@ -26,7 +26,8 @@ fn requested(app: &Appliance) -> Stored {
 pub(crate) struct Storage {
     target: [u8; LEN],
     snapshot: Option<Stored>,
-    fahrenheit: bool,
+    favorite_unset: bool,
+    fahrenheit: Option<bool>,
     country: Option<i32>,
     stats: Option<Stats>,
     gas: Option<[u8; 24]>,
@@ -38,7 +39,8 @@ impl Storage {
         Self {
             target: [0; LEN],
             snapshot: None,
-            fahrenheit: false,
+            favorite_unset: false,
+            fahrenheit: None,
             country: None,
             stats: None,
             gas: None,
@@ -59,10 +61,16 @@ impl Storage {
             extra.uv = s.uv;
             extra.ionizer = s.ionizer;
             let word = |property| LAYOUT.read(&self.target, LAYOUT.slot(property)?);
-            if let Some(unit @ 1..=2) = word(Property::TemperatureUnit) {
+            // Only a verified, erased field carries a wire sentinel. An unreadable
+            // image or a malformed nonblank value keeps the normal fallback.
+            self.favorite_unset = LAYOUT.favorite_erased(&self.target);
+            extra.favorite_unset = self.favorite_unset;
+            let unit = word(Property::TemperatureUnit);
+            extra.unit_unset = unit == Some(u32::MAX);
+            if let Some(unit @ 1..=2) = unit {
                 extra.fahrenheit = unit == 2;
             }
-            self.fahrenheit = extra.fahrenheit;
+            self.fahrenheit = (!extra.unit_unset).then_some(extra.fahrenheit);
             if LAYOUT.slot(Property::Country).is_some() {
                 extra.country = word(Property::Country).map(u32::cast_signed);
                 self.country = extra.country;
@@ -130,12 +138,18 @@ impl Storage {
             changed |= next.update(MODEL, &mut self.target, &previous);
             self.snapshot = Some(next);
         }
-        let unit = app.link.model_state.fahrenheit;
-        if unit != self.fahrenheit
+        let extra = &app.link.model_state;
+        if self.favorite_unset && !extra.favorite_unset {
+            changed |= next.initialize_favorite(MODEL, &mut self.target);
+            self.favorite_unset = false;
+        }
+        let unit = extra.fahrenheit;
+        if !extra.unit_unset
+            && Some(unit) != self.fahrenheit
             && let Some(slot) = LAYOUT.slot(Property::TemperatureUnit)
         {
             changed |= LAYOUT.write(&mut self.target, slot, if unit { 2 } else { 1 });
-            self.fahrenheit = unit;
+            self.fahrenheit = Some(unit);
         }
         if let Some(stats) = app.stats()
             && self.stats != Some(stats)

@@ -1,6 +1,7 @@
 //! Each running second wears the filter by the PM2.5 class of the latest reading.
 //! A readable replacement UID brings its own use. For the same UID, or a stock
 //! EEPROM without a saved UID, keep the newer of the EEPROM and tag counters.
+//! An erased use word supplies no reading. A tag or explicit reset can initialise it.
 //! After an interrupted reassignment, recover from a complete tag read.
 //! Only the associated tag receives write-back. Early saves follow explicit
 //! changes or replacement; routine saves occur every [`SAVE_PASSES`] running seconds.
@@ -118,9 +119,11 @@ pub async fn filter_task() {
         return;
     };
     let mut recovering = eeprom::filter_id() == FilterId::Interrupted;
-    let mut account =
-        Accounting::<SAVE_PASSES>::from_stored(if recovering { 0 } else { used }, max);
-    if !recovering {
+    // A valid model marker does not imply the counter has been written.
+    // Never report an erased word as a spent filter or copy it to a new tag.
+    let mut use_known = !recovering && used != u32::MAX;
+    let mut account = Accounting::<SAVE_PASSES>::from_stored(if use_known { used } else { 0 }, max);
+    if use_known {
         publish(account.life());
     }
     let mut ticker = Ticker::every(Duration::from_secs(1));
@@ -133,7 +136,7 @@ pub async fn filter_task() {
                     FilterId::Known(filter_id) => Some(filter_id),
                     FilterId::Interrupted | FilterId::Unset => None,
                 },
-                |other, tag, stored| recovering || accept_replacement_or_newer(other, tag, stored),
+                |other, tag, stored| !use_known || accept_replacement_or_newer(other, tag, stored),
             )
         {
             if decision.adopted {
@@ -151,6 +154,7 @@ pub async fn filter_task() {
             }
             eeprom::save_filter(tag.uid, decision.adopted.then(|| account.stored_use()));
             recovering = false;
+            use_known = true;
         }
         if recovering {
             continue;
@@ -159,6 +163,7 @@ pub async fn filter_task() {
         if RESET.swap(false, Ordering::Relaxed) {
             defmt::info!("filter: reset");
             account.reset();
+            use_known = true;
             crate::storage::eeprom::save_filter_use(0);
             write_now = account.write_back().is_some();
         }
@@ -190,13 +195,18 @@ pub async fn filter_task() {
             crate::storage::eeprom::add(crate::storage::eeprom::Cell::PURIFY_VOLUME, stats.volume);
             crate::storage::eeprom::add(crate::storage::eeprom::Cell::AQI_SUM, stats.aqi);
             crate::storage::eeprom::add(crate::storage::eeprom::Cell::AQI_SAMPLES, 1);
-            crate::storage::eeprom::save_filter_use(account.stored_use());
+            if use_known {
+                crate::storage::eeprom::save_filter_use(account.stored_use());
+            }
+            // This also retries a missing tag. Only an associated tag can be written.
             write_now = true;
         }
         crate::storage::tag_task::note_use(account.write_back());
         if write_now {
             crate::storage::tag_task::write_now();
         }
-        publish(account.life());
+        if use_known {
+            publish(account.life());
+        }
     }
 }

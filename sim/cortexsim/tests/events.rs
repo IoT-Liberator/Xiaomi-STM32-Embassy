@@ -2,7 +2,7 @@
 //! 15:5, and the motor faults in the mask of service 91 (91:3, bit 0 stall, bit 1 latched).
 
 mod harness;
-use harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
+use harness::{image::{running_slot, slot_with_host}, sim::{MiioLink, SlotSim}};
 use cortexsim_purifier::miio::EventAnswer;
 
 fn door_events(s: &SlotSim, since: u64) -> usize {
@@ -11,8 +11,7 @@ fn door_events(s: &SlotSim, since: u64) -> usize {
 
 #[test]
 fn door_event_is_reported_and_the_level_follows() {
-    let mut s = slot_with_host();
-    s.establish();
+    let mut s = running_slot();
     let since = s.now_ms();
     s.b.set_door(true);
     s.wait_event(9, 2, 400, since).unwrap();
@@ -30,9 +29,7 @@ fn door_event_is_reported_and_the_level_follows() {
 #[test]
 fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
     for later in [0, 11, 23, 37] {
-        let mut s = slot_with_host();
-        s.establish();
-        s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("fan did not start");
+        let mut s = running_slot();
         s.run(later);
         let since = s.now_ms();
         s.b.set_door(true);
@@ -48,8 +45,7 @@ fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
 /// closes: one event.
 #[test]
 fn a_sustained_opening_is_reported_exactly_once() {
-    let mut s = slot_with_host();
-    s.establish();
+    let mut s = running_slot();
     let since = s.now_ms();
     s.b.set_door(true);
     s.wait_event(9, 2, 400, since).unwrap();
@@ -73,8 +69,7 @@ fn a_door_already_open_at_link_up_gives_no_event() {
 /// readable at 15:5.
 #[test]
 fn an_unanswered_door_event_is_sent_three_times_at_most() {
-    let mut s = slot_with_host();
-    s.establish();
+    let mut s = running_slot();
     s.b.host.event_answers.insert((9, 2), EventAnswer::None);
     let since = s.now_ms();
     s.b.set_door(true);
@@ -87,9 +82,7 @@ fn an_unanswered_door_event_is_sent_three_times_at_most() {
 /// entering the latch clears the backoff bit.
 #[test]
 fn stall_fault_reaches_the_fault_mask() {
-    let mut s = slot_with_host();
-    s.establish();
-    s.wait_for_clock(hz::AUTO, FIRST_START_MS).expect("fan did not start");
+    let mut s = running_slot();
     s.run(300);
     let since = s.now_ms();
     s.b.set_stalled(true);

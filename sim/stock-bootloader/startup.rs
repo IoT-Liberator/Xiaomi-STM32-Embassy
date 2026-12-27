@@ -11,6 +11,8 @@ mod oracle;
 mod scenario;
 #[path = "startup/source.rs"]
 mod source;
+#[path = "startup/uart.rs"]
+mod uart;
 
 use cortexsim_core::cpu::Memory;
 use cortexsim_purifier::{
@@ -28,6 +30,7 @@ struct Profile {
     model: &'static str,
     power: (u32, u32),
     pm: (u32, u32),
+    network: &'static str,
 }
 
 impl Profile {
@@ -39,6 +42,7 @@ impl Profile {
         Self {
             id,
             model,
+            network: "offline",
             power: if id == "mb3" { (2, 2) } else { (2, 1) },
             pm: if matches!(id, "mb3" | "za1") {
                 (3, 6)
@@ -163,6 +167,7 @@ impl Profile {
         compare: bool,
     ) -> Result<Observation, &'static str> {
         board.mcu().sys.strict.on.set(true);
+        board.host().network = self.network.into();
         board.host().country = Some("EU".into());
         board.host().mac = Some("020000000001".into());
         let sample = scenario::Experiment {
@@ -189,20 +194,44 @@ impl Profile {
 }
 
 fn check(id: &'static str) {
+    if std::env::var_os("PEMU_UART_CANDIDATE").is_some() {
+        assert!(
+            std::env::var_os("PEMU_COMPARE").is_none(),
+            "cannot bypass paired run"
+        );
+        let bytes = Source::candidate(id).expect("candidate image");
+        let version = source::pinned_version(id);
+        let mut pass = true;
+        for network in ["offline", "cloud"] {
+            let profile = Profile {
+                network,
+                ..Profile::new(id)
+            };
+            pass &= oracle::check_candidate(id, version, profile.observe(&bytes, false, true));
+        }
+        assert!(pass, "candidate UART contract");
+        return;
+    }
     let source = Source::load(id);
-    let profile = Profile::new(id);
-    let reference = profile.observe(&source.image, true, source.pin.is_some());
+    let mut profile = Profile::new(id);
     let Some(pin) = &source.pin else {
-        reference.expect("OEM startup");
+        profile
+            .observe(&source.image, true, false)
+            .expect("OEM startup");
         return;
     };
-    let candidate = source
-        .candidate()
-        .and_then(|bytes| profile.observe(&bytes, false, true));
-    assert!(
-        oracle::report(pin, reference, candidate),
-        "comparison failed"
-    );
+    let mut pin = pin.clone();
+    let bytes = Source::candidate(id).expect("candidate image");
+    let mut pass = true;
+    for network in ["offline", "cloud"] {
+        profile.network = network;
+        pin.network = network;
+        eprintln!("{id} OEM network={network}");
+        let reference = profile.observe(&source.image, true, true);
+        let candidate = profile.observe(&bytes, false, true);
+        pass &= oracle::report(&pin, reference, candidate);
+    }
+    assert!(pass, "comparison failed");
 }
 
 macro_rules! stock_images {

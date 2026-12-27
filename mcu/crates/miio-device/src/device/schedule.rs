@@ -36,7 +36,22 @@ impl Device {
         if let Some(n) = self.send_restore(now_ms, out) {
             return n;
         }
-        if let Some(n) = self.send_event(now_ms, out) {
+        // The controller latches a short contact pulse one pass before
+        // applying OFF. Keep the event queued through that pass.
+        let off_first = self.profile.notifications == crate::profile::Notifications::CloudOffFirst
+            && !self.extended
+            && self.event_count > 0
+            && self.events.first().copied() == self.profile.door_opened_event
+            && self.event_sends == 0;
+        if off_first
+            && !view.power
+            && let Some(n) = self.send_report(now_ms, view, out)
+        {
+            return n;
+        }
+        if (!off_first || !view.power)
+            && let Some(n) = self.send_event(now_ms, out)
+        {
             return n;
         }
         if let Some(n) = self.send_commission(now_ms, out) {
@@ -151,6 +166,8 @@ impl Device {
             self.owe = DueReply::None;
         }
         if report {
+            // A lost ACK leaves the receiver baseline unknown.
+            self.reported = None;
             self.pending_report = None;
         }
         if event && self.event_sends >= EVENT_TRIES {

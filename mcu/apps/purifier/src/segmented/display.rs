@@ -70,7 +70,7 @@ impl Controller {
                 Mode::Manual => return frame,
             };
             frame.ram[at] |= 8;
-            if self.cloud {
+            if self.telemetry.cloud {
                 frame.ram[12] |= 8;
             }
         }

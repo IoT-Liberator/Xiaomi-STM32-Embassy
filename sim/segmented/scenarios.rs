@@ -182,7 +182,30 @@ fn exercise(id: &str, hz: u32) {
     );
     assert_eq!(b.fan.borrow().clock_hz(), 0);
     assert_eq!(b.fan.borrow().run_episodes, 0);
+    assert_eq!(b.host.lines[0].1 == "get_down", id == "rmb1");
+    assert_eq!(
+        b.host.lines.iter().any(|(_, line)| line == "mac"),
+        id != "rmb1"
+    );
+    assert_eq!(
+        b.host.lines.iter().any(|(_, line)| line == "country_code"),
+        id != "mb4"
+    );
+    assert!(!b
+        .host
+        .lines
+        .iter()
+        .any(|(_, line)| line.starts_with("set_mcu_auto_ota")));
     reject_updates(&mut b, 0);
+    ask(
+        &mut b,
+        "get_properties 4 1 4 3 4 4 9 1",
+        if id == "rmb1" {
+            "result 4 1 0 0 4 3 0 1000 4 4 0 0 9 1 0 0"
+        } else {
+            "result 4 1 0 100 4 3 0 0 4 4 -4005 9 1 0 0"
+        },
+    );
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     run(&mut b, 2000);
     ask(&mut b, "get_properties 3 4", "result 3 4 0 74");
@@ -255,6 +278,15 @@ fn exercise(id: &str, hz: u32) {
     assert_eq!(b.fan.borrow().run_episodes, starts + 1);
     assert_eq!(b.fan.borrow().clock_hz(), 0);
     assert_eq!(b.ee.borrow().data_writes, 0);
+    ask(&mut b, "get_properties 9 1", "result 9 1 0 0");
+    if id == "rmb1" {
+        assert!(b.host.events.is_empty());
+        assert!(!b
+            .host
+            .lines
+            .iter()
+            .any(|(_, line)| line.starts_with("properties_changed")));
+    }
     interrupted_power_press(id, false);
     interrupted_power_press(id, true);
 }

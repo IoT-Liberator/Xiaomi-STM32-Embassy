@@ -96,16 +96,23 @@ fn an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stay
     nv_should_not_be_written(&s);
 }
 
-#[test]
-fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
+fn slow_start_with_saved_off() -> SlotSim {
     let mut s = slot_with_host();
     {
         let mut e = s.b.ee.borrow_mut();
-        for a in 0x01E0..=0x01E3 {
-            e.poke(a, 0);
+        for offset in POWER_WORD..POWER_WORD + 4 {
+            e.poke(offset, 0);
         }
         e.glitch_on_read = 100;
     }
+    s.establish();
+    s
+}
+
+#[test]
+fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
+    let mut s = slow_start_with_saved_off();
+    assert_eq!(s.get(2, 2), "false", "reported ON while reading settings");
     // The restore comes at ~3.8 s, so the
     // motor is watched until then and 1 s beyond.
     let mut restored_at = None;
@@ -123,6 +130,23 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
     assert_eq!(s.episodes(), 0, "the motor ran before or despite the stored Off");
     assert!(s.log_contains("nv: load attempt 1 failed"), "the read-out was not delayed by a retry");
     assert!(s.log_contains("power=false"), "the stored Off was not restored");
+    let power = s.b.host.values_since(2, 2, 0);
+    assert!(power.iter().all(|v| v == "false"), "unexpected power reports: {power:?}");
+}
+
+/// The link accepts an early ON, but fan demand still waits for the settings.
+#[test]
+fn an_early_on_command_starts_the_motor_only_after_read_out() {
+    let mut s = slow_start_with_saved_off();
+    assert_eq!(s.set(2, 2, "true"), 0);
+    s.run(1500);
+    assert!(!s.log_contains("nv: recognised"), "test did not overlap the EEPROM load");
+    assert_eq!(s.episodes(), 0, "the motor ran before settings were read");
+    s.run(5000);
+    assert!(s.log_contains("nv: recognised"), "the read-out never finished");
+    assert_eq!(s.get(2, 2), "true", "startup overwrote the command");
+    assert!(s.clock() > 0, "the motor did not start after read-out");
+    assert_eq!(s.b.ee.borrow().write_log, vec![(POWER_WORD, vec![1, 0, 0, 0])]);
 }
 
 /// As the original firmware does: off, in Auto.
@@ -160,8 +184,8 @@ fn a_unit_with_an_unreadable_settings_memory_can_be_switched_on() {
     assert_eq!(s.b.ee.borrow().reads, reads, "settings memory unreadable: it is still being read");
 }
 
-/// A fitted filter assigns the use in the stock word to a UID. The extension
-/// stays invalid while its seven UID bytes are changed.
+/// A new filter supplies zero seconds for an erased use word. The binding
+/// stays invalid until both the UID and use have been written.
 #[test]
 fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
     let mut s = slot_with_host();
@@ -179,7 +203,7 @@ fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
     committed.push(0x5A);
     assert_eq!(
         e.write_log,
-        [(0x0400, empty), (0x0400, pending), (0x0400, committed)]
+        [(0x0400, empty), (0x0400, pending), (0x0244, vec![0; 4]), (0x0400, committed)]
     );
 }
 

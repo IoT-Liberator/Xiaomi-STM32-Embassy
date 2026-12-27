@@ -2,6 +2,8 @@
 //! limits, events and extra functions.
 
 mod common;
+#[path = "models/property_reads.rs"]
+mod property_reads;
 
 use common::{ctl, deliver_down, fw, pull};
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
@@ -35,7 +37,11 @@ fn link_of(p: &'static Product) -> (HostLink, Controller) {
             b"mcu_version 0100\r",
             b"ble_config set 4589 0100\r",
         ],
-        "zhimi.airpurifier.za1" => &[b"model zhimi.airpurifier.za1\r", b"mcu_version 0100\r"],
+        "zhimi.airpurifier.za1" => &[
+            b"model zhimi.airpurifier.za1\r",
+            b"mcu_version 0100\r",
+            b"ble_config set 1167 0100\r",
+        ],
         _ => unreachable!(),
     };
     for line in lines {
@@ -156,26 +162,32 @@ fn every_model_offers_service_91() {
     }
 }
 
+fn extended_link(p: &'static Product) -> (HostLink, Controller) {
+    let (mut link, mut ctl) = link_of(p);
+    link.on_bytes(1, b"down get_properties 91 1\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 1), b"result 91 1 0 1\r");
+    link.on_bytes(1, b"ok\r", &mut ctl);
+    (link, ctl)
+}
+
 #[test]
-fn a_change_is_reported_once_at_the_addresses_of_the_model() {
+fn a_change_after_the_probe_is_reported_once_at_the_addresses_of_the_model() {
     for p in [&MEB1, &MB5, &VB4, &ZA1] {
-        let (mut link, mut ctl) = link_of(p);
-        link.on_bytes(1, b"down none\r", &mut ctl);
+        let (mut link, mut ctl) = extended_link(p);
+
         let first = with_snapshot(&mut link, &ctl, 2, running(2950));
         assert!(first.starts_with("properties_changed"));
         if std::ptr::eq(p, &ZA1) {
-            assert!(!first.contains(" 10 10 "));
+            assert!(first.contains(" 10 10 "));
         }
         link.on_bytes(3, b"ok\r", &mut ctl);
         let changed = with_snapshot(&mut link, &ctl, 4, running(3000));
         assert!(changed.contains(" 3000"), "{changed:?}");
         link.on_bytes(5, b"ok\r", &mut ctl);
-        assert!(
-            !with_snapshot(&mut link, &ctl, 6, running(3000)).starts_with("properties_changed")
-        );
+        assert!(!with_snapshot(&mut link, &ctl, 6, running(3000)).contains(" 3000"));
     }
-    let (mut link, mut ctl) = link_of(&MB5);
-    link.on_bytes(1, b"down none\r", &mut ctl);
+    let (mut link, mut ctl) = extended_link(&MB5);
+
     let mut snap = running(800);
     assert!(with_snapshot(&mut link, &ctl, 2, snap).contains(" 9 4 1200"));
     link.on_bytes(3, b"ok\r", &mut ctl);
@@ -202,10 +214,10 @@ fn a_speed_above_3000_is_refused_on_smartmi_and_reported_on_the_4() {
 fn speed_mode_action_and_stall_event_do_not_mix_at_their_shared_address() {
     for p in [&MEB1, &MB5, &VB4] {
         let (mut link, mut ctl) = link_of(p);
-        link.on_bytes(1, b"down get_properties 9 1\r", &mut ctl);
+        link.on_bytes(1, b"down get_properties 9 1 91 1\r", &mut ctl);
         assert_eq!(
             with_snapshot(&mut link, &ctl, 1, running(470)),
-            "result 9 1 0 470\r"
+            "result 9 1 0 470 91 1 0 1\r"
         );
         link.on_bytes(2, b"ok\r", &mut ctl);
         assert_eq!(pull(&mut link, &ctl, 201), b"get_down\r");
@@ -272,4 +284,72 @@ fn each_model_takes_only_the_switches_it_has() {
             std::ptr::eq(p, &MB5) || std::ptr::eq(p, &VB4)
         );
     }
+}
+
+#[test]
+fn the_factory_host_gets_only_deltas_and_a_fresh_snapshot_after_reconnection() {
+    for profile in [&MEB1, &ZA1] {
+        let (mut link, mut ctl) = link_of(profile);
+        link.on_bytes(1, b"down MIIO_net_change offline\r", &mut ctl);
+        link.report_locked_touch();
+        let mut now = 1;
+        for (request, response) in [
+            (b"mac\r".as_slice(), b"020000000001\r".as_slice()),
+            (b"country_code\r", b"EU\r"),
+            (b"net\r", b"offline\r"),
+        ] {
+            if request == b"mac\r" && std::ptr::eq(profile, &ZA1) {
+                continue;
+            }
+            now += 1;
+            assert_eq!(pull(&mut link, &ctl, now), request);
+            link.on_bytes(now, response, &mut ctl);
+        }
+        assert!(pull(&mut link, &ctl, now + 1).is_empty());
+        for _ in 0..2 {
+            deliver_down(
+                &mut link,
+                &mut ctl,
+                &mut now,
+                b"down MIIO_net_change cloud\r",
+            );
+            let first = with_snapshot(&mut link, &ctl, now, running(2950));
+            assert!(first.starts_with("properties_changed 2 1 false "));
+            assert!(!first.contains(" 2950"));
+            link.on_bytes(now, b"ok\r", &mut ctl);
+            assert!(with_snapshot(&mut link, &ctl, now + 1, running(3000)).is_empty());
+            let mut snap = running(3000);
+            snap.door_open = true;
+            assert!(with_snapshot(&mut link, &ctl, now + 2, snap).is_empty());
+            deliver_down(
+                &mut link,
+                &mut ctl,
+                &mut now,
+                b"down MIIO_net_change offline\r",
+            );
+            link.report_locked_touch();
+            assert!(pull(&mut link, &ctl, now + 1).is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_single_setting_change_produces_a_single_field_on_a_factory_host() {
+    let (mut link, mut ctl) = link_of(&MB5);
+    link.on_bytes(1, b"down none\r", &mut ctl);
+    assert!(pull(&mut link, &ctl, 1).starts_with(b"properties_changed "));
+    link.on_bytes(2, b"ok\r", &mut ctl);
+    let mut now = 2;
+    deliver_down(
+        &mut link,
+        &mut ctl,
+        &mut now,
+        b"down set_properties 6 1 false\r",
+    );
+    assert_eq!(pull(&mut link, &ctl, now), b"result 6 1 0\r");
+    link.on_bytes(now, b"ok\r", &mut ctl);
+    assert_eq!(
+        pull(&mut link, &ctl, now),
+        b"properties_changed 6 1 false\r"
+    );
 }

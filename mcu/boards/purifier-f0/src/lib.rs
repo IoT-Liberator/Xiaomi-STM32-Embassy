@@ -70,6 +70,12 @@ pub struct BoardProfile {
     pub key_layout: KeyLayout,
     /// Protocol and speed table.
     pub controls: Controls,
+    /// Delay after a normal radio reply before the next command poll.
+    pub poll_ms: u64,
+    /// Ask the radio for its region before the first network check.
+    pub request_country: bool,
+    /// Duration of the startup PM placeholder in unsolicited reports.
+    pub report_warmup_ms: u64,
     /// Identity expected by the radio.
     pub radio_id: &'static str,
     /// BLE product and protocol version in the reference dialogue.
@@ -116,6 +122,9 @@ const SERIAL_A: UartPins = UartPins {
 pub const MB4: BoardProfile = BoardProfile {
     key_layout: KeyLayout::Combined,
     controls: Controls::DirectRpm,
+    poll_ms: 140,
+    request_country: false,
+    report_warmup_ms: 22_000,
     radio_id: "zhimi.airpurifier.mb4",
     ble: (2819, 1234),
     particle_enable: Some(Pa(8)),
@@ -162,6 +171,9 @@ pub const MB4: BoardProfile = BoardProfile {
 /// Later 3C. PB13 toggles power, PB14 selects mode and controls the lock.
 pub const MB4A: BoardProfile = BoardProfile {
     key_layout: KeyLayout::ModeWithLock,
+    poll_ms: 180,
+    request_country: true,
+    report_warmup_ms: 12_000,
     radio_id: "zhimi.airp.mb4a",
     ble: (4692, 1234),
     stock_version: "0012",
@@ -173,6 +185,9 @@ pub const MB4A: BoardProfile = BoardProfile {
 pub const RMB1: BoardProfile = BoardProfile {
     key_layout: KeyLayout::ModeWithWake,
     controls: Controls::Indexed,
+    poll_ms: 190,
+    request_country: true,
+    report_warmup_ms: 0,
     radio_id: "zhimi.airp.rmb1",
     ble: (5251, 58),
     particle_enable: None,

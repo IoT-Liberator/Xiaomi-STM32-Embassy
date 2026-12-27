@@ -84,6 +84,14 @@ impl Layout {
         }
     }
 
+    /// Only a complete, erased slot represents a Favorite that was never set.
+    /// A failed read or an unknown value is not evidence of an erased slot.
+    #[must_use]
+    pub fn favorite_erased(self, image: &[u8]) -> bool {
+        self.bytes(image, self.slots().favorite)
+            .is_some_and(|bytes| bytes.iter().all(|&b| b == 0xff))
+    }
+
     /// Resolve a property to its logical slot before reading or staging a word.
     #[must_use]
     pub const fn slot(self, property: Property) -> Option<usize> {

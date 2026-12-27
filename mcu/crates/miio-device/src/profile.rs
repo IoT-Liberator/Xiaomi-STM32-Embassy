@@ -28,6 +28,30 @@ pub enum Startup {
     },
 }
 
+/// Additional information requested alongside network status.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RadioInfo {
+    /// Ask for time while online.
+    Clock,
+    /// Ask for the MAC address.
+    Mac,
+    /// Ask for the region.
+    Country,
+    /// Ask for both MAC address and region.
+    MacAndCountry,
+}
+
+/// Delivery of unsolicited reports to an unextended host.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Notifications {
+    /// Include local operation without the cloud.
+    Always,
+    /// Send only with a cloud connection.
+    Cloud,
+    /// As above, with the power notification before the door event.
+    CloudOffFirst,
+}
+
 /// Product-specific properties in report order. A field may have multiple addresses.
 pub type Bindings = &'static [(Address, Field)];
 
@@ -40,6 +64,10 @@ pub struct Profile {
     pub model: &'static str,
     /// Identity lines.
     pub startup: Startup,
+    /// Queries supported by the factory host.
+    pub radio_info: RadioInfo,
+    /// Factory notification policy.
+    pub notifications: Notifications,
     /// Report order and get/set bindings.
     pub properties: Properties,
     /// Addresses available to GET or SET but excluded from notifications.
@@ -175,6 +203,8 @@ impl Profile {
 /// The 3H.
 pub const MB3: Profile = Profile {
     model: "zhimi.airpurifier.mb3",
+    radio_info: RadioInfo::Clock,
+    notifications: Notifications::Always,
     startup: Startup::BleBeforeVersion(super::BLE_PRODUCT),
     properties: (crate::properties_3h::REPORT, &[]),
     unreported: crate::properties_3h::QUIET,
