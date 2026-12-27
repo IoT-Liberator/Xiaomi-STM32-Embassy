@@ -47,7 +47,7 @@ progress.
 
 ### Report grouping and cadence
 
-The [independent report plan](../stock-bootloader/startup/uart/report_plan.rs)
+The [independent timing table](../stock-bootloader/startup/uart/timing.rs)
 names every packet and its ordered service/property pairs for each phase.
 Both images must send exactly these packets. An extra retry, missing refresh,
 split snapshot or reordered field fails even when every final GET is correct.

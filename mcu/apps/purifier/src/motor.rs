@@ -1,6 +1,8 @@
 //! One motor supervisor for every OLED purifier, started by `runtime/ports.rs`.
 //!
-//! **Auto to RPM.** In mcu/crates/purifier-core/src, `controller.rs` selects
+//! **Auto to RPM.** On 3H, sensors/particles/identified.rs sends PM_READING
+//! to runtime/control.rs. update_demand passes it through Appliance::step
+//! in lib.rs to Cycle::step. In mcu/crates/purifier-core/src, `controller.rs` selects
 //! Auto RPM in `demand_for_frame`. For 3H, `hz_speed_table.rs` supplies
 //! `original_band` and `original_auto_rpm`. Only the optional curve uses
 //! the minute mean. The curve

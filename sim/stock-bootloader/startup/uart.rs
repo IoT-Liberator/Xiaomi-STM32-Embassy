@@ -1,15 +1,19 @@
 //! Compare the factory host's view without exporting frames or arbitrary values.
-//! Command results are checked synchronously in scenario.rs.
+//! Command results are checked synchronously in scenario.rs. Register the
+//! observed property defaults, BLE identity and metadata requests here.
+//! uart/timing.rs owns both network report plans and both fan-state poll cadences.
 use super::{
     harness::miio::{EVENT, REPORT},
     Profile,
 };
 use cortexsim_purifier::miio::tokens;
 
-#[path = "uart/reports.rs"]
-mod contract;
 #[path = "uart/polls.rs"]
 mod polls;
+#[path = "uart/reports.rs"]
+mod reports;
+#[path = "uart/timing.rs"]
+mod timing;
 
 type Address = (u32, u32);
 type Check = Result<(), &'static str>;
@@ -107,7 +111,7 @@ struct Reports {
     temp: bool,
     humidity: bool,
     favorite: bool,
-    packets: Vec<contract::Packet>,
+    packets: Vec<reports::Packet>,
 }
 
 impl Reports {
@@ -166,13 +170,13 @@ impl Reports {
                 }
             }
         }
-        self.packets.push(contract::Packet { n, ms, keys });
+        self.packets.push(reports::Packet { n, ms, keys });
         Ok(())
     }
 }
 
 struct Traffic {
-    reports: Vec<contract::Packet>,
+    reports: Vec<reports::Packet>,
     polls: Vec<(usize, u64)>,
 }
 
@@ -293,7 +297,7 @@ pub fn check<'a>(
 ) -> Check {
     let traffic = protocol(p, original, phases, lines)?;
     let side = if original { "OEM" } else { "CANDIDATE" };
-    let packets = contract::check(p, original, phases, &traffic.reports);
+    let packets = reports::check(p, original, phases, &traffic.reports);
     let cadence = polls::check(p, side, phases, &traffic.polls);
     packets.and(cadence)?;
     eprintln!(

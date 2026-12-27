@@ -41,7 +41,7 @@ use slot_image::{Error, crc, word};
 ///   `mcu/xtask/src/sim.rs` reuses the board's suites. Feature-specific defect
 ///   lists live in `sim/cortexsim/defects/*.patch`.
 ///
-/// The same batch runs the public UART comparison. Five more files register it.
+/// The same batch runs the public UART comparison. Six more files register it.
 ///
 /// * `sim/comparison/build.sh` selects pack or simulator ELF for candidate.sh.
 /// * `sim/stock-bootloader/startup.rs` registers the exact test in stock_images!
@@ -51,7 +51,9 @@ use slot_image::{Error, crc, word};
 ///   The public check reads the version without downloading a reference image.
 /// * `sim/stock-bootloader/startup/oracle.rs` sets clock and stop expectations.
 /// * `sim/stock-bootloader/startup/uart.rs` records the independent query,
-///   identity, reporting and update expectations. Verify both network states.
+///   identity, metadata and update expectations.
+/// * `sim/stock-bootloader/startup/uart/timing.rs` — register the offline and
+///   cloud packet plans and idle and running poll intervals in for_profile().
 ///
 /// Without a verified reference the comparison remains unqualified. Only the
 /// private run reads the authorized original. Review exceptions independently.

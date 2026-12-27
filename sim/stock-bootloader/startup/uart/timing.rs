@@ -6,7 +6,81 @@
 //! Where packets share a burst, `follows` also bounds their separation using
 //! the observed OEM spacing. Independently triggered packets retain their
 //! own deadlines even when the experiment puts them in the same phase.
-use super::{boot_report, report, Plan};
+//! Register a profile once below. reports.rs and polls.rs apply these
+//! independent observations to both the OEM and candidate transcripts.
+use super::polls::Cadence;
+use super::reports::{boot_report, report, Plan};
+
+pub(super) struct Timing {
+    idle: Cadence,
+    running: Cadence,
+    offline: Plan,
+    cloud: Plan,
+}
+
+impl Timing {
+    fn fixed(ms: u64, offline: Plan, cloud: Plan) -> Self {
+        Self {
+            idle: Cadence::fixed(ms),
+            running: Cadence::fixed(ms),
+            offline,
+            cloud,
+        }
+    }
+
+    pub(super) fn polls(self, running: bool) -> Cadence {
+        if running {
+            self.running
+        } else {
+            self.idle
+        }
+    }
+
+    pub(super) fn reports(self, cloud: bool) -> Plan {
+        if cloud {
+            self.cloud
+        } else {
+            self.offline
+        }
+    }
+}
+
+pub(super) fn for_profile(id: &str) -> Timing {
+    match id {
+        "mb3" => Timing::fixed(180, MB3_OFFLINE, MB3_CLOUD),
+        "mb4" => Timing::fixed(160, MB4_OFFLINE, MB4_CLOUD),
+        "mb4a" => Timing::fixed(200, MB4A_OFFLINE, MB4A_CLOUD),
+        "mb5" => Timing::fixed(140, MB5_OFFLINE, MB5_CLOUD),
+        "vb4" => Timing::fixed(140, VB4_OFFLINE, VB4_CLOUD),
+        "za1" => Timing::fixed(400, SILENT, ZA1_CLOUD),
+        // The OEM Elite alternates 200 and 220 ms on the sampled link
+        // when running. The maximum is 240 ms in this scenario.
+        "meb1" => Timing {
+            idle: Cadence::fixed(200),
+            running: Cadence {
+                interval_ms: 220,
+                observed_ms: 200..=240,
+            },
+            offline: SILENT,
+            cloud: MEB1_CLOUD,
+        },
+        // The pinned 4 Lite has 200/220 ms idle spacing. While running,
+        // its slower intervals reach 280 ms. Both medians remain 220 ms.
+        "rmb1" => Timing {
+            idle: Cadence {
+                interval_ms: 220,
+                observed_ms: 200..=220,
+            },
+            running: Cadence {
+                interval_ms: 220,
+                observed_ms: 200..=280,
+            },
+            offline: SILENT,
+            cloud: RMB1_CLOUD,
+        },
+        _ => unreachable!("missing factory UART timing"),
+    }
+}
 
 const SILENT: Plan = Plan {
     startup: &[],
@@ -379,25 +453,3 @@ const RMB1_CLOUD: Plan = Plan {
     ],
     power_off: &[report(40, 40, &[(2, 1)])],
 };
-
-pub fn for_profile(id: &str, cloud: bool) -> Plan {
-    match (id, cloud) {
-        ("mb3", false) => MB3_OFFLINE,
-        ("mb3", true) => MB3_CLOUD,
-        ("meb1", false) => SILENT,
-        ("meb1", true) => MEB1_CLOUD,
-        ("mb5", false) => MB5_OFFLINE,
-        ("mb5", true) => MB5_CLOUD,
-        ("vb4", false) => VB4_OFFLINE,
-        ("vb4", true) => VB4_CLOUD,
-        ("za1", false) => SILENT,
-        ("za1", true) => ZA1_CLOUD,
-        ("mb4", false) => MB4_OFFLINE,
-        ("mb4", true) => MB4_CLOUD,
-        ("mb4a", false) => MB4A_OFFLINE,
-        ("mb4a", true) => MB4A_CLOUD,
-        ("rmb1", false) => SILENT,
-        ("rmb1", true) => RMB1_CLOUD,
-        _ => unreachable!("missing factory report plan"),
-    }
-}

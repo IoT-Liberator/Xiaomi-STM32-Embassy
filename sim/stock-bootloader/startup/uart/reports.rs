@@ -2,16 +2,13 @@
 use super::{Address, Check, Phases, Profile, Stimulus, RADIO_STEP_MS};
 use std::ops::RangeInclusive;
 
-#[path = "report_plan.rs"]
-mod plan;
-
 pub struct Packet {
     pub n: usize,
     pub ms: u64,
     pub keys: Vec<Address>,
 }
 
-struct Report {
+pub(super) struct Report {
     earliest_ms: u64,
     latest_ms: u64,
     since_boot: bool,
@@ -19,7 +16,7 @@ struct Report {
     gap_ms: Option<RangeInclusive<u64>>,
 }
 
-const fn report(earliest_ms: u64, latest_ms: u64, keys: &'static [Address]) -> Report {
+pub(super) const fn report(earliest_ms: u64, latest_ms: u64, keys: &'static [Address]) -> Report {
     Report {
         earliest_ms,
         latest_ms,
@@ -31,7 +28,7 @@ const fn report(earliest_ms: u64, latest_ms: u64, keys: &'static [Address]) -> R
 
 impl Report {
     /// Constrain a measured burst independently of its phase relative to the stimulus.
-    const fn follows(self, earliest_ms: u64, latest_ms: u64) -> Self {
+    pub(super) const fn follows(self, earliest_ms: u64, latest_ms: u64) -> Self {
         Self {
             gap_ms: Some(earliest_ms..=latest_ms),
             ..self
@@ -39,19 +36,23 @@ impl Report {
     }
 }
 
-const fn boot_report(earliest_ms: u64, latest_ms: u64, keys: &'static [Address]) -> Report {
+pub(super) const fn boot_report(
+    earliest_ms: u64,
+    latest_ms: u64,
+    keys: &'static [Address],
+) -> Report {
     Report {
         since_boot: true,
         ..report(earliest_ms, latest_ms, keys)
     }
 }
 
-struct Plan {
-    startup: &'static [Report],
-    power_on: &'static [Report],
-    contact_open: &'static [Report],
-    restart: &'static [Report],
-    power_off: &'static [Report],
+pub(super) struct Plan {
+    pub(super) startup: &'static [Report],
+    pub(super) power_on: &'static [Report],
+    pub(super) contact_open: &'static [Report],
+    pub(super) restart: &'static [Report],
+    pub(super) power_off: &'static [Report],
 }
 
 fn sequence(packets: &[Packet], expected: &[Report], start_ms: u64, safety_stop: bool) -> Check {
@@ -86,7 +87,7 @@ fn sequence(packets: &[Packet], expected: &[Report], start_ms: u64, safety_stop:
 }
 
 pub fn check(p: &Profile, original: bool, phases: &Phases, packets: &[Packet]) -> Check {
-    let plan = plan::for_profile(p.id, p.network == "cloud");
+    let plan = super::timing::for_profile(p.id).reports(p.network == "cloud");
     let side = if original { "OEM" } else { "CANDIDATE" };
     let start = Stimulus::default();
     let end = Stimulus {
