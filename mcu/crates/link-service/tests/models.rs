@@ -184,20 +184,32 @@ fn a_change_after_the_probe_is_reported_once_at_the_addresses_of_the_model() {
         }
         link.on_bytes(3, b"ok\r", &mut ctl);
         let changed = with_snapshot(&mut link, &ctl, 4, running(3000));
-        assert!(changed.contains(" 3000"), "{changed:?}");
+        let rpm = if std::ptr::eq(p, &ZA1) {
+            "10 11"
+        } else {
+            "9 1"
+        };
+        assert_eq!(changed, format!("properties_changed {rpm} 3000\r"));
         link.on_bytes(5, b"ok\r", &mut ctl);
-        assert!(!with_snapshot(&mut link, &ctl, 6, running(3000)).contains(" 3000"));
+        let repeated = with_snapshot(&mut link, &ctl, 6, running(3000));
+        assert!(repeated.is_empty() || repeated.starts_with("properties_changed 91 "));
     }
     let (mut link, mut ctl) = extended_link(&MB5);
 
     let mut snap = running(800);
-    assert!(with_snapshot(&mut link, &ctl, 2, snap).contains(" 9 4 1200"));
+    assert!(with_snapshot(&mut link, &ctl, 2, snap).contains(" 9 4 1200 "));
     link.on_bytes(3, b"ok\r", &mut ctl);
     snap.motor.as_mut().unwrap().target_rpm = 1450;
-    assert!(with_snapshot(&mut link, &ctl, 4, snap).contains(" 9 4 1450"));
+    assert_eq!(
+        with_snapshot(&mut link, &ctl, 4, snap),
+        "properties_changed 9 4 1450\r"
+    );
     link.on_bytes(5, b"ok\r", &mut ctl);
     snap.door_open = true;
-    assert!(with_snapshot(&mut link, &ctl, 6, snap).contains(" 9 6 true"));
+    assert_eq!(
+        with_snapshot(&mut link, &ctl, 6, snap),
+        "properties_changed 9 6 true\r"
+    );
 }
 
 #[test]

@@ -44,11 +44,15 @@ pub fn product(model: Model) -> Product {
 }
 
 /// Check the first exchange before the companion probes service 91.
-pub fn assert_startup(text: &str) {
+pub fn assert_startup(lines: &[(u64, String)]) {
     let model = product(super::image::model()).model_line;
     let expected = format!("model {model}");
-    assert!(text.split('\r').any(|line| line == expected), "missing {expected} in {text}");
-    assert!(!text.contains(" 91 "), "service 91 before the probe: {text}");
+    assert!(lines.iter().any(|(_, line)| line == &expected), "missing {expected}");
+    let reports = super::miio::reported_properties(lines);
+    assert!(!reports.iter().any(|((service, _), _)| *service == 91), "service 91 report before the probe");
+    assert!(!lines.iter().any(|(_, line)| line.strip_prefix(super::miio::EVENT)
+        .is_some_and(|args| args.split_ascii_whitespace().next() == Some("91"))),
+        "service 91 event before the probe");
 }
 
 type Property = (u32, u32);

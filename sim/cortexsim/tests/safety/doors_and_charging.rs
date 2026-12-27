@@ -42,8 +42,7 @@ pub fn stays_off_after_an_open_door() {
         s.property(2, 1, "false");
         assert_eq!(level(&s), !lid, "motor output");
         // Refused while open.
-        let r = s.ask("down set_properties 2 1 true");
-        assert!(r.starts_with("result 2 1 1"), "{r}");
+        assert_eq!(s.set(2, 1, "true"), 1);
         s.run(500);
         s.motor(false);
         set(&mut s, false);

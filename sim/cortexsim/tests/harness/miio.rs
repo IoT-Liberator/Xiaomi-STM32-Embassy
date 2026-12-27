@@ -8,6 +8,26 @@ pub const REPORT: &str = "properties_changed";
 pub const EVENT: &str = "event_occured";
 pub const BLE_SET: &str = "ble_config set";
 
+/// Only unsolicited reports. The peer's value history also includes GET
+/// replies, so it cannot establish that a property was announced.
+pub fn reported_properties(lines: &[(u64, String)]) -> Vec<((u32, u32), String)> {
+    let mut reports = Vec::new();
+    for (_, line) in lines {
+        let mut words = line.split_ascii_whitespace();
+        if words.next() != Some(REPORT) {
+            continue;
+        }
+        let fields = tokens(&words.collect::<Vec<_>>());
+        assert!(!fields.is_empty() && fields.len() % 3 == 0, "invalid property report");
+        for triple in fields.chunks_exact(3) {
+            let service = triple[0].parse().expect("numeric service");
+            let property = triple[1].parse().expect("numeric property");
+            reports.push(((service, property), triple[2].clone()));
+        }
+    }
+    reports
+}
+
 /// Build the same command for the candidate and original peers.
 pub fn read_property(siid: u32, piid: u32) -> String {
     format!("down get_properties {siid} {piid}")
@@ -27,8 +47,7 @@ pub trait MiioLink {
     /// with a host that has not probed service 91.
     fn check_startup(&mut self) {
         self.wait_line("get_down", 4000, 0).unwrap();
-        let text = self.host().lines_since("", 0).join("\r");
-        super::profile::assert_startup(&text);
+        super::profile::assert_startup(&self.host().lines);
     }
 
     /// Answer the next poll with `line`; the `result` line that follows within two seconds.
@@ -51,18 +70,20 @@ pub trait MiioLink {
     #[track_caller]
     fn get(&mut self, siid: u32, piid: u32) -> String {
         let r = self.ask(&read_property(siid, piid));
-        let t = tokens(&r.split(' ').skip(1).collect::<Vec<_>>());
-        if t[2] == "0" {
-            t[3].clone()
-        } else {
-            t[2].clone()
+        let body = r.strip_prefix(&format!("result {siid} {piid} ")).expect("wrong GET address");
+        let fields = tokens(&body.split_ascii_whitespace().collect::<Vec<_>>());
+        match fields.as_slice() {
+            [code, value] if code == "0" => value.clone(),
+            [code] if code != "0" => code.clone(),
+            _ => panic!("invalid GET reply for {siid}:{piid}"),
         }
     }
     /// The code of the answer, 0 for a value that was taken.
     #[track_caller]
     fn set(&mut self, siid: u32, piid: u32, value: &str) -> i64 {
         let r = self.ask(&write_property(siid, piid, value));
-        r.split(' ').nth(3).unwrap().parse().unwrap()
+        r.strip_prefix(&format!("result {siid} {piid} "))
+            .expect("wrong SET address").trim_end().parse().expect("invalid SET status")
     }
     /// Require the device to accept a property write.
     #[track_caller]

@@ -76,11 +76,15 @@ pub fn describes_its_filter() {
         s.property(12, piid, &format!("\"{value}\""));
     }
     assert!(s.ask("down set_properties 12 3 5").ends_with("12 3 -4003"));
-    let sent = s.b.host.lines_since("properties_changed", 0).join(" ");
-    assert!(sent.contains(&format!(" 12 1 \"{uid}\"")), "{sent}");
-    assert_eq!(sent.contains(" 12 3 "), id == "vb4", "{sent}");
-    for quiet in [" 12 2 ", " 12 4 ", " 12 5 "] {
-        assert!(!sent.contains(quiet), "{quiet} in {sent}");
+    let sent = crate::harness::miio::reported_properties(&s.b.host.lines);
+    let announced = |piid| sent.iter().any(|(key, _)| *key == (12, piid));
+    assert!(sent.contains(&((12, 1), format!("\"{uid}\""))));
+    assert_eq!(announced(3), id == "vb4");
+    if id == "vb4" {
+        assert!(sent.contains(&((12, 3), format!("\"{product}\""))));
+    }
+    for quiet in [2, 4, 5] {
+        assert!(!announced(quiet), "unexpected notification for 12:{quiet}");
     }
     // Other filters, then none. Each byte is a decimal place, 0 if no digit.
     for (page, number, bytes) in [
