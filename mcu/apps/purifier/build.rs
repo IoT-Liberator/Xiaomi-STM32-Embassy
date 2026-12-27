@@ -22,7 +22,7 @@ fn main() {
     let hardware = t.hardware().reference();
     println!("cargo:rustc-cfg=hardware=\"{}\"", hardware.id());
     if hardware == Model::Mb3 {
-        // The 3H loader needs two vector tables and a dedicated linker script.
+        // The 3H loader needs two vector tables. See boards/purifier-boards/memory.x.
         return;
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
