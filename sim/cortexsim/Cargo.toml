@@ -17,8 +17,8 @@ doctest = false
 purifier-models = { path = "../../mcu/crates/purifier-models" }
 slot-image = { path = "../../mcu/crates/slot-image" }
 # One pinned revision for both.
-cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb" }
-cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb" }
+cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "72932f296ee5d24aa9073d542d4b685ed753e706" }
+cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "72932f296ee5d24aa9073d542d4b685ed753e706" }
 
 [profile.release]
 opt-level = 3
@@ -41,3 +41,13 @@ path = "../stock-bootloader/main.rs"
 [[test]]
 name = "stock"
 path = "../stock-bootloader/startup.rs"
+
+# A simulation-only ARMv6-M probe. These models cannot be packed as slot images.
+[[test]]
+name = "f0"
+path = "../f0/scenarios/main.rs"
+
+# Reads only a pre-authorized reference through stdin on a trusted runner.
+[[example]]
+name = "smartmi-reference"
+path = "../f0/comparison/main.rs"

@@ -1,9 +1,9 @@
 //! Send a coherent change set in an idle poll. A late acknowledgement must
 //! never advance the baseline to a value the radio has not seen.
-use core::fmt::{self, Write};
+use core::fmt::Write;
 
-use super::{Link, Phase, Query, reply_deadline};
-use crate::{Frame, Properties, Value, wire::Line};
+use super::{Endpoint, Phase, Query, Session, reply_deadline};
+use crate::{Frame, Value, wire::Line};
 
 /// Service and property IDs in transmission order.
 pub type Fields = &'static [(u16, u16)];
@@ -65,9 +65,18 @@ impl ReportPlan {
     }
 }
 
-struct PendingEvent {
-    service: u16,
-    id: u16,
+/// How the endpoint produces unsolicited reports.
+pub enum ReportPolicy {
+    /// Let the endpoint format changes in its own dialect after any queued event.
+    Endpoint,
+    /// Use the common numeric encoder with a schedule for groups and events.
+    Numeric(ReportPlan),
+    /// Suppress unsolicited frames, including queued events.
+    Suppressed,
+}
+
+struct PendingEvent<E> {
+    event: E,
     report_attempted: bool,
 }
 
@@ -88,6 +97,7 @@ enum FollowUpState {
 
 struct FollowUp {
     plan: FollowUpPlan,
+    fields: Fields,
     state: FollowUpState,
 }
 
@@ -116,21 +126,30 @@ impl FollowUp {
     }
 }
 
+/// Numeric property changes and service/event pairs.
+pub type Reports<A> = Delivery<A, (u16, u16)>;
+
 /// State of the radio's view of an appliance. Keep one per session.
-pub struct Reports<A> {
+pub struct Delivery<A, E> {
     confirmed: A,
     sent: Option<A>,
-    event: Option<PendingEvent>,
+    // Until acknowledged, a value may need correction even if it equals
+    // the baseline. Retain the union of fields across consecutive losses.
+    unconfirmed: u64,
+    sent_fields: u64,
+    event: Option<PendingEvent<E>>,
     follow_up: Option<FollowUp>,
     last_idle_check_ms: Option<u64>,
 }
 
-impl<A: Properties> Reports<A> {
+impl<A: Clone, E: Copy> Delivery<A, E> {
     /// Treat the initial settings as the baseline for subsequent changes.
     pub fn new(initial: &A) -> Self {
         Self {
             confirmed: initial.clone(),
             sent: None,
+            unconfirmed: 0,
+            sent_fields: 0,
             event: None,
             follow_up: None,
             last_idle_check_ms: None,
@@ -138,7 +157,12 @@ impl<A: Properties> Reports<A> {
     }
 
     /// Drive scheduled traffic, including reports that can use idle time between polls.
-    pub fn poll(&mut self, link: &mut Link, now_ms: u64, state: &mut A) -> Option<Frame> {
+    pub fn poll<P: Endpoint<A, Event = E>>(
+        &mut self,
+        link: &mut Session<P>,
+        now_ms: u64,
+        state: &mut A,
+    ) -> Option<Frame> {
         if link.ready_for_report()
             && self
                 .follow_up
@@ -150,11 +174,15 @@ impl<A: Properties> Reports<A> {
         if let Some(frame) = link.poll(now_ms) {
             return Some(frame);
         }
-        if link.ready_for_report() && self.last_idle_check_ms != Some(now_ms) {
+        if link.ready_for_report()
+            && self.last_idle_check_ms != Some(now_ms)
+            && link.profile.owns(state)
+        {
             self.last_idle_check_ms = Some(now_ms);
-            let plan = state.report_plan(&self.confirmed)?;
-            if plan.idle_after_ms.is_some() {
-                return self.send_pending(link, now_ms, state, &plan);
+            if let ReportPolicy::Numeric(plan) = P::report_policy(state, &self.confirmed)
+                && plan.idle_after_ms.is_some()
+            {
+                return self.send_pending(link, now_ms, state, Some(&plan));
             }
         }
         None
@@ -162,9 +190,9 @@ impl<A: Properties> Reports<A> {
 
     /// Process one byte and use an empty downlink slot for change reporting.
     /// A busy radio always gets its command response first.
-    pub fn receive(
+    pub fn receive<P: Endpoint<A, Event = E>>(
         &mut self,
-        link: &mut Link,
+        link: &mut Session<P>,
         byte: u8,
         now_ms: u64,
         state: &mut A,
@@ -174,16 +202,22 @@ impl<A: Properties> Reports<A> {
         if !matches!(link.phase, Phase::Poll { .. }) {
             return reply;
         }
-        let Some(plan) = state.report_plan(&self.confirmed) else {
-            self.event = None;
-            self.sent = None;
-            self.follow_up = None;
-            state.take_event();
-            return reply;
+        let policy = P::report_policy(state, &self.confirmed);
+        let plan = match &policy {
+            ReportPolicy::Endpoint => None,
+            ReportPolicy::Numeric(plan) => Some(plan),
+            ReportPolicy::Suppressed => {
+                self.event = None;
+                self.sent = None;
+                self.follow_up = None;
+                P::take_event(state);
+                return reply;
+            }
         };
         match before {
             // Only a valid, timely "ok" leaves AwaitReport for Poll.
             Phase::AwaitReport { .. } => {
+                self.unconfirmed &= !core::mem::take(&mut self.sent_fields);
                 if let Some(sent) = self.sent.take() {
                     self.confirmed = sent;
                     if let Some(follow_up) = &mut self.follow_up {
@@ -198,7 +232,7 @@ impl<A: Properties> Reports<A> {
                 if let Some(follow_up) = &mut self.follow_up {
                     follow_up.downlink_complete(now_ms);
                 }
-                return self.send_pending(link, now_ms, state, &plan);
+                return self.send_pending(link, now_ms, state, plan);
             }
             Phase::AwaitResult { .. } => {
                 if let Some(follow_up) = &mut self.follow_up {
@@ -208,40 +242,41 @@ impl<A: Properties> Reports<A> {
             Phase::AwaitQuery {
                 query: Query::Network,
                 ..
-            } if plan.idle_after_ms.is_some() => {
-                return self.send_pending(link, now_ms, state, &plan);
+            } if plan.is_some_and(|plan| plan.idle_after_ms.is_some()) => {
+                return self.send_pending(link, now_ms, state, plan);
             }
             _ => {}
         }
         reply
     }
 
-    fn send_pending(
+    fn send_pending<P: Endpoint<A, Event = E>>(
         &mut self,
-        link: &mut Link,
+        link: &mut Session<P>,
         now_ms: u64,
         state: &mut A,
-        plan: &ReportPlan,
+        plan: Option<&ReportPlan>,
     ) -> Option<Frame> {
         if self.event.is_none() {
-            self.event = state.take_event().map(|(service, id)| PendingEvent {
-                service,
-                id,
+            self.event = P::take_event(state).map(|event| PendingEvent {
+                event,
                 report_attempted: false,
             });
         }
         if self
             .event
             .as_ref()
-            .is_some_and(|event| plan.event_first || event.report_attempted)
+            .is_some_and(|event| plan.is_none_or(|plan| plan.event_first) || event.report_attempted)
         {
             return self.send_event(link, now_ms);
         }
-        if self.event.is_some()
+        if let Some(plan) = plan
+            && self.event.is_some()
             && !plan
                 .fields
                 .iter()
-                .any(|&(s, p)| self.change_value(state, plan, s, p).is_some())
+                .enumerate()
+                .any(|(index, &(s, p))| self.change_value::<P>(state, plan, index, s, p).is_some())
         {
             return self.send_event(link, now_ms);
         }
@@ -253,25 +288,46 @@ impl<A: Properties> Reports<A> {
 
     // Keep the frame for a new change out of the follow-up call stack on small MCUs.
     #[inline(never)]
-    fn send_primary(
+    fn send_primary<P: Endpoint<A, Event = E>>(
         &mut self,
-        link: &mut Link,
+        link: &mut Session<P>,
         now_ms: u64,
         state: &A,
-        plan: &ReportPlan,
+        plan: Option<&ReportPlan>,
     ) -> Option<Frame> {
-        if plan.idle_after_ms.is_some_and(|at| now_ms < at) {
+        if plan
+            .and_then(|plan| plan.idle_after_ms)
+            .is_some_and(|at| now_ms < at)
+        {
             return None;
         }
         if let Some(event) = &mut self.event {
             // A missing report acknowledgement must not delay the event again.
             event.report_attempted = true;
         }
-        let report =
-            Self::encode(plan.fields, |s, p| self.change_value(state, plan, s, p)).ok()??;
-        self.follow_up = plan.follow_up.map(|plan| FollowUp {
-            plan,
-            state: FollowUpState::AwaitPrimary,
+        let previous = self.unconfirmed;
+        let previous_sent = core::mem::take(&mut self.sent_fields);
+        let report = if let Some(plan) = plan {
+            Self::encode(plan.fields, |index, s, p| {
+                let value = self.change_value::<P>(state, plan, index, s, p)?;
+                self.record_field(index);
+                Some(value)
+            })
+        } else {
+            P::changes(state, self)
+        };
+        let Some(report) = report else {
+            // An unformattable frame never reached the radio.
+            self.unconfirmed = previous;
+            self.sent_fields = previous_sent;
+            return None;
+        };
+        self.follow_up = plan.and_then(|plan| {
+            Some(FollowUp {
+                plan: plan.follow_up?,
+                fields: plan.fields,
+                state: FollowUpState::AwaitPrimary,
+            })
         });
         self.sent = Some(state.clone());
         link.phase = Phase::AwaitReport {
@@ -280,30 +336,70 @@ impl<A: Properties> Reports<A> {
         Some(report)
     }
 
-    fn send_event(&mut self, link: &mut Link, now_ms: u64) -> Option<Frame> {
+    fn send_event<P: Endpoint<A, Event = E>>(
+        &mut self,
+        link: &mut Session<P>,
+        now_ms: u64,
+    ) -> Option<Frame> {
         let event = self.event.as_mut()?;
-        let mut line = Line::new();
-        write!(line, "event_occured {} {}", event.service, event.id).ok()?;
+        let frame = link.profile.event(event.event)?;
         link.phase = Phase::AwaitEvent {
             deadline: reply_deadline(now_ms),
         };
         event.report_attempted = false;
-        Some(line.finish())
+        Some(frame)
     }
 
-    fn changed(&self, current: &A, read: impl Fn(&A) -> Result<Value, i32>) -> Option<Value> {
+    /// Return and remember a field when the radio might have another value.
+    /// Use the same field order throughout a session, including unavailable fields.
+    pub fn changed(
+        &mut self,
+        index: usize,
+        current: &A,
+        read: impl Fn(&A) -> Result<Value, i32>,
+    ) -> Option<Value> {
+        let value = self.changed_value(index, current, read)?;
+        self.record_field(index);
+        Some(value)
+    }
+
+    fn changed_value(
+        &self,
+        index: usize,
+        current: &A,
+        read: impl Fn(&A) -> Result<Value, i32>,
+    ) -> Option<Value> {
         let value = read(current).ok()?;
-        // If a report timed out, either endpoint may have the newer value.
-        // Include a change back to the old value in that case as well.
-        (read(&self.confirmed) != Ok(value)
-            || self
-                .sent
-                .as_ref()
-                .is_some_and(|sent| read(sent) != Ok(value)))
-        .then_some(value)
+        let bit = field_bit(index);
+        // Current lists fit. For longer lists, conservatively retransmit
+        // entries beyond the bitmap whenever a report is still outstanding.
+        let pending = self.unconfirmed & bit != 0 || (bit == 0 && self.sent.is_some());
+        (pending || read(&self.confirmed) != Ok(value)).then_some(value)
     }
 
-    fn send_follow_up(&mut self, link: &mut Link, now_ms: u64) -> Option<Frame> {
+    fn record_field(&mut self, index: usize) {
+        let bit = field_bit(index);
+        self.unconfirmed |= bit;
+        self.sent_fields |= bit;
+    }
+
+    /// Format numeric changes in the application-defined field order.
+    pub fn numeric_changes(
+        &mut self,
+        state: &A,
+        fields: Fields,
+        read: impl Fn(&A, u16, u16) -> Result<Value, i32>,
+    ) -> Option<Frame> {
+        Self::encode(fields, |index, s, p| {
+            self.changed(index, state, |a| read(a, s, p))
+        })
+    }
+
+    fn send_follow_up<P: Endpoint<A, Event = E>>(
+        &mut self,
+        link: &mut Session<P>,
+        now_ms: u64,
+    ) -> Option<Frame> {
         let follow_up = self.follow_up.as_mut()?;
         let overlap = |policy: PollConfirmation| {
             link.last_poll_at_ms
@@ -323,10 +419,16 @@ impl<A: Properties> Reports<A> {
             } => (confirmation, refresh_at_ms.is_some()),
             _ => return None,
         };
-        let report = Self::encode(follow_up.plan.fields, |s, p| {
-            self.confirmed.report_value(s, p).ok()
-        })
-        .ok()??;
+        let mut sent_fields = 0;
+        let report = Self::encode(follow_up.plan.fields, |_, s, p| {
+            let value = P::report_value(&self.confirmed, s, p).ok()?;
+            if let Some(index) = follow_up.fields.iter().position(|&field| field == (s, p)) {
+                sent_fields |= field_bit(index);
+            }
+            Some(value)
+        })?;
+        self.unconfirmed |= sent_fields;
+        self.sent_fields = sent_fields;
         let refresh_at_ms = follow_up
             .plan
             .confirmation
@@ -342,7 +444,7 @@ impl<A: Properties> Reports<A> {
         Some(report)
     }
 
-    fn confirm_follow_up(&mut self, link: &mut Link) {
+    fn confirm_follow_up<P>(&mut self, link: &mut Session<P>) {
         if let Some(follow_up) = &mut self.follow_up
             && let FollowUpState::Sent {
                 refresh_at_ms: Some(at_ms),
@@ -361,35 +463,45 @@ impl<A: Properties> Reports<A> {
         }
     }
 
-    fn change_value(&self, state: &A, plan: &ReportPlan, s: u16, p: u16) -> Option<Value> {
+    fn change_value<P: Endpoint<A, Event = E>>(
+        &self,
+        state: &A,
+        plan: &ReportPlan,
+        index: usize,
+        s: u16,
+        p: u16,
+    ) -> Option<Value> {
         if plan
             .follow_up
             .is_some_and(|follow_up| follow_up.fields.contains(&(s, p)))
         {
             None
         } else if plan.include.contains(&(s, p)) {
-            state.report_value(s, p).ok()
+            P::report_value(state, s, p).ok()
         } else {
-            self.changed(state, |a| a.report_value(s, p))
+            self.changed_value(index, state, |a| P::report_value(a, s, p))
         }
     }
 
     fn encode(
         fields: Fields,
-        read: impl Fn(u16, u16) -> Option<Value>,
-    ) -> Result<Option<Frame>, fmt::Error> {
+        mut read: impl FnMut(usize, u16, u16) -> Option<Value>,
+    ) -> Option<Frame> {
         let mut values = fields
             .iter()
-            .filter_map(|&(s, p)| read(s, p).map(|v| (s, p, v)));
-        let Some(first) = values.next() else {
-            return Ok(None);
-        };
+            .enumerate()
+            .filter_map(|(index, &(s, p))| read(index, s, p).map(|v| (s, p, v)));
+        let first = values.next()?;
         let mut line = Line::new();
-        line.write_str("properties_changed")?;
+        line.write_str("properties_changed").ok()?;
         for (s, p, value) in core::iter::once(first).chain(values) {
-            write!(line, " {s} {p} ")?;
-            line.value(value)?;
+            write!(line, " {s} {p} ").ok()?;
+            line.value(value).ok()?;
         }
-        Ok(Some(line.finish()))
+        Some(line.finish())
     }
+}
+
+fn field_bit(index: usize) -> u64 {
+    1_u64.checked_shl(index as u32).unwrap_or(0)
 }

@@ -4,13 +4,74 @@ use queries::Queries;
 pub use queries::{MetadataCadence, Query, Schedule, StartupPoll};
 
 use crate::wire::Line;
-use crate::{Frame, Identity, Properties, identity::Announcement, numeric};
-pub use reports::{Fields, FollowUpPlan, FollowUpTiming, PollConfirmation, ReportPlan, Reports};
+use crate::{Announcement, Frame, Identity, Value};
+pub use reports::{
+    Delivery, Fields, FollowUpPlan, FollowUpTiming, PollConfirmation, ReportPlan, ReportPolicy,
+    Reports,
+};
+
+/// A protocol's startup sequence and identity policy.
+pub trait Handshake: Copy {
+    /// Ordered, individually acknowledged announcements.
+    const DEFAULT_ORDER: &'static [Announcement] = &[
+        Announcement::Model,
+        Announcement::Version,
+        Announcement::Ble,
+    ];
+    /// Exchange network state with the host after startup and on changes.
+    const NETWORK: bool = false;
+
+    /// A profile may use a shorter sequence or a different order.
+    fn announcements(self) -> &'static [Announcement] {
+        Self::DEFAULT_ORDER
+    }
+
+    /// Format one announcement, including its carriage return.
+    fn announce(self, field: Announcement) -> Option<Frame>;
+}
+
+/// Protocol-specific command and notification handling. The session owns
+/// the deadlines and ACKs, so an endpoint never advances them on its own.
+pub trait Endpoint<A>: Handshake {
+    /// Retained until a timely ACK.
+    type Event: Copy;
+
+    /// Reject a command for a different appliance.
+    fn owns(self, unit: &A) -> bool;
+
+    /// Update the host network state for protocols that request it.
+    fn set_cloud(self, _unit: &mut A, _connected: bool) {}
+
+    /// Record the country code returned by a scheduled metadata query.
+    fn set_country(self, _unit: &mut A, _country: &str) {}
+
+    /// Respond to a solicited command. The full line is available for numeric parsing.
+    fn respond(self, unit: &mut A, line: &str, command: &str) -> Option<Frame>;
+
+    /// Consume the next event when there is space to retain it.
+    fn take_event(unit: &mut A) -> Option<Self::Event>;
+
+    /// Encode the pending event for this protocol.
+    fn event(self, event: Self::Event) -> Option<Frame>;
+
+    /// Select how reports are produced for the current state.
+    fn report_policy(_unit: &A, _confirmed: &A) -> ReportPolicy {
+        ReportPolicy::Endpoint
+    }
+
+    /// Read a value for a scheduled numeric report.
+    fn report_value(_unit: &A, _siid: u16, _piid: u16) -> Result<Value, i32> {
+        Err(crate::code::NOT_FOUND)
+    }
+
+    /// Format an endpoint-specific report relative to the acknowledged baseline.
+    fn changes(unit: &A, history: &mut Delivery<A, Self::Event>) -> Option<Frame>;
+}
 
 #[derive(Clone, Copy)]
 enum Phase {
     AwaitIdentity {
-        sent: Announcement,
+        sent: usize,
         deadline: u64,
     },
     Poll {
@@ -35,10 +96,13 @@ enum Phase {
     },
 }
 
+/// Standard numeric session with a network query after identity.
+pub type Link = Session<Identity>;
+
 /// MCU side of a UART session. A bare command cannot change state before a `get_down` poll.
 /// The caller supplies monotonic milliseconds and handles transmission of returned frames.
-pub struct Link {
-    identity: Identity,
+pub struct Session<P> {
+    profile: P,
     phase: Phase,
     identity_started: bool,
     startup_poll_at_ms: u64,
@@ -49,17 +113,17 @@ pub struct Link {
     discard_line: bool,
 }
 
-impl Link {
+impl<P: Handshake> Session<P> {
     /// One identity for the life of the connection.
-    pub const fn new(identity: Identity) -> Self {
-        Self::with_schedule(identity, Schedule::BASIC)
+    pub const fn new(profile: P) -> Self {
+        Self::with_schedule(profile, Schedule::BASIC)
     }
 
     /// Use the selected radio's metadata requests and poll intervals.
-    pub const fn with_schedule(identity: Identity, schedule: Schedule) -> Self {
+    pub const fn with_schedule(profile: P, schedule: Schedule) -> Self {
         Self {
             queries: Queries::new(schedule),
-            identity,
+            profile,
             phase: Phase::Poll { at: 0 },
             identity_started: false,
             startup_poll_at_ms: match schedule.startup_poll {
@@ -85,7 +149,7 @@ impl Link {
                     && self.queries.schedule.startup.is_empty()
                     && self.queries.schedule.metadata.is_some() =>
             {
-                let query = self.queries.periodic(now_ms)?;
+                let query = self.queries.periodic(now_ms, P::NETWORK)?;
                 self.query(query, now_ms)
             }
             Phase::AwaitDown { deadline }
@@ -104,12 +168,10 @@ impl Link {
     /// Feed one radio UART byte. Only complete CR-terminated lines are interpreted.
     /// A handler for a different model cannot service this session.
     /// A returned response belongs to the current exchange and should be sent before polling.
-    pub fn receive(
-        &mut self,
-        byte: u8,
-        now_ms: u64,
-        properties: &mut impl Properties,
-    ) -> Option<Frame> {
+    pub fn receive<A>(&mut self, byte: u8, now_ms: u64, properties: &mut A) -> Option<Frame>
+    where
+        P: Endpoint<A>,
+    {
         if byte != b'\r' {
             if self.discard_line || (self.len == 0 && byte == b'\n') {
                 return None;
@@ -133,8 +195,12 @@ impl Link {
         let line = core::str::from_utf8(&self.rx[..len]).ok()?;
         match self.phase {
             Phase::AwaitIdentity { sent, deadline } if now_ms < deadline && line == "ok" => {
-                if let Some(next) = sent.next() {
-                    return self.announce(next, now_ms);
+                if sent + 1 < self.profile.announcements().len() {
+                    return self.announce(sent + 1, now_ms);
+                }
+                if !P::NETWORK && self.queries.schedule.startup.is_empty() {
+                    self.schedule_poll(now_ms);
+                    return None;
                 }
                 self.next_query(now_ms)
             }
@@ -142,8 +208,9 @@ impl Link {
                 query,
                 deadline,
                 poll_at,
-            } if now_ms < deadline && properties.model() == self.identity.model => {
-                self.queries.accept(now_ms, query, line, properties)?;
+            } if now_ms < deadline && self.profile.owns(properties) => {
+                self.queries
+                    .accept(now_ms, query, line, self.profile, properties)?;
                 let schedule = self.queries.schedule;
                 if matches!(query, Query::Mac | Query::Country)
                     && (schedule.metadata.is_none() || !schedule.startup.is_empty())
@@ -176,16 +243,15 @@ impl Link {
                 self.schedule_poll(now_ms);
                 None
             }
-            Phase::AwaitDown { deadline }
-                if now_ms < deadline && properties.model() == self.identity.model =>
-            {
+            Phase::AwaitDown { deadline } if now_ms < deadline && self.profile.owns(properties) => {
                 let command = line.strip_prefix("down ")?;
-                if let Some(token) = command.strip_prefix("MIIO_net_change ")
+                if P::NETWORK
+                    && let Some(token) = command.strip_prefix("MIIO_net_change ")
                     && let Some(net) = miio_device::parse_network_reply(token.as_bytes())
                 {
                     let online = net == miio_device::NetState::Cloud;
                     self.queries.network(now_ms, online);
-                    properties.set_cloud(online);
+                    self.profile.set_cloud(properties, online);
                     self.schedule_poll(now_ms);
                     return None;
                 }
@@ -195,7 +261,7 @@ impl Link {
                         None
                     }
                     _ => {
-                        let frame = self.respond(line, command, properties)?;
+                        let frame = self.profile.respond(properties, line, command)?;
                         self.phase = Phase::AwaitResult {
                             deadline: reply_deadline(now_ms),
                         };
@@ -207,22 +273,10 @@ impl Link {
         }
     }
 
-    fn respond(
-        &self,
-        line: &str,
-        command: &str,
-        properties: &mut impl Properties,
-    ) -> Option<Frame> {
-        match command {
-            "MIIO_model_req" => Announcement::Model.frame(self.identity),
-            "MIIO_mcu_version_req" => Announcement::Version.frame(self.identity),
-            _ => numeric::reply(line, properties),
-        }
-    }
-
-    fn announce(&mut self, sent: Announcement, now_ms: u64) -> Option<Frame> {
+    fn announce(&mut self, sent: usize, now_ms: u64) -> Option<Frame> {
         self.discard_partial_line();
-        let frame = sent.frame(self.identity)?;
+        let field = *self.profile.announcements().get(sent)?;
+        let frame = self.profile.announce(field)?;
         self.phase = Phase::AwaitIdentity {
             sent,
             deadline: reply_deadline(now_ms),
@@ -241,7 +295,7 @@ impl Link {
             let schedule = self.queries.schedule;
             if now_ms >= schedule.announce_ms {
                 self.identity_started = true;
-                return self.announce(Announcement::Model, now_ms);
+                return self.announce(0, now_ms);
             }
             if now_ms >= self.startup_poll_at_ms {
                 let poll = schedule.startup_poll?;
@@ -250,7 +304,7 @@ impl Link {
             }
             return None;
         }
-        let query = self.queries.next(now_ms);
+        let query = self.queries.next(now_ms, P::NETWORK);
         self.query(query, now_ms)
     }
 

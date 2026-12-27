@@ -21,35 +21,58 @@ pub trait UartTx {
 ///     frame.write_str("extra\r").unwrap();
 /// }
 /// ```
-pub struct Frame(Line);
+pub struct Frame {
+    line: Line,
+    // Some(0) distinguishes a valid, non-persistent SET from a GET or rejection.
+    accepted: Option<u8>,
+}
 
 /// Only a line under construction can be written to.
-pub(crate) struct Line {
+pub struct Line {
     data: [u8; CAPACITY],
     len: usize,
 }
 
+impl Default for Line {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Line {
-    pub(crate) const fn new() -> Self {
+    /// Start an empty reply with one byte reserved for its terminator.
+    pub const fn new() -> Self {
         Self {
             data: [0; CAPACITY],
             len: 0,
         }
     }
 
-    pub(crate) fn from_line(line: &str) -> Option<Frame> {
+    /// Frame one complete reply if it fits.
+    pub fn from_line(line: &str) -> Option<Frame> {
         let mut frame = Self::new();
         frame.write_str(line).ok()?;
         Some(frame.finish())
     }
 
-    pub(crate) fn finish(mut self) -> Frame {
-        self.data[self.len] = b'\r';
-        self.len += 1;
-        Frame(self)
+    /// Seal the line. No further fields can be appended.
+    pub fn finish(self) -> Frame {
+        self.finish_set(None)
     }
 
-    pub(crate) fn value(&mut self, value: Value) -> fmt::Result {
+    /// Seal a reply with the union of accepted fields, or None when no
+    /// write was accepted. This also preserves a valid zero field mask.
+    pub fn finish_set(mut self, accepted: Option<u8>) -> Frame {
+        self.data[self.len] = b'\r';
+        self.len += 1;
+        Frame {
+            line: self,
+            accepted,
+        }
+    }
+
+    /// Append a scalar in the UART representation shared by both dialects.
+    pub fn value(&mut self, value: Value) -> fmt::Result {
         match value {
             Value::Bool(value) => write!(self, "{value}"),
             Value::Int(value) => write!(self, "{value}"),
@@ -73,9 +96,19 @@ impl Line {
 }
 
 impl Frame {
+    /// Whether this frame acknowledges at least one successful SET.
+    pub fn accepted_set(&self) -> bool {
+        self.accepted.is_some()
+    }
+
+    /// Union of application field masks for accepted properties.
+    pub fn field_mask(&self) -> u8 {
+        self.accepted.unwrap_or(0)
+    }
+
     /// Exact bytes to transmit.
     pub fn as_bytes(&self) -> &[u8] {
-        &self.0.data[..self.0.len]
+        &self.line.data[..self.line.len]
     }
 
     /// Hand off a complete frame to the UART adapter.
@@ -87,7 +120,9 @@ impl Frame {
 impl Write for Line {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         let end = self.len + text.len();
-        if end > miio_device::LINE_MAX {
+        // The only terminator is the CR supplied by finish(), even when
+        // a caller formats model identifiers or named fields directly.
+        if end > miio_device::LINE_MAX || text.bytes().any(|b| matches!(b, b'\r' | b'\n')) {
             return Err(fmt::Error);
         }
         self.data[self.len..end].copy_from_slice(text.as_bytes());

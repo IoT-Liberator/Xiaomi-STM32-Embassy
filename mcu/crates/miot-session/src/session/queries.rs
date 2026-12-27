@@ -1,6 +1,6 @@
 //! Optional requests to the radio. A missing metadata reply must never
 //! prevent the next command poll or make a command valid outside a poll.
-use crate::Properties;
+use super::Endpoint;
 
 /// Radio metadata requested after the identity exchange.
 #[derive(Clone, Copy)]
@@ -109,16 +109,18 @@ impl Queries {
         }
     }
 
-    pub fn next(&mut self, now: u64) -> Query {
-        if let Some((&query, rest)) = self.schedule.startup.split_first() {
+    pub fn next(&mut self, now: u64, network: bool) -> Query {
+        while let Some((&query, rest)) = self.schedule.startup.split_first() {
             self.schedule.startup = rest;
-            return query;
+            if network || !matches!(query, Query::Network) {
+                return query;
+            }
         }
-        self.periodic(now).unwrap_or(Query::Poll)
+        self.periodic(now, network).unwrap_or(Query::Poll)
     }
 
-    pub fn periodic(&mut self, now: u64) -> Option<Query> {
-        if now >= self.network_at {
+    pub fn periodic(&mut self, now: u64, network: bool) -> Option<Query> {
+        if network && now >= self.network_at {
             self.network(now, false);
             return Some(Query::Network);
         }
@@ -138,12 +140,13 @@ impl Queries {
             };
     }
 
-    pub fn accept(
+    pub fn accept<A>(
         &mut self,
         now: u64,
         query: Query,
         line: &str,
-        state: &mut impl Properties,
+        profile: impl Endpoint<A>,
+        state: &mut A,
     ) -> Option<()> {
         match query {
             Query::Poll => return None,
@@ -155,13 +158,13 @@ impl Queries {
                 if code.len() != 2 || !code.bytes().all(|b| b.is_ascii_uppercase()) {
                     return None;
                 }
-                state.set_country(code);
+                profile.set_country(state, code);
             }
             Query::Network => {
                 let net = miio_device::parse_network_reply(line.as_bytes())?;
                 let online = net == miio_device::NetState::Cloud;
                 self.network(now, online);
-                state.set_cloud(online);
+                profile.set_cloud(state, online);
             }
             Query::Time => {
                 line.parse::<u32>().ok()?;

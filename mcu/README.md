@@ -15,9 +15,11 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
 | [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
 | [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment board simulations](../sim/cortexsim/firmware/segmented/README.md) |
+| [apps/humidifier/](apps/humidifier/) | Smartmi humidifier ca4 simulation |
+| [apps/fan/](apps/fan/) | Smartmi fan simulations for za3, za4 and za5 |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
 
-`cargo xtask test` runs host tests across eight profiles. `cargo xtask fmt --check`
+`cargo xtask test` runs the host workspace tests. `cargo xtask fmt --check`
 checks formatting. `cargo xtask lint` covers the host workspace and all five OLED boards.
 
 A selector names a product. Products sharing a hardware design reuse its
@@ -42,10 +44,25 @@ build time while retaining the control loop and motor supervision.
 The [product definition](crates/purifier-models/src/lib.rs) lists the integration
 points and the [output profile](apps/purifier/src/model.rs) selects policies.
 
-Reserve `apps/humidifier` and `apps/fan` for their own control loops when
-those families are implemented. The fan driver under `purifier-boards`
-drives a purifier motor. A standalone fan is a separate appliance. Share
-peripheral drivers and protocol codecs where the hardware and dialect match.
+The humidifier and standalone fan libraries have their own settings and
+[board observations](boards/smartmi-f0/src/lib.rs). The
+[Smartmi link](crates/smartmi-link/src/session.rs) chooses the announcement
+order and dialect. It shares [framing, acknowledgements and numeric transactions](crates/miot-session/src/lib.rs)
+with the segment display controllers. The [fan and humidifier simulator](../sim/f0/README.md)
+runs the fans and humidifier from a simulated
+reset with a host-supplied vector table. All four start off and have no actuator
+outputs. These models are absent from the slot-image and build selectors.
+The inspected applications have Cortex-M0 code, a nominal 48 MHz clock and
+vector base `0x08002000`. The exact silicon and loader are unconfirmed.
+
+To run the application and UART fixtures, or check the libraries against the
+generic Cortex-M0 compiler target, run the following commands.
+
+```sh
+cargo test --locked -p humidifier -p humidifier-boards -p fan -p fan-boards -p smartmi-link -p miot-session
+cargo check --locked --target thumbv6m-none-eabi \
+    -p humidifier -p humidifier-boards -p fan -p fan-boards -p smartmi-link -p miot-session
+```
 
 The [purifier application](apps/purifier/src/lib.rs) shares the same controller,
 requests and [speed profiles](crates/profiles/src/lib.rs) across seven products.
