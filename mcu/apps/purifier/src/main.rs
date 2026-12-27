@@ -8,7 +8,7 @@
 //! All OLED boards use `purifier_runtime::Cycle` and the motor task in `motor.rs`.
 //! For control through the PWM registers see `motor.rs`. For the installed
 //! version over MIIO see `crates/link-service/src/version.rs`. Model registration
-//! starts at `crates/slot-image/src/product.rs`. Paths are relative to mcu/.
+//! starts at `crates/purifier-models/src/lib.rs`. Paths are relative to mcu/.
 #![no_std]
 #![no_main]
 

@@ -1,7 +1,7 @@
 //! One application, built with exactly one board feature.
 use crate::cargo::{self, CargoOpts, TARGET};
 use anyhow::Result;
-pub use slot_image::Model as Board;
+pub use purifier_models::Model as Board;
 
 pub const APP: &str = "purifier";
 const BOARDS: &str = "purifier-boards";

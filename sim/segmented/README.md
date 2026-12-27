@@ -20,7 +20,12 @@ Auto bands in both directions, Favorite limits, the two 3C key layouts,
 4 Lite display wake, locked controls and rejected firmware update requests.
 The [ARM scenarios](scenarios.rs) boot each ELF through its vector table,
 reject all three update requests on the radio UART, resume normal polling
-and receive H44 samples on the other UART.
+and receive H44 samples on the other UART. The tests compare the entire
+flash before and after each refusal, check for unwanted fan starts and
+EEPROM writes, and require an empty strict-access log. A stream of corrupt
+frames must leave the last sample intact, then let it expire. Good frames
+restore the reading and the Auto command. On 4 Lite a valid climate frame
+must also restore the readings after a CRC error.
 They observe the digits, timer output, touch of the mode key, filter door,
 stalled feedback and recovery policy. Only 4 Lite uses the climate sensor.
 The [private comparison](../comparison/README.md) runs an independent set

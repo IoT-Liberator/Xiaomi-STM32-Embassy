@@ -119,5 +119,7 @@ fn gaps(what: &str, steps: bool) -> f64 {
     }
     assert_eq!(u.resets(), 0, "{} {what}: a reset", u.id);
     assert!(times.len() > 100, "{what}: only {} writes", times.len());
+    // A task that stops writing near the end must not shorten its worst gap.
+    times.push(both!(u, b => b.mcu.ns()) as f64 / 1e6);
     times.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max)
 }

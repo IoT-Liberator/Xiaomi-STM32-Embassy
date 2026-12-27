@@ -3,10 +3,8 @@
 //! The program image as the original bootloaders take it: its header, checksums and limits. The
 //! packer seals images with it, the updates of the controller check them.
 //!
-//! The product registry lives in `product.rs`. Keeping the selector and
-//! its image layout together lets the build script, firmware, packer and
-//! simulator agree on a target without pulling the HAL into host tools.
-//! See [Model] for the steps to register a product, including its tests.
+//! Model and hardware selection, transfer envelopes and their regression
+//! tests live in crates/purifier-models/src/lib.rs. This codec has no board dependency.
 
 /// Size of the CRC and length words.
 pub const HEADER_LEN: usize = 8;
@@ -131,7 +129,11 @@ pub fn crc(data: &[u8]) -> u32 {
     c.update(data);
     c.finish()
 }
-fn word(data: &[u8], offset: usize) -> u32 {
+/// Read one little-endian word after checking the containing image.
+///
+/// # Panics
+/// Panics if fewer than four bytes remain at the given offset.
+pub fn word(data: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
 }
 /// Write the header and validate a complete image.
@@ -372,6 +374,3 @@ mod tests {
         assert!(verify(&img, &LAYOUT).is_ok());
     }
 }
-
-pub mod product;
-pub use product::{Hardware, Model};

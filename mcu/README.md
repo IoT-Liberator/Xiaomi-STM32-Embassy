@@ -21,7 +21,7 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 checks formatting. `cargo xtask lint` covers the host workspace and all five boards.
 
 A selector names a product. Products sharing a hardware design reuse its
-[pin map](boards/purifier-boards/src/board/). The [model registry](crates/slot-image/src/product.rs)
+[pin map](boards/purifier-boards/src/board/). The [model registry](crates/purifier-models/src/lib.rs)
 lists four firmware edits and three regression edits for a compatible model.
 The application feature selects the product and enables its physical board.
 [build.rs](apps/purifier/build.rs) derives the hardware configuration for tasks,
@@ -39,7 +39,7 @@ Use one application per appliance family. A purifier with or without a panel
 belongs in `apps/purifier`. All current targets use a panel. A first headless
 target will need to omit panel resources, input handling and display tasks at
 build time while retaining the control loop and motor supervision.
-The [product definition](crates/slot-image/src/product.rs) lists the integration
+The [product definition](crates/purifier-models/src/lib.rs) lists the integration
 points and the [output profile](apps/purifier/src/model.rs) selects policies.
 
 Reserve `apps/humidifier` and `apps/fan` for their own control loops when

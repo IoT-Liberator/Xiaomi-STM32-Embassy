@@ -1,5 +1,5 @@
 //! Select the task layout by hardware and link the image for this product.
-use slot_image::product::Model;
+use purifier_models::Model;
 use std::{env, fs, path::PathBuf};
 fn main() {
     let variants: Vec<_> = Model::ALL

@@ -14,6 +14,7 @@ doctest = false
 
 [dependencies]
 # Share the build inventory. Expected behavior comes from the scenarios and tests/functions/model_expectations.md.
+purifier-models = { path = "../../mcu/crates/purifier-models" }
 slot-image = { path = "../../mcu/crates/slot-image" }
 # One pinned revision for both.
 cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "dc4942ab497ac0fa2645a46102bbe2ba0b2b26cb" }

@@ -1104,12 +1104,12 @@ dependencies = [
  "purifier-boards",
  "purifier-core",
  "purifier-f0-boards",
+ "purifier-models",
  "purifier-profiles",
  "purifier-runtime",
  "purifier-sensors",
  "purifier-storage",
  "purifier-ui",
- "slot-image",
 ]
 
 [[package]]
@@ -1126,6 +1126,7 @@ dependencies = [
  "embassy-time",
  "embedded-io 0.7.1",
  "purifier-core",
+ "purifier-models",
  "purifier-profiles",
  "slot-image",
 ]
@@ -1143,12 +1144,19 @@ name = "purifier-f0-boards"
 version = "0.9.4"
 
 [[package]]
+name = "purifier-models"
+version = "0.9.4"
+dependencies = [
+ "slot-image",
+]
+
+[[package]]
 name = "purifier-profiles"
 version = "0.9.4"
 dependencies = [
  "miio-device",
  "purifier-core",
- "slot-image",
+ "purifier-models",
 ]
 
 [[package]]
@@ -1703,6 +1711,7 @@ dependencies = [
  "clap",
  "object",
  "purifier-boards",
+ "purifier-models",
  "serde_json",
  "slot-image",
 ]

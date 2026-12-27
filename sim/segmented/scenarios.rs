@@ -17,6 +17,7 @@ fn start(id: &str, permitted: bool) -> ProductBoard {
         },
     )
     .unwrap();
+    board.mcu.sys.strict.on.set(true);
     if permitted {
         firmware_scenarios::enable_f0_simulation(&mut board.mcu);
     }
@@ -38,6 +39,10 @@ fn run(b: &mut ProductBoard, ms: u64) {
             .borrow()
             .first()
             .map(|e| (e.addr, e.write))
+    );
+    assert!(
+        b.mcu.sys.strict.errors.borrow().is_empty(),
+        "unexpected peripheral access"
     );
     assert!(b.reset_log.is_empty());
 }
@@ -62,9 +67,13 @@ fn ask(b: &mut ProductBoard, cmd: &str, expected: &str) {
 
 fn reject_updates(b: &mut ProductBoard, expected_hz: u32) {
     // A simulation profile must reject every loader request and keep polling.
+    let flash = firmware_scenarios::FlashSnapshot::capture(&b.mcu);
+    let starts = b.fan.borrow().run_episodes;
     for command in ["update_fw", "update_fw auto", "update_fw force"] {
         ask(b, command, "error \"command error\" -5001");
         assert_eq!(b.fan.borrow().clock_hz(), expected_hz);
+        assert_eq!(b.fan.borrow().run_episodes, starts);
+        flash.check(&b.mcu, &[]);
         assert_eq!(b.ee.borrow().data_writes, 0);
     }
 }
@@ -111,6 +120,7 @@ fn exercise(id: &str, hz: u32) {
         b.host.lines
     );
     assert_eq!(b.fan.borrow().clock_hz(), 0);
+    assert_eq!(b.fan.borrow().run_episodes, 0);
     reject_updates(&mut b, 0);
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     run(&mut b, 2000);
@@ -143,6 +153,9 @@ fn exercise(id: &str, hz: u32) {
         b.sht4x.as_ref().unwrap().borrow_mut().corrupt_crc = true;
         run(&mut b, 1200);
         ask(&mut b, "get_properties 3 1", "result 3 1 -4004");
+        b.sht4x.as_ref().unwrap().borrow_mut().corrupt_crc = false;
+        run(&mut b, 1200);
+        ask(&mut b, "get_properties 3 1 3 7", "result 3 1 0 47 3 7 0 22");
     }
     b.set_key(usize::from(id != "mb4"), true);
     run(&mut b, 200);

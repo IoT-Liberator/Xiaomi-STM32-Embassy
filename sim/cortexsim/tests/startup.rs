@@ -6,7 +6,7 @@ use harness::{
     image, profile,
     unit::{both, MiioLink, Unit},
 };
-use slot_image::Hardware;
+use purifier_models::Hardware;
 
 /// Independent of the firmware layout. Include the last partial 16-byte read.
 fn settings_chunks(board: Hardware) -> u64 {

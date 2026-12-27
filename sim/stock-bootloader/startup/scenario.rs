@@ -80,7 +80,7 @@ impl<B: Machine> Experiment<'_, B> {
             .lines
             .iter()
             .map(|(_, text)| text.as_str());
-        if !messages.any(|line| line == identity) {
+        if messages.find(|line| line.starts_with("model ")) != Some(identity.as_str()) {
             return Err("wrong or missing model");
         }
         let version = messages
@@ -99,6 +99,10 @@ impl<B: Machine> Experiment<'_, B> {
             return Ok(observation);
         }
 
+        observation.startup_hz = self.board.clock();
+        observation.startup_starts = episodes(self.board)
+            .try_into()
+            .map_err(|_| "invalid startup count")?;
         let (s, p) = self.profile.power;
         let reply = self.request(write_property(s, p, "true"))?;
         if reply != format!("result {s} {p} 0") {
@@ -116,7 +120,16 @@ impl<B: Machine> Experiment<'_, B> {
             .map_err(|_| "invalid particle reading")?;
         observation.running = self.board.clock();
         door(self.board, true);
-        self.run_for(1500)?;
+        // A 2 Hz idle signal is present on two reference revisions. Measure
+        // the first quiet sample and keep checking for a return to drive.
+        for elapsed in 1..=1500 {
+            self.run_for(1)?;
+            if self.board.clock() <= 2 {
+                observation.stop_ms.get_or_insert(elapsed);
+            } else if observation.stop_ms.is_some() {
+                observation.resumed_open = true;
+            }
+        }
         observation.open = self.board.clock();
         observation.off = !self.power()?;
         let starts = episodes(self.board);

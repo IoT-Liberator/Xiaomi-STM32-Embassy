@@ -28,7 +28,6 @@ link-service.workspace = true
 miio-device.workspace = true
 
 drv-pms.workspace = true
-slot-image = { workspace = true, optional = true }
 
 [target.'cfg(all(target_arch = "arm", target_has_atomic = "32"))'.dependencies]
 defmt.workspace = true
@@ -47,7 +46,7 @@ purifier-storage.workspace = true
 workspace = true
 
 # One selector per product. Products can share the same purifier-boards feature.
-# See Model::hardware in crates/slot-image/src/product.rs and MODEL in src/model.rs.
+# See Model::hardware in crates/purifier-models/src/lib.rs and MODEL in src/model.rs.
 [features]
 mb3 = ["board", "purifier-boards/mb3"]
 meb1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/meb1"]
@@ -55,10 +54,10 @@ mb5 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/m
 vb4 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/vb4"]
 za1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/za1"]
 # What a board needs beside the logic that the host tests.
-board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-boards", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors", "dep:slot-image"]
+board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-boards", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors"]
 
 [build-dependencies]
-slot-image.workspace = true
+purifier-models.workspace = true
 
 [[bin]]
 name = "purifier"

@@ -1,9 +1,9 @@
 //! Independent expectations for shared CortexSim scenarios. Only the selector
-//! comes from slot-image. Values here must remain independent of firmware profiles.
+//! comes from purifier-models. Values here must remain independent of firmware profiles.
 //! For the external board and the simulated peripherals see image.rs and peripherals.rs.
 
 use super::unit::Unit;
-use slot_image::{Hardware, Model};
+use purifier_models::{Hardware, Model};
 
 /// Which board to simulate, which column to test, and what the device must call itself.
 /// Keep these expectations independent of the application's profile and pin selection.

@@ -28,6 +28,24 @@ differences. They do not exempt a candidate from the zero-clock requirement.
 | 3C | mb4a | Application | Simulation ELF | [Separate mode key and refusal of updates](../segmented/scenarios.rs) |
 | 4 Lite | rmb1 | Application | Simulation ELF | [Climate CRC, mode key and refusal of updates](../segmented/scenarios.rs) |
 
+### Contact timing
+
+Before the first ON request both images must have zero starts and a
+zero clock. After opening the contact the harness samples the clock
+every millisecond for 1.5 s. It records the first sample at or below
+2 Hz and fails if a subsequent sample returns to drive. The exact
+reference times in the [oracle](../stock-bootloader/startup/oracle.rs)
+identify this input sequence and polling phase. They are reproducibility
+checks for the pinned files. They do not measure worst-case latency,
+rotor standstill or a physical safety limit.
+
+All eight candidates must reach idle on the first sample, remain at
+zero at the end of the opening and stay off after closure. The controller
+deliberately stops driving immediately instead of waiting for the
+original polling interval. The reference behaviour is recorded separately
+from confirmed original defects. The test then requests a fresh start
+and a normal stop on both sides.
+
 The [packed OLED scenarios](../cortexsim/README.md) cover additional timing,
 faults, persistence and gestures on the candidate. Their results are separate
 from the paired observations. With application-only originals the actual loader,

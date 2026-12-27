@@ -20,6 +20,7 @@ hal = ["dep:embassy-sync", "dep:embassy-executor", "dep:display-core", "dep:emba
 
 [dependencies]
 drv-i2c-v1 = { workspace = true, optional = true }
+purifier-models.workspace = true
 slot-image.workspace = true
 critical-section = { workspace = true, optional = true, features = ["restore-state-u8"] }
 embassy-sync = { workspace = true, optional = true }

@@ -27,7 +27,7 @@ Keep the target identity with the file throughout distribution.
 
 ## Transfers of the other four models
 
-[The transfer codec](../mcu/crates/slot-image/src/product.rs) reads the
+[The transfer codec](../mcu/crates/purifier-models/src/lib.rs) reads the
 following layouts. CRC fields are little-endian. The outer CRC covers all
 preceding bytes, including any inner checksums.
 
@@ -114,7 +114,7 @@ From `mcu`, run `cargo xtask pack` to build the application and write
 are filled with `0xff`. The length is padded to at least `0x1001` bytes, then rounded up to a
 multiple of four; the shortest output is therefore `0x1004` bytes. The packer verifies the bytes read back from disk.
 
-Run host checks with `cargo test -p slot-image -p xtask -p purifier-boards` from
+Run host checks with `cargo test -p purifier-models -p slot-image -p xtask -p purifier-boards` from
 `mcu`. The [loader tests](../sim/stock-bootloader/README.md) explain the private capture and the simulations that run without it.
 
 ### Startup and validation

@@ -93,7 +93,7 @@ impl Source {
             return file(&format!("{}_ELF", self.prefix));
         }
         let pack = file(&format!("{}_PACK", self.prefix))?;
-        let model: slot_image::Model = profile.parse().map_err(|_| "unknown image profile")?;
+        let model: purifier_models::Model = profile.parse().map_err(|_| "unknown image profile")?;
         model
             .verify(&pack)
             .map_err(|_| "invalid candidate transfer")?;

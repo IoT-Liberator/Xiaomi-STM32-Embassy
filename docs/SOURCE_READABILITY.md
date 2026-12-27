@@ -15,7 +15,7 @@ With the fault displayed and door closed, holding Touch for three seconds and [r
 Every OLED image enters [the same runtime](../mcu/apps/purifier/src/runtime/ports.rs).
 The 3H has to accept commands during the full EEPROM read. The
 [shared bus](../mcu/apps/purifier/src/runtime/shared_bus.rs) lets climate samples
-and tag reads in between two chunks of that read. The [settings adapter](../mcu/apps/purifier/src/storage/settings/calibration.rs)
+and tag reads in between two chunks of that read. The [settings adapter](../mcu/apps/purifier/src/storage/settings/full_image.rs)
 restores only fields untouched by live requests. Boards that read a
 [prefix](../mcu/apps/purifier/src/storage/settings/prefix.rs) complete restoration
 before their first control pass.

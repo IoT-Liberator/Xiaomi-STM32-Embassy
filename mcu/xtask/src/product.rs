@@ -2,7 +2,7 @@
 use crate::{Task, size};
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection, ObjectSymbol};
-use slot_image::product::Model;
+use purifier_models::Model;
 use std::{fs, path::Path};
 
 fn audit(t: Model, bytes: &[u8], budget: Option<u32>) -> Result<()> {

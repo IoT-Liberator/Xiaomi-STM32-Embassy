@@ -143,6 +143,8 @@ impl Unit {
 /// The whole of our own packed file, or a small one for a build that is not packed.
 pub fn takes_a_whole_file_and_marks_it() {
     let mut u = Unit::new();
+    let flash = firmware_scenarios::FlashSnapshot::capture(&u.sim.b.mcu);
+    let writes = u.sim.b.ee.borrow().data_writes;
     let (f, own) = (image::file().unwrap_or_else(|| file(5000)), u.own());
     u.offer();
     u.ready();
@@ -153,6 +155,8 @@ pub fn takes_a_whole_file_and_marks_it() {
     u.run(1500);
     assert_eq!(u.sim.resets(), ["SYSRESETREQ"]);
     u.check(&f, true, "a whole file");
+    flash.check(&u.sim.b.mcu, &[MARK..OWN, AREA..0x0808_0000]);
+    assert_eq!(u.sim.b.ee.borrow().data_writes, writes, "EEPROM writes during update");
     u.runs_again(&own, "a whole file");
 }
 

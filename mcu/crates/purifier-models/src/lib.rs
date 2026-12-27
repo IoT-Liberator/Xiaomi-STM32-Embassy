@@ -1,6 +1,11 @@
 //! Model, startup map and transfer format. The 3H loader keeps its slot header.
 //! The other boards receive a transport envelope around the program.
-use crate::{Error, crc, word};
+//! Product features and the wire identity live in purifier-profiles.
+//! The low-level slot header codec lives in slot-image. The registry and
+//! transfer rules stay together so a selector always has one memory map.
+#![no_std]
+#![forbid(unsafe_code)]
+use slot_image::{Error, crc, word};
 
 /// A product selector names one firmware image. Multiple products can share
 /// a [Hardware] design. This registry selects executable purifier images.
@@ -146,7 +151,7 @@ impl core::str::FromStr for Model {
 }
 
 /// 3H primary application slot, including the header.
-pub const MB3_SLOT: crate::Layout = crate::Layout {
+pub const MB3_SLOT: slot_image::Layout = slot_image::Layout {
     slot_base: 0x0800_c000,
     vector_offset: 0x200,
     max_len: 0x34000,
@@ -250,7 +255,7 @@ impl Model {
             return Err(Error::LengthMismatch);
         }
         if self.hardware() == Hardware::Mb3 {
-            return crate::seal(image, &MB3_SLOT).map(|_| ());
+            return slot_image::seal(image, &MB3_SLOT).map(|_| ());
         }
         let crc_pos = image.len() - 4;
         if self.hardware() == Hardware::Meb1 {
@@ -273,7 +278,7 @@ impl Model {
     /// including any GD32 padding but excluding all transport verification bytes.
     pub fn verify(self, image: &[u8]) -> Result<&[u8], Error> {
         if self.hardware() == Hardware::Mb3 {
-            crate::verify(image, &MB3_SLOT)?;
+            slot_image::verify(image, &MB3_SLOT)?;
             return Ok(&image[self.vector_offset()..]);
         }
         let used = match self.hardware() {

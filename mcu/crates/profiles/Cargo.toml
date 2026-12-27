@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-slot-image.workspace = true
+purifier-models.workspace = true
 purifier-core.workspace = true
 miio-device.workspace = true
 

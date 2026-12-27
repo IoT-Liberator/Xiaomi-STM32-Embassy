@@ -20,7 +20,7 @@ use cortexsim_purifier::{
 };
 use harness::sim::Machine;
 use oracle::Observation;
-use slot_image::{Hardware, Model};
+use purifier_models::{Hardware, Model};
 use source::Source;
 
 struct Profile {
@@ -93,7 +93,7 @@ impl Profile {
                 Board::from_flash_image(image, options)
             } else {
                 use cortexsim_purifier::elf::{Elf, Segment};
-                use slot_image::product::MB3_SLOT;
+                use purifier_models::MB3_SLOT;
                 let slot = Elf {
                     entry: 0,
                     segments: vec![Segment {

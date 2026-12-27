@@ -76,7 +76,7 @@ impl Unit {
     fn start(after_reset: AfterReset, host_step_ms: u64, filter_tag: bool) -> Self {
         let id = image::board_id();
         let board = match super::profile::product(image::model()).board {
-            slot_image::Hardware::Mb3 => Slot(Box::new(image::slot_with(|o| {
+            purifier_models::Hardware::Mb3 => Slot(Box::new(image::slot_with(|o| {
                 (o.filter_tag, o.after_reset, o.host_step_ms) = (filter_tag, after_reset, host_step_ms);
             }))),
             _ => Transfer(Box::new(image::transfer_with(id, |o| {
@@ -171,6 +171,26 @@ impl Unit {
             Transfer(s) => s.b.display.on(),
         }
     }
+    /// Hold the pair of keys that resets, for `ms`. The lines sent since.
+    pub fn hold_pair(&mut self, ms: u64) -> Vec<String> {
+        let from = self.host().lines.len();
+        for down in [true, false] {
+            match &mut self.board {
+                Slot(s) => {
+                    s.b.set_touch(down);
+                    s.b.set_button(down);
+                }
+                Transfer(s) if s.b.touch.is_some() => s.b.set_touch(if down { 6 } else { 0 }),
+                Transfer(s) => {
+                    s.b.set_key(0, down);
+                    s.b.set_key(1, down);
+                }
+            }
+            self.run(if down { ms } else { 1500 });
+        }
+        self.host().lines[from..].iter().map(|l| l.1.clone()).collect()
+    }
+
     pub fn door(&mut self, open: bool) {
         match &mut self.board {
             Slot(s) => s.b.set_door(open),

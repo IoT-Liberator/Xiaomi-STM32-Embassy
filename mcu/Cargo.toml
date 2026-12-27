@@ -1,4 +1,4 @@
-# Product registry and instructions for adding a model: crates/slot-image/src/product.rs.
+# Product registry and instructions for adding a model: crates/purifier-models/src/lib.rs.
 # The same Model selects the hardware, image format and independent simulation profile.
 [workspace]
 resolver = "3"
@@ -26,6 +26,7 @@ members = [
     "crates/purifier-runtime",
     "crates/purifier-sensors",
     "crates/purifier-storage",
+    "crates/purifier-models",
     "crates/slot-image",
     "crates/ui",
     "xtask",
@@ -79,6 +80,7 @@ purifier-ui = { path = "crates/ui" }
 pairing-qr = { path = "crates/pairing-qr" }
 # MIT; no heap, no unsafe. QR codes of the pairing screen.
 qrcodegen-no-heap = "=1.8.1"
+purifier-models = { path = "crates/purifier-models" }
 slot-image = { path = "crates/slot-image" }
 purifier-core = { path = "crates/purifier-core" }
 product-inputs = { path = "crates/product-inputs" }

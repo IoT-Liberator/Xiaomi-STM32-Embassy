@@ -1,4 +1,5 @@
-//! settings.rs translates the stored layout. eeprom.rs owns verified I/O.
+//! settings.rs translates the stored layout. eeprom.rs schedules I/O.
+//! crates/purifier-storage/src/sync.rs verifies writes by reading them back.
 //! tag_task.rs owns the reader, tag authentication and writeback on every board.
 pub(crate) mod eeprom;
 #[cfg(hardware = "mb3")]
