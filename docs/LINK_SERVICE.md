@@ -75,8 +75,10 @@ the [motor supervisor](SUPERVISOR.md) still inhibits output.
   Reconnection publishes current state without replaying old openings.
   Elite attempts the OFF report before event 9:4. A missing acknowledgement
   cannot block subsequent polls. After 3 s without a poll reply both profiles
-  require a fresh network state before publishing to a factory host. An extended host can receive
-  local telemetry independently of Xiaomi cloud connectivity.
+  require a fresh network state before publishing to a factory host.
+  The ESP32 update state survives a silent restart until the next network
+  reply. An extended host can receive local telemetry independently of
+  Xiaomi cloud connectivity.
 - Ordinary `event_occured S E` messages use a four-entry queue and up to
   three sends per event. The product selects the [event numbers](MIIO_PARITY.md#actions-and-events).
   A short contact pulse can be retained even if the contact has closed by

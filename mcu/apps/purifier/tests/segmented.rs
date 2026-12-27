@@ -338,6 +338,7 @@ struct Radio {
     cloud: bool,
     lines: Vec<String>,
     drop_filter_ack: bool,
+    drop_off_acks: usize,
 }
 
 impl Radio {
@@ -351,6 +352,7 @@ impl Radio {
             cloud,
             lines: Vec::new(),
             drop_filter_ack: false,
+            drop_off_acks: 0,
         }
     }
 
@@ -362,6 +364,10 @@ impl Radio {
             while let Some(out) = frame {
                 let line = std::str::from_utf8(out.as_bytes()).unwrap().trim_end();
                 self.lines.push(line.to_owned());
+                if line == "properties_changed 2 1 false" && self.drop_off_acks > 0 {
+                    self.drop_off_acks -= 1;
+                    break;
+                }
                 if line.starts_with("properties_changed 4 1 ")
                     && std::mem::take(&mut self.drop_filter_ack)
                 {
@@ -481,6 +487,41 @@ fn online_and_offline_contact_notifications_keep_their_wire_order() {
             }
         }
     }
+}
+
+#[test]
+fn missing_off_acks_do_not_delay_contact_or_stall_events() {
+    let off = "properties_changed 2 1 false";
+    let mut failures = Vec::new();
+    for profile in [&MB4, &MB4A] {
+        for stalled in [false, true] {
+            let mut radio = Radio::new(profile, false);
+            radio.advance(23_000);
+            radio.unit.write_numeric(2, 1, Bool(true)).unwrap();
+            radio.advance(1000);
+            assert_eq!(radio.notices(), ["properties_changed 2 1 true 2 4 0"]);
+            assert!(radio.unit.clock_hz() > 0);
+
+            radio.drop_off_acks = 2;
+            let event = if stalled {
+                radio.unit.stall();
+                "event_occured 9 1"
+            } else {
+                radio.unit.contact(true);
+                "event_occured 9 3"
+            };
+            assert_eq!(radio.unit.clock_hz(), 0);
+            radio.advance(3000);
+            let notices = radio.notices();
+            if notices != [off, event, off, off] {
+                failures.push((profile.radio_id, event, notices));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "late interlock notifications: {failures:?}"
+    );
 }
 
 #[test]

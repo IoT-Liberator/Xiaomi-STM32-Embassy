@@ -45,6 +45,7 @@ fn each_network_state_from_the_host_is_kept() {
 
 #[test]
 fn the_update_bar_keeps_its_maximum_and_a_step_back_after_the_restart_turns_red() {
+    use link_service::NetState::{Offline, Updating};
     use purifier_profiles::Model::{Mb3, Mb5, Meb1, Vb4, Za1};
     for model in [Mb3, Meb1, Mb5, Vb4, Za1] {
         let mut ctl = ctl();
@@ -68,8 +69,14 @@ fn the_update_bar_keeps_its_maximum_and_a_step_back_after_the_restart_turns_red(
             deliver_down(&mut link, &mut ctl, &mut now, line);
             let p = link.update_progress();
             seen.push((link.network(), p.shown(), p.red()));
+            if p.last() == Some(72) && !p.red() && link.network() == Some(Updating) {
+                // A restart can leave the UART silent for longer than the peer lease.
+                now += miio_device::PEER_LOST_MS;
+                let _ = pull(&mut link, &ctl, now);
+                assert_eq!(link.network(), Some(Updating), "{model:?}");
+                assert_eq!(link.update_progress().shown(), Some(72));
+            }
         }
-        use link_service::NetState::{Offline, Updating};
         assert_eq!(
             seen,
             [

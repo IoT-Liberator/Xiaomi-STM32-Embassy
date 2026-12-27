@@ -16,7 +16,8 @@ pub struct ReportPlan {
     pub include: Fields,
     /// Send this separate group after the first frame is acknowledged.
     pub follow_up: Fields,
-    /// Prioritize an event over a simultaneous property change.
+    /// Prioritize an event over a simultaneous property change. Otherwise,
+    /// give a property change one attempt before each event send.
     pub event_first: bool,
 }
 
@@ -32,11 +33,17 @@ impl ReportPlan {
     }
 }
 
+struct PendingEvent {
+    service: u16,
+    id: u16,
+    report_attempted: bool,
+}
+
 /// State of the radio's view of an appliance. Keep one per session.
 pub struct Reports<A> {
     confirmed: A,
     sent: Option<A>,
-    event: Option<(u16, u16)>,
+    event: Option<PendingEvent>,
     follow_up: Fields,
 }
 
@@ -85,17 +92,27 @@ impl<A: Properties> Reports<A> {
             // A downlink with no result leaves a slot for a pending event
             // or a changed property. Keep events until their own ACK arrives.
             Phase::AwaitDown { .. } => {
-                self.event = self.event.or_else(|| state.take_event());
+                if self.event.is_none() {
+                    self.event = state.take_event().map(|(service, id)| PendingEvent {
+                        service,
+                        id,
+                        report_attempted: false,
+                    });
+                }
                 let report = self.changes(state, &plan);
-                if (plan.event_first || matches!(report, Ok(None)))
-                    && let Some((service, event)) = self.event
-                {
-                    let mut line = Line::new();
-                    write!(line, "event_occured {service} {event}").ok()?;
-                    link.phase = Phase::AwaitEvent {
-                        deadline: reply_deadline(now_ms),
-                    };
-                    return Some(line.finish());
+                if let Some(event) = &mut self.event {
+                    if plan.event_first || event.report_attempted || !matches!(report, Ok(Some(_)))
+                    {
+                        let mut line = Line::new();
+                        write!(line, "event_occured {} {}", event.service, event.id).ok()?;
+                        link.phase = Phase::AwaitEvent {
+                            deadline: reply_deadline(now_ms),
+                        };
+                        event.report_attempted = false;
+                        return Some(line.finish());
+                    }
+                    // A missing report acknowledgement must not delay the event again.
+                    event.report_attempted = true;
                 }
                 let Some(report) = report.ok()? else {
                     // A follow-up whose ACK timed out remains due unless

@@ -309,7 +309,12 @@ impl Device {
         self.reported = None;
         self.pending_report = None;
         if self.profile.notifications != profile::Notifications::Always {
-            self.net = None;
+            // The ESP32 can restart mid-update. Keep the display active
+            // until the radio supplies its next network state. Updating
+            // never grants permission to send cloud notifications.
+            if self.net != Some(NetState::Updating) {
+                self.net = None;
+            }
             self.clear_notifications();
             self.query = Query::Net;
             self.time_at = 0;
