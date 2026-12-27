@@ -192,8 +192,15 @@ pub fn pairing_code_is_drawn_and_hidden() {
 }
 
 pub fn a_window_without_a_code_marks_the_main_screen() {
-    use harness::unit::{Slot, Transfer, Unit};
-    let mut u = Unit::new(Default::default());
+    check_window(0x44);
+    if harness::image::board_id() == "mb3" {
+        check_window(0x43);
+    }
+}
+
+fn check_window(header: u8) {
+    use harness::unit::{Setup, Slot, Transfer, Unit};
+    let mut u = Unit::new(Setup { sensor: Some(header), ..Setup::default() });
     u.on();
     if let Slot(s) = &mut u.board {
         wait_for_oled(s, true, 0x80, "not bright at start");
@@ -208,12 +215,15 @@ pub fn a_window_without_a_code_marks_the_main_screen() {
     let (r, mark) = ((90, 0, 127, 15), (84, 73, 103, 95));
     let before = picture(&u, "plain");
     let ordinary = region(&before, r.0, r.1, r.2, r.3);
-    if u.id == "mb3" {
+    if header == 0x43 {
         assert!(ordinary.iter().all(|&p| p == 0), "a timer without a window");
+    } else {
+        assert!(ordinary.iter().any(|&p| p != 0), "secondary label missing");
     }
     u.change(91, 20, r#""300""#);
     u.run(300);
     let marked = picture(&u, "window");
+    assert_ne!(region(&marked, r.0, r.1, r.2, r.3), ordinary);
     region_should_match_golden(&marked, "main_window_300", r);
     region_should_match_golden(&marked, "main_window_300", mark);
     assert!(u.panel_lit(), "panel went off with the mark");
