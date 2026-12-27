@@ -61,7 +61,6 @@ pub struct Line {
 pub struct Particles {
     model: Model,
     parser: Parser,
-    nonzero: u32,
     latest_kind: Option<Kind>,
     plugged: Plugged,
     asking: Asking,
@@ -75,7 +74,6 @@ impl Particles {
         Self {
             model,
             parser: Parser::new(),
-            nonzero: 0,
             latest_kind: None,
             plugged: Plugged::new(),
             asking: Asking::No,
@@ -137,7 +135,6 @@ impl Particles {
     /// Discard partial UART data after a receive error.
     pub fn reset(&mut self) {
         self.parser.reset();
-        self.nonzero = 0;
     }
 
     /// Consume one byte. Malformed lengths and bad sums never refresh a sample.
@@ -151,13 +148,9 @@ impl Particles {
             }
             return None;
         }
-        // The common 3H parser checks only the low length byte. Track the high
-        // byte (position 2 of 32) without buffering the frame a second time.
-        self.nonzero = (self.nonzero << 1) | u32::from(byte != 0);
-        let frame = self.parser.push(byte)?;
-        if self.nonzero & (1 << 29) != 0 {
-            return None;
-        }
+        let frame = self
+            .parser
+            .push_measurement(byte, drv_pms::LengthCheck::BothBytes)?;
         let kind = frame.kind();
         self.latest_kind = Some(kind);
         let (first, changed) = self.plugged.track(kind);

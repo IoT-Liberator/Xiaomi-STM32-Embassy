@@ -191,6 +191,15 @@ pub fn kind_of_particle_sensor() -> bool {
     u.get(91, 14) == "\"H44\""
 }
 
+/// `91:15` can be read independently of the factory property table.
+pub fn fresh_h44_index() -> bool {
+    let mut u = Unit::silent(Setup::default());
+    both!(u, b => b.pms.borrow_mut().words[0] = 37);
+    u.run(3500);
+    u.on();
+    u.get(91, 15) == "37"
+}
+
 /// `91:20` pairing code on the display.
 pub fn pairing_code() -> bool {
     let mut u = Unit::new(Setup::default());

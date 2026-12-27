@@ -225,6 +225,15 @@ pub fn encode(reading: Reading) -> [u8; FRAME_LEN] {
     }
     f
 }
+/// Which length bytes a receiver checks in addition to the checksum.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LengthCheck {
+    /// The 3H and segment receivers accept any checksum-covered high byte.
+    LowByte,
+    /// The buffered receivers require the full length 0x001c.
+    BothBytes,
+}
+
 /// Streaming parser with resynchronisation; holds at most one frame.
 pub struct Parser {
     buf: [u8; FRAME_LEN],
@@ -257,6 +266,17 @@ impl Parser {
             None
         }
     }
+    /// Deliver only usable measurements. Preserve raw frames through
+    /// `push` for diagnostics. A nonzero status is unqualified on H42/H43,
+    /// whereas H44 uses this byte to select a secondary channel layout.
+    pub fn push_measurement(&mut self, byte: u8, length: LengthCheck) -> Option<Reading> {
+        let reading = self.push(byte)?;
+        if length == LengthCheck::BothBytes && self.buf.get(2) != Some(&0) {
+            return None;
+        }
+        (reading.kind() == Kind::H44 || reading.error() == 0).then_some(reading)
+    }
+
     /// Drop buffered bytes.
     pub fn reset(&mut self) {
         self.len = 0;

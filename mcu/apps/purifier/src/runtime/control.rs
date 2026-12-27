@@ -292,7 +292,7 @@ fn update_demand(
     last_particles: Option<&ParticleReading>,
 ) -> (Snapshot, link_service::CurveOutput) {
     let supervisor = inputs.supervisor;
-    let coarse = new_particles.and_then(|frame| frame.coarse.map(|value| (frame.at_ms, value)));
+    let coarse = new_particles.and_then(|frame| frame.coarse);
     let Effects {
         air,
         th,

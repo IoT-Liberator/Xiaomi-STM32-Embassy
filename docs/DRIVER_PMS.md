@@ -2,7 +2,8 @@
 
 All seven purifiers accept 32-byte H42, H43 and H44 frames at
 9600 bit/s, 8N1. The [shared parser](../mcu/crates/drivers/pms/src/lib.rs)
-recovers framing one byte at a time after a failed candidate. The latest valid header selects the channels. Board wiring determines whether
+recovers framing one byte at a time after a failed candidate.
+The latest valid header selects the channels. Board wiring determines whether
 the MCU can query an H43. The radio protocol determines which properties the
 factory host can read.
 
@@ -35,8 +36,14 @@ timestamps each batch of up to 32 bytes before queuing it. The
 [parser's caller](../mcu/apps/purifier/src/lib.rs) uses the time of the
 batch containing the final byte. Queue delays cannot make it newer.
 The [segment input loop](../mcu/apps/purifier/src/polled_inputs.rs) timestamps
-both channels together when the checksum arrives. It rejects a nonzero error
-byte on H42 and H43. H44 uses that byte for layout selection.
+both channels together when the checksum arrives.
+
+All boards use [`Parser::push_measurement`](../mcu/crates/drivers/pms/src/lib.rs).
+H42 and H43 require status zero before a frame can change the sensor type,
+start identification or refresh either channel. This preserves the segment
+receiver's conservative policy. The meaning of nonzero H43 status remains
+unconfirmed. H44 uses that byte for layout selection. The raw parser retains
+the status for diagnostics.
 
 The [shared tracker](../mcu/crates/purifier-runtime/src/fresh_readings.rs)
 expires a reading at five seconds. On OLED units at expiry, or after five seconds

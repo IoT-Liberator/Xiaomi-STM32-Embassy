@@ -1,10 +1,15 @@
 # Temperature and humidity sensors
 
-All [purifier profiles](PURIFIER_PROFILES.md) read two big-endian words from
+The five [OLED profiles](PURIFIER_PROFILES.md) and the simulated
+[4 Lite](PINMAP_RMB1.md) read two big-endian words from
 I²C address `0x44`. Each word has its own CRC-8 (polynomial `0x31`, initial
 value `0xFF`). The [shared decoder types](../mcu/crates/drivers/sensirion/src/lib.rs)
 use tenths of a degree Celsius and tenths of a percent RH. A bad CRC rejects
 the entire pair.
+
+Neither 3C revision has a configured climate sensor. The
+[4 Lite simulator](../sim/cortexsim/firmware/segmented/README.md) exercises
+climate data and CRC recovery separately from the OLED MIIO paths below.
 
 | Profile | Climate bus, SCL/SDA | Sensor protocol | Conversion wait | MIIO temperature / RH |
 | --- | --- | --- | --- | --- |

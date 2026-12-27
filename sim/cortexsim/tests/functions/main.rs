@@ -79,6 +79,7 @@ const CHECKS: &[(&str, Check)] = &[
         "`91:14` kind of particle sensor",
         service_91::kind_of_particle_sensor,
     ),
+    ("`91:15` fresh H44 index", service_91::fresh_h44_index),
     (
         "`91:20` pairing code on the display",
         service_91::pairing_code,

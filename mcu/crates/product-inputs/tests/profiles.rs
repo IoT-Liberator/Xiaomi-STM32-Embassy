@@ -72,7 +72,7 @@ fn all_profiles_calibrate_h42_pm25_and_keep_its_physical_pm10() {
             (1000, 999),
         ] {
             assert_eq!(
-                feed(&mut rx, frame(Kind::H42, raw, 50, 1)).unwrap(),
+                feed(&mut rx, frame(Kind::H42, raw, 50, 0)).unwrap(),
                 Sample {
                     pm25: if model == Mb3 && raw == 1 {
                         1
@@ -352,6 +352,21 @@ fn elite_and_smartmi_read_h43_passively_before_and_after_a_swap() {
                 (rx.kind(), rx.serial(), rx.line(0)),
                 (Some(kind), None, Line::default())
             );
+        }
+    }
+}
+
+#[test]
+fn a_status_fault_cannot_replace_the_latest_sensor_or_start_identification() {
+    for model in [Mb3, Meb1, Mb5, Vb4, Za1] {
+        let mut rx = Particles::new(model);
+        feed(&mut rx, frame(Kind::H44, 20, 8, 1)).unwrap();
+        for kind in [Kind::H42, Kind::H43] {
+            for _ in 0..3 {
+                assert_eq!(feed(&mut rx, frame(kind, 200, 80, 1)), None);
+            }
+            assert_eq!(rx.kind(), Some(Kind::H44));
+            assert_eq!(rx.line(100).send, None);
         }
     }
 }

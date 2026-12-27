@@ -27,6 +27,7 @@ See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves
 | `91:12` fan of the particle sensor | yes | yes | yes | yes | yes |
 | `91:13` serial number of the particle sensor | yes | S | yes | yes | S |
 | `91:14` kind of particle sensor | yes | yes | yes | yes | yes |
+| `91:15` fresh H44 index | yes | yes | yes | yes | yes |
 | `91:20` pairing code on the display | yes | yes | yes | yes | yes |
 | `91:20` time left of a pairing window | yes | yes | yes | yes | yes |
 | `91:21` identify on the display | yes | yes | yes | yes | yes |

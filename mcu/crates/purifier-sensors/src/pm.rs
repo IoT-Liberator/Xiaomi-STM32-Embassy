@@ -134,7 +134,10 @@ impl Receiver {
         };
         let mut result = None;
         for &byte in &buf[..n] {
-            if let Some(raw) = self.parser.push(byte) {
+            if let Some(raw) = self
+                .parser
+                .push_measurement(byte, drv_pms::LengthCheck::LowByte)
+            {
                 let (first, changed) = self.plugged.track(raw.kind());
                 let identify = (first || changed) && raw.kind() == Kind::H43;
                 result = Some(Sample {

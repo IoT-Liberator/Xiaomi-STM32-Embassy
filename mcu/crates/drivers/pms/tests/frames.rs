@@ -262,3 +262,28 @@ proptest! {
         prop_assert_eq!(encode(r), f);
     }
 }
+
+#[test]
+fn raw_diagnostics_retain_status_but_only_h44_uses_it_as_a_selector() {
+    use drv_pms::LengthCheck::{BothBytes, LowByte};
+    for check in [BothBytes, LowByte] {
+        let mut parser = Parser::new();
+        for kind in [Kind::H42, Kind::H43, Kind::H44] {
+            let mut frame = encode(reading(kind, 25));
+            frame[29] = 1;
+            update_checksum(&mut frame);
+            assert_eq!(decode(&frame).unwrap().error(), 1);
+            let accepted = frame
+                .into_iter()
+                .find_map(|b| parser.push_measurement(b, check));
+            assert_eq!(accepted.is_some(), kind == Kind::H44);
+            frame[29] = 0;
+            frame[2] = 1;
+            update_checksum(&mut frame);
+            let accepted = frame
+                .into_iter()
+                .find_map(|b| parser.push_measurement(b, check));
+            assert_eq!(accepted.is_some(), check == LowByte);
+        }
+    }
+}

@@ -215,8 +215,9 @@ impl Appliance {
     pub fn step_with_coarse(
         &mut self,
         inputs: Inputs,
-        coarse: Option<(u64, purifier_sensors::pm::CoarseIndex)>,
+        coarse: Option<purifier_sensors::pm::CoarseIndex>,
     ) -> purifier_runtime::Effects {
+        let coarse = inputs.pm.zip(coarse).map(|((at, _), index)| (at, index));
         let effect = self
             .io
             .cycle
@@ -446,10 +447,7 @@ impl Appliance {
                 .take()
                 .map(|(at, r)| (at, (r.temp_decic, r.rh_permille))),
         };
-        let effect = self.step_with_coarse(
-            inputs,
-            frame.and_then(|f| f.sample.coarse.map(|v| (f.at_ms, v))),
-        );
+        let effect = self.step_with_coarse(inputs, frame.and_then(|f| f.sample.coarse));
         let p = product(self.io.model).speeds;
         self.io.link.model_state.band = p.band(effect.air).and_then(|b| u8::try_from(b).ok());
         let fine = purifier_core::profile::AirSample {

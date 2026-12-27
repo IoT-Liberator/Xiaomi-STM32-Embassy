@@ -31,10 +31,10 @@ impl PolledInputs {
     /// Only a complete, validated reading renews the common particle lifetime.
     pub fn particles(&mut self, now_ms: u64, byte: Option<u8>) -> Option<(u64, u16)> {
         let now = Instant::from_millis(now_ms);
-        if let Some(frame) = byte.and_then(|byte| self.parser.push(byte))
-            // H44 uses this byte to select a layout, including nonzero values.
-            && (frame.kind() == drv_pms::Kind::H44 || frame.error() == 0)
-        {
+        if let Some(frame) = byte.and_then(|byte| {
+            self.parser
+                .push_measurement(byte, drv_pms::LengthCheck::LowByte)
+        }) {
             self.particles.update(
                 now,
                 (frame.reported_pm25(), CoarseIndex::from_frame(&frame)),
