@@ -47,8 +47,10 @@ progress.
 
 ### Report grouping and cadence
 
-The [independent timing table](../stock-bootloader/startup/uart/timing.rs)
-names every packet and its ordered service/property pairs for each phase.
+The [factory expectations](../stock-bootloader/startup/profiles.rs) select the
+poll cadence, radio queries and packet sequences by product. The independent
+[packet plans](../stock-bootloader/startup/uart/timing.rs) name every packet
+and its ordered service/property pairs for each phase.
 Both images must send exactly these packets. An extra retry, missing refresh,
 split snapshot or reordered field fails even when every final GET is correct.
 
@@ -157,7 +159,7 @@ restart or an original defect.
 The remaining references and every candidate must have zero starts in
 this interval. A sample above the permitted idle rate after stopping
 also fails the check. The exact
-reference times in the [oracle](../stock-bootloader/startup/oracle.rs)
+reference times in the [factory expectations](../stock-bootloader/startup/profiles.rs)
 identify this input sequence and polling phase. They are reproducibility
 checks for the pinned files. They do not measure worst-case latency,
 rotor standstill or a physical safety limit.

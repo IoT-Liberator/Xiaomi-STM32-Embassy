@@ -18,8 +18,9 @@ pub fn reported_properties(lines: &[(u64, String)]) -> Vec<((u32, u32), String)>
             continue;
         }
         let fields = tokens(&words.collect::<Vec<_>>());
-        assert!(!fields.is_empty() && fields.len() % 3 == 0, "invalid property report");
-        for triple in fields.chunks_exact(3) {
+        let (triples, remainder) = fields.as_chunks::<3>();
+        assert!(!triples.is_empty() && remainder.is_empty(), "invalid property report");
+        for triple in triples {
             let service = triple[0].parse().expect("numeric service");
             let property = triple[1].parse().expect("numeric property");
             reports.push(((service, property), triple[2].clone()));

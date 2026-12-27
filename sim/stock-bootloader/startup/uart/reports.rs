@@ -47,7 +47,7 @@ pub(super) const fn boot_report(
     }
 }
 
-pub(super) struct Plan {
+pub(crate) struct Plan {
     pub(super) startup: &'static [Report],
     pub(super) power_on: &'static [Report],
     pub(super) contact_open: &'static [Report],
@@ -87,7 +87,11 @@ fn sequence(packets: &[Packet], expected: &[Report], start_ms: u64, safety_stop:
 }
 
 pub fn check(p: &Profile, original: bool, phases: &Phases, packets: &[Packet]) -> Check {
-    let plan = super::timing::for_profile(p.id).reports(p.network == "cloud");
+    let plan = if p.network == "cloud" {
+        &p.expectations.cloud_reports
+    } else {
+        &p.expectations.offline_reports
+    };
     let side = if original { "OEM" } else { "CANDIDATE" };
     let start = Stimulus::default();
     let end = Stimulus {

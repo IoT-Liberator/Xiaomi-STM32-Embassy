@@ -1,5 +1,5 @@
 //! What the host can read: the settings and the latest snapshot as the values of the properties. The
-//! link builds them in HostLink::poll_tx (host_link.rs) through view_of for each line.
+//! link builds them in HostLink::poll_tx (host_link.rs) through build_report_state for each line.
 //!
 //! The installed version (91:5) stays fixed. The application supplies
 //! `identity.fw` at startup. See `version.rs` in
@@ -13,7 +13,7 @@ use crate::eeprom_values;
 use crate::{Snapshot, fault_mask, mode_code};
 
 impl HostLink {
-    pub(super) fn view_of(&self, settings: Settings, snap: Snapshot) -> DeviceState {
+    pub(super) fn build_report_state(&self, settings: Settings, snap: Snapshot) -> DeviceState {
         let particles = snap.particles;
         let mut ext_caps =
             capabilities::PAIRING_CODE | capabilities::WINDOW_INDICATOR | capabilities::IDENTIFY;

@@ -96,7 +96,10 @@ Their exact silicon and electrical behaviour still require a bench check.
 Only the [simulator ELF](../cortexsim/lib.rs) receives the reserved SRAM
 marker. The original transfer receives no marker.
 
-The [oracle](startup/oracle.rs) evaluates each observation independently.
+The [oracle](startup/oracle.rs) evaluates each observation against the
+[measured expectations for the product](startup/profiles.rs). The stock
+comparison selects the CortexSim device by product ID. An identical pin
+map alone establishes neither the radio identity nor the timing.
 A candidate failure always fails the comparison. A new original failure,
 an uncertain simulator result or a stale exception also fails it.
 A confirmed original defect may yield `OEM_EXPECTED_FAIL` only when

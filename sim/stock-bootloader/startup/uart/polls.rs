@@ -8,16 +8,20 @@ use std::ops::{Range, RangeInclusive};
 // relative to its 240 ms quiet bound. Apply rounding once per poll gap.
 const INTERLEAVED_LINE_MS: u64 = 100;
 
-pub(super) struct Cadence {
-    pub(super) interval_ms: u64,
-    pub(super) observed_ms: RangeInclusive<u64>,
+pub(crate) struct Cadence {
+    interval_ms: u64,
+    observed_ms: RangeInclusive<u64>,
 }
 
 impl Cadence {
-    pub(super) fn fixed(ms: u64) -> Self {
+    pub(crate) const fn fixed(ms: u64) -> Self {
+        Self::sampled(ms, ms..=ms)
+    }
+
+    pub(crate) const fn sampled(interval_ms: u64, observed_ms: RangeInclusive<u64>) -> Self {
         Self {
-            interval_ms: ms,
-            observed_ms: ms..=ms,
+            interval_ms,
+            observed_ms,
         }
     }
 
@@ -69,13 +73,16 @@ pub fn check(p: &Profile, side: &str, phases: &Phases, polls: &[(usize, u64)]) -
     // asking for a reading. Interleaved traffic starts a new poll interval.
     let active = phases.start.ms;
     for (running, start, end) in [(false, 5000, 7500), (true, active + 5000, active + 17500)] {
-        let expected = super::timing::for_profile(p.id).polls(running);
-        let mut intervals = expected.sample(polls, start..end).map_err(|reason| {
+        let expected = if running {
+            &p.expectations.running_polls
+        } else {
+            &p.expectations.idle_polls
+        };
+        let mut intervals = expected.sample(polls, start..end).inspect_err(|reason| {
             eprintln!(
                 "{} {side} UART {reason} network={} running={running} window-ms={start}..{end}",
                 p.id, p.network,
             );
-            reason
         })?;
         if !expected.accepts(&mut intervals) {
             eprintln!(
@@ -90,7 +97,7 @@ pub fn check(p: &Profile, side: &str, phases: &Phases, polls: &[(usize, u64)]) -
 
 #[test]
 fn one_correct_interval_cannot_conceal_an_unaccounted_poll_gap() {
-    let expected = super::timing::for_profile("mb5").polls(true);
+    let expected = &Profile::new("mb5").expectations.running_polls;
     let during_report = [(0, 0), (1, 140), (3, 380), (4, 520)];
     let mut sampled = expected.sample(&during_report, 0..520).unwrap();
     assert!(expected.accepts(&mut sampled));
@@ -109,7 +116,7 @@ fn one_correct_interval_cannot_conceal_an_unaccounted_poll_gap() {
 
 #[test]
 fn a_fixed_poll_period_rejects_a_missed_or_inserted_poll() {
-    let expected = super::timing::for_profile("mb5").polls(true);
+    let expected = &Profile::new("mb5").expectations.running_polls;
     assert!(expected.accepts(&mut [140, 140, 140]));
     assert!(!expected.accepts(&mut [140, 280, 140]));
     assert!(!expected.accepts(&mut [140, 80, 60, 140]));
@@ -118,7 +125,7 @@ fn a_fixed_poll_period_rejects_a_missed_or_inserted_poll() {
 
 #[test]
 fn a_sampled_poll_period_rejects_fast_drift_and_late_polls() {
-    let expected = super::timing::for_profile("meb1").polls(true);
+    let expected = &Profile::new("meb1").expectations.running_polls;
     assert!(expected.accepts(&mut [200, 220, 220, 240]));
     assert!(!expected.accepts(&mut [200, 200, 200, 220]));
     assert!(!expected.accepts(&mut [220, 220, 260]));

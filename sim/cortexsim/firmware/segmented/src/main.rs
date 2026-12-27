@@ -2,7 +2,9 @@
 //! ../sim.x reserves the first SRAM word and sets the reset vector.
 //! ../../../tests/segmented.rs seeds that word and tests the UART. The MIoT session has no update
 //! handler. crates/miot-session/src/numeric.rs returns the command error.
-//! BoardProfile::key_layout selects Appliance::release behaviour.
+//! In mcu/apps/purifier/src/, segment_keys.rs turns physical releases into
+//! requests. See impl Appliance<SegmentPanel> in lib.rs for contact, stall,
+//! power and the resulting motor clock. miot/telemetry.rs schedules reports.
 //! No transfer header, installer, loader entry, EEPROM writes or hardware target.
 #![no_std]
 #![no_main]

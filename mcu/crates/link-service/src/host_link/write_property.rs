@@ -47,7 +47,7 @@ impl HostLink {
     fn code_for(&mut self, ctl: &mut Controller, index: usize, prop: PropertyWrite) -> i32 {
         let siid = prop.siid;
         if siid == miio_device::EXTENSION_SERVICE {
-            return self.service91_code(ctl, index, prop);
+            return self.write_service91_property(ctl, index, prop);
         }
         let profile = self.miio.profile();
         if self.model_state.power_refused
@@ -87,7 +87,7 @@ impl HostLink {
             }
             return result;
         }
-        self.mb3_code(ctl, index, prop)
+        self.write_3h_property(ctl, index, prop)
     }
 }
 

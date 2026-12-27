@@ -1,6 +1,7 @@
 //! Model, startup map and transfer format. The 3H loader keeps its slot header.
 //! The other boards receive a transport envelope around the program.
-//! Product features and the wire identity live in purifier-profiles.
+//! apps/purifier/Cargo.toml declares the product features. The radio identity
+//! belongs to crates/profiles/src/wire.rs. Paths start at mcu/.
 //! The low-level slot header codec lives in slot-image. The registry and
 //! transfer rules stay together so a selector always has one memory map.
 #![no_std]
@@ -41,7 +42,9 @@ use slot_image::{Error, crc, word};
 ///   `mcu/xtask/src/sim.rs` reuses the board's suites. Feature-specific defect
 ///   lists live in `sim/cortexsim/defects/*.patch`.
 ///
-/// The same batch runs the public UART comparison. Six more files register it.
+/// The same batch runs the public UART comparison. It uses the product ID,
+/// even on shared hardware. Four files register a new product that reuses
+/// existing packet plans. Verify each expectation against its own reference.
 ///
 /// * `sim/comparison/build.sh` selects pack or simulator ELF for candidate.sh.
 /// * `sim/stock-bootloader/startup.rs` registers the exact test in stock_images!
@@ -49,11 +52,10 @@ use slot_image::{Error, crc, word};
 ///   in the pinned CortexSim revision, even for electrically identical hardware.
 /// * `sim/comparison/purifiers.txt` pins the identity, region, version and digest.
 ///   The public check reads the version without downloading a reference image.
-/// * `sim/stock-bootloader/startup/oracle.rs` sets clock and stop expectations.
-/// * `sim/stock-bootloader/startup/uart.rs` records the independent query,
-///   identity, metadata and update expectations.
-/// * `sim/stock-bootloader/startup/uart/timing.rs` — register the offline and
-///   cloud packet plans and idle and running poll intervals in for_profile().
+/// * `sim/stock-bootloader/startup/profiles.rs` — add an entry in for_selector
+///   with measured clock and stop values, metadata, property queries, update
+///   policy, poll intervals and packet plans. Only new packet sequences need
+///   new constants in `sim/stock-bootloader/startup/uart/timing.rs`.
 ///
 /// Without a verified reference the comparison remains unqualified. Only the
 /// private run reads the authorized original. Review exceptions independently.
@@ -113,7 +115,7 @@ pub enum Model {
 ///   profile.rs and `link-service/src/host_link/write_models.rs`.
 /// * In apps/purifier/src check `model.rs`, `lib.rs`, `storage/mod.rs`,
 ///   `motor/outputs.rs` and `health.rs` (Elite can qualify without a host reply).
-///   `main.rs` enters `runtime/ports.rs` on every board. Inspect the shared
+///   `main.rs` enters `runtime/ports.rs` on every OLED board. Inspect the shared
 ///   event loop in `runtime/control.rs`,
 ///   plus `sensors/`, `ui/` and `boot/` according to the hardware.
 ///   Select the update receiver in `runtime/update.rs`.
@@ -140,7 +142,9 @@ pub enum Hardware {
 }
 
 impl Hardware {
-    /// Reference unit for the pin map, Cargo board feature and simulator.
+    /// Reference unit for the pin map, Cargo board feature and packed-image
+    /// scenarios. The stock comparison uses the product selector directly
+    /// in CortexSim Product::by_id, even for a regional variant of this unit.
     #[must_use]
     pub const fn reference(self) -> Model {
         match self {

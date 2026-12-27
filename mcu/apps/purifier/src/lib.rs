@@ -3,7 +3,8 @@
 //! OLED boards enter through runtime/ports.rs and run the independent motor
 //! task in motor.rs. The 3C and 4 Lite enter through the CortexSim-only
 //! firmware in sim/cortexsim/firmware/segmented. See segment_keys.rs for
-//! button actions, polled_inputs.rs for feedback, segment_display.rs for
+//! button actions and impl Appliance<SegmentPanel> below for contact, power,
+//! stall and clock_hz. See polled_inputs.rs for feedback, segment_display.rs for
 //! digit RAM and miot/ for radio I/O.
 //! Board maps live together in boards/purifier-boards/src/board/.
 #![no_std]

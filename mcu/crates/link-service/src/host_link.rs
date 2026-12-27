@@ -278,7 +278,7 @@ impl HostLink {
     ) -> Option<&'a [u8]> {
         self.observe_filter_tag(snap.door_open, snap.filter_tag.is_some());
         self.curve_ready = snap.curve.is_some_and(|c| c.ready);
-        let view = self.view_of(settings, snap);
+        let view = self.build_report_state(settings, snap);
         self.miio_events(settings, &view, snap.latched);
         let n = self.miio.poll_tx(now_ms, &view, out);
         if n == 0 {

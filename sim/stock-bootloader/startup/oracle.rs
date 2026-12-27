@@ -1,6 +1,7 @@
 //! Evaluate each side against the same physical or protocol expectation.
 //! A known original bug must never change the candidate's verdict.
 use super::exceptions::{self, Exception, EXCEPTIONS};
+use super::profiles::{self, StopExpectation, CANDIDATE_STOP};
 use super::source::Pin;
 
 #[derive(Default)]
@@ -44,41 +45,38 @@ pub enum Case {
 }
 
 impl Observation {
-    fn samples(
-        &self,
-        auto_hz: u32,
-        idle_hz: u32,
-        stop_ms: u32,
-        idle_ms: u32,
-        initial_three_hz_ms: u32,
-    ) -> [(Case, u32, u32); 15] {
+    fn samples(&self, auto_hz: u32, stop: &StopExpectation) -> [(Case, u32, u32); 15] {
         use Case::*;
         [
             (StartupClockHz, self.startup_hz, 0),
             (StartsBeforeOn, self.startup_starts, 0),
-            (ContactStopMs, self.stop_ms.unwrap_or(1501), stop_ms),
+            (
+                ContactStopMs,
+                self.stop_ms.unwrap_or(1501),
+                stop.first_zero_ms,
+            ),
             (
                 OpenClockStarts,
                 self.open_starts,
-                u32::from(idle_hz != 0) + u32::from(initial_three_hz_ms != 0),
+                u32::from(stop.idle_hz != 0) + u32::from(stop.initial_three_hz_ms != 0),
             ),
             (
                 InitialThreeHzMs,
                 self.initial_three_hz_ms,
-                initial_three_hz_ms,
+                stop.initial_three_hz_ms,
             ),
             (
                 IdleTransitionMs,
                 self.idle_transition_ms.unwrap_or(0),
-                idle_ms,
+                stop.idle_transition_ms,
             ),
             (ResumedWhileOpen, u32::from(self.resumed_open), 0),
             (PowerOn, u32::from(self.power), 1),
             (ParticleReading, self.pm, 74),
             (AutoClockHz, self.running, auto_hz),
-            (OpenClockHz, self.open, idle_hz),
+            (OpenClockHz, self.open, stop.idle_hz),
             (OpenPowerOff, u32::from(self.off), 1),
-            (ClosedClockHz, self.closed, idle_hz),
+            (ClosedClockHz, self.closed, stop.idle_hz),
             (ClosedPowerOff, u32::from(self.still_off), 1),
             (NewStartsAfterClosing, self.restarts, 0),
         ]
@@ -124,23 +122,7 @@ pub fn report(
 
 /// Only these original versions use a nonzero idle clock.
 pub fn idle_hz(id: &str, version: &str, original: bool) -> u32 {
-    match (original, id, version) {
-        (true, "vb4", "0027") | (true, "za1", "0021") => 2,
-        _ => 0,
-    }
-}
-
-fn auto_clock(id: &str) -> u32 {
-    match id {
-        "mb3" => 97,
-        "meb1" => 313,
-        "mb5" => 312,
-        "vb4" => 262,
-        "za1" => 425,
-        "mb4" | "mb4a" => 212,
-        "rmb1" => 279,
-        _ => panic!("missing automatic speed expectation"),
-    }
+    profiles::for_selector(id).idle_hz(version, original)
 }
 
 fn compare(
@@ -151,38 +133,17 @@ fn compare(
 ) -> bool {
     exceptions::validate(registry);
     let id = pin.profile;
-    let auto_hz = auto_clock(id);
-    let timing = |offline, cloud| match pin.network {
-        "offline" => offline,
-        "cloud" => cloud,
+    let expected = profiles::for_selector(id);
+    let cloud = match pin.network {
+        "offline" => false,
+        "cloud" => true,
         _ => panic!("missing network expectation"),
     };
-    // First 1 ms sample at idle in this fixed trace. The original loop
-    // phase varies by image. This is a regression fingerprint, not a physical limit.
-    let original_stop_ms = match id {
-        "mb3" => timing(1300, 1263),
-        "meb1" => timing(519, 508),
-        "mb5" => timing(1084, 1060),
-        "vb4" => timing(955, 891),
-        "za1" => timing(87, 97),
-        "mb4" => timing(1027, 1048),
-        "mb4a" => timing(322, 386),
-        "rmb1" => timing(345, 347),
-        _ => unreachable!(),
-    };
+    let stop = expected.original_stop(&pin.version, cloud);
+    let original_stop_ms = stop.first_zero_ms;
+    let idle = stop.idle_hz;
+    let initial_three_hz_ms = stop.initial_three_hz_ms;
     let mut success = true;
-    let idle = idle_hz(id, &pin.version, true);
-    let idle_ms = match (id, idle) {
-        ("vb4", 2) => timing(958, 894),
-        ("za1", 2) => timing(89, 98),
-        _ => 0,
-    };
-    // The pinned 4 Lite changes to 3 Hz through a brief zero crossing
-    // before stopping. Its final idle frequency is still zero.
-    let initial_three_hz_ms = match (id, pin.version.as_str()) {
-        ("rmb1", "0058") => timing(344, 345),
-        _ => 0,
-    };
     match reference {
         Ok(sample) if sample.version == pin.version => {
             eprintln!(
@@ -190,7 +151,8 @@ fn compare(
                 pin.version, pin.digest
             );
             eprintln!(
-                "{id} INTENTIONAL_DIFFERENCE ContactStopMs OEM-reference={original_stop_ms} candidate-required=1"
+                "{id} INTENTIONAL_DIFFERENCE ContactStopMs OEM-reference={original_stop_ms} candidate-required={}",
+                CANDIDATE_STOP.first_zero_ms,
             );
             if let Some(clock) = sample.normal_off {
                 if clock != idle {
@@ -212,13 +174,7 @@ fn compare(
                     "{id} INTENTIONAL_DIFFERENCE InitialThreeHzMs OEM={initial_three_hz_ms} candidate-required=0"
                 );
             }
-            for (case, observed, expected) in sample.samples(
-                auto_hz,
-                idle,
-                original_stop_ms,
-                idle_ms,
-                initial_three_hz_ms,
-            ) {
+            for (case, observed, expected) in sample.samples(expected.auto_hz, &stop) {
                 let status = match original(pin, case, observed, expected, registry) {
                     Verdict::Pass => "PASS",
                     Verdict::Expected => "OEM_EXPECTED_FAIL",
@@ -261,7 +217,7 @@ pub fn check_candidate(
     version: &str,
     candidate: Result<Observation, &'static str>,
 ) -> bool {
-    let auto_hz = auto_clock(id);
+    let expected = profiles::for_selector(id);
     let mut success = true;
     match candidate {
         Ok(sample) => {
@@ -282,7 +238,7 @@ pub fn check_candidate(
                 success = false;
                 eprintln!("{id} CANDIDATE_FAIL missing OFF observation");
             }
-            for (case, observed, expected) in sample.samples(auto_hz, 0, 1, 0, 0) {
+            for (case, observed, expected) in sample.samples(expected.auto_hz, &CANDIDATE_STOP) {
                 let status = if observed == expected {
                     "PASS"
                 } else {

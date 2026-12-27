@@ -1,89 +1,24 @@
 //! Compare the factory host's view without exporting frames or arbitrary values.
-//! Command results are checked synchronously in scenario.rs. Register the
-//! observed property defaults, BLE identity and metadata requests here.
-//! uart/timing.rs owns both network report plans and both fan-state poll cadences.
+//! Command results are checked synchronously in scenario.rs. The independent
+//! product expectations are in profiles.rs and their packet plans in uart/timing.rs.
 use super::{
     harness::miio::{EVENT, REPORT},
+    profiles::{Address, BleOrder, ClockRequest, ContactOrder, ExtraNotifications, Preamble},
     Profile,
 };
 use cortexsim_purifier::miio::tokens;
 
 #[path = "uart/polls.rs"]
-mod polls;
+pub(super) mod polls;
 #[path = "uart/reports.rs"]
-mod reports;
+pub(super) mod reports;
 #[path = "uart/timing.rs"]
-mod timing;
+pub(super) mod timing;
 
-type Address = (u32, u32);
 type Check = Result<(), &'static str>;
 
 // Board and ProductBoard pump the simulated radio every 20 ms.
 const RADIO_STEP_MS: u64 = 20;
-
-impl Profile {
-    // Measured after normal OFF. Keep independent of candidate wire bindings.
-    pub fn queries(&self) -> &'static [(Address, i32)] {
-        match self.id {
-            "mb3" => &[
-                ((4, 3), 100),
-                ((4, 5), 0),
-                ((9, 1), 3500),
-                ((9, 2), 0),
-                ((10, 1), 2150),
-                ((10, 2), 1900),
-                ((10, 3), 1600),
-                ((10, 4), 1300),
-                ((10, 5), 770),
-                ((10, 6), 390),
-                ((10, 7), 2150),
-                ((10, 10), 14),
-                ((15, 12), 0),
-            ],
-            "meb1" => &[((9, 10), 0), ((9, 11), 0), ((14, 1), 14)],
-            "mb5" => &[((9, 2), -1), ((9, 5), 12), ((9, 11), 0), ((14, 1), -1)],
-            "vb4" => &[((9, 2), -1), ((9, 5), 12), ((9, 11), -1), ((14, 1), -1)],
-            "za1" => &[
-                ((10, 10), 14),
-                ((13, 5), 1),
-                ((13, 7), 1),
-                ((15, 8), 0),
-                ((15, 9), 0),
-            ],
-            "mb4" | "mb4a" => &[((4, 1), 100), ((4, 3), 0), ((9, 4), 0)],
-            "rmb1" => &[
-                ((4, 1), 0),
-                ((4, 3), 1000),
-                ((4, 4), 0),
-                ((9, 10), 2),
-                ((11, 4), 0),
-            ],
-            _ => unreachable!(),
-        }
-    }
-
-    fn ble(&self) -> &str {
-        match self.id {
-            "mb3" => "1182",
-            "meb1" => "7979",
-            "mb5" => "5318",
-            "vb4" => "4589",
-            "za1" => "1167",
-            "mb4" => "2819",
-            "mb4a" => "4692",
-            "rmb1" => "5251",
-            _ => unreachable!(),
-        }
-    }
-
-    fn door_event(&self) -> &str {
-        match self.id {
-            "mb3" | "za1" => "2",
-            "meb1" => "4",
-            _ => "3",
-        }
-    }
-}
 
 /// Serial line offset and virtual clock at each stimulus.
 #[derive(Clone, Copy, Default)]
@@ -124,11 +59,12 @@ impl Reports {
         phases: &Phases,
     ) -> Check {
         let values = tokens(fields);
-        if values.is_empty() || values.len() % 3 != 0 {
+        let (triples, remainder) = values.as_chunks::<3>();
+        if triples.is_empty() || !remainder.is_empty() {
             return Err("invalid report length");
         }
         let mut keys = Vec::new();
-        for triple in values.chunks_exact(3) {
+        for triple in triples {
             let key: Address = (
                 triple[0].parse().map_err(|_| "invalid service")?,
                 triple[1].parse().map_err(|_| "invalid property")?,
@@ -141,7 +77,7 @@ impl Reports {
             if key.0 == 91 {
                 return Err("unnegotiated service 91");
             }
-            if key == p.power {
+            if key == p.expectations.power {
                 let on = v
                     .parse::<bool>()
                     .map_err(|_| "invalid power notification")?;
@@ -159,7 +95,7 @@ impl Reports {
                 }
             }
             if n < phases.open.line {
-                if key == p.pm {
+                if key == p.expectations.pm {
                     self.pm = matches!(v, "74" | "74.000000");
                 }
                 match key {
@@ -180,12 +116,13 @@ struct Traffic {
     polls: Vec<(usize, u64)>,
 }
 
-fn protocol<'a>(
+fn check_factory_exchange<'a>(
     p: &Profile,
     original: bool,
     phases: &Phases,
     lines: impl Iterator<Item = (u64, &'a str)>,
 ) -> Result<Traffic, &'static str> {
+    let expected = p.expectations;
     let (mut ble, mut mac, mut country, mut net, mut time, mut ota) =
         (false, false, false, false, false, 0);
     let mut reports = Reports::default();
@@ -198,11 +135,12 @@ fn protocol<'a>(
         let words: Vec<_> = line.split_ascii_whitespace().collect();
         match words.as_slice() {
             ["ble_config", "set", product, digits]
-                if *product == p.ble()
+                if *product == expected.ble_product
                     && digits.len() == 4
                     && digits.bytes().all(|b| b.is_ascii_digit()) =>
             {
-                if !announced || version.is_some() == (p.id == "mb3") {
+                let needs_version = expected.ble_order == BleOrder::AfterVersion;
+                if !announced || version.is_some() != needs_version {
                     return Err("BLE announcement order");
                 }
                 ble = true;
@@ -216,15 +154,20 @@ fn protocol<'a>(
             ["net"] => net = true,
             ["mac"] => mac = true,
             ["country_code"] => country = true,
-            ["time", "posix"] if p.id == "mb3" => time = true,
-            ["time"] if matches!(p.id, "mb4" | "mb4a") => time = true,
-            ["get_down"] if (ble && version.is_some()) || (p.id == "rmb1" && !announced) => {
+            ["time", "posix"] if expected.clock_request == ClockRequest::PosixWhenCloud => {
+                time = true
+            }
+            ["time"] if expected.clock_request == ClockRequest::Bare => time = true,
+            ["get_down"]
+                if (ble && version.is_some())
+                    || (expected.preamble == Preamble::EarlyPoll && !announced) =>
+            {
                 polls.push((n, ms));
             }
             ["set_mcu_auto_ota", "on"] if original => ota += 1,
             ["set_mcu_auto_ota", ..] => return Err("unexpected automatic update configuration"),
             [REPORT, fields @ ..] => reports.record(p, fields, n, ms, phases)?,
-            [EVENT, "9", event] if *event == p.door_event() => {
+            [EVENT, "9", event] if *event == expected.notifications.door_event => {
                 if !(phases.open.line..phases.close.line).contains(&n)
                     || reports.door.replace(n).is_some()
                 {
@@ -232,12 +175,14 @@ fn protocol<'a>(
                 }
             }
             ["model", name] if *name == p.model => {
-                if (p.id == "meb1" && !echo) || (p.id == "rmb1" && polls.is_empty()) {
+                if (expected.preamble == Preamble::EchoOff && !echo)
+                    || (expected.preamble == Preamble::EarlyPoll && polls.is_empty())
+                {
                     return Err("missing startup preamble");
                 }
                 announced = true;
             }
-            ["echo", "off"] if p.id == "meb1" && !announced => echo = true,
+            ["echo", "off"] if expected.preamble == Preamble::EchoOff && !announced => echo = true,
             ["result", ..] => replies += 1,
             _ => return Err("unexpected UART message"),
         }
@@ -245,24 +190,23 @@ fn protocol<'a>(
     if replies != phases.replies {
         return Err("unmatched command result");
     }
-    let id = p.id;
     let cloud = p.network == "cloud";
     if !ble || version.is_none() || !net || polls.is_empty() {
         return Err("incomplete factory handshake");
     }
-    if mac != matches!(id, "meb1" | "mb5" | "vb4" | "mb4" | "mb4a") {
+    if mac != expected.metadata.mac() {
         return Err("MAC query");
     }
-    if country != matches!(id, "meb1" | "za1" | "mb4a" | "rmb1") {
+    if country != expected.metadata.country() {
         return Err("country query");
     }
-    if time != ((cloud && id == "mb3") || matches!(id, "mb4" | "mb4a")) {
+    if time != expected.clock_request.required(cloud) {
         return Err("clock query");
     }
-    if ota != i32::from(original && matches!(id, "mb5" | "vb4" | "rmb1")) {
+    if ota != i32::from(original && expected.original_auto_ota) {
         return Err("automatic update policy");
     }
-    if cloud || !matches!(id, "meb1" | "za1" | "rmb1") {
+    if cloud || expected.notifications.offline {
         if reports.power != [true, false, true, false] {
             return Err("missing power transitions");
         }
@@ -271,13 +215,15 @@ fn protocol<'a>(
         }
         let door = reports.door.ok_or("missing door event")?;
         let off = reports.off.ok_or("missing contact OFF")?;
-        if (off < door) != matches!(id, "meb1" | "mb4" | "mb4a") {
+        if (off < door) != (expected.notifications.contact_order == ContactOrder::OffBeforeDoor) {
             return Err("door event order");
         }
-        if id == "rmb1" && !(reports.temp && reports.humidity) {
+        if expected.notifications.extra == ExtraNotifications::Climate
+            && !(reports.temp && reports.humidity)
+        {
             return Err("missing climate notification");
         }
-        if id == "za1" && !reports.favorite {
+        if expected.notifications.extra == ExtraNotifications::Favorite && !reports.favorite {
             return Err("missing Favorite notification");
         }
     } else if !reports.packets.is_empty() || reports.door.is_some() {
@@ -295,7 +241,7 @@ pub fn check<'a>(
     phases: &Phases,
     lines: impl Iterator<Item = (u64, &'a str)>,
 ) -> Check {
-    let traffic = protocol(p, original, phases, lines)?;
+    let traffic = check_factory_exchange(p, original, phases, lines)?;
     let side = if original { "OEM" } else { "CANDIDATE" };
     let packets = reports::check(p, original, phases, &traffic.reports);
     let cadence = polls::check(p, side, phases, &traffic.polls);
@@ -329,7 +275,7 @@ fn an_offline_elite_must_accept_commands_without_leaking_telemetry() {
         "get_down",
     ];
     let run = |extra: &str| {
-        protocol(
+        check_factory_exchange(
             &profile,
             false,
             &phases,
@@ -348,7 +294,7 @@ fn an_offline_elite_must_accept_commands_without_leaking_telemetry() {
     ] {
         assert!(run(line).is_err());
     }
-    assert!(protocol(
+    assert!(check_factory_exchange(
         &profile,
         false,
         &phases,
@@ -383,7 +329,7 @@ fn an_oem_update_request_cannot_become_a_candidate_requirement() {
         &format!("{REPORT} 2 1 false"),
     ];
     let run = |original, lines: &[&str]| {
-        protocol(
+        check_factory_exchange(
             &profile,
             original,
             &phases,

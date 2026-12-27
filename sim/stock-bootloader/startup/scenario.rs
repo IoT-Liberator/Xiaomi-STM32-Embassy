@@ -27,18 +27,22 @@ impl<B: Machine> Experiment<'_, B> {
             let n = self.board.host().lines.len();
             let sent = self.board.host().sent.len();
             let stop = self.board.advance(next);
-            // The simulator peer misses the final space on Elite's door event.
-            // Acknowledge it exactly once on the same simulated USART1.
-            if self.original
-                && self.profile.id == "meb1"
-                && self.board.host().lines[n..]
-                    .iter()
-                    .any(|(_, v)| v.strip_prefix(super::harness::miio::EVENT) == Some(" 9 4 "))
-                && self.board.host().sent.len() == sent
+            // Acknowledge the original's door event workaround on simulated USART1.
+            if let Some(suffix) = self
+                .profile
+                .expectations
+                .original_door_ack_suffix
+                .filter(|_| self.original)
             {
-                let sys = &self.board.mcu().sys;
-                sys.p.f4.uart_rx.borrow_mut()[1].extend(b"ok\r");
-                sys.p.rx_byte(sys, 0x4001_1000, 0);
+                if self.board.host().lines[n..]
+                    .iter()
+                    .any(|(_, v)| v.strip_prefix(super::harness::miio::EVENT) == Some(suffix))
+                    && self.board.host().sent.len() == sent
+                {
+                    let sys = &self.board.mcu().sys;
+                    sys.p.f4.uart_rx.borrow_mut()[1].extend(b"ok\r");
+                    sys.p.rx_byte(sys, 0x4001_1000, 0);
+                }
             }
             let mut events = self.board.mcu().sys.strict.errors.borrow_mut();
             if events.len() >= 4096 {
@@ -87,7 +91,7 @@ impl<B: Machine> Experiment<'_, B> {
     }
 
     fn power(&mut self) -> Result<bool, &'static str> {
-        match self.read(self.profile.power)?.as_str() {
+        match self.read(self.profile.expectations.power)?.as_str() {
             "true" => Ok(true),
             "false" => Ok(false),
             _ => Err("invalid power reading"),
@@ -132,7 +136,7 @@ impl<B: Machine> Experiment<'_, B> {
         observation.startup_starts = episodes(self.board)
             .try_into()
             .map_err(|_| "invalid startup count")?;
-        let (s, p) = self.profile.power;
+        let (s, p) = self.profile.expectations.power;
         let (start, reply) = self.request(write_property(s, p, "true"))?;
         let mut phases = super::uart::Phases {
             start: self.stimulus(start),
@@ -144,7 +148,7 @@ impl<B: Machine> Experiment<'_, B> {
         // Include the first complete automatic speed interval after sensor warm-up.
         self.run_for(18000)?;
         observation.power = self.power()?;
-        let value = self.read(self.profile.pm)?;
+        let value = self.read(self.profile.expectations.pm)?;
         // Elite encodes integers with six decimal places. Preserve exact values.
         observation.pm = value
             .strip_suffix(".000000")
@@ -157,17 +161,21 @@ impl<B: Machine> Experiment<'_, B> {
         phases.open = self.stimulus(open);
         door(self.board, true);
         let idle = super::oracle::idle_hz(self.profile.id, &observation.version, self.original);
+        // On 4 Lite cloud the first interval still runs at the previous
+        // frequency. Count consecutive 3 Hz samples from the pinned phase.
+        let delay = if self.original {
+            self.profile
+                .expectations
+                .original_previous_hz_ms(self.profile.network == "cloud")
+        } else {
+            0
+        };
         // A stopped reference can enter its documented 2 Hz idle state.
         // Count every zero-to-nonzero edge, including sub-sample pulses
         // and any start during the power query. The candidate must have none.
         for elapsed in 1..=1500 {
             self.run_for(1)?;
             let hz = self.board.clock();
-            // On 4 Lite cloud the first interval still runs at the previous
-            // frequency. Count consecutive 3 Hz samples from the pinned phase.
-            let delay = u32::from(
-                self.original && self.profile.id == "rmb1" && self.profile.network == "cloud",
-            );
             if elapsed <= delay && hz != observation.running {
                 return Err("unexpected 4 Lite clock before idle transition");
             }
@@ -299,7 +307,7 @@ fn the_queue_is_not_proof_of_command_delivery() {
     let result = (13, "result 2 1 0 false".to_owned());
     assert!(delivered_reply(std::slice::from_ref(&result), &[], command).is_err());
     assert!(delivered_reply(&[result.clone(), poll.clone()], &sent, command).is_err());
-    assert!(delivered_reply(&[poll.clone()], &sent, command)
+    assert!(delivered_reply(std::slice::from_ref(&poll), &sent, command)
         .unwrap()
         .is_none());
     assert_eq!(

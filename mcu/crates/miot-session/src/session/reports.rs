@@ -1,5 +1,7 @@
-//! Send a coherent change set in an idle poll. A late acknowledgement must
-//! never advance the baseline to a value the radio has not seen.
+//! Delivery::send_primary uses the endpoint's changes for ReportPolicy::Endpoint
+//! or encodes the ordered fields of a Numeric plan. Delivery::receive advances
+//! the confirmed snapshot and clears only the transmitted field bits on a timely
+//! report acknowledgement. A late reply cannot confirm a newer value.
 use core::fmt::Write;
 
 use super::{Endpoint, Phase, Query, Session, reply_deadline};

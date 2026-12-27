@@ -6,83 +6,9 @@
 //! Where packets share a burst, `follows` also bounds their separation using
 //! the observed OEM spacing. Independently triggered packets retain their
 //! own deadlines even when the experiment puts them in the same phase.
-//! Register a profile once below. reports.rs and polls.rs apply these
-//! independent observations to both the OEM and candidate transcripts.
-use super::polls::Cadence;
 use super::reports::{boot_report, report, Plan};
 
-pub(super) struct Timing {
-    idle: Cadence,
-    running: Cadence,
-    offline: Plan,
-    cloud: Plan,
-}
-
-impl Timing {
-    fn fixed(ms: u64, offline: Plan, cloud: Plan) -> Self {
-        Self {
-            idle: Cadence::fixed(ms),
-            running: Cadence::fixed(ms),
-            offline,
-            cloud,
-        }
-    }
-
-    pub(super) fn polls(self, running: bool) -> Cadence {
-        if running {
-            self.running
-        } else {
-            self.idle
-        }
-    }
-
-    pub(super) fn reports(self, cloud: bool) -> Plan {
-        if cloud {
-            self.cloud
-        } else {
-            self.offline
-        }
-    }
-}
-
-pub(super) fn for_profile(id: &str) -> Timing {
-    match id {
-        "mb3" => Timing::fixed(180, MB3_OFFLINE, MB3_CLOUD),
-        "mb4" => Timing::fixed(160, MB4_OFFLINE, MB4_CLOUD),
-        "mb4a" => Timing::fixed(200, MB4A_OFFLINE, MB4A_CLOUD),
-        "mb5" => Timing::fixed(140, MB5_OFFLINE, MB5_CLOUD),
-        "vb4" => Timing::fixed(140, VB4_OFFLINE, VB4_CLOUD),
-        "za1" => Timing::fixed(400, SILENT, ZA1_CLOUD),
-        // The OEM Elite alternates 200 and 220 ms on the sampled link
-        // when running. The maximum is 240 ms in this scenario.
-        "meb1" => Timing {
-            idle: Cadence::fixed(200),
-            running: Cadence {
-                interval_ms: 220,
-                observed_ms: 200..=240,
-            },
-            offline: SILENT,
-            cloud: MEB1_CLOUD,
-        },
-        // The pinned 4 Lite has 200/220 ms idle spacing. While running,
-        // its slower intervals reach 280 ms. Both medians remain 220 ms.
-        "rmb1" => Timing {
-            idle: Cadence {
-                interval_ms: 220,
-                observed_ms: 200..=220,
-            },
-            running: Cadence {
-                interval_ms: 220,
-                observed_ms: 200..=280,
-            },
-            offline: SILENT,
-            cloud: RMB1_CLOUD,
-        },
-        _ => unreachable!("missing factory UART timing"),
-    }
-}
-
-const SILENT: Plan = Plan {
+pub(crate) const SILENT: Plan = Plan {
     startup: &[],
     power_on: &[],
     contact_open: &[],
@@ -90,7 +16,7 @@ const SILENT: Plan = Plan {
     power_off: &[],
 };
 
-const MB3_OFFLINE: Plan = Plan {
+pub(crate) const MB3_OFFLINE: Plan = Plan {
     startup: &[
         report(3440, 3440, &[(3, 6)]),
         report(3540, 3540, &[(14, 1)]).follows(100, 100),
@@ -116,7 +42,7 @@ const MB3_OFFLINE: Plan = Plan {
     ],
 };
 
-const MB3_CLOUD: Plan = Plan {
+pub(crate) const MB3_CLOUD: Plan = Plan {
     power_on: &[
         boot_report(8640, 8660, &[(13, 1)]),
         report(1740, 1900, &[(2, 2)]),
@@ -126,7 +52,7 @@ const MB3_CLOUD: Plan = Plan {
     ..MB3_OFFLINE
 };
 
-const MEB1_CLOUD: Plan = Plan {
+pub(crate) const MEB1_CLOUD: Plan = Plan {
     power_on: &[
         report(220, 240, &[(2, 1)]),
         report(6220, 6320, &[(3, 4)]),
@@ -138,7 +64,7 @@ const MEB1_CLOUD: Plan = Plan {
     ..SILENT
 };
 
-const MB5_OFFLINE: Plan = Plan {
+pub(crate) const MB5_OFFLINE: Plan = Plan {
     startup: &[
         report(1700, 1700, &[(2, 2)]),
         report(1720, 1720, &[(12, 1)]).follows(20, 20),
@@ -164,7 +90,7 @@ const MB5_OFFLINE: Plan = Plan {
     power_off: &[report(40, 160, &[(2, 1)])],
 };
 
-const MB5_CLOUD: Plan = Plan {
+pub(crate) const MB5_CLOUD: Plan = Plan {
     startup: &[
         report(1700, 1700, &[(2, 2)]),
         report(1720, 1720, &[(12, 1)]).follows(20, 20),
@@ -197,7 +123,7 @@ const MB5_CLOUD: Plan = Plan {
     ..MB5_OFFLINE
 };
 
-const VB4_OFFLINE: Plan = Plan {
+pub(crate) const VB4_OFFLINE: Plan = Plan {
     startup: &[
         report(1420, 1420, &[(12, 1)]),
         report(1540, 1540, &[(12, 3)]).follows(120, 120),
@@ -233,7 +159,7 @@ const VB4_OFFLINE: Plan = Plan {
     power_off: &[report(100, 100, &[(2, 1)])],
 };
 
-const VB4_CLOUD: Plan = Plan {
+pub(crate) const VB4_CLOUD: Plan = Plan {
     startup: &[
         report(1420, 1420, &[(12, 1)]),
         report(1540, 1540, &[(12, 3)]).follows(120, 120),
@@ -287,7 +213,7 @@ const VB4_CLOUD: Plan = Plan {
     ..VB4_OFFLINE
 };
 
-const ZA1_CLOUD: Plan = Plan {
+pub(crate) const ZA1_CLOUD: Plan = Plan {
     startup: &[
         report(2040, 2040, &[(3, 6)]),
         report(
@@ -319,7 +245,7 @@ const ZA1_CLOUD: Plan = Plan {
     power_off: &[report(20, 40, &[(2, 1)])],
 };
 
-const MB4_OFFLINE: Plan = Plan {
+pub(crate) const MB4_OFFLINE: Plan = Plan {
     power_on: &[
         report(100, 100, &[(2, 1), (2, 4)]),
         report(14060, 14180, &[(3, 4)]),
@@ -330,7 +256,7 @@ const MB4_OFFLINE: Plan = Plan {
     ..SILENT
 };
 
-const MB4_CLOUD: Plan = Plan {
+pub(crate) const MB4_CLOUD: Plan = Plan {
     power_on: &[
         report(100, 100, &[(2, 1), (2, 4)]),
         boot_report(
@@ -370,7 +296,7 @@ const MB4_CLOUD: Plan = Plan {
     ..MB4_OFFLINE
 };
 
-const MB4A_OFFLINE: Plan = Plan {
+pub(crate) const MB4A_OFFLINE: Plan = Plan {
     power_on: &[
         report(140, 200, &[(2, 1), (2, 4)]),
         report(4100, 4880, &[(3, 4)]),
@@ -381,7 +307,7 @@ const MB4A_OFFLINE: Plan = Plan {
     ..SILENT
 };
 
-const MB4A_CLOUD: Plan = Plan {
+pub(crate) const MB4A_CLOUD: Plan = Plan {
     power_on: &[
         report(140, 200, &[(2, 1), (2, 4)]),
         boot_report(
@@ -421,7 +347,7 @@ const MB4A_CLOUD: Plan = Plan {
     ..MB4A_OFFLINE
 };
 
-const RMB1_CLOUD: Plan = Plan {
+pub(crate) const RMB1_CLOUD: Plan = Plan {
     startup: &[report(
         5180,
         5180,

@@ -18,7 +18,7 @@ impl HostLink {
     }
 
     /// A write of service 91 (MIIO_EXTENSIONS.md §3–§5).
-    pub(super) fn service91_code(
+    pub(super) fn write_service91_property(
         &mut self,
         ctl: &mut Controller,
         index: usize,

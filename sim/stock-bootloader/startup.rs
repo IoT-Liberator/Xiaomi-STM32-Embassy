@@ -7,6 +7,8 @@ mod exceptions;
 mod harness;
 #[path = "startup/oracle.rs"]
 mod oracle;
+#[path = "startup/profiles.rs"]
+mod profiles;
 #[path = "startup/scenario.rs"]
 mod scenario;
 #[path = "startup/source.rs"]
@@ -28,8 +30,7 @@ use source::Source;
 struct Profile {
     id: &'static str,
     model: &'static str,
-    power: (u32, u32),
-    pm: (u32, u32),
+    expectations: &'static profiles::Expectations,
     network: &'static str,
 }
 
@@ -42,14 +43,13 @@ impl Profile {
         Self {
             id,
             model,
+            expectations: profiles::for_selector(id),
             network: "offline",
-            power: if id == "mb3" { (2, 2) } else { (2, 1) },
-            pm: if matches!(id, "mb3" | "za1") {
-                (3, 6)
-            } else {
-                (3, 4)
-            },
         }
+    }
+
+    pub fn queries(&self) -> &'static [(profiles::Address, i32)] {
+        self.expectations.queries
     }
 
     /// Keep simulator coverage gaps separate from exceptions to the behavioural oracle.

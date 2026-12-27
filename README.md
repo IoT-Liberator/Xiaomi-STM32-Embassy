@@ -72,8 +72,8 @@ with the segment display simulations. Each appliance family has its own
 | Start with | What it connects |
 | --- | --- |
 | [Build command](mcu/xtask/src/main.rs) | [Cargo options](mcu/xtask/src/cargo.rs), [application feature](mcu/apps/purifier/Cargo.toml) and [linker selection](mcu/apps/purifier/build.rs) |
-| [Application entry](mcu/apps/purifier/src/main.rs) | [Slot handoff](mcu/apps/purifier/src/boot/slot_entry.rs), [task startup](mcu/apps/purifier/src/runtime/ports.rs) and [common control loop](mcu/apps/purifier/src/runtime/control.rs) |
-| [Board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per purifier, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
+| [OLED application entry](mcu/apps/purifier/src/main.rs) | [Slot handoff](mcu/apps/purifier/src/boot/slot_entry.rs), [task startup](mcu/apps/purifier/src/runtime/ports.rs) and [common control loop](mcu/apps/purifier/src/runtime/control.rs) |
+| [OLED board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per OLED board, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
 | [Appliance](mcu/apps/purifier/src/lib.rs) | `Appliance::with_segments` binds the common controller to the [segment keys](mcu/apps/purifier/src/segment_keys.rs), [display](mcu/apps/purifier/src/segment_display.rs) and [numeric MIoT session](mcu/apps/purifier/src/miot/mod.rs) |
 | [Motor task](mcu/apps/purifier/src/motor.rs) | [3H PM input](mcu/apps/purifier/src/sensors/particles/identified.rs), [control cycle](mcu/crates/purifier-runtime/src/cycle.rs), [Auto demand](mcu/crates/purifier-core/src/controller.rs), [RPM to pulses](mcu/crates/purifier-core/src/fan.rs) and [timer registers](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs) |
 | [Supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
@@ -84,7 +84,7 @@ with the segment display simulations. Each appliance family has its own
 | [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | [Update scenarios](sim/cortexsim/tests/update/) for the [3H slot flag](sim/cortexsim/tests/update/slot_flag.rs), [Elite file receiver](sim/cortexsim/tests/update/receiver.rs) and the [loader page mark](sim/cortexsim/tests/update/page_mark.rs) on 4, 4 Pro and Smartmi |
 | [MIIO GET 91:5 exchange](mcu/crates/link-service/tests/service91.rs) | [Request parser](mcu/crates/miio-device/src/line.rs), [property lookup](mcu/crates/miio-device/src/service91.rs) and [reply formatting in `wire_value.rs`](mcu/crates/miio-device/src/wire_value.rs) |
 | [Installed version selection](mcu/crates/link-service/src/version.rs) | [Runtime identity in `runtime.rs`](mcu/apps/purifier/src/runtime.rs), [slot reader](mcu/boards/purifier-boards/src/boot/slot_identity.rs), [metadata decoder](mcu/crates/slot-image/src/lib.rs), [workspace version](mcu/Cargo.toml) and [build ID](mcu/xtask/src/cargo.rs) |
-| [Adding a model on identical OLED hardware](mcu/crates/purifier-models/src/lib.rs) | Four firmware edits cover the registry, [feature](mcu/apps/purifier/Cargo.toml), [model binding](mcu/apps/purifier/src/model.rs) and [MIIO identity](mcu/crates/profiles/src/wire.rs). Register the [scenario profile](sim/cortexsim/tests/harness/profile.rs), [expected functions](sim/cortexsim/tests/functions/model_expectations.md) and [CI job](.github/workflows/cortexsim.yml). The same job runs [candidate.sh](sim/comparison/candidate.sh). Follow the registry’s six UART files, including the [poll and report timing table](sim/stock-bootloader/startup/uart/timing.rs), reference pin and simulator support. |
+| [Adding a model on identical OLED hardware](mcu/crates/purifier-models/src/lib.rs) | Four firmware edits cover the registry, [feature](mcu/apps/purifier/Cargo.toml), [model binding](mcu/apps/purifier/src/model.rs) and [MIIO identity](mcu/crates/profiles/src/wire.rs). Register the [scenario profile](sim/cortexsim/tests/harness/profile.rs), [expected functions](sim/cortexsim/tests/functions/model_expectations.md) and [CI job](.github/workflows/cortexsim.yml). The same job runs [candidate.sh](sim/comparison/candidate.sh). Follow the registry’s four comparison files, including the [independent expectations](sim/stock-bootloader/startup/profiles.rs). The stock simulator needs the product selector even when the pin map is shared. |
 | [New hardware design](mcu/boards/purifier-boards/src/board/) | Confirm the memory map, loader, wiring, peripheral configuration and safe outputs before selecting a board |
 | [Expected functions by model](sim/cortexsim/tests/functions/model_expectations.md) | [CortexSim tests](sim/cortexsim/tests/functions/main.rs) compile the table and exercise each row on the selected image |
 | [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |
@@ -133,7 +133,9 @@ cargo xtask build --board mb3
 cargo xtask size --board mb3
 ```
 
-Replace `mb3` with any selector in the table for a different build.
+Choose a selector from the [OLED boards](#oled-boards) table for `--board`.
+For 3C and 4 Lite use the [CortexSim runner](sim/cortexsim/firmware/segmented/README.md)
+with a [simulation profile](#segment-display-simulation-boards).
 The [build command](mcu/xtask/src/cargo.rs) selects the target, features and build ID.
 The [board reference](docs/BUILD_TARGETS.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original

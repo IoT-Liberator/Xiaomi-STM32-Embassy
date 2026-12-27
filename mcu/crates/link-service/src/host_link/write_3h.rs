@@ -13,7 +13,7 @@ use crate::eeprom_values::{self, EepromValues};
 const AQI_HEARTBEAT_MAX: i32 = 65_534;
 
 impl HostLink {
-    pub(super) fn mb3_code(
+    pub(super) fn write_3h_property(
         &mut self,
         ctl: &mut Controller,
         index: usize,
