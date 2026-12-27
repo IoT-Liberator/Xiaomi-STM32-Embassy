@@ -36,6 +36,7 @@ impl Appliance {
         let update = self.io.link.update_hold();
         let offered = update && !self.io.held_for_update;
         self.io.held_for_update = update;
+        // Smartmi uses the key marker. Elite, 4 and 4 Pro follow setting changes.
         let key = core::mem::take(&mut self.io.key_pressed);
         let Some(before) = self.io.before.replace(now) else {
             return now

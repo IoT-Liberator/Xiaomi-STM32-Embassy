@@ -7,8 +7,9 @@
 //! has an ordered write for the UID and use across two pages. Only recognised images are
 //! written. [`image`] stays as it was read at the start.
 //! The layout in crates/purifier-storage/src/layout.rs uses layout/mb3.rs
-//! for the marker and field addresses. `settings.rs` handles commands during restore. The write and
-//! readback are in `mcu/crates/purifier-storage/src/sync.rs`.
+//! for the marker and field addresses. The 3H adapter in ../settings/full_image.rs
+//! preserves commands received during restore. Write and readback live in
+//! mcu/crates/purifier-storage/src/sync.rs.
 use super::SETTINGS;
 use core::sync::atomic::{AtomicU8, Ordering};
 use purifier_storage::Sync;

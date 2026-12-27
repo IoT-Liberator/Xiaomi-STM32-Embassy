@@ -30,6 +30,13 @@ pub extern "C" fn reset() -> ! {
     if read(0x2000_0000) != 0x53494d30 {
         halt();
     }
+    run()
+}
+
+// Keep the marker check separate from the control loop. The per-byte
+// radio parser and frame formatter share the same 8 KiB stack.
+#[inline(never)]
+fn run() -> ! {
     registers::clocks();
     registers::timer();
     waveform(BOARD.fan_clock, 0);
@@ -65,7 +72,7 @@ pub extern "C" fn reset() -> ! {
         state.particles(inputs.particles(now, pms.receive()));
         inputs.feedback(&mut state, now, high(BOARD.fg), hz != 0);
         state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
-        let demand = state.clock_hz();
+        let demand = state.clock_hz(&mut inputs);
         if demand != hz {
             hz = demand;
             waveform(BOARD.fan_clock, hz);
@@ -81,12 +88,7 @@ pub extern "C" fn reset() -> ! {
             }
             refresh = now + 50;
         }
-        if !reply.sending(&uart) {
-            reply.enqueue(match uart.receive() {
-                Some(byte) => reports.receive(&mut link, byte, now, &mut state),
-                None => reports.poll(&mut link, now, &mut state),
-            });
-        }
+        reply.service(&uart, &mut link, &mut reports, now, &mut state);
     }
 }
 fn halt() -> ! {

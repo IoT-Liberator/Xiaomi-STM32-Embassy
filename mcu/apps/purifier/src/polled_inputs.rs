@@ -6,6 +6,9 @@ use purifier_core::{Fresh, Instant, air::PM_STALE_MS};
 
 /// Keep receive buffers and edge timestamps outside the radio's cloned state.
 pub struct PolledInputs {
+    /// The minute history belongs to the sampling loop. Cloning the ring
+    /// in MIoT write and report snapshots would exhaust the 8 KiB SRAM.
+    pub(super) curve: purifier_runtime::CurveRun,
     parser: drv_pms::Parser,
     particles: Fresh<u16>,
     last_edge_ms: u64,
@@ -16,6 +19,7 @@ impl PolledInputs {
     /// Seed the pin level before starting the timer so a high input is not a pulse.
     pub fn new(feedback_high: bool) -> Self {
         Self {
+            curve: purifier_runtime::CurveRun::new(0),
             parser: drv_pms::Parser::new(),
             particles: Fresh::new(PM_STALE_MS),
             last_edge_ms: 0,

@@ -26,7 +26,7 @@ determine the waveform at the board boundary.
 | Elite | 470–1,700 | TIM3 CH2, active low | Supply must be ready before the clock starts |
 | 4 | 450–2,000 | TIM2 CH2 | 500 ms at minimum on start |
 | 4 Pro | 490–1,650 | TIM4 CH3 | 500 ms at minimum on start |
-| Smartmi | 420–2,150 | TIM2 CH2 | No filter-dependent speed cap |
+| Smartmi | 420–2,150 | TIM2 CH2 | — |
 
 On the [four boards with switched outputs](../mcu/apps/purifier/src/lib.rs) the limits come
 from the [Sleep and highest Auto speeds](../mcu/crates/profiles/src/lib.rs).

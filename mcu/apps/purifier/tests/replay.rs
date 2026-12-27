@@ -11,7 +11,7 @@ use purifier_core::{Mode, Settings, fan::TimerCodec, profile::Rpm};
 use std::ops::{Deref, DerefMut};
 
 // Drive the same two production state machines synchronously for replay.
-struct Appliance {
+struct ReplayUnit {
     inner: purifier::Appliance,
     safety: RpmSupervisor,
     supply: Supply,
@@ -21,18 +21,18 @@ struct Appliance {
     meter: purifier_core::RpmMeter,
 }
 
-impl Deref for Appliance {
+impl Deref for ReplayUnit {
     type Target = purifier::Appliance;
     fn deref(&self) -> &Self::Target {
         &self.inner
     }
 }
-impl DerefMut for Appliance {
+impl DerefMut for ReplayUnit {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.inner
     }
 }
-impl Appliance {
+impl ReplayUnit {
     fn new(model: Model, identity: link_service::Identity, now: u64) -> Self {
         Self {
             inner: purifier::Appliance::new(model, identity, now),
@@ -80,8 +80,8 @@ impl Appliance {
         d
     }
 }
-fn unit(model: Model, mode: Mode, favorite_level: u8, fan_level: u8) -> Appliance {
-    let mut a = Appliance::new(model, Default::default(), 0);
+fn unit(model: Model, mode: Mode, favorite_level: u8, fan_level: u8) -> ReplayUnit {
+    let mut a = ReplayUnit::new(model, Default::default(), 0);
     a.restore(Some(Settings {
         power: true,
         mode,
@@ -91,7 +91,7 @@ fn unit(model: Model, mode: Mode, favorite_level: u8, fan_level: u8) -> Applianc
     }));
     a
 }
-fn frame(a: &mut Appliance, now: u64, pm: u16, index: u16, flag: u16) {
+fn frame(a: &mut ReplayUnit, now: u64, pm: u16, index: u16, flag: u16) {
     let mut fields = [0; 13];
     fields[1] = pm;
     fields[2] = 80;
@@ -147,7 +147,7 @@ fn elite_layout_flag_changes_air_band_then_demand() {
 }
 
 // A full upward ramp takes 17.6 s. Keep the sensor and tachometer live throughout.
-fn settle(a: &mut Appliance, pm: u16, index: u16, flag: u16) -> Rpm {
+fn settle(a: &mut ReplayUnit, pm: u16, index: u16, flag: u16) -> Rpm {
     for ms in (600..19_000).step_by(100) {
         frame(a, ms, pm, index, flag);
         a.step(ms, 0, (ms / 5) as u32);
@@ -262,7 +262,7 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
 #[test]
 fn no_start_before_storage_and_no_zero_as_pwm() {
     for m in [Meb1, Mb5, Vb4, Za1] {
-        let mut a = Appliance::new(m, Default::default(), 0);
+        let mut a = ReplayUnit::new(m, Default::default(), 0);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(true))
             .unwrap();
@@ -387,7 +387,7 @@ fn an_update_request_may_have_a_word() {
 }
 
 /// A property of service 91 as the host reads it.
-fn ext(a: &mut Appliance, now: u64, snap: Snapshot, piid: u16) -> String {
+fn ext(a: &mut ReplayUnit, now: u64, snap: Snapshot, piid: u16) -> String {
     let mut out = [0; LINE_OUT];
     for at in now..now + 400 {
         let settings = a.settings();

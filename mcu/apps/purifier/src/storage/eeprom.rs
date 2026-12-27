@@ -1,8 +1,9 @@
 //! One EEPROM task and one verified read path. The full image includes
 //! calibration and an ordered filter record. Prefix layouts preserve unknown
 //! words and let the task confirm one field at a time between sensor samples.
-//! See settings.rs for the translation to the controller and
-//! crates/purifier-storage/src/sync.rs for write verification.
+//! The controller receives 3H settings through settings/full_image.rs and
+//! the other OLED layouts through settings/prefix.rs. Write verification
+//! lives in crates/purifier-storage/src/sync.rs.
 use crate::runtime::shared_bus::SharedBus;
 use purifier_sensors::bus::Shared;
 use purifier_storage::{Storage, layout::Layout};

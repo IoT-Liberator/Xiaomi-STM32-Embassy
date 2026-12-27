@@ -21,12 +21,12 @@ pub struct FilterTag {
     pub pages: Option<[u8; 16]>,
 }
 
-/// What the particle sensor reports beyond PM2.5; each `None` where the sensor has none.
+/// Particle-sensor fields beyond PM2.5 for service 91. Each field is optional.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Particles {
-    /// PM1.0, µg/m³.
+    /// Word 0 for 91:10, CF=1 PM1.0 in µg/m³ on H42 and a compatibility field on H44.
     pub pm1: Option<u16>,
-    /// PM10, µg/m³.
+    /// Word 2 for 91:11, CF=1 PM10 in µg/m³ on H42 and a compatibility field on H44.
     pub pm10: Option<u16>,
     /// Speed of the sensor's own fan.
     pub fan: Option<u16>,
@@ -80,6 +80,6 @@ pub struct Snapshot {
     pub motor: Option<MotorSpeeds>,
     /// Filter tag; `None` until a tag has been read.
     pub filter_tag: Option<FilterTag>,
-    /// PM1.0, PM10 and the particle sensor's own values.
+    /// Particle-sensor fields for service 91, including the compatibility values.
     pub particles: Particles,
 }

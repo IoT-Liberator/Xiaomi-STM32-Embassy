@@ -83,10 +83,12 @@ everything else an exclamation mark.
 The [main screen](UI_GALLERY.md#readings) has PM2.5 in large digits, a bar of
 four segments, and below the line temperature, relative humidity, Wi-Fi and the
 symbol of the mode. The icons beside the PM2.5 label show the ionizer, plasma or
-UV while they are on, and the child lock. Without a reading there are dashes, and
-the bar disappears. The bar uses the first available reading in this order
-of priority — TVOC, COARSE, PM10, PM2.5. Only H42 currently supplies a
-qualified PM10 mass. A valid frame without a secondary channel clears it.
+UV while they are on, and the child lock. Dashes replace the PM2.5 digits when
+PM2.5 is unavailable. The bar uses the first available reading among TVOC,
+COARSE, PM10 and PM2.5, in that order. TVOC can be available independently of
+PM2.5. The bar disappears when all four are unavailable. Only H42 currently
+supplies qualified PM10 mass. A valid particle frame clears the previous
+COARSE or PM10 value when it lacks that channel.
 
 | Bar | Segments 1–4 |
 |---|---|
@@ -148,10 +150,9 @@ The MCU displays reported steps without estimating progress from elapsed time.
 [UpdateProgress](../mcu/crates/miio-device/src/progress.rs) retains the last
 and highest step across intervening network states and a host restart. When
 the update screen returns, it draws the highest step. Without a percentage in
-the session the bar disappears. The bar uses the first available reading in this order
-of priority — TVOC, COARSE, PM10, PM2.5. Only H42 currently supplies a
-qualified PM10 mass. A valid frame without a secondary channel clears it. A lower value after a step in 51–99 sets the
-regression flag. Only the 3H [runtime](../mcu/crates/purifier-runtime/src/cycle.rs)
+the session the progress bar is hidden. A lower value after a step in 51–99
+sets the regression flag. Only the 3H
+[runtime](../mcu/crates/purifier-runtime/src/cycle.rs)
 uses that flag to hold the AQI LED red. Duplicates do not set it. Zero, 100
 or MCU reset clears it. The next value after 100 starts a new session.
 

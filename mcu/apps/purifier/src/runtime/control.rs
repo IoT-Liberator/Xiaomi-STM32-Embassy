@@ -3,8 +3,8 @@
 //! ports.rs starts the independent sensor, key, storage, display and motor tasks.
 //! This loop orders their messages against UART input. It never waits for a
 //! motor pass. The motor executor in ../motor.rs enforces the interlocks.
-//! The full EEPROM read overlaps commands on 3H (storage/settings.rs).
-//! The other boards restore their settings prefix before joining this loop.
+//! storage/settings/full_image.rs handles commands during the 3H EEPROM read.
+//! storage/settings/prefix.rs restores the other boards before joining this loop.
 //! The installed version comes from crates/link-service/src/version.rs.
 //! After replies, update.rs chooses the receiver and checks handover timing.
 #[cfg(not(hardware = "mb3"))]

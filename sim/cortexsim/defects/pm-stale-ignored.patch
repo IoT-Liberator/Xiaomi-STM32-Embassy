@@ -1,15 +1,15 @@
 Board: mb3
 Suite: particles
-Fails: mb3::sensor_silence_falls_back_to_the_no_reading_speed: no-reading speed not reached
+Fails: mb3::sensor_silence_falls_back_to_the_no_reading_speed: 3:6 still has a value
 
 --- a/mcu/crates/purifier-runtime/src/fresh_readings.rs
 +++ b/mcu/crates/purifier-runtime/src/fresh_readings.rs
-@@ -57,7 +57,7 @@
-             self.th_last = Some(value);
+@@ -53,7 +53,7 @@
+             self.th_tracker.update(Instant::from_millis(at_ms), value);
          }
          let th = self.th_tracker.current(Instant::from_millis(now_ms));
 -        let pm = self.tracker.current(Instant::from_millis(now_ms));
-+        let pm = self.last;
++        let pm = self.tracker.current(Instant::from_millis(0));
  
          Readings {
              pm,

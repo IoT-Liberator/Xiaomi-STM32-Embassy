@@ -289,74 +289,93 @@ fn an_exception_matches_one_image_and_failure_only() {
         evidence: "synthetic",
         reason: "example",
     };
-    let good = |stop| Observation {
+    let sample = |stop, running| Observation {
         stop_ms: Some(stop),
         version: pin.version.clone(),
         power: true,
         pm: 74,
-        running: if stop == 1 { 410 } else { 212 },
+        running,
         off: true,
         still_off: true,
         normal_off: Some(0),
         ..Default::default()
     };
-    let bad = |stop| Observation {
+    let reference = || sample(1027, 212);
+    let alternative = || sample(1, 410);
+    let bad_pm = || Observation {
         pm: 20,
-        ..good(stop)
+        ..reference()
     };
-    let no_off = |stop| Observation {
+    let no_off = |sample| Observation {
         normal_off: None,
-        ..good(stop)
+        ..sample
     };
-    assert!(!compare(&pin, Ok(no_off(1027)), Ok(good(1)), &[]));
-    assert!(!compare(&pin, Ok(good(1027)), Ok(no_off(1)), &[]));
-    assert!(compare(&pin, Ok(good(1027)), Ok(good(1)), &[]));
+    assert!(!compare(
+        &pin,
+        Ok(no_off(reference())),
+        Ok(alternative()),
+        &[]
+    ));
+    assert!(!compare(
+        &pin,
+        Ok(reference()),
+        Ok(no_off(alternative())),
+        &[]
+    ));
+    assert!(compare(&pin, Ok(reference()), Ok(alternative()), &[]));
     for candidate in [
-        Observation {
-            running: 212,
-            ..good(1)
-        },
-        Observation {
-            running: 410,
-            ..good(1027)
-        },
+        sample(1, 212),
+        sample(1027, 410),
         Observation {
             open_starts: 1,
-            ..good(1)
+            ..alternative()
         },
         Observation {
             idle_transition_ms: Some(2),
-            ..good(1)
+            ..alternative()
         },
         Observation {
             startup_starts: 1,
-            ..good(1)
+            ..alternative()
         },
         Observation {
             resumed_open: true,
-            ..good(1)
+            ..alternative()
         },
         Observation {
             stop_ms: None,
-            ..good(1)
+            ..alternative()
         },
     ] {
-        assert!(!compare(&pin, Ok(good(1027)), Ok(candidate), &[]));
+        assert!(!compare(&pin, Ok(reference()), Ok(candidate), &[]));
     }
     let wrong = Observation {
         version: "9999".into(),
-        ..good(1)
+        ..alternative()
     };
-    assert!(!compare(&pin, Ok(good(1027)), Ok(wrong), &[]));
-    assert!(compare(&pin, Ok(bad(1027)), Ok(good(1)), &[exception]));
+    assert!(!compare(&pin, Ok(reference()), Ok(wrong), &[]));
+    assert!(compare(&pin, Ok(bad_pm()), Ok(alternative()), &[exception]));
     let cloud = Pin {
         network: "cloud",
         ..pin.clone()
     };
     assert!(!exception.matches(&cloud, case));
-    assert!(!compare(&pin, Ok(bad(1027)), Ok(bad(1)), &[exception]));
-    assert!(!compare(&pin, Ok(good(1027)), Ok(good(1)), &[exception]));
-    assert!(!compare(&pin, Ok(bad(1027)), Ok(good(1)), &[]));
+    assert!(!compare(
+        &pin,
+        Ok(bad_pm()),
+        Ok(Observation {
+            pm: 20,
+            ..alternative()
+        }),
+        &[exception]
+    ));
+    assert!(!compare(
+        &pin,
+        Ok(reference()),
+        Ok(alternative()),
+        &[exception]
+    ));
+    assert!(!compare(&pin, Ok(bad_pm()), Ok(alternative()), &[]));
     let verdict =
         |pin: &Pin, case, observed, expected| original(pin, case, observed, expected, &[exception]);
     assert_eq!(verdict(&pin, case, 20, 74), Verdict::Expected);

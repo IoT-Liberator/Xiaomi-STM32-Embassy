@@ -16,6 +16,9 @@ alone.
 
 An unavailable value returns `-4004` on GET and is omitted from reports. An
 Elite with the [other reader](DRIVER_RFID.md#start-of-the-reader) has none.
+Tag identity affects accounting and diagnostics. The
+[4 and 4 Pro scenarios](../sim/cortexsim/tests/filter/filter_tag.rs) check
+that Auto and Favorite reach the same speed with a valid, absent or unreadable tag.
 
 ## Elite, 4, 4 Pro and Smartmi
 
@@ -116,8 +119,10 @@ Every 300 running seconds the task queues [EEPROM writes](DRIVER_EEPROM.md)
 for use, elapsed running time, purified volume, the AQI sum and sample count.
 It asks for a fresh tag scan at the same time. The AQI increment is the
 current PM2.5 reading or zero when absent. The volume increment is
-`300 * CADR / 3600` for the requested speed at that boundary, or zero when
-the speed does not match the [3H table](../mcu/crates/link-service/src/eeprom_values.rs).
+`300 * CADR / 3600` for the requested speed at that boundary.
+A clock matching a calibrated 3H level keeps the exact nominal delivery.
+At intermediate Auto speeds the [common calculation](../mcu/crates/purifier-core/src/profile.rs)
+interpolates between adjacent delivery values. This is a volume estimate.
 These statistics have a separate cadence from the weighted counter.
 
 The [panel reset](PANEL_INPUT.md) clears use and restarts the 300-second

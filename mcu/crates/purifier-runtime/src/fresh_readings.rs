@@ -9,8 +9,6 @@ use purifier_core::{Instant, Pm25Tracker, air::Fresh};
 pub(super) struct Sensors {
     tracker: Pm25Tracker,
     th_tracker: Fresh<(i16, u16)>,
-    last: Option<u16>,
-    th_last: Option<(i16, u16)>,
 }
 
 pub(super) struct Readings {
@@ -25,8 +23,6 @@ impl Sensors {
         Self {
             tracker: Pm25Tracker::new(pm_stale_ms),
             th_tracker: Fresh::new(th_stale_ms),
-            last: None,
-            th_last: None,
         }
     }
 
@@ -52,11 +48,9 @@ impl Sensors {
         } = input;
         if let Some((at_ms, value)) = reading {
             self.tracker.update(Instant::from_millis(at_ms), value);
-            self.last = Some(value);
         }
         if let Some((at_ms, value)) = climate {
             self.th_tracker.update(Instant::from_millis(at_ms), value);
-            self.th_last = Some(value);
         }
         let th = self.th_tracker.current(Instant::from_millis(now_ms));
         let pm = self.tracker.current(Instant::from_millis(now_ms));

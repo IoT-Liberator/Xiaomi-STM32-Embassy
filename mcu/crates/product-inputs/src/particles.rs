@@ -14,11 +14,11 @@ pub struct Sample {
     pub pm25: u16,
     /// Unitless coarse-particle index, only when present and usable.
     pub coarse: Option<CoarseIndex>,
-    /// PM1.0 and PM10 at CF=1, µg/m³. An H43 sensor sends neither.
+    /// Service 91:10 compatibility value from [`Reading::pm1`].
     pub pm1: Option<u16>,
-    /// See `pm1`.
+    /// Service 91:11 compatibility value from [`Reading::pm10`].
     pub pm10: Option<u16>,
-    /// Physical PM10, µg/m³, when established by the current sensor's frame layout.
+    /// H42 PM10 in µg/m³ from [`Reading::physical_pm10`].
     pub display_pm10: Option<u16>,
     /// Speed of the sensor's own fan, only from an H42 sensor.
     pub fan: Option<u16>,

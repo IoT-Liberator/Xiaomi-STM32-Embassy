@@ -117,8 +117,10 @@ of the available fine and coarse bands as `3:9`, even while the fan is ramping.
 
 ## Additional fields
 
-All boards use the generic `Reading` accessors for service 91. The
-mass interpretation of H44 is provisional. No sensor data sheet confirms it.
+The five OLED boards use the generic `Reading` accessors for service 91.
+`91:10` and `91:11` carry words 0 and 2. On H42 these are CF=1 concentrations
+in µg/m³. H44 keeps the same mapping for compatibility. Its mass interpretation
+is provisional. Only H42 supplies a qualified PM10 reading to the display.
 
 | Reading | H42 | H43 | H44 |
 | --- | --- | --- | --- |

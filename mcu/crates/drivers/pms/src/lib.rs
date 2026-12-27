@@ -56,8 +56,8 @@ pub const WORDS: usize = 13;
 /// Word layout (Plantower PMS5003 manual V2.3, Appendix I; see `PMS5003_UART.md`): 0–2 PM1.0, PM2.5
 /// and PM10 at CF=1, 3–5 the same in the atmospheric environment, 6–11 particle counts per 0.1 L
 /// above 0.3, 0.5, 1.0, 2.5, 5.0 and 10 µm, 12 reserved (high byte: version, low byte: error code on
-/// the sensors seen so far). Which words a sensor really fills depends on its kind; the accessors
-/// return `None` for a value the kind is not known to provide, so that "absent" never reads as 0.
+/// the sensors seen so far). Availability depends on the frame kind. H44 keeps the legacy
+/// service 91 mapping for the PM1.0 and PM10 words, whose mass interpretation is provisional.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reading {
     kind: Kind,
@@ -91,7 +91,7 @@ impl Reading {
     fn word(&self, i: usize) -> u16 {
         self.words.get(i).copied().unwrap_or(0)
     }
-    /// Whether this kind fills the full Plantower set (PM1 and PM10).
+    /// Whether this kind supplies the PM1.0 and PM10 compatibility fields.
     const fn full(&self) -> bool {
         matches!(self.kind, Kind::H42 | Kind::H44)
     }
@@ -101,12 +101,15 @@ impl Reading {
     pub fn pm25(&self) -> u16 {
         self.word(1)
     }
-    /// PM1.0 at CF=1, µg/m³. Not sent by header-0x43 sensors.
+    /// Word 0 for service 91:10. H42 supplies CF=1 PM1.0 in µg/m³.
+    /// H44 supplies the same word for compatibility. H43 returns `None`.
     #[must_use]
     pub fn pm1(&self) -> Option<u16> {
         self.full().then(|| self.word(0))
     }
-    /// The CF=1 PM10 field reported by the legacy service, µg/m³.
+    /// Word 2 for service 91:11. H42 supplies CF=1 PM10 in µg/m³.
+    /// H44 supplies the same word for compatibility. H43 returns `None`.
+    /// Use [`Reading::physical_pm10`] when a qualified mass reading is required.
     #[must_use]
     pub fn pm10(&self) -> Option<u16> {
         self.full().then(|| self.word(2))

@@ -95,9 +95,8 @@ fn publish(life: FilterLife) {
     }
 }
 
-/// As in v17, every [`SAVE_PASSES`] running seconds: the purified volume
-/// grows by the clean air delivery of the speed the fan is asked for (nothing at a speed outside
-/// the stock list), and the PM2.5 reading joins the AQI mean (13:2, 13:3).
+/// Preserve each calibrated level's exact delivery despite clock quantization.
+/// Continuous Auto can also land between levels, where the profile interpolates.
 fn volume(seconds: u32, hz: u32) -> u32 {
     use link_service::eeprom_values::{EepromValues, FAVORITE_RPM};
     // The speed list is in rpm, four per hertz, rounded down to the clock (390 rpm -> 97 Hz).
@@ -105,7 +104,7 @@ fn volume(seconds: u32, hz: u32) -> u32 {
         .iter()
         .copied()
         .find(|rpm| rpm / u32::from(purifier_boards::RPM_PER_HZ) == hz)
-        .unwrap_or(0);
+        .unwrap_or_else(|| hz.saturating_mul(u32::from(purifier_boards::RPM_PER_HZ)));
     EepromValues::volume_for(seconds, rpm)
 }
 

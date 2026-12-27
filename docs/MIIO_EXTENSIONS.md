@@ -25,8 +25,8 @@ Properties and events have separate namespaces.
 | `91:5` firmware | R | Image or package | Package | Package | Package | Package | Full MCU version and build |
 | `91:6` MCU ID | R | Yes | Yes | Yes | Yes | Yes | Hardware identifier, separate from the sensor serial |
 | `91:7` last stop | R | Yes | Yes | Yes | Yes | Yes | [How the previous run ended](#last-stop) |
-| `91:10` PM1.0 | R N | H42, H44 | H44 | H42, H44 | H42, H44 | H44 | Fresh CF=1 concentration in µg/m³ |
-| `91:11` PM10 | R N | H42, H44 | H44 | H42, H44 | H42, H44 | H44 | Fresh CF=1 concentration in µg/m³ |
+| `91:10` PM1.0 | R N | H42, H44 | H44 | H42, H44 | H42, H44 | H44 | [Word 0](#particle-readings), legacy interpretation on H44 |
+| `91:11` PM10 | R N | H42, H44 | H44 | H42, H44 | H42, H44 | H44 | [Word 2](#particle-readings), legacy interpretation on H44 |
 | `91:12` sensor fan | R | H42 | — | H42 | H42 | — | Raw speed word of the particle sensor's internal fan |
 | `91:13` sensor serial | R | H43 | — | H43 | H43 | — | Requires a successful sensor identity reply |
 | `91:14` sensor kind | R | Yes | Yes | Yes | Yes | Yes | `"H42"`, `"H43"` or `"H44"` |
@@ -133,10 +133,11 @@ identified one, or MCU restart.
 ### Particle readings
 
 H42, H43 and H44 refer to the first UART header byte (`42`, `43` or `44` hex).
-All five boards export the [sensor
-driver's](../mcu/crates/drivers/pms/src/lib.rs) CF=1 words 0 and 2 as PM1.0
-and PM10. Elite and Smartmi accept H44 alone. H42 also supplies word 3 as the sensor fan reading in the sensor's
-own units. The purifier's main motor has a separate [RPM property](MIIO_PARITY.md).
+All five boards export [sensor words 0 and 2](../mcu/crates/drivers/pms/src/lib.rs)
+as `91:10` and `91:11`. H42 supplies CF=1 PM1.0 and PM10 in µg/m³. H44
+retains the mapping for compatibility, with a provisional mass interpretation.
+Elite and Smartmi accept H44 alone. H42 also supplies word 3 as the sensor fan
+reading in the sensor's own units. The purifier's main motor has a separate [RPM property](MIIO_PARITY.md).
 On H43 the [identity exchange](PM2008M_UART.md) supplies five 16-bit words,
 encoded for `91:13` as 20 quoted lower-case hex digits in big-endian word order.
 
@@ -235,7 +236,8 @@ The [curve](AUTO_CURVE.md) runs locally on all five OLED models once
 the speed table is ready. Field 5 of `91:30` then reads 1. The controller
 forgets custom parameters at restart. Check the Auto and Sleep revision
 fields independently. Zero means the local default, even with field 5 set.
-Speeds are in the unit of the board, Hz of the fan clock on 3H and RPM elsewhere.
+`curve_target` and `ramp_cmd` use whole fan-clock Hz on 3H and nominal RPM
+on the other OLED models.
 
 All four records use quoted comma-separated decimal fields. `-` denotes an
 absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,

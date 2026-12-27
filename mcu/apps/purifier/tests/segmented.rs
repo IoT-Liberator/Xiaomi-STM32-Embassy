@@ -9,19 +9,24 @@ use purifier_core::Mode;
 
 fn running(board: &'static BoardProfile) -> Appliance<SegmentPanel> {
     let mut unit = Appliance::with_segments(board);
-    assert_eq!(unit.clock_hz(), 0);
+    assert_eq!(unit.clock_hz(&mut PolledInputs::new(false)), 0);
     unit.write_numeric(2, 1, Bool(true)).unwrap();
     unit
 }
 
 /// Drive each control pass with a fresh frame, covering the 60 s mean and
 /// the 35.2 s worst-case downward ramp before inspecting a settled speed.
-fn hold_particles(unit: &mut Appliance<SegmentPanel>, now: &mut u64, pm: u16) {
+fn hold_particles(
+    inputs: &mut PolledInputs,
+    unit: &mut Appliance<SegmentPanel>,
+    now: &mut u64,
+    pm: u16,
+) {
     for _ in 0..1000 {
         *now += 100;
         unit.particles(Some((*now, pm)));
         unit.sample_feedback(*now, 0);
-        unit.clock_hz();
+        unit.clock_hz(inputs);
     }
 }
 
@@ -59,20 +64,21 @@ fn pm_sweeps_in_both_directions() {
         (&RMB1, true, 15, 321),
     ] {
         let mut unit = running(profile);
+        let mut inputs = PolledInputs::new(false);
         let mut now = 0;
-        hold_particles(&mut unit, &mut now, 74);
-        assert_eq!(unit.clock_hz(), expected_74_hz);
+        hold_particles(&mut inputs, &mut unit, &mut now, 74);
+        assert_eq!(unit.clock_hz(&mut inputs), expected_74_hz);
         // A 1 µg/m³ rise here changes the ideal target by 2 RPM on 3C
         // and 9 RPM on 4 Lite. Both changes are inside the dead band.
-        hold_particles(&mut unit, &mut now, 75);
-        assert_eq!(unit.clock_hz(), expected_74_hz);
+        hold_particles(&mut inputs, &mut unit, &mut now, 75);
+        assert_eq!(unit.clock_hz(&mut inputs), expected_74_hz);
 
         let tolerance = dead_band_rpm - 1;
         for (pm, three_c_rpm, lite_rpm) in points.into_iter().chain(points.into_iter().rev()) {
             let target = if lite { lite_rpm } else { three_c_rpm };
             let expected = (target - tolerance) / 4..=(target + tolerance) / 4;
-            hold_particles(&mut unit, &mut now, pm);
-            let measured = unit.clock_hz();
+            hold_particles(&mut inputs, &mut unit, &mut now, pm);
+            let measured = unit.clock_hz(&mut inputs);
             assert!(
                 expected.contains(&measured),
                 "{} at {pm} µg/m³: {measured} Hz, expected {expected:?}",
@@ -86,18 +92,20 @@ fn pm_sweeps_in_both_directions() {
 fn favorite_range_and_rejected_writes() {
     for profile in [&MB4, &MB4A] {
         let mut unit = running(profile);
+        let mut inputs = PolledInputs::new(false);
         unit.write_numeric(2, 4, Int(2)).unwrap();
         for (rpm, hz) in [(300, 75), (1300, 325), (2000, 500), (2200, 550)] {
             unit.write_numeric(9, 3, Int(rpm)).unwrap();
-            assert_eq!(unit.clock_hz(), hz);
+            assert_eq!(unit.clock_hz(&mut inputs), hz);
         }
         for rpm in [299, 2201] {
             assert_eq!(unit.write_numeric(9, 3, Int(rpm)), Err(-4003));
-            assert_eq!(unit.clock_hz(), 550);
+            assert_eq!(unit.clock_hz(&mut inputs), 550);
         }
         assert_eq!(unit.read_numeric(2, 2), Ok(Text("null")));
         assert_eq!(unit.read_numeric(3, 1), Err(-4005));
     }
+    let mut inputs = PolledInputs::new(false);
     let mut unit = running(&RMB1);
     unit.write_numeric(2, 4, Int(2)).unwrap();
     for (i, hz) in [
@@ -107,16 +115,17 @@ fn favorite_range_and_rejected_writes() {
     .enumerate()
     {
         unit.write_numeric(9, 11, Int(i as i32)).unwrap();
-        assert_eq!(unit.clock_hz(), hz);
+        assert_eq!(unit.clock_hz(&mut inputs), hz);
     }
     assert_eq!(unit.write_numeric(9, 11, Int(15)), Err(-4005));
-    assert_eq!(unit.clock_hz(), 474);
+    assert_eq!(unit.clock_hz(&mut inputs), 474);
 }
 
 #[test]
 fn interlocks_take_priority_over_lock_and_remote_commands() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(profile);
+        let mut inputs = PolledInputs::new(false);
         unit.set_cloud(true);
         unit.write_numeric(8, 1, Bool(true)).unwrap();
         let settings = unit.settings();
@@ -127,13 +136,13 @@ fn interlocks_take_priority_over_lock_and_remote_commands() {
         assert_eq!(unit.take_event(), Some((9, 3)));
         unit.write_numeric(2, 1, Bool(true)).unwrap();
         unit.contact(false);
-        assert_eq!(unit.clock_hz(), 0);
+        assert_eq!(unit.clock_hz(&mut inputs), 0);
         unit.write_numeric(2, 1, Bool(true)).unwrap();
-        assert!(unit.clock_hz() > 0);
+        assert!(unit.clock_hz(&mut inputs) > 0);
         unit.stall();
         assert_eq!(unit.take_event(), Some((9, 1)));
         unit.write_numeric(2, 1, Bool(true)).unwrap();
-        assert_eq!(unit.clock_hz(), 0);
+        assert_eq!(unit.clock_hz(&mut inputs), 0);
     }
 }
 
@@ -146,13 +155,13 @@ fn only_a_new_feedback_edge_renews_the_running_deadline() {
         inputs.feedback(&mut unit, 101, false, true);
         inputs.feedback(&mut unit, 6000, true, true);
         inputs.feedback(&mut unit, 12000, true, true);
-        assert!(unit.clock_hz() > 0);
+        assert!(unit.clock_hz(&mut inputs) > 0);
         inputs.feedback(&mut unit, 12001, true, true);
         assert!(!unit.settings().power);
         unit.write_numeric(2, 1, Bool(true)).unwrap();
-        assert_eq!(unit.clock_hz(), 0);
+        assert_eq!(unit.clock_hz(&mut inputs), 0);
         unit.release(0, 100);
-        assert!(unit.clock_hz() > 0);
+        assert!(unit.clock_hz(&mut inputs) > 0);
     }
 }
 
@@ -198,9 +207,10 @@ fn receive(
 fn only_polled_commands_are_accepted_and_updates_remain_unavailable() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut unit = Appliance::with_segments(profile);
+        let mut inputs = PolledInputs::new(false);
         let mut link = Link::new(unit.identity());
         assert!(receive(&mut link, &mut unit, 0, b"down set_properties 2 1 true\r").is_none());
-        assert_eq!(unit.clock_hz(), 0);
+        assert_eq!(unit.clock_hz(&mut inputs), 0);
         assert!(link.poll(0).unwrap().as_bytes().starts_with(b"model "));
         for _ in 0..3 {
             receive(&mut link, &mut unit, 1, b"ok\r").unwrap();
@@ -221,7 +231,7 @@ fn only_polled_commands_are_accepted_and_updates_remain_unavailable() {
             assert_eq!(reply.as_bytes(), b"error \"command error\" -5001\r");
             receive(&mut link, &mut unit, now + 2, b"ok\r");
         }
-        assert_eq!(unit.clock_hz(), 0);
+        assert_eq!(unit.clock_hz(&mut inputs), 0);
     }
 }
 
@@ -251,15 +261,16 @@ fn an_interlock_ends_the_temporary_display_wake() {
 fn a_key_pressed_behind_an_open_contact_is_not_a_restart() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(profile);
+        let mut inputs = PolledInputs::new(false);
         unit.contact(true);
         unit.sample_keys(100, [true, false]);
         unit.contact(false);
         unit.sample_keys(200, [true, false]);
         unit.sample_keys(300, [false, false]);
-        assert_eq!(unit.clock_hz(), 0);
+        assert_eq!(unit.clock_hz(&mut inputs), 0);
         unit.sample_keys(400, [true, false]);
         unit.sample_keys(600, [false, false]);
-        assert!(unit.clock_hz() > 0);
+        assert!(unit.clock_hz(&mut inputs) > 0);
     }
 }
 
@@ -289,13 +300,14 @@ fn filter_life_starts_volatile_and_only_the_lite_accepts_reset() {
 fn feedback_follows_the_rotor_across_power_transitions() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(profile);
+        let mut inputs = PolledInputs::new(false);
         unit.sample_feedback(0, 0);
         unit.sample_feedback(1000, 0);
         assert_eq!(unit.read_numeric(9, 1), Ok(Int(0)));
         unit.sample_feedback(2000, 212);
         assert_eq!(unit.read_numeric(9, 1), Ok(Int(848)));
         unit.contact(true);
-        assert_eq!(unit.clock_hz(), 0);
+        assert_eq!(unit.clock_hz(&mut inputs), 0);
         unit.sample_feedback(3000, 44);
         assert_eq!(unit.read_numeric(9, 1), Ok(Int(176)));
         unit.sample_feedback(4000, 0);
@@ -307,17 +319,18 @@ fn feedback_follows_the_rotor_across_power_transitions() {
 fn reported_particle_warmup_never_enters_control_or_hides_expiry() {
     for (profile, ms) in [(&MB4, 22_120), (&MB4A, 12_220)] {
         let mut unit = running(profile);
+        let mut inputs = PolledInputs::new(false);
         for now in (100..ms).step_by(100) {
             unit.particles(Some((now, 74)));
             unit.sample_feedback(now, 0);
-            unit.clock_hz();
+            unit.clock_hz(&mut inputs);
         }
         unit.sample_feedback(ms - 1, 0);
         assert_eq!(unit.report_value(3, 4), Ok(Int(20)));
         assert_eq!(unit.read_numeric(3, 4), Ok(Int(74)));
         // 20 µg/m³ would hold a 3C at 212 Hz. Both revisions are already
         // above that speed, even when the radio is still reporting 20.
-        assert!(unit.clock_hz() > 212);
+        assert!(unit.clock_hz(&mut inputs) > 212);
 
         unit.particles(None);
         assert_eq!(unit.read_numeric(3, 4), Err(-4004));
@@ -360,6 +373,7 @@ fn radio_region_and_countdown_do_not_authorize_a_restart() {
     assert_eq!(unit.write_numeric(11, 4, Int(65536)), Err(-4005));
     for (profile, service, interval) in [(&MB4, 9, 2), (&MB4A, 9, 2), (&RMB1, 11, 10)] {
         let mut unit = Appliance::with_segments(profile);
+        let mut inputs = PolledInputs::new(false);
         unit.sample_feedback(0, 0);
         unit.write_numeric(service, 4, Int(123)).unwrap();
         unit.sample_feedback(interval * 1000, 0);
@@ -369,13 +383,14 @@ fn radio_region_and_countdown_do_not_authorize_a_restart() {
         );
         unit.sample_feedback(130_000, 0);
         assert_eq!(unit.read_numeric(service, 4), Ok(Int(0)));
-        assert_eq!(unit.clock_hz(), 0);
+        assert_eq!(unit.clock_hz(&mut inputs), 0);
     }
 }
 
 /// Deterministic radio peer. Every command uses a real downlink slot, and
 /// every returned frame passes back through the session's ACK handling.
 struct Radio {
+    inputs: PolledInputs,
     link: Link,
     reports: miot_session::Reports<Appliance<SegmentPanel>>,
     unit: Appliance<SegmentPanel>,
@@ -392,6 +407,7 @@ impl Radio {
     fn new(profile: &'static BoardProfile, cloud: bool) -> Self {
         let unit = Appliance::with_segments(profile);
         Self {
+            inputs: PolledInputs::new(false),
             link: unit.radio_link(),
             reports: miot_session::Reports::new(&unit),
             unit,
@@ -414,7 +430,7 @@ impl Radio {
                 self.unit.particles(Some((self.now, pm)));
             }
             self.unit.sample_feedback(self.now, 0);
-            self.unit.clock_hz();
+            self.unit.clock_hz(&mut self.inputs);
             let mut frame = self.reports.poll(&mut self.link, self.now, &mut self.unit);
             while let Some(out) = frame {
                 let line = std::str::from_utf8(out.as_bytes()).unwrap().trim_end();
@@ -536,7 +552,7 @@ fn lite_power_and_filter_reports_use_separate_idle_slots() {
     radio.unit.sample_feedback(radio.now, 0);
     radio.unit.write_numeric(2, 1, Bool(true)).unwrap();
     radio.unit.action(4, 1).unwrap();
-    assert!(radio.unit.clock_hz() > 0);
+    assert!(radio.unit.clock_hz(&mut radio.inputs) > 0);
     radio.advance(500);
     assert!(radio.notices().is_empty());
     radio.advance(40);
@@ -661,7 +677,7 @@ fn online_and_offline_contact_notifications_keep_their_wire_order() {
                 assert_eq!(radio.notices(), ["properties_changed 2 1 true 2 4 0"]);
             }
             radio.unit.contact(true);
-            assert_eq!(radio.unit.clock_hz(), 0);
+            assert_eq!(radio.unit.clock_hz(&mut radio.inputs), 0);
             radio.advance(1000);
             let off = "properties_changed 2 1 false";
             let event = "event_occured 9 3";
@@ -690,7 +706,7 @@ fn missing_off_acks_do_not_delay_contact_or_stall_events() {
             radio.unit.write_numeric(2, 1, Bool(true)).unwrap();
             radio.advance(1000);
             assert_eq!(radio.notices(), ["properties_changed 2 1 true 2 4 0"]);
-            assert!(radio.unit.clock_hz() > 0);
+            assert!(radio.unit.clock_hz(&mut radio.inputs) > 0);
 
             radio.drop_off_acks = 2;
             let event = if stalled {
@@ -700,7 +716,7 @@ fn missing_off_acks_do_not_delay_contact_or_stall_events() {
                 radio.unit.contact(true);
                 "event_occured 9 3"
             };
-            assert_eq!(radio.unit.clock_hz(), 0);
+            assert_eq!(radio.unit.clock_hz(&mut radio.inputs), 0);
             radio.advance(3000);
             let notices = radio.notices();
             if notices != [off, event, off, off] {

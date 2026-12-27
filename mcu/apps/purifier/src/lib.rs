@@ -114,6 +114,22 @@ impl<I> Appliance<I> {
     }
 }
 
+/// A complete frame retains its acquisition time across sensor sleep.
+#[derive(Clone, Copy)]
+struct ParticleFrame {
+    at_ms: u64,
+    sample: Sample,
+}
+
+impl ParticleFrame {
+    fn display_pm10(self, now_ms: u64) -> Option<u16> {
+        let age = now_ms.saturating_sub(self.at_ms);
+        self.sample
+            .display_pm10
+            .filter(|_| age < u64::from(purifier_core::air::PM_STALE_MS.get()))
+    }
+}
+
 /// OLED interface with a persistent settings store and a dedicated motor executor.
 pub struct Oled {
     /// UART session and negotiated capabilities.
@@ -122,14 +138,14 @@ pub struct Oled {
     /// Sensor freshness, Auto and protocol deadlines owned by the control task.
     cycle: Cycle,
     pm: Particles,
-    latest: Option<(u64, Sample)>,
+    latest: Option<ParticleFrame>,
+    unread_frame: bool,
     climate: Option<(u64, Reading)>,
     /// Speed of the last pass.
     speed: Option<Rpm>,
     started: Option<u64>,
     settled: bool,
     sensor: SensorPower,
-    held: Option<(u64, Sample)>,
     /// Values beside PM2.5 of the latest frame.
     extra: link_service::Particles,
     storage_fault: bool,
@@ -146,6 +162,21 @@ pub struct Oled {
     held_for_update: bool,
     key_pressed: bool,
     next_second: u64,
+}
+
+impl Oled {
+    /// Consume each accepted frame once. A missed wake cycle invalidates
+    /// the retained report when the sensor power policy declares it dead.
+    fn take_particle_frame(&mut self) -> Option<ParticleFrame> {
+        if core::mem::take(&mut self.unread_frame) {
+            self.sensor.frame();
+            return self.latest;
+        }
+        if self.sensor.dead() {
+            self.latest = None;
+        }
+        None
+    }
 }
 
 impl Appliance {
@@ -205,7 +236,7 @@ impl Appliance {
             started: None,
             settled: false,
             sensor: SensorPower::new(model, now),
-            held: None,
+            unread_frame: false,
             extra: link_service::Particles::default(),
             storage_fault: false,
             filter: Filter::new(model::outputs(model).filter),
@@ -337,7 +368,8 @@ impl Appliance {
         self.io.filter.known()
     }
 
-    /// A key had an effect. Only the Smartmi has a tone for that.
+    /// Remember local key feedback for panels that stay silent on host changes.
+    /// Other panels acknowledge the resulting setting change in power_and_tone.rs.
     pub fn key_pressed(&mut self) {
         self.io.key_pressed = true;
     }
@@ -356,7 +388,11 @@ impl Appliance {
                 fan: value.fan,
                 ..self.io.extra
             };
-            self.io.latest = Some((now, value));
+            self.io.latest = Some(ParticleFrame {
+                at_ms: now,
+                sample: value,
+            });
+            self.io.unread_frame = true;
         }
     }
 
@@ -382,23 +418,21 @@ impl Appliance {
         let sensor = line.hold.unwrap_or(scheduled);
         self.io.extra.serial = self.io.pm.serial();
         self.io.extra.kind = self.io.pm.kind().map(drv_pms::Kind::header);
-        let mut reading = self.io.latest.take();
-        let received_frame = reading.is_some();
-        if reading.is_some() {
-            self.io.held = reading;
-            self.io.sensor.frame();
-        } else if self.io.sensor.dead() {
-            self.io.held = None;
-        } else if !self.io.sensor.awaited(now_ms) {
-            // Asleep, or just awake: the last reading stands.
-            reading = self.io.held.map(|(_, sample)| (now_ms, sample));
-        }
+        let frame = self.io.take_particle_frame();
+        // Keep the factory radio's last PM2.5 during planned sensor sleep.
+        // Auto and secondary channels only consume real frame timestamps.
+        let retained_pm25 =
+            frame.is_none() && !self.io.sensor.awaited(now_ms) && self.io.latest.is_some();
         let inputs = Inputs {
             now_ms,
             nv_handed_over: self.io.settled,
             supervisor,
-            pm: reading.map(|(at, v)| (at, v.pm25)),
-            pm_held: reading.is_some() && !received_frame,
+            pm: if retained_pm25 {
+                self.io.latest.map(|last| (now_ms, last.sample.pm25))
+            } else {
+                frame.map(|f| (f.at_ms, f.sample.pm25))
+            },
+            pm_held: retained_pm25,
             climate: self
                 .io
                 .climate
@@ -407,7 +441,7 @@ impl Appliance {
         };
         let effect = self.io.cycle.step(
             inputs,
-            reading.and_then(|(at, s)| s.coarse.map(|v| (at, v))),
+            frame.and_then(|f| f.sample.coarse.map(|v| (f.at_ms, v))),
             &mut self.ctl,
             &mut self.io.link,
         );
@@ -504,14 +538,7 @@ impl Appliance {
             stall_backoff: supervisor.now.stall_backoff,
             latched: supervisor.now.latched,
             pm25: effect.air.pm25,
-            // Retained wire values must not refresh a secondary display channel.
-            display_pm10: self
-                .io
-                .held
-                .filter(|(at, _)| {
-                    now_ms.saturating_sub(*at) < u64::from(purifier_core::air::PM_STALE_MS.get())
-                })
-                .and_then(|(_, sample)| sample.display_pm10),
+            display_pm10: self.io.latest.and_then(|f| f.display_pm10(now_ms)),
             pm_fault: effect.pm_fault && (self.io.sensor.awaited(now_ms) || self.io.sensor.dead()),
             filter: self.io.filter.life(),
             temp: effect.th.map(|t| t.0),
@@ -547,7 +574,6 @@ pub struct SegmentPanel {
     open: bool,
     stalled: bool,
     pm: Option<(u64, u16)>,
-    curve: purifier_runtime::CurveRun,
     auto_clock: Option<u16>,
     climate: Option<(i16, u8)>,
     telemetry: Telemetry,
@@ -573,7 +599,6 @@ impl Appliance<SegmentPanel> {
             open: false,
             stalled: false,
             pm: None,
-            curve: purifier_runtime::CurveRun::new(0),
             auto_clock: None,
             climate: None,
             telemetry: Telemetry::new(board),
@@ -638,7 +663,9 @@ impl Appliance<SegmentPanel> {
 
     /// The simulator checks its contact and lost-feedback latch on every pass.
     /// The controller computes the same nominal demand as for a timer on an OLED board.
-    pub fn clock_hz(&mut self) -> u16 {
+    // Release the curve's working space before formatting a radio reply.
+    #[inline(never)]
+    pub fn clock_hz(&mut self, inputs: &mut PolledInputs) -> u16 {
         // The polled UART needs service between individual bytes. A new sensor
         // frame can change the Auto clock only on a ramp tick. Never defer a
         // contact, a stall, a power transition or a change to a fixed speed.
@@ -649,7 +676,7 @@ impl Appliance<SegmentPanel> {
             && !self.io.stalled;
         if auto
             && let Some(hz) = self.io.auto_clock
-            && now_ms < self.io.curve.deadline()
+            && now_ms < inputs.curve.deadline()
         {
             return hz;
         }
@@ -665,7 +692,7 @@ impl Appliance<SegmentPanel> {
             pm25: self.io.pm.map(|(_, value)| value),
             coarse: None,
         };
-        let (rpm, _) = self.io.curve.step(input, air, &mut self.ctl, false);
+        let (rpm, _) = inputs.curve.step(input, air, &mut self.ctl, false);
         let hz = rpm.map_or(0, Rpm::whole_hz);
         self.io.auto_clock = (auto && hz > 0).then_some(hz);
         hz

@@ -1,6 +1,7 @@
 //! Nonblocking reply transmission keeps the contact sampling loop running.
 pub use crate::stm32f030::uart::Uart as Radio;
-use miot_session::Frame;
+use miot_session::{Frame, Link, Reports};
+use purifier::{Appliance, SegmentPanel};
 
 /// The radio replies only after a complete line. Interleave each transmitted
 /// byte with contact checks and sensor sampling, even if TXE stays low.
@@ -11,12 +12,27 @@ pub struct Reply {
 }
 
 impl Reply {
-    pub fn enqueue(&mut self, frame: Option<Frame>) {
-        self.pending = frame;
+    /// Keep transient frame buffers out of the polling loop's stack frame.
+    #[inline(never)]
+    pub fn service(
+        &mut self,
+        radio: &Radio,
+        link: &mut Link,
+        reports: &mut Reports<Appliance<SegmentPanel>>,
+        now: u64,
+        state: &mut Appliance<SegmentPanel>,
+    ) {
+        if self.sending(radio) {
+            return;
+        }
+        self.pending = match radio.receive() {
+            Some(byte) => reports.receive(link, byte, now, state),
+            None => reports.poll(link, now, state),
+        };
         self.offset = 0;
     }
 
-    pub fn sending(&mut self, radio: &Radio) -> bool {
+    fn sending(&mut self, radio: &Radio) -> bool {
         let Some(frame) = &self.pending else {
             return false;
         };

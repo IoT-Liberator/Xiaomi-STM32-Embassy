@@ -1,4 +1,6 @@
-//! settings.rs translates the stored layout. eeprom.rs schedules I/O.
+//! settings/full_image.rs merges 3H settings with commands received during startup.
+//! settings/prefix.rs restores the other OLED boards before accepting commands.
+//! eeprom.rs schedules the reads and writes for both layouts.
 //! crates/purifier-storage/src/sync.rs verifies writes by reading them back.
 //! tag_task.rs owns the reader, tag authentication and writeback on every board.
 pub(crate) mod eeprom;

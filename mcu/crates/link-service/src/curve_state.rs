@@ -6,6 +6,9 @@ use purifier_core::Controller;
 use crate::mode_code;
 
 /// What the curve layer produced in the latest control pass.
+///
+/// The target and ramp command are in whole fan-clock Hz on 3H and nominal
+/// RPM on the other OLED models.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CurveOutput {
     /// One-minute PM2.5 mean in 0.1 µg/m³.
@@ -21,7 +24,7 @@ pub struct CurveOutput {
 pub struct CurveState {
     /// The fields; `None` is an absent optional value.
     pub fields: [Option<i32>; miio_device::CURVE_FIELDS],
-    /// The board has a curve (bit 2 of 91:2).
+    /// The speed table is ready, setting mask `0x02` in capabilities property `91:2`.
     pub ready: bool,
 }
 
