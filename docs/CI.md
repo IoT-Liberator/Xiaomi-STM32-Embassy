@@ -6,7 +6,7 @@ supports manual dispatch. For developer commands and dependencies, see
 
 | Workflow | Automatic triggers | Coverage |
 | --- | --- | --- |
-| [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for all boards, host, [Smartmi gallery](SMARTMI_GALLERY.md) and [artwork generator](../mcu/crates/ui/assets/README.md) tests, 3H Arm build, size, packaging, vectors, boot harness, dependency policies and advisories |
+| [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for all boards, host and [artwork generator](../mcu/crates/ui/assets/README.md) tests, 3H Arm build, size, packaging, vectors, boot harness, dependency policies and advisories |
 | [Stock bootloader emulation](../.github/workflows/stockboot.yml) | Changes to the simulator manifest or lockfile, the loader tests, reference comparison files, the shared scenario harness, the stand-ins or the workflow in a PR or a push to `main`, plus changes to [the bootloader reference](STOCK_BOOTLOADER.md) in a PR | 3H reset and transfer scenarios with the [stand-ins](../sim/standin/README.md). Tests inventory and comparison rules on synthetic data. |
 | [CortexSim simulation](../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | Packed OLED scenarios, ELF register checks, deliberate defects, segmented purifier panel ELFs and Smartmi F0 probe scenarios |
 | [Private OEM comparison](../.github/workflows/oem-comparison.yml) | Manual dispatch on protected `main` only | [Eight purifier profiles](../sim/comparison/README.md) and [six Smartmi references](../sim/f0/comparison/README.md) on an isolated runner. No firmware uploads. |

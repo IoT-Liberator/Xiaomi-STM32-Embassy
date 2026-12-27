@@ -57,14 +57,10 @@ uses the same candidate build command and verifies every reference digest.
 ## Smartmi fans and humidifier
 
 The [fan](FAN.md) and [humidifier](HUMIDIFIER.md) host tests run as part of
-`cargo xtask test`. The [Smartmi gallery](SMARTMI_GALLERY.md) renders the
-application state on the host. Its test checks that the committed views
-match the renderer. [Regenerate the views](SMARTMI_GALLERY.md#regenerate-the-gallery)
-when changing an illustrated session.
+`cargo xtask test`. To run just the Smartmi applications, boards and link, use
 
 ```sh
 (cd mcu && cargo test --locked -p fan -p fan-boards -p humidifier -p humidifier-boards -p smartmi-link)
-(cd mcu && cargo test --locked -p smartmi-gallery)
 ```
 
 The [simulation-only ARMv6-M probe](../sim/f0/README.md) runs those

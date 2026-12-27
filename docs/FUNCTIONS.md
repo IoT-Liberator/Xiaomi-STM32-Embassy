@@ -26,9 +26,8 @@ runs after a reset.
 
 The [ARM probe](../sim/f0/README.md) runs the application libraries with a
 synthetic radio. Select a row to inspect the inputs and expected results.
-The [gallery](SMARTMI_GALLERY.md) illustrates the same control decisions on
-the host. The table below is a reading guide. The independent UART
-expectations live in the [scenario source](../sim/f0/comparison/scenarios.rs).
+The [scenario source](../sim/f0/comparison/scenarios.rs)
+defines the expected UART traffic independently of the applications.
 
 | Check | ZA3 and ZA4 | ZA5 | CA4 |
 | --- | --- | --- | --- |

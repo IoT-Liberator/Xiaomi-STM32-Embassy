@@ -12,7 +12,7 @@ guides below. The Smartmi air purifier (`zhimi.airpurifier.za1`) is an
 | --- | --- |
 | Set speed, swing or a timer and interpret a stall | [Fan guide](FAN.md) · [ZA3, ZA4 and ZA5 application](../mcu/apps/fan/) |
 | Trace water level and humidity through an automatic cycle | [Humidifier guide](HUMIDIFIER.md) · [CA4 application](../mcu/apps/humidifier/) |
-| Compare the controls before and after a command or reset | [Smartmi UI gallery](SMARTMI_GALLERY.md) · [Reproduce the views](../mcu/tools/smartmi-gallery/src/sessions.rs) |
+| Identify the physical indicators and display connections | [Control panels](SMARTMI_BOARDS.md#control-panels) |
 | Identify a board, peripheral or revision | [Pin maps and evidence](SMARTMI_BOARDS.md) · [Radio identities](../mcu/crates/smartmi-link/src/identity.rs) |
 | Find the test for a specific function | [Smartmi scenario matrix](FUNCTIONS.md#smartmi-fans-and-humidifier) |
 | Run a simulation or interpret a difference | [Host tests](LOCAL_VALIDATION.md#smartmi-fans-and-humidifier) · [CortexSim probe](../sim/f0/README.md) · [Reference comparisons](../sim/f0/comparison/README.md) |

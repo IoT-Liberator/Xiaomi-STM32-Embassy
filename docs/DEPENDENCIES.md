@@ -12,7 +12,6 @@ See [local validation](LOCAL_VALIDATION.md) for setup commands.
 | [Embassy STM32 on the other four boards](../mcu/boards/purifier-boards/Cargo.toml) | F412RE, F103RC or F103RE feature graph per target. TIM5 runs Embassy time. [Clock adjustments](../mcu/boards/purifier-boards/PORTS.md) belong to the port. |
 | [Purifier application](../mcu/apps/purifier/Cargo.toml) | Thread and interrupt executors, BASEPRI critical sections, Cortex-M runtime, selected board, controller, link and panel services |
 | [Smartmi F0 probe](../sim/f0/Cargo.toml) | Simulation target for the [fan](../mcu/apps/fan/Cargo.toml) and [humidifier](../mcu/apps/humidifier/Cargo.toml) with the [shared UART link](../mcu/crates/smartmi-link/Cargo.toml). |
-| [Smartmi gallery](../mcu/tools/smartmi-gallery/Cargo.toml) | Host CLI using only workspace crates and the Rust standard library. The [SVG views](SMARTMI_GALLERY.md) need no external image encoder. |
 | [Purifier display](../mcu/crates/ui/Cargo.toml) | Shared grayscale renderer and [heapless QR encoder](../mcu/crates/pairing-qr/Cargo.toml). The compiled font data is in the repository. |
 | [Build tools](../mcu/xtask/Cargo.toml) | Host CLI, ELF inspection and image packing. [Cargo configuration](../mcu/.cargo/config.toml) selects flip-link for Arm. Packing and release tests call `openssl`. The defect runner uses `git` and `patch`. |
 | [CortexSim](../sim/cortexsim/Cargo.toml) | Simulator for the board tests, pinned by revision in a workspace of its own. It is not a dependency of the firmware. |

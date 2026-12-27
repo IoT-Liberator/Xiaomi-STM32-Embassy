@@ -1,7 +1,5 @@
 # OLED gallery
 
-For standing fans and the evaporative humidifier, see the [Smartmi simulation gallery](SMARTMI_GALLERY.md).
-
 [Board comparison](PURIFIER_PROFILES.md) · [Display driver](DRIVER_OLED.md) · [How to use the buttons](PANEL_INPUT.md) · [Rendering details](UI_OLED.md)
 
 These are **128 × 96 pixel display frames**, one row per screen. The first five

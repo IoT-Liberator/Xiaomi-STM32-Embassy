@@ -1,6 +1,6 @@
 # Smartmi fan guide
 
-[UI gallery](SMARTMI_GALLERY.md#za3) · [Board maps](SMARTMI_BOARDS.md#fan-pin-map) · [Radio properties](#radio-property-reference) · [Local tests](#reproduce-the-checks)
+[Control panels](SMARTMI_BOARDS.md#control-panels) · [Board maps](SMARTMI_BOARDS.md#fan-pin-map) · [Radio properties](#radio-property-reference) · [Local tests](#reproduce-the-checks)
 
 The fan application models power, wind, swing, panel actions and restart
 preferences. CortexSim runs the candidate on a Cortex-M0 probe and exchanges
@@ -8,8 +8,9 @@ UART commands with a synthetic radio. Power and speed in this guide are
 application requests. The [fan state machine](../mcu/apps/fan/src/lib.rs) has no
 hardware output path or installable target.
 
-Use the Xiaomi model ID and MCU revision to select the profile. Retail names
-alone can be ambiguous.
+Standing Fan 2, 2S and 3 use status LEDs. See the [panel references](SMARTMI_BOARDS.md#control-panels)
+for the visible indicators. Select the simulation profile by radio model
+ID and MCU revision.
 
 | Model ID | MCU revision | Radio dialect | Reference region and selector |
 | --- | --- | --- | --- |
@@ -18,10 +19,6 @@ alone can be ambiguous.
 | `zhimi.fan.za4` | `0014` | Named MiIO | ru, 3 |
 | `zhimi.fan.za5` | `0018` | Numeric MIoT | de, 9 |
 | `zhimi.fan.za5` | `0024` | Numeric MIoT | i2, 4 |
-
-| [ZA3 · natural wind](SMARTMI_GALLERY.md#za3) | [ZA5 · panel locked](SMARTMI_GALLERY.md#za5) |
-| :---: | :---: |
-| ![Simulated ZA3 at 63 percent and 60 degree swing](images/smartmi-f0/za3-natural.svg) | ![Simulated ZA5 at 35 percent with the panel locked](images/smartmi-f0/za5-locked.svg) |
 
 The [fan profiles](../mcu/boards/fan-boards/src/lib.rs) describe the observed
 peripherals. The [application notes](../mcu/apps/fan/README.md) record

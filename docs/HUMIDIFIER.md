@@ -1,6 +1,6 @@
 # Smartmi Evaporative Humidifier 2
 
-[UI gallery](SMARTMI_GALLERY.md#ca4) · [Board map](SMARTMI_BOARDS.md#ca4-pin-map) · [Radio properties](#read-and-write-over-the-simulated-radio) · [Local tests](#try-it-locally)
+[Control panel](SMARTMI_BOARDS.md#control-panels) · [Board map](SMARTMI_BOARDS.md#ca4-pin-map) · [Radio properties](#read-and-write-over-the-simulated-radio) · [Local tests](#try-it-locally)
 
 The CA4 model in this repository covers `zhimi.humidifier.ca4`, MCU revision
 `0017`. You can exercise its numeric MIoT settings, sensor reporting, control
@@ -8,9 +8,9 @@ decisions and restart behavior on a computer. The MCU application is a library.
 The ARM probe runs in CortexSim. There is no CA4 installation image or motor
 adapter, and physical qualification is pending.
 
-| [Auto · below target](SMARTMI_GALLERY.md#ca4) | [Auto · at target](SMARTMI_GALLERY.md#ca4) |
-| :---: | :---: |
-| ![Simulated CA4 requests humidification at 69 percent RH](images/smartmi-f0/ca4-demand.svg) | ![Simulated CA4 stays on at 70 percent RH and withdraws its request](images/smartmi-f0/ca4-target.svg) |
+The [physical panel](SMARTMI_BOARDS.md#control-panels) normally shows
+relative humidity. While filling, it shows the water level as a percentage.
+The manual leaves the display technology unspecified.
 
 ## Try it locally
 
@@ -157,8 +157,7 @@ exercise the checkpoint, clock phase and saturation.
 The [CA4 board profile](../mcu/boards/humidifier-boards/README.md) documents
 the observed pin assignments and marks unresolved functions. The
 [Smartmi board guide](SMARTMI_BOARDS.md) puts those observations beside
-the supported fan reference revisions. The
-[Smartmi UI gallery](SMARTMI_GALLERY.md) shows the simulated control decisions.
+the supported fan reference revisions.
 
 The [reference boot](../sim/f0/comparison/README.md#evidence-by-revision)
 assumes the GPIOC clock is already enabled at application entry. Without

@@ -2,7 +2,6 @@
 
 See the [humidifier guide](../../../docs/HUMIDIFIER.md) for running the model,
 using its radio interface and interpreting control and restart behavior.
-Follow the [automatic cycle in the gallery](../../../docs/SMARTMI_GALLERY.md#ca4).
 
 The application handles numeric MIoT requests for `zhimi.humidifier.ca4`.
 Power, fan level and target humidity determine the requested humidification

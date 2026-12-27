@@ -1,7 +1,6 @@
 # Smartmi fan application
 
-Start with the [fan guide](../../../docs/FAN.md) for controls and UART examples
-and the [Smartmi UI gallery](../../../docs/SMARTMI_GALLERY.md) for simulated states.
+Start with the [fan guide](../../../docs/FAN.md) for controls and UART examples.
 
 The [fan](src/lib.rs) holds the requested state. The [property map](src/properties.rs)
 translates two radio dialects into that state. The [shared link](../../crates/smartmi-link/src/lib.rs)

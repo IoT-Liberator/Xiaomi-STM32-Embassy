@@ -17,15 +17,13 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment board simulations](../sim/segmented/README.md) |
 | [apps/humidifier/](apps/humidifier/) | [Humidifier guide](../docs/HUMIDIFIER.md) · CA4 automatic and manual control |
 | [apps/fan/](apps/fan/) | [Fan guide](../docs/FAN.md) · ZA3, ZA4 and ZA5 wind, panel and restart behavior |
-| [tools/smartmi-gallery/](tools/smartmi-gallery/) | Host renderer for the [Smartmi UI gallery](../docs/SMARTMI_GALLERY.md) |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
 
 `cargo xtask test` runs the host workspace tests. `cargo xtask fmt --check`
 checks formatting. `cargo xtask lint` covers the host workspace and all five boards.
 
 The [Smartmi fan and humidifier profiles](../docs/SMARTMI_BOARDS.md) run
-in [simulation](../sim/f0/README.md) only. Generate the views on the host
-with `cargo run --locked -p smartmi-gallery`.
+in [simulation](../sim/f0/README.md) only.
 
 An OLED selector names a purifier. Products sharing a hardware design reuse its
 [pin map](boards/purifier-boards/src/board/). The [model registry](crates/purifier-models/src/lib.rs)

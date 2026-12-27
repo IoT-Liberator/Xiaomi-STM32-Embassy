@@ -7,21 +7,12 @@ the controller over UART. Start with the appliance and its radio model ID.
 | Application | Models | What you can run |
 | --- | --- | --- |
 | [Air purifier](mcu/apps/purifier/) | 3H, Elite, 4, 4 Pro, Smartmi ZA1, 3C and 4 Lite | [Five OLED builds](#oled-boards) and [3C and 4 Lite simulations](sim/segmented/README.md) |
-| [Fan](docs/FAN.md) | Standing Fan 2 (ZA3), Standing Fan 2S (ZA4) and ZA5 | [Host controls](mcu/apps/fan/) and [CortexSim scenarios](sim/f0/scenarios/fan.rs) |
+| [Fan](docs/FAN.md) | Standing Fan 2 (ZA3), Standing Fan 2S (ZA4) and Standing Fan 3 (ZA5) | [Host controls](mcu/apps/fan/) and [CortexSim scenarios](sim/f0/scenarios/fan.rs) |
 | [Humidifier](docs/HUMIDIFIER.md) | Evaporative Humidifier 2 (CA4) | [Host controls](mcu/apps/humidifier/) and [CortexSim scenarios](sim/f0/scenarios/ca4.rs) |
 
-[Purifier OLED gallery](docs/UI_GALLERY.md) · [Smartmi UI gallery](docs/SMARTMI_GALLERY.md) · [Local tests](docs/LOCAL_VALIDATION.md) · [Documentation](docs/README.md)
+[Purifier OLED gallery](docs/UI_GALLERY.md) · [Smartmi control panels](docs/SMARTMI_BOARDS.md#control-panels) · [Local tests](docs/LOCAL_VALIDATION.md) · [Documentation](docs/README.md)
 
 ## Smartmi fans and humidifier
-
-| [Fan · natural wind](docs/FAN.md) | [Humidifier · automatic mode](docs/HUMIDIFIER.md) |
-| :---: | :---: |
-| [![ZA3 at 63 percent with 60 degree swing and one minute remaining](docs/images/smartmi-f0/za3-natural.svg)](docs/SMARTMI_GALLERY.md#za3) | [![CA4 requesting humidification at 69 percent with a 70 percent target](docs/images/smartmi-f0/ca4-demand.svg)](docs/SMARTMI_GALLERY.md#ca4) |
-
-[**Open the Smartmi UI gallery**](docs/SMARTMI_GALLERY.md) to follow a
-stall, a held stop, a restart under lock and a tank running dry. These
-views show the Rust applications running on a computer. The physical
-indicator layouts remain unverified.
 
 | Radio model | MCU versions | UART properties | Board profile |
 | --- | --- | --- | --- |
@@ -30,10 +21,13 @@ indicator layouts remain unverified.
 | `zhimi.fan.za5` | `0018`, `0024` | Numeric MIoT | [ZA5](mcu/boards/fan-boards/src/lib.rs#L138) |
 | `zhimi.humidifier.ca4` | `0017` | Numeric MIoT | [CA4](mcu/boards/humidifier-boards/) |
 
-The [board maps](docs/SMARTMI_BOARDS.md) distinguish observed connections
-from open hardware questions. The two applications run as libraries on the
-host and in a [CortexSim probe](sim/f0/README.md). Neither has a motor
-driver, installation image or update path.
+The fans have status LEDs. The humidifier shows humidity and water level
+on a numeric display. [Panel documentation](docs/SMARTMI_BOARDS.md#control-panels)
+and the observed buses have yet to identify an OLED on any of these models.
+
+The two applications run as libraries on the host and in a
+[CortexSim probe](sim/f0/README.md). Neither has a motor driver,
+installation image or update path.
 
 [Run the Smartmi tests](docs/LOCAL_VALIDATION.md#smartmi-fans-and-humidifier) ·
 [Compare with original firmware](sim/f0/comparison/README.md)

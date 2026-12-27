@@ -58,9 +58,8 @@ simulator model. A synthetic handoff provides vectors and retained state.
 The [board profiles](SMARTMI_BOARDS.md) record the evidence for UART pins
 and modeled inputs. Scenarios cover UART replies and reports, virtual panel
 gestures, climate frames, fault decisions and a synthetic settings journal.
-The [Smartmi gallery](SMARTMI_GALLERY.md) shows host-rendered application
-state. Actual motor motion, electrical timing and EEPROM behaviour require
-physical validation.
+The probe does not drive the [physical indicators](SMARTMI_BOARDS.md#control-panels).
+Motor motion, electrical timing and EEPROM behaviour require physical validation.
 
 ## Board models
 
