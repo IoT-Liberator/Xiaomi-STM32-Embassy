@@ -89,12 +89,26 @@ impl Device {
         Some(n)
     }
 
-    pub(super) fn send_poll(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if !matches!(self.step, IdentityLine::Ready) || now_ms < self.next_poll {
+    pub(super) fn send_poll(
+        &mut self,
+        now_ms: u64,
+        powered: bool,
+        out: &mut [u8],
+    ) -> Option<usize> {
+        if !matches!(self.step, IdentityLine::Ready) || now_ms < self.next_poll_ms() {
             return None;
         }
         let n = write_line(out, |w| w.str("get_down"))?;
-        self.next_poll = now_ms.saturating_add(POLL_MS);
+        let period = if powered {
+            self.profile
+                .active_poll_ms
+                .unwrap_or(self.profile.factory_poll_ms)
+        } else {
+            self.profile.factory_poll_ms
+        };
+        // A probe can select the extended cadence in the reply to this poll.
+        self.factory_poll_at = now_ms.saturating_add(period);
+        self.extended_poll_at = now_ms.saturating_add(POLL_MS);
         self.arm(Wait::Down {
             deadline: now_ms.saturating_add(REPLY_MS),
         });
@@ -114,9 +128,12 @@ impl Device {
             return None;
         }
         self.report_retry_owed = false;
+        if !self.extended {
+            return self.send_factory(now_ms, view, out);
+        }
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
-            if !write_report(w, view, self.profile, self.reported.as_ref(), self.extended)? {
+            if !write_report(w, view, self.profile, self.reported.as_ref())? {
                 return Err(());
             }
             Ok(())
@@ -240,35 +257,36 @@ impl Device {
     }
 }
 
+pub(super) fn write_property(
+    writer: &mut Writer<'_>,
+    (siid, piid): crate::profile::Address,
+    value: WireValue,
+) -> Result<(), ()> {
+    writer.sp()?;
+    writer.u16(siid)?;
+    writer.sp()?;
+    writer.u16(piid)?;
+    writer.sp()?;
+    write_value(writer, value)
+}
+
 fn write_report(
     writer: &mut Writer<'_>,
     view: &DeviceState,
     profile: &Profile,
     previous: Option<&DeviceState>,
-    extended: bool,
 ) -> Result<bool, ()> {
     let mut any = false;
-    let mut push = |(siid, piid), value: Option<WireValue>| -> Result<(), ()> {
-        if let Some(spell) = value {
-            writer.sp()?;
-            writer.u16(siid)?;
-            writer.sp()?;
-            writer.u16(piid)?;
-            writer.sp()?;
-            write_value(writer, spell)?;
-            any = true;
-        }
-        Ok(())
-    };
     profile.reports().try_for_each(|&(key, field)| {
-        if !extended && field.needs_probe_for_report() {
-            return Ok(());
-        }
         let value = profile.value(field, view);
         if previous.is_some_and(|p| profile.value(field, p) == value) {
             return Ok(());
         }
-        push(key, value)
+        if let Some(value) = value {
+            write_property(writer, key, value)?;
+            any = true;
+        }
+        Ok::<(), ()>(())
     })?;
     Ok(any)
 }

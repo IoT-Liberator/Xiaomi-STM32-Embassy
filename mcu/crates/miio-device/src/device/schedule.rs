@@ -62,7 +62,7 @@ impl Device {
         if let Some(n) = self.send_commission(now_ms, out) {
             return n;
         }
-        if let Some(n) = self.send_poll(now_ms, out) {
+        if let Some(n) = self.send_poll(now_ms, view.power, out) {
             return n;
         }
         if let Some(n) = self.send_report(now_ms, view, out) {
@@ -83,7 +83,7 @@ impl Device {
         let next = match self.phase {
             Phase::Await(Wait::SentLine { deadline, .. } | Wait::Down { deadline }) => deadline,
             Phase::Idle => {
-                let mut when = self.next_poll;
+                let mut when = self.next_poll_ms();
                 if !matches!(self.step, IdentityLine::Ready) {
                     when = when.min(self.identity_at);
                 }
@@ -95,6 +95,9 @@ impl Device {
                 }
                 if matches!(self.step, IdentityLine::Ready) {
                     when = when.min(self.time_at);
+                    if !self.extended && self.publishes() {
+                        when = when.min(self.factory.deadline().max(self.report_retry_at));
+                    }
                 }
                 if self.report_retry_owed {
                     when = when.min(self.report_retry_at);
@@ -115,6 +118,14 @@ impl Device {
             }
         };
         next.min(self.peer_deadline())
+    }
+
+    pub(super) const fn next_poll_ms(&self) -> u64 {
+        if self.extended {
+            self.extended_poll_at
+        } else {
+            self.factory_poll_at
+        }
     }
 
     /// Only poll replies renew the radio session. An unanswered optional
@@ -180,7 +191,7 @@ impl Device {
         if result {
             self.owe = DueReply::None;
         }
-        if report {
+        if report && self.extended {
             // A lost ACK leaves the receiver baseline unknown.
             self.reported = None;
             self.pending_report = None;

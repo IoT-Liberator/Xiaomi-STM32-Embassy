@@ -29,11 +29,33 @@ impl Query {
     }
 }
 
+/// Downlink polls while the controller prepares to announce its identity.
+#[derive(Clone, Copy)]
+pub struct StartupPoll {
+    /// Earliest poll, in monotonic milliseconds from startup.
+    pub first_ms: u64,
+    /// Minimum interval between startup polls.
+    pub interval_ms: u64,
+}
+
+/// Timing for metadata exchanges that can run between command polls.
+#[derive(Clone, Copy)]
+pub struct MetadataCadence {
+    /// Delay after a metadata reply before resuming command polls.
+    pub poll_delay_ms: u64,
+    /// How long a missing clock reply can occupy the link.
+    pub clock_reply_ms: u64,
+    /// Keep a poll already scheduled before the metadata exchange.
+    pub keep_scheduled_poll: bool,
+}
+
 /// All times are monotonic milliseconds from controller startup.
 #[derive(Clone, Copy)]
 pub struct Schedule {
-    /// Service a downlink slot before announcing identity.
-    pub poll_before_identity: bool,
+    /// Earliest identity announcement.
+    pub announce_ms: u64,
+    /// An optional downlink cadence before the announcement.
+    pub startup_poll: Option<StartupPoll>,
     /// One-time requests in wire order, before the first network check.
     pub startup: &'static [Query],
     /// Idle interval after a completed exchange.
@@ -46,18 +68,25 @@ pub struct Schedule {
     pub check_online: bool,
     /// Zero disables periodic clock queries.
     pub clock_interval_ms: u64,
+    /// A separate cadence for metadata requests and their replies.
+    pub metadata: Option<MetadataCadence>,
+    /// Delay after an unsolicited frame's acknowledgement, or the normal poll delay.
+    pub report_poll_ms: Option<u64>,
 }
 
 impl Schedule {
     /// Announce, read the network state once and poll for commands.
     pub const BASIC: Self = Self {
-        poll_before_identity: false,
+        announce_ms: 0,
+        startup_poll: None,
         startup: &[],
         poll_ms: miio_device::POLL_MS,
         first_network_ms: 0,
         network_interval_ms: 0,
         check_online: false,
         clock_interval_ms: 0,
+        metadata: None,
+        report_poll_ms: None,
     };
 }
 
@@ -85,15 +114,19 @@ impl Queries {
             self.schedule.startup = rest;
             return query;
         }
+        self.periodic(now).unwrap_or(Query::Poll)
+    }
+
+    pub fn periodic(&mut self, now: u64) -> Option<Query> {
         if now >= self.network_at {
             self.network(now, false);
-            return Query::Network;
+            return Some(Query::Network);
         }
         if now >= self.clock_at {
             self.clock_at = now.saturating_add(self.schedule.clock_interval_ms);
-            return Query::Time;
+            return Some(Query::Time);
         }
-        Query::Poll
+        None
     }
 
     pub fn network(&mut self, now: u64, online: bool) {

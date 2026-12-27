@@ -37,9 +37,27 @@ model line on each board in these states.
 
 Lines contain up to 511 printable ASCII bytes followed by CR. An invalid
 byte or overflow discards the line through the next CR. One reply can be
-outstanding at a time. The reply timeout is 1 s. The MCU sends `get_down`
-every 200 ms when ready and free to send. The host can answer `down none`
-or supply one command.
+outstanding at a time. The reply timeout is 1 s. The MCU schedules `get_down`
+when ready and free to send. The host can answer `down none` or supply one
+command. Once the host probes service 91, the interval is 200 ms.
+
+For a factory host, the interval follows the quiet stock UART exchanges measured
+in CortexSim with offline and cloud replies.
+
+| Model | Command poll interval |
+| --- | ---: |
+| 3H (mb3) | 180 ms |
+| Elite (meb1) | 200 ms off, about 216 ms on |
+| 4 (mb5) | 140 ms |
+| 4 Pro (vb4) | 140 ms |
+| Smartmi (za1) | 400 ms |
+
+The host collects UART lines every 20 ms in this experiment. Elite's powered
+interval is the mean of consecutive quiet exchanges, primarily 200 and 220 ms.
+On 3H, Elite, 4 Pro and Smartmi, a successful command occupies an
+additional 100 ms slot between polls. The result can go out immediately.
+The 4 keeps the ordinary polling deadline during a command. Reports and
+delayed replies also affect the gaps between polls.
 
 All five OLED profiles query `net`. Elite, 4 and 4 Pro ask for `mac` without
 retaining it. Elite and Smartmi ask for `country_code`. Only the 3H asks
@@ -65,9 +83,17 @@ the [motor supervisor](SUPERVISOR.md) still inhibits output.
 
 ## Reports and events
 
-- `properties_changed` starts with available fields. Subsequent lines contain
-  only values changed since the last acknowledged report. An explicit
-  `error` defers retries by 5 s. A timeout invalidates the baseline.
+- A factory radio receives [product-specific packets](../mcu/crates/miio-device/src/device/factory/packets.rs).
+  Boot, cloud synchronization, power transitions and sensor warm-up have
+  separate schedules. A filter refresh can repeat an unchanged value.
+  Smartmi includes the gas index in its cloud snapshot. Sampling the gas
+  sensor alone does not trigger a new frame. GET still reads the latest value.
+- Each packet requires its own acknowledgement. An explicit `error` defers
+  retries by 5 s. A missing reply leaves a factory packet pending. A
+  superseding power transition cancels the previous power sequence.
+- A host that probes 91:1 gets a complete report of available fields, then
+  deltas relative to its last acknowledged report. A timeout invalidates
+  this baseline.
   Motor feedback, target speed and door state remain readable at their
   mapped addresses and enter notifications after the host probes 91:1.
 - With a factory host, Elite and Smartmi send ordinary reports and events

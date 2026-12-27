@@ -101,7 +101,7 @@ pub extern "C" fn reset() -> ! {
         if !reply.sending(&uart) {
             reply.enqueue(match uart.receive() {
                 Some(byte) => reports.receive(&mut link, byte, now, &mut state),
-                None => link.poll(now),
+                None => reports.poll(&mut link, now, &mut state),
             });
         }
     }

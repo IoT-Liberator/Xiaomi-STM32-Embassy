@@ -102,6 +102,9 @@ impl Controller {
     /// An opening cancels the last power request even with locked controls.
     pub fn contact(&mut self, open: bool) {
         if open && !self.open {
+            if self.indexed() {
+                self.telemetry.filter_contact_opened = true;
+            }
             if self.settings.power && self.reports_enabled() {
                 self.event = Some((9, 3));
             }
@@ -120,7 +123,11 @@ impl Controller {
     }
 
     fn power(&mut self, on: bool) {
-        self.settings.power = on && !self.open && !self.stalled;
+        let power = on && !self.open && !self.stalled;
+        if power != self.settings.power {
+            self.schedule_power_report(power);
+            self.settings.power = power;
+        }
         if !self.settings.power {
             self.wake_display = false;
             for key in &mut self.keys {

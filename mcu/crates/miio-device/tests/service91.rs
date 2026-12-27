@@ -65,18 +65,10 @@ fn pull(device: &mut Device, now: u64, view: &DeviceState) -> String {
     String::from_utf8(out[..n].to_vec()).unwrap()
 }
 
-/// Identity lines and the stock report, acknowledged; returns the time.
+/// Identity lines and the first command poll, acknowledged; returns the time.
 fn ready(device: &mut Device, view: &DeviceState) -> u64 {
-    assert_eq!(pull(device, 0, view), "model zhimi.airpurifier.mb3\r");
-    device.push(1, b"ok\r");
-    assert!(pull(device, 1, view).starts_with("ble_config"));
-    device.push(1, b"ok\r");
-    assert!(pull(device, 1, view).starts_with("mcu_version"));
-    device.push(2, b"ok\r");
-    assert_eq!(pull(device, 2, view), "get_down\r");
+    common::ready(device, view);
     device.push(3, b"down none\r");
-    assert!(pull(device, 3, view).starts_with("properties_changed 2 2 true"));
-    device.push(4, b"ok\r");
     4
 }
 
@@ -96,9 +88,16 @@ fn an_original_host_never_sees_service_91() {
     let mut now = ready(&mut device, &view);
     for _ in 0..50 {
         now += POLL_MS;
-        let line = pull(&mut device, now, &view);
-        assert!(!line.contains(" 91 "), "an original host was sent {line}");
+        assert_eq!(pull(&mut device, now, &view), "get_down\r");
         device.push(now, b"down none\r");
+        loop {
+            let line = pull(&mut device, now, &view);
+            if line.is_empty() {
+                break;
+            }
+            assert!(!line.contains(" 91 "), "an original host was sent {line}");
+            device.push(now, b"ok\r");
+        }
     }
     assert!(!device.extended());
 }
@@ -129,7 +128,8 @@ fn values_of_service_91_are_written_as_documented() {
          91 6 0 \"001f003a3432510d32333831\" 91 10 0 7 91 11 -4004 91 12 -4004 \
          91 13 0 \"01020304a0b00000ffff\" 91 14 0 \"H44\"\r"
     );
-    let line = get(&mut device, &view, now + POLL_MS, "91 30 91 20 91 8 91 31");
+    let next = device.next_deadline_ms();
+    let line = get(&mut device, &view, next, "91 30 91 20 91 8 91 31");
     assert_eq!(
         line,
         "result 91 30 0 \"1,0,8,1,1,3,100,0,5,1,100,0,5,123,640,640\" 91 20 -4004 91 8 -4001 \
@@ -141,8 +141,14 @@ fn values_of_service_91_are_written_as_documented() {
 fn reports_of_service_91_go_on_their_own_line_once_the_host_is_extended() {
     let mut view = view();
     let mut device = Device::new(0, *b"0100");
-    let mut now = ready(&mut device, &view) + POLL_MS;
+    let mut now = ready(&mut device, &view);
+    assert_eq!(pull(&mut device, now, &view), "");
+    now += POLL_MS;
     get(&mut device, &view, now, "91 1");
+    let snapshot = pull(&mut device, now, &view);
+    assert!(snapshot.starts_with("properties_changed 2 2 true "));
+    assert!(!snapshot.contains(" 91 "));
+    device.push(now, b"ok\r");
     now += POLL_MS;
     assert_eq!(pull(&mut device, now, &view), "get_down\r");
     device.push(now, b"down none\r");

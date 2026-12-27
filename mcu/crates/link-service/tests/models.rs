@@ -140,7 +140,11 @@ fn the_4_has_its_own_addresses_brightness_scale_and_order_of_reports() {
     assert!(!ctl.settings().buzzer);
     assert_eq!(ctl.settings().brightness, 0);
     link.on_bytes(2, b"ok\r", &mut ctl);
-    let line = String::from_utf8(pull(&mut link, &ctl, 2)).unwrap();
+    let mut now = 2;
+    deliver_down(&mut link, &mut ctl, &mut now, b"down get_properties 91 1\r");
+    assert_eq!(pull(&mut link, &ctl, now), b"result 91 1 0 1\r");
+    link.on_bytes(now, b"ok\r", &mut ctl);
+    let line = String::from_utf8(pull(&mut link, &ctl, now)).unwrap();
     assert!(
         line.starts_with("properties_changed 2 1 true 2 2 0 2 4 0 "),
         "{line:?}"
@@ -301,7 +305,7 @@ fn each_model_takes_only_the_switches_it_has() {
 }
 
 #[test]
-fn the_factory_host_gets_only_deltas_and_a_fresh_snapshot_after_reconnection() {
+fn a_factory_cloud_host_gets_power_deltas_and_reads_telemetry_on_demand() {
     for profile in [&MEB1, &ZA1] {
         let (mut link, mut ctl) = link_of(profile);
         link.on_bytes(1, b"down MIIO_net_change offline\r", &mut ctl);
@@ -320,30 +324,46 @@ fn the_factory_host_gets_only_deltas_and_a_fresh_snapshot_after_reconnection() {
             link.on_bytes(now, response, &mut ctl);
         }
         assert!(pull(&mut link, &ctl, now + 1).is_empty());
-        for _ in 0..2 {
-            deliver_down(
-                &mut link,
-                &mut ctl,
-                &mut now,
-                b"down MIIO_net_change cloud\r",
-            );
-            let first = with_snapshot(&mut link, &ctl, now, running(2950));
-            assert!(first.starts_with("properties_changed 2 1 false "));
-            assert!(!first.contains(" 2950"));
-            link.on_bytes(now, b"ok\r", &mut ctl);
-            assert!(with_snapshot(&mut link, &ctl, now + 1, running(3000)).is_empty());
-            let mut snap = running(3000);
-            snap.door_open = true;
-            assert!(with_snapshot(&mut link, &ctl, now + 2, snap).is_empty());
-            deliver_down(
-                &mut link,
-                &mut ctl,
-                &mut now,
-                b"down MIIO_net_change offline\r",
-            );
-            link.report_locked_touch();
-            assert!(pull(&mut link, &ctl, now + 1).is_empty());
+        deliver_down(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down MIIO_net_change cloud\r",
+        );
+        assert!(with_snapshot(&mut link, &ctl, now, running(2950)).is_empty());
+        ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
+        now += 1;
+        assert!(with_snapshot(&mut link, &ctl, now, running(3000)).is_empty());
+        now += if profile.model == MEB1.model { 200 } else { 20 };
+        let mut delta = with_snapshot(&mut link, &ctl, now, running(3000));
+        if delta == "get_down\r" {
+            link.on_bytes(now, b"down none\r", &mut ctl);
+            delta = with_snapshot(&mut link, &ctl, now, running(3000));
         }
+        assert_eq!(delta, "properties_changed 2 1 true\r");
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        assert!(with_snapshot(&mut link, &ctl, now + 1, running(2900)).is_empty());
+        let rpm = if profile.model == MEB1.model {
+            "9 1"
+        } else {
+            "10 11"
+        };
+        let read = format!("down get_properties {rpm}\r");
+        deliver_down(&mut link, &mut ctl, &mut now, read.as_bytes());
+        assert_eq!(
+            with_snapshot(&mut link, &ctl, now, running(2900)),
+            format!("result {rpm} 0 2900\r")
+        );
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        deliver_down(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down MIIO_net_change offline\r",
+        );
+        ctl.apply(purifier_core::Request::SetPower(false)).unwrap();
+        link.report_locked_touch();
+        assert!(pull(&mut link, &ctl, now + 1).is_empty());
     }
 }
 
@@ -351,9 +371,8 @@ fn the_factory_host_gets_only_deltas_and_a_fresh_snapshot_after_reconnection() {
 fn a_single_setting_change_produces_a_single_field_on_a_factory_host() {
     let (mut link, mut ctl) = link_of(&MB5);
     link.on_bytes(1, b"down none\r", &mut ctl);
-    assert!(pull(&mut link, &ctl, 1).starts_with(b"properties_changed "));
-    link.on_bytes(2, b"ok\r", &mut ctl);
-    let mut now = 2;
+    assert!(pull(&mut link, &ctl, 1).is_empty());
+    let mut now = 1;
     deliver_down(
         &mut link,
         &mut ctl,

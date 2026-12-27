@@ -39,7 +39,7 @@ pub use state::{DeviceState, Values3h};
 
 /// Bytes of text before the CR. Same limit as in the ESP32 firmware.
 pub const LINE_MAX: usize = 511;
-/// `get_down` period while no reply is outstanding. This firmware's poll, not a stock measurement.
+/// `get_down` period for a host that has probed service 91, while no reply is outstanding.
 pub const POLL_MS: u64 = 200;
 /// Longest wait for a reply. The ESP32 firmware discards a partial line after the same time, so
 /// a missing CR cannot stall polling.

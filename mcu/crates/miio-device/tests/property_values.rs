@@ -14,8 +14,9 @@
 
 mod common;
 
-use common::{device, identify, pull, ready, view};
-use miio_device::POLL_MS;
+use common::{device, identify, probe, pull, ready, view};
+// A 3H reserves a 100 ms result slot in addition to its 180 ms poll.
+const AFTER_COMMAND_MS: u64 = 280;
 
 #[test]
 fn a_set_returns_its_codes_and_a_get_the_values() {
@@ -27,13 +28,16 @@ fn a_set_returns_its_codes_and_a_get_the_values() {
     device.answer_set(&[0, 0, 0]);
     assert_eq!(pull(&mut device, 3, &view), b"result 2 2 0 5 1 0 2 5 0\r");
     device.push(4, b"ok\r");
-    assert_eq!(pull(&mut device, 2 + POLL_MS, &view), b"get_down\r");
+    assert_eq!(
+        pull(&mut device, 2 + AFTER_COMMAND_MS, &view),
+        b"get_down\r"
+    );
     device.push(
-        210,
+        290,
         b"down get_properties 2 2 2 5 10 10 3 6 3 7 3 8 2 1 2 4\r",
     );
     assert_eq!(
-        pull(&mut device, 210, &view),
+        pull(&mut device, 290, &view),
         b"result 2 2 0 false 2 5 0 0 10 10 0 0 3 6 0 12 3 7 0 40 3 8 0 21.5 2 1 0 0 2 4 0 1\r"
     );
 }
@@ -54,10 +58,13 @@ fn missing_readings_and_unhandled_ids_get_an_error_code() {
         b"result 3 6 -4004 3 7 -4004 3 8 0 -40.0 10 8 -4004 14 9 -4001\r"
     );
     device.push(4, b"ok\r");
-    assert_eq!(pull(&mut device, 2 + POLL_MS, &view), b"get_down\r");
-    device.push(210, b"down action 2 1\r");
+    assert_eq!(
+        pull(&mut device, 2 + AFTER_COMMAND_MS, &view),
+        b"get_down\r"
+    );
+    device.push(290, b"down action 2 1\r");
     assert_eq!(device.action(), Some((2, 1)));
-    assert_eq!(pull(&mut device, 210, &view), b"result 2 1 -4003\r");
+    assert_eq!(pull(&mut device, 290, &view), b"result 2 1 -4003\r");
 }
 
 #[test]
@@ -129,9 +136,8 @@ fn the_report_carries_pm_above_600_as_600() {
     let mut device = device();
     let mut view = view();
     view.pm25 = Some(1_000);
-    identify(&mut device, &view);
-    assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
-    device.push(3, b"down none\r");
+    ready(&mut device, &view);
+    probe(&mut device, &view, 3);
     let report = String::from_utf8(pull(&mut device, 3, &view)).unwrap();
     assert!(report.contains(" 3 6 600 "), "{report}");
 }
@@ -144,8 +150,8 @@ fn pm25_is_sent_up_to_1000_to_an_extended_host() {
     view.pm25_wide = true;
     identify(&mut device, &view);
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
-    device.push(3, b"down get_properties 3 6\r");
-    assert_eq!(pull(&mut device, 3, &view), b"result 3 6 0 1000\r");
+    device.push(3, b"down get_properties 91 1 3 6\r");
+    assert_eq!(pull(&mut device, 3, &view), b"result 91 1 0 1 3 6 0 1000\r");
 }
 
 #[test]
@@ -179,11 +185,11 @@ fn the_further_properties_of_the_3h_have_the_original_formats() {
     assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
     device.push(
         3,
-        b"down get_properties 9 1 9 2 10 1 10 6 10 7 10 10 12 1 13 2 13 4 13 5 13 6\r",
+        b"down get_properties 91 1 9 1 9 2 10 1 10 6 10 7 10 10 12 1 13 2 13 4 13 5 13 6\r",
     );
     assert_eq!(
         pull(&mut device, 3, &view),
-        b"result 9 1 0 3500 9 2 0 12 10 1 0 2150 10 6 0 390 10 7 0 2150 10 10 0 0 12 1 0 4944837 13 2 0 12 13 4 0 \"35,75,115,150,250\" 13 5 0 \"ready\" 13 6 0 75\r"
+        b"result 91 1 0 1 9 1 0 3500 9 2 0 12 10 1 0 2150 10 6 0 390 10 7 0 2150 10 10 0 0 12 1 0 4944837 13 2 0 12 13 4 0 \"35,75,115,150,250\" 13 5 0 \"ready\" 13 6 0 75\r"
     );
     device.push(4, b"ok\r");
     let report = pull(&mut device, 4, &view);
@@ -218,9 +224,8 @@ fn a_counter_beyond_the_int_range_is_left_out() {
     let mut view = view();
     view.values_3h.use_time_s = Some(u32::MAX);
     view.values_3h.purify_volume = Some(1_000);
-    identify(&mut device, &view);
-    assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
-    device.push(3, b"down none\r");
+    ready(&mut device, &view);
+    probe(&mut device, &view, 3);
     let report = String::from_utf8(pull(&mut device, 3, &view)).unwrap();
     assert!(!report.contains(" 12 1 "), "{report}");
     assert!(report.contains(" 13 1 1000"), "{report}");
@@ -238,9 +243,8 @@ fn erased_eeprom_words_stay_out_of_the_report() {
     view.values_3h.favorite_index = Some(15);
     view.values_3h.aqi_bands = Some([35, 65_535, 115, 150, 250]);
     view.values_3h.temp_unit = Some(-1);
-    identify(&mut device, &view);
-    assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
-    device.push(3, b"down none\r");
+    ready(&mut device, &view);
+    probe(&mut device, &view, 3);
     let report = String::from_utf8(pull(&mut device, 3, &view)).unwrap();
     assert!(report.contains(" 10 10 7 "), "{report}");
     assert!(!report.contains(" 13 6 "), "{report}");
@@ -262,10 +266,13 @@ fn a_motor_speed_beyond_the_host_range_is_no_value() {
     view.motor_rpm = Some(3_000);
     view.motor_set_rpm = Some(1_200);
     device.push(4, b"ok\r");
-    assert_eq!(pull(&mut device, 2 + POLL_MS, &view), b"get_down\r");
-    device.push(210, b"down get_properties 10 8 10 9\r");
     assert_eq!(
-        pull(&mut device, 210, &view),
+        pull(&mut device, 2 + AFTER_COMMAND_MS, &view),
+        b"get_down\r"
+    );
+    device.push(290, b"down get_properties 10 8 10 9\r");
+    assert_eq!(
+        pull(&mut device, 290, &view),
         b"result 10 8 0 3000 10 9 0 1200\r"
     );
 }

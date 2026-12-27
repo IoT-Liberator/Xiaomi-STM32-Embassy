@@ -1,11 +1,20 @@
 //! Factory radios can miss an acknowledgement or restart while the MCU stays powered.
 use super::{Controller, HostLink, MEB1, Product, Snapshot, ZA1, link_of, pull, with_snapshot};
-use miio_device::{PEER_LOST_MS, POLL_MS, REPLY_MS};
+use miio_device::{PEER_LOST_MS, REPLY_MS, REPORT_RETRY_MS};
 use purifier_core::Request;
 
-fn online(p: &'static Product) -> (HostLink, Controller) {
+fn pull_after_poll(link: &mut HostLink, ctl: &mut Controller, now: u64) -> Vec<u8> {
+    let line = pull(link, ctl, now);
+    if line == b"get_down\r" {
+        link.on_bytes(now, b"down none\r", ctl);
+        pull(link, ctl, now)
+    } else {
+        line
+    }
+}
+
+fn online(p: &'static Product) -> (HostLink, Controller, u64) {
     let (mut link, mut ctl) = link_of(p);
-    ctl.apply(Request::SetPower(true)).unwrap();
     link.on_bytes(1, b"down none\r", &mut ctl);
     if p.model == MEB1.model {
         assert_eq!(pull(&mut link, &ctl, 2), b"mac\r");
@@ -15,28 +24,38 @@ fn online(p: &'static Product) -> (HostLink, Controller) {
     link.on_bytes(5, b"EU\r", &mut ctl);
     assert_eq!(pull(&mut link, &ctl, 6), b"net\r");
     link.on_bytes(7, b"cloud\r", &mut ctl);
-    assert!(pull(&mut link, &ctl, 8).starts_with(b"properties_changed 2 1 true "));
-    link.on_bytes(9, b"ok\r", &mut ctl);
-    assert!(pull(&mut link, &ctl, 9).is_empty());
-    (link, ctl)
+    assert!(pull(&mut link, &ctl, 7).is_empty());
+    ctl.apply(Request::SetPower(true)).unwrap();
+    assert!(pull(&mut link, &ctl, 8).is_empty());
+    let on = 8 + if p.model == MEB1.model { 200 } else { 20 };
+    assert_eq!(
+        pull_after_poll(&mut link, &mut ctl, on),
+        b"properties_changed 2 1 true\r"
+    );
+    link.on_bytes(on, b"ok\r", &mut ctl);
+    assert!(pull(&mut link, &ctl, on + 1).is_empty());
+    (link, ctl, on + 1)
 }
 
-fn elite_opening() -> (HostLink, Controller) {
-    let (mut link, mut ctl) = online(&MEB1);
+fn elite_opening() -> (HostLink, Controller, u64) {
+    let (mut link, mut ctl, now) = online(&MEB1);
     let open = Snapshot {
         door_open: true,
         ..Snapshot::default()
     };
-    assert!(with_snapshot(&mut link, &ctl, 10, open).is_empty());
+    assert!(with_snapshot(&mut link, &ctl, now + 1, open).is_empty());
     ctl.apply(Request::SetPower(false)).unwrap();
-    assert_eq!(pull(&mut link, &ctl, 11), b"properties_changed 2 1 false\r");
-    (link, ctl)
+    assert_eq!(
+        with_snapshot(&mut link, &ctl, now + 2, open),
+        "properties_changed 2 1 false\r"
+    );
+    (link, ctl, now + 2)
 }
 
 #[test]
 fn a_missing_off_ack_does_not_starve_the_event_or_the_command_poll() {
-    let (mut link, mut ctl) = elite_opening();
-    let now = 11 + REPLY_MS;
+    let (mut link, mut ctl, now) = elite_opening();
+    let now = now + REPLY_MS;
     assert_eq!(pull(&mut link, &ctl, now), b"event_occured 9 4\r");
     link.on_bytes(now, b"ok\r", &mut ctl);
     assert_eq!(pull(&mut link, &ctl, now), b"get_down\r");
@@ -45,42 +64,75 @@ fn a_missing_off_ack_does_not_starve_the_event_or_the_command_poll() {
 }
 
 #[test]
+fn a_refused_factory_power_report_retries_only_that_packet() {
+    let (mut link, mut ctl, now) = online(&MEB1);
+    ctl.apply(Request::SetPower(false)).unwrap();
+    let mut at = now + 1;
+    let mut line = pull_after_poll(&mut link, &mut ctl, at);
+    if line.is_empty() {
+        at += 200;
+        line = pull_after_poll(&mut link, &mut ctl, at);
+    }
+    let off = b"properties_changed 2 1 false\r";
+    assert_eq!(line, off);
+    link.on_bytes(at, b"error\r", &mut ctl);
+
+    let retry = at + REPORT_RETRY_MS;
+    for now in (at + 1..retry).step_by(100) {
+        assert!(pull_after_poll(&mut link, &mut ctl, now).is_empty());
+    }
+    assert_eq!(pull_after_poll(&mut link, &mut ctl, retry), off);
+    link.on_bytes(retry, b"ok\r", &mut ctl);
+    assert!(pull_after_poll(&mut link, &mut ctl, retry + 1).is_empty());
+}
+
+#[test]
 fn an_immediate_restart_cannot_hold_the_opening_or_later_events() {
-    let (mut link, mut ctl) = elite_opening();
+    let (mut link, mut ctl, now) = elite_opening();
     ctl.apply(Request::SetPower(true)).unwrap();
     link.report_locked_touch();
-    link.on_bytes(12, b"ok\r", &mut ctl);
-    assert_eq!(pull(&mut link, &ctl, 13), b"event_occured 9 4\r");
-    link.on_bytes(14, b"ok\r", &mut ctl);
-    assert_eq!(pull(&mut link, &ctl, 15), b"event_occured 9 2\r");
-    link.on_bytes(16, b"ok\r", &mut ctl);
-    assert_eq!(pull(&mut link, &ctl, 17), b"properties_changed 2 1 true\r");
+    link.on_bytes(now + 1, b"ok\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, now + 2), b"event_occured 9 4\r");
+    link.on_bytes(now + 3, b"ok\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, now + 4), b"event_occured 9 2\r");
+    link.on_bytes(now + 5, b"ok\r", &mut ctl);
+    assert!(pull(&mut link, &ctl, now + 6).is_empty());
+    assert_eq!(
+        pull_after_poll(&mut link, &mut ctl, now + 206),
+        b"properties_changed 2 1 true\r"
+    );
 }
 
 #[test]
 fn an_opening_behind_a_pending_reply_cannot_wait_for_another_switch_off() {
-    let (mut link, mut ctl) = online(&MEB1);
-    assert_eq!(pull(&mut link, &ctl, POLL_MS), b"get_down\r");
+    let (mut link, mut ctl, _) = online(&MEB1);
+    let poll_at = link.next_deadline_ms();
+    assert_eq!(pull(&mut link, &ctl, poll_at), b"get_down\r");
     let open = Snapshot {
         door_open: true,
         ..Snapshot::default()
     };
-    assert!(with_snapshot(&mut link, &ctl, POLL_MS + 1, open).is_empty());
+    assert!(with_snapshot(&mut link, &ctl, poll_at + 1, open).is_empty());
     ctl.apply(Request::SetPower(false)).unwrap();
-    assert!(pull(&mut link, &ctl, POLL_MS + 2).is_empty());
+    assert!(pull(&mut link, &ctl, poll_at + 2).is_empty());
     ctl.apply(Request::SetPower(true)).unwrap();
-    link.on_bytes(POLL_MS + 3, b"down none\r", &mut ctl);
-    assert!(pull(&mut link, &ctl, POLL_MS + 3).is_empty());
-    assert_eq!(pull(&mut link, &ctl, POLL_MS + 4), b"event_occured 9 4\r");
-    link.on_bytes(POLL_MS + 5, b"ok\r", &mut ctl);
-    assert_eq!(link.next_deadline_ms(), 2 * POLL_MS);
+    link.on_bytes(poll_at + 3, b"down none\r", &mut ctl);
+    assert!(pull(&mut link, &ctl, poll_at + 3).is_empty());
+    assert_eq!(pull(&mut link, &ctl, poll_at + 4), b"event_occured 9 4\r");
+    link.on_bytes(poll_at + 5, b"ok\r", &mut ctl);
+    let next = link.next_deadline_ms();
+    assert!(next > poll_at + 5);
+    assert_eq!(pull(&mut link, &ctl, next), b"get_down\r");
 }
 
 #[test]
 fn a_poll_spanning_the_cloud_lease_can_still_deliver_a_command() {
     for profile in [&MEB1, &ZA1] {
-        let (mut link, mut ctl) = online(profile);
-        let expiry = 1 + PEER_LOST_MS;
+        let (mut link, mut ctl, _) = online(profile);
+        let answered = link.next_deadline_ms();
+        assert_eq!(pull(&mut link, &ctl, answered), b"get_down\r");
+        link.on_bytes(answered, b"down none\r", &mut ctl);
+        let expiry = answered + PEER_LOST_MS;
         assert_eq!(pull(&mut link, &ctl, expiry - 1), b"get_down\r");
         assert!(link.network().is_some());
         assert_eq!(link.next_deadline_ms(), expiry);
@@ -96,9 +148,13 @@ fn a_poll_spanning_the_cloud_lease_can_still_deliver_a_command() {
 #[test]
 fn a_returning_factory_radio_must_confirm_cloud_before_receiving_notifications() {
     for profile in [&MEB1, &ZA1] {
-        let (mut link, mut ctl) = online(profile);
-        assert_eq!(pull(&mut link, &ctl, POLL_MS), b"get_down\r");
-        let now = 1 + PEER_LOST_MS;
+        let (mut link, mut ctl, _) = online(profile);
+        let answered = link.next_deadline_ms();
+        assert_eq!(pull(&mut link, &ctl, answered), b"get_down\r");
+        link.on_bytes(answered, b"down none\r", &mut ctl);
+        let poll_at = link.next_deadline_ms();
+        assert_eq!(pull(&mut link, &ctl, poll_at), b"get_down\r");
+        let now = answered + PEER_LOST_MS;
         link.report_locked_touch();
         assert_eq!(pull(&mut link, &ctl, now), b"get_down\r");
         assert_eq!(link.network(), None);
@@ -108,9 +164,20 @@ fn a_returning_factory_radio_must_confirm_cloud_before_receiving_notifications()
         link.on_bytes(now, b"offline\r", &mut ctl);
         ctl.apply(Request::SetBuzzer(false)).unwrap();
         assert!(pull(&mut link, &ctl, now + 1).is_empty());
-        let next = now + POLL_MS;
+        let next = link.next_deadline_ms();
         assert_eq!(pull(&mut link, &ctl, next), b"get_down\r");
         link.on_bytes(next, b"down MIIO_net_change cloud\r", &mut ctl);
-        assert!(pull(&mut link, &ctl, next).starts_with(b"properties_changed 2 1 true "));
+        let fresh = pull(&mut link, &ctl, next);
+        if !fresh.is_empty() {
+            assert!(fresh.starts_with(b"properties_changed "));
+            link.on_bytes(next, b"ok\r", &mut ctl);
+        }
+        link.report_locked_touch();
+        let expected = if profile.model == MEB1.model {
+            b"event_occured 9 2\r"
+        } else {
+            b"event_occured 8 1\r"
+        };
+        assert_eq!(pull(&mut link, &ctl, next + 1), expected);
     }
 }

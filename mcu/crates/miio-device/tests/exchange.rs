@@ -14,7 +14,7 @@
 
 mod common;
 
-use common::{device, identify, pull, ready, view};
+use common::{device, identify, probe, pull, ready, view};
 use miio_device::{LINE_MAX, NetState, POLL_MS, REPLY_MS};
 
 #[test]
@@ -203,11 +203,8 @@ fn restore_gives_up_after_its_tries() {
 fn net_and_time_are_asked_between_polls() {
     let mut device = device();
     let view = view();
-    identify(&mut device, &view);
-    assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
+    ready(&mut device, &view);
     device.push(3, b"down none\r");
-    let _ = pull(&mut device, 3, &view);
-    device.push(4, b"ok\r");
     let mut now = 4;
     // Polls only, until the first query is due.
     while now < miio_device::QUERY_FIRST_MS {
@@ -215,10 +212,13 @@ fn net_and_time_are_asked_between_polls() {
         assert_eq!(pull(&mut device, now, &view), b"get_down\r");
         device.push(now, b"down none\r");
     }
-    assert_eq!(pull(&mut device, now + 1, &view), b"net\r");
+    assert_eq!(pull_after_reports(&mut device, now + 1, &view), b"net\r");
     device.push(now + 2, b"cloud\r");
     assert_eq!(device.network(), Some(NetState::Cloud));
-    assert_eq!(pull(&mut device, now + 3, &view), b"time posix\r");
+    assert_eq!(
+        pull_after_reports(&mut device, now + 3, &view),
+        b"time posix\r"
+    );
     device.push(now + 4, b"1700000000\r");
     assert_eq!(pull(&mut device, now + 200, &view), b"get_down\r");
     device.push(now + 201, b"down MIIO_net_change stop\r");
@@ -230,37 +230,55 @@ fn net_and_time_are_asked_between_polls() {
         now += POLL_MS;
         assert_eq!(pull(&mut device, now, &view), b"get_down\r");
         device.push(now, b"down none\r");
-        assert!(pull(&mut device, now, &view).is_empty());
+        assert!(pull_after_reports(&mut device, now, &view).is_empty());
     }
     now += POLL_MS;
     assert_eq!(pull(&mut device, now, &view), b"get_down\r");
     device.push(now, b"down none\r");
-    assert!(pull(&mut device, now, &view).is_empty());
+    assert!(pull_after_reports(&mut device, now, &view).is_empty());
     now += POLL_MS;
     assert_eq!(pull(&mut device, now, &view), b"get_down\r");
     device.push(now, b"down MIIO_net_change cloud\r");
-    assert_eq!(pull(&mut device, now, &view), b"time posix\r");
+    assert_eq!(pull_after_reports(&mut device, now, &view), b"time posix\r");
+}
+
+fn pull_after_reports(
+    device: &mut miio_device::Device,
+    now: u64,
+    view: &miio_device::DeviceState,
+) -> Vec<u8> {
+    loop {
+        let line = pull(device, now, view);
+        if !line.starts_with(b"properties_changed ") {
+            return line;
+        }
+        device.push(now, b"ok\r");
+    }
 }
 
 #[test]
-fn a_refused_report_waits_before_the_next_one() {
+fn a_refused_extended_report_waits_before_the_next_one() {
     let mut device = device();
     let view = view();
-    identify(&mut device, &view);
-    assert_eq!(pull(&mut device, 2, &view), b"get_down\r");
-    device.push(3, b"down none\r");
-    assert!(pull(&mut device, 3, &view).starts_with(b"properties_changed"));
+    ready(&mut device, &view);
+    probe(&mut device, &view, 3);
+    let first = pull(&mut device, 3, &view);
+    assert!(first.starts_with(b"properties_changed 2 2"));
     device.push(3, b"error\r");
     let mut now = 3;
     let mut reports = 0;
     while now < 3 + miio_device::REPORT_RETRY_MS - 10 {
         now += 10;
         let line = pull(&mut device, now, &view);
-        if line.starts_with(b"properties_changed") {
+        if line.starts_with(b"properties_changed 91 ") {
+            device.push(now, b"ok\r");
+        } else if line.starts_with(b"properties_changed") {
             reports += 1;
         }
         if line == b"get_down\r" {
             device.push(now, b"down none\r");
+        } else if line == b"net\r" {
+            device.push(now, b"offline\r");
         }
     }
     assert_eq!(reports, 0, "report sent again before the retry time");
@@ -271,9 +289,5 @@ fn a_refused_report_waits_before_the_next_one() {
         device.push(now, b"down none\r");
         line = pull(&mut device, now, &view);
     }
-    assert!(
-        line.starts_with(b"properties_changed"),
-        "{}",
-        String::from_utf8_lossy(&line)
-    );
+    assert_eq!(line, first);
 }

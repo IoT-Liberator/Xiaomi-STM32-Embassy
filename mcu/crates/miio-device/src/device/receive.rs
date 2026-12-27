@@ -136,7 +136,11 @@ impl Device {
             }
             SentLine::Report => {
                 if good {
-                    self.reported = self.pending_report;
+                    if self.extended {
+                        self.reported = self.pending_report;
+                    } else {
+                        self.factory.acknowledge();
+                    }
                     self.note_exchange();
                 } else {
                     // Refused (`error`, or no answer): the same line would be refused again at
@@ -158,6 +162,14 @@ impl Device {
             SentLine::Result => {
                 self.owe = DueReply::None;
                 if good {
+                    // The factory radio normally gets one 100 ms command
+                    // slot in addition to the quiet poll interval. Keep the
+                    // fast reply and adjust only the next command poll.
+                    if !self.extended {
+                        self.factory_poll_at = self
+                            .factory_poll_at
+                            .saturating_add(self.profile.command_slot_ms);
+                    }
                     self.note_exchange();
                 }
             }

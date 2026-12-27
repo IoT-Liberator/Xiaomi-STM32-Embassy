@@ -38,11 +38,65 @@ and GET responses, PM notification, power transitions, contact events and
 offline silence where applicable. It rejects duplicate openings, early ON,
 unexpected commands and unsolicited service 91. A negotiated host keeps
 [its extensions](../../docs/MIIO_EXTENSIONS.md), including ESP32 update
-progress. Neither MCU version equality across builds nor byte-for-byte
-packet equality is the target. Decimal padding, grouping and repeated
-snapshots may differ. Poll and report counts are diagnostics. Boot delay,
-exact polling cadence, all sensor transients, retained user settings and
-other radio states are outside the paired assertions.
+progress.
+
+### Report grouping and cadence
+
+The [independent report plan](../stock-bootloader/startup/uart/report_plan.rs)
+names every packet and its ordered service/property pairs for each phase.
+Both images must send exactly these packets. An extra retry, missing refresh,
+split snapshot or reordered field fails even when every final GET is correct.
+
+| Product | Profile | Offline reports | Cloud reports | Quiet poll interval (ms) |
+| --- | --- | ---: | ---: | --- |
+| 3H | mb3 | 13 | 14 | 180 |
+| Elite | meb1 | 0 | 6 | 200 off, about 216 on |
+| 4 | mb5 | 17 | 18 | 140 |
+| 4 Pro | vb4 | 27 | 31 | 140 |
+| Smartmi | za1 | 0 | 9 | 400 |
+| 3C | mb4 | 5 | 7 | 160 |
+| 3C | mb4a | 5 | 7 | 200 |
+| 4 Lite | rmb1 | 0 | 8 | 200–220 typical |
+
+The [timing check](../stock-bootloader/startup/uart/reports.rs) measures
+from boot for initialization and from the command response or contact edge
+for the other reports. The radio samples every 20 ms. A measured interval
+can shift by one sample when its endpoints round in opposite directions.
+The safety stop may publish earlier than the original. It must still meet
+the deadline and preserve packet order. Within a burst the check also
+bounds the time between packets so that two individually valid deadlines
+cannot collapse into one transmission. The motor interlock has its own
+stricter check.
+
+The [poll check](../stock-bootloader/startup/uart/polls.rs) compares consecutive
+uninterrupted polls before and during operation. The total number of polls
+also depends on initialization, command latency, competing UART traffic and
+the duration of the final readback. It is recorded separately.
+
+#### What triggers repeated reports
+
+Additional private runs varied startup delay, particulate input and the
+interval between power transitions. On 4 and 4 Pro, a normal restart
+without opening the compartment omitted the filter refresh. The next
+start after filter access included it. On Smartmi, sampling the changing
+gas index produced no separate gas frames during these runs.
+
+Of 20 additional 4 Lite starts, four repeated the filter group 240 ms
+later. Their first transmission followed a command poll by 0–20 ms.
+The other 16 starts had a gap of at least 100 ms and a single group.
+In the pinned restart after contact closure the gap was 60 ms, followed
+by two groups 240 ms apart.
+The simulation candidate revalidates the filter after a downlink following
+contact access. It waits for acknowledgement between the two frames.
+This reproduces the observed overlap behaviour in the paired test. The
+OEM's internal trigger and unobserved timing phases remain unknown.
+
+This scenario fixes the simulated input at PM2.5 = 74. The oracle checks
+selected values including the settled PM reading and power states. Live
+readings during sensor warm-up, numeric padding, firmware version, retained
+settings, other network states and byte-for-byte UART equality remain outside
+the claim. In particular a candidate may have a fresh sensor reading while
+the original is still sending its startup value.
 
 ### Automatic MCU update remains disabled
 

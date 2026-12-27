@@ -34,12 +34,7 @@ impl Device {
                     .take(usize::from(n))
                     .any(|&pair| pair == (EXTENSION_SERVICE, 1))
                 {
-                    if !self.extended
-                        && self
-                            .profile
-                            .reports()
-                            .any(|(_, field)| field.needs_probe_for_report())
-                    {
+                    if !self.extended {
                         self.reported = None;
                     }
                     self.extended = true;

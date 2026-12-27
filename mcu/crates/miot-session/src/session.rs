@@ -1,22 +1,38 @@
 mod queries;
 mod reports;
 use queries::Queries;
-pub use queries::{Query, Schedule};
+pub use queries::{MetadataCadence, Query, Schedule, StartupPoll};
 
 use crate::wire::Line;
 use crate::{Frame, Identity, Properties, identity::Announcement, numeric};
-pub use reports::{Fields, ReportPlan, Reports};
+pub use reports::{Fields, FollowUpPlan, FollowUpTiming, PollConfirmation, ReportPlan, Reports};
 
 #[derive(Clone, Copy)]
 enum Phase {
-    Announce,
-    AwaitIdentity { sent: Announcement, deadline: u64 },
-    Poll { at: u64 },
-    AwaitDown { deadline: u64 },
-    AwaitResult { deadline: u64 },
-    AwaitQuery { query: Query, deadline: u64 },
-    AwaitEvent { deadline: u64 },
-    AwaitReport { deadline: u64 },
+    AwaitIdentity {
+        sent: Announcement,
+        deadline: u64,
+    },
+    Poll {
+        at: u64,
+    },
+    AwaitDown {
+        deadline: u64,
+    },
+    AwaitResult {
+        deadline: u64,
+    },
+    AwaitQuery {
+        query: Query,
+        deadline: u64,
+        poll_at: Option<u64>,
+    },
+    AwaitEvent {
+        deadline: u64,
+    },
+    AwaitReport {
+        deadline: u64,
+    },
 }
 
 /// MCU side of a UART session. A bare command cannot change state before a `get_down` poll.
@@ -24,6 +40,9 @@ enum Phase {
 pub struct Link {
     identity: Identity,
     phase: Phase,
+    identity_started: bool,
+    startup_poll_at_ms: u64,
+    last_poll_at_ms: Option<u64>,
     queries: Queries,
     rx: [u8; miio_device::LINE_MAX],
     len: usize,
@@ -41,7 +60,13 @@ impl Link {
         Self {
             queries: Queries::new(schedule),
             identity,
-            phase: Phase::Announce,
+            phase: Phase::Poll { at: 0 },
+            identity_started: false,
+            startup_poll_at_ms: match schedule.startup_poll {
+                Some(poll) => poll.first_ms,
+                None => u64::MAX,
+            },
+            last_poll_at_ms: None,
             rx: [0; miio_device::LINE_MAX],
             len: 0,
             discard_line: false,
@@ -51,14 +76,18 @@ impl Link {
     /// Advance the transmit side, including timeouts for an unanswered exchange.
     pub fn poll(&mut self, now_ms: u64) -> Option<Frame> {
         match self.phase {
-            Phase::Announce if self.queries.schedule.poll_before_identity => {
-                self.query(Query::Poll, now_ms)
-            }
-            Phase::Announce => self.announce(Announcement::Model, now_ms),
             Phase::AwaitIdentity { sent, deadline } if now_ms >= deadline => {
                 self.announce(sent, now_ms)
             }
             Phase::Poll { at } if now_ms >= at => self.next_query(now_ms),
+            Phase::Poll { .. }
+                if self.identity_started
+                    && self.queries.schedule.startup.is_empty()
+                    && self.queries.schedule.metadata.is_some() =>
+            {
+                let query = self.queries.periodic(now_ms)?;
+                self.query(query, now_ms)
+            }
             Phase::AwaitDown { deadline }
             | Phase::AwaitQuery { deadline, .. }
             | Phase::AwaitEvent { deadline }
@@ -109,21 +138,41 @@ impl Link {
                 }
                 self.next_query(now_ms)
             }
-            Phase::AwaitQuery { query, deadline }
-                if now_ms < deadline && properties.model() == self.identity.model =>
-            {
+            Phase::AwaitQuery {
+                query,
+                deadline,
+                poll_at,
+            } if now_ms < deadline && properties.model() == self.identity.model => {
                 self.queries.accept(now_ms, query, line, properties)?;
-                if matches!(query, Query::Mac | Query::Country) {
+                let schedule = self.queries.schedule;
+                if matches!(query, Query::Mac | Query::Country)
+                    && (schedule.metadata.is_none() || !schedule.startup.is_empty())
+                {
                     return self.next_query(now_ms);
                 }
-                self.schedule_poll(now_ms);
+                if let Some(metadata) = schedule.metadata {
+                    self.phase = Phase::Poll {
+                        at: poll_at
+                            .unwrap_or_else(|| now_ms.saturating_add(metadata.poll_delay_ms)),
+                    };
+                } else {
+                    self.schedule_poll(now_ms);
+                }
                 None
             }
-            Phase::AwaitResult { deadline }
-            | Phase::AwaitReport { deadline }
-            | Phase::AwaitEvent { deadline }
+            Phase::AwaitReport { deadline } | Phase::AwaitEvent { deadline }
                 if now_ms < deadline && line == "ok" =>
             {
+                if let Some(delay_ms) = self.queries.schedule.report_poll_ms {
+                    self.phase = Phase::Poll {
+                        at: now_ms.saturating_add(delay_ms),
+                    };
+                } else {
+                    self.schedule_poll(now_ms);
+                }
+                None
+            }
+            Phase::AwaitResult { deadline } if now_ms < deadline && line == "ok" => {
                 self.schedule_poll(now_ms);
                 None
             }
@@ -188,8 +237,18 @@ impl Link {
     }
 
     fn next_query(&mut self, now_ms: u64) -> Option<Frame> {
-        if core::mem::take(&mut self.queries.schedule.poll_before_identity) {
-            return self.announce(Announcement::Model, now_ms);
+        if !self.identity_started {
+            let schedule = self.queries.schedule;
+            if now_ms >= schedule.announce_ms {
+                self.identity_started = true;
+                return self.announce(Announcement::Model, now_ms);
+            }
+            if now_ms >= self.startup_poll_at_ms {
+                let poll = schedule.startup_poll?;
+                self.startup_poll_at_ms = now_ms.saturating_add(poll.interval_ms);
+                return self.query(Query::Poll, now_ms);
+            }
+            return None;
         }
         let query = self.queries.next(now_ms);
         self.query(query, now_ms)
@@ -197,23 +256,49 @@ impl Link {
 
     fn query(&mut self, query: Query, now_ms: u64) -> Option<Frame> {
         self.discard_partial_line();
-        let deadline = reply_deadline(now_ms);
+        let metadata = self.queries.schedule.metadata;
+        let deadline = match (metadata, query) {
+            (Some(metadata), Query::Time) => now_ms.saturating_add(metadata.clock_reply_ms),
+            _ => reply_deadline(now_ms),
+        };
         self.phase = match query {
-            Query::Poll => Phase::AwaitDown { deadline },
-            _ => Phase::AwaitQuery { query, deadline },
+            Query::Poll => {
+                self.last_poll_at_ms = Some(now_ms);
+                Phase::AwaitDown { deadline }
+            }
+            _ => Phase::AwaitQuery {
+                query,
+                deadline,
+                poll_at: match self.phase {
+                    Phase::Poll { at }
+                        if metadata.is_some_and(|cadence| cadence.keep_scheduled_poll) =>
+                    {
+                        Some(at)
+                    }
+                    _ => None,
+                },
+            },
         };
         Line::from_line(query.command())
     }
 
+    fn ready_for_report(&self) -> bool {
+        self.identity_started
+            && matches!(self.phase, Phase::Poll { .. })
+            && self.len == 0
+            && !self.discard_line
+    }
+
     fn schedule_poll(&mut self, now_ms: u64) {
-        let delay = if self.queries.schedule.startup.is_empty() {
-            self.queries.schedule.poll_ms
+        let schedule = self.queries.schedule;
+        let at = if !self.identity_started {
+            schedule.announce_ms.min(self.startup_poll_at_ms)
+        } else if schedule.startup.is_empty() {
+            now_ms.saturating_add(schedule.poll_ms)
         } else {
-            0
+            now_ms
         };
-        self.phase = Phase::Poll {
-            at: now_ms.saturating_add(delay),
-        };
+        self.phase = Phase::Poll { at };
     }
 }
 

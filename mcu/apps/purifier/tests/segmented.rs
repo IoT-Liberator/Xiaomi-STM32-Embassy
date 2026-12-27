@@ -267,7 +267,7 @@ fn feedback_follows_the_rotor_across_power_transitions() {
 
 #[test]
 fn reported_particle_warmup_never_enters_control_or_hides_expiry() {
-    for (profile, ms) in [(&MB4, 22_000), (&MB4A, 12_000)] {
+    for (profile, ms) in [(&MB4, 22_120), (&MB4A, 12_220)] {
         let mut unit = running(profile);
         unit.particles(Some(74));
         unit.sample_feedback(ms - 1, 0);
@@ -336,9 +336,10 @@ struct Radio {
     unit: Controller,
     now: u64,
     cloud: bool,
-    lines: Vec<String>,
+    lines: Vec<(u64, String)>,
     drop_filter_ack: bool,
     drop_off_acks: usize,
+    drop_clock_reply: bool,
 }
 
 impl Radio {
@@ -353,6 +354,7 @@ impl Radio {
             lines: Vec::new(),
             drop_filter_ack: false,
             drop_off_acks: 0,
+            drop_clock_reply: false,
         }
     }
 
@@ -360,10 +362,10 @@ impl Radio {
         let end = self.now + ms;
         while self.now < end {
             self.unit.sample_feedback(self.now, 0);
-            let mut frame = self.link.poll(self.now);
+            let mut frame = self.reports.poll(&mut self.link, self.now, &mut self.unit);
             while let Some(out) = frame {
                 let line = std::str::from_utf8(out.as_bytes()).unwrap().trim_end();
-                self.lines.push(line.to_owned());
+                self.lines.push((self.now, line.to_owned()));
                 if line == "properties_changed 2 1 false" && self.drop_off_acks > 0 {
                     self.drop_off_acks -= 1;
                     break;
@@ -380,6 +382,7 @@ impl Radio {
                     "country_code" => "US",
                     "net" if self.cloud => "cloud",
                     "net" => "offline",
+                    "time" if self.drop_clock_reply => break,
                     "time" => "0",
                     other => {
                         assert!(!other.starts_with("set_mcu_auto_ota"));
@@ -398,8 +401,141 @@ impl Radio {
     fn notices(&mut self) -> Vec<String> {
         self.lines
             .drain(..)
+            .map(|(_, line)| line)
             .filter(|s| s.starts_with("properties_changed") || s.starts_with("event_occured"))
             .collect()
+    }
+}
+
+#[test]
+fn startup_polls_fit_the_radio_boot_phase() {
+    for (profile, announce, early_polls) in [
+        (&MB4, 2270, &[][..]),
+        (&MB4A, 2290, &[][..]),
+        (&RMB1, 2290, &[50, 560, 1070, 1580, 2090][..]),
+    ] {
+        let mut radio = Radio::new(profile, false);
+        radio.advance(3000);
+        let (at, model) = radio
+            .lines
+            .iter()
+            .find(|(_, line)| line.starts_with("model "))
+            .unwrap();
+        assert_eq!(*at, announce);
+        assert_eq!(model, &format!("model {}", profile.radio_id));
+        let preamble: Vec<_> = radio
+            .lines
+            .iter()
+            .take_while(|(at, _)| *at < announce)
+            .map(|(at, line)| {
+                assert_eq!(line, "get_down");
+                *at
+            })
+            .collect();
+        assert_eq!(preamble, early_polls);
+    }
+}
+
+#[test]
+fn lite_network_queries_keep_the_pending_poll_deadline() {
+    let mut radio = Radio::new(&RMB1, false);
+    radio.advance(6000);
+    let network = radio
+        .lines
+        .iter()
+        .position(|(_, line)| line == "net")
+        .unwrap();
+    let [(before, poll), (_, _), (after, next_poll)] = &radio.lines[network - 1..=network + 1]
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        (poll.as_str(), next_poll.as_str()),
+        ("get_down", "get_down")
+    );
+    assert_eq!(after - before, 200);
+}
+
+#[test]
+fn missing_clock_reply_leaves_room_for_command_polls() {
+    for profile in [&MB4, &MB4A] {
+        let mut radio = Radio::new(profile, false);
+        radio.drop_clock_reply = true;
+        radio.advance(31_000);
+
+        let &(at, ref line) = radio.lines.iter().find(|(_, line)| line == "time").unwrap();
+        assert_eq!(line, "time");
+        let &(poll_at, _) = radio
+            .lines
+            .iter()
+            .find(|(t, line)| *t > at && line == "get_down")
+            .unwrap();
+        assert_eq!(poll_at - at, 100);
+    }
+}
+
+#[test]
+fn lite_power_and_filter_reports_use_separate_idle_slots() {
+    let mut radio = Radio::new(&RMB1, true);
+    radio.advance(7000);
+    radio.notices();
+
+    radio.unit.sample_feedback(radio.now, 0);
+    radio.unit.write_numeric(2, 1, Bool(true)).unwrap();
+    radio.unit.action(4, 1).unwrap();
+    assert!(radio.unit.clock_hz() > 0);
+    radio.advance(500);
+    assert!(radio.notices().is_empty());
+    radio.advance(40);
+    assert_eq!(radio.notices(), ["properties_changed 2 1 true 2 2 0"]);
+    radio.advance(10);
+    assert_eq!(
+        radio.notices(),
+        ["properties_changed 4 1 100 4 3 0 4 4 291"]
+    );
+}
+
+#[test]
+fn lite_filter_revalidation_confirms_the_group_after_poll_overlap() {
+    for missing_ack in [false, true] {
+        let mut radio = Radio::new(&RMB1, true);
+        radio.advance(7000);
+        radio.notices();
+        radio.drop_filter_ack = missing_ack;
+        radio.unit.contact(true);
+        radio.unit.contact(false);
+        radio.unit.write_numeric(2, 1, Bool(true)).unwrap();
+        radio.advance(2400);
+
+        let filter = "properties_changed 4 1 0 4 3 1000 4 4 0";
+        let filter_times: Vec<_> = radio
+            .lines
+            .iter()
+            .filter_map(|(at, line)| (line == filter).then_some(*at))
+            .collect();
+        let first = filter_times[0];
+        let poll = radio
+            .lines
+            .iter()
+            .rev()
+            .find(|(at, line)| *at < first && line == "get_down")
+            .unwrap();
+        assert_eq!(first - poll.0, 40);
+        assert_eq!(filter_times.len(), 2 + usize::from(missing_ack));
+        if missing_ack {
+            assert_eq!(filter_times[1] - first, 1000);
+        }
+        let [acked, confirmation] = filter_times[filter_times.len() - 2..] else {
+            unreachable!()
+        };
+        assert_eq!(confirmation - acked, 240);
+
+        let mut notices = radio.notices().into_iter();
+        assert_eq!(
+            notices.next().as_deref(),
+            Some("properties_changed 2 1 true 2 2 0")
+        );
+        assert!(notices.all(|line| line == filter));
     }
 }
 
@@ -413,8 +549,8 @@ fn cloud_snapshots_retain_field_order_and_network_cadence() {
             radio.unit.environment(Some((22, 47)));
         }
         radio.advance(12_000);
-        let count = |command: &str| radio.lines.iter().filter(|s| s.as_str() == command).count();
-        assert_eq!(radio.lines[0] == "get_down", lite);
+        let count = |command: &str| radio.lines.iter().filter(|(_, s)| s == command).count();
+        assert_eq!(radio.lines[0].1 == "get_down", lite);
         assert_eq!(count("country_code"), usize::from(profile != &MB4));
         assert_eq!(count("mac"), usize::from(!lite));
         assert_eq!(count("net"), if lite { 1 } else { 5 });
@@ -436,7 +572,7 @@ fn cloud_snapshots_retain_field_order_and_network_cadence() {
                     2]
             );
             radio.advance(20_000);
-            assert!(radio.lines.iter().any(|line| line == "time"));
+            assert!(radio.lines.iter().any(|(_, line)| line == "time"));
             assert_eq!(radio.notices(), ["properties_changed 3 4 74"]);
         }
     }
@@ -464,6 +600,7 @@ fn online_and_offline_contact_notifications_keep_their_wire_order() {
                     radio.notices(),
                     [
                         "properties_changed 2 1 true 2 2 0",
+                        "properties_changed 4 1 0 4 3 1000 4 4 0",
                         "properties_changed 4 1 0 4 3 1000 4 4 0",
                     ]
                 );
@@ -531,11 +668,17 @@ fn missing_filter_ack_retries_only_the_unconfirmed_frame() {
     radio.notices();
     radio.drop_filter_ack = true;
     radio.unit.write_numeric(2, 1, Bool(true)).unwrap();
-    radio.advance(3000);
+    radio.advance(700);
     let filter = "properties_changed 4 1 0 4 3 1000 4 4 0";
     assert_eq!(
         radio.notices(),
-        ["properties_changed 2 1 true 2 2 0", filter, filter]
+        ["properties_changed 2 1 true 2 2 0", filter]
+    );
+    radio.unit.environment(Some((23, 48)));
+    radio.advance(2300);
+    assert_eq!(
+        radio.notices(),
+        [filter, "properties_changed 3 7 23 3 1 48"]
     );
     radio.unit.action(4, 1).unwrap();
     radio.advance(1000);

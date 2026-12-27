@@ -41,6 +41,22 @@ pub enum RadioInfo {
     MacAndCountry,
 }
 
+/// How a factory radio receives boot, power and sensor announcements.
+/// The negotiated service 91 session has its own delta protocol.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReportStyle {
+    /// A separate mode or preset follows each power change.
+    PowerMode,
+    /// Single filter identity and fan speed band.
+    Filter,
+    /// Filter product, areas and coarse particle index.
+    FilterDetails,
+    /// Cloud-only particle measurements after fan warm-up.
+    ParticleBand,
+    /// Cloud snapshot includes the gas sensor.
+    Gas,
+}
+
 /// Delivery of unsolicited reports to an unextended host.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Notifications {
@@ -66,6 +82,14 @@ pub struct Profile {
     pub startup: Startup,
     /// Queries supported by the factory host.
     pub radio_info: RadioInfo,
+    /// Quiet command poll interval with the factory host, in milliseconds.
+    pub factory_poll_ms: u64,
+    /// Factory poll interval while powered, when it differs from the idle interval.
+    pub active_poll_ms: Option<u64>,
+    /// Extra time reserved by a factory poll that carried a command.
+    pub command_slot_ms: u64,
+    /// Factory packet boundaries and sensor refresh policy.
+    pub reporting: ReportStyle,
     /// Factory notification policy.
     pub notifications: Notifications,
     /// Report order and get/set bindings.
@@ -204,6 +228,10 @@ impl Profile {
 pub const MB3: Profile = Profile {
     model: "zhimi.airpurifier.mb3",
     radio_info: RadioInfo::Clock,
+    factory_poll_ms: 180,
+    command_slot_ms: 100,
+    active_poll_ms: None,
+    reporting: ReportStyle::PowerMode,
     notifications: Notifications::Always,
     startup: Startup::BleBeforeVersion(super::BLE_PRODUCT),
     properties: (crate::properties_3h::REPORT, &[]),

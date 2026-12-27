@@ -4,6 +4,7 @@
 
 mod commissioning;
 mod downlink;
+mod factory;
 mod receive;
 mod schedule;
 mod send;
@@ -118,7 +119,8 @@ pub struct Device {
     /// The host acknowledged a line or answered a poll.
     exchanged: bool,
     started_ms: u64,
-    next_poll: u64,
+    factory_poll_at: u64,
+    extended_poll_at: u64,
     version: Option<[u8; 4]>,
     /// The host read 91:1: service 91 is sent (`MIIO_EXTENSIONS.md` §2).
     extended: bool,
@@ -148,6 +150,7 @@ pub struct Device {
     step: IdentityLine,
     /// Earliest time of the next identity line; each line is repeated until its `ok`.
     identity_at: u64,
+    factory: factory::Reports,
     reported: Option<DeviceState>,
     pending_report: Option<DeviceState>,
     net: Option<NetState>,
@@ -230,7 +233,8 @@ impl Device {
             owe: DueReply::None,
             exchanged: false,
             started_ms: now_ms,
-            next_poll: now_ms,
+            factory_poll_at: now_ms,
+            extended_poll_at: now_ms,
             version,
             extended: false,
             ever_armed: false,
@@ -250,6 +254,7 @@ impl Device {
             profile,
             step: Self::first(profile.startup),
             identity_at: now_ms,
+            factory: factory::Reports::default(),
             reported: None,
             pending_report: None,
             net: None,
@@ -306,6 +311,7 @@ impl Device {
     fn peer_lost(&mut self) {
         // A replacement radio has no acknowledged property baseline.
         self.ready_at = None;
+        self.factory.disconnect();
         self.reported = None;
         self.pending_report = None;
         if self.profile.notifications != profile::Notifications::Always {
@@ -384,6 +390,7 @@ impl Device {
         let was_online = self.net == Some(NetState::Cloud);
         self.net = Some(state);
         if !self.publishes() {
+            self.factory.disconnect();
             self.clear_notifications();
         }
         if state == NetState::Cloud && !was_online {

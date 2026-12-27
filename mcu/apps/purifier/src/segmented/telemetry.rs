@@ -1,7 +1,10 @@
 //! Radio timing and report policy. A warmup value belongs only on the
 //! notification channel. The display, control loop and GET use actual samples.
 use super::{BoardProfile, Controller, Controls};
-use miot_session::{Fields, Link, Query, ReportPlan, Schedule};
+use miot_session::{
+    Fields, FollowUpPlan, FollowUpTiming, Link, MetadataCadence, PollConfirmation, Query,
+    ReportPlan, Schedule, StartupPoll,
+};
 use purifier_core::RpmMeter;
 
 #[derive(Clone)]
@@ -15,6 +18,9 @@ pub(super) struct Telemetry {
     tick_seconds: u64,
     next_tick_ms: u64,
     pub warming: bool,
+    pub power_report_at_ms: u64,
+    pub filter_contact_opened: bool,
+    filter_after_poll: bool,
     snapshot: u32,
     next_snapshot_ms: u64,
     repeat_snapshot: bool,
@@ -37,6 +43,9 @@ impl Telemetry {
             },
             next_tick_ms: u64::MAX,
             warming: board.report_warmup_ms != 0,
+            power_report_at_ms: 0,
+            filter_contact_opened: false,
+            filter_after_poll: false,
             snapshot: 0,
             repeat_snapshot: false,
             next_snapshot_ms: 0,
@@ -50,26 +59,45 @@ impl Controller {
     pub fn radio_link(&self) -> Link {
         let schedule = if self.indexed() {
             Schedule {
-                poll_before_identity: true,
+                announce_ms: self.board.announce_ms,
+                startup_poll: Some(StartupPoll {
+                    first_ms: 50,
+                    interval_ms: 510,
+                }),
                 poll_ms: self.board.poll_ms,
                 startup: &[Query::Country],
-                first_network_ms: 5100,
-                network_interval_ms: 5000,
+                first_network_ms: 5150,
+                network_interval_ms: 5100,
+                metadata: Some(MetadataCadence {
+                    poll_delay_ms: self.board.poll_ms,
+                    clock_reply_ms: miio_device::REPLY_MS,
+                    keep_scheduled_poll: true,
+                }),
                 ..Schedule::BASIC
             }
         } else {
-            Schedule {
-                startup: if self.board.request_country {
-                    &[Query::Poll, Query::Mac, Query::Country]
+            // The later 3C requests its region and checks the network more frequently.
+            let (startup, first_network_ms, network_interval_ms): (&[_], _, _) =
+                if self.board.request_country {
+                    (&[Query::Poll, Query::Mac, Query::Country], 2530, 2000)
                 } else {
-                    &[Query::Poll, Query::Mac]
-                },
-                poll_before_identity: false,
+                    (&[Query::Poll, Query::Mac], 2450, 2080)
+                };
+            Schedule {
+                startup,
+                announce_ms: self.board.announce_ms,
                 poll_ms: self.board.poll_ms,
-                first_network_ms: 2400,
-                network_interval_ms: 2000,
+                first_network_ms,
+                network_interval_ms,
                 check_online: true,
                 clock_interval_ms: 30_000,
+                metadata: Some(MetadataCadence {
+                    poll_delay_ms: 80,
+                    clock_reply_ms: 100,
+                    keep_scheduled_poll: false,
+                }),
+                report_poll_ms: Some(60),
+                ..Schedule::BASIC
             }
         };
         Link::with_schedule(self.identity(), schedule)
@@ -97,7 +125,12 @@ impl Controller {
         if radio.cloud && now_ms >= radio.next_snapshot_ms {
             radio.snapshot = radio.snapshot.wrapping_add(1);
             radio.next_snapshot_ms = if radio.repeat_snapshot {
-                now_ms + 3000
+                let repeat_ms = if self.board.request_country {
+                    2940
+                } else {
+                    3100
+                };
+                now_ms.saturating_add(repeat_ms)
             } else {
                 u64::MAX
             };
@@ -122,6 +155,21 @@ impl Controller {
         !self.indexed() || self.telemetry.cloud
     }
 
+    pub(super) fn schedule_power_report(&mut self, on: bool) {
+        // The 4 Lite advertises a start after settling. The actual motor and
+        // direct reads continue to follow the controller without this delay.
+        let settle_ms = if !on && self.indexed() {
+            20
+        } else {
+            self.board.power_on_report_ms
+        };
+        let radio = &mut self.telemetry;
+        radio.power_report_at_ms = radio.now_ms.saturating_add(settle_ms);
+        if on {
+            radio.filter_after_poll = core::mem::take(&mut radio.filter_contact_opened);
+        }
+    }
+
     pub(super) fn network(&mut self, connected: bool) {
         let indexed = self.indexed();
         let radio = &mut self.telemetry;
@@ -131,7 +179,12 @@ impl Controller {
                 radio.next_snapshot_ms = u64::MAX;
             } else {
                 // Both 3C revisions publish twice when the cloud joins.
-                radio.next_snapshot_ms = radio.now_ms + 6000;
+                let settle_ms = if self.board.request_country {
+                    6100
+                } else {
+                    6000
+                };
+                radio.next_snapshot_ms = radio.now_ms.saturating_add(settle_ms);
                 radio.repeat_snapshot = true;
             }
         }
@@ -157,6 +210,11 @@ impl Controller {
             self.telemetry.cloud && self.telemetry.snapshot != confirmed.telemetry.snapshot;
         let mut plan = ReportPlan::changes(self.notifications());
         plan.event_first = indexed;
+        plan.idle_after_ms = Some(if self.settings.power != confirmed.settings.power {
+            self.telemetry.power_report_at_ms
+        } else {
+            0
+        });
         if snapshot {
             // The snapshot is the shared prefix. Status and countdown
             // are sent on changes only.
@@ -168,7 +226,20 @@ impl Controller {
         } else if self.settings.power && !confirmed.settings.power {
             if indexed {
                 plan.include = &[(2, 2)];
-                plan.follow_up = FILTER;
+                plan.follow_up = Some(FollowUpPlan {
+                    fields: FILTER,
+                    timing: if self.telemetry.filter_after_poll {
+                        FollowUpTiming::AfterDownlink(40)
+                    } else {
+                        FollowUpTiming::AfterAck(40)
+                    },
+                    // When a filter report falls in the initial poll window, the
+                    // reference confirms the group again. Each frame has its own ACK.
+                    confirmation: Some(PollConfirmation {
+                        overlap_ms: 60,
+                        interval_ms: 240,
+                    }),
+                });
             } else {
                 plan.include = &[(2, 4)];
             }

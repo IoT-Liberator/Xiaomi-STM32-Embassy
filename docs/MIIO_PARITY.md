@@ -109,8 +109,10 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 Used hours can be set and reset only with a readable tag. Without one the write
 returns `-4004`. The counters of 4, 4 Pro and Smartmi are stored every five
 minutes. A new memory reads as −1 and the counters go on from there, as in the
-original. `9:8` to `9:12` and the services 10 and 11 are not in reports, on
-Smartmi nor are 9 and 12 to 14.
+original. Factory radios on 4 and 4 Pro receive the volume at 11:1.
+4 Pro also sends the filter areas at 9:12. The factory cloud snapshot on
+both includes 1:5. The candidate sends an empty string when the identifier
+is unknown, keeping erased bytes off the wire. See the [packet sequences](../sim/comparison/README.md#report-grouping-and-cadence).
 
 The [pinned factory runs](../sim/comparison/README.md) show
 `set_mcu_auto_ota on` on 4, 4 Pro and 4 Lite. Elite 0057 does not emit it
@@ -227,8 +229,10 @@ Elite and Smartmi have a light of their own:
 
 The 3H profile keeps the v17 property and action IDs. The Rust parser
 accepts 32 entries per batch with a 511-byte line limit. The v17 result
-buffer held 300 bytes. The candidate sends up to 20 available properties in the first report, then only changed values. The entries, in
-wire order, are
+buffer held 300 bytes. A factory host receives individual notifications
+including a preset after ON and a mode after OFF. After a 91:1 probe the
+candidate sends up to 20 available properties, followed by changed values.
+The extended snapshot uses this order
 
 ```text
 2:2   2:5   2:4   10:10  3:6   3:7   3:8   2:1   4:3   4:5

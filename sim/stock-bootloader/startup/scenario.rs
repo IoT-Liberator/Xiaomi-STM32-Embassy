@@ -1,6 +1,6 @@
 //! One script for both images. Only normalized results may leave the harness.
 use super::harness::miio::{read_property, write_property};
-use super::{oracle::Observation, Machine, Profile};
+use super::{oracle::Observation, uart::Stimulus, Machine, Profile};
 use cortexsim_core::mcu::Stop;
 
 pub struct Experiment<'a, B> {
@@ -11,6 +11,13 @@ pub struct Experiment<'a, B> {
 }
 
 impl<B: Machine> Experiment<'_, B> {
+    fn stimulus(&self, line: usize) -> Stimulus {
+        Stimulus {
+            line,
+            ms: self.board.mcu().ns() / 1_000_000,
+        }
+    }
+
     fn run_for(&mut self, ms: u64) -> Result<(), &'static str> {
         let end = self.board.mcu().ns() + ms * 1_000_000;
         while self.board.mcu().ns() < end {
@@ -128,7 +135,7 @@ impl<B: Machine> Experiment<'_, B> {
         let (s, p) = self.profile.power;
         let (start, reply) = self.request(write_property(s, p, "true"))?;
         let mut phases = super::uart::Phases {
-            start,
+            start: self.stimulus(start),
             ..Default::default()
         };
         if reply != format!("result {s} {p} 0") {
@@ -146,7 +153,8 @@ impl<B: Machine> Experiment<'_, B> {
             .map_err(|_| "invalid particle reading")?;
         observation.running = self.board.clock();
         let starts_before_opening = episodes(self.board);
-        phases.open = self.board.host().lines.len();
+        let open = self.board.host().lines.len();
+        phases.open = self.stimulus(open);
         door(self.board, true);
         let idle = super::oracle::idle_hz(self.profile.id, &observation.version, self.original);
         // A stopped reference can enter its documented 2 Hz idle state.
@@ -187,7 +195,8 @@ impl<B: Machine> Experiment<'_, B> {
             .and_then(|n| n.try_into().ok())
             .ok_or("invalid open-contact start count")?;
         observation.resumed_open |= self.board.clock() > idle;
-        phases.close = self.board.host().lines.len();
+        let close = self.board.host().lines.len();
+        phases.close = self.stimulus(close);
         door(self.board, false);
         self.run_for(2000)?;
         observation.closed = self.board.clock();
@@ -202,9 +211,9 @@ impl<B: Machine> Experiment<'_, B> {
                 let (delivered, reply) =
                     self.request(write_property(s, p, if on { "true" } else { "false" }))?;
                 if on {
-                    phases.restart = delivered;
+                    phases.restart = self.stimulus(delivered);
                 } else {
-                    phases.stop = delivered;
+                    phases.stop = self.stimulus(delivered);
                 }
                 if reply != format!("result {s} {p} 0") {
                     return Err("normal ON or OFF rejected");
@@ -240,7 +249,7 @@ impl<B: Machine> Experiment<'_, B> {
                 .host()
                 .lines
                 .iter()
-                .map(|(_, text)| text.as_str()),
+                .map(|(ms, text)| (*ms, text.as_str())),
         )?;
         Ok(observation)
     }

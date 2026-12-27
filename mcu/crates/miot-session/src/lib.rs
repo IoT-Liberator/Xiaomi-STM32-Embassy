@@ -9,7 +9,10 @@ mod session;
 mod wire;
 
 pub use identity::Identity;
-pub use session::{Fields, Link, Query, ReportPlan, Reports, Schedule};
+pub use session::{
+    Fields, FollowUpPlan, FollowUpTiming, Link, MetadataCadence, PollConfirmation, Query,
+    ReportPlan, Reports, Schedule, StartupPoll,
+};
 pub use wire::{Frame, UartTx};
 
 /// Status codes used by the appliance property handlers.

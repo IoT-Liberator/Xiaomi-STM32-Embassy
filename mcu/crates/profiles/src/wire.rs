@@ -6,7 +6,7 @@ use miio_device::profile::{
         Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife, Humidity,
         Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
     },
-    Notifications, Profile, RadioInfo,
+    Notifications, Profile, RadioInfo, ReportStyle,
     Startup::VersionFirst,
 };
 use miio_device::profile::{Field::ModelSpecific, ModelProperty};
@@ -144,6 +144,9 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
             echo_off: elite,
             ble: Some(ble),
         },
+        factory_poll_ms: 140,
+        command_slot_ms: 100,
+        active_poll_ms: None,
         properties: (MODERN, extra),
         unreported: &[],
         rpm_limit: u16::MAX,
@@ -154,6 +157,11 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
             RadioInfo::MacAndCountry
         } else {
             RadioInfo::Mac
+        },
+        reporting: if elite {
+            ReportStyle::ParticleBand
+        } else {
+            ReportStyle::Filter
         },
         notifications: if elite {
             Notifications::CloudOffFirst
@@ -179,6 +187,9 @@ pub static MEB1: Product = Product {
     model: crate::Model::Meb1,
     wire: Profile {
         unreported: ELITE_QUIET,
+        factory_poll_ms: 200,
+        // After power-on, nominal interval from quiet stock simulator runs.
+        active_poll_ms: Some(216),
         ..modern("zhimi.airp.meb1", 7979, ELITE, true)
     },
     speeds: &super::MEB1,
@@ -188,6 +199,7 @@ pub static MB5: Product = Product {
     model: crate::Model::Mb5,
     wire: Profile {
         unreported: FOUR_QUIET,
+        command_slot_ms: 0,
         ..modern("zhimi.airp.mb5", 5318, FOUR, false)
     },
     speeds: &super::MB5,
@@ -197,6 +209,7 @@ pub static VB4: Product = Product {
     model: crate::Model::Vb4,
     wire: Profile {
         unreported: PRO_QUIET,
+        reporting: ReportStyle::FilterDetails,
         ..modern("zhimi.airp.vb4", 4589, PRO, false)
     },
     speeds: &super::VB4,
@@ -211,6 +224,10 @@ pub static ZA1: Product = Product {
             ble: Some(1167),
         },
         radio_info: RadioInfo::Country,
+        factory_poll_ms: 400,
+        command_slot_ms: 100,
+        active_poll_ms: None,
+        reporting: ReportStyle::Gas,
         notifications: Notifications::Cloud,
         properties: (
             &[

@@ -6,8 +6,16 @@ use super::{
 };
 use cortexsim_purifier::miio::tokens;
 
+#[path = "uart/reports.rs"]
+mod contract;
+#[path = "uart/polls.rs"]
+mod polls;
+
 type Address = (u32, u32);
 type Check = Result<(), &'static str>;
+
+// Board and ProductBoard pump the simulated radio every 20 ms.
+const RADIO_STEP_MS: u64 = 20;
 
 impl Profile {
     // Measured after normal OFF. Keep independent of candidate wire bindings.
@@ -73,16 +81,21 @@ impl Profile {
     }
 }
 
-/// Line offsets at the instant of each stimulus. Wall-clock delays and the
-/// number of properties per packet vary across the pinned images.
+/// Serial line offset and virtual clock at each stimulus.
+#[derive(Clone, Copy, Default)]
+pub struct Stimulus {
+    pub line: usize,
+    pub ms: u64,
+}
+
 #[derive(Default)]
 pub struct Phases {
-    pub start: usize,
-    pub open: usize,
-    pub close: usize,
+    pub start: Stimulus,
+    pub open: Stimulus,
+    pub close: Stimulus,
     pub replies: usize,
-    pub restart: usize,
-    pub stop: usize,
+    pub restart: Stimulus,
+    pub stop: Stimulus,
 }
 
 #[derive(Default)]
@@ -94,25 +107,32 @@ struct Reports {
     temp: bool,
     humidity: bool,
     favorite: bool,
-    count: usize,
+    packets: Vec<contract::Packet>,
 }
 
 impl Reports {
-    fn record(&mut self, p: &Profile, fields: &[&str], n: usize, phases: &Phases) -> Check {
+    fn record(
+        &mut self,
+        p: &Profile,
+        fields: &[&str],
+        n: usize,
+        ms: u64,
+        phases: &Phases,
+    ) -> Check {
         let values = tokens(fields);
         if values.is_empty() || values.len() % 3 != 0 {
             return Err("invalid report length");
         }
-        self.count += 1;
-        let mut keys = std::collections::BTreeSet::new();
+        let mut keys = Vec::new();
         for triple in values.chunks_exact(3) {
             let key: Address = (
                 triple[0].parse().map_err(|_| "invalid service")?,
                 triple[1].parse().map_err(|_| "invalid property")?,
             );
-            if !keys.insert(key) {
+            if keys.contains(&key) {
                 return Err("duplicate property in report");
             }
+            keys.push(key);
             let v = triple[2].as_str();
             if key.0 == 91 {
                 return Err("unnegotiated service 91");
@@ -122,19 +142,19 @@ impl Reports {
                     .parse::<bool>()
                     .map_err(|_| "invalid power notification")?;
                 if on
-                    != ((phases.start..phases.open).contains(&n)
-                        || (phases.restart..phases.stop).contains(&n))
+                    != ((phases.start.line..phases.open.line).contains(&n)
+                        || (phases.restart.line..phases.stop.line).contains(&n))
                 {
                     return Err("power report out of phase");
                 }
-                if !on && (phases.open..phases.close).contains(&n) {
+                if !on && (phases.open.line..phases.close.line).contains(&n) {
                     self.off.get_or_insert(n);
                 }
                 if self.power.last().copied().unwrap_or(false) != on {
                     self.power.push(on);
                 }
             }
-            if n < phases.open {
+            if n < phases.open.line {
                 if key == p.pm {
                     self.pm = matches!(v, "74" | "74.000000");
                 }
@@ -146,25 +166,31 @@ impl Reports {
                 }
             }
         }
+        self.packets.push(contract::Packet { n, ms, keys });
         Ok(())
     }
 }
 
-pub fn check<'a>(
+struct Traffic {
+    reports: Vec<contract::Packet>,
+    polls: Vec<(usize, u64)>,
+}
+
+fn protocol<'a>(
     p: &Profile,
     original: bool,
     phases: &Phases,
-    lines: impl Iterator<Item = &'a str>,
-) -> Check {
+    lines: impl Iterator<Item = (u64, &'a str)>,
+) -> Result<Traffic, &'static str> {
     let (mut ble, mut mac, mut country, mut net, mut time, mut ota) =
         (false, false, false, false, false, 0);
     let mut reports = Reports::default();
-    let mut polls = 0;
+    let mut polls = Vec::new();
     let mut replies = 0;
     let mut announced = false;
     let mut echo = false;
     let mut version: Option<&str> = None;
-    for (n, line) in lines.enumerate() {
+    for (n, (ms, line)) in lines.enumerate() {
         let words: Vec<_> = line.split_ascii_whitespace().collect();
         match words.as_slice() {
             ["ble_config", "set", product, digits]
@@ -189,18 +215,20 @@ pub fn check<'a>(
             ["time", "posix"] if p.id == "mb3" => time = true,
             ["time"] if matches!(p.id, "mb4" | "mb4a") => time = true,
             ["get_down"] if (ble && version.is_some()) || (p.id == "rmb1" && !announced) => {
-                polls += 1
+                polls.push((n, ms));
             }
             ["set_mcu_auto_ota", "on"] if original => ota += 1,
             ["set_mcu_auto_ota", ..] => return Err("unexpected automatic update configuration"),
-            [REPORT, fields @ ..] => reports.record(p, fields, n, phases)?,
+            [REPORT, fields @ ..] => reports.record(p, fields, n, ms, phases)?,
             [EVENT, "9", event] if *event == p.door_event() => {
-                if !(phases.open..phases.close).contains(&n) || reports.door.replace(n).is_some() {
+                if !(phases.open.line..phases.close.line).contains(&n)
+                    || reports.door.replace(n).is_some()
+                {
                     return Err("duplicate or misplaced door event");
                 }
             }
             ["model", name] if *name == p.model => {
-                if (p.id == "meb1" && !echo) || (p.id == "rmb1" && polls == 0) {
+                if (p.id == "meb1" && !echo) || (p.id == "rmb1" && polls.is_empty()) {
                     return Err("missing startup preamble");
                 }
                 announced = true;
@@ -215,7 +243,7 @@ pub fn check<'a>(
     }
     let id = p.id;
     let cloud = p.network == "cloud";
-    if !ble || version.is_none() || !net || polls == 0 {
+    if !ble || version.is_none() || !net || polls.is_empty() {
         return Err("incomplete factory handshake");
     }
     if mac != matches!(id, "meb1" | "mb5" | "vb4" | "mb4" | "mb4a") {
@@ -248,14 +276,32 @@ pub fn check<'a>(
         if id == "za1" && !reports.favorite {
             return Err("missing Favorite notification");
         }
-    } else if reports.count != 0 || reports.door.is_some() {
+    } else if !reports.packets.is_empty() || reports.door.is_some() {
         return Err("unsolicited traffic offline");
     }
+    Ok(Traffic {
+        reports: reports.packets,
+        polls,
+    })
+}
+
+pub fn check<'a>(
+    p: &Profile,
+    original: bool,
+    phases: &Phases,
+    lines: impl Iterator<Item = (u64, &'a str)>,
+) -> Check {
+    let traffic = protocol(p, original, phases, lines)?;
     let side = if original { "OEM" } else { "CANDIDATE" };
+    let packets = contract::check(p, original, phases, &traffic.reports);
+    let cadence = polls::check(p, side, phases, &traffic.polls);
+    packets.and(cadence)?;
     eprintln!(
-        "{id} {side} UART PASS network={} polls={polls} reports={} queries={}",
+        "{} {side} UART PASS network={} polls={} reports={} queries={}",
+        p.id,
         p.network,
-        reports.count,
+        traffic.polls.len(),
+        traffic.reports.len(),
         p.queries().len()
     );
     Ok(())
@@ -279,11 +325,11 @@ fn an_offline_elite_must_accept_commands_without_leaking_telemetry() {
         "get_down",
     ];
     let run = |extra: &str| {
-        check(
+        protocol(
             &profile,
             false,
             &phases,
-            lines.iter().copied().chain([extra]),
+            lines.iter().copied().chain([extra]).map(|line| (0, line)),
         )
     };
     assert!(run("get_down").is_ok());
@@ -298,19 +344,26 @@ fn an_offline_elite_must_accept_commands_without_leaking_telemetry() {
     ] {
         assert!(run(line).is_err());
     }
-    assert!(check(&profile, false, &phases, lines[..5].iter().copied()).is_err());
+    assert!(protocol(
+        &profile,
+        false,
+        &phases,
+        lines[..5].iter().map(|line| (0, *line))
+    )
+    .is_err());
 }
 
 #[test]
 fn an_oem_update_request_cannot_become_a_candidate_requirement() {
     let profile = Profile::new("mb5");
+    let at = |line| Stimulus { line, ms: 0 };
     let phases = Phases {
-        start: 6,
-        open: 7,
-        close: 9,
+        start: at(6),
+        open: at(7),
+        close: at(9),
         replies: 0,
-        restart: 9,
-        stop: 10,
+        restart: at(9),
+        stop: at(10),
     };
     let lines = [
         "model zhimi.airp.mb5",
@@ -325,7 +378,14 @@ fn an_oem_update_request_cannot_become_a_candidate_requirement() {
         &format!("{REPORT} 2 1 true"),
         &format!("{REPORT} 2 1 false"),
     ];
-    let run = |original, lines: &[&str]| check(&profile, original, &phases, lines.iter().copied());
+    let run = |original, lines: &[&str]| {
+        protocol(
+            &profile,
+            original,
+            &phases,
+            lines.iter().map(|line| (0, *line)),
+        )
+    };
     assert!(run(false, &lines).is_ok());
     assert!(run(true, &lines).is_err());
     let mut stock = lines.to_vec();

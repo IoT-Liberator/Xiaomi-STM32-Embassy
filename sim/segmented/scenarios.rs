@@ -173,7 +173,9 @@ fn exercise(id: &str, hz: u32) {
     assert_eq!(unmarked.fan.borrow().clock_hz(), 0);
     assert_eq!(unmarked.ee.borrow().data_writes, 0);
     let mut b = start(id, true);
-    run(&mut b, 1500);
+    // The test peer leaves MAC unanswered. Give the announcement at 2.3 s
+    // and its one-second metadata timeout time to complete before checking country.
+    run(&mut b, 3600);
     assert!(
         b.host.lines.iter().any(|(_, line)| line == &model),
         "pc={:x}, lines={:?}",
