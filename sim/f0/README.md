@@ -56,6 +56,16 @@ It does not reproduce every stock host query, retry period or autonomous restore
   a complete frame immediately. A busy peer can refuse the read.
 * [Fan settings](scenarios/fan.rs) cover the indicated reference revisions.
   The legacy fans do not attempt ZA5 climate acquisition.
+* The optional [TIM15 input test](scenarios/capture.rs) arms capture with
+  mailbox offset 0x78 on a fan profile. It observes rising edges on PA3,
+  a 1 MHz simulated counter and overcapture. Offsets 0x7c, 0x80 and 0x84
+  expose the sample count, most recent timestamp and overrun count.
+  The ARM probe polls the input. It never enables a timer output, interprets
+  timestamps as motor speed or starts a fan in response to an edge.
+* The [virtual panel](scenarios/panel.rs) supplies one decoded gesture in
+  the mailbox at offset 0x74. Speed, swing and stop use values 1, 2 and 3.
+  The probe consumes each gesture once and discards requests on reset or
+  during a trip. It never interprets floating GPIO levels as a request.
 * [Decision tests](scenarios/decision.rs) inject diagnosed faults and observe
   the resulting requests. They make no inference about raw ADC thresholds.
 * [Restart tests](scenarios/storage.rs) retain two synthetic records across a
@@ -69,8 +79,8 @@ It does not reproduce every stock host query, retry period or autonomous restore
   a batch takes effect. No successful prefix may silently drop a trailing OFF.
 
 Original firmware observations used to derive these cases are diagnostic.
-A cold start with no previous clock setup reached an unsupported register before
-UART on the fan images. CA4 required an initial GPIOC clock. The independent
+The fan references access reserved timer words on the simulated MCU.
+CA4 required an initial GPIOC clock. The independent
 probe starts with reset peripherals and runs under strict checking.
 Consult the [fan](../../mcu/apps/fan/README.md) and
 [humidifier](../../mcu/apps/humidifier/README.md) notes for application limits.

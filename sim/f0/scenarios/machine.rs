@@ -66,6 +66,7 @@ pub struct Machine {
     pub(super) ca4_bus: Option<ca4_bus::Peer>,
     route: Route,
     i2c2: bool,
+    pub(super) capture: bool,
 }
 
 impl Machine {
@@ -84,6 +85,7 @@ impl Machine {
             mcu,
             route,
             i2c2: false,
+            capture: false,
             ca4_bus: None,
         }
     }
@@ -96,6 +98,7 @@ impl Machine {
         // Leave SRAM untouched. The probe must distinguish a retained
         // observation from a request made in the new session.
         self.i2c2 = false;
+        self.capture = false;
         self.ca4_bus = None;
         self.mcu.system_reset(flags, Some(boot::FLASH));
     }
@@ -189,7 +192,7 @@ impl Machine {
     }
 
     #[track_caller]
-    fn run_for(&mut self, cycles: u64) {
+    pub(super) fn run_for(&mut self, cycles: u64) {
         let m = &mut self.mcu;
         let until = m.now() + cycles;
         let stop = m.run_until(until, &mut |sys, _| {
@@ -205,7 +208,13 @@ impl Machine {
         for addr in (STACK_BOTTOM - 64..STACK_BOTTOM).step_by(4) {
             assert_eq!(m.mem.read32(addr), PAINT, "stack guard at {addr:#x}");
         }
-        check_peripherals(m, self.route, self.i2c2, self.ca4_bus.is_some());
+        check_peripherals(
+            m,
+            self.route,
+            self.i2c2,
+            self.ca4_bus.is_some(),
+            self.capture,
+        );
         assert!(
             m.sys.strict.errors.borrow().is_empty(),
             "{:?}",
@@ -216,7 +225,7 @@ impl Machine {
 
 // The USART peer works even with an incorrect pin mux. Check the actual GPIO
 // registers separately, including the reset state of every non-radio output.
-fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool) {
+fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool, capture: bool) {
     let reg = |addr| m.sys.p.read(&m.sys, addr, 4);
     assert_eq!(m.sys.p.f4.clocks.borrow().current().hclk, 48_000_000);
     assert_eq!(reg(0x4001_0000) & 3, 3, "SRAM mapped at address zero");
@@ -226,10 +235,18 @@ fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool) {
     };
     assert_eq!(
         reg(RCC + 0x14),
-        0x14 | gate | u32::from(software_i2c) << 18,
+        0x14 | gate | u32::from(software_i2c) << 18 | u32::from(capture) << 17,
         "AHB: only SRAM, flash and active GPIO ports"
     );
-    assert_eq!(reg(RCC + 0x18), 1 << 14 | 1, "APB2: USART1 and SYSCFG");
+    assert_eq!(reg(RCC + 0x18), 1 << 14 | 1 | u32::from(capture) << 16);
+    if capture {
+        let tim = 0x4001_4000;
+        assert_eq!(reg(tim), 1, "TIM15 running");
+        assert_eq!(reg(tim + 0x0c), 0, "no interrupts or DMA");
+        assert_eq!(reg(tim + 0x18), 1 << 8, "direct input on CH2");
+        assert_eq!(reg(tim + 0x20), 1 << 4, "only input capture enabled");
+        assert_eq!(reg(tim + 0x44), 0, "outputs disabled");
+    }
     assert_eq!(
         reg(RCC + 0x1c),
         u32::from(i2c2) << 22,
@@ -271,6 +288,9 @@ fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool) {
             }
             (1, Route::Pb6Pb7) => mode |= 2 << 12 | 2 << 14, // AF0
             _ => {}
+        }
+        if index == 0 && capture {
+            mode |= 2 << 6; // PA3 AF0, TIM15_CH2 input
         }
         let open_drain = if index == 1 && i2c2 {
             mode |= 2 << 20 | 2 << 22; // PB10, PB11

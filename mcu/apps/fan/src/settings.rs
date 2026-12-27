@@ -24,7 +24,7 @@ impl Fan {
         self.settings_mask(Setting::legacy(name))
     }
 
-    fn settings_mask(&self, field: Option<Setting>) -> u8 {
+    pub(super) fn settings_mask(&self, field: Option<Setting>) -> u8 {
         let za5 = self.model() == Model::Za5;
         match field {
             Some(Setting::Power) if za5 && !self.on => LOCK,

@@ -4,12 +4,14 @@ mod boot;
 mod ca4;
 mod ca4_bus;
 mod capacity;
+mod capture;
 mod climate;
 #[path = "../comparison/scenarios.rs"]
 mod comparison;
 mod decision;
 mod fan;
 mod machine;
+mod panel;
 mod reports;
 mod storage;
 

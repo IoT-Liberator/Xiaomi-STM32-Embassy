@@ -1,0 +1,143 @@
+//! The host supplies a decoded gesture, never an electrical level.
+//! Verify its effect through the radio and through the independent decision word.
+use super::{request, Machine, ZA5, ZA5_V18};
+
+const PANEL: u32 = 0x74;
+const SPEED: u32 = 1;
+const SWING: u32 = 2;
+const STOP: u32 = 3;
+
+fn gesture(m: &mut Machine, event: u32) {
+    m.write_input(PANEL, event);
+    m.exchange(b"", b"");
+    assert_eq!(m.output(PANEL), 0);
+}
+
+#[test]
+fn za5_local_cycle_restores_percent_then_steps_gears_and_wraps() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        gesture(&mut m, SWING);
+        request(&mut m, board.dialect.read, board.dialect.off);
+        request(
+            &mut m,
+            b"down set_properties 6 8 45 2 7 0 2 10 5\r",
+            b"result 6 8 0 2 7 0 2 10 0\r",
+        );
+        gesture(&mut m, STOP);
+        assert_eq!(m.output(0x28), 0);
+        request(
+            &mut m,
+            b"down get_properties 2 10 2 1\r",
+            b"result 2 10 0 0 2 1 0 false\r",
+        );
+        for (gear, percent) in [(2, 45), (3, 74), (4, 100), (1, 1), (2, 35)] {
+            gesture(&mut m, SPEED);
+            assert_eq!(m.output(0x28), 1);
+            let line = format!("result 2 2 0 {gear} 6 8 0 {percent} 2 7 0 0\r");
+            request(
+                &mut m,
+                b"down get_properties 2 2 6 8 2 7\r",
+                line.as_bytes(),
+            );
+        }
+        gesture(&mut m, SWING);
+        request(&mut m, b"down get_properties 2 3\r", b"result 2 3 0 true\r");
+        gesture(&mut m, SWING);
+        request(
+            &mut m,
+            b"down get_properties 2 3\r",
+            b"result 2 3 0 false\r",
+        );
+        m.reset();
+        board.startup(&mut m);
+        request(
+            &mut m,
+            b"down get_properties 2 1 6 8\r",
+            b"result 2 1 0 false 6 8 0 35\r",
+        );
+    }
+}
+
+#[test]
+fn za5_local_stop_remains_available_under_lock() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        request(
+            &mut m,
+            b"down set_properties 6 8 45 3 1 true\r",
+            b"result 6 8 0 3 1 0\r",
+        );
+        gesture(&mut m, SWING);
+        gesture(&mut m, SPEED);
+        request(
+            &mut m,
+            b"down get_properties 2 1 2 3 6 8\r",
+            b"result 2 1 0 true 2 3 0 false 6 8 0 45\r",
+        );
+        gesture(&mut m, STOP);
+        gesture(&mut m, SPEED);
+        request(
+            &mut m,
+            b"down get_properties 2 1 3 1 6 8\r",
+            b"result 2 1 0 false 3 1 0 true 6 8 0 45\r",
+        );
+    }
+}
+
+#[test]
+fn za5_discards_pending_local_requests_on_fault_or_reset() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        m.write_input(0x24, 1);
+        gesture(&mut m, SPEED);
+        assert_eq!(m.output(0x28), 6);
+        m.write_input(0x24, 0);
+        request(&mut m, board.dialect.read, board.dialect.off);
+        m.write_input(PANEL, SPEED);
+        m.reset();
+        board.startup(&mut m);
+        assert_eq!(m.output(PANEL), 0);
+        request(&mut m, board.dialect.read, board.dialect.off);
+    }
+}
+
+#[test]
+fn za5_reports_a_local_change_and_retries_until_acknowledged() {
+    for board in [ZA5_V18, ZA5] {
+        let mut m = board.boot();
+        gesture(&mut m, SPEED);
+        let report = b"properties_changed 2 1 true\r";
+        request(&mut m, b"down none\r", report);
+        m.advance(1000, super::POLL);
+        m.exchange(b"down none\r", report);
+        request(&mut m, b"down none\r", b"");
+        m.advance(200, super::POLL);
+        m.exchange(
+            b"down get_properties 2 1 2 2\r",
+            b"result 2 1 0 true 2 2 0 1\r",
+        );
+    }
+}
+
+#[test]
+fn legacy_panel_stop_respects_the_lock_and_preserves_the_speed() {
+    use super::{OK, ZA3, ZA4, ZA4_V13};
+    for board in [ZA3, ZA4_V13, ZA4] {
+        let mut m = board.boot();
+        request(&mut m, board.dialect.turn_on, OK);
+        request(&mut m, b"down set_speed_level 42\r", OK);
+        request(&mut m, b"down set_child_lock \"on\"\r", OK);
+        gesture(&mut m, STOP);
+        request(&mut m, board.dialect.read, board.dialect.on);
+        request(&mut m, b"down set_child_lock \"off\"\r", OK);
+        gesture(&mut m, STOP);
+        request(
+            &mut m,
+            b"down get_prop \"power\",\"speed_level\"\r",
+            b"result \"off\",42\r",
+        );
+        gesture(&mut m, STOP);
+        request(&mut m, board.dialect.read, board.dialect.off);
+    }
+}

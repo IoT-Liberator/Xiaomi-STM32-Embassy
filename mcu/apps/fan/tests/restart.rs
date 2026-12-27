@@ -1,7 +1,7 @@
 //! Simulated cold starts, including the distinction between resuming an
 //! exact speed and selecting its nearest gear preset.
 
-use fan::{Climate, Demand, Fan, Mode, Oscillation, Speed};
+use fan::{Climate, Demand, Fan, Mode, Oscillation, PanelAction, Speed};
 use fan_boards::{ZA3, ZA4, ZA5};
 use smartmi_link::{Properties, Revision, Value, code};
 
@@ -248,4 +248,30 @@ fn missing_memory_starts_off_with_the_observed_fallback_preferences() {
     assert_eq!(unit.read_numeric(3, 1), Ok(Value::Bool(false)));
     assert_eq!(unit.read_numeric(7, 1), Err(code::FAILED));
     assert_eq!(unit.read_numeric(7, 7), Err(code::FAILED));
+}
+
+#[test]
+fn za5_local_speed_advances_from_the_active_percentage_range() {
+    for (percent, next) in [
+        (23, 35),
+        (27, 35),
+        (28, 74),
+        (54, 74),
+        (55, 100),
+        (63, 100),
+        (80, 100),
+        (81, 1),
+        (91, 1),
+    ] {
+        let mut unit = Fan::new(&ZA5);
+        unit.write_numeric(6, 8, Value::Int(percent)).unwrap();
+        unit.write_numeric(2, 5, Value::Int(64)).unwrap();
+        assert!(unit.panel(PanelAction::Speed).is_some());
+        assert_eq!(unit.read_numeric(6, 8), Ok(Value::Int(next)));
+        assert!(unit.panel(PanelAction::Stop).is_some());
+        assert_eq!(unit.demand(), Demand::Off);
+        assert_eq!(unit.read_numeric(2, 3), Ok(Value::Bool(true)));
+        assert_eq!(unit.read_numeric(2, 5), Ok(Value::Int(64)));
+        assert_eq!(unit.read_numeric(6, 8), Ok(Value::Int(next)));
+    }
 }

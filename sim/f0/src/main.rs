@@ -6,6 +6,7 @@
 mod boot;
 mod ca4;
 mod ca4_bus;
+mod capture;
 mod climate;
 mod decision;
 mod radio;
@@ -35,6 +36,7 @@ pub extern "C" fn probe() -> ! {
         1 => serve(
             Revision::Ca4V17,
             CA4.radio_uart,
+            None,
             Humidifier::default(),
             |_, _| {},
             ca4::sample,
@@ -50,6 +52,7 @@ pub extern "C" fn probe() -> ! {
             serve(
                 revision,
                 board.radio_uart,
+                Some(board.timer_capture),
                 Fan::new(board),
                 Fan::elapse,
                 climate::sample,
@@ -62,6 +65,7 @@ pub extern "C" fn probe() -> ! {
 fn serve<A: decision::Simulated + storage::Settings>(
     revision: Revision,
     pins: UartPins,
+    channel: Option<fan_boards::TimerChannel>,
     mut appliance: A,
     advance: impl Fn(&mut A, u64),
     sample: impl Fn(&mut A),
@@ -71,8 +75,10 @@ fn serve<A: decision::Simulated + storage::Settings>(
     let mut link = Link::simulate(revision);
     let mut reports = Reports::new(&appliance);
     let mut uart = Radio::start(pins);
+    let mut capture = capture::Capture::new(channel);
     let mut now = 0_u64;
     ca4_bus::reset();
+    decision::discard_panel();
     registers::write(MAILBOX + 0x30, 0); // discard any pre-reset auxiliary request
     decision::observe(&mut appliance);
     // SAFETY: aligned, probe-owned status word in the reserved area.
@@ -92,6 +98,8 @@ fn serve<A: decision::Simulated + storage::Settings>(
             decision::observe(&mut appliance);
             unsafe { SAMPLE.write_volatile(0) };
         }
+        capture.poll();
+        let local = decision::take_panel(&mut appliance);
         let frame = match uart.receive() {
             Some(byte) => reports.receive(&mut link, byte, now, &mut appliance),
             None => link.poll(now),
@@ -101,7 +109,13 @@ fn serve<A: decision::Simulated + storage::Settings>(
             .as_ref()
             .filter(|f| f.accepted_set())
             .map(|f| f.field_mask());
-        store.observe(&mut appliance, accepted);
+        // Preserve both edits if the final radio byte and a panel
+        // gesture arrive during the same iteration.
+        let edits = match (local, accepted) {
+            (Some(a), Some(b)) => Some(a | b),
+            _ => local.or(accepted),
+        };
+        store.observe(&mut appliance, edits);
         if let Some(frame) = frame {
             frame.send(&mut uart).unwrap();
         }

@@ -9,9 +9,9 @@ use smartmi_link::Model;
 
 use smartmi_f0_board::{I2cBus, Pin, UartPins};
 
-/// A pinmux observation for a timer output.
+/// An observed timer channel and its GPIO alternate function.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct TimerOutput {
+pub struct TimerChannel {
     /// GPIO selection.
     pub pin: Pin,
     /// Pin alternate function.
@@ -40,7 +40,9 @@ pub struct BoardProfile {
     /// Pins driven by the oscillation sequence in stock firmware.
     pub oscillation_pins: [Pin; 4],
     /// Pinmux observations only, without an assignment to drive circuitry.
-    pub timer_outputs: &'static [TimerOutput],
+    pub timer_outputs: &'static [TimerChannel],
+    /// Observed input capture. The electrical source and scale are unknown.
+    pub timer_capture: TimerChannel,
 }
 
 impl BoardProfile {
@@ -67,29 +69,36 @@ const LEGACY_I2C: I2cBus = I2cBus {
 
 const OSCILLATION_PINS: [Pin; 4] = [Pin::Pa(9), Pin::Pa(10), Pin::Pa(11), Pin::Pa(12)];
 
-const TIM3_CH3: TimerOutput = TimerOutput {
+const TIM3_CH3: TimerChannel = TimerChannel {
     pin: Pin::Pb(0),
     alternate_function: 1,
     timer: 3,
     channel: 3,
 };
-const TIM14_CH1: TimerOutput = TimerOutput {
+const TIM14_CH1: TimerChannel = TimerChannel {
     pin: Pin::Pa(7),
     alternate_function: 4,
     timer: 14,
     channel: 1,
 };
 
-const LEGACY_TIMER_OUTPUTS: &[TimerOutput] = &[
+const TIM15_CH2: TimerChannel = TimerChannel {
+    pin: Pin::Pa(3),
+    alternate_function: 0,
+    timer: 15,
+    channel: 2,
+};
+
+const LEGACY_TIMER_OUTPUTS: &[TimerChannel] = &[
     TIM3_CH3,
     TIM14_CH1,
-    TimerOutput {
+    TimerChannel {
         pin: Pin::Pb(8),
         alternate_function: 2,
         timer: 16,
         channel: 1,
     },
-    TimerOutput {
+    TimerChannel {
         pin: Pin::Pb(9),
         alternate_function: 2,
         timer: 17,
@@ -108,6 +117,7 @@ pub const ZA3: BoardProfile = BoardProfile {
     adc_input: (Pin::Pa(5), 5),
     oscillation_pins: OSCILLATION_PINS,
     timer_outputs: LEGACY_TIMER_OUTPUTS,
+    timer_capture: TIM15_CH2,
 };
 
 /// Smartmi fan za4, based on stock MCU applications 0013 and 0014.
@@ -121,6 +131,7 @@ pub const ZA4: BoardProfile = BoardProfile {
     adc_input: (Pin::Pa(5), 5),
     oscillation_pins: OSCILLATION_PINS,
     timer_outputs: LEGACY_TIMER_OUTPUTS,
+    timer_capture: TIM15_CH2,
 };
 
 /// Smartmi fan za5, based on stock MCU applications 0018 and 0024.
@@ -142,6 +153,7 @@ pub const ZA5: BoardProfile = BoardProfile {
     adc_input: (Pin::Pa(5), 5),
     oscillation_pins: OSCILLATION_PINS,
     timer_outputs: &[TIM3_CH3, TIM14_CH1],
+    timer_capture: TIM15_CH2,
 };
 
 #[cfg(test)]
@@ -160,6 +172,21 @@ mod tests {
             assert_eq!(profile.main_i2c.addresses, [0x50]);
             assert_eq!(profile.display_i2c, None);
             assert_eq!(profile.timer_outputs.len(), 4);
+        }
+    }
+
+    #[test]
+    fn each_inspected_fan_has_a_dedicated_capture_input() {
+        for profile in [ZA3, ZA4, ZA5] {
+            let capture = profile.timer_capture;
+            assert_eq!((capture.pin, capture.alternate_function), (Pin::Pa(3), 0));
+            assert_eq!((capture.timer, capture.channel), (15, 2));
+            assert!(
+                profile
+                    .timer_outputs
+                    .iter()
+                    .all(|other| other.pin != capture.pin)
+            );
         }
     }
 

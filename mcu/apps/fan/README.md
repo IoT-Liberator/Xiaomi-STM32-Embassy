@@ -44,6 +44,26 @@ latest valid record or the erased defaults. Losing storage during a live
 session preserves the existing settings. The [storage tests](../../../sim/f0/scenarios/storage.rs)
 also cover corrupt records and a reset between writes.
 
+Each fan image configures PA3 in AF0 with TIM15 channel 2 capturing input
+edges and its interrupt enabled. In a separate experiment the host toggled
+that input every 10 ms after 2.2 s. The sustained runs no longer produced
+the simulated stall. This is a repeatable input dependency on the emulator.
+The electrical signal, pulse scale and physical protection limits remain
+unknown. The profile only records the pin configuration.
+
+The [virtual panel](../../../sim/f0/scenarios/panel.rs) supplies decoded
+gestures. The legacy profiles accept an unlocked stop only. On ZA5, a short
+speed action starts at the retained setting or selects the
+next preset while running. A swing action toggles oscillation only while on.
+The lock at the time of release inhibits both actions. A separate stop action
+cancels the timer even under lock. A hold produces a single stop event with
+no subsequent short action.
+
+In simulations of 0018 and 0024, changing the sampling phase altered the
+response to short input pulses. The locked revisions also disagreed near
+the transition to a long hold. The application consumes a decoded event
+and assigns no debounce interval, pin polarity or physical threshold.
+
 The [speed model](src/wind.rs) retains an exact percentage when one is requested.
 A gear request selects the corresponding preset. Both dialects showed the same
 presets and the same transitions at 27/28, 54/55 and 80/81 percent.
