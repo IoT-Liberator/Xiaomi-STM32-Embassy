@@ -113,13 +113,13 @@ fn factory_reset_only_preserves_power_on_a_running_elite() {
                 brightness: 0,
                 ..DEFAULTS
             }));
-            assert_eq!(app.ctl.settings().power, power);
+            assert_eq!(app.settings().power, power);
             app.factory_reset();
             let expected = Settings {
                 power: model == Meb1 && power,
                 ..DEFAULTS
             };
-            assert_eq!(app.ctl.settings(), expected, "{model:?}");
+            assert_eq!(app.settings(), expected, "{model:?}");
         }
     }
 }
@@ -133,14 +133,14 @@ fn elite_layout_flag_changes_air_band_then_demand() {
     // The motor has its supply first.
     assert!(first.speed.is_none() && first.outputs.rail && first.outputs.release);
     assert_eq!(
-        (a.link.model_state.coarse, a.link.model_state.band),
+        (a.link().model_state.coarse, a.link().model_state.band),
         (Some(8), Some(0))
     );
     assert_eq!(a.step(300, 0, 0).speed.map(Rpm::get), Some(470));
     frame(&mut a, 301, 20, 8, 1);
     assert_eq!(a.step(301, 0, 0).speed.map(Rpm::get), Some(470));
     assert_eq!(
-        (a.link.model_state.coarse, a.link.model_state.band),
+        (a.link().model_state.coarse, a.link().model_state.band),
         (Some(39), Some(4))
     );
     for i in 1..=5 {
@@ -192,15 +192,17 @@ fn fourth_generation_startup_and_maximum_without_tag() {
         assert!(a.step(1005, 1, 225).speed.is_none());
         assert!(a.step(1010, 0, 225).speed.is_none());
         assert!(a.step(1509, 0, 225).speed.is_none());
-        a.ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
+        a.controller_mut()
+            .apply(purifier_core::Request::SetPower(true))
+            .unwrap();
         assert!(a.step(1510, 0, 225).speed.is_some());
         let lid = a.step(1515, 2, 225);
         assert!(lid.speed.is_none());
         assert!(!lid.snapshot.door_open);
-        assert!(a.link.model_state.grille_open);
+        assert!(a.link().model_state.grille_open);
         let both = a.step(1520, 3, 225);
         assert!(both.speed.is_none());
-        assert!(both.snapshot.door_open && a.link.model_state.grille_open);
+        assert!(both.snapshot.door_open && a.link().model_state.grille_open);
     }
 }
 #[test]
@@ -219,7 +221,7 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
                 initial.speed.unwrap().get(),
                 product(Vb4).speeds.auto_rpm[i]
             );
-            assert_eq!(a.link.model_state.band, Some(i.max(j) as u8));
+            assert_eq!(a.link().model_state.band, Some(i.max(j) as u8));
             let d = a.step(2000, 0, 400);
             assert_eq!(
                 d.speed.unwrap().get(),
@@ -232,7 +234,9 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
 fn no_start_before_storage_and_no_zero_as_pwm() {
     for m in [Meb1, Mb5, Vb4, Za1] {
         let mut a = Appliance::new(m, Default::default(), 0);
-        a.ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
+        a.controller_mut()
+            .apply(purifier_core::Request::SetPower(true))
+            .unwrap();
         assert!(a.step(0, 0, 0).speed.is_none());
         a.restore(Some(DEFAULTS));
         assert!(a.step(100, 0, 0).speed.is_none());
@@ -275,23 +279,27 @@ fn four_switches_off_at_an_open_door_and_stays_off() {
         // The first pass reports the contact with the unit still on.
         let open = a.step(1000, contact, 0);
         assert!(open.speed.is_none() && open.outputs.rail);
-        assert!(a.ctl.settings().power && a.link.model_state.power_refused);
+        assert!(a.settings().power && a.link().model_state.power_refused);
         let off = a.step(1005, contact, 0);
-        assert!(!a.ctl.settings().power);
+        assert!(!a.settings().power);
         assert_eq!(off.outputs.rail, rail);
         // Switched on again with it open: off in the same pass.
-        a.ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
+        a.controller_mut()
+            .apply(purifier_core::Request::SetPower(true))
+            .unwrap();
         assert!(a.step(1010, contact, 0).speed.is_none());
-        assert!(!a.ctl.settings().power);
+        assert!(!a.settings().power);
         for now in [1015, 5000] {
             assert!(a.step(now, 0, 0).speed.is_none());
         }
-        assert!(!a.link.model_state.power_refused);
+        assert!(!a.link().model_state.power_refused);
         assert!(
             a.take_scan() && !a.tag_known(),
             "the filter may be another one"
         );
-        a.ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
+        a.controller_mut()
+            .apply(purifier_core::Request::SetPower(true))
+            .unwrap();
         let on = a.step(6000, 0, 0);
         assert!(on.speed.is_some() && on.outputs.rail);
     }
@@ -314,10 +322,10 @@ fn an_update_request_may_have_a_word() {
         let mut a = unit(m, Mode::Auto, 0, 1);
         let mut out = [0; LINE_OUT];
         for now in 0..200 {
-            let settings = a.ctl.settings();
-            let Some(sent) = a
-                .link
-                .poll_tx(now * 100, settings, Snapshot::default(), &mut out)
+            let settings = a.settings();
+            let Some(sent) =
+                a.link_mut()
+                    .poll_tx(now * 100, settings, Snapshot::default(), &mut out)
             else {
                 continue;
             };
@@ -325,7 +333,7 @@ fn an_update_request_may_have_a_word() {
             a.receive(now * 100 + 1, answer);
         }
         assert_eq!(
-            a.link.update_hold(),
+            a.link().update_hold(),
             taken,
             "{}",
             String::from_utf8_lossy(line)
@@ -337,8 +345,8 @@ fn an_update_request_may_have_a_word() {
 fn ext(a: &mut Appliance, now: u64, snap: Snapshot, piid: u16) -> String {
     let mut out = [0; LINE_OUT];
     for at in now..now + 400 {
-        let settings = a.ctl.settings();
-        let Some(line) = a.link.poll_tx(at, settings, snap, &mut out) else {
+        let settings = a.settings();
+        let Some(line) = a.link_mut().poll_tx(at, settings, snap, &mut out) else {
             continue;
         };
         let line = String::from_utf8(line.to_vec()).unwrap();
@@ -383,7 +391,7 @@ fn every_board_tells_what_its_particle_sensor_sends() {
 fn values_stay_while_the_sensor_sleeps() {
     for model in [Mb5, Vb4] {
         let mut a = unit(model, Mode::Auto, 0, 1);
-        a.ctl
+        a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))
             .unwrap();
         frame(&mut a, 0, 20, 8, 0);
@@ -413,7 +421,7 @@ fn a_written_curve_drives_every_board() {
         for ms in (0..90_000u64).step_by(5) {
             // The motor runs at the original step first.
             if ms == 8_000 {
-                a.ctl
+                a.controller_mut()
                     .set_curve(purifier_core::CurveSet::Auto, 1, params)
                     .unwrap();
             }
@@ -439,7 +447,7 @@ fn an_opening_shorter_than_two_control_passes_still_switches_off() {
         unit.step(1000, if matches!(model, Mb5 | Vb4) { 2 } else { 1 }, 200);
         let closed = unit.step(1005, 0, 200);
         assert!(
-            !unit.ctl.settings().power,
+            !unit.settings().power,
             "{model:?}: short opening was forgotten"
         );
         if matches!(model, Mb5 | Vb4) {

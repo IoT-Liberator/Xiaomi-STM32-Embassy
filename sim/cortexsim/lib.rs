@@ -3,9 +3,9 @@
 
 use cortexsim_core::cpu::Memory;
 
-/// Supply the F0 simulator-only ELF's startup marker in reserved SRAM.
+/// Supply the STM32F0 simulator-only ELF's startup marker in reserved SRAM.
 /// A transfer containing the manufacturer's firmware must enter unmodified.
-pub fn enable_f0_simulation(mcu: &mut cortexsim_core::mcu::Mcu) {
+pub fn seed_segment_panel_marker(mcu: &mut cortexsim_core::mcu::Mcu) {
     use cortexsim_core::chip::Family;
 
     assert_eq!(mcu.chip.family, Family::Stm32F0);

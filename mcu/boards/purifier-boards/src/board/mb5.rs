@@ -1,4 +1,4 @@
-//! Xiaomi 4 (mb5) wiring. Shared initialization follows in `init.rs`.
+//! Xiaomi 4 (mb5) wiring. Shared initialization follows in `purifier-boards/src/init.rs`.
 //! See `drivers/buzzer/sequence.rs` for notes and `drivers/air_treatment.rs`
 //! for the ionizer. Lid and door both stop the drive in `drivers/contacts/interrupts.rs`.
 use super::{

@@ -1,5 +1,5 @@
 //! What the host can read: the settings and the latest snapshot as the values of the properties. The
-//! link makes them anew for each line it sends.
+//! link builds them in HostLink::poll_tx (host_link.rs) through view_of for each line.
 //!
 //! The installed version (91:5) stays fixed. The application supplies
 //! `identity.fw` at startup. See `version.rs` in

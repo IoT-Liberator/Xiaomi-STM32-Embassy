@@ -233,7 +233,7 @@ impl<B: Machine> Experiment<'_, B> {
                 return Err("unexpected factory property value");
             }
         }
-        // The F0 motor is still coasting. Test feedback, not an exact RPM
+        // The STM32F0 motor is still coasting. Test feedback, not an exact RPM
         // sampled at a different point in each host's polling cycle.
         if firmware_scenarios::segmented_model(self.profile.id).is_some()
             && !matches!(self.read((9, 1))?.parse::<u32>(), Ok(1..))

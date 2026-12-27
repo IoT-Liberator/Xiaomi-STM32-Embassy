@@ -106,7 +106,7 @@ fn apply_speeds(ctl: &mut purifier_core::Controller, values: &link_service::Eepr
 
 /// Stage changed settings and apply stock values received over MIIO.
 /// `settings_baseline` suppresses duplicate requests. The EEPROM worker
-/// advances `Storage::confirmed` only after a successful read-back.
+/// advances `purifier_storage::Storage::confirmed` only after a successful read-back.
 /// A field that was only read may be invalid and must remain untouched.
 fn stage_changes(
     ctl: &mut purifier_core::Controller,
@@ -190,10 +190,10 @@ impl FullImageSettings {
         {
             // The first persistence pass compares against the decoded image,
             // so accepted host and panel commands during the read are saved.
-            let (saved, favorite_requested) = restore_settings(&mut app.ctl);
+            let (saved, favorite_requested) = restore_settings(app.controller_mut());
             self.baseline = Some(saved);
             if let Some(values) = load_eeprom_values() {
-                apply_speeds(&mut app.ctl, &values);
+                apply_speeds(app.controller_mut(), &values);
                 // Even a command selecting the boot default can replace
                 // a custom RPM that has no favorite index.
                 self.favorite = if favorite_requested {
@@ -201,7 +201,7 @@ impl FullImageSettings {
                 } else {
                     saved.favorite_level
                 };
-                app.link.set_eeprom_values(Some(values));
+                app.link_mut().set_eeprom_values(Some(values));
             }
         }
 
@@ -209,11 +209,7 @@ impl FullImageSettings {
     }
 
     pub(crate) fn observe(&mut self, app: &mut purifier::Appliance) {
-        stage_changes(
-            &mut app.ctl,
-            &mut app.link,
-            &mut self.favorite,
-            &mut self.baseline,
-        );
+        let (ctl, link) = app.controls();
+        stage_changes(ctl, link, &mut self.favorite, &mut self.baseline);
     }
 }

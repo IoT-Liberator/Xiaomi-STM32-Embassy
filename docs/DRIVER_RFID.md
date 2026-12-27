@@ -8,7 +8,7 @@ the initial use count.
 
 | Profile | Bus | Reader reset | Application behaviour |
 | --- | --- | --- | --- |
-| [3H](PINMAP_AC-M6-B01.md) | I2C1 PB6/PB7 | PB8 | Read tag identity, product fields and use. Write and verify page 8. |
+| [3H](PINMAP_MB3.md) | I2C1 PB6/PB7 | PB8 | Read tag identity, product fields and use. Write and verify page 8. |
 | [Elite](PINMAP_MEB1.md) | I2C1 PB8/PB9 | PC12 | Read identity, product fields and use. Update page 8 on the CLRC663 path only. |
 | [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | PB8 | Read tag identity and product fields. Read and write the filter's use. No speed above 600 RPM without it. |
 | [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | PB2 | Same as 4. |

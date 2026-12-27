@@ -7,9 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-purifier-f0-boards.workspace = true
 miot-session.workspace = true
-purifier-boards = { workspace = true, optional = true }
+purifier-boards.workspace = true
 embassy-executor = { workspace = true, optional = true }
 embassy-time = { workspace = true, optional = true }
 defmt-rtt = { workspace = true, optional = true }
@@ -54,7 +53,7 @@ mb5 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/m
 vb4 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/vb4"]
 za1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/za1"]
 # What a board needs beside the logic that the host tests.
-board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:purifier-boards", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors"]
+board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663","dep:purifier-sensors"]
 
 [build-dependencies]
 purifier-models.workspace = true

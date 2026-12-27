@@ -42,7 +42,7 @@
 //! `runtime/control.rs` through `PANEL_EFFECTS`.
 //! On 3H, `ui/effects.rs::apply_panel` forwards that gesture. On the other
 //! boards `ui/keys.rs::read_panel` accepts RestartFan or a local off-to-on
-//! transition when the fault and contact checks in can_restart allow it.
+//! transition when the fault latch is set and all contacts are closed.
 //! Both paths call request_fault_clear. MotorLoop::pass in purifier-core
 //! consumes the request and rechecks the interlocks before applying drive.
 use crate::status;
@@ -94,10 +94,18 @@ pub(crate) fn motor_params() -> Option<MotorParams> {
     MotorParams::new(purifier_boards::motor_params()).ok()
 }
 
-/// The 3H panel authorizes the gesture itself. The door still gates drive.
-#[cfg(hardware = "mb3")]
-const fn can_restart() -> bool {
-    true
+/// 3H accepts only the panel's confirmed restart gesture. A switched supply
+/// additionally requires a latched fault and closed covers at enqueue and
+/// consumption. MotorLoop still checks drive interlocks after acknowledgement.
+fn local_acknowledgement_allowed() -> bool {
+    #[cfg(hardware = "mb3")]
+    {
+        true
+    }
+    #[cfg(not(hardware = "mb3"))]
+    {
+        outputs::can_restart()
+    }
 }
 
 static CLEAR_FAULT: AtomicBool = AtomicBool::new(false);
@@ -106,7 +114,7 @@ static CLEAR_FAULT: AtomicBool = AtomicBool::new(false);
 /// `MotorLoop::pass` in `purifier-core/src/motor.rs` calls `MotorPort::take_clear`
 /// to recheck authorization in the interrupt before clearing the latch.
 pub(crate) fn request_fault_clear() {
-    if can_restart() {
+    if local_acknowledgement_allowed() {
         CLEAR_FAULT.store(true, Relaxed);
     }
 }
@@ -172,7 +180,7 @@ impl MotorIo<Rpm> for MotorPort {
     }
 
     fn take_clear(&mut self) -> bool {
-        CLEAR_FAULT.swap(false, Relaxed) && can_restart()
+        CLEAR_FAULT.swap(false, Relaxed) && local_acknowledgement_allowed()
     }
 
     fn cleared(&mut self) {

@@ -50,8 +50,8 @@ and `cargo audit` in `mcu/`.
 
 ## Segment display controllers
 
-[Build the simulation ELFs](../sim/segmented/README.md) and run their public
-scenarios with `sim/segmented/test.sh`. The [private comparison](../sim/comparison/README.md)
+[Build the simulation ELFs](../sim/cortexsim/firmware/segmented/README.md) and run their public
+scenarios with `sim/cortexsim/firmware/segmented/test.sh`. The [private comparison](../sim/comparison/README.md)
 uses the same candidate build command and verifies every reference digest.
 
 ## Original firmware and the 3H loader
@@ -83,7 +83,7 @@ The [deliberate defects](../sim/cortexsim/README.md#deliberate-defects) run with
 `cargo xtask sim-defects` from `mcu/`.
 To reproduce a single OLED CI shard, pass `--shard 1/8` through `--shard 8/8`.
 Run `cargo xtask sim-defects --segmented` separately for the [3C and 4 Lite
-simulation profiles](../sim/segmented/README.md#deliberate-defects).
+simulation profiles](../sim/cortexsim/firmware/segmented/README.md#deliberate-defects).
 
 ## ESP32 sender and esp-emu
 

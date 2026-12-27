@@ -1,9 +1,10 @@
-//! Each hardware design has one pin map. Products sharing the same wiring
-//! select the same board feature in apps/purifier/Cargo.toml. See mb5.rs for the 4.
-//! To add a model, start at Model in `mcu/crates/purifier-models/src/lib.rs`.
+//! Each hardware design has one pin map. The 3C (mb4, mb4a) and 4 Lite (rmb1)
+//! maps are passive simulation profiles. Products with an installer image
+//! select the board feature in apps/purifier/Cargo.toml. See mb5.rs for the 4.
+//! To add an installable model, start at Model in `mcu/crates/purifier-models/src/lib.rs`.
 //! `pinout.rs` derives register handles and interrupt masks from the HAL tokens.
 //! Each `buzzer` route gives the timer, tone pin and one-based channel.
-//! `init.rs` binds the pins to the drivers. See `drivers/i2c.rs` for buses,
+//! `purifier-boards/src/init.rs` binds the pins to the drivers. See `drivers/i2c.rs` for buses,
 //! `drivers/buzzer/mod.rs` for PWM and `drivers/air_treatment.rs`
 //! for the outputs gated by motor safety.
 #[cfg(feature = "ports")]
@@ -12,8 +13,21 @@ use embassy_stm32::gpio::Level;
 pub(crate) mod idle;
 #[cfg(feature = "hal")]
 mod pinout;
+mod profile;
 
-// Host tests use no pin map. Every linked image selects exactly one.
+mod mb4;
+mod mb4a;
+mod rmb1;
+
+pub use mb4::MB4;
+pub use mb4a::MB4A;
+pub use profile::{
+    BoardProfile, ClimateBus, I2cBus, KeyLayout, PanelBus, Pin, STOCK_APPLICATION_BASE,
+    STOCK_SYSTEM_CLOCK_HZ, TimerOutput, UartPins,
+};
+pub use rmb1::RMB1;
+
+// Every linked installer image selects exactly one HAL pin map.
 const SELECTED: usize = cfg!(feature = "mb3") as usize
     + cfg!(feature = "meb1") as usize
     + cfg!(feature = "mb5") as usize

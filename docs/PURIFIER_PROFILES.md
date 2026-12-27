@@ -1,7 +1,11 @@
 # Controller profiles and shared drivers
 
-[One application](../mcu/apps/purifier/src/main.rs) selects a board,
-its wire profile and image layout at build time. [Startup](../mcu/apps/purifier/src/runtime/ports.rs)
+[One application](../mcu/apps/purifier/src/lib.rs) uses the same
+[controller](../mcu/crates/purifier-core/src/controller.rs),
+[requests](../mcu/crates/purifier-core/src/settings.rs) and
+[speed profile type](../mcu/crates/purifier-core/src/profile.rs) for all
+seven purifiers. The five OLED builds select a board, its wire profile and
+image layout at build time. [Startup](../mcu/apps/purifier/src/runtime/ports.rs)
 takes the same [ports](../mcu/boards/purifier-boards/src/resources/mod.rs)
 on the five OLED controllers. Separate tasks own the motor, display,
 particle receiver, [climate sensor](DRIVER_TH.md#polling-and-recovery),
@@ -9,26 +13,39 @@ particle receiver, [climate sensor](DRIVER_TH.md#polling-and-recovery),
 inputs. The 3H accepts commands during its full EEPROM read. Elite, 4,
 4 Pro and Smartmi finish reading a prefix before the
 [control task](../mcu/apps/purifier/src/runtime/control.rs) accepts commands.
-The [3C and 4 Lite simulations](../sim/segmented/README.md) use the
-same application package with a different peripheral adapter.
-All five use the same [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/),
+The five OLED builds use the same [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/),
 motor loop, watchdog policy, settings writer and
 [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs).
 Each has one image, and the [simulation](../sim/cortexsim/README.md) runs its file.
 
 | Product | Model suffix | Embassy peripheral definitions and time driver | Favorite levels | Manual | Auto inputs |
 | --- | --- | --- | ---: | --- | --- |
-| [3H](PINMAP_AC-M6-B01.md) | mb3 | STM32F412RE, TIM2 | 15 | 1–3 | PM2.5 |
+| [3H](PINMAP_MB3.md) | mb3 | STM32F412RE, TIM2 | 15 | 1–3 | PM2.5 |
 | [Elite](PINMAP_MEB1.md) | meb1 | STM32F412RE, TIM5 | 15 | 1–3 | PM2.5 and coarse index |
 | [4](PINMAP_MB5.md) | mb5 | STM32F103RC, TIM5 | 12 | 1–3 | PM2.5 |
 | [4 Pro](PINMAP_VB4.md) | vb4 | STM32F103RC, TIM5 | 12 | 1–3 | PM2.5 and coarse index |
 | [Smartmi](PINMAP_ZA1.md) | za1 | STM32F103RE, TIM5 | 15 | absent | PM2.5 |
 
-The last three builds use F103 peripheral descriptions on a Cortex-M4F
+The last three builds use STM32F103 peripheral descriptions on a Cortex-M4F
 target. The [board adapter](../mcu/boards/purifier-boards/PORTS.md) owns
 GD32 clock programming, UART division, SPI rate and I²C timing. In particular
 the HAL's internal clock table retains the bootstrap rate on 4 Pro and Smartmi.
 A peripheral added to either port must use the effective frequencies.
+
+### Segment display simulations
+
+`Appliance::with_segments` binds the [segment key policy](../mcu/apps/purifier/src/segment_keys.rs),
+[display](../mcu/apps/purifier/src/segment_display.rs) and
+[MIoT telemetry](../mcu/apps/purifier/src/miot/telemetry.rs) for the 3C and 4 Lite.
+The [simulator entry](../sim/cortexsim/firmware/segmented/src/main.rs) attaches
+the passive board profile to the STM32F0 Cortex-M0 peripheral model. These
+boards run simulation ELFs, and their settings are volatile.
+
+| Product | Board | Favorite | Manual | Auto input |
+| --- | --- | --- | --- | --- |
+| [3C](PINMAP_MB4.md) | `mb4` | Direct RPM | Absent | PM2.5 |
+| [3C](PINMAP_MB4A.md) | `mb4a` | Direct RPM | Absent | PM2.5 |
+| [4 Lite](PINMAP_RMB1.md) | `rmb1` | Fifteen levels | Absent | PM2.5 |
 
 ## Shared control and board differences
 
@@ -75,7 +92,7 @@ A peripheral added to either port must use the effective frequencies.
 * The 4 and 4 Pro show the air quality in two lights. All four have
   [tones](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
   On Elite the physical role of the single PA5 contact remains provisional.
-* [Storage](../mcu/apps/purifier/src/storage/settings/prefix.rs) reads the mapped
+* [PrefixSettings](../mcu/apps/purifier/src/storage/settings/prefix.rs) reads the mapped
   prefix twice and writes changed fields with separate read-back. The 4
   family expects `smartmi_air_va2`. Elite and Smartmi have no confirmed
   identity marker. Board selection determines the layout. The [write cursor](DRIVER_EEPROM.md#elite-4-4-pro-and-smartmi)

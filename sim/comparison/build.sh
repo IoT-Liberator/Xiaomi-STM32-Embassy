@@ -4,7 +4,7 @@ build_candidate() {
   local profile=$1 kind candidate prefix
   case "$profile" in
     mb4|mb4a|rmb1)
-      ../sim/segmented/build.sh "$profile"
+      ../sim/cortexsim/firmware/segmented/build.sh "$profile"
       kind=ELF
       candidate="target/$profile/thumbv6m-none-eabi/release/segmented-sim" ;;
     mb3|meb1|mb5|vb4|za1)

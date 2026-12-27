@@ -1,6 +1,6 @@
 //! One declaration supplies HAL ownership, direct register access and EXTI masks.
 //! Channel numbers in the maps are one-based as in the peripheral manual.
-//! The HAL checks pin routing when `init.rs` consumes Pins.
+//! The HAL checks pin routing when `purifier-boards/src/init.rs` consumes Pins.
 macro_rules! exti_mask {
     () => {
         0

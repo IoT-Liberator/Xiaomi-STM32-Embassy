@@ -1,5 +1,6 @@
-//! One pin map per board in board/, one peripheral setup in `init.rs`.
-//! - `board/{mb3,meb1,mb5,vb4,za1}.rs`: pins, timers, buses and active levels.
+//! One pin map per board in board/, one peripheral setup in `purifier-boards/src/init.rs`.
+//! - `board/`: pins, timers, buses and active levels. The 3C and 4 Lite
+//!   pin maps describe routes exercised in simulation and require no HAL.
 //! - drivers/: fan, contacts, lights, buzzer, watchdog and communication.
 //! - clocks/: clock sources and divisors. boot/: reset records and loader protocols.
 //! - resources/: handles passed to Embassy tasks or kept by the control loop.
@@ -21,6 +22,10 @@ mod settings;
 #[cfg(all(test, not(feature = "polled-io")))]
 mod tests;
 
+pub use board::{
+    BoardProfile, ClimateBus, I2cBus, KeyLayout, MB4, MB4A, PanelBus, Pin, RMB1,
+    STOCK_APPLICATION_BASE, STOCK_SYSTEM_CLOCK_HZ, TimerOutput, UartPins,
+};
 pub use boot::*;
 pub use clocks::timing;
 #[cfg(feature = "hal")]

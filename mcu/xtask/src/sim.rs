@@ -168,7 +168,11 @@ mod tests {
             .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
         files.sort();
-        assert_eq!(files, SUITES.iter().map(|s| s.0).collect::<Vec<_>>());
+        // These panels boot isolated ARMv6-M ELFs in defects/segmented.rs.
+        let mut registered: Vec<_> = SUITES.iter().map(|s| s.0).collect();
+        registered.push("segmented");
+        registered.sort_unstable();
+        assert_eq!(files, registered);
     }
 
     #[test]

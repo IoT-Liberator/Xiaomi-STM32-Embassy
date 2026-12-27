@@ -1,5 +1,9 @@
 # Motor supervision
 
+The five OLED targets use the interrupt path described here. The 3C and
+4 Lite simulations use [polled feedback](../mcu/apps/purifier/src/polled_inputs.rs)
+with a six-second timeout and no independently qualified hardware deadline.
+
 The [supervisor](../mcu/crates/purifier-core/src/supervisor.rs) accepts
 a request, a monotonic time, the door state and tachometer pulses since
 the last step. It returns the permitted drive and fault state. Door
@@ -8,7 +12,7 @@ command cannot write the motor timer directly.
 
 [MotorLoop](../mcu/crates/purifier-core/src/motor.rs) runs on the interrupt
 executor. A timer requests the next pass about 5 ms after each completed
-pass. All five applications use `RpmSupervisor`, which passes
+pass. All five OLED targets use `RpmSupervisor`, which passes
 [`SpeedLimits<Rpm>`](../mcu/crates/purifier-core/src/motor_params.rs)
 to `Supervisor<Rpm>`. Requests, stall thresholds and decisions use the
 same unit. The 3H adapter converts the validated clock limits from Hz to
@@ -57,7 +61,7 @@ still counts from the decision to run.
 
 On Elite the [300 ms supply lead](../mcu/apps/purifier/src/outputs/supply.rs)
 precedes the fan clock. With uninterrupted drive, regular passes and
-no feedback, the first stall is due 7 s after drive begins on every board.
+no feedback, the first stall is due 7 s after drive begins on every OLED board.
 The [Elite scenario](../sim/cortexsim/tests/particles/particle_sensor.rs)
 `rotor_receives_the_full_grace_after_supply_preparation` measures this
 interval from the first timer output.

@@ -1,6 +1,6 @@
 # Xiaomi Smart Air Purifier Elite pin map (meb1)
 
-[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_AC-M6-B01.md) · [4](PINMAP_MB5.md) · [4 Pro](PINMAP_VB4.md) · [Smartmi](PINMAP_ZA1.md)
+[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_MB3.md) · [4](PINMAP_MB5.md) · [4 Pro](PINMAP_VB4.md) · [Smartmi](PINMAP_ZA1.md)
 
 **`zhimi.airp.meb1` · stock MCU 0057 · application vectors `0x08008000`.**
 The original configures 36 GPIOs (confirmed). All 19 alternate functions match the

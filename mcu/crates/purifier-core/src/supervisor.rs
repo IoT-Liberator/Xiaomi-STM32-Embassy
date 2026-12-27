@@ -1,4 +1,4 @@
-//! Motor safety supervisor for all models. See `docs/SUPERVISOR.md` for the
+//! Motor safety supervisor for the five OLED images. See `docs/SUPERVISOR.md` for the
 //! rules and tests. The shared motor loop uses [`crate::motor::RpmSupervisor`].
 use crate::{MotorParams, motor_params::SpeedLimits};
 use core::num::NonZeroU16;

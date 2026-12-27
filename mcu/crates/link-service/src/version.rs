@@ -8,7 +8,7 @@
 //! the parser and encoder with a matching, inconsistent or absent header.
 //!
 //! At startup each board calls identity in `apps/purifier/src/runtime.rs`.
-//! On 3H, `boards/purifier-boards/src/boot/update_entry.rs` reads the slot.
+//! On 3H, `boards/purifier-boards/src/boot/slot_identity.rs` reads the slot.
 //! `signed_version` in `crates/slot-image/src/lib.rs` decodes its MSIG fields.
 //! Other boards pass None because the loader does not retain the header.
 //! Without a matching block, `crates/link-service/Cargo.toml` inherits the version from

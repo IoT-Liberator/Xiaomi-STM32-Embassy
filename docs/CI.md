@@ -21,7 +21,9 @@ prints its SHA-256 and runs the [scenarios](../sim/cortexsim/README.md) on that
 file. It then runs the [register probe](../mcu/boards/purifier-boards/PORTS.md)
 on that board's release ELF. The eight `defects` jobs share the [deliberate defects](../sim/cortexsim/README.md#deliberate-defects).
 A defect that no longer applies to the sources fails the job. The panel job
-builds the [three F0 profiles](../sim/segmented/README.md) for CortexSim only. The separate
+builds the [three STM32F0 profiles](../sim/cortexsim/firmware/segmented/README.md)
+for CortexSim and runs their [scenarios](../sim/cortexsim/tests/segmented.rs)
+and [deliberate defects](../sim/cortexsim/defects/segmented/). The separate
 [artwork workspace](../mcu/crates/ui/assets/README.md) gets formatting,
 Clippy and host tests in the Rust workflow. CI uses no release key and
 publishes no firmware release.

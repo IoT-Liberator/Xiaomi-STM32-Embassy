@@ -2,7 +2,7 @@
 
 [Property and event lookup](MIIO_PARITY.md) · [Extensions by board and sensor](MIIO_EXTENSIONS.md#applicability) · [Purifier profiles](PURIFIER_PROFILES.md)
 
-All five models use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
+The five OLED models use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
 [HostLink](../mcu/crates/link-service/src/host_link.rs) applies incoming settings and
 actions to the controller, converts application snapshots into wire values
 and exposes pending panel requests. The board supplies UART I/O, the clock,
@@ -17,7 +17,7 @@ A version announcement is `mcu_version <ver>`. A BLE announcement is
 
 | Product | Model | UART TX / RX | Order | BLE product |
 |---|---|---|---|---:|
-| [3H](PINMAP_AC-M6-B01.md) | `zhimi.airpurifier.mb3` | USART1 PA9 / PA10 | Model, BLE, version | 1182 |
+| [3H](PINMAP_MB3.md) | `zhimi.airpurifier.mb3` | USART1 PA9 / PA10 | Model, BLE, version | 1182 |
 | [Elite](PINMAP_MEB1.md) | `zhimi.airp.meb1` | USART1 PB6 / PB7 | `echo off`, model, version, BLE | 7979 |
 | [4](PINMAP_MB5.md) | `zhimi.airp.mb5` | USART1 PA9 / PA10 | Model, version, BLE | 5318 |
 | [4 Pro](PINMAP_VB4.md) | `zhimi.airp.vb4` | UART4 PC10 / PC11 | Model, version, BLE | 4589 |
@@ -64,7 +64,13 @@ retaining it. Elite and Smartmi ask for `country_code`. Only the 3H asks
 for `time posix`, while connected to the cloud. A zero time is retried
 after one second. A valid time defers the next request for an hour.
 A failed metadata request does not stall the command poll.
-The [segment panels](../sim/segmented/README.md) use their own radio schedules.
+The [segment panel simulations](../sim/cortexsim/firmware/segmented/README.md)
+bind [numeric MIoT properties](../mcu/apps/purifier/src/miot/mod.rs) to the
+same purifier controller. Their [radio profiles](../mcu/crates/profiles/src/segmented.rs)
+define the identity and quiet poll intervals of 140 ms on mb4, 180 ms on mb4a
+and 200 ms on rmb1. The [telemetry policy](../mcu/apps/purifier/src/miot/telemetry.rs)
+sets the order of startup queries and reports. The CortexSim targets refuse
+MCU update requests.
 
 | Command after `down` | Behavior |
 |---|---|

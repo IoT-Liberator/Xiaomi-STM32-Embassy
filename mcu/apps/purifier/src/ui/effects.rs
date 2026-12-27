@@ -6,11 +6,11 @@ pub(crate) fn consume(
     app: &mut Appliance,
     mut effect_woke_with: Option<purifier_ui::keys::Effect>,
 ) {
-    let hold = app.link.update_hold();
-    if app.link.take_update_silence() {
+    let hold = app.link().update_hold();
+    if app.link_mut().take_update_silence() {
         crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Silence);
     }
-    match app.link.take_commissioning() {
+    match app.link_mut().take_commissioning() {
         Some(link_service::CommissioningAnswer::Accepted) => {
             defmt::info!("panel: host opens a commissioning window");
         }
@@ -30,7 +30,8 @@ pub(crate) fn consume(
     {
         // The panel ignores keys during an update; an effect queued before it is dropped.
         if !hold {
-            apply_panel(effect, &mut app.ctl, &mut app.link);
+            let (ctl, link) = app.controls();
+            apply_panel(effect, ctl, link);
         }
     }
 }

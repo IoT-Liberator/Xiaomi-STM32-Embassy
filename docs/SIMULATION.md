@@ -10,7 +10,7 @@ Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 | --- | --- | --- |
 | Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
 | Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five OLED boards with a simulated MIIO peer and board-specific peripherals |
-| Can 3C and 4 Lite start, sample sensors and refuse updates? | [ARM scenarios](../sim/segmented/scenarios.rs) | Three simulation-only F0 profiles |
+| Can 3C and 4 Lite start, sample sensors and refuse updates? | [Arm scenarios](../sim/cortexsim/tests/segmented.rs) | Three simulation-only STM32F0 Cortex-M0 profiles |
 | How do readings and contact stops compare to the originals? | [Private comparison](../sim/comparison/README.md) | Identical stimuli on eight pairs of images |
 | Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | All five boards, using CortexSim |
 | Does the original application announce its model and poll the host? | [Original firmware startup](../sim/stock-bootloader/README.md#original-firmware-startup) | Eight profiles with private images. Only the 3H input includes its loader. |
@@ -33,7 +33,7 @@ board. Timing figures below are in virtual time unless stated otherwise.
   runs a full 3H flash image from reset. The seven other profiles start
   from their transfer payloads. The [startup matrix](../sim/stock-bootloader/README.md#original-firmware-startup)
   lists model limitations by profile.
-- **Segment display controllers.** [The two 3C revisions and 4 Lite](../sim/segmented/README.md)
+- **Segment display controllers.** [The two 3C revisions and 4 Lite](../sim/cortexsim/firmware/segmented/README.md)
   run from application vectors with an SRAM marker supplied by the simulator.
   The [common comparison](../sim/comparison/README.md) checks UART responses,
   particle measurements, motor commands and contact behaviour on eight profiles.
@@ -58,11 +58,14 @@ application scenarios reject accesses to unmodelled registers or addresses.
 
 | Board | Chip and clock | Fan command | Update behaviour |
 | --- | --- | --- | --- |
-| 3H | F412, 56 MHz, Embassy TIM2 | TIM5 CH2 clock, modelled feedback | 3H flag and reset request |
-| Elite | F412, 72 MHz, Embassy TIM5 | TIM3 CH2 | Receives the file, writes it and its mark, resets |
+| 3H | STM32F412RE, 56 MHz, Embassy TIM2 | TIM5 CH2 clock, modelled feedback | 3H flag and reset request |
+| Elite | STM32F412RE, 72 MHz, Embassy TIM5 | TIM3 CH2 | Receives the file, writes it and its mark, resets |
 | 4 | GD32, 72 MHz, Embassy TIM5 | TIM2 CH2 | Loader's mark and reset |
 | 4 Pro | GD32, 72 MHz, Embassy TIM5 | TIM4 CH3 | Loader's mark and reset |
 | Smartmi | GD32, 120 MHz, Embassy TIM5 | TIM2 CH2 | Loader's mark and reset |
+| [3C mb4](PINMAP_MB4.md) | STM32F030C8 simulator model, 48 MHz | TIM3 CH3 | Refuses MCU updates |
+| [3C mb4a](PINMAP_MB4A.md) | STM32F030C8 simulator model, 48 MHz | TIM3 CH3 | Refuses MCU updates |
+| [4 Lite rmb1](PINMAP_RMB1.md) | STM32F030C8 simulator model, 48 MHz | TIM14 CH1 | Refuses MCU updates |
 
 The [pin maps](README.md) distinguish inferred assignments from hardware
 observations. The [4 Pro](PINMAP_VB4.md#verification) has also run on one unit. The Smartmi's exact chip is an assumption. The simulator's [board notes](https://github.com/IoT-Liberator/CortexSim/blob/main/docs/BOARDS.md)
@@ -72,13 +75,18 @@ silicon remain unmeasured.
 
 ### Application startup
 
-On every board the [startup test](../sim/cortexsim/tests/startup.rs)
+On each OLED board the [startup test](../sim/cortexsim/tests/startup.rs)
 checks the vector table at entry and after six seconds. Only the 3H
 switches tables. The others keep their entry addresses, `0x08002000` on
 Smartmi and `0x08008000` on Elite, 4 and 4 Pro. The test injects an
 inconsistent EEPROM read, checks the minimum number of reads for a retry
 and queries `91:1` and the EEPROM fault bit of `91:3`. It expects a working
 link, no EEPROM fault and zero resets.
+
+For 3C and 4 Lite, the [segment display startup scenarios](../sim/cortexsim/tests/segmented.rs)
+boot the Cortex-M0 ELF from its vectors, supply the reserved SRAM marker and
+assert radio startup, sensor sampling and update refusal. The candidate uses
+volatile settings. These scenarios check that the EEPROM receives no writes.
 
 The [transfer startup cases](../sim/cortexsim/tests/startup.rs)
 model a preceding program that leaves a PLL selected, SysTick counting

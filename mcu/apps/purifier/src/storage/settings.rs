@@ -13,4 +13,4 @@ pub(crate) use full_image::*;
 #[cfg(not(hardware = "mb3"))]
 mod prefix;
 #[cfg(not(hardware = "mb3"))]
-pub(crate) use prefix::Storage;
+pub(crate) use prefix::PrefixSettings;

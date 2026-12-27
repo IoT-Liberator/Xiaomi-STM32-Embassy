@@ -4,7 +4,7 @@ use purifier_core::{
     panel::next_mode_for,
     profile::{AirSample, Rpm, SpeedProfile},
 };
-use purifier_profiles::{MB3, MB5, MEB1, VB4, ZA1};
+use purifier_profiles::{MB3, MB4, MB5, MEB1, RMB1, VB4, ZA1};
 
 fn initial(mode: Mode) -> Settings {
     Settings {
@@ -31,7 +31,7 @@ fn demand(ctl: &mut Controller, now: u64, pm: u16, coarse: Option<u16>) -> u16 {
 
 #[test]
 fn every_favorite_level_has_its_speed_and_air_volume_and_none_exists_beyond() {
-    for profile in [&MEB1, &MB5, &VB4, &ZA1] {
+    for profile in [&MB3, &MEB1, &MB5, &VB4, &ZA1, &MB4, &RMB1] {
         let s = initial(Mode::Favorite);
         let mut ctl = Controller::for_profile(s, profile).unwrap();
         for (i, &rpm) in profile.favorite_rpm.iter().enumerate() {
@@ -69,25 +69,64 @@ fn every_favorite_level_has_its_speed_and_air_volume_and_none_exists_beyond() {
 }
 
 #[test]
-fn smartmi_has_no_manual_mode() {
-    let mut ctl = Controller::for_profile(initial(Mode::Sleep), &ZA1).unwrap();
-    assert!(Controller::for_profile(initial(Mode::Manual), &ZA1).is_none());
-    assert_eq!(ctl.apply(Request::SetFanLevel(1)), Err(Reject::OutOfRange));
-    assert_eq!(
-        ctl.apply(Request::SetMode(Mode::Manual)),
-        Err(Reject::OutOfRange)
-    );
-    assert_eq!(
-        ctl.set_if_gen(0, Some(false), Some(Mode::Manual)),
-        Err(CurveReject::Unsupported)
-    );
-    assert_eq!(ctl.mode_gen(), 0);
-    for mode in [Mode::Favorite, Mode::Auto, Mode::Sleep] {
-        let action = next_mode_for(&ctl);
-        for req in action.requests() {
-            ctl.apply(req).unwrap();
+fn brightness_limits_are_preserved_on_restore_and_command() {
+    for (profile, limit) in [
+        (&MB3, 2),
+        (&MEB1, 2),
+        (&MB5, 2),
+        (&VB4, 2),
+        (&ZA1, 2),
+        (&MB4, 8),
+        (&RMB1, 2),
+    ] {
+        let settings = Settings {
+            brightness: limit,
+            ..Settings::FACTORY
+        };
+        let mut ctl = Controller::for_profile(settings, profile).unwrap();
+        assert_eq!(ctl.settings(), settings);
+        ctl.apply(Request::SetBrightness(0)).unwrap();
+        ctl.apply(Request::SetBrightness(limit)).unwrap();
+        assert_eq!(
+            ctl.apply(Request::SetBrightness(limit + 1)),
+            Err(Reject::OutOfRange)
+        );
+        assert_eq!(ctl.settings(), settings);
+        assert!(
+            Controller::for_profile(
+                Settings {
+                    brightness: limit + 1,
+                    ..settings
+                },
+                profile
+            )
+            .is_none()
+        );
+    }
+}
+
+#[test]
+fn profiles_without_manual_mode_skip_it_for_keys_and_reject_it_for_commands() {
+    for profile in [&ZA1, &MB4, &RMB1] {
+        let mut ctl = Controller::for_profile(initial(Mode::Sleep), profile).unwrap();
+        assert!(Controller::for_profile(initial(Mode::Manual), profile).is_none());
+        assert_eq!(ctl.apply(Request::SetFanLevel(1)), Err(Reject::OutOfRange));
+        assert_eq!(
+            ctl.apply(Request::SetMode(Mode::Manual)),
+            Err(Reject::OutOfRange)
+        );
+        assert_eq!(
+            ctl.set_if_gen(0, Some(false), Some(Mode::Manual)),
+            Err(CurveReject::Unsupported)
+        );
+        assert_eq!(ctl.mode_gen(), 0);
+        for mode in [Mode::Favorite, Mode::Auto, Mode::Sleep] {
+            let action = next_mode_for(&ctl);
+            for req in action.requests() {
+                ctl.apply(req).unwrap();
+            }
+            assert_eq!(ctl.settings().mode, mode);
         }
-        assert_eq!(ctl.settings().mode, mode);
     }
 }
 

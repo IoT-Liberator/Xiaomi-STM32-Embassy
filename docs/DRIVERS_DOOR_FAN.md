@@ -11,7 +11,7 @@ The mapping from demand to timer registers is [board-specific](../mcu/crates/pro
 
 | Board | Timer output | Tachometer input | Open contacts | Supervision |
 | --- | --- | --- | --- | --- |
-| [3H](PINMAP_AC-M6-B01.md) | TIM5 CH2 · PA1 | PA0 rising | PB4 | TIM4 gates TIM5, supervisor on interrupt executor |
+| [3H](PINMAP_MB3.md) | TIM5 CH2 · PA1 | PA0 rising | PB4 | TIM4 gates TIM5, supervisor on interrupt executor |
 | [Elite](PINMAP_MEB1.md) | TIM3 CH2 · PB5, active low | PB4 falling | PA5 | TIM4 gate and contact IRQ |
 | [4](PINMAP_MB5.md) | TIM2 CH2 · PA1 | PA0 falling | PB4 door, PD2 grille | TIM4 gate and contact IRQ |
 | [4 Pro](PINMAP_VB4.md) | TIM4 CH3 · PB8 | PB9 falling | PC4 door, PA5 grille | TIM3 gates TIM4, contact IRQ |

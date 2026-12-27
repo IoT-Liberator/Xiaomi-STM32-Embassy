@@ -7,7 +7,7 @@ chip capacity.
 
 | Profile | Storage bus, SCL/SDA | Rate | Bytes read per pass | Recognition at `0x0020` |
 | --- | --- | ---: | ---: | --- |
-| [3H](PINMAP_AC-M6-B01.md) | I2C1 PB6/PB7 | 100 kHz | 8192 | `smartmi_air_ma4` + NUL |
+| [3H](PINMAP_MB3.md) | I2C1 PB6/PB7 | 100 kHz | 8192 | `smartmi_air_ma4` + NUL |
 | [Elite](PINMAP_MEB1.md) | I2C1 PB8/PB9 | 400 kHz | 368 | Selected by board |
 | [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | 100 kHz | 256 | `smartmi_air_va2` + NUL |
 | [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | 100 kHz | 256 | `smartmi_air_va2` + NUL |

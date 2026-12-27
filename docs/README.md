@@ -5,8 +5,7 @@
 [OLED gallery](UI_GALLERY.md) · [MIIO extensions by model and sensor](MIIO_EXTENSIONS.md#applicability)
 
 Start with the model identifier on the MIIO link. The board identifier
-selects the pin assignments and the image format. A common controller
-API does not imply interchangeable binaries.
+selects the pin assignments. Each OLED build also selects its own image format.
 
 All five OLED boards have a [register probe](../mcu/boards/purifier-boards/PORTS.md),
 [packed application tests](../sim/cortexsim/README.md), optional
@@ -16,15 +15,18 @@ shows where the original firmware starts in the private startup test.
 
 | Board | Pin assignments | Implementation | Original firmware entry |
 | --- | --- | --- | --- |
-| 3H · `mb3` | [AC-M6-B01](PINMAP_AC-M6-B01.md) | [mb3.rs](../mcu/boards/purifier-boards/src/board/mb3.rs) | [Loader](STOCK_BOOTLOADER.md) at flash reset |
+| 3H · `mb3` | [AC-M6-B01](PINMAP_MB3.md) | [mb3.rs](../mcu/boards/purifier-boards/src/board/mb3.rs) | [Loader](STOCK_BOOTLOADER.md) at flash reset |
 | Elite · `meb1` | [Elite](PINMAP_MEB1.md) | [meb1.rs](../mcu/boards/purifier-boards/src/board/meb1.rs) | Application at `0x08008000` |
 | 4 · `mb5` | [4](PINMAP_MB5.md) | [mb5.rs](../mcu/boards/purifier-boards/src/board/mb5.rs) | Application at `0x08008000` |
 | 4 Pro · `vb4` | [4 Pro](PINMAP_VB4.md) | [vb4.rs](../mcu/boards/purifier-boards/src/board/vb4.rs) | Application at `0x08008000` |
 | Smartmi · `za1` | [Smartmi](PINMAP_ZA1.md) | [za1.rs](../mcu/boards/purifier-boards/src/board/za1.rs) | Application at `0x08002000` |
+| 3C · `mb4` | [3C mb4](PINMAP_MB4.md) | [mb4.rs](../mcu/boards/purifier-boards/src/board/mb4.rs) | Application at `0x08002000` |
+| 3C · `mb4a` | [3C mb4a](PINMAP_MB4A.md) | [mb4a.rs](../mcu/boards/purifier-boards/src/board/mb4a.rs) | Application at `0x08002000` |
+| 4 Lite · `rmb1` | [4 Lite](PINMAP_RMB1.md) | [rmb1.rs](../mcu/boards/purifier-boards/src/board/rmb1.rs) | Application at `0x08002000` |
 
-The two 3C profiles and 4 Lite use the [F0 board maps](../mcu/boards/purifier-f0/README.md).
-They boot at application vectors in the [segmented display scenarios](../sim/segmented/scenarios.rs).
-See the [comparison matrix](../sim/comparison/README.md) for all seven models.
+The two 3C profiles and 4 Lite use passive pin maps and boot at application
+vectors in the [Cortex-M0 scenarios](../sim/cortexsim/tests/segmented.rs).
+The [comparison matrix](../sim/comparison/README.md) covers all seven models.
 
 All five OLED models run [purifier](../mcu/apps/purifier/src/main.rs).
 The [board bindings](../mcu/boards/purifier-boards/PORTS.md) connect each
@@ -55,7 +57,7 @@ the ownership boundaries for changes.
 | Particle sensing | [Driver and calibration](DRIVER_PMS.md) · [PMS5003 UART](PMS5003_UART.md) · [PM2008M UART](PM2008M_UART.md) |
 | Climate and gas | [Temperature and humidity](DRIVER_TH.md) · [Smartmi gas processing](../mcu/crates/product-inputs/src/gas.rs) |
 | Settings and filter | [I2C buses](DRIVER_I2C.md) · [EEPROM driver](DRIVER_EEPROM.md) · [Field layouts](EEPROM_LAYOUT.md) · [RFID](DRIVER_RFID.md) · [Filter life](FILTER_LIFE.md) |
-| Panel | [Input behavior](PANEL_INPUT.md) · [Buttons](DRIVER_BUTTON.md) · [OLED transport](DRIVER_OLED.md) · [UI and fonts](UI_OLED.md) · [Buzzer](DRIVER_BUZZER.md) |
+| Panel | [Input behavior](PANEL_INPUT.md) · [Buttons](DRIVER_BUTTON.md) · [OLED transport](DRIVER_OLED.md) · [UI and fonts](UI_OLED.md) · [Segment display simulation](../sim/cortexsim/firmware/segmented/README.md) · [Buzzer](DRIVER_BUZZER.md) |
 | Serial interface | [Link service](LINK_SERVICE.md) · [MIIO properties](MIIO_PARITY.md) · [Service 91](MIIO_EXTENSIONS.md) |
 
 ## Boot and update
@@ -88,7 +90,9 @@ overlap code or vectors on the others.
 | MIIO | The text protocol on the serial link. The controller asks with `get_down`, the host answers with a command or `down none` |
 | `3:4`, `9:2` | A property, action or event of MIIO, as service and number. The same thing often has [another number on another model](MIIO_PARITY.md) |
 | Service 91, extension | [Properties that only our firmware has](MIIO_EXTENSIONS.md). The controller reports them on its own only to an **extended** host, one that has read `91:1` and still answers |
-| Selector, board | Short name of a model in the build: `mb3`, `meb1`, `mb5`, `vb4`, `za1` |
+| Model selector | Build name for one of the packaged models: `mb3`, `meb1`, `mb5`, `vb4`, `za1` |
+| Board profile | Pin assignments and local input layout for a board. `mb4`, `mb4a` and `rmb1` select CortexSim builds only |
+| Segment display | Panel that lights fixed digits and indicators. The 3C and 4 Lite simulations drive it through the board's serial wiring |
 | Loader | The original program that runs first after a reset and starts the application. We never replace it |
 | Slot | On the 3H, the area of the flash that holds an application with its header |
 | Flag, mark | What the application leaves in the flash to tell the loader about an update: a [flag](UPDATE_ENTRY.md#3h-handoff) on the 3H, a [mark](UPDATE_ENTRY.md#4-4-pro-and-smartmi) on the others |

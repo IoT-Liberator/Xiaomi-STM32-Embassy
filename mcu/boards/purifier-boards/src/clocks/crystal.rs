@@ -1,5 +1,5 @@
 //! Clock tree of the AC-M6-B01 board, as the stock firmware configures it
-//! (`docs/PINMAP_AC-M6-B01.md`, section 2).
+//! (`docs/PINMAP_MB3.md`, section 2).
 //!
 //! HSE crystal 16 MHz (inferred) → PLL M = 8, N = 56, P = 2, Q = 2 → SYSCLK 56 MHz;
 //! AHB /1, APB1 /2 (28 MHz, timers 56 MHz), APB2 /1 (56 MHz, timers 56 MHz).

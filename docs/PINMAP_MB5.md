@@ -1,6 +1,6 @@
 # Xiaomi Smart Air Purifier 4 pin map (mb5)
 
-[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_AC-M6-B01.md) · [Elite](PINMAP_MEB1.md) · [4 Pro](PINMAP_VB4.md) · [Smartmi](PINMAP_ZA1.md)
+[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_MB3.md) · [Elite](PINMAP_MEB1.md) · [4 Pro](PINMAP_VB4.md) · [Smartmi](PINMAP_ZA1.md)
 
 **`zhimi.airp.mb5` · stock MCU 0023 · application vectors `0x08008000`.**
 The original configures **31 GPIOs** (confirmed). The simulated GD32F30x

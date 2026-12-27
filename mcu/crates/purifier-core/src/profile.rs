@@ -51,7 +51,9 @@ pub struct AirSample {
 /// Stock data and Auto policy for one product. The ordinal is local to this table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpeedProfile {
-    /// Active entries in level order.
+    /// Highest brightness request accepted by this panel.
+    pub brightness_max: u8,
+    /// Active entries in level order. A direct RPM input has one reset value.
     pub favorite_rpm: &'static [u32],
     /// Clean air delivery in m³/h, one per favorite when known.
     pub cadr: Option<&'static [u32]>,
@@ -121,7 +123,7 @@ impl SpeedProfile {
         self.favorite_rpm
             .get(usize::from(settings.favorite_level))
             .is_some()
-            && settings.brightness <= crate::BRIGHTNESS_MAX
+            && settings.brightness <= self.brightness_max
             && match self.manual_rpm {
                 Some(_) => {
                     (crate::FAN_LEVEL_MIN..=crate::FAN_LEVEL_MAX).contains(&settings.fan_level)
@@ -216,7 +218,7 @@ impl UnitSpeeds {
 
     pub(crate) fn valid_for(&self, profile: &SpeedProfile) -> bool {
         let nonzero_sorted = |s: &[u16]| !s.is_empty() && s.is_sorted() && !s.contains(&0);
-        matches!(self.active, 12 | 15)
+        matches!(self.active, 1 | 12 | 15)
             && self.favorites().len() == profile.favorite_rpm.len()
             && self.manual_rpm.is_some() == profile.manual_rpm.is_some()
             && self.manual_rpm.is_none_or(|v| nonzero_sorted(&v))

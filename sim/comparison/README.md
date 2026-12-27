@@ -126,9 +126,9 @@ without a restart. The differences in clock timing below are deliberate. They do
 | 4 | mb5 | Application | Packed image | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
 | 4 Pro | vb4 | Application | Packed image, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
 | Smartmi | za1 | Application | Packed image, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
-| 3C | mb4 | Application | Simulation ELF | [Combined key and refusal of updates](../segmented/scenarios.rs) |
-| 3C | mb4a | Application | Simulation ELF | [Separate mode key and refusal of updates](../segmented/scenarios.rs) |
-| 4 Lite | rmb1 | Application | Simulation ELF | [Climate CRC, mode key and refusal of updates](../segmented/scenarios.rs) |
+| 3C | mb4 | Application | Simulation ELF | [Combined key and refusal of updates](../cortexsim/tests/segmented.rs) |
+| 3C | mb4a | Application | Simulation ELF | [Separate mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
+| 4 Lite | rmb1 | Application | Simulation ELF | [Climate CRC, mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
 
 ### Contact timing
 
@@ -167,8 +167,8 @@ and a normal stop on both sides.
 The [packed OLED scenarios](../cortexsim/README.md) cover additional timing,
 faults, persistence and gestures on the candidate. Their results are separate
 from the paired observations. With application-only originals the actual loader,
-partition boundaries and recovery after flash loss remain unverified. For F0,
-[unresolved hardware and persistence questions](../segmented/README.md#limits)
+partition boundaries and recovery after flash loss remain unverified. For STM32F0,
+[unresolved hardware and persistence questions](../cortexsim/firmware/segmented/README.md#limits)
 preclude installation. Only [recorded unit runs](../../docs/UNITS.md) constitute
 physical evidence for the specific images listed there.
 

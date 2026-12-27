@@ -7,7 +7,7 @@ pub(crate) mod filter;
 pub(crate) mod settings;
 pub(crate) mod tag_task;
 #[cfg(not(hardware = "mb3"))]
-pub(crate) use settings::Storage;
+pub(crate) use settings::PrefixSettings;
 
 /// Keep the decoded settings as the writeback baseline. After a contact
 /// stop, restore a copy with power off, even if the last write was interrupted.

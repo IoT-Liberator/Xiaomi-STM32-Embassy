@@ -1,0 +1,73 @@
+//! Radio identity and report timing for the 3C and 4 Lite controllers.
+//! The schedules reproduce observations from the named stock applications.
+
+/// How the host selects Favorite speed and addresses panel functions.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PropertyLayout {
+    /// Direct Favorite RPM and a separate display enable switch.
+    DirectRpm,
+    /// Indexed Favorite levels and numeric actions.
+    Indexed,
+}
+
+/// Radio parameters associated with a segmented-display purifier.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProtocolProfile {
+    /// Numeric property addresses, value formats and supported actions.
+    pub properties: PropertyLayout,
+    /// Delay from controller startup to the identity exchange, in milliseconds.
+    pub announce_ms: u64,
+    /// Delay after a normal radio reply before the next command poll, in milliseconds.
+    pub poll_ms: u64,
+    /// Delay from a power request to its on-state radio notification, in milliseconds.
+    pub power_on_report_ms: u64,
+    /// Ask the radio for its region before the first network check.
+    pub request_country: bool,
+    /// Duration of the startup PM placeholder in unsolicited reports, in milliseconds.
+    pub report_warmup_ms: u64,
+    /// Identity expected by the radio.
+    pub radio_id: &'static str,
+    /// BLE product and protocol version in the reference dialogue.
+    pub ble: (u16, u16),
+    /// MCU revision exercised in simulation.
+    pub stock_version: &'static str,
+}
+
+/// Xiaomi 3C, board mb4.
+pub const MB4: ProtocolProfile = ProtocolProfile {
+    properties: PropertyLayout::DirectRpm,
+    announce_ms: 2270,
+    poll_ms: 140,
+    power_on_report_ms: 100,
+    request_country: false,
+    report_warmup_ms: 22_120,
+    radio_id: "zhimi.airpurifier.mb4",
+    ble: (2819, 1234),
+    stock_version: "0006",
+};
+
+/// Xiaomi 3C, board mb4a.
+pub const MB4A: ProtocolProfile = ProtocolProfile {
+    properties: PropertyLayout::DirectRpm,
+    announce_ms: 2290,
+    poll_ms: 180,
+    power_on_report_ms: 140,
+    request_country: true,
+    report_warmup_ms: 12_220,
+    radio_id: "zhimi.airp.mb4a",
+    ble: (4692, 1234),
+    stock_version: "0012",
+};
+
+/// Xiaomi 4 Lite, board rmb1.
+pub const RMB1: ProtocolProfile = ProtocolProfile {
+    properties: PropertyLayout::Indexed,
+    announce_ms: 2290,
+    poll_ms: 200,
+    power_on_report_ms: 500,
+    request_country: true,
+    report_warmup_ms: 0,
+    radio_id: "zhimi.airp.rmb1",
+    ble: (5251, 58),
+    stock_version: "0058",
+};

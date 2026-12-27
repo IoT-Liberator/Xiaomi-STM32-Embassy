@@ -1,6 +1,6 @@
 # Xiaomi Smart Air Purifier 4 Pro pin map (vb4)
 
-[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_AC-M6-B01.md) · [Elite](PINMAP_MEB1.md) · [4](PINMAP_MB5.md) · [Smartmi](PINMAP_ZA1.md)
+[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_MB3.md) · [Elite](PINMAP_MEB1.md) · [4](PINMAP_MB5.md) · [Smartmi](PINMAP_ZA1.md)
 
 **`zhimi.airp.vb4` · stock MCU 0027 · application vectors `0x08008000`.**
 The original configures **32 GPIOs** (confirmed). U2 on the

@@ -7,38 +7,38 @@ impl Appliance {
     pub(super) fn contacts(&mut self, contacts: u8) {
         // The 4 and 4 Pro refuse to switch on with a result of their own. The others
         // accept it and stay off.
-        self.link.model_state.power_refused = contacts != 0 && self.fourth_generation();
+        self.io.link.model_state.power_refused = contacts != 0 && self.fourth_generation();
         // A short opening is latched by the IRQ. Complete its automatic
         // switch-off even if the contact has closed since the first report.
-        let pending = core::mem::take(&mut self.shut);
+        let pending = core::mem::take(&mut self.io.shut);
         if pending || (contacts != 0 && self.ctl.settings().power) {
-            if pending || !self.before.is_some_and(|s| s.power) {
-                if (contacts | self.contacts) & 2 != 0 {
-                    self.rail = false;
+            if pending || !self.io.before.is_some_and(|s| s.power) {
+                if (contacts | self.io.contacts) & 2 != 0 {
+                    self.io.rail = false;
                 }
                 let _ = self.ctl.apply(Request::SetPower(false));
             } else {
-                self.shut = true;
+                self.io.shut = true;
             }
         }
-        if contacts == 0 && self.contacts != 0 {
-            self.filter.forget();
-            self.tag_present = false;
-            self.rescan = true;
+        if contacts == 0 && self.io.contacts != 0 {
+            self.io.filter.forget();
+            self.io.tag_present = false;
+            self.io.rescan = true;
         }
     }
 
     /// The tone for what has changed since the last pass.
     pub(super) fn tone(&mut self, contacts: u8) -> Option<Tone> {
-        let speaker = Speaker::new(voice(self.model));
+        let speaker = Speaker::new(voice(self.io.model));
         let now = self.ctl.settings();
-        let opened = contacts & !self.contacts != 0;
-        let closed = contacts == 0 && self.contacts != 0;
-        let update = self.link.update_hold();
-        let offered = update && !self.held_for_update;
-        self.held_for_update = update;
-        let key = core::mem::take(&mut self.key_pressed);
-        let Some(before) = self.before.replace(now) else {
+        let opened = contacts & !self.io.contacts != 0;
+        let closed = contacts == 0 && self.io.contacts != 0;
+        let update = self.io.link.update_hold();
+        let offered = update && !self.io.held_for_update;
+        self.io.held_for_update = update;
+        let key = core::mem::take(&mut self.io.key_pressed);
+        let Some(before) = self.io.before.replace(now) else {
             return now
                 .buzzer
                 .then_some(if now.power { Tone::Up } else { Tone::Down });

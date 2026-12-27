@@ -3,12 +3,12 @@ use miot_session::{
     Frame, Link, Properties,
     Value::{Bool, Int, Text},
 };
-use purifier::segmented::Controller;
+use purifier::{Appliance, PolledInputs, SegmentPanel};
+use purifier_boards::{BoardProfile, MB4, MB4A, RMB1};
 use purifier_core::Mode;
-use purifier_f0_boards::{BoardProfile, MB4, MB4A, RMB1};
 
-fn running(board: &'static BoardProfile) -> Controller {
-    let mut unit = Controller::new(board);
+fn running(board: &'static BoardProfile) -> Appliance<SegmentPanel> {
+    let mut unit = Appliance::with_segments(board);
     assert_eq!(unit.clock_hz(), 0);
     unit.write_numeric(2, 1, Bool(true)).unwrap();
     unit
@@ -127,6 +127,25 @@ fn interlocks_take_priority_over_lock_and_remote_commands() {
 }
 
 #[test]
+fn only_a_new_feedback_edge_renews_the_running_deadline() {
+    for board in [&MB4, &MB4A, &RMB1] {
+        let mut unit = running(board);
+        let mut inputs = PolledInputs::new(true);
+        inputs.feedback(&mut unit, 100, true, false);
+        inputs.feedback(&mut unit, 101, false, true);
+        inputs.feedback(&mut unit, 6000, true, true);
+        inputs.feedback(&mut unit, 12000, true, true);
+        assert!(unit.clock_hz() > 0);
+        inputs.feedback(&mut unit, 12001, true, true);
+        assert!(!unit.settings().power);
+        unit.write_numeric(2, 1, Bool(true)).unwrap();
+        assert_eq!(unit.clock_hz(), 0);
+        unit.release(0, 100);
+        assert!(unit.clock_hz() > 0);
+    }
+}
+
+#[test]
 fn combined_key_and_separate_keys_have_different_hold_actions() {
     let mut unit = running(&MB4);
     unit.release(0, 200);
@@ -155,14 +174,19 @@ fn combined_key_and_separate_keys_have_different_hold_actions() {
     assert!(lite.display().on);
 }
 
-fn receive(link: &mut Link, unit: &mut Controller, now: u64, bytes: &[u8]) -> Option<Frame> {
+fn receive(
+    link: &mut Link,
+    unit: &mut Appliance<SegmentPanel>,
+    now: u64,
+    bytes: &[u8],
+) -> Option<Frame> {
     bytes.iter().find_map(|&byte| link.receive(byte, now, unit))
 }
 
 #[test]
 fn only_polled_commands_are_accepted_and_updates_remain_unavailable() {
     for profile in [&MB4, &MB4A, &RMB1] {
-        let mut unit = Controller::new(profile);
+        let mut unit = Appliance::with_segments(profile);
         let mut link = Link::new(unit.identity());
         assert!(receive(&mut link, &mut unit, 0, b"down set_properties 2 1 true\r").is_none());
         assert_eq!(unit.clock_hz(), 0);
@@ -231,14 +255,17 @@ fn a_key_pressed_behind_an_open_contact_is_not_a_restart() {
 #[test]
 fn filter_life_starts_volatile_and_only_the_lite_accepts_reset() {
     for profile in [&MB4, &MB4A, &RMB1] {
-        let mut unit = Controller::new(profile);
-        let filter = |u: &Controller| [1, 3, 4].map(|p| u.read_numeric(4, p));
+        let mut unit = Appliance::with_segments(profile);
+        let filter = |u: &Appliance<SegmentPanel>| [1, 3, 4].map(|p| u.read_numeric(4, p));
         if profile == &RMB1 {
             assert_eq!(filter(&unit), [Ok(Int(0)), Ok(Int(1000)), Ok(Int(0))]);
             assert_eq!(unit.write_numeric(4, 3, Int(15)), Err(-4002));
             unit.action(4, 1).unwrap();
             assert_eq!(filter(&unit), [Ok(Int(100)), Ok(Int(0)), Ok(Int(291))]);
-            assert_eq!(Controller::new(profile).read_numeric(4, 1), Ok(Int(0)));
+            assert_eq!(
+                Appliance::with_segments(profile).read_numeric(4, 1),
+                Ok(Int(0))
+            );
         } else {
             assert_eq!(filter(&unit), [Ok(Int(100)), Ok(Int(0)), Err(-4005)]);
             assert_eq!(unit.write_numeric(4, 3, Int(15)), Err(-4006));
@@ -285,7 +312,7 @@ fn reported_particle_warmup_never_enters_control_or_hides_expiry() {
 
 #[test]
 fn radio_region_and_countdown_do_not_authorize_a_restart() {
-    let mut unit = Controller::new(&RMB1);
+    let mut unit = Appliance::with_segments(&RMB1);
     for (code, value) in [
         ("US", 1),
         ("EU", 2),
@@ -314,7 +341,7 @@ fn radio_region_and_countdown_do_not_authorize_a_restart() {
     assert_eq!(unit.write_numeric(11, 4, Int(-1)), Err(-4005));
     assert_eq!(unit.write_numeric(11, 4, Int(65536)), Err(-4005));
     for (profile, service, interval) in [(&MB4, 9, 2), (&MB4A, 9, 2), (&RMB1, 11, 10)] {
-        let mut unit = Controller::new(profile);
+        let mut unit = Appliance::with_segments(profile);
         unit.sample_feedback(0, 0);
         unit.write_numeric(service, 4, Int(123)).unwrap();
         unit.sample_feedback(interval * 1000, 0);
@@ -332,8 +359,8 @@ fn radio_region_and_countdown_do_not_authorize_a_restart() {
 /// every returned frame passes back through the session's ACK handling.
 struct Radio {
     link: Link,
-    reports: miot_session::Reports<Controller>,
-    unit: Controller,
+    reports: miot_session::Reports<Appliance<SegmentPanel>>,
+    unit: Appliance<SegmentPanel>,
     now: u64,
     cloud: bool,
     lines: Vec<(u64, String)>,
@@ -344,7 +371,7 @@ struct Radio {
 
 impl Radio {
     fn new(profile: &'static BoardProfile, cloud: bool) -> Self {
-        let unit = Controller::new(profile);
+        let unit = Appliance::with_segments(profile);
         Self {
             link: unit.radio_link(),
             reports: miot_session::Reports::new(&unit),
@@ -422,7 +449,7 @@ fn startup_polls_fit_the_radio_boot_phase() {
             .find(|(_, line)| line.starts_with("model "))
             .unwrap();
         assert_eq!(*at, announce);
-        assert_eq!(model, &format!("model {}", profile.radio_id));
+        assert_eq!(model, &format!("model {}", profile.protocol.radio_id));
         let preamble: Vec<_> = radio
             .lines
             .iter()
@@ -651,7 +678,7 @@ fn missing_off_acks_do_not_delay_contact_or_stall_events() {
             radio.advance(3000);
             let notices = radio.notices();
             if notices != [off, event, off, off] {
-                failures.push((profile.radio_id, event, notices));
+                failures.push((profile.protocol.radio_id, event, notices));
             }
         }
     }

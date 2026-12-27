@@ -28,7 +28,7 @@ use slot_image::{Error, crc, word};
 ///    the full MIIO name, bindings and speeds. Reuse proven data where equal.
 ///
 /// The envelope tests below exercise every selector in ALL as both writer
-/// and reader. Three files register independent regression coverage
+/// and reader. Three files register the packed-image scenarios
 /// (relative to the repository root).
 ///
 /// * `sim/cortexsim/tests/harness/profile.rs` — add the expected board,
@@ -41,12 +41,23 @@ use slot_image::{Error, crc, word};
 ///   `mcu/xtask/src/sim.rs` reuses the board's suites. Feature-specific defect
 ///   lists live in `sim/cortexsim/defects/*.patch`.
 ///
-/// For a model with a legally available reference file, also register
-/// the reference separately in sim/comparison/purifiers.txt and the private
-/// scenario in sim/stock-bootloader/startup.rs. Record the expected clocks
-/// in sim/stock-bootloader/startup/oracle.rs. These inputs are independent
-/// of the public regression suite. The 3C and 4 Lite have simulation-only
-/// profiles in boards/purifier-f0. Do not select an OLED transfer by default.
+/// The same batch runs the public UART comparison. Five more files register it.
+///
+/// * `sim/comparison/build.sh` selects pack or simulator ELF for candidate.sh.
+/// * `sim/stock-bootloader/startup.rs` registers the exact test in stock_images!
+///   and selects the simulated device. Product::by_id must know the selector
+///   in the pinned CortexSim revision, even for electrically identical hardware.
+/// * `sim/comparison/purifiers.txt` pins the identity, region, version and digest.
+///   The public check reads the version without downloading a reference image.
+/// * `sim/stock-bootloader/startup/oracle.rs` sets clock and stop expectations.
+/// * `sim/stock-bootloader/startup/uart.rs` records the independent query,
+///   identity, reporting and update expectations. Verify both network states.
+///
+/// Without a verified reference the comparison remains unqualified. Only the
+/// private run reads the authorized original. Review exceptions independently.
+/// For simulation-only boards (3C and 4 Lite), start at
+/// `boards/purifier-boards/src/board/mod.rs` and the CortexSim firmware
+/// under `sim/cortexsim/firmware/segmented`. They have no installer selector.
 ///
 /// Keep README.md and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md` in sync.
 /// Distribution is separate. Only after physical qualification record
@@ -88,7 +99,7 @@ pub enum Model {
 ///   `air_treatment.rs`. Add drivers only for new peripherals.
 /// * Boot support lives in `boot/mod.rs`, `retained_state/backup_registers.rs`, `identity.rs`, `flash.rs`,
 ///   `loader.rs` (page mark), `receive.rs` (staged transfer) and the 3H slot
-///   modules `flash_map.rs`, `retained_state/ram.rs`, `handoff.rs`, `update_entry.rs`.
+///   modules `flash_map.rs`, `retained_state/ram.rs`, `handoff.rs`, `slot_identity.rs`, `update_entry.rs`.
 ///   New architectures may need memory.x, both build.rs files, xtask/src/
 ///   {main,board,cargo,product,pack}.rs and different vector counts.
 /// * In crates/ choose profiles/src/{lib,motor,tone}.rs and sensor calibration

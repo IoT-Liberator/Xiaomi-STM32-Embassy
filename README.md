@@ -1,25 +1,15 @@
 # Xiaomi-STM32-Embassy
 
-Five OLED air purifiers build the same Rust and Embassy executable,
-[`purifier`](mcu/apps/purifier/src/main.rs). From `mcu/`, run
+Seven air purifiers share the Rust [purifier application](mcu/apps/purifier/),
+its controller, request types and speed profiles. Five OLED models build
+the Embassy executable [`purifier`](mcu/apps/purifier/src/main.rs). From `mcu/`, run
 `cargo xtask build --board mb3` for the 3H. The selector chooses the
 hardware and the loader entry. Every OLED build starts its tasks in
 [`runtime/ports.rs`](mcu/apps/purifier/src/runtime/ports.rs).
-The same [purifier application](mcu/apps/purifier/) contains
-[3C and 4 Lite simulation profiles](sim/segmented/README.md).
 [Reference comparisons](sim/comparison/README.md) cover eight board profiles across seven products.
 The MCU reads sensors, controls the fan, drives the display and handles local input. A separate
 Wi-Fi processor communicates with the MCU over MIIO UART.
 
-The OLED simulations exercise packed applications. For 3C (`mb4`, `mb4a`)
-and 4 Lite (`rmb1`), [test.sh](sim/segmented/test.sh) runs the
-[ARM scenarios](sim/segmented/scenarios.rs) on simulation-only ELFs.
-The [board profiles](mcu/boards/purifier-f0/src/lib.rs) select the key layout
-used by the [controller](mcu/apps/purifier/src/segmented/mod.rs).
-[CortexSim](sim/cortexsim/lib.rs) supplies the SRAM execution marker for [reset](sim/segmented/src/main.rs).
-The [linker script](sim/segmented/sim.x) reserves the first word for this marker.
-The [build feature](sim/segmented/build.sh) selects the board.
-The [numeric MIoT parser](mcu/crates/miot-session/src/numeric.rs) rejects update requests.
 [Runs on real units](docs/UNITS.md) identifies the 3H and 4 Pro builds
 installed on hardware. Elite, 4 and Smartmi have run only in simulation.
 Releases require signed copies of applications that ran on a unit.
@@ -42,7 +32,7 @@ The example QR contains `0000-000-0000` and cannot commission a device.
 
 | Purifier | MIIO model | Selector | CPU clock | OLED | Pin map |
 | --- | --- | --- | ---: | --- | --- |
-| 3H | `zhimi.airpurifier.mb3` | `mb3` (default) | 56 MHz | SSD1327 | [AC-M6-B01](docs/PINMAP_AC-M6-B01.md) |
+| 3H | `zhimi.airpurifier.mb3` | `mb3` (default) | 56 MHz | SSD1327 | [AC-M6-B01](docs/PINMAP_MB3.md) |
 | Elite | `zhimi.airp.meb1` | `meb1` | 72 MHz | SSD1327 | [Elite](docs/PINMAP_MEB1.md) |
 | 4 | `zhimi.airp.mb5` | `mb5` | 72 MHz | SSD1327 | [4](docs/PINMAP_MB5.md) |
 | 4 Pro | `zhimi.airp.vb4` | `vb4` | 72 MHz | SSD1327 | [4 Pro](docs/PINMAP_VB4.md) |
@@ -54,6 +44,24 @@ of each board. To follow the implementation, open the file named after the
 selector in [board/](mcu/boards/purifier-boards/src/board/), then choose the
 peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 
+## Segment display simulation boards
+
+| Purifier | MIoT model | Simulation profile | Radio UART TX / RX | Pin map |
+| --- | --- | --- | --- | --- |
+| 3C | `zhimi.airpurifier.mb4` | `mb4` | USART1 PB6 / PB7 | [mb4](docs/PINMAP_MB4.md) |
+| 3C | `zhimi.airp.mb4a` | `mb4a` | USART1 PB6 / PB7 | [mb4a](docs/PINMAP_MB4A.md) |
+| 4 Lite | `zhimi.airp.rmb1` | `rmb1` | USART2 PA2 / PA3 | [rmb1](docs/PINMAP_RMB1.md) |
+
+[CortexSim](sim/cortexsim/firmware/segmented/README.md) runs these profiles on an
+STM32F0 Cortex-M0 model at a nominal 48 MHz. The [build script](sim/cortexsim/firmware/segmented/build.sh)
+selects the board, and the [runner](sim/cortexsim/firmware/segmented/test.sh)
+exercises the linked ELF in the [scenarios](sim/cortexsim/tests/segmented.rs).
+The [reset code](sim/cortexsim/firmware/segmented/src/main.rs) requires the
+simulator's SRAM marker at the location reserved by the
+[linker script](sim/cortexsim/firmware/segmented/sim.x). These profiles remain
+outside the packer and installer. The scenarios check that the MCU refuses
+update requests.
+
 ## Reading the firmware
 
 | Start with | What it connects |
@@ -61,6 +69,7 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | [Build command](mcu/xtask/src/main.rs) | [Cargo options](mcu/xtask/src/cargo.rs), [application feature](mcu/apps/purifier/Cargo.toml) and [linker selection](mcu/apps/purifier/build.rs) |
 | [Application entry](mcu/apps/purifier/src/main.rs) | [Slot handoff](mcu/apps/purifier/src/boot/slot_entry.rs), [task startup](mcu/apps/purifier/src/runtime/ports.rs) and [common control loop](mcu/apps/purifier/src/runtime/control.rs) |
 | [Board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per purifier, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
+| [Appliance](mcu/apps/purifier/src/lib.rs) | `Appliance::with_segments` binds the common controller to the [segment keys](mcu/apps/purifier/src/segment_keys.rs), [display](mcu/apps/purifier/src/segment_display.rs) and [numeric MIoT session](mcu/apps/purifier/src/miot/mod.rs) |
 | [Motor task](mcu/apps/purifier/src/motor.rs) | [Auto demand](mcu/crates/purifier-core/src/controller.rs), [RPM to pulses](mcu/crates/purifier-core/src/fan.rs) and [timer registers](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs) |
 | [Supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
 | [Contacts and tachometer · `contacts/mod.rs`](mcu/boards/purifier-boards/src/drivers/contacts/mod.rs) | [Shared EXTI vectors](mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs), immediate stop on opening, separate lid on 4 and 4 Pro and [final interlock](mcu/boards/purifier-boards/src/resources/motor.rs) |
@@ -69,8 +78,8 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | [Particle sensor](mcu/apps/purifier/src/sensors/particles.rs) | [32-byte frames](mcu/crates/drivers/pms/src/lib.rs) use a checksum over both length bytes. 3H checks the low byte, [other OLED receivers](mcu/crates/product-inputs/src/particles.rs) require both. See [timestamps](mcu/crates/purifier-sensors/src/pm.rs), [expiry](mcu/crates/purifier-core/src/air.rs) and [corruption tests](sim/cortexsim/tests/particles.rs) |
 | [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | [Update scenarios](sim/cortexsim/tests/update/) for the [3H slot flag](sim/cortexsim/tests/update/slot_flag.rs), [Elite file receiver](sim/cortexsim/tests/update/receiver.rs) and the [loader page mark](sim/cortexsim/tests/update/page_mark.rs) on 4, 4 Pro and Smartmi |
 | [MIIO GET 91:5 exchange](mcu/crates/link-service/tests/service91.rs) | [Request parser](mcu/crates/miio-device/src/line.rs), [property lookup](mcu/crates/miio-device/src/service91.rs) and [reply formatting in `wire_value.rs`](mcu/crates/miio-device/src/wire_value.rs) |
-| [Installed version selection](mcu/crates/link-service/src/version.rs) | [Runtime identity in `runtime.rs`](mcu/apps/purifier/src/runtime.rs), [slot metadata](mcu/crates/slot-image/src/lib.rs), [workspace version](mcu/Cargo.toml) and [build ID](mcu/xtask/src/cargo.rs) |
-| [Adding a model on identical hardware](mcu/crates/purifier-models/src/lib.rs) | Four firmware edits cover the registry, [feature](mcu/apps/purifier/Cargo.toml), [model binding](mcu/apps/purifier/src/model.rs) and [MIIO identity](mcu/crates/profiles/src/wire.rs). Register the [scenario profile](sim/cortexsim/tests/harness/profile.rs), [expected functions](sim/cortexsim/tests/functions/model_expectations.md) and [CI job](.github/workflows/cortexsim.yml) |
+| [Installed version selection](mcu/crates/link-service/src/version.rs) | [Runtime identity in `runtime.rs`](mcu/apps/purifier/src/runtime.rs), [slot reader](mcu/boards/purifier-boards/src/boot/slot_identity.rs), [metadata decoder](mcu/crates/slot-image/src/lib.rs), [workspace version](mcu/Cargo.toml) and [build ID](mcu/xtask/src/cargo.rs) |
+| [Adding a model on identical OLED hardware](mcu/crates/purifier-models/src/lib.rs) | Four firmware edits cover the registry, [feature](mcu/apps/purifier/Cargo.toml), [model binding](mcu/apps/purifier/src/model.rs) and [MIIO identity](mcu/crates/profiles/src/wire.rs). Register the [scenario profile](sim/cortexsim/tests/harness/profile.rs), [expected functions](sim/cortexsim/tests/functions/model_expectations.md) and [CI job](.github/workflows/cortexsim.yml). The same job runs [candidate.sh](sim/comparison/candidate.sh). Follow the registry’s five UART registration steps, including the reference pin and simulator support. |
 | [New hardware design](mcu/boards/purifier-boards/src/board/) | Confirm the memory map, loader, wiring, peripheral configuration and safe outputs before selecting a board |
 | [Expected functions by model](sim/cortexsim/tests/functions/model_expectations.md) | [CortexSim tests](sim/cortexsim/tests/functions/main.rs) compile the table and exercise each row on the selected image |
 | [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |
@@ -158,7 +167,7 @@ These tests do not establish that a physical bootloader accepts the image.
 - [Local validation](docs/LOCAL_VALIDATION.md) covers host tests and simulation.
   [Original firmware tests](sim/stock-bootloader/README.md#original-firmware-startup)
   check the model, version announcement and first subsequent poll on
-  all five boards. Only the 3H image includes its loader. The separate
+  all eight board profiles. Only the 3H reference includes its loader. The separate
   [loader suite](sim/stock-bootloader/README.md#3h-loader) covers 3H slot
   selection and recovery.
 - [MIIO and service 91](docs/LINK_SERVICE.md) describe the serial connection.

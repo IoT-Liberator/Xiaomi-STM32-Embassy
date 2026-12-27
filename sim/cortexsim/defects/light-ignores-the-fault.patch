@@ -7,9 +7,9 @@ Fails: lit_keys::{board}::shows_the_air_and_lights_its_keys: assertion `left == 
 @@ -558,7 +558,7 @@
          }
          // Dark until the settings are known, and while an update is under way.
-         if self.settled && !self.link.update_hold() {
--            let on = settings.power && !self.latched;
+         if self.io.settled && !self.io.link.update_hold() {
+-            let on = settings.power && !self.io.latched;
 +            let on = settings.power;
-             let band = self.link.model_state.band;
-             outputs.lights = lights(self.model, on, settings.brightness, band);
+             let band = self.io.link.model_state.band;
+             outputs.lights = lights(self.io.model, on, settings.brightness, band);
          }

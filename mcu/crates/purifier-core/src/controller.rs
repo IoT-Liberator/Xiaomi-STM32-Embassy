@@ -41,6 +41,7 @@ const fn field(request: Request) -> u8 {
 }
 
 /// Owns requested settings and a validated speed table.
+#[derive(Clone)]
 pub struct Controller {
     settings: Settings,
     requested: u8,
@@ -59,10 +60,18 @@ pub struct Controller {
 impl Controller {
     /// Clamp initial settings to device ranges.
     #[must_use]
-    pub fn new(mut initial: Settings, table: Option<SpeedTable>) -> Self {
+    pub fn new(initial: Settings, table: Option<SpeedTable>) -> Self {
+        Self::with_brightness(initial, table, BRIGHTNESS_MAX)
+    }
+
+    fn with_brightness(
+        mut initial: Settings,
+        table: Option<SpeedTable>,
+        brightness_max: u8,
+    ) -> Self {
         initial.fan_level = initial.fan_level.clamp(FAN_LEVEL_MIN, FAN_LEVEL_MAX);
         initial.favorite_level = initial.favorite_level.min(FAVORITE_LEVEL_MAX);
-        initial.brightness = initial.brightness.min(BRIGHTNESS_MAX);
+        initial.brightness = initial.brightness.min(brightness_max);
         Self {
             settings: initial,
             requested: 0,
@@ -89,7 +98,7 @@ impl Controller {
         if !profile.accepts(initial) {
             return None;
         }
-        let mut controller = Self::new(initial, None);
+        let mut controller = Self::with_brightness(initial, None, profile.brightness_max);
         controller.policy = match profile.auto_low_rpm {
             Some(low_rpm) => AutoPolicy::Mb3(Some(Calibration {
                 limits: profile.pm25_limits,
@@ -109,6 +118,13 @@ impl Controller {
         match self.policy {
             AutoPolicy::Mb3(_) => Rpm::RPM_PER_HZ,
             AutoPolicy::Profile(_) => 1,
+        }
+    }
+
+    fn brightness_max(&self) -> u8 {
+        match self.policy {
+            AutoPolicy::Mb3(_) => BRIGHTNESS_MAX,
+            AutoPolicy::Profile(profile) => profile.brightness_max,
         }
     }
 
@@ -254,7 +270,7 @@ impl Controller {
             }
             Request::SetChildLock(v) => next.child_lock = v,
             Request::SetBuzzer(v) => next.buzzer = v,
-            Request::SetBrightness(v) if v <= BRIGHTNESS_MAX => next.brightness = v,
+            Request::SetBrightness(v) if v <= self.brightness_max() => next.brightness = v,
             _ => return Err(Reject::OutOfRange),
         }
         self.requested |= field(r);

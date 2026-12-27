@@ -8,7 +8,7 @@ the entire pair.
 
 | Profile | Climate bus, SCL/SDA | Sensor protocol | Conversion wait | MIIO temperature / RH |
 | --- | --- | --- | --- | --- |
-| [3H](PINMAP_AC-M6-B01.md) | I2C1 PB6/PB7 | SHT3x periodic | Separate start step | `3:8` / `3:7` |
+| [3H](PINMAP_MB3.md) | I2C1 PB6/PB7 | SHT3x periodic | Separate start step | `3:8` / `3:7` |
 | [Elite](PINMAP_MEB1.md) | I2C3 PA8/PC9 | SHT4x single shot | 20 ms | `3:7` / `3:1` |
 | [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | SHT4x single shot | 10 ms | `3:7` / `3:1` |
 | [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | SHT4x single shot | 10 ms | `3:7` / `3:1` |

@@ -1,7 +1,7 @@
 //! Hardware-independent deadline state, reload math and event priority.
 /// Supervisor polling period in milliseconds.
 pub const SUPERVISOR_PERIOD_MS: u32 = 5;
-/// An open door stops the fan within 50 ms. Drive is removed at most this long after the last completed supervisor step.
+/// Maximum time from the last completed supervisor step to hardware drive cutoff, in ms.
 pub const SUPERVISOR_DEADLINE_MS: u32 = 20;
 /// Timer ticks per millisecond (10 µs tick).
 const TICKS_PER_MS: u32 = 100;

@@ -1,0 +1,96 @@
+//! CortexSim reset entry for the segmented purifier controls.
+//! ../sim.x reserves the first SRAM word and sets the reset vector.
+//! ../../../tests/segmented.rs seeds that word and tests the UART. The MIoT session has no update
+//! handler. crates/miot-session/src/numeric.rs returns the command error.
+//! BoardProfile::key_layout selects Appliance::release behaviour.
+//! No transfer header, installer, loader entry, EEPROM writes or hardware target.
+#![no_std]
+#![no_main]
+mod climate;
+mod display;
+mod radio;
+mod registers;
+use miot_session::Reports;
+use purifier::{Appliance, PolledInputs};
+#[cfg(feature = "mb4")]
+use purifier_boards::MB4 as BOARD;
+#[cfg(feature = "mb4a")]
+use purifier_boards::MB4A as BOARD;
+#[cfg(feature = "rmb1")]
+use purifier_boards::RMB1 as BOARD;
+use registers::{high, read, ticks, waveform};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn reset() -> ! {
+    // Only the simulation peer seeds this word before execution.
+    if read(0x2000_0000) != 0x53494d30 {
+        halt();
+    }
+    registers::clocks();
+    registers::timer();
+    waveform(BOARD.fan_clock, 0);
+    for key in BOARD.keys {
+        registers::input(key, true);
+    }
+    registers::input(BOARD.door, true);
+    registers::input(BOARD.fg, false);
+    if let Some(pin) = BOARD.particle_enable {
+        registers::output(pin, true);
+    }
+    if let Some(pin) = BOARD.held_low {
+        registers::output(pin, false);
+    }
+    let uart = radio::Radio::start(BOARD.radio_uart);
+    let mut reply = radio::Reply::default();
+    let pms = radio::Radio::start(BOARD.pms_uart);
+    let mut state = Appliance::with_segments(&BOARD);
+    let mut sensor = BOARD.climate.map(climate::Sensor::new);
+    let mut panel = None;
+    let mut refresh = 0;
+    let mut link = state.radio_link();
+    let mut reports = Reports::new(&state);
+    let mut now = 0u64;
+    let mut previous = ticks();
+    let mut inputs = PolledInputs::new(high(BOARD.fg));
+    let mut hz = 0;
+    loop {
+        let tick = ticks();
+        now += u64::from(tick.wrapping_sub(previous));
+        previous = tick;
+        state.contact(high(BOARD.door));
+        state.particles(inputs.particles(now, pms.receive()));
+        inputs.feedback(&mut state, now, high(BOARD.fg), hz != 0);
+        state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
+        let demand = state.clock_hz();
+        if demand != hz {
+            hz = demand;
+            waveform(BOARD.fan_clock, hz);
+        }
+        if let Some(sensor) = sensor.as_mut() {
+            sensor.step(now, &mut state);
+        }
+        if now >= refresh {
+            let current = state.display();
+            if panel != Some(current) {
+                display::show(BOARD.panel, current);
+                panel = Some(current);
+            }
+            refresh = now + 50;
+        }
+        if !reply.sending(&uart) {
+            reply.enqueue(match uart.receive() {
+                Some(byte) => reports.receive(&mut link, byte, now, &mut state),
+                None => reports.poll(&mut link, now, &mut state),
+            });
+        }
+    }
+}
+fn halt() -> ! {
+    loop {
+        core::hint::spin_loop()
+    }
+}
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+    halt()
+}

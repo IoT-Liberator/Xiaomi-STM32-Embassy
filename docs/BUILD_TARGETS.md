@@ -1,10 +1,8 @@
 # MCU build targets
 
-Run `cargo xtask` from [the Rust workspace](../mcu/README.md). The board is the
-only choice. Each has one optimized build and the simulator runs its
-packed file. These five OLED images target `thumbv7em-none-eabihf`.
-The [3C and 4 Lite simulations](../sim/segmented/README.md) use
-`thumbv6m-none-eabi` outside packaging and release selection.
+Run `cargo xtask` from [the Rust workspace](../mcu/README.md). Each OLED
+board has one optimized build and the simulator runs its packed file.
+These five images target `thumbv7em-none-eabihf`.
 The selector determines the controller, serial identity, linker map and
 packaging rules.
 
@@ -13,16 +11,24 @@ decides what a release may carry.
 
 | Selector | Application | Peripheral definitions | Embassy timer | Fan output |
 | --- | --- | --- | --- | --- |
-| [mb3](PINMAP_AC-M6-B01.md) | `purifier` | STM32F412RE | TIM2 | TIM5 CH2 |
+| [mb3](PINMAP_MB3.md) | `purifier` | STM32F412RE | TIM2 | TIM5 CH2 |
 | [meb1](PINMAP_MEB1.md) | `purifier` | STM32F412RE | TIM5 | TIM3 CH2 |
 | [mb5](PINMAP_MB5.md) | `purifier` | STM32F103RC | TIM5 | TIM2 CH2 |
 | [vb4](PINMAP_VB4.md) | `purifier` | STM32F103RC | TIM5 | TIM4 CH3 |
 | [za1](PINMAP_ZA1.md) | `purifier` | STM32F103RE | TIM5 | TIM2 CH2 |
 
-The last three selectors use the F103 peripheral descriptions for GD32
+The last three selectors use the STM32F103 peripheral descriptions for GD32
 devices with a Cortex-M4F core. The [board adapter](../mcu/boards/purifier-boards/PORTS.md)
-sets the effective clock rates and peripheral timing. F103 support alone
+sets the effective clock rates and peripheral timing. STM32F103 support alone
 does not configure the GD32 PLL at those rates.
+
+## Segment display simulations
+
+The [simulation build script](../sim/cortexsim/firmware/segmented/build.sh) builds
+`mb4`, `mb4a` and `rmb1` for `thumbv6m-none-eabi` on CortexSim's STM32F0
+Cortex-M0 model. It uses the common purifier application with a passive pin map
+and a [simulation reset entry](../sim/cortexsim/firmware/segmented/src/main.rs).
+These profiles are outside packaging and release selection.
 
 ## Outputs
 

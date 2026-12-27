@@ -4,7 +4,7 @@ All five boards use [one blocking master](../mcu/crates/drivers/i2c-v1/src/maste
 their controllers. The [bus driver](../mcu/boards/purifier-boards/src/drivers/i2c.rs)
 connects that master to the selected peripheral and switches the pins to GPIO
 during recovery. See the pin maps for
-[3H](PINMAP_AC-M6-B01.md), [Elite](PINMAP_MEB1.md), [4](PINMAP_MB5.md),
+[3H](PINMAP_MB3.md), [Elite](PINMAP_MEB1.md), [4](PINMAP_MB5.md),
 [4 Pro](PINMAP_VB4.md) and [Smartmi](PINMAP_ZA1.md).
 
 | Model | Settings memory, tag reader | Climate sensor | Touch keys |

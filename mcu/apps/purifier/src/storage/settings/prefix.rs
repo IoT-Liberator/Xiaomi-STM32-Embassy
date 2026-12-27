@@ -9,21 +9,21 @@ use purifier_storage::layout::{Layout, Property, Stored};
 
 const LAYOUT: Layout = Layout::new(MODEL);
 fn requested(app: &Appliance) -> Stored {
-    let extra = app.link.model_state;
+    let extra = app.link().model_state;
     Stored {
-        settings: app.ctl.settings(),
+        settings: app.settings(),
         gestures: extra.gestures,
         plasma: extra.plasma.on,
         plasma_in_sleep: extra.plasma.in_sleep,
         uv: extra.uv,
         ionizer: extra.ionizer,
-        favorite_rpm: app.ctl.favorite_rpm().map(|(rpm, _)| rpm),
+        favorite_rpm: app.controller().favorite_rpm().map(|(rpm, _)| rpm),
     }
 }
 
 /// Only the occupied prefix is needed for decoding and staging changes.
 /// The shared writer confirms each mapped field by reading it back.
-pub(crate) struct Storage {
+pub(crate) struct PrefixSettings {
     target: [u8; LEN],
     snapshot: Option<Stored>,
     favorite_unset: bool,
@@ -34,7 +34,7 @@ pub(crate) struct Storage {
     bus: &'static SharedBus,
 }
 
-impl Storage {
+impl PrefixSettings {
     pub(crate) const fn new(bus: &'static SharedBus) -> Self {
         Self {
             target: [0; LEN],
@@ -55,7 +55,7 @@ impl Storage {
             == Some(true);
         if verified && let Some(s) = Stored::decode(MODEL, &self.target, requested(app)) {
             self.snapshot = Some(s);
-            let extra = &mut app.link.model_state;
+            let extra = &mut app.link_mut().model_state;
             extra.gestures = s.gestures;
             (extra.plasma.on, extra.plasma.in_sleep) = (s.plasma, s.plasma_in_sleep);
             extra.uv = s.uv;
@@ -100,7 +100,9 @@ impl Storage {
         if matches!(MODEL.hardware(), Hardware::Mb5 | Hardware::Vb4)
             && let Some(rpm) = self.snapshot.and_then(|s| s.favorite_rpm)
         {
-            let _ = app.ctl.apply(purifier_core::Request::SetFavoriteRpm(rpm));
+            let _ = app
+                .controller_mut()
+                .apply(purifier_core::Request::SetFavoriteRpm(rpm));
         }
     }
 
@@ -138,7 +140,7 @@ impl Storage {
             changed |= next.update(MODEL, &mut self.target, &previous);
             self.snapshot = Some(next);
         }
-        let extra = &app.link.model_state;
+        let extra = &app.link().model_state;
         if self.favorite_unset && !extra.favorite_unset {
             changed |= next.initialize_favorite(MODEL, &mut self.target);
             self.favorite_unset = false;
@@ -166,7 +168,7 @@ impl Storage {
             }
             self.stats = Some(stats);
         }
-        let country = app.link.model_state.country;
+        let country = app.link().model_state.country;
         if country != self.country
             && let Some(slot) = LAYOUT.slot(Property::Country)
             && let Some(code) = country

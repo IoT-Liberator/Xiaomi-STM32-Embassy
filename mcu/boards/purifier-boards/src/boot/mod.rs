@@ -31,6 +31,9 @@ pub mod handoff;
 pub mod retained_state;
 #[cfg(not(feature = "backup-registers"))]
 #[allow(unsafe_code)]
+pub mod slot_identity;
+#[cfg(not(feature = "backup-registers"))]
+#[allow(unsafe_code)]
 pub mod update_entry;
 
 #[cfg(all(feature = "backup-registers", not(feature = "meb1")))]

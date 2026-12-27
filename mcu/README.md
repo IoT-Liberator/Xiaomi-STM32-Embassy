@@ -14,11 +14,11 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | --- | --- |
 | [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
 | [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
-| [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment board simulations](../sim/segmented/README.md) |
+| [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment board simulations](../sim/cortexsim/firmware/segmented/README.md) |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
 
 `cargo xtask test` runs host tests across eight profiles. `cargo xtask fmt --check`
-checks formatting. `cargo xtask lint` covers the host workspace and all five boards.
+checks formatting. `cargo xtask lint` covers the host workspace and all five OLED boards.
 
 A selector names a product. Products sharing a hardware design reuse its
 [pin map](boards/purifier-boards/src/board/). The [model registry](crates/purifier-models/src/lib.rs)
@@ -47,7 +47,14 @@ those families are implemented. The fan driver under `purifier-boards`
 drives a purifier motor. A standalone fan is a separate appliance. Share
 peripheral drivers and protocol codecs where the hardware and dialect match.
 
-## Scheduling
+The [purifier application](apps/purifier/src/lib.rs) shares the same controller,
+requests and [speed profiles](crates/profiles/src/lib.rs) across seven products.
+`Appliance::with_segments` attaches the [keys](apps/purifier/src/segment_keys.rs),
+[display](apps/purifier/src/segment_display.rs) and [radio session](apps/purifier/src/miot/mod.rs)
+for the 3C and 4 Lite profiles. The [CortexSim entry](../sim/cortexsim/firmware/segmented/src/main.rs)
+binds their passive STM32F0 pin maps and runs their Cortex-M0 ELFs.
+
+## OLED scheduling
 
 The [entry point](apps/purifier/src/main.rs) binds the selected peripherals.
 The [motor task](apps/purifier/src/motor.rs) runs on an interrupt executor.
@@ -62,7 +69,7 @@ shares its [bus](apps/purifier/src/runtime/shared_bus.rs) with the other devices
 at a time. The 3H binding
 handles its loader handoff, calibrated speeds and separate touch bus.
 
-## Selecting a board
+## Selecting an OLED build
 
 The board selects the optimized build. The simulator runs its unsigned
 [packed file](../docs/IMAGE_FORMAT.md#signed-files) and uses the matching
@@ -75,7 +82,7 @@ links a separate binary with its own [clock and pin assignments](../docs/PURIFIE
 The [MIIO link](../docs/LINK_SERVICE.md) is shared. [Extensions](../docs/MIIO_EXTENSIONS.md#applicability)
 depend on the model, sensor and negotiated capabilities.
 
-### Build and simulate any board
+### Build and simulate an OLED board
 
 The [board bindings](boards/purifier-boards/PORTS.md) select TIM2 for
 Embassy time on 3H and TIM5 on the other boards. The 3H drives its fan

@@ -22,7 +22,7 @@ values are excluded from this reference.
 ## 1. 3H device and addressing
 
 The 3H uses an 8192-byte 24C64-class device on I2C1 (PB6/PB7, 100 kHz,
-address `0x50`). See the [3H pin map](PINMAP_AC-M6-B01.md). An address in
+address `0x50`). See the [3H pin map](PINMAP_MB3.md). An address in
 v17 is `page * 32 + offset`. v17 finds the address of a slot ID in a table.
 It probably has 120 entries, for IDs `0x00…0x77`. v17 does not check the
 index. Sections 2 to 4 list every slot with a place of its own.

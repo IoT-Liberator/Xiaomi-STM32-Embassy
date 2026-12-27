@@ -1,5 +1,5 @@
 //! Reset reason, chip identity and running-image metadata reported to the host.
-//! The 3H gets its version from its slot header in update_entry.rs.
+//! The 3H gets its version from its slot header in slot_identity.rs.
 
 /// Power-on reset. The slot loader also treats a brown-out as a fresh start.
 #[cfg(feature = "backup-registers")]

@@ -1,6 +1,6 @@
 # Smartmi Air Purifier pin map (za1)
 
-[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_AC-M6-B01.md) · [Elite](PINMAP_MEB1.md) · [4](PINMAP_MB5.md) · [4 Pro](PINMAP_VB4.md)
+[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_MB3.md) · [Elite](PINMAP_MEB1.md) · [4](PINMAP_MB5.md) · [4 Pro](PINMAP_VB4.md)
 
 **`zhimi.airpurifier.za1` · stock MCU 0021 · application vectors `0x08002000`.**
 The original configures **29 GPIOs** (confirmed). The simulated GD32F30x board uses STM32F103RE

@@ -54,8 +54,8 @@ pub(crate) async fn start(spawner: Spawner) {
         super::identity(cause),
         embassy_time::Instant::now().as_millis(),
     );
-    app.link.set_reboot_cause(cause);
-    app.link.model_state.reset_cause = cause;
+    app.link_mut().set_reboot_cause(cause);
+    app.link_mut().model_state.reset_cause = cause;
 
     #[cfg(hardware = "mb3")]
     let nv_image = {
@@ -90,7 +90,7 @@ pub(crate) async fn start(spawner: Spawner) {
     #[cfg(not(hardware = "mb3"))]
     let (mut store, mut panel) = {
         use crate::{
-            sensors::stream,
+            sensors::particles,
             ui::{display, keys},
         };
         ports.oled_reset(true);
@@ -99,8 +99,8 @@ pub(crate) async fn start(spawner: Spawner) {
         Timer::after_millis(20).await;
         let panel = display::panel();
         spawner.spawn(display::display(ports.take_oled()).expect("display"));
-        spawner.spawn(stream::particle_rx(rx).expect("particle receiver"));
-        let mut store = storage::Storage::new(bus);
+        spawner.spawn(particles::particle_rx(rx).expect("particle receiver"));
+        let mut store = storage::PrefixSettings::new(bus);
         health::step();
         store.load(&mut app).await;
         spawner.spawn(keys::sample(ports.take_keys(), climate_bus).expect("key sampler"));

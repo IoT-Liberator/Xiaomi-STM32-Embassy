@@ -50,7 +50,7 @@ an update to the probe.
 
 | Profile | Checked pins | Positive requests | FG edges | Contact stops | First PSC / ARR / CCR |
 | --- | ---: | ---: | ---: | ---: | --- |
-| [3H (mb3)](../../../docs/PINMAP_AC-M6-B01.md) | 26 | 26 | 225 | 1 | 0 / 577319 / 288660 |
+| [3H (mb3)](../../../docs/PINMAP_MB3.md) | 26 | 26 | 225 | 1 | 0 / 577319 / 288660 |
 | [Elite (meb1)](../../../docs/PINMAP_MEB1.md) | 36 | 25 | 225 | 1 | 71 / 8509 / 4255 |
 | [4 (mb5)](../../../docs/PINMAP_MB5.md) | 31 | 22 | 225 | 2 | 71 / 8927 / 4463 |
 | [4 Pro (vb4)](../../../docs/PINMAP_VB4.md) | 32 | 22 | 225 | 2 | 576 / 1023 / 511 |

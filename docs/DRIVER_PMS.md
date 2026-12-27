@@ -7,7 +7,7 @@ secondary readings and UART commands depend on the product.
 
 | Profile | UART, RX/TX | Accepted headers | PM2.5 property | Additional readings |
 | --- | --- | --- | --- | --- |
-| [3H](PINMAP_AC-M6-B01.md) | USART6 PA12/PA11 | H42, H43, H44 | `3:6` | `91:10…14` |
+| [3H](PINMAP_MB3.md) | USART6 PA12/PA11 | H42, H43, H44 | `3:6` | `91:10…14` |
 | [Elite](PINMAP_MEB1.md) | USART2 PA3/PA2 | H44 | `3:4` | `91:10`, `91:11`, `91:14`, coarse index `3:8`, air band `3:9` |
 | [4](PINMAP_MB5.md) | UART4 PC11/PC10 | H42, H43, H44 | `3:4` | `91:10…14` |
 | [4 Pro](PINMAP_VB4.md) | USART2 PA3/PA2 | H42, H43, H44 | `3:4` | `91:10…14`, coarse index `3:8`, air band `3:9` |
@@ -24,7 +24,7 @@ four profiles also require the high byte to be zero. The
 The product determines what individual words mean.
 
 The [3H receiver](../mcu/crates/purifier-sensors/src/pm.rs) timestamps
-a complete frame. On the other boards the [UART task](../mcu/apps/purifier/src/sensors/stream.rs)
+a complete frame. On the other boards the [UART task](../mcu/apps/purifier/src/sensors/particles/buffered.rs)
 timestamps each batch of up to 32 bytes before queuing it. The
 [parser's caller](../mcu/apps/purifier/src/lib.rs) uses the time of the
 batch containing the final byte. Queue delays cannot make it newer.

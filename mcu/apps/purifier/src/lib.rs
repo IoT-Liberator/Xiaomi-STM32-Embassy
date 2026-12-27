@@ -1,25 +1,32 @@
-//! Control and output policies shared by firmware and host replay.
-//! For the 3C and 4 Lite start at segmented/mod.rs. Their board maps
-//! live in boards/purifier-f0 and their simulator in sim/segmented.
-//! `runtime/control.rs` owns the UART, event loop and Appliance on all five boards.
-//! `Cycle::step` computes demand before output-specific policy. The interrupt
-//! task in `motor.rs` makes the final drive decision on every board.
-//! `model.rs` binds output policies. Contact and tone policy lives in `power_and_tone.rs`.
-//! The model selects a hardware design shared by compatible purifiers.
+//! One Appliance owns the settings and motor demand on every purifier.
+//! Both constructors use purifier_core::Controller and mcu/crates/profiles/src/lib.rs.
+//! OLED boards enter through runtime/ports.rs and run the independent motor
+//! task in motor.rs. The 3C and 4 Lite enter through the CortexSim-only
+//! firmware in sim/cortexsim/firmware/segmented. See segment_keys.rs for
+//! button actions, polled_inputs.rs for feedback, segment_display.rs for
+//! digit RAM and miot/ for radio I/O.
+//! Board maps live together in boards/purifier-boards/src/board/.
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod miot;
 mod model;
 mod outputs;
+mod polled_inputs;
 mod power_and_tone;
-pub mod segmented;
+mod segment_display;
+pub use polled_inputs::PolledInputs;
+mod segment_keys;
 use link_service::{HostLink, Identity, MotorSpeeds, Snapshot};
+use miot::telemetry::Telemetry;
 #[cfg(feature = "board")]
 pub use model::MODEL;
 pub use model::{motor, voice};
 use outputs::{Account, Filter, SensorPower, lights};
 pub use outputs::{Outputs, Stats};
 use product_inputs::{Model, Particles, Reading, Sample};
+use purifier_boards::BoardProfile;
+
 use purifier_core::{
     Controller, Mode, Request, Settings,
     motor::{RpmLimits, RpmSupervisor},
@@ -28,6 +35,8 @@ use purifier_core::{
 use purifier_profiles::Hardware;
 use purifier_profiles::tone::Tone;
 use purifier_runtime::{Cycle, Inputs, Supervisor};
+pub use segment_display::SegmentDisplay;
+use segment_keys::Press;
 
 pub use outputs::Motor as Supply;
 pub use purifier_profiles::wire::product;
@@ -77,15 +86,40 @@ pub struct Decision {
     pub outputs: Outputs,
 }
 
-/// Owns the link, sensor freshness and nominal demand. The motor executor enforces safety.
-pub struct Appliance {
-    /// UART session and negotiated capabilities.
-    pub link: HostLink,
+/// A concrete interface avoids allocating OLED and storage state on an 8 KiB MCU.
+#[derive(Clone)]
+pub struct Appliance<I = Oled> {
     /// The panel and the UART both issue requests to this controller.
-    pub ctl: Controller,
+    ctl: Controller,
+    /// Peripherals and protocol state for the selected interface.
+    io: I,
+}
+
+impl<I> Appliance<I> {
+    fn from_profile(
+        io: I,
+        settings: Settings,
+        speeds: &'static purifier_core::profile::SpeedProfile,
+    ) -> Self {
+        Self {
+            ctl: Controller::for_profile(settings, speeds).expect("invalid purifier profile"),
+            io,
+        }
+    }
+
+    /// The last accepted requests, before the independent motor interlocks.
+    pub fn settings(&self) -> Settings {
+        self.ctl.settings()
+    }
+}
+
+/// OLED interface with a persistent settings store and a dedicated motor executor.
+pub struct Oled {
+    /// UART session and negotiated capabilities.
+    link: HostLink,
     model: Model,
     /// Sensor freshness, Auto and protocol deadlines owned by the control task.
-    pub cycle: Cycle,
+    cycle: Cycle,
     pm: Particles,
     latest: Option<(u64, Sample)>,
     climate: Option<(u64, Reading)>,
@@ -115,19 +149,53 @@ pub struct Appliance {
 }
 
 impl Appliance {
+    /// OLED tasks share a link and a controller. The segment panel accepts
+    /// power only through its interlocked key and numeric property handlers.
+    pub fn controls(&mut self) -> (&mut Controller, &mut HostLink) {
+        (&mut self.ctl, &mut self.io.link)
+    }
+
+    /// The active calibration and curve state for storage and reporting.
+    pub fn controller(&self) -> &Controller {
+        &self.ctl
+    }
+
+    /// Calibration and input access for the OLED runtime.
+    pub fn controller_mut(&mut self) -> &mut Controller {
+        &mut self.ctl
+    }
+
+    /// The state visible to display and storage tasks.
+    pub fn link(&self) -> &HostLink {
+        &self.io.link
+    }
+
+    /// UART and control share the same negotiated link.
+    pub fn link_mut(&mut self) -> &mut HostLink {
+        &mut self.io.link
+    }
+
+    /// Earliest sensor, control or link deadline in milliseconds.
+    pub fn deadline(&self, now: purifier_core::Instant) -> u64 {
+        self.io.cycle.deadline(now, self.io.link.next_deadline_ms())
+    }
+
+    /// Feed the single-sensor path through the same cycle as dual-input units.
+    pub fn step(&mut self, inputs: Inputs) -> purifier_runtime::Effects {
+        self.io
+            .cycle
+            .step(inputs, None, &mut self.ctl, &mut self.io.link)
+    }
+
     /// Build a stopped controller. Motor timing values are our choice,
     /// pending per-board qualification. No settings have been applied yet.
     pub fn new(model: Model, identity: Identity, now: u64) -> Self {
         let p = product(model);
-        let (mut link, ctl) = (
-            HostLink::new(identity, now, model),
-            Controller::for_profile(DEFAULTS, p.speeds).unwrap(),
-        );
+        let mut link = HostLink::new(identity, now, model);
         outputs_allowed(model, &mut link);
         use purifier_core::air::{PM_STALE_MS, TH_STALE_MS};
-        Self {
+        let io = Oled {
             link,
-            ctl,
             model,
             cycle: Cycle::new(now, PM_STALE_MS, TH_STALE_MS),
             pm: Particles::new(model),
@@ -152,21 +220,22 @@ impl Appliance {
             held_for_update: false,
             key_pressed: false,
             next_second: 0,
-        }
+        };
+        Self::from_profile(io, DEFAULTS, p.speeds)
     }
 
     /// The plasma key of the Elite.
     pub fn toggle_plasma(&mut self) {
         let mode = self.ctl.settings().mode;
-        let runs = self.link.model_state.plasma.runs(mode == Mode::Sleep);
-        self.link.switch_plasma(!runs, mode);
+        let runs = self.io.link.model_state.plasma.runs(mode == Mode::Sleep);
+        self.io.link.switch_plasma(!runs, mode);
     }
 
     /// Default settings. Each is stored as any change is. The Elite goes on running
     /// if it was on, as with its original firmware. Counters and the filter stay.
     pub fn factory_reset(&mut self) {
         let d = DEFAULTS;
-        let power = if self.model.hardware() == Hardware::Meb1 {
+        let power = if self.io.model.hardware() == Hardware::Meb1 {
             self.ctl.settings().power
         } else {
             d.power
@@ -183,83 +252,83 @@ impl Appliance {
             // Smartmi has no fan levels.
             let _ = self.ctl.apply(request);
         }
-        outputs_allowed(self.model, &mut self.link);
-        self.link.model_state.gestures = false;
+        outputs_allowed(self.io.model, &mut self.io.link);
+        self.io.link.model_state.gestures = false;
     }
 
     /// Resolve storage exactly once, before enabling operator inputs.
     pub fn restore(&mut self, settings: Option<Settings>) {
-        if self.settled {
+        if self.io.settled {
             return;
         }
         if let Some(valid) =
-            settings.and_then(|s| Controller::for_profile(s, product(self.model).speeds))
+            settings.and_then(|s| Controller::for_profile(s, product(self.io.model).speeds))
         {
             self.ctl = valid;
         }
-        self.settled = true;
+        self.io.settled = true;
     }
 
     /// The settings memory cannot be read or holds nothing this board knows.
     pub fn storage_failed(&mut self) {
-        self.storage_fault = true;
+        self.io.storage_fault = true;
     }
 
     /// A responding reader alone does not establish that a tag is present.
     pub fn tag_present(&mut self, present: bool) {
-        self.tag_present = present;
+        self.io.tag_present = present;
     }
 
     const fn fourth_generation(&self) -> bool {
-        matches!(self.model.hardware(), Hardware::Mb5 | Hardware::Vb4)
+        matches!(self.io.model.hardware(), Hardware::Mb5 | Hardware::Vb4)
     }
 
     /// The use on a tag that took the password. True: write [`Self::filter_use`]
     /// to it.
     pub fn tag_read(&mut self, uid: [u8; 7], use_s: u32) -> bool {
-        self.tag_present = true;
-        self.filter.read(uid, use_s)
+        self.io.tag_present = true;
+        self.io.filter.read(uid, use_s)
     }
 
     /// Pages 4 to 7 of the tag that was read last.
     pub fn tag_pages(&mut self, pages: [u8; 16]) {
-        self.filter.describe(pages);
+        self.io.filter.describe(pages);
     }
 
     /// No tag, or none that can be read.
     pub fn tag_missing(&mut self) {
-        self.tag_present = false;
-        self.filter.lost();
+        self.io.tag_present = false;
+        self.io.filter.lost();
     }
 
     /// The counters of the 4 and 4 Pro as they were stored.
     pub fn restore_stats(&mut self, stats: Stats) {
-        self.account.stats = Some(stats);
+        self.io.account.stats = Some(stats);
     }
 
     /// The counters to store. None without a memory for them.
     #[must_use]
     pub fn stats(&self) -> Option<Stats> {
-        self.account.stats
+        self.io.account.stats
     }
 
     /// Weighted use of the filter in seconds.
     #[must_use]
     pub fn filter_use(&self) -> u32 {
-        self.filter.use_s()
+        self.io.filter.use_s()
     }
 
     /// A scan of a known tag has ended, well or not. The next is due after the
     /// usual time.
     pub fn tag_written(&mut self) {
-        self.filter.written();
+        self.io.filter.written();
     }
 
     /// Pair an outstanding use update with the tag that earned it.
     #[must_use]
     pub fn pending_tag_write(&self) -> Option<([u8; 7], u32)> {
-        if self.filter.write_due() {
-            Some((self.filter.tag()?.uid, self.filter.use_s()))
+        if self.io.filter.write_due() {
+            Some((self.io.filter.tag()?.uid, self.io.filter.use_s()))
         } else {
             None
         }
@@ -267,103 +336,104 @@ impl Appliance {
 
     /// The tag has to be read now: a door was closed, or its use is behind.
     pub fn take_scan(&mut self) -> bool {
-        core::mem::take(&mut self.rescan) || self.filter.write_due()
+        core::mem::take(&mut self.io.rescan) || self.io.filter.write_due()
     }
 
     /// Whether a tag was read since a door was last open.
     #[must_use]
     pub fn tag_known(&self) -> bool {
-        self.filter.known()
+        self.io.filter.known()
     }
 
     /// A key had an effect. Only the Smartmi has a tone for that.
     pub fn key_pressed(&mut self) {
-        self.key_pressed = true;
+        self.io.key_pressed = true;
     }
 
     /// Process a complete or fragmented MIIO line.
     pub fn receive(&mut self, now: u64, bytes: &[u8]) {
-        self.link.on_bytes(now, bytes, &mut self.ctl);
+        self.io.link.on_bytes(now, bytes, &mut self.ctl);
     }
 
     /// Timestamp at checksum completion, independently of host polling.
     pub fn particle_byte(&mut self, now: u64, byte: u8) {
-        if let Some(value) = self.pm.push(byte) {
-            self.extra = link_service::Particles {
+        if let Some(value) = self.io.pm.push(byte) {
+            self.io.extra = link_service::Particles {
                 pm1: value.pm1,
                 pm10: value.pm10,
                 fan: value.fan,
-                ..self.extra
+                ..self.io.extra
             };
-            self.latest = Some((now, value));
+            self.io.latest = Some((now, value));
         }
     }
 
     /// A failed transaction leaves the previous sample to expire.
     pub fn climate(&mut self, now: u64, reading: Reading) {
-        self.climate = Some((now, reading));
+        self.io.climate = Some((now, reading));
     }
 
     /// Apply the contact history and the latest sample from the motor executor.
     pub fn control(&mut self, now_ms: u64, contacts: u8, feedback: Feedback) -> Decision {
         let mut supervisor = feedback.supervisor;
         supervisor.now.door_open = contacts != 0;
-        if self.settled {
+        if self.io.settled {
             self.contacts(contacts);
         }
         let set = self.ctl.settings();
-        let line = self.pm.line(now_ms);
-        let scheduled = self.sensor.step(
+        let line = self.io.pm.line(now_ms);
+        let scheduled = self.io.sensor.step(
             now_ms,
-            self.settled && set.power && !self.latched,
+            self.io.settled && set.power && !self.io.latched,
             set.brightness > 0,
         );
         let sensor = line.hold.unwrap_or(scheduled);
-        self.extra.serial = self.pm.serial();
-        self.extra.kind = self.pm.kind().map(drv_pms::Kind::header);
-        let mut reading = self.latest.take();
+        self.io.extra.serial = self.io.pm.serial();
+        self.io.extra.kind = self.io.pm.kind().map(drv_pms::Kind::header);
+        let mut reading = self.io.latest.take();
         let received_frame = reading.is_some();
         if let Some((_, sample)) = reading {
-            self.held = Some(sample);
-            self.sensor.frame();
-        } else if self.sensor.dead() {
-            self.held = None;
-        } else if !self.sensor.awaited(now_ms) {
+            self.io.held = Some(sample);
+            self.io.sensor.frame();
+        } else if self.io.sensor.dead() {
+            self.io.held = None;
+        } else if !self.io.sensor.awaited(now_ms) {
             // Asleep, or just awake: the last reading stands.
-            reading = self.held.map(|sample| (now_ms, sample));
+            reading = self.io.held.map(|sample| (now_ms, sample));
         }
         let inputs = Inputs {
             now_ms,
-            nv_handed_over: self.settled,
+            nv_handed_over: self.io.settled,
             supervisor,
             pm: reading.map(|(at, v)| (at, v.pm25)),
             pm_held: reading.is_some() && !received_frame,
             climate: self
+                .io
                 .climate
                 .take()
                 .map(|(at, r)| (at, (r.temp_decic, r.rh_permille))),
         };
-        let effect = self.cycle.step(
+        let effect = self.io.cycle.step(
             inputs,
             reading.and_then(|(at, s)| s.coarse.map(|v| (at, v))),
             &mut self.ctl,
-            &mut self.link,
+            &mut self.io.link,
         );
-        let p = product(self.model).speeds;
-        self.link.model_state.coarse = effect.air.coarse;
-        self.link.model_state.band = p.band(effect.air).and_then(|b| u8::try_from(b).ok());
+        let p = product(self.io.model).speeds;
+        self.io.link.model_state.coarse = effect.air.coarse;
+        self.io.link.model_state.band = p.band(effect.air).and_then(|b| u8::try_from(b).ok());
         let fine = purifier_core::profile::AirSample {
             coarse: None,
             ..effect.air
         };
-        self.link.model_state.pm_band = p.band(fine).and_then(|b| u8::try_from(b).ok());
-        if now_ms >= self.next_second {
-            self.next_second = now_ms.saturating_add(1000);
-            let hold = &mut self.link.model_state.air_hold;
+        self.io.link.model_state.pm_band = p.band(fine).and_then(|b| u8::try_from(b).ok());
+        if now_ms >= self.io.next_second {
+            self.io.next_second = now_ms.saturating_add(1000);
+            let hold = &mut self.io.link.model_state.air_hold;
             *hold = hold.saturating_sub(1).max(0);
             if set.power {
-                let rpm = self.speed.map_or(0, Rpm::get);
-                self.account.second(p, rpm, effect.air.pm25);
+                let rpm = self.io.speed.map_or(0, Rpm::get);
+                self.io.account.second(p, rpm, effect.air.pm25);
             }
         }
         let settings = self.ctl.settings();
@@ -371,69 +441,69 @@ impl Appliance {
         if self.fourth_generation() {
             // The band stays while the unit is off.
             if let Some((rpm, [low, medium, _])) = requested.zip(p.manual_rpm) {
-                self.link.model_state.speed_band = Some(match rpm.get() {
+                self.io.link.model_state.speed_band = Some(match rpm.get() {
                     v if v <= low => 1,
                     v if v <= medium => 2,
                     _ => 3,
                 });
             }
-            self.link.model_state.favorite_rpm = self.ctl.favorite_rpm();
+            self.io.link.model_state.favorite_rpm = self.ctl.favorite_rpm();
         }
         if self.fourth_generation() && requested.is_some() {
             // The first half-second uses Favorite 0 on both boards. Without a
             // readable tag no mode runs faster than 600.
-            if now_ms.saturating_sub(*self.started.get_or_insert(now_ms)) < 500 {
+            if now_ms.saturating_sub(*self.io.started.get_or_insert(now_ms)) < 500 {
                 requested = Rpm::new(p.sleep_rpm);
-            } else if !self.tag_present && requested.is_some_and(|rpm| rpm.get() > 600) {
+            } else if !self.io.tag_present && requested.is_some_and(|rpm| rpm.get() > 600) {
                 requested = Rpm::new(600);
             }
         }
         if requested.is_none() {
-            self.started = None;
+            self.io.started = None;
         }
         let speed = feedback.applied;
-        self.speed = speed;
-        self.link.observe_standstill(feedback.stopped);
-        self.link.model_state.grille_open = contacts & 2 != 0;
-        let extra = &self.link.model_state;
+        self.io.speed = speed;
+        self.io.link.observe_standstill(feedback.stopped);
+        self.io.link.model_state.grille_open = contacts & 2 != 0;
+        let extra = &self.io.link.model_state;
         // Only with a running fan behind closed covers, whatever the original allows.
-        let charged = self.settled
+        let charged = self.io.settled
             && settings.power
             && requested.is_some()
             && contacts == 0
-            && !self.link.update_hold();
+            && !self.io.link.update_hold();
         let mut outputs = Outputs {
             ionizer: charged && (extra.ionizer || extra.plasma.runs(settings.mode == Mode::Sleep)),
             uv: charged && extra.uv,
             sensor,
             ..Outputs::default()
         };
-        if let Some(hours) = self.link.model_state.filter_set.take() {
-            self.filter.set_hours(hours);
+        if let Some(hours) = self.io.link.model_state.filter_set.take() {
+            self.io.filter.set_hours(hours);
         }
-        let band = self.link.model_state.band.unwrap_or_default();
-        self.filter.step(now_ms, settings.power, band);
-        self.link.model_state.filter_days = self.filter.days_left();
-        self.link.model_state.tag = self.filter.tag();
-        self.link.model_state.running_s = self.account.running_s();
-        self.link.model_state.cleaned = self.account.stats.map(|s| (s.volume, s.mean()));
-        self.latched = supervisor.now.latched;
-        if self.settled {
+        let band = self.io.link.model_state.band.unwrap_or_default();
+        self.io.filter.step(now_ms, settings.power, band);
+        self.io.link.model_state.filter_days = self.io.filter.days_left();
+        self.io.link.model_state.tag = self.io.filter.tag();
+        self.io.link.model_state.running_s = self.io.account.running_s();
+        self.io.link.model_state.cleaned = self.io.account.stats.map(|s| (s.volume, s.mean()));
+        self.io.latched = supervisor.now.latched;
+        if self.io.settled {
             outputs.tone = self.tone(contacts);
         }
         // Dark until the settings are known, and while an update is under way.
-        if self.settled && !self.link.update_hold() {
-            let on = settings.power && !self.latched;
-            let band = self.link.model_state.band;
-            outputs.lights = lights(self.model, on, settings.brightness, band);
+        if self.io.settled && !self.io.link.update_hold() {
+            let on = settings.power && !self.io.latched;
+            let band = self.io.link.model_state.band;
+            outputs.lights = lights(self.io.model, on, settings.brightness, band);
         }
-        self.contacts = contacts;
+        self.io.contacts = contacts;
         if self.fourth_generation() {
-            self.link.model_state.filter_missing = self.filter.missing();
+            self.io.link.model_state.filter_missing = self.io.filter.missing();
             if settings.power {
-                self.rail = true;
+                self.io.rail = true;
             }
-            outputs.rail = self.rail;
+            outputs.rail = self.io.rail;
             outputs.ask = line.send;
         }
         let snapshot = Snapshot {
@@ -441,17 +511,17 @@ impl Appliance {
             stall_backoff: supervisor.now.stall_backoff,
             latched: supervisor.now.latched,
             pm25: effect.air.pm25,
-            pm_fault: effect.pm_fault && (self.sensor.awaited(now_ms) || self.sensor.dead()),
-            filter: self.filter.life(),
+            pm_fault: effect.pm_fault && (self.io.sensor.awaited(now_ms) || self.io.sensor.dead()),
+            filter: self.io.filter.life(),
             temp: effect.th.map(|t| t.0),
             rh: effect.th.map(|t| t.1),
             th_fault: effect.th_fault,
             curve: Some(link_service::curve_state(&self.ctl, effect.curve_out)),
-            nvm_fault: self.storage_fault,
+            nvm_fault: self.io.storage_fault,
             particles: if effect.air.pm25.is_some() {
-                self.extra
+                self.io.extra
             } else {
-                self.extra.stale()
+                self.io.extra.stale()
             },
             motor: feedback.measured.map(|rpm| MotorSpeeds {
                 rpm,
@@ -464,5 +534,108 @@ impl Appliance {
             snapshot,
             outputs,
         }
+    }
+}
+
+/// Two-key segment display with numeric MIoT and volatile settings.
+/// The simulator supplies the contact, tachometer edges and sensor readings.
+#[derive(Clone)]
+pub struct SegmentPanel {
+    board: &'static BoardProfile,
+    keys: [Press; 2],
+    open: bool,
+    stalled: bool,
+    pm: Option<u16>,
+    climate: Option<(i16, u8)>,
+    telemetry: Telemetry,
+    event: Option<(u16, u16)>,
+    display_enabled: bool,
+    wake_display: bool,
+    temperature_unit: u8,
+    filter_reset: bool,
+}
+
+impl Appliance<SegmentPanel> {
+    /// Start with volatile settings only. EEPROM writes await validation of the records.
+    pub fn with_segments(board: &'static BoardProfile) -> Self {
+        let speeds = board.speeds;
+        let settings = Settings {
+            brightness: speeds.brightness_max,
+            favorite_level: (speeds.favorite_rpm.len() - 1) as u8,
+            ..DEFAULTS
+        };
+        let io = SegmentPanel {
+            board,
+            keys: [Press::Released; 2],
+            open: false,
+            stalled: false,
+            pm: None,
+            climate: None,
+            telemetry: Telemetry::new(board),
+            event: None,
+            display_enabled: true,
+            wake_display: false,
+            temperature_unit: 1,
+            filter_reset: false,
+        };
+        Self::from_profile(io, settings, speeds)
+    }
+
+    /// An opening cancels the last power request even with locked controls.
+    pub fn contact(&mut self, open: bool) {
+        if open && !self.io.open {
+            if self.indexed() {
+                self.io.telemetry.filter_contact_opened = true;
+            }
+            if self.settings().power && self.reports_enabled() {
+                self.io.event = Some((9, 3));
+            }
+            self.power(false);
+        }
+        self.io.open = open;
+    }
+
+    /// Inhibit remote restarts until a local acknowledgement.
+    pub fn stall(&mut self) {
+        self.io.stalled = true;
+        self.power(false);
+        if self.reports_enabled() {
+            self.io.event = Some((9, 1));
+        }
+    }
+
+    fn power(&mut self, on: bool) {
+        let power = on && !self.io.open && !self.io.stalled;
+        if power != self.settings().power {
+            self.schedule_power_report(power);
+            let _ = self.ctl.apply(Request::SetPower(power));
+        }
+        if !self.settings().power {
+            self.io.wake_display = false;
+            for key in &mut self.io.keys {
+                if matches!(key, Press::Held(_)) {
+                    *key = Press::Cancelled;
+                }
+            }
+        }
+    }
+
+    /// Validated PM2.5 in micrograms per cubic metre. None means unavailable.
+    pub fn particles(&mut self, pm: Option<u16>) {
+        self.io.pm = pm;
+    }
+
+    /// Temperature in whole degrees C and relative humidity in percent.
+    pub fn environment(&mut self, climate: Option<(i16, u8)>) {
+        self.io.climate = climate;
+    }
+
+    /// The simulator checks its contact and lost-feedback latch on every pass.
+    /// The controller computes the same nominal demand as for a timer on an OLED board.
+    pub fn clock_hz(&mut self) -> u16 {
+        if self.io.open || self.io.stalled {
+            return 0;
+        }
+        self.ctl.demand_hz(self.io.telemetry.now_ms, self.io.pm)
     }
 }

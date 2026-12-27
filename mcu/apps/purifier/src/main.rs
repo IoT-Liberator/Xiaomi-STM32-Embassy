@@ -1,5 +1,5 @@
 //! OLED firmware entry. The 3C and 4 Lite simulation enters the same
-//! package through src/segmented/mod.rs from sim/segmented/src/main.rs.
+//! Appliance via with_segments in lib.rs from sim/cortexsim/firmware/segmented/src/main.rs.
 //! `apps/purifier/build.rs` resolves the Cargo feature
 //! to a product, then sets `cfg(hardware)` for that product's board.
 //! The 3H loader enters through boot/slot_entry.rs before main. Its linker

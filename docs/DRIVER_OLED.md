@@ -31,7 +31,7 @@ the bus configuration. DMA frees the CPU
 during transmission. The display task awaits completion before reusing
 the frame. Sensor and motor tasks can continue during a transfer.
 
-The [3H board](PINMAP_AC-M6-B01.md) has been observed with flex markings
+The [3H board](PINMAP_MB3.md) has been observed with flex markings
 `OEL1M6034FPC-A1-E` and `XL-C 19371`. J6 exposes no frame-sync signal.
 
 ## Framebuffer and addressing

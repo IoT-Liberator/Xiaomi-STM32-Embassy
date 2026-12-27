@@ -35,7 +35,7 @@ struct Profile {
 
 impl Profile {
     fn new(id: &'static str) -> Self {
-        // The F0 simulation targets have no installable slot profile.
+        // The STM32F0 simulation targets have no installable slot profile.
         let model = firmware_scenarios::segmented_model(id).unwrap_or_else(|| {
             harness::profile::product(id.parse::<Model>().expect("board")).model_line
         });
@@ -136,7 +136,7 @@ impl Profile {
             .map_err(|_| "invalid product image")?;
             board.mcu.stop_on_strict = false;
             if !original && p.chip.family == cortexsim_core::chip::Family::Stm32F0 {
-                firmware_scenarios::enable_f0_simulation(&mut board.mcu);
+                firmware_scenarios::seed_segment_panel_marker(&mut board.mcu);
             }
             let source = if original {
                 Some((
