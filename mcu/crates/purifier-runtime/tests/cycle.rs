@@ -132,9 +132,9 @@ fn an_update_request_stops_a_running_fan() {
 
 #[test]
 fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
+    use drv_pms::CoarseIndex;
     use purifier_core::{Mode, profile::Rpm};
     use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
-    use purifier_sensors::pm::CoarseIndex;
     for (product, sleep) in [(&MEB1, 470), (&MB5, 450), (&VB4, 490), (&ZA1, 420)] {
         let mut initial = purifier_boards::boot_settings();
         initial.mode = Mode::Sleep;
@@ -340,9 +340,9 @@ fn held_display_readings_do_not_keep_auto_above_its_silence_target() {
 
 #[test]
 fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
+    use drv_pms::CoarseIndex;
     use purifier_core::{Mode, Settings};
     use purifier_profiles::wire::VB4;
-    use purifier_sensors::pm::CoarseIndex;
 
     let mut ctl = Controller::for_profile(
         Settings {

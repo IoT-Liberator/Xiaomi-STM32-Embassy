@@ -24,7 +24,7 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 | --- | --- | --- | --- | --- |
 | PA0 | Out | GPIO PP | `GPIO` | Particle sensor control, high while the unit is on |
 | PA1 | Out | GPIO PP | `GPIO` | Strikes the chime, 6 ms high for each note |
-| PA2 | Out | AF7 PP, very high | `USART2_TX` | Particle sensor TX mux, transmitter disabled |
+| PA2 | Out | AF7 PP, very high | `USART2_TX` | Particle sensor TX mux, stock TE clear, Rust TE set |
 | PA3 | In | AF7 PP, very high | `USART2_RX` | Particle sensor frames, 9600 baud |
 | PA5 | In | Input, pull-up | `EXTI5` | Open contact, high = stop. Both edges in stock, rising in Rust |
 | PA7 | Out | AF9 PP | `TIM14_CH1` | Pitch of the [chime](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi) |
@@ -82,7 +82,11 @@ belongs to the backlight pin pair.
 ## Buses and panel
 
 - USART1 carries MIIO. USART2 receives [particle frames](DRIVER_PMS.md)
-  on PA3. Its TX pad is mapped even though TE is clear. The stock
+  on PA3. Firmware 0057 maps PA2 but leaves TE clear. Rust enables both
+  TE and RE at 9600 8N1 for [Cubic identification](DRIVER_PMS.md#h43-identity-and-calibration).
+  The register probe checks this after pin setup. A connector TX trace
+  and a real H43 reply remain unverified. PA0 follows the supply schedule
+  and is never pulsed for recovery. The stock
   diagnostic port uses USART6 at 115200 baud. Rust reserves that pair.
 - I2C1 at 400 kHz serves the [EEPROM](DRIVER_EEPROM.md) at `0x50` and
   [RFID](DRIVER_RFID.md) at `0x28`. The [reader selection](../mcu/apps/purifier/src/storage/tag_task.rs)

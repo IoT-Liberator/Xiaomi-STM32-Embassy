@@ -43,3 +43,14 @@ Physical qualification also needs connector tracing, signal levels, fan
 command and feedback scaling, and stop timing. The passive profile provides
 simulation routing. Loader entry, installation, backup and stock restore
 require separate evidence.
+
+## Particle UART evidence
+
+Application 0058 enabled USART1 TX and RX. Its simulated board lacked
+an assigned particle control line, so the probe observed PA1, PA5, PA7 and
+PB0 directly. PA1 stayed low. PA5, PA7 and PB0 went high about 1.2 ms
+after startup and stayed high across Sleep, Auto, 65 s off, restart, 70 s
+without measurements and subsequent recovery. A separate boot with no
+stream did not identify a recovery output. PA7 remains unassigned.
+The [candidate](DRIVER_PMS.md) sends H43 Wake over the UART and waits
+for passive recovery if Wake fails. It never switches an unknown supply.

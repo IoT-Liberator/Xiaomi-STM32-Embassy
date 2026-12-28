@@ -1,0 +1,21 @@
+[workspace]
+
+[package]
+name = "particle-diagnostics-sim"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+drv-pms = { path = "../../../../mcu/crates/drivers/pms" }
+particle-diagnostics = { path = "../../../../mcu/crates/particle-diagnostics" }
+purifier-boards = { path = "../../../../mcu/boards/purifier-boards" }
+purifier-models = { path = "../../../../mcu/crates/purifier-models" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = 1

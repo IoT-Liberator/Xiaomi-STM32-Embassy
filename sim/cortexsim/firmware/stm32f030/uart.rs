@@ -29,8 +29,22 @@ impl Uart {
         Self(uart)
     }
 
+    /// One status snapshot keeps an error associated with its byte.
+    /// PE, FE, NF and ORE use the same positions in ISR and ICR.
+    pub fn receive_checked(&self) -> Result<Option<u8>, u32> {
+        let status = read(self.0 + ISR);
+        let byte = (status & (1 << 5) != 0).then(|| read(self.0 + RDR) as u8);
+        let errors = status & 15;
+        if errors == 0 {
+            Ok(byte)
+        } else {
+            write(self.0 + 0x20, errors);
+            Err(errors)
+        }
+    }
+
     pub fn receive(&self) -> Option<u8> {
-        (read(self.0 + ISR) & (1 << 5) != 0).then(|| read(self.0 + RDR) as u8)
+        self.receive_checked().ok().flatten()
     }
 
     /// Callers choose whether to wait or interleave work between bytes.
@@ -40,5 +54,11 @@ impl Uart {
         }
         write(self.0 + TDR, byte.into());
         true
+    }
+
+    /// TC asserts once both TDR and the shift register are empty.
+    #[allow(dead_code, reason = "The radio-only probe needs just TXE.")]
+    pub fn transmit_complete(&self) -> bool {
+        read(self.0 + ISR) & (1 << 6) != 0
     }
 }

@@ -28,7 +28,7 @@ Properties and events have separate namespaces.
 | `91:10` PM1.0 | R N | H42, H44 | H42, H44 | H42, H44 | H42, H44 | H42, H44 | [Word 0](#particle-readings), legacy interpretation on H44 |
 | `91:11` PM10 | R N | H42, H44 | H42, H44 | H42, H44 | H42, H44 | H42, H44 | [Word 2](#particle-readings), legacy interpretation on H44 |
 | `91:12` sensor fan | R | H42 | H42 | H42 | H42 | H42 | Raw speed word of the particle sensor's internal fan |
-| `91:13` sensor serial | R | H43 | — | H43 | H43 | — | Requires a successful sensor identity reply |
+| `91:13` sensor serial | R | H43 | H43 | H43 | H43 | H43 | Requires a successful sensor identity reply |
 | `91:14` sensor kind | R | Yes | Yes | Yes | Yes | Yes | `"H42"`, `"H43"` or `"H44"` |
 | `91:15` coarse index | R | H44 | H44 | H44 | H44 | H44 | Unitless, 1…100, fresh frames only |
 | `91:20` pairing code | W | Both pages | Both pages | Both pages | Both pages | QR page only | [QR and manual digits](#4-pairing-and-window-timer) on the OLED |
@@ -38,6 +38,7 @@ Properties and events have separate namespaces.
 | `91:31` set curve | W | Yes | Yes | Yes | Yes | Yes | Replace one Auto or Sleep curve in RAM |
 | `91:32` conditional mode | W | Yes | Yes | Yes | Yes | Yes | Match generation, curve revision and starting state |
 | `91:33` conditional settings | W | Yes | Yes | Yes | Yes | No Manual | [Generation required](#5-curves-and-conditional-settings) |
+| `91:40–46` particle diagnostics | R or W | Yes | Yes | Yes | Yes | Yes | [Capture and status](PARTICLE_DIAGNOSTICS.md), active operations require a separate local grant |
 | `event_occured 91 1` | Event | Both keys or back | Two keys or rear | Two keys or rear | Two keys or rear | Two keys | Ask the extended host to open commissioning |
 | Wider PM2.5 after probe | R N | `3:6` to 1000 | — | — | — | — | Only 3H changes its existing wire limit |
 | `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |
@@ -56,7 +57,7 @@ request three seconds of identify feedback.
 ```text
 get_down
 down get_properties 91 2 91 3
-result 91 2 0 99 91 3 0 0
+result 91 2 0 227 91 3 0 0
 ok
 
 get_down
@@ -114,7 +115,7 @@ a fabricated zero. Check `91:3` and refresh `91:2` if a sensor becomes stale.
 ### Capability bits
 
 [HostLink::build_property_state](../mcu/crates/link-service/src/host_link/property_state.rs) builds the mask from
-the current snapshot. The common value is **99** (1 + 2 + 32 + 64).
+the current snapshot. With a ready curve and no sensor fields the OLED value is **227** (1 + 2 + 32 + 64 + 128).
 
 | Mask value | Meaning | Availability |
 |---:|---|---|
@@ -125,11 +126,12 @@ the current snapshot. The common value is **99** (1 + 2 + 32 + 64).
 | 16 | Particle sensor serial | Identified H43 sensor |
 | 32 | Timer-only pairing window | All five |
 | 64 | Identify | All five |
+| 128 | [Particle diagnostics](PARTICLE_DIAGNOSTICS.md) | All five OLED profiles, independent of sensor presence and TX permission |
 
-Typical values are 111 for H42, 115 for H43 after
-identification and 103 for H44. A stale sample removes the reading-dependent
-flags. A cached serial remains available until another kind of sensor replaces the
-identified one, or MCU restart.
+Typical values are 239 for H42, 243 for H43 after
+identification and 231 for H44. A stale sample removes the reading-dependent
+flags. A cached serial is hidden as soon as the frame header or version byte differs from the
+identified sensor. A confirmed replacement or MCU restart clears the old identity.
 
 ### Particle readings
 
@@ -144,7 +146,7 @@ encoded for `91:13` as 20 quoted lower-case hex digits in big-endian word order.
 
 `91:14` names the header byte. It has no value before the first valid frame,
 then survives silence and changes on the first valid frame of another kind.
-Three consecutive frames confirm a replacement for H43 identification.
+Three consecutive frames with a new header or version confirm a replacement for H43 identification.
 A different header immediately hides the H43 serial. On Elite, 4, 4 Pro and Smartmi, readings can stand through
 sensor sleep and warm-up under the [same rules as PM2.5](DRIVER_PMS.md#frame-and-freshness).
 

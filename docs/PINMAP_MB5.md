@@ -99,3 +99,10 @@ and contact interrupts. See [board checks](../mcu/boards/purifier-boards/PORTS.m
 for reproduction and [simulation tests](../sim/cortexsim/README.md)
 for application behavior. These are simulator results. Physical wiring,
 external bias, motor response and connector order require separate evidence.
+
+## Particle UART evidence
+
+The 0023 pin configuration enables TX and RX. The [Cubic driver](DRIVER_PMS.md#recovery-and-sleep)
+tries Wake on UART4 first. A missing measurement permits the existing
+1.1 s low pulse on PA15. The simulation tests the timing and resumption
+separately. The electrical role and physical efficacy still need confirmation.

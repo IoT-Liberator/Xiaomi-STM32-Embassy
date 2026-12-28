@@ -935,6 +935,7 @@ version = "0.9.4"
 dependencies = [
  "miio-device",
  "pairing-qr",
+ "particle-diagnostics",
  "proptest",
  "purifier-core",
  "purifier-profiles",
@@ -1057,6 +1058,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "particle-diagnostics"
+version = "0.9.4"
+dependencies = [
+ "drv-pms",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1087,7 +1095,6 @@ dependencies = [
  "drv-sht4x",
  "libm",
  "purifier-profiles",
- "purifier-sensors",
 ]
 
 [[package]]
@@ -1132,6 +1139,7 @@ dependencies = [
  "link-service",
  "miio-device",
  "miot-session",
+ "particle-diagnostics",
  "product-inputs",
  "purifier-boards",
  "purifier-core",
@@ -1191,12 +1199,12 @@ dependencies = [
 name = "purifier-runtime"
 version = "0.9.4"
 dependencies = [
+ "drv-pms",
  "embassy-futures",
  "link-service",
  "purifier-boards",
  "purifier-core",
  "purifier-profiles",
- "purifier-sensors",
 ]
 
 [[package]]
@@ -1205,14 +1213,12 @@ version = "0.9.4"
 dependencies = [
  "drv-clrc663",
  "drv-ee24",
- "drv-pms",
  "drv-sht3x",
  "drv-sht4x",
  "embassy-futures",
  "embassy-sync",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
- "embedded-io-async 0.7.0",
  "purifier-core",
 ]
 

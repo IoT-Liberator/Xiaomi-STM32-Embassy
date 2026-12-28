@@ -2,15 +2,18 @@
 //! A stalled polling loop cannot enforce a deadline. The OLED hardware gate
 //! and interrupt executor remain mandatory on every installable image.
 use crate::{Appliance, SegmentPanel};
+use drv_pms::{CoarseIndex, Driver, LengthCheck};
 use purifier_core::{Fresh, Instant, freshness::PM_STALE_MS};
-use purifier_sensors::pm::CoarseIndex;
 
 /// Keep receive buffers and edge timestamps outside the radio's cloned state.
 pub struct PolledInputs {
     /// The minute history belongs to the sampling loop. Cloning the ring
     /// in MIoT write and report snapshots would exhaust the 8 KiB SRAM.
     pub(super) curve: purifier_runtime::CurveRun,
-    parser: drv_pms::Parser,
+    driver: Driver,
+    /// None is idle. An empty pending slice awaits the final stop bit.
+    tx: Option<&'static [u8]>,
+    tx_since: u64,
     particles: Fresh<(u16, Option<CoarseIndex>)>,
     last_edge_ms: u64,
     feedback_high: bool,
@@ -21,7 +24,10 @@ impl PolledInputs {
     pub fn new(feedback_high: bool) -> Self {
         Self {
             curve: purifier_runtime::CurveRun::new(0),
-            parser: drv_pms::Parser::new(),
+            // No qualified GPIO recovery on these boards. PA8 is an enable.
+            driver: Driver::new(LengthCheck::LowByte, None),
+            tx: None,
+            tx_since: 0,
             particles: Fresh::new(PM_STALE_MS),
             last_edge_ms: 0,
             feedback_high,
@@ -31,18 +37,51 @@ impl PolledInputs {
     /// Only a complete, validated reading renews the common particle lifetime.
     pub fn particles(&mut self, now_ms: u64, byte: Option<u8>) -> Option<(u64, u16)> {
         let now = Instant::from_millis(now_ms);
-        if let Some(frame) = byte.and_then(|byte| {
-            self.parser
-                .push_measurement(byte, drv_pms::LengthCheck::LowByte)
-        }) {
-            self.particles.update(
-                now,
-                (frame.reported_pm25(), CoarseIndex::from_frame(&frame)),
-            );
+        if let Some(sample) = byte.and_then(|b| self.driver.push(now_ms, b)) {
+            let pm = if sample.raw.kind() == drv_pms::Kind::H42 {
+                sample.raw.reported_pm25()
+            } else {
+                sample.pm25
+            };
+            self.particles.update(now, (pm, sample.coarse));
         }
         self.particles
             .current_sample(now)
             .map(|(at, (pm, _))| (at.as_millis(), pm))
+    }
+
+    /// Poll before RX so an answer already in RDR can follow completion on
+    /// the same pass. TXE admits one byte, TC starts the response window.
+    /// Both stages share the nonblocking 60 ms deadline for this command.
+    pub fn particle_tx(
+        &mut self,
+        now: u64,
+        send: impl FnOnce(u8) -> bool,
+        complete: impl FnOnce() -> bool,
+    ) {
+        if self.tx.is_none() {
+            self.tx = self.driver.poll(now).send;
+            self.tx_since = now;
+        }
+        let Some(bytes) = self.tx else {
+            return;
+        };
+        if now.saturating_sub(self.tx_since) >= 60 {
+            self.tx = None;
+            self.driver.transmitted(now, false);
+        } else if let Some((&byte, remaining)) = bytes.split_first() {
+            if send(byte) {
+                self.tx = Some(remaining);
+            }
+        } else if complete() {
+            self.tx = None;
+            self.driver.transmitted(now, true);
+        }
+    }
+
+    /// The UART reported a framing, noise, parity or overrun error.
+    pub fn particle_error(&mut self) {
+        self.driver.uart_error();
     }
 
     /// The Auto floor expires with the same frame as the fine reading.

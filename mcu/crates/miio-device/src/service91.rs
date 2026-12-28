@@ -112,6 +112,8 @@ pub mod capabilities {
     pub const WINDOW_INDICATOR: u16 = 32;
     /// 91:21, identify.
     pub const IDENTIFY: u16 = 64;
+    /// 91:40–46, particle diagnostics. This bit grants no UART privileges.
+    pub const PARTICLE_DIAGNOSTICS: u16 = 128;
 }
 
 /// The service 91 values a `properties_changed` carries, each `None` when it is not sent.
@@ -160,11 +162,11 @@ pub(crate) fn service91_merge(into: &mut Service91Report, sent: Service91Report)
 /// Whether a service 91 id is in `MIIO_EXTENSIONS.md` §3.
 #[must_use]
 pub const fn service91_listed(piid: u16) -> bool {
-    matches!(piid, 1..=7 | 10..=15 | 20 | 21 | 30..=33)
+    matches!(piid, 1..=7 | 10..=15 | 20 | 21 | 30..=33 | 40..=46)
 }
 
-/// Whether a service 91 id is written (91:20, 91:21 and 91:31–91:33).
+/// Whether a service 91 id is writable.
 #[must_use]
 pub const fn service91_writable(piid: u16) -> bool {
-    matches!(piid, 20 | 21 | 31..=33)
+    matches!(piid, 20 | 21 | 31..=33 | 43 | 45)
 }

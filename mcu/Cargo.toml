@@ -24,6 +24,7 @@ members = [
     "crates/miio-device",
     "crates/miot-session",
     "crates/pairing-qr",
+    "crates/particle-diagnostics",
     "crates/product-inputs",
     "crates/profiles",
     "crates/purifier-core",
@@ -84,6 +85,7 @@ drv-ssd1320 = { path = "crates/drivers/ssd1320" }
 drv-ssd1327 = { path = "crates/drivers/ssd1327" }
 purifier-ui = { path = "crates/ui" }
 pairing-qr = { path = "crates/pairing-qr" }
+particle-diagnostics = { path = "crates/particle-diagnostics" }
 # MIT; no heap, no unsafe. QR codes of the pairing screen.
 qrcodegen-no-heap = "=1.8.1"
 purifier-models = { path = "crates/purifier-models" }

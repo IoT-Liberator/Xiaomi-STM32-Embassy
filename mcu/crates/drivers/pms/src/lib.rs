@@ -1,12 +1,10 @@
-//! Frames of the particle sensors, found in a byte stream.
-//! [`Parser::push_measurement`] checks framing, checksum and sensor status.
-//! [`LengthCheck`] controls the high length byte. A framing or checksum
-//! failure advances the search by one byte. A complete frame with a
-//! rejected status is consumed without renewing the measurement.
-//! [`Reading::compatibility_pm10`] supplies the numeric field for Matter.
-//! [`Reading::physical_pm10`] requires a known mass layout. H44's separate
-//! Auto index is decoded by `crates/purifier-sensors/src/pm.rs`.
-//! [`stock_h42`] is the conversion for header-0x42 sensors on every board.
+//! [`Driver`] owns the particle stream, Cubic identity and control state.
+//! Feed one byte at a time through [`Driver::push`], call [`Driver::poll`]
+//! for nonblocking UART and line requests and report each TX completion.
+//! [`Parser`] validates 32-byte frames and recovers from malformed data.
+//! [`Reading::capabilities`] identifies physical channels. [`CoarseIndex`]
+//! carries the control index separately from [`Reading::compatibility_pm10`]
+//! for service 91. [`stock_h42`] is the shared reporting conversion.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -17,7 +15,14 @@
     clippy::arithmetic_side_effects
 )]
 
+mod channels;
+mod control;
 pub mod cubic;
+mod driver;
+
+pub use channels::{Capabilities, CoarseIndex};
+pub use control::{Line, State};
+pub use driver::{Driver, Sample};
 
 /// Frame length in bytes.
 pub const FRAME_LEN: usize = 32;
@@ -55,13 +60,11 @@ impl Kind {
 /// Number of 16-bit data words between the length field and the checksum.
 pub const WORDS: usize = 13;
 
-/// One validated frame: the sensor kind and its 13 data words, as sent (big-endian on the wire).
-///
-/// Word layout (Plantower PMS5003 manual V2.3, Appendix I; see `PMS5003_UART.md`): 0–2 PM1.0, PM2.5
-/// and PM10 at CF=1, 3–5 the same in the atmospheric environment, 6–11 particle counts per 0.1 L
-/// above 0.3, 0.5, 1.0, 2.5, 5.0 and 10 µm, 12 reserved (high byte: version, low byte: error code on
-/// the sensors seen so far). Availability depends on the frame kind. H44 keeps the legacy
-/// service 91 mapping for the PM1.0 and PM10 words, whose mass interpretation is provisional.
+/// A validated frame with all 13 big-endian words in wire order.
+/// Words 0–2 are the conventional CF=1 fields. The interpretation of the
+/// remaining words varies by sensor. See [`Reading::capabilities`] before
+/// using them. The service 91 compatibility fields remain available on
+/// H44 even though their mass interpretation is provisional.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reading {
     kind: Kind,
@@ -69,7 +72,7 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// A reading with only the PM2.5 (CF=1) word set; for tests, tools and simulation.
+    /// A fixture with only the PM2.5 (CF=1) word set.
     #[must_use]
     pub const fn new(kind: Kind, pm25: u16) -> Self {
         Self {
@@ -99,8 +102,8 @@ impl Reading {
     const fn has_compatibility_fields(&self) -> bool {
         matches!(self.kind, Kind::H42 | Kind::H44)
     }
-    /// Raw PM2.5 at CF=1 (word 1, bytes 6–7), µg/m³; every kind sends it. Use
-    /// [`Reading::reported_pm25`] for what the 3H reports.
+    /// Raw PM2.5 at CF=1 (word 1, bytes 6–7), µg/m³. Use
+    /// [`Reading::reported_pm25`] for the capped H42 reporting conversion.
     #[must_use]
     pub fn pm25(&self) -> u16 {
         self.word(1)
@@ -118,19 +121,6 @@ impl Reading {
     pub fn compatibility_pm10(&self) -> Option<u16> {
         self.has_compatibility_fields().then(|| self.word(2))
     }
-    /// Physical PM10 at CF=1, µg/m³, from a frame with a known layout.
-    /// A generic H44 header does not establish the concentration layout.
-    #[must_use]
-    pub fn physical_pm10(&self) -> Option<u16> {
-        matches!(self.kind, Kind::H42).then(|| self.word(2))
-    }
-    /// Speed of the sensor's own fan, in the sensor's unit (about 620 while running). Only the
-    /// header-0x42 sensor sends it, in word 3 where the manual puts atmospheric PM1.0: it rises
-    /// after power-up and falls to 0 while the fan is held still.
-    #[must_use]
-    pub fn fan_speed(&self) -> Option<u16> {
-        matches!(self.kind, Kind::H42).then(|| self.word(3))
-    }
     /// High byte of the reserved word (byte 28): a version on the sensors seen so far (`0x9A` on
     /// the header-0x42 sensor, `0x80` on the header-0x43 one).
     #[must_use]
@@ -143,7 +133,7 @@ impl Reading {
         self.word(12).to_be_bytes()[1]
     }
 
-    /// PM2.5 of the 3H in µg/m³. An H42 reading is converted by [`stock_h42`], except that
+    /// PM2.5 in µg/m³ for the capped reporting contract. An H42 reading is converted by [`stock_h42`], except that
     /// 0 and 1 stay as they are and nothing is above [`REPORTED_MAX`]. H43 and H44 return
     /// the raw concentration.
     #[must_use]
@@ -155,11 +145,10 @@ impl Reading {
     }
 }
 
-/// Highest PM2.5 value reported for a header-0x42 sensor: the most the display and MIIO show.
+/// Upper bound used by the capped H42 reporting contract.
 pub const REPORTED_MAX: u16 = 999;
 
-/// The conversion of the originals for header-0x42 sensors, before display limits
-/// (as in the 3H's firmware 17):
+/// The original H42 conversion before display limits is
 /// `0.38 × raw / (0.62 - 0.0003 × raw)`, and 999 from 1000 on.
 ///
 /// The three exact results reflect floating-point truncation in the original
@@ -185,7 +174,7 @@ pub fn stock_h42(raw: u16) -> u16 {
     }
 }
 
-/// Validate exactly one frame. The 3H accepts any high length byte when
+/// Validate exactly one frame. A permissive receiver accepts any high byte when
 /// the checksum covers it. See docs/DRIVER_PMS.md for the profile rules.
 #[must_use]
 pub fn decode(frame: &[u8; FRAME_LEN]) -> Option<Reading> {
@@ -230,16 +219,42 @@ pub fn encode(reading: Reading) -> [u8; FRAME_LEN] {
     f
 }
 /// Which length bytes a receiver checks in addition to the checksum.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LengthCheck {
-    /// The 3H and segment receivers accept any checksum-covered high byte.
+    /// Accept any checksum-covered high byte.
     LowByte,
-    /// The buffered receivers require the full length 0x001c.
+    /// Require the full length 0x001c.
     BothBytes,
 }
 
-/// Streaming parser with resynchronisation; holds at most one frame.
+/// Cumulative measurement parser statistics, saturating at u32::MAX.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    /// Complete measurements accepted after status validation.
+    pub valid: u32,
+    /// Complete candidates with an invalid checksum.
+    pub checksum: u32,
+    /// Rejected measurement length fields.
+    pub length: u32,
+    /// Failed header, length or checksum candidates requiring resynchronisation.
+    pub resync: u32,
+    /// Discontinuities reported by the UART adapter.
+    pub uart_errors: u32,
+}
+
+enum Candidate {
+    Pending,
+    Complete(Reading),
+    Noise,
+    BadHeader,
+    BadLength,
+    BadChecksum,
+}
+
+/// Streaming parser with resynchronisation. Holds at most one frame.
+#[derive(Clone, Debug)]
 pub struct Parser {
+    stats: Stats,
     buf: [u8; FRAME_LEN],
     len: usize,
 }
@@ -248,6 +263,13 @@ impl Parser {
     #[must_use]
     pub const fn new() -> Self {
         Self {
+            stats: Stats {
+                valid: 0,
+                checksum: 0,
+                length: 0,
+                resync: 0,
+                uart_errors: 0,
+            },
             buf: [0; FRAME_LEN],
             len: 0,
         }
@@ -257,33 +279,58 @@ impl Parser {
         self.push_frame(byte, LengthCheck::LowByte)
     }
 
-    fn push_frame(&mut self, byte: u8, length: LengthCheck) -> Option<Reading> {
-        if let Some(slot) = self.buf.get_mut(self.len) {
-            *slot = byte;
-            self.len = self.len.saturating_add(1);
-        }
-        if self.len < FRAME_LEN {
-            return None;
-        }
-        // Reject an impossible length before consuming the frame. The next
-        // header may already be in the buffer, even if the checksum matches.
-        if (length == LengthCheck::LowByte || self.buf.get(2) == Some(&0))
-            && let Some(r) = decode(&self.buf)
-        {
-            self.len = 0;
-            Some(r)
-        } else {
-            self.buf.copy_within(1.., 0);
-            self.len = FRAME_LEN.saturating_sub(1);
-            None
+    fn candidate(&self, length: LengthCheck) -> Candidate {
+        let bytes = self.buf.get(..self.len).unwrap_or_default();
+        match bytes {
+            [] => Candidate::Pending,
+            [head, ..] if Kind::from_header(*head).is_none() => Candidate::Noise,
+            [_, marker, ..] if *marker != 0x4d => Candidate::BadHeader,
+            [_, _, high, low, ..]
+                if *low != 0x1c || (length == LengthCheck::BothBytes && *high != 0) =>
+            {
+                Candidate::BadLength
+            }
+            _ if self.len < FRAME_LEN => Candidate::Pending,
+            _ => decode(&self.buf).map_or(Candidate::BadChecksum, Candidate::Complete),
         }
     }
+
+    fn push_frame(&mut self, byte: u8, length: LengthCheck) -> Option<Reading> {
+        *self.buf.get_mut(self.len)? = byte;
+        self.len = self.len.saturating_add(1);
+        // Keep any viable prefix nested in a rejected candidate.
+        loop {
+            let rejection = self.candidate(length);
+            match rejection {
+                Candidate::Pending => return None,
+                Candidate::Complete(reading) => {
+                    self.len = 0;
+                    return Some(reading);
+                }
+                Candidate::BadChecksum => {
+                    self.stats.checksum = self.stats.checksum.saturating_add(1)
+                }
+                Candidate::BadLength => self.stats.length = self.stats.length.saturating_add(1),
+                Candidate::Noise | Candidate::BadHeader => {}
+            }
+            if !matches!(rejection, Candidate::Noise) {
+                self.stats.resync = self.stats.resync.saturating_add(1);
+            }
+            self.buf.copy_within(1..self.len, 0);
+            self.len = self.len.saturating_sub(1);
+        }
+    }
+
     /// Deliver only usable measurements. Preserve raw frames through
     /// `push` for diagnostics. A nonzero status is unqualified on H42/H43,
     /// whereas H44 uses this byte to select a secondary channel layout.
     pub fn push_measurement(&mut self, byte: u8, length: LengthCheck) -> Option<Reading> {
         let reading = self.push_frame(byte, length)?;
-        (reading.kind() == Kind::H44 || reading.error() == 0).then_some(reading)
+        if reading.kind() != Kind::H44 && reading.error() != 0 {
+            return None;
+        }
+        self.stats.valid = self.stats.valid.saturating_add(1);
+        Some(reading)
     }
 
     /// Drop buffered bytes.

@@ -1,5 +1,18 @@
 //! Particle frames, sensor identity, power and loss of readings.
+//! dialogue.rs also runs from segmented.rs. diagnostics.rs talks through
+//! the normal radio link. The separate particle_diagnostics.rs exercises
+//! temporary authorization on a simulation-only RAM probe.
 mod harness;
+
+#[path = "particles/dialogue.rs"]
+mod dialogue;
+#[path = "particles/oled.rs"]
+mod oled;
+#[path = "harness/particle_uart.rs"]
+mod particle_uart;
+
+#[path = "particles/diagnostics.rs"]
+mod bridge;
 
 #[path = "particles/frames.rs"]
 mod frames;
@@ -81,4 +94,32 @@ fn only_complete_frames_with_a_good_checksum_replace_the_reading() {
     u.run(3500);
     assert_eq!(u.get(service, field), "120", "failed to resynchronize");
     assert_eq!(u.resets(), 0);
+}
+
+mod cubic {
+    crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        oled::calibration_and_replacement,
+        oled::passive_and_silent,
+    } }
+}
+
+mod diagnostics {
+    crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        bridge::passive_capture_preserves_every_byte,
+        bridge::radio_cannot_grant_transmit_authority,
+        bridge::capture_observes_identification_and_hot_swap,
+        bridge::unattended_overflow_preserves_the_interlock,
+    } }
+}
+
+mod recovery {
+    crate::scenarios! { [mb3, mb5, vb4] {
+        oled::ignored_wake_requires_a_full_pulse,
+    } }
+}
+
+mod standby {
+    crate::scenarios! { [meb1, mb5, vb4, za1] {
+        oled::sleep_precedes_power_down_and_wake_follows_enable,
+    } }
 }

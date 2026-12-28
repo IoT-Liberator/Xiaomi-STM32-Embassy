@@ -22,7 +22,7 @@ pub struct Outputs {
     /// Duty of the lights in percent, in the order of the board.
     pub lights: [u8; LAMPS],
     /// Bytes for the particle sensor.
-    pub ask: Option<[u8; 4]>,
+    pub ask: Option<particle_diagnostics::Packet>,
     /// The ionizer, on Elite its plasma stage.
     pub ionizer: bool,
     /// The Elite's motor may turn. Low from an open contact on.

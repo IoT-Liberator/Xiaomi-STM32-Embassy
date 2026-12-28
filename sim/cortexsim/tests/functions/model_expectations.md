@@ -25,7 +25,7 @@ See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves
 | `91:7` where the last run stopped | yes | yes | yes | yes | yes |
 | `91:10`, `91:11` PM1.0 and PM10 | yes | yes | yes | yes | yes |
 | `91:12` fan of the particle sensor | yes | yes | yes | yes | yes |
-| `91:13` serial number of the particle sensor | yes | S | yes | yes | S |
+| `91:13` serial number of the particle sensor | yes | yes | yes | yes | yes |
 | `91:14` kind of particle sensor | yes | yes | yes | yes | yes |
 | `91:15` fresh H44 index | yes | yes | yes | yes | yes |
 | `91:20` pairing code on the display | yes | yes | yes | yes | yes |
@@ -50,6 +50,5 @@ See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves
 
 - **I** This model has no ionizer.
 - **K** The keys of this model have no light of their own.
-- **S** The controller receives H43 readings without requesting its identity.
 - **T** The original of this model does not count them.
 - **U** This model has no UV lamp.

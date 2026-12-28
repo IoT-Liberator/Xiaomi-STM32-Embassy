@@ -69,8 +69,9 @@ pub fn model_line() -> bool {
 pub fn capabilities() -> bool {
     let mut u = Unit::new(Setup::default());
     u.on();
-    // H44 adds PM1.0/PM10 to the four base functions. It has no fan
-    // telemetry or serial number. An unavailable value is distinct from
+    // The OLED base includes passive particle diagnostics (bit 128). H44
+    // adds the PM1.0/PM10 compatibility fields, with no fan or serial.
+    // An unavailable value is distinct from
     // an unknown property, or a request to change a read-only property.
     assert_eq!(u.get(91, 14), r#""H44""#);
     assert_eq!(u.get(91, 12), "-4004");
@@ -78,7 +79,7 @@ pub fn capabilities() -> bool {
     assert_eq!(u.get(91, 8), "-4001");
     assert_eq!(u.set(91, 8, "0"), -4003);
     assert_eq!(u.set(91, 2, "0"), -4002);
-    u.get(91, 2) == "103"
+    u.get(91, 2) == "231"
 }
 
 #[test]
@@ -177,10 +178,7 @@ pub fn serial_number_of_the_particle_sensor() -> bool {
     });
     u.on();
     let value = u.get(91, 13);
-    if matches!(u.id, "meb1" | "za1") {
-        assert_eq!(u.get(91, 14), r#""H43""#);
-        assert_eq!(value, "-4004", "passive H43 reception has no serial number");
-    }
+    assert_eq!(u.get(91, 14), r#""H43""#);
     value == r#""00000001000200030004""#
 }
 

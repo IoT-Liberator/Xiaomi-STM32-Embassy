@@ -345,3 +345,61 @@ fn the_last_stop_shows_dashes_for_what_is_not_known() {
         );
     }
 }
+
+#[test]
+fn particle_diagnostics_bind_the_hex_reply_to_one_get() {
+    let v = view();
+    let mut dev = Device::new(0, *b"0100");
+    ready(&mut dev, &v);
+    assert!(!dev.set_diagnostic_reply(&[0]));
+    for piid in [40, 41, 42, 44, 46] {
+        let now = dev.next_deadline_ms();
+        assert_eq!(pull(&mut dev, now, &v), "get_down\r");
+        dev.push(now, format!("down get_properties 91 {piid}\r").as_bytes());
+        assert_eq!(dev.diagnostic_get(), Some(piid));
+        assert!(!dev.set_diagnostic_reply(&[0; 61]));
+        assert!(dev.set_diagnostic_reply(&[0xde; 60]));
+        assert!(!dev.set_diagnostic_reply(&[0x01]));
+        assert_eq!(
+            pull(&mut dev, now, &v),
+            format!("result 91 {piid} 0 \"{}\"\r", "de".repeat(60))
+        );
+        dev.push(now, b"ok\r");
+    }
+    let now = dev.next_deadline_ms();
+    assert_eq!(get(&mut dev, &v, now, "91 44"), "result 91 44 -4004\r");
+    let now = dev.next_deadline_ms();
+    assert_eq!(
+        get(&mut dev, &v, now, "91 44 91 15"),
+        "result 91 44 -4004 91 15 0 39\r"
+    );
+}
+
+#[test]
+fn particle_diagnostics_reject_mixed_invalid_and_truncated_writes() {
+    for (fields, valid) in [
+        (format!("91 43 \"{}\"", "aF".repeat(48)), true),
+        ("91 45 \"aF\"".into(), true),
+        (format!("91 43 \"{}\"", "aF".repeat(49)), false),
+        ("91 43 \"af\" 91 45 \"00\"".into(), false),
+        ("91 43 \"af\" 91 21 3".into(), false),
+        ("91 43 \"\"".into(), false),
+        ("91 45 \"A\"".into(), false),
+        ("91 43 \"g0\"".into(), false),
+        ("91 43 90".into(), false),
+        ("91 41 \"aF\"".into(), false),
+    ] {
+        let v = view();
+        let mut dev = Device::new(0, *b"0100");
+        let now = ready(&mut dev, &v) + POLL_MS;
+        assert_eq!(pull(&mut dev, now, &v), "get_down\r");
+        dev.push(now, format!("down set_properties {fields}\r").as_bytes());
+        let mut decoded = [0; 48];
+        let length = dev.diagnostic_write(&mut decoded);
+        assert_eq!(length.is_some(), valid, "{fields}");
+        if let Some(len) = length {
+            assert_eq!(len, if fields.starts_with("91 43") { 48 } else { 1 });
+            assert!(decoded[..len].iter().all(|&b| b == 0xaf));
+        }
+    }
+}

@@ -1,5 +1,5 @@
 //! Frames of the particle sensors: decoding, encoding, and finding them in a stream.
-use drv_pms::{FRAME_LEN, Kind, Parser, Reading, decode, encode};
+use drv_pms::{CoarseIndex, FRAME_LEN, Kind, Parser, Reading, decode, encode};
 use proptest::prelude::*;
 
 fn reading(kind: Kind, pm25: u16) -> Reading {
@@ -315,4 +315,35 @@ fn strict_length_rejection_recovers_a_valid_frame_inside_the_false_candidate() {
         .into_iter()
         .find_map(|b| parser.push_measurement(b, drv_pms::LengthCheck::BothBytes));
     assert_eq!(result, decode(&valid));
+}
+
+#[test]
+fn the_coarse_index_is_limited_to_1_through_100() {
+    assert_eq!(CoarseIndex::from_raw(0).get(), 1);
+    assert_eq!(CoarseIndex::from_raw(101).get(), 100);
+}
+
+#[test]
+fn only_h44_has_an_index_and_its_status_selects_the_layout() {
+    for (kind, status, upper, expected) in [
+        (Kind::H42, 0, 80, None),
+        (Kind::H43, 1, 80, None),
+        (Kind::H44, 0, 80, Some(8)),
+        (Kind::H44, 2, 80, Some(8)),
+        (Kind::H44, 1, 80, Some(39)),
+        (Kind::H44, 0xf1, 81, Some(39)),
+        (Kind::H44, 1, 19, Some(1)),
+        (Kind::H44, 1, u16::MAX, Some(100)),
+    ] {
+        let mut words = [0; 13];
+        words[1] = 20;
+        words[2] = upper;
+        words[3] = 8;
+        words[12] = status;
+        let frame = Reading::from_words(kind, words);
+        assert_eq!(
+            CoarseIndex::from_frame(&frame).map(CoarseIndex::get),
+            expected
+        );
+    }
 }

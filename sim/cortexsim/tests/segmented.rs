@@ -182,28 +182,38 @@ fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
     run(&mut b, 22_000);
     assert_eq!(b.fan.borrow().clock_hz(), target_hz);
     // Hold calibrated PM2.5 at 74 throughout, including H42 raw 115.
-    // Only the H44 selector can raise demand. Its difference of 60 yields
-    // index 39, whereas the direct word 8 would add no floor.
+    // H44 raises the floor in either layout. A difference of 60 yields
+    // index 39 even when the direct word is 8. Also send 39 directly.
     let floor = if id == "rmb1" { 379 } else { 425 };
-    for (header, raw, status, expected) in [
-        (0x44, 74, 1, floor),
-        (0x43, 74, 0, target_hz),
-        (0x44, 74, 1, floor),
-        (0x42, 115, 0, target_hz),
+    // The pinned peripheral stops after any Cubic request. This passive
+    // replacement has no TX wire and keeps sending one frame per second.
+    let peer = sensor_peer(&mut b, id);
+    for (header, raw, direct, status, expected) in [
+        (0x44, 74, 8, 1, floor),
+        (0x43, 74, 8, 0, target_hz),
+        (0x44, 74, 8, 1, floor),
+        (0x42, 115, 8, 0, target_hz),
+        (0x44, 74, 39, 0, floor),
+        (0x42, 115, 8, 0, target_hz),
     ] {
         {
             let mut sensor = b.pms.borrow_mut();
             sensor.header = header;
             sensor.pm25 = raw;
             sensor.pm10 = 134;
-            sensor.words[0] = 8;
+            sensor.words[0] = direct;
             sensor.words[9] = status;
         }
         // The largest step is 58 Hz on 4 Lite. Allow for a full frame
         // interval and the slower downward ramp of 369 Hz in 35.2 s.
-        run(&mut b, 9000);
+        let frame = b.pms.borrow().frame();
+        for _ in 0..9 {
+            peer.send(b.now_ps(), &frame);
+            run(&mut b, 1000);
+        }
         assert_eq!(b.fan.borrow().clock_hz(), expected, "{id} H{header:02x}");
     }
+    assert_eq!(peer.sent(), particle_uart::DIALOGUE.concat());
     assert_eq!(b.fan.borrow().run_episodes, 1);
     b.set_guard(true);
     run(&mut b, 125);
@@ -357,4 +367,81 @@ fn exercise(id: &str, target_hz: u32) {
     interrupted_power_press(id, false);
     interrupted_power_press(id, true);
     local_auto_without_radio_replies(id, target_hz);
+    cubic(id);
+}
+
+#[path = "particles/dialogue.rs"]
+mod dialogue;
+#[path = "harness/particle_uart.rs"]
+mod particle_uart;
+
+impl dialogue::Appliance for ProductBoard {
+    fn advance(&mut self, ms: u64) {
+        run(self, ms)
+    }
+    fn now_ps(&mut self) -> u64 {
+        ProductBoard::now_ps(self)
+    }
+    fn pm(&mut self) -> String {
+        let result = reply(self, "get_properties 3 4");
+        let value = result
+            .strip_prefix("result 3 4 ")
+            .expect("wrong PM property");
+        value.strip_prefix("0 ").unwrap_or(value).into()
+    }
+    fn running(&mut self) -> bool {
+        self.fan.borrow().clock_hz() > 0
+    }
+    fn trip(&mut self) {
+        self.set_guard(true);
+        for latency in 1..=20 {
+            run(self, 1);
+            if self.fan.borrow().clock_hz() == 0 {
+                eprintln!(
+                    "Particle UART interlock: {} stop within {latency} ms",
+                    self.product.id
+                );
+                break;
+            }
+        }
+    }
+}
+
+fn sensor_peer(b: &mut ProductBoard, id: &str) -> particle_uart::Peer {
+    // The simulator has no PMS control pin on 4 Lite. Also observe the
+    // unassigned outputs directly, including the possible shared supply.
+    let unassigned: &[(u8, u8)] = if id == "rmb1" {
+        &[(0, 1), (0, 5), (0, 7), (1, 0)]
+    } else {
+        &[]
+    };
+    particle_uart::Peer::replace(&mut b.devices, &b.pms, unassigned)
+}
+
+fn cubic(id: &str) {
+    for active in [true, false] {
+        let mut b = start(id, true);
+        // The execution permit owns the first word. The linker rejects
+        // static data on this image, leaving the rest for the stack.
+        let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_0004, 0x2000_2000);
+        let peer = sensor_peer(&mut b, id);
+        run(&mut b, 3600);
+        ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+        run(&mut b, 2000);
+        assert!(b.fan.borrow().clock_hz() > 0);
+        assert!(peer.sent().is_empty());
+        peer.clear();
+        let mut session = dialogue::Session {
+            board: &mut b,
+            peer,
+            pulse_ms: None,
+        };
+        if active {
+            session.calibration_and_replacement();
+        } else {
+            session.passive_and_silent();
+        }
+        assert_eq!(b.ee.borrow().data_writes, 0);
+        stack.report(id, &b.mcu);
+    }
 }

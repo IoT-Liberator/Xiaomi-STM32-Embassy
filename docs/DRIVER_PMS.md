@@ -1,24 +1,29 @@
 # Particulate sensors
 
-All seven purifiers accept 32-byte H42, H43 and H44 frames at
-9600 bit/s, 8N1. The [shared parser](../mcu/crates/drivers/pms/src/lib.rs)
-recovers framing one byte at a time after a failed candidate.
-The latest valid header selects the channels. Board wiring determines whether
-the MCU can query an H43. The radio protocol determines which properties the
-factory host can read.
+The [shared driver](../mcu/crates/drivers/pms/src/driver.rs) accepts H42, H43
+and H44 streams and runs the same Cubic identification sequence on all
+seven purifiers. It uses UART at 9600 bit/s, 8N1. The
+[board layer](../mcu/boards/purifier-boards/src/lib.rs) supplies the
+available recovery pulse. A supply enable alone is insufficient to qualify
+a recovery line. All eight profiles assume both UART directions for the
+candidate. Pin configuration cannot establish a physical TX connection.
 
-| Profile | UART, RX/TX | H43 operation | PM2.5 property | Additional readings |
+| Profile | MCU UART, TX/RX | GPIO fallback after H43 Wake | PM2.5 property | Additional readings |
 | --- | --- | --- | --- | --- |
-| [3H](PINMAP_MB3.md) | USART6 PA12/PA11 | Query and resume | `3:6` | `91:10…15` |
-| [Elite](PINMAP_MEB1.md) | USART2 PA3/PA2 | Receive | `3:4` | `91:10…12`, `91:14…15`, coarse index `3:8`, air band `3:9` |
-| [4](PINMAP_MB5.md) | UART4 PC11/PC10 | Query and resume | `3:4` | `91:10…15` |
-| [4 Pro](PINMAP_VB4.md) | USART2 PA3/PA2 | Query and resume | `3:4` | `91:10…15`, coarse index `3:8`, air band `3:9` |
-| [Smartmi](PINMAP_ZA1.md) | UART4 PC11/PC10 | Receive | `3:6` | `91:10…12`, `91:14…15`, separate [gas sensor](DRIVER_TH.md#smartmi-gas-compensation) |
-| [3C](PINMAP_MB4.md) and [revision A](PINMAP_MB4A.md) | USART2 PA3/PA2 | Receive | `3:4` | Numeric MIoT, simulation only |
-| [4 Lite](PINMAP_RMB1.md) | USART1 PA10/PA9 | Receive | `3:4` | Numeric MIoT, simulation only |
+| [3H](PINMAP_MB3.md) | USART6 PA11/PA12 | PA15 low for 1 s, one bench sensor | `3:6` | `91:10…15` |
+| [Elite](PINMAP_MEB1.md) | USART2 PA2/PA3 | None | `3:4` | `91:10…15`, coarse index `3:8`, air band `3:9` |
+| [4](PINMAP_MB5.md) | UART4 PC10/PC11 | PA15 low for 1.1 s, retained timing | `3:4` | `91:10…15` |
+| [4 Pro](PINMAP_VB4.md) | USART2 PA2/PA3 | PA1 low for 1.1 s, retained timing | `3:4` | `91:10…15`, coarse index `3:8`, air band `3:9` |
+| [Smartmi](PINMAP_ZA1.md) | UART4 PC10/PC11 | None | `3:6` | `91:10…15`, separate [gas sensor](DRIVER_TH.md#smartmi-gas-compensation) |
+| [3C](PINMAP_MB4.md) | USART2 PA2/PA3 | None | `3:4` | Numeric MIoT, simulation only |
+| [3C revision A](PINMAP_MB4A.md) | USART2 PA2/PA3 | None | `3:4` | Numeric MIoT, simulation only |
+| [4 Lite](PINMAP_RMB1.md) | USART1 PA9/PA10 | None | `3:4` | Numeric MIoT, simulation only |
 
-Frame compatibility alone cannot establish electrical or mechanical compatibility.
+Service 91 publishes the [available channels](MIIO_EXTENSIONS.md#particle-readings)
+and [diagnostic snapshots and capture](PARTICLE_DIAGNOSTICS.md).
 The segment displays have no secondary bar. Auto still uses the index locally.
+The two 3C revisions have separate board maps. Neither uses PA8 as a recovery
+pulse. No unassigned 4 Lite output is driven for recovery.
 
 ## Frame and freshness
 
@@ -30,13 +35,17 @@ four profiles also require the high byte to be zero. The
 [PMS5003 manual layout](PMS5003_UART.md) describes the baseline frame.
 The header identifies a frame layout. It cannot prove the manufacturer or part number.
 
-The [3H receiver](../mcu/crates/purifier-sensors/src/pm.rs) timestamps
-a complete frame. On the four other OLED boards the [UART task](../mcu/apps/purifier/src/sensors/particles/buffered.rs)
-timestamps each batch of up to 32 bytes before queuing it. The
-[parser's caller](../mcu/apps/purifier/src/lib.rs) uses the time of the
-batch containing the final byte. Queue delays cannot make it newer.
-The [segment input loop](../mcu/apps/purifier/src/polled_inputs.rs) timestamps
-both channels together when the checksum arrives.
+On all five OLED profiles one [UART task](../mcu/apps/purifier/src/sensors/particles.rs)
+owns RX and TX. It stamps batches of up to 32 bytes before queuing them,
+including the batch containing the final checksum byte. Time in the queue
+cannot renew a measurement. The [diagnostic monitor](../mcu/crates/particle-diagnostics/src/lib.rs)
+can record bytes before parsing. The [service 91 diagnostic contract](PARTICLE_DIAGNOSTICS.md)
+distinguishes a raw capture from the last usable frame. Only passive
+diagnostics are available over the current companion UART.
+On the segment controllers the
+[polling adapter](../mcu/apps/purifier/src/polled_inputs.rs) timestamps
+each byte at the UART read and offers one byte per TX register opportunity.
+Both paths use the same frame and command state.
 
 All boards use [`Parser::push_measurement`](../mcu/crates/drivers/pms/src/lib.rs).
 H42 and H43 require status zero before a frame can change the sensor type,
@@ -45,10 +54,10 @@ receiver's conservative policy. The meaning of nonzero H43 status remains
 unconfirmed. H44 uses that byte for layout selection. The raw parser retains
 the status for diagnostics.
 
-When a UART read returns an error, the OLED receiver discards an unfinished
-frame or H43 identity reply. The last complete sample keeps its original
-timestamp. The [buffered task](../mcu/apps/purifier/src/sensors/particles/buffered.rs)
-queues errors in byte order so a pending prefix cannot join a later suffix.
+When a UART read reports an error, the driver discards both incomplete
+measurements and partial H43 replies. The last complete sample keeps its
+original timestamp. The OLED task queues TX completions, RX batches and
+errors in order so a pending prefix cannot join a later suffix.
 [Host replay](../mcu/apps/purifier/tests/replay.rs) exercises two fragments
 that would pass the checksum if joined.
 
@@ -95,41 +104,79 @@ convert both to zero and apply their publication limit on the wire.
 
 ## H43 identity and calibration
 
-On 3H the [PM task](../mcu/apps/purifier/src/sensors/particles.rs) publishes the first
-valid reading before attempting identification. If that first frame is H43,
-it asks the [Cubic PM2008MZ](PM2008M_UART.md) for software version, serial
-number and calibration, waiting up to 500 ms for each answer. The first
-request stops the spontaneous frame stream on the observed sensor. A one-second
-low pulse on PA15 restores it. Neither the Cubic start command nor the
-Plantower active-mode command restored it on that unit.
+[Driver::push](../mcu/crates/drivers/pms/src/driver.rs) delivers the first
+valid H43 reading with its raw PM2.5 before any UART request. On the next
+poll [the command state machine](../mcu/crates/drivers/pms/src/control.rs)
+offers one packet at a time. Each successful write starts a 500 ms interval
+for the matching [Cubic](PM2008M_UART.md) reply. A failed write advances to
+the next operation. The driver accepts measurements during the dialogue.
 
-Later H43 readings use `raw * 100 / coefficient`, truncated, when the
-coefficient is in 70…150. At 115, a raw 2300 becomes 2000. A missing or
-invalid coefficient leaves the raw value unchanged.
+| Read | Request in hex | Required payload after the echoed command |
+| --- | --- | --- |
+| Version | `11 01 1E D0` | 13 printable ASCII bytes |
+| Serial | `11 01 1F CF` | Five big-endian 16-bit words |
+| Calibration | `11 01 07 E7` | One byte in 70…150 |
 
-Another header changes how a frame is read at once. Three frames in a row
-with it count as another sensor: the serial number and the coefficient of the
-old one are dropped, and an H43 sensor is identified. This runs once per
-change, also when the sensor does not answer. Exchanging one H43 sensor for
-another while running goes unnoticed until a restart.
+[Reply validation](../mcu/crates/drivers/pms/src/cubic.rs) checks the
+`16` header, length, command, byte sum modulo 256 and payload. Invalid
+or missing fields stay absent. Once a valid coefficient is known, later
+frames use `raw * 100 / coefficient`, truncated. At 115 a raw 2300 becomes
+2000. Without it PM2.5 stays raw. A serial reply can populate `91:13`
+without extending the measurement's lifetime.
 
-The 4 and 4 Pro ask the same three questions and take the coefficient out in
-the same way. Their [receiver](../mcu/crates/product-inputs/src/particles.rs)
-keeps the sensor awake for it and then holds its line low for 1.1 s. Elite, Smartmi, 3C and
-4 Lite read H43 passively. They use the incoming PM2.5 without a calibration
-reply. Sending a query would risk stopping the stream without a verified way
-to restart it.
+Each frame selects channels immediately. A different header or version
+byte (offset 28) hides the prior identity and calibration on that frame.
+Three consecutive usable frames with the new signature confirm a swap,
+clear the old identity and trigger one new exchange if the format is H43.
+Changing only H44's layout selector cannot trigger a swap. Two H43 units
+with indistinguishable signatures need explicit re-identification or
+a restart. Silence alone does not trigger a new round of queries.
+
+### Recovery and sleep
+
+After all three questions, even without replies, the driver sends
+`43 4D E4 00 01 01 75` once. It observes the stream for 1.1 s, allowing a
+nominal one-second frame interval plus transfer and scheduling time.
+Only a valid subsequent measurement confirms streaming. A successful write
+or command reply alone does not. If none arrives, a configured board gets
+one low pulse of the duration above, including the control-pass margin
+on 4 and 4 Pro. The board layer adds one tick to the low deadline to
+cover a partially elapsed millisecond at the falling edge. The driver then allows another 1.1 s after release.
+Without a pulse or without a subsequent frame, the driver reports
+`Silent` and continues receiving. Normal measurements can resume passively.
+The sample lifetime continues from the last checksum byte throughout.
+
+Where the [power schedule](../mcu/apps/purifier/src/outputs/particles.rs)
+suspends a known H43 sensor, the driver offers Sleep
+(`43 4D E4 00 00 01 74`) before releasing the line and Wake when the
+schedule enables it again. The 3H sensor runs continuously outside recovery.
+An active diagnostic temporarily takes ownership of the stream. Its bytes
+cannot refresh Auto or the UI. On return, known H42 and H43 formats have
+a UART Wake command. Other formats resume passive reception.
+
+**Evidence boundary.** H43 E4 Sleep and Wake are protocol assumptions.
+One PM2008MZ V3 on a 3H stopped streaming after its first identity request.
+A one-second PA15 pulse restored it. Neither Cubic `0C` nor Plantower `E1`
+restored that unit. The effect of H43 E4 after `11` requests still needs
+bench qualification. On a board without a qualified pulse, a sensor that
+stops streaming and ignores E4 may need external recovery.
+
+The observed `11 02 0B 07 DB` request repeatedly returned `16 02 0B 07 D6`.
+Its valid checksum covers a single data byte. This provides no evidence
+for the PM2008M-M manual's 52-byte measurement payload on the tested unit.
+The PM2005-family request `11 02 0B 01 E1` is untested on the PM2008MZ.
+The automatic driver sends neither measurement request.
 
 ## Sensors of other models
 
-The sensor fitted in a 4 Pro sends H44. The particle sensors of the 3H and
-the 4 Pro fit each other mechanically and electrically: one 3H and one 4 Pro
-with exchanged sensors both read theirs. With an H43 sensor the 4 Pro has no
+The sensor fitted in a 4 Pro sends H44. A 3H and a 4 Pro exchanged sensors
+and both appeared to receive measurements. The exchange did not qualify
+Cubic recovery on the 4 Pro or compatibility across revisions. With an H43 sensor the 4 Pro has no
 coarse index, and its air band comes from PM2.5 alone.
 
 ## H44 secondary channel
 
-[`CoarseIndex::from_frame`](../mcu/crates/purifier-sensors/src/pm.rs) follows
+[`CoarseIndex::from_frame`](../mcu/crates/drivers/pms/src/channels.rs) follows
 the Elite layout selector on **every** board, starting with the first valid H44 frame.
 Offsets count from zero. When the low nibble of byte 29 is 1, the index is
 `max(word_at_8 - raw_pm25, 0) * 13 / 20`, truncated. Otherwise the index comes
@@ -153,23 +200,28 @@ and publish the higher of the fine and coarse bands as `3:9`.
 
 ## Additional fields
 
-The five OLED boards use the generic `Reading` accessors for service 91.
+The [channel description](../mcu/crates/drivers/pms/src/channels.rs)
+separates physical measurements from the [reporting contract](../mcu/crates/product-inputs/src/particles.rs).
+A zero is valid on a supported channel. Nonzero words alone cannot establish
+a channel's physical meaning. The five OLED boards use the generic
+`Reading` accessors for service 91.
 `91:10` and `91:11` carry words 0 and 2. On H42 these are CF=1 concentrations
 in µg/m³. H44 keeps the same mapping for compatibility. Its mass interpretation
 is provisional. Only H42 supplies a qualified PM10 reading to the display.
 
 | Reading | H42 | H43 | H44 |
 | --- | --- | --- | --- |
-| CF=1 PM2.5 and atmospheric PM2.5 | Both | Both equal | Both |
-| CF=1 PM1.0, PM10 and atmospheric PM10 | Present | Absent | Assumed |
+| PM2.5 | Word 1 | Word 1, repeated at word 4 on the observed unit | Word 1 |
+| CF=1 PM1.0 and PM10 | Present | Unconfirmed | Compatibility words only |
 | Bytes 10–11 | Sensor fan speed | Unused | Direct index or unused, physical meaning uncertain |
-| Six particle counts | Present | Absent | Assumed |
+| Six particle counts | Present | Unconfirmed | Unconfirmed |
 | Bytes 28–29 | Observed `9A 00` | Observed `80 00` | Version and error accessors |
 
 On the 3H bench sensor, bytes 10–11 rose through 0, 26, 398 and 645 after
 power-up, then fell to zero when its fan stopped. The OLED boards offer PM1.0, PM10 and sensor fan speed at `91:10`, `91:11` and
-`91:12` when present and fresh, and the kind of sensor at `91:14`. The cached H43 serial at `91:13` survives PM expiry,
-up to another kind of sensor.
+`91:12` under the reporting hold described above, and the kind of sensor
+at `91:14`. The H43 serial at `91:13` survives PM expiry while the
+signature still matches.
 
 On one real H44 sensor in a 3H, PM1.0 ≤ PM2.5 ≤ PM10 held in every sample, in
 clean air and in a dense aerosol. The absolute accuracy was not measured. PM10
@@ -178,9 +230,9 @@ stopped at 600 µg/m³ there, although this firmware does not limit `91:11`.
 ## Reference behaviour and tests
 
 The original 3H v17 also sends a seven-byte command `0x59`, which is
-undocumented. The Rust application sends only the H43 identity requests. It keeps PC10 high and
-pulses PA15 only during identification. The precise function of these lines
-is unconfirmed. v17 also switches PA15 on a timer, after 150 two-second
+undocumented. The Rust application omits that opcode. The 3H keeps
+PC10 high and reserves PA15 for recovery. The precise function of these
+lines is unconfirmed. v17 also switches PA15 on a timer, after 150 two-second
 ticks awake, with conditional sleep
 intervals of 60 or 300 ticks and seven warm-up ticks. The Rust application
 does not reproduce that duty cycle.
@@ -192,7 +244,10 @@ does not reproduce that duty cycle.
   reading on all five boards after a bad checksum and after the parser
   recovers from noise and a partial frame.
 - [Cubic tests](../mcu/crates/drivers/pms/tests/cubic.rs) exercise reply
-  parsing. The [3H PM simulation](../sim/cortexsim/tests/particles/frames.rs) covers
+  parsing. [Session tests](../mcu/crates/drivers/pms/tests/session.rs)
+  cover concurrent measurements, partial identity, E4, recovery, replacements
+  and diagnostic arbitration. [Runtime tests](../mcu/crates/purifier-runtime/tests/particles.rs)
+  connect acquisition timing to expiry. The [3H PM simulation](../sim/cortexsim/tests/particles/frames.rs) covers
   streaming, recovery, expiry, door interlocks under load and the Cubic
   identity exchange.
 - [Controller tests](../mcu/apps/purifier/tests/replay.rs) and
@@ -201,3 +256,29 @@ does not reproduce that duty cycle.
 - [Segment controller tests](../mcu/apps/purifier/tests/segmented.rs) and
   [ARM scenarios](../sim/cortexsim/tests/segmented.rs) switch between all
   three headers while observing the Auto command on both 3C revisions and 4 Lite.
+
+## Evidence by board
+
+The OEM column describes observations in bounded emulator runs. All
+candidate profiles attempt the same three identity requests and UART Wake.
+The [scripted UART peer](../sim/cortexsim/tests/harness/particle_uart.rs)
+varies replies, continued measurements and GPIO response independently.
+A lack of bytes in one window cannot establish that the transmitter is absent.
+
+| Board and OEM | OEM observations | Open physical question |
+| --- | --- | --- |
+| [3H 0017](PINMAP_MB3.md#particle-uart-evidence) | H44 mode transitions produced opcode 0x59 | Meaning of 0x59, PC10 role and E4 after Cubic on the tested H43 |
+| [Elite 0057](PINMAP_MEB1.md#buses-and-panel) | PA2 multiplexed, transmitter disabled, injected H43 changes not reflected | PA2 connector route and response when TE is enabled |
+| [4 0023](PINMAP_MB5.md#particle-uart-evidence) | UART4 configured both ways | TX route and PA15 recovery with the fitted sensor |
+| [4 Pro 0027](PINMAP_VB4.md#particle-uart-evidence) | USART2 configured both ways | PA1 recovery after the sensor exchange |
+| [Smartmi 0021](PINMAP_ZA1.md#particle-uart-evidence) | UART4 configured both ways, injected H43 changes not reflected | Physical TX and effect of E4 |
+| [3C 0006](PINMAP_MB4.md#particle-uart-evidence) | E4 prepared, transfer source reused, no complete E4 on simulated TX | DMA timing and electrical role of PA8 |
+| [3C 0012](PINMAP_MB4A.md#particle-uart-evidence) | PA8 edges about 21 ms apart, no TX in the probe | Physical TX route and revision-specific control |
+| [4 Lite 0058](PINMAP_RMB1.md#particle-uart-evidence) | No observed control edge after startup on PA1, PA5, PA7 or PB0 | Whether a separate control line exists |
+
+The [register probe](../sim/cortexsim/examples/check_elf/checks.rs) checks
+both UART directions after initialization on the five OLED profiles.
+The [polled UART](../sim/cortexsim/firmware/stm32f030/uart.rs) sets TE and RE
+on the three segment profiles. Commands use a retained buffer and each
+pass tests the transmit register once. Segment sensor power stays enabled.
+No installation, update or restore path follows from this evidence.

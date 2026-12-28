@@ -23,7 +23,7 @@ jobs:
       matrix:
         # Each purifier also needs a build.sh case and a named stock_images! test.
         # See mcu/crates/purifier-models/src/lib.rs for the pin and UART oracles.
-        batch: [fan_humidifier, mb3, meb1, mb5, vb4, za1, defects-1, defects-2, defects-3, defects-4, defects-5, defects-6, defects-7, defects-8]
+        batch: [fan_humidifier, particle_diagnostics, mb3, meb1, mb5, vb4, za1, defects-1, defects-2, defects-3, defects-4, defects-5, defects-6, defects-7, defects-8]
     defaults:
       run:
         working-directory: mcu
@@ -57,6 +57,9 @@ jobs:
               cargo clippy --manifest-path ../sim/cortexsim/firmware/fan_humidifier/Cargo.toml --release --locked --target thumbv6m-none-eabi -- -D warnings
               cargo clippy --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test fan_humidifier -- -D warnings
               cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test fan_humidifier
+              ;;
+            particle_diagnostics)
+              bash ../sim/cortexsim/firmware/particle-diagnostics/test.sh
               ;;
             defects-*) cargo xtask sim-defects --shard "${BATCH#defects-}/8" ;;
             *)

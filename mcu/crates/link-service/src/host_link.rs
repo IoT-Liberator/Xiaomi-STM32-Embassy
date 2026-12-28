@@ -53,6 +53,9 @@ pub struct HostLink {
     /// Model-specific telemetry and requested settings of the Elite, 4, 4 Pro and Smartmi.
     pub model_state: miio_device::profile::ModelState,
     miio: Device,
+    /// The OLED application binds a single sensor session at startup.
+    pub particles: Option<particle_diagnostics::Monitor>,
+    received_ms: u64,
     identity: Identity,
     /// The latest 91:20 request, until the display takes it ([`Self::take_qr`]).
     qr: Option<QrRequest>,
@@ -97,6 +100,8 @@ impl HostLink {
         let profile = &purifier_profiles::wire::product(model).wire;
         Self {
             model_state: miio_device::profile::ModelState::default(),
+            particles: None,
+            received_ms: now_ms,
             miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
             identity,
             qr: None,
@@ -260,6 +265,7 @@ impl HostLink {
     /// Consume UART bytes. Applies a `set_properties` or an action before returning, so the
     /// result line the next [`Self::poll_tx`] sends matches what the controller did.
     pub fn on_bytes(&mut self, now_ms: u64, bytes: &[u8], ctl: &mut Controller) {
+        self.received_ms = now_ms;
         self.miio.push(now_ms, bytes);
         if self.miio.take_update_request() && self.miio_update_at.is_none() {
             self.miio_update_at = Some(now_ms);
@@ -280,6 +286,13 @@ impl HostLink {
         self.curve_ready = snap.curve.is_some_and(|c| c.ready);
         let view = self.build_property_state(settings, snap);
         self.miio_events(settings, &view, snap.latched);
+        if let (Some(piid), Some(sensor)) = (self.miio.diagnostic_get(), &self.particles) {
+            let mut out = [0; 60];
+            let n = sensor.read(now_ms, piid, &mut out);
+            if let Some(value) = out.get(..n) {
+                self.miio.set_diagnostic_reply(value);
+            }
+        }
         let n = self.miio.poll_tx(now_ms, &view, out);
         if n == 0 {
             return None;

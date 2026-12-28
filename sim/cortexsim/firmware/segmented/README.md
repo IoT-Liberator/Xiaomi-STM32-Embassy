@@ -10,6 +10,15 @@ select the wires. The [reset entry](src/main.rs) binds simulated peripherals
 to the controller. It waits indefinitely without the simulator's reserved
 SRAM marker. The loader vectors supplied by CortexSim are synthetic.
 
+Both directions of the particle UART use the same [Cubic session](../../../../docs/DRIVER_PMS.md)
+as the OLED boards. The dispatcher sends at most one command byte per pass.
+The display also shifts one byte per pass, leaving the radio receiver a chance
+to run between panel bytes. MIoT formatting borrows the parsed property batch
+to avoid another copy on the 8 KiB stack. The [4 KiB diagnostic ring](../../../../docs/PARTICLE_DIAGNOSTICS.md)
+would exceed available stack headroom. It is absent from these images.
+The test records the deepest changed stack byte in a painted region. This
+is a lower bound on stack use during the test, not a proof of worst-case use.
+
 Run from the repository root with the pinned Rust toolchain.
 
 ```sh

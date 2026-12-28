@@ -69,8 +69,8 @@ pub const BATCH_MAX: usize = 32;
 pub const EVENT_QUEUE: usize = 4;
 /// Sends of one event before it is dropped without an `ok`.
 pub const EVENT_TRIES: u8 = 3;
-/// Bytes of a quoted `set_properties` value kept for the caller (91:20, the pairing code, is the
-/// longest).
+/// Bytes of quoted `set_properties` text, excluding quotes. A 91:43 diagnostic
+/// request can fill this entire buffer with 48 bytes encoded as hex.
 pub const TEXT_MAX: usize = 96;
 /// First query after the start: `net`, then `time posix`. They go out between polls.
 pub const QUERY_FIRST_MS: u64 = 5_000;

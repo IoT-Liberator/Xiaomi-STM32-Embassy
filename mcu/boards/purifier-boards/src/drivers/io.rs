@@ -99,7 +99,7 @@ pub(crate) fn retime() {
 #[cfg(feature = "polled-io")]
 pub(crate) fn finish_pins() {
     use hal::pac::{
-        GPIOA, GPIOB, GPIOC, USART2,
+        GPIOA, GPIOB, GPIOC,
         gpio::vals::{Ospeedr, Pupdr},
     };
     GPIOA.ospeedr().modify(|w| {
@@ -115,8 +115,8 @@ pub(crate) fn finish_pins() {
         w.set_pupdr(13, Pupdr::FLOATING);
     });
     GPIOC.pupdr().modify(|w| w.set_pupdr(14, Pupdr::PULL_UP));
-    // The Elite particulate sensor link only receives.
-    USART2.cr1().modify(|w| w.set_te(false));
+    // Retain both USART directions for Cubic exchanges. The original
+    // controller selected the PA2 alternate function but disabled TE.
 }
 
 #[cfg(not(feature = "meb1"))]

@@ -32,3 +32,11 @@ Physical qualification on mb4a still needs the same board, connector and
 peripheral observations as mb4, plus confirmation of the key layout and
 gestures. The stock application image supplies no loader, installation or
 restore evidence. The board profile is passive.
+
+## Particle UART evidence
+
+Firmware 0012 produced no particle TX bytes in the H42, H43 and H44
+transition probes. Successive PA8 edges were about 21 ms apart. This
+differs from [0006](PINMAP_MB4.md#particle-uart-evidence). The [candidate](DRIVER_PMS.md)
+uses USART2 PA2 TX and PA3 RX at 9600 8N1. PA8 stays enabled.
+Neither the connector wiring nor a recovery pulse is qualified.

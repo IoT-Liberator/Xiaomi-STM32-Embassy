@@ -13,7 +13,11 @@ pub fn reads_particles_through_the_sensor_line() {
     s.run(9000);
     let asleep = s.b.pms.borrow().frames_sent;
     s.run(10_000);
-    assert_eq!(s.b.pms.borrow().frames_sent, asleep, "the sensor runs while the unit is off");
+    assert_eq!(
+        s.b.pms.borrow().frames_sent,
+        asleep,
+        "the sensor runs while the unit is off"
+    );
     s.set(2, 1, "true");
     s.run(4000);
     assert!(s.b.pms.borrow().frames_sent > asleep + 2);
@@ -55,7 +59,10 @@ pub fn powers_its_sensor_and_motor() {
     assert!(s.level(sensor), "the sensor sleeps with the unit on");
     if elite {
         let lead = clocked.unwrap() - supplied.unwrap();
-        assert!((270..=350).contains(&lead), "supply {lead} ms ahead of the clock");
+        assert!(
+            (270..=350).contains(&lead),
+            "supply {lead} ms ahead of the clock"
+        );
         assert!(s.level(release));
         s.b.set_guard(true);
         s.run(60);
@@ -76,8 +83,8 @@ pub fn powers_its_sensor_and_motor() {
     assert!(!s.level(sensor));
 }
 
-/// Companion fields follow the installed sensor. H43 identification is only
-/// available on controllers with a qualified UART transmit and SET recovery path.
+/// Companion fields follow the installed sensor. A module which accepts
+/// Wake restores the stream without a GPIO pulse on every OLED board.
 pub fn names_its_particle_sensor() {
     let mut u = Unit::new(Setup::default());
     let check = |u: &mut Unit, expected: [(u32, &str); 6]| {
@@ -92,7 +99,7 @@ pub fn names_its_particle_sensor() {
         (11, "91"),
         (12, "-4004"),
         (13, "-4004"),
-        (2, "103"),
+        (2, "231"),
     ];
     check(&mut u, h44);
 
@@ -109,57 +116,48 @@ pub fn names_its_particle_sensor() {
             (11, "91"),
             (12, "640"),
             (13, "-4004"),
-            (2, "111"),
+            (2, "239"),
         ],
     );
 
-    let can_identify = matches!(u.id, "mb3" | "mb5" | "vb4");
-    let before = both!(u, b => {
-        let mut p = b.pms.borrow_mut();
-        (p.header, p.pm25) = (0x43, 300);
-        p.requests
-    });
-    // The third H43 starts identification where possible. After the SET pulse
-    // the stream resumes with the calibration of 1.15 (300 becomes 260).
-    u.run(10_000);
-    let (serial, caps, reading, request_count) = if can_identify {
-        (r#""00000001000200030004""#, "115", "260", 3)
-    } else {
-        ("-4004", "99", "300", 0)
-    };
+    let mut link = crate::oled::attach(&mut u);
+    let sample = crate::particle_uart::measurement(0x43, 0x80, 300);
+    for _ in 0..3 {
+        link.send(&sample);
+    }
+    link.answer(115);
+    link.send(&sample);
     check(
-        &mut u,
+        link.board,
         [
             (14, r#""H43""#),
             (10, "-4004"),
             (11, "-4004"),
             (12, "-4004"),
-            (13, serial),
-            (2, caps),
+            (13, r#""00000001000200030004""#),
+            (2, "243"),
         ],
     );
-    let (siid, piid) = u.ids().pm25;
+    let (siid, piid) = link.board.ids().pm25;
     assert_eq!(
-        u.get(siid, piid),
-        reading,
+        link.board.get(siid, piid),
+        "260",
         "H43 stream or calibration missing"
     );
+    link.board.run(3000);
     assert_eq!(
-        both!(u, b => b.pms.borrow().requests) - before,
-        request_count
-    );
-    u.run(3000);
-    assert_eq!(
-        both!(u, b => b.pms.borrow().requests) - before,
-        request_count,
+        link.peer.sent(),
+        crate::particle_uart::DIALOGUE.concat(),
         "asked again"
     );
-
-    both!(u, b => {
-        let mut p = b.pms.borrow_mut();
-        (p.header, p.words[0]) = (0x44, 8);
-    });
-    u.run(5000);
+    let mut replaced = both!(link.board, b => b.pms.borrow().frame());
+    replaced[0] = 0x44;
+    replaced[6..8].copy_from_slice(&300u16.to_be_bytes());
+    replaced[10..12].copy_from_slice(&8u16.to_be_bytes());
+    crate::particle_uart::checksum(&mut replaced);
+    for _ in 0..3 {
+        link.send(&replaced);
+    }
     check(&mut u, h44);
     assert_eq!(
         u.get(siid, piid),
@@ -319,14 +317,20 @@ pub fn rotor_receives_the_full_grace_after_supply_preparation() {
     s.b.fan.borrow_mut().set_stalled(s.b.now_ps(), true);
     assert_eq!(s.set(2, 1, "true"), 0);
     for _ in 0..1000 {
-        if s.clock() > 0 { break; }
+        if s.clock() > 0 {
+            break;
+        }
         s.run(1);
     }
     assert!(s.clock() > 0);
     for elapsed in 1..=705 {
         s.run(10);
         if s.clock() == 0 {
-            assert!((699..=701).contains(&elapsed), "first stop after {} ms of drive", elapsed * 10);
+            assert!(
+                (699..=701).contains(&elapsed),
+                "first stop after {} ms of drive",
+                elapsed * 10
+            );
             return;
         }
     }

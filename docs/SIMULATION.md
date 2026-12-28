@@ -161,6 +161,14 @@ property on each board. Frames with a bad checksum and a value of 200
 must leave the previous 60 µg/m³ unchanged. After noise and a truncated
 frame, a valid 120 µg/m³ reading must reach the host without a reset.
 
+For the [Cubic scenarios](../sim/cortexsim/tests/particles/dialogue.rs)
+the test harness replaces the default sensor with a scripted UART peer.
+It observes requests, injects separate replies and measurements, and varies
+the effect of Wake and GPIO recovery. The [OLED diagnostic scenarios](../sim/cortexsim/tests/particles/diagnostics.rs)
+exercise the radio-facing firmware. A [separate SRAM-only probe](../sim/cortexsim/firmware/particle-diagnostics/README.md)
+supplies an explicit synthetic local grant to the same monitor. The current
+radio cannot supply this grant. See [the transport limits](PARTICLE_DIAGNOSTICS.md).
+
 | Model | What it exercises | Limit |
 | --- | --- | --- |
 | [PMS](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/pms.rs) | Paced frames, selectable header, checksum corruption, silence and the [Cubic identity exchange](DRIVER_PMS.md#h43-identity-and-calibration) | The serial number is synthetic. |

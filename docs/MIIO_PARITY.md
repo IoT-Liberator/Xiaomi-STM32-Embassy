@@ -211,7 +211,7 @@ Elite and Smartmi have a light of their own:
 | Model | Original | This firmware |
 |---|---|---|
 | 4 Pro | Direct H44 word even for selector 1 | Uses the shared [H44 selector](DRIVER_PMS.md#h44-secondary-channel) from the first valid frame, so the index, band and Auto target can differ |
-| 3H, 4, 4 Pro | PM2.5 of an [H43 sensor](DRIVER_PMS.md#h43-identity-and-calibration) as sent | Divided by the sensor's own coefficient, on purpose: at 115 % a raw 60 reads 52 |
+| 3H, 4, 4 Pro | PM2.5 of an [H43 sensor](DRIVER_PMS.md#h43-identity-and-calibration) as sent | On all seven purifiers, a validated coefficient of 115 changes a raw 60 to 52. With no valid coefficient the reading stays raw. |
 | 3H, 4, 4 Pro | After a power cut the controller alone comes back switched off, with the child lock off. What the original ESP32 then does has not been seen | Comes back in its mode, with the lock as it was |
 | 3H | `3:6` ends at 600 | Wire limit 1000 for an [extended host](MIIO_EXTENSIONS.md), otherwise 600 |
 | Elite, 4, 4 Pro, Smartmi | An action it does not know gets an empty `result` | `-4003` |

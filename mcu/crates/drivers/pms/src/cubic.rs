@@ -1,9 +1,13 @@
 //! Cubic PM2008M request/answer protocol (specification V0.3, `PM2008M_UART.md`).
 //!
-//! The header-0x43 sensor (PM2008MZ) streams Plantower-style frames after power-up. Its first `0x11`
-//! request switches it to request/answer mode for good; a 1 s low pulse on its SET line (PA15)
-//! brings the stream back. It answers the software version, serial number and
-//! calibration coefficient requests, but not the full measurement request.
+//! On a tested PM2008MZ, the first identity read interrupted streaming.
+//! The shared [driver](crate::Driver) tries UART Wake before a qualified
+//! hardware recovery. The electrical effect of Wake needs bench testing.
+
+/// Assumed H43 sleep command.
+pub const SLEEP: [u8; 7] = [0x43, 0x4d, 0xe4, 0, 0, 1, 0x74];
+/// Assumed H43 wake command. Only subsequent measurements confirm recovery.
+pub const WAKE: [u8; 7] = [0x43, 0x4d, 0xe4, 0, 1, 1, 0x75];
 
 /// Answer head byte.
 pub const HEAD_ANSWER: u8 = 0x16;
@@ -19,6 +23,16 @@ pub const CMD_VERSION: u8 = 0x1E;
 pub const CMD_SERIAL: u8 = 0x1F;
 /// Command code of the calibration answer.
 pub const CMD_CALIBRATION: u8 = 0x07;
+
+/// Expected payload length excludes the command and checksum.
+fn identity_bytes(cmd: u8) -> Option<usize> {
+    match cmd {
+        CMD_VERSION => Some(13),
+        CMD_SERIAL => Some(10),
+        CMD_CALIBRATION => Some(1),
+        _ => None,
+    }
+}
 
 /// Longest answer data (the 52-byte measurement); longer frames are rejected.
 pub const MAX_DATA: usize = 52;
@@ -41,6 +55,7 @@ impl Answer {
 }
 
 /// Streaming answer parser with resynchronisation; bytes of other protocols are skipped.
+#[derive(Clone, Debug)]
 pub struct AnswerParser {
     buf: [u8; MAX_FRAME],
     len: usize,
@@ -56,7 +71,19 @@ impl AnswerParser {
     }
     /// Push one byte; returns an answer when it completes a valid one.
     pub fn push(&mut self, byte: u8) -> Option<Answer> {
-        if self.len == 0 && byte != HEAD_ANSWER {
+        self.push_stream(byte, false, None)
+    }
+
+    /// An answer can contain a measurement prefix in its binary serial
+    /// number. Finish that candidate, but never start a new one inside a
+    /// possible measurement, even when resynchronising after a bad answer.
+    pub(crate) fn push_stream(
+        &mut self,
+        byte: u8,
+        inside_measurement: bool,
+        expected: Option<u8>,
+    ) -> Option<Answer> {
+        if self.len == 0 && (inside_measurement || byte != HEAD_ANSWER) {
             return None;
         }
         if let Some(slot) = self.buf.get_mut(self.len) {
@@ -64,17 +91,21 @@ impl AnswerParser {
             self.len = self.len.saturating_add(1);
         }
         loop {
-            match self.check() {
+            match self.check(expected) {
                 Check::More => return None,
                 Check::Done(a) => {
                     self.len = 0;
                     return Some(a);
                 }
+                Check::Bad if inside_measurement => {
+                    self.reset();
+                    return None;
+                }
                 Check::Bad => self.shift(),
             }
         }
     }
-    fn check(&self) -> Check {
+    fn check(&self, expected: Option<u8>) -> Check {
         let frame = self.buf.get(..self.len).unwrap_or(&[]);
         let Some(&head) = frame.first() else {
             return Check::More;
@@ -88,6 +119,14 @@ impl AnswerParser {
         let n = usize::from(n);
         // LEN counts CMD and data: at least the CMD byte, at most CMD plus the longest data.
         if n == 0 || n > MAX_DATA.saturating_add(1) {
+            return Check::Bad;
+        }
+        // Reject unrelated lengths as soon as possible. A truncated 56-byte
+        // reply must not swallow a later five-byte calibration answer.
+        if let Some(cmd) = expected
+            && (identity_bytes(cmd) != Some(n.saturating_sub(1))
+                || frame.get(2).is_some_and(|echo| *echo != cmd))
+        {
             return Check::Bad;
         }
         let total = n.saturating_add(3);
@@ -162,11 +201,14 @@ impl Text {
 
 impl Identity {
     /// Take one answer into the identity; answers to other commands, or of the wrong length or
-    /// range, are ignored.
-    pub fn take(&mut self, answer: &Answer) {
+    /// range, are ignored. Return true only if a field was accepted.
+    pub fn take(&mut self, answer: &Answer) -> bool {
         let data = answer.data();
+        if identity_bytes(answer.cmd) != Some(data.len()) {
+            return false;
+        }
         match answer.cmd {
-            CMD_VERSION if !data.is_empty() && data.len() <= 16 && data.is_ascii() => {
+            CMD_VERSION if data.iter().all(|b| b.is_ascii_graphic() || *b == b' ') => {
                 let mut t = Text {
                     len: data.len(),
                     bytes: [0; 16],
@@ -176,22 +218,22 @@ impl Identity {
                 }
                 self.version = Some(t);
             }
-            CMD_SERIAL if data.len() == 10 => {
+            CMD_SERIAL => {
                 let mut words = [0u16; 5];
                 for (w, pair) in words.iter_mut().zip(data.as_chunks::<2>().0) {
                     *w = u16::from_be_bytes(*pair);
                 }
                 self.serial = Some(words);
             }
-            CMD_CALIBRATION => {
+            CMD_CALIBRATION
                 if let [c] = data
-                    && (CALIBRATION_MIN..=CALIBRATION_MAX).contains(c)
-                {
-                    self.calibration = Some(*c);
-                }
+                    && (CALIBRATION_MIN..=CALIBRATION_MAX).contains(c) =>
+            {
+                self.calibration = Some(*c);
             }
-            _ => {}
+            _ => return false,
         }
+        true
     }
 }
 

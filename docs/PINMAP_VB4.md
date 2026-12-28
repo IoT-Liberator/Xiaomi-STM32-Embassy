@@ -108,3 +108,10 @@ for reproduction and [simulation tests](../sim/cortexsim/README.md)
 for application behavior. On [one unit](UNITS.md) sensors, display, keys, fan and filter
 reader worked with these assignments. External bias and connector order
 require separate evidence.
+
+## Particle UART evidence
+
+The 0027 pin configuration enables both directions. The [Cubic driver](DRIVER_PMS.md#recovery-and-sleep)
+tries Wake on USART2 first. If the stream stays silent, the existing
+1.1 s low pulse on PA1 is available. The 3H and 4 Pro sensor swap provided
+evidence of reception only. It did not establish recovery on a physical 4 Pro.

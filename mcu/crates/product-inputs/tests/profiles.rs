@@ -10,6 +10,34 @@ fn frame(kind: Kind, pm: u16, secondary: u16, flag: u8) -> [u8; 32] {
     fields[12] = u16::from(flag);
     encode(Reading::from_words(kind, fields))
 }
+// Feed the production parser and only project the validated sample here.
+struct Particles {
+    model: Model,
+    driver: drv_pms::Driver,
+    now: u64,
+}
+impl Particles {
+    fn new(model: Model) -> Self {
+        Self {
+            model,
+            driver: drv_pms::Driver::new(drv_pms::LengthCheck::BothBytes, None),
+            now: 0,
+        }
+    }
+    fn push(&mut self, byte: u8) -> Option<Sample> {
+        self.driver
+            .push(self.now, byte)
+            .map(|s| Sample::from_measurement(self.model, s))
+    }
+    fn line(&mut self, now: u64) -> drv_pms::Line {
+        self.now = now;
+        let line = self.driver.poll(now);
+        if line.send.is_some() {
+            self.driver.transmitted(now, true);
+        }
+        line
+    }
+}
 fn feed(rx: &mut Particles, bytes: [u8; 32]) -> Option<Sample> {
     bytes.into_iter().find_map(|b| rx.push(b))
 }
@@ -104,7 +132,7 @@ fn a_sensor_change_replaces_the_secondary_measurements_in_the_same_frame() {
             (Kind::H43, None, None),
         ] {
             let sample = feed(&mut rx, frame(kind, 30, 60, 0)).unwrap();
-            assert_eq!(rx.kind(), Some(kind), "{model:?}");
+            assert_eq!(rx.driver.kind(), Some(kind), "{model:?}");
             assert_eq!(sample.coarse.map(|i| i.get()), coarse, "{model:?}");
             assert_eq!(sample.display_pm10, display_pm10, "{model:?}");
             assert_eq!(sample.pm10, (kind != Kind::H43).then_some(80), "{model:?}");
@@ -121,7 +149,7 @@ fn smartmi_preserves_its_h44_pm25_floor() {
             feed(&mut rx, frame(Kind::H44, raw, 10, 0)),
             Some(Sample {
                 pm25: raw.max(1),
-                coarse: Some(purifier_sensors::pm::CoarseIndex::from_raw(10)),
+                coarse: Some(drv_pms::CoarseIndex::from_raw(10)),
                 pm1: Some(0),
                 pm10: Some(80),
                 display_pm10: None,
@@ -144,7 +172,7 @@ fn the_four_strict_receivers_reject_a_nonzero_high_length_byte_then_recover() {
         // The shared decoder used directly on 3H accepts this same frame.
         assert!(drv_pms::decode(&f).is_some());
         assert_eq!(feed(&mut rx, f), None, "{model:?}");
-        assert_eq!(rx.kind(), None);
+        assert_eq!(rx.driver.kind(), None);
         assert_eq!(feed(&mut rx, frame(Kind::H44, 22, 10, 1)).unwrap().pm25, 22);
     }
 }
@@ -246,82 +274,64 @@ fn a_receive_error_discards_an_incomplete_h43_identity_answer() {
     let mut rx = Particles::new(Mb5);
     feed(&mut rx, frame(Kind::H43, 30, 0, 0)).unwrap();
     let serial = answer(0x1F, &[0, 1, 0, 2, 0, 3, 0, 4, 0, 5]);
-    assert_eq!(rx.line(0).send, Some([0x11, 1, 0x1E, 0xD0]));
-    for byte in answer(0x1E, b"PM V3") {
+    assert_eq!(rx.line(0).send, Some(&[0x11, 1, 0x1E, 0xD0][..]));
+    for byte in answer(0x1E, b"PM V3.01.1.01") {
         assert_eq!(rx.push(byte), None);
     }
-    assert_eq!(rx.line(1).send, Some([0x11, 1, 0x1F, 0xCF]));
+    assert_eq!(rx.line(1).send, Some(&[0x11, 1, 0x1F, 0xCF][..]));
     for &byte in &serial[..5] {
         assert_eq!(rx.push(byte), None);
     }
-    rx.reset();
+    rx.driver.uart_error();
     for &byte in &serial[5..] {
         assert_eq!(rx.push(byte), None);
     }
-    assert_eq!(rx.serial(), None);
+    assert_eq!(rx.driver.identity().serial, None);
     assert_eq!(rx.line(2).send, None);
     for byte in serial {
         assert_eq!(rx.push(byte), None);
     }
-    assert_eq!(rx.serial(), Some([1, 2, 3, 4, 5]));
-    assert_eq!(rx.line(3).send, Some([0x11, 1, 7, 0xE7]));
+    assert_eq!(rx.driver.identity().serial, Some([1, 2, 3, 4, 5]));
+    assert_eq!(rx.line(3).send, Some(&[0x11, 1, 7, 0xE7][..]));
 }
 
 #[test]
-fn an_h43_sensor_is_asked_once_and_its_calibration_taken_out() {
-    for model in [Mb3, Mb5, Vb4] {
+fn the_same_cubic_exchange_applies_to_every_oled_profile() {
+    for model in [Mb3, Meb1, Mb5, Vb4, Za1] {
         let mut rx = Particles::new(model);
-        assert_eq!((rx.kind(), rx.line(0)), (None, Line::default()));
-        let v = feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap();
-        assert_eq!((v.pm25, v.pm1, v.pm10, v.fan), (2300, None, None, None));
-        let hold = |hold, send| Line { hold, send };
-        assert_eq!(rx.line(10), hold(Some(true), Some([0x11, 1, 0x1E, 0xD0])));
-        assert_eq!(rx.line(15), hold(Some(true), None));
-        assert!(
-            answer(0x1E, b"PM V3")
-                .into_iter()
-                .all(|b| rx.push(b).is_none())
+        let first = feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap();
+        assert_eq!(
+            (first.pm25, first.pm1, first.pm10, first.fan),
+            (2300, None, None, None)
         );
-        assert_eq!(rx.line(20), hold(Some(true), Some([0x11, 1, 0x1F, 0xCF])));
-        // An answer to another request does not complete the serial query.
-        assert!(
-            answer(0x1E, b"PM V3")
-                .into_iter()
-                .all(|b| rx.push(b).is_none())
+        for (now, cmd, data) in [
+            (0, 0x1e, &b"PM V3.01.1.01"[..]),
+            (20, 0x1f, &[0, 1, 0, 2, 0, 3, 0, 4, 0, 5]),
+            (40, 7, &[115]),
+        ] {
+            let tx = rx.line(now).send.unwrap();
+            assert_eq!(tx[2], cmd);
+            assert!(answer(cmd, data).into_iter().all(|b| rx.push(b).is_none()));
+        }
+        assert_eq!(
+            rx.line(60).send,
+            Some(&[0x43, 0x4d, 0xe4, 0, 1, 1, 0x75][..])
         );
-        assert_eq!(rx.line(519), hold(Some(true), None));
-        assert!(
-            answer(0x1F, &[0, 1, 0, 2, 0, 3, 0, 4, 0, 5])
-                .into_iter()
-                .all(|b| rx.push(b).is_none())
-        );
-        assert_eq!(rx.line(520), hold(Some(true), Some([0x11, 1, 7, 0xE7])));
-        assert!(answer(7, &[115]).into_iter().all(|b| rx.push(b).is_none()));
-        assert_eq!(rx.line(600), hold(Some(false), None));
-        assert_eq!(rx.line(1699), hold(Some(false), None));
-        assert_eq!(rx.line(1700), Line::default());
         assert_eq!(
             feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap().pm25,
             2000
         );
-        assert_eq!(
-            (rx.serial(), rx.line(1750)),
-            (Some([1, 2, 3, 4, 5]), Line::default())
-        );
-        // A sample reports the current frame kind immediately. Only a
-        // sustained change can trigger another exchange.
+        assert_eq!(rx.driver.identity().serial, Some([1, 2, 3, 4, 5]));
         for _ in 0..3 {
             feed(&mut rx, frame(Kind::H44, 9, 0, 0)).unwrap();
-            assert_eq!((rx.kind(), rx.serial()), (Some(Kind::H44), None));
+            assert_eq!(rx.driver.identity().serial, None);
         }
-        assert_eq!(
-            (rx.kind(), rx.line(1800)),
-            (Some(Kind::H44), Line::default())
-        );
         for now in [1801, 1802] {
-            let observed = feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap();
-            assert_eq!(observed.pm25, 2300, "the previous coefficient must be gone");
-            assert_eq!(rx.line(now), Line::default());
+            assert_eq!(
+                feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap().pm25,
+                2300
+            );
+            assert_eq!(rx.line(now).send, None);
         }
         feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap();
         assert!(rx.line(1900).send.is_some());
@@ -329,55 +339,16 @@ fn an_h43_sensor_is_asked_once_and_its_calibration_taken_out() {
 }
 
 #[test]
-fn an_unanswered_h43_exchange_still_pulses_the_recovery_line() {
-    let mut rx = Particles::new(Vb4);
-    feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap();
-    assert_eq!(rx.line(0).send, Some([0x11, 1, 0x1e, 0xd0]));
-    assert_eq!(rx.line(499).send, None);
-    assert_eq!(rx.line(500).send, Some([0x11, 1, 0x1f, 0xcf]));
-    assert_eq!(rx.line(999).send, None);
-    assert_eq!(rx.line(1000).send, Some([0x11, 1, 0x07, 0xe7]));
-    assert_eq!(rx.line(1499).hold, Some(true));
-    assert_eq!(rx.line(1500).hold, Some(false));
-    assert_eq!(rx.line(2599).hold, Some(false));
-    assert_eq!(rx.line(2600), Line::default());
-    assert_eq!(
-        feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap().pm25,
-        2300
-    );
-    assert_eq!(rx.line(2700), Line::default());
-}
-
-#[test]
-fn elite_and_smartmi_read_h43_passively_before_and_after_a_swap() {
-    for model in [Meb1, Za1] {
+fn passive_h43_continues_to_supply_raw_pm25_while_identity_answers_are_missing() {
+    for model in [Mb3, Meb1, Mb5, Vb4, Za1] {
         let mut rx = Particles::new(model);
-        for kind in [
-            Kind::H43,
-            Kind::H42,
-            Kind::H43,
-            Kind::H43,
-            Kind::H43,
-            Kind::H43,
-        ] {
-            let sample = feed(&mut rx, frame(kind, 2300, 0, 0)).unwrap();
-            if kind == Kind::H43 {
-                assert_eq!(
-                    sample,
-                    Sample {
-                        pm25: 2300,
-                        coarse: None,
-                        pm1: None,
-                        pm10: None,
-                        display_pm10: None,
-                        fan: None,
-                    }
-                );
-            }
+        for at in [0, 500, 1000, 1500, 2600, 10000] {
             assert_eq!(
-                (rx.kind(), rx.serial(), rx.line(0)),
-                (Some(kind), None, Line::default())
+                feed(&mut rx, frame(Kind::H43, 2300, 0, 0)).unwrap().pm25,
+                2300
             );
+            assert_eq!(rx.line(at).send.is_some(), at <= 1500);
+            assert_eq!(rx.driver.identity().serial, None);
         }
     }
 }
@@ -391,7 +362,7 @@ fn a_status_fault_cannot_replace_the_latest_sensor_or_start_identification() {
             for _ in 0..3 {
                 assert_eq!(feed(&mut rx, frame(kind, 200, 80, 1)), None);
             }
-            assert_eq!(rx.kind(), Some(Kind::H44));
+            assert_eq!(rx.driver.kind(), Some(Kind::H44));
             assert_eq!(rx.line(100).send, None);
         }
     }

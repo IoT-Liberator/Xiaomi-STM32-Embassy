@@ -3,6 +3,7 @@
 //! exchange.
 
 mod commissioning;
+mod diagnostics;
 mod downlink;
 mod factory;
 mod receive;
@@ -88,6 +89,12 @@ enum DueReply {
     Get {
         n: u8,
         id: [(u16, u16); BATCH_MAX],
+    },
+    /// One diagnostic property, populated only for this GET.
+    Diagnostic {
+        piid: u16,
+        bytes: [u8; diagnostics::REPLY_MAX],
+        len: u8,
     },
     Set {
         n: u8,

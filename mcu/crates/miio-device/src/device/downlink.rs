@@ -98,6 +98,18 @@ impl Device {
         }
         match self.owe {
             DueReply::Get { n, id } => write_get(&mut writer, n, &id, view, self.profile).ok()?,
+            DueReply::Diagnostic {
+                piid,
+                ref bytes,
+                len,
+            } => {
+                let value = bytes.get(..usize::from(len))?;
+                writer.str(" 91 ").ok()?;
+                writer.u16(piid).ok()?;
+                writer.str(" 0 \"").ok()?;
+                crate::wire_value::hex_fixed(&mut writer, value).ok()?;
+                writer.str("\"").ok()?;
+            }
             DueReply::Set { n, prop, code, .. } => write_set(&mut writer, n, &prop, &code).ok()?,
             DueReply::Action {
                 siid, aiid, code, ..

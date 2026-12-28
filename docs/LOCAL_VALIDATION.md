@@ -81,6 +81,24 @@ For the six pinned Smartmi reference images, follow the
 [private comparison instructions](../sim/comparison/smartmi/README.md#public-and-private-execution)
 on a trusted runner.
 
+## Particle protocol and diagnostic access
+
+From `mcu/`, run the shared receiver and capture tests, the LAN client's
+synthetic tests and the isolated ARM diagnostic probe.
+
+```sh
+cargo test --locked -p drv-pms -p particle-diagnostics -p purifier
+cargo test --locked --manifest-path ../tools/sensor/Cargo.toml
+bash ../sim/cortexsim/firmware/particle-diagnostics/test.sh
+```
+
+[Sensor scenarios](../sim/cortexsim/tests/particles.rs) use the ordinary
+OLED builds. The [segmented suite](../sim/cortexsim/tests/segmented.rs)
+runs the same Cubic exchange on the three polled profiles. The
+[SRAM probe](../sim/cortexsim/firmware/particle-diagnostics/README.md)
+separates active tests from the radio-facing firmware. The current
+[LAN bridge](PARTICLE_DIAGNOSTICS.md) cannot authorize transmission.
+
 ## Original firmware and the 3H loader
 
 Both targets share the simulator manifest. Run the following commands

@@ -1,10 +1,9 @@
 # PM2008M UART protocol
 
-The [3H PM task](../mcu/apps/purifier/src/sensors/particles.rs) and
-the [4 and 4 Pro receiver](../mcu/crates/product-inputs/src/particles.rs)
-send Cubic requests when the first valid frame is H43 or a
-[change to H43](DRIVER_PMS.md#h43-identity-and-calibration) is confirmed.
-Elite, Smartmi, 3C and 4 Lite receive H43 without sending requests. The replacement PM2008MZ V3 normally
+The [shared driver](../mcu/crates/drivers/pms/src/driver.rs) sends Cubic
+identity requests on all eight purifier profiles when the first usable
+frame is H43 or a [change to H43](DRIVER_PMS.md#h43-identity-and-calibration)
+is confirmed. The replacement PM2008MZ V3 normally
 sends [Plantower-style frames](PMS5003_UART.md). On the 3H bench sensor
 even an identity read stopped the spontaneous stream.
 
@@ -75,7 +74,7 @@ sequenceDiagram
 | `0x1E` | Software version | `11 01 1E D0` | — | 13 ASCII bytes, for example `PM V1.26.5.28` |
 | `0x1F` | Serial number | `11 01 1F CF` | — | 10 bytes = five big-endian 16-bit numbers |
 
-The command table describes the sensor protocol. The three boards use only the identity reads. A calibration write
+The command table describes the sensor protocol. Automatic operation uses only the three Cubic identity reads. A calibration write
 would change the sensor’s reported PM1.0, PM2.5 and PM10. Even a read can interrupt the H43 stream.
 
 The manual’s serial example `00 00 00 7E 09 07 07 0E 0D 72` decodes to 0, 126, 2311, 1806, 3442, printed as
@@ -138,10 +137,16 @@ stateDiagram-v2
 | Observation | Result on the bench sensor |
 | --- | --- |
 | Stream | Spontaneous 32-byte frames beginning `43 4D 00 1C` |
-| Measurements | Equal CF=1 and atmospheric PM2.5, maximum 2300 µg/m³. No PM1.0, PM10 or particle counts. |
+| Measurements | Equal CF=1 and atmospheric PM2.5, maximum 2300 µg/m³. PM1.0, PM10 and particle counts were unconfirmed. |
 | Version, serial and coefficient | Answers to `0x1E`, `0x1F` and `0x07`. The observed version was `PM V3.01.1.01` and the coefficient was 115. |
-| Full measurement `0x0B` | No measurement data in the reply |
+| Full measurement `0x0B` | `11 02 0B 07 DB` repeatedly returned `16 02 0B 07 D6`. The checksum is valid but there is only one byte of data. The 52-byte PM2008M-M payload is absent. |
 | Stream recovery | A one-second low pulse on 3H PA15 restored streaming after the first request. The exact electrical function of that line remains uncertain. |
+
+Cubic `0C` and Plantower `E1` failed to restore this stream. The H43
+[UART Wake](DRIVER_PMS.md#recovery-and-sleep) used after identification
+still needs testing on the PM2008MZ. The PM2005-family request
+`11 02 0B 01 E1` remains untested on this sensor. Neither measurement
+query is sent by the automatic driver.
 
 The [Cubic answer parser](../mcu/crates/drivers/pms/src/cubic.rs) accepts
 up to 52 data bytes and checks the length and checksum before returning an

@@ -37,6 +37,11 @@ jobs:
         run: cargo xtask lint
       - name: Tests
         run: cargo xtask test
+      - name: Particle diagnostics client
+        run: |
+          cargo fmt --manifest-path ../tools/sensor/Cargo.toml --check
+          cargo clippy --locked --manifest-path ../tools/sensor/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path ../tools/sensor/Cargo.toml
       - name: Artwork generator
         working-directory: mcu/crates/ui/assets
         run: |

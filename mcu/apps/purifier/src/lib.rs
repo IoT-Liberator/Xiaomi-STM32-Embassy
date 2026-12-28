@@ -25,7 +25,7 @@ pub use model::MODEL;
 pub use model::{motor, voice};
 use outputs::{Account, Filter, SensorPower, lights};
 pub use outputs::{Outputs, Stats};
-use product_inputs::{Model, Particles, Reading, Sample};
+use product_inputs::{Model, Reading, Sample};
 use purifier_boards::BoardProfile;
 
 use purifier_core::{
@@ -130,6 +130,18 @@ impl ParticleFrame {
     }
 }
 
+/// Particle input to a control pass. A metadata update cannot renew Auto.
+pub struct ParticleSnapshot {
+    /// Acquisition time in ms and concentration in µg/m³ for a new frame.
+    pub fine: Option<(u64, u16)>,
+    /// Auto floor input from the same frame.
+    pub coarse: Option<drv_pms::CoarseIndex>,
+    /// Qualified mass from the latest measurement, gated by freshness in the control loop.
+    pub display_pm10: Option<u16>,
+    /// Companion values may include a serial received after the last measurement.
+    pub extra: link_service::Particles,
+}
+
 /// OLED interface with a persistent settings store and a dedicated motor executor.
 pub struct Oled {
     /// UART session and negotiated capabilities.
@@ -137,7 +149,6 @@ pub struct Oled {
     model: Model,
     /// Sensor freshness, Auto and protocol deadlines owned by the control task.
     cycle: Cycle,
-    pm: Particles,
     latest: Option<ParticleFrame>,
     unread_frame: bool,
     climate: Option<(u64, Reading)>,
@@ -146,8 +157,6 @@ pub struct Oled {
     started: Option<u64>,
     settled: bool,
     sensor: SensorPower,
-    /// Values beside PM2.5 of the latest frame.
-    extra: link_service::Particles,
     storage_fault: bool,
     filter: Filter,
     account: Account,
@@ -215,7 +224,7 @@ impl Appliance {
     pub fn step_with_coarse(
         &mut self,
         inputs: Inputs,
-        coarse: Option<purifier_sensors::pm::CoarseIndex>,
+        coarse: Option<drv_pms::CoarseIndex>,
     ) -> purifier_runtime::Effects {
         let coarse = inputs.pm.zip(coarse).map(|((at, _), index)| (at, index));
         let effect = self
@@ -232,12 +241,21 @@ impl Appliance {
         let p = product(model);
         let mut link = HostLink::new(identity, now, model);
         outputs_allowed(model, &mut link);
+        // Keep the historical length checks at the protocol boundary.
+        let length = if model.hardware() == Hardware::Mb3 {
+            drv_pms::LengthCheck::LowByte
+        } else {
+            drv_pms::LengthCheck::BothBytes
+        };
+        link.particles = Some(particle_diagnostics::Monitor::new(
+            length,
+            purifier_boards::particle_recovery_ms(model.hardware()),
+        ));
         use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
         let io = Oled {
             link,
             model,
             cycle: Cycle::new(now, PM_STALE_MS, TH_STALE_MS),
-            pm: Particles::new(model),
             latest: None,
             climate: None,
             speed: None,
@@ -245,7 +263,6 @@ impl Appliance {
             settled: false,
             sensor: SensorPower::new(model, now),
             unread_frame: false,
-            extra: link_service::Particles::default(),
             storage_fault: false,
             filter: Filter::new(model::outputs(model).filter),
             account: Account::default(),
@@ -387,28 +404,84 @@ impl Appliance {
         self.io.link.on_bytes(now, bytes, &mut self.ctl);
     }
 
-    /// Decode one received UART byte. A complete sample takes the reception
-    /// timestamp of the batch that contained its final byte.
-    pub fn particle_byte(&mut self, at_ms: u64, byte: u8) {
-        if let Some(value) = self.io.pm.push(byte) {
-            self.io.extra = link_service::Particles {
-                pm1: value.pm1,
-                pm10: value.pm10,
-                fan: value.fan,
-                ..self.io.extra
-            };
+    /// One batch from the particle UART, stamped before the receiver queues it.
+    pub fn particle_batch(&mut self, at_ms: u64, bytes: &[u8]) {
+        let Some(sensor) = &mut self.io.link.particles else {
+            return;
+        };
+        if let Some(frame) = sensor.receive(at_ms, bytes) {
+            let sample = Sample::from_measurement(self.io.model, frame);
             self.io.latest = Some(ParticleFrame {
-                at_ms,
-                sample: value,
+                at_ms: frame.at_ms,
+                sample,
             });
             self.io.unread_frame = true;
         }
     }
 
-    /// Discard incomplete input when the UART reports a receive error. The
-    /// last complete sample keeps its original timestamp and expiry.
+    // Identity can change between frames, including a re-identification
+    // request followed by silence. Never retain a second copy of the serial.
+    fn particle_metadata(&self) -> link_service::Particles {
+        let sample = self.io.latest.map(|v| v.sample);
+        let driver = self
+            .io
+            .link
+            .particles
+            .as_ref()
+            .map(particle_diagnostics::Monitor::driver);
+        link_service::Particles {
+            pm1: sample.and_then(|s| s.pm1),
+            pm10: sample.and_then(|s| s.pm10),
+            fan: sample.and_then(|s| s.fan),
+            serial: driver.and_then(|d| d.identity().serial),
+            kind: driver.and_then(|d| d.kind()).map(drv_pms::Kind::header),
+        }
+    }
+
+    /// Byte-at-a-time transport for host replays.
+    pub fn particle_byte(&mut self, at_ms: u64, byte: u8) {
+        self.particle_batch(at_ms, &[byte]);
+    }
+
+    /// Report discontinuity in a host replay.
     pub fn particle_uart_error(&mut self) {
-        self.io.pm.reset();
+        self.particle_gap(0, 0);
+    }
+
+    /// A reported loss invalidates partial frames only.
+    pub fn particle_gap(&mut self, at: u64, lost: u32) {
+        if let Some(sensor) = &mut self.io.link.particles {
+            sensor.error(at, lost);
+        }
+    }
+
+    /// Wait for a complete write before the next question or a power transition.
+    pub fn particle_transmitted(&mut self, at: u64, ok: bool) {
+        if let Some(sensor) = &mut self.io.link.particles {
+            sensor.transmitted(at, ok);
+        }
+    }
+
+    /// Advance the sole sensor session even during radio silence.
+    pub fn particle_action(&mut self, now: u64, scheduled: bool) -> particle_diagnostics::Action {
+        let updating = self.io.link.update_hold();
+        self.io
+            .link
+            .particles
+            .as_mut()
+            .expect("OLED particle port")
+            .poll(now, scheduled, updating)
+    }
+
+    /// Consume each new measurement once, retaining its original timestamp.
+    pub fn particle_snapshot(&mut self) -> ParticleSnapshot {
+        let new = self.io.take_particle_frame();
+        ParticleSnapshot {
+            fine: new.map(|v| (v.at_ms, v.sample.pm25)),
+            coarse: new.and_then(|v| v.sample.coarse),
+            display_pm10: self.io.latest.and_then(|v| v.sample.display_pm10),
+            extra: self.particle_metadata(),
+        }
     }
 
     /// A failed transaction leaves the previous sample to expire.
@@ -424,15 +497,13 @@ impl Appliance {
             self.contacts(contacts);
         }
         let set = self.ctl.settings();
-        let line = self.io.pm.line(now_ms);
         let scheduled = self.io.sensor.step(
             now_ms,
             self.io.settled && set.power && !self.io.latched,
             set.brightness > 0,
         );
-        let sensor = line.hold.unwrap_or(scheduled);
-        self.io.extra.serial = self.io.pm.serial();
-        self.io.extra.kind = self.io.pm.kind().map(drv_pms::Kind::header);
+        let line = self.particle_action(now_ms, scheduled);
+        let sensor = line.enabled;
         let frame = self.io.take_particle_frame();
         // Keep the radio's last PM2.5 until the power schedule expects a new
         // frame. pm_held keeps this reporting value out of the Auto mean and
@@ -542,8 +613,8 @@ impl Appliance {
                 self.io.rail = true;
             }
             outputs.rail = self.io.rail;
-            outputs.ask = line.send;
         }
+        outputs.ask = line.write;
         let snapshot = Snapshot {
             door_open: contacts & 1 != 0,
             stall_backoff: supervisor.now.stall_backoff,
@@ -558,9 +629,9 @@ impl Appliance {
             curve: Some(link_service::curve_state(&self.ctl, effect.curve_out)),
             nvm_fault: self.io.storage_fault,
             particles: if effect.air.pm25.is_some() {
-                self.io.extra
+                self.particle_metadata()
             } else {
-                self.io.extra.stale()
+                self.particle_metadata().stale()
             },
             motor: feedback.measured.map(|rpm| MotorSpeeds {
                 rpm,

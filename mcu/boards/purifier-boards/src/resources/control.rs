@@ -2,20 +2,11 @@
 use super::Ports;
 use crate::drivers::{buzzer, contacts::EVENTS, lights};
 use embassy_stm32::gpio::{Input, Level};
-#[cfg(any(feature = "mb5", feature = "vb4"))]
-use embedded_io::Write;
 
 impl Ports {
     /// OLED reset is active low.
     pub fn oled_reset(&mut self, asserted: bool) {
         self.oled_rst.handle.set_level(Level::from(!asserted));
-    }
-
-    /// Send a question to the particle sensor. One is out at a time and fits the
-    /// buffer, so this does not wait.
-    #[cfg(any(feature = "mb5", feature = "vb4"))]
-    pub fn pm_write(&mut self, bytes: &[u8; 4]) {
-        let _ = self.pm_tx.handle.write_all(bytes);
     }
 
     /// Lights beside the display, percent of each channel.

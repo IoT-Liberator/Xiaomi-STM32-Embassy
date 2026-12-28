@@ -55,7 +55,7 @@ impl<A: Properties> Numeric<A> for Identity {
 pub fn reply<A: Clone>(line: &str, unit: &mut A, protocol: &impl Numeric<A>) -> Option<Frame> {
     if let Some(request) = parse_property_request(line.as_bytes()) {
         let mut frame = Line::new();
-        if let Ok(accepted) = write_result(request, unit, protocol, &mut frame) {
+        if let Ok(accepted) = write_result(&request, unit, protocol, &mut frame) {
             return Some(frame.finish_set(accepted));
         }
     }
@@ -66,7 +66,7 @@ pub fn reply<A: Clone>(line: &str, unit: &mut A, protocol: &impl Numeric<A>) -> 
 // Write into the caller's line so only one large reply buffer stays live.
 #[inline(never)]
 fn write_result<A: Clone>(
-    request: PropertyRequest,
+    request: &PropertyRequest,
     unit: &mut A,
     protocol: &impl Numeric<A>,
     frame: &mut Line,
@@ -75,7 +75,7 @@ fn write_result<A: Clone>(
     let mut accepted = None;
     match request {
         PropertyRequest::Action { siid, aiid } => {
-            match protocol.action(unit, siid, aiid).ok_or(fmt::Error)? {
+            match protocol.action(unit, *siid, *aiid).ok_or(fmt::Error)? {
                 Err(code::NO_HANDLER) => frame.write_str(" -4006")?,
                 Err(code::UNKNOWN) => {}
                 outcome => write!(
@@ -86,7 +86,7 @@ fn write_result<A: Clone>(
             }
         }
         PropertyRequest::Get { ids, len } => {
-            for (siid, piid) in ids.into_iter().take(usize::from(len)) {
+            for (siid, piid) in ids.iter().copied().take(usize::from(*len)) {
                 write!(frame, " {siid} {piid}")?;
                 match protocol.read(unit, siid, piid) {
                     Ok(value) => {
@@ -101,7 +101,7 @@ fn write_result<A: Clone>(
             // A successful prefix can turn power on while dropping a trailing
             // OFF. Commit only when every status fits, using its actual width.
             let mut staged = unit.clone();
-            for item in props.into_iter().take(usize::from(len)) {
+            for item in props.iter().take(usize::from(*len)) {
                 let value = match item.value {
                     WrittenValue::Bool(value) => Value::Bool(value),
                     WrittenValue::Int(value) => Value::Int(value),
@@ -112,7 +112,7 @@ fn write_result<A: Clone>(
                         *accepted.get_or_insert(0) |= mask;
                         code::OK
                     }
-                    WriteStatus::NoHandler(_) if len == 1 => {
+                    WriteStatus::NoHandler(_) if *len == 1 => {
                         frame.write_str(" -4006")?;
                         continue;
                     }

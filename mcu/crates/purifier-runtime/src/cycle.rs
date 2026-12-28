@@ -5,10 +5,10 @@ use crate::Inputs;
 use crate::curve_run::CurveRun;
 use crate::fresh_readings::{Readings, Sensors};
 use core::num::NonZeroU32;
+use drv_pms::CoarseIndex;
 use link_service::{CurveOutput, HostLink};
 use purifier_core::profile::{AirSample, Rpm};
 use purifier_core::{Controller, CurveSet, Fresh, Instant, indicator};
-use purifier_sensors::pm::CoarseIndex;
 
 /// Thread-mode state. Only the board converts the final request to a timer value.
 pub struct Cycle {

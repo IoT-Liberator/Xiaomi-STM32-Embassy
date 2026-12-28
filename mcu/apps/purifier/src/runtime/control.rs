@@ -7,11 +7,10 @@
 //! storage/settings/prefix.rs restores the other boards before joining this loop.
 //! The installed version comes from crates/link-service/src/version.rs.
 //! After replies, update.rs chooses the receiver and checks handover timing.
+use crate::sensors::particles;
 #[cfg(not(hardware = "mb3"))]
 use crate::{
-    MODEL, motor, note,
-    sensors::particles::{PARTICLES, ParticleInput},
-    storage,
+    MODEL, motor, note, storage,
     ui::{display::DISPLAY, keys::read_panel},
 };
 use crate::{sensors::climate::TH_READING, status};
@@ -24,7 +23,6 @@ use purifier_core::boot::step;
 use {
     crate::{
         motor::{DEMAND_RPM, MOTOR_RPM, STANDSTILL},
-        sensors::particles::{PM_READING, ParticleReading},
         storage::settings::FullImageSettings,
     },
     core::sync::atomic::Ordering,
@@ -39,6 +37,7 @@ fn ms() -> u64 {
 pub(super) async fn run(
     mut uart: embassy_stm32::usart::BufferedUart<'static>,
     app: &mut purifier::Appliance,
+    #[cfg(hardware = "mb3")] mut sensor: embassy_stm32::gpio::Output<'static>,
     #[cfg(not(hardware = "mb3"))] mut ports: purifier_boards::Ports,
     #[cfg(not(hardware = "mb3"))] store: &mut storage::PrefixSettings,
     #[cfg(not(hardware = "mb3"))] panel: &mut purifier_ui::panel::ProductPanel,
@@ -60,8 +59,7 @@ pub(super) async fn run(
     let mut was_powered = app.settings().power;
     #[cfg(hardware = "mb3")]
     let mut door_was_open = false;
-    #[cfg(hardware = "mb3")]
-    let mut last_particles: Option<ParticleReading> = None;
+
     #[cfg(not(hardware = "mb3"))]
     let mut keys = purifier_ui::panel::Controls::new(purifier::product(MODEL));
     #[cfg(not(hardware = "mb3"))]
@@ -74,15 +72,18 @@ pub(super) async fn run(
     loop {
         let now = purifier_core::Instant::from_millis(ms());
         let deadline = app.deadline(now);
-        // GPIO keys and streaming particle bytes also need a pass every 5 ms.
+        // Keep receiving and recovery deadlines independent of radio traffic.
+        #[cfg(hardware = "mb3")]
+        let deadline = if app.link().particles.as_ref().is_some_and(|p| p.busy()) {
+            deadline.min(now.as_millis().saturating_add(5))
+        } else {
+            deadline
+        };
         #[cfg(not(hardware = "mb3"))]
         let deadline = deadline.min(now.as_millis().saturating_add(5));
         let event = purifier_runtime::wait(
             uart.read(&mut input),
-            #[cfg(hardware = "mb3")]
-            PM_READING.wait(),
-            #[cfg(not(hardware = "mb3"))]
-            PARTICLES.ready_to_receive(),
+            particles::ready(),
             TH_READING.wait(),
             #[cfg(hardware = "mb3")]
             crate::ui::panel::PANEL_EFFECTS.receive(),
@@ -119,8 +120,7 @@ pub(super) async fn run(
             (supervisor, refusal, powered_before_input)
         };
         let mut th_woke_with = None;
-        #[cfg(hardware = "mb3")]
-        let mut pm_woke_with = None;
+
         #[cfg(hardware = "mb3")]
         let mut effect_woke_with = None;
         match event {
@@ -145,8 +145,7 @@ pub(super) async fn run(
             }
 
             Either4::Second(Either3::Second(reading)) => th_woke_with = Some(reading),
-            #[cfg(hardware = "mb3")]
-            Either4::Second(Either3::First(reading)) => pm_woke_with = Some(reading),
+            Either4::Second(Either3::First(())) => {}
             #[cfg(hardware = "mb3")]
             Either4::Second(Either3::Third(effect)) => effect_woke_with = Some(effect),
             #[cfg(not(hardware = "mb3"))]
@@ -155,6 +154,7 @@ pub(super) async fn run(
         }
         let climate = th_woke_with.or_else(|| TH_READING.try_take());
         note_step(step::CONTROL);
+        particles::drain(app);
         #[cfg(hardware = "mb3")]
         let snap = {
             crate::ui::effects::consume(app, effect_woke_with);
@@ -167,15 +167,10 @@ pub(super) async fn run(
                     .apply(purifier_core::Request::SetPower(false));
             }
             full_image.observe(app);
-            // Take the newest pending reading even if the host UART woke the task.
-            let new_particles = PM_READING.try_take().or(pm_woke_with).and_then(|frame| {
-                // An identity answer updates the serial without acquiring a new sample.
-                let previous = last_particles.replace(frame);
-                previous
-                    .is_none_or(|previous| previous.sequence != frame.sequence)
-                    .then_some(frame)
-            });
-
+            let action = app.particle_action(now_ms, true);
+            sensor.set_level(action.enabled.into());
+            particles::send(app, now_ms, action.write);
+            let sample = app.particle_snapshot();
             let climate = climate.map(|(at, v)| (at, (v.temp_decic, v.rh_permille)));
             let (mut snap, curve_out) = update_demand(
                 app,
@@ -183,14 +178,11 @@ pub(super) async fn run(
                     now_ms,
                     nv_handed_over,
                     supervisor,
-                    pm: new_particles
-                        .as_ref()
-                        .map(|frame| (frame.at_ms, frame.pm25)),
+                    pm: sample.fine,
                     pm_held: false,
                     climate,
                 },
-                new_particles.as_ref(),
-                last_particles.as_ref(),
+                sample,
             );
             let settings = app.settings();
             if settings.power && !was_powered && nv_handed_over {
@@ -214,15 +206,6 @@ pub(super) async fn run(
         };
         #[cfg(not(hardware = "mb3"))]
         let snap = {
-            for _ in 0..64 {
-                let Ok(input) = PARTICLES.try_receive() else {
-                    break;
-                };
-                match input {
-                    ParticleInput::Byte { at_ms, byte } => app.particle_byte(at_ms, byte),
-                    ParticleInput::UartError => app.particle_uart_error(),
-                }
-            }
             if let Some((at, reading)) = climate {
                 app.climate(at, reading);
             }
@@ -240,10 +223,7 @@ pub(super) async fn run(
             motor::request(&decision);
             ports.sensor(decision.outputs.sensor);
             ports.lights(decision.outputs.lights);
-            #[cfg(any(hardware = "mb5", hardware = "vb4"))]
-            if let Some(bytes) = decision.outputs.ask {
-                ports.pm_write(&bytes);
-            }
+            particles::send(app, now_ms, decision.outputs.ask);
             if let Some(tone) = decision.outputs.tone {
                 ports.tone(tone.notes(purifier::voice(MODEL)));
             }
@@ -291,11 +271,10 @@ pub(super) async fn run(
 fn update_demand(
     app: &mut purifier::Appliance,
     inputs: Inputs,
-    new_particles: Option<&ParticleReading>,
-    last_particles: Option<&ParticleReading>,
+    sample: purifier::ParticleSnapshot,
 ) -> (Snapshot, link_service::CurveOutput) {
     let supervisor = inputs.supervisor;
-    let coarse = new_particles.and_then(|frame| frame.coarse);
+
     let Effects {
         air,
         th,
@@ -305,7 +284,7 @@ fn update_demand(
         led,
         duty,
         rpm,
-    } = app.step_with_coarse(inputs, coarse);
+    } = app.step_with_coarse(inputs, sample.coarse);
     crate::storage::filter::note_pm(air.pm25);
     DEMAND_RPM.store(
         rpm.map_or(0, purifier_core::profile::Rpm::get),
@@ -323,8 +302,7 @@ fn update_demand(
         }),
     };
     crate::ui::indicators::show(led, duty);
-    let particles =
-        last_particles.map_or_else(link_service::Particles::default, |frame| frame.particles);
+
     let snap = Snapshot {
         filter: crate::storage::filter::life(),
         temp: th.map(|v| v.0),
@@ -335,7 +313,7 @@ fn update_demand(
         stall_backoff: supervisor.now.stall_backoff,
         latched: supervisor.now.latched,
         pm25: pm,
-        display_pm10: pm.and_then(|_| last_particles.and_then(|frame| frame.display_pm10)),
+        display_pm10: pm.and(sample.display_pm10),
         pm_fault,
         curve: None,
         motor,
@@ -344,9 +322,9 @@ fn update_demand(
             pages: tag.pages,
         }),
         particles: if pm.is_some() {
-            particles
+            sample.extra
         } else {
-            particles.stale()
+            sample.extra.stale()
         },
     };
 

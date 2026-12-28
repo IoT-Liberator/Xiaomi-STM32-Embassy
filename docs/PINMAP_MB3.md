@@ -207,3 +207,13 @@ handles inherited state.
 | `SCL GND LED_ON 3.3V SDA` | Compatible with I2C1. The label alone cannot assign PB9 to `LED_ON` |
 | J6 `SCL SDA INT RESET SDIN D/C S_SCL CS RED ORG GRN` | PA8, PC9, PC7, PC6, PB15, PB14, PB13, PB12, PB0, PA7, PA6 respectively |
 | J9 | PA13 SWDIO, PA14 SWCLK, PB3 SWO |
+
+## Particle UART evidence
+
+The original 0017 used the 0x59 opcode with values 1, 0, 1 and 1
+at startup, Sleep, Auto and On in a simulated H44 exchange. Its physical
+effect is unknown. The [driver](DRIVER_PMS.md#recovery-and-sleep) first
+tries UART Wake after a Cubic exchange. Without a subsequent valid frame,
+PA15 is held low for at least 1 s. The deadline covers the partial first
+millisecond. PC10 remains high. E4 recovery on the actual PM2008MZ after
+the first identity request has yet to be demonstrated.

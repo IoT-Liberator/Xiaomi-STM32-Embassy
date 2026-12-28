@@ -31,6 +31,33 @@ impl HostLink {
         if !miio_device::service91_writable(piid) {
             return code::NOT_WRITABLE;
         }
+        if matches!(piid, 43 | 45) {
+            if self.update_hold() {
+                return code::BAD_VALUE;
+            }
+            let mut packet = [0; 48];
+            let Some(data) = self
+                .miio
+                .diagnostic_write(&mut packet)
+                .and_then(|n| packet.get(..n))
+            else {
+                return code::BAD_VALUE;
+            };
+            // No authenticated origin crosses this UART. Neither a service
+            // probe nor a value supplied by the radio grants transmit rights.
+            return if self.particles.as_mut().is_some_and(|sensor| {
+                sensor.write(
+                    self.received_ms,
+                    particle_diagnostics::Origin::Radio,
+                    piid,
+                    data,
+                )
+            }) {
+                code::OK
+            } else {
+                code::BAD_VALUE
+            };
+        }
         if piid == 21 {
             return match prop.value {
                 WrittenValue::Int(n) if (0..=i32::from(IDENTIFY_MAX_S)).contains(&n) => {

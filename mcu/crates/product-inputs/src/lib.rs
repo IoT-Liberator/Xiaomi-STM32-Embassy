@@ -8,7 +8,7 @@ mod particles;
 pub use drv_pms::stock_h42;
 pub use drv_sensirion::{FrameError, Reading};
 pub use gas::{Gas, GasSample};
-pub use particles::{Line, Particles, Sample};
+pub use particles::Sample;
 
 pub use purifier_profiles::{Hardware, Model};
 

@@ -58,3 +58,17 @@ pub const DOOR_MAX_SAMPLE_GAP_MS: core::num::NonZeroU32 = match core::num::NonZe
     Some(value) => value,
     None => core::num::NonZeroU32::MIN,
 };
+
+/// Qualified particle recovery pulse duration in milliseconds. Dedicated
+/// SET on 3H was measured. 4 and 4 Pro retain the existing line timing
+/// including one control pass. A supply enable alone cannot authorize a pulse.
+pub const fn particle_recovery_ms(board: purifier_profiles::Hardware) -> Option<u16> {
+    use purifier_profiles::Hardware::*;
+    match board {
+        // The millisecond clock is truncated. Cover the partial first
+        // tick so PA15 stays low for at least one full second.
+        Mb3 => Some(1001),
+        Mb5 | Vb4 => Some(1101),
+        Meb1 | Za1 => None,
+    }
+}

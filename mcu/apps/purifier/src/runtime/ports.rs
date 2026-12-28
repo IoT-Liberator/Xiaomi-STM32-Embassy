@@ -42,6 +42,7 @@ pub(crate) async fn start(spawner: Spawner) {
     health::step();
     let uart = ports.take_host();
     let rx = ports.take_particle_rx();
+    let tx = ports.take_particle_tx();
     let reset = ports.take_reader_reset();
     let bus = shared_bus::share!(ports.take_storage());
     #[cfg(any(hardware = "meb1", hardware = "za1"))]
@@ -56,11 +57,11 @@ pub(crate) async fn start(spawner: Spawner) {
     );
     app.link_mut().set_reboot_cause(cause);
     app.link_mut().model_state.reset_cause = cause;
+    spawner.spawn(crate::sensors::particles::uart(rx, tx).expect("particle UART"));
 
     #[cfg(hardware = "mb3")]
     let nv_image = {
         use crate::{
-            sensors::particles,
             storage::filter,
             ui::{button, buzzer, indicators, panel, touch},
         };
@@ -72,10 +73,6 @@ pub(crate) async fn start(spawner: Spawner) {
             link_service::EXTENSION_VERSION
         );
         spawner.spawn(heartbeat().expect("heartbeat"));
-        spawner.spawn(
-            particles::pm_task(rx, ports.pm_tx.into_task(), ports.sensor.into_task())
-                .expect("spawn PM task"),
-        );
         spawner.spawn(buzzer::beep_task(ports.buzzer).expect("spawn beep task"));
         spawner.spawn(indicators::aqi_led_task(ports.aqi_leds).expect("spawn AQI LED task"));
         spawner
@@ -89,17 +86,13 @@ pub(crate) async fn start(spawner: Spawner) {
     };
     #[cfg(not(hardware = "mb3"))]
     let (mut store, mut panel) = {
-        use crate::{
-            sensors::particles,
-            ui::{display, keys},
-        };
+        use crate::ui::{display, keys};
         ports.oled_reset(true);
         Timer::after_millis(10).await;
         ports.oled_reset(false);
         Timer::after_millis(20).await;
         let panel = display::panel();
         spawner.spawn(display::display(ports.take_oled()).expect("display"));
-        spawner.spawn(particles::particle_rx(rx).expect("particle receiver"));
         let mut store = storage::PrefixSettings::new(bus);
         health::step();
         store.load(&mut app).await;
@@ -136,6 +129,8 @@ pub(crate) async fn start(spawner: Spawner) {
     control::run(
         uart,
         &mut app,
+        #[cfg(hardware = "mb3")]
+        ports.sensor.into_task(),
         #[cfg(not(hardware = "mb3"))]
         ports,
         #[cfg(not(hardware = "mb3"))]

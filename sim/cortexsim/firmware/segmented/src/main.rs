@@ -59,7 +59,7 @@ fn run() -> ! {
     let particle_uart = Uart::start(BOARD.pms_uart);
     let mut state = Appliance::with_segments(&BOARD);
     let mut sensor = BOARD.climate.map(climate::Sensor::new);
-    let mut panel = None;
+    let mut panel = display::Transfer::default();
     let mut refresh = 0;
     let mut link = state.radio_link();
     let mut reports = Reports::new(&state);
@@ -71,8 +71,17 @@ fn run() -> ! {
         let tick = ticks();
         now += u64::from(tick.wrapping_sub(previous));
         previous = tick;
+        inputs.particle_tx(
+            now,
+            |byte| particle_uart.try_send(byte),
+            || particle_uart.transmit_complete(),
+        );
+        let byte = particle_uart.receive_checked().unwrap_or_else(|_| {
+            inputs.particle_error();
+            None
+        });
         state.contact(high(BOARD.door));
-        state.particles(inputs.particles(now, particle_uart.receive()));
+        state.particles(inputs.particles(now, byte));
         inputs.feedback(&mut state, now, high(BOARD.fg), hz != 0);
         state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
         let demand = state.clock_hz(now, &mut inputs);
@@ -84,13 +93,10 @@ fn run() -> ! {
             sensor.step(now, &mut state);
         }
         if now >= refresh {
-            let current = state.display();
-            if panel != Some(current) {
-                display::show(BOARD.panel, current);
-                panel = Some(current);
-            }
+            panel.refresh(state.display());
             refresh = now + 50;
         }
+        panel.step(BOARD.panel);
         reply.service(&radio_uart, &mut link, &mut reports, now, &mut state);
     }
 }

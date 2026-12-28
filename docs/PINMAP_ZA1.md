@@ -102,3 +102,11 @@ and contact interrupts. See [board checks](../mcu/boards/purifier-boards/PORTS.m
 for reproduction and [simulation tests](../sim/cortexsim/README.md)
 for application behavior. These are simulator results. Physical wiring,
 external bias, motor response and connector order require separate evidence.
+
+## Particle UART evidence
+
+The 0021 pin configuration enables UART4 TX and RX. The original did
+not follow changes in the injected H43 readings during the observation
+window. Rust applies the [common Cubic exchange](DRIVER_PMS.md#h43-identity-and-calibration)
+on PC10/PC11. PA15 follows its power schedule. The shared UART pinout
+with Xiaomi 4 does not qualify a recovery pulse on this board.
