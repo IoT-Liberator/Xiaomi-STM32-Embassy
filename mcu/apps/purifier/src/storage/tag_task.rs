@@ -140,6 +140,9 @@ async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
     }
     reset.set_low();
     Timer::after_millis(20).await;
+    // The full EEPROM read overlaps the GPIO pulse. Only the I2C probe
+    // must wait. The alternate-reader board loads its prefix before spawn.
+    super::eeprom::BUS_READY.wait().await;
     loop {
         for attempt in 0..2 {
             if attempt != 0 {
@@ -171,7 +174,6 @@ pub async fn reader(
     shared: &'static crate::runtime::shared_bus::SharedBus,
     mut reset: Output<'static>,
 ) {
-    super::eeprom::BUS_READY.wait().await;
     let mut bus = purifier_sensors::bus::Shared(shared);
     start(&mut bus, &mut reset).await;
     let mut reader = drv_clrc663::Clrc663::new(Delay);
