@@ -6,53 +6,49 @@
 
 use display_core::{Framebuffer, HEIGHT, WHITE, WIDTH};
 
-/// Prerendered gray levels, row after row.
+/// Lossless row-major coverage from `assets/src/encode.rs`, high nibble first.
+/// Values 1–15 are literal gray levels. A zero introduces a run. The next
+/// nibble 0–14 skips 1–15 black pixels. A 15 instead introduces a gray
+/// level followed by the repeat count minus four. Runs may cross rows.
+/// A final zero padding nibble cannot form a complete run.
 #[derive(Clone, Copy, Debug)]
-pub enum Pixels {
-    /// Two pixels a byte, left one in the high nibble; every row starts on a new byte.
-    Packed(&'static [u8]),
-    /// Runs across row ends: gray in the high nibble, length less one in the low nibble.
-    Runs(&'static [u8]),
-}
+pub struct Pixels(pub &'static [u8]);
 
 impl Pixels {
-    /// Call `f` with the column, row and gray of every pixel that is not black.
+    /// Call `f` with the column, row and gray of each nonblack pixel.
     fn each(self, w: u8, h: u8, mut f: impl FnMut(i32, i32, u8)) {
         if w == 0 {
             return;
         }
         let (wide, high) = (i32::from(w), i32::from(h));
-        match self {
-            Self::Packed(data) => {
-                let rows = data.chunks_exact(usize::from(w.div_ceil(2)));
-                for (y, row) in (0..high).zip(rows) {
-                    let line = row.iter().flat_map(|b| [b >> 4, b & 15]);
-                    for (x, v) in (0..wide).zip(line) {
-                        if v != 0 {
-                            f(x, y, v);
-                        }
-                    }
+        let (mut x, mut y) = (0, 0);
+        let mut stream = self.0.iter().flat_map(|b| [b >> 4, b & 15]);
+        while let Some(mut v) = stream.next() {
+            let mut left = 1;
+            if v == 0 {
+                let Some(run) = stream.next() else { break };
+                if run == 15 {
+                    let (Some(level), Some(count)) = (stream.next(), stream.next()) else {
+                        break;
+                    };
+                    v = level;
+                    left = i32::from(count) + 4;
+                } else {
+                    left = i32::from(run) + 1;
                 }
             }
-            Self::Runs(data) => {
-                let (mut x, mut y) = (0, 0);
-                for b in data {
-                    let v = b >> 4;
-                    let mut left = i32::from(b & 15) + 1;
-                    while left > 0 && y < high {
-                        let n = left.min(wide - x);
-                        if v != 0 {
-                            for i in x..x + n {
-                                f(i, y, v);
-                            }
-                        }
-                        left -= n;
-                        x += n;
-                        if x == wide {
-                            x = 0;
-                            y += 1;
-                        }
+            while left > 0 && y < high {
+                let n = left.min(wide - x);
+                if v != 0 {
+                    for i in x..x + n {
+                        f(i, y, v);
                     }
+                }
+                left -= n;
+                x += n;
+                if x == wide {
+                    x = 0;
+                    y += 1;
                 }
             }
         }

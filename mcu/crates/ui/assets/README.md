@@ -62,5 +62,7 @@ Use 8-bit grayscale PNG without alpha for artwork. A layer in `icons/` or
 on the display. Its position on the canvas is the position on the panel.
 [Sampling](src/image.rs) averages each axis independently and uses Lanczos
 for fractional scale changes. [Encoding](src/encode.rs) rounds to four bits,
-removes black borders and selects the shorter encoding for each graphic.
+removes black borders and stores runs of black and solid pixels alongside
+individual gray samples. The [decoder](../src/gfx.rs) reads the same
+four-bit coverage across row boundaries without a scratch buffer.
 The [golden tests](../tests/golden.rs) check rendered frames independently.
