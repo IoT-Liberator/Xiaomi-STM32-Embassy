@@ -12,10 +12,6 @@ use crate::{
 };
 
 impl Device {
-    pub(super) fn note_exchange(&mut self) {
-        self.exchanged = true;
-    }
-
     pub(super) fn ingest(&mut self, now_ms: u64, byte: u8) {
         // One LF immediately after CR is the terminator. A later LF is a foreign byte.
         if self.after_cr {
@@ -91,7 +87,6 @@ impl Device {
                 if let Some(outcome) = outcome {
                     self.commission = None;
                     self.commission_outcome = Some(outcome);
-                    self.note_exchange();
                 } else {
                     self.commission_unanswered();
                 }
@@ -109,7 +104,6 @@ impl Device {
             SentLine::Restore => {
                 if good {
                     self.restore_left = 0;
-                    self.note_exchange();
                 }
             }
             SentLine::Echo | SentLine::Model | SentLine::BleConfig | SentLine::Version => {
@@ -138,7 +132,6 @@ impl Device {
                         self.announce = IdentityScope::Full;
                     }
                     self.identity_at = now_ms;
-                    self.note_exchange();
                 } else {
                     self.identity_at = now_ms.saturating_add(IDENTITY_RETRY_MS);
                 }
@@ -150,7 +143,6 @@ impl Device {
                     } else {
                         self.factory.acknowledge();
                     }
-                    self.note_exchange();
                 } else {
                     // Refused (`error`, or no answer): the same line would be refused again at
                     // once, so wait before the next one.
@@ -162,7 +154,6 @@ impl Device {
             SentLine::Service91Report => {
                 if good && let Some(sent) = self.service91_pending {
                     service91_merge(&mut self.service91_reported, sent);
-                    self.note_exchange();
                 } else {
                     self.service91_report_at = now_ms.saturating_add(REPORT_RETRY_MS);
                 }
@@ -179,14 +170,10 @@ impl Device {
                             .factory_poll_at
                             .saturating_add(self.profile.command_slot_ms);
                     }
-                    self.note_exchange();
                 }
             }
             SentLine::Event => {
-                if good {
-                    self.pop_event();
-                    self.note_exchange();
-                } else if self.event_sends >= EVENT_TRIES {
+                if good || self.event_sends >= EVENT_TRIES {
                     self.pop_event();
                 }
             }
@@ -205,7 +192,6 @@ impl Device {
             SentLine::Net => {
                 if let Parsed::DownNet(state) = line::net_token(reply) {
                     self.network_changed(state);
-                    self.note_exchange();
                 }
             }
             SentLine::Country => {
@@ -214,16 +200,10 @@ impl Device {
                     && b.is_ascii_uppercase()
                 {
                     self.country = u16::from_be_bytes([*a, *b]);
-                    self.note_exchange();
                 }
             }
-            SentLine::Time => {
-                if let Some(posix) = line::decimal(reply) {
-                    if posix > 0 {
-                        self.time_at = now_ms.saturating_add(TIME_QUERY_MS);
-                    }
-                    self.note_exchange();
-                }
+            SentLine::Time if line::decimal(reply).is_some_and(|posix| posix > 0) => {
+                self.time_at = now_ms.saturating_add(TIME_QUERY_MS);
             }
             _ => {}
         }

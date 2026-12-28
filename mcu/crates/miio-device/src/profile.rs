@@ -28,6 +28,24 @@ pub enum Startup {
     },
 }
 
+/// Property semantics independent of the boot announcement sequence.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    /// Stock v17 property formats, EEPROM fields and SET result codes.
+    V17,
+    /// Properties interpreted through the model's address bindings.
+    Mapped,
+}
+
+/// Fault number exposed by the stock property, independent of events.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FaultEncoding {
+    /// One prioritized code for motor, particle and climate faults.
+    Priority,
+    /// Particle, climate and missing-filter codes. Motor faults are separate.
+    Sensor,
+}
+
 /// Additional information requested alongside network status.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RadioInfo {
@@ -80,6 +98,10 @@ pub struct Profile {
     pub model: &'static str,
     /// Identity lines.
     pub startup: Startup,
+    /// Stock property formats and write semantics.
+    pub dialect: Dialect,
+    /// Stock fault property numbering.
+    pub fault_encoding: FaultEncoding,
     /// Queries supported by the factory host.
     pub radio_info: RadioInfo,
     /// Quiet command poll interval with the factory host, in milliseconds.
@@ -136,12 +158,6 @@ impl Profile {
             .map(|(_, f)| *f)
     }
 
-    /// Whether the model uses the 3H property formats and EEPROM settings.
-    #[must_use]
-    pub const fn uses_mb3_properties(&self) -> bool {
-        matches!(self.startup, Startup::BleBeforeVersion(_))
-    }
-
     /// The same mapping converts brightness in either direction.
     #[must_use]
     pub const fn brightness(&self, level: u8) -> u8 {
@@ -166,20 +182,20 @@ impl Profile {
             Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife,
             Humidity, Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
         };
-        let mb3 = self.uses_mb3_properties();
+        let v17 = self.dialect == Dialect::V17;
         match field {
-            Fault if mb3 && v.fault > 5 => None,
-            Mode if mb3 && v.mode > 3 => None,
-            Preset if mb3 && !(1..=3).contains(&v.preset) => None,
-            Brightness if mb3 && v.brightness > 2 => None,
-            Favorite if mb3 => v
+            Fault if v17 && v.fault > 5 => None,
+            Mode if v17 && v.mode > 3 => None,
+            Preset if v17 && !(1..=3).contains(&v.preset) => None,
+            Brightness if v17 && v.brightness > 2 => None,
+            Favorite if v17 => v
                 .values_3h
                 .favorite_index
                 .filter(|&index| index <= 14)
                 .or_else(|| (v.favorite <= 14).then_some(v.favorite))
                 .map(|index| WireValue::Num(index.into())),
-            Pm25 if mb3 && v.pm25_wide => v.pm25.map(|pm| WireValue::Num(pm.min(1000))),
-            Temperature if mb3 => v
+            Pm25 if v17 && v.pm25_wide => v.pm25.map(|pm| WireValue::Num(pm.min(1000))),
+            Temperature if v17 => v
                 .temp_deci
                 .filter(|t| (-400..=1250).contains(t))
                 .map(WireValue::Deci),
@@ -216,7 +232,7 @@ impl Profile {
                 .map(WireValue::Num),
             TargetRpm => v
                 .motor_set_rpm
-                .filter(|&rpm| rpm <= if mb3 { 3000 } else { 2000 })
+                .filter(|&rpm| rpm <= if v17 { 3000 } else { 2000 })
                 .map(WireValue::Num),
             Door => Some(WireValue::Bool(v.door_open)),
             Field::ModelSpecific(extra) => v.model_state.value(extra, v),
@@ -234,6 +250,8 @@ pub const MB3: Profile = Profile {
     reporting: ReportStyle::PowerMode,
     notifications: Notifications::Always,
     startup: Startup::BleBeforeVersion(super::BLE_PRODUCT),
+    dialect: Dialect::V17,
+    fault_encoding: FaultEncoding::Priority,
     properties: (crate::properties_3h::REPORT, &[]),
     unreported: crate::properties_3h::QUIET,
     rpm_limit: 3000,
@@ -248,3 +266,36 @@ pub const MB3: Profile = Profile {
     actions: [Some((8, 1)), Some((8, 2)), None, None],
     takes_update_words: false,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boot_order_does_not_select_property_semantics() {
+        let v17_with_version_first = Profile {
+            startup: Startup::VersionFirst {
+                echo_off: false,
+                ble: Some(crate::BLE_PRODUCT),
+            },
+            ..MB3
+        };
+        let mapped_with_ble_first = Profile {
+            dialect: Dialect::Mapped,
+            ..MB3
+        };
+        let state = DeviceState {
+            pm25: Some(900),
+            pm25_wide: true,
+            ..DeviceState::default()
+        };
+        assert!(matches!(
+            v17_with_version_first.read((3, 6), &state),
+            Ok(WireValue::Num(900))
+        ));
+        assert!(matches!(
+            mapped_with_ble_first.read((3, 6), &state),
+            Ok(WireValue::Num(600))
+        ));
+    }
+}

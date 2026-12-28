@@ -301,18 +301,12 @@ pub struct PanelOutput {
     brightness: Option<Brightness>,
 }
 
-impl Default for PanelOutput {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl PanelOutput {
     /// Start with the controller and image uninitialised.
     #[must_use]
-    pub const fn new() -> Self {
+    pub const fn new(profile: Profile) -> Self {
         Self {
-            screen: Screen::new(Ui::new()),
+            screen: Screen::new(Ui::with_profile(profile)),
             brightness: None,
         }
     }

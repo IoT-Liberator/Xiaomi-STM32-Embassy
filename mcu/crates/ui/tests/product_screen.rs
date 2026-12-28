@@ -45,7 +45,7 @@ fn each_panel_starts_with_its_own_commands_and_one_visible_frame() {
     ] {
         let mut bus = Bus::default();
         let mut panel = panel(product);
-        let mut output = purifier_ui::panel::PanelOutput::new();
+        let mut output = purifier_ui::panel::PanelOutput::new(panel.ui().profile());
         let mut st = status(settings());
         st.pm25 = Some(37);
         block_on(output.tick(0, panel.snapshot(st), &mut bus)).unwrap();
@@ -101,7 +101,7 @@ fn each_panel_starts_with_its_own_commands_and_one_visible_frame() {
 fn a_failed_display_is_started_again_after_a_second() {
     for product in [&MEB1, &MB5, &VB4, &ZA1] {
         let mut panel = panel(product);
-        let mut output = purifier_ui::panel::PanelOutput::new();
+        let mut output = purifier_ui::panel::PanelOutput::new(panel.ui().profile());
         let st = status(settings());
         let mut bus = Bus {
             fail: true,

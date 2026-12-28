@@ -64,6 +64,12 @@ pub trait Properties: Clone {
     /// Region supplied by the radio, either bare or tagged.
     fn set_country(&mut self, _code: &str) {}
 
+    /// Timely response to a poll, independent of network state.
+    fn downlink(&mut self, _now_ms: u64) {}
+
+    /// Successfully encoded GET. A failed or overflowing request cannot opt in.
+    fn read_completed(&mut self, _ids: &[(u16, u16)]) {}
+
     /// Available change reports in application-defined order.
     fn report_fields(&self) -> Fields {
         &[]

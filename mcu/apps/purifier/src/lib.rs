@@ -33,7 +33,6 @@ use purifier_core::{
     motor::{RpmLimits, RpmSupervisor},
     profile::Rpm,
 };
-use purifier_profiles::Hardware;
 use purifier_profiles::tone::Tone;
 use purifier_runtime::{Cycle, Inputs, Supervisor};
 pub use segment_display::SegmentDisplay;
@@ -85,6 +84,10 @@ pub struct Decision {
     pub snapshot: Snapshot,
     /// The other outputs.
     pub outputs: Outputs,
+    /// Index and PWM duty for the independent indicator task.
+    pub indicator: (Option<u8>, u8),
+    /// Fresh local channels for wear and statistics, without any radio hold.
+    pub local_air: purifier_core::profile::AirSample,
 }
 
 /// A concrete interface avoids allocating OLED and storage state on an 8 KiB MCU.
@@ -118,15 +121,13 @@ impl<I> Appliance<I> {
 #[derive(Clone, Copy)]
 struct ParticleFrame {
     at_ms: u64,
+    raw_pm25: u16,
     sample: Sample,
 }
 
 impl ParticleFrame {
-    fn display_pm10(self, now_ms: u64) -> Option<u16> {
-        let age = now_ms.saturating_sub(self.at_ms);
-        self.sample
-            .display_pm10
-            .filter(|_| age < u64::from(purifier_core::freshness::PM_STALE_MS.get()))
+    fn fresh(self, now_ms: u64) -> bool {
+        now_ms.saturating_sub(self.at_ms) < u64::from(purifier_core::freshness::PM_STALE_MS.get())
     }
 }
 
@@ -134,6 +135,8 @@ impl ParticleFrame {
 pub struct ParticleSnapshot {
     /// Acquisition time in ms and concentration in µg/m³ for a new frame.
     pub fine: Option<(u64, u16)>,
+    /// Original word for the OEM reporting range only.
+    pub raw_pm25: Option<u16>,
     /// Auto floor input from the same frame.
     pub coarse: Option<drv_pms::CoarseIndex>,
     /// Qualified mass from the latest measurement, gated by freshness in the control loop.
@@ -174,6 +177,15 @@ pub struct Oled {
 }
 
 impl Oled {
+    fn ports(&self) -> model::OutputProfile {
+        // The firmware owns a fixed set of ports. Host replay selects them at startup.
+        #[cfg(all(feature = "board", target_arch = "arm"))]
+        let model = MODEL;
+        #[cfg(not(all(feature = "board", target_arch = "arm")))]
+        let model = self.model;
+        model::outputs(model)
+    }
+
     /// Consume each accepted frame once. A missed wake cycle invalidates
     /// the retained report when the sensor power policy declares it dead.
     fn take_particle_frame(&mut self) -> Option<ParticleFrame> {
@@ -226,7 +238,7 @@ impl Appliance {
     }
 
     /// Advance the controller and expose only the current frame's fresh index.
-    pub fn step_with_coarse(
+    fn step_with_coarse(
         &mut self,
         inputs: Inputs,
         coarse: Option<drv_pms::CoarseIndex>,
@@ -294,14 +306,7 @@ impl Appliance {
         let link = &mut app.io.link;
         outputs_allowed(model, link);
         link.air = Some(external_air::Sources::new());
-        // Keep the historical length checks at the protocol boundary.
-        let length = if model.hardware() == Hardware::Mb3 {
-            drv_pms::LengthCheck::LowByte
-        } else {
-            drv_pms::LengthCheck::BothBytes
-        };
         link.particles = Some(particle_diagnostics::Monitor::new(
-            length,
             purifier_boards::particle_recovery_ms(model.hardware()),
         ));
         app
@@ -319,7 +324,7 @@ impl Appliance {
     pub fn factory_reset(&mut self) {
         self.io.link.close_air_session();
         let d = DEFAULTS;
-        let power = if self.io.model.hardware() == Hardware::Meb1 {
+        let power = if self.io.ports().preserve_power {
             self.ctl.settings().power
         } else {
             d.power
@@ -356,10 +361,6 @@ impl Appliance {
     /// The settings memory cannot be read or holds nothing this board knows.
     pub fn storage_failed(&mut self) {
         self.io.storage_fault = true;
-    }
-
-    const fn fourth_generation(&self) -> bool {
-        matches!(self.io.model.hardware(), Hardware::Mb5 | Hardware::Vb4)
     }
 
     /// The use on a tag that took the password. True: write [`Self::filter_use`]
@@ -455,9 +456,10 @@ impl Appliance {
                     ttl,
                 );
             }
-            let sample = Sample::from_measurement(self.io.model, frame);
+            let sample = Sample::from_measurement(frame);
             self.io.latest = Some(ParticleFrame {
                 at_ms: frame.at_ms,
+                raw_pm25: frame.raw.pm25(),
                 sample,
             });
             self.io.unread_frame = true;
@@ -522,6 +524,7 @@ impl Appliance {
     pub fn particle_snapshot(&mut self) -> ParticleSnapshot {
         let new = self.io.take_particle_frame();
         ParticleSnapshot {
+            raw_pm25: self.io.latest.map(|v| v.raw_pm25),
             fine: new.map(|v| (v.at_ms, v.sample.pm25)),
             coarse: new.and_then(|v| v.sample.coarse),
             display_pm10: self.io.latest.and_then(|v| v.sample.display_pm10),
@@ -540,7 +543,7 @@ impl Appliance {
     pub fn control(&mut self, now_ms: u64, contacts: u8, feedback: Feedback) -> Decision {
         let mut supervisor = feedback.supervisor;
         supervisor.now.door_open = contacts != 0;
-        if self.io.settled {
+        if self.io.settled && !self.io.ports().contact_debounced_by_motor {
             self.contacts(contacts);
         }
         let set = self.ctl.settings();
@@ -555,7 +558,7 @@ impl Appliance {
         // Keep the radio's last PM2.5 until the power schedule expects a new
         // frame. pm_held keeps this reporting value out of the Auto mean and
         // leaves the coarse index on its own expiry. Physical PM10 on the OLED
-        // also expires from the frame timestamp in ParticleFrame::display_pm10.
+        // also expires from the frame timestamp in ParticleFrame::fresh.
         let retained_pm25 =
             frame.is_none() && !self.io.sensor.awaited(now_ms) && self.io.latest.is_some();
         let inputs = Inputs {
@@ -575,25 +578,93 @@ impl Appliance {
                 .map(|(at, r)| (at, (r.temp_decic, r.rh_permille))),
         };
         let effect = self.step_with_coarse(inputs, frame.and_then(|f| f.sample.coarse));
-        let p = product(self.io.model).speeds;
-        self.io.link.model_state.band = p.band(effect.air).and_then(|b| u8::try_from(b).ok());
-        let fine = purifier_core::profile::AirSample {
-            coarse: None,
-            ..effect.air
+        let speed = feedback.applied;
+        let local_air = purifier_core::profile::AirSample {
+            pm25: self
+                .io
+                .latest
+                .filter(|v| v.fresh(now_ms))
+                .map(|v| v.sample.pm25),
+            coarse: effect.air.coarse,
         };
-        self.io.link.model_state.pm_band = p.band(fine).and_then(|b| u8::try_from(b).ok());
+        self.io.link.observe_standstill(feedback.stopped);
+        self.io.latched = supervisor.now.latched;
+        let (requested, mut outputs) = if self.io.ports().dedicated_output_tasks {
+            // The filter account, keys and lamps have independent consumers.
+            (effect.rpm, Outputs::default())
+        } else {
+            self.panel_outputs(now_ms, contacts, speed, local_air, &effect)
+        };
+        outputs.sensor = sensor;
+        outputs.ask = line.write;
+        let snapshot = Snapshot {
+            door_open: contacts & 1 != 0,
+            stall_backoff: supervisor.now.stall_backoff,
+            latched: supervisor.now.latched,
+            pm25: effect.air.pm25,
+            raw_pm25: self.io.latest.map(|v| v.raw_pm25),
+            display_pm10: self
+                .io
+                .latest
+                .filter(|f| f.fresh(now_ms))
+                .and_then(|f| f.sample.display_pm10),
+            pm_fault: effect.pm_fault && (self.io.sensor.awaited(now_ms) || self.io.sensor.dead()),
+            filter: if self.io.ports().dedicated_output_tasks {
+                None
+            } else {
+                self.io.filter.life()
+            },
+            temp: effect.th.map(|t| t.0),
+            rh: effect.th.map(|t| t.1),
+            th_fault: effect.th_fault,
+            curve: Some(link_service::curve_state(&self.ctl, effect.curve_out)),
+            nvm_fault: self.io.storage_fault,
+            particles: if self.io.latest.is_some_and(|f| f.fresh(now_ms)) {
+                self.particle_metadata()
+            } else {
+                self.particle_metadata().stale()
+            },
+            motor: feedback.measured.map(|rpm| MotorSpeeds {
+                rpm,
+                target_rpm: speed.map_or(0, Rpm::get),
+            }),
+            ..Snapshot::default()
+        };
+        Decision {
+            speed: requested,
+            indicator: (effect.led, effect.duty),
+            local_air,
+            snapshot,
+            outputs,
+        }
+    }
+    /// Apply the timing of the switched drive, its directly wired outputs and tag counter.
+    fn panel_outputs(
+        &mut self,
+        now_ms: u64,
+        contacts: u8,
+        speed: Option<Rpm>,
+        local_air: purifier_core::profile::AirSample,
+        effect: &purifier_runtime::Effects,
+    ) -> (Option<Rpm>, Outputs) {
+        let settings = self.ctl.settings();
+        let mut requested = effect.rpm;
+        let p = product(self.io.model).speeds;
+        (
+            self.io.link.model_state.band,
+            self.io.link.model_state.pm_band,
+        ) = product(self.io.model).reported_bands(effect.air);
         if now_ms >= self.io.next_second {
             self.io.next_second = now_ms.saturating_add(1000);
             let hold = &mut self.io.link.model_state.air_hold;
             *hold = hold.saturating_sub(1).max(0);
-            if set.power {
+            if settings.power {
                 let rpm = self.io.speed.map_or(0, Rpm::get);
                 self.io.account.second(p, rpm, effect.air.pm25);
             }
         }
-        let settings = self.ctl.settings();
-        let mut requested = effect.rpm;
-        if self.fourth_generation() {
+
+        if self.io.ports().report_speed_level {
             // The band stays while the unit is off.
             if let Some((rpm, [low, medium, _])) = requested.zip(p.manual_rpm) {
                 // Property 2:5 describes the requested level. Reporting every
@@ -607,19 +678,17 @@ impl Appliance {
             }
             self.io.link.model_state.favorite_rpm = self.ctl.favorite_rpm();
         }
-        if self.fourth_generation() && requested.is_some() {
+        let start_ms = self.io.ports().minimum_start_ms;
+        if start_ms > 0 && requested.is_some() {
             // Both fan drives start at their minimum for half a second.
             // Filter identity only affects accounting and diagnostics.
-            if now_ms.saturating_sub(*self.io.started.get_or_insert(now_ms)) < 500 {
+            if now_ms.saturating_sub(*self.io.started.get_or_insert(now_ms)) < u64::from(start_ms) {
                 requested = Rpm::new(p.sleep_rpm);
             }
         }
         if requested.is_none() {
             self.io.started = None;
         }
-        let speed = feedback.applied;
-        self.io.speed = speed;
-        self.io.link.observe_standstill(feedback.stopped);
         self.io.link.model_state.grille_open = contacts & 2 != 0;
         let extra = &self.io.link.model_state;
         // Only with a running fan behind closed covers, whatever the original allows.
@@ -631,66 +700,39 @@ impl Appliance {
         let mut outputs = Outputs {
             ionizer: charged && (extra.ionizer || extra.plasma.runs(settings.mode == Mode::Sleep)),
             uv: charged && extra.uv,
-            sensor,
             ..Outputs::default()
         };
         if let Some(hours) = self.io.link.model_state.filter_set.take() {
             self.io.filter.set_hours(hours);
         }
-        let band = self.io.link.model_state.band.unwrap_or_default();
-        self.io.filter.step(now_ms, settings.power, band);
+        self.io.filter.step(
+            now_ms,
+            speed.is_some(),
+            local_air.band().unwrap_or_default(),
+        );
         self.io.link.model_state.filter_days = self.io.filter.days_left();
         self.io.link.model_state.tag = self.io.filter.tag();
         self.io.link.model_state.running_s = self.io.account.running_s();
         self.io.link.model_state.cleaned = self.io.account.stats.map(|s| (s.volume, s.mean()));
-        self.io.latched = supervisor.now.latched;
         if self.io.settled {
             outputs.tone = self.tone(contacts);
         }
         // Dark until the settings are known, and while an update is under way.
         if self.io.settled && !self.io.link.update_hold() {
             let on = settings.power && !self.io.latched;
-            let band = self.io.link.model_state.band;
+            let band = effect.air_band;
             outputs.lights = lights(self.io.model, on, settings.brightness, band);
         }
         self.io.contacts = contacts;
-        if self.fourth_generation() {
+        if self.io.ports().switched_rail {
             self.io.link.model_state.filter_missing = self.io.filter.missing();
             if settings.power {
                 self.io.rail = true;
             }
             outputs.rail = self.io.rail;
         }
-        outputs.ask = line.write;
-        let snapshot = Snapshot {
-            door_open: contacts & 1 != 0,
-            stall_backoff: supervisor.now.stall_backoff,
-            latched: supervisor.now.latched,
-            pm25: effect.air.pm25,
-            display_pm10: self.io.latest.and_then(|f| f.display_pm10(now_ms)),
-            pm_fault: effect.pm_fault && (self.io.sensor.awaited(now_ms) || self.io.sensor.dead()),
-            filter: self.io.filter.life(),
-            temp: effect.th.map(|t| t.0),
-            rh: effect.th.map(|t| t.1),
-            th_fault: effect.th_fault,
-            curve: Some(link_service::curve_state(&self.ctl, effect.curve_out)),
-            nvm_fault: self.io.storage_fault,
-            particles: if effect.air.pm25.is_some() {
-                self.particle_metadata()
-            } else {
-                self.particle_metadata().stale()
-            },
-            motor: feedback.measured.map(|rpm| MotorSpeeds {
-                rpm,
-                target_rpm: speed.map_or(0, Rpm::get),
-            }),
-            ..Snapshot::default()
-        };
-        Decision {
-            speed: requested,
-            snapshot,
-            outputs,
-        }
+        self.io.speed = speed;
+        (requested, outputs)
     }
 }
 
@@ -703,6 +745,9 @@ pub struct SegmentPanel {
     open: bool,
     stalled: bool,
     pm: Option<(u64, u16)>,
+    particle_fields: Option<Sample>,
+    sensor_kind: Option<drv_pms::Kind>,
+    extension_until: u64,
     auto_clock: Option<u16>,
     climate: Option<(i16, u8)>,
     telemetry: Telemetry,
@@ -728,6 +773,9 @@ impl Appliance<SegmentPanel> {
             open: false,
             stalled: false,
             pm: None,
+            particle_fields: None,
+            sensor_kind: None,
+            extension_until: 0,
             auto_clock: None,
             climate: None,
             telemetry: Telemetry::new(board),
@@ -783,6 +831,8 @@ impl Appliance<SegmentPanel> {
     /// Frame completion time and valid PM2.5 in µg/m³. Polls do not renew the timestamp.
     pub fn particles(&mut self, pm: Option<(u64, u16)>) {
         self.io.pm = pm;
+        self.io.particle_fields = None;
+        self.io.sensor_kind = None;
     }
 
     /// Temperature in whole degrees C and relative humidity in percent.

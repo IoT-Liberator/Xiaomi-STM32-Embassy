@@ -200,7 +200,10 @@ pub fn a_window_without_a_code_marks_the_main_screen() {
 
 fn check_window(header: u8) {
     use harness::unit::{Setup, Slot, Transfer, Unit};
-    let mut u = Unit::new(Setup { sensor: Some(header), ..Setup::default() });
+    let mut u = Unit::new(Setup {
+        sensor: Some(header),
+        ..Setup::default()
+    });
     u.on();
     if let Slot(s) = &mut u.board {
         wait_for_oled(s, true, 0x80, "not bright at start");

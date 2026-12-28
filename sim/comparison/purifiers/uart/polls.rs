@@ -85,13 +85,13 @@ pub fn check(p: &Profile, side: &str, phases: &Phases, polls: &[(usize, u64)]) -
         let mut intervals = expected.sample(polls, start..end).inspect_err(|reason| {
             eprintln!(
                 "{} {side} UART {reason} network={} running={running} window-ms={start}..{end}",
-                p.id, p.network,
+                p.selector, p.network,
             );
         })?;
         if !expected.accepts(&mut intervals) {
             eprintln!(
                 "{} {side} UART poll cadence network={} running={running} expected-median-ms={} expected-range-ms={:?} intervals-ms={intervals:?}",
-                p.id, p.network, expected.interval_ms, expected.observed_ms,
+                p.selector, p.network, expected.interval_ms, expected.observed_ms,
             );
             return Err("poll cadence");
         }

@@ -191,12 +191,13 @@ pub fn describes_its_filter() {
 pub fn counts_the_filter_on_its_tag() {
     let id = crate::harness::image::board_id();
     let mut s = transfer_with_tag(id, |_| {});
-    // Keep each product in its 1.5× wear bands. The 4 and 4 Pro use the
-    // fixture's default sample, which is already in that range.
-    match id {
-        "meb1" => s.b.set_pm25(86),
-        "za1" => s.b.set_pm25(45),
-        _ => {}
+    // The same H44 frame puts every product in the 1.5× wear band.
+    {
+        let mut sensor = s.b.pms.borrow_mut();
+        sensor.header = 0x44;
+        sensor.pm25 = 86;
+        sensor.words[0] = 8;
+        sensor.words[9] = 0;
     }
     let reader = s.b.rfid.clone().unwrap();
     reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
@@ -515,4 +516,54 @@ pub fn closing_the_door_recovers_a_silent_reader() {
     assert_eq!(s.set(9, 2, "10"), 0);
     s.run(2000);
     s.property(9, 2, "10");
+}
+
+/// A reader that returns after startup must recover without a door edge.
+pub fn slot_reader_recovers_without_a_door_edge() {
+    let mut s = crate::harness::image::slot_with(|o| o.filter_tag = true);
+    let (silent, refused) = interrupt_reader(&s.b.mcu.sys, s.b.rfid.clone());
+    silent.set(true);
+    s.establish();
+    s.run(crate::harness::profile::FIRST_START_MS);
+    assert!(refused.get() > 0);
+    assert!(s.clock() > 0);
+    assert_eq!(s.set(9, 2, "10"), -4002);
+
+    silent.set(false);
+    s.run(7000);
+    assert_eq!(s.set(9, 2, "10"), 0, "reader recovery required a door edge");
+    s.run(2000);
+    s.property(9, 2, "10");
+    assert!(!s.b.rfid.borrow().field_on());
+}
+
+/// Losing a previously readable tag blocks further writes during the outage.
+pub fn slot_reader_loss_requires_a_new_read_for_write_access() {
+    let mut s = crate::harness::image::slot_with(|o| o.filter_tag = true);
+    let (silent, refused) = interrupt_reader(&s.b.mcu.sys, s.b.rfid.clone());
+    s.establish();
+    s.run(crate::harness::profile::FIRST_START_MS);
+
+    silent.set(true);
+    assert_eq!(s.set(9, 2, "10"), 0, "the current tag was readable");
+    s.run(2000);
+    assert!(refused.get() > 0);
+    assert_eq!(s.set(9, 2, "20"), -4002);
+    s.property(4, 5, "10");
+
+    silent.set(false);
+    s.run(2000);
+    assert_eq!(
+        s.set(9, 2, "30"),
+        -4002,
+        "the failed read cannot authorize a write"
+    );
+    s.b.set_door(true);
+    s.run(200);
+    s.b.set_door(false);
+    s.run(2000);
+    assert_eq!(s.set(9, 2, "30"), 0, "fresh read restores write access");
+    s.run(2000);
+    s.property(9, 2, "30");
+    assert!(!s.b.rfid.borrow().field_on());
 }

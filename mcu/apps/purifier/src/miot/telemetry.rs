@@ -24,7 +24,7 @@ pub(crate) struct Telemetry {
     snapshot: u32,
     next_snapshot_ms: u64,
     repeat_snapshot: bool,
-    now_ms: u64,
+    pub(super) now_ms: u64,
 }
 
 impl Telemetry {
@@ -191,19 +191,26 @@ impl Appliance<SegmentPanel> {
         radio.cloud = connected;
     }
 
+    pub(super) fn extension_active(&self) -> bool {
+        self.io.extension_until > self.io.telemetry.now_ms
+    }
+
     pub(crate) fn notifications(&self) -> Fields {
-        if !self.reports_enabled() {
-            &[]
-        } else if self.indexed() {
-            LITE
-        } else {
-            THREE_C
+        let fields = if self.indexed() { LITE } else { THREE_C };
+        let split = fields.len() - PARTICLE_FIELDS;
+        match (self.reports_enabled(), self.extension_active()) {
+            (false, false) => &[],
+            (false, true) => &fields[split..],
+            (true, false) => &fields[..split],
+            (true, true) => fields,
         }
     }
 
     pub(crate) fn notification_plan(&self, confirmed: &Self) -> Option<ReportPlan> {
         if !self.reports_enabled() {
-            return None;
+            return self
+                .extension_active()
+                .then(|| ReportPlan::changes(self.notifications()));
         }
         let indexed = self.indexed();
         let snapshot = self.io.telemetry.cloud
@@ -219,9 +226,9 @@ impl Appliance<SegmentPanel> {
             // The snapshot is the shared prefix. Status and countdown
             // are sent on changes only.
             plan.include = if indexed {
-                &LITE[..LITE.len() - 3]
+                &LITE[..LITE.len() - PARTICLE_FIELDS - 3]
             } else {
-                &THREE_C[..THREE_C.len() - 1]
+                &THREE_C[..THREE_C.len() - PARTICLE_FIELDS - 1]
             };
         } else if self.settings().power && !confirmed.settings().power {
             if indexed {
@@ -249,7 +256,12 @@ impl Appliance<SegmentPanel> {
 }
 
 const FILTER: Fields = &[(4, 1), (4, 3), (4, 4)];
-const THREE_C: Fields = &[
+// Keep the factory order as a prefix and append the same opt-in fields.
+const PARTICLE_FIELDS: usize = 6;
+macro_rules! reports {
+    ($($field:expr,)*) => {&[$($field,)* (91,2),(91,10),(91,11),(91,12),(91,14),(91,15)]};
+}
+const THREE_C: Fields = reports![
     (2, 1),
     (2, 4),
     (9, 3),
@@ -262,7 +274,7 @@ const THREE_C: Fields = &[
     (7, 2),
     (9, 4),
 ];
-const LITE: Fields = &[
+const LITE: Fields = reports![
     (2, 1),
     (2, 4),
     (3, 4),

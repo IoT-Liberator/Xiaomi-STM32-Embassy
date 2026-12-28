@@ -27,6 +27,7 @@ impl SensorPower {
     pub(crate) const fn new(model: Model, now: u64) -> Self {
         let schedule = outputs(model).sensor;
         let first = match schedule {
+            SensorSchedule::Continuous => 0,
             SensorSchedule::Periodic { initial_ms } => initial_ms,
             SensorSchedule::WithPower { lag_ms } => lag_ms,
         };
@@ -55,6 +56,9 @@ impl SensorPower {
 
     /// Whether the sensor's line is high.
     pub(crate) fn step(&mut self, now: u64, power: bool, lit: bool) -> bool {
+        if matches!(self.schedule, SensorSchedule::Continuous) {
+            return true;
+        }
         if let SensorSchedule::WithPower { lag_ms } = self.schedule {
             return self.with_power(now, power, u64::from(lag_ms));
         }
@@ -112,6 +116,7 @@ impl SensorPower {
 
     /// Frames are due. Before that the last reading stands.
     pub(crate) fn awaited(&self, now: u64) -> bool {
-        matches!(self.state, Sensor::Running { since, .. } if now.saturating_sub(since) >= SENSOR_FAULT_MS)
+        matches!(self.schedule, SensorSchedule::Continuous)
+            || matches!(self.state, Sensor::Running { since, .. } if now.saturating_sub(since) >= SENSOR_FAULT_MS)
     }
 }

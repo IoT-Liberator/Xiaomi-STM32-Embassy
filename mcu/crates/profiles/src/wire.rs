@@ -1,7 +1,7 @@
 //! Host-testable MIIO bindings for the shared controls. A board supplies its own
 //! hardware-specific capabilities and storage. No automatic OTA commands are issued.
 use miio_device::profile::{
-    Bindings,
+    Bindings, Dialect, FaultEncoding,
     Field::{
         Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife, Humidity,
         Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
@@ -20,6 +20,36 @@ pub struct Product {
     pub wire: Profile,
     /// Nominal controller speeds.
     pub speeds: &'static SpeedProfile,
+}
+
+impl Product {
+    /// Factory air-band properties. Only the original 13:8 encoding uses
+    /// narrower middle bins. Neither field participates in motor control.
+    #[must_use]
+    pub fn reported_bands(
+        &self,
+        air: purifier_core::profile::AirSample,
+    ) -> (Option<u8>, Option<u8>) {
+        use purifier_core::{indicator, profile::coarse_band};
+        let limits = if matches!(
+            self.wire.field((13, 8)),
+            Some(ModelSpecific(ModelProperty::PmBand))
+        ) {
+            [20, 35, 40, 55, 150]
+        } else {
+            indicator::AIR_QUALITY_PM25_LIMITS
+        };
+        let fine = air.pm25.map(|pm| indicator::band(pm, limits));
+        let combined = if matches!(
+            self.wire.field((3, 8)),
+            Some(ModelSpecific(ModelProperty::Index))
+        ) {
+            fine.max(coarse_band(air.coarse).and_then(|b| u8::try_from(b).ok()))
+        } else {
+            fine
+        };
+        (combined, fine)
+    }
 }
 
 /// Wire and factory settings of the 3H.
@@ -144,6 +174,8 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
             echo_off: elite,
             ble: Some(ble),
         },
+        dialect: Dialect::Mapped,
+        fault_encoding: FaultEncoding::Sensor,
         factory_poll_ms: 140,
         command_slot_ms: 100,
         active_poll_ms: None,
@@ -223,6 +255,8 @@ pub static ZA1: Product = Product {
             echo_off: false,
             ble: Some(1167),
         },
+        dialect: Dialect::Mapped,
+        fault_encoding: FaultEncoding::Priority,
         radio_info: RadioInfo::Country,
         factory_poll_ms: 400,
         command_slot_ms: 100,

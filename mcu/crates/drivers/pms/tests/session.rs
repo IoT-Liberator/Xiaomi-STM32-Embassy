@@ -2,7 +2,7 @@
 //! Frame and answer values are synthetic. No elapsed time advances implicitly.
 
 use Kind::{H42, H43, H44};
-use drv_pms::{CoarseIndex, Driver, Kind, LengthCheck, Line, Reading, State, encode};
+use drv_pms::{CoarseIndex, Driver, Kind, Line, Reading, State, encode};
 
 const VERSION: &[u8] = &[0x11, 0x01, 0x1e, 0xd0];
 const SERIAL: &[u8] = &[0x11, 0x01, 0x1f, 0xcf];
@@ -12,7 +12,7 @@ const SLEEP: &[u8] = &[0x43, 0x4d, 0xe4, 0, 0, 1, 0x74];
 const SERIAL_BYTES: &[u8] = &[0, 1, 0, 2, 0, 3, 0, 4, 0, 5];
 
 fn receiver(pulse: Option<u16>) -> Driver {
-    Driver::new(LengthCheck::BothBytes, pulse)
+    Driver::new(pulse)
 }
 
 fn frame(sensor: &mut Driver, at: u64, kind: Kind, pm25: u16) -> drv_pms::Sample {
@@ -63,32 +63,30 @@ fn complete_id(sensor: &mut Driver, at: u64, coefficient: u8) {
 
 #[test]
 fn first_measurement_precedes_identity_and_recovery_needs_a_later_frame() {
-    for length in [LengthCheck::LowByte, LengthCheck::BothBytes] {
-        for pulse in [None, Some(1000), Some(1100)] {
-            let mut sensor = Driver::new(length, pulse);
-            assert_eq!(sensor.state(), State::Listening);
-            assert_eq!(sensor.last_ms(), None);
-            let first = frame(&mut sensor, 10, H43, 300);
-            assert!(first.identify && first.first);
-            assert_eq!((first.at_ms, first.pm25), (10, 300));
-            assert_eq!(sensor.state(), State::Identifying);
-            complete_id(&mut sensor, 10, 115);
-            assert_eq!(
-                sensor.identity().version.unwrap().as_bytes(),
-                b"PM V3.01.1.01"
-            );
-            assert_eq!(sensor.identity().serial, Some([1, 2, 3, 4, 5]));
-            assert_eq!(sensor.identity().calibration, Some(115));
-            assert_eq!(sensor.last_ms(), Some(10));
-            assert_eq!(sensor.state(), State::Waking);
-            // A sample queued before the end of Wake is still usable data.
-            assert_eq!(frame(&mut sensor, 300, H43, 2300).pm25, 2000);
-            assert_eq!(sensor.state(), State::Waking);
-            let next = frame(&mut sensor, 600, H43, 300);
-            assert_eq!((next.at_ms, next.pm25), (600, 260));
-            assert_eq!(sensor.state(), State::Streaming);
-            assert_eq!(sensor.poll(20_000), Line::default());
-        }
+    for pulse in [None, Some(1000), Some(1100)] {
+        let mut sensor = Driver::new(pulse);
+        assert_eq!(sensor.state(), State::Listening);
+        assert_eq!(sensor.last_ms(), None);
+        let first = frame(&mut sensor, 10, H43, 300);
+        assert!(first.identify && first.first);
+        assert_eq!((first.at_ms, first.pm25), (10, 300));
+        assert_eq!(sensor.state(), State::Identifying);
+        complete_id(&mut sensor, 10, 115);
+        assert_eq!(
+            sensor.identity().version.unwrap().as_bytes(),
+            b"PM V3.01.1.01"
+        );
+        assert_eq!(sensor.identity().serial, Some([1, 2, 3, 4, 5]));
+        assert_eq!(sensor.identity().calibration, Some(115));
+        assert_eq!(sensor.last_ms(), Some(10));
+        assert_eq!(sensor.state(), State::Waking);
+        // A sample queued before the end of Wake is still usable data.
+        assert_eq!(frame(&mut sensor, 300, H43, 2300).pm25, 2000);
+        assert_eq!(sensor.state(), State::Waking);
+        let next = frame(&mut sensor, 600, H43, 300);
+        assert_eq!((next.at_ms, next.pm25), (600, 260));
+        assert_eq!(sensor.state(), State::Streaming);
+        assert_eq!(sensor.poll(20_000), Line::default());
     }
 }
 
@@ -350,9 +348,8 @@ fn h42_wake_is_explicit_and_unqualified_lines_are_never_pulsed() {
 
 #[test]
 fn diagnostic_frame_includes_actual_header_length_metadata_and_checksum() {
-    let mut sensor = Driver::new(LengthCheck::LowByte, None);
+    let mut sensor = Driver::new(None);
     let mut packet = encode(Reading::new(H44, 20));
-    packet[2] = 1;
     packet[9] = 80;
     packet[11] = 8;
     packet[28] = 0x83;
@@ -434,7 +431,7 @@ fn only_the_first_valid_frame_of_an_h43_sensor_asks_for_its_identity() {
     let good = encode(Reading::new(Kind::H43, 55));
     let mut bad = good;
     bad[31] ^= 1;
-    let mut rx = Driver::new(LengthCheck::LowByte, None);
+    let mut rx = Driver::new(None);
     for byte in bad {
         assert_eq!(rx.push(0, byte), None);
     }
@@ -447,7 +444,7 @@ fn only_the_first_valid_frame_of_an_h43_sensor_asks_for_its_identity() {
 #[test]
 fn another_kind_counts_after_three_frames_in_a_row() {
     let run = |kinds: &[Kind]| -> Vec<(bool, bool)> {
-        let mut rx = Driver::new(LengthCheck::LowByte, None);
+        let mut rx = Driver::new(None);
         kinds
             .iter()
             .map(|&k| {

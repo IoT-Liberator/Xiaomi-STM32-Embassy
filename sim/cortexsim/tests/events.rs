@@ -2,8 +2,11 @@
 //! 15:5, and the motor faults in the mask of service 91 (91:3, bit 0 stall, bit 1 latched).
 
 mod harness;
-use harness::{image::{running_slot, slot_with_host}, sim::{MiioLink, SlotSim}};
 use cortexsim_purifier::miio::EventAnswer;
+use harness::{
+    image::{running_slot, slot_with_host},
+    sim::{MiioLink, SlotSim},
+};
 
 fn door_events(s: &SlotSim, since: u64) -> usize {
     s.b.host.events_since(9, 2, since).len()
@@ -36,7 +39,11 @@ fn a_door_opening_shorter_than_the_link_poll_is_still_reported() {
         s.run(3);
         s.b.set_door(false);
         s.run(5);
-        assert_eq!(s.clock(), 0, "the supervisor did not stop the fan for the short opening");
+        assert_eq!(
+            s.clock(),
+            0,
+            "the supervisor did not stop the fan for the short opening"
+        );
         s.wait_event(9, 2, 400, since).unwrap();
     }
 }
@@ -52,7 +59,11 @@ fn a_sustained_opening_is_reported_exactly_once() {
     s.run(1200);
     s.b.set_door(false);
     s.run(1200);
-    assert_eq!(door_events(&s, since), 1, "the opening was reported more than once");
+    assert_eq!(
+        door_events(&s, since),
+        1,
+        "the opening was reported more than once"
+    );
 }
 
 #[test]
@@ -74,7 +85,11 @@ fn an_unanswered_door_event_is_sent_three_times_at_most() {
     let since = s.now_ms();
     s.b.set_door(true);
     s.run(6000);
-    assert_eq!(door_events(&s, since), 3, "expected three tries of an unanswered event");
+    assert_eq!(
+        door_events(&s, since),
+        3,
+        "expected three tries of an unanswered event"
+    );
     assert_eq!(s.get(15, 5), "true", "15:5 does not show the open door");
 }
 
@@ -88,8 +103,23 @@ fn stall_fault_reaches_the_fault_mask() {
     s.b.set_stalled(true);
     // Three runs of 5 to 7 s, 10 s apart.
     s.run(48_000);
-    let masks: Vec<u32> = s.b.host.values_since(91, 3, since).iter().map(|m| m.parse().unwrap()).collect();
-    assert!(masks.iter().any(|m| m & 1 != 0), "stall bit missing from 91:3");
-    assert!(masks.iter().any(|m| m & 2 != 0), "latch bit missing from 91:3");
-    assert_eq!(masks.last().unwrap() & 3, 2, "the latch did not clear the stall bit");
+    let masks: Vec<u32> =
+        s.b.host
+            .values_since(91, 3, since)
+            .iter()
+            .map(|m| m.parse().unwrap())
+            .collect();
+    assert!(
+        masks.iter().any(|m| m & 1 != 0),
+        "stall bit missing from 91:3"
+    );
+    assert!(
+        masks.iter().any(|m| m & 2 != 0),
+        "latch bit missing from 91:3"
+    );
+    assert_eq!(
+        masks.last().unwrap() & 3,
+        2,
+        "the latch did not clear the stall bit"
+    );
 }

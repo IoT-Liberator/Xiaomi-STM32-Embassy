@@ -2,7 +2,7 @@
 //! action go to the code for their service or model, and the results back to the device. The link
 //! calls it after every read of the UART.
 
-use miio_device::profile::{Field, ModelProperty};
+use miio_device::profile::{Dialect, Field, ModelProperty};
 use miio_device::{BATCH_MAX, PendingRequest, PropertyWrite, WrittenValue, code};
 use purifier_core::{Controller, Request};
 
@@ -43,7 +43,7 @@ impl HostLink {
         self.miio.answer_set(&codes);
     }
 
-    /// One property of a `set_properties`, with the v17 checks and result codes.
+    /// Interpret one property using the product dialect and shared service 91.
     fn code_for(&mut self, ctl: &mut Controller, index: usize, prop: PropertyWrite) -> i32 {
         let siid = prop.siid;
         if siid == miio_device::EXTENSION_SERVICE {
@@ -56,7 +56,7 @@ impl HostLink {
         {
             return OPEN;
         }
-        if !profile.uses_mb3_properties() {
+        if profile.dialect == Dialect::Mapped {
             let field = profile.field((siid, prop.piid));
             if let Some(Field::ModelSpecific(extra)) = field {
                 return match extra {

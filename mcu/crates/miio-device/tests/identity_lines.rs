@@ -15,7 +15,7 @@
 mod common;
 
 use common::{device, pull, ready, view};
-use miio_device::{Device, IDENTITY_RETRY_MS, POLL_MS, REPLY_MS};
+use miio_device::{IDENTITY_RETRY_MS, POLL_MS, REPLY_MS};
 
 #[test]
 fn the_start_announces_model_ble_and_version_in_the_original_order() {
@@ -70,7 +70,7 @@ fn each_identity_line_repeats_until_its_own_ok() {
 #[test]
 fn ble_config_without_version_digits_leaves_the_version_out() {
     let view = view();
-    let mut device = Device::new(0, *b"v1.0");
+    let mut device = common::device_with_version(*b"v1.0");
     assert_eq!(
         pull(&mut device, 0, &view),
         b"model zhimi.airpurifier.mb3\r"

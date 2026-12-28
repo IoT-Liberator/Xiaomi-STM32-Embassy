@@ -73,11 +73,11 @@ fn temperature_follows_the_unit() {
         assert_eq!(TempUnit::Celsius.from_tenths_c(tenths), c, "{tenths}");
         assert_eq!(TempUnit::Fahrenheit.from_tenths_c(tenths), f, "{tenths}");
     }
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut s = st();
     s.temp = Some(22);
     let celsius = frame(&mut ui, 20_000, &s);
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     s.temp = Some(72);
     s.temp_unit = TempUnit::Fahrenheit;
     let fahrenheit = frame(&mut ui, 20_000, &s);

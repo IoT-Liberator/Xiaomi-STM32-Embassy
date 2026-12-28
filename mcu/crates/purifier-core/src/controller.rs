@@ -44,7 +44,6 @@ pub struct Controller {
     requested: u8,
     speeds: Option<UnitSpeeds>,
     source: SpeedSource,
-    pm25_limits: [u16; 5],
     mode_gen: u16,
     last_mode_cause: u8,
     /// Power was off at some point since the flag was last taken.
@@ -74,7 +73,6 @@ impl Controller {
             requested: 0,
             speeds: table.map(|t| UnitSpeeds::from_clock(t.0)),
             source: SpeedSource::CalibratedClock,
-            pm25_limits: display_limits(table),
             mode_gen: 0,
             last_mode_cause: CAUSE_INTENT,
             power_dip: !initial.power,
@@ -99,7 +97,6 @@ impl Controller {
         if !profile.calibrated_clock {
             controller.source = SpeedSource::Nominal(profile);
         }
-        controller.pm25_limits = profile.pm25_limits;
         controller.speeds = Some(profile.speeds()?);
         Some(controller)
     }
@@ -157,14 +154,7 @@ impl Controller {
     pub fn set_table(&mut self, table: Option<SpeedTable>) {
         if matches!(self.source, SpeedSource::CalibratedClock) {
             self.speeds = table.map(|t| UnitSpeeds::from_clock(t.0));
-            self.pm25_limits = display_limits(table);
         }
-    }
-
-    /// Model-specific fine-particle bands used for display and reporting.
-    #[must_use]
-    pub const fn pm25_limits(&self) -> [u16; 5] {
-        self.pm25_limits
     }
 
     /// Restore the 3H favorite from its calibrated clock value.
@@ -279,13 +269,5 @@ impl Controller {
     #[must_use]
     pub const fn settings(&self) -> Settings {
         self.settings
-    }
-}
-
-fn display_limits(table: Option<SpeedTable>) -> [u16; 5] {
-    if let Some(table) = table {
-        table.0.indicator_limits
-    } else {
-        crate::indicator::MB3_PM25_LIMITS
     }
 }

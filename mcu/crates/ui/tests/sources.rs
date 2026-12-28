@@ -143,8 +143,16 @@ fn stale_local_radio_hold_does_not_replace_missing_digits() {
         let mut missing = st();
         missing.pm25 = None;
         assert!(same(
-            &main(&mut Ui::new(), &status, T + 60_000),
-            &main(&mut Ui::new(), &missing, T + 60_000)
+            &main(
+                &mut Ui::with_profile(purifier_ui::Profile::THREE_H),
+                &status,
+                T + 60_000
+            ),
+            &main(
+                &mut Ui::with_profile(purifier_ui::Profile::THREE_H),
+                &missing,
+                T + 60_000
+            )
         ));
     }
 }
@@ -337,7 +345,7 @@ fn source_details_refresh_invalid_and_null_values_without_resurrecting_them() {
     for board in BOARDS {
         let mut sources = sources();
         let mut deck = Presentation::default();
-        let mut ui = Ui::new();
+        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
         sources.pending_show = Some(Show::Details);
         let local = snapshot(board, &mut sources, &mut deck, T, st());
         let first = main(&mut ui, &local, T);
@@ -397,7 +405,11 @@ fn treatment_lock_and_countdown_never_collide_with_binding_or_the_bar() {
         let mut view = Presentation::default();
         let rendered = snapshot(board, link.air.as_mut().unwrap(), &mut view, T, input);
         let with_icons = main(panel.ui(), &rendered, T + 300);
-        let normal = main(&mut Ui::new(), &st(), T + 300);
+        let normal = main(
+            &mut Ui::with_profile(purifier_ui::Profile::THREE_H),
+            &st(),
+            T + 300,
+        );
         assert_eq!(
             region(&with_icons, 0, 0, 36, 16),
             region(&normal, 0, 0, 36, 16)

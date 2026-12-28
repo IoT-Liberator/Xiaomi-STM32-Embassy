@@ -28,8 +28,6 @@ use {
         storage::settings::FullImageSettings,
     },
     core::sync::atomic::Ordering,
-    link_service::{Snapshot, curve_state},
-    purifier_runtime::{Effects, Inputs},
 };
 
 fn ms() -> u64 {
@@ -157,8 +155,11 @@ pub(super) async fn run(
         let climate = th_woke_with.or_else(|| TH_READING.try_take());
         note_step(step::CONTROL);
         particles::drain(app);
+        if let Some((at, reading)) = climate {
+            app.climate(at, reading);
+        }
         #[cfg(hardware = "mb3")]
-        let snap = {
+        let (contacts, feedback) = {
             crate::ui::effects::consume(app, effect_woke_with);
             // A toggle action or delayed key must not bypass a refused power SET.
             if crate::motor::take_contact_stop()
@@ -169,27 +170,63 @@ pub(super) async fn run(
                     .apply(purifier_core::Request::SetPower(false));
             }
             full_image.observe(app);
-            let action = app.particle_action(now_ms, true);
-            sensor.set_level(action.enabled.into());
-            particles::send(app, now_ms, action.write);
-            let sample = app.particle_snapshot();
-            let climate = climate.map(|(at, v)| (at, (v.temp_decic, v.rh_permille)));
-            let (mut snap, curve_out) = update_demand(
-                app,
-                Inputs {
-                    now_ms,
-                    nv_handed_over,
+            if nv_handed_over {
+                // The full-image store already restored untouched settings.
+                app.restore(None);
+            }
+            let word = MOTOR_RPM.load(Ordering::Relaxed);
+            let applied = crate::motor::APPLIED_HZ
+                .load(Ordering::Relaxed)
+                .saturating_mul(purifier_boards::RPM_PER_HZ);
+            (
+                u8::from(supervisor.now.door_open),
+                purifier::Feedback {
+                    applied: purifier_core::profile::Rpm::new(applied),
+                    measured: (word != 0).then_some(word as u16),
+                    stopped: STANDSTILL.load(Ordering::Relaxed),
                     supervisor,
-                    pm: sample.fine,
-                    pm_held: false,
-                    climate,
                 },
-                sample,
+            )
+        };
+        #[cfg(not(hardware = "mb3"))]
+        let (contacts, feedback) = {
+            #[cfg(hardware = "za1")]
+            if let Some((tvoc, history)) = crate::sensors::gas::TVOC.try_take() {
+                app.link_mut().model_state.gas = tvoc;
+                if tvoc.is_some() {
+                    store.note_gas(history);
+                }
+            }
+            read_panel(app, panel, &mut keys, &mut gestures, now_ms);
+            let contacts = motor::contacts();
+            storage::tag_task::update(app, contacts != 0);
+            (contacts, motor::feedback())
+        };
+        let decision = app.control(now_ms, contacts, feedback);
+        let settings = app.settings();
+        let snap = decision.snapshot;
+        #[cfg(hardware = "mb3")]
+        let snap = {
+            sensor.set_level(decision.outputs.sensor.into());
+            DEMAND_RPM.store(
+                decision.speed.map_or(0, purifier_core::profile::Rpm::get),
+                Ordering::Relaxed,
             );
-            let settings = app.settings();
+            crate::ui::indicators::show(decision.indicator.0, decision.indicator.1);
+            crate::storage::filter::note_air(decision.local_air);
+            // The full EEPROM image owns these counters and the tag pages.
+            let snap = link_service::Snapshot {
+                filter: crate::storage::filter::life(),
+                nvm_fault: crate::storage::eeprom::fault(),
+                filter_tag: crate::storage::tag_task::observed().map(|tag| {
+                    link_service::FilterTag {
+                        uid: tag.uid,
+                        pages: tag.pages,
+                    }
+                }),
+                ..snap
+            };
             if settings.power && !presentation.was_powered && nv_handed_over {
-                // Restoring ON can leave a one-pass power dip in the ramp.
-                // Recheck demand even with a silent host and no filter reading.
                 status::wake();
             }
             let hold = app.link().update_hold();
@@ -201,42 +238,18 @@ pub(super) async fn run(
                 now_ms,
                 hold,
             );
-            // After the panel: the record carries the settings that go out with this pass.
-            snap.curve = Some(curve_state(app.controller(), curve_out));
-
             snap
         };
         #[cfg(not(hardware = "mb3"))]
-        let snap = {
-            if let Some((at, reading)) = climate {
-                app.climate(at, reading);
-            }
-            #[cfg(hardware = "za1")]
-            if let Some((tvoc, history)) = crate::sensors::gas::TVOC.try_take() {
-                app.link_mut().model_state.gas = tvoc;
-                if tvoc.is_some() {
-                    store.note_gas(history);
-                }
-            }
-            read_panel(app, panel, &mut keys, &mut gestures, now_ms);
-            let contacts = motor::contacts();
-            storage::tag_task::update(app, contacts != 0);
-            let decision = app.control(now_ms, contacts, motor::feedback());
+        {
             motor::request(&decision);
             ports.sensor(decision.outputs.sensor);
             ports.lights(decision.outputs.lights);
-            particles::send(app, now_ms, decision.outputs.ask);
             if let Some(tone) = decision.outputs.tone {
                 ports.tone(tone.notes(purifier::voice(MODEL)));
             }
-
-            decision.snapshot
-        };
-
-        if app.link().host_acknowledged() {
-            crate::health::note_host_answer();
         }
-        let settings = app.settings();
+        particles::send(app, now_ms, decision.outputs.ask);
         send_replies(&mut uart, app.link_mut(), settings, snap, &mut output).await;
         #[cfg(hardware = "mb3")]
         super::update::slot_loader(app.link_mut(), &mut uart).await;
@@ -262,75 +275,6 @@ pub(super) async fn run(
             note::step(note::IDLE);
         }
     }
-}
-
-#[cfg(hardware = "mb3")]
-/// Publish this cycle's air sample and requested speed together in thread mode.
-/// MotorPort::apply enforces the interlocks.
-/// Follow Cycle::step in mcu/crates/purifier-runtime/src/cycle.rs to
-/// CurveRun::step in curve_run.rs. The interrupt in motor.rs reads DEMAND_RPM
-/// through motor/door.rs::requested so a cancelled request cannot restart the fan.
-fn update_demand(
-    app: &mut purifier::Appliance,
-    inputs: Inputs,
-    sample: purifier::ParticleSnapshot,
-) -> (Snapshot, link_service::CurveOutput) {
-    let supervisor = inputs.supervisor;
-
-    let Effects {
-        air,
-        th,
-        pm_fault,
-        th_fault,
-        curve_out,
-        led,
-        duty,
-        rpm,
-    } = app.step_with_coarse(inputs, sample.coarse);
-    crate::storage::filter::note_pm(air.pm25);
-    DEMAND_RPM.store(
-        rpm.map_or(0, purifier_core::profile::Rpm::get),
-        Ordering::Relaxed,
-    );
-    let pm = air.pm25;
-    let motor = match MOTOR_RPM.load(Ordering::Relaxed) {
-        0 => None,
-        word => Some(link_service::MotorSpeeds {
-            rpm: u16::try_from(word & 0xFFFF).unwrap_or(u16::MAX),
-            // The applied clock in the stock speed scale (setpoints are four times the Hz).
-            target_rpm: crate::motor::APPLIED_HZ
-                .load(Ordering::Relaxed)
-                .saturating_mul(purifier_boards::RPM_PER_HZ),
-        }),
-    };
-    crate::ui::indicators::show(led, duty);
-
-    let snap = Snapshot {
-        filter: crate::storage::filter::life(),
-        temp: th.map(|v| v.0),
-        rh: th.map(|v| v.1),
-        th_fault,
-        nvm_fault: crate::storage::eeprom::fault(),
-        door_open: supervisor.now.door_open,
-        stall_backoff: supervisor.now.stall_backoff,
-        latched: supervisor.now.latched,
-        pm25: pm,
-        display_pm10: pm.and(sample.display_pm10),
-        pm_fault,
-        curve: None,
-        motor,
-        filter_tag: crate::storage::tag_task::observed().map(|tag| link_service::FilterTag {
-            uid: tag.uid,
-            pages: tag.pages,
-        }),
-        particles: if pm.is_some() {
-            sample.extra
-        } else {
-            sample.extra.stale()
-        },
-    };
-
-    (snap, curve_out)
 }
 
 /// Give each frame its own deadline so a stalled host cannot prevent handover.

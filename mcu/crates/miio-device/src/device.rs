@@ -127,8 +127,6 @@ pub struct Device {
     owe: DueReply,
     /// Only true for a single reserved companion verb in the current poll.
     air_request: bool,
-    /// The host acknowledged a line or answered a poll.
-    exchanged: bool,
     started_ms: u64,
     factory_poll_at: u64,
     extended_poll_at: u64,
@@ -144,6 +142,7 @@ pub struct Device {
     extension_lost: bool,
     /// Service 91 values the host acknowledged, and the ones on their way.
     service91_reported: Service91Report,
+    service91_report_kind: Option<u8>,
     service91_pending: Option<Service91Report>,
     service91_report_at: u64,
     /// Last time the service 91 values were compared with the reported ones.
@@ -212,13 +211,6 @@ enum UpdateFw {
 }
 
 impl Device {
-    /// The device of a 3H. `version` is the four digits of `mcu_version`; a non-digit skips that
-    /// line.
-    #[must_use]
-    pub fn new(now_ms: u64, version: [u8; 4]) -> Self {
-        Self::with_profile(now_ms, version, &profile::MB3)
-    }
-
     /// Current product binding.
     #[must_use]
     pub const fn profile(&self) -> &'static Profile {
@@ -243,7 +235,6 @@ impl Device {
             phase: Phase::Idle,
             owe: DueReply::None,
             air_request: false,
-            exchanged: false,
             started_ms: now_ms,
             factory_poll_at: now_ms,
             extended_poll_at: now_ms,
@@ -254,6 +245,7 @@ impl Device {
             heard_ms: 0,
             extension_lost: false,
             service91_reported: Service91Report::default(),
+            service91_report_kind: None,
             service91_pending: None,
             service91_report_at: now_ms,
             service91_report_checked: 0,
@@ -308,13 +300,6 @@ impl Device {
         self.extended
     }
 
-    /// Whether the host has completed an exchange since the start: acknowledged a line or
-    /// answered a poll.
-    #[must_use]
-    pub const fn host_answered(&self) -> bool {
-        self.exchanged
-    }
-
     /// Whether a host with the extension went silent since the previous call.
     pub fn take_extension_lost(&mut self) -> bool {
         core::mem::take(&mut self.extension_lost)
@@ -343,6 +328,7 @@ impl Device {
         self.extended = false;
         self.extension_lost = true;
         self.service91_reported = Service91Report::default();
+        self.service91_report_kind = None;
         self.service91_pending = None;
         self.curve_owed = false;
         if self.commission.take().is_some() {

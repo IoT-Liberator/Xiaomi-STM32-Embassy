@@ -16,7 +16,7 @@ use scene::{MANUAL, PAYLOAD, frame, same, st};
 #[test]
 fn a_fault_or_the_door_removes_the_qr_for_good() {
     for door in [false, true] {
-        let mut ui = Ui::new();
+        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
         let mut s = st();
         ui.show_qr(PAYLOAD, MANUAL, 300, 0).unwrap();
         assert!(ui.qr_shown(1));
@@ -30,7 +30,7 @@ fn a_fault_or_the_door_removes_the_qr_for_good() {
         s.door_open = false;
         s.fault = None;
         let (fb, _) = frame(&mut ui, 3, &s);
-        let mut main = Ui::new();
+        let mut main = Ui::with_profile(purifier_ui::Profile::THREE_H);
         assert!(
             same(&fb, &frame(&mut main, 3, &s).0),
             "main screen, not the QR"
@@ -40,7 +40,7 @@ fn a_fault_or_the_door_removes_the_qr_for_good() {
 
 #[test]
 fn a_window_without_a_code_marks_the_main_screen_until_it_ends() {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut s = st();
     ui.show_qr(PAYLOAD, MANUAL, 300, 0).unwrap();
     ui.show_window(10_000, 0);
@@ -48,7 +48,7 @@ fn a_window_without_a_code_marks_the_main_screen_until_it_ends() {
     assert_eq!(ui.window_left(0), Some(QR_MAX_S));
     assert_eq!(ui.window_left(1_500), Some(QR_MAX_S - 1));
     let (fb, brightness) = frame(&mut ui, 1_000, &s);
-    let mut plain = Ui::new();
+    let mut plain = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let (main, plain_brightness) = frame(&mut plain, 1_000, &s);
     assert!(!same(&fb, &main), "mark drawn");
     assert_eq!(brightness, plain_brightness, "no wake of its own");
@@ -57,12 +57,25 @@ fn a_window_without_a_code_marks_the_main_screen_until_it_ends() {
     frame(&mut ui, 2_000, &s);
     s.door_open = false;
     let (back, _) = frame(&mut ui, 3_000, &s);
-    assert!(!same(&back, &frame(&mut Ui::new(), 3_000, &s).0));
+    assert!(!same(
+        &back,
+        &frame(
+            &mut Ui::with_profile(purifier_ui::Profile::THREE_H),
+            3_000,
+            &s
+        )
+        .0
+    ));
     let end = u64::from(QR_MAX_S) * 1000;
     assert_eq!(ui.window_left(end), None);
     assert!(same(
         &frame(&mut ui, end, &s).0,
-        &frame(&mut Ui::new(), end, &s).0
+        &frame(
+            &mut Ui::with_profile(purifier_ui::Profile::THREE_H),
+            end,
+            &s
+        )
+        .0
     ));
     ui.show_window(60, 0);
     ui.hide_qr();
@@ -74,7 +87,7 @@ fn a_window_without_a_code_marks_the_main_screen_until_it_ends() {
 
 #[test]
 fn a_code_ends_in_time_and_bad_input_is_refused() {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let s = st();
     ui.show_qr(PAYLOAD, MANUAL, 10_000, 0).unwrap();
     assert!(ui.qr_shown(u64::from(QR_MAX_S) * 1000 - 1));

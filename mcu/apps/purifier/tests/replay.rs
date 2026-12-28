@@ -487,7 +487,7 @@ fn sleeping_sensor_keeps_the_radio_value_but_never_renews_the_auto_index() {
         let held = a.step(5000, 0, 0).snapshot;
         assert_eq!(a.link().model_state.coarse, None);
         assert_eq!(ext(&mut a, 5000, held, 15), "-4004");
-        assert_eq!(ext(&mut a, 6000, held, 11), "0 80");
+        assert_eq!(ext(&mut a, 6000, held, 11), "-4004");
     }
 }
 
@@ -507,7 +507,7 @@ fn secondary_mass_requires_a_fresh_frame_even_when_the_radio_keeps_the_last_valu
         assert_eq!(a.step(0, 0, 0).snapshot.display_pm10, Some(80));
         assert_eq!(a.step(4999, 0, 0).snapshot.display_pm10, Some(80));
         let expired = a.step(5000, 0, 0).snapshot;
-        assert_eq!(expired.particles.pm10, Some(80));
+        assert_eq!(expired.particles.pm10, None);
         assert_eq!(expired.display_pm10, None);
         frame(&mut a, 5010, 20, 8, 0);
         assert_eq!(a.step(5010, 0, 0).snapshot.display_pm10, None);
@@ -515,7 +515,7 @@ fn secondary_mass_requires_a_fresh_frame_even_when_the_radio_keeps_the_last_valu
 }
 
 #[test]
-fn values_stay_while_the_sensor_sleeps() {
+fn only_the_oem_fine_reading_and_identity_stay_while_asleep() {
     for model in [Mb5, Vb4] {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
@@ -527,7 +527,7 @@ fn values_stay_while_the_sensor_sleeps() {
             let p = d.snapshot.particles;
             assert_eq!(
                 (d.snapshot.pm25, p.pm10, p.kind),
-                (Some(20), Some(80), Some(0x44))
+                (Some(20), (s < 5).then_some(80), Some(0x44))
             );
             assert_eq!(d.outputs.sensor, s < 5, "{model:?} at {s} s");
         }

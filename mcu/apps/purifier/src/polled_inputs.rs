@@ -2,7 +2,7 @@
 //! A stalled polling loop cannot enforce a deadline. The OLED hardware gate
 //! and interrupt executor remain mandatory on every installable image.
 use crate::{Appliance, SegmentPanel};
-use drv_pms::{CoarseIndex, Driver, LengthCheck};
+use drv_pms::Driver;
 use purifier_core::{Fresh, Instant, freshness::PM_STALE_MS};
 
 /// Keep receive buffers and edge timestamps outside the radio's cloned state.
@@ -14,7 +14,7 @@ pub struct PolledInputs {
     /// None is idle. An empty pending slice awaits the final stop bit.
     tx: Option<&'static [u8]>,
     tx_since: u64,
-    particles: Fresh<(u16, Option<CoarseIndex>)>,
+    particles: Fresh<product_inputs::Sample>,
     last_edge_ms: u64,
     feedback_high: bool,
 }
@@ -25,7 +25,7 @@ impl PolledInputs {
         Self {
             curve: purifier_runtime::CurveRun::new(0),
             // No qualified GPIO recovery on these boards. PA8 is an enable.
-            driver: Driver::new(LengthCheck::LowByte, None),
+            driver: Driver::new(None),
             tx: None,
             tx_since: 0,
             particles: Fresh::new(PM_STALE_MS),
@@ -38,16 +38,27 @@ impl PolledInputs {
     pub fn particles(&mut self, now_ms: u64, byte: Option<u8>) -> Option<(u64, u16)> {
         let now = Instant::from_millis(now_ms);
         if let Some(sample) = byte.and_then(|b| self.driver.push(now_ms, b)) {
-            let pm = if sample.raw.kind() == drv_pms::Kind::H42 {
-                sample.raw.reported_pm25()
-            } else {
-                sample.pm25
-            };
-            self.particles.update(now, (pm, sample.coarse));
+            self.particles
+                .update(now, product_inputs::Sample::from_measurement(sample));
         }
         self.particles
             .current_sample(now)
-            .map(|(at, (pm, _))| (at.as_millis(), pm))
+            .map(|(at, sample)| (at.as_millis(), sample.pm25))
+    }
+
+    /// Deliver every channel from the same frame and drop them together on expiry.
+    pub fn sample_particles(
+        &mut self,
+        unit: &mut Appliance<SegmentPanel>,
+        now: u64,
+        byte: Option<u8>,
+    ) {
+        let fine = self.particles(now, byte);
+        if unit.io.pm != fine || byte.is_some() {
+            unit.io.pm = fine;
+            unit.io.particle_fields = self.particles.current(Instant::from_millis(now));
+            unit.io.sensor_kind = self.driver.kind();
+        }
     }
 
     /// Poll before RX so an answer already in RDR can follow completion on
@@ -86,8 +97,10 @@ impl PolledInputs {
 
     /// The Auto floor expires with the same frame as the fine reading.
     pub(super) fn coarse(&self, now_ms: u64) -> Option<u16> {
-        let (_, coarse) = self.particles.current(Instant::from_millis(now_ms))?;
-        coarse.map(|index| u16::from(index.get()))
+        self.particles
+            .current(Instant::from_millis(now_ms))?
+            .coarse
+            .map(|index| u16::from(index.get()))
     }
 
     /// Sample before accepting key releases. The conservative six-second limit

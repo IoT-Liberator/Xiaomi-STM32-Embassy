@@ -59,7 +59,18 @@ pub fn coarse_band(coarse: Option<u16>) -> Option<usize> {
         .map(|value| COARSE_INDEX_LIMITS.partition_point(|limit| *limit < value))
 }
 
-/// Model-local speed calibration and air quality reporting bands.
+impl AirSample {
+    /// Use the worse available band without comparing mass to a unitless index.
+    #[must_use]
+    pub fn band(self) -> Option<u8> {
+        let fine = self
+            .pm25
+            .map(|pm| crate::indicator::band(pm, crate::indicator::AIR_QUALITY_PM25_LIMITS));
+        fine.max(coarse_band(self.coarse).and_then(|b| u8::try_from(b).ok()))
+    }
+}
+
+/// Motor speeds and panel capabilities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpeedProfile {
     /// Highest brightness request accepted by this panel.
@@ -76,10 +87,6 @@ pub struct SpeedProfile {
     pub auto_rpm: [u16; AUTO_STEPS],
     /// Use the 3H settings memory and whole clock Hz for the curve and service 91.
     pub calibrated_clock: bool,
-    /// Inclusive upper PM2.5 limits.
-    pub pm25_limits: [u16; 5],
-    /// Legacy properties include the coarse index in the reported air band.
-    pub reports_coarse: bool,
 }
 
 impl SpeedProfile {
@@ -135,26 +142,12 @@ impl SpeedProfile {
             }
     }
 
-    /// Air-quality reporting band, with coarse particles on the models that expose them.
-    #[must_use]
-    pub fn band(&self, sample: AirSample) -> Option<usize> {
-        let fine = sample
-            .pm25
-            .map(|pm| self.pm25_limits.partition_point(|v| *v < pm));
-        if self.reports_coarse {
-            fine.max(coarse_band(sample.coarse))
-        } else {
-            fine
-        }
-    }
-
     /// Copy the static defaults into bounded RAM before applying any unit calibration.
     #[must_use]
     pub fn speeds(&self) -> Option<UnitSpeeds> {
         if self
             .cadr
             .is_some_and(|c| c.len() != self.favorite_rpm.len())
-            || !self.pm25_limits.is_sorted_by(|a, b| a < b)
         {
             return None;
         }

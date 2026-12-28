@@ -7,10 +7,9 @@
 mod mailbox;
 
 use core::ptr::{read_volatile, write_volatile};
-use drv_pms::LengthCheck;
 use mailbox::*;
 use particle_diagnostics::{Monitor, Origin};
-use purifier_models::{Hardware, Model};
+use purifier_models::Model;
 
 fn read(address: u32) -> u32 {
     // SAFETY: all callers use aligned word offsets in the reserved mailbox.
@@ -35,12 +34,7 @@ pub extern "C" fn reset() -> ! {
 #[inline(never)]
 fn serve(model: Model) -> ! {
     let board = model.hardware();
-    let length = if board == Hardware::Mb3 {
-        LengthCheck::LowByte
-    } else {
-        LengthCheck::BothBytes
-    };
-    let mut monitor = Monitor::new(length, purifier_boards::particle_recovery_ms(board));
+    let mut monitor = Monitor::new(purifier_boards::particle_recovery_ms(board));
     write(ACTION, 0);
     loop {
         let action = read(ACTION);

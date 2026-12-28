@@ -86,13 +86,25 @@ pub fn powers_its_sensor_and_motor() {
 /// Companion fields follow the installed sensor. A module which accepts
 /// Wake restores the stream without a GPIO pulse on every OLED board.
 pub fn names_its_particle_sensor() {
-    let mut u = Unit::new(Setup::default());
-    let check = |u: &mut Unit, expected: [(u32, &str); 6]| {
+    let mut u = Unit::silent(Setup::default());
+    both!(u, b => {
+        let mut p = b.pms.borrow_mut();
+        (p.words[0], p.words[9]) = (37, 0);
+    });
+    u.run(3500);
+    assert_eq!(u.get(91, 1), "1");
+    let check = |u: &mut Unit, expected: [(u32, &str); 6], coarse: &str| {
         for (piid, value) in expected {
             assert_eq!(u.get(91, piid), value, "{} 91:{piid}", u.id);
         }
+        assert_eq!(u.get(91, 15), coarse, "{} 91:15", u.id);
+        // Elite and 4 Pro also expose the index through their stock profile.
+        if matches!(u.id, "meb1" | "vb4") {
+            assert_eq!(u.get(3, 8), coarse, "{} 3:8", u.id);
+        }
     };
     u.on();
+    let (siid, piid) = u.ids().pm25;
     let h44 = [
         (14, r#""H44""#),
         (10, "7"),
@@ -101,7 +113,7 @@ pub fn names_its_particle_sensor() {
         (13, "-4004"),
         (2, "487"),
     ];
-    check(&mut u, h44);
+    check(&mut u, h44, "37");
 
     both!(u, b => {
         let mut p = b.pms.borrow_mut();
@@ -118,10 +130,19 @@ pub fn names_its_particle_sensor() {
             (13, "-4004"),
             (2, "495"),
         ],
+        "-4004",
+    );
+    assert_eq!(
+        u.get(siid, piid),
+        "37",
+        "H42 raw PM2.5 of 60 was not converted"
     );
 
     let mut link = crate::oled::attach(&mut u);
-    let sample = crate::particle_uart::measurement(0x43, 0x80, 300);
+    let mut sample = crate::particle_uart::measurement(0x43, 0x80, 300);
+    // An H43 word at the H42/H44 PM10 offset is not a PM10 reading.
+    sample[8..10].copy_from_slice(&123u16.to_be_bytes());
+    crate::particle_uart::checksum(&mut sample);
     for _ in 0..3 {
         link.send(&sample);
     }
@@ -137,8 +158,8 @@ pub fn names_its_particle_sensor() {
             (13, r#""00000001000200030004""#),
             (2, "499"),
         ],
+        "-4004",
     );
-    let (siid, piid) = link.board.ids().pm25;
     assert_eq!(
         link.board.get(siid, piid),
         "260",
@@ -158,7 +179,7 @@ pub fn names_its_particle_sensor() {
     for _ in 0..3 {
         link.send(&replaced);
     }
-    check(&mut u, h44);
+    check(&mut u, h44, "8");
     assert_eq!(
         u.get(siid, piid),
         "300",
@@ -233,7 +254,9 @@ pub fn auto_uses_only_the_current_h44_index() {
     assert_eq!(u.get(91, 15), "80");
     u.run(2500);
     assert_eq!(u.get(91, 15), "80", "the index expired early");
+    assert_eq!(u.get(siid, piid), "20", "PM2.5 expired early");
     u.run(3500);
+    assert_eq!(u.get(siid, piid), "-4004", "PM2.5 survived expiry");
     assert_eq!(
         target(&mut u),
         speeds[0],
@@ -248,6 +271,11 @@ pub fn auto_uses_only_the_current_h44_index() {
         "the floor did not recover after silence"
     );
     assert_eq!(u.get(91, 15), "80");
+    assert_eq!(
+        u.get(siid, piid),
+        "20",
+        "PM2.5 did not recover after silence"
+    );
     assert!(
         reported_properties(&u.host().lines)
             .iter()

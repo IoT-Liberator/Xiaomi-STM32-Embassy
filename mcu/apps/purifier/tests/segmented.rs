@@ -790,3 +790,61 @@ fn switching_particle_sensors_replaces_both_auto_inputs() {
         }
     }
 }
+
+#[test]
+fn the_particle_extension_tracks_the_installed_sensor_and_expires_with_the_link() {
+    use drv_pms::{Kind, Reading, encode};
+    use miot_session::{code, numeric};
+    for board in [&MB4, &MB4A, &RMB1] {
+        let mut unit = running(board);
+        let mut inputs = PolledInputs::new(false);
+        unit.sample_feedback(10, 0);
+        let mut confirmed = unit.clone();
+        let mut reports = miot_session::Reports::new(&confirmed);
+        assert!(unit.report_fields().iter().all(|&(s, _)| s != 91));
+        let identity = unit.identity();
+        let response = numeric::reply("down get_properties 91 1", &mut unit, &identity).unwrap();
+        assert_eq!(response.as_bytes(), b"result 91 1 0 1\r");
+        for (i, (kind, word, index)) in [
+            (Kind::H42, 0, None),
+            (Kind::H43, 80, None),
+            (Kind::H44, 80, Some(39)),
+            (Kind::H43, 80, None),
+            (Kind::H42, 0, None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let now = 11 + i as u64;
+            let mut fields = [0; 13];
+            fields[1] = 20;
+            fields[2] = word;
+            fields[12] = u16::from(kind == Kind::H44);
+            for byte in encode(Reading::from_words(kind, fields)) {
+                inputs.sample_particles(&mut unit, now, Some(byte));
+            }
+            let mass = (kind != Kind::H43)
+                .then_some(Int(word.into()))
+                .ok_or(code::FAILED);
+            assert_eq!(unit.read_numeric(91, 11), mass);
+            assert_eq!(
+                unit.read_numeric(91, 15),
+                index.map(Int).ok_or(code::FAILED)
+            );
+            assert!(unit.read_numeric(3, 8).is_err());
+            let fields = unit.report_plan(&confirmed).unwrap().fields;
+            let frame = reports
+                .numeric_changes(&unit, fields, Properties::report_value)
+                .unwrap();
+            let line = std::str::from_utf8(frame.as_bytes()).unwrap();
+            assert_eq!(line.contains(" 91 11 "), mass.is_ok(), "{line}");
+            confirmed = unit.clone();
+            reports = miot_session::Reports::new(&confirmed);
+        }
+        unit.sample_feedback(3010, 0);
+        assert!(unit.report_fields().iter().all(|&(s, _)| s != 91));
+        inputs.sample_particles(&mut unit, 5015, None);
+        assert_eq!(unit.read_numeric(91, 11), Err(code::FAILED));
+        assert_eq!(unit.read_numeric(91, 2), Ok(Int(0)));
+    }
+}

@@ -39,6 +39,9 @@ pub trait Endpoint<A>: Handshake {
     /// Reject a command for a different appliance.
     fn owns(self, unit: &A) -> bool;
 
+    /// Timely, addressed response to a poll.
+    fn downlink(self, _unit: &mut A, _now_ms: u64) {}
+
     /// Update the host network state for protocols that request it.
     fn set_cloud(self, _unit: &mut A, _connected: bool) {}
 
@@ -245,6 +248,7 @@ impl<P: Handshake> Session<P> {
             }
             Phase::AwaitDown { deadline } if now_ms < deadline && self.profile.owns(properties) => {
                 let command = line.strip_prefix("down ")?;
+                self.profile.downlink(properties, now_ms);
                 if P::NETWORK
                     && let Some(token) = command.strip_prefix("MIIO_net_change ")
                     && let Some(net) = miio_device::parse_network_reply(token.as_bytes())

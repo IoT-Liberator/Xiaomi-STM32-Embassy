@@ -171,12 +171,15 @@ fn coarse_floors_are_model_specific_and_include_each_upper_limit() {
                 coarse: Some(index),
             };
             assert_eq!(ctl.coarse_floor(sample), floors[band]);
-            assert_eq!(profile.band(sample), Some(band));
+            assert_eq!(
+                purifier_core::profile::coarse_band(sample.coarse),
+                Some(band)
+            );
         }
         for coarse in [None, Some(0), Some(101)] {
             let sample = AirSample { pm25: None, coarse };
             assert_eq!(ctl.coarse_floor(sample), 0);
-            assert_eq!(profile.band(sample), None);
+            assert_eq!(purifier_core::profile::coarse_band(sample.coarse), None);
         }
     }
     for (profile, maximum) in [
@@ -192,7 +195,17 @@ fn coarse_floors_are_model_specific_and_include_each_upper_limit() {
             coarse: Some(100),
         };
         assert_eq!(ctl.coarse_floor(sample), maximum);
-        assert_eq!(profile.band(sample), None, "no legacy coarse property");
+    }
+    use purifier_profiles::wire;
+    let sample = AirSample {
+        pm25: None,
+        coarse: Some(100),
+    };
+    for product in [&wire::MB3, &wire::MB5, &wire::ZA1] {
+        assert_eq!(product.reported_bands(sample), (None, None));
+    }
+    for product in [&wire::MEB1, &wire::VB4] {
+        assert_eq!(product.reported_bands(sample), (Some(5), None));
     }
 }
 

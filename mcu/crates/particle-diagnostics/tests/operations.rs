@@ -1,6 +1,6 @@
 //! Drive the same nonblocking monitor with a synthetic UART. No radio
 //! transaction in these tests can supply an authenticated local origin.
-use drv_pms::{Kind, LengthCheck, Reading, State, encode};
+use drv_pms::{Kind, Reading, State, encode};
 use particle_diagnostics::{
     Monitor,
     Origin::{self, AuthorizedLocal, Radio},
@@ -12,7 +12,7 @@ const PASSIVE: &[u8] = &[1, 0, 0, 0, 0, 0x60, 0xea];
 const ACK: &[u8] = &[0x16, 2, 0x0b, 7, 0xd6];
 
 fn sensor() -> Monitor {
-    Monitor::new(LengthCheck::BothBytes, None)
+    Monitor::new(None)
 }
 fn frame(kind: Kind) -> [u8; 32] {
     encode(Reading::new(kind, 30))

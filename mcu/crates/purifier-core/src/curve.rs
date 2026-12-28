@@ -12,7 +12,10 @@
 /// Number of anchors.
 pub const ANCHORS: usize = 6;
 /// Shared PM2.5 curve anchors in µg/m³.
-pub const PM25_ANCHORS: [u16; ANCHORS] = [0, 20, 35, 55, 100, 150];
+pub const PM25_ANCHORS: [u16; ANCHORS] = {
+    let [a, b, c, d, e] = crate::indicator::AIR_QUALITY_PM25_LIMITS;
+    [0, a, b, c, d, e]
+};
 /// Smallest γ, times 100.
 pub const GAMMA_X100_MIN: u16 = 60;
 /// Largest γ, times 100.

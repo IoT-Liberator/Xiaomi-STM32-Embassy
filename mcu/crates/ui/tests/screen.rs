@@ -67,7 +67,7 @@ impl Panel for Spy {
 #[test]
 fn an_unchanged_picture_is_not_sent_and_a_dark_panel_gets_it_before_the_light() {
     use Brightness::{Bright, Dim, Off};
-    let mut screen = Screen::new(Ui::new());
+    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
     let mut panel = Spy::default();
     let mut st = status();
     panel.tick(&mut screen, &st, 0).unwrap();
@@ -102,7 +102,7 @@ fn an_unchanged_picture_is_not_sent_and_a_dark_panel_gets_it_before_the_light() 
 #[test]
 fn each_failure_restarts_with_init_and_a_full_frame() {
     for fail in [Init, Frame, Level(Brightness::Bright)] {
-        let mut screen = Screen::new(Ui::new());
+        let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
         let mut panel = Spy {
             fail: Some(fail),
             ..Spy::default()
@@ -120,7 +120,7 @@ fn each_failure_restarts_with_init_and_a_full_frame() {
 
 #[test]
 fn the_pause_after_an_error_starts_at_the_end_of_the_transfer() {
-    let mut screen = Screen::new(Ui::new());
+    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
     let mut panel = Spy::default();
     let mut st = status();
     panel.tick(&mut screen, &st, 0).unwrap();
@@ -145,7 +145,7 @@ fn the_pause_after_an_error_starts_at_the_end_of_the_transfer() {
 
 #[test]
 fn a_door_opened_while_the_display_is_dead_removes_the_code() {
-    let mut screen = Screen::new(Ui::new());
+    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
     let mut panel = Spy {
         fail: Some(Init),
         ..Spy::default()
@@ -168,7 +168,7 @@ fn the_latest_status_persists_but_transient_requests_are_taken_once() {
     use purifier_ui::{Note, Overlay};
 
     let inbox = Mailbox::<&str, NoopRawMutex>::new();
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let st = status();
     inbox.publish(st);
     assert!(poll_once(inbox.changed()).is_ready());

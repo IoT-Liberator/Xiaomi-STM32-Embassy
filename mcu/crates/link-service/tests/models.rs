@@ -386,3 +386,151 @@ fn a_single_setting_change_produces_a_single_field_on_a_factory_host() {
         b"properties_changed 6 1 false\r"
     );
 }
+
+#[test]
+fn pm10_and_coarse_are_independently_available_on_the_wire() {
+    for profile in [&MEB1, &MB5, &VB4, &ZA1] {
+        let cases = [
+            (0x42, Some(0), None, "91 11 0 0", "91 15 -4004"),
+            (0x43, None, None, "91 11 -4004", "91 15 -4004"),
+            (0x44, Some(80), Some(39), "91 11 0 80", "91 15 0 39"),
+            (0x44, None, None, "91 11 -4004", "91 15 -4004"),
+        ];
+        for (kind, pm10, coarse, pm10_reply, coarse_reply) in cases {
+            let (mut link, mut ctl) = link_of(profile);
+            link.model_state.coarse = coarse;
+            let ids = if core::ptr::eq(profile, &raw const ZA1) {
+                "91 11 91 15"
+            } else {
+                "3 8 91 11 91 15"
+            };
+            link.on_bytes(
+                1,
+                format!("down get_properties {ids}\r").as_bytes(),
+                &mut ctl,
+            );
+            let snap = Snapshot {
+                pm25: Some(20),
+                particles: link_service::Particles {
+                    pm10,
+                    kind: Some(kind),
+                    ..Default::default()
+                },
+                ..Snapshot::default()
+            };
+            let index = if core::ptr::eq(profile, &raw const MEB1)
+                || core::ptr::eq(profile, &raw const VB4)
+            {
+                if coarse.is_some() {
+                    "3 8 0 39 "
+                } else {
+                    "3 8 -4004 "
+                }
+            } else if core::ptr::eq(profile, &raw const MB5) {
+                "3 8 -4001 "
+            } else {
+                ""
+            };
+            assert_eq!(
+                with_snapshot(&mut link, &ctl, 1, snap),
+                format!("result {index}{pm10_reply} {coarse_reply}\r"),
+                "{} with header {kind:x}",
+                profile.wire.model
+            );
+        }
+    }
+}
+
+#[test]
+fn oem_pm25_transforms_are_applied_at_the_wire_boundary() {
+    for (profile, kind, measured, raw_pm25, wire) in [
+        (&MEB1, 0x44, 900, Some(900), 600),
+        (&MEB1, 0x43, 260, Some(300), 260),
+        (&MEB1, 0x44, 0, None, 1),
+        (&ZA1, 0x44, 0, None, 1),
+        (&MB5, 0x42, 1, Some(1), 0),
+        (&VB4, 0x42, 999, Some(999), 1000),
+        (&VB4, 0x43, 60, None, 60),
+    ] {
+        let (mut link, mut ctl) = link_of(profile);
+        let piid = if core::ptr::eq(profile, &raw const ZA1) {
+            6
+        } else {
+            4
+        };
+        link.on_bytes(
+            1,
+            format!("down get_properties 3 {piid}\r").as_bytes(),
+            &mut ctl,
+        );
+        let snap = Snapshot {
+            pm25: Some(measured),
+            raw_pm25,
+            particles: link_service::Particles {
+                kind: Some(kind),
+                ..Default::default()
+            },
+            ..Snapshot::default()
+        };
+        assert_eq!(
+            with_snapshot(&mut link, &ctl, 1, snap),
+            format!("result 3 {piid} 0 {wire}\r"),
+            "{} with header {kind:x} and PM2.5 {measured}",
+            profile.wire.model
+        );
+    }
+}
+
+#[test]
+fn standard_coarse_reappears_once_even_if_the_previous_report_is_acknowledged_late() {
+    for profile in [&MEB1, &VB4] {
+        let (mut link, mut ctl) = extended_link(profile);
+        link.model_state.coarse = Some(39);
+        let snap = Snapshot {
+            particles: link_service::Particles {
+                kind: Some(0x44),
+                ..Default::default()
+            },
+            ..Snapshot::default()
+        };
+        let report = with_snapshot(&mut link, &ctl, 2, snap);
+        assert!(report.contains(" 3 8 39"), "{report}");
+
+        link.model_state.coarse = None;
+        assert!(with_snapshot(&mut link, &ctl, 3, snap).is_empty());
+        link.on_bytes(4, b"ok\r", &mut ctl);
+        let report = with_snapshot(&mut link, &ctl, 5, snap);
+        assert!(!report.contains(" 3 8 "), "{report}");
+        if !report.is_empty() {
+            link.on_bytes(5, b"ok\r", &mut ctl);
+        }
+
+        link.model_state.coarse = Some(39);
+        assert_eq!(
+            with_snapshot(&mut link, &ctl, 6, snap),
+            "properties_changed 3 8 39\r"
+        );
+        link.on_bytes(6, b"ok\r", &mut ctl);
+        assert!(!with_snapshot(&mut link, &ctl, 7, snap).contains(" 3 8 "));
+    }
+}
+
+#[test]
+fn factory_fault_codes_remain_specific_to_each_wire_encoding() {
+    for profile in [&MEB1, &MB5, &VB4, &ZA1] {
+        let (mut link, mut ctl) = link_of(profile);
+        link.on_bytes(1, b"down get_properties 2 2 91 3\r", &mut ctl);
+        let snap = Snapshot {
+            latched: true,
+            pm_fault: true,
+            th_fault: true,
+            ..Snapshot::default()
+        };
+        let expected = if core::ptr::eq(profile, &raw const ZA1) {
+            "result 2 2 0 2 91 3 0 14\r"
+        } else {
+            "result 2 2 0 1 91 3 0 14\r"
+        };
+        assert_eq!(with_snapshot(&mut link, &ctl, 1, snap), expected);
+    }
+}

@@ -25,7 +25,7 @@ fn lit(fb: &Framebuffer) -> usize {
 
 #[test]
 fn pm25_bar_has_hysteresis_of_three() {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut s = st();
     for (pm, segments) in [
         (Some(35), 1),
@@ -82,7 +82,7 @@ fn the_right_bar_follows_live_measurements_and_clears_its_label() {
 fn every_hold_has_a_picture_of_its_own() {
     let mut seen: Vec<Vec<u8>> = Vec::new();
     for action in HOLDS {
-        let mut ui = Ui::new();
+        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
         ui.show(
             Overlay::Hold {
                 action,
@@ -189,7 +189,7 @@ fn wifi_icon_moves_with_the_state() {
 
 #[test]
 fn boot_logo_brightens_turns_and_makes_way() {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let s = st();
     ui.boot(0);
     // The filter waits for the logo.
@@ -207,13 +207,18 @@ fn boot_logo_brightens_turns_and_makes_way() {
             assert_eq!(rest.get(x, y), half.get(x, y), "only the ring moves");
         }
     }
-    let mut plain = Ui::new();
+    let mut plain = Ui::with_profile(purifier_ui::Profile::THREE_H);
     plain.show(Overlay::Note(Note::FilterLife(79)), BOOT_MS);
     assert!(same(
         &frame(&mut ui, BOOT_MS, &s).0,
         &frame(&mut plain, BOOT_MS, &s).0
     ));
-    let main = frame(&mut Ui::new(), BOOT_MS + 3_000, &s).0;
+    let main = frame(
+        &mut Ui::with_profile(purifier_ui::Profile::THREE_H),
+        BOOT_MS + 3_000,
+        &s,
+    )
+    .0;
     assert!(same(&frame(&mut ui, BOOT_MS + 3_000, &s).0, &main));
 }
 
@@ -251,7 +256,7 @@ proptest! {
     #[test]
     fn any_status_can_be_drawn(pm in proptest::option::of(0u16..=u16::MAX), t in proptest::option::of(-100i16..200),
                                rh in proptest::option::of(0u8..=255), fav in 0u8..=255, now in 0u64..10_000_000) {
-        let mut ui = Ui::new();
+        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
         let mut s = st();
         s.pm25 = pm;
         s.temp = t;

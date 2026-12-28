@@ -388,3 +388,41 @@ fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
     let out = cycle.step(held, Some((0, coarse)), &mut ctl, &mut link);
     assert_eq!(out.air.coarse, None);
 }
+
+#[test]
+fn the_same_fine_measurement_has_the_same_indicator_on_every_oled_product() {
+    use purifier_profiles::wire::{MB3, MB5, MEB1, VB4, ZA1};
+
+    let settings = purifier_core::Settings {
+        power: true,
+        ..purifier_boards::boot_settings()
+    };
+    for (pm, band, led) in [
+        (0, 0, 0),
+        (20, 0, 0),
+        (21, 1, 0),
+        (35, 1, 0),
+        (36, 2, 1),
+        (55, 2, 1),
+        (56, 3, 1),
+        (100, 3, 1),
+        (101, 4, 2),
+        (150, 4, 2),
+        (151, 5, 2),
+    ] {
+        for product in [&MB3, &MEB1, &MB5, &VB4, &ZA1] {
+            let mut ctl = Controller::for_profile(settings, product.speeds).unwrap();
+            let mut cycle = Cycle::new(
+                0,
+                purifier_core::freshness::PM_STALE_MS,
+                purifier_core::freshness::TH_STALE_MS,
+            );
+            let mut link = HostLink::new(Identity::default(), 0, product.model);
+            let mut input = ready(1);
+            input.pm = Some((1, pm));
+            let out = cycle.step(input, None, &mut ctl, &mut link);
+            assert_eq!(out.air_band, Some(band), "{:?} at {pm}", product.model);
+            assert_eq!(out.led, Some(led), "{:?} at {pm}", product.model);
+        }
+    }
+}

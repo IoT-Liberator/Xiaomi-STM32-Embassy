@@ -118,20 +118,19 @@ pub fn export(peer: &mut impl Properties, mut status: Status) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drv_pms::LengthCheck;
     use particle_diagnostics::{Monitor, Origin};
 
     struct Fixture(Monitor, Origin);
     impl Fixture {
         fn capture() -> Self {
-            let mut monitor = Monitor::new(LengthCheck::BothBytes, None);
+            let mut monitor = Monitor::new(None);
             monitor.poll(0, true, false);
             assert!(monitor.write(1, Origin::Radio, 43, &[1, 0, 0, 0, 0, 0x60, 0xea]));
             Self(monitor, Origin::Radio)
         }
 
         fn query() -> Self {
-            let mut monitor = Monitor::new(LengthCheck::BothBytes, None);
+            let mut monitor = Monitor::new(None);
             monitor.poll(0, true, false);
             let origin = Origin::AuthorizedLocal { until_ms: 65000 };
             let command = [1, 0, 0, 0, 1, 0x60, 0xea, 0x11, 0x02, 0x0b, 0x07, 0xdb];

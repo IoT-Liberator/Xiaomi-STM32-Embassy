@@ -1,7 +1,7 @@
 //! The 3H's boot-attempt record in the last SRAM words, and the hand-back to the loader
 //! after three unhealthy starts.
 //!
-//! The machine starts without a host on the link; a step brings it up.
+//! The host stays silent to exercise local operation and attempt qualification.
 
 mod harness;
 use harness::{
@@ -37,13 +37,6 @@ fn loader_pc_should_be_stopped(s: &SlotSim) {
     assert_eq!(s.pc(), 0x0800_010C, "loader did not regain control");
 }
 
-/// The ESP32 starts answering from now on.
-fn host_comes_up(s: &mut SlotSim) {
-    s.host_start();
-    let now = s.now_ms();
-    s.wait_line("get_down", 4000, now).unwrap();
-}
-
 #[test]
 fn a_fresh_start_counts_one_attempt_and_marks_it_healthy() {
     let mut s = slot_without_host();
@@ -51,10 +44,6 @@ fn a_fresh_start_counts_one_attempt_and_marks_it_healthy() {
     record_should_be(&s, ONE);
     s.run(2000);
     record_should_be(&s, ONE);
-    // Supervisor progress alone is not enough: the host has not answered yet.
-    s.run(2000);
-    record_should_be(&s, ONE);
-    host_comes_up(&mut s);
     wait_for_healthy_record(&mut s);
     s.wait_for_clock(DEMAND_HZ, 3000)
         .expect("fan did not start");
@@ -66,20 +55,19 @@ fn an_earlier_unhealthy_attempt_is_counted() {
     s.write32(RECORD, TWO);
     s.run(500);
     record_should_be(&s, THREE);
-    host_comes_up(&mut s);
     wait_for_healthy_record(&mut s);
 }
 
-/// healthy.rs HOST_ANSWER_BOUND (60 s): no MIIO exchange, so the attempt
-/// is never cleared and the MCU stops the fan and resets.
 #[test]
-fn without_an_answer_from_the_host_the_boot_stays_counted_and_resets() {
+fn the_healthy_slot_keeps_running_with_no_host() {
     let mut s = slot_without_host();
-    s.run(59_000);
-    record_should_be(&s, ONE);
-    s.run(1500);
-    record_should_be(&s, ONE);
-    s.reset_should_have_been_requested("no reset without an answer from the host");
+    wait_for_healthy_record(&mut s);
+    s.wait_for_clock(DEMAND_HZ, 3000)
+        .expect("fan did not start without the host");
+    s.run(61_000);
+    record_should_be(&s, ZERO);
+    assert_eq!(s.clock(), DEMAND_HZ);
+    assert!(s.b.reset_log.is_empty(), "silence triggered a reset");
 }
 
 #[test]

@@ -3,13 +3,13 @@
 //! **3H Auto, from a particle frame to TIM5** (paths relative to mcu/).
 //!
 //! 1. Sample. In this application, `sensors/particles.rs` publishes
-//!    timestamped batches to Appliance::particle_batch. In `runtime/control.rs`, `update_demand` calls `Appliance::step_with_coarse`
+//!    timestamped batches to Appliance::particle_batch. In `runtime/control.rs`, all OLED boards call `Appliance::control`
 //!    in `lib.rs`. `crates/purifier-runtime/src/cycle.rs` holds startup until
 //!    settings arrive. Its sibling `curve_run.rs` uses fresh PM2.5 until the
 //!    minute mean is ready.
 //! 2. Request. In `crates/purifier-core/src`, `demand_ramp.rs` calls
 //!    `curve.rs` to interpolate six speeds and advances the command every
-//!    100 ms. `CurveRun::step` converts the 3H command to RPM. `update_demand`
+//!    100 ms. `CurveRun::step_with_sources` returns RPM. The slot motor adapter
 //!    publishes DEMAND_RPM. This ends the control task's part of the path.
 //! 3. Supervise. The interrupt task runs `MotorLoop::pass` in
 //!    `crates/purifier-core/src/motor.rs`. It reads `MotorPort::requested`

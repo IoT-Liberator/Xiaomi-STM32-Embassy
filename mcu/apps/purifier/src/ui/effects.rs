@@ -32,6 +32,9 @@ pub(crate) fn consume(
     {
         // The panel ignores keys during an update; an effect queued before it is dropped.
         if !hold {
+            if matches!(effect, purifier_ui::keys::Effect::FactoryReset) {
+                app.factory_reset();
+            }
             let (ctl, link) = app.controls();
             apply_panel(effect, ctl, link);
         }
@@ -83,20 +86,6 @@ fn apply_panel(
         }
         Effect::Unlock => apply_requests(ctl, [Request::SetChildLock(false)].into_iter()),
         Effect::FactoryReset => {
-            let d = purifier_boards::boot_settings();
-            apply_requests(
-                ctl,
-                [
-                    Request::SetChildLock(d.child_lock),
-                    Request::SetMode(d.mode),
-                    Request::SetFanLevel(d.fan_level),
-                    Request::SetFavoriteLevel(d.favorite_level),
-                    Request::SetBuzzer(d.buzzer),
-                    Request::SetBrightness(d.brightness),
-                    Request::SetPower(d.power),
-                ]
-                .into_iter(),
-            );
             link.request_restore();
             // The settings above are written to the EEPROM as any change is.
             defmt::info!("panel: factory reset");

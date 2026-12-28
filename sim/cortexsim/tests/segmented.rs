@@ -221,6 +221,45 @@ fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
     assert!(b.host.sent.is_empty());
 }
 
+#[test]
+fn negotiated_particle_channels_follow_the_uart_sensor() {
+    for id in ["mb4", "mb4a", "rmb1"] {
+        let mut b = start(id, true);
+        let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_0004, 0x2000_2000);
+        let peer = sensor_peer(&mut b, id);
+        run(&mut b, 3600);
+        ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+        run(&mut b, 2000);
+        assert!(b.host.lines.iter().all(|(_, line)| !line.contains(" 91 ")));
+        ask(&mut b, "get_properties 91 1", "result 91 1 0 1");
+        for (header, expected) in [
+            (0x42, "result 91 11 0 80 91 15 -4004"),
+            (0x43, "result 91 11 -4004 91 15 -4004"),
+            (0x44, "result 91 11 0 80 91 15 0 39"),
+        ] {
+            let frame = {
+                let mut sensor = b.pms.borrow_mut();
+                sensor.header = header;
+                sensor.pm25 = 20;
+                sensor.pm10 = 80;
+                sensor.words[0] = 8;
+                sensor.words[9] = u16::from(header == 0x44);
+                sensor.frame()
+            };
+            peer.send(b.now_ps(), &frame);
+            run(&mut b, 150);
+            ask(&mut b, "get_properties 91 11 91 15", expected);
+        }
+        run(&mut b, 5000);
+        ask(
+            &mut b,
+            "get_properties 91 11 91 15",
+            "result 91 11 -4004 91 15 -4004",
+        );
+        stack.report(id, &b.mcu);
+    }
+}
+
 fn exercise(id: &str, target_hz: u32) {
     let model = format!("model {}", firmware_scenarios::segmented_model(id).unwrap());
     // Observe both images through the 3C announcement at 2.3 s and the

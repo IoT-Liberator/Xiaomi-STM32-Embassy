@@ -1,6 +1,7 @@
-//! The firmware under test, as `cargo xtask sim` names it: SIM_BOARD is the board, SIM_FILE
-//! the unsigned packer output, and SIM_ELF gives the names of its
-//! symbols and log messages. Without SIM_FILE the program in the ELF runs.
+//! Inputs from `cargo xtask sim`: SIM_BOARD carries the exact product selector
+//! despite its name. SIM_FILE contains the unsigned packed image and SIM_ELF
+//! supplies symbols and log messages. Without SIM_FILE the ELF runs directly.
+//! Packed scenarios use the independently expected reference board for simulation.
 
 use super::{
     log::Log,
@@ -20,7 +21,7 @@ fn read(var: &str) -> Option<Vec<u8>> {
         .map(|p| std::fs::read(&p).unwrap_or_else(|e| panic!("{var}={p}: {e}")))
 }
 
-/// The product selected by xtask retains its own identity on shared hardware.
+/// The exact product selected by xtask, used for image and radio identity checks.
 pub fn model() -> purifier_models::Model {
     std::env::var("SIM_BOARD")
         .expect("SIM_BOARD is not set")
@@ -28,9 +29,8 @@ pub fn model() -> purifier_models::Model {
         .expect("no such product")
 }
 
-/// Shared scenarios exercise the reference board expected by the fixture.
-/// Keep the exact selector for the MIIO identity and comparison runner.
-/// See `Model` in mcu/crates/purifier-models/src/lib.rs for both lookups.
+/// The reference board expected by the fixture, used for scenario registers
+/// and peripherals. Use `model()` when the test needs the exact selector.
 pub fn board_id() -> &'static str {
     super::profile::product(model()).board.reference().id()
 }
@@ -41,8 +41,8 @@ pub fn file() -> Option<Vec<u8>> {
 }
 
 /// The ELF of this board. A scenario of another one does not belong in this run.
-pub fn elf(id: &str) -> Vec<u8> {
-    assert_eq!(board_id(), id, "a scenario of another board");
+pub fn elf(reference_board: &str) -> Vec<u8> {
+    assert_eq!(board_id(), reference_board, "a scenario of another board");
     read("SIM_ELF").expect("SIM_ELF is not set")
 }
 

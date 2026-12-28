@@ -4,12 +4,12 @@ Fails: lit_keys::{board}::shows_the_air_and_lights_its_keys: assertion `left == 
 
 --- a/mcu/apps/purifier/src/lib.rs
 +++ b/mcu/apps/purifier/src/lib.rs
-@@ -558,7 +558,7 @@
+@@ -719,7 +719,7 @@
          }
          // Dark until the settings are known, and while an update is under way.
          if self.io.settled && !self.io.link.update_hold() {
 -            let on = settings.power && !self.io.latched;
 +            let on = settings.power;
-             let band = self.io.link.model_state.band;
+             let band = effect.air_band;
              outputs.lights = lights(self.io.model, on, settings.brightness, band);
          }

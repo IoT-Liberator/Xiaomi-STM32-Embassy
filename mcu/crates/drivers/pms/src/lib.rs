@@ -174,12 +174,13 @@ pub fn stock_h42(raw: u16) -> u16 {
     }
 }
 
-/// Validate exactly one frame. A permissive receiver accepts any high byte when
-/// the checksum covers it. See docs/DRIVER_PMS.md for the profile rules.
+const LENGTH: [u8; 2] = [0, 0x1c];
+
+/// Validate one complete measurement including both length bytes.
 #[must_use]
 pub fn decode(frame: &[u8; FRAME_LEN]) -> Option<Reading> {
     let kind = Kind::from_header(*frame.first()?)?;
-    if *frame.get(1)? != 0x4d || *frame.get(3)? != 0x1c {
+    if *frame.get(1)? != 0x4d || frame.get(2..4)? != LENGTH {
         return None;
     }
     let sum = frame
@@ -200,7 +201,7 @@ pub fn decode(frame: &[u8; FRAME_LEN]) -> Option<Reading> {
 #[must_use]
 pub fn encode(reading: Reading) -> [u8; FRAME_LEN] {
     let mut f = [0; FRAME_LEN];
-    let header = [reading.kind.header(), 0x4d, 0x00, 0x1c];
+    let header = [reading.kind.header(), 0x4d, LENGTH[0], LENGTH[1]];
     for (dst, src) in f.iter_mut().zip(header) {
         *dst = src;
     }
@@ -218,15 +219,6 @@ pub fn encode(reading: Reading) -> [u8; FRAME_LEN] {
     }
     f
 }
-/// Which length bytes a receiver checks in addition to the checksum.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LengthCheck {
-    /// Accept any checksum-covered high byte.
-    LowByte,
-    /// Require the full length 0x001c.
-    BothBytes,
-}
-
 /// Cumulative measurement parser statistics, saturating at u32::MAX.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
@@ -274,33 +266,25 @@ impl Parser {
             len: 0,
         }
     }
-    /// Push one byte; returns a reading when it completes a valid frame.
-    pub fn push(&mut self, byte: u8) -> Option<Reading> {
-        self.push_frame(byte, LengthCheck::LowByte)
-    }
-
-    fn candidate(&self, length: LengthCheck) -> Candidate {
+    fn candidate(&self) -> Candidate {
         let bytes = self.buf.get(..self.len).unwrap_or_default();
         match bytes {
             [] => Candidate::Pending,
             [head, ..] if Kind::from_header(*head).is_none() => Candidate::Noise,
             [_, marker, ..] if *marker != 0x4d => Candidate::BadHeader,
-            [_, _, high, low, ..]
-                if *low != 0x1c || (length == LengthCheck::BothBytes && *high != 0) =>
-            {
-                Candidate::BadLength
-            }
+            [_, _, high, low, ..] if [*high, *low] != LENGTH => Candidate::BadLength,
             _ if self.len < FRAME_LEN => Candidate::Pending,
             _ => decode(&self.buf).map_or(Candidate::BadChecksum, Candidate::Complete),
         }
     }
 
-    fn push_frame(&mut self, byte: u8, length: LengthCheck) -> Option<Reading> {
+    /// Push one byte and return the frame before sensor status validation.
+    pub fn push(&mut self, byte: u8) -> Option<Reading> {
         *self.buf.get_mut(self.len)? = byte;
         self.len = self.len.saturating_add(1);
         // Keep any viable prefix nested in a rejected candidate.
         loop {
-            let rejection = self.candidate(length);
+            let rejection = self.candidate();
             match rejection {
                 Candidate::Pending => return None,
                 Candidate::Complete(reading) => {
@@ -324,8 +308,8 @@ impl Parser {
     /// Deliver only usable measurements. Preserve raw frames through
     /// `push` for diagnostics. A nonzero status is unqualified on H42/H43,
     /// whereas H44 uses this byte to select a secondary channel layout.
-    pub fn push_measurement(&mut self, byte: u8, length: LengthCheck) -> Option<Reading> {
-        let reading = self.push_frame(byte, length)?;
+    pub fn push_measurement(&mut self, byte: u8) -> Option<Reading> {
+        let reading = self.push(byte)?;
         if reading.kind() != Kind::H44 && reading.error() != 0 {
             return None;
         }

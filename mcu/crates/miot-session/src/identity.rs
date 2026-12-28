@@ -57,6 +57,10 @@ impl<A: Properties> Endpoint<A> for Identity {
         unit.model() == self.model
     }
 
+    fn downlink(self, unit: &mut A, now_ms: u64) {
+        unit.downlink(now_ms);
+    }
+
     fn set_cloud(self, unit: &mut A, connected: bool) {
         unit.set_cloud(connected);
     }

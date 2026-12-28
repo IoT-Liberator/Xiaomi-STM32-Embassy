@@ -32,21 +32,21 @@ fn a_frame_needs_its_second_header_byte_and_low_length_byte_even_with_a_valid_ch
 }
 
 #[test]
-fn the_high_length_byte_affects_the_checksum_but_does_not_select_the_frame_size() {
+fn a_valid_checksum_cannot_override_the_high_length_byte() {
     for kind in [Kind::H42, Kind::H43, Kind::H44] {
         let sample = reading(kind, 25);
         let mut frame = encode(sample);
         frame[2] = 1;
         assert_eq!(decode(&frame), None);
         update_checksum(&mut frame);
-        assert_eq!(decode(&frame), Some(sample));
+        assert_eq!(decode(&frame), None);
     }
     let mut frame = [0xff; FRAME_LEN];
     frame[0] = 0x42;
     frame[1] = 0x4d;
     frame[3] = 0x1c;
     update_checksum(&mut frame);
-    assert!(decode(&frame).is_some());
+    assert!(decode(&frame).is_none());
 }
 
 #[test]
@@ -271,26 +271,19 @@ proptest! {
 
 #[test]
 fn raw_diagnostics_retain_status_but_only_h44_uses_it_as_a_selector() {
-    use drv_pms::LengthCheck::{BothBytes, LowByte};
-    for check in [BothBytes, LowByte] {
-        let mut parser = Parser::new();
-        for kind in [Kind::H42, Kind::H43, Kind::H44] {
-            let mut frame = encode(reading(kind, 25));
-            frame[29] = 1;
-            update_checksum(&mut frame);
-            assert_eq!(decode(&frame).unwrap().error(), 1);
-            let accepted = frame
-                .into_iter()
-                .find_map(|b| parser.push_measurement(b, check));
-            assert_eq!(accepted.is_some(), kind == Kind::H44);
-            frame[29] = 0;
-            frame[2] = 1;
-            update_checksum(&mut frame);
-            let accepted = frame
-                .into_iter()
-                .find_map(|b| parser.push_measurement(b, check));
-            assert_eq!(accepted.is_some(), check == LowByte);
-        }
+    let mut parser = Parser::new();
+    for kind in [Kind::H42, Kind::H43, Kind::H44] {
+        let mut frame = encode(reading(kind, 25));
+        frame[29] = 1;
+        update_checksum(&mut frame);
+        assert_eq!(decode(&frame).unwrap().error(), 1);
+        let accepted = frame.into_iter().find_map(|b| parser.push_measurement(b));
+        assert_eq!(accepted.is_some(), kind == Kind::H44);
+        frame[29] = 0;
+        frame[2] = 1;
+        update_checksum(&mut frame);
+        let accepted = frame.into_iter().find_map(|b| parser.push_measurement(b));
+        assert!(accepted.is_none());
     }
 }
 
@@ -309,11 +302,9 @@ fn strict_length_rejection_recovers_a_valid_frame_inside_the_false_candidate() {
     valid[26..28].copy_from_slice(&sum.to_be_bytes());
     update_checksum(&mut valid);
     let stream = [&prefix[..], &valid].concat();
-    assert!(decode(stream[..FRAME_LEN].try_into().unwrap()).is_some());
+    assert!(decode(stream[..FRAME_LEN].try_into().unwrap()).is_none());
     let mut parser = Parser::new();
-    let result = stream
-        .into_iter()
-        .find_map(|b| parser.push_measurement(b, drv_pms::LengthCheck::BothBytes));
+    let result = stream.into_iter().find_map(|b| parser.push_measurement(b));
     assert_eq!(result, decode(&valid));
 }
 

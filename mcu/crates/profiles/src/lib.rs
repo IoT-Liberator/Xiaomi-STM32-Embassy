@@ -30,11 +30,7 @@ pub static MB3: SpeedProfile = SpeedProfile {
     sleep_rpm: 390,
     auto_rpm: [390, 770, 1300, 1600, 1900, 2150],
     calibrated_clock: true,
-    pm25_limits: purifier_core::indicator::MB3_PM25_LIMITS,
-    reports_coarse: false,
 };
-
-const STANDARD_PM: [u16; 5] = [20, 35, 55, 100, 150];
 
 /// Elite (meb1), original firmware 0057.
 pub static MEB1: SpeedProfile = SpeedProfile {
@@ -47,8 +43,6 @@ pub static MEB1: SpeedProfile = SpeedProfile {
     sleep_rpm: 470,
     auto_rpm: [470, 900, 1150, 1250, 1400, 1700],
     calibrated_clock: false,
-    pm25_limits: STANDARD_PM,
-    reports_coarse: true,
 };
 
 /// Xiaomi 4 (mb5), original firmware 0023.
@@ -62,8 +56,6 @@ pub static MB5: SpeedProfile = SpeedProfile {
     sleep_rpm: 450,
     auto_rpm: [450, 900, 1050, 1250, 1500, 2000],
     calibrated_clock: false,
-    pm25_limits: STANDARD_PM,
-    reports_coarse: false,
 };
 
 /// Xiaomi 4 Pro (vb4), original firmware 0027.
@@ -77,8 +69,6 @@ pub static VB4: SpeedProfile = SpeedProfile {
     sleep_rpm: 490,
     auto_rpm: [490, 860, 900, 1050, 1360, 1650],
     calibrated_clock: false,
-    pm25_limits: STANDARD_PM,
-    reports_coarse: true,
 };
 
 /// Smartmi (za1), original firmware 0021. It has no Manual mode.
@@ -93,8 +83,6 @@ pub static ZA1: SpeedProfile = SpeedProfile {
     sleep_rpm: 420,
     auto_rpm: [420, 640, 1250, 1410, 1700, 2150],
     calibrated_clock: false,
-    pm25_limits: [20, 35, 40, 55, 150],
-    reports_coarse: false,
 };
 // The segment panels expose whole clock Hz. Express them in the controller's
 // nominal RPM units for demand, without inferring actual rotor speed.
@@ -122,8 +110,6 @@ pub static MB4: SpeedProfile = SpeedProfile {
     sleep_rpm: nominal_rpm(97),
     auto_rpm: nominal_speeds([97, 212, 312, 400, 425, 500]),
     calibrated_clock: false,
-    pm25_limits: [35, 74, 115, 149, 249],
-    reports_coarse: false,
 };
 
 /// 4 Lite offers fifteen indexed Favorite settings, from 105 to 474 Hz.
@@ -134,7 +120,6 @@ pub static RMB1: SpeedProfile = SpeedProfile {
     ],
     sleep_rpm: nominal_rpm(105),
     auto_rpm: nominal_speeds([105, 130, 230, 279, 379, 474]),
-    pm25_limits: STANDARD_PM,
     ..MB4
 };
 

@@ -53,7 +53,7 @@ fn frame(ui: &mut Ui, st: &Status, now: u64, out: &mut Vec<u8>) {
 }
 
 fn hold(path: &Path, st: Status, keys: &[Key], first: u64, last: u64) -> io::Result<()> {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut panel = Panel::new();
     let mut frames = Vec::new();
     for &key in keys {
@@ -77,7 +77,7 @@ fn main() -> io::Result<()> {
     let dir = Path::new(&dir);
     std::fs::create_dir_all(dir)?;
 
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut frames = Vec::new();
     ui.boot(0);
     for now in (0..BOOT_MS).step_by(100) {

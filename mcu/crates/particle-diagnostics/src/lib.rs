@@ -7,7 +7,7 @@
 mod capture;
 mod wire;
 use capture::Capture;
-use drv_pms::{Driver, LengthCheck, Sample, State};
+use drv_pms::{Driver, Sample, State};
 pub use wire::Origin;
 
 /// Largest UART command after the seven-byte request envelope.
@@ -99,9 +99,9 @@ pub struct Monitor {
 }
 impl Monitor {
     /// Only board wiring selects whether a low pulse is permitted.
-    pub const fn new(length: LengthCheck, pulse_ms: Option<u16>) -> Self {
+    pub const fn new(pulse_ms: Option<u16>) -> Self {
         Self {
-            driver: Driver::new(length, pulse_ms),
+            driver: Driver::new(pulse_ms),
             pulse: pulse_ms.is_some(),
             capture: Capture::new(),
             burst: capture::Burst::new(),

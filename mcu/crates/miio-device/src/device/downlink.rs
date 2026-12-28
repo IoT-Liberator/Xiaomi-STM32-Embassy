@@ -24,22 +24,18 @@ impl Device {
                 let mut id = [(0, 0); BATCH_MAX];
                 id[0] = (EXTENSION_SERVICE, piid);
                 self.owe = DueReply::Get { n: 1, id };
-                self.note_exchange();
             }
             Parsed::AirSet(item, text) => {
                 let mut props = [PropertyWrite::EMPTY; BATCH_MAX];
                 props[0] = item;
                 self.queue_set(1, &props, text);
             }
-            Parsed::DownNone => self.note_exchange(),
             Parsed::DownNet(state) => {
                 self.network_changed(state);
-                self.note_exchange();
             }
             Parsed::DownUpdating(percent) => {
                 self.network_changed(NetState::Updating);
                 self.progress.note(percent);
-                self.note_exchange();
             }
             Parsed::DownGet { n, id } => {
                 // Armed from the answer to a read of 91:1 on (`MIIO_EXTENSIONS.md` §2).
@@ -55,7 +51,6 @@ impl Device {
                     self.ever_armed = true;
                 }
                 self.owe = DueReply::Get { n, id };
-                self.note_exchange();
             }
             Parsed::DownSet { n, ref prop, text } => {
                 self.queue_set(n, prop, text);
@@ -67,29 +62,29 @@ impl Device {
                     code: code::UNKNOWN,
                     settled: false,
                 };
-                self.note_exchange();
             }
             Parsed::DownModelReq => {
                 self.step = IdentityLine::Model;
                 self.announce = IdentityScope::One;
-                self.note_exchange();
             }
             Parsed::DownVersionReq => {
                 if self.version.is_some() {
                     self.step = IdentityLine::Version;
                     self.announce = IdentityScope::One;
                 }
-                self.note_exchange();
             }
             Parsed::DownUnknown => {
                 self.owe = DueReply::Unknown;
-                self.note_exchange();
             }
             Parsed::DownUpdateFw(worded) if !worded || self.profile().takes_update_words => {
                 self.update = UpdateFw::Requested;
                 self.owe = DueReply::None;
             }
-            Parsed::Ok | Parsed::Error | Parsed::Other | Parsed::DownUpdateFw(_) => {}
+            Parsed::DownNone
+            | Parsed::Ok
+            | Parsed::Error
+            | Parsed::Other
+            | Parsed::DownUpdateFw(_) => {}
         }
     }
 
@@ -213,7 +208,6 @@ impl Device {
             code: [code::UNKNOWN; BATCH_MAX],
             settled: false,
         };
-        self.note_exchange();
     }
 }
 

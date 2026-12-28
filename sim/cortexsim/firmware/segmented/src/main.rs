@@ -81,7 +81,7 @@ fn run() -> ! {
             None
         });
         state.contact(high(BOARD.door));
-        state.particles(inputs.particles(now, byte));
+        inputs.sample_particles(&mut state, now, byte);
         inputs.feedback(&mut state, now, high(BOARD.fg), hz != 0);
         state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
         let demand = state.clock_hz(now, &mut inputs);

@@ -6,8 +6,10 @@
 //! `identity.fw` at startup. See `version.rs` in
 //! link-service for selection and `wire_value.rs` in miio-device for encoding.
 
+use miio_device::profile::{Dialect, FaultEncoding};
 use miio_device::{DeviceState, LastStop, Service91, Values3h, capabilities};
 use purifier_core::Settings;
+use purifier_profiles::Hardware;
 
 use super::HostLink;
 use crate::eeprom_values;
@@ -56,13 +58,77 @@ impl HostLink {
             coarse: self.model_state.coarse,
             curve: snap.curve.map(|c| c.fields),
         };
+        let profile = self.miio.profile();
+        let values_3h = match profile.dialect {
+            Dialect::V17 => self.v17_values(snap),
+            Dialect::Mapped => Values3h::default(),
+        };
+        DeviceState {
+            model_state: miio_device::profile::ModelState {
+                radio_country: self.miio.country_code(),
+                ..self.model_state
+            },
+            power: settings.power,
+            mode: mode_code(settings.mode),
+            preset: settings.fan_level,
+            // Both index-based profiles report 14 with an erased Favorite byte.
+            favorite: if self.model_state.favorite_unset {
+                14
+            } else {
+                settings.favorite_level
+            },
+            pm25: self.wire_pm25(snap),
+            pm25_wide: self.miio.extended(),
+            humidity: humidity_percent(snap.rh),
+            temp_deci: snap.temp,
+            fault: match profile.fault_encoding {
+                FaultEncoding::Priority => priority_fault(&snap),
+                FaultEncoding::Sensor if snap.pm_fault => 1,
+                FaultEncoding::Sensor if snap.th_fault => 2,
+                FaultEncoding::Sensor if self.model_state.filter_missing => 4,
+                FaultEncoding::Sensor => 0,
+            },
+            filter_life: snap.filter.map(|life| life.life_pct),
+            filter_hours: snap
+                .filter
+                .map(|life| life.used_hours.min(self.miio.profile().hours_limit)),
+            child_lock: settings.child_lock,
+            brightness: self.miio.profile().brightness(settings.brightness),
+            buzzer: settings.buzzer,
+            motor_rpm: snap.motor.map(|motor| motor.rpm),
+            motor_set_rpm: snap.motor.map(|motor| motor.target_rpm),
+            door_open: snap.door_open,
+            values_3h,
+            service91,
+        }
+    }
+
+    /// Apply the factory PM2.5 encodings only when building the radio view.
+    fn wire_pm25(&self, snap: Snapshot) -> Option<u16> {
+        let pm25 = snap.pm25?;
+        if snap.particles.kind == Some(0x42)
+            && self.hardware != Hardware::Mb3
+            && let Some(raw) = snap.raw_pm25
+        {
+            return Some(drv_pms::stock_h42(raw));
+        }
+        let pm25 = match (self.hardware, snap.particles.kind) {
+            (Hardware::Meb1, Some(0x44)) => pm25.clamp(1, 600),
+            (Hardware::Za1, Some(0x44)) => pm25.max(1),
+            _ => pm25,
+        };
+        Some(pm25)
+    }
+
+    /// Legacy v17 fields backed by the unit's EEPROM and live readings.
+    fn v17_values(&self, snap: Snapshot) -> Values3h {
         let bands = self
             .eeprom_values
             .map_or(purifier_profiles::whole_hz::STOCK_PM25_BANDS, |s| s.bands());
         let radio_settings = self
             .eeprom_values
             .map(eeprom_values::EepromValues::for_radio);
-        let values_3h = Values3h {
+        Values3h {
             filter_max_h: radio_settings.map(|s| s.filter_max_h),
             filter_use_h: snap.filter.map(|life| u32::from(life.used_hours)),
             speeds: radio_settings.map(|s| s.speeds),
@@ -84,64 +150,14 @@ impl HostLink {
             hw_version: self.eeprom_values.map(|s| s.hw_version),
             i2c_errors: self.eeprom_values.map(|s| s.i2c_errors),
             temp_unit: radio_settings.map(|s| s.temp_unit),
-        };
-        DeviceState {
-            model_state: miio_device::profile::ModelState {
-                radio_country: self.miio.country_code(),
-                ..self.model_state
-            },
-            power: settings.power,
-            mode: mode_code(settings.mode),
-            preset: settings.fan_level,
-            // Both index-based profiles report 14 with an erased Favorite byte.
-            favorite: if self.model_state.favorite_unset {
-                14
-            } else {
-                settings.favorite_level
-            },
-            pm25: snap.pm25,
-            pm25_wide: self.miio.extended(),
-            humidity: humidity_percent(snap.rh),
-            temp_deci: snap.temp,
-            fault: if self.miio.profile().motor_stalled_event.is_some() {
-                if snap.pm_fault {
-                    1
-                } else if snap.th_fault {
-                    2
-                } else {
-                    self.missing_filter()
-                }
-            } else {
-                fault_code(&snap)
-            },
-            filter_life: snap.filter.map(|life| life.life_pct),
-            filter_hours: snap
-                .filter
-                .map(|life| life.used_hours.min(self.miio.profile().hours_limit)),
-            child_lock: settings.child_lock,
-            brightness: self.miio.profile().brightness(settings.brightness),
-            buzzer: settings.buzzer,
-            motor_rpm: snap.motor.map(|motor| motor.rpm),
-            motor_set_rpm: snap.motor.map(|motor| motor.target_rpm),
-            door_open: snap.door_open,
-            values_3h,
-            service91,
         }
-    }
-
-    /// Fault number of a missing filter, the last in rank.
-    const fn missing_filter(&self) -> u8 {
-        if self.model_state.filter_missing {
-            return 4;
-        }
-        0
     }
 }
 
 /// One stock fault number: 1 m1_run, 2 m1_stuck, 3 no_sensor, 4 a temperature/humidity fault.
 /// A latched motor fault wins, then a stall backoff, then the PM sensor, then the TH sensor.
 /// Door and the NVM flag are not stock fault numbers.
-fn fault_code(snap: &Snapshot) -> u8 {
+fn priority_fault(snap: &Snapshot) -> u8 {
     if snap.latched {
         2
     } else if snap.stall_backoff {

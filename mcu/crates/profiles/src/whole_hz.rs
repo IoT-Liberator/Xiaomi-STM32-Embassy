@@ -44,7 +44,7 @@ pub const STOCK_MANUAL_HZ: [u16; 3] = clock(MB3.manual_rpm.unwrap());
 pub const STOCK_SLEEP_HZ: u16 = MB3.sleep_rpm / RPM_PER_HZ;
 /// Stock PM2.5 band limits (µg/m³, upper bound inclusive): bands 0..=5. The second limit is a
 /// per-unit EEPROM setting (36..=114). Bands 0-1, 2-3 and 4-5 light the three AQI LEDs.
-pub const STOCK_PM25_BANDS: [u16; 5] = MB3.pm25_limits;
+pub const STOCK_PM25_BANDS: [u16; 5] = purifier_core::indicator::MB3_PM25_LIMITS;
 /// Stock Auto fan clock per PM2.5 band 0..=5 (Hz): sleep, level 1, an Auto-only speed, level 2,
 /// level 3 and the maximum favorite speed.
 pub const STOCK_AUTO_HZ: [u16; purifier_core::AUTO_STEPS] = clock(MB3.auto_rpm);

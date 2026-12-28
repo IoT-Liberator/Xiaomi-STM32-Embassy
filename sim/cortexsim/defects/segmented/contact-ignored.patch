@@ -4,4 +4,4 @@
          });
 -        state.contact(high(BOARD.door));
 +        state.contact(false);
-         state.particles(inputs.particles(now, byte));
+         inputs.sample_particles(&mut state, now, byte);

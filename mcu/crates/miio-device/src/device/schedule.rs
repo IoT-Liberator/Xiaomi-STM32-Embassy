@@ -11,6 +11,7 @@ impl Device {
     #[must_use]
     pub fn poll_tx(&mut self, now_ms: u64, view: &DeviceState, out: &mut [u8]) -> usize {
         self.tick(now_ms);
+        self.forget_unavailable_particles(view);
         if self.silenced_by_update() || !matches!(self.phase, Phase::Idle) {
             return 0;
         }

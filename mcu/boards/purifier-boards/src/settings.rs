@@ -49,11 +49,6 @@ pub const RPM_PER_HZ: u16 = purifier_core::profile::Rpm::RPM_PER_HZ;
 /// T/RH bus timeout, configured board value.
 pub const TH_BUS_TIMEOUT_MS: u32 = crate::drivers::BUS_TIMEOUT_MS;
 
-/// Complete verified EEPROM load attempts at start-up, configured board value.
-pub const NV_LOAD_ATTEMPTS: u8 = 3;
-/// Pause between failed EEPROM load attempts, configured board value.
-pub const NV_RETRY_MS: u32 = 100;
-
 /// The 3H starts off without a recognised image and also powers off at factory reset.
 #[must_use]
 pub const fn boot_settings() -> purifier_core::Settings {

@@ -19,7 +19,10 @@ pub fn reported_properties(lines: &[(u64, String)]) -> Vec<((u32, u32), String)>
         }
         let fields = tokens(&words.collect::<Vec<_>>());
         let (triples, remainder) = fields.as_chunks::<3>();
-        assert!(!triples.is_empty() && remainder.is_empty(), "invalid property report");
+        assert!(
+            !triples.is_empty() && remainder.is_empty(),
+            "invalid property report"
+        );
         for triple in triples {
             let service = triple[0].parse().expect("numeric service");
             let property = triple[1].parse().expect("numeric property");
@@ -71,7 +74,9 @@ pub trait MiioLink {
     #[track_caller]
     fn get(&mut self, siid: u32, piid: u32) -> String {
         let r = self.ask(&read_property(siid, piid));
-        let body = r.strip_prefix(&format!("result {siid} {piid} ")).expect("wrong GET address");
+        let body = r
+            .strip_prefix(&format!("result {siid} {piid} "))
+            .expect("wrong GET address");
         let fields = tokens(&body.split_ascii_whitespace().collect::<Vec<_>>());
         match fields.as_slice() {
             [code, value] if code == "0" => value.clone(),
@@ -84,15 +89,29 @@ pub trait MiioLink {
     fn set(&mut self, siid: u32, piid: u32, value: &str) -> i64 {
         let r = self.ask(&write_property(siid, piid, value));
         r.strip_prefix(&format!("result {siid} {piid} "))
-            .expect("wrong SET address").trim_end().parse().expect("invalid SET status")
+            .expect("wrong SET address")
+            .trim_end()
+            .parse()
+            .expect("invalid SET status")
     }
     /// Require the device to accept a property write.
     #[track_caller]
     fn change(&mut self, siid: u32, piid: u32, value: &str) {
-        assert_eq!(self.set(siid, piid, value), 0, "{siid}:{piid} {value} refused");
+        assert_eq!(
+            self.set(siid, piid, value),
+            0,
+            "{siid}:{piid} {value} refused"
+        );
     }
     /// Read `siid piid` every `every` ms until it equals `expected`. How long that took.
-    fn wait_value(&mut self, siid: u32, piid: u32, expected: &str, limit: u64, every: u64) -> Result<u64, String> {
+    fn wait_value(
+        &mut self,
+        siid: u32,
+        piid: u32,
+        expected: &str,
+        limit: u64,
+        every: u64,
+    ) -> Result<u64, String> {
         let t0 = self.now_ms();
         let mut last = String::new();
         while self.now_ms() - t0 <= limit {
@@ -102,7 +121,9 @@ pub trait MiioLink {
             }
             self.run(every);
         }
-        Err(format!("{siid}:{piid} is {last:?}, not {expected:?}, after {limit} ms"))
+        Err(format!(
+            "{siid}:{piid} is {last:?}, not {expected:?}, after {limit} ms"
+        ))
     }
     /// The time of the first such event after `since`.
     fn wait_event(&mut self, siid: u32, eiid: u32, limit: u64, since: u64) -> Result<u64, String> {

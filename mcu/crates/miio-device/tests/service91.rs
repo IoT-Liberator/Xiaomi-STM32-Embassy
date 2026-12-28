@@ -85,7 +85,7 @@ fn get(device: &mut Device, view: &DeviceState, now: u64, ids: &str) -> String {
 #[test]
 fn an_original_host_never_sees_service_91() {
     let view = view();
-    let mut device = Device::new(0, *b"0100");
+    let mut device = common::device();
     let mut now = ready(&mut device, &view);
     for _ in 0..50 {
         now += POLL_MS;
@@ -106,7 +106,7 @@ fn an_original_host_never_sees_service_91() {
 #[test]
 fn reading_the_version_turns_service_91_on_and_answers_1() {
     let view = view();
-    let mut device = Device::new(0, *b"0100");
+    let mut device = common::device();
     let now = ready(&mut device, &view) + POLL_MS;
     assert_eq!(get(&mut device, &view, now, "91 1"), "result 91 1 0 1\r");
     assert!(device.extended());
@@ -115,7 +115,7 @@ fn reading_the_version_turns_service_91_on_and_answers_1() {
 #[test]
 fn values_of_service_91_are_written_as_documented() {
     let view = view();
-    let mut device = Device::new(0, *b"0100");
+    let mut device = common::device();
     let now = ready(&mut device, &view) + POLL_MS;
     let line = get(
         &mut device,
@@ -141,7 +141,7 @@ fn values_of_service_91_are_written_as_documented() {
 #[test]
 fn reports_of_service_91_go_on_their_own_line_once_the_host_is_extended() {
     let mut view = view();
-    let mut device = Device::new(0, *b"0100");
+    let mut device = common::device();
     let mut now = ready(&mut device, &view);
     assert_eq!(pull(&mut device, now, &view), "");
     now += POLL_MS;
@@ -194,7 +194,7 @@ fn reports_of_service_91_go_on_their_own_line_once_the_host_is_extended() {
 #[test]
 fn a_host_silent_for_three_seconds_is_no_longer_extended() {
     let view = view();
-    let mut device = Device::new(0, *b"0100");
+    let mut device = common::device();
     let mut now = ready(&mut device, &view) + POLL_MS;
     get(&mut device, &view, now, "91 1");
     now += POLL_MS;
@@ -217,7 +217,7 @@ fn a_host_silent_for_three_seconds_is_no_longer_extended() {
 #[test]
 fn a_host_back_after_a_silence_gets_the_identity_lines_and_is_extended_again() {
     let view = view();
-    let mut device = Device::new(0, *b"0100");
+    let mut device = common::device();
     let mut now = ready(&mut device, &view) + POLL_MS;
     get(&mut device, &view, now, "91 1");
     let last_answer = now;
@@ -253,7 +253,7 @@ fn a_host_back_after_a_silence_gets_the_identity_lines_and_is_extended_again() {
 #[test]
 fn the_host_accepts_or_refuses_a_commissioning_request() {
     let view = view();
-    let mut device = Device::new(0, *b"0100");
+    let mut device = common::device();
     assert!(!device.request_commissioning(), "the host is not extended");
     let mut now = ready(&mut device, &view) + POLL_MS;
     get(&mut device, &view, now, "91 1");
@@ -279,7 +279,7 @@ fn the_host_accepts_or_refuses_a_commissioning_request() {
 #[test]
 fn a_commissioning_request_is_sent_three_times_at_most() {
     let view = view();
-    let mut device = Device::new(0, *b"0100");
+    let mut device = common::device();
     let mut now = ready(&mut device, &view) + POLL_MS;
     get(&mut device, &view, now, "91 1");
     assert!(device.request_commissioning());
@@ -305,7 +305,7 @@ fn a_commissioning_request_is_sent_three_times_at_most() {
 #[test]
 fn with_nothing_to_report_the_device_sleeps_until_the_next_poll() {
     let view = view();
-    let mut device = Device::new(0, *b"0100");
+    let mut device = common::device();
     let mut now = ready(&mut device, &view) + POLL_MS;
     assert_eq!(get(&mut device, &view, now, "91 1"), "result 91 1 0 1\r");
     // The first report of service 91 after arming, acknowledged, then polls only.
@@ -337,7 +337,7 @@ fn the_last_stop_shows_dashes_for_what_is_not_known() {
     for (note, text) in [(Some((7, 1)), "3,7,1"), (None, "3,-,-")] {
         let mut view = view();
         view.service91.last_stop.note = note;
-        let mut device = Device::new(0, *b"0100");
+        let mut device = common::device();
         let now = ready(&mut device, &view);
         assert_eq!(
             get(&mut device, &view, now + POLL_MS, "91 7"),
@@ -349,7 +349,7 @@ fn the_last_stop_shows_dashes_for_what_is_not_known() {
 #[test]
 fn particle_diagnostics_bind_the_hex_reply_to_one_get() {
     let v = view();
-    let mut dev = Device::new(0, *b"0100");
+    let mut dev = common::device();
     ready(&mut dev, &v);
     assert!(!dev.set_hex_reply(&[0]));
     for piid in [40, 41, 42, 44, 46] {
@@ -390,7 +390,7 @@ fn particle_diagnostics_reject_mixed_invalid_and_truncated_writes() {
         ("91 41 \"aF\"".into(), false),
     ] {
         let v = view();
-        let mut dev = Device::new(0, *b"0100");
+        let mut dev = common::device();
         let now = ready(&mut dev, &v) + POLL_MS;
         assert_eq!(pull(&mut dev, now, &v), "get_down\r");
         dev.push(now, format!("down set_properties {fields}\r").as_bytes());
@@ -401,5 +401,44 @@ fn particle_diagnostics_reject_mixed_invalid_and_truncated_writes() {
             assert_eq!(len, if fields.starts_with("91 43") { 48 } else { 1 });
             assert!(decoded[..len].iter().all(|&b| b == 0xaf));
         }
+    }
+}
+
+#[test]
+fn pm10_is_reannounced_after_a_gap_or_sensor_swap_even_at_the_same_value() {
+    let mut view = common::view();
+    let mut device = common::device();
+    let mut now = ready(&mut device, &view) + POLL_MS;
+    get(&mut device, &view, now, "91 1");
+
+    for (kind, pm10, expected) in [
+        (0x42, Some(0), 1),
+        (0x42, None, 0),
+        (0x42, Some(0), 1),
+        (0x44, Some(0), 1),
+        (0x44, Some(0), 0),
+    ] {
+        view.service91.sensor_kind = Some(kind);
+        view.service91.pm10 = pm10;
+        let mut announced = 0;
+        for _ in 0..10 {
+            now += POLL_MS;
+            loop {
+                let line = pull(&mut device, now, &view);
+                if line.is_empty() {
+                    break;
+                }
+                if line.starts_with("properties_changed") && line.contains(" 91 11 0") {
+                    announced += 1;
+                }
+                let reply: &[u8] = if line == "get_down\r" {
+                    b"down none\r"
+                } else {
+                    b"ok\r"
+                };
+                device.push(now, reply);
+            }
+        }
+        assert_eq!(announced, expected, "header {kind:x}, PM10 {pm10:?}");
     }
 }

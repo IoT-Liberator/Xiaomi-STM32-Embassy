@@ -4,10 +4,16 @@
 //! the first LED, 2-3 the second and 4-5 the third. LED brightness follows the display
 //! brightness: 10 % duty when bright, 3 % when dim, off when the display is off.
 
-/// Default fine-particle reporting bands on the 3H.
+/// Concentration boundaries in µg/m³ for the four-segment OLED bar.
+pub const DISPLAY_PM_EDGES: [u16; 3] = [35, 75, 150];
+
+/// Shared inclusive bands for the AQI lamps and the default Auto anchors.
+pub const AIR_QUALITY_PM25_LIMITS: [u16; 5] = [20, 35, 55, 100, 150];
+
+/// Default limits of the writable v17 MIIO reporting table.
 pub const MB3_PM25_LIMITS: [u16; 5] = [35, 75, 115, 150, 250];
 
-/// The original 3H filter and indicator thresholds. EEPROM supplies the second
+/// The original 3H MIIO thresholds. EEPROM supplies the second
 /// limit from 36 through 114 µg/m³, including both endpoints.
 #[must_use]
 pub fn mb3_pm25_limits(threshold_good_h: Option<u32>) -> [u16; 5] {
@@ -51,7 +57,7 @@ pub const fn duty_percent(brightness: u8) -> u8 {
 }
 
 /// LED thresholds when a host customizes either curve: three bands.
-pub const LED_THRESHOLDS: [u16; 2] = [75, 150];
+pub const LED_THRESHOLDS: [u16; 2] = [DISPLAY_PM_EDGES[1], DISPLAY_PM_EDGES[2]];
 /// Falling hysteresis in µg/m³.
 pub const HYSTERESIS: u16 = 3;
 

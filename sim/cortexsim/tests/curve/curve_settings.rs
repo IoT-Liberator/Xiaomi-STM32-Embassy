@@ -29,6 +29,17 @@ pub fn the_default_curve_is_offered_from_the_start() {
 pub fn a_curve_write_is_applied_and_reported() {
     let mut s = Unit::startup();
     s.establish();
+    assert_ne!(
+        s.get(91, 2).parse::<u32>().unwrap() & 2,
+        0,
+        "curve capability missing"
+    );
+    let default = fields(&mut s);
+    assert_eq!(
+        (default.len(), default[4].as_str()),
+        (16, "1"),
+        "fields {default:?}"
+    );
     let since = s.now_ms();
     assert_eq!(s.set(91, 31, "\"0,3,120,5,4\""), 0, "SetCurve refused");
     s.run(1000);

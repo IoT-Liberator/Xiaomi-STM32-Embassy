@@ -2,6 +2,7 @@
 pub(crate) mod telemetry;
 use super::{Appliance, Mode, Request, SegmentPanel};
 use Value::{Bool, Int};
+use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, capabilities};
 use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
 use purifier_profiles::segmented::PropertyLayout;
 
@@ -53,6 +54,18 @@ impl Properties for Appliance<SegmentPanel> {
             .find(|(region, _)| *region == code)
             .map_or(0, |(_, value)| *value);
     }
+    fn downlink(&mut self, now_ms: u64) {
+        if self.io.extension_until > now_ms {
+            self.io.extension_until = now_ms.saturating_add(PEER_LOST_MS);
+        }
+    }
+
+    fn read_completed(&mut self, ids: &[(u16, u16)]) {
+        if ids.contains(&(EXTENSION_SERVICE, 1)) {
+            self.io.extension_until = self.io.telemetry.now_ms.saturating_add(PEER_LOST_MS);
+        }
+    }
+
     fn report_fields(&self) -> Fields {
         self.notifications()
     }
@@ -61,6 +74,7 @@ impl Properties for Appliance<SegmentPanel> {
     }
     fn report_value(&self, s: u16, p: u16) -> Result<Value, i32> {
         match (s, p) {
+            (EXTENSION_SERVICE, _) if !self.extension_active() => Err(code::FAILED),
             (1, 5) if self.indexed() => Ok(Value::Text("")),
             (3, 4) if self.io.telemetry.warming => Ok(Int(20)),
             (11, 4) if self.indexed() => Ok(Int(self.io.telemetry.last_countdown_set.into())),
@@ -74,6 +88,37 @@ impl Properties for Appliance<SegmentPanel> {
         let settings = self.settings();
         let indexed = self.indexed();
         Ok(match (s, p) {
+            (EXTENSION_SERVICE, 1) => Int(EXTENSION_VERSION.into()),
+            (EXTENSION_SERVICE, 2) => {
+                let mut bits = 0;
+                if let Some(fields) = self.io.particle_fields {
+                    if fields.pm10.is_some() || fields.pm1.is_some() {
+                        bits |= capabilities::PM1_PM10;
+                    }
+                    if fields.fan.is_some() {
+                        bits |= capabilities::SENSOR_FAN;
+                    }
+                }
+                Int(bits.into())
+            }
+            (EXTENSION_SERVICE, 14) => {
+                Value::Text(match self.io.sensor_kind.ok_or(code::FAILED)? {
+                    drv_pms::Kind::H42 => "H42",
+                    drv_pms::Kind::H43 => "H43",
+                    drv_pms::Kind::H44 => "H44",
+                })
+            }
+            (EXTENSION_SERVICE, 10..=13 | 15) => {
+                let fields = self.io.particle_fields.ok_or(code::FAILED)?;
+                let value = match p {
+                    10 => fields.pm1,
+                    11 => fields.pm10,
+                    12 => fields.fan,
+                    15 => fields.coarse.map(|v| u16::from(v.get())),
+                    _ => None,
+                };
+                Int(value.ok_or(code::FAILED)?.into())
+            }
             (2, 1) => Bool(settings.power),
             (2, 2) if indexed => Int(if self.io.stalled { 2 } else { 0 }),
             (2, 2) => Value::Text("null"),

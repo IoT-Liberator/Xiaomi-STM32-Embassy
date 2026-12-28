@@ -1,6 +1,7 @@
-Board: mb3
+Board: mb3 meb1 mb5 vb4 za1
 Suite: particles
 Fails: mb3::sensor_silence_falls_back_to_the_no_reading_speed: 3:6 still has a value
+Fails: interchangeable_sensor::{board}::auto_uses_only_the_current_h44_index: PM2.5 survived expiry
 
 --- a/mcu/crates/purifier-runtime/src/fresh_readings.rs
 +++ b/mcu/crates/purifier-runtime/src/fresh_readings.rs

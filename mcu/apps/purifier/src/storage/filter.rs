@@ -1,4 +1,4 @@
-//! Each running second wears the filter by the PM2.5 class of the latest reading.
+//! Each running second uses the same local air band as the other filter counters.
 //! A readable replacement UID brings its own use. For the same UID, or a stock
 //! EEPROM without a saved UID, keep the newer of the EEPROM and tag counters.
 //! An erased use word supplies no reading. A tag or explicit reset can initialise it.
@@ -8,7 +8,7 @@
 use crate::storage::eeprom::{self, FilterId};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use embassy_time::{Duration, Ticker, Timer};
-use purifier_core::{FilterLife, Wear, WearBands, indicator};
+use purifier_core::{FilterLife, Wear};
 use purifier_sensors::filter::{Accounting, accept_replacement_or_newer};
 
 const VALID: u32 = 1 << 31;
@@ -22,35 +22,23 @@ static SET_USE: embassy_sync::blocking_mutex::CriticalSectionMutex<core::cell::C
     embassy_sync::blocking_mutex::CriticalSectionMutex::new(core::cell::Cell::new(None));
 /// Filter lifetime set over MIIO 9:1, hours; 0 = no change.
 static SET_MAX: AtomicU32 = AtomicU32::new(0);
-/// Latest PM2.5 value the control loop used, with [`VALID`] set when there is one.
+/// Publish PM2.5 for statistics and the common local wear band atomically.
+/// Bits 16..18 encode bands 0..5 plus one, leaving zero for missing data.
 static PM: AtomicU32 = AtomicU32::new(0);
 
-/// The PM2.5 value of this control tick, for the wear of the coming seconds.
-pub fn note_pm(pm25: Option<u16>) {
-    PM.store(pm25.map_or(0, |v| VALID | u32::from(v)), Ordering::Relaxed);
+/// An external room can influence Auto but cannot wear the local filter.
+pub fn note_air(air: purifier_core::profile::AirSample) {
+    let mass = air.pm25.map_or(0, |v| VALID | u32::from(v));
+    let band = air.band().map_or(0, |v| u32::from(v) + 1);
+    PM.store(mass | (band << 16), Ordering::Relaxed);
 }
 
-fn latest_pm() -> Option<u16> {
+fn latest_air() -> (Option<u16>, Option<u8>) {
     let value = PM.load(Ordering::Relaxed);
-    if value & VALID == 0 {
-        None
-    } else {
-        u16::try_from(value & 0xFFFF).ok()
-    }
+    let mass = (value & VALID != 0).then_some(value as u16);
+    let band = (((value >> 16) & 7) as u8).checked_sub(1);
+    (mass, band)
 }
-
-/// The wear bands of this unit: the stock PM2.5 limits with the EEPROM "good" threshold.
-fn bands() -> WearBands {
-    let limits = indicator::mb3_pm25_limits(crate::storage::eeprom::value(
-        crate::storage::eeprom::Cell::AQI_GOOD,
-    ));
-    WearBands::from_thresholds(limits).unwrap_or(STOCK_BANDS)
-}
-
-const STOCK_BANDS: WearBands = match WearBands::from_thresholds(purifier_boards::STOCK_PM25_BANDS) {
-    Some(bands) => bands,
-    None => panic!("stock PM2.5 bands"),
-};
 
 /// New filter: life back to 100 % at the next second, saved to the EEPROM and to the tag.
 pub fn reset() {
@@ -182,9 +170,8 @@ pub async fn filter_task() {
             account.set_max_hours(max);
         }
         let running = crate::motor::APPLIED_HZ.load(Ordering::Relaxed) > 0;
-        // The "good" threshold can change over MIIO (13:6).
-        let pm25 = latest_pm();
-        let wear = bands().classify(running, pm25);
+        let (pm25, band) = latest_air();
+        let wear = Wear::from_band(running, band);
         let demand = u32::from(
             crate::motor::DEMAND_RPM.load(Ordering::Relaxed) / purifier_boards::RPM_PER_HZ,
         );

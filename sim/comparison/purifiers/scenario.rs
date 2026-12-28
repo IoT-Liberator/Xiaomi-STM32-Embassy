@@ -106,7 +106,7 @@ impl<B: Machine> Experiment<'_, B> {
     ) -> Result<Observation, &'static str> {
         self.board.set_pm25(74);
         self.run_for(8000)?;
-        let identity = format!("model {}", self.profile.model);
+        let identity = format!("model {}", self.profile.model_line);
         let mut messages = self
             .board
             .host()
@@ -160,7 +160,8 @@ impl<B: Machine> Experiment<'_, B> {
         let open = self.board.host().lines.len();
         phases.open = self.stimulus(open);
         door(self.board, true);
-        let idle = super::oracle::idle_hz(self.profile.id, &observation.version, self.original);
+        let idle =
+            super::oracle::idle_hz(self.profile.selector, &observation.version, self.original);
         // On 4 Lite cloud the first interval still runs at the previous
         // frequency. Count consecutive 3 Hz samples from the pinned phase.
         let delay = if self.original {
@@ -243,7 +244,7 @@ impl<B: Machine> Experiment<'_, B> {
         }
         // The STM32F0 motor is still coasting. Test feedback, not an exact RPM
         // sampled at a different point in each host's polling cycle.
-        if firmware_scenarios::segmented_model(self.profile.id).is_some()
+        if firmware_scenarios::segmented_model(self.profile.selector).is_some()
             && !matches!(self.read((9, 1))?.parse::<u32>(), Ok(1..))
         {
             return Err("missing coasting feedback");

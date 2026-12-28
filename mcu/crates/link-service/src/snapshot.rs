@@ -56,6 +56,8 @@ pub struct Snapshot {
     pub filter: Option<purifier_core::FilterLife>,
     /// PM2.5 in µg/m³; `None` = no valid reading.
     pub pm25: Option<u16>,
+    /// Original word from the same frame. Only H42 needs it for legacy radio conversion.
+    pub raw_pm25: Option<u16>,
     /// Physically qualified PM10 in µg/m³ for the panel, independent of legacy wire fields.
     pub display_pm10: Option<u16>,
     /// Temperature in 0.1 °C.

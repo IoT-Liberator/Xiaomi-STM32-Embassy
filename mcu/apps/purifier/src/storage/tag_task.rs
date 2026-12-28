@@ -17,12 +17,17 @@ pub static TAG: Signal<CriticalSectionRawMutex, TagRead> = Signal::new();
 struct Scan {
     generation: u32,
     enabled: bool,
+    #[cfg(hardware = "mb3")]
     latest: Option<TagRead>,
+    /// A valid counter was read in this closed-door interval.
+    known: bool,
 }
 static SCAN: Mutex<CriticalSectionRawMutex, Cell<Scan>> = Mutex::new(Cell::new(Scan {
     generation: 0,
     enabled: true,
+    #[cfg(hardware = "mb3")]
     latest: None,
+    known: false,
 }));
 
 /// A tag with a readable use counter from the current closed-door period.
@@ -45,7 +50,9 @@ pub fn invalidate() {
             slot.set(Scan {
                 generation: scan.generation.wrapping_add(1),
                 enabled: false,
+                #[cfg(hardware = "mb3")]
                 latest: None,
+                known: false,
             });
         }
         scan.enabled
@@ -53,7 +60,6 @@ pub fn invalidate() {
     if invalidated {
         TAG.reset();
         note_use(None);
-        #[cfg(not(hardware = "mb3"))]
         MISSING.reset();
     }
 }
@@ -85,7 +91,6 @@ pub fn write_now() {
     READ_NOW.signal(());
 }
 
-#[cfg(not(hardware = "mb3"))]
 static MISSING: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// The control task alone changes the account. A fresh request supersedes
@@ -135,9 +140,6 @@ async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
     }
     reset.set_low();
     Timer::after_millis(20).await;
-    #[cfg(hardware = "mb3")]
-    let _ = bus;
-    #[cfg(not(hardware = "mb3"))]
     loop {
         for attempt in 0..2 {
             if attempt != 0 {
@@ -157,7 +159,6 @@ async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
     }
 }
 
-#[cfg(not(hardware = "mb3"))]
 async fn pulse_reset(reset: &mut Output<'static>) {
     reset.set_high();
     Timer::after_millis(10).await;
@@ -170,12 +171,11 @@ pub async fn reader(
     shared: &'static crate::runtime::shared_bus::SharedBus,
     mut reset: Output<'static>,
 ) {
+    super::eeprom::BUS_READY.wait().await;
     let mut bus = purifier_sensors::bus::Shared(shared);
     start(&mut bus, &mut reset).await;
     let mut reader = drv_clrc663::Clrc663::new(Delay);
-    #[cfg(not(hardware = "mb3"))]
     let mut tries = 0u8;
-    #[cfg(not(hardware = "mb3"))]
     let mut restarted = false;
     let mut errors = 0u32;
     let mut last: Option<TagRead> = None;
@@ -208,41 +208,16 @@ pub async fn reader(
             READ_NOW.wait().await;
             continue;
         }
-        // Retry an unresponsive reader once. A missing tag must not
-        // cause a reset or discard a known filter during a periodic write.
-        #[cfg(not(hardware = "mb3"))]
-        {
-            if matches!(result, Err(drv_clrc663::Error::Bus(_))) && !restarted {
-                restarted = true;
-                pulse_reset(&mut reset).await;
-                continue;
-            }
-            restarted = false;
-            if scan.latest.is_some() && result.is_err() {
-                READ_NOW.wait().await;
-                continue;
-            }
-        }
-        #[cfg(not(hardware = "mb3"))]
-        if !matches!(&result, Ok((tag, _)) if tag.use_s.is_some()) && scan.latest.is_none() {
-            tries = tries.saturating_add(1);
-            let delay = if tries < 10 {
-                100
-            } else {
-                MISSING.signal(());
-                5000
-            };
-            if embassy_time::with_timeout(
-                embassy_time::Duration::from_millis(delay),
-                READ_NOW.wait(),
-            )
-            .await
-            .is_ok()
-            {
-                tries = 0;
-            }
+        let bus_failed = matches!(&result, Err(drv_clrc663::Error::Bus(_)));
+        if bus_failed && !restarted {
+            lose_read();
+            restarted = true;
+            pulse_reset(&mut reset).await;
             continue;
         }
+        restarted = false;
+        let incomplete = matches!(&result, Ok((tag, _)) if tag.use_s.is_none());
+        let complete = result.is_ok() && !incomplete;
         match result {
             Ok((tag, status)) => {
                 // A different UID revokes the old write target even if we
@@ -263,17 +238,13 @@ pub async fn reader(
                     defmt::info!("rfid: tag use={} pages={}", tag.use_s, tag.pages.is_some());
                 }
                 last = Some(tag);
-                #[cfg(not(hardware = "mb3"))]
-                {
-                    tries = 0;
-                    MISSING.reset();
-                }
-                publish(Some(tag));
+                publish(tag);
+                // An unreadable replacement still revokes the old account
+                // association. Only a readable tag can seed a new one.
                 TAG.signal(tag);
             }
             Err(e) => {
-                publish(None);
-                TAG.reset();
+                lose_read();
                 errors = errors.saturating_add(1);
                 if errors.is_power_of_two() {
                     match e {
@@ -287,7 +258,35 @@ pub async fn reader(
                 }
             }
         }
-        READ_NOW.wait().await;
+        if complete {
+            tries = 0;
+            MISSING.reset();
+            READ_NOW.wait().await;
+        } else if incomplete || !scan.known {
+            // Search until a tag becomes readable, including when a reader
+            // recovers without a door edge. Never reset for a missing tag.
+            tries = tries.saturating_add(1);
+            let delay = if tries < 10 {
+                100
+            } else {
+                MISSING.signal(());
+                5000
+            };
+            if embassy_time::with_timeout(
+                embassy_time::Duration::from_millis(delay),
+                READ_NOW.wait(),
+            )
+            .await
+            .is_ok()
+            {
+                tries = 0;
+            }
+        } else {
+            // A known filter keeps its account after a failed periodic
+            // scan. Let the next request initiate a read, with no background
+            // resets while a previously working reader remains unresponsive.
+            READ_NOW.wait().await;
+        }
     }
 }
 
@@ -295,13 +294,26 @@ fn same_scan(generation: u32) -> bool {
     SCAN.lock(|scan| scan.get().generation == generation)
 }
 
-fn publish(latest: Option<TagRead>) {
+fn publish(tag: TagRead) {
     SCAN.lock(|scan| {
         scan.set(Scan {
-            latest,
+            #[cfg(hardware = "mb3")]
+            latest: Some(tag),
+            known: tag.use_s.is_some(),
             ..scan.get()
         })
     });
+}
+
+fn lose_read() {
+    #[cfg(hardware = "mb3")]
+    SCAN.lock(|scan| {
+        scan.set(Scan {
+            latest: None,
+            ..scan.get()
+        })
+    });
+    TAG.reset();
 }
 
 /// Pages 4–7 and the stored use, after the password; both `None` when it is refused.

@@ -127,7 +127,7 @@ pub fn check(p: &Profile, original: bool, phases: &Phases, packets: &[Packet]) -
                 .collect();
             eprintln!(
                 "{} {side} UART {reason} network={} phase={name} expected-at-ms/keys/gap-ms={expected:?} observed-at-ms/keys={observed:?}",
-                p.id, p.network,
+                p.selector, p.network,
             );
             return Err(reason);
         }

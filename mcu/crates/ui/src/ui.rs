@@ -35,7 +35,7 @@ pub const IDENTIFY_MAX_S: u32 = 600;
 pub const IDENTIFY_BLINK_MS: u64 = 500;
 
 /// Mass-concentration display band edges in µg/m³.
-pub const BAND_EDGES: [u16; 3] = [35, 75, 150];
+pub const BAND_EDGES: [u16; 3] = purifier_core::indicator::DISPLAY_PM_EDGES;
 /// PM2.5 band hysteresis in µg/m³.
 pub const BAND_HYSTERESIS: u16 = 3;
 
@@ -70,12 +70,6 @@ pub struct Ui {
     dismissed: Option<u64>,
 }
 
-impl Default for Ui {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// What a render decided.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {
@@ -84,12 +78,6 @@ pub struct Frame {
 }
 
 impl Ui {
-    /// Nothing shown yet.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self::with_profile(Profile::THREE_H)
-    }
-
     /// The same capabilities drive the mode preview and its screen.
     #[must_use]
     pub const fn profile(&self) -> Profile {

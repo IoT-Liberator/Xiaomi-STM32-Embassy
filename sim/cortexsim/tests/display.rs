@@ -49,7 +49,9 @@ fn h44_bar_tracks_the_index_while_pm10_stays_numeric() {
         let frame = u.frame();
         let bright = frame[60 * 128 + 116];
         assert!(bright > 0);
-        let segments = (0..4).filter(|i| frame[(60 - 11 * i) * 128 + 116] == bright).count();
+        let segments = (0..4)
+            .filter(|i| frame[(60 - 11 * i) * 128 + 116] == bright)
+            .count();
         assert_eq!(segments, lit, "{} selector {selector}", u.id);
     }
 }

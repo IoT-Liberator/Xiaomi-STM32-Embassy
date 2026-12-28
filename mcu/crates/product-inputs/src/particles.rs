@@ -1,12 +1,9 @@
-//! Historical radio and display conversions. The driver owns every sensor
-//! decision, including hot swap, calibration, timestamps and status validation.
-use super::Model;
-use drv_pms::{CoarseIndex, Kind};
-use purifier_profiles::Hardware;
+//! Project one validated driver measurement onto the channels consumed by the application.
+use drv_pms::CoarseIndex;
 /// One valid received frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
-    /// Profile-adjusted PM2.5.
+    /// PM2.5 for Auto and display.
     pub pm25: u16,
     /// Unitless coarse-particle index, only when present and usable.
     pub coarse: Option<CoarseIndex>,
@@ -21,19 +18,11 @@ pub struct Sample {
 }
 
 impl Sample {
-    /// Apply only the reporting range of the original host contract.
-    pub fn from_measurement(model: Model, reading: drv_pms::Sample) -> Self {
+    /// The driver has already applied the sensor's calibration.
+    pub fn from_measurement(reading: drv_pms::Sample) -> Self {
         let frame = reading.raw;
-        let raw = reading.pm25;
-        let pm25 = match (model.hardware(), frame.kind()) {
-            (Hardware::Meb1, Kind::H44) => raw.clamp(1, 600),
-            (Hardware::Za1, Kind::H44) => raw.max(1),
-            (Hardware::Mb3, Kind::H42) => frame.reported_pm25(),
-            (_, Kind::H42) => drv_pms::stock_h42(raw),
-            _ => raw,
-        };
         Self {
-            pm25,
+            pm25: reading.pm25,
             coarse: reading.coarse,
             pm1: frame.compatibility_pm1(),
             pm10: frame.compatibility_pm10(),

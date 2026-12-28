@@ -22,6 +22,9 @@ pub trait Numeric<A> {
     /// Read the addressed field or return its wire error.
     fn read(&self, unit: &A, siid: u16, piid: u16) -> Result<Value, i32>;
 
+    /// Notify the appliance once all GET items fit the response.
+    fn read_completed(&self, _unit: &mut A, _ids: &[(u16, u16)]) {}
+
     /// Apply one item to a staged copy, without I/O.
     fn write(&self, unit: &mut A, siid: u16, piid: u16, value: Value) -> WriteStatus;
 
@@ -34,6 +37,10 @@ pub trait Numeric<A> {
 impl<A: Properties> Numeric<A> for Identity {
     fn read(&self, unit: &A, siid: u16, piid: u16) -> Result<Value, i32> {
         unit.read_numeric(siid, piid)
+    }
+
+    fn read_completed(&self, unit: &mut A, ids: &[(u16, u16)]) {
+        unit.read_completed(ids);
     }
 
     fn write(&self, unit: &mut A, siid: u16, piid: u16, value: Value) -> WriteStatus {
@@ -96,6 +103,7 @@ fn write_result<A: Clone>(
                     Err(status) => write!(frame, " {status}")?,
                 }
             }
+            protocol.read_completed(unit, &ids[..usize::from(*len)]);
         }
         PropertyRequest::Set { props, len } => {
             // A successful prefix can turn power on while dropping a trailing

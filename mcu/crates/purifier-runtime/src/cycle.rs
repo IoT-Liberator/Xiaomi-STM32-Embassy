@@ -32,6 +32,8 @@ pub struct Effects {
     pub pm_fault: bool,
     /// Climate silence timeout.
     pub th_fault: bool,
+    /// Local air quality band 0..=5 for board-specific light outputs.
+    pub air_band: Option<u8>,
     /// Air quality indicator colour and PWM duty.
     pub led: Option<u8>,
     /// Duty in percent.
@@ -112,7 +114,10 @@ impl Cycle {
             self.curve
                 .step_with_sources(input, air, ctl, link.update_hold(), link.air.as_mut());
         let rpm = self.request(demand, ctl, link);
-        let (led, duty) = self.indicator(input.now_ms, pm, ctl, link);
+        let air_band = self.air_band(input.now_ms, pm, ctl).max(
+            purifier_core::profile::coarse_band(air.coarse).and_then(|b| u8::try_from(b).ok()),
+        );
+        let (led, duty) = Self::indicator(air_band, ctl, link);
         Effects {
             rpm,
             air,
@@ -120,6 +125,7 @@ impl Cycle {
             pm_fault,
             th_fault,
             curve_out,
+            air_band,
             led,
             duty,
         }
@@ -149,21 +155,20 @@ impl Cycle {
         Some(self.motor_override.map_or(requested, |(rpm, _)| rpm))
     }
 
-    fn indicator(
-        &mut self,
-        now_ms: u64,
-        pm: Option<u16>,
-        ctl: &Controller,
-        link: &HostLink,
-    ) -> (Option<u8>, u8) {
-        let settings = ctl.settings();
+    fn air_band(&mut self, now_ms: u64, pm: Option<u16>, ctl: &Controller) -> Option<u8> {
         let customized = ctl.curve(CurveSet::Auto).rev != 0 || ctl.curve(CurveSet::Sleep).rev != 0;
-        let led = if ctl.curve_ready() && customized {
+        if ctl.curve_ready() && customized {
+            // Use the first hardware band in each of the three hysteretic bands.
             self.led_bands
                 .update(indicator::indicator_input(&self.curve.mean, now_ms))
+                .map(|band| band * 2)
         } else {
-            pm.map(|v| indicator::led(indicator::band(v, ctl.pm25_limits())))
-        };
+            pm.map(|value| indicator::band(value, indicator::AIR_QUALITY_PM25_LIMITS))
+        }
+    }
+
+    fn indicator(air_band: Option<u8>, ctl: &Controller, link: &HostLink) -> (Option<u8>, u8) {
+        let settings = ctl.settings();
         let duty = if settings.power {
             indicator::duty_percent(settings.brightness)
         } else {
@@ -174,7 +179,7 @@ impl Cycle {
         if link.update_progress().red() {
             (Some(indicator::RED), indicator::duty_percent(2))
         } else {
-            (led, duty)
+            (air_band.map(indicator::led), duty)
         }
     }
 }

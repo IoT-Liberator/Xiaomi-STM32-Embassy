@@ -4,8 +4,7 @@
 use super::{control, shared_bus};
 use crate::{health, sensors::climate, storage};
 use embassy_executor::Spawner;
-#[cfg(hardware = "mb3")]
-use embassy_time::Duration;
+#[cfg(not(hardware = "mb3"))]
 use embassy_time::Timer;
 
 #[cfg(not(hardware = "mb3"))]
@@ -57,6 +56,11 @@ pub(crate) async fn start(spawner: Spawner) {
     );
     app.link_mut().set_reboot_cause(cause);
     app.link_mut().model_state.reset_cause = cause;
+    defmt::info!(
+        "purifier hello: v{} miio ext {}",
+        env!("CARGO_PKG_VERSION"),
+        link_service::EXTENSION_VERSION
+    );
     spawner.spawn(crate::sensors::particles::uart(rx, tx).expect("particle UART"));
 
     #[cfg(hardware = "mb3")]
@@ -67,12 +71,6 @@ pub(crate) async fn start(spawner: Spawner) {
         };
         use purifier_storage::layout::mb3::SIZE;
         let oled = ports.take_oled();
-        defmt::info!(
-            "purifier hello: v{} miio ext {}",
-            env!("CARGO_PKG_VERSION"),
-            link_service::EXTENSION_VERSION
-        );
-        spawner.spawn(heartbeat().expect("heartbeat"));
         spawner.spawn(buzzer::beep_task(ports.buzzer).expect("spawn beep task"));
         spawner.spawn(indicators::aqi_led_task(ports.aqi_leds).expect("spawn AQI LED task"));
         spawner
@@ -139,15 +137,4 @@ pub(crate) async fn start(spawner: Spawner) {
         &mut panel,
     )
     .await;
-}
-
-#[cfg(hardware = "mb3")]
-#[embassy_executor::task]
-async fn heartbeat() {
-    let mut n = 0u32;
-    loop {
-        Timer::after(Duration::from_millis(500)).await;
-        n = n.wrapping_add(1);
-        defmt::info!("heartbeat {}", n);
-    }
 }

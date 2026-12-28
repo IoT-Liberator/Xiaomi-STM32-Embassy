@@ -47,7 +47,7 @@ struct Rig {
 
 impl Rig {
     fn new(st: Status) -> Self {
-        let mut ui = Ui::new();
+        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
         ui.input(T0);
         Self {
             panel: Panel::new(),
@@ -526,7 +526,7 @@ fn missing_transport_does_not_block_keys_or_duplicate_actions() {
     }
     let mut panel = Ssd1327::new(Absent(0));
     let mut input = Panel::new();
-    let mut screen = Screen::new(Ui::new());
+    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
     let mut effects = Vec::new();
     let st = st();
     screen.ui.input(T0);

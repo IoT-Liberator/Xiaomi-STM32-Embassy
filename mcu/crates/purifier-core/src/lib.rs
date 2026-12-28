@@ -46,4 +46,4 @@ pub mod standstill;
 pub use standstill::Standstill;
 
 pub mod filter;
-pub use filter::{FilterAccount, FilterLife, Wear, WearBands};
+pub use filter::{FilterAccount, FilterLife, Wear};

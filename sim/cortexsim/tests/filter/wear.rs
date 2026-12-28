@@ -1,7 +1,11 @@
 //! The 3H's filter use and life (4:5 hours, 4:3 percent) from the EEPROM, and how the air
 //! wears the filter.
 
-use crate::harness::{image::{slot_with, slot_with_host}, profile::FIRST_START_MS, sim::{MiioLink, SlotSim}};
+use crate::harness::{
+    image::{slot_with, slot_with_host},
+    profile::FIRST_START_MS,
+    sim::{MiioLink, SlotSim},
+};
 use cortexsim_purifier::devices::{Ntag, Password};
 use std::collections::BTreeSet;
 
@@ -24,7 +28,10 @@ fn collect_filter(s: &mut SlotSim, since: u64, duration: u64) -> (Vec<i64>, Vec<
     s.get(4, 5);
     s.get(4, 3);
     let parse = |v: Vec<String>| v.iter().map(|x| x.parse().unwrap()).collect::<Vec<i64>>();
-    (parse(s.b.host.values_since(4, 5, since)), parse(s.b.host.values_since(4, 3, since)))
+    (
+        parse(s.b.host.values_since(4, 5, since)),
+        parse(s.b.host.values_since(4, 3, since)),
+    )
 }
 
 fn only_filter(s: &mut SlotSim, since: u64, duration: u64, hours: i64, pct: i64, failure: &str) {
@@ -32,7 +39,10 @@ fn only_filter(s: &mut SlotSim, since: u64, duration: u64, hours: i64, pct: i64,
     assert!(!h.is_empty(), "{failure} (no 4:5)");
     let hs: BTreeSet<_> = h.iter().copied().collect();
     let ps: BTreeSet<_> = p.iter().copied().collect();
-    assert!(hs == BTreeSet::from([hours]) && ps == BTreeSet::from([pct]), "{failure} (4:5 {h:?}, 4:3 {p:?})");
+    assert!(
+        hs == BTreeSet::from([hours]) && ps == BTreeSet::from([pct]),
+        "{failure} (4:5 {h:?}, 4:3 {p:?})"
+    );
 }
 
 fn set_manual_level(s: &mut SlotSim, level: u32) {
@@ -67,10 +77,25 @@ pub fn stored_filter_values_are_reported() {
 pub fn an_erased_counter_takes_its_first_value_from_the_tag() {
     for (used, hours, percent) in [(0, 0, 100), (360_000, 100, 97)] {
         let mut s = slot_with(|o| o.filter_tag = true);
-        s.b.rfid.borrow_mut().tag.as_mut().unwrap().set_word(8, used);
+        s.b.rfid
+            .borrow_mut()
+            .tag
+            .as_mut()
+            .unwrap()
+            .set_word(8, used);
         s.establish();
-        only_filter(&mut s, 0, 5000, hours, percent, "erased counter reported as filter use");
-        assert!(s.b.host.events_since(9, 1, 0).is_empty(), "false spent-filter event");
+        only_filter(
+            &mut s,
+            0,
+            5000,
+            hours,
+            percent,
+            "erased counter reported as filter use",
+        );
+        assert!(
+            s.b.host.events_since(9, 1, 0).is_empty(),
+            "false spent-filter event"
+        );
     }
 }
 
@@ -82,7 +107,10 @@ pub fn an_erased_counter_without_a_tag_still_counts_machine_runtime() {
     s.run(5000);
     let scans = s.b.rfid.borrow().field_on_count;
     s.run(305_000);
-    assert!(s.b.rfid.borrow().field_on_count > scans, "missing periodic tag scan");
+    assert!(
+        s.b.rfid.borrow().field_on_count > scans,
+        "missing periodic tag scan"
+    );
     s.property(4, 5, "-4004");
     s.property(4, 3, "-4004");
     assert!(s.b.host.events_since(9, 1, 0).is_empty());
@@ -97,7 +125,10 @@ pub fn a_new_tag_cannot_roll_back_a_valid_counter_without_a_saved_uid() {
     s.b.rfid.borrow_mut().tag.as_mut().unwrap().set_word(8, 0);
     s.establish();
     only_filter(&mut s, 0, 5000, 100, 97, "valid use rolled back");
-    assert_eq!(&s.b.ee.borrow().memory[0x0244..0x0248], &360_000u32.to_le_bytes());
+    assert_eq!(
+        &s.b.ee.borrow().memory[0x0244..0x0248],
+        &360_000u32.to_le_bytes()
+    );
 }
 
 pub fn heavy_air_wears_at_twice_the_rate() {
@@ -110,7 +141,7 @@ pub fn heavy_air_wears_at_twice_the_rate() {
 
 pub fn medium_air_wears_at_one_and_a_half_times_the_rate() {
     let mut s = slot_with_host();
-    // PM2.5 100: above the default "good" threshold 75, at most 150.
+    // PM2.5 100 is above the light wear limit of 55 and at most 150.
     wear_window(&mut s, 363_570, 100, 2, 16_000, 8000);
 }
 
@@ -164,7 +195,11 @@ pub fn an_exhausted_filter_reports_zero() {
     seed_filter(&s, 7_203_600, 2000);
     s.establish();
     only_filter(&mut s, 0, 3000, 2001, 0, "exhausted life missing");
-    assert_eq!(s.b.host.events_since(9, 1, 0).len(), 1, "missing or repeated spent-filter event");
+    assert_eq!(
+        s.b.host.events_since(9, 1, 0).len(),
+        1,
+        "missing or repeated spent-filter event"
+    );
 }
 
 pub fn requires_current_readable_tag_to_set_use() {
@@ -231,7 +266,10 @@ pub fn compares_a_returning_tag_after_an_unreadable_replacement() {
     assert_eq!(reader.borrow().tag.as_ref().unwrap().word(8), 7200);
     s.property(4, 5, "2");
     let ee = s.b.ee.borrow();
-    assert_eq!(u32::from_le_bytes(core::array::from_fn(|i| ee.peek(0x0244 + i))), 7200);
+    assert_eq!(
+        u32::from_le_bytes(core::array::from_fn(|i| ee.peek(0x0244 + i))),
+        7200
+    );
 }
 
 pub fn recovers_an_interrupted_filter_binding_from_its_tag() {
@@ -254,7 +292,9 @@ pub fn recovers_an_interrupted_filter_binding_from_its_tag() {
     s.property(4, 5, "10");
     let memory = s.b.ee.borrow();
     assert_eq!(
-        (0..7).map(|offset| memory.peek(0x0400 + offset)).collect::<Vec<_>>(),
+        (0..7)
+            .map(|offset| memory.peek(0x0400 + offset))
+            .collect::<Vec<_>>(),
         uid
     );
     assert_eq!(memory.peek(0x0407), 0x5a);

@@ -156,6 +156,32 @@ impl Device {
         Some(n)
     }
 
+    /// Drop the acknowledgement baseline when a reading disappears or its
+    /// sensor changes. A delayed ACK must not restore the retired baseline.
+    pub(super) fn forget_unavailable_particles(&mut self, view: &DeviceState) {
+        let sensor_changed = self.service91_report_kind != view.service91.sensor_kind;
+        self.service91_report_kind = view.service91.sensor_kind;
+        if self.extended && (sensor_changed || view.model_state.coarse.is_none()) {
+            for state in self
+                .reported
+                .iter_mut()
+                .chain(self.pending_report.iter_mut())
+            {
+                state.model_state.coarse = None;
+            }
+        }
+        for report in
+            core::iter::once(&mut self.service91_reported).chain(self.service91_pending.as_mut())
+        {
+            if sensor_changed || view.service91.pm1.is_none() {
+                report.pm1 = None;
+            }
+            if sensor_changed || view.service91.pm10.is_none() {
+                report.pm10 = None;
+            }
+        }
+    }
+
     /// `properties_changed` with the service 91 values that changed, on a line of its own, while
     /// extended and never closer than [`SERVICE91_REPORT_MIN_MS`].
     pub(super) fn send_service91_report(

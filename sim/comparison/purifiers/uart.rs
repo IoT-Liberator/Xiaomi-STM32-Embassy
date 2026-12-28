@@ -171,7 +171,7 @@ fn check_factory_exchange<'a>(
                     return Err("duplicate or misplaced door event");
                 }
             }
-            ["model", name] if *name == p.model => {
+            ["model", name] if *name == p.model_line => {
                 if (expected.preamble == Preamble::EchoOff && !echo)
                     || (expected.preamble == Preamble::EarlyPoll && polls.is_empty())
                 {
@@ -245,7 +245,7 @@ pub fn check<'a>(
     packets.and(cadence)?;
     eprintln!(
         "{} {side} UART PASS network={} polls={} reports={} queries={}",
-        p.id,
+        p.selector,
         p.network,
         traffic.polls.len(),
         traffic.reports.len(),

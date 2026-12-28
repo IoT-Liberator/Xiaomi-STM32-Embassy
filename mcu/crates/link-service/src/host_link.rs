@@ -54,6 +54,7 @@ pub struct HostLink {
     /// Model-specific telemetry and requested settings of the Elite, 4, 4 Pro and Smartmi.
     pub model_state: miio_device::profile::ModelState,
     miio: Device,
+    hardware: purifier_profiles::Hardware,
     /// The OLED application binds a single sensor session at startup.
     pub particles: Option<particle_diagnostics::Monitor>,
     /// Independent of the physical sensor properties published to the radio.
@@ -109,6 +110,7 @@ impl HostLink {
             air_session: external_air_session::Session::default(),
             received_ms: now_ms,
             miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
+            hardware: model.hardware(),
             identity,
             qr: None,
             identify: None,
@@ -198,7 +200,7 @@ impl HostLink {
         self.miio.request_restore();
     }
 
-    /// A key touched while the child lock is on: event 8:1 (child-lock trigger).
+    /// Report a key touched while the child lock is on.
     pub fn report_locked_touch(&mut self) {
         let (s, e) = self.miio.profile().locked_key_event;
         let _ = self.miio.push_event(s, e);
@@ -318,12 +320,6 @@ impl HostLink {
         out.get(..n)
     }
 
-    /// Whether the host has answered this MCU since start.
-    #[must_use]
-    pub const fn host_acknowledged(&self) -> bool {
-        self.miio.host_answered()
-    }
-
     /// Absolute time of the next useful [`Self::poll_tx`].
     #[must_use]
     pub fn next_deadline_ms(&self) -> u64 {
@@ -334,8 +330,8 @@ impl HostLink {
         }
     }
 
-    /// Original MIIO events (v17): 9:2 when the door opens while the purifier is on, 9:1 when the
-    /// filter life reaches 0. Only the first poll after a change counts.
+    /// Notify the host of supported events at the addresses defined by the product.
+    /// Only the first poll after a change counts.
     fn miio_events(&mut self, settings: Settings, view: &DeviceState, stalled: bool) {
         let profile = self.miio.profile();
         if stalled

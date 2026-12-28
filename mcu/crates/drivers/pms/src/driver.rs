@@ -12,7 +12,7 @@
 //! check both paths. oled.rs supplies the powered panel setup.
 
 use crate::{
-    CoarseIndex, FRAME_LEN, Kind, LengthCheck, Line, Parser, Reading, State, Stats,
+    CoarseIndex, FRAME_LEN, Kind, Line, Parser, Reading, State, Stats,
     control::Control,
     cubic::{self, AnswerParser, Identity},
 };
@@ -25,7 +25,7 @@ pub struct Sample {
     pub at_ms: u64,
     /// Unmodified data words, including service 91 compatibility fields.
     pub raw: Reading,
-    /// PM2.5 after Cubic calibration, before product reporting conversions.
+    /// PM2.5 for control and display after H42 conversion or Cubic calibration.
     pub pm25: u16,
     /// Unitless control index of this frame only.
     pub coarse: Option<CoarseIndex>,
@@ -96,7 +96,6 @@ impl Sensor {
 /// The hardware owner supplies timing, UART access and any qualified pulse.
 #[derive(Clone, Debug)]
 pub struct Driver {
-    length: LengthCheck,
     parser: Parser,
     answers: AnswerParser,
     sensor: Sensor,
@@ -108,12 +107,11 @@ pub struct Driver {
 }
 
 impl Driver {
-    /// Select the length contract and duration of an optional qualified
+    /// Select the duration of an optional qualified
     /// recovery pulse. `None` never requests a GPIO transition.
     #[must_use]
-    pub const fn new(length: LengthCheck, recovery_ms: Option<u16>) -> Self {
+    pub const fn new(recovery_ms: Option<u16>) -> Self {
         Self {
-            length,
             parser: Parser::new(),
             answers: AnswerParser::new(),
             sensor: Sensor::new(),
@@ -133,7 +131,7 @@ impl Driver {
             return None;
         }
         let in_measurement = self.parser.len >= 2;
-        if let Some(raw) = self.parser.push_measurement(byte, self.length) {
+        if let Some(raw) = self.parser.push_measurement(byte) {
             self.answers.reset();
             return Some(self.accept(at_ms, raw));
         }
@@ -160,7 +158,7 @@ impl Driver {
         let identify = self.deferred && self.automatic && self.identify();
         let pm25 = match self.identity().calibration {
             Some(coefficient) => cubic::uncalibrate(raw.pm25(), coefficient),
-            None => raw.pm25(),
+            None => raw.reported_pm25(),
         };
         Sample {
             at_ms,

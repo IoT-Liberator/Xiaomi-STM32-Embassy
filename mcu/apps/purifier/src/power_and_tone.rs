@@ -7,7 +7,7 @@ impl Appliance {
     pub(super) fn contacts(&mut self, contacts: u8) {
         // The 4 and 4 Pro refuse to switch on with a result of their own. The others
         // accept it and stay off.
-        self.io.link.model_state.power_refused = contacts != 0 && self.fourth_generation();
+        self.io.link.model_state.power_refused = contacts != 0 && self.io.ports().refuse_open;
         // A short opening is latched by the IRQ. Complete its automatic
         // switch-off even if the contact has closed since the first report.
         let pending = core::mem::take(&mut self.io.shut);

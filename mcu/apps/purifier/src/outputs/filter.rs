@@ -20,7 +20,7 @@ impl Lifetime {
         u8::try_from(left).unwrap_or(0)
     }
 }
-/// Time switched on between two updates of the tag.
+/// Seconds of applied drive between two updates of the tag.
 pub(super) const WRITE_EVERY_S: u16 = 300;
 
 /// Identity and use of a tag as they were read.
@@ -111,7 +111,7 @@ impl Filter {
     pub(crate) fn use_s(&self) -> u32 {
         u32::try_from(self.half_s / 2).unwrap_or(u32::MAX)
     }
-    /// The unit is on. Bad air wears the filter faster.
+    /// Count only applied drive time. Bad air wears the filter faster.
     pub(crate) fn step(&mut self, now: u64, on: bool, band: u8) {
         if !on {
             self.next_second = None;
@@ -123,11 +123,10 @@ impl Filter {
         }
         *next = next.saturating_add(1000).max(now);
         if self.uid.is_some() {
-            self.half_s = self.half_s.saturating_add(match band {
-                0..=2 => 2,
-                3..=4 => 3,
-                _ => 4,
-            });
+            let wear = purifier_core::Wear::from_band(on, Some(band));
+            self.half_s = self
+                .half_s
+                .saturating_add(u64::from(wear.map_or(0, purifier_core::Wear::half_seconds)));
             self.since_write = self.since_write.saturating_add(1);
         }
     }

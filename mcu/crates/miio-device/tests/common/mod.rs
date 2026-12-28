@@ -5,7 +5,11 @@
 use miio_device::{Device, DeviceState};
 
 pub fn device() -> Device {
-    Device::new(0, *b"0100")
+    device_with_version(*b"0100")
+}
+
+pub fn device_with_version(version: [u8; 4]) -> Device {
+    Device::with_profile(0, version, &miio_device::profile::MB3)
 }
 
 pub fn view() -> DeviceState {

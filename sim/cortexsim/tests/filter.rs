@@ -8,6 +8,8 @@ mod wear;
 
 crate::scenarios! { [mb3] {
     filter_tag::closing_the_door_recovers_a_silent_reader,
+    filter_tag::slot_reader_recovers_without_a_door_edge,
+    filter_tag::slot_reader_loss_requires_a_new_read_for_write_access,
     wear::stored_filter_values_are_reported,
     wear::an_erased_counter_takes_its_first_value_from_the_tag,
     wear::an_erased_counter_without_a_tag_still_counts_machine_runtime,

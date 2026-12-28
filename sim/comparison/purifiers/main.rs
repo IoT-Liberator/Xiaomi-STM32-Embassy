@@ -22,28 +22,30 @@ use purifier_models::{Hardware, Model};
 use source::Source;
 
 struct Profile {
-    id: &'static str,
-    model: &'static str,
-    oled_board: Option<Hardware>,
+    selector: &'static str,
+    model_line: &'static str,
+    oled_reference_board: Option<Hardware>,
     expectations: &'static profiles::Expectations,
     network: &'static str,
 }
 
 impl Profile {
-    fn new(id: &'static str) -> Self {
+    fn new(selector: &'static str) -> Self {
         // The STM32F0 simulation targets have no installable slot profile.
-        let (model, oled_board) = match firmware_scenarios::segmented_model(id) {
+        let (model_line, oled_reference_board) = match firmware_scenarios::segmented_model(selector)
+        {
             Some(model) => (model, None),
             None => {
-                let product = harness::profile::product(id.parse::<Model>().expect("board"));
+                let model = selector.parse::<Model>().expect("product selector");
+                let product = harness::profile::product(model);
                 (product.model_line, Some(product.board))
             }
         };
         Self {
-            id,
-            model,
-            oled_board,
-            expectations: profiles::for_selector(id),
+            selector,
+            model_line,
+            oled_reference_board,
+            expectations: profiles::for_selector(selector),
             network: "offline",
         }
     }
@@ -53,9 +55,10 @@ impl Profile {
     }
 
     /// Keep simulator coverage gaps separate from exceptions to the behavioural oracle.
-    /// A known access in the original is never permitted for a candidate.
+    /// The exact reference selector owns its known accesses. A known access
+    /// in the original is never permitted for a candidate.
     fn known_access(&self, addr: u32, write: bool) -> bool {
-        match self.id {
+        match self.selector {
             "mb4" | "mb4a" => matches!(
                 (addr, write),
                 (0x4000_2004, _) | (0x4000_2008, false) | (0x4000_5808, true)
@@ -65,15 +68,13 @@ impl Profile {
                 (0x4000_2004 | 0x4800_1420, _) | (0x4000_5408 | 0x4000_5808, true)
             ),
             _ if !write => false,
-            _ => match self.oled_board.expect("unregistered segment panel") {
-                Hardware::Mb3 | Hardware::Meb1 => false,
-                Hardware::Mb5 => matches!(addr, 0xe17f | 0x4000_0444 | 0x4001_3420),
-                Hardware::Vb4 => matches!(
-                    addr,
-                    0xe17f | 0x0802_6e07..=0x0802_76b4 | 0x4001_2c20 | 0x4001_3440
-                ),
-                Hardware::Za1 => matches!(addr, 0x4000_0444 | 0x4001_3420),
-            },
+            "mb5" => matches!(addr, 0xe17f | 0x4000_0444 | 0x4001_3420),
+            "vb4" => matches!(
+                addr,
+                0xe17f | 0x0802_6e07..=0x0802_76b4 | 0x4001_2c20 | 0x4001_3440
+            ),
+            "za1" => matches!(addr, 0x4000_0444 | 0x4001_3420),
+            _ => false,
         }
     }
 
@@ -83,7 +84,7 @@ impl Profile {
         original: bool,
         compare: bool,
     ) -> Result<Observation, &'static str> {
-        if self.oled_board == Some(Hardware::Mb3) {
+        if self.oled_reference_board == Some(Hardware::Mb3) {
             let options = Options {
                 fan: FanParams::bench_3h(),
                 instant_log_uart: false,
@@ -124,7 +125,7 @@ impl Profile {
         } else {
             // Compare this product's transfer and UART contract. A hardware
             // reference used for register tests could select another revision.
-            let p = Product::by_id(self.id).ok_or("missing simulator profile")?;
+            let p = Product::by_id(self.selector).ok_or("missing simulator profile")?;
             let options = ProductOptions {
                 pms_control: true,
                 filter_tag: true,
@@ -257,8 +258,8 @@ stock_images! { mb3, meb1, mb5, vb4, za1, mb4, mb4a, rmb1 }
 #[test]
 fn slot_loader_follows_the_board_when_the_radio_identity_changes() {
     let alias = Profile {
-        id: "regional-variant",
-        model: "test.airpurifier.regional",
+        selector: "regional-variant",
+        model_line: "test.airpurifier.regional",
         ..Profile::new("mb3")
     };
     // Empty input distinguishes the slot loader's length check from a
@@ -267,4 +268,17 @@ fn slot_loader_follows_the_board_when_the_radio_identity_changes() {
         alias.observe(&[], true, true),
         Err("expected complete flash")
     ));
+}
+
+#[test]
+fn a_regional_variant_does_not_inherit_the_references_known_accesses() {
+    let reference = Profile::new("vb4");
+    let address = 0x0802_6e07;
+    assert!(reference.known_access(address, true));
+    let alias = Profile {
+        selector: "regional-variant",
+        ..reference
+    };
+    assert_eq!(alias.oled_reference_board, Some(Hardware::Vb4));
+    assert!(!alias.known_access(address, true));
 }

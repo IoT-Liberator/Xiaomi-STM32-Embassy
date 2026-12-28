@@ -20,7 +20,7 @@ const ELITE_LIGHT: [[u8; 3]; 6] = [
 ];
 
 /// The lights beside the display: the colour of the air, and on Elite and Smartmi the
-/// keys. `on`: the unit runs and has no motor fault. `band`: the one the host reads.
+/// keys. `on`: the unit runs and has no motor fault. `band`: the common air-quality band.
 pub(crate) fn lights(model: Model, on: bool, brightness: u8, band: Option<u8>) -> [u8; LAMPS] {
     let level = brightness.min(2);
     let band = band.filter(|_| on && level > 0).map(usize::from);
