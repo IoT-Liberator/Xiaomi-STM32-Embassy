@@ -22,7 +22,7 @@ values are excluded from this reference.
 ## 1. 3H device and addressing
 
 The 3H uses an 8192-byte 24C64-class device on I2C1 (PB6/PB7, 100 kHz,
-address `0x50`). See the [3H pin map](PINMAP_AC-M6-B01.md). An address in
+address `0x50`). See the [3H pin map](PINMAP_MB3.md). An address in
 v17 is `page * 32 + offset`. v17 finds the address of a slot ID in a table.
 It probably has 120 entries, for IDs `0x00…0x77`. v17 does not check the
 index. Sections 2 to 4 list every slot with a place of its own.
@@ -42,7 +42,7 @@ application's interpretation.
 |---|---|---|---|---|---|
 | `0x0020` | 16 | – | `MARKER` | H | v17 reads 16 bytes at the start and compares 15 with the model text. Rust requires `smartmi_air_ma4` + NUL |
 | `0x0040` | 4 | `0x00` | `MODE` | M | 0 Auto, 1 Sleep, 2/4/5 Manual levels 3/2/1, 6 Favorite |
-| `0x0048` | 4 | `0x0C` | `USE_TIME` | M | v17 adds 300 per 300 running passes, Rust counts seconds |
+| `0x0048` | 4 | `0x0C` | `USE_TIME` | M | v17 adds 300 per 300 running passes, Rust counts seconds of applied motor drive |
 | `0x004C` | 4 | `0x0D` | `APP_EXTRA` | M | Exposed to the app, purpose unknown |
 | `0x0050` | 4 | `0x1C` | `LED_LEVEL` | H | 0…2 |
 | `0x0058` | 4 | `0x74` | `I2C_RECOVERIES` | H | Incremented after more than four consecutive bus errors, then saved |
@@ -50,7 +50,7 @@ application's interpretation.
 | `0x01E4` | 4 | `0x41` | `STORED_VERSION` | H | v17 compares it with its own version (17) at the start and rewrites it |
 | `0x01E8` | 4 | `0x43` | `CHILD_LOCK` | H | 0…1 |
 | `0x01F0` | 4 | `0x53` | `COUNTRY` | M | code mapping unknown |
-| `0x01F4` | 4 | `0x71` | `AQI_THRESHOLD_GOOD_H` | H | Upper limit of good air, 36…114, default 75. v17 also checks it against other limits |
+| `0x01F4` | 4 | `0x71` | `AQI_THRESHOLD_GOOD_H` | H | Second limit of the original MIIO reporting table, 36…114, default 75. In Rust, `13:6` changes radio reporting only. Auto, default lamps and wear use shared bands |
 | `0x01F8` | 4 | `0x73` | `LED_STATE` | M | Display on or off, apart from `LED_LEVEL` |
 | `0x0200…0x0214` | 6 × 4 | `0x45…0x4A` | `LEVEL_SPEED[0…5]` | H | 300…2200 RPM in the Rust adapter |
 | `0x0218` | 4 | `0x4B` | `FAVORITE_SPEED` | H | 300…2200 RPM in the Rust adapter |
@@ -65,10 +65,10 @@ application's interpretation.
 
 The [3H adapter](../mcu/apps/purifier/src/storage/settings/full_image.rs) divides level RPM
 by four to obtain whole fan-clock Hz. Level 0 supplies Sleep, levels 1, 3
-and 4 supply the three Manual settings, and all six drive stepped Auto.
+and 4 supply the three Manual settings, and all six supply Auto anchors.
 The 3H wire order `10:1…10:6` reverses the EEPROM level order. Favorite
 uses `10:7`. A stored 390 RPM therefore gives a 97 Hz command. See
-[AutoCurve and stepped control](AUTO_CURVE.md).
+[AutoCurve](AUTO_CURVE.md).
 
 ## 3. 3H aliases
 

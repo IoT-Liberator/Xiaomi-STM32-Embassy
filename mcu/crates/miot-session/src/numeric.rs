@@ -22,6 +22,9 @@ pub trait Numeric<A> {
     /// Read the addressed field or return its wire error.
     fn read(&self, unit: &A, siid: u16, piid: u16) -> Result<Value, i32>;
 
+    /// Notify the appliance once all GET items fit the response.
+    fn read_completed(&self, _unit: &mut A, _ids: &[(u16, u16)]) {}
+
     /// Apply one item to a staged copy, without I/O.
     fn write(&self, unit: &mut A, siid: u16, piid: u16, value: Value) -> WriteStatus;
 
@@ -34,6 +37,10 @@ pub trait Numeric<A> {
 impl<A: Properties> Numeric<A> for Identity {
     fn read(&self, unit: &A, siid: u16, piid: u16) -> Result<Value, i32> {
         unit.read_numeric(siid, piid)
+    }
+
+    fn read_completed(&self, unit: &mut A, ids: &[(u16, u16)]) {
+        unit.read_completed(ids);
     }
 
     fn write(&self, unit: &mut A, siid: u16, piid: u16, value: Value) -> WriteStatus {
@@ -53,26 +60,29 @@ impl<A: Properties> Numeric<A> for Identity {
 /// Only property requests and numeric actions have handlers. An update_fw
 /// request receives command error -5001 without a handoff.
 pub fn reply<A: Clone>(line: &str, unit: &mut A, protocol: &impl Numeric<A>) -> Option<Frame> {
-    parse_property_request(line.as_bytes())
-        .and_then(|request| result(request, unit, protocol).ok())
-        .or_else(|| Line::from_line("error \"command error\" -5001"))
+    if let Some(request) = parse_property_request(line.as_bytes()) {
+        let mut frame = Line::new();
+        if let Ok(accepted) = write_result(&request, unit, protocol, &mut frame) {
+            return Some(frame.finish_set(accepted));
+        }
+    }
+    Line::from_line("error \"command error\" -5001")
 }
 
-// Parsing a batch and constructing its response both need large buffers.
-// Keep formatting out of the main loop's stack frame on small controllers,
-// so its scratch space is not reserved during parsing or identity retries.
+// Keep the duplicate used for atomic SET out of the parser's stack frame.
+// Write into the caller's line so only one large reply buffer stays live.
 #[inline(never)]
-fn result<A: Clone>(
-    request: PropertyRequest,
+fn write_result<A: Clone>(
+    request: &PropertyRequest,
     unit: &mut A,
     protocol: &impl Numeric<A>,
-) -> Result<Frame, fmt::Error> {
-    let mut frame = Line::new();
+    frame: &mut Line,
+) -> Result<Option<u8>, fmt::Error> {
     frame.write_str("result")?;
     let mut accepted = None;
     match request {
         PropertyRequest::Action { siid, aiid } => {
-            match protocol.action(unit, siid, aiid).ok_or(fmt::Error)? {
+            match protocol.action(unit, *siid, *aiid).ok_or(fmt::Error)? {
                 Err(code::NO_HANDLER) => frame.write_str(" -4006")?,
                 Err(code::UNKNOWN) => {}
                 outcome => write!(
@@ -83,7 +93,7 @@ fn result<A: Clone>(
             }
         }
         PropertyRequest::Get { ids, len } => {
-            for (siid, piid) in ids.into_iter().take(usize::from(len)) {
+            for (siid, piid) in ids.iter().copied().take(usize::from(*len)) {
                 write!(frame, " {siid} {piid}")?;
                 match protocol.read(unit, siid, piid) {
                     Ok(value) => {
@@ -93,12 +103,13 @@ fn result<A: Clone>(
                     Err(status) => write!(frame, " {status}")?,
                 }
             }
+            protocol.read_completed(unit, &ids[..usize::from(*len)]);
         }
         PropertyRequest::Set { props, len } => {
             // A successful prefix can turn power on while dropping a trailing
             // OFF. Commit only when every status fits, using its actual width.
             let mut staged = unit.clone();
-            for item in props.into_iter().take(usize::from(len)) {
+            for item in props.iter().take(usize::from(*len)) {
                 let value = match item.value {
                     WrittenValue::Bool(value) => Value::Bool(value),
                     WrittenValue::Int(value) => Value::Int(value),
@@ -109,7 +120,7 @@ fn result<A: Clone>(
                         *accepted.get_or_insert(0) |= mask;
                         code::OK
                     }
-                    WriteStatus::NoHandler(_) if len == 1 => {
+                    WriteStatus::NoHandler(_) if *len == 1 => {
                         frame.write_str(" -4006")?;
                         continue;
                     }
@@ -120,5 +131,5 @@ fn result<A: Clone>(
             *unit = staged;
         }
     }
-    Ok(frame.finish_set(accepted))
+    Ok(accepted)
 }

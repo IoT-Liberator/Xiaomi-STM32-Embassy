@@ -6,11 +6,11 @@ Fails: mb3::an_exhausted_filter_reports_zero: exhausted life missing
 
 --- a/mcu/apps/purifier/src/storage/filter.rs
 +++ b/mcu/apps/purifier/src/storage/filter.rs
-@@ -117,6 +117,7 @@
+@@ -118,6 +118,7 @@
      let Some((used, max)) = crate::storage::eeprom::filter_seed() else {
          return;
      };
 +    let used = used.min(0);
      let mut recovering = eeprom::filter_id() == FilterId::Interrupted;
-     let mut account =
-         Accounting::<SAVE_PASSES>::from_stored(if recovering { 0 } else { used }, max);
+     // A valid model marker does not imply the counter has been written.
+     // Never report an erased word as a spent filter or copy it to a new tag.

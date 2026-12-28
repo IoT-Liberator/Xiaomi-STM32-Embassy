@@ -7,6 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+drv-pms.workspace = true
+external-air.workspace = true
+particle-diagnostics.workspace = true
 purifier-profiles.workspace = true
 miio-device.workspace = true
 purifier-core.workspace = true

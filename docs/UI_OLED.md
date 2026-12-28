@@ -10,17 +10,17 @@ the same drawing code.
 
 ## Product differences
 
-[Profile](../mcu/crates/ui/src/profile.rs) holds what differs: the mode list,
-the reading of the bar and the [pictures](../mcu/crates/ui/src/art.rs) of the
-unit. A firmware links only the pictures of its own model.
+[Profile](../mcu/crates/ui/src/profile.rs) selects modes, function icons
+and [pictures](../mcu/crates/ui/src/art.rs). The active sensor supplies
+the bar reading. An image links only the pictures for its enclosure.
 
-| Product | Bar | Function icons | Pictures |
-|---|---|---|---|
-| 3H (mb3) | PM2.5 | None | Fan, filter door |
-| 4 (mb5) | PM2.5 | Ionizer | Fan, filter door, top cover |
-| 4 Pro (vb4) | PM10 | Ionizer | Fan, filter door, top cover |
-| Elite (meb1) | PM10 | Plasma, UV | Fan, top cover |
-| Smartmi (za1) | TVOC | None | Fan, filter door |
+| Product | Function icons | Pictures |
+|---|---|---|
+| 3H (mb3) | None | Fan, filter door |
+| 4 (mb5) | Ionizer | Fan, filter door, top cover |
+| 4 Pro (vb4) | Ionizer | Fan, filter door, top cover |
+| Elite (meb1) | Plasma, UV | Fan, top cover |
+| Smartmi (za1) | None | Fan, filter door |
 
 | Product | Manual levels | Favorite indices | Display unit property | Input path |
 |---|---|---|---|---|
@@ -34,13 +34,13 @@ The [3H settings](MIIO_PARITY.md#3h-v17-compatibility) apply unit changes
 only when the country setting is 1. On the other four, [storage](../mcu/apps/purifier/src/storage/settings/prefix.rs)
 persists the display unit on 4 and 4 Pro. Elite and Smartmi keep it in RAM.
 
-The [3H control task](../mcu/apps/purifier/src/runtime/control.rs) publishes status
-and requests through a mailbox. The [panel task](../mcu/apps/purifier/src/ui/panel.rs)
-wakes after 100 ms or sooner on a key edge or mailbox change. On the other
-four boards the [control task](../mcu/apps/purifier/src/runtime/control.rs)
-publishes the latest UI state and readings to the display task. The display
-task owns the framebuffer and transfer history. On 4 and
-4 Pro the contact of the upper grille selects the picture of the open cover.
+The [shared control task](../mcu/apps/purifier/src/runtime/control.rs) orders
+panel requests, link commands and sensor updates on all five OLED profiles.
+On 3H, the independent [panel task](../mcu/apps/purifier/src/ui/panel.rs)
+handles timed gestures and wakes after 100 ms or sooner on a key edge or
+mailbox change. The other four use the [product display task](../mcu/apps/purifier/src/ui/display.rs).
+Both task paths own their framebuffer and the record of the last transfer.
+On 4 and 4 Pro the upper grille contact selects the picture of the open cover.
 
 ## Layer order and brightness
 
@@ -83,16 +83,30 @@ everything else an exclamation mark.
 The [main screen](UI_GALLERY.md#readings) has PM2.5 in large digits, a bar of
 four segments, and below the line temperature, relative humidity, Wi-Fi and the
 symbol of the mode. The icons beside the PM2.5 label show the ionizer, plasma or
-UV while they are on, and the child lock. Without a reading there are dashes, and
-the bar is empty.
+UV while they are on, and the child lock. Dashes replace the PM2.5 digits when
+PM2.5 is unavailable. The bar uses the first available reading among COARSE,
+TVOC, PM10 and PM2.5, in that order. A fresh H44 index takes precedence
+because it can raise Auto demand. TVOC can still appear after the index
+expires or when another sensor is installed. The [numeric PM10 field](MIIO_EXTENSIONS.md#particle-readings)
+remains independent of the bar. The bar disappears when all four are unavailable. Only H42 currently
+supplies qualified PM10 mass. A valid particle frame clears the previous
+COARSE or PM10 value when it lacks that channel.
+
+An opted-in [cooperative Auto session](EXTERNAL_AIR.md#selection-resources-and-verification)
+can show effective PM2.5 and the source that determines Auto demand. The
+source presentation uses the shared OLED renderer. The ordinary local
+sensor properties continue to report measurements from the purifier itself.
 
 | Bar | Segments 1–4 |
 |---|---|
 | PM2.5 | Up to 35, 75, 150 µg/m³ and above, with 3 µg/m³ hysteresis |
-| PM10 | [Coarse index](DRIVER_PMS.md#h44-secondary-channel) up to 8, 24, 41 and above |
+| PM10 | Up to 35, 75, 150 µg/m³ and above |
+| COARSE | [Coarse index](DRIVER_PMS.md#h44-secondary-channel) up to 8, 24, 41 and above |
 | TVOC | [Gas reading](../mcu/crates/product-inputs/src/gas.rs) up to 60, 300, 400 and above |
 
-The bar is independent of the product's [fan speed profile](PURIFIER_PROFILES.md).
+These four-segment boundaries are specific to the OLED. The AQI lamps,
+filter wear and default Auto use the shared six-band
+[air-quality boundaries](MIIO_PARITY.md#additional-product-properties).
 Temperature is converted from tenths of a degree Celsius and rounded once to whole
 degrees in the chosen unit. Humidity is rounded to a whole percent.
 
@@ -123,7 +137,7 @@ switch for the 21-digit form.
 
 [Identify](MIIO_EXTENSIONS.md#4a-identify) blinks a Matter mark in a ring, 500 ms
 Bright and 500 ms Off, over main, feedback and boot, even when power is off. Update, fault, door
-and pairing keep their own brightness. Only 3H drives a [buzzer](DRIVER_BUZZER.md).
+and pairing keep their own brightness. All five OLED models request a [chirp](DRIVER_BUZZER.md) at the start.
 Expiration and dismissal are processed even while the display bus is offline.
 
 ## Update progress
@@ -145,13 +159,16 @@ The MCU displays reported steps without estimating progress from elapsed time.
 [UpdateProgress](../mcu/crates/miio-device/src/progress.rs) retains the last
 and highest step across intervening network states and a host restart. When
 the update screen returns, it draws the highest step. Without a percentage in
-the session the bar is empty. A lower value after a step in 51–99 sets the
-regression flag. Only the 3H [runtime](../mcu/crates/purifier-runtime/src/cycle.rs)
+the session the progress bar is hidden. A lower value after a step in 51–99
+sets the regression flag. Only the 3H
+[runtime](../mcu/crates/purifier-runtime/src/cycle.rs)
 uses that flag to hold the AQI LED red. Duplicates do not set it. Zero, 100
 or MCU reset clears it. The next value after 100 starts a new session.
 
 The MCU's own `down update_fw` hold shows the update page without a percentage.
-Only 3H implements the [bootloader handover](UPDATE_ENTRY.md).
+The [controller update path](UPDATE_ENTRY.md) depends on the board. The 3H,
+4, 4 Pro and Smartmi request the original loader. Elite receives the file in
+the application before requesting installation.
 
 ## Drawing and tests
 
@@ -165,8 +182,10 @@ cargo run --manifest-path mcu/crates/ui/assets/Cargo.toml --release --locked -- 
 ```
 
 - **Glyphs** come from Inter ([font license](../mcu/crates/ui/assets/LICENSE-OFL-copyright.txt))
-  with FreeType light hinting, at whole-pixel positions. A, ~ and the heart of the
-  mode symbols are glyphs too.
+  at whole-pixel positions. The [font generator](../mcu/crates/ui/assets/src/fonts.rs)
+  uses FreeType Normal autohinting for the 11 px labels to align vertical stems.
+  All other sizes retain Light hinting. Both use grayscale antialiasing.
+  A, ~ and the heart of the mode symbols are glyphs too.
 - **Icons and pictures** are drawings of this project. The
   [purifiers](../mcu/crates/ui/assets/devices/) are editable high-resolution silhouettes and the
   [filter](../mcu/crates/ui/assets/src/filter.rs) is ray-marched. The Matter mark

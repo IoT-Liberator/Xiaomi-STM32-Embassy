@@ -1,4 +1,6 @@
-//! Xiaomi Elite (meb1) wiring. Shared initialization follows in `init.rs`.
+//! Xiaomi Elite (meb1) wiring. Shared initialization follows in `purifier-boards/src/init.rs`.
+//! PA0 enables the particle sensor. Its use as a recovery pulse is unqualified.
+//! See particle_recovery_ms in ../lib.rs for the recovery policy.
 //! See `drivers/buzzer/sequence.rs` for the separate chime strike and
 //! `drivers/air_treatment.rs` for the plasma and UV outputs.
 use super::{

@@ -1,11 +1,11 @@
-//! Buzzer waveforms at fault and update entry. The 3H has a fixed pitch.
-//! The other boards run a sequence of notes and pauses.
+//! Key acknowledgement waveforms and buzzer behavior at fault and update entry.
 
 mod harness;
 #[path = "buzzer/fixed_pitch.rs"]
 mod mb3;
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
+    transfer::a_mode_key_uses_one_shared_acknowledgement_when_enabled,
     transfer::a_fault_silences_a_running_tone_without_a_reset,
     transfer::an_update_uses_the_board_tone_then_falls_silent,
 } }
@@ -16,6 +16,89 @@ mod transfer {
         run_ends::End,
         unit::{MiioLink, Unit},
     };
+
+    fn tap_mode(u: &mut Unit) {
+        match u.id {
+            "meb1" => u.transfer().set_touch(2),
+            "za1" => u.transfer().set_key(0, true),
+            _ => u.transfer().set_key(1, true),
+        }
+        u.run(100);
+        match u.id {
+            "meb1" => u.transfer().set_touch(0),
+            "za1" => u.transfer().set_key(0, false),
+            _ => u.transfer().set_key(1, false),
+        }
+        u.run(1300);
+    }
+
+    pub fn a_mode_key_uses_one_shared_acknowledgement_when_enabled() {
+        let mut u = Unit::running();
+        let ids = u.ids();
+        u.change(ids.sound.0, ids.sound.1, "true");
+        let mode = u.get(ids.mode.0, ids.mode.1);
+        let start = u.transfer().now_ps();
+        let buzzer = u.transfer().buzzer.clone();
+        let sys = u.transfer().mcu.sys.clone();
+        if u.id == "meb1" {
+            sys.watch_writes(Some((0x4002_0018, 0x4002_001c)));
+        }
+        assert!(!buzzer.borrow().toggling());
+        tap_mode(&mut u);
+        assert_ne!(u.get(ids.mode.0, ids.mode.1), mode, "mode key missed");
+        let end = u.transfer().now_ps();
+        {
+            let out = buzzer.borrow();
+            let mut pitches = out
+                .history
+                .iter()
+                .filter(|(at, w)| *at >= start && (0.01..0.99).contains(&w.duty()))
+                .map(|(_, w)| w.freq_hz());
+            let first = pitches.next().expect("key acknowledgement missing");
+            // A 2445 Hz request is 408.998 µs. The 1 MHz timer uses 408 µs.
+            let expected_hz = 1_000_000.0 / 408.0;
+            for hz in std::iter::once(first).chain(pitches) {
+                assert!(
+                    (hz - expected_hz).abs() < 0.1,
+                    "key acknowledgement pitch: {hz} Hz"
+                );
+            }
+            let duration_us = out.toggling_ps(start, end) / 1_000_000;
+            let expected = if u.id == "meb1" {
+                997_000..=1_003_000
+            } else {
+                98_000..=102_000
+            };
+            assert!(
+                expected.contains(&duration_us),
+                "key acknowledgement lasted {duration_us} µs",
+            );
+            assert!(!out.toggling(), "key acknowledgement did not end");
+        }
+        if u.id == "meb1" {
+            let writes = sys.take_watched_writes();
+            let start = writes
+                .iter()
+                .position(|w| w.2 & 2 != 0)
+                .expect("no key strike");
+            let end = writes[start + 1..]
+                .iter()
+                .find(|w| w.2 & (2 << 16) != 0)
+                .expect("key strike held");
+            let clock = sys.p.f4.clocks.borrow();
+            let ns = clock.ns(end.0) - clock.ns(writes[start].0);
+            assert!(
+                (5_900_000..=6_100_000).contains(&ns),
+                "key strike lasted {ns} ns"
+            );
+        }
+        u.change(ids.sound.0, ids.sound.1, "false");
+        let mode = u.get(ids.mode.0, ids.mode.1);
+        let start = u.transfer().now_ps();
+        tap_mode(&mut u);
+        assert_ne!(u.get(ids.mode.0, ids.mode.1), mode, "muted mode key missed");
+        assert_eq!(buzzer.borrow().toggling_ps(start, u.transfer().now_ps()), 0);
+    }
 
     /// With a damaged record the fault path must halt. Otherwise resetting
     /// the peripherals could hide a failure to silence the buzzer.

@@ -29,7 +29,7 @@ The executor runs ahead of the host and sensor UARTs. A busy display, storage
 or sensor task can span several motor steps. A hang in thread mode allows the
 motor executor to continue, but the watchdog resets the unit because it needs
 progress from both executors. A hang in the motor executor itself trips the
-deadline. The [common stop policy](FAULT_STOP.md#after-a-stop-on-all-five)
+deadline. The [common stop policy](FAULT_STOP.md#after-a-stop-on-the-five-oled-profiles)
 then applies. A debugger that has enabled halting debug changes this policy.
 
 ## Measuring control and motor scheduling

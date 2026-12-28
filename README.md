@@ -6,9 +6,9 @@ the controller over UART. Start with the appliance and its radio model ID.
 
 | Application | Models | What you can run |
 | --- | --- | --- |
-| [Air purifier](mcu/apps/purifier/) | 3H, Elite, 4, 4 Pro, Smartmi ZA1, 3C and 4 Lite | [Five OLED builds](#oled-boards) and [3C and 4 Lite simulations](sim/segmented/README.md) |
-| [Fan](docs/FAN.md) | Standing Fan 2 (ZA3), Standing Fan 2S (ZA4) and Standing Fan 3 (ZA5) | [Host controls](mcu/apps/fan/) and [CortexSim scenarios](sim/f0/scenarios/fan.rs) |
-| [Humidifier](docs/HUMIDIFIER.md) | Evaporative Humidifier 2 (CA4) | [Host controls](mcu/apps/humidifier/) and [CortexSim scenarios](sim/f0/scenarios/ca4.rs) |
+| [Air purifier](mcu/apps/purifier/) | 3H, Elite, 4, 4 Pro, Smartmi ZA1, 3C and 4 Lite | [Five OLED builds](#oled-boards) and [3C and 4 Lite simulations](sim/cortexsim/firmware/segmented/README.md) |
+| [Fan](docs/FAN.md) | Standing Fan 2 (ZA3), Standing Fan 2S (ZA4) and Standing Fan 3 (ZA5) | [Host controls](mcu/apps/fan/) and [CortexSim scenarios](sim/cortexsim/tests/fan_humidifier/fan.rs) |
+| [Humidifier](docs/HUMIDIFIER.md) | Evaporative Humidifier 2 (CA4) | [Host controls](mcu/apps/humidifier/) and [CortexSim scenarios](sim/cortexsim/tests/fan_humidifier/ca4.rs) |
 
 [Purifier OLED gallery](docs/UI_GALLERY.md) · [Smartmi control panels](docs/SMARTMI_BOARDS.md#control-panels) · [Local tests](docs/LOCAL_VALIDATION.md) · [Documentation](docs/README.md)
 
@@ -26,11 +26,11 @@ use and water level while filling. The [panel evidence](docs/SMARTMI_BOARDS.md#c
 points to fixed segments and indicators. No OLED is confirmed on these four models.
 
 The two applications run as libraries on the host and in a
-[CortexSim probe](sim/f0/README.md). Neither has a motor driver,
+[CortexSim probe](sim/cortexsim/firmware/fan_humidifier/README.md). Neither has a motor driver,
 installation image or update path.
 
 [Run the Smartmi tests](docs/LOCAL_VALIDATION.md#smartmi-fans-and-humidifier) ·
-[Compare with original firmware](sim/f0/comparison/README.md)
+[Compare with original firmware](sim/comparison/smartmi/README.md)
 
 ## Air purifiers
 
@@ -39,21 +39,13 @@ Five OLED air purifiers build the same Rust and Embassy executable,
 `cargo xtask build --board mb3` for the 3H. The selector chooses the
 hardware and the loader entry. Every OLED build starts its tasks in
 [`runtime/ports.rs`](mcu/apps/purifier/src/runtime/ports.rs).
-The same [purifier application](mcu/apps/purifier/) contains
-[3C and 4 Lite simulation profiles](sim/segmented/README.md).
+The [3C and 4 Lite simulations](sim/cortexsim/firmware/segmented/README.md) share
+the same [purifier application](mcu/apps/purifier/), controller, request types
+and speed profiles.
 [Reference comparisons](sim/comparison/README.md) cover eight board profiles across seven purifiers.
 The MCU reads sensors, controls the fan, drives the display and handles local input. A separate
 Wi-Fi processor communicates with the MCU over MIIO UART.
 
-The OLED simulations exercise packed applications. For 3C (`mb4`, `mb4a`)
-and 4 Lite (`rmb1`), [test.sh](sim/segmented/test.sh) runs the
-[ARM scenarios](sim/segmented/scenarios.rs) on simulation-only ELFs.
-The [board profiles](mcu/boards/purifier-f0/src/lib.rs) select the key layout
-used by the [controller](mcu/apps/purifier/src/segmented/mod.rs).
-[CortexSim](sim/cortexsim/lib.rs) supplies the SRAM execution marker for [reset](sim/segmented/src/main.rs).
-The [linker script](sim/segmented/sim.x) reserves the first word for this marker.
-The [build feature](sim/segmented/build.sh) selects the board.
-The [numeric MIoT parser](mcu/crates/miot-session/src/numeric.rs) rejects update requests.
 [Runs on real units](docs/UNITS.md) identifies the 3H and 4 Pro builds
 installed on hardware. Elite, 4 and Smartmi ZA1 have run only in simulation.
 Releases require signed copies of applications that ran on a unit.
@@ -68,15 +60,15 @@ is also the source of the [per-model regression checks](docs/FUNCTIONS.md).
 | ![Xiaomi 3H showing PM2.5 of 12](docs/images/3h/xiaomi/auto-12.png) | ![Rust showing the same reading](sim/golden/ui/main_pm12.png) | ![Update at 42 percent](sim/golden/ui/update.png) | ![Two-key hold and factory reset countdown](docs/images/3h/factory-reset.gif) | ![Illustrative QR with an all-zero manual code](sim/golden/ui/qr_pairing.png) |
 
 [**Open the OLED gallery**](docs/UI_GALLERY.md) for the original screens
-of all five models beside the Rust UI,
-animated button holds and examples of the pairing and update screens.
+of all five models, the Rust bar with different particle sensors, animated
+button holds and examples of the pairing and update screens.
 The example QR contains `0000-000-0000` and cannot commission a device.
 
 ## OLED boards
 
 | Purifier | MIIO model | Selector | CPU clock | OLED | Pin map |
 | --- | --- | --- | ---: | --- | --- |
-| 3H | `zhimi.airpurifier.mb3` | `mb3` (default) | 56 MHz | SSD1327 | [AC-M6-B01](docs/PINMAP_AC-M6-B01.md) |
+| 3H | `zhimi.airpurifier.mb3` | `mb3` (default) | 56 MHz | SSD1327 | [AC-M6-B01](docs/PINMAP_MB3.md) |
 | Elite | `zhimi.airp.meb1` | `meb1` | 72 MHz | SSD1327 | [Elite](docs/PINMAP_MEB1.md) |
 | 4 | `zhimi.airp.mb5` | `mb5` | 72 MHz | SSD1327 | [4](docs/PINMAP_MB5.md) |
 | 4 Pro | `zhimi.airp.vb4` | `vb4` | 72 MHz | SSD1327 | [4 Pro](docs/PINMAP_VB4.md) |
@@ -88,39 +80,101 @@ of each board. To follow the implementation, open the file named after the
 selector in [board/](mcu/boards/purifier-boards/src/board/), then choose the
 peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 
+## Segment display simulation boards
+
+| Purifier | MIoT model | Simulation profile | Radio UART TX / RX | Pin map |
+| --- | --- | --- | --- | --- |
+| 3C | `zhimi.airpurifier.mb4` | `mb4` | USART1 PB6 / PB7 | [mb4](docs/PINMAP_MB4.md) |
+| 3C | `zhimi.airp.mb4a` | `mb4a` | USART1 PB6 / PB7 | [mb4a](docs/PINMAP_MB4A.md) |
+| 4 Lite | `zhimi.airp.rmb1` | `rmb1` | USART2 PA2 / PA3 | [rmb1](docs/PINMAP_RMB1.md) |
+
+[CortexSim](sim/cortexsim/firmware/segmented/README.md) runs these profiles on an
+STM32F0 Cortex-M0 model at a nominal 48 MHz. The [build script](sim/cortexsim/firmware/segmented/build.sh)
+selects the board, and the [runner](sim/cortexsim/firmware/segmented/test.sh)
+exercises the linked ELF in the [scenarios](sim/cortexsim/tests/segmented.rs).
+The [reset code](sim/cortexsim/firmware/segmented/src/main.rs) requires the
+simulator's SRAM marker at the location reserved by the
+[linker script](sim/cortexsim/firmware/segmented/sim.x). These profiles remain
+outside the packer and installer. The scenarios check that the MCU refuses
+update requests.
+
+The [fan and humidifier firmware](sim/cortexsim/firmware/fan_humidifier/README.md)
+shares the [STM32F030 clock, GPIO and UART](sim/cortexsim/firmware/stm32f030/)
+with the segment display simulations. Each appliance family has its own
+[application](mcu/apps/) and [pin maps](mcu/boards/).
+
 ## Reading the firmware
 
 | Start with | What it connects |
 | --- | --- |
 | [Standing fan](mcu/apps/fan/src/lib.rs) | [Wind and gear selection](mcu/apps/fan/src/wind.rs), [panel actions](mcu/apps/fan/src/panel.rs) and [restart preferences](mcu/apps/fan/src/settings.rs) |
 | [Humidifier](mcu/apps/humidifier/src/lib.rs) | [Water, climate and demand](mcu/apps/humidifier/src/control.rs) and [numeric properties](mcu/apps/humidifier/src/properties.rs) |
-| [Shared Smartmi link](mcu/crates/smartmi-link/src/lib.rs) | [Radio identities](mcu/crates/smartmi-link/src/identity.rs), [polling and events](mcu/crates/smartmi-link/src/session.rs) and [UART tests](sim/f0/scenarios/) |
+| [Shared Smartmi link](mcu/crates/smartmi-link/src/lib.rs) | [Radio identities](mcu/crates/smartmi-link/src/identity.rs), [polling and events](mcu/crates/smartmi-link/src/session.rs) and [UART tests](sim/cortexsim/tests/fan_humidifier/) |
 | [Purifier build command](mcu/xtask/src/main.rs) | [Cargo options](mcu/xtask/src/cargo.rs), [application feature](mcu/apps/purifier/Cargo.toml) and [linker selection](mcu/apps/purifier/build.rs) |
-| [Purifier entry](mcu/apps/purifier/src/main.rs) | [Slot handoff](mcu/apps/purifier/src/boot/slot_entry.rs), [task startup](mcu/apps/purifier/src/runtime/ports.rs) and [common control loop](mcu/apps/purifier/src/runtime/control.rs) |
-| [Board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per purifier, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
-| [Motor task](mcu/apps/purifier/src/motor.rs) | [Auto demand](mcu/crates/purifier-core/src/controller.rs), [RPM to pulses](mcu/crates/purifier-core/src/fan.rs) and [timer registers](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs) |
+| [OLED application entry](mcu/apps/purifier/src/main.rs) | [Slot handoff](mcu/apps/purifier/src/boot/slot_entry.rs), [task startup](mcu/apps/purifier/src/runtime/ports.rs) and [common control loop](mcu/apps/purifier/src/runtime/control.rs) |
+| [OLED board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per OLED board, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
+| [Appliance](mcu/apps/purifier/src/lib.rs) | `Appliance::with_segments` binds the common controller to the [segment keys](mcu/apps/purifier/src/segment_keys.rs), [display](mcu/apps/purifier/src/segment_display.rs) and [numeric MIoT session](mcu/apps/purifier/src/miot/mod.rs) |
+| [3C and 4 Lite control loop](sim/cortexsim/firmware/segmented/src/main.rs) | [Polled inputs](mcu/apps/purifier/src/polled_inputs.rs) supply PM2.5. A fresh H44 index raises the Auto minimum independently of the radio. The contact and tachometer paths are under [Motor protection and settings](#motor-protection-and-settings). |
+
+### Particle readings and Auto
+
+The common UART decoder identifies a frame format from its header. Sensor
+capabilities depend on validated data and identification. A frame's
+measurement time travels with its values. Radio retention during a planned
+sensor sleep cannot extend the Auto index or its display lifetime.
+
+| Start with | What it connects |
+| --- | --- |
+| [Particle reception](mcu/apps/purifier/src/sensors/particles.rs) | [Buffered UART](mcu/apps/purifier/src/sensors/particles.rs) and [polling](mcu/apps/purifier/src/polled_inputs.rs) feed the [same driver](mcu/crates/drivers/pms/src/driver.rs). It owns [validation and resynchronization](mcu/crates/drivers/pms/src/lib.rs), [Cubic requests and recovery](mcu/crates/drivers/pms/src/control.rs) and the original frame timestamp. [Channel projection](mcu/crates/product-inputs/src/particles.rs) shares calibrated readings across boards. The [radio view](mcu/crates/link-service/src/host_link/property_state.rs) applies model-specific PM2.5 encodings. |
+| [Cooperative Auto](docs/EXTERNAL_AIR.md) | Follow the [companion exchange](mcu/apps/purifier/tests/external_air.rs) through the [private session](mcu/crates/link-service/src/host_link/external_air_session.rs), [source lifetimes](mcu/crates/external-air/src/lib.rs), [demand](mcu/crates/external-air/src/control.rs) and [OLED presentation](mcu/crates/ui/src/panel/sources.rs). Physical sensor properties remain local. |
+| [Particle diagnostics](docs/PARTICLE_DIAGNOSTICS.md) | The [Rust LAN client](tools/sensor/src/main.rs) reads the [monitor](mcu/crates/particle-diagnostics/src/lib.rs) over service 91. [Capture](mcu/crates/particle-diagnostics/src/capture.rs) precedes parsing. [Radio write admission](mcu/crates/link-service/src/host_link/write_service91.rs) supplies the origin for the monitor's [active-operation grant check](mcu/crates/particle-diagnostics/src/wire.rs). |
+| [Sample lifetime](mcu/crates/purifier-core/src/freshness.rs) | `PM_STALE_MS` applies from the final byte. [Fresh readings](mcu/crates/purifier-runtime/src/fresh_readings.rs) and the [control cycle](mcu/crates/purifier-runtime/src/cycle.rs) handle expiry. [UART scenarios](sim/cortexsim/tests/particles.rs) exercise corruption, silence and recovery. |
+| [H44 index](mcu/crates/drivers/pms/src/channels.rs) | [3H panel updates](mcu/apps/purifier/src/ui/effects.rs) and the other OLED boards share [channel selection](mcu/crates/ui/src/panel/product.rs) and the [four-segment bar](mcu/crates/ui/src/ui.rs). [Service 91](mcu/crates/miio-device/src/service91.rs) separates the numeric PM10 compatibility field (91:11) from the unitless index (91:15). |
+| [Auto demand on all seven purifiers](mcu/crates/purifier-runtime/src/curve_run.rs) | [Controller settings](mcu/crates/purifier-core/src/controller.rs) supply the [anchors and coarse floor](mcu/crates/purifier-core/src/controller/curve_commands.rs). The [curve](mcu/crates/purifier-core/src/curve.rs) interpolates the target and the [ramp](mcu/crates/purifier-core/src/demand_ramp.rs) advances the command. |
+| [3H Auto to TIM5](mcu/apps/purifier/src/motor.rs) | [Control](mcu/apps/purifier/src/runtime/control.rs) publishes demand in RPM. The [supervisor](mcu/crates/purifier-core/src/motor.rs) and [final contact check](mcu/boards/purifier-boards/src/resources/motor.rs) precede [pulse conversion](mcu/crates/purifier-core/src/fan.rs) and [timer writes](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs). |
+
+### Motor protection and settings
+
+| Start with | What it connects |
+| --- | --- |
+| [OLED contacts and tachometer](mcu/boards/purifier-boards/src/drivers/contacts/mod.rs) | [Shared EXTI vectors](mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs), immediate stop on opening, separate lid on 4 and 4 Pro and [final interlock](mcu/boards/purifier-boards/src/resources/motor.rs) |
+| [3C and 4 Lite simulated contacts and tachometer](sim/cortexsim/firmware/segmented/src/main.rs) | The loop samples the filter contact and [tachometer edges](mcu/apps/purifier/src/polled_inputs.rs). [`Appliance<SegmentPanel>`](mcu/apps/purifier/src/lib.rs) cancels power on opening and computes zero demand in the same pass, bypassing the Auto tick. [`waveform`](sim/cortexsim/firmware/segmented/src/registers.rs) stops the timer. The simulator must keep polling to detect an opening or a stall. |
 | [Supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
-| [Contacts and tachometer · `contacts/mod.rs`](mcu/boards/purifier-boards/src/drivers/contacts/mod.rs) | [Shared EXTI vectors](mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs), immediate stop on opening, separate lid on 4 and 4 Pro and [final interlock](mcu/boards/purifier-boards/src/resources/motor.rs) |
-| [Motor fault recovery](mcu/apps/purifier/src/motor.rs) | [3H retained RAM](mcu/boards/purifier-boards/src/boot/retained_state/ram.rs) and [backup registers](mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs). The [3H gesture](mcu/crates/ui/src/keys/panel/release.rs) via [panel effects](mcu/apps/purifier/src/ui/effects.rs) and [other OLED keys](mcu/apps/purifier/src/ui/keys.rs) request a restart from the [supervisor](mcu/crates/purifier-core/src/motor.rs) |
-| [Settings and filter](mcu/apps/purifier/src/storage/mod.rs) | [3H full image and concurrent commands](mcu/apps/purifier/src/storage/settings/full_image.rs), [prefix restore before commands](mcu/apps/purifier/src/storage/settings/prefix.rs) and the [EEPROM worker](mcu/apps/purifier/src/storage/eeprom.rs). [Storage::write_verified](mcu/crates/purifier-storage/src/sync.rs) reads each write back |
-| [Particle sensor](mcu/apps/purifier/src/sensors/particles.rs) | [32-byte frames](mcu/crates/drivers/pms/src/lib.rs) use a checksum over both length bytes. 3H checks the low byte, [other OLED receivers](mcu/crates/product-inputs/src/particles.rs) require both. See [timestamps](mcu/crates/purifier-sensors/src/pm.rs), [expiry](mcu/crates/purifier-core/src/air.rs) and [corruption tests](sim/cortexsim/tests/particles.rs) |
-| [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | [Update scenarios](sim/cortexsim/tests/update/) for the [3H slot flag](sim/cortexsim/tests/update/slot_flag.rs), [Elite file receiver](sim/cortexsim/tests/update/receiver.rs) and the [loader page mark](sim/cortexsim/tests/update/page_mark.rs) on 4, 4 Pro and Smartmi |
-| [MIIO GET 91:5 exchange](mcu/crates/link-service/tests/service91.rs) | [Request parser](mcu/crates/miio-device/src/line.rs), [property lookup](mcu/crates/miio-device/src/service91.rs) and [reply formatting in `wire_value.rs`](mcu/crates/miio-device/src/wire_value.rs) |
-| [Installed version selection](mcu/crates/link-service/src/version.rs) | [Runtime identity in `runtime.rs`](mcu/apps/purifier/src/runtime.rs), [slot metadata](mcu/crates/slot-image/src/lib.rs), [workspace version](mcu/Cargo.toml) and [build ID](mcu/xtask/src/cargo.rs) |
-| [Adding a model on identical hardware](mcu/crates/purifier-models/src/lib.rs) | Four firmware edits cover the registry, [feature](mcu/apps/purifier/Cargo.toml), [model binding](mcu/apps/purifier/src/model.rs) and [MIIO identity](mcu/crates/profiles/src/wire.rs). Register the [scenario profile](sim/cortexsim/tests/harness/profile.rs), [expected functions](sim/cortexsim/tests/functions/model_expectations.md) and [CI job](.github/workflows/cortexsim.yml) |
+| [Motor fault recovery](mcu/apps/purifier/src/motor.rs) | [3H retained RAM](mcu/boards/purifier-boards/src/boot/retained_state/ram.rs) and [backup registers](mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs) preserve the latch. A 3H [release](mcu/crates/ui/src/keys/panel/release.rs) arms the next [press](mcu/crates/ui/src/keys/panel.rs). [3H effects](mcu/apps/purifier/src/ui/effects.rs) and [other OLED keys](mcu/apps/purifier/src/ui/keys.rs) ask the supervisor to clear the fault. |
+| [Settings and filter](mcu/apps/purifier/src/storage/mod.rs) | During the [3H full read](mcu/apps/purifier/src/storage/settings/full_image.rs), [Controller](mcu/crates/purifier-core/src/controller.rs) preserves fields set by startup commands. Other OLED boards [restore first](mcu/apps/purifier/src/storage/settings/prefix.rs). The [EEPROM worker](mcu/apps/purifier/src/storage/eeprom.rs) uses [Storage::write_verified](mcu/crates/purifier-storage/src/sync.rs) for readback |
+
+### Installed firmware and updates
+
+| Start with | What it connects |
+| --- | --- |
+| [MIIO GET 91:5 and installed version](mcu/crates/link-service/src/version.rs) | 3H uses the version and build from matching slot metadata. The compiled fallback combines the workspace version and the [build ID injected by xtask](mcu/xtask/src/cargo.rs). The [wire exchange test](mcu/crates/link-service/tests/service91.rs) drives the parser, property lookup and formatter with both sources. |
+| [Radio exchange](mcu/crates/link-service/src/host_link.rs) | [Request parsing](mcu/crates/miio-device/src/line.rs), [poll response](mcu/crates/miio-device/src/device/receive.rs), [pending reply](mcu/crates/miio-device/src/device/downlink.rs), [identity projection](mcu/crates/link-service/src/host_link/property_state.rs), [property lookup](mcu/crates/miio-device/src/service91.rs) and [formatting](mcu/crates/miio-device/src/wire_value.rs) |
+| [Firmware update](mcu/apps/purifier/src/runtime/update.rs) | [Slot entry](mcu/boards/purifier-boards/src/boot/update_entry.rs) and [in-application receiver](mcu/boards/purifier-boards/src/boot/receive.rs). [Update scenarios](sim/cortexsim/tests/update/) for the [3H slot flag](sim/cortexsim/tests/update/slot_flag.rs), [Elite file receiver](sim/cortexsim/tests/update/receiver.rs) and the [loader page mark](sim/cortexsim/tests/update/page_mark.rs) on 4, 4 Pro and Smartmi |
+
+### Adding a purifier
+
+For an OLED revision such as `mb5r` with the electronics of `mb5`, start
+with the [product registry](mcu/crates/purifier-models/src/lib.rs).
+It lists the edit points and distinguishes two lookups. The [scenario
+harness](sim/cortexsim/tests/harness/image.rs) uses the expected board
+`mb5`. The [transfer comparison](sim/comparison/purifiers/main.rs)
+requires the exact selector `mb5r` in the pinned simulator.
+
+| Responsibility | Edit points |
+| --- | --- |
+| Firmware | Registry, [feature](mcu/apps/purifier/Cargo.toml), [model binding](mcu/apps/purifier/src/model.rs) and [MIIO identity](mcu/crates/profiles/src/wire.rs) |
+| Regression scenarios | [Independent profile](sim/cortexsim/tests/harness/profile.rs), [function table](sim/cortexsim/tests/functions/model_expectations.md) and [CI matrix](.github/workflows/cortexsim.yml) |
+| UART comparison | [Image selection](sim/comparison/build.sh), [test registration](sim/comparison/purifiers/main.rs), [reference pins](sim/comparison/purifiers.txt) and [independent expectations](sim/comparison/purifiers/profiles.rs) |
 | [New hardware design](mcu/boards/purifier-boards/src/board/) | Confirm the memory map, loader, wiring, peripheral configuration and safe outputs before selecting a board |
-| [Expected functions by model](sim/cortexsim/tests/functions/model_expectations.md) | [CortexSim tests](sim/cortexsim/tests/functions/main.rs) compile the table and exercise each row on the selected image |
 | [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |
 
 ## What changes with the Rust firmware
 
-- **[AutoCurve](docs/AUTO_CURVE.md)** can replace the six Auto bands and
-  fixed Sleep speed of each OLED purifier with a continuous response to the one-minute PM2.5 average.
-  The 3H has an extra intermediate speed within its first band, giving seven
-  possible stepped Auto speeds for six curve anchors. Auto and Sleep each have
-  a curve, offset and speed cap. Without parameters from
-  the host the [default speed tables](docs/AUTO_CURVE.md#1-normal-operation-across-products) apply.
-- **[One display](docs/UI_GALLERY.md)** for all five OLED purifiers. Icons follow what the
+- **[AutoCurve](docs/AUTO_CURVE.md)** runs on all seven purifiers with the
+  factory radio or without a host. PM2.5 sets the continuous target. A fresh
+  coarse index can raise it. Each motor retains its calibrated speeds.
+  Sleep starts at minimum. OLED hosts can tune the two curves independently.
+- **[One display](docs/UI_GALLERY.md)** for all five OLED models. Icons follow what the
   unit can do, and the alerts for the fan, door and cover show the unit itself.
 - **[Update progress](docs/UI_GALLERY.md#update-progress)** adds a bar and
   the highest percentage reported by the ESP32. Without a percentage the
@@ -128,7 +182,10 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 - **[MIIO extensions by board and sensor](docs/MIIO_EXTENSIONS.md#applicability)**
   cover pairing, diagnostics, extra particle readings and conditional controls.
   A compatible host probes `91:1` and reads `91:2` to discover capabilities.
-  The table lists prerequisites and effects for every service 91 property.
+  The table lists prerequisites and effects for each property. The 3C and
+  4 Lite simulations implement the read-only particle subset and report it
+  after negotiation. The [segmented protocol guide](sim/cortexsim/firmware/segmented/README.md#radio-behaviour)
+  lists the supported addresses.
 
 ## Run the host tests
 
@@ -156,7 +213,9 @@ cargo xtask build --board mb3
 cargo xtask size --board mb3
 ```
 
-Replace `mb3` with a selector from [OLED boards](#oled-boards) for a different build.
+Choose a selector from the [OLED boards](#oled-boards) table for `--board`.
+For 3C and 4 Lite use the [CortexSim runner](sim/cortexsim/firmware/segmented/README.md)
+with a [simulation profile](#segment-display-simulation-boards).
 The [build command](mcu/xtask/src/cargo.rs) selects the target, features and build ID.
 The [board reference](docs/BUILD_TARGETS.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original
@@ -197,14 +256,14 @@ These tests do not establish that a physical bootloader accepts the image.
 - [Local validation](docs/LOCAL_VALIDATION.md) covers host tests and simulation.
   [Original firmware tests](sim/stock-bootloader/README.md#original-firmware-startup)
   check the model, version announcement and first subsequent poll on
-  all five boards. Only the 3H image includes its loader. The separate
+  all eight board profiles. Only the 3H reference includes its loader. The separate
   [loader suite](sim/stock-bootloader/README.md#3h-loader) covers 3H slot
   selection and recovery.
 - [MIIO and service 91](docs/LINK_SERVICE.md) describe the serial connection.
   [Xiaomi-ESP32-Matter](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
   contains the Wi-Fi and Matter firmware. It also works with the original
   MCU application of a 3H. [Two-processor tests](docs/END_TO_END_SIMULATION.md)
-  pair it with all five controllers. Those of an update cover the 3H.
+  pair it with all five OLED controllers. The two-processor update tests cover the 3H.
 
 ## License
 

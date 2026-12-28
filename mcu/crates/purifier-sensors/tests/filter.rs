@@ -1,5 +1,5 @@
 //! Host tests for the running-time and UID policies used by the 3H.
-use purifier_core::{Wear, WearBands};
+use purifier_core::{Wear, profile::AirSample};
 use purifier_sensors::{
     filter::{Accounting, Decision, Statistics, accept_replacement_or_newer},
     rfid::TagRead,
@@ -16,8 +16,10 @@ fn tag(id: u8, use_s: Option<u32>) -> TagRead {
 #[test]
 fn running_seconds_wear_the_filter_and_the_requested_speed_gives_the_volume() {
     let mut counter = Accounting::<300>::from_stored(60, 3500);
-    let bands = WearBands::from_thresholds([35, 75, 115, 150, 250]).unwrap();
-    let weight = |applied_hz: u32, pm| bands.classify(applied_hz > 0, pm).map(Wear::half_seconds);
+    let weight = |applied_hz: u32, pm25| {
+        Wear::from_band(applied_hz > 0, AirSample { pm25, coarse: None }.band())
+            .map(Wear::half_seconds)
+    };
     for _ in 0..299 {
         assert_eq!(
             counter.tick(weight(60, Some(105)), Some(105), 97, |_, _| panic!()),

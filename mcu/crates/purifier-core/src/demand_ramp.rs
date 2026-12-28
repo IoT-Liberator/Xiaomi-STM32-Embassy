@@ -1,4 +1,4 @@
-//! When the curve decides the speed and when the steps of the table do, with the dead band and
+//! Arbitration of fixed and continuous fan commands, with the dead band and
 //! the ramp of the curve (`docs/AUTO_CURVE.md`). The control cycles of `purifier-runtime` call it.
 //!
 //! The demand handed to the supervisor is given by the first row that holds:
@@ -9,15 +9,15 @@
 //! | 2 | power off | 0 |
 //! | 3 | firmware update hold | 0 |
 //! | 4 | manual or favorite mode | the speed of the table |
-//! | 5 | Auto or Sleep, curve inactive | the speed of the table |
-//! | 6 | Auto, curve active, no valid mean | the speed without a reading, at least the floor, at most the cap |
-//! | 7 | Sleep, curve active, no valid mean | y₀ |
-//! | 8 | Auto or Sleep, curve active, valid mean | the curve of the set, at least the floor, at most the cap |
+//! | 5 | Auto or Sleep, missing calibration | 0 |
+//! | 6 | Auto without a usable PM2.5 input | the first anchor, raised to the coarse floor and capped |
+//! | 7 | Sleep without a usable PM2.5 input | y₀ |
+//! | 8 | Auto or Sleep with a usable PM2.5 input | the curve of the set, at least the floor, at most the cap |
 //!
 //! Rows 1–5 apply in the pass that sees them. Rows 6–8 are evaluated, and the ramp advances,
 //! on a 100 ms tick. Entering rows 6–8, or changing row, set or parameters among them, takes
 //! the new target at once (no dead band); a ramp entered from rows 1–3 starts at y₀, one entered
-//! from rows 4–5 at the last demand, limited to `[y₀, y₅]`, and any start above the cap starts
+//! from row 4 at the last demand, limited to `[y₀, y₅]`, and any start above the cap starts
 //! at the cap. Within one row the target moves only by at least the dead band.
 
 use crate::curve::{self, ANCHORS, CurveParams, CurveSet};
@@ -44,12 +44,12 @@ pub enum Row {
     UpdateHold,
     /// 4: manual or favorite mode.
     Manual,
-    /// 5: Auto or Sleep with the curve inactive.
-    Stepped,
-    /// 6: Auto, no valid mean.
-    AutoNoMean,
-    /// 7: Sleep, no valid mean.
-    SleepNoMean,
+    /// 5: Auto or Sleep with no speed calibration.
+    Uncalibrated,
+    /// 6: Auto, no usable PM2.5 input.
+    AutoNoReading,
+    /// 7: Sleep, no usable PM2.5 input.
+    SleepNoReading,
     /// 8: the curve.
     Curve,
 }
@@ -58,10 +58,16 @@ impl Row {
     /// Whether the row runs the curve layer (rows 6–8).
     #[must_use]
     pub const fn curve(self) -> bool {
-        matches!(self, Self::AutoNoMean | Self::SleepNoMean | Self::Curve)
+        matches!(
+            self,
+            Self::AutoNoReading | Self::SleepNoReading | Self::Curve
+        )
     }
     const fn stops(self) -> bool {
-        matches!(self, Self::Inhibit | Self::Off | Self::UpdateHold)
+        matches!(
+            self,
+            Self::Inhibit | Self::Off | Self::UpdateHold | Self::Uncalibrated
+        )
     }
 }
 
@@ -72,8 +78,6 @@ pub struct Active {
     pub x: [u16; ANCHORS],
     /// Anchor speeds.
     pub y: [u16; ANCHORS],
-    /// Speed of Auto without a reading.
-    pub auto_no_reading: u16,
 }
 
 /// What one pass of the control loop knows.
@@ -93,10 +97,10 @@ pub struct Inputs {
     pub params: CurveParams,
     /// Curve data, or `None` while the curve is inactive.
     pub active: Option<Active>,
-    /// The PM2.5 mean in tenths of µg/m³.
-    pub mean_x10: Option<u16>,
-    /// The speed of the table: that of the mode, in Auto that of the step.
-    pub stepped: u16,
+    /// Usable PM2.5 in tenths of µg/m³.
+    pub pm25_x10: Option<u16>,
+    /// The requested speed in Manual or Favorite.
+    pub fixed: u16,
     /// Auto does not go below this: the speed for the band of the coarse particles.
     pub floor: u16,
 }
@@ -117,6 +121,7 @@ struct Key {
     row: Row,
     set: CurveSet,
     params: CurveParams,
+    y: [u16; ANCHORS],
 }
 
 /// State of the layer between passes.
@@ -164,10 +169,10 @@ impl Layer {
         } else {
             match (inputs.set, inputs.active) {
                 (None, _) => Row::Manual,
-                (Some(_), None) => Row::Stepped,
-                (Some(_), Some(_)) if inputs.mean_x10.is_some() => Row::Curve,
-                (Some(CurveSet::Auto), Some(_)) => Row::AutoNoMean,
-                (Some(CurveSet::Sleep), Some(_)) => Row::SleepNoMean,
+                (Some(_), None) => Row::Uncalibrated,
+                (Some(_), Some(_)) if inputs.pm25_x10.is_some() => Row::Curve,
+                (Some(CurveSet::Auto), Some(_)) => Row::AutoNoReading,
+                (Some(CurveSet::Sleep), Some(_)) => Row::SleepNoReading,
             }
         }
     }
@@ -180,44 +185,52 @@ impl Layer {
 
     /// One pass of the control loop.
     pub fn step(&mut self, inputs: &Inputs) -> Output {
+        self.step_with_source_change(inputs, false)
+    }
+
+    /// An expired or revoked external producer cannot leave its target in
+    /// the dead band. Accept the new target immediately and preserve the
+    /// ramp accumulator, timing, cap and all inhibit conditions.
+    pub fn step_with_source_change(&mut self, inputs: &Inputs, retired: bool) -> Output {
         let row = Self::row(inputs);
         let (Some(set), Some(active), true) = (inputs.set, inputs.active, row.curve()) else {
             self.key = None;
             self.from_stop = row.stops();
-            self.published = if row.stops() { 0 } else { inputs.stepped };
+            self.published = if row.stops() { 0 } else { inputs.fixed };
             return Output {
                 demand: self.published,
                 ..Output::default()
             };
         };
         let Some(x) = inputs.params.shifted(active.x) else {
-            // The parameters are validated on receipt; a set that no longer fits the anchors
-            // falls back to the speed of the table.
             self.key = None;
-            self.from_stop = false;
-            self.published = inputs.stepped;
-            return Output {
-                demand: self.published,
-                ..Output::default()
-            };
+            self.from_stop = true;
+            self.published = 0;
+            return Output::default();
         };
         let y = active.y;
         let y0 = y.first().copied().unwrap_or(0);
         let y5 = y.last().copied().unwrap_or(0);
         let cap = curve::cap_speed(y, inputs.params.cap);
+        let floor = if set == CurveSet::Auto {
+            inputs.floor.min(cap)
+        } else {
+            0
+        };
         let target = match row {
-            Row::AutoNoMean => active.auto_no_reading.max(inputs.floor).min(cap),
-            Row::SleepNoMean => y0,
+            Row::AutoNoReading => y0.max(floor).min(cap),
+            Row::SleepNoReading => y0,
             _ => inputs
-                .mean_x10
+                .pm25_x10
                 .map_or(y0, |m| curve::command(x, y, inputs.params, m))
-                .max(inputs.floor)
+                .max(floor)
                 .min(cap),
         };
         let key = Key {
             row,
             set,
             params: inputs.params,
+            y,
         };
         if self.key.is_none() {
             let start = if self.from_stop {
@@ -228,9 +241,11 @@ impl Layer {
             self.acc_q8 = u32::from(start) << 8;
             self.next_tick_ms = inputs.now_ms.saturating_add(TICK_MS);
         }
-        if self.key != Some(key) {
+        if retired || self.key != Some(key) {
             self.accepted = target;
-            self.acc_q8 = self.acc_q8.min(u32::from(cap) << 8);
+            self.acc_q8 = self
+                .acc_q8
+                .clamp(u32::from(y0) << 8, u32::from(cap.max(y0)) << 8);
             self.key = Some(key);
         }
         let span = u32::from(y5.saturating_sub(y0));
@@ -244,6 +259,7 @@ impl Layer {
             if u32::from(target.abs_diff(self.accepted)) >= band {
                 self.accepted = target;
             }
+            self.accepted = self.accepted.max(floor);
             self.ramp(span);
             self.next_tick_ms = self.next_tick_ms.saturating_add(TICK_MS);
             ticks = ticks.saturating_add(1);

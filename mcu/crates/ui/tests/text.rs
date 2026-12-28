@@ -26,7 +26,9 @@ fn every_string_drawn_has_its_glyphs() {
     }
     assert!(a::NAME.covers("Child lock") && a::NAME.covers("Unlocked"));
     assert!(a::LABEL.covers("PM2.5") && a::LABEL.covers("Do not unplug"));
-    assert!(a::SECOND.covers("PM10") && a::SECOND.covers("TVOC"));
+    for label in ["PM10", "COARSE", "TVOC"] {
+        assert!(a::SECOND.covers(label), "{label}");
+    }
     assert!(a::CLIMATE.covers("\u{2212}0123456789"));
     assert!(a::UNIT.covers("\u{b0}C\u{b0}F%"));
     assert!(a::UPDATE.covers("0123456789%") && a::PERCENT_SIGN.covers("%"));
@@ -71,11 +73,11 @@ fn temperature_follows_the_unit() {
         assert_eq!(TempUnit::Celsius.from_tenths_c(tenths), c, "{tenths}");
         assert_eq!(TempUnit::Fahrenheit.from_tenths_c(tenths), f, "{tenths}");
     }
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut s = st();
     s.temp = Some(22);
     let celsius = frame(&mut ui, 20_000, &s);
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     s.temp = Some(72);
     s.temp_unit = TempUnit::Fahrenheit;
     let fahrenheit = frame(&mut ui, 20_000, &s);

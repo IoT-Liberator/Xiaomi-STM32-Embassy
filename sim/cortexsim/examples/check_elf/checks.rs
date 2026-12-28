@@ -102,9 +102,7 @@ impl Probe {
                 U4 => self.vector(52, "UART4"),
                 _ => unreachable!(),
             }
-            if uart == U2 && p.f4() {
-                assert_eq!(self.rd(uart + 12) & 12, 4, "receive only");
-            }
+            assert_eq!(self.rd(uart + 12) & 12, 12, "TE and RE at {uart:#x}");
             assert_eq!(self.rd(uart + 8), brr, "baud rate at {uart:#x}");
             assert_ne!(self.rd(uart + 12) & 0x20, 0, "RXNE interrupt disabled");
         }

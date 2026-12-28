@@ -14,10 +14,13 @@ mod contact_stop;
 mod saved_settings;
 #[path = "restart/factory_reset.rs"]
 mod factory_reset;
+#[path = "restart/erased_settings.rs"]
+mod erased_settings;
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     contact_stop::a_contact_edge_before_the_motor_tick_survives_reset,
     contact_stop::an_unwritable_eeprom_cannot_revive_a_cancelled_request,
+    erased_settings::a_first_explicit_setting_survives_a_cold_boot,
 } }
 
 use harness::unit::{MiioLink, Transfer, Slot, Unit, both};

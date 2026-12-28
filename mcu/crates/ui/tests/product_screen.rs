@@ -11,7 +11,7 @@ use product::{panel, settings};
 use purifier_core::{FilterLife, Request};
 use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
 use purifier_ui::panel::{Effect, ProductPanel, status};
-use purifier_ui::{NetUi, Note, Overlay, screens::ModeView};
+use purifier_ui::{NetUi, Note, Overlay, SecondaryReading, screens::ModeView};
 
 #[derive(Default)]
 struct Bus {
@@ -45,7 +45,7 @@ fn each_panel_starts_with_its_own_commands_and_one_visible_frame() {
     ] {
         let mut bus = Bus::default();
         let mut panel = panel(product);
-        let mut output = purifier_ui::panel::PanelOutput::new();
+        let mut output = purifier_ui::panel::PanelOutput::new(panel.ui().profile());
         let mut st = status(settings());
         st.pm25 = Some(37);
         block_on(output.tick(0, panel.snapshot(st), &mut bus)).unwrap();
@@ -101,7 +101,7 @@ fn each_panel_starts_with_its_own_commands_and_one_visible_frame() {
 fn a_failed_display_is_started_again_after_a_second() {
     for product in [&MEB1, &MB5, &VB4, &ZA1] {
         let mut panel = panel(product);
-        let mut output = purifier_ui::panel::PanelOutput::new();
+        let mut output = purifier_ui::panel::PanelOutput::new(panel.ui().profile());
         let st = status(settings());
         let mut bus = Bus {
             fail: true,
@@ -220,19 +220,32 @@ fn power_on_at_the_unit_shows_the_filter_once_and_the_network_does_not() {
 
 #[test]
 fn the_status_has_the_functions_the_second_reading_and_the_grille() {
-    for (product, second) in [(&MEB1, 2), (&MB5, 2), (&VB4, 2), (&ZA1, 1)] {
+    use SecondaryReading::{Coarse, Pm10, Tvoc};
+    for (product, coarse, gas, pm10, expected) in [
+        (&MEB1, Some(30), None, Some(34), Some(Coarse(30))),
+        (&MB5, None, None, Some(34), Some(Pm10(34))),
+        (&VB4, Some(30), None, None, Some(Coarse(30))),
+        (&VB4, None, None, Some(0), Some(Pm10(0))),
+        (&VB4, None, None, None, None),
+        (&ZA1, Some(39), Some(61), None, Some(Coarse(39))),
+        (&ZA1, None, Some(61), Some(35), Some(Tvoc(61))),
+        (&ZA1, None, None, Some(35), Some(Pm10(35))),
+    ] {
         let (mut link, ctl) = product::session(product, settings());
-        link.model_state.coarse = Some(30);
-        link.model_state.gas = Some(61);
+        link.model_state.coarse = coarse;
+        link.model_state.gas = gas;
         link.model_state.grille_open = true;
         (
             link.model_state.ionizer,
             link.model_state.plasma.on,
             link.model_state.uv,
         ) = (true, true, true);
-        let st =
-            panel(product).status_from_link(0, &mut link, ctl.settings(), &Snapshot::default());
-        assert_eq!(st.second, Some(second));
+        let snapshot = Snapshot {
+            display_pm10: pm10,
+            ..Snapshot::default()
+        };
+        let st = panel(product).status_from_link(0, &mut link, ctl.settings(), &snapshot);
+        assert_eq!(st.secondary, expected);
         assert!(st.cover_open && !st.door_open);
         let (elite, four) = (
             product.wire.model == "zhimi.airp.meb1",

@@ -1,12 +1,12 @@
 //! Host-testable MIIO bindings for the shared controls. A board supplies its own
 //! hardware-specific capabilities and storage. No automatic OTA commands are issued.
 use miio_device::profile::{
-    Bindings,
+    Bindings, Dialect, FaultEncoding,
     Field::{
         Brightness, Buzzer, ChildLock, Door, Fault, Favorite, FilterHours, FilterLife, Humidity,
         Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
     },
-    Profile,
+    Notifications, Profile, RadioInfo, ReportStyle,
     Startup::VersionFirst,
 };
 use miio_device::profile::{Field::ModelSpecific, ModelProperty};
@@ -20,6 +20,36 @@ pub struct Product {
     pub wire: Profile,
     /// Nominal controller speeds.
     pub speeds: &'static SpeedProfile,
+}
+
+impl Product {
+    /// Factory air-band properties. Only the original 13:8 encoding uses
+    /// narrower middle bins. Neither field participates in motor control.
+    #[must_use]
+    pub fn reported_bands(
+        &self,
+        air: purifier_core::profile::AirSample,
+    ) -> (Option<u8>, Option<u8>) {
+        use purifier_core::{indicator, profile::coarse_band};
+        let limits = if matches!(
+            self.wire.field((13, 8)),
+            Some(ModelSpecific(ModelProperty::PmBand))
+        ) {
+            [20, 35, 40, 55, 150]
+        } else {
+            indicator::AIR_QUALITY_PM25_LIMITS
+        };
+        let fine = air.pm25.map(|pm| indicator::band(pm, limits));
+        let combined = if matches!(
+            self.wire.field((3, 8)),
+            Some(ModelSpecific(ModelProperty::Index))
+        ) {
+            fine.max(coarse_band(air.coarse).and_then(|b| u8::try_from(b).ok()))
+        } else {
+            fine
+        };
+        (combined, fine)
+    }
 }
 
 /// Wire and factory settings of the 3H.
@@ -107,12 +137,15 @@ const FOUR_QUIET: Bindings = &[
     ((10, 1), ModelSpecific(ModelProperty::UsedHours)),
     ((11, 1), ModelSpecific(ModelProperty::Volume)),
     ((11, 2), ModelSpecific(ModelProperty::MeanPm25)),
+    ((9, 11), ModelSpecific(ModelProperty::Fixed(0))),
 ];
 /// Elite: areas for its fifteen favorite levels.
 const ELITE_AREAS: &str =
     "7~13,11~19,14~24,16~28,19~33,22~38,25~43,27~47,30~52,33~58,35~61,37~63,38~65,40~69,42~72";
 const ELITE_QUIET: Bindings = &[
     ((9, 8), ModelSpecific(ModelProperty::ResetCause)),
+    ((9, 10), ModelSpecific(ModelProperty::Fixed(0))),
+    ((9, 11), ModelSpecific(ModelProperty::RadioCountry)),
     ((9, 12), ModelSpecific(ModelProperty::Text(ELITE_AREAS))),
     ((10, 1), ModelSpecific(ModelProperty::SetUsedHours)),
     ((11, 4), ModelSpecific(ModelProperty::AirHold)),
@@ -130,6 +163,7 @@ const PRO_QUIET: Bindings = &[
     FOUR_QUIET[8],
     FOUR_QUIET[9],
     FOUR_QUIET[10],
+    ((9, 11), ModelSpecific(ModelProperty::Fixed(-1))),
     ((9, 12), ModelSpecific(ModelProperty::Areas)),
 ];
 
@@ -140,13 +174,33 @@ const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> 
             echo_off: elite,
             ble: Some(ble),
         },
+        dialect: Dialect::Mapped,
+        fault_encoding: FaultEncoding::Sensor,
+        factory_poll_ms: 140,
+        command_slot_ms: 100,
+        active_poll_ms: None,
         properties: (MODERN, extra),
         unreported: &[],
         rpm_limit: u16::MAX,
         inverted_brightness: false,
         pm_limit: 1000,
         hours_limit: 65000,
-        door_opened_event: if elite { None } else { Some((9, 3)) },
+        radio_info: if elite {
+            RadioInfo::MacAndCountry
+        } else {
+            RadioInfo::Mac
+        },
+        reporting: if elite {
+            ReportStyle::ParticleBand
+        } else {
+            ReportStyle::Filter
+        },
+        notifications: if elite {
+            Notifications::CloudOffFirst
+        } else {
+            Notifications::Always
+        },
+        door_opened_event: Some((9, if elite { 4 } else { 3 })),
         grille_opened_event: if elite { None } else { Some((9, 4)) },
         locked_key_event: (9, 2),
         filter_spent_event: (9, 5),
@@ -165,6 +219,9 @@ pub static MEB1: Product = Product {
     model: crate::Model::Meb1,
     wire: Profile {
         unreported: ELITE_QUIET,
+        factory_poll_ms: 200,
+        // After power-on, nominal interval from quiet stock simulator runs.
+        active_poll_ms: Some(216),
         ..modern("zhimi.airp.meb1", 7979, ELITE, true)
     },
     speeds: &super::MEB1,
@@ -174,6 +231,7 @@ pub static MB5: Product = Product {
     model: crate::Model::Mb5,
     wire: Profile {
         unreported: FOUR_QUIET,
+        command_slot_ms: 0,
         ..modern("zhimi.airp.mb5", 5318, FOUR, false)
     },
     speeds: &super::MB5,
@@ -183,6 +241,7 @@ pub static VB4: Product = Product {
     model: crate::Model::Vb4,
     wire: Profile {
         unreported: PRO_QUIET,
+        reporting: ReportStyle::FilterDetails,
         ..modern("zhimi.airp.vb4", 4589, PRO, false)
     },
     speeds: &super::VB4,
@@ -194,8 +253,16 @@ pub static ZA1: Product = Product {
         model: "zhimi.airpurifier.za1",
         startup: VersionFirst {
             echo_off: false,
-            ble: None,
+            ble: Some(1167),
         },
+        dialect: Dialect::Mapped,
+        fault_encoding: FaultEncoding::Priority,
+        radio_info: RadioInfo::Country,
+        factory_poll_ms: 400,
+        command_slot_ms: 100,
+        active_poll_ms: None,
+        reporting: ReportStyle::Gas,
+        notifications: Notifications::Cloud,
         properties: (
             &[
                 ((2, 1), Power),
@@ -209,6 +276,7 @@ pub static ZA1: Product = Product {
                 ((5, 1), Buzzer),
                 ((6, 1), Brightness),
                 ((7, 1), ChildLock),
+                ((10, 10), Favorite),
                 ((10, 11), MotorRpm),
                 ((3, 1), ModelSpecific(ModelProperty::Gas)),
                 ((15, 13), ModelSpecific(ModelProperty::Gestures)),
@@ -217,7 +285,6 @@ pub static ZA1: Product = Product {
             &[],
         ),
         unreported: &[
-            ((10, 10), Favorite),
             ((9, 1), ModelSpecific(ModelProperty::FilterHoursMax(3500))),
             ((9, 2), ModelSpecific(ModelProperty::UsedHours)),
             ((12, 1), ModelSpecific(ModelProperty::RunningSeconds)),
@@ -227,6 +294,8 @@ pub static ZA1: Product = Product {
                 (13, 4),
                 ModelSpecific(ModelProperty::Text("20,35,40,55,150")),
             ),
+            ((13, 5), ModelSpecific(ModelProperty::Fixed(1))),
+            ((13, 7), ModelSpecific(ModelProperty::Fixed(1))),
             ((13, 8), ModelSpecific(ModelProperty::PmBand)),
             ((14, 1), ModelSpecific(ModelProperty::TagUid)),
             ((14, 2), ModelSpecific(ModelProperty::TagPageBack(0))),
@@ -234,6 +303,8 @@ pub static ZA1: Product = Product {
             ((14, 4), ModelSpecific(ModelProperty::TagPageBack(2))),
             ((14, 5), ModelSpecific(ModelProperty::TagPageBack(3))),
             ((15, 6), ModelSpecific(ModelProperty::ResetCause)),
+            ((15, 8), ModelSpecific(ModelProperty::Fixed(0))),
+            ((15, 9), ModelSpecific(ModelProperty::Fixed(0))),
         ],
         rpm_limit: 3000,
         inverted_brightness: true,

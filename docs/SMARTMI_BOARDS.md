@@ -1,6 +1,6 @@
 # Smartmi fan and humidifier boards
 
-[Documentation](README.md) · [Fan board source](../mcu/boards/fan-boards/src/lib.rs) · [Humidifier board source](../mcu/boards/humidifier-boards/src/lib.rs) · [F0 simulation](../sim/f0/README.md)
+[Documentation](README.md) · [Fan board source](../mcu/boards/fan-boards/src/lib.rs) · [Humidifier board source](../mcu/boards/humidifier-boards/src/lib.rs) · [CortexSim simulation](../sim/cortexsim/firmware/fan_humidifier/README.md)
 
 The six stock MCU application images have vectors at `0x08002000` and
 show a Cortex-M0 peripheral layout consistent with STM32F0 at a nominal
@@ -20,7 +20,7 @@ The revision numbers below identify MCU applications.
 | `zhimi.fan.za4` (Standing Fan 2S) | `0013`, `0014` | Legacy MiIO | EEPROM-only primary bus in the profile | Display bus unidentified |
 | `zhimi.fan.za5` (Standing Fan 3) | `0018`, `0024` | Numeric MIoT | SHT3x transactions | Separate software I²C |
 
-The [reference manifest](../sim/f0/comparison/pins.tsv) identifies each image
+The [reference manifest](../sim/comparison/smartmi/pins.tsv) identifies each image
 by model, region, version and hash. The [radio revision table](../mcu/crates/smartmi-link/src/identity.rs)
 keeps announcements separate even where revisions share a pin map. ZA3 and
 ZA4 0013 announce BLE version `1234` with product IDs 1059 and 1058
@@ -47,7 +47,7 @@ the panel part number on each board revision. The CA4 manual leaves the
 display technology unspecified. Its water percentage also needs a verified
 conversion from the [raw radio value](HUMIDIFIER.md#water-climate-and-the-control-decision).
 
-The [reference versions](../sim/f0/comparison/pins.tsv) also give evidence
+The [reference versions](../sim/comparison/smartmi/pins.tsv) also give evidence
 about the kind of data sent to the panel. In the CA4 0017 application,
 the display routine assembles 14 bytes of segment and indicator data,
 with separate enable and brightness commands. ZA5 addresses 18 individual
@@ -55,7 +55,7 @@ channels on its display bus. These observations come from the original
 applications. They support a fixed indicator layout. They do not identify
 the panel components or map each bit or channel to a visible element.
 
-The [fan panel tests](../sim/f0/scenarios/panel.rs) exercise input handling
+The [fan panel tests](../sim/cortexsim/tests/fan_humidifier/panel.rs) exercise input handling
 only.
 
 ## CA4 pin map
@@ -73,10 +73,10 @@ TX and RX are relative to the MCU. I²C addresses are seven-bit.
 
 The [CA4 board notes](../mcu/boards/humidifier-boards/README.md) link the
 stock USART observations to independent radio-side reports. The
-[GPIO bus scenario](../sim/f0/scenarios/ca4_bus.rs) checks SDA and SCL
+[GPIO bus scenario](../sim/cortexsim/tests/fan_humidifier/ca4_bus.rs) checks SDA and SCL
 edges, address and command ACKs, dual CRCs and recovery with a simulated
 SHT3x peer. HDC, the auxiliary bus and the display lack equivalent
-candidate peripheral scenarios. [Application scenarios](../sim/f0/scenarios/ca4.rs)
+candidate peripheral scenarios. [Application scenarios](../sim/cortexsim/tests/fan_humidifier/ca4.rs)
 supply water, speed and fault observations separately.
 
 ## Fan pin map
@@ -94,38 +94,38 @@ supply water, speed and fault observations separately.
 
 Stock pinmux gives timer routes. It leaves the external drive assignments,
 capture signal and conversion to physical units unresolved. The
-[legacy reference experiments](../sim/f0/comparison/differences.md#sustained-fan-controls)
+[legacy reference experiments](../sim/comparison/smartmi/differences.md#sustained-fan-controls)
 observed stopping without PA3 transitions and a separate restore sensitive to
 PA4 stimuli. These observations establish behavior with those simulated
 inputs. PA4 wiring, polarity and timing on a device remain open.
-The [candidate capture scenario](../sim/f0/scenarios/capture.rs) checks
+The [candidate capture scenario](../sim/cortexsim/tests/fan_humidifier/capture.rs) checks
 rising edges, timestamps, overcapture and recovery with a simulated 1 MHz
 counter. It supplies no RPM conversion or output drive.
-The [ZA5 climate scenario](../sim/f0/scenarios/climate.rs) uses an I²C2
+The [ZA5 climate scenario](../sim/cortexsim/tests/fan_humidifier/climate.rs) uses an I²C2
 peer with valid, busy and invalid responses.
 
 ## Simulation and device limits
 
-The [UART runner](../sim/f0/scenarios/machine.rs) checks radio GPIO and
-clock registers independently of the exchange. The [probe radio](../sim/f0/src/radio.rs)
+The [UART runner](../sim/cortexsim/tests/fan_humidifier/machine.rs) checks radio GPIO and
+clock registers independently of the exchange. The [probe radio](../sim/cortexsim/firmware/fan_humidifier/src/radio.rs)
 polls the USART. Stock DMA and physical timing remain outside the test.
-The [fan panel scenario](../sim/f0/scenarios/panel.rs) injects decoded
+The [fan panel scenario](../sim/cortexsim/tests/fan_humidifier/panel.rs) injects decoded
 gestures through a mailbox, with a separate held-stop observation for
 ZA3 and ZA4. The display buses above are stock observations. The mailbox
 exercises panel policy without assigning button pins, decoding electrical
 signals or driving a display.
 
-[Decision scenarios](../sim/f0/scenarios/decision.rs) inject diagnosed
-faults and observe requested state changes. [Restart scenarios](../sim/f0/scenarios/storage.rs)
+[Decision scenarios](../sim/cortexsim/tests/fan_humidifier/decision.rs) inject diagnosed
+faults and observe requested state changes. [Restart scenarios](../sim/cortexsim/tests/fan_humidifier/storage.rs)
 use a synthetic journal and cover failed writes, corrupt records and
 reconnection. Physical EEPROM layout and write behavior, raw ADC
 thresholds, interlock inputs, output polarity and safe-off levels require
 their own bench evidence.
 
-The board crates provide metadata. The F0 probe has no actuator driver or
-device image and uses a [synthetic reset handoff](../sim/f0/BOOT.md).
+The board crates provide metadata. The CortexSim probe has no actuator driver or
+device image and uses a [synthetic reset handoff](../sim/cortexsim/firmware/fan_humidifier/BOOT.md).
 The [application limits for fan](../mcu/apps/fan/README.md) and
 [humidifier](../mcu/apps/humidifier/README.md) apply to all six revisions.
-MCU update remains disabled. The [simulator commands](../sim/f0/README.md)
-run the candidate scenarios. The [reference comparison guide](../sim/f0/comparison/README.md)
+MCU update remains disabled. The [simulator commands](../sim/cortexsim/firmware/fan_humidifier/README.md)
+run the candidate scenarios. The [reference comparison guide](../sim/comparison/smartmi/README.md)
 explains the controlled OEM comparisons and their input requirements.

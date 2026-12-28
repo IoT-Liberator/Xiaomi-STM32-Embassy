@@ -1,7 +1,7 @@
 //! The screens, each drawn whole into a cleared frame.
 //!
-//! All five purifiers share them. A [`crate::Profile`] selects the function icons, the reading of
-//! the bar and the pictures of the unit. Alerts and confirmations carry no text.
+//! All five OLED purifiers share them. Live readings select the main screen bar.
+//! A [`crate::Profile`] supplies the pictures of the unit.
 
 use crate::assets as a;
 use crate::fmt::Buf;
@@ -13,13 +13,17 @@ mod alert;
 mod feedback;
 mod main_screen;
 mod pairing;
+pub(crate) mod sources;
 mod view;
+pub(crate) use main_screen::with_sources;
 
 pub use alert::{Sign, alert, filter_unknown, no_slot, open};
 pub use feedback::{HoldIcon, brightness, child_lock, confirm, filter_life, hold, mode, resetting};
 pub use main_screen::main_screen;
 pub use pairing::{pairing, pairing_code};
-pub use view::{BarKind, BrightnessView, Functions, MainView, ModeView, NetIcon, TempUnit};
+pub use view::{
+    BarKind, BarView, BrightnessView, Functions, MainView, ModeView, NetIcon, TempUnit,
+};
 
 /// Screen centre.
 const CX: i32 = 64;

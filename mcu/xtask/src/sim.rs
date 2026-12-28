@@ -58,7 +58,7 @@ pub fn command(
         .env_remove("RUSTFLAGS")
         .env_remove("SIM_FILE")
         .env("RUST_BACKTRACE", "0")
-        .env("SIM_BOARD", board.id())
+        .env("SIM_PRODUCT", board.id())
         .env("SIM_VERSION", env!("CARGO_PKG_VERSION"))
         .env("SIM_ELF", fs::canonicalize(elf)?);
     if let Some(file) = file {
@@ -168,7 +168,11 @@ mod tests {
             .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
         files.sort();
-        assert_eq!(files, SUITES.iter().map(|s| s.0).collect::<Vec<_>>());
+        // These suites boot isolated simulation-only ELFs without packer selectors.
+        let mut registered: Vec<_> = SUITES.iter().map(|s| s.0).collect();
+        registered.extend(["segmented", "fan_humidifier", "particle_diagnostics"]);
+        registered.sort_unstable();
+        assert_eq!(files, registered);
     }
 
     #[test]

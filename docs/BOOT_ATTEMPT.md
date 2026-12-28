@@ -45,17 +45,15 @@ Clearing the count on return gives the application three new attempts after the 
 
 The supervisor counts successful deadline feeds. A [thread-mode task](../mcu/apps/purifier/src/health.rs) looks at
 that counter every 500 ms and writes count 0 once six consecutive slices each saw progress
-(`purifier_core::boot::HealthyGate`, host-tested), about 3 s after the start. Both numbers are placeholders without bench
-data. The mark therefore needs positive evidence that the supervisor runs; a supervisor that never started (and so
-never armed its deadline) is not marked healthy. Once the initial feed has armed the deadline, a later stall ends in the
-fault stop ([SUPERVISOR_DEADLINE.md](SUPERVISOR_DEADLINE.md)). The mark also needs an answer from the host: an
-acknowledged MIIO line or poll (`HostLink::host_acknowledged`). An image that cannot talk to the ESP32 must
-not clear its attempts, because the stock ESP32 can only replace it through the loader window. Without any answer for
-`HOST_ANSWER_BOUND` (60 s) after the start the firmware stops the fan and resets, a counted unhealthy attempt; the
-fourth start hands control to the loader window. The purifier still runs during those 60 s, and once the host has
-answered, later link loss changes nothing (the last settings stay). The stock MCU behaves similarly but faster: it
-resets a few seconds after an unacknowledged `model`. If the thread-mode executor or the time driver does not run, the
-mark is never written and the device ends up in the window after the third reset: the safe direction.
+(`purifier_core::boot::HealthyGate`, host-tested). Six such slices take
+about 3 s. That timing still needs bench verification. A supervisor that
+never starts supplies no progress and leaves the mark unwritten. Once the initial feed has armed the deadline, a later stall ends in the
+fault stop ([SUPERVISOR_DEADLINE.md](SUPERVISOR_DEADLINE.md)). The same gate
+qualifies all OLED models, including with a silent or absent radio. Local
+controls and the motor supervisor keep running after an unanswered boot.
+A silent radio does not consume boot attempts or open a loader window.
+If the thread-mode executor or time driver does not run, the mark stays
+unwritten and actual resets still count toward recovery.
 
 ## Faults
 
@@ -88,7 +86,7 @@ If each counted start faults before the mark, the fourth returns to the loader.
 With no update, the cycle can repeat. Nothing limits the number of such cycles. Each of the three starts
 runs the normal firmware until its fault, so each may start the fan and stop it again; the mark comes about 3 s after
 the start at the earliest (six consecutive 500 ms slices with supervisor progress; a slice without progress restarts
-the count, so 3 s is the nominal time, not a bound). Door and stall supervision apply in each start as usual; a latched
+the count, so 3 s is the nominal minimum). Door and stall supervision apply in each start as usual; a latched
 motor fault survives the reset and clears on a power cycle or local confirmation.
 
 ## What this does not cover
@@ -105,8 +103,8 @@ motor fault survives the reset and clears on a power cycle or local confirmation
   A fault before that mark uses the existing record. A fault or a hang after it resets into the update. Neither is a
   late stop.
   See [update entry](UPDATE_ENTRY.md) for flash failure and interruption behavior.
-- **Failures after a successful start.** The healthy mark requires supervisor
-  progress and a host answer. It cannot guarantee that either continues.
+- **Failures after a successful start.** The healthy mark records prior supervisor
+  progress. The deadline and watchdog continue to detect later stalls.
 - **Requests pending at the return.** The stage unmasks interrupts with the bootloader's table selected again, so a
   request left pending on one of the bootloader's four lines is served by the bootloader's own handler. The emulator
   test runs the real handlers for SysTick during the window; a request pending on an external line at that instant is
@@ -137,12 +135,15 @@ motor fault survives the reset and clears on a power cycle or local confirmation
   A separate case checks reception, installation and entry with an offer.
 - [Application scenarios](../sim/cortexsim/tests/boot_attempt.rs) check
   when a fresh or repeated attempt is marked healthy, how damaged records
-  are handled and what happens without a host answer. With a count of 3,
+  are handled and that the 3H runs for more than 60 s without a host answer.
+  A [shared startup scenario](../sim/cortexsim/tests/startup.rs) checks that
+  every OLED qualifies and that a local power action and the door interlock
+  still work after 60 s of silence. With a count of 3,
   a synthetic loader regains control with its stack, vector table,
   SysTick interrupt and unmasked interrupts. The count is cleared before
   the application configures peripherals or starts the fan clock.
 - [Defects](../sim/cortexsim/defects/): `boot-attempt-never-returns` must fail the return test; `healthy-never-marked` must fail the
-  two tests that wait for the mark.
+  three tests that wait for the mark.
 
 - Faults before the mark, host: `after_fault` for every count and complement byte, and that a start which faults
   every time reaches the return to the loader after at most three starts.

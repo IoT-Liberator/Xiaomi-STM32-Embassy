@@ -16,7 +16,7 @@ and selected events. It has no raw key stream.
 ## 3H sampling and debounce
 
 The [back button task](../mcu/apps/purifier/src/ui/button.rs) treats PC12 as active
-low, an inferred [3H polarity](PINMAP_AC-M6-B01.md). It samples PC12 with a
+low, an inferred [3H polarity](PINMAP_MB3.md). It samples PC12 with a
 10 ms delay after each sample. A change must remain stable for 30 ms. Returning
 to the old level cancels a pending change. The [touch task](../mcu/apps/purifier/src/ui/touch.rs)
 reads an initial state, then waits for a rising edge. While held, another edge

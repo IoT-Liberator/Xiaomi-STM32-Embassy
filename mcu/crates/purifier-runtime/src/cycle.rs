@@ -1,16 +1,15 @@
-//! Control cycle for the five OLED profiles. The particle frame timestamp
-//! reaches Controller::demand_for_frame in purifier-core/src/controller.rs.
-//! Only a configured curve uses the minute mean in curve_run.rs. The
-//! application passes the result in RPM to apps/purifier/src/motor.rs.
+//! OLED sensor freshness, speed request and link effects.
+//! `CurveRun::step` in `curve_run.rs` supplies the local demand. `request`
+//! below resolves a direct speed command before the motor task sees the RPM.
 use crate::Inputs;
 use crate::curve_run::CurveRun;
 use crate::fresh_readings::{Readings, Sensors};
 use core::num::NonZeroU32;
+use drv_pms::CoarseIndex;
+use external_air::Channel;
 use link_service::{CurveOutput, HostLink};
-use purifier_core::air::Fresh;
 use purifier_core::profile::{AirSample, Rpm};
-use purifier_core::{Controller, Instant, indicator};
-use purifier_sensors::pm::CoarseIndex;
+use purifier_core::{Controller, CurveSet, Fresh, Instant, indicator};
 
 /// Thread-mode state. Only the board converts the final request to a timer value.
 pub struct Cycle {
@@ -33,6 +32,8 @@ pub struct Effects {
     pub pm_fault: bool,
     /// Climate silence timeout.
     pub th_fault: bool,
+    /// Local air quality band 0..=5 for board-specific light outputs.
+    pub air_band: Option<u8>,
     /// Air quality indicator colour and PWM duty.
     pub led: Option<u8>,
     /// Duty in percent.
@@ -57,13 +58,10 @@ impl Cycle {
     /// Earliest protocol or measurement transition.
     #[must_use]
     pub fn deadline(&self, now: Instant, link_deadline_ms: u64) -> u64 {
-        let at = self.sensors.deadline(now, link_deadline_ms);
-        let at = at.min(self.curve.mean_next_ms);
         let at = self
-            .curve
-            .layer
-            .next_tick_ms()
-            .map_or(at, |tick| at.min(tick));
+            .sensors
+            .deadline(now, link_deadline_ms)
+            .min(self.curve.deadline());
         self.coarse
             .next_change(now)
             .map_or(at, |t| at.min(t.as_millis()))
@@ -83,8 +81,12 @@ impl Cycle {
             pm_fault,
             th_fault,
         } = self.sensors.update(input);
-        if let Some((at, value)) = coarse {
-            self.coarse.update(Instant::from_millis(at), value);
+        if !input.pm_held {
+            if let Some((at, value)) = coarse {
+                self.coarse.update(Instant::from_millis(at), value);
+            } else if input.pm.is_some() {
+                self.coarse.clear();
+            }
         }
         let air = AirSample {
             pm25: pm,
@@ -93,18 +95,29 @@ impl Cycle {
                 .current(Instant::from_millis(input.now_ms))
                 .map(|v| u16::from(v.get())),
         };
-        let frame_ms = if input.pm_held {
-            None
-        } else {
-            input.pm.map(|(at, _)| at).max(coarse.map(|(at, _)| at))
-        };
-        let stepped = ctl
-            .demand_for_frame(input.now_ms, air, frame_ms)
-            .map_or(0, Rpm::get);
-        let floor = ctl.coarse_floor(air);
-        let (demand, curve_out) = self.curve.step(input, ctl, link, stepped, floor);
-        let rpm = self.request(input.nv_handed_over, demand, ctl, link);
-        let (led, duty) = self.indicator(input.now_ms, pm, ctl, link);
+        // Preserve the timestamp of the last real measurement. A retained
+        // radio value has no effect on the sources or their lifetimes.
+        if !input.pm_held
+            && let Some((at_ms, value)) = input.pm
+            && let Some(sources) = link.air.as_mut()
+        {
+            let ttl = purifier_core::freshness::PM_STALE_MS.get();
+            sources.local(Channel::Pm25, Some(i32::from(value)), at_ms, ttl);
+            sources.local(
+                Channel::Coarse,
+                coarse.map(|(_, index)| i32::from(index.get())),
+                coarse.map_or(at_ms, |(at, _)| at),
+                ttl,
+            );
+        }
+        let (demand, curve_out) =
+            self.curve
+                .step_with_sources(input, air, ctl, link.update_hold(), link.air.as_mut());
+        let rpm = self.request(demand, ctl, link);
+        let air_band = self.air_band(input.now_ms, pm, ctl).max(
+            purifier_core::profile::coarse_band(air.coarse).and_then(|b| u8::try_from(b).ok()),
+        );
+        let (led, duty) = Self::indicator(air_band, ctl, link);
         Effects {
             rpm,
             air,
@@ -112,6 +125,7 @@ impl Cycle {
             pm_fault,
             th_fault,
             curve_out,
+            air_band,
             led,
             duty,
         }
@@ -121,8 +135,7 @@ impl Cycle {
     /// request. It cannot bypass the interlocks or pending memory read.
     fn request(
         &mut self,
-        nv_handed_over: bool,
-        demand: u16,
+        demand: Option<Rpm>,
         ctl: &Controller,
         link: &mut HostLink,
     ) -> Option<Rpm> {
@@ -138,28 +151,24 @@ impl Cycle {
         {
             self.motor_override = None;
         }
-        if !nv_handed_over {
-            return None;
-        }
-        let requested = Rpm::new(demand)?;
+        let requested = demand?;
         Some(self.motor_override.map_or(requested, |(rpm, _)| rpm))
     }
 
-    fn indicator(
-        &mut self,
-        now_ms: u64,
-        pm: Option<u16>,
-        ctl: &Controller,
-        link: &HostLink,
-    ) -> (Option<u8>, u8) {
-        let settings = ctl.settings();
-        let led = if ctl.curve_active() {
+    fn air_band(&mut self, now_ms: u64, pm: Option<u16>, ctl: &Controller) -> Option<u8> {
+        let customized = ctl.curve(CurveSet::Auto).rev != 0 || ctl.curve(CurveSet::Sleep).rev != 0;
+        if ctl.curve_ready() && customized {
+            // Use the first hardware band in each of the three hysteretic bands.
             self.led_bands
                 .update(indicator::indicator_input(&self.curve.mean, now_ms))
+                .map(|band| band * 2)
         } else {
-            let [_, b1, b2, b3, b4, b5] = ctl.anchor_x();
-            pm.map(|v| indicator::led(indicator::band(v, [b1, b2, b3, b4, b5])))
-        };
+            pm.map(|value| indicator::band(value, indicator::AIR_QUALITY_PM25_LIMITS))
+        }
+    }
+
+    fn indicator(air_band: Option<u8>, ctl: &Controller, link: &HostLink) -> (Option<u8>, u8) {
+        let settings = ctl.settings();
         let duty = if settings.power {
             indicator::duty_percent(settings.brightness)
         } else {
@@ -170,7 +179,7 @@ impl Cycle {
         if link.update_progress().red() {
             (Some(indicator::RED), indicator::duty_percent(2))
         } else {
-            (led, duty)
+            (air_band.map(indicator::led), duty)
         }
     }
 }

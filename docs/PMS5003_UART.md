@@ -1,7 +1,7 @@
 # PMS5003 UART protocol
 
-The [particulate driver](DRIVER_PMS.md) uses this frame layout across all
-five purifiers. A compatible frame alone cannot identify the sensor, pinout
+The [particulate driver](DRIVER_PMS.md) uses this frame layout on all eight
+board profiles across seven purifiers. A compatible frame alone cannot identify the sensor, pinout
 or meaning of each word. The tables here describe the Plantower PMS5003.
 The [product-specific differences](#purifier-variants) explain how the
 purifiers use that layout.
@@ -46,7 +46,7 @@ stateDiagram-v2
     Passive --> Sleep: 0xE4, data 0x00 or SET low
     Sleep --> Active: 0xE4, data 0x01 or SET high
     note right of Active
-        frame every `2.3 s (stable)
+        frame every 2.3 s (stable)
         or every 200–800 ms (fast)
     end note
     note right of Passive
@@ -100,7 +100,7 @@ The length counts the 28 bytes (`0x001C`) after the length field.
 | 30–31 | Checksum | 16-bit sum of bytes 0–29 |
 
 The manual recommends the CF=1 values for factory use. Its specification quotes accuracy for the CF=1 PM2.5 value (Data 2),
-which all five profiles read. The manual gives an effective range of 0 to 500 µg/m³ and says the output can
+which all eight profiles read. The manual gives an effective range of 0 to 500 µg/m³ and says the output can
 reach at least 1000 µg/m³.
 
 ## Commands (host to sensor)
@@ -136,11 +136,11 @@ The table gives complete command frames in hexadecimal.
 
 | Field | Purifier behaviour |
 | --- | --- |
-| First byte | H42, H43 or H44 depending on the [profile](DRIVER_PMS.md). The 3H v17 tells the variants apart. |
+| First byte | H42, H43 or H44 on every [purifier](DRIVER_PMS.md). The 3H v17 tells the variants apart. |
 | PM2.5 | H42 readings are [converted](DRIVER_PMS.md#h42-calibration). The 3H H43 bench sensor repeated PM2.5 in both fields and stopped at 2300 µg/m³. |
-| Bytes 10–11 | The original 3H H42 sensor sends its fan speed here. Elite and 4 Pro can use these bytes as a [unitless coarse index](DRIVER_PMS.md#h44-secondary-channel) on H44. |
-| Bytes 28–29 | The 3H bench sensors sent `9A 00` (H42) and `80 00` (H43). Elite uses the low nibble of byte 29 to select the secondary channel. |
-| Host commands | 3H, 4 and 4 Pro send [Cubic identity requests](PM2008M_UART.md) on an initial H43 frame or a [confirmed switch](DRIVER_PMS.md#h43-identity-and-calibration) to H43. Elite and Smartmi send none. |
+| Bytes 10–11 | The original 3H H42 sensor sends its fan speed here. On all seven purifiers, H44 uses these bytes as a [unitless coarse index](DRIVER_PMS.md#h44-secondary-channel) unless the selector is 1. |
+| Bytes 28–29 | The 3H bench sensors sent `9A 00` (H42) and `80 00` (H43). All H44 receivers apply the Elite layout selector in the low nibble of byte 29. |
+| Host commands | The shared driver sends [Cubic identity requests](PM2008M_UART.md) on an initial H43 frame or a [confirmed switch](DRIVER_PMS.md#h43-identity-and-calibration) to H43 on all eight profiles. H43 [Sleep and Wake](DRIVER_PMS.md#recovery-and-sleep) use the `43 4D` header and a different checksum. |
 
 The original 3H v17 sends `42 4D 59 00 01 00 E9` and
 `42 4D 59 00 00 00 E8` with a 500 ms transmit timeout, as part of its mode

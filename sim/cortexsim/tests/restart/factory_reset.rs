@@ -2,7 +2,7 @@
 //! cold boot too, so a failed settings writer cannot pass by loading defaults.
 use crate::harness::unit::{MiioLink, Unit, both};
 
-fn cold_boot(source: &mut Unit) -> Unit {
+pub(super) fn cold_boot(source: &mut Unit) -> Unit {
     let saved = both!(source, b => b.ee.borrow().memory.clone());
     let mut next = Unit::silent(Default::default());
     both!(next, b => b.ee.borrow_mut().memory = saved);

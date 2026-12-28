@@ -1,16 +1,17 @@
-//! The last PM2.5 and climate readings, which expire when their sensor falls silent.
-//! Appliance::new in apps/purifier/src/lib.rs passes PM_STALE_MS and TH_STALE_MS
-//! from crates/purifier-core/src/air.rs to Cycle::new. Fresh::current there
-//! checks the sample timestamp, so a delayed consumer cannot extend its life.
+//! Expiry of PM2.5 and climate data reported by the OLED runtime.
+//! `Appliance::new` in `apps/purifier/src/lib.rs` passes `PM_STALE_MS` and
+//! `TH_STALE_MS` from `crates/purifier-core/src/freshness.rs` to `Cycle::new`.
+//! `Fresh::current` compares the supplied timestamp to the current time.
+//! The buffered OLED path can retain a reporting value during planned sensor
+//! sleep and wake-up. `CurveRun::step` in `curve_run.rs` excludes that value
+//! from Auto's PM2.5 history using `Inputs::pm_held`.
 use crate::Inputs;
 use core::num::NonZeroU32;
-use purifier_core::{Instant, Pm25Tracker, air::Fresh};
+use purifier_core::{Fresh, Instant, Pm25Tracker};
 
 pub(super) struct Sensors {
     tracker: Pm25Tracker,
     th_tracker: Fresh<(i16, u16)>,
-    last: Option<u16>,
-    th_last: Option<(i16, u16)>,
 }
 
 pub(super) struct Readings {
@@ -25,8 +26,6 @@ impl Sensors {
         Self {
             tracker: Pm25Tracker::new(pm_stale_ms),
             th_tracker: Fresh::new(th_stale_ms),
-            last: None,
-            th_last: None,
         }
     }
 
@@ -50,16 +49,20 @@ impl Sensors {
             climate,
             ..
         } = input;
-        if let Some((at_ms, value)) = reading {
+        if let Some((at_ms, value)) = reading.filter(|_| !input.pm_held) {
             self.tracker.update(Instant::from_millis(at_ms), value);
-            self.last = Some(value);
         }
         if let Some((at_ms, value)) = climate {
             self.th_tracker.update(Instant::from_millis(at_ms), value);
-            self.th_last = Some(value);
         }
         let th = self.th_tracker.current(Instant::from_millis(now_ms));
-        let pm = self.tracker.current(Instant::from_millis(now_ms));
+        // The schedule may mask silence for the radio. Once the hold ends,
+        // report freshness and silence immediately from the last real frame.
+        let pm = if input.pm_held {
+            reading.map(|(_, value)| value)
+        } else {
+            self.tracker.current(Instant::from_millis(now_ms))
+        };
 
         Readings {
             pm,

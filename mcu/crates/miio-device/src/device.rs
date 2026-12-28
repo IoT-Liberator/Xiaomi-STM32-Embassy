@@ -1,12 +1,16 @@
 //! The device side of the link: what it is waiting for, what it owes the host and what it has
 //! reported. The caller feeds it bytes and asks it for lines; `docs/LINK_SERVICE.md` describes the
 //! exchange.
+//! `device/service91_hex.rs` validates the single-property hex transport for
+//! particle diagnostics. The caller supplies origin and authorizes operations.
 
 mod commissioning;
 mod downlink;
+mod factory;
 mod receive;
 mod schedule;
 mod send;
+mod service91_hex;
 mod settle;
 
 pub use commissioning::CommissioningAnswer;
@@ -50,6 +54,8 @@ enum SentLine {
     Report,
     Result,
     Event,
+    Mac,
+    Country,
     /// `net`: the reply is the network token.
     Net,
     /// `time posix`: the reply is the time in seconds, 0 when the ESP32 has none.
@@ -68,6 +74,15 @@ enum Phase {
     Await(Wait),
 }
 
+/// Progress of the oldest queued event. On radios that need OFF first,
+/// allow one control pass for the contact latch and one report attempt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EventStage {
+    Queued,
+    WaitingForOff,
+    Sending,
+}
+
 // No heap here: the batch arrays stay inline, as in the stock MCU.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy)]
@@ -76,6 +91,12 @@ enum DueReply {
     Get {
         n: u8,
         id: [(u16, u16); BATCH_MAX],
+    },
+    /// One binary property, populated only for this GET.
+    Hex {
+        piid: u16,
+        bytes: [u8; service91_hex::REPLY_MAX],
+        len: u8,
     },
     Set {
         n: u8,
@@ -104,10 +125,11 @@ pub struct Device {
     after_cr: bool,
     phase: Phase,
     owe: DueReply,
-    /// The host acknowledged a line or answered a poll.
-    exchanged: bool,
+    /// Only true for a single reserved companion verb in the current poll.
+    air_request: bool,
     started_ms: u64,
-    next_poll: u64,
+    factory_poll_at: u64,
+    extended_poll_at: u64,
     version: Option<[u8; 4]>,
     /// The host read 91:1: service 91 is sent (`MIIO_EXTENSIONS.md` §2).
     extended: bool,
@@ -116,12 +138,11 @@ pub struct Device {
     /// Since when this host answers without a gap, and its last answer to a poll.
     ready_at: Option<u64>,
     heard_ms: u64,
-    /// Last answer to `get_down` while extended.
-    down_seen_ms: u64,
     /// The host stopped answering with the extension since [`Device::take_extension_lost`].
     extension_lost: bool,
     /// Service 91 values the host acknowledged, and the ones on their way.
     service91_reported: Service91Report,
+    service91_report_kind: Option<u8>,
     service91_pending: Option<Service91Report>,
     service91_report_at: u64,
     /// Last time the service 91 values were compared with the reported ones.
@@ -139,9 +160,11 @@ pub struct Device {
     step: IdentityLine,
     /// Earliest time of the next identity line; each line is repeated until its `ok`.
     identity_at: u64,
+    factory: factory::Reports,
     reported: Option<DeviceState>,
     pending_report: Option<DeviceState>,
     net: Option<NetState>,
+    country: u16,
     /// Update percentages from `MIIO_net_change updating <n>`.
     progress: UpdateProgress,
     /// After `down update_fw` the device sends nothing until the reset: the stock bootloader,
@@ -153,6 +176,7 @@ pub struct Device {
     /// `event_occured` lines owed, oldest first.
     events: [(u16, u16); EVENT_QUEUE],
     event_count: u8,
+    event_stage: EventStage,
     /// Sends of the oldest event so far.
     event_sends: u8,
     /// First quoted value of the pending `set_properties`, and the index of its property.
@@ -167,9 +191,11 @@ pub struct Device {
     time_at: u64,
 }
 
-/// The next query to the ESP32: `net` once, then `time posix`.
+/// Advance even if an optional radio query is unanswered.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Query {
+    Mac,
+    Country,
     Net,
     Time,
 }
@@ -185,13 +211,6 @@ enum UpdateFw {
 }
 
 impl Device {
-    /// The device of a 3H. `version` is the four digits of `mcu_version`; a non-digit skips that
-    /// line.
-    #[must_use]
-    pub fn new(now_ms: u64, version: [u8; 4]) -> Self {
-        Self::with_profile(now_ms, version, &profile::MB3)
-    }
-
     /// Current product binding.
     #[must_use]
     pub const fn profile(&self) -> &'static Profile {
@@ -215,17 +234,18 @@ impl Device {
             after_cr: false,
             phase: Phase::Idle,
             owe: DueReply::None,
-            exchanged: false,
+            air_request: false,
             started_ms: now_ms,
-            next_poll: now_ms,
+            factory_poll_at: now_ms,
+            extended_poll_at: now_ms,
             version,
             extended: false,
             ever_armed: false,
             ready_at: None,
             heard_ms: 0,
-            down_seen_ms: now_ms,
             extension_lost: false,
             service91_reported: Service91Report::default(),
+            service91_report_kind: None,
             service91_pending: None,
             service91_report_at: now_ms,
             service91_report_checked: 0,
@@ -238,22 +258,33 @@ impl Device {
             profile,
             step: Self::first(profile.startup),
             identity_at: now_ms,
+            factory: factory::Reports::default(),
             reported: None,
             pending_report: None,
             net: None,
+            country: 0,
             progress: UpdateProgress::new(),
             update: UpdateFw::None,
             restore_left: 0,
             announce: IdentityScope::Full,
             events: [(0, 0); EVENT_QUEUE],
             event_count: 0,
+            event_stage: EventStage::Queued,
             event_sends: 0,
             text: [0; TEXT_MAX],
             text_len: 0,
             text_index: u8::MAX,
             text_complete: true,
-            query: Query::Net,
-            time_at: now_ms.saturating_add(QUERY_FIRST_MS),
+            query: match profile.radio_info {
+                profile::RadioInfo::Clock => Query::Net,
+                profile::RadioInfo::Country => Query::Country,
+                _ => Query::Mac,
+            },
+            time_at: if profile.notifications == profile::Notifications::Always {
+                now_ms.saturating_add(QUERY_FIRST_MS)
+            } else {
+                now_ms
+            },
         }
     }
 
@@ -269,24 +300,35 @@ impl Device {
         self.extended
     }
 
-    /// Whether the host has completed an exchange since the start: acknowledged a line or
-    /// answered a poll.
-    #[must_use]
-    pub const fn host_answered(&self) -> bool {
-        self.exchanged
-    }
-
     /// Whether a host with the extension went silent since the previous call.
     pub fn take_extension_lost(&mut self) -> bool {
         core::mem::take(&mut self.extension_lost)
     }
 
-    fn lose_extension(&mut self) {
-        if self.extended {
-            self.extended = false;
-            self.extension_lost = true;
+    fn peer_lost(&mut self) {
+        // A replacement radio has no acknowledged property baseline.
+        self.ready_at = None;
+        self.factory.disconnect();
+        self.reported = None;
+        self.pending_report = None;
+        if self.profile.notifications != profile::Notifications::Always {
+            // The ESP32 can restart mid-update. Keep the display active
+            // until the radio supplies its next network state. Updating
+            // never grants permission to send cloud notifications.
+            if self.net != Some(NetState::Updating) {
+                self.net = None;
+            }
+            self.clear_notifications();
+            self.query = Query::Net;
+            self.time_at = 0;
         }
+        if !self.extended {
+            return;
+        }
+        self.extended = false;
+        self.extension_lost = true;
         self.service91_reported = Service91Report::default();
+        self.service91_report_kind = None;
         self.service91_pending = None;
         self.curve_owed = false;
         if self.commission.take().is_some() {
@@ -323,10 +365,49 @@ impl Device {
         self.restore_left > 0
     }
 
+    /// Country encoded as two ASCII bytes, zero until a valid bare reply.
+    #[must_use]
+    pub const fn country_code(&self) -> u16 {
+        self.country
+    }
+
+    fn publishes(&self) -> bool {
+        self.profile.notifications == profile::Notifications::Always
+            || self.extended
+            || self.net == Some(NetState::Cloud)
+    }
+
+    fn clear_notifications(&mut self) {
+        self.event_count = 0;
+        self.event_sends = 0;
+        self.event_stage = EventStage::Queued;
+        self.report_retry_owed = false;
+    }
+
+    fn network_changed(&mut self, state: NetState) {
+        let was_online = self.net == Some(NetState::Cloud);
+        self.net = Some(state);
+        if !self.publishes() {
+            self.factory.disconnect();
+            self.clear_notifications();
+        }
+        if state == NetState::Cloud && !was_online {
+            if self.profile.notifications != profile::Notifications::Always {
+                self.reported = None;
+            }
+            if self.query == Query::Time && self.profile.radio_info == profile::RadioInfo::Clock {
+                self.time_at = 0;
+            }
+        }
+    }
+
     /// Queue `event_occured <siid> <eiid>`, sent once the identification lines are through and
     /// repeated up to [`crate::EVENT_TRIES`] times until the ESP32 answers `ok`. `false` when the
     /// queue is full; the event is then lost.
     pub fn push_event(&mut self, siid: u16, eiid: u16) -> bool {
+        if !self.publishes() {
+            return false;
+        }
         let Some(slot) = self.events.get_mut(usize::from(self.event_count)) else {
             return false;
         };
@@ -348,6 +429,7 @@ impl Device {
         }
         self.events.copy_within(1..count, 0);
         self.event_count = self.event_count.saturating_sub(1);
+        self.event_stage = EventStage::Queued;
         self.event_sends = 0;
     }
 

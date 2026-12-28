@@ -8,6 +8,10 @@ share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables say what th
 firmware of each model answers. [Where the original does otherwise](#differences-from-the-original-firmware)
 is a table of its own.
 
+For the numeric 3C and 4 Lite profiles in CortexSim, see the
+[segment radio exchange](LINK_SERVICE.md#line-exchange) and the
+[particle subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles).
+
 Power writes change the requested state. A latched motor fault survives power writes
 and a processor reset. See [local restart](PANEL_INPUT.md) for panel controls.
 A 3H with a [confirmed open door](DRIVERS_DOOR_FAN.md#3h) answers
@@ -41,8 +45,7 @@ binding. A listed value can still be unavailable.
 
 The 3H also accepts a direct speed request on `10:8`. Its `15:10` is a
 read-only alias of `2:4`. The two favorite addresses of 4 Pro share one
-setting. Smartmi `10:10` is readable and
-writable but omitted from notifications. Measured speed above 3000 RPM is
+setting. Smartmi `10:10` is readable, writable and included in notifications. Measured speed above 3000 RPM is
 unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 2000 RPM.
 
@@ -76,7 +79,7 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 | Elite, 4 Pro | 3:8 | R | Coarse particle index, 1–100, unitless |
 | Elite, 4 Pro | 3:9 | R | Air-quality band, 0–5 |
 | 4, 4 Pro | 4:4 | R | Days until the [filter](FILTER_LIFE.md#elite-4-4-pro-and-smartmi) is worn |
-| 4, 4 Pro | 2:5 | R W | Band of the requested speed, 1 up to that of manual level 1, 2 up to level 2, 3 above. It stays when the unit goes off. A write selects Manual at that level, as on 9:9 |
+| 4, 4 Pro | 2:5 | R W | Band of the requested target before ramping, 1 up to that of manual level 1, 2 up to level 2, 3 above. It stays when the unit goes off. A write selects Manual at that level, as on 9:9 |
 | 4, 4 Pro | 9:2 | R W | Favorite speed, 200–2300 RPM. It need not be in the list. The motor keeps to its own range |
 | 4, 4 Pro | 12:1 | R | [Filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi) UID, last byte first |
 | 4, 4 Pro | 12:2, 12:4, 12:5 | R | Tag pages 4, 6 and 7, four hex bytes each. Not in reports |
@@ -110,19 +113,44 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 Used hours can be set and reset only with a readable tag. Without one the write
 returns `-4004`. The counters of 4, 4 Pro and Smartmi are stored every five
 minutes. A new memory reads as −1 and the counters go on from there, as in the
-original. `9:8` to `9:12` and the services 10 and 11 are not in reports, on
-Smartmi nor are 9 and 12 to 14.
+original. Factory radios on 4 and 4 Pro receive the volume at 11:1.
+4 Pro also sends the filter areas at 9:12. The factory cloud snapshot on
+both includes 1:5. The candidate sends an empty string when the identifier
+is unknown, keeping erased bytes off the wire. See the [packet sequences](../sim/comparison/README.md#report-grouping-and-cadence).
 
-The original controllers of Elite, 4 and 4 Pro announce `set_mcu_auto_ota on` at
-their start. This firmware does not.
+The [pinned factory runs](../sim/comparison/README.md) show
+`set_mcu_auto_ota on` on 4, 4 Pro and 4 Lite. Elite 0057 does not emit it
+in this sequence. The candidate must never issue the command. Its effect
+on actual radio updates remains unqualified. The host can still describe
+an ESP32 update using [progress messages](LINK_SERVICE.md#line-exchange).
 
 On Elite, 4 and 4 Pro the service 12 tag values are quoted. Without a tag
 they read as zeros and are omitted from reports. On Smartmi service 12
 counts running time and service 14 identifies the tag. The original
 firmware of 4 and 4 Pro takes any number on `9:2`.
 
-The [coarse index](DRIVER_PMS.md) has no
-mass unit and remains separate from PM10.
+The [coarse index](DRIVER_PMS.md) is unitless. The shared local air-quality
+bands use inclusive PM2.5 boundaries of 20, 35, 55, 100 and 150 µg/m³,
+and coarse boundaries of 8, 16, 24, 32 and 41. The 3H v17 reporting
+bands below belong to the OEM radio protocol.
+
+### Factory reads before configuration
+
+On 3H with a valid marker, erased words read as the factory speed table,
+Favorite 14 (2150 RPM), a 3500 h filter limit and Celsius. These defaults
+apply to the radio view only. Stored values, including a Favorite selection
+of zero, take precedence. An unrecognized image cannot supply a table.
+
+With erased settings, 4 and 4 Pro expose −1 on `9:2` and `14:1`, and 12 on
+`9:5`. Elite and Smartmi expose Favorite 14. These encodings describe the
+wire state and never set a motor target. A valid explicit selection replaces
+the initial value even when it equals the internal default.
+
+The pinned reads give `9:11` = 0 on 4 and −1 on 4 Pro. Elite returns 0 on
+`9:10`. Its `9:11` packs two uppercase country bytes in network order.
+A bare `EU` gives 17749 and a prefixed `country_code EU` gives 0.
+Smartmi returns 1 on `13:5` and `13:7`, and 0 on `15:8` and `15:9` in
+this fixture. The meaning of `15:10–12` remains unresolved.
 
 ## Actions and events
 
@@ -134,7 +162,7 @@ mass unit and remains separate from PM10.
 | Action, filter use back to 0 | — | — | 4:1 | 4:1 | — |
 | Event, locked input | 8:1 | 9:2 | 9:2 | 9:2 | 8:1 |
 | Event, motor latch | — | 9:1 | 9:1 | 9:1 | — |
-| Event, door opening | 9:2 | — | 9:3 | 9:3 | 9:2 |
+| Event, door opening | 9:2 | 9:4 | 9:3 | 9:3 | 9:2 |
 | Event, grille opening | — | — | 9:4 | 9:4 | — |
 | Event, filter spent | 9:1 | 9:5 | 9:5 | 9:5 | 9:1 |
 
@@ -166,8 +194,10 @@ Opening a contact switches the unit off, so closing it switches nothing on.
 
 ## Lights
 
-The light beside the display shows the band that `3:9`, `11:3` or `13:8` reads, by
-timer channels. The values are duties in percent.
+The light beside the display uses the worse available band from fresh local
+PM2.5 and coarse readings. The OEM wire properties can describe a different
+band. For example, `11:3` on 4 and 4 Pro reports PM2.5 alone. The values below
+are timer duties in percent.
 
 | Model | Channels | Bands 0 to 5 at full brightness | Dimmed |
 |---|---|---|---|
@@ -188,15 +218,13 @@ Elite and Smartmi have a light of their own:
 
 | Model | Original | This firmware |
 |---|---|---|
-| 3H, 4, 4 Pro | PM2.5 of an [H43 sensor](DRIVER_PMS.md#h43-identity-and-calibration) as sent | Divided by the sensor's own coefficient, on purpose: at 115 % a raw 60 reads 52 |
+| 4 Pro | Direct H44 word even for selector 1 | Uses the shared [H44 selector](DRIVER_PMS.md#h44-secondary-channel) from the first valid frame, so the index, band and Auto target can differ |
+| 3H, 4, 4 Pro | PM2.5 of an [H43 sensor](DRIVER_PMS.md#h43-identity-and-calibration) as sent | On all seven purifiers, a validated coefficient of 115 changes a raw 60 to 52. With no valid coefficient the reading stays raw. |
 | 3H, 4, 4 Pro | After a power cut the controller alone comes back switched off, with the child lock off. What the original ESP32 then does has not been seen | Comes back in its mode, with the lock as it was |
 | 3H | `3:6` ends at 600 | Wire limit 1000 for an [extended host](MIIO_EXTENSIONS.md), otherwise 600 |
 | Elite, 4, 4 Pro, Smartmi | An action it does not know gets an empty `result` | `-4003` |
-| 4, 4 Pro, Elite | `9:11` reads −1 or 0 | Not provided, its meaning is not known |
-| 4, 4 Pro, Elite | A favorite speed that was never stored reads −1, its index 12 | The speed and index in use |
-| 4, 4 Pro | A display unit that was never stored reads −1 | 1, Celsius |
-| Elite | `9:10`, `12:2`, `12:4` and `12:5` read constants | Not provided |
-| Smartmi | `13:5`, `13:7`, `15:8`–`15:12` read constants | Not provided |
+| Elite | Additional tag reads on `12:2`, `12:4` and `12:5` | Unmapped |
+| Smartmi | Additional reads on `15:10`–`15:12` | Unmapped |
 | Smartmi | A property it does not know gets no answer | `-4001` |
 | 4 Pro | Some 4 s intervals between fan speed changes at four particle frames per second in simulation | [Fixed 2 s interval](AUTO_CURVE.md#1-normal-operation-across-products) |
 | 4 Pro, Smartmi | The line of the fan's clock rests high with the fan stopped | Low |
@@ -210,9 +238,10 @@ Elite and Smartmi have a light of their own:
 
 The 3H profile keeps the v17 property and action IDs. The Rust parser
 accepts 32 entries per batch with a 511-byte line limit. The v17 result
-buffer held 300 bytes. It sends a snapshot of
-up to 20 available properties when reported values change. The entries, in
-wire order, are
+buffer held 300 bytes. A factory host receives individual notifications
+including a preset after ON and a mode after OFF. After a 91:1 probe the
+candidate sends up to 20 available properties, followed by changed values.
+The extended snapshot uses this order
 
 ```text
 2:2   2:5   2:4   10:10  3:6   3:7   3:8   2:1   4:3   4:5
@@ -242,9 +271,9 @@ validates them before application and schedules writes on change.
 | 13:2, 13:3 | R | Mean PM2.5 and sample count from `0x5B` and `0x5C` |
 | 13:4 | R | Quoted band limits. Defaults to `"35,75,115,150,250"` |
 | 13:5 | R | `"ready"` with a reading, `"waiting"` otherwise |
-| 13:6 | R W | Second threshold, 36–114, `0x71` |
+| 13:6 | R W | Second threshold for the OEM wire band only, 36–114, stored at `0x71` |
 | 13:7, 13:8 | R | Waiting flag and band 0–5 |
-| 13:9 | R W | AQI heartbeat, 0–65534, retained in RAM |
+| 13:9 | R W | Legacy AQI heartbeat value, 0–65534, retained in RAM. Local operation and boot qualification are independent of this value. |
 | 14:1 | R | Filter tag UID, colon-separated hex, last byte first |
 | 14:2–14:5 | R | Tag pages 4–7, four colon-separated hex bytes each. Defaults to `"0:0:0:0"` |
 | 15:1 | R W | Application value, `0x0D` |

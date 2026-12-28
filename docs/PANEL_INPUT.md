@@ -19,6 +19,11 @@ timing for each panel. The tracker times each key and the selected pair. The sec
 the pair timer. Releasing either member ends the pair and suppresses further
 taps until all keys are up.
 
+The [shared control task](../mcu/apps/purifier/src/runtime/control.rs) applies
+panel requests alongside other inputs to the controller. An ordinary local
+action cancels [external source inspection](EXTERNAL_AIR.md) while still
+performing its usual action.
+
 ## 3H
 
 [Panel::dispatch](../mcu/crates/ui/src/keys/panel.rs) consumes timestamped

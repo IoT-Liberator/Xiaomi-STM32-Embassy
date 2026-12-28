@@ -38,12 +38,6 @@ fn stay_stopped() -> ! {
     }
 }
 
-/// Stop and apply the fault policy when the host never answered (`health::HOST_ANSWER_BOUND`).
-/// It runs before the healthy mark, so the policy resets.
-pub fn host_never_answered() -> ! {
-    stop_then_reset_or_halt(why::NO_HOST)
-}
-
 /// Stop and apply the fault policy after the supervisor deadline expires.
 pub fn supervisor_deadline_missed() -> ! {
     // The deadline interrupt preempts critical sections. The logger holds one for a whole

@@ -1,4 +1,4 @@
-//! Filter wear, authenticated usage and limits with no readable tag.
+//! Filter wear, authenticated usage and motor startup with and without a tag.
 mod harness;
 
 #[path = "filter/filter_tag.rs"]
@@ -8,7 +8,12 @@ mod wear;
 
 crate::scenarios! { [mb3] {
     filter_tag::closing_the_door_recovers_a_silent_reader,
+    filter_tag::slot_reader_recovers_without_a_door_edge,
+    filter_tag::slot_reader_loss_requires_a_new_read_for_write_access,
     wear::stored_filter_values_are_reported,
+    wear::an_erased_counter_takes_its_first_value_from_the_tag,
+    wear::an_erased_counter_without_a_tag_still_counts_machine_runtime,
+    wear::a_new_tag_cannot_roll_back_a_valid_counter_without_a_saved_uid,
     wear::heavy_air_wears_at_twice_the_rate,
     wear::medium_air_wears_at_one_and_a_half_times_the_rate,
     wear::clean_air_wears_at_the_base_rate,
@@ -34,8 +39,8 @@ macro_rules! transfer_filter_scenarios {
 }
 
 transfer_filter_scenarios! { [mb5, vb4] {
-    filter_tag::needs_a_tag_for_the_top_favorite,
-    filter_tag::needs_a_readable_tag_above_600,
+    filter_tag::favorite_speed_does_not_depend_on_the_reader,
+    filter_tag::tag_authentication_changes_accounting_not_motor_speed,
     filter_tag::describes_its_filter,
     filter_tag::leaves_a_silent_tag_alone,
     filter_tag::resets_a_hanging_reader,

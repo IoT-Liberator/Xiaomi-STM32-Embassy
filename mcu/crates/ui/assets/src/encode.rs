@@ -1,38 +1,31 @@
-//! Encode the smaller of the two formats understood by purifier-ui.
-//! Runs can cross rows. Packed pixels always start a row on a byte boundary.
+//! Lossless four-bit coverage for `purifier_ui::gfx::Pixels`. Isolated
+//! antialiased pixels take one nibble. Blank and solid runs can span rows.
 use crate::image::{Image, gray4};
 use std::fmt::Write;
 
-fn runs(pixels: &[u8]) -> Vec<u8> {
-    let mut result = Vec::new();
-    let mut remaining = pixels;
-    while let Some(&v) = remaining.first() {
-        let n = remaining.iter().take(16).take_while(|&&p| p == v).count();
-        result.push((v << 4) | (n - 1) as u8);
-        remaining = &remaining[n..];
-    }
-    result
-}
-
-fn packed(image: &Image) -> Vec<u8> {
-    let mut result = Vec::new();
-    for row in image.data.chunks(image.width.max(1)) {
-        for pair in row.chunks(2) {
-            result.push((pair[0] << 4) | pair.get(1).copied().unwrap_or(0));
+fn encode(mut pixels: &[u8]) -> Vec<u8> {
+    let mut nibbles = Vec::new();
+    while let Some(&v) = pixels.first() {
+        let limit = if v == 0 { 15 } else { 19 };
+        let n = pixels.iter().take(limit).take_while(|&&p| p == v).count();
+        if v == 0 {
+            nibbles.extend([0, (n - 1) as u8]);
+        } else if n >= 4 {
+            nibbles.extend([0, 15, v, (n - 4) as u8]);
+        } else {
+            nibbles.extend_from_slice(&pixels[..n]);
         }
+        pixels = &pixels[n..];
     }
-    result
+    nibbles
+        .chunks(2)
+        .map(|p| (p[0] << 4) | p.get(1).copied().unwrap_or(0))
+        .collect()
 }
 
 pub fn pixels(out: &mut String, image: &Image) {
-    let runs = runs(&image.data);
-    let packed = packed(image);
-    let (kind, bytes) = if runs.len() < packed.len() {
-        ("Runs", runs)
-    } else {
-        ("Packed", packed)
-    };
-    write!(out, "Pixels::{kind}(&[").unwrap();
+    let bytes = encode(&image.data);
+    out.push_str("Pixels(&[");
     for (i, byte) in bytes.iter().enumerate() {
         if i != 0 {
             out.push_str(", ");
@@ -59,20 +52,22 @@ pub fn bitmap(out: &mut String, name: &str, mut image: Image) {
 mod tests {
     use super::*;
     #[test]
-    fn run_lengths_use_four_bits() {
-        assert_eq!(runs(&[12; 17]), [0xcf, 0xc0]);
+    fn short_literals_and_padding() {
+        assert_eq!(encode(&[1, 2, 15]), [0x12, 0xf0]);
+        assert_eq!(encode(&[3; 3]), [0x33, 0x30]);
     }
 
     #[test]
-    fn odd_rows_pad_independently() {
-        let image = Image::from_fn(3, 2, |x, y| (3 * y + x + 1) as u8);
-        assert_eq!(packed(&image), [0x12, 0x30, 0x45, 0x60]);
+    fn runs_split_at_the_last_representable_length() {
+        assert_eq!(encode(&[0; 16]), [0x0e, 0x00]);
+        assert_eq!(encode(&[7; 4]), [0x0f, 0x70]);
+        assert_eq!(encode(&[15; 20]), [0x0f, 0xff, 0xf0]);
     }
 
     #[test]
-    fn spaces_use_the_empty_packed_slice() {
+    fn spaces_need_no_payload() {
         let mut rendered = String::new();
         pixels(&mut rendered, &Image::canvas().crop().2);
-        assert_eq!(rendered, "Pixels::Packed(&[])");
+        assert_eq!(rendered, "Pixels(&[])");
     }
 }

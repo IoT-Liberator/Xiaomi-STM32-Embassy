@@ -12,7 +12,10 @@ pub mod session;
 pub mod wire;
 
 pub use identity::{Announcement, Identity};
-pub use session::{Fields, Link, Reports};
+pub use session::{
+    Fields, FollowUpPlan, FollowUpTiming, Link, MetadataCadence, PollConfirmation, Query,
+    ReportPlan, Reports, Schedule, StartupPoll,
+};
 pub use wire::{Frame, UartTx};
 
 /// Status codes used by the appliance property handlers.
@@ -58,9 +61,29 @@ pub trait Properties: Clone {
     /// Observe the radio's network status, independent of physical connectivity.
     fn set_cloud(&mut self, _connected: bool) {}
 
+    /// Region supplied by the radio, either bare or tagged.
+    fn set_country(&mut self, _code: &str) {}
+
+    /// Timely response to a poll, independent of network state.
+    fn downlink(&mut self, _now_ms: u64) {}
+
+    /// Successfully encoded GET. A failed or overflowing request cannot opt in.
+    fn read_completed(&mut self, _ids: &[(u16, u16)]) {}
+
     /// Available change reports in application-defined order.
     fn report_fields(&self) -> Fields {
         &[]
+    }
+
+    /// Select snapshots, companion fields and event ordering for this change.
+    /// Returning None suppresses unsolicited traffic, including pending events.
+    fn report_plan(&self, _confirmed: &Self) -> Option<ReportPlan> {
+        Some(ReportPlan::changes(self.report_fields()))
+    }
+
+    /// The unsolicited value can differ from a direct read during sensor warmup.
+    fn report_value(&self, siid: u16, piid: u16) -> Result<Value, i32> {
+        self.read_numeric(siid, piid)
     }
 
     /// Read a numeric MIoT property.

@@ -4,8 +4,9 @@
 
 This crate coordinates rendering, input and display transfers. Boards own
 the GPIOs, SPI configuration, reset timing and any DMA channel. The
-[renderer](../ui/) and [QR encoder](../pairing-qr/) are shared across
-all five products.
+[renderer](src/ui.rs) and [QR encoder](../pairing-qr/) are shared across
+all five OLED products. The [common control task](../../apps/purifier/src/runtime/control.rs)
+uses the appropriate panel and input adapters.
 
 | Feature | Interfaces | Application |
 |---|---|---|
@@ -43,9 +44,12 @@ take board callbacks for tones and indicator brightness.
 
 [control task](../../apps/purifier/src/runtime/control.rs) uses the same
 [product](../profiles/src/wire.rs) for the controller, link, `Controls`
-and `ProductPanel`. The UI needs only the availability of Manual mode, the
-reading of the bar and the [pictures](../ui/src/art.rs) of the unit, which the
-application names so that no others are linked.
+and `ProductPanel`. The panel profile supplies the availability of Manual
+mode and the [pictures](src/art.rs) of the unit. The live status selects
+the right-hand bar for every OLED panel. A fresh H44 index takes priority so
+the bar reflects the Auto floor. Next come TVOC and H42 PM10. The numeric
+PM10 compatibility field remains separate. Without a secondary reading, the bar follows PM2.5 and
+has no separate label. If neither reading is available, the bar disappears.
 
 1. Supply the actual initial active-high key mask to [Controls::sample](src/panel/controls.rs).
    The service waits until it sees all keys released.

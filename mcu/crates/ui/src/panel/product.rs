@@ -1,10 +1,14 @@
-//! Product-selected UI, transport and link notifications. The bus stays in the board.
+//! OLED state, panel transport and link notifications. The board owns the bus.
+//! [`live_status`] selects the bar from the current readings. Both
+//! `apps/purifier/src/ui/effects.rs::publish_panel` on 3H and
+//! `ProductPanel::status_from_link` here use that selection. The segment
+//! levels are drawn by `air_bar` in `crates/ui/src/ui.rs`. Paths start at mcu/.
 use super::{Effect, HeldKey, Hold, Screen};
 use crate::{
-    Function, HoldAction, NetUi, Note, Overlay, Profile, Status, Ui,
+    Function, HoldAction, NetUi, Note, Overlay, Profile, SecondaryReading, Status, Ui,
     art::Art,
     ring::steps_for,
-    screens::{BarKind, BrightnessView, Functions, ModeView, TempUnit},
+    screens::{BrightnessView, Functions, ModeView, TempUnit},
 };
 use display_core::{Brightness, Framebuffer, Interface, Panel, Window};
 use drv_ssd1320::Ssd1320;
@@ -72,6 +76,7 @@ pub struct ProductPanel {
     chirp: bool,
     ring: bool,
     greeted: bool,
+    presentation: super::Presentation,
 }
 
 impl ProductPanel {
@@ -80,14 +85,7 @@ impl ProductPanel {
     #[must_use]
     pub fn new(product: &'static Product, art: &'static Art) -> Self {
         let speeds = product.speeds;
-        let bar = if product.model.hardware() == Hardware::Za1 {
-            BarKind::Tvoc
-        } else if speeds.coarse_limits.is_some() {
-            BarKind::Pm10
-        } else {
-            BarKind::Pm25
-        };
-        let profile = Profile::new(speeds.manual_rpm.is_some(), bar, art);
+        let profile = Profile::new(speeds.manual_rpm.is_some(), art);
         Self {
             model: product.model,
             ui: Ui::with_profile(profile),
@@ -95,6 +93,7 @@ impl ProductPanel {
             chirp: false,
             ring: false,
             greeted: false,
+            presentation: super::Presentation::default(),
         }
     }
 
@@ -245,10 +244,6 @@ impl ProductPanel {
                 && link.model_state.plasma.runs(settings.mode == Mode::Sleep),
             uv: self.model.hardware() == Hardware::Meb1 && link.model_state.uv,
         };
-        st.second = match self.model.hardware() {
-            Hardware::Za1 => link.model_state.gas.map(product_level::gas),
-            _ => link.model_state.coarse.map(product_level::coarse),
-        };
         match self.preview.take() {
             Some(Effect::NextBrightness) => ui.show(Overlay::Brightness(st.brightness), now_ms),
             Some(Effect::NextMode) => ui.show(Overlay::Mode(st.mode), now_ms),
@@ -277,6 +272,7 @@ impl ProductPanel {
                 ui.show(Overlay::Note(Note::FilterLife(filter.life_pct)), now_ms);
             }
         }
+        self.presentation.project_link(now_ms, link, &mut st);
         ui.maintain(now_ms, Some(&st));
         st
     }
@@ -305,18 +301,12 @@ pub struct PanelOutput {
     brightness: Option<Brightness>,
 }
 
-impl Default for PanelOutput {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl PanelOutput {
     /// Start with the controller and image uninitialised.
     #[must_use]
-    pub const fn new() -> Self {
+    pub const fn new(profile: Profile) -> Self {
         Self {
-            screen: Screen::new(Ui::new()),
+            screen: Screen::new(Ui::with_profile(profile)),
             brightness: None,
         }
     }
@@ -374,6 +364,14 @@ pub fn live_status(settings: Settings, snap: &Snapshot, link: &HostLink, unit: T
     st.fault = snap.latched.then_some(1);
     st.door_open = snap.door_open;
     st.pm25 = snap.pm25;
+    // Show the index that sets the Auto floor even when TVOC is available.
+    st.secondary = link
+        .model_state
+        .coarse
+        .filter(|v| (1..=100).contains(v))
+        .map(SecondaryReading::Coarse)
+        .or_else(|| link.model_state.gas.map(SecondaryReading::Tvoc))
+        .or_else(|| snap.display_pm10.map(SecondaryReading::Pm10));
     st.temp_unit = unit;
     st.temp = snap.temp.map(|temp| st.temp_unit.from_tenths_c(temp));
     st.rh = snap.rh.map(|rh| {
@@ -411,32 +409,10 @@ pub fn status(settings: Settings) -> Status {
         door_open: false,
         cover_open: false,
         functions: Functions::default(),
-        second: None,
+        secondary: None,
         fault: None,
         matter: false,
         original: false,
-    }
-}
-
-/// Levels 0–3 of the bar for the second reading.
-mod product_level {
-    /// Coarse particles, 1–100: half of the bands Auto uses.
-    pub(super) const fn coarse(index: u16) -> u8 {
-        match index {
-            0..=8 => 0,
-            9..=24 => 1,
-            25..=41 => 2,
-            _ => 3,
-        }
-    }
-
-    /// Gas reading of Smartmi, the steps of its original display.
-    pub(super) const fn gas(tvoc: u16) -> u8 {
-        match tvoc {
-            0..=60 => 0,
-            61..=300 => 1,
-            301..=400 => 2,
-            _ => 3,
-        }
+        air: Default::default(),
     }
 }

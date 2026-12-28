@@ -2,7 +2,10 @@
 //! all models. The 3H also saves its SSD1327 frames as PNG for review.
 
 use crate::harness;
-use crate::harness::{image::slot_with_host, sim::{MiioLink, SlotSim}};
+use crate::harness::{
+    image::slot_with_host,
+    sim::{MiioLink, SlotSim},
+};
 
 /// A golden screen of the 3H.
 fn golden(name: &str) -> Vec<u8> {
@@ -13,7 +16,9 @@ fn golden(name: &str) -> Vec<u8> {
 
 /// Where frames are written for review (scratch, outside the repository).
 fn frame_dir() -> std::path::PathBuf {
-    let d = std::env::var("SIM_FRAME_DIR").map(Into::into).unwrap_or_else(|_| std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("frames"));
+    let d = std::env::var("SIM_FRAME_DIR")
+        .map(Into::into)
+        .unwrap_or_else(|_| std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("frames"));
     std::fs::create_dir_all(&d).unwrap();
     d
 }
@@ -38,14 +43,22 @@ fn should_match_golden(f: &[u8], name: &str) {
 }
 
 fn region(f: &[u8], x0: usize, y0: usize, x1: usize, y1: usize) -> Vec<u8> {
-    (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| f[y * 128 + x])).collect()
+    (y0..=y1)
+        .flat_map(|y| (x0..=x1).map(move |x| f[y * 128 + x]))
+        .collect()
 }
 
 fn region_should_match_golden(f: &[u8], name: &str, r: (usize, usize, usize, usize)) {
     let g = golden(name);
-    let (a, b) = (region(f, r.0, r.1, r.2, r.3), region(&g, r.0, r.1, r.2, r.3));
+    let (a, b) = (
+        region(f, r.0, r.1, r.2, r.3),
+        region(&g, r.0, r.1, r.2, r.3),
+    );
     let diff = a.iter().zip(&b).filter(|(a, b)| a != b).count();
-    assert_eq!(diff, 0, "region {r:?} differs from golden {name} in {diff} pixels");
+    assert_eq!(
+        diff, 0,
+        "region {r:?} differs from golden {name} in {diff} pixels"
+    );
 }
 
 fn wait_for_oled(s: &mut SlotSim, on: bool, contrast: u8, failure: &str) {
@@ -79,7 +92,11 @@ pub fn panel_starts_like_stock_and_shows_the_boot_screen() {
             assert_eq!(v, want, "{name} is {v:#x}");
         }
         assert_eq!(o.unknown_commands, 0);
-        assert!(o.data_bytes >= 2 * 6144, "the logo does not brighten ({} bytes sent)", o.data_bytes);
+        assert!(
+            o.data_bytes >= 2 * 6144,
+            "the logo does not brighten ({} bytes sent)",
+            o.data_bytes
+        );
         assert_eq!(o.ignored_bytes, 0, "bytes clocked with CS high or in reset");
     }
     // The logo needs a second to brighten; then only its ring moves.
@@ -98,7 +115,11 @@ pub fn panel_starts_like_stock_and_shows_the_boot_screen() {
     // The panel's own view (offset 0x60, 96 rows, remap 0x42) of the
     // boot frame, for review.
     let panel = s.b.oled.borrow().panel_frame();
-    std::fs::write(frame_dir().join("display-main-panel.png"), cortexsim_purifier::devices::ssd1327::png_gray8(128, panel.len() / 128, &panel)).unwrap();
+    std::fs::write(
+        frame_dir().join("display-main-panel.png"),
+        cortexsim_purifier::devices::ssd1327::png_gray8(128, panel.len() / 128, &panel),
+    )
+    .unwrap();
 }
 
 /// Brightness commands act on the main screen. The 3400 ms boot animation
@@ -146,7 +167,10 @@ pub fn a_touch_leaves_the_panel_dark_while_powered_off() {
     s.touch(false);
     for _ in 0..25 {
         s.run(20);
-        assert!(!s.b.oled.borrow().on, "a touch lit the panel with the purifier off");
+        assert!(
+            !s.b.oled.borrow().on,
+            "a touch lit the panel with the purifier off"
+        );
     }
 }
 
@@ -159,12 +183,27 @@ pub fn pairing_code_is_drawn_and_hidden() {
     let qr = save(&s, "qr");
     should_match_golden(&qr, "qr_pairing");
     s.change(91, 20, "\"\"");
-    wait_for_oled(&mut s, false, 0, "panel stayed on after the code was hidden");
+    wait_for_oled(
+        &mut s,
+        false,
+        0,
+        "panel stayed on after the code was hidden",
+    );
 }
 
 pub fn a_window_without_a_code_marks_the_main_screen() {
-    use harness::unit::{Slot, Transfer, Unit};
-    let mut u = Unit::new(Default::default());
+    check_window(0x44);
+    if harness::image::reference_board_id() == "mb3" {
+        check_window(0x43);
+    }
+}
+
+fn check_window(header: u8) {
+    use harness::unit::{Setup, Slot, Transfer, Unit};
+    let mut u = Unit::new(Setup {
+        sensor: Some(header),
+        ..Setup::default()
+    });
     u.on();
     if let Slot(s) = &mut u.board {
         wait_for_oled(s, true, 0x80, "not bright at start");
@@ -172,19 +211,22 @@ pub fn a_window_without_a_code_marks_the_main_screen() {
     let caps: u32 = u.get(91, 2).parse().unwrap();
     assert_ne!(caps & 32, 0, "capability bit 32 (window indicator) missing");
     let picture = |u: &Unit, name| match &u.board {
-        Slot(s) => save(s, name),
+        Slot(s) => save(s, &format!("h{header:02x}-{name}")),
         Transfer(_) => u.frame(),
     };
-    // The timer replaces a blank area, PM10 or TVOC, depending on the model.
+    // The timer replaces a blank area or a secondary label, depending on the model.
     let (r, mark) = ((90, 0, 127, 15), (84, 73, 103, 95));
     let before = picture(&u, "plain");
     let ordinary = region(&before, r.0, r.1, r.2, r.3);
-    if u.id == "mb3" {
+    if header == 0x43 {
         assert!(ordinary.iter().all(|&p| p == 0), "a timer without a window");
+    } else {
+        assert!(ordinary.iter().any(|&p| p != 0), "secondary label missing");
     }
     u.change(91, 20, r#""300""#);
     u.run(300);
     let marked = picture(&u, "window");
+    assert_ne!(region(&marked, r.0, r.1, r.2, r.3), ordinary);
     region_should_match_golden(&marked, "main_window_300", r);
     region_should_match_golden(&marked, "main_window_300", mark);
     assert!(u.panel_lit(), "panel went off with the mark");
@@ -192,6 +234,129 @@ pub fn a_window_without_a_code_marks_the_main_screen() {
     u.run(300);
     let after = picture(&u, "hidden");
     assert_eq!(region(&after, r.0, r.1, r.2, r.3), ordinary, "timer stayed");
+}
+
+/// With unchanged PM2.5 the bar follows H42 PM10. H43 drops the secondary
+/// label, and silence clears the fine-particle bar too.
+pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
+    use harness::unit::{both, Setup, Unit};
+
+    let mut unit = Unit::silent(Setup {
+        sensor: Some(0x42),
+        ..Setup::default()
+    });
+    both!(unit, board => {
+        let mut particles = board.pms.borrow_mut();
+        particles.pm25 = 30;
+        particles.pm10 = 10;
+    });
+    unit.run(3500);
+    unit.on();
+
+    let label = |frame: &[u8]| region(frame, 90, 0, 127, 15);
+    let bar = |frame: &[u8]| region(frame, 110, 23, 122, 63);
+    let top = |frame: &[u8]| frame[26 * 128 + 116];
+    let bottom = |frame: &[u8]| frame[59 * 128 + 116];
+    let low = unit.frame();
+    assert!(
+        label(&low).iter().any(|&pixel| pixel > 0),
+        "PM10 label missing"
+    );
+    assert!(bottom(&low) > top(&low), "low PM10 lit the full bar");
+
+    both!(unit, board => board.pms.borrow_mut().pm10 = 200);
+    unit.run(2500);
+    let high = unit.frame();
+    assert_eq!(label(&high), label(&low), "PM10 value changed the label");
+    assert_eq!(
+        region(&high, 0, 19, 100, 67),
+        region(&low, 0, 19, 100, 67),
+        "PM10 changed the PM2.5 reading"
+    );
+    assert_eq!(top(&high), bottom(&high), "high PM10 did not fill the bar");
+    assert!(top(&high) > top(&low));
+
+    both!(unit, board => board.pms.borrow_mut().header = 0x43);
+    // This simulated H43 stops on its first Cubic request and ignores E4.
+    // Wait beyond both the wake grace and the last pre-request sample.
+    unit.run(9500);
+    let after_dialogue = unit.frame();
+    if unit.id == "meb1" {
+        // Elite has no qualified pulse. Silence must not leave a cached bar.
+        assert!(bar(&after_dialogue).iter().all(|&pixel| pixel == 0));
+    } else {
+        assert_eq!(bar(&after_dialogue), bar(&low), "GPIO recovery failed");
+    }
+
+    // A real frame on the simulated UART is the condition for testing the
+    // fine-particle fallback, including passive resumption after silence.
+    both!(unit, board => board.pms.borrow_mut().enabled = false);
+    unit.send_particle_frame();
+    unit.run(350);
+    let fine = unit.frame();
+    assert!(
+        label(&fine).iter().all(|&pixel| pixel == 0),
+        "H43 left the PM10 label"
+    );
+    assert_eq!(
+        bar(&fine),
+        bar(&low),
+        "fine PM2.5 did not restore the short bar"
+    );
+
+    unit.run(4000);
+    assert_eq!(bar(&unit.frame()), bar(&low), "fresh bar expired early");
+    unit.run(2300);
+    assert!(
+        bar(&unit.frame()).iter().all(|&pixel| pixel == 0),
+        "the panel kept a stale bar"
+    );
+}
+
+/// A new valid frame replaces the secondary display value. The H44 index
+/// has its own label and scale. H43 returns the display to the fine reading.
+pub fn the_bar_distinguishes_the_coarse_index_from_pm10() {
+    use harness::unit::{both, Setup, Unit};
+
+    let mut u = Unit::silent(Setup::default());
+    both!(u, b => b.pms.borrow_mut().period_ms = 0);
+    u.run(3500);
+    u.on();
+
+    let page = |u: &mut Unit, header, index| {
+        both!(u, b => {
+            let mut sensor = b.pms.borrow_mut();
+            (sensor.header, sensor.pm25, sensor.pm10, sensor.words[0]) = (header, 12, 10, index);
+        });
+        u.send_particle_frame();
+        u.run(300);
+        let frame = u.frame();
+        (
+            region(&frame, 90, 0, 127, 15),
+            frame[26 * 128 + 116],
+            frame[59 * 128 + 116],
+        )
+    };
+
+    let (pm10, top, bottom) = page(&mut u, 0x42, 0);
+    assert!(pm10.iter().any(|&pixel| pixel > 0), "PM10 label missing");
+    assert!(bottom > top);
+    let (coarse, top, bottom) = page(&mut u, 0x44, 80);
+    assert!(
+        coarse.iter().any(|&pixel| pixel > 0),
+        "coarse label missing after the first H44 frame"
+    );
+    assert_ne!(coarse, pm10, "a coarse index was presented as PM10");
+    assert!(
+        top > 0 && top == bottom,
+        "the high index did not fill the bar"
+    );
+    let (fallback, top, bottom) = page(&mut u, 0x43, 0);
+    assert!(
+        fallback.iter().all(|&pixel| pixel == 0),
+        "the old coarse label survived the sensor change"
+    );
+    assert!(bottom > top);
 }
 
 pub fn identify_beeps_once_and_blinks_the_dark_panel() {
@@ -211,7 +376,10 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
         panel.push(s.b.oled.borrow().on);
     }
     let beeped = beep.iter().filter(|&&b| b).count();
-    assert!((2..=12).contains(&beeped), "identify chirp missing or too long ({beeped} samples)");
+    assert!(
+        (2..=12).contains(&beeped),
+        "identify chirp missing or too long ({beeped} samples)"
+    );
     let changes = panel.windows(2).filter(|w| w[0] != w[1]).count();
     assert!(changes >= 2, "panel did not blink ({panel:?})");
     assert!(panel.contains(&true), "identify left the panel dark");
@@ -230,8 +398,16 @@ pub fn a_malformed_pairing_code_is_refused() {
     let mut s = main_screen();
     s.change(6, 1, "2");
     wait_for_oled(&mut s, false, 0, "brightness off left the panel on");
-    for bad in ["\"300,34970112332\"", "\"x,34970112332,MT:Y.K9042C00KA0648G00\"", "\"300,1234,MT:Y.K9042C00KA0648G00\""] {
-        assert_eq!(s.set(91, 20, bad), -4005, "{bad} not refused as out of range");
+    for bad in [
+        "\"300,34970112332\"",
+        "\"x,34970112332,MT:Y.K9042C00KA0648G00\"",
+        "\"300,1234,MT:Y.K9042C00KA0648G00\"",
+    ] {
+        assert_eq!(
+            s.set(91, 20, bad),
+            -4005,
+            "{bad} not refused as out of range"
+        );
     }
     s.run(300);
     assert!(!s.b.oled.borrow().on, "a refused code lit the panel");

@@ -101,7 +101,7 @@ pub fn init() -> Ports {
 
     // 3H queues whole MIIO frames and the particle sensor identity request.
     const HOST: usize = if cfg!(feature = "mb3") { 1024 } else { 512 };
-    const PM_TX: usize = if cfg!(feature = "mb3") { 16 } else { 8 };
+    const PM_TX: usize = 64;
     let (mi_tx, mi_rx) =
         cortex_m::singleton!(: ([u8;HOST],[u8;HOST]) = ([0;HOST],[0;HOST])).unwrap();
     let (pm_tx, pm_rx) =
@@ -169,7 +169,7 @@ pub fn init() -> Ports {
         rfid_rst: Some(rfid_rst),
         miio: Some(miio),
         pm_rx: Some(pm_rx),
-        pm_tx: Port { handle: pm_tx },
+        pm_tx: Some(pm_tx),
         storage: Some(storage),
         sensor: Port { handle: sensor },
 

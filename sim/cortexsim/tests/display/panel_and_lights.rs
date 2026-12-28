@@ -6,7 +6,7 @@ use crate::harness::golden;
 /// Two keys held for eight seconds: our companion never gets `restore`, which it
 /// takes for a factory reset.
 pub fn sends_our_companion_no_restore_when_two_keys_are_held() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_manual_particles(id);
     s.establish();
     assert_eq!(s.get(91, 1), "1");
@@ -28,7 +28,7 @@ pub fn sends_our_companion_no_restore_when_two_keys_are_held() {
 /// The brightness key held for 7 s: an original host is told to forget its
 /// network, ours is asked for a pairing window instead.
 pub fn resets_the_network_of_an_original_host() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let hold = |s: &mut TransferSim, ms: u64| {
         let t = s.b.now_ps();
         s.b.keys[2].borrow_mut().press_for(t, ms);
@@ -64,7 +64,7 @@ pub fn resets_the_network_of_an_original_host() {
 
 /// The frames that reach the panel are the reference pictures of the model.
 pub fn shows_the_pictures_of_the_model() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_manual_particles(id);
     let model = match id {
         "mb5" => "4",
@@ -95,7 +95,7 @@ pub fn shows_the_pictures_of_the_model() {
 }
 
 pub fn shows_the_air_in_two_lights() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     let duty = |s: &TransferSim| {
         let d: Vec<u32> = s.b.indicators.iter().map(|i| (i.borrow().duty() * 100.0).round() as u32).collect();
@@ -123,7 +123,7 @@ pub fn shows_the_air_in_two_lights() {
 
 /// Elite and Smartmi: three channels show the air, the others light the keys.
 pub fn shows_the_air_and_lights_its_keys() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     let duty = |s: &TransferSim| -> Vec<u32> { s.b.indicators.iter().map(|i| (i.borrow().duty() * 100.0).round() as u32).collect() };
     let elite = id == "meb1";
@@ -184,7 +184,7 @@ pub fn shows_the_air_and_lights_its_keys() {
 }
 
 pub fn restarts_a_stalled_fan_only_from_the_panel() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     s.establish();
     s.set(2, 1, "true");
@@ -220,7 +220,7 @@ fn confirm_restart(id: &str, s: &mut TransferSim) {
 
 /// The power key at the unit can clear a latch. Smartmi shares it with Mode.
 pub fn a_local_power_cycle_clears_the_motor_latch() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     s.establish();
     s.set(2, 1, "true");

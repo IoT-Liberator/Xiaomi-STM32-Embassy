@@ -1,5 +1,9 @@
 # Motor supervision
 
+The five OLED targets use the interrupt path described here. The 3C and
+4 Lite simulations use [polled feedback](../mcu/apps/purifier/src/polled_inputs.rs)
+with a six-second timeout and no independently qualified hardware deadline.
+
 The [supervisor](../mcu/crates/purifier-core/src/supervisor.rs) accepts
 a request, a monotonic time, the door state and tachometer pulses since
 the last step. It returns the permitted drive and fault state. Door
@@ -8,7 +12,7 @@ command cannot write the motor timer directly.
 
 [MotorLoop](../mcu/crates/purifier-core/src/motor.rs) runs on the interrupt
 executor. A timer requests the next pass about 5 ms after each completed
-pass. All five applications use `RpmSupervisor`, which passes
+pass. All five OLED targets use `RpmSupervisor`, which passes
 [`SpeedLimits<Rpm>`](../mcu/crates/purifier-core/src/motor_params.rs)
 to `Supervisor<Rpm>`. Requests, stall thresholds and decisions use the
 same unit. The 3H adapter converts the validated clock limits from Hz to
@@ -20,15 +24,22 @@ determine the waveform at the board boundary.
 | --- | ---: | --- | --- |
 | 3H | 388–2,200 | TIM5 CH2, 97–550 Hz | Whole Hz, four RPM per Hz |
 | Elite | 470–1,700 | TIM3 CH2, active low | Supply must be ready before the clock starts |
-| 4 | 450–2,000 | TIM2 CH2 | [Filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi) required above 600 RPM |
-| 4 Pro | 490–1,650 | TIM4 CH3 | Filter tag required above 600 RPM |
-| Smartmi | 420–2,150 | TIM2 CH2 | No filter-dependent speed cap |
+| 4 | 450–2,000 | TIM2 CH2 | 500 ms at minimum on start |
+| 4 Pro | 490–1,650 | TIM4 CH3 | 500 ms at minimum on start |
+| Smartmi | 420–2,150 | TIM2 CH2 | — |
 
 On the [four boards with switched outputs](../mcu/apps/purifier/src/lib.rs) the limits come
 from the [Sleep and highest Auto speeds](../mcu/crates/profiles/src/lib.rs).
 All five use a 500 ms minimum interval between running speed changes, 5 s
 of spin-up grace, a 2 s stall window, 10 s of backoff and two retries.
 A healthy run resets the retry counter after 30 s.
+
+The [boot qualification](BOOT_ATTEMPT.md) also uses progressing motor
+supervision, including while the fan is stopped. Neither radio traffic nor
+tachometer pulses are required to qualify a stopped start. The
+[`local_auto_without_radio_replies` scenario](../sim/cortexsim/tests/startup.rs)
+checks qualification, local startup and contact stop on each OLED profile
+while the radio stays silent.
 
 ```mermaid
 stateDiagram-v2
@@ -57,7 +68,7 @@ still counts from the decision to run.
 
 On Elite the [300 ms supply lead](../mcu/apps/purifier/src/outputs/supply.rs)
 precedes the fan clock. With uninterrupted drive, regular passes and
-no feedback, the first stall is due 7 s after drive begins on every board.
+no feedback, the first stall is due 7 s after drive begins on every OLED board.
 The [Elite scenario](../sim/cortexsim/tests/particles/particle_sensor.rs)
 `rotor_receives_the_full_grace_after_supply_preparation` measures this
 interval from the first timer output.

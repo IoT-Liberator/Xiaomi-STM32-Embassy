@@ -17,17 +17,17 @@ controller part number remains unknown.
 
 From the repository root, enter the MCU workspace and run the host tests.
 With the `thumbv6m-none-eabi` target installed for the pinned toolchain, run
-the public F0 suite to exercise the UART and simulated peripheral paths.
+the public CortexSim suite to exercise the UART and simulated peripheral paths.
 
 ```sh
 cd mcu
 cargo test --locked -p humidifier
-cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test fan_humidifier
 ```
 
-Open the [CA4 radio scenarios](../sim/f0/scenarios/ca4.rs) to follow the exact
-bytes exchanged with the simulated radio. The [F0 runner guide](../sim/f0/README.md)
-explains the probe and its reset harness. The [reference comparison guide](../sim/f0/comparison/README.md)
+Open the [CA4 radio scenarios](../sim/cortexsim/tests/fan_humidifier/ca4.rs) to follow the exact
+bytes exchanged with the simulated radio. The [CortexSim runner guide](../sim/cortexsim/firmware/fan_humidifier/README.md)
+explains the probe and its reset harness. The [reference comparison guide](../sim/comparison/smartmi/README.md)
 describes the separate authorized OEM runs and their limitations. The public
 candidate tests run without OEM firmware.
 
@@ -40,10 +40,10 @@ A carriage return terminates each line. Send the line in response to
 order. Each property has a status and a successful read also includes a value.
 The revision-aware session can report changes in empty downlink slots.
 Unavailable measurements are omitted from those reports. See the [link code](../mcu/crates/smartmi-link/src/lib.rs)
-and [report cases](../sim/f0/scenarios/reports.rs).
+and [report cases](../sim/cortexsim/tests/fan_humidifier/reports.rs).
 
 The following exchange comes from the
-[empty-tank test](../sim/f0/scenarios/ca4.rs#L100). With a valid zero-water sample,
+[empty-tank test](../sim/cortexsim/tests/fan_humidifier/ca4.rs#L100). With a valid zero-water sample,
 the target and OFF writes succeed and the fan level write returns `-4002`.
 
 ```text
@@ -117,8 +117,8 @@ and can give `Requested(Manual)` with missing climate data. These decisions
 describe simulated intent. See the [threshold and precedence tests](../mcu/apps/humidifier/tests/control.rs).
 
 Each observation replaces the previous snapshot. The
-[CA4 sensor scenarios](../sim/f0/scenarios/ca4.rs) inject climate bytes and
-separate water, speed and fault observations. The [software I²C scenarios](../sim/f0/scenarios/ca4_bus.rs)
+[CA4 sensor scenarios](../sim/cortexsim/tests/fan_humidifier/ca4.rs) inject climate bytes and
+separate water, speed and fault observations. The [software I²C scenarios](../sim/cortexsim/tests/fan_humidifier/ca4_bus.rs)
 check the PB10/PB11 SHT3x exchange, both CRC bytes, NACK and recovery on the
 next valid sample. A failed climate sample clears climate readings. Valid
 water, speed and fault observations can remain available. The [temperature
@@ -142,7 +142,7 @@ Invalid records are rejected as a whole. If storage reconnects after an
 absent-at-boot simulation, untouched preferences can come from the saved
 record while accepted edits and live observations remain in effect. The
 [restart tests](../mcu/apps/humidifier/tests/restart.rs) cover the record and
-the [journal scenarios](../sim/f0/scenarios/storage.rs) inject corruption,
+the [journal scenarios](../sim/cortexsim/tests/fan_humidifier/storage.rs) inject corruption,
 interrupted writes and storage absence.
 
 The [power counter](../mcu/apps/humidifier/src/power_time.rs) counts application
@@ -160,7 +160,7 @@ the observed pin assignments and marks unresolved functions. The
 [Smartmi board guide](SMARTMI_BOARDS.md) puts those observations beside
 the supported fan reference revisions.
 
-The [reference boot](../sim/f0/comparison/README.md#evidence-by-revision)
+The [reference boot](../sim/comparison/smartmi/README.md#evidence-by-revision)
 assumes the GPIOC clock is already enabled at application entry. Without
 that assumption, the first cold access fails strict peripheral checking.
 The original loader is absent, so its handoff remains unverified.

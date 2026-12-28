@@ -41,7 +41,7 @@ pub struct Ports {
     pub(crate) miio: Option<Serial>,
     pub(crate) pm_rx: Option<BufferedUartRx<'static>>,
     /// Keep TX driven even while the particle sensor only streams data.
-    pub pm_tx: Port<BufferedUartTx<'static>>,
+    pub(crate) pm_tx: Option<BufferedUartTx<'static>>,
     /// Sensor supply or SET line.
     pub sensor: Port<Output<'static>>,
     /// EEPROM and tag reader, also climate on boards with one shared bus.
@@ -126,6 +126,13 @@ impl Ports {
     #[cfg(any(feature = "meb1", feature = "za1"))]
     pub fn take_climate(&mut self) -> Bus {
         self.climate.take().expect("climate bus already claimed")
+    }
+
+    /// Hand the particle transmitter to the same task as the receiver.
+    pub fn take_particle_tx(&mut self) -> BufferedUartTx<'static> {
+        self.pm_tx
+            .take()
+            .expect("particle transmitter already claimed")
     }
 
     /// Hand the sensor RX ring to its receiver task.

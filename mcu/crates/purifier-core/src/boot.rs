@@ -29,7 +29,7 @@ pub mod why {
     pub const FAULT: u8 = 2;
     /// The motor's supervisor missed its deadline.
     pub const DEADLINE: u8 = 3;
-    /// The host did not answer after the start.
+    /// Reserved on the wire for older images that stopped without a host answer.
     pub const NO_HOST: u8 = 4;
     /// The hand-over to the loader for an update.
     pub const HAND_OVER: u8 = 5;

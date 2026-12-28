@@ -12,10 +12,12 @@ pub const BUTTON: purifier_core::button::ButtonConfig = purifier_core::button::B
     debounce_ms: 30,
     long_press_ms: 1500,
 };
-/// Buzzer tone, as the stock firmware plays it.
-pub const BUZZER_TONE_HZ: u32 = 3_100;
-/// Length of the key tone.
-pub const BEEP: purifier_core::beep::BeepConfig = purifier_core::beep::BeepConfig { chirp_ms: 60 };
+/// Fixed pitch of the panel acknowledgement, shared by the OLED boards.
+pub const BUZZER_TONE_HZ: u32 = purifier_profiles::tone::KEY_CHIRP_HZ as u32;
+/// Time the 3H tone task gates the acknowledgement.
+pub const BEEP: purifier_core::beep::BeepConfig = purifier_core::beep::BeepConfig {
+    chirp_ms: purifier_profiles::tone::KEY_CHIRP_MS,
+};
 /// Button sampling period in milliseconds.
 pub const BUTTON_POLL_MS: u64 = 10;
 /// The rear button pulls its line low. Inferred, not measured.
@@ -44,16 +46,8 @@ pub const TACH_PULSES_PER_REV: u32 = purifier_profiles::motor::MB3.pulses_per_re
 /// (390 rpm → 97 Hz).
 pub const RPM_PER_HZ: u16 = purifier_core::profile::Rpm::RPM_PER_HZ;
 
-/// Shared sensor freshness intervals used by the control cycle.
-pub use purifier_core::air::{PM_STALE_MS, TH_STALE_MS};
-
 /// T/RH bus timeout, configured board value.
 pub const TH_BUS_TIMEOUT_MS: u32 = crate::drivers::BUS_TIMEOUT_MS;
-
-/// Complete verified EEPROM load attempts at start-up, configured board value.
-pub const NV_LOAD_ATTEMPTS: u8 = 3;
-/// Pause between failed EEPROM load attempts, configured board value.
-pub const NV_RETRY_MS: u32 = 100;
 
 /// The 3H starts off without a recognised image and also powers off at factory reset.
 #[must_use]

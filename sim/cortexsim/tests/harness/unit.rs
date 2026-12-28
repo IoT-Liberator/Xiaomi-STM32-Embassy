@@ -49,7 +49,7 @@ pub enum Contact {
 
 impl Contact {
     pub fn fitted() -> &'static [Self] {
-        match image::board_id() {
+        match image::reference_board_id() {
             "mb5" | "vb4" => &[Self::Door, Self::Lid],
             _ => &[Self::Door],
         }
@@ -74,13 +74,15 @@ pub struct Setup {
 impl Unit {
     /// At power-on, with everything fitted. The host answers every so many ms, 0: never.
     fn start(after_reset: AfterReset, host_step_ms: u64, filter_tag: bool) -> Self {
-        let id = image::board_id();
-        let board = match super::profile::product(image::model()).board {
+        let id = image::reference_board_id();
+        let board = match super::profile::product(image::selected_model()).board {
             purifier_models::Hardware::Mb3 => Slot(Box::new(image::slot_with(|o| {
-                (o.filter_tag, o.after_reset, o.host_step_ms) = (filter_tag, after_reset, host_step_ms);
+                (o.filter_tag, o.after_reset, o.host_step_ms) =
+                    (filter_tag, after_reset, host_step_ms);
             }))),
             _ => Transfer(Box::new(image::transfer_with(id, |o| {
-                (o.filter_tag, o.after_reset, o.host_step_ms) = (filter_tag, after_reset, host_step_ms);
+                (o.filter_tag, o.after_reset, o.host_step_ms) =
+                    (filter_tag, after_reset, host_step_ms);
             }))),
         };
         Unit { id, board }
@@ -104,7 +106,7 @@ impl Unit {
         let mut u = Self::start(AfterReset::Halt, 20, true);
         both!(u, b => {
             let mut p = b.pms.borrow_mut();
-            (p.header, p.pm1, p.pm25, p.pm10, p.words[0]) = (setup.sensor.unwrap_or(0x44), 7, 60, 91, 640);
+            (p.header, p.pm1, p.pm25, p.pm10) = (setup.sensor.unwrap_or(0x44), 7, 60, 91);
             b.ee.borrow_mut().noisy = setup.noisy_storage;
         });
         u
@@ -158,6 +160,14 @@ impl Unit {
         assert!(self.keeps(p, "true"), "{} does not switch on", self.id);
         self.run(5000);
     }
+    /// Send a frame through the UART at the current time, independent of the sensor schedule.
+    pub fn send_particle_frame(&mut self) {
+        both!(self, b => {
+            let mut sensor = b.pms.borrow_mut();
+            let frame = sensor.frame();
+            sensor.send(b.now_ps(), &frame);
+        });
+    }
     /// The entire visible display RAM in row order, including when the panel is off.
     pub fn frame(&self) -> Vec<u8> {
         match &self.board {
@@ -188,7 +198,10 @@ impl Unit {
             }
             self.run(if down { ms } else { 1500 });
         }
-        self.host().lines[from..].iter().map(|l| l.1.clone()).collect()
+        self.host().lines[from..]
+            .iter()
+            .map(|l| l.1.clone())
+            .collect()
     }
 
     pub fn door(&mut self, open: bool) {
@@ -248,8 +261,7 @@ impl Unit {
     }
     /// An endless loop in RAM that nothing uses. Its address.
     pub fn endless_loop(&mut self) -> u32 {
-        let id = self.id;
-        both!(self, b => endless_loop(id, &mut b.mcu.mem))
+        both!(self, b => endless_loop(&mut b.mcu.mem))
     }
     /// The main program goes on there.
     pub fn hang(&mut self) {

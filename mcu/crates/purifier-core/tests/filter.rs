@@ -1,31 +1,27 @@
 //! Filter accounting checks.
 use proptest::prelude::*;
-use purifier_core::{FilterAccount, Wear, WearBands};
+use purifier_core::{FilterAccount, Wear, profile::AirSample};
 
 #[test]
 fn pm25_puts_the_air_in_one_of_three_wear_bands() {
-    assert!(WearBands::from_thresholds([35, 0, 115, 150, 250]).is_none());
-    assert!(WearBands::from_thresholds([35, 160, 115, 150, 250]).is_none());
-    let bands = WearBands::from_thresholds([35, 75, 115, 150, 250]).unwrap();
-    assert_eq!(bands.classify(false, Some(500)), None, "stopped");
-    for (pm, expected) in [
-        (None, Wear::Light),
-        (Some(0), Wear::Light),
-        (Some(35), Wear::Light),
-        (Some(75), Wear::Light),
-        (Some(76), Wear::Medium),
-        (Some(115), Wear::Medium),
-        (Some(150), Wear::Medium),
-        (Some(151), Wear::Heavy),
-        (Some(250), Wear::Heavy),
-        (Some(999), Wear::Heavy),
+    for (pm25, coarse, expected) in [
+        (None, None, Wear::Light),
+        (Some(0), None, Wear::Light),
+        (Some(55), None, Wear::Light),
+        (Some(56), None, Wear::Medium),
+        (Some(150), None, Wear::Medium),
+        (Some(151), None, Wear::Heavy),
+        (Some(u16::MAX), None, Wear::Heavy),
+        (Some(0), Some(24), Wear::Light),
+        (Some(0), Some(25), Wear::Medium),
+        (Some(0), Some(41), Wear::Medium),
+        (Some(0), Some(42), Wear::Heavy),
+        (None, Some(101), Wear::Light),
     ] {
-        assert_eq!(bands.classify(true, pm), Some(expected), "{pm:?}");
+        let band = AirSample { pm25, coarse }.band();
+        assert_eq!(Wear::from_band(false, band), None);
+        assert_eq!(Wear::from_band(true, band), Some(expected));
     }
-    // The EEPROM-backed "good" threshold moves the light/medium edge.
-    let moved = WearBands::from_thresholds([35, 100, 115, 150, 250]).unwrap();
-    assert_eq!(moved.classify(true, Some(100)), Some(Wear::Light));
-    assert_eq!(moved.classify(true, Some(101)), Some(Wear::Medium));
 }
 
 #[test]

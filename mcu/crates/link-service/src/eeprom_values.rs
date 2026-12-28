@@ -47,6 +47,27 @@ pub struct EepromValues {
 }
 
 impl EepromValues {
+    /// Factory GET defaults for erased words in a recognized image. Apply to a
+    /// copy only. Neither the speed controller nor persistence consumes it.
+    pub(crate) fn for_radio(mut self) -> Self {
+        let defaults = Self::speeds_from(
+            purifier_profiles::MB3.auto_rpm.map(u32::from),
+            FAVORITE_RPM[14],
+        );
+        for (speed, default) in self.speeds.iter_mut().zip(defaults) {
+            if *speed == u32::MAX {
+                *speed = default;
+            }
+        }
+        if self.filter_max_h == u32::MAX {
+            self.filter_max_h = u32::from(purifier_core::filter::FilterAccount::LIFE_DEFAULT_HOURS);
+        }
+        if self.temp_unit == -1 {
+            self.temp_unit = 0;
+        }
+        self
+    }
+
     /// The six EEPROM level speeds (`LEVEL_SPEED[0..6]`) from 10:6 down to 10:1.
     #[must_use]
     pub const fn level_speeds(&self) -> [u32; 6] {
@@ -89,13 +110,10 @@ impl EepromValues {
         value > i32::from(low) && value < i32::from(high)
     }
 
-    /// Purified volume for `seconds` at `rpm`, as in v17: nothing at a speed that is
-    /// not in the list.
+    /// Estimate whole cubic metres, including speeds between favorite levels.
     #[must_use]
     pub fn volume_for(seconds: u32, rpm: u32) -> u32 {
-        favorite_index(rpm)
-            .and_then(|i| CADR.get(usize::from(i)).copied())
-            .map_or(0, |cadr| seconds.saturating_mul(cadr) / 3600)
+        u16::try_from(rpm).map_or(0, |rpm| purifier_profiles::MB3.volume_at(seconds, rpm))
     }
 }
 
@@ -146,9 +164,13 @@ mod tests {
     }
 
     #[test]
-    fn volume_is_counted_only_at_a_listed_speed() {
+    fn volume_includes_continuous_auto_speeds() {
         assert_eq!(EepromValues::volume_for(300, 2150), 33);
-        assert_eq!(EepromValues::volume_for(300, 1000), 0);
+        // Between 770 RPM (108 m³/h) and 1200 RPM (185 m³/h).
+        assert_eq!(EepromValues::volume_for(300, 1000), 12);
+        // At PM2.5 = 60 the default target is 408 Hz, between 1600 and 1700 RPM.
+        assert_eq!(EepromValues::volume_for(300, 1632), 24);
+        assert_eq!(EepromValues::volume_for(300, 0), 0);
     }
 
     #[test]

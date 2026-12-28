@@ -40,18 +40,9 @@ path = "../stock-bootloader/main.rs"
 # Private stock images are optional, independently of the synthetic loader tests.
 [[test]]
 name = "stock"
-path = "../stock-bootloader/startup.rs"
-
-[[test]]
-name = "segmented"
-path = "../segmented/scenarios.rs"
-
-# A simulation-only ARMv6-M probe. These models cannot be packed as slot images.
-[[test]]
-name = "f0"
-path = "../f0/scenarios/main.rs"
+path = "../comparison/purifiers/main.rs"
 
 # Reads only a pre-authorized reference through stdin on a trusted runner.
 [[example]]
 name = "smartmi-reference"
-path = "../f0/comparison/main.rs"
+path = "../comparison/smartmi/main.rs"

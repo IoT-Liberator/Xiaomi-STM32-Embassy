@@ -14,20 +14,22 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | --- | --- |
 | [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
 | [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
-| [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment board simulations](../sim/segmented/README.md) |
+| [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment board simulations](../sim/cortexsim/firmware/segmented/README.md) |
 | [apps/humidifier/](apps/humidifier/) | [Humidifier guide](../docs/HUMIDIFIER.md) · CA4 automatic and manual control |
 | [apps/fan/](apps/fan/) | [Fan guide](../docs/FAN.md) · ZA3, ZA4 and ZA5 wind, panel and restart behavior |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
 
 `cargo xtask test` runs the host workspace tests. `cargo xtask fmt --check`
-checks formatting. `cargo xtask lint` covers the host workspace and all five boards.
+checks formatting. `cargo xtask lint` covers the host workspace and all five OLED boards.
 
 The [Smartmi fan and humidifier profiles](../docs/SMARTMI_BOARDS.md) run
-in [simulation](../sim/f0/README.md) only.
+in [simulation](../sim/cortexsim/firmware/fan_humidifier/README.md) only.
 
 An OLED selector names a purifier. Products sharing a hardware design reuse its
 [pin map](boards/purifier-boards/src/board/). The [model registry](crates/purifier-models/src/lib.rs)
-lists four firmware edits and three regression edits for a compatible model.
+lists the firmware, packed-image tests and factory UART checks for another
+OLED product that shares a board. Each new comparison needs a reference pin
+and [independent expectations](../sim/comparison/purifiers/profiles.rs).
 The application feature selects the product and enables its physical board.
 [build.rs](apps/purifier/build.rs) derives the hardware configuration for tasks,
 while [model.rs](apps/purifier/src/model.rs) keeps the product identity.
@@ -48,10 +50,10 @@ The [product definition](crates/purifier-models/src/lib.rs) lists the integratio
 points and the [output profile](apps/purifier/src/model.rs) selects policies.
 
 The humidifier and standalone fan libraries have their own settings and
-[board observations](boards/smartmi-f0/src/lib.rs). The
+[board observations](boards/stm32f0-wiring/src/lib.rs). The
 [Smartmi link](crates/smartmi-link/src/session.rs) chooses the announcement
 order and dialect. It shares [framing, acknowledgements and numeric transactions](crates/miot-session/src/lib.rs)
-with the segment display controllers. The [F0 probe](../sim/f0/README.md)
+with the segment display controllers. The [fan and humidifier simulator](../sim/cortexsim/firmware/fan_humidifier/README.md)
 runs the fans and humidifier from a simulated
 reset with a host-supplied vector table. All four start off and have no actuator
 outputs. These models are absent from the slot-image and build selectors.
@@ -67,14 +69,24 @@ cargo check --locked --target thumbv6m-none-eabi \
     -p humidifier -p humidifier-boards -p fan -p fan-boards -p smartmi-link -p miot-session
 ```
 
-## Scheduling
+The [purifier application](apps/purifier/src/lib.rs) shares the same controller,
+requests and [speed profiles](crates/profiles/src/lib.rs) across seven products.
+`Appliance::with_segments` attaches the [keys](apps/purifier/src/segment_keys.rs),
+[display](apps/purifier/src/segment_display.rs) and [radio session](apps/purifier/src/miot/mod.rs)
+for the 3C and 4 Lite profiles. The [CortexSim entry](../sim/cortexsim/firmware/segmented/src/main.rs)
+binds their passive STM32F0 pin maps and runs their Cortex-M0 ELFs.
+
+## OLED scheduling
 
 The [entry point](apps/purifier/src/main.rs) binds the selected peripherals.
 The [motor task](apps/purifier/src/motor.rs) runs on an interrupt executor.
 It arms the independent timer once, then feeds it at the end of each
 completed motor pass. A thread-mode
 [health task](apps/purifier/src/health.rs) feeds the watchdog after observing
-progress on the motor executor. See [deadlines](../docs/SUPERVISOR_DEADLINE.md).
+progress on the motor executor. The task qualifies startup after six
+consecutive 500 ms intervals with supervisor progress. The radio can remain
+silent throughout startup and local operation. See [deadlines](../docs/SUPERVISOR_DEADLINE.md)
+and the [startup scenarios](../sim/cortexsim/tests/startup.rs).
 
 The controller consumes timestamped particle readings and publishes display
 updates. The display task owns the SPI DMA transfer. The [climate task](apps/purifier/src/sensors/climate.rs)
@@ -82,7 +94,7 @@ shares its [bus](apps/purifier/src/runtime/shared_bus.rs) with the other devices
 at a time. The 3H binding
 handles its loader handoff, calibrated speeds and separate touch bus.
 
-## Selecting a board
+## Selecting an OLED build
 
 The board selects the optimized build. The simulator runs its unsigned
 [packed file](../docs/IMAGE_FORMAT.md#signed-files) and uses the matching
@@ -95,7 +107,7 @@ links a separate binary with its own [clock and pin assignments](../docs/PURIFIE
 The [MIIO link](../docs/LINK_SERVICE.md) is shared. [Extensions](../docs/MIIO_EXTENSIONS.md#applicability)
 depend on the model, sensor and negotiated capabilities.
 
-### Build and simulate any board
+### Build and simulate an OLED board
 
 The [board bindings](boards/purifier-boards/PORTS.md) select TIM2 for
 Embassy time on 3H and TIM5 on the other boards. The 3H drives its fan

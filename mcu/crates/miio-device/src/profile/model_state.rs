@@ -37,6 +37,8 @@ pub struct ModelState {
     pub gestures: bool,
     /// Display Fahrenheit when set.
     pub fahrenheit: bool,
+    /// An erased display-unit word reads back as -1 until explicitly set.
+    pub unit_unset: bool,
     /// Plasma of the Elite may run.
     pub plasma: Plasma,
     /// UV of the Elite may run.
@@ -49,12 +51,16 @@ pub struct ModelState {
     pub tag: Option<Tag>,
     /// Favorite speed, and whether a level has it.
     pub favorite_rpm: Option<(u16, bool)>,
+    /// The EEPROM contains no Favorite yet. The safe control fallback remains private.
+    pub favorite_unset: bool,
     /// Band 1 to 3 of the last requested speed.
     pub speed_band: Option<u8>,
     /// Why the controller started.
     pub reset_cause: u8,
     /// Country the host has written.
     pub country: Option<i32>,
+    /// Country reported by the radio, zero until received.
+    pub radio_country: u16,
     /// Band of PM2.5 without the coarse index.
     pub pm_band: Option<u8>,
     /// Seconds left of what the host wrote.
@@ -149,6 +155,8 @@ impl ModelState {
                 | ModelProperty::TagPageBack(_)
                 | ModelProperty::FilterHoursMax(_)
                 | ModelProperty::Text(_)
+                | ModelProperty::Fixed(_)
+                | ModelProperty::RadioCountry
                 | ModelProperty::Areas,
                 _,
             ) => return code::UNKNOWN,
@@ -165,7 +173,10 @@ impl ModelState {
             (ModelProperty::Country, WrittenValue::Int(n)) => self.country = Some(n),
             (ModelProperty::AirHold, WrittenValue::Int(n @ 0..)) => self.air_hold = n,
             (ModelProperty::Gestures, WrittenValue::Bool(b)) => self.gestures = b,
-            (ModelProperty::Units, WrittenValue::Int(n @ 1..=2)) => self.fahrenheit = n == 2,
+            (ModelProperty::Units, WrittenValue::Int(n @ 1..=2)) => {
+                self.fahrenheit = n == 2;
+                self.unit_unset = false;
+            }
             (ModelProperty::Uv, WrittenValue::Bool(b)) => self.uv = b,
             (ModelProperty::Ionizer, WrittenValue::Bool(b)) => self.ionizer = b,
             _ => return code::BAD_VALUE,
@@ -185,12 +196,15 @@ impl ModelState {
                 .map(|b| WireValue::Num(b.into())),
             ModelProperty::Gas => self.gas.filter(|&v| v <= 500).map(WireValue::Num),
             ModelProperty::Gestures => Some(WireValue::Bool(self.gestures)),
+            ModelProperty::Units if self.unit_unset => Some(WireValue::Int(-1)),
             ModelProperty::Units => Some(WireValue::Num(if self.fahrenheit { 2 } else { 1 })),
             ModelProperty::Plasma => Some(WireValue::Bool(self.plasma.runs(v.mode == SLEEP))),
             ModelProperty::Uv => Some(WireValue::Bool(self.uv)),
             ModelProperty::Ionizer => Some(WireValue::Bool(self.ionizer)),
             ModelProperty::FilterDays => self.filter_days.map(WireValue::Num),
+            ModelProperty::FavoriteRpm if self.favorite_unset => Some(WireValue::Int(-1)),
             ModelProperty::FavoriteRpm => self.favorite_rpm.map(|(rpm, _)| WireValue::Num(rpm)),
+            ModelProperty::FavoriteLevel if self.favorite_unset => Some(WireValue::Num(NO_LEVEL)),
             ModelProperty::FavoriteLevel => Some(WireValue::Num(match self.favorite_rpm {
                 Some((_, false)) => NO_LEVEL,
                 _ => v.favorite.into(),
@@ -205,6 +219,8 @@ impl ModelState {
                 .map(|page| WireValue::Quoted(decimal(page))),
             ModelProperty::ResetCause => Some(WireValue::Num(self.reset_cause.into())),
             ModelProperty::Country => Some(WireValue::Int(self.country.unwrap_or(-1))),
+            ModelProperty::RadioCountry => Some(WireValue::Num(self.radio_country)),
+            ModelProperty::Fixed(n) => Some(WireValue::Int(n)),
             ModelProperty::PmBand => self.pm_band.map(|band| WireValue::Num(band.into())),
             ModelProperty::AirHold => Some(WireValue::Int(self.air_hold)),
             ModelProperty::Volume => self.cleaned.map(|c| WireValue::Int(c.0.cast_signed())),

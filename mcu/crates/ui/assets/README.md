@@ -41,7 +41,9 @@ cargo test --locked --manifest-path ../../../Cargo.toml -p purifier-ui
 
 - [Fonts](src/fonts.rs) defines the weight, size and displayed strings for
   each character set. Each glyph keeps its advance after blank borders are
-  cropped. The [text tests](../tests/text.rs) exercise character coverage.
+  cropped. FreeType autohinting uses the Normal target at 11 px for the
+  shared label face and Light at every other size. Both retain grayscale
+  antialiasing. The [text tests](../tests/text.rs) exercise character coverage.
 - [Icons](src/icons.rs) composes [source layers](icons/) with text,
   coverage masks, alert badges and diagonal strokes. Some layers supply
   just part of an icon. For example, the speaker drawings contain the
@@ -62,5 +64,7 @@ Use 8-bit grayscale PNG without alpha for artwork. A layer in `icons/` or
 on the display. Its position on the canvas is the position on the panel.
 [Sampling](src/image.rs) averages each axis independently and uses Lanczos
 for fractional scale changes. [Encoding](src/encode.rs) rounds to four bits,
-removes black borders and selects the shorter encoding for each graphic.
+removes black borders and stores runs of black and solid pixels alongside
+individual gray samples. The [decoder](../src/gfx.rs) reads the same
+four-bit coverage across row boundaries without a scratch buffer.
 The [golden tests](../tests/golden.rs) check rendered frames independently.

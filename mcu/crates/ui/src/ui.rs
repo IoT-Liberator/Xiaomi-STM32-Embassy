@@ -7,10 +7,10 @@
 //! carries a Matter mark and the time left. A fault or an open door clears the pairing QR for good (it comes
 //! back only with a new request) and any feedback that does not belong on those screens.
 
-use crate::Profile;
 use crate::feedback::draw_overlay;
 use crate::gfx;
-use crate::screens::{self, BarKind, BrightnessView, MainView, ModeView};
+use crate::screens::{self, BarKind, BarView, BrightnessView, MainView, ModeView};
+use crate::{Profile, SecondaryReading};
 use display_core::{Brightness, Framebuffer};
 
 mod pairing;
@@ -34,9 +34,9 @@ pub const IDENTIFY_MAX_S: u32 = 600;
 /// Identify: the panel is lit for this long, then dark for as long.
 pub const IDENTIFY_BLINK_MS: u64 = 500;
 
-/// PM2.5 band edges and their hysteresis, µg/m³.
-pub const BAND_EDGES: [u16; 3] = [35, 75, 150];
-/// Hysteresis of the band bar.
+/// Mass-concentration display band edges in µg/m³.
+pub const BAND_EDGES: [u16; 3] = purifier_core::indicator::DISPLAY_PM_EDGES;
+/// PM2.5 band hysteresis in µg/m³.
 pub const BAND_HYSTERESIS: u16 = 3;
 
 /// Burn-in offsets, one step per [`SHIFT_MS`]. Every one keeps the whole main screen visible.
@@ -66,12 +66,8 @@ pub struct Ui {
     last_input: u64,
     band: u8,
     blocked: bool,
-}
-
-impl Default for Ui {
-    fn default() -> Self {
-        Self::new()
-    }
+    // Source pages cannot resume after local input or a higher-priority layer.
+    dismissed: Option<u64>,
 }
 
 /// What a render decided.
@@ -82,12 +78,6 @@ pub struct Frame {
 }
 
 impl Ui {
-    /// Nothing shown yet.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self::with_profile(Profile::THREE_H)
-    }
-
     /// The same capabilities drive the mode preview and its screen.
     #[must_use]
     pub const fn profile(&self) -> Profile {
@@ -108,6 +98,7 @@ impl Ui {
             last_input: 0,
             band: 0,
             blocked: false,
+            dismissed: None,
         }
     }
 
@@ -120,6 +111,7 @@ impl Ui {
     /// A local input (touch, button, door): wakes the panel and restarts the idle timer.
     /// Network changes do not call this: they change the state silently.
     pub fn input(&mut self, now: u64) {
+        self.dismissed = Some(now);
         self.awake_until = now.saturating_add(WAKE_MS);
         self.last_input = now;
     }
@@ -260,6 +252,21 @@ impl Ui {
             }
         }
         self.blocked = blocked;
+        if blocked
+            || st.update.is_some()
+            || st.net == NetUi::Updating
+            || self.overlay(now).is_some()
+            || self.pairing.is_some()
+            || self.identifying(now)
+            || self.window_left(now).is_some()
+            || st.child_lock
+            || self.boot.is_some_and(|t| now.saturating_sub(t) < BOOT_MS)
+            || !st.powered
+            || st.mode != ModeView::Auto
+            || st.brightness == BrightnessView::Off
+        {
+            self.dismissed = Some(now);
+        }
     }
 
     /// Draw the top layer into `fb` and decide the panel brightness.
@@ -295,17 +302,29 @@ impl Ui {
         } else if let Some(ms) = booting {
             screens::boot(fb, u32::try_from(ms).unwrap_or(0));
             Layer::Boot
+        } else if let Some(page) = &st.air.page
+            && self.dismissed.is_none_or(|t| t < st.air.started)
+            && now < st.air.until
+        {
+            screens::sources::draw(fb, page);
+            Layer::Main
         } else {
-            let level = match self.profile.bar {
-                BarKind::Pm25 => st.pm25.map(|_| band),
-                BarKind::Pm10 | BarKind::Tvoc => st.second,
-            };
-            screens::main_screen(
+            let caption = st
+                .air
+                .changed
+                .filter(|&when| self.dismissed.is_none_or(|t| t < when))
+                .and_then(|when| {
+                    let age = now.saturating_sub(when);
+                    let left = crate::panel::sources::PAGE_MS.saturating_sub(age);
+                    // Fade only the footer. Its three-second interval includes both fades.
+                    let gray = 1 + (age.min(left).min(160) * 14 / 160) as u8;
+                    (left > 0).then_some((&st.air.caption, gray))
+                });
+            screens::with_sources(
                 fb,
                 &MainView {
                     pm25: st.pm25,
-                    bar: self.profile.bar,
-                    lit: level.map_or(0, |l| l.min(3) + 1),
+                    bar: st.air.bar.or_else(|| air_bar(st, band)),
                     mode: st.mode,
                     net: net_icon(st.net, now),
                     lock: st.child_lock,
@@ -315,6 +334,8 @@ impl Ui {
                     rh: st.rh,
                     window: self.window_left(now),
                 },
+                st.air.bound && self.window_left(now).is_none(),
+                caption,
             );
             Layer::Main
         };
@@ -342,6 +363,40 @@ impl Ui {
         }
         Frame { brightness }
     }
+}
+
+// Use the panel's concentration scale for PM10, independently of PM2.5
+// hysteresis and of the Auto controller's speed curves.
+fn air_bar(status: &Status, pm25_band: u8) -> Option<BarView> {
+    let (kind, level) = match status.secondary {
+        Some(SecondaryReading::Pm10(pm)) => (
+            BarKind::Pm10,
+            u8::try_from(BAND_EDGES.iter().take_while(|&&edge| pm > edge).count()).unwrap_or(3),
+        ),
+        Some(SecondaryReading::Coarse(index)) => (
+            BarKind::Coarse,
+            match index {
+                0..=8 => 0,
+                9..=24 => 1,
+                25..=41 => 2,
+                _ => 3,
+            },
+        ),
+        Some(SecondaryReading::Tvoc(index)) => (
+            BarKind::Tvoc,
+            match index {
+                0..=60 => 0,
+                61..=300 => 1,
+                301..=400 => 2,
+                _ => 3,
+            },
+        ),
+        None => (BarKind::Pm25, status.pm25.map(|_| pm25_band)?),
+    };
+    Some(BarView {
+        kind,
+        lit: level + 1,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

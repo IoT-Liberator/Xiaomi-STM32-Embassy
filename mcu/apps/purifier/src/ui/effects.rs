@@ -1,16 +1,20 @@
-//! Apply the independent touch panel's effects on the control task.
+//! Apply the 3H touch panel's effects on the control task. The UI crate arms
+//! RestartFan on release and emits it on the next Touch press. The queued
+//! acknowledgement reaches the interrupt-owned supervisor through motor.rs.
 //! The mailbox carries the resulting state back to the display and indicators.
+//! In `publish_panel`, 3H uses the same `live_status` as the other OLED
+//! boards. See `mcu/crates/ui/src/panel/product.rs` for particle channels.
 use purifier::Appliance;
 
 pub(crate) fn consume(
     app: &mut Appliance,
     mut effect_woke_with: Option<purifier_ui::keys::Effect>,
 ) {
-    let hold = app.link.update_hold();
-    if app.link.take_update_silence() {
+    let hold = app.link().update_hold();
+    if app.link_mut().take_update_silence() {
         crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Silence);
     }
-    match app.link.take_commissioning() {
+    match app.link_mut().take_commissioning() {
         Some(link_service::CommissioningAnswer::Accepted) => {
             defmt::info!("panel: host opens a commissioning window");
         }
@@ -30,7 +34,11 @@ pub(crate) fn consume(
     {
         // The panel ignores keys during an update; an effect queued before it is dropped.
         if !hold {
-            apply_panel(effect, &mut app.ctl, &mut app.link);
+            if matches!(effect, purifier_ui::keys::Effect::FactoryReset) {
+                app.factory_reset();
+            }
+            let (ctl, link) = app.controls();
+            apply_panel(effect, ctl, link);
         }
     }
 }
@@ -80,20 +88,6 @@ fn apply_panel(
         }
         Effect::Unlock => apply_requests(ctl, [Request::SetChildLock(false)].into_iter()),
         Effect::FactoryReset => {
-            let d = purifier_boards::boot_settings();
-            apply_requests(
-                ctl,
-                [
-                    Request::SetChildLock(d.child_lock),
-                    Request::SetMode(d.mode),
-                    Request::SetFanLevel(d.fan_level),
-                    Request::SetFavoriteLevel(d.favorite_level),
-                    Request::SetBuzzer(d.buzzer),
-                    Request::SetBrightness(d.brightness),
-                    Request::SetPower(d.power),
-                ]
-                .into_iter(),
-            );
             link.request_restore();
             // The settings above are written to the EEPROM as any change is.
             defmt::info!("panel: factory reset");
@@ -104,12 +98,27 @@ fn apply_panel(
     }
 }
 
+/// Control-side state for the 3H display mailbox.
+pub(crate) struct PanelPublisher {
+    pub(crate) was_powered: bool,
+    sources: purifier_ui::panel::Presentation,
+}
+
+impl PanelPublisher {
+    pub(crate) fn new(was_powered: bool) -> Self {
+        Self {
+            was_powered,
+            sources: Default::default(),
+        }
+    }
+}
+
 /// Keep presentation side effects out of the decision that sets motor demand.
 pub(crate) fn publish_panel(
     link: &mut link_service::HostLink,
     settings: purifier_core::Settings,
     snap: &link_service::Snapshot,
-    was_powered: &mut bool,
+    presentation: &mut PanelPublisher,
     now_ms: u64,
     hold: bool,
 ) {
@@ -123,13 +132,13 @@ pub(crate) fn publish_panel(
         }
         crate::ui::panel::identify(seconds);
     }
-    if settings.power && !*was_powered {
+    if settings.power && !presentation.was_powered {
         // Stock shows the filter life when the purifier is switched on.
         if let Some(life) = snap.filter {
             crate::ui::panel::note(purifier_ui::Note::FilterLife(life.life_pct));
         }
     }
-    *was_powered = settings.power;
+    presentation.was_powered = settings.power;
     // MIIO 15:12, kept in the EEPROM: 1 shows Fahrenheit.
     let temp_unit = if link.eeprom_values().is_some_and(|s| s.temp_unit == 1) {
         purifier_ui::screens::TempUnit::Fahrenheit
@@ -138,6 +147,7 @@ pub(crate) fn publish_panel(
     };
     let mut shown = purifier_ui::panel::live_status(settings, snap, link, temp_unit);
     shown.original = link.is_original_host(now_ms);
+    presentation.sources.project_link(now_ms, link, &mut shown);
     crate::ui::panel::publish(shown);
 }
 

@@ -23,7 +23,10 @@ pub(crate) static DISPLAY: Signal<CriticalSectionRawMutex, PanelUpdate> = Signal
 
 #[embassy_executor::task]
 pub(crate) async fn display(mut oled: purifier_boards::Oled) {
-    let mut output = PanelOutput::new();
+    let mut output = PanelOutput::new(purifier_ui::Profile::new(
+        purifier::product(crate::MODEL).speeds.manual_rpm.is_some(),
+        &ART,
+    ));
     loop {
         let update = DISPLAY.wait().await;
         let _ = output

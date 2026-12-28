@@ -2,7 +2,7 @@
 //! `runtime/ports.rs` starts tasks on every OLED board. The 3H filter lifetime
 //! comes from EEPROM (`storage/filter.rs` and `storage/eeprom.rs`), the key tone from
 //! `ui/buzzer.rs` and `purifier_boards::BEEP`, and indicators from `ui/indicators.rs`.
-//! The Mb3 arm below describes the generic API.
+//! Output ownership keeps the task and control loop from counting wear twice.
 //! For new models see `mcu/crates/purifier-models/src/lib.rs`. Bind the new
 //! selector below. Reuse an existing Hardware arm for identical electronics.
 //! Wire bindings and speeds live in crates/profiles/src/{wire,lib}.rs.
@@ -37,6 +37,7 @@ pub(crate) enum Indicators {
 
 #[derive(Clone, Copy)]
 pub(crate) enum SensorSchedule {
+    Continuous,
     Periodic { initial_ms: u16 },
     WithPower { lag_ms: u16 },
 }
@@ -52,6 +53,20 @@ pub(crate) struct OutputProfile {
     motor: motor::MotorProfile,
     voice: Voice,
     pub filter: Lifetime,
+    /// An independent interrupt task already implements cancellation and debounce.
+    pub contact_debounced_by_motor: bool,
+    /// Stop the second output rail after a grille interlock.
+    pub switched_rail: bool,
+    /// Minimum-speed start interval required by the drive.
+    pub minimum_start_ms: u16,
+    /// The factory protocol reports an explicit power refusal at an open contact.
+    pub refuse_open: bool,
+    /// Preserve power when accepting factory settings.
+    pub preserve_power: bool,
+    /// Report the target as one of the three preset levels.
+    pub report_speed_level: bool,
+    /// Storage, lamps and sound have independent tasks on this wiring.
+    pub dedicated_output_tasks: bool,
     pub indicators: Indicators,
     pub sensor: SensorSchedule,
     pub treatment: Treatment,
@@ -69,8 +84,15 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 hours: 3500,
                 floor: false,
             },
+            contact_debounced_by_motor: true,
+            switched_rail: false,
+            minimum_start_ms: 0,
+            refuse_open: false,
+            preserve_power: false,
+            report_speed_level: false,
+            dedicated_output_tasks: true,
             indicators: SeparateTask,
-            sensor: Periodic { initial_ms: 0 },
+            sensor: Continuous,
             treatment: None,
         },
         Hardware::Meb1 => OutputProfile {
@@ -80,12 +102,19 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 hours: 8200,
                 floor: false,
             },
+            contact_debounced_by_motor: false,
+            switched_rail: false,
+            minimum_start_ms: 0,
+            refuse_open: false,
+            preserve_power: true,
+            report_speed_level: false,
+            dedicated_output_tasks: false,
             indicators: ThreeColourWithKeys,
             sensor: WithPower { lag_ms: 0 },
             treatment: PlasmaAndUv,
         },
-        Hardware::Mb5 => fourth_generation(motor::MB5, Voice::Four),
-        Hardware::Vb4 => fourth_generation(motor::VB4, Voice::Pro),
+        Hardware::Mb5 => switched_rail(motor::MB5, Voice::Four),
+        Hardware::Vb4 => switched_rail(motor::VB4, Voice::Pro),
         Hardware::Za1 => OutputProfile {
             motor: motor::ZA1,
             voice: Voice::Smartmi,
@@ -93,6 +122,13 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 hours: 3500,
                 floor: true,
             },
+            contact_debounced_by_motor: false,
+            switched_rail: false,
+            minimum_start_ms: 0,
+            refuse_open: false,
+            preserve_power: false,
+            report_speed_level: false,
+            dedicated_output_tasks: false,
             indicators: BandWithKeys,
             sensor: WithPower { lag_ms: 2000 },
             treatment: None,
@@ -100,7 +136,7 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
     }
 }
 
-const fn fourth_generation(motor: motor::MotorProfile, voice: Voice) -> OutputProfile {
+const fn switched_rail(motor: motor::MotorProfile, voice: Voice) -> OutputProfile {
     OutputProfile {
         motor,
         voice,
@@ -108,6 +144,13 @@ const fn fourth_generation(motor: motor::MotorProfile, voice: Voice) -> OutputPr
             hours: 7000,
             floor: false,
         },
+        contact_debounced_by_motor: false,
+        switched_rail: true,
+        minimum_start_ms: 500,
+        refuse_open: true,
+        preserve_power: false,
+        report_speed_level: true,
+        dedicated_output_tasks: false,
         indicators: Indicators::TwoColour,
         sensor: SensorSchedule::Periodic { initial_ms: 4500 },
         treatment: Treatment::Ionizer,

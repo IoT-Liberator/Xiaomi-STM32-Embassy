@@ -48,11 +48,10 @@ proptest! {
     }
 
     #[test]
-    fn the_speed_is_0_exactly_when_off_or_without_a_table(
+    fn fixed_speed_exists_only_in_a_fixed_mode_with_power_and_calibration(
         power in any::<bool>(),
         present in any::<bool>(),
         mode_number in 0u8..4,
-        pm in proptest::option::of(any::<u16>()),
         level in 1u8..=3,
         fav in 0u8..=14,
     ) {
@@ -62,24 +61,18 @@ proptest! {
         s.fan_level = level;
         s.favorite_level = fav;
         let table = present.then(|| SpeedTable::new(raw(), motor()).unwrap());
-        let hz = Controller::new(s, table).demand_hz(0, pm);
-        prop_assert_eq!(hz == 0, !power || !present);
-        if power && present {
+        let hz = Controller::new(s, table)
+            .fixed_demand()
+            .map(purifier_core::profile::Rpm::whole_hz);
+        prop_assert_eq!(
+            hz.is_some(), power && present && matches!(s.mode, Mode::Manual | Mode::Favorite)
+        );
+        if let Some(hz) = hz {
             match s.mode {
-                Mode::Sleep => prop_assert_eq!(hz, 400),
                 Mode::Manual => prop_assert!([600, 1000, 1600].contains(&hz)),
-                Mode::Auto => {
-                    prop_assert!([600, 800, 1000, 1600, 2400, 2600, 2800].contains(&hz));
-                }
-                Mode::Favorite => prop_assert!((400..=2400).contains(&hz)),
+                _ => prop_assert!((400..=2400).contains(&hz)),
             }
         }
-    }
-
-    #[test]
-    fn more_dust_never_slows_auto_down(a in any::<u16>(), b in any::<u16>()) {
-        let mut ctl = controller();
-        prop_assert!(ctl.demand_hz(0, Some(a.min(b))) <= ctl.demand_hz(0, Some(a.max(b))));
     }
 
     #[test]
@@ -88,7 +81,7 @@ proptest! {
         ctl.apply(Request::SetMode(Mode::Favorite)).unwrap();
         let mut hz = |level| {
             ctl.apply(Request::SetFavoriteLevel(level)).unwrap();
-            ctl.demand_hz(0, None)
+            ctl.fixed_demand().unwrap().whole_hz()
         };
         prop_assert!(hz(a.min(b)) <= hz(a.max(b)));
         prop_assert_eq!((hz(0), hz(14)), (400, 2400));
@@ -104,18 +97,18 @@ proptest! {
             0 => t.manual_hz[0] = 0,
             1 => t.sleep_hz = 0,
             2 => t.favorite_hz[3] = 0,
-            3 => t.auto_no_reading_hz = 0,
-            4 => t.auto_steps[0].hz = 0,
+            3 => t.indicator_limits[0] = 0,
+            4 => t.auto_hz[0] = 0,
             5 => t.manual_hz = [600, 500, 1600],
             6 => t.favorite_hz[0] = 2401,
-            _ => t.auto_steps[1].hz = 1,
+            _ => t.auto_hz[1] = 599,
         }
         prop_assert!(SpeedTable::new(t, motor()).is_none());
         let mut t = raw();
-        t.auto_steps[0].pm25_at_least = threshold.saturating_add(1);
+        t.indicator_limits[0] = threshold.max(t.indicator_limits[1]);
         prop_assert!(SpeedTable::new(t, motor()).is_none());
         let mut t = raw();
-        t.auto_steps[2].pm25_at_least = t.auto_steps[1].pm25_at_least;
+        t.indicator_limits[2] = t.indicator_limits[1];
         prop_assert!(SpeedTable::new(t, motor()).is_none());
         prop_assert!(SpeedTable::new(raw(), motor()).is_some());
     }

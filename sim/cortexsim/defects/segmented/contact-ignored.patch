@@ -1,0 +1,7 @@
+--- a/sim/cortexsim/firmware/segmented/src/main.rs
++++ b/sim/cortexsim/firmware/segmented/src/main.rs
+@@ -61,3 +61,3 @@
+         });
+-        state.contact(high(BOARD.door));
++        state.contact(false);
+         inputs.sample_particles(&mut state, now, byte);

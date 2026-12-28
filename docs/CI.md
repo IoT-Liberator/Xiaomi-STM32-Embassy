@@ -1,19 +1,20 @@
 # Continuous integration
 
-The public [workflows](../.github/workflows/) run on Ubuntu 24.04. Each also
-supports manual dispatch. For developer commands and dependencies, see
+The public [workflows](../.github/workflows/) run on Ubuntu 24.04. The
+private comparison uses a restricted runner group. Each workflow supports
+manual dispatch. For developer commands and dependencies, see
 [local validation](LOCAL_VALIDATION.md).
 
 | Workflow | Automatic triggers | Coverage |
 | --- | --- | --- |
-| [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for all boards, host and [artwork generator](../mcu/crates/ui/assets/README.md) tests, 3H Arm build, size, packaging, vectors, boot harness, dependency policies and advisories |
+| [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for the workspace and five OLED boards, host and [particle diagnostics client](../tools/sensor/Cargo.toml) tests, [artwork generator](../mcu/crates/ui/assets/README.md) tests, Arm build, size, packaging, fault-vector and image checks for all five OLED boards, 3H boot harness, dependency policies and advisories |
 | [Stock bootloader emulation](../.github/workflows/stockboot.yml) | Changes to the simulator manifest or lockfile, the loader tests, reference comparison files, the shared scenario harness, the stand-ins or the workflow in a PR or a push to `main`, plus changes to [the bootloader reference](STOCK_BOOTLOADER.md) in a PR | 3H reset and transfer scenarios with the [stand-ins](../sim/standin/README.md). Tests inventory and comparison rules on synthetic data. |
-| [CortexSim simulation](../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | Packed OLED scenarios, ELF register checks, deliberate defects, segmented purifier panel ELFs and Smartmi F0 probe scenarios |
-| [Private OEM comparison](../.github/workflows/oem-comparison.yml) | Manual dispatch on protected `main` only | [Eight purifier profiles](../sim/comparison/README.md) and [six Smartmi references](../sim/f0/comparison/README.md) on an isolated runner. No firmware uploads. |
+| [CortexSim simulation](../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | Packed OLED scenarios, ELF register checks, deliberate defects, segment panel ELFs, fan and humidifier tests, particle diagnostics and candidate UART checks |
+| [Private OEM comparison](../.github/workflows/oem-comparison.yml) | Manual dispatch on protected `main` only | [Eight purifier profiles](../sim/comparison/README.md) and [six Smartmi references](../sim/comparison/smartmi/README.md) on an isolated runner. No firmware uploads. |
 
 ## Simulation coverage
 
-The [CortexSim workflow](../.github/workflows/cortexsim.yml) runs fifteen jobs on
+The [CortexSim workflow](../.github/workflows/cortexsim.yml) runs sixteen jobs on
 every pull request and every push to `main`.
 
 One job per OLED board runs `cargo xtask sim --board <board>`. It packs the image,
@@ -21,14 +22,20 @@ prints its SHA-256 and runs the [scenarios](../sim/cortexsim/README.md) on that
 file. It then runs the [register probe](../mcu/boards/purifier-boards/PORTS.md)
 on that board's release ELF. The eight `defects` jobs share the [deliberate defects](../sim/cortexsim/README.md#deliberate-defects).
 A defect that no longer applies to the sources fails the job. The panel job
-builds the [three segmented purifier profiles](../sim/segmented/README.md)
-for CortexSim. The `f0` job runs the [Smartmi application probe](../sim/f0/README.md)
-and tests the [reference adapter policy](../sim/f0/comparison/README.md)
-with synthetic data. The separate [artwork workspace](../mcu/crates/ui/assets/README.md) gets formatting,
+builds the [three STM32F0 profiles](../sim/cortexsim/firmware/segmented/README.md)
+for CortexSim and runs their [scenarios](../sim/cortexsim/tests/segmented.rs)
+and [deliberate defects](../sim/cortexsim/defects/segmented/). Both the OLED
+and segment jobs run [candidate UART checks](../sim/comparison/candidate.sh)
+with offline and cloud replies. The [fan and humidifier job](../sim/cortexsim/tests/fan_humidifier/main.rs)
+exercises the other simulated application families. Its synthetic rule tests use the
+[Smartmi comparison runner](../sim/comparison/smartmi/README.md). A separate
+[particle diagnostics job](../sim/cortexsim/firmware/particle-diagnostics/test.sh)
+runs the diagnostic firmware and its CortexSim scenarios. The separate
+[artwork workspace](../mcu/crates/ui/assets/README.md) gets formatting,
 Clippy and host tests in the Rust workflow. CI uses no release key and
 publishes no firmware release.
 
-The workspace job keeps the 3H ELF for a week as an artifact, for debugging.
+The workspace job keeps the five OLED ELFs for a week as a debugging artifact.
 **Never install an ELF.** A release requires a [signed copy](IMAGE_FORMAT.md#signed-files)
 of a file [tested on a unit](UNITS.md).
 

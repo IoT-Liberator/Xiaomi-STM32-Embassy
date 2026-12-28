@@ -1,6 +1,8 @@
 //! A reply to `get_down` arrives as a parsed line from `receive.rs`.
 //! `accept_down` records the command. `send_owed` writes its result at the
 //! next transmit poll. A GET reads the current view at that point.
+//! The host supplies the same view to GET and change reports through
+//! `build_property_state` in `link-service/src/host_link/property_state.rs`.
 //! `service91.rs` selects extension values and `wire_value.rs` encodes them.
 
 use super::{Device, DueReply, IdentityLine, IdentityScope, SentLine, UpdateFw};
@@ -16,16 +18,24 @@ use crate::{
 
 impl Device {
     pub(super) fn accept_down(&mut self, parsed: &Parsed) {
+        self.air_request = matches!(parsed, Parsed::AirGet(_) | Parsed::AirSet(..));
         match *parsed {
-            Parsed::DownNone => self.note_exchange(),
+            Parsed::AirGet(piid) => {
+                let mut id = [(0, 0); BATCH_MAX];
+                id[0] = (EXTENSION_SERVICE, piid);
+                self.owe = DueReply::Get { n: 1, id };
+            }
+            Parsed::AirSet(item, text) => {
+                let mut props = [PropertyWrite::EMPTY; BATCH_MAX];
+                props[0] = item;
+                self.queue_set(1, &props, text);
+            }
             Parsed::DownNet(state) => {
-                self.net = Some(state);
-                self.note_exchange();
+                self.network_changed(state);
             }
             Parsed::DownUpdating(percent) => {
-                self.net = Some(NetState::Updating);
+                self.network_changed(NetState::Updating);
                 self.progress.note(percent);
-                self.note_exchange();
             }
             Parsed::DownGet { n, id } => {
                 // Armed from the answer to a read of 91:1 on (`MIIO_EXTENSIONS.md` §2).
@@ -34,11 +44,13 @@ impl Device {
                     .take(usize::from(n))
                     .any(|&pair| pair == (EXTENSION_SERVICE, 1))
                 {
+                    if !self.extended {
+                        self.reported = None;
+                    }
                     self.extended = true;
                     self.ever_armed = true;
                 }
                 self.owe = DueReply::Get { n, id };
-                self.note_exchange();
             }
             Parsed::DownSet { n, ref prop, text } => {
                 self.queue_set(n, prop, text);
@@ -50,29 +62,29 @@ impl Device {
                     code: code::UNKNOWN,
                     settled: false,
                 };
-                self.note_exchange();
             }
             Parsed::DownModelReq => {
                 self.step = IdentityLine::Model;
                 self.announce = IdentityScope::One;
-                self.note_exchange();
             }
             Parsed::DownVersionReq => {
                 if self.version.is_some() {
                     self.step = IdentityLine::Version;
                     self.announce = IdentityScope::One;
                 }
-                self.note_exchange();
             }
             Parsed::DownUnknown => {
                 self.owe = DueReply::Unknown;
-                self.note_exchange();
             }
             Parsed::DownUpdateFw(worded) if !worded || self.profile().takes_update_words => {
                 self.update = UpdateFw::Requested;
                 self.owe = DueReply::None;
             }
-            Parsed::Ok | Parsed::Error | Parsed::Other | Parsed::DownUpdateFw(_) => {}
+            Parsed::DownNone
+            | Parsed::Ok
+            | Parsed::Error
+            | Parsed::Other
+            | Parsed::DownUpdateFw(_) => {}
         }
     }
 
@@ -93,6 +105,18 @@ impl Device {
         }
         match self.owe {
             DueReply::Get { n, id } => write_get(&mut writer, n, &id, view, self.profile).ok()?,
+            DueReply::Hex {
+                piid,
+                ref bytes,
+                len,
+            } => {
+                let value = bytes.get(..usize::from(len))?;
+                writer.str(" 91 ").ok()?;
+                writer.u16(piid).ok()?;
+                writer.str(" 0 \"").ok()?;
+                crate::wire_value::hex_fixed(&mut writer, value).ok()?;
+                writer.str("\"").ok()?;
+            }
             DueReply::Set { n, prop, code, .. } => write_set(&mut writer, n, &prop, &code).ok()?,
             DueReply::Action {
                 siid, aiid, code, ..
@@ -184,7 +208,6 @@ impl Device {
             code: [code::UNKNOWN; BATCH_MAX],
             settled: false,
         };
-        self.note_exchange();
     }
 }
 

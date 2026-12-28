@@ -1,0 +1,27 @@
+[workspace]
+
+[package]
+name = "segmented-sim"
+edition = "2024"
+version = "0.1.0"
+license = "Apache-2.0"
+publish = false
+
+[features]
+mb4 = []
+mb4a = []
+rmb1 = []
+
+[dependencies]
+stm32f0-wiring = { path = "../../../../mcu/boards/stm32f0-wiring" }
+purifier = { path = "../../../../mcu/apps/purifier" }
+purifier-boards = { path = "../../../../mcu/boards/purifier-boards" }
+miot-session = { path = "../../../../mcu/crates/miot-session" }
+drv-sht4x = { path = "../../../../mcu/crates/drivers/sht4x" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = 1

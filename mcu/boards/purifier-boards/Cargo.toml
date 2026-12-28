@@ -19,6 +19,7 @@ polled-io = ["embassy-stm32/time-driver-tim5", "dep:embedded-io"]
 hal = ["dep:embassy-sync", "dep:embassy-executor", "dep:display-core", "dep:embassy-stm32", "dep:embassy-time", "dep:cortex-m", "dep:critical-section", "dep:drv-i2c-v1"]
 
 [dependencies]
+stm32f0-wiring.workspace = true
 drv-i2c-v1 = { workspace = true, optional = true }
 purifier-models.workspace = true
 slot-image.workspace = true

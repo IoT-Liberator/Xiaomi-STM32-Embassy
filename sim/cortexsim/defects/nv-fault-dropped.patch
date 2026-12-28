@@ -2,8 +2,8 @@ Board: mb3
 Suite: settings_memory
 Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use: 91:3 bit 5 missing
 
---- a/mcu/crates/link-service/src/host_link/report_state.rs
-+++ b/mcu/crates/link-service/src/host_link/report_state.rs
+--- a/mcu/crates/link-service/src/host_link/property_state.rs
++++ b/mcu/crates/link-service/src/host_link/property_state.rs
 @@ -30,7 +30,7 @@
              ext_caps |= capabilities::SENSOR_SERIAL;
          }

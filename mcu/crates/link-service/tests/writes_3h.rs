@@ -273,3 +273,53 @@ fn filter_hours_require_a_current_tag_behind_a_closed_door() {
         assert_eq!(link.take_filter_use(), accepted.then_some(36_000));
     }
 }
+
+#[test]
+fn erased_3h_preferences_have_factory_reads_without_writing_or_driving_the_motor() {
+    let mut ctl = ctl();
+    let mut link = new_link();
+    let erased = link_service::EepromValues {
+        speeds: [u32::MAX; 7],
+        filter_max_h: u32::MAX,
+        temp_unit: -1,
+        ..eeprom_values()
+    };
+    link.set_eeprom_values(Some(erased));
+    ready_to_poll(&mut link, &mut ctl);
+    link.on_bytes(
+        3,
+        b"down get_properties 9 1 10 1 10 2 10 3 10 4 10 5 10 6 10 7 10 10 15 12\r",
+        &mut ctl,
+    );
+    assert_eq!(
+        String::from_utf8(pull(&mut link, &ctl, 3)).unwrap(),
+        "result 9 1 0 3500 10 1 0 2150 10 2 0 1900 10 3 0 1600 10 4 0 1300 10 5 0 770 10 6 0 390 10 7 0 2150 10 10 0 14 15 12 0 0\r"
+    );
+    assert_eq!(link.eeprom_values(), Some(&erased));
+    assert!(!link.take_eeprom_values_changed());
+    assert_eq!(ctl.settings().favorite_level, 0);
+    assert!(!ctl.settings().power);
+    link.on_bytes(4, b"ok\r", &mut ctl);
+    let mut now = 4;
+    for (level, rpm) in [(6, 1360), (0, 390), (14, 2150)] {
+        common::deliver_down(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            format!("down set_properties 10 10 {level}\r").as_bytes(),
+        );
+        assert_eq!(pull(&mut link, &ctl, now), b"result 10 10 0\r");
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        common::deliver_down(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down get_properties 10 10 10 7\r",
+        );
+        assert_eq!(
+            pull(&mut link, &ctl, now),
+            format!("result 10 10 0 {level} 10 7 0 {rpm}\r").as_bytes()
+        );
+        link.on_bytes(now, b"ok\r", &mut ctl);
+    }
+}

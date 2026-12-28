@@ -1,10 +1,12 @@
-//! The firmware under test, as `cargo xtask sim` names it: SIM_BOARD is the board, SIM_FILE
-//! the unsigned packer output, and SIM_ELF gives the names of its
-//! symbols and log messages. Without SIM_FILE the program in the ELF runs.
+//! Inputs from `cargo xtask sim`: SIM_PRODUCT is the exact product selector.
+//! SIM_FILE contains the unsigned packed image and SIM_ELF
+//! supplies symbols and log messages. Without SIM_FILE the ELF runs directly.
+//! Packed scenarios use the independently expected reference board for simulation.
 
 use super::{
     log::Log,
-    sim::{Sim, SlotSim, TransferSim},
+    profile::{hz, FIRST_START_MS},
+    sim::{MiioLink, Sim, SlotSim, TransferSim},
 };
 use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
 use cortexsim_purifier::{
@@ -19,16 +21,26 @@ fn read(var: &str) -> Option<Vec<u8>> {
         .map(|p| std::fs::read(&p).unwrap_or_else(|e| panic!("{var}={p}: {e}")))
 }
 
-/// The product selected by xtask retains its own identity on shared hardware.
-pub fn model() -> purifier_models::Model {
-    std::env::var("SIM_BOARD")
-        .expect("SIM_BOARD is not set")
+/// The exact product selected by xtask, used for image and radio identity checks.
+pub fn selected_model() -> purifier_models::Model {
+    // Direct runners using the original xtask environment still pass the
+    // product selector under SIM_BOARD. Never substitute a hardware ID.
+    std::env::var_os("SIM_PRODUCT")
+        .or_else(|| std::env::var_os("SIM_BOARD"))
+        .expect("SIM_PRODUCT is not set")
+        .into_string()
+        .expect("product selector must be UTF-8")
         .parse()
         .expect("no such product")
 }
 
-pub fn board_id() -> &'static str {
-    super::profile::product(model()).board.reference().id()
+/// The reference board expected by the fixture, used for scenario registers
+/// and peripherals. Use `selected_model()` when the test needs the exact selector.
+pub fn reference_board_id() -> &'static str {
+    super::profile::product(selected_model())
+        .board
+        .reference()
+        .id()
 }
 
 /// The packed file. None for a build with a deliberate defect, which is never packed.
@@ -37,8 +49,12 @@ pub fn file() -> Option<Vec<u8>> {
 }
 
 /// The ELF of this board. A scenario of another one does not belong in this run.
-pub fn elf(id: &str) -> Vec<u8> {
-    assert_eq!(board_id(), id, "a scenario of another board");
+pub fn elf(reference_board: &str) -> Vec<u8> {
+    assert_eq!(
+        reference_board_id(),
+        reference_board,
+        "a scenario of another board"
+    );
     read("SIM_ELF").expect("SIM_ELF is not set")
 }
 
@@ -49,7 +65,11 @@ fn board(p: &'static Product, o: ProductOptions) -> ProductBoard {
         return ProductBoard::new(p, &elf, o).expect("board");
     };
     let mut b = ProductBoard::from_transfer(p, &file, o).expect("board");
-    b.elf.symbols = Elf::parse(&elf).expect("ELF").symbols;
+    // Execute the packed bytes. The paired ELF also carries absolute
+    // linker markers such as the two bounds of the simulated stack.
+    let metadata = Elf::parse(&elf).expect("ELF");
+    b.elf.symbols = metadata.symbols;
+    b.elf.markers = metadata.markers;
     b
 }
 
@@ -82,14 +102,33 @@ pub fn transfer_with_tag(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Trans
     })
 }
 
-/// A board with no host on the MIIO link.
+/// No host on the MIIO link. Clean air keeps the Auto demand constant.
 pub fn slot_without_host() -> SlotSim {
-    slot_with(|o| o.host_step_ms = 0)
+    let s = slot_with(|o| o.host_step_ms = 0);
+    s.b.pms.borrow_mut().pm25 = 0;
+    s
 }
 
 /// The MIIO host answers every 20 ms.
 pub fn slot_with_host() -> SlotSim {
     slot_with(|_| {})
+}
+
+/// A constant minimum Auto speed for scenarios that exercise controls other than air quality.
+pub fn slot_with_clean_air() -> SlotSim {
+    let s = slot_with_host();
+    s.b.pms.borrow_mut().pm25 = 0;
+    s
+}
+
+/// The link can come up before the saved ON has been read. Wait for
+/// actual fan drive before testing gestures or events that require power.
+pub fn running_slot() -> SlotSim {
+    let mut s = slot_with_clean_air();
+    s.establish();
+    s.wait_for_clock(hz::LOWEST, FIRST_START_MS)
+        .expect("fan did not start");
+    s
 }
 
 /// Its settings memory is that of a unit that was on, unless the scenario brings its own.

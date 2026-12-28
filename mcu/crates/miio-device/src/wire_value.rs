@@ -163,7 +163,7 @@ pub(crate) fn write_csv(writer: &mut Writer<'_>, fields: &[Option<i32>]) -> Resu
 }
 
 /// Two lower-case hex digits per byte.
-fn hex_fixed(writer: &mut Writer<'_>, bytes: &[u8]) -> Result<(), ()> {
+pub(crate) fn hex_fixed(writer: &mut Writer<'_>, bytes: &[u8]) -> Result<(), ()> {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     for &byte in bytes {
         writer.byte(*DIGITS.get(usize::from(byte >> 4)).ok_or(())?)?;

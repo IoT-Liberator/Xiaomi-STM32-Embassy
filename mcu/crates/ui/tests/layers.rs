@@ -16,7 +16,7 @@ use scene::{MANUAL, PAYLOAD, frame, same, st};
 
 #[test]
 fn the_brightness_follows_the_setting_a_key_and_idle_time() {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut s = st();
     ui.input(0);
     assert_eq!(frame(&mut ui, 1_000, &s).1, Brightness::Bright);
@@ -70,7 +70,7 @@ fn the_brightness_follows_the_setting_a_key_and_idle_time() {
 
 #[test]
 fn a_fault_an_open_door_and_a_code_light_the_panel() {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut s = st();
     s.brightness = BrightnessView::Off;
     s.fault = Some(1);
@@ -90,7 +90,7 @@ fn a_fault_an_open_door_and_a_code_light_the_panel() {
 
 #[test]
 fn identify_blinks_the_panel_until_it_ends_or_stops() {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut s = st();
     // Dark by setting: identify lights it anyway.
     s.brightness = BrightnessView::Off;
@@ -132,7 +132,7 @@ fn identify_blinks_the_panel_until_it_ends_or_stops() {
 
 #[test]
 fn feedback_ends_in_time_and_a_fault_keeps_only_its_own() {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut s = st();
     ui.show(Overlay::Mode(ModeView::Sleep), 0);
     assert!(ui.overlay(1_999).is_some());
@@ -167,18 +167,18 @@ fn feedback_ends_in_time_and_a_fault_keeps_only_its_own() {
 
 #[test]
 fn an_update_is_shown_over_feedback() {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut s = st();
     ui.show(Overlay::Note(Note::ChildLock), 0);
     s.update = Some(Some(10));
     let (fb, _) = frame(&mut ui, 1, &s);
-    let mut plain = Ui::new();
+    let mut plain = Ui::with_profile(purifier_ui::Profile::THREE_H);
     assert!(same(&fb, &frame(&mut plain, 1, &s).0));
 }
 
 #[test]
 fn network_changes_do_not_wake_the_panel() {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
     let mut s = st();
     s.brightness = BrightnessView::Off;
     s.mode = ModeView::Sleep;
@@ -193,7 +193,7 @@ fn burn_in_shift_moves_everything_but_the_qr() {
     let mut s = st();
     s.net = NetUi::Unprovisioned;
     let render = |now: u64, qr: bool| {
-        let mut ui = Ui::new();
+        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
         if qr {
             ui.show_qr(PAYLOAD, MANUAL, 900, now).unwrap();
         }

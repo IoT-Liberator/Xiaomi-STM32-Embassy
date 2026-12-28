@@ -4,8 +4,7 @@
 use super::{control, shared_bus};
 use crate::{health, sensors::climate, storage};
 use embassy_executor::Spawner;
-#[cfg(hardware = "mb3")]
-use embassy_time::Duration;
+#[cfg(not(hardware = "mb3"))]
 use embassy_time::Timer;
 
 #[cfg(not(hardware = "mb3"))]
@@ -42,6 +41,7 @@ pub(crate) async fn start(spawner: Spawner) {
     health::step();
     let uart = ports.take_host();
     let rx = ports.take_particle_rx();
+    let tx = ports.take_particle_tx();
     let reset = ports.take_reader_reset();
     let bus = shared_bus::share!(ports.take_storage());
     #[cfg(any(hardware = "meb1", hardware = "za1"))]
@@ -54,28 +54,23 @@ pub(crate) async fn start(spawner: Spawner) {
         super::identity(cause),
         embassy_time::Instant::now().as_millis(),
     );
-    app.link.set_reboot_cause(cause);
-    app.link.model_state.reset_cause = cause;
+    app.link_mut().set_reboot_cause(cause);
+    app.link_mut().model_state.reset_cause = cause;
+    defmt::info!(
+        "purifier hello: v{} miio ext {}",
+        env!("CARGO_PKG_VERSION"),
+        link_service::EXTENSION_VERSION
+    );
+    spawner.spawn(crate::sensors::particles::uart(rx, tx).expect("particle UART"));
 
     #[cfg(hardware = "mb3")]
     let nv_image = {
         use crate::{
-            sensors::particles,
             storage::filter,
             ui::{button, buzzer, indicators, panel, touch},
         };
         use purifier_storage::layout::mb3::SIZE;
         let oled = ports.take_oled();
-        defmt::info!(
-            "purifier hello: v{} miio ext {}",
-            env!("CARGO_PKG_VERSION"),
-            link_service::EXTENSION_VERSION
-        );
-        spawner.spawn(heartbeat().expect("heartbeat"));
-        spawner.spawn(
-            particles::pm_task(rx, ports.pm_tx.into_task(), ports.sensor.into_task())
-                .expect("spawn PM task"),
-        );
         spawner.spawn(buzzer::beep_task(ports.buzzer).expect("spawn beep task"));
         spawner.spawn(indicators::aqi_led_task(ports.aqi_leds).expect("spawn AQI LED task"));
         spawner
@@ -89,18 +84,14 @@ pub(crate) async fn start(spawner: Spawner) {
     };
     #[cfg(not(hardware = "mb3"))]
     let (mut store, mut panel) = {
-        use crate::{
-            sensors::stream,
-            ui::{display, keys},
-        };
+        use crate::ui::{display, keys};
         ports.oled_reset(true);
         Timer::after_millis(10).await;
         ports.oled_reset(false);
         Timer::after_millis(20).await;
         let panel = display::panel();
         spawner.spawn(display::display(ports.take_oled()).expect("display"));
-        spawner.spawn(stream::particle_rx(rx).expect("particle receiver"));
-        let mut store = storage::Storage::new(bus);
+        let mut store = storage::PrefixSettings::new(bus);
         health::step();
         store.load(&mut app).await;
         spawner.spawn(keys::sample(ports.take_keys(), climate_bus).expect("key sampler"));
@@ -136,6 +127,8 @@ pub(crate) async fn start(spawner: Spawner) {
     control::run(
         uart,
         &mut app,
+        #[cfg(hardware = "mb3")]
+        ports.sensor.into_task(),
         #[cfg(not(hardware = "mb3"))]
         ports,
         #[cfg(not(hardware = "mb3"))]
@@ -144,15 +137,4 @@ pub(crate) async fn start(spawner: Spawner) {
         &mut panel,
     )
     .await;
-}
-
-#[cfg(hardware = "mb3")]
-#[embassy_executor::task]
-async fn heartbeat() {
-    let mut n = 0u32;
-    loop {
-        Timer::after(Duration::from_millis(500)).await;
-        n = n.wrapping_add(1);
-        defmt::info!("heartbeat {}", n);
-    }
 }

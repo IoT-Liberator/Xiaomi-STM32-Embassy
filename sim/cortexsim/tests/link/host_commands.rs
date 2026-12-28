@@ -1,8 +1,15 @@
 //! The MIIO link with a host standing in for the ESP32: identity, the probe of
 //! service 91, requests, a host that falls silent, and garbage on the line.
 
-use crate::harness::{is_version, unit::{Unit, both}};
-use crate::harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
+use crate::harness::{
+    image::slot_with_host,
+    profile::{hz, FIRST_START_MS},
+    sim::{MiioLink, SlotSim},
+};
+use crate::harness::{
+    is_version,
+    unit::{both, Unit},
+};
 
 fn assert_clock_stays_zero(s: &mut SlotSim, ms: u64) {
     for _ in (0..ms).step_by(10) {
@@ -12,11 +19,13 @@ fn assert_clock_stays_zero(s: &mut SlotSim, ms: u64) {
 }
 
 pub fn the_probe_arms_service_91() {
-    let mut s = slot_with_host();
+    let mut s = Unit::startup();
     s.establish();
     let since = s.now_ms();
     s.run(1000);
-    let reports = s.b.host.lines_since("properties_changed 91", since);
+    let reports = s
+        .host()
+        .lines_since(&format!("{} 91", crate::harness::miio::REPORT), since);
     assert!(!reports.is_empty(), "no service 91 report after the probe");
     let version = s.get(91, 5);
     assert!(is_version(&version), "91:5 spelling {version}");
@@ -28,11 +37,16 @@ pub fn a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door() {
     assert_eq!(s.set(2, 5, "3"), 0, "manual mode refused");
     assert_eq!(s.set(2, 4, "3"), 0, "level 3 refused");
     // The first start waits for the EEPROM read-out.
-    s.wait_for_clock(hz::MANUAL[2], FIRST_START_MS).expect("the clock did not reach level 3");
+    s.wait_for_clock(hz::MANUAL[2], FIRST_START_MS)
+        .expect("the clock did not reach level 3");
     s.wait_value(2, 4, "3", 1000, 200).unwrap();
     assert_eq!(s.set(2, 4, "9"), -4005, "expected -4005 for level 9");
     let clock = s.clock();
-    assert_eq!(clock, hz::MANUAL[2], "the clock changed after invalid level");
+    assert_eq!(
+        clock,
+        hz::MANUAL[2],
+        "the clock changed after invalid level"
+    );
     // Requests arrive once per poll: alternate levels 1 and 3 for three
     // seconds and count the clock steps.
     s.b.opts.host_step_ms = 10;
@@ -41,7 +55,9 @@ pub fn a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door() {
     for tick in 0..150u64 {
         if tick % 5 == 0 {
             let level = if (tick / 5) % 2 == 0 { 1 } else { 3 };
-            s.b.host.queue.push_back(format!("down set_properties 2 4 {level}"));
+            s.b.host
+                .queue
+                .push_back(format!("down set_properties 2 4 {level}"));
         }
         s.run(20);
         let c = s.clock();
@@ -50,12 +66,28 @@ pub fn a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door() {
         }
         previous = c;
     }
-    let max_changes = (0..3000).step_by(20).map(|start| times.iter().filter(|&&t| start <= t && t < start + 1000).count()).max().unwrap_or(0);
-    assert!(times.len() >= 3, "the command burst changed the clock only {} times; the rate-limit check would be vacuous", times.len());
+    let max_changes = (0..3000)
+        .step_by(20)
+        .map(|start| {
+            times
+                .iter()
+                .filter(|&&t| start <= t && t < start + 1000)
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(
+        times.len() >= 3,
+        "the command burst changed the clock only {} times; the rate-limit check would be vacuous",
+        times.len()
+    );
     assert!(max_changes <= 2, "rate limit exceeded");
     s.b.set_door(true);
-    s.wait_for_clock(0, 50).expect("the clock did not reach expected value");
-    s.b.host.queue.push_back("down set_properties 2 2 true".into());
+    s.wait_for_clock(0, 50)
+        .expect("the clock did not reach expected value");
+    s.b.host
+        .queue
+        .push_back("down set_properties 2 2 true".into());
     s.b.host.queue.push_back("down set_properties 2 4 3".into());
     assert_clock_stays_zero(&mut s, 500);
 }
@@ -82,7 +114,11 @@ fn online() -> Unit {
 /// Only the 3H retains the request across a brief interruption.
 fn check_after_pulse(u: &mut Unit, before: u32) {
     u.run(1050);
-    assert_eq!(u.clock(), if u.id == "mb3" { before } else { 0 }, "clock after closing");
+    assert_eq!(
+        u.clock(),
+        if u.id == "mb3" { before } else { 0 },
+        "clock after closing"
+    );
 }
 
 pub fn host_loss_keeps_the_fan_running_and_the_interlock_alive() {
@@ -96,7 +132,13 @@ pub fn host_loss_keeps_the_fan_running_and_the_interlock_alive() {
     let after = both!(u, b => b.fan.borrow().fg_pulses);
     assert_eq!(u.clock(), clock, "the clock after host loss");
     assert!(after > before, "tach pulses stopped after host loss");
-    assert!(u.host().lines_since("properties_changed 91", since + 3500).is_empty());
+    assert!(u
+        .host()
+        .lines_since(
+            &format!("{} 91", crate::harness::miio::REPORT),
+            since + 3500
+        )
+        .is_empty());
     u.door(true);
     u.run(50);
     assert_eq!(u.clock(), 0, "door failed to stop the clock");
@@ -141,7 +183,10 @@ fn noisy_opening(u: &mut Unit, clock: u32, pulse: bool) {
         u.run(1);
     }
     let stopped = both!(u, b => b.fan.borrow().last_stop_us);
-    assert!((pressed..=pressed + 50_000).contains(&stopped), "reaction under link garbage exceeded 50 ms");
+    assert!(
+        (pressed..=pressed + 50_000).contains(&stopped),
+        "reaction under link garbage exceeded 50 ms"
+    );
     if !pulse {
         for _ in 0..20 {
             u.run(10);
@@ -168,18 +213,35 @@ pub fn an_open_door_stops_the_fan_under_garbage_on_the_link() {
     u.door(false);
     for _ in 0..105 {
         u.run(10);
-        assert_eq!(u.clock(), 0, "closing the door revived the cancelled request");
+        assert_eq!(
+            u.clock(),
+            0,
+            "closing the door revived the cancelled request"
+        );
     }
     let power = u.ids().power;
     assert_eq!(u.get(power.0, power.1), "false");
     u.on();
-    assert_eq!(u.clock(), clock, "fresh ON did not restore the requested speed");
+    assert_eq!(
+        u.clock(),
+        clock,
+        "fresh ON did not restore the requested speed"
+    );
 }
 
 /// All transfer products support Favorite, including Smartmi without Manual.
 /// Queue commands faster than the motor can accept new nonzero speeds.
 pub fn a_speed_burst_obeys_the_motor_change_interval() {
-    let mut u = Unit::running();
+    for extended in [false, true] {
+        let mut u = Unit::running();
+        if extended {
+            u.establish();
+        }
+        check_speed_burst(u, extended);
+    }
+}
+
+fn check_speed_burst(mut u: Unit, extended: bool) {
     let (siid, piid) = u.ids().favorite;
     let mut previous = u.clock();
     let mut changes = vec![];
@@ -187,7 +249,9 @@ pub fn a_speed_burst_obeys_the_motor_change_interval() {
     for tick in 0..150 {
         if tick % 5 == 0 {
             let level = if tick % 10 == 0 { 1 } else { 9 };
-            u.host().queue.push_back(format!("down set_properties {siid} {piid} {level}"));
+            u.host()
+                .queue
+                .push_back(format!("down set_properties {siid} {piid} {level}"));
         }
         u.run(20);
         let speed = u.clock();
@@ -196,13 +260,26 @@ pub fn a_speed_burst_obeys_the_motor_change_interval() {
             previous = speed;
         }
     }
-    // Polls are at least 200 ms apart. Confirm that accepted requests
-    // outnumber the six changes the motor can make in three seconds.
+    // Factory Smartmi uses 400 ms polls plus a 100 ms result slot.
+    // The negotiated link must still overdrive the 500 ms motor limit.
+    let factory_smartmi = !extended && u.id == "za1";
     let replies = &u.host().results[before..];
-    assert!(replies.len() > 6, "only {} commands", replies.len());
-    assert!(replies.iter().all(|(_, r)| r.split_whitespace().nth(3) == Some("0")), "{replies:?}");
+    if factory_smartmi {
+        assert_eq!(replies.len(), 6, "factory command cadence");
+    } else {
+        assert!(replies.len() > 6, "only {} commands", replies.len());
+    }
+    assert!(
+        replies
+            .iter()
+            .all(|(_, r)| r.split_whitespace().nth(3) == Some("0")),
+        "{replies:?}"
+    );
     assert!(changes.len() >= 3, "too few changes: {changes:?}");
-    assert!(changes.windows(2).all(|p| p[1] - p[0] >= 500), "{changes:?}");
+    assert!(
+        changes.windows(2).all(|p| p[1] - p[0] >= 500),
+        "{changes:?}"
+    );
     u.door(true);
     u.run(10);
     assert_eq!(u.clock(), 0, "stops must bypass the limit");

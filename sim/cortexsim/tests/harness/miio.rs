@@ -3,6 +3,35 @@
 
 use cortexsim_purifier::miio::{tokens, MiioHost};
 
+/// Verbs used by the simulated peer for ordinary MIIO traffic.
+pub const REPORT: &str = "properties_changed";
+pub const EVENT: &str = "event_occured";
+pub const BLE_SET: &str = "ble_config set";
+
+/// Only unsolicited reports. The peer's value history also includes GET
+/// replies, so it cannot establish that a property was announced.
+pub fn reported_properties(lines: &[(u64, String)]) -> Vec<((u32, u32), String)> {
+    let mut reports = Vec::new();
+    for (_, line) in lines {
+        let mut words = line.split_ascii_whitespace();
+        if words.next() != Some(REPORT) {
+            continue;
+        }
+        let fields = tokens(&words.collect::<Vec<_>>());
+        let (triples, remainder) = fields.as_chunks::<3>();
+        assert!(
+            !triples.is_empty() && remainder.is_empty(),
+            "invalid property report"
+        );
+        for triple in triples {
+            let service = triple[0].parse().expect("numeric service");
+            let property = triple[1].parse().expect("numeric property");
+            reports.push(((service, property), triple[2].clone()));
+        }
+    }
+    reports
+}
+
 /// Build the same command for the candidate and original peers.
 pub fn read_property(siid: u32, piid: u32) -> String {
     format!("down get_properties {siid} {piid}")
@@ -22,8 +51,7 @@ pub trait MiioLink {
     /// with a host that has not probed service 91.
     fn check_startup(&mut self) {
         self.wait_line("get_down", 4000, 0).unwrap();
-        let text = self.host().lines_since("", 0).join("\r");
-        super::profile::assert_startup(&text);
+        super::profile::assert_startup(&self.host().lines);
     }
 
     /// Answer the next poll with `line`; the `result` line that follows within two seconds.
@@ -46,26 +74,44 @@ pub trait MiioLink {
     #[track_caller]
     fn get(&mut self, siid: u32, piid: u32) -> String {
         let r = self.ask(&read_property(siid, piid));
-        let t = tokens(&r.split(' ').skip(1).collect::<Vec<_>>());
-        if t[2] == "0" {
-            t[3].clone()
-        } else {
-            t[2].clone()
+        let body = r
+            .strip_prefix(&format!("result {siid} {piid} "))
+            .expect("wrong GET address");
+        let fields = tokens(&body.split_ascii_whitespace().collect::<Vec<_>>());
+        match fields.as_slice() {
+            [code, value] if code == "0" => value.clone(),
+            [code] if code != "0" => code.clone(),
+            _ => panic!("invalid GET reply for {siid}:{piid}"),
         }
     }
     /// The code of the answer, 0 for a value that was taken.
     #[track_caller]
     fn set(&mut self, siid: u32, piid: u32, value: &str) -> i64 {
         let r = self.ask(&write_property(siid, piid, value));
-        r.split(' ').nth(3).unwrap().parse().unwrap()
+        r.strip_prefix(&format!("result {siid} {piid} "))
+            .expect("wrong SET address")
+            .trim_end()
+            .parse()
+            .expect("invalid SET status")
     }
     /// Require the device to accept a property write.
     #[track_caller]
     fn change(&mut self, siid: u32, piid: u32, value: &str) {
-        assert_eq!(self.set(siid, piid, value), 0, "{siid}:{piid} {value} refused");
+        assert_eq!(
+            self.set(siid, piid, value),
+            0,
+            "{siid}:{piid} {value} refused"
+        );
     }
     /// Read `siid piid` every `every` ms until it equals `expected`. How long that took.
-    fn wait_value(&mut self, siid: u32, piid: u32, expected: &str, limit: u64, every: u64) -> Result<u64, String> {
+    fn wait_value(
+        &mut self,
+        siid: u32,
+        piid: u32,
+        expected: &str,
+        limit: u64,
+        every: u64,
+    ) -> Result<u64, String> {
         let t0 = self.now_ms();
         let mut last = String::new();
         while self.now_ms() - t0 <= limit {
@@ -75,7 +121,9 @@ pub trait MiioLink {
             }
             self.run(every);
         }
-        Err(format!("{siid}:{piid} is {last:?}, not {expected:?}, after {limit} ms"))
+        Err(format!(
+            "{siid}:{piid} is {last:?}, not {expected:?}, after {limit} ms"
+        ))
     }
     /// The time of the first such event after `since`.
     fn wait_event(&mut self, siid: u32, eiid: u32, limit: u64, since: u64) -> Result<u64, String> {

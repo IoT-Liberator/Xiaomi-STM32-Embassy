@@ -1,17 +1,13 @@
 //! Which rule gives the demand (`docs/AUTO_CURVE.md`, section 4), its dead band and its ramp.
 use super::{Y, params};
-use purifier_core::curve::{CurveParams, CurveSet, STOCK_X};
+use purifier_core::curve::{CurveParams, CurveSet, PM25_ANCHORS};
 use purifier_core::demand_ramp::{Active, Inputs, Layer, Row};
 
 fn active(y: [u16; 6]) -> Active {
-    Active {
-        x: STOCK_X,
-        y,
-        auto_no_reading: 1_000,
-    }
+    Active { x: PM25_ANCHORS, y }
 }
 
-fn inputs(now_ms: u64, mean_x10: Option<u16>) -> Inputs {
+fn inputs(now_ms: u64, pm25_x10: Option<u16>) -> Inputs {
     Inputs {
         now_ms,
         inhibit: false,
@@ -20,8 +16,8 @@ fn inputs(now_ms: u64, mean_x10: Option<u16>) -> Inputs {
         set: Some(CurveSet::Auto),
         params: CurveParams::AUTO_DEFAULT,
         active: Some(active(Y)),
-        mean_x10,
-        stepped: 1_600,
+        pm25_x10,
+        fixed: 1_600,
         floor: 0,
     }
 }
@@ -99,30 +95,30 @@ fn coarse_particles_hold_auto_up_but_not_above_the_cap() {
 }
 
 #[test]
-fn without_a_mean_auto_runs_the_capped_no_reading_speed_and_sleep_the_lowest() {
+fn without_a_reading_auto_and_sleep_run_the_lowest_speed() {
     let mut layer = Layer::new();
     let base = inputs(0, None);
-    assert_eq!(Layer::row(&base), Row::AutoNoMean);
+    assert_eq!(Layer::row(&base), Row::AutoNoReading);
     let (out, _) = run(&mut layer, base, 0, 60_000);
-    assert_eq!(out.demand, 1_000);
+    assert_eq!(out.demand, 390);
     let capped = Inputs {
         params: params(100, 0, 1),
         ..base
     };
     let (out, _) = run(&mut layer, capped, 60_100, 60_000);
-    assert_eq!(out.demand, 770, "min(auto_no_reading, cap)");
+    assert_eq!(out.demand, 390);
     let sleep = Inputs {
         set: Some(CurveSet::Sleep),
         params: CurveParams::SLEEP_DEFAULT,
         ..base
     };
-    assert_eq!(Layer::row(&sleep), Row::SleepNoMean);
+    assert_eq!(Layer::row(&sleep), Row::SleepNoReading);
     let (out, _) = run(&mut layer, sleep, 120_200, 60_000);
     assert_eq!(out.demand, 390);
 }
 
 #[test]
-fn manual_and_an_inactive_curve_keep_the_speed_of_the_table() {
+fn manual_keeps_its_speed_and_auto_without_calibration_stops() {
     let mut layer = Layer::new();
     let manual = Inputs {
         set: None,
@@ -130,13 +126,13 @@ fn manual_and_an_inactive_curve_keep_the_speed_of_the_table() {
     };
     assert_eq!(Layer::row(&manual), Row::Manual);
     assert_eq!(layer.step(&manual).demand, 1_600);
-    let stepped = Inputs {
+    let uncalibrated = Inputs {
         active: None,
         ..inputs(0, Some(500))
     };
-    assert_eq!(Layer::row(&stepped), Row::Stepped);
-    let out = layer.step(&stepped);
-    assert_eq!((out.demand, out.curve_target, out.ramp_cmd), (1_600, 0, 0));
+    assert_eq!(Layer::row(&uncalibrated), Row::Uncalibrated);
+    let out = layer.step(&uncalibrated);
+    assert_eq!((out.demand, out.curve_target, out.ramp_cmd), (0, 0, 0));
 }
 
 #[test]
@@ -144,7 +140,7 @@ fn a_curve_entered_from_manual_starts_at_the_manual_speed() {
     let mut layer = Layer::new();
     let manual = Inputs {
         set: None,
-        stepped: 1_000,
+        fixed: 1_000,
         ..inputs(0, Some(0))
     };
     layer.step(&manual);
@@ -161,7 +157,7 @@ fn a_curve_entered_from_manual_starts_at_the_manual_speed() {
     // A manual demand above y₅ is limited to y₅.
     let mut layer = Layer::new();
     layer.step(&Inputs {
-        stepped: 3_000,
+        fixed: 3_000,
         ..manual
     });
     assert_eq!(layer.step(&inputs(10, Some(0))).ramp_cmd, 2_150);
@@ -193,7 +189,7 @@ fn the_ramp_never_overshoots_and_takes_the_specified_time() {
     }
     assert_eq!(ticks, 176);
     let down = Inputs {
-        mean_x10: Some(0),
+        pm25_x10: Some(0),
         ..base
     };
     let mut ticks = 0;
@@ -252,7 +248,7 @@ fn the_dead_band_holds_small_moves_of_the_target() {
     let (out, now) = run(
         &mut layer,
         Inputs {
-            mean_x10: Some(103),
+            pm25_x10: Some(103),
             ..base
         },
         now + 100,
@@ -263,7 +259,7 @@ fn the_dead_band_holds_small_moves_of_the_target() {
     let (out, _) = run(
         &mut layer,
         Inputs {
-            mean_x10: Some(150),
+            pm25_x10: Some(150),
             ..base
         },
         now + 100,
@@ -289,23 +285,17 @@ fn a_lower_cap_lowers_at_once() {
 fn the_ramp_rises_again_after_a_descent() {
     let mut layer = Layer::new();
     layer.step(&Inputs {
-        active: None,
-        stepped: 1_600,
+        set: None,
+        fixed: 1_600,
         ..inputs(0, None)
     });
-    let quiet = Inputs {
-        active: Some(Active {
-            auto_no_reading: Y[0],
-            ..active(Y)
-        }),
-        ..inputs(0, None)
-    };
+    let quiet = inputs(0, None);
     let (out, now) = run(&mut layer, quiet, 5, 40_000);
     assert_eq!(out.demand, Y[0]);
     let (out, _) = run(
         &mut layer,
         Inputs {
-            mean_x10: Some(600),
+            pm25_x10: Some(600),
             ..quiet
         },
         now + 5,

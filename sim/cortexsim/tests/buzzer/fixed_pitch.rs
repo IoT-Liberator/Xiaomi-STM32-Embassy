@@ -1,6 +1,11 @@
 //! The 3H's buzzer, by the waveform on PC8 (TIM8_CH3). It sounds while the pin toggles.
 
-use crate::harness::{image::slot_with_host, peripherals::key_events_between, profile::hz, sim::{MiioLink, SlotSim}};
+use crate::harness::{
+    image::{slot_with_clean_air, slot_with_host},
+    peripherals::key_events_between,
+    profile::hz,
+    sim::{MiioLink, SlotSim},
+};
 
 const BOOT_EXTRA_MS: u64 = 4000;
 
@@ -18,18 +23,27 @@ fn silent(s: &mut SlotSim, ms: u64, step: u64, msg: &str) {
     let v = s.sample_buzzer(ms, step);
     if v.contains(&true) {
         let b = s.b.buzzer.borrow();
-        let h: Vec<_> = b.history.iter().rev().take(4).map(|(t, w)| ((*t as i64 - t0 as i64) / 1_000_000, w.freq_hz() as u32)).collect();
-        panic!("{msg}: samples {v:?}; last changes (us from the window, Hz) {h:?}; log tail {:?}", s.log().iter().rev().take(4).collect::<Vec<_>>());
+        let h: Vec<_> = b
+            .history
+            .iter()
+            .rev()
+            .take(4)
+            .map(|(t, w)| ((*t as i64 - t0 as i64) / 1_000_000, w.freq_hz() as u32))
+            .collect();
+        panic!(
+            "{msg}: samples {v:?}; last changes (us from the window, Hz) {h:?}; log tail {:?}",
+            s.log().iter().rev().take(4).collect::<Vec<_>>()
+        );
     }
 }
 
 #[test]
-fn the_buzzer_is_silent_at_startup_and_chirps_at_3100_hz() {
+fn the_buzzer_is_silent_at_startup_and_chirps_at_2445_hz() {
     let mut s = slot_with_host();
     silent(&mut s, 1000, 10, "sounded at startup");
     let (psc, arr) = (s.read32(0x4001_0428), s.read32(0x4001_042C));
     let hz = 56e6 / ((psc + 1) as f64 * (arr + 1) as f64);
-    assert!((3090.0..=3110.0).contains(&hz), "wrong frequency {hz}");
+    assert!((2444.0..=2447.0).contains(&hz), "wrong frequency {hz}");
     // And on the pin: the first chirp's tone.
     s.button(true);
     let mut f = 0.0;
@@ -41,7 +55,7 @@ fn the_buzzer_is_silent_at_startup_and_chirps_at_3100_hz() {
         }
     }
     s.button(false);
-    assert!((3090.0..=3110.0).contains(&f), "pin tone {f} Hz");
+    assert!((2444.0..=2447.0).contains(&f), "pin tone {f} Hz");
 }
 
 #[test]
@@ -49,15 +63,31 @@ fn a_button_chirps_without_a_link_and_with_buzzer_enabled() {
     let mut s = slot_with_host();
     s.run(300);
     let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
-    assert!((8..=18).contains(&n), "offline chirp duration incorrect ({n})");
+    assert!(
+        (18..=22).contains(&n),
+        "offline chirp duration incorrect ({n})"
+    );
     s.establish();
     s.change(5, 1, "true");
     let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
-    assert!((8..=18).contains(&n), "enabled chirp duration incorrect ({n})");
+    assert!(
+        (18..=22).contains(&n),
+        "enabled chirp duration incorrect ({n})"
+    );
     // The chirp length on the pin, exactly.
     let b = s.b.buzzer.borrow();
-    let last_on = b.history.iter().rev().find(|h| matches!(h.1, cortexsim_core::f4::Wave::Periodic { .. })).unwrap().0;
-    eprintln!("chirp: {} us of tone", b.toggling_ps(last_on, u64::MAX) / 1_000_000);
+    let last_on = b
+        .history
+        .iter()
+        .rev()
+        .find(|h| matches!(h.1, cortexsim_core::f4::Wave::Periodic { .. }))
+        .unwrap()
+        .0;
+    let duration_us = b.toggling_ps(last_on, u64::MAX) / 1_000_000;
+    assert!(
+        (97_000..=103_000).contains(&duration_us),
+        "chirp lasted {duration_us} µs"
+    );
 }
 
 #[test]
@@ -66,8 +96,14 @@ fn buzzer_setting_suppresses_chirps_but_not_presses() {
     s.establish();
     s.change(5, 1, "false");
     let before = s.key_counts();
-    assert!(!press_back_and_sample(&mut s).contains(&true), "chirp despite disabled setting");
-    assert!(!key_events_between(before, s.key_counts()).is_empty(), "the press was not recognised");
+    assert!(
+        !press_back_and_sample(&mut s).contains(&true),
+        "chirp despite disabled setting"
+    );
+    assert!(
+        !key_events_between(before, s.key_counts()).is_empty(),
+        "the press was not recognised"
+    );
 }
 
 #[test]
@@ -115,21 +151,26 @@ fn update_hold_silences_the_panel() {
     assert_eq!(s.b.reset_log.len(), 1, "no system reset after update_fw");
     assert_eq!(s.read32(0x0800_8000) & 0xFF, 1, "flag byte not programmed");
     assert_eq!(s.read32(0xE000_ED08), 0, "VTOR not at its reset value");
-    assert_eq!(s.read32(0x4000_0C2C), 0xFFFF_FFFF, "TIM5 ARR not at its reset value");
+    assert_eq!(
+        s.read32(0x4000_0C2C),
+        0xFFFF_FFFF,
+        "TIM5 ARR not at its reset value"
+    );
     assert!(!s.buzzer_sounding());
 }
 
 #[test]
 fn the_fan_clock_is_unchanged_by_buzzer_requests() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.establish();
-    s.wait_for_clock(hz::AUTO, 4000).expect("fan did not start");
+    s.wait_for_clock(hz::LOWEST, 4000)
+        .expect("fan did not start");
     s.change(5, 1, "true");
     s.button(true);
     s.run(100);
     s.button(false);
     for _ in 0..50 {
         s.run(10);
-        assert_eq!(s.clock(), hz::AUTO);
+        assert_eq!(s.clock(), hz::LOWEST);
     }
 }

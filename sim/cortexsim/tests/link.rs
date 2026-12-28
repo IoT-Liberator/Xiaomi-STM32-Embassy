@@ -1,10 +1,10 @@
 //! MIIO startup, commands, settings retention and host loss.
 mod harness;
 
-#[path = "link/host_commands.rs"]
-mod host_commands;
 #[path = "link/contact_events.rs"]
 mod contact_events;
+#[path = "link/host_commands.rs"]
+mod host_commands;
 #[path = "link/start_and_link.rs"]
 mod start_and_link;
 
@@ -24,6 +24,7 @@ crate::scenarios! { [mb3] {
 } }
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
+    host_commands::the_probe_arms_service_91,
     host_commands::host_loss_keeps_the_fan_running_and_the_interlock_alive,
     host_commands::an_open_door_stops_the_fan_under_garbage_on_the_link,
     host_commands::a_short_door_pulse_under_link_noise_preserves_the_contact_policy,
@@ -46,7 +47,7 @@ mod areas {
 }
 
 mod unanswered {
-    crate::scenarios! { [mb5, vb4, za1] {
+    crate::scenarios! { [meb1, mb5, vb4, za1] {
         contact_events::an_unanswered_contact_event_gets_three_attempts,
     } }
 }

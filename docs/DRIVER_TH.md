@@ -1,14 +1,19 @@
 # Temperature and humidity sensors
 
-All [purifier profiles](PURIFIER_PROFILES.md) read two big-endian words from
+The five [OLED profiles](PURIFIER_PROFILES.md) and the simulated
+[4 Lite](PINMAP_RMB1.md) read two big-endian words from
 I²C address `0x44`. Each word has its own CRC-8 (polynomial `0x31`, initial
 value `0xFF`). The [shared decoder types](../mcu/crates/drivers/sensirion/src/lib.rs)
 use tenths of a degree Celsius and tenths of a percent RH. A bad CRC rejects
 the entire pair.
 
+Neither 3C revision has a configured climate sensor. The
+[4 Lite simulator](../sim/cortexsim/firmware/segmented/README.md) exercises
+climate data and CRC recovery separately from the OLED MIIO paths below.
+
 | Profile | Climate bus, SCL/SDA | Sensor protocol | Conversion wait | MIIO temperature / RH |
 | --- | --- | --- | --- | --- |
-| [3H](PINMAP_AC-M6-B01.md) | I2C1 PB6/PB7 | SHT3x periodic | Separate start step | `3:8` / `3:7` |
+| [3H](PINMAP_MB3.md) | I2C1 PB6/PB7 | SHT3x periodic | Separate start step | `3:8` / `3:7` |
 | [Elite](PINMAP_MEB1.md) | I2C3 PA8/PC9 | SHT4x single shot | 20 ms | `3:7` / `3:1` |
 | [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | SHT4x single shot | 10 ms | `3:7` / `3:1` |
 | [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | SHT4x single shot | 10 ms | `3:7` / `3:1` |
@@ -30,13 +35,13 @@ zero. SHT4x humidity is clamped to 0…1000 after conversion.
 | SHT4x 4 and 4 Pro | `(t * 1750 - 450 * 65535) / 65535` | `(h * 125 / 65535 - 6) * 10` |
 
 The SHT3x and the 4 family SHT4x decoders reject either raw word equal to
-`0xFFFF`. Elite keeps CRC-valid full-scale readings. The [MIIO adapter](../mcu/crates/link-service/src/host_link/report_state.rs)
+`0xFFFF`. Elite keeps CRC-valid full-scale readings. The [MIIO adapter](../mcu/crates/link-service/src/host_link/property_state.rs)
 rounds RH to the nearest whole percent. MIIO temperature stays in Celsius
 when the display selects Fahrenheit.
 
 ## Polling and recovery
 
-One [climate task](../mcu/apps/purifier/src/sensors/climate.rs) runs on every model. It asks
+One [climate task](../mcu/apps/purifier/src/sensors/climate.rs) runs on every OLED model. It asks
 the [sensor](../mcu/crates/purifier-sensors/src/climate.rs) and waits a second.
 
 - **3H and Smartmi:** the first step sends `21 26`. Each later step sends `E0 00` followed

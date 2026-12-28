@@ -1,4 +1,5 @@
-//! Workspace development commands. Task::Build calls cargo::build in cargo.rs.
+//! Workspace development commands. From mcu/, .cargo/config.toml expands
+//! `cargo xtask` to this binary. Task::Build calls `cargo::build` in cargo.rs.
 //! Every OLED selector builds apps/purifier/src/main.rs. On 3H the loader
 //! first enters apps/purifier/src/boot/slot_entry.rs, then the common startup.
 mod board;

@@ -8,7 +8,7 @@ revision as the [Rust firmware scenarios](../cortexsim/README.md).
 
 ## Original firmware startup
 
-[The startup test](startup.rs) runs each selected image for 8 s of virtual
+[The startup test](../comparison/purifiers/main.rs) runs each selected image for 8 s of virtual
 time with a simulated host. It requires zero resets and checks that the
 expected `model` line, `mcu_version` with four decimal digits and a
 `get_down` poll occur in that order. The test checks the version format
@@ -50,7 +50,7 @@ test outcomes, numeric observations, firmware versions and digests.
 It has no network client. Never give an untrusted build access to the
 images or credentials.
 
-The [input reader](startup/source.rs) expects the variables below for each
+The [input reader](../comparison/purifiers/source.rs) expects the variables below for each
 selected profile. Substitute its uppercase ID for `MB4`. Take the expected
 digest from the approved manifest independently of the input file. OpenSSL
 hashes the bytes used in the simulation. The harness checks the original
@@ -73,18 +73,23 @@ cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test
 PEMU_COMPARE=1 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb4 --nocapture
 ```
 
-[One script](startup/scenario.rs) drives both sides with an H44 particle
-sensor at 74 µg/m³, a synthetic radio peer and fresh memory. After startup
+[One script](../comparison/purifiers/scenario.rs) drives both sides with an H44 particle
+sensor at 74 µg/m³, a synthetic radio peer and the board model's initial
+memory. On 3H the settings marker is valid and the wear counter is erased.
+The [UART oracle](../comparison/purifiers/uart.rs) checks two separate runs per image,
+with the peer answering `cloud` and `offline`. See the [contract and
+deliberate differences](../comparison/README.md#factory-radio-over-uart). After startup
 it requests power, waits 18 s, checks readback and samples the Auto clock.
 It opens the filter compartment for 1.5 s before querying power, then
 recloses it for 2 s and checks for unintended starts. The readings are
 command signals in a model. They do not measure mechanical stopping time
 or certify the independent motor protection deadline.
 
-Each pair also exercises an explicit restart and normal stop. Each
-must produce the same signal after a contact stop and after a normal
-ON and OFF command. On 4 Pro 0027 and Smartmi 0021 the original idle command measures 2 Hz. The candidate
-must gate the clock at 0 Hz. The report names this intentional difference.
+Each pair also exercises an explicit restart and normal stop. The oracle
+checks the clock after the contact stop and after the normal ON and OFF
+sequence against independent expectations. On 4 Pro 0027 and Smartmi 0021
+the original idle command measures 2 Hz. The candidate must gate the clock
+at 0 Hz. The report names this intentional difference.
 It does not establish how a real motor driver responds to 2 Hz.
 
 The two 3C revisions and 4 Lite run on CortexSim's STM32F030C8 model.
@@ -92,12 +97,19 @@ Their exact silicon and electrical behaviour still require a bench check.
 Only the [simulator ELF](../cortexsim/lib.rs) receives the reserved SRAM
 marker. The original transfer receives no marker.
 
-The [oracle](startup/oracle.rs) evaluates each observation independently.
+The [oracle](../comparison/purifiers/oracle.rs) evaluates each observation against the
+[measured expectations for the product](../comparison/purifiers/profiles.rs).
+The [comparison runner](../comparison/purifiers/main.rs) uses the independent
+[board profile](../cortexsim/tests/harness/profile.rs) to select the full-flash
+and slot loader for 3H hardware. Other boards use the product selector to
+look up the CortexSim device. Every selector needs its own reference identity
+and UART expectations, even when two products share a pin map.
+
 A candidate failure always fails the comparison. A new original failure,
 an uncertain simulator result or a stale exception also fails it.
 A confirmed original defect may yield `OEM_EXPECTED_FAIL` only when
-the [registry](startup/exceptions.rs) matches the profile, board revision,
-region, firmware version, file digest, scenario, expected value and actual
+the [registry](../comparison/purifiers/exceptions.rs) matches the profile, board revision,
+region, firmware version, file digest, network state, scenario, expected value and actual
 value. Include a reproducible procedure, evidence and reason with every
 entry. A passing result on the same board revision and region flags an
 obsolete entry for review, including after a version change.

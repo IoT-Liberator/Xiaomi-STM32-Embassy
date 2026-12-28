@@ -1,11 +1,11 @@
-//! Contact events on the transfer products. Elite has no contact event.
+//! Contact events on the transfer products. Elite sends 9:4 for the lower door.
 //! Smartmi sends 9:2. The 4 and 4 Pro distinguish the lower door from the lid.
 use crate::harness::unit::{Contact, MiioLink, Unit};
 use cortexsim_purifier::miio::EventAnswer;
 
 fn opening(contact: Contact) -> Option<u32> {
-    match (crate::harness::image::board_id(), contact) {
-        ("meb1", Contact::Door) => None,
+    match (crate::harness::image::reference_board_id(), contact) {
+        ("meb1", Contact::Door) => Some(4),
         ("za1", Contact::Door) => Some(2),
         ("mb5" | "vb4", Contact::Door) => Some(3),
         ("mb5" | "vb4", Contact::Lid) => Some(4),
@@ -50,7 +50,14 @@ pub fn a_contact_present_at_start_is_not_an_opening() {
         u.run(2000);
         count(&mut u, 0, None, 0);
         if matches!(u.id, "mb5" | "vb4") {
-            assert_eq!(u.get(9, 6), if contact == Contact::Lid { "false" } else { "true" });
+            assert_eq!(
+                u.get(9, 6),
+                if contact == Contact::Lid {
+                    "false"
+                } else {
+                    "true"
+                }
+            );
         }
     }
 }
@@ -59,7 +66,16 @@ pub fn an_unanswered_contact_event_gets_three_attempts() {
     for &contact in Contact::fitted() {
         let event = opening(contact);
         let mut u = Unit::running();
-        u.host().event_answers.insert((9, event.unwrap()), EventAnswer::None);
+        // A stock host receives no offline events on Elite and Smartmi.
+        // Confirm delivery of the cloud token with a subsequent power read.
+        u.host().network = "cloud".into();
+        u.host()
+            .queue
+            .push_back("down MIIO_net_change cloud".into());
+        assert_eq!(u.get(2, 1), "true");
+        u.host()
+            .event_answers
+            .insert((9, event.unwrap()), EventAnswer::None);
         let since = u.now_ms();
         contact.set(&mut u, true);
         u.run(6000);

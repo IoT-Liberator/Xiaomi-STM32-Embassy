@@ -97,3 +97,23 @@ proptest! {
         prop_assert_eq!(answers.last().map(|a| a.0), Some(0x1F));
     }
 }
+
+#[test]
+fn short_and_full_measurement_answers_have_distinct_payload_lengths() {
+    // A valid 0B reply alone establishes neither the full layout nor a channel.
+    let short = [0x16, 0x02, 0x0b, 0x07, 0xd6];
+    let mut full = vec![0x16, 0x35, 0x0b];
+    let payload: Vec<u8> = (0..52).collect();
+    full.extend_from_slice(&payload);
+    full.push(full.iter().fold(0u8, |sum, byte| sum.wrapping_sub(*byte)));
+    assert_eq!(full.len(), 56);
+    let mut bytes = short.to_vec();
+    bytes.extend_from_slice(&full);
+    assert_eq!(parse(&bytes), [(0x0b, vec![7]), (0x0b, payload)]);
+    let mut parser = AnswerParser::new();
+    let mut identity = Identity::default();
+    for answer in bytes.into_iter().filter_map(|b| parser.push(b)) {
+        assert!(!identity.take(&answer));
+    }
+    assert_eq!(identity, Identity::default());
+}

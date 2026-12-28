@@ -34,6 +34,7 @@ crate::scenarios! { [meb1] {
 } }
 
 crate::scenarios! { [mb5, vb4, za1] {
-    page_mark::the_unit_gives_way_to_its_loader_on_request_after_failed_starts_and_without_a_host,
+    page_mark::the_unit_gives_way_to_its_loader_on_request_or_after_failed_starts,
+    page_mark::radio_silence_never_marks_a_page_for_the_loader,
     handover::a_stop_during_the_hand_over_does_not_count,
 } }

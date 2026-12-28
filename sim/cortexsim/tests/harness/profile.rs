@@ -44,11 +44,24 @@ pub fn product(model: Model) -> Product {
 }
 
 /// Check the first exchange before the companion probes service 91.
-pub fn assert_startup(text: &str) {
-    let model = product(super::image::model()).model_line;
+pub fn assert_startup(lines: &[(u64, String)]) {
+    let model = product(super::image::selected_model()).model_line;
     let expected = format!("model {model}");
-    assert!(text.split('\r').any(|line| line == expected), "missing {expected} in {text}");
-    assert!(!text.contains(" 91 "), "service 91 before the probe: {text}");
+    assert!(
+        lines.iter().any(|(_, line)| line == &expected),
+        "missing {expected}"
+    );
+    let reports = super::miio::reported_properties(lines);
+    assert!(
+        !reports.iter().any(|((service, _), _)| *service == 91),
+        "service 91 report before the probe"
+    );
+    assert!(
+        !lines.iter().any(|(_, line)| line
+            .strip_prefix(super::miio::EVENT)
+            .is_some_and(|args| args.split_ascii_whitespace().next() == Some("91"))),
+        "service 91 event before the probe"
+    );
 }
 
 type Property = (u32, u32);
@@ -59,7 +72,6 @@ enum Properties {
 }
 
 pub struct Expected {
-    pub spare_ram: u32,
     pub motor_irq: u32,
     pub power_bytes: std::ops::Range<usize>,
     pub air_treatment_pins: &'static [(u8, u8)],
@@ -68,17 +80,14 @@ pub struct Expected {
     pub set_filter_hours: Property,
     pub cleaned_air: [Property; 2],
     pub speed_per_hz: u32,
-    pm25: [i32; 6],
     speeds: [i32; 6],
 }
 
 pub fn expected(id: &str) -> Expected {
-    const FOUR_PM: [i32; 6] = [0, 20, 35, 55, 100, 150];
     const SPI4: u32 = 84;
     const SPI3: u32 = 51;
     match product(id.parse::<Model>().expect("board selector")).board {
         Hardware::Mb3 => Expected {
-            spare_ram: 0x2001_0000,
             motor_irq: SPI4,
             power_bytes: super::image::POWER_WORD..super::image::POWER_WORD + 4,
             air_treatment_pins: &[],
@@ -87,11 +96,9 @@ pub fn expected(id: &str) -> Expected {
             set_filter_hours: (9, 2),
             cleaned_air: [(13, 1), (13, 2)],
             speed_per_hz: 1,
-            pm25: [0, 35, 75, 115, 150, 250],
             speeds: [97, 192, 325, 400, 475, 537],
         },
         Hardware::Meb1 => Expected {
-            spare_ram: 0x2001_0000,
             motor_irq: SPI4,
             power_bytes: 0..1,
             air_treatment_pins: &[(2, 11), (1, 3)],
@@ -100,11 +107,9 @@ pub fn expected(id: &str) -> Expected {
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
             speed_per_hz: 4,
-            pm25: FOUR_PM,
             speeds: [470, 900, 1150, 1250, 1400, 1700],
         },
         Hardware::Mb5 => Expected {
-            spare_ram: 0x2000_4000,
             motor_irq: SPI3,
             power_bytes: 0x4c..0x50,
             air_treatment_pins: &[(2, 13)],
@@ -113,11 +118,9 @@ pub fn expected(id: &str) -> Expected {
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
             speed_per_hz: 4,
-            pm25: FOUR_PM,
             speeds: [450, 900, 1050, 1250, 1500, 2000],
         },
         Hardware::Vb4 => Expected {
-            spare_ram: 0x2000_4000,
             motor_irq: SPI3,
             power_bytes: 0x4c..0x50,
             air_treatment_pins: &[(2, 13)],
@@ -126,11 +129,9 @@ pub fn expected(id: &str) -> Expected {
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
             speed_per_hz: 4,
-            pm25: FOUR_PM,
             speeds: [490, 860, 900, 1050, 1360, 1650],
         },
         Hardware::Za1 => Expected {
-            spare_ram: 0x2000_4000,
             motor_irq: SPI3,
             power_bytes: 0x1e0..0x1e1,
             air_treatment_pins: &[],
@@ -139,7 +140,6 @@ pub fn expected(id: &str) -> Expected {
             set_filter_hours: (9, 2),
             cleaned_air: [(13, 1), (13, 2)],
             speed_per_hz: 4,
-            pm25: [0, 20, 35, 40, 55, 150],
             speeds: [420, 640, 1250, 1410, 1700, 2150],
         },
     }
@@ -174,7 +174,7 @@ impl Unit {
     /// PM2.5 and speed in the units reported by the board.
     pub fn anchors(&self) -> ([i32; 6], [i32; 6]) {
         let p = self.expected();
-        (p.pm25, p.speeds)
+        ([0, 20, 35, 55, 100, 150], p.speeds)
     }
 
     pub fn ids(&self) -> Ids {
@@ -234,8 +234,6 @@ pub const FIRST_START_MS: u64 = 3000;
 
 /// Fan clocks of the image, Hz: a quarter of the speed in rpm.
 pub mod hz {
-    /// Auto with the simulated sensor at rest, corrected to 50 µg/m³.
-    pub const AUTO: u32 = 192;
     /// Sleep, also Auto in clean air and without a reading.
     pub const LOWEST: u32 = 97;
     /// Manual levels 1 to 3.

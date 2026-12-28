@@ -1,13 +1,13 @@
 # Image formats and boot addresses
 
-A transfer file has a board-specific envelope. The first vector in the
-file is the initial stack pointer. The next is the Thumb reset entry.
+A transfer file has a board-specific envelope. The first two words of the vector table are the initial stack pointer
+and the Thumb reset entry.
 The address used to start the application and the offset of its first
 vector within the file are separate quantities.
 
 | Selector | First vector in file | First vector in MCU flash | Transfer format |
 | --- | ---: | --- | --- |
-| [mb3](PINMAP_AC-M6-B01.md) | 512 | `0x0800C200` | 3H slot with 512-byte header |
+| [mb3](PINMAP_MB3.md) | 512 | `0x0800C200` | 3H slot with 512-byte header |
 | [meb1](PINMAP_MEB1.md) | 8 | `0x08008000` | Two header words, application and trailing CRC |
 | [mb5](PINMAP_MB5.md) | 0 | `0x08008000` | 227,330 bytes, padded payload and six check bytes |
 | [vb4](PINMAP_VB4.md) | 0 | `0x08008000` | Same envelope as 4, different linked peripherals |

@@ -1,6 +1,6 @@
 # Smartmi Air Purifier pin map (za1)
 
-[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_AC-M6-B01.md) · [Elite](PINMAP_MEB1.md) · [4](PINMAP_MB5.md) · [4 Pro](PINMAP_VB4.md)
+[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_MB3.md) · [Elite](PINMAP_MEB1.md) · [4](PINMAP_MB5.md) · [4 Pro](PINMAP_VB4.md)
 
 **`zhimi.airpurifier.za1` · stock MCU 0021 · application vectors `0x08002000`.**
 The original configures **29 GPIOs** (confirmed). The simulated GD32F30x board uses STM32F103RE
@@ -74,10 +74,10 @@ TRISE values of 60 / 300 / 60 after the clock switch.
 
 ## Buses and panel
 
-- USART2 carries MIIO. UART4 (GD32 UART3) receives H44
-  [particle frames](DRIVER_PMS.md). Stock cycles PA15 under timer control.
-  Its electrical effect on the sensor
-  remains uncertain. Rust holds PA15 low in the model.
+- USART2 carries MIIO. UART4 (GD32 UART3) carries
+  [particle frames and commands](DRIVER_PMS.md). Both stock and Rust
+  drive PA15 on the sensor schedule. Its electrical effect on the sensor
+  remains uncertain.
 - The [panel service](PANEL_INPUT.md) handles five-byte gestures from
   USART1 separately from the PC7 and PC15 buttons. PC7 powers on, advances
   the mode or powers off on a hold. PC15 selects display brightness.
@@ -102,3 +102,11 @@ and contact interrupts. See [board checks](../mcu/boards/purifier-boards/PORTS.m
 for reproduction and [simulation tests](../sim/cortexsim/README.md)
 for application behavior. These are simulator results. Physical wiring,
 external bias, motor response and connector order require separate evidence.
+
+## Particle UART evidence
+
+The 0021 pin configuration enables UART4 TX and RX. The original did
+not follow changes in the injected H43 readings during the observation
+window. Rust applies the [common Cubic exchange](DRIVER_PMS.md#h43-identity-and-calibration)
+on PC10/PC11. PA15 follows its power schedule. The shared UART pinout
+with Xiaomi 4 does not qualify a recovery pulse on this board.

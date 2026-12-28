@@ -1,5 +1,5 @@
-//! Service 91 through [`HostLink`] (`docs/MIIO_EXTENSIONS.md`): the pairing code, the curve writes
-//! with their result codes, the fault mask and the capability bits.
+//! Service 91 through [`HostLink`]. See `docs/MIIO_EXTENSIONS.md` for the
+//! installed version, pairing code, curve writes, fault mask and capabilities.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -16,12 +16,12 @@ use purifier_core::{Controller, Mode, Settings};
 
 const CODE: &str = "MT:Y.K9042C00KA0648G00";
 
-/// Exercise the real downlink parser, the pending GET and the complete reply.
-/// Follow the installed identity from apps/purifier/src/runtime.rs through
-/// crates/link-service/src/version.rs to host_link/report_state.rs. The test supplies
-/// the bytes that boards/purifier-boards/src/boot/update_entry.rs reads on 3H.
-/// In crates/miio-device/src, device/receive.rs admits a reply during Wait::Down
-/// and device/downlink.rs queues the GET parsed by line.rs.
+/// The fixture supplies the MSIG bytes read from flash on 3H. The production
+/// startup passes the same decoded fields to `FwVersion::running`.
+/// `Rig::ask` waits for `get_down`, feeds the CR-terminated GET through
+/// `HostLink::on_bytes`, then pulls the reply through `HostLink::poll_tx`.
+/// That exercises `line::parse`, `Device`'s pending GET and the formatting of
+/// the 91:5 version chosen from the `Service91` property state.
 #[test]
 fn get_version_uses_the_slot_before_the_workspace_and_build() {
     const GET: &str = "down get_properties 91 5";
@@ -331,6 +331,16 @@ fn curve_writes_reach_the_controller_and_stale_ones_are_refused() {
     assert_eq!(
         rig.set(33, &format!("{generation},2,-")),
         "result 91 33 -4005\r"
+    );
+}
+
+#[test]
+fn calibrated_curve_reports_boot_parameters_without_a_write() {
+    let mut rig = Rig::new(true);
+    let response = rig.ask("down get_properties 91 30");
+    assert!(
+        response.contains(",1,0,100,0,5,0,100,0,0,-,0,0"),
+        "{response}"
     );
 }
 

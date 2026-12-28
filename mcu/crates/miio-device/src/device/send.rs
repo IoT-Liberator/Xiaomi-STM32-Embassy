@@ -2,14 +2,18 @@
 //! pending command replies first through `downlink.rs`.
 
 use super::{Device, IdentityLine, Phase, Query, SentLine, Wait};
-use crate::profile::Profile;
 use crate::profile::Startup;
+use crate::profile::{Profile, RadioInfo};
 use crate::service91::Service91Report;
 use crate::text::{Writer, write_line};
 use crate::wire_value::{WireValue, write_csv, write_value};
 use crate::{
     DeviceState, EXTENSION_SERVICE, POLL_MS, REPLY_MS, SERVICE91_REPORT_MIN_MS, TIME_RETRY_MS,
 };
+
+// The factory radio traces sample polls every 20 ms. A task
+// delayed within that slot must retain its phase for the next poll.
+const FACTORY_SLOT_MS: u64 = 20;
 
 impl Device {
     pub(super) fn send_model(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
@@ -89,12 +93,35 @@ impl Device {
         Some(n)
     }
 
-    pub(super) fn send_poll(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if !matches!(self.step, IdentityLine::Ready) || now_ms < self.next_poll {
+    pub(super) fn send_poll(
+        &mut self,
+        now_ms: u64,
+        powered: bool,
+        out: &mut [u8],
+    ) -> Option<usize> {
+        if !matches!(self.step, IdentityLine::Ready) || now_ms < self.next_poll_ms() {
             return None;
         }
         let n = write_line(out, |w| w.str("get_down"))?;
-        self.next_poll = now_ms.saturating_add(POLL_MS);
+        let period = if powered {
+            self.profile
+                .active_poll_ms
+                .unwrap_or(self.profile.factory_poll_ms)
+        } else {
+            self.profile.factory_poll_ms
+        };
+        // A probe can select the extended cadence in the reply to this poll.
+        // A redraw can span several control passes. Advance from the
+        // scheduled instant, unless a whole slot was lost to other traffic.
+        // In that case restart here without a catch-up burst.
+        let base =
+            if !self.extended && now_ms.saturating_sub(self.factory_poll_at) < FACTORY_SLOT_MS {
+                self.factory_poll_at
+            } else {
+                now_ms
+            };
+        self.factory_poll_at = base.saturating_add(period);
+        self.extended_poll_at = now_ms.saturating_add(POLL_MS);
         self.arm(Wait::Down {
             deadline: now_ms.saturating_add(REPLY_MS),
         });
@@ -107,22 +134,19 @@ impl Device {
         view: &DeviceState,
         out: &mut [u8],
     ) -> Option<usize> {
-        if !matches!(self.step, IdentityLine::Ready) || now_ms < self.report_retry_at {
-            return None;
-        }
-        self.report_retry_owed = false;
-        // Compare only the values the peer actually acknowledged. A mapped
-        // tachometer, for example, is reported even though v17 only reads it.
-        if let Some(previous) = &self.reported
-            && self.profile.reports().all(|&(_, field)| {
-                self.profile.value(field, previous) == self.profile.value(field, view)
-            })
+        if !matches!(self.step, IdentityLine::Ready)
+            || !self.publishes()
+            || now_ms < self.report_retry_at
         {
             return None;
         }
+        self.report_retry_owed = false;
+        if !self.extended {
+            return self.send_factory(now_ms, view, out);
+        }
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
-            if !write_report(w, view, self.profile)? {
+            if !write_report(w, view, self.profile, self.reported.as_ref())? {
                 return Err(());
             }
             Ok(())
@@ -130,6 +154,32 @@ impl Device {
         self.pending_report = Some(*view);
         self.arm_ack(now_ms, SentLine::Report);
         Some(n)
+    }
+
+    /// Drop the acknowledgement baseline when a reading disappears or its
+    /// sensor changes. A delayed ACK must not restore the retired baseline.
+    pub(super) fn forget_unavailable_particles(&mut self, view: &DeviceState) {
+        let sensor_changed = self.service91_report_kind != view.service91.sensor_kind;
+        self.service91_report_kind = view.service91.sensor_kind;
+        if self.extended && (sensor_changed || view.model_state.coarse.is_none()) {
+            for state in self
+                .reported
+                .iter_mut()
+                .chain(self.pending_report.iter_mut())
+            {
+                state.model_state.coarse = None;
+            }
+        }
+        for report in
+            core::iter::once(&mut self.service91_reported).chain(self.service91_pending.as_mut())
+        {
+            if sensor_changed || view.service91.pm1.is_none() {
+                report.pm1 = None;
+            }
+            if sensor_changed || view.service91.pm10.is_none() {
+                report.pm10 = None;
+            }
+        }
     }
 
     /// `properties_changed` with the service 91 values that changed, on a line of its own, while
@@ -171,7 +221,8 @@ impl Device {
         let curve = due.curve.and(view.service91.curve);
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
-            for (piid, value) in [(3, due.faults), (10, due.pm1), (11, due.pm10)] {
+            let [(_, pm1), (_, pm10)] = crate::PARTICLE_REPORT_IDS;
+            for (piid, value) in [(3, due.faults), (pm1, due.pm1), (pm10, due.pm10)] {
                 if let Some(value) = value {
                     w.sp()?;
                     w.u16(EXTENSION_SERVICE)?;
@@ -196,25 +247,41 @@ impl Device {
         Some(n)
     }
 
-    /// `net` once, then `time posix`. This controller has no use for the time; it asks because
-    /// the original firmware does.
+    /// Optional factory queries never take priority over a poll or reply.
     pub(super) fn send_query(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
-        if !matches!(self.step, IdentityLine::Ready) {
+        if !matches!(self.step, IdentityLine::Ready) || now_ms < self.time_at {
             return None;
         }
-        if now_ms < self.time_at {
-            return None;
-        }
-        if self.query == Query::Net {
-            let n = write_line(out, |w| w.str("net"))?;
-            self.query = Query::Time;
-            self.arm_ack(now_ms, SentLine::Net);
-            self.time_at = now_ms;
-            return Some(n);
-        }
-        let n = write_line(out, |w| w.str("time posix"))?;
-        self.time_at = now_ms.saturating_add(TIME_RETRY_MS);
-        self.arm_ack(now_ms, SentLine::Time);
+        let (text, sent, next) = match self.query {
+            Query::Mac => (
+                "mac",
+                SentLine::Mac,
+                if self.profile.radio_info == RadioInfo::MacAndCountry {
+                    Query::Country
+                } else {
+                    Query::Net
+                },
+            ),
+            Query::Country => ("country_code", SentLine::Country, Query::Net),
+            Query::Net => ("net", SentLine::Net, Query::Time),
+            Query::Time => {
+                if self.profile.radio_info != RadioInfo::Clock
+                    || self.net != Some(crate::NetState::Cloud)
+                {
+                    self.time_at = u64::MAX;
+                    return None;
+                }
+                ("time posix", SentLine::Time, Query::Time)
+            }
+        };
+        let n = write_line(out, |w| w.str(text))?;
+        self.time_at = if self.query == Query::Time {
+            now_ms.saturating_add(TIME_RETRY_MS)
+        } else {
+            now_ms
+        };
+        self.query = next;
+        self.arm_ack(now_ms, sent);
         Some(n)
     }
 
@@ -230,26 +297,36 @@ impl Device {
     }
 }
 
+pub(super) fn write_property(
+    writer: &mut Writer<'_>,
+    (siid, piid): crate::profile::Address,
+    value: WireValue,
+) -> Result<(), ()> {
+    writer.sp()?;
+    writer.u16(siid)?;
+    writer.sp()?;
+    writer.u16(piid)?;
+    writer.sp()?;
+    write_value(writer, value)
+}
+
 fn write_report(
     writer: &mut Writer<'_>,
     view: &DeviceState,
     profile: &Profile,
+    previous: Option<&DeviceState>,
 ) -> Result<bool, ()> {
     let mut any = false;
-    let mut push = |(siid, piid), value: Option<WireValue>| -> Result<(), ()> {
-        if let Some(spell) = value {
-            writer.sp()?;
-            writer.u16(siid)?;
-            writer.sp()?;
-            writer.u16(piid)?;
-            writer.sp()?;
-            write_value(writer, spell)?;
+    profile.reports().try_for_each(|&(key, field)| {
+        let value = profile.value(field, view);
+        if previous.is_some_and(|p| profile.value(field, p) == value) {
+            return Ok(());
+        }
+        if let Some(value) = value {
+            write_property(writer, key, value)?;
             any = true;
         }
-        Ok(())
-    };
-    profile
-        .reports()
-        .try_for_each(|&(key, field)| push(key, profile.value(field, view)))?;
+        Ok::<(), ()>(())
+    })?;
     Ok(any)
 }

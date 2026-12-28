@@ -3,9 +3,13 @@
 //! the resulting shutdown.
 
 use super::deadline_timer::Deadline;
-use super::{image::slot_without_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
+use super::{
+    image::slot_without_host,
+    profile::{hz, FIRST_START_MS},
+    sim::{MiioLink, SlotSim},
+};
 
-pub const DEMAND_HZ: u32 = hz::AUTO;
+pub const DEMAND_HZ: u32 = hz::LOWEST;
 pub const RECORD: u32 = 0x2003_FFF0;
 
 pub fn prepare_fault() -> (SlotSim, Deadline) {
@@ -19,23 +23,20 @@ pub fn record(s: &SlotSim) -> u32 {
     s.read32(RECORD)
 }
 
-pub fn start_healthy_fan(s: &mut SlotSim, failure: &str) {
+pub fn wait_for_fan_start(s: &mut SlotSim, failure: &str) {
     // The first start waits for the EEPROM read-out.
     if let Err(e) = s.wait_for_clock(DEMAND_HZ, FIRST_START_MS) {
         panic!("{failure}: {e}");
     }
+}
+
+pub fn start_healthy_fan(s: &mut SlotSim, failure: &str) {
+    wait_for_fan_start(s, failure);
     s.run(300);
 }
 
-/// The healthy mark needs an answer from the host: stand in for it.
-fn answer_the_host(s: &mut SlotSim) {
-    s.host_start();
-    let now = s.now_ms();
-    s.wait_line("get_down", 4000, now).unwrap();
-}
-
+/// Wait for the supervisor to qualify the boot with the radio still absent.
 pub fn wait_for_fault_healthy_mark(s: &mut SlotSim) {
-    answer_the_host(s);
     for _ in (0..5000).step_by(50) {
         if record(s) == 0xB07A_00FF {
             return;
@@ -92,7 +93,11 @@ fn go_to(s: &mut SlotSim, address: u32) {
 
 /// Fail like `None.expect(text)` there.
 fn panic_with(s: &mut SlotSim, text: &str) {
-    let expect = s.b.elf.symbols.iter().find(|x| x.2.contains("option") && x.2.ends_with("expect_failed"));
+    let expect =
+        s.b.elf
+            .symbols
+            .iter()
+            .find(|x| x.2.contains("option") && x.2.ends_with("expect_failed"));
     let expect = expect.expect("the panic of expect()").0;
     let (words, name) = (SPARE + 0x40, "test");
     for (i, b) in text.bytes().enumerate() {
@@ -102,7 +107,10 @@ fn panic_with(s: &mut SlotSim, text: &str) {
         s.write8(words + 0x20 + i as u32, b);
     }
     // The place in the source: file name, its length, line, column.
-    for (i, w) in [words + 0x20, name.len() as u32, 1, 1].into_iter().enumerate() {
+    for (i, w) in [words + 0x20, name.len() as u32, 1, 1]
+        .into_iter()
+        .enumerate()
+    {
         s.write32(words + 4 * i as u32, w);
     }
     let r = &mut s.b.mcu.cpu.regs.r;

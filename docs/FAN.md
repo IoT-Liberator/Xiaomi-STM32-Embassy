@@ -50,7 +50,7 @@ the different defaults with erased and absent memory.
 | 4 | 100% | 81–100% |
 
 Follow the [wind model](../mcu/apps/fan/src/wind.rs) and
-[UART tests for settings and countdowns](../sim/f0/scenarios/fan.rs).
+[UART tests for settings and countdowns](../sim/cortexsim/tests/fan_humidifier/fan.rs).
 
 ### Panel actions
 
@@ -63,7 +63,7 @@ gear while running. A swing action toggles oscillation while running. Lock
 inhibits both actions. A decoded stop still cancels power and the timer under
 lock.
 
-The [panel scenarios](../sim/f0/scenarios/panel.rs) use virtual inputs and leave
+The [panel scenarios](../sim/cortexsim/tests/fan_humidifier/panel.rs) use virtual inputs and leave
 physical button identity, polarity and hold thresholds open.
 
 ## Radio property reference
@@ -92,7 +92,7 @@ property pairs.
 | Temperature | — | `7 7`, read-only Celsius to one decimal place |
 
 Each line below ends with a carriage return on the wire. The exchanges are taken
-from the [candidate fan scenarios](../sim/f0/scenarios/fan.rs).
+from the [candidate fan scenarios](../sim/cortexsim/tests/fan_humidifier/fan.rs).
 
 ### ZA3 and ZA4
 
@@ -121,7 +121,7 @@ down get_properties 4 3 6 8 2 1
 result 4 3 0 42 6 8 0 74 2 1 0 false
 ```
 
-The [batch tests](../sim/f0/scenarios/fan.rs) also exercise repeated IDs and
+The [batch tests](../sim/cortexsim/tests/fan_humidifier/fan.rs) also exercise repeated IDs and
 report invalid values with status `-4003`, while keeping valid writes in order.
 The shared link commits the writes only if the full reply fits. A legacy named
 speed write while off returns `error "device_poweroff" -6011`. ZA5 mode, swing,
@@ -131,34 +131,34 @@ angle and delay writes while off return item status `-4004`.
 
 | Situation | Candidate behavior | Scenario |
 | --- | --- | --- |
-| Reset after setting speed, mode, swing, angle and indicators | Restores saved preferences. Starts off with no timer on every revision. Legacy buzzer level 1 restores as 2. ZA5 0018 can restore a lock saved while running. ZA5 0024 clears it. | [Storage and restart](../sim/f0/scenarios/storage.rs) |
-| Storage disappears, returns or loses power during a write | Preserves current settings during an outage. On recovery, merges accepted edits with the usable saved record. An interrupted write leaves the last complete usable record available. | [Storage recovery](../sim/f0/scenarios/storage.rs) |
-| ZA5 sensor absent or a frame fails validation | Reports climate unavailable until a valid sample arrives. A rejected frame clears stale readings. Tests exercise address NACK, both CRC bytes and recovery. | [Climate scenarios](../sim/f0/scenarios/climate.rs) |
-| Injected stall while running | Cancels power and the off delay. The link retries the notification when its acknowledgment is lost. Legacy emits `event fault "motor_stuck"`. ZA5 emits `event_occured 6 1 6 "stuck"` with the protocol spelling. | [Fault scenarios](../sim/f0/scenarios/decision.rs) |
+| Reset after setting speed, mode, swing, angle and indicators | Restores saved preferences. Starts off with no timer on every revision. Legacy buzzer level 1 restores as 2. ZA5 0018 can restore a lock saved while running. ZA5 0024 clears it. | [Storage and restart](../sim/cortexsim/tests/fan_humidifier/storage.rs) |
+| Storage disappears, returns or loses power during a write | Preserves current settings during an outage. On recovery, merges accepted edits with the usable saved record. An interrupted write leaves the last complete usable record available. | [Storage recovery](../sim/cortexsim/tests/fan_humidifier/storage.rs) |
+| ZA5 sensor absent or a frame fails validation | Reports climate unavailable until a valid sample arrives. A rejected frame clears stale readings. Tests exercise address NACK, both CRC bytes and recovery. | [Climate scenarios](../sim/cortexsim/tests/fan_humidifier/climate.rs) |
+| Injected stall while running | Cancels power and the off delay. The link retries the notification when its acknowledgment is lost. Legacy emits `event fault "motor_stuck"`. ZA5 emits `event_occured 6 1 6 "stuck"` with the protocol spelling. | [Fault scenarios](../sim/cortexsim/tests/fan_humidifier/decision.rs) |
 
-The storage harness uses a [simulated journal](../sim/f0/src/storage.rs).
+The storage harness uses a [simulated journal](../sim/cortexsim/firmware/fan_humidifier/src/storage.rs).
 Reproducing saved behavior in that harness leaves the physical EEPROM layout and
 write timing open. An injected stall supplies a diagnosis. The feedback signal,
 scale and trip thresholds still require bench measurement.
 
 ## Reproduce the checks
 
-From `mcu/`, run the host tests and the F0 scenarios. The second command needs
+From `mcu/`, run the host tests and the fan and humidifier scenarios. The second command needs
 the `thumbv6m-none-eabi` target and runs the fan scenarios within the shared
 CortexSim suite.
 
 ```sh
 cargo test --locked -p fan -p fan-boards
-cargo test --release --locked --manifest-path ../sim/cortexsim/Cargo.toml --test f0
+cargo test --release --locked --manifest-path ../sim/cortexsim/Cargo.toml --test fan_humidifier
 ```
 
-The [OEM comparison guide](../sim/f0/comparison/README.md) lists the fixed UART
+The [OEM comparison guide](../sim/comparison/smartmi/README.md) lists the fixed UART
 oracles, boot conditions and verdicts by revision. Reference execution starts at
 the application vectors without the original loader. After a strict timer
 diagnostic or an interrupted UART frame, even a matching reply remains
-[`EMULATOR_UNCERTAIN`](../sim/f0/comparison/README.md#timer-sensitivity).
+[`EMULATOR_UNCERTAIN`](../sim/comparison/smartmi/README.md#timer-sensitivity).
 
-The [comparison notes](../sim/f0/comparison/differences.md#za5-timing-and-batches)
+The [comparison notes](../sim/comparison/smartmi/differences.md#za5-timing-and-batches)
 describe intentional candidate behavior for ZA5 restart, invalid sensor frames
 and batches that end in OFF.
 

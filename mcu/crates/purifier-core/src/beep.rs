@@ -1,4 +1,4 @@
-//! When the buzzer of the 3H sounds.
+//! Buzzer requests from controls and power transitions.
 use crate::Instant;
 
 /// Duration in milliseconds.

@@ -1,6 +1,4 @@
-//! Filter wear accounting. The remaining life and the weighted sum are
-//! calculated as in the 3H's original firmware 17.
-//! Where the original gives -1 for an exhausted filter, we report 0 percent.
+//! Shared filter wear and the EEPROM-backed remaining life counter.
 
 /// Wear incurred per running second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,7 +12,7 @@ pub enum Wear {
 }
 
 impl Wear {
-    /// 3H v17 coefficients expressed as half seconds per running second.
+    /// Half seconds charged per running second.
     #[must_use]
     pub const fn half_seconds(self) -> u32 {
         match self {
@@ -23,45 +21,18 @@ impl Wear {
             Self::Heavy => 4,
         }
     }
-}
 
-/// PM2.5 classes that decide the wear of a running second, as v17 does: its class is the
-/// PM2.5 band, one of six between five thresholds.
-/// Each periodic pass counts classes 0–1 as light, 2–3 as medium and 4–5 as
-/// heavy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WearBands {
-    light_max: u16,
-    medium_max: u16,
-}
-impl WearBands {
-    /// From the five band thresholds (stock 35, 75, 115, 150, 250): light up to the second
-    /// threshold, medium up to the fourth, heavy above. `None` unless the two used thresholds
-    /// are nonzero and ordered.
+    /// Each running second consumes 1, 1.5 or 2 seconds of filter life.
+    /// Without a qualified channel, a moving fan still incurs base wear.
     #[must_use]
-    pub const fn from_thresholds(thresholds: [u16; 5]) -> Option<Self> {
-        let [_, light_max, _, medium_max, _] = thresholds;
-        if light_max == 0 || light_max > medium_max {
-            None
-        } else {
-            Some(Self {
-                light_max,
-                medium_max,
-            })
-        }
-    }
-    /// The wear of one second: `None` while the fan is stopped. Without a PM2.5 value v17's
-    /// class is 0 (it raises a zero reading to 1, below every threshold), so light.
-    #[must_use]
-    pub const fn classify(&self, running: bool, pm25: Option<u16>) -> Option<Wear> {
+    pub const fn from_band(running: bool, band: Option<u8>) -> Option<Self> {
         if !running {
             return None;
         }
-        Some(match pm25 {
-            None => Wear::Light,
-            Some(pm) if pm <= self.light_max => Wear::Light,
-            Some(pm) if pm <= self.medium_max => Wear::Medium,
-            Some(_) => Wear::Heavy,
+        Some(match band {
+            None | Some(0..=2) => Self::Light,
+            Some(3..=4) => Self::Medium,
+            _ => Self::Heavy,
         })
     }
 }

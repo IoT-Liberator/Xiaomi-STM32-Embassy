@@ -32,8 +32,7 @@ fn handler_stopped_the_timer(s: &SlotSim, d: &mut Deadline) {
 
 fn fault_before_mark_requests_reset(fault: Fault) {
     let (mut s, _d) = prepare_fault();
-    start_healthy_fan(&mut s, "fan did not start");
-    s.run(1000);
+    wait_for_fan_start(&mut s, "fan did not start");
     assert_eq!(record(&s), 0xB07A_01FE, "wrong record");
     inject_fault(&mut s, fault);
     wait_for_stop(&mut s, "clock did not stop within 50 ms");
@@ -64,8 +63,7 @@ fn three_faulting_starts_end_in_the_loader_window() {
     for expected in [0xB07A_01FEu32, 0xB07A_02FD, 0xB07A_03FC] {
         let resets = s.b.reset_log.len();
         enter_through_the_stand_in_loader(&mut s);
-        start_healthy_fan(&mut s, "fan did not start");
-        s.run(1000);
+        wait_for_fan_start(&mut s, "fan did not start");
         assert_eq!(record(&s), expected, "wrong record");
         inject_fault(&mut s, Fault::Panic);
         wait_for_stop(&mut s, "clock did not stop within 50 ms");
@@ -147,6 +145,7 @@ fn a_fault_silences_the_buzzer() {
     wait_for_fault_healthy_mark(&mut s);
     // Without a valid record it halts, so that what the handler did can be seen.
     s.write32(RECORD, 0x1234_5678);
+    s.host_start();
     s.establish();
     // The panel chirps on the key going down: inject while it sounds.
     s.button(true);

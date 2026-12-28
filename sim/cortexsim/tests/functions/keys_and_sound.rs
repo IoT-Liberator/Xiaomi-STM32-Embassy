@@ -41,9 +41,8 @@ pub fn change_at_a_key_reported() -> bool {
     let from = u.host().lines.len();
     u.press_sounds();
     u.run(2000);
-    let report = format!(" {s} {p} {}", u.get(s, p));
-    let lines = &u.host().lines[from..];
-    lines.iter().any(|l| l.1.starts_with("properties_changed") && format!("{} ", l.1).contains(&format!("{report} ")))
+    let value = u.get(s, p);
+    crate::harness::miio::reported_properties(&u.host().lines[from..]).contains(&((s, p), value))
 }
 
 /// Two keys held: pairing with our companion, factory reset at 15 s.

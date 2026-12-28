@@ -5,7 +5,11 @@
 use miio_device::{Device, DeviceState};
 
 pub fn device() -> Device {
-    Device::new(0, *b"0100")
+    device_with_version(*b"0100")
+}
+
+pub fn device_with_version(version: [u8; 4]) -> Device {
+    Device::with_profile(0, version, &miio_device::profile::MB3)
 }
 
 pub fn view() -> DeviceState {
@@ -51,4 +55,10 @@ pub fn identify(device: &mut Device, view: &DeviceState) {
 pub fn ready(device: &mut Device, view: &DeviceState) {
     identify(device, view);
     assert_eq!(pull(device, 2, view), b"get_down\r");
+}
+
+pub fn probe(device: &mut Device, view: &DeviceState, now: u64) {
+    device.push(now, b"down get_properties 91 1\r");
+    assert_eq!(pull(device, now, view), b"result 91 1 0 1\r");
+    device.push(now, b"ok\r");
 }

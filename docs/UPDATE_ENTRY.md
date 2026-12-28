@@ -2,8 +2,9 @@
 
 The MCU polls the host with `get_down`. An exact `down update_fw`
 reply stops normal MIIO traffic and removes fan demand. The application
-ignores an unsolicited command or a command with extra words. All but the 3H
-also take `down update_fw auto` and `down update_fw force`. See
+ignores an unsolicited command or a command with extra words. Elite, 4,
+4 Pro and Smartmi also take `down update_fw auto` and `down update_fw force`.
+The 3C and 4 Lite simulation profiles refuse MCU updates. See
 [the link service](LINK_SERVICE.md) for normal polling. The
 [update dispatcher](../mcu/apps/purifier/src/runtime/update.rs) selects
 the receiver. [Startup from the loader](HANDOFF.md) runs in the opposite direction.
@@ -59,8 +60,8 @@ build fails if the page could be part of the image.
 
 On request, only a mark that reads back clears the count of failed starts. After three
 failed starts the same hand-over follows by itself. The count begins again there, so a
-mark that could not be written leads to three more starts. A start without any answer
-from the host for 60 s counts as failed.
+mark that could not be written leads to three more starts. Radio silence alone
+leaves the purifier in local operation and does not request the loader.
 
 | Board | What was seen |
 | --- | --- |
@@ -72,9 +73,9 @@ from the host for 60 s counts as failed.
 The original application receives the file itself. So does [this firmware](../mcu/boards/purifier-boards/src/boot/receive.rs),
 and it leaves the same bytes and the same mark behind:
 
-1. The fan, its supply, plasma and UV go off. A mark of an earlier update is erased
-   first. Then `0x08040000` to `0x0807FFFF` is, in about two seconds, in which the MCU
-   does not listen.
+1. The fan, its supply, plasma and UV go off. The receiver clears a previous
+   update mark before erasing `0x08040000` through `0x0807FFFF`. The MCU
+   does not listen during the erase.
 2. It sends `result "ready"` and waits up to 2 s in total for an `ok`.
    An incomplete line cannot extend that deadline.
 3. It sends `C` and takes the file with XMODEM, 128 bytes to a block, with CRC. The file
@@ -88,7 +89,7 @@ and it leaves the same bytes and the same mark behind:
 
 Without the mark the old application starts again in its mode: after a power cut, a hang,
 a damaged or incomplete file, a file that is too long, a host that goes silent. None of
-these counts as a [late stop](FAULT_STOP.md#after-a-stop-on-all-five).
+these counts as a [late stop](FAULT_STOP.md#after-a-stop-on-the-five-oled-profiles).
 
 | | Original application | This firmware |
 | --- | --- | --- |
@@ -148,8 +149,9 @@ prevent the timeout and reset.
 - [3H simulation tests](../sim/cortexsim/tests/update/slot_flag.rs) exercise both
   ordinary and extension-aware hosts.
 - [Loader mark tests](../sim/cortexsim/tests/update/page_mark.rs) check on 4, 4 Pro and Smartmi
-  the page, its neighbours, the order of fan stop, erase and reset, the way
-  back after three failed starts and without a host.
+  the page, its neighbours, the order of fan stop, erase and reset, and
+  recovery after three failed starts. The [silent-radio startup scenario](../sim/cortexsim/tests/startup.rs)
+  checks that local Auto keeps running without a radio reply.
 - [Elite tests](../sim/cortexsim/tests/update/receiver.rs) send our own file and damaged,
   short, long and interrupted ones, and cut the power at 36 moments.
 - [Product tests](../sim/cortexsim/tests/link/start_and_link.rs) check that the word at the

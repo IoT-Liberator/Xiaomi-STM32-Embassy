@@ -36,119 +36,45 @@ fn hardware_motor_params_validate_and_fit_the_stock_table() {
     );
 }
 #[test]
-fn the_speed_table_is_valid_and_its_bands_follow_the_original_limits() {
+fn reference_clock_targets_follow_the_common_curve_without_a_host_write() {
+    use purifier_core::curve::{CurveParams, command};
     let motor = purifier_core::MotorParams::new(super::motor_params()).unwrap();
     let table = purifier_core::SpeedTable::new(super::speed_table(), motor).unwrap();
-    let settings = running();
-    let mut ctl = purifier_core::Controller::new(settings, Some(table));
-    let cases = [
-        (None, 97),
-        (Some(0), 97),
-        (Some(20), 97),
-        (Some(21), 165),
-        (Some(35), 165),
-        (Some(36), 97),
-        (Some(43), 192),
-        (Some(67), 192),
-        (Some(68), 97),
-        (Some(76), 192),
-        (Some(83), 325),
-        (Some(107), 325),
-        (Some(123), 400),
-        (Some(142), 400),
-        (Some(158), 475),
-        (Some(242), 475),
-        (Some(258), 537),
-        (Some(999), 537),
-    ];
-    for (pm, hz) in cases {
-        let mut fresh = purifier_core::Controller::new(settings, Some(table));
-        assert_eq!(fresh.demand_hz(0, pm), hz, "pm {pm:?}");
+    let ctl = purifier_core::Controller::new(running(), Some(table));
+    let params = ctl.curve(purifier_core::CurveSet::Auto).params;
+    assert_eq!(params, CurveParams::AUTO_DEFAULT);
+    let x = params.shifted(ctl.anchor_x()).unwrap();
+    let y = ctl.anchor_y().unwrap();
+    assert_eq!(x, [0, 20, 35, 55, 100, 150]);
+    assert_eq!(y, [97, 192, 325, 400, 475, 537]);
+    for (pm, hz) in [
+        (0, 97),
+        (10, 145),
+        (20, 192),
+        (21, 201),
+        (35, 325),
+        (36, 329),
+        (55, 400),
+        (74, 432),
+        (100, 475),
+        (125, 506),
+        (150, 537),
+        (999, 537),
+    ] {
+        assert_eq!(command(x, y, params, pm * 10), hz, "pm={pm}");
     }
-    assert_eq!(ctl.demand_hz(0, Some(258)), 537);
 }
 
-/// PM2.5 before and after, with the speed before and after on the original.
 #[test]
-fn auto_ends_a_change_one_step_early_near_a_limit() {
+fn the_indicator_threshold_does_not_move_the_motor_anchors() {
     let motor = purifier_core::MotorParams::new(super::motor_params()).unwrap();
-    let table = purifier_core::SpeedTable::new(super::speed_table(), motor).unwrap();
-    let air = [
-        6, 15, 24, 31, 35, 40, 45, 72, 78, 92, 112, 117, 135, 147, 153, 198, 245, 252, 304,
-    ];
-    for (from, before, after) in [
-        (
-            6,
-            97,
-            [
-                97, 97, 165, 165, 165, 97, 192, 97, 192, 325, 192, 325, 400, 325, 400, 475, 400,
-                475, 537,
-            ],
-        ),
-        (
-            30,
-            165,
-            [
-                97, 165, 165, 165, 165, 165, 192, 165, 192, 325, 192, 325, 400, 325, 400, 475, 400,
-                475, 537,
-            ],
-        ),
-        (
-            50,
-            192,
-            [
-                97, 192, 165, 165, 165, 192, 192, 192, 192, 325, 192, 325, 400, 325, 400, 475, 400,
-                475, 537,
-            ],
-        ),
-        (
-            92,
-            325,
-            [
-                97, 325, 165, 165, 165, 325, 192, 325, 325, 325, 325, 325, 400, 325, 400, 475, 400,
-                475, 537,
-            ],
-        ),
-        (
-            135,
-            400,
-            [
-                97, 400, 165, 165, 165, 325, 192, 325, 400, 325, 400, 400, 400, 400, 400, 475, 400,
-                475, 537,
-            ],
-        ),
-        (
-            198,
-            475,
-            [
-                97, 475, 165, 165, 165, 325, 192, 325, 400, 325, 400, 475, 400, 475, 475, 475, 475,
-                475, 537,
-            ],
-        ),
-        (
-            304,
-            537,
-            [
-                97, 537, 165, 165, 165, 325, 192, 325, 400, 325, 400, 475, 400, 475, 537, 475, 537,
-                537, 537,
-            ],
-        ),
-    ] {
-        for (pm, original) in air.into_iter().zip(after) {
-            let mut ctl = purifier_core::Controller::new(running(), Some(table));
-            assert_eq!(ctl.demand_hz(0, Some(from)), before);
-            // It looks again after ten seconds.
-            assert_eq!(ctl.demand_hz(9_999, Some(pm)), before);
-            assert_eq!(ctl.demand_hz(10_000, Some(pm)), original, "{from} to {pm}");
-        }
-    }
-    // Between 11 and 20 the fan does not hunt: up from the lowest speed only above,
-    // and down from the next only below.
-    for (from, hz) in [(6, 97), (30, 165)] {
-        let mut ctl = purifier_core::Controller::new(running(), Some(table));
-        for (now, pm) in [(0, from), (20_000, 11), (40_000, 20), (60_000, 15)] {
-            assert_eq!(ctl.demand_hz(now, Some(pm)), hz);
-        }
+    for good in 36..=114 {
+        let mut raw = super::speed_table();
+        raw.indicator_limits[1] = good;
+        let table = purifier_core::SpeedTable::new(raw, motor).unwrap();
+        let ctl = purifier_core::Controller::new(running(), Some(table));
+        assert_eq!(ctl.anchor_x(), [0, 20, 35, 55, 100, 150]);
+        assert_eq!(ctl.anchor_y(), Some([97, 192, 325, 400, 475, 537]));
     }
 }
 fn region(name: &str) -> (u32, &'static str) {

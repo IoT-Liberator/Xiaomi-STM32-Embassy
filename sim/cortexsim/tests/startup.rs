@@ -20,7 +20,7 @@ fn settings_chunks(board: Hardware) -> u64 {
 
 #[test]
 fn application_selects_its_vectors_and_repeats_a_mismatched_read() {
-    let board = profile::product(image::model()).board;
+    let board = profile::product(image::selected_model()).board;
     let (entry, runtime) = match board {
         Hardware::Mb3 => (0x0800_c200, 0x0800_c400),
         Hardware::Za1 => (0x0800_2000, 0x0800_2000),
@@ -48,12 +48,127 @@ fn application_selects_its_vectors_and_repeats_a_mismatched_read() {
     assert_eq!(unit.resets(), 0);
 }
 
-crate::scenarios! { [meb1] {
-    transfer::starts_from_an_inherited_state,
-    transfer::supervision_marks_a_boot_healthy_without_a_host,
-} }
+/// Address NACK until 50 ms after the first failed access, then a healthy EEPROM.
+#[test]
+fn restores_settings_after_the_eeprom_answers_late() {
+    use cortexsim_core::{f4::I2cDevice, system::System};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
-crate::scenarios! { [mb5, vb4, za1] {
+    struct DelayedEeprom {
+        device: Rc<RefCell<dyn I2cDevice>>,
+        ready: Rc<Cell<bool>>,
+        refused: Rc<Cell<u32>>,
+    }
+    impl I2cDevice for DelayedEeprom {
+        fn start(&mut self, system: &System, read: bool) -> bool {
+            if !self.ready.get() {
+                self.refused.set(self.refused.get() + 1);
+                return false;
+            }
+            self.device.borrow_mut().start(system, read)
+        }
+
+        fn write(&mut self, system: &System, byte: u8) -> bool {
+            self.device.borrow_mut().write(system, byte)
+        }
+
+        fn read(&mut self, system: &System) -> u8 {
+            self.device.borrow_mut().read(system)
+        }
+
+        fn stop(&mut self, system: &System) {
+            self.device.borrow_mut().stop(system);
+        }
+    }
+
+    let mut unit = Unit::startup();
+    let system = both!(unit, b => b.mcu.sys.clone());
+    let ready = Rc::new(Cell::new(false));
+    let refused = Rc::new(Cell::new(0));
+    {
+        let mut buses = system.p.f4.i2c_devs.borrow_mut();
+        let (_, eeprom) = buses
+            .iter_mut()
+            .flatten()
+            .find(|(address, _)| *address == 0x50)
+            .expect("startup has a settings EEPROM");
+        *eeprom = Rc::new(RefCell::new(DelayedEeprom {
+            device: eeprom.clone(),
+            ready: ready.clone(),
+            refused: refused.clone(),
+        }));
+    }
+    for _ in 0..2000 {
+        unit.run(1);
+        if refused.get() > 0 {
+            break;
+        }
+    }
+    assert!(refused.get() > 0, "failed EEPROM address probe");
+    unit.run(50);
+    ready.set(true);
+    unit.run(6000);
+    assert_eq!(
+        unit.get(91, 3).parse::<u32>().unwrap() & 32,
+        0,
+        "a late answer must recover without a storage fault"
+    );
+    assert_eq!(unit.resets(), 0);
+}
+
+/// A local start must settle at the calibrated Auto target for 74 µg/m³
+/// after more than a minute without any radio reply.
+#[test]
+fn local_auto_without_radio_replies() {
+    use harness::unit::{Slot, Transfer};
+    let mut u = Unit::startup();
+    let expected_hz = match profile::product(image::selected_model()).board {
+        Hardware::Mb3 => 432,
+        Hardware::Meb1 => 328,
+        Hardware::Mb5 => 339,
+        Hardware::Vb4 => 295,
+        Hardware::Za1 => 383,
+    };
+    if let Slot(s) = &mut u.board {
+        // The standard slot fixture restores power on. Start from a saved off state.
+        s.b.ee.borrow_mut().poke(image::POWER_WORD, 0);
+    }
+    both!(u, b => {
+        b.host.silent = true;
+        let mut pms = b.pms.borrow_mut();
+        pms.header = 0x44;
+        pms.pm25 = 74;
+    });
+    u.run(61_000);
+    assert_eq!(u.resets(), 0, "silence triggered a reset");
+    assert_eq!(u.failed_starts(), Some(0), "boot did not qualify");
+    assert_eq!(u.clock(), 0);
+    // The 3H toggles power on release after a long touch.
+    let hold_ms = if matches!(u.board, Slot(_)) {
+        3200
+    } else {
+        200
+    };
+    for down in [true, false] {
+        match &mut u.board {
+            Slot(s) => s.b.set_touch(down),
+            Transfer(s) if s.b.touch.is_some() => s.b.set_touch(u8::from(down)),
+            Transfer(s) => s.b.set_key(0, down),
+        }
+        u.run(if down { hold_ms } else { 22_000 });
+    }
+    assert_eq!(u.clock(), expected_hz);
+    u.door(true);
+    u.run(125);
+    assert_eq!(u.clock(), 0);
+    assert!(u.host().sent.is_empty());
+    assert_eq!(u.resets(), 0);
+}
+
+crate::scenarios! { [meb1, mb5, vb4, za1] {
     transfer::starts_from_an_inherited_state,
 } }
 
@@ -65,7 +180,7 @@ mod transfer {
     /// timer IRQ. It hands over with interrupts masked. This does not assume
     /// which state the real loader leaves behind.
     pub fn starts_from_an_inherited_state() {
-        let board = crate::harness::image::board_id();
+        let board = crate::harness::image::reference_board_id();
         boot(if board == "meb1" {
             Pll::Hsi
         } else {
@@ -151,17 +266,5 @@ mod transfer {
         u.on();
         assert!(u.clock() > 0, "fan did not start");
         assert_eq!(u.resets(), 0);
-    }
-
-    /// The Elite has no automatic fallback to a polling loader. A working
-    /// motor supervisor alone qualifies the boot even if the host stays silent.
-    pub fn supervision_marks_a_boot_healthy_without_a_host() {
-        use cortexsim_core::cpu::Memory;
-        let mut u = Unit::with_host(0);
-        u.run(61_000);
-        assert_eq!(u.resets(), 0);
-        let b = u.transfer();
-        assert_eq!(b.mcu.mem.read32(0x4000_2870), 0xb07a, "boot signature");
-        assert_eq!(b.mcu.mem.read32(0x4000_2874), 0xff, "attempt count");
     }
 }

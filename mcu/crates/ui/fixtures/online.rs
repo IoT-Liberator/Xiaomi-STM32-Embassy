@@ -17,12 +17,13 @@ pub fn status() -> Status {
         door_open: false,
         cover_open: false,
         functions: Functions::default(),
-        second: None,
+        secondary: None,
         fault: None,
         update: None,
         brightness: BrightnessView::Bright,
         sound: true,
         matter: true,
         original: false,
+        air: Default::default(),
     }
 }

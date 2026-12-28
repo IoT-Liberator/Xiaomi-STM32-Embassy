@@ -1,5 +1,5 @@
 //! Frames of the particle sensors: decoding, encoding, and finding them in a stream.
-use drv_pms::{FRAME_LEN, Kind, Parser, Reading, decode, encode};
+use drv_pms::{CoarseIndex, FRAME_LEN, Kind, Parser, Reading, decode, encode};
 use proptest::prelude::*;
 
 fn reading(kind: Kind, pm25: u16) -> Reading {
@@ -32,21 +32,21 @@ fn a_frame_needs_its_second_header_byte_and_low_length_byte_even_with_a_valid_ch
 }
 
 #[test]
-fn the_high_length_byte_affects_the_checksum_but_does_not_select_the_frame_size() {
+fn a_valid_checksum_cannot_override_the_high_length_byte() {
     for kind in [Kind::H42, Kind::H43, Kind::H44] {
         let sample = reading(kind, 25);
         let mut frame = encode(sample);
         frame[2] = 1;
         assert_eq!(decode(&frame), None);
         update_checksum(&mut frame);
-        assert_eq!(decode(&frame), Some(sample));
+        assert_eq!(decode(&frame), None);
     }
     let mut frame = [0xff; FRAME_LEN];
     frame[0] = 0x42;
     frame[1] = 0x4d;
     frame[3] = 0x1c;
     update_checksum(&mut frame);
-    assert!(decode(&frame).is_some());
+    assert!(decode(&frame).is_none());
 }
 
 #[test]
@@ -221,8 +221,9 @@ fn a_recorded_h42_frame_gives_all_its_values() {
     assert_eq!(r.kind(), Kind::H42);
     assert_eq!(r.pm25(), 20);
     assert_eq!(r.reported_pm25(), 12);
-    assert_eq!(r.pm1(), Some(14));
-    assert_eq!(r.pm10(), Some(20));
+    assert_eq!(r.compatibility_pm1(), Some(14));
+    assert_eq!(r.compatibility_pm10(), Some(20));
+    assert_eq!(r.physical_pm10(), Some(20));
     assert_eq!(r.fan_speed(), Some(656));
     assert_eq!((r.version(), r.error()), (0x9A, 0));
 }
@@ -234,7 +235,11 @@ fn an_h43_frame_reports_only_pm25() {
     let r = decode(&wire(0x43, words)).unwrap();
     assert_eq!(r.pm25(), 2300);
     assert_eq!(r.reported_pm25(), 2300);
-    assert_eq!((r.pm1(), r.pm10(), r.fan_speed()), (None, None, None));
+    assert_eq!(
+        (r.compatibility_pm1(), r.compatibility_pm10(), r.fan_speed()),
+        (None, None, None)
+    );
+    assert_eq!(r.physical_pm10(), None);
     assert_eq!((r.version(), r.error()), (0x80, 0));
 }
 
@@ -244,7 +249,11 @@ fn an_h44_frame_has_the_layout_of_the_manual() {
     let words = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0x0102];
     let r = decode(&wire(0x44, words)).unwrap();
     assert_eq!(r.words(), &words);
-    assert_eq!((r.pm1(), r.pm25(), r.pm10()), (Some(1), 2, Some(3)));
+    assert_eq!(
+        (r.compatibility_pm1(), r.pm25(), r.compatibility_pm10()),
+        (Some(1), 2, Some(3))
+    );
+    assert_eq!(r.physical_pm10(), None);
     assert_eq!(r.fan_speed(), None);
     assert_eq!((r.version(), r.error()), (1, 2));
 }
@@ -257,5 +266,75 @@ proptest! {
         let r = decode(&f).unwrap();
         prop_assert_eq!(r.words(), &words);
         prop_assert_eq!(encode(r), f);
+    }
+}
+
+#[test]
+fn raw_diagnostics_retain_status_but_only_h44_uses_it_as_a_selector() {
+    let mut parser = Parser::new();
+    for kind in [Kind::H42, Kind::H43, Kind::H44] {
+        let mut frame = encode(reading(kind, 25));
+        frame[29] = 1;
+        update_checksum(&mut frame);
+        assert_eq!(decode(&frame).unwrap().error(), 1);
+        let accepted = frame.into_iter().find_map(|b| parser.push_measurement(b));
+        assert_eq!(accepted.is_some(), kind == Kind::H44);
+        frame[29] = 0;
+        frame[2] = 1;
+        update_checksum(&mut frame);
+        let accepted = frame.into_iter().find_map(|b| parser.push_measurement(b));
+        assert!(accepted.is_none());
+    }
+}
+
+#[test]
+fn strict_length_rejection_recovers_a_valid_frame_inside_the_false_candidate() {
+    // A damaged prefix and the first 28 bytes of the actual frame happen
+    // to sum correctly. The impossible length must still slide by one byte.
+    let prefix = [0x42, 0x4d, 1, 0x1c];
+    let mut valid = encode(reading(Kind::H44, 75));
+    let sum = prefix
+        .iter()
+        .chain(&valid[..26])
+        .copied()
+        .map(u16::from)
+        .sum::<u16>();
+    valid[26..28].copy_from_slice(&sum.to_be_bytes());
+    update_checksum(&mut valid);
+    let stream = [&prefix[..], &valid].concat();
+    assert!(decode(stream[..FRAME_LEN].try_into().unwrap()).is_none());
+    let mut parser = Parser::new();
+    let result = stream.into_iter().find_map(|b| parser.push_measurement(b));
+    assert_eq!(result, decode(&valid));
+}
+
+#[test]
+fn the_coarse_index_is_limited_to_1_through_100() {
+    assert_eq!(CoarseIndex::from_raw(0).get(), 1);
+    assert_eq!(CoarseIndex::from_raw(101).get(), 100);
+}
+
+#[test]
+fn only_h44_has_an_index_and_its_status_selects_the_layout() {
+    for (kind, status, upper, expected) in [
+        (Kind::H42, 0, 80, None),
+        (Kind::H43, 1, 80, None),
+        (Kind::H44, 0, 80, Some(8)),
+        (Kind::H44, 2, 80, Some(8)),
+        (Kind::H44, 1, 80, Some(39)),
+        (Kind::H44, 0xf1, 81, Some(39)),
+        (Kind::H44, 1, 19, Some(1)),
+        (Kind::H44, 1, u16::MAX, Some(100)),
+    ] {
+        let mut words = [0; 13];
+        words[1] = 20;
+        words[2] = upper;
+        words[3] = 8;
+        words[12] = status;
+        let frame = Reading::from_words(kind, words);
+        assert_eq!(
+            CoarseIndex::from_frame(&frame).map(CoarseIndex::get),
+            expected
+        );
     }
 }

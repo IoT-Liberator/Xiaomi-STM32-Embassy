@@ -1,6 +1,6 @@
 # Xiaomi Smart Air Purifier 4 pin map (mb5)
 
-[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_AC-M6-B01.md) · [Elite](PINMAP_MEB1.md) · [4 Pro](PINMAP_VB4.md) · [Smartmi](PINMAP_ZA1.md)
+[Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_MB3.md) · [Elite](PINMAP_MEB1.md) · [4 Pro](PINMAP_VB4.md) · [Smartmi](PINMAP_ZA1.md)
 
 **`zhimi.airp.mb5` · stock MCU 0023 · application vectors `0x08008000`.**
 The original configures **31 GPIOs** (confirmed). The simulated GD32F30x
@@ -65,8 +65,9 @@ APB1 at 36 MHz. TIM5 supplies the 1 MHz Embassy tick.
   positive requests. At 450 RPM, PSC = 71, ARR = 8927 and CCR2 = 4463.
   PA0 feeds IRQ 6. The reported 900 RPM for 225 falling
   edges in one second implies 15 counted edges per revolution.
-- To recover, stock raises PC3 then PC7. Their electrical roles remain uncertain. Rust holds both high
-  and disables the PWM channel to stop.
+- To recover, stock raises PC3 then PC7. Their electrical roles remain uncertain.
+  Rust holds PC7 high. The motor executor drives PC3 and can lower it once
+  the fan clock has stopped.
 - PB4 and PD2 identify the filter door and upper lid separately.
   A rising edge on either input causes
   the [Rust interrupt](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs)
@@ -99,3 +100,10 @@ and contact interrupts. See [board checks](../mcu/boards/purifier-boards/PORTS.m
 for reproduction and [simulation tests](../sim/cortexsim/README.md)
 for application behavior. These are simulator results. Physical wiring,
 external bias, motor response and connector order require separate evidence.
+
+## Particle UART evidence
+
+The 0023 pin configuration enables TX and RX. The [Cubic driver](DRIVER_PMS.md#recovery-and-sleep)
+tries Wake on UART4 first. A missing measurement permits the existing
+1.1 s low pulse on PA15. The simulation tests the timing and resumption
+separately. The electrical role and physical efficacy still need confirmation.

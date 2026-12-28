@@ -1,4 +1,4 @@
-//! Smartmi (za1) wiring. Shared initialization follows in `init.rs`.
+//! Smartmi (za1) wiring. Shared initialization follows in `purifier-boards/src/init.rs`.
 //! The notes in `drivers/buzzer/sequence.rs` use the timer below.
 //! The second sensor bus is configured in `drivers/i2c.rs`.
 use super::{

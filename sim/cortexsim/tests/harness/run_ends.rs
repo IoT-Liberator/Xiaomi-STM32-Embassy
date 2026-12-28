@@ -1,13 +1,14 @@
 //! The ways in which a scenario ends the run of any board: a fault, a panic, a hang, or a task
 //! that comes too late. `restart.rs` tries all of them.
 
-use super::unit::{MiioLink, Unit, both};
-use super::spare_ram;
+use super::unit::{both, MiioLink, Unit};
+use super::SPARE_RAM;
 use cortexsim_core::cpu::Memory;
+use cortexsim_core::peripherals::nvic::irq::HARD_FAULT;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum End {
-    /// The first instruction of the HardFault handler.
+    /// Synchronous HardFault exception entry.
     Fault,
     /// The panic handler.
     Panic,
@@ -22,20 +23,16 @@ pub enum End {
 }
 
 impl Unit {
-    fn symbol(&mut self, name: &str) -> u32 {
-        both!(self, b => b.elf.symbols.iter().find(|s| s.2 == name || s.2.ends_with(name)).unwrap_or_else(|| panic!("no {name}")).0)
-    }
     /// Whether the fan stood meanwhile.
     pub fn end(&mut self, how: End) -> bool {
         let mut stopped = false;
         match how {
             End::Fault => {
-                let at = self.symbol("HardFault");
-                self.go_to(at);
+                both!(self, b => b.mcu.cpu.raise_sync(&b.mcu.sys, &mut b.mcu.mem, HARD_FAULT));
             }
             End::Panic => {
                 // `None.expect("test")`, with the words it wants in unused RAM.
-                let at = spare_ram(self.id);
+                let at = SPARE_RAM;
                 let panic = both!(self, b => {
                     for (i, w) in [u32::from_le_bytes(*b"test"), 0, at, 4, 1, 1].into_iter().enumerate() {
                         b.mcu.mem.write32(at + 4 * i as u32, w);
@@ -51,7 +48,11 @@ impl Unit {
                 let level = 16 + self.expected().motor_irq;
                 let at = self.endless_loop();
                 let back = self.go_to_from(level, at);
-                assert_eq!(both!(self, b => b.mcu.cpu.ipsr & 0x1ff), level, "motor task did not run");
+                assert_eq!(
+                    both!(self, b => b.mcu.cpu.ipsr & 0x1ff),
+                    level,
+                    "motor task did not run"
+                );
                 let resets = self.resets();
                 for _ in 0..40 {
                     self.run(10);
@@ -62,14 +63,11 @@ impl Unit {
                 }
             }
             End::NoStackLeft => {
-                // As the core comes to the handler: at its level, with the frame below RAM.
-                // From there the program must not use this stack, or the run fails.
-                let at = self.symbol("HardFault");
-                self.go_to(at);
+                // Take the exception normally so its architectural state is real.
+                // Then model a failed stack save without making the emulator write
+                // an unmapped exception frame before executing the handler.
                 both!(self, b => {
-                    b.mcu.sys.p.nvic.borrow_mut().push_active(-13);
-                    b.mcu.sys.vect_active.set(3);
-                    b.mcu.cpu.ipsr = 3;
+                    b.mcu.cpu.raise_sync(&b.mcu.sys, &mut b.mcu.mem, HARD_FAULT);
                     b.mcu.cpu.regs.r[13] = 0x1FFF_FFE0;
                     b.mcu.cpu.regs.msp = 0x1FFF_FFE0;
                 });

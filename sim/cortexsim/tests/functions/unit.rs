@@ -3,10 +3,6 @@
 use crate::harness::unit::{MiioLink, Unit, both};
 
 impl Unit {
-    /// No coarse particles, on the boards that count them.
-    pub(super) fn quiet_coarse(&mut self) {
-        both!(self, b => b.pms.borrow_mut().words[0] = 1);
-    }
     /// Whether the buzzer sounds within `ms`.
     pub(super) fn sounds(&mut self, ms: u64) -> bool {
         (0..ms / 20).any(|_| {

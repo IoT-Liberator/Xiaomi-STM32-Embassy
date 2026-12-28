@@ -1,15 +1,15 @@
-Board: mb3
+Board: mb3 meb1 mb5 vb4 za1
 Suite: link
-Fails: mb3::host_loss_keeps_the_fan_running_and_the_interlock_alive: the clock after host loss
+Fails: {board}::host_loss_keeps_the_fan_running_and_the_interlock_alive: the clock after host loss
 
 --- a/mcu/crates/purifier-runtime/src/cycle.rs
 +++ b/mcu/crates/purifier-runtime/src/cycle.rs
-@@ -128,7 +128,7 @@
-         {
-             self.motor_override = None;
+@@ -112,7 +112,7 @@
          }
--        if !nv_handed_over {
-+        if !nv_handed_over || !link.extended() {
-             return None;
-         }
-         let requested = Rpm::new(demand)?;
+         let (demand, curve_out) =
+             self.curve
+-                .step_with_sources(input, air, ctl, link.update_hold(), link.air.as_mut());
++                .step_with_sources(input, air, ctl, link.update_hold() || !link.extended(), link.air.as_mut());
+         let rpm = self.request(demand, ctl, link);
+         let air_band = self.air_band(input.now_ms, pm, ctl).max(
+             purifier_core::profile::coarse_band(air.coarse).and_then(|b| u8::try_from(b).ok()),

@@ -8,9 +8,9 @@ the initial use count.
 
 | Profile | Bus | Reader reset | Application behaviour |
 | --- | --- | --- | --- |
-| [3H](PINMAP_AC-M6-B01.md) | I2C1 PB6/PB7 | PB8 | Read tag identity, product fields and use. Write and verify page 8. |
+| [3H](PINMAP_MB3.md) | I2C1 PB6/PB7 | PB8 | Read tag identity, product fields and use. Write and verify page 8. |
 | [Elite](PINMAP_MEB1.md) | I2C1 PB8/PB9 | PC12 | Read identity, product fields and use. Update page 8 on the CLRC663 path only. |
-| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | PB8 | Read tag identity and product fields. Read and write the filter's use. No speed above 600 RPM without it. |
+| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | PB8 | Read tag identity and product fields. Read and write the filter's use. |
 | [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | PB2 | Same as 4. |
 | [Smartmi](PINMAP_ZA1.md) | I2C1 PB6/PB7 | PB8 | Read identity, product fields and use. Update page 8. |
 
@@ -33,12 +33,12 @@ The application expects a seven-byte UID and a final SAK of zero.
 A 3H bench filter matched an NTAG213 with ATQA `00 44` and capability
 container `E1 10 12 00`. Its four-bit write acknowledgement can raise
 `MinFrameErr` on the reader. The driver checks the nibble left in the FIFO.
-The [3H scan service](../mcu/crates/purifier-sensors/src/rfid.rs) also reads
+The [shared scan service](../mcu/crates/purifier-sensors/src/rfid.rs) also reads
 the page back before confirming a write.
 
 ## 3H tag contents and schedule
 
-The [3H reader task](../mcu/apps/purifier/src/storage/tag_task.rs) holds reset high for
+The [shared reader task](../mcu/apps/purifier/src/storage/tag_task.rs) holds reset high for
 10 ms, drives it low and waits 20 ms. It scans at boot, after the filter
 door closes and on request from the filter task, normally every 300 running
 seconds. It asks the reader to turn the field off after each scan.
@@ -62,7 +62,7 @@ Code `11` was observed on a grey filter. Other colour and product mappings
 are unconfirmed.
 
 Stock 3H v17 remembers the previous UID only in RAM.
-The Rust application also keeps a UID in [two EEPROM words](EEPROM_LAYOUT.md#7-3h-application-writes).
+The Rust application also keeps a UID in [two EEPROM words](EEPROM_LAYOUT.md#6-3h-filter-identity).
 The [reconciliation rule](FILTER_LIFE.md#3h-tag-reconciliation) prevents a
 lagging counter on the same filter from reducing the recorded use.
 A page update requires a matching UID, a successful page read and a changed
@@ -72,7 +72,8 @@ a shortened interval and retain 80 after restart.
 
 ## Start of the reader
 
-The [reader task](../mcu/apps/purifier/src/storage/tag_task.rs) owns the reset
+On all five boards the reader waits for the initial settings read to finish,
+including when that read fails. The [reader task](../mcu/apps/purifier/src/storage/tag_task.rs) owns the reset
 line and shares the I²C bus with the settings writer. A CLRC663 probe
 asserts reset high, releases it low and checks register `0x7F` for `0x18`
 or `0x1A`. The FIFO register is `0x05`. Elite first probes the opposite
@@ -87,8 +88,8 @@ establish that a filter is present.
 
 ### Elite, 4, 4 Pro and Smartmi
 
-The tag counts when it takes the password and page 8 can be read. Without
-such a tag no mode runs faster than 600 RPM on 4 and 4 Pro. The
+The tag counts when it takes the password and page 8 can be read. Tag availability affects
+filter diagnostics and wear accounting only. Motor speed is independent of it. The
 [tag rules](../mcu/apps/purifier/src/outputs/filter.rs) are the same on the four boards:
 
 - It is read at the start and after a door or the lid closes. Ten failed
@@ -99,12 +100,13 @@ such a tag no mode runs faster than 600 RPM on 4 and 4 Pro. The
 - The reader fetches pages 4 to 7 in a separate exchange. If that read
   fails it asks again at the next scan. The [wire mapping](MIIO_PARITY.md#additional-product-properties)
   exposes tag fields on service 12 for Elite, 4 and 4 Pro and on service 14 for Smartmi.
-- It writes page 8, and nothing else, after every 300 seconds switched on. The
+- It writes page 8, and nothing else, after every 300 seconds of applied motor drive. The
   page is read first at each write and compared, so a write that went wrong
   is corrected by the next one.
-- A reader that does not start is reset once and tried again. If that is in
-  vain, a known filter does not count as missing. The next try comes with the
-  next write or when a door closes.
+- The reader retries a failed startup probe after a reset pulse. After
+  each unsuccessful pair of probes it waits up to five seconds for another
+  request. A bus failure during a scan also gets a reset and an immediate
+  retry. A missing report does not clear an established filter account.
 
 One 4 Pro filter was read and written with this firmware. The original firmware
 then read the same use from it. Keep a copy of pages 4 to 8 before the first
@@ -117,5 +119,5 @@ register traffic and frame handling. [Scan tests](../mcu/crates/purifier-sensors
 cover UID matching and write verification. [Product tests](../mcu/crates/product-inputs/tests/profiles.rs)
 cover reader selection. The [transfer scenarios](../sim/cortexsim/tests/filter/filter_tag.rs)
 cover wear while running, a stopped unit, a failed scan and a different
-UID during selection. The 600 RPM limit applies only to 4 and 4 Pro. No simulator result establishes electrical
+UID during selection. No simulator result establishes electrical
 compatibility with the reader fitted to a particular unit.

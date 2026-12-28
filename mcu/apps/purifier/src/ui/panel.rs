@@ -108,7 +108,7 @@ pub async fn panel_task(
 ) {
     reset(&mut rst).await;
     let mut panel = Ssd1327::new(oled);
-    let mut screen = Screen::new(Ui::new());
+    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
     let mut input = Panel::new();
     let now = || Instant::now().as_millis();
     screen.ui.boot(now());

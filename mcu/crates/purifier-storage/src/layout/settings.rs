@@ -136,6 +136,25 @@ impl Stored {
         speeds.accepts(*settings).then_some(out)
     }
 
+    fn favorite_value(&self, model: Model) -> Option<u32> {
+        if compound_mode(model) {
+            self.favorite_rpm.map(u32::from)
+        } else {
+            Some(u32::from(self.settings.favorite_level))
+        }
+    }
+
+    /// An explicit SET equal to the control fallback is still the first choice
+    /// when the EEPROM slot was erased. Leave all other slots untouched.
+    pub fn initialize_favorite(&self, model: Model, image: &mut [u8]) -> bool {
+        let layout = Layout::new(model);
+        layout.favorite_erased(image)
+            && product(model).speeds.accepts(self.settings)
+            && self
+                .favorite_value(model)
+                .is_some_and(|value| layout.write(image, layout.slots().favorite, value))
+    }
+
     /// Apply only settings that changed relative to the last committed snapshot.
     /// Returns true if any bytes in the RAM image changed. The bus owner is
     /// responsible for flushing changed pages and confirming the write.
@@ -180,14 +199,10 @@ impl Stored {
             );
         }
         let compound = compound_mode(model);
-        if compound {
-            if let Some(rpm) = self.favorite_rpm
-                && self.favorite_rpm != before.favorite_rpm
-            {
-                set(slots.favorite, u32::from(rpm));
-            }
-        } else if next.favorite_level != old.favorite_level {
-            set(slots.favorite, u32::from(next.favorite_level));
+        if let Some(value) = self.favorite_value(model)
+            && Some(value) != before.favorite_value(model)
+        {
+            set(slots.favorite, value);
         }
         if next.mode != old.mode
             || (compound && next.mode == Mode::Manual && next.fan_level != old.fan_level)

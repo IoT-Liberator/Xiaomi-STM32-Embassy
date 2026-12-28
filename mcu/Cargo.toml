@@ -9,8 +9,7 @@ members = [
     "boards/fan-boards",
     "boards/humidifier-boards",
     "boards/purifier-boards",
-    "boards/purifier-f0",
-    "boards/smartmi-f0",
+    "boards/stm32f0-wiring",
     "crates/display-core",
     "crates/drivers/clrc663",
     "crates/drivers/ee24",
@@ -21,10 +20,12 @@ members = [
     "crates/drivers/sht4x",
     "crates/drivers/ssd1320",
     "crates/drivers/ssd1327",
+    "crates/external-air",
     "crates/link-service",
     "crates/miio-device",
     "crates/miot-session",
     "crates/pairing-qr",
+    "crates/particle-diagnostics",
     "crates/product-inputs",
     "crates/profiles",
     "crates/purifier-core",
@@ -46,9 +47,9 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-purifier-f0-boards = { path = "boards/purifier-f0" }
+external-air = { path = "crates/external-air" }
 miot-session = { path = "crates/miot-session" }
-smartmi-f0-board = { path = "boards/smartmi-f0" }
+stm32f0-wiring = { path = "boards/stm32f0-wiring" }
 smartmi-link = { path = "crates/smartmi-link" }
 purifier-boards = { path = "boards/purifier-boards", default-features = false }
 purifier-runtime = { path = "crates/purifier-runtime" }
@@ -86,6 +87,7 @@ drv-ssd1320 = { path = "crates/drivers/ssd1320" }
 drv-ssd1327 = { path = "crates/drivers/ssd1327" }
 purifier-ui = { path = "crates/ui" }
 pairing-qr = { path = "crates/pairing-qr" }
+particle-diagnostics = { path = "crates/particle-diagnostics" }
 # MIT; no heap, no unsafe. QR codes of the pairing screen.
 qrcodegen-no-heap = "=1.8.1"
 purifier-models = { path = "crates/purifier-models" }
@@ -104,7 +106,8 @@ unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"
 
 [profile.release]
-opt-level = "s"
+# Keep the shared OLED renderer and all eight external slots inside the 3H slot.
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 debug = 2

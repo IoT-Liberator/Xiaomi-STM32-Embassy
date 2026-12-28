@@ -1,5 +1,6 @@
-//! One pin map per board in board/, one peripheral setup in `init.rs`.
-//! - `board/{mb3,meb1,mb5,vb4,za1}.rs`: pins, timers, buses and active levels.
+//! One pin map per board in board/, one peripheral setup in `purifier-boards/src/init.rs`.
+//! - `board/`: pins, timers, buses and active levels. The 3C and 4 Lite
+//!   pin maps describe routes exercised in simulation and require no HAL.
 //! - drivers/: fan, contacts, lights, buzzer, watchdog and communication.
 //! - clocks/: clock sources and divisors. boot/: reset records and loader protocols.
 //! - resources/: handles passed to Embassy tasks or kept by the control loop.
@@ -21,6 +22,10 @@ mod settings;
 #[cfg(all(test, not(feature = "polled-io")))]
 mod tests;
 
+pub use board::{
+    BoardProfile, ClimateBus, I2cBus, KeyLayout, MB4, MB4A, PanelBus, Pin, RMB1,
+    STOCK_APPLICATION_BASE, STOCK_SYSTEM_CLOCK_HZ, TimerOutput, UartPins,
+};
 pub use boot::*;
 pub use clocks::timing;
 #[cfg(feature = "hal")]
@@ -53,3 +58,17 @@ pub const DOOR_MAX_SAMPLE_GAP_MS: core::num::NonZeroU32 = match core::num::NonZe
     Some(value) => value,
     None => core::num::NonZeroU32::MIN,
 };
+
+/// Qualified particle recovery pulse duration in milliseconds. Dedicated
+/// SET on 3H was measured. 4 and 4 Pro retain the existing line timing
+/// including one control pass. A supply enable alone cannot authorize a pulse.
+pub const fn particle_recovery_ms(board: purifier_profiles::Hardware) -> Option<u16> {
+    use purifier_profiles::Hardware::*;
+    match board {
+        // The millisecond clock is truncated. Cover the partial first
+        // tick so PA15 stays low for at least one full second.
+        Mb3 => Some(1001),
+        Mb5 | Vb4 => Some(1101),
+        Meb1 | Za1 => None,
+    }
+}

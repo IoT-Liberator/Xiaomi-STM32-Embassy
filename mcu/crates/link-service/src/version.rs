@@ -1,25 +1,26 @@
-//! Installed firmware version (GET 91:5). Paths start in mcu/.
+//! Installed firmware version (GET 91:5). Paths are relative to `mcu/`.
 //!
-//! After `get_down`, the host can ask `down get_properties 91 5`.
-//! A slot reporting 2.3.4 with build 0xabcd produces
-//! `result 91 5 0 "2.3.4+0000abcd"`. Each line ends with CR.
-//! `get_version_uses_the_slot_before_the_workspace_and_build` in
-//! `crates/link-service/tests/service91.rs` exercises both sources through
-//! the parser and encoder with a matching, inconsistent or absent header.
+//! At startup, `identity` in `apps/purifier/src/runtime.rs` calls
+//! `FwVersion::running`. On 3H it supplies the running slot metadata from
+//! `boards/purifier-boards/src/boot/slot_identity.rs`. `slot_image::signed_version`
+//! in `crates/slot-image/src/lib.rs` checks the MSIG fields and matching
+//! lengths, then supplies all four version fields together. The ESP32 owns signature verification.
 //!
-//! At startup each board calls identity in `apps/purifier/src/runtime.rs`.
-//! On 3H, `boards/purifier-boards/src/boot/update_entry.rs` reads the slot.
-//! `signed_version` in `crates/slot-image/src/lib.rs` decodes its MSIG fields.
-//! Other boards pass None because the loader does not retain the header.
-//! Without a matching block, `crates/link-service/Cargo.toml` inherits the version from
-//! `mcu/Cargo.toml`. `xtask/src/cargo.rs` supplies `FIRMWARE_BUILD` from the first
-//! eight hex digits of HEAD when tracked files are clean, otherwise an empty value.
+//! With absent or invalid metadata and on boards whose loader discards the
+//! header, the fallback uses Cargo's `CARGO_PKG_VERSION_*` environment values.
+//! The link-service manifest inherits `workspace.package.version` from
+//! `Cargo.toml`. `xtask/src/cargo.rs` sets `FIRMWARE_BUILD` on the Cargo process
+//! to the first eight hex digits of HEAD when the index and tracked files are
+//! clean. An empty, absent or invalid build value produces build zero.
 //!
-//! On GET, `host_link/report_state.rs` puts the chosen fields in `Service91`.
-//! In crates/miio-device/src, `line.rs` parses the request. In `device/receive.rs`,
-//! `Wait::Down` admits a reply to the pending get_down poll. `device/downlink.rs`
-//! queues it and writes the result (`accept_down`, `send_owed`, `lookup`). `service91.rs`
-//! selects `WireValue::Version` and `wire_value.rs` prints the four components.
+//! `HostLink::on_bytes` passes the CR-terminated `down get_properties 91 5`
+//! to the miio-device parser. The device accepts it while waiting for the
+//! response to `get_down` and queues a GET reply. On the next `poll_tx`,
+//! `HostLink::build_property_state` supplies the firmware identity in
+//! `Service91` and miio-device writes it as a quoted `major.minor.patch+build`
+//! value with eight lowercase hex digits for the build. The exchange in
+//! `crates/link-service/tests/service91.rs` asserts the exact bytes for a
+//! matching, inconsistent and absent header.
 
 /// Firmware version, as 91:5 spells it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

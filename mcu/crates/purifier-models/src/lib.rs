@@ -1,6 +1,13 @@
 //! Model, startup map and transfer format. The 3H loader keeps its slot header.
-//! The other boards receive a transport envelope around the program.
-//! Product features and the wire identity live in purifier-profiles.
+//! The other installable images use a transport envelope around the program.
+//!
+//! Adding a product? `Model` below lists the firmware, simulation and CI edits
+//! for a new identity on an existing board. The board feature reuses the
+//! entire wiring map. For example, an Elite variant uses `purifier-boards/meb1`
+//! and the existing `boards/purifier-boards/src/board/meb1.rs`.
+//! For a different electrical design, also follow `Hardware` below.
+//! apps/purifier/Cargo.toml declares the product features. The radio identity
+//! belongs to crates/profiles/src/wire.rs. Paths start at mcu/.
 //! The low-level slot header codec lives in slot-image. The registry and
 //! transfer rules stay together so a selector always has one memory map.
 #![no_std]
@@ -10,6 +17,23 @@ use slot_image::{Error, crc, word};
 /// A product selector names one firmware image. Multiple products can share
 /// a [Hardware] design. This registry selects executable purifier images.
 /// An appliance that keeps its original MCU firmware has no entry here.
+///
+/// # Which selector does the simulator use?
+///
+/// A revision can reuse a board without inheriting its radio identity.
+/// For example, a hypothetical `mb5r` with the electronics of `mb5` would
+/// have `model.id() == "mb5r"` and `model.hardware().reference().id() == "mb5"`.
+///
+/// | Consumer | Lookup for that revision |
+/// | --- | --- |
+/// | Build output and MIIO profile | Exact `mb5r` selector |
+/// | `xtask sim` suites and `check_elf` register expectations | [Hardware::reference] → `mb5` |
+/// | Packed scenarios (`sim/cortexsim/tests/harness/image.rs`) | `reference_board_id()` → independent expected board → `mb5` |
+/// | Transfer comparison (`sim/comparison/purifiers/main.rs`) | `Product::by_id(self.id)` → exact `mb5r` in the pinned CortexSim registry |
+///
+/// The comparison must identify the right reference image and UART contract.
+/// An unknown transfer selector cannot fall back to the shared board.
+/// The 3H slot harness loads by hardware and still checks the exact identity.
 ///
 /// # Adding a model on existing hardware
 ///
@@ -28,7 +52,7 @@ use slot_image::{Error, crc, word};
 ///    the full MIIO name, bindings and speeds. Reuse proven data where equal.
 ///
 /// The envelope tests below exercise every selector in ALL as both writer
-/// and reader. Three files register independent regression coverage
+/// and reader. Three files register the packed-image scenarios
 /// (relative to the repository root).
 ///
 /// * `sim/cortexsim/tests/harness/profile.rs` — add the expected board,
@@ -36,17 +60,30 @@ use slot_image::{Error, crc, word};
 /// * `sim/cortexsim/tests/functions/model_expectations.md` — add the column in ALL order. The executable
 ///   contract is compiled into `sim/cortexsim/tests/functions/main.rs` with `include_str!`.
 /// * `.github/workflows/cortexsim.yml` — add the selector to the batch matrix.
-///   `sim/cortexsim/examples/check_elf.rs` checks the new ELF against the
-///   register profile of the same reference board without a second selector.
-///   `mcu/xtask/src/sim.rs` reuses the board's suites. Feature-specific defect
-///   lists live in `sim/cortexsim/defects/*.patch`.
+///   The shared suites and register checks live in `mcu/xtask/src/sim.rs`
+///   and `sim/cortexsim/examples/check_elf.rs`. Review the affected board
+///   lists in `sim/cortexsim/defects/*.patch` before running mutations.
 ///
-/// For a model with a legally available reference file, also register
-/// the reference separately in sim/comparison/purifiers.txt and the private
-/// scenario in sim/stock-bootloader/startup.rs. Record the expected clocks
-/// in sim/stock-bootloader/startup/oracle.rs. These inputs are independent
-/// of the public regression suite. The 3C and 4 Lite have simulation-only
-/// profiles in boards/purifier-f0. Do not select an OLED transfer by default.
+/// The same batch runs the public UART comparison. It uses the product ID,
+/// even on shared hardware. Four files register a new product that reuses
+/// existing packet plans. Verify each expectation against its own reference.
+///
+/// * `sim/comparison/build.sh` selects pack or simulator ELF for candidate.sh.
+/// * `sim/comparison/purifiers/main.rs` registers the exact test in stock_images!
+///   and selects the receiver from the independent hardware expectation.
+///   Confirm the simulator lookup above before adding a transfer image.
+/// * `sim/comparison/purifiers.txt` pins the identity, region, version and digest.
+///   The public check reads the version without downloading a reference image.
+/// * `sim/comparison/purifiers/profiles.rs` — add an entry in for_selector
+///   with measured clock and stop values, metadata, property queries, update
+///   policy, poll intervals and packet plans. Only new packet sequences need
+///   new constants in `sim/comparison/purifiers/uart/timing.rs`.
+///
+/// Without a verified reference the comparison remains unqualified. Only the
+/// private run reads the authorized original. Review exceptions independently.
+/// For simulation-only boards (3C and 4 Lite), start at
+/// `boards/purifier-boards/src/board/mod.rs` and the CortexSim firmware
+/// under `sim/cortexsim/firmware/segmented`. They have no installer selector.
 ///
 /// Keep README.md and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md` in sync.
 /// Distribution is separate. Only after physical qualification record
@@ -78,9 +115,11 @@ pub enum Model {
 ///
 /// * In boards/purifier-boards register the HAL and time driver in Cargo.toml.
 ///   Under src/ register SELECTED and wiring in `board/mod.rs` and add a map
-///   like `board/mb5.rs`. `board/pinout.rs` binds CLOCKS, MOTOR and REFERENCE.
-///   Review `board/idle.rs`, `clocks/{mod,timing,crystal}.rs`, `init.rs` and
-///   `resources/{mod,control,motor}.rs` for ownership and safe levels.
+///   like `board/mb5.rs` with the clock, wiring and reset levels for that design.
+///   `board/pinout.rs` binds CLOCKS, MOTOR and REFERENCE. Follow `clocks/mod.rs`
+///   for clock setup, `board/idle.rs` and `init.rs` for safe levels and power
+///   sequencing, and `resources/mod.rs` and `resources/motor.rs` for ownership
+///   and the final drive interlock.
 /// * In drivers/ check feature conditions (including negations) in `mod.rs`,
 ///   `io.rs`, `i2c.rs`, `contacts/{mod,interrupts}.rs`, `fan/gated_timer.rs`,
 ///   `deadline.rs`, `supervisor_timer.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
@@ -88,7 +127,7 @@ pub enum Model {
 ///   `air_treatment.rs`. Add drivers only for new peripherals.
 /// * Boot support lives in `boot/mod.rs`, `retained_state/backup_registers.rs`, `identity.rs`, `flash.rs`,
 ///   `loader.rs` (page mark), `receive.rs` (staged transfer) and the 3H slot
-///   modules `flash_map.rs`, `retained_state/ram.rs`, `handoff.rs`, `update_entry.rs`.
+///   modules `flash_map.rs`, `retained_state/ram.rs`, `handoff.rs`, `slot_identity.rs`, `update_entry.rs`.
 ///   New architectures may need memory.x, both build.rs files, xtask/src/
 ///   {main,board,cargo,product,pack}.rs and different vector counts.
 /// * In crates/ choose profiles/src/{lib,motor,tone}.rs and sensor calibration
@@ -100,7 +139,7 @@ pub enum Model {
 ///   profile.rs and `link-service/src/host_link/write_models.rs`.
 /// * In apps/purifier/src check `model.rs`, `lib.rs`, `storage/mod.rs`,
 ///   `motor/outputs.rs` and `health.rs` (Elite can qualify without a host reply).
-///   `main.rs` enters `runtime/ports.rs` on every board. Inspect the shared
+///   `main.rs` enters `runtime/ports.rs` on every OLED board. Inspect the shared
 ///   event loop in `runtime/control.rs`,
 ///   plus `sensors/`, `ui/` and `boot/` according to the hardware.
 ///   Select the update receiver in `runtime/update.rs`.
@@ -127,7 +166,9 @@ pub enum Hardware {
 }
 
 impl Hardware {
-    /// Reference unit for the pin map, Cargo board feature and simulator.
+    /// Reference unit for the pin map, Cargo board feature and packed-image
+    /// scenarios. The stock comparison selects the 3H slot by hardware.
+    /// Transfer images use the product selector in CortexSim Product::by_id.
     #[must_use]
     pub const fn reference(self) -> Model {
         match self {

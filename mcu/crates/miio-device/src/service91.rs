@@ -4,7 +4,7 @@
 //! For a GET, `line.rs` parses `DownGet`, then `device/downlink.rs` queues
 //! `DueReply::Get` and writes the result. The lookup here chooses the
 //! spelling in `wire_value.rs`. For 91:5, `link-service/src/version.rs` selects
-//! the installed version and `host_link/report_state.rs` supplies the tuple.
+//! the installed version and `host_link/property_state.rs` supplies the tuple.
 //! For an executable request and reply with and without a slot header,
 //! see `mcu/crates/link-service/tests/service91.rs`.
 
@@ -15,6 +15,10 @@ pub const CURVE_FIELDS: usize = 16;
 /// The `MIoT` service of our extensions (`docs/MIIO_EXTENSIONS.md`): 91, away from the services
 /// stock devices use.
 pub const EXTENSION_SERVICE: u16 = 91;
+
+/// PM1 and PM10 are the two particle changes sent after negotiation.
+/// Identity, capabilities, fan speed and the unitless index are polled.
+pub const PARTICLE_REPORT_IDS: [(u16, u16); 2] = [(EXTENSION_SERVICE, 10), (EXTENSION_SERVICE, 11)];
 /// Fields of 91:30 that change on their own and are read by GET, not reported.
 const CURVE_RUNNING: usize = 3;
 /// Extension version answered at 91:1.
@@ -35,9 +39,10 @@ pub struct Service91 {
     pub uid: Option<[u8; 12]>,
     /// 91:7, how the start before this one ended.
     pub last_stop: LastStop,
-    /// 91:10, PM1.0 in µg/m³.
+    /// 91:10, H42 PM1.0 in µg/m³ or the H44 compatibility word at offset 4.
     pub pm1: Option<u16>,
-    /// 91:11, PM10 in µg/m³.
+    /// 91:11, H42 PM10 in µg/m³ or the H44 compatibility word at offset 8.
+    /// Matter treats both as PM10. The H44 mass interpretation is provisional.
     pub pm10: Option<u16>,
     /// 91:12, speed of the particle sensor's own fan.
     pub sensor_fan: Option<u16>,
@@ -45,6 +50,8 @@ pub struct Service91 {
     pub sensor_serial: Option<[u16; 5]>,
     /// 91:14, header byte of the particle sensor's frames, which names its kind.
     pub sensor_kind: Option<u8>,
+    /// 91:15, fresh unitless coarse index, independent of the factory schema.
+    pub coarse: Option<u16>,
     /// 91:30, the curve state; `None` stands for an absent optional field (`-`).
     pub curve: Option<[Option<i32>; CURVE_FIELDS]>,
 }
@@ -76,6 +83,7 @@ pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<W
             WireValue::Hex(bytes, 10)
         }),
         14 => ext.sensor_kind.map(WireValue::Kind),
+        15 => ext.coarse.map(WireValue::Num),
         30 => ext.curve.map(WireValue::Csv),
         _ => None,
     }
@@ -108,6 +116,10 @@ pub mod capabilities {
     pub const WINDOW_INDICATOR: u16 = 32;
     /// 91:21, identify.
     pub const IDENTIFY: u16 = 64;
+    /// 91:40–46, particle diagnostics. This bit grants no UART privileges.
+    pub const PARTICLE_DIAGNOSTICS: u16 = 128;
+    /// 91:50–59, private observations for cooperative Auto.
+    pub const EXTERNAL_AIR: u16 = 256;
 }
 
 /// The service 91 values a `properties_changed` carries, each `None` when it is not sent.
@@ -156,11 +168,11 @@ pub(crate) fn service91_merge(into: &mut Service91Report, sent: Service91Report)
 /// Whether a service 91 id is in `MIIO_EXTENSIONS.md` §3.
 #[must_use]
 pub const fn service91_listed(piid: u16) -> bool {
-    matches!(piid, 1..=7 | 10..=14 | 20 | 21 | 30..=33)
+    matches!(piid, 1..=7 | 10..=15 | 20 | 21 | 30..=33 | 40..=46 | 50..=59)
 }
 
-/// Whether a service 91 id is written (91:20, 91:21 and 91:31–91:33).
+/// Whether a service 91 id is writable.
 #[must_use]
 pub const fn service91_writable(piid: u16) -> bool {
-    matches!(piid, 20 | 21 | 31..=33)
+    matches!(piid, 20 | 21 | 31..=33 | 43 | 45 | 51..=53 | 57 | 59)
 }

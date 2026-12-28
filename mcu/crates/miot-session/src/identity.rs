@@ -1,7 +1,7 @@
 //! The reference version belongs to a simulated exchange, never to an update.
 use crate::{
-    Frame, Properties, Reports, numeric,
-    session::{Endpoint, Handshake},
+    Frame, Properties, Reports, Value, numeric,
+    session::{Endpoint, Handshake, ReportPolicy},
     wire::Line,
 };
 use core::fmt::Write;
@@ -57,8 +57,16 @@ impl<A: Properties> Endpoint<A> for Identity {
         unit.model() == self.model
     }
 
+    fn downlink(self, unit: &mut A, now_ms: u64) {
+        unit.downlink(now_ms);
+    }
+
     fn set_cloud(self, unit: &mut A, connected: bool) {
         unit.set_cloud(connected);
+    }
+
+    fn set_country(self, unit: &mut A, country: &str) {
+        unit.set_country(country);
     }
 
     fn respond(self, unit: &mut A, line: &str, command: &str) -> Option<Frame> {
@@ -79,7 +87,16 @@ impl<A: Properties> Endpoint<A> for Identity {
         Some(line.finish())
     }
 
+    fn report_policy(unit: &A, confirmed: &A) -> ReportPolicy {
+        unit.report_plan(confirmed)
+            .map_or(ReportPolicy::Suppressed, ReportPolicy::Numeric)
+    }
+
+    fn report_value(unit: &A, siid: u16, piid: u16) -> Result<Value, i32> {
+        unit.report_value(siid, piid)
+    }
+
     fn changes(unit: &A, history: &mut Reports<A>) -> Option<Frame> {
-        history.numeric_changes(unit, unit.report_fields(), A::read_numeric)
+        history.numeric_changes(unit, unit.report_fields(), A::report_value)
     }
 }

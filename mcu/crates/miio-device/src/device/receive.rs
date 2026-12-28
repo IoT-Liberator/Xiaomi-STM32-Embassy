@@ -12,10 +12,6 @@ use crate::{
 };
 
 impl Device {
-    pub(super) fn note_exchange(&mut self) {
-        self.exchanged = true;
-    }
-
     pub(super) fn ingest(&mut self, now_ms: u64, byte: u8) {
         // One LF immediately after CR is the terminator. A later LF is a foreign byte.
         if self.after_cr {
@@ -52,10 +48,18 @@ impl Device {
     }
 
     fn on_line(&mut self, now_ms: u64, parsed: &Parsed) {
+        // A query, report or event can occupy the link across a poll
+        // deadline. Start the next quiet interval at the actual exchange
+        // boundary so the overdue poll cannot shorten the following one.
+        if !self.extended
+            && self.ready_at.is_some()
+            && matches!(self.phase, Phase::Await(Wait::SentLine { .. }))
+        {
+            self.factory_poll_at = self.factory_poll_at.max(now_ms);
+        }
         match self.phase {
             Phase::Await(Wait::Down { .. }) => {
                 self.phase = Phase::Idle;
-                self.down_seen_ms = now_ms;
                 // Behind a gap there may be another host: it starts, or it was replaced.
                 if self.ready_at.is_none() || now_ms.saturating_sub(self.heard_ms) > HOST_GAP_MS {
                     self.ready_at = Some(now_ms);
@@ -64,11 +68,11 @@ impl Device {
                 self.accept_down(parsed);
             }
             Phase::Await(Wait::SentLine {
-                kind: SentLine::Net | SentLine::Time,
+                kind: kind @ (SentLine::Net | SentLine::Time | SentLine::Mac | SentLine::Country),
                 ..
             }) => {
                 self.phase = Phase::Idle;
-                self.accept_query(now_ms);
+                self.accept_query(kind, now_ms);
             }
             Phase::Await(Wait::SentLine {
                 kind: SentLine::CommissioningAnswer,
@@ -83,7 +87,6 @@ impl Device {
                 if let Some(outcome) = outcome {
                     self.commission = None;
                     self.commission_outcome = Some(outcome);
-                    self.note_exchange();
                 } else {
                     self.commission_unanswered();
                 }
@@ -101,7 +104,6 @@ impl Device {
             SentLine::Restore => {
                 if good {
                     self.restore_left = 0;
-                    self.note_exchange();
                 }
             }
             SentLine::Echo | SentLine::Model | SentLine::BleConfig | SentLine::Version => {
@@ -130,15 +132,17 @@ impl Device {
                         self.announce = IdentityScope::Full;
                     }
                     self.identity_at = now_ms;
-                    self.note_exchange();
                 } else {
                     self.identity_at = now_ms.saturating_add(IDENTITY_RETRY_MS);
                 }
             }
             SentLine::Report => {
                 if good {
-                    self.reported = self.pending_report;
-                    self.note_exchange();
+                    if self.extended {
+                        self.reported = self.pending_report;
+                    } else {
+                        self.factory.acknowledge();
+                    }
                 } else {
                     // Refused (`error`, or no answer): the same line would be refused again at
                     // once, so wait before the next one.
@@ -150,7 +154,6 @@ impl Device {
             SentLine::Service91Report => {
                 if good && let Some(sent) = self.service91_pending {
                     service91_merge(&mut self.service91_reported, sent);
-                    self.note_exchange();
                 } else {
                     self.service91_report_at = now_ms.saturating_add(REPORT_RETRY_MS);
                 }
@@ -159,38 +162,50 @@ impl Device {
             SentLine::Result => {
                 self.owe = DueReply::None;
                 if good {
-                    self.note_exchange();
+                    // The factory radio normally gets one 100 ms command
+                    // slot in addition to the quiet poll interval. Keep the
+                    // fast reply and adjust only the next command poll.
+                    if !self.extended {
+                        self.factory_poll_at = self
+                            .factory_poll_at
+                            .saturating_add(self.profile.command_slot_ms);
+                    }
                 }
             }
             SentLine::Event => {
-                if good {
-                    self.pop_event();
-                    self.note_exchange();
-                } else if self.event_sends >= EVENT_TRIES {
+                if good || self.event_sends >= EVENT_TRIES {
                     self.pop_event();
                 }
             }
-            SentLine::Net | SentLine::Time | SentLine::CommissioningAnswer => {}
+            SentLine::Mac
+            | SentLine::Country
+            | SentLine::Net
+            | SentLine::Time
+            | SentLine::CommissioningAnswer => {}
         }
     }
 
-    /// The answer to `net` (a network token) or `time posix` (decimal seconds; 0 is no time,
-    /// as in v17). The time itself is not kept: it only sets when to ask again. Anything
-    /// else is ignored.
-    fn accept_query(&mut self, now_ms: u64) {
+    // Bind each reply to its request. A numeric MAC must never set the clock.
+    fn accept_query(&mut self, kind: SentLine, now_ms: u64) {
         let reply = self.rx.get(..self.rx_len).unwrap_or_default();
-        if let Parsed::DownNet(state) = line::net_token(reply) {
-            self.net = Some(state);
-            self.note_exchange();
-            return;
-        }
-        match line::decimal(reply) {
-            Some(posix) if posix > 0 => {
-                self.time_at = now_ms.saturating_add(TIME_QUERY_MS);
-                self.note_exchange();
+        match kind {
+            SentLine::Net => {
+                if let Parsed::DownNet(state) = line::net_token(reply) {
+                    self.network_changed(state);
+                }
             }
-            Some(_) => self.note_exchange(),
-            None => {}
+            SentLine::Country => {
+                if let [a, b] = reply
+                    && a.is_ascii_uppercase()
+                    && b.is_ascii_uppercase()
+                {
+                    self.country = u16::from_be_bytes([*a, *b]);
+                }
+            }
+            SentLine::Time if line::decimal(reply).is_some_and(|posix| posix > 0) => {
+                self.time_at = now_ms.saturating_add(TIME_QUERY_MS);
+            }
+            _ => {}
         }
     }
 }

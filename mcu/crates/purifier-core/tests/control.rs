@@ -16,38 +16,61 @@ fn factory_settings_start_off_with_the_standard_controls() {
 }
 
 #[test]
-fn each_mode_has_its_speed_and_a_bad_request_changes_nothing() {
+fn fixed_modes_use_calibrated_speed_and_a_bad_request_changes_nothing() {
     let mut ctl = Controller::new(settings(), SpeedTable::new(raw(), motor()));
-    assert_eq!(ctl.demand_hz(0, None), 1000);
-    assert_eq!(ctl.demand_hz(0, Some(95)), 1600);
+    assert!(ctl.curve_ready());
+    assert_eq!(ctl.fixed_demand(), None);
     let before = ctl.settings();
     assert_eq!(ctl.apply(Request::SetFanLevel(9)), Err(Reject::OutOfRange));
     assert_eq!(ctl.settings(), before);
     assert_eq!(ctl.apply(Request::SetMode(Mode::Favorite)), Ok(true));
     assert_eq!(ctl.apply(Request::SetMode(Mode::Favorite)), Ok(false));
-    assert_eq!(ctl.demand_hz(0, None), 400);
+    assert_eq!(
+        ctl.fixed_demand()
+            .map_or(0, purifier_core::profile::Rpm::whole_hz),
+        400
+    );
     assert_eq!(ctl.apply(Request::SetFavoriteLevel(14)), Ok(true));
-    assert_eq!(ctl.demand_hz(0, None), 2400);
+    assert_eq!(
+        ctl.fixed_demand()
+            .map_or(0, purifier_core::profile::Rpm::whole_hz),
+        2400
+    );
     assert_eq!(ctl.apply(Request::SetPower(false)), Ok(true));
-    assert_eq!(ctl.demand_hz(0, None), 0);
-    assert_eq!(Controller::new(settings(), None).demand_hz(0, None), 0);
+    assert_eq!(
+        ctl.fixed_demand()
+            .map_or(0, purifier_core::profile::Rpm::whole_hz),
+        0
+    );
+    assert_eq!(
+        Controller::new(settings(), None)
+            .fixed_demand()
+            .map_or(0, purifier_core::profile::Rpm::whole_hz),
+        0
+    );
 }
 #[test]
 fn a_new_table_or_favorite_speed_takes_effect_at_once() {
+    use purifier_core::{CurveSet, profile::Rpm};
     let mut ctl = Controller::new(settings(), None);
-    assert_eq!(ctl.demand_hz(0, None), 0);
+    assert!(!ctl.curve_ready());
     ctl.set_table(SpeedTable::new(raw(), motor()));
-    assert_eq!(ctl.demand_hz(0, None), 1000);
+    assert_eq!(ctl.curve_anchors(CurveSet::Sleep).unwrap()[0], 400);
     let mut slower = raw();
-    slower.auto_no_reading_hz = 700;
+    slower.sleep_hz = 300;
+    slower.auto_hz[5] = 2600;
     ctl.set_table(SpeedTable::new(slower, motor()));
-    assert_eq!(ctl.demand_hz(0, None), 700);
+    assert_eq!(ctl.curve_anchors(CurveSet::Sleep).unwrap()[0], 300);
+    assert_eq!(ctl.anchor_y().unwrap()[5], 2600);
     assert_eq!(ctl.apply(Request::SetMode(Mode::Favorite)), Ok(true));
-    assert_eq!(ctl.demand_hz(0, None), 400);
+    assert_eq!(ctl.fixed_demand().map(Rpm::whole_hz), Some(400));
     ctl.set_favorite_hz(Some(1234));
-    assert_eq!(ctl.demand_hz(0, None), 1234);
+    assert_eq!(ctl.fixed_demand().map(Rpm::whole_hz), Some(1234));
     ctl.set_favorite_hz(None);
-    assert_eq!(ctl.demand_hz(0, None), 400);
+    assert_eq!(ctl.fixed_demand().map(Rpm::whole_hz), Some(400));
+    ctl.set_table(None);
+    assert_eq!(ctl.fixed_demand(), None);
+    assert!(!ctl.curve_ready());
 }
 
 #[test]
@@ -56,7 +79,7 @@ fn tables_out_of_order_or_with_a_speed_of_0_are_refused() {
     table.manual_hz = [1, 2, 1];
     assert!(SpeedTable::new(table, motor()).is_none());
     let mut table = raw();
-    table.auto_steps[1].pm25_at_least = 0;
+    table.indicator_limits[0] = 0;
     assert!(SpeedTable::new(table, motor()).is_none());
     let mut table = raw();
     table.sleep_hz = 0;
@@ -80,12 +103,9 @@ fn every_speed_of_a_table_must_fit_the_motor_limits() {
         for index in 0..purifier_core::AUTO_STEPS {
             let mut t = raw();
             if below {
-                t.auto_steps
-                    .iter_mut()
-                    .take(index + 1)
-                    .for_each(|v| v.hz = hz);
+                t.auto_hz.iter_mut().take(index + 1).for_each(|v| *v = hz);
             } else {
-                t.auto_steps.iter_mut().skip(index).for_each(|v| v.hz = hz);
+                t.auto_hz.iter_mut().skip(index).for_each(|v| *v = hz);
             }
             assert!(SpeedTable::new(t, motor()).is_none());
         }
@@ -93,7 +113,7 @@ fn every_speed_of_a_table_must_fit_the_motor_limits() {
         t.sleep_hz = hz;
         assert!(SpeedTable::new(t, motor()).is_none());
         let mut t = raw();
-        t.auto_no_reading_hz = hz;
+        t.auto_hz = [hz; 6];
         assert!(SpeedTable::new(t, motor()).is_none());
         let mut t = raw();
         t.favorite_hz = [hz; 15];
@@ -116,21 +136,6 @@ fn every_speed_of_a_table_must_fit_the_motor_limits() {
     let mut t = raw();
     t.favorite_hz[8] = t.favorite_hz[7];
     assert!(SpeedTable::new(t, motor()).is_some());
-}
-
-#[test]
-fn an_expired_reading_runs_the_no_reading_speed() {
-    let mut ctl = Controller::new(settings(), SpeedTable::new(raw(), motor()));
-    let mut tracker = purifier_core::Pm25Tracker::new(core::num::NonZeroU32::new(100).unwrap());
-    tracker.update(purifier_core::Instant::from_millis(0), 95);
-    assert_eq!(
-        ctl.demand_hz(0, tracker.current(purifier_core::Instant::from_millis(99))),
-        1600
-    );
-    assert_eq!(
-        ctl.demand_hz(0, tracker.current(purifier_core::Instant::from_millis(100))),
-        1000
-    );
 }
 
 #[test]

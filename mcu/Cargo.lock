@@ -770,6 +770,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "external-air"
+version = "0.9.4"
+dependencies = [
+ "drv-pms",
+ "purifier-core",
+ "purifier-profiles",
+]
+
+[[package]]
 name = "fan"
 version = "0.9.4"
 dependencies = [
@@ -781,8 +790,8 @@ dependencies = [
 name = "fan-boards"
 version = "0.9.4"
 dependencies = [
- "smartmi-f0-board",
  "smartmi-link",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -889,8 +898,8 @@ dependencies = [
 name = "humidifier-boards"
 version = "0.9.4"
 dependencies = [
- "smartmi-f0-board",
  "smartmi-link",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -933,8 +942,11 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 name = "link-service"
 version = "0.9.4"
 dependencies = [
+ "drv-pms",
+ "external-air",
  "miio-device",
  "pairing-qr",
+ "particle-diagnostics",
  "proptest",
  "purifier-core",
  "purifier-profiles",
@@ -1057,6 +1069,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "particle-diagnostics"
+version = "0.9.4"
+dependencies = [
+ "drv-pms",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1087,7 +1106,6 @@ dependencies = [
  "drv-sht4x",
  "libm",
  "purifier-profiles",
- "purifier-sensors",
 ]
 
 [[package]]
@@ -1129,13 +1147,14 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "embedded-io-async 0.7.0",
+ "external-air",
  "link-service",
  "miio-device",
  "miot-session",
+ "particle-diagnostics",
  "product-inputs",
  "purifier-boards",
  "purifier-core",
- "purifier-f0-boards",
  "purifier-models",
  "purifier-profiles",
  "purifier-runtime",
@@ -1161,6 +1180,7 @@ dependencies = [
  "purifier-models",
  "purifier-profiles",
  "slot-image",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -1170,10 +1190,6 @@ dependencies = [
  "libm",
  "proptest",
 ]
-
-[[package]]
-name = "purifier-f0-boards"
-version = "0.9.4"
 
 [[package]]
 name = "purifier-models"
@@ -1195,12 +1211,13 @@ dependencies = [
 name = "purifier-runtime"
 version = "0.9.4"
 dependencies = [
+ "drv-pms",
  "embassy-futures",
+ "external-air",
  "link-service",
  "purifier-boards",
  "purifier-core",
  "purifier-profiles",
- "purifier-sensors",
 ]
 
 [[package]]
@@ -1209,14 +1226,12 @@ version = "0.9.4"
 dependencies = [
  "drv-clrc663",
  "drv-ee24",
- "drv-pms",
  "drv-sht3x",
  "drv-sht4x",
  "embassy-futures",
  "embassy-sync",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
- "embedded-io-async 0.7.0",
  "purifier-core",
 ]
 
@@ -1241,6 +1256,7 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
+ "external-air",
  "link-service",
  "pairing-qr",
  "proptest",
@@ -1445,10 +1461,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 
 [[package]]
-name = "smartmi-f0-board"
-version = "0.9.4"
-
-[[package]]
 name = "smartmi-link"
 version = "0.9.4"
 dependencies = [
@@ -1486,6 +1498,10 @@ dependencies = [
  "cortex-m-rt",
  "defmt 0.3.101",
 ]
+
+[[package]]
+name = "stm32f0-wiring"
+version = "0.9.4"
 
 [[package]]
 name = "strsim"

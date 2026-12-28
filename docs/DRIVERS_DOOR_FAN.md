@@ -1,6 +1,6 @@
 # Contacts, fan output and speed feedback
 
-All five boards put the [supervisor](SUPERVISOR.md) between a speed
+All five OLED boards put the [supervisor](SUPERVISOR.md) between a speed
 request and the motor timer. The [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs)
 programs the PWM channel and its deadline gate. A stop disables the output
 channel and the counter. A repeated command leaves an unchanged waveform running.
@@ -11,7 +11,7 @@ The mapping from demand to timer registers is [board-specific](../mcu/crates/pro
 
 | Board | Timer output | Tachometer input | Open contacts | Supervision |
 | --- | --- | --- | --- | --- |
-| [3H](PINMAP_AC-M6-B01.md) | TIM5 CH2 · PA1 | PA0 rising | PB4 | TIM4 gates TIM5, supervisor on interrupt executor |
+| [3H](PINMAP_MB3.md) | TIM5 CH2 · PA1 | PA0 rising | PB4 | TIM4 gates TIM5, supervisor on interrupt executor |
 | [Elite](PINMAP_MEB1.md) | TIM3 CH2 · PB5, active low | PB4 falling | PA5 | TIM4 gate and contact IRQ |
 | [4](PINMAP_MB5.md) | TIM2 CH2 · PA1 | PA0 falling | PB4 door, PD2 grille | TIM4 gate and contact IRQ |
 | [4 Pro](PINMAP_VB4.md) | TIM4 CH3 · PB8 | PB9 falling | PC4 door, PA5 grille | TIM3 gates TIM4, contact IRQ |
@@ -30,7 +30,7 @@ a 56 MHz timer clock. The application preserves the v17 integer frequency table.
 The 390 RPM Sleep setting gives 97 Hz, with about 97 feedback pulses/s
 observed on the reference unit. A request for 391 RPM keeps the counter
 running at 97 Hz. A request for 392 RPM selects 98 Hz.
-[Auto and Sleep](AUTO_CURVE.md) describe the optional continuous curve.
+[Auto and Sleep](AUTO_CURVE.md) describe the default continuous response and the optional tuning parameters.
 
 The [contact interrupt](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs)
 stops TIM5 and latches the opening. The supervisor wakes on a TIM4 compare approximately

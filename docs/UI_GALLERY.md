@@ -2,25 +2,124 @@
 
 [Board comparison](PURIFIER_PROFILES.md) · [Display driver](DRIVER_OLED.md) · [How to use the buttons](PANEL_INPUT.md) · [Rendering details](UI_OLED.md)
 
-These are **128 × 96 pixel display frames**, one row per screen. The first five
-columns show the original Xiaomi and Smartmi firmware in an emulator, with the
-controller firmware version in brackets. The last column shows the 3H Rust
-renderer for the same reading or the corresponding task, with the pictures of the
-model that has the function. The pixels show the
-information sent to the panel. Actual brightness, contrast and panel wear
-depend on the display.
+The gallery shows **128 × 96 pixel display frames**. Rust UI images are reference
+frames rendered from the current firmware code with controlled inputs. OEM
+columns contain historical emulator captures of the original controller firmware.
+Physical validation is recorded in [Runs on real units](UNITS.md).
+
+The shared 11 px Inter Regular labels use Normal autohinting. Other sizes
+retain Light hinting. Both preserve the panel's 16 gray levels. Open the
+source PNG at native resolution to inspect individual pixels.
 
 A dash means that the model has no such screen or that it was not captured.
 
-[Readings](#readings) · [Modes](#mode-selection) · [Filter and alerts](#filter-and-alerts) · [Updates](#update-progress) · [Pairing](#pairing) · [Animated gestures](#animated-gestures)
+[Readings](#readings) · [Cooperative Auto](#cooperative-auto-and-source-inspection) · [Modes](#mode-selection) · [Filter and alerts](#filter-and-alerts) · [Updates](#update-progress) · [Pairing](#pairing) · [Animated gestures](#animated-gestures)
 
 ## Readings
 
-The main screens use 22 °C, 45% relative humidity and a connected Wi-Fi link.
-The original firmware pads the PM2.5 value to three digits. The Rust UI drops the
-zeros, labels the measurement and adds a bar of four segments.
+### Cooperative Auto and source inspection
 
-| Screen | 3H (v17) | 4 (v23) | 4 Pro (v27) | Elite (v57) | ZA1 (v21) | Rust UI |
+The [external air contract](EXTERNAL_AIR.md) lets a host supply independent
+observations. These frames use synthetic readings on the five OLED profiles.
+They show the MCU renderer without requiring a Matter fabric or a physical panel.
+
+The 3H measures 12 µg/m³ locally. ALPSTUGA supplies the largest fresh PM2.5
+value, 34 µg/m³. The 4 Pro supplies a coherent pair of 20 µg/m³ PM2.5 and
+80 µg/m³ PM10. Its index of `(80 − 20) × 13 / 20 = 39` sets the speed floor.
+That is why **34** appears above **4 Pro**. The Matter mark indicates that an
+external source determines Auto demand.
+
+| 4 Pro determines demand | Local climate returns after 3 s | 4 Pro expires first |
+| :---: | :---: | :---: |
+| <img src="../sim/golden/ui/binding_coarse.png" alt="PM2.5 34, COARSE 39 and 4 Pro" width="192"> | <img src="../sim/golden/ui/binding_climate.png" alt="4 Pro still drives Auto, 22 degrees and 45 percent restored" width="192"> | <img src="../sim/golden/ui/binding_alpstuga.png" alt="ALPSTUGA now drives Auto using PM2.5" width="192"> |
+
+| Return to local control | Four-digit reading | Ionizer | Plasma and UV |
+| :---: | :---: | :---: | :---: |
+| <img src="../sim/golden/ui/binding_local.png" alt="PM2.5 12 and Local" width="192"> | <img src="../sim/golden/ui/binding_four_digits.png" alt="PM2.5 1234 from ALPSTUGA" width="192"> | <img src="../sim/golden/ui/binding_ionizer.png" alt="4 Pro with ionizer and binding" width="192"> | <img src="../sim/golden/ui/binding_plasma_uv.png" alt="Elite with plasma, UV and binding" width="192"> |
+
+Each change of the source driving Auto replaces the climate line for 3 s,
+including a 160 ms fade at each end. A new value from the same source leaves
+the timer alone. The name fits between the left margin and Wi-Fi, with an
+ellipsis for overflow, a question mark for unsupported glyphs and `Sensor`
+for a missing name. Two devices can share a name and remain distinct.
+The [renderer tests](../mcu/crates/ui/tests/sources.rs) use a logical clock.
+Physical timing depends on panel refresh.
+
+Optional PM1, PM10 and TVOC concentration policies are disabled by default.
+The synthetic policy test checks that each can drive the bar while the large
+digits retain PM2.5. For PM1 and TVOC the four segments represent quarters of
+the admitted fan demand relative to the local speed limit. PM10 uses the
+existing concentration scale. The local TVOC index keeps its original scale.
+
+A host request on `91:59` can start a single pass in Auto on an awake, unlocked
+OLED. Comparison pages follow the order below and skip pollutants without
+readings at the start. Each page lasts 3 s and shows up to three sources,
+local first and then in registration slot order. A bright line marks the
+maximum across all pages for that pollutant. Dashes indicate missing or
+expired values. The last three examples use a synthetic six-channel monitor
+in place of the 4 Pro. A local gas index cannot enter a comparison in ppb.
+
+| PM2.5 | TVOC | PM10 | PM1 |
+| :---: | :---: | :---: | :---: |
+| <img src="../sim/golden/ui/binding_compare_pm25.png" alt="PM2.5 maximum from ALPSTUGA" width="192"> | <img src="../sim/golden/ui/binding_compare_tvoc.png" alt="TVOC in ppb" width="192"> | <img src="../sim/golden/ui/binding_compare_pm10.png" alt="PM10 from the test monitor" width="192"> | <img src="../sim/golden/ui/binding_compare_pm1.png" alt="PM1 from the test monitor" width="192"> |
+
+The three source detail frames below are shown at native width. Compare
+the strokes of `PM2.5`, `Temp` and `RH` with the larger numeric readings.
+Details advance every 3 s or show one selected source for 5 s. The age in
+the header belongs to the oldest valid reading shown. A normal button
+action immediately ends the presentation and still performs its usual
+function. Pairing, countdowns, prompts, faults, alerts and updates take
+priority. The segmented panels keep their local display.
+
+| ALPSTUGA | 4 Pro | Six-channel example |
+| :---: | :---: | :---: |
+| <img src="../sim/golden/ui/binding_details_alpstuga.png" alt="ALPSTUGA with PM2.5, temperature and relative humidity" width="128"> | <img src="../sim/golden/ui/binding_details_four_pro.png" alt="4 Pro with three particulate readings" width="128"> | <img src="../sim/golden/ui/binding_six_channels.png" alt="Test monitor with all six channels" width="128"> |
+
+[Page selection](../mcu/crates/ui/src/panel/sources.rs) · [Drawing](../mcu/crates/ui/src/screens/sources.rs) · [Example inputs](../mcu/crates/ui/tests/binding/gallery.rs) · [CortexSim display tests](../sim/cortexsim/tests/particles/source_display.rs)
+
+### H44 on all five OLED profiles
+
+Each frame shows Auto mode, 20 µg/m³ PM2.5, 22 °C and 45% relative humidity.
+The two H44 cases hold the words at byte offsets 8 and 10 at 80 and 8. Selector 1
+decodes the index as `(80 − 20) × 13 / 20 = 39`, lighting three `COARSE` segments.
+Selector 0 uses the direct index 8 and lights one segment. The large digits show
+PM2.5 in both cases. The `COARSE` bar provides a visual indication of the same
+index that sets an Auto speed floor. [H44 layout](DRIVER_PMS.md#h44-secondary-channel) · [Auto speed](AUTO_CURVE.md)
+
+| OLED profile | Selector 1 · Index 39 | Selector 0 · Index 8 |
+| --- | :---: | :---: |
+| **3H (MB3)** | <img src="../sim/golden/ui/bar_coarse_39.png" alt="3H: PM2.5 20, COARSE, three lit segments" width="192"> | <img src="../sim/golden/ui/bar_coarse_8.png" alt="3H: PM2.5 20, COARSE, one lit segment" width="192"> |
+| **4 (MB5)** · ionizer on | <img src="../sim/golden/ui/bar_coarse_39_ionizer.png" alt="4: ionizer icon, PM2.5 20, COARSE, three lit segments" width="192"> | <img src="../sim/golden/ui/bar_coarse_8_ionizer.png" alt="4: ionizer icon, PM2.5 20, COARSE, one lit segment" width="192"> |
+| **4 Pro (VB4)** · ionizer on | <img src="../sim/golden/ui/bar_coarse_39_ionizer.png" alt="4 Pro: ionizer icon, PM2.5 20, COARSE, three lit segments" width="192"> | <img src="../sim/golden/ui/bar_coarse_8_ionizer.png" alt="4 Pro: ionizer icon, PM2.5 20, COARSE, one lit segment" width="192"> |
+| **Elite (MEB1)** · plasma and UV on | <img src="../sim/golden/ui/bar_coarse_39_plasma_uv.png" alt="Elite: plasma and UV icons, PM2.5 20, COARSE, three lit segments" width="192"> | <img src="../sim/golden/ui/bar_coarse_8_plasma_uv.png" alt="Elite: plasma and UV icons, PM2.5 20, COARSE, one lit segment" width="192"> |
+| **Smartmi (ZA1)** · fresh TVOC index 350 | <img src="../sim/golden/ui/bar_coarse_39.png" alt="Smartmi with TVOC present: PM2.5 20, COARSE, three lit segments" width="192"> | <img src="../sim/golden/ui/bar_coarse_8.png" alt="Smartmi with TVOC present: PM2.5 20, COARSE, one lit segment" width="192"> |
+
+For both selectors the renderer tests compare the shared frames pixel for pixel
+on 4 and 4 Pro, and on 3H and Smartmi. The Smartmi fixture keeps a fresh gas
+index present to show that H44 takes precedence. [Reference frame tests](../mcu/crates/ui/tests/golden.rs)
+
+Matter's PM10 remains numeric. For both selectors the ESP32 companion reads
+the value 80 from `91:11`, while `91:15` carries the unitless index. The H44
+PM10 mass interpretation remains provisional. [Companion particle readings](MIIO_EXTENSIONS.md#particle-readings)
+
+### Other sensor inputs
+
+These frames keep the same PM2.5 and climate readings. Bar selection follows
+the available sensor channels. [Bar priority and thresholds](UI_OLED.md#main-screen)
+
+| OLED profile and sensor input | Rust UI | Bar |
+| --- | :---: | --- |
+| **4** · H42, PM10 80 µg/m³ | <img src="../sim/golden/ui/bar_pm10_80_ionizer.png" alt="4: PM2.5 20, PM10 bar with three lit segments" width="192"> | `PM10` · three segments |
+| **3H** · H43 | <img src="../sim/golden/ui/bar_pm25_20.png" alt="3H: PM2.5 20, fine-particle bar with one lit segment" width="192"> | PM2.5 · one segment |
+| **Smartmi** · TVOC index 350, no current H44 index | <img src="../sim/golden/ui/bar_tvoc_350.png" alt="Smartmi: PM2.5 20, TVOC bar with three lit segments" width="192"> | `TVOC` · three segments |
+
+### Historical OEM comparison
+
+The original firmware pads the PM2.5 value to three digits. The Rust UI
+uses the natural digit count and labels the particle reading. The last column
+shows reference scenes from the shared renderer for comparison.
+
+| Screen | 3H OEM (v17) | 4 OEM (v23) | 4 Pro OEM (v27) | Elite OEM (v57) | ZA1 OEM (v21) | Rust UI |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Startup** | <img src="images/3h/xiaomi/boot.png" alt="3H: Startup" width="128"> | <img src="images/4/xiaomi/boot.png" alt="4: Startup" width="128"> | <img src="images/4-pro/xiaomi/boot.png" alt="4 Pro: Startup" width="128"> | <img src="images/elite/xiaomi/boot.png" alt="Elite: Startup" width="128"> | <img src="images/smartmi/xiaomi/boot.png" alt="ZA1: Startup" width="128"> | <img src="../sim/golden/ui/boot.png" alt="Rust UI: Startup" width="128"> |
 | **Auto · 12 µg/m³** | <img src="images/3h/xiaomi/auto-12.png" alt="3H: Auto · 12 µg/m³" width="128"> | <img src="images/4/xiaomi/auto-12.png" alt="4: Auto · 12 µg/m³" width="128"> | <img src="images/4-pro/xiaomi/auto-12.png" alt="4 Pro: Auto · 12 µg/m³" width="128"> | <img src="images/elite/xiaomi/auto-12.png" alt="Elite: Auto · 12 µg/m³" width="128"> | <img src="images/smartmi/xiaomi/auto-12.png" alt="ZA1: Auto · 12 µg/m³" width="128"> | <img src="../sim/golden/ui/main_pm12.png" alt="Rust UI: Auto · 12 µg/m³" width="128"> |
@@ -33,13 +132,10 @@ zeros, labels the measurement and adds a bar of four segments.
 | **Manual · level 1** | <img src="images/3h/xiaomi/manual1-12.png" alt="3H: Manual · level 1" width="128"> | <img src="images/4/xiaomi/manual1-12.png" alt="4: Manual · level 1" width="128"> | <img src="images/4-pro/xiaomi/manual1-12.png" alt="4 Pro: Manual · level 1" width="128"> | <img src="images/elite/xiaomi/manual1-12.png" alt="Elite: Manual · level 1" width="128"> | — | <img src="../sim/golden/ui/main_level1.png" alt="Rust UI: Manual · level 1" width="128"> |
 | **Manual · level 2** | <img src="images/3h/xiaomi/level2-12.png" alt="3H: Manual · level 2" width="128"> | <img src="images/4/xiaomi/level2-12.png" alt="4: Manual · level 2" width="128"> | <img src="images/4-pro/xiaomi/level2-12.png" alt="4 Pro: Manual · level 2" width="128"> | <img src="images/elite/xiaomi/level2-12.png" alt="Elite: Manual · level 2" width="128"> | — | <img src="../sim/golden/ui/main_level2.png" alt="Rust UI: Manual · level 2" width="128"> |
 | **Manual · level 3** | <img src="images/3h/xiaomi/manual3-12.png" alt="3H: Manual · level 3" width="128"> | <img src="images/4/xiaomi/manual3-12.png" alt="4: Manual · level 3" width="128"> | <img src="images/4-pro/xiaomi/manual3-12.png" alt="4 Pro: Manual · level 3" width="128"> | <img src="images/elite/xiaomi/manual3-12.png" alt="Elite: Manual · level 3" width="128"> | — | <img src="../sim/golden/ui/main_level3.png" alt="Rust UI: Manual · level 3" width="128"> |
-| **Higher PM10 or TVOC** | — | — | <img src="images/4-pro/xiaomi/second-reading.png" alt="4 Pro: Higher PM10 or TVOC" width="128"> | <img src="images/elite/xiaomi/second-reading.png" alt="Elite: Higher PM10 or TVOC" width="128"> | <img src="images/smartmi/xiaomi/second-reading.png" alt="ZA1: Higher PM10 or TVOC" width="128"> | <img src="../sim/golden/ui/4pro_main_high.png" alt="Rust UI: Higher PM10 or TVOC" width="128"> |
+| **OEM secondary reading** | — | — | <img src="images/4-pro/xiaomi/second-reading.png" alt="4 Pro OEM: PM10" width="128"> | <img src="images/elite/xiaomi/second-reading.png" alt="Elite OEM: PM10" width="128"> | <img src="images/smartmi/xiaomi/second-reading.png" alt="ZA1 OEM: TVOC" width="128"> | [Other sensor inputs](#other-sensor-inputs) |
 | **Wi-Fi unprovisioned** | <img src="images/3h/xiaomi/network-unprovisioned.png" alt="3H: Wi-Fi unprovisioned" width="128"> | <img src="images/4/xiaomi/network-unprovisioned.png" alt="4: Wi-Fi unprovisioned" width="128"> | <img src="images/4-pro/xiaomi/network-unprovisioned.png" alt="4 Pro: Wi-Fi unprovisioned" width="128"> | <img src="images/elite/xiaomi/network-unprovisioned.png" alt="Elite: Wi-Fi unprovisioned" width="128"> | <img src="images/smartmi/xiaomi/network-unprovisioned.png" alt="ZA1: Wi-Fi unprovisioned" width="128"> | <img src="../sim/golden/ui/net_unprovisioned.png" alt="Rust UI: Wi-Fi unprovisioned" width="128"> |
 
-- **Bar:** the original one shows PM10 on the 4 Pro and Elite, and TVOC on ZA1.
-  So does the Rust UI, with the name above the bar. On the 3H and 4 it follows
-  PM2.5. The original screens of the row on PM10 and TVOC have 6 µg/m³ PM2.5 and
-  48% humidity.
+- The OEM secondary reading examples have 6 µg/m³ PM2.5 and 48% humidity.
 - **Function icons:** beside the PM2.5 label, while the ionizer, plasma, UV or
   child lock is on.
 - **Fahrenheit:** the unit changes independently of the particle reading. The
@@ -54,7 +150,7 @@ zeros, labels the measurement and adds a bar of four segments.
 After a short press the symbol of the new mode is shown large. The Rust UI adds
 its name. ZA1 has no Manual levels and uses a shorter list.
 
-| Screen | 3H (v17) | 4 (v23) | 4 Pro (v27) | Elite (v57) | ZA1 (v21) | Rust UI |
+| Screen | 3H OEM (v17) | 4 OEM (v23) | 4 Pro OEM (v27) | Elite OEM (v57) | ZA1 OEM (v21) | Rust UI |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Auto** | <img src="images/3h/xiaomi/mode-auto.png" alt="3H: Auto" width="128"> | <img src="images/4/xiaomi/mode-auto.png" alt="4: Auto" width="128"> | <img src="images/4-pro/xiaomi/mode-auto.png" alt="4 Pro: Auto" width="128"> | <img src="images/elite/xiaomi/mode-auto.png" alt="Elite: Auto" width="128"> | <img src="images/smartmi/xiaomi/mode-auto.png" alt="ZA1: Auto" width="128"> | <img src="../sim/golden/ui/mode_auto.png" alt="Rust UI: Auto" width="128"> |
 | **Sleep** | <img src="images/3h/xiaomi/mode-sleep.png" alt="3H: Sleep" width="128"> | <img src="images/4/xiaomi/mode-sleep.png" alt="4: Sleep" width="128"> | <img src="images/4-pro/xiaomi/mode-sleep.png" alt="4 Pro: Sleep" width="128"> | <img src="images/elite/xiaomi/mode-sleep.png" alt="Elite: Sleep" width="128"> | <img src="images/smartmi/xiaomi/mode-sleep.png" alt="ZA1: Sleep" width="128"> | <img src="../sim/golden/ui/mode_sleep.png" alt="Rust UI: Sleep" width="128"> |
@@ -70,7 +166,7 @@ its name. ZA1 has no Manual levels and uses a shorter list.
 
 An unread tag is a separate condition from zero remaining life.
 
-| Screen | 3H (v17) | 4 (v23) | 4 Pro (v27) | Elite (v57) | ZA1 (v21) | Rust UI |
+| Screen | 3H OEM (v17) | 4 OEM (v23) | 4 Pro OEM (v27) | Elite OEM (v57) | ZA1 OEM (v21) | Rust UI |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Filter · 100%** | <img src="images/3h/xiaomi/filter100.png" alt="3H: Filter · 100%" width="128"> | <img src="images/4/xiaomi/filter100.png" alt="4: Filter · 100%" width="128"> | <img src="images/4-pro/xiaomi/filter100.png" alt="4 Pro: Filter · 100%" width="128"> | <img src="images/elite/xiaomi/filter100.png" alt="Elite: Filter · 100%" width="128"> | <img src="images/smartmi/xiaomi/filter100.png" alt="ZA1: Filter · 100%" width="128"> | <img src="../sim/golden/ui/filter_100.png" alt="Rust UI: Filter · 100%" width="128"> |
 | **Filter · 7% (ZA1: 4%)** | <img src="images/3h/xiaomi/filter7.png" alt="3H: Filter · 7% (ZA1: 4%)" width="128"> | — | — | — | <img src="images/smartmi/xiaomi/filter-low.png" alt="ZA1: Filter · 7% (ZA1: 4%)" width="128"> | <img src="../sim/golden/ui/filter_7.png" alt="Rust UI: Filter · 7% (ZA1: 4%)" width="128"> |
@@ -87,7 +183,7 @@ An unread tag is a separate condition from zero remaining life.
 - **Filter not recognized:** a question mark tells this from a worn filter.
 - **Child lock:** the same screen answers a touch that the lock refuses.
 
-### Pictures of each model
+### Model-specific alert artwork
 
 A blocked fan, an open door and an open cover are drawn for the unit at hand.
 
@@ -96,7 +192,6 @@ A blocked fan, an open door and an open cover are drawn for the unit at hand.
 | **Fan blocked** | <img src="../sim/golden/ui/3h_fan.png" alt="3H: Fan blocked" width="128"> | <img src="../sim/golden/ui/4_fan.png" alt="4: Fan blocked" width="128"> | <img src="../sim/golden/ui/4pro_fan.png" alt="4 Pro: Fan blocked" width="128"> | <img src="../sim/golden/ui/elite_fan.png" alt="Elite: Fan blocked" width="128"> | <img src="../sim/golden/ui/za1_fan.png" alt="ZA1: Fan blocked" width="128"> |
 | **Filter door open** | <img src="../sim/golden/ui/3h_door.png" alt="3H: Filter door open" width="128"> | <img src="../sim/golden/ui/4_door.png" alt="4: Filter door open" width="128"> | <img src="../sim/golden/ui/4pro_door.png" alt="4 Pro: Filter door open" width="128"> | — | <img src="../sim/golden/ui/za1_door.png" alt="ZA1: Filter door open" width="128"> |
 | **Top cover open** | — | <img src="../sim/golden/ui/4_cover.png" alt="4: Top cover open" width="128"> | <img src="../sim/golden/ui/4pro_cover.png" alt="4 Pro: Top cover open" width="128"> | <img src="../sim/golden/ui/elite_cover.png" alt="Elite: Top cover open" width="128"> | — |
-| **Main screen** | <img src="../sim/golden/ui/main_pm130.png" alt="3H: Main screen" width="128"> | <img src="../sim/golden/ui/4_main_high.png" alt="4: Main screen" width="128"> | <img src="../sim/golden/ui/4pro_main_high.png" alt="4 Pro: Main screen" width="128"> | <img src="../sim/golden/ui/elite_main_high.png" alt="Elite: Main screen" width="128"> | <img src="../sim/golden/ui/za1_main_high.png" alt="ZA1: Main screen" width="128"> |
 
 ## Update progress
 
@@ -105,13 +200,14 @@ The Wi-Fi processor can include an integer percentage in
 retains the highest value reported in the session. It never advances the
 bar just because time has passed.
 
-| Screen | 3H (v17) | 4 (v23) | 4 Pro (v27) | Elite (v57) | ZA1 (v21) | Rust UI |
+| Screen | 3H OEM (v17) | 4 OEM (v23) | 4 Pro OEM (v27) | Elite OEM (v57) | ZA1 OEM (v21) | Rust UI |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **No percentage** | <img src="images/3h/xiaomi/update.png" alt="3H: No percentage" width="128"> | — | — | — | — | <img src="../sim/golden/ui/update_unknown.png" alt="Rust UI: No percentage" width="128"> |
-| **ESP32 update at 42%** | <img src="images/3h/xiaomi/update.png" alt="3H: ESP32 update at 42%" width="128"> | — | — | — | — | <img src="../sim/golden/ui/update.png" alt="Rust UI: ESP32 update at 42%" width="128"> |
+| **ESP32 update at 42%** | — | — | — | — | — | <img src="../sim/golden/ui/update.png" alt="Rust UI: ESP32 update at 42%" width="128"> |
 
 The original 3H firmware has a single update notice. With progress reports, all
-five Rust profiles can show a percentage. Without one, the Rust bar stays empty.
+five Rust profiles can show a percentage. A session without a percentage
+keeps the progress bar hidden.
 
 The companion reports 0–49 during writing, 50 before restart, 51–99 for
 boot checks and 100 once the image is confirmed. These values describe
@@ -123,7 +219,7 @@ The next screens use a compatible host and [service 91](MIIO_EXTENSIONS.md#appli
 The QR encodes the literal text **`0000-000-0000`**. The manual code uses
 the same eleven zeros. Neither can pair a device.
 
-| Rust display | When it appears |
+| Rust UI | When it appears |
 | :---: | --- |
 | <img src="../sim/golden/ui/qr_pairing.png" alt="Pairing QR" width="256"> | **Pairing QR**<br>The QR and manual digits share the first page. The digits are grouped 4-3-4, with the remaining pairing time below. |
 | <img src="../sim/golden/ui/qr_code.png" alt="Large manual code" width="256"> | **Large manual code**<br>Tap the 3H touch key to switch pages. The same groups in large type. |
@@ -139,7 +235,7 @@ at 100 ms intervals. For single-button holds the animation begins when the
 ring appears, one second after pressing. The other boards have
 [their own controls](PANEL_INPUT.md).
 
-| Rust display | Gesture and outcome |
+| Rust UI | Gesture and outcome |
 | :---: | --- |
 | <img src="images/3h/boot.gif" alt="Startup" width="256"> | **Startup**<br>The logo brightens for a second, then its ring turns. |
 | <img src="images/3h/factory-reset.gif" alt="Pairing and factory reset" width="256"> | **Pairing and factory reset**<br>Hold both keys with a compatible Matter host. At five seconds the ring changes to a ten-second countdown. Releasing during that countdown requests pairing. Holding for the full 15 seconds requests a factory reset automatically. |
@@ -177,18 +273,20 @@ Off lets the display go dark after two seconds.
   the simulated SPI display path. The startup sequence also matches an
   independent simulator capture. The examples are screen output for comparison.
   The repository contains no manufacturer firmware or font files.
-- **4, 4 Pro, Elite and ZA1** run their complete original controller firmware
-  in a CortexSim build with synthetic inputs. The 3H unlock screen comes from
+- **4, 4 Pro, Elite and ZA1** run their original MCU applications from the
+  application vectors in CortexSim with synthetic inputs. The 3H unlock screen comes from
   the same setup.
-- **Rust** uses the [reference frames](../sim/golden/ui/) rendered
-  by the [UI tests](../mcu/crates/ui/tests/golden.rs) and the animations
-  produced by the [gallery example](../mcu/crates/ui/examples/gallery.rs).
-  These are deterministic renders, including the zero-only pairing fixture.
-  The [simulated display suite](../sim/cortexsim/tests/display/oled_frames.rs) separately
-  checks frames transmitted by the running firmware.
+- **Sensor examples** supply decoded readings at the panel's input and run the
+  firmware's bar selection and drawing code. [Reference frame tests](../mcu/crates/ui/tests/golden.rs)
+- **CortexSim display tests** run the firmware binary and check its transmitted
+  OLED frames. The H44 scenario injects both sensor selectors on every OLED board
+  and checks segment count alongside `91:11` and `91:15`. [Simulator display tests](../sim/cortexsim/tests/display.rs)
+- **Animated gestures** replay the 3H input state machine through the renderer.
+  [Gallery example](../mcu/crates/ui/examples/gallery.rs)
+- Regenerate the Rust UI PNGs with `UI_GOLDEN_UPDATE=1 cargo test --locked -p purifier-ui --test golden`
+  from `mcu`.
 - To regenerate the animations, install ImageMagick 7
-  and run the following from the repository root. The command leaves the
-  Xiaomi captures and firmware test fixtures alone.
+  and run the following from the repository root.
 
 ```sh
 cd mcu

@@ -99,15 +99,27 @@ impl TempUnit {
 }
 
 /// What the bar on the right of the main screen measures.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarKind {
     /// The PM2.5 reading itself; the bar has no label.
-    #[default]
     Pm25,
-    /// PM10 level.
+    /// PM1 demand with an explicitly configured curve.
+    Pm1,
+    /// Physical PM10 concentration.
     Pm10,
+    /// Unitless coarse-particle index.
+    Coarse,
     /// Gases.
     Tvoc,
+}
+
+/// What a populated bar shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BarView {
+    /// Measurement represented by the bar.
+    pub kind: BarKind,
+    /// Lit segments of the bar, 1–4.
+    pub lit: u8,
 }
 
 /// Functions that are switched on, shown beside the PM2.5 label.
@@ -126,10 +138,8 @@ pub struct Functions {
 pub struct MainView {
     /// PM2.5 in µg/m³, `None` without a reading.
     pub pm25: Option<u16>,
-    /// What the bar measures.
-    pub bar: BarKind,
-    /// Lit segments of the bar, 0–4.
-    pub lit: u8,
+    /// The right-hand bar, when a measurement is available.
+    pub bar: Option<BarView>,
     /// Mode.
     pub mode: ModeView,
     /// Wi-Fi icon.

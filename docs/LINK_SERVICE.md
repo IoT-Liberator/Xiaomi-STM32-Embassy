@@ -2,7 +2,7 @@
 
 [Property and event lookup](MIIO_PARITY.md) · [Extensions by board and sensor](MIIO_EXTENSIONS.md#applicability) · [Purifier profiles](PURIFIER_PROFILES.md)
 
-All five models use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
+The five OLED models use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
 [HostLink](../mcu/crates/link-service/src/host_link.rs) applies incoming settings and
 actions to the controller, converts application snapshots into wire values
 and exposes pending panel requests. The board supplies UART I/O, the clock,
@@ -17,11 +17,11 @@ A version announcement is `mcu_version <ver>`. A BLE announcement is
 
 | Product | Model | UART TX / RX | Order | BLE product |
 |---|---|---|---|---:|
-| [3H](PINMAP_AC-M6-B01.md) | `zhimi.airpurifier.mb3` | USART1 PA9 / PA10 | Model, BLE, version | 1182 |
+| [3H](PINMAP_MB3.md) | `zhimi.airpurifier.mb3` | USART1 PA9 / PA10 | Model, BLE, version | 1182 |
 | [Elite](PINMAP_MEB1.md) | `zhimi.airp.meb1` | USART1 PB6 / PB7 | `echo off`, model, version, BLE | 7979 |
 | [4](PINMAP_MB5.md) | `zhimi.airp.mb5` | USART1 PA9 / PA10 | Model, version, BLE | 5318 |
 | [4 Pro](PINMAP_VB4.md) | `zhimi.airp.vb4` | UART4 PC10 / PC11 | Model, version, BLE | 4589 |
-| [Smartmi](PINMAP_ZA1.md) | `zhimi.airpurifier.za1` | USART2 PA2 / PA3 | Model, version | — |
+| [Smartmi](PINMAP_ZA1.md) | `zhimi.airpurifier.za1` | USART2 PA2 / PA3 | Model, version, BLE | 1167 |
 
 The MCU sends `model <model>` and waits for each announcement's own `ok`
 before advancing. An explicit refusal delays the retry by 300 ms. The
@@ -37,9 +37,45 @@ model line on each board in these states.
 
 Lines contain up to 511 printable ASCII bytes followed by CR. An invalid
 byte or overflow discards the line through the next CR. One reply can be
-outstanding at a time. The reply timeout is 1 s. The MCU sends `get_down`
-every 200 ms when ready and free to send. The host can answer `down none`
-or supply one command.
+outstanding at a time. The reply timeout is 1 s. The MCU schedules `get_down`
+when ready and free to send. The host can answer `down none` or supply one
+command. Once the host probes service 91, the interval is 200 ms.
+
+For a factory host, the interval follows the quiet stock UART exchanges measured
+in CortexSim with offline and cloud replies.
+
+| Model | Command poll interval |
+| --- | ---: |
+| 3H (mb3) | 180 ms |
+| Elite (meb1) | 200 ms off, about 216 ms on |
+| 4 (mb5) | 140 ms |
+| 4 Pro (vb4) | 140 ms |
+| Smartmi (za1) | 400 ms |
+
+The host collects UART lines every 20 ms in this experiment. Elite's powered
+interval is the mean of consecutive quiet exchanges, primarily 200 and 220 ms.
+On 3H, Elite, 4 Pro and Smartmi, a successful command occupies an
+additional 100 ms slot between polls. The result can go out immediately.
+The 4 keeps the ordinary polling deadline during a command. Reports and
+delayed replies also affect the gaps between polls.
+
+All five OLED profiles query `net`. Elite, 4 and 4 Pro ask for `mac` without
+retaining it. Elite and Smartmi ask for `country_code`. Only the 3H asks
+for `time posix`, while connected to the cloud. A zero time is retried
+after one second. A valid time defers the next request for an hour.
+A failed metadata request does not stall the command poll.
+The [segment panel simulations](../sim/cortexsim/firmware/segmented/README.md)
+bind [numeric MIoT properties](../mcu/apps/purifier/src/miot/mod.rs) to the
+same purifier controller. Their [radio profiles](../mcu/crates/profiles/src/segmented.rs)
+define the identity and quiet poll intervals of 140 ms on mb4, 180 ms on mb4a
+and 200 ms on rmb1. The [telemetry policy](../mcu/apps/purifier/src/miot/telemetry.rs)
+sets the order of startup queries and reports. The CortexSim targets refuse
+MCU update requests.
+
+The segment panel profiles accept the [particle subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles)
+through the same numeric exchange. A version probe enables its change
+reports while the radio sends poll replies. With a quiet or unprobed radio,
+the ordinary profile keeps its factory report schedule.
 
 | Command after `down` | Behavior |
 |---|---|
@@ -56,17 +92,30 @@ The SET parser retains only the first quoted value in a batch. Send text
 writes separately. A successful setting request can change a target while
 the [motor supervisor](SUPERVISOR.md) still inhibits output.
 
-After 5 s the MCU can query `net` once and `time posix` between polls.
-A positive time sets the next query one hour later. Without a valid time
-the retry interval is one minute. The returned network state feeds the
-[OLED](UI_OLED.md).
-
 ## Reports and events
 
-- `properties_changed` sends the profile's available reportable fields
-  when their values differ from the last acknowledged snapshot. Unsupported
-  readings are omitted. An explicit `error` defers the next report by 5 s.
-  A timeout clears the pending transmission without acknowledging it.
+- A factory radio receives [product-specific packets](../mcu/crates/miio-device/src/device/factory/packets.rs).
+  Boot, cloud synchronization, power transitions and sensor warm-up have
+  separate schedules. A filter refresh can repeat an unchanged value.
+  Smartmi includes the gas index in its cloud snapshot. Sampling the gas
+  sensor alone does not trigger a new frame. GET still reads the latest value.
+- Each packet requires its own acknowledgement. An explicit `error` defers
+  retries by 5 s. A missing reply leaves a factory packet pending. A
+  superseding power transition cancels the previous power sequence.
+- A host that probes 91:1 gets a complete report of available fields, then
+  deltas relative to its last acknowledged report. A timeout invalidates
+  this baseline.
+  Motor feedback, target speed and door state remain readable at their
+  mapped addresses and enter notifications after the host probes 91:1.
+- With a factory host, Elite and Smartmi send ordinary reports and events
+  only while connected to the cloud. GET and SET still work offline.
+  Reconnection publishes current state without replaying old openings.
+  Elite attempts the OFF report before event 9:4. A missing acknowledgement
+  cannot block subsequent polls. After 3 s without a poll reply both profiles
+  require a fresh network state before publishing to a factory host.
+  The ESP32 update state survives a silent restart until the next network
+  reply. An extended host can receive local telemetry independently of
+  Xiaomi cloud connectivity.
 - Ordinary `event_occured S E` messages use a four-entry queue and up to
   three sends per event. The product selects the [event numbers](MIIO_PARITY.md#actions-and-events).
   A short contact pulse can be retained even if the contact has closed by
@@ -76,7 +125,7 @@ the retry interval is one minute. The returned network state feeds the
 
 ## Service 91
 
-A GET of `91:1` arms extension notifications and panel commissioning.
+A GET of `91:1` arms extension notifications and, on OLED profiles, panel commissioning.
 The MCU sends extension changes in their own `properties_changed` lines,
 spaced by at least 200 ms. After 3 s without a poll reply it disarms,
 restarts identification and dismisses pairing and identify feedback.
@@ -95,7 +144,7 @@ The application passes the board's model to `HostLink::new`. It selects the
 [profile](../mcu/crates/profiles/src/wire.rs) that determines startup, bindings,
 report order and quiet properties. The same [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs)
 processes the sensor mailboxes, controller settings, [panel](PANEL_INPUT.md)
-and supervisor observations for all models. It holds demand at zero until
+and supervisor observations for the five OLED models. It holds demand at zero until
 [settings](DRIVER_EEPROM.md) are settled. The motor supervisor receives RPM.
 The 3H retains its whole-Hz curve resolution on the wire and in the ramp.
 

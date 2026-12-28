@@ -42,9 +42,16 @@ fn glyph(face: &Face, size: u32, ch: char) -> Result<Glyph> {
         y: if (size, ch) == (20, '−') { -17 } else { 0 },
     };
     face.set_transform(&mut matrix, &mut offset);
+    // At 11 px a stem split across two columns makes short labels hard
+    // to read. Keep the lighter fit for other sizes and antialias both.
+    let target = if size == 11 {
+        LoadFlag::TARGET_NORMAL
+    } else {
+        LoadFlag::TARGET_LIGHT
+    };
     face.load_char(
         ch as usize,
-        LoadFlag::RENDER | LoadFlag::FORCE_AUTOHINT | LoadFlag::TARGET_LIGHT,
+        LoadFlag::RENDER | LoadFlag::FORCE_AUTOHINT | target,
     )?;
     let slot = face.glyph();
     let bitmap = slot.bitmap();
@@ -79,6 +86,9 @@ impl Fonts {
     pub fn write(&self, out: &mut String) -> Result<()> {
         const DIGITS: &str = "0123456789";
         const TITLES: &[&str] = &[
+            // The same 14 px face is used for device names and source-page labels.
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+            " .,-_:/+()?…ĂÂÎȘȚăâîșț",
             "Power on",
             "Power off",
             "Sound on",
@@ -111,11 +121,16 @@ impl Fonts {
         for (name, (weight, face), px, strings) in [
             ("PM", light, 56, &[DIGITS][..]),
             ("PM_SMALL", light, 47, &[DIGITS]),
-            ("LABEL", regular, 11, &[DIGITS, "PM2.5:", "Do not unplug"]),
-            ("SECOND", medium, 8, &["PM10", "TVOC"]),
+            (
+                "LABEL",
+                regular,
+                11,
+                &[DIGITS, "PM2.5:TVOC TempRH−", "Do not unplug"],
+            ),
+            ("SECOND", medium, 8, &["PM10", "COARSE", "TVOC"]),
             ("TIMER", medium, 10, &[DIGITS, ":"]),
             ("CLIMATE", light, 20, &[DIGITS, "−"]),
-            ("UNIT", regular, 10, &[DIGITS, "°CF%:"]),
+            ("UNIT", regular, 10, &[DIGITS, "°CF%:µg/m³pbs"]),
             ("NAME", regular, 15, MODES),
             ("TITLE", regular, 14, TITLES),
             ("PERCENT", light, 32, &[DIGITS]),
@@ -125,7 +140,7 @@ impl Fonts {
             ("CODE_TIME", regular, 9, &[DIGITS, ":"]),
             ("CODE_BIG", light, 28, &[DIGITS]),
             ("CODE_21", light, 22, &[DIGITS]),
-            ("UPDATE", light, 16, &[DIGITS, "%"]),
+            ("UPDATE", light, 16, &[DIGITS, "%−."]),
         ] {
             writeln!(
                 out,

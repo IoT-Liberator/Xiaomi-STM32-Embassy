@@ -8,7 +8,10 @@ mod harness;
 use cortexsim_core::peripherals::nvic::irq::HARD_FAULT;
 use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::product::ProductOptions;
-use harness::{image::transfer_with_tag, sim::{MiioLink, TransferSim}};
+use harness::{
+    image::transfer_with_tag,
+    sim::{MiioLink, TransferSim},
+};
 
 /// The record of failed starts: backup data registers 9 and 10.
 const RECORD: [u32; 2] = [0x4000_6C24, 0x4000_6C28];
@@ -38,7 +41,9 @@ impl TransferSim {
     fn busy_loader(&mut self) {
         const AT: u32 = 0x0800_0100;
         let entry = self.word(0x0800_8004);
-        let code: [u16; 8] = [0x4803, 0x4904, 0x4A04, 0x4B05, 0xC004, 0x4288, 0xD1FC, 0x4718];
+        let code: [u16; 8] = [
+            0x4803, 0x4904, 0x4A04, 0x4B05, 0xC004, 0x4288, 0xD1FC, 0x4718,
+        ];
         let mut image: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
         for w in [0x2000_0000, 0x2000_C000, 0xAAAA_AAAA, entry] {
             image.extend(u32::to_le_bytes(w));
@@ -48,7 +53,10 @@ impl TransferSim {
     }
     /// Without a look at the answer.
     fn send(&mut self, what: &str) {
-        self.b.host.queue.push_back(format!("down set_properties {what}"));
+        self.b
+            .host
+            .queue
+            .push_back(format!("down set_properties {what}"));
         self.run(500);
     }
     fn fan_on(&mut self) {
@@ -67,7 +75,10 @@ impl TransferSim {
         let start = self.b.mcu.ns();
         while !thread(self) {
             let now = self.b.mcu.ns();
-            assert!(now - start < 20_000_000, "no thread-mode injection point before deadline");
+            assert!(
+                now - start < 20_000_000,
+                "no thread-mode injection point before deadline"
+            );
             self.b.run_until_ns(now + 500);
         }
         self.hang();
@@ -124,11 +135,17 @@ mod vb4 {
             let clock = s.clock();
             for n in 1..=3 {
                 assert_eq!(s.record(), count(0));
-                if hang { s.hang_thread() } else { s.fault() }
+                if hang {
+                    s.hang_thread()
+                } else {
+                    s.fault()
+                }
                 // The watchdog ends a thread-mode hang. A fault stops the fan immediately.
                 for _ in 0..400 {
                     s.run(10);
-                    if s.clock() == 0 { break; }
+                    if s.clock() == 0 {
+                        break;
+                    }
                 }
                 assert_eq!(s.clock(), 0, "the fan stops first");
                 s.run(12_000);
@@ -185,7 +202,14 @@ mod vb4 {
     #[test]
     fn starts_with_a_dead_bus() {
         let mut s = start(|o| o.reader = false);
-        s.b.mcu.sys.p.f4.i2c_devs.borrow_mut().iter_mut().for_each(Vec::clear);
+        s.b.mcu
+            .sys
+            .p
+            .f4
+            .i2c_devs
+            .borrow_mut()
+            .iter_mut()
+            .for_each(Vec::clear);
         s.run(12_000);
         assert!(s.resets().is_empty(), "{:?}", s.resets());
         assert_eq!(s.record(), count(0));
@@ -224,17 +248,23 @@ mod vb4 {
     }
 
     #[test]
-    fn needs_a_host_to_be_healthy() {
+    fn silent_radio_allows_a_healthy_boot_but_a_fault_still_resets() {
         let mut s = start(|o| o.host_step_ms = 0);
-        s.run(59_000);
+        s.run(1500);
         assert_eq!(s.record(), count(1));
+        s.run(57_500);
+        assert_eq!(s.record(), count(0));
         assert!(s.resets().is_empty());
         s.run(2500);
+        assert_eq!(s.record(), count(0));
+        assert!(s.resets().is_empty());
+        s.fault();
+        s.run(100);
         assert_eq!(s.resets(), ["SYSRESETREQ"]);
     }
 
     #[test]
-    fn plays_the_notes_of_the_original() {
+    fn plays_its_chimes_and_the_shared_acknowledgement() {
         let mut s = plain();
         /// The notes heard since `from` (ps): whole Hz and ms.
         fn heard(s: &TransferSim, from: u64) -> Vec<(u32, u32)> {
@@ -244,7 +274,11 @@ mod vb4 {
             let mut out: Vec<(u32, u64)> = Vec::new();
             for (i, (t, w)) in b.history.iter().enumerate().filter(|(_, h)| h.0 >= from) {
                 let until = b.history.get(i + 1).map_or(end, |n| n.0);
-                let hz = if (0.01..0.99).contains(&w.duty()) { w.freq_hz().round() as u32 } else { 0 };
+                let hz = if (0.01..0.99).contains(&w.duty()) {
+                    w.freq_hz().round() as u32
+                } else {
+                    0
+                };
                 match out.last_mut() {
                     Some(n) if n.0 == hz => n.1 += until - t,
                     _ => out.push((hz, until - t)),
@@ -256,26 +290,48 @@ mod vb4 {
             while out.last().is_some_and(|n| n.0 == 0) {
                 out.pop();
             }
-            out.iter().map(|n| (n.0, (n.1 as f64 / 1e9).round() as u32)).collect()
+            out.iter()
+                .map(|n| (n.0, (n.1 as f64 / 1e9).round() as u32))
+                .collect()
         }
         #[track_caller]
         fn expect(s: &mut TransferSim, what: &str, notes: &[(u32, u32)]) {
             let from = s.b.now_ps();
             if !what.is_empty() {
-                s.b.host.queue.push_back(format!("down set_properties {what}"));
+                s.b.host
+                    .queue
+                    .push_back(format!("down set_properties {what}"));
             }
             s.run(2000);
             let got = heard(s, from);
             assert_eq!(got.len(), notes.len(), "{what}: {got:?}");
             for (g, n) in got.iter().zip(notes) {
-                assert!(g.0.abs_diff(n.0) <= n.0 / 200 && g.1.abs_diff(n.1) <= 2, "{what}: {got:?}");
+                assert!(
+                    g.0.abs_diff(n.0) <= n.0 / 200 && g.1.abs_diff(n.1) <= 2,
+                    "{what}: {got:?}"
+                );
             }
         }
         let down = [(1568, 122), (1760, 122), (1976, 122)];
         s.run(3000);
-        assert_eq!(heard(&s, 0).iter().filter(|n| n.0 > 0).count(), 3, "started switched off");
-        expect(&mut s, "2 1 true", &[(1318, 153), (1568, 153), (2093, 153), (1976, 153), (0, 153), (1568, 153)]);
-        expect(&mut s, "2 4 1", &[(1760, 122)]);
+        assert_eq!(
+            heard(&s, 0).iter().filter(|n| n.0 > 0).count(),
+            3,
+            "started switched off"
+        );
+        expect(
+            &mut s,
+            "2 1 true",
+            &[
+                (1318, 153),
+                (1568, 153),
+                (2093, 153),
+                (1976, 153),
+                (0, 153),
+                (1568, 153),
+            ],
+        );
+        expect(&mut s, "2 4 1", &[(2445, 100)]);
         expect(&mut s, "2 4 1", &[]);
         let lock = [(1976, 61), (0, 61), (1976, 61), (0, 61), (1976, 61)];
         expect(&mut s, "8 1 true", &lock);
@@ -290,7 +346,9 @@ mod vb4 {
         expect(&mut s, "8 1 false", &lock);
         // A fault is silent too.
         s.send("6 1 true");
-        s.b.host.queue.push_back("down set_properties 2 1 false".into());
+        s.b.host
+            .queue
+            .push_back("down set_properties 2 1 false".into());
         let mut waited = 0;
         while !s.b.buzzer.borrow().toggling() {
             assert!(waited < 500, "no tone");

@@ -8,12 +8,10 @@ The other four play [sequences of notes](#elite-4-4-pro-and-smartmi).
 
 ## 3H behavior
 
-- Each key down and the 5 s threshold of the two-key gesture request a 60 ms
+- Each key down and the 5 s threshold of the two-key gesture request a 100 ms
   chirp if key sounds are enabled. See [panel input](PANEL_INPUT.md).
 - A positive [identify request](MIIO_EXTENSIONS.md#4a-identify) requests one
   chirp even with key sounds disabled. The 500 ms on/off cycle is visual.
-  The application uses `Beeper::chirp` for this request. The separate repeating
-  `Beeper::identify` pattern is available in [purifier-core](../mcu/crates/purifier-core/src/beep.rs).
 - The queue holds four chirp requests and drops additional requests when full.
   A new chirp during a tone resets its end time. `Silence` has a separate signal
   and clears the active tone and queued chirps. [Update hold](LINK_SERVICE.md)
@@ -33,13 +31,14 @@ does not stretch a note. The duty cycle is 50%.
 
 The [tone profiles](../mcu/crates/profiles/src/tone.rs) define the
 requests below. Pitch is in Hz and length in ms. The timer rounds each
-period down to a whole microsecond, so the output pitch can be slightly
-higher than requested.
+period down to a whole microsecond. At 2445 Hz it uses 408 µs, about 2451 Hz
+on the pin. The Elite acknowledgement keeps the PA1 strike and the
+one-second decay interval.
 
 | Cause | Elite | 4 | 4 Pro | Smartmi |
 | --- | --- | --- | --- | --- |
-| Key, identify | 2445 | 3171, 100 | 1760, 122 | 2494, 100 |
-| Mode, level or brightness changed by the host | 2445 | 3171, 100 | 1760, 122 | silent |
+| Key, identify | 2445 | 2445, 100 | 2445, 100 | 2445, 100 |
+| Mode, level or brightness changed by the host | 2445 | 2445, 100 | 2445, 100 | silent |
 | Switched on | 1832, 2179, 2907, 2747, 2179 | 3171, 100 | 1318, 1568, 2093, 1976, pause, 1568, 153 each | silent |
 | Switched off | 2179, 2445, 2747 | 3171, 300 | 1568, 1760, 1976, 122 each | silent |
 | Started on | as switched on | as switched on | as switched on | 2494, 100 |
@@ -58,14 +57,14 @@ Smartmi does not request one.
 
 The buzzer preference mutes all of them. On 4 and 4 Pro the child lock's tone
 sounds nevertheless. A new tone replaces the one that sounds. Faults silence it.
-The identify chirp sounds on every model whatever the preference.
+The identify chirp sounds on every OLED model whatever the preference.
 
 ## Electrical output and limits
 
 The [fixed-tone output](../mcu/boards/purifier-boards/src/drivers/buzzer/fixed.rs) configures PC8 as AF3
-push-pull and TIM8 channel 3 in PWM mode 1. The target frequency is 3100 Hz
+push-pull and TIM8 channel 3 in PWM mode 1. The acknowledgement targets 2445 Hz
 and the duty cycle is 50%. The timer runs at the APB2 timer clock with a
-period of `floor(clock / 3100)` ticks. Compare preload is disabled. Writing
+period of `floor(clock / 2445)` ticks. Compare preload is disabled. Writing
 zero to CCR3 drives the pin low while the timer keeps running.
 
 [Fault handlers](FAULT_STOP.md) stop the fan before silencing the buzzer. A

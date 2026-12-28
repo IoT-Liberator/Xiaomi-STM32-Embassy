@@ -60,7 +60,7 @@ fn restore_settings(ctl: &mut purifier_core::Controller) -> (purifier_core::Sett
 }
 
 /// Speeds from the stock values: the level speeds give sleep, the three manual levels and the
-/// Auto steps (mapped as in v17), the favorite speed runs Favorite. Each
+/// Auto anchors, the favorite speed runs Favorite. Each
 /// is kept inside the motor range; speeds outside 300–2200 rpm, or a table that does not
 /// validate, leave the current one.
 fn apply_speeds(ctl: &mut purifier_core::Controller, values: &link_service::EepromValues) {
@@ -83,21 +83,9 @@ fn apply_speeds(ctl: &mut purifier_core::Controller, values: &link_service::Eepr
     }
     let mut raw = purifier_boards::speed_table();
     raw.sleep_hz = hz(level[0]);
-    raw.auto_no_reading_hz = raw.sleep_hz;
     raw.manual_hz = [hz(level[1]), hz(level[3]), hz(level[4])];
-    // A threshold the original would not take leaves its default, not a table without order.
-    let good = i32::try_from(values.aqi_good).unwrap_or(i32::MAX);
-    let bands = if link_service::EepromValues::aqi_good_ok(good) {
-        values.bands()
-    } else {
-        purifier_boards::STOCK_PM25_BANDS
-    };
-    for (i, step) in raw.auto_steps.iter_mut().enumerate() {
-        step.hz = level.get(i).map_or(step.hz, |&rpm| hz(rpm));
-        if let Some(limit) = i.checked_sub(1).and_then(|b| bands.get(b)) {
-            step.pm25_at_least = limit.saturating_add(1);
-        }
-    }
+    raw.auto_hz = level.map(hz);
+    raw.indicator_limits = purifier_core::indicator::mb3_pm25_limits(Some(values.aqi_good));
     match SpeedTable::new(raw, motor) {
         Some(table) => ctl.set_table(Some(table)),
         None => defmt::warn!("nv: stored speeds do not make a valid table; kept the current one"),
@@ -106,7 +94,7 @@ fn apply_speeds(ctl: &mut purifier_core::Controller, values: &link_service::Eepr
 
 /// Stage changed settings and apply stock values received over MIIO.
 /// `settings_baseline` suppresses duplicate requests. The EEPROM worker
-/// advances `Storage::confirmed` only after a successful read-back.
+/// advances `purifier_storage::Storage::confirmed` only after a successful read-back.
 /// A field that was only read may be invalid and must remain untouched.
 fn stage_changes(
     ctl: &mut purifier_core::Controller,
@@ -190,10 +178,10 @@ impl FullImageSettings {
         {
             // The first persistence pass compares against the decoded image,
             // so accepted host and panel commands during the read are saved.
-            let (saved, favorite_requested) = restore_settings(&mut app.ctl);
+            let (saved, favorite_requested) = restore_settings(app.controller_mut());
             self.baseline = Some(saved);
             if let Some(values) = load_eeprom_values() {
-                apply_speeds(&mut app.ctl, &values);
+                apply_speeds(app.controller_mut(), &values);
                 // Even a command selecting the boot default can replace
                 // a custom RPM that has no favorite index.
                 self.favorite = if favorite_requested {
@@ -201,7 +189,7 @@ impl FullImageSettings {
                 } else {
                     saved.favorite_level
                 };
-                app.link.set_eeprom_values(Some(values));
+                app.link_mut().set_eeprom_values(Some(values));
             }
         }
 
@@ -209,11 +197,7 @@ impl FullImageSettings {
     }
 
     pub(crate) fn observe(&mut self, app: &mut purifier::Appliance) {
-        stage_changes(
-            &mut app.ctl,
-            &mut app.link,
-            &mut self.favorite,
-            &mut self.baseline,
-        );
+        let (ctl, link) = app.controls();
+        stage_changes(ctl, link, &mut self.favorite, &mut self.baseline);
     }
 }

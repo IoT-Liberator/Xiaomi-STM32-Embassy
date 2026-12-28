@@ -1,10 +1,10 @@
 //! OLED firmware entry. The 3C and 4 Lite simulation enters the same
-//! package through src/segmented/mod.rs from sim/segmented/src/main.rs.
+//! Appliance via with_segments in lib.rs from sim/cortexsim/firmware/segmented/src/main.rs.
 //! `apps/purifier/build.rs` resolves the Cargo feature
 //! to a product, then sets `cfg(hardware)` for that product's board.
 //! The 3H loader enters through boot/slot_entry.rs before main. Its linker
 //! map is boards/purifier-boards/memory.x. Other maps come from build.rs.
-//! Every board passes through runtime/ports.rs for startup and task ownership.
+//! Every OLED board passes through runtime/ports.rs for startup and task ownership.
 //! All OLED boards use `purifier_runtime::Cycle` and the motor task in `motor.rs`.
 //! For control through the PWM registers see `motor.rs`. For the installed
 //! version over MIIO see `crates/link-service/src/version.rs`. Model registration

@@ -1,12 +1,12 @@
 //! Panel frames, key combinations, status lights and motor fault recovery.
 mod harness;
 
+#[path = "display/keys.rs"]
+mod keys;
 #[path = "display/oled_frames.rs"]
 mod oled_frames;
 #[path = "display/panel_and_lights.rs"]
 mod panel_and_lights;
-#[path = "display/keys.rs"]
-mod keys;
 
 crate::scenarios! { [mb3] {
     oled_frames::panel_starts_like_stock_and_shows_the_boot_screen,
@@ -27,6 +27,42 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     panel_and_lights::shows_the_pictures_of_the_model,
     panel_and_lights::a_local_power_cycle_clears_the_motor_latch,
 } }
+
+/// The H44 layout changes the bar and Auto index, never the PM10 field
+/// read by the companion for Matter. Exercise the same frame on every OLED.
+#[test]
+fn h44_bar_tracks_the_index_while_pm10_stays_numeric() {
+    use harness::unit::{both, MiioLink, Setup, Unit};
+    let mut u = Unit::silent(Setup::default());
+    both!(u, b => b.pms.borrow_mut().period_ms = 0);
+    u.run(3500);
+    u.on();
+    for (selector, index, lit) in [(1, "39", 3), (0, "8", 1)] {
+        both!(u, b => {
+            let mut p = b.pms.borrow_mut();
+            (p.header, p.pm25, p.pm10, p.words[0], p.words[9]) = (0x44, 20, 80, 8, selector);
+        });
+        u.send_particle_frame();
+        u.run(500);
+        assert_eq!(u.get(91, 11), "80");
+        assert_eq!(u.get(91, 15), index);
+        let frame = u.frame();
+        let bright = frame[60 * 128 + 116];
+        assert!(bright > 0);
+        let segments = (0..4)
+            .filter(|i| frame[(60 - 11 * i) * 128 + 116] == bright)
+            .count();
+        assert_eq!(segments, lit, "{} selector {selector}", u.id);
+    }
+}
+
+mod interchangeable_sensor {
+    // Without H44, Smartmi can still show TVOC instead of the particle bar.
+    crate::scenarios! { [mb3, meb1, mb5, vb4] {
+        oled_frames::the_bar_tracks_fresh_pm10_and_falls_back_to_pm25,
+        oled_frames::the_bar_distinguishes_the_coarse_index_from_pm10,
+    } }
+}
 
 mod lit_keys {
     crate::scenarios! { [meb1, za1] {

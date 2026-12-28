@@ -27,49 +27,49 @@ pub(crate) fn read_panel(
     gestures: &mut product_inputs::Gestures,
     now: u64,
 ) {
-    let enabled = app.link.model_state.gestures && !app.link.update_hold();
+    let enabled = app.link().model_state.gestures && !app.link().update_hold();
     if !enabled {
         *gestures = product_inputs::Gestures::new();
-        keys.gesture(false, None, &mut app.ctl);
+        keys.gesture(false, None, app.controller_mut());
     }
     while let Ok(input) = INPUTS.try_receive() {
         let (now, mask) = match input {
             Input::Gesture(b) => {
                 if let Some(id) = gestures.push(b, enabled)
-                    && let Some(effect) = keys.gesture(enabled, Some(id), &mut app.ctl)
+                    && let Some(effect) = keys.gesture(enabled, Some(id), app.controller_mut())
                 {
-                    panel.feedback(now, effect, &mut app.link);
+                    panel.feedback(now, effect, app.link_mut());
                 }
                 continue;
             }
             Input::Sample(at, mask) => (at, mask),
         };
-        if !app.link.update_hold() {
+        if !app.link().update_hold() {
             keys.set_fault(motor::can_restart());
             match mask {
                 None => keys.unknown(now),
                 Some(mask) => {
-                    keys.set_host(if app.link.extended() {
+                    keys.set_host(if app.link().extended() {
                         Host::Extended
-                    } else if app.link.is_original_host(now) {
+                    } else if app.link().is_original_host(now) {
                         Host::Original
                     } else {
                         Host::Unknown
                     });
-                    let was_on = app.ctl.settings().power;
-                    if let Some(effect) = keys.sample(now, mask, &mut app.ctl) {
-                        if effect == Effect::RestartFan || (!was_on && app.ctl.settings().power) {
+                    let was_on = app.settings().power;
+                    if let Some(effect) = keys.sample(now, mask, app.controller_mut()) {
+                        if effect == Effect::RestartFan || (!was_on && app.settings().power) {
                             motor::request_fault_clear();
                         }
                         app.key_pressed();
                         if effect == Effect::FactoryReset {
                             app.factory_reset();
                         }
-                        panel.feedback(now, effect, &mut app.link);
+                        panel.feedback(now, effect, app.link_mut());
                     }
                 }
             }
-            panel.holding(now, keys.held(now, app.ctl.settings()), &app.link);
+            panel.holding(now, keys.held(now, app.settings()), app.link());
             if keys.take_plasma_toggle() {
                 app.toggle_plasma();
             }

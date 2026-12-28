@@ -9,7 +9,8 @@ publish.workspace = true
 [features]
 
 [dependencies]
-purifier-sensors.workspace = true
+drv-pms.workspace = true
+external-air.workspace = true
 link-service.workspace = true
 purifier-core.workspace = true
 embassy-futures.workspace = true

@@ -8,9 +8,17 @@ pub fn run() -> Result<()> {
     let root = crate::cargo::root()?;
     let repo = root.parent().context("repository")?;
     let tree = repo.join("sim/cortexsim/target/defects/segmented");
-    copy(repo, &tree, &["mcu", "sim/segmented"])?;
+    copy(
+        repo,
+        &tree,
+        &[
+            "mcu",
+            "sim/cortexsim/firmware/segmented",
+            "sim/cortexsim/firmware/stm32f030",
+        ],
+    )?;
     let test = || {
-        Command::new(repo.join("sim/segmented/test.sh"))
+        Command::new(repo.join("sim/cortexsim/firmware/segmented/test.sh"))
             .arg(&tree)
             .output()
     };
@@ -33,15 +41,15 @@ pub fn run() -> Result<()> {
     }
     for (name, reason) in [
         (
-            "segmented/defects/marker-ignored",
+            "cortexsim/defects/segmented/marker-ignored",
             "unmarked image reached UART",
         ),
         (
-            "segmented/defects/contact-ignored",
+            "cortexsim/defects/segmented/contact-ignored",
             "contact did not stop drive",
         ),
         (
-            "segmented/defects/stall-ignored",
+            "cortexsim/defects/segmented/stall-ignored",
             "lost feedback did not stop drive",
         ),
         (

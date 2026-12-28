@@ -1,17 +1,19 @@
-//! A panel and settings of the Elite, 4, 4 Pro or Smartmi, for the tests beside this folder.
+//! Panels and settings for the five OLED purifiers.
 #![allow(dead_code)]
 
 use purifier_core::{Mode, Settings};
+use purifier_profiles::Hardware;
 use purifier_profiles::wire::Product;
 use purifier_ui::art::{self, Art};
 use purifier_ui::panel::ProductPanel;
 
 pub fn panel(product: &'static Product) -> ProductPanel {
-    let art: &'static Art = match product.wire.model {
-        "zhimi.airp.meb1" => &art::ELITE,
-        "zhimi.airp.mb5" => &art::FOUR,
-        "zhimi.airp.vb4" => &art::FOUR_PRO,
-        _ => &art::SMARTMI,
+    let art: &'static Art = match product.model.hardware() {
+        Hardware::Mb3 => &art::THREE_H,
+        Hardware::Meb1 => &art::ELITE,
+        Hardware::Mb5 => &art::FOUR,
+        Hardware::Vb4 => &art::FOUR_PRO,
+        Hardware::Za1 => &art::SMARTMI,
     };
     ProductPanel::new(product, art)
 }

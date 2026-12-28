@@ -50,8 +50,8 @@ and `cargo audit` in `mcu/`.
 
 ## Segment display controllers
 
-[Build the simulation ELFs](../sim/segmented/README.md) and run their public
-scenarios with `sim/segmented/test.sh`. The [private comparison](../sim/comparison/README.md)
+[Build the simulation ELFs](../sim/cortexsim/firmware/segmented/README.md) and run their public
+scenarios with `sim/cortexsim/firmware/segmented/test.sh`. The [private comparison](../sim/comparison/README.md)
 uses the same candidate build command and verifies every reference digest.
 
 ## Smartmi fans and humidifier
@@ -63,23 +63,41 @@ The [fan](FAN.md) and [humidifier](HUMIDIFIER.md) host tests run as part of
 (cd mcu && cargo test --locked -p fan -p fan-boards -p humidifier -p humidifier-boards -p smartmi-link)
 ```
 
-The [simulation-only ARMv6-M probe](../sim/f0/README.md) runs those
+The [simulation-only ARMv6-M probe](../sim/cortexsim/firmware/fan_humidifier/README.md) runs those
 application libraries with a host-supplied reset handoff. The following
-commands exercise the probe and test the [comparison rules](../sim/f0/comparison/README.md)
+commands exercise the probe and test the [comparison rules](../sim/comparison/smartmi/README.md)
 with synthetic inputs. Both run without reference firmware.
 
 ```sh
 (
   cd mcu
   rustup target add thumbv6m-none-eabi
-  cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test f0
+  cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test fan_humidifier
   cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example smartmi-reference
 )
 ```
 
 For the six pinned Smartmi reference images, follow the
-[private comparison instructions](../sim/f0/comparison/README.md#public-and-private-execution)
+[private comparison instructions](../sim/comparison/smartmi/README.md#public-and-private-execution)
 on a trusted runner.
+
+## Particle protocol and diagnostic access
+
+From `mcu/`, run the shared receiver and capture tests, the LAN client's
+synthetic tests and the isolated ARM diagnostic probe.
+
+```sh
+cargo test --locked -p drv-pms -p particle-diagnostics -p purifier
+cargo test --locked --manifest-path ../tools/sensor/Cargo.toml
+bash ../sim/cortexsim/firmware/particle-diagnostics/test.sh
+```
+
+[Sensor scenarios](../sim/cortexsim/tests/particles.rs) use the ordinary
+OLED builds. The [segmented suite](../sim/cortexsim/tests/segmented.rs)
+runs the same Cubic exchange on the three polled profiles. The
+[SRAM probe](../sim/cortexsim/firmware/particle-diagnostics/README.md)
+separates active tests from the radio-facing firmware. The current
+[LAN bridge](PARTICLE_DIAGNOSTICS.md) cannot authorize transmission.
 
 ## Original firmware and the 3H loader
 
@@ -110,7 +128,7 @@ The [deliberate defects](../sim/cortexsim/README.md#deliberate-defects) run with
 `cargo xtask sim-defects` from `mcu/`.
 To reproduce a single OLED CI shard, pass `--shard 1/8` through `--shard 8/8`.
 Run `cargo xtask sim-defects --segmented` separately for the [3C and 4 Lite
-simulation profiles](../sim/segmented/README.md#deliberate-defects).
+simulation profiles](../sim/cortexsim/firmware/segmented/README.md#deliberate-defects).
 
 ## ESP32 sender and esp-emu
 

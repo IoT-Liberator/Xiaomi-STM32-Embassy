@@ -10,9 +10,20 @@ use display_core::{Framebuffer, WHITE};
 
 /// Main screen: PM2.5 in large digits with the bar beside it, then climate, Wi-Fi and mode.
 pub fn main_screen(fb: &mut Framebuffer, v: &MainView) {
+    with_sources(fb, v, false, None);
+}
+
+pub(crate) fn with_sources(
+    fb: &mut Framebuffer,
+    v: &MainView,
+    bound: bool,
+    caption: Option<(&crate::panel::sources::Name, u8)>,
+) {
     fb.clear(0);
     text(fb, Style::new(&a::LABEL, level::LABEL), 4, 14, "PM2.5");
-    let mut x = 44;
+    // With simultaneous treatment and lock indicators keep the header
+    // between the PM2.5 and secondary labels. Leave the local layout intact.
+    let mut x = if bound { 38 } else { 44 };
     for (on, icon, advance) in [
         (v.functions.ionizer, &a::ION, 19),
         (v.functions.plasma, &a::PLASMA, 18),
@@ -21,8 +32,15 @@ pub fn main_screen(fb: &mut Framebuffer, v: &MainView) {
     ] {
         if on {
             bitmap_moved(fb, icon, x, 0, WHITE);
-            x += advance;
+            x += if bound {
+                i32::from(icon.w) + 1
+            } else {
+                advance
+            };
         }
+    }
+    if bound {
+        super::sources::mark(fb, x.clamp(55, 80));
     }
     match v.pm25 {
         Some(pm) if pm < 1000 => {
@@ -43,20 +61,34 @@ pub fn main_screen(fb: &mut Framebuffer, v: &MainView) {
     if let Some(secs) = v.window {
         let style = Style::new(&a::TIMER, WHITE);
         text_right(fb, style, 127, 14, mm_ss(secs).as_str());
-    } else {
-        let label = match v.bar {
+    } else if let Some(bar) = v.bar {
+        let label = match bar.kind {
             BarKind::Pm25 => "",
+            BarKind::Pm1 => "PM1",
             BarKind::Pm10 => "PM10",
+            BarKind::Coarse => "COARSE",
             BarKind::Tvoc => "TVOC",
         };
-        text_right(fb, Style::new(&a::SECOND, WHITE), 126, 14, label);
+        let style = Style::new(&a::SECOND, WHITE);
+        let style = if bar.kind == BarKind::Coarse {
+            style.tracked(-1)
+        } else {
+            style
+        };
+        text_right(fb, style, 126, 14, label);
     }
-    for i in 0..4u8 {
-        let gray = if i < v.lit { WHITE } else { level::BAR_OFF };
-        bitmap_moved(fb, &a::BAR, 0, -11 * i32::from(i), gray);
+    if let Some(bar) = v.bar {
+        for i in 0..4u8 {
+            let gray = if i < bar.lit { WHITE } else { level::BAR_OFF };
+            bitmap_moved(fb, &a::BAR, 0, -11 * i32::from(i), gray);
+        }
     }
     block(fb, 0, 71, 128, 1, level::LINE);
-    climate(fb, v);
+    if let Some((name, gray)) = caption {
+        super::sources::label(fb, name, 3, 90, 81, gray);
+    } else {
+        climate(fb, v);
+    }
     if v.window.is_some() {
         bitmap(fb, &a::MATTER_WINDOW, WHITE);
     } else {

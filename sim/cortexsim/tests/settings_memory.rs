@@ -6,7 +6,10 @@
 //! CortexSim's docs/SCENARIO_TIMING.md.
 
 mod harness;
-use harness::{image::{slot_with_host, POWER_WORD}, sim::{MiioLink, SlotSim}};
+use harness::{
+    image::{slot_with_host, POWER_WORD},
+    sim::{MiioLink, SlotSim},
+};
 
 fn nv_should_not_be_written(s: &SlotSim) {
     assert_eq!(s.b.ee.borrow().data_writes, 0, "the EEPROM was written");
@@ -34,7 +37,13 @@ fn the_whole_eeprom_is_read_twice_and_never_written() {
     let mut s = slot_with_host();
     {
         let mut e = s.b.ee.borrow_mut();
-        for (a, v) in [(0x0000, 1), (0x0040, 2), (0x0203, 3), (0x1000, 4), (0x1FFF, 5)] {
+        for (a, v) in [
+            (0x0000, 1),
+            (0x0040, 2),
+            (0x0203, 3),
+            (0x1000, 4),
+            (0x1FFF, 5),
+        ] {
             e.poke(a, v);
         }
     }
@@ -42,9 +51,16 @@ fn the_whole_eeprom_is_read_twice_and_never_written() {
     s.establish();
     s.run(3000);
     let reads = s.b.ee.borrow().reads;
-    eprintln!("read transfers: {reads}, bytes {}", s.b.ee.borrow().read_bytes);
+    eprintln!(
+        "read transfers: {reads}, bytes {}",
+        s.b.ee.borrow().read_bytes
+    );
     assert!(reads >= 1024, "fewer read transfers than two passes");
-    assert!(s.log_contains(&format!("nv: recognised digest={d}")), "digest of the loaded image differs: {:?}", s.log());
+    assert!(
+        s.log_contains(&format!("nv: recognised digest={d}")),
+        "digest of the loaded image differs: {:?}",
+        s.log()
+    );
     assert!(!s.fault_seen(32), "fault reported for a good EEPROM");
     nv_should_not_be_written(&s);
 }
@@ -57,7 +73,10 @@ fn a_blank_eeprom_is_reported_as_a_storage_fault() {
     s.establish();
     s.run(5000);
     assert!(s.fault_seen(32), "91:3 bit 5 missing");
-    assert!(s.log_contains(&format!("nv: unrecognised digest={d}")), "blank image not logged as unrecognised");
+    assert!(
+        s.log_contains(&format!("nv: unrecognised digest={d}")),
+        "blank image not logged as unrecognised"
+    );
     nv_should_not_be_written(&s);
 }
 
@@ -68,9 +87,13 @@ fn a_read_glitch_is_caught_by_the_second_pass() {
     let d = digest(&s);
     s.establish();
     // The third pass ends at ~3.8 s.
-    let t = wait_log(&mut s, &format!("nv: recognised digest={d}"), 6000).expect("digest of the loaded image differs");
+    let t = wait_log(&mut s, &format!("nv: recognised digest={d}"), 6000)
+        .expect("digest of the loaded image differs");
     eprintln!("recognised after the glitch at {t} ms");
-    assert!(s.b.ee.borrow().reads >= 1124, "too few read transfers after glitch");
+    assert!(
+        s.b.ee.borrow().reads >= 1124,
+        "too few read transfers after glitch"
+    );
     assert!(!s.fault_seen(32), "fault reported after a recovered glitch");
     nv_should_not_be_written(&s);
 }
@@ -84,34 +107,59 @@ fn an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stay
     assert!(s.fault_seen(32), "91:3 bit 5 missing");
     s.run(5000);
     let (t, h) = (s.get(3, 8), s.get(3, 7));
-    assert!(t == "21.5" && h == "40", "T/RH readings did not start after the read-out ({t}, {h})");
-    assert!(s.log_contains("nv: unreadable"), "unstable device not logged as unreadable");
-    let first_th = s.log().iter().find(|l| l.contains("th: first reading")).cloned().expect("no first T/RH reading");
+    assert!(
+        t == "21.5" && h == "40",
+        "T/RH readings did not start after the read-out ({t}, {h})"
+    );
+    assert!(
+        s.log_contains("nv: unreadable"),
+        "unstable device not logged as unreadable"
+    );
+    let first_th = s
+        .log()
+        .iter()
+        .find(|l| l.contains("th: first reading"))
+        .cloned()
+        .expect("no first T/RH reading");
     let secs: f64 = first_th.split_whitespace().next().unwrap().parse().unwrap();
     eprintln!("first T/RH reading at {secs} s");
     // The first reading comes in the pause
     // after the second read-out (~2.7 s): the start command goes out in
     // the first pause, the fetch a period later finds the bus taken.
-    assert!(secs < 3.0, "T/RH polling waited for the read-out ({secs} s)");
+    assert!(
+        secs < 3.0,
+        "T/RH polling waited for the read-out ({secs} s)"
+    );
     nv_should_not_be_written(&s);
+}
+
+fn slow_start_with_saved_off() -> SlotSim {
+    let mut s = slot_with_host();
+    {
+        let mut e = s.b.ee.borrow_mut();
+        for offset in POWER_WORD..POWER_WORD + 4 {
+            e.poke(offset, 0);
+        }
+        e.glitch_on_read = 100;
+    }
+    s.establish();
+    s
 }
 
 #[test]
 fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
-    let mut s = slot_with_host();
-    {
-        let mut e = s.b.ee.borrow_mut();
-        for a in 0x01E0..=0x01E3 {
-            e.poke(a, 0);
-        }
-        e.glitch_on_read = 100;
-    }
+    let mut s = slow_start_with_saved_off();
+    assert_eq!(s.get(2, 2), "false", "reported ON while reading settings");
     // The restore comes at ~3.8 s, so the
     // motor is watched until then and 1 s beyond.
     let mut restored_at = None;
     for _ in 0..600 {
         s.run(10);
-        assert_eq!(s.clock(), 0, "the motor ran before or despite the stored Off");
+        assert_eq!(
+            s.clock(),
+            0,
+            "the motor ran before or despite the stored Off"
+        );
         if restored_at.is_none() && s.now_ms() % 200 == 0 && s.log_contains("power=false") {
             restored_at = Some(s.now_ms());
         }
@@ -120,9 +168,48 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
         }
     }
     eprintln!("stored Off restored by {restored_at:?} ms");
-    assert_eq!(s.episodes(), 0, "the motor ran before or despite the stored Off");
-    assert!(s.log_contains("nv: load attempt 1 failed"), "the read-out was not delayed by a retry");
-    assert!(s.log_contains("power=false"), "the stored Off was not restored");
+    assert_eq!(
+        s.episodes(),
+        0,
+        "the motor ran before or despite the stored Off"
+    );
+    assert!(
+        s.log_contains("nv: load attempt 1 failed"),
+        "the read-out was not delayed by a retry"
+    );
+    assert!(
+        s.log_contains("power=false"),
+        "the stored Off was not restored"
+    );
+    let power = s.b.host.values_since(2, 2, 0);
+    assert!(
+        power.iter().all(|v| v == "false"),
+        "unexpected power reports: {power:?}"
+    );
+}
+
+/// The link accepts an early ON, but fan demand still waits for the settings.
+#[test]
+fn an_early_on_command_starts_the_motor_only_after_read_out() {
+    let mut s = slow_start_with_saved_off();
+    assert_eq!(s.set(2, 2, "true"), 0);
+    s.run(1500);
+    assert!(
+        !s.log_contains("nv: recognised"),
+        "test did not overlap the EEPROM load"
+    );
+    assert_eq!(s.episodes(), 0, "the motor ran before settings were read");
+    s.run(5000);
+    assert!(
+        s.log_contains("nv: recognised"),
+        "the read-out never finished"
+    );
+    assert_eq!(s.get(2, 2), "true", "startup overwrote the command");
+    assert!(s.clock() > 0, "the motor did not start after read-out");
+    assert_eq!(
+        s.b.ee.borrow().write_log,
+        vec![(POWER_WORD, vec![1, 0, 0, 0])]
+    );
 }
 
 /// As the original firmware does: off, in Auto.
@@ -130,7 +217,9 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
 fn a_unit_without_usable_settings_starts_off() {
     let damage: [(&str, fn(&mut SlotSim)); 3] = [
         ("erased", |s| s.b.ee.borrow_mut().blank()),
-        ("no value for on or off", |s| s.b.ee.borrow_mut().poke(POWER_WORD + 1, 0x5A)),
+        ("no value for on or off", |s| {
+            s.b.ee.borrow_mut().poke(POWER_WORD + 1, 0x5A)
+        }),
         ("unreadable", |s| s.b.ee.borrow_mut().noisy = true),
     ];
     for (what, spoil) in damage {
@@ -138,7 +227,11 @@ fn a_unit_without_usable_settings_starts_off() {
         spoil(&mut s);
         s.establish();
         s.run(8000);
-        assert_eq!(s.get(2, 2), "false", "settings memory {what}: the unit is on");
+        assert_eq!(
+            s.get(2, 2),
+            "false",
+            "settings memory {what}: the unit is on"
+        );
         assert_eq!(s.get(2, 5), "0", "settings memory {what}: not in Auto");
         assert_eq!(s.episodes(), 0, "settings memory {what}: the motor ran");
     }
@@ -151,22 +244,36 @@ fn a_unit_with_an_unreadable_settings_memory_can_be_switched_on() {
     s.establish();
     s.run(8000);
     let reads = s.b.ee.borrow().reads;
-    assert_eq!(s.set(2, 2, "true"), 0, "settings memory unreadable: power on refused");
+    assert_eq!(
+        s.set(2, 2, "true"),
+        0,
+        "settings memory unreadable: power on refused"
+    );
     let started = (0..800).any(|_| {
         s.run(10);
         s.clock() > 0
     });
-    assert!(started, "settings memory unreadable: the motor did not start");
-    assert_eq!(s.b.ee.borrow().reads, reads, "settings memory unreadable: it is still being read");
+    assert!(
+        started,
+        "settings memory unreadable: the motor did not start"
+    );
+    assert_eq!(
+        s.b.ee.borrow().reads,
+        reads,
+        "settings memory unreadable: it is still being read"
+    );
 }
 
-/// A fitted filter assigns the use in the stock word to a UID. The extension
-/// stays invalid while its seven UID bytes are changed.
+/// A new filter supplies zero seconds for an erased use word. The binding
+/// stays invalid until both the UID and use have been written.
 #[test]
 fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
     let mut s = slot_with_host();
     let uid = [0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58];
-    s.b.rfid.borrow_mut().tag = Some(cortexsim_purifier::devices::Ntag::new(uid, cortexsim_purifier::devices::Password::Any));
+    s.b.rfid.borrow_mut().tag = Some(cortexsim_purifier::devices::Ntag::new(
+        uid,
+        cortexsim_purifier::devices::Password::Any,
+    ));
     s.establish();
     s.run(4000);
     let e = s.b.ee.borrow();
@@ -179,7 +286,12 @@ fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
     committed.push(0x5A);
     assert_eq!(
         e.write_log,
-        [(0x0400, empty), (0x0400, pending), (0x0400, committed)]
+        [
+            (0x0400, empty),
+            (0x0400, pending),
+            (0x0244, vec![0; 4]),
+            (0x0400, committed)
+        ]
     );
 }
 
@@ -189,12 +301,22 @@ fn an_off_command_during_the_read_out_wins_over_the_stored_on() {
     s.b.ee.borrow_mut().glitch_on_read = 100;
     s.establish();
     assert_eq!(s.set(2, 2, "false"), 0, "power off refused");
-    assert!(!s.log_contains("nv: recognised"), "test did not overlap the EEPROM load");
+    assert!(
+        !s.log_contains("nv: recognised"),
+        "test did not overlap the EEPROM load"
+    );
     s.run(6000);
-    assert!(s.log_contains("nv: recognised"), "the read-out never finished");
+    assert!(
+        s.log_contains("nv: recognised"),
+        "the read-out never finished"
+    );
     assert_eq!(s.get(2, 2), "false", "startup overwrote the command");
     assert_eq!(s.episodes(), 0, "a stopped unit started the fan");
-    assert_eq!(s.b.ee.borrow().write_log, vec![(POWER_WORD, vec![0; 4])], "power off was not saved");
+    assert_eq!(
+        s.b.ee.borrow().write_log,
+        vec![(POWER_WORD, vec![0; 4])],
+        "power off was not saved"
+    );
 }
 
 /// A valid marker from another family must not be repaired or overwritten,

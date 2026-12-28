@@ -32,14 +32,14 @@ pub use progress::UpdateProgress;
 pub use request::{NetState, PendingRequest, PropertyWrite, WrittenValue};
 pub use result_code::code;
 pub use service91::{
-    CURVE_FIELDS, EXTENSION_SERVICE, EXTENSION_VERSION, LastStop, Service91, capabilities,
-    service91_listed, service91_writable,
+    CURVE_FIELDS, EXTENSION_SERVICE, EXTENSION_VERSION, LastStop, PARTICLE_REPORT_IDS, Service91,
+    capabilities, service91_listed, service91_writable,
 };
 pub use state::{DeviceState, Values3h};
 
 /// Bytes of text before the CR. Same limit as in the ESP32 firmware.
 pub const LINE_MAX: usize = 511;
-/// `get_down` period while no reply is outstanding. This firmware's poll, not a stock measurement.
+/// `get_down` period for a host that has probed service 91, while no reply is outstanding.
 pub const POLL_MS: u64 = 200;
 /// Longest wait for a reply. The ESP32 firmware discards a partial line after the same time, so
 /// a missing CR cannot stall polling.
@@ -69,12 +69,12 @@ pub const BATCH_MAX: usize = 32;
 pub const EVENT_QUEUE: usize = 4;
 /// Sends of one event before it is dropped without an `ok`.
 pub const EVENT_TRIES: u8 = 3;
-/// Bytes of a quoted `set_properties` value kept for the caller (91:20, the pairing code, is the
-/// longest).
+/// Bytes of quoted `set_properties` text, excluding quotes. A 91:43 diagnostic
+/// request can fill this entire buffer with 48 bytes encoded as hex.
 pub const TEXT_MAX: usize = 96;
 /// First query after the start: `net`, then `time posix`. They go out between polls.
 pub const QUERY_FIRST_MS: u64 = 5_000;
 /// Period of the `time posix` query once the ESP32 gave a time.
 pub const TIME_QUERY_MS: u64 = 3_600_000;
 /// Retry of the `time posix` query while the ESP32 has no time.
-pub const TIME_RETRY_MS: u64 = 60_000;
+pub const TIME_RETRY_MS: u64 = 1_000;

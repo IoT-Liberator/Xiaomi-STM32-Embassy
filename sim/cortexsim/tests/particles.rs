@@ -1,5 +1,18 @@
 //! Particle frames, sensor identity, power and loss of readings.
+//! dialogue.rs also runs from segmented.rs. diagnostics.rs talks through
+//! the normal radio link. The separate particle_diagnostics.rs exercises
+//! temporary authorization on a simulation-only RAM probe.
 mod harness;
+
+#[path = "particles/dialogue.rs"]
+mod dialogue;
+#[path = "particles/oled.rs"]
+mod oled;
+#[path = "harness/particle_uart.rs"]
+mod particle_uart;
+
+#[path = "particles/diagnostics.rs"]
+mod bridge;
 
 #[path = "particles/frames.rs"]
 mod frames;
@@ -9,7 +22,7 @@ mod particle_sensor;
 crate::scenarios! { [mb3] {
     frames::pm_reading_reaches_air_telemetry,
     frames::header_0x42_readings_are_corrected_over_the_whole_range,
-    frames::auto_mode_follows_pm25_steps,
+    frames::auto_uses_the_corrected_pm25_on_startup,
     frames::corrupt_frames_are_ignored,
     frames::sensor_silence_falls_back_to_the_no_reading_speed,
     frames::parser_resynchronises_after_garbage_and_a_truncated_frame,
@@ -22,13 +35,13 @@ crate::scenarios! { [mb3] {
 } }
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
-    particle_sensor::names_its_particle_sensor,
     particle_sensor::contact_stop_during_a_particle_flood,
 } }
 
-mod fixed_header {
-    crate::scenarios! { [meb1, za1] {
-        particle_sensor::only_h44_is_accepted,
+mod interchangeable_sensor {
+    crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        particle_sensor::names_its_particle_sensor,
+        particle_sensor::auto_uses_only_the_current_h44_index,
     } }
 }
 
@@ -50,6 +63,18 @@ mod power {
     crate::scenarios! { [za1] {
         particle_sensor::powers_its_sensor,
     } }
+}
+
+#[test]
+fn h42_range_and_length_follow_the_wire_contract() {
+    use harness::unit::{Setup, Unit};
+    let mut u = Unit::silent(Setup::default());
+    let (one, high) = match u.id {
+        "mb3" => (1, 999),
+        "za1" => (0, 600),
+        _ => (0, 999),
+    };
+    oled::start(&mut u).h42_wire_range(one, high);
 }
 
 /// H44 needs no calibration on any of the five controllers. Observe a real
@@ -81,4 +106,52 @@ fn only_complete_frames_with_a_good_checksum_replace_the_reading() {
     u.run(3500);
     assert_eq!(u.get(service, field), "120", "failed to resynchronize");
     assert_eq!(u.resets(), 0);
+}
+
+mod cubic {
+    crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        oled::calibration_and_replacement,
+        oled::passive_and_silent,
+    } }
+}
+
+mod diagnostics {
+    crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        bridge::passive_capture_preserves_every_byte,
+        bridge::radio_cannot_grant_transmit_authority,
+        bridge::capture_observes_identification_and_hot_swap,
+        bridge::unattended_overflow_preserves_the_interlock,
+    } }
+}
+
+mod recovery {
+    crate::scenarios! { [mb3, mb5, vb4] {
+        oled::ignored_wake_requires_a_full_pulse,
+    } }
+}
+
+mod standby {
+    crate::scenarios! { [meb1, mb5, vb4, za1] {
+        oled::sleep_precedes_power_down_and_wake_follows_enable,
+    } }
+}
+
+/// Only the OLED controllers currently have the extended MIIO link.
+/// All five use a synthetic companion on the emulated radio UART.
+#[path = "particles/external_air.rs"]
+mod external_air;
+#[path = "particles/source_display.rs"]
+mod source_display;
+
+mod cooperative_auto {
+    crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        external_air::companion_vectors_keep_the_local_reading_private_to_its_sensor,
+        external_air::independent_expiry_and_radio_reconnection,
+        external_air::peers_do_not_recirculate_the_disappearing_maximum,
+        external_air::full_registry_under_capture_and_contact_load,
+        external_air::local_fault_and_update_override_cooperation,
+        source_display::binding_indicates_the_demand_source,
+        source_display::source_pages_and_cancellation,
+        source_display::normal_controls_keep_priority,
+    } }
 }

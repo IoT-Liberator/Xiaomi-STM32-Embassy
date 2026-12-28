@@ -1,7 +1,7 @@
 //! Rows of model_expectations.md: what charges or lights the air, and the lights of the panel.
 
-use crate::harness::unit::{MiioLink, Transfer, Setup, Slot, Unit, both};
-use crate::harness::image::board_id;
+use crate::harness::image::reference_board_id;
+use crate::harness::unit::{both, MiioLink, Setup, Slot, Transfer, Unit};
 
 impl Unit {
     /// The pin is high.
@@ -10,13 +10,23 @@ impl Unit {
     }
     /// Full brightness and none, as this model counts.
     fn brightness(&self) -> [&'static str; 2] {
-        if matches!(self.id, "mb3" | "za1") { ["0", "2"] } else { ["2", "0"] }
+        if matches!(self.id, "mb3" | "za1") {
+            ["0", "2"]
+        } else {
+            ["2", "0"]
+        }
     }
     /// Duty of the channels that show the air.
     fn air_light(&self) -> Vec<f64> {
         match &self.board {
             Slot(s) => s.b.leds.iter().map(|l| l.borrow().duty()).collect(),
-            Transfer(s) => s.b.indicators.iter().take(3).map(|l| l.borrow().duty()).collect(),
+            Transfer(s) => {
+                s.b.indicators
+                    .iter()
+                    .take(3)
+                    .map(|l| l.borrow().duty())
+                    .collect()
+            }
         }
     }
     /// Duty of the keys' light, where the board has one.
@@ -49,7 +59,11 @@ impl Unit {
             assert!(!again.level(pin), "a pulse although stored as off");
         }
         let power = again.ids().power;
-        assert_eq!(again.get(power.0, power.1), "true", "the settings were not read");
+        assert_eq!(
+            again.get(power.0, power.1),
+            "true",
+            "the settings were not read"
+        );
         // On and off with the setting.
         let works = u.keeps(setting, "true") && {
             u.run(100);
@@ -95,7 +109,14 @@ impl Unit {
 
 /// Ionizer, on Elite its plasma stage.
 pub fn ionizer() -> bool {
-    Unit::follows(if board_id() == "meb1" { (2, 11) } else { (2, 13) }, (2, 6))
+    Unit::follows(
+        if reference_board_id() == "meb1" {
+            (2, 11)
+        } else {
+            (2, 13)
+        },
+        (2, 6),
+    )
 }
 
 /// UV lamp.
@@ -109,7 +130,6 @@ pub fn light_for_the_air_quality() -> bool {
     let light = u.ids().light;
     let bright = u.brightness()[0];
     assert!(u.keeps(light, bright));
-    u.quiet_coarse();
     both!(u, b => b.pms.borrow_mut().pm25 = 200);
     u.on();
     u.run(8000);
@@ -121,7 +141,9 @@ pub fn light_for_the_air_quality() -> bool {
     u.set(power.0, power.1, "false");
     u.run(500);
     let off = u.air_light();
-    bad != good && [&bad, &good].iter().all(|d| d.iter().any(|d| *d > 0.0)) && off.iter().all(|d| *d == 0.0)
+    bad != good
+        && [&bad, &good].iter().all(|d| d.iter().any(|d| *d > 0.0))
+        && off.iter().all(|d| *d == 0.0)
 }
 
 /// Light behind the keys.

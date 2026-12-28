@@ -10,9 +10,9 @@ Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 | --- | --- | --- |
 | Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
 | Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five OLED boards with a simulated MIIO peer and board-specific peripherals |
-| Can 3C and 4 Lite start, sample sensors and refuse updates? | [ARM scenarios](../sim/segmented/scenarios.rs) | Three simulation-only F0 profiles |
-| What do the Smartmi fan and humidifier applications request and report? | [Smartmi F0 probe](../sim/f0/README.md) | CA4, ZA3, ZA4 and ZA5 protocol, inputs, fault decisions and restart behaviour |
-| How do Smartmi responses compare to the originals? | [Smartmi reference comparison](../sim/f0/comparison/README.md) | Shared UART oracles across six pinned reference versions on a trusted runner |
+| Can 3C and 4 Lite start, sample sensors and refuse updates? | [Arm scenarios](../sim/cortexsim/tests/segmented.rs) | Three simulation-only STM32F0 Cortex-M0 profiles |
+| What do the Smartmi fan and humidifier applications request and report? | [Smartmi CortexSim probe](../sim/cortexsim/firmware/fan_humidifier/README.md) | CA4, ZA3, ZA4 and ZA5 protocol, inputs, fault decisions and restart behaviour |
+| How do Smartmi responses compare to the originals? | [Smartmi reference comparison](../sim/comparison/smartmi/README.md) | Shared UART oracles across six pinned reference versions on a trusted runner |
 | How do readings and contact stops compare to the originals? | [Private comparison](../sim/comparison/README.md) | Identical stimuli on eight pairs of images |
 | Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | All five boards, using CortexSim |
 | Does the original application announce its model and poll the host? | [Original firmware startup](../sim/stock-bootloader/README.md#original-firmware-startup) | Eight profiles with private images. Only the 3H input includes its loader. |
@@ -31,11 +31,11 @@ board. Timing figures below are in virtual time unless stated otherwise.
   simulate inherited registers or the last instructions of a loader. The
   [update tests](../sim/cortexsim/tests/update/slot_flag.rs) observe the flag and
   reset request. Neither set runs a manufacturer's loader.
-- **Original firmware startup.** The private [`stock` target](../sim/stock-bootloader/startup.rs)
+- **Original firmware startup.** The private [`stock` target](../sim/comparison/purifiers/main.rs)
   runs a full 3H flash image from reset. The seven other profiles start
   from their transfer payloads. The [startup matrix](../sim/stock-bootloader/README.md#original-firmware-startup)
   lists model limitations by profile.
-- **Segment display controllers.** [The two 3C revisions and 4 Lite](../sim/segmented/README.md)
+- **Segment display controllers.** [The two 3C revisions and 4 Lite](../sim/cortexsim/firmware/segmented/README.md)
   run from application vectors with an SRAM marker supplied by the simulator.
   The [common comparison](../sim/comparison/README.md) checks UART responses,
   particle measurements, motor commands and contact behaviour on eight profiles.
@@ -52,7 +52,7 @@ captured code.
 
 ## Smartmi fans and humidifier
 
-The [F0 probe](../sim/f0/README.md) links the [fan](FAN.md) and
+The [CortexSim probe](../sim/cortexsim/firmware/fan_humidifier/README.md) links the [fan](FAN.md) and
 [humidifier](HUMIDIFIER.md) application libraries for the STM32F030C8
 simulator model. A synthetic handoff provides vectors and retained state.
 The [board profiles](SMARTMI_BOARDS.md) record the evidence for UART pins
@@ -71,11 +71,14 @@ application scenarios reject accesses to unmodelled registers or addresses.
 
 | Board | Chip and clock | Fan command | Update behaviour |
 | --- | --- | --- | --- |
-| 3H | F412, 56 MHz, Embassy TIM2 | TIM5 CH2 clock, modelled feedback | 3H flag and reset request |
-| Elite | F412, 72 MHz, Embassy TIM5 | TIM3 CH2 | Receives the file, writes it and its mark, resets |
+| 3H | STM32F412RE, 56 MHz, Embassy TIM2 | TIM5 CH2 clock, modelled feedback | 3H flag and reset request |
+| Elite | STM32F412RE, 72 MHz, Embassy TIM5 | TIM3 CH2 | Receives the file, writes it and its mark, resets |
 | 4 | GD32, 72 MHz, Embassy TIM5 | TIM2 CH2 | Loader's mark and reset |
 | 4 Pro | GD32, 72 MHz, Embassy TIM5 | TIM4 CH3 | Loader's mark and reset |
 | Smartmi | GD32, 120 MHz, Embassy TIM5 | TIM2 CH2 | Loader's mark and reset |
+| [3C mb4](PINMAP_MB4.md) | STM32F030C8 simulator model, 48 MHz | TIM3 CH3 | Refuses MCU updates |
+| [3C mb4a](PINMAP_MB4A.md) | STM32F030C8 simulator model, 48 MHz | TIM3 CH3 | Refuses MCU updates |
+| [4 Lite rmb1](PINMAP_RMB1.md) | STM32F030C8 simulator model, 48 MHz | TIM14 CH1 | Refuses MCU updates |
 
 The [pin maps](README.md) distinguish inferred assignments from hardware
 observations. The [4 Pro](PINMAP_VB4.md#verification) has also run on one unit. The Smartmi's exact chip is an assumption. The simulator's [board notes](https://github.com/IoT-Liberator/CortexSim/blob/main/docs/BOARDS.md)
@@ -85,13 +88,18 @@ silicon remain unmeasured.
 
 ### Application startup
 
-On every board the [startup test](../sim/cortexsim/tests/startup.rs)
+On each OLED board the [startup test](../sim/cortexsim/tests/startup.rs)
 checks the vector table at entry and after six seconds. Only the 3H
 switches tables. The others keep their entry addresses, `0x08002000` on
 Smartmi and `0x08008000` on Elite, 4 and 4 Pro. The test injects an
 inconsistent EEPROM read, checks the minimum number of reads for a retry
 and queries `91:1` and the EEPROM fault bit of `91:3`. It expects a working
 link, no EEPROM fault and zero resets.
+
+For 3C and 4 Lite, the [segment display startup scenarios](../sim/cortexsim/tests/segmented.rs)
+boot the Cortex-M0 ELF from its vectors, supply the reserved SRAM marker and
+assert radio startup, sensor sampling and update refusal. The candidate uses
+volatile settings. These scenarios check that the EEPROM receives no writes.
 
 The [transfer startup cases](../sim/cortexsim/tests/startup.rs)
 model a preceding program that leaves a PLL selected, SysTick counting
@@ -106,9 +114,10 @@ slot's vector table (`0x0800C200`) and check that the application selects
 its runtime table (`0x0800C400`). They also check the HSE-derived PLL setup
 (16 MHz input, M = 8, N = 56, P = Q = 2, APB1 divided by two, APB2 undivided).
 
-The [3H startup task](../mcu/apps/purifier/src/runtime/ports.rs) writes a greeting
-and a 500 ms heartbeat to a `defmt` ring buffer in RAM (RTT). The smoke
-scenario checks the greeting and second heartbeat. The [image harness](../sim/cortexsim/tests/harness/image.rs)
+The [startup task](../mcu/apps/purifier/src/runtime/ports.rs) writes a greeting
+to a `defmt` ring buffer in RAM (RTT). The 3H
+[smoke scenario](../sim/cortexsim/tests/smoke.rs) checks the greeting.
+The [image harness](../sim/cortexsim/tests/harness/image.rs)
 attaches the RTT reader only to the 3H. The
 [Cargo configuration](../mcu/.cargo/config.toml) defaults `DEFMT_LOG` to `info`.
 
@@ -152,6 +161,14 @@ The [H44 scenario](../sim/cortexsim/tests/particles.rs) reads the PM2.5
 property on each board. Frames with a bad checksum and a value of 200
 must leave the previous 60 µg/m³ unchanged. After noise and a truncated
 frame, a valid 120 µg/m³ reading must reach the host without a reset.
+
+For the [Cubic scenarios](../sim/cortexsim/tests/particles/dialogue.rs)
+the test harness replaces the default sensor with a scripted UART peer.
+It observes requests, injects separate replies and measurements, and varies
+the effect of Wake and GPIO recovery. The [OLED diagnostic scenarios](../sim/cortexsim/tests/particles/diagnostics.rs)
+exercise the radio-facing firmware. A [separate SRAM-only probe](../sim/cortexsim/firmware/particle-diagnostics/README.md)
+supplies an explicit synthetic local grant to the same monitor. The current
+radio cannot supply this grant. See [the transport limits](PARTICLE_DIAGNOSTICS.md).
 
 | Model | What it exercises | Limit |
 | --- | --- | --- |

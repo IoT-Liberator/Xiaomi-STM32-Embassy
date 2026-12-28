@@ -2,7 +2,7 @@
 //! action go to the code for their service or model, and the results back to the device. The link
 //! calls it after every read of the UART.
 
-use miio_device::profile::{Field, ModelProperty};
+use miio_device::profile::{Dialect, Field, ModelProperty};
 use miio_device::{BATCH_MAX, PendingRequest, PropertyWrite, WrittenValue, code};
 use purifier_core::{Controller, Request};
 
@@ -43,11 +43,11 @@ impl HostLink {
         self.miio.answer_set(&codes);
     }
 
-    /// One property of a `set_properties`, with the v17 checks and result codes.
+    /// Interpret one property using the product dialect and shared service 91.
     fn code_for(&mut self, ctl: &mut Controller, index: usize, prop: PropertyWrite) -> i32 {
         let siid = prop.siid;
         if siid == miio_device::EXTENSION_SERVICE {
-            return self.service91_code(ctl, index, prop);
+            return self.write_service91_property(ctl, index, prop);
         }
         let profile = self.miio.profile();
         if self.model_state.power_refused
@@ -56,13 +56,21 @@ impl HostLink {
         {
             return OPEN;
         }
-        if !profile.uses_mb3_properties() {
-            if let Some(Field::ModelSpecific(extra)) = profile.field((siid, prop.piid)) {
+        if profile.dialect == Dialect::Mapped {
+            let field = profile.field((siid, prop.piid));
+            if let Some(Field::ModelSpecific(extra)) = field {
                 return match extra {
-                    ModelProperty::FavoriteRpm
-                    | ModelProperty::FavoriteLevel
-                    | ModelProperty::SpeedBand
-                    | ModelProperty::ManualLevel => speed_code(ctl, extra, prop.value),
+                    ModelProperty::FavoriteRpm | ModelProperty::FavoriteLevel => {
+                        let code = speed_code(ctl, extra, prop.value);
+                        if code == code::OK {
+                            self.model_state.favorite_unset = false;
+                            self.model_state.favorite_rpm = ctl.favorite_rpm();
+                        }
+                        code
+                    }
+                    ModelProperty::SpeedBand | ModelProperty::ManualLevel => {
+                        speed_code(ctl, extra, prop.value)
+                    }
                     ModelProperty::Plasma => {
                         let WrittenValue::Bool(on) = prop.value else {
                             return code::BAD_VALUE;
@@ -73,9 +81,13 @@ impl HostLink {
                     _ => self.model_state.write(extra, prop.value),
                 };
             }
-            return mapped_code(ctl, profile, prop);
+            let result = mapped_code(ctl, profile, prop);
+            if result == code::OK && field == Some(Field::Favorite) {
+                self.model_state.favorite_unset = false;
+            }
+            return result;
         }
-        self.mb3_code(ctl, index, prop)
+        self.write_3h_property(ctl, index, prop)
     }
 }
 

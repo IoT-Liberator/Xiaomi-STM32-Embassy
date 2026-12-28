@@ -9,6 +9,7 @@ use link_service::SupervisorLevels;
 mod curve_run;
 mod cycle;
 mod fresh_readings;
+pub use curve_run::CurveRun;
 pub use cycle::{Cycle, Effects};
 
 /// The winning wakeup. A UART win still requires draining the other mailboxes.
@@ -57,7 +58,8 @@ pub struct Inputs {
     pub supervisor: Supervisor,
     /// Sample time and PM2.5.
     pub pm: Option<(u64, u16)>,
-    /// A sleeping or waking sensor keeps its last reading without sending a frame.
+    /// A sleeping or waking sensor can retain its last report. Keep the original
+    /// acquisition time in pm. A held report never updates the tracker or Auto.
     pub pm_held: bool,
     /// Sample time, temperature in tenths of a degree and humidity in permille.
     pub climate: Option<(u64, (i16, u16))>,

@@ -2,6 +2,10 @@
 //! limits, events and extra functions.
 
 mod common;
+#[path = "models/continuity.rs"]
+mod continuity;
+#[path = "models/property_reads.rs"]
+mod property_reads;
 
 use common::{ctl, deliver_down, fw, pull};
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
@@ -35,7 +39,11 @@ fn link_of(p: &'static Product) -> (HostLink, Controller) {
             b"mcu_version 0100\r",
             b"ble_config set 4589 0100\r",
         ],
-        "zhimi.airpurifier.za1" => &[b"model zhimi.airpurifier.za1\r", b"mcu_version 0100\r"],
+        "zhimi.airpurifier.za1" => &[
+            b"model zhimi.airpurifier.za1\r",
+            b"mcu_version 0100\r",
+            b"ble_config set 1167 0100\r",
+        ],
         _ => unreachable!(),
     };
     for line in lines {
@@ -132,7 +140,11 @@ fn the_4_has_its_own_addresses_brightness_scale_and_order_of_reports() {
     assert!(!ctl.settings().buzzer);
     assert_eq!(ctl.settings().brightness, 0);
     link.on_bytes(2, b"ok\r", &mut ctl);
-    let line = String::from_utf8(pull(&mut link, &ctl, 2)).unwrap();
+    let mut now = 2;
+    deliver_down(&mut link, &mut ctl, &mut now, b"down get_properties 91 1\r");
+    assert_eq!(pull(&mut link, &ctl, now), b"result 91 1 0 1\r");
+    link.on_bytes(now, b"ok\r", &mut ctl);
+    let line = String::from_utf8(pull(&mut link, &ctl, now)).unwrap();
     assert!(
         line.starts_with("properties_changed 2 1 true 2 2 0 2 4 0 "),
         "{line:?}"
@@ -156,34 +168,52 @@ fn every_model_offers_service_91() {
     }
 }
 
+fn extended_link(p: &'static Product) -> (HostLink, Controller) {
+    let (mut link, mut ctl) = link_of(p);
+    link.on_bytes(1, b"down get_properties 91 1\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 1), b"result 91 1 0 1\r");
+    link.on_bytes(1, b"ok\r", &mut ctl);
+    (link, ctl)
+}
+
 #[test]
-fn a_change_is_reported_once_at_the_addresses_of_the_model() {
+fn a_change_after_the_probe_is_reported_once_at_the_addresses_of_the_model() {
     for p in [&MEB1, &MB5, &VB4, &ZA1] {
-        let (mut link, mut ctl) = link_of(p);
-        link.on_bytes(1, b"down none\r", &mut ctl);
+        let (mut link, mut ctl) = extended_link(p);
+
         let first = with_snapshot(&mut link, &ctl, 2, running(2950));
         assert!(first.starts_with("properties_changed"));
         if std::ptr::eq(p, &ZA1) {
-            assert!(!first.contains(" 10 10 "));
+            assert!(first.contains(" 10 10 "));
         }
         link.on_bytes(3, b"ok\r", &mut ctl);
         let changed = with_snapshot(&mut link, &ctl, 4, running(3000));
-        assert!(changed.contains(" 3000"), "{changed:?}");
+        let rpm = if std::ptr::eq(p, &ZA1) {
+            "10 11"
+        } else {
+            "9 1"
+        };
+        assert_eq!(changed, format!("properties_changed {rpm} 3000\r"));
         link.on_bytes(5, b"ok\r", &mut ctl);
-        assert!(
-            !with_snapshot(&mut link, &ctl, 6, running(3000)).starts_with("properties_changed")
-        );
+        let repeated = with_snapshot(&mut link, &ctl, 6, running(3000));
+        assert!(repeated.is_empty() || repeated.starts_with("properties_changed 91 "));
     }
-    let (mut link, mut ctl) = link_of(&MB5);
-    link.on_bytes(1, b"down none\r", &mut ctl);
+    let (mut link, mut ctl) = extended_link(&MB5);
+
     let mut snap = running(800);
-    assert!(with_snapshot(&mut link, &ctl, 2, snap).contains(" 9 4 1200"));
+    assert!(with_snapshot(&mut link, &ctl, 2, snap).contains(" 9 4 1200 "));
     link.on_bytes(3, b"ok\r", &mut ctl);
     snap.motor.as_mut().unwrap().target_rpm = 1450;
-    assert!(with_snapshot(&mut link, &ctl, 4, snap).contains(" 9 4 1450"));
+    assert_eq!(
+        with_snapshot(&mut link, &ctl, 4, snap),
+        "properties_changed 9 4 1450\r"
+    );
     link.on_bytes(5, b"ok\r", &mut ctl);
     snap.door_open = true;
-    assert!(with_snapshot(&mut link, &ctl, 6, snap).contains(" 9 6 true"));
+    assert_eq!(
+        with_snapshot(&mut link, &ctl, 6, snap),
+        "properties_changed 9 6 true\r"
+    );
 }
 
 #[test]
@@ -202,10 +232,10 @@ fn a_speed_above_3000_is_refused_on_smartmi_and_reported_on_the_4() {
 fn speed_mode_action_and_stall_event_do_not_mix_at_their_shared_address() {
     for p in [&MEB1, &MB5, &VB4] {
         let (mut link, mut ctl) = link_of(p);
-        link.on_bytes(1, b"down get_properties 9 1\r", &mut ctl);
+        link.on_bytes(1, b"down get_properties 9 1 91 1\r", &mut ctl);
         assert_eq!(
             with_snapshot(&mut link, &ctl, 1, running(470)),
-            "result 9 1 0 470\r"
+            "result 9 1 0 470 91 1 0 1\r"
         );
         link.on_bytes(2, b"ok\r", &mut ctl);
         assert_eq!(pull(&mut link, &ctl, 201), b"get_down\r");
@@ -271,5 +301,236 @@ fn each_model_takes_only_the_switches_it_has() {
             link.model_state.ionizer,
             std::ptr::eq(p, &MB5) || std::ptr::eq(p, &VB4)
         );
+    }
+}
+
+#[test]
+fn a_factory_cloud_host_gets_power_deltas_and_reads_telemetry_on_demand() {
+    for profile in [&MEB1, &ZA1] {
+        let (mut link, mut ctl) = link_of(profile);
+        link.on_bytes(1, b"down MIIO_net_change offline\r", &mut ctl);
+        link.report_locked_touch();
+        let mut now = 1;
+        for (request, response) in [
+            (b"mac\r".as_slice(), b"020000000001\r".as_slice()),
+            (b"country_code\r", b"EU\r"),
+            (b"net\r", b"offline\r"),
+        ] {
+            if request == b"mac\r" && std::ptr::eq(profile, &ZA1) {
+                continue;
+            }
+            now += 1;
+            assert_eq!(pull(&mut link, &ctl, now), request);
+            link.on_bytes(now, response, &mut ctl);
+        }
+        assert!(pull(&mut link, &ctl, now + 1).is_empty());
+        deliver_down(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down MIIO_net_change cloud\r",
+        );
+        assert!(with_snapshot(&mut link, &ctl, now, running(2950)).is_empty());
+        ctl.apply(purifier_core::Request::SetPower(true)).unwrap();
+        now += 1;
+        assert!(with_snapshot(&mut link, &ctl, now, running(3000)).is_empty());
+        now += if profile.model == MEB1.model { 200 } else { 20 };
+        let mut delta = with_snapshot(&mut link, &ctl, now, running(3000));
+        if delta == "get_down\r" {
+            link.on_bytes(now, b"down none\r", &mut ctl);
+            delta = with_snapshot(&mut link, &ctl, now, running(3000));
+        }
+        assert_eq!(delta, "properties_changed 2 1 true\r");
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        assert!(with_snapshot(&mut link, &ctl, now + 1, running(2900)).is_empty());
+        let rpm = if profile.model == MEB1.model {
+            "9 1"
+        } else {
+            "10 11"
+        };
+        let read = format!("down get_properties {rpm}\r");
+        deliver_down(&mut link, &mut ctl, &mut now, read.as_bytes());
+        assert_eq!(
+            with_snapshot(&mut link, &ctl, now, running(2900)),
+            format!("result {rpm} 0 2900\r")
+        );
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        deliver_down(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down MIIO_net_change offline\r",
+        );
+        ctl.apply(purifier_core::Request::SetPower(false)).unwrap();
+        link.report_locked_touch();
+        assert!(pull(&mut link, &ctl, now + 1).is_empty());
+    }
+}
+
+#[test]
+fn a_single_setting_change_produces_a_single_field_on_a_factory_host() {
+    let (mut link, mut ctl) = link_of(&MB5);
+    link.on_bytes(1, b"down none\r", &mut ctl);
+    assert!(pull(&mut link, &ctl, 1).is_empty());
+    let mut now = 1;
+    deliver_down(
+        &mut link,
+        &mut ctl,
+        &mut now,
+        b"down set_properties 6 1 false\r",
+    );
+    assert_eq!(pull(&mut link, &ctl, now), b"result 6 1 0\r");
+    link.on_bytes(now, b"ok\r", &mut ctl);
+    assert_eq!(
+        pull(&mut link, &ctl, now),
+        b"properties_changed 6 1 false\r"
+    );
+}
+
+#[test]
+fn pm10_and_coarse_are_independently_available_on_the_wire() {
+    for profile in [&MEB1, &MB5, &VB4, &ZA1] {
+        let cases = [
+            (0x42, Some(0), None, "91 11 0 0", "91 15 -4004"),
+            (0x43, None, None, "91 11 -4004", "91 15 -4004"),
+            (0x44, Some(80), Some(39), "91 11 0 80", "91 15 0 39"),
+            (0x44, None, None, "91 11 -4004", "91 15 -4004"),
+        ];
+        for (kind, pm10, coarse, pm10_reply, coarse_reply) in cases {
+            let (mut link, mut ctl) = link_of(profile);
+            link.model_state.coarse = coarse;
+            let ids = if core::ptr::eq(profile, &raw const ZA1) {
+                "91 11 91 15"
+            } else {
+                "3 8 91 11 91 15"
+            };
+            link.on_bytes(
+                1,
+                format!("down get_properties {ids}\r").as_bytes(),
+                &mut ctl,
+            );
+            let snap = Snapshot {
+                pm25: Some(20),
+                particles: link_service::Particles {
+                    pm10,
+                    kind: Some(kind),
+                    ..Default::default()
+                },
+                ..Snapshot::default()
+            };
+            let index = if core::ptr::eq(profile, &raw const MEB1)
+                || core::ptr::eq(profile, &raw const VB4)
+            {
+                if coarse.is_some() {
+                    "3 8 0 39 "
+                } else {
+                    "3 8 -4004 "
+                }
+            } else if core::ptr::eq(profile, &raw const MB5) {
+                "3 8 -4001 "
+            } else {
+                ""
+            };
+            assert_eq!(
+                with_snapshot(&mut link, &ctl, 1, snap),
+                format!("result {index}{pm10_reply} {coarse_reply}\r"),
+                "{} with header {kind:x}",
+                profile.wire.model
+            );
+        }
+    }
+}
+
+#[test]
+fn oem_pm25_transforms_are_applied_at_the_wire_boundary() {
+    for (profile, kind, measured, raw_pm25, wire) in [
+        (&MEB1, 0x44, 900, Some(900), 600),
+        (&MEB1, 0x43, 260, Some(300), 260),
+        (&MEB1, 0x44, 0, None, 1),
+        (&ZA1, 0x44, 0, None, 1),
+        (&MB5, 0x42, 1, Some(1), 0),
+        (&VB4, 0x42, 999, Some(999), 1000),
+        (&VB4, 0x43, 60, None, 60),
+    ] {
+        let (mut link, mut ctl) = link_of(profile);
+        let piid = if core::ptr::eq(profile, &raw const ZA1) {
+            6
+        } else {
+            4
+        };
+        link.on_bytes(
+            1,
+            format!("down get_properties 3 {piid}\r").as_bytes(),
+            &mut ctl,
+        );
+        let snap = Snapshot {
+            pm25: Some(measured),
+            raw_pm25,
+            particles: link_service::Particles {
+                kind: Some(kind),
+                ..Default::default()
+            },
+            ..Snapshot::default()
+        };
+        assert_eq!(
+            with_snapshot(&mut link, &ctl, 1, snap),
+            format!("result 3 {piid} 0 {wire}\r"),
+            "{} with header {kind:x} and PM2.5 {measured}",
+            profile.wire.model
+        );
+    }
+}
+
+#[test]
+fn standard_coarse_reappears_once_even_if_the_previous_report_is_acknowledged_late() {
+    for profile in [&MEB1, &VB4] {
+        let (mut link, mut ctl) = extended_link(profile);
+        link.model_state.coarse = Some(39);
+        let snap = Snapshot {
+            particles: link_service::Particles {
+                kind: Some(0x44),
+                ..Default::default()
+            },
+            ..Snapshot::default()
+        };
+        let report = with_snapshot(&mut link, &ctl, 2, snap);
+        assert!(report.contains(" 3 8 39"), "{report}");
+
+        link.model_state.coarse = None;
+        assert!(with_snapshot(&mut link, &ctl, 3, snap).is_empty());
+        link.on_bytes(4, b"ok\r", &mut ctl);
+        let report = with_snapshot(&mut link, &ctl, 5, snap);
+        assert!(!report.contains(" 3 8 "), "{report}");
+        if !report.is_empty() {
+            link.on_bytes(5, b"ok\r", &mut ctl);
+        }
+
+        link.model_state.coarse = Some(39);
+        assert_eq!(
+            with_snapshot(&mut link, &ctl, 6, snap),
+            "properties_changed 3 8 39\r"
+        );
+        link.on_bytes(6, b"ok\r", &mut ctl);
+        assert!(!with_snapshot(&mut link, &ctl, 7, snap).contains(" 3 8 "));
+    }
+}
+
+#[test]
+fn factory_fault_codes_remain_specific_to_each_wire_encoding() {
+    for profile in [&MEB1, &MB5, &VB4, &ZA1] {
+        let (mut link, mut ctl) = link_of(profile);
+        link.on_bytes(1, b"down get_properties 2 2 91 3\r", &mut ctl);
+        let snap = Snapshot {
+            latched: true,
+            pm_fault: true,
+            th_fault: true,
+            ..Snapshot::default()
+        };
+        let expected = if core::ptr::eq(profile, &raw const ZA1) {
+            "result 2 2 0 2 91 3 0 14\r"
+        } else {
+            "result 2 2 0 1 91 3 0 14\r"
+        };
+        assert_eq!(with_snapshot(&mut link, &ctl, 1, snap), expected);
     }
 }

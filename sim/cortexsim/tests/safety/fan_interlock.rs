@@ -5,7 +5,11 @@
 //! whole 8 KiB EEPROM twice before it runs the motor; at the
 //! configured 100 kHz that read-out takes about 1.9 s.
 
-use crate::harness::{image::slot_with_host, profile::{hz, FIRST_START_MS}, sim::{MiioLink, SlotSim}};
+use crate::harness::{
+    image::slot_with_clean_air,
+    profile::{hz, FIRST_START_MS},
+    sim::{MiioLink, SlotSim},
+};
 
 const DEBOUNCE_MS: u64 = 50;
 const GRACE_MS: u64 = 5000;
@@ -14,23 +18,30 @@ const BACKOFF_MS: u64 = 10_000;
 /// From the first start to the latch: three runs and the pauses between them.
 const LATCH_MS: u64 = 3 * (GRACE_MS + WINDOW_MS) + MAX_RETRIES * BACKOFF_MS;
 const MAX_RETRIES: u64 = 2;
-const DEMAND_HZ: u32 = hz::AUTO;
+const DEMAND_HZ: u32 = hz::LOWEST;
 
 fn start_healthy_fan(s: &mut SlotSim) {
-    let t = s.wait_for_clock(DEMAND_HZ, FIRST_START_MS).expect("clock did not reach the demand");
+    let t = s
+        .wait_for_clock(DEMAND_HZ, FIRST_START_MS)
+        .expect("clock did not reach the demand");
     eprintln!("first clock after {t} ms");
     s.run(300);
 }
 
 fn assert_first_stall_stops(s: &mut SlotSim) {
-    s.wait_for_clock(DEMAND_HZ, FIRST_START_MS + BACKOFF_MS).unwrap();
-    s.wait_for_clock(0, GRACE_MS + WINDOW_MS + 100).expect("stalled clock did not stop");
+    s.wait_for_clock(DEMAND_HZ, FIRST_START_MS + BACKOFF_MS)
+        .unwrap();
+    s.wait_for_clock(0, GRACE_MS + WINDOW_MS + 100)
+        .expect("stalled clock did not stop");
     let longest = s.b.fan.borrow().longest_run_us;
-    assert!(longest <= (GRACE_MS + WINDOW_MS) * 1000 + 50_000, "longest run {longest} us");
+    assert!(
+        longest <= (GRACE_MS + WINDOW_MS) * 1000 + 50_000,
+        "longest run {longest} us"
+    );
 }
 
 pub fn fan_starts_with_door_closed() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     start_healthy_fan(&mut s);
     let before = s.pulses();
     s.run(300);
@@ -38,7 +49,7 @@ pub fn fan_starts_with_door_closed() {
 }
 
 pub fn an_open_door_stops_the_fan_clock_within_50_ms() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     start_healthy_fan(&mut s);
     let episodes = s.episodes();
     let pressed = s.now_us();
@@ -56,14 +67,14 @@ pub fn an_open_door_stops_the_fan_clock_within_50_ms() {
 }
 
 pub fn the_fan_never_starts_with_the_door_open_at_boot() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.b.set_door(true);
     s.run(5000);
     assert_eq!(s.episodes(), 0);
 }
 
 pub fn a_closed_door_restarts_the_fan_only_after_the_debounce_and_rate_limit() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     start_healthy_fan(&mut s);
     s.b.set_door(true);
     s.wait_for_clock(0, 1000).unwrap();
@@ -78,7 +89,7 @@ pub fn a_closed_door_restarts_the_fan_only_after_the_debounce_and_rate_limit() {
 /// The 3H reports OFF for a sustained opening and stays off after closure.
 /// A stopped timer alone would also be consistent with a temporary inhibit.
 pub fn a_sustained_opening_switches_off_a_running_unit_until_a_new_command() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     {
         let mut particles = s.b.pms.borrow_mut();
         particles.header = 0x44;
@@ -108,7 +119,7 @@ pub fn a_sustained_opening_switches_off_a_running_unit_until_a_new_command() {
 }
 
 pub fn a_confirmed_open_door_refuses_power_even_if_already_off() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.run(8_000);
     assert_eq!(s.set(2, 2, "false"), 0);
     s.run(1_000);
@@ -124,7 +135,7 @@ pub fn a_confirmed_open_door_refuses_power_even_if_already_off() {
 }
 
 pub fn a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.b.set_stalled(true);
     for attempt in 0..3 {
         assert_first_stall_stops(&mut s);
@@ -140,7 +151,7 @@ pub fn a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches() {
 }
 
 pub fn latch_survives_the_fault_going_away() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.b.set_stalled(true);
     s.run(FIRST_START_MS + LATCH_MS + 1_000);
     assert_eq!(s.episodes(), 3);
@@ -151,7 +162,7 @@ pub fn latch_survives_the_fault_going_away() {
 }
 
 pub fn the_motor_recovers_from_a_transient_stall() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.b.set_stalled(true);
     assert_first_stall_stops(&mut s);
     s.b.set_stalled(false);
@@ -162,7 +173,7 @@ pub fn the_motor_recovers_from_a_transient_stall() {
 }
 
 pub fn healthy_fan_runs_for_30_s_without_a_stop() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     start_healthy_fan(&mut s);
     s.run(30_000);
     assert_eq!(s.episodes(), 1, "unexpected run episodes");
@@ -170,12 +181,16 @@ pub fn healthy_fan_runs_for_30_s_without_a_stop() {
 }
 
 pub fn an_open_door_is_caught_by_the_poll_without_an_edge_interrupt() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     start_healthy_fan(&mut s);
     // NVIC_ICER0 bit 10 = EXTI4 (the door line).
     s.write32(0xE000_E180, 0x400);
     assert_eq!(s.read32(0xE000_E100) & 0x400, 0, "EXTI4 still enabled");
-    assert_ne!(s.read32(0x4001_3C00) & 0x10, 0, "door interrupt line masked");
+    assert_ne!(
+        s.read32(0x4001_3C00) & 0x10,
+        0,
+        "door interrupt line masked"
+    );
     let before = s.episodes();
     let opened = s.now_us();
     s.b.set_door(true);
@@ -185,12 +200,16 @@ pub fn an_open_door_is_caught_by_the_poll_without_an_edge_interrupt() {
     eprintln!("poll-path door reaction: {elapsed} us");
     assert!(elapsed <= 50_000, "poll path took {elapsed} us");
     assert_eq!(s.read32(0xE000_E100) & 0x400, 0);
-    assert_ne!(s.read32(0xE000_E200) & 0x400, 0, "the door edge never reached the NVIC");
+    assert_ne!(
+        s.read32(0xE000_E200) & 0x400,
+        0,
+        "the door edge never reached the NVIC"
+    );
     assert_eq!(s.episodes(), before);
 }
 
 pub fn the_fan_stays_stopped_when_the_door_opens_during_backoff_or_latch() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.b.set_stalled(true);
     assert_first_stall_stops(&mut s);
     s.b.set_door(true);
@@ -210,7 +229,7 @@ pub fn the_fan_stays_stopped_when_the_door_opens_during_backoff_or_latch() {
 }
 
 pub fn the_motor_stops_and_retries_after_a_stall_in_healthy_running() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     start_healthy_fan(&mut s);
     let p0 = s.pulses();
     s.run(5000);
@@ -218,7 +237,8 @@ pub fn the_motor_stops_and_retries_after_a_stall_in_healthy_running() {
     assert_eq!(s.episodes(), 1);
     let stimulus = s.now_us();
     s.b.set_stalled(true);
-    s.wait_for_clock(0, WINDOW_MS + 100).expect("healthy fan did not stop after stall");
+    s.wait_for_clock(0, WINDOW_MS + 100)
+        .expect("healthy fan did not stop after stall");
     let elapsed = s.b.fan.borrow().last_stop_us - stimulus;
     eprintln!("healthy-to-stall reaction: {elapsed} us");
     assert!(elapsed <= (WINDOW_MS + 100) * 1000);
@@ -230,7 +250,7 @@ pub fn the_motor_stops_and_retries_after_a_stall_in_healthy_running() {
 }
 
 pub fn noise_pulses_while_stopped_do_not_start_or_unlatch_the_motor() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     s.b.set_stalled(true);
     s.run(FIRST_START_MS + LATCH_MS + 1_000);
     assert_eq!(s.episodes(), 1 + MAX_RETRIES);
@@ -242,7 +262,7 @@ pub fn noise_pulses_while_stopped_do_not_start_or_unlatch_the_motor() {
 }
 
 pub fn the_line_of_an_unknown_brake_is_never_driven() {
-    let mut s = slot_with_host();
+    let mut s = slot_with_clean_air();
     start_healthy_fan(&mut s);
     s.b.set_door(true);
     s.wait_for_clock(0, 1000).unwrap();

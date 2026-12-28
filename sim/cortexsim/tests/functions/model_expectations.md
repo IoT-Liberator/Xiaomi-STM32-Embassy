@@ -24,17 +24,18 @@ See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves
 | `91:7` cause of the last start | yes | yes | yes | yes | yes |
 | `91:7` where the last run stopped | yes | yes | yes | yes | yes |
 | `91:10`, `91:11` PM1.0 and PM10 | yes | yes | yes | yes | yes |
-| `91:12` fan of the particle sensor | yes | S | yes | yes | S |
-| `91:13` serial number of the particle sensor | yes | S | yes | yes | S |
+| `91:12` fan of the particle sensor | yes | yes | yes | yes | yes |
+| `91:13` serial number of the particle sensor | yes | yes | yes | yes | yes |
 | `91:14` kind of particle sensor | yes | yes | yes | yes | yes |
+| `91:15` fresh H44 index | yes | yes | yes | yes | yes |
 | `91:20` pairing code on the display | yes | yes | yes | yes | yes |
 | `91:20` time left of a pairing window | yes | yes | yes | yes | yes |
 | `91:21` identify on the display | yes | yes | yes | yes | yes |
 | `91:21` identify with a sound | yes | yes | yes | yes | yes |
 | `91:30` curve state | yes | yes | yes | yes | yes |
-| Auto and Sleep as the original until a curve is written | yes | yes | yes | yes | yes |
+| Sleep defaults to the minimum | yes | yes | yes | yes | yes |
 | `91:31` curve with its gamma | yes | yes | yes | yes | yes |
-| Coarse particles hold the curve up | N | yes | N | yes | N |
+| Coarse particles hold the curve up | yes | yes | yes | yes | yes |
 | `91:33` settings on a condition | yes | yes | yes | yes | yes |
 | Ionizer, on Elite its plasma stage | I | yes | yes | yes | I |
 | UV lamp | U | yes | U | U | U |
@@ -49,7 +50,5 @@ See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves
 
 - **I** This model has no ionizer.
 - **K** The keys of this model have no light of their own.
-- **N** The original of this model does not look at coarse particles.
-- **S** The sensor of this model sends neither. It takes H44 frames only.
 - **T** The original of this model does not count them.
 - **U** This model has no UV lamp.

@@ -7,7 +7,7 @@
 
 use smartmi_link::Model;
 
-use smartmi_f0_board::{I2cBus, Pin, UartPins};
+use stm32f0_wiring::{I2cBus, Pin, UartPins};
 
 /// An observed timer channel and its GPIO alternate function.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,8 +1,9 @@
 //! One EEPROM task and one verified read path. The full image includes
 //! calibration and an ordered filter record. Prefix layouts preserve unknown
 //! words and let the task confirm one field at a time between sensor samples.
-//! See settings.rs for the translation to the controller and
-//! crates/purifier-storage/src/sync.rs for write verification.
+//! The controller receives 3H settings through settings/full_image.rs and
+//! the other OLED layouts through settings/prefix.rs. Write verification
+//! lives in crates/purifier-storage/src/sync.rs.
 use crate::runtime::shared_bus::SharedBus;
 use purifier_sensors::bus::Shared;
 use purifier_storage::{Storage, layout::Layout};
@@ -11,10 +12,8 @@ mod image;
 #[cfg(hardware = "mb3")]
 pub(crate) use image::*;
 
-#[cfg(hardware = "mb3")]
-use purifier_boards::NV_LOAD_ATTEMPTS as LOAD_ATTEMPTS;
-#[cfg(not(hardware = "mb3"))]
 const LOAD_ATTEMPTS: u8 = 3;
+const LOAD_RETRY_MS: u64 = 100;
 const LAYOUT: Layout = Layout::new(crate::MODEL);
 #[cfg(hardware = "mb3")]
 pub const LEN: usize = purifier_storage::layout::mb3::SIZE;
@@ -30,40 +29,49 @@ const EEPROM: drv_ee24::Ee24 = match drv_ee24::Ee24::new(0x50, LEN) {
 };
 pub(super) static SETTINGS: Storage<Layout, FIELDS> = Storage::new(EEPROM, LAYOUT);
 
+/// The reader shares this bus. Let the settings read finish first so a
+/// missing tag reader cannot delay the initial calibrated motor command.
+/// A failed load releases the bus too. Only the reader consumes this signal.
+pub(super) static BUS_READY: embassy_sync::signal::Signal<
+    embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
+    (),
+> = embassy_sync::signal::Signal::new();
+
 /// Read each page twice. On 3H the long image read can overlap operator
 /// commands. Prefix boards must have their stored gas and control state first.
 pub(super) async fn load(
     bus: &mut impl embedded_hal_async::i2c::I2c,
     image: &mut [u8; LEN],
 ) -> Option<bool> {
-    for _attempt in 1..=LOAD_ATTEMPTS {
+    let mut result = None;
+    for attempt in 1..=LOAD_ATTEMPTS {
         match SETTINGS.load(bus, &mut *image).await {
-            Ok(recognised) => return Some(recognised),
-            #[cfg(hardware = "mb3")]
+            Ok(recognised) => {
+                result = Some(recognised);
+                break;
+            }
             Err(error) => match error {
                 drv_ee24::LoadError::Bus { offset, .. } => defmt::warn!(
                     "nv: load attempt {} failed: bus error at {}",
-                    _attempt,
+                    attempt,
                     offset
                 ),
                 drv_ee24::LoadError::Mismatch { offset } => defmt::warn!(
                     "nv: load attempt {} failed: mismatch at {}",
-                    _attempt,
+                    attempt,
                     offset
                 ),
                 drv_ee24::LoadError::Length => {
-                    defmt::warn!("nv: load attempt {} failed: invalid length", _attempt)
+                    defmt::warn!("nv: load attempt {} failed: invalid length", attempt)
                 }
             },
-            #[cfg(not(hardware = "mb3"))]
-            Err(_) => {}
         }
-        #[cfg(hardware = "mb3")]
-        if _attempt < LOAD_ATTEMPTS {
-            embassy_time::Timer::after_millis(u64::from(purifier_boards::NV_RETRY_MS)).await;
+        if attempt < LOAD_ATTEMPTS {
+            embassy_time::Timer::after_millis(LOAD_RETRY_MS).await;
         }
     }
-    None
+    BUS_READY.signal(());
+    result
 }
 
 #[embassy_executor::task]

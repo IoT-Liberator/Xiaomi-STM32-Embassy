@@ -1,18 +1,21 @@
 //! Original MIIO and service 91. A GET of 91:1 enables spontaneous extension reports.
 //! The application feeds UART bytes to [`HostLink`] and asks it for lines.
-//! For reads see `report_state.rs` and `miio-device/src/service91.rs`. The
+//! For reads see `property_state.rs` and `miio-device/src/service91.rs`. The
 //! `write_*` modules apply incoming SET requests.
 //!
 //! The link is not a safety input. A missing peer or a garbage byte stream leaves the
 //! controller's last settings in place. The touch panel does not go through here.
-//! For GET 91:5 see `version.rs` and `tests/service91.rs` in this crate.
-//! `poll_tx` builds the view in `host_link/report_state.rs` before dispatching
-//! through `miio-device/src/device/downlink.rs`.
+//! A GET received after `get_down` queues a reply. At the next `poll_tx`,
+//! `host_link/property_state.rs` supplies the current values to
+//! `miio-device/src/device/downlink.rs`. For 91:5, `version.rs` chooses the
+//! installed slot metadata on 3H when it matches, with a compiled fallback.
+//! `tests/service91.rs` exercises both sources over the serial exchange.
 //! For firmware transfers, `on_bytes` records the request. The application
 //! selects the receiver in `mcu/apps/purifier/src/runtime/update.rs`.
 
 mod actions;
-mod report_state;
+mod external_air_session;
+mod property_state;
 mod write_3h;
 mod write_models;
 mod write_property;
@@ -53,6 +56,13 @@ pub struct HostLink {
     /// Model-specific telemetry and requested settings of the Elite, 4, 4 Pro and Smartmi.
     pub model_state: miio_device::profile::ModelState,
     miio: Device,
+    hardware: purifier_profiles::Hardware,
+    /// The OLED application binds a single sensor session at startup.
+    pub particles: Option<particle_diagnostics::Monitor>,
+    /// Independent of the physical sensor properties published to the radio.
+    pub air: Option<external_air::Sources>,
+    air_session: external_air_session::Session,
+    received_ms: u64,
     identity: Identity,
     /// The latest 91:20 request, until the display takes it ([`Self::take_qr`]).
     qr: Option<QrRequest>,
@@ -97,7 +107,12 @@ impl HostLink {
         let profile = &purifier_profiles::wire::product(model).wire;
         Self {
             model_state: miio_device::profile::ModelState::default(),
+            particles: None,
+            air: None,
+            air_session: external_air_session::Session::default(),
+            received_ms: now_ms,
             miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
+            hardware: model.hardware(),
             identity,
             qr: None,
             identify: None,
@@ -160,13 +175,6 @@ impl HostLink {
 
     /// Take the latest pairing-code request for the display. Disarming hides the code.
     pub fn take_qr(&mut self) -> Option<QrRequest> {
-        if self.miio.take_extension_lost() {
-            // A Show written in the same read is from a host that is gone too.
-            self.qr = None;
-            // Identify belongs to the host that is gone too.
-            self.identify = Some(0);
-            return Some(QrRequest::Hide);
-        }
         self.qr.take()
     }
 
@@ -190,10 +198,11 @@ impl HostLink {
 
     /// Send `restore` to the ESP32 (the panel's network reset or factory reset).
     pub fn request_restore(&mut self) {
+        self.close_air_session();
         self.miio.request_restore();
     }
 
-    /// A key touched while the child lock is on: event 8:1 (child-lock trigger).
+    /// Report a key touched while the child lock is on.
     pub fn report_locked_touch(&mut self) {
         let (s, e) = self.miio.profile().locked_key_event;
         let _ = self.miio.push_event(s, e);
@@ -257,14 +266,29 @@ impl HostLink {
         self.tag_present = !door_open && current;
     }
 
+    // A reply to a pending get_down can probe 91:1 at the peer deadline.
+    // The extension is already armed again when push returns in that case.
+    fn check_host_session(&mut self) {
+        let lost = self.miio.take_extension_lost();
+        if lost {
+            self.qr = Some(QrRequest::Hide);
+            self.identify = Some(0);
+        }
+        if lost || !self.extended() || self.update_hold() {
+            self.close_air_session();
+        }
+    }
+
     /// Consume UART bytes. Applies a `set_properties` or an action before returning, so the
     /// result line the next [`Self::poll_tx`] sends matches what the controller did.
     pub fn on_bytes(&mut self, now_ms: u64, bytes: &[u8], ctl: &mut Controller) {
+        self.received_ms = now_ms;
         self.miio.push(now_ms, bytes);
         if self.miio.take_update_request() && self.miio_update_at.is_none() {
             self.miio_update_at = Some(now_ms);
             self.miio_update_silence = true;
         }
+        self.check_host_session();
         self.settle(ctl);
     }
 
@@ -278,19 +302,24 @@ impl HostLink {
     ) -> Option<&'a [u8]> {
         self.observe_filter_tag(snap.door_open, snap.filter_tag.is_some());
         self.curve_ready = snap.curve.is_some_and(|c| c.ready);
-        let view = self.view_of(settings, snap);
+        let view = self.build_property_state(settings, snap);
         self.miio_events(settings, &view, snap.latched);
+        if let (Some(piid), Some(sensor)) = (self.miio.diagnostic_get(), &self.particles) {
+            let mut out = [0; 60];
+            let n = sensor.read(now_ms, piid, &mut out);
+            if let Some(value) = out.get(..n) {
+                self.miio.set_hex_reply(value);
+            }
+        }
+        if let Some(piid) = self.miio.air_get() {
+            self.reply_air(now_ms, piid);
+        }
         let n = self.miio.poll_tx(now_ms, &view, out);
+        self.check_host_session();
         if n == 0 {
             return None;
         }
         out.get(..n)
-    }
-
-    /// Whether the host has answered this MCU since start.
-    #[must_use]
-    pub const fn host_acknowledged(&self) -> bool {
-        self.miio.host_answered()
     }
 
     /// Absolute time of the next useful [`Self::poll_tx`].
@@ -303,8 +332,8 @@ impl HostLink {
         }
     }
 
-    /// Original MIIO events (v17): 9:2 when the door opens while the purifier is on, 9:1 when the
-    /// filter life reaches 0. Only the first poll after a change counts.
+    /// Notify the host of supported events at the addresses defined by the product.
+    /// Only the first poll after a change counts.
     fn miio_events(&mut self, settings: Settings, view: &DeviceState, stalled: bool) {
         let profile = self.miio.profile();
         if stalled

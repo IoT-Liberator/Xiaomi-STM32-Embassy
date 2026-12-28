@@ -1,5 +1,8 @@
 # Runs on real units
 
+These tables record historical runs and release artifacts. Each result
+applies to the tested build and unit.
+
 | Model | On a real unit | In the simulator |
 |---|---|---|
 | 3H | 0.9.4, on two units, installed by the original loader | [Packed application scenarios](../sim/cortexsim/README.md) for `mb3` |
@@ -9,9 +12,43 @@
 The simulator column describes the [CI jobs](CI.md) for a revision.
 It does not record their results or a run of a private firmware image.
 
-Updates: a 3H and a 4 Pro were taken back to their original firmware through the
-original loader. How the loaders of [Elite, 4 and Smartmi](UPDATE_ENTRY.md#the-file-for-each-model)
-take a file has not been seen.
+Earlier recovery tests returned a 3H and a 4 Pro to their original firmware
+through the original loader. The [update paths for Elite, 4 and Smartmi](UPDATE_ENTRY.md#the-file-for-each-model)
+have only been exercised in simulation. Both 3C revisions and the 4 Lite
+remain [simulation targets](../sim/cortexsim/firmware/segmented/README.md).
+
+## Local build on three units, 28 December 2026
+
+Two 3H units and one 4 Pro went directly from `0.9.4+d4c6150b` to
+`0.9.4+d941ba40` on their original loaders. Both builds report `0904` on
+the wire. [Property `91:5`](MIIO_EXTENSIONS.md#faults-and-identity) identifies
+the build. The tested MCU commit was `d941ba40e7dc70a9331d6768ff4d57a2c5419070`.
+
+The ESP32 companion running 0.9.3 downloaded the MCU file over the LAN
+and verified its signature.
+Each unit reported `result=0` and `boot=4` on the first attempt. Elapsed
+time runs from the install request to the first poll confirming the new image.
+The companion then updated to local build 0.9.4 and confirmed its own boot.
+Progress is the last percentage reported for the MCU transfer. RPM, filter
+life and fault status come from the LAN readback after both updates.
+
+| Unit | Elapsed | Progress | `91:4` bytes, CRC-32 | Measured / target RPM | Filter life | MCU faults |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| 3H A | 48 s | 100% | `199880,69e44941` | 2147 / 2148 | 84% | 0 |
+| 3H B | 47 s | 100% | `199880,69e44941` | 2155 / 2148 | 87% | 0 |
+| 4 Pro | 73 s | 99% | `227324,801bcacb` | 1648 / 1650 | 78% | 0 |
+
+The 3H reports the signed slot. The 4 Pro reports the program region.
+A host test reproduced the 99% reading on the 4 Pro when the final block and
+end-of-transfer acknowledgements both arrived between two progress polls
+on the ESP32. All three units returned the expected length, CRC and build
+ID, including after the companion restarted.
+
+All three retained power state, mode and filter life. PM2.5, temperature and
+relative humidity returned readings. The original MCU backups remained in the
+companion stores. This run covered the upgrade and immediate readback only.
+It did not exercise restoration, long-term operation or fault injection.
+The local build is outside the release table below.
 
 ## Files for a release
 
@@ -31,8 +68,8 @@ refuses every other file. All models are built and simulated in [CI](CI.md) all 
 | Smartmi | `za1` | — | — | — | — |
 
 - **3H, 0.9.4**: sent over the local network by the companion to two units with an earlier
-  Rust firmware. The original loader took it at the first attempt, in 47 s on each. On both
-  since 25 December 2026. `91:5` names this file, and `91:4` the length and CRC of its signed
+  Rust firmware on 25 December 2026. The original loader took it at the first
+  attempt in 47 s on each unit. `91:5` names this file, and `91:4` the length and CRC of its signed
   copy, which differs in the first 136 bytes: CRC and signature. Fan at its target speed,
   particle sensor, temperature and humidity answer without a fault, and the stored settings
   and the filter's life are kept. The manual level starts at 1 again, as on the original in
@@ -43,14 +80,17 @@ refuses every other file. All models are built and simulated in [CI](CI.md) all 
   ESP32 firmware and with the companion's 0.9.3. This file was built from the
   sources of the commit before it was made, so its `91:5` names no commit.
 - **4 Pro, 0.9.4**: sent over the local network by the companion, which has it signed, and
-  taken by the original loader at the first attempt in 74 s. On the unit since 25 December
+  taken by the original loader at the first attempt in 74 s on 25 December
   2026. `91:4` and `91:5` name this file. Fan at its target speed, particle sensor, temperature
   and humidity answer without a fault, and the stored settings and the filter's life are kept.
 
 ## Add a run
 
-Build the file from a commit on `main` without local changes. `91:5` on the unit
-then names that commit. [Property `91:4`](MIIO_EXTENSIONS.md#faults-and-identity)
+Record development runs separately with the build ID and readback.
+The release tool looks up candidate files in the six-column table above. A matching row alone does not qualify an image for release.
+
+For a release candidate, build from a clean commit on `main`. On the unit,
+`91:5` then names that commit. [Property `91:4`](MIIO_EXTENSIONS.md#faults-and-identity)
 reports the running slot on 3H and the program region on the other boards. Add the
 row in a pull request of its own. No serial numbers, tokens, tag numbers or names
 of units.

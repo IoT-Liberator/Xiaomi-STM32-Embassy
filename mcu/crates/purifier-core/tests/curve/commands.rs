@@ -1,7 +1,7 @@
 //! The controller's side of the curve: when it is ready and active, the mode generation, and the
 //! commands of the host.
 use super::{Y, params, settings, table};
-use purifier_core::curve::{CurveParams, CurveSet, STOCK_X};
+use purifier_core::curve::{CurveParams, CurveSet, PM25_ANCHORS};
 use purifier_core::{CAUSE_CONTEXT, CAUSE_INTENT, Controller, CurveReject, Mode, Request};
 
 fn ctl(power: bool, mode: Mode) -> Controller {
@@ -9,7 +9,7 @@ fn ctl(power: bool, mode: Mode) -> Controller {
 }
 
 #[test]
-fn the_anchors_are_the_auto_steps_and_the_curve_waits_for_its_parameters() {
+fn calibration_activates_the_boot_parameters_without_a_host_write() {
     let mut ctl = Controller::new(settings(true, Mode::Auto), None);
     assert_eq!((ctl.anchor_y(), ctl.curve_ready()), (None, false));
     assert_eq!(
@@ -17,8 +17,10 @@ fn the_anchors_are_the_auto_steps_and_the_curve_waits_for_its_parameters() {
         Err(CurveReject::Unsupported)
     );
     ctl.set_table(Some(table(Y)));
-    assert_eq!((ctl.anchor_x(), ctl.anchor_y()), (STOCK_X, Some(Y)));
-    assert_eq!((ctl.curve_ready(), ctl.curve_active()), (true, false));
+    assert_eq!((ctl.anchor_x(), ctl.anchor_y()), (PM25_ANCHORS, Some(Y)));
+    assert_eq!((ctl.curve_ready(), ctl.curve_active()), (true, true));
+    assert_eq!(ctl.curve(CurveSet::Auto).rev, 0);
+    assert_eq!(ctl.curve(CurveSet::Sleep).rev, 0);
     ctl.set_curve(CurveSet::Sleep, 1, params(100, 0, 1))
         .unwrap();
     assert!(ctl.curve_active());

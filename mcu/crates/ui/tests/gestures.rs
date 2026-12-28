@@ -26,13 +26,14 @@ fn st() -> Status {
         door_open: false,
         cover_open: false,
         functions: Functions::default(),
-        second: None,
+        secondary: None,
         fault: None,
         update: None,
         brightness: BrightnessView::Bright,
         sound: true,
         matter: true,
         original: false,
+        air: Default::default(),
     }
 }
 
@@ -46,7 +47,7 @@ struct Rig {
 
 impl Rig {
     fn new(st: Status) -> Self {
-        let mut ui = Ui::new();
+        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
         ui.input(T0);
         Self {
             panel: Panel::new(),
@@ -498,11 +499,7 @@ fn touch_power_cutoff_is_three_seconds_on_release() {
 fn next_mode_preview_uses_the_renderers_profile() {
     let mut rig = Rig::new(st());
     rig.st.mode = ModeView::Sleep;
-    rig.ui = Ui::with_profile(purifier_ui::Profile::new(
-        false,
-        purifier_ui::screens::BarKind::Tvoc,
-        &purifier_ui::art::SMARTMI,
-    ));
+    rig.ui = Ui::with_profile(purifier_ui::Profile::new(false, &purifier_ui::art::SMARTMI));
     rig.ui.input(T0);
     rig.hold(Key::Touch, 100);
     assert_eq!(rig.actions(), [Effect::NextMode]);
@@ -529,7 +526,7 @@ fn missing_transport_does_not_block_keys_or_duplicate_actions() {
     }
     let mut panel = Ssd1327::new(Absent(0));
     let mut input = Panel::new();
-    let mut screen = Screen::new(Ui::new());
+    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
     let mut effects = Vec::new();
     let st = st();
     screen.ui.input(T0);
