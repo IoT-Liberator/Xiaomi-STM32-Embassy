@@ -272,9 +272,7 @@ impl ProductPanel {
                 ui.show(Overlay::Note(Note::FilterLife(filter.life_pct)), now_ms);
             }
         }
-        if let Some(sources) = &mut link.air {
-            self.presentation.project(now_ms, sources, &mut st);
-        }
+        self.presentation.project_link(now_ms, link, &mut st);
         ui.maintain(now_ms, Some(&st));
         st
     }

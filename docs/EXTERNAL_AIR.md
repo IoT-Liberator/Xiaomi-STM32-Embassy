@@ -163,3 +163,57 @@ With local 12, ALPSTUGA 34 and a second source reporting 20 and 80,
 91:55 selects PM2.5 = 34 from ID 1 and index 39 from ID 2. Removing
 ID 2 clears its index. Removing ID 1 leaves the local reading. Standard
 sensor properties and 91:10–15 stay local throughout.
+
+## Selection, resources and verification
+
+[Source state](../mcu/crates/external-air/src/lib.rs) keeps the last
+accepted observation and sequence independently per source and channel.
+A rename or capability edit cannot refresh a value. Removing a channel
+also breaks a dependent pair. Restoring it requires a newer sequence.
+External readings use the most recent valid sample without a time average.
+The local Auto input keeps its existing one-minute filter. The display
+uses current PM2.5. At equal concentrations or equal capped demands,
+retain an eligible previous winner, otherwise prefer local and then
+ascending slot order. Expiry takes priority over that preference.
+
+The [demand selector](../mcu/crates/external-air/src/control.rs) uses
+the local motor curve for PM2.5 and the local coarse floor. Additional
+policies require explicit calibrated anchors in firmware. They are
+exercised with synthetic anchors only. The radio cannot define them.
+The [OLED presentation](../mcu/crates/ui/src/panel/sources.rs) follows
+the winning demand independently of the digits. See the [rendered
+examples](UI_GALLERY.md#cooperative-auto-and-source-inspection).
+
+Run the [companion tests](../mcu/apps/purifier/tests/external_air.rs)
+with `cargo test --locked -p purifier --test external_air` from `mcu/`.
+The [CortexSim scenarios](../sim/cortexsim/tests/particles/external_air.rs)
+exercise actual controller images with a synthetic UART peer, including
+the TSV exchange. They cover peer loss, channel expiry, two-way sharing,
+sensor replacement, protected screens and the eight-slot limit. No Matter
+fabric, subscription, ACL or ESP32 radio task runs in those tests.
+
+For the [measured build](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/tree/2d00121b9b578305c8f0e57a24d9cf46a6fcfbed),
+ELF text plus initialized data gives the flash footprint below. Static
+RAM counts initialized data and BSS. Execution stack is separate.
+
+| Profile | Flash bytes | Static RAM bytes | External slots |
+| --- | ---: | ---: | ---: |
+| 3H mb3 | 199320 | 36616 | 8 |
+| Elite meb1 | 210632 | 30092 | 8 |
+| 4 mb5 | 207620 | 29416 | 8 |
+| 4 Pro vb4 | 207964 | 29416 | 8 |
+| Smartmi za1 | 208456 | 30796 | 8 |
+| 3C mb4 | 41880 | 0 | 0 |
+| 3C mb4a | 41872 | 0 | 0 |
+| 4 Lite rmb1 | 42756 | 0 | 0 |
+
+For a new build, compare `llvm-size` with the stack write markers,
+executed and sleeping cycle counts and motor supervisor intervals from
+`full_registry_under_capture_and_contact_load`. The timing window includes
+registration of eight sources, passive capture, page selection and a
+sensor change. The contact trip follows that window. On 3C and 4 Lite,
+the [numeric sessions](../sim/cortexsim/tests/segmented.rs) measure the
+Cubic exchanges instead. Those simulator images use the stack for state.
+A polled controller can execute continuously while waiting. Counts
+describe the simulated core and the specific workload. A stack marker
+records writes and cannot prove the maximum possible stack depth.

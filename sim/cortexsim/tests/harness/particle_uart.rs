@@ -112,6 +112,20 @@ impl Device for Port {
     }
 }
 
+/// Compare workloads in the same machine model. Executed and skipped
+/// cycles describe the simulator, not CPU utilization on a physical board.
+/// A polling loop can execute during an entire idle interval.
+pub fn report_cycles(
+    id: &str,
+    activity: &str,
+    start: cortexsim_core::mcu::Stats,
+    end: cortexsim_core::mcu::Stats,
+) {
+    let executed = end.executed - start.executed;
+    let slept = end.slept - start.slept;
+    eprintln!("Particle UART simulator cycles: {id} {activity} executed={executed} slept={slept}");
+}
+
 /// Approximate high-water mark of simulated stack writes. Absolute
 /// headroom is a property of the linked image and the path exercised.
 /// Untouched reserve, register-only allocation and coincidental paint

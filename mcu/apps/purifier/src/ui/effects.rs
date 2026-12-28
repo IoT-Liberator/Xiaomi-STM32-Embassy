@@ -108,12 +108,12 @@ fn apply_panel(
 }
 
 /// Control-side state for the 3H display mailbox.
-pub(crate) struct Presentation {
+pub(crate) struct PanelPublisher {
     pub(crate) was_powered: bool,
     sources: purifier_ui::panel::Presentation,
 }
 
-impl Presentation {
+impl PanelPublisher {
     pub(crate) fn new(was_powered: bool) -> Self {
         Self {
             was_powered,
@@ -127,7 +127,7 @@ pub(crate) fn publish_panel(
     link: &mut link_service::HostLink,
     settings: purifier_core::Settings,
     snap: &link_service::Snapshot,
-    presentation: &mut Presentation,
+    presentation: &mut PanelPublisher,
     now_ms: u64,
     hold: bool,
 ) {
@@ -156,9 +156,7 @@ pub(crate) fn publish_panel(
     };
     let mut shown = purifier_ui::panel::live_status(settings, snap, link, temp_unit);
     shown.original = link.is_original_host(now_ms);
-    if let Some(sources) = &mut link.air {
-        presentation.sources.project(now_ms, sources, &mut shown);
-    }
+    presentation.sources.project_link(now_ms, link, &mut shown);
     crate::ui::panel::publish(shown);
 }
 

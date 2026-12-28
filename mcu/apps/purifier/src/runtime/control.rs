@@ -58,7 +58,7 @@ pub(super) async fn run(
     #[cfg(hardware = "mb3")]
     let mut full_image = FullImageSettings::default();
     #[cfg(hardware = "mb3")]
-    let mut presentation = crate::ui::effects::Presentation::new(app.settings().power);
+    let mut presentation = crate::ui::effects::PanelPublisher::new(app.settings().power);
     #[cfg(hardware = "mb3")]
     let mut door_was_open = false;
 

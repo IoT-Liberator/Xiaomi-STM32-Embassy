@@ -1,6 +1,13 @@
 //! Project the source register onto one OLED frame. The control task retains
 //! only the order of the pages and which producer determined fan demand.
 //! The display task never borrows the register or writes to radio telemetry.
+//!
+//! Service 91 writes queue a page request in `Sources::pending_show`.
+//! Both `apps/purifier/src/ui/effects.rs::publish_panel` (3H mailbox) and
+//! `ProductPanel::status_from_link` in product.rs call [`Presentation::project_link`].
+//! In ../ui.rs, `Ui::input` cancels on an ordinary key and `Ui::maintain`
+//! dismisses the page for a higher priority screen. Drawing lives in
+//! ../screens/sources.rs. Page clocks belong here.
 
 use crate::screens::{BarKind, BarView, BrightnessView, ModeView};
 use crate::{SecondaryReading, Status};
@@ -90,6 +97,19 @@ pub struct Presentation {
 }
 
 impl Presentation {
+    /// Apply the pending request only after the panel knows the local
+    /// status, including the cover switch and display restrictions.
+    pub fn project_link(
+        &mut self,
+        now: u64,
+        link: &mut link_service::HostLink,
+        status: &mut Status,
+    ) {
+        if let Some(sources) = &mut link.air {
+            self.project(now, sources, status);
+        }
+    }
+
     /// Project the current policy and consume a single display request.
     /// No call here touches the wake timer, gestures or buzzer.
     pub fn project(&mut self, now: u64, sources: &mut Sources, status: &mut Status) {

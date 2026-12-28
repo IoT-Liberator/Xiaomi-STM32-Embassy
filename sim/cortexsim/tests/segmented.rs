@@ -436,12 +436,15 @@ fn cubic(id: &str) {
             peer,
             pulse_ms: None,
         };
+        let cycles = session.board.mcu.stats;
         if active {
             session.calibration_and_replacement();
         } else {
             session.passive_and_silent();
         }
         assert_eq!(b.ee.borrow().data_writes, 0);
+        let activity = if active { "calibration" } else { "passive" };
+        particle_uart::report_cycles(id, activity, cycles, b.mcu.stats);
         stack.report(id, &b.mcu);
     }
 }

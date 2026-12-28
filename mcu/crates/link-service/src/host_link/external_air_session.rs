@@ -1,5 +1,7 @@
 //! Private service 91 observations. The MCU enforces session ordering.
 //! The companion checks binding ownership before sending an internal verb.
+//! For 91:59, the display request is consumed once by Presentation::project_link
+//! in mcu/crates/ui/src/panel/sources.rs. No UART command draws a frame.
 //! The wire contract and shared vectors live in docs/EXTERNAL_AIR.md.
 use super::HostLink;
 use external_air::{Channel, Error, Observation, Show, Sources, Value};

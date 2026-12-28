@@ -355,7 +355,7 @@ pub fn full_registry_under_capture_and_contact_load() {
     };
     let sys = both!(c.board, b => b.mcu.sys.clone());
     sys.watch_writes(Some((counter, counter + 4)));
-    let start = both!(c.board, b => b.mcu.ns());
+    let (start, cycles) = both!(c.board, b => (b.mcu.ns(), b.mcu.stats));
     for id in 1..=8 {
         c.register(id, 0x3f, "Birou cu senzor extern 1");
         c.observe(
@@ -386,7 +386,8 @@ pub fn full_registry_under_capture_and_contact_load() {
     let capture = bridge::status(&mut c.board, 1, 2);
     assert_eq!(bridge::word(&capture, 7), 0);
     assert!(bridge::word(&capture, 11) > 0);
-    let end = both!(c.board, b => b.mcu.ns());
+    let (end, after) = both!(c.board, b => (b.mcu.ns(), b.mcu.stats));
+    crate::particle_uart::report_cycles(c.board.id, "cooperation", cycles, after);
     let mut feeds = vec![start];
     feeds.extend(
         sys.take_watched_writes()

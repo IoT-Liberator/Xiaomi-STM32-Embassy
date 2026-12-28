@@ -1,6 +1,15 @@
 //! One particle session per UART. The owner timestamps each RX batch before
-//! queueing. Bytes in a batch share the same timestamp. Only the checksum byte of an accepted measurement updates
-//! `last_ms`. Answer reception and line control have independent deadlines.
+//! queueing. Bytes in a batch share the same timestamp. Only the checksum
+//! byte of an accepted measurement updates `last_ms`. Answer reception and
+//! line control have independent deadlines.
+//!
+//! For H43, `accept` publishes before identification. cubic.rs validates
+//! replies and calibrates the mass. control.rs sends Wake and waits for
+//! an actual frame before declaring recovery. Only a board providing
+//! `particle_recovery_ms` can request a pulse. Without one, the measurement
+//! expires on its original clock in purifier-runtime/src/fresh_readings.rs.
+//! The shared scenarios in sim/cortexsim/tests/particles/dialogue.rs
+//! check both paths. oled.rs supplies the powered panel setup.
 
 use crate::{
     CoarseIndex, FRAME_LEN, Kind, LengthCheck, Line, Parser, Reading, State, Stats,
