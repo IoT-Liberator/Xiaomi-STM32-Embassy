@@ -248,12 +248,18 @@ mod vb4 {
     }
 
     #[test]
-    fn needs_a_host_to_be_healthy() {
+    fn silent_radio_allows_a_healthy_boot_but_a_fault_still_resets() {
         let mut s = start(|o| o.host_step_ms = 0);
-        s.run(59_000);
+        s.run(1500);
         assert_eq!(s.record(), count(1));
+        s.run(57_500);
+        assert_eq!(s.record(), count(0));
         assert!(s.resets().is_empty());
         s.run(2500);
+        assert_eq!(s.record(), count(0));
+        assert!(s.resets().is_empty());
+        s.fault();
+        s.run(100);
         assert_eq!(s.resets(), ["SYSRESETREQ"]);
     }
 
