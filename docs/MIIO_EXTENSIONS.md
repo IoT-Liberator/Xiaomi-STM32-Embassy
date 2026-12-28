@@ -52,17 +52,20 @@ extension even when the application supplies no matching data.
 
 The 3C mb4, 3C mb4a and 4 Lite rmb1 CortexSim targets implement this subset.
 All entries support direct GET. Column **N** identifies fields eligible for
-change reports while the probe is active.
+change reports while the probe is active. Like the OLED targets, these
+profiles reannounce available PM1.0 and PM10 on a new session or after
+a measurement gap, even if the numeric values are unchanged. Poll the
+capability mask and GET the individual fields to detect loss.
 
 | Property | N | Value |
 |---|---|---|
 | `91:1` | — | Version 1. GET enables the extension reports. |
-| `91:2` | Yes | Dynamic mask. Value 4 indicates available PM1.0 or PM10. Value 8 indicates available sensor fan data. |
+| `91:2` | — | Dynamic mask. Value 4 indicates available PM1.0 or PM10. Value 8 indicates available sensor fan data. |
 | `91:10` | Yes | PM1.0 compatibility field when available |
 | `91:11` | Yes | PM10 compatibility field when available |
-| `91:12` | Yes | Particle sensor fan word when available |
-| `91:14` | Yes | Detected UART frame kind, `"H42"`, `"H43"` or `"H44"` |
-| `91:15` | Yes | H44 coarse index when available, unitless |
+| `91:12` | — | Particle sensor fan word when available |
+| `91:14` | — | Detected UART frame kind, `"H42"`, `"H43"` or `"H44"` |
+| `91:15` | — | H44 coarse index when available, unitless |
 
 These profiles do not expose the H43 serial at `91:13`. Poll replies renew
 the probe for 3 s. Once it expires, the host must read `91:1` again to

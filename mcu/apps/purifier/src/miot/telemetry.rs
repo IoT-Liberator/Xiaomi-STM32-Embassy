@@ -270,9 +270,10 @@ impl Appliance<SegmentPanel> {
 
 const FILTER: Fields = &[(4, 1), (4, 3), (4, 4)];
 // Keep the factory order as a prefix and append the same opt-in fields.
-const PARTICLE_FIELDS: usize = 6;
+use miio_device::PARTICLE_REPORT_IDS;
+const PARTICLE_FIELDS: usize = PARTICLE_REPORT_IDS.len();
 macro_rules! reports {
-    ($($field:expr,)*) => {&[$($field,)* (91,2),(91,10),(91,11),(91,12),(91,14),(91,15)]};
+    ($($field:expr,)*) => {&[$($field,)* PARTICLE_REPORT_IDS[0], PARTICLE_REPORT_IDS[1]]};
 }
 const THREE_C: Fields = reports![
     (2, 1),

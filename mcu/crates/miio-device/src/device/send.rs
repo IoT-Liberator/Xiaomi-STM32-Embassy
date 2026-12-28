@@ -221,7 +221,8 @@ impl Device {
         let curve = due.curve.and(view.service91.curve);
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
-            for (piid, value) in [(3, due.faults), (10, due.pm1), (11, due.pm10)] {
+            let [(_, pm1), (_, pm10)] = crate::PARTICLE_REPORT_IDS;
+            for (piid, value) in [(3, due.faults), (pm1, due.pm1), (pm10, due.pm10)] {
                 if let Some(value) = value {
                     w.sp()?;
                     w.u16(EXTENSION_SERVICE)?;

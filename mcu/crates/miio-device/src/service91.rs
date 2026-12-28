@@ -15,6 +15,10 @@ pub const CURVE_FIELDS: usize = 16;
 /// The `MIoT` service of our extensions (`docs/MIIO_EXTENSIONS.md`): 91, away from the services
 /// stock devices use.
 pub const EXTENSION_SERVICE: u16 = 91;
+
+/// PM1 and PM10 are the two particle changes sent after negotiation.
+/// Identity, capabilities, fan speed and the unitless index are polled.
+pub const PARTICLE_REPORT_IDS: [(u16, u16); 2] = [(EXTENSION_SERVICE, 10), (EXTENSION_SERVICE, 11)];
 /// Fields of 91:30 that change on their own and are read by GET, not reported.
 const CURVE_RUNNING: usize = 3;
 /// Extension version answered at 91:1.

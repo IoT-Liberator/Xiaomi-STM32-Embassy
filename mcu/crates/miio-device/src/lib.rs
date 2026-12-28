@@ -32,8 +32,8 @@ pub use progress::UpdateProgress;
 pub use request::{NetState, PendingRequest, PropertyWrite, WrittenValue};
 pub use result_code::code;
 pub use service91::{
-    CURVE_FIELDS, EXTENSION_SERVICE, EXTENSION_VERSION, LastStop, Service91, capabilities,
-    service91_listed, service91_writable,
+    CURVE_FIELDS, EXTENSION_SERVICE, EXTENSION_VERSION, LastStop, PARTICLE_REPORT_IDS, Service91,
+    capabilities, service91_listed, service91_writable,
 };
 pub use state::{DeviceState, Values3h};
 

@@ -813,6 +813,14 @@ fn the_particle_extension_tracks_the_installed_sensor_and_expires_with_the_link(
         let identity = unit.identity();
         let response = numeric::reply("down get_properties 91 1", &mut unit, &identity).unwrap();
         assert_eq!(response.as_bytes(), b"result 91 1 0 1\r");
+        // The same two particle readings are notifiable on OLED and segment panels.
+        let notified = unit
+            .report_fields()
+            .iter()
+            .copied()
+            .filter(|&(s, _)| s == 91)
+            .collect::<Vec<_>>();
+        assert_eq!(notified, [(91, 10), (91, 11)]);
         for (i, (kind, word, index)) in [
             (Kind::H42, 0, None),
             (Kind::H43, 80, None),
@@ -841,11 +849,14 @@ fn the_particle_extension_tracks_the_installed_sensor_and_expires_with_the_link(
             );
             assert!(unit.read_numeric(3, 8).is_err());
             let fields = unit.report_plan(&confirmed).unwrap().fields;
-            let frame = reports
-                .numeric_changes(&unit, fields, Properties::report_value)
-                .unwrap();
-            let line = std::str::from_utf8(frame.as_bytes()).unwrap();
-            assert_eq!(line.contains(" 91 11 "), mass.is_ok(), "{line}");
+            let frame = reports.numeric_changes(&unit, fields, Properties::report_value);
+            if let Some(frame) = frame {
+                let line = std::str::from_utf8(frame.as_bytes()).unwrap();
+                assert_eq!(line.contains(" 91 11 "), mass.is_ok(), "{line}");
+                assert_eq!(line.contains(" 91 10 "), mass.is_ok(), "{line}");
+            } else {
+                assert_eq!(mass, Err(code::FAILED), "lost an available reading");
+            }
             confirmed = unit.clone();
             reports = miot_session::Reports::new(&confirmed);
         }
