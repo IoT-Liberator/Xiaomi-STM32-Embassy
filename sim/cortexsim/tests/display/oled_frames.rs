@@ -274,8 +274,22 @@ pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
     assert!(top(&high) > top(&low));
 
     both!(unit, board => board.pms.borrow_mut().header = 0x43);
-    // Let the running sensor pass the wake grace period before taking it offline.
-    unit.run(7500);
+    // This simulated H43 stops on its first Cubic request and ignores E4.
+    // Wait beyond both the wake grace and the last pre-request sample.
+    unit.run(9500);
+    let after_dialogue = unit.frame();
+    if unit.id == "meb1" {
+        // Elite has no qualified pulse. Silence must not leave a cached bar.
+        assert!(bar(&after_dialogue).iter().all(|&pixel| pixel == 0));
+    } else {
+        assert_eq!(bar(&after_dialogue), bar(&low), "GPIO recovery failed");
+    }
+
+    // A real frame on the simulated UART is the condition for testing the
+    // fine-particle fallback, including passive resumption after silence.
+    both!(unit, board => board.pms.borrow_mut().enabled = false);
+    unit.send_particle_frame();
+    unit.run(350);
     let fine = unit.frame();
     assert!(
         label(&fine).iter().all(|&pixel| pixel == 0),
@@ -287,8 +301,9 @@ pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
         "fine PM2.5 did not restore the short bar"
     );
 
-    both!(unit, board => board.pms.borrow_mut().enabled = false);
-    unit.run(6300);
+    unit.run(4000);
+    assert_eq!(bar(&unit.frame()), bar(&low), "fresh bar expired early");
+    unit.run(2300);
     assert!(
         bar(&unit.frame()).iter().all(|&pixel| pixel == 0),
         "the panel kept a stale bar"
