@@ -1,7 +1,7 @@
 # Image formats and boot addresses
 
-A transfer file has a board-specific envelope. The first vector in the
-file is the initial stack pointer. The next is the Thumb reset entry.
+A transfer file has a board-specific envelope. The first two words of the vector table are the initial stack pointer
+and the Thumb reset entry.
 The address used to start the application and the offset of its first
 vector within the file are separate quantities.
 

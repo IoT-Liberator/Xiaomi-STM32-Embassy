@@ -8,6 +8,10 @@ share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables say what th
 firmware of each model answers. [Where the original does otherwise](#differences-from-the-original-firmware)
 is a table of its own.
 
+For the numeric 3C and 4 Lite profiles in CortexSim, see the
+[segment radio exchange](LINK_SERVICE.md#line-exchange) and the
+[particle subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles).
+
 Power writes change the requested state. A latched motor fault survives power writes
 and a processor reset. See [local restart](PANEL_INPUT.md) for panel controls.
 A 3H with a [confirmed open door](DRIVERS_DOOR_FAN.md#3h) answers
@@ -125,8 +129,10 @@ they read as zeros and are omitted from reports. On Smartmi service 12
 counts running time and service 14 identifies the tag. The original
 firmware of 4 and 4 Pro takes any number on `9:2`.
 
-The [coarse index](DRIVER_PMS.md) has no
-mass unit and remains separate from PM10.
+The [coarse index](DRIVER_PMS.md) is unitless. The shared local air-quality
+bands use inclusive PM2.5 boundaries of 20, 35, 55, 100 and 150 µg/m³,
+and coarse boundaries of 8, 16, 24, 32 and 41. The 3H v17 reporting
+bands below belong to the OEM radio protocol.
 
 ### Factory reads before configuration
 
@@ -188,8 +194,10 @@ Opening a contact switches the unit off, so closing it switches nothing on.
 
 ## Lights
 
-The light beside the display shows the band that `3:9`, `11:3` or `13:8` reads, by
-timer channels. The values are duties in percent.
+The light beside the display uses the worse available band from fresh local
+PM2.5 and coarse readings. The OEM wire properties can describe a different
+band. For example, `11:3` on 4 and 4 Pro reports PM2.5 alone. The values below
+are timer duties in percent.
 
 | Model | Channels | Bands 0 to 5 at full brightness | Dimmed |
 |---|---|---|---|
@@ -263,9 +271,9 @@ validates them before application and schedules writes on change.
 | 13:2, 13:3 | R | Mean PM2.5 and sample count from `0x5B` and `0x5C` |
 | 13:4 | R | Quoted band limits. Defaults to `"35,75,115,150,250"` |
 | 13:5 | R | `"ready"` with a reading, `"waiting"` otherwise |
-| 13:6 | R W | Second threshold, 36–114, `0x71` |
+| 13:6 | R W | Second threshold for the OEM wire band only, 36–114, stored at `0x71` |
 | 13:7, 13:8 | R | Waiting flag and band 0–5 |
-| 13:9 | R W | AQI heartbeat, 0–65534, retained in RAM |
+| 13:9 | R W | Legacy AQI heartbeat value, 0–65534, retained in RAM. Local operation and boot qualification are independent of this value. |
 | 14:1 | R | Filter tag UID, colon-separated hex, last byte first |
 | 14:2–14:5 | R | Tag pages 4–7, four colon-separated hex bytes each. Defaults to `"0:0:0:0"` |
 | 15:1 | R W | Application value, `0x0D` |

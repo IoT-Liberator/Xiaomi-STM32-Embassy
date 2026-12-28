@@ -2,9 +2,10 @@
 
 The MCU and a compatible host use ordinary MIIO lines for pairing, identify,
 diagnostics, additional sensor readings and conditional controls. **Service 91**
-is shared by all five [profiles](PURIFIER_PROFILES.md). Which values are
-available depends on the application, the installed sensor and the current
-readings. A host should read the capabilities after [probing](#2-probe-and-reconnect).
+is shared by the five OLED [profiles](PURIFIER_PROFILES.md). The three
+segment panel profiles offer a [particle subset](#segment-panel-profiles).
+Which values are available depends on the application, the installed
+sensor and the current readings. Read the capabilities after [probing](#2-probe-and-reconnect).
 
 See [the UART session](LINK_SERVICE.md) for line framing and timing,
 [standard properties](MIIO_PARITY.md) for each product's normal controls and
@@ -46,6 +47,29 @@ Properties and events have separate namespaces.
 
 A missing readable value returns `-4004`. The wire parser can recognize an
 extension even when the application supplies no matching data.
+
+### Segment panel profiles
+
+The 3C mb4, 3C mb4a and 4 Lite rmb1 CortexSim targets implement this subset.
+All entries support direct GET. Column **N** identifies fields eligible for
+change reports while the probe is active.
+
+| Property | N | Value |
+|---|---|---|
+| `91:1` | — | Version 1. GET enables the extension reports. |
+| `91:2` | Yes | Dynamic mask. Value 4 indicates available PM1.0 or PM10. Value 8 indicates available sensor fan data. |
+| `91:10` | Yes | PM1.0 compatibility field when available |
+| `91:11` | Yes | PM10 compatibility field when available |
+| `91:12` | Yes | Particle sensor fan word when available |
+| `91:14` | Yes | Detected UART frame kind, `"H42"`, `"H43"` or `"H44"` |
+| `91:15` | Yes | H44 coarse index when available, unitless |
+
+These profiles do not expose the H43 serial at `91:13`. Poll replies renew
+the probe for 3 s. Once it expires, the host must read `91:1` again to
+receive new extension notifications. The app supplies these fields through
+its [numeric properties](../mcu/apps/purifier/src/miot/mod.rs) and adds them
+to its [report plan](../mcu/apps/purifier/src/miot/telemetry.rs) only after
+the probe.
 
 ## 1. Wire format
 
@@ -102,12 +126,12 @@ version, a negative result, `error` or no reply should continue with the
 `result 91 1 -4001`. Direct GET and SET requests are parsed even before the
 probe. Unsolicited reports and commissioning requests go only to an extended host.
 
-After 3 s without a reply to `get_down`, the MCU no longer counts the host as extended, restarts the
+On OLED profiles, after 3 s without a reply to `get_down`, the MCU no longer counts the host as extended, restarts the
 profile's identity sequence and cancels pending pairing display and identify
 state. After an MCU reset no host counts as extended. A host can resend the remaining duration
 of an open window, network state and progress after reconnect.
 
-Notifications use a separate `properties_changed` line at least 200 ms apart.
+OLED notifications use a separate `properties_changed` line at least 200 ms apart.
 Only changed, available values are included. Loss of a reading does not send
 a fabricated zero. Check `91:3` and refresh `91:2` if a sensor becomes stale.
 
@@ -149,8 +173,12 @@ encoded for `91:13` as 20 quoted lower-case hex digits in big-endian word order.
 `91:14` names the header byte. It has no value before the first valid frame,
 then survives silence and changes on the first valid frame of another kind.
 Three consecutive frames with a new header or version confirm a replacement for H43 identification.
-A different header immediately hides the H43 serial. On Elite, 4, 4 Pro and Smartmi, readings can stand through
-sensor sleep and warm-up under the [same rules as PM2.5](DRIVER_PMS.md#frame-and-freshness).
+A different header immediately hides the H43 serial. The measurement
+fields `91:10`, `91:11`, `91:12` and `91:15` expire five seconds after
+the last valid frame, including during sensor sleep and warm-up. A valid
+frame without a measurement also makes that field unavailable. Some factory
+PM2.5 properties keep their last reading through the
+[scheduled hold](DRIVER_PMS.md#frame-and-freshness).
 
 All five return the [H44 index](DRIVER_PMS.md#h44-secondary-channel) on
 `91:15`. A different header or five seconds without a valid frame makes
@@ -169,9 +197,12 @@ a **unitless** coarse-particle index on `3:8` and a band on `3:9`. Smartmi's
 gas reading is a separate property, `3:1`. None of these is a PM10 concentration.
 
 On 3H the ordinary `3:6` PM2.5 ceiling rises from 600 to 1000 µg/m³ for
-an extended host. On Elite, 4 and 4 Pro the wire ceiling for `3:4` is always 1000,
-subject to the [model's sensor conversion](DRIVER_PMS.md). Smartmi keeps
-`3:6` capped at 600.
+an extended host. Elite, 4 and 4 Pro cap `3:4` at 1000 and Smartmi caps
+`3:6` at 600. The [MIIO adapter](../mcu/crates/link-service/src/host_link/property_state.rs)
+also preserves the factory H42 encoding outside 3H, the H44 range of 1–600
+on Elite and the H44 minimum of 1 on Smartmi. These encodings affect only
+radio values. Local PM2.5 comes from the same
+[decoder and calibration](DRIVER_PMS.md) on every board.
 
 ### Faults and identity
 
@@ -205,10 +236,10 @@ The cause describes the current start. Step and stop describe the previous run.
 |---|---|
 | Cause | 0 power or reset pin, 1 software, 3 watchdog |
 | Step | What began last: 0 the start, 1 input, 2 keys, 3 control, 4 host line, 5 storage and tag, 6 climate sensor, 7 display, 8 idle |
-| Stop | 0 none noted, 1 panic, 2 fault, 3 motor deadline, 4 no answer from the host, 5 ended for an update of the controller |
+| Stop | 0 none noted, 1 panic, 2 fault, 3 motor deadline, 4 no answer from the host (older firmware), 5 ended for an update of the controller |
 
 Stop 5 says that the run ended for an update, not whether the update succeeded.
-Step and stop are [kept over a reset](FAULT_STOP.md#after-a-stop-on-all-five) and not
+Step and stop are [kept over a reset](FAULT_STOP.md#after-a-stop-on-the-five-oled-profiles) and not
 over a loss of power. A controller that stays stopped does not answer, so after
 unplugging it nothing is left to read. On all five boards the motor supervisor runs independently of these steps.
 
@@ -293,8 +324,9 @@ request and 1 for a context switch.
 [Local gestures](PANEL_INPUT.md) can issue `event_occured 91 1` to an extended host.
 One request can be pending. The MCU sends it up to three times, at least
 1 s apart, until `ok` (accepted) or `error` (refused). Refusal shows the
-controller-slot notice. The protocol does not distinguish reasons. Smartmi
-accepts incoming display requests but has no local commissioning gesture.
+controller-slot notice. The protocol does not distinguish reasons. On
+Smartmi, releasing both keys after the [short hold](PANEL_INPUT.md#two-keys)
+requests commissioning. A 21-digit code still has no local page-switch gesture.
 The 3H factory-reset gesture uses the ordinary `restore` line.
 
 ## 7. Host update progress

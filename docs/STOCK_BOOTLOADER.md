@@ -213,7 +213,7 @@ observations of the original loader in the simulator.
 | PRIMASK | 0, thread mode | interrupts are globally enabled |
 | NVIC | lines 15, 57, 58, 70 left enabled | disable and clear NVIC before installing handlers |
 | SysTick | `CTRL = 0x5` measured: running, interrupt disabled (the loader clears the bit [C]) | reprogram it |
-| Clocks | PLL from HSE selected, `PLLCFGR = 0x22400E08` (same as v17's app, PINMAP §clocks) | do not assume reset-state RCC |
+| Clocks | PLL from HSE selected, `PLLCFGR = 0x22400E08`, also used by the [v17 application](PINMAP_MB3.md#2-clock-tree-and-system) | do not assume reset-state RCC |
 | Peripherals left on | USART1 and USART2 enabled (`BRR 0x1E6` and `0xF3`), GPIOA/B/C, DMA2 clocks | reset them (RCC reset registers) first |
 | Flash | locked | — |
 | Watchdog | not started | the app owns IWDG entirely |
@@ -223,7 +223,7 @@ observations of the original loader in the simulator.
 
 | Fact | Value | Evidence |
 |---|---|---|
-| Link | USART1 (PA9/PA10, AF7), divisor `0x1E6` — the MIIO link of PINMAP, 115200 baud if HSE is 16 MHz [I, as in PINMAP] | [T `decision::handoff`] for the registers |
+| Link | [MIIO USART1](PINMAP_MB3.md#42-uarts), PA9/PA10 AF7, divisor `0x1E6`. At HSE 16 MHz this gives 115200 baud [I]. | [T `decision::handoff`] for the registers |
 | Debug text | USART2, transmit only | [T `decision::handoff`] |
 | Poll | the bootloader sends `get_down` + CR and waits up to 100 ms for a reply | [T `transfer::window`], timeout [C] |
 | Passes | exactly 100, then flag = 0 and reset | [T `transfer::window`] |
@@ -320,6 +320,8 @@ copy it and start it at every boot. From there only the app can reopen the windo
 - [Boot recovery](BOOT_ATTEMPT.md) handles a CRC-valid image that repeatedly
   starts but never reaches its healthy mark. On the fourth start, the
   application returns to the loader with its vector table and tick restored.
+  The application qualifies a successful start from sustained motor
+  supervision, even with no radio replies.
 - [The packer](IMAGE_FORMAT.md) enforces size, nonzero CRC, stack address
   and reset-vector placement. A different valid staging image is installed
   on the next boot. Staging cannot serve as a permanent rollback copy.

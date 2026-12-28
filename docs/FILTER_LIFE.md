@@ -1,11 +1,10 @@
 # Filter life
 
-The [3H application](../mcu/apps/purifier/src/storage/filter.rs) tracks weighted
-running time, reconciles it with the filter tag and reports remaining life.
-The [counter](../mcu/crates/purifier-core/src/filter.rs) and
-[accounting service](../mcu/crates/purifier-sensors/src/filter.rs) are reusable.
-3H keeps its account in the EEPROM and on the tag, the other four on the tag
-alone.
+All five OLED controllers [classify wear](../mcu/crates/purifier-core/src/filter.rs)
+from the same fresh, local measurements and the actual fan drive. The
+[EEPROM-backed counter](../mcu/apps/purifier/src/storage/filter.rs)
+reconciles filter identity and usage with a tag. The other four boards
+[store usage on the tag](../mcu/apps/purifier/src/outputs/filter.rs).
 
 | Profile | Life / used hours on MIIO | Source |
 | --- | --- | --- |
@@ -20,16 +19,29 @@ Tag identity affects accounting and diagnostics. The
 [4 and 4 Pro scenarios](../sim/cortexsim/tests/filter/filter_tag.rs) check
 that Auto and Favorite reach the same speed with a valid, absent or unreadable tag.
 
-## Elite, 4, 4 Pro and Smartmi
+## Shared wear calculation
 
-A filter lasts 8200 hours on Elite, 7000 on 4 and 4 Pro and 3500 on Smartmi, at
-the lowest wear. Each second switched on counts, whether the fan turns or not:
+Zero drive adds no wear, including during a door stop, stall backoff, latched
+fault or update hold. Each running second uses the higher of the local
+PM2.5 and coarse bands from [the common thresholds](AUTO_CURVE.md).
+A held radio reading, an external observation and a custom curve cannot
+change the wear class.
 
 | Air-quality band | Weighted seconds per second |
 | --- | ---: |
 | 0–2, or no reading | 1 |
 | 3–4 | 1.5 |
 | 5 | 2 |
+
+For PM2.5 alone, the transitions are above 55 and above 150 µg/m³.
+For a valid coarse index they are above 24 and above 41. The 3H
+keeps the writable threshold at `13:6` for the original radio properties.
+That setting does not change Auto, the lamp bands or filter wear.
+
+## Elite, 4, 4 Pro and Smartmi
+
+The nominal life at base wear is 8200 hours on Elite, 7000 on 4 and
+4 Pro, and 3500 on Smartmi.
 
 ```text
 used_hours = weighted_seconds / 3600
@@ -46,19 +58,6 @@ reaches zero sends event `9:5`, on Smartmi `9:1`. The host sets the use on
 gets the new value with the next scan, which follows at once.
 
 ## 3H wear calculation
-
-Each second the filter task checks the fan clock the supervisor actually
-applied. Zero drive adds no wear, including during a door stop, stall
-backoff, latched fault or update hold. Otherwise the latest fresh
-[PM2.5 reading](DRIVER_PMS.md) determines the weight, independent of the
-selected fan mode. The second band limit comes from `13:6` when it lies
-in 36…114 µg/m³, with a default of 75.
-
-| PM2.5 while running | Class | Weighted seconds per second |
-| --- | --- | ---: |
-| Missing or at most the second limit | Light | 1 |
-| Above the second limit through 150 | Medium | 1.5 |
-| Above 150 | Heavy | 2 |
 
 3H v17 accumulates light, medium and heavy passes separately and stores
 `a + 3b/2 + 2c`. Rust counts in half-seconds

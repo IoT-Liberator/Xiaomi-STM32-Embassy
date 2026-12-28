@@ -34,6 +34,13 @@ All five use a 500 ms minimum interval between running speed changes, 5 s
 of spin-up grace, a 2 s stall window, 10 s of backoff and two retries.
 A healthy run resets the retry counter after 30 s.
 
+The [boot qualification](BOOT_ATTEMPT.md) also uses progressing motor
+supervision, including while the fan is stopped. Neither radio traffic nor
+tachometer pulses are required to qualify a stopped start. The
+[`local_auto_without_radio_replies` scenario](../sim/cortexsim/tests/startup.rs)
+checks qualification, local startup and contact stop on each OLED profile
+while the radio stays silent.
+
 ```mermaid
 stateDiagram-v2
     Healthy --> Backoff: stall, retries remain

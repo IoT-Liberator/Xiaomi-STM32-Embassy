@@ -114,9 +114,10 @@ slot's vector table (`0x0800C200`) and check that the application selects
 its runtime table (`0x0800C400`). They also check the HSE-derived PLL setup
 (16 MHz input, M = 8, N = 56, P = Q = 2, APB1 divided by two, APB2 undivided).
 
-The [3H startup task](../mcu/apps/purifier/src/runtime/ports.rs) writes a greeting
-and a 500 ms heartbeat to a `defmt` ring buffer in RAM (RTT). The smoke
-scenario checks the greeting and second heartbeat. The [image harness](../sim/cortexsim/tests/harness/image.rs)
+The [startup task](../mcu/apps/purifier/src/runtime/ports.rs) writes a greeting
+to a `defmt` ring buffer in RAM (RTT). The 3H
+[smoke scenario](../sim/cortexsim/tests/smoke.rs) checks the greeting.
+The [image harness](../sim/cortexsim/tests/harness/image.rs)
 attaches the RTT reader only to the 3H. The
 [Cargo configuration](../mcu/.cargo/config.toml) defaults `DEFMT_LOG` to `info`.
 

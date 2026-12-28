@@ -109,4 +109,4 @@ From `mcu/`, run `cargo test --locked -p fan -p fan-boards` for host checks.
 With the `thumbv6m-none-eabi` target installed, run
 `cargo test --locked --release --manifest-path ../sim/cortexsim/Cargo.toml --test fan_humidifier`
 for the [UART scenarios](../../../sim/cortexsim/tests/fan_humidifier/fan.rs) on the simulated core.
-The simulation probe has no boot vectors or release image.
+The host supplies the simulation probe’s vectors. The probe has no release image.

@@ -68,9 +68,9 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 | Topic | What the scenarios observe |
 | --- | --- |
 | [Function coverage](tests/functions/main.rs) | Each row of the [function table](tests/functions/model_expectations.md), including absence checks and a documented reason for each gap |
-| [Startup on OLED boards](tests/startup.rs) | Vector tables, retry after a mismatched EEPROM read, fault bit and reset count. Transfer images also inherit a running PLL, SysTick and a pending IRQ. |
+| [Startup on OLED boards](tests/startup.rs) | Vector tables, retry after a mismatched EEPROM read, fault bit and reset count. The local Auto scenario keeps the radio silent for more than a minute and verifies boot qualification without resets. Transfer images also inherit a running PLL, SysTick and a pending IRQ. |
 | [3H startup](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Slot vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
-| [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss, [service 91](../../docs/MIIO_EXTENSIONS.md), door events and stall mask |
+| [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss and extension renegotiation, [service 91](../../docs/MIIO_EXTENSIONS.md), door events and stall mask |
 | [Auto and Favorite](tests/curve.rs) | PM2.5 samples, settling time and measured clock in [one comparator](tests/curve/speeds.rs), [custom curves](../../docs/AUTO_CURVE.md), restored speeds |
 | [Motor safety](tests/safety.rs), [fault stop](tests/fault_stop.rs) | Watchdog, stalled motor task, unexpected IRQ before and after the healthy mark, contact stops, retries, latch and air treatment power |
 | [Timing](tests/main_loop_timing.rs), [supervisor deadline](tests/supervisor_deadline.rs) | [Control and motor gaps under load](tests/control_timing.rs), lost timer interrupts, hardware gating with interrupts masked and TIM4 to TIM5 trigger timing on 3H |

@@ -72,6 +72,11 @@ and 200 ms on rmb1. The [telemetry policy](../mcu/apps/purifier/src/miot/telemet
 sets the order of startup queries and reports. The CortexSim targets refuse
 MCU update requests.
 
+The segment panel profiles accept the [particle subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles)
+through the same numeric exchange. A version probe enables its change
+reports while the radio sends poll replies. With a quiet or unprobed radio,
+the ordinary profile keeps its factory report schedule.
+
 | Command after `down` | Behavior |
 |---|---|
 | `get_properties S P ...` | Return a result code and any available value for each property |
@@ -120,7 +125,7 @@ the [motor supervisor](SUPERVISOR.md) still inhibits output.
 
 ## Service 91
 
-A GET of `91:1` arms extension notifications and panel commissioning.
+A GET of `91:1` arms extension notifications and, on OLED profiles, panel commissioning.
 The MCU sends extension changes in their own `properties_changed` lines,
 spaced by at least 200 ms. After 3 s without a poll reply it disarms,
 restarts identification and dismisses pairing and identify feedback.

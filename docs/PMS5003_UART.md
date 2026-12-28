@@ -1,7 +1,7 @@
 # PMS5003 UART protocol
 
-The [particulate driver](DRIVER_PMS.md) uses this frame layout across all
-five purifiers. A compatible frame alone cannot identify the sensor, pinout
+The [particulate driver](DRIVER_PMS.md) uses this frame layout on all eight
+board profiles across seven purifiers. A compatible frame alone cannot identify the sensor, pinout
 or meaning of each word. The tables here describe the Plantower PMS5003.
 The [product-specific differences](#purifier-variants) explain how the
 purifiers use that layout.
@@ -46,7 +46,7 @@ stateDiagram-v2
     Passive --> Sleep: 0xE4, data 0x00 or SET low
     Sleep --> Active: 0xE4, data 0x01 or SET high
     note right of Active
-        frame every `2.3 s (stable)
+        frame every 2.3 s (stable)
         or every 200–800 ms (fast)
     end note
     note right of Passive
@@ -100,7 +100,7 @@ The length counts the 28 bytes (`0x001C`) after the length field.
 | 30–31 | Checksum | 16-bit sum of bytes 0–29 |
 
 The manual recommends the CF=1 values for factory use. Its specification quotes accuracy for the CF=1 PM2.5 value (Data 2),
-which all five profiles read. The manual gives an effective range of 0 to 500 µg/m³ and says the output can
+which all eight profiles read. The manual gives an effective range of 0 to 500 µg/m³ and says the output can
 reach at least 1000 µg/m³.
 
 ## Commands (host to sensor)

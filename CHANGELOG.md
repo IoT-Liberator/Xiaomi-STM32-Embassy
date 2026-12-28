@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- All five OLED builds use [one control task](mcu/apps/purifier/src/runtime/control.rs).
+  Sustained motor supervision qualifies the boot even with a silent radio,
+  and the 3H no longer sends a periodic model heartbeat.
+- The 3C and 4 Lite simulations expose [read-only service 91 particle data](sim/cortexsim/firmware/segmented/README.md#radio-behaviour).
+  A 91:1 probe enables extension reports for the session.
+
 - All OLED models use the [Elite key pitch](docs/DRIVER_BUZZER.md).
   The four piezo outputs play a short acknowledgement.
 
@@ -14,9 +20,10 @@
 
 ## 0.9.4
 
-An [earlier build](docs/UNITS.md) ran on two 3H units and one 4 Pro.
-The five OLED models below share the application. Elite, 4 and Smartmi have
-simulator evidence only. The 3C and 4 Lite simulation profiles are outside
+The changes in this section describe 0.9.4. The Unreleased section above
+describes subsequent changes. An [earlier build](docs/UNITS.md) ran on two
+3H units and one 4 Pro. The five OLED models below share the application.
+Elite, 4 and Smartmi have simulator evidence only. The 3C and 4 Lite simulation profiles are outside
 this release.
 
 Coming from 0.9.1, with [0.9.3](#093) included:
@@ -25,7 +32,7 @@ Coming from 0.9.1, with [0.9.3](#093) included:
 - Auto, PM2.5, filter life and lights follow the original firmware more closely.
 - One application for all five models. The motor has a task of its own on every one of them.
 - After a fault the unit starts again by itself, twice. The third time it stays stopped until
-  it is unplugged.
+  power is cycled.
 - A blocked sensor bus no longer costs temperature, humidity and settings.
 - The 4 Pro can be updated and taken back to its original firmware.
 
@@ -52,7 +59,7 @@ In detail:
 - **All models**: [one table of functions](sim/cortexsim/tests/functions/model_expectations.md), checked by the simulation.
 - **Elite, 4, 4 Pro and Smartmi**: PM1.0, PM10, the sensor's fan and serial number,
   the running program and the controller ID on [service 91](docs/MIIO_EXTENSIONS.md#3-service-91-properties),
-  as on the 3H. `91:3` reports the settings memory.
+  as on the 3H. `91:3` reports a settings memory fault.
 - **All models**: [AutoCurve](docs/AUTO_CURVE.md) in use, from the first parameters the
   host writes. Until then Auto and Sleep keep the original steps.
 - **All models**: `91:14` names the kind of particle sensor and `91:5` the commit.
@@ -74,15 +81,15 @@ In detail:
 - **4 and 4 Pro**: Auto runs its highest speed from 150 µg/m³, not from 151.
 - **All models**: a [blocked sensor bus](docs/DRIVER_I2C.md) is freed, also at the start, and
   a read ends safely however late the software is. On one 4 Pro with 0.9.3 temperature and
-  humidity went away in normal running and did not come back. The simulator shows the same
-  with a blocked bus. After the update to this version the same sensor answers again, so it
-  is not broken. What blocked the bus is not known.
+  humidity stopped reporting during normal operation. A simulated bus blockage
+  reproduces those symptoms. The sensor answered again after the update.
+  The cause of the original failure remains unknown.
 - **Elite, 4 and Smartmi**: [tones](docs/DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
 - **Elite, 4, 4 Pro and Smartmi**: the host sets the used filter hours. On 4, 4 Pro and
   Smartmi cleaned air and mean PM2.5 are counted.
 - **Elite, 4, 4 Pro and Smartmi**: [two keys held](docs/PANEL_INPUT.md#two-keys) ask for
   pairing or reset the unit.
-- **All models**: after a fault or a hang the controller [starts again](docs/FAULT_STOP.md#after-a-stop-on-all-five)
+- **All models**: after a fault or a hang the controller [starts again](docs/FAULT_STOP.md#after-a-stop-on-the-five-oled-profiles)
   in the saved mode. The third time without ten good minutes in between it stays
   stopped until a power cycle. `91:7` tells how the last run ended.
 - **4 and Smartmi**: an update offer and three failed starts
@@ -115,7 +122,7 @@ In detail:
 - **Elite, 4 and 4 Pro**: with an original Wi-Fi processor the brightness key, held
   for 7 s, [resets the network](docs/PANEL_INPUT.md#elite-4-and-4-pro).
 - **4 Pro**: a start of the controller no longer takes the Wi-Fi module down.
-- **4 Pro**: after a fault or a hang the application [starts again](docs/FAULT_STOP.md#after-a-stop-on-all-five)
+- **4 Pro**: after a fault or a hang the application [starts again](docs/FAULT_STOP.md#after-a-stop-on-the-five-oled-profiles)
   in the saved mode. The third one without ten good minutes in between stays
   stopped until a power cycle.
 - **All models**: [`91:7`](docs/MIIO_EXTENSIONS.md#last-stop) tells how the previous run

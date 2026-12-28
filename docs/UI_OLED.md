@@ -34,13 +34,13 @@ The [3H settings](MIIO_PARITY.md#3h-v17-compatibility) apply unit changes
 only when the country setting is 1. On the other four, [storage](../mcu/apps/purifier/src/storage/settings/prefix.rs)
 persists the display unit on 4 and 4 Pro. Elite and Smartmi keep it in RAM.
 
-The [3H control task](../mcu/apps/purifier/src/runtime/control.rs) publishes status
-and requests through a mailbox. The [panel task](../mcu/apps/purifier/src/ui/panel.rs)
-wakes after 100 ms or sooner on a key edge or mailbox change. On the other
-four boards the [control task](../mcu/apps/purifier/src/runtime/control.rs)
-publishes the latest UI state and readings to the display task. The display
-task owns the framebuffer and transfer history. On 4 and
-4 Pro the contact of the upper grille selects the picture of the open cover.
+The [shared control task](../mcu/apps/purifier/src/runtime/control.rs) orders
+panel requests, link commands and sensor updates on all five OLED profiles.
+On 3H, the independent [panel task](../mcu/apps/purifier/src/ui/panel.rs)
+handles timed gestures and wakes after 100 ms or sooner on a key edge or
+mailbox change. The other four use the [product display task](../mcu/apps/purifier/src/ui/display.rs).
+Both task paths own their framebuffer and the record of the last transfer.
+On 4 and 4 Pro the upper grille contact selects the picture of the open cover.
 
 ## Layer order and brightness
 
@@ -92,6 +92,11 @@ remains independent of the bar. The bar disappears when all four are unavailable
 supplies qualified PM10 mass. A valid particle frame clears the previous
 COARSE or PM10 value when it lacks that channel.
 
+An opted-in [cooperative Auto session](EXTERNAL_AIR.md#selection-resources-and-verification)
+can show effective PM2.5 and the source that determines Auto demand. The
+source presentation uses the shared OLED renderer. The ordinary local
+sensor properties continue to report measurements from the purifier itself.
+
 | Bar | Segments 1–4 |
 |---|---|
 | PM2.5 | Up to 35, 75, 150 µg/m³ and above, with 3 µg/m³ hysteresis |
@@ -99,7 +104,9 @@ COARSE or PM10 value when it lacks that channel.
 | COARSE | [Coarse index](DRIVER_PMS.md#h44-secondary-channel) up to 8, 24, 41 and above |
 | TVOC | [Gas reading](../mcu/crates/product-inputs/src/gas.rs) up to 60, 300, 400 and above |
 
-The bar is independent of the product's [fan speed profile](PURIFIER_PROFILES.md).
+These four-segment boundaries are specific to the OLED. The AQI lamps,
+filter wear and default Auto use the shared six-band
+[air-quality boundaries](MIIO_PARITY.md#additional-product-properties).
 Temperature is converted from tenths of a degree Celsius and rounded once to whole
 degrees in the chosen unit. Humidity is rounded to a whole percent.
 
@@ -159,7 +166,9 @@ uses that flag to hold the AQI LED red. Duplicates do not set it. Zero, 100
 or MCU reset clears it. The next value after 100 starts a new session.
 
 The MCU's own `down update_fw` hold shows the update page without a percentage.
-Only 3H implements the [bootloader handover](UPDATE_ENTRY.md).
+The [controller update path](UPDATE_ENTRY.md) depends on the board. The 3H,
+4, 4 Pro and Smartmi request the original loader. Elite receives the file in
+the application before requesting installation.
 
 ## Drawing and tests
 

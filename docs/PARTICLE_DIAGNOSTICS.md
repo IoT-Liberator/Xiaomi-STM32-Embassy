@@ -281,7 +281,9 @@ measure stack writes on the polled controllers. A marked region shows
 only what the tested path overwrote. Unwritten allocations, matching
 data and untested paths can hide additional usage. On the 8 KiB targets
 the 4096-byte ring alone is larger than the untouched region. Their
-sensor driver and radio remain operational without service 91.
+sensor driver and radio remain operational without the diagnostic ring.
+Their [particle readings](MIIO_EXTENSIONS.md#segment-panel-profiles) use the
+read-only subset of service 91.
 
 The five simulated OLED hosts observed 45 of 45 capture SET replies
 by their first 20 ms sample after dispatch. The wait for a radio poll

@@ -110,14 +110,14 @@ overlap code or vectors on the others.
 | v17, v27 | Versions of original controller firmware: 17 is that of the 3H, 27 that of the 4 Pro |
 | MIIO | The text protocol on the serial link. The controller asks with `get_down`, the host answers with a command or `down none` |
 | `3:4`, `9:2` | A property, action or event of MIIO, as service and number. The same thing often has [another number on another model](MIIO_PARITY.md) |
-| Service 91, extension | [Properties that only our firmware has](MIIO_EXTENSIONS.md). The controller reports them on its own only to an **extended** host, one that has read `91:1` and still answers |
+| Service 91, extension | [Additional properties](MIIO_EXTENSIONS.md), with a [particle subset](MIIO_EXTENSIONS.md#segment-panel-profiles) on 3C and 4 Lite. Unsolicited extension reports require a host that has read `91:1` and still answers |
 | Model selector | Build name for one of the packaged models: `mb3`, `meb1`, `mb5`, `vb4`, `za1` |
 | Board profile | Pin assignments and local input layout for a board. `mb4`, `mb4a` and `rmb1` select CortexSim builds only |
 | Segment display | Panel that lights fixed digits and indicators. The 3C and 4 Lite simulations drive it through the board's serial wiring |
 | Loader | The original program that runs first after a reset and starts the application. We never replace it |
 | Slot | On the 3H, the area of the flash that holds an application with its header |
 | Flag, mark | What the application leaves in the flash to tell the loader about an update: a [flag](UPDATE_ENTRY.md#3h-handoff) on the 3H, a [mark](UPDATE_ENTRY.md#4-4-pro-and-smartmi) on the others |
-| Healthy mark | A start counts as good once the motor supervision and, except on Elite, the host have answered. [Three starts without it](BOOT_ATTEMPT.md) lead back to the loader |
+| Healthy mark | Sustained motor supervision qualifies the start even with a silent radio. [Three failed starts](BOOT_ATTEMPT.md) trigger the board's recovery path |
 | Latch | A motor fault that stays until somebody clears it at the unit |
 | Gate, deadline | The [timer that stops the fan's clock](SUPERVISOR_DEADLINE.md) when the motor task does not come round in time |
 | Curve | [AutoCurve](AUTO_CURVE.md): fan speed as a continuous function of PM2.5, instead of steps |

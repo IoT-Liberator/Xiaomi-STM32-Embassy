@@ -54,7 +54,7 @@ master with the line readable for clock stretching.
 | PA8 | I/O | AF4 OD, pull-up | `I2C3_SCL` | Touch controller clock |
 | PA9 | Out | AF7 PP, pull-up | `USART1_TX` | MIIO to ESP32 IO16, also loader TX |
 | PA10 | In | AF7 PP, pull-up | `USART1_RX` | MIIO from ESP32 IO17, also loader RX |
-| PA11 | Out | AF8 PP, pull-up | `USART6_TX` | Particle sensor commands, including H43 identification |
+| PA11 | Out | AF8 PP, pull-up | `USART6_TX` | Particle sensor commands. Rust uses this line for H43 identification. |
 | PA12 | In | AF8 PP, pull-up | `USART6_RX` | Particle sensor frames |
 | PA15 | Out | GPIO PP | `GPIO` | Particle sensor control, high at startup, low pulse restores H43 streaming |
 | PB0 | Out | AF2 PP | `TIM3_CH3` | Red air-quality LED, bench observation |

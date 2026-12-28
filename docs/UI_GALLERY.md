@@ -206,7 +206,8 @@ bar just because time has passed.
 | **ESP32 update at 42%** | — | — | — | — | — | <img src="../sim/golden/ui/update.png" alt="Rust UI: ESP32 update at 42%" width="128"> |
 
 The original 3H firmware has a single update notice. With progress reports, all
-five Rust profiles can show a percentage. Without one, the Rust bar stays empty.
+five Rust profiles can show a percentage. A session without a percentage
+keeps the progress bar hidden.
 
 The companion reports 0–49 during writing, 50 before restart, 51–99 for
 boot checks and 100 once the image is confirmed. These values describe
@@ -272,8 +273,8 @@ Off lets the display go dark after two seconds.
   the simulated SPI display path. The startup sequence also matches an
   independent simulator capture. The examples are screen output for comparison.
   The repository contains no manufacturer firmware or font files.
-- **4, 4 Pro, Elite and ZA1** run their complete original controller firmware
-  in a CortexSim build with synthetic inputs. The 3H unlock screen comes from
+- **4, 4 Pro, Elite and ZA1** run their original MCU applications from the
+  application vectors in CortexSim with synthetic inputs. The 3H unlock screen comes from
   the same setup.
 - **Sensor examples** supply decoded readings at the panel's input and run the
   firmware's bar selection and drawing code. [Reference frame tests](../mcu/crates/ui/tests/golden.rs)

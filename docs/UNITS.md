@@ -1,5 +1,8 @@
 # Runs on real units
 
+These tables record historical runs and release artifacts. Each result
+applies to the tested build and unit.
+
 | Model | On a real unit | In the simulator |
 |---|---|---|
 | 3H | 0.9.4, on two units, installed by the original loader | [Packed application scenarios](../sim/cortexsim/README.md) for `mb3` |
@@ -84,7 +87,7 @@ refuses every other file. All models are built and simulated in [CI](CI.md) all 
 ## Add a run
 
 Record development runs separately with the build ID and readback.
-The release tool reads the six-column table above as its list of eligible files.
+The release tool looks up candidate files in the six-column table above. A matching row alone does not qualify an image for release.
 
 For a release candidate, build from a clean commit on `main`. On the unit,
 `91:5` then names that commit. [Property `91:4`](MIIO_EXTENSIONS.md#faults-and-identity)

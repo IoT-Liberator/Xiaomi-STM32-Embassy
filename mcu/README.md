@@ -83,7 +83,10 @@ The [motor task](apps/purifier/src/motor.rs) runs on an interrupt executor.
 It arms the independent timer once, then feeds it at the end of each
 completed motor pass. A thread-mode
 [health task](apps/purifier/src/health.rs) feeds the watchdog after observing
-progress on the motor executor. See [deadlines](../docs/SUPERVISOR_DEADLINE.md).
+progress on the motor executor. The task qualifies startup after six
+consecutive 500 ms intervals with supervisor progress. The radio can remain
+silent throughout startup and local operation. See [deadlines](../docs/SUPERVISOR_DEADLINE.md)
+and the [startup scenarios](../sim/cortexsim/tests/startup.rs).
 
 The controller consumes timestamped particle readings and publishes display
 updates. The display task owns the SPI DMA transfer. The [climate task](apps/purifier/src/sensors/climate.rs)

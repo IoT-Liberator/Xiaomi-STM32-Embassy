@@ -4,12 +4,12 @@ The [common supervisor](SUPERVISOR.md) handles expected conditions such as
 an open door and a stalled fan. This page covers processor faults and
 interrupt failures.
 
-## After a stop, on all five
+## After a stop on the five OLED profiles
 
-The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
+The five models share the [boot and restart policy](../mcu/crates/purifier-core/src/boot.rs).
 
 - The fan stops first, and with it the ionizer, plasma and UV. Then the controller
-  resets.
+  requests a reset if its retained record allows one.
 - The [watchdog](../mcu/boards/purifier-boards/src/drivers/watchdog.rs)
   has a nominal 3 s timeout during normal operation and can reset the
   controller with all interrupts masked. The [Elite receiver](../mcu/boards/purifier-boards/src/boot/receive.rs)
@@ -27,7 +27,7 @@ The [rule](../mcu/crates/purifier-core/src/boot.rs) is one for the five models:
 | | 3H | Elite, 4, 4 Pro, Smartmi |
 |---|---|---|
 | Failed starts, late stops, notes | Last 16 bytes of RAM | Backup registers |
-| Mark | Supervisor progress and an answer of the host | Supervisor progress and a host answer, except Elite which receives updates itself |
+| Mark | Six consecutive slices with supervisor progress | Six consecutive slices with supervisor progress |
 | After three failed starts in a row | The loader's update window | [The loader](UPDATE_ENTRY.md#4-4-pro-and-smartmi). Elite: [stopped](UPDATE_ENTRY.md#elite) until a power cycle |
 | Loss or delay of the motor task | [Hardware gate](SUPERVISOR_DEADLINE.md) after 20 ms, then a reset | Hardware gate after 20 ms, then a reset |
 | Latched motor fault | Kept over a restart. Cleared at the panel or by a power cycle | Kept over a restart. Confirm on the panel, use the local power key or cycle mains power |
@@ -41,7 +41,7 @@ original firmware of the 4 Pro uses registers 1 and 2. A power cycle starts a ne
 count.
 
 - The healthy mark requires six consecutive 500 ms slices with motor
-  progress. The 4, 4 Pro and Smartmi also require a host answer.
+  supervisor progress. The radio can remain silent.
 - The watchdog runs from the first instructions on. The [motor deadline](SUPERVISOR_DEADLINE.md) protects the fan independently.
   During normal operation the [health task](../mcu/apps/purifier/src/health.rs)
   feeds the watchdog when it sees supervisor progress. Startup, update and

@@ -20,11 +20,11 @@ Each has one image, and the [simulation](../sim/cortexsim/README.md) runs its fi
 
 | Product | Model suffix | Embassy peripheral definitions and time driver | Favorite levels | Manual | Auto inputs |
 | --- | --- | --- | ---: | --- | --- |
-| [3H](PINMAP_MB3.md) | mb3 | STM32F412RE, TIM2 | 15 | 1–3 | PM2.5 |
-| [Elite](PINMAP_MEB1.md) | meb1 | STM32F412RE, TIM5 | 15 | 1–3 | PM2.5 and coarse index |
-| [4](PINMAP_MB5.md) | mb5 | STM32F103RC, TIM5 | 12 | 1–3 | PM2.5 |
-| [4 Pro](PINMAP_VB4.md) | vb4 | STM32F103RC, TIM5 | 12 | 1–3 | PM2.5 and coarse index |
-| [Smartmi](PINMAP_ZA1.md) | za1 | STM32F103RE, TIM5 | 15 | absent | PM2.5 |
+| [3H](PINMAP_MB3.md) | mb3 | STM32F412RE, TIM2 | 15 | 1–3 | PM2.5 and optional coarse index |
+| [Elite](PINMAP_MEB1.md) | meb1 | STM32F412RE, TIM5 | 15 | 1–3 | PM2.5 and optional coarse index |
+| [4](PINMAP_MB5.md) | mb5 | STM32F103RC, TIM5 | 12 | 1–3 | PM2.5 and optional coarse index |
+| [4 Pro](PINMAP_VB4.md) | vb4 | STM32F103RC, TIM5 | 12 | 1–3 | PM2.5 and optional coarse index |
+| [Smartmi](PINMAP_ZA1.md) | za1 | STM32F103RE, TIM5 | 15 | absent | PM2.5 and optional coarse index |
 
 The last three builds use STM32F103 peripheral descriptions on a Cortex-M4F
 target. The [board adapter](../mcu/boards/purifier-boards/PORTS.md) owns
@@ -43,18 +43,18 @@ boards run simulation ELFs, and their settings are volatile.
 
 | Product | Board | Favorite | Manual | Auto input |
 | --- | --- | --- | --- | --- |
-| [3C](PINMAP_MB4.md) | `mb4` | Direct RPM | Absent | PM2.5 |
-| [3C](PINMAP_MB4A.md) | `mb4a` | Direct RPM | Absent | PM2.5 |
-| [4 Lite](PINMAP_RMB1.md) | `rmb1` | Fifteen levels | Absent | PM2.5 |
+| [3C](PINMAP_MB4.md) | `mb4` | Direct RPM | Absent | PM2.5 and optional coarse index |
+| [3C](PINMAP_MB4A.md) | `mb4a` | Direct RPM | Absent | PM2.5 and optional coarse index |
+| [4 Lite](PINMAP_RMB1.md) | `rmb1` | Fifteen levels | Absent | PM2.5 and optional coarse index |
 
 ## Shared control and board differences
 
 | Component | Shared behavior | Board-specific decisions |
 | --- | --- | --- |
 | [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | The cycle requests RPM. The 3H clock uses whole Hz. |
-| [Speed profiles](../mcu/crates/profiles/src/lib.rs) | Auto bands, Favorite levels, optional Manual speeds and [AutoCurve](AUTO_CURVE.md) after the host supplies parameters | 3H can restore calibrated tables. Elite and 4 Pro can use the coarse index. |
+| [Speed profiles](../mcu/crates/profiles/src/lib.rs) | Auto bands, Favorite levels, optional Manual speeds and [AutoCurve](AUTO_CURVE.md) active at boot. Every board uses a fresh coarse index when available. | 3H can restore calibrated tables. Only Elite and 4 Pro have the original coarse property at 3:8. |
 | [Motor supervision](SUPERVISOR.md) | Limits, minimum change interval, stall detection and retries | [Pin routing, timer encoding, contacts and deadlines](DRIVERS_DOOR_FAN.md) |
-| [Sensor services](../mcu/crates/purifier-sensors/src/) | Particle frames, Sensirion checksums and filter accounting primitives | [Product adapters](../mcu/crates/product-inputs/src/) select the frame fields and compensation. |
+| [Sensor services](DRIVER_PMS.md) | The shared particle driver validates frames, identifies H43 and manages recovery. The [sensor primitives](../mcu/crates/purifier-sensors/src/) include Sensirion checksums and filter accounting. | [Product adapters](../mcu/crates/product-inputs/src/) and board wiring determine I/O and how a sample reaches each consumer. |
 | [EEPROM storage](../mcu/crates/purifier-storage/src/) | Verified reads, field updates and write verification | [Layout maps](../mcu/crates/purifier-storage/src/layout/) define slot addresses, widths and write permissions for the five boards. |
 | [Panel](../mcu/crates/ui/PANEL.md) | Rendering, one 6,144-byte framebuffer, brightness and overlays | OLED commands, key roles, gestures, buzzer and indicator wiring vary. See the [display gallery](UI_GALLERY.md). |
 | [MIIO](LINK_SERVICE.md) | Session handling, a controller paired with the right wire profile and [negotiated extensions](MIIO_EXTENSIONS.md#applicability) | Identity, property addresses, units and optional sensors differ. |
@@ -69,7 +69,7 @@ boards run simulation ELFs, and their settings are volatile.
   3,000 RPM is unavailable. A unitless coarse index never becomes PM10 mass.
 * [Sensor input](../mcu/crates/product-inputs/src) separates the secondary
   H44 word from the PM2.5 measurement. In the [Elite replay](../mcu/apps/purifier/tests/replay.rs), changing byte 29
-  from 0 to 1 with PM2.5 fixed at 20 changes the secondary index from 8 to 39 and Auto band from 0 to 4. The
+  from 0 to 1 with PM2.5 fixed at 20 changes the secondary index from 8 to 39 and the coarse floor from band 0 to 4. The
   4 Pro chooses the higher band across 36 combinations. [Auto](AUTO_CURVE.md) combines the continuous PM2.5 response with a fresh coarse floor.
 * The 4 and 4 Pro start at their lowest speed for 500 ms. A missing
   [filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi) still triggers diagnostics.
@@ -99,17 +99,23 @@ boards run simulation ELFs, and their settings are volatile.
   advances even when verification fails. Smartmi stores gesture
   enable at `0x45` and checkpoints its 24-byte TVOC state at `0x2e0` on
   power-off. Its child lock is volatile.
-* All four take the [filter life](FILTER_LIFE.md) from the tag. The alternate
+* The shared [wear policy](FILTER_LIFE.md) combines applied motor drive
+  with fresh local air quality. Elite, 4, 4 Pro and Smartmi take the
+  starting filter usage from the tag. The alternate
   Elite reader with FIFO `0x09` is unavailable.
 * [Ionizer, plasma and UV](MIIO_PARITY.md#ionizer-plasma-and-uv) run with the fan.
   All four show the air in their [lights](MIIO_PARITY.md#lights). The [UI](UI_OLED.md) is shared,
   with pictures of each unit and local button policies.
 * All four have an independent [deadline interrupt](SUPERVISOR_DEADLINE.md) and the
-  [restart rule](FAULT_STOP.md#after-a-stop-on-all-five) of the 3H.
+  [restart rule](FAULT_STOP.md#after-a-stop-on-the-five-oled-profiles) of the 3H.
   Masked interrupts, power stages, real fan feedback, sensor calibration,
   filter hardware and physical clock stability remain unqualified.
 * All seven purifiers accept [H42, H43 and H44](DRIVER_PMS.md).
-  The latest valid frame determines which channels Auto can use.
+  The same frame and calibration yield the same local particle values
+  on every board. Auto uses the fresh channels supplied by that frame.
+  Model-specific PM encodings apply only to the radio view.
+  The segment panels expose a [read-only particle subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles)
+  in simulation.
 
 ## Verification by model
 

@@ -89,6 +89,15 @@ Countdown expiry does not operate the motor. The 4 Lite simulation rejects
 values outside the unsigned 16-bit range instead of wrapping them. No
 profile enables automatic MCU updates.
 
+The [read-only service 91 implementation](../../../../mcu/apps/purifier/src/miot/mod.rs)
+answers GET for the version (91:1), capability mask (91:2), PM1 and PM10
+(91:10 and 91:11), sensor fan (91:12), sensor format (91:14) and H44
+coarse index (91:15), subject to sample and sensor availability. No serial
+number is exposed. A successful 91:1 probe enables [reports](../../../../mcu/apps/purifier/src/miot/telemetry.rs)
+on these channels under the profile’s normal report policy. Valid downlink
+traffic can renew the extension session. With no active session the original
+report fields and cadence apply.
+
 ## Deliberate defects
 
 From `mcu/`, run `cargo xtask sim-defects --segmented` to reproduce

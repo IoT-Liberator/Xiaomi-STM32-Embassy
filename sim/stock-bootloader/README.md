@@ -85,10 +85,11 @@ recloses it for 2 s and checks for unintended starts. The readings are
 command signals in a model. They do not measure mechanical stopping time
 or certify the independent motor protection deadline.
 
-Each pair also exercises an explicit restart and normal stop. Each
-must produce the same signal after a contact stop and after a normal
-ON and OFF command. On 4 Pro 0027 and Smartmi 0021 the original idle command measures 2 Hz. The candidate
-must gate the clock at 0 Hz. The report names this intentional difference.
+Each pair also exercises an explicit restart and normal stop. The oracle
+checks the clock after the contact stop and after the normal ON and OFF
+sequence against independent expectations. On 4 Pro 0027 and Smartmi 0021
+the original idle command measures 2 Hz. The candidate must gate the clock
+at 0 Hz. The report names this intentional difference.
 It does not establish how a real motor driver responds to 2 Hz.
 
 The two 3C revisions and 4 Lite run on CortexSim's STM32F030C8 model.

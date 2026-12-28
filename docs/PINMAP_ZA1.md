@@ -74,10 +74,10 @@ TRISE values of 60 / 300 / 60 after the clock switch.
 
 ## Buses and panel
 
-- USART2 carries MIIO. UART4 (GD32 UART3) receives H44
-  [particle frames](DRIVER_PMS.md). Stock cycles PA15 under timer control.
-  Its electrical effect on the sensor
-  remains uncertain. Rust holds PA15 low in the model.
+- USART2 carries MIIO. UART4 (GD32 UART3) carries
+  [particle frames and commands](DRIVER_PMS.md). Both stock and Rust
+  drive PA15 on the sensor schedule. Its electrical effect on the sensor
+  remains uncertain.
 - The [panel service](PANEL_INPUT.md) handles five-byte gestures from
   USART1 separately from the PC7 and PC15 buttons. PC7 powers on, advances
   the mode or powers off on a hold. PC15 selects display brightness.

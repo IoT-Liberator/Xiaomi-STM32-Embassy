@@ -38,8 +38,8 @@ climate steps and reader accesses. A clean boot read takes 1024 transactions,
 about two seconds at 100 kHz. A blocking transfer has a 5 ms timeout and yields
 afterwards. The motor supervisor runs on a separate interrupt executor.
 
-The [3H loader](../mcu/apps/purifier/src/storage/eeprom.rs) makes up to three verified loads,
-100 ms apart. The controller
+The [shared EEPROM task](../mcu/apps/purifier/src/storage/eeprom.rs)
+allows up to three verified loads, 100 ms apart. On 3H the controller
 requests zero speed until this finishes. A host or panel command accepted
 during the read takes precedence over the corresponding stored field.
 The first persistence pass compares the resulting settings with the boot
@@ -77,9 +77,10 @@ A failed load or rejected image leaves the application stopped by default.
 It accepts subsequent operator commands in RAM with writes disabled.
 All profiles report a storage fault at bit 5 of `91:3`.
 
-The independent writer processes one dirty field per pass. The RFID
-task can use the bus between transfers.
-The shared writer uses the same page write and read-back policy as the 3H.
+The shared EEPROM task processes one dirty field per prefix pass. The RFID
+task waits for the initial load to finish on every OLED board and can use
+the bus between later transfers. The page write and read-back policy
+is common to the five OLED profiles.
 The cursor advances after each attempt so an unreadable cell cannot starve
 the following ones. After an unverified write, the field stays dirty even
 if the requested value returns to its last verified value. Smartmi checkpoints

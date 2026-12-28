@@ -31,15 +31,18 @@ nominal RPM targets and the default Sleep speed.
 
 3H uses the unit's calibrated speeds. Its timer and curve telemetry retain
 whole clock Hz, so 390 RPM becomes 97 Hz. Its stored air quality threshold
-affects the indicator separately from the common PM2.5 anchors.
+remains writable at `13:6` for factory MIIO reporting. Auto, default lamp
+bands and filter wear use the shared limits.
 
 A fresh [coarse index](DRIVER_PMS.md#h44-secondary-channel) can raise the Auto
 target. Its inclusive limits are 8, 16, 24, 32 and 41. Each of the six bands
 selects a minimum from the same row of speeds. For example, on Elite,
 PM2.5 of 20 gives 900 RPM and an index of 39 raises that to 1400 RPM.
-Only a validated dimensionless index supplies this minimum. A PM10 mass
-reading in µg/m³ has no validated conversion to these bands. A change to a
-sensor without an index clears the minimum immediately. The motor still ramps.
+A validated dimensionless index supplies this minimum. A standalone PM10
+mass reading cannot supply it. [Cooperative Auto](EXTERNAL_AIR.md#encoding)
+can derive an index from a qualified PM10 and PM2.5 pair from one sensor.
+Losing the local index removes the local contribution immediately. The
+motor still ramps.
 
 ## 2. Continuous response
 
@@ -79,11 +82,13 @@ signals readiness once speeds are loaded. Each revision starts at zero.
 An accepted `91:31` replaces one set until restart. A host restoring custom
 parameters must compare revisions even while the default curve is active.
 
-The [indicator](../mcu/crates/purifier-core/src/indicator.rs) on 3H follows the
-current reading and the unit's stored thresholds by default. After a custom
-curve write it uses the mean when available, a fresh reading during warm-up
-and no value on sensor silence. This choice affects only the indicator.
-The [filter account](FILTER_LIFE.md) always uses the current reading.
+All OLED boards use [the same air bands](../mcu/crates/purifier-core/src/indicator.rs).
+The default indicator takes the higher of the PM2.5 band (inclusive limits
+20, 35, 55, 100 and 150 µg/m³) and any fresh coarse band. Hardware maps the
+result to the available lamps. After a custom curve write the PM2.5 part
+uses the mean when available and a fresh reading during warm-up. Its
+three levels use hysteresis. The [filter account](FILTER_LIFE.md) uses
+only fresh local channels, regardless of curve settings.
 
 ## 4. Demand and ramp
 
@@ -97,7 +102,7 @@ first matching condition in this table.
 | Auto or Sleep without calibration | Zero |
 | Auto without a valid mean | Latest fresh reading or first anchor, with the coarse floor and cap |
 | Sleep with default parameters or without a valid mean | First anchor |
-| Active Auto or Sleep with a valid mean | Interpolated and capped target |
+| Active Auto or Sleep with a valid mean | Interpolated and capped target, with the coarse floor in Auto |
 
 The first three cases apply immediately. The remaining cases advance a ramp
 every 100 ms. After a stop it starts at the first anchor. After ordinary

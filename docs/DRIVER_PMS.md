@@ -15,12 +15,15 @@ candidate. Pin configuration cannot establish a physical TX connection.
 | [4](PINMAP_MB5.md) | UART4 PC10/PC11 | PA15 low for 1.1 s, retained timing | `3:4` | `91:10…15` |
 | [4 Pro](PINMAP_VB4.md) | USART2 PA2/PA3 | PA1 low for 1.1 s, retained timing | `3:4` | `91:10…15`, coarse index `3:8`, air band `3:9` |
 | [Smartmi](PINMAP_ZA1.md) | UART4 PC10/PC11 | None | `3:6` | `91:10…15`, separate [gas sensor](DRIVER_TH.md#smartmi-gas-compensation) |
-| [3C](PINMAP_MB4.md) | USART2 PA2/PA3 | None | `3:4` | Numeric MIoT, simulation only |
-| [3C revision A](PINMAP_MB4A.md) | USART2 PA2/PA3 | None | `3:4` | Numeric MIoT, simulation only |
-| [4 Lite](PINMAP_RMB1.md) | USART1 PA9/PA10 | None | `3:4` | Numeric MIoT, simulation only |
+| [3C](PINMAP_MB4.md) | USART2 PA2/PA3 | None | `3:4` | `91:10–12`, `91:14–15`, simulation only |
+| [3C revision A](PINMAP_MB4A.md) | USART2 PA2/PA3 | None | `3:4` | `91:10–12`, `91:14–15`, simulation only |
+| [4 Lite](PINMAP_RMB1.md) | USART1 PA9/PA10 | None | `3:4` | `91:10–12`, `91:14–15`, simulation only |
 
 Service 91 publishes the [available channels](MIIO_EXTENSIONS.md#particle-readings)
-and [diagnostic snapshots and capture](PARTICLE_DIAGNOSTICS.md).
+on all eight profiles. On the OLED profiles it also exposes H43 serial data
+and [diagnostic snapshots and capture](PARTICLE_DIAGNOSTICS.md). The segment
+profiles expose no serial property and send extension notifications only
+after a [`91:1` probe](MIIO_EXTENSIONS.md#segment-panel-profiles).
 The segment displays have no secondary bar. Auto still uses the index locally.
 The two 3C revisions have separate board maps. Neither uses PA8 as a recovery
 pulse. No unassigned 4 Lite output is driven for recovery.
@@ -30,8 +33,7 @@ pulse. No unassigned 4 Lite output is driven for recovery.
 H42, H43 and H44 name the first byte (`42`, `43` or `44` in hexadecimal).
 The next byte is `4D`, followed by the length `00 1C`, 13 big-endian
 words and a big-endian checksum equal to the sum of bytes 0–29. PM2.5 is
-at bytes 6–7. The 3H and segment controllers check only the low length byte. The other
-four profiles also require the high byte to be zero. The
+at bytes 6–7. All profiles require both length bytes to match. The
 [PMS5003 manual layout](PMS5003_UART.md) describes the baseline frame.
 The header identifies a frame layout. It cannot prove the manufacturer or part number.
 
@@ -76,19 +78,23 @@ clears it immediately. Stored radio values cannot refresh the control mean,
 the coarse minimum or the physical PM10 bar.
 
 On Elite, 4, 4 Pro and Smartmi the [power schedule](../mcu/apps/purifier/src/outputs/particles.rs)
-keeps the previous radio value during sleep and the first 14 s after
-waking. On 4 and 4 Pro two consecutive wake periods without a frame end
+keeps the previous factory PM2.5 radio value during sleep and the first
+14 s after waking. The service 91 measurement fields still expire after
+five seconds. On 4 and 4 Pro two consecutive wake periods without a frame end
 that hold. The controller masks silence during this interval. A held
 report retains the original acquisition time and never updates the
 tracker. As soon as frames are due, a sample already five seconds old
 [expires immediately](../mcu/apps/purifier/tests/replay.rs) and silence
 is reported until another valid frame arrives.
 
-The [MIIO wire profiles](../mcu/crates/profiles/src/wire.rs) cap PM2.5 at
-1000 µg/m³ for Elite, 4 and 4 Pro, and 600 for Smartmi. The 3H wire limit
-is 600 until the host negotiates [service 91](MIIO_EXTENSIONS.md), then
-1000. These are publication limits. The profiles below describe the
-values supplied to [Auto control](AUTO_CURVE.md).
+All eight profiles derive local particle values from the connected sensor
+using the same driver. Auto and the display consume the same calibrated
+local PM2.5 value before the radio encoder applies any model-specific limits.
+For the OLED models, the [radio view](../mcu/crates/link-service/src/host_link/property_state.rs)
+applies factory format rules first. The [wire encoder](../mcu/crates/miio-device/src/profile.rs)
+then caps PM2.5 at 1000 µg/m³ for Elite, 4 and 4 Pro, and 600 for Smartmi.
+The 3H wire limit is 600 until the host negotiates [service 91](MIIO_EXTENSIONS.md),
+then 1000.
 
 ## H42 calibration
 
@@ -100,9 +106,10 @@ floating-point results 40 → 24, 496 → 399 and 800 → 799, and gives 999 fro
 |---|---:|---:|---:|---:|---:|---:|---:|
 | µg/m³ | 6 | 24 | 47 | 215 | 399 | 799 | 999 |
 
-Just below 1000 the curve goes past 999. The 3H and segment controllers
-cap the result at 999 and preserve a raw 0 or 1. The other OLED controllers
-convert both to zero and apply their publication limit on the wire.
+The conversion exceeds 999 just below a raw reading of 1000. The shared
+driver caps the result at 999 and preserves a raw 0 or 1 on every profile.
+The other OLED boards retain the factory H42 encoding on the radio wire,
+including the conversion of 1 to 0 and the model-specific ceiling.
 
 ## H43 identity and calibration
 
@@ -191,12 +198,12 @@ This is a control policy inferred from OEM behaviour. The reference 4 Pro
 uses the direct word even for selector 1. The physical meanings of the two
 words across sensor variants remain unconfirmed. Keep the index unitless.
 With H44 the bar shows the index even when TVOC is available. If the
-index disappears, a fresh TVOC reading takes precedence over H42 PM10. H44 PM2.5 retains the existing ranges of 1…600 on
-Elite and at least 1 on Smartmi. Other controllers use raw H44 PM2.5.
-The index always uses the raw pair before these limits, so a PM2.5 ceiling
-cannot inflate the difference.
+index disappears, a fresh TVOC reading takes precedence over H42 PM10.
+The shared driver retains raw H44 PM2.5. The factory radio encoding bounds
+H44 PM2.5 to 1…600 on Elite and applies a floor of 1 on Smartmi before its
+600 ceiling. The index always uses the raw pair.
 
-All five OLED boards answer [`91:15`](MIIO_EXTENSIONS.md#particle-readings)
+All eight profiles answer [`91:15`](MIIO_EXTENSIONS.md#particle-readings)
 while an index is fresh. Elite and 4 Pro retain the factory `3:8` property
 and publish the higher of the fine and coarse bands as `3:9`.
 
@@ -205,8 +212,7 @@ and publish the higher of the fine and coarse bands as `3:9`.
 The [channel description](../mcu/crates/drivers/pms/src/channels.rs)
 separates physical measurements from the [reporting contract](../mcu/crates/product-inputs/src/particles.rs).
 A zero is valid on a supported channel. Nonzero words alone cannot establish
-a channel's physical meaning. The five OLED boards use the generic
-`Reading` accessors for service 91.
+a channel's physical meaning. All eight profiles use the generic `Reading` accessors for service 91.
 `91:10` and `91:11` carry words 0 and 2. On H42 these are CF=1 concentrations
 in µg/m³. H44 keeps the same mapping for compatibility. Its mass interpretation
 is provisional. Only H42 supplies a qualified PM10 reading to the display.
@@ -220,10 +226,10 @@ is provisional. Only H42 supplies a qualified PM10 reading to the display.
 | Bytes 28–29 | Observed `9A 00` | Observed `80 00` | Version and error accessors |
 
 On the 3H bench sensor, bytes 10–11 rose through 0, 26, 398 and 645 after
-power-up, then fell to zero when its fan stopped. The OLED boards offer PM1.0, PM10 and sensor fan speed at `91:10`, `91:11` and
-`91:12` under the reporting hold described above, and the kind of sensor
-at `91:14`. The H43 serial at `91:13` survives PM expiry while the
-signature still matches.
+power-up, then fell to zero when its fan stopped. Each profile offers fresh PM1.0, PM10 and sensor fan speed at `91:10`,
+`91:11` and `91:12` when the format supplies those fields, and the sensor
+kind at `91:14`. On OLED profiles the H43 serial at `91:13` survives PM
+expiry while the signature still matches.
 
 On one real H44 sensor in a 3H, PM1.0 ≤ PM2.5 ≤ PM10 held in every sample, in
 clean air and in a dense aerosol. The absolute accuracy was not measured. PM10
@@ -252,7 +258,8 @@ does not reproduce that duty cycle.
   connect acquisition timing to expiry. The [3H PM simulation](../sim/cortexsim/tests/particles/frames.rs) covers
   streaming, recovery, expiry, door interlocks under load and the Cubic
   identity exchange.
-- [Controller tests](../mcu/apps/purifier/tests/replay.rs) and
+- [Controller tests](../mcu/apps/purifier/tests/replay.rs),
+  [shared conversion and framing tests](../mcu/apps/purifier/tests/particle_parity.rs) and
   [product simulations](../sim/cortexsim/tests/particles/particle_sensor.rs) exercise
   coarse-index classification and the UART-to-MIIO path.
 - [Segment controller tests](../mcu/apps/purifier/tests/segmented.rs) and

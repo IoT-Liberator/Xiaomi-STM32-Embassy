@@ -118,17 +118,18 @@ with the segment display simulations. Each appliance family has its own
 
 ### Particle readings and Auto
 
-The same UART header has the same meaning on every board. A frame's
+The common UART decoder identifies a frame format from its header. Sensor
+capabilities depend on validated data and identification. A frame's
 measurement time travels with its values. Radio retention during a planned
 sensor sleep cannot extend the Auto index or its display lifetime.
 
 | Start with | What it connects |
 | --- | --- |
-| [Particle reception](mcu/apps/purifier/src/sensors/particles.rs) | [Buffered UART](mcu/apps/purifier/src/sensors/particles.rs) and [polling](mcu/apps/purifier/src/polled_inputs.rs) feed the [same driver](mcu/crates/drivers/pms/src/driver.rs). It owns [validation and resynchronization](mcu/crates/drivers/pms/src/lib.rs), [Cubic requests and recovery](mcu/crates/drivers/pms/src/control.rs) and the original frame timestamp. [Reporting conversions](mcu/crates/product-inputs/src/particles.rs) preserve the radio contract. |
+| [Particle reception](mcu/apps/purifier/src/sensors/particles.rs) | [Buffered UART](mcu/apps/purifier/src/sensors/particles.rs) and [polling](mcu/apps/purifier/src/polled_inputs.rs) feed the [same driver](mcu/crates/drivers/pms/src/driver.rs). It owns [validation and resynchronization](mcu/crates/drivers/pms/src/lib.rs), [Cubic requests and recovery](mcu/crates/drivers/pms/src/control.rs) and the original frame timestamp. [Channel projection](mcu/crates/product-inputs/src/particles.rs) shares calibrated readings across boards. The [radio view](mcu/crates/link-service/src/host_link/property_state.rs) applies model-specific PM2.5 encodings. |
 | [Cooperative Auto](docs/EXTERNAL_AIR.md) | Follow the [companion exchange](mcu/apps/purifier/tests/external_air.rs) through the [private session](mcu/crates/link-service/src/host_link/external_air_session.rs), [source lifetimes](mcu/crates/external-air/src/lib.rs), [demand](mcu/crates/external-air/src/control.rs) and [OLED presentation](mcu/crates/ui/src/panel/sources.rs). Physical sensor properties remain local. |
 | [Particle diagnostics](docs/PARTICLE_DIAGNOSTICS.md) | The [Rust LAN client](tools/sensor/src/main.rs) reads the [monitor](mcu/crates/particle-diagnostics/src/lib.rs) over service 91. [Capture](mcu/crates/particle-diagnostics/src/capture.rs) precedes parsing. [Radio write admission](mcu/crates/link-service/src/host_link/write_service91.rs) supplies the origin for the monitor's [active-operation grant check](mcu/crates/particle-diagnostics/src/wire.rs). |
 | [Sample lifetime](mcu/crates/purifier-core/src/freshness.rs) | `PM_STALE_MS` applies from the final byte. [Fresh readings](mcu/crates/purifier-runtime/src/fresh_readings.rs) and the [control cycle](mcu/crates/purifier-runtime/src/cycle.rs) handle expiry. [UART scenarios](sim/cortexsim/tests/particles.rs) exercise corruption, silence and recovery. |
-| [H44 index](mcu/crates/drivers/pms/src/channels.rs) | [3H panel updates](mcu/apps/purifier/src/ui/effects.rs) and the other OLED boards share [channel selection](mcu/crates/ui/src/panel/product.rs) and the [four-segment bar](mcu/crates/ui/src/ui.rs). [Service 91](mcu/crates/miio-device/src/service91.rs) separates numeric PM10 for Matter (91:11) from the unitless index (91:15). |
+| [H44 index](mcu/crates/drivers/pms/src/channels.rs) | [3H panel updates](mcu/apps/purifier/src/ui/effects.rs) and the other OLED boards share [channel selection](mcu/crates/ui/src/panel/product.rs) and the [four-segment bar](mcu/crates/ui/src/ui.rs). [Service 91](mcu/crates/miio-device/src/service91.rs) separates the numeric PM10 compatibility field (91:11) from the unitless index (91:15). |
 | [Auto demand on all seven purifiers](mcu/crates/purifier-runtime/src/curve_run.rs) | [Controller settings](mcu/crates/purifier-core/src/controller.rs) supply the [anchors and coarse floor](mcu/crates/purifier-core/src/controller/curve_commands.rs). The [curve](mcu/crates/purifier-core/src/curve.rs) interpolates the target and the [ramp](mcu/crates/purifier-core/src/demand_ramp.rs) advances the command. |
 | [3H Auto to TIM5](mcu/apps/purifier/src/motor.rs) | [Control](mcu/apps/purifier/src/runtime/control.rs) publishes demand in RPM. The [supervisor](mcu/crates/purifier-core/src/motor.rs) and [final contact check](mcu/boards/purifier-boards/src/resources/motor.rs) precede [pulse conversion](mcu/crates/purifier-core/src/fan.rs) and [timer writes](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs). |
 
@@ -181,7 +182,10 @@ requires the exact selector `mb5r` in the pinned simulator.
 - **[MIIO extensions by board and sensor](docs/MIIO_EXTENSIONS.md#applicability)**
   cover pairing, diagnostics, extra particle readings and conditional controls.
   A compatible host probes `91:1` and reads `91:2` to discover capabilities.
-  The table lists prerequisites and effects for every service 91 property.
+  The table lists prerequisites and effects for each property. The 3C and
+  4 Lite simulations implement the read-only particle subset and report it
+  after negotiation. The [segmented protocol guide](sim/cortexsim/firmware/segmented/README.md#radio-behaviour)
+  lists the supported addresses.
 
 ## Run the host tests
 
@@ -259,7 +263,7 @@ These tests do not establish that a physical bootloader accepts the image.
   [Xiaomi-ESP32-Matter](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
   contains the Wi-Fi and Matter firmware. It also works with the original
   MCU application of a 3H. [Two-processor tests](docs/END_TO_END_SIMULATION.md)
-  pair it with all five controllers. Those of an update cover the 3H.
+  pair it with all five OLED controllers. The two-processor update tests cover the 3H.
 
 ## License
 

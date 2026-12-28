@@ -65,8 +65,9 @@ APB1 at 36 MHz. TIM5 supplies the 1 MHz Embassy tick.
   positive requests. At 450 RPM, PSC = 71, ARR = 8927 and CCR2 = 4463.
   PA0 feeds IRQ 6. The reported 900 RPM for 225 falling
   edges in one second implies 15 counted edges per revolution.
-- To recover, stock raises PC3 then PC7. Their electrical roles remain uncertain. Rust holds both high
-  and disables the PWM channel to stop.
+- To recover, stock raises PC3 then PC7. Their electrical roles remain uncertain.
+  Rust holds PC7 high. The motor executor drives PC3 and can lower it once
+  the fan clock has stopped.
 - PB4 and PD2 identify the filter door and upper lid separately.
   A rising edge on either input causes
   the [Rust interrupt](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs)
