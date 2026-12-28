@@ -1,5 +1,8 @@
 //! Inspect one purifier's particle UART with the authenticated MIIO LAN service.
-//! The monitor owns the UART. See docs/PARTICLE_DIAGNOSTICS.md for access,
+//! The task in mcu/apps/purifier/src/sensors/particles.rs owns the UART.
+//! The monitor arbitrates captures and driver requests. Radio writes enter at
+//! mcu/crates/link-service/src/host_link/write_service91.rs.
+//! See docs/PARTICLE_DIAGNOSTICS.md for access,
 //! companion manual priority, replay limits, examples and the JSONL export.
 
 mod capture;

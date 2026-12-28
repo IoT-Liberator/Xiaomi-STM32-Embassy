@@ -3,7 +3,9 @@
 //! ports.rs starts the independent sensor, key, storage, display and motor tasks.
 //! This loop orders their messages against UART input. It never waits for a
 //! motor pass. The motor executor in ../motor.rs enforces the interlocks.
-//! storage/settings/full_image.rs handles commands during the 3H EEPROM read.
+//! During the 3H EEPROM read, Controller::apply records the fields requested.
+//! storage/settings/full_image.rs restores only the others via
+//! Controller::restore_untouched in crates/purifier-core/src/controller.rs.
 //! storage/settings/prefix.rs restores the other boards before joining this loop.
 //! The installed version comes from crates/link-service/src/version.rs.
 //! After replies, update.rs chooses the receiver and checks handover timing.

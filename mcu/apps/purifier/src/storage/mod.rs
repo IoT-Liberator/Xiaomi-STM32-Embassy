@@ -1,4 +1,6 @@
-//! settings/full_image.rs merges 3H settings with commands received during startup.
+//! settings/full_image.rs loads the 3H image while commands can still arrive.
+//! Controller in crates/purifier-core/src/controller.rs tracks requested fields
+//! and restores only those untouched during startup.
 //! settings/prefix.rs restores the other OLED boards before accepting commands.
 //! eeprom.rs schedules the reads and writes for both layouts.
 //! crates/purifier-storage/src/sync.rs verifies writes by reading them back.

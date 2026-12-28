@@ -1,4 +1,5 @@
-//! Service 91 observations and temporary particle UART ownership.
+//! Service 91 capture and arbitration between diagnostics and normal sampling.
+//! The sensor task retains both halves of the physical UART throughout.
 //! The sole decoder is drv_pms::Driver. See wire.rs for authorization
 //! and capture.rs for absolute byte cursors and loss accounting.
 #![no_std]
