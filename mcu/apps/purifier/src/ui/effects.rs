@@ -107,12 +107,27 @@ fn apply_panel(
     }
 }
 
+/// Control-side state for the 3H display mailbox.
+pub(crate) struct Presentation {
+    pub(crate) was_powered: bool,
+    sources: purifier_ui::panel::Presentation,
+}
+
+impl Presentation {
+    pub(crate) fn new(was_powered: bool) -> Self {
+        Self {
+            was_powered,
+            sources: Default::default(),
+        }
+    }
+}
+
 /// Keep presentation side effects out of the decision that sets motor demand.
 pub(crate) fn publish_panel(
     link: &mut link_service::HostLink,
     settings: purifier_core::Settings,
     snap: &link_service::Snapshot,
-    was_powered: &mut bool,
+    presentation: &mut Presentation,
     now_ms: u64,
     hold: bool,
 ) {
@@ -126,13 +141,13 @@ pub(crate) fn publish_panel(
         }
         crate::ui::panel::identify(seconds);
     }
-    if settings.power && !*was_powered {
+    if settings.power && !presentation.was_powered {
         // Stock shows the filter life when the purifier is switched on.
         if let Some(life) = snap.filter {
             crate::ui::panel::note(purifier_ui::Note::FilterLife(life.life_pct));
         }
     }
-    *was_powered = settings.power;
+    presentation.was_powered = settings.power;
     // MIIO 15:12, kept in the EEPROM: 1 shows Fahrenheit.
     let temp_unit = if link.eeprom_values().is_some_and(|s| s.temp_unit == 1) {
         purifier_ui::screens::TempUnit::Fahrenheit
@@ -141,6 +156,9 @@ pub(crate) fn publish_panel(
     };
     let mut shown = purifier_ui::panel::live_status(settings, snap, link, temp_unit);
     shown.original = link.is_original_host(now_ms);
+    if let Some(sources) = &mut link.air {
+        presentation.sources.project(now_ms, sources, &mut shown);
+    }
     crate::ui::panel::publish(shown);
 }
 

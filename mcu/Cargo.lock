@@ -770,6 +770,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "external-air"
+version = "0.9.4"
+dependencies = [
+ "drv-pms",
+ "purifier-core",
+ "purifier-profiles",
+]
+
+[[package]]
 name = "fan"
 version = "0.9.4"
 dependencies = [
@@ -933,6 +942,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 name = "link-service"
 version = "0.9.4"
 dependencies = [
+ "external-air",
  "miio-device",
  "pairing-qr",
  "particle-diagnostics",
@@ -1136,6 +1146,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "embedded-io-async 0.7.0",
+ "external-air",
  "link-service",
  "miio-device",
  "miot-session",
@@ -1201,6 +1212,7 @@ version = "0.9.4"
 dependencies = [
  "drv-pms",
  "embassy-futures",
+ "external-air",
  "link-service",
  "purifier-boards",
  "purifier-core",
@@ -1243,6 +1255,7 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
+ "external-air",
  "link-service",
  "pairing-qr",
  "proptest",

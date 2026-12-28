@@ -73,6 +73,8 @@ pub struct Status {
     pub matter: bool,
     /// The ESP32 runs its original firmware: `restore` resets its network.
     pub original: bool,
+    /// Optional cooperative Auto indication or one current source page.
+    pub air: crate::panel::SourceView,
 }
 
 /// The Wi-Fi icon for a network state at time `now` (movement applied).

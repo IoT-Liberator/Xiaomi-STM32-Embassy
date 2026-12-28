@@ -1,5 +1,5 @@
 //! Service 91 writes for pairing, identify, curves and particle diagnostics.
-//! `Device::diagnostic_write` in `miio-device/src/device/diagnostics.rs` checks
+//! `Device::service91_hex_write` in `miio-device/src/device/service91_hex.rs` checks
 //! the single-property SET syntax. The current UART conveys no authenticated
 //! caller origin, so this path always supplies `Origin::Radio`. The monitor
 //! in `particle-diagnostics/src/wire.rs` uses that origin for passive capture
@@ -33,6 +33,9 @@ impl HostLink {
         if !miio_device::service91_listed(piid) {
             return code::UNKNOWN;
         }
+        if (50..=59).contains(&piid) {
+            return self.write_air(piid);
+        }
         if !miio_device::service91_writable(piid) {
             return code::NOT_WRITABLE;
         }
@@ -43,7 +46,7 @@ impl HostLink {
             let mut packet = [0; 48];
             let Some(data) = self
                 .miio
-                .diagnostic_write(&mut packet)
+                .service91_hex_write(&mut packet)
                 .and_then(|n| packet.get(..n))
             else {
                 return code::BAD_VALUE;

@@ -81,13 +81,19 @@ impl CoarseIndex {
         if !frame.capabilities().coarse {
             return None;
         }
-        let index = if frame.error() & 0x0f == 1 {
-            let difference = frame.word(2).saturating_sub(frame.pm25());
-            (u32::from(difference).saturating_mul(13) / 20) as u16
+        Some(if frame.error() & 0x0f == 1 {
+            Self::from_pair(frame.pm25(), frame.word(2))
         } else {
-            frame.word(3)
-        };
-        Some(Self::from_raw(index))
+            Self::from_raw(frame.word(3))
+        })
+    }
+
+    /// The difference rule for a single qualified sample, including H44
+    /// selector 1. Never combine concentrations from different sensors.
+    #[must_use]
+    pub fn from_pair(pm25: u16, pm10: u16) -> Self {
+        let difference = pm10.saturating_sub(pm25);
+        Self::from_raw((u32::from(difference).saturating_mul(13) / 20) as u16)
     }
 
     /// Clamp a decoded index to its reported range.

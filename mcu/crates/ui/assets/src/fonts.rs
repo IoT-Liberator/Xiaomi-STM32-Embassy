@@ -79,6 +79,9 @@ impl Fonts {
     pub fn write(&self, out: &mut String) -> Result<()> {
         const DIGITS: &str = "0123456789";
         const TITLES: &[&str] = &[
+            // The same 14 px face is used for device names and source-page labels.
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+            " .,-_:/+()?…ĂÂÎȘȚăâîșț",
             "Power on",
             "Power off",
             "Sound on",
@@ -111,11 +114,16 @@ impl Fonts {
         for (name, (weight, face), px, strings) in [
             ("PM", light, 56, &[DIGITS][..]),
             ("PM_SMALL", light, 47, &[DIGITS]),
-            ("LABEL", regular, 11, &[DIGITS, "PM2.5:", "Do not unplug"]),
+            (
+                "LABEL",
+                regular,
+                11,
+                &[DIGITS, "PM2.5:TVOC TempRH−", "Do not unplug"],
+            ),
             ("SECOND", medium, 8, &["PM10", "COARSE", "TVOC"]),
             ("TIMER", medium, 10, &[DIGITS, ":"]),
             ("CLIMATE", light, 20, &[DIGITS, "−"]),
-            ("UNIT", regular, 10, &[DIGITS, "°CF%:"]),
+            ("UNIT", regular, 10, &[DIGITS, "°CF%:µg/m³pbs"]),
             ("NAME", regular, 15, MODES),
             ("TITLE", regular, 14, TITLES),
             ("PERCENT", light, 32, &[DIGITS]),
@@ -125,7 +133,7 @@ impl Fonts {
             ("CODE_TIME", regular, 9, &[DIGITS, ":"]),
             ("CODE_BIG", light, 28, &[DIGITS]),
             ("CODE_21", light, 22, &[DIGITS]),
-            ("UPDATE", light, 16, &[DIGITS, "%"]),
+            ("UPDATE", light, 16, &[DIGITS, "%−."]),
         ] {
             writeln!(
                 out,

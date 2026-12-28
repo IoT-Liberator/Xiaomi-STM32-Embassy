@@ -183,14 +183,14 @@ fn a_returning_factory_radio_must_confirm_cloud_before_receiving_notifications()
 }
 
 #[test]
-fn one_tick_of_poll_jitter_does_not_shift_the_factory_schedule() {
+fn one_control_pass_of_poll_jitter_does_not_shift_the_factory_schedule() {
     for profile in [&super::MB5, &super::VB4] {
         let (mut link, mut ctl) = link_of(profile);
         link.on_bytes(1, b"down none\r", &mut ctl);
         let period = profile.wire.factory_poll_ms;
-        for due in [period, 2 * period, 3 * period] {
-            assert_eq!(pull(&mut link, &ctl, due + 1), b"get_down\r");
-            link.on_bytes(due + 2, b"down none\r", &mut ctl);
+        for (due, delay) in [(period, 1), (2 * period, 3), (3 * period, 5)] {
+            assert_eq!(pull(&mut link, &ctl, due + delay), b"get_down\r");
+            link.on_bytes(due + delay + 1, b"down none\r", &mut ctl);
         }
         assert_eq!(pull(&mut link, &ctl, 4 * period), b"get_down\r");
         link.on_bytes(4 * period + 1, b"down none\r", &mut ctl);

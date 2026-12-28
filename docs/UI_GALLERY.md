@@ -9,9 +9,67 @@ Physical validation is recorded in [Runs on real units](UNITS.md).
 
 A dash means that the model has no such screen or that it was not captured.
 
-[Readings](#readings) · [Modes](#mode-selection) · [Filter and alerts](#filter-and-alerts) · [Updates](#update-progress) · [Pairing](#pairing) · [Animated gestures](#animated-gestures)
+[Readings](#readings) · [Cooperative Auto](#cooperative-auto-and-source-inspection) · [Modes](#mode-selection) · [Filter and alerts](#filter-and-alerts) · [Updates](#update-progress) · [Pairing](#pairing) · [Animated gestures](#animated-gestures)
 
 ## Readings
+
+### Cooperative Auto and source inspection
+
+The [external air contract](EXTERNAL_AIR.md) lets a host supply independent
+observations. These frames use synthetic readings on the five OLED profiles.
+They show the MCU renderer without requiring a Matter fabric or a physical panel.
+
+The 3H measures 12 µg/m³ locally. ALPSTUGA supplies the largest fresh PM2.5
+value, 34 µg/m³. The 4 Pro supplies a coherent pair of 20 µg/m³ PM2.5 and
+80 µg/m³ PM10. Its index of `(80 − 20) × 13 / 20 = 39` sets the speed floor.
+That is why **34** appears above **4 Pro**. The Matter mark indicates that an
+external source determines Auto demand.
+
+| 4 Pro determines demand | Local climate returns after 3 s | 4 Pro expires first |
+| :---: | :---: | :---: |
+| <img src="../sim/golden/ui/binding_coarse.png" alt="PM2.5 34, COARSE 39 and 4 Pro" width="192"> | <img src="../sim/golden/ui/binding_climate.png" alt="4 Pro still drives Auto, 22 degrees and 45 percent restored" width="192"> | <img src="../sim/golden/ui/binding_alpstuga.png" alt="ALPSTUGA now drives Auto using PM2.5" width="192"> |
+
+| Return to local control | Four-digit reading | Ionizer | Plasma and UV |
+| :---: | :---: | :---: | :---: |
+| <img src="../sim/golden/ui/binding_local.png" alt="PM2.5 12 and Local" width="192"> | <img src="../sim/golden/ui/binding_four_digits.png" alt="PM2.5 1234 from ALPSTUGA" width="192"> | <img src="../sim/golden/ui/binding_ionizer.png" alt="4 Pro with ionizer and binding" width="192"> | <img src="../sim/golden/ui/binding_plasma_uv.png" alt="Elite with plasma, UV and binding" width="192"> |
+
+Each change of the source driving Auto replaces the climate line for 3 s,
+including a 160 ms fade at each end. A new value from the same source leaves
+the timer alone. The name fits between the left margin and Wi-Fi, with an
+ellipsis for overflow, a question mark for unsupported glyphs and `Sensor`
+for a missing name. Two devices can share a name and remain distinct.
+The [renderer tests](../mcu/crates/ui/tests/sources.rs) use a logical clock.
+Physical timing depends on panel refresh.
+
+Optional PM1, PM10 and TVOC concentration policies are disabled by default.
+The synthetic policy test checks that each can drive the bar while the large
+digits retain PM2.5. For PM1 and TVOC the four segments represent quarters of
+the admitted fan demand relative to the local speed limit. PM10 uses the
+existing concentration scale. The local TVOC index keeps its original scale.
+
+A host request on `91:59` can start a single pass in Auto on an awake, unlocked
+OLED. Comparison pages follow the order below and skip pollutants without
+readings at the start. Each page lasts 3 s and shows up to three sources,
+local first and then in registration slot order. A bright line marks the
+maximum across all pages for that pollutant. Dashes indicate missing or
+expired values. The last three examples use a synthetic six-channel monitor
+in place of the 4 Pro. A local gas index cannot enter a comparison in ppb.
+
+| PM2.5 | TVOC | PM10 | PM1 |
+| :---: | :---: | :---: | :---: |
+| <img src="../sim/golden/ui/binding_compare_pm25.png" alt="PM2.5 maximum from ALPSTUGA" width="192"> | <img src="../sim/golden/ui/binding_compare_tvoc.png" alt="TVOC in ppb" width="192"> | <img src="../sim/golden/ui/binding_compare_pm10.png" alt="PM10 from the test monitor" width="192"> | <img src="../sim/golden/ui/binding_compare_pm1.png" alt="PM1 from the test monitor" width="192"> |
+
+Details advance every 3 s or show one selected source for 5 s. The age in
+the header belongs to the oldest valid reading shown. A normal button
+action immediately ends the presentation and still performs its usual
+function. Pairing, countdowns, prompts, faults, alerts and updates take
+priority. The segmented panels keep their local display.
+
+| ALPSTUGA | 4 Pro | Six-channel example |
+| :---: | :---: | :---: |
+| <img src="../sim/golden/ui/binding_details_alpstuga.png" alt="ALPSTUGA with PM2.5, temperature and relative humidity" width="192"> | <img src="../sim/golden/ui/binding_details_four_pro.png" alt="4 Pro with three particulate readings" width="192"> | <img src="../sim/golden/ui/binding_six_channels.png" alt="Test monitor with all six channels" width="192"> |
+
+[Page selection](../mcu/crates/ui/src/panel/sources.rs) · [Drawing](../mcu/crates/ui/src/screens/sources.rs) · [Example inputs](../mcu/crates/ui/tests/binding/gallery.rs) · [CortexSim display tests](../sim/cortexsim/tests/particles/source_display.rs)
 
 ### H44 on all five OLED profiles
 

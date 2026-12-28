@@ -351,15 +351,15 @@ fn particle_diagnostics_bind_the_hex_reply_to_one_get() {
     let v = view();
     let mut dev = Device::new(0, *b"0100");
     ready(&mut dev, &v);
-    assert!(!dev.set_diagnostic_reply(&[0]));
+    assert!(!dev.set_hex_reply(&[0]));
     for piid in [40, 41, 42, 44, 46] {
         let now = dev.next_deadline_ms();
         assert_eq!(pull(&mut dev, now, &v), "get_down\r");
         dev.push(now, format!("down get_properties 91 {piid}\r").as_bytes());
         assert_eq!(dev.diagnostic_get(), Some(piid));
-        assert!(!dev.set_diagnostic_reply(&[0; 61]));
-        assert!(dev.set_diagnostic_reply(&[0xde; 60]));
-        assert!(!dev.set_diagnostic_reply(&[0x01]));
+        assert!(!dev.set_hex_reply(&[0; 61]));
+        assert!(dev.set_hex_reply(&[0xde; 60]));
+        assert!(!dev.set_hex_reply(&[0x01]));
         assert_eq!(
             pull(&mut dev, now, &v),
             format!("result 91 {piid} 0 \"{}\"\r", "de".repeat(60))
@@ -395,7 +395,7 @@ fn particle_diagnostics_reject_mixed_invalid_and_truncated_writes() {
         assert_eq!(pull(&mut dev, now, &v), "get_down\r");
         dev.push(now, format!("down set_properties {fields}\r").as_bytes());
         let mut decoded = [0; 48];
-        let length = dev.diagnostic_write(&mut decoded);
+        let length = dev.service91_hex_write(&mut decoded);
         assert_eq!(length.is_some(), valid, "{fields}");
         if let Some(len) = length {
             assert_eq!(len, if fields.starts_with("91 43") { 48 } else { 1 });

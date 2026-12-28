@@ -12,6 +12,7 @@
 //! selects the receiver in `mcu/apps/purifier/src/runtime/update.rs`.
 
 mod actions;
+mod external_air_session;
 mod property_state;
 mod write_3h;
 mod write_models;
@@ -55,6 +56,9 @@ pub struct HostLink {
     miio: Device,
     /// The OLED application binds a single sensor session at startup.
     pub particles: Option<particle_diagnostics::Monitor>,
+    /// Independent of the physical sensor properties published to the radio.
+    pub air: Option<external_air::Sources>,
+    air_session: external_air_session::Session,
     received_ms: u64,
     identity: Identity,
     /// The latest 91:20 request, until the display takes it ([`Self::take_qr`]).
@@ -101,6 +105,8 @@ impl HostLink {
         Self {
             model_state: miio_device::profile::ModelState::default(),
             particles: None,
+            air: None,
+            air_session: external_air_session::Session::default(),
             received_ms: now_ms,
             miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
             identity,
@@ -165,13 +171,6 @@ impl HostLink {
 
     /// Take the latest pairing-code request for the display. Disarming hides the code.
     pub fn take_qr(&mut self) -> Option<QrRequest> {
-        if self.miio.take_extension_lost() {
-            // A Show written in the same read is from a host that is gone too.
-            self.qr = None;
-            // Identify belongs to the host that is gone too.
-            self.identify = Some(0);
-            return Some(QrRequest::Hide);
-        }
         self.qr.take()
     }
 
@@ -195,6 +194,7 @@ impl HostLink {
 
     /// Send `restore` to the ESP32 (the panel's network reset or factory reset).
     pub fn request_restore(&mut self) {
+        self.close_air_session();
         self.miio.request_restore();
     }
 
@@ -262,6 +262,19 @@ impl HostLink {
         self.tag_present = !door_open && current;
     }
 
+    // A reply to a pending get_down can probe 91:1 at the peer deadline.
+    // The extension is already armed again when push returns in that case.
+    fn check_host_session(&mut self) {
+        let lost = self.miio.take_extension_lost();
+        if lost {
+            self.qr = Some(QrRequest::Hide);
+            self.identify = Some(0);
+        }
+        if lost || !self.extended() || self.update_hold() {
+            self.close_air_session();
+        }
+    }
+
     /// Consume UART bytes. Applies a `set_properties` or an action before returning, so the
     /// result line the next [`Self::poll_tx`] sends matches what the controller did.
     pub fn on_bytes(&mut self, now_ms: u64, bytes: &[u8], ctl: &mut Controller) {
@@ -271,6 +284,7 @@ impl HostLink {
             self.miio_update_at = Some(now_ms);
             self.miio_update_silence = true;
         }
+        self.check_host_session();
         self.settle(ctl);
     }
 
@@ -290,10 +304,14 @@ impl HostLink {
             let mut out = [0; 60];
             let n = sensor.read(now_ms, piid, &mut out);
             if let Some(value) = out.get(..n) {
-                self.miio.set_diagnostic_reply(value);
+                self.miio.set_hex_reply(value);
             }
         }
+        if let Some(piid) = self.miio.air_get() {
+            self.reply_air(now_ms, piid);
+        }
         let n = self.miio.poll_tx(now_ms, &view, out);
+        self.check_host_session();
         if n == 0 {
             return None;
         }

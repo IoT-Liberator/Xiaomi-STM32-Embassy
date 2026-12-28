@@ -58,7 +58,7 @@ pub(super) async fn run(
     #[cfg(hardware = "mb3")]
     let mut full_image = FullImageSettings::default();
     #[cfg(hardware = "mb3")]
-    let mut was_powered = app.settings().power;
+    let mut presentation = crate::ui::effects::Presentation::new(app.settings().power);
     #[cfg(hardware = "mb3")]
     let mut door_was_open = false;
 
@@ -187,7 +187,7 @@ pub(super) async fn run(
                 sample,
             );
             let settings = app.settings();
-            if settings.power && !was_powered && nv_handed_over {
+            if settings.power && !presentation.was_powered && nv_handed_over {
                 // Restoring ON can leave a one-pass power dip in the ramp.
                 // Recheck demand even with a silent host and no filter reading.
                 status::wake();
@@ -197,7 +197,7 @@ pub(super) async fn run(
                 app.link_mut(),
                 settings,
                 &snap,
-                &mut was_powered,
+                &mut presentation,
                 now_ms,
                 hold,
             );

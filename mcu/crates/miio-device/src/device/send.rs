@@ -11,6 +11,8 @@ use crate::{
     DeviceState, EXTENSION_SERVICE, POLL_MS, REPLY_MS, SERVICE91_REPORT_MIN_MS, TIME_RETRY_MS,
 };
 
+const CONTROL_PASS_MS: u64 = 5;
+
 impl Device {
     pub(super) fn send_model(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
         if !matches!(self.step, IdentityLine::Model) || now_ms < self.identity_at {
@@ -107,14 +109,15 @@ impl Device {
             self.profile.factory_poll_ms
         };
         // A probe can select the extended cadence in the reply to this poll.
-        // The control task can cross a millisecond boundary between waking
-        // and sending. Keep that tick from accumulating across quiet polls.
-        // After a longer delay restart from the actual send, without a burst.
-        let base = if !self.extended && now_ms.saturating_sub(self.factory_poll_at) == 1 {
-            self.factory_poll_at
-        } else {
-            now_ms
-        };
+        // The control task can be one control pass late while servicing I/O.
+        // Do not accumulate that delay across quiet factory polls. After a
+        // longer interruption restart from this send without a catch-up burst.
+        let base =
+            if !self.extended && now_ms.saturating_sub(self.factory_poll_at) <= CONTROL_PASS_MS {
+                self.factory_poll_at
+            } else {
+                now_ms
+            };
         self.factory_poll_at = base.saturating_add(period);
         self.extended_poll_at = now_ms.saturating_add(POLL_MS);
         self.arm(Wait::Down {

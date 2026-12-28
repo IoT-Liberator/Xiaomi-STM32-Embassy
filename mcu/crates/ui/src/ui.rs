@@ -66,6 +66,8 @@ pub struct Ui {
     last_input: u64,
     band: u8,
     blocked: bool,
+    // Source pages cannot resume after local input or a higher-priority layer.
+    dismissed: Option<u64>,
 }
 
 impl Default for Ui {
@@ -108,6 +110,7 @@ impl Ui {
             last_input: 0,
             band: 0,
             blocked: false,
+            dismissed: None,
         }
     }
 
@@ -120,6 +123,7 @@ impl Ui {
     /// A local input (touch, button, door): wakes the panel and restarts the idle timer.
     /// Network changes do not call this: they change the state silently.
     pub fn input(&mut self, now: u64) {
+        self.dismissed = Some(now);
         self.awake_until = now.saturating_add(WAKE_MS);
         self.last_input = now;
     }
@@ -260,6 +264,21 @@ impl Ui {
             }
         }
         self.blocked = blocked;
+        if blocked
+            || st.update.is_some()
+            || st.net == NetUi::Updating
+            || self.overlay(now).is_some()
+            || self.pairing.is_some()
+            || self.identifying(now)
+            || self.window_left(now).is_some()
+            || st.child_lock
+            || self.boot.is_some_and(|t| now.saturating_sub(t) < BOOT_MS)
+            || !st.powered
+            || st.mode != ModeView::Auto
+            || st.brightness == BrightnessView::Off
+        {
+            self.dismissed = Some(now);
+        }
     }
 
     /// Draw the top layer into `fb` and decide the panel brightness.
@@ -295,12 +314,29 @@ impl Ui {
         } else if let Some(ms) = booting {
             screens::boot(fb, u32::try_from(ms).unwrap_or(0));
             Layer::Boot
+        } else if let Some(page) = &st.air.page
+            && self.dismissed.is_none_or(|t| t < st.air.started)
+            && now < st.air.until
+        {
+            screens::sources::draw(fb, page);
+            Layer::Main
         } else {
-            screens::main_screen(
+            let caption = st
+                .air
+                .changed
+                .filter(|&when| self.dismissed.is_none_or(|t| t < when))
+                .and_then(|when| {
+                    let age = now.saturating_sub(when);
+                    let left = crate::panel::sources::PAGE_MS.saturating_sub(age);
+                    // Fade only the footer. Its three-second interval includes both fades.
+                    let gray = 1 + (age.min(left).min(160) * 14 / 160) as u8;
+                    (left > 0).then_some((&st.air.caption, gray))
+                });
+            screens::with_sources(
                 fb,
                 &MainView {
                     pm25: st.pm25,
-                    bar: air_bar(st, band),
+                    bar: st.air.bar.or_else(|| air_bar(st, band)),
                     mode: st.mode,
                     net: net_icon(st.net, now),
                     lock: st.child_lock,
@@ -310,6 +346,8 @@ impl Ui {
                     rh: st.rh,
                     window: self.window_left(now),
                 },
+                st.air.bound && self.window_left(now).is_none(),
+                caption,
             );
             Layer::Main
         };

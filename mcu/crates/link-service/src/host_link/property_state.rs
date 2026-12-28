@@ -18,6 +18,9 @@ impl HostLink {
         let particles = snap.particles;
         let mut ext_caps =
             capabilities::PAIRING_CODE | capabilities::WINDOW_INDICATOR | capabilities::IDENTIFY;
+        if self.air.is_some() {
+            ext_caps |= capabilities::EXTERNAL_AIR;
+        }
         if self.particles.is_some() {
             ext_caps |= capabilities::PARTICLE_DIAGNOSTICS;
         }

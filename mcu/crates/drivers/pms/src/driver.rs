@@ -1,5 +1,5 @@
-//! One particle session per UART. The owner stamps each byte before any
-//! queueing. Only the checksum byte of an accepted measurement updates
+//! One particle session per UART. The owner timestamps each RX batch before
+//! queueing. Bytes in a batch share the same timestamp. Only the checksum byte of an accepted measurement updates
 //! `last_ms`. Answer reception and line control have independent deadlines.
 
 use crate::{

@@ -10,6 +10,9 @@
     missing_docs
 )]
 
+mod binding;
+#[path = "binding/gallery.rs"]
+mod gallery;
 mod png;
 mod product;
 
@@ -60,6 +63,7 @@ fn base() -> Status {
         sound: true,
         matter: true,
         original: false,
+        air: Default::default(),
     }
 }
 
@@ -132,6 +136,7 @@ fn scenes() -> Vec<Scene> {
     pairing_pages(&mut v);
     models(&mut v);
     particle_bars(&mut v);
+    gallery::frames(&mut v);
     v.0
 }
 
@@ -485,7 +490,9 @@ fn render(scene: &Scene) -> (Framebuffer, Brightness) {
         Shown::Boot(ms) => ui.boot(T0 - ms),
         Shown::Identify => ui.identify(10, T0),
     }
-    ui.input(T0);
+    if scene.status.air == Default::default() {
+        ui.input(T0);
+    }
     let f = ui.render(T0, &scene.status, &mut fb);
     (fb, f.brightness)
 }

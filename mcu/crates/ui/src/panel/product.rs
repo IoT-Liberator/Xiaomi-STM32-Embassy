@@ -76,6 +76,7 @@ pub struct ProductPanel {
     chirp: bool,
     ring: bool,
     greeted: bool,
+    presentation: super::Presentation,
 }
 
 impl ProductPanel {
@@ -92,6 +93,7 @@ impl ProductPanel {
             chirp: false,
             ring: false,
             greeted: false,
+            presentation: super::Presentation::default(),
         }
     }
 
@@ -270,6 +272,9 @@ impl ProductPanel {
                 ui.show(Overlay::Note(Note::FilterLife(filter.life_pct)), now_ms);
             }
         }
+        if let Some(sources) = &mut link.air {
+            self.presentation.project(now_ms, sources, &mut st);
+        }
         ui.maintain(now_ms, Some(&st));
         st
     }
@@ -416,5 +421,6 @@ pub fn status(settings: Settings) -> Status {
         fault: None,
         matter: false,
         original: false,
+        air: Default::default(),
     }
 }

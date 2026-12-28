@@ -11,6 +11,7 @@ description = "Shared purifier screens and semantic panel effects"
 embassy = ["dep:embassy-futures", "dep:embassy-time"]
 
 [dependencies]
+external-air.workspace = true
 drv-ssd1320.workspace = true
 drv-ssd1327.workspace = true
 purifier-profiles.workspace = true

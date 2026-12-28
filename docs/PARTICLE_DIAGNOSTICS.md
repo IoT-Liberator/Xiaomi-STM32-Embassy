@@ -107,7 +107,7 @@ GET `91:1` returns the existing service version 1. GET `91:2` bit 7
 again in `91:40`. Each diagnostic operation uses one property per RPC,
 one quoted hex string, two digits per byte and little-endian integers
 inside that string. Raw sensor bytes retain their original order.
-The [MIIO layer](../mcu/crates/miio-device/src/device/diagnostics.rs)
+The [MIIO layer](../mcu/crates/miio-device/src/device/service91_hex.rs)
 retains at most 96 text bytes on SET and emits at most 120 on GET.
 A malformed or incomplete write returns `-4005`. An unavailable diagnostic
 read returns `-4004`. No diagnostic property generates a change report.

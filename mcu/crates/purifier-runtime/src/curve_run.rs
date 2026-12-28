@@ -50,6 +50,20 @@ impl CurveRun {
         ctl: &mut Controller,
         update_hold: bool,
     ) -> (Option<Rpm>, CurveOutput) {
+        self.step_with_sources(input, air, ctl, update_hold, None)
+    }
+
+    /// The local sample and one-minute mean stay independent of host
+    /// observations. Cooperation can raise only the input to the existing
+    /// Auto layer. The same ramp, calibration and stop rules still apply.
+    pub fn step_with_sources(
+        &mut self,
+        input: Inputs,
+        air: AirSample,
+        ctl: &mut Controller,
+        update_hold: bool,
+        sources: Option<&mut external_air::Sources>,
+    ) -> (Option<Rpm>, CurveOutput) {
         let now_ms = input.now_ms;
         self.update_mean(now_ms, input.pm.filter(|_| !input.pm_held));
 
@@ -64,7 +78,7 @@ impl CurveRun {
         };
         let resolution = ctl.rpm_per_curve_unit();
         let off = ctl.take_power_dip();
-        let out = self.layer.step(&demand_ramp::Inputs {
+        let mut demand = demand_ramp::Inputs {
             now_ms,
             inhibit: input.supervisor.inhibits() || !input.nv_handed_over,
             off,
@@ -82,7 +96,9 @@ impl CurveRun {
                 .fixed_demand()
                 .map_or(0, |rpm| rpm.get().checked_div(resolution).unwrap_or(0)),
             floor: ctl.coarse_floor(air).checked_div(resolution).unwrap_or(0),
-        });
+        };
+        let retired = sources.is_some_and(|sources| sources.apply(&mut demand, ctl));
+        let out = self.layer.step_with_source_change(&demand, retired);
         let telemetry = CurveOutput {
             pm25_avg_x10,
             curve_target: out.curve_target,

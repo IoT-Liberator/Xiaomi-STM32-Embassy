@@ -185,6 +185,13 @@ impl Layer {
 
     /// One pass of the control loop.
     pub fn step(&mut self, inputs: &Inputs) -> Output {
+        self.step_with_source_change(inputs, false)
+    }
+
+    /// An expired or revoked external producer cannot leave its target in
+    /// the dead band. Accept the new target immediately and preserve the
+    /// ramp accumulator, timing, cap and all inhibit conditions.
+    pub fn step_with_source_change(&mut self, inputs: &Inputs, retired: bool) -> Output {
         let row = Self::row(inputs);
         let (Some(set), Some(active), true) = (inputs.set, inputs.active, row.curve()) else {
             self.key = None;
@@ -234,7 +241,7 @@ impl Layer {
             self.acc_q8 = u32::from(start) << 8;
             self.next_tick_ms = inputs.now_ms.saturating_add(TICK_MS);
         }
-        if self.key != Some(key) {
+        if retired || self.key != Some(key) {
             self.accepted = target;
             self.acc_q8 = self
                 .acc_q8

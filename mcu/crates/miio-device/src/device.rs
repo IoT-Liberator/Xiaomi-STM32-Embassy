@@ -1,16 +1,16 @@
 //! The device side of the link: what it is waiting for, what it owes the host and what it has
 //! reported. The caller feeds it bytes and asks it for lines; `docs/LINK_SERVICE.md` describes the
 //! exchange.
-//! `device/diagnostics.rs` validates the single-property hex transport for
+//! `device/service91_hex.rs` validates the single-property hex transport for
 //! particle diagnostics. The caller supplies origin and authorizes operations.
 
 mod commissioning;
-mod diagnostics;
 mod downlink;
 mod factory;
 mod receive;
 mod schedule;
 mod send;
+mod service91_hex;
 mod settle;
 
 pub use commissioning::CommissioningAnswer;
@@ -92,10 +92,10 @@ enum DueReply {
         n: u8,
         id: [(u16, u16); BATCH_MAX],
     },
-    /// One diagnostic property, populated only for this GET.
-    Diagnostic {
+    /// One binary property, populated only for this GET.
+    Hex {
         piid: u16,
-        bytes: [u8; diagnostics::REPLY_MAX],
+        bytes: [u8; service91_hex::REPLY_MAX],
         len: u8,
     },
     Set {
@@ -125,6 +125,8 @@ pub struct Device {
     after_cr: bool,
     phase: Phase,
     owe: DueReply,
+    /// Only true for a single reserved companion verb in the current poll.
+    air_request: bool,
     /// The host acknowledged a line or answered a poll.
     exchanged: bool,
     started_ms: u64,
@@ -240,6 +242,7 @@ impl Device {
             after_cr: false,
             phase: Phase::Idle,
             owe: DueReply::None,
+            air_request: false,
             exchanged: false,
             started_ms: now_ms,
             factory_poll_at: now_ms,

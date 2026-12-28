@@ -4,9 +4,9 @@ Fails: an_early_on_command_starts_the_motor_only_after_read_out: the motor ran b
 
 --- a/mcu/crates/purifier-runtime/src/curve_run.rs
 +++ b/mcu/crates/purifier-runtime/src/curve_run.rs
-@@ -60,7 +60,7 @@
+@@ -80,7 +80,7 @@
          let off = ctl.take_power_dip();
-         let out = self.layer.step(&demand_ramp::Inputs {
+         let mut demand = demand_ramp::Inputs {
              now_ms,
 -            inhibit: input.supervisor.inhibits() || !input.nv_handed_over,
 +            inhibit: input.supervisor.inhibits(),

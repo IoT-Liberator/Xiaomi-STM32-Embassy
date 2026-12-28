@@ -20,6 +20,7 @@ members = [
     "crates/drivers/sht4x",
     "crates/drivers/ssd1320",
     "crates/drivers/ssd1327",
+    "crates/external-air",
     "crates/link-service",
     "crates/miio-device",
     "crates/miot-session",
@@ -46,6 +47,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+external-air = { path = "crates/external-air" }
 miot-session = { path = "crates/miot-session" }
 stm32f0-wiring = { path = "boards/stm32f0-wiring" }
 smartmi-link = { path = "crates/smartmi-link" }
@@ -104,7 +106,8 @@ unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"
 
 [profile.release]
-opt-level = "s"
+# Keep the shared OLED renderer and all eight external slots inside the 3H slot.
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 debug = 2

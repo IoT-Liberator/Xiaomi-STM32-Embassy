@@ -1,0 +1,18 @@
+[package]
+name = "external-air"
+description = "Per-source observations and cooperative Auto demand"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+drv-pms.workspace = true
+purifier-core.workspace = true
+
+[dev-dependencies]
+purifier-profiles.workspace = true
+
+[lints]
+workspace = true

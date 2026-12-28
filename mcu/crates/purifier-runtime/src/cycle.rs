@@ -6,6 +6,7 @@ use crate::curve_run::CurveRun;
 use crate::fresh_readings::{Readings, Sensors};
 use core::num::NonZeroU32;
 use drv_pms::CoarseIndex;
+use external_air::Channel;
 use link_service::{CurveOutput, HostLink};
 use purifier_core::profile::{AirSample, Rpm};
 use purifier_core::{Controller, CurveSet, Fresh, Instant, indicator};
@@ -92,7 +93,24 @@ impl Cycle {
                 .current(Instant::from_millis(input.now_ms))
                 .map(|v| u16::from(v.get())),
         };
-        let (demand, curve_out) = self.curve.step(input, air, ctl, link.update_hold());
+        // Preserve the timestamp of the last real measurement. A retained
+        // radio value has no effect on the sources or their lifetimes.
+        if !input.pm_held
+            && let Some((at_ms, value)) = input.pm
+            && let Some(sources) = link.air.as_mut()
+        {
+            let ttl = purifier_core::freshness::PM_STALE_MS.get();
+            sources.local(Channel::Pm25, Some(i32::from(value)), at_ms, ttl);
+            sources.local(
+                Channel::Coarse,
+                coarse.map(|(_, index)| i32::from(index.get())),
+                coarse.map_or(at_ms, |(at, _)| at),
+                ttl,
+            );
+        }
+        let (demand, curve_out) =
+            self.curve
+                .step_with_sources(input, air, ctl, link.update_hold(), link.air.as_mut());
         let rpm = self.request(demand, ctl, link);
         let (led, duty) = self.indicator(input.now_ms, pm, ctl, link);
         Effects {

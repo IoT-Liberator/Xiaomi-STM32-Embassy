@@ -13,7 +13,9 @@ mod alert;
 mod feedback;
 mod main_screen;
 mod pairing;
+pub(crate) mod sources;
 mod view;
+pub(crate) use main_screen::with_sources;
 
 pub use alert::{Sign, alert, filter_unknown, no_slot, open};
 pub use feedback::{HoldIcon, brightness, child_lock, confirm, filter_life, hold, mode, resetting};

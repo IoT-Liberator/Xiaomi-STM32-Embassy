@@ -1,4 +1,4 @@
-//! Single-property hex transport for particle diagnostics. A GET fills its
+//! Single-property hex transport for particle diagnostics and external air. A GET fills its
 //! pending reply. A SET must contain one complete quoted value.
 //! In link-service, `host_link/write_service91.rs` forwards decoded SET bytes
 //! with the radio origin. The monitor in `particle-diagnostics/src/wire.rs`
@@ -11,6 +11,25 @@ use crate::{EXTENSION_SERVICE, WrittenValue};
 pub(super) const REPLY_MAX: usize = 60;
 
 impl Device {
+    /// The reserved air verb never grants rights to any other property.
+    #[must_use]
+    pub const fn air_request(&self) -> bool {
+        self.air_request
+    }
+
+    /// The companion can discover the extension with a normal GET.
+    /// Source data is returned only to an internal `air_get`.
+    #[must_use]
+    pub const fn air_get(&self) -> Option<u16> {
+        match self.owe {
+            DueReply::Get {
+                n: 1,
+                id: [(EXTENSION_SERVICE, p @ (50 | 54..=56 | 58)), ..],
+            } if p == 50 || self.air_request => Some(p),
+            _ => None,
+        }
+    }
+
     /// Diagnostic property awaiting its value. Batched reads are unavailable.
     #[must_use]
     pub const fn diagnostic_get(&self) -> Option<u16> {
@@ -23,10 +42,10 @@ impl Device {
         }
     }
 
-    /// Set the pending diagnostic GET value, up to 60 bytes before hex encoding.
+    /// Set the pending service 91 binary GET value, up to 60 bytes before hex encoding.
     /// A missing or oversize value leaves the generic unavailable reply in place.
-    pub fn set_diagnostic_reply(&mut self, value: &[u8]) -> bool {
-        let Some(piid) = self.diagnostic_get() else {
+    pub fn set_hex_reply(&mut self, value: &[u8]) -> bool {
+        let Some(piid) = self.diagnostic_get().or_else(|| self.air_get()) else {
             return false;
         };
         let mut bytes = [0; REPLY_MAX];
@@ -40,14 +59,14 @@ impl Device {
             return false;
         }
         dst.copy_from_slice(value);
-        self.owe = DueReply::Diagnostic { piid, bytes, len };
+        self.owe = DueReply::Hex { piid, bytes, len };
         true
     }
 
-    /// Decode one complete 91:43 or 91:45 hex string. Only use the output on
+    /// Decode one complete service 91 hex string. Only use the output on
     /// success. Passing the syntax check never authorizes an active operation.
     #[must_use]
-    pub fn diagnostic_write(&self, out: &mut [u8; 48]) -> Option<usize> {
+    pub fn service91_hex_write(&self, out: &mut [u8; 48]) -> Option<usize> {
         if self.pending_set_len() != 1
             || self.pending_text_index() != 0
             || !self.pending_text_complete()
@@ -57,7 +76,11 @@ impl Device {
         let property = self.pending_write(0)?;
         if !matches!(
             (property.siid, property.piid, property.value),
-            (EXTENSION_SERVICE, 43 | 45, WrittenValue::Text)
+            (
+                EXTENSION_SERVICE,
+                43 | 45 | 51..=53 | 57 | 59,
+                WrittenValue::Text
+            )
         ) {
             return None;
         }

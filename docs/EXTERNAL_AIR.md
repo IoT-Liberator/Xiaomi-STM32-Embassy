@@ -84,7 +84,9 @@ session number. The MCU forgets all state on reboot. After a link loss
 or reboot discard the old queue, probe again, read 91:58, start a new
 session and rebuild only from authorized current readings. Never replay
 a cached maximum. A new session starts disabled with no external data.
-An old session cannot resume after disarming. A peer can disappear
+A panel reset, restore request, link disarm or update closes the session
+and revokes its observations immediately. A probe arriving on the same
+tick as a link timeout cannot restore the old session. A peer can disappear
 without a final message. Remaining lifetimes are always enforced locally.
 
 | Bit / channel | Quantity | Wire unit and range |
@@ -128,8 +130,8 @@ Reject a cached page after any transaction or session change.
 | --- | --- |
 | 54 | `slot channel id:u16 capabilities state sequence:u16 value:i32 age_ms:u32 remaining_ms:u32 name...`. A missing slot returns -4004. Name occupies the remainder. |
 | 55 | `channel state id:u16 value:i32` for the effective selected pollutant, channels 0–3 or 6. ID identifies the winning source. |
-| 56 | `state id:u16 channel rpm:u16` for the controlling Auto demand before the ramp. This can differ from the source of the large digits. |
-| 58 | `open enabled slot channel rejected:u32 last_error:i32` with the most recent negative SET code or zero. |
+| 56 | `state id:u16 channel rpm:u16` for the controlling Auto demand before the ramp and any direct factory motor override. This can differ from the source of the large digits. |
+| 58 | `open enabled slot channel rejected:u32 last_error:i32` for private SETs admitted to the armed service. The last error is the most recent negative code or zero. |
 
 States are 0 absent, 1 valid, 2 explicit null, 3 invalid and 4 expired.
 Only state 1 carries a usable value. Ignore unavailable numeric fields.

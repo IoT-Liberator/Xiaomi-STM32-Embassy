@@ -14,19 +14,22 @@ const TIMEOUT: u8 = 4;
 const OVERFLOW: u8 = 5;
 const FAILED: u8 = 6;
 
-fn get(u: &mut Unit, piid: u32) -> Vec<u8> {
-    let value = u.get(91, piid);
+pub(super) fn get(u: &mut Unit, piid: u32) -> Vec<u8> {
+    hex_bytes(&u.get(91, piid))
+}
+
+pub(super) fn hex_bytes(value: &str) -> Vec<u8> {
     let text = value
         .strip_prefix('"')
         .and_then(|v| v.strip_suffix('"'))
-        .expect("quoted diagnostic reply");
+        .expect("quoted service 91 value");
     assert!(text.len() <= 120 && text.len().is_multiple_of(2));
     (0..text.len())
         .step_by(2)
         .map(|p| u8::from_str_radix(&text[p..p + 2], 16).expect("hex reply"))
         .collect()
 }
-fn word(data: &[u8], start: usize) -> u32 {
+pub(super) fn word(data: &[u8], start: usize) -> u32 {
     u32::from_le_bytes(data[start..start + 4].try_into().unwrap())
 }
 fn set(u: &mut Unit, piid: u32, id: u32, data: &[u8]) -> i64 {
@@ -38,7 +41,7 @@ fn set(u: &mut Unit, piid: u32, id: u32, data: &[u8]) -> i64 {
         .collect();
     u.set(91, piid, &format!("\"{hex}\""))
 }
-fn capture(u: &mut Unit, id: u32, ms: u16) {
+pub(super) fn capture(u: &mut Unit, id: u32, ms: u16) {
     let [lo, hi] = ms.to_le_bytes();
     let queued = u.now_ms();
     let first = u.host().sent.len();
@@ -58,7 +61,7 @@ fn capture(u: &mut Unit, id: u32, ms: u16) {
         acknowledged - sent,
     );
 }
-fn status(u: &mut Unit, id: u32, phase: u8) -> Vec<u8> {
+pub(super) fn status(u: &mut Unit, id: u32, phase: u8) -> Vec<u8> {
     let state = get(u, 41);
     assert_eq!(state.len(), 23);
     assert_eq!(word(&state, 0), id);

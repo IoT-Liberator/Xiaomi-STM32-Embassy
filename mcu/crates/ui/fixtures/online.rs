@@ -24,5 +24,6 @@ pub fn status() -> Status {
         sound: true,
         matter: true,
         original: false,
+        air: Default::default(),
     }
 }

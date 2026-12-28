@@ -1,5 +1,7 @@
 //! Input and display services. Each board owns the concrete bus, keys and timers.
 
+pub(crate) mod sources;
+pub use sources::{Presentation, SourceView};
 mod screen;
 pub use screen::Screen;
 

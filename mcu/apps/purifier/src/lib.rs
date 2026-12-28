@@ -217,7 +217,12 @@ impl Appliance {
 
     /// Earliest sensor, control or link deadline in milliseconds.
     pub fn deadline(&self, now: purifier_core::Instant) -> u64 {
-        self.io.cycle.deadline(now, self.io.link.next_deadline_ms())
+        let next = self.io.cycle.deadline(now, self.io.link.next_deadline_ms());
+        self.io
+            .link
+            .air
+            .as_ref()
+            .map_or(next, |air| next.min(air.deadline(now.as_millis())))
     }
 
     /// Advance the controller and expose only the current frame's fresh index.
@@ -226,6 +231,22 @@ impl Appliance {
         inputs: Inputs,
         coarse: Option<drv_pms::CoarseIndex>,
     ) -> purifier_runtime::Effects {
+        // Climate is detail-only. Smartmi's local TVOC index is not ppb.
+        if let (Some(air), Some((at, (temp, rh)))) = (&mut self.io.link.air, inputs.climate) {
+            let ttl = purifier_core::freshness::TH_STALE_MS.get();
+            air.local(
+                external_air::Channel::Temperature,
+                Some(i32::from(temp)),
+                at,
+                ttl,
+            );
+            air.local(
+                external_air::Channel::Humidity,
+                Some(i32::from(rh)),
+                at,
+                ttl,
+            );
+        }
         let coarse = inputs.pm.zip(coarse).map(|((at, _), index)| (at, index));
         let effect = self
             .io
@@ -237,10 +258,42 @@ impl Appliance {
 
     /// Build a stopped controller. Motor timing values are our choice,
     /// pending per-board qualification. No settings have been applied yet.
+    #[inline(never)]
     pub fn new(model: Model, identity: Identity, now: u64) -> Self {
         let p = product(model);
-        let mut link = HostLink::new(identity, now, model);
-        outputs_allowed(model, &mut link);
+        use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
+        // Construct the link in its final location. Moving the capture ring
+        // and all source slots through several constructors exhausts SRAM.
+        let mut app = Self {
+            ctl: Controller::for_profile(DEFAULTS, p.speeds).expect("invalid purifier profile"),
+            io: Oled {
+                link: HostLink::new(identity, now, model),
+                model,
+                cycle: Cycle::new(now, PM_STALE_MS, TH_STALE_MS),
+                latest: None,
+                climate: None,
+                speed: None,
+                started: None,
+                settled: false,
+                sensor: SensorPower::new(model, now),
+                unread_frame: false,
+                storage_fault: false,
+                filter: Filter::new(model::outputs(model).filter),
+                account: Account::default(),
+                rescan: false,
+                shut: false,
+                latched: false,
+                rail: true,
+                contacts: 0,
+                before: None,
+                held_for_update: false,
+                key_pressed: false,
+                next_second: 0,
+            },
+        };
+        let link = &mut app.io.link;
+        outputs_allowed(model, link);
+        link.air = Some(external_air::Sources::new());
         // Keep the historical length checks at the protocol boundary.
         let length = if model.hardware() == Hardware::Mb3 {
             drv_pms::LengthCheck::LowByte
@@ -251,32 +304,7 @@ impl Appliance {
             length,
             purifier_boards::particle_recovery_ms(model.hardware()),
         ));
-        use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
-        let io = Oled {
-            link,
-            model,
-            cycle: Cycle::new(now, PM_STALE_MS, TH_STALE_MS),
-            latest: None,
-            climate: None,
-            speed: None,
-            started: None,
-            settled: false,
-            sensor: SensorPower::new(model, now),
-            unread_frame: false,
-            storage_fault: false,
-            filter: Filter::new(model::outputs(model).filter),
-            account: Account::default(),
-            rescan: false,
-            shut: false,
-            latched: false,
-            rail: true,
-            contacts: 0,
-            before: None,
-            held_for_update: false,
-            key_pressed: false,
-            next_second: 0,
-        };
-        Self::from_profile(io, DEFAULTS, p.speeds)
+        app
     }
 
     /// The plasma key of the Elite.
@@ -289,6 +317,7 @@ impl Appliance {
     /// Default settings. Each is stored as any change is. The Elite goes on running
     /// if it was on, as with its original firmware. Counters and the filter stay.
     pub fn factory_reset(&mut self) {
+        self.io.link.close_air_session();
         let d = DEFAULTS;
         let power = if self.io.model.hardware() == Hardware::Meb1 {
             self.ctl.settings().power
@@ -410,6 +439,22 @@ impl Appliance {
             return;
         };
         if let Some(frame) = sensor.receive(at_ms, bytes) {
+            // Compatibility words may carry a quantity other than physical mass.
+            if let Some(air) = self.io.link.air.as_mut() {
+                let ttl = purifier_core::freshness::PM_STALE_MS.get();
+                air.local(
+                    external_air::Channel::Pm1,
+                    frame.raw.physical_pm1().map(i32::from),
+                    frame.at_ms,
+                    ttl,
+                );
+                air.local(
+                    external_air::Channel::Pm10,
+                    frame.raw.physical_pm10().map(i32::from),
+                    frame.at_ms,
+                    ttl,
+                );
+            }
             let sample = Sample::from_measurement(self.io.model, frame);
             self.io.latest = Some(ParticleFrame {
                 at_ms: frame.at_ms,

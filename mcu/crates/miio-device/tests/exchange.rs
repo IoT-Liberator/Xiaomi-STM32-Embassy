@@ -291,3 +291,19 @@ fn a_refused_extended_report_waits_before_the_next_one() {
     }
     assert_eq!(line, first);
 }
+
+#[test]
+fn factory_poll_absorbs_one_control_pass_but_never_catches_up_after_a_longer_pause() {
+    for (late, shift) in [(5, 0), (6, 6)] {
+        let mut device = device();
+        let view = view();
+        ready(&mut device, &view);
+        device.push(3, b"down none\r");
+        let period = device.profile().factory_poll_ms;
+        assert_eq!(pull(&mut device, period + late, &view), b"get_down\r");
+        device.push(period + late, b"down none\r");
+        let due = 2 * period + shift;
+        assert_ne!(pull(&mut device, due - 1, &view), b"get_down\r");
+        assert_eq!(pull(&mut device, due, &view), b"get_down\r");
+    }
+}

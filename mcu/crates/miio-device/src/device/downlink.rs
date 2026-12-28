@@ -18,7 +18,19 @@ use crate::{
 
 impl Device {
     pub(super) fn accept_down(&mut self, parsed: &Parsed) {
+        self.air_request = matches!(parsed, Parsed::AirGet(_) | Parsed::AirSet(..));
         match *parsed {
+            Parsed::AirGet(piid) => {
+                let mut id = [(0, 0); BATCH_MAX];
+                id[0] = (EXTENSION_SERVICE, piid);
+                self.owe = DueReply::Get { n: 1, id };
+                self.note_exchange();
+            }
+            Parsed::AirSet(item, text) => {
+                let mut props = [PropertyWrite::EMPTY; BATCH_MAX];
+                props[0] = item;
+                self.queue_set(1, &props, text);
+            }
             Parsed::DownNone => self.note_exchange(),
             Parsed::DownNet(state) => {
                 self.network_changed(state);
@@ -98,7 +110,7 @@ impl Device {
         }
         match self.owe {
             DueReply::Get { n, id } => write_get(&mut writer, n, &id, view, self.profile).ok()?,
-            DueReply::Diagnostic {
+            DueReply::Hex {
                 piid,
                 ref bytes,
                 len,

@@ -39,6 +39,7 @@ Properties and events have separate namespaces.
 | `91:32` conditional mode | W | Yes | Yes | Yes | Yes | Yes | Match generation, curve revision and starting state |
 | `91:33` conditional settings | W | Yes | Yes | Yes | Yes | No Manual | [Generation required](#5-curves-and-conditional-settings) |
 | `91:40–46` particle diagnostics | R or W | Yes | Yes | Yes | Yes | Yes | [Capture and status](PARTICLE_DIAGNOSTICS.md), active operations require a separate local grant |
+| `91:50–59` cooperative Auto | R or W | Yes | Yes | Yes | Yes | Yes | [Private companion queue](EXTERNAL_AIR.md), explicit session and opt-in |
 | `event_occured 91 1` | Event | Both keys or back | Two keys or rear | Two keys or rear | Two keys or rear | Two keys | Ask the extended host to open commissioning |
 | Wider PM2.5 after probe | R N | `3:6` to 1000 | — | — | — | — | Only 3H changes its existing wire limit |
 | `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |
@@ -57,7 +58,7 @@ request three seconds of identify feedback.
 ```text
 get_down
 down get_properties 91 2 91 3
-result 91 2 0 227 91 3 0 0
+result 91 2 0 483 91 3 0 0
 ok
 
 get_down
@@ -115,7 +116,7 @@ a fabricated zero. Check `91:3` and refresh `91:2` if a sensor becomes stale.
 ### Capability bits
 
 [HostLink::build_property_state](../mcu/crates/link-service/src/host_link/property_state.rs) builds the mask from
-the current snapshot. With a ready curve and no sensor fields the OLED value is **227** (1 + 2 + 32 + 64 + 128).
+the current snapshot. With a ready curve and no sensor fields the OLED value is **483** (1 + 2 + 32 + 64 + 128 + 256).
 
 | Mask value | Meaning | Availability |
 |---:|---|---|
@@ -127,9 +128,10 @@ the current snapshot. With a ready curve and no sensor fields the OLED value is 
 | 32 | Timer-only pairing window | All five |
 | 64 | Identify | All five |
 | 128 | [Particle diagnostics](PARTICLE_DIAGNOSTICS.md) | All five OLED profiles, independent of sensor presence and TX permission |
+| 256 | [External measurements](EXTERNAL_AIR.md) | Five OLED profiles. The bit alone never enables participation. |
 
-Typical values are 239 for H42, 243 for H43 after
-identification and 231 for H44. A stale sample removes the reading-dependent
+Typical values are 495 for H42, 499 for H43 after
+identification and 487 for H44. A stale sample removes the reading-dependent
 flags. A cached serial is hidden as soon as the frame header or version byte differs from the
 identified sensor. A confirmed replacement or MCU restart clears the old identity.
 

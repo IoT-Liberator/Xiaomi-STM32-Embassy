@@ -69,7 +69,7 @@ pub fn model_line() -> bool {
 pub fn capabilities() -> bool {
     let mut u = Unit::new(Setup::default());
     u.on();
-    // The OLED base includes passive particle diagnostics (bit 128). H44
+    // OLED includes diagnostics (128) and cooperative Auto (256). H44
     // adds the PM1.0/PM10 compatibility fields, with no fan or serial.
     // An unavailable value is distinct from
     // an unknown property, or a request to change a read-only property.
@@ -79,7 +79,7 @@ pub fn capabilities() -> bool {
     assert_eq!(u.get(91, 8), "-4001");
     assert_eq!(u.set(91, 8, "0"), -4003);
     assert_eq!(u.set(91, 2, "0"), -4002);
-    u.get(91, 2) == "231"
+    u.get(91, 2) == "487"
 }
 
 #[test]

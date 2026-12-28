@@ -23,6 +23,9 @@ pub(crate) enum Parsed {
     DownNet(NetState),
     /// `MIIO_net_change updating <percent>`, 0–100 (an extension; see `progress`).
     DownUpdating(u8),
+    /// Reserved for the companion's local queue, never a generic property RPC.
+    AirGet(u16),
+    AirSet(PropertyWrite, (u16, u16, u8)),
     DownGet {
         n: u8,
         id: [(u16, u16); BATCH_MAX],
@@ -52,6 +55,12 @@ pub(crate) enum Parsed {
 }
 
 pub(crate) fn parse(line: &[u8]) -> Parsed {
+    parse_line::<true>(line)
+}
+
+// Numeric sessions have no private companion queue. Compile its verbs out
+// so the 8 KiB controllers never reserve a second batch on the stack.
+fn parse_line<const COMPANION: bool>(line: &[u8]) -> Parsed {
     let Ok((spans, count)) = tokens(line) else {
         return Parsed::Other;
     };
@@ -68,6 +77,29 @@ pub(crate) fn parse(line: &[u8]) -> Parsed {
             None => Parsed::Other,
             Some(b"get_properties") => get(line, &spans, count),
             Some(b"set_properties") => set(line, &spans, count),
+            Some(b"air_get") if COMPANION => match get(line, &spans, count) {
+                Parsed::DownGet {
+                    n: 1,
+                    id: [(91, piid @ 50..=59), ..],
+                } => Parsed::AirGet(piid),
+                _ => Parsed::DownUnknown,
+            },
+            Some(b"air_set") if COMPANION => match set(line, &spans, count) {
+                Parsed::DownSet {
+                    n: 1,
+                    prop:
+                        [
+                            item @ PropertyWrite {
+                                siid: 91,
+                                piid: 50..=59,
+                                ..
+                            },
+                            ..,
+                        ],
+                    text,
+                } => Parsed::AirSet(item, text),
+                _ => Parsed::DownUnknown,
+            },
             Some(b"action") => action(line, &spans, count),
             Some(b"none") => exact(2, Parsed::DownNone),
             Some(b"MIIO_net_change") => net(line, &spans, count),
@@ -344,7 +376,7 @@ pub fn parse_property_request(line: &[u8]) -> Option<PropertyRequest> {
     if line.len() > crate::LINE_MAX {
         return None;
     }
-    match parse(line) {
+    match parse_line::<false>(line) {
         Parsed::DownAction { siid, aiid } => Some(PropertyRequest::Action { siid, aiid }),
         Parsed::DownGet { n, id } => Some(PropertyRequest::Get { ids: id, len: n }),
         Parsed::DownSet { n, prop, .. } => Some(PropertyRequest::Set {

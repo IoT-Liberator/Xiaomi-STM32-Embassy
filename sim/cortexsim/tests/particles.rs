@@ -123,3 +123,23 @@ mod standby {
         oled::sleep_precedes_power_down_and_wake_follows_enable,
     } }
 }
+
+/// Only the OLED controllers currently have the extended MIIO link.
+/// All five use a synthetic companion on the emulated radio UART.
+#[path = "particles/external_air.rs"]
+mod external_air;
+#[path = "particles/source_display.rs"]
+mod source_display;
+
+mod cooperative_auto {
+    crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        external_air::companion_vectors_keep_the_local_reading_private_to_its_sensor,
+        external_air::independent_expiry_and_radio_reconnection,
+        external_air::peers_do_not_recirculate_the_disappearing_maximum,
+        external_air::full_registry_under_capture_and_contact_load,
+        external_air::local_fault_and_update_override_cooperation,
+        source_display::binding_indicates_the_demand_source,
+        source_display::source_pages_and_cancellation,
+        source_display::normal_controls_keep_priority,
+    } }
+}

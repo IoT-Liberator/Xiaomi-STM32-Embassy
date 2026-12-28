@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 drv-pms.workspace = true
+external-air.workspace = true
 link-service.workspace = true
 purifier-core.workspace = true
 embassy-futures.workspace = true
