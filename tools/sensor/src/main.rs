@@ -1,9 +1,12 @@
 //! Inspect one purifier's particle UART with the authenticated MIIO LAN service.
-//! The task in mcu/apps/purifier/src/sensors/particles.rs owns the UART.
-//! The monitor arbitrates captures and driver requests. Radio writes enter at
-//! mcu/crates/link-service/src/host_link/write_service91.rs.
-//! See docs/PARTICLE_DIAGNOSTICS.md for access,
-//! companion manual priority, replay limits, examples and the JSONL export.
+//! `service.rs` checks the active-operation capability at 91:40 before SET.
+//! The current bridge advertises passive capture and keeps that capability
+//! clear. The MCU receives requests at
+//! `mcu/crates/link-service/src/host_link/write_service91.rs` with radio origin.
+//! The monitor arbitrates access to the UART owned by
+//! `mcu/apps/purifier/src/sensors/particles.rs`.
+//! See `docs/PARTICLE_DIAGNOSTICS.md` for authorization, replay limits,
+//! companion manual priority, examples and JSONL export.
 
 mod capture;
 mod lan;

@@ -1,6 +1,8 @@
 //! The device side of the link: what it is waiting for, what it owes the host and what it has
 //! reported. The caller feeds it bytes and asks it for lines; `docs/LINK_SERVICE.md` describes the
 //! exchange.
+//! `device/diagnostics.rs` validates the single-property hex transport for
+//! particle diagnostics. The caller supplies origin and authorizes operations.
 
 mod commissioning;
 mod diagnostics;

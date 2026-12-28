@@ -1,7 +1,8 @@
-//! Single-property particle diagnostics. A GET is settled into the existing
-//! pending reply, never into a report or the retained device state.
-//! The application owns the operation and authorization. See
-//! `docs/PARTICLE_DIAGNOSTICS.md` for the binary fields inside the hex string.
+//! Single-property hex transport for particle diagnostics. A GET fills its
+//! pending reply. A SET must contain one complete quoted value.
+//! In link-service, `host_link/write_service91.rs` forwards decoded SET bytes
+//! with the radio origin. The monitor in `particle-diagnostics/src/wire.rs`
+//! checks the grant. See `docs/PARTICLE_DIAGNOSTICS.md` for the binary fields.
 
 use super::{Device, DueReply};
 use crate::{EXTENSION_SERVICE, WrittenValue};

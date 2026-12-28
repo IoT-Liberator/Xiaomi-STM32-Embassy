@@ -57,6 +57,10 @@ impl Cadence {
                 intervening * INTERLEAVED_LINE_MS + RADIO_STEP_MS
             };
             if covered_ms > self.observed_ms.end() + busy_ms {
+                eprintln!(
+                    "poll gap {from}..{to} ordinals {first}..{second} max={} busy={busy_ms}",
+                    self.observed_ms.end()
+                );
                 return Err("poll window has an unaccounted gap");
             }
             if intervening == 0 && *from >= window.start && *to <= window.end {

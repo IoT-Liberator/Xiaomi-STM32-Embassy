@@ -107,7 +107,15 @@ impl Device {
             self.profile.factory_poll_ms
         };
         // A probe can select the extended cadence in the reply to this poll.
-        self.factory_poll_at = now_ms.saturating_add(period);
+        // The control task can cross a millisecond boundary between waking
+        // and sending. Keep that tick from accumulating across quiet polls.
+        // After a longer delay restart from the actual send, without a burst.
+        let base = if !self.extended && now_ms.saturating_sub(self.factory_poll_at) == 1 {
+            self.factory_poll_at
+        } else {
+            now_ms
+        };
+        self.factory_poll_at = base.saturating_add(period);
         self.extended_poll_at = now_ms.saturating_add(POLL_MS);
         self.arm(Wait::Down {
             deadline: now_ms.saturating_add(REPLY_MS),

@@ -181,3 +181,22 @@ fn a_returning_factory_radio_must_confirm_cloud_before_receiving_notifications()
         assert_eq!(pull(&mut link, &ctl, next + 1), expected);
     }
 }
+
+#[test]
+fn one_tick_of_poll_jitter_does_not_shift_the_factory_schedule() {
+    for profile in [&super::MB5, &super::VB4] {
+        let (mut link, mut ctl) = link_of(profile);
+        link.on_bytes(1, b"down none\r", &mut ctl);
+        let period = profile.wire.factory_poll_ms;
+        for due in [period, 2 * period, 3 * period] {
+            assert_eq!(pull(&mut link, &ctl, due + 1), b"get_down\r");
+            link.on_bytes(due + 2, b"down none\r", &mut ctl);
+        }
+        assert_eq!(pull(&mut link, &ctl, 4 * period), b"get_down\r");
+        link.on_bytes(4 * period + 1, b"down none\r", &mut ctl);
+        // Missing a whole period cannot cause a burst of catch-up polls.
+        assert_eq!(pull(&mut link, &ctl, 6 * period), b"get_down\r");
+        link.on_bytes(6 * period + 1, b"down none\r", &mut ctl);
+        assert_ne!(pull(&mut link, &ctl, 6 * period + 1), b"get_down\r");
+    }
+}

@@ -1,14 +1,15 @@
 //! Single full-duplex particle UART owner on the five OLED boards.
 //!
 //! Stamp the batch containing a frame's final byte before queueing it.
-//! runtime/control.rs drains these events in order. Appliance::particle_batch
+//! runtime/control.rs drains events in order. Appliance::particle_batch in lib.rs
 //! feeds particle-diagnostics::Monitor before drv_pms::Driver validates the
 //! frame and runs Cubic identification (crates/drivers/pms/src/driver.rs).
 //! The polled adapter in polled_inputs.rs uses that same driver directly.
 //! PM_STALE_MS in crates/purifier-core/src/freshness.rs applies from the
-//! original acquisition, even while the radio retains a value during sleep.
+//! original acquisition (5 s), even while the radio retains a value during sleep.
 //! In Appliance::control, outputs/particles.rs gates the silence fault during
-//! wake-up. A retained report never advances purifier-runtime/src/fresh_readings.rs.
+//! the first 14 s awake. Retained values bypass the measurement tracker in
+//! crates/purifier-runtime/src/fresh_readings.rs. The hold adds no time to it.
 //! boards/purifier-boards/src/lib.rs provides particle_recovery_ms independently
 //! of the power schedule. See sim/cortexsim/tests/particles.rs for both cases.
 //!

@@ -1,5 +1,9 @@
-//! Writes of service 91: the pairing code, identify, and the curves with their conditional mode and
-//! power changes (`docs/MIIO_EXTENSIONS.md`).
+//! Service 91 writes for pairing, identify, curves and particle diagnostics.
+//! `Device::diagnostic_write` in `miio-device/src/device/diagnostics.rs` checks
+//! the single-property SET syntax. The current UART conveys no authenticated
+//! caller origin, so this path always supplies `Origin::Radio`. The monitor
+//! in `particle-diagnostics/src/wire.rs` uses that origin for passive capture
+//! and requires a separate local grant for active operations.
 
 use miio_device::{PropertyWrite, WrittenValue, code};
 use purifier_core::{Controller, CurveReject, CurveSet};
@@ -17,7 +21,8 @@ impl HostLink {
             .then(|| self.miio.pending_text())
     }
 
-    /// A write of service 91 (MIIO_EXTENSIONS.md §3–§5).
+    /// A write of service 91. See `docs/MIIO_EXTENSIONS.md` and
+    /// `docs/PARTICLE_DIAGNOSTICS.md`.
     pub(super) fn write_service91_property(
         &mut self,
         ctl: &mut Controller,
@@ -43,8 +48,6 @@ impl HostLink {
             else {
                 return code::BAD_VALUE;
             };
-            // No authenticated origin crosses this UART. Neither a service
-            // probe nor a value supplied by the radio grants transmit rights.
             return if self.particles.as_mut().is_some_and(|sensor| {
                 sensor.write(
                     self.received_ms,
