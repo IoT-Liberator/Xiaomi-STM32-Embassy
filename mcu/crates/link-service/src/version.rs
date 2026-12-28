@@ -10,11 +10,14 @@
 //! At startup each board calls identity in `apps/purifier/src/runtime.rs`.
 //! On 3H, `boards/purifier-boards/src/boot/slot_identity.rs` reads the slot.
 //! `signed_version` in `crates/slot-image/src/lib.rs` decodes its MSIG fields.
-//! Other boards pass None because the loader does not retain the header.
+//! Both the version and the build come from that block together. Invalid
+//! metadata or a mismatched payload length returns None. Other boards pass
+//! None because the loader does not retain the header.
 //! Without a matching block, `crates/link-service/Cargo.toml` inherits the version from
 //! `mcu/Cargo.toml`. `xtask/src/cargo.rs` supplies `FIRMWARE_BUILD` from the first
 //! eight hex digits of HEAD when tracked files are clean, otherwise an empty value.
 //!
+//! `HostLink::on_bytes` and `poll_tx` in host_link.rs drive the exchange.
 //! On GET, `host_link/property_state.rs` puts the chosen fields in `Service91`.
 //! In crates/miio-device/src, `line.rs` parses the request. In `device/receive.rs`,
 //! `Wait::Down` admits a reply to the pending get_down poll. `device/downlink.rs`
