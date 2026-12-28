@@ -11,7 +11,9 @@ use crate::{
     DeviceState, EXTENSION_SERVICE, POLL_MS, REPLY_MS, SERVICE91_REPORT_MIN_MS, TIME_RETRY_MS,
 };
 
-const CONTROL_PASS_MS: u64 = 5;
+// The factory radio traces sample polls every 20 ms. A task
+// delayed within that slot must retain its phase for the next poll.
+const FACTORY_SLOT_MS: u64 = 20;
 
 impl Device {
     pub(super) fn send_model(&mut self, now_ms: u64, out: &mut [u8]) -> Option<usize> {
@@ -109,11 +111,11 @@ impl Device {
             self.profile.factory_poll_ms
         };
         // A probe can select the extended cadence in the reply to this poll.
-        // The control task can be one control pass late while servicing I/O.
-        // Do not accumulate that delay across quiet factory polls. After a
-        // longer interruption restart from this send without a catch-up burst.
+        // A redraw can span several control passes. Advance from the
+        // scheduled instant, unless a whole slot was lost to other traffic.
+        // In that case restart here without a catch-up burst.
         let base =
-            if !self.extended && now_ms.saturating_sub(self.factory_poll_at) <= CONTROL_PASS_MS {
+            if !self.extended && now_ms.saturating_sub(self.factory_poll_at) < FACTORY_SLOT_MS {
                 self.factory_poll_at
             } else {
                 now_ms

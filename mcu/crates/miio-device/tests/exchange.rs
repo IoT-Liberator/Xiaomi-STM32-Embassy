@@ -293,8 +293,8 @@ fn a_refused_extended_report_waits_before_the_next_one() {
 }
 
 #[test]
-fn factory_poll_absorbs_one_control_pass_but_never_catches_up_after_a_longer_pause() {
-    for (late, shift) in [(5, 0), (6, 6)] {
+fn factory_poll_keeps_its_phase_within_a_radio_slot_and_restarts_after_a_missed_slot() {
+    for (late, shift) in [(5, 0), (6, 0), (14, 0), (19, 0), (20, 20), (200, 200)] {
         let mut device = device();
         let view = view();
         ready(&mut device, &view);
