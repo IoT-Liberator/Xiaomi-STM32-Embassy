@@ -50,6 +50,37 @@ companion stores. This run covered the upgrade and immediate readback only.
 It did not exercise restoration, long-term operation or fault injection.
 The local build is outside the release table below.
 
+## One-hour run on a 3H and a 4 Pro, 28–29 December 2026
+
+One unit per model updated from `0.9.4+d941ba40` to `0.9.4+ac58973f` over
+the LAN. The ESP32 stayed on 0.9.4. Both companions retained their original
+MCU backup and reported `result=0` and `boot=4`. The 4 Pro still reported
+99% transfer progress. The monitoring computer slept during that transfer.
+The original polling session timed out. A fresh connection confirmed the
+expected build and CRC before the observation period began.
+
+Each unit answered 61 polls spanning more than one hour. All polls returned
+the same build, CRC, power state, mode, filter percentage and last stop
+(`91:7` was `1,3,5`, an update). Both fault readings stayed at zero.
+ESP32 uptime increased throughout. No restart was observed. Sampling once
+a minute cannot rule out every transient between polls.
+
+| Model | `91:4` bytes, CRC-32 | Measured RPM | Target RPM | Largest paired difference | Filter life | PM2.5 (µg/m³) | Temperature (°C) | RH |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 3H | `202872,2e8600d4` | 390–395 | 392 | 3 RPM | 83% | 4–5 | 24.9–25.1 | 43% |
+| 4 Pro | `227324,cb1c4e62` | 491–495 | 491–493 | 4 RPM | 77% | 2–4 | 23.4–24.1 | 51–56% |
+
+The devices ran the signed files before the merge. After the merge,
+a clean build of the same source commit on the main branch reproduced both
+unsigned packages byte for byte. The two later changes on the merged branch
+affected simulator tests only.
+
+The signed files used for this run have the following SHA-256 digests.
+The release table below identifies the packer output before signing.
+
+- `mb3.signed.bin` — `ecd39f97e80cb16351fcfda34028760b996d44855f53750274ddc13fd0a04e4a`
+- `vb4.signed.bin` — `c5a1e462a40753aa795e53eb7a7e5933bad8e13293e8a0676403c9c97dea2896`
+
 ## Files for a release
 
 A release carries a file only if that very file ran on a real unit of its model.
@@ -61,13 +92,15 @@ refuses every other file. All models are built and simulated in [CI](CI.md) all 
 | Model | Selector | Version | Commit | Bytes | SHA-256 |
 |---|---|---|---|---:|---|
 | 3H | `mb3` | 0.9.4 | `d4c6150b4d4d362eb12e030e5eea318ac4d90fa5` | 202776 | `9214b4f354cc4a3c1b15117d3d492ee0b68bed3717159d4232e2ad394856df68` |
+| 3H | `mb3` | 0.9.4 | `ac58973fc03e2ab472083274deace3fdc3c47f8e` | 202872 | `8404d96d51d111d7add4974a5b1044eb41edd7773ddcd3f466cf146e67caf122` |
 | Elite | `meb1` | — | — | — | — |
 | 4 | `mb5` | — | — | — | — |
 | 4 Pro | `vb4` | 0.9.3 | `6a6e8e9ee68297a29b27f7f621ae667bb3b901d0` | 227330 | `323143155f4d4407b4bde273599b84b6914b66135367bdbde1a0702d27e31d1e` |
 | 4 Pro | `vb4` | 0.9.4 | `d4c6150b4d4d362eb12e030e5eea318ac4d90fa5` | 227330 | `d2514ff1e568a6d72bbdb317dc813a4683d6c3caa6609725413a99020ac7ea33` |
+| 4 Pro | `vb4` | 0.9.4 | `ac58973fc03e2ab472083274deace3fdc3c47f8e` | 227330 | `c0130804ac8e3130e86bb13523cfbe14aad50493ffa3feb5958b223fd8e59a46` |
 | Smartmi | `za1` | — | — | — | — |
 
-- **3H, 0.9.4**: sent over the local network by the companion to two units with an earlier
+- **3H, 0.9.4+d4c6150b**: sent over the local network by the companion to two units with an earlier
   Rust firmware on 25 December 2026. The original loader took it at the first
   attempt in 47 s on each unit. `91:5` names this file, and `91:4` the length and CRC of its signed
   copy, which differs in the first 136 bytes: CRC and signature. Fan at its target speed,
@@ -79,7 +112,7 @@ refuses every other file. All models are built and simulated in [CI](CI.md) all 
 - **4 Pro, 0.9.3**: taken by the original loader over `miIO.ota`. It ran with the original
   ESP32 firmware and with the companion's 0.9.3. This file was built from the
   sources of the commit before it was made, so its `91:5` names no commit.
-- **4 Pro, 0.9.4**: sent over the local network by the companion, which has it signed, and
+- **4 Pro, 0.9.4+d4c6150b**: sent over the local network by the companion, which has it signed, and
   taken by the original loader at the first attempt in 74 s on 25 December
   2026. `91:4` and `91:5` name this file. Fan at its target speed, particle sensor, temperature
   and humidity answer without a fault, and the stored settings and the filter's life are kept.
