@@ -122,6 +122,8 @@ impl Profile {
                 compare,
             )
         } else {
+            // Compare this product's transfer and UART contract. A hardware
+            // reference used for register tests could select another revision.
             let p = Product::by_id(self.id).ok_or("missing simulator profile")?;
             let options = ProductOptions {
                 pms_control: true,

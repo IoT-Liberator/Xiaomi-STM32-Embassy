@@ -15,8 +15,8 @@ fn setup() -> (Cycle, Controller, HostLink) {
     (
         Cycle::new(
             0,
-            purifier_boards::PM_STALE_MS,
-            purifier_boards::TH_STALE_MS,
+            purifier_core::freshness::PM_STALE_MS,
+            purifier_core::freshness::TH_STALE_MS,
         ),
         ctl,
         HostLink::new(Identity::default(), 0, purifier_profiles::Model::Mb3),
@@ -143,8 +143,8 @@ fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
         let mut ctl = Controller::for_profile(initial, product.speeds).unwrap();
         let mut cycle = Cycle::new(
             0,
-            purifier_boards::PM_STALE_MS,
-            purifier_boards::TH_STALE_MS,
+            purifier_core::freshness::PM_STALE_MS,
+            purifier_core::freshness::TH_STALE_MS,
         );
         assert!(
             cycle
@@ -279,8 +279,8 @@ fn auto_uses_fresh_pm_during_warmup_then_uses_the_mean_and_recovers_after_silenc
     let mut link = HostLink::new(Identity::default(), 0, MEB1.model);
     let mut cycle = Cycle::new(
         0,
-        purifier_boards::PM_STALE_MS,
-        purifier_boards::TH_STALE_MS,
+        purifier_core::freshness::PM_STALE_MS,
+        purifier_core::freshness::TH_STALE_MS,
     );
     let reading = |now, pm| Inputs {
         pm: Some((now, pm)),
@@ -356,8 +356,8 @@ fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
     let mut link = HostLink::new(Identity::default(), 0, VB4.model);
     let mut cycle = Cycle::new(
         0,
-        purifier_boards::PM_STALE_MS,
-        purifier_boards::TH_STALE_MS,
+        purifier_core::freshness::PM_STALE_MS,
+        purifier_core::freshness::TH_STALE_MS,
     );
     let reading = |now, pm| Inputs {
         pm: Some((now, pm)),

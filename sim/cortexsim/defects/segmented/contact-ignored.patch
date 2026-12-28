@@ -4,4 +4,4 @@
          previous = tick;
 -        state.contact(high(BOARD.door));
 +        state.contact(false);
-         state.particles(inputs.particles(now, pms.receive()));
+         state.particles(inputs.particles(now, particle_uart.receive()));

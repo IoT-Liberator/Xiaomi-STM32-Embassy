@@ -1,12 +1,8 @@
-//! Interrupt-driven PM sensor reception in thread mode.
-//! The parser in `crates/drivers/pms/src/lib.rs` checks the frame. Only a
-//! complete reading enters `PM_READING`. In `runtime/control.rs`, `run`
-//! consumes the sample and `update_demand` publishes the resulting RPM.
-//! `crates/purifier-runtime/src/fresh_readings.rs` uses `Fresh` from
-//! `crates/purifier-core/src/air.rs` to expire a sample at PM_STALE_MS.
-//! `crates/purifier-sensors/src/pm.rs` timestamps the completed frame.
-//! `sim/cortexsim/tests/particles/frames.rs` exercises corruption and silence.
-//! The shared checksum and resynchronisation test is in `sim/cortexsim/tests/particles.rs`.
+//! The 3H particle sensor task. `Receiver::receive` in
+//! `crates/purifier-sensors/src/pm.rs` validates and timestamps a complete
+//! measurement before `PM_READING` hands it to `runtime/control.rs`.
+//! H43 identity answers use a separate parser and retain the acquisition
+//! time of the last measurement when its serial number becomes available.
 use drv_pms::{
     Kind,
     cubic::{self, AnswerParser, Identity},
@@ -130,8 +126,8 @@ pub async fn pm_task(
                     coarse: CoarseIndex::from_frame(&reading),
                     display_pm10: reading.physical_pm10(),
                     particles: Particles {
-                        pm1: reading.pm1(),
-                        pm10: reading.pm10(),
+                        pm1: reading.compatibility_pm1(),
+                        pm10: reading.compatibility_pm10(),
                         fan: reading.fan_speed(),
                         serial: identity.serial.filter(|_| kind == Kind::H43),
                         kind: Some(kind.header()),

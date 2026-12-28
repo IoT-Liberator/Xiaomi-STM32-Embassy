@@ -1,5 +1,5 @@
 //! Nonblocking reply transmission keeps the contact sampling loop running.
-pub use crate::stm32f030::uart::Uart as Radio;
+use crate::stm32f030::uart::Uart;
 use miot_session::{Frame, Link, Reports};
 use purifier::{Appliance, SegmentPanel};
 
@@ -16,7 +16,7 @@ impl Reply {
     #[inline(never)]
     pub fn service(
         &mut self,
-        radio: &Radio,
+        radio: &Uart,
         link: &mut Link,
         reports: &mut Reports<Appliance<SegmentPanel>>,
         now: u64,
@@ -32,7 +32,7 @@ impl Reply {
         self.offset = 0;
     }
 
-    fn sending(&mut self, radio: &Radio) -> bool {
+    fn sending(&mut self, radio: &Uart) -> bool {
         let Some(frame) = &self.pending else {
             return false;
         };

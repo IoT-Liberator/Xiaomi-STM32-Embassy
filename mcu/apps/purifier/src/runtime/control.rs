@@ -10,7 +10,7 @@
 #[cfg(not(hardware = "mb3"))]
 use crate::{
     MODEL, motor, note,
-    sensors::particles::PARTICLES,
+    sensors::particles::{PARTICLES, ParticleInput},
     storage,
     ui::{display::DISPLAY, keys::read_panel},
 };
@@ -215,10 +215,13 @@ pub(super) async fn run(
         #[cfg(not(hardware = "mb3"))]
         let snap = {
             for _ in 0..64 {
-                let Ok((at, byte)) = PARTICLES.try_receive() else {
+                let Ok(input) = PARTICLES.try_receive() else {
                     break;
                 };
-                app.particle_byte(at, byte);
+                match input {
+                    ParticleInput::Byte { at_ms, byte } => app.particle_byte(at_ms, byte),
+                    ParticleInput::UartError => app.particle_uart_error(),
+                }
             }
             if let Some((at, reading)) = climate {
                 app.climate(at, reading);

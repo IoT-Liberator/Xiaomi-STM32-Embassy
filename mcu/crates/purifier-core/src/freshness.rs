@@ -1,8 +1,12 @@
-//! Age of a measurement: a value counts only while it is fresh.
+//! Lifetimes of particle and climate measurements on all purifier boards.
+//! For particles the clock starts with the last byte of a valid frame.
+//! The OLED control cycle tracks PM2.5 and the index separately so a
+//! planned radio hold cannot keep an Auto floor alive. Segment controllers
+//! age both channels as one sample in `apps/purifier/src/polled_inputs.rs`.
 use crate::Instant;
 use core::num::NonZeroU32;
 
-/// Maximum age of a particle sample, measured from frame completion.
+/// A particle sample expires at this age, measured from frame completion.
 pub const PM_STALE_MS: NonZeroU32 = NonZeroU32::new(5000).expect("positive particle lifetime");
 /// Climate samples have their own validity interval, independent of the PM stream.
 pub const TH_STALE_MS: NonZeroU32 = NonZeroU32::new(5000).expect("positive climate lifetime");
@@ -25,9 +29,9 @@ impl<T: Copy> Fresh<T> {
     pub fn clear(&mut self) {
         self.reading = None;
     }
-    /// Replace the latest reading.
-    pub fn update(&mut self, now: Instant, value: T) {
-        self.reading = Some((now, value));
+    /// Replace the latest reading with its source timestamp.
+    pub fn update(&mut self, at: Instant, value: T) {
+        self.reading = Some((at, value));
     }
     /// Return the reading while its age is below the limit; backwards time has age zero.
     #[must_use]

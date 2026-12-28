@@ -1,4 +1,8 @@
-//! Product-selected UI, transport and link notifications. The bus stays in the board.
+//! OLED state, panel transport and link notifications. The board owns the bus.
+//! [`live_status`] selects the bar from the current readings. Both
+//! `apps/purifier/src/ui/effects.rs::publish_panel` on 3H and
+//! `ProductPanel::status_from_link` here use that selection. The segment
+//! levels are drawn by `air_bar` in `crates/ui/src/ui.rs`. Paths start at mcu/.
 use super::{Effect, HeldKey, Hold, Screen};
 use crate::{
     Function, HoldAction, NetUi, Note, Overlay, Profile, SecondaryReading, Status, Ui,

@@ -432,6 +432,46 @@ fn every_board_tells_what_its_particle_sensor_sends() {
 }
 
 #[test]
+fn particle_uart_error_cannot_complete_a_frame_across_the_gap() {
+    for model in [Meb1, Mb5, Vb4, Za1] {
+        let mut a = unit(model, Mode::Auto, 0, 1);
+        a.step(0, 0, 0);
+        // Start after wake-up, while the power schedule expects fresh data.
+        frame(&mut a, 15_000, 20, 8, 0);
+        assert_eq!(a.step(15_000, 0, 0).snapshot.pm25, Some(20));
+
+        // The two prefixes have the same sum. Joining the first prefix to
+        // the second suffix would pass the checksum despite the lost bytes.
+        let mut words = [0; 13];
+        words[1..4].copy_from_slice(&[100, 80, 9]);
+        let first = encode(Reading::from_words(Kind::H44, words));
+        words[1..4].copy_from_slice(&[120, 60, 19]);
+        let second = encode(Reading::from_words(Kind::H44, words));
+        for &byte in &first[..10] {
+            a.particle_byte(19_899, byte);
+        }
+        a.particle_uart_error();
+        for &byte in &second[10..] {
+            a.particle_byte(19_901, byte);
+        }
+        assert_eq!(a.step(19_999, 0, 0).snapshot.pm25, Some(20), "{model:?}");
+        assert_eq!(a.link().model_state.coarse, Some(8), "{model:?}");
+        assert_eq!(a.step(20_000, 0, 0).snapshot.pm25, None, "{model:?}");
+        assert_eq!(a.link().model_state.coarse, None, "{model:?}");
+
+        // A complete later frame uses the timestamp of its final byte.
+        for &byte in &second[..31] {
+            a.particle_byte(20_001, byte);
+        }
+        a.particle_byte(20_010, second[31]);
+        assert_eq!(a.step(20_100, 0, 0).snapshot.pm25, Some(120), "{model:?}");
+        assert_eq!(a.link().model_state.coarse, Some(19), "{model:?}");
+        assert_eq!(a.step(25_009, 0, 0).snapshot.pm25, Some(120), "{model:?}");
+        assert_eq!(a.step(25_010, 0, 0).snapshot.pm25, None, "{model:?}");
+    }
+}
+
+#[test]
 fn sleeping_sensor_keeps_the_radio_value_but_never_renews_the_auto_index() {
     for model in [Meb1, Mb5, Vb4, Za1] {
         let mut a = unit(model, Mode::Auto, 0, 1);

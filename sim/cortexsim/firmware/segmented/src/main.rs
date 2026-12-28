@@ -5,6 +5,8 @@
 //! In mcu/apps/purifier/src/, segment_keys.rs turns physical releases into
 //! requests. See impl Appliance<SegmentPanel> in lib.rs for contact, stall,
 //! power and the resulting motor clock. miot/telemetry.rs schedules reports.
+//! In run(), particle_uart feeds PolledInputs independently of radio_uart.
+//! Each board selects both ports. See registers.rs for TIM6 and the fan timer.
 //! No transfer header, installer, loader entry, EEPROM writes or hardware target.
 #![no_std]
 #![no_main]
@@ -23,6 +25,7 @@ use purifier_boards::MB4A as BOARD;
 #[cfg(feature = "rmb1")]
 use purifier_boards::RMB1 as BOARD;
 use registers::{high, read, ticks, waveform};
+use stm32f030::uart::Uart;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn reset() -> ! {
@@ -51,9 +54,9 @@ fn run() -> ! {
     if let Some(pin) = BOARD.held_low {
         registers::output(pin, false);
     }
-    let uart = radio::Radio::start(BOARD.radio_uart);
+    let radio_uart = Uart::start(BOARD.radio_uart);
     let mut reply = radio::Reply::default();
-    let pms = radio::Radio::start(BOARD.pms_uart);
+    let particle_uart = Uart::start(BOARD.pms_uart);
     let mut state = Appliance::with_segments(&BOARD);
     let mut sensor = BOARD.climate.map(climate::Sensor::new);
     let mut panel = None;
@@ -69,7 +72,7 @@ fn run() -> ! {
         now += u64::from(tick.wrapping_sub(previous));
         previous = tick;
         state.contact(high(BOARD.door));
-        state.particles(inputs.particles(now, pms.receive()));
+        state.particles(inputs.particles(now, particle_uart.receive()));
         inputs.feedback(&mut state, now, high(BOARD.fg), hz != 0);
         state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
         let demand = state.clock_hz(now, &mut inputs);
@@ -88,7 +91,7 @@ fn run() -> ! {
             }
             refresh = now + 50;
         }
-        reply.service(&uart, &mut link, &mut reports, now, &mut state);
+        reply.service(&radio_uart, &mut link, &mut reports, now, &mut state);
     }
 }
 fn halt() -> ! {

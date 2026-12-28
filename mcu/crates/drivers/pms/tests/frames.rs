@@ -221,8 +221,8 @@ fn a_recorded_h42_frame_gives_all_its_values() {
     assert_eq!(r.kind(), Kind::H42);
     assert_eq!(r.pm25(), 20);
     assert_eq!(r.reported_pm25(), 12);
-    assert_eq!(r.pm1(), Some(14));
-    assert_eq!(r.pm10(), Some(20));
+    assert_eq!(r.compatibility_pm1(), Some(14));
+    assert_eq!(r.compatibility_pm10(), Some(20));
     assert_eq!(r.physical_pm10(), Some(20));
     assert_eq!(r.fan_speed(), Some(656));
     assert_eq!((r.version(), r.error()), (0x9A, 0));
@@ -235,7 +235,10 @@ fn an_h43_frame_reports_only_pm25() {
     let r = decode(&wire(0x43, words)).unwrap();
     assert_eq!(r.pm25(), 2300);
     assert_eq!(r.reported_pm25(), 2300);
-    assert_eq!((r.pm1(), r.pm10(), r.fan_speed()), (None, None, None));
+    assert_eq!(
+        (r.compatibility_pm1(), r.compatibility_pm10(), r.fan_speed()),
+        (None, None, None)
+    );
     assert_eq!(r.physical_pm10(), None);
     assert_eq!((r.version(), r.error()), (0x80, 0));
 }
@@ -246,7 +249,10 @@ fn an_h44_frame_has_the_layout_of_the_manual() {
     let words = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0x0102];
     let r = decode(&wire(0x44, words)).unwrap();
     assert_eq!(r.words(), &words);
-    assert_eq!((r.pm1(), r.pm25(), r.pm10()), (Some(1), 2, Some(3)));
+    assert_eq!(
+        (r.compatibility_pm1(), r.pm25(), r.compatibility_pm10()),
+        (Some(1), 2, Some(3))
+    );
     assert_eq!(r.physical_pm10(), None);
     assert_eq!(r.fan_speed(), None);
     assert_eq!((r.version(), r.error()), (1, 2));

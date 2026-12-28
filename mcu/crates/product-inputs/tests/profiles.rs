@@ -242,6 +242,32 @@ fn answer(cmd: u8, data: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn a_receive_error_discards_an_incomplete_h43_identity_answer() {
+    let mut rx = Particles::new(Mb5);
+    feed(&mut rx, frame(Kind::H43, 30, 0, 0)).unwrap();
+    let serial = answer(0x1F, &[0, 1, 0, 2, 0, 3, 0, 4, 0, 5]);
+    assert_eq!(rx.line(0).send, Some([0x11, 1, 0x1E, 0xD0]));
+    for byte in answer(0x1E, b"PM V3") {
+        assert_eq!(rx.push(byte), None);
+    }
+    assert_eq!(rx.line(1).send, Some([0x11, 1, 0x1F, 0xCF]));
+    for &byte in &serial[..5] {
+        assert_eq!(rx.push(byte), None);
+    }
+    rx.reset();
+    for &byte in &serial[5..] {
+        assert_eq!(rx.push(byte), None);
+    }
+    assert_eq!(rx.serial(), None);
+    assert_eq!(rx.line(2).send, None);
+    for byte in serial {
+        assert_eq!(rx.push(byte), None);
+    }
+    assert_eq!(rx.serial(), Some([1, 2, 3, 4, 5]));
+    assert_eq!(rx.line(3).send, Some([0x11, 1, 7, 0xE7]));
+}
+
+#[test]
 fn an_h43_sensor_is_asked_once_and_its_calibration_taken_out() {
     for model in [Mb3, Mb5, Vb4] {
         let mut rx = Particles::new(model);

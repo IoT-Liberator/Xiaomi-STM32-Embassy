@@ -1,7 +1,11 @@
 //! Frames of the particle sensors, found in a byte stream.
-//! The 3H uses `decode` directly through `Parser`. The low length byte
-//! must be 0x1C. Both bytes contribute to the checksum. For other OLED
-//! boards, product-inputs/src/particles.rs also requires a zero high byte.
+//! [`Parser::push_measurement`] checks framing, checksum and sensor status.
+//! [`LengthCheck`] controls the high length byte. A framing or checksum
+//! failure advances the search by one byte. A complete frame with a
+//! rejected status is consumed without renewing the measurement.
+//! [`Reading::compatibility_pm10`] supplies the numeric field for Matter.
+//! [`Reading::physical_pm10`] requires a known mass layout. H44's separate
+//! Auto index is decoded by `crates/purifier-sensors/src/pm.rs`.
 //! [`stock_h42`] is the conversion for header-0x42 sensors on every board.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -92,7 +96,7 @@ impl Reading {
         self.words.get(i).copied().unwrap_or(0)
     }
     /// Whether this kind supplies the PM1.0 and PM10 compatibility fields.
-    const fn full(&self) -> bool {
+    const fn has_compatibility_fields(&self) -> bool {
         matches!(self.kind, Kind::H42 | Kind::H44)
     }
     /// Raw PM2.5 at CF=1 (word 1, bytes 6–7), µg/m³; every kind sends it. Use
@@ -104,15 +108,15 @@ impl Reading {
     /// Word 0 for service 91:10. H42 supplies CF=1 PM1.0 in µg/m³.
     /// H44 supplies the same word for compatibility. H43 returns `None`.
     #[must_use]
-    pub fn pm1(&self) -> Option<u16> {
-        self.full().then(|| self.word(0))
+    pub fn compatibility_pm1(&self) -> Option<u16> {
+        self.has_compatibility_fields().then(|| self.word(0))
     }
     /// Word 2 for service 91:11. H42 supplies CF=1 PM10 in µg/m³.
     /// H44 supplies the same word for compatibility. H43 returns `None`.
     /// Use [`Reading::physical_pm10`] when a qualified mass reading is required.
     #[must_use]
-    pub fn pm10(&self) -> Option<u16> {
-        self.full().then(|| self.word(2))
+    pub fn compatibility_pm10(&self) -> Option<u16> {
+        self.has_compatibility_fields().then(|| self.word(2))
     }
     /// Physical PM10 at CF=1, µg/m³, from a frame with a known layout.
     /// A generic H44 header does not establish the concentration layout.

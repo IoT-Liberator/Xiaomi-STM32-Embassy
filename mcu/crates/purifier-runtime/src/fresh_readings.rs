@@ -1,10 +1,13 @@
-//! The last PM2.5 and climate readings, which expire when their sensor falls silent.
-//! Appliance::new in apps/purifier/src/lib.rs passes PM_STALE_MS and TH_STALE_MS
-//! from crates/purifier-core/src/air.rs to Cycle::new. Fresh::current there
-//! checks the sample timestamp, so a delayed consumer cannot extend its life.
+//! Expiry of PM2.5 and climate data reported by the OLED runtime.
+//! `Appliance::new` in `apps/purifier/src/lib.rs` passes `PM_STALE_MS` and
+//! `TH_STALE_MS` from `crates/purifier-core/src/freshness.rs` to `Cycle::new`.
+//! `Fresh::current` compares the supplied timestamp to the current time.
+//! The buffered OLED path can retain a reporting value during planned sensor
+//! sleep and wake-up. `CurveRun::step` in `curve_run.rs` excludes that value
+//! from Auto's PM2.5 history using `Inputs::pm_held`.
 use crate::Inputs;
 use core::num::NonZeroU32;
-use purifier_core::{Instant, Pm25Tracker, air::Fresh};
+use purifier_core::{Fresh, Instant, Pm25Tracker};
 
 pub(super) struct Sensors {
     tracker: Pm25Tracker,

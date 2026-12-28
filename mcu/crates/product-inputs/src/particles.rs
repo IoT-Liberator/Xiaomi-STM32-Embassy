@@ -1,4 +1,7 @@
-//! Particle readings from the OLED purifiers' common UART frame formats.
+//! Decode particle measurements for the OLED purifiers. `Particles::push`
+//! delegates measurement framing and resynchronisation to `drv_pms::Parser`
+//! in `crates/drivers/pms/src/lib.rs`. This path requires both length bytes
+//! to match 0x001C. H43 identity exchanges use the separate `AnswerParser`.
 use super::Model;
 use drv_pms::{
     Kind, Parser,
@@ -14,9 +17,9 @@ pub struct Sample {
     pub pm25: u16,
     /// Unitless coarse-particle index, only when present and usable.
     pub coarse: Option<CoarseIndex>,
-    /// Service 91:10 compatibility value from [`drv_pms::Reading::pm1`].
+    /// Service 91:10 compatibility value from [`drv_pms::Reading::compatibility_pm1`].
     pub pm1: Option<u16>,
-    /// Service 91:11 compatibility value from [`drv_pms::Reading::pm10`].
+    /// Service 91:11 compatibility value from [`drv_pms::Reading::compatibility_pm10`].
     pub pm10: Option<u16>,
     /// H42 PM10 in µg/m³ from [`drv_pms::Reading::physical_pm10`].
     pub display_pm10: Option<u16>,
@@ -132,9 +135,11 @@ impl Particles {
         line
     }
 
-    /// Discard partial UART data after a receive error.
+    /// Discard partial UART data, including an incomplete H43 answer. Keep
+    /// the current question and previously validated sensor identity.
     pub fn reset(&mut self) {
         self.parser.reset();
+        self.answers.reset();
     }
 
     /// Consume one byte. Malformed lengths and bad sums never refresh a sample.
@@ -183,8 +188,8 @@ impl Particles {
         Some(Sample {
             pm25,
             coarse: CoarseIndex::from_frame(&frame),
-            pm1: frame.pm1(),
-            pm10: frame.pm10(),
+            pm1: frame.compatibility_pm1(),
+            pm10: frame.compatibility_pm10(),
             display_pm10: frame.physical_pm10(),
             fan: frame.fan_speed(),
         })

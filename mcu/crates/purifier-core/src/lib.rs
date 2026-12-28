@@ -39,8 +39,8 @@ pub use controller::*;
 pub use hz_speed_table::*;
 pub use settings::*;
 
-pub mod air;
-pub use air::{Fresh, Pm25Tracker};
+pub mod freshness;
+pub use freshness::{Fresh, Pm25Tracker};
 
 pub mod standstill;
 pub use standstill::Standstill;

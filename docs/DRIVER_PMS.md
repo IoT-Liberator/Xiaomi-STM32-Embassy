@@ -45,9 +45,22 @@ receiver's conservative policy. The meaning of nonzero H43 status remains
 unconfirmed. H44 uses that byte for layout selection. The raw parser retains
 the status for diagnostics.
 
-The [shared tracker](../mcu/crates/purifier-runtime/src/fresh_readings.rs)
-expires a reading at five seconds. On OLED units at expiry, or after five seconds
-without a first sample, bit 2 of `91:3` is set. A valid frame clears it. Corrupt frames never supply a new sample.
+When a UART read returns an error, the OLED receiver discards an unfinished
+frame or H43 identity reply. The last complete sample keeps its original
+timestamp. The [buffered task](../mcu/apps/purifier/src/sensors/particles/buffered.rs)
+queues errors in byte order so a pending prefix cannot join a later suffix.
+[Host replay](../mcu/apps/purifier/tests/replay.rs) exercises two fragments
+that would pass the checksum if joined.
+
+The buffered driver in `embassy-stm32` 0.6.0 handles peripheral errors in
+its interrupt handler without returning them from `read`. For such losses
+the parser relies on framing and checksum alone. A matching checksum cannot
+prove stream continuity.
+
+The [shared lifetime](../mcu/crates/purifier-core/src/freshness.rs) is five
+seconds. On OLED units the [tracker](../mcu/crates/purifier-runtime/src/fresh_readings.rs)
+marks a missing or expired PM2.5 reading. Where the sensor is expected to
+be awake, the controller reports bit 2 of `91:3`. A valid frame clears it.
 The [coarse index](../mcu/crates/purifier-runtime/src/cycle.rs) has a
 separate tracker with the same interval. A valid frame without an index
 clears it immediately. Stored radio values cannot refresh the control mean,

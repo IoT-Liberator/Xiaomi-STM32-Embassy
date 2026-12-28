@@ -1,5 +1,7 @@
 //! Apply the independent touch panel's effects on the control task.
 //! The mailbox carries the resulting state back to the display and indicators.
+//! In `publish_panel`, 3H uses the same `live_status` as the other OLED
+//! boards. See `mcu/crates/ui/src/panel/product.rs` for particle channels.
 use purifier::Appliance;
 
 pub(crate) fn consume(

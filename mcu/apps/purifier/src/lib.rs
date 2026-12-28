@@ -126,7 +126,7 @@ impl ParticleFrame {
         let age = now_ms.saturating_sub(self.at_ms);
         self.sample
             .display_pm10
-            .filter(|_| age < u64::from(purifier_core::air::PM_STALE_MS.get()))
+            .filter(|_| age < u64::from(purifier_core::freshness::PM_STALE_MS.get()))
     }
 }
 
@@ -232,7 +232,7 @@ impl Appliance {
         let p = product(model);
         let mut link = HostLink::new(identity, now, model);
         outputs_allowed(model, &mut link);
-        use purifier_core::air::{PM_STALE_MS, TH_STALE_MS};
+        use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
         let io = Oled {
             link,
             model,
@@ -387,8 +387,9 @@ impl Appliance {
         self.io.link.on_bytes(now, bytes, &mut self.ctl);
     }
 
-    /// Timestamp at checksum completion, independently of host polling.
-    pub fn particle_byte(&mut self, now: u64, byte: u8) {
+    /// Decode one received UART byte. A complete sample takes the reception
+    /// timestamp of the batch that contained its final byte.
+    pub fn particle_byte(&mut self, at_ms: u64, byte: u8) {
         if let Some(value) = self.io.pm.push(byte) {
             self.io.extra = link_service::Particles {
                 pm1: value.pm1,
@@ -397,11 +398,17 @@ impl Appliance {
                 ..self.io.extra
             };
             self.io.latest = Some(ParticleFrame {
-                at_ms: now,
+                at_ms,
                 sample: value,
             });
             self.io.unread_frame = true;
         }
+    }
+
+    /// Discard incomplete input when the UART reports a receive error. The
+    /// last complete sample keeps its original timestamp and expiry.
+    pub fn particle_uart_error(&mut self) {
+        self.io.pm.reset();
     }
 
     /// A failed transaction leaves the previous sample to expire.
@@ -409,7 +416,7 @@ impl Appliance {
         self.io.climate = Some((now, reading));
     }
 
-    /// Apply the contact history and the latest sample from the motor executor.
+    /// Consume pending sensor readings and apply the motor executor's feedback.
     pub fn control(&mut self, now_ms: u64, contacts: u8, feedback: Feedback) -> Decision {
         let mut supervisor = feedback.supervisor;
         supervisor.now.door_open = contacts != 0;
@@ -427,8 +434,10 @@ impl Appliance {
         self.io.extra.serial = self.io.pm.serial();
         self.io.extra.kind = self.io.pm.kind().map(drv_pms::Kind::header);
         let frame = self.io.take_particle_frame();
-        // Keep the factory radio's last PM2.5 during planned sensor sleep.
-        // Auto and secondary channels only consume real frame timestamps.
+        // Keep the radio's last PM2.5 until the power schedule expects a new
+        // frame. pm_held keeps this reporting value out of the Auto mean and
+        // leaves the coarse index on its own expiry. Physical PM10 on the OLED
+        // also expires from the frame timestamp in ParticleFrame::display_pm10.
         let retained_pm25 =
             frame.is_none() && !self.io.sensor.awaited(now_ms) && self.io.latest.is_some();
         let inputs = Inputs {

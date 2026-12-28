@@ -18,6 +18,23 @@ use slot_image::{Error, crc, word};
 /// a [Hardware] design. This registry selects executable purifier images.
 /// An appliance that keeps its original MCU firmware has no entry here.
 ///
+/// # Which selector does the simulator use?
+///
+/// A revision can reuse a board without inheriting its radio identity.
+/// For example, a hypothetical `mb5r` with the electronics of `mb5` would
+/// have `model.id() == "mb5r"` and `model.hardware().reference().id() == "mb5"`.
+///
+/// | Consumer | Lookup for that revision |
+/// | --- | --- |
+/// | Build output and MIIO profile | Exact `mb5r` selector |
+/// | `xtask sim` suites and `check_elf` register expectations | [Hardware::reference] → `mb5` |
+/// | Packed scenarios (`sim/cortexsim/tests/harness/image.rs`) | `board_id()` → independent expected board → `mb5` |
+/// | Transfer comparison (`sim/comparison/purifiers/main.rs`) | `Product::by_id(self.id)` → exact `mb5r` in the pinned CortexSim registry |
+///
+/// The comparison must identify the right reference image and UART contract.
+/// An unknown transfer selector cannot fall back to the shared board.
+/// The 3H slot harness loads by hardware and still checks the exact identity.
+///
 /// # Adding a model on existing hardware
 ///
 /// For a product with the 4's electronics, EEPROM, panel, controls and loader,
@@ -43,10 +60,9 @@ use slot_image::{Error, crc, word};
 /// * `sim/cortexsim/tests/functions/model_expectations.md` — add the column in ALL order. The executable
 ///   contract is compiled into `sim/cortexsim/tests/functions/main.rs` with `include_str!`.
 /// * `.github/workflows/cortexsim.yml` — add the selector to the batch matrix.
-///   `sim/cortexsim/examples/check_elf.rs` checks the new ELF against the
-///   register profile of the same reference board without a second selector.
-///   `mcu/xtask/src/sim.rs` reuses the board's suites. Feature-specific defect
-///   lists live in `sim/cortexsim/defects/*.patch`.
+///   The shared suites and register checks live in `mcu/xtask/src/sim.rs`
+///   and `sim/cortexsim/examples/check_elf.rs`. Review the affected board
+///   lists in `sim/cortexsim/defects/*.patch` before running mutations.
 ///
 /// The same batch runs the public UART comparison. It uses the product ID,
 /// even on shared hardware. Four files register a new product that reuses
@@ -55,8 +71,7 @@ use slot_image::{Error, crc, word};
 /// * `sim/comparison/build.sh` selects pack or simulator ELF for candidate.sh.
 /// * `sim/comparison/purifiers/main.rs` registers the exact test in stock_images!
 ///   and selects the receiver from the independent hardware expectation.
-///   A 3H variant reuses the full-flash and slot harness. Transfer images
-///   need the selector in the pinned CortexSim Product::by_id registry.
+///   Confirm the simulator lookup above before adding a transfer image.
 /// * `sim/comparison/purifiers.txt` pins the identity, region, version and digest.
 ///   The public check reads the version without downloading a reference image.
 /// * `sim/comparison/purifiers/profiles.rs` — add an entry in for_selector

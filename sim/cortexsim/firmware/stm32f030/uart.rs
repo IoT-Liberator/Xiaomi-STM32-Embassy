@@ -1,4 +1,5 @@
-//! Polled 8N1 transport on the radio pins from the selected board profile.
+//! Polled 8N1 transport for either the radio or a particle sensor.
+//! The board supplies the UART instance, pins and baud rate for each link.
 use super::{RCC, alternate_function, read, update, write};
 use stm32f0_wiring::{STOCK_SYSTEM_CLOCK_HZ, UartPins};
 

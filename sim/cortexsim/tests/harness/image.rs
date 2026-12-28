@@ -28,6 +28,9 @@ pub fn model() -> purifier_models::Model {
         .expect("no such product")
 }
 
+/// Shared scenarios exercise the reference board expected by the fixture.
+/// Keep the exact selector for the MIIO identity and comparison runner.
+/// See `Model` in mcu/crates/purifier-models/src/lib.rs for both lookups.
 pub fn board_id() -> &'static str {
     super::profile::product(model()).board.reference().id()
 }

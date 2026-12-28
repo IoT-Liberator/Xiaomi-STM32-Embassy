@@ -2,7 +2,7 @@
 //! A stalled polling loop cannot enforce a deadline. The OLED hardware gate
 //! and interrupt executor remain mandatory on every installable image.
 use crate::{Appliance, SegmentPanel};
-use purifier_core::{Fresh, Instant, air::PM_STALE_MS};
+use purifier_core::{Fresh, Instant, freshness::PM_STALE_MS};
 use purifier_sensors::pm::CoarseIndex;
 
 /// Keep receive buffers and edge timestamps outside the radio's cloned state.
