@@ -55,6 +55,10 @@ impl PolledInputs {
     ) {
         let fine = self.particles(now, byte);
         if unit.io.pm != fine || byte.is_some() {
+            if unit.io.sensor_kind != self.driver.kind() || (unit.io.pm.is_some() && fine.is_none())
+            {
+                unit.invalidate_particle_reports();
+            }
             unit.io.pm = fine;
             unit.io.particle_fields = self.particles.current(Instant::from_millis(now));
             unit.io.sensor_kind = self.driver.kind();

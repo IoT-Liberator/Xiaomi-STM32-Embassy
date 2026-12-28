@@ -399,6 +399,7 @@ struct Radio {
     drop_filter_ack: bool,
     drop_off_acks: usize,
     drop_clock_reply: bool,
+    drop_particle_ack: bool,
 }
 
 impl Radio {
@@ -416,6 +417,7 @@ impl Radio {
             drop_filter_ack: false,
             drop_off_acks: 0,
             drop_clock_reply: false,
+            drop_particle_ack: false,
         }
     }
 
@@ -433,6 +435,12 @@ impl Radio {
             while let Some(out) = frame {
                 let line = std::str::from_utf8(out.as_bytes()).unwrap().trim_end();
                 self.lines.push((self.now, line.to_owned()));
+                if line.starts_with("properties_changed")
+                    && line.contains(" 91 11 ")
+                    && std::mem::take(&mut self.drop_particle_ack)
+                {
+                    break;
+                }
                 if line == "properties_changed 2 1 false" && self.drop_off_acks > 0 {
                     self.drop_off_acks -= 1;
                     break;
@@ -847,4 +855,81 @@ fn the_particle_extension_tracks_the_installed_sensor_and_expires_with_the_link(
         assert_eq!(unit.read_numeric(91, 11), Err(code::FAILED));
         assert_eq!(unit.read_numeric(91, 2), Ok(Int(0)));
     }
+}
+
+impl Radio {
+    fn probe(&mut self) {
+        let identity = self.unit.identity();
+        miot_session::numeric::reply("down get_properties 91 1", &mut self.unit, &identity)
+            .unwrap();
+    }
+
+    fn sample_pm10(&mut self, mass: u16) {
+        let mut words = [0; 13];
+        words[1] = 33;
+        words[2] = mass;
+        for byte in drv_pms::encode(drv_pms::Reading::from_words(drv_pms::Kind::H42, words)) {
+            self.inputs
+                .sample_particles(&mut self.unit, self.now, Some(byte));
+        }
+    }
+
+    #[track_caller]
+    fn expect_particle_report(&mut self) {
+        let reports = self.notices();
+        assert!(
+            reports.iter().any(|line| line.contains(" 91 11 80")),
+            "{reports:?}"
+        );
+    }
+}
+
+#[test]
+fn particle_reports_resume_after_renegotiation_with_the_same_measurement() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        let mut radio = Radio::new(profile, false);
+        radio.advance(7000);
+        radio.probe();
+        radio.sample_pm10(80);
+        radio.advance(1000);
+        radio.expect_particle_report();
+        // Keep the delivery object and its ACK history across a silent radio gap.
+        radio.now += 4000;
+        radio.unit.sample_feedback(radio.now, 0);
+        radio.sample_pm10(80);
+        assert!(radio.unit.report_fields().iter().all(|&(s, _)| s != 91));
+        radio.probe();
+        radio.advance(1200);
+        radio.expect_particle_report();
+        radio.advance(1000);
+        assert!(!radio.notices().iter().any(|line| line.contains(" 91 11 ")));
+        // A sample can expire and return between two reporting slots.
+        radio.advance(2810);
+        radio
+            .inputs
+            .sample_particles(&mut radio.unit, radio.now, None);
+        radio.sample_pm10(80);
+        radio.advance(1200);
+        radio.expect_particle_report();
+    }
+}
+
+#[test]
+fn particle_retry_keeps_its_field_across_a_cloud_transition() {
+    let mut radio = Radio::new(&RMB1, true);
+    radio.advance(7000);
+    radio.probe();
+    radio.sample_pm10(80);
+    radio.advance(1000);
+    radio.expect_particle_report();
+    radio.drop_particle_ack = true;
+    radio.sample_pm10(81);
+    radio.advance(10);
+    assert!(!radio.drop_particle_ack);
+    radio.notices();
+    radio.cloud = false;
+    radio.unit.set_cloud(false);
+    radio.sample_pm10(80);
+    radio.advance(1500);
+    radio.expect_particle_report();
 }

@@ -43,6 +43,11 @@ pub struct FollowUpPlan {
 pub struct ReportPlan {
     /// Properties to inspect, in wire order.
     pub fields: Fields,
+    /// Index of the first listed field in the session's ACK bitmap.
+    /// Keep the offset when a disabled prefix is omitted from the wire.
+    pub field_offset: u8,
+    /// Reannounce this many trailing fields after their data source changes.
+    pub refresh_tail: u8,
     /// Send these members even when equal to the acknowledged value.
     pub include: Fields,
     /// Send a separate group after the first frame is acknowledged.
@@ -59,6 +64,8 @@ impl ReportPlan {
     pub fn changes(fields: Fields) -> Self {
         Self {
             fields,
+            field_offset: 0,
+            refresh_tail: 0,
             include: &[],
             follow_up: None,
             event_first: true,
@@ -100,6 +107,7 @@ enum FollowUpState {
 struct FollowUp {
     plan: FollowUpPlan,
     fields: Fields,
+    field_offset: u8,
     state: FollowUpState,
 }
 
@@ -312,7 +320,7 @@ impl<A: Clone, E: Copy> Delivery<A, E> {
         let report = if let Some(plan) = plan {
             Self::encode(plan.fields, |index, s, p| {
                 let value = self.change_value::<P>(state, plan, index, s, p)?;
-                self.record_field(index);
+                self.record_field(index + usize::from(plan.field_offset));
                 Some(value)
             })
         } else {
@@ -328,6 +336,7 @@ impl<A: Clone, E: Copy> Delivery<A, E> {
             Some(FollowUp {
                 plan: plan.follow_up?,
                 fields: plan.fields,
+                field_offset: plan.field_offset,
                 state: FollowUpState::AwaitPrimary,
             })
         });
@@ -425,7 +434,7 @@ impl<A: Clone, E: Copy> Delivery<A, E> {
         let report = Self::encode(follow_up.plan.fields, |_, s, p| {
             let value = P::report_value(&self.confirmed, s, p).ok()?;
             if let Some(index) = follow_up.fields.iter().position(|&field| field == (s, p)) {
-                sent_fields |= field_bit(index);
+                sent_fields |= field_bit(index + usize::from(follow_up.field_offset));
             }
             Some(value)
         })?;
@@ -478,10 +487,14 @@ impl<A: Clone, E: Copy> Delivery<A, E> {
             .is_some_and(|follow_up| follow_up.fields.contains(&(s, p)))
         {
             None
-        } else if plan.include.contains(&(s, p)) {
+        } else if plan.include.contains(&(s, p))
+            || plan.fields.len() - index <= usize::from(plan.refresh_tail)
+        {
             P::report_value(state, s, p).ok()
         } else {
-            self.changed_value(index, state, |a| P::report_value(a, s, p))
+            self.changed_value(index + usize::from(plan.field_offset), state, |a| {
+                P::report_value(a, s, p)
+            })
         }
     }
 

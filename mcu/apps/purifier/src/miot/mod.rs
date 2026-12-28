@@ -62,6 +62,9 @@ impl Properties for Appliance<SegmentPanel> {
 
     fn read_completed(&mut self, ids: &[(u16, u16)]) {
         if ids.contains(&(EXTENSION_SERVICE, 1)) {
+            if !self.extension_active() {
+                self.invalidate_particle_reports();
+            }
             self.io.extension_until = self.io.telemetry.now_ms.saturating_add(PEER_LOST_MS);
         }
     }

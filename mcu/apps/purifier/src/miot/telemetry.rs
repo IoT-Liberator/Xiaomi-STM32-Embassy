@@ -25,6 +25,7 @@ pub(crate) struct Telemetry {
     next_snapshot_ms: u64,
     repeat_snapshot: bool,
     pub(super) now_ms: u64,
+    particle_epoch: u32,
 }
 
 impl Telemetry {
@@ -50,6 +51,7 @@ impl Telemetry {
             repeat_snapshot: false,
             next_snapshot_ms: 0,
             now_ms: 0,
+            particle_epoch: 0,
         }
     }
 }
@@ -191,6 +193,12 @@ impl Appliance<SegmentPanel> {
         radio.cloud = connected;
     }
 
+    /// An equal value from a replacement sensor or a new peer session still
+    /// needs a report. Only a timely ACK advances the confirmed epoch.
+    pub(crate) fn invalidate_particle_reports(&mut self) {
+        self.io.telemetry.particle_epoch = self.io.telemetry.particle_epoch.wrapping_add(1);
+    }
+
     pub(super) fn extension_active(&self) -> bool {
         self.io.extension_until > self.io.telemetry.now_ms
     }
@@ -207,15 +215,20 @@ impl Appliance<SegmentPanel> {
     }
 
     pub(crate) fn notification_plan(&self, confirmed: &Self) -> Option<ReportPlan> {
+        let mut plan = ReportPlan::changes(self.notifications());
+        if self.extension_active()
+            && self.io.telemetry.particle_epoch != confirmed.io.telemetry.particle_epoch
+        {
+            plan.refresh_tail = PARTICLE_FIELDS as u8;
+        }
         if !self.reports_enabled() {
-            return self
-                .extension_active()
-                .then(|| ReportPlan::changes(self.notifications()));
+            // Only the Lite protocol suppresses its factory prefix offline.
+            plan.field_offset = (LITE.len() - PARTICLE_FIELDS) as u8;
+            return self.extension_active().then_some(plan);
         }
         let indexed = self.indexed();
         let snapshot = self.io.telemetry.cloud
             && self.io.telemetry.snapshot != confirmed.io.telemetry.snapshot;
-        let mut plan = ReportPlan::changes(self.notifications());
         plan.event_first = indexed;
         plan.idle_after_ms = Some(if self.settings().power != confirmed.settings().power {
             self.io.telemetry.power_report_at_ms
