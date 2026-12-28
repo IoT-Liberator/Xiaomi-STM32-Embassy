@@ -253,6 +253,9 @@ macro_rules! stock_images {
         )*
     };
 }
+// Register the exact selector from purifiers.txt and profiles.rs. For a
+// transfer image, the pinned CortexSim Product registry must contain that
+// selector even when the packed-image scenarios reuse another board.
 stock_images! { mb3, meb1, mb5, vb4, za1, mb4, mb4a, rmb1 }
 
 #[test]

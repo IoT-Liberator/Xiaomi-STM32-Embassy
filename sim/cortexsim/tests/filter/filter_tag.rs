@@ -9,7 +9,7 @@ use cortexsim_purifier::devices::{Clrc663, Ntag, Password};
 
 use crate::harness::{
     image::{transfer_with, transfer_with_tag},
-    sim::{Machine, MiioLink, TransferSim},
+    sim::{MiioLink, TransferSim},
 };
 
 /// With or without a reader, the first half-second protects startup and then

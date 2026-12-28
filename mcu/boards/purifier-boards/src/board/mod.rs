@@ -1,12 +1,13 @@
 //! Each hardware design has one pin map. The 3C (mb4, mb4a) and 4 Lite (rmb1)
 //! maps are passive simulation profiles. Products with an installer image
 //! select the board feature in apps/purifier/Cargo.toml. See mb5.rs for the 4.
-//! To add an installable model, start at Model in `mcu/crates/purifier-models/src/lib.rs`.
-//! `pinout.rs` derives register handles and interrupt masks from the HAL tokens.
-//! Each `buzzer` route gives the timer, tone pin and one-based channel.
-//! `purifier-boards/src/init.rs` binds the pins to the drivers. See `drivers/i2c.rs` for buses,
-//! `drivers/buzzer/mod.rs` for PWM and `drivers/air_treatment.rs`
-//! for the outputs gated by motor safety.
+//! A new electrical design starts with Hardware in `mcu/crates/purifier-models/src/lib.rs`.
+//! In this directory, a revision file such as `mb5.rs` declares wiring, clocks
+//! and startup levels. `pinout.rs` derives register handles, HAL pins and EXTI
+//! masks. `profile.rs` describes passive STM32F0 wiring for simulation.
+//! In the parent directory, `clocks/mod.rs` applies the clock settings and
+//! `init.rs` binds drivers in power and reset order. `resources/mod.rs` assigns
+//! peripheral ownership and `resources/motor.rs` applies the final interlock.
 #[cfg(feature = "ports")]
 use embassy_stm32::gpio::Level;
 #[cfg(feature = "polled-io")]

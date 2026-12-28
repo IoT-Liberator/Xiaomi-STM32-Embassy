@@ -5,9 +5,11 @@
 //!
 //! The link is not a safety input. A missing peer or a garbage byte stream leaves the
 //! controller's last settings in place. The touch panel does not go through here.
-//! For GET 91:5 see `version.rs` and `tests/service91.rs` in this crate.
-//! `poll_tx` builds the view in `host_link/property_state.rs` before dispatching
-//! through `miio-device/src/device/downlink.rs`.
+//! A GET received after `get_down` queues a reply. At the next `poll_tx`,
+//! `host_link/property_state.rs` supplies the current values to
+//! `miio-device/src/device/downlink.rs`. For 91:5, `version.rs` chooses the
+//! installed slot metadata on 3H when it matches, with a compiled fallback.
+//! `tests/service91.rs` exercises both sources over the serial exchange.
 //! For firmware transfers, `on_bytes` records the request. The application
 //! selects the receiver in `mcu/apps/purifier/src/runtime/update.rs`.
 

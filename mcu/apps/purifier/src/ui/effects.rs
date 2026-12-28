@@ -1,4 +1,6 @@
-//! Apply the independent touch panel's effects on the control task.
+//! Apply the 3H touch panel's effects on the control task. The UI crate arms
+//! RestartFan on release and emits it on the next Touch press. The queued
+//! acknowledgement reaches the interrupt-owned supervisor through motor.rs.
 //! The mailbox carries the resulting state back to the display and indicators.
 //! In `publish_panel`, 3H uses the same `live_status` as the other OLED
 //! boards. See `mcu/crates/ui/src/panel/product.rs` for particle channels.

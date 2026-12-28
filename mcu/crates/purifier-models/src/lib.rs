@@ -115,9 +115,11 @@ pub enum Model {
 ///
 /// * In boards/purifier-boards register the HAL and time driver in Cargo.toml.
 ///   Under src/ register SELECTED and wiring in `board/mod.rs` and add a map
-///   like `board/mb5.rs`. `board/pinout.rs` binds CLOCKS, MOTOR and REFERENCE.
-///   Review `board/idle.rs`, `clocks/{mod,timing,crystal}.rs`, `init.rs` and
-///   `resources/{mod,control,motor}.rs` for ownership and safe levels.
+///   like `board/mb5.rs` with the clock, wiring and reset levels for that design.
+///   `board/pinout.rs` binds CLOCKS, MOTOR and REFERENCE. Follow `clocks/mod.rs`
+///   for clock setup, `board/idle.rs` and `init.rs` for safe levels and power
+///   sequencing, and `resources/mod.rs` and `resources/motor.rs` for ownership
+///   and the final drive interlock.
 /// * In drivers/ check feature conditions (including negations) in `mod.rs`,
 ///   `io.rs`, `i2c.rs`, `contacts/{mod,interrupts}.rs`, `fan/gated_timer.rs`,
 ///   `deadline.rs`, `supervisor_timer.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
