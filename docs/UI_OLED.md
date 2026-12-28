@@ -173,8 +173,10 @@ cargo run --manifest-path mcu/crates/ui/assets/Cargo.toml --release --locked -- 
 ```
 
 - **Glyphs** come from Inter ([font license](../mcu/crates/ui/assets/LICENSE-OFL-copyright.txt))
-  with FreeType light hinting, at whole-pixel positions. A, ~ and the heart of the
-  mode symbols are glyphs too.
+  at whole-pixel positions. The [font generator](../mcu/crates/ui/assets/src/fonts.rs)
+  uses FreeType Normal autohinting for the 11 px labels to align vertical stems.
+  All other sizes retain Light hinting. Both use grayscale antialiasing.
+  A, ~ and the heart of the mode symbols are glyphs too.
 - **Icons and pictures** are drawings of this project. The
   [purifiers](../mcu/crates/ui/assets/devices/) are editable high-resolution silhouettes and the
   [filter](../mcu/crates/ui/assets/src/filter.rs) is ray-marched. The Matter mark

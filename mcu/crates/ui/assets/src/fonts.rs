@@ -42,9 +42,16 @@ fn glyph(face: &Face, size: u32, ch: char) -> Result<Glyph> {
         y: if (size, ch) == (20, '−') { -17 } else { 0 },
     };
     face.set_transform(&mut matrix, &mut offset);
+    // At 11 px a stem split across two columns makes short labels hard
+    // to read. Keep the lighter fit for other sizes and antialias both.
+    let target = if size == 11 {
+        LoadFlag::TARGET_NORMAL
+    } else {
+        LoadFlag::TARGET_LIGHT
+    };
     face.load_char(
         ch as usize,
-        LoadFlag::RENDER | LoadFlag::FORCE_AUTOHINT | LoadFlag::TARGET_LIGHT,
+        LoadFlag::RENDER | LoadFlag::FORCE_AUTOHINT | target,
     )?;
     let slot = face.glyph();
     let bitmap = slot.bitmap();

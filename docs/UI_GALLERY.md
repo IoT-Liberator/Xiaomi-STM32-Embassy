@@ -7,6 +7,10 @@ frames rendered from the current firmware code with controlled inputs. OEM
 columns contain historical emulator captures of the original controller firmware.
 Physical validation is recorded in [Runs on real units](UNITS.md).
 
+The shared 11 px Inter Regular labels use Normal autohinting. Other sizes
+retain Light hinting. Both preserve the panel's 16 gray levels. Open the
+source PNG at native resolution to inspect individual pixels.
+
 A dash means that the model has no such screen or that it was not captured.
 
 [Readings](#readings) · [Cooperative Auto](#cooperative-auto-and-source-inspection) · [Modes](#mode-selection) · [Filter and alerts](#filter-and-alerts) · [Updates](#update-progress) · [Pairing](#pairing) · [Animated gestures](#animated-gestures)
@@ -59,6 +63,8 @@ in place of the 4 Pro. A local gas index cannot enter a comparison in ppb.
 | :---: | :---: | :---: | :---: |
 | <img src="../sim/golden/ui/binding_compare_pm25.png" alt="PM2.5 maximum from ALPSTUGA" width="192"> | <img src="../sim/golden/ui/binding_compare_tvoc.png" alt="TVOC in ppb" width="192"> | <img src="../sim/golden/ui/binding_compare_pm10.png" alt="PM10 from the test monitor" width="192"> | <img src="../sim/golden/ui/binding_compare_pm1.png" alt="PM1 from the test monitor" width="192"> |
 
+The three source detail frames below are shown at native width. Compare
+the strokes of `PM2.5`, `Temp` and `RH` with the larger numeric readings.
 Details advance every 3 s or show one selected source for 5 s. The age in
 the header belongs to the oldest valid reading shown. A normal button
 action immediately ends the presentation and still performs its usual
@@ -67,7 +73,7 @@ priority. The segmented panels keep their local display.
 
 | ALPSTUGA | 4 Pro | Six-channel example |
 | :---: | :---: | :---: |
-| <img src="../sim/golden/ui/binding_details_alpstuga.png" alt="ALPSTUGA with PM2.5, temperature and relative humidity" width="192"> | <img src="../sim/golden/ui/binding_details_four_pro.png" alt="4 Pro with three particulate readings" width="192"> | <img src="../sim/golden/ui/binding_six_channels.png" alt="Test monitor with all six channels" width="192"> |
+| <img src="../sim/golden/ui/binding_details_alpstuga.png" alt="ALPSTUGA with PM2.5, temperature and relative humidity" width="128"> | <img src="../sim/golden/ui/binding_details_four_pro.png" alt="4 Pro with three particulate readings" width="128"> | <img src="../sim/golden/ui/binding_six_channels.png" alt="Test monitor with all six channels" width="128"> |
 
 [Page selection](../mcu/crates/ui/src/panel/sources.rs) · [Drawing](../mcu/crates/ui/src/screens/sources.rs) · [Example inputs](../mcu/crates/ui/tests/binding/gallery.rs) · [CortexSim display tests](../sim/cortexsim/tests/particles/source_display.rs)
 
