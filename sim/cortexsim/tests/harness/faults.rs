@@ -23,23 +23,20 @@ pub fn record(s: &SlotSim) -> u32 {
     s.read32(RECORD)
 }
 
-pub fn start_healthy_fan(s: &mut SlotSim, failure: &str) {
+pub fn wait_for_fan_start(s: &mut SlotSim, failure: &str) {
     // The first start waits for the EEPROM read-out.
     if let Err(e) = s.wait_for_clock(DEMAND_HZ, FIRST_START_MS) {
         panic!("{failure}: {e}");
     }
+}
+
+pub fn start_healthy_fan(s: &mut SlotSim, failure: &str) {
+    wait_for_fan_start(s, failure);
     s.run(300);
 }
 
-/// The healthy mark needs an answer from the host: stand in for it.
-fn answer_the_host(s: &mut SlotSim) {
-    s.host_start();
-    let now = s.now_ms();
-    s.wait_line("get_down", 4000, now).unwrap();
-}
-
+/// Wait for the supervisor to qualify the boot with the radio still absent.
 pub fn wait_for_fault_healthy_mark(s: &mut SlotSim) {
-    answer_the_host(s);
     for _ in (0..5000).step_by(50) {
         if record(s) == 0xB07A_00FF {
             return;
