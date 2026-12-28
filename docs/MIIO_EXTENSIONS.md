@@ -134,9 +134,12 @@ profile's identity sequence and cancels pending pairing display and identify
 state. After an MCU reset no host counts as extended. A host can resend the remaining duration
 of an open window, network state and progress after reconnect.
 
-OLED notifications use a separate `properties_changed` line at least 200 ms apart.
-Only changed, available values are included. Loss of a reading does not send
-a fabricated zero. Check `91:3` and refresh `91:2` if a sensor becomes stale.
+OLED notifications use separate `properties_changed` lines at least 200 ms apart.
+Only available values are included. An acknowledged value normally stays quiet
+until it changes. PM1.0 and PM10 are announced again after reconnection, a
+sensor change or a gap in availability. Every accepted `91:31` write also
+requests a curve report. Loss of a reading never sends a fabricated zero.
+Check `91:3` and refresh `91:2` if a sensor becomes stale.
 
 ## 3. Service 91 properties
 
@@ -148,7 +151,7 @@ the current snapshot. With a ready curve and no sensor fields the OLED value is 
 | Mask value | Meaning | Availability |
 |---:|---|---|
 | 1 | Pairing display | All five, subject to the available pages |
-| 2 | Curve writes `91:31` and `91:32` taken | All five, from the first answer |
+| 2 | Curve commands `91:31` and `91:32` supported | All five once the speed table is ready. Earlier writes return `-4003`. |
 | 4 | PM1.0 or PM10 available | Fresh H42 or H44 frame |
 | 8 | Particle sensor fan reading | Fresh H42 frame |
 | 16 | Particle sensor serial | Identified H43 sensor |

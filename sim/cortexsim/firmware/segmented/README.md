@@ -94,7 +94,7 @@ answers GET for the version (91:1), capability mask (91:2), PM1 and PM10
 (91:10 and 91:11), sensor fan (91:12), sensor format (91:14) and H44
 coarse index (91:15), subject to sample and sensor availability. No serial
 number is exposed. A successful 91:1 probe enables [reports](../../../../mcu/apps/purifier/src/miot/telemetry.rs)
-on these channels under the profile’s normal report policy. Valid downlink
+only for PM1.0 (91:10) and PM10 (91:11). Valid downlink
 traffic can renew the extension session. With no active session the original
 report fields and cadence apply.
 
