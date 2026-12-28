@@ -307,3 +307,23 @@ fn factory_poll_keeps_its_phase_within_a_radio_slot_and_restarts_after_a_missed_
         assert_eq!(pull(&mut device, due, &view), b"get_down\r");
     }
 }
+
+#[test]
+fn factory_poll_after_an_interleaved_exchange_gets_a_full_quiet_interval() {
+    let mut device = device();
+    let view = view();
+    ready(&mut device, &view);
+    device.push(3, b"down none\r");
+    let period = device.profile().factory_poll_ms;
+    assert!(device.push_event(9, 2));
+    assert_eq!(pull(&mut device, period - 1, &view), b"event_occured 9 2\r");
+    let acknowledged = period + 19;
+    device.push(acknowledged, b"ok\r");
+    assert_eq!(pull(&mut device, acknowledged, &view), b"get_down\r");
+    device.push(acknowledged + 1, b"down none\r");
+    assert_ne!(pull(&mut device, 2 * period, &view), b"get_down\r");
+    assert_eq!(
+        pull(&mut device, acknowledged + period, &view),
+        b"get_down\r"
+    );
+}

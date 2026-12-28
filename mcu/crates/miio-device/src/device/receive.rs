@@ -52,6 +52,15 @@ impl Device {
     }
 
     fn on_line(&mut self, now_ms: u64, parsed: &Parsed) {
+        // A query, report or event can occupy the link across a poll
+        // deadline. Start the next quiet interval at the actual exchange
+        // boundary so the overdue poll cannot shorten the following one.
+        if !self.extended
+            && self.ready_at.is_some()
+            && matches!(self.phase, Phase::Await(Wait::SentLine { .. }))
+        {
+            self.factory_poll_at = self.factory_poll_at.max(now_ms);
+        }
         match self.phase {
             Phase::Await(Wait::Down { .. }) => {
                 self.phase = Phase::Idle;
