@@ -11,10 +11,16 @@
 )]
 
 mod png;
+mod product;
 
 use std::path::PathBuf;
 
 use drv_ssd1327::{Brightness, Framebuffer, HEIGHT, WIDTH};
+use link_service::Snapshot;
+use purifier_profiles::{
+    Hardware,
+    wire::{MB3, MB5, MEB1, Product, VB4, ZA1},
+};
 use purifier_ui::ring::STEPS;
 use purifier_ui::screens::{BrightnessView, Functions, ModeView, TempUnit};
 use purifier_ui::{
@@ -125,6 +131,7 @@ fn scenes() -> Vec<Scene> {
     notes(&mut v);
     pairing_pages(&mut v);
     models(&mut v);
+    particle_bars(&mut v);
     v.0
 }
 
@@ -365,6 +372,99 @@ fn models(v: &mut Scenes) {
                 Shown::Overlay(note),
             );
         }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct ParticleBar {
+    coarse: Option<u16>,
+    pm10: Option<u16>,
+    tvoc: Option<u16>,
+}
+
+/// UI gallery snapshots at the panel's input, after sensor decoding.
+fn particle_bars(v: &mut Scenes) {
+    let gas = ParticleBar {
+        tvoc: Some(350),
+        ..ParticleBar::default()
+    };
+    for index in [39, 8] {
+        let h44 = ParticleBar {
+            coarse: Some(index),
+            ..ParticleBar::default()
+        };
+        let smartmi = ParticleBar {
+            coarse: Some(index),
+            ..gas
+        };
+        // Share images only when the panel and brightness match. Smartmi also has
+        // a fresh gas reading here to exercise H44's precedence over TVOC.
+        for (suffix, board, equivalent_panel) in [
+            ("", &MB3, Some((&ZA1, smartmi))),
+            ("_ionizer", &VB4, Some((&MB5, h44))),
+            ("_plasma_uv", &MEB1, None),
+        ] {
+            let name = format!("bar_coarse_{index}{suffix}");
+            let scene = particle_scene(&name, board, h44);
+            if let Some((other_board, readings)) = equivalent_panel {
+                let alternate = particle_scene(other_board.wire.model, other_board, readings);
+                let (reference_frame, reference_brightness) = render(&scene);
+                let (frame, brightness) = render(&alternate);
+                assert_eq!(
+                    brightness, reference_brightness,
+                    "{}: {name}",
+                    alternate.name
+                );
+                assert!(
+                    frame.bytes() == reference_frame.bytes(),
+                    "{} differs from {name}",
+                    alternate.name
+                );
+            }
+            v.0.push(scene);
+        }
+    }
+
+    v.0.extend([
+        particle_scene("bar_pm25_20", &MB3, ParticleBar::default()),
+        particle_scene(
+            "bar_pm10_80_ionizer",
+            &MB5,
+            ParticleBar {
+                pm10: Some(80),
+                ..ParticleBar::default()
+            },
+        ),
+        particle_scene("bar_tvoc_350", &ZA1, gas),
+    ]);
+}
+
+fn particle_scene(name: &str, board: &'static Product, readings: ParticleBar) -> Scene {
+    let mut panel = product::panel(board);
+    let settings = product::settings();
+    let (mut link, _) = product::session(board, settings);
+    link.model_state.coarse = readings.coarse;
+    link.model_state.gas = readings.tvoc;
+    match board.model.hardware() {
+        Hardware::Mb5 | Hardware::Vb4 => link.model_state.ionizer = true,
+        Hardware::Meb1 => {
+            link.model_state.plasma.on = true;
+            link.model_state.uv = true;
+        }
+        Hardware::Mb3 | Hardware::Za1 => {}
+    }
+    let snapshot = Snapshot {
+        pm25: Some(20),
+        display_pm10: readings.pm10,
+        temp: Some(220),
+        rh: Some(450),
+        ..Snapshot::default()
+    };
+    Scene {
+        name: name.into(),
+        status: panel.status_from_link(T0, &mut link, settings, &snapshot),
+        profile: panel.ui().profile(),
+        shown: Shown::None,
     }
 }
 
