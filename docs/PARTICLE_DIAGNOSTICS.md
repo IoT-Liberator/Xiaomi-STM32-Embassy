@@ -252,3 +252,40 @@ dispatcher paths. The loop used synthetic time and credentials and replaced
 the socket task, unrelated radio services and physical sensor I/O. It
 establishes host interoperability only. It does not establish Wi-Fi,
 cloud service, Matter, physical timing or device qualification.
+
+## Controller footprint and timing
+
+The following measurements use release builds with rustc 1.99.1.
+Use `llvm-size` on each ELF. Flash here means text plus initialized data,
+excluding any package padding. Static RAM is initialized data plus BSS.
+The [stack probe](../sim/cortexsim/tests/harness/particle_uart.rs)
+fills the region between the paired ELF's stack markers before starting
+the packed OLED application. For segment panels it fills SRAM above the
+four-byte execution marker. No diagnostic ring is linked on those boards.
+
+| Profile | Flash B | Static RAM B | Deepest stack write B | Untouched B |
+| --- | ---: | ---: | ---: | ---: |
+| 3H mb3 | 201260 | 34360 | 12524 | 215244 |
+| Elite meb1 | 211976 | 27600 | 14804 | 219740 |
+| 4 mb5 | 209884 | 26928 | 14604 | 7612 |
+| 4 Pro vb4 | 209960 | 26928 | 14604 | 7612 |
+| Smartmi za1 | 211944 | 28312 | 14844 | 22372 |
+| 3C mb4 | 41856 | 0 | 7484 | 704 |
+| 3C mb4a | 41840 | 0 | 7484 | 704 |
+| 4 Lite rmb1 | 42724 | 0 | 7484 | 704 |
+
+The [passive recording test](../sim/cortexsim/tests/particles/diagnostics.rs)
+measures stack writes on OLED. The [Cubic scenarios](../sim/cortexsim/tests/segmented.rs)
+measure stack writes on the polled controllers. A marked region shows
+only what the tested path overwrote. Unwritten allocations, matching
+data and untested paths can hide additional usage. On the 8 KiB targets
+the 4096-byte ring alone is larger than the untouched region. Their
+sensor driver and radio remain operational without service 91.
+
+The five simulated OLED hosts observed 45 of 45 capture SET replies
+by their first 20 ms sample after dispatch. The wait for a radio poll
+is measured separately. In the scripted contact tests during sensor
+traffic, all eight profiles stopped drive by the first 1 ms observation.
+The physical motor cutoff, UART wiring and timing on real controllers
+require separate qualification. The polled images lack an independent
+hardware stop and remain restricted to simulation.

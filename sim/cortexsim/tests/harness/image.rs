@@ -53,7 +53,11 @@ fn board(p: &'static Product, o: ProductOptions) -> ProductBoard {
         return ProductBoard::new(p, &elf, o).expect("board");
     };
     let mut b = ProductBoard::from_transfer(p, &file, o).expect("board");
-    b.elf.symbols = Elf::parse(&elf).expect("ELF").symbols;
+    // Execute the packed bytes. The paired ELF also carries absolute
+    // linker markers such as the two bounds of the simulated stack.
+    let metadata = Elf::parse(&elf).expect("ELF");
+    b.elf.symbols = metadata.symbols;
+    b.elf.markers = metadata.markers;
     b
 }
 
