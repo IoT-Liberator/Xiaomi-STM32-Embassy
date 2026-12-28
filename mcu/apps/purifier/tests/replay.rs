@@ -585,3 +585,23 @@ fn an_opening_shorter_than_two_control_passes_still_switches_off() {
         assert!(unit.step(2000, 0, 200).speed.is_none());
     }
 }
+
+#[test]
+fn the_last_report_during_warmup_cannot_extend_the_frame_deadline() {
+    for model in [Meb1, Mb5, Vb4, Za1] {
+        let mut a = unit(model, Mode::Auto, 0, 1);
+        frame(&mut a, 0, 20, 8, 1);
+        assert_eq!(a.control(0, 0, Feedback::default()).snapshot.pm25, Some(20));
+        let held = a.control(13_999, 0, Feedback::default()).snapshot;
+        assert_eq!(held.pm25, Some(20), "{model:?}");
+        assert!(!held.pm_fault);
+        let expired = a.control(14_000, 0, Feedback::default()).snapshot;
+        assert_eq!(expired.pm25, None, "{model:?}");
+        assert!(expired.pm_fault, "{model:?}");
+        // H43 preserves a measured zero on every wire profile.
+        a.particle_batch(14_001, &encode(Reading::from_words(Kind::H43, [0; 13])));
+        let zero = a.control(14_001, 0, Feedback::default()).snapshot;
+        assert_eq!(zero.pm25, Some(0), "{model:?}");
+        assert!(!zero.pm_fault);
+    }
+}

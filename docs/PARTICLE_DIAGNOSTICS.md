@@ -266,10 +266,10 @@ four-byte execution marker. No diagnostic ring is linked on those boards.
 | Profile | Flash B | Static RAM B | Deepest stack write B | Untouched B |
 | --- | ---: | ---: | ---: | ---: |
 | 3H mb3 | 201260 | 34360 | 12524 | 215244 |
-| Elite meb1 | 211976 | 27600 | 14804 | 219740 |
-| 4 mb5 | 209884 | 26928 | 14604 | 7612 |
-| 4 Pro vb4 | 209960 | 26928 | 14604 | 7612 |
-| Smartmi za1 | 211944 | 28312 | 14844 | 22372 |
+| Elite meb1 | 211952 | 27600 | 14804 | 219740 |
+| 4 mb5 | 209652 | 26928 | 14604 | 7612 |
+| 4 Pro vb4 | 210072 | 26928 | 14604 | 7612 |
+| Smartmi za1 | 211704 | 28312 | 14844 | 22372 |
 | 3C mb4 | 41856 | 0 | 7484 | 704 |
 | 3C mb4a | 41840 | 0 | 7484 | 704 |
 | 4 Lite rmb1 | 42724 | 0 | 7484 | 704 |

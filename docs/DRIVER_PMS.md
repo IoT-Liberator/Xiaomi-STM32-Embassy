@@ -76,11 +76,13 @@ clears it immediately. Stored radio values cannot refresh the control mean,
 the coarse minimum or the physical PM10 bar.
 
 On Elite, 4, 4 Pro and Smartmi the [power schedule](../mcu/apps/purifier/src/outputs/particles.rs)
-allows the controller to resubmit a previous valid sample with the current
-time during sleep and the first 14 s after waking. On 4 and 4 Pro two
-consecutive wake periods without a frame end that hold. The five-second
-limit runs from the last submission, so it cannot bound the age of the
-original UART measurement during a hold.
+keeps the previous radio value during sleep and the first 14 s after
+waking. On 4 and 4 Pro two consecutive wake periods without a frame end
+that hold. The controller masks silence during this interval. A held
+report retains the original acquisition time and never updates the
+tracker. As soon as frames are due, a sample already five seconds old
+[expires immediately](../mcu/apps/purifier/tests/replay.rs) and silence
+is reported until another valid frame arrives.
 
 The [MIIO wire profiles](../mcu/crates/profiles/src/wire.rs) cap PM2.5 at
 1000 µg/m³ for Elite, 4 and 4 Pro, and 600 for Smartmi. The 3H wire limit

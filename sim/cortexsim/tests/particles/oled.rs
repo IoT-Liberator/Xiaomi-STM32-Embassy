@@ -134,4 +134,16 @@ pub fn sleep_precedes_power_down_and_wake_follows_enable() {
     s.board.run(1500);
     assert!(s.board.running());
     assert_eq!(s.peer.transitions_ps(), edges);
+
+    // A report kept during the first 14 s must not postpone the fault
+    // for another five seconds when there are no more measurements.
+    let fault = |u: &mut Unit| u.get(91, 3).parse::<u32>().unwrap() & (1 << 2);
+    s.board.run(9000);
+    assert_eq!(s.board.pm(), "100");
+    assert_eq!(fault(s.board), 0);
+    s.board.run(4500);
+    assert_ne!(fault(s.board), 0, "retained value concealed sensor silence");
+    s.send(&sample);
+    assert_eq!(fault(s.board), 0);
+    assert_eq!(s.board.pm(), "100");
 }

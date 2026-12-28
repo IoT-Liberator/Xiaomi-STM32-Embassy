@@ -336,6 +336,12 @@ fn held_display_readings_do_not_keep_auto_above_its_silence_target() {
     let out = cycle.step(held, None, &mut ctl, &mut link);
     assert_eq!(out.air.pm25, Some(170));
     assert_eq!(out.curve_out.curve_target, 97);
+    // Even a caller supplying the current time on a held report cannot
+    // restart the tracker's five-second deadline.
+    assert!(out.pm_fault);
+    let expired = cycle.step(ready(5001), None, &mut ctl, &mut link);
+    assert_eq!(expired.air.pm25, None);
+    assert!(expired.pm_fault);
 }
 
 #[test]

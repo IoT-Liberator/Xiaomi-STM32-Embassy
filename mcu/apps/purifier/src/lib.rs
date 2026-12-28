@@ -490,6 +490,8 @@ impl Appliance {
     }
 
     /// Consume pending sensor readings and apply the motor executor's feedback.
+    /// The schedule in outputs/particles.rs gates reporting during wake-up.
+    /// Only actual frames advance the tracker in purifier-runtime/src/fresh_readings.rs.
     pub fn control(&mut self, now_ms: u64, contacts: u8, feedback: Feedback) -> Decision {
         let mut supervisor = feedback.supervisor;
         supervisor.now.door_open = contacts != 0;
@@ -516,7 +518,7 @@ impl Appliance {
             nv_handed_over: self.io.settled,
             supervisor,
             pm: if retained_pm25 {
-                self.io.latest.map(|last| (now_ms, last.sample.pm25))
+                self.io.latest.map(|last| (last.at_ms, last.sample.pm25))
             } else {
                 frame.map(|f| (f.at_ms, f.sample.pm25))
             },

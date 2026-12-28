@@ -85,7 +85,8 @@ boards run simulation ELFs, and their settings are volatile.
   the 4 Pro reports it at the third, that of the 4 never does.
 * The particle sensor of Elite and Smartmi runs with the unit, on Smartmi 2 s
   longer. After waking, the controller can [retain a previous sample](DRIVER_PMS.md#frame-and-freshness)
-  for 14 s. The fault timer counts 5 s from the last submission.
+  for 14 s. When that interval ends, silence is measured from the last
+  real frame. A reading already 5 s old expires immediately.
 * An open door or lid switches the unit off on all four. Power on while it is open
   is refused with code 1 on 4 and 4 Pro. Elite and Smartmi accept it and stay off.
 * The 4 and 4 Pro show the air quality in two lights. All four have

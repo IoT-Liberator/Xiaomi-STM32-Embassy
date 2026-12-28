@@ -49,14 +49,20 @@ impl Sensors {
             climate,
             ..
         } = input;
-        if let Some((at_ms, value)) = reading {
+        if let Some((at_ms, value)) = reading.filter(|_| !input.pm_held) {
             self.tracker.update(Instant::from_millis(at_ms), value);
         }
         if let Some((at_ms, value)) = climate {
             self.th_tracker.update(Instant::from_millis(at_ms), value);
         }
         let th = self.th_tracker.current(Instant::from_millis(now_ms));
-        let pm = self.tracker.current(Instant::from_millis(now_ms));
+        // The schedule may mask silence for the radio. Once the hold ends,
+        // report freshness and silence immediately from the last real frame.
+        let pm = if input.pm_held {
+            reading.map(|(_, value)| value)
+        } else {
+            self.tracker.current(Instant::from_millis(now_ms))
+        };
 
         Readings {
             pm,
