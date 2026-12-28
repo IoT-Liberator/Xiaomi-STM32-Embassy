@@ -20,7 +20,7 @@ fn settings_chunks(board: Hardware) -> u64 {
 
 #[test]
 fn application_selects_its_vectors_and_repeats_a_mismatched_read() {
-    let board = profile::product(image::model()).board;
+    let board = profile::product(image::selected_model()).board;
     let (entry, runtime) = match board {
         Hardware::Mb3 => (0x0800_c200, 0x0800_c400),
         Hardware::Za1 => (0x0800_2000, 0x0800_2000),
@@ -125,7 +125,7 @@ fn restores_settings_after_the_eeprom_answers_late() {
 fn local_auto_without_radio_replies() {
     use harness::unit::{Slot, Transfer};
     let mut u = Unit::startup();
-    let expected_hz = match profile::product(image::model()).board {
+    let expected_hz = match profile::product(image::selected_model()).board {
         Hardware::Mb3 => 432,
         Hardware::Meb1 => 328,
         Hardware::Mb5 => 339,
@@ -180,7 +180,7 @@ mod transfer {
     /// timer IRQ. It hands over with interrupts masked. This does not assume
     /// which state the real loader leaves behind.
     pub fn starts_from_an_inherited_state() {
-        let board = crate::harness::image::board_id();
+        let board = crate::harness::image::reference_board_id();
         boot(if board == "meb1" {
             Pll::Hsi
         } else {

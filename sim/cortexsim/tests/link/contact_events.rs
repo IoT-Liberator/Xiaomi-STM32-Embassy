@@ -4,7 +4,7 @@ use crate::harness::unit::{Contact, MiioLink, Unit};
 use cortexsim_purifier::miio::EventAnswer;
 
 fn opening(contact: Contact) -> Option<u32> {
-    match (crate::harness::image::board_id(), contact) {
+    match (crate::harness::image::reference_board_id(), contact) {
         ("meb1", Contact::Door) => Some(4),
         ("za1", Contact::Door) => Some(2),
         ("mb5" | "vb4", Contact::Door) => Some(3),

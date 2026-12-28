@@ -49,7 +49,7 @@ pub enum Contact {
 
 impl Contact {
     pub fn fitted() -> &'static [Self] {
-        match image::board_id() {
+        match image::reference_board_id() {
             "mb5" | "vb4" => &[Self::Door, Self::Lid],
             _ => &[Self::Door],
         }
@@ -74,8 +74,8 @@ pub struct Setup {
 impl Unit {
     /// At power-on, with everything fitted. The host answers every so many ms, 0: never.
     fn start(after_reset: AfterReset, host_step_ms: u64, filter_tag: bool) -> Self {
-        let id = image::board_id();
-        let board = match super::profile::product(image::model()).board {
+        let id = image::reference_board_id();
+        let board = match super::profile::product(image::selected_model()).board {
             purifier_models::Hardware::Mb3 => Slot(Box::new(image::slot_with(|o| {
                 (o.filter_tag, o.after_reset, o.host_step_ms) =
                     (filter_tag, after_reset, host_step_ms);

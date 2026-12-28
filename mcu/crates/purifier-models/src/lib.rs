@@ -28,7 +28,7 @@ use slot_image::{Error, crc, word};
 /// | --- | --- |
 /// | Build output and MIIO profile | Exact `mb5r` selector |
 /// | `xtask sim` suites and `check_elf` register expectations | [Hardware::reference] → `mb5` |
-/// | Packed scenarios (`sim/cortexsim/tests/harness/image.rs`) | `board_id()` → independent expected board → `mb5` |
+/// | Packed scenarios (`sim/cortexsim/tests/harness/image.rs`) | `reference_board_id()` → independent expected board → `mb5` |
 /// | Transfer comparison (`sim/comparison/purifiers/main.rs`) | `Product::by_id(self.id)` → exact `mb5r` in the pinned CortexSim registry |
 ///
 /// The comparison must identify the right reference image and UART contract.

@@ -1,5 +1,5 @@
-//! Inputs from `cargo xtask sim`: SIM_BOARD carries the exact product selector
-//! despite its name. SIM_FILE contains the unsigned packed image and SIM_ELF
+//! Inputs from `cargo xtask sim`: SIM_PRODUCT is the exact product selector.
+//! SIM_FILE contains the unsigned packed image and SIM_ELF
 //! supplies symbols and log messages. Without SIM_FILE the ELF runs directly.
 //! Packed scenarios use the independently expected reference board for simulation.
 
@@ -22,17 +22,25 @@ fn read(var: &str) -> Option<Vec<u8>> {
 }
 
 /// The exact product selected by xtask, used for image and radio identity checks.
-pub fn model() -> purifier_models::Model {
-    std::env::var("SIM_BOARD")
-        .expect("SIM_BOARD is not set")
+pub fn selected_model() -> purifier_models::Model {
+    // Direct runners using the original xtask environment still pass the
+    // product selector under SIM_BOARD. Never substitute a hardware ID.
+    std::env::var_os("SIM_PRODUCT")
+        .or_else(|| std::env::var_os("SIM_BOARD"))
+        .expect("SIM_PRODUCT is not set")
+        .into_string()
+        .expect("product selector must be UTF-8")
         .parse()
         .expect("no such product")
 }
 
 /// The reference board expected by the fixture, used for scenario registers
-/// and peripherals. Use `model()` when the test needs the exact selector.
-pub fn board_id() -> &'static str {
-    super::profile::product(model()).board.reference().id()
+/// and peripherals. Use `selected_model()` when the test needs the exact selector.
+pub fn reference_board_id() -> &'static str {
+    super::profile::product(selected_model())
+        .board
+        .reference()
+        .id()
 }
 
 /// The packed file. None for a build with a deliberate defect, which is never packed.
@@ -42,7 +50,11 @@ pub fn file() -> Option<Vec<u8>> {
 
 /// The ELF of this board. A scenario of another one does not belong in this run.
 pub fn elf(reference_board: &str) -> Vec<u8> {
-    assert_eq!(board_id(), reference_board, "a scenario of another board");
+    assert_eq!(
+        reference_board_id(),
+        reference_board,
+        "a scenario of another board"
+    );
     read("SIM_ELF").expect("SIM_ELF is not set")
 }
 

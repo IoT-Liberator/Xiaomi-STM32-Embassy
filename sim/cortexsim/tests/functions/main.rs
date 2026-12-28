@@ -180,7 +180,7 @@ fn the_table_is_complete() {
 
 #[test]
 fn every_function_is_as_the_table_says() {
-    let model = image::model().id();
+    let model = image::selected_model().id();
     // model_expectations.md follows the build order defined in purifier-models.
     let column = Model::ALL.iter().position(|m| m.id() == model).unwrap();
     // Independent boards: one thread each.

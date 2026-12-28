@@ -7,7 +7,7 @@ use crate::harness::{
 };
 
 pub fn reads_particles_through_the_sensor_line() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     s.establish();
     s.run(9000);
@@ -37,7 +37,7 @@ pub fn reads_particles_through_the_sensor_line() {
 /// Elite and Smartmi: the particle sensor runs with the unit, and the Elite's motor
 /// has its supply before the clock and loses its release at an open door.
 pub fn powers_its_sensor_and_motor() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     let elite = id == "meb1";
     let sensor = if elite { (0, 0) } else { (0, 15) };
@@ -287,7 +287,7 @@ pub fn auto_uses_only_the_current_h44_index() {
 
 /// A dark display lets the sensor sleep: it may not hide a dead one.
 pub fn notices_a_dead_sensor_in_the_dark() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     s.b.pms.borrow_mut().pm25 = 200;
     s.establish();

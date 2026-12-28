@@ -4,7 +4,7 @@ use crate::harness::{image::{transfer_with_manual_particles, transfer_with_tag},
 
 /// Ionizer, plasma and UV go off within a millisecond of an opening door.
 pub fn stops_charging_at_an_open_door() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_manual_particles(id);
     let pins = crate::harness::profile::expected(id).air_treatment_pins;
     assert!(!pins.is_empty());
@@ -24,7 +24,7 @@ pub fn stops_charging_at_an_open_door() {
 }
 
 pub fn stays_off_after_an_open_door() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let rail = if id == "vb4" { (1, 5) } else { (2, 3) };
     let mut s = transfer_with_tag(id, |_| {});
     let level = |s: &TransferSim| s.level(rail);
@@ -57,7 +57,7 @@ pub fn stays_off_after_an_open_door() {
 /// The Elite's plasma stays off in Sleep until it is switched on there. The steps, the
 /// output and the two bytes in the memory are those of the original.
 pub fn keeps_its_plasma_out_of_sleep() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     for steps in [
         &[("2 4 1", false, 1, 1), ("2 6 false", false, 1, 1), ("2 4 2", true, 1, 1), ("2 4 3", true, 1, 1), ("2 4 1", false, 1, 1)][..],
         &[("2 4 1", false, 1, 1), ("2 6 true", true, 1, 0), ("2 4 0", true, 1, 0), ("2 4 1", true, 1, 0), ("2 6 false", false, 1, 1), ("2 4 0", true, 1, 1)],

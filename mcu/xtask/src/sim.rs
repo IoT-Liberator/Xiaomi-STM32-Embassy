@@ -58,7 +58,7 @@ pub fn command(
         .env_remove("RUSTFLAGS")
         .env_remove("SIM_FILE")
         .env("RUST_BACKTRACE", "0")
-        .env("SIM_BOARD", board.id())
+        .env("SIM_PRODUCT", board.id())
         .env("SIM_VERSION", env!("CARGO_PKG_VERSION"))
         .env("SIM_ELF", fs::canonicalize(elf)?);
     if let Some(file) = file {

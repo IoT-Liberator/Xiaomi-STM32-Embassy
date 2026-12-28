@@ -9,7 +9,7 @@ use crate::harness::{
 /// An EEPROM word that is no favorite speed stays as it is until a favorite is
 /// chosen.
 pub fn keeps_an_unknown_favorite_word() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     for word in [u32::MAX, 199, 70_000] {
         let bytes = word.to_le_bytes();
         let blank = {
@@ -39,7 +39,7 @@ pub fn keeps_an_unknown_favorite_word() {
 /// 9:2 is the speed of Favorite, 9:5 its level or 12, 2:5 the band of the
 /// requested speed, 9:9 the manual level.
 pub fn runs_at_a_favorite_speed() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     s.establish();
     let vb4 = id == "vb4";

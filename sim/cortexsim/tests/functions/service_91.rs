@@ -1,8 +1,8 @@
 //! Rows of model_expectations.md: the model line and what service 91 adds for our companion
 //! (docs/MIIO_EXTENSIONS.md), but for its curves.
 
-use crate::harness::unit::{MiioLink, Setup, Unit, both};
 use crate::harness::is_version;
+use crate::harness::unit::{both, MiioLink, Setup, Unit};
 
 impl Unit {
     /// Whether the display ever shows something else than now within `ms`.
@@ -19,7 +19,8 @@ impl Unit {
 /// response, after the peer actually transmitted its request, counts.
 fn answers(u: &mut Unit) -> bool {
     const REQUEST: &str = "down MIIO_model_req";
-    let model = crate::harness::profile::product(crate::harness::image::model()).model_line;
+    let model =
+        crate::harness::profile::product(crate::harness::image::selected_model()).model_line;
     let expected = format!("model {model}");
     let start = u.host().sent.len();
     let received = u.host().lines.len();
@@ -30,7 +31,9 @@ fn answers(u: &mut Unit) -> bool {
         let Some((sent, _)) = host.sent[start..].iter().find(|(_, line)| line == REQUEST) else {
             return false;
         };
-        host.lines[received..].iter().any(|(at, line)| at > sent && *line == expected)
+        host.lines[received..]
+            .iter()
+            .any(|(at, line)| at > sent && *line == expected)
     })
 }
 
@@ -39,7 +42,11 @@ fn the_first_model_request_needs_its_own_answer() {
     let mut u = Unit::silent(Setup::default());
     assert!(answers(&mut u));
     let host = u.host();
-    let models: Vec<_> = host.lines.iter().filter(|(_, l)| l.starts_with("model ")).collect();
+    let models: Vec<_> = host
+        .lines
+        .iter()
+        .filter(|(_, l)| l.starts_with("model "))
+        .collect();
     assert_eq!(models.len(), 2, "startup and the requested model");
     assert_eq!(models[0].1, models[1].1);
     let first_poll = host.first("get_down").unwrap().0;
@@ -61,7 +68,11 @@ pub fn model_line() -> bool {
     u.on();
     both!(u, b => b.fan.borrow_mut().stalled = true);
     u.run(48_000);
-    assert_ne!(u.get(91, 3).parse::<u32>().unwrap() & 3, 0, "no motor fault");
+    assert_ne!(
+        u.get(91, 3).parse::<u32>().unwrap() & 3,
+        0,
+        "no motor fault"
+    );
     all && answers(&mut u)
 }
 
@@ -114,7 +125,10 @@ pub fn sensor_fault() -> bool {
 
 /// `91:3` storage fault.
 pub fn storage_fault() -> bool {
-    let mut u = Unit::new(Setup { noisy_storage: true, ..Default::default() });
+    let mut u = Unit::new(Setup {
+        noisy_storage: true,
+        ..Default::default()
+    });
     u.run(8000);
     u.get(91, 3).parse::<u32>().unwrap() & 32 != 0
 }
@@ -123,7 +137,9 @@ pub fn storage_fault() -> bool {
 pub fn running_program() -> bool {
     let mut u = Unit::new(Setup::default());
     let v = u.get(91, 4);
-    v.trim_matches('"').split_once(',').is_some_and(|(len, crc)| len.parse::<u32>().is_ok() && crc.len() == 8)
+    v.trim_matches('"')
+        .split_once(',')
+        .is_some_and(|(len, crc)| len.parse::<u32>().is_ok() && crc.len() == 8)
 }
 
 /// `91:5` version and build.
@@ -268,7 +284,11 @@ pub fn settings_on_a_condition() -> bool {
     assert_eq!(settings(&mut u), accepted, "a stale request took effect");
     assert_eq!(u.set(91, 33, &write(next, "-,-")), -4005);
     if u.id == "za1" {
-        assert_eq!(u.set(91, 33, &write(next, "0,3")), -4003, "Smartmi has no Manual");
+        assert_eq!(
+            u.set(91, 33, &write(next, "0,3")),
+            -4003,
+            "Smartmi has no Manual"
+        );
     }
     settings(&mut u) == accepted && u.get(power.0, power.1) == "true"
 }
@@ -282,14 +302,26 @@ fn conditional_settings_require_the_current_generation() {
 fn invalid_panel_requests_are_refused() {
     let mut u = Unit::new(Setup::default());
     let (s, p) = u.ids().light;
-    let dark = if matches!(u.id, "mb3" | "za1") { "2" } else { "0" };
+    let dark = if matches!(u.id, "mb3" | "za1") {
+        "2"
+    } else {
+        "0"
+    };
     u.change(s, p, dark);
     u.run(4000);
     assert!(!u.panel_lit(), "panel did not switch off");
-    for bad in [r#""300,00000000000""#, r#""x,00000000000,TEST""#, r#""300,1234,TEST""#] {
+    for bad in [
+        r#""300,00000000000""#,
+        r#""x,00000000000,TEST""#,
+        r#""300,1234,TEST""#,
+    ] {
         assert_eq!(u.set(91, 20, bad), -4005, "invalid pairing code {bad}");
     }
-    assert_eq!(u.set(91, 21, "601"), -4005, "identify longer than ten minutes");
+    assert_eq!(
+        u.set(91, 21, "601"),
+        -4005,
+        "identify longer than ten minutes"
+    );
     u.run(300);
     assert!(!u.panel_lit(), "an invalid request woke the display");
     assert!(u.accepts(91, 20, r#""60,00000000000,TEST""#));

@@ -15,7 +15,7 @@ use crate::harness::{
 /// With or without a reader, the first half-second protects startup and then
 /// the motor reaches the requested Favorite speed.
 pub fn favorite_speed_does_not_depend_on_the_reader() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let (minimum_hz, maximum_rpm) = if id == "vb4" {
         (122, 1650)
     } else {
@@ -62,7 +62,7 @@ pub fn favorite_speed_does_not_depend_on_the_reader() {
 /// Missing and unreadable tags remain visible in telemetry without limiting
 /// the motor in either Auto or Favorite.
 pub fn tag_authentication_changes_accounting_not_motor_speed() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let maximum_rpm: u32 = if id == "vb4" { 1650 } else { 2000 };
     for (tag, wrong) in [(true, false), (false, false), (true, true)] {
         let mut s = transfer_with_tag(id, |o| o.filter_tag = tag);
@@ -103,7 +103,7 @@ pub fn tag_authentication_changes_accounting_not_motor_speed() {
 
 /// The tag's UID and description, as read and as reported.
 pub fn describes_its_filter() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     let pages = [
         [0xA1, 0x02, 0x0C, 0xFF],
@@ -189,7 +189,7 @@ pub fn describes_its_filter() {
 }
 
 pub fn counts_the_filter_on_its_tag() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     // The same H44 frame puts every product in the 1.5× wear band.
     {
@@ -243,7 +243,7 @@ pub fn counts_the_filter_on_its_tag() {
 
 /// Out of reach without an opened door, past the time of a write.
 pub fn leaves_a_silent_tag_alone() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     let reader = s.b.rfid.clone().unwrap();
     s.establish();
@@ -308,7 +308,7 @@ fn interrupt_reader(sys: &System, reader: Rc<RefCell<Clrc663>>) -> (Rc<Cell<bool
 }
 
 pub fn resets_a_hanging_reader() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     // A hang that a reset ends, one that it does not, and one with a door.
     for (cured, door) in [(true, false), (false, false), (true, true)] {
         let mut s = transfer_with_tag(id, |_| {});
@@ -383,7 +383,7 @@ fn identity(s: &mut TransferSim, uid: [u8; 7]) {
 }
 
 pub fn does_not_wear_while_powered_off() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     let reader = s.b.rfid.clone().unwrap();
     reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7190);
@@ -402,7 +402,7 @@ pub fn does_not_wear_while_powered_off() {
 }
 
 pub fn finds_a_new_tag_after_failed_scans() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     let reader = s.b.rfid.clone().unwrap();
     reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
@@ -429,7 +429,7 @@ pub fn finds_a_new_tag_after_failed_scans() {
 }
 
 pub fn retries_after_the_selected_tag_is_replaced() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     let reader = s.b.rfid.clone().unwrap();
     reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
@@ -466,7 +466,7 @@ pub fn retries_after_the_selected_tag_is_replaced() {
 }
 
 pub fn reads_again_when_the_reader_answers() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
     s.b.rfid
         .as_ref()

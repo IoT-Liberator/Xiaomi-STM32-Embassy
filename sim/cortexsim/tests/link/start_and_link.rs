@@ -23,7 +23,7 @@ impl TransferSim {
 }
 
 pub fn starts_answers_the_host_and_drives_its_fan() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_manual_particles(id);
     s.check_startup();
     s.establish();
@@ -131,7 +131,7 @@ pub fn starts_answers_the_host_and_drives_its_fan() {
 }
 
 pub fn reads_its_sensors_and_keeps_its_settings() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_manual_particles(id);
     s.establish();
     s.set(2, 1, "true");
@@ -215,7 +215,7 @@ pub fn reads_its_sensors_and_keeps_its_settings() {
 /// The second boot reads the actual bytes programmed by the first. A known
 /// foreign marker must instead leave the settings memory untouched.
 pub fn restores_its_settings_and_preserves_a_foreign_image() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut first = transfer_with_manual_particles(id);
     first.establish();
     let (siid, piid) = if id == "za1" { (6, 1) } else { (13, 2) };
@@ -259,7 +259,7 @@ pub fn restores_its_settings_and_preserves_a_foreign_image() {
 }
 
 pub fn starts_with_saved_power_and_stops_for_an_update() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_manual_particles(id);
     for (i, at) in crate::harness::profile::expected(id)
         .power_bytes
@@ -307,7 +307,7 @@ pub fn starts_with_saved_power_and_stops_for_an_update() {
 /// The tach reaches the firmware as a speed, the sensor frames as PM2.5,
 /// no bus transfer fails and the display gets no command it cannot take.
 pub fn runs_with_every_device_live() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with(id, |_| {});
     s.b.pms.borrow_mut().pm25 = 35;
     s.establish();
@@ -354,7 +354,7 @@ pub fn runs_with_every_device_live() {
 
 /// 91:4 is the program in the transfer file, 91:6 the controller's ID words.
 pub fn describes_its_program() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_manual_particles(id);
     let file = image::file().expect("SIM_FILE is not set");
     let program = match id {
@@ -378,7 +378,7 @@ pub fn describes_its_program() {
 
 /// What the original also answers but never reports, save for the host's writes.
 pub fn answers_band_country_timer_and_areas() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |o| o.after_reset = AfterReset::Boot);
     let page = |s: &TransferSim, v: [u8; 4]| {
         s.b.rfid
@@ -456,7 +456,7 @@ pub fn answers_band_country_timer_and_areas() {
 /// Transfer images read settings before they poll the host. Queue Off at
 /// reset, delay restore with a bad read and reboot from the resulting bytes.
 pub fn the_first_host_command_follows_verified_restore() {
-    let id = crate::harness::image::board_id();
+    let id = crate::harness::image::reference_board_id();
     let mut first = transfer_with_manual_particles(id);
     first.establish();
     assert_eq!(first.set(2, 1, "true"), 0);

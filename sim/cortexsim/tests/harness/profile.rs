@@ -45,7 +45,7 @@ pub fn product(model: Model) -> Product {
 
 /// Check the first exchange before the companion probes service 91.
 pub fn assert_startup(lines: &[(u64, String)]) {
-    let model = product(super::image::model()).model_line;
+    let model = product(super::image::selected_model()).model_line;
     let expected = format!("model {model}");
     assert!(
         lines.iter().any(|(_, line)| line == &expected),

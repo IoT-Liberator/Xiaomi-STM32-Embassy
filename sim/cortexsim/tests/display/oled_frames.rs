@@ -193,7 +193,7 @@ pub fn pairing_code_is_drawn_and_hidden() {
 
 pub fn a_window_without_a_code_marks_the_main_screen() {
     check_window(0x44);
-    if harness::image::board_id() == "mb3" {
+    if harness::image::reference_board_id() == "mb3" {
         check_window(0x43);
     }
 }

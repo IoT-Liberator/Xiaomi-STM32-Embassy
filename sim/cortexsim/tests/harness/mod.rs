@@ -93,7 +93,7 @@ macro_rules! scenarios {
     (@run $board:ident { $($subject:ident::$case:ident,)+ }) => {
         $(#[test]
         fn $case() {
-            assert_eq!($crate::harness::image::board_id(), stringify!($board), "a scenario of another board");
+            assert_eq!($crate::harness::image::reference_board_id(), stringify!($board), "a scenario of another board");
             $crate::$subject::$case();
         })+
     };
