@@ -72,7 +72,6 @@ enum Properties {
 }
 
 pub struct Expected {
-    pub spare_ram: u32,
     pub motor_irq: u32,
     pub power_bytes: std::ops::Range<usize>,
     pub air_treatment_pins: &'static [(u8, u8)],
@@ -89,7 +88,6 @@ pub fn expected(id: &str) -> Expected {
     const SPI3: u32 = 51;
     match product(id.parse::<Model>().expect("board selector")).board {
         Hardware::Mb3 => Expected {
-            spare_ram: 0x2001_0000,
             motor_irq: SPI4,
             power_bytes: super::image::POWER_WORD..super::image::POWER_WORD + 4,
             air_treatment_pins: &[],
@@ -101,7 +99,6 @@ pub fn expected(id: &str) -> Expected {
             speeds: [97, 192, 325, 400, 475, 537],
         },
         Hardware::Meb1 => Expected {
-            spare_ram: 0x2001_0000,
             motor_irq: SPI4,
             power_bytes: 0..1,
             air_treatment_pins: &[(2, 11), (1, 3)],
@@ -113,7 +110,6 @@ pub fn expected(id: &str) -> Expected {
             speeds: [470, 900, 1150, 1250, 1400, 1700],
         },
         Hardware::Mb5 => Expected {
-            spare_ram: 0x2000_4000,
             motor_irq: SPI3,
             power_bytes: 0x4c..0x50,
             air_treatment_pins: &[(2, 13)],
@@ -125,7 +121,6 @@ pub fn expected(id: &str) -> Expected {
             speeds: [450, 900, 1050, 1250, 1500, 2000],
         },
         Hardware::Vb4 => Expected {
-            spare_ram: 0x2000_4000,
             motor_irq: SPI3,
             power_bytes: 0x4c..0x50,
             air_treatment_pins: &[(2, 13)],
@@ -137,7 +132,6 @@ pub fn expected(id: &str) -> Expected {
             speeds: [490, 860, 900, 1050, 1360, 1650],
         },
         Hardware::Za1 => Expected {
-            spare_ram: 0x2000_4000,
             motor_irq: SPI3,
             power_bytes: 0x1e0..0x1e1,
             air_treatment_pins: &[],

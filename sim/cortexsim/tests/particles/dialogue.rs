@@ -23,6 +23,29 @@ impl<B: Appliance> Session<'_, B> {
         self.board
             .advance(20 + (bytes.len() as u64 * 11).div_ceil(10));
     }
+    /// Exercise the range through the serial link. Its low and high limits
+    /// reflect the factory property encoding, independent of the Auto input.
+    pub fn h42_wire_range(&mut self, one: u16, high: u16) {
+        for (raw, expected) in [(2300, high), (300, 215), (20000, high), (1, one)] {
+            self.send(&measurement(0x42, 0x80, raw));
+            self.board.advance(150);
+            assert_eq!(self.board.pm(), expected.to_string(), "H42 raw {raw}");
+        }
+        let mut bad = measurement(0x42, 0x80, 300);
+        bad[2] = 1;
+        crate::particle_uart::checksum(&mut bad);
+        self.send(&bad);
+        self.board.advance(150);
+        assert_eq!(self.board.pm(), one.to_string(), "accepted invalid length");
+        self.send(&measurement(0x42, 0x80, 300));
+        self.board.advance(150);
+        assert_eq!(
+            self.board.pm(),
+            "215",
+            "missing valid frame after bad length"
+        );
+    }
+
     pub fn await_command(&mut self, count: usize) {
         let expected = DIALOGUE[..count].concat();
         for _ in 0..65 {

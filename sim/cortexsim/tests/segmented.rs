@@ -222,6 +222,23 @@ fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
 }
 
 #[test]
+fn h42_range_and_length_follow_the_wire_contract() {
+    for id in ["mb4", "mb4a", "rmb1"] {
+        let mut b = start(id, true);
+        let peer = sensor_peer(&mut b, id);
+        run(&mut b, 3600);
+        ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+        run(&mut b, 2000);
+        dialogue::Session {
+            board: &mut b,
+            peer,
+            pulse_ms: None,
+        }
+        .h42_wire_range(1, 999);
+    }
+}
+
+#[test]
 fn negotiated_particle_channels_follow_the_uart_sensor() {
     for id in ["mb4", "mb4a", "rmb1"] {
         let mut b = start(id, true);

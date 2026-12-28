@@ -77,10 +77,12 @@ impl Unit {
         let id = image::board_id();
         let board = match super::profile::product(image::model()).board {
             purifier_models::Hardware::Mb3 => Slot(Box::new(image::slot_with(|o| {
-                (o.filter_tag, o.after_reset, o.host_step_ms) = (filter_tag, after_reset, host_step_ms);
+                (o.filter_tag, o.after_reset, o.host_step_ms) =
+                    (filter_tag, after_reset, host_step_ms);
             }))),
             _ => Transfer(Box::new(image::transfer_with(id, |o| {
-                (o.filter_tag, o.after_reset, o.host_step_ms) = (filter_tag, after_reset, host_step_ms);
+                (o.filter_tag, o.after_reset, o.host_step_ms) =
+                    (filter_tag, after_reset, host_step_ms);
             }))),
         };
         Unit { id, board }
@@ -196,7 +198,10 @@ impl Unit {
             }
             self.run(if down { ms } else { 1500 });
         }
-        self.host().lines[from..].iter().map(|l| l.1.clone()).collect()
+        self.host().lines[from..]
+            .iter()
+            .map(|l| l.1.clone())
+            .collect()
     }
 
     pub fn door(&mut self, open: bool) {
@@ -256,8 +261,7 @@ impl Unit {
     }
     /// An endless loop in RAM that nothing uses. Its address.
     pub fn endless_loop(&mut self) -> u32 {
-        let id = self.id;
-        both!(self, b => endless_loop(id, &mut b.mcu.mem))
+        both!(self, b => endless_loop(&mut b.mcu.mem))
     }
     /// The main program goes on there.
     pub fn hang(&mut self) {

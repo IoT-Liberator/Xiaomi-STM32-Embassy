@@ -26,25 +26,29 @@ use cortexsim_core::system::System;
 #[track_caller]
 pub fn nothing_unmodelled(sys: &System) {
     let e = sys.strict.errors.borrow();
-    assert!(e.is_empty(), "unmapped/unmodelled: {:?}", &e[..e.len().min(4)]);
+    assert!(
+        e.is_empty(),
+        "unmapped/unmodelled: {:?}",
+        &e[..e.len().min(4)]
+    );
 }
 
-/// RAM that the firmware of this board does not use.
-pub fn spare_ram(id: &str) -> u32 {
-    profile::expected(id).spare_ram
-}
+/// Test scratch near the bottom of OLED SRAM, far below the live descending
+/// stack. In particular, 0x2000_4000 is inside ordinary stack usage on mb5/vb4.
+pub const SPARE_RAM: u32 = 0x2000_0100;
 
 /// An endless loop there. Its address.
-pub fn endless_loop(id: &str, mem: &mut impl Memory) -> u32 {
-    let at = spare_ram(id);
-    mem.write32(at, 0xE7FE_E7FE);
-    at
+pub fn endless_loop(mem: &mut impl Memory) -> u32 {
+    mem.write32(SPARE_RAM, 0xE7FE_E7FE);
+    SPARE_RAM
 }
 
 /// CRC-32 as the packed files have it.
 pub fn crc32(data: &[u8]) -> u32 {
     data.iter().fold(0, |crc, byte| {
-        (0..8).fold(crc ^ u32::from(*byte), |c, _| (c >> 1) ^ ((c & 1) * 0xEDB8_8320))
+        (0..8).fold(crc ^ u32::from(*byte), |c, _| {
+            (c >> 1) ^ ((c & 1) * 0xEDB8_8320)
+        })
     })
 }
 
@@ -52,7 +56,8 @@ pub fn crc32(data: &[u8]) -> u32 {
 pub fn golden(name: &str) -> ((usize, usize), Vec<u8>) {
     let path = format!("{}/../golden/ui/{name}.png", env!("CARGO_MANIFEST_DIR"));
     let data = std::fs::read(&path).unwrap_or_else(|e| panic!("golden {path}: {e}"));
-    let (w, h, px) = cortexsim_purifier::devices::ssd1327::read_png_gray8(&data).expect("golden: unexpected PNG encoding");
+    let (w, h, px) = cortexsim_purifier::devices::ssd1327::read_png_gray8(&data)
+        .expect("golden: unexpected PNG encoding");
     ((w, h), px)
 }
 
@@ -61,12 +66,18 @@ pub fn is_version(v: &str) -> bool {
     let Some(v) = v.strip_prefix('"').and_then(|v| v.strip_suffix('"')) else {
         return false;
     };
-    let Some((ver, build)) = v.split_once('+') else { return false };
+    let Some((ver, build)) = v.split_once('+') else {
+        return false;
+    };
     let parts: Vec<_> = ver.split('.').collect();
     parts.len() == 3
-        && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
         && build.len() == 8
-        && build.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && build
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Register one implementation for each hardware profile that can exercise it.

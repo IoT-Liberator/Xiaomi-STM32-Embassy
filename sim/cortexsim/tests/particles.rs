@@ -65,6 +65,18 @@ mod power {
     } }
 }
 
+#[test]
+fn h42_range_and_length_follow_the_wire_contract() {
+    use harness::unit::{Setup, Unit};
+    let mut u = Unit::silent(Setup::default());
+    let (one, high) = match u.id {
+        "mb3" => (1, 999),
+        "za1" => (0, 600),
+        _ => (0, 999),
+    };
+    oled::start(&mut u).h42_wire_range(one, high);
+}
+
 /// H44 needs no calibration on any of the five controllers. Observe a real
 /// transmitted frame in each phase so a sleeping sensor cannot pass the test.
 #[test]

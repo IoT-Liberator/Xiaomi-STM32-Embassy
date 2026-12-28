@@ -29,14 +29,19 @@ impl TransferSim {
     }
     #[track_caller]
     pub fn motor(&self, running: bool) {
-        assert_eq!(self.reg(self.timer()) & 1 != 0, running, "{} fan timer", self.id);
+        assert_eq!(
+            self.reg(self.timer()) & 1 != 0,
+            running,
+            "{} fan timer",
+            self.id
+        );
     }
     pub fn saved(&self, addr: usize) -> u8 {
         self.b.ee.borrow().peek(addr)
     }
     /// The program goes on in an endless loop, at the level where it is.
     pub fn hang(&mut self) {
-        self.b.mcu.cpu.regs.r[15] = endless_loop(self.id, &mut self.b.mcu.mem);
+        self.b.mcu.cpu.regs.r[15] = endless_loop(&mut self.b.mcu.mem);
     }
 }
 
@@ -73,7 +78,10 @@ impl SlotSim {
         self.b.mcu.mem.read8(addr)
     }
     pub fn symbol(&self, name: &str) -> u32 {
-        self.b.elf.symbol(name).unwrap_or_else(|| panic!("no symbol {name}"))
+        self.b
+            .elf
+            .symbol(name)
+            .unwrap_or_else(|| panic!("no symbol {name}"))
     }
     /// The log so far, decoded.
     pub fn log(&self) -> Vec<String> {
@@ -85,7 +93,13 @@ impl SlotSim {
     /// Short and long presses the firmware logged, of the touch key and the button.
     pub fn key_counts(&self) -> [u32; 4] {
         let log = self.log();
-        ["touch: short", "touch: long", "button: short", "button: long"].map(|key| log.iter().filter(|l| l.contains(key)).count() as u32)
+        [
+            "touch: short",
+            "touch: long",
+            "button: short",
+            "button: long",
+        ]
+        .map(|key| log.iter().filter(|l| l.contains(key)).count() as u32)
     }
 
     // MIIO host ----------------------------------------------------------
@@ -155,7 +169,9 @@ impl SlotSim {
     /// An interrupt request line held asserted or released from outside.
     pub fn irq_line(&self, line: u16, level: bool) {
         let sys = &self.b.mcu.sys;
-        sys.p.f4.irq_level(sys, line, 0xF000_0000 | line as u32, level);
+        sys.p
+            .f4
+            .irq_level(sys, line, 0xF000_0000 | line as u32, level);
     }
 
     /// Execute one instruction (with any exception entry it leads to).
