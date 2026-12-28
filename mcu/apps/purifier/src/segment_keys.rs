@@ -1,6 +1,6 @@
 //! Debounced releases on the two-key segment panels, including the combined
 //! 3C power/mode key. The mode sequence itself belongs to purifier_core::panel.
-//! In lib.rs, Appliance<SegmentPanel>::power checks the contact and stall latch
+//! In lib.rs, `Appliance<SegmentPanel>::power` checks the contact and stall latch
 //! before submitting SetPower. Its clock_hz reads the shared controller demand.
 use super::{Appliance, Request, SegmentPanel};
 use purifier_boards::KeyLayout;

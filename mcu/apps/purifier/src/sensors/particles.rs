@@ -7,7 +7,10 @@
 //! The polled adapter in polled_inputs.rs uses that same driver directly.
 //! PM_STALE_MS in crates/purifier-core/src/freshness.rs applies from the
 //! original acquisition, even while the radio retains a value during sleep.
-//! See sim/cortexsim/tests/particles.rs for the recovery scenarios.
+//! In Appliance::control, outputs/particles.rs gates the silence fault during
+//! wake-up. A retained report never advances purifier-runtime/src/fresh_readings.rs.
+//! boards/purifier-boards/src/lib.rs provides particle_recovery_ms independently
+//! of the power schedule. See sim/cortexsim/tests/particles.rs for both cases.
 //!
 //! Embassy 0.6 handles IRQ errors internally. Only errors delivered by the
 //! read API or a known queue loss can explicitly break an incomplete frame.
