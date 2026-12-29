@@ -81,6 +81,33 @@ The release table below identifies the packer output before signing.
 - `mb3.signed.bin` — `ecd39f97e80cb16351fcfda34028760b996d44855f53750274ddc13fd0a04e4a`
 - `vb4.signed.bin` — `c5a1e462a40753aa795e53eb7a7e5933bad8e13293e8a0676403c9c97dea2896`
 
+## Auto response on a 3H and a 4 Pro, 29 December 2026
+
+One unit per model updated over the LAN from `0.9.4+ac58973f` to
+`0.9.4+f340234a`. The ESP32 companions stayed on 0.9.4 and retained both
+original backups. The first install request succeeded on each unit.
+The 3H reached 100% and the 4 Pro still showed 99% at completion.
+Both reported `idle`, `result=0` and `boot=4`. We checked the running
+build and CRC independently of the progress display.
+
+The paired observation started after both boots. Each poll returned the
+expected firmware and CRC, zero device and MCU faults, and unchanged power,
+mode, filter life and last stop. Companion uptime increased throughout.
+One-minute sampling cannot rule out a transient between polls. This run
+did not qualify a gas sensor, Matter bindings or other hardware models.
+
+| Model | Polls | Span | `91:4` bytes, CRC-32 | Measured RPM | Target RPM | Largest paired difference | Filter life | PM2.5 (µg/m³) | Temperature (°C) | RH | Last stop `91:7` |
+|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 3H | 61 | 3608.8 s | `203416,fce1a043` | 391–395 | 392 | 3 RPM | 83% | 4–5 | 24.6–24.9 | 43% | `1,2,5` |
+| 4 Pro | 61 | 3608.8 s | `227324,9a0e58f4` | 491–495 | 494 | 3 RPM | 77% | 2–4 | 22.5–22.8 | 53–56% | `1,3,5` |
+
+After integration, a clean build of the tested commit on main reproduced
+both packer outputs byte for byte. The following SHA-256 digests identify
+the signed copies installed during the run.
+
+- `mb3.signed.bin` — `d9bcd8aef226e1814a7164090fe2d192645d6f8feaee6907d409aa8436532c13`
+- `vb4.signed.bin` — `a0b1f9e46338366e1e01bc453bad5bc95fb7791e303db8cacc67cf7bff5bc120`
+
 ## Files for a release
 
 A release carries a file only if that very file ran on a real unit of its model.
@@ -93,11 +120,13 @@ refuses every other file. All models are built and simulated in [CI](CI.md) all 
 |---|---|---|---|---:|---|
 | 3H | `mb3` | 0.9.4 | `d4c6150b4d4d362eb12e030e5eea318ac4d90fa5` | 202776 | `9214b4f354cc4a3c1b15117d3d492ee0b68bed3717159d4232e2ad394856df68` |
 | 3H | `mb3` | 0.9.4 | `ac58973fc03e2ab472083274deace3fdc3c47f8e` | 202872 | `8404d96d51d111d7add4974a5b1044eb41edd7773ddcd3f466cf146e67caf122` |
+| 3H | `mb3` | 0.9.4 | `f340234a06f30b2acc37f9dd8f4dfa41ebaeb35f` | 203416 | `cce4da5eff54c0704b7a75368d728345fbebd1d4d7efaeeb5422488e9275d468` |
 | Elite | `meb1` | — | — | — | — |
 | 4 | `mb5` | — | — | — | — |
 | 4 Pro | `vb4` | 0.9.3 | `6a6e8e9ee68297a29b27f7f621ae667bb3b901d0` | 227330 | `323143155f4d4407b4bde273599b84b6914b66135367bdbde1a0702d27e31d1e` |
 | 4 Pro | `vb4` | 0.9.4 | `d4c6150b4d4d362eb12e030e5eea318ac4d90fa5` | 227330 | `d2514ff1e568a6d72bbdb317dc813a4683d6c3caa6609725413a99020ac7ea33` |
 | 4 Pro | `vb4` | 0.9.4 | `ac58973fc03e2ab472083274deace3fdc3c47f8e` | 227330 | `c0130804ac8e3130e86bb13523cfbe14aad50493ffa3feb5958b223fd8e59a46` |
+| 4 Pro | `vb4` | 0.9.4 | `f340234a06f30b2acc37f9dd8f4dfa41ebaeb35f` | 227330 | `3a257d394faed0e5f2122c5a61a40765dc02f1d6fd21c5f2c3ed97211062ad85` |
 | Smartmi | `za1` | — | — | — | — |
 
 - **3H, 0.9.4+d4c6150b**: sent over the local network by the companion to two units with an earlier
