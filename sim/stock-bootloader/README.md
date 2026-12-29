@@ -94,7 +94,8 @@ It does not establish how a real motor driver responds to 2 Hz.
 
 The two 3C revisions and 4 Lite run on CortexSim's STM32F030C8 model.
 Their exact silicon and electrical behaviour still require a bench check.
-Both sides start at their own application vectors from a complete transfer.
+For each transfer, CortexSim uses the stack pointer and reset address
+in the program’s vector table.
 [Motor comparisons](../comparison/purifiers/scenario/motor.rs) check Sleep and
 Favorite, contact opening and missing tachometer pulses. No original loader
 is present in these three references.
