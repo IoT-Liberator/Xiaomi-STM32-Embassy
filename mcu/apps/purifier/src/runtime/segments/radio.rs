@@ -21,12 +21,13 @@ impl Reply {
         reports: &mut Reports<Appliance<SegmentPanel>>,
         now: u64,
         state: &mut Appliance<SegmentPanel>,
+        inputs: &mut purifier::PolledInputs,
     ) {
         if self.sending(radio) {
             return;
         }
         self.pending = match radio.receive() {
-            Some(byte) => reports.receive(link, byte, now, state),
+            Some(byte) => inputs.receive_radio(link, reports, byte, now, state),
             None => reports.poll(link, now, state),
         };
         self.offset = 0;

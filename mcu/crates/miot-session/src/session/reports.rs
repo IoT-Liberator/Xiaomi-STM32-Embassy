@@ -207,8 +207,21 @@ impl<A: Clone, E: Copy> Delivery<A, E> {
         now_ms: u64,
         state: &mut A,
     ) -> Option<Frame> {
+        self.receive_with(link, byte, now_ms, state, P::respond)
+    }
+
+    /// Use the same poll, identity and acknowledgement rules when the
+    /// command handler additionally owns state outside report snapshots.
+    pub fn receive_with<P: Endpoint<A, Event = E>>(
+        &mut self,
+        link: &mut Session<P>,
+        byte: u8,
+        now_ms: u64,
+        state: &mut A,
+        respond: impl FnOnce(P, &mut A, &str, &str) -> Option<Frame>,
+    ) -> Option<Frame> {
         let before = link.phase;
-        let reply = link.receive(byte, now_ms, state);
+        let reply = link.receive_with(byte, now_ms, state, respond);
         if !matches!(link.phase, Phase::Poll { .. }) {
             return reply;
         }
@@ -502,18 +515,20 @@ impl<A: Clone, E: Copy> Delivery<A, E> {
         fields: Fields,
         mut read: impl FnMut(usize, u16, u16) -> Option<Value>,
     ) -> Option<Frame> {
-        let mut values = fields
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &(s, p))| read(index, s, p).map(|v| (s, p, v)));
-        let first = values.next()?;
         let mut line = Line::new();
-        line.write_str("properties_changed").ok()?;
-        for (s, p, value) in core::iter::once(first).chain(values) {
+        let mut changed = false;
+        for (index, &(s, p)) in fields.iter().enumerate() {
+            let Some(value) = read(index, s, p) else {
+                continue;
+            };
+            if !changed {
+                line.write_str("properties_changed").ok()?;
+                changed = true;
+            }
             write!(line, " {s} {p} ").ok()?;
             line.value(value).ok()?;
         }
-        Some(line.finish())
+        if changed { Some(line.finish()) } else { None }
     }
 }
 

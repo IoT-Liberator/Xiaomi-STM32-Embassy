@@ -8,7 +8,7 @@
 //! For an executable request and reply with and without a slot header,
 //! see `mcu/crates/link-service/tests/service91.rs`.
 
-use crate::wire_value::WireValue;
+use crate::wire_value::{Service91Identity, WireValue};
 
 /// Fields of the curve state, 91:30.
 pub const CURVE_FIELDS: usize = 16;
@@ -23,6 +23,9 @@ pub const PARTICLE_REPORT_IDS: [(u16, u16); 2] = [(EXTENSION_SERVICE, 10), (EXTE
 const CURVE_RUNNING: usize = 3;
 /// Extension version answered at 91:1.
 pub const EXTENSION_VERSION: u16 = 1;
+
+/// Control policy revision, independent of the air transport version.
+pub const AIR_POLICY: u16 = 2;
 
 /// Service 91 values (`docs/MIIO_EXTENSIONS.md` §3). `None` is answered [`crate::code::FAILED`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,29 +72,35 @@ pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<W
         1 => Some(WireValue::Num(EXTENSION_VERSION)),
         2 => Some(WireValue::Num(ext.capabilities)),
         3 => Some(WireValue::Num(ext.faults)),
-        4 => ext.image.map(|(len, crc)| WireValue::Image(len, crc)),
+        4 => ext
+            .image
+            .map(|(len, crc)| WireValue::Identity(Service91Identity::Image(len, crc))),
         5 => {
             let (major, minor, patch, build) = ext.version;
-            Some(WireValue::Version(major, minor, patch, build))
+            Some(WireValue::Identity(Service91Identity::Version(
+                major, minor, patch, build,
+            )))
         }
-        6 => ext.uid.map(|uid| WireValue::Hex(uid, 12)),
+        6 => ext
+            .uid
+            .map(|uid| WireValue::Identity(Service91Identity::Uid(uid))),
         7 => Some(WireValue::LastStop(ext.last_stop)),
         10 => ext.pm1.map(WireValue::Num),
         11 => ext.pm10.map(WireValue::Num),
         12 => ext.sensor_fan.map(WireValue::Num),
-        13 => ext.sensor_serial.map(|words| {
-            let mut bytes = [0u8; 12];
-            for (dst, word) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(words) {
-                *dst = word.to_be_bytes();
-            }
-            WireValue::Hex(bytes, 10)
-        }),
-        14 => ext.sensor_kind.map(WireValue::Kind),
+        13 => ext
+            .sensor_serial
+            .map(|words| WireValue::Identity(Service91Identity::SensorSerial(words))),
+        14 => ext
+            .sensor_kind
+            .map(|header| WireValue::Identity(Service91Identity::SensorKind(header))),
         15 => ext.coarse.map(WireValue::Num),
         16 => ext.tvoc_ppb.map(WireValue::Num),
         17 => ext.estimated_tvoc_ppb.map(WireValue::Num),
         // The v1 air transport is independent of the Auto response policy.
-        60 if ext.capabilities & capabilities::EXTERNAL_AIR != 0 => Some(WireValue::Num(2)),
+        60 if ext.capabilities & capabilities::EXTERNAL_AIR != 0 => {
+            Some(WireValue::Num(AIR_POLICY))
+        }
         30 => ext.curve.map(WireValue::Csv),
         _ => None,
     }

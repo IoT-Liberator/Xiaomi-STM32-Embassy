@@ -2,7 +2,7 @@
 
 All seven purifiers compute Auto demand locally. The first valid observation
 can move the fan without a Wi-Fi processor, cloud connection or parameter write.
-The 3C and 4 Lite run only in simulation. The five OLED models also expose
+The 3C and 4 Lite use the same local Auto policy. The five OLED models also expose
 [service 91](MIIO_EXTENSIONS.md#5-curves-and-conditional-settings) for tuning.
 
 The [OLED startup scenarios](../sim/cortexsim/tests/startup.rs) and

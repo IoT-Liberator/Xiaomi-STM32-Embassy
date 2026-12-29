@@ -7,24 +7,23 @@ manual dispatch. For developer commands and dependencies, see
 
 | Workflow | Automatic triggers | Coverage |
 | --- | --- | --- |
-| [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for the workspace and five OLED boards, host and [particle diagnostics client](../tools/sensor/Cargo.toml) tests, [artwork generator](../mcu/crates/ui/assets/README.md) tests, Arm build, size, packaging, fault-vector and image checks for all five OLED boards, 3H boot harness, dependency policies and advisories |
+| [Rust MCU workspace](../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for the workspace and eight purifier profiles, host and [particle diagnostics client](../tools/sensor/Cargo.toml) tests, [artwork generator](../mcu/crates/ui/assets/README.md) tests, Arm build, size, packaging, fault-vector and image checks for all eight purifier profiles, 3H boot harness, dependency policies and advisories |
 | [Stock bootloader emulation](../.github/workflows/stockboot.yml) | Changes to the simulator manifest or lockfile, the loader tests, reference comparison files, the shared scenario harness, the stand-ins or the workflow in a PR or a push to `main`, plus changes to [the bootloader reference](STOCK_BOOTLOADER.md) in a PR | 3H reset and transfer scenarios with the [stand-ins](../sim/standin/README.md). Tests inventory and comparison rules on synthetic data. |
-| [CortexSim simulation](../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | Packed OLED scenarios, ELF register checks, deliberate defects, segment panel ELFs, fan and humidifier tests, particle diagnostics and candidate UART checks |
+| [CortexSim simulation](../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | Packed application scenarios, OLED ELF register checks, deliberate defects, fan and humidifier tests, particle diagnostics and candidate UART checks |
 | [Private OEM comparison](../.github/workflows/oem-comparison.yml) | Manual dispatch on protected `main` only | [Eight purifier profiles](../sim/comparison/README.md) and [six Smartmi references](../sim/comparison/smartmi/README.md) on an isolated runner. No firmware uploads. |
 
 ## Simulation coverage
 
-The [CortexSim workflow](../.github/workflows/cortexsim.yml) runs sixteen jobs on
+The [CortexSim workflow](../.github/workflows/cortexsim.yml) runs nineteen jobs on
 every pull request and every push to `main`.
 
-One job per OLED board runs `cargo xtask sim --board <board>`. It packs the image,
+One job per purifier profile runs `cargo xtask sim --board <board>`. It packs the image,
 prints its SHA-256 and runs the [scenarios](../sim/cortexsim/README.md) on that
-file. It then runs the [register probe](../mcu/boards/purifier-boards/PORTS.md)
+file. OLED jobs also run the [register probe](../mcu/boards/purifier-boards/PORTS.md)
 on that board's release ELF. The eight `defects` jobs share the [deliberate defects](../sim/cortexsim/README.md#deliberate-defects).
-A defect that no longer applies to the sources fails the job. The panel job
-builds the [three STM32F0 profiles](../sim/cortexsim/firmware/segmented/README.md)
-for CortexSim and runs their [scenarios](../sim/cortexsim/tests/segmented.rs)
-and [deliberate defects](../sim/cortexsim/defects/segmented/). Both the OLED
+A defect that no longer applies to the sources fails the job. The panel defect job
+runs the [three polled profiles](../sim/cortexsim/firmware/segmented/README.md)
+before injecting [deliberate defects](../sim/cortexsim/defects/segmented/). Both the OLED
 and segment jobs run [candidate UART checks](../sim/comparison/candidate.sh)
 with offline and cloud replies. The [fan and humidifier job](../sim/cortexsim/tests/fan_humidifier/main.rs)
 exercises the other simulated application families. Its synthetic rule tests use the
@@ -35,7 +34,11 @@ runs the diagnostic firmware and its CortexSim scenarios. The separate
 Clippy and host tests in the Rust workflow. CI uses no release key and
 publishes no firmware release.
 
-The workspace job keeps the five OLED ELFs for a week as a debugging artifact.
+For seven days the workspace job keeps all eight ELFs in `mcu-elf-unsigned-dev`.
+The separate `mcu-applications-unsigned-dev` artifact contains the complete native
+transfer and the extracted program for each selector, a manifest and SHA-256 sums.
+See [image formats](IMAGE_FORMAT.md) for addresses and what the transfer excludes.
+These files never enter release assets, OTA channels or mobile catalogs.
 **Never install an ELF.** A release requires a [signed copy](IMAGE_FORMAT.md#signed-files)
 of a file [tested on a unit](UNITS.md).
 

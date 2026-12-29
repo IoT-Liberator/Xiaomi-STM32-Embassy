@@ -60,6 +60,7 @@ pub(crate) fn parse(line: &[u8]) -> Parsed {
 
 // Numeric sessions have no private companion queue. Compile its verbs out
 // so the 8 KiB controllers never reserve a second batch on the stack.
+#[inline(never)]
 fn parse_line<const COMPANION: bool>(line: &[u8]) -> Parsed {
     let Ok((spans, count)) = tokens(line) else {
         return Parsed::Other;

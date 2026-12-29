@@ -3,12 +3,15 @@
 The [purifier controller](../../../../mcu/apps/purifier/src/lib.rs)
 uses the same controller, settings requests, mode sequence and speed profiles
 as the OLED runtime. [Polled inputs](../../../../mcu/apps/purifier/src/polled_inputs.rs)
-feed the common particle decoder and freshness tracker. A six-second loss of
-feedback inhibits drive in the polling loop. A blocked loop has no independently
-qualified cutoff on these boards. The [board maps](../../../../mcu/boards/purifier-boards/src/board/)
-select the wires. The [reset entry](src/main.rs) binds simulated peripherals
-to the controller. It waits indefinitely without the simulator's reserved
-SRAM marker. The loader vectors supplied by CortexSim are synthetic.
+feed the common particle decoder and freshness tracker. The [runtime](../../../../mcu/apps/purifier/src/runtime/segments/mod.rs)
+uses the board's fan timer and a separate timer for the shared key chirp.
+The [board maps](../../../../mcu/boards/purifier-boards/src/board/) select the wires.
+The [entry](../../../../mcu/apps/purifier/src/runtime/segments/boot.rs) starts
+from the packed program, remaps 48 vectors into SRAM and arms a 20 ms SysTick
+deadline and a nominal 200 ms independent watchdog. CortexSim supplies a
+synthetic loader area. [Protection scenarios](../../tests/segmented/protection.rs)
+inject an undefined instruction, a blocked loop and a blocked loop with
+interrupts masked. The masked case relies on the watchdog.
 
 Both directions of the particle UART use the same [Cubic session](../../../../docs/DRIVER_PMS.md)
 as the OLED boards. The dispatcher sends at most one command byte per pass.
@@ -34,7 +37,7 @@ The radio peer checks both cloud and offline traffic, region replies, filter
 defaults, freewheeling RPM, countdown steps and the order of the contact
 event relative to the power report. A simulated cloud status is a UART
 input. These tests make no connection to a remote service.
-The [ARM scenarios](../../tests/segmented.rs) boot each ELF through its vector table,
+The [ARM scenarios](../../tests/segmented.rs) boot each packed program through its vector table,
 reject all three update requests on the radio UART, resume normal polling
 and receive H42, H43 and H44 samples on the other UART. With the radio silent,
 the timer must follow the H44 floor and drop it after each sensor change. The tests compare the entire
@@ -55,12 +58,12 @@ are candidate safety policies tested in simulation.
 
 ## Stack use during a radio request
 
-The [linker map](sim.x) reserves the first word of the 8 KiB SRAM for the
-simulator. The minute of particle history stays in
+The [linker map](../../../../mcu/apps/purifier/segments.x) allows 8 KiB SRAM.
+Vector remapping leaves 8,000 bytes for the stack. The minute of particle history stays in
 [PolledInputs](../../../../mcu/apps/purifier/src/polled_inputs.rs) so that an
 atomic MIoT write can stage a copy of the appliance without copying the history.
 The [control pass](../../../../mcu/apps/purifier/src/lib.rs) returns from
-`clock_hz` before [Reply::service](src/radio.rs) needs its frame buffers.
+`clock_hz` before [Reply::service](../../../../mcu/apps/purifier/src/runtime/segments/radio.rs) needs its frame buffers.
 [write_result](../../../../mcu/crates/miot-session/src/numeric.rs) stages the
 write and formats every status into the caller's line before committing.
 These functions stay out of line to limit overlapping stack allocations.
@@ -85,18 +88,30 @@ interlock stops the drive independently of UART ordering or acknowledgement.
 
 The RPM readout uses measured feedback, including coast-down. The filter
 values describe blank simulated storage and the 4 Lite reset action only.
-Countdown expiry does not operate the motor. The 4 Lite simulation rejects
+Countdown expiry does not operate the motor. The 4 Lite rejects
 values outside the unsigned 16-bit range instead of wrapping them. No
 profile enables automatic MCU updates.
 
-The [read-only service 91 implementation](../../../../mcu/apps/purifier/src/miot/mod.rs)
-answers GET for the version (91:1), capability mask (91:2), PM1 and PM10
-(91:10 and 91:11), sensor fan (91:12), sensor format (91:14) and H44
-coarse index (91:15), subject to sample and sensor availability. No serial
-number is exposed. A successful 91:1 probe enables [reports](../../../../mcu/apps/purifier/src/miot/telemetry.rs)
+The [numeric link](../../../../mcu/apps/purifier/src/miot/mod.rs) offers
+[service 91](../../../../docs/MIIO_EXTENSIONS.md#segment-panel-profiles)
+for firmware identity, faults, particle fields and one external air source.
+A successful 91:1 probe enables [reports](../../../../mcu/apps/purifier/src/miot/telemetry.rs)
 only for PM1.0 (91:10) and PM10 (91:11). Valid downlink
 traffic can renew the extension session. With no active session the original
 report fields and cadence apply.
+
+## Settings
+
+The [EEPROM owner](../../../../mcu/apps/purifier/src/runtime/segments/settings.rs)
+advances one bus transaction in small steps. [Records](../../../../mcu/crates/purifier-storage/src/segmented.rs)
+cover mode, buzzer, brightness and Favorite. The indexed layout adds temperature
+units. The direct RPM layout stores a little-endian CRC-16/XMODEM after each
+value. The indexed layout stores individual bytes. Boot defaults to Off and
+unlocked. Two matching reads and valid fields allow restoration before the first
+local or radio change. Invalid records remain untouched. Each changed value is
+read back after programming. The [tests](../../tests/segmented/storage.rs) cover
+startup races and delayed programming. Filter counters, power and lock bytes
+are preserved. An original controller can restore its own saved power request.
 
 ## Deliberate defects
 
@@ -104,18 +119,18 @@ From `mcu/`, run `cargo xtask sim-defects --segmented` to reproduce
 the segment panel CI job. The [runner](../../../../mcu/xtask/src/defects/segmented.rs)
 first requires a passing scenario on every unmodified profile. It then
 builds the ELF from an isolated copy with one defect at a time. The
-[panel patches](../../defects/segmented/) disable the SRAM check, the contact stop or
+[panel patches](../../defects/segmented/) disable the SysTick interrupt, the contact stop or
 the reaction to lost feedback. The [checksum patch](../../defects/pm-checksum-ignored.patch)
 also runs on the five OLED controllers. All three profiles must fail at
 the named assertion for each defect. A build error cannot satisfy the test.
-The simulation images never enter the product registry or packer.
+Only the unmodified workspace can pack transfers. The fault runner uses ELFs.
 
 ## Limits
 
 | Question | Evidence and remaining work |
 | --- | --- |
 | Auto timing | [Local Auto](../../../../docs/AUTO_CURVE.md) follows fresh samples until the mean is valid. The fan timer buffers period changes while running. The 3C radio warm-up affects reporting only. |
-| Safety | The simulated controller inhibits the clock on the open contact and latches missing feedback after six seconds. This is a conservative test policy. The OLED controllers' independent hardware deadline has not been established for STM32F0. Confirm signal polarity, time limits, speed scaling, stop behaviour, watchdog and reset handling on a bench. |
+| Safety | The simulated controller inhibits the clock on the open contact and latches missing feedback after six seconds. This is a conservative test policy. The SysTick stop requires unmasked interrupts. Confirm signal polarity, time limits, speed scaling, stop behaviour, watchdog and reset handling on a bench. |
 | Segment display | Digit frames and the observed mode indicators are exercised. Controller part numbers, all icon meanings, buzzer patterns, brightness transitions and physical key behaviour still need qualification. |
-| State | Settings are volatile. The STM32F0 EEPROM layouts, busy timing, record validation and restore sequence remain incomplete. The tests require zero writes. Only settings on the OLED controllers have a persistence implementation. |
-| Loader and recovery | The reference files contain applications. They cannot establish actual loader entry, partition ownership, installation, backup or rollback. The simulation ELF has no package or release selector. Retain the manufacturer's firmware on the device. |
+| State | Only the mapped preferences below are persisted. Physical EEPROM timing, endurance and unobserved data remain unknown. |
+| Loader and recovery | The reference files contain applications. They cannot establish actual loader entry, partition ownership, installation, backup or rollback. The unsigned [applications](../../../../docs/IMAGE_FORMAT.md) are development artifacts. Retain the manufacturer's firmware on the device. |

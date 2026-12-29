@@ -1,12 +1,12 @@
 //! Pack the application into the one file of its board.
-use crate::{board::Board, cargo::CargoOpts};
+use crate::signature::{hex, sha256};
+use crate::{board::Target, cargo::CargoOpts};
 use anyhow::{Context, Result, bail};
 use object::read::elf::ProgramHeader;
 use slot_image::Layout;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 /// Assemble, seal and validate a slot image from physical load segments.
@@ -110,19 +110,19 @@ pub const DEFECT: &str = "DEFECT";
 
 /// Build the one file of a board. A copy of the sources with a deliberate
 /// defect is refused: nothing built from it can leave the test.
-pub fn pack(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(PathBuf, PathBuf)> {
+pub fn pack(board: Target, out: Option<PathBuf>, opts: CargoOpts) -> Result<(PathBuf, PathBuf)> {
     let root = crate::cargo::root()?;
     if root.join(DEFECT).exists() {
         bail!("these sources carry a deliberate defect, nothing is packed from them");
     }
     let elf = crate::cargo::build(board, opts)?;
-    let compatibility_copy = out.is_none() && board == Board::Mb3;
+    let compatibility_copy = out.is_none() && board == Target::Oled(purifier_models::Model::Mb3);
     let out = out.unwrap_or_else(|| root.join("target/pack").join(crate::board::file(board)));
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
     match board {
-        t if t.hardware().reference() != crate::board::Board::Mb3 => {
+        t if t.oled_hardware() != Some(purifier_models::Hardware::Mb3) => {
             crate::product::pack(t, &elf, &out)?
         }
         _ => pack_slot(&elf, &out)?,
@@ -131,7 +131,11 @@ pub fn pack(board: Board, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Path
         // Existing ESP32 packaging clients consume this exact path.
         fs::copy(&out, out.with_file_name("app-3h.slot.bin"))?;
     }
-    println!("{} SHA-256 {}", out.display(), sha256(&out)?);
+    println!(
+        "{} SHA-256 {}",
+        out.display(),
+        hex(&sha256(&fs::read(&out)?)?)
+    );
     Ok((elf, out))
 }
 
@@ -160,20 +164,6 @@ pub fn refuse_source_paths(file: &[u8]) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// Digest of a file, from the tool of the system.
-fn sha256(path: &Path) -> Result<String> {
-    let out = Command::new("openssl")
-        .args(["dgst", "-sha256", "-r"])
-        .arg(path)
-        .output()
-        .context("run openssl")?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    match text.split_whitespace().next() {
-        Some(digest) if digest.len() == 64 => Ok(digest.to_owned()),
-        _ => bail!("no SHA-256 of {}", path.display()),
-    }
 }
 
 fn pack_slot(elf_path: &Path, out: &Path) -> Result<()> {

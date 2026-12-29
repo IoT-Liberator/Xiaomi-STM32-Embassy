@@ -144,6 +144,7 @@ pub(super) struct Expectations {
     pub(super) running_polls: Cadence,
     pub(super) offline_reports: Plan,
     pub(super) cloud_reports: Plan,
+    pub(super) motor_sweep: Option<MotorSweep>,
     // Clock at PM2.5 = 74 after 18 s, measured in whole timer Hz.
     pub(super) original_auto_hz: u32,
     // Candidate targets interpolate 19/45 of the 55–100 segment, then
@@ -249,6 +250,7 @@ static MB3: Expectations = Expectations {
     running_polls: Cadence::fixed(180),
     offline_reports: MB3_OFFLINE,
     cloud_reports: MB3_CLOUD,
+    motor_sweep: None,
     original_auto_hz: 97,
     candidate_auto_hz: 399,
     original_stop_ms: NetworkTiming::new(1300, 1263),
@@ -278,6 +280,7 @@ static MEB1: Expectations = Expectations {
     running_polls: Cadence::sampled(220, 200..=240),
     offline_reports: SILENT,
     cloud_reports: MEB1_CLOUD,
+    motor_sweep: None,
     original_auto_hz: 313,
     candidate_auto_hz: 328,
     original_stop_ms: NetworkTiming::new(519, 508),
@@ -305,6 +308,7 @@ static MB5: Expectations = Expectations {
     running_polls: Cadence::fixed(140),
     offline_reports: MB5_OFFLINE,
     cloud_reports: MB5_CLOUD,
+    motor_sweep: None,
     original_auto_hz: 312,
     candidate_auto_hz: 378,
     original_stop_ms: NetworkTiming::new(1084, 1060),
@@ -332,6 +336,7 @@ static VB4: Expectations = Expectations {
     running_polls: Cadence::fixed(140),
     offline_reports: VB4_OFFLINE,
     cloud_reports: VB4_CLOUD,
+    motor_sweep: None,
     original_auto_hz: 262,
     candidate_auto_hz: 321,
     original_stop_ms: NetworkTiming::new(955, 891),
@@ -369,6 +374,7 @@ static ZA1: Expectations = Expectations {
     running_polls: Cadence::fixed(400),
     offline_reports: SILENT,
     cloud_reports: ZA1_CLOUD,
+    motor_sweep: None,
     original_auto_hz: 425,
     candidate_auto_hz: 402,
     original_stop_ms: NetworkTiming::new(87, 97),
@@ -377,6 +383,63 @@ static ZA1: Expectations = Expectations {
         hz: 2,
         transition_ms: NetworkTiming::new(89, 98),
     },
+};
+
+/// Additional panel observations after the common Auto and contact trace.
+/// Only the pinned offline sweep determines tachometer and stall phases.
+pub(super) struct MotorSweep {
+    pub(super) original_first_hz: u32,
+    pub(super) sleep_hz: u32,
+    pub(super) favorite_property: u32,
+    pub(super) favorite_default: u32,
+    pub(super) levels: &'static [(u32, u32)],
+    pub(super) original_rpm: u32,
+    pub(super) original_stall_stop_ms: u32,
+    pub(super) original_three_hz_ms: u32,
+    pub(super) combined_key: bool,
+}
+
+// Measured clocks in the pinned transfers. The radio sends RPM on one
+// family and an index on the other. Include fractional periods and limits.
+const DIRECT: &[(u32, u32)] = &[
+    (300, 75),
+    (388, 97),
+    (400, 100),
+    (850, 212),
+    (1222, 305),
+    (1279, 319),
+    (1600, 400),
+    (2000, 500),
+    (2200, 550),
+];
+const INDEXED: &[(u32, u32)] = &[
+    (0, 105),
+    (1, 130),
+    (2, 155),
+    (3, 180),
+    (4, 205),
+    (5, 230),
+    (6, 254),
+    (7, 279),
+    (8, 305),
+    (9, 329),
+    (10, 355),
+    (11, 379),
+    (12, 405),
+    (13, 448),
+    (14, 474),
+];
+
+const DIRECT_MOTOR: MotorSweep = MotorSweep {
+    original_first_hz: 97,
+    sleep_hz: 97,
+    favorite_property: 3,
+    favorite_default: 2000,
+    levels: DIRECT,
+    original_rpm: 2192,
+    original_stall_stop_ms: 6336,
+    original_three_hz_ms: 0,
+    combined_key: true,
 };
 
 static MB4: Expectations = Expectations {
@@ -400,6 +463,7 @@ static MB4: Expectations = Expectations {
     running_polls: Cadence::fixed(160),
     offline_reports: MB4_OFFLINE,
     cloud_reports: MB4_CLOUD,
+    motor_sweep: Some(DIRECT_MOTOR),
     original_auto_hz: 212,
     candidate_auto_hz: 373,
     original_stop_ms: NetworkTiming::new(1027, 1048),
@@ -427,6 +491,12 @@ static MB4A: Expectations = Expectations {
     running_polls: Cadence::fixed(200),
     offline_reports: MB4A_OFFLINE,
     cloud_reports: MB4A_CLOUD,
+    motor_sweep: Some(MotorSweep {
+        original_rpm: 2196,
+        original_stall_stop_ms: 6567,
+        combined_key: false,
+        ..DIRECT_MOTOR
+    }),
     original_auto_hz: 212,
     candidate_auto_hz: 373,
     original_stop_ms: NetworkTiming::new(322, 386),
@@ -461,6 +531,17 @@ static RMB1: Expectations = Expectations {
     running_polls: Cadence::sampled(220, 200..=280),
     offline_reports: SILENT,
     cloud_reports: RMB1_CLOUD,
+    motor_sweep: Some(MotorSweep {
+        original_first_hz: 279,
+        sleep_hz: 105,
+        favorite_property: 11,
+        favorite_default: 14,
+        levels: INDEXED,
+        original_rpm: 1932,
+        original_stall_stop_ms: 13265,
+        original_three_hz_ms: 345,
+        combined_key: false,
+    }),
     original_auto_hz: 279,
     candidate_auto_hz: 358,
     original_stop_ms: NetworkTiming::new(345, 347),

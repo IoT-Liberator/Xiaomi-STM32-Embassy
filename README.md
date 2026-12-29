@@ -6,7 +6,7 @@ the controller over UART. Start with the appliance and its radio model ID.
 
 | Application | Models | What you can run |
 | --- | --- | --- |
-| [Air purifier](mcu/apps/purifier/) | 3H, Elite, 4, 4 Pro, Smartmi ZA1, 3C and 4 Lite | [Five OLED builds](#oled-boards) and [3C and 4 Lite simulations](sim/cortexsim/firmware/segmented/README.md) |
+| [Air purifier](mcu/apps/purifier/) | 3H, Elite, 4, 4 Pro, Smartmi ZA1, 3C and 4 Lite | [Five OLED builds](#oled-boards) and [3C and 4 Lite builds](sim/cortexsim/firmware/segmented/README.md) |
 | [Fan](docs/FAN.md) | Standing Fan 2 (ZA3), Standing Fan 2S (ZA4) and Standing Fan 3 (ZA5) | [Host controls](mcu/apps/fan/) and [CortexSim scenarios](sim/cortexsim/tests/fan_humidifier/fan.rs) |
 | [Humidifier](docs/HUMIDIFIER.md) | Evaporative Humidifier 2 (CA4) | [Host controls](mcu/apps/humidifier/) and [CortexSim scenarios](sim/cortexsim/tests/fan_humidifier/ca4.rs) |
 
@@ -34,20 +34,19 @@ installation image or update path.
 
 ## Air purifiers
 
-Five OLED air purifiers build the same Rust and Embassy executable,
-[`purifier`](mcu/apps/purifier/src/main.rs). From `mcu/`, run
-`cargo xtask build --board mb3` for the 3H. The selector chooses the
-hardware and the loader entry. Every OLED build starts its tasks in
+All eight board profiles build one [purifier application](mcu/apps/purifier/src/main.rs).
+From `mcu/`, run `cargo xtask build --board mb3` for the 3H or use any selector below.
+The five OLED profiles launch Embassy tasks in
 [`runtime/ports.rs`](mcu/apps/purifier/src/runtime/ports.rs).
-The [3C and 4 Lite simulations](sim/cortexsim/firmware/segmented/README.md) share
-the same [purifier application](mcu/apps/purifier/), controller, request types
-and speed profiles.
+The 8 KiB STM32F0 controllers use [polled peripherals](mcu/apps/purifier/src/runtime/segments/mod.rs)
+with the same [controller](mcu/crates/purifier-core/src/controller.rs), motor supervisor,
+particle decoder and [speed profiles](mcu/crates/profiles/src/).
 [Reference comparisons](sim/comparison/README.md) cover eight board profiles across seven purifiers.
 The MCU reads sensors, controls the fan, drives the display and handles local input. A separate
 Wi-Fi processor communicates with the MCU over MIIO UART.
 
 [Runs on real units](docs/UNITS.md) identifies the 3H and 4 Pro builds
-installed on hardware. Elite, 4 and Smartmi ZA1 have run only in simulation.
+installed on hardware. Elite, 4, Smartmi ZA1, 3C and 4 Lite have run only in simulation.
 Releases require signed copies of applications that ran on a unit.
 Signing changes the 3H slot header. See the [glossary](docs/README.md#glossary)
 for controller, protocol and update terms.
@@ -80,7 +79,7 @@ of each board. To follow the implementation, open the file named after the
 selector in [board/](mcu/boards/purifier-boards/src/board/), then choose the
 peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 
-## Segment display simulation boards
+## Segment display boards
 
 | Purifier | MIoT model | Simulation profile | Radio UART TX / RX | Pin map |
 | --- | --- | --- | --- | --- |
@@ -88,19 +87,17 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 | 3C | `zhimi.airp.mb4a` | `mb4a` | USART1 PB6 / PB7 | [mb4a](docs/PINMAP_MB4A.md) |
 | 4 Lite | `zhimi.airp.rmb1` | `rmb1` | USART2 PA2 / PA3 | [rmb1](docs/PINMAP_RMB1.md) |
 
-[CortexSim](sim/cortexsim/firmware/segmented/README.md) runs these profiles on an
-STM32F0 Cortex-M0 model at a nominal 48 MHz. The [build script](sim/cortexsim/firmware/segmented/build.sh)
-selects the board, and the [runner](sim/cortexsim/firmware/segmented/test.sh)
-exercises the linked ELF in the [scenarios](sim/cortexsim/tests/segmented.rs).
-The [reset code](sim/cortexsim/firmware/segmented/src/main.rs) requires the
-simulator's SRAM marker at the location reserved by the
-[linker script](sim/cortexsim/firmware/segmented/sim.x). These profiles remain
-outside the packer and installer. The scenarios check that the MCU refuses
-update requests.
+Run `cargo xtask sim --board mb4` from `mcu/` to build the complete unsigned
+[transfer](docs/IMAGE_FORMAT.md) and boot its application in [CortexSim](sim/cortexsim/firmware/segmented/README.md).
+The [reset entry](mcu/apps/purifier/src/runtime/segments/boot.rs) routes exceptions through
+SRAM on the 48 MHz Cortex-M0. The [linker map](mcu/apps/purifier/segments.x)
+leaves the first 8 KiB outside the application. The original loader is unknown,
+so these boards refuse MCU update commands. The [scenarios](sim/cortexsim/tests/segmented.rs)
+exercise normal operation, motor protection and settings recovery.
 
 The [fan and humidifier firmware](sim/cortexsim/firmware/fan_humidifier/README.md)
-shares the [STM32F030 clock, GPIO and UART](sim/cortexsim/firmware/stm32f030/)
-with the segment display simulations. Each appliance family has its own
+shares the [STM32F030 clock, GPIO and UART](mcu/boards/stm32f0-wiring/peripherals/)
+with the segment display runtime. Each appliance family has its own
 [application](mcu/apps/) and [pin maps](mcu/boards/).
 
 ## Reading the firmware
@@ -114,7 +111,7 @@ with the segment display simulations. Each appliance family has its own
 | [OLED application entry](mcu/apps/purifier/src/main.rs) | [Slot handoff](mcu/apps/purifier/src/boot/slot_entry.rs), [task startup](mcu/apps/purifier/src/runtime/ports.rs) and [common control loop](mcu/apps/purifier/src/runtime/control.rs) |
 | [OLED board resources](mcu/boards/purifier-boards/src/resources/mod.rs) | One set of ports per OLED board, handed to tasks by [startup](mcu/apps/purifier/src/runtime/ports.rs) |
 | [Appliance](mcu/apps/purifier/src/lib.rs) | `Appliance::with_segments` binds the common controller to the [segment keys](mcu/apps/purifier/src/segment_keys.rs), [display](mcu/apps/purifier/src/segment_display.rs) and [numeric MIoT session](mcu/apps/purifier/src/miot/mod.rs) |
-| [3C and 4 Lite control loop](sim/cortexsim/firmware/segmented/src/main.rs) | [Polled inputs](mcu/apps/purifier/src/polled_inputs.rs) supply PM2.5. A fresh H44 index raises the Auto minimum independently of the radio. The contact and tachometer paths are under [Motor protection and settings](#motor-protection-and-settings). |
+| [3C and 4 Lite control loop](mcu/apps/purifier/src/runtime/segments/mod.rs) | [Polled inputs](mcu/apps/purifier/src/polled_inputs.rs) supply PM2.5. A fresh H44 index raises the Auto minimum independently of the radio. The contact and tachometer paths are under [Motor protection and settings](#motor-protection-and-settings). |
 
 ### Particle readings and Auto
 
@@ -139,7 +136,7 @@ sensor sleep cannot extend the Auto index or its display lifetime.
 | Start with | What it connects |
 | --- | --- |
 | [OLED contacts and tachometer](mcu/boards/purifier-boards/src/drivers/contacts/mod.rs) | [Shared EXTI vectors](mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs), immediate stop on opening, separate lid on 4 and 4 Pro and [final interlock](mcu/boards/purifier-boards/src/resources/motor.rs) |
-| [3C and 4 Lite simulated contacts and tachometer](sim/cortexsim/firmware/segmented/src/main.rs) | The loop samples the filter contact and [tachometer edges](mcu/apps/purifier/src/polled_inputs.rs). [`Appliance<SegmentPanel>`](mcu/apps/purifier/src/lib.rs) cancels power on opening and computes zero demand in the same pass, bypassing the Auto tick. [`waveform`](sim/cortexsim/firmware/segmented/src/registers.rs) stops the timer. The simulator must keep polling to detect an opening or a stall. |
+| [3C and 4 Lite contacts and tachometer](mcu/apps/purifier/src/runtime/segments/mod.rs) | The loop samples the filter contact and [tachometer edges](mcu/apps/purifier/src/polled_inputs.rs). [`Appliance<SegmentPanel>`](mcu/apps/purifier/src/lib.rs) cancels power on opening and computes zero demand in the same pass, bypassing the Auto tick. [`waveform`](mcu/apps/purifier/src/runtime/segments/registers.rs) stops the timer. A [SysTick deadline and watchdog](mcu/apps/purifier/src/runtime/segments/boot.rs) protect against a blocked loop. The [settings adapter](mcu/apps/purifier/src/runtime/segments/settings.rs) reads back each write. |
 | [Supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
 | [Motor fault recovery](mcu/apps/purifier/src/motor.rs) | [3H retained RAM](mcu/boards/purifier-boards/src/boot/retained_state/ram.rs) and [backup registers](mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs) preserve the latch. A 3H [release](mcu/crates/ui/src/keys/panel/release.rs) arms the next [press](mcu/crates/ui/src/keys/panel.rs). [3H effects](mcu/apps/purifier/src/ui/effects.rs) and [other OLED keys](mcu/apps/purifier/src/ui/keys.rs) ask the supervisor to clear the fault. |
 | [Settings and filter](mcu/apps/purifier/src/storage/mod.rs) | During the [3H full read](mcu/apps/purifier/src/storage/settings/full_image.rs), [Controller](mcu/crates/purifier-core/src/controller.rs) preserves fields set by startup commands. Other OLED boards [restore first](mcu/apps/purifier/src/storage/settings/prefix.rs). The [EEPROM worker](mcu/apps/purifier/src/storage/eeprom.rs) uses [Storage::write_verified](mcu/crates/purifier-storage/src/sync.rs) for readback |
@@ -186,8 +183,7 @@ requires the exact selector `mb5r` in the pinned simulator.
   cover pairing, diagnostics, extra particle readings and conditional controls.
   A compatible host probes `91:1` and reads `91:2` to discover capabilities.
   The table lists prerequisites and effects for each property. The 3C and
-  4 Lite simulations implement the read-only particle subset and report it
-  after negotiation. The [segmented protocol guide](sim/cortexsim/firmware/segmented/README.md#radio-behaviour)
+  4 Lite expose firmware identity, particle readings and negotiated external air. The [segmented protocol guide](sim/cortexsim/firmware/segmented/README.md#radio-behaviour)
   lists the supported addresses.
 
 ## Run the host tests
@@ -216,9 +212,10 @@ cargo xtask build --board mb3
 cargo xtask size --board mb3
 ```
 
-Choose a selector from the [OLED boards](#oled-boards) table for `--board`.
-For 3C and 4 Lite use the [CortexSim runner](sim/cortexsim/firmware/segmented/README.md)
-with a [simulation profile](#segment-display-simulation-boards).
+Choose a selector from the [OLED](#oled-boards) or [segment display](#segment-display-boards) table.
+For all eight development images run `cargo xtask artifacts --out target/applications`
+with an empty destination. The [CI artifact](docs/CI.md) contains complete unsigned
+transfers, raw applications, addresses and SHA-256 sums. It contains no vendor loader.
 The [build command](mcu/xtask/src/cargo.rs) selects the target, features and build ID.
 The [board reference](docs/BUILD_TARGETS.md) lists the output paths.
 Only `mb3` produces a [3H slot image](docs/IMAGE_FORMAT.md) for the original

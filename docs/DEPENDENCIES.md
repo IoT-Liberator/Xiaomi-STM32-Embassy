@@ -16,7 +16,7 @@ See [local validation](LOCAL_VALIDATION.md) for setup commands.
 | [Build tools](../mcu/xtask/Cargo.toml) | Host CLI, ELF inspection and image packing. [Cargo configuration](../mcu/.cargo/config.toml) selects flip-link for Arm. Packing and release tests call `openssl`. The defect runner uses `git` and `patch`. |
 | [CortexSim](../sim/cortexsim/Cargo.toml) | Simulator for the board tests, pinned by revision in a workspace of its own. It is not a dependency of the firmware. |
 | [CortexSim startup tests](../sim/stock-bootloader/README.md) | The pinned simulator runs original applications across eight board profiles. The 3H loader tests compare the stand-in and the captured loader. [Register replay](../mcu/boards/purifier-boards/PORTS.md) also uses LLVM tools, OpenSSL, object and gimli. |
-| [Segment display simulation firmware](../sim/cortexsim/firmware/segmented/Cargo.toml) | The STM32F0 Cortex-M0 ELF uses the common purifier application and passive board data without the Embassy HAL. |
+| [Segment display firmware](../mcu/apps/purifier/Cargo.toml) | The STM32F0 Cortex-M0 ELF uses the common purifier application and passive board data without the Embassy HAL. |
 | [Display asset generator](../mcu/crates/ui/assets/README.md) | A separate host workspace loads Inter through FreeType and reads the project artwork. Only generated tables enter the firmware. |
 
 ## Inspect one build

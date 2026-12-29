@@ -1,6 +1,6 @@
 //! Segment display I/O, millisecond time base and fan clock output.
-pub use crate::stm32f030::{RCC, clocks, read, update, write};
-use crate::stm32f030::{alternate_function, gpio};
+use crate::stm32f030::gpio;
+pub use crate::stm32f030::{RCC, alternate_function, clocks, read, update, write};
 use purifier_boards::Pin;
 
 pub fn input(pin: Pin, pull_up: bool) {

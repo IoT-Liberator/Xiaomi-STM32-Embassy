@@ -113,3 +113,50 @@ fn blocked_tdr_and_stalled_shift_register_share_the_command_deadline() {
         load(&mut inputs, 61, SERIAL);
     }
 }
+
+#[test]
+fn serial_reply_survives_sample_expiry_but_never_a_sensor_swap() {
+    use miot_session::{Properties, Value::Int, numeric};
+    use purifier_boards::{MB4, MB4A, RMB1};
+    for board in [&MB4, &MB4A, &RMB1] {
+        let mut unit = purifier::Appliance::with_segments(board);
+        let mut inputs = PolledInputs::new(false);
+        for b in encode(Reading::new(Kind::H43, 0)) {
+            inputs.sample_particles(&mut unit, 0, Some(b));
+        }
+        load(&mut inputs, 0, VERSION);
+        drain(&mut inputs, 4, true);
+        load(&mut inputs, 504, SERIAL);
+        drain(&mut inputs, 508, true);
+        let mut reply = vec![0x16, 11, 0x1f, 0, 1, 0, 2, 0, 3, 0, 4, 0xab, 0xcd];
+        reply.push(
+            reply
+                .iter()
+                .copied()
+                .fold(0u8, u8::wrapping_add)
+                .wrapping_neg(),
+        );
+        for byte in reply {
+            inputs.sample_particles(&mut unit, 510, Some(byte));
+        }
+        let id = unit.identity();
+        for now in [511, 5000] {
+            inputs.sample_particles(&mut unit, now, None);
+            let answer =
+                numeric::reply("down get_properties 91 2 91 13 91 14", &mut unit, &id).unwrap();
+            assert_eq!(
+                answer.as_bytes(),
+                b"result 91 2 0 272 91 13 0 \"0001000200030004abcd\" 91 14 0 \"H43\"\r"
+            );
+            assert_eq!(
+                unit.read_numeric(3, 4),
+                if now == 511 { Ok(Int(0)) } else { Err(-4004) }
+            );
+        }
+        for b in encode(Reading::new(Kind::H42, 0)) {
+            inputs.sample_particles(&mut unit, 5001, Some(b));
+        }
+        assert_eq!(unit.read_numeric(91, 13), Err(-4004));
+        assert_eq!(unit.read_numeric(91, 2), Ok(Int(268)));
+    }
+}

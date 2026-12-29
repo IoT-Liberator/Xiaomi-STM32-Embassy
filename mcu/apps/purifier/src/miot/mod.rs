@@ -1,14 +1,28 @@
 //! MIoT properties observed on the two segment display families.
+mod air;
 pub(crate) mod telemetry;
 use super::{Appliance, Mode, Request, SegmentPanel};
 use Value::{Bool, Int};
-use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, capabilities};
+use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity};
 use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
 use purifier_profiles::segmented::PropertyLayout;
 
 impl Appliance<SegmentPanel> {
     pub(super) fn indexed(&self) -> bool {
         self.io.board.protocol.properties == PropertyLayout::Indexed
+    }
+
+    fn faults(&self) -> u16 {
+        use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
+        let now = self.io.telemetry.now_ms;
+        link_service::fault_mask(&link_service::Snapshot {
+            latched: self.io.stalled,
+            pm_fault: now.saturating_sub(self.io.pm.map_or(0, |(at, _)| at))
+                >= u64::from(PM_STALE_MS.get()),
+            th_fault: self.io.board.climate.is_some()
+                && now.saturating_sub(self.io.last_climate_ms) >= u64::from(TH_STALE_MS.get()),
+            ..Default::default()
+        })
     }
 
     fn request(&mut self, request: Request) -> Result<(), i32> {
@@ -18,7 +32,14 @@ impl Appliance<SegmentPanel> {
             .map_err(|_| code::BAD_VALUE)
     }
 
-    /// The simulated identity, separate from the installable image registry.
+    /// Startup supplies the length and CRC-32 of the application for GET 91:4.
+    /// No identity is reported when the running image has no metadata.
+    pub fn set_running_image(&mut self, len: u32, crc32: u32) {
+        self.io.image = Some((len, crc32));
+    }
+
+    /// The factory revision remains part of the original radio handshake.
+    /// GET 91:5 identifies our firmware independently of that protocol token.
     pub fn identity(&self) -> Identity {
         Identity {
             model: self.io.board.protocol.radio_id,
@@ -92,36 +113,37 @@ impl Properties for Appliance<SegmentPanel> {
         let indexed = self.indexed();
         Ok(match (s, p) {
             (EXTENSION_SERVICE, 1) => Int(EXTENSION_VERSION.into()),
-            (EXTENSION_SERVICE, 2) => {
-                let mut bits = 0;
-                if let Some(fields) = self.io.particle_fields {
-                    if fields.pm10.is_some() || fields.pm1.is_some() {
-                        bits |= capabilities::PM1_PM10;
-                    }
-                    if fields.fan.is_some() {
-                        bits |= capabilities::SENSOR_FAN;
-                    }
-                }
-                Int(bits.into())
+            (EXTENSION_SERVICE, 2) => Int(i32::from(
+                miio_device::capabilities::EXTERNAL_AIR | self.io.particles.capabilities(),
+            )),
+            (EXTENSION_SERVICE, 60) => Int(miio_device::AIR_POLICY.into()),
+            (EXTENSION_SERVICE, 3) => Int(self.faults().into()),
+            (EXTENSION_SERVICE, 4) => {
+                let (len, crc) = self.io.image.ok_or(code::FAILED)?;
+                Value::Identity(Service91Identity::Image(len, crc))
             }
-            (EXTENSION_SERVICE, 14) => {
-                Value::Text(match self.io.sensor_kind.ok_or(code::FAILED)? {
-                    drv_pms::Kind::H42 => "H42",
-                    drv_pms::Kind::H43 => "H43",
-                    drv_pms::Kind::H44 => "H44",
-                })
+            (EXTENSION_SERVICE, 5) => {
+                let fw = link_service::FwVersion::running(None);
+                Value::Identity(Service91Identity::Version(
+                    fw.major, fw.minor, fw.patch, fw.build,
+                ))
             }
-            (EXTENSION_SERVICE, 10..=13 | 15) => {
-                let fields = self.io.particle_fields.ok_or(code::FAILED)?;
+            (EXTENSION_SERVICE, 13) => Value::Identity(Service91Identity::SensorSerial(
+                self.io.particles.serial.ok_or(code::FAILED)?,
+            )),
+            (EXTENSION_SERVICE, 14) => Value::Identity(Service91Identity::SensorKind(
+                self.io.particles.kind.ok_or(code::FAILED)?,
+            )),
+            (EXTENSION_SERVICE, 10..=12 | 15) => {
                 let value = match p {
-                    10 => fields.pm1,
-                    11 => fields.pm10,
-                    12 => fields.fan,
-                    15 => fields.coarse.map(|v| u16::from(v.get())),
-                    _ => None,
+                    10 => self.io.particles.pm1,
+                    11 => self.io.particles.pm10,
+                    12 => self.io.particles.fan,
+                    _ => self.io.coarse.map(|v| u16::from(v.get())),
                 };
                 Int(value.ok_or(code::FAILED)?.into())
             }
+            (EXTENSION_SERVICE, _) if miio_device::service91_listed(p) => return Err(code::FAILED),
             (2, 1) => Bool(settings.power),
             (2, 2) if indexed => Int(if self.io.stalled { 2 } else { 0 }),
             (2, 2) => Value::Text("null"),
@@ -169,6 +191,12 @@ impl Properties for Appliance<SegmentPanel> {
     fn write_numeric(&mut self, s: u16, p: u16, value: Value) -> Result<(), i32> {
         let indexed = self.indexed();
         match (s, p, value) {
+            (EXTENSION_SERVICE, 50..=59, _) => return Err(code::FAILED),
+            (EXTENSION_SERVICE, _, _)
+                if miio_device::service91_listed(p) && !miio_device::service91_writable(p) =>
+            {
+                return Err(code::NOT_WRITABLE);
+            }
             (2, 1, Bool(on)) => self.power(on),
             (2, 4, Int(0)) => self.request(Request::SetMode(Mode::Auto))?,
             (2, 4, Int(1)) => self.request(Request::SetMode(Mode::Sleep))?,
@@ -177,7 +205,7 @@ impl Properties for Appliance<SegmentPanel> {
             (7, 1, Bool(b)) if !indexed => self.io.display_enabled = b,
             (7, 2, Int(v @ 0..=8)) if !indexed => self.request(Request::SetBrightness(v as u8))?,
             (8, 1, Bool(b)) => self.request(Request::SetChildLock(b))?,
-            (9, 3, Int(v @ 300..=2200)) if !indexed => {
+            (9, 3, Int(v)) if !indexed && crate::DIRECT_FAVORITE_RPM.contains(&v) => {
                 self.request(Request::SetFavoriteRpm(v as u16))?
             }
             (9, 11, Int(v @ 0..=14)) if indexed => {
@@ -200,6 +228,7 @@ impl Properties for Appliance<SegmentPanel> {
             (2, 4, _) | (9, 11, _) if indexed => return Err(code::BAD_VALUE),
             _ => return Err(code::UNKNOWN),
         }
+        self.io.input_started = true;
         Ok(())
     }
     fn action(&mut self, s: u16, a: u16) -> Result<(), i32> {
@@ -212,6 +241,7 @@ impl Properties for Appliance<SegmentPanel> {
             (9, 1) => self.cycle_mode(),
             _ => return Err(code::UNKNOWN),
         }
+        self.io.input_started = true;
         Ok(())
     }
 }

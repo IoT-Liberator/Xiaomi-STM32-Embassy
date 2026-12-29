@@ -7,6 +7,7 @@ use crate::{
     cargo::CargoOpts,
 };
 use anyhow::{Context, Result, ensure};
+use purifier_models::Target;
 use std::{fs, path::Path, process::Command};
 
 /// The test files of sim/cortexsim/tests, or directories with a `main.rs`, and their boards.
@@ -41,7 +42,7 @@ const SUITES: &[(&str, &[Board])] = &[
 /// `cargo test` for these test files. Without `file` the scenarios run the program inside
 /// the ELF.
 pub fn command(
-    board: Board,
+    board: Target,
     elf: &Path,
     file: Option<&Path>,
     suites: &[&str],
@@ -63,6 +64,10 @@ pub fn command(
         .env("SIM_ELF", fs::canonicalize(elf)?);
     if let Some(file) = file {
         c.env("SIM_FILE", fs::canonicalize(file)?);
+        c.env(
+            format!("PEMU_{}_PACK", board.id().to_uppercase()),
+            fs::canonicalize(file)?,
+        );
     }
     for suite in suites {
         c.args(["--test", suite]);
@@ -72,7 +77,7 @@ pub fn command(
 
 /// The scenarios for a board in these test files.
 pub fn scenarios(
-    board: Board,
+    board: Target,
     elf: &Path,
     suites: &[&str],
     opts: CargoOpts,
@@ -87,7 +92,10 @@ pub fn scenarios(
         .filter_map(|l| l.strip_suffix(": test"))
         .map(str::to_owned)
         .collect();
-    names.retain(|name| is_for(board, name));
+    names.retain(|name| match board {
+        Target::Oled(model) => is_for(model, name),
+        Target::Segments(_) => name.split("::").any(|part| part == board.id()),
+    });
     Ok(names)
 }
 
@@ -109,18 +117,24 @@ fn passed(output: &str) -> usize {
 }
 
 pub fn run(
-    board: Board,
+    target: Target,
     suite: Option<&str>,
     words: &[String],
     options: &[String],
     opts: CargoOpts,
 ) -> Result<()> {
-    let suites: Vec<&str> = SUITES
-        .iter()
-        .filter(|s| {
-            s.1.contains(&board.hardware().reference()) && suite.is_none_or(|only| only == s.0)
-        })
-        .map(|s| s.0)
+    let board = target;
+    let suites: Vec<&str> = match board {
+        Target::Oled(m) => SUITES
+            .iter()
+            .filter(|s| s.1.contains(&m.hardware().reference()))
+            .map(|s| s.0)
+            .collect(),
+        Target::Segments(_) => vec!["segmented"],
+    };
+    let suites: Vec<_> = suites
+        .into_iter()
+        .filter(|s| suite.is_none_or(|only| only == *s))
         .collect();
     ensure!(
         !suites.is_empty(),
@@ -128,7 +142,7 @@ pub fn run(
         board.id(),
         suite.unwrap_or_default()
     );
-    let (elf, file) = crate::pack::pack(board, None, opts)?;
+    let (elf, file) = crate::pack::pack(target, None, opts)?;
     let mut names = scenarios(board, &elf, &suites, opts)?;
     names.retain(|n| words.is_empty() || words.iter().any(|w| n.contains(w)));
     // Without a name the test programs would run everything.
@@ -168,7 +182,7 @@ mod tests {
             .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
         files.sort();
-        // These suites boot isolated simulation-only ELFs without packer selectors.
+        // Named separately because they have no OLED scenario table.
         let mut registered: Vec<_> = SUITES.iter().map(|s| s.0).collect();
         registered.extend(["segmented", "fan_humidifier", "particle_diagnostics"]);
         registered.sort_unstable();

@@ -175,6 +175,44 @@ impl<P: Handshake> Session<P> {
     where
         P: Endpoint<A>,
     {
+        self.receive_with(byte, now_ms, properties, P::respond)
+    }
+
+    #[inline(always)]
+    fn receive_with<A>(
+        &mut self,
+        byte: u8,
+        now_ms: u64,
+        properties: &mut A,
+        respond: impl FnOnce(P, &mut A, &str, &str) -> Option<Frame>,
+    ) -> Option<Frame>
+    where
+        P: Endpoint<A>,
+    {
+        let before = self.phase;
+        let reply = self.receive_byte(byte, now_ms, properties, respond);
+        if reply.is_none()
+            && matches!(before, Phase::AwaitDown { .. })
+            && matches!(self.phase, Phase::AwaitResult { .. })
+        {
+            self.phase = before;
+        }
+        reply
+    }
+
+    // Keep the frame returned by the endpoint in the caller's buffer.
+    // The caller rolls back AwaitResult if formatting failed.
+    #[inline(never)]
+    fn receive_byte<A>(
+        &mut self,
+        byte: u8,
+        now_ms: u64,
+        properties: &mut A,
+        respond: impl FnOnce(P, &mut A, &str, &str) -> Option<Frame>,
+    ) -> Option<Frame>
+    where
+        P: Endpoint<A>,
+    {
         if byte != b'\r' {
             if self.discard_line || (self.len == 0 && byte == b'\n') {
                 return None;
@@ -265,11 +303,10 @@ impl<P: Handshake> Session<P> {
                         None
                     }
                     _ => {
-                        let frame = self.profile.respond(properties, line, command)?;
                         self.phase = Phase::AwaitResult {
                             deadline: reply_deadline(now_ms),
                         };
-                        Some(frame)
+                        respond(self.profile, properties, line, command)
                     }
                 }
             }

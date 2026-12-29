@@ -15,6 +15,7 @@
 
 mod actions;
 mod external_air_session;
+pub use external_air_session::Session as AirSession;
 mod property_state;
 mod write_3h;
 mod write_models;

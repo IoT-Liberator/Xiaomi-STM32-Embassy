@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.5 (unreleased)
+
+- Both 3C revisions and 4 Lite build in the [purifier workspace](docs/BUILD_TARGETS.md).
+  All eight selectors produce complete unsigned application transfers and raw
+  vector images in [development artifacts](docs/CI.md).
+- Segment displays use the common motor supervisor and key chirp, a separate
+  deadline and watchdog, and [checked EEPROM records](mcu/crates/purifier-storage/src/segmented.rs).
+  Service 91 exposes image and sensor identity and one external air source.
+- [Simulation](docs/SIMULATION.md) exercises the packed applications.
+  Physical qualification, loader entry and recovery remain open on these boards.
+  The release and installer eligibility rules are unchanged.
+
 ## 0.9.4
 
 - Auto scales the Elite response to each calibrated motor range. Separate

@@ -133,9 +133,9 @@ without a restart. The differences in clock timing below are deliberate. They do
 | 4 | mb5 | Application | Packed image | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
 | 4 Pro | vb4 | Application | Packed image, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
 | Smartmi | za1 | Application | Packed image, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
-| 3C | mb4 | Application | Simulation ELF | [Combined key and refusal of updates](../cortexsim/tests/segmented.rs) |
-| 3C | mb4a | Application | Simulation ELF | [Separate mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
-| 4 Lite | rmb1 | Application | Simulation ELF | [Climate CRC, mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
+| 3C | mb4 | Application | Packed application | [Combined key and refusal of updates](../cortexsim/tests/segmented.rs) |
+| 3C | mb4a | Application | Packed application | [Separate mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
+| 4 Lite | rmb1 | Application | Packed application | [Climate CRC, mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
 
 ### Auto target
 

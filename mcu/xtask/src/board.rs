@@ -1,53 +1,53 @@
 //! One application, built with exactly one board feature.
-use crate::cargo::{self, CargoOpts, TARGET};
+use crate::cargo::{self, CargoOpts};
 use anyhow::Result;
-pub use purifier_models::Model as Board;
+pub use purifier_models::{Model as Board, Target};
 
 pub const APP: &str = "purifier";
 const BOARDS: &str = "purifier-boards";
 
-pub fn lint(board: Board, opts: CargoOpts) -> Result<()> {
-    for package in [BOARDS, APP] {
-        cargo::run(
-            &[
-                "clippy",
-                "-p",
-                package,
-                "--target",
-                TARGET,
-                "--features",
-                if package == BOARDS {
-                    board.hardware().reference().id()
-                } else {
-                    board.id()
-                },
-                "--",
-                "-D",
-                "warnings",
-            ],
-            opts,
-        )?;
+pub fn lint(board: Target, opts: CargoOpts) -> Result<()> {
+    let mut args = vec![
+        "clippy",
+        "-p",
+        APP,
+        "--target",
+        cargo::target(board),
+        "--features",
+        board.id(),
+    ];
+    if let Some(hw) = board.oled_hardware() {
+        args.extend(["-p", BOARDS, "--features"]);
+        let wiring = format!("{BOARDS}/{}", hw.reference().id());
+        args.push(&wiring);
+        args.extend(["--", "-D", "warnings"]);
+        return cargo::run(&args, opts);
     }
-    Ok(())
+    args.extend(["--", "-D", "warnings"]);
+    cargo::run(&args, opts)
 }
 
-pub fn check(board: Board, opts: CargoOpts) -> Result<()> {
+pub fn check(board: Target, opts: CargoOpts) -> Result<()> {
+    let (package, feature) = match board.oled_hardware() {
+        Some(hw) => (BOARDS, hw.reference().id()),
+        None => (APP, board.id()),
+    };
     cargo::run(
         &[
             "check",
             "-p",
-            BOARDS,
+            package,
             "--target",
-            TARGET,
+            cargo::target(board),
             "--features",
-            board.hardware().reference().id(),
+            feature,
         ],
         opts,
     )
 }
 
 /// Name of the packed file.
-pub fn file(board: Board) -> String {
+pub fn file(board: Target) -> String {
     format!("{}.bin", board.id())
 }
 

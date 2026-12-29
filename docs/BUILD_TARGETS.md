@@ -3,11 +3,8 @@
 Run `cargo xtask` from [the Rust workspace](../mcu/README.md). Each of the
 five OLED purifiers has one optimized build for `thumbv7em-none-eabihf`.
 The simulator runs its packed file.
-The [3C and 4 Lite simulations](../sim/cortexsim/firmware/segmented/README.md) use
-`thumbv6m-none-eabi` outside packaging and release selection, as does the
-[Smartmi fan and humidifier probe](#smartmi-simulation-targets).
-The OLED selector determines the controller, serial identity, linker map
-and packaging rules.
+The two 3C revisions and 4 Lite use `thumbv6m-none-eabi` in the same workspace.
+The selector determines the controller, serial identity, linker map and packaging.
 
 The [table of unit runs](UNITS.md) says which model has run on a real unit and
 decides what a release may carry.
@@ -25,18 +22,21 @@ devices with a Cortex-M4F core. The [board adapter](../mcu/boards/purifier-board
 sets the effective clock rates and peripheral timing. STM32F103 support alone
 does not configure the GD32 PLL at those rates.
 
-## Segment display simulations
+## Segment display controllers
 
-The [simulation build script](../sim/cortexsim/firmware/segmented/build.sh) builds
-`mb4`, `mb4a` and `rmb1` for `thumbv6m-none-eabi` on CortexSim's STM32F0
-Cortex-M0 model. It uses the common purifier application with a passive pin map
-and a [simulation reset entry](../sim/cortexsim/firmware/segmented/src/main.rs).
-These profiles are outside packaging and release selection.
+| Selector | Application | Peripheral model | Millisecond clock | Fan output |
+| --- | --- | --- | --- | --- |
+| [mb4](PINMAP_MB4.md) | `purifier` | STM32F030C8 | TIM6 | TIM3 CH3 |
+| [mb4a](PINMAP_MB4A.md) | `purifier` | STM32F030C8 | TIM6 | TIM3 CH3 |
+| [rmb1](PINMAP_RMB1.md) | `purifier` | STM32F030C8 | TIM6 | TIM14 CH1 |
+
+The [polling adapter](../mcu/apps/purifier/src/runtime/segments/mod.rs) fits the
+8 KiB SRAM model. Check the [simulator limits](../sim/cortexsim/firmware/segmented/README.md#limits)
+before interpreting a result. The exact silicon and loader require physical evidence.
 
 ## Outputs
 
-Paths are relative to `mcu/`. `<board>` is a selector from the table above and
-`<target>` is `thumbv7em-none-eabihf`.
+Paths are relative to `mcu/`. `<board>` is a selector from either table. Use the corresponding Arm target.
 
 | Command | Result |
 | --- | --- |
@@ -44,10 +44,10 @@ Paths are relative to `mcu/`. `<board>` is a selector from the table above and
 | `cargo xtask pack --board <board>` | `target/pack/<board>.bin`. `--out PATH` names another place. Refuses a file that holds a source path of the build machine. Prints the SHA-256 |
 | `cargo xtask sim --board <board>` | Packs, then runs the [scenarios](../sim/cortexsim/README.md) of the board on that file |
 | `cargo xtask verify --board <board> FILE` | Checks the [format](IMAGE_FORMAT.md) of a file |
+| `cargo xtask artifacts --out DIR` | [Unsigned development files](../mcu/xtask/src/artifacts.rs) for all eight selectors in an empty directory |
 | `cargo xtask release --public-key KEY FILE... --out DIR` | Collects a release in an empty directory: signed copies of [files that ran on a unit](UNITS.md) as `<board>.signed.bin`, the public key and `SHA256SUMS` |
 
-Omitting the selector chooses `mb3`. `check-board` compiles the board crate
-alone. That checks the pin routes, except those of the lights and the buzzer
+Omitting the selector chooses `mb3`. `check-board` compiles the OLED board crate or the polled firmware. That checks the pin routes, except those of the lights and the buzzer
 of 4, 4 Pro and Smartmi. Use `faults` to check the fault entry in the ELF,
 and `size` to check flash usage. `pack` checks the HardFault stack switch on
 every board and the two startup tables on the 3H. An image names the

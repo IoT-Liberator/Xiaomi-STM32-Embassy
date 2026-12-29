@@ -3,7 +3,7 @@
 The MCU and a compatible host use ordinary MIIO lines for pairing, identify,
 diagnostics, additional sensor readings and conditional controls. **Service 91**
 is shared by the five OLED [profiles](PURIFIER_PROFILES.md). The three
-segment panel profiles offer a [particle subset](#segment-panel-profiles).
+segment panel profiles offer a [smaller set of properties](#segment-panel-profiles).
 Which values are available depends on the application, the installed
 sensor and the current readings. Read the capabilities after [probing](#2-probe-and-reconnect).
 
@@ -53,8 +53,8 @@ extension even when the application supplies no matching data.
 
 ### Segment panel profiles
 
-The 3C mb4, 3C mb4a and 4 Lite rmb1 CortexSim targets implement this subset.
-All entries support direct GET. Column **N** identifies fields eligible for
+The 3C mb4, 3C mb4a and 4 Lite rmb1 applications implement this subset.
+All table entries support direct GET. Column **N** identifies fields eligible for
 change reports while the probe is active. Like the OLED targets, these
 profiles reannounce available PM1.0 and PM10 on a new session or after
 a measurement gap, even if the numeric values are unchanged. Poll the
@@ -63,14 +63,22 @@ capability mask and GET the individual fields to detect loss.
 | Property | N | Value |
 |---|---|---|
 | `91:1` | — | Version 1. GET enables the extension reports. |
-| `91:2` | — | Dynamic mask. Value 4 indicates available PM1.0 or PM10. Value 8 indicates available sensor fan data. |
+| `91:2` | — | Dynamic mask. Value 4 indicates available PM1.0 or PM10. Value 8 indicates available sensor fan data. Bit 256 advertises cooperative Auto. |
+| `91:3` | — | Application faults |
+| `91:4` | — | Length and CRC of the padded application after the background scan |
+| `91:5` | — | Firmware version and build identifier |
 | `91:10` | Yes | PM1.0 compatibility field when available |
 | `91:11` | Yes | PM10 compatibility field when available |
 | `91:12` | — | Particle sensor fan word when available |
+| `91:13` | — | Cubic serial when identification succeeds |
 | `91:14` | — | Detected UART frame kind, `"H42"`, `"H43"` or `"H44"` |
 | `91:15` | — | H44 coarse index when available, unitless |
 
-These profiles do not expose the H43 serial at `91:13`. Poll replies renew
+[Cooperative Auto](EXTERNAL_AIR.md) has one external slot on these boards.
+Use the private air verbs for source operations. Source pages on the display
+(`91:59`) and the diagnostic ring are unavailable. GET `91:60` reports the policy.
+
+Poll replies renew
 the probe for 3 s. Once it expires, the host must read `91:1` again to
 receive new extension notifications. The app supplies these fields through
 its [numeric properties](../mcu/apps/purifier/src/miot/mod.rs) and adds them

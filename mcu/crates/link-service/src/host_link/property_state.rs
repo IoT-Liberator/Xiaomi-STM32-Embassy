@@ -34,15 +34,7 @@ impl HostLink {
         if self.curve_ready {
             ext_caps |= capabilities::CURVES;
         }
-        if particles.pm1.is_some() || particles.pm10.is_some() {
-            ext_caps |= capabilities::PM1_PM10;
-        }
-        if particles.fan.is_some() {
-            ext_caps |= capabilities::SENSOR_FAN;
-        }
-        if particles.serial.is_some() {
-            ext_caps |= capabilities::SENSOR_SERIAL;
-        }
+        ext_caps |= particles.capabilities();
         let fw = self.identity.fw;
         let faults = fault_mask(&snap);
         let service91 = Service91 {

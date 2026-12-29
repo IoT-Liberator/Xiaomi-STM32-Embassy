@@ -49,11 +49,14 @@ pub struct Winner {
     pub value: i32,
 }
 
+/// Full capacity on controllers with an OLED.
+pub type Sources = SourceSet<CAPACITY>;
+
 /// Cooperative state for one consumer. The radio owns authorization, session
 /// ordering and mapping of opaque IDs. No source label acts as an identity.
-pub struct Sources {
+pub struct SourceSet<const SLOTS: usize> {
     local: [Sample; CHANNELS + 1],
-    external: [Source; CAPACITY],
+    external: [Source; SLOTS],
     preferred: [u16; CHANNELS + 1],
     generation: u32,
     enabled: bool,
@@ -65,19 +68,19 @@ pub struct Sources {
     pub pending_show: Option<Show>,
 }
 
-impl Default for Sources {
+impl<const N: usize> Default for SourceSet<N> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Sources {
+impl<const SLOTS: usize> SourceSet<SLOTS> {
     /// Local-only operation until the host explicitly enables cooperation.
     #[must_use]
     pub const fn new() -> Self {
         Self {
             local: [Sample::EMPTY; CHANNELS + 1],
-            external: [Source::EMPTY; CAPACITY],
+            external: [Source::EMPTY; SLOTS],
             preferred: [LOCAL; CHANNELS + 1],
             generation: 0,
             enabled: false,

@@ -1,0 +1,10 @@
+Unsigned development applications. No hardware qualification is implied.
+Never use these downloads for automatic updates, stock restoration or as
+whole-chip images. They contain no bootloader, radio firmware or EEPROM.
+
+*.transfer.bin is the complete native MCU file exercised in simulation.
+*.application.bin begins at the vector table, without transport metadata.
+The manifest describes application addresses, including format padding.
+The application alone cannot replace a required slot header or loader.
+Use the exact selector. Several boards share a file format. Length and
+checksums alone cannot identify a device or establish safe installation.

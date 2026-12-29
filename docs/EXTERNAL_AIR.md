@@ -37,8 +37,9 @@ as a manual override. No observation authorizes particle UART diagnostics.
    `result 91 50 0 "010818303c3f01"`. The seven bytes are protocol
    version 1, eight external slots, 24 name bytes, 48 request bytes,
    60 response bytes, input channel mask 0x3f and transport revision 1.
-   Only the five OLED profiles offer this transport. 3C and 4 Lite have a
-   numeric link and 8 KiB SRAM. Keep their local control and segment UI.
+   Read capacity from `91:50`. OLED boards offer eight slots. The 8 KiB
+   segment boards offer one (`010118303c3f01`) through the numeric link.
+   Their display remains local and rejects `91:59`. Never assume eight slots.
    Probe `down get_properties 91 60` separately before enabling participation.
    The reply `result 91 60 0 2` identifies Auto policy revision 2. It pairs
    overlapping same-source mass readings and admits TVOC by default.
@@ -212,6 +213,13 @@ exercise actual controller images with a synthetic UART peer, including
 the TSV exchange. They cover peer loss, channel expiry, two-way sharing,
 sensor replacement, protected screens and the eight-slot limit. No Matter
 fabric, subscription, ACL or ESP32 radio task runs in those tests.
+
+On the 0.9.5 segment display builds the [packed source tests](../sim/cortexsim/tests/segmented/air.rs)
+exercise one slot. The [storage workload](../sim/cortexsim/tests/segmented/storage.rs)
+left 340, 340 and 348 bytes untouched on mb4, mb4a and rmb1 respectively after
+reserving 192 bytes for vectors. These are measurements of one development build
+with the key tone, storage and external air enabled. Recheck after relinking.
+The table below predates the polled external source implementation.
 
 For the [measured build](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/tree/2d00121b9b578305c8f0e57a24d9cf46a6fcfbed),
 ELF text plus initialized data gives the flash footprint below. Static

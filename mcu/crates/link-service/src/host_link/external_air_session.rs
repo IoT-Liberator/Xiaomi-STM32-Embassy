@@ -4,13 +4,12 @@
 //! in mcu/crates/ui/src/panel/sources.rs. No UART command draws a frame.
 //! The wire contract and shared vectors live in docs/EXTERNAL_AIR.md.
 use super::HostLink;
-use external_air::{Channel, Error, Observation, Show, Sources, Value};
+use external_air::{Channel, Error, Observation, Show, SourceSet, Value};
 use miio_device::code;
 
-const PROFILE: [u8; 7] = [1, 8, 24, 48, 60, 63, 1];
-
+/// Per-radio ordering shared by the polled and buffered UART adapters.
 #[derive(Default)]
-pub(super) struct Session {
+pub struct Session {
     open: bool,
     epoch: u32,
     transaction: u32,
@@ -24,12 +23,8 @@ pub(super) struct Session {
 impl HostLink {
     /// Drop remote contributions immediately and keep the epoch to reject replay.
     pub fn close_air_session(&mut self) {
-        if self.air_session.open {
-            self.air_session.open = false;
-            self.air_session.last = None;
-            if let Some(air) = self.air.as_mut() {
-                air.clear_external();
-            }
+        if let Some(air) = self.air.as_mut() {
+            self.air_session.close(air);
         }
     }
 
@@ -41,23 +36,9 @@ impl HostLink {
             return code::FAILED;
         };
         let mut bytes = [0; 48];
-        let result = if !miio_device::service91_writable(piid) {
-            Err(code::NOT_WRITABLE)
-        } else {
-            self.miio
-                .service91_hex_write(&mut bytes)
-                .ok_or(code::BAD_VALUE)
-                .and_then(|n| {
-                    self.air_session
-                        .apply(air, self.received_ms, piid, bytes, n)
-                })
-        };
-        if let Err(status) = result {
-            self.air_session.rejected = self.air_session.rejected.saturating_add(1);
-            self.air_session.last_error = status;
-            return status;
-        }
-        code::OK
+        let len = self.miio.service91_hex_write(&mut bytes);
+        self.air_session
+            .write(air, self.received_ms, piid, bytes, len, true)
     }
 
     pub(super) fn reply_air(&mut self, now: u64, piid: u16) {
@@ -139,9 +120,47 @@ fn observation(mut bytes: &[u8]) -> Result<Observation, i32> {
 }
 
 impl Session {
-    fn apply(
+    /// Release external demand on link loss, keeping the epoch for replay rejection.
+    pub fn close<const N: usize>(&mut self, air: &mut SourceSet<N>) -> bool {
+        if self.open {
+            self.open = false;
+            self.last = None;
+            air.clear_external();
+            return true;
+        }
+        false
+    }
+
+    /// One negotiated, private SET. Neither adapter admits ordinary property
+    /// writes here. Only a panel with source pages accepts presentation commands.
+    pub fn write<const N: usize>(
         &mut self,
-        air: &mut Sources,
+        air: &mut SourceSet<N>,
+        now: u64,
+        piid: u16,
+        packet: [u8; 48],
+        len: Option<usize>,
+        pages: bool,
+    ) -> i32 {
+        let result = if !miio_device::service91_writable(piid) {
+            Err(code::NOT_WRITABLE)
+        } else if piid == 59 && !pages {
+            Err(code::FAILED)
+        } else {
+            len.ok_or(code::BAD_VALUE)
+                .and_then(|n| self.apply(air, now, piid, packet, n))
+        };
+        if let Err(status) = result {
+            self.rejected = self.rejected.saturating_add(1);
+            self.last_error = status;
+            return status;
+        }
+        code::OK
+    }
+
+    fn apply<const N: usize>(
+        &mut self,
+        air: &mut SourceSet<N>,
         now: u64,
         piid: u16,
         packet: [u8; 48],
@@ -184,9 +203,9 @@ impl Session {
         Ok(())
     }
 
-    fn command(
+    fn command<const N: usize>(
         &mut self,
-        air: &mut Sources,
+        air: &mut SourceSet<N>,
         now: u64,
         piid: u16,
         mut body: &[u8],
@@ -206,7 +225,7 @@ impl Session {
                     }
                 }
                 [2] => air.clear_external(),
-                [3, slot @ 0..=8, ch @ 0..=6] => {
+                [3, slot, ch @ 0..=6] if usize::from(slot) <= N => {
                     self.slot = slot;
                     self.channel = ch;
                 }
@@ -241,15 +260,19 @@ impl Session {
         Ok(())
     }
 
-    fn read<'a>(
+    /// Encode a binary reply, reporting the real number of external slots.
+    pub fn read<'a, const N: usize>(
         &self,
-        air: &Sources,
+        air: &SourceSet<N>,
         now: u64,
         piid: u16,
         out: &'a mut [u8; 60],
     ) -> Option<&'a [u8]> {
         if piid == 50 {
-            return Some(&PROFILE);
+            let profile = [1, u8::try_from(N).ok()?, 24, 48, 60, 63, 1];
+            let dst = out.get_mut(..profile.len())?;
+            dst.copy_from_slice(&profile);
+            return Some(dst);
         }
         if !self.open && piid != 58 {
             return None;

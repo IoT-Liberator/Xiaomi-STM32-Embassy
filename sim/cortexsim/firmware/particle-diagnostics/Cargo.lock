@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "drv-pms"
-version = "0.9.4"
+version = "0.9.5"
 
 [[package]]
 name = "libm"
@@ -14,11 +14,11 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "miio-device"
-version = "0.9.4"
+version = "0.9.5"
 
 [[package]]
 name = "particle-diagnostics"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "drv-pms",
 ]
@@ -35,7 +35,7 @@ dependencies = [
 
 [[package]]
 name = "purifier-boards"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "purifier-core",
  "purifier-models",
@@ -46,21 +46,22 @@ dependencies = [
 
 [[package]]
 name = "purifier-core"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "purifier-models"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "slot-image",
+ "stm32f0-wiring",
 ]
 
 [[package]]
 name = "purifier-profiles"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "miio-device",
  "purifier-core",
@@ -69,8 +70,8 @@ dependencies = [
 
 [[package]]
 name = "slot-image"
-version = "0.9.4"
+version = "0.9.5"
 
 [[package]]
 name = "stm32f0-wiring"
-version = "0.9.4"
+version = "0.9.5"

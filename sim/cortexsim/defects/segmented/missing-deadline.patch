@@ -1,0 +1,7 @@
+--- a/mcu/apps/purifier/src/runtime/segments/boot.rs
++++ b/mcu/apps/purifier/src/runtime/segments/boot.rs
+@@ -54,3 +54,3 @@
+     feed();
+-    write(SYSTICK, 7);
++    write(SYSTICK, 5);
+     // SAFETY: all external IRQs are disabled, the deadline vector is live.

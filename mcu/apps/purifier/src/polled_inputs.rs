@@ -1,35 +1,47 @@
-//! Particles, contact and feedback sampling on a board without a qualified interrupt path.
-//! A stalled polling loop cannot enforce a deadline. The OLED hardware gate
-//! and interrupt executor remain mandatory on every installable image.
-use crate::{Appliance, SegmentPanel};
+//! Sensor polling and motor supervision for the segment panels.
+//! A full loop pass feeds the independent 20 ms SysTick cutoff and the
+//! watchdog in runtime/segments/boot.rs. Loss of rotor feedback
+//! is handled by the same Supervisor that governs the OLED motors.
+use crate::{Appliance, DIRECT_FAVORITE_RPM, SegmentPanel};
 use drv_pms::Driver;
-use purifier_core::{Fresh, Instant, freshness::PM_STALE_MS};
+use purifier_core::{
+    Door, Drive, Fresh, Inputs, Instant, MotorParams, MotorParamsRaw, StallState, Supervisor,
+    freshness::PM_STALE_MS, profile::Rpm,
+};
 
 /// Keep receive buffers and edge timestamps outside the radio's cloned state.
 pub struct PolledInputs {
     /// The minute history belongs to the sampling loop. Cloning the ring
     /// in MIoT write and report snapshots would exhaust the 8 KiB SRAM.
     pub(super) curve: purifier_runtime::CurveRun,
+    /// One external slot fits beside the parser and the remapped vectors.
+    /// Keep it out of the three clones used by radio transactions.
+    pub(super) air: external_air::SourceSet<1>,
+    pub(super) air_session: link_service::AirSession,
     driver: Driver,
     /// None is idle. An empty pending slice awaits the final stop bit.
     tx: Option<&'static [u8]>,
     tx_since: u64,
     particles: Fresh<product_inputs::Sample>,
-    last_edge_ms: u64,
+    motor: Option<Supervisor>,
     feedback_high: bool,
 }
 
 impl PolledInputs {
     /// Seed the pin level before starting the timer so a high input is not a pulse.
+    // Release the initializer storage before the first UART command.
+    #[inline(never)]
     pub fn new(feedback_high: bool) -> Self {
         Self {
             curve: purifier_runtime::CurveRun::new(0),
             // No qualified GPIO recovery on these boards. PA8 is an enable.
+            air: external_air::SourceSet::new(),
+            air_session: link_service::AirSession::default(),
             driver: Driver::new(None),
             tx: None,
             tx_since: 0,
             particles: Fresh::new(PM_STALE_MS),
-            last_edge_ms: 0,
+            motor: None,
             feedback_high,
         }
     }
@@ -38,6 +50,20 @@ impl PolledInputs {
     pub fn particles(&mut self, now_ms: u64, byte: Option<u8>) -> Option<(u64, u16)> {
         let now = Instant::from_millis(now_ms);
         if let Some(sample) = byte.and_then(|b| self.driver.push(now_ms, b)) {
+            use external_air::Channel;
+            for (channel, value) in [
+                (Channel::Pm25, Some(sample.pm25)),
+                (Channel::Pm1, sample.raw.physical_pm1()),
+                (Channel::Pm10, sample.raw.physical_pm10()),
+                (Channel::Coarse, sample.coarse.map(|v| u16::from(v.get()))),
+            ] {
+                self.air.local(
+                    channel,
+                    value.map(i32::from),
+                    sample.at_ms,
+                    PM_STALE_MS.get(),
+                );
+            }
             self.particles
                 .update(now, product_inputs::Sample::from_measurement(sample));
         }
@@ -55,13 +81,15 @@ impl PolledInputs {
     ) {
         let fine = self.particles(now, byte);
         if unit.io.pm != fine || byte.is_some() {
-            if unit.io.sensor_kind != self.driver.kind() || (unit.io.pm.is_some() && fine.is_none())
+            if unit.io.particles.kind != self.driver.kind().map(drv_pms::Kind::header)
+                || (unit.io.pm.is_some() && fine.is_none())
             {
                 unit.invalidate_particle_reports();
             }
             unit.io.pm = fine;
-            unit.io.particle_fields = self.particles.current(Instant::from_millis(now));
-            unit.io.sensor_kind = self.driver.kind();
+            let sample = self.particles.current(Instant::from_millis(now));
+            unit.io.particles = crate::particle_fields(sample, Some(&self.driver));
+            unit.io.coarse = sample.and_then(|s| s.coarse);
         }
     }
 
@@ -107,22 +135,58 @@ impl PolledInputs {
             .map(|index| u16::from(index.get()))
     }
 
-    /// Sample before accepting key releases. The conservative six-second limit
-    /// applies only while a clock was actually commanded on the previous pass.
-    pub fn feedback(
-        &mut self,
-        app: &mut Appliance<SegmentPanel>,
-        now_ms: u64,
-        high: bool,
-        driving: bool,
-    ) {
-        let pulse = !self.feedback_high && high;
+    /// Sample before accepting key releases. A press spanning a fault cannot
+    /// restart the rotor. Coasting edges still reach the radio RPM meter.
+    #[inline(never)]
+    pub fn drive_hz(&mut self, app: &mut Appliance<SegmentPanel>, now_ms: u64, high: bool) -> u16 {
+        let tach_pulses = u32::from(!self.feedback_high && high);
         self.feedback_high = high;
-        app.sample_feedback(now_ms, u32::from(pulse));
-        if pulse || !driving {
-            self.last_edge_ms = now_ms;
-        } else if now_ms.saturating_sub(self.last_edge_ms) > 6000 {
+        app.sample_feedback(now_ms, tach_pulses);
+        let requested = app.clock_hz(now_ms, self);
+        let motor = self.motor.get_or_insert_with(|| motor_supervisor(app));
+        // Only a new local power press clears the application latch. Remote
+        // writes cannot clear it, including writes during a contact opening.
+        if !app.io.stalled && motor.output().stall == StallState::Latched {
+            motor.clear_fault();
+        }
+        motor.request(requested);
+        let door = if app.io.open {
+            Door::Open
+        } else {
+            Door::Closed
+        };
+        let decision = motor.step(Instant::from_millis(now_ms), Inputs { door, tach_pulses });
+        if decision.stall == StallState::Latched && !app.io.stalled {
             app.stall();
         }
+        match decision.drive {
+            Drive::Run(hz) => hz.get(),
+            Drive::Stop => 0,
+        }
     }
+}
+
+/// Both timers take whole Hz. Direct RPM includes the full Favorite wire
+/// range. Indexed boards use their calibrated endpoints for every mode.
+fn motor_supervisor(app: &Appliance<SegmentPanel>) -> Supervisor {
+    let (low, high) = if app.indexed() {
+        let speeds = app.io.board.speeds;
+        (speeds.sleep_rpm, speeds.auto_rpm[5])
+    } else {
+        (
+            *DIRECT_FAVORITE_RPM.start() as u16,
+            *DIRECT_FAVORITE_RPM.end() as u16,
+        )
+    };
+    let minimum = low / Rpm::RPM_PER_HZ;
+    let maximum = high / Rpm::RPM_PER_HZ;
+    // The polled targets already latch with no retries on the first ms
+    // beyond six seconds. Account for the entire run, including spin-up.
+    let limits = MotorParamsRaw {
+        spinup_grace_ms: 0,
+        stall_window_ms: 6001,
+        max_retries: 0,
+        ..MotorParamsRaw::for_clock(minimum, maximum)
+    };
+    Supervisor::new(MotorParams::new(limits).ok())
 }

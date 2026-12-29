@@ -37,6 +37,8 @@ pub enum Value {
     DecimalTenths(i16),
     /// Quoted protocol keyword from the application's static vocabulary.
     Text(&'static str),
+    /// Read-only metadata shared with the OLED service 91 encoder.
+    Identity(miio_device::Service91Identity),
     /// Value present but outside the supported scalar types.
     Unsupported,
 }

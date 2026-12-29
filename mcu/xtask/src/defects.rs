@@ -44,7 +44,12 @@ pub fn run(only: Option<&str>, shard: Option<&str>, opts: CargoOpts) -> Result<(
                 .flat_map(|d| d.scenarios())
                 .collect();
             let elf = build(&tree, defect.board, opts)?;
-            let known = sim::scenarios(defect.board, &elf, &[suite], opts)?;
+            let known = sim::scenarios(
+                purifier_models::Target::Oled(defect.board),
+                &elf,
+                &[suite],
+                opts,
+            )?;
             for name in &judges {
                 ensure!(
                     known.iter().any(|k| k == name),
@@ -96,10 +101,16 @@ fn judge<'a>(
     names: impl IntoIterator<Item = &'a str>,
     opts: CargoOpts,
 ) -> Result<Output> {
-    Ok(sim::command(board, elf, None, &[suite], opts)?
-        .args(["--", "--exact"])
-        .args(names)
-        .output()?)
+    Ok(sim::command(
+        purifier_models::Target::Oled(board),
+        elf,
+        None,
+        &[suite],
+        opts,
+    )?
+    .args(["--", "--exact"])
+    .args(names)
+    .output()?)
 }
 
 /// Every named scenario failed, with the message that shows it failed for the reason the defect

@@ -1,5 +1,7 @@
 //! Model, startup map and transfer format. The 3H loader keeps its slot header.
-//! The other installable images use a transport envelope around the program.
+//! [Target] covers every build. [Model] identifies the OLED subset consumed by
+//! the Embassy runtime, EEPROM codecs and OLED scenario matrix.
+//! Other controllers use a transfer envelope around the program.
 //!
 //! Adding a product? `Model` below lists the firmware, simulation and CI edits
 //! for a new identity on an existing board. The board feature reuses the
@@ -81,9 +83,8 @@ use slot_image::{Error, crc, word};
 ///
 /// Without a verified reference the comparison remains unqualified. Only the
 /// private run reads the authorized original. Review exceptions independently.
-/// For simulation-only boards (3C and 4 Lite), start at
-/// `boards/purifier-boards/src/board/mod.rs` and the CortexSim firmware
-/// under `sim/cortexsim/firmware/segmented`. They have no installer selector.
+/// For Cortex-M0 products see [Target] and the segment panel entry in
+/// `apps/purifier/src/runtime/segments/mod.rs`. Packaging does not grant installation.
 ///
 /// Keep README.md and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md` in sync.
 /// Distribution is separate. Only after physical qualification record
@@ -226,32 +227,121 @@ impl Model {
         }
     }
 
+    /// See [Target::base].
+    pub const fn base(self) -> u32 {
+        Target::Oled(self).base()
+    }
+    /// See [Target::ram_bytes].
+    pub const fn ram_bytes(self) -> u32 {
+        Target::Oled(self).ram_bytes()
+    }
+    /// See [Target::payload_limit].
+    pub const fn payload_limit(self) -> usize {
+        Target::Oled(self).payload_limit()
+    }
+    /// See [Target::program_len].
+    pub const fn program_len(self, used: usize) -> usize {
+        Target::Oled(self).program_len(used)
+    }
+    /// See [Target::transfer_len].
+    pub fn transfer_len(self, used: usize) -> Result<usize, Error> {
+        Target::Oled(self).transfer_len(used)
+    }
+    /// See [Target::vector_offset].
+    pub const fn vector_offset(self) -> usize {
+        Target::Oled(self).vector_offset()
+    }
+    /// See [Target::seal].
+    pub fn seal(self, image: &mut [u8], used: usize) -> Result<(), Error> {
+        Target::Oled(self).seal(image, used)
+    }
+    /// See [Target::verify].
+    pub fn verify(self, image: &[u8]) -> Result<&[u8], Error> {
+        Target::Oled(self).verify(image)
+    }
+}
+
+/// Firmware identity for the linker, packer and simulator. The panel runtime
+/// is selected at build time. Release eligibility is decided independently.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Target {
+    /// A board using the Embassy runtime.
+    Oled(Model),
+    /// A board using the polled Cortex-M0 runtime.
+    Segments(SegmentBoard),
+}
+
+/// Segment panel pin maps. Both 3C revisions use the same calibration.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SegmentBoard {
+    /// 3C, combined power and mode key.
+    Mb4,
+    /// 3C, distinct keys.
+    Mb4a,
+    /// 4 Lite.
+    Rmb1,
+}
+
+impl Target {
+    /// Profiles with ARMv6-M startup and the short padded transfer.
+    pub const SEGMENTS: [Self; 3] = [
+        Self::Segments(SegmentBoard::Mb4),
+        Self::Segments(SegmentBoard::Mb4a),
+        Self::Segments(SegmentBoard::Rmb1),
+    ];
+
+    /// All packable controllers, including unqualified images.
+    pub fn all() -> impl Iterator<Item = Self> {
+        Model::ALL.into_iter().map(Self::Oled).chain(Self::SEGMENTS)
+    }
+
+    /// The Cargo feature, file stem and CortexSim product selector.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Oled(m) => m.id(),
+            Self::Segments(SegmentBoard::Mb4) => "mb4",
+            Self::Segments(SegmentBoard::Mb4a) => "mb4a",
+            Self::Segments(SegmentBoard::Rmb1) => "rmb1",
+        }
+    }
+
+    /// OLED-only peripheral definitions and boot protocols.
+    pub const fn oled_hardware(self) -> Option<Hardware> {
+        match self {
+            Self::Oled(m) => Some(m.hardware()),
+            Self::Segments(_) => None,
+        }
+    }
+
     /// Address of the first vector word in the MCU address space.
     pub const fn base(self) -> u32 {
-        match self.hardware() {
-            Hardware::Mb3 => MB3_SLOT.slot_base + MB3_SLOT.vector_offset,
-            Hardware::Za1 => 0x0800_2000,
+        match self.oled_hardware() {
+            Some(Hardware::Mb3) => MB3_SLOT.slot_base + MB3_SLOT.vector_offset,
+            None => stm32f0_wiring::STOCK_APPLICATION_BASE,
+            Some(Hardware::Za1) => 0x0800_2000,
             _ => 0x0800_8000,
         }
     }
 
     /// RAM of the linker scripts, not a physical chip ID.
     pub const fn ram_bytes(self) -> u32 {
-        1024 * match self.hardware() {
-            Hardware::Mb3 | Hardware::Meb1 => 256,
-            Hardware::Mb5 | Hardware::Vb4 => 48,
-            Hardware::Za1 => 64,
+        1024 * match self.oled_hardware() {
+            Some(Hardware::Mb3) | Some(Hardware::Meb1) => 256,
+            Some(Hardware::Mb5) | Some(Hardware::Vb4) => 48,
+            Some(Hardware::Za1) => 64,
+            None => 8,
         }
     }
 
     /// Size available for executable bytes in the observed transfer envelope.
     /// This does not establish a writable flash boundary on a physical board.
     pub const fn payload_limit(self) -> usize {
-        match self.hardware() {
-            Hardware::Mb3 => (MB3_SLOT.max_len - MB3_SLOT.vector_offset) as usize,
-            Hardware::Meb1 => 0x38000,
-            Hardware::Mb5 | Hardware::Vb4 => 0x377fc,
-            Hardware::Za1 => 236_689,
+        match self.oled_hardware() {
+            Some(Hardware::Mb3) => (MB3_SLOT.max_len - MB3_SLOT.vector_offset) as usize,
+            Some(Hardware::Meb1) => 0x38000,
+            Some(Hardware::Mb5) | Some(Hardware::Vb4) => 0x377fc,
+            Some(Hardware::Za1) => 236_689,
+            None => 56_316,
         }
     }
 
@@ -259,8 +349,8 @@ impl Model {
     /// included.
     #[must_use]
     pub const fn program_len(self, used: usize) -> usize {
-        match self.hardware() {
-            Hardware::Mb3 | Hardware::Meb1 => used,
+        match self.oled_hardware() {
+            Some(Hardware::Mb3) | Some(Hardware::Meb1) => used,
             _ => self.payload_limit(),
         }
     }
@@ -273,18 +363,18 @@ impl Model {
         if used > self.payload_limit() {
             return Err(Error::TooLong);
         }
-        Ok(match self.hardware() {
-            Hardware::Mb3 => used + self.vector_offset(),
-            Hardware::Meb1 => used + 12,
+        Ok(match self.oled_hardware() {
+            Some(Hardware::Mb3) => used + self.vector_offset(),
+            Some(Hardware::Meb1) => used + 12,
             _ => self.payload_limit() + 6,
         })
     }
 
     /// Offset of the initial stack pointer within a transfer.
     pub const fn vector_offset(self) -> usize {
-        match self.hardware() {
-            Hardware::Mb3 => MB3_SLOT.vector_offset as usize,
-            Hardware::Meb1 => 8,
+        match self.oled_hardware() {
+            Some(Hardware::Mb3) => MB3_SLOT.vector_offset as usize,
+            Some(Hardware::Meb1) => 8,
             _ => 0,
         }
     }
@@ -295,11 +385,11 @@ impl Model {
         if image.len() != self.transfer_len(used)? {
             return Err(Error::LengthMismatch);
         }
-        if self.hardware() == Hardware::Mb3 {
+        if self.oled_hardware() == Some(Hardware::Mb3) {
             return slot_image::seal(image, &MB3_SLOT).map(|_| ());
         }
         let crc_pos = image.len() - 4;
-        if self.hardware() == Hardware::Meb1 {
+        if self.oled_hardware() == Some(Hardware::Meb1) {
             let checksum = crc(&image[8..crc_pos]);
             image[..4].copy_from_slice(&checksum.to_le_bytes());
             image[4..8].copy_from_slice(&(used as u32).to_le_bytes());
@@ -316,15 +406,15 @@ impl Model {
     }
 
     /// Validate the observed envelope and return the executable region,
-    /// including any GD32 padding but excluding all transport verification bytes.
+    /// including any fixed-size padding but excluding all transport verification bytes.
     pub fn verify(self, image: &[u8]) -> Result<&[u8], Error> {
-        if self.hardware() == Hardware::Mb3 {
+        if self.oled_hardware() == Some(Hardware::Mb3) {
             slot_image::verify(image, &MB3_SLOT)?;
             return Ok(&image[self.vector_offset()..]);
         }
-        let used = match self.hardware() {
-            Hardware::Meb1 if image.len() >= 8 => word(image, 4) as usize,
-            Hardware::Meb1 => return Err(Error::TooShort),
+        let used = match self.oled_hardware() {
+            Some(Hardware::Meb1) if image.len() >= 8 => word(image, 4) as usize,
+            Some(Hardware::Meb1) => return Err(Error::TooShort),
             _ => self.payload_limit(),
         };
         if image.len() != self.transfer_len(used)? {
@@ -335,8 +425,8 @@ impl Model {
             return Err(Error::CrcMismatch);
         }
         let data = &image[self.vector_offset()..][..used];
-        let valid = match self.hardware() {
-            Hardware::Meb1 => word(image, 0) == crc(data),
+        let valid = match self.oled_hardware() {
+            Some(Hardware::Meb1) => word(image, 0) == crc(data),
             _ => image[used..end] == checksums(data),
         };
         if !valid {
@@ -354,6 +444,15 @@ impl Model {
     }
 }
 
+impl core::str::FromStr for Target {
+    type Err = &'static str;
+    fn from_str(id: &str) -> Result<Self, Self::Err> {
+        Self::all()
+            .find(|t| t.id() == id)
+            .ok_or("unknown purifier selector")
+    }
+}
+
 fn checksums(data: &[u8]) -> [u8; 2] {
     data.iter()
         .fold([0u8, 0], |[sum, xor], &v| [sum.wrapping_add(v), xor ^ v])
@@ -366,20 +465,21 @@ mod tests {
     use std::vec;
     #[test]
     fn all_model_names_round_trip() {
-        for board in Model::ALL {
+        for board in Target::all() {
             assert_eq!(board.id().parse(), Ok(board));
         }
-        assert!("".parse::<Model>().is_err());
+        assert!("".parse::<Target>().is_err());
     }
 
     // Only the format is observable here. Packing checks the ELF identity.
-    fn check_readers(source: Model, bytes: &[u8]) {
-        for reader in Model::ALL {
-            let pair = (source.hardware(), reader.hardware());
+    fn check_readers(source: Target, bytes: &[u8]) {
+        for reader in Target::all() {
+            let pair = (source.oled_hardware(), reader.oled_hardware());
             let same_format = pair.0 == pair.1
                 || matches!(
                     pair,
-                    (Hardware::Mb5, Hardware::Vb4) | (Hardware::Vb4, Hardware::Mb5)
+                    (Some(Hardware::Mb5), Some(Hardware::Vb4))
+                        | (Some(Hardware::Vb4), Some(Hardware::Mb5))
                 );
             assert_eq!(
                 reader.verify(bytes).is_ok(),
@@ -391,12 +491,13 @@ mod tests {
 
     // A slot must exceed the loader's minimum length. For transfer files
     // use a short program so padding and overhead are easy to inspect.
-    fn sample(t: Model) -> (std::vec::Vec<u8>, usize) {
-        let (used, stack, len) = match t.hardware() {
-            Hardware::Mb3 => (0x1000, 0x2003_fff0_u32, 0x1200),
-            Hardware::Meb1 => (16, 0x2000_1000, 28),
-            Hardware::Mb5 | Hardware::Vb4 => (16, 0x2000_1000, 227_330),
-            Hardware::Za1 => (16, 0x2000_1000, 236_695),
+    fn sample(t: Target) -> (std::vec::Vec<u8>, usize) {
+        let (used, stack, len) = match t.oled_hardware() {
+            Some(Hardware::Mb3) => (0x1000, 0x2003_fff0_u32, 0x1200),
+            Some(Hardware::Meb1) => (16, 0x2000_1000, 28),
+            Some(Hardware::Mb5) | Some(Hardware::Vb4) => (16, 0x2000_1000, 227_330),
+            None => (16, 0x2000_2000, 56_322),
+            Some(Hardware::Za1) => (16, 0x2000_1000, 236_695),
         };
         assert_eq!(t.transfer_len(used), Ok(len));
         let mut bytes = vec![0xff; len];
@@ -408,7 +509,7 @@ mod tests {
 
     #[test]
     fn each_model_has_its_file_length_padding_and_checksums() {
-        for t in Model::ALL {
+        for t in Target::all() {
             let (mut bytes, used) = sample(t);
             let start = t.vector_offset();
             let n = bytes.len();
@@ -418,19 +519,19 @@ mod tests {
             let body = t.verify(&bytes).unwrap();
             assert_eq!(word(body, 4), t.base() + 9);
             check_readers(t, &bytes);
-            match t.hardware() {
-                Hardware::Mb3 => {
+            match t.oled_hardware() {
+                Some(Hardware::Mb3) => {
                     assert_eq!(body, &bytes[start..]);
                     assert_eq!(word(&bytes, 4), 0x1200);
                 }
-                Hardware::Meb1 => assert_eq!(word(&bytes, 4), 16),
+                Some(Hardware::Meb1) => assert_eq!(word(&bytes, 4), 16),
                 _ => assert!(body[used..].iter().all(|b| *b == 0xff)),
             }
             assert!(t.verify(&bytes[..n - 1]).is_err());
             assert_eq!(t.transfer_len(t.payload_limit() + 1), Err(Error::TooLong));
             bytes[start + 8] ^= 1;
             assert_eq!(t.verify(&bytes), Err(Error::CrcMismatch));
-            if t.hardware() == Hardware::Mb3 {
+            if t.oled_hardware() == Some(Hardware::Mb3) {
                 continue; // Only transfer files have a second, outer CRC.
             }
             let outer = crc(&bytes[..n - 4]);
@@ -441,7 +542,7 @@ mod tests {
 
     #[test]
     fn a_bad_stack_reset_or_length_is_refused_on_every_model() {
-        for t in Model::ALL {
+        for t in Target::all() {
             assert!(t.verify(&[0; 7]).is_err());
             let (mut bytes, used) = sample(t);
             let start = t.vector_offset();

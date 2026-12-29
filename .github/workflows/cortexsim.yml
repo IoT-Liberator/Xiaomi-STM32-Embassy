@@ -21,9 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each purifier also needs a build.sh case and a named stock_images! test.
+        # Each selector needs an independent profile and a named stock_images! test.
         # See mcu/crates/purifier-models/src/lib.rs for the pin and UART oracles.
-        batch: [fan_humidifier, particle_diagnostics, mb3, meb1, mb5, vb4, za1, defects-1, defects-2, defects-3, defects-4, defects-5, defects-6, defects-7, defects-8]
+        batch: [fan_humidifier, particle_diagnostics, mb3, meb1, mb5, vb4, za1, mb4, mb4a, rmb1, defects-1, defects-2, defects-3, defects-4, defects-5, defects-6, defects-7, defects-8]
     defaults:
       run:
         working-directory: mcu
@@ -61,6 +61,10 @@ jobs:
             particle_diagnostics)
               bash ../sim/cortexsim/firmware/particle-diagnostics/test.sh
               ;;
+            mb4|mb4a|rmb1)
+              cargo xtask sim --board "$BATCH"
+              ../sim/comparison/candidate.sh "$BATCH"
+              ;;
             defects-*) cargo xtask sim-defects --shard "${BATCH#defects-}/8" ;;
             *)
               cargo xtask sim --board "$BATCH"
@@ -72,7 +76,7 @@ jobs:
           BATCH: ${{ matrix.batch }}
 
   segmented:
-    name: CortexSim segment panels
+    name: CortexSim segment panel defects
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -83,6 +87,4 @@ jobs:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
       - run: rustup target add thumbv6m-none-eabi
-      - run: cargo fmt --manifest-path ../sim/cortexsim/firmware/segmented/Cargo.toml --check
       - run: cargo xtask sim-defects --segmented
-      - run: ../sim/comparison/candidate.sh mb4 mb4a rmb1

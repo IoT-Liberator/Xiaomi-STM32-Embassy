@@ -4,7 +4,7 @@
 //! The existing one-minute PM2.5 filter runs only on the local UART stream.
 //! Selection occurs before the common dead band, ramp and motor supervisor.
 
-use crate::{Channel, LOCAL, Sources, gas};
+use crate::{Channel, LOCAL, SourceSet, gas};
 use purifier_core::{
     Controller, CurveSet, curve,
     demand_ramp::{Inputs, Layer},
@@ -27,7 +27,7 @@ pub struct Demand {
     pub from_index: bool,
 }
 
-impl Sources {
+impl<const N: usize> SourceSet<N> {
     /// Add eligible external demands to the existing control input. The
     /// caller passes the returned source-change flag to
     /// [`Layer::step_with_source_change`]. A retired source must not hold

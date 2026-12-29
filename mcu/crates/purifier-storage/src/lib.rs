@@ -1,14 +1,18 @@
 //! Persistent settings for all purifier models.
 //!
-//! - [`layout::Layout`] selects the marker, addresses and writable fields from
-//!   the hardware profile. [`layout::Stored`] converts fields to settings.
-//! - [`Storage`] in `sync.rs` reconciles pending changes with verified bytes.
-//!   The application owns the bus and decides when to load or flush.
-//! - The `drv-ee24` driver performs I²C transfers and enforces page boundaries.
+//! - `layout/` selects the OLED marker, addresses and writable fields.
+//! - `sync.rs` reconciles pending OLED changes with verified bytes. Its
+//!   concurrent writers require atomic read-modify-write instructions.
+//! - [`segmented`] uses a single polled owner on Cortex-M0. Only complete,
+//!   verified settings records may be updated.
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(target_has_atomic = "32")]
 pub mod layout;
+pub mod segmented;
+#[cfg(target_has_atomic = "32")]
 mod sync;
 
+#[cfg(target_has_atomic = "32")]
 pub use sync::{Codec, Field, Storage, Sync};

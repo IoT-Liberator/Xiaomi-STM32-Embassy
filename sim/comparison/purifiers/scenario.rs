@@ -1,4 +1,6 @@
 //! One script for both images. Only normalized results may leave the harness.
+mod motor;
+
 use super::harness::miio::{read_property, write_property};
 use super::{oracle::Observation, uart::Stimulus, Machine, Profile};
 use cortexsim_core::mcu::Stop;
@@ -8,6 +10,7 @@ pub struct Experiment<'a, B> {
     pub board: &'a mut B,
     pub original: bool,
     pub replies: usize,
+    pub first_drive: Option<(u64, u32)>,
 }
 
 impl<B: Machine> Experiment<'_, B> {
@@ -27,6 +30,9 @@ impl<B: Machine> Experiment<'_, B> {
             let n = self.board.host().lines.len();
             let sent = self.board.host().sent.len();
             let stop = self.board.advance(next);
+            if self.first_drive.is_none() && self.board.clock() > 0 {
+                self.first_drive = Some((self.board.mcu().ns() / 1_000_000, self.board.clock()));
+            }
             // Acknowledge the original's door event workaround on simulated USART1.
             if let Some(suffix) = self
                 .profile
@@ -147,6 +153,28 @@ impl<B: Machine> Experiment<'_, B> {
         }
         // Include the first complete automatic speed interval after sensor warm-up.
         self.run_for(18000)?;
+        if let Some(sweep) = &self.profile.expectations.motor_sweep {
+            let (at, hz) = self.first_drive.ok_or("no drive after ON")?;
+            let delivered = self.board.host().lines[start - 1].0;
+            let latency = at
+                .checked_sub(delivered)
+                .ok_or("drive preceded ON delivery")?;
+            // The common Auto curve always starts at its lowest anchor.
+            // One original starts directly at the selected Auto speed.
+            let expected = if self.original {
+                sweep.original_first_hz
+            } else {
+                sweep.sleep_hz
+            };
+            if hz != expected {
+                return Err("first Auto clock after ON");
+            }
+            let side = if self.original { "OEM" } else { "CANDIDATE" };
+            eprintln!(
+                "{} {side} FirstDrive network={} latency_ms={latency} hz={hz}",
+                self.profile.selector, self.profile.network
+            );
+        }
         observation.power = self.power()?;
         let value = self.read(self.profile.expectations.pm)?;
         // Elite encodes integers with six decimal places. Preserve exact values.

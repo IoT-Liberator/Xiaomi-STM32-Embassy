@@ -1,9 +1,8 @@
 //! Select the task layout by hardware and link the image for this product.
-use purifier_models::Model;
+use purifier_models::{Model, Target};
 use std::{env, fs, path::PathBuf};
 fn main() {
-    let variants: Vec<_> = Model::ALL
-        .into_iter()
+    let variants: Vec<_> = Target::all()
         .filter(|t| env::var_os(format!("CARGO_FEATURE_{}", t.id().to_uppercase())).is_some())
         .collect();
     for model in Model::ALL {
@@ -12,14 +11,32 @@ fn main() {
             model.hardware().reference().id()
         );
     }
-    if env::var_os("CARGO_FEATURE_BOARD").is_none() {
+    if env::var_os("CARGO_FEATURE_FIRMWARE").is_none() {
         return;
     }
     let [t] = variants.as_slice() else {
         panic!("choose a single product through cargo xtask build --board MODEL");
     };
+    let Some(hardware) = t.oled_hardware() else {
+        let map = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("segments.x");
+        println!("cargo:rerun-if-changed={}", map.display());
+        println!("cargo:rustc-link-arg-bins=-T{}", map.display());
+        println!("cargo:rustc-link-arg-bins=--nmagic");
+        println!("cargo:rustc-link-arg-bins=--defsym=APP_BASE={}", t.base());
+        println!(
+            "cargo:rustc-link-arg-bins=--defsym=PROGRAM_BYTES={}",
+            t.payload_limit()
+        );
+        println!(
+            "cargo:rustc-link-arg-bins=--defsym=RAM_BYTES={}",
+            t.ram_bytes()
+        );
+        println!("cargo:rustc-link-arg-bins=--undefined=PURIFIER_MODEL");
+        println!("cargo:rustc-env=PRODUCT={}", t.id());
+        return;
+    };
     println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
-    let hardware = t.hardware().reference();
+    let hardware = hardware.reference();
     println!("cargo:rustc-cfg=hardware=\"{}\"", hardware.id());
     if hardware == Model::Mb3 {
         // The 3H loader needs two vector tables. See boards/purifier-boards/memory.x.

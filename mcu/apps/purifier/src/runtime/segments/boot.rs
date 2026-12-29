@@ -1,0 +1,94 @@
+//! Cortex-M0 boot and motor deadline. The original loader occupies the first
+//! 8 KiB. No unverified loader markers are written. See segments.x and
+//! tests/segmented.rs for the transfer layout and interrupted-loop tests.
+use super::registers::{RCC, read, update, write};
+use stm32f0_wiring::{STOCK_APPLICATION_BASE as BASE, STOCK_SYSTEM_CLOCK_HZ};
+
+const SYSTICK: u32 = 0xe000_e010;
+const WATCHDOG: u32 = 0x4000_3000;
+const SRAM: u32 = 0x2000_0000;
+const VECTOR_WORDS: u32 = 48;
+
+core::arch::global_asm!(
+    ".section .irq_vectors,\"a\",%progbits",
+    ".rept 32",
+    ".word HardFault",
+    ".endr",
+    ".section .text.reset,\"ax\",%progbits",
+    ".global reset",
+    ".type reset,%function",
+    ".thumb_func",
+    "reset:",
+    "cpsid i",
+    "ldr r0, =_stack_start",
+    "msr msp, r0",
+    "ldr r0, ={run}",
+    "bx r0",
+    ".ltorg",
+    run = sym super::run,
+);
+
+pub fn route_vectors() {
+    write(SYSTICK, 0);
+    write(0xe000_e180, u32::MAX); // NVIC_ICER
+    write(0xe000_e280, u32::MAX); // NVIC_ICPR
+    write(0xe000_ed04, (1 << 25) | (1 << 27)); // Clear SysTick and PendSV.
+    for i in 0..VECTOR_WORDS {
+        write(SRAM + i * 4, read(BASE + i * 4));
+    }
+    update(RCC + 0x18, 0, 1); // SYSCFG clock
+    update(0x4001_0000, 3, 3); // MEM_MODE = SRAM
+    // SAFETY: the complete table is in SRAM and interrupts remain masked.
+    unsafe { core::arch::asm!("dsb", "isb", options(nostack)) }
+}
+
+/// SysTick expires 20 ms after the last complete pass. Its vector uses
+/// the same stack-independent stop as HardFault. The independent watchdog
+/// resets a hung processor even if interrupts are masked.
+pub fn arm() {
+    write(WATCHDOG, 0xcccc);
+    write(WATCHDOG, 0x5555);
+    write(WATCHDOG + 4, 2); // LSI / 16
+    write(WATCHDOG + 8, 499); // nominal 200 ms at 40 kHz
+    while read(WATCHDOG + 12) & 3 != 0 {}
+    write(SYSTICK + 4, STOCK_SYSTEM_CLOCK_HZ / 50 - 1);
+    feed();
+    write(SYSTICK, 7);
+    // SAFETY: all external IRQs are disabled, the deadline vector is live.
+    unsafe { core::arch::asm!("cpsie i", options(nostack)) }
+}
+
+pub fn feed() {
+    write(SYSTICK + 8, 0);
+    write(WATCHDOG, 0xaaaa);
+}
+
+/// Hash the running padded program in bounded slices. Never hold the
+/// UART loop for a 55 KiB scan, or claim a CRC from the transport footer.
+pub struct ImageCheck {
+    crc: Option<slot_image::Crc>,
+    offset: u32,
+}
+
+impl ImageCheck {
+    pub fn new() -> Self {
+        Self {
+            crc: Some(slot_image::Crc::new()),
+            offset: 0,
+        }
+    }
+
+    pub fn advance(&mut self) -> Option<(u32, u32)> {
+        unsafe extern "C" {
+            static PROGRAM_BYTES: u8;
+        }
+        let length = core::ptr::addr_of!(PROGRAM_BYTES) as u32;
+        let crc = self.crc.as_mut()?;
+        crc.update(&read(BASE + self.offset).to_le_bytes());
+        self.offset += 4;
+        if self.offset == length {
+            return Some((length, self.crc.take()?.finish()));
+        }
+        None
+    }
+}

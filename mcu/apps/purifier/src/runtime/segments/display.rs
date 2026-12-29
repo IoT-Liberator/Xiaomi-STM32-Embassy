@@ -1,6 +1,6 @@
 //! The two-wire panel shifts MSB first with a ninth clock. The three-wire
 //! panel shifts LSB first with an active-low strobe and fixed addresses.
-use crate::registers::output;
+use super::registers::output;
 use purifier::SegmentDisplay as Display;
 use purifier_boards::PanelBus;
 

@@ -113,7 +113,7 @@ overlap code or vectors on the others.
 | Service 91, extension | [Additional properties](MIIO_EXTENSIONS.md), with a [particle subset](MIIO_EXTENSIONS.md#segment-panel-profiles) on 3C and 4 Lite. Unsolicited extension reports require a host that has read `91:1` and still answers |
 | Model selector | Build name for one of the packaged models: `mb3`, `meb1`, `mb5`, `vb4`, `za1` |
 | Board profile | Pin assignments and local input layout for a board. `mb4`, `mb4a` and `rmb1` select CortexSim builds only |
-| Segment display | Panel that lights fixed digits and indicators. The 3C and 4 Lite simulations drive it through the board's serial wiring |
+| Segment display | Panel that lights fixed digits and indicators. The 3C and 4 Lite applications drive it through the board's serial wiring |
 | Loader | The original program that runs first after a reset and starts the application. We never replace it |
 | Slot | On the 3H, the area of the flash that holds an application with its header |
 | Flag, mark | What the application leaves in the flash to tell the loader about an update: a [flag](UPDATE_ENTRY.md#3h-handoff) on the 3H, a [mark](UPDATE_ENTRY.md#4-4-pro-and-smartmi) on the others |

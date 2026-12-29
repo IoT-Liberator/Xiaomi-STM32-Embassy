@@ -90,9 +90,10 @@ dependencies = [
 
 [[package]]
 name = "purifier-models"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "slot-image",
+ "stm32f0-wiring",
 ]
 
 [[package]]
@@ -144,7 +145,11 @@ dependencies = [
 
 [[package]]
 name = "slot-image"
-version = "0.9.4"
+version = "0.9.5"
+
+[[package]]
+name = "stm32f0-wiring"
+version = "0.9.5"
 
 [[package]]
 name = "svd-parser"

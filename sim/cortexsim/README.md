@@ -1,10 +1,9 @@
 # Firmware scenarios on CortexSim
 
-The [Smartmi fan and humidifier](firmware/fan_humidifier/README.md) and
-[3C and 4 Lite](firmware/segmented/README.md) have separate simulation targets.
+The [Smartmi fan and humidifier](firmware/fan_humidifier/README.md) use a separate simulation target.
 The [function guide](../../docs/FUNCTIONS.md) links the tests by appliance.
 
-The five packed OLED images and three segment panel ELFs run on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
+All eight packed purifier applications run on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
 a Cortex-M simulator with models of the boards. The scenarios are Rust
 tests in virtual time, with synthetic peripherals and a MIIO peer. The
 [simulation guide](../../docs/SIMULATION.md) explains what they can
@@ -12,8 +11,8 @@ establish, and [CI coverage](../../docs/CI.md) what runs automatically.
 
 [Segment panel tests](tests/segmented.rs) exercise 3C and 4 Lite. The
 [fan and humidifier suite](tests/fan_humidifier/main.rs) exercises the other
-appliance families. Their simulation firmware shares [clock and GPIO setup](firmware/stm32f030/mod.rs)
-and a [polled UART](firmware/stm32f030/uart.rs). The reset vectors and pin
+appliance families. Their simulation firmware shares [clock and GPIO setup](../../mcu/boards/stm32f0-wiring/peripherals/mod.rs)
+and a [polled UART](../../mcu/boards/stm32f0-wiring/peripherals/uart.rs). The reset vectors and pin
 assignments remain specific to each design.
 
 The [original firmware tests](../stock-bootloader/README.md) use the same

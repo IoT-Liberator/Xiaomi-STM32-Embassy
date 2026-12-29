@@ -1,9 +1,37 @@
 //! Exercise the actual ARMv6-M image. Expected levels come from independent
 //! input sweeps. No original image or host-side device model is required.
-//! ../lib.rs supplies the execution marker and reference identities.
+//! Packaged transfers start directly at their reset vector. Only the defect
+//! runner supplies an unsealed ELF from its isolated build tree.
 //! The MIoT parser in mcu/crates/miot-session/src/numeric.rs rejects update_fw.
 use cortexsim_core::mcu::Stop;
 use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
+
+#[path = "segmented/air.rs"]
+mod air;
+#[path = "segmented/protection.rs"]
+mod protection;
+#[path = "segmented/storage.rs"]
+mod storage;
+
+// Keep each test selectable by board in the same way as the OLED suites.
+macro_rules! profile_tests {
+    ($scenario:ident) => {
+        mod $scenario {
+            #[test]
+            fn mb4() {
+                super::$scenario("mb4");
+            }
+            #[test]
+            fn mb4a() {
+                super::$scenario("mb4a");
+            }
+            #[test]
+            fn rmb1() {
+                super::$scenario("rmb1");
+            }
+        }
+    };
+}
 
 #[test]
 fn mb4() {
@@ -18,22 +46,25 @@ fn rmb1() {
     exercise("rmb1", 358);
 }
 
-fn start(id: &str, permitted: bool) -> ProductBoard {
-    let name = format!("PEMU_{}_ELF", id.to_ascii_uppercase());
-    let elf = std::fs::read(std::env::var_os(&name).expect(&name)).expect("candidate ELF");
-    let mut board = ProductBoard::new(
-        Product::by_id(id).unwrap(),
-        &elf,
-        ProductOptions {
-            pms_control: true,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    board.mcu.sys.strict.on.set(true);
-    if permitted {
-        firmware_scenarios::seed_segment_panel_marker(&mut board.mcu);
+fn start(id: &str) -> ProductBoard {
+    let product = Product::by_id(id).unwrap();
+    let options = ProductOptions {
+        pms_control: true,
+        ..Default::default()
+    };
+    let prefix = format!("PEMU_{}", id.to_ascii_uppercase());
+    let board = if let Some(path) = std::env::var_os(format!("{prefix}_ELF")) {
+        assert!(std::env::var_os("PEMU_DEFECT_TREE").is_some());
+        ProductBoard::new(product, &std::fs::read(path).unwrap(), options)
+    } else {
+        let path = std::env::var_os(format!("{prefix}_PACK")).expect("candidate transfer");
+        let transfer = std::fs::read(path).unwrap();
+        let target: purifier_models::Target = id.parse().unwrap();
+        assert_eq!(target.verify(&transfer).unwrap().len(), 56_316);
+        ProductBoard::from_transfer(product, &transfer, options)
     }
+    .expect("controller startup");
+    board.mcu.sys.strict.on.set(true);
     board.pms.borrow_mut().pm25 = 74;
     board
 }
@@ -131,7 +162,7 @@ fn particle_loss_and_recovery(b: &mut ProductBoard, idle_hz: u32, active_hz: u32
 
 /// A release can acknowledge a fault only if the press began after it.
 fn interrupted_power_press(id: &str, stall: bool) {
-    let mut b = start(id, true);
+    let mut b = start(id);
     run(&mut b, 1500);
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     run(&mut b, 2000);
@@ -172,7 +203,7 @@ fn interrupted_power_press(id: &str, stall: bool) {
 
 /// No network status, acknowledgments or settings arrive from the radio.
 fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
-    let mut b = start(id, true);
+    let mut b = start(id);
     b.host.silent = true;
     run(&mut b, 8000);
     assert_eq!(b.fan.borrow().clock_hz(), 0);
@@ -221,78 +252,62 @@ fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
     assert!(b.host.sent.is_empty());
 }
 
-#[test]
-fn h42_range_and_length_follow_the_wire_contract() {
-    for id in ["mb4", "mb4a", "rmb1"] {
-        let mut b = start(id, true);
-        let peer = sensor_peer(&mut b, id);
-        run(&mut b, 3600);
-        ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
-        run(&mut b, 2000);
-        dialogue::Session {
-            board: &mut b,
-            peer,
-            pulse_ms: None,
-        }
-        .h42_wire_range(1, 999);
+profile_tests!(h42_range_and_length_follow_the_wire_contract);
+fn h42_range_and_length_follow_the_wire_contract(id: &str) {
+    let mut b = start(id);
+    let peer = sensor_peer(&mut b, id);
+    run(&mut b, 3600);
+    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    run(&mut b, 2000);
+    dialogue::Session {
+        board: &mut b,
+        peer,
+        pulse_ms: None,
     }
+    .h42_wire_range(1, 999);
 }
 
-#[test]
-fn negotiated_particle_channels_follow_the_uart_sensor() {
-    for id in ["mb4", "mb4a", "rmb1"] {
-        let mut b = start(id, true);
-        let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_0004, 0x2000_2000);
-        let peer = sensor_peer(&mut b, id);
-        run(&mut b, 3600);
-        ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
-        run(&mut b, 2000);
-        assert!(b.host.lines.iter().all(|(_, line)| !line.contains(" 91 ")));
-        ask(&mut b, "get_properties 91 1", "result 91 1 0 1");
-        for (header, expected) in [
-            (0x42, "result 91 11 0 80 91 15 -4004"),
-            (0x43, "result 91 11 -4004 91 15 -4004"),
-            (0x44, "result 91 11 0 80 91 15 0 39"),
-        ] {
-            let frame = {
-                let mut sensor = b.pms.borrow_mut();
-                sensor.header = header;
-                sensor.pm25 = 20;
-                sensor.pm10 = 80;
-                sensor.words[0] = 8;
-                sensor.words[9] = u16::from(header == 0x44);
-                sensor.frame()
-            };
-            peer.send(b.now_ps(), &frame);
-            run(&mut b, 150);
-            ask(&mut b, "get_properties 91 11 91 15", expected);
-        }
-        run(&mut b, 5000);
-        ask(
-            &mut b,
-            "get_properties 91 11 91 15",
-            "result 91 11 -4004 91 15 -4004",
-        );
-        stack.report(id, &b.mcu);
+profile_tests!(negotiated_particle_channels_follow_the_uart_sensor);
+fn negotiated_particle_channels_follow_the_uart_sensor(id: &str) {
+    let mut b = start(id);
+    let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_00c0, 0x2000_2000);
+    let peer = sensor_peer(&mut b, id);
+    run(&mut b, 3600);
+    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    run(&mut b, 2000);
+    assert!(b.host.lines.iter().all(|(_, line)| !line.contains(" 91 ")));
+    ask(&mut b, "get_properties 91 1", "result 91 1 0 1");
+    for (header, expected) in [
+        (0x42, "result 91 11 0 80 91 15 -4004"),
+        (0x43, "result 91 11 -4004 91 15 -4004"),
+        (0x44, "result 91 11 0 80 91 15 0 39"),
+    ] {
+        let frame = {
+            let mut sensor = b.pms.borrow_mut();
+            sensor.header = header;
+            sensor.pm25 = 20;
+            sensor.pm10 = 80;
+            sensor.words[0] = 8;
+            sensor.words[9] = u16::from(header == 0x44);
+            sensor.frame()
+        };
+        peer.send(b.now_ps(), &frame);
+        run(&mut b, 150);
+        ask(&mut b, "get_properties 91 11 91 15", expected);
     }
+    run(&mut b, 5000);
+    ask(
+        &mut b,
+        "get_properties 91 11 91 15",
+        "result 91 11 -4004 91 15 -4004",
+    );
+    stack.report(id, &b.mcu);
 }
 
 fn exercise(id: &str, target_hz: u32) {
     let model = format!("model {}", firmware_scenarios::segmented_model(id).unwrap());
-    // Observe both images through the 3C announcement at 2.3 s and the
-    // unanswered MAC request's one-second timeout. A shorter negative
-    // observation would miss an image that ignored the simulation marker.
     const STARTUP_MS: u64 = 3600;
-    let mut unmarked = start(id, false);
-    run(&mut unmarked, STARTUP_MS);
-    assert!(
-        unmarked.host.lines.is_empty(),
-        "unmarked image reached UART"
-    );
-    assert_eq!(unmarked.fan.borrow().run_episodes, 0);
-    assert_eq!(unmarked.fan.borrow().clock_hz(), 0);
-    assert_eq!(unmarked.ee.borrow().data_writes, 0);
-    let mut b = start(id, true);
+    let mut b = start(id);
     run(&mut b, STARTUP_MS);
     assert!(
         b.host.lines.iter().any(|(_, line)| line == &model),
@@ -378,6 +393,10 @@ fn exercise(id: &str, target_hz: u32) {
     run(&mut b, 200);
     b.set_key(usize::from(id != "mb4"), false);
     run(&mut b, 50);
+    let pitch = b.buzzer.borrow().freq_hz();
+    assert!((pitch - 2445.0).abs() < 5.0, "key chirp {pitch} Hz");
+    run(&mut b, 55);
+    assert!(!b.buzzer.borrow().toggling());
     ask(&mut b, "get_properties 2 4", "result 2 4 0 1");
     assert_eq!(b.fan.borrow().clock_hz(), idle_hz);
     ask(&mut b, "set_properties 8 1 true", "result 8 1 0");
@@ -476,10 +495,9 @@ fn sensor_peer(b: &mut ProductBoard, id: &str) -> particle_uart::Peer {
 
 fn cubic(id: &str) {
     for active in [true, false] {
-        let mut b = start(id, true);
-        // The execution permit owns the first word. The linker rejects
-        // static data on this image, leaving the rest for the stack.
-        let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_0004, 0x2000_2000);
+        let mut b = start(id);
+        // The first 48 words hold the remapped exception vectors.
+        let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_00c0, 0x2000_2000);
         let peer = sensor_peer(&mut b, id);
         run(&mut b, 3600);
         ask(&mut b, "set_properties 2 1 true", "result 2 1 0");

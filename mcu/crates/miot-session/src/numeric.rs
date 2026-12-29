@@ -59,14 +59,23 @@ impl<A: Properties> Numeric<A> for Identity {
 /// Parse a complete downlink and commit only if its entire reply fits.
 /// Only property requests and numeric actions have handlers. An update_fw
 /// request receives command error -5001 without a handoff.
+#[inline(never)]
 pub fn reply<A: Clone>(line: &str, unit: &mut A, protocol: &impl Numeric<A>) -> Option<Frame> {
-    if let Some(request) = parse_property_request(line.as_bytes()) {
-        let mut frame = Line::new();
-        if let Ok(accepted) = write_result(&request, unit, protocol, &mut frame) {
-            return Some(frame.finish_set(accepted));
+    // A malformed command needs the same output buffer as a successful
+    // batch. Do not retain a second 512-byte line on the error path.
+    let mut frame = Line::new();
+    let result = parse_property_request(line.as_bytes())
+        .ok_or(fmt::Error)
+        .and_then(|request| write_result(&request, unit, protocol, &mut frame));
+    let accepted = match result {
+        Ok(mask) => mask,
+        Err(_) => {
+            frame.clear();
+            frame.write_str("error \"command error\" -5001").ok()?;
+            None
         }
-    }
-    Line::from_line("error \"command error\" -5001")
+    };
+    Some(frame.finish_set(accepted))
 }
 
 // Keep the duplicate used for atomic SET out of the parser's stack frame.

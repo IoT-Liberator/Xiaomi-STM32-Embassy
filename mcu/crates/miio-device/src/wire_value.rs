@@ -29,14 +29,64 @@ pub(crate) enum WireValue {
     Csv([Option<i32>; CURVE_FIELDS]),
     /// 91:7, `"<cause>,<step>,<stop>"`, `-` for what is not kept.
     LastStop(LastStop),
-    /// 91:4, `"<len>,<crc32>"`.
+    Identity(Service91Identity),
+}
+
+/// Read-only, quoted identities shared by both MIIO encoders. Keeping the
+/// binary fields until transmission avoids a second text buffer on the MCU.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Service91Identity {
+    /// 91:4, length and CRC-32 of the running image.
     Image(u32, u32),
-    /// 91:5, `"<major>.<minor>.<patch>+<build>"`.
+    /// 91:5, major, minor, patch and build.
     Version(u16, u16, u16, u32),
-    /// 91:6 (12 bytes) and 91:13 (five words), as quoted lower-case hex with leading zeros.
-    Hex([u8; 12], u8),
-    /// 91:14, `"H"` and the header byte in hex.
-    Kind(u8),
+    /// 91:6, MCU unique identifier.
+    Uid([u8; 12]),
+    /// 91:13, particle sensor serial in wire order.
+    SensorSerial([u16; 5]),
+    /// 91:14, the format header of the particle sensor.
+    SensorKind(u8),
+}
+
+impl Service91Identity {
+    /// Write one complete quoted value. Discard the partial bytes on failure.
+    #[must_use]
+    pub fn encode(self, out: &mut [u8]) -> Option<usize> {
+        let mut writer = Writer::new(out);
+        self.write(&mut writer).ok()?;
+        Some(writer.len())
+    }
+
+    fn write(self, writer: &mut Writer<'_>) -> Result<(), ()> {
+        writer.byte(b'"')?;
+        match self {
+            Self::Image(len, crc) => {
+                writer.u32(len)?;
+                writer.byte(b',')?;
+                hex_fixed(writer, &crc.to_be_bytes())?;
+            }
+            Self::Version(major, minor, patch, build) => {
+                writer.u16(major)?;
+                writer.byte(b'.')?;
+                writer.u16(minor)?;
+                writer.byte(b'.')?;
+                writer.u16(patch)?;
+                writer.byte(b'+')?;
+                hex_fixed(writer, &build.to_be_bytes())?;
+            }
+            Self::SensorKind(header) => {
+                writer.byte(b'H')?;
+                hex_fixed(writer, &[header])?;
+            }
+            Self::Uid(bytes) => hex_fixed(writer, &bytes)?,
+            Self::SensorSerial(words) => {
+                for word in words {
+                    hex_fixed(writer, &word.to_be_bytes())?;
+                }
+            }
+        }
+        writer.byte(b'"')
+    }
 }
 
 /// A counter as MIIO carries it: the stock grammar's integers stop at `i32::MAX`, so a larger
@@ -58,24 +108,7 @@ pub(crate) fn write_value(writer: &mut Writer<'_>, spell: WireValue) -> Result<(
             writer.str(word)?;
             writer.byte(b'"')
         }
-        WireValue::Image(len, crc) => {
-            writer.byte(b'"')?;
-            writer.u32(len)?;
-            writer.byte(b',')?;
-            hex_fixed(writer, &crc.to_be_bytes())?;
-            writer.byte(b'"')
-        }
-        WireValue::Version(major, minor, patch, build) => {
-            writer.byte(b'"')?;
-            writer.u16(major)?;
-            writer.byte(b'.')?;
-            writer.u16(minor)?;
-            writer.byte(b'.')?;
-            writer.u16(patch)?;
-            writer.byte(b'+')?;
-            hex_fixed(writer, &build.to_be_bytes())?;
-            writer.byte(b'"')
-        }
+        WireValue::Identity(id) => id.write(writer),
         WireValue::Bands(bands) => {
             writer.byte(b'"')?;
             for (index, value) in bands.into_iter().enumerate() {
@@ -118,16 +151,6 @@ pub(crate) fn write_value(writer: &mut Writer<'_>, spell: WireValue) -> Result<(
                 }
                 None => writer.str(",-,-")?,
             }
-            writer.byte(b'"')
-        }
-        WireValue::Hex(bytes, len) => {
-            writer.byte(b'"')?;
-            hex_fixed(writer, bytes.get(..usize::from(len)).unwrap_or_default())?;
-            writer.byte(b'"')
-        }
-        WireValue::Kind(header) => {
-            writer.str("\"H")?;
-            hex_fixed(writer, &[header])?;
             writer.byte(b'"')
         }
         WireValue::Cola(cola) => {
@@ -182,4 +205,13 @@ fn hex_list(writer: &mut Writer<'_>, bytes: impl Iterator<Item = u8>) -> Result<
         writer.hex(byte)?;
     }
     writer.byte(b'"')
+}
+
+/// Encode the binary payload of a single hex GET as a quoted MIIO value.
+pub fn quoted_hex(data: &[u8], out: &mut [u8]) -> Option<usize> {
+    let mut writer = Writer::new(out);
+    writer.byte(b'"').ok()?;
+    hex_fixed(&mut writer, data).ok()?;
+    writer.byte(b'"').ok()?;
+    Some(writer.len())
 }

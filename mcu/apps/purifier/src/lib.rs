@@ -1,8 +1,8 @@
 //! One Appliance owns the settings and motor demand on every purifier.
 //! Both constructors use purifier_core::Controller and mcu/crates/profiles/src/lib.rs.
 //! OLED boards enter through runtime/ports.rs and run the independent motor
-//! task in motor.rs. The 3C and 4 Lite enter through the CortexSim-only
-//! firmware in sim/cortexsim/firmware/segmented. See segment_keys.rs for
+//! task in motor.rs. The 3C and 4 Lite enter through
+//! runtime/segments/mod.rs. See segment_keys.rs for
 //! button actions and `impl Appliance<SegmentPanel>` below for contact, power,
 //! stall and clock_hz. See polled_inputs.rs for feedback, segment_display.rs for
 //! digit RAM and miot/ for radio I/O.
@@ -33,6 +33,7 @@ use purifier_core::{
     motor::{RpmLimits, RpmSupervisor},
     profile::Rpm,
 };
+use purifier_profiles::segmented::DIRECT_FAVORITE_RPM;
 use purifier_profiles::tone::Tone;
 use purifier_runtime::{Cycle, Inputs, Supervisor};
 pub use segment_display::SegmentDisplay;
@@ -128,6 +129,21 @@ struct ParticleFrame {
 impl ParticleFrame {
     fn fresh(self, now_ms: u64) -> bool {
         now_ms.saturating_sub(self.at_ms) < u64::from(purifier_core::freshness::PM_STALE_MS.get())
+    }
+}
+
+/// Service 91 combines the current sample with the driver's latest identity.
+/// A serial reply can arrive after the measurement without renewing it.
+fn particle_fields(
+    sample: Option<Sample>,
+    driver: Option<&drv_pms::Driver>,
+) -> link_service::Particles {
+    link_service::Particles {
+        pm1: sample.and_then(|s| s.pm1),
+        pm10: sample.and_then(|s| s.pm10),
+        fan: sample.and_then(|s| s.fan),
+        serial: driver.and_then(|d| d.identity().serial),
+        kind: driver.and_then(|d| d.kind()).map(drv_pms::Kind::header),
     }
 }
 
@@ -488,13 +504,7 @@ impl Appliance {
             .particles
             .as_ref()
             .map(particle_diagnostics::Monitor::driver);
-        link_service::Particles {
-            pm1: sample.and_then(|s| s.pm1),
-            pm10: sample.and_then(|s| s.pm10),
-            fan: sample.and_then(|s| s.fan),
-            serial: driver.and_then(|d| d.identity().serial),
-            kind: driver.and_then(|d| d.kind()).map(drv_pms::Kind::header),
-        }
+        particle_fields(sample, driver)
     }
 
     /// Byte-at-a-time transport for host replays.
@@ -748,17 +758,20 @@ impl Appliance {
     }
 }
 
-/// Two-key segment display with numeric MIoT and volatile settings.
-/// The simulator supplies the contact, tachometer edges and sensor readings.
+/// Two-key segment display with numeric MIoT. The polling adapter samples
+/// the contact, tachometer and sensors and reconciles EEPROM settings.
 #[derive(Clone)]
 pub struct SegmentPanel {
     board: &'static BoardProfile,
     keys: [Press; 2],
+    input_started: bool,
     open: bool,
     stalled: bool,
     pm: Option<(u64, u16)>,
-    particle_fields: Option<Sample>,
-    sensor_kind: Option<drv_pms::Kind>,
+    particles: link_service::Particles,
+    coarse: Option<drv_pms::CoarseIndex>,
+    image: Option<(u32, u32)>,
+    last_climate_ms: u64,
     extension_until: u64,
     auto_clock: Option<u16>,
     climate: Option<(i16, u8)>,
@@ -771,7 +784,7 @@ pub struct SegmentPanel {
 }
 
 impl Appliance<SegmentPanel> {
-    /// Start with volatile settings only. EEPROM writes await validation of the records.
+    /// Start powered off. Apply a valid settings record when the I²C read completes.
     pub fn with_segments(board: &'static BoardProfile) -> Self {
         let speeds = board.speeds;
         let settings = Settings {
@@ -782,11 +795,14 @@ impl Appliance<SegmentPanel> {
         let io = SegmentPanel {
             board,
             keys: [Press::Released; 2],
+            input_started: false,
             open: false,
             stalled: false,
             pm: None,
-            particle_fields: None,
-            sensor_kind: None,
+            particles: link_service::Particles::default(),
+            coarse: None,
+            image: None,
+            last_climate_ms: 0,
             extension_until: 0,
             auto_clock: None,
             climate: None,
@@ -798,6 +814,12 @@ impl Appliance<SegmentPanel> {
             filter_reset: false,
         };
         Self::from_profile(io, settings, speeds)
+    }
+
+    /// A valid command wins over a late EEPROM read, even when the
+    /// requested value equals a default. GET and idle polls are not writes.
+    pub fn can_restore_settings(&self) -> bool {
+        !self.io.input_started
     }
 
     /// An opening cancels the last power request even with locked controls.
@@ -843,17 +865,20 @@ impl Appliance<SegmentPanel> {
     /// Frame completion time and valid PM2.5 in µg/m³. Polls do not renew the timestamp.
     pub fn particles(&mut self, pm: Option<(u64, u16)>) {
         self.io.pm = pm;
-        self.io.particle_fields = None;
-        self.io.sensor_kind = None;
+        self.io.particles = link_service::Particles::default();
+        self.io.coarse = None;
     }
 
     /// Temperature in whole degrees C and relative humidity in percent.
     pub fn environment(&mut self, climate: Option<(i16, u8)>) {
+        if climate.is_some() {
+            self.io.last_climate_ms = self.io.telemetry.now_ms;
+        }
         self.io.climate = climate;
     }
 
-    /// The simulator checks its contact and lost-feedback latch on every pass.
-    /// Pass the local poll time directly. The ramp must advance even when
+    /// Requested timer rate before the independent safety decision in
+    /// [`PolledInputs::drive_hz`]. The ramp must advance even when
     /// neither radio telemetry nor tachometer readings are being refreshed.
     // Release the curve's working space before formatting a radio reply.
     #[inline(never)]
@@ -861,6 +886,9 @@ impl Appliance<SegmentPanel> {
         // The polled UART needs service between individual bytes. A new sensor
         // frame can change the Auto clock only on a ramp tick. Never defer a
         // contact, a stall, a power transition or a change to a fixed speed.
+        if now_ms >= self.io.extension_until && inputs.air_session.close(&mut inputs.air) {
+            self.io.auto_clock = None;
+        }
         let auto = self.ctl.settings().power
             && self.ctl.settings().mode == Mode::Auto
             && !self.io.open
@@ -883,7 +911,10 @@ impl Appliance<SegmentPanel> {
             pm25: self.io.pm.map(|(_, value)| value),
             coarse: inputs.coarse(now_ms),
         };
-        let (rpm, _) = inputs.curve.step(input, air, &mut self.ctl, false);
+        let (rpm, _) =
+            inputs
+                .curve
+                .step_with_sources(input, air, &mut self.ctl, false, Some(&mut inputs.air));
         let hz = rpm.map_or(0, Rpm::whole_hz);
         self.io.auto_clock = (auto && hz > 0).then_some(hz);
         hz

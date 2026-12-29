@@ -37,14 +37,14 @@ GD32 clock programming, UART division, SPI rate and I²C timing. In particular
 the HAL's internal clock table retains the bootstrap rate on 4 Pro and Smartmi.
 A peripheral added to either port must use the effective frequencies.
 
-### Segment display simulations
+### Segment display controllers
 
 `Appliance::with_segments` binds the [segment key policy](../mcu/apps/purifier/src/segment_keys.rs),
 [display](../mcu/apps/purifier/src/segment_display.rs) and
 [MIoT telemetry](../mcu/apps/purifier/src/miot/telemetry.rs) for the 3C and 4 Lite.
-The [simulator entry](../sim/cortexsim/firmware/segmented/src/main.rs) attaches
+The [polling adapter](../mcu/apps/purifier/src/runtime/segments/mod.rs) attaches
 the passive board profile to the STM32F0 Cortex-M0 peripheral model. These
-boards run simulation ELFs, and their settings are volatile.
+boards run [packed applications](IMAGE_FORMAT.md) with [verified settings records](../mcu/crates/purifier-storage/src/segmented.rs).
 
 | Product | Board | Favorite | Manual | Auto input |
 | --- | --- | --- | --- | --- |
@@ -119,7 +119,7 @@ boards run simulation ELFs, and their settings are volatile.
   The same frame and calibration yield the same local particle values
   on every board. Auto uses the fresh channels supplied by that frame.
   Model-specific PM encodings apply only to the radio view.
-  The segment panels expose a [read-only particle subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles)
+  The segment panels expose a [segment subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles)
   in simulation.
 
 ## Verification by model

@@ -40,6 +40,11 @@ impl Default for Line {
 }
 
 impl Line {
+    /// Discard a failed reply before emitting the command error in its place.
+    pub(crate) fn clear(&mut self) {
+        self.len = 0;
+    }
+
     /// Start an empty reply with one byte reserved for its terminator.
     pub const fn new() -> Self {
         Self {
@@ -56,12 +61,14 @@ impl Line {
     }
 
     /// Seal the line. No further fields can be appended.
+    #[inline(always)]
     pub fn finish(self) -> Frame {
         self.finish_set(None)
     }
 
     /// Seal a reply with the union of accepted fields, or None when no
     /// write was accepted. This also preserves a valid zero field mask.
+    #[inline(always)]
     pub fn finish_set(mut self, accepted: Option<u8>) -> Frame {
         self.data[self.len] = b'\r';
         self.len += 1;
@@ -69,6 +76,16 @@ impl Line {
             line: self,
             accepted,
         }
+    }
+
+    /// Append an entire hex reply without another 120-byte text buffer.
+    pub fn quoted_hex(&mut self, data: &[u8]) -> fmt::Result {
+        let room = self
+            .data
+            .get_mut(self.len..miio_device::LINE_MAX)
+            .ok_or(fmt::Error)?;
+        self.len += miio_device::quoted_hex(data, room).ok_or(fmt::Error)?;
+        Ok(())
     }
 
     /// Append a scalar in the UART representation shared by both dialects.
@@ -89,6 +106,14 @@ impl Line {
                     return Err(fmt::Error);
                 }
                 write!(self, "\"{value}\"")
+            }
+            Value::Identity(id) => {
+                let room = self
+                    .data
+                    .get_mut(self.len..miio_device::LINE_MAX)
+                    .ok_or(fmt::Error)?;
+                self.len += id.encode(room).ok_or(fmt::Error)?;
+                Ok(())
             }
             Value::Unsupported => Err(fmt::Error),
         }

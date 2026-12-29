@@ -116,7 +116,8 @@ impl Receiver {
 }
 
 /// CRC-16 with the polynomial 0x1021 and start value 0.
-fn crc(data: &[u8]) -> u16 {
+#[must_use]
+pub fn crc(data: &[u8]) -> u16 {
     data.iter().fold(0, |crc, byte| {
         (0..8).fold(crc ^ u16::from(*byte) << 8, |crc, _| {
             if crc & 0x8000 == 0 {

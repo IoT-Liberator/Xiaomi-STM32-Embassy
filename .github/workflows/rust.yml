@@ -17,7 +17,7 @@ defaults:
     working-directory: mcu
 jobs:
   check:
-    name: fmt, clippy, tests, thumbv7em build, size
+    name: fmt, clippy, tests, ARM builds, size
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -48,9 +48,9 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
-      - name: Build and verify each installable purifier
+      - name: Build and verify all purifier applications
         run: |
-          for board in mb3 meb1 mb5 vb4 za1; do
+          for board in mb3 meb1 mb5 vb4 za1 mb4 mb4a rmb1; do
             cargo xtask build --board "$board"
             cargo xtask size --board "$board"
             cargo xtask pack --board "$board"
@@ -59,6 +59,17 @@ jobs:
           done
       - name: Packed slot, early vectors and recovery on CortexSim
         run: "cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader -- application::"
+      - name: Assemble unsigned development applications
+        run: |
+          cargo xtask artifacts --out target/applications
+          cd target/applications
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcu-applications-unsigned-dev
+          retention-days: 7
+          if-no-files-found: error
+          path: mcu/target/applications/
       # Unsigned development ELFs for debugging only.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -70,6 +81,7 @@ jobs:
             mcu/target/meb1/thumbv7em-none-eabihf/release/purifier
             mcu/target/mb5/thumbv7em-none-eabihf/release/purifier
             mcu/target/vb4/thumbv7em-none-eabihf/release/purifier
+            mcu/target/*/thumbv6m-none-eabi/release/purifier
             mcu/target/za1/thumbv7em-none-eabihf/release/purifier
   supply-chain:
     name: cargo-deny, cargo-audit

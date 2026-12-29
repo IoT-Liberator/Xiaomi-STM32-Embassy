@@ -1,4 +1,4 @@
-//! STM32F030C8 clocks and GPIO mux shared by the simulated peripherals (RM0360).
+//! STM32F030C8 clocks and GPIO mux shared by polled peripherals (RM0360).
 use stm32f0_wiring::Pin;
 pub mod uart;
 
@@ -7,12 +7,12 @@ const FLASH_ACR: u32 = 0x4002_2000;
 const GPIO_A: u32 = 0x4800_0000;
 
 pub fn read(address: u32) -> u32 {
-    // SAFETY: this module uses aligned, word-readable simulated registers.
+    // SAFETY: this module uses aligned, word-readable peripheral registers.
     unsafe { (address as *const u32).read_volatile() }
 }
 
 pub fn write(address: u32, value: u32) {
-    // SAFETY: the probe is the only writer to these aligned simulated registers.
+    // SAFETY: the peripheral owner is the only writer to these aligned peripheral registers.
     unsafe { (address as *mut u32).write_volatile(value) }
 }
 
@@ -21,6 +21,13 @@ pub fn update(address: u32, mask: u32, bits: u32) {
 }
 
 pub fn clocks() {
+    // A loader may leave the PLL running. Select HSI before changing PLLMUL.
+    update(RCC, 0, 1);
+    while read(RCC) & 2 == 0 {}
+    update(RCC + 4, 3, 0);
+    while read(RCC + 4) & 0x0c != 0 {}
+    update(RCC, 1 << 24, 0);
+    while read(RCC) & (1 << 25) != 0 {}
     // HSI / 2 × 12. Set one flash wait state before switching SYSCLK.
     write(FLASH_ACR, 0x11);
     write(RCC + 4, 10 << 18);

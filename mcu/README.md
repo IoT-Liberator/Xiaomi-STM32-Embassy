@@ -14,7 +14,7 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | --- | --- |
 | [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
 | [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
-| [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment board simulations](../sim/cortexsim/firmware/segmented/README.md) |
+| [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment display controllers](../sim/cortexsim/firmware/segmented/README.md) |
 | [apps/humidifier/](apps/humidifier/) | [Humidifier guide](../docs/HUMIDIFIER.md) · CA4 automatic and manual control |
 | [apps/fan/](apps/fan/) | [Fan guide](../docs/FAN.md) · ZA3, ZA4 and ZA5 wind, panel and restart behavior |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
@@ -73,8 +73,8 @@ The [purifier application](apps/purifier/src/lib.rs) shares the same controller,
 requests and [speed profiles](crates/profiles/src/lib.rs) across seven products.
 `Appliance::with_segments` attaches the [keys](apps/purifier/src/segment_keys.rs),
 [display](apps/purifier/src/segment_display.rs) and [radio session](apps/purifier/src/miot/mod.rs)
-for the 3C and 4 Lite profiles. The [CortexSim entry](../sim/cortexsim/firmware/segmented/src/main.rs)
-binds their passive STM32F0 pin maps and runs their Cortex-M0 ELFs.
+for the 3C and 4 Lite profiles. The [polled runtime](../mcu/apps/purifier/src/runtime/segments/mod.rs)
+binds the STM32F0 pin maps. CortexSim runs the same packed applications.
 
 ## OLED scheduling
 

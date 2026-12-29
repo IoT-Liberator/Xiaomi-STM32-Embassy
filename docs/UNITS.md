@@ -7,7 +7,7 @@ applies to the tested build and unit.
 |---|---|---|
 | 3H | 0.9.4, on two units, installed by the original loader | [Packed application scenarios](../sim/cortexsim/README.md) for `mb3` |
 | 4 Pro | 0.9.3 and 0.9.4, installed by the original loader | Packed application scenarios for `vb4` |
-| Elite, 4, Smartmi | Nothing | Packed application scenarios for `meb1`, `mb5` and `za1` |
+| Elite, 4, Smartmi, 3C, 4 Lite | Nothing | Packed application scenarios for `meb1`, `mb5`, `za1`, `mb4`, `mb4a` and `rmb1` |
 
 The simulator column describes the [CI jobs](CI.md) for a revision.
 It does not record their results or a run of a private firmware image.
@@ -15,7 +15,7 @@ It does not record their results or a run of a private firmware image.
 Earlier recovery tests returned a 3H and a 4 Pro to their original firmware
 through the original loader. The [update paths for Elite, 4 and Smartmi](UPDATE_ENTRY.md#the-file-for-each-model)
 have only been exercised in simulation. Both 3C revisions and the 4 Lite
-remain [simulation targets](../sim/cortexsim/firmware/segmented/README.md).
+refuse MCU updates pending [loader evidence](../sim/cortexsim/firmware/segmented/README.md).
 
 ## Local build on three units, 28 December 2026
 

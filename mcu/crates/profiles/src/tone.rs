@@ -4,7 +4,7 @@
 /// Pitch and duration.
 pub type Note = (u16, u16);
 
-/// Pitch of the acknowledgement used by the OLED panels.
+/// Pitch of the acknowledgement shared by the purifier panels.
 pub const KEY_CHIRP_HZ: u16 = 2445;
 /// Length of one acknowledgement on a non-decaying piezo.
 pub const KEY_CHIRP_MS: u16 = 100;

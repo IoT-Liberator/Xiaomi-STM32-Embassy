@@ -151,12 +151,12 @@ fn only_a_new_feedback_edge_renews_the_running_deadline() {
     for board in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(board);
         let mut inputs = PolledInputs::new(true);
-        inputs.feedback(&mut unit, 100, true, false);
-        inputs.feedback(&mut unit, 101, false, true);
-        inputs.feedback(&mut unit, 6000, true, true);
-        inputs.feedback(&mut unit, 12000, true, true);
+        inputs.drive_hz(&mut unit, 100, true);
+        inputs.drive_hz(&mut unit, 101, false);
+        inputs.drive_hz(&mut unit, 6000, true);
+        inputs.drive_hz(&mut unit, 12000, true);
         assert!(unit.clock_hz(12_000, &mut inputs) > 0);
-        inputs.feedback(&mut unit, 12001, true, true);
+        inputs.drive_hz(&mut unit, 12001, true);
         assert!(!unit.settings().power);
         unit.write_numeric(2, 1, Bool(true)).unwrap();
         assert_eq!(unit.clock_hz(12_001, &mut inputs), 0);
@@ -864,7 +864,7 @@ fn the_particle_extension_tracks_the_installed_sensor_and_expires_with_the_link(
         assert!(unit.report_fields().iter().all(|&(s, _)| s != 91));
         inputs.sample_particles(&mut unit, 5015, None);
         assert_eq!(unit.read_numeric(91, 11), Err(code::FAILED));
-        assert_eq!(unit.read_numeric(91, 2), Ok(Int(0)));
+        assert_eq!(unit.read_numeric(91, 2), Ok(Int(256)));
     }
 }
 
@@ -943,4 +943,102 @@ fn particle_retry_keeps_its_field_across_a_cloud_transition() {
     radio.sample_pm10(80);
     radio.advance(1500);
     radio.expect_particle_report();
+}
+
+#[test]
+fn candidate_identity_and_diagnostics_are_read_only_before_negotiation() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        let mut unit = Appliance::with_segments(profile);
+        let id = unit.identity();
+        let reply = miot_session::numeric::reply(
+            "down get_properties 91 2 91 3 91 4 91 13 91 40 91 50",
+            &mut unit,
+            &id,
+        )
+        .unwrap();
+        assert_eq!(
+            reply.as_bytes(),
+            b"result 91 2 0 256 91 3 0 0 91 4 -4004 91 13 -4004 91 40 -4004 91 50 -4004\r"
+        );
+        let reply = miot_session::numeric::reply(
+            "down set_properties 91 4 1 91 5 1 91 13 1 91 43 \"11011ed0\"",
+            &mut unit,
+            &id,
+        )
+        .unwrap();
+        assert_eq!(
+            reply.as_bytes(),
+            b"result 91 4 -4002 91 5 -4002 91 13 -4002 91 43 -4003\r"
+        );
+        assert!(!reply.accepted_set());
+        assert!(unit.report_fields().iter().all(|&(s, _)| s != 91));
+    }
+}
+
+#[test]
+fn segment_fault_mask_distinguishes_silence_from_missing_hardware() {
+    for (profile, absent) in [(&MB4, 4), (&MB4A, 4), (&RMB1, 12)] {
+        let mut unit = Appliance::with_segments(profile);
+        unit.sample_feedback(4999, 0);
+        assert_eq!(unit.read_numeric(91, 3), Ok(Int(0)));
+        unit.sample_feedback(5000, 0);
+        assert_eq!(unit.read_numeric(91, 3), Ok(Int(absent)));
+        unit.environment(Some((0, 0)));
+        unit.particles(Some((5000, 0)));
+        assert_eq!(unit.read_numeric(91, 3), Ok(Int(0)));
+        unit.stall();
+        assert_eq!(unit.read_numeric(91, 3), Ok(Int(2)));
+        unit.environment(None);
+        unit.sample_feedback(9999, 0);
+        assert_eq!(unit.read_numeric(91, 3), Ok(Int(2)));
+        unit.sample_feedback(10000, 0);
+        assert_eq!(unit.read_numeric(91, 3), Ok(Int(2 | absent)));
+    }
+}
+
+#[test]
+fn candidate_metadata_survives_a_radio_poll_without_changing_the_factory_handshake() {
+    for (profile, revision) in [(&MB4, "0006"), (&MB4A, "0012"), (&RMB1, "0058")] {
+        let mut unit = Appliance::with_segments(profile);
+        unit.set_running_image(43776, 0x0012_abcd);
+        let mut link = Link::new(unit.identity());
+        assert!(link.poll(0).unwrap().as_bytes().starts_with(b"model "));
+        assert_eq!(
+            receive(&mut link, &mut unit, 1, b"ok\r")
+                .unwrap()
+                .as_bytes(),
+            format!("mcu_version {revision}\r").as_bytes()
+        );
+        for _ in 0..2 {
+            receive(&mut link, &mut unit, 1, b"ok\r").unwrap();
+        }
+        receive(&mut link, &mut unit, 2, b"offline\r");
+        assert_eq!(link.poll(500).unwrap().as_bytes(), b"get_down\r");
+        let answer = receive(
+            &mut link,
+            &mut unit,
+            501,
+            b"down get_properties 91 4 91 5\r",
+        )
+        .unwrap();
+        let build = option_env!("FIRMWARE_BUILD")
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+            .unwrap_or_default();
+        assert_eq!(
+            answer.as_bytes(),
+            format!(
+                "result 91 4 0 \"43776,0012abcd\" 91 5 0 \"{}+{build:08x}\"\r",
+                env!("CARGO_PKG_VERSION")
+            )
+            .as_bytes()
+        );
+        assert!(unit.report_fields().iter().all(|&(s, _)| s != 91));
+
+        let mut query = String::from("down get_properties 91 1");
+        query.push_str(&" 91 5".repeat(31));
+        let id = unit.identity();
+        let response = miot_session::numeric::reply(&query, &mut unit, &id).unwrap();
+        assert_eq!(response.as_bytes(), b"error \"command error\" -5001\r");
+        assert!(unit.report_fields().iter().all(|&(s, _)| s != 91));
+    }
 }

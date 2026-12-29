@@ -12,6 +12,9 @@ vector within the file are separate quantities.
 | [mb5](PINMAP_MB5.md) | 0 | `0x08008000` | 227,330 bytes, padded payload and six check bytes |
 | [vb4](PINMAP_VB4.md) | 0 | `0x08008000` | Same envelope as 4, different linked peripherals |
 | [za1](PINMAP_ZA1.md) | 0 | `0x08002000` | 236,695 bytes, padded payload and six check bytes |
+| [mb4](PINMAP_MB4.md) | 0 | `0x08002000` | 56,322 bytes, padded payload and six check bytes |
+| [mb4a](PINMAP_MB4A.md) | 0 | `0x08002000` | Same envelope as mb4, different keys and serial identity |
+| [rmb1](PINMAP_RMB1.md) | 0 | `0x08002000` | Same envelope as mb4, different timer and UART wiring |
 
 **The 3H update flag at `0x08008000` overlaps the first vector of Elite,
 4 and 4 Pro.** Each model has an
@@ -25,7 +28,7 @@ of the resulting file. It accepts both files with either selector because
 [their envelopes do not identify the model](UPDATE_ENTRY.md).
 Keep the target identity with the file throughout distribution.
 
-## Transfers of the other four models
+## Transfers with an outer CRC
 
 [The transfer codec](../mcu/crates/purifier-models/src/lib.rs) reads the
 following layouts. CRC fields are little-endian. The outer CRC covers all
@@ -40,13 +43,18 @@ preceding bytes, including any inner checksums.
   padded payload. A four-byte CRC follows them.
 - **Smartmi** uses the same checksum sequence over 236,689 bytes, with
   its own vector base and RAM layout.
+- **3C and 4 Lite** use the same checksum sequence over 56,316 bytes.
+  The program ends before `0x0800FBFC`. The six check bytes belong to the
+  transfer. Neither the loader nor any trailing flash contents are supplied.
+  The three formats are indistinguishable by checksum. The [collector](../mcu/xtask/src/artifacts.rs)
+  builds each file from its own ELF and records its selector and address range.
 
 From `mcu/` run `cargo xtask pack --board mb5` and then
 `cargo xtask verify --board mb5 target/pack/mb5.bin`. The
 [ELF inspector](../mcu/xtask/src/product.rs) checks the selected
 `PURIFIER_MODEL` symbol, vector layout, reset entry, segment placement
 and memory limits. A valid 4 family envelope alone cannot identify the pinout.
-Rust images also include the selector in the [loader marker](UPDATE_ENTRY.md#4-4-pro-and-smartmi).
+The three GD32 applications also include the selector in the [loader marker](UPDATE_ENTRY.md#4-4-pro-and-smartmi).
 `verify` checks the format without enforcing this marker. [The simulation](../sim/cortexsim/README.md)
 boots the verified payload directly, bypassing any vendor loader.
 

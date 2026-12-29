@@ -11,6 +11,13 @@ use std::{
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 
+pub const fn target(board: crate::board::Target) -> &'static str {
+    match board {
+        crate::board::Target::Oled(_) => TARGET,
+        crate::board::Target::Segments(_) => "thumbv6m-none-eabi",
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct CargoOpts {
     pub offline: bool,
@@ -42,7 +49,7 @@ pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
 
 /// The first eight digits of the commit, for `91:5`. Empty with uncommitted
 /// changes or without Git: such an image is not named after a commit.
-fn commit() -> &'static str {
+pub(super) fn commit() -> &'static str {
     static COMMIT: OnceLock<String> = OnceLock::new();
     COMMIT.get_or_init(|| {
         let git = |args: &[&str]| {
@@ -66,7 +73,7 @@ fn commit() -> &'static str {
 
 /// Build the firmware of a board: always the release image, there is no other.
 /// Returns the ELF.
-pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
+pub fn build(board: crate::board::Target, opts: CargoOpts) -> Result<PathBuf> {
     let dir = format!("target/{}", board.id());
     let package = crate::board::APP;
     let args = [
@@ -75,7 +82,7 @@ pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
         "-p",
         package,
         "--target",
-        TARGET,
+        target(board),
         "--target-dir",
         &dir,
         "--no-default-features",
@@ -85,7 +92,7 @@ pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
     run(&args, opts)?;
     Ok(root()?
         .join(&dir)
-        .join(TARGET)
+        .join(target(board))
         .join("release")
         .join(package))
 }

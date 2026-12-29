@@ -23,7 +23,9 @@ mod version;
 
 pub use curve_state::{CurveOutput, CurveState, curve_state};
 pub use eeprom_values::EepromValues;
-pub use host_link::{HostLink, IDENTIFY_MAX_S, Identity, LINE_OUT, MIIO_UPDATE_STOP_MAX_MS};
+pub use host_link::{
+    AirSession, HostLink, IDENTIFY_MAX_S, Identity, LINE_OUT, MIIO_UPDATE_STOP_MAX_MS,
+};
 pub use miio_device::{CommissioningAnswer, EXTENSION_VERSION, LastStop, NetState};
 pub use modes_and_faults::{fault, fault_mask, mode_code, mode_from_code};
 pub use qr::{QrRequest, QrShow};

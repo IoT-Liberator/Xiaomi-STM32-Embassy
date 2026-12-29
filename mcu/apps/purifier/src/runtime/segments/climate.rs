@@ -1,5 +1,5 @@
 //! Nonblocking SHT4x single-shot transactions on the 4 Lite's I2C2.
-use crate::registers::{RCC, open_drain, read, update, write};
+use super::registers::{RCC, open_drain, read, update, write};
 use drv_sht4x::{Conversion, FRAME_LEN, MEASURE};
 use purifier::{Appliance, SegmentPanel};
 use purifier_boards::ClimateBus;

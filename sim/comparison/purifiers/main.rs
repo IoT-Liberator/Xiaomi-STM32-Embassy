@@ -1,5 +1,5 @@
 //! Same serial startup and safety scenarios for original firmware and candidate images.
-//! A full 3H capture starts at its loader. Transfers and ELFs start at the application.
+//! A full 3H capture starts at its loader. Transfers start at the application.
 //! See ../README.md for private inputs and the scope of each observation.
 mod exceptions;
 #[path = "../../cortexsim/tests/harness/mod.rs"]
@@ -116,11 +116,11 @@ impl Profile {
             let source = original.then_some((board.mcu.chip.flash_base, image));
             self.exercise(
                 &mut board,
-                Board::set_door,
-                |b| b.fan.borrow().run_episodes,
                 |b| b.reset_log.len(),
                 source,
-                compare,
+                |experiment| {
+                    experiment.run(Board::set_door, |b| b.fan.borrow().run_episodes, compare)
+                },
             )
         } else {
             // Compare this product's transfer and UART contract. A hardware
@@ -131,16 +131,9 @@ impl Profile {
                 filter_tag: true,
                 ..Default::default()
             };
-            let mut board = if original || p.chip.family != cortexsim_core::chip::Family::Stm32F0 {
-                ProductBoard::from_transfer(p, image, options)
-            } else {
-                ProductBoard::new(p, image, options)
-            }
-            .map_err(|_| "invalid product image")?;
+            let mut board = ProductBoard::from_transfer(p, image, options)
+                .map_err(|_| "invalid product image")?;
             board.mcu.stop_on_strict = false;
-            if !original && p.chip.family == cortexsim_core::chip::Family::Stm32F0 {
-                firmware_scenarios::seed_segment_panel_marker(&mut board.mcu);
-            }
             let source = if original {
                 Some((
                     p.load,
@@ -151,11 +144,21 @@ impl Profile {
             };
             self.exercise(
                 &mut board,
-                ProductBoard::set_guard,
-                |b| b.fan.borrow().run_episodes,
                 |b| b.reset_log.len(),
                 source,
-                compare,
+                |experiment| {
+                    let sample = experiment.run(
+                        ProductBoard::set_guard,
+                        |b| b.fan.borrow().run_episodes,
+                        compare,
+                    )?;
+                    if compare {
+                        if let Some(expected) = &self.expectations.motor_sweep {
+                            experiment.check_motor_sweep(expected)?;
+                        }
+                    }
+                    Ok(sample)
+                },
             )
         }
     }
@@ -163,23 +166,21 @@ impl Profile {
     fn exercise<B: Machine>(
         &self,
         board: &mut B,
-        door: fn(&mut B, bool),
-        episodes: fn(&B) -> u64,
         resets: fn(&B) -> usize,
         source: Option<(u32, &[u8])>,
-        compare: bool,
+        run: impl FnOnce(&mut scenario::Experiment<'_, B>) -> Result<Observation, &'static str>,
     ) -> Result<Observation, &'static str> {
         board.mcu().sys.strict.on.set(true);
         board.host().network = self.network.into();
         board.host().country = Some("EU".into());
         board.host().mac = Some("020000000001".into());
-        let sample = scenario::Experiment {
+        let sample = run(&mut scenario::Experiment {
             profile: self,
             board,
             original: source.is_some(),
             replies: 0,
-        }
-        .run(door, episodes, compare);
+            first_drive: None,
+        });
         let mcu = board.mcu();
         if resets(board) != 0 {
             return Err("unexpected reset");

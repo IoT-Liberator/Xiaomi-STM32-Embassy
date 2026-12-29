@@ -1,7 +1,8 @@
 //! Workspace development commands. From mcu/, .cargo/config.toml expands
 //! `cargo xtask` to this binary. Task::Build calls `cargo::build` in cargo.rs.
-//! Every OLED selector builds apps/purifier/src/main.rs. On 3H the loader
+//! Every purifier selector builds apps/purifier/src/main.rs. On 3H the loader
 //! first enters apps/purifier/src/boot/slot_entry.rs, then the common startup.
+mod artifacts;
 mod board;
 mod cargo;
 mod defects;
@@ -26,7 +27,7 @@ use std::{env, fs};
 struct Args {
     /// Select a board. Only mb3 produces the 3H stock slot.
     #[arg(long, global = true, default_value = "mb3")]
-    board: board::Board,
+    board: board::Target,
     /// Disable network access for cargo.
     #[arg(long, global = true)]
     offline: bool,
@@ -55,6 +56,12 @@ enum Task {
         /// Output path.
         #[arg(long)]
         out: Option<std::path::PathBuf>,
+    },
+    /// Build unsigned development applications for every purifier selector.
+    Artifacts {
+        /// Empty output directory.
+        #[arg(long)]
+        out: std::path::PathBuf,
     },
     /// Collect a release: signed copies of files that ran on a unit (docs/UNITS.md),
     /// the public key and the checksums. The files say for which board they are.
@@ -95,7 +102,7 @@ enum Task {
     },
     /// Check that the scenarios reject every defect of sim/cortexsim/defects.
     SimDefects {
-        /// Check the simulation-only segment panels instead of the OLED images.
+        /// Check the segment panels instead of the OLED images.
         #[arg(long, conflicts_with_all = ["only", "shard"])]
         segmented: bool,
         /// Run only these, comma-separated.
@@ -119,7 +126,7 @@ fn main() -> Result<()> {
         Task::Build | Task::Size { .. } | Task::Faults => {
             let elf = cargo::build(board, opts)?;
             match board {
-                t if t.hardware().reference() != board::Board::Mb3 => {
+                t if t.oled_hardware() != Some(purifier_models::Hardware::Mb3) => {
                     product::run(t, &elf, &args.command)?
                 }
                 _ => check_slot_elf(&elf, &args.command)?,
@@ -129,13 +136,16 @@ fn main() -> Result<()> {
         Task::Pack { out } => {
             pack::pack(board, out, opts)?;
         }
+        Task::Artifacts { out } => artifacts::collect(&out, opts)?,
         Task::Release {
             files,
             public_key,
             out,
         } => release::release(&files, &public_key, &out)?,
         Task::Verify { image } => match board {
-            t if t.hardware().reference() != board::Board::Mb3 => product::verify(t, &image)?,
+            t if t.oled_hardware() != Some(purifier_models::Hardware::Mb3) => {
+                product::verify(t, &image)?
+            }
             _ => {
                 let header = slot_image::verify(&fs::read(image)?, &flash_map::SLOT_LAYOUT)?;
                 println!(
@@ -166,7 +176,7 @@ fn main() -> Result<()> {
                 ],
                 opts,
             )?;
-            for board in board::Board::ALL {
+            for board in board::Target::all() {
                 board::lint(board, opts)?;
             }
         }

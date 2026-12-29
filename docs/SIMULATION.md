@@ -10,7 +10,7 @@ Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 | --- | --- | --- |
 | Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
 | Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five OLED boards with a simulated MIIO peer and board-specific peripherals |
-| Can 3C and 4 Lite start, sample sensors and refuse updates? | [Arm scenarios](../sim/cortexsim/tests/segmented.rs) | Three simulation-only STM32F0 Cortex-M0 profiles |
+| Can 3C and 4 Lite start, sample sensors and refuse updates? | [Arm scenarios](../sim/cortexsim/tests/segmented.rs) | Three packed STM32F0 Cortex-M0 applications |
 | What do the Smartmi fan and humidifier applications request and report? | [Smartmi CortexSim probe](../sim/cortexsim/firmware/fan_humidifier/README.md) | CA4, ZA3, ZA4 and ZA5 protocol, inputs, fault decisions and restart behaviour |
 | How do Smartmi responses compare to the originals? | [Smartmi reference comparison](../sim/comparison/smartmi/README.md) | Shared UART oracles across six pinned reference versions on a trusted runner |
 | How do readings and contact stops compare to the originals? | [Private comparison](../sim/comparison/README.md) | Identical stimuli on eight pairs of images |
@@ -36,7 +36,7 @@ board. Timing figures below are in virtual time unless stated otherwise.
   from their transfer payloads. The [startup matrix](../sim/stock-bootloader/README.md#original-firmware-startup)
   lists model limitations by profile.
 - **Segment display controllers.** [The two 3C revisions and 4 Lite](../sim/cortexsim/firmware/segmented/README.md)
-  run from application vectors with an SRAM marker supplied by the simulator.
+  run the packed applications and remap their first 48 vectors to SRAM.
   The [common comparison](../sim/comparison/README.md) checks UART responses,
   particle measurements, motor commands and contact behaviour on eight profiles.
 - **3H slot selection and recovery.** The [`bootloader` target](../sim/stock-bootloader/README.md#public-tests)
@@ -97,9 +97,10 @@ and queries `91:1` and the EEPROM fault bit of `91:3`. It expects a working
 link, no EEPROM fault and zero resets.
 
 For 3C and 4 Lite, the [segment display startup scenarios](../sim/cortexsim/tests/segmented.rs)
-boot the Cortex-M0 ELF from its vectors, supply the reserved SRAM marker and
-assert radio startup, sensor sampling and update refusal. The candidate uses
-volatile settings. These scenarios check that the EEPROM receives no writes.
+boot the packed Cortex-M0 application, check its radio and sensors and reject
+update requests. [Interruption scenarios](../sim/cortexsim/tests/segmented/protection.rs)
+cover HardFault, a hung loop and masked interrupts. [Storage tests](../sim/cortexsim/tests/segmented/storage.rs)
+use synthetic EEPROM records and exercise readback, concurrent commands and a busy bus.
 
 The [transfer startup cases](../sim/cortexsim/tests/startup.rs)
 model a preceding program that leaves a PLL selected, SysTick counting

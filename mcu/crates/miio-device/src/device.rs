@@ -14,6 +14,7 @@ mod service91_hex;
 mod settle;
 
 pub use commissioning::CommissioningAnswer;
+pub use service91_hex::decode_service91_hex;
 
 use crate::profile::{self, Profile, Startup};
 use crate::service91::Service91Report;

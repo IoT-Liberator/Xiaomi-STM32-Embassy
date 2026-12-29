@@ -52,19 +52,19 @@ impl CurveRun {
         ctl: &mut Controller,
         update_hold: bool,
     ) -> (Option<Rpm>, CurveOutput) {
-        self.step_with_sources(input, air, ctl, update_hold, None)
+        self.step_with_sources::<{ external_air::CAPACITY }>(input, air, ctl, update_hold, None)
     }
 
     /// The local sample and one-minute mean stay independent of host
     /// observations. Cooperation can raise only the input to the existing
     /// Auto layer. The same ramp, calibration and stop rules still apply.
-    pub fn step_with_sources(
+    pub fn step_with_sources<const N: usize>(
         &mut self,
         input: Inputs,
         air: AirSample,
         ctl: &mut Controller,
         update_hold: bool,
-        sources: Option<&mut external_air::Sources>,
+        sources: Option<&mut external_air::SourceSet<N>>,
     ) -> (Option<Rpm>, CurveOutput) {
         let now_ms = input.now_ms;
         self.update_mean(now_ms, input.pm.filter(|_| !input.pm_held));

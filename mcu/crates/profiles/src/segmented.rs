@@ -1,6 +1,10 @@
 //! Radio identity and report timing for the 3C and 4 Lite controllers.
 //! The schedules reproduce observations from the named stock applications.
 
+/// Direct Favorite accepts a wider range than the Auto curve endpoints.
+/// The radio and the final clock supervisor must use identical limits.
+pub const DIRECT_FAVORITE_RPM: core::ops::RangeInclusive<i32> = 300..=2200;
+
 /// How the host selects Favorite speed and addresses panel functions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PropertyLayout {

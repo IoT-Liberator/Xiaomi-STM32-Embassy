@@ -1,21 +1,16 @@
-//! CortexSim reset entry for the segmented purifier controls.
-//! ../sim.x reserves the first SRAM word and sets the reset vector.
-//! ../../../tests/segmented.rs seeds that word and tests the UART. The MIoT session has no update
-//! handler. crates/miot-session/src/numeric.rs returns the command error.
-//! In mcu/apps/purifier/src/, segment_keys.rs turns physical releases into
-//! requests. See impl Appliance<SegmentPanel> in lib.rs for contact, stall,
-//! power and the resulting motor clock. miot/telemetry.rs schedules reports.
-//! In run(), particle_uart feeds PolledInputs independently of radio_uart.
-//! Each board selects both ports. See registers.rs for TIM6 and the fan timer.
-//! No transfer header, installer, loader entry, EEPROM writes or hardware target.
-#![no_std]
-#![no_main]
+//! Polled Cortex-M0 runtime. The application starts at the same reset
+//! vector in the packed transfer and on CortexSim. See segments.x for the
+//! loader boundary, boot.rs for exception routing and independent cutoff.
+//! Appliance owns settings and demand. Radio and display send at most one
+//! byte per pass so the next contact and feedback samples never wait on TX.
+mod boot;
 mod climate;
 mod display;
 mod radio;
 mod registers;
-#[path = "../../stm32f030/mod.rs"]
-mod stm32f030;
+mod settings;
+
+use crate::stm32f030::uart::Uart;
 use miot_session::Reports;
 use purifier::{Appliance, PolledInputs};
 #[cfg(feature = "mb4")]
@@ -24,25 +19,21 @@ use purifier_boards::MB4 as BOARD;
 use purifier_boards::MB4A as BOARD;
 #[cfg(feature = "rmb1")]
 use purifier_boards::RMB1 as BOARD;
-use registers::{high, read, ticks, waveform};
-use stm32f030::uart::Uart;
+use purifier_profiles::tone::{KEY_CHIRP_HZ, KEY_CHIRP_MS};
+use registers::{high, ticks, waveform};
 
 #[unsafe(no_mangle)]
-pub extern "C" fn reset() -> ! {
-    // Only the simulation peer seeds this word before execution.
-    if read(0x2000_0000) != 0x53494d30 {
-        halt();
-    }
-    run()
-}
+static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
+    *env!("PRODUCT").as_bytes().as_array().unwrap();
 
-// Keep the marker check separate from the control loop. The per-byte
-// radio parser and frame formatter share the same 8 KiB stack.
 #[inline(never)]
 fn run() -> ! {
     registers::clocks();
+    boot::route_vectors();
     registers::timer();
     waveform(BOARD.fan_clock, 0);
+    waveform(BOARD.buzzer, 0);
+    let mut chirp_end = None;
     for key in BOARD.keys {
         registers::input(key, true);
     }
@@ -60,6 +51,7 @@ fn run() -> ! {
     let mut state = Appliance::with_segments(&BOARD);
     let mut sensor = BOARD.climate.map(climate::Sensor::new);
     let mut panel = display::Transfer::default();
+    let mut settings = settings::Memory::new(&BOARD);
     let mut refresh = 0;
     let mut link = state.radio_link();
     let mut reports = Reports::new(&state);
@@ -67,10 +59,15 @@ fn run() -> ! {
     let mut previous = ticks();
     let mut inputs = PolledInputs::new(high(BOARD.fg));
     let mut hz = 0;
+    let mut image = boot::ImageCheck::new();
+    boot::arm();
     loop {
         let tick = ticks();
         now += u64::from(tick.wrapping_sub(previous));
         previous = tick;
+        if let Some((length, crc)) = image.advance() {
+            state.set_running_image(length, crc);
+        }
         inputs.particle_tx(
             now,
             |byte| particle_uart.try_send(byte),
@@ -82,30 +79,49 @@ fn run() -> ! {
         });
         state.contact(high(BOARD.door));
         inputs.sample_particles(&mut state, now, byte);
-        inputs.feedback(&mut state, now, high(BOARD.fg), hz != 0);
-        state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
-        let demand = state.clock_hz(now, &mut inputs);
+        let demand = inputs.drive_hz(&mut state, now, high(BOARD.fg));
+        let chirp = state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
         if demand != hz {
             hz = demand;
             waveform(BOARD.fan_clock, hz);
         }
+        if chirp {
+            waveform(BOARD.buzzer, KEY_CHIRP_HZ);
+            chirp_end = Some(now + u64::from(KEY_CHIRP_MS));
+        } else if chirp_end.is_some_and(|end| now >= end) {
+            waveform(BOARD.buzzer, 0);
+            chirp_end = None;
+        }
         if let Some(sensor) = sensor.as_mut() {
             sensor.step(now, &mut state);
+        }
+        if settings.step(now, &mut state) {
+            // Restored state is the baseline, not a series of user changes.
+            reports = Reports::new(&state);
         }
         if now >= refresh {
             panel.refresh(state.display());
             refresh = now + 50;
         }
         panel.step(BOARD.panel);
-        reply.service(&radio_uart, &mut link, &mut reports, now, &mut state);
+        reply.service(
+            &radio_uart,
+            &mut link,
+            &mut reports,
+            now,
+            &mut state,
+            &mut inputs,
+        );
+        boot::feed();
     }
 }
-fn halt() -> ! {
+pub(super) fn stop() -> ! {
+    waveform(BOARD.fan_clock, 0);
     loop {
         core::hint::spin_loop()
     }
 }
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
-    halt()
+    stop()
 }

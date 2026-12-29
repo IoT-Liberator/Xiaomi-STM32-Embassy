@@ -287,7 +287,7 @@ A lack of bytes in one window cannot establish that the transmitter is absent.
 
 The [register probe](../sim/cortexsim/examples/check_elf/checks.rs) checks
 both UART directions after initialization on the five OLED profiles.
-The [polled UART](../sim/cortexsim/firmware/stm32f030/uart.rs) sets TE and RE
+The [polled UART](../mcu/boards/stm32f0-wiring/peripherals/uart.rs) sets TE and RE
 on the three segment profiles. Commands use a retained buffer and each
 pass tests the transmit register once. Segment sensor power stays enabled.
 No installation, update or restore path follows from this evidence.

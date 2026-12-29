@@ -18,11 +18,11 @@ dependencies = [
 
 [[package]]
 name = "drv-sensirion"
-version = "0.9.4"
+version = "0.9.5"
 
 [[package]]
 name = "drv-sht3x"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "drv-sensirion",
  "embedded-hal-async",
@@ -45,7 +45,7 @@ dependencies = [
 
 [[package]]
 name = "fan"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "fan-boards",
  "smartmi-link",
@@ -53,7 +53,7 @@ dependencies = [
 
 [[package]]
 name = "fan-boards"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "smartmi-link",
  "stm32f0-wiring",
@@ -61,14 +61,14 @@ dependencies = [
 
 [[package]]
 name = "humidifier"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "smartmi-link",
 ]
 
 [[package]]
 name = "humidifier-boards"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "smartmi-link",
  "stm32f0-wiring",
@@ -76,26 +76,26 @@ dependencies = [
 
 [[package]]
 name = "miio-device"
-version = "0.9.4"
+version = "0.9.5"
 
 [[package]]
 name = "miot-session"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "miio-device",
 ]
 
 [[package]]
 name = "slot-image"
-version = "0.9.4"
+version = "0.9.5"
 
 [[package]]
 name = "smartmi-link"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "miot-session",
 ]
 
 [[package]]
 name = "stm32f0-wiring"
-version = "0.9.4"
+version = "0.9.5"

@@ -11,7 +11,7 @@ mod climate;
 mod decision;
 mod radio;
 mod registers;
-#[path = "../../stm32f030/mod.rs"]
+#[path = "../../../../../mcu/boards/stm32f0-wiring/peripherals/mod.rs"]
 mod stm32f030;
 mod storage;
 

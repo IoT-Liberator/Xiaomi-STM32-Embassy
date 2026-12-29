@@ -10,7 +10,7 @@ The deliberate defects use Git and `patch`. Device captures are optional.
 Install `flip-link` as described in the [quick start](../README.md#build-a-controller).
 Host tests and lint run alongside the board builds. The [board reference](BUILD_TARGETS.md)
 lists the ELF paths. The [register probe](../mcu/boards/purifier-boards/PORTS.md)
-reads all five release ELFs to check the compiled pin and timing configuration.
+reads all five OLED ELFs to check the compiled pin and timing configuration.
 
 ```sh
 (
@@ -50,7 +50,7 @@ and `cargo audit` in `mcu/`.
 
 ## Segment display controllers
 
-[Build the simulation ELFs](../sim/cortexsim/firmware/segmented/README.md) and run their public
+[Pack all three segment controllers](../sim/cortexsim/firmware/segmented/README.md) and run their public
 scenarios with `sim/cortexsim/firmware/segmented/test.sh`. The [private comparison](../sim/comparison/README.md)
 uses the same candidate build command and verifies every reference digest.
 
@@ -128,7 +128,7 @@ The [deliberate defects](../sim/cortexsim/README.md#deliberate-defects) run with
 `cargo xtask sim-defects` from `mcu/`.
 To reproduce a single OLED CI shard, pass `--shard 1/8` through `--shard 8/8`.
 Run `cargo xtask sim-defects --segmented` separately for the [3C and 4 Lite
-simulation profiles](../sim/cortexsim/firmware/segmented/README.md#deliberate-defects).
+polled profiles](../sim/cortexsim/firmware/segmented/README.md#deliberate-defects).
 
 ## ESP32 sender and esp-emu
 

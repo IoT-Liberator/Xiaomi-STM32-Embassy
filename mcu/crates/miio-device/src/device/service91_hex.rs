@@ -84,15 +84,21 @@ impl Device {
         ) {
             return None;
         }
-        let (pairs, rest) = self.pending_text().as_chunks::<2>();
-        if pairs.is_empty() || !rest.is_empty() {
-            return None;
-        }
-        for (byte, &[high, low]) in out.get_mut(..pairs.len())?.iter_mut().zip(pairs) {
-            *byte = (nibble(high)? << 4) | nibble(low)?;
-        }
-        Some(pairs.len())
+        decode_service91_hex(self.pending_text(), out)
     }
+}
+
+/// Decode the complete unquoted bytes of a single hex SET. No partial payloads.
+#[must_use]
+pub fn decode_service91_hex(text: &[u8], out: &mut [u8; 48]) -> Option<usize> {
+    let (pairs, rest) = text.as_chunks::<2>();
+    if pairs.is_empty() || !rest.is_empty() {
+        return None;
+    }
+    for (byte, &[high, low]) in out.get_mut(..pairs.len())?.iter_mut().zip(pairs) {
+        *byte = (nibble(high)? << 4) | nibble(low)?;
+    }
+    Some(pairs.len())
 }
 
 fn nibble(digit: u8) -> Option<u8> {

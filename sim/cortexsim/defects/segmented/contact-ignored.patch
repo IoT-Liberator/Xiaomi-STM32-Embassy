@@ -1,5 +1,5 @@
---- a/sim/cortexsim/firmware/segmented/src/main.rs
-+++ b/sim/cortexsim/firmware/segmented/src/main.rs
+--- a/mcu/apps/purifier/src/runtime/segments/mod.rs
++++ b/mcu/apps/purifier/src/runtime/segments/mod.rs
 @@ -61,3 +61,3 @@
          });
 -        state.contact(high(BOARD.door));

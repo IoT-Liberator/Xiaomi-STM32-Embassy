@@ -1,5 +1,5 @@
-//! OLED firmware entry. The 3C and 4 Lite simulation enters the same
-//! Appliance via with_segments in lib.rs from sim/cortexsim/firmware/segmented/src/main.rs.
+//! All purifier builds share this entry and Appliance in lib.rs.
+//! Cortex-M0 boards use runtime/segments/mod.rs and the same motor demand logic.
 //! `apps/purifier/build.rs` resolves the Cargo feature
 //! to a product, then sets `cfg(hardware)` for that product's board.
 //! The 3H loader enters through boot/slot_entry.rs before main. Its linker
@@ -12,21 +12,40 @@
 #![no_std]
 #![no_main]
 
+#[cfg(feature = "segments")]
+#[path = "runtime/segments/mod.rs"]
+mod segments;
+#[cfg(feature = "segments")]
+#[path = "../../../boards/stm32f0-wiring/peripherals/mod.rs"]
+mod stm32f030;
+
+#[cfg(feature = "board")]
 use defmt_rtt as _;
+#[cfg(feature = "board")]
 use embassy_executor::Spawner;
+#[cfg(feature = "board")]
 use purifier::MODEL;
 
+#[cfg(feature = "board")]
 mod boot;
+#[cfg(feature = "board")]
 mod health;
+#[cfg(feature = "board")]
 mod motor;
-#[cfg(not(hardware = "mb3"))]
+#[cfg(all(feature = "board", not(hardware = "mb3")))]
 mod note;
+#[cfg(feature = "board")]
 mod runtime;
+#[cfg(feature = "board")]
 mod sensors;
+#[cfg(feature = "board")]
 mod status;
+#[cfg(feature = "board")]
 mod storage;
+#[cfg(feature = "board")]
 mod ui;
 
+#[cfg(feature = "board")]
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     runtime::ports::start(spawner).await;
@@ -51,6 +70,8 @@ core::arch::global_asm!(
 extern "C" fn hard_fault_halt() -> ! {
     #[cfg(hardware = "mb3")]
     boot::fault::hard_fault_halt();
-    #[cfg(not(hardware = "mb3"))]
+    #[cfg(feature = "segments")]
+    segments::stop();
+    #[cfg(all(feature = "board", not(hardware = "mb3")))]
     purifier_boards::retained_state::fault(note::FAULT);
 }

@@ -64,15 +64,15 @@ retaining it. Elite and Smartmi ask for `country_code`. Only the 3H asks
 for `time posix`, while connected to the cloud. A zero time is retried
 after one second. A valid time defers the next request for an hour.
 A failed metadata request does not stall the command poll.
-The [segment panel simulations](../sim/cortexsim/firmware/segmented/README.md)
+The [segment panel applications](../sim/cortexsim/firmware/segmented/README.md)
 bind [numeric MIoT properties](../mcu/apps/purifier/src/miot/mod.rs) to the
 same purifier controller. Their [radio profiles](../mcu/crates/profiles/src/segmented.rs)
 define the identity and quiet poll intervals of 140 ms on mb4, 180 ms on mb4a
 and 200 ms on rmb1. The [telemetry policy](../mcu/apps/purifier/src/miot/telemetry.rs)
-sets the order of startup queries and reports. The CortexSim targets refuse
+sets the order of startup queries and reports. The polled applications refuse
 MCU update requests.
 
-The segment panel profiles accept the [particle subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles)
+The segment panel profiles accept the [segment subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles)
 through the same numeric exchange. A version probe enables its change
 reports while the radio sends poll replies. With a quiet or unprobed radio,
 the ordinary profile keeps its factory report schedule.
