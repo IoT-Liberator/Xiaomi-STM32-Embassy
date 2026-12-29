@@ -3,6 +3,9 @@
 use super::{RCC, alternate_function, read, update, write};
 use stm32f0_wiring::{STOCK_SYSTEM_CLOCK_HZ, UartPins};
 
+#[allow(dead_code, reason = "The radio-only simulator uses direct polling.")]
+pub mod dma;
+
 const USART1: u32 = 0x4001_3800;
 const USART2: u32 = 0x4000_4400;
 const ISR: u32 = 0x1c;
@@ -43,6 +46,10 @@ impl Uart {
         }
     }
 
+    #[allow(
+        dead_code,
+        reason = "Buffered radio adapters consume the DMA ring instead."
+    )]
     pub fn receive(&self) -> Option<u8> {
         self.receive_checked().ok().flatten()
     }

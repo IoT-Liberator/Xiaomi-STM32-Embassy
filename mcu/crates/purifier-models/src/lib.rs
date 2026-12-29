@@ -53,7 +53,7 @@ use slot_image::{Error, crc, word};
 /// 4. `crates/profiles/src/wire.rs` — add the product and lookup arm. Set
 ///    the full MIIO name, bindings and speeds. Reuse proven data where equal.
 ///
-/// The envelope tests below exercise every selector in ALL as both writer
+/// The envelope tests below exercise every selector in Target::all() as both writer
 /// and reader. Three files register the packed-image scenarios
 /// (relative to the repository root).
 ///
@@ -62,15 +62,15 @@ use slot_image::{Error, crc, word};
 /// * `sim/cortexsim/tests/functions/model_expectations.md` — add the column in ALL order. The executable
 ///   contract is compiled into `sim/cortexsim/tests/functions/main.rs` with `include_str!`.
 /// * `.github/workflows/cortexsim.yml` — add the selector to the batch matrix.
+///   Add its build loop entry and ELF path to `.github/workflows/rust.yml`.
 ///   The shared suites and register checks live in `mcu/xtask/src/sim.rs`
 ///   and `sim/cortexsim/examples/check_elf.rs`. Review the affected board
 ///   lists in `sim/cortexsim/defects/*.patch` before running mutations.
 ///
 /// The same batch runs the public UART comparison. It uses the product ID,
-/// even on shared hardware. Four files register a new product that reuses
+/// even on shared hardware. Three files register a new product that reuses
 /// existing packet plans. Verify each expectation against its own reference.
 ///
-/// * `sim/comparison/build.sh` selects pack or simulator ELF for candidate.sh.
 /// * `sim/comparison/purifiers/main.rs` registers the exact test in stock_images!
 ///   and selects the receiver from the independent hardware expectation.
 ///   Confirm the simulator lookup above before adding a transfer image.

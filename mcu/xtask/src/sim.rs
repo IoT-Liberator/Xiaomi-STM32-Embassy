@@ -61,6 +61,7 @@ pub fn command(
         .env("RUST_BACKTRACE", "0")
         .env("SIM_PRODUCT", board.id())
         .env("SIM_VERSION", env!("CARGO_PKG_VERSION"))
+        .env("SIM_BUILD", crate::cargo::commit())
         .env("SIM_ELF", fs::canonicalize(elf)?);
     if let Some(file) = file {
         c.env("SIM_FILE", fs::canonicalize(file)?);

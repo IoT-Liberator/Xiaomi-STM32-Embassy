@@ -6,6 +6,9 @@
 use cortexsim_core::mcu::Stop;
 use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
 
+// 48 remapped vector words, 32 bytes of radio RX and one motor latch.
+const STACK_BASE: u32 = 0x2000_00e4;
+
 #[path = "segmented/air.rs"]
 mod air;
 #[path = "segmented/protection.rs"]
@@ -113,7 +116,7 @@ fn reply(b: &mut ProductBoard, cmd: &str) -> String {
 }
 
 fn reject_updates(b: &mut ProductBoard, expected_hz: u32) {
-    // A simulation profile must reject every loader request and keep polling.
+    // The unqualified loader path must reject every request and keep polling.
     let flash = firmware_scenarios::FlashSnapshot::capture(&b.mcu);
     let starts = b.fan.borrow().run_episodes;
     for command in ["update_fw", "update_fw auto", "update_fw force"] {
@@ -270,7 +273,7 @@ fn h42_range_and_length_follow_the_wire_contract(id: &str) {
 profile_tests!(negotiated_particle_channels_follow_the_uart_sensor);
 fn negotiated_particle_channels_follow_the_uart_sensor(id: &str) {
     let mut b = start(id);
-    let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_00c0, 0x2000_2000);
+    let stack = particle_uart::Stack::mark(&mut b.mcu, STACK_BASE, 0x2000_2000);
     let peer = sensor_peer(&mut b, id);
     run(&mut b, 3600);
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
@@ -382,6 +385,13 @@ fn exercise(id: &str, target_hz: u32) {
     if id == "rmb1" {
         assert!(b.sht4x.as_ref().unwrap().borrow().frames_read >= 2);
         ask(&mut b, "get_properties 3 1 3 7", "result 3 1 0 47 3 7 0 22");
+        ask(&mut b, "set_properties 14 1 2", "result 14 1 0");
+        run(&mut b, 150);
+        let cortexsim_purifier::product::Display::Digits(panel) = &b.display else {
+            unreachable!()
+        };
+        assert_eq!([6, 4].map(|i| panel.borrow().ram[i] & 127), [7, 6], "71 °F");
+        ask(&mut b, "get_properties 3 7", "result 3 7 0 22");
         b.sht4x.as_ref().unwrap().borrow_mut().corrupt_crc = true;
         run(&mut b, 1200);
         ask(&mut b, "get_properties 3 1", "result 3 1 -4004");
@@ -497,7 +507,7 @@ fn cubic(id: &str) {
     for active in [true, false] {
         let mut b = start(id);
         // The first 48 words hold the remapped exception vectors.
-        let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_00c0, 0x2000_2000);
+        let stack = particle_uart::Stack::mark(&mut b.mcu, STACK_BASE, 0x2000_2000);
         let peer = sensor_peer(&mut b, id);
         run(&mut b, 3600);
         ask(&mut b, "set_properties 2 1 true", "result 2 1 0");

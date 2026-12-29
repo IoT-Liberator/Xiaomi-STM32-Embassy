@@ -49,10 +49,17 @@ fn exercise(id: &str) {
             };
             run(&mut b, window);
             assert_eq!(b.fan.borrow().clock_hz(), 0, "deadline did not stop drive");
-            let elapsed = b.fan.borrow().last_stop_us.checked_sub(began / 1000).expect("no new stop edge");
+            let elapsed = b
+                .fan
+                .borrow()
+                .last_stop_us
+                .checked_sub(began / 1000)
+                .expect("no new stop edge");
             eprintln!("{id} {window} ms stop window, observed {elapsed} us");
             assert!(elapsed <= window * 1000);
-            if matches!(injection, Failure::Starved) { assert!(elapsed >= 19_000); }
+            if matches!(injection, Failure::Starved) {
+                assert!(elapsed >= 19_000);
+            }
         }
         b.run_ms(350);
         assert_eq!(b.reset_log.len(), 1, "watchdog did not reset");
@@ -81,4 +88,100 @@ fn mb4a() {
 #[test]
 fn rmb1() {
     exercise("rmb1")
+}
+
+/// Enter the application after reset just as at initial startup. CortexSim
+/// preserves SRAM and does not model this board's original loader.
+mod retention {
+    use super::*;
+    use cortexsim_purifier::board::AfterReset;
+
+    // First word after the 48 remapped vectors and the 32-byte UART ring.
+    const MOTOR_LATCH: u32 = 0x2000_00e0;
+
+    fn expect_local_restart(b: &mut ProductBoard, cause: &str) {
+        assert_eq!(b.reset_log.len(), 1);
+        assert_eq!(b.reset_log.pop().unwrap().1, cause);
+        let starts = b.fan.borrow().run_episodes;
+        run(b, 150);
+        b.set_key(0, false);
+        run(b, 3500);
+        assert_eq!(b.fan.borrow().run_episodes, starts, "key held across reset");
+        ask(b, "set_properties 2 1 true", "result 2 1 0");
+        run(b, 500);
+        ask(b, "get_properties 2 1", "result 2 1 0 false");
+        assert_eq!(
+            b.fan.borrow().run_episodes,
+            starts,
+            "remote restart after reset"
+        );
+        b.set_key(0, true);
+        run(b, 150);
+        b.set_key(0, false);
+        run(b, 500);
+        assert_eq!(b.fan.borrow().run_episodes, starts + 1);
+        assert!(b.fan.borrow().clock_hz() > 0);
+    }
+
+    fn exercise(id: &str) {
+        let mut b = running(id);
+        b.opts.after_reset = AfterReset::Boot;
+        let healthy = b.mcu.mem.read32(MOTOR_LATCH);
+        b.fan.borrow_mut().set_stalled(b.now_ps(), true);
+        run(&mut b, 6500);
+        assert_eq!(b.fan.borrow().clock_hz(), 0);
+        let stalled = b.mcu.mem.read32(MOTOR_LATCH);
+        assert_ne!(stalled, healthy);
+        b.fan.borrow_mut().set_stalled(b.now_ps(), false);
+        b.set_key(0, true);
+        b.pin_reset();
+        expect_local_restart(&mut b, "NRST");
+        assert_eq!(b.mcu.mem.read32(MOTOR_LATCH), healthy);
+
+        // A healthy rotor has no existing stall. Starve the polled loop
+        // with interrupts masked. Only the independent watchdog can act.
+        b.set_key(0, true);
+        b.mcu.cpu.regs.r[15] = 0x0800_0101;
+        b.mcu.cpu.regs.primask = 1;
+        b.run_ms(350);
+        expect_local_restart(&mut b, "IWDG");
+
+        // A later pin reset must not replay a cleared watchdog flag or
+        // restore a stall that a new local press already acknowledged.
+        b.pin_reset();
+        assert_eq!(b.reset_log.pop().unwrap().1, "NRST");
+        run(&mut b, 3600);
+        assert_eq!(b.fan.borrow().clock_hz(), 0);
+        ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+        run(&mut b, 500);
+        assert!(b.fan.borrow().clock_hz() > 0);
+
+        // A torn warm record cannot count as a deliberate acknowledgement.
+        b.pin_reset();
+        b.mcu.mem.write32(MOTOR_LATCH, healthy ^ 1);
+        expect_local_restart(&mut b, "NRST");
+
+        // A true power-on ignores the stale SRAM record. It starts off
+        // and accepts the first deliberate command without a key press.
+        let mut cold = start(id);
+        cold.mcu.mem.write32(MOTOR_LATCH, stalled);
+        run(&mut cold, 3600);
+        assert_eq!(cold.fan.borrow().run_episodes, 0);
+        ask(&mut cold, "set_properties 2 1 true", "result 2 1 0");
+        run(&mut cold, 500);
+        assert!(cold.fan.borrow().clock_hz() > 0);
+    }
+
+    #[test]
+    fn mb4() {
+        exercise("mb4")
+    }
+    #[test]
+    fn mb4a() {
+        exercise("mb4a")
+    }
+    #[test]
+    fn rmb1() {
+        exercise("rmb1")
+    }
 }

@@ -15,8 +15,10 @@ interrupts masked. The masked case relies on the watchdog.
 
 Both directions of the particle UART use the same [Cubic session](../../../../docs/DRIVER_PMS.md)
 as the OLED boards. The dispatcher sends at most one command byte per pass.
-The display also shifts one byte per pass, leaving the radio receiver a chance
-to run between panel bytes. MIoT formatting borrows the parsed property batch
+The display shifts one byte per pass. [Circular DMA](../../../../mcu/boards/stm32f0-wiring/peripherals/uart/dma.rs)
+preserves radio input during Auto calculations. A receive error invalidates
+the current line through its delimiter. The [UART scenarios](../../tests/segmented/air.rs)
+include concurrent reads and two full turns of the buffer. MIoT formatting borrows the parsed property batch
 to avoid another copy on the 8 KiB stack. The [4 KiB diagnostic ring](../../../../docs/PARTICLE_DIAGNOSTICS.md)
 would exceed available stack headroom. It is absent from these images.
 The test records the deepest changed stack byte in a painted region. This
@@ -53,13 +55,15 @@ of common observations on each original and candidate.
 
 An opening or a stall cancels a held Power key. Releasing it must
 leave the fan stopped. A new press after closure or feedback recovery
-must work. On 4 Lite both stops end the temporary display wake. These
-are candidate safety policies tested in simulation.
+must work. On 4 Lite both stops end the temporary display wake. A [motor latch](../../../../docs/SUPERVISOR.md) inhibits radio restart
+after a watchdog reset or a stall across warm reset. These are candidate
+safety policies tested in simulation.
 
 ## Stack use during a radio request
 
 The [linker map](../../../../mcu/apps/purifier/segments.x) allows 8 KiB SRAM.
-Vector remapping leaves 8,000 bytes for the stack. The minute of particle history stays in
+The 192-byte vector table, 32-byte radio receiver and four-byte motor latch
+leave 7,964 bytes for the stack. The minute of particle history stays in
 [PolledInputs](../../../../mcu/apps/purifier/src/polled_inputs.rs) so that an
 atomic MIoT write can stage a copy of the appliance without copying the history.
 The [control pass](../../../../mcu/apps/purifier/src/lib.rs) returns from

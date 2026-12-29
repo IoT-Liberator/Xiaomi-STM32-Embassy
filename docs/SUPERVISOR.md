@@ -1,8 +1,15 @@
 # Motor supervision
 
-The five OLED targets use the interrupt path described here. The 3C and
-4 Lite simulations use [polled feedback](../mcu/apps/purifier/src/polled_inputs.rs)
-with a six-second timeout and no independently qualified hardware deadline.
+All eight boards use the same motor supervisor. The five OLED targets use
+the interrupt executor described below. The 3C and 4 Lite runtime samples
+[feedback](../mcu/apps/purifier/src/polled_inputs.rs) on every pass and latches
+loss of feedback after six seconds. Its [deadline](../mcu/apps/purifier/src/runtime/segments/boot.rs)
+uses SysTick at 20 ms. With masked interrupts only the independent watchdog
+can reset a stalled CPU. A watchdog reset, a retained stall or an invalid
+warm-start record blocks remote restart until a fresh local press.
+A cold start ignores retained RAM and starts with power off.
+[Reset scenarios](../sim/cortexsim/tests/segmented/protection.rs) emulate retained
+SRAM and reset flags. Whether the original loader preserves them is unknown.
 
 The [supervisor](../mcu/crates/purifier-core/src/supervisor.rs) accepts
 a request, a monotonic time, the door state and tachometer pulses since

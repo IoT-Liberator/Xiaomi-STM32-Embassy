@@ -5,9 +5,9 @@ Fails: a_sensor_that_never_answers_is_a_fault_from_boot: 91:3 bit 3 is
 
 --- a/mcu/crates/link-service/src/host_link/property_state.rs
 +++ b/mcu/crates/link-service/src/host_link/property_state.rs
-@@ -30,7 +30,7 @@
-             ext_caps |= capabilities::SENSOR_SERIAL;
+@@ -36,7 +36,7 @@
          }
+         ext_caps |= particles.capabilities();
          let fw = self.identity.fw;
 -        let faults = fault_mask(&snap);
 +        let faults = fault_mask(&snap) & !crate::fault::TH_SENSOR;

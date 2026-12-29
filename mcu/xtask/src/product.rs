@@ -34,7 +34,7 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     )?;
     let mut static_ram = 0u64;
     for section in file.sections() {
-        if matches!(section.name()?, ".data" | ".bss" | ".uninit") {
+        if matches!(section.name()?, ".data" | ".bss" | ".uninit" | ".reserved") {
             let addr = section.address();
             ensure!(
                 addr >= 0x20000000

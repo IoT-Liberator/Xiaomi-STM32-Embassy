@@ -20,7 +20,7 @@ reads all five OLED ELFs to check the compiled pin and timing configuration.
   cargo xtask fmt --check
   cargo xtask lint
   cargo xtask test
-  for board in mb3 meb1 mb5 vb4 za1
+  for board in mb3 meb1 mb5 vb4 za1 mb4 mb4a rmb1
   do
     cargo xtask build --board "$board"
     cargo xtask size --board "$board"

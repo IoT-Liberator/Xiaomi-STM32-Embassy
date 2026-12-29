@@ -2,6 +2,7 @@
 //! 8 KiB. No unverified loader markers are written. See segments.x and
 //! tests/segmented.rs for the transfer layout and interrupted-loop tests.
 use super::registers::{RCC, read, update, write};
+use purifier_core::boot::{tagged, untagged};
 use stm32f0_wiring::{STOCK_APPLICATION_BASE as BASE, STOCK_SYSTEM_CLOCK_HZ};
 
 const SYSTICK: u32 = 0xe000_e010;
@@ -40,6 +41,38 @@ pub fn route_vectors() {
     update(0x4001_0000, 3, 3); // MEM_MODE = SRAM
     // SAFETY: the complete table is in SRAM and interrupts remain masked.
     unsafe { core::arch::asm!("dsb", "isb", options(nostack)) }
+}
+
+// A single aligned store updates the checked word between the DMA ring and
+// the stack. The loader's use of SRAM still needs physical qualification.
+unsafe extern "C" {
+    static _motor_latch: u32;
+}
+const LATCH_TAG: u16 = u16::from_be_bytes(*b"FG");
+
+pub fn save_motor_latch(latched: bool) {
+    write(
+        core::ptr::addr_of!(_motor_latch) as u32,
+        tagged(LATCH_TAG, u8::from(latched)),
+    );
+}
+
+/// The independent watchdog can fire before a stall is recorded. Inhibit
+/// on that reset even if a stale power-on flag is present. A cold start
+/// ignores SRAM. A warm start needs an intact record to allow remote ON.
+pub fn restore_motor_latch() -> bool {
+    const CSR: u32 = RCC + 0x24;
+    const CLEAR_RESET_FLAGS: u32 = 1 << 24;
+    const POWER_ON: u32 = 1 << 27;
+    const INDEPENDENT_WATCHDOG: u32 = 1 << 29;
+    let flags = read(CSR);
+    let latched = flags & INDEPENDENT_WATCHDOG != 0
+        || (flags & POWER_ON == 0
+            && untagged(LATCH_TAG, read(core::ptr::addr_of!(_motor_latch) as u32)) != Some(0));
+    // Record the decision before consuming the reset cause.
+    save_motor_latch(latched);
+    write(CSR, flags | CLEAR_RESET_FLAGS);
+    latched
 }
 
 /// SysTick expires 20 ms after the last complete pass. Its vector uses

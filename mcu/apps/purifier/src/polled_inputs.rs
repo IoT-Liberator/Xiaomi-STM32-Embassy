@@ -188,5 +188,9 @@ fn motor_supervisor(app: &Appliance<SegmentPanel>) -> Supervisor {
         max_retries: 0,
         ..MotorParamsRaw::for_clock(minimum, maximum)
     };
-    Supervisor::new(MotorParams::new(limits).ok())
+    let mut motor = Supervisor::new(MotorParams::new(limits).ok());
+    if app.motor_latched() {
+        motor.latch();
+    }
+    motor
 }

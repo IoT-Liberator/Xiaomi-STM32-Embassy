@@ -20,6 +20,17 @@ SECTIONS {
         KEEP(*(.irq_vectors))
     } > FLASH
     .text : { *(.HardFault.user) *(.text .text.*) *(.rodata .rodata.*) } > FLASH
+    /* The M0 aliases this table at address zero. DMA, the reset latch
+       and the downward-growing stack have disjoint ownership. */
+    .reserved (NOLOAD) : {
+        _ram_vectors = .;
+        . += SIZEOF(.vector_table);
+        _radio_rx = .;
+        . += 32;
+        _motor_latch = .;
+        . += 4;
+        _stack_limit = .;
+    } > RAM
     .data : { *(.data .data.*) } > RAM
     .bss (NOLOAD) : { *(.bss .bss.*) } > RAM
     /DISCARD/ : { *(.ARM.exidx* .ARM.extab*) }

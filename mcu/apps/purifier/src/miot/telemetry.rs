@@ -23,7 +23,7 @@ pub(crate) struct Telemetry {
     filter_after_poll: bool,
     snapshot: u32,
     next_snapshot_ms: u64,
-    repeat_snapshot: bool,
+    repeat_ms: Option<u16>,
     pub(crate) now_ms: u64,
     particle_epoch: u32,
 }
@@ -48,7 +48,7 @@ impl Telemetry {
             filter_contact_opened: false,
             filter_after_poll: false,
             snapshot: 0,
-            repeat_snapshot: false,
+            repeat_ms: None,
             next_snapshot_ms: 0,
             now_ms: 0,
             particle_epoch: 0,
@@ -59,49 +59,40 @@ impl Telemetry {
 impl Appliance<SegmentPanel> {
     /// Bind the board's radio requests without changing the common session defaults.
     pub fn radio_link(&self) -> Link {
-        let schedule = if self.indexed() {
-            Schedule {
-                announce_ms: self.io.board.protocol.announce_ms,
-                startup_poll: Some(StartupPoll {
-                    first_ms: 50,
-                    interval_ms: 510,
-                }),
-                poll_ms: self.io.board.protocol.poll_ms,
-                startup: &[Query::Country],
-                first_network_ms: 5150,
-                network_interval_ms: 5100,
-                metadata: Some(MetadataCadence {
-                    poll_delay_ms: self.io.board.protocol.poll_ms,
-                    clock_reply_ms: miio_device::REPLY_MS,
-                    keep_scheduled_poll: true,
-                }),
-                ..Schedule::BASIC
-            }
-        } else {
-            // The later 3C requests its region and checks the network more frequently.
-            let (startup, first_network_ms, network_interval_ms): (&[_], _, _) =
-                if self.io.board.protocol.request_country {
-                    (&[Query::Poll, Query::Mac, Query::Country], 2530, 2000)
-                } else {
-                    (&[Query::Poll, Query::Mac], 2450, 2080)
-                };
-            Schedule {
-                startup,
-                announce_ms: self.io.board.protocol.announce_ms,
-                poll_ms: self.io.board.protocol.poll_ms,
-                first_network_ms,
-                network_interval_ms,
-                check_online: true,
-                clock_interval_ms: 30_000,
-                metadata: Some(MetadataCadence {
-                    poll_delay_ms: 80,
-                    clock_reply_ms: 100,
-                    keep_scheduled_poll: false,
-                }),
-                report_poll_ms: Some(60),
-                ..Schedule::BASIC
-            }
+        let profile = self.io.board.protocol;
+        let mut schedule = Schedule {
+            announce_ms: profile.announce_ms,
+            poll_ms: profile.poll_ms,
+            first_network_ms: profile.first_network_ms.into(),
+            network_interval_ms: profile.network_interval_ms.into(),
+            ..Schedule::BASIC
         };
+        if self.indexed() {
+            schedule.startup_poll = Some(StartupPoll {
+                first_ms: 50,
+                interval_ms: 510,
+            });
+            schedule.startup = &[Query::Country];
+            schedule.metadata = Some(MetadataCadence {
+                poll_delay_ms: profile.poll_ms,
+                clock_reply_ms: miio_device::REPLY_MS,
+                keep_scheduled_poll: true,
+            });
+        } else {
+            schedule.startup = if profile.request_country {
+                &[Query::Poll, Query::Mac, Query::Country]
+            } else {
+                &[Query::Poll, Query::Mac]
+            };
+            schedule.check_online = true;
+            schedule.clock_interval_ms = 30_000;
+            schedule.metadata = Some(MetadataCadence {
+                poll_delay_ms: 80,
+                clock_reply_ms: 100,
+                keep_scheduled_poll: false,
+            });
+            schedule.report_poll_ms = Some(60);
+        }
         Link::with_schedule(self.identity(), schedule)
     }
 
@@ -126,17 +117,10 @@ impl Appliance<SegmentPanel> {
         }
         if radio.cloud && now_ms >= radio.next_snapshot_ms {
             radio.snapshot = radio.snapshot.wrapping_add(1);
-            radio.next_snapshot_ms = if radio.repeat_snapshot {
-                let repeat_ms = if self.io.board.protocol.request_country {
-                    2940
-                } else {
-                    3100
-                };
-                now_ms.saturating_add(repeat_ms)
-            } else {
-                u64::MAX
-            };
-            radio.repeat_snapshot = false;
+            radio.next_snapshot_ms = radio
+                .repeat_ms
+                .take()
+                .map_or(u64::MAX, |ms| now_ms.saturating_add(ms.into()));
         }
     }
 
@@ -173,21 +157,14 @@ impl Appliance<SegmentPanel> {
     }
 
     pub(crate) fn network(&mut self, connected: bool) {
-        let indexed = self.indexed();
         let radio = &mut self.io.telemetry;
         if connected && !radio.cloud {
-            if indexed {
+            if let Some((settle, repeat)) = self.io.board.protocol.cloud_snapshot_ms {
+                radio.next_snapshot_ms = radio.now_ms.saturating_add(settle.into());
+                radio.repeat_ms = Some(repeat);
+            } else {
                 radio.snapshot = radio.snapshot.wrapping_add(1);
                 radio.next_snapshot_ms = u64::MAX;
-            } else {
-                // Both 3C revisions publish twice when the cloud joins.
-                let settle_ms = if self.io.board.protocol.request_country {
-                    6100
-                } else {
-                    6000
-                };
-                radio.next_snapshot_ms = radio.now_ms.saturating_add(settle_ms);
-                radio.repeat_snapshot = true;
             }
         }
         radio.cloud = connected;

@@ -1,4 +1,4 @@
-//! Passive wiring types for the STM32F0 (Arm Cortex-M0) simulation profiles.
+//! Passive wiring types for the STM32F0 (Arm Cortex-M0) board profiles.
 //! Purifier, fan and humidifier boards select their own routes and peripherals.
 //! The base and clock describe the observed images, not an installer layout.
 #![no_std]

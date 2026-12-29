@@ -4,7 +4,11 @@ The MCU polls the host with `get_down`. An exact `down update_fw`
 reply stops normal MIIO traffic and removes fan demand. The application
 ignores an unsolicited command or a command with extra words. Elite, 4,
 4 Pro and Smartmi also take `down update_fw auto` and `down update_fw force`.
-The 3C and 4 Lite applications refuse MCU updates. See
+The 3C and 4 Lite applications refuse MCU updates. In CortexSim a plain
+`update_fw` was followed by an independent watchdog reset on the two original
+3C references and a system reset request on 4 Lite. No reference includes
+the receiving loader for these profiles. A reset cannot demonstrate handoff,
+transfer, power-loss recovery or restoration. See
 [the link service](LINK_SERVICE.md) for normal polling. The
 [update dispatcher](../mcu/apps/purifier/src/runtime/update.rs) selects
 the receiver. [Startup from the loader](HANDOFF.md) runs in the opposite direction.

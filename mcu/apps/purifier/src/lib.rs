@@ -836,6 +836,20 @@ impl Appliance<SegmentPanel> {
         self.io.open = open;
     }
 
+    /// Restore the motor inhibit before the first key sample or radio command.
+    /// A release carried across reset is not a new local acknowledgement.
+    pub fn restore_motor_latch(&mut self) {
+        self.io.stalled = true;
+        self.io.keys = [Press::Cancelled; 2];
+        self.power(false);
+    }
+
+    /// The board retains this bit across warm resets, independently of settings.
+    #[must_use]
+    pub fn motor_latched(&self) -> bool {
+        self.io.stalled
+    }
+
     /// Inhibit remote restarts until a local acknowledgement.
     pub fn stall(&mut self) {
         self.io.stalled = true;

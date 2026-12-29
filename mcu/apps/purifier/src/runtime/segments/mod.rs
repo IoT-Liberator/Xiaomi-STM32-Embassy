@@ -30,6 +30,7 @@ static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
 fn run() -> ! {
     registers::clocks();
     boot::route_vectors();
+    let mut latched = boot::restore_motor_latch();
     registers::timer();
     waveform(BOARD.fan_clock, 0);
     waveform(BOARD.buzzer, 0);
@@ -45,10 +46,13 @@ fn run() -> ! {
     if let Some(pin) = BOARD.held_low {
         registers::output(pin, false);
     }
-    let radio_uart = Uart::start(BOARD.radio_uart);
+    let mut radio_uart = radio::buffered(Uart::start(BOARD.radio_uart));
     let mut reply = radio::Reply::default();
     let particle_uart = Uart::start(BOARD.pms_uart);
     let mut state = Appliance::with_segments(&BOARD);
+    if latched {
+        state.restore_motor_latch();
+    }
     let mut sensor = BOARD.climate.map(climate::Sensor::new);
     let mut panel = display::Transfer::default();
     let mut settings = settings::Memory::new(&BOARD);
@@ -81,6 +85,10 @@ fn run() -> ! {
         inputs.sample_particles(&mut state, now, byte);
         let demand = inputs.drive_hz(&mut state, now, high(BOARD.fg));
         let chirp = state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
+        if latched != state.motor_latched() {
+            latched = state.motor_latched();
+            boot::save_motor_latch(latched);
+        }
         if demand != hz {
             hz = demand;
             waveform(BOARD.fan_clock, hz);
@@ -105,7 +113,7 @@ fn run() -> ! {
         }
         panel.step(BOARD.panel);
         reply.service(
-            &radio_uart,
+            &mut radio_uart,
             &mut link,
             &mut reports,
             now,

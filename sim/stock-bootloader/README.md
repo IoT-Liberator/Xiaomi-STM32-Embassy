@@ -94,8 +94,10 @@ It does not establish how a real motor driver responds to 2 Hz.
 
 The two 3C revisions and 4 Lite run on CortexSim's STM32F030C8 model.
 Their exact silicon and electrical behaviour still require a bench check.
-Only the [simulator ELF](../cortexsim/lib.rs) receives the reserved SRAM
-marker. The original transfer receives no marker.
+Both sides start at their own application vectors from a complete transfer.
+[Motor comparisons](../comparison/purifiers/scenario/motor.rs) check Sleep and
+Favorite, contact opening and missing tachometer pulses. No original loader
+is present in these three references.
 
 The [oracle](../comparison/purifiers/oracle.rs) evaluates each observation against the
 [measured expectations for the product](../comparison/purifiers/profiles.rs).

@@ -24,7 +24,7 @@ guides below. The Smartmi air purifier (`zhimi.airpurifier.za1`) is an
 [OLED gallery](UI_GALLERY.md) · [MIIO extensions by model and sensor](MIIO_EXTENSIONS.md#applicability)
 
 Start with the model identifier on the MIIO link. The board identifier
-selects the pin assignments. Each OLED build also selects its own image format.
+selects the pin assignments. The selector also determines the [image format](IMAGE_FORMAT.md).
 
 All five OLED boards have a [register probe](../mcu/boards/purifier-boards/PORTS.md),
 [packed application tests](../sim/cortexsim/README.md), optional
@@ -47,7 +47,7 @@ The two 3C profiles and 4 Lite use passive pin maps and boot at application
 vectors in the [Cortex-M0 scenarios](../sim/cortexsim/tests/segmented.rs).
 The [comparison matrix](../sim/comparison/README.md) covers all seven models.
 
-All five OLED models run [purifier](../mcu/apps/purifier/src/main.rs).
+All seven purifiers run [purifier](../mcu/apps/purifier/src/main.rs).
 The [board bindings](../mcu/boards/purifier-boards/PORTS.md) connect each
 pin map to the [peripheral drivers](../mcu/boards/purifier-boards/src/drivers/).
 The simulator supplies a serial host model. GPIO and timer replay can confirm
@@ -76,7 +76,7 @@ the ownership boundaries for changes.
 | Particle sensing | [Driver and calibration](DRIVER_PMS.md) · [UART capture and LAN client](PARTICLE_DIAGNOSTICS.md) · [PMS5003 UART](PMS5003_UART.md) · [PM2008M UART](PM2008M_UART.md) |
 | Climate and gas | [Temperature and humidity](DRIVER_TH.md) · [Smartmi gas processing](../mcu/crates/product-inputs/src/gas.rs) |
 | Settings and filter | [I2C buses](DRIVER_I2C.md) · [EEPROM driver](DRIVER_EEPROM.md) · [Field layouts](EEPROM_LAYOUT.md) · [RFID](DRIVER_RFID.md) · [Filter life](FILTER_LIFE.md) |
-| Panel | [Input behavior](PANEL_INPUT.md) · [Buttons](DRIVER_BUTTON.md) · [OLED transport](DRIVER_OLED.md) · [UI and fonts](UI_OLED.md) · [Segment display simulation](../sim/cortexsim/firmware/segmented/README.md) · [Buzzer](DRIVER_BUZZER.md) |
+| Panel | [Input behavior](PANEL_INPUT.md) · [Buttons](DRIVER_BUTTON.md) · [OLED transport](DRIVER_OLED.md) · [UI and fonts](UI_OLED.md) · [Segment display firmware](../sim/cortexsim/firmware/segmented/README.md) · [Buzzer](DRIVER_BUZZER.md) |
 | Serial interface | [Link service](LINK_SERVICE.md) · [MIIO properties](MIIO_PARITY.md) · [Service 91](MIIO_EXTENSIONS.md) |
 
 ## Boot and update
@@ -110,9 +110,9 @@ overlap code or vectors on the others.
 | v17, v27 | Versions of original controller firmware: 17 is that of the 3H, 27 that of the 4 Pro |
 | MIIO | The text protocol on the serial link. The controller asks with `get_down`, the host answers with a command or `down none` |
 | `3:4`, `9:2` | A property, action or event of MIIO, as service and number. The same thing often has [another number on another model](MIIO_PARITY.md) |
-| Service 91, extension | [Additional properties](MIIO_EXTENSIONS.md), with a [particle subset](MIIO_EXTENSIONS.md#segment-panel-profiles) on 3C and 4 Lite. Unsolicited extension reports require a host that has read `91:1` and still answers |
+| Service 91, extension | [Additional properties](MIIO_EXTENSIONS.md), with a [compact subset](MIIO_EXTENSIONS.md#segment-panel-profiles) on 3C and 4 Lite. Unsolicited extension reports require a host that has read `91:1` and still answers |
 | Model selector | Build name for one of the packaged models: `mb3`, `meb1`, `mb5`, `vb4`, `za1` |
-| Board profile | Pin assignments and local input layout for a board. `mb4`, `mb4a` and `rmb1` select CortexSim builds only |
+| Board profile | Pin assignments and local input layout for a board. `mb4`, `mb4a` and `rmb1` select unsigned development builds |
 | Segment display | Panel that lights fixed digits and indicators. The 3C and 4 Lite applications drive it through the board's serial wiring |
 | Loader | The original program that runs first after a reset and starts the application. We never replace it |
 | Slot | On the 3H, the area of the flash that holds an application with its header |

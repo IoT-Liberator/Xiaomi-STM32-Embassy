@@ -1,5 +1,5 @@
 # Product registry and instructions for adding a model: crates/purifier-models/src/lib.rs.
-# The same Model selects the hardware, image format and independent simulation profile.
+# The same Target selects the hardware, image format and independent simulation profile.
 [workspace]
 resolver = "3"
 members = [

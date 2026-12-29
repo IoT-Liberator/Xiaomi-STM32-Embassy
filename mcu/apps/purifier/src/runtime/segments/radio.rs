@@ -1,7 +1,16 @@
 //! Nonblocking reply transmission keeps the contact sampling loop running.
-use crate::stm32f030::uart::Uart;
+use crate::stm32f030::uart::{Uart, dma::Buffered};
 use miot_session::{Frame, Link, Reports};
 use purifier::{Appliance, SegmentPanel};
+
+pub fn buffered(uart: Uart) -> Buffered {
+    unsafe extern "C" {
+        static mut _radio_rx: [u8; 32];
+    }
+    // SAFETY: segments.x reserves these 32 bytes after the vector table.
+    // No other peripheral on the segment boards uses DMA.
+    unsafe { Buffered::new(uart, core::ptr::addr_of_mut!(_radio_rx).cast()) }
+}
 
 /// The radio replies only after a complete line. Interleave each transmitted
 /// byte with contact checks and sensor sampling, even if TXE stays low.
@@ -16,7 +25,7 @@ impl Reply {
     #[inline(never)]
     pub fn service(
         &mut self,
-        radio: &Uart,
+        radio: &mut Buffered,
         link: &mut Link,
         reports: &mut Reports<Appliance<SegmentPanel>>,
         now: u64,
@@ -27,13 +36,17 @@ impl Reply {
             return;
         }
         self.pending = match radio.receive() {
-            Some(byte) => inputs.receive_radio(link, reports, byte, now, state),
-            None => reports.poll(link, now, state),
+            Ok(Some(byte)) => inputs.receive_radio(link, reports, byte, now, state),
+            Ok(None) => reports.poll(link, now, state),
+            Err(_) => {
+                link.receive_error();
+                None
+            }
         };
         self.offset = 0;
     }
 
-    fn sending(&mut self, radio: &Uart) -> bool {
+    fn sending(&mut self, radio: &Buffered) -> bool {
         let Some(frame) = &self.pending else {
             return false;
         };

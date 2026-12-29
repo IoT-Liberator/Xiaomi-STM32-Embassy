@@ -38,7 +38,7 @@ fn fixture(indexed: bool) -> Vec<u8> {
 fn exercise(id: &str) {
     let indexed = id == "rmb1";
     let mut b = start(id);
-    let stack = Stack::mark(&mut b.mcu, 0x2000_00c0, 0x2000_2000);
+    let stack = Stack::mark(&mut b.mcu, super::STACK_BASE, 0x2000_2000);
     let mut expected = fixture(indexed);
     b.ee.borrow_mut().load(&expected);
     run(&mut b, 3000);

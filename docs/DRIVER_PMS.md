@@ -15,14 +15,14 @@ candidate. Pin configuration cannot establish a physical TX connection.
 | [4](PINMAP_MB5.md) | UART4 PC10/PC11 | PA15 low for 1.1 s, retained timing | `3:4` | `91:10…15` |
 | [4 Pro](PINMAP_VB4.md) | USART2 PA2/PA3 | PA1 low for 1.1 s, retained timing | `3:4` | `91:10…15`, coarse index `3:8`, air band `3:9` |
 | [Smartmi](PINMAP_ZA1.md) | UART4 PC10/PC11 | None | `3:6` | `91:10…15`, separate [gas sensor](DRIVER_TH.md#smartmi-gas-compensation) |
-| [3C](PINMAP_MB4.md) | USART2 PA2/PA3 | None | `3:4` | `91:10–12`, `91:14–15`, simulation only |
-| [3C revision A](PINMAP_MB4A.md) | USART2 PA2/PA3 | None | `3:4` | `91:10–12`, `91:14–15`, simulation only |
-| [4 Lite](PINMAP_RMB1.md) | USART1 PA9/PA10 | None | `3:4` | `91:10–12`, `91:14–15`, simulation only |
+| [3C](PINMAP_MB4.md) | USART2 PA2/PA3 | None | `3:4` | `91:10…15` |
+| [3C revision A](PINMAP_MB4A.md) | USART2 PA2/PA3 | None | `3:4` | `91:10…15` |
+| [4 Lite](PINMAP_RMB1.md) | USART1 PA9/PA10 | None | `3:4` | `91:10…15` |
 
 Service 91 publishes the [available channels](MIIO_EXTENSIONS.md#particle-readings)
-on all eight profiles. On the OLED profiles it also exposes H43 serial data
-and [diagnostic snapshots and capture](PARTICLE_DIAGNOSTICS.md). The segment
-profiles expose no serial property and send extension notifications only
+on all eight profiles, including the H43 serial after successful identification.
+OLED boards also support [diagnostic snapshots and capture](PARTICLE_DIAGNOSTICS.md).
+The segment profiles send extension notifications only
 after a [`91:1` probe](MIIO_EXTENSIONS.md#segment-panel-profiles).
 The segment displays have no secondary bar. Auto still uses the index locally.
 The two 3C revisions have separate board maps. Neither uses PA8 as a recovery

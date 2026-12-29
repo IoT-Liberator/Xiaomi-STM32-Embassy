@@ -1,7 +1,9 @@
 # Installation, restoration and release
 
 This procedure covers the five OLED profiles only. The 3C and 4 Lite
-[simulation targets](../sim/cortexsim/firmware/segmented/README.md) cannot be packaged or installed.
+[development transfers](BUILD_TARGETS.md#outputs) are unsigned CI artifacts.
+Their bootloaders and recovery paths remain unqualified. They are excluded
+from installer catalogs and releases.
 Keep the original controller firmware on those devices.
 
 The controller has no way to load a file by itself. The Wi-Fi processor sends it over

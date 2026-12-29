@@ -184,3 +184,40 @@ fn auto_consumes_the_external_request_and_retires_it_on_peer_loss() {
         assert_eq!(peer.advance(100), 0);
     }
 }
+
+#[test]
+fn a_uart_gap_cannot_expose_an_apparently_valid_power_command() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        let line = b"down set_properties 2 1 true";
+        for gap in 0..=line.len() {
+            let mut peer = Peer::new(profile);
+            peer.advance(200);
+            assert_eq!(peer.link.poll(peer.now).unwrap().as_bytes(), b"get_down\r");
+            for &byte in &line[..gap] {
+                assert!(
+                    peer.inputs
+                        .receive_radio(
+                            &mut peer.link,
+                            &mut peer.reports,
+                            byte,
+                            peer.now,
+                            &mut peer.unit
+                        )
+                        .is_none()
+                );
+            }
+            peer.link.receive_error();
+            assert!(
+                peer.line(std::str::from_utf8(&line[gap..]).unwrap())
+                    .is_none()
+            );
+            assert!(!peer.unit.settings().power);
+            // The bad line had no reply. A complete line inside the same
+            // pending downlink can be accepted again after the delimiter.
+            assert_eq!(
+                peer.line("down get_properties 2 1").unwrap().as_bytes(),
+                b"result 2 1 0 false\r"
+            );
+        }
+    }
+}

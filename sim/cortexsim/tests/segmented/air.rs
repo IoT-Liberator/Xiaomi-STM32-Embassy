@@ -42,6 +42,16 @@ fn running_image(b: &mut ProductBoard, id: &str) {
     if let Ok(expected) = std::env::var("SIM_VERSION") {
         assert_eq!(version, expected);
     }
+    if let Ok(expected) = std::env::var("SIM_BUILD") {
+        assert_eq!(
+            build,
+            if expected.is_empty() {
+                "00000000"
+            } else {
+                &expected
+            }
+        );
+    }
     assert_eq!(build.len(), 8);
     assert!(build
         .bytes()
@@ -50,7 +60,13 @@ fn running_image(b: &mut ProductBoard, id: &str) {
 
 fn exercise(id: &str) {
     let mut b = start(id);
-    let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_00c0, 0x2000_2000);
+    let stack = particle_uart::Stack::mark(&mut b.mcu, super::STACK_BASE, 0x2000_2000);
+    let icr = if id == "rmb1" {
+        0x4000_4420
+    } else {
+        0x4001_3820
+    };
+    b.mcu.sys.watch_writes(Some((icr, icr + 4)));
     let peer = sensor_peer(&mut b, id);
     run(&mut b, 3600);
     running_image(&mut b, id);
@@ -160,5 +176,67 @@ fn exercise(id: &str) {
     sensor.board.set_guard(true);
     run(sensor.board, 20);
     assert_eq!(sensor.board.fan.borrow().clock_hz(), 0);
+    assert!(
+        sensor
+            .board
+            .mcu
+            .sys
+            .take_watched_writes()
+            .iter()
+            .all(|(_, _, flags)| flags & 15 == 0),
+        "radio UART error while running Auto"
+    );
     stack.report(id, &sensor.board.mcu);
+}
+
+mod dma_overrun {
+    use super::*;
+    use cortexsim_core::cpu::Memory;
+
+    #[test]
+    fn mb4() {
+        lost_prefix("mb4", 8);
+    }
+    #[test]
+    fn mb4a() {
+        lost_prefix("mb4a", 8);
+    }
+    #[test]
+    fn rmb1() {
+        lost_prefix("rmb1", 16);
+    }
+
+    // Two full turns of the RX buffer can leave the producer cursor exactly
+    // where it started. The untrusted suffix alone looks like a power SET.
+    fn lost_prefix(id: &str, shift: u32) {
+        let mut b = start(id);
+        run(&mut b, 3600);
+        let wire = format!("{}down set_properties 2 1 true", "x".repeat(64));
+        b.host.queue.push_back(wire.clone());
+        for _ in 0..100 {
+            run(&mut b, 20);
+            if b.host.sent.last().is_some_and(|(_, sent)| sent == &wire) {
+                break;
+            }
+        }
+        let (at, sent) = b.host.sent.last().unwrap();
+        assert_eq!(sent, &wire);
+        let end = at * 1_000_000 + 5_600_000;
+        // Hold only the CPU in the simulator's idle loop. The USART and
+        // DMA continue at 115200 baud. 64 bytes arrive before the first
+        // 'd' completes. The 20 ms safety deadline remains armed.
+        let saved = b.mcu.cpu.regs;
+        assert_eq!(b.mcu.cpu.it_n, 0);
+        b.mcu.cpu.regs.r[15] = 0x0800_0101;
+        assert_eq!(b.run_until_ns(end), cortexsim_core::mcu::Stop::Reached);
+        b.mcu.cpu.regs = saved;
+        assert_eq!((b.mcu.mem.read32(0x4002_0000) >> shift) & 6, 6);
+        run(&mut b, 50);
+        assert_eq!(b.fan.borrow().run_episodes, 0);
+        ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
+        assert_eq!(b.fan.borrow().run_episodes, 0);
+        ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+        run(&mut b, 200);
+        assert!(b.fan.borrow().clock_hz() > 0);
+    }
 }

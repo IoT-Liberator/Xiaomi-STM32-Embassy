@@ -10,6 +10,15 @@ exercised with CortexSim's STM32F030C8 model. The observed application vector
 base is `0x08002000`, and the simulated controller uses a nominal 48 MHz system
 clock from HSI/2 and PLL ×12. The fitted MCU and package still need inspection.
 
+## Temperature display
+
+In CortexSim, application 0058 displayed 22 at setting `14:1 = 1` and 71
+at `14:1 = 2` for the same sample. The `3:7` response stayed at 22 °C.
+The [renderer](../mcu/apps/purifier/src/segment_display.rs) converts the whole
+Celsius value with integer truncation. It leaves values outside two digits
+blank. In the same experiment the reference digits wrapped 100 to 00.
+The temperature unit annunciator and the physical sign remain unconfirmed.
+
 ## Routes
 
 UART directions are relative to the MCU. Both links use 8N1. I²C addresses

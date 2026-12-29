@@ -168,6 +168,13 @@ impl<P: Handshake> Session<P> {
         }
     }
 
+    /// A lost character could turn a malformed SET into a different valid
+    /// command. Discard its entire line, including any prefix already received.
+    pub fn receive_error(&mut self) {
+        self.len = 0;
+        self.discard_line = true;
+    }
+
     /// Feed one radio UART byte. Only complete CR-terminated lines are interpreted.
     /// A handler for a different model cannot service this session.
     /// A returned response belongs to the current exchange and should be sent before polling.

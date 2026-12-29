@@ -21,8 +21,8 @@ device loader or actuator driver. Never convert the probe to a device image.
 
 ## Where the simulation boundary lies
 
-* [Clock and GPIO](../stm32f030/mod.rs) select 48 MHz from HSI/2 × 12. The
-  [radio](../stm32f030/uart.rs) uses the profile's pins, alternate function and baud
+* [Clock and GPIO](../../../../mcu/boards/stm32f0-wiring/peripherals/mod.rs) select 48 MHz from HSI/2 × 12. The
+  [radio](../../../../mcu/boards/stm32f0-wiring/peripherals/uart.rs) uses the profile's pins, alternate function and baud
   rate. The peer checks the resulting registers separately, since passing bytes
   through a simulated USART alone does not establish correct pin selection.
 * The runner advances protocol time explicitly. Serial transmission takes

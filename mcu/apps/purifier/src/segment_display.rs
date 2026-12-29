@@ -43,8 +43,15 @@ impl Appliance<SegmentPanel> {
         if three_wire {
             frame.level = if s.brightness == 2 { 3 } else { 1 };
             if let Some((temp, rh)) = self.io.climate {
-                if (0..100).contains(&temp) {
-                    digits(temp as u16, &mut masks[3..5]);
+                // The digit controller converts whole °C with truncation.
+                // Leave out-of-range values blank instead of dropping hundreds.
+                let degrees = if self.io.temperature_unit == 2 {
+                    i32::from(temp) * 9 / 5 + 32
+                } else {
+                    i32::from(temp)
+                };
+                if (0..100).contains(&degrees) {
+                    digits(degrees as u16, &mut masks[3..5]);
                 }
                 digits(u16::from(rh.min(99)), &mut masks[5..]);
             }
