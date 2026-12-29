@@ -5,7 +5,7 @@
 The five OLED profiles expose the same diagnostic session. Read the last
 accepted frame or record the particle UART before the production decoder
 sees it. The sensor task remains the only UART owner. The 3C and 4 Lite
-simulation images omit the capture buffer and diagnostic properties.
+boards have 8 KiB SRAM and omit the capture buffer and diagnostic properties.
 
 **The current ESP32 supports passive diagnostics only.** Its UART carries
 no evidence of the RPC origin. The MCU rejects raw writes, identification,

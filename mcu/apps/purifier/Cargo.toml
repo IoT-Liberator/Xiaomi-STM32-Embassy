@@ -49,9 +49,9 @@ drv-ssd1327.workspace = true
 workspace = true
 
 # One selector per product. Products can share the same purifier-boards feature.
-# xtask passes the selector as a feature. build.rs resolves Model::hardware
-# from ../../crates/purifier-models/src/lib.rs. src/model.rs binds the exact
-# product identity used by the running application.
+# build.rs resolves Target from ../../crates/purifier-models/src/lib.rs.
+# OLED builds select hardware and bind MODEL in src/model.rs. The Cortex-M0
+# runtime selects its pin map and radio identity in src/runtime/segments/mod.rs.
 [features]
 firmware = []
 segments = ["firmware", "dep:drv-sht4x", "dep:stm32f0-wiring", "dep:slot-image", "dep:purifier-storage"]

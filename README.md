@@ -89,11 +89,14 @@ peripheral in [drivers/](mcu/boards/purifier-boards/src/drivers/).
 
 Run `cargo xtask sim --board mb4` from `mcu/` to build the complete unsigned
 [transfer](docs/IMAGE_FORMAT.md) and boot its application in [CortexSim](sim/cortexsim/firmware/segmented/README.md).
+The [packer](mcu/xtask/src/product.rs) checks the board identity, vectors and limits.
 The [reset entry](mcu/apps/purifier/src/runtime/segments/boot.rs) routes exceptions through
 SRAM on the 48 MHz Cortex-M0. The [linker map](mcu/apps/purifier/segments.x)
 leaves the first 8 KiB outside the application. The original loader is unknown,
 so these boards refuse MCU update commands. The [scenarios](sim/cortexsim/tests/segmented.rs)
-exercise normal operation, motor protection and settings recovery.
+exercise normal operation and settings recovery. [Deadline and restart tests](sim/cortexsim/tests/segmented/protection.rs)
+exercise motor protection. The [defect runner](mcu/xtask/src/defects/segmented.rs)
+checks that deliberately broken builds fail for the expected reason.
 
 The [fan and humidifier firmware](sim/cortexsim/firmware/fan_humidifier/README.md)
 shares the [STM32F030 clock, GPIO and UART](mcu/boards/stm32f0-wiring/peripherals/)
@@ -161,8 +164,9 @@ requires the exact selector `mb5r` in the pinned simulator.
 | Responsibility | Edit points |
 | --- | --- |
 | Firmware | Registry, [feature](mcu/apps/purifier/Cargo.toml), [model binding](mcu/apps/purifier/src/model.rs) and [MIIO identity](mcu/crates/profiles/src/wire.rs) |
-| Regression scenarios | [Independent profile](sim/cortexsim/tests/harness/profile.rs), [function table](sim/cortexsim/tests/functions/model_expectations.md) and [CI matrix](.github/workflows/cortexsim.yml) |
-| UART comparison | [Image selection](sim/comparison/build.sh), [test registration](sim/comparison/purifiers/main.rs), [reference pins](sim/comparison/purifiers.txt) and [independent expectations](sim/comparison/purifiers/profiles.rs) |
+| Regression scenarios | [Independent profile](sim/cortexsim/tests/harness/profile.rs), [function table](sim/cortexsim/tests/functions/model_expectations.md) and [CortexSim matrix](.github/workflows/cortexsim.yml) |
+| Build and artifacts | [Rust workflow](.github/workflows/rust.yml) build loop and ELF upload paths |
+| UART comparison | [Test registration](sim/comparison/purifiers/main.rs), [reference pins](sim/comparison/purifiers.txt) and [independent expectations](sim/comparison/purifiers/profiles.rs) |
 | [New hardware design](mcu/boards/purifier-boards/src/board/) | Confirm the memory map, loader, wiring, peripheral configuration and safe outputs before selecting a board |
 | [Output profiles](mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |
 
@@ -170,8 +174,8 @@ requires the exact selector `mb5r` in the pinned simulator.
 
 - **[AutoCurve](docs/AUTO_CURVE.md)** runs on all seven purifiers with the
   factory radio or without a host. PM2.5 sets the continuous target. A fresh
-  coarse index can raise it. On OLED boards, [TVOC](docs/DRIVER_TH.md)
-  can also raise demand from a local sensor or a bound source in ppb.
+  coarse index can raise it. [TVOC](docs/DRIVER_TH.md) can also raise
+  demand from a fitted local sensor or a negotiated [external source](docs/EXTERNAL_AIR.md) in ppb.
   Each motor retains its calibrated speeds.
   Sleep starts at minimum. OLED hosts can tune the two curves independently.
 - **[One display](docs/UI_GALLERY.md)** for all five OLED models. Icons follow what the
@@ -236,7 +240,7 @@ cargo xtask sim --board meb1
 ```
 
 `sim` packs the image, prints its SHA-256 and runs the scenarios of the board on
-that file with a simulated MIIO peer. On all five boards, the
+that file with a simulated MIIO peer. On all five OLED boards, the
 [startup test](sim/cortexsim/tests/startup.rs) checks the selected vector
 tables and recovery from an inconsistent EEPROM read. The
 [particle test](sim/cortexsim/tests/particles.rs) checks that a corrupt

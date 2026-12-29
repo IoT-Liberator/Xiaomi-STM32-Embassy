@@ -113,8 +113,9 @@ units. The direct RPM layout stores a little-endian CRC-16/XMODEM after each
 value. The indexed layout stores individual bytes. Boot defaults to Off and
 unlocked. Two matching reads and valid fields allow restoration before the first
 local or radio change. Invalid records remain untouched. Each changed value is
-read back after programming. The [tests](../../tests/segmented/storage.rs) cover
-startup races and delayed programming. Filter counters, power and lock bytes
+read back after programming. The [host tests](../../../../mcu/crates/purifier-storage/src/segmented/tests.rs)
+exercise concurrent startup commands and [local key priority](../../../../mcu/apps/purifier/src/segment_keys.rs). [CortexSim](../../tests/segmented/storage.rs)
+checks inconsistent reads and delayed programming. Filter counters, power and lock bytes
 are preserved. An original controller can restore its own saved power request.
 
 ## Deliberate defects
@@ -136,5 +137,5 @@ Only the unmodified workspace can pack transfers. The fault runner uses ELFs.
 | Auto timing | [Local Auto](../../../../docs/AUTO_CURVE.md) follows fresh samples until the mean is valid. The fan timer buffers period changes while running. The 3C radio warm-up affects reporting only. |
 | Safety | The simulated controller inhibits the clock on the open contact and latches missing feedback after six seconds. This is a conservative test policy. The SysTick stop requires unmasked interrupts. Confirm signal polarity, time limits, speed scaling, stop behaviour, watchdog and reset handling on a bench. |
 | Segment display | Digit frames and the observed mode indicators are exercised. Controller part numbers, all icon meanings, buzzer patterns, brightness transitions and physical key behaviour still need qualification. |
-| State | Only the mapped preferences below are persisted. Physical EEPROM timing, endurance and unobserved data remain unknown. |
+| State | Only the mapped preferences above are persisted. Physical EEPROM timing, endurance and unobserved data remain unknown. |
 | Loader and recovery | The reference files contain applications. They cannot establish actual loader entry, partition ownership, installation, backup or rollback. The unsigned [applications](../../../../docs/IMAGE_FORMAT.md) are development artifacts. Retain the manufacturer's firmware on the device. |

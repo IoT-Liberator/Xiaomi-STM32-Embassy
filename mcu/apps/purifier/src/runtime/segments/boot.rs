@@ -1,5 +1,5 @@
-//! Cortex-M0 boot and motor deadline. The original loader occupies the first
-//! 8 KiB. No unverified loader markers are written. See segments.x and
+//! Cortex-M0 boot and motor deadline. The observed application starts 8 KiB into
+//! flash. The preceding region is outside the available images. No unverified loader markers are written. See segments.x and
 //! tests/segmented.rs for the transfer layout and interrupted-loop tests.
 use super::registers::{RCC, read, update, write};
 use purifier_core::boot::{tagged, untagged};
@@ -46,13 +46,14 @@ pub fn route_vectors() {
 // A single aligned store updates the checked word between the DMA ring and
 // the stack. The loader's use of SRAM still needs physical qualification.
 unsafe extern "C" {
-    static _motor_latch: u32;
+    static mut _motor_latch: u32;
 }
 const LATCH_TAG: u16 = u16::from_be_bytes(*b"FG");
 
 pub fn save_motor_latch(latched: bool) {
+    // Only the foreground motor owner updates this linker-reserved SRAM word.
     write(
-        core::ptr::addr_of!(_motor_latch) as u32,
+        core::ptr::addr_of_mut!(_motor_latch) as u32,
         tagged(LATCH_TAG, u8::from(latched)),
     );
 }

@@ -6,6 +6,7 @@ use miot_session::{
     ReportPlan, Schedule, StartupPoll,
 };
 use purifier_core::RpmMeter;
+use purifier_profiles::segmented::{direct, indexed};
 
 #[derive(Clone)]
 pub(crate) struct Telemetry {
@@ -69,8 +70,8 @@ impl Appliance<SegmentPanel> {
         };
         if self.indexed() {
             schedule.startup_poll = Some(StartupPoll {
-                first_ms: 50,
-                interval_ms: 510,
+                first_ms: indexed::FIRST_POLL_MS,
+                interval_ms: indexed::EARLY_POLL_MS,
             });
             schedule.startup = &[Query::Country];
             schedule.metadata = Some(MetadataCadence {
@@ -85,13 +86,13 @@ impl Appliance<SegmentPanel> {
                 &[Query::Poll, Query::Mac]
             };
             schedule.check_online = true;
-            schedule.clock_interval_ms = 30_000;
+            schedule.clock_interval_ms = direct::CLOCK_INTERVAL_MS;
             schedule.metadata = Some(MetadataCadence {
-                poll_delay_ms: 80,
-                clock_reply_ms: 100,
+                poll_delay_ms: direct::METADATA_POLL_MS,
+                clock_reply_ms: direct::CLOCK_REPLY_MS,
                 keep_scheduled_poll: false,
             });
-            schedule.report_poll_ms = Some(60);
+            schedule.report_poll_ms = Some(direct::REPORT_POLL_MS);
         }
         Link::with_schedule(self.identity(), schedule)
     }
@@ -145,7 +146,7 @@ impl Appliance<SegmentPanel> {
         // The 4 Lite advertises a start after settling. The actual motor and
         // direct reads continue to follow the controller without this delay.
         let settle_ms = if !on && self.indexed() {
-            20
+            indexed::POWER_OFF_REPORT_MS
         } else {
             self.io.board.protocol.power_on_report_ms
         };
@@ -181,7 +182,11 @@ impl Appliance<SegmentPanel> {
     }
 
     pub(crate) fn notifications(&self) -> Fields {
-        let fields = if self.indexed() { LITE } else { THREE_C };
+        let fields = if self.indexed() {
+            INDEXED_FIELDS
+        } else {
+            DIRECT_RPM_FIELDS
+        };
         let split = fields.len() - PARTICLE_FIELDS;
         match (self.reports_enabled(), self.extension_active()) {
             (false, false) => &[],
@@ -200,7 +205,7 @@ impl Appliance<SegmentPanel> {
         }
         if !self.reports_enabled() {
             // Only the Lite protocol suppresses its factory prefix offline.
-            plan.field_offset = (LITE.len() - PARTICLE_FIELDS) as u8;
+            plan.field_offset = (INDEXED_FIELDS.len() - PARTICLE_FIELDS) as u8;
             return self.extension_active().then_some(plan);
         }
         let indexed = self.indexed();
@@ -216,9 +221,9 @@ impl Appliance<SegmentPanel> {
             // The snapshot is the shared prefix. Status and countdown
             // are sent on changes only.
             plan.include = if indexed {
-                &LITE[..LITE.len() - PARTICLE_FIELDS - 3]
+                &INDEXED_FIELDS[..INDEXED_FIELDS.len() - PARTICLE_FIELDS - 3]
             } else {
-                &THREE_C[..THREE_C.len() - PARTICLE_FIELDS - 1]
+                &DIRECT_RPM_FIELDS[..DIRECT_RPM_FIELDS.len() - PARTICLE_FIELDS - 1]
             };
         } else if self.settings().power && !confirmed.settings().power {
             if indexed {
@@ -226,15 +231,15 @@ impl Appliance<SegmentPanel> {
                 plan.follow_up = Some(FollowUpPlan {
                     fields: FILTER,
                     timing: if self.io.telemetry.filter_after_poll {
-                        FollowUpTiming::AfterDownlink(40)
+                        FollowUpTiming::AfterDownlink(indexed::FILTER_DELAY_MS)
                     } else {
-                        FollowUpTiming::AfterAck(40)
+                        FollowUpTiming::AfterAck(indexed::FILTER_DELAY_MS)
                     },
                     // When a filter report falls in the initial poll window, the
                     // reference confirms the group again. Each frame has its own ACK.
                     confirmation: Some(PollConfirmation {
-                        overlap_ms: 60,
-                        interval_ms: 240,
+                        overlap_ms: indexed::FILTER_OVERLAP_MS,
+                        interval_ms: indexed::FILTER_REPEAT_MS,
                     }),
                 });
             } else {
@@ -252,7 +257,7 @@ const PARTICLE_FIELDS: usize = PARTICLE_REPORT_IDS.len();
 macro_rules! reports {
     ($($field:expr,)*) => {&[$($field,)* PARTICLE_REPORT_IDS[0], PARTICLE_REPORT_IDS[1]]};
 }
-const THREE_C: Fields = reports![
+const DIRECT_RPM_FIELDS: Fields = reports![
     (2, 1),
     (2, 4),
     (9, 3),
@@ -265,7 +270,7 @@ const THREE_C: Fields = reports![
     (7, 2),
     (9, 4),
 ];
-const LITE: Fields = reports![
+const INDEXED_FIELDS: Fields = reports![
     (2, 1),
     (2, 4),
     (3, 4),

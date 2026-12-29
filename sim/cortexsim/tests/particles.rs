@@ -136,8 +136,8 @@ mod standby {
     } }
 }
 
-/// Only the OLED controllers currently have the extended MIIO link.
-/// All five use a synthetic companion on the emulated radio UART.
+/// The five OLED controllers support eight sources and source pages.
+/// The one-slot UART cases are in segmented/air.rs.
 #[path = "particles/external_air.rs"]
 mod external_air;
 #[path = "particles/source_display.rs"]

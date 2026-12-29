@@ -1,7 +1,8 @@
 //! All purifier builds share this entry and Appliance in lib.rs.
 //! Cortex-M0 boards use runtime/segments/mod.rs and the same motor demand logic.
 //! `apps/purifier/build.rs` resolves the Cargo feature
-//! to a product, then sets `cfg(hardware)` for that product's board.
+//! to a product. OLED builds use `cfg(hardware)`. The polling adapter
+//! selects its board map in runtime/segments/mod.rs and links with segments.x.
 //! The 3H loader enters through boot/slot_entry.rs before main. Its linker
 //! map is boards/purifier-boards/memory.x. Other maps come from build.rs.
 //! Every OLED board passes through runtime/ports.rs for startup and task ownership.

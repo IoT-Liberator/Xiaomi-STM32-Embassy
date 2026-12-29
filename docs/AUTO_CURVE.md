@@ -70,8 +70,8 @@ thresholds are controller settings for evaluation with activated carbon
 filters. They do not establish exposure limits or gas removal performance.
 The [service 91 host](EXTERNAL_AIR.md) can disable or enable this contribution
 with the two-byte body `[2, 0]` or `[2, 1]` on `91:57` until reset.
-Filter tag availability has no effect on speed. Only OLED profiles have
-the external sensor transport. [Local gas sensing](DRIVER_TH.md#optional-gas-measurements)
+Filter tag availability has no effect on speed. The external sensor transport
+accepts one source on segment boards and eight on OLED boards. [Local gas sensing](DRIVER_TH.md#optional-gas-measurements)
 is available on Smartmi and on Elite if a compatible sensor answers at
 startup. The presence of a gas sensor on Elite remains unconfirmed.
 

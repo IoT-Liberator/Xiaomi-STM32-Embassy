@@ -214,27 +214,30 @@ the TSV exchange. They cover peer loss, channel expiry, two-way sharing,
 sensor replacement, protected screens and the eight-slot limit. No Matter
 fabric, subscription, ACL or ESP32 radio task runs in those tests.
 
-On the 0.9.5 segment display builds the [packed source tests](../sim/cortexsim/tests/segmented/air.rs)
-exercise one slot. The [storage workload](../sim/cortexsim/tests/segmented/storage.rs)
-left 340, 340 and 348 bytes untouched on mb4, mb4a and rmb1 respectively after
-reserving 192 bytes for vectors. These are measurements of one development build
-with the key tone, storage and external air enabled. Recheck after relinking.
-The table below predates the polled external source implementation.
+The [packed source tests](../sim/cortexsim/tests/segmented/air.rs) exercise
+one slot on the segment controllers. A local run of the build below left
+272, 272 and 280 bytes untouched on mb4, mb4a and rmb1 respectively.
+The bottom 228 bytes are excluded from that measurement. They hold 48
+remapped vector words, the 32-byte radio DMA buffer and the motor latch.
+Recheck stack writes after relinking.
 
-For the [measured build](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/tree/2d00121b9b578305c8f0e57a24d9cf46a6fcfbed),
-ELF text plus initialized data gives the flash footprint below. Static
-RAM counts initialized data and BSS. Execution stack is separate.
+The [0.9.5 development build](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/tree/605707d2d318ce8c4b71d20454ad30efc5388ad6)
+produced the following [CI artifacts](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/actions/runs/52585407785).
+Use `llvm-size -A` on each ELF. Flash counts sections in application flash
+and the initializer for `.data`. Static RAM counts all sections in SRAM,
+including `.reserved` or `.uninit`. The execution stack and transfer padding
+are separate. The exact byte counts can vary with the build identifier.
 
 | Profile | Flash bytes | Static RAM bytes | External slots |
 | --- | ---: | ---: | ---: |
-| 3H mb3 | 199320 | 36616 | 8 |
-| Elite meb1 | 210632 | 30092 | 8 |
-| 4 mb5 | 207620 | 29416 | 8 |
-| 4 Pro vb4 | 207964 | 29416 | 8 |
-| Smartmi za1 | 208456 | 30796 | 8 |
-| 3C mb4 | 41880 | 0 | 0 |
-| 3C mb4a | 41872 | 0 | 0 |
-| 4 Lite rmb1 | 42756 | 0 | 0 |
+| 3H mb3 | 203192 | 36632 | 8 |
+| Elite meb1 | 213268 | 30600 | 8 |
+| 4 mb5 | 206120 | 29680 | 8 |
+| 4 Pro vb4 | 206332 | 29680 | 8 |
+| Smartmi za1 | 208556 | 31168 | 8 |
+| 3C mb4 | 55916 | 228 | 1 |
+| 3C mb4a | 55908 | 228 | 1 |
+| 4 Lite rmb1 | 56168 | 228 | 1 |
 
 For a new build, compare `llvm-size` with the stack write markers,
 executed and sleeping cycle counts and motor supervisor intervals from
@@ -242,7 +245,7 @@ executed and sleeping cycle counts and motor supervisor intervals from
 registration of eight sources, passive capture, page selection and a
 sensor change. The contact trip follows that window. On 3C and 4 Lite,
 the [numeric sessions](../sim/cortexsim/tests/segmented.rs) measure the
-Cubic exchanges instead. Those simulator images use the stack for state.
+Cubic exchanges and external air traffic. The polled controllers keep their state on the stack.
 A polled controller can execute continuously while waiting. Counts
 describe the simulated core and the specific workload. A stack marker
 records writes and cannot prove the maximum possible stack depth.

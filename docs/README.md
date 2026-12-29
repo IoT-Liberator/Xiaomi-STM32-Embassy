@@ -111,7 +111,7 @@ overlap code or vectors on the others.
 | MIIO | The text protocol on the serial link. The controller asks with `get_down`, the host answers with a command or `down none` |
 | `3:4`, `9:2` | A property, action or event of MIIO, as service and number. The same thing often has [another number on another model](MIIO_PARITY.md) |
 | Service 91, extension | [Additional properties](MIIO_EXTENSIONS.md), with a [compact subset](MIIO_EXTENSIONS.md#segment-panel-profiles) on 3C and 4 Lite. Unsolicited extension reports require a host that has read `91:1` and still answers |
-| Model selector | Build name for one of the packaged models: `mb3`, `meb1`, `mb5`, `vb4`, `za1` |
+| Model selector | Build name from the [eight controller profiles](BUILD_TARGETS.md) |
 | Board profile | Pin assignments and local input layout for a board. `mb4`, `mb4a` and `rmb1` select unsigned development builds |
 | Segment display | Panel that lights fixed digits and indicators. The 3C and 4 Lite applications drive it through the board's serial wiring |
 | Loader | The original program that runs first after a reset and starts the application. We never replace it |

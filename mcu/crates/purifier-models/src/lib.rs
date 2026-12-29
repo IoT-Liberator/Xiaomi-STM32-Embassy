@@ -31,7 +31,7 @@ use slot_image::{Error, crc, word};
 /// | Build output and MIIO profile | Exact `mb5r` selector |
 /// | `xtask sim` suites and `check_elf` register expectations | [Hardware::reference] → `mb5` |
 /// | Packed scenarios (`sim/cortexsim/tests/harness/image.rs`) | `reference_board_id()` → independent expected board → `mb5` |
-/// | Transfer comparison (`sim/comparison/purifiers/main.rs`) | `Product::by_id(self.id)` → exact `mb5r` in the pinned CortexSim registry |
+/// | Transfer comparison (`sim/comparison/purifiers/main.rs`) | `Product::by_id(self.selector)` → exact `mb5r` in the pinned CortexSim registry |
 ///
 /// The comparison must identify the right reference image and UART contract.
 /// An unknown transfer selector cannot fall back to the shared board.
@@ -54,7 +54,7 @@ use slot_image::{Error, crc, word};
 ///    the full MIIO name, bindings and speeds. Reuse proven data where equal.
 ///
 /// The envelope tests below exercise every selector in Target::all() as both writer
-/// and reader. Three files register the packed-image scenarios
+/// and reader. The following files register build and test coverage
 /// (relative to the repository root).
 ///
 /// * `sim/cortexsim/tests/harness/profile.rs` — add the expected board,
@@ -62,13 +62,14 @@ use slot_image::{Error, crc, word};
 /// * `sim/cortexsim/tests/functions/model_expectations.md` — add the column in ALL order. The executable
 ///   contract is compiled into `sim/cortexsim/tests/functions/main.rs` with `include_str!`.
 /// * `.github/workflows/cortexsim.yml` — add the selector to the batch matrix.
-///   Add its build loop entry and ELF path to `.github/workflows/rust.yml`.
 ///   The shared suites and register checks live in `mcu/xtask/src/sim.rs`
 ///   and `sim/cortexsim/examples/check_elf.rs`. Review the affected board
 ///   lists in `sim/cortexsim/defects/*.patch` before running mutations.
 ///
+/// * `.github/workflows/rust.yml` — add the build loop entry and ELF upload path.
+///
 /// The same batch runs the public UART comparison. It uses the product ID,
-/// even on shared hardware. Three files register a new product that reuses
+/// even on shared hardware. The following files register a new product that reuses
 /// existing packet plans. Verify each expectation against its own reference.
 ///
 /// * `sim/comparison/purifiers/main.rs` registers the exact test in stock_images!

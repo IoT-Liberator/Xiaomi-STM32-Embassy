@@ -14,6 +14,34 @@ pub enum PropertyLayout {
     Indexed,
 }
 
+/// Polling and report delays common to the direct RPM protocol.
+pub mod direct {
+    /// Time between clock requests.
+    pub const CLOCK_INTERVAL_MS: u64 = 30_000;
+    /// Clock reply timeout.
+    pub const CLOCK_REPLY_MS: u64 = 100;
+    /// Poll after a metadata response.
+    pub const METADATA_POLL_MS: u64 = 80;
+    /// Poll after sending a property report.
+    pub const REPORT_POLL_MS: u64 = 60;
+}
+
+/// Early command polls and separate filter reports in the indexed protocol.
+pub mod indexed {
+    /// The first command poll precedes the identity exchange.
+    pub const FIRST_POLL_MS: u64 = 50;
+    /// Poll cadence during the identity delay.
+    pub const EARLY_POLL_MS: u64 = 510;
+    /// Delay for the Off report. Drive inhibition remains immediate.
+    pub const POWER_OFF_REPORT_MS: u64 = 20;
+    /// Separate filter fields from the first status report.
+    pub const FILTER_DELAY_MS: u64 = 40;
+    /// Repeat filter fields if a command poll overlaps this window.
+    pub const FILTER_OVERLAP_MS: u64 = 60;
+    /// Delay before repeating the filter group.
+    pub const FILTER_REPEAT_MS: u64 = 240;
+}
+
 /// Radio parameters associated with a segmented-display purifier.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProtocolProfile {

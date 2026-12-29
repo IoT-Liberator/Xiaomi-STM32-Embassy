@@ -1,4 +1,4 @@
-//! Passive wiring observations for the STM32F0 simulation targets.
+//! Wiring data for the STM32F0 segment display controllers.
 
 use purifier_profiles::segmented::ProtocolProfile;
 

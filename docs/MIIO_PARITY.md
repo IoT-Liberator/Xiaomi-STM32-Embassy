@@ -8,9 +8,9 @@ share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables say what th
 firmware of each model answers. [Where the original does otherwise](#differences-from-the-original-firmware)
 is a table of its own.
 
-For the numeric 3C and 4 Lite profiles in CortexSim, see the
+For the numeric 3C and 4 Lite profiles, see the
 [segment radio exchange](LINK_SERVICE.md#line-exchange) and the
-[particle subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles).
+[segment subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles).
 
 Power writes change the requested state. A latched motor fault survives power writes
 and a processor reset. See [local restart](PANEL_INPUT.md) for panel controls.

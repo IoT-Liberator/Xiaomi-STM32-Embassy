@@ -1,10 +1,10 @@
-//! Each hardware design has one pin map. The 3C (mb4, mb4a) and 4 Lite (rmb1)
-//! maps are passive simulation profiles. Products with an installer image
-//! select the board feature in apps/purifier/Cargo.toml. See mb5.rs for the 4.
-//! A new electrical design starts with Hardware in `mcu/crates/purifier-models/src/lib.rs`.
+//! One pin map per electrical design. The product feature in
+//! apps/purifier/Cargo.toml selects the board independently of release status.
+//! See mb5.rs for an OLED board and mb4.rs for a segment panel.
+//! A new design starts at Target in `mcu/crates/purifier-models/src/lib.rs`.
 //! In this directory, a revision file such as `mb5.rs` declares wiring, clocks
 //! and startup levels. `pinout.rs` derives register handles, HAL pins and EXTI
-//! masks. `profile.rs` describes passive STM32F0 wiring for simulation.
+//! masks. `profile.rs` describes the wires used by the STM32F0 polling adapter.
 //! In the parent directory, `clocks/mod.rs` applies the clock settings and
 //! `init.rs` binds drivers in power and reset order. `resources/mod.rs` assigns
 //! peripheral ownership and `resources/motor.rs` applies the final interlock.

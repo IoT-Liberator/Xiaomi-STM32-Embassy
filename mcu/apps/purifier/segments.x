@@ -1,4 +1,4 @@
-/* Application only. Leave the OEM loader and unobserved flash outside
+/* Application only. Leave the first 8 KiB and unobserved flash outside
  * the padded executable untouched. The Cortex-M0 maps SRAM to address 0. */
 ENTRY(reset)
 MEMORY {
