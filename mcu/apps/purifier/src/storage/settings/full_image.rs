@@ -59,10 +59,8 @@ fn restore_settings(ctl: &mut purifier_core::Controller) -> (purifier_core::Sett
     (saved, favorite_requested)
 }
 
-/// Speeds from the stock values: the level speeds give sleep, the three manual levels and the
-/// Auto anchors, the favorite speed runs Favorite. Each
-/// is kept inside the motor range; speeds outside 300–2200 rpm, or a table that does not
-/// validate, leave the current one.
+/// Keep the unit's original levels for Sleep and Manual. Auto scales to
+/// the first and last RPM values. Invalid levels leave the current table intact.
 fn apply_speeds(ctl: &mut purifier_core::Controller, values: &link_service::EepromValues) {
     use purifier_core::SpeedTable;
     let Some(motor) = crate::motor::motor_params() else {
@@ -82,11 +80,9 @@ fn apply_speeds(ctl: &mut purifier_core::Controller, values: &link_service::Eepr
         return;
     }
     let mut raw = purifier_boards::speed_table();
-    raw.sleep_hz = hz(level[0]);
-    raw.manual_hz = [hz(level[1]), hz(level[3]), hz(level[4])];
-    raw.auto_hz = level.map(hz);
     raw.indicator_limits = purifier_core::indicator::mb3_pm25_limits(Some(values.aqi_good));
-    match SpeedTable::new(raw, motor) {
+    // Each level has passed the 300–2200 RPM check above.
+    match SpeedTable::from_level_rpm(raw, motor, level.map(|rpm| rpm as u16)) {
         Some(table) => ctl.set_table(Some(table)),
         None => defmt::warn!("nv: stored speeds do not make a valid table; kept the current one"),
     }

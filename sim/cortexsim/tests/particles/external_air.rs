@@ -147,15 +147,21 @@ impl Companion {
     }
 
     pub fn coarse_demand(&mut self) {
+        self.demand(2, 6, 4);
+    }
+
+    /// Check both the pre-ramp winner in RPM and the actual curve target
+    /// in the board's reporting units (whole clock Hz on the slot board).
+    #[track_caller]
+    fn demand(&mut self, source: u16, channel: u8, anchor: usize) {
         let demand = self.read(56);
-        assert_eq!(demand[..4], [1, 2, 0, 6], "the 4 Pro index must drive Auto");
-        // Index 39 occupies the fifth band. On 3H the historical 91:30
-        // anchors are whole clock Hz, whereas 91:56 always uses local RPM.
-        let (_, speeds) = self.board.anchors();
-        let rpm = if self.board.id == "mb3" {
-            speeds[4] * 4
+        let [lo, hi] = source.to_le_bytes();
+        assert_eq!(demand[..4], [1, lo, hi, channel], "wrong Auto input");
+        let speed = self.board.anchors().1[anchor];
+        let rpm = if self.board.expected().speed_per_hz == 1 {
+            speed * 4
         } else {
-            speeds[4]
+            speed
         };
         assert_eq!(i32::from(u16::from_le_bytes([demand[4], demand[5]])), rpm);
         assert_eq!(
@@ -167,7 +173,7 @@ impl Companion {
                 .unwrap()
                 .parse::<i32>()
                 .unwrap(),
-            speeds[4]
+            speed
         );
     }
 }
@@ -203,6 +209,87 @@ pub fn companion_vectors_keep_the_local_reading_private_to_its_sensor() {
             assert_ne!(value, "34", "recirculated the peer maximum");
         }
     }
+    assert_eq!(c.board.resets(), 0);
+}
+
+/// A standard binding reports one cluster at a time. Two masses from
+/// different endpoints cannot qualify, even when both are fresh.
+pub fn split_masses_share_only_their_overlapping_lifetimes() {
+    let mut c = Companion::connected();
+    c.observe(1, 1, 60_000, 1, &[34]);
+    c.observe(2, 1, 8_000, 4, &[80]);
+    let pm10 = c.board.now_ms();
+    c.set(57, &[1]);
+    c.winner(2, 2, 80);
+    c.set(53, &[3, 0, 6]);
+    assert_eq!(c.read(55)[1], 0, "combined two different sensors");
+
+    c.observe(2, 2, 60_000, 1, &[20]);
+    c.winner(0, 1, 34);
+    c.winner(6, 2, 39);
+    c.coarse_demand();
+    c.observe(2, 3, 60_000, 1, &[30]);
+    c.winner(6, 2, 32);
+    c.demand(2, 6, 3);
+    c.board.run(pm10 + 8100 - c.board.now_ms());
+    assert_eq!(c.read(55)[1], 0, "PM2.5 extended the life of PM10");
+    c.winner(0, 1, 34);
+
+    // Reversing the order reverses the expiry boundary too.
+    c.observe(2, 4, 6_000, 1, &[20]);
+    let fine = c.board.now_ms();
+    c.observe(2, 5, 60_000, 4, &[80]);
+    c.winner(6, 2, 39);
+    c.coarse_demand();
+    c.board.run(fine + 6100 - c.board.now_ms());
+    assert_eq!(c.read(55)[1], 0, "PM10 extended the life of PM2.5");
+    c.winner(2, 2, 80);
+    assert_eq!(c.board.get(91, 15), "-4004");
+    assert_eq!(c.board.resets(), 0);
+}
+
+/// PM1 and standalone PM10 remain visible even at concentrations far
+/// above the Auto range. Only the participating ppb channel changes RPM.
+pub fn binding_tvoc_respects_filter_selection_and_expiry() {
+    let mut c = Companion::connected();
+    c.register(3, 0x0e, "Air monitor");
+    c.observe(1, 1, 60_000, 1, &[20]);
+    c.observe(3, 1, 60_000, 0x0e, &[2000, 2000, 250]);
+    c.set(57, &[1]);
+    c.winner(1, 3, 2000);
+    c.winner(2, 3, 2000);
+    c.winner(3, 3, 250);
+    assert_eq!(c.read(54)[5], 0, "peer or warm-up value appeared as local");
+    c.demand(1, 0, 1);
+
+    for (seq, ppb, anchor) in [(2, 750, 2), (3, 1000, 3), (4, 1500, 4), (5, 2000, 5)] {
+        c.observe(3, seq, 60_000, 8, &[ppb]);
+        c.winner(3, 3, ppb.into());
+        c.demand(3, 3, anchor);
+    }
+    let before = c.board.clock();
+    c.board.run(3000);
+    assert!(c.board.clock() > before, "TVOC did not reach the motor");
+    assert_ne!(c.board.get(91, 16), "2000", "exported a peer as local");
+    c.set(57, &[2, 0]);
+    c.winner(3, 3, 2000);
+    c.demand(1, 0, 1);
+    c.observe(3, 6, 6_000, 8, &[2000]);
+    c.set(57, &[2, 1]);
+    c.demand(3, 3, 5);
+    c.board.run(6100);
+    c.demand(1, 0, 1);
+    let local = c.read(54);
+    assert_eq!(local[..4], [0, 3, 0, 0]);
+    if c.board.id == "za1" {
+        assert_eq!(local[5], 1, "native zero should be valid after warm-up");
+        assert_eq!(local[8..12], 0_i32.to_le_bytes());
+        c.winner(3, 0, 0);
+    } else {
+        assert_eq!(local[5], 0);
+        assert_eq!(c.read(55)[1], 0, "peer TVOC survived its TTL");
+    }
+    c.winner(1, 3, 2000);
     assert_eq!(c.board.resets(), 0);
 }
 

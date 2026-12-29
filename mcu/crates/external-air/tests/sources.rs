@@ -72,18 +72,18 @@ fn paired_mass_precedes_maximum_and_each_expiration_order_is_independent() {
 }
 
 #[test]
-fn a_new_partial_observation_breaks_the_pair_even_if_the_sequences_match_later() {
+fn partial_observations_recompute_only_with_the_same_live_producer() {
     let mut s = sources();
     s.observe(0, pair(2, 5, 20, 80, 2000)).unwrap();
     let mut update = report(2, 6, 3000, [None, None, None, Some(Valid(123)), None, None]);
     s.observe(100, update).unwrap();
     assert_eq!(s.effective(Coarse, 1999).unwrap().value, 39);
     s.observe(300, fine(2, 6, 29, 1000)).unwrap();
-    assert_eq!(s.effective(Coarse, 300), None);
+    assert_eq!(s.effective(Coarse, 300).unwrap().value, 33);
     assert_eq!(s.effective(Pm10, 300).unwrap().value, 80);
     update.values = [None, None, Some(Valid(200)), None, None, None];
     s.observe(300, update).unwrap();
-    assert_eq!(s.effective(Coarse, 300), None);
+    assert_eq!(s.effective(Coarse, 300).unwrap().value, 100);
     assert_eq!(s.effective(Tvoc, 300).unwrap().value, 123);
     s.observe(305, pair(2, 7, 30, 30, 100)).unwrap();
     assert_eq!(s.effective(Coarse, 305).unwrap().value, 1);
@@ -292,7 +292,64 @@ fn temporarily_withdrawn_channels_keep_their_sequence_until_source_removal() {
     assert_eq!(s.reading(2, Pm25, 2).remaining_ms, 999);
     s.observe(3, total(0)).unwrap();
     assert_eq!(s.reading(2, Pm10, 3).valid(), Some(80));
-    assert_eq!(s.effective(Coarse, 3), None);
+    assert_eq!(s.effective(Coarse, 3).unwrap().value, 39);
     s.observe(4, pair(2, 1, 20, 80, 2000)).unwrap();
     assert_eq!(s.effective(Coarse, 4), Some(Winner { id: 2, value: 39 }));
+}
+
+#[test]
+fn staggered_matter_reports_overlap_until_either_deadline_without_renewal() {
+    for reverse in [false, true] {
+        let mut s = sources();
+        let fine = fine(2, 1, 20, 66_000);
+        let total = report(
+            2,
+            9,
+            66_000,
+            [None, None, Some(Valid(80)), None, None, None],
+        );
+        let (first, second) = if reverse {
+            (total, fine)
+        } else {
+            (fine, total)
+        };
+        s.observe(0, first).unwrap();
+        assert_eq!(s.effective(Coarse, 0), None);
+        s.observe(5000, second).unwrap();
+        let index = s.reading(2, Coarse, 5000);
+        assert_eq!(index.valid(), Some(39));
+        assert_eq!((index.age_ms, index.remaining_ms), (5010, 61_000));
+        assert_eq!(s.observe(60_000, first), Err(Error::Duplicate));
+        assert_eq!(s.reading(2, Coarse, 65_999).valid(), Some(39));
+        assert_eq!(s.reading(2, Coarse, 66_000).state, State::Expired);
+        assert_eq!(s.effective(Coarse, 66_000), None);
+    }
+}
+
+#[test]
+fn refreshed_fine_channel_never_renews_total_and_invalidations_are_immediate() {
+    let mut s = sources();
+    s.observe(0, fine(2, 1, 20, 66_000)).unwrap();
+    s.observe(
+        5000,
+        report(
+            2,
+            1,
+            66_000,
+            [None, None, Some(Valid(80)), None, None, None],
+        ),
+    )
+    .unwrap();
+    s.observe(30_000, fine(2, 2, 30, 66_000)).unwrap();
+    assert_eq!(s.reading(2, Coarse, 30_000).valid(), Some(32));
+    assert_eq!(s.reading(2, Coarse, 71_000).valid(), None);
+    for (seq, v) in [(2, Null), (3, Invalid)] {
+        s.observe(
+            71_001,
+            report(2, seq, 2000, [None, None, Some(v), None, None, None]),
+        )
+        .unwrap();
+        assert_eq!(s.effective(Coarse, 71_001), None);
+    }
+    assert_eq!(s.reading(2, Pm25, 71_002).valid(), Some(30));
 }

@@ -302,7 +302,7 @@ impl HostLink {
     ) -> Option<&'a [u8]> {
         self.observe_filter_tag(snap.door_open, snap.filter_tag.is_some());
         self.curve_ready = snap.curve.is_some_and(|c| c.ready);
-        let view = self.build_property_state(settings, snap);
+        let view = self.build_property_state(settings, snap, now_ms);
         self.miio_events(settings, &view, snap.latched);
         if let (Some(piid), Some(sensor)) = (self.miio.diagnostic_get(), &self.particles) {
             let mut out = [0; 60];

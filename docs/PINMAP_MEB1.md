@@ -97,6 +97,9 @@ belongs to the backlight pin pair.
   `0x44` and CKS05T-compatible [touch input](PANEL_INPUT.md) at `0x15`.
   The low nibble of register `0x22` gives power, mode, plasma
   and brightness in bit order. PA10 signals a change on the falling edge.
+  The Rust climate task also probes `0x58` once for an
+  [optional gas sensor](DRIVER_TH.md#optional-gas-measurements). Gas sensing
+  has only been simulated on this bus. No fitted gas sensor has been identified.
   All addresses here are seven-bit values.
 - The [SSD1327-compatible OLED](DRIVER_OLED.md) uses SPI2 mode 0 at
   2.25 MHz, blocking TX in Rust. The reset pulse is on PB14.

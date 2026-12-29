@@ -80,7 +80,8 @@ pub struct Expected {
     pub set_filter_hours: Property,
     pub cleaned_air: [Property; 2],
     pub speed_per_hz: u32,
-    speeds: [i32; 6],
+    pub sleep_cap_one: i32,
+    auto: [i32; 6],
 }
 
 pub fn expected(id: &str) -> Expected {
@@ -96,7 +97,8 @@ pub fn expected(id: &str) -> Expected {
             set_filter_hours: (9, 2),
             cleaned_air: [(13, 1), (13, 2)],
             speed_per_hz: 1,
-            speeds: [97, 192, 325, 400, 475, 537],
+            sleep_cap_one: 192,
+            auto: [97, 251, 340, 376, 430, 537],
         },
         Hardware::Meb1 => Expected {
             motor_irq: SPI4,
@@ -107,7 +109,8 @@ pub fn expected(id: &str) -> Expected {
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
             speed_per_hz: 4,
-            speeds: [470, 900, 1150, 1250, 1400, 1700],
+            sleep_cap_one: 900,
+            auto: [470, 900, 1150, 1250, 1400, 1700],
         },
         Hardware::Mb5 => Expected {
             motor_irq: SPI3,
@@ -118,7 +121,8 @@ pub fn expected(id: &str) -> Expected {
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
             speed_per_hz: 4,
-            speeds: [450, 900, 1050, 1250, 1500, 2000],
+            sleep_cap_one: 900,
+            auto: [450, 992, 1307, 1433, 1622, 2000],
         },
         Hardware::Vb4 => Expected {
             motor_irq: SPI3,
@@ -129,7 +133,8 @@ pub fn expected(id: &str) -> Expected {
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
             speed_per_hz: 4,
-            speeds: [490, 860, 900, 1050, 1360, 1650],
+            sleep_cap_one: 860,
+            auto: [490, 896, 1131, 1226, 1367, 1650],
         },
         Hardware::Za1 => Expected {
             motor_irq: SPI3,
@@ -140,7 +145,8 @@ pub fn expected(id: &str) -> Expected {
             set_filter_hours: (9, 2),
             cleaned_air: [(13, 1), (13, 2)],
             speed_per_hz: 4,
-            speeds: [420, 640, 1250, 1410, 1700, 2150],
+            sleep_cap_one: 640,
+            auto: [420, 1025, 1376, 1517, 1728, 2150],
         },
     }
 }
@@ -171,10 +177,11 @@ impl Unit {
         self.expected().buses
     }
 
-    /// PM2.5 and speed in the units reported by the board.
+    /// Expected Auto targets at the six shared PM2.5 concentrations. Each
+    /// profile spans its own calibrated range. The 3H reports whole Hz.
     pub fn anchors(&self) -> ([i32; 6], [i32; 6]) {
         let p = self.expected();
-        ([0, 20, 35, 55, 100, 150], p.speeds)
+        ([0, 20, 35, 55, 100, 150], p.auto)
     }
 
     pub fn ids(&self) -> Ids {

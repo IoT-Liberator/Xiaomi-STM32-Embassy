@@ -85,7 +85,8 @@ four segments, and below the line temperature, relative humidity, Wi-Fi and the
 symbol of the mode. The icons beside the PM2.5 label show the ionizer, plasma or
 UV while they are on, and the child lock. Dashes replace the PM2.5 digits when
 PM2.5 is unavailable. The bar uses the first available reading among COARSE,
-TVOC, PM10 and PM2.5, in that order. A fresh H44 index takes precedence
+TVOC, PM10 and PM2.5, in that order. When gas controls Auto,
+the [gas demand bar](UI_GALLERY.md#cooperative-auto-and-source-inspection) takes priority. A fresh H44 index takes precedence
 because it can raise Auto demand. TVOC can still appear after the index
 expires or when another sensor is installed. The [numeric PM10 field](MIIO_EXTENSIONS.md#particle-readings)
 remains independent of the bar. The bar disappears when all four are unavailable. Only H42 currently

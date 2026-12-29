@@ -28,6 +28,7 @@ See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves
 | `91:13` serial number of the particle sensor | yes | yes | yes | yes | yes |
 | `91:14` kind of particle sensor | yes | yes | yes | yes | yes |
 | `91:15` fresh H44 index | yes | yes | yes | yes | yes |
+| `91:16`, `91:17` local TVOC with the default sensor fixture | G | G | G | G | yes |
 | `91:20` pairing code on the display | yes | yes | yes | yes | yes |
 | `91:20` time left of a pairing window | yes | yes | yes | yes | yes |
 | `91:21` identify on the display | yes | yes | yes | yes | yes |
@@ -48,6 +49,7 @@ See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves
 | Free a blocked sensor bus, running and at the start | yes | yes | yes | yes | yes |
 | Start again after a hang | yes | yes | yes | yes | yes |
 
+- **G** The default simulation has no gas sensor on this board. [I²C scenarios](../sensor_bus/gas.rs) also exercise an optional sensor on Elite.
 - **I** This model has no ionizer.
 - **K** The keys of this model have no light of their own.
 - **T** The original of this model does not count them.

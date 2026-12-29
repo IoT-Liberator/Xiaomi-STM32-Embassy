@@ -49,11 +49,12 @@ pub(crate) async fn start(spawner: Spawner) {
     #[cfg(not(any(hardware = "meb1", hardware = "za1")))]
     let climate_bus = bus;
 
-    let mut app = purifier::Appliance::new(
+    let mut app = purifier::Appliance::stopped(
         crate::MODEL,
         super::identity(cause),
         embassy_time::Instant::now().as_millis(),
     );
+    app.enable_services();
     app.link_mut().set_reboot_cause(cause);
     app.link_mut().model_state.reset_cause = cause;
     defmt::info!(
@@ -113,6 +114,8 @@ pub(crate) async fn start(spawner: Spawner) {
             climate_bus,
             #[cfg(hardware = "za1")]
             crate::sensors::gas::GasSensor::new(store.gas()),
+            #[cfg(hardware = "meb1")]
+            crate::sensors::gas::GasSensor::new(product_inputs::Gas::new()),
         )
         .expect("climate"),
     );

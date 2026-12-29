@@ -147,6 +147,8 @@ mod cooperative_auto {
     crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
         external_air::companion_vectors_keep_the_local_reading_private_to_its_sensor,
         external_air::independent_expiry_and_radio_reconnection,
+        external_air::split_masses_share_only_their_overlapping_lifetimes,
+        external_air::binding_tvoc_respects_filter_selection_and_expiry,
         external_air::peers_do_not_recirculate_the_disappearing_maximum,
         external_air::full_registry_under_capture_and_contact_load,
         external_air::local_fault_and_update_override_cooperation,

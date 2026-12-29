@@ -1,7 +1,8 @@
 //! Product data: speed tables below, electrical parameters in `motor.rs`,
 //! buzzer patterns in `tone.rs` and MIIO bindings in `wire.rs`. For the steps
 //! to add a model see Model in `purifier-models/src/lib.rs`.
-//! The speeds are those of the original firmware of each model.
+//! These are factory speeds. See `purifier_core::profile::SpeedProfile::speeds`
+//! for the shared Auto response and the separate factory Sleep curve.
 #![no_std]
 #![forbid(unsafe_code)]
 pub mod motor;
@@ -41,7 +42,7 @@ pub static MEB1: SpeedProfile = SpeedProfile {
     cadr: None,
     manual_rpm: Some([900, 1150, 1400]),
     sleep_rpm: 470,
-    auto_rpm: [470, 900, 1150, 1250, 1400, 1700],
+    auto_rpm: purifier_core::curve::REFERENCE_AUTO_RPM,
     calibrated_clock: false,
 };
 

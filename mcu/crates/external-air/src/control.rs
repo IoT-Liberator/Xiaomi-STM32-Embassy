@@ -4,10 +4,9 @@
 //! The existing one-minute PM2.5 filter runs only on the local UART stream.
 //! Selection occurs before the common dead band, ramp and motor supervisor.
 
-use crate::{Channel, Error, LOCAL, Sources};
+use crate::{Channel, LOCAL, Sources, gas};
 use purifier_core::{
-    Controller, CurveSet,
-    curve::{self, ANCHORS, CurveParams},
+    Controller, CurveSet, curve,
     demand_ramp::{Inputs, Layer},
     profile::AirSample,
 };
@@ -24,40 +23,11 @@ pub struct Demand {
     pub rpm: u16,
     /// Maximum RPM allowed by the local curve.
     pub ceiling_rpm: u16,
+    /// The local gas estimator won independently of the ppb channel.
+    pub from_index: bool,
 }
-
-/// Optional mapping from channel-specific concentrations to the six
-/// calibrated Auto speeds. No alternate mapping is installed at boot.
-/// The first anchor is zero. Anchor units match the selected channel.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Policy {
-    /// PM1, PM10 or TVOC concentration steps for this channel.
-    pub anchors: [u16; ANCHORS],
-}
-
-const OPTIONAL: [Channel; 3] = [Channel::Pm1, Channel::Pm10, Channel::Tvoc];
 
 impl Sources {
-    /// Install or clear a qualified channel-specific curve. This API is
-    /// firmware configuration only. No observation can set motor speeds.
-    pub fn set_policy(&mut self, channel: Channel, policy: Option<Policy>) -> Result<(), Error> {
-        let index = OPTIONAL
-            .iter()
-            .position(|&c| c == channel)
-            .ok_or(Error::Channel)?;
-        if let Some(policy) = policy {
-            // The curve primitive accepts a u16 input in tenths of a unit.
-            if policy.anchors[0] != 0
-                || policy.anchors[ANCHORS - 1] > u16::MAX / 10
-                || policy.anchors.windows(2).any(|p| p[0] >= p[1])
-            {
-                return Err(Error::Range);
-            }
-        }
-        self.policies[index] = policy;
-        Ok(())
-    }
-
     /// Add eligible external demands to the existing control input. The
     /// caller passes the returned source-change flag to
     /// [`Layer::step_with_source_change`]. A retired source must not hold
@@ -65,7 +35,7 @@ impl Sources {
     pub fn apply(&mut self, inputs: &mut Inputs, ctl: &Controller) -> bool {
         let previous = self.dominant.take();
         let revoked = core::mem::take(&mut self.revoked);
-        if !self.enabled || inputs.set != Some(CurveSet::Auto) || !Layer::row(inputs).curve() {
+        if inputs.set != Some(CurveSet::Auto) || !Layer::row(inputs).curve() {
             return revoked;
         }
         let Some(active) = inputs.active else {
@@ -77,17 +47,24 @@ impl Sources {
         let cap = curve::cap_speed(active.y, inputs.params.cap);
         let unit = ctl.rpm_per_curve_unit();
         let now = inputs.now_ms;
+        let index = self.index(now).filter(|_| self.gas_filter);
+        let ppb = self.native_ppb(now).filter(|_| self.gas_filter);
+        if !self.enabled && index.is_none() && ppb.is_none() {
+            return revoked || previous.is_some_and(|d| d.channel == Channel::Tvoc);
+        }
         self.remember_winners(now);
         let mut winner = None;
-        let mut consider = |id: u16, channel: Channel, speed: u16| {
+        let mut consider = |id: u16, channel: Channel, speed: u16, from_index: bool| {
             let rpm = speed.min(cap).saturating_mul(unit);
-            let same = previous.is_some_and(|d| d.id == id && d.channel == channel);
+            let same = previous
+                .is_some_and(|d| d.id == id && d.channel == channel && d.from_index == from_index);
             if winner.is_none_or(|d: Demand| d.rpm < rpm || (d.rpm == rpm && same)) {
                 winner = Some(Demand {
                     id,
                     channel,
                     rpm,
                     ceiling_rpm: cap.saturating_mul(unit),
+                    from_index,
                 });
             }
         };
@@ -105,6 +82,9 @@ impl Sources {
             let remote = self.maximum(channel, now, None);
             let peak = local.max(remote.map(|w| input(w.value)))?;
             let speed = command(peak).min(cap);
+            if channel == Channel::Tvoc && speed <= active.y[0] {
+                return None;
+            }
             let mut id = remote
                 .filter(|w| input(w.value) == peak)
                 .map_or(LOCAL, |w| w.id);
@@ -121,7 +101,7 @@ impl Sources {
                     id = old.id;
                 }
             }
-            consider(id, channel, speed);
+            consider(id, channel, speed, false);
             Some((peak, speed))
         };
         // Apply the local Auto curve to the largest filtered PM2.5. Local
@@ -141,25 +121,29 @@ impl Sources {
         }) {
             inputs.floor = inputs.floor.max(floor);
         }
-        for (channel, policy) in OPTIONAL.into_iter().zip(self.policies) {
-            let Some(policy) = policy else { continue };
-            let anchors = policy.anchors.map(|v| v as i16);
-            if let Some((_, request)) = compare(channel, local(channel), &|value| {
-                curve::command(
-                    anchors,
-                    active.y,
-                    CurveParams::AUTO_DEFAULT,
-                    value.saturating_mul(10),
-                )
-            }) {
+        if self.gas_filter {
+            if let Some((_, request)) =
+                compare(Channel::Tvoc, ppb, &|v| gas::ppb_request(v, active.y))
+            {
                 inputs.floor = inputs.floor.max(request);
+            }
+            if let Some(index) = index {
+                let request = gas::index_request(index, active.y).min(cap);
+                if request > active.y[0] {
+                    consider(LOCAL, Channel::Tvoc, request, true);
+                    inputs.floor = inputs.floor.max(request);
+                }
             }
         }
         self.dominant = winner;
         revoked
             || previous.is_some_and(|old| {
-                old.id != LOCAL
-                    && winner.is_none_or(|new| old.id != new.id || old.channel != new.channel)
+                (old.id != LOCAL || old.channel == Channel::Tvoc)
+                    && winner.is_none_or(|new| {
+                        old.id != new.id
+                            || old.channel != new.channel
+                            || old.from_index != new.from_index
+                    })
             })
     }
 }

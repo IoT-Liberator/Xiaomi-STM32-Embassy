@@ -192,6 +192,7 @@ pub fn names_its_particle_sensor() {
 /// to raise Auto. Another sensor kind or silence removes that floor.
 pub fn auto_uses_only_the_current_h44_index() {
     let mut u = Unit::silent(Setup::default());
+    crate::harness::gas::Gas::steady_if_fitted(&mut u);
     both!(u, b => b.pms.borrow_mut().period_ms = 0);
     u.run(3500);
     u.on();

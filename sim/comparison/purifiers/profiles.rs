@@ -146,6 +146,8 @@ pub(super) struct Expectations {
     pub(super) cloud_reports: Plan,
     // Clock at PM2.5 = 74 after 18 s, measured in whole timer Hz.
     pub(super) original_auto_hz: u32,
+    // Candidate targets interpolate 19/45 of the 55–100 segment, then
+    // use each timer's physical prescaler and divider.
     pub(super) candidate_auto_hz: u32,
     original_stop_ms: NetworkTiming,
     original_opening: OriginalOpening,
@@ -248,7 +250,7 @@ static MB3: Expectations = Expectations {
     offline_reports: MB3_OFFLINE,
     cloud_reports: MB3_CLOUD,
     original_auto_hz: 97,
-    candidate_auto_hz: 432,
+    candidate_auto_hz: 399,
     original_stop_ms: NetworkTiming::new(1300, 1263),
     original_opening: OriginalOpening::Stops,
 };
@@ -304,7 +306,7 @@ static MB5: Expectations = Expectations {
     offline_reports: MB5_OFFLINE,
     cloud_reports: MB5_CLOUD,
     original_auto_hz: 312,
-    candidate_auto_hz: 339,
+    candidate_auto_hz: 378,
     original_stop_ms: NetworkTiming::new(1084, 1060),
     original_opening: OriginalOpening::Stops,
 };
@@ -331,7 +333,7 @@ static VB4: Expectations = Expectations {
     offline_reports: VB4_OFFLINE,
     cloud_reports: VB4_CLOUD,
     original_auto_hz: 262,
-    candidate_auto_hz: 295,
+    candidate_auto_hz: 321,
     original_stop_ms: NetworkTiming::new(955, 891),
     original_opening: OriginalOpening::IdleClock {
         version: "0027",
@@ -368,7 +370,7 @@ static ZA1: Expectations = Expectations {
     offline_reports: SILENT,
     cloud_reports: ZA1_CLOUD,
     original_auto_hz: 425,
-    candidate_auto_hz: 383,
+    candidate_auto_hz: 402,
     original_stop_ms: NetworkTiming::new(87, 97),
     original_opening: OriginalOpening::IdleClock {
         version: "0021",
@@ -399,7 +401,7 @@ static MB4: Expectations = Expectations {
     offline_reports: MB4_OFFLINE,
     cloud_reports: MB4_CLOUD,
     original_auto_hz: 212,
-    candidate_auto_hz: 410,
+    candidate_auto_hz: 373,
     original_stop_ms: NetworkTiming::new(1027, 1048),
     original_opening: OriginalOpening::Stops,
 };
@@ -426,7 +428,7 @@ static MB4A: Expectations = Expectations {
     offline_reports: MB4A_OFFLINE,
     cloud_reports: MB4A_CLOUD,
     original_auto_hz: 212,
-    candidate_auto_hz: 410,
+    candidate_auto_hz: 373,
     original_stop_ms: NetworkTiming::new(322, 386),
     original_opening: OriginalOpening::Stops,
 };
@@ -460,7 +462,7 @@ static RMB1: Expectations = Expectations {
     offline_reports: SILENT,
     cloud_reports: RMB1_CLOUD,
     original_auto_hz: 279,
-    candidate_auto_hz: 321,
+    candidate_auto_hz: 358,
     original_stop_ms: NetworkTiming::new(345, 347),
     // This original briefly passes through 3 Hz and still ends at zero.
     original_opening: OriginalOpening::BriefThreeHz {

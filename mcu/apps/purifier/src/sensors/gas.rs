@@ -1,70 +1,122 @@
-//! The gas sensor of Smartmi, read by the climate task after the climate sensor.
+//! Optional SGP30 on the climate bus. The climate worker owns both commands.
+//! Raw ethanol feeds the relative index, never the concentration channel.
 use crate::runtime::shared_bus::SharedBus;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use embassy_time::Timer;
+use embassy_time::{Instant, Timer};
 use embedded_hal_async::i2c::I2c;
 use product_inputs::{Gas, Reading, gas};
 use purifier_sensors::bus::Shared;
 
-/// The latest TVOC index, None without an answer, and the history that the settings memory keeps.
-pub static TVOC: Signal<CriticalSectionRawMutex, (Option<u16>, [u8; 24])> = Signal::new();
+/// One acquisition cycle, stamped before the conversions so a slow bus
+/// cannot extend the lifetime of either measurement.
+pub struct Measurements {
+    pub at_ms: u64,
+    pub index: Option<u16>,
+    pub ppb: Option<u16>,
+    #[cfg(hardware = "za1")]
+    pub history: [u8; 24],
+}
+
+pub static TVOC: Signal<CriticalSectionRawMutex, Measurements> = Signal::new();
+
+enum State {
+    Probe,
+    Active { features: u16, iaq: gas::Iaq },
+    Absent,
+}
+
+// An expected gas sensor can return after a silent start. On an optional
+// port we probe once and require an unambiguous product code before startup.
+const OPTIONAL: bool = cfg!(hardware = "meb1");
 
 pub struct GasSensor {
     history: Gas,
-    /// Whether it takes the humidity. None until it has been identified.
-    compensates: Option<bool>,
+    state: State,
 }
 
 impl GasSensor {
-    /// With the history of the last run.
     pub const fn new(history: Gas) -> Self {
         Self {
             history,
-            compensates: None,
+            state: State::Probe,
         }
     }
 
-    /// Identify the sensor, or read it once. A failed start or a power cut of the sensor loses its
-    /// measurement mode, so after a failure it is identified again.
+    /// Keep a one-second command period while measuring. An unpopulated
+    /// optional port keeps the original climate-only schedule.
+    pub fn active(&self) -> bool {
+        matches!(self.state, State::Active { .. })
+    }
+
     pub async fn step(&mut self, bus: &'static SharedBus, climate: Option<Reading>) {
         let mut bus = Shared(bus);
-        let Some(compensates) = self.compensates else {
-            self.compensates = identify(&mut bus).await;
-            return;
+        let (features, iaq) = match &mut self.state {
+            State::Absent => return,
+            State::Probe => {
+                self.state = match identify(&mut bus).await {
+                    Some(features) => State::Active {
+                        features,
+                        iaq: gas::Iaq::started(Instant::now().as_millis()),
+                    },
+                    None if OPTIONAL => State::Absent,
+                    None => State::Probe,
+                };
+                return;
+            }
+            State::Active { features, iaq } => (*features, iaq),
         };
-        let tvoc = self.read(&mut bus, climate.filter(|_| compensates)).await;
-        if tvoc.is_none() {
-            self.compensates = None;
-        }
-        TVOC.signal((tvoc, self.history.state()));
-    }
 
-    async fn read(&mut self, bus: &mut impl I2c, climate: Option<Reading>) -> Option<u16> {
-        bus.write(gas::ADDRESS, &gas::MEASURE).await.ok()?;
-        Timer::after_millis(gas::DELAY_MS.into()).await;
-        let mut frame = [0; 6];
-        bus.read(gas::ADDRESS, &mut frame).await.ok()?;
-        let result = self.history.sample(&frame, climate).ok()?;
-        if let Some(command) = result.compensate {
+        let at_ms = Instant::now().as_millis();
+        let native = if let Some(wait) = gas::iaq_delay_ms(features) {
+            measure(&mut bus, gas::MEASURE_IAQ, wait)
+                .await
+                .and_then(|frame| iaq.ppb(&frame, at_ms).ok())
+        } else {
+            None
+        };
+        let climate = climate.filter(|_| gas::supports_compensation(features));
+        let raw = measure(&mut bus, gas::MEASURE_RAW, gas::raw_delay_ms(features))
+            .await
+            .and_then(|frame| self.history.sample(&frame, climate).ok());
+        if let Some(command) = raw.and_then(|sample| sample.compensate) {
             let _ = bus.write(gas::ADDRESS, &command).await;
         }
-        Some(result.tvoc)
+        // A valid startup reply is evidence that the gas IC still answers.
+        // Losing just one command must not interrupt the other channel.
+        if raw.is_none() && native.is_none() {
+            self.state = State::Probe;
+        }
+        TVOC.signal(Measurements {
+            at_ms,
+            index: raw.map(|sample| sample.tvoc),
+            ppb: native.flatten(),
+            #[cfg(hardware = "za1")]
+            history: self.history.state(),
+        });
     }
 }
 
-/// Whether the sensor takes the humidity.
-async fn identify(bus: &mut impl I2c) -> Option<bool> {
-    let mut serial = [0; 9];
-    let mut features = [0; 3];
-    for (command, len) in gas::STARTUP {
-        bus.write(gas::ADDRESS, &command).await.ok()?;
-        Timer::after_millis(10).await;
-        match len {
-            9 => bus.read(gas::ADDRESS, &mut serial).await.ok()?,
-            3 => bus.read(gas::ADDRESS, &mut features).await.ok()?,
-            _ => {}
-        }
-    }
+/// Release the bus during conversions so panel keys remain responsive.
+async fn measure<const N: usize>(
+    bus: &mut impl I2c,
+    command: [u8; 2],
+    wait_ms: u64,
+) -> Option<[u8; N]> {
+    bus.write(gas::ADDRESS, &command).await.ok()?;
+    Timer::after_millis(wait_ms).await;
+    let mut frame = [0; N];
+    bus.read(gas::ADDRESS, &mut frame).await.ok()?;
+    Some(frame)
+}
+
+async fn identify(bus: &mut impl I2c) -> Option<u16> {
+    let serial = measure(bus, gas::SERIAL, 10).await?;
+    let features = measure(bus, gas::FEATURES, 10).await?;
     let features = gas::identify(&serial, &features).ok()?;
-    Some(gas::supports_compensation(features))
+    if OPTIONAL && features >> 8 != 0 {
+        return None;
+    }
+    bus.write(gas::ADDRESS, &gas::START).await.ok()?;
+    Timer::after_millis(10).await;
+    Some(features)
 }

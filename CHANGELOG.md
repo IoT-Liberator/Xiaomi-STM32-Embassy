@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.9.4
+
+- Auto scales the Elite response to each calibrated motor range. Separate
+  PM2.5 and PM10 reports from one source contribute a coarse floor for as
+  long as both remain valid. PM1 stays available for inspection.
+- [Gas control](docs/AUTO_CURVE.md) distinguishes a local VOC index from
+  TVOC in ppb. Elite can probe an optional gas sensor. Smartmi retains
+  its original index and history. [Service 91](docs/MIIO_EXTENSIONS.md#local-gas-readings)
+  distinguishes native ppb from a response-based estimate.
 
 - All five OLED builds use [one control task](mcu/apps/purifier/src/runtime/control.rs).
   Sustained motor supervision qualifies the boot even with a silent radio,
@@ -18,10 +26,7 @@
 - The 4 and 4 Pro retain filter diagnostics and accounting at all speeds.
   Missing tag data no longer limits the motor to 600 RPM.
 
-## 0.9.4
-
-The changes in this section describe 0.9.4. The Unreleased section above
-describes subsequent changes. An [earlier build](docs/UNITS.md) ran on two
+An [earlier build](docs/UNITS.md) ran on two
 3H units and one 4 Pro. The five OLED models below share the application.
 Elite, 4 and Smartmi have simulator evidence only. The 3C and 4 Lite simulation profiles are outside
 this release.

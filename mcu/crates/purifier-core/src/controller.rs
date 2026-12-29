@@ -57,12 +57,18 @@ impl Controller {
     /// Clamp initial settings to device ranges.
     #[must_use]
     pub fn new(initial: Settings, table: Option<SpeedTable>) -> Self {
-        Self::with_brightness(initial, table, BRIGHTNESS_MAX)
+        Self::with_speeds(
+            initial,
+            table.map(UnitSpeeds::from_clock),
+            SpeedSource::CalibratedClock,
+            BRIGHTNESS_MAX,
+        )
     }
 
-    fn with_brightness(
+    fn with_speeds(
         mut initial: Settings,
-        table: Option<SpeedTable>,
+        speeds: Option<UnitSpeeds>,
+        source: SpeedSource,
         brightness_max: u8,
     ) -> Self {
         initial.fan_level = initial.fan_level.clamp(FAN_LEVEL_MIN, FAN_LEVEL_MAX);
@@ -71,8 +77,8 @@ impl Controller {
         Self {
             settings: initial,
             requested: 0,
-            speeds: table.map(|t| UnitSpeeds::from_clock(t.0)),
-            source: SpeedSource::CalibratedClock,
+            speeds,
+            source,
             mode_gen: 0,
             last_mode_cause: CAUSE_INTENT,
             power_dip: !initial.power,
@@ -93,12 +99,17 @@ impl Controller {
         if !profile.accepts(initial) {
             return None;
         }
-        let mut controller = Self::with_brightness(initial, None, profile.brightness_max);
-        if !profile.calibrated_clock {
-            controller.source = SpeedSource::Nominal(profile);
-        }
-        controller.speeds = Some(profile.speeds()?);
-        Some(controller)
+        let source = if profile.calibrated_clock {
+            SpeedSource::CalibratedClock
+        } else {
+            SpeedSource::Nominal(profile)
+        };
+        Some(Self::with_speeds(
+            initial,
+            Some(profile.speeds()?),
+            source,
+            profile.brightness_max,
+        ))
     }
 
     /// Service 91 and the 3H curve use whole clock Hz. Demand and the
@@ -153,7 +164,7 @@ impl Controller {
     /// Replace the 3H settings-memory calibration. None stops the fan.
     pub fn set_table(&mut self, table: Option<SpeedTable>) {
         if matches!(self.source, SpeedSource::CalibratedClock) {
-            self.speeds = table.map(|t| UnitSpeeds::from_clock(t.0));
+            self.speeds = table.map(UnitSpeeds::from_clock);
         }
     }
 

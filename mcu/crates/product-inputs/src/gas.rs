@@ -1,17 +1,75 @@
-//! Smartmi gas path. The two SGP raw words are independent of an IAQ command.
+//! SGP30 wire format. The adaptive index and the native TVOC concentration
+//! come from separate commands. Only the concentration is expressed in ppb.
 //! The ethanol signal feeds a running baseline, bounded response and adaptive
 //! smoothing. One step is one sample period. No clock or I²C ownership here.
 use drv_sensirion::{FrameError, Reading, crc8};
 
-/// Seven-bit address on Smartmi's second I²C bus.
+/// Seven-bit address on the climate bus.
 pub const ADDRESS: u8 = 0x58;
-/// Serial number, feature set, start. Read lengths include CRCs.
-pub const STARTUP: [([u8; 2], usize); 3] =
-    [([0x36, 0x82], 9), ([0x20, 0x2f], 3), ([0x20, 0x03], 0)];
-/// Request raw hydrogen and ethanol signals, then read six bytes.
-pub const MEASURE: [u8; 2] = [0x20, 0x50];
-/// Conversion time in milliseconds.
-pub const DELAY_MS: u32 = 25;
+/// Serial number, 3 words with CRC.
+pub const SERIAL: [u8; 2] = [0x36, 0x82];
+/// Feature set, one word with CRC.
+pub const FEATURES: [u8; 2] = [0x20, 0x2f];
+/// Start only after the product and command set have been checked.
+pub const START: [u8; 2] = [0x20, 0x03];
+/// Request two raw signals for the adaptive index.
+pub const MEASURE_RAW: [u8; 2] = [0x20, 0x50];
+/// Request two processed words, of which only the second is TVOC.
+pub const MEASURE_IAQ: [u8; 2] = [0x20, 0x08];
+
+/// Maximum command time for qualified IAQ revisions, in milliseconds.
+/// Other variants recognized by the raw driver stay on the raw path.
+#[must_use]
+pub const fn iaq_delay_ms(features: u16) -> Option<u64> {
+    match features {
+        0x0009 => Some(50),
+        0x0020..=0x0022 => Some(12),
+        _ => None,
+    }
+}
+
+/// The preliminary SGP30 command table specifies longer conversions.
+#[must_use]
+pub const fn raw_delay_ms(features: u16) -> u64 {
+    if features == 0x0009 { 200 } else { 25 }
+}
+
+/// Native IAQ startup state. Never restored from the index's EEPROM history.
+pub struct Iaq {
+    started_ms: u64,
+    saw_startup: bool,
+}
+
+impl Iaq {
+    /// Record the end of the initialization command.
+    #[must_use]
+    pub const fn started(started_ms: u64) -> Self {
+        Self {
+            started_ms,
+            saw_startup: false,
+        }
+    }
+
+    /// Check the SGP30 response and its documented output ranges. A raw
+    /// command has the same frame size and CRC, but a different reply during
+    /// the first 15 seconds. The fixed startup zero is not a measurement.
+    pub fn ppb(&mut self, frame: &[u8; 6], at_ms: u64) -> Result<Option<u16>, FrameError> {
+        let &[a, b, c, d, e, f] = frame;
+        let first = word([a, b, c])?;
+        let tvoc = word([d, e, f])?;
+        if at_ms.saturating_sub(self.started_ms) < 15_000 {
+            if (first, tvoc) != (400, 0) {
+                return Err(FrameError::Invalid);
+            }
+            self.saw_startup = true;
+            return Ok(None);
+        }
+        if !self.saw_startup || !(400..=60_000).contains(&first) || tvoc > 60_000 {
+            return Err(FrameError::Invalid);
+        }
+        Ok(Some(tvoc))
+    }
+}
 
 fn word([hi, lo, crc]: [u8; 3]) -> Result<u16, FrameError> {
     if crc8([hi, lo]) != crc {
@@ -189,14 +247,15 @@ impl Gas {
         // The hydrogen signal is only checked.
         word([a, b, c])?;
         let ethanol = word([d, e, f])?;
-        if ethanol != 0 && ethanol < 65000 {
-            // The first nonzero sample is repeated 60 times. The initial
-            // 45 are the estimator's blackout interval, leaving 15 updates.
-            // The retained estimator has already completed its blackout.
-            let passes = core::mem::replace(&mut self.passes, 1);
-            for _ in 0..passes {
-                self.update(f32::from(ethanol));
-            }
+        if ethanol == 0 || ethanol >= 65000 {
+            return Err(FrameError::Invalid);
+        }
+        // The first nonzero sample is repeated 60 times. The initial
+        // 45 are the estimator's blackout interval, leaving 15 updates.
+        // The retained estimator has already completed its blackout.
+        let passes = core::mem::replace(&mut self.passes, 1);
+        for _ in 0..passes {
+            self.update(f32::from(ethanol));
         }
         self.count += 1;
         let compensate = if self.count == 6 {

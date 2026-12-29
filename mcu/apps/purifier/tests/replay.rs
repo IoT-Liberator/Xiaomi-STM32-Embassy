@@ -248,8 +248,8 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
             let initial = a.step(501, 0, 100);
             assert_eq!(initial.speed.unwrap().get(), 522);
             assert_eq!(a.link().model_state.band, Some(i.max(j) as u8));
-            let fine = [675, 863, 908, 1057, 1366, 1650][i];
-            let floor = [490, 860, 900, 1050, 1360, 1650][j];
+            let fine = [693, 912, 1136, 1229, 1373, 1650][i];
+            let floor = [490, 896, 1131, 1226, 1367, 1650][j];
             assert_eq!(
                 settle(&mut a, pm, index, 0).get(),
                 fine.max(floor),

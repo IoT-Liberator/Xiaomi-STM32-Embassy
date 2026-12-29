@@ -45,11 +45,11 @@ for a missing name. Two devices can share a name and remain distinct.
 The [renderer tests](../mcu/crates/ui/tests/sources.rs) use a logical clock.
 Physical timing depends on panel refresh.
 
-Optional PM1, PM10 and TVOC concentration policies are disabled by default.
-The synthetic policy test checks that each can drive the bar while the large
-digits retain PM2.5. For PM1 and TVOC the four segments represent quarters of
-the admitted fan demand relative to the local speed limit. PM10 uses the
-existing concentration scale. The local TVOC index keeps its original scale.
+PM1 and standalone PM10 remain available for inspection. A same-source
+PM10 and PM2.5 pair can set the coarse floor during overlapping validity.
+When gas determines the request, the four TVOC segments show quarters of
+the admitted speed relative to its ceiling. The large digits keep PM2.5.
+Outside this control view, the local gas index keeps its original scale.
 
 A host request on `91:59` can start a single pass in Auto on an awake, unlocked
 OLED. Comparison pages follow the order below and skip pollutants without

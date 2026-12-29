@@ -83,7 +83,8 @@ pub struct SpeedProfile {
     pub manual_rpm: Option<[u16; 3]>,
     /// Fixed sleep target.
     pub sleep_rpm: u16,
-    /// Target for each band.
+    /// Factory level speeds for storage, MIIO and host-configured Sleep.
+    /// Auto uses the two endpoints to scale the common response.
     pub auto_rpm: [u16; AUTO_STEPS],
     /// Use the 3H settings memory and whole clock Hz for the curve and service 91.
     pub calibrated_clock: bool,
@@ -145,23 +146,35 @@ impl SpeedProfile {
     /// Copy the static defaults into bounded RAM before applying any unit calibration.
     #[must_use]
     pub fn speeds(&self) -> Option<UnitSpeeds> {
-        if self
-            .cadr
-            .is_some_and(|c| c.len() != self.favorite_rpm.len())
+        // Validate the static profile before allocating a copy of the levels.
+        // On startup the controller shares a stack with board initialization.
+        let active = u8::try_from(self.favorite_rpm.len()).ok()?;
+        let valid = |speeds: &[u16]| speeds.is_sorted() && !speeds.contains(&0);
+        if !matches!(active, 1 | 12 | 15)
+            || self
+                .cadr
+                .is_some_and(|c| c.len() != self.favorite_rpm.len())
+            || self.sleep_rpm == 0
+            || !valid(&self.auto_rpm)
+            || self.manual_rpm.is_some_and(|levels| !valid(&levels))
+            || !self.favorite_rpm.is_sorted()
+            || self.favorite_rpm.contains(&0)
         {
             return None;
         }
-        let mut table = UnitSpeeds {
-            favorite_rpm: [0; FAVORITE_LEVELS],
-            active: u8::try_from(self.favorite_rpm.len()).ok()?,
-            sleep_rpm: self.sleep_rpm,
-            manual_rpm: self.manual_rpm,
-            auto_rpm: self.auto_rpm,
-        };
-        for (out, rpm) in table.favorite_rpm.iter_mut().zip(self.favorite_rpm) {
+        let mut favorite_rpm = [0; FAVORITE_LEVELS];
+        for (out, rpm) in favorite_rpm.iter_mut().zip(self.favorite_rpm) {
             *out = u16::try_from(*rpm).ok()?;
         }
-        table.valid_for(self).then_some(table)
+        let [minimum, .., maximum] = self.auto_rpm;
+        Some(UnitSpeeds {
+            favorite_rpm,
+            active,
+            sleep_rpm: self.sleep_rpm,
+            manual_rpm: self.manual_rpm,
+            sleep_curve_rpm: self.auto_rpm,
+            auto_rpm: crate::curve::auto_targets(minimum, maximum),
+        })
     }
 }
 
@@ -174,20 +187,24 @@ pub struct UnitSpeeds {
     pub manual_rpm: Option<[u16; 3]>,
     /// Sleep speed with the default parameter set.
     pub sleep_rpm: u16,
-    /// Speeds at the six curve anchors.
+    /// Factory levels retained for a custom Sleep curve.
+    pub(crate) sleep_curve_rpm: [u16; AUTO_STEPS],
+    /// Local speeds at the six shared Auto anchors.
     pub auto_rpm: [u16; AUTO_STEPS],
 }
 
 impl UnitSpeeds {
     /// Convert a validated 3H timer table once, on load or calibration.
-    pub(crate) fn from_clock(raw: crate::SpeedTableRaw) -> Self {
+    pub(crate) fn from_clock(table: crate::SpeedTable) -> Self {
+        let raw = table.raw;
         let rpm = |hz: u16| hz.saturating_mul(Rpm::RPM_PER_HZ);
         Self {
             favorite_rpm: raw.favorite_hz.map(rpm),
             active: crate::FAVORITE_LEVEL_MAX + 1,
             manual_rpm: Some(raw.manual_hz.map(rpm)),
             sleep_rpm: rpm(raw.sleep_hz),
-            auto_rpm: raw.auto_hz.map(rpm),
+            sleep_curve_rpm: raw.auto_hz.map(rpm),
+            auto_rpm: table.auto_rpm,
         }
     }
 
@@ -197,17 +214,6 @@ impl UnitSpeeds {
         self.favorite_rpm
             .get(..usize::from(self.active))
             .unwrap_or_default()
-    }
-
-    pub(crate) fn valid_for(&self, profile: &SpeedProfile) -> bool {
-        let nonzero_sorted = |s: &[u16]| !s.is_empty() && s.is_sorted() && !s.contains(&0);
-        matches!(self.active, 1 | 12 | 15)
-            && self.favorites().len() == profile.favorite_rpm.len()
-            && self.manual_rpm.is_some() == profile.manual_rpm.is_some()
-            && self.manual_rpm.is_none_or(|v| nonzero_sorted(&v))
-            && nonzero_sorted(self.favorites())
-            && nonzero_sorted(&self.auto_rpm)
-            && self.sleep_rpm > 0
     }
 
     pub(crate) fn fixed_demand(&self, settings: Settings) -> Option<Rpm> {

@@ -81,6 +81,10 @@ const CHECKS: &[(&str, Check)] = &[
     ),
     ("`91:15` fresh H44 index", service_91::fresh_h44_index),
     (
+        "`91:16`, `91:17` local TVOC with the default sensor fixture",
+        service_91::local_tvoc,
+    ),
+    (
         "`91:20` pairing code on the display",
         service_91::pairing_code,
     ),

@@ -119,22 +119,39 @@ fn profiles_without_manual_mode_skip_it_for_keys_and_reject_it_for_commands() {
     }
 }
 
+// Independent nominal targets, rounded once in RPM. The 3H controller
+// exposes the timer's whole Hz on service 91.
+const AUTO_TARGETS: [(&SpeedProfile, [u16; 6]); 7] = [
+    (&MB3, [390, 1005, 1363, 1506, 1721, 2150]),
+    (&MEB1, [470, 900, 1150, 1250, 1400, 1700]),
+    (&MB5, [450, 992, 1307, 1433, 1622, 2000]),
+    (&VB4, [490, 896, 1131, 1226, 1367, 1650]),
+    (&ZA1, [420, 1025, 1376, 1517, 1728, 2150]),
+    (&MB4, [388, 952, 1279, 1410, 1607, 2000]),
+    (&RMB1, [420, 936, 1236, 1356, 1536, 1896]),
+];
+
 #[test]
-fn the_same_pm25_anchors_use_each_models_own_speeds_at_boot() {
-    for (profile, speeds) in [
-        (&MB3, [97, 192, 325, 400, 475, 537]),
-        (&MEB1, [470, 900, 1150, 1250, 1400, 1700]),
-        (&MB5, [450, 900, 1050, 1250, 1500, 2000]),
-        (&VB4, [490, 860, 900, 1050, 1360, 1650]),
-        (&ZA1, [420, 640, 1250, 1410, 1700, 2150]),
-        (&MB4, [388, 848, 1248, 1600, 1700, 2000]),
-        (&RMB1, [420, 520, 920, 1116, 1516, 1896]),
-    ] {
-        let ctl = Controller::for_profile(initial(Mode::Auto), profile).unwrap();
+fn the_common_auto_shape_uses_the_full_motor_range_without_changing_sleep() {
+    use purifier_core::{CurveParams, CurveSet};
+    for (profile, speeds) in AUTO_TARGETS {
+        let mut ctl = Controller::for_profile(initial(Mode::Auto), profile).unwrap();
+        let scale = ctl.rpm_per_curve_unit();
         assert!(ctl.curve_active());
         assert_eq!(ctl.anchor_x(), [0, 20, 35, 55, 100, 150]);
-        assert_eq!(ctl.anchor_y(), Some(speeds));
+        assert_eq!(ctl.anchor_y(), Some(speeds.map(|rpm| rpm / scale)));
+        assert_eq!(ctl.curve_anchors(CurveSet::Auto), ctl.anchor_y());
         assert_eq!(ctl.fixed_demand(), None);
+        assert_eq!(
+            ctl.curve_anchors(CurveSet::Sleep).unwrap()[0],
+            profile.sleep_rpm / scale
+        );
+        ctl.set_curve(CurveSet::Sleep, 1, CurveParams::AUTO_DEFAULT)
+            .unwrap();
+        assert_eq!(
+            ctl.curve_anchors(CurveSet::Sleep),
+            Some(profile.auto_rpm.map(|rpm| rpm / scale))
+        );
     }
 }
 
@@ -147,10 +164,7 @@ fn a_speed_in_rpm_is_exact_and_in_whole_hz_rounded_down() {
 
 #[test]
 fn coarse_floors_are_model_specific_and_include_each_upper_limit() {
-    for (profile, floors) in [
-        (&MEB1, [470, 900, 1150, 1250, 1400, 1700]),
-        (&VB4, [490, 860, 900, 1050, 1360, 1650]),
-    ] {
+    for (profile, floors) in AUTO_TARGETS {
         let ctl = Controller::for_profile(initial(Mode::Auto), profile).unwrap();
         for (index, band) in [
             (1, 0),
@@ -181,20 +195,6 @@ fn coarse_floors_are_model_specific_and_include_each_upper_limit() {
             assert_eq!(ctl.coarse_floor(sample), 0);
             assert_eq!(purifier_core::profile::coarse_band(sample.coarse), None);
         }
-    }
-    for (profile, maximum) in [
-        (&MB3, 2150),
-        (&MB5, 2000),
-        (&ZA1, 2150),
-        (&MB4, 2000),
-        (&RMB1, 1896),
-    ] {
-        let ctl = Controller::for_profile(initial(Mode::Auto), profile).unwrap();
-        let sample = AirSample {
-            pm25: None,
-            coarse: Some(100),
-        };
-        assert_eq!(ctl.coarse_floor(sample), maximum);
     }
     use purifier_profiles::wire;
     let sample = AirSample {

@@ -76,7 +76,7 @@ the status, property, session and last committed transaction on each read.
 | 51 | `id:u16 capabilities name...` registers or renames a source. ID 0 is reserved for local. Capability bits 0–5 follow the channel table. Name is the remaining 0–24 UTF-8 bytes, without control characters. Empty means unnamed. Remove before changing identity. |
 | 52 | `id:u16 sequence:u16 age_ms:u32 remaining_ms:u32 valid null invalid values...`. Three disjoint masks select one or more advertised channels. Follow with one 16-bit value per valid bit in increasing channel order. Null and invalid bits have no payload. Omitted channels keep their own clocks. |
 | 53 | `00` opens a strictly newer session at transaction 1. `01 id:u16` removes one source. `02` clears all external sources. `03 slot channel` selects one read position. `04` closes the session and clears external state. |
-| 57 | `00` returns to local Auto. `01` enables external participation in Auto only. No effect on Manual, Favorite, Off or Sleep. |
+| 57 | `00` returns to local Auto. `01` enables external participation in Auto only. Separately, `02 00` disables the gas response for a particle-only replacement filter and `02 01` restores it. This RAM setting survives radio reconnects until controller reset. It does not enable cooperation or change Manual, Favorite, Off or Sleep. |
 | 59 | `00` cancels. `01` compares sources. `02` cycles through details. `03 id:u16` selects one source for 5 s. A request never wakes a panel or supersedes a protected screen. |
 
 Read 91:58 with `down air_get 91 58` after probing to recover the last
@@ -110,14 +110,27 @@ a new transaction is stale. Never manufacture a new sequence for cached
 data. Do not reuse a revoked ID in the same session.
 
 Channel 6 is a **read-only internal** coarse index. No such input or
-Matter attribute exists. To qualify a pair, send PM10 and PM2.5 from
-the same physical sample together in one observation. Use the shorter
-remaining lifetime. A change to either alone breaks the pair. The MCU
-uses `clamp(floor(max(PM10 - PM2.5, 0) * 13 / 20), 1, 100)` per source.
+Matter attribute exists. For control, PM10 and PM2.5 from the same
+source qualify while their individual validity intervals overlap. Their
+acquisition times can differ. The host can send independent reports with
+distinct sequences. Updating one never extends the other. The MCU computes
+`clamp(floor(max(PM10 - PM2.5, 0) * 13 / 20), 1, 100)` within each source
+before selecting the maximum. The derived reading carries the older age,
+the shorter remaining lifetime and the PM2.5 sequence. Check both component
+sequences for changes. A null, invalidation, withdrawal or expiry of either
+component removes the contribution immediately.
+
+For example, with 66-second lifetimes, PM2.5 of 20 at second 0 and PM10
+of 80 at second 5 give 39. Updating PM2.5 to 30 at second 30 gives 32.
+At second 71 the PM10 reading expires. PM2.5 remains valid until second 96.
 A local H44 can instead supply a direct index. Its compatibility words
 are insufficient evidence for physical mass. See [the sensor contract](DRIVER_PMS.md).
-Auto uses the local curve and calibrated motor limits. PM1, independent
-PM10 and TVOC demand policies default to disabled pending calibration.
+Auto uses the [local curve and calibrated motor limits](AUTO_CURVE.md).
+PM1 and standalone PM10 never set speed. TVOC in ppb and a local VOC
+index request speeds on independent scales. `91:56` channel 3 identifies
+a gas demand, including a local index. It does not carry a concentration.
+Only a native ppb reading enters the local slot for channel 3. See
+[gas telemetry](MIIO_EXTENSIONS.md#local-gas-readings) for provenance.
 
 ## Reads and errors
 
@@ -162,7 +175,7 @@ ok
 With local 12, ALPSTUGA 34 and a second source reporting 20 and 80,
 91:55 selects PM2.5 = 34 from ID 1 and index 39 from ID 2. Removing
 ID 2 clears its index. Removing ID 1 leaves the local reading. Standard
-sensor properties and 91:10–15 stay local throughout.
+sensor properties and 91:10–17 stay local throughout.
 
 ## Selection, resources and verification
 
@@ -177,9 +190,8 @@ retain an eligible previous winner, otherwise prefer local and then
 ascending slot order. Expiry takes priority over that preference.
 
 The [demand selector](../mcu/crates/external-air/src/control.rs) uses
-the local motor curve for PM2.5 and the local coarse floor. Additional
-policies require explicit calibrated anchors in firmware. They are
-exercised with synthetic anchors only. The radio cannot define them.
+the local PM2.5 curve, the coarse floor and the independent gas curves.
+The radio cannot supply speed tables or change gas thresholds.
 The [OLED presentation](../mcu/crates/ui/src/panel/sources.rs) follows
 the winning demand independently of the digits. See the [rendered
 examples](UI_GALLERY.md#cooperative-auto-and-source-inspection).

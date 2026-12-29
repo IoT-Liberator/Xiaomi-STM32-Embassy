@@ -434,46 +434,43 @@ fn treatment_lock_and_countdown_never_collide_with_binding_or_the_bar() {
 }
 
 #[test]
-fn an_optional_driver_changes_the_bar_and_keeps_the_pm25_digits() {
+fn gas_controls_the_bar_while_pm1_and_standalone_pm10_are_telemetry() {
     for board in BOARDS {
-        let mut headers = Vec::new();
-        for channel in [Channel::Pm1, Channel::Pm10, Channel::Tvoc] {
-            let mut sources = sources();
-            assert!(sources.remove(PURIFIER));
-            let monitor = 79;
-            sources
-                .register(monitor, "Test monitor", channel.mask())
-                .unwrap();
-            let mut values = [None; 6];
-            values[channel as usize] = Some(150);
-            sources.observe(T, observation(monitor, 1, values)).unwrap();
-            let mut deck = Presentation::default();
-            let mut panel = product::panel(board);
-            let ui = panel.ui();
-            let initial = snapshot(board, &mut sources, &mut deck, T, st());
-            assert_eq!(sources.dominant().unwrap().channel, Channel::Pm25);
-            let before = main(ui, &initial, T + 160);
-            sources
-                .set_policy(
-                    channel,
-                    Some(external_air::Policy {
-                        anchors: [0, 20, 40, 60, 80, 100],
-                    }),
-                )
-                .unwrap();
-            let selected = snapshot(board, &mut sources, &mut deck, T + 500, st());
-            let driver = sources.dominant().unwrap();
-            assert_eq!((driver.id, driver.channel), (monitor, channel));
-            assert_eq!(selected.pm25, Some(34));
-            let after = main(ui, &selected, T + 660);
-            assert_eq!(
-                region(&before, 0, 18, 106, 68),
-                region(&after, 0, 18, 106, 68)
-            );
-            let label = region(&after, 98, 0, 127, 16);
-            assert!(label.iter().any(|&v| v != 0));
-            assert!(!headers.contains(&label));
-            headers.push(label);
-        }
+        let mut sources = sources();
+        assert!(sources.remove(PURIFIER));
+        let monitor = 79;
+        sources.register(monitor, "Test monitor", 0x0e).unwrap();
+        let mut deck = Presentation::default();
+        let mut panel = product::panel(board);
+        let ui = panel.ui();
+        sources
+            .observe(
+                T,
+                observation(
+                    monitor,
+                    1,
+                    [None, Some(800), Some(2000), Some(250), None, None],
+                ),
+            )
+            .unwrap();
+        let initial = snapshot(board, &mut sources, &mut deck, T, st());
+        assert_eq!(sources.dominant().unwrap().channel, Channel::Pm25);
+        let before = main(ui, &initial, T + 160);
+        sources
+            .observe(
+                T + 500,
+                observation(monitor, 2, [None, None, None, Some(2000), None, None]),
+            )
+            .unwrap();
+        let selected = snapshot(board, &mut sources, &mut deck, T + 500, st());
+        let driver = sources.dominant().unwrap();
+        assert_eq!((driver.id, driver.channel), (monitor, Channel::Tvoc));
+        assert_eq!(selected.pm25, Some(34));
+        let after = main(ui, &selected, T + 660);
+        assert_eq!(
+            region(&before, 0, 18, 106, 68),
+            region(&after, 0, 18, 106, 68)
+        );
+        assert!(region(&after, 98, 0, 127, 16).iter().any(|&v| v != 0));
     }
 }

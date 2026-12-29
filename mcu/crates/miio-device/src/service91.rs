@@ -52,6 +52,10 @@ pub struct Service91 {
     pub sensor_kind: Option<u8>,
     /// 91:15, fresh unitless coarse index, independent of the factory schema.
     pub coarse: Option<u16>,
+    /// 91:16, native local TVOC concentration from the sensor in ppb.
+    pub tvoc_ppb: Option<u16>,
+    /// 91:17, response-equivalent estimate when only a local index is available.
+    pub estimated_tvoc_ppb: Option<u16>,
     /// 91:30, the curve state; `None` stands for an absent optional field (`-`).
     pub curve: Option<[Option<i32>; CURVE_FIELDS]>,
 }
@@ -84,6 +88,8 @@ pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<W
         }),
         14 => ext.sensor_kind.map(WireValue::Kind),
         15 => ext.coarse.map(WireValue::Num),
+        16 => ext.tvoc_ppb.map(WireValue::Num),
+        17 => ext.estimated_tvoc_ppb.map(WireValue::Num),
         30 => ext.curve.map(WireValue::Csv),
         _ => None,
     }
@@ -168,7 +174,7 @@ pub(crate) fn service91_merge(into: &mut Service91Report, sent: Service91Report)
 /// Whether a service 91 id is in `MIIO_EXTENSIONS.md` §3.
 #[must_use]
 pub const fn service91_listed(piid: u16) -> bool {
-    matches!(piid, 1..=7 | 10..=15 | 20 | 21 | 30..=33 | 40..=46 | 50..=59)
+    matches!(piid, 1..=7 | 10..=17 | 20 | 21 | 30..=33 | 40..=46 | 50..=59)
 }
 
 /// Whether a service 91 id is writable.

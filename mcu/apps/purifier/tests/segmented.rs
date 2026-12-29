@@ -32,25 +32,25 @@ fn hold_particles(
 
 #[test]
 fn pm_sweeps_in_both_directions() {
-    // Independently interpolated RPM from the reference speed runs and the
+    // Normalized RPM from the 388–2000 and 420–1896 spans using the
     // common PM2.5 anchors at 0, 20, 35, 55, 100 and 150 µg/m³.
     let points = [
         (0, 388, 420),
-        (10, 618, 470),
-        (20, 848, 520),
-        (21, 875, 547),
-        (35, 1248, 920),
-        (36, 1266, 930),
-        (55, 1600, 1116),
-        (56, 1602, 1125),
-        (74, 1642, 1285),
-        (75, 1644, 1294),
-        (100, 1700, 1516),
-        (101, 1706, 1524),
-        (115, 1790, 1630),
-        (116, 1796, 1638),
-        (125, 1850, 1706),
-        (149, 1994, 1888),
+        (10, 670, 678),
+        (20, 952, 936),
+        (21, 974, 956),
+        (35, 1279, 1236),
+        (36, 1286, 1242),
+        (55, 1410, 1356),
+        (56, 1414, 1360),
+        (74, 1493, 1432),
+        (75, 1498, 1436),
+        (100, 1607, 1536),
+        (101, 1615, 1543),
+        (115, 1725, 1644),
+        (116, 1733, 1651),
+        (125, 1804, 1716),
+        (149, 1992, 1889),
         (150, 2000, 1896),
         (151, 2000, 1896),
         (249, 2000, 1896),
@@ -59,17 +59,17 @@ fn pm_sweeps_in_both_directions() {
     // One percent of the reference span, rounded in RPM. A difference of
     // exactly that size must move the accepted target, so allow one RPM less.
     for (profile, lite, dead_band_rpm, expected_74_hz) in [
-        (&MB4, false, 16, 410),
-        (&MB4A, false, 16, 410),
-        (&RMB1, true, 15, 321),
+        (&MB4, false, 16, 373),
+        (&MB4A, false, 16, 373),
+        (&RMB1, true, 15, 358),
     ] {
         let mut unit = running(profile);
         let mut inputs = PolledInputs::new(false);
         let mut now = 0;
         hold_particles(&mut inputs, &mut unit, &mut now, 74);
         assert_eq!(unit.clock_hz(now, &mut inputs), expected_74_hz);
-        // A 1 µg/m³ rise here changes the ideal target by 2 RPM on 3C
-        // and 9 RPM on 4 Lite. Both changes are inside the dead band.
+        // A 1 µg/m³ rise here changes the ideal target by 5 RPM on 3C
+        // and 4 RPM on 4 Lite. Both changes are inside the dead band.
         hold_particles(&mut inputs, &mut unit, &mut now, 75);
         assert_eq!(unit.clock_hz(now, &mut inputs), expected_74_hz);
 
@@ -767,9 +767,9 @@ fn missing_filter_ack_retries_only_the_unconfirmed_frame() {
 fn switching_particle_sensors_replaces_both_auto_inputs() {
     use drv_pms::{Kind, Reading, encode};
     for (board, fine, derived, direct) in [
-        (&MB4, 212, 425, 500),
-        (&MB4A, 212, 425, 500),
-        (&RMB1, 130, 379, 474),
+        (&MB4, 238, 401, 500),
+        (&MB4A, 238, 401, 500),
+        (&RMB1, 234, 384, 474),
     ] {
         let mut unit = running(board);
         let mut inputs = PolledInputs::new(false);

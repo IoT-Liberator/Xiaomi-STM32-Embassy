@@ -15,34 +15,70 @@ responsive peer in both offline and cloud states.
 
 ## 1. Normal operation across products
 
-The common PM2.5 anchors are 0, 20, 35, 55, 100 and 150 µg/m³.
-The [motor profiles](../mcu/crates/profiles/src/lib.rs) supply these six
-nominal RPM targets and the default Sleep speed.
+The [shared Auto response](../mcu/crates/purifier-core/src/curve.rs)
+uses the six factory speeds of Elite as a reference. A reference speed
+`r` becomes `minimum + round((maximum − minimum) × (r − 470) / 1230)`.
+The endpoints are the local motor's usable Auto range. Positive halves
+round up. The fractions below are rounded for display only.
 
-| Profile | Auto targets in RPM | Sleep in RPM |
+| Input | First | Second | Third | Fourth | Fifth | Sixth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fraction of usable span | 0% | 34.96% | 55.28% | 63.41% | 75.61% | 100% |
+| PM2.5 (µg/m³) | 0 | 20 | 35 | 55 | 100 | 150 |
+| Coarse index, inclusive | 1–8 | 9–16 | 17–24 | 25–32 | 33–41 | 42–100 |
+| Local VOC index | ≤150 | 200 | 250 | 300 | 350 | ≥400 |
+| Measured TVOC (ppb) | ≤250 | 500 | 750 | 1000 | 1500 | ≥2000 |
+
+The [motor profiles](../mcu/crates/profiles/src/lib.rs) preserve the
+factory levels used by storage, MIIO and custom Sleep curves. The
+[controller](../mcu/crates/purifier-core/src/profile.rs) derives these
+nominal Auto targets when it loads calibration.
+
+| Profile | Auto targets in RPM | Default Sleep in RPM |
 | --- | --- | ---: |
-| 3H reference | 390, 770, 1300, 1600, 1900, 2150 | 390 |
+| 3H reference | 390, 1005, 1363, 1506, 1721, 2150 | 390 |
 | Elite | 470, 900, 1150, 1250, 1400, 1700 | 470 |
-| 4 | 450, 900, 1050, 1250, 1500, 2000 | 450 |
-| 4 Pro | 490, 860, 900, 1050, 1360, 1650 | 490 |
-| Smartmi | 420, 640, 1250, 1410, 1700, 2150 | 420 |
-| 3C, both revisions | 388, 848, 1248, 1600, 1700, 2000 | 388 |
-| 4 Lite | 420, 520, 920, 1116, 1516, 1896 | 420 |
+| 4 | 450, 992, 1307, 1433, 1622, 2000 | 450 |
+| 4 Pro | 490, 896, 1131, 1226, 1367, 1650 | 490 |
+| Smartmi | 420, 1025, 1376, 1517, 1728, 2150 | 420 |
+| 3C, both revisions | 388, 952, 1279, 1410, 1607, 2000 | 388 |
+| 4 Lite | 420, 936, 1236, 1356, 1536, 1896 | 420 |
 
-3H uses the unit's calibrated speeds. Its timer and curve telemetry retain
-whole clock Hz, so 390 RPM becomes 97 Hz. Its stored air quality threshold
-remains writable at `13:6` for factory MIIO reporting. Auto, default lamp
-bands and filter wear use the shared limits.
+On 3H, the [unit calibration](../mcu/apps/purifier/src/storage/settings/full_image.rs)
+supplies the first and last RPM levels before clock conversion. The
+timer and service 91 retain whole Hz. For the reference unit these
+are 97, 251, 340, 376, 430 and 537 Hz. The board fallback supplies the
+same clock targets without an EEPROM image. The stored air quality
+threshold remains writable at `13:6` for factory MIIO reporting.
+Auto, default lamp bands and filter wear use the shared limits.
 
-A fresh [coarse index](DRIVER_PMS.md#h44-secondary-channel) can raise the Auto
-target. Its inclusive limits are 8, 16, 24, 32 and 41. Each of the six bands
-selects a minimum from the same row of speeds. For example, on Elite,
-PM2.5 of 20 gives 900 RPM and an index of 39 raises that to 1400 RPM.
-A validated dimensionless index supplies this minimum. A standalone PM10
-mass reading cannot supply it. [Cooperative Auto](EXTERNAL_AIR.md#encoding)
-can derive an index from a qualified PM10 and PM2.5 pair from one sensor.
-Losing the local index removes the local contribution immediately. The
-motor still ramps.
+### Which reading controls Auto?
+
+Each fresh [coarse index](DRIVER_PMS.md#h44-secondary-channel) selects
+a minimum from the same row of speeds. On Elite, PM2.5 of 20 gives 900 RPM
+and an index of 39 raises that to 1400 RPM. A local H44 can supply a direct
+index. [Cooperative Auto](EXTERNAL_AIR.md#encoding) derives an index from
+the latest valid PM10 and PM2.5 concentrations of **one source**, even when
+their reports arrive separately. Both must still be valid. Expiry of either
+removes that source's floor. PM1 and standalone PM10 do not request speed.
+
+The [gas response](../mcu/crates/external-air/src/gas.rs) interpolates
+linearly between its own anchors. The local adaptive index and TVOC in
+ppb have separate scales. Each yields a speed request. Comparing these
+requests requires no conversion of an adaptive index to ppb. The gas
+thresholds are controller settings for evaluation with activated carbon
+filters. They do not establish exposure limits or gas removal performance.
+The [service 91 host](EXTERNAL_AIR.md) can disable or enable this contribution
+with the two-byte body `[2, 0]` or `[2, 1]` on `91:57` until reset.
+Filter tag availability has no effect on speed. Only OLED profiles have
+the external sensor transport. [Local gas sensing](DRIVER_TH.md#optional-gas-measurements)
+is available on Smartmi and on Elite if a compatible sensor answers at
+startup. The presence of a gas sensor on Elite remains unconfirmed.
+
+The largest eligible request wins before the common speed cap, dead band,
+ramp and motor interlocks. A 0% request means the minimum running speed.
+No observation can switch the purifier on. Manual, Favorite and Sleep
+retain their original speed tables.
 
 ## 2. Continuous response
 
@@ -69,7 +105,7 @@ is `y[5]`. The cap applies before rounding half up to whole units.
 | --- | --- | --- |
 | `gamma_x100` | 60…200 | 100 gives a straight line. Above 100 the rise comes later within each segment. |
 | `offset` | −20…40 µg/m³ | Moves anchors 1–5 together, leaving the origin fixed. The first shifted anchor stays at or above 10. `91:30` returns the value as written. |
-| `cap` | 0…5 | Highest speed: that of the chosen anchor. 5 allows the full range. Nothing in Auto or Sleep goes above it, coarse particles included. |
+| `cap` | 0…5 | Highest speed: that of the chosen anchor. 5 allows the full range. The cap applies to every Auto input and the separate Sleep curve. |
 
 The initial Auto set is linear with zero offset and cap 5. Sleep starts
 linear with zero offset and cap 0, so a curve in use initially keeps
@@ -100,9 +136,9 @@ first matching condition in this table.
 | Supervisor inhibit, power off or an off/on transition since the previous pass, update hold | Zero |
 | Manual or Favorite | Fixed mode demand |
 | Auto or Sleep without calibration | Zero |
-| Auto without a valid mean | Latest fresh reading or first anchor, with the coarse floor and cap |
+| Auto without a valid mean | Latest fresh reading or first anchor, with any coarse and gas floors and the cap |
 | Sleep with default parameters or without a valid mean | First anchor |
-| Active Auto or Sleep with a valid mean | Interpolated and capped target, with the coarse floor in Auto |
+| Active Auto or Sleep with a valid mean | Interpolated and capped target, with any coarse and gas floors in Auto |
 
 The first three cases apply immediately. The remaining cases advance a ramp
 every 100 ms. After a stop it starts at the first anchor. After ordinary
@@ -156,6 +192,7 @@ four on `10:9`. The [meter](../mcu/crates/purifier-core/src/rpm.rs) uses
 one-second windows with 15 pulses per revolution. The controller monitors
 rotation for faults and leaves the clock command open-loop, like v17.
 
+- [Motor profile tests](../mcu/crates/profiles/tests/control.rs) check every normalized target and coarse boundary.
 - [Control tests](../mcu/crates/purifier-core/tests/curve/) compare the
   formula with a reference and exercise activation, ramp and mode changes.
 - [Wire tests](../mcu/crates/link-service/tests/service91.rs) exercise accepted

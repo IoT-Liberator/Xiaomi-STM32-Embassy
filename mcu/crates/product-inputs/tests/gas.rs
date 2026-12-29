@@ -118,3 +118,60 @@ fn the_feature_word_says_whether_the_sensor_is_known_and_takes_the_humidity() {
     serial[5] ^= 1;
     assert_eq!(identify(&serial, &word(0x21)), Err(FrameError::Crc));
 }
+
+#[test]
+fn native_iaq_is_available_only_for_known_sgp30_measurement_commands() {
+    for version in [0x0020, 0x0021, 0x0022] {
+        assert_eq!(iaq_delay_ms(version), Some(12));
+        assert_eq!(raw_delay_ms(version), 25);
+    }
+    assert_eq!(iaq_delay_ms(0x0009), Some(50));
+    assert_eq!(raw_delay_ms(0x0009), 200);
+    for other in [0x0000, 0x0010, 0x0023, 0x0122, 0x0822, 0x1022, 0xffff] {
+        assert_eq!(iaq_delay_ms(other), None);
+    }
+}
+
+#[test]
+fn iaq_requires_its_own_crc_checked_words_and_warmup_after_each_start() {
+    let zero = encode(400, 0);
+    let response = encode(650, 2000);
+    let mut iaq = Iaq::started(6000);
+    assert_eq!(iaq.ppb(&zero, 7000), Ok(None));
+    assert_eq!(iaq.ppb(&zero, 20999), Ok(None));
+    assert_eq!(iaq.ppb(&zero, 21000), Ok(Some(0)));
+    assert_eq!(iaq.ppb(&response, 22000), Ok(Some(2000)));
+    for i in [2, 5] {
+        let mut data = response;
+        data[i] ^= 1;
+        assert_eq!(iaq.ppb(&data, 23000), Err(FrameError::Crc));
+    }
+    for bad in [encode(399, 0), encode(60001, 0), encode(400, 60001)] {
+        assert_eq!(iaq.ppb(&bad, 24000), Err(FrameError::Invalid));
+    }
+    assert_eq!(iaq.ppb(&encode(60000, 60000), 25000), Ok(Some(60000)));
+    let mut restarted = Iaq::started(26000);
+    assert_eq!(restarted.ppb(&zero, 27000), Ok(None));
+}
+
+#[test]
+fn raw_echo_at_startup_cannot_be_mistaken_for_native_ppb() {
+    let raw = encode(12345, 19500);
+    let mut iaq = Iaq::started(0);
+    assert_eq!(iaq.ppb(&raw, 1000), Err(FrameError::Invalid));
+    assert_eq!(iaq.ppb(&raw, 16000), Err(FrameError::Invalid));
+}
+
+#[test]
+fn an_invalid_raw_word_cannot_refresh_an_earlier_index() {
+    let mut gas = Gas::new();
+    gas.sample(&encode(12345, 19500), None).unwrap();
+    let state = gas.state();
+    for invalid in [0, 65000, 65535] {
+        assert_eq!(
+            gas.sample(&encode(12345, invalid), None),
+            Err(FrameError::Invalid)
+        );
+        assert_eq!(gas.state(), state);
+    }
+}

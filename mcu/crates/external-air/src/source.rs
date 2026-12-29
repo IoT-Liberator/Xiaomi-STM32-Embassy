@@ -1,5 +1,5 @@
-//! One external producer. Updating one mass channel invalidates any earlier
-//! pair. Matching sequence numbers from two separate writes never form a pair.
+//! One producer with independently expiring channels. Derive coarse only
+//! while both same-source mass readings are valid.
 use crate::{
     CHANNELS, Channel, Error, MAX_MS, NAME_BYTES, Observation, Reading, State, Value,
     reading::Sample,
@@ -13,7 +13,6 @@ pub(crate) struct Source {
     pub(crate) capabilities: u8,
     name: [u8; NAME_BYTES],
     length: u8,
-    paired: bool,
     /// Channels with a sequence to check, even while the capability is absent.
     seen: u8,
     pub(crate) samples: [Sample; CHANNELS],
@@ -26,7 +25,6 @@ impl Source {
         capabilities: 0,
         name: [0; NAME_BYTES],
         length: 0,
-        paired: false,
         seen: 0,
         samples: [Sample::EMPTY; CHANNELS],
     };
@@ -42,9 +40,6 @@ impl Source {
                 let seq = sample.data.seq;
                 *sample = Sample::EMPTY;
                 sample.data.seq = seq;
-                if matches!(channel, Channel::Pm25 | Channel::Pm10) {
-                    self.paired = false;
-                }
             }
         }
     }
@@ -57,18 +52,24 @@ impl Source {
         if channel != Channel::Coarse {
             return self.samples[channel as usize].at(now_ms);
         }
-        if !self.paired {
-            return Reading::MISSING;
-        }
         let fine = self.samples[Channel::Pm25 as usize].at(now_ms);
         let total = self.samples[Channel::Pm10 as usize].at(now_ms);
-        // Both components came from the same observation and share its clock.
-        let value = if fine.state == State::Valid {
-            i32::from(CoarseIndex::from_pair(fine.value as u16, total.value as u16).get())
-        } else {
-            0
-        };
-        Reading { value, ..fine }
+        for component in [fine, total] {
+            if component.state != State::Valid {
+                return Reading {
+                    value: 0,
+                    ..component
+                };
+            }
+        }
+        // The derived value uses the older age and expires with the first
+        // component. Its sequence identifies the fine channel only.
+        Reading {
+            value: i32::from(CoarseIndex::from_pair(fine.value as u16, total.value as u16).get()),
+            age_ms: fine.age_ms.max(total.age_ms),
+            remaining_ms: fine.remaining_ms.min(total.remaining_ms),
+            ..fine
+        }
     }
 
     pub(crate) fn observe(&mut self, now_ms: u64, observation: Observation) -> Result<(), Error> {
@@ -128,15 +129,6 @@ impl Source {
                 *sample = Sample::from_value(now_ms, value, seq, age_ms, remaining_ms);
             }
         }
-        let pair = (
-            values[Channel::Pm25 as usize],
-            values[Channel::Pm10 as usize],
-        );
-        self.paired = match pair {
-            (None, None) => self.paired,
-            (Some(Value::Valid(_)), Some(Value::Valid(_))) => true,
-            _ => false,
-        };
         Ok(())
     }
 }
