@@ -101,7 +101,7 @@ pub const fn supports_compensation(features: u16) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GasSample {
     /// Unitless index after adaptive filtering.
-    pub tvoc: u16,
+    pub voc_index: u16,
     /// Absolute-humidity command when a climate sample is available on the sixth period.
     pub compensate: Option<[u8; 5]>,
 }
@@ -265,7 +265,7 @@ impl Gas {
             None
         };
         Ok(GasSample {
-            tvoc: self.value as u16,
+            voc_index: self.value as u16,
             compensate,
         })
     }

@@ -1,4 +1,6 @@
-//! Cooperative measurements received by the purifier over service 91.
+//! Local air measurements and optional observations from service 91.
+//! Without a radio, `gas.rs` still supplies local VOC index and native ppb
+//! requests to `control.rs`. Only the local index can supply an estimate.
 //!
 //! [`Sources::reading`] always addresses one producer. [`Sources::effective`]
 //! is the internal maximum for a single pollutant. Neither is written back

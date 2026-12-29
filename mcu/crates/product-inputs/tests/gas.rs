@@ -12,7 +12,7 @@ fn climate(degrees: i16, percent: u16) -> Reading {
 #[test]
 fn the_first_samples_and_every_sixth_compensation_match_the_original() {
     let mut gas = Gas::new();
-    for (i, tvoc) in [45, 49, 55, 61, 69, 78, 87, 97, 108, 120, 131, 143]
+    for (i, voc_index) in [45, 49, 55, 61, 69, 78, 87, 97, 108, 120, 131, 143]
         .into_iter()
         .enumerate()
     {
@@ -20,7 +20,7 @@ fn the_first_samples_and_every_sixth_compensation_match_the_original() {
         let sample = gas
             .sample(&encode(12345, ethanol), Some(climate(22, 48)))
             .unwrap();
-        assert_eq!(sample.tvoc, tvoc, "sample {i}");
+        assert_eq!(sample.voc_index, voc_index, "sample {i}");
         assert_eq!(
             sample.compensate,
             ((i + 1) % 6 == 0).then_some([0x20, 0x61, 0x09, 0x86, 0x9e])
@@ -40,7 +40,7 @@ fn the_gas_index_follows_a_signal_that_rises_and_falls_also_after_a_restore() {
         *value = gas
             .sample(&encode(12345, signal as u16), None)
             .unwrap()
-            .tvoc;
+            .voc_index;
     }
     for (i, expected) in [
         (12, 152),
@@ -61,7 +61,7 @@ fn the_gas_index_follows_a_signal_that_rises_and_falls_also_after_a_restore() {
         let reading = restored
             .sample(&encode(12345, 18000 + i as u16 * 300), None)
             .unwrap();
-        assert_eq!(reading.tvoc, expected, "restored {i}");
+        assert_eq!(reading.voc_index, expected, "restored {i}");
     }
     assert!(Gas::restore(&[255; 24]).is_none());
     assert!(Gas::restore(&[0; 24]).is_none());

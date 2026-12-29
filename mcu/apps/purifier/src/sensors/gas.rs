@@ -1,5 +1,8 @@
 //! Optional SGP30 on the climate bus. The climate worker owns both commands.
 //! Raw ethanol feeds the relative index, never the concentration channel.
+//! runtime/control.rs drains TVOC into Sources::local_gas. With or without
+//! a radio, crates/external-air/src/gas.rs maps the two readings to fan
+//! requests (index_request and ppb_request) for Sources::apply in control.rs.
 use crate::runtime::shared_bus::SharedBus;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Instant, Timer};
@@ -88,7 +91,7 @@ impl GasSensor {
         }
         TVOC.signal(Measurements {
             at_ms,
-            index: raw.map(|sample| sample.tvoc),
+            index: raw.map(|sample| sample.voc_index),
             ppb: native.flatten(),
             #[cfg(hardware = "za1")]
             history: self.history.state(),
