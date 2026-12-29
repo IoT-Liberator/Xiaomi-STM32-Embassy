@@ -226,7 +226,7 @@ Elite and Smartmi have a light of their own:
 | Elite | Additional tag reads on `12:2`, `12:4` and `12:5` | Unmapped |
 | Smartmi | Additional reads on `15:10`–`15:12` | Unmapped |
 | Smartmi | A property it does not know gets no answer | `-4001` |
-| 4 Pro | Some 4 s intervals between fan speed changes at four particle frames per second in simulation | [Fixed 2 s interval](AUTO_CURVE.md#1-normal-operation-across-products) |
+| 4 Pro | Some 4 s intervals between fan speed changes at four particle frames per second in simulation | [500 ms minimum between running speed changes, 2 s stall window](SUPERVISOR.md) |
 | 4 Pro, Smartmi | The line of the fan's clock rests high with the fan stopped | Low |
 | 4, 4 Pro | A device that holds the sensor bus blocks it, and settings are not stored | [The bus is freed](DRIVER_I2C.md#a-blocked-bus) |
 | Elite, 4, 4 Pro | Reset state between scans remains unconfirmed | [CLRC663](DRIVER_RFID.md#start-of-the-reader) out of reset with RF field off |
@@ -261,7 +261,7 @@ validates them before application and schedules writes on change.
 | 6:6 | R W | Display enable. Off saves the preceding nonzero level in RAM. On restores it or defaults to Bright |
 | 9:1 | R W | Filter lifetime, 2000–6000 h, `0x69` |
 | 9:2 | R W | Used hours, 0 to lifetime. SET requires recognized EEPROM, a closed door and a readable current tag. Zero clears [use](FILTER_LIFE.md#persistence-and-reset) without restarting the save interval |
-| 10:1–10:7 | R | Auto steps `10:1` and `10:4`, manual levels 3/2/1 at `10:2`, `10:3`, `10:5`, Sleep `10:6`, Favorite `10:7`. Slots `0x4A` down to `0x45`, then `0x4B` |
+| 10:1–10:7 | R | Historical Auto slots `10:1` and `10:4` (see [endpoint scaling](AUTO_CURVE.md)), manual levels 3/2/1 at `10:2`, `10:3`, `10:5`, Sleep `10:6`, Favorite `10:7`. Slots `0x4A` down to `0x45`, then `0x4B` |
 | 10:2, 10:3, 10:5–10:7 | W | Speed, 300–2200 RPM. Updates the speed table |
 | 10:8 | R W | Measured RPM on GET. SET requests 300–2200 RPM until the mode generation changes, subject to supervision |
 | 10:9 | R | Applied clock converted to target RPM |

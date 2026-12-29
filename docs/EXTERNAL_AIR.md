@@ -39,6 +39,15 @@ as a manual override. No observation authorizes particle UART diagnostics.
    60 response bytes, input channel mask 0x3f and transport revision 1.
    Only the five OLED profiles offer this transport. 3C and 4 Lite have a
    numeric link and 8 KiB SRAM. Keep their local control and segment UI.
+   Probe `down get_properties 91 60` separately before enabling participation.
+   The reply `result 91 60 0 2` identifies Auto policy revision 2. It pairs
+   overlapping same-source mass readings and admits TVOC by default.
+   Older v1 firmware without this property required one joint observation
+   for coarse and used external TVOC for display only. Do not infer the
+   control policy from the transport version. A companion requiring revision
+   2 must leave participation off on an unknown or missing revision.
+   Existing companions that enable Auto without probing use the installed
+   policy. The v1 exchange vectors remain unchanged.
 3. Reserve the UART verbs `down air_set` and `down air_get` for a dedicated
    radio-internal queue. They use the normal MIIO property and result
    grammar. Never translate an ordinary LAN, cloud or Matter property

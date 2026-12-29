@@ -112,7 +112,10 @@ impl Sources {
     }
 
     fn revoke_demand(&mut self) {
-        self.revoked |= self.dominant.take().is_some_and(|d| d.id != LOCAL);
+        self.revoked |= self
+            .dominant
+            .take()
+            .is_some_and(|d| d.id != LOCAL || d.channel == Channel::Tvoc);
     }
 
     /// Whether participation was explicitly enabled for this session.

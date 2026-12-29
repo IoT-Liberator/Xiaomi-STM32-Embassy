@@ -175,3 +175,17 @@ fn an_invalid_raw_word_cannot_refresh_an_earlier_index() {
         assert_eq!(gas.state(), state);
     }
 }
+
+#[test]
+fn missing_the_entire_iaq_startup_signature_requires_a_new_start() {
+    let mut iaq = Iaq::started(0);
+    let mut corrupt = encode(400, 0);
+    corrupt[2] ^= 1;
+    for second in 1..15 {
+        assert_eq!(iaq.ppb(&corrupt, second * 1000), Err(FrameError::Crc));
+    }
+    assert_eq!(iaq.ppb(&encode(650, 2000), 16000), Err(FrameError::Invalid));
+    iaq = Iaq::started(17000);
+    assert_eq!(iaq.ppb(&encode(400, 0), 18000), Ok(None));
+    assert_eq!(iaq.ppb(&encode(650, 2000), 32000), Ok(Some(2000)));
+}

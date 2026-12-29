@@ -427,3 +427,12 @@ fn only_fresh_local_gas_is_exported_with_explicit_provenance() {
     r.now += 5000;
     assert_eq!(r.ask(get), missing);
 }
+
+#[test]
+fn auto_policy_is_versioned_independently_of_the_air_transport() {
+    let mut r = Rig::new(true);
+    let get = "down get_properties 91 60";
+    assert_eq!(r.ask(get), "result 91 60 -4004\r");
+    r.link.air = Some(external_air::Sources::new());
+    assert_eq!(r.ask(get), "result 91 60 0 2\r");
+}

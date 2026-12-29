@@ -101,6 +101,11 @@ startup zero, then accepts a first word in 400…60000 and a TVOC concentration
 in 0…60000 ppb. Only the second word is exposed. Zero is now a valid reading.
 A failed command withdraws its own value, without invalidating the other
 channel. Both channels expire after five seconds without a new sample.
+If every startup reply is missing or corrupt, later plausible values cannot
+authenticate the command. Native ppb stays unavailable until a new
+initialization captures the signature. A healthy raw channel can continue
+to provide an index meanwhile. A CRC failure after a confirmed startup
+only invalidates that sample.
 
 [Service 91](MIIO_EXTENSIONS.md) keeps the native reading (`91:16`) separate
 from the [index-based estimate](../mcu/crates/external-air/src/gas.rs) (`91:17`).

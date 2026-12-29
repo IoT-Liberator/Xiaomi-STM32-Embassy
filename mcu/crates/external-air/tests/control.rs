@@ -354,3 +354,47 @@ fn equal_coarse_bands_keep_the_dominant_source_independently_of_the_maximum() {
     assert_eq!(s.effective(Coarse, 1).unwrap().id, 2);
     assert_eq!(s.dominant().unwrap().id, 0);
 }
+
+#[test]
+fn losing_the_radio_when_local_gas_expires_retires_even_a_small_floor() {
+    let (ctl, mut s) = setup(&MEB1);
+    s.local(Pm25, Some(0), 0, 10000);
+    s.local_gas(None, Some(255), 0);
+    let initial = step(&ctl, &mut s, 0);
+    assert_eq!(initial.floor, 479);
+    let mut layer = Layer::new();
+    assert_eq!(layer.step(&initial).curve_target, 479);
+    s.clear_external();
+    let mut next = Inputs {
+        now_ms: 5000,
+        floor: 0,
+        ..initial
+    };
+    let retired = s.apply(&mut next, &ctl);
+    assert_eq!(
+        layer.step_with_source_change(&next, retired).curve_target,
+        470
+    );
+}
+
+#[test]
+fn equal_requests_prefer_the_incumbent_then_local_then_slot_order() {
+    let (ctl, mut s) = setup(&MEB1);
+    s.local_gas(Some(200), None, 0);
+    read(&mut s, 0, 2, 1, 1000, [None, None, None, Some(500)]);
+    read(&mut s, 0, 1, 1, 1000, [Some(20), None, None, None]);
+    step(&ctl, &mut s, 0);
+    assert!(s.dominant().unwrap().from_index);
+    s.local_gas(None, None, 1);
+    step(&ctl, &mut s, 1);
+    assert_eq!(s.dominant().unwrap().id, 1);
+    s.local_gas(Some(200), None, 2);
+    step(&ctl, &mut s, 2);
+    assert_eq!(s.dominant().unwrap().id, 1);
+    let (ctl, mut s) = setup(&MEB1);
+    read(&mut s, 0, 2, 1, 1000, [Some(300), None, None, None]);
+    read(&mut s, 0, 1, 1, 1000, [Some(150), None, None, None]);
+    step(&ctl, &mut s, 0);
+    assert_eq!(s.effective(Pm25, 0).unwrap().id, 2);
+    assert_eq!(s.dominant().unwrap().id, 1);
+}

@@ -18,13 +18,18 @@ motor loop, watchdog policy, settings writer and
 [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs).
 Each has one image, and the [simulation](../sim/cortexsim/README.md) runs its file.
 
-| Product | Model suffix | Embassy peripheral definitions and time driver | Favorite levels | Manual | Auto inputs |
+| Product | Model suffix | Embassy peripheral definitions and time driver | Favorite levels | Manual | Local gas hardware |
 | --- | --- | --- | ---: | --- | --- |
-| [3H](PINMAP_MB3.md) | mb3 | STM32F412RE, TIM2 | 15 | 1–3 | PM2.5 and optional coarse index |
-| [Elite](PINMAP_MEB1.md) | meb1 | STM32F412RE, TIM5 | 15 | 1–3 | PM2.5 and optional coarse index |
-| [4](PINMAP_MB5.md) | mb5 | STM32F103RC, TIM5 | 12 | 1–3 | PM2.5 and optional coarse index |
-| [4 Pro](PINMAP_VB4.md) | vb4 | STM32F103RC, TIM5 | 12 | 1–3 | PM2.5 and optional coarse index |
-| [Smartmi](PINMAP_ZA1.md) | za1 | STM32F103RE, TIM5 | 15 | absent | PM2.5 and optional coarse index |
+| [3H](PINMAP_MB3.md) | mb3 | STM32F412RE, TIM2 | 15 | 1–3 | None |
+| [Elite](PINMAP_MEB1.md) | meb1 | STM32F412RE, TIM5 | 15 | 1–3 | Optional I²C probe, population unconfirmed |
+| [4](PINMAP_MB5.md) | mb5 | STM32F103RC, TIM5 | 12 | 1–3 | None |
+| [4 Pro](PINMAP_VB4.md) | vb4 | STM32F103RC, TIM5 | 12 | 1–3 | None |
+| [Smartmi](PINMAP_ZA1.md) | za1 | STM32F103RE, TIM5 | 15 | absent | SGP30 family expected |
+
+All five use PM2.5 and a fresh coarse index when available. They accept
+[external TVOC in ppb](EXTERNAL_AIR.md) through an opted-in companion.
+[Local TVOC](DRIVER_TH.md) can raise the same Auto floor without a radio.
+The local index and native concentration use separate curves.
 
 The last three builds use STM32F103 peripheral descriptions on a Cortex-M4F
 target. The [board adapter](../mcu/boards/purifier-boards/PORTS.md) owns

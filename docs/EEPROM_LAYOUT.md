@@ -65,7 +65,9 @@ application's interpretation.
 
 The [3H adapter](../mcu/apps/purifier/src/storage/settings/full_image.rs) divides level RPM
 by four to obtain whole fan-clock Hz. Level 0 supplies Sleep, levels 1, 3
-and 4 supply the three Manual settings, and all six supply Auto anchors.
+and 4 supply the three Manual settings. All six levels supply the custom
+Sleep curve. Auto scales the common response between levels 0 and 5 in
+nominal RPM before converting the resulting speeds to whole Hz.
 The 3H wire order `10:1…10:6` reverses the EEPROM level order. Favorite
 uses `10:7`. A stored 390 RPM therefore gives a 97 Hz command. See
 [AutoCurve](AUTO_CURVE.md).

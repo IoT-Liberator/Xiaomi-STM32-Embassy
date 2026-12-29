@@ -43,6 +43,7 @@ Properties and events have separate namespaces.
 | `91:33` conditional settings | W | Yes | Yes | Yes | Yes | No Manual | [Generation required](#5-curves-and-conditional-settings) |
 | `91:40–46` particle diagnostics | R or W | Yes | Yes | Yes | Yes | Yes | [Capture and status](PARTICLE_DIAGNOSTICS.md), active operations require a separate local grant |
 | `91:50–59` cooperative Auto | R or W | Yes | Yes | Yes | Yes | Yes | [Private companion queue](EXTERNAL_AIR.md), explicit session and opt-in |
+| `91:60` Auto policy revision | R | Yes | Yes | Yes | Yes | Yes | [Revision 2](EXTERNAL_AIR.md#ownership-and-negotiation), independent of the wire version |
 | `event_occured 91 1` | Event | Both keys or back | Two keys or rear | Two keys or rear | Two keys or rear | Two keys | Ask the extended host to open commissioning |
 | Wider PM2.5 after probe | R N | `3:6` to 1000 | — | — | — | — | Only 3H changes its existing wire limit |
 | `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |

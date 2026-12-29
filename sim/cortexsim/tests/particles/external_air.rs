@@ -204,7 +204,7 @@ pub fn companion_vectors_keep_the_local_reading_private_to_its_sensor() {
     assert!(c.board.now_ms() - began < 30_000);
     let local = c.board.ids().pm25;
     for (id, value) in reported_properties(&c.board.host().lines) {
-        assert!(!matches!(id, (91, 50..=59)), "unsolicited source traffic");
+        assert!(!matches!(id, (91, 50..=60)), "unsolicited source traffic");
         if id == local {
             assert_ne!(value, "34", "recirculated the peer maximum");
         }

@@ -83,8 +83,8 @@ impl Source {
         if !(1..=MAX_MS).contains(&remaining_ms) || age_ms > MAX_MS {
             return Err(Error::Range);
         }
-        // Reject the whole batch before writing any channel. A partial replay
-        // must never rejoin two unrelated measurements in the pairing state.
+        // Validate the whole batch first. A stale channel must never refresh
+        // another channel or extend the lifetime of a derived pair.
         let mut added = 0;
         let mut repeated = false;
         for (channel, entry) in Channel::INPUTS.into_iter().zip(values) {

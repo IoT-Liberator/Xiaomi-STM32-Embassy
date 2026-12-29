@@ -69,69 +69,57 @@ impl Sources {
             }
         };
 
-        // A larger concentration does not necessarily request more RPM.
-        // On a speed plateau or at a cap, keep the current eligible producer.
-        let mut compare = |channel, local: Option<u16>, command: &dyn Fn(u16) -> u16| {
-            let input = |v: i32| {
-                if channel == Channel::Pm25 {
-                    (v as u16).saturating_mul(10)
-                } else {
-                    v as u16
-                }
+        // Compare requests in priority order, retaining the incumbent on ties.
+        // On a plateau the highest concentration may come from another slot.
+        let local_pm = inputs.pm25_x10;
+        let ids = core::iter::once(LOCAL).chain(
+            self.external
+                .iter()
+                .filter(|s| self.enabled && s.id != LOCAL)
+                .map(|s| s.id),
+        );
+        for id in ids {
+            let value = |channel| self.reading(id, channel, now).valid().map(|v| v as u16);
+            let fine = if id == LOCAL {
+                local_pm // Local one-minute mean, already in tenths.
+            } else {
+                value(Channel::Pm25).map(|v| v.saturating_mul(10))
             };
-            let remote = self.maximum(channel, now, None);
-            let peak = local.max(remote.map(|w| input(w.value)))?;
-            let speed = command(peak).min(cap);
-            if channel == Channel::Tvoc && speed <= active.y[0] {
-                return None;
+            if let Some(pm) = fine {
+                inputs.pm25_x10 = inputs.pm25_x10.max(fine);
+                consider(
+                    id,
+                    Channel::Pm25,
+                    curve::command(x, active.y, inputs.params, pm),
+                    false,
+                );
             }
-            let mut id = remote
-                .filter(|w| input(w.value) == peak)
-                .map_or(LOCAL, |w| w.id);
-            if id != LOCAL && local.is_some_and(|v| command(v).min(cap) == speed) {
-                id = LOCAL;
-            }
-            if let Some(old) = previous.filter(|d| d.channel == channel && d.id != id) {
-                let prior = if old.id == LOCAL {
-                    local
-                } else {
-                    self.reading(old.id, channel, now).valid().map(input)
+            if let Some(coarse) = value(Channel::Coarse) {
+                let sample = AirSample {
+                    pm25: None,
+                    coarse: Some(coarse),
                 };
-                if prior.is_some_and(|v| command(v).min(cap) == speed) {
-                    id = old.id;
+                let floor = ctl
+                    .coarse_floor(sample)
+                    .checked_div(unit)
+                    .unwrap_or(0)
+                    .min(cap);
+                inputs.floor = inputs.floor.max(floor);
+                consider(id, Channel::Coarse, floor, false);
+            }
+            if self.gas_filter {
+                let mut gas_floor = |request: u16, from_index| {
+                    let request = request.min(cap);
+                    if request > active.y[0] {
+                        consider(id, Channel::Tvoc, request, from_index);
+                        inputs.floor = inputs.floor.max(request);
+                    }
+                };
+                if let Some(v) = value(Channel::Tvoc) {
+                    gas_floor(gas::ppb_request(v, active.y), false);
                 }
-            }
-            consider(id, channel, speed, false);
-            Some((peak, speed))
-        };
-        // Apply the local Auto curve to the largest filtered PM2.5. Local
-        // samples enter in tenths after the one-minute filter.
-        if let Some((fine, _)) = compare(Channel::Pm25, inputs.pm25_x10, &|pm| {
-            curve::command(x, active.y, inputs.params, pm)
-        }) {
-            inputs.pm25_x10 = Some(fine);
-        }
-        let local = |channel| self.reading(LOCAL, channel, now).valid().map(|v| v as u16);
-        if let Some((_, floor)) = compare(Channel::Coarse, local(Channel::Coarse), &|index| {
-            let sample = AirSample {
-                pm25: None,
-                coarse: Some(index),
-            };
-            ctl.coarse_floor(sample).checked_div(unit).unwrap_or(0)
-        }) {
-            inputs.floor = inputs.floor.max(floor);
-        }
-        if self.gas_filter {
-            if let Some((_, request)) =
-                compare(Channel::Tvoc, ppb, &|v| gas::ppb_request(v, active.y))
-            {
-                inputs.floor = inputs.floor.max(request);
-            }
-            if let Some(index) = index {
-                let request = gas::index_request(index, active.y).min(cap);
-                if request > active.y[0] {
-                    consider(LOCAL, Channel::Tvoc, request, true);
-                    inputs.floor = inputs.floor.max(request);
+                if let Some(v) = index.filter(|_| id == LOCAL) {
+                    gas_floor(gas::index_request(v, active.y), true);
                 }
             }
         }
