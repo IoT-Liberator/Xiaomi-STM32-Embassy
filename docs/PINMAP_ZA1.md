@@ -85,7 +85,9 @@ TRISE values of 60 / 300 / 60 after the clock switch.
   [RFID](DRIVER_RFID.md) at `0x28`. PB8 resets the reader. I2C2 (GD32
   I2C1) serves a [periodic SHT3x-compatible sensor](DRIVER_TH.md) at
   `0x44` and an [SGP30-compatible gas sensor](../mcu/crates/product-inputs/src/gas.rs)
-  at `0x58`. Both buses run at 100 kHz. Addresses are seven-bit.
+  at `0x58`. The [native TVOC channel](DRIVER_TH.md#optional-gas-measurements)
+  depends on the feature word and IAQ startup response. Exact part and feature
+  set remain unconfirmed. Both buses run at 100 kHz. Addresses are seven-bit.
 - The [SSD1320-compatible panel](DRIVER_OLED.md) uses SPI2 mode 3 at
   937.5 kHz. Byte columns 16–79 and rows 0–95 cover the 128 × 96 frame.
   The [application](../mcu/apps/purifier/Cargo.toml) selects DMA1

@@ -1,6 +1,8 @@
 //! OLED sensor freshness, speed request and link effects.
-//! `CurveRun::step` in `curve_run.rs` supplies the local demand. `request`
-//! below resolves a direct speed command before the motor task sees the RPM.
+//! `CurveRun::step_with_sources` in `curve_run.rs` combines the local PM mean
+//! and coarse floor with gas and bound readings before the ramp. `request`
+//! resolves a direct speed command. The OLED control task publishes the
+//! resulting RPM to the motor task in `apps/purifier/src/motor.rs`.
 use crate::Inputs;
 use crate::curve_run::CurveRun;
 use crate::fresh_readings::{Readings, Sensors};

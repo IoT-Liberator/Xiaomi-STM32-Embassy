@@ -36,7 +36,7 @@ fn application_selects_its_vectors_and_repeats_a_mismatched_read() {
     both!(unit, b => {
         assert_eq!(b.mcu.mem.read32(VTOR),runtime,"runtime table");
         // First pass, failure in the comparison pass, then two good passes.
-        let reads = u64::from(b.ee.borrow().reads);
+        let reads = b.ee.borrow().reads;
         assert!(reads >= 3 * settings_chunks(board) + 2, "only {reads} EEPROM reads");
     });
     assert_eq!(unit.get(91, 1), "1");
@@ -125,12 +125,14 @@ fn restores_settings_after_the_eeprom_answers_late() {
 fn local_auto_without_radio_replies() {
     use harness::unit::{Slot, Transfer};
     let mut u = Unit::startup();
+    // Interpolate 19/45 of the 55–100 µg/m³ span. Include timer divider
+    // quantization in the expected clock measured at the motor pin.
     let expected_hz = match profile::product(image::selected_model()).board {
-        Hardware::Mb3 => 432,
+        Hardware::Mb3 => 399,
         Hardware::Meb1 => 328,
-        Hardware::Mb5 => 339,
-        Hardware::Vb4 => 295,
-        Hardware::Za1 => 383,
+        Hardware::Mb5 => 378,
+        Hardware::Vb4 => 321,
+        Hardware::Za1 => 402,
     };
     if let Slot(s) = &mut u.board {
         // The standard slot fixture restores power on. Start from a saved off state.

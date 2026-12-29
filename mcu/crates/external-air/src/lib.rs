@@ -1,4 +1,6 @@
-//! Cooperative measurements received by the purifier over service 91.
+//! Local air measurements and optional observations from service 91.
+//! Without a radio, `gas.rs` still supplies local VOC index and native ppb
+//! requests to `control.rs`. Only the local index can supply an estimate.
 //!
 //! [`Sources::reading`] always addresses one producer. [`Sources::effective`]
 //! is the internal maximum for a single pollutant. Neither is written back
@@ -9,10 +11,11 @@
 #![forbid(unsafe_code)]
 
 mod control;
+mod gas;
 mod reading;
 mod source;
 
-pub use control::{Demand, Policy};
+pub use control::Demand;
 use reading::Sample;
 pub use reading::{CHANNELS, Channel, Error, MAX_MS, Observation, Reading, State, Value};
 use source::Source;
@@ -56,7 +59,8 @@ pub struct Sources {
     enabled: bool,
     dominant: Option<Demand>,
     revoked: bool,
-    policies: [Option<Policy>; 3],
+    voc_index: Sample,
+    gas_filter: bool,
     /// Pending request. Removing an inspected source cancels its presentation.
     pub pending_show: Option<Show>,
 }
@@ -79,7 +83,8 @@ impl Sources {
             enabled: false,
             dominant: None,
             revoked: false,
-            policies: [None; 3],
+            voc_index: Sample::EMPTY,
+            gas_filter: true,
             pending_show: None,
         }
     }
@@ -88,12 +93,13 @@ impl Sources {
     pub fn reset(&mut self) {
         self.clear_external();
         self.local.fill(Sample::EMPTY);
+        self.voc_index = Sample::EMPTY;
+        self.gas_filter = true;
     }
 
     /// On loss of the radio session, retain only the local acquisition clocks.
     pub fn clear_external(&mut self) {
         self.external.fill(Source::EMPTY);
-        self.policies.fill(None);
         self.set_enabled(false);
     }
 
@@ -108,7 +114,10 @@ impl Sources {
     }
 
     fn revoke_demand(&mut self) {
-        self.revoked |= self.dominant.take().is_some_and(|d| d.id != LOCAL);
+        self.revoked |= self
+            .dominant
+            .take()
+            .is_some_and(|d| d.id != LOCAL || d.channel == Channel::Tvoc);
     }
 
     /// Whether participation was explicitly enabled for this session.
@@ -125,6 +134,7 @@ impl Sources {
             .filter(|s| s.id != 0)
             .flat_map(|s| s.samples.iter())
             .chain(self.local.iter())
+            .chain(core::iter::once(&self.voc_index))
             .map(|s| s.deadline())
             .filter(|&t| t > now_ms)
             .min()
@@ -203,7 +213,7 @@ impl Sources {
         true
     }
 
-    /// Apply one simultaneous observation. A replay, error or partial
+    /// Apply one observation. A replay, error or partial
     /// duplicate cannot change the producer or refresh any clock.
     pub fn observe(&mut self, now_ms: u64, observation: Observation) -> Result<(), Error> {
         let id = observation.id;
@@ -285,7 +295,13 @@ impl Sources {
     #[must_use]
     pub fn dominant_at(&self, now_ms: u64) -> Option<Demand> {
         self.dominant.filter(|d| {
-            d.id == LOCAL || self.reading(d.id, d.channel, now_ms).state == State::Valid
+            if d.from_index {
+                self.index(now_ms).is_some()
+            } else if d.id == LOCAL && d.channel == Channel::Pm25 {
+                true // The local PM mean has a separate acquisition clock.
+            } else {
+                self.reading(d.id, d.channel, now_ms).state == State::Valid
+            }
         })
     }
 

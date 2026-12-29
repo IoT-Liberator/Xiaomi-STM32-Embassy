@@ -404,3 +404,35 @@ fn an_extended_host_gets_pm25_above_600() {
     rig.snap.pm25 = Some(1200);
     assert_eq!(rig.ask("down get_properties 3 6"), "result 3 6 0 1000\r");
 }
+
+#[test]
+fn only_fresh_local_gas_is_exported_with_explicit_provenance() {
+    let mut r = Rig::new(true);
+    let get = "down get_properties 91 16 91 17";
+    let missing = "result 91 16 -4004 91 17 -4004\r";
+    assert_eq!(r.ask(get), missing);
+    r.link.air = Some(external_air::Sources::new());
+    r.link
+        .air
+        .as_mut()
+        .unwrap()
+        .local_gas(Some(350), Some(0), r.now);
+    assert_eq!(r.ask(get), "result 91 16 0 0 91 17 -4004\r");
+    r.link
+        .air
+        .as_mut()
+        .unwrap()
+        .local_gas(Some(350), None, r.now);
+    assert_eq!(r.ask(get), "result 91 16 -4004 91 17 0 1500\r");
+    r.now += 5000;
+    assert_eq!(r.ask(get), missing);
+}
+
+#[test]
+fn auto_policy_is_versioned_independently_of_the_air_transport() {
+    let mut r = Rig::new(true);
+    let get = "down get_properties 91 60";
+    assert_eq!(r.ask(get), "result 91 60 -4004\r");
+    r.link.air = Some(external_air::Sources::new());
+    assert_eq!(r.ask(get), "result 91 60 0 2\r");
+}

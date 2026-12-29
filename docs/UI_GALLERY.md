@@ -45,11 +45,11 @@ for a missing name. Two devices can share a name and remain distinct.
 The [renderer tests](../mcu/crates/ui/tests/sources.rs) use a logical clock.
 Physical timing depends on panel refresh.
 
-Optional PM1, PM10 and TVOC concentration policies are disabled by default.
-The synthetic policy test checks that each can drive the bar while the large
-digits retain PM2.5. For PM1 and TVOC the four segments represent quarters of
-the admitted fan demand relative to the local speed limit. PM10 uses the
-existing concentration scale. The local TVOC index keeps its original scale.
+PM1 and standalone PM10 remain available for inspection. A same-source
+PM10 and PM2.5 pair can set the coarse floor during overlapping validity.
+When gas determines the request, the four TVOC segments show quarters of
+the admitted speed relative to its ceiling. The large digits keep PM2.5.
+Outside this control view, the local gas index keeps its original scale.
 
 A host request on `91:59` can start a single pass in Auto on an awake, unlocked
 OLED. Comparison pages follow the order below and skip pollutants without
@@ -82,9 +82,9 @@ priority. The segmented panels keep their local display.
 Each frame shows Auto mode, 20 µg/m³ PM2.5, 22 °C and 45% relative humidity.
 The two H44 cases hold the words at byte offsets 8 and 10 at 80 and 8. Selector 1
 decodes the index as `(80 − 20) × 13 / 20 = 39`, lighting three `COARSE` segments.
-Selector 0 uses the direct index 8 and lights one segment. The large digits show
-PM2.5 in both cases. The `COARSE` bar provides a visual indication of the same
-index that sets an Auto speed floor. [H44 layout](DRIVER_PMS.md#h44-secondary-channel) · [Auto speed](AUTO_CURVE.md)
+Selector 0 uses the direct index 8, which lights one segment on the `COARSE`
+bar. If gas controls Auto, the `TVOC` demand bar takes its place. The large
+digits continue to show PM2.5. [H44 layout](DRIVER_PMS.md#h44-secondary-channel) · [Auto speed](AUTO_CURVE.md)
 
 | OLED profile | Selector 1 · Index 39 | Selector 0 · Index 8 |
 | --- | :---: | :---: |
@@ -92,11 +92,15 @@ index that sets an Auto speed floor. [H44 layout](DRIVER_PMS.md#h44-secondary-ch
 | **4 (MB5)** · ionizer on | <img src="../sim/golden/ui/bar_coarse_39_ionizer.png" alt="4: ionizer icon, PM2.5 20, COARSE, three lit segments" width="192"> | <img src="../sim/golden/ui/bar_coarse_8_ionizer.png" alt="4: ionizer icon, PM2.5 20, COARSE, one lit segment" width="192"> |
 | **4 Pro (VB4)** · ionizer on | <img src="../sim/golden/ui/bar_coarse_39_ionizer.png" alt="4 Pro: ionizer icon, PM2.5 20, COARSE, three lit segments" width="192"> | <img src="../sim/golden/ui/bar_coarse_8_ionizer.png" alt="4 Pro: ionizer icon, PM2.5 20, COARSE, one lit segment" width="192"> |
 | **Elite (MEB1)** · plasma and UV on | <img src="../sim/golden/ui/bar_coarse_39_plasma_uv.png" alt="Elite: plasma and UV icons, PM2.5 20, COARSE, three lit segments" width="192"> | <img src="../sim/golden/ui/bar_coarse_8_plasma_uv.png" alt="Elite: plasma and UV icons, PM2.5 20, COARSE, one lit segment" width="192"> |
-| **Smartmi (ZA1)** · fresh TVOC index 350 | <img src="../sim/golden/ui/bar_coarse_39.png" alt="Smartmi with TVOC present: PM2.5 20, COARSE, three lit segments" width="192"> | <img src="../sim/golden/ui/bar_coarse_8.png" alt="Smartmi with TVOC present: PM2.5 20, COARSE, one lit segment" width="192"> |
+| **Smartmi (ZA1)** · local VOC index rises to 350 | <img src="../sim/golden/ui/bar_coarse_39.png" alt="Smartmi at equal demand, PM2.5 20 and three COARSE segments" width="192"> | <img src="../sim/golden/ui/bar_tvoc_auto_350.png" alt="Smartmi under gas control, PM2.5 20 and four TVOC segments" width="192"> |
 
-For both selectors the renderer tests compare the shared frames pixel for pixel
-on 4 and 4 Pro, and on 3H and Smartmi. The Smartmi fixture keeps a fresh gas
-index present to show that H44 takes precedence. [Reference frame tests](../mcu/crates/ui/tests/golden.rs)
+The [reference frame tests](../mcu/crates/ui/tests/golden.rs) compare the 4 and
+4 Pro frames pixel for pixel. On Smartmi, the first control pass uses a VOC
+index of 60. One second later the index reaches 350 and requests 1,728 RPM.
+With selector 1, COARSE already requests 1,728 RPM and retains the tie.
+With selector 0, COARSE requests 420 RPM and PM2.5 requests 1,025 RPM.
+Gas wins and lights all four segments because 1,728 RPM exceeds three
+quarters of the 2,150 RPM ceiling. These are requests before the motor ramp.
 
 Matter's PM10 remains numeric. For both selectors the ESP32 companion reads
 the value 80 from `91:11`, while `91:15` carries the unitless index. The H44
@@ -111,7 +115,8 @@ the available sensor channels. [Bar priority and thresholds](UI_OLED.md#main-scr
 | --- | :---: | --- |
 | **4** · H42, PM10 80 µg/m³ | <img src="../sim/golden/ui/bar_pm10_80_ionizer.png" alt="4: PM2.5 20, PM10 bar with three lit segments" width="192"> | `PM10` · three segments |
 | **3H** · H43 | <img src="../sim/golden/ui/bar_pm25_20.png" alt="3H: PM2.5 20, fine-particle bar with one lit segment" width="192"> | PM2.5 · one segment |
-| **Smartmi** · TVOC index 350, no current H44 index | <img src="../sim/golden/ui/bar_tvoc_350.png" alt="Smartmi: PM2.5 20, TVOC bar with three lit segments" width="192"> | `TVOC` · three segments |
+| **Smartmi** · VOC index 350, no H44 index, gas response enabled | <img src="../sim/golden/ui/bar_tvoc_auto_350.png" alt="Smartmi showing PM2.5 20 and four TVOC demand segments" width="192"> | `TVOC` · four segments on the demand scale |
+| **Smartmi** · same readings, [particle-only filter](EXTERNAL_AIR.md#encoding) selected with `91:57` body `02 00` | <img src="../sim/golden/ui/bar_tvoc_350.png" alt="Smartmi showing PM2.5 20 and three TVOC index segments" width="192"> | `TVOC` · three segments on the local index scale |
 
 ### Historical OEM comparison
 

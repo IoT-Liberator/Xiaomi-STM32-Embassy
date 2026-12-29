@@ -79,7 +79,9 @@ pub fn curve_with_its_gamma() -> bool {
     let generation = field[2].unwrap();
     let switched = u.accepts(91, 32, &format!("\"1,{generation},1,2,0\""));
     u.run(50_000);
-    auto && switched && u.curve()[2] == Some(generation) && near(u.demand(), f64::from(y[1]))
+    auto && switched
+        && u.curve()[2] == Some(generation)
+        && near(u.demand(), f64::from(u.expected().sleep_cap_one))
 }
 
 /// Coarse particles hold the curve up.

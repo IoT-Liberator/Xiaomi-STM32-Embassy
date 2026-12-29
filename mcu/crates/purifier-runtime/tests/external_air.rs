@@ -60,12 +60,12 @@ fn input(now_ms: u64, local: Option<u16>) -> Inputs {
 fn expiration_and_revocation_retire_the_old_target_without_restarting_the_ramp() {
     for cancel in [0, 1, 2] {
         let (mut cycle, mut ctl, mut link) = setup();
-        report(&mut link, 21, 4001);
+        report(&mut link, 36, 4001);
         let mut rpm = 0;
         for now in (0..=4000).step_by(100) {
-            let effect = cycle.step(input(now, Some(20)), None, &mut ctl, &mut link);
-            assert_eq!(effect.air.pm25, Some(20));
-            assert_eq!(effect.curve_out.curve_target, 910);
+            let effect = cycle.step(input(now, Some(35)), None, &mut ctl, &mut link);
+            assert_eq!(effect.air.pm25, Some(35));
+            assert_eq!(effect.curve_out.curve_target, 1313);
             rpm = effect.curve_out.ramp_cmd;
         }
         let sources = link.air.as_mut().unwrap();
@@ -80,9 +80,9 @@ fn expiration_and_revocation_retire_the_old_target_without_restarting_the_ramp()
                 4000
             }
         };
-        // The 10 RPM difference is smaller than the normal dead band.
+        // The 6 RPM difference is smaller than the normal dead band.
         let after = cycle.step(input(now, None), None, &mut ctl, &mut link);
-        assert_eq!(after.curve_out.curve_target, 900);
+        assert_eq!(after.curve_out.curve_target, 1307);
         assert_eq!(after.curve_out.ramp_cmd, rpm);
     }
 }

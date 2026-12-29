@@ -270,13 +270,32 @@ impl Appliance {
 
     /// Build a stopped controller. Motor timing values are our choice,
     /// pending per-board qualification. No settings have been applied yet.
-    #[inline(never)]
     pub fn new(model: Model, identity: Identity, now: u64) -> Self {
+        let mut app = Self::stopped(model, identity, now);
+        app.enable_services();
+        app
+    }
+
+    /// Initialize services in the resident controller. The ARM entry point
+    /// keeps the diagnostic ring and source slots out of the startup stack.
+    #[inline(never)]
+    pub fn enable_services(&mut self) {
+        let model = self.io.model;
+        let link = &mut self.io.link;
+        outputs_allowed(model, link);
+        link.air = Some(external_air::Sources::new());
+        link.particles = Some(particle_diagnostics::Monitor::new(
+            purifier_boards::particle_recovery_ms(model.hardware()),
+        ));
+    }
+
+    /// Reserve the stopped controller in the Embassy main task before
+    /// calling [Self::enable_services]. Host callers can use [Self::new].
+    #[inline(never)]
+    pub fn stopped(model: Model, identity: Identity, now: u64) -> Self {
         let p = product(model);
         use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
-        // Construct the link in its final location. Moving the capture ring
-        // and all source slots through several constructors exhausts SRAM.
-        let mut app = Self {
+        Self {
             ctl: Controller::for_profile(DEFAULTS, p.speeds).expect("invalid purifier profile"),
             io: Oled {
                 link: HostLink::new(identity, now, model),
@@ -302,14 +321,7 @@ impl Appliance {
                 key_pressed: false,
                 next_second: 0,
             },
-        };
-        let link = &mut app.io.link;
-        outputs_allowed(model, link);
-        link.air = Some(external_air::Sources::new());
-        link.particles = Some(particle_diagnostics::Monitor::new(
-            purifier_boards::particle_recovery_ms(model.hardware()),
-        ));
-        app
+        }
     }
 
     /// The plasma key of the Elite.

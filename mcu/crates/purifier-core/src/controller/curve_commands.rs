@@ -41,30 +41,28 @@ impl Controller {
     pub const fn anchor_x(&self) -> [u16; ANCHORS] {
         PM25_ANCHORS
     }
-    /// Speeds in the units of the wire curve. Integer rounding stays identical
-    /// to deployed 3H controllers through every step of the ramp.
+    /// The normalized Auto targets in the units of the wire curve.
     #[must_use]
     pub fn anchor_y(&self) -> Option<[u16; ANCHORS]> {
-        let resolution = self.rpm_per_curve_unit();
-        Some(
-            self.speeds?
-                .auto_rpm
-                .map(|rpm| rpm.checked_div(resolution).unwrap_or(0)),
-        )
-    }
-    /// The default Sleep set uses the unit's calibrated minimum speed.
-    #[must_use]
-    pub fn curve_anchors(&self, set: CurveSet) -> Option<[u16; ANCHORS]> {
-        let mut speeds = self.anchor_y()?;
-        if set == CurveSet::Sleep && self.sleep.rev == 0 {
-            speeds[0] = self
-                .speeds?
-                .sleep_rpm
-                .checked_div(self.rpm_per_curve_unit())?;
-        }
-        Some(speeds)
+        self.curve_anchors(CurveSet::Auto)
     }
 
+    /// Preserve factory levels for a custom Sleep curve, independently of Auto.
+    /// The default Sleep set starts at the calibrated minimum sleep speed.
+    #[must_use]
+    pub fn curve_anchors(&self, set: CurveSet) -> Option<[u16; ANCHORS]> {
+        let table = self.speeds.as_ref()?;
+        let mut rpm = match set {
+            CurveSet::Auto => table.auto_rpm,
+            CurveSet::Sleep => table.sleep_curve_rpm,
+        };
+        if set == CurveSet::Sleep && self.sleep.rev == 0 {
+            let [first, ..] = &mut rpm;
+            *first = table.sleep_rpm;
+        }
+        let resolution = self.rpm_per_curve_unit();
+        Some(rpm.map(|v| v.checked_div(resolution).unwrap_or(0)))
+    }
     /// Auto speed for the band of the coarse particles, 0 without them.
     #[must_use]
     pub fn coarse_floor(&self, sample: AirSample) -> u16 {

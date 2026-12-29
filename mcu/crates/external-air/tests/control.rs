@@ -1,6 +1,6 @@
 //! Control requests have local calibration and local provenance even when
 //! two purifiers consume each other's observations.
-use external_air::{Channel::*, Error, Observation, Policy, Sources, Value::Valid, Winner};
+use external_air::{Channel::*, Observation, Sources, Value::Valid, Winner};
 use purifier_core::{
     Controller, CurveSet, Settings,
     curve::CurveParams,
@@ -137,47 +137,104 @@ fn two_consumers_share_only_local_observations_and_ramp_on_different_motors() {
 }
 
 #[test]
-fn distinct_channel_curves_are_explicit_and_never_receive_an_index_or_climate() {
-    let (ctl, mut s) = setup(&MEB1);
-    // Synthetic thresholds only, deliberately unrelated to display bands.
-    let synthetic = Policy {
-        anchors: [0, 1, 2, 3, 4, 5],
-    };
-    for ch in [Pm25, Coarse, Temperature, Humidity] {
-        assert_eq!(s.set_policy(ch, Some(synthetic)), Err(Error::Channel));
-    }
-    for anchors in [
-        [0, 1, 1, 2, 3, 4],
-        [0, 2, 3, 4, 5, 65535],
-        [5, 6, 7, 8, 9, 10],
-    ] {
-        assert_eq!(
-            s.set_policy(Tvoc, Some(Policy { anchors })),
-            Err(Error::Range)
-        );
-    }
-    for ch in [Pm1, Pm10, Tvoc] {
+fn telemetry_only_channels_cannot_request_speed() {
+    for ch in [Pm1, Pm10] {
+        let (ctl, mut s) = setup(&MEB1);
         s.local(Pm25, Some(5), 0, 1000);
         let mut values = [None; 4];
-        values[ch as usize] = Some(5);
+        values[ch as usize] = Some(65535);
         read(&mut s, 0, 2, 1, 500, values);
-        let idle = step(&ctl, &mut s, 0);
-        assert_eq!(idle.floor, 0);
+        assert_eq!(step(&ctl, &mut s, 0).floor, 0);
         assert_eq!(s.dominant().unwrap().id, 0);
-        s.set_policy(ch, Some(synthetic)).unwrap();
-        let raised = step(&ctl, &mut s, 1);
-        assert_eq!(raised.floor, 1700);
-        let dominant = s.dominant().unwrap();
-        assert_eq!((dominant.id, dominant.channel), (2, ch));
-        assert_eq!(dominant.rpm, 1700);
-        assert_eq!(dominant.ceiling_rpm, 1700);
-        let mut capped = idle;
-        capped.params.cap = 1;
-        s.apply(&mut capped, &ctl);
-        assert_eq!(s.dominant().unwrap().rpm, 900);
-        assert_eq!(Layer::new().step(&capped).curve_target, 900);
-        assert_eq!(step(&ctl, &mut s, 500).floor, 0);
-        s.set_policy(ch, None).unwrap();
+        assert_eq!(s.effective(ch, 0).unwrap().value, 65535);
+    }
+}
+
+#[test]
+fn voc_thresholds_are_continuous_capped_and_independent_of_rfid_and_radio() {
+    let (ctl, mut s) = setup(&MEB1);
+    for (seq, (index, ppb, rpm)) in [
+        (0, 0, 0),
+        (150, 250, 0),
+        (175, 375, 685),
+        (200, 500, 900),
+        (250, 750, 1150),
+        (300, 1000, 1250),
+        (350, 1500, 1400),
+        (400, 2000, 1700),
+        (500, 65535, 1700),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        s.set_enabled(false);
+        s.local_gas(Some(index), None, 0);
+        let offline = step(&ctl, &mut s, 0);
+        assert_eq!(offline.floor, rpm);
+        if rpm != 0 {
+            assert!(s.dominant().unwrap().from_index);
+        }
+        s.local_gas(None, Some(ppb), 0);
+        assert_eq!(step(&ctl, &mut s, 0).floor, rpm);
+        s.local_gas(None, None, 0);
+        read(
+            &mut s,
+            0,
+            2,
+            seq as u16,
+            500,
+            [None, None, None, Some(ppb.into())],
+        );
+        assert_eq!(step(&ctl, &mut s, 0).floor, 0);
+        s.set_enabled(true);
+        assert_eq!(step(&ctl, &mut s, 0).floor, rpm);
+        if rpm != 0 {
+            assert_eq!(s.dominant().unwrap().id, 2);
+        }
+        s.set_gas_filter(false);
+        assert_eq!(step(&ctl, &mut s, 0).floor, 0);
+        assert_eq!(s.effective(Tvoc, 0).unwrap().value, i32::from(ppb));
+        s.set_gas_filter(true);
+    }
+    let mut capped = step(&ctl, &mut s, 0);
+    capped.floor = 0;
+    capped.params.cap = 1;
+    s.apply(&mut capped, &ctl);
+    assert_eq!(s.dominant().unwrap().rpm, 900);
+    assert_eq!(Layer::new().step(&capped).curve_target, 900);
+    assert_eq!(step(&ctl, &mut s, 500).floor, 0);
+}
+
+#[test]
+fn ppb_and_index_compete_as_demands_and_estimates_never_feed_back() {
+    let (ctl, mut s) = setup(&MEB1);
+    s.local_gas(Some(350), Some(0), 100);
+    assert_eq!(s.native_ppb(100), Some(0));
+    assert_eq!(s.estimated_ppb(100), None);
+    read(&mut s, 100, 2, 1, 1000, [None, None, None, Some(500)]);
+    assert_eq!(step(&ctl, &mut s, 100).floor, 1400);
+    assert!(s.dominant().unwrap().from_index);
+    assert_eq!(s.effective(Tvoc, 100).unwrap().value, 500);
+    s.local_gas(Some(175), None, 101);
+    assert_eq!(s.estimated_ppb(101), Some(375));
+    assert_eq!(step(&ctl, &mut s, 101).floor, 900);
+    assert_eq!(s.dominant().unwrap().id, 2);
+    s.clear_external();
+    assert_eq!(step(&ctl, &mut s, 102).floor, 685);
+    assert_eq!(s.effective(Tvoc, 102), None);
+    assert_eq!(s.dominant_at(5101), None);
+    assert_eq!(s.estimated_ppb(5101), None);
+    assert_eq!(step(&ctl, &mut s, 5101).floor, 0);
+    for (value, expected) in [
+        (0, 0),
+        (75, 125),
+        (150, 250),
+        (350, 1500),
+        (400, 2000),
+        (500, 2000),
+    ] {
+        s.local_gas(Some(value), None, 5102);
+        assert_eq!(s.estimated_ppb(5102), Some(expected));
     }
 }
 
@@ -296,4 +353,48 @@ fn equal_coarse_bands_keep_the_dominant_source_independently_of_the_maximum() {
     step(&ctl, &mut s, 1);
     assert_eq!(s.effective(Coarse, 1).unwrap().id, 2);
     assert_eq!(s.dominant().unwrap().id, 0);
+}
+
+#[test]
+fn losing_the_radio_when_local_gas_expires_retires_even_a_small_floor() {
+    let (ctl, mut s) = setup(&MEB1);
+    s.local(Pm25, Some(0), 0, 10000);
+    s.local_gas(None, Some(255), 0);
+    let initial = step(&ctl, &mut s, 0);
+    assert_eq!(initial.floor, 479);
+    let mut layer = Layer::new();
+    assert_eq!(layer.step(&initial).curve_target, 479);
+    s.clear_external();
+    let mut next = Inputs {
+        now_ms: 5000,
+        floor: 0,
+        ..initial
+    };
+    let retired = s.apply(&mut next, &ctl);
+    assert_eq!(
+        layer.step_with_source_change(&next, retired).curve_target,
+        470
+    );
+}
+
+#[test]
+fn equal_requests_prefer_the_incumbent_then_local_then_slot_order() {
+    let (ctl, mut s) = setup(&MEB1);
+    s.local_gas(Some(200), None, 0);
+    read(&mut s, 0, 2, 1, 1000, [None, None, None, Some(500)]);
+    read(&mut s, 0, 1, 1, 1000, [Some(20), None, None, None]);
+    step(&ctl, &mut s, 0);
+    assert!(s.dominant().unwrap().from_index);
+    s.local_gas(None, None, 1);
+    step(&ctl, &mut s, 1);
+    assert_eq!(s.dominant().unwrap().id, 1);
+    s.local_gas(Some(200), None, 2);
+    step(&ctl, &mut s, 2);
+    assert_eq!(s.dominant().unwrap().id, 1);
+    let (ctl, mut s) = setup(&MEB1);
+    read(&mut s, 0, 2, 1, 1000, [Some(300), None, None, None]);
+    read(&mut s, 0, 1, 1, 1000, [Some(150), None, None, None]);
+    step(&ctl, &mut s, 0);
+    assert_eq!(s.effective(Pm25, 0).unwrap().id, 2);
+    assert_eq!(s.dominant().unwrap().id, 1);
 }

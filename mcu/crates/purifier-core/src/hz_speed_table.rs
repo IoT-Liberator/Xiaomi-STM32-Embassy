@@ -17,18 +17,55 @@ pub struct SpeedTableRaw {
     pub sleep_hz: u16,
     /// Frequency for each favorite level, zero through `FAVORITE_LEVEL_MAX`, non-decreasing.
     pub favorite_hz: [u16; FAVORITE_LEVELS],
-    /// Motor clocks at the shared PM2.5 anchors.
+    /// Factory levels in whole Hz, including the two Auto endpoints.
     pub auto_hz: [u16; AUTO_STEPS],
     /// Independent upper limits used by the air-quality indicator.
     pub indicator_limits: [u16; 5],
 }
 /// Validated speed values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SpeedTable(pub(super) SpeedTableRaw);
+pub struct SpeedTable {
+    pub(super) raw: SpeedTableRaw,
+    pub(super) auto_rpm: [u16; AUTO_STEPS],
+}
+
 impl SpeedTable {
-    /// Validate monotonicity and require every frequency to fit the validated motor range.
+    /// A board that supplies only whole clock Hz uses that precision for scaling.
     #[must_use]
     pub fn new(raw: SpeedTableRaw, motor: MotorParams) -> Option<Self> {
+        Self::validate(&raw, motor)?;
+        let [low, .., high] = raw.auto_hz;
+        let auto_rpm =
+            crate::curve::auto_targets(low, high).map(|hz| hz.saturating_mul(Rpm::RPM_PER_HZ));
+        Some(Self { raw, auto_rpm })
+    }
+
+    /// Keep the unit's EEPROM endpoints in nominal RPM until after scaling.
+    /// The original clock table still determines Manual and Sleep speeds.
+    #[must_use]
+    pub fn from_level_rpm(
+        mut raw: SpeedTableRaw,
+        motor: MotorParams,
+        levels: [u16; AUTO_STEPS],
+    ) -> Option<Self> {
+        let minimum = motor.min_run_hz().checked_mul(Rpm::RPM_PER_HZ)?;
+        let maximum = motor.max_hz().saturating_mul(Rpm::RPM_PER_HZ);
+        let rpm = levels.map(|v| v.clamp(minimum, maximum));
+        let [low, .., high] = rpm;
+        if low > high {
+            return None;
+        }
+        raw.auto_hz = rpm.map(|v| v / Rpm::RPM_PER_HZ);
+        let [sleep, one, _, two, three, _] = raw.auto_hz;
+        raw.sleep_hz = sleep;
+        raw.manual_hz = [one, two, three];
+        Self::validate(&raw, motor)?;
+        let auto_rpm = crate::curve::auto_targets(low, high);
+        Some(Self { raw, auto_rpm })
+    }
+
+    /// Check the entire factory table before deriving any speed.
+    fn validate(raw: &SpeedTableRaw, motor: MotorParams) -> Option<()> {
         let range = motor.min_run_hz()..=motor.max_hz().min(u16::MAX / Rpm::RPM_PER_HZ);
         let in_range = raw
             .manual_hz
@@ -58,7 +95,7 @@ impl SpeedTable {
         {
             None
         } else {
-            Some(Self(raw))
+            Some(())
         }
     }
 }

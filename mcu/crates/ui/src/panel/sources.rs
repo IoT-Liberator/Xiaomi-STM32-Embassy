@@ -148,29 +148,21 @@ impl Presentation {
             view.caption = Name::of(sources, id);
         }
 
-        if let Some(driver) = demand {
-            view.bound = true;
-            let number = sources.reading(id, driver.channel, now).value as u16;
-            status.secondary = match driver.channel {
-                Channel::Coarse => Some(SecondaryReading::Coarse(number)),
-                Channel::Pm10 => Some(SecondaryReading::Pm10(number)),
-                // Optional policies have no calibrated gas or PM1 panel scale.
-                // Show quarters of the admitted demand, never a gas index from ppb.
-                Channel::Tvoc | Channel::Pm1 => {
-                    let ceiling = u32::from(driver.ceiling_rpm.max(1));
-                    let lit = (u32::from(driver.rpm) * 4).div_ceil(ceiling).clamp(1, 4) as u8;
-                    view.bar = Some(BarView {
-                        kind: if driver.channel == Channel::Tvoc {
-                            BarKind::Tvoc
-                        } else {
-                            BarKind::Pm1
-                        },
-                        lit,
-                    });
-                    None
-                }
-                _ => None,
-            };
+        if let Some(driver) = sources.dominant_at(now) {
+            view.bound = driver.id != LOCAL;
+            if driver.channel == Channel::Tvoc {
+                // Both gas scales request RPM. Never display ppb as a VOC index.
+                let ceiling = u32::from(driver.ceiling_rpm.max(1));
+                let lit = (u32::from(driver.rpm) * 4).div_ceil(ceiling).clamp(1, 4) as u8;
+                view.bar = Some(BarView {
+                    kind: BarKind::Tvoc,
+                    lit,
+                });
+            } else if view.bound {
+                status.secondary = (driver.channel == Channel::Coarse).then(|| {
+                    SecondaryReading::Coarse(sources.reading(id, Channel::Coarse, now).value as u16)
+                });
+            }
         }
         if status.child_lock {
             self.show = None;

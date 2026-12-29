@@ -32,6 +32,8 @@ Properties and events have separate namespaces.
 | `91:13` sensor serial | R | H43 | H43 | H43 | H43 | H43 | Requires a successful sensor identity reply |
 | `91:14` sensor kind | R | Yes | Yes | Yes | Yes | Yes | `"H42"`, `"H43"` or `"H44"` |
 | `91:15` coarse index | R | H44 | H44 | H44 | H44 | H44 | Unitless, 1…100, fresh frames only |
+| `91:16` native TVOC | R | — | Optional | — | — | If supported | Local sensor output in ppb |
+| `91:17` estimated TVOC | R | — | Optional | — | — | Index fallback | [Local response equivalent](#local-gas-readings) in ppb |
 | `91:20` pairing code | W | Both pages | Both pages | Both pages | Both pages | QR page only | [QR and manual digits](#4-pairing-and-window-timer) on the OLED |
 | `91:20` window only | W | Yes | Yes | Yes | Yes | Yes | Main-screen countdown without disclosing a code |
 | `91:21` identify | W | Blink and chirp | Blink and tone | Blink and tone | Blink and tone | Blink and tone | [Visual identification](#4a-identify) for up to 600 s |
@@ -41,6 +43,7 @@ Properties and events have separate namespaces.
 | `91:33` conditional settings | W | Yes | Yes | Yes | Yes | No Manual | [Generation required](#5-curves-and-conditional-settings) |
 | `91:40–46` particle diagnostics | R or W | Yes | Yes | Yes | Yes | Yes | [Capture and status](PARTICLE_DIAGNOSTICS.md), active operations require a separate local grant |
 | `91:50–59` cooperative Auto | R or W | Yes | Yes | Yes | Yes | Yes | [Private companion queue](EXTERNAL_AIR.md), explicit session and opt-in |
+| `91:60` Auto policy revision | R | Yes | Yes | Yes | Yes | Yes | [Revision 2](EXTERNAL_AIR.md#ownership-and-negotiation), independent of the wire version |
 | `event_occured 91 1` | Event | Both keys or back | Two keys or rear | Two keys or rear | Two keys or rear | Two keys | Ask the extended host to open commissioning |
 | Wider PM2.5 after probe | R N | `3:6` to 1000 | — | — | — | — | Only 3H changes its existing wire limit |
 | `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |
@@ -248,6 +251,32 @@ Stop 5 says that the run ended for an update, not whether the update succeeded.
 Step and stop are [kept over a reset](FAULT_STOP.md#after-a-stop-on-the-five-oled-profiles) and not
 over a loss of power. A controller that stays stopped does not answer, so after
 unplugging it nothing is left to read. On all five boards the motor supervisor runs independently of these steps.
+
+### Local gas readings
+
+Poll `down get_properties 91 16 91 17` after negotiation. Both fields are
+read-only and never generate spontaneous traffic. No new capability bit
+is required. Each is unavailable (`-4004`) on a missing or expired sample.
+A zero native reading is valid. Only the local [gas driver](DRIVER_TH.md#optional-gas-measurements)
+can supply these fields. Never feed an effective or bound value back to a peer.
+
+| UART result | Meaning for the companion |
+|---|---|
+| `result 91 16 0 0 91 17 -4004` | Native TVOC is zero ppb. |
+| `result 91 16 -4004 91 17 0 1500` | Only an index is available. Its response is equivalent to 1500 ppb. |
+| `result 91 16 -4004 91 17 -4004` | Neither is available. Withdraw stale values. |
+
+The companion may publish 91:16 on a local Matter TVOC concentration
+endpoint in ppb. Keep 91:17 explicitly labelled as estimated, separate
+from sensor measurements and excluded from Binding feedback. The MCU
+does not configure Matter endpoints. Poll both fields together, bypass
+stale caches and never infer gas support from a product name.
+
+The estimate interpolates the paired [response anchors](AUTO_CURVE.md)
+from index 150 through 400. Below 150 it interpolates from (0, 0) to
+(150, 250). At 400 and above it saturates at 2000 ppb. These endpoints
+describe a control response. The relative index depends on exposure
+history and cannot determine the physical concentration uniquely.
 
 ## 4. Pairing and window timer
 

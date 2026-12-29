@@ -64,7 +64,6 @@ pub(crate) fn with_sources(
     } else if let Some(bar) = v.bar {
         let label = match bar.kind {
             BarKind::Pm25 => "",
-            BarKind::Pm1 => "PM1",
             BarKind::Pm10 => "PM10",
             BarKind::Coarse => "COARSE",
             BarKind::Tvoc => "TVOC",

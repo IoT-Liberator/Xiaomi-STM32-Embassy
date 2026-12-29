@@ -9,6 +9,7 @@
 
 pub mod deadline_timer;
 pub mod faults;
+pub mod gas;
 pub mod handoff;
 pub mod image;
 pub mod log;

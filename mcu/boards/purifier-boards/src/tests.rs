@@ -46,23 +46,57 @@ fn reference_clock_targets_follow_the_common_curve_without_a_host_write() {
     let x = params.shifted(ctl.anchor_x()).unwrap();
     let y = ctl.anchor_y().unwrap();
     assert_eq!(x, [0, 20, 35, 55, 100, 150]);
-    assert_eq!(y, [97, 192, 325, 400, 475, 537]);
+    assert_eq!(y, [97, 251, 340, 376, 430, 537]);
     for (pm, hz) in [
         (0, 97),
-        (10, 145),
-        (20, 192),
-        (21, 201),
-        (35, 325),
-        (36, 329),
-        (55, 400),
-        (74, 432),
-        (100, 475),
-        (125, 506),
+        (10, 174),
+        (20, 251),
+        (21, 257),
+        (35, 340),
+        (36, 342),
+        (55, 376),
+        (74, 399),
+        (100, 430),
+        (125, 484),
         (150, 537),
         (999, 537),
     ] {
         assert_eq!(command(x, y, params, pm * 10), hz, "pm={pm}");
     }
+}
+
+#[test]
+fn stored_rpm_endpoints_scale_auto_before_clock_conversion() {
+    use purifier_core::{Controller, CurveSet, Mode, Request, SpeedTable, profile::AirSample};
+    let motor = purifier_core::MotorParams::new(super::motor_params()).unwrap();
+    let load = |levels| SpeedTable::from_level_rpm(super::speed_table(), motor, levels);
+    let mut ctl = Controller::new(running(), load([403, 773, 1300, 1539, 1851, 2127]));
+    // Scaling 100..531 Hz instead would move the second anchor to 250 Hz.
+    assert_eq!(ctl.anchor_y(), Some([100, 251, 339, 374, 426, 531]));
+    assert_eq!(
+        ctl.coarse_floor(AirSample {
+            pm25: None,
+            coarse: Some(33)
+        }),
+        1707
+    );
+    assert_eq!(
+        ctl.curve_anchors(CurveSet::Sleep),
+        Some([100, 193, 325, 384, 462, 531]),
+    );
+    ctl.apply(Request::SetMode(Mode::Manual)).unwrap();
+    ctl.apply(Request::SetFanLevel(2)).unwrap();
+    assert_eq!(ctl.fixed_demand().unwrap().whole_hz(), 384);
+    ctl.set_table(load([403, 800, 1400, 1600, 1900, 2127]));
+    assert_eq!(ctl.fixed_demand().unwrap().whole_hz(), 400);
+    assert_eq!(ctl.anchor_y(), Some([100, 251, 339, 374, 426, 531]));
+    ctl.set_table(load([400, 800, 1400, 1600, 1900, 2100]));
+    assert_eq!(ctl.anchor_y(), Some([100, 248, 335, 369, 421, 525]));
+    assert!(load([400, 800, 700, 1600, 1900, 2100]).is_none());
+    ctl.set_table(load([300, 800, 1400, 1600, 1900, 2200]));
+    assert_eq!(ctl.anchor_y(), Some([97, 255, 347, 384, 439, 550]));
+    ctl.set_table(load([400; 6]));
+    assert_eq!(ctl.anchor_y(), Some([100; 6]));
 }
 
 #[test]
@@ -74,7 +108,7 @@ fn the_indicator_threshold_does_not_move_the_motor_anchors() {
         let table = purifier_core::SpeedTable::new(raw, motor).unwrap();
         let ctl = purifier_core::Controller::new(running(), Some(table));
         assert_eq!(ctl.anchor_x(), [0, 20, 35, 55, 100, 150]);
-        assert_eq!(ctl.anchor_y(), Some([97, 192, 325, 400, 475, 537]));
+        assert_eq!(ctl.anchor_y(), Some([97, 251, 340, 376, 430, 537]));
     }
 }
 fn region(name: &str) -> (u32, &'static str) {

@@ -10,7 +10,7 @@
 //! | 3 | firmware update hold | 0 |
 //! | 4 | manual or favorite mode | the speed of the table |
 //! | 5 | Auto or Sleep, missing calibration | 0 |
-//! | 6 | Auto without a usable PM2.5 input | the first anchor, raised to the coarse floor and capped |
+//! | 6 | Auto without a usable PM2.5 input | the first anchor, raised to the applicable coarse or gas floor and capped |
 //! | 7 | Sleep without a usable PM2.5 input | y₀ |
 //! | 8 | Auto or Sleep with a usable PM2.5 input | the curve of the set, at least the floor, at most the cap |
 //!
@@ -101,7 +101,7 @@ pub struct Inputs {
     pub pm25_x10: Option<u16>,
     /// The requested speed in Manual or Favorite.
     pub fixed: u16,
-    /// Auto does not go below this: the speed for the band of the coarse particles.
+    /// Highest eligible coarse or gas speed request in Auto, before the cap.
     pub floor: u16,
 }
 

@@ -187,7 +187,7 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
     .map(|(level, hz)| (Mode::Favorite, level as u8, 0, hz));
     let auto = [0, 20, 35, 55, 100, 150]
         .into_iter()
-        .zip([97, 192, 325, 400, 475, 537])
+        .zip([97, 251, 340, 376, 430, 537])
         .map(|(pm, hz)| (Mode::Auto, 0, pm, hz));
     for (mode, level, pm, expected) in
         manual
@@ -372,18 +372,18 @@ fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
     let coarse = CoarseIndex::from_raw(39);
     let first = cycle.step(reading(0, 6), Some((0, coarse)), &mut ctl, &mut link);
     assert_eq!(first.air.coarse, Some(39));
-    assert_eq!(first.curve_out.curve_target, 1360);
+    assert_eq!(first.curve_out.curve_target, 1367);
 
     let mut held = reading(0, 6);
     held.now_ms = 250;
     held.pm_held = true;
     let out = cycle.step(held, None, &mut ctl, &mut link);
     assert_eq!(out.air.coarse, Some(39));
-    assert_eq!(out.curve_out.curve_target, 1360);
+    assert_eq!(out.curve_out.curve_target, 1367);
 
     let out = cycle.step(reading(300, 6), None, &mut ctl, &mut link);
     assert_eq!(out.air.coarse, None);
-    assert_eq!(out.curve_out.curve_target, 601);
+    assert_eq!(out.curve_out.curve_target, 612);
     held.now_ms = 400;
     let out = cycle.step(held, Some((0, coarse)), &mut ctl, &mut link);
     assert_eq!(out.air.coarse, None);

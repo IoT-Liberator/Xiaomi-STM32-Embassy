@@ -96,7 +96,7 @@ pub enum Error {
     Capacity,
     /// Unsupported channel or empty selection.
     Channel,
-    /// A time, measurement or configured anchor is out of range.
+    /// A time or measurement is out of range.
     Range,
     /// An older, conflicting or ambiguous sequence.
     Stale,

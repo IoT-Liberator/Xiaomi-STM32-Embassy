@@ -91,11 +91,11 @@ pub fn header_0x42_readings_are_corrected_over_the_whole_range() {
 pub fn auto_uses_the_corrected_pm25_on_startup() {
     let mut s = slot_with_host();
     // H42 sends 63 and the calibrated reading is 39. At 39 the common
-    // curve is one fifth of the way from 325 to 400 Hz.
+    // curve is one fifth of the way from 340 to 376 Hz.
     s.b.set_pm25(63);
     s.establish();
     wait_for_air(&mut s, 39, 2500, "missing corrected reading");
-    wait_for_clock_near(&mut s, 340, RAMP_UP_MS, "Auto did not use corrected PM2.5");
+    wait_for_clock_near(&mut s, 347, RAMP_UP_MS, "Auto did not use corrected PM2.5");
 }
 
 pub fn corrupt_frames_are_ignored() {

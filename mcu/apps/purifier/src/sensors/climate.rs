@@ -1,5 +1,5 @@
-//! The climate task of every model: temperature and humidity once a second and, on Smartmi, the
-//! gas sensor on the same bus. The control loop takes the latest values from here.
+//! Temperature and humidity plus any gas sensor on the same bus.
+//! The control loop takes the latest values from here.
 use crate::runtime::shared_bus::SharedBus;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Delay, Duration, Instant, Timer};
@@ -15,14 +15,13 @@ const SENSOR: drv_sht3x::Sht3x = drv_sht3x::Sht3x::new();
 #[cfg(any(hardware = "meb1", hardware = "mb5", hardware = "vb4"))]
 const SENSOR: drv_sht4x::Conversion = product_inputs::on_request_climate(crate::MODEL).unwrap();
 
-/// Time from the end of one step to the next. A SHT3x does not answer before it has a new
-/// measurement, so it must not be asked sooner than after a second.
+/// Periodic SHT3x sampling and SGP30 baseline estimation both run at 1 Hz.
 const PERIOD: Duration = Duration::from_secs(1);
 
 #[embassy_executor::task]
 pub async fn climate_task(
     bus: &'static SharedBus,
-    #[cfg(hardware = "za1")] mut gas: super::gas::GasSensor,
+    #[cfg(any(hardware = "za1", hardware = "meb1"))] mut gas: super::gas::GasSensor,
 ) {
     let mut sensor = Climate::new(SENSOR);
     let mut errors = 0u32;
@@ -30,7 +29,9 @@ pub async fn climate_task(
     loop {
         note_step(step::CLIMATE);
         let now = || Instant::now().as_millis();
-        #[cfg(hardware = "za1")]
+        #[cfg(any(hardware = "za1", hardware = "meb1"))]
+        let next = Instant::now() + PERIOD;
+        #[cfg(any(hardware = "za1", hardware = "meb1"))]
         let mut fresh = None;
         match sensor.step(bus, &mut Delay, now).await {
             Step::Sample((at_ms, reading)) => {
@@ -43,7 +44,7 @@ pub async fn climate_task(
                     first = false;
                 }
                 TH_READING.signal((at_ms, reading));
-                #[cfg(hardware = "za1")]
+                #[cfg(any(hardware = "za1", hardware = "meb1"))]
                 {
                     fresh = Some(reading);
                 }
@@ -65,8 +66,17 @@ pub async fn climate_task(
                 }
             }
         }
-        #[cfg(hardware = "za1")]
-        gas.step(bus, fresh).await;
-        Timer::after(PERIOD).await;
+        let climate_deadline = Instant::now() + PERIOD;
+        #[cfg(any(hardware = "za1", hardware = "meb1"))]
+        {
+            gas.step(bus, fresh).await;
+            if gas.active() {
+                // Charge conversion waits to the current period rather than
+                // letting them accumulate in the IAQ baseline clock.
+                Timer::at(next).await;
+                continue;
+            }
+        }
+        Timer::at(climate_deadline).await;
     }
 }

@@ -126,12 +126,13 @@ sensor sleep cannot extend the Auto index or its display lifetime.
 | Start with | What it connects |
 | --- | --- |
 | [Particle reception](mcu/apps/purifier/src/sensors/particles.rs) | [Buffered UART](mcu/apps/purifier/src/sensors/particles.rs) and [polling](mcu/apps/purifier/src/polled_inputs.rs) feed the [same driver](mcu/crates/drivers/pms/src/driver.rs). It owns [validation and resynchronization](mcu/crates/drivers/pms/src/lib.rs), [Cubic requests and recovery](mcu/crates/drivers/pms/src/control.rs) and the original frame timestamp. [Channel projection](mcu/crates/product-inputs/src/particles.rs) shares calibrated readings across boards. The [radio view](mcu/crates/link-service/src/host_link/property_state.rs) applies model-specific PM2.5 encodings. |
+| [Local gas measurements](mcu/apps/purifier/src/sensors/gas.rs) | [IAQ validation and adaptive VOC index](mcu/crates/product-inputs/src/gas.rs) feed the [gas response and fallback estimate](mcu/crates/external-air/src/gas.rs). [Auto](mcu/crates/external-air/src/control.rs) compares local gas and particle demand even without a radio. Service 91 exposes fresh native ppb at 91:16 or a clearly separate estimate at 91:17. |
 | [Cooperative Auto](docs/EXTERNAL_AIR.md) | Follow the [companion exchange](mcu/apps/purifier/tests/external_air.rs) through the [private session](mcu/crates/link-service/src/host_link/external_air_session.rs), [source lifetimes](mcu/crates/external-air/src/lib.rs), [demand](mcu/crates/external-air/src/control.rs) and [OLED presentation](mcu/crates/ui/src/panel/sources.rs). Physical sensor properties remain local. |
 | [Particle diagnostics](docs/PARTICLE_DIAGNOSTICS.md) | The [Rust LAN client](tools/sensor/src/main.rs) reads the [monitor](mcu/crates/particle-diagnostics/src/lib.rs) over service 91. [Capture](mcu/crates/particle-diagnostics/src/capture.rs) precedes parsing. [Radio write admission](mcu/crates/link-service/src/host_link/write_service91.rs) supplies the origin for the monitor's [active-operation grant check](mcu/crates/particle-diagnostics/src/wire.rs). |
 | [Sample lifetime](mcu/crates/purifier-core/src/freshness.rs) | `PM_STALE_MS` applies from the final byte. [Fresh readings](mcu/crates/purifier-runtime/src/fresh_readings.rs) and the [control cycle](mcu/crates/purifier-runtime/src/cycle.rs) handle expiry. [UART scenarios](sim/cortexsim/tests/particles.rs) exercise corruption, silence and recovery. |
 | [H44 index](mcu/crates/drivers/pms/src/channels.rs) | [3H panel updates](mcu/apps/purifier/src/ui/effects.rs) and the other OLED boards share [channel selection](mcu/crates/ui/src/panel/product.rs) and the [four-segment bar](mcu/crates/ui/src/ui.rs). [Service 91](mcu/crates/miio-device/src/service91.rs) separates the numeric PM10 compatibility field (91:11) from the unitless index (91:15). |
 | [Auto demand on all seven purifiers](mcu/crates/purifier-runtime/src/curve_run.rs) | [Controller settings](mcu/crates/purifier-core/src/controller.rs) supply the [anchors and coarse floor](mcu/crates/purifier-core/src/controller/curve_commands.rs). The [curve](mcu/crates/purifier-core/src/curve.rs) interpolates the target and the [ramp](mcu/crates/purifier-core/src/demand_ramp.rs) advances the command. |
-| [3H Auto to TIM5](mcu/apps/purifier/src/motor.rs) | [Control](mcu/apps/purifier/src/runtime/control.rs) publishes demand in RPM. The [supervisor](mcu/crates/purifier-core/src/motor.rs) and [final contact check](mcu/boards/purifier-boards/src/resources/motor.rs) precede [pulse conversion](mcu/crates/purifier-core/src/fan.rs) and [timer writes](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs). |
+| [3H Auto to TIM5](mcu/apps/purifier/src/motor.rs) | The [control cycle](mcu/crates/purifier-runtime/src/cycle.rs) hands its speed to [Control](mcu/apps/purifier/src/runtime/control.rs), which publishes `DEMAND_RPM`. The [supervisor](mcu/crates/purifier-core/src/motor.rs) and [final contact check](mcu/boards/purifier-boards/src/resources/motor.rs) precede [pulse conversion](mcu/crates/purifier-core/src/fan.rs) and [timer writes](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs). |
 
 ### Motor protection and settings
 
@@ -172,7 +173,9 @@ requires the exact selector `mb5r` in the pinned simulator.
 
 - **[AutoCurve](docs/AUTO_CURVE.md)** runs on all seven purifiers with the
   factory radio or without a host. PM2.5 sets the continuous target. A fresh
-  coarse index can raise it. Each motor retains its calibrated speeds.
+  coarse index can raise it. On OLED boards, [TVOC](docs/DRIVER_TH.md)
+  can also raise demand from a local sensor or a bound source in ppb.
+  Each motor retains its calibrated speeds.
   Sleep starts at minimum. OLED hosts can tune the two curves independently.
 - **[One display](docs/UI_GALLERY.md)** for all five OLED models. Icons follow what the
   unit can do, and the alerts for the fan, door and cover show the unit itself.

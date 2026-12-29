@@ -1,6 +1,8 @@
 //! Shared speed control for OLED and segment panels.
 //!
-//! The caller supplies the poll time and acquisition times. On 3H, `cycle.rs`
+//! The caller supplies the poll time and acquisition times. Before the ramp,
+//! Sources::apply in crates/external-air/src/control.rs compares local gas,
+//! particle and optional external demands in motor units. On 3H, `cycle.rs`
 //! passes the requested RPM back to `apps/purifier/src/runtime/control.rs`.
 //! Follow DEMAND_RPM into `apps/purifier/src/motor.rs` for the interlocks and
 //! `boards/purifier-boards/src/drivers/fan/gated_timer.rs` for the pulse output.

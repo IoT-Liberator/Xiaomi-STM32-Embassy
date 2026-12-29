@@ -172,29 +172,22 @@ mod separate {
     } }
 }
 
-mod gas {
-    use super::*;
+#[path = "sensor_bus/gas.rs"]
+mod gas;
+
+mod gas_sensor {
+    crate::scenarios! { [meb1, za1] {
+        gas::native_tvoc_distinguishes_warmup_zero_and_a_failed_read,
+        gas::raw_only_sensor_uses_the_index_without_claiming_native_ppb,
+    } }
+}
+
+mod gas_start {
+    crate::scenarios! { [meb1] {
+        gas::unrecognized_sensor_is_never_started_or_repeatedly_probed,
+    } }
+
     crate::scenarios! { [za1] {
         gas::resumes_gas_measurements_after_a_silent_start,
     } }
-
-    pub fn resumes_gas_measurements_after_a_silent_start() {
-        let mut u = Unit::startup();
-        let gas = u.transfer().gas.as_ref().unwrap().clone();
-        gas.borrow_mut().silent = true;
-        u.run(4000);
-        assert_eq!(gas.borrow().measurements, 0);
-        gas.borrow_mut().silent = false;
-        u.on();
-        // Humidity compensation is sent on the sixth good measurement.
-        u.run(3000);
-        assert!(gas.borrow().measurements > 0, "gas identification did not resume");
-        assert!(gas.borrow().compensations > 0, "no humidity compensation");
-        assert!(u.number((3, 1)).is_some());
-        gas.borrow_mut().power_cut();
-        let before = gas.borrow().measurements;
-        u.run(5000);
-        assert!(gas.borrow().measurements > before, "measurement did not recover");
-        assert_eq!(u.resets(), 0);
-    }
 }

@@ -16,7 +16,12 @@ use crate::eeprom_values;
 use crate::{Snapshot, fault_mask, mode_code};
 
 impl HostLink {
-    pub(super) fn build_property_state(&self, settings: Settings, snap: Snapshot) -> DeviceState {
+    pub(super) fn build_property_state(
+        &self,
+        settings: Settings,
+        snap: Snapshot,
+        now_ms: u64,
+    ) -> DeviceState {
         let particles = snap.particles;
         let mut ext_caps =
             capabilities::PAIRING_CODE | capabilities::WINDOW_INDICATOR | capabilities::IDENTIFY;
@@ -56,6 +61,8 @@ impl HostLink {
             sensor_serial: particles.serial,
             sensor_kind: particles.kind,
             coarse: self.model_state.coarse,
+            tvoc_ppb: self.air.as_ref().and_then(|air| air.native_ppb(now_ms)),
+            estimated_tvoc_ppb: self.air.as_ref().and_then(|air| air.estimated_ppb(now_ms)),
             curve: snap.curve.map(|c| c.fields),
         };
         let profile = self.miio.profile();

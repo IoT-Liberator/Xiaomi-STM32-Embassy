@@ -90,6 +90,8 @@ pub fn capabilities() -> bool {
     assert_eq!(u.get(91, 8), "-4001");
     assert_eq!(u.set(91, 8, "0"), -4003);
     assert_eq!(u.set(91, 2, "0"), -4002);
+    assert_eq!(u.get(91, 60), "2");
+    assert_eq!(u.set(91, 60, "1"), -4002);
     u.get(91, 2) == "487"
 }
 
@@ -212,6 +214,31 @@ pub fn fresh_h44_index() -> bool {
     u.run(3500);
     u.on();
     u.get(91, 15) == "37"
+}
+
+/// The default sensor gives a relative index before it can give native
+/// ppb. The nominal warm-up zero is never a measured concentration.
+pub fn local_tvoc() -> bool {
+    let mut u = Unit::new(Setup::default());
+    u.on();
+    for field in [16, 17] {
+        assert_eq!(u.set(91, field, "500"), -4002);
+    }
+    assert_eq!(u.get(91, 16), "-4004");
+    let estimate = u.get(91, 17);
+    u.run(10_000);
+    assert_eq!(u.get(91, 17), "-4004");
+    match u.get(91, 16).as_str() {
+        "-4004" => {
+            assert_eq!(estimate, "-4004");
+            false
+        }
+        "0" => {
+            assert!(estimate.parse::<u16>().unwrap() > 0);
+            true
+        }
+        other => panic!("unexpected local TVOC {other}"),
+    }
 }
 
 /// `91:20` pairing code on the display.

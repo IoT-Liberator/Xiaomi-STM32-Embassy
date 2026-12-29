@@ -17,7 +17,10 @@ fn calibration_activates_the_boot_parameters_without_a_host_write() {
         Err(CurveReject::Unsupported)
     );
     ctl.set_table(Some(table(Y)));
-    assert_eq!((ctl.anchor_x(), ctl.anchor_y()), (PM25_ANCHORS, Some(Y)));
+    assert_eq!(
+        (ctl.anchor_x(), ctl.anchor_y()),
+        (PM25_ANCHORS, Some([390, 1005, 1363, 1506, 1721, 2150]))
+    );
     assert_eq!((ctl.curve_ready(), ctl.curve_active()), (true, true));
     assert_eq!(ctl.curve(CurveSet::Auto).rev, 0);
     assert_eq!(ctl.curve(CurveSet::Sleep).rev, 0);

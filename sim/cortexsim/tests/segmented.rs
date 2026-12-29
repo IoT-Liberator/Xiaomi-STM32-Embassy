@@ -7,15 +7,15 @@ use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
 
 #[test]
 fn mb4() {
-    exercise("mb4", 410);
+    exercise("mb4", 373);
 }
 #[test]
 fn mb4a() {
-    exercise("mb4a", 410);
+    exercise("mb4a", 373);
 }
 #[test]
 fn rmb1() {
-    exercise("rmb1", 321);
+    exercise("rmb1", 358);
 }
 
 fn start(id: &str, permitted: bool) -> ProductBoard {
@@ -184,7 +184,7 @@ fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
     // Hold calibrated PM2.5 at 74 throughout, including H42 raw 115.
     // H44 raises the floor in either layout. A difference of 60 yields
     // index 39 even when the direct word is 8. Also send 39 directly.
-    let floor = if id == "rmb1" { 379 } else { 425 };
+    let floor = if id == "rmb1" { 384 } else { 401 };
     // The pinned peripheral stops after any Cubic request. This passive
     // replacement has no TX wire and keeps sending one frame per second.
     let peer = sensor_peer(&mut b, id);
@@ -204,7 +204,7 @@ fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
             sensor.words[0] = direct;
             sensor.words[9] = status;
         }
-        // The largest step is 58 Hz on 4 Lite. Allow for a full frame
+        // The largest step is 28 Hz on 3C. Allow for a full frame
         // interval and the slower downward ramp of 369 Hz in 35.2 s.
         let frame = b.pms.borrow().frame();
         for _ in 0..9 {

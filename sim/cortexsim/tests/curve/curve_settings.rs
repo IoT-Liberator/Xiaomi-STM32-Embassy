@@ -138,8 +138,9 @@ pub fn the_curve_follows_the_speeds_of_the_unit() {
     assert_eq!(s.clock(), 150, "the first anchor did not follow");
 }
 
-/// The 3H keeps the six calibrated speeds from its EEPROM. An old PM2.5 limit
-/// in that same image does not move the common 35 µg/m³ anchor.
+/// The 3H scales Auto over the saved 400–2100 RPM range. At 35 µg/m³,
+/// 400 + (2100 - 400) × 680/1230 rounds to 1340 RPM, or 335 Hz. The old
+/// limit and the stored intermediate 1200 RPM must not move this anchor.
 pub fn the_curve_uses_calibrated_speeds_and_common_limits() {
     let mut s = slot_with_host();
     {
@@ -169,8 +170,8 @@ pub fn the_curve_uses_calibrated_speeds_and_common_limits() {
     let report = fields(&mut s);
     assert_eq!(
         report[13..16],
-        ["350", "300", "300"],
+        ["350", "335", "335"],
         "wrong calibrated curve at 35: {report:?}"
     );
-    assert_eq!(s.clock(), 300);
+    assert_eq!(s.clock(), 335);
 }

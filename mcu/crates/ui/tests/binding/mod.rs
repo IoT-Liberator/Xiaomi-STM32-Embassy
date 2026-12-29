@@ -1,6 +1,6 @@
 //! Synthetic producers shared by the pixel tests and the gallery.
 #![allow(dead_code)]
-use external_air::{Channel, Observation, Sources, Value};
+use external_air::{Channel, LOCAL, Observation, Sources, Value};
 use purifier_core::{
     Controller, CurveSet,
     curve::CurveParams,
@@ -57,7 +57,10 @@ pub fn demand(air: &mut Sources, product: &'static Product, now: u64) {
             x: ctl.anchor_x(),
             y: ctl.curve_anchors(CurveSet::Auto).unwrap(),
         }),
-        pm25_x10: Some(120),
+        pm25_x10: air
+            .reading(LOCAL, Channel::Pm25, now)
+            .valid()
+            .map(|pm| u16::try_from(pm).unwrap().saturating_mul(10)),
         fixed: 0,
         floor: 0,
     };

@@ -11,6 +11,20 @@
 
 /// Number of anchors.
 pub const ANCHORS: usize = 6;
+/// The Elite motor's factory Auto speeds define the shared curve shape.
+/// Every motor spans the same fractions of its own usable range.
+pub const REFERENCE_AUTO_RPM: [u16; ANCHORS] = [470, 900, 1150, 1250, 1400, 1700];
+
+/// Map the reference fractions to an ordered calibration in its native units.
+/// Use integer half-up interpolation, including for a single-speed range.
+pub(crate) fn auto_targets(minimum: u16, maximum: u16) -> [u16; ANCHORS] {
+    let [low, .., high] = REFERENCE_AUTO_RPM;
+    let rise = u32::from(maximum.saturating_sub(minimum));
+    let width = u32::from(high.saturating_sub(low));
+    REFERENCE_AUTO_RPM
+        .map(|speed| linear_speed(minimum, rise, u32::from(speed.saturating_sub(low)), width))
+}
+
 /// Shared PM2.5 curve anchors in µg/m³.
 pub const PM25_ANCHORS: [u16; ANCHORS] = {
     let [a, b, c, d, e] = crate::indicator::AIR_QUALITY_PM25_LIMITS;

@@ -37,6 +37,8 @@ fn view() -> DeviceState {
             sensor_serial: Some([0x0102, 0x0304, 0xa0b0, 0x0000, 0xffff]),
             sensor_kind: Some(0x44),
             coarse: Some(39),
+            tvoc_ppb: None,
+            estimated_tvoc_ppb: None,
             curve: Some([
                 Some(1),
                 Some(0),

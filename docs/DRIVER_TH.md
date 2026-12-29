@@ -41,8 +41,10 @@ when the display selects Fahrenheit.
 
 ## Polling and recovery
 
-One [climate task](../mcu/apps/purifier/src/sensors/climate.rs) runs on every OLED model. It asks
-the [sensor](../mcu/crates/purifier-sensors/src/climate.rs) and waits a second.
+One [climate task](../mcu/apps/purifier/src/sensors/climate.rs) runs on every OLED model.
+Normally it waits one second after reading the [climate sensor](../mcu/crates/purifier-sensors/src/climate.rs).
+When a gas sensor is active it schedules each cycle one second from the previous
+start, so conversion waits do not accumulate in the gas baseline clock.
 
 - **3H and Smartmi:** the first step sends `21 26`. Each later step sends `E0 00` followed
   by a separate six-byte read, and holds the bus for the pair. A bus error or three
@@ -62,22 +64,65 @@ At expiry both values become unavailable and bit 3 of [`91:3`](MIIO_EXTENSIONS.m
 is set, including when no valid pair has arrived since boot. A fresh pair
 clears the bit. Climate readings do not set fan demand.
 
+## Optional gas measurements
+
+The [gas worker](../mcu/apps/purifier/src/sensors/gas.rs) shares the climate task
+and bus. Smartmi expects a gas sensor on I2C2 at `0x58`. Elite probes that address
+once on I2C3 at startup. No populated gas device has been confirmed on Elite.
+An unanswered probe leaves its normal climate and touch schedule in place.
+
+Before starting measurements, the driver reads three serial words (`36 82`) and
+the feature word (`20 2F`). Every word must pass its CRC. Smartmi retains the
+original raw protocol check, versions 9…63 after masking with `0xF1FF`. Elite
+also requires a zero high byte. Only then does the driver send `20 03`.
+It drops the serial number. If both measurement paths fail, the next cycle
+repeats identification. After a failed identification Smartmi continues
+probing once per second and Elite leaves the port idle until reboot.
+
+| Feature word | IAQ (`20 08`) | Raw signals (`20 50`) |
+| --- | ---: | ---: |
+| `0x0009` | 50 ms | 200 ms |
+| `0x0020`…`0x0022` | 12 ms | 25 ms |
+| Other accepted raw variants | no command | 25 ms |
+
+The waits follow the [preliminary SGP30 command table](https://www.farnell.com/datasheets/2329395.pdf#page=10),
+the [SVM30 module's SGP30 table](https://sensirion.com/en/media/documents/9152AD80/616538A9/Sensirion_Gas_Sensors_Datasheet_SVM30.pdf#page=11)
+and the [SGP30 datasheet](https://sensirion.com/file/datasheet_sgp30#page=11).
+Version `0x0021` uses the timings of its two neighbours. The bus is released
+during each wait. Running IAQ followed by raw measurement is a firmware choice.
+Confirm the installed feature word, command timing, startup responses and
+baseline stability during interleaving on a physical sensor before relying
+on gas accuracy. The native IAQ baseline starts afresh after initialization.
+
+The two replies have identical framing. Each has two big-endian words with
+separate CRCs. The [decoder](../mcu/crates/product-inputs/src/gas.rs) must see
+the fixed IAQ response `400, 0` during the first 15 seconds. It withholds that
+startup zero, then accepts a first word in 400…60000 and a TVOC concentration
+in 0…60000 ppb. Only the second word is exposed. Zero is now a valid reading.
+A failed command withdraws its own value, without invalidating the other
+channel. Both channels expire after five seconds without a new sample.
+If every startup reply is missing or corrupt, later plausible values cannot
+authenticate the command. Native ppb stays unavailable until a new
+initialization captures the signature. A healthy raw channel can continue
+to provide an index meanwhile. A CRC failure after a confirmed startup
+only invalidates that sample.
+
+[Service 91](MIIO_EXTENSIONS.md) keeps the native reading (`91:16`) separate
+from the [index-based estimate](../mcu/crates/external-air/src/gas.rs) (`91:17`).
+The latter expresses equivalent fan demand on the ppb curve, has no calibrated
+physical meaning and is available only with a fresh index and no native value.
+An unpopulated port provides neither.
+
 ## Smartmi gas compensation
 
-Smartmi also uses I2C2 for the [gas sensor](../mcu/crates/product-inputs/src/gas.rs)
-at `0x58`. Startup reads the serial number (`36 82`) and feature word (`20 2F`)
-and starts measurement (`20 03`). Each poll sends `20 50`, waits 25 ms and
-checks the CRC of each raw word. The ethanol channel feeds an adaptive
-estimator. Its index is available as `3:1` in the range 0…500. This address
-carries humidity on Elite, 4 and 4 Pro.
+The raw ethanol word feeds a unitless adaptive index (0…500). Zero or a raw
+value of 65000 or higher invalidates this input without refreshing the previous
+index. On every sixth accepted raw frame, feature values 32…63 after masking
+with `0xF1FF` allow an absolute-humidity command (`20 61`, two data bytes and
+CRC) if the same cycle produced valid climate data.
 
-On every sixth valid gas frame, feature values 32…63 after masking with
-`0xF1FF` allow an absolute-humidity command (`20 61`, two data bytes and CRC)
-when the same poll produced valid climate data. A failed gas poll withdraws
-the index immediately. The [gas sensor](../mcu/apps/purifier/src/sensors/gas.rs) is read by the climate task,
-after the climate sensor. If startup or a measurement fails, it is identified again
-a second later. After that succeeds, sampling resumes on the next poll. The [EEPROM layout](EEPROM_LAYOUT.md) reserves six
-words for the Smartmi estimator.
+Only Smartmi stores the six [EEPROM words](EEPROM_LAYOUT.md) of index history
+and reports this index as `3:1`. On Elite, 4 and 4 Pro, `3:1` remains humidity.
 
 ## Verification
 
@@ -90,9 +135,9 @@ words for the Smartmi estimator.
 - [Polling scenarios](../sim/cortexsim/tests/sensor_bus/climate.rs) exercise
   CRC rejection, silence and recovery on the other four boards, including
   loss of periodic mode on Smartmi.
-- The [Smartmi bus scenario](../sim/cortexsim/tests/sensor_bus.rs) starts
-  with a silent gas sensor. It checks measurement and compensation when
-  the sensor answers and resumed measurement after a sensor power cut.
+- [Gas bus scenarios](../sim/cortexsim/tests/sensor_bus/gas.rs) cover startup,
+  zero, CRC failure and index-only operation with synthetic sensors on Elite
+  and Smartmi, plus recovery from a silent start on Smartmi.
 - [Product scenarios](../sim/cortexsim/tests/link/start_and_link.rs) exercise both
   protocols and Smartmi compensation. [Gas vectors](../mcu/crates/product-inputs/tests/gas.rs)
-  cover the estimator and its retained state.
+  cover the estimator, its retained state and the native IAQ decoder.

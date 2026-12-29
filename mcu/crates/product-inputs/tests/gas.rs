@@ -12,7 +12,7 @@ fn climate(degrees: i16, percent: u16) -> Reading {
 #[test]
 fn the_first_samples_and_every_sixth_compensation_match_the_original() {
     let mut gas = Gas::new();
-    for (i, tvoc) in [45, 49, 55, 61, 69, 78, 87, 97, 108, 120, 131, 143]
+    for (i, voc_index) in [45, 49, 55, 61, 69, 78, 87, 97, 108, 120, 131, 143]
         .into_iter()
         .enumerate()
     {
@@ -20,7 +20,7 @@ fn the_first_samples_and_every_sixth_compensation_match_the_original() {
         let sample = gas
             .sample(&encode(12345, ethanol), Some(climate(22, 48)))
             .unwrap();
-        assert_eq!(sample.tvoc, tvoc, "sample {i}");
+        assert_eq!(sample.voc_index, voc_index, "sample {i}");
         assert_eq!(
             sample.compensate,
             ((i + 1) % 6 == 0).then_some([0x20, 0x61, 0x09, 0x86, 0x9e])
@@ -40,7 +40,7 @@ fn the_gas_index_follows_a_signal_that_rises_and_falls_also_after_a_restore() {
         *value = gas
             .sample(&encode(12345, signal as u16), None)
             .unwrap()
-            .tvoc;
+            .voc_index;
     }
     for (i, expected) in [
         (12, 152),
@@ -61,7 +61,7 @@ fn the_gas_index_follows_a_signal_that_rises_and_falls_also_after_a_restore() {
         let reading = restored
             .sample(&encode(12345, 18000 + i as u16 * 300), None)
             .unwrap();
-        assert_eq!(reading.tvoc, expected, "restored {i}");
+        assert_eq!(reading.voc_index, expected, "restored {i}");
     }
     assert!(Gas::restore(&[255; 24]).is_none());
     assert!(Gas::restore(&[0; 24]).is_none());
@@ -117,4 +117,75 @@ fn the_feature_word_says_whether_the_sensor_is_known_and_takes_the_humidity() {
     }
     serial[5] ^= 1;
     assert_eq!(identify(&serial, &word(0x21)), Err(FrameError::Crc));
+}
+
+#[test]
+fn native_iaq_is_available_only_for_known_sgp30_measurement_commands() {
+    for version in [0x0020, 0x0021, 0x0022] {
+        assert_eq!(iaq_delay_ms(version), Some(12));
+        assert_eq!(raw_delay_ms(version), 25);
+    }
+    assert_eq!(iaq_delay_ms(0x0009), Some(50));
+    assert_eq!(raw_delay_ms(0x0009), 200);
+    for other in [0x0000, 0x0010, 0x0023, 0x0122, 0x0822, 0x1022, 0xffff] {
+        assert_eq!(iaq_delay_ms(other), None);
+    }
+}
+
+#[test]
+fn iaq_requires_its_own_crc_checked_words_and_warmup_after_each_start() {
+    let zero = encode(400, 0);
+    let response = encode(650, 2000);
+    let mut iaq = Iaq::started(6000);
+    assert_eq!(iaq.ppb(&zero, 7000), Ok(None));
+    assert_eq!(iaq.ppb(&zero, 20999), Ok(None));
+    assert_eq!(iaq.ppb(&zero, 21000), Ok(Some(0)));
+    assert_eq!(iaq.ppb(&response, 22000), Ok(Some(2000)));
+    for i in [2, 5] {
+        let mut data = response;
+        data[i] ^= 1;
+        assert_eq!(iaq.ppb(&data, 23000), Err(FrameError::Crc));
+    }
+    for bad in [encode(399, 0), encode(60001, 0), encode(400, 60001)] {
+        assert_eq!(iaq.ppb(&bad, 24000), Err(FrameError::Invalid));
+    }
+    assert_eq!(iaq.ppb(&encode(60000, 60000), 25000), Ok(Some(60000)));
+    let mut restarted = Iaq::started(26000);
+    assert_eq!(restarted.ppb(&zero, 27000), Ok(None));
+}
+
+#[test]
+fn raw_echo_at_startup_cannot_be_mistaken_for_native_ppb() {
+    let raw = encode(12345, 19500);
+    let mut iaq = Iaq::started(0);
+    assert_eq!(iaq.ppb(&raw, 1000), Err(FrameError::Invalid));
+    assert_eq!(iaq.ppb(&raw, 16000), Err(FrameError::Invalid));
+}
+
+#[test]
+fn an_invalid_raw_word_cannot_refresh_an_earlier_index() {
+    let mut gas = Gas::new();
+    gas.sample(&encode(12345, 19500), None).unwrap();
+    let state = gas.state();
+    for invalid in [0, 65000, 65535] {
+        assert_eq!(
+            gas.sample(&encode(12345, invalid), None),
+            Err(FrameError::Invalid)
+        );
+        assert_eq!(gas.state(), state);
+    }
+}
+
+#[test]
+fn missing_the_entire_iaq_startup_signature_requires_a_new_start() {
+    let mut iaq = Iaq::started(0);
+    let mut corrupt = encode(400, 0);
+    corrupt[2] ^= 1;
+    for second in 1..15 {
+        assert_eq!(iaq.ppb(&corrupt, second * 1000), Err(FrameError::Crc));
+    }
+    assert_eq!(iaq.ppb(&encode(650, 2000), 16000), Err(FrameError::Invalid));
+    iaq = Iaq::started(17000);
+    assert_eq!(iaq.ppb(&encode(400, 0), 18000), Ok(None));
+    assert_eq!(iaq.ppb(&encode(650, 2000), 32000), Ok(Some(2000)));
 }

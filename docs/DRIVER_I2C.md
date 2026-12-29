@@ -10,7 +10,7 @@ during recovery. See the pin maps for
 | Model | Settings memory, tag reader | Climate sensor | Touch keys |
 |---|---|---|---|
 | 3H | I2C1 | I2C1 | I2C3 |
-| Elite | I2C1 | I2C3 | I2C3 |
+| Elite | I2C1 | I2C3, optional [gas probe](DRIVER_TH.md) at `0x58` (population unconfirmed) | I2C3 |
 | 4 | I2C1 | I2C1 | — |
 | 4 Pro | I2C2 | I2C2 | — |
 | Smartmi | I2C1 | I2C2, with the gas sensor | — |

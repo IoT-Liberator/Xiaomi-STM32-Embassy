@@ -103,8 +103,6 @@ impl TempUnit {
 pub enum BarKind {
     /// The PM2.5 reading itself; the bar has no label.
     Pm25,
-    /// PM1 demand with an explicitly configured curve.
-    Pm1,
     /// Physical PM10 concentration.
     Pm10,
     /// Unitless coarse-particle index.

@@ -19,7 +19,9 @@ mod product;
 use std::path::PathBuf;
 
 use drv_ssd1327::{Brightness, Framebuffer, HEIGHT, WIDTH};
+use external_air::{Channel, Sources};
 use link_service::Snapshot;
+use purifier_core::freshness::PM_STALE_MS;
 use purifier_profiles::{
     Hardware,
     wire::{MB3, MB5, MEB1, Product, VB4, ZA1},
@@ -384,15 +386,17 @@ fn models(v: &mut Scenes) {
 struct ParticleBar {
     coarse: Option<u16>,
     pm10: Option<u16>,
-    tvoc: Option<u16>,
+    voc_index: Option<u16>,
+    particle_only_filter: bool,
 }
 
 /// UI gallery snapshots at the panel's input, after sensor decoding.
 fn particle_bars(v: &mut Scenes) {
     let gas = ParticleBar {
-        tvoc: Some(350),
+        voc_index: Some(350),
         ..ParticleBar::default()
     };
+    let gas_demand = particle_scene("bar_tvoc_auto_350", &ZA1, gas);
     for index in [39, 8] {
         let h44 = ParticleBar {
             coarse: Some(index),
@@ -402,32 +406,16 @@ fn particle_bars(v: &mut Scenes) {
             coarse: Some(index),
             ..gas
         };
-        // Share images only when the panel and brightness match. Smartmi also has
-        // a fresh gas reading here to exercise H44's precedence over TVOC.
-        for (suffix, board, equivalent_panel) in [
-            ("", &MB3, Some((&ZA1, smartmi))),
-            ("_ionizer", &VB4, Some((&MB5, h44))),
-            ("_plasma_uv", &MEB1, None),
-        ] {
-            let name = format!("bar_coarse_{index}{suffix}");
-            let scene = particle_scene(&name, board, h44);
-            if let Some((other_board, readings)) = equivalent_panel {
-                let alternate = particle_scene(other_board.wire.model, other_board, readings);
-                let (reference_frame, reference_brightness) = render(&scene);
-                let (frame, brightness) = render(&alternate);
-                assert_eq!(
-                    brightness, reference_brightness,
-                    "{}: {name}",
-                    alternate.name
-                );
-                assert!(
-                    frame.bytes() == reference_frame.bytes(),
-                    "{} differs from {name}",
-                    alternate.name
-                );
-            }
-            v.0.push(scene);
-        }
+        let name = format!("bar_coarse_{index}");
+        let plain = particle_scene(&name, &MB3, h44);
+        let ionized = particle_scene(&format!("{name}_ionizer"), &VB4, h44);
+        let treated = particle_scene(&format!("{name}_plasma_uv"), &MEB1, h44);
+        assert_same_panel(&ionized, &particle_scene("4", &MB5, h44));
+        // Before the gas index rises, COARSE 39 already drives Auto.
+        // It keeps the tie. COARSE 8 yields to the higher gas demand.
+        let smartmi = particle_scene("Smartmi", &ZA1, smartmi);
+        assert_same_panel(if index == 39 { &plain } else { &gas_demand }, &smartmi);
+        v.0.extend([plain, ionized, treated]);
     }
 
     v.0.extend([
@@ -440,8 +428,28 @@ fn particle_bars(v: &mut Scenes) {
                 ..ParticleBar::default()
             },
         ),
-        particle_scene("bar_tvoc_350", &ZA1, gas),
+        gas_demand,
+        particle_scene(
+            "bar_tvoc_350",
+            &ZA1,
+            ParticleBar {
+                particle_only_filter: true,
+                ..gas
+            },
+        ),
     ]);
+}
+
+fn assert_same_panel(reference: &Scene, other: &Scene) {
+    let (a, brightness) = render(reference);
+    let (b, actual) = render(other);
+    assert_eq!(brightness, actual, "{} vs {}", reference.name, other.name);
+    assert!(
+        a.bytes() == b.bytes(),
+        "{} differs from {}",
+        other.name,
+        reference.name
+    );
 }
 
 fn particle_scene(name: &str, board: &'static Product, readings: ParticleBar) -> Scene {
@@ -449,7 +457,29 @@ fn particle_scene(name: &str, board: &'static Product, readings: ParticleBar) ->
     let settings = product::settings();
     let (mut link, _) = product::session(board, settings);
     link.model_state.coarse = readings.coarse;
-    link.model_state.gas = readings.tvoc;
+    let mut air = Sources::new();
+    let at = T0 - 1000;
+    air.local(Channel::Pm25, Some(20), at, PM_STALE_MS.get());
+    air.local(
+        Channel::Coarse,
+        readings.coarse.map(i32::from),
+        at,
+        PM_STALE_MS.get(),
+    );
+    if readings.voc_index.is_some() {
+        air.set_gas_filter(!readings.particle_only_filter);
+        air.local_gas(Some(60), None, at);
+        binding::demand(&mut air, board, at);
+    }
+    air.local_gas(readings.voc_index, None, T0);
+    binding::demand(&mut air, board, T0);
+    if readings.voc_index == Some(350) && !readings.particle_only_filter {
+        let demand = air.dominant().expect("Smartmi Auto demand");
+        assert_eq!((demand.rpm, demand.ceiling_rpm), (1728, 2150));
+        assert_eq!(demand.from_index, readings.coarse != Some(39));
+    }
+    link.model_state.gas = air.index(T0);
+    link.air = Some(air);
     match board.model.hardware() {
         Hardware::Mb5 | Hardware::Vb4 => link.model_state.ionizer = true,
         Hardware::Meb1 => {

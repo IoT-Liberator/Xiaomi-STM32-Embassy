@@ -301,7 +301,7 @@ fn an_exception_matches_one_image_and_failure_only() {
         ..Default::default()
     };
     let reference = || sample(1027, 212);
-    let alternative = || sample(1, 410);
+    let alternative = || sample(1, 373);
     let bad_pm = || Observation {
         pm: 20,
         ..reference()
@@ -325,7 +325,7 @@ fn an_exception_matches_one_image_and_failure_only() {
     assert!(compare(&pin, Ok(reference()), Ok(alternative()), &[]));
     for candidate in [
         sample(1, 212),
-        sample(1027, 410),
+        sample(1027, 373),
         Observation {
             open_starts: 1,
             ..alternative()
@@ -425,7 +425,7 @@ fn the_4_lite_opening_transition_is_exact_and_reference_only() {
         version: "0058".into(),
         power: true,
         pm: 74,
-        running: 321,
+        running: 358,
         off: true,
         still_off: true,
         normal_off: Some(0),

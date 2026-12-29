@@ -218,6 +218,7 @@ impl Session {
             },
             57 => match *body {
                 [b @ 0..=1] => air.set_enabled(b == 1),
+                [2, b @ 0..=1] => air.set_gas_filter(b == 1),
                 _ => return Err(code::BAD_VALUE),
             },
             59 => {
