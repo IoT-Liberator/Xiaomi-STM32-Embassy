@@ -3,11 +3,17 @@
 //! the Embassy runtime, EEPROM codecs and OLED scenario matrix.
 //! Other controllers use a transfer envelope around the program.
 //!
-//! Adding a product? `Model` below lists the firmware, simulation and CI edits
-//! for a new identity on an existing board. The board feature reuses the
+//! Adding an OLED revision? Follow these lists in order.
+//! 1. Always register the selector and its wire identity. See [Model] for
+//!    the firmware files, independent scenarios and both CI workflows.
+//! 2. Register the exact reference image and packet expectations for that
+//!    identity. The comparison build script already packs every selector.
+//! 3. Only a different electrical design needs the [Hardware] checklist.
+//!    Review the loader, peripherals, calibration and protection paths.
+//!
+//! For a new identity on an existing board, the board feature reuses the
 //! entire wiring map. For example, an Elite variant uses `purifier-boards/meb1`
 //! and the existing `boards/purifier-boards/src/board/meb1.rs`.
-//! For a different electrical design, also follow `Hardware` below.
 //! apps/purifier/Cargo.toml declares the product features. The radio identity
 //! belongs to crates/profiles/src/wire.rs. Paths start at mcu/.
 //! The low-level slot header codec lives in slot-image. The registry and

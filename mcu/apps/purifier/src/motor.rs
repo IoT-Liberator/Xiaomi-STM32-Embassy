@@ -9,8 +9,8 @@
 //!    minute mean is ready.
 //! 2. Request. In `crates/purifier-core/src`, `demand_ramp.rs` calls
 //!    `curve.rs` to interpolate six speeds and advances the command every
-//!    100 ms. `CurveRun::step_with_sources` returns RPM. The slot motor adapter
-//!    publishes DEMAND_RPM. This ends the control task's part of the path.
+//!    100 ms. `CurveRun::step_with_sources` returns RPM. In `runtime/control.rs`,
+//!    `control::run` publishes `DEMAND_RPM` for the motor task.
 //! 3. Supervise. The interrupt task runs `MotorLoop::pass` in
 //!    `crates/purifier-core/src/motor.rs`. It reads `MotorPort::requested`
 //!    here, checks contacts and feedback, then calls `MotorPort::apply`.

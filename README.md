@@ -118,6 +118,9 @@ with the segment display runtime. Each appliance family has its own
 
 ### Particle readings and Auto
 
+[Follow a 3H sample to the TIM5 registers](mcu/apps/purifier/src/motor.rs).
+The worked example shows how an RPM request becomes a period and pulse width.
+
 The common UART decoder identifies a frame format from its header. Sensor
 capabilities depend on validated data and identification. A frame's
 measurement time travels with its values. Radio retention during a planned
@@ -132,7 +135,7 @@ sensor sleep cannot extend the Auto index or its display lifetime.
 | [Sample lifetime](mcu/crates/purifier-core/src/freshness.rs) | `PM_STALE_MS` applies from the final byte. [Fresh readings](mcu/crates/purifier-runtime/src/fresh_readings.rs) and the [control cycle](mcu/crates/purifier-runtime/src/cycle.rs) handle expiry. [UART scenarios](sim/cortexsim/tests/particles.rs) exercise corruption, silence and recovery. |
 | [H44 index](mcu/crates/drivers/pms/src/channels.rs) | [3H panel updates](mcu/apps/purifier/src/ui/effects.rs) and the other OLED boards share [channel selection](mcu/crates/ui/src/panel/product.rs) and the [four-segment bar](mcu/crates/ui/src/ui.rs). [Service 91](mcu/crates/miio-device/src/service91.rs) separates the numeric PM10 compatibility field (91:11) from the unitless index (91:15). |
 | [Auto demand on all seven purifiers](mcu/crates/purifier-runtime/src/curve_run.rs) | [Controller settings](mcu/crates/purifier-core/src/controller.rs) supply the [anchors and coarse floor](mcu/crates/purifier-core/src/controller/curve_commands.rs). The [curve](mcu/crates/purifier-core/src/curve.rs) interpolates the target and the [ramp](mcu/crates/purifier-core/src/demand_ramp.rs) advances the command. |
-| [3H Auto to TIM5](mcu/apps/purifier/src/motor.rs) | The [control cycle](mcu/crates/purifier-runtime/src/cycle.rs) hands its speed to [Control](mcu/apps/purifier/src/runtime/control.rs), which publishes `DEMAND_RPM`. The [supervisor](mcu/crates/purifier-core/src/motor.rs) and [final contact check](mcu/boards/purifier-boards/src/resources/motor.rs) precede [pulse conversion](mcu/crates/purifier-core/src/fan.rs) and [timer writes](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs). |
+| [3H Auto to TIM5](mcu/apps/purifier/src/motor.rs) | The [control cycle](mcu/crates/purifier-runtime/src/cycle.rs) hands its speed to [`control::run`](mcu/apps/purifier/src/runtime/control.rs), which publishes `DEMAND_RPM`. The [supervisor](mcu/crates/purifier-core/src/motor.rs) and [final contact check](mcu/boards/purifier-boards/src/resources/motor.rs) precede [pulse conversion](mcu/crates/purifier-core/src/fan.rs) and [timer writes](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs). |
 
 ### Motor protection and settings
 
