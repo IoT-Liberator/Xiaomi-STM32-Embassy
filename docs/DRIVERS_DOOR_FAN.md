@@ -23,6 +23,11 @@ synthetic 3H fan model is a separate test parameter. Counting edges
 cannot distinguish useful rotation from noise, and software can miss
 edges at high rates.
 
+On the segment panels, [3C](PINMAP_MB4.md) and [its second revision](PINMAP_MB4A.md)
+use TIM3 CH3 on PB0 with feedback on PA5. [4 Lite](PINMAP_RMB1.md) uses TIM14
+CH1 on PA4 with feedback on PA6. The [measurement comparison](../sim/comparison/README.md#fan-speed-feedback-on-3c-and-4-lite)
+traces differences in MIoT `9:1` to the counting windows and command periods.
+
 ## 3H
 
 The [clock tree](../mcu/boards/purifier-boards/src/clocks/crystal.rs) provides

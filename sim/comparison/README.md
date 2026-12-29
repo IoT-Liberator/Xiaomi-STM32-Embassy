@@ -146,6 +146,83 @@ timer frequencies independently. The log identifies the intentional difference
 as `AutoClockHz`. A mismatch on either side fails comparison. The input,
 readback, observation time, UART schedule and interlock checks still apply.
 
+### Fan speed feedback on 3C and 4 Lite
+
+MIoT GET `9:1` returns the last completed speed measurement. Three quantities
+matter when interpreting the [Favorite sweep](purifiers/scenario/motor.rs).
+The timer commands a frequency, the simulated rotor returns feedback (FG)
+pulses, and the controller counts those pulses in its own time window.
+The test's last second of FG counts can overlap two controller windows.
+
+The [candidate](../../mcu/apps/purifier/src/polled_inputs.rs) counts rising
+edges. Its [speed meter](../../mcu/crates/purifier-core/src/rpm.rs) uses
+`floor(pulses × 60000 / (15 × elapsed_ms))` once at least 1,000 ms have
+elapsed. All three profiles use 15 pulses per revolution. Keep this common
+calculation even when an original reports a different speed.
+
+#### 4 Lite counts beyond one second
+
+On [rmb1](../../docs/PINMAP_RMB1.md) 0058 each PA6 rising edge increments
+the count. The original reports four times the count, assuming one second.
+Two timing effects extend its window.
+
+1. At 48 MHz, TIM16 with PSC 48 and ARR 10,000 takes
+   `(48 + 1) × (10000 + 1) = 490049` cycles per update. The software
+   countdown of 100 updates therefore lasts about 1,020.94 ms.
+2. The main loop reloads the countdown and samples the counter after expiry.
+   Feedback interrupts continue while the loop drives the panel. The window
+   depends on the delay at both ends, so the error varies between readings.
+
+At Favorite level 14 both images commanded a 2,110 µs period. The last
+second of the test contained 474 pulses for each image. The original's
+window contained 499 pulses across 103 timer intervals and it returned
+1,996 RPM. The candidate returned 1,896 RPM. A separate replay sampled
+every 100 µs reproduced 499 edges and 499 interrupt acknowledgements in
+1,053.3 ms. Panel activity on PB7, PB10 and PB11 continued during the
+39.5 ms wait after expiry. Normalizing those 499 pulses by the measured
+duration gives about 1,895 RPM. A fixed 100 RPM correction would be wrong.
+
+#### 3C samples different parts of coast-down
+
+Both [mb4](../../docs/PINMAP_MB4.md) 0006 and
+[mb4a](../../docs/PINMAP_MB4A.md) 0012 count PA5 rising edges and multiply
+the count by four. They check elapsed SysTick milliseconds in the main loop.
+All 169 sampled windows with an active command on mb4 and 168 on mb4a
+lasted 1,000 ticks (1,000 ms at 1 ms resolution). Neither showed the long
+TIM16 windows seen on 4 Lite.
+
+The largest differences at the ten-second read occurred on the step down
+to 300 RPM. The rotor was still slowing. The candidate sampled earlier,
+when it was turning faster. Times below are relative to each image's
+transition to the 75 Hz command, sampled at 1 ms resolution.
+
+| Profile | Window end, original / candidate | Pulses in each controller window | GET 9:1, original / candidate |
+| --- | --- | --- | --- |
+| mb4 0006 | 10,063 / 9,497 ms | 85 / 88 | 340 / 352 RPM |
+| mb4a 0012 | 9,981 / 9,537 ms | 86 / 88 | 344 / 352 RPM |
+
+At the other eight ten-second reads, mb4 matched throughout. On mb4a
+the original reported one pulse less at requests of 1,279 and 2,000 RPM
+(1,272 vs 1,276 and 1,996 vs 2,000 RPM). The sweep compares rounded Hz.
+On each revision three periods matched exactly and six were 1 µs longer
+on the original. At 1,279 RPM both periods were 3,135 µs. At 2,000 RPM
+the original used 2,001 µs and the [candidate](../../mcu/apps/purifier/src/runtime/segments/registers.rs)
+used 2,000 µs. Window alignment and timer rounding matter at single-pulse
+resolution.
+
+#### Reproducing the measurement
+
+These are supplementary CortexSim observations with the pinned references
+and 0.9.5 development transfers. The automated offline sweep reads speed
+after about three seconds. To repeat the longer observation, complete its
+stall and restart sequence, turn on if needed, select Favorite, wait three
+seconds and repeat the [ordered levels](purifiers/profiles.rs). After each
+write, wait three seconds, read `9:1`, wait six seconds, count FG for one
+second and read `9:1` again. Allow for UART transaction time. Record the
+command period and the start and end of each controller measurement
+independently of the GET. The simulated inertia and instruction timing
+limit what these results predict about a physical fan.
+
 ### Contact timing
 
 Before the first ON request both images must have zero starts and a

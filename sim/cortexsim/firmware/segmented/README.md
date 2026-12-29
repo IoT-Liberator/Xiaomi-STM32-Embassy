@@ -90,8 +90,10 @@ snapshot with climate, reports the filter separately after power-on and
 sends the contact event before the power-off report. On all profiles the
 interlock stops the drive independently of UART ordering or acknowledgement.
 
-The RPM readout uses measured feedback, including coast-down. The filter
-values describe blank simulated storage and the 4 Lite reset action only.
+The RPM readout uses measured feedback, including coast-down. The
+[original and candidate measurement windows](../../../comparison/README.md#fan-speed-feedback-on-3c-and-4-lite)
+explain why the same rounded fan command can yield different RPM readings.
+The filter values describe blank simulated storage and the 4 Lite reset action only.
 Countdown expiry does not operate the motor. The 4 Lite rejects
 values outside the unsigned 16-bit range instead of wrapping them. No
 profile enables automatic MCU updates.
