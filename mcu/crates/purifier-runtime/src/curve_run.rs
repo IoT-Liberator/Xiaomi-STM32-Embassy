@@ -43,7 +43,7 @@ impl CurveRun {
     }
 
     /// Run one control pass. The caller supplies acquisition timestamps and fresh coarse data.
-    /// The 3H retains its whole-Hz ramp and 91:30 fields. Demand always leaves in RPM.
+    /// Interpolation, the dead band and the ramp all use RPM. The link encodes 91:30.
     pub fn step(
         &mut self,
         input: Inputs,

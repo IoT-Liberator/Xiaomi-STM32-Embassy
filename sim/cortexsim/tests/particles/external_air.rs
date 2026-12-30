@@ -159,11 +159,7 @@ impl Companion {
         let [lo, hi] = source.to_le_bytes();
         assert_eq!(demand[..4], [1, lo, hi, channel], "wrong Auto input");
         let speed = self.board.anchors().1[anchor];
-        let rpm = if self.board.expected().speed_per_hz == 1 {
-            speed * 4
-        } else {
-            speed
-        };
+        let rpm = self.board.nominal_auto_rpm()[anchor];
         assert_eq!(i32::from(u16::from_le_bytes([demand[4], demand[5]])), rpm);
         assert_eq!(
             self.board

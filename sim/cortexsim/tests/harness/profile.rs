@@ -201,6 +201,18 @@ impl Unit {
         ([0, 20, 35, 55, 100, 150], p.auto)
     }
 
+    /// Nominal Auto targets before any quantization by the reporting protocol.
+    pub fn nominal_auto_rpm(&self) -> [i32; 6] {
+        let profile = self.expected();
+        if matches!(profile.ids, Properties::Slot) {
+            // Map the Elite anchors from 470–1700 to the calibrated slot
+            // range of 390–2150 RPM, rounding half up before wire conversion.
+            [390, 1005, 1363, 1506, 1721, 2150]
+        } else {
+            profile.auto
+        }
+    }
+
     pub fn ids(&self) -> Ids {
         self.expected().ids()
     }
