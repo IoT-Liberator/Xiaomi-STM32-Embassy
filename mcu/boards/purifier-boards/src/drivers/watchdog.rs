@@ -6,11 +6,7 @@ use embassy_stm32::pac::{
 };
 
 /// The STM32F412 slow clock is 32 kHz. The GD32 boards use 40 kHz.
-const SLOW_HZ: u32 = if cfg!(any(loader_entry = "call", update_receiver = "application")) {
-    32_000
-} else {
-    40_000
-};
+const SLOW_HZ: u32 = if cfg!(stm32f4) { 32_000 } else { 40_000 };
 const RELOAD: u16 = (3 * SLOW_HZ / 32) as u16;
 
 /// Start after the loader. Only a reset can stop the watchdog.
