@@ -14,9 +14,20 @@ pub struct TagRead {
     pub pages: Option<[u8; 16]>,
 }
 
+/// Only an explicit operator command may reduce the use of a known tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteIntent {
+    /// Preserve the greater of the account and the fresh page read.
+    Checkpoint,
+    /// Apply a reset or used-hours command once to the selected tag.
+    Explicit,
+}
+
 /// A pending update for one known tag only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Update {
+    /// Why the account requested this write.
+    pub intent: WriteIntent,
     /// Identity of the tag whose reading seeded the filter account.
     pub uid: [u8; 7],
     /// Use in weighted seconds.
@@ -36,8 +47,16 @@ pub enum WriteStatus {
         /// New value.
         value: u32,
     },
-    /// Keep the last value that was actually read.
+    /// The new value was not confirmed. Only a fresh read can supply use.
     Failed,
+}
+
+/// An erased page cannot seed the filter account or authorize a write.
+#[must_use]
+pub fn use_seconds(block: &[u8; 16]) -> Option<u32> {
+    let (word, _) = block.split_first_chunk::<4>()?;
+    let seconds = u32::from_le_bytes(*word);
+    (seconds != u32::MAX).then_some(seconds)
 }
 
 /// Select a tag, interpret its data using the product's reader and reconcile
@@ -56,21 +75,31 @@ pub async fn scan<B: I2c, R: Reader<B>>(
             return Err(Error::Frame);
         }
         let (pages, mut use_s) = contents(reader, bus, &uid).await;
+        use_s = use_s.filter(|&s| s != u32::MAX);
         let mut status = WriteStatus::Unchanged;
         if let (Some(stored), Some(update)) = (use_s, target)
             && update.uid == uid
+            && update.value != u32::MAX
             && update.value != stored
+            && (update.value > stored || update.intent == WriteIntent::Explicit)
         {
             let bytes = update.value.to_le_bytes();
-            if ntag::write(reader, bus, update.page, bytes).await.is_ok()
-                && let Ok(back) = ntag::read(reader, bus, update.page).await
-                && back.starts_with(&bytes)
-            {
+            // A lost ACK can follow a successful write. Never promote the
+            // pre-write value back into the account after an explicit reset.
+            use_s = if ntag::write(reader, bus, update.page, bytes).await.is_ok() {
+                ntag::read(reader, bus, update.page)
+                    .await
+                    .ok()
+                    .as_ref()
+                    .and_then(use_seconds)
+            } else {
+                None
+            };
+            if use_s == Some(update.value) {
                 status = WriteStatus::Confirmed {
                     stored,
                     value: update.value,
                 };
-                use_s = Some(update.value);
             } else {
                 status = WriteStatus::Failed;
             }

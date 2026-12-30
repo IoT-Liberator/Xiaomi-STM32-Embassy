@@ -44,9 +44,22 @@ pub struct FilterLife {
     /// Weighted hours of use.
     pub used_hours: u16,
 }
+/// Whole seconds shared by the EEPROM and tag accounts. Preserve every
+/// valid page value, reserving the all-ones word for erased storage.
+#[must_use]
+#[allow(clippy::cast_possible_truncation)] // The comparison excludes values above u32.
+pub const fn stored_seconds(half_seconds: u64) -> u32 {
+    let seconds = half_seconds / 2;
+    if seconds >= u32::MAX as u64 {
+        u32::MAX - 1
+    } else {
+        seconds as u32
+    }
+}
+
 /// Saturating weighted usage counter.
 pub struct FilterAccount {
-    half_seconds: u32,
+    half_seconds: u64,
     max_hours: u16,
 }
 impl FilterAccount {
@@ -67,7 +80,7 @@ impl FilterAccount {
                 max_hours as u16
             };
         Self {
-            half_seconds: use_weighted_s.saturating_mul(2),
+            half_seconds: (use_weighted_s as u64) * 2,
             max_hours,
         }
     }
@@ -77,12 +90,12 @@ impl FilterAccount {
     }
     /// Accumulate the product's weight for one running second.
     pub fn weighted_second(&mut self, half_seconds: u32) {
-        self.half_seconds = self.half_seconds.saturating_add(half_seconds);
+        self.half_seconds = self.half_seconds.saturating_add(u64::from(half_seconds));
     }
     /// Returns whole weighted seconds.
     #[must_use]
     pub const fn stored_use(&self) -> u32 {
-        self.half_seconds / 2
+        stored_seconds(self.half_seconds)
     }
     /// Returns the validated lifetime in hours.
     #[must_use]

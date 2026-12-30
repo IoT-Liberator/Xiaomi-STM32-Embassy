@@ -354,12 +354,10 @@ pub fn counts_the_filter_on_its_tag() {
     // Another filter counts from what its tag says.
     s.b.set_guard(true);
     s.run(200);
-    reader
-        .borrow_mut()
-        .tag
-        .as_mut()
-        .unwrap()
-        .set_word(8, 3600 * 700);
+    let uid = [4, 17, 18, 19, 20, 21, 22];
+    let mut tag = Ntag::new(uid, Password::Any);
+    tag.set_word(8, 3600 * 700);
+    reader.borrow_mut().tag = Some(tag);
     s.b.set_guard(false);
     s.run(1500);
     let (life_piid, remaining) = match id {
@@ -369,6 +367,7 @@ pub fn counts_the_filter_on_its_tag() {
     };
     s.property(4, life_piid, remaining);
     hours(&mut s, "700");
+    identity(&mut s, uid);
 }
 
 /// Out of reach without an opened door, past the time of a write.
@@ -420,7 +419,10 @@ impl I2cDevice for Hanging {
     }
 }
 
-fn interrupt_reader(sys: &System, reader: Rc<RefCell<Clrc663>>) -> (Rc<Cell<bool>>, Rc<Cell<u32>>) {
+pub(super) fn interrupt_reader(
+    sys: &System,
+    reader: Rc<RefCell<Clrc663>>,
+) -> (Rc<Cell<bool>>, Rc<Cell<u32>>) {
     let (hangs, refused) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0)));
     let mut attached = 0;
     for bus in sys.p.f4.i2c_devs.borrow_mut().iter_mut() {

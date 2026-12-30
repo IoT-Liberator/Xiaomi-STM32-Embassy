@@ -6,20 +6,25 @@
 //! Only the associated tag receives write-back. Early saves follow explicit
 //! changes or replacement; routine saves occur every [`SAVE_PASSES`] running seconds.
 use crate::storage::eeprom::{self, FilterId};
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 use embassy_time::{Duration, Ticker, Timer};
 use purifier_core::{FilterLife, Wear};
 use purifier_sensors::filter::{Accounting, accept_replacement_or_newer};
+use purifier_sensors::rfid::WriteIntent;
 
 const VALID: u32 = 1 << 31;
 /// Running seconds between EEPROM saves and tag checks (v17: every 300 passes).
 pub const SAVE_PASSES: u32 = 300;
 static LIFE: AtomicU32 = AtomicU32::new(0);
-static RESET: AtomicBool = AtomicBool::new(false);
-/// Filter use requested over MIIO 9:2, paired with the currently readable tag.
-type RequestedUse = Option<([u8; 7], u32)>;
-static SET_USE: embassy_sync::blocking_mutex::CriticalSectionMutex<core::cell::Cell<RequestedUse>> =
-    embassy_sync::blocking_mutex::CriticalSectionMutex::new(core::cell::Cell::new(None));
+/// Capture the filter selected when the operator issued the command.
+#[derive(Clone, Copy)]
+enum UsageCommand {
+    Reset(Option<[u8; 7]>),
+    Set([u8; 7], u32),
+}
+static COMMAND: embassy_sync::blocking_mutex::CriticalSectionMutex<
+    core::cell::Cell<Option<UsageCommand>>,
+> = embassy_sync::blocking_mutex::CriticalSectionMutex::new(core::cell::Cell::new(None));
 /// Filter lifetime set over MIIO 9:1, hours; 0 = no change.
 static SET_MAX: AtomicU32 = AtomicU32::new(0);
 /// Publish PM2.5 for statistics and the common local wear band atomically.
@@ -42,14 +47,25 @@ fn latest_air() -> (Option<u16>, Option<u8>) {
 
 /// New filter: life back to 100 % at the next second, saved to the EEPROM and to the tag.
 pub fn reset() {
-    RESET.store(true, Ordering::Relaxed);
+    let current = super::tag_task::latest().map(|tag| tag.uid);
+    COMMAND.lock(|slot| slot.set(Some(UsageCommand::Reset(current))));
 }
 
 /// Set the filter use (MIIO 9:2): saved to the EEPROM and to the tag.
 pub fn set_use(weighted_s: u32) {
     if let Some(tag) = crate::storage::tag_task::latest() {
-        SET_USE.lock(|request| request.set(Some((tag.uid, weighted_s))));
+        COMMAND.lock(|slot| slot.set(Some(UsageCommand::Set(tag.uid, weighted_s))));
     }
+}
+
+/// A door edge ends the interval in which the tag was selected, even when
+/// the same UID returns before the next accounting tick.
+pub(super) fn cancel_tag_command() {
+    COMMAND.lock(|slot| {
+        if !matches!(slot.get(), Some(UsageCommand::Reset(None))) {
+            slot.set(None);
+        }
+    });
 }
 
 /// Set the filter lifetime in hours (MIIO 9:1); the EEPROM write is the caller's.
@@ -146,24 +162,26 @@ pub async fn filter_task() {
         if recovering {
             continue;
         }
-        let mut write_now = false;
-        if RESET.swap(false, Ordering::Relaxed) {
-            defmt::info!("filter: reset");
-            account.reset();
-            use_known = true;
-            crate::storage::eeprom::save_filter_use(0);
-            write_now = account.write_back().is_some();
-        }
-        if let Some((filter_id, used)) = SET_USE.lock(core::cell::Cell::take)
-            && crate::storage::tag_task::latest().is_some_and(|tag| tag.uid == filter_id)
-            && account
-                .write_back()
-                .is_some_and(|(active, _)| active == filter_id)
-        {
-            defmt::info!("filter: use set to {} s", used);
-            account.set_use(used);
-            crate::storage::eeprom::save_filter_use(used);
-            write_now = true;
+        let mut explicit = false;
+        if let Some(command) = COMMAND.lock(core::cell::Cell::take) {
+            let current = super::tag_task::latest().map(|tag| tag.uid);
+            let active = account.write_back().map(|(id, _)| id);
+            match command {
+                UsageCommand::Reset(id) if id == current && (id.is_none() || id == active) => {
+                    defmt::info!("filter: reset");
+                    account.reset();
+                    use_known = true;
+                    crate::storage::eeprom::save_filter_use(0);
+                    explicit = id.is_some();
+                }
+                UsageCommand::Set(id, used) if Some(id) == current && current == active => {
+                    defmt::info!("filter: use set to {} s", used);
+                    account.set_use(used);
+                    crate::storage::eeprom::save_filter_use(used);
+                    explicit = true;
+                }
+                _ => {}
+            }
         }
         let max = SET_MAX.swap(0, Ordering::Relaxed);
         if max != 0 {
@@ -175,6 +193,7 @@ pub async fn filter_task() {
         let demand = u32::from(
             crate::motor::DEMAND_RPM.load(Ordering::Relaxed) / purifier_boards::RPM_PER_HZ,
         );
+        let mut write_now = explicit;
         if let Some(stats) = account.tick(wear.map(Wear::half_seconds), pm25, demand, volume) {
             // As v17 after 300 running passes.
             crate::storage::eeprom::add_use_time(stats.running_s);
@@ -187,9 +206,13 @@ pub async fn filter_task() {
             // This also retries a missing tag. Only an associated tag can be written.
             write_now = true;
         }
-        crate::storage::tag_task::note_use(account.write_back());
         if write_now {
-            crate::storage::tag_task::write_now();
+            let intent = if explicit {
+                WriteIntent::Explicit
+            } else {
+                WriteIntent::Checkpoint
+            };
+            crate::storage::tag_task::write_now(account.write_back(), intent);
         }
         if use_known {
             publish(account.life());

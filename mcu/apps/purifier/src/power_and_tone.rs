@@ -21,8 +21,9 @@ impl Appliance {
                 self.io.shut = true;
             }
         }
-        if contacts == 0 && self.io.contacts != 0 {
-            self.io.filter.forget();
+        if contacts != 0 && self.io.contacts == 0 {
+            self.invalidate_filter_tag();
+        } else if contacts == 0 && self.io.contacts != 0 {
             self.io.rescan = true;
         }
     }

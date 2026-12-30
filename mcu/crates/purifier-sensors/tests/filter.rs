@@ -71,9 +71,13 @@ fn an_old_tag_never_rewinds_its_own_filter_but_a_new_filter_brings_its_use() {
         assert_eq!(counter.write_back(), Some(([1; 7], 120)));
         assert_eq!(
             counter.reconcile(tag(1, Some(150)), Some([1; 7]), |_, _, _| panic!()),
-            None
+            Some(Decision {
+                tag_s: 150,
+                other_filter: false,
+                adopted: true
+            })
         );
-        assert_eq!(counter.write_back(), Some(([1; 7], 120)));
+        assert_eq!(counter.write_back(), Some(([1; 7], 150)));
         let replaced =
             counter.reconcile(tag(2, Some(20)), Some([1; 7]), accept_replacement_or_newer);
         assert_eq!(
@@ -127,9 +131,9 @@ fn an_incomplete_read_does_not_consume_the_replacement() {
     let mut counter = Accounting::<2>::from_stored(120, 4000);
     let known = Some([1; 7]);
     counter.reconcile(tag(1, Some(120)), known, accept_replacement_or_newer);
-    for _ in 0..2 {
+    for incomplete_use in [None, Some(u32::MAX), None] {
         assert_eq!(
-            counter.reconcile(tag(2, None), known, |_, _, _| panic!()),
+            counter.reconcile(tag(2, incomplete_use), known, |_, _, _| panic!()),
             None
         );
         assert_eq!(counter.write_back(), None);
@@ -140,6 +144,63 @@ fn an_incomplete_read_does_not_consume_the_replacement() {
     assert_eq!(counter.write_back(), Some(([2; 7], 20)));
     assert_eq!(
         counter.reconcile(tag(2, Some(30)), known, |_, _, _| panic!()),
+        Some(Decision {
+            tag_s: 30,
+            other_filter: false,
+            adopted: true
+        })
+    );
+    assert_eq!(counter.write_back(), Some(([2; 7], 30)));
+}
+
+#[test]
+fn equal_lower_erased_and_incomplete_reads_preserve_same_tag_wear() {
+    let uid = Some([1; 7]);
+    let mut counter = Accounting::<4>::from_stored(120, 4000);
+    assert_eq!(counter.tick(Some(1), None, 0, |_, _| panic!()), None);
+    // The first equal read establishes the binding. The persisted word can
+    // be initialised without erasing the half second in RAM.
+    assert_eq!(
+        counter.reconcile(tag(1, Some(120)), uid, accept_replacement_or_newer),
+        Some(Decision {
+            tag_s: 120,
+            other_filter: false,
+            adopted: true
+        })
+    );
+    for use_s in [Some(120), Some(30), Some(u32::MAX), None] {
+        assert_eq!(
+            counter.reconcile(tag(1, use_s), uid, |_, _, _| panic!()),
+            None
+        );
+        assert_eq!(counter.write_back(), Some(([1; 7], 120)));
+    }
+    assert_eq!(counter.tick(Some(1), None, 0, |_, _| panic!()), None);
+    assert_eq!(counter.write_back(), Some(([1; 7], 121)));
+    counter.set_use(10);
+    assert_eq!(counter.write_back(), Some(([1; 7], 10)));
+}
+
+#[test]
+fn a_replacement_does_not_inherit_the_previous_tags_fractional_wear() {
+    let mut counter = Accounting::<4>::from_stored(120, 4000);
+    counter.reconcile(tag(1, Some(120)), None, accept_replacement_or_newer);
+    assert_eq!(counter.tick(Some(1), None, 0, |_, _| panic!()), None);
+    // The current binding identifies the replacement even before EEPROM has
+    // recorded the old UID. Its equal whole seconds belong to a different tag.
+    assert_eq!(
+        counter.reconcile(tag(2, Some(120)), None, accept_replacement_or_newer),
+        Some(Decision {
+            tag_s: 120,
+            other_filter: true,
+            adopted: true
+        })
+    );
+    assert_eq!(counter.tick(Some(1), None, 0, |_, _| panic!()), None);
+    assert_eq!(counter.write_back(), Some(([2; 7], 120)));
+    assert_eq!(
+        counter.reconcile(tag(2, Some(30)), Some([2; 7]), |_, _, _| true),
         None
     );
+    assert_eq!(counter.write_back(), Some(([2; 7], 120)));
 }

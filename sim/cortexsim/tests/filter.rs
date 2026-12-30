@@ -1,12 +1,17 @@
 //! Filter wear, authenticated usage and motor startup with and without a tag.
 mod harness;
 
+#[path = "filter/checkpoint.rs"]
+mod checkpoint;
 #[path = "filter/filter_tag.rs"]
 mod filter_tag;
 #[path = "filter/wear.rs"]
 mod wear;
 
 crate::scenarios! { [mb3] {
+    checkpoint::scheduled_filter_checkpoint_adopts_greater_same_tag_use,
+    checkpoint::explicit_filter_commands_can_lower_same_tag_use,
+    checkpoint::explicit_filter_reduction_survives_reader_reset,
     filter_tag::closing_the_door_recovers_a_silent_reader,
     filter_tag::slot_reader_recovers_without_a_door_edge,
     filter_tag::slot_reader_loss_requires_a_new_read_for_write_access,
@@ -27,6 +32,9 @@ crate::scenarios! { [mb3] {
 } }
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
+    checkpoint::scheduled_filter_checkpoint_adopts_greater_same_tag_use,
+    checkpoint::explicit_filter_commands_can_lower_same_tag_use,
+    checkpoint::explicit_filter_reduction_survives_reader_reset,
     filter_tag::describes_its_filter,
     filter_tag::favorite_speed_does_not_depend_on_the_reader,
     filter_tag::tag_authentication_changes_accounting_not_motor_speed,

@@ -3,7 +3,7 @@
 use crate::rfid::TagRead;
 use purifier_core::{FilterAccount, FilterLife};
 
-/// A change to a readable tag. Both outcomes associate its UID with the account.
+/// A readable tag was associated with the account or advanced its counter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Decision {
     /// The use read from the tag, in whole weighted seconds.
@@ -40,7 +40,7 @@ pub struct Accounting<const EVERY: u32> {
 }
 
 impl<const EVERY: u32> Accounting<EVERY> {
-    /// Restore the persistent counters. The first tag after boot is always new.
+    /// Restore the persistent counters before the first tag is read.
     #[must_use]
     pub const fn from_stored(used_s: u32, max_hours: u32) -> Self {
         Self {
@@ -50,24 +50,31 @@ impl<const EVERY: u32> Accounting<EVERY> {
         }
     }
 
-    /// The profile receives the UID comparison, tag use and current use.
-    /// Ignore repeat scans. An unreadable new tag cannot receive write-back.
+    /// Reconcile the current filter by retaining the greater use. The profile
+    /// supplies the policy for the first read or a replacement. A repeat scan
+    /// requests persistence only when it advances the account.
     pub fn reconcile(
         &mut self,
         tag: TagRead,
         known: Option<[u8; 7]>,
         accept: impl FnOnce(bool, u32, u32) -> bool,
     ) -> Option<Decision> {
-        if self.seeded_by == Some(tag.uid) {
+        let previous = self.seeded_by.or(known);
+        let repeated = self.seeded_by == Some(tag.uid);
+        if !repeated {
+            // A new UID cancels write-back even if its counter cannot be read.
+            self.seeded_by = None;
+        }
+        let tag_s = tag.use_s.filter(|&use_s| use_s != u32::MAX)?;
+        let stored_s = self.stored_use();
+        if repeated && tag_s <= stored_s {
             return None;
         }
-        // A new UID cancels write-back immediately. Only a complete read
-        // consumes that replacement, so a later valid sample can seed it.
-        self.seeded_by = None;
-        let tag_s = tag.use_s?;
-        let other_filter = known.is_some_and(|uid| uid != tag.uid);
-        let adopted = accept(other_filter, tag_s, self.stored_use());
-        if adopted {
+        let other_filter = previous.is_some_and(|uid| uid != tag.uid);
+        let adopted = repeated || accept(other_filter, tag_s, stored_s);
+        if adopted && (other_filter || tag_s != stored_s) {
+            // Equal whole seconds on the same tag still leave any local half
+            // second intact. On a replacement, that fraction belongs to the old tag.
             self.set_use(tag_s);
         }
         self.seeded_by = Some(tag.uid);

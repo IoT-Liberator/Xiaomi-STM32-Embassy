@@ -44,6 +44,34 @@ of the reset without executing a vendor loader. On the [segment panels](../sim/c
 the firmware rejects the update request. A separate pin reset exercises
 reloading the original usage record from EEPROM.
 
+## Synchronizing the same tag
+
+The five OLED profiles share one [page writer](../mcu/crates/purifier-sensors/src/rfid.rs).
+On each automatic scan, the larger valid count wins for the current UID.
+If the tag is ahead, the account adopts its use and leaves page 8 untouched.
+If the account is ahead at a checkpoint, the writer advances the page.
+Equal whole seconds preserve any local half-second and require no write.
+An erased word, a failed read or a different UID cannot authorize that update.
+A readable replacement starts with its own use.
+
+Only a reset or an explicit used-hours command may reduce the same tag's
+counter. The request belongs to one UID and one closed-door interval.
+A failed selection before writing can recover in the reader's existing
+reset cycle. Once a write has been attempted, a lost acknowledgement or
+readback requires a fresh observation. The reader never replays the reduction.
+
+Elite, 4, 4 Pro and Smartmi remember the most recent UID and its use in RAM
+across a door opening. After a cold start they rely on the tag. A valid low
+counter can therefore still appear as a fresh filter when no higher record
+is available. The [3H EEPROM mirror](#3h-tag-reconciliation) can preserve a
+higher record across a restart. Neither scheme recovers lost historical seconds
+from a percentage.
+
+The [checkpoint scenarios](../sim/cortexsim/tests/filter/checkpoint.rs)
+restore 5,940,123 seconds on the same simulated tag after a low initial read.
+They check the page, write count and MIIO replies, including an explicit
+reduction across a reader reset and refusal with the door open.
+
 ## Shared wear calculation
 
 Zero drive adds no wear, including during a door stop, stall backoff, latched
@@ -139,8 +167,8 @@ marker. Until a readable tag or explicit filter reset establishes wear,
 the controller withholds both filter readings and the spent-filter event.
 It continues counting appliance runtime and rescanning the tag.
 
-The first readable UID after boot and each change of UID trigger a comparison.
-Repeated scans of the same established UID skip this decision. The table describes
+Every complete scan compares the tag with the current account. A higher
+reading on the same UID also advances the EEPROM mirror. The table describes
 the decision when [tag page 8](DRIVER_RFID.md#3h-tag-contents-and-schedule)
 can be read.
 

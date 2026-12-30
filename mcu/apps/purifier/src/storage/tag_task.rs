@@ -10,12 +10,15 @@ use embassy_time::{Delay, Timer};
 use embedded_hal_async::i2c::I2c;
 
 use super::{INFO_PAGE, USE_PAGE};
-use purifier_sensors::rfid::{self, TagRead, WriteStatus};
+use purifier_sensors::rfid::{self, TagRead, Update, WriteIntent, WriteStatus};
 /// The latest read, for the filter account.
 pub static TAG: Signal<CriticalSectionRawMutex, TagRead> = Signal::new();
 #[derive(Clone, Copy)]
 struct Scan {
     generation: u32,
+    /// Only a scan that has not attempted a write may carry this across a retry.
+    pending: Option<Update>,
+    retrying: bool,
     enabled: bool,
     #[cfg(hardware = "mb3")]
     latest: Option<TagRead>,
@@ -24,6 +27,8 @@ struct Scan {
 }
 static SCAN: Mutex<CriticalSectionRawMutex, Cell<Scan>> = Mutex::new(Cell::new(Scan {
     generation: 0,
+    pending: None,
+    retrying: false,
     enabled: true,
     #[cfg(hardware = "mb3")]
     latest: None,
@@ -50,6 +55,8 @@ pub fn invalidate() {
             slot.set(Scan {
                 generation: scan.generation.wrapping_add(1),
                 enabled: false,
+                pending: None,
+                retrying: false,
                 #[cfg(hardware = "mb3")]
                 latest: None,
                 known: false,
@@ -58,17 +65,13 @@ pub fn invalidate() {
         scan.enabled
     });
     if invalidated {
+        #[cfg(hardware = "mb3")]
+        super::filter::cancel_tag_command();
         TAG.reset();
-        note_use(None);
         MISSING.reset();
     }
 }
 static READ_NOW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-/// The use the filter account holds for the tag it was seeded from: written back to page 8.
-/// UID and use in weighted seconds.
-type WriteBack = Option<([u8; 7], u32)>;
-static WRITE_BACK: Mutex<CriticalSectionRawMutex, Cell<WriteBack>> = Mutex::new(Cell::new(None));
-
 /// Read the tag again soon (the filter door closed).
 pub fn request_read() {
     SCAN.lock(|scan| {
@@ -80,15 +83,33 @@ pub fn request_read() {
     READ_NOW.signal(());
 }
 
-/// Mirror the account's write target. An unassociated account has no target.
-pub fn note_use(target: WriteBack) {
-    WRITE_BACK.lock(|cell| cell.set(target));
+/// A command supersedes any queued observation or in-flight scan. The
+/// transfer still checks the UID and door generation after the page read.
+fn schedule(target: Option<([u8; 7], u32)>, intent: WriteIntent) {
+    SCAN.lock(|slot| {
+        let mut scan = slot.get();
+        if intent == WriteIntent::Explicit {
+            scan.generation = scan.generation.wrapping_add(1);
+            TAG.reset();
+        }
+        scan.retrying = false;
+        scan.pending = target.map(|(uid, value)| Update {
+            uid,
+            value,
+            page: USE_PAGE,
+            intent,
+        });
+        slot.set(scan);
+    });
 }
 
-/// Request an early scan and write-back for the matching tag behind the closed door.
+/// A periodic wake must not re-enable a reader disabled by an open door.
 #[cfg(hardware = "mb3")]
-pub fn write_now() {
-    READ_NOW.signal(());
+pub(super) fn write_now(target: Option<([u8; 7], u32)>, intent: WriteIntent) {
+    if SCAN.lock(|slot| slot.get().enabled) {
+        schedule(target, intent);
+        READ_NOW.signal(());
+    }
 }
 
 static MISSING: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -104,16 +125,24 @@ pub(crate) fn update(app: &mut purifier::Appliance, open: bool) {
     if MISSING.try_take().is_some() && !app.tag_known() {
         app.tag_missing();
     }
-    if let Some(tag) = TAG.try_take()
-        && let Some(seconds) = tag.use_s
-    {
-        app.tag_read(tag.uid, seconds);
-        if let Some(pages) = tag.pages {
-            app.tag_pages(pages);
+    if let Some(tag) = TAG.try_take() {
+        if let Some(seconds) = tag.use_s {
+            app.tag_read(tag.uid, seconds);
+            if let Some(pages) = tag.pages {
+                app.tag_pages(pages);
+            }
+        } else if app
+            .link_mut()
+            .model_state
+            .tag
+            .is_some_and(|old| old.uid != tag.uid)
+        {
+            // An unreadable replacement cannot inherit the prior UID's authority.
+            app.tag_missing();
         }
     }
     if app.take_scan() {
-        note_use(app.pending_tag_write());
+        schedule(app.pending_tag_write(), app.tag_write_intent());
         app.tag_written();
         request_read();
     }
@@ -182,12 +211,20 @@ pub async fn reader(
     let mut errors = 0u32;
     let mut last: Option<TagRead> = None;
     loop {
-        let scan = SCAN.lock(Cell::get);
+        let scan = SCAN.lock(|slot| {
+            let scan = slot.get();
+            if scan.enabled {
+                slot.set(Scan {
+                    pending: None,
+                    ..scan
+                });
+            }
+            scan
+        });
         if !scan.enabled {
             READ_NOW.wait().await;
             continue;
         }
-        let target = WRITE_BACK.lock(Cell::get);
         let result = rfid::scan(
             &mut reader,
             &mut bus,
@@ -199,11 +236,7 @@ pub async fn reader(
                     (None, None)
                 }
             },
-            target.map(|(uid, value)| rfid::Update {
-                uid,
-                value,
-                page: USE_PAGE,
-            }),
+            scan.pending,
         )
         .await;
         if !same_scan(scan.generation) {
@@ -212,6 +245,8 @@ pub async fn reader(
         }
         let bus_failed = matches!(&result, Err(drv_clrc663::Error::Bus(_)));
         if bus_failed && !restarted {
+            // A top-level bus error is from selection, before a page write.
+            retain_unattempted(&scan);
             lose_read();
             restarted = true;
             pulse_reset(&mut reset).await;
@@ -222,13 +257,12 @@ pub async fn reader(
         let complete = result.is_ok() && !incomplete;
         match result {
             Ok((tag, status)) => {
-                // A different UID revokes the old write target even if we
-                // could not authenticate it or read its use page.
-                WRITE_BACK.lock(|cell| {
-                    if cell.get().is_some_and(|(uid, _)| uid != tag.uid) {
-                        cell.set(None);
-                    }
-                });
+                if incomplete
+                    && status == WriteStatus::Unchanged
+                    && scan.pending.is_some_and(|update| update.uid == tag.uid)
+                {
+                    retain_unattempted(&scan);
+                }
                 match status {
                     WriteStatus::Unchanged => {}
                     WriteStatus::Confirmed { stored, value } => {
@@ -292,6 +326,22 @@ pub async fn reader(
     }
 }
 
+/// Keep the request for the reader's existing recovery pass, unless a door
+/// edge or a newer request has already superseded it.
+fn retain_unattempted(scan: &Scan) {
+    if scan.retrying || scan.pending.is_none() {
+        return;
+    }
+    SCAN.lock(|slot| {
+        let mut current = slot.get();
+        if current.enabled && current.generation == scan.generation && current.pending.is_none() {
+            current.pending = scan.pending;
+            current.retrying = true;
+            slot.set(current);
+        }
+    });
+}
+
 fn same_scan(generation: u32) -> bool {
     SCAN.lock(|scan| scan.get().generation == generation)
 }
@@ -334,9 +384,7 @@ async fn protected<B: I2c>(
     let use_s = match drv_clrc663::ntag::read(reader, bus, USE_PAGE).await {
         // v17 copies the page into its counter as stored, so the order is the core's
         // little-endian.
-        Ok(block) => block
-            .split_first_chunk::<4>()
-            .map(|(w, _)| u32::from_le_bytes(*w)),
+        Ok(block) => rfid::use_seconds(&block),
         Err(_) => None,
     };
     (pages, use_s)

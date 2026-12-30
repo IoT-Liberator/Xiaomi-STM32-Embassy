@@ -123,8 +123,19 @@ pub(super) async fn run(
 
         #[cfg(hardware = "mb3")]
         let mut effect_woke_with = None;
+        // contacts() consumes latched edges. Preserve them for the control
+        // decision even if the door has closed again by the end of the pass.
+        #[cfg(not(hardware = "mb3"))]
+        let mut input_contacts = 0;
         match event {
             Either4::First(Ok(n)) => {
+                #[cfg(not(hardware = "mb3"))]
+                {
+                    input_contacts = motor::contacts();
+                    if input_contacts != 0 {
+                        app.invalidate_filter_tag();
+                    }
+                }
                 #[cfg(hardware = "mb3")]
                 {
                     app.link_mut()
@@ -209,7 +220,7 @@ pub(super) async fn run(
                 link.model_state.gas = link.air.as_ref().and_then(|air| air.index(now_ms));
             }
             read_panel(app, panel, &mut keys, &mut gestures, now_ms);
-            let contacts = motor::contacts();
+            let contacts = input_contacts | motor::contacts();
             storage::tag_task::update(app, contacts != 0);
             (contacts, motor::feedback())
         };

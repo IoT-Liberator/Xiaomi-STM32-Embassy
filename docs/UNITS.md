@@ -18,6 +18,20 @@ through the original loader. The [update paths for Elite, 4 and Smartmi](UPDATE_
 have only been exercised in simulation. Both 3C revisions and the 4 Lite
 refuse MCU updates pending [loader evidence](../sim/cortexsim/firmware/segmented/README.md).
 
+## Filter observation on 4 Pro, 30 December 2026
+
+The 4 Pro reported 77% before the update to MCU `0.9.5+820b38a6` and 100%,
+zero whole hours and 291 days remaining within 25 seconds of reboot.
+The operator reported no intervention. The UID and product fields matched
+the earlier record. Neither the first page 8 read nor the complete startup
+UART exchange was recorded. The original cause of the low reading is unknown.
+
+The first change preceded the 300-second checkpoint. In simulation the
+earlier writer could subsequently overwrite a higher value on the same
+tag. The [regression](FILTER_LIFE.md#synchronizing-the-same-tag) exercises
+that second step separately. The unit reported successful boot despite
+the companion showing 99% transfer progress.
+
 ## Local build on three units, 28 December 2026
 
 Two 3H units and one 4 Pro went directly from `0.9.4+d4c6150b` to

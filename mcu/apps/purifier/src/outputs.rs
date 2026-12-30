@@ -36,7 +36,9 @@ pub struct Outputs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Appliance, Feedback};
     use product_inputs::Model;
+    use purifier_sensors::rfid::WriteIntent;
 
     #[test]
     fn the_sensor_follows_the_unit_and_wakes_now_and_then() {
@@ -92,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn the_filter_wears_by_time_and_air_and_the_tag_wins() {
+    fn a_checkpoint_keeps_the_greater_use_of_the_same_filter() {
         let mut f = Filter::new(crate::model::outputs(Model::Vb4).filter);
         assert_eq!(f.life(), None);
         assert!(!f.read([1; 7], 3600));
@@ -102,26 +104,53 @@ mod tests {
         assert_eq!(f.use_s(), 3900);
         assert!(f.write_due());
         assert!(f.read([1; 7], 3600), "the tag is behind");
+        assert!(!f.read([1; 7], 4000), "the tag is ahead");
+        assert_eq!(f.use_s(), 4000);
         f.written();
         assert!(!f.write_due());
         // 1.5 and 2 in worse air, nothing while off.
         for s in 301..=310 {
             f.step(s * 1000, true, if s <= 305 { 3 } else { 5 });
         }
-        assert_eq!(f.use_s(), 3900 + 17);
+        assert_eq!(f.use_s(), 4000 + 17);
         f.step(400_000, false, 5);
         f.step(400_500, true, 5);
-        assert_eq!(f.use_s(), 3917);
+        assert_eq!(f.use_s(), 4017);
         // A page gone wrong is not taken over.
         assert!(!f.read([1; 7], u32::MAX));
-        assert_eq!(f.use_s(), 3917);
-        // After a door what the tag says counts, for any tag.
-        f.forget();
-        assert_eq!(f.life(), None);
-        assert!(!f.read([1; 7], 10));
-        assert_eq!(f.use_s(), 10);
-        assert!(!f.read([2; 7], 7));
-        assert_eq!(f.use_s(), 7);
+        assert_eq!(f.use_s(), 4017);
+    }
+
+    #[test]
+    fn rereading_the_same_filter_preserves_half_seconds_after_invalidation() {
+        for model in [Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+            let mut f = Filter::new(crate::model::outputs(model).filter);
+            assert!(!f.read([1; 7], 3600));
+            f.describe([7; 16]);
+            f.step(0, true, 3);
+            f.step(1000, true, 3);
+            assert_eq!(f.use_s(), 3601);
+            assert!(!f.read([1; 7], 3601));
+
+            f.forget();
+            assert!(!f.known() && !f.missing() && !f.write_due());
+            assert!(f.life().is_none() && f.days_left().is_none() && f.tag().is_none());
+            f.step(1100, false, 3);
+            f.set_hours(0);
+            assert!(!f.read([1; 7], 3600));
+            assert_eq!(f.tag().unwrap().pages, None);
+            f.step(2000, true, 3);
+            f.step(3000, true, 3);
+            assert_eq!(f.use_s(), 3603, "{model:?}");
+
+            f.lost();
+            assert!(!f.known() && f.missing() && !f.write_due());
+            assert!(f.life().is_none() && f.days_left().is_none() && f.tag().is_none());
+            assert!(!f.read([1; 7], 3500));
+            assert_eq!(f.use_s(), 3603);
+            assert!(!f.read([2; 7], 7));
+            assert_eq!(f.use_s(), 7);
+        }
     }
 
     #[test]
@@ -198,14 +227,105 @@ mod tests {
     }
 
     #[test]
-    fn the_host_sets_the_hours_of_a_known_tag() {
+    fn a_host_command_can_lower_use_of_the_current_tag() {
         let mut f = Filter::new(crate::model::outputs(Model::Vb4).filter);
         f.set_hours(5);
-        assert!(!f.write_due());
-        f.read([1; 7], 3600);
-        f.set_hours(5);
-        assert!(f.write_due() && f.read([1; 7], 3600));
-        assert_eq!(f.use_s(), 18_000);
+        assert!(!f.write_due() && !f.explicit_write());
+        f.read([1; 7], 7200);
+        f.set_hours(1);
+        assert!(f.write_due() && f.explicit_write());
+        assert!(f.read([1; 7], 7200));
+        assert_eq!(f.use_s(), 3600);
+        assert!(!f.read([1; 7], 3600));
+        assert!(f.explicit_write());
+        f.written();
+        assert!(!f.write_due() && !f.explicit_write());
+        assert!(!f.read([1; 7], 3700));
+        assert_eq!(f.use_s(), 3700);
+    }
+
+    #[test]
+    fn losing_or_replacing_the_tag_revokes_an_explicit_write() {
+        let mut f = Filter::new(crate::model::outputs(Model::Vb4).filter);
+        f.read([1; 7], 7200);
+        f.set_hours(0);
+        f.forget();
+        assert!(!f.write_due() && !f.explicit_write());
+        assert!(!f.read([1; 7], 7200));
+        assert_eq!(f.use_s(), 7200);
+
+        f.set_hours(0);
+        f.lost();
+        assert!(!f.write_due() && !f.explicit_write());
+        assert!(!f.read([1; 7], 7200));
+        assert_eq!(f.use_s(), 7200);
+
+        f.set_hours(0);
+        assert!(!f.read([2; 7], 20));
+        assert!(!f.write_due() && !f.explicit_write());
+        assert_eq!(f.use_s(), 20);
+    }
+
+    fn appliance_with_current_tag(model: Model) -> Appliance {
+        let mut app = Appliance::new(model, Default::default(), 0);
+        app.restore(None);
+        app.tag_read([1; 7], 7200);
+        app.control(0, 0, Feedback::default());
+        app
+    }
+
+    #[test]
+    fn an_open_cover_revokes_the_explicit_write_before_the_next_scan() {
+        for model in [Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+            let mut app = appliance_with_current_tag(model);
+            app.link_mut().model_state.filter_set = Some(1);
+            app.control(1, 0, Feedback::default());
+            assert_eq!(app.pending_tag_write(), Some(([1; 7], 3600)));
+            assert_eq!(app.tag_write_intent(), WriteIntent::Explicit);
+
+            // The door opens before the reader takes the pending write.
+            app.link_mut().model_state.filter_set = Some(0);
+            let opened = app.control(2, 1, Feedback::default());
+            assert!(opened.snapshot.filter.is_none(), "{model:?}");
+            assert!(!app.tag_known());
+            assert_eq!(app.pending_tag_write(), None);
+            assert_eq!(app.tag_write_intent(), WriteIntent::Checkpoint);
+            assert!(app.link_mut().model_state.filter_set.is_none());
+            assert!(app.link_mut().model_state.tag.is_none());
+            // An observation from the previous closed interval cannot rearm it.
+            assert!(!app.tag_read([1; 7], 7200));
+            assert!(!app.tag_known());
+
+            app.link_mut().model_state.filter_set = Some(0);
+            app.control(3, 0, Feedback::default());
+            assert!(app.take_scan());
+            assert_eq!(app.pending_tag_write(), None);
+            app.tag_read([1; 7], 7200);
+            app.control(4, 0, Feedback::default());
+            assert_eq!(app.filter_use(), 7200);
+            assert_eq!(app.pending_tag_write(), None);
+        }
+    }
+
+    #[test]
+    fn an_observed_tag_loss_or_swap_revokes_queued_hours_before_control() {
+        let mut app = appliance_with_current_tag(Model::Vb4);
+        app.link_mut().model_state.filter_set = Some(0);
+        app.tag_read([2; 7], 5000);
+        assert!(app.link_mut().model_state.filter_set.is_none());
+        assert!(app.link_mut().model_state.tag.is_none());
+        app.control(1, 0, Feedback::default());
+        assert_eq!(app.filter_use(), 5000);
+        assert_eq!(app.pending_tag_write(), None);
+
+        app.link_mut().model_state.filter_set = Some(0);
+        app.tag_missing();
+        assert!(app.link_mut().model_state.filter_set.is_none());
+        assert!(app.link_mut().model_state.tag.is_none());
+        app.tag_read([2; 7], 5000);
+        app.control(2, 0, Feedback::default());
+        assert_eq!(app.filter_use(), 5000);
+        assert_eq!(app.pending_tag_write(), None);
     }
 
     #[test]

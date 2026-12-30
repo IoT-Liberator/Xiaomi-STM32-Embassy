@@ -43,11 +43,14 @@ fn a_lifetime_outside_2000_to_6000_hours_becomes_3500_and_use_saturates() {
             max
         );
     }
-    let mut saturated = FilterAccount::from_stored(u32::MAX, 3500);
+    for seed in [u32::MAX / 2 + 1, u32::MAX - 2, u32::MAX - 1] {
+        assert_eq!(FilterAccount::from_stored(seed, 3500).stored_use(), seed);
+    }
+    let mut saturated = FilterAccount::from_stored(u32::MAX - 2, 3500);
     for _ in 0..10000 {
         saturated.second(Wear::Heavy);
     }
-    assert_eq!(saturated.stored_use(), u32::MAX / 2);
+    assert_eq!(saturated.stored_use(), u32::MAX - 1);
     assert_eq!(saturated.life().used_hours, u16::MAX);
 }
 proptest! {
@@ -78,7 +81,7 @@ fn reference_life(stored: u32, max: u32) -> (u8, u16) {
     } else {
         3500
     };
-    let seconds = u64::from(stored).min(u64::from(u32::MAX) / 2);
+    let seconds = u64::from(stored.min(u32::MAX - 1));
     let hours = seconds / 3600;
     let used_hours = u16::try_from(hours.min(u64::from(u16::MAX))).unwrap();
     let life_pct = if hours >= max {

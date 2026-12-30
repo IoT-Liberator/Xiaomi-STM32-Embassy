@@ -66,8 +66,11 @@ Stock 3H v17 remembers the previous UID only in RAM.
 The Rust application also keeps a UID in [two EEPROM words](EEPROM_LAYOUT.md#6-3h-filter-identity).
 The [reconciliation rule](FILTER_LIFE.md#3h-tag-reconciliation) prevents a
 lagging counter on the same filter from reducing the recorded use.
-A page update requires a matching UID, a successful page read and a changed
-value. A write failure leaves the previously read value available. The 3H
+A page update requires a matching UID and a successful page read.
+[Automatic synchronization](FILTER_LIFE.md#synchronizing-the-same-tag)
+can only advance usage. An explicit reset or hours command may lower it.
+If confirmation is lost, the previous page value is no longer evidence of
+current use. The next scan reads the page without retrying the write. The 3H
 bench observed page 8 advance from 40 to 60 to 80 weighted seconds with
 a shortened interval and retain 80 after restart.
 
@@ -96,14 +99,14 @@ filter diagnostics and wear accounting only. Motor speed is independent of it. T
 - It is read at the start and after a door or the lid closes. Ten failed
   scans, 100 ms apart, make the filter count as missing: no filter life, and
   on 4 and 4 Pro fault 4 on `2:2`. The search goes on every five seconds.
-- Page 8 holds the use in weighted seconds, as on 3H. What the tag says
-  counts after a start or an open door. From then on the application counts.
+- Page 8 holds use in weighted seconds. It seeds the account after a cold
+  start or a change of UID. A door opening revokes write permission and
+  retains the last UID and count for comparison on the next selection.
 - The reader fetches pages 4 to 7 in a separate exchange. If that read
   fails it asks again at the next scan. The [wire mapping](MIIO_PARITY.md#additional-product-properties)
   exposes tag fields on service 12 for Elite, 4 and 4 Pro and on service 14 for Smartmi.
-- It writes page 8, and nothing else, after every 300 seconds of applied motor drive. The
-  page is read first at each write and compared, so a write that went wrong
-  is corrected by the next one.
+- Every 300 seconds of applied drive the reader compares page 8 with the
+  account. It writes only when the page is behind and verifies the result.
 - The reader retries a failed startup probe after a reset pulse. After
   each unsuccessful pair of probes it waits up to five seconds for another
   request. A bus failure during a scan also gets a reset and an immediate

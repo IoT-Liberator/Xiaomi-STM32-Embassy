@@ -1,0 +1,249 @@
+//! Reconcile the current tag at a checkpoint and when the host changes use.
+
+use std::{cell::RefCell, rc::Rc};
+
+use cortexsim_purifier::devices::Clrc663;
+
+use super::filter_tag::interrupt_reader;
+use crate::harness::{
+    miio::write_property,
+    unit::{both, MiioLink, Slot, Transfer, Unit},
+};
+
+const USE_PAGE: u8 = 8;
+const SECONDS_PER_HOUR: u32 = 3600;
+const USED_HOURS: u32 = 1650;
+const USED_SECONDS: u32 = USED_HOURS * SECONDS_PER_HOUR + 123;
+
+struct Filter {
+    unit: Unit,
+    reader: Rc<RefCell<Clrc663>>,
+}
+
+impl Filter {
+    fn start(used: u32) -> Self {
+        let unit = Unit::fresh();
+        let reader = match &unit.board {
+            Slot(s) => s.b.rfid.clone(),
+            Transfer(s) => s.b.rfid.clone().unwrap(),
+        };
+        let mut filter = Self { unit, reader };
+        filter.seed_use(used);
+        filter.unit.run(8000);
+        filter.expect_hours(used / SECONDS_PER_HOUR);
+        assert!(filter
+            .reader
+            .borrow()
+            .tag
+            .as_ref()
+            .unwrap()
+            .writes
+            .is_empty());
+        filter
+    }
+
+    /// Alter the use word in the fixture, preserving the selected tag and UID.
+    fn seed_use(&self, seconds: u32) {
+        self.reader
+            .borrow_mut()
+            .tag
+            .as_mut()
+            .unwrap()
+            .set_word(usize::from(USE_PAGE), seconds);
+    }
+
+    fn reads(&self) -> u64 {
+        self.reader.borrow().tag.as_ref().unwrap().reads
+    }
+
+    fn stop_fan(&mut self) {
+        let (siid, piid) = self.unit.ids().power;
+        self.unit.change(siid, piid, "false");
+        self.unit.run(1500);
+        assert_eq!(self.unit.clock(), 0);
+    }
+
+    fn expect_hours(&mut self, hours: u32) {
+        let (siid, piid) = self.unit.ids().hours;
+        assert_eq!(self.unit.get(siid, piid), hours.to_string());
+    }
+
+    fn wait_for_use_scan(&mut self, previous_reads: u64, budget_ms: u64) {
+        let since = self.unit.now_ms();
+        loop {
+            let use_read = self.reads() >= previous_reads + 2; // Information pages and use page.
+            if use_read && !self.reader.borrow().field_on() {
+                return;
+            }
+            assert!(
+                self.unit.now_ms() - since < budget_ms,
+                "the reader did not complete a use scan"
+            );
+            self.unit.run(20);
+        }
+    }
+
+    fn expect_explicit_use(&mut self, hours: u32, previous_reads: u64, previous_writes: usize) {
+        // Cross two account ticks with the old observation already delivered.
+        self.unit.run(2000);
+        self.expect_hours(hours);
+        let reader = self.reader.borrow();
+        let tag = reader.tag.as_ref().unwrap();
+        let seconds = hours * SECONDS_PER_HOUR;
+        assert!(
+            tag.reads >= previous_reads + 3,
+            "the reader did not read back the explicitly written use"
+        );
+        assert_eq!(tag.word(usize::from(USE_PAGE)), seconds);
+        let writes = &tag.writes[previous_writes..];
+        assert!(
+            !writes.is_empty()
+                && writes.iter().all(|&(page, data)| {
+                    page == USE_PAGE && u32::from_le_bytes(data) == seconds
+                }),
+            "expected only the explicitly requested tag value, got {writes:?}"
+        );
+    }
+}
+
+pub fn scheduled_filter_checkpoint_adopts_greater_same_tag_use() {
+    let mut filter = Filter::start(0);
+    let reads_before = filter.reads();
+    // The MCU still has the low value. No door edge, UID change or command
+    // authorizes a reduction; the next read is the running-time checkpoint.
+    filter.seed_use(USED_SECONDS);
+    for (siid, piid, value) in filter.unit.favorite_run() {
+        filter.unit.change(siid, piid, value);
+    }
+    filter.unit.run(2000);
+    assert!(filter.unit.clock() > 0);
+    filter.unit.run(280_000);
+    assert_eq!(
+        filter.reads(),
+        reads_before,
+        "the fixture missed the checkpoint"
+    );
+    filter.wait_for_use_scan(reads_before, 40_000);
+
+    if filter.unit.id == "mb3" {
+        filter.unit.run(1000); // The 3H publishes at its next accounting tick.
+    }
+    filter.expect_hours(USED_HOURS);
+    {
+        let reader = filter.reader.borrow();
+        let tag = reader.tag.as_ref().unwrap();
+        assert!(tag.word(usize::from(USE_PAGE)) >= USED_SECONDS);
+        assert!(
+            tag.writes.iter().all(|&(page, data)| {
+                page == USE_PAGE && u32::from_le_bytes(data) >= USED_SECONDS
+            }),
+            "a checkpoint wrote less use than was already on the tag"
+        );
+    }
+
+    // Closing the same door with the same UID also reconciles without
+    // treating a stale tag word as a new filter.
+    filter.unit.door(true);
+    filter.unit.run(300);
+    filter.seed_use(0);
+    let reads_before = filter.reads();
+    filter.unit.door(false);
+    filter.wait_for_use_scan(reads_before, 2500);
+    if filter.unit.id == "mb3" {
+        filter.unit.run(1000);
+    }
+    filter.expect_hours(USED_HOURS);
+}
+
+pub fn explicit_filter_commands_can_lower_same_tag_use() {
+    let mut filter = Filter::start(USED_SECONDS);
+    filter.stop_fan();
+
+    // Leave a larger, valid value for the scan that services SET. It is an
+    // old observation for this operation, despite arriving after the command.
+    filter.seed_use(USED_SECONDS + SECONDS_PER_HOUR);
+    let reads_before = filter.reads();
+    let (siid, piid) = filter.unit.expected().set_filter_hours;
+    filter.unit.change(siid, piid, "12");
+    filter.wait_for_use_scan(reads_before, 2500);
+    filter.expect_explicit_use(12, reads_before, 0);
+
+    if matches!(filter.unit.id, "mb5" | "vb4") {
+        filter.seed_use(USED_SECONDS);
+        let reads_before = filter.reads();
+        let writes_before = filter.reader.borrow().tag.as_ref().unwrap().writes.len();
+        assert_eq!(filter.unit.ask("down action 4 1").trim(), "result 4 1 0");
+        filter.wait_for_use_scan(reads_before, 2500);
+        filter.expect_explicit_use(0, reads_before, writes_before);
+    }
+}
+
+pub fn explicit_filter_reduction_survives_reader_reset() {
+    let mut filter = Filter::start(USED_SECONDS);
+    filter.stop_fan();
+    let uid = filter.reader.borrow().tag.as_ref().unwrap().uid();
+    let (hangs, refused) =
+        both!(filter.unit, b => interrupt_reader(&b.mcu.sys, filter.reader.clone()));
+    let reset = match &filter.unit.board {
+        Slot(_) => (1, 8), // The 3H's CLRC663 reset is PB8.
+        Transfer(s) => s.b.product.reader_reset,
+    };
+    let reads_before = filter.reads();
+    let (siid, piid) = filter.unit.expected().set_filter_hours;
+    let reply_index = filter.unit.host().results.len();
+    hangs.set(true);
+    filter
+        .unit
+        .host()
+        .queue
+        .push_back(write_property(siid, piid, "12"));
+
+    // Sample the 10 ms reset pulse while receiving the host command. The
+    // first attempt must fail before reading or writing any tag data.
+    for _ in 0..400 {
+        filter.unit.run(5);
+        if refused.get() > 0 && both!(filter.unit, b => b.mcu.sys.p.f4.level(reset.0, reset.1)) {
+            assert_eq!(filter.reads(), reads_before);
+            assert!(filter
+                .reader
+                .borrow()
+                .tag
+                .as_ref()
+                .unwrap()
+                .writes
+                .is_empty());
+            hangs.set(false);
+            break;
+        }
+    }
+    assert!(
+        !hangs.get(),
+        "the failed reader start did not trigger a reset"
+    );
+    filter.wait_for_use_scan(reads_before, 2500);
+    assert_eq!(
+        filter.unit.host().results[reply_index].1.trim(),
+        format!("result {siid} {piid} 0")
+    );
+    filter.expect_explicit_use(12, reads_before, 0);
+
+    filter.unit.door(true);
+    filter.unit.run(300);
+    let denied = if filter.unit.id == "mb3" {
+        -4002
+    } else {
+        -4004
+    };
+    assert_eq!(filter.unit.set(siid, piid, "5"), denied);
+    let reads_before_close = filter.reads();
+    filter.unit.door(false);
+    filter.wait_for_use_scan(reads_before_close, 2500);
+    filter.unit.run(2000);
+    filter.expect_hours(12);
+    let reader = filter.reader.borrow();
+    let tag = reader.tag.as_ref().unwrap();
+    let seconds = 12 * SECONDS_PER_HOUR;
+    assert_eq!(tag.uid(), uid);
+    assert_eq!(tag.word(usize::from(USE_PAGE)), seconds);
+    assert_eq!(tag.writes, [(USE_PAGE, seconds.to_le_bytes())]);
+}

@@ -365,7 +365,20 @@ impl Appliance {
     /// The use on a tag that took the password. True: write [`Self::filter_use`]
     /// to it.
     pub fn tag_read(&mut self, uid: [u8; 7], use_s: u32) -> bool {
-        self.io.filter.read(uid, use_s)
+        if self.io.contacts != 0 {
+            return false;
+        }
+        let write_due = self.io.filter.read(uid, use_s);
+        if self
+            .io
+            .link
+            .model_state
+            .tag
+            .is_some_and(|tag| Some(tag.uid) != self.io.filter.current_uid())
+        {
+            self.clear_tag_request();
+        }
+        write_due
     }
 
     /// Pages 4 to 7 of the tag that was read last.
@@ -376,6 +389,20 @@ impl Appliance {
     /// No tag, or none that can be read.
     pub fn tag_missing(&mut self) {
         self.io.filter.lost();
+        self.clear_tag_request();
+    }
+
+    /// An open cover ends the current tag's authorization and queued writes.
+    /// The cached use can still be reconciled after a new closed-cover read.
+    pub fn invalidate_filter_tag(&mut self) {
+        self.io.filter.forget();
+        self.io.rescan = false;
+        self.clear_tag_request();
+    }
+
+    fn clear_tag_request(&mut self) {
+        self.io.link.model_state.tag = None;
+        self.io.link.model_state.filter_set = None;
     }
 
     /// The counters of the 4 and 4 Pro as they were stored.
@@ -399,6 +426,18 @@ impl Appliance {
     /// usual time.
     pub fn tag_written(&mut self) {
         self.io.filter.written();
+    }
+
+    /// One explicitly requested change may lower usage. Subsequent
+    /// checkpoints only advance the same filter's counter.
+    #[must_use]
+    pub fn tag_write_intent(&self) -> purifier_sensors::rfid::WriteIntent {
+        use purifier_sensors::rfid::WriteIntent;
+        if self.io.filter.explicit_write() {
+            WriteIntent::Explicit
+        } else {
+            WriteIntent::Checkpoint
+        }
     }
 
     /// Pair an outstanding use update with the tag that earned it.
@@ -497,7 +536,13 @@ impl Appliance {
             uv: charged && extra.uv,
             ..Outputs::default()
         };
-        if let Some(hours) = self.io.link.model_state.filter_set.take() {
+        // The reader can report a replacement between a UART command
+        // and this control pass. Only the addressed tag may be reset.
+        if let Some(hours) = self.io.link.model_state.filter_set.take()
+            && contacts == 0
+            && let Some(addressed) = self.io.link.model_state.tag
+            && self.io.filter.current_uid() == Some(addressed.uid)
+        {
             self.io.filter.set_hours(hours);
         }
         self.io.filter.step(
