@@ -72,8 +72,8 @@ impl FwVersion {
     }
 }
 
-/// The build number of 91:5 from `FIRMWARE_BUILD`, eight hex digits that xtask
-/// takes from the commit. 0 without one.
+/// Parse `FIRMWARE_BUILD` as a hexadecimal u32. xtask supplies eight digits
+/// from the commit. Missing, malformed or overflowing values yield zero.
 #[must_use]
 pub const fn build(hex: Option<&str>) -> u32 {
     let Some(text) = hex else { return 0 };

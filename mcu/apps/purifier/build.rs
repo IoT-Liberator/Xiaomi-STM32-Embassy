@@ -1,7 +1,7 @@
 //! Resolve a product feature from `Target::all()` to its linker map.
-//! OLED products emit the electrical reference as `cfg(hardware = "...")`.
-//! The exact product stays in `PRODUCT` and selects the identity in
-//! `src/model.rs`. Both runtimes enter through `src/main.rs`.
+//! `PRODUCT` is the exact selector for the application and image markers.
+//! The OLED adapter in `src/model.rs` resolves that selector at compile time.
+//! Only the pin map and loader follow `cfg(hardware = "...")`.
 use purifier_models::{Model, Target};
 use std::{env, fs, path::PathBuf};
 fn main() {
@@ -20,6 +20,7 @@ fn main() {
     let [t] = selected_targets.as_slice() else {
         panic!("choose a single product through cargo xtask build --board MODEL");
     };
+    println!("cargo:rustc-env=PRODUCT={}", t.id());
     let Some(hardware) = t.oled_hardware() else {
         let map = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("segments.x");
         println!("cargo:rerun-if-changed={}", map.display());
@@ -35,7 +36,6 @@ fn main() {
             t.ram_bytes()
         );
         println!("cargo:rustc-link-arg-bins=--undefined=PURIFIER_MODEL");
-        println!("cargo:rustc-env=PRODUCT={}", t.id());
         return;
     };
     println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
@@ -61,5 +61,4 @@ fn main() {
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rustc-link-arg-bins=--undefined=PURIFIER_MODEL");
     println!("cargo:rustc-link-arg-bins=--undefined=PURIFIER_HANDS_OVER");
-    println!("cargo:rustc-env=PRODUCT={}", t.id());
 }

@@ -15,8 +15,9 @@ pub(crate) mod shared_bus;
 
 /// The installed image (91:4), version (91:5), chip ID and previous stop.
 /// Only the 3H keeps the signed header in the running application's slot.
-/// See `boards/purifier-boards/src/boot/slot_identity.rs` and
-/// `crates/link-service/src/firmware_version.rs` for the decoder and build fallback.
+/// Under `mcu/`, `boards/purifier-boards/src/boot/slot_identity.rs` reads
+/// the slot, `crates/slot-image/src/lib.rs` decodes the version and
+/// `crates/link-service/src/firmware_version.rs` supplies the build fallback.
 pub(crate) fn identity(cause: u8) -> Identity {
     #[cfg(hardware = "mb3")]
     let (version, image, note) = (

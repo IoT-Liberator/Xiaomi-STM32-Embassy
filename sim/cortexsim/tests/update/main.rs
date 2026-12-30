@@ -1,8 +1,10 @@
-//! Firmware update from the running application to reset. Each board uses
-//! one of three protocols from mcu/apps/purifier/src/runtime/update.rs.
-//! The 3H sets a slot flag. Elite stages and validates the transfer itself.
-//! The 4, 4 Pro and Smartmi write a page mark. A stalled handover to a
-//! receiving loader must not consume a restart attempt.
+//! Firmware update from the running application to reset. These scenarios
+//! follow the receivers selected by mcu/apps/purifier/src/runtime/update.rs.
+//! - 3H → slot_flag.rs checks the handover to the slot loader.
+//! - Elite → receiver.rs checks staging and validation before reset.
+//! - 4, 4 Pro and Smartmi → page_mark.rs checks the request to their loader.
+//!
+//! A stalled handover must not consume a restart attempt.
 //!
 //! For the opposite direction see ../handoff.rs. Execution of the original
 //! 3H loader is tested separately in sim/stock-bootloader.

@@ -92,7 +92,7 @@ requires the exact selector `mb5r` in the pinned simulator.
 
 | Responsibility | Edit points |
 | --- | --- |
-| Firmware | Registry, [feature](../mcu/apps/purifier/Cargo.toml), [model binding](../mcu/apps/purifier/src/model.rs) and [MIIO identity](../mcu/crates/profiles/src/wire.rs) |
+| Firmware | Registry, [feature](../mcu/apps/purifier/Cargo.toml) and [MIIO identity](../mcu/crates/profiles/src/wire.rs). The [build script](../mcu/apps/purifier/build.rs) supplies the selected identity to the application. |
 | Regression scenarios | [Independent profile](../sim/cortexsim/tests/harness/profile.rs), [function table](../sim/cortexsim/tests/functions/model_expectations.md) and [CortexSim matrix](../.github/workflows/cortexsim.yml) |
 | Build and artifacts | [Rust workflow](../.github/workflows/rust.yml) build loop and ELF upload paths |
 | UART comparison | [Test registration](../sim/comparison/purifiers/main.rs), [reference pins](../sim/comparison/purifiers.txt) and [independent expectations](../sim/comparison/purifiers/profiles.rs) |

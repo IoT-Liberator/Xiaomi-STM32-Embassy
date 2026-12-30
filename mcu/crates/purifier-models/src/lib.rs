@@ -38,9 +38,10 @@ use slot_image::{Error, crc, word};
 /// For a product with the 4's electronics and loader, bind the new selector
 /// here (variant, [Model::ALL], [Model::id] and [Model::hardware]).
 /// Parsing and [Target::all] already use [Model::ALL].
-/// The other firmware locations relative to mcu/ are apps/purifier/Cargo.toml
-/// (reuse purifier-boards/mb5), apps/purifier/src/model.rs (MODEL) and
-/// crates/profiles/src/wire.rs (name, lookup, bindings and speeds).
+/// Add the feature in `mcu/apps/purifier/Cargo.toml` using the same board
+/// and startup features as mb5. The build script supplies the exact selector
+/// to `src/model.rs` automatically. Register the product's name, lookup,
+/// bindings and speeds in `mcu/crates/profiles/src/wire.rs`.
 ///
 /// Standalone validation inputs live under `sim/`: packed-image expectations
 /// in `cortexsim/tests/harness/profile.rs`, scenario expectations in

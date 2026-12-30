@@ -1,5 +1,5 @@
 //! OLED firmware identity and output profiles for the control task and replay.
-//! `MODEL` follows the product feature. `outputs` follows its electrical
+//! `MODEL` follows the selector from build.rs. `outputs` follows its electrical
 //! design. Registration begins in `mcu/crates/purifier-models/src/lib.rs`,
 //! with exact wire identity and speeds in `mcu/crates/profiles/src/wire.rs`.
 use crate::filter::Lifetime;
@@ -7,21 +7,34 @@ use product_inputs::Model;
 use purifier_profiles::Hardware;
 use purifier_profiles::{motor, tone::Voice};
 
-/// The selected firmware identity. Board pins follow the hardware feature.
-#[cfg(feature = "mb3")]
-pub const MODEL: Model = Model::Mb3;
-/// The selected firmware identity.
-#[cfg(feature = "meb1")]
-pub const MODEL: Model = Model::Meb1;
-/// The selected firmware identity.
-#[cfg(feature = "mb5")]
-pub const MODEL: Model = Model::Mb5;
-/// The selected firmware identity.
-#[cfg(feature = "vb4")]
-pub const MODEL: Model = Model::Vb4;
-/// The selected firmware identity.
-#[cfg(feature = "za1")]
-pub const MODEL: Model = Model::Za1;
+/// The selected firmware identity, even when two products share a board.
+#[cfg(feature = "board")]
+pub const MODEL: Model = match selected_model(env!("PRODUCT")) {
+    Some(model) => model,
+    None => panic!("the selected product has no OLED profile"),
+};
+
+// Cargo uppercases feature names. build.rs exports the canonical spelling
+// from Target::all. Resolve it from the same registry without a runtime table.
+#[cfg(any(feature = "board", test))]
+const fn selected_model(feature: &str) -> Option<Model> {
+    let mut models = Model::ALL.as_slice();
+    while let [model, rest @ ..] = models {
+        if model.id().eq_ignore_ascii_case(feature) {
+            return Some(*model);
+        }
+        models = rest;
+    }
+    None
+}
+
+#[test]
+fn each_product_feature_selects_its_own_identity() {
+    for model in Model::ALL {
+        assert_eq!(selected_model(model.id()), Some(model));
+    }
+    assert_eq!(selected_model(""), None);
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum Indicators {

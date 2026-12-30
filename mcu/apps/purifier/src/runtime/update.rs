@@ -1,11 +1,11 @@
-//! Firmware update after a MIIO request. The application decides who receives
-//! the bytes. The board owns flash access and reset. The board files below
-//! live under `mcu/boards/purifier-boards/src/boot/`.
+//! MIIO firmware updates. The receiver determines the handover and the
+//! corresponding scenario in `sim/cortexsim/tests/update/`. Its `main.rs`
+//! assigns those scenarios to boards. Flash access and reset live under
+//! `mcu/boards/purifier-boards/src/boot/`.
 //!
-//! `crates/link-service/src/host_link.rs` defines `HostLink::update_hold` and
-//! `HostLink::handover_due`. In this directory, control.rs calls handover
-//! after the last reply. Elite stops the motor
-//! in ../motor/outputs.rs before starting the in-application receiver.
+//! `mcu/crates/link-service/src/host_link.rs` defines `HostLink::update_hold`
+//! and `HostLink::handover_due`. Here `control.rs` calls handover after the
+//! last reply. Elite stops the motor in `../motor/outputs.rs` before receiving.
 //!
 //! | Hardware | Receiver | Board code | CortexSim test in sim/cortexsim/tests |
 //! | --- | --- | --- | --- |
@@ -14,7 +14,6 @@
 //! | 4, 4 Pro, Smartmi | Page-mark loader after reset | `loader.rs` | `update/page_mark.rs` |
 //!
 //! Run `cargo xtask sim --board <selector> --suite update` from mcu/.
-//! `sim/cortexsim/tests/update/main.rs` selects the scenarios for each board.
 //! For the reverse path from the slot loader to the 3H application, follow
 //! the board's `handoff.rs` and `mcu/apps/purifier/src/boot/slot_entry.rs`.
 use link_service::HostLink;

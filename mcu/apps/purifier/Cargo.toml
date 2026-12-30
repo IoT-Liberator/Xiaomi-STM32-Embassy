@@ -49,8 +49,8 @@ workspace = true
 
 # One selector per product. Products can share the same purifier-boards feature.
 # build.rs resolves Target from ../../crates/purifier-models/src/lib.rs.
-# OLED builds select hardware and bind MODEL in src/model.rs. The Cortex-M0
-# runtime selects its pin map and radio identity in src/runtime/segments/mod.rs.
+# build.rs exports PRODUCT for every selector. The OLED model follows
+# automatically in src/model.rs. Cortex-M0 pin maps live in src/runtime/segments/.
 [features]
 firmware = []
 segments = ["firmware", "dep:stm32f0-wiring", "dep:slot-image", "dep:purifier-storage"]
