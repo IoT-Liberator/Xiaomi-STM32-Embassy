@@ -17,6 +17,7 @@ pub enum TransferError {
 
 /// SPI2 TX on DMA1, with explicit D/C and active-low chip select.
 pub struct Oled {
+    pub(crate) reset: Output<'static>,
     pub(crate) spi: spi::Spi<'static, hal::mode::Async, spi::mode::Master>,
     pub(crate) cs: Output<'static>,
     pub(crate) dc: Output<'static>,

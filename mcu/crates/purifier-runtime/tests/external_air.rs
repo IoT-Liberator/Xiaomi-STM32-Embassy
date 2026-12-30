@@ -7,10 +7,10 @@ use purifier_core::{
     freshness::{PM_STALE_MS, TH_STALE_MS},
 };
 use purifier_profiles::wire::MB5;
-use purifier_runtime::{Cycle, Inputs};
+use purifier_runtime::{BufferedInputs, Inputs};
 
-fn setup() -> (Cycle, Controller, HostLink) {
-    let cycle = Cycle::new(0, PM_STALE_MS, TH_STALE_MS);
+fn setup() -> (BufferedInputs, Controller, HostLink) {
+    let cycle = BufferedInputs::new(0, PM_STALE_MS, TH_STALE_MS);
     let ctl = Controller::for_profile(
         Settings {
             power: true,
@@ -146,5 +146,43 @@ fn neither_h44_layout_claims_a_mass_concentration_for_a_cooperating_peer() {
         assert_eq!(sources.effective(Channel::Coarse, 5000), None);
         assert_eq!(frame.physical_pm10(), None);
         assert_eq!(frame.compatibility_pm10(), Some(80));
+    }
+}
+
+#[test]
+fn cached_and_event_driven_cycles_retire_a_source_between_ramp_ticks() {
+    use link_service::ControlSources;
+    use purifier_runtime::{Cycle, Demand};
+    for reuse in [false, true] {
+        let (_, mut ctl, mut link) = setup();
+        report(&mut link, 36, 4001);
+        let mut cycle = Cycle::new(0);
+        let mut published = Demand::default();
+        for now in (0..=4000).step_by(100).chain([4001, 4002]) {
+            if !reuse {
+                published.invalidate();
+            }
+            let mut sample = input(now, Some(35));
+            sample.supervisor.seen.door_open = now == 4002;
+            let sources = ControlSources {
+                armed: true,
+                ..link.control_sources()
+            };
+            let rpm = cycle.step(
+                sample,
+                purifier_core::profile::AirSample {
+                    pm25: Some(35),
+                    coarse: None,
+                },
+                &mut ctl,
+                sources,
+                &mut published,
+            );
+            match now {
+                4001 => assert_eq!(published.telemetry.curve_target, 1307),
+                4002 => assert!(rpm.is_none(), "a short opening must invalidate demand"),
+                _ => assert_eq!(published.telemetry.curve_target, 1313),
+            }
+        }
     }
 }

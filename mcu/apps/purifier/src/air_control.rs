@@ -4,10 +4,8 @@
 //! application retains the latest frame for local reporting and passes
 //! each new sample to the shared cycle once. The control task publishes
 //! the resulting demand. Only the motor supervisor may enable the drive.
-//! For polled panels see `polled_inputs.rs`, which feeds the same Cycle.
-use super::{
-    Appliance, Decision, Feedback, Outputs, ParticleFrame, ParticleSnapshot, particle_fields,
-};
+//! For polled panels see `polling/mod.rs`, which feeds the same Cycle.
+use super::{Appliance, Decision, Feedback, ParticleFrame, ParticleSnapshot, particle_fields};
 use link_service::{MotorSpeeds, Snapshot};
 use product_inputs::{Reading, Sample};
 use purifier_core::profile::Rpm;
@@ -117,7 +115,7 @@ impl Appliance {
     pub fn control(&mut self, now_ms: u64, contacts: u8, feedback: Feedback) -> Decision {
         let mut supervisor = feedback.supervisor;
         supervisor.now.door_open = contacts != 0;
-        if self.io.settled && !self.io.ports().contact_debounced_by_motor {
+        if self.io.settled {
             self.contacts(contacts);
         }
         let set = self.ctl.settings();
@@ -163,12 +161,8 @@ impl Appliance {
         };
         self.io.link.observe_standstill(feedback.stopped);
         self.io.latched = supervisor.now.latched;
-        let (requested, mut outputs) = if self.io.ports().dedicated_output_tasks {
-            // The filter account, keys and lamps have independent consumers.
-            (effect.rpm, Outputs::default())
-        } else {
-            self.panel_outputs(now_ms, contacts, speed, local_air, &effect)
-        };
+        let (requested, mut outputs) =
+            self.panel_outputs(now_ms, contacts, speed, local_air, &effect);
         outputs.sensor = sensor;
         outputs.ask = line.write;
         let snapshot = Snapshot {
@@ -183,11 +177,7 @@ impl Appliance {
                 .filter(|f| f.fresh(now_ms))
                 .and_then(|f| f.sample.display_pm10),
             pm_fault: effect.pm_fault && (self.io.sensor.awaited(now_ms) || self.io.sensor.dead()),
-            filter: if self.io.ports().dedicated_output_tasks {
-                None
-            } else {
-                self.io.filter.life()
-            },
+            filter: self.io.filter.life(),
             temp: effect.th.map(|t| t.0),
             rh: effect.th.map(|t| t.1),
             th_fault: effect.th_fault,
@@ -206,7 +196,6 @@ impl Appliance {
         };
         Decision {
             speed: requested,
-            indicator: (effect.led, effect.duty),
             local_air,
             snapshot,
             outputs,
@@ -238,7 +227,7 @@ impl Appliance {
         let coarse = inputs.pm.zip(coarse).map(|((at, _), index)| (at, index));
         let effect = self
             .io
-            .cycle
+            .buffered
             .step(inputs, coarse, &mut self.ctl, &mut self.io.link);
         self.io.link.model_state.coarse = effect.air.coarse;
         effect

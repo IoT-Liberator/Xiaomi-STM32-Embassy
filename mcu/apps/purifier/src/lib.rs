@@ -1,12 +1,9 @@
-//! One Appliance owns the settings and motor demand on every purifier.
-//! Both constructors use purifier_core::Controller and mcu/crates/profiles/src/lib.rs.
-//! On OLED boards, runtime/ports.rs starts the tasks. air_control.rs
-//! maps samples to demand. motor.rs independently supervises the drive.
-//! The 3C and 4 Lite enter through runtime/segments/mod.rs. See
-//! segment_keys.rs for button actions and `impl Appliance<SegmentPanel>` below for contact, power,
-//! stall and clock_hz. See polled_inputs.rs for feedback, segment_display.rs for
-//! digit RAM and miot/ for radio I/O.
-//! Board maps live together in boards/purifier-boards/src/board/.
+//! Appliance owns settings and control requests. Both UART adapters submit
+//! timed observations to purifier_runtime::Cycle in crates/purifier-runtime.
+//! Buffered ports start at runtime/ports.rs. Numeric MIoT starts at
+//! runtime/segments/mod.rs with the compact transactional state in numeric.rs.
+//! The motor supervisor has exclusive authority over the applied drive.
+//! For board capabilities, see boards/purifier-boards/src/board/.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -14,14 +11,15 @@ mod air_control;
 mod filter_usage;
 mod miot;
 mod model;
+mod numeric;
 mod outputs;
-mod polled_inputs;
+mod polling;
 mod power_and_tone;
 mod segment_display;
-pub use polled_inputs::PolledInputs;
+pub use numeric::Numeric;
+pub use polling::Polling;
 mod segment_keys;
 use link_service::{HostLink, Identity, Snapshot};
-use miot::telemetry::Telemetry;
 #[cfg(feature = "board")]
 pub use model::MODEL;
 pub use model::{motor, voice};
@@ -30,18 +28,13 @@ pub use outputs::{Outputs, Stats};
 use product_inputs::{Model, Reading, Sample};
 use purifier_boards::BoardProfile;
 
-use purifier_core::{
-    Controller, Mode, Request, Settings,
-    motor::{RpmLimits, RpmSupervisor},
-    profile::Rpm,
-};
+use purifier_core::{Controller, Mode, Request, Settings, motor::RpmSupervisor, profile::Rpm};
 use purifier_profiles::segmented::DIRECT_FAVORITE_RPM;
 use purifier_profiles::tone::Tone;
-use purifier_runtime::{Cycle, Inputs, Supervisor};
+use purifier_runtime::{BufferedInputs, Supervisor};
 pub use segment_display::SegmentDisplay;
-use segment_keys::Press;
 
-pub use outputs::Motor as Supply;
+pub use purifier_profiles::motor::Supply;
 pub use purifier_profiles::wire::product;
 
 /// What the originals allow without stored settings.
@@ -60,10 +53,7 @@ pub const DEFAULTS: Settings = Settings::FACTORY;
 /// Motor limits are distinct from the timer codec.
 #[must_use]
 pub fn supervisor(model: Model) -> RpmSupervisor {
-    let p = product(model);
-    let minimum = Rpm::new(p.speeds.sleep_rpm).unwrap();
-    let maximum = Rpm::new(*p.speeds.auto_rpm.last().unwrap()).unwrap();
-    RpmSupervisor::new(Some(RpmLimits::for_range(minimum, maximum))).unwrap()
+    motor(model).supervisor(product(model).speeds)
 }
 
 /// Published by the motor executor after applying its independent decision.
@@ -87,8 +77,6 @@ pub struct Decision {
     pub snapshot: Snapshot,
     /// The other outputs.
     pub outputs: Outputs,
-    /// Index and PWM duty for the independent indicator task.
-    pub indicator: (Option<u8>, u8),
     /// Fresh local channels for wear and statistics, without any radio hold.
     pub local_air: purifier_core::profile::AirSample,
 }
@@ -167,9 +155,10 @@ pub struct ParticleSnapshot {
 pub struct Oled {
     /// UART session and negotiated capabilities.
     link: HostLink,
+    #[cfg(not(all(feature = "board", target_arch = "arm")))]
     model: Model,
     /// Sensor freshness, Auto and protocol deadlines owned by the control task.
-    cycle: Cycle,
+    buffered: BufferedInputs,
     latest: Option<ParticleFrame>,
     unread_frame: bool,
     climate: Option<(u64, Reading)>,
@@ -195,13 +184,20 @@ pub struct Oled {
 }
 
 impl Oled {
-    fn ports(&self) -> model::OutputProfile {
-        // The firmware owns a fixed set of ports. Host replay selects them at startup.
+    /// Firmware is compiled for one wiring. Host replay uses a runtime profile.
+    #[inline(always)]
+    fn model(&self) -> Model {
         #[cfg(all(feature = "board", target_arch = "arm"))]
-        let model = MODEL;
+        {
+            MODEL
+        }
         #[cfg(not(all(feature = "board", target_arch = "arm")))]
-        let model = self.model;
-        model::outputs(model)
+        {
+            self.model
+        }
+    }
+    fn ports(&self) -> model::OutputProfile {
+        model::outputs(self.model())
     }
 
     /// Consume each accepted frame once. A missed wake cycle invalidates
@@ -247,7 +243,10 @@ impl Appliance {
 
     /// Earliest sensor, control or link deadline in milliseconds.
     pub fn deadline(&self, now: purifier_core::Instant) -> u64 {
-        let next = self.io.cycle.deadline(now, self.io.link.next_deadline_ms());
+        let next = self
+            .io
+            .buffered
+            .deadline(now, self.io.link.next_deadline_ms());
         self.io
             .link
             .air
@@ -267,7 +266,7 @@ impl Appliance {
     /// keeps the diagnostic ring and source slots out of the startup stack.
     #[inline(never)]
     pub fn enable_services(&mut self) {
-        let model = self.io.model;
+        let model = self.io.model();
         let link = &mut self.io.link;
         outputs_allowed(model, link);
         link.air = Some(external_air::Sources::new());
@@ -286,8 +285,9 @@ impl Appliance {
             ctl: Controller::for_profile(DEFAULTS, p.speeds).expect("invalid purifier profile"),
             io: Oled {
                 link: HostLink::new(identity, now, model),
+                #[cfg(not(all(feature = "board", target_arch = "arm")))]
                 model,
-                cycle: Cycle::new(now, PM_STALE_MS, TH_STALE_MS),
+                buffered: BufferedInputs::new(now, PM_STALE_MS, TH_STALE_MS),
                 latest: None,
                 climate: None,
                 speed: None,
@@ -340,7 +340,7 @@ impl Appliance {
             // Smartmi has no fan levels.
             let _ = self.ctl.apply(request);
         }
-        outputs_allowed(self.io.model, &mut self.io.link);
+        outputs_allowed(self.io.model(), &mut self.io.link);
         self.io.link.model_state.gestures = false;
     }
 
@@ -350,7 +350,7 @@ impl Appliance {
             return;
         }
         if let Some(valid) =
-            settings.and_then(|s| Controller::for_profile(s, product(self.io.model).speeds))
+            settings.and_then(|s| Controller::for_profile(s, product(self.io.model()).speeds))
         {
             self.ctl = valid;
         }
@@ -483,11 +483,11 @@ impl Appliance {
     ) -> (Option<Rpm>, Outputs) {
         let settings = self.ctl.settings();
         let mut requested = effect.rpm;
-        let p = product(self.io.model).speeds;
+        let p = product(self.io.model()).speeds;
         (
             self.io.link.model_state.band,
             self.io.link.model_state.pm_band,
-        ) = product(self.io.model).reported_bands(effect.air);
+        ) = product(self.io.model()).reported_bands(effect.air);
         if now_ms >= self.io.next_second {
             self.io.next_second = now_ms.saturating_add(1000);
             let hold = &mut self.io.link.model_state.air_hold;
@@ -549,19 +549,28 @@ impl Appliance {
             now_ms,
             speed.is_some(),
             local_air.band().unwrap_or_default(),
+            local_air.pm25,
+            requested.map_or(0, Rpm::get),
         );
+        if self.io.filter.retry_scan() {
+            self.io.rescan = true;
+        }
         self.io.link.model_state.filter_days = self.io.filter.days_left();
         self.io.link.model_state.tag = self.io.filter.tag();
         self.io.link.model_state.running_s = self.io.account.running_s();
         self.io.link.model_state.cleaned = self.io.account.stats.map(|s| (s.volume, s.mean()));
-        if self.io.settled {
-            outputs.tone = self.tone(contacts);
-        }
+        outputs.tone = self.tone(contacts);
         // Dark until the settings are known, and while an update is under way.
         if self.io.settled && !self.io.link.update_hold() {
             let on = settings.power && !self.io.latched;
             let band = effect.air_band;
-            outputs.lights = lights(self.io.model, on, settings.brightness, band);
+            outputs.lights = lights(
+                self.io.model(),
+                on,
+                settings.brightness,
+                band,
+                (effect.led, effect.duty),
+            );
         }
         self.io.contacts = contacts;
         if self.io.ports().switched_rail {
@@ -573,223 +582,5 @@ impl Appliance {
         }
         self.io.speed = speed;
         (requested, outputs)
-    }
-}
-
-/// Two-key segment display with numeric MIoT. The polling adapter samples
-/// the contact, tachometer and sensors and reconciles EEPROM settings.
-#[derive(Clone)]
-pub struct SegmentPanel {
-    board: &'static BoardProfile,
-    keys: [Press; 2],
-    input_started: bool,
-    open: bool,
-    stalled: bool,
-    pm: Option<(u64, u16)>,
-    particles: link_service::Particles,
-    coarse: Option<drv_pms::CoarseIndex>,
-    image: Option<(u32, u32)>,
-    last_climate_ms: u64,
-    extension_until: u64,
-    auto_clock: Option<u16>,
-    climate: Option<(i16, u8)>,
-    telemetry: Telemetry,
-    event: Option<(u16, u16)>,
-    display_enabled: bool,
-    wake_display: bool,
-    temperature_unit: u8,
-    usage: filter_usage::Usage,
-    reset_cause: u8,
-    storage_fault: bool,
-    backoff: bool,
-    identify: link_service::Identify,
-    identify_chirp: bool,
-    host_seen_ms: u64,
-    curve_out: link_service::CurveOutput,
-    curve_epoch: u8,
-}
-
-impl Appliance<SegmentPanel> {
-    /// Start powered off. Apply a valid settings record when the I²C read completes.
-    pub fn with_segments(board: &'static BoardProfile) -> Self {
-        let speeds = board.speeds;
-        let settings = Settings {
-            brightness: speeds.brightness_max,
-            favorite_level: (speeds.favorite_rpm.len() - 1) as u8,
-            ..DEFAULTS
-        };
-        let io = SegmentPanel {
-            board,
-            keys: [Press::Released; 2],
-            input_started: false,
-            open: false,
-            stalled: false,
-            pm: None,
-            particles: link_service::Particles::default(),
-            coarse: None,
-            image: None,
-            last_climate_ms: 0,
-            extension_until: 0,
-            auto_clock: None,
-            climate: None,
-            telemetry: Telemetry::new(board),
-            event: None,
-            display_enabled: true,
-            wake_display: false,
-            temperature_unit: 1,
-            usage: filter_usage::Usage::initial(
-                board.protocol.properties == purifier_profiles::segmented::PropertyLayout::Indexed,
-            ),
-            reset_cause: 0,
-            storage_fault: false,
-            backoff: false,
-            identify: link_service::Identify::OFF,
-            identify_chirp: false,
-            host_seen_ms: 0,
-            curve_out: link_service::CurveOutput::default(),
-            curve_epoch: 0,
-        };
-        Self::from_profile(io, settings, speeds)
-    }
-
-    /// A valid command wins over a late EEPROM read, even when the
-    /// requested value equals a default. GET and idle polls are not writes.
-    pub fn can_restore_settings(&self) -> bool {
-        !self.io.input_started
-    }
-
-    /// An opening cancels the last power request even with locked controls.
-    pub fn contact(&mut self, open: bool) {
-        if open && !self.io.open {
-            if self.indexed() {
-                self.io.telemetry.filter_contact_opened = true;
-            }
-            if self.settings().power && self.reports_enabled() {
-                self.io.event = Some((9, 3));
-            }
-            self.power(false);
-        }
-        self.io.open = open;
-    }
-
-    /// Storage faults are independent of whether the user changed a setting.
-    pub fn set_storage_fault(&mut self, failed: bool) {
-        self.io.storage_fault = failed;
-    }
-
-    /// Dequeue the identify tone once, independently of the key-tone preference.
-    pub fn take_identify_chirp(&mut self) -> bool {
-        core::mem::take(&mut self.io.identify_chirp)
-    }
-
-    /// Sets the reason captured while restoring the independent motor latch.
-    pub fn set_reset_cause(&mut self, cause: u8) {
-        self.io.reset_cause = cause;
-    }
-
-    /// Restore the motor inhibit before the first key sample or radio command.
-    /// A release carried across reset is not a new local acknowledgement.
-    pub fn restore_motor_latch(&mut self) {
-        self.io.stalled = true;
-        self.io.keys = [Press::Cancelled; 2];
-        self.power(false);
-    }
-
-    /// The board retains this bit across warm resets, independently of settings.
-    #[must_use]
-    pub fn motor_latched(&self) -> bool {
-        self.io.stalled
-    }
-
-    /// Inhibit remote restarts until a local acknowledgement.
-    pub fn stall(&mut self) {
-        self.io.stalled = true;
-        self.power(false);
-        if self.reports_enabled() {
-            self.io.event = Some((9, 1));
-        }
-    }
-
-    fn power(&mut self, on: bool) {
-        let power = on && !self.io.open && !self.io.stalled;
-        let changed = power != self.settings().power;
-        // An accepted operator request invalidates earlier conditional writes,
-        // even when it repeats the current state.
-        let _ = self.ctl.apply(Request::SetPower(power));
-        self.power_effects(changed);
-    }
-
-    fn power_effects(&mut self, changed: bool) {
-        if changed {
-            self.io.auto_clock = None;
-            self.schedule_power_report(self.settings().power);
-        }
-        if !self.settings().power {
-            self.io.wake_display = false;
-            for key in &mut self.io.keys {
-                if matches!(key, Press::Held(_)) {
-                    *key = Press::Cancelled;
-                }
-            }
-        }
-    }
-
-    /// Frame completion time and valid PM2.5 in µg/m³. Polls do not renew the timestamp.
-    pub fn particles(&mut self, pm: Option<(u64, u16)>) {
-        self.io.pm = pm;
-        self.io.particles = link_service::Particles::default();
-        self.io.coarse = None;
-    }
-
-    /// Temperature in whole degrees C and relative humidity in percent.
-    pub fn environment(&mut self, climate: Option<(i16, u8)>) {
-        if climate.is_some() {
-            self.io.last_climate_ms = self.io.telemetry.now_ms;
-        }
-        self.io.climate = climate;
-    }
-
-    /// Requested timer rate before the independent safety decision in
-    /// [`PolledInputs::drive_hz`]. The ramp must advance even when
-    /// neither radio telemetry nor tachometer readings are being refreshed.
-    // Release the curve's working space before formatting a radio reply.
-    #[inline(never)]
-    pub fn clock_hz(&mut self, now_ms: u64, inputs: &mut PolledInputs) -> u16 {
-        // The polled UART needs service between individual bytes. A new sensor
-        // frame can change the Auto clock only on a ramp tick. Never defer a
-        // contact, a stall, a power transition or a change to a fixed speed.
-        if now_ms >= self.io.extension_until && inputs.air_session.close(&mut inputs.air) {
-            self.io.auto_clock = None;
-        }
-        let auto = self.ctl.settings().power
-            && self.ctl.settings().mode == Mode::Auto
-            && !self.io.open
-            && !self.io.stalled;
-        if auto
-            && let Some(hz) = self.io.auto_clock
-            && now_ms < inputs.curve.deadline()
-        {
-            return hz;
-        }
-        let mut input = Inputs {
-            now_ms,
-            nv_handed_over: true,
-            pm: self.io.pm,
-            ..Inputs::default()
-        };
-        input.supervisor.now.door_open = self.io.open;
-        input.supervisor.now.latched = self.io.stalled;
-        let air = purifier_core::profile::AirSample {
-            pm25: self.io.pm.map(|(_, value)| value),
-            coarse: inputs.coarse(now_ms),
-        };
-        let (rpm, curve_out) =
-            inputs
-                .curve
-                .step_with_sources(input, air, &mut self.ctl, false, Some(&mut inputs.air));
-        self.io.curve_out = curve_out;
-        let hz = rpm.map_or(0, Rpm::whole_hz);
-        self.io.auto_clock = (auto && hz > 0).then_some(hz);
-        hz
     }
 }

@@ -7,8 +7,8 @@ use std::process::{Command, Stdio};
 
 use drv_ssd1327::{Framebuffer, HEIGHT, WIDTH};
 use purifier_ui::keys::{
-    CODE_MS, COMBO_FACTORY_MS, COMBO_PAIR_MS, FILTER_MS, Key, POWER_MS, Panel, RESTART_MS,
-    SHORT_MS, SOUND_MS,
+    CODE_MS, COMBO_FACTORY_MS, COMBO_PAIR_MS, Controls, FILTER_MS, Input, Key, POWER_MS,
+    RESTART_MS, SHORT_MS, SOUND_MS,
 };
 use purifier_ui::{Status, Ui, ui::BOOT_MS};
 
@@ -54,15 +54,15 @@ fn frame(ui: &mut Ui, st: &Status, now: u64, out: &mut Vec<u8>) {
 
 fn hold(path: &Path, st: Status, keys: &[Key], first: u64, last: u64) -> io::Result<()> {
     let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
-    let mut panel = Panel::new();
+    let mut panel = Controls::new(&purifier_profiles::wire::MB3);
     let mut frames = Vec::new();
     for &key in keys {
-        panel.key(key, true, 0, &st, &mut ui);
+        panel.sample(0, Input::Edge(key, true), &st, &mut ui);
     }
     // Record a held gesture. Discard effects so that even a full countdown
     // can never request a reset or change any settings outside the example.
     for now in (0..=last).step_by(100) {
-        panel.tick(now, &st, &mut ui);
+        panel.sample(now, Input::Tick, &st, &mut ui);
         if now >= first {
             frame(&mut ui, &st, now, &mut frames);
         }

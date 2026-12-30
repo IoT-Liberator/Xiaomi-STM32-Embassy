@@ -1,7 +1,7 @@
 //! Nonblocking reply transmission keeps the contact sampling loop running.
 use crate::stm32f030::uart::{Uart, dma::Buffered};
 use miot_session::{Link, Reports};
-use purifier::{Appliance, SegmentPanel};
+use purifier::{Appliance, Numeric};
 
 pub fn buffered(uart: Uart) -> Buffered {
     unsafe extern "C" {
@@ -20,10 +20,10 @@ pub fn buffered(uart: Uart) -> Buffered {
 pub fn service(
     radio: &mut Buffered,
     link: &mut Link,
-    reports: &mut Reports<Appliance<SegmentPanel>>,
+    reports: &mut Reports<Appliance<Numeric>>,
     now: u64,
-    state: &mut Appliance<SegmentPanel>,
-    inputs: &mut purifier::PolledInputs,
+    state: &mut Appliance<Numeric>,
+    inputs: &mut purifier::Polling,
 ) {
     if link.transmitting(|byte| radio.try_send(byte)) {
         return;

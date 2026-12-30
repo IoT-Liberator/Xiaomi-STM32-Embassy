@@ -1,0 +1,193 @@
+//! Numeric MIoT snapshots. A batch mutates a candidate copy. Only a
+//! successful batch replaces the live state. The sampling loop retains the
+//! sensor UART, air history, source slots and motor supervisor across copies.
+use crate::{
+    Appliance, BoardProfile, DEFAULTS, Request, Settings, filter_usage, miot::telemetry::Telemetry,
+};
+use purifier_core::panel::Press;
+
+#[derive(Clone)]
+pub(super) struct PanelState {
+    pub(super) keys: [Press; 2],
+    pub(super) display_enabled: bool,
+    pub(super) wake_display: bool,
+    pub(super) temperature_unit: u8,
+    pub(super) temperature_unit_requested: bool,
+    pub(super) identify: link_service::Identify,
+    pub(super) identify_chirp: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct MotorState {
+    pub(super) open: bool,
+    pub(super) stalled: bool,
+    pub(super) backoff: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct Measurements {
+    pub(super) pm: Option<(u64, u16)>,
+    pub(super) particles: link_service::Particles,
+    pub(super) coarse: Option<drv_pms::CoarseIndex>,
+    pub(super) climate: Option<(i16, u8)>,
+    pub(super) last_climate_ms: u64,
+}
+
+/// Copyable operator state and telemetry for atomic numeric MIoT commands.
+#[derive(Clone)]
+pub struct Numeric {
+    pub(super) board: &'static BoardProfile,
+    pub(super) sensors: Measurements,
+    pub(super) motor: MotorState,
+    pub(super) panel: PanelState,
+    pub(super) image: Option<(u32, u32)>,
+    pub(super) extension_until: u64,
+    pub(super) demand: purifier_runtime::Demand,
+    pub(super) telemetry: Telemetry,
+    pub(super) event: Option<(u16, u16)>,
+    pub(super) usage: filter_usage::Usage,
+    pub(super) reset_cause: u8,
+    pub(super) storage_fault: bool,
+    pub(super) host_seen_ms: u64,
+    pub(super) curve_epoch: u8,
+}
+
+impl Appliance<Numeric> {
+    /// Start powered off. Apply a valid settings record when the I²C read completes.
+    pub fn with_segments(board: &'static BoardProfile) -> Self {
+        let speeds = board.speeds;
+        let settings = Settings {
+            brightness: speeds.brightness_max,
+            favorite_level: (speeds.favorite_rpm.len() - 1) as u8,
+            ..DEFAULTS
+        };
+        let io = Numeric {
+            board,
+            sensors: Measurements {
+                pm: None,
+                particles: link_service::Particles::default(),
+                coarse: None,
+                climate: None,
+                last_climate_ms: 0,
+            },
+            motor: MotorState {
+                open: false,
+                stalled: false,
+                backoff: false,
+            },
+            panel: PanelState {
+                keys: [Press::Released; 2],
+                display_enabled: true,
+                wake_display: false,
+                temperature_unit: 1,
+                temperature_unit_requested: false,
+                identify: link_service::Identify::OFF,
+                identify_chirp: false,
+            },
+            image: None,
+            extension_until: 0,
+            demand: purifier_runtime::Demand::default(),
+            telemetry: Telemetry::new(board),
+            event: None,
+            usage: filter_usage::Usage::initial(
+                board.protocol.properties == purifier_profiles::segmented::PropertyLayout::Indexed,
+            ),
+            reset_cause: 0,
+            storage_fault: false,
+            host_seen_ms: 0,
+            curve_epoch: 0,
+        };
+        Self::from_profile(io, settings, speeds)
+    }
+
+    /// An opening cancels the last power request even with locked controls.
+    pub fn contact(&mut self, open: bool) {
+        if open && !self.io.motor.open {
+            if self.indexed() {
+                self.io.telemetry.filter_contact_opened = true;
+            }
+            if self.settings().power && self.reports_enabled() {
+                self.io.event = Some((9, 3));
+            }
+            self.power(false);
+        }
+        self.io.motor.open = open;
+    }
+
+    /// Storage faults are independent of whether the user changed a setting.
+    pub fn set_storage_fault(&mut self, failed: bool) {
+        self.io.storage_fault = failed;
+    }
+
+    /// Dequeue the identify tone once, independently of the key-tone preference.
+    pub fn take_identify_chirp(&mut self) -> bool {
+        core::mem::take(&mut self.io.panel.identify_chirp)
+    }
+
+    /// Sets the reason captured while restoring the independent motor latch.
+    pub fn set_reset_cause(&mut self, cause: u8) {
+        self.io.reset_cause = cause;
+    }
+
+    /// Restore the motor inhibit before the first key sample or radio command.
+    /// A release carried across reset is not a new local acknowledgement.
+    pub fn restore_motor_latch(&mut self) {
+        self.io.motor.stalled = true;
+        self.io.panel.keys = [Press::Cancelled; 2];
+        self.power(false);
+    }
+
+    /// The board retains this bit across warm resets, independently of settings.
+    #[must_use]
+    pub fn motor_latched(&self) -> bool {
+        self.io.motor.stalled
+    }
+
+    /// Inhibit remote restarts until a local acknowledgement.
+    pub fn stall(&mut self) {
+        self.io.motor.stalled = true;
+        self.power(false);
+        if self.reports_enabled() {
+            self.io.event = Some((9, 1));
+        }
+    }
+
+    pub(super) fn power(&mut self, on: bool) {
+        let power = on && !self.io.motor.open && !self.io.motor.stalled;
+        let changed = power != self.settings().power;
+        // An accepted operator request invalidates earlier conditional writes,
+        // even when it repeats the current state.
+        let _ = self.ctl.apply(Request::SetPower(power));
+        self.power_effects(changed);
+    }
+
+    pub(super) fn power_effects(&mut self, changed: bool) {
+        if changed {
+            self.io.demand.invalidate();
+            self.schedule_power_report(self.settings().power);
+        }
+        if !self.settings().power {
+            self.io.panel.wake_display = false;
+            for key in &mut self.io.panel.keys {
+                if matches!(key, Press::Held { .. }) {
+                    *key = Press::Cancelled;
+                }
+            }
+        }
+    }
+
+    /// Frame completion time and valid PM2.5 in µg/m³. Polls do not renew the timestamp.
+    pub fn particles(&mut self, pm: Option<(u64, u16)>) {
+        self.io.sensors.pm = pm;
+        self.io.sensors.particles = link_service::Particles::default();
+        self.io.sensors.coarse = None;
+    }
+
+    /// Temperature in whole degrees C and relative humidity in percent.
+    pub fn environment(&mut self, climate: Option<(i16, u8)>) {
+        if climate.is_some() {
+            self.io.sensors.last_climate_ms = self.io.telemetry.now_ms;
+        }
+        self.io.sensors.climate = climate;
+    }
+}

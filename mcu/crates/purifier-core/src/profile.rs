@@ -37,6 +37,12 @@ impl Rpm {
     pub const fn whole_hz(self) -> u16 {
         self.get() / Self::RPM_PER_HZ
     }
+
+    /// Nominal RPM represented by a whole-Hz command, rounded down.
+    #[must_use]
+    pub const fn whole_hz_rpm(self) -> u16 {
+        self.whole_hz().saturating_mul(Self::RPM_PER_HZ)
+    }
 }
 
 /// Independent fresh observations. The coarse index is not a mass concentration.

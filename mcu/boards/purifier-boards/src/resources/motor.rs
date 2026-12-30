@@ -9,7 +9,8 @@ use crate::drivers::{
 };
 #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
 use embassy_stm32::gpio::{Level, Output};
-use purifier_core::{Drive, profile::Rpm};
+use purifier_core::{Door, Drive, profile::Rpm};
+use purifier_profiles::motor::SwitchedOutputs;
 
 /// Interrupt-task ownership of the drive, its safety inputs and its deadline.
 pub struct Motor {
@@ -20,6 +21,8 @@ pub struct Motor {
     pub(crate) rail: Output<'static>,
     #[cfg(feature = "meb1")]
     pub(crate) release: Output<'static>,
+    #[cfg(feature = "meb1")]
+    pub(crate) supply: purifier_profiles::motor::Supply,
     pub(crate) _tach: Line,
     pub(crate) contact: Line,
     pub(crate) lid: Option<Line>,
@@ -27,14 +30,12 @@ pub struct Motor {
 
 impl Motor {
     /// Count only a completed refresh as evidence of supervisor progress.
-    /// The slot application supplies its logging fault handler.
+    /// The boot adapter supplies the appropriate fault handler.
     #[inline(never)]
-    pub fn feed(&mut self, #[cfg(feature = "mb3")] stop: fn() -> !) -> bool {
+    pub fn feed(&mut self, stop: fn() -> !) -> bool {
         if self.deadline.feed().is_ok() {
             return true;
         }
-        #[cfg(not(feature = "mb3"))]
-        let stop = deadline::stop;
         deadline::missed(stop);
         false
     }
@@ -47,16 +48,47 @@ impl Motor {
     /// Active-high open contacts (primary: bit 0, upper lid: bit 1).
     /// Includes short opening pulses since the previous read.
     pub fn interlocks(&self) -> u8 {
-        let open = EVENTS.contacts(
+        EVENTS.contacts(
             self.contact.is_high(),
             self.lid.as_ref().is_some_and(Line::is_high),
-        );
-        // A contact already high at boot need not have raised an interrupt.
-        #[cfg(feature = "backup-registers")]
-        if open != 0 {
-            crate::retained_state::note_contact_stop();
+        )
+    }
+
+    /// Sequence the fitted rails around the same interlocked drive operation.
+    /// Only actual drive can enable treatment, including after a late contact edge.
+    pub fn apply(&mut self, rpm: Option<Rpm>, door: Door, outputs: SwitchedOutputs) -> Drive<Rpm> {
+        #[cfg(not(feature = "meb1"))]
+        let _ = door;
+        #[cfg(not(any(feature = "meb1", feature = "mb5", feature = "vb4")))]
+        let _ = outputs;
+        #[cfg(feature = "meb1")]
+        let rpm = {
+            let (rail, release, ready) = self.supply.step(
+                embassy_time::Instant::now().as_millis(),
+                rpm.is_some(),
+                door == Door::Open,
+            );
+            if !rail || !release {
+                self.drive(None);
+            }
+            self.motor(rail, release);
+            rpm.filter(|_| ready)
+        };
+        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        if outputs.rail {
+            self.rail(true);
         }
-        open
+        let applied = self.drive(rpm);
+        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        if applied == Drive::Stop && !outputs.rail {
+            self.rail(false);
+        }
+        #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+        {
+            let running = matches!(applied, Drive::Run(_));
+            self.air_treatment(running && outputs.ionizer, running && outputs.uv);
+        }
+        applied
     }
 
     /// Outputs of the 4 and 4 Pro beside the fan. The motor output goes low

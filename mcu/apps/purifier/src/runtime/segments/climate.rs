@@ -1,7 +1,7 @@
 //! Nonblocking SHT4x single-shot transactions on the 4 Lite's I2C2.
 use super::registers::{RCC, open_drain, read, update, write};
 use drv_sht4x::{Conversion, FRAME_LEN, MEASURE};
-use purifier::{Appliance, SegmentPanel};
+use purifier::{Appliance, Numeric};
 use purifier_boards::ClimateBus;
 const BUS: u32 = 0x40005800;
 const START: u32 = 1 << 13;
@@ -40,7 +40,7 @@ impl Sensor {
         }
     }
 
-    pub fn step(&mut self, now: u64, controller: &mut Appliance<SegmentPanel>) {
+    pub fn step(&mut self, now: u64, controller: &mut Appliance<Numeric>) {
         let flags = read(BUS + 0x18);
         if flags & NACK != 0
             || (!matches!(self.phase, Phase::Start | Phase::Wait) && now >= self.next)

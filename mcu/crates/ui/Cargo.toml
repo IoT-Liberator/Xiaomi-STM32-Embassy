@@ -12,8 +12,6 @@ embassy = ["dep:embassy-futures", "dep:embassy-time"]
 
 [dependencies]
 external-air.workspace = true
-drv-ssd1320.workspace = true
-drv-ssd1327.workspace = true
 purifier-profiles.workspace = true
 link-service.workspace = true
 embassy-futures = { workspace = true, optional = true }
@@ -24,6 +22,8 @@ display-core.workspace = true
 pairing-qr.workspace = true
 
 [dev-dependencies]
+purifier-boards = { workspace = true, features = ["oled"] }
+drv-ssd1327.workspace = true
 embassy-futures.workspace = true
 proptest.workspace = true
 

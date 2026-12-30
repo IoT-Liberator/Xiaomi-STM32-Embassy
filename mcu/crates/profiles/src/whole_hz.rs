@@ -23,6 +23,12 @@ pub const fn motor_params() -> purifier_core::MotorParamsRaw {
     purifier_core::MotorParamsRaw::for_clock(STOCK_SLEEP_HZ, 550)
 }
 
+/// Validate the same clock limits for reference and EEPROM speed tables.
+#[must_use]
+pub fn validated_motor() -> Option<purifier_core::MotorParams> {
+    purifier_core::MotorParams::new(motor_params()).ok()
+}
+
 /// Fan clock frequencies of the stock firmware (TIM5 output, Hz), per favorite level 0..=14.
 /// The fan clock is a quarter of the motor speed in rpm. Sleep, manual and maximum favorite
 /// speeds are per-unit settings kept in the EEPROM (300..=2200 rpm); these are the values of the

@@ -96,9 +96,20 @@ impl<const EVERY: u32> Accounting<EVERY> {
         self.account = FilterAccount::from_stored(used_s, u32::from(self.account.max_hours()));
     }
 
-    /// Change lifetime, keeping the whole seconds that can be stored.
+    /// Change lifetime, preserving the entire counter including its fraction.
     pub fn set_max_hours(&mut self, max_hours: u32) {
-        self.account = FilterAccount::from_stored(self.stored_use(), max_hours);
+        self.account.set_max_hours(max_hours);
+    }
+
+    /// Account one running second and report when a checkpoint is due.
+    pub fn charge(&mut self, weight: u32) -> bool {
+        self.account.weighted_second(weight);
+        self.passes = self.passes.saturating_add(1);
+        if self.passes < EVERY {
+            return false;
+        }
+        self.passes = 0;
+        true
     }
 
     /// One tick. Only applied fan drive produces a weight. The profile computes
@@ -107,18 +118,15 @@ impl<const EVERY: u32> Accounting<EVERY> {
         &mut self,
         weight: Option<u32>,
         pm25: Option<u16>,
-        requested_hz: u32,
+        requested_rpm: u32,
         volume: impl FnOnce(u32, u32) -> u32,
     ) -> Option<Statistics> {
-        self.account.weighted_second(weight?);
-        self.passes = self.passes.saturating_add(1);
-        if self.passes < EVERY {
+        if !self.charge(weight?) {
             return None;
         }
-        self.passes = 0;
         Some(Statistics {
             running_s: EVERY,
-            volume: volume(EVERY, requested_hz),
+            volume: volume(EVERY, requested_rpm),
             aqi: pm25.map_or(0, u32::from),
         })
     }

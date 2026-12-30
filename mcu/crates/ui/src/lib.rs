@@ -21,16 +21,16 @@
 pub mod art;
 #[rustfmt::skip]
 pub mod assets;
-mod effect;
 mod feedback;
 pub mod fmt;
 pub mod gfx;
 pub mod keys;
 pub mod panel;
-pub use effect::{Edge, Effect};
+pub use panel::Edge;
+pub use purifier_core::panel::Effect;
 mod profile;
 pub use pairing_qr as qr;
-pub use profile::Profile;
+pub use profile::{PanelProfile, Profile};
 pub mod ring;
 pub mod screens;
 mod status;

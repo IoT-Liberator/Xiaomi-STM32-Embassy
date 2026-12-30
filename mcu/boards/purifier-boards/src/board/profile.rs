@@ -67,6 +67,10 @@ pub struct BoardProfile {
     pub key_layout: KeyLayout,
     /// Motor calibration, independent of the radio schedule and display wiring.
     pub speeds: &'static purifier_core::profile::SpeedProfile,
+    /// The drive envelope can extend beyond the highest Auto speed.
+    pub motor_limits: &'static purifier_core::motor::RpmLimits,
+    /// Rising tachometer edges counted per revolution.
+    pub pulses_per_rev: u32,
     /// Identity exchange and radio report schedule.
     pub protocol: &'static ProtocolProfile,
     /// Output observed high with a running particle sensor.

@@ -1,14 +1,14 @@
 //! The private air verbs carry one packet. The poll and acknowledgement
 //! still belong to the numeric link. No source state enters a SET clone.
-use crate::{Appliance, PolledInputs, SegmentPanel};
+use crate::{Appliance, Numeric, Polling};
 use core::fmt::Write;
 use miot_session::{Frame, wire::Line};
 
-impl PolledInputs {
+impl Polling {
     #[inline(never)]
     pub(super) fn air_reply(
         &mut self,
-        unit: &mut Appliance<SegmentPanel>,
+        unit: &mut Appliance<Numeric>,
         command: &str,
         now: u64,
     ) -> Option<Frame> {
@@ -41,7 +41,7 @@ impl PolledInputs {
                 .air_session
                 .write(&mut self.air, now, piid, packet, len, false);
             if status == 0 {
-                unit.io.auto_clock = None;
+                unit.io.demand.invalidate();
             }
             status
         } else if tail.is_empty() {
@@ -49,7 +49,7 @@ impl PolledInputs {
             // percent. Convert to tenths without changing acquisition time.
             if piid == 54 {
                 use external_air::Channel;
-                let climate = unit.io.climate;
+                let climate = unit.io.sensors.climate;
                 for (ch, value) in [
                     (
                         Channel::Temperature,
@@ -62,7 +62,7 @@ impl PolledInputs {
                     self.air.local(
                         ch,
                         value.map(|n| n * 10),
-                        unit.io.last_climate_ms,
+                        unit.io.sensors.last_climate_ms,
                         purifier_core::freshness::TH_STALE_MS.get(),
                     );
                 }

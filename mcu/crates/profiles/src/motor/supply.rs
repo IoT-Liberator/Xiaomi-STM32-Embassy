@@ -3,13 +3,13 @@ const SUPPLY_LEAD_MS: u64 = 300;
 
 /// Supply and release of the Elite's motor.
 #[derive(Default)]
-pub struct Motor {
+pub struct Supply {
     supplied: Option<u64>,
     /// A contact opened, and the motor has not run since.
     braked: bool,
 }
 
-impl Motor {
+impl Supply {
     /// What the outputs do for a motor that shall run or not, and whether the clock
     /// may run already.
     pub fn step(&mut self, now: u64, run: bool, open: bool) -> (bool, bool, bool) {

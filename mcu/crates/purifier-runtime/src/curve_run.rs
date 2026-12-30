@@ -4,9 +4,9 @@
 //! Sources::apply in crates/external-air/src/control.rs compares local gas,
 //! particle and optional external demands in motor units. On 3H, `cycle.rs`
 //! passes the requested RPM back to `apps/purifier/src/runtime/control.rs`.
-//! Follow DEMAND_RPM into `apps/purifier/src/motor.rs` for the interlocks and
+//! Follow motor::request into `apps/purifier/src/motor.rs` for the interlocks and
 //! `boards/purifier-boards/src/drivers/fan/gated_timer.rs` for the pulse output.
-//! Segment panels call this layer directly from `Appliance::clock_hz`.
+//! Cycle::step resolves source expiry and interlocks before entering this layer.
 use crate::Inputs;
 use link_service::CurveOutput;
 use purifier_core::{
@@ -58,7 +58,7 @@ impl CurveRun {
     /// The local sample and one-minute mean stay independent of host
     /// observations. Cooperation can raise only the input to the existing
     /// Auto layer. The same ramp, calibration and stop rules still apply.
-    pub fn step_with_sources<const N: usize>(
+    pub(super) fn step_with_sources<const N: usize>(
         &mut self,
         input: Inputs,
         air: AirSample,

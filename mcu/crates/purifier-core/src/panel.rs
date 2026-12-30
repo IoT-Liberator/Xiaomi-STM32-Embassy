@@ -1,8 +1,11 @@
-//! What a short press asks of the settings: the next mode, or the next brightness.
-//!
-//! The mode goes Sleep, level 1, 2, 3, Favorite, Auto and back to Sleep, as on the original
-//! 3H. Which key does it, and when, is decided by the gestures of each model.
+//! Timestamped presses, gesture effects and shared settings cycles on all
+//! purifiers. The product maps a transition to an effect. Interlocks are
+//! checked before applying power and independently by the motor supervisor.
+mod tracker;
+pub use tracker::{Event, Press};
+mod effect;
 use crate::settings::{FAN_LEVEL_MAX, FAN_LEVEL_MIN, Mode, Request, Settings};
+pub use effect::Effect;
 
 /// Settings requests for one key action, applied in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

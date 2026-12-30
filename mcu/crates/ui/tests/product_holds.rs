@@ -5,18 +5,20 @@
 mod product;
 
 use link_service::HostLink;
-use product::{panel, settings};
+use product::{KeyRig, panel, settings};
 use purifier_core::Request;
 use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
-use purifier_ui::panel::{Controls, Effect, HeldKey, Host};
-use purifier_ui::{HoldAction, Overlay};
+use purifier_ui::panel::{Controls, Effect, Input, status};
+use purifier_ui::{
+    HoldAction, Overlay,
+    screens::{BrightnessView, ModeView},
+};
 
 #[test]
 fn a_hold_shows_its_ring_from_one_second_until_the_key_is_up() {
     for (product, pairing) in [(&MEB1, 8), (&MB5, 4), (&VB4, 4)] {
-        let (link, mut ctl) = product::session(product, settings());
-        let mut keys = Controls::new(product);
-        let mut panel = panel(product);
+        let (_, mut ctl) = product::session(product, settings());
+        let mut keys = KeyRig::new(product);
         keys.sample(0, 0, &mut ctl);
         for (from, key, action) in [
             (1_000, 2, HoldAction::Lock(true)),
@@ -26,8 +28,7 @@ fn a_hold_shows_its_ring_from_one_second_until_the_key_is_up() {
             for (after, ring) in [(999, None), (1_000, Some(73)), (3_500, Some(256))] {
                 let now = from + after;
                 assert_eq!(keys.sample(now, key, &mut ctl), None);
-                panel.holding(now, keys.held(now, ctl.settings()), &link);
-                let shown = panel.ui().overlay(now).map(|o| match o {
+                let shown = keys.panel.ui().overlay(now).map(|o| match o {
                     Overlay::Hold {
                         action: a, steps, ..
                     } => {
@@ -38,18 +39,31 @@ fn a_hold_shows_its_ring_from_one_second_until_the_key_is_up() {
                 });
                 assert_eq!(shown, ring, "{after}");
             }
-            // Released before its time: no action for the lock, and no ring.
-            keys.sample(from + 3_600, 0, &mut ctl);
-            panel.holding(from + 3_600, keys.held(from + 3_600, ctl.settings()), &link);
-            assert_eq!(panel.ui().overlay(from + 3_600), None);
+            // Elite's tap window ended at 500 ms. A fourth-generation key
+            // released before the hold threshold is still an ordinary tap.
+            let (action, overlay) = if pairing == 8 {
+                (None, None)
+            } else if key == 2 {
+                (Some(Effect::NextMode), Some(Overlay::Mode(ModeView::Sleep)))
+            } else {
+                (
+                    Some(Effect::NextBrightness),
+                    Some(Overlay::Brightness(BrightnessView::Dim)),
+                )
+            };
+            assert_eq!(keys.sample(from + 3_600, 0, &mut ctl), action);
+            assert_eq!(keys.panel.ui().overlay(from + 3_600), overlay);
+            assert!(!ctl.settings().child_lock);
         }
         // The power key has no hold, and the child lock blocks pairing.
         keys.sample(20_000, 1, &mut ctl);
-        assert_eq!(keys.held(23_000, ctl.settings()), None);
+        assert_eq!(keys.sample(23_000, 1, &mut ctl), None);
+        assert_eq!(keys.panel.ui().overlay(23_000), None);
         keys.sample(23_000, 0, &mut ctl);
         ctl.apply(Request::SetChildLock(true)).unwrap();
         keys.sample(30_000, pairing, &mut ctl);
-        assert_eq!(keys.held(33_000, ctl.settings()), None);
+        assert_eq!(keys.sample(33_000, pairing, &mut ctl), None);
+        assert_eq!(keys.panel.ui().overlay(33_000), None);
     }
 }
 
@@ -100,15 +114,14 @@ fn probe(link: &mut HostLink, ctl: &mut purifier_core::Controller, from: u64) {
 fn the_rear_key_resets_the_network_of_an_original_host_only() {
     for (product, key) in [(&MEB1, 8), (&MB5, 4), (&VB4, 4)] {
         let hold = |link: &mut HostLink, ctl: &mut purifier_core::Controller, at: u64| {
-            let (mut keys, mut panel) = (Controls::new(product), panel(product));
-            keys.sample(at, 0, ctl);
-            keys.sample(at, key, ctl);
+            let mut panel = panel(product);
+            panel.input(at, Input::Mask(Some(0)), ctl, link, false, false);
+            panel.input(at, Input::Mask(Some(key)), ctl, link, false, false);
             serve(link, ctl, at, at + 7_000);
-            panel.holding(at + 7_000, keys.held(at + 7_000, ctl.settings()), link);
-            let ring = panel.ui().overlay(at + 7_000);
-            let effect = keys.sample(at + 7_001, key, ctl).unwrap();
-            assert_eq!(effect, Effect::Pairing);
-            panel.feedback(at + 7_001, effect, link);
+            panel.input(at + 6_999, Input::Mask(Some(key)), ctl, link, false, false);
+            let ring = panel.ui().overlay(at + 6_999);
+            let effects = panel.input(at + 7_001, Input::Mask(Some(key)), ctl, link, false, false);
+            assert_eq!(effects.iter().collect::<Vec<_>>(), [Effect::PairingKey]);
             let lines = serve(link, ctl, at + 7_050, at + 9_000);
             (ring, lines.iter().filter(|l| *l == "restore").count())
         };
@@ -154,6 +167,13 @@ fn the_rear_key_resets_the_network_of_an_original_host_only() {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Host {
+    Unknown,
+    Extended,
+    Original,
+}
+
 /// Hold a pair of keys for `ms`, one key 100 ms ahead of the other. What came of it.
 fn hold_pair(
     product: &'static Product,
@@ -171,16 +191,30 @@ fn hold_pair(
     initial.child_lock = locked;
     let (_, mut ctl) = product::session(product, initial);
     let mut keys = Controls::new(product);
-    keys.set_host(host);
-    keys.sample(0, 0, &mut ctl);
-    keys.sample(10, first, &mut ctl);
+    let mut panel = panel(product);
     let mut effects = Vec::new();
+    let mut sample = |now, mask| {
+        let mut st = status(ctl.settings());
+        st.matter = host == Host::Extended;
+        st.original = host == Host::Original;
+        for effect in keys
+            .sample(now, Input::Mask(Some(mask)), &st, panel.ui())
+            .iter()
+        {
+            effect.apply(&mut ctl).unwrap();
+            if effect != Effect::Chirp {
+                effects.push(effect);
+            }
+        }
+    };
+    sample(0, 0);
+    sample(10, first);
     for at in (110..=110 + ms).step_by(10) {
-        effects.extend(keys.sample(at, pair, &mut ctl));
+        sample(at, pair);
     }
     // They go up one after the other, and nothing more happens.
-    effects.extend(keys.sample(120 + ms, first, &mut ctl));
-    effects.extend(keys.sample(130 + ms, 0, &mut ctl));
+    sample(120 + ms, first);
+    sample(130 + ms, 0);
     assert!(effects.len() <= 1, "{effects:?}");
     (effects.pop(), ctl.settings().child_lock)
 }
@@ -193,7 +227,7 @@ fn two_keys_pair_with_our_companion_and_reset_with_an_original_one() {
             assert_eq!(hold_pair(product, host, false, short - 100).0, None);
             let early = match host {
                 Host::Unknown => None,
-                Host::Extended => Some(Effect::Pairing),
+                Host::Extended => Some(Effect::Pairing { unlock: false }),
                 Host::Original => Some(Effect::FactoryReset),
             };
             assert_eq!(hold_pair(product, host, false, short).0, early);
@@ -213,7 +247,7 @@ fn two_keys_pair_with_our_companion_and_reset_with_an_original_one() {
         let expected = if elite {
             Effect::LockedTouch
         } else {
-            Effect::Pairing
+            Effect::Pairing { unlock: true }
         };
         assert_eq!((effect, locked), (Some(expected), elite));
     }
@@ -222,15 +256,23 @@ fn two_keys_pair_with_our_companion_and_reset_with_an_original_one() {
 #[test]
 fn the_ring_of_two_keys_says_what_comes() {
     let shown = |host, at| {
-        let (_, mut ctl) = product::session(&VB4, settings());
+        let mut st = status(settings());
+        st.matter = host == Host::Extended;
+        st.original = host == Host::Original;
         let mut keys = Controls::new(&VB4);
-        keys.set_host(host);
-        keys.sample(0, 0, &mut ctl);
-        keys.sample(0, 3, &mut ctl);
-        keys.held(at, ctl.settings()).map(|h| h.action)
+        let mut panel = panel(&VB4);
+        for (now, mask) in [(0, 0), (0, 3), (at, 3)] {
+            keys.sample(now, Input::Mask(Some(mask)), &st, panel.ui());
+        }
+        panel.ui().overlay(at).map(|o| match o {
+            Overlay::Hold {
+                action, countdown, ..
+            } => (action, countdown),
+            other => panic!("{other:?}"),
+        })
     };
-    let pairing = Some(HeldKey::Pairing { unlock: false });
-    let reset = |seconds| Some(HeldKey::FactoryReset { seconds });
+    let pairing = Some((HoldAction::Pairing { unlock: false }, None));
+    let reset = |seconds| Some((HoldAction::FactoryReset, Some(seconds)));
     assert_eq!(shown(Host::Extended, 900), None);
     assert_eq!(shown(Host::Extended, 6000), pairing);
     assert_eq!(shown(Host::Extended, 7000), reset(8));
@@ -241,21 +283,23 @@ fn the_ring_of_two_keys_says_what_comes() {
 #[test]
 fn a_motor_fault_needs_a_full_hold_and_a_fresh_local_confirmation() {
     for (profile, mode_key) in [(&MEB1, 2), (&MB5, 2), (&VB4, 2), (&ZA1, 1)] {
-        let (link, mut ctl) = product::session(profile, settings());
-        let mut panel = panel(profile);
-        let mut keys = Controls::new(profile);
-        keys.set_fault(true);
+        let (_, mut ctl) = product::session(profile, settings());
+        let mut keys = KeyRig::new(profile);
+        keys.fault = true;
         keys.sample(0, 0, &mut ctl);
         for start in [100, 10_000] {
             assert_eq!(keys.sample(start, mode_key, &mut ctl), None);
             assert_eq!(keys.sample(start + 3000, mode_key, &mut ctl), None);
-            let held = keys.held(start + 3000, ctl.settings());
-            assert_eq!(held.unwrap().action, HeldKey::RestartFan);
-            assert_eq!(keys.sample(start + 3100, 0, &mut ctl), None);
-            let hold = keys.held(start + 3100, ctl.settings());
-            panel.holding(start + 3100, hold, &link);
             assert!(matches!(
-                panel.ui().overlay(start + 3100),
+                keys.panel.ui().overlay(start + 3000),
+                Some(Overlay::Hold {
+                    action: HoldAction::RestartFan,
+                    ..
+                })
+            ));
+            assert_eq!(keys.sample(start + 3100, 0, &mut ctl), None);
+            assert!(matches!(
+                keys.panel.ui().overlay(start + 3100),
                 Some(Overlay::Confirm {
                     action: purifier_ui::ConfirmAction::RestartFan,
                     ..

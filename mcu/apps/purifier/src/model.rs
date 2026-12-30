@@ -1,8 +1,4 @@
 //! Output choices for Appliance in the control task and in host replay.
-//! `runtime/ports.rs` starts tasks on every OLED board. The 3H filter lifetime
-//! comes from EEPROM (`storage/filter.rs` and `storage/eeprom.rs`), the key tone from
-//! `ui/buzzer.rs` and `purifier_boards::BEEP`, and indicators from `ui/indicators.rs`.
-//! Output ownership keeps the task and control loop from counting wear twice.
 //! For new models see `mcu/crates/purifier-models/src/lib.rs`. Bind the new
 //! selector below. Reuse an existing Hardware arm for identical electronics.
 //! Wire bindings and speeds live in crates/profiles/src/{wire,lib}.rs.
@@ -29,7 +25,7 @@ pub const MODEL: Model = Model::Za1;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Indicators {
-    SeparateTask,
+    ThreeColour,
     TwoColour,
     ThreeColourWithKeys,
     BandWithKeys,
@@ -53,8 +49,6 @@ pub(crate) struct OutputProfile {
     motor: motor::MotorProfile,
     voice: Voice,
     pub filter: Lifetime,
-    /// An independent interrupt task already implements cancellation and debounce.
-    pub contact_debounced_by_motor: bool,
     /// Stop the second output rail after a grille interlock.
     pub switched_rail: bool,
     /// Minimum-speed start interval required by the drive.
@@ -65,8 +59,6 @@ pub(crate) struct OutputProfile {
     pub preserve_power: bool,
     /// Report the target as one of the three preset levels.
     pub report_speed_level: bool,
-    /// Storage, lamps and sound have independent tasks on this wiring.
-    pub dedicated_output_tasks: bool,
     pub indicators: Indicators,
     pub sensor: SensorSchedule,
     pub treatment: Treatment,
@@ -82,16 +74,14 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
             voice: Voice::ThreeH,
             filter: Lifetime {
                 hours: 3500,
-                floor: false,
+                floor: true,
             },
-            contact_debounced_by_motor: true,
             switched_rail: false,
             minimum_start_ms: 0,
             refuse_open: false,
             preserve_power: false,
             report_speed_level: false,
-            dedicated_output_tasks: true,
-            indicators: SeparateTask,
+            indicators: ThreeColour,
             sensor: Continuous,
             treatment: None,
         },
@@ -102,13 +92,11 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 hours: 8200,
                 floor: false,
             },
-            contact_debounced_by_motor: false,
             switched_rail: false,
             minimum_start_ms: 0,
             refuse_open: false,
             preserve_power: true,
             report_speed_level: false,
-            dedicated_output_tasks: false,
             indicators: ThreeColourWithKeys,
             sensor: WithPower { lag_ms: 0 },
             treatment: PlasmaAndUv,
@@ -122,13 +110,11 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 hours: 3500,
                 floor: true,
             },
-            contact_debounced_by_motor: false,
             switched_rail: false,
             minimum_start_ms: 0,
             refuse_open: false,
             preserve_power: false,
             report_speed_level: false,
-            dedicated_output_tasks: false,
             indicators: BandWithKeys,
             sensor: WithPower { lag_ms: 2000 },
             treatment: None,
@@ -144,13 +130,11 @@ const fn switched_rail(motor: motor::MotorProfile, voice: Voice) -> OutputProfil
             hours: purifier_profiles::FILTER_HOURS_MB5_VB4 as u32,
             floor: false,
         },
-        contact_debounced_by_motor: false,
         switched_rail: true,
         minimum_start_ms: 500,
         refuse_open: true,
         preserve_power: false,
         report_speed_level: true,
-        dedicated_output_tasks: false,
         indicators: Indicators::TwoColour,
         sensor: SensorSchedule::Periodic { initial_ms: 4500 },
         treatment: Treatment::Ionizer,

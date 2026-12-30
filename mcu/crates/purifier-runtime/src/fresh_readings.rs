@@ -1,6 +1,6 @@
 //! Expiry of PM2.5 and climate data reported by the OLED runtime.
 //! `Appliance::stopped` in `apps/purifier/src/lib.rs` passes `PM_STALE_MS` and
-//! `TH_STALE_MS` from `crates/purifier-core/src/freshness.rs` to `Cycle::new`.
+//! `TH_STALE_MS` from `crates/purifier-core/src/freshness.rs` to `BufferedInputs::new`.
 //! `Fresh::current` compares the supplied timestamp to the current time.
 //! The buffered OLED path can retain a reporting value during planned sensor
 //! sleep and wake-up. `CurveRun::step_with_sources` in `curve_run.rs` checks

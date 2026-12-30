@@ -182,3 +182,31 @@ fn stored_properties_use_the_documented_words_for_each_board() {
         }
     }
 }
+
+#[test]
+fn transfer_lengths_and_slot_ranges_include_sparse_and_read_only_fields() {
+    for (model, bytes, slots) in [
+        (Mb3, 8192, 34),
+        (Meb1, 368, 15),
+        (Mb5, 256, 42),
+        (Vb4, 256, 42),
+        (Za1, 768, 64),
+    ] {
+        let map = Layout::new(model);
+        assert_eq!(map.read_len(), bytes, "{model:?}");
+        assert_eq!(map.slot_count(), slots, "{model:?}");
+        assert!(map.field(slots - 1).is_some());
+        assert!(map.field(slots).is_none());
+        for slot in 0..slots {
+            if let Some(field) = map.field(slot) {
+                assert!(usize::from(field.address) + usize::from(field.width) <= bytes);
+            }
+        }
+    }
+    let gas = Layout::new(Za1);
+    assert_eq!(gas.field(0x3f).unwrap().address, 0x1e0);
+    assert_eq!(
+        gas.record(0x38),
+        Some([0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x38].as_slice())
+    );
+}

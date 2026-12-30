@@ -1,6 +1,6 @@
 //! Conditional writes through the same parser as the installed radio.
 use super::*;
-fn line(unit: &mut Appliance<SegmentPanel>, command: &str) -> String {
+fn line(unit: &mut Appliance<Numeric>, command: &str) -> String {
     let id = unit.identity();
     let reply = miot_session::numeric::reply(command, unit, &id).unwrap();
     String::from_utf8(reply.as_bytes().to_vec()).unwrap()

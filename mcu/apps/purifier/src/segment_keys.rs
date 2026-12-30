@@ -1,22 +1,14 @@
 //! Debounced releases on the two-key segment panels, including the combined
 //! 3C power/mode key. The mode sequence itself belongs to purifier_core::panel.
-//! In lib.rs, `Appliance<SegmentPanel>::power` checks the contact and stall latch
+//! In lib.rs, `Appliance<Numeric>::power` checks the contact and stall latch
 //! before submitting SetPower. Its clock_hz reads the shared controller demand.
-use super::{Appliance, Request, SegmentPanel};
+use super::{Appliance, Numeric, Request};
 use purifier_boards::KeyLayout;
-/// A held key remains cancelled until it is physically released.
-#[derive(Clone, Copy)]
-pub(super) enum Press {
-    Released,
-    Held(u64),
-    Cancelled,
-}
+use purifier_core::panel::{Effect, Event, Press};
 
-impl Appliance<SegmentPanel> {
+impl Appliance<Numeric> {
     pub(super) fn cycle_mode(&mut self) {
-        for request in purifier_core::panel::next_mode_for(&self.ctl).requests() {
-            let _ = self.ctl.apply(request);
-        }
+        let _ = Effect::NextMode.apply(&mut self.ctl);
     }
 
     /// Sample after checking the contact and feedback. A press spanning
@@ -28,39 +20,32 @@ impl Appliance<SegmentPanel> {
             && self.io.board.key_layout == KeyLayout::ModeWithWake
             && self.settings().child_lock
         {
-            self.io.keys = [Press::Cancelled; 2];
+            self.io.panel.keys = [Press::Cancelled; 2];
             return false;
         }
         let mut accepted = false;
         for (index, pressed) in down.into_iter().enumerate() {
-            if pressed {
-                if self.io.open {
-                    self.io.keys[index] = Press::Cancelled;
-                } else if matches!(self.io.keys[index], Press::Released) {
-                    self.io.keys[index] = Press::Held(now_ms);
-                }
-                // On the wake-first panel Mode alone unlocks while held.
-                // Consume this press before scanning another edge. It cannot
-                // count as a mode change or acknowledge a motor inhibit.
-                if index == 1
-                    && !down[0]
-                    && self.io.board.key_layout == KeyLayout::ModeWithWake
-                    && self.settings().child_lock
-                    && let Press::Held(start) = self.io.keys[index]
-                    && now_ms.saturating_sub(start) >= 7000
+            if pressed && self.io.motor.open {
+                self.io.panel.keys[index] = Press::Cancelled;
+            }
+            // These key lines have independent clocks. Unlike an OLED
+            // chord, a second press does not replace the first.
+            match self.io.panel.keys[index].sample(None, u8::from(pressed), now_ms) {
+                Some(Event::Held(elapsed))
+                    if index == 1
+                        && !down[0]
+                        && self.io.board.key_layout == KeyLayout::ModeWithWake
+                        && self.settings().child_lock
+                        && elapsed >= 7000 =>
                 {
-                    self.io.keys[index] = Press::Cancelled;
-                    self.io.input_started = true;
-                    let _ = self.ctl.apply(Request::SetChildLock(false));
+                    self.io.panel.keys[index] = Press::Cancelled;
+                    let _ = Effect::ChildLock(false).apply(&mut self.ctl);
                     accepted = true;
                 }
-            } else if let Press::Held(start) =
-                core::mem::replace(&mut self.io.keys[index], Press::Released)
-            {
-                let elapsed = now_ms.saturating_sub(start);
-                if elapsed >= 30 {
+                Some(Event::Released { elapsed, .. }) if elapsed >= 30 => {
                     accepted |= self.release(index, elapsed);
                 }
+                _ => {}
             }
         }
         accepted && self.settings().buzzer
@@ -70,17 +55,13 @@ impl Appliance<SegmentPanel> {
     /// power and mode. Only the later 3C toggled lock with a five-second hold.
     pub fn release(&mut self, key: usize, held_ms: u64) -> bool {
         if self.io.board.key_layout == KeyLayout::ModeWithLock && key == 1 && held_ms >= 5000 {
-            self.io.input_started = true;
-            let _ = self
-                .ctl
-                .apply(Request::SetChildLock(!self.settings().child_lock));
+            let _ = Effect::ChildLock(!self.settings().child_lock).apply(&mut self.ctl);
             return true;
         }
-        if self.settings().child_lock || key > 1 || self.io.open {
+        if self.settings().child_lock || key > 1 || self.io.motor.open {
             return false;
         }
         if self.io.board.key_layout == KeyLayout::Combined && key == 0 && held_ms >= 2000 {
-            self.io.input_started = true;
             self.power(false);
             return true;
         }
@@ -88,7 +69,7 @@ impl Appliance<SegmentPanel> {
             return false;
         }
         if key == 0 && !self.settings().power {
-            self.io.stalled = false;
+            self.io.motor.stalled = false;
             self.power(true);
         } else if self.io.board.key_layout == KeyLayout::Combined {
             if key == 0 {
@@ -106,16 +87,15 @@ impl Appliance<SegmentPanel> {
         } else if self.settings().power {
             if self.io.board.key_layout == KeyLayout::ModeWithWake
                 && self.settings().brightness == 0
-                && !self.io.wake_display
+                && !self.io.panel.wake_display
             {
-                self.io.wake_display = true;
+                self.io.panel.wake_display = true;
             } else {
                 self.cycle_mode();
             }
         } else {
             return false;
         }
-        self.io.input_started = true;
         true
     }
 }
@@ -125,9 +105,10 @@ mod tests {
     use super::*;
     use miot_session::{Properties, Value};
     use purifier_boards::{MB4, MB4A, RMB1};
+    use purifier_core::Setting;
 
     #[test]
-    fn only_a_real_key_or_accepted_command_preempts_boot_settings() {
+    fn only_the_accepted_field_preempts_boot_settings() {
         for board in [&MB4, &MB4A, &RMB1] {
             let mut unit = Appliance::with_segments(board);
             unit.downlink(50);
@@ -135,16 +116,36 @@ mod tests {
             assert!(unit.write_numeric(2, 4, Value::Int(99)).is_err());
             unit.sample_keys(0, [true, false]);
             unit.sample_keys(20, [false; 2]);
-            assert!(unit.can_restore_settings());
+            assert!(unit.can_restore_setting(Setting::Mode));
+            assert!(unit.can_restore_setting(Setting::Power));
             unit.write_numeric(2, 4, Value::Int(0)).unwrap();
-            assert!(!unit.can_restore_settings());
+            assert!(!unit.can_restore_setting(Setting::Mode));
+            assert!(unit.can_restore_setting(Setting::Buzzer));
+            let favorite = if unit.indexed() { (9, 11) } else { (9, 3) };
+            assert!(unit.can_restore_setting(Setting::Favorite));
+
             let mut local = Appliance::with_segments(board);
             local.sample_keys(0, [true, false]);
             local.sample_keys(40, [false; 2]);
-            assert!(!local.can_restore_settings());
+            assert!(!local.can_restore_setting(Setting::Power));
+            assert!(local.can_restore_setting(Setting::Mode));
+            assert!(local.can_restore_setting(Setting::Buzzer));
+            let current = local.read_numeric(favorite.0, favorite.1).unwrap();
+            local
+                .write_numeric(favorite.0, favorite.1, current)
+                .unwrap();
+            assert!(!local.can_restore_setting(Setting::Favorite));
+            assert!(local.can_restore_setting(Setting::Mode));
         }
         let mut unit = Appliance::with_segments(&RMB1);
+        unit.action(4, 1).unwrap();
+        assert!(unit.can_restore_setting(Setting::Mode));
         unit.action(9, 1).unwrap();
-        assert!(!unit.can_restore_settings());
+        assert!(!unit.can_restore_setting(Setting::Mode));
+        assert!(unit.can_restore_unit());
+        unit.write_numeric(14, 1, Value::Int(1)).unwrap();
+        assert!(!unit.can_restore_unit());
+        assert!(unit.can_restore_setting(Setting::Brightness));
+        assert!(unit.can_restore_setting(Setting::ChildLock));
     }
 }

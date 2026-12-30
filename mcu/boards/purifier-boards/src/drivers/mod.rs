@@ -8,6 +8,8 @@ pub const BUS_TIMEOUT_MS: u32 = 5;
 pub mod critical;
 #[cfg(feature = "hal")]
 pub mod debug_halt;
+#[cfg(feature = "oled")]
+pub(crate) mod display;
 #[cfg(feature = "hal")]
 pub mod i2c;
 #[cfg(feature = "hal")]

@@ -2,9 +2,9 @@ Board: mb4 mb4a rmb1
 Suite: segmented
 Fails: particles::expiry::{board}: stale PM retained
 
---- a/mcu/apps/purifier/src/polled_inputs.rs
-+++ b/mcu/apps/purifier/src/polled_inputs.rs
-@@ -72,3 +72,3 @@
+--- a/mcu/apps/purifier/src/polling/particles.rs
++++ b/mcu/apps/purifier/src/polling/particles.rs
+@@ -27,3 +27,3 @@
          self.particles
 -            .current_sample(now)
 +            .current_sample(Instant::from_millis(0))

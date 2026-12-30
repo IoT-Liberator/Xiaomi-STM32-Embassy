@@ -2,6 +2,12 @@
 #[cfg(hardware = "mb3")]
 pub(crate) mod fault;
 #[cfg(hardware = "mb3")]
+pub(crate) use fault::supervisor_deadline_missed;
+#[cfg(not(hardware = "mb3"))]
+pub(crate) fn supervisor_deadline_missed() -> ! {
+    stop(purifier_core::boot::why::DEADLINE)
+}
+#[cfg(hardware = "mb3")]
 pub(crate) mod slot_entry;
 #[cfg(not(hardware = "mb3"))]
 use crate::note;

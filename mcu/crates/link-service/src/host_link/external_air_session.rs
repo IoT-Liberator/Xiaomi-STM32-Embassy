@@ -20,7 +20,42 @@ pub struct Session {
     last_error: i32,
 }
 
+/// Air observations and their authorization at one control boundary.
+/// The UART framing, acknowledgements and retries stay with the caller.
+pub struct ControlSources<'a, const N: usize> {
+    /// Enabled for this peer and this boot.
+    pub armed: bool,
+    /// Firmware transfer inhibits control and retires remote participants.
+    pub update_hold: bool,
+    /// Replay and ordering state belonging to this link.
+    pub session: &'a mut Session,
+    /// Independently timed channels, when the service is available.
+    pub sources: Option<&'a mut SourceSet<N>>,
+}
+
+impl<'a, const N: usize> ControlSources<'a, N> {
+    /// Resolve session loss before cached demand can be reused.
+    pub fn resolve(mut self) -> (Option<&'a mut SourceSet<N>>, bool) {
+        let retired = (!self.armed || self.update_hold)
+            && self
+                .sources
+                .as_deref_mut()
+                .is_some_and(|s| self.session.close(s));
+        (self.sources, retired)
+    }
+}
+
 impl HostLink {
+    /// Borrow the active sources without transferring ownership of the link.
+    pub fn control_sources(&mut self) -> ControlSources<'_, { external_air::CAPACITY }> {
+        ControlSources {
+            armed: self.extended(),
+            update_hold: self.update_hold(),
+            session: &mut self.air_session,
+            sources: self.air.as_mut(),
+        }
+    }
+
     /// Drop remote contributions immediately and keep the epoch to reject replay.
     pub fn close_air_session(&mut self) {
         if let Some(air) = self.air.as_mut() {

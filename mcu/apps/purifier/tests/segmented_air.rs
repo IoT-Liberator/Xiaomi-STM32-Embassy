@@ -3,14 +3,14 @@
 //! per-board startup and report schedules have their own tests in segmented.rs.
 use drv_pms::{Kind, Reading, encode};
 use miot_session::{Frame, Link, Properties, Reports, Value};
-use purifier::{Appliance, PolledInputs, SegmentPanel};
+use purifier::{Appliance, Numeric, Polling};
 use purifier_boards::{BoardProfile, MB4, MB4A, RMB1};
 
 struct Peer {
-    unit: Appliance<SegmentPanel>,
-    inputs: PolledInputs,
+    unit: Appliance<Numeric>,
+    inputs: Polling,
     link: Link,
-    reports: Reports<Appliance<SegmentPanel>>,
+    reports: Reports<Appliance<Numeric>>,
     now: u64,
     particle: Option<Reading>,
 }
@@ -19,7 +19,7 @@ impl Peer {
     fn new(profile: &'static BoardProfile) -> Self {
         let unit = Appliance::with_segments(profile);
         let mut peer = Self {
-            inputs: PolledInputs::new(false),
+            inputs: Polling::new(false),
             link: Link::new(unit.identity()),
             reports: Reports::new(&unit),
             unit,

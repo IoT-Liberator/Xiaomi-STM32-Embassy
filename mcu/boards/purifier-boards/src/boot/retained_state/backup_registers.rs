@@ -48,7 +48,8 @@ const MOTOR_FAULT: u16 = 0x4d46;
 const CONTACT_STOP: usize = 14;
 const POWER_CANCELLED: u16 = 0x4f46;
 
-pub(crate) fn note_contact_stop() {
+/// Cancel saved power even when an opening was first detected by polling.
+pub fn note_contact_stop() {
     keep(CONTACT_STOP, POWER_CANCELLED);
 }
 
@@ -64,7 +65,7 @@ pub(crate) fn note_drive_started() {
     }
 }
 
-/// Only local panel input may clear the latch. See apps/purifier/src/ui/keys.rs.
+/// Only local panel input may clear the latch. See apps/purifier/src/motor.rs.
 /// Record a change of the supervisor's motor fault latch.
 pub fn note_latch(latched: bool) {
     keep(LATCH, if latched { MOTOR_FAULT } else { 0 });

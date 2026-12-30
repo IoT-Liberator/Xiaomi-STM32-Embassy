@@ -6,7 +6,7 @@
     missing_docs
 )]
 
-use purifier_ui::keys::{Effect, Key, Panel};
+use purifier_ui::keys::{Controls, Effect, Input, Key};
 use purifier_ui::screens::{BrightnessView, Functions, ModeView};
 use purifier_ui::{ConfirmAction, HoldAction, NetUi, Note, Overlay, Status, Ui};
 
@@ -38,7 +38,7 @@ fn st() -> Status {
 }
 
 struct Rig {
-    panel: Panel,
+    panel: Controls,
     ui: Ui,
     st: Status,
     now: u64,
@@ -50,7 +50,7 @@ impl Rig {
         let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
         ui.input(T0);
         Self {
-            panel: Panel::new(),
+            panel: Controls::new(&purifier_profiles::wire::MB3),
             ui,
             st,
             now: T0,
@@ -59,7 +59,9 @@ impl Rig {
     }
 
     fn edge(&mut self, key: Key, down: bool) {
-        let out = self.panel.key(key, down, self.now, &self.st, &mut self.ui);
+        let out = self
+            .panel
+            .sample(self.now, Input::Edge(key, down), &self.st, &mut self.ui);
         self.effects.extend(out.iter());
     }
 
@@ -68,7 +70,9 @@ impl Rig {
         let end = self.now + ms;
         while self.now < end {
             self.now = (self.now + 100).min(end);
-            let out = self.panel.tick(self.now, &self.st, &mut self.ui);
+            let out = self
+                .panel
+                .sample(self.now, Input::Tick, &self.st, &mut self.ui);
             self.effects.extend(out.iter());
         }
     }
@@ -510,7 +514,7 @@ fn next_mode_preview_uses_the_renderers_profile() {
 fn missing_transport_does_not_block_keys_or_duplicate_actions() {
     use drv_ssd1327::{Interface, Ssd1327};
     use embassy_futures::block_on;
-    use purifier_ui::Edge;
+    use purifier_ui::panel::ProductPanel;
     use purifier_ui::panel::Screen;
 
     struct Absent(usize);
@@ -525,11 +529,12 @@ fn missing_transport_does_not_block_keys_or_duplicate_actions() {
         }
     }
     let mut panel = Ssd1327::new(Absent(0));
-    let mut input = Panel::new();
-    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
+    let mut input = Controls::new(&purifier_profiles::wire::MB3);
+    let mut screen = Screen::new();
+    let mut state = ProductPanel::new(&purifier_profiles::wire::MB3);
     let mut effects = Vec::new();
     let st = st();
-    screen.ui.input(T0);
+    state.ui().input(T0);
     // The failed transport observes only three init attempts. Press duration
     // comes from the source timestamps, including a queued release.
     for (delta, edges, failed) in [
@@ -540,20 +545,19 @@ fn missing_transport_does_not_block_keys_or_duplicate_actions() {
         (3300, vec![(3200, false)], true),
         (3500, vec![], false),
     ] {
-        let edges = edges.into_iter().map(|(at, down)| Edge {
-            at_ms: T0 + at,
-            key: Key::Touch,
-            down,
-        });
-        let result = block_on(screen.tick(
-            &mut panel,
-            Some(&st),
-            || T0 + delta,
-            1000,
-            |ui, st, now| {
-                input.dispatch(ui, st, edges, now, |e| effects.push(e));
-            },
-        ));
+        for (at, down) in edges {
+            effects.extend(
+                input
+                    .sample(T0 + at, Input::Edge(Key::Touch, down), &st, state.ui())
+                    .iter(),
+            );
+        }
+        effects.extend(
+            input
+                .sample(T0 + delta, Input::Tick, &st, state.ui())
+                .iter(),
+        );
+        let result = block_on(screen.tick(&mut panel, &mut state.snapshot(st), || T0 + delta));
         assert_eq!(result.is_err(), failed);
     }
     assert_eq!(panel.interface().0, 3);

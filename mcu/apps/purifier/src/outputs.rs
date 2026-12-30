@@ -3,14 +3,12 @@ mod account;
 mod filter;
 mod lights;
 mod particles;
-mod supply;
 pub(crate) use account::Account;
 pub use account::Stats;
 pub(crate) use filter::{Filter, Lifetime};
 pub(crate) use lights::{LAMPS, lights};
 pub(crate) use particles::SensorPower;
 use purifier_profiles::tone::Tone;
-pub use supply::Motor;
 
 /// Electrical outputs of one pass. Boards without them ignore these.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -99,7 +97,7 @@ mod tests {
         assert_eq!(f.life(), None);
         assert!(!f.read([1; 7], 3600));
         for s in 0..=300 {
-            f.step(s * 1000, true, 0);
+            f.step(s * 1000, true, 0, None, 0);
         }
         assert_eq!(f.use_s(), 3900);
         assert!(f.write_due());
@@ -110,11 +108,11 @@ mod tests {
         assert!(!f.write_due());
         // 1.5 and 2 in worse air, nothing while off.
         for s in 301..=310 {
-            f.step(s * 1000, true, if s <= 305 { 3 } else { 5 });
+            f.step(s * 1000, true, if s <= 305 { 3 } else { 5 }, None, 0);
         }
         assert_eq!(f.use_s(), 4000 + 17);
-        f.step(400_000, false, 5);
-        f.step(400_500, true, 5);
+        f.step(400_000, false, 5, None, 0);
+        f.step(400_500, true, 5, None, 0);
         assert_eq!(f.use_s(), 4017);
         // A page gone wrong is not taken over.
         assert!(!f.read([1; 7], u32::MAX));
@@ -123,24 +121,24 @@ mod tests {
 
     #[test]
     fn rereading_the_same_filter_preserves_half_seconds_after_invalidation() {
-        for model in [Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+        for model in [Model::Mb3, Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
             let mut f = Filter::new(crate::model::outputs(model).filter);
             assert!(!f.read([1; 7], 3600));
             f.describe([7; 16]);
-            f.step(0, true, 3);
-            f.step(1000, true, 3);
+            f.step(0, true, 3, None, 0);
+            f.step(1000, true, 3, None, 0);
             assert_eq!(f.use_s(), 3601);
             assert!(!f.read([1; 7], 3601));
 
             f.forget();
             assert!(!f.known() && !f.missing() && !f.write_due());
             assert!(f.life().is_none() && f.days_left().is_none() && f.tag().is_none());
-            f.step(1100, false, 3);
+            f.step(1100, false, 3, None, 0);
             f.set_hours(0);
             assert!(!f.read([1; 7], 3600));
             assert_eq!(f.tag().unwrap().pages, None);
-            f.step(2000, true, 3);
-            f.step(3000, true, 3);
+            f.step(2000, true, 3, None, 0);
+            f.step(3000, true, 3, None, 0);
             assert_eq!(f.use_s(), 3603, "{model:?}");
 
             f.lost();
@@ -188,8 +186,16 @@ mod tests {
             (Za1, 2, [0, 30, 0, 70, 0], [0, 15, 0, 50, 0]),
             (Za1, 5, [0, 0, 30, 70, 0], [0, 0, 15, 50, 0]),
         ] {
-            assert_eq!(lights(model, true, 2, Some(band)), bright, "{model:?}");
-            assert_eq!(lights(model, true, 1, Some(band)), dim, "{model:?}");
+            assert_eq!(
+                lights(model, true, 2, Some(band), (None, 0)),
+                bright,
+                "{model:?}"
+            );
+            assert_eq!(
+                lights(model, true, 1, Some(band), (None, 0)),
+                dim,
+                "{model:?}"
+            );
         }
         // Display dark, no reading, off: at most the keys glow.
         for (model, dark, none, off) in [
@@ -202,9 +208,9 @@ mod tests {
             ),
             (Za1, [0, 0, 0, 10, 0], [0, 0, 0, 70, 0], [0, 0, 0, 10, 0]),
         ] {
-            assert_eq!(lights(model, true, 0, Some(1)), dark);
-            assert_eq!(lights(model, true, 2, None), none);
-            assert_eq!(lights(model, false, 2, Some(1)), off);
+            assert_eq!(lights(model, true, 0, Some(1), (None, 0)), dark);
+            assert_eq!(lights(model, true, 2, None, (None, 0)), none);
+            assert_eq!(lights(model, false, 2, Some(1), (None, 0)), off);
         }
     }
 
@@ -275,8 +281,40 @@ mod tests {
     }
 
     #[test]
+    fn early_key_chirps_once_before_settings_are_ready() {
+        for model in [Model::Mb3, Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+            let mut app = Appliance::new(model, Default::default(), 0);
+            app.key_pressed();
+            let first = app.control(10, 0, Feedback::default());
+            assert_eq!(first.outputs.tone, Some(Tone::Key), "{model:?}");
+            assert!(first.speed.is_none());
+            assert_eq!(app.control(15, 0, Feedback::default()).outputs.tone, None);
+        }
+    }
+
+    #[test]
+    fn a_mirror_is_applied_before_tag_writes_and_never_transfers_a_reset() {
+        for model in [Model::Mb3, Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+            let mut app = Appliance::new(model, Default::default(), 0);
+            app.restore(None);
+            app.restore_filter_mirror(Some([1; 7]), 7200, 3500, false);
+            app.tag_read([1; 7], 3600);
+            assert_eq!(app.take_filter_record(), Some((Some([1; 7]), 7200)));
+            app.reset_filter();
+            app.tag_read([2; 7], 600);
+            assert_eq!(app.pending_tag_write(), None);
+            assert_eq!(app.take_filter_record(), Some((Some([2; 7]), 600)));
+            app.set_filter_use(120);
+            assert_eq!(app.pending_tag_write(), Some(([2; 7], 120)));
+            app.tag_written();
+            app.tag_read([2; 7], 600);
+            assert_eq!(app.filter_use(), 600);
+        }
+    }
+
+    #[test]
     fn an_open_cover_revokes_the_explicit_write_before_the_next_scan() {
-        for model in [Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+        for model in [Model::Mb3, Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
             let mut app = appliance_with_current_tag(model);
             app.link_mut().model_state.filter_set = Some(1);
             app.control(1, 0, Feedback::default());
@@ -344,7 +382,7 @@ mod tests {
 
     #[test]
     fn the_elites_motor_has_its_supply_before_the_clock() {
-        let mut m = Motor::default();
+        let mut m = purifier_profiles::motor::Supply::default();
         assert_eq!(m.step(0, false, false), (false, true, false));
         assert_eq!(m.step(10, true, false), (true, true, false));
         assert_eq!(m.step(310, true, false), (true, true, true));

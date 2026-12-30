@@ -3,6 +3,7 @@
 //! the fan clock has already been stopped and the active watchdog can still reset the MCU.
 use core::sync::atomic::{AtomicBool, Ordering};
 use cortex_m_rt::exception;
+use embassy_stm32::interrupt;
 use purifier_boards::retained_state::why;
 
 static LOGGING: AtomicBool = AtomicBool::new(false);
@@ -36,6 +37,13 @@ fn stay_stopped() -> ! {
         // nothing else can run any more.
         cortex_m::asm::delay(purifier_boards::clocks::SYSCLK_HZ / 1000);
     }
+}
+
+// The slot loader uses retained RAM and a non-reentrant logger. Both a late
+// feed and the deadline IRQ must use the same stop routine below.
+#[interrupt]
+fn TIM4() {
+    purifier_boards::on_deadline_interrupt(supervisor_deadline_missed);
 }
 
 /// Stop and apply the fault policy after the supervisor deadline expires.

@@ -87,6 +87,7 @@ pub fn init() -> Ports {
     #[cfg(feature = "polled-io")]
     let rfid_rst = Output::new(p.rfid_rst, wiring::RFID_RESET_START, Speed::Low);
     let oled = Oled {
+        reset: oled_rst,
         cs: Output::new(p.oled_cs, Level::High, Speed::Low),
         dc: Output::new(p.oled_dc, Level::Low, Speed::Low),
         spi: Spi::new_txonly(
@@ -154,6 +155,8 @@ pub fn init() -> Ports {
         rail,
         #[cfg(feature = "meb1")]
         release,
+        #[cfg(feature = "meb1")]
+        supply: Default::default(),
         _tach: tach,
         contact,
         lid,
@@ -165,25 +168,35 @@ pub fn init() -> Ports {
     Ports {
         motor,
         oled: Some(oled),
-        oled_rst: Port { handle: oled_rst },
         rfid_rst: Some(rfid_rst),
         miio: Some(miio),
         pm_rx: Some(pm_rx),
         pm_tx: Some(pm_tx),
         storage: Some(storage),
-        sensor: Port { handle: sensor },
+        sensor,
 
         #[cfg(any(feature = "meb1", feature = "za1"))]
         climate: Some(climate.activate()),
-        #[cfg(feature = "vb4")]
-        buzzer_enable,
+        speaker: Some(Speaker {
+            #[cfg(feature = "vb4")]
+            enable: buzzer_enable,
+            #[cfg(feature = "mb3")]
+            gate: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
+        }),
         #[cfg(feature = "polled-io")]
         light: lights::Light::new(),
         #[cfg(feature = "polled-io")]
         _reserved: p.reserved,
-        #[cfg(feature = "polled-io")]
         keys: Some(crate::resources::KeyInputs {
+            #[cfg(feature = "mb3")]
+            touch_i2c: touch.activate(),
+            #[cfg(feature = "mb3")]
+            touch_irq: TouchInput(key),
+            #[cfg(feature = "mb3")]
+            button: embassy_stm32::gpio::Input::new(p.rear_button, embassy_stm32::gpio::Pull::None),
+            #[cfg(feature = "polled-io")]
             key,
+            #[cfg(feature = "polled-io")]
             other_keys,
             #[cfg(feature = "za1")]
             gestures,
@@ -191,17 +204,9 @@ pub fn init() -> Ports {
         #[cfg(feature = "mb3")]
         _idle_high: idle_high,
         #[cfg(feature = "mb3")]
-        touch_i2c: touch.activate(),
-        #[cfg(feature = "mb3")]
-        touch_irq: TouchInput(key),
-        #[cfg(feature = "mb3")]
-        buzzer: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
-        #[cfg(feature = "mb3")]
         aqi_leds: lights::AqiLeds::new(
             (p.red_timer, p.green_timer, p.orange_timer),
             (p.green, p.orange, p.red),
         ),
-        #[cfg(feature = "mb3")]
-        button: embassy_stm32::gpio::Input::new(p.rear_button, embassy_stm32::gpio::Pull::None),
     }
 }

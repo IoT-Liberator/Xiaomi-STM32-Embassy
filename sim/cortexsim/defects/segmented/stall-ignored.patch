@@ -2,10 +2,10 @@ Board: mb4 mb4a rmb1
 Suite: segmented
 Fails: {board}: lost feedback did not stop drive
 
---- a/mcu/apps/purifier/src/polled_inputs.rs
-+++ b/mcu/apps/purifier/src/polled_inputs.rs
-@@ -123,3 +123,3 @@
-         };
--        let decision = motor.step(Instant::from_millis(now_ms), Inputs { door, tach_pulses });
-+        let decision = motor.step(Instant::from_millis(now_ms), Inputs { door, tach_pulses: 1 });
-         app.io.backoff = matches!(decision.stall, StallState::Backoff { .. });
+--- a/mcu/apps/purifier/src/polling/motor.rs
++++ b/mcu/apps/purifier/src/polling/motor.rs
+@@ -204,3 +204,3 @@
+     fn pulses(&mut self) -> u32 {
+-        self.tach_pulses
++        self.tach_pulses.max(1)
+     }

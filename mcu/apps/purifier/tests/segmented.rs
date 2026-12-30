@@ -3,20 +3,20 @@ use miot_session::{
     Frame, Link, Properties,
     Value::{Bool, Int, Text},
 };
-use purifier::{Appliance, PolledInputs, SegmentPanel};
+use purifier::{Appliance, Numeric, Polling};
 use purifier_boards::{BoardProfile, MB4, MB4A, RMB1};
 use purifier_core::Mode;
 
-fn running(board: &'static BoardProfile) -> Appliance<SegmentPanel> {
+fn running(board: &'static BoardProfile) -> Appliance<Numeric> {
     let mut unit = Appliance::with_segments(board);
-    assert_eq!(unit.clock_hz(0, &mut PolledInputs::new(false)), 0);
+    assert_eq!(unit.clock_hz(0, &mut Polling::new(false)), 0);
     unit.write_numeric(2, 1, Bool(true)).unwrap();
     unit
 }
 
 fn receive(
     link: &mut Link,
-    unit: &mut Appliance<SegmentPanel>,
+    unit: &mut Appliance<Numeric>,
     now: u64,
     bytes: &[u8],
 ) -> Option<Frame> {

@@ -1,48 +1,86 @@
-//! One EEPROM task and one verified read path. The full image includes
-//! calibration and an ordered filter record. Prefix layouts preserve unknown
-//! words and let the task confirm one field at a time between sensor samples.
-//! The controller receives 3H settings through settings/full_image.rs and
-//! the other OLED layouts through settings/prefix.rs. Write verification
-//! lives in crates/purifier-storage/src/sync.rs.
+//! Single bus owner for all OLED settings. At boot, publish one immutable
+//! snapshot after two matching reads. The control task in settings.rs can
+//! stage individual changes without keeping a second copy of this image.
+//! The ordered filter record is in eeprom/filter.rs. Ordinary fields and
+//! grouped records use the same verified writer in purifier-storage/src/sync.rs.
 use crate::runtime::shared_bus::SharedBus;
+use embassy_sync::{
+    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
+    signal::Signal,
+};
+use embassy_time::{Delay, Duration, Timer, with_timeout};
 use purifier_sensors::bus::Shared;
-use purifier_storage::{Storage, layout::Layout};
-#[cfg(hardware = "mb3")]
-mod image;
-#[cfg(hardware = "mb3")]
-pub(crate) use image::*;
+pub use purifier_storage::layout::mb3::{Cell, FilterId};
+use purifier_storage::{
+    Storage, Sync,
+    layout::{Coverage, Layout},
+};
+
+mod filter;
+pub use filter::{filter_id, filter_seed, save_filter, save_filter_use};
 
 const LOAD_ATTEMPTS: u8 = 3;
 const LOAD_RETRY_MS: u64 = 100;
-const LAYOUT: Layout = Layout::new(crate::MODEL);
-#[cfg(hardware = "mb3")]
-pub const LEN: usize = purifier_storage::layout::mb3::SIZE;
-#[cfg(not(hardware = "mb3"))]
-pub const LEN: usize = LAYOUT.prefix_len().div_ceil(drv_ee24::CHUNK) * drv_ee24::CHUNK;
-#[cfg(hardware = "mb3")]
-const FIELDS: usize = Cell::COUNT;
-#[cfg(not(hardware = "mb3"))]
-const FIELDS: usize = 64;
+pub(crate) const LAYOUT: Layout = Layout::new(crate::MODEL);
+pub(super) const PREFIX: bool = matches!(LAYOUT.coverage(), Coverage::Prefix(_));
+const MIRROR: bool = LAYOUT.mirrors_filter();
+const LEN: usize = LAYOUT.read_len();
+const SLOTS: usize = LAYOUT.slot_count();
 const EEPROM: drv_ee24::Ee24 = match drv_ee24::Ee24::new(0x50, LEN) {
     Some(device) => device,
     None => panic!("invalid EEPROM geometry"),
 };
-pub(super) static SETTINGS: Storage<Layout, FIELDS> = Storage::new(EEPROM, LAYOUT);
+static SETTINGS: Storage<Layout, SLOTS> = Storage::new(EEPROM, LAYOUT);
 
-/// The reader shares this bus. Let the settings read finish first so a
-/// missing tag reader cannot delay the initial calibrated motor command.
-/// A failed load releases the bus too. Only the reader consumes this signal.
-pub(super) static BUS_READY: embassy_sync::signal::Signal<
-    embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
-    (),
-> = embassy_sync::signal::Signal::new();
+/// Result of the start-up read-out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, defmt::Format)]
+pub enum NvState {
+    /// The read-out has not finished.
+    Pending,
+    /// A verified image matches the layout.
+    Recognised,
+    /// A verified image does not match the layout.
+    Unrecognised,
+    /// No verified image could be read.
+    Unreadable,
+}
+
+type BootRead = (NvState, Option<&'static [u8; LEN]>);
+static BOOT: CriticalSectionMutex<core::cell::Cell<BootRead>> =
+    CriticalSectionMutex::new(core::cell::Cell::new((NvState::Pending, None)));
+
+/// Release the tag reader even on a failed load. It must not delay the
+/// initial calibrated motor command if the reader itself is missing.
+pub(super) static BUS_READY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// Short prefixes include settings needed before the first input poll.
+pub(super) static LOADED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static SAVE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+pub fn state() -> NvState {
+    BOOT.lock(|slot| slot.get().0)
+}
+
+/// Keep even a verified foreign image intact. Only recognised images are
+/// eligible for restoration or writeback.
+pub(super) fn recognised_image() -> Option<&'static [u8; LEN]> {
+    BOOT.lock(|slot| match slot.get() {
+        (NvState::Recognised, image) => image,
+        _ => None,
+    })
+}
+
+/// Storage fault on the link. A pending read is not a failure.
+pub fn fault() -> bool {
+    match state() {
+        NvState::Unreadable => true,
+        NvState::Unrecognised => true,
+        NvState::Pending | NvState::Recognised => false,
+    }
+}
 
 /// Read each page twice. On 3H the long image read can overlap operator
 /// commands. Prefix boards must have their stored gas and control state first.
-pub(super) async fn load(
-    bus: &mut impl embedded_hal_async::i2c::I2c,
-    image: &mut [u8; LEN],
-) -> Option<bool> {
+async fn load(bus: &mut impl embedded_hal_async::i2c::I2c, image: &mut [u8; LEN]) -> Option<bool> {
     let mut result = None;
     for attempt in 1..=LOAD_ATTEMPTS {
         match SETTINGS.load(bus, &mut *image).await {
@@ -70,36 +108,97 @@ pub(super) async fn load(
             embassy_time::Timer::after_millis(LOAD_RETRY_MS).await;
         }
     }
-    BUS_READY.signal(());
     result
 }
 
-#[embassy_executor::task]
-pub async fn writer(
-    shared: &'static SharedBus,
-    #[cfg(hardware = "mb3")] image: &'static mut [u8; LEN],
-) {
-    let mut bus = Shared(shared);
-    #[cfg(hardware = "mb3")]
-    let mut held_logged = {
-        image::read(&mut bus, image).await;
-        false
+async fn read(bus: &mut impl embedded_hal_async::i2c::I2c, image: &'static mut [u8; LEN]) {
+    let result = match load(bus, image).await {
+        Some(true) => {
+            defmt::info!("nv: recognised digest={=u32:08x}", drv_ee24::digest(image));
+            NvState::Recognised
+        }
+        Some(false) => {
+            defmt::warn!(
+                "nv: unrecognised digest={=u32:08x}",
+                drv_ee24::digest(image)
+            );
+            NvState::Unrecognised
+        }
+        None => NvState::Unreadable,
     };
-    #[cfg(not(hardware = "mb3"))]
-    let mut cursor = 0;
+    if result == NvState::Unreadable {
+        defmt::warn!("nv: unreadable");
+    }
+    let verified = (result != NvState::Unreadable).then_some(&*image);
+    BOOT.lock(|slot| slot.set((result, verified)));
+    BUS_READY.signal(());
+    LOADED.signal(());
+    crate::status::wake();
+}
+
+/// Submit one mapped field. The desired value remains pending until
+/// the writer reads back the bytes it actually programmed.
+pub(super) fn want_slot(slot: usize, value: u32) {
+    if state() == NvState::Recognised && SETTINGS.want(slot, value) {
+        SAVE.signal(());
+    }
+}
+
+/// Whole-clock calibration and its counters use the v17 word map.
+/// Numeric slot indices alone cannot identify that map on another layout.
+pub(super) const CALIBRATED: bool = purifier::product(crate::MODEL).speeds.calibrated_clock;
+
+pub(super) fn value(cell: Cell) -> Option<u32> {
+    CALIBRATED.then(|| SETTINGS.value(cell.index())).flatten()
+}
+
+pub(super) fn want(cell: Cell, value: u32) {
+    if CALIBRATED {
+        want_slot(cell.index(), value);
+    }
+}
+
+pub fn add(cell: Cell, amount: u32) {
+    if CALIBRATED && state() == NvState::Recognised && SETTINGS.add(cell.index(), amount) {
+        SAVE.signal(());
+    }
+}
+
+pub fn add_use_time(seconds: u32) {
+    add(Cell::USE_TIME, seconds);
+}
+
+#[embassy_executor::task]
+pub(super) async fn writer(shared: &'static SharedBus) {
+    let image = cortex_m::singleton!(: [u8; LEN] = [0; LEN]).expect("EEPROM boot image");
+    let mut bus = Shared(shared);
+    read(&mut bus, image).await;
+
+    // Prefix boards leave a 5 ms bus turn between programmed fields.
+    // The full-image device saves on request and rechecks every 5 s.
+    const BUS_TURN: Duration = Duration::from_millis(5);
+    const RECHECK: Duration = match LAYOUT.coverage() {
+        Coverage::Image(_) => Duration::from_secs(5),
+        Coverage::Prefix(_) => BUS_TURN,
+    };
     loop {
-        #[cfg(hardware = "mb3")]
-        let _ =
-            embassy_time::with_timeout(embassy_time::Duration::from_secs(5), image::SAVE.wait())
-                .await;
-        #[cfg(not(hardware = "mb3"))]
-        embassy_time::Timer::after_millis(5).await;
+        let _ = with_timeout(RECHECK, SAVE.wait()).await;
         purifier_boards::retained_state::note_step(purifier_core::boot::step::STORAGE);
-        #[cfg(hardware = "mb3")]
-        image::flush(&mut bus, &mut held_logged).await;
-        #[cfg(not(hardware = "mb3"))]
-        SETTINGS
-            .flush_next(&mut cursor, &mut bus, &mut embassy_time::Delay)
-            .await;
+        if MIRROR {
+            filter::flush(&mut bus).await;
+        }
+        let mut slots = 0..SLOTS;
+        while let Some((slot, result)) = SETTINGS.flush_next(&mut slots, &mut bus, &mut Delay).await
+        {
+            match result {
+                Sync::Held => break,
+                // Successful writes include opaque identity words. Never log the payload.
+                Sync::Saved(_) => {}
+                Sync::Failed => defmt::warn!("nv: slot {} write failed", slot),
+            }
+            if PREFIX {
+                Timer::after(BUS_TURN).await;
+            }
+        }
     }
 }

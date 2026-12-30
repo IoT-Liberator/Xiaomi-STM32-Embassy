@@ -178,3 +178,22 @@ fn half_duplex_reuses_the_line_without_consuming_a_stalled_byte() {
     }
     assert!(link.receive(b'\r', 1, &mut unit).is_some());
 }
+
+#[test]
+fn restoring_one_preference_preserves_live_and_unacknowledged_changes() {
+    let mut reports = Reports::new(&[false, false]);
+    let read =
+        |state: &[bool; 2], _, property: u16| Ok(Value::Bool(state[usize::from(property - 1)]));
+    let fields = &[(2, 1), (6, 2)];
+    let sent = reports
+        .numeric_changes(&[true, false], fields, read)
+        .unwrap();
+    assert_eq!(sent.as_bytes(), b"properties_changed 2 1 true\r");
+    // The operator powered off again, and the startup read has just supplied
+    // the second preference. Only power may be outstanding on the radio.
+    reports.restore_baseline(|state| state[1] = true);
+    let next = reports
+        .numeric_changes(&[false, true], fields, read)
+        .unwrap();
+    assert_eq!(next.as_bytes(), b"properties_changed 2 1 false\r");
+}

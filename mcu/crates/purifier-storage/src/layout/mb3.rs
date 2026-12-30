@@ -42,8 +42,18 @@ pub(super) const SLOTS: Slots = Slots {
 };
 
 pub(super) fn field(slot: usize) -> Option<Entry> {
-    let (name, address, writable) = Cell::mapping(slot)?;
-    Some((name, address, 4, writable))
+    // The device needs only offsets. Keep the descriptive labels in host
+    // tools without maintaining a second address map.
+    const ADDRESSES: [u16; CELL_COUNT] = {
+        let mut offsets = [0; CELL_COUNT];
+        let mut i = 0;
+        while i < CELL_COUNT {
+            offsets[i] = CELLS[i].1;
+            i += 1;
+        }
+        offsets
+    };
+    Some((*ADDRESSES.get(slot)?, 4, slot != Cell::HW_VERSION.index()))
 }
 
 /// One EEPROM word this firmware keeps. All but the filter ID are fields of v17.

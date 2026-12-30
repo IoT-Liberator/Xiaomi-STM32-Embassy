@@ -1,13 +1,32 @@
-//! Contact, power and tone policy shared by Elite, 4, 4 Pro and Smartmi.
+//! Contact, power and tone policy for the operator panel.
 use super::{Appliance, Request, Tone, voice};
 use purifier_profiles::tone::Speaker;
 impl Appliance {
+    /// Protocol-level refusal in addition to the independent hardware cutoff.
+    #[must_use]
+    pub fn refuses_power(&self, contacts: u8) -> bool {
+        contacts != 0 && self.io.ports().refuse_open
+    }
+
     /// An open door or lid switches the unit off, once the link has seen it
     /// open while on. Closing it changes nothing.
     pub(super) fn contacts(&mut self, contacts: u8) {
+        if contacts != 0 && self.io.contacts == 0 {
+            self.invalidate_filter_tag();
+        } else if contacts == 0 && self.io.contacts != 0 {
+            self.io.rescan = true;
+        }
+        // A qualified opening is delivered separately by the motor supervisor.
+        // Every edge still invalidates the tag, even during qualification.
+        if !matches!(
+            crate::motor(self.io.model()).open,
+            purifier_profiles::motor::OpeningPolicy::StopOnEdge
+        ) {
+            return;
+        }
         // The 4 and 4 Pro refuse to switch on with a result of their own. The others
         // accept it and stay off.
-        self.io.link.model_state.power_refused = contacts != 0 && self.io.ports().refuse_open;
+        self.io.link.model_state.power_refused = self.refuses_power(contacts);
         // A short opening is latched by the IRQ. Complete its automatic
         // switch-off even if the contact has closed since the first report.
         let pending = core::mem::take(&mut self.io.shut);
@@ -21,16 +40,11 @@ impl Appliance {
                 self.io.shut = true;
             }
         }
-        if contacts != 0 && self.io.contacts == 0 {
-            self.invalidate_filter_tag();
-        } else if contacts == 0 && self.io.contacts != 0 {
-            self.io.rescan = true;
-        }
     }
 
     /// The tone for what has changed since the last pass.
     pub(super) fn tone(&mut self, contacts: u8) -> Option<Tone> {
-        let speaker = Speaker::new(voice(self.io.model));
+        let speaker = Speaker::new(voice(self.io.model()));
         let now = self.ctl.settings();
         let opened = contacts & !self.io.contacts != 0;
         let closed = contacts == 0 && self.io.contacts != 0;
@@ -39,6 +53,11 @@ impl Appliance {
         self.io.held_for_update = update;
         // Smartmi uses the key marker. Elite, 4 and 4 Pro follow setting changes.
         let key = core::mem::take(&mut self.io.key_pressed);
+        // An early local press acknowledges input without treating the
+        // pending EEPROM read as a power transition.
+        if !self.io.settled {
+            return (key && now.buzzer && !update).then_some(Tone::Key);
+        }
         let Some(before) = self.io.before.replace(now) else {
             return now
                 .buzzer

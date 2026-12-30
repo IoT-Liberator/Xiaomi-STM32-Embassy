@@ -1138,7 +1138,6 @@ dependencies = [
  "drv-pms",
  "drv-sht3x",
  "drv-sht4x",
- "drv-ssd1327",
  "embassy-executor",
  "embassy-futures",
  "embassy-stm32",
@@ -1173,6 +1172,8 @@ dependencies = [
  "critical-section",
  "display-core",
  "drv-i2c-v1",
+ "drv-ssd1320",
+ "drv-ssd1327",
  "embassy-executor",
  "embassy-stm32",
  "embassy-sync",
@@ -1253,7 +1254,6 @@ name = "purifier-ui"
 version = "0.9.5"
 dependencies = [
  "display-core",
- "drv-ssd1320",
  "drv-ssd1327",
  "embassy-futures",
  "embassy-sync",
@@ -1262,6 +1262,7 @@ dependencies = [
  "link-service",
  "pairing-qr",
  "proptest",
+ "purifier-boards",
  "purifier-core",
  "purifier-profiles",
 ]

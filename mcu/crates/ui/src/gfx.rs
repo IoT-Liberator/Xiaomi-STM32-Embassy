@@ -10,14 +10,15 @@ use display_core::{Framebuffer, HEIGHT, WHITE, WIDTH};
 /// Values 1–15 are literal gray levels. A zero introduces a run. The next
 /// nibble 0–14 skips 1–15 black pixels. A 15 instead introduces a gray
 /// level followed by the repeat count minus four. Runs may cross rows.
-/// A final zero padding nibble cannot form a complete run.
+/// The rectangle ends the stream, even if another glyph follows in the
+/// same slice. Each glyph starts at a byte boundary.
 #[derive(Clone, Copy, Debug)]
 pub struct Pixels(pub &'static [u8]);
 
 impl Pixels {
     /// Call `f` with the column, row and gray of each nonblack pixel.
     fn each(self, w: u8, h: u8, mut f: impl FnMut(i32, i32, u8)) {
-        if w == 0 {
+        if w == 0 || h == 0 {
             return;
         }
         let (wide, high) = (i32::from(w), i32::from(h));
@@ -37,7 +38,7 @@ impl Pixels {
                     left = i32::from(run) + 1;
                 }
             }
-            while left > 0 && y < high {
+            while left > 0 {
                 let n = left.min(wide - x);
                 if v != 0 {
                     for i in x..x + n {
@@ -49,6 +50,9 @@ impl Pixels {
                 if x == wide {
                     x = 0;
                     y += 1;
+                    if y == high {
+                        return;
+                    }
                 }
             }
         }
@@ -58,8 +62,8 @@ impl Pixels {
 /// One glyph.
 #[derive(Debug)]
 pub struct Glyph {
-    /// The character.
-    pub ch: char,
+    /// Generated Unicode scalar in the Basic Multilingual Plane.
+    pub code: u16,
     /// Offset of the picture from the pen position.
     pub left: i8,
     /// Height of the top edge above the baseline.
@@ -70,15 +74,17 @@ pub struct Glyph {
     pub h: u8,
     /// Pen advance, whole pixels.
     pub adv: u8,
-    /// Coverage.
-    pub pixels: Pixels,
+    /// Byte offset in the owning font's coverage stream.
+    pub offset: u16,
 }
 
 /// A prerendered font at one size; glyphs sorted by character.
 #[derive(Debug)]
 pub struct Font {
-    /// The glyphs, sorted by `ch`.
+    /// The glyphs, sorted by Unicode scalar.
     pub glyphs: &'static [Glyph],
+    /// Concatenated coverage, one byte-aligned extent per glyph.
+    pub pixels: Pixels,
 }
 
 impl Font {
@@ -86,7 +92,7 @@ impl Font {
     #[must_use]
     pub fn glyph(&self, ch: char) -> Option<&Glyph> {
         self.glyphs
-            .binary_search_by(|g| g.ch.cmp(&ch))
+            .binary_search_by(|g| u32::from(g.code).cmp(&u32::from(ch)))
             .ok()
             .and_then(|i| self.glyphs.get(i))
     }
@@ -211,7 +217,13 @@ pub fn text(fb: &mut Framebuffer, style: Style, x: i32, y: i32, s: &str) -> i32 
     let mut drawn = false;
     for g in s.chars().filter_map(|c| style.font.glyph(c)) {
         let (x0, y0) = (pen + i32::from(g.left), y - i32::from(g.top));
-        g.pixels.each(g.w, g.h, |x, y, v| {
+        let pixels = style
+            .font
+            .pixels
+            .0
+            .get(usize::from(g.offset)..)
+            .unwrap_or_default();
+        Pixels(pixels).each(g.w, g.h, |x, y, v| {
             lighten(fb, x0 + x, y0 + y, scale(v, style.level));
         });
         pen += i32::from(g.adv) + style.tracking;

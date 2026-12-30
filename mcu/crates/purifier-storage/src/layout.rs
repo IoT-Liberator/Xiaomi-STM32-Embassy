@@ -22,8 +22,8 @@ pub use za1::{GAS_OFFSET, GAS_SLOTS, GESTURE_ENABLE};
 /// Start of the 3H and 4 family markers.
 pub const MARKER_OFFSET: usize = 0x20;
 
-/// Diagnostic label, byte address, width in bytes and write permission.
-type Entry = (&'static str, u16, u8, bool);
+/// Byte address, width in bytes and write permission.
+type Entry = (u16, u8, bool);
 
 /// Logical slots common to the controller across all layouts.
 struct Slots {
@@ -53,30 +53,90 @@ pub enum Property {
     TemperatureUnit,
 }
 
-/// A slot number refers to a field only within its selected EEPROM layout.
+/// The full backup carries calibration and the original opaque bytes.
+/// A prefix covers only the records used by the selected board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Layout(Model);
+pub enum Coverage {
+    /// Complete image length in bytes.
+    Image(usize),
+    /// End of the last mapped field, before rounding to a read boundary.
+    Prefix(usize),
+}
+
+/// A slot number refers to a field only within its selected EEPROM layout.
+#[derive(Clone, Copy, Debug)]
+pub struct Layout {
+    model: Model,
+    field_at: fn(usize) -> Option<Entry>,
+}
+
+impl PartialEq for Layout {
+    fn eq(&self, other: &Self) -> bool {
+        self.model == other.model
+    }
+}
+impl Eq for Layout {}
 
 impl Layout {
     /// Select a product profile explicitly.
     #[must_use]
     pub const fn new(model: Model) -> Self {
-        Self(model)
+        // Select the map once so a fixed firmware image links only the
+        // relevant field addresses and write permissions.
+        let field_at = match model.hardware() {
+            Hardware::Mb3 => mb3::field,
+            Hardware::Meb1 => meb1::field,
+            Hardware::Mb5 | Hardware::Vb4 => mb5_vb4::field,
+            Hardware::Za1 => za1::field,
+        };
+        Self { model, field_at }
+    }
+
+    /// Which part of the device needs two verified reads at boot.
+    #[must_use]
+    #[inline(always)]
+    pub const fn coverage(self) -> Coverage {
+        match self.model.hardware() {
+            Hardware::Mb3 => Coverage::Image(mb3::SIZE),
+            Hardware::Meb1 => Coverage::Prefix(meb1::PREFIX_LEN),
+            Hardware::Mb5 | Hardware::Vb4 => Coverage::Prefix(mb5_vb4::PREFIX_LEN),
+            Hardware::Za1 => Coverage::Prefix(za1::PREFIX_LEN),
+        }
     }
 
     /// Minimum prefix covering the mapped fields. This is not a capacity claim.
     #[must_use]
     pub const fn prefix_len(self) -> usize {
-        match self.0.hardware() {
-            Hardware::Mb3 => mb3::SIZE,
-            Hardware::Meb1 => meb1::PREFIX_LEN,
-            Hardware::Mb5 | Hardware::Vb4 => mb5_vb4::PREFIX_LEN,
-            Hardware::Za1 => za1::PREFIX_LEN,
+        match self.coverage() {
+            Coverage::Image(bytes) | Coverage::Prefix(bytes) => bytes,
         }
     }
 
+    /// Read whole driver chunks, including the last partial mapped chunk.
+    #[must_use]
+    pub const fn read_len(self) -> usize {
+        self.prefix_len().div_ceil(drv_ee24::CHUNK) * drv_ee24::CHUNK
+    }
+
+    /// The highest logical slot plus one, including sparse and read-only entries.
+    #[must_use]
+    pub const fn slot_count(self) -> usize {
+        match self.model.hardware() {
+            Hardware::Mb3 => mb3::Cell::COUNT,
+            Hardware::Meb1 => meb1::SERIAL + 1,
+            Hardware::Mb5 | Hardware::Vb4 => FOUR_ADDRESSES.len(),
+            Hardware::Za1 => za1::POWER + 1,
+        }
+    }
+
+    /// Only this layout binds a filter ID to a wear counter across two pages.
+    #[must_use]
+    pub const fn mirrors_filter(self) -> bool {
+        matches!(self.model.hardware(), Hardware::Mb3)
+    }
+
     fn slots(self) -> Slots {
-        match self.0.hardware() {
+        match self.model.hardware() {
             Hardware::Mb3 => mb3::SLOTS,
             Hardware::Meb1 => meb1::SLOTS,
             Hardware::Mb5 | Hardware::Vb4 => mb5_vb4::SLOTS,
@@ -94,9 +154,10 @@ impl Layout {
 
     /// Resolve a property to its logical slot before reading or staging a word.
     #[must_use]
+    #[inline(always)]
     pub const fn slot(self, property: Property) -> Option<usize> {
         use Property::*;
-        Some(match self.0.hardware() {
+        Some(match self.model.hardware() {
             Hardware::Mb3 => match property {
                 CleanedAir => mb3::Cell::PURIFY_VOLUME.index(),
                 RunningSeconds => mb3::Cell::USE_TIME.index(),
@@ -131,7 +192,7 @@ impl Layout {
     #[must_use]
     pub fn matches(self, image: &[u8]) -> bool {
         image.len() >= self.prefix_len()
-            && match self.0.hardware() {
+            && match self.model.hardware() {
                 Hardware::Mb3 => mb3::recognises(image),
                 Hardware::Mb5 | Hardware::Vb4 => Self::has_four_marker(image),
                 Hardware::Za1 | Hardware::Meb1 => {
@@ -174,10 +235,17 @@ impl Layout {
         self.encode(slot, value, bytes)
     }
 
+    /// The six gas words exist only in the Smartmi map.
+    #[must_use]
+    #[inline(always)]
+    pub const fn has_gas_history(self) -> bool {
+        matches!(self.model.hardware(), Hardware::Za1)
+    }
+
     /// Read the six-word state without decoding or rounding its floats.
     #[must_use]
     pub fn gas_state(self, image: &[u8]) -> Option<[u8; 24]> {
-        if self.0.hardware() != Hardware::Za1 {
+        if !self.has_gas_history() {
             return None;
         }
         image.get(GAS_OFFSET..GAS_OFFSET + 24)?.try_into().ok()
@@ -186,7 +254,7 @@ impl Layout {
     /// Update the six gas words together within one 32-byte page in RAM.
     #[must_use]
     pub fn write_gas_state(self, image: &mut [u8], state: &[u8; 24]) -> bool {
-        if self.0.hardware() != Hardware::Za1 {
+        if !self.has_gas_history() {
             return false;
         }
         let Some(out) = image.get_mut(GAS_OFFSET..GAS_OFFSET + 24) else {
@@ -201,8 +269,14 @@ impl Codec for Layout {
     fn recognises(&self, image: &[u8]) -> bool {
         self.matches(image)
     }
+    #[inline(always)]
+    fn ordered_write(&self, slot: usize) -> bool {
+        self.mirrors_filter()
+            && (slot == mb3::Cell::FILTER_USE.index() || mb3::FILTER_ID_RECORD.contains(&slot))
+    }
+    #[inline(always)]
     fn record(&self, slot: usize) -> Option<&'static [usize]> {
-        match self.0.hardware() {
+        match self.model.hardware() {
             Hardware::Mb3 if mb3::FILTER_ID_RECORD.contains(&slot) => Some(&mb3::FILTER_ID_RECORD),
             Hardware::Za1 if GAS_SLOTS.contains(&slot) => Some(&GAS_SLOTS),
             _ => None,
@@ -210,14 +284,8 @@ impl Codec for Layout {
     }
 
     fn field(&self, slot: usize) -> Option<Field> {
-        let (name, address, width, writable) = match self.0.hardware() {
-            Hardware::Mb3 => mb3::field(slot),
-            Hardware::Meb1 => meb1::field(slot),
-            Hardware::Mb5 | Hardware::Vb4 => mb5_vb4::field(slot),
-            Hardware::Za1 => za1::field(slot),
-        }?;
+        let (address, width, writable) = (self.field_at)(slot)?;
         Some(Field {
-            name,
             address,
             width,
             writable,

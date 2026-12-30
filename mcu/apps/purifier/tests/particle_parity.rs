@@ -2,7 +2,7 @@
 use drv_pms::{Kind, Reading, encode};
 use external_air::Channel;
 use product_inputs::Model::{Mb3, Mb5, Meb1, Vb4, Za1};
-use purifier::PolledInputs;
+use purifier::Polling;
 use purifier::{Appliance, DEFAULTS};
 
 #[test]
@@ -21,7 +21,7 @@ fn the_same_frame_has_one_control_value_across_uart_adapters() {
         malformed[2] = 1;
         let sum = malformed[..30].iter().copied().map(u16::from).sum::<u16>();
         malformed[30..].copy_from_slice(&sum.to_be_bytes());
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         for model in [Mb3, Meb1, Mb5, Vb4, Za1] {
             let mut app = Appliance::new(model, Default::default(), 0);
             app.restore(Some(DEFAULTS));

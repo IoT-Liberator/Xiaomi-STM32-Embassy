@@ -1,4 +1,4 @@
-//! Host tests for the running-time and UID policies used by the 3H.
+//! Host tests for the running-time and UID policies for all readers.
 use purifier_core::{Wear, profile::AirSample};
 use purifier_sensors::{
     filter::{Accounting, Decision, Statistics, accept_replacement_or_newer},
@@ -203,4 +203,13 @@ fn a_replacement_does_not_inherit_the_previous_tags_fractional_wear() {
         None
     );
     assert_eq!(counter.write_back(), Some(([2; 7], 120)));
+}
+
+#[test]
+fn changing_lifetime_keeps_fractional_wear() {
+    let mut counter = Accounting::<300>::from_stored(60, 3500);
+    assert!(!counter.charge(3));
+    counter.set_max_hours(4000);
+    assert!(!counter.charge(3));
+    assert_eq!(counter.stored_use(), 63);
 }

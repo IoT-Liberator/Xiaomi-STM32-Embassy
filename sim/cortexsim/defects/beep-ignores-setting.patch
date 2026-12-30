@@ -6,22 +6,11 @@ Board: meb1 mb5 vb4 za1
 Suite: buzzer
 Fails: {board}::a_mode_key_uses_one_shared_acknowledgement_when_enabled: chirp despite disabled setting
 
---- a/mcu/apps/purifier/src/ui/effects.rs
-+++ b/mcu/apps/purifier/src/ui/effects.rs
-@@ -53,5 +53,5 @@
-     use purifier_core::{Request, panel};
-     use purifier_ui::keys::Effect;
--    let chirp = ctl.settings().buzzer;
-+    let chirp = true;
-     match effect {
-         Effect::RestartFan => crate::motor::request_fault_clear(),
 --- a/mcu/apps/purifier/src/power_and_tone.rs
 +++ b/mcu/apps/purifier/src/power_and_tone.rs
-@@ -47,7 +47,4 @@
-             return Some(Tone::Lock);
+@@ -68,5 +68,2 @@
          }
 -        if !now.buzzer {
 -            return None;
 -        }
          let power = now.power != before.power;
-         if offered {

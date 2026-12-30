@@ -4,12 +4,8 @@ Fails: {board}::host_loss_keeps_the_fan_running_and_the_interlock_alive: the clo
 
 --- a/mcu/crates/purifier-runtime/src/cycle.rs
 +++ b/mcu/crates/purifier-runtime/src/cycle.rs
-@@ -112,7 +112,7 @@
-         }
-         let (demand, curve_out) =
-             self.curve
--                .step_with_sources(input, air, ctl, link.update_hold(), link.air.as_mut());
-+                .step_with_sources(input, air, ctl, link.update_hold() || !link.extended(), link.air.as_mut());
-         let rpm = self.request(demand, ctl, link);
-         let air_band = self.air_band(input.now_ms, pm, ctl).max(
-             purifier_core::profile::coarse_band(air.coarse).and_then(|b| u8::try_from(b).ok()),
+@@ -61,3 +61,3 @@
+     ) -> Option<Rpm> {
+-        let hold = host.update_hold;
++        let hold = host.update_hold || !host.armed;
+         let (sources, retired) = host.resolve();

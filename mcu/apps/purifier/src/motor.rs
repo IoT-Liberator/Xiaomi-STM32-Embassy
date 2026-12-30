@@ -11,8 +11,8 @@
 //! 2. Request. In `crates/purifier-core/src`, `demand_ramp.rs` calls
 //!    `curve.rs` to interpolate six speeds and advances the command every
 //!    100 ms. `CurveRun::step_with_sources` returns RPM. In `runtime/control.rs`,
-//!    `control::run` publishes `DEMAND_RPM` for the motor task.
-//! 3. Supervise. The interrupt task runs `MotorLoop::pass` in
+//!    `control::run` publishes it with `motor::request` in `motor/outputs.rs`.
+//! 3. Supervise. The interrupt task calls `MotorLoop::drive` through `pass` in
 //!    `crates/purifier-core/src/motor.rs`. It reads `MotorPort::requested`
 //!    here, checks contacts and feedback, then calls `MotorPort::apply`.
 //!    In `boards/purifier-boards/src/resources/motor.rs`, `Motor::drive`
@@ -32,123 +32,79 @@
 //!    (0, 139,999 and 70,000 in this example). Feedback via `Motor::pulse_delta`
 //!    uses the motor profile's independent tachometer edge and pulses per turn.
 //!
-//! **Open contacts.** On 3H, `motor/door.rs` can resume after a short pulse.
-//! A sustained opening during a run cancels power and `door::requested`
-//! rejects the request. The other OLED boards publish speed together with
-//! switched outputs via `motor/outputs.rs` and withdraw both on opening.
+//! **Open contacts.** The contact IRQ stops the clock on every opening.
+//! `Contacts::sample` in `crates/purifier-runtime/src/motor.rs` then applies
+//! `MotorProfile.open`. The 3H can resume after a short pulse, but cancels
+//! an interrupted run after a sustained opening. The other four boards
+//! withdraw demand immediately, including while waiting for a stall retry.
 //!
 //! **Deadline.** `drivers/deadline.rs` in the board crate preempts a stalled
 //! supervisor. Its sibling `drivers/supervisor_timer.rs` sets up the timer. The
 //! hardware gate can stop the clock even with interrupts masked.
 //!
-//! **Stall recovery.** On the 3H, `MotorPort::report` saves the latch in retained
-//! RAM. Other boards record it before sequencing power in `motor/outputs.rs`.
-//! In boot/retained_state, ram.rs stores the 3H latch. backup_registers.rs
-//! stores it for Elite, 4, 4 Pro and Smartmi.
+//! **Stall recovery.** `MotorPort::apply` records latch changes before drive.
+//! In boards/purifier-boards/src/boot/retained_state, ram.rs stores the 3H
+//! latch and backup_registers.rs stores it for Elite, 4, 4 Pro and Smartmi.
 //! `supervisor_task` restores it before the first motor pass.
 //!
 //! In crates/ui/src/keys, `panel/release.rs` arms the 3H restart on release.
 //! `RESTART_MS` and `CONFIRM_MS` in `mod.rs` set the hold and confirmation times.
 //! Only the next Touch press within the window emits `Effect::RestartFan`
-//! (`Panel::press` in `panel.rs`). `run_panel` in `ui/panel.rs` sends it to
-//! `runtime/control.rs` through `PANEL_EFFECTS`.
-//! On 3H, `ui/effects.rs::apply_panel` forwards that gesture. On the other
-//! boards `ui/keys.rs::read_panel` accepts RestartFan or a local off-to-on
-//! transition when the fault latch is set and all contacts are closed.
-//! Both paths call request_fault_clear. MotorLoop::pass in purifier-core
-//! consumes the request and rechecks the interlocks before applying drive.
+//! (`Controls::press_key` in `panel.rs`). The application's `ui/effects.rs`
+//! forwards this gesture to `request_fault_clear`.
+//! A local off-to-on transition can also acknowledge a stall on the other
+//! panels. `Requests::take_clear` checks authorization in the interrupt and
+//! MotorLoop enforces the interlocks before permitting a start.
 use crate::status;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use core::sync::atomic::Ordering::Relaxed;
 use purifier_boards::{Motor, retained_state};
 use purifier_core::{
-    Door, Drive, Instant, Output,
+    Door, Drive, Instant, Output, StallState,
     door::DoorFilter,
-    motor::{MotorIo, MotorLoop},
+    motor::{MotorIo, MotorLoop, MotorStep},
     profile::Rpm,
 };
+use purifier_profiles::motor::MotorProfile;
+use purifier_runtime::motor::{Acknowledgement, Command, Contacts, Requests};
 
-#[cfg(hardware = "mb3")]
-use core::sync::atomic::AtomicU16;
-#[cfg(hardware = "mb3")]
-use embassy_stm32::interrupt;
-#[cfg(hardware = "mb3")]
-use purifier_core::{MotorParams, StallState, motor::RpmSupervisor};
-
-#[cfg(hardware = "mb3")]
-mod door;
-#[cfg(not(hardware = "mb3"))]
 mod outputs;
-#[cfg(hardware = "mb3")]
-pub(crate) use door::{door_confirmed_open, take_contact_stop};
 #[cfg(hardware = "meb1")]
 pub(crate) use outputs::stop_for_update;
-#[cfg(not(hardware = "mb3"))]
-pub(crate) use outputs::{can_restart, contacts, feedback, request};
+pub(crate) use outputs::{STANDSTILL, feedback, request};
 
-const STANDSTILL_QUIET_MS: u32 = 500;
-pub(crate) static STANDSTILL: AtomicBool = AtomicBool::new(false);
-/// Bit 16 distinguishes a completed window at zero RPM from no reading yet.
-pub(crate) static MOTOR_RPM: AtomicU32 = AtomicU32::new(0);
-#[cfg(hardware = "mb3")]
-pub(crate) static APPLIED_HZ: AtomicU16 = AtomicU16::new(0);
-#[cfg(hardware = "mb3")]
-/// Read only through door::requested when applying speed to the timer.
-pub(crate) static DEMAND_RPM: AtomicU16 = AtomicU16::new(0);
+const PROFILE: MotorProfile = purifier::motor(crate::MODEL);
+static REQUESTS: Requests = Requests::new(PROFILE);
 
-#[cfg(hardware = "mb3")]
-#[interrupt]
-fn TIM4() {
-    purifier_boards::on_deadline_interrupt(crate::boot::fault::supervisor_deadline_missed);
+pub(crate) fn contacts() -> u8 {
+    REQUESTS.contacts()
 }
 
-#[cfg(hardware = "mb3")]
-pub(crate) fn motor_params() -> Option<MotorParams> {
-    MotorParams::new(purifier_boards::motor_params()).ok()
+pub(crate) fn door_confirmed_open() -> bool {
+    REQUESTS.door_confirmed_open()
 }
 
-/// 3H accepts only the panel's confirmed restart gesture. A switched supply
-/// additionally requires a latched fault and closed covers at enqueue and
-/// consumption. MotorLoop still checks drive interlocks after acknowledgement.
-fn local_acknowledgement_allowed() -> bool {
-    #[cfg(hardware = "mb3")]
-    {
-        true
-    }
-    #[cfg(not(hardware = "mb3"))]
-    {
-        outputs::can_restart()
-    }
+pub(crate) fn take_contact_stop() -> bool {
+    REQUESTS.take_contact_stop()
 }
 
-static CLEAR_FAULT: AtomicBool = AtomicBool::new(false);
+pub(crate) fn can_restart() -> bool {
+    REQUESTS.can_restart()
+}
 
-/// Queue the local acknowledgement from `ui/effects.rs` (3H) or `ui/keys.rs`.
-/// `MotorLoop::pass` in `purifier-core/src/motor.rs` calls `MotorPort::take_clear`
-/// to recheck authorization in the interrupt before clearing the latch.
 pub(crate) fn request_fault_clear() {
-    if local_acknowledgement_allowed() {
-        CLEAR_FAULT.store(true, Relaxed);
-    }
+    REQUESTS.acknowledge(Acknowledgement::ConfirmedRestart);
+}
+
+pub(crate) fn local_power_on() {
+    REQUESTS.acknowledge(Acknowledgement::LocalPowerOn);
 }
 
 struct MotorPort {
     hardware: Motor,
-    filter: DoorFilter,
-    #[cfg(not(hardware = "mb3"))]
-    outputs: outputs::SwitchedOutputs,
-    #[cfg(hardware = "mb3")]
+    contacts: Contacts,
+    command: Command,
     previous: Option<Output<Rpm>>,
-    #[cfg(hardware = "mb3")]
-    opening: door::Opening,
-    #[cfg(hardware = "mb3")]
     mismatch_reported: bool,
-}
-
-fn speed(drive: Drive<Rpm>) -> Option<Rpm> {
-    match drive {
-        Drive::Run(rpm) => Some(rpm),
-        Drive::Stop => None,
-    }
 }
 
 impl MotorIo<Rpm> for MotorPort {
@@ -157,19 +113,29 @@ impl MotorIo<Rpm> for MotorPort {
         Instant::from_millis(embassy_time::Instant::now().as_millis())
     }
 
+    fn feed(&mut self) {
+        if self.hardware.feed(crate::boot::supervisor_deadline_missed) {
+            crate::health::note_supervisor_pass();
+        }
+    }
+}
+
+impl MotorStep<Rpm> for MotorPort {
     fn door(&mut self, now: Instant) -> Door {
         let bits = self.hardware.interlocks();
-        let door = self.filter.sample(now, bits != 0);
-        #[cfg(hardware = "mb3")]
-        self.opening.sample(
-            now,
-            door,
-            self.previous
-                .is_some_and(|out| matches!(out.drive, Drive::Run(_))),
-        );
-        #[cfg(not(hardware = "mb3"))]
-        self.outputs.sample(bits);
-        door
+        let running = self
+            .previous
+            .is_some_and(|out| matches!(out.drive, Drive::Run(_)));
+        let sample = self.contacts.sample(&REQUESTS, now, bits, running);
+        // A contact already high at boot need not have raised an interrupt.
+        if sample.cancelled {
+            retained_state::note_contact_stop();
+        }
+        if sample.confirmed {
+            status::wake();
+        }
+        self.command = REQUESTS.command();
+        sample.door
     }
 
     fn pulses(&mut self) -> u32 {
@@ -177,114 +143,77 @@ impl MotorIo<Rpm> for MotorPort {
     }
 
     fn measured(&mut self, rpm: u16) {
-        MOTOR_RPM.store(u32::from(rpm) | 1 << 16, Relaxed);
+        outputs::measured(rpm);
     }
 
     fn requested(&self) -> Option<Rpm> {
-        #[cfg(hardware = "mb3")]
-        {
-            door::requested()
-        }
-        #[cfg(not(hardware = "mb3"))]
-        {
-            self.outputs.requested()
-        }
+        self.command.speed
     }
 
     fn take_clear(&mut self) -> bool {
-        CLEAR_FAULT.swap(false, Relaxed) && local_acknowledgement_allowed()
+        REQUESTS.take_clear()
     }
 
     fn cleared(&mut self) {
-        #[cfg(hardware = "mb3")]
         defmt::info!("motor: fault cleared from the panel");
     }
 
     fn apply(&mut self, door: Door, out: Output<Rpm>) -> Drive<Rpm> {
         status::publish(status::levels(door, out.stall));
-        let requested = speed(out.drive);
-        #[cfg(not(hardware = "mb3"))]
-        let requested = self
-            .outputs
-            .before_drive(&mut self.hardware, door, out.stall, requested);
-        let applied = self.hardware.drive(requested);
-        #[cfg(hardware = "mb3")]
-        APPLIED_HZ.store(speed(applied).map_or(0, Rpm::whole_hz), Relaxed);
-        #[cfg(not(hardware = "mb3"))]
-        self.outputs.after_drive(&mut self.hardware, speed(applied));
-        applied
+        let latched = out.stall == StallState::Latched;
+        if REQUESTS.latch(latched) {
+            retained_state::note_latch(latched);
+        }
+        outputs::apply(&mut self.hardware, self.command, door, out.drive)
     }
 
     fn report(&mut self, out: Output<Rpm>, applied: Drive<Rpm>, stopped: bool) {
         if STANDSTILL.swap(stopped, Relaxed) != stopped {
             status::wake();
         }
-        #[cfg(not(hardware = "mb3"))]
-        let _ = (out, applied);
-        #[cfg(hardware = "mb3")]
-        {
-            if applied != out.drive && !self.mismatch_reported {
-                defmt::error!("motor: requested drive could not be applied");
-            }
-            self.mismatch_reported = applied != out.drive;
-            if self.previous != Some(out) {
-                let hz = speed(out.drive).map_or(0, Rpm::whole_hz);
-                let stall = match out.stall {
-                    StallState::Healthy => 0u8,
-                    StallState::Backoff { .. } => 1,
-                    StallState::Latched => 2,
-                };
-                retained_state::note_latch(out.stall == StallState::Latched);
-                defmt::info!(
-                    "motor: hz={} inhibit={} stall={}",
-                    hz,
-                    out.inhibit.bits(),
-                    stall
-                );
-                self.previous = Some(out);
-            }
+        if applied != out.drive && !self.mismatch_reported {
+            // A supply can withhold the clock during its normal start interval.
+            defmt::info!("motor: clock withheld");
         }
-    }
-
-    fn feed(&mut self) {
-        if self.hardware.feed(
-            #[cfg(hardware = "mb3")]
-            crate::boot::fault::supervisor_deadline_missed,
-        ) {
-            crate::health::note_supervisor_pass();
+        self.mismatch_reported = applied != out.drive;
+        if self.previous != Some(out) {
+            let rpm = match out.drive {
+                Drive::Stop => 0,
+                Drive::Run(rpm) => rpm.get(),
+            };
+            let stall = match out.stall {
+                StallState::Healthy => 0u8,
+                StallState::Backoff { .. } => 1,
+                StallState::Latched => 2,
+            };
+            defmt::info!(
+                "motor: rpm={} inhibit={} stall={}",
+                rpm,
+                out.inhibit.bits(),
+                stall
+            );
+            self.previous = Some(out);
         }
     }
 }
 
 #[embassy_executor::task]
 async fn supervisor_task(hardware: Motor) {
-    #[cfg(hardware = "mb3")]
-    let mut supervisor = RpmSupervisor::from_clock(motor_params());
-    #[cfg(not(hardware = "mb3"))]
-    let mut supervisor = purifier::supervisor(crate::MODEL);
-    // On the 3H, the POWER branch in boot/retained_state/ram.rs clears the cold-start record.
-    if retained_state::was_latched() {
-        supervisor.latch();
-        #[cfg(not(hardware = "mb3"))]
-        outputs::FAULT.store(true, Relaxed);
-    }
+    // Cold-start policy is owned by the retained-state adapter.
+    let latched = retained_state::was_latched();
+    REQUESTS.latch(latched);
+    let supervisor = purifier::supervisor(crate::MODEL);
     let port = MotorPort {
         hardware,
-        filter: DoorFilter::new(
+        contacts: Contacts::new(DoorFilter::new(
             purifier_boards::DOOR_CLOSE_STABLE_MS,
             purifier_boards::DOOR_MAX_SAMPLE_GAP_MS,
-        ),
-        #[cfg(not(hardware = "mb3"))]
-        outputs: outputs::SwitchedOutputs::default(),
-        #[cfg(hardware = "mb3")]
+        )),
+        command: Command::default(),
         previous: None,
-        #[cfg(hardware = "mb3")]
-        opening: door::Opening::default(),
-        #[cfg(hardware = "mb3")]
         mismatch_reported: false,
     };
-    let pulses = purifier::motor(crate::MODEL).pulses_per_rev;
-    MotorLoop::new(supervisor, pulses, STANDSTILL_QUIET_MS)
+    MotorLoop::start(supervisor, PROFILE.pulses_per_rev, latched)
         .run(port)
         .await
 }

@@ -4,10 +4,10 @@ use super::*;
 /// Deterministic radio peer. Every command uses a real downlink slot, and
 /// every returned frame passes back through the session's ACK handling.
 struct Radio {
-    inputs: PolledInputs,
+    inputs: Polling,
     link: Link,
-    reports: miot_session::Reports<Appliance<SegmentPanel>>,
-    unit: Appliance<SegmentPanel>,
+    reports: miot_session::Reports<Appliance<Numeric>>,
+    unit: Appliance<Numeric>,
     now: u64,
     cloud: bool,
     pm25: Option<u16>,
@@ -22,7 +22,7 @@ impl Radio {
     fn new(profile: &'static BoardProfile, cloud: bool) -> Self {
         let unit = Appliance::with_segments(profile);
         Self {
-            inputs: PolledInputs::new(false),
+            inputs: Polling::new(false),
             link: unit.radio_link(),
             reports: miot_session::Reports::new(&unit),
             unit,

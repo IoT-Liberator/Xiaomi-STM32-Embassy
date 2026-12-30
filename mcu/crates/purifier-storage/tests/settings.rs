@@ -347,3 +347,19 @@ fn a_restart_between_power_and_buzzer_writes_preserves_each_completed_field() {
         }
     }
 }
+
+#[test]
+fn an_indexed_favorite_cannot_inherit_the_boot_profiles_rpm_override() {
+    for model in [Model::Meb1, Model::Za1] {
+        let defaults = Stored {
+            favorite_rpm: Some(470),
+            ..DEFAULT
+        };
+        let mut bytes = unknown(model);
+        let address = if model == Model::Meb1 { 2 } else { 0x44 };
+        bytes[address] = 6;
+        let restored = Stored::decode(model, &bytes, defaults).unwrap();
+        assert_eq!(restored.settings.favorite_level, 6);
+        assert_eq!(restored.favorite_rpm, None, "{model:?}");
+    }
+}

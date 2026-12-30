@@ -1,7 +1,7 @@
 //! Filter wear for segment panels without an RFID-backed account.
 //! Use the common pollution weights. Convert to each radio's units only
 //! when reporting, and to EEPROM units only in the storage codec.
-use super::{Appliance, SegmentPanel};
+use super::{Appliance, Numeric};
 use purifier_core::filter::Wear;
 
 const UNKNOWN: u32 = u32::MAX;
@@ -52,7 +52,7 @@ impl Usage {
     }
 }
 
-impl Appliance<SegmentPanel> {
+impl Appliance<Numeric> {
     /// A reset accepted while the bus was busy takes precedence. An erased
     /// indexed record reports exhausted until an explicit filter change.
     pub fn restore_filter(&mut self, seconds: u32) {

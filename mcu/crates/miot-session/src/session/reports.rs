@@ -166,6 +166,16 @@ impl<A: Clone, E: Copy> Delivery<A, E> {
         }
     }
 
+    /// Merge one untouched boot preference into the initial report state.
+    /// An acknowledgement of an older snapshot must preserve the same
+    /// baseline. Keep events, pending fields and accepted live changes.
+    pub fn restore_baseline(&mut self, restore: impl Fn(&mut A)) {
+        restore(&mut self.confirmed);
+        if let Some(sent) = &mut self.sent {
+            restore(sent);
+        }
+    }
+
     /// Drive scheduled traffic, including reports that can use idle time between polls.
     // A report may need a full TX buffer. Its scratch space must be
     // released before handling another incoming command on small stacks.

@@ -132,16 +132,23 @@ impl<const SLOTS: usize> SourceSet<SLOTS> {
     /// Earliest channel expiration strictly after now, or u64::MAX.
     #[must_use]
     pub fn deadline(&self, now_ms: u64) -> u64 {
-        self.external
-            .iter()
-            .filter(|s| s.id != 0)
-            .flat_map(|s| s.samples.iter())
-            .chain(self.local.iter())
-            .chain(core::iter::once(&self.voc_index))
-            .map(|s| s.deadline())
-            .filter(|&t| t > now_ms)
-            .min()
-            .unwrap_or(u64::MAX)
+        let mut next = u64::MAX;
+        let mut visit = |channels: &[Sample]| {
+            for sample in channels {
+                let t = sample.deadline();
+                if t > now_ms && t < next {
+                    next = t;
+                }
+            }
+        };
+        for source in &self.external {
+            if source.id != 0 {
+                visit(&source.samples);
+            }
+        }
+        visit(&self.local);
+        visit(core::slice::from_ref(&self.voc_index));
+        next
     }
 
     /// Record a local channel with its true acquisition time. The caller

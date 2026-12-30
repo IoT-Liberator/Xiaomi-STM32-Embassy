@@ -8,10 +8,10 @@ Fails: transfer::{board}::polling_stops_the_fan_even_without_the_contact_irq: po
 
 --- a/mcu/apps/purifier/src/motor.rs
 +++ b/mcu/apps/purifier/src/motor.rs
-@@ -159,5 +159,5 @@
-
+@@ -123,5 +123,5 @@
+ impl MotorStep<Rpm> for MotorPort {
      fn door(&mut self, now: Instant) -> Door {
 -        let bits = self.hardware.interlocks();
 +        let bits = 0;
-         let door = self.filter.sample(now, bits != 0);
-         #[cfg(hardware = "mb3")]
+         let running = self
+             .previous

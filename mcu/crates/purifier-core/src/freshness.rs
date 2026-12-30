@@ -2,7 +2,7 @@
 //! For particles the clock starts with the last byte of a valid frame.
 //! The OLED control cycle tracks PM2.5 and the index separately so a
 //! planned radio hold cannot keep an Auto floor alive. Segment controllers
-//! age both channels as one sample in `apps/purifier/src/polled_inputs.rs`.
+//! age both channels as one sample in `apps/purifier/src/polling/particles.rs`.
 use crate::Instant;
 use core::num::NonZeroU32;
 

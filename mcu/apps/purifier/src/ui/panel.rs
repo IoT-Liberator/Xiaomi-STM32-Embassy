@@ -1,149 +1,95 @@
-//! 3H front panel. `run_panel` dispatches button and touch edges even while
-//! the OLED is offline. `PANEL_EFFECTS` carries actions such as RestartFan
-//! to `apply_panel` in ui/effects.rs. The control task publishes the
-//! status to draw through the mailbox.
-//!
-//! Every [`TICK_MS`], or sooner when something is published, the task renders the top layer
-//! into its frame and sends the frame only when it changed (a hash of the bytes). Brightness
-//! follows the UI: the panel goes off before a dark frame and comes on after a fresh one.
-//!
-//! A transfer error sets the panel up again after a pause, so a missing or failing panel
-//! cannot hold the task in a tight loop.
-use drv_ssd1327::Ssd1327;
-use embassy_futures::select::{Either3, select3};
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::channel::Channel;
-use embassy_time::{Duration, Instant, Timer};
-use link_service::QrRequest;
-use purifier_ui::keys::{Effect, Key, Panel};
-use purifier_ui::panel::{Mailbox, Screen};
-use purifier_ui::{Edge, Note, Status, Ui};
+//! The control task owns gestures, presentation and all logical state.
+//! keys.rs timestamps each input. ProductPanel::input in
+//! crates/ui/src/panel/controls.rs resolves it against the current settings.
+//! effects.rs submits device actions. display.rs receives replaceable pictures.
+use super::{display, effects, keys};
+use crate::{MODEL, runtime::shared_bus::SharedBus};
+use embassy_executor::Spawner;
+use embassy_time::Instant;
+use link_service::{HostLink, Snapshot};
+use purifier::Appliance;
+use purifier_boards::Ports;
+use purifier_core::Settings;
+use purifier_ui::panel::ProductPanel;
 
-/// Pause before a new set-up after a transfer error, in milliseconds.
-const RETRY_MS: u64 = 1_000;
-/// Frame period: blinking icons, timers and the burn-in shift need no faster.
-const TICK_MS: u64 = 100;
+/// Twenty pictures per second on every OLED. Key timing never depends on
+/// this interval. A slower DMA transfer simply skips an intermediate picture.
+const FRAME_MS: u64 = 50;
 
-static SHARED: Mailbox<QrRequest> = Mailbox::new();
-/// Debounced key edges: time in milliseconds since boot, key, pressed.
-static KEY_EDGES: Channel<CriticalSectionRawMutex, Edge<Key>, 8> = Channel::new();
-/// What the gestures ask of the control task.
-pub static PANEL_EFFECTS: Channel<CriticalSectionRawMutex, Effect, 8> = Channel::new();
-
-/// A debounced key edge from the button or touch task.
-pub fn key(edge: Edge<Key>) {
-    if KEY_EDGES.try_send(edge).is_err() {
-        defmt::warn!("panel: key edge dropped");
+struct Installed;
+impl purifier_ui::PanelProfile for Installed {
+    fn product(&self) -> &'static purifier_profiles::wire::Product {
+        purifier::product(MODEL)
     }
 }
 
-/// Publish the state to draw. Network changes arrive here too and change the screen without
-/// waking the panel.
-pub fn publish(status: Status) {
-    SHARED.publish(status);
+pub(crate) struct Panel {
+    state: ProductPanel<Installed>,
+    gestures: product_inputs::Gestures,
+    next_frame: u64,
+    updating: bool,
 }
 
-/// Hand over a pairing-code request from the link (already checked there).
-pub fn qr(request: QrRequest) {
-    SHARED.qr(request);
-}
+impl Panel {
+    pub(crate) fn start(
+        spawner: Spawner,
+        ports: &mut Ports,
+        climate_bus: &'static SharedBus,
+    ) -> Self {
+        let mut state = ProductPanel::new(Installed);
+        state.ui().boot(Instant::now().as_millis());
+        spawner.spawn(display::display(ports.take_oled()).expect("OLED transport"));
+        keys::start(spawner, ports.take_keys(), climate_bus);
+        Self {
+            state,
+            gestures: product_inputs::Gestures::new(),
+            next_frame: 0,
+            updating: false,
+        }
+    }
 
-/// Hand over an identify request from the link: seconds to blink, 0 to stop.
-pub fn identify(seconds: u16) {
-    SHARED.identify(seconds);
-}
+    pub(crate) fn local_input(&mut self, now: u64) {
+        self.state.ui().input(now);
+        self.next_frame = now;
+    }
 
-/// A local input (touch, button, door): wakes the panel for a while.
-pub fn local_input() {
-    SHARED.input();
-}
-
-/// Show a short note, such as the filter life at power on.
-pub fn note(note: Note) {
-    SHARED.note(note);
-}
-
-async fn reset(pin: &mut embassy_stm32::gpio::Output<'static>) {
-    pin.set_low();
-    Timer::after(Duration::from_millis(purifier_boards::OLED_RESET_MS)).await;
-    pin.set_high();
-    Timer::after(Duration::from_millis(purifier_boards::OLED_RESET_WAIT_MS)).await;
-}
-
-/// Apply what the other tasks handed over; returns the status to draw.
-fn take_shared(ui: &mut Ui, now: u64) -> Option<Status> {
-    SHARED.apply(ui, now, |ui, qr| match qr {
-        QrRequest::Show(show) => {
-            // The link checked the request with the same encoder, so this does not fail.
-            let timeout = u32::from(show.timeout_s);
-            if ui
-                .show_qr(show.payload(), show.manual(), timeout, now)
-                .is_err()
-            {
-                defmt::warn!("oled: pairing code refused");
+    pub(crate) fn consume(&mut self, app: &mut Appliance, now: u64, door_open: bool) {
+        let enabled = app.link().model_state.gestures && !app.link().update_hold();
+        if !enabled {
+            self.gestures = product_inputs::Gestures::new();
+            self.state.clear_gestures();
+        }
+        while let Some((at, sample)) = keys::next() {
+            let Some(input) = sample.decode(&mut self.gestures, enabled) else {
+                continue;
+            };
+            let was_on = app.settings().power;
+            let (ctl, link) = app.controls();
+            let effects =
+                self.state
+                    .input(at, input, ctl, link, door_open, crate::motor::can_restart());
+            for effect in effects.iter() {
+                effects::apply(app, effect, was_on);
+                self.next_frame = now;
             }
         }
-        QrRequest::Window(timeout_s) => ui.show_window(u32::from(timeout_s), now),
-        QrRequest::Hide => ui.hide_qr(),
-    })
-}
+    }
 
-/// Feed the gesture engine the key edges that arrived, then its timers; hand the effects to
-/// the control task.
-fn run_panel(input: &mut Panel, ui: &mut Ui, status: &Status, first: Option<Edge<Key>>, now: u64) {
-    let edges = first
-        .into_iter()
-        .chain(core::iter::from_fn(|| KEY_EDGES.try_receive().ok()));
-    input.dispatch(ui, status, edges, now, |effect| {
-        if PANEL_EFFECTS.try_send(effect).is_err() {
-            defmt::warn!("panel: effect dropped");
+    /// Return a single Identify chirp request, independent of key sound preference.
+    pub(crate) fn publish(
+        &mut self,
+        link: &mut HostLink,
+        settings: Settings,
+        snap: &Snapshot,
+        now: u64,
+    ) -> bool {
+        if now < self.next_frame && self.updating == link.update_hold() {
+            return false;
         }
-    });
-}
-
-#[embassy_executor::task]
-pub async fn panel_task(
-    oled: purifier_boards::Oled,
-    mut rst: embassy_stm32::gpio::Output<'static>,
-) {
-    reset(&mut rst).await;
-    let mut panel = Ssd1327::new(oled);
-    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
-    let mut input = Panel::new();
-    let now = || Instant::now().as_millis();
-    screen.ui.boot(now());
-    let mut errors = 0u32;
-    let mut edge = None;
-    loop {
-        let status = take_shared(&mut screen.ui, now());
-        let result = screen
-            .tick(
-                &mut panel,
-                status.as_ref(),
-                now,
-                RETRY_MS,
-                |ui, status, at| {
-                    purifier_boards::retained_state::note_step(
-                        purifier_boards::retained_state::step::DISPLAY,
-                    );
-                    run_panel(&mut input, ui, status, edge.take(), at);
-                },
-            )
-            .await;
-        if result.is_err() {
-            errors = errors.saturating_add(1);
-            if errors.is_power_of_two() {
-                defmt::warn!("oled: SPI2 errors: {}", errors);
-            }
-        }
-        if let Either3::Third(e) = select3(
-            Timer::after(Duration::from_millis(TICK_MS)),
-            SHARED.changed(),
-            KEY_EDGES.receive(),
-        )
-        .await
-        {
-            edge = Some(e);
-        }
+        self.updating = link.update_hold();
+        let status = self.state.status_from_link(now, link, settings, snap);
+        display::DISPLAY.signal(self.state.snapshot(status));
+        self.next_frame = now.saturating_add(FRAME_MS);
+        self.state.take_chirp()
     }
 }

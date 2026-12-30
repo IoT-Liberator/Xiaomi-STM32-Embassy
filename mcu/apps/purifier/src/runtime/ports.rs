@@ -4,8 +4,6 @@
 use super::{control, shared_bus};
 use crate::{health, sensors::climate, storage};
 use embassy_executor::Spawner;
-#[cfg(not(hardware = "mb3"))]
-use embassy_time::Timer;
 
 #[cfg(not(hardware = "mb3"))]
 mod markers {
@@ -31,10 +29,9 @@ pub(crate) async fn start(spawner: Spawner) {
         purifier_boards::take_reset_cause()
     };
     let mut ports = purifier_boards::init();
-    let motor = ports.take_motor();
+    crate::motor::start(ports.take_motor());
     #[cfg(not(hardware = "mb3"))]
     let cause = {
-        crate::motor::start(motor);
         purifier_boards::retained_state::unmask();
         purifier_boards::take_reset_cause()
     };
@@ -64,50 +61,11 @@ pub(crate) async fn start(spawner: Spawner) {
     );
     spawner.spawn(crate::sensors::particles::uart(rx, tx).expect("particle UART"));
 
-    #[cfg(hardware = "mb3")]
-    let nv_image = {
-        use crate::{
-            storage::filter,
-            ui::{button, buzzer, indicators, panel, touch},
-        };
-        use purifier_storage::layout::mb3::SIZE;
-        let oled = ports.take_oled();
-        spawner.spawn(buzzer::beep_task(ports.buzzer).expect("spawn beep task"));
-        spawner.spawn(indicators::aqi_led_task(ports.aqi_leds).expect("spawn AQI LED task"));
-        spawner
-            .spawn(panel::panel_task(oled, ports.oled_rst.into_task()).expect("spawn panel task"));
-        spawner.spawn(button::button_task(ports.button).expect("spawn button task"));
-        spawner
-            .spawn(touch::touch_task(ports.touch_i2c, ports.touch_irq).expect("spawn touch task"));
-        spawner.spawn(filter::filter_task().expect("spawn filter task"));
-
-        cortex_m::singleton!(: [u8; SIZE] = [0xFF; SIZE]).expect("EEPROM image buffer taken once")
-    };
-    #[cfg(not(hardware = "mb3"))]
-    let (mut store, mut panel) = {
-        use crate::ui::{display, keys};
-        ports.oled_reset(true);
-        Timer::after_millis(10).await;
-        ports.oled_reset(false);
-        Timer::after_millis(20).await;
-        let panel = display::panel();
-        spawner.spawn(display::display(ports.take_oled()).expect("display"));
-        let mut store = storage::PrefixSettings::new(bus);
-        health::step();
-        store.load(&mut app).await;
-        spawner.spawn(keys::sample(ports.take_keys(), climate_bus).expect("key sampler"));
-        (store, panel)
-    };
     health::step();
+    let mut store = storage::Settings::start(spawner, bus, &mut app).await;
+    let mut panel = crate::ui::panel::Panel::start(spawner, &mut ports, climate_bus);
+    spawner.spawn(crate::ui::buzzer::play(ports.take_speaker()).expect("buzzer"));
     spawner.spawn(health::healthy_task().expect("health"));
-    spawner.spawn(
-        storage::eeprom::writer(
-            bus,
-            #[cfg(hardware = "mb3")]
-            nv_image,
-        )
-        .expect("settings writer"),
-    );
     spawner.spawn(storage::tag_task::reader(bus, reset).expect("tag reader"));
     spawner.spawn(
         climate::climate_task(
@@ -121,23 +79,10 @@ pub(crate) async fn start(spawner: Spawner) {
     );
     #[cfg(hardware = "mb3")]
     {
-        crate::motor::start(motor);
         // SAFETY: all task handles, interrupt priorities and the motor gate are ready.
         unsafe { purifier_boards::critical::unmask() };
     }
     // Continue in the Embassy main task. Borrow the restored application
     // and panel in place so spawning cannot copy either through the stack.
-    control::run(
-        uart,
-        &mut app,
-        #[cfg(hardware = "mb3")]
-        ports.sensor.into_task(),
-        #[cfg(not(hardware = "mb3"))]
-        ports,
-        #[cfg(not(hardware = "mb3"))]
-        &mut store,
-        #[cfg(not(hardware = "mb3"))]
-        &mut panel,
-    )
-    .await;
+    control::run(uart, &mut app, ports, &mut store, &mut panel).await;
 }

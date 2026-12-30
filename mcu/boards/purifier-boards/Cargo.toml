@@ -13,7 +13,8 @@ mb5 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f103rc"]
 vb4 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f103rc"]
 za1 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f103re"]
 mb3 = ["ports", "embassy-stm32/stm32f412re", "embassy-stm32/time-driver-tim2"]
-ports = ["hal"]
+ports = ["hal", "oled"]
+oled = ["dep:display-core", "dep:drv-ssd1327", "dep:drv-ssd1320"]
 backup-registers = []
 polled-io = ["embassy-stm32/time-driver-tim5", "dep:embedded-io"]
 hal = ["dep:embassy-sync", "dep:embassy-executor", "dep:display-core", "dep:embassy-stm32", "dep:embassy-time", "dep:cortex-m", "dep:critical-section", "dep:drv-i2c-v1"]
@@ -29,6 +30,8 @@ embassy-executor = { workspace = true, optional = true }
 purifier-core.workspace = true
 purifier-profiles.workspace = true
 display-core = { workspace = true, optional = true }
+drv-ssd1327 = { workspace = true, optional = true }
+drv-ssd1320 = { workspace = true, optional = true }
 cortex-m = { workspace = true, optional = true }
 embassy-stm32 = { workspace = true, optional = true }
 embassy-time = { workspace = true, optional = true }

@@ -3,8 +3,8 @@
 //! tasks or stay with the control loop (borrowed operations in control.rs).
 mod motor;
 pub use motor::Motor;
-#[cfg(feature = "polled-io")]
 mod control;
+pub use control::Speaker;
 
 use crate::drivers::{Oled, i2c, io::Serial, lights};
 use embassy_stm32::{
@@ -15,26 +15,10 @@ use embassy_stm32::{
 /// An I2C bus. Each transfer blocks for 5 ms at most. The application shares it between tasks.
 pub type Bus = i2c::Bus;
 
-/// A peripheral whose owner depends on the scheduling policy. Polling code
-/// borrows through Ports methods so it cannot bypass framing or reset rules.
-pub struct Port<T> {
-    pub(crate) handle: T,
-}
-
-#[cfg(feature = "mb3")]
-impl<T> Port<T> {
-    /// Move the handle to its dedicated Embassy task during startup.
-    pub fn into_task(self) -> T {
-        self.handle
-    }
-}
-
 /// Physical interfaces claimed at startup. Clock and pin selection stay in the board crate.
 pub struct Ports {
     pub(crate) motor: Option<Motor>,
     pub(crate) oled: Option<Oled>,
-    /// Active-low panel reset.
-    pub oled_rst: Port<Output<'static>>,
     /// Reader reset polarity depends on the controller.
     pub(crate) rfid_rst: Option<Output<'static>>,
     /// Buffered link to the host.
@@ -43,36 +27,22 @@ pub struct Ports {
     /// Keep TX driven even while the particle sensor only streams data.
     pub(crate) pm_tx: Option<BufferedUartTx<'static>>,
     /// Sensor supply or SET line.
-    pub sensor: Port<Output<'static>>,
+    pub(crate) sensor: Output<'static>,
     /// EEPROM and tag reader, also climate on boards with one shared bus.
     pub(crate) storage: Option<Bus>,
     #[cfg(any(feature = "meb1", feature = "za1"))]
     pub(crate) climate: Option<Bus>,
-    #[cfg(feature = "polled-io")]
     pub(crate) keys: Option<KeyInputs>,
-    #[cfg(feature = "vb4")]
-    pub(crate) buzzer_enable: Output<'static>,
-    #[cfg(feature = "mb3")]
-    /// Rising edge from the touch controller.
-    pub touch_irq: crate::drivers::contacts::TouchInput,
+    pub(crate) speaker: Option<Speaker>,
 
     #[cfg(feature = "polled-io")]
     pub(crate) light: lights::Light,
     #[cfg(feature = "polled-io")]
     pub(crate) _reserved: crate::board::idle::Reserved,
 
-    /// Dedicated touch controller bus.
-    #[cfg(feature = "mb3")]
-    pub touch_i2c: i2c::Bus,
-    #[cfg(feature = "mb3")]
-    /// Fixed-pitch buzzer controlled by the tone task.
-    pub buzzer: crate::drivers::buzzer::Buzzer,
     #[cfg(feature = "mb3")]
     /// Air quality indicators beside the display.
-    pub aqi_leds: lights::AqiLeds,
-    #[cfg(feature = "mb3")]
-    /// Rear panel button sampled independently of touch events.
-    pub button: Input<'static>,
+    pub(crate) aqi_leds: lights::AqiLeds,
     /// PC10 (possible second sensor line) and PB9 (function unknown).
     /// Both stay high for the lifetime of the firmware.
     #[cfg(feature = "mb3")]
@@ -80,9 +50,19 @@ pub struct Ports {
 }
 
 /// GPIO buttons or a touch interrupt, with the optional gesture receiver.
-#[cfg(feature = "polled-io")]
 pub struct KeyInputs {
+    #[cfg(feature = "mb3")]
+    /// Dedicated touch controller bus.
+    pub touch_i2c: i2c::Bus,
+    #[cfg(feature = "mb3")]
+    /// Rising edge from the touch controller.
+    pub touch_irq: crate::drivers::contacts::TouchInput,
+    #[cfg(feature = "mb3")]
+    /// Rear panel button sampled independently of touch events.
+    pub button: Input<'static>,
+    #[cfg(feature = "polled-io")]
     pub(crate) key: crate::drivers::contacts::Line,
+    #[cfg(feature = "polled-io")]
     pub(crate) other_keys: [Option<Input<'static>>; 2],
     #[cfg(feature = "za1")]
     pub(crate) gestures: Serial,
@@ -100,7 +80,6 @@ impl Ports {
     }
 
     /// Move the panel inputs to the sampler.
-    #[cfg(feature = "polled-io")]
     pub fn take_keys(&mut self) -> KeyInputs {
         self.keys.take().expect("key inputs already claimed")
     }

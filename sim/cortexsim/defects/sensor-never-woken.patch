@@ -4,11 +4,7 @@ Fails: supply::meb1::powers_its_sensor_and_motor: the sensor sleeps with the uni
 
 --- a/mcu/apps/purifier/src/runtime/control.rs
 +++ b/mcu/apps/purifier/src/runtime/control.rs
-@@ -240,7 +240,6 @@
-         #[cfg(not(hardware = "mb3"))]
-         {
-             motor::request(&decision);
--            ports.sensor(decision.outputs.sensor);
-             ports.lights(decision.outputs.lights);
-             if let Some(tone) = decision.outputs.tone {
-                 ports.tone(tone.notes(purifier::voice(MODEL)));
+@@ -139,3 +139,2 @@
+         motor::request(&decision);
+-        ports.sensor(decision.outputs.sensor);
+         ports.lights(decision.outputs.lights);

@@ -4,7 +4,7 @@ Fails: panel::muted::{board}: muted key chirped
 
 --- a/mcu/apps/purifier/src/segment_keys.rs
 +++ b/mcu/apps/purifier/src/segment_keys.rs
-@@ -41,3 +41,3 @@
+@@ -50,3 +50,3 @@
          }
 -        accepted && self.settings().buzzer
 +        accepted

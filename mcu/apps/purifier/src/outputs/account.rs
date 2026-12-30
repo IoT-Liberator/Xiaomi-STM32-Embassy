@@ -42,13 +42,13 @@ impl Account {
     /// A second switched on.
     pub(crate) fn second(&mut self, profile: &SpeedProfile, rpm: u16, pm25: Option<u16>) {
         self.seconds = self.seconds.saturating_add(1);
-        if self.seconds < WRITE_EVERY_S {
+        if u32::from(self.seconds) < WRITE_EVERY_S {
             return;
         }
         self.seconds = 0;
         if let Some(stats) = &mut self.stats {
-            stats.running_s = stats.running_s.wrapping_add(WRITE_EVERY_S.into());
-            let volume = profile.volume_at(WRITE_EVERY_S.into(), rpm);
+            stats.running_s = stats.running_s.wrapping_add(WRITE_EVERY_S);
+            let volume = profile.volume_at(WRITE_EVERY_S, rpm);
             stats.volume = stats.volume.wrapping_add(volume);
             stats.pm25_sum = stats.pm25_sum.wrapping_add(pm25.unwrap_or(0).into());
             stats.samples = stats.samples.wrapping_add(1);

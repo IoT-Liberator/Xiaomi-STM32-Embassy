@@ -22,6 +22,21 @@ impl Profile {
         Self { manual, art }
     }
 
+    /// The product selects artwork and speed capabilities together.
+    #[must_use]
+    pub const fn for_product(product: &'static purifier_profiles::wire::Product) -> Self {
+        use crate::art;
+        use purifier_profiles::Hardware;
+        let art = match product.model.hardware() {
+            Hardware::Mb3 => &art::THREE_H,
+            Hardware::Meb1 => &art::ELITE,
+            Hardware::Mb5 => &art::FOUR,
+            Hardware::Vb4 => &art::FOUR_PRO,
+            Hardware::Za1 => &art::SMARTMI,
+        };
+        Self::new(product.speeds.manual_rpm.is_some(), art)
+    }
+
     /// Available modes in panel order. Favorite keeps the selected speed.
     #[must_use]
     pub const fn cycle(self) -> &'static [ModeView] {
@@ -51,5 +66,19 @@ impl Profile {
             .get(self.index(mode) + 1)
             .copied()
             .unwrap_or(ModeView::Sleep)
+    }
+}
+
+/// The same product selects gestures, hardware and the controller's speeds.
+/// Host tests supply a product reference. A firmware's selector is fixed at
+/// compile time so it can discard gestures that no wired key can produce.
+pub trait PanelProfile {
+    /// Immutable product profile for the lifetime of the panel.
+    fn product(&self) -> &'static purifier_profiles::wire::Product;
+}
+
+impl PanelProfile for &'static purifier_profiles::wire::Product {
+    fn product(&self) -> &'static purifier_profiles::wire::Product {
+        self
     }
 }

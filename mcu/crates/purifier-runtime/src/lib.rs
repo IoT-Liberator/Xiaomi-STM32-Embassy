@@ -6,11 +6,15 @@ use core::future::Future;
 use embassy_futures::select::{Either3, Either4, select3, select4};
 use link_service::SupervisorLevels;
 
+mod buffered;
 mod curve_run;
 mod cycle;
 mod fresh_readings;
+#[cfg(target_has_atomic = "32")]
+pub mod motor;
+pub use buffered::{BufferedInputs, Effects};
 pub use curve_run::CurveRun;
-pub use cycle::{Cycle, Effects};
+pub use cycle::{Cycle, Demand};
 
 /// The winning wakeup. A UART win still requires draining the other mailboxes.
 pub type Wake<U, P, T, E> = Either4<U, Either3<P, T, E>, (), ()>;

@@ -1,44 +1,69 @@
-//! I/O borrowed by the control loop between motor and display updates.
+//! Fast physical outputs and transfers of exclusive ownership.
 use super::Ports;
-use crate::drivers::{buzzer, contacts::EVENTS, lights};
-use embassy_stm32::gpio::{Input, Level};
+use crate::drivers::buzzer;
+#[cfg(feature = "polled-io")]
+use {crate::drivers::contacts::EVENTS, embassy_stm32::gpio::Input};
 
 impl Ports {
-    /// OLED reset is active low.
-    pub fn oled_reset(&mut self, asserted: bool) {
-        self.oled_rst.handle.set_level(Level::from(!asserted));
-    }
-
-    /// Lights beside the display, percent of each channel.
-    pub fn lights(&mut self, lamps: [u8; lights::LAMPS]) {
+    /// Apply simultaneous indicator and key levels to the wired PWM channels.
+    pub fn lights(&mut self, lamps: [u8; 5]) {
+        #[cfg(feature = "mb3")]
+        self.aqi_leds.show([lamps[0], lamps[1], lamps[2]]);
+        #[cfg(feature = "polled-io")]
         self.light.show(lamps);
     }
 
-    /// The particle sensor runs while its line is high.
+    /// Drive the configured particle sensor control line.
     pub fn sensor(&mut self, on: bool) {
-        self.sensor.handle.set_level(Level::from(on));
+        self.sensor.set_level(on.into());
     }
 
-    /// Start a tone.
-    pub fn tone(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
-        // It stays high from the first tone on, silent or not.
-        #[cfg(feature = "vb4")]
-        self.buzzer_enable.set_high();
-        buzzer::play(notes);
+    /// Transfer the single buzzer to the tone task.
+    pub fn take_speaker(&mut self) -> Speaker {
+        self.speaker.take().expect("speaker already claimed")
     }
 }
 
+/// A fixed PWM gate or an interrupt-driven note sequencer.
+pub struct Speaker {
+    #[cfg(feature = "vb4")]
+    pub(crate) enable: embassy_stm32::gpio::Output<'static>,
+    #[cfg(feature = "mb3")]
+    pub(crate) gate: buzzer::Buzzer,
+}
+
+impl Speaker {
+    /// A fixed pitch needs a software stop. A sequencer owns its own deadline.
+    pub fn start(&mut self, notes: &'static [purifier_profiles::tone::Note]) -> bool {
+        #[cfg(feature = "mb3")]
+        {
+            self.gate.set(!notes.is_empty());
+            true
+        }
+        #[cfg(feature = "polled-io")]
+        {
+            #[cfg(feature = "vb4")]
+            self.enable.set_high();
+            buzzer::play(notes);
+            false
+        }
+    }
+
+    /// Stop immediately, including any queued timer periods.
+    pub fn stop(&mut self) {
+        #[cfg(feature = "mb3")]
+        self.gate.set(false);
+        #[cfg(feature = "polled-io")]
+        critical_section::with(|_| buzzer::silence());
+    }
+}
+
+#[cfg(feature = "polled-io")]
 impl super::KeyInputs {
-    /// Take one gesture byte on Smartmi. Other products have no such port.
+    /// Take one byte from the gesture receiver.
+    #[cfg(feature = "za1")]
     pub fn gesture_read(&mut self) -> Option<u8> {
-        #[cfg(feature = "za1")]
-        {
-            crate::drivers::io::byte(&mut self.gestures)
-        }
-        #[cfg(not(feature = "za1"))]
-        {
-            None
-        }
+        crate::drivers::io::byte(&mut self.gestures)
     }
 
     /// Active buttons in product ID order. On Elite bit 0 means the

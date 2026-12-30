@@ -95,8 +95,13 @@ impl Stored {
             {
                 out.favorite_rpm = Some(rpm);
             }
-        } else if (favorite as usize) < speeds.favorite_rpm.len() {
-            settings.favorite_level = favorite as u8;
+        } else {
+            // An index owns the whole choice. A nominal RPM sampled from
+            // the controller before decoding must not override this level.
+            out.favorite_rpm = None;
+            if (favorite as usize) < speeds.favorite_rpm.len() {
+                settings.favorite_level = favorite as u8;
+            }
         }
         let raw = read(slots.mode)?;
         let mode = if compound {
@@ -144,15 +149,27 @@ impl Stored {
         }
     }
 
+    /// A valid explicit choice for a previously erased Favorite. A calibrated
+    /// motor can instead supply its exact RPM from the wire calibration table.
+    #[must_use]
+    pub fn favorite_slot(&self, model: Model) -> Option<(usize, u32)> {
+        if !product(model).speeds.accepts(self.settings) {
+            return None;
+        }
+        Some((
+            Layout::new(model).slots().favorite,
+            self.favorite_value(model)?,
+        ))
+    }
+
     /// An explicit SET equal to the control fallback is still the first choice
     /// when the EEPROM slot was erased. Leave all other slots untouched.
     pub fn initialize_favorite(&self, model: Model, image: &mut [u8]) -> bool {
         let layout = Layout::new(model);
         layout.favorite_erased(image)
-            && product(model).speeds.accepts(self.settings)
             && self
-                .favorite_value(model)
-                .is_some_and(|value| layout.write(image, layout.slots().favorite, value))
+                .favorite_slot(model)
+                .is_some_and(|(slot, value)| layout.write(image, slot, value))
     }
 
     /// Apply only settings that changed relative to the last committed snapshot.

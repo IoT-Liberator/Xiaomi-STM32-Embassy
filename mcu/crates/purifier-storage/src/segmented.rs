@@ -9,7 +9,7 @@
 mod filter;
 use core::task::Poll;
 use filter::Format;
-use purifier_core::xmodem::crc;
+use purifier_core::{Setting, xmodem::crc};
 use purifier_profiles::segmented::{DIRECT_FAVORITE_RPM, PropertyLayout};
 
 /// EEPROM and controller operations performed by the same polled owner.
@@ -23,32 +23,57 @@ pub trait Port {
     fn restore_filter(&mut self, seconds: u32);
     /// Return a checkpoint in weighted seconds, or None for unknown usage.
     fn filter_checkpoint(&self, saved: u32) -> Option<u32>;
-    /// False if a live request took ownership during the boot reads.
-    fn can_restore(&self) -> bool;
+    /// False only for a preference already owned by an accepted request.
+    fn can_restore(&self, preference: &Preference) -> bool;
     /// Restore one validated setting through the controller's numeric API.
     fn restore(&mut self, property: (u16, u16), value: u16) -> bool;
     /// Read the latest accepted request, including changes made by the keys.
     fn requested(&self, property: (u16, u16)) -> Option<u16>;
 }
 
+/// Who remembers an accepted request while the EEPROM is being read.
 #[derive(Clone, Copy)]
-struct Field {
+pub enum SettingOwner {
+    /// A shared controller preference, including either Favorite encoding.
+    Controller(Setting),
+    /// The panel owns its temperature scale.
+    TemperatureUnit,
+}
+
+/// One validated preference in the board's sparse record map.
+#[derive(Clone, Copy)]
+pub struct Preference {
+    /// Owner of the corresponding live setting.
+    pub owner: SettingOwner,
     address: u16,
-    property: (u16, u16),
-    width: usize,
+    property: (u8, u8),
+    width: u8,
     min: u16,
     max: u16,
 }
 
-impl Field {
-    const fn new(address: u16, property: (u16, u16), width: usize, min: u16, max: u16) -> Self {
+impl Preference {
+    const fn new(
+        address: u16,
+        property: (u8, u8),
+        owner: SettingOwner,
+        width: u8,
+        min: u16,
+        max: u16,
+    ) -> Self {
         Self {
+            owner,
             address,
             property,
             width,
             min,
             max,
         }
+    }
+
+    /// Numeric MIoT address of the stored preference.
+    pub fn property(self) -> (u16, u16) {
+        (u16::from(self.property.0), u16::from(self.property.1))
     }
 
     fn accepts(self, value: u16) -> bool {
@@ -69,41 +94,44 @@ impl Field {
             }
             _ => return None,
         };
-        (bytes.len() == self.width && self.accepts(value)).then_some(value)
+        (bytes.len() == usize::from(self.width) && self.accepts(value)).then_some(value)
     }
 
     fn encode(self, value: u16, bytes: &mut [u8]) {
         if self.width == 1 {
             bytes[0] = value as u8;
         } else {
-            let (payload, checksum) = bytes.split_at_mut(self.width - 2);
+            let (payload, checksum) = bytes.split_at_mut(usize::from(self.width) - 2);
             payload.copy_from_slice(&value.to_le_bytes()[..payload.len()]);
             checksum.copy_from_slice(&crc(payload).to_le_bytes());
         }
     }
 }
 
-// Offset, numeric property, total record size, minimum and maximum.
+use SettingOwner::{Controller, TemperatureUnit};
+
+// Offset, numeric property, owner, total record size, minimum and maximum.
 // The sparse maps exclude the filter counters and all unidentified fields.
-const DIRECT_RPM: &[Field] = &[
-    Field::new(0x20, (6, 1), 3, 0, 1), // buzzer
-    Field::new(0x60, (7, 2), 3, 0, 8), // brightness
-    Field::new(0xa0, (2, 4), 3, 0, 2), // mode
-    Field::new(
+const DIRECT_RPM: &[Preference] = &[
+    Preference::new(0x20, (6, 1), Controller(Setting::Buzzer), 3, 0, 1),
+    Preference::new(0x60, (7, 2), Controller(Setting::Brightness), 3, 0, 8),
+    Preference::new(0xa0, (2, 4), Controller(Setting::Mode), 3, 0, 2),
+    Preference::new(
         0x100,
         (9, 3),
+        Controller(Setting::Favorite),
         4,
         *DIRECT_FAVORITE_RPM.start() as u16,
         *DIRECT_FAVORITE_RPM.end() as u16,
     ),
 ];
-const INDEXED: &[Field] = &[
-    Field::new(0x0b, (2, 4), 1, 0, 2),   // mode
-    Field::new(0x0c, (6, 1), 1, 0, 1),   // buzzer
-    Field::new(0x11, (13, 2), 1, 0, 2),  // brightness
-    Field::new(0x12, (9, 11), 1, 0, 14), // Favorite level
-    Field::new(0x15, (8, 1), 1, 0, 1),   // child lock
-    Field::new(0x18, (14, 1), 1, 1, 2),  // temperature unit
+const INDEXED: &[Preference] = &[
+    Preference::new(0x0b, (2, 4), Controller(Setting::Mode), 1, 0, 2),
+    Preference::new(0x0c, (6, 1), Controller(Setting::Buzzer), 1, 0, 1),
+    Preference::new(0x11, (13, 2), Controller(Setting::Brightness), 1, 0, 2),
+    Preference::new(0x12, (9, 11), Controller(Setting::Favorite), 1, 0, 14),
+    Preference::new(0x15, (8, 1), Controller(Setting::ChildLock), 1, 0, 1),
+    Preference::new(0x18, (14, 1), TemperatureUnit, 1, 1, 2),
 ];
 
 #[derive(Clone, Copy)]
@@ -125,7 +153,7 @@ enum Phase {
 /// A failed transfer or verification keeps the controller volatile until
 /// the next boot. Never rewrite a value whose programming outcome is unknown.
 pub struct Records {
-    fields: &'static [Field],
+    fields: &'static [Preference],
     confirmed: [u16; INDEXED.len()],
     bytes: [u8; 6],
     filter: Format,
@@ -174,10 +202,10 @@ impl Records {
         matches!(self.phase, Phase::Track)
     }
 
-    // A transfer failure stops all writes. An invalid preference, or a
-    // request during boot, leaves independent filter accounting available.
-    fn skip_preferences(&mut self, invalid: bool) {
-        self.invalid = invalid;
+    // A transfer failure stops all writes. An invalid preference still
+    // leaves independent filter accounting available.
+    fn reject_preferences(&mut self) {
+        self.invalid = true;
         self.preferences = false;
         self.cursor = 0;
         self.phase = Phase::Track;
@@ -239,7 +267,7 @@ impl Records {
         }
         let field = self.fields[self.cursor];
         let saved = &mut self.confirmed[self.cursor];
-        let bytes = &mut self.bytes[..field.width];
+        let bytes = &mut self.bytes[..usize::from(field.width)];
         match self.phase {
             Phase::ReadFilter | Phase::VerifyFilter | Phase::WriteFilter | Phase::ConfirmFilter => {
                 self.filter_step(port)
@@ -250,7 +278,7 @@ impl Records {
                 };
                 let Some(value) = field.decode(bytes).filter(|_| ok) else {
                     if ok && !matches!(self.phase, Phase::Confirm(_)) {
-                        self.skip_preferences(true);
+                        self.reject_preferences();
                     } else {
                         self.phase = Phase::Held;
                     }
@@ -267,20 +295,16 @@ impl Records {
                         self.phase = Phase::Track;
                         self.advance(Phase::Track);
                     }
-                    Phase::Verify => self.skip_preferences(true),
+                    Phase::Verify => self.reject_preferences(),
                     _ => self.phase = Phase::Held,
                 }
             }
             Phase::Restore => {
-                if !port.can_restore() {
-                    self.skip_preferences(false);
-                    return false;
-                }
                 // No I²C here. Finish this small group before returning to
                 // the key scanner or radio. A live command must never land
                 // between the mode and its Favorite value.
                 for (field, value) in self.fields.iter().zip(self.confirmed) {
-                    if !port.restore(field.property, value) {
+                    if port.can_restore(field) && !port.restore(field.property(), value) {
                         self.phase = Phase::Held;
                         return false;
                     }
@@ -289,7 +313,7 @@ impl Records {
                 return true;
             }
             Phase::Track => {
-                if let Some(value) = port.requested(field.property)
+                if let Some(value) = port.requested(field.property())
                     && value != *saved
                     && field.accepts(value)
                 {

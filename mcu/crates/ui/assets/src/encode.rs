@@ -3,7 +3,7 @@
 use crate::image::{Image, gray4};
 use std::fmt::Write;
 
-fn encode(mut pixels: &[u8]) -> Vec<u8> {
+pub fn encode(mut pixels: &[u8]) -> Vec<u8> {
     let mut nibbles = Vec::new();
     while let Some(&v) = pixels.first() {
         let limit = if v == 0 { 15 } else { 19 };
@@ -23,8 +23,7 @@ fn encode(mut pixels: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-pub fn pixels(out: &mut String, image: &Image) {
-    let bytes = encode(&image.data);
+pub fn write_pixels(out: &mut String, bytes: &[u8]) {
     out.push_str("Pixels(&[");
     for (i, byte) in bytes.iter().enumerate() {
         if i != 0 {
@@ -44,7 +43,7 @@ pub fn bitmap(out: &mut String, name: &str, mut image: Image) {
         image.width, image.height
     )
     .unwrap();
-    pixels(out, &image);
+    write_pixels(out, &encode(&image.data));
     out.push_str(" };\n");
 }
 
@@ -67,7 +66,7 @@ mod tests {
     #[test]
     fn spaces_need_no_payload() {
         let mut rendered = String::new();
-        pixels(&mut rendered, &Image::canvas().crop().2);
+        write_pixels(&mut rendered, &encode(&Image::canvas().crop().2.data));
         assert_eq!(rendered, "Pixels(&[])");
     }
 }

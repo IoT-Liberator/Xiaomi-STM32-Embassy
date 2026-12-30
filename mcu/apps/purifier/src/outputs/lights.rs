@@ -21,11 +21,25 @@ const ELITE_LIGHT: [[u8; 3]; 6] = [
 
 /// The lights beside the display: the colour of the air, and on Elite and Smartmi the
 /// keys. `on`: the unit runs and has no motor fault. `band`: the common air-quality band.
-pub(crate) fn lights(model: Model, on: bool, brightness: u8, band: Option<u8>) -> [u8; LAMPS] {
+pub(crate) fn lights(
+    model: Model,
+    on: bool,
+    brightness: u8,
+    band: Option<u8>,
+    single: (Option<u8>, u8),
+) -> [u8; LAMPS] {
     let level = brightness.min(2);
     let band = band.filter(|_| on && level > 0).map(usize::from);
     match outputs(model).indicators {
-        Indicators::SeparateTask => [0; LAMPS],
+        Indicators::ThreeColour => {
+            let mut duty = [0; LAMPS];
+            if let Some(channel) = single.0
+                && let Some(lamp) = duty.get_mut(usize::from(channel))
+            {
+                *lamp = single.1;
+            }
+            duty
+        }
         Indicators::TwoColour => {
             let [green, red] = band
                 .and_then(|band| {

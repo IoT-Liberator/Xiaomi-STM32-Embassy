@@ -12,6 +12,8 @@ use super::profile::{
 pub const MB4: BoardProfile = BoardProfile {
     key_layout: KeyLayout::Combined,
     speeds: &purifier_profiles::MB4,
+    motor_limits: &purifier_profiles::motor::MB4_LIMITS,
+    pulses_per_rev: 15,
     protocol: &segmented::MB4,
     particle_enable: Some(Pa(8)),
     held_low: Some(Pb(2)),

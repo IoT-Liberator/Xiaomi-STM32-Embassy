@@ -158,38 +158,82 @@ fn exercise(id: &str) {
     assert_eq!(noisy.ee.borrow().write_cycles, 0);
 }
 
-// Delay one visit to each I²C read inside its 10 ms deadline. The EEPROM
-// supplies correct values every time, but the power key is released while
-// the restore is still in progress. This distinguishes the user's live
-// request from the saved Sleep mode, locked keys and muted buzzer.
+// Two real key sequences during the double read. Power is never stored.
+// A second short press selects Sleep over a saved Favorite. Untouched
+// preferences and the Favorite speed must be restored in either case.
 profile_tests!(boot_race);
 fn boot_race(id: &str) {
-    let mut b = start(id);
-    b.ee.borrow_mut().load(&fixture(indexed(id)));
-    b.set_key(0, true);
-    for expected in 1..=6 {
-        let deadline = b.mcu.ns() + 10_000_000;
-        while b.ee.borrow().reads < expected || b.mcu.cpu.it_n != 0 || b.mcu.cpu.ipsr != 0 {
-            let at = b.mcu.ns() + 5_000;
-            assert!(at < deadline, "no EEPROM read {expected}");
-            assert_eq!(b.run_until_ns(at), super::Stop::Reached);
+    for select_sleep in [true, false] {
+        let mut b = start(id);
+        let mut expected = fixture(indexed(id));
+        if select_sleep {
+            if indexed(id) {
+                expected[11] = 2;
+            } else {
+                expected[160..163].copy_from_slice(&[2, 66, 32]);
+            }
         }
-        assert_eq!(b.ee.borrow().reads, expected);
-        let saved = b.mcu.cpu.regs;
-        b.mcu.cpu.regs.r[15] = 0x0800_0101;
-        run(&mut b, 6);
-        b.mcu.cpu.regs = saved;
+        b.ee.borrow_mut().load(&expected);
+        b.set_key(0, true);
+        let mode_key = usize::from(id != "mb4");
+        for count in 1..=10 {
+            let deadline = b.mcu.ns() + 10_000_000;
+            while b.ee.borrow().reads < count || b.mcu.cpu.it_n != 0 || b.mcu.cpu.ipsr != 0 {
+                let at = b.mcu.ns() + 5_000;
+                assert!(at < deadline, "no EEPROM read {count}");
+                assert_eq!(b.run_until_ns(at), super::Stop::Reached);
+            }
+            assert_eq!(b.ee.borrow().reads, count);
+            if count == 6 && select_sleep {
+                b.set_key(mode_key, true);
+            }
+            // Defer one foreground I²C visit per read, inside its 10 ms
+            // deadline. Five visits span a debounced short press.
+            let saved = b.mcu.cpu.regs;
+            b.mcu.cpu.regs.r[15] = 0x0800_0101;
+            run(&mut b, 8);
+            b.mcu.cpu.regs = saved;
+            if count == 5 {
+                b.set_key(0, false);
+            }
+        }
+        b.set_key(mode_key, false);
+        run(&mut b, 3000);
+        let actual = reply(&mut b, "get_properties 2 1 2 4 6 1 8 1");
+        assert_eq!(
+            actual,
+            if indexed(id) {
+                "result 2 1 0 true 2 4 0 1 6 1 0 false 8 1 0 true"
+            } else {
+                "result 2 1 0 true 2 4 0 1 6 1 0 false 8 1 0 false"
+            },
+            "live setting overwritten on boot or untouched preferences lost (mode key: {select_sleep})"
+        );
+        if indexed(id) {
+            ask(
+                &mut b,
+                "get_properties 9 11 13 2 14 1",
+                "result 9 11 0 7 13 2 0 1 14 1 0 2",
+            );
+        } else {
+            ask(
+                &mut b,
+                "get_properties 9 3 7 2",
+                "result 9 3 0 1641 7 2 0 6",
+            );
+        }
+        assert_eq!(b.fan.borrow().run_episodes, 1);
+        assert_eq!(
+            b.ee.borrow().reads,
+            read_count(id) + u64::from(select_sleep)
+        );
+        assert_eq!(b.ee.borrow().write_cycles, u64::from(select_sleep));
+        assert_eq!(
+            b.ee.borrow().image(),
+            fixture(indexed(id)),
+            "changed unrelated bytes"
+        );
     }
-    b.set_key(0, false);
-    run(&mut b, 3000);
-    assert_eq!(b.ee.borrow().reads, read_count(id));
-    assert_eq!(
-        reply(&mut b, "get_properties 2 4 6 1 8 1"),
-        "result 2 4 0 0 6 1 0 true 8 1 0 false",
-        "live setting overwritten on boot"
-    );
-    assert_eq!(b.fan.borrow().run_episodes, 1);
-    assert_eq!(b.ee.borrow().data_writes, 0);
 }
 
 fn with_image(id: &str, image: &[u8]) -> ProductBoard {

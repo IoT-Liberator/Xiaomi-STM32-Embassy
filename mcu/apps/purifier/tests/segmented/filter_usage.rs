@@ -57,7 +57,7 @@ fn the_two_filter_domains_keep_their_own_rounding_and_units() {
 fn wear_follows_drive_and_checkpoints_do_not_rewrite_each_tick() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(profile);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         unit.restore_filter(3599);
         for ms in 0..=1200 {
             inputs.drive_hz(&mut unit, ms, (ms / 2) % 2 == 0);

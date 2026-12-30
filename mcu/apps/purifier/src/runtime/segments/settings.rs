@@ -4,15 +4,15 @@
 //! sleeps in the control loop. A bus fault leaves the settings volatile.
 use super::registers::{RCC, alternate_function, open_drain, read, update, write};
 use core::task::Poll;
-use miot_session::{Properties, Value};
-use purifier::{Appliance, SegmentPanel};
+use miot_session::{Properties, Reports, Value};
+use purifier::{Appliance, Numeric};
 use purifier_boards::{BoardProfile, I2cBus};
-use purifier_storage::segmented::{Port, Records};
+use purifier_storage::segmented::{Port, Preference, Records, SettingOwner};
 
 pub struct Memory {
     records: Records,
     bus: Bus,
-    next_sample: u64,
+    last_sample: u32,
 }
 
 impl Memory {
@@ -20,33 +20,42 @@ impl Memory {
         Self {
             records: Records::new(board.protocol.properties),
             bus: Bus::new(board.eeprom),
-            next_sample: 0,
+            last_sample: u32::MAX,
         }
     }
 
-    /// True exactly once after a successful boot restore.
-    pub fn step(&mut self, now: u64, unit: &mut Appliance<SegmentPanel>) -> bool {
+    /// Merge verified settings into the live unit and its report baseline.
+    pub fn step(
+        &mut self,
+        now: u64,
+        unit: &mut Appliance<Numeric>,
+        reports: &mut Reports<Appliance<Numeric>>,
+    ) {
+        // Only the low ticks are needed for equality and short elapsed
+        // intervals. Wrapping subtraction also covers tick rollover.
+        let now = now as u32;
         // Sample one setting per millisecond. Pending bus traffic proceeds
         // on every pass, including the read-back of a changed setting.
         if self.records.tracking() {
-            if now < self.next_sample {
-                return false;
+            if now == self.last_sample {
+                return;
             }
-            self.next_sample = now + 1;
+            self.last_sample = now;
         }
-        let restored = self.records.step(&mut Owner {
+        self.records.step(&mut Owner {
             now,
             unit,
+            reports,
             bus: &mut self.bus,
         });
         unit.set_storage_fault(self.records.faulted());
-        restored
     }
 }
 
 struct Owner<'a> {
-    now: u64,
-    unit: &'a mut Appliance<SegmentPanel>,
+    now: u32,
+    unit: &'a mut Appliance<Numeric>,
+    reports: &'a mut Reports<Appliance<Numeric>>,
     bus: &'a mut Bus,
 }
 
@@ -67,8 +76,11 @@ impl Port for Owner<'_> {
         self.unit.filter_checkpoint(saved)
     }
 
-    fn can_restore(&self) -> bool {
-        self.unit.can_restore_settings()
+    fn can_restore(&self, preference: &Preference) -> bool {
+        match preference.owner {
+            SettingOwner::Controller(setting) => self.unit.can_restore_setting(setting),
+            SettingOwner::TemperatureUnit => self.unit.can_restore_unit(),
+        }
     }
 
     fn restore(&mut self, (s, p): (u16, u16), value: u16) -> bool {
@@ -77,7 +89,13 @@ impl Port for Owner<'_> {
         } else {
             Value::Int(i32::from(value))
         };
-        self.unit.write_numeric(s, p, value).is_ok()
+        if self.unit.write_numeric(s, p, value).is_err() {
+            return false;
+        }
+        self.reports.restore_baseline(|snapshot| {
+            let _ = snapshot.write_numeric(s, p, value);
+        });
+        true
     }
 
     fn requested(&self, (s, p): (u16, u16)) -> Option<u16> {
@@ -101,6 +119,7 @@ const ERRORS: u32 = (1 << 4) | (1 << 8) | (1 << 9) | (1 << 10);
 
 enum Phase {
     Idle,
+    Programming,
     Send(usize),
     Receive(usize),
     Stop,
@@ -110,7 +129,7 @@ struct Bus {
     base: u32,
     address: u32,
     phase: Phase,
-    deadline: u64,
+    started: u32,
 }
 
 impl Bus {
@@ -137,15 +156,18 @@ impl Bus {
             base,
             address: u32::from(route.addresses[0]) << 1,
             phase: Phase::Idle,
-            deadline: 0,
+            started: 0,
         }
     }
 
-    fn transfer(&mut self, now: u64, offset: u16, data: &[u8], out: &mut [u8]) -> Poll<bool> {
+    fn transfer(&mut self, now: u32, offset: u16, data: &[u8], out: &mut [u8]) -> Poll<bool> {
         let base = self.base;
         let send_len = 2 + data.len();
-        if matches!(self.phase, Phase::Idle) {
-            if now >= self.deadline {
+        let elapsed = now.wrapping_sub(self.started);
+        if matches!(self.phase, Phase::Idle | Phase::Programming) {
+            // Following a page write allow five full milliseconds after
+            // STOP, plus the remainder of the current tick.
+            if matches!(self.phase, Phase::Idle) || elapsed >= 6 {
                 // A random read needs a repeated START after the address.
                 let end = if out.is_empty() { AUTO_END } else { 0 };
                 write(
@@ -153,12 +175,12 @@ impl Bus {
                     self.address | START | end | (send_len as u32) << 16,
                 );
                 self.phase = Phase::Send(0);
-                self.deadline = now + 10;
+                self.started = now;
             }
             return Poll::Pending;
         }
         let status = read(base + 0x18);
-        if status & ERRORS != 0 || now >= self.deadline {
+        if status & ERRORS != 0 || elapsed >= 10 {
             write(base, 0);
             return Poll::Ready(false);
         }
@@ -193,10 +215,12 @@ impl Bus {
             }
             Phase::Stop if status & STOP != 0 => {
                 write(base + 0x1c, STOP);
-                self.phase = Phase::Idle;
-                // The modeled EEPROM needs 5 ms after STOP. Allow the
-                // remainder of this partial millisecond before counting.
-                self.deadline = if out.is_empty() { now + 6 } else { now };
+                self.phase = if out.is_empty() {
+                    Phase::Programming
+                } else {
+                    Phase::Idle
+                };
+                self.started = now;
                 return Poll::Ready(true);
             }
             _ => {}

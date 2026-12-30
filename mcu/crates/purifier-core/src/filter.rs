@@ -36,6 +36,39 @@ impl Wear {
         })
     }
 }
+
+/// Deadline for one full second of applied motor drive. A stop cancels
+/// the unfinished second. Neither power intent nor a radio refresh counts.
+#[derive(Default)]
+pub struct WearClock {
+    since: Option<u32>,
+}
+
+impl WearClock {
+    /// Start with the drive stopped.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { since: None }
+    }
+
+    /// The low word of the millisecond clock suffices for a one-second
+    /// interval. The supervisor stops a stalled control loop within 20 ms.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn due(&mut self, now_ms: u64, applied: bool) -> bool {
+        if !applied {
+            self.since = None;
+            return false;
+        }
+        let now = now_ms as u32;
+        let since = self.since.get_or_insert(now);
+        if now.wrapping_sub(*since) < 1000 {
+            return false;
+        }
+        *since = since.wrapping_add(1000);
+        true
+    }
+}
+
 /// Reported filter life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FilterLife {
@@ -84,7 +117,12 @@ impl FilterAccount {
             max_hours,
         }
     }
-    /// Accounts for one running second using the 3H v17 coefficients.
+    /// Replace the lifetime independently of the fractional usage counter.
+    pub fn set_max_hours(&mut self, hours: u32) {
+        self.max_hours = Self::from_stored(0, hours).max_hours;
+    }
+
+    /// Account for one running second with the common wear weights.
     pub fn second(&mut self, wear: Wear) {
         self.weighted_second(wear.half_seconds());
     }

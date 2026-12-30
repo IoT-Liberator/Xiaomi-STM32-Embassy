@@ -82,8 +82,7 @@ macro_rules! pinout {
         pub(crate) use pac::$tone_timer as BUZZER_TIMER;
         pub(crate) const FAN_TRIGGER: pac::timer::vals::Ts = pac::timer::vals::Ts::$trigger;
         pub(crate) use peripherals::$pwm as FanPin;
-        #[cfg(feature = "polled-io")]
-        /// Reference layout for the bootloader of this board.
+        /// Reference wiring for the display and loader of this board.
         pub(crate) const REFERENCE: purifier_models::Model = purifier_profiles::wire::$profile.model;
         pub(crate) use crate::timing::$profile as CLOCKS;
         pub(crate) use purifier_profiles::motor::$profile as MOTOR;

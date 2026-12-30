@@ -43,7 +43,10 @@ cargo test --locked --manifest-path ../../../Cargo.toml -p purifier-ui
   each character set. Each glyph keeps its advance after blank borders are
   cropped. FreeType autohinting uses the Normal target at 11 px for the
   shared label face and Light at every other size. Both retain grayscale
-  antialiasing. The [text tests](../tests/text.rs) exercise character coverage.
+  antialiasing. Each font stores one byte-aligned stream of glyphs. The
+  generator checks that each Unicode scalar and byte offset fits in 16 bits.
+  Drawing stops at the glyph's width and height. The [text tests](../tests/text.rs)
+  exercise character coverage, including unsupported non-BMP characters.
 - [Icons](src/icons.rs) composes [source layers](icons/) with text,
   coverage masks, alert badges and diagonal strokes. Some layers supply
   just part of an icon. For example, the speaker drawings contain the

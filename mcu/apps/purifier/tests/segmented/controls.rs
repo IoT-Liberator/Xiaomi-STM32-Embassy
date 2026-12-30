@@ -3,12 +3,7 @@ use super::*;
 
 /// Drive each control pass with a fresh frame, covering the 60 s mean and
 /// the 35.2 s worst-case downward ramp before inspecting a settled speed.
-fn hold_particles(
-    inputs: &mut PolledInputs,
-    unit: &mut Appliance<SegmentPanel>,
-    now: &mut u64,
-    pm: u16,
-) {
+fn hold_particles(inputs: &mut Polling, unit: &mut Appliance<Numeric>, now: &mut u64, pm: u16) {
     for _ in 0..1000 {
         *now += 100;
         unit.particles(Some((*now, pm)));
@@ -51,7 +46,7 @@ fn pm_sweeps_in_both_directions() {
         (&RMB1, true, 15, 358),
     ] {
         let mut unit = running(profile);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         let mut now = 0;
         hold_particles(&mut inputs, &mut unit, &mut now, 74);
         assert_eq!(unit.clock_hz(now, &mut inputs), expected_74_hz);
@@ -79,7 +74,7 @@ fn pm_sweeps_in_both_directions() {
 fn favorite_range_and_rejected_writes() {
     for profile in [&MB4, &MB4A] {
         let mut unit = running(profile);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         unit.write_numeric(2, 4, Int(2)).unwrap();
         for (rpm, hz) in [(300, 75), (1300, 325), (2000, 500), (2200, 550)] {
             unit.write_numeric(9, 3, Int(rpm)).unwrap();
@@ -92,7 +87,7 @@ fn favorite_range_and_rejected_writes() {
         assert_eq!(unit.read_numeric(2, 2), Ok(Text("null")));
         assert_eq!(unit.read_numeric(3, 1), Err(-4005));
     }
-    let mut inputs = PolledInputs::new(false);
+    let mut inputs = Polling::new(false);
     let mut unit = running(&RMB1);
     unit.write_numeric(2, 4, Int(2)).unwrap();
     for (i, hz) in [
@@ -112,7 +107,7 @@ fn favorite_range_and_rejected_writes() {
 fn interlocks_take_priority_over_lock_and_remote_commands() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(profile);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         unit.set_cloud(true);
         unit.write_numeric(8, 1, Bool(true)).unwrap();
         let settings = unit.settings();
@@ -137,7 +132,7 @@ fn interlocks_take_priority_over_lock_and_remote_commands() {
 fn only_a_new_feedback_edge_renews_the_running_deadline() {
     for board in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(board);
-        let mut inputs = PolledInputs::new(true);
+        let mut inputs = Polling::new(true);
         inputs.drive_hz(&mut unit, 100, true);
         inputs.drive_hz(&mut unit, 101, false);
         inputs.drive_hz(&mut unit, 6000, true);
@@ -207,7 +202,7 @@ fn an_interlock_ends_the_temporary_display_wake() {
 fn a_key_pressed_behind_an_open_contact_is_not_a_restart() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(profile);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         unit.contact(true);
         unit.sample_keys(100, [true, false]);
         unit.contact(false);
@@ -224,7 +219,7 @@ fn a_key_pressed_behind_an_open_contact_is_not_a_restart() {
 fn filter_life_starts_volatile_and_only_the_lite_accepts_reset() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut unit = Appliance::with_segments(profile);
-        let filter = |u: &Appliance<SegmentPanel>| [1, 3, 4].map(|p| u.read_numeric(4, p));
+        let filter = |u: &Appliance<Numeric>| [1, 3, 4].map(|p| u.read_numeric(4, p));
         if profile == &RMB1 {
             assert_eq!(filter(&unit), [Ok(Int(0)), Ok(Int(1000)), Ok(Int(0))]);
             assert_eq!(unit.write_numeric(4, 3, Int(15)), Err(-4002));
@@ -246,7 +241,7 @@ fn filter_life_starts_volatile_and_only_the_lite_accepts_reset() {
 fn feedback_follows_the_rotor_across_power_transitions() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(profile);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         unit.sample_feedback(0, 0);
         unit.sample_feedback(1000, 0);
         assert_eq!(unit.read_numeric(9, 1), Ok(Int(0)));
@@ -265,7 +260,7 @@ fn feedback_follows_the_rotor_across_power_transitions() {
 fn reported_particle_warmup_never_enters_control_or_hides_expiry() {
     for (profile, ms) in [(&MB4, 22_120), (&MB4A, 12_220)] {
         let mut unit = running(profile);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         for now in (100..ms).step_by(100) {
             unit.particles(Some((now, 74)));
             unit.sample_feedback(now, 0);
@@ -296,7 +291,7 @@ fn switching_particle_sensors_replaces_both_auto_inputs() {
         (&RMB1, 234, 384, 474),
     ] {
         let mut unit = running(board);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         let mut now = 0;
         for (kind, status, expected) in [
             (Kind::H44, 0xf1, derived),

@@ -5,7 +5,7 @@ use super::*;
 fn only_polled_commands_are_accepted_and_updates_remain_unavailable() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut unit = Appliance::with_segments(profile);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         let mut link = Link::new(unit.identity());
         assert!(receive(&mut link, &mut unit, 0, b"down set_properties 2 1 true\r").is_none());
         assert_eq!(unit.clock_hz(0, &mut inputs), 0);
@@ -63,7 +63,7 @@ fn radio_region_and_countdown_do_not_authorize_a_restart() {
     assert_eq!(unit.write_numeric(11, 4, Int(65536)), Err(-4005));
     for (profile, service, interval) in [(&MB4, 9, 2), (&MB4A, 9, 2), (&RMB1, 11, 10)] {
         let mut unit = Appliance::with_segments(profile);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         unit.sample_feedback(0, 0);
         unit.write_numeric(service, 4, Int(123)).unwrap();
         unit.sample_feedback(interval * 1000, 0);
@@ -83,7 +83,7 @@ fn the_particle_extension_tracks_the_installed_sensor_and_expires_with_the_link(
     use miot_session::{code, numeric};
     for board in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(board);
-        let mut inputs = PolledInputs::new(false);
+        let mut inputs = Polling::new(false);
         unit.sample_feedback(10, 0);
         let mut confirmed = unit.clone();
         let mut reports = miot_session::Reports::new(&confirmed);

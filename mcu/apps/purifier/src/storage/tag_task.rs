@@ -1,7 +1,7 @@
 //! One reader task for the filter tag. The filter account requests a scan
 //! after closing the door and when a write is due. Only the matching tag
 //! in the same closed-door interval may receive the pending write.
-//! The 3H additionally binds the tag to the counter stored in its EEPROM.
+//! The optional EEPROM mirror consumes reconciled records in filter.rs.
 use core::cell::Cell;
 use embassy_stm32::gpio::Output;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
@@ -12,7 +12,7 @@ use embedded_hal_async::i2c::I2c;
 use super::{INFO_PAGE, USE_PAGE};
 use purifier_sensors::rfid::{self, TagRead, Update, WriteIntent, WriteStatus};
 /// The latest read, for the filter account.
-pub static TAG: Signal<CriticalSectionRawMutex, TagRead> = Signal::new();
+static TAG: Signal<CriticalSectionRawMutex, TagRead> = Signal::new();
 #[derive(Clone, Copy)]
 struct Scan {
     generation: u32,
@@ -20,7 +20,6 @@ struct Scan {
     pending: Option<Update>,
     retrying: bool,
     enabled: bool,
-    #[cfg(hardware = "mb3")]
     latest: Option<TagRead>,
     /// A valid counter was read in this closed-door interval.
     known: bool,
@@ -30,19 +29,16 @@ static SCAN: Mutex<CriticalSectionRawMutex, Cell<Scan>> = Mutex::new(Cell::new(S
     pending: None,
     retrying: false,
     enabled: true,
-    #[cfg(hardware = "mb3")]
     latest: None,
     known: false,
 }));
 
 /// A tag with a readable use counter from the current closed-door period.
-#[cfg(hardware = "mb3")]
 pub fn latest() -> Option<TagRead> {
     observed().filter(|tag| tag.use_s.is_some())
 }
 
 /// Tag telemetry may include an identity whose use page could not be read.
-#[cfg(hardware = "mb3")]
 pub fn observed() -> Option<TagRead> {
     SCAN.lock(|scan| scan.get().latest)
 }
@@ -57,7 +53,6 @@ pub fn invalidate() {
                 enabled: false,
                 pending: None,
                 retrying: false,
-                #[cfg(hardware = "mb3")]
                 latest: None,
                 known: false,
             });
@@ -65,8 +60,6 @@ pub fn invalidate() {
         scan.enabled
     });
     if invalidated {
-        #[cfg(hardware = "mb3")]
-        super::filter::cancel_tag_command();
         TAG.reset();
         MISSING.reset();
     }
@@ -103,25 +96,11 @@ fn schedule(target: Option<([u8; 7], u32)>, intent: WriteIntent) {
     });
 }
 
-/// A periodic wake must not re-enable a reader disabled by an open door.
-#[cfg(hardware = "mb3")]
-pub(super) fn write_now(target: Option<([u8; 7], u32)>, intent: WriteIntent) {
-    if SCAN.lock(|slot| slot.get().enabled) {
-        schedule(target, intent);
-        READ_NOW.signal(());
-    }
-}
-
 static MISSING: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// The control task alone changes the account. A fresh request supersedes
 /// a pending write if the host adjusts the hours during a scan.
-#[cfg(not(hardware = "mb3"))]
-pub(crate) fn update(app: &mut purifier::Appliance, open: bool) {
-    if open {
-        invalidate();
-        return;
-    }
+pub(crate) fn read(app: &mut purifier::Appliance) {
     if MISSING.try_take().is_some() && !app.tag_known() {
         app.tag_missing();
     }
@@ -141,7 +120,11 @@ pub(crate) fn update(app: &mut purifier::Appliance, open: bool) {
             app.tag_missing();
         }
     }
-    if app.take_scan() {
+}
+
+/// The control pass has processed operations in the current door interval.
+pub(crate) fn submit(app: &mut purifier::Appliance, open: bool) {
+    if !open && app.take_scan() {
         schedule(app.pending_tag_write(), app.tag_write_intent());
         app.tag_written();
         request_read();
@@ -349,7 +332,6 @@ fn same_scan(generation: u32) -> bool {
 fn publish(tag: TagRead) {
     SCAN.lock(|scan| {
         scan.set(Scan {
-            #[cfg(hardware = "mb3")]
             latest: Some(tag),
             known: tag.use_s.is_some(),
             ..scan.get()
@@ -358,7 +340,6 @@ fn publish(tag: TagRead) {
 }
 
 fn lose_read() {
-    #[cfg(hardware = "mb3")]
     SCAN.lock(|scan| {
         scan.set(Scan {
             latest: None,

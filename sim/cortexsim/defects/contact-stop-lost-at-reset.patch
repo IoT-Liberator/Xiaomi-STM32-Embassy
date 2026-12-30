@@ -5,7 +5,7 @@ Fails: {board}::a_contact_edge_before_the_motor_tick_survives_reset: stale ON re
 --- a/mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs
 +++ b/mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs
 @@ -48,3 +48,3 @@
- pub(crate) fn note_contact_stop() {
+ pub fn note_contact_stop() {
 -    keep(CONTACT_STOP, POWER_CANCELLED);
 +    keep(CONTACT_STOP, 0);
  }

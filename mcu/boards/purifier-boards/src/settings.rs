@@ -2,11 +2,6 @@
 //! Pin assignments are in board/mb3.rs. Speed tables come from purifier-profiles.
 /// OLED SPI clock, as stock.
 pub const OLED_SPI_HZ: u32 = crate::timing::MB3.apb1 / crate::timing::MB3.spi_div;
-/// OLED reset pulse and the wait after it, in milliseconds: well above the controller's
-/// minimum (100 µs low, then ready).
-pub const OLED_RESET_MS: u64 = 1;
-/// Wait after releasing the OLED reset before the first command, in milliseconds.
-pub const OLED_RESET_WAIT_MS: u64 = 10;
 /// Debounce and hold times of the rear button.
 pub const BUTTON: purifier_core::button::ButtonConfig = purifier_core::button::ButtonConfig {
     debounce_ms: 30,
@@ -14,10 +9,6 @@ pub const BUTTON: purifier_core::button::ButtonConfig = purifier_core::button::B
 };
 /// Fixed pitch of the panel acknowledgement, shared by the OLED boards.
 pub const BUZZER_TONE_HZ: u32 = purifier_profiles::tone::KEY_CHIRP_HZ as u32;
-/// Time the 3H tone task gates the acknowledgement.
-pub const BEEP: purifier_core::beep::BeepConfig = purifier_core::beep::BeepConfig {
-    chirp_ms: purifier_profiles::tone::KEY_CHIRP_MS,
-};
 /// Button sampling period in milliseconds.
 pub const BUTTON_POLL_MS: u64 = 10;
 /// The rear button pulls its line low. Inferred, not measured.

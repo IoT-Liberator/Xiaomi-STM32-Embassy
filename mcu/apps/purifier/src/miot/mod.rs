@@ -7,7 +7,7 @@
 mod air;
 mod range;
 pub(crate) mod telemetry;
-use super::{Appliance, Mode, PolledInputs, Request, SegmentPanel};
+use super::{Appliance, Mode, Numeric, Polling, Request};
 use Value::{Bool, Int};
 use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity};
 use miot_session::{
@@ -15,16 +15,16 @@ use miot_session::{
 };
 use purifier_profiles::segmented::PropertyLayout;
 
-impl PolledInputs {
+impl Polling {
     /// Dispatch numeric and companion requests through the same radio session.
     #[inline(never)]
     pub fn receive_radio(
         &mut self,
         link: &mut Link,
-        reports: &mut Reports<Appliance<SegmentPanel>>,
+        reports: &mut Reports<Appliance<Numeric>>,
         byte: u8,
         now: u64,
-        unit: &mut Appliance<SegmentPanel>,
+        unit: &mut Appliance<Numeric>,
     ) -> Option<Frame> {
         reports.receive_with(link, byte, now, unit, |id, unit, line, command| {
             if command.starts_with("air_") || command == "get_properties 91 50" {
@@ -38,7 +38,7 @@ impl PolledInputs {
     }
 }
 
-impl Appliance<SegmentPanel> {
+impl Appliance<Numeric> {
     pub(super) fn indexed(&self) -> bool {
         self.io.board.protocol.properties == PropertyLayout::Indexed
     }
@@ -55,13 +55,14 @@ impl Appliance<SegmentPanel> {
         use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
         let now = self.io.telemetry.now_ms;
         link_service::fault_mask(&link_service::Snapshot {
-            latched: self.io.stalled,
-            stall_backoff: self.io.backoff,
+            latched: self.io.motor.stalled,
+            stall_backoff: self.io.motor.backoff,
             nvm_fault: self.io.storage_fault,
-            pm_fault: now.saturating_sub(self.io.pm.map_or(0, |(at, _)| at))
+            pm_fault: now.saturating_sub(self.io.sensors.pm.map_or(0, |(at, _)| at))
                 >= u64::from(PM_STALE_MS.get()),
             th_fault: self.io.board.climate.is_some()
-                && now.saturating_sub(self.io.last_climate_ms) >= u64::from(TH_STALE_MS.get()),
+                && now.saturating_sub(self.io.sensors.last_climate_ms)
+                    >= u64::from(TH_STALE_MS.get()),
             ..Default::default()
         })
     }
@@ -71,6 +72,16 @@ impl Appliance<SegmentPanel> {
             .apply(request)
             .map(|_| ())
             .map_err(|_| code::BAD_VALUE)
+    }
+
+    /// Reuse the same per-field ownership as Controller::restore_untouched.
+    pub fn can_restore_setting(&self, setting: purifier_core::Setting) -> bool {
+        self.ctl.untouched(setting)
+    }
+
+    /// The display unit lives outside the motor controller.
+    pub fn can_restore_unit(&self) -> bool {
+        !self.io.panel.temperature_unit_requested
     }
 
     /// Startup supplies the length and CRC-32 of the application for GET 91:4.
@@ -103,7 +114,7 @@ const REGIONS: &[(&str, i32)] = &[
     ("TW", 886),
 ];
 
-impl Properties for Appliance<SegmentPanel> {
+impl Properties for Appliance<Numeric> {
     fn model(&self) -> &'static str {
         self.io.board.protocol.radio_id
     }
@@ -160,10 +171,10 @@ impl Properties for Appliance<SegmentPanel> {
                     | miio_device::capabilities::CURVES
                     | miio_device::capabilities::IDENTIFY
                     | miio_device::range::CAPABILITY
-                    | self.io.particles.capabilities(),
+                    | self.io.sensors.particles.capabilities(),
             )),
             (EXTENSION_SERVICE, 30) => Value::Curve(
-                link_service::curve_record(&self.ctl, self.io.curve_out),
+                link_service::curve_record(&self.ctl, self.io.demand.telemetry),
                 self.io.curve_epoch,
             ),
             (EXTENSION_SERVICE, 60) => Int(miio_device::AIR_POLICY.into()),
@@ -185,37 +196,37 @@ impl Properties for Appliance<SegmentPanel> {
                 }))
             }
             (EXTENSION_SERVICE, 13) => Value::Identity(Service91Identity::SensorSerial(
-                self.io.particles.serial.ok_or(code::FAILED)?,
+                self.io.sensors.particles.serial.ok_or(code::FAILED)?,
             )),
             (EXTENSION_SERVICE, 14) => Value::Identity(Service91Identity::SensorKind(
-                self.io.particles.kind.ok_or(code::FAILED)?,
+                self.io.sensors.particles.kind.ok_or(code::FAILED)?,
             )),
             (EXTENSION_SERVICE, 10..=12 | 15) => {
                 let value = match p {
-                    10 => self.io.particles.pm1,
-                    11 => self.io.particles.pm10,
-                    12 => self.io.particles.fan,
-                    _ => self.io.coarse.map(|v| u16::from(v.get())),
+                    10 => self.io.sensors.particles.pm1,
+                    11 => self.io.sensors.particles.pm10,
+                    12 => self.io.sensors.particles.fan,
+                    _ => self.io.sensors.coarse.map(|v| u16::from(v.get())),
                 };
                 Int(value.ok_or(code::FAILED)?.into())
             }
             (EXTENSION_SERVICE, _) if miio_device::service91_listed(p) => return Err(code::FAILED),
             (2, 1) => Bool(settings.power),
-            (2, 2) if indexed => Int(if self.io.stalled { 2 } else { 0 }),
+            (2, 2) if indexed => Int(if self.io.motor.stalled { 2 } else { 0 }),
             (2, 2) => Value::Text("null"),
             (2, 4) => Int(match settings.mode {
                 Mode::Sleep => 1,
                 Mode::Favorite => 2,
                 _ => 0,
             }),
-            (3, 4) => Int(self.io.pm.ok_or(code::FAILED)?.1.into()),
-            (3, 1) if indexed => Int(self.io.climate.ok_or(code::FAILED)?.1.into()),
-            (3, 7) if indexed => Int(self.io.climate.ok_or(code::FAILED)?.0.into()),
+            (3, 4) => Int(self.io.sensors.pm.ok_or(code::FAILED)?.1.into()),
+            (3, 1) if indexed => Int(self.io.sensors.climate.ok_or(code::FAILED)?.1.into()),
+            (3, 7) if indexed => Int(self.io.sensors.climate.ok_or(code::FAILED)?.0.into()),
             (4, 1) => Int(self.io.usage.remaining(indexed)),
             (4, 3) => Int(self.io.usage.elapsed(indexed)),
             (4, 4) if indexed => Int((291 - self.io.usage.elapsed(true)).max(0)),
             (6, 1) => Bool(settings.buzzer),
-            (7, 1) if !indexed => Bool(self.io.display_enabled),
+            (7, 1) if !indexed => Bool(self.io.panel.display_enabled),
             (7, 2) if !indexed => Int(settings.brightness.into()),
             (8, 1) => Bool(settings.child_lock),
             (9, 1) => Int(self.io.telemetry.rpm.into()),
@@ -225,7 +236,7 @@ impl Properties for Appliance<SegmentPanel> {
             (9, 3) if !indexed => Int(self.ctl.favorite_rpm().ok_or(code::FAILED)?.0.into()),
             (9, 11) if indexed => Int(settings.favorite_level.into()),
             (13, 2) if indexed => Int(settings.brightness.into()),
-            (14, 1) if indexed => Int(self.io.temperature_unit.into()),
+            (14, 1) if indexed => Int(self.io.panel.temperature_unit.into()),
             _ => {
                 return Err(if indexed {
                     code::UNKNOWN
@@ -246,7 +257,7 @@ impl Properties for Appliance<SegmentPanel> {
             p,
             text,
             ready,
-            !self.io.open && !self.io.stalled,
+            !self.io.motor.open && !self.io.motor.stalled,
         );
         if status != code::OK {
             return Err(status);
@@ -254,11 +265,10 @@ impl Properties for Appliance<SegmentPanel> {
         if p == 31 {
             self.io.curve_epoch = self.io.curve_epoch.wrapping_add(1);
         } else {
-            self.io.input_started = true;
             let on = self.settings().power;
             self.power_effects(was_on != on);
         }
-        self.io.auto_clock = None;
+        self.io.demand.invalidate();
         Ok(())
     }
 
@@ -269,9 +279,9 @@ impl Properties for Appliance<SegmentPanel> {
                 if (0..=i32::from(link_service::IDENTIFY_MAX_S)).contains(&seconds) =>
             {
                 let now = self.io.telemetry.now_ms;
-                self.io.identify.start(now, seconds as u32);
+                self.io.panel.identify.start(now, seconds as u32);
                 self.io.host_seen_ms = now;
-                self.io.identify_chirp = seconds != 0;
+                self.io.panel.identify_chirp = seconds != 0;
                 return Ok(());
             }
             (EXTENSION_SERVICE, 21 | 31..=33, _) => return Err(code::BAD_VALUE),
@@ -286,7 +296,7 @@ impl Properties for Appliance<SegmentPanel> {
             (2, 4, Int(1)) => self.request(Request::SetMode(Mode::Sleep))?,
             (2, 4, Int(2)) => self.request(Request::SetMode(Mode::Favorite))?,
             (6, 1, Bool(b)) => self.request(Request::SetBuzzer(b))?,
-            (7, 1, Bool(b)) if !indexed => self.io.display_enabled = b,
+            (7, 1, Bool(b)) if !indexed => self.io.panel.display_enabled = b,
             (7, 2, Int(v)) if !indexed && (0..=self.brightness_max()).contains(&v) => {
                 self.request(Request::SetBrightness(v as u8))?
             }
@@ -299,9 +309,12 @@ impl Properties for Appliance<SegmentPanel> {
             }
             (13, 2, Int(v)) if indexed && (0..=self.brightness_max()).contains(&v) => {
                 self.request(Request::SetBrightness(v as u8))?;
-                self.io.wake_display = false;
+                self.io.panel.wake_display = false;
             }
-            (14, 1, Int(v @ 1..=2)) if indexed => self.io.temperature_unit = v as u8,
+            (14, 1, Int(v @ 1..=2)) if indexed => {
+                self.io.panel.temperature_unit = v as u8;
+                self.io.panel.temperature_unit_requested = true;
+            }
             (9, 4, Int(value @ 0..)) if !indexed => self.set_countdown(value as u32),
             (11, 4, Int(value @ 0..=65535)) if indexed => {
                 self.set_countdown(value as u32);
@@ -314,7 +327,6 @@ impl Properties for Appliance<SegmentPanel> {
             (2, 4, _) | (9, 11, _) if indexed => return Err(code::BAD_VALUE),
             _ => return Err(code::UNKNOWN),
         }
-        self.io.input_started = true;
         Ok(())
     }
     fn action(&mut self, s: u16, a: u16) -> Result<(), i32> {
@@ -327,7 +339,6 @@ impl Properties for Appliance<SegmentPanel> {
             (9, 1) => self.cycle_mode(),
             _ => return Err(code::UNKNOWN),
         }
-        self.io.input_started = true;
         Ok(())
     }
 }

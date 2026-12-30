@@ -15,6 +15,24 @@ use purifier_ui::screens::ModeView;
 use scene::{HOLDS, frame, st};
 
 #[test]
+fn a_font_indexes_only_its_generated_unicode_points_and_pixel_spans() {
+    let font = &a::TITLE;
+    assert!(font.covers("A ȘȚăâîșț…"));
+    // Narrowing this input before lookup would alias the capital A.
+    assert!(!font.covers("\u{10041}"));
+    assert_eq!(font.measure("\u{10041}", 0), 0);
+    for pair in font.glyphs.windows(2) {
+        assert!(pair[0].code < pair[1].code);
+        assert!(pair[0].offset <= pair[1].offset);
+    }
+    // A space has an advance but shares its empty span with the next glyph.
+    let space = font.glyph(' ').unwrap();
+    assert_eq!((space.w, space.h), (0, 0));
+    assert_eq!(space.offset, font.glyph('(').unwrap().offset);
+    assert!(space.adv > 0);
+}
+
+#[test]
 fn every_string_drawn_has_its_glyphs() {
     for h in HOLDS {
         assert!(a::TITLE.covers(h.title()), "{}", h.title());

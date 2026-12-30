@@ -1,5 +1,6 @@
-//! Shared high-priority motor loop. No executor, board, logging or atomics here.
-//! The application supplies event waiting, input sampling and synchronous output.
+//! Shared motor loop. No executor, board, logging or atomics here.
+//! OLED interrupt tasks and the segment polling loop both call `MotorLoop::drive`.
+//! Only the interrupt adapter waits for a tick and feeds a dedicated deadline.
 //! Its fault handlers and independent timer gate do not depend on this loop running.
 pub use crate::motor_params::SpeedLimits;
 use crate::{
@@ -14,6 +15,25 @@ pub struct MotorLoop<A> {
     rpm: RpmMeter,
     standstill: Standstill,
 }
+impl MotorLoop<RpmSupervisor> {
+    /// Restore the retained inhibit before the first sample. All purifier
+    /// drives require 500 ms without pulses to establish standstill.
+    #[must_use]
+    pub fn start(mut safety: RpmSupervisor, pulses_per_rev: u32, latched: bool) -> Self {
+        if latched {
+            safety.latch();
+        }
+        Self::new(safety, pulses_per_rev, 500)
+    }
+
+    /// Current fault, including a latch restored before the first motor sample.
+    /// The polling adapter uses it to detect a local acknowledgement.
+    #[must_use]
+    pub fn latched(&self) -> bool {
+        self.safety.0.latched()
+    }
+}
+
 impl<A: Safety> MotorLoop<A> {
     /// Create a supervisor using one tach pulse stream for all consumers.
     #[must_use]
@@ -25,8 +45,9 @@ impl<A: Safety> MotorLoop<A> {
         }
     }
 
-    /// One event, including the final feed. No task suspension or independent feed here.
-    pub fn pass(&mut self, now: Instant, io: &mut impl MotorIo<A::Speed>) {
+    /// One synchronous decision. The same pulse stream feeds the tachometer
+    /// and stall monitor. An opening or stall takes priority over a new request.
+    pub fn drive(&mut self, now: Instant, io: &mut impl MotorStep<A::Speed>) -> Drive<A::Speed> {
         let door = io.door(now);
         let pulses = io.pulses();
         if let Some(value) = self.rpm.add(now.as_millis(), pulses) {
@@ -47,6 +68,13 @@ impl<A: Safety> MotorLoop<A> {
         }
         let stopped = self.standstill.step(now, applied != Drive::Stop, pulses);
         io.report(decision, applied, stopped);
+        applied
+    }
+
+    /// Complete one interrupt pass before feeding its deadline. A polling
+    /// caller feeds its separate watchdog only at the end of the entire loop.
+    pub fn pass(&mut self, now: Instant, io: &mut impl MotorIo<A::Speed>) {
+        self.drive(now, io);
         io.feed();
     }
 
@@ -60,10 +88,8 @@ impl<A: Safety> MotorLoop<A> {
     }
 }
 
-/// Board/application boundary. The only suspension is waiting for the next event.
-pub trait MotorIo<S> {
-    /// Wait for a door transition or an independent tick, returning the observation time.
-    fn wait(&mut self) -> impl Future<Output = Instant>;
+/// Nonblocking boundary shared by interrupt and polling adapters.
+pub trait MotorStep<S> {
     /// Sample every interlock. Uncertain observations must remain unknown.
     fn door(&mut self, now: Instant) -> Door;
     /// Atomically take all pulses since the last pass.
@@ -75,11 +101,17 @@ pub trait MotorIo<S> {
     /// Consume a deliberate local request to clear a stall.
     fn take_clear(&mut self) -> bool;
     /// Indicate a successful clear.
-    fn cleared(&mut self);
+    fn cleared(&mut self) {}
     /// Publish interlocks and apply the decision. Return the actual command.
     fn apply(&mut self, door: Door, decision: Output<S>) -> Drive<S>;
     /// Publish standstill, mismatch and changed status before allowing a feed.
     fn report(&mut self, decision: Output<S>, applied: Drive<S>, stopped: bool);
+}
+
+/// Independent interrupt executor. The only suspension is waiting for a tick.
+pub trait MotorIo<S>: MotorStep<S> {
+    /// Wait for a door transition or an independent tick, returning the observation time.
+    fn wait(&mut self) -> impl Future<Output = Instant>;
     /// Arm or feed the deadline timer. A missed deadline must take the fault path.
     fn feed(&mut self);
 }
@@ -108,12 +140,18 @@ impl RpmLimits {
 /// The supervisor and its output share a single unit, including during clamping.
 pub struct RpmSupervisor(Supervisor<Rpm>);
 impl RpmSupervisor {
+    /// Invalid or absent RPM limits prohibit drive, as with a missing calibration.
+    #[must_use]
+    pub fn validated(limits: Option<RpmLimits>) -> Self {
+        Self::new(limits).unwrap_or_else(|_| Self(Supervisor::with_limits(None)))
+    }
+
     /// Restore a latch remembered across reset. Only local acknowledgement clears it.
     pub fn latch(&mut self) {
         self.0.latch();
     }
 
-    /// Convert a validated 3H calibration to RPM. Overflow disables the motor.
+    /// Convert a validated clock calibration to RPM. Overflow disables the motor.
     #[must_use]
     pub fn from_clock(motor: Option<MotorParams>) -> Self {
         let limits = motor.and_then(|m| {

@@ -12,6 +12,8 @@ use super::profile::{
 pub const RMB1: BoardProfile = BoardProfile {
     key_layout: KeyLayout::ModeWithWake,
     speeds: &purifier_profiles::RMB1,
+    motor_limits: &purifier_profiles::motor::RMB1_LIMITS,
+    pulses_per_rev: 15,
     protocol: &segmented::RMB1,
     particle_enable: None,
     held_low: None,

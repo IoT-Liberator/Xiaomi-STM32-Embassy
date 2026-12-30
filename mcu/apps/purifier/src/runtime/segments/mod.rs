@@ -12,7 +12,7 @@ mod settings;
 
 use crate::stm32f030::uart::Uart;
 use miot_session::Reports;
-use purifier::{Appliance, PolledInputs};
+use purifier::{Appliance, Polling};
 #[cfg(feature = "mb4")]
 use purifier_boards::MB4 as BOARD;
 #[cfg(feature = "mb4a")]
@@ -61,7 +61,7 @@ fn run() -> ! {
     let mut reports = Reports::new(&state);
     let mut now = 0u64;
     let mut previous = ticks();
-    let mut inputs = PolledInputs::new(high(BOARD.fg));
+    let mut inputs = Polling::new(high(BOARD.fg));
     let mut hz = 0;
     let mut image = boot::ImageCheck::new();
     boot::arm();
@@ -103,10 +103,7 @@ fn run() -> ! {
         if let Some(sensor) = sensor.as_mut() {
             sensor.step(now, &mut state);
         }
-        if settings.step(now, &mut state) {
-            // Restored state is the baseline, not a series of user changes.
-            reports = Reports::new(&state);
-        }
+        settings.step(now, &mut state, &mut reports);
         if now >= refresh {
             panel.refresh(state.display());
             refresh = now + 50;

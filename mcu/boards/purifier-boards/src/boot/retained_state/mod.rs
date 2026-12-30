@@ -5,7 +5,7 @@
 //! The 3H reserves the top of SRAM (ram.rs). A loader that uses that RAM
 //! requires the backup domain instead (backup_registers.rs). The motor task
 //! in apps/purifier/src/motor.rs restores the latch before it can drive.
-//! For the local acknowledgement see ui/effects.rs and ui/keys.rs there.
+//! For the local acknowledgement see crates/purifier-runtime/src/motor.rs.
 #[cfg(not(feature = "backup-registers"))]
 #[allow(unsafe_code)]
 mod ram;

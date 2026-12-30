@@ -23,18 +23,41 @@ enum SpeedSource {
     Nominal(&'static SpeedProfile),
 }
 
-// Accepted commands win over the settings read asynchronously at boot,
-// including an idempotent command such as On while the unit reports On.
-const fn field(request: Request) -> u8 {
+/// Independent ownership of a preference during the boot read. Favorite
+/// level and RPM are two wire encodings of the same requested setting.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub enum Setting {
+    /// Requested power, subject to interlocks.
+    Power = 1,
+    /// Operating mode.
+    Mode = 2,
+    /// Selected level in Manual.
+    FanLevel = 4,
+    /// Selected Favorite speed or level.
+    Favorite = 8,
+    /// Child lock.
+    ChildLock = 16,
+    /// Key tones.
+    Buzzer = 32,
+    /// Display brightness.
+    Brightness = 64,
+}
+
+const fn setting(request: Request) -> Setting {
     match request {
-        Request::SetPower(_) => 1,
-        Request::SetMode(_) => 2,
-        Request::SetFanLevel(_) => 4,
-        Request::SetFavoriteLevel(_) | Request::SetFavoriteRpm(_) => 8,
-        Request::SetChildLock(_) => 16,
-        Request::SetBuzzer(_) => 32,
-        Request::SetBrightness(_) => 64,
+        Request::SetPower(_) => Setting::Power,
+        Request::SetMode(_) => Setting::Mode,
+        Request::SetFanLevel(_) => Setting::FanLevel,
+        Request::SetFavoriteLevel(_) | Request::SetFavoriteRpm(_) => Setting::Favorite,
+        Request::SetChildLock(_) => Setting::ChildLock,
+        Request::SetBuzzer(_) => Setting::Buzzer,
+        Request::SetBrightness(_) => Setting::Brightness,
     }
+}
+
+const fn field(request: Request) -> u8 {
+    setting(request) as u8
 }
 
 /// Owns requested settings and a validated speed table.
@@ -174,12 +197,20 @@ impl Controller {
             .and_then(|v| v.checked_mul(Rpm::RPM_PER_HZ))
             .and_then(Rpm::new);
     }
+    /// A valid command wins over the corresponding stored field, even when
+    /// the request repeated a default. GET, invalid input and other settings
+    /// cannot take ownership. Both display families use this rule.
+    #[must_use]
+    pub const fn untouched(&self, setting: Setting) -> bool {
+        self.requested & setting as u8 == 0
+    }
+
     /// Restore the decoded settings once, when the startup read finishes.
     /// Keep every field already set through an accepted command. Returns
     /// whether a local or host favorite superseded the stored calibration.
     pub fn restore_untouched(&mut self, saved: Settings) -> bool {
         let favorite = Request::SetFavoriteLevel(saved.favorite_level);
-        let requested = self.requested;
+        let favorite_requested = !self.untouched(Setting::Favorite);
         for request in [
             Request::SetMode(saved.mode),
             Request::SetFanLevel(saved.fan_level),
@@ -189,11 +220,11 @@ impl Controller {
             Request::SetBuzzer(saved.buzzer),
             Request::SetPower(saved.power),
         ] {
-            if requested & field(request) == 0 {
+            if self.untouched(setting(request)) {
                 let _ = self.apply(request);
             }
         }
-        requested & field(favorite) != 0
+        favorite_requested
     }
 
     /// Apply an absolute, idempotent request.

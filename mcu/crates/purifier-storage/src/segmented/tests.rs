@@ -75,8 +75,8 @@ impl Port for Machine {
     fn filter_checkpoint(&self, _: u32) -> Option<u32> {
         self.usage
     }
-    fn can_restore(&self) -> bool {
-        self.live.is_empty()
+    fn can_restore(&self, preference: &Preference) -> bool {
+        !self.live.contains_key(&preference.property())
     }
     fn restore(&mut self, property: (u16, u16), value: u16) -> bool {
         self.live.insert(property, value);
@@ -236,7 +236,7 @@ fn report_baseline_is_set_only_on_the_last_restore() {
 }
 
 #[test]
-fn command_on_the_last_startup_read_owns_the_settings() {
+fn command_on_the_last_startup_read_owns_only_the_requested_setting() {
     for layout in [DirectRpm, Indexed] {
         let mut machine = Machine::new(layout);
         let mut records = Records::new(layout);
@@ -246,8 +246,23 @@ fn command_on_the_last_startup_read_owns_the_settings() {
         }
         machine.live.insert((2, 4), 0);
         machine.run(&mut records);
-        assert_eq!(machine.live, BTreeMap::from([((2, 4), 0)]));
-        assert!(machine.writes.is_empty());
+        assert_eq!(machine.live[&(2, 4)], 0);
+        assert_eq!(machine.live.get(&(6, 1)), Some(&0));
+        match layout {
+            DirectRpm => {
+                assert_eq!(machine.live[&(7, 2)], 6);
+                assert_eq!(machine.live[&(9, 3)], 1641);
+                assert_eq!(machine.writes, [(160, [0, 0, 0].to_vec())]);
+            }
+            Indexed => {
+                assert_eq!(machine.live[&(9, 11)], 7);
+                assert_eq!(machine.live[&(8, 1)], 1);
+                assert_eq!(machine.live[&(14, 1)], 2);
+                assert_eq!(machine.writes, [(11, [0].to_vec())]);
+            }
+        }
+        assert!(!records.faulted());
+        assert_eq!(machine.reads, count + 1);
     }
 }
 

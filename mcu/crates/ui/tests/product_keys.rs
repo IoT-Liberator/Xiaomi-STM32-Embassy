@@ -1,19 +1,84 @@
-//! The keys and gestures of the Elite, 4, 4 Pro and Smartmi: taps, long presses and the child lock.
+//! The keys and gestures of the five OLED panels.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 mod product;
 
 use link_service::Snapshot;
-use product::{panel, settings};
+use product::{KeyRig, settings};
 use purifier_core::{FilterLife, Mode, Request};
-use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
-use purifier_ui::panel::{Controls, Effect};
+use purifier_profiles::wire::{MB3, MB5, MEB1, VB4, ZA1};
+use purifier_ui::panel::{Effect, Input};
 use purifier_ui::{Note, Overlay};
+
+#[test]
+fn a_burst_of_mode_taps_during_display_recovery_uses_acquisition_time() {
+    for (product, mode, tap) in [
+        (&MB3, 1, 50),
+        (&MEB1, 2, 21),
+        (&MB5, 2, 30),
+        (&VB4, 2, 30),
+        (&ZA1, 1, 50),
+    ] {
+        let (_, mut ctl) = product::session(product, settings());
+        let mut keys = KeyRig::new(product);
+        keys.sample(0, 0, &mut ctl);
+        // All 20 transitions precede a single display retry at 1000 ms.
+        // Each qualified tap must reach the controller exactly once.
+        for at in (10..910).step_by(90) {
+            assert_eq!(keys.sample(at, mode, &mut ctl), None);
+            assert_eq!(
+                keys.sample(at + tap, 0, &mut ctl),
+                Some(Effect::NextMode),
+                "{}",
+                product.wire.model
+            );
+        }
+        assert_eq!(
+            keys.chirps,
+            if [MB3.wire.model, ZA1.wire.model].contains(&product.wire.model) {
+                10
+            } else {
+                0
+            }
+        );
+        assert_eq!(
+            ctl.settings().mode,
+            if product.wire.model == ZA1.wire.model {
+                Mode::Sleep
+            } else {
+                Mode::Manual
+            }
+        );
+    }
+}
+
+#[test]
+fn a_delayed_snapshot_cannot_restart_mode_feedback() {
+    for (product, mode) in [(&MB3, 1), (&MEB1, 2), (&MB5, 2), (&VB4, 2), (&ZA1, 1)] {
+        let (_, mut ctl) = product::session(product, settings());
+        let mut keys = KeyRig::new(product);
+        keys.sample(0, 0, &mut ctl);
+        keys.sample(10, mode, &mut ctl);
+        assert_eq!(keys.sample(100, 0, &mut ctl), Some(Effect::NextMode));
+        keys.panel
+            .status_from_link(950, &mut keys.link, ctl.settings(), &Snapshot::default());
+        assert_eq!(
+            keys.panel.ui().overlay(2099),
+            Some(Overlay::Mode(purifier_ui::screens::ModeView::Sleep))
+        );
+        assert_eq!(
+            keys.panel.ui().overlay(2100),
+            None,
+            "{}",
+            product.wire.model
+        );
+    }
+}
 
 #[test]
 fn elite_taps_use_four_separate_channels_and_a_three_state_brightness() {
     let (_, mut ctl) = product::session(&MEB1, settings());
-    let mut keys = Controls::new(&MEB1);
+    let mut keys = KeyRig::new(&MEB1);
     // Ignore a key held across startup.
     assert_eq!(keys.sample(0, 1, &mut ctl), None);
     assert_eq!(keys.sample(100, 0, &mut ctl), None);
@@ -29,19 +94,20 @@ fn elite_taps_use_four_separate_channels_and_a_three_state_brightness() {
         assert_eq!(keys.sample(down, key, &mut ctl), None);
         assert_eq!(keys.sample(down + ms, 0, &mut ctl), expected);
     }
-    assert!(keys.take_plasma_toggle());
-    assert!(!keys.take_plasma_toggle());
+    assert_eq!(keys.plasma, 1);
+    assert_eq!(keys.sample(2_000, 0, &mut ctl), None);
+    assert_eq!(keys.plasma, 1);
     assert_eq!(ctl.settings().mode, Mode::Sleep);
     assert_eq!(ctl.settings().brightness, 1);
     assert!(!ctl.settings().power);
-    assert_eq!(keys.gesture(true, Some(3), &mut ctl), None);
+    assert_eq!(keys.gesture(true, 3, &mut ctl), None);
 }
 
 #[test]
 fn fourth_generation_power_mode_and_display_are_independent() {
     for product in [&MB5, &VB4] {
         let (_, mut ctl) = product::session(product, settings());
-        let mut keys = Controls::new(product);
+        let mut keys = KeyRig::new(product);
         keys.sample(0, 0, &mut ctl);
         for (down, mask, expected) in [
             (100, 1, Effect::SetPower(false)),
@@ -59,7 +125,7 @@ fn fourth_generation_power_mode_and_display_are_independent() {
         assert_eq!(keys.sample(600, 2, &mut ctl), None);
         assert_eq!(keys.sample(700, 0, &mut ctl), None);
         assert_eq!(ctl.settings(), st);
-        assert!(!keys.take_plasma_toggle());
+        assert_eq!(keys.plasma, 0);
     }
 }
 
@@ -67,7 +133,7 @@ fn fourth_generation_power_mode_and_display_are_independent() {
 fn a_long_press_changes_the_lock_once_and_locked_taps_leave_settings_alone() {
     for (product, duration) in [(&MEB1, 7001), (&MB5, 7000), (&VB4, 7000)] {
         let (_, mut ctl) = product::session(product, settings());
-        let mut keys = Controls::new(product);
+        let mut keys = KeyRig::new(product);
         keys.sample(0, 0, &mut ctl);
         keys.sample(100, 2, &mut ctl);
         assert_eq!(keys.sample(99 + duration, 2, &mut ctl), None);
@@ -92,7 +158,7 @@ fn a_long_press_changes_the_lock_once_and_locked_taps_leave_settings_alone() {
 #[test]
 fn smartmi_keys_advance_without_manual_and_off_is_a_two_second_hold() {
     let (_, mut ctl) = product::session(&ZA1, settings());
-    let mut keys = Controls::new(&ZA1);
+    let mut keys = KeyRig::new(&ZA1);
     keys.sample(0, 0, &mut ctl);
     for (start, mode) in [(50, Mode::Sleep), (150, Mode::Favorite), (250, Mode::Auto)] {
         keys.sample(start, 1, &mut ctl);
@@ -108,16 +174,15 @@ fn smartmi_keys_advance_without_manual_and_off_is_a_two_second_hold() {
         Some(Effect::SetPower(false))
     );
     assert_eq!(keys.sample(2600, 0, &mut ctl), None);
-    assert_eq!(keys.gesture(true, Some(3), &mut ctl), None);
+    assert_eq!(keys.gesture(true, 3, &mut ctl), None);
     keys.sample(2700, 1, &mut ctl);
     assert_eq!(keys.sample(2750, 0, &mut ctl), Some(Effect::SetPower(true)));
 }
 
 #[test]
 fn smartmi_gestures_change_pages_cycle_both_ways_and_stop_only_on_the_eighth() {
-    let (mut link, mut ctl) = product::session(&ZA1, settings());
-    let mut keys = Controls::new(&ZA1);
-    let mut panel = panel(&ZA1);
+    let (_, mut ctl) = product::session(&ZA1, settings());
+    let mut keys = KeyRig::new(&ZA1);
     let snap = Snapshot {
         filter: Some(FilterLife {
             life_pct: 60,
@@ -126,10 +191,10 @@ fn smartmi_gestures_change_pages_cycle_both_ways_and_stop_only_on_the_eighth() {
         ..Snapshot::default()
     };
     for (id, overlay) in [(2, Some(Overlay::Note(Note::FilterLife(60)))), (1, None)] {
-        let effect = keys.gesture(true, Some(id), &mut ctl).unwrap();
-        panel.feedback(100, effect, &mut link);
-        panel.status_from_link(100, &mut link, ctl.settings(), &snap);
-        assert_eq!(panel.ui().overlay(100), overlay);
+        assert!(keys.gesture(true, id, &mut ctl).is_some());
+        keys.panel
+            .status_from_link(100, &mut keys.link, ctl.settings(), &snap);
+        assert_eq!(keys.panel.ui().overlay(100), overlay);
         assert_eq!(ctl.settings(), settings());
     }
     for (id, mode) in [
@@ -139,42 +204,44 @@ fn smartmi_gestures_change_pages_cycle_both_ways_and_stop_only_on_the_eighth() {
         (4, Mode::Auto),
     ] {
         assert_eq!(
-            keys.gesture(true, Some(id), &mut ctl),
-            Some(Effect::NextMode)
+            keys.gesture(true, id, &mut ctl),
+            Some(if id == 4 {
+                Effect::PreviousMode
+            } else {
+                Effect::NextMode
+            })
         );
         assert_eq!(ctl.settings().mode, mode);
     }
     ctl.apply(Request::SetChildLock(true)).unwrap();
-    assert_eq!(
-        keys.gesture(true, Some(3), &mut ctl),
-        Some(Effect::LockedTouch)
-    );
+    assert_eq!(keys.gesture(true, 3, &mut ctl), Some(Effect::LockedTouch));
     assert_eq!(ctl.settings().mode, Mode::Auto);
     ctl.apply(Request::SetChildLock(false)).unwrap();
     for _ in 0..7 {
-        assert_eq!(keys.gesture(true, Some(5), &mut ctl), None);
+        assert_eq!(keys.gesture(true, 5, &mut ctl), None);
     }
-    assert_eq!(keys.gesture(false, Some(5), &mut ctl), None);
+    assert_eq!(keys.gesture(false, 5, &mut ctl), None);
     for _ in 0..7 {
-        assert_eq!(keys.gesture(true, Some(5), &mut ctl), None);
+        assert_eq!(keys.gesture(true, 5, &mut ctl), None);
     }
     assert!(ctl.settings().power);
     assert_eq!(
-        keys.gesture(true, Some(5), &mut ctl),
+        keys.gesture(true, 5, &mut ctl),
         Some(Effect::SetPower(false))
     );
     assert!(!ctl.settings().power);
+    assert_eq!(keys.chirps, 0);
 }
 
 #[test]
 fn a_key_that_cannot_be_read_for_long_is_dropped() {
     for (outage, expected) in [(480, Some(Effect::ChildLock(true))), (500, None)] {
         let (_, mut ctl) = product::session(&MEB1, settings());
-        let mut keys = Controls::new(&MEB1);
+        let mut keys = KeyRig::new(&MEB1);
         keys.sample(0, 0, &mut ctl);
         keys.sample(100, 2, &mut ctl);
-        keys.unknown(200);
-        keys.unknown(200 + outage);
+        keys.input(200, Input::Mask(None), &mut ctl);
+        keys.input(200 + outage, Input::Mask(None), &mut ctl);
         // Readable again, by now after the time of a hold.
         assert_eq!(keys.sample(7200, 2, &mut ctl), expected, "{outage} ms");
         assert_eq!(keys.sample(7300, 0, &mut ctl), None);
@@ -189,13 +256,18 @@ fn a_key_that_cannot_be_read_for_long_is_dropped() {
 fn rear_hold_uses_the_action_threshold_even_when_the_ring_is_full() {
     for (product, rear, after) in [(&MEB1, 8, 7001), (&MB5, 4, 7000), (&VB4, 4, 7000)] {
         let (_, mut ctl) = product::session(product, settings());
-        let mut keys = Controls::new(product);
+        let mut keys = KeyRig::new(product);
         keys.sample(0, 0, &mut ctl);
         keys.sample(100, rear, &mut ctl);
         assert_eq!(keys.sample(99 + after, rear, &mut ctl), None);
-        let ring = keys.held(7100, ctl.settings()).unwrap();
-        assert_eq!((ring.elapsed_ms, ring.total_ms), (7000, 7000));
-        assert_eq!(keys.sample(100 + after, 0, &mut ctl), Some(Effect::Pairing));
+        let expected = if after == 7001 { 512 } else { 511 };
+        assert!(
+            matches!(keys.panel.ui().overlay(99 + after), Some(Overlay::Hold { steps, .. }) if steps == expected)
+        );
+        assert_eq!(
+            keys.sample(100 + after, 0, &mut ctl),
+            Some(Effect::PairingKey)
+        );
     }
 }
 
@@ -208,7 +280,7 @@ fn smartmi_rear_taps_have_a_five_second_cutoff_and_ignore_unwired_bits() {
         (5000, None),
     ] {
         let (_, mut ctl) = product::session(&ZA1, settings());
-        let mut keys = Controls::new(&ZA1);
+        let mut keys = KeyRig::new(&ZA1);
         keys.sample(0, 0, &mut ctl);
         assert_eq!(keys.sample(100, 0xfe, &mut ctl), None);
         assert_eq!(keys.sample(100 + elapsed, 0xfc, &mut ctl), expected);
@@ -218,8 +290,8 @@ fn smartmi_rear_taps_have_a_five_second_cutoff_and_ignore_unwired_bits() {
 #[test]
 fn the_shared_mode_key_still_controls_power_on_the_smartmi_fault_screen() {
     let (_, mut ctl) = product::session(&ZA1, settings());
-    let mut keys = Controls::new(&ZA1);
-    keys.set_fault(true);
+    let mut keys = KeyRig::new(&ZA1);
+    keys.fault = true;
     keys.sample(0, 0, &mut ctl);
     keys.sample(100, 1, &mut ctl);
     // While held it may still become a restart request.
@@ -237,15 +309,14 @@ fn the_shared_mode_key_still_controls_power_on_the_smartmi_fault_screen() {
 
 #[test]
 fn the_3h_restart_mask_matches_the_touch_gesture() {
-    use purifier_profiles::wire::MB3;
     use purifier_ui::keys::Key;
 
-    // 3H normally delivers edges to Panel. A consumer of the logical mask
+    // 3H normally delivers debounced edges. A consumer of the logical mask
     // must not be told to restart the fan with the back button instead.
     for (key, expected) in [(Key::Touch, Some(Effect::RestartFan)), (Key::Back, None)] {
         let (_, mut ctl) = product::session(&MB3, settings());
-        let mut keys = Controls::new(&MB3);
-        keys.set_fault(true);
+        let mut keys = KeyRig::new(&MB3);
+        keys.fault = true;
         let mask = 1 << key.id();
         keys.sample(0, 0, &mut ctl);
         keys.sample(100, mask, &mut ctl);

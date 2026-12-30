@@ -2,8 +2,7 @@
 //! the bytes. The board owns flash access and reset in purifier-boards/src/boot.
 //!
 //! `crates/link-service/src/host_link.rs` defines `HostLink::update_hold` and
-//! `HostLink::handover_due`. In this directory, control.rs calls slot_loader
-//! or start_receiver_if_ready after the last reply. Elite stops the motor
+//! `HostLink::handover_due`. In this directory, control.rs calls handover after the last reply. Elite stops the motor
 //! in ../motor/outputs.rs before starting the in-application receiver.
 //!
 //! | Hardware | Receiver | Board code | CortexSim test in sim/cortexsim/tests |
@@ -16,6 +15,17 @@
 //! `sim/cortexsim/tests/update/main.rs` selects the scenarios for each board.
 //! `boot/handoff.rs` is the reverse path from the slot loader into 3H startup.
 use link_service::HostLink;
+
+/// Select the installed receiver after the control task has sent its replies.
+pub(super) async fn handover(link: &mut HostLink, uart: &mut impl embedded_io_async::Write) {
+    #[cfg(hardware = "mb3")]
+    slot_loader(link, uart).await;
+    #[cfg(not(hardware = "mb3"))]
+    {
+        let _ = uart;
+        start_receiver_if_ready(link, embassy_time::Instant::now().as_millis()).await;
+    }
+}
 
 /// Give the last 3H reply a bounded time to drain before changing the boot flag.
 #[cfg(hardware = "mb3")]

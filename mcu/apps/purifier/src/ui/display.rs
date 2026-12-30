@@ -1,36 +1,29 @@
-//! Product artwork and SPI output for the panel with sampled keys.
-//! The controller posts snapshots. Only this task waits for display DMA.
-use embassy_time::Instant;
-use purifier_ui::panel::ProductPanel;
-#[cfg(hardware = "meb1")]
-use purifier_ui::panel::art::ELITE as ART;
-#[cfg(hardware = "mb5")]
-use purifier_ui::panel::art::FOUR as ART;
-#[cfg(hardware = "vb4")]
-use purifier_ui::panel::art::FOUR_PRO as ART;
-#[cfg(hardware = "za1")]
-use purifier_ui::panel::art::SMARTMI as ART;
-
-pub(crate) fn panel() -> ProductPanel {
-    let mut panel = ProductPanel::new(purifier::product(crate::MODEL), &ART);
-    panel.ui().boot(Instant::now().as_millis());
-    panel
-}
-
+//! The only framebuffer, display reset and SPI owner. A stalled transfer
+//! can replace pending pictures but never delays the handling of key input.
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use purifier_ui::panel::{PanelOutput, PanelUpdate};
-pub(crate) static DISPLAY: Signal<CriticalSectionRawMutex, PanelUpdate> = Signal::new();
+use embassy_time::Instant;
+use purifier_boards::Oled;
+use purifier_ui::panel::{PanelUpdate, Screen};
+
+pub(super) static DISPLAY: Signal<CriticalSectionRawMutex, PanelUpdate> = Signal::new();
 
 #[embassy_executor::task]
-pub(crate) async fn display(mut oled: purifier_boards::Oled) {
-    let mut output = PanelOutput::new(purifier_ui::Profile::new(
-        purifier::product(crate::MODEL).speeds.manual_rpm.is_some(),
-        &ART,
-    ));
+pub(super) async fn display(oled: Oled) {
+    let mut device = oled.connect().await;
+    let mut screen = Screen::new();
+    let mut errors = 0u32;
     loop {
-        let update = DISPLAY.wait().await;
-        let _ = output
-            .tick(Instant::now().as_millis(), update, &mut oled)
-            .await;
+        let mut update = DISPLAY.wait().await;
+        purifier_boards::retained_state::note_step(purifier_core::boot::step::DISPLAY);
+        if screen
+            .tick(&mut device, &mut update, || Instant::now().as_millis())
+            .await
+            .is_err()
+        {
+            errors = errors.saturating_add(1);
+            if errors.is_power_of_two() {
+                defmt::warn!("oled: SPI2 errors: {}", errors);
+            }
+        }
     }
 }

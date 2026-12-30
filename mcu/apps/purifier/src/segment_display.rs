@@ -1,6 +1,6 @@
 //! Layout of the observed digit RAM. Controller part numbers and the
 //! meaning of unidentified annunciators are deliberately left open.
-use super::{Appliance, Mode, SegmentPanel};
+use super::{Appliance, Mode, Numeric};
 const GLYPHS: [u8; 10] = [0x3f, 6, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 7, 0x7f, 0x6f];
 
 /// Frame supplied to a two-wire or three-wire segment driver.
@@ -21,7 +21,7 @@ fn digits(mut number: u16, out: &mut [u8]) {
     }
 }
 
-impl Appliance<SegmentPanel> {
+impl Appliance<Numeric> {
     /// Render only available values. On 4 Lite the first mode tap while
     /// blank wakes the display without changing stored brightness.
     pub fn display(&self) -> SegmentDisplay {
@@ -34,9 +34,9 @@ impl Appliance<SegmentPanel> {
         };
         // The panel has no Matter sign. Three dashes cannot be confused
         // with a measurement and leave the unknown indicators untouched.
-        if !self.io.open
-            && !self.io.stalled
-            && let Some(lit) = self.io.identify.phase(self.io.telemetry.now_ms)
+        if !self.io.motor.open
+            && !self.io.motor.stalled
+            && let Some(lit) = self.io.panel.identify.phase(self.io.telemetry.now_ms)
         {
             if lit {
                 frame.on = true;
@@ -51,20 +51,23 @@ impl Appliance<SegmentPanel> {
             }
             return frame;
         }
-        if !s.power || !self.io.display_enabled || (s.brightness == 0 && !self.io.wake_display) {
+        if !s.power
+            || !self.io.panel.display_enabled
+            || (s.brightness == 0 && !self.io.panel.wake_display)
+        {
             return frame;
         }
         frame.on = true;
         let mut masks = [0; 7];
-        if let Some((_, pm)) = self.io.pm {
+        if let Some((_, pm)) = self.io.sensors.pm {
             digits(pm.min(999), &mut masks[..3]);
         }
         if three_wire {
             frame.level = if s.brightness == 2 { 3 } else { 1 };
-            if let Some((temp, rh)) = self.io.climate {
+            if let Some((temp, rh)) = self.io.sensors.climate {
                 // The digit controller converts whole °C with truncation.
                 // Leave out-of-range values blank instead of dropping hundreds.
-                let degrees = if self.io.temperature_unit == 2 {
+                let degrees = if self.io.panel.temperature_unit == 2 {
                     i32::from(temp) * 9 / 5 + 32
                 } else {
                     i32::from(temp)

@@ -1,9 +1,9 @@
 //! Replay ordering at the link task boundary.
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
 use purifier_core::{Controller, Instant, MotorParams, Request, SpeedTable};
-use purifier_runtime::{Cycle, Inputs};
+use purifier_runtime::{BufferedInputs, Inputs};
 
-fn setup() -> (Cycle, Controller, HostLink) {
+fn setup() -> (BufferedInputs, Controller, HostLink) {
     let motor = MotorParams::new(purifier_boards::motor_params()).unwrap();
     let ctl = Controller::new(
         purifier_core::Settings {
@@ -13,7 +13,7 @@ fn setup() -> (Cycle, Controller, HostLink) {
         SpeedTable::new(purifier_boards::speed_table(), motor),
     );
     (
-        Cycle::new(
+        BufferedInputs::new(
             0,
             purifier_core::freshness::PM_STALE_MS,
             purifier_core::freshness::TH_STALE_MS,
@@ -141,7 +141,7 @@ fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
         initial.power = true;
         let mut link = HostLink::new(Identity::default(), 0, product.model);
         let mut ctl = Controller::for_profile(initial, product.speeds).unwrap();
-        let mut cycle = Cycle::new(
+        let mut cycle = BufferedInputs::new(
             0,
             purifier_core::freshness::PM_STALE_MS,
             purifier_core::freshness::TH_STALE_MS,
@@ -277,7 +277,7 @@ fn auto_uses_fresh_pm_during_warmup_then_uses_the_mean_and_recovers_after_silenc
     )
     .unwrap();
     let mut link = HostLink::new(Identity::default(), 0, MEB1.model);
-    let mut cycle = Cycle::new(
+    let mut cycle = BufferedInputs::new(
         0,
         purifier_core::freshness::PM_STALE_MS,
         purifier_core::freshness::TH_STALE_MS,
@@ -360,7 +360,7 @@ fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
     )
     .unwrap();
     let mut link = HostLink::new(Identity::default(), 0, VB4.model);
-    let mut cycle = Cycle::new(
+    let mut cycle = BufferedInputs::new(
         0,
         purifier_core::freshness::PM_STALE_MS,
         purifier_core::freshness::TH_STALE_MS,
@@ -412,7 +412,7 @@ fn the_same_fine_measurement_has_the_same_indicator_on_every_oled_product() {
     ] {
         for product in [&MB3, &MEB1, &MB5, &VB4, &ZA1] {
             let mut ctl = Controller::for_profile(settings, product.speeds).unwrap();
-            let mut cycle = Cycle::new(
+            let mut cycle = BufferedInputs::new(
                 0,
                 purifier_core::freshness::PM_STALE_MS,
                 purifier_core::freshness::TH_STALE_MS,

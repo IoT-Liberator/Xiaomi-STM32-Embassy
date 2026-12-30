@@ -1,12 +1,12 @@
 //! Domains come from the segment panel's wire values and write validators.
 //! Querying a SET domain never attempts the write.
-use super::{Appliance, SegmentPanel, code};
+use super::{Appliance, Numeric, code};
 use drv_pms::{CoarseIndex, Kind};
 use miio_device::range::{self, Domain, Query};
 use miot_session::{Frame, wire::Line};
 use purifier_profiles::segmented::DIRECT_FAVORITE_RPM;
 
-impl Appliance<SegmentPanel> {
+impl Appliance<Numeric> {
     #[inline(never)]
     pub(super) fn range_reply(&self, query: Result<Query, i32>) -> Option<Frame> {
         let mut reply = Line::new();
@@ -22,8 +22,8 @@ impl Appliance<SegmentPanel> {
         let word_max = i32::from(u16::MAX);
         let (min, max) = match (query.siid, query.piid, query.op) {
             (3, 4, 0) => {
-                self.io.pm.ok_or(code::FAILED)?;
-                let kind = self.io.particles.kind.and_then(Kind::from_header);
+                self.io.sensors.pm.ok_or(code::FAILED)?;
+                let kind = self.io.sensors.particles.kind.and_then(Kind::from_header);
                 let ceiling = match kind {
                     Some(Kind::H42) => i32::from(drv_pms::REPORTED_MAX),
                     Some(Kind::H43 | Kind::H44) => word_max,
@@ -32,18 +32,18 @@ impl Appliance<SegmentPanel> {
                 (0, ceiling)
             }
             (3, 1 | 7, 0) if indexed && self.io.board.climate.is_some() => {
-                self.io.climate.ok_or(code::FAILED)?;
+                self.io.sensors.climate.ok_or(code::FAILED)?;
                 if query.piid == 1 {
                     drv_sht4x::HUMIDITY_PERCENT
                 } else {
                     drv_sht4x::TEMPERATURE_C
                 }
             }
-            (91, 10..=12 | 15, 0) if self.io.pm.is_none() => return Err(code::FAILED),
-            (91, 10, 0) if self.io.particles.pm1.is_some() => (0, word_max),
-            (91, 11, 0) if self.io.particles.pm10.is_some() => (0, word_max),
-            (91, 12, 0) if self.io.particles.fan.is_some() => (0, word_max),
-            (91, 15, 0) if self.io.coarse.is_some() => (
+            (91, 10..=12 | 15, 0) if self.io.sensors.pm.is_none() => return Err(code::FAILED),
+            (91, 10, 0) if self.io.sensors.particles.pm1.is_some() => (0, word_max),
+            (91, 11, 0) if self.io.sensors.particles.pm10.is_some() => (0, word_max),
+            (91, 12, 0) if self.io.sensors.particles.fan.is_some() => (0, word_max),
+            (91, 15, 0) if self.io.sensors.coarse.is_some() => (
                 CoarseIndex::from_raw(0).get().into(),
                 CoarseIndex::from_raw(u16::MAX).get().into(),
             ),

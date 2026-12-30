@@ -1,9 +1,9 @@
-//! Timer registers for each favorite speed, as the original firmware sets them.
+//! Timer registers, speed reporting and the common motor supervisor.
 use core::future::{Future, ready};
 use purifier_core::{
-    Door, Drive, Inhibit, Instant, Output, RpmMeter,
+    Door, Drive, Inhibit, Inputs, Instant, MotorParamsRaw, Output, RpmMeter,
     fan::{Divider, FanDrive, FanHw, TimerCodec},
-    motor::{MotorIo, MotorLoop, RpmLimits, RpmSupervisor},
+    motor::{MotorIo, MotorLoop, MotorStep, RpmLimits, RpmSupervisor, Safety},
     profile::{Rpm, SpeedProfile},
 };
 use purifier_profiles::{
@@ -103,6 +103,43 @@ fn every_model_drives_its_timer_reads_its_speed_and_stops() {
     }
 }
 
+#[test]
+fn reported_speed_follows_the_protocol_even_on_timers_with_whole_hz_resolution() {
+    let target = Rpm::new(1199).unwrap();
+    assert_eq!(motor::MB3.reported_target(target), 1196);
+    for profile in [motor::MEB1, motor::MB5, motor::VB4, motor::ZA1] {
+        assert_eq!(profile.reported_target(target), 1199);
+    }
+}
+
+#[test]
+fn an_unusable_limit_never_falls_back_to_another_calibration() {
+    let broken = |max| MotorProfile {
+        clock_limits: Some(MotorParamsRaw::for_clock(97, max)),
+        ..motor::MB3
+    };
+    let reversed = SpeedProfile {
+        sleep_rpm: 2100,
+        ..MEB1
+    };
+    for mut supervisor in [
+        broken(96).supervisor(&MB3),
+        broken(u16::MAX).supervisor(&MB3),
+        motor::MEB1.supervisor(&reversed),
+    ] {
+        supervisor.request_speed(Rpm::new(1000));
+        let out = supervisor.decide(
+            Instant::from_millis(0),
+            Inputs {
+                door: Door::Closed,
+                tach_pulses: 0,
+            },
+        );
+        assert_eq!(out.drive, Drive::Stop);
+        assert!(out.inhibit.contains(Inhibit::PARAMS_UNKNOWN));
+    }
+}
+
 struct Port<'a> {
     fan: FanDrive<&'a Timer, purifier_core::fan::RpmTimer>,
     target: Option<Rpm>,
@@ -117,6 +154,12 @@ impl MotorIo<Rpm> for Port<'_> {
     fn wait(&mut self) -> impl Future<Output = Instant> {
         ready(Instant::from_millis(0))
     }
+    fn feed(&mut self) {
+        self.events.push("feed");
+    }
+}
+
+impl MotorStep<Rpm> for Port<'_> {
     fn door(&mut self, _: Instant) -> Door {
         self.door
     }
@@ -145,9 +188,29 @@ impl MotorIo<Rpm> for Port<'_> {
         self.events.push("publish");
         assert_eq!(decision.drive, applied);
     }
-    fn feed(&mut self) {
-        self.events.push("feed");
-    }
+}
+
+#[test]
+fn synchronous_drive_restores_the_latch_and_leaves_the_watchdog_to_the_caller() {
+    let mut runner = MotorLoop::start(motor::MB3.supervisor(&MB3), 15, true);
+    let timer = Timer::default();
+    let mut port = Port {
+        fan: FanDrive::new(&timer, motor::MB3.codec),
+        target: Rpm::new(1200),
+        door: Door::Closed,
+        decision: None,
+        rpm: None,
+        events: Vec::new(),
+        pulses: 0,
+    };
+    assert!(runner.latched());
+    assert_eq!(
+        runner.drive(Instant::from_millis(0), &mut port),
+        Drive::Stop
+    );
+    assert!(runner.latched());
+    assert_eq!(port.events, ["sample", "apply", "publish"]);
+    assert!(timer.0.borrow().iter().all(Option::is_none));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Motor safety supervisor for the five OLED images. See `docs/SUPERVISOR.md` for the
+//! Motor safety supervisor for all eight board profiles. See `docs/SUPERVISOR.md` for the
 //! rules and tests. The shared motor loop uses [`crate::motor::RpmSupervisor`].
 use crate::{MotorParams, motor_params::SpeedLimits};
 use core::num::NonZeroU16;
@@ -183,12 +183,16 @@ impl<S: Copy + Ord> Supervisor<S> {
     pub fn latch(&mut self) {
         self.fault = Fault::Latched;
     }
+    /// The current latch includes a restored fault before the first output.
+    pub(crate) fn latched(&self) -> bool {
+        self.fault == Fault::Latched
+    }
     /// Clear a latch only in response to a deliberate local user action.
     /// Returns true and resets attempts and the pulse-less budget only if latched;
     /// in Healthy and Backoff states returns false without changing anything.
     /// The last output is unchanged until `step`; other inhibits remain effective.
     pub fn clear_fault(&mut self) -> bool {
-        if self.fault != Fault::Latched {
+        if !self.latched() {
             return false;
         }
         self.attempts = 0;

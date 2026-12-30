@@ -1,4 +1,4 @@
-//! The 3H task owns three PWM outputs and presents one air-quality band at a time.
+//! Three PWM channels with one shared air-quality indication.
 use super::{LAMPS, Light, pwm};
 use embassy_stm32::{Peri, pac, peripherals};
 
@@ -38,12 +38,8 @@ impl AqiLeds {
         }
     }
 
-    /// Show green (0), orange (1) or red (2). None turns all three off.
-    pub fn show(&mut self, led: Option<u8>, duty_pct: u8) {
-        let mut lamps = [0; LAMPS];
-        if let Some(level) = led.and_then(|index| lamps.get_mut(usize::from(index))) {
-            *level = duty_pct;
-        }
+    /// Simultaneously set the green, orange and red channels.
+    pub fn show(&mut self, lamps: [u8; LAMPS]) {
         self.lights.show(lamps);
     }
 }

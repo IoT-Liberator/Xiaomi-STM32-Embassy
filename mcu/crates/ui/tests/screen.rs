@@ -3,7 +3,9 @@
 use display_core::{Brightness, Framebuffer, Panel, Window};
 use embassy_futures::block_on;
 use purifier_ui::panel::Screen;
-use purifier_ui::{Status, Ui, screens::BrightnessView};
+use purifier_ui::{Status, screens::BrightnessView};
+mod product;
+use purifier_profiles::wire::MB3;
 
 #[path = "../fixtures/online.rs"]
 mod online;
@@ -38,7 +40,7 @@ impl Spy {
     }
 
     fn tick(&mut self, screen: &mut Screen, st: &Status, now: u64) -> Result<(), Operation> {
-        block_on(screen.tick(self, Some(st), || now, 1_000, |_, _, _| {}))
+        block_on(screen.tick(self, &mut product::panel(&MB3).snapshot(*st), || now))
     }
 }
 
@@ -67,7 +69,7 @@ impl Panel for Spy {
 #[test]
 fn an_unchanged_picture_is_not_sent_and_a_dark_panel_gets_it_before_the_light() {
     use Brightness::{Bright, Dim, Off};
-    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
+    let mut screen = Screen::new();
     let mut panel = Spy::default();
     let mut st = status();
     panel.tick(&mut screen, &st, 0).unwrap();
@@ -102,7 +104,7 @@ fn an_unchanged_picture_is_not_sent_and_a_dark_panel_gets_it_before_the_light() 
 #[test]
 fn each_failure_restarts_with_init_and_a_full_frame() {
     for fail in [Init, Frame, Level(Brightness::Bright)] {
-        let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
+        let mut screen = Screen::new();
         let mut panel = Spy {
             fail: Some(fail),
             ..Spy::default()
@@ -120,20 +122,18 @@ fn each_failure_restarts_with_init_and_a_full_frame() {
 
 #[test]
 fn the_pause_after_an_error_starts_at_the_end_of_the_transfer() {
-    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
+    let mut screen = Screen::new();
     let mut panel = Spy::default();
     let mut st = status();
     panel.tick(&mut screen, &st, 0).unwrap();
     st.pm25 = Some(91);
     panel.fail = Some(Frame);
     let time = core::cell::Cell::new(100);
-    let result = block_on(screen.tick(
-        &mut panel,
-        Some(&st),
-        || time.replace(150),
-        1000,
-        |_, _, _| {},
-    ));
+    let result = block_on(
+        screen.tick(&mut panel, &mut product::panel(&MB3).snapshot(st), || {
+            time.replace(150)
+        }),
+    );
     assert_eq!(result, Err(Frame));
     panel.operations.clear();
     st.pm25 = Some(12);
@@ -145,53 +145,58 @@ fn the_pause_after_an_error_starts_at_the_end_of_the_transfer() {
 
 #[test]
 fn a_door_opened_while_the_display_is_dead_removes_the_code() {
-    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
+    let mut screen = Screen::new();
     let mut panel = Spy {
         fail: Some(Init),
         ..Spy::default()
     };
-    let mut st = status();
-    screen.ui.show_qr("TEST", "00000000000", 60, 0).unwrap();
-    assert_eq!(panel.tick(&mut screen, &st, 0), Err(Init));
-    st.door_open = true;
-    panel.tick(&mut screen, &st, 10).unwrap();
-    st.door_open = false;
-    panel.tick(&mut screen, &st, 1000).unwrap();
-    assert!(!screen.ui.qr_shown(1000));
+    let mut state = product::panel(&MB3);
+    state.ui().show_qr("TEST", "00000000000", 60, 0).unwrap();
+    let (mut link, ctl) = product::session(&MB3, product::settings());
+    for (now, door_open) in [(0, false), (10, true), (1000, false)] {
+        let snap = link_service::Snapshot {
+            door_open,
+            ..link_service::Snapshot::default()
+        };
+        let st = state.status_from_link(now, &mut link, ctl.settings(), &snap);
+        let sent = block_on(screen.tick(&mut panel, &mut state.snapshot(st), || now));
+        assert_eq!(sent.is_err(), now == 0);
+    }
+    assert!(!state.ui().qr_shown(1000));
 }
 
 #[test]
-fn the_latest_status_persists_but_transient_requests_are_taken_once() {
+fn the_latest_snapshot_replaces_a_pending_picture_without_replaying_requests() {
     use embassy_futures::poll_once;
-    use embassy_sync::blocking_mutex::raw::NoopRawMutex;
-    use purifier_ui::panel::Mailbox;
+    use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
     use purifier_ui::{Note, Overlay};
 
-    let inbox = Mailbox::<&str, NoopRawMutex>::new();
-    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
+    let inbox = Signal::<NoopRawMutex, _>::new();
+    let mut state = product::panel(&MB3);
     let st = status();
-    inbox.publish(st);
-    assert!(poll_once(inbox.changed()).is_ready());
-    inbox.publish(st);
-    assert!(poll_once(inbox.changed()).is_pending());
-    inbox.identify(3);
-    inbox.note(Note::ChildLock);
-    inbox.input();
-    inbox.qr("show");
-    inbox.qr("hide");
-    let mut delivered = Vec::new();
+    assert!(poll_once(inbox.wait()).is_pending());
+    state.ui().show_qr("TEST", "00000000000", 60, 0).unwrap();
+    inbox.signal(state.snapshot(st));
+    state.ui().input(100);
+    state.ui().hide_qr();
+    state.ui().identify(3, 100);
+    state.ui().show(Overlay::Note(Note::ChildLock), 100);
+    inbox.signal(state.snapshot(st));
+    let mut update = block_on(inbox.wait());
+    assert!(poll_once(inbox.wait()).is_pending());
+    let mut panel = Spy::default();
+    let mut screen = Screen::new();
+    block_on(screen.tick(&mut panel, &mut update, || 101)).unwrap();
+    let mut expected = Framebuffer::new();
+    state.ui().render(101, &st, &mut expected);
+    assert_eq!(panel.shown, expected.bytes());
+    assert!(!state.ui().qr_shown(101));
+    assert!(state.ui().identifying(101));
     assert_eq!(
-        inbox.apply(&mut ui, 100, |_, request| delivered.push(request)),
-        Some(st)
+        state.ui().overlay(101),
+        Some(Overlay::Note(Note::ChildLock))
     );
-    assert!(ui.identifying(101));
-    assert_eq!(ui.overlay(101), Some(Overlay::Note(Note::ChildLock)));
-    ui.clear();
-    assert_eq!(
-        inbox.apply(&mut ui, 200, |_, request| delivered.push(request)),
-        Some(st)
-    );
-    assert_eq!(ui.overlay(201), None);
-    assert_eq!(delivered, ["hide"]);
-    assert!(!ui.identifying(3100));
+    state.ui().clear();
+    assert_eq!(state.ui().overlay(201), None);
+    assert!(!state.ui().identifying(3100));
 }

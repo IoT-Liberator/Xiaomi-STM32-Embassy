@@ -28,6 +28,8 @@ pub use board::{
 };
 pub use boot::*;
 pub use clocks::timing;
+#[cfg(feature = "oled")]
+pub use drivers::display::{DisplayWiring, OledPanel};
 #[cfg(feature = "hal")]
 pub use drivers::fan::emergency_stop;
 pub use drivers::supervisor_timer;

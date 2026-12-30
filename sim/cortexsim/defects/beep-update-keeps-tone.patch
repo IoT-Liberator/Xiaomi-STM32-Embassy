@@ -2,14 +2,10 @@ Board: mb3
 Suite: buzzer
 Fails: mb3::update_hold_silences_the_panel: tone during update hold
 
---- a/mcu/apps/purifier/src/ui/effects.rs
-+++ b/mcu/apps/purifier/src/ui/effects.rs
-@@ -7,7 +7,7 @@
-     mut effect_woke_with: Option<purifier_ui::keys::Effect>,
- ) {
-     let hold = app.link().update_hold();
--    if app.link_mut().take_update_silence() {
-+    if app.link_mut().take_update_silence() && false {
-         crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Silence);
-     }
-     match app.link_mut().take_commissioning() {
+--- a/mcu/apps/purifier/src/runtime/control.rs
++++ b/mcu/apps/purifier/src/runtime/control.rs
+@@ -123,3 +123,3 @@
+         }
+-        if app.link_mut().take_update_silence() {
++        if app.link_mut().take_update_silence() && false {
+             buzzer::silence();

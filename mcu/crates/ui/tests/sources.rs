@@ -1,5 +1,4 @@
-//! Public hardware-independent renderer, including the 3H mailbox projection
-//! and the other OLED products' panel snapshot path. No frame uses real labels.
+//! Hardware-independent snapshots of all five OLED panels. All labels are synthetic.
 mod binding;
 mod product;
 mod scene;
@@ -10,7 +9,7 @@ use external_air::{Channel, Show, Value};
 use purifier_profiles::wire::{MB3, MB5, MEB1, Product, VB4, ZA1};
 use purifier_ui::{
     Effect, Note, Overlay, SecondaryReading, Status, Ui,
-    keys::{Key, Panel},
+    keys::{Controls, Input, Key},
     panel::Presentation,
     screens::{BrightnessView, ModeView},
 };
@@ -329,13 +328,13 @@ fn cancel_or_a_user_action_ends_the_pass_without_consuming_the_key() {
         let done = snapshot(board, &mut sources, &mut deck, T + 6450, st());
         assert!(same(&main(ui, &done, T + 6450), &expected));
 
-        let mut keys = Panel::new();
+        let mut keys = Controls::new(&purifier_profiles::wire::MB3);
         sources.pending_show = Some(Show::All);
         let page = snapshot(board, &mut sources, &mut deck, T + 6800, st());
-        let down = keys.key(Key::Touch, true, T + 6900, &page, ui);
+        let down = keys.sample(T + 6900, Input::Edge(Key::Touch, true), &page, ui);
         assert_eq!(down.iter().collect::<Vec<_>>(), [Effect::Chirp]);
         assert!(same(&main(ui, &page, T + 6900), &expected));
-        let up = keys.key(Key::Touch, false, T + 7000, &page, ui);
+        let up = keys.sample(T + 7000, Input::Edge(Key::Touch, false), &page, ui);
         assert_eq!(up.iter().collect::<Vec<_>>(), [Effect::NextMode]);
     }
 }

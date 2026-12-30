@@ -26,7 +26,7 @@ fn read_touched(i2c: &mut Bus) -> Result<bool, ()> {
 }
 
 #[embassy_executor::task]
-pub async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
+pub(super) async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
     let mut key = KeyInput::new(purifier_ui::keys::Key::Touch, purifier_boards::TOUCH);
     let mut errors = 0u32;
     // The first sample only sets the starting state, so a key held at start is not a press.
@@ -44,7 +44,7 @@ pub async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
         } else {
             irq.wait_for_rising_edge().await;
         }
-        purifier_boards::retained_state::note_step(purifier_boards::retained_state::step::KEYS);
+        purifier_boards::retained_state::note_step(purifier_core::boot::step::KEYS);
         let now_ms = embassy_time::Instant::now().as_millis();
         let read = read_touched(&mut i2c);
         let touched = match read {
@@ -60,7 +60,7 @@ pub async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
         held = touched;
         let (edge, press) = key.sample(now_ms, touched);
         if let Some(edge) = edge {
-            crate::ui::panel::key(edge);
+            super::edge(edge).await;
         }
         match press {
             Some(Press::Short) => defmt::info!("touch: short"),

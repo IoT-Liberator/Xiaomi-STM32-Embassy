@@ -1,18 +1,20 @@
 //! Radio timing and report policy. A warmup value belongs only on the
 //! notification channel. The display, control loop and GET use actual samples.
-use crate::{Appliance, BoardProfile, SegmentPanel};
+use crate::{Appliance, BoardProfile, Numeric};
 use miot_session::{
     Fields, FollowUpPlan, FollowUpTiming, Link, MetadataCadence, PollConfirmation, Query,
     ReportPlan, Schedule, StartupPoll,
 };
-use purifier_core::RpmMeter;
 use purifier_profiles::segmented::{direct, indexed};
 
 #[derive(Clone)]
 pub(crate) struct Telemetry {
     pub cloud: bool,
     pub country: i32,
-    meter: RpmMeter,
+    /// A replay can supply raw edges without booting the motor. On the MCU
+    /// MotorLoop owns the sole meter, outside every cloned radio snapshot.
+    #[cfg(not(target_os = "none"))]
+    replay_meter: purifier_core::RpmMeter,
     pub rpm: u16,
     pub countdown: u32,
     pub last_countdown_set: u16,
@@ -34,7 +36,8 @@ impl Telemetry {
         Self {
             cloud: false,
             country: 0,
-            meter: RpmMeter::new(15),
+            #[cfg(not(target_os = "none"))]
+            replay_meter: purifier_core::RpmMeter::new(board.pulses_per_rev),
             rpm: 0,
             countdown: 0,
             last_countdown_set: 0,
@@ -57,7 +60,7 @@ impl Telemetry {
     }
 }
 
-impl Appliance<SegmentPanel> {
+impl Appliance<Numeric> {
     /// Bind the board's radio requests without changing the common session defaults.
     pub fn radio_link(&self) -> Link {
         let profile = self.io.board.protocol;
@@ -97,17 +100,22 @@ impl Appliance<SegmentPanel> {
         Link::with_schedule(self.identity(), schedule)
     }
 
-    /// Count actual rising edges, including freewheeling after a stop. The
-    /// command frequency is not feedback and cannot establish rotor motion.
+    /// Host replay helper for radio traces with raw rising-edge counts.
+    #[cfg(not(target_os = "none"))]
     pub fn sample_feedback(&mut self, now_ms: u64, rising_edges: u32) {
+        if let Some(rpm) = self.io.telemetry.replay_meter.add(now_ms, rising_edges) {
+            self.io.telemetry.rpm = rpm;
+        }
+        self.advance_telemetry(now_ms);
+    }
+
+    /// Update the radio schedule independently of a completed RPM window.
+    pub(crate) fn advance_telemetry(&mut self, now_ms: u64) {
         if now_ms.saturating_sub(self.io.host_seen_ms) >= miio_device::PEER_LOST_MS {
-            self.io.identify = link_service::Identify::OFF;
-            self.io.identify_chirp = false;
+            self.io.panel.identify = link_service::Identify::OFF;
+            self.io.panel.identify_chirp = false;
         }
         let radio = &mut self.io.telemetry;
-        if let Some(rpm) = radio.meter.add(now_ms, rising_edges) {
-            radio.rpm = rpm;
-        }
         radio.now_ms = now_ms;
         radio.warming = now_ms < self.io.board.protocol.report_warmup_ms;
         if radio.countdown > 0 && now_ms >= radio.next_tick_ms {
