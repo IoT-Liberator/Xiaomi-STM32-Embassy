@@ -25,9 +25,10 @@ and applies product panel state and output requests on all five boards.
 The input adapters handle physical touch, GPIO or the Smartmi serial panel.
 The [drivers](src/drivers/) receive the selected board's pin map.
 
-The [boot modules](src/boot/mod.rs) handle reset state and updates. After
-[slot handoff](src/boot/handoff.rs), the 3H tracks attempts in
-[reserved RAM](src/boot/retained_state/ram.rs). The other boards use
+The [boot modules](src/boot/mod.rs) handle reset state and updates. The
+[call entry](src/boot/call_record.rs) counts attempts in reserved RAM before
+[slot handoff](src/boot/handoff.rs). Its [motor history](src/boot/retained_state/ram.rs)
+uses the next three words. The reset entry uses
 [backup registers](src/boot/retained_state/backup_registers.rs).
 
 ## Reproduce the register checks

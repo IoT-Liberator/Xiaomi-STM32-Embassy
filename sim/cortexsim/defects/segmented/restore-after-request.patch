@@ -4,12 +4,13 @@ Fails: storage::boot_race::{board}: live setting overwritten on boot
 
 --- a/mcu/crates/purifier-storage/src/segmented.rs
 +++ b/mcu/crates/purifier-storage/src/segmented.rs
-@@ -304,7 +304,7 @@
+@@ -280,8 +280,8 @@
                  // the key scanner or radio. A live command must never land
                  // between the mode and its Favorite value.
                  for (field, value) in self.fields.iter().zip(self.confirmed) {
--                    if port.can_restore(field) && !port.restore(field.property(), value) {
-+                    if !port.restore(field.property(), value) {
+-                    if port.can_restore(field.preference) && !port.restore(field.preference, value)
++                    if !port.restore(field.preference, value)
+                     {
                          self.phase = Phase::Held;
                          return false;
                      }

@@ -1,9 +1,9 @@
 //! State that survives a warm reset. A halted fan stays latched across
 //! a restart. A contact stop takes precedence over an older EEPROM setting.
-//! Both records also hold the attempt count and the last stop reason.
-//!
-//! The 3H reserves the top of SRAM (ram.rs). A loader that uses that RAM
-//! requires the backup domain instead (backup_registers.rs). The motor task
+//! The entry ABI fixes the record layout. The call entry owns a linker
+//! reservation above the stack. A reset entry must keep records outside
+//! loader SRAM. Boot::recovery decides what survives a cold flag in
+//! either layout, independently of the attempt count. The motor task
 //! in `mcu/apps/purifier/src/motor/mod.rs` restores the latch before it can drive.
 //! OLED local acknowledgements enter through `mcu/apps/purifier/src/ui/effects.rs`
 //! and reach the motor through `mcu/crates/purifier-runtime/src/motor.rs`.
@@ -11,16 +11,18 @@
 //! after the DMA buffer. `mcu/apps/purifier/src/runtime/segments/boot.rs` reads
 //! and writes it. `mcu/apps/purifier/src/segment_keys.rs` handles local
 //! acknowledgement.
-#[cfg(not(backup_registers))]
+#[cfg(loader_entry = "call")]
+pub(super) use super::call_record::{read_record, write_record};
+#[cfg(loader_entry = "call")]
 #[allow(unsafe_code)]
 mod ram;
-#[cfg(not(backup_registers))]
+#[cfg(loader_entry = "call")]
 pub use ram::*;
 
-#[cfg(backup_registers)]
+#[cfg(loader_entry = "reset")]
 #[allow(unsafe_code)]
 mod backup_registers;
-#[cfg(backup_registers)]
+#[cfg(loader_entry = "reset")]
 pub use backup_registers::*;
 
 /// Stop outputs without waiting for tasks or taking a critical section.

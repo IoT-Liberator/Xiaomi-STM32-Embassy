@@ -89,8 +89,11 @@ mod tests {
 
     #[test]
     fn the_lights_need_power_brightness_and_a_reading() {
-        use Model::{Mb5, Meb1, Vb4, Za1};
+        use Model::{Mb3, Mb5, Meb1, Vb4, Za1};
         for (model, band, bright, dim) in [
+            (Mb3, 0, [10, 0, 0, 0, 0], [3, 0, 0, 0, 0]),
+            (Mb3, 2, [0, 10, 0, 0, 0], [0, 3, 0, 0, 0]),
+            (Mb3, 4, [0, 0, 10, 0, 0], [0, 0, 3, 0, 0]),
             (Mb5, 1, [6, 9, 0, 0, 0], [2, 3, 0, 0, 0]),
             (Vb4, 5, [0, 7, 0, 0, 0], [0, 3, 0, 0, 0]),
             (Meb1, 0, [0, 0, 70, 100, 100], [0, 0, 14, 10, 10]),
@@ -101,19 +104,17 @@ mod tests {
             (Za1, 2, [0, 30, 0, 70, 0], [0, 15, 0, 50, 0]),
             (Za1, 5, [0, 0, 30, 70, 0], [0, 0, 15, 50, 0]),
         ] {
+            let layout = crate::model::outputs(model).indicators;
             assert_eq!(
-                lights(model, true, 2, Some(band), (None, 0)),
+                lights(layout, true, 2, Some(band), false),
                 bright,
                 "{model:?}"
             );
-            assert_eq!(
-                lights(model, true, 1, Some(band), (None, 0)),
-                dim,
-                "{model:?}"
-            );
+            assert_eq!(lights(layout, true, 1, Some(band), false), dim, "{model:?}");
         }
         // Display dark, no reading, off: at most the keys glow.
         for (model, dark, none, off) in [
+            (Mb3, [0; 5], [0; 5], [0; 5]),
             (Vb4, [0; 5], [0; 5], [0; 5]),
             (
                 Meb1,
@@ -123,9 +124,10 @@ mod tests {
             ),
             (Za1, [0, 0, 0, 10, 0], [0, 0, 0, 70, 0], [0, 0, 0, 10, 0]),
         ] {
-            assert_eq!(lights(model, true, 0, Some(1), (None, 0)), dark);
-            assert_eq!(lights(model, true, 2, None, (None, 0)), none);
-            assert_eq!(lights(model, false, 2, Some(1), (None, 0)), off);
+            let layout = crate::model::outputs(model).indicators;
+            assert_eq!(lights(layout, true, 0, Some(1), false), dark);
+            assert_eq!(lights(layout, true, 2, None, false), none);
+            assert_eq!(lights(layout, false, 2, Some(1), false), off);
         }
     }
 

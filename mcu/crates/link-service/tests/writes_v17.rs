@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{ctl, identify, new_link, pull, ready_to_poll};
+use common::{ctl, eeprom_values, identify, new_link, pull, ready_to_poll};
 use purifier_core::Mode;
 
 #[test]
@@ -84,24 +84,6 @@ fn the_display_switch_keeps_the_brightness_and_the_host_counts_it_down() {
     link.on_bytes(801, b"down set_properties 6 1 0\r", &mut ctl);
     assert_eq!(ctl.settings().brightness, 2);
     assert_eq!(pull(&mut link, &ctl, 801), b"result 6 1 0\r");
-}
-
-fn eeprom_values() -> link_service::EepromValues {
-    link_service::EepromValues {
-        speeds: [2150, 1900, 1600, 1300, 770, 390, 2150],
-        filter_max_h: 3500,
-        aqi_good: 75,
-        app_extra: 0,
-        country: 44,
-        temp_unit: 0,
-        cola: [0; 32],
-        hw_version: 0,
-        i2c_errors: 0,
-        use_time_s: 0,
-        purify_volume: 0,
-        aqi_sum: 0,
-        aqi_samples: 0,
-    }
 }
 
 #[test]
@@ -354,6 +336,7 @@ fn filter_hours_require_a_current_tag_behind_a_closed_door() {
             door_open,
             filter_tag: Some(FilterTag {
                 uid: [1; 7],
+                use_readable: true,
                 pages: None,
             }),
             ..Snapshot::default()

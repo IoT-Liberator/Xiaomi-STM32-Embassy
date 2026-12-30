@@ -1,7 +1,7 @@
 //! Boot contracts shared by the linker, packer and OLED startup.
 //! The transfer describes installed bytes. The entry describes how the
-//! loader passes control. The update receiver and the place that survives
-//! a warm reset are separate choices.
+//! loader passes control and where the first attempt can be counted safely.
+//! A cold reset can leave motor history intact in a separately powered domain.
 use crate::{Hardware, Target};
 
 /// Wire envelope and installed payload shape.
@@ -18,9 +18,11 @@ pub enum Transfer {
 /// Procedure for entering the application from the loader.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Entry {
-    /// The caller can resume if early boot returns. Keep its stack until then.
+    /// Count in reserved SRAM without touching the caller's stack. The
+    /// loader resumes if the entry returns.
     Call,
-    /// Replace the inherited stack and vectors immediately.
+    /// Replace the inherited stack and vectors immediately. The loader
+    /// uses SRAM, so count in the backup domain before initializing RAM.
     Reset,
 }
 
@@ -35,13 +37,22 @@ pub enum Receiver {
     PageMark,
 }
 
-/// Backend that preserves fault and restart records.
+/// Trust boundary of the saved contact stop and diagnostic note.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Retention {
-    /// A linker reservation the loader leaves intact.
-    Sram,
-    /// Backup domain retained across warm starts.
-    Backup,
+pub enum ColdHistory {
+    /// Main power was lost. Even a plausible SRAM word is untrusted.
+    Lost,
+    /// The backup domain can survive loss of main power.
+    Retained,
+}
+
+/// What the motor and diagnostics may recover from the last run.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Recovery {
+    /// Restart after loss of main power. Release the stall latch and late stops.
+    pub cold: bool,
+    /// Keep a saved contact cancellation and the last diagnostic note.
+    pub keep_history: bool,
 }
 
 /// Physical boot protocol of an OLED board.
@@ -53,9 +64,9 @@ pub struct Boot {
     pub entry: Entry,
     /// Who receives and verifies an update after the host requests it.
     pub receiver: Receiver,
-    /// Storage for motor and restart records.
-    pub retention: Retention,
-    /// Reset flags that clear retained attempts on this board.
+    /// Lifetime of contact cancellation and diagnostic notes.
+    pub history: ColdHistory,
+    /// Reset flags indicating a cold start on this board.
     pub power_mask: u32,
 }
 
@@ -63,6 +74,17 @@ pub struct Boot {
 pub const WATCHDOG_RESET: u32 = 1 << 29;
 
 impl Boot {
+    /// A physical power cycle clears a motor fault even if a separate
+    /// supply preserved a contact stop that EEPROM never recorded.
+    #[must_use]
+    pub const fn recovery(self, flags: u32) -> Recovery {
+        let cold = flags & self.power_mask != 0;
+        Recovery {
+            cold,
+            keep_history: !cold || matches!(self.history, ColdHistory::Retained),
+        }
+    }
+
     /// Reason code reported in the MIIO reset diagnostics.
     #[must_use]
     pub const fn reset_cause(self, flags: u32) -> u8 {
@@ -101,21 +123,21 @@ impl Hardware {
                 transfer: Transfer::Slot,
                 entry: Entry::Call,
                 receiver: Receiver::SlotFlag,
-                retention: Retention::Sram,
+                history: ColdHistory::Lost,
                 power_mask: POWER_ON | BROWN_OUT,
             },
             Self::Meb1 => Boot {
                 transfer: Transfer::LengthPrefixed,
                 entry: Entry::Reset,
                 receiver: Receiver::Application,
-                retention: Retention::Backup,
+                history: ColdHistory::Retained,
                 power_mask: POWER_ON,
             },
             Self::Mb5 | Self::Vb4 | Self::Za1 => Boot {
                 transfer: Transfer::Padded,
                 entry: Entry::Reset,
                 receiver: Receiver::PageMark,
-                retention: Retention::Backup,
+                history: ColdHistory::Retained,
                 power_mask: POWER_ON,
             },
         }
@@ -139,31 +161,32 @@ mod tests {
     use crate::Model;
 
     #[test]
-    fn retention_cannot_change_reset_or_transfer_semantics() {
+    fn cold_start_releases_stall_but_preserves_a_backed_contact_stop() {
+        let cold = 1 << 27;
         for model in Model::ALL {
             let boot = model.hardware().boot();
-            let other = Boot {
-                retention: match boot.retention {
-                    Retention::Sram => Retention::Backup,
-                    Retention::Backup => Retention::Sram,
-                },
-                ..boot
-            };
-            assert_ne!(boot.retention, other.retention);
-            assert_eq!(other.entry, boot.entry);
-            assert_eq!(other.receiver, boot.receiver);
-            assert_eq!(other.transfer, boot.transfer);
-            assert_eq!(
-                other.transfer.program_len(1234, model.payload_limit()),
-                model.program_len(1234)
-            );
-            for flags in 0..64 {
+            for flags in [0, WATCHDOG_RESET, 1 << 28] {
                 assert_eq!(
-                    boot.reset_cause(flags << 25),
-                    other.reset_cause(flags << 25)
+                    boot.recovery(flags),
+                    Recovery {
+                        cold: false,
+                        keep_history: true
+                    }
+                );
+            }
+            for flags in [cold, cold | WATCHDOG_RESET] {
+                assert_eq!(
+                    boot.recovery(flags),
+                    Recovery {
+                        cold: true,
+                        keep_history: model.hardware() != Hardware::Mb3,
+                    }
                 );
             }
         }
+        let brownout = 1 << 25;
+        assert!(Hardware::Mb3.boot().recovery(brownout).cold);
+        assert!(!Hardware::Meb1.boot().recovery(brownout).cold);
     }
 
     #[test]

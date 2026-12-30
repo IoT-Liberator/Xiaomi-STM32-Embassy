@@ -167,8 +167,6 @@ pub struct Oled {
     latest: Option<ParticleFrame>,
     unread_frame: bool,
     climate: Option<(u64, Reading)>,
-    /// Speed of the last pass.
-    speed: Option<Rpm>,
     started: Option<u64>,
     settled: bool,
     sensor: SensorPower,
@@ -295,7 +293,6 @@ impl Appliance {
                 buffered: BufferedInputs::new(now, PM_STALE_MS, TH_STALE_MS),
                 latest: None,
                 climate: None,
-                speed: None,
                 started: None,
                 settled: false,
                 sensor: SensorPower::new(model, now),
@@ -405,25 +402,23 @@ impl Appliance {
             let hold = &mut self.io.link.model_state.air_hold;
             *hold = hold.saturating_sub(1).max(0);
             if settings.power {
-                let rpm = self.io.speed.map_or(0, Rpm::get);
-                self.io.account.second(p, rpm, effect.air.pm25);
+                let rpm = speed.map_or(0, Rpm::get);
+                self.io.account.second(p, rpm, local_air.pm25);
             }
         }
 
-        if self.io.ports().report_speed_level {
-            // The band stays while the unit is off.
-            if let Some((rpm, [low, medium, _])) = requested.zip(p.manual_rpm) {
-                // Property 2:5 describes the requested level. Reporting every
-                // intermediate ramp crossing would add spurious radio packets.
-                let target = Rpm::new(effect.curve_out.curve_target).unwrap_or(rpm);
-                self.io.link.model_state.speed_band = Some(match target.get() {
-                    v if v <= low => 1,
-                    v if v <= medium => 2,
-                    _ => 3,
-                });
-            }
-            self.io.link.model_state.favorite_rpm = self.ctl.favorite_rpm();
+        // The band stays while the unit is off.
+        if let Some((rpm, [low, medium, _])) = requested.zip(p.manual_rpm) {
+            // Property 2:5 describes the requested level. Reporting every
+            // intermediate ramp crossing would add spurious radio packets.
+            let target = Rpm::new(effect.curve_out.curve_target).unwrap_or(rpm);
+            self.io.link.model_state.speed_band = Some(match target.get() {
+                v if v <= low => 1,
+                v if v <= medium => 2,
+                _ => 3,
+            });
         }
+        self.io.link.model_state.favorite_rpm = self.ctl.favorite_rpm();
         let start_ms = self.io.ports().minimum_start_ms;
         if start_ms > 0 && requested.is_some() {
             // Both fan drives start at their minimum for half a second.
@@ -452,27 +447,26 @@ impl Appliance {
         self.io.link.model_state.running_s = self.io.account.running_s();
         self.io.link.model_state.cleaned = self.io.account.stats.map(|s| (s.volume, s.mean()));
         outputs.tone = self.tone(contacts);
-        // Dark until the settings are known, and while an update is under way.
+        // Keep the lamps dark before restore and during the MCU handover.
         if self.io.settled && !self.io.link.update_hold() {
             let on = settings.power && !self.io.latched;
             let band = effect.air_band;
             outputs.lights = lights(
-                self.io.model(),
+                self.io.ports().indicators,
                 on,
                 settings.brightness,
                 band,
-                (effect.led, effect.duty),
+                effect.update_warning && !self.io.latched && contacts == 0,
             );
         }
         self.io.contacts = contacts;
+        self.io.link.model_state.filter_missing = self.io.filter.missing();
         if self.io.ports().switched_rail {
-            self.io.link.model_state.filter_missing = self.io.filter.missing();
             if settings.power {
                 self.io.rail = true;
             }
             outputs.rail = self.io.rail;
         }
-        self.io.speed = speed;
         (requested, outputs)
     }
 }

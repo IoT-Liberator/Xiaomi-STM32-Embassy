@@ -31,25 +31,23 @@ impl Port for Boot {
     fn restore_filter(&mut self, seconds: u32) {
         self.filter = Some(seconds);
     }
-    fn filter_checkpoint(&self, _: u32) -> Option<u32> {
+    fn filter_checkpoint(&mut self, _: u32) -> Option<u32> {
         unreachable!("no tracking before restore")
     }
-    fn can_restore(&self, _: &Preference) -> bool {
-        true
+    fn can_restore(&self, preference: Preference) -> bool {
+        self.unit.can_restore_preference(preference)
     }
-    fn restore(&mut self, (s, p): (u16, u16), raw: u16) -> bool {
-        let value = numeric((s, p), raw);
-        assert_eq!(
-            self.unit.write_numeric(s, p, value),
-            Ok(()),
-            "rejected {s}:{p} = {raw} after {} fields",
+    fn restore(&mut self, preference: Preference, raw: u16) -> bool {
+        assert!(
+            self.unit.apply_preference(preference, raw),
+            "rejected {preference:?} = {raw} after {} fields",
             self.restored
         );
-        assert_eq!(self.unit.read_numeric(s, p), Ok(value));
+        assert_eq!(self.unit.preference(preference), Some(raw));
         self.restored += 1;
         true
     }
-    fn requested(&self, _: (u16, u16)) -> Option<u16> {
+    fn requested(&self, _: Preference) -> Option<u16> {
         unreachable!("no tracking before restore")
     }
 }
@@ -79,7 +77,7 @@ fn exercise(board: &'static BoardProfile, fields: &[(usize, (u16, u16))]) {
             if offset >= 32 {
                 tail[..2].copy_from_slice(&crc(payload).to_le_bytes());
             }
-            let mut records = Records::new(board.protocol.properties);
+            let mut records = Records::new(board.storage);
             // Two passes over filter and preferences, then one restore.
             for _ in 0..2 * (fields.len() + 1) {
                 records.step(&mut boot);
@@ -126,4 +124,46 @@ fn every_verified_preference_is_accepted_by_the_numeric_writer() {
             (24, (14, 1)),
         ],
     );
+}
+
+#[test]
+fn the_same_sparse_image_restores_even_with_the_other_radio_map() {
+    use purifier_profiles::segmented;
+    static CRC: BoardProfile = BoardProfile {
+        protocol: &segmented::RMB1,
+        ..MB4
+    };
+    static BYTES: BoardProfile = BoardProfile {
+        protocol: &segmented::MB4,
+        ..RMB1
+    };
+
+    for (board, fields, favorite, expected, brightness) in [
+        (&CRC, 4, Preference::FavoriteRpm, 1641, 6),
+        (&BYTES, 6, Preference::FavoriteLevel, 7, 1),
+    ] {
+        let mut boot = Boot {
+            image: [0; 260],
+            unit: Appliance::with_segments(board),
+            restored: 0,
+            filter: None,
+        };
+        boot.image[96..99].copy_from_slice(&[6, 198, 96]);
+        boot.image[256..].copy_from_slice(&[105, 6, 116, 209]);
+        boot.image[17] = 1;
+        boot.image[18] = 7;
+        boot.image[24] = 2;
+        let mut records = Records::new(board.storage);
+        for _ in 0..2 * (fields + 1) {
+            assert!(!records.step(&mut boot));
+        }
+        assert!(records.step(&mut boot));
+        assert_eq!(boot.restored, fields);
+        assert_eq!(boot.unit.preference(favorite), Some(expected));
+        assert_eq!(
+            boot.unit.preference(Preference::Brightness),
+            Some(brightness)
+        );
+        assert!(!boot.unit.settings().power);
+    }
 }

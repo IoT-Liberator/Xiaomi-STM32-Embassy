@@ -86,7 +86,8 @@ macro_rules! pinout {
         /// Reference wiring for the display and loader of this board.
         pub(crate) const REFERENCE: purifier_models::Model = purifier_profiles::wire::$profile.model;
         pub(crate) use crate::timing::$profile as CLOCKS;
-        pub(crate) use purifier_profiles::motor::$profile as MOTOR;
+        pub(crate) const MOTOR: purifier_profiles::motor::MotorProfile =
+            purifier_profiles::wire::$profile.motor;
         pub(crate) use embassy_stm32::{
             pac::$timer as FAN_TIMER, peripherals::$timer as FanTimer,
         };

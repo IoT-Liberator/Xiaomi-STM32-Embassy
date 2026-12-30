@@ -4,30 +4,12 @@
 use super::CHECKPOINT_SECONDS;
 use crate::Appliance;
 use miio_device::profile::Tag;
+pub(crate) use purifier_core::filter::Lifetime;
 use purifier_core::{FilterLife, filter::WearClock};
 use purifier_sensors::{
     filter::{Accounting, Statistics, accept_replacement_or_newer},
     rfid::TagRead,
 };
-
-/// Lifetime at the lowest wear rate and the rounding rule for reported life.
-#[derive(Clone, Copy)]
-pub(crate) struct Lifetime {
-    pub(crate) hours: u32,
-    /// Round down remaining life when true, used life otherwise.
-    pub(crate) floor: bool,
-}
-
-impl Lifetime {
-    pub(super) fn percent(self, used: u32) -> u8 {
-        let left = if self.floor {
-            self.hours.saturating_sub(used).saturating_mul(100) / self.hours
-        } else {
-            100u32.saturating_sub(used.saturating_mul(100) / self.hours)
-        };
-        u8::try_from(left).unwrap_or(0)
-    }
-}
 
 type Uid = [u8; 7];
 
@@ -42,7 +24,6 @@ enum Presence {
 /// A filter with an optional EEPROM record. Only a fresh read authorizes
 /// tag writes. A door edge revokes authorization without erasing wear.
 pub(crate) struct TagAccount {
-    life: Lifetime,
     account: Accounting<CHECKPOINT_SECONDS>,
     mirror: Option<Mirror>,
     pages: Option<[u8; 16]>,
@@ -62,10 +43,9 @@ struct Mirror {
 }
 
 impl TagAccount {
-    pub(crate) const fn new(life: Lifetime) -> Self {
+    pub(crate) const fn new(lifetime: Lifetime) -> Self {
         Self {
-            life,
-            account: Accounting::from_stored(0, life.hours),
+            account: Accounting::new(0, lifetime),
             mirror: None,
             pages: None,
             presence: Presence::Unconfirmed,
@@ -199,19 +179,19 @@ impl TagAccount {
         let Some(wear) = self.clock.charge(now, on, || Some(band)) else {
             return;
         };
-        if self
-            .mirror
-            .as_ref()
-            .map_or(!self.known(), |record| record.interrupted)
+        // Machine time and the next scan still advance without a readable
+        // UID. Only a known account can accrue wear on this interval.
+        let charge = if self.available() {
+            wear.half_seconds()
+        } else {
+            0
+        };
+        if let Some(stats) = self
+            .account
+            .tick(Some(charge), pm25, requested_rpm, |seconds, rpm| {
+                profile.volume_at(seconds, rpm)
+            })
         {
-            return;
-        }
-        if let Some(stats) = self.account.tick(
-            Some(wear.half_seconds()),
-            pm25,
-            requested_rpm,
-            |seconds, rpm| profile.volume_at(seconds, rpm),
-        ) {
             self.checkpoint = true;
             self.statistics = Some(stats);
             if let Some(record) = &mut self.mirror {
@@ -219,20 +199,11 @@ impl TagAccount {
             }
         }
     }
-    fn hours(&self) -> u32 {
-        self.use_s() / 3600
-    }
     pub(crate) fn life(&self) -> Option<FilterLife> {
-        self.available().then(|| FilterLife {
-            life_pct: self.life.percent(self.hours()),
-            used_hours: u16::try_from(self.hours()).unwrap_or(u16::MAX),
-        })
+        self.available().then(|| self.account.life())
     }
     pub(super) fn days_left(&self) -> Option<u16> {
-        if !self.available() {
-            return None;
-        }
-        u16::try_from(self.life.hours.saturating_sub(self.hours()) / 24).ok()
+        self.available().then(|| self.account.days_left())
     }
 }
 
@@ -272,10 +243,9 @@ impl Appliance {
         self.io.filter.set_use(seconds);
     }
 
-    /// Update the configurable lifetime without changing wear.
+    /// Apply the v17 lifetime from storage or a host write without changing wear.
     pub fn set_filter_max(&mut self, hours: u32) {
-        let hours = purifier_core::FilterAccount::from_stored(0, hours).max_hours();
-        self.io.filter.life.hours = u32::from(hours);
+        self.io.filter.account.set_max_hours(hours);
     }
 
     /// Drain one reconciled mirror request. A UID and its value travel together.

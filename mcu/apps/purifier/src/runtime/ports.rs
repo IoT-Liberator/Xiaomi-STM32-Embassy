@@ -63,10 +63,8 @@ pub(crate) async fn start(spawner: Spawner) {
     spawner.spawn(
         climate::climate_task(
             climate_bus,
-            #[cfg(hardware = "za1")]
+            #[cfg(sgp30)]
             crate::sensors::gas::GasSensor::new(store.gas()),
-            #[cfg(hardware = "meb1")]
-            crate::sensors::gas::GasSensor::new(product_inputs::Gas::new()),
         )
         .expect("climate"),
     );

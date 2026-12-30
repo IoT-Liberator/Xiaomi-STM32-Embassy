@@ -414,7 +414,13 @@ fn the_same_fine_measurement_has_the_same_indicator_on_every_oled_product() {
             input.pm = Some((1, pm));
             let out = cycle.step(input, None, &mut ctl, &mut link);
             assert_eq!(out.air_band, Some(band), "{:?} at {pm}", product.model);
-            assert_eq!(out.led, Some(led), "{:?} at {pm}", product.model);
+            assert!(!out.update_warning);
+            assert_eq!(
+                out.air_band.map(purifier_core::indicator::led),
+                Some(led),
+                "{:?} at {pm}",
+                product.model
+            );
         }
     }
 }

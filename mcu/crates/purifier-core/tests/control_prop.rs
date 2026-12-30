@@ -29,6 +29,39 @@ fn controller() -> Controller {
     Controller::new(settings(), profile().speeds())
 }
 
+#[test]
+fn an_eight_level_motor_exposes_only_its_active_favorites() {
+    let mut profile = profile();
+    profile.favorite_rpm = &[400, 500, 600, 700, 800, 900, 1000, 1100];
+    let speeds = profile
+        .speeds()
+        .expect("eight levels fit in the active table");
+    assert_eq!(speeds.favorites().len(), 8);
+    let mut ctl = Controller::new(settings(), Some(speeds));
+    ctl.apply(Request::SetMode(Mode::Favorite)).unwrap();
+    ctl.apply(Request::SetFavoriteLevel(7)).unwrap();
+    assert_eq!(ctl.fixed_demand().unwrap().get(), 1100);
+    assert_eq!(
+        ctl.apply(Request::SetFavoriteLevel(8)),
+        Err(Reject::OutOfRange)
+    );
+    assert_eq!(ctl.fixed_demand().unwrap().get(), 1100);
+}
+
+#[test]
+fn favorite_storage_accepts_each_nonempty_length_without_truncating() {
+    use purifier_core::FAVORITE_LEVELS;
+    static LEVELS: [u32; FAVORITE_LEVELS + 1] = [800; FAVORITE_LEVELS + 1];
+    let mut profile = profile();
+    for count in 0..=LEVELS.len() {
+        profile.favorite_rpm = &LEVELS[..count];
+        assert_eq!(
+            profile.speeds().map(|table| table.favorites().len()),
+            (1..=FAVORITE_LEVELS).contains(&count).then_some(count)
+        );
+    }
+}
+
 proptest! {
     #[test]
     fn a_request_twice_changes_nothing_more_and_a_refused_one_nothing(request in requests()) {

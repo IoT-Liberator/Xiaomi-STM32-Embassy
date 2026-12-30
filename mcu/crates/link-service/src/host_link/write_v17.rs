@@ -129,7 +129,7 @@ impl HostLink {
         let WrittenValue::Int(value) = value else {
             return code::BAD_VALUE;
         };
-        let tag_present = self.tag_present;
+        let tag_writable = self.tag_writable;
         let Some(values) = self.eeprom_values.as_mut() else {
             return code::FAILED;
         };
@@ -140,10 +140,10 @@ impl HostLink {
             // 9:2 sets the filter use in hours, as in v17: up to the lifetime, and
             // only with a tag to write it to.
             (9, 2) => {
-                if value < 0 || value.unsigned_abs() > values.filter_max_h {
+                if value < 0 || value.unsigned_abs() > values.filter_lifetime_hours() {
                     return code::BAD_VALUE;
                 }
-                if !tag_present {
+                if !tag_writable {
                     return code::NOT_WRITABLE;
                 }
                 self.filter_use_set = Some(value.unsigned_abs().saturating_mul(3600));

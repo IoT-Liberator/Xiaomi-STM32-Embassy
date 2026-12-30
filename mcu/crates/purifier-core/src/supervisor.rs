@@ -1,6 +1,11 @@
 //! Motor safety supervisor for all eight board profiles. See `docs/SUPERVISOR.md` for the
 //! rules and tests. The shared motor loop uses [`crate::motor::RpmSupervisor`].
-use crate::{ParamsError, fan::TimerResolution, motor::RpmLimits, profile::Rpm};
+use crate::{
+    ParamsError,
+    fan::{RpmTimer, TimerResolution},
+    motor::RpmLimits,
+    profile::Rpm,
+};
 
 /// Monotonic milliseconds since boot.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -118,8 +123,8 @@ pub struct Output<S> {
 ///
 /// All requests pass through this supervisor; unknown parameters inhibit drive.
 /// The caller must apply each output and call `step` on door edges and periodically.
-pub struct RpmSupervisor {
-    resolution: TimerResolution,
+pub struct RpmSupervisor<T = RpmTimer> {
+    timer: Option<T>,
     params: Option<RpmLimits>,
     request: Option<Rpm>,
     out: Output<Rpm>,
@@ -132,13 +137,13 @@ pub struct RpmSupervisor {
     pulseless_run_ms: u64,
     previous_step: Option<Instant>,
 }
-impl RpmSupervisor {
+impl<T: TimerResolution> RpmSupervisor<T> {
     /// Apply the timer's physical step while keeping the accepted target in
     /// nominal RPM. Invalid or absent limits inhibit drive.
     #[must_use]
-    pub fn for_timer(params: Option<RpmLimits>, resolution: TimerResolution) -> Self {
+    pub fn for_timer(params: Option<RpmLimits>, timer: T) -> Self {
         let mut supervisor = Self::new(params).unwrap_or_else(|_| Self::with_limits(None));
-        supervisor.resolution = resolution;
+        supervisor.timer = Some(timer);
         supervisor
     }
 
@@ -161,7 +166,7 @@ impl RpmSupervisor {
         };
         Self {
             params,
-            resolution: TimerResolution::NominalRpm,
+            timer: None,
             request: None,
             out: Output {
                 drive: Drive::Stop,
@@ -381,7 +386,10 @@ impl RpmSupervisor {
         // Preserve the newest nominal request without moving the timestamp
         // of a physical change. A stop still bypasses the interval.
         if let (Drive::Run(current), Drive::Run(next)) = (self.out.drive, target)
-            && self.resolution.equivalent(current, next)
+            && self
+                .timer
+                .as_ref()
+                .is_some_and(|timer| timer.equivalent(current, next))
         {
             return target;
         }

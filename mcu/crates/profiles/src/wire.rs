@@ -277,6 +277,7 @@ pub static MB5: Product = Product {
     model: crate::Model::Mb5,
     motor: crate::motor::MB5,
     wire: Profile {
+        fault_encoding: FaultEncoding::SensorAndFilter,
         unreported: FOUR_QUIET,
         filter_days_limit: Some(crate::FILTER_HOURS_MB5_VB4 / 24),
         command_slot_ms: 0,
@@ -297,6 +298,7 @@ pub static VB4: Product = Product {
     model: crate::Model::Vb4,
     motor: crate::motor::VB4,
     wire: Profile {
+        fault_encoding: FaultEncoding::SensorAndFilter,
         unreported: PRO_QUIET,
         filter_days_limit: Some(crate::FILTER_HOURS_MB5_VB4 / 24),
         reporting: ReportStyle::FilterDetails,

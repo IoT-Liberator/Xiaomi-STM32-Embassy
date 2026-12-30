@@ -137,9 +137,9 @@ fn memory_map_matches() {
         },
         LINKED_RAM_LEN
     );
-    assert_eq!(origin + LINKED_RAM_LEN, super::retained_state::RECORD_ADDR);
+    assert_eq!(origin + LINKED_RAM_LEN, super::call_record::RECORD_ADDR);
     assert_eq!(
-        super::retained_state::RECORD_ADDR + super::retained_state::RECORD_RESERVED,
+        super::call_record::RECORD_ADDR + super::call_record::RECORD_RESERVED,
         RAM.end()
     );
 }

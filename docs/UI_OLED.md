@@ -174,9 +174,14 @@ The MCU displays reported steps without estimating progress from elapsed time.
 and highest step across intervening network states and a host restart. When
 the update screen returns, it draws the highest step. Without a percentage in
 the session it shows an empty outline with no number. A lower value after a step in 51–99
-sets the regression flag. Only the 3H
-[indicator output](../mcu/crates/purifier-runtime/src/buffered.rs)
-uses that flag to hold the AQI LED red. Duplicates do not set it. Zero, 100
+sets the regression flag. The [indicator output](../mcu/apps/purifier/src/outputs/lights.rs)
+uses the brightest high-pollution colour of each OLED panel's air lamps,
+including in standby. This warning leaves key lighting, display brightness,
+measurements, fan demand and operating mode unchanged. Open contacts, a
+latched motor fault, pending settings and an MCU update hold take priority.
+The [simulator](../sim/cortexsim/tests/update/radio_progress.rs) checks PWM
+duty on the routed pins. Confirm the visible colour on the hardware.
+Duplicates do not set the flag. Zero, 100
 or MCU reset clears it. The next value after 100 starts a new session.
 
 The MCU's own `down update_fw` hold shows the update page without a percentage.

@@ -297,8 +297,8 @@ validates them before application and schedules writes on change.
 | 2:4, 2:5 | R W | Combined mode word `0x00`. Auto 0, Sleep 1, levels 1/2/3 encoded as 5/4/2, Favorite 6 |
 | 5:1, 6:1, 7:1 | R W | Buzzer, brightness and lock in `0x1D`, `0x1C` and `0x43` |
 | 6:6 | R W | Display enable. Off saves the preceding nonzero level in RAM. On restores it or defaults to Bright |
-| 9:1 | R W | Filter lifetime, 2000–6000 h, `0x69` |
-| 9:2 | R W | Used hours, 0 to lifetime. SET requires recognized EEPROM, a closed door and a readable current tag. Zero clears [use](FILTER_LIFE.md#persistence-and-reset) without restarting the save interval |
+| 9:1 | R W | Filter lifetime, 2000–6000 h, `0x69`. An erased or invalid value reads as 3500 h without rewriting the cell |
+| 9:2 | R W | Used hours. SET and its `91:62` domain span 0 to the effective lifetime from `9:1`. Both require recognized EEPROM, a closed door and a readable current tag. Zero clears [use](FILTER_LIFE.md#persistence-and-reset) without restarting the save interval |
 | 10:1–10:7 | R | Historical Auto slots `10:1` and `10:4` (see [endpoint scaling](AUTO_CURVE.md)), manual levels 3/2/1 at `10:2`, `10:3`, `10:5`, Sleep `10:6`, Favorite `10:7`. Slots `0x4A` down to `0x45`, then `0x4B` |
 | 10:2, 10:3, 10:5–10:7 | W | Speed, 300–2200 RPM. Updates the speed table |
 | 10:8 | R W | Measured RPM on GET. SET requests 300–2200 RPM until the mode generation changes, subject to supervision |

@@ -1,5 +1,5 @@
 //! 3H update entry. Clear the attempt record only after verifying the sector 2 flag.
-//! Read-only metadata for MIIO 91:4 and 91:5 lives in slot_identity.rs.
+//! slot_identity.rs reads length and CRC for 91:4. The application supplies 91:5.
 use crate::flash_map;
 /// Sector containing the mode flag.
 pub const FLAG_SECTOR: u8 = 2;
@@ -22,7 +22,7 @@ pub fn enter() -> ! {
     crate::drivers::fan::emergency_stop();
     // However this ends, it is no stop that counts.
     #[cfg(target_os = "none")]
-    crate::retained_state::note_stop(crate::retained_state::why::HAND_OVER);
+    crate::retained_state::note_stop(purifier_core::boot::why::HAND_OVER);
     let written = {
         use embassy_stm32::pac::{FLASH, flash::vals::Psize};
         // Bounded wait: several seconds at the core clock (a few cycles per pass), well above
@@ -78,7 +78,7 @@ pub fn enter() -> ! {
     // repeated failures still reach the loader window.
     #[cfg(target_os = "none")]
     if written {
-        crate::retained_state::clear_attempts();
+        crate::retained_state::write_record(purifier_core::boot::encode(0));
     }
     #[cfg(not(target_os = "none"))]
     let _ = written;

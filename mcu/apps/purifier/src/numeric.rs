@@ -1,6 +1,8 @@
 //! Numeric MIoT snapshots. A batch mutates a candidate copy. Only a
 //! successful batch replaces the live state. The sampling loop retains the
 //! sensor UART, air history, source slots and motor supervisor across copies.
+mod preferences;
+
 use crate::{
     Appliance, BoardProfile, DEFAULTS, Request, Settings, filter::NumericUsage, miio::Telemetry,
 };
@@ -89,9 +91,7 @@ impl Appliance<Numeric> {
             demand: purifier_runtime::Demand::default(),
             telemetry: Telemetry::new(board),
             event: None,
-            usage: NumericUsage::initial(
-                board.protocol.properties == purifier_profiles::segmented::PropertyLayout::Indexed,
-            ),
+            usage: NumericUsage::initial(board.storage.filter),
             reset_cause: 0,
             storage_fault: false,
             host_seen_ms: 0,

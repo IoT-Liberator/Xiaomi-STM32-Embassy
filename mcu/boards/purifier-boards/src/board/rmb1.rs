@@ -1,6 +1,7 @@
 //! Xiaomi 4 Lite (rmb1) routing observed with stock MCU application 0058.
 
 use purifier_profiles::segmented;
+use purifier_profiles::storage::{FilterRecord, PreferenceMap, SparseLayout};
 
 use super::profile::{
     BoardProfile, ClimateBus, I2cBus, KeyLayout, PanelBus,
@@ -27,6 +28,10 @@ pub const RMB1: BoardProfile = BoardProfile {
         rx: Pa(10),
         alternate_function: 1,
         baud: 9600,
+    },
+    storage: SparseLayout {
+        preferences: PreferenceMap::ByteCells,
+        filter: FilterRecord::Seconds,
     },
     eeprom: I2cBus {
         scl: Pb(8),

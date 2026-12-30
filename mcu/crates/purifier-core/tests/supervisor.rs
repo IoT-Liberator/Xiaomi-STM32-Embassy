@@ -1,10 +1,11 @@
 //! The rules of the motor supervisor. `docs/SUPERVISOR.md` lists them with the tests here.
 use purifier_core::*;
 use purifier_core::{
-    motor::{RpmLimits, RpmSupervisor as Supervisor, Safety},
+    motor::{RpmLimits, Safety},
     profile::Rpm,
 };
 
+type Supervisor = purifier_core::RpmSupervisor;
 type Drive = purifier_core::Drive<Rpm>;
 type Output = purifier_core::Output<Rpm>;
 

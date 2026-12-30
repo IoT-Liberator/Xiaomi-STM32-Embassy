@@ -3,8 +3,15 @@ use drv_pms::{Kind, Reading, encode};
 use product_inputs::Model::{Mb3, Meb1, Za1};
 use purifier::{Appliance, DEFAULTS, product};
 use purifier_core::{Mode, Settings};
+use purifier_profiles::wire::{MB3, Product};
 use purifier_storage::layout::{Layout, Stored};
-use purifier_ui::{Profile, Ui};
+use purifier_ui::{Profile, panel::ProductPanel};
+
+static SMARTMI_PANEL: Product = Product {
+    model: Za1,
+    wire: miio_device::profile::MB3,
+    ..MB3
+};
 
 #[test]
 fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
@@ -19,13 +26,16 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
     let mut words = [0; 13];
     words[..4].copy_from_slice(&[0, 20, 80, 39]);
     let frame = encode(Reading::from_words(Kind::H44, words));
-    let run = |settings: Settings, art| {
+    let run = |settings: Settings, panel_product: &'static Product| {
         let mut unit = Appliance::new(Mb3, Default::default(), 0);
         unit.restore(Some(settings));
-        let profile = Profile::new(product(Mb3).speeds.manual_rpm.is_some(), art);
-        let mut ui = Ui::with_profile(profile);
+        let mut panel = ProductPanel::new(panel_product);
+        let ui = panel.ui();
         ui.boot(0);
-        assert!(std::ptr::eq(ui.profile().art, art));
+        assert!(std::ptr::eq(
+            ui.profile().art,
+            Profile::for_product(product(panel_product.model)).art
+        ));
         assert_eq!(
             ui.profile().cycle(),
             Profile::for_product(product(Mb3)).cycle()
@@ -37,18 +47,28 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
         assert_eq!(first.local_air.coarse, Some(39));
         assert_eq!(target.1, 1721);
         assert_eq!(target.2, 390);
+        let state = unit.settings();
+        let status = panel.status_from_link(10, unit.link_mut(), state, &first.snapshot);
+        assert_eq!(status.pm25, Some(20));
+        let _frame = panel.snapshot(status);
         let open = unit.control(20, 1, Default::default());
         (target, first.speed, open.speed)
     };
-    let initial = run(stored.settings, Profile::for_product(product(Za1)).art);
-    let same_panel = run(stored.settings, Profile::for_product(product(Mb3)).art);
+    let initial = run(stored.settings, &SMARTMI_PANEL);
+    let same_panel = run(stored.settings, &MB3);
     assert_eq!(initial, same_panel);
     let independent = run(
         Settings {
             power: true,
             ..DEFAULTS
         },
-        Profile::for_product(product(Za1)).art,
+        &SMARTMI_PANEL,
     );
     assert_eq!(initial, independent);
+    let mut saved = stored;
+    saved.settings.brightness = 1;
+    assert!(saved.update(Meb1, &mut image, &stored));
+    let restored = Stored::decode(Meb1, &image, Stored::from_settings(DEFAULTS)).unwrap();
+    assert_eq!(restored.settings, saved.settings);
+    assert_eq!(run(restored.settings, &SMARTMI_PANEL), initial);
 }

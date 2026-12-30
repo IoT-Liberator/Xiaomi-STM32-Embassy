@@ -2,10 +2,11 @@
 use proptest::prelude::*;
 use purifier_core::*;
 use purifier_core::{
-    motor::{RpmLimits, RpmSupervisor as Supervisor, Safety},
+    motor::{RpmLimits, Safety},
     profile::Rpm,
 };
 
+type Supervisor = purifier_core::RpmSupervisor;
 type Drive = purifier_core::Drive<Rpm>;
 type Output = purifier_core::Output<Rpm>;
 

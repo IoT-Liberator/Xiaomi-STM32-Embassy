@@ -1,7 +1,8 @@
 //! Reset reason, chip identity and running-image metadata reported to the host.
 
-/// Only the reset sources specified by the board clear its startup history.
-pub(super) const POWER: u32 = crate::board::wiring::REFERENCE.hardware().boot().power_mask;
+/// The reset entry and runtime diagnostics interpret the same board flags.
+pub(super) const BOOT: purifier_models::boot::Boot =
+    crate::board::wiring::REFERENCE.hardware().boot();
 /// A stalled application is reset by the independent watchdog.
 pub(super) use purifier_models::boot::WATCHDOG_RESET;
 
@@ -18,10 +19,7 @@ pub fn take_reset_cause() -> u8 {
         rcc.csr().modify(|w| w.set_rmvf(true));
         flags
     };
-    crate::board::wiring::REFERENCE
-        .hardware()
-        .boot()
-        .reset_cause(flags)
+    BOOT.reset_cause(flags)
 }
 
 /// The unique ID of the controller, in address order.

@@ -77,3 +77,22 @@ pub fn deliver_down(link: &mut HostLink, ctl: &mut Controller, now: &mut u64, li
     }
     link.on_bytes(*now, line, ctl);
 }
+
+/// Recognized V17 configuration with a valid filter lifetime.
+pub fn eeprom_values() -> link_service::EepromValues {
+    link_service::EepromValues {
+        speeds: [2150, 1900, 1600, 1300, 770, 390, 2150],
+        filter_max_h: 3500,
+        aqi_good: 75,
+        app_extra: 0,
+        country: 44,
+        temp_unit: 0,
+        cola: [0; 32],
+        hw_version: 0,
+        i2c_errors: 0,
+        use_time_s: 0,
+        purify_volume: 0,
+        aqi_sum: 0,
+        aqi_samples: 0,
+    }
+}

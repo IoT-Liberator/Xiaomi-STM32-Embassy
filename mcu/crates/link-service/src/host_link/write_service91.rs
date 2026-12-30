@@ -86,7 +86,8 @@ impl HostLink {
                 Err(status) => status,
             };
         }
-        let status = crate::apply_curve_write(ctl, piid, text, self.curve_ready, true);
+        let status =
+            crate::apply_curve_write(ctl, piid, text, self.curve_ready, self.start_interlock);
         if piid == 31 && status == code::OK {
             self.miio.owe_curve_report();
         }

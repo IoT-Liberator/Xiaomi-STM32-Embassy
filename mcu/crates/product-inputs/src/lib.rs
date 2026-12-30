@@ -16,10 +16,11 @@ pub use purifier_profiles::{Hardware, Model};
 /// itself and is asked for the latest result. Both are at the same address.
 #[must_use]
 pub const fn on_request_climate(model: Model) -> Option<drv_sht4x::Conversion> {
-    match model.hardware() {
-        Hardware::Mb3 | Hardware::Za1 => None,
-        Hardware::Meb1 => Some(drv_sht4x::Conversion::MilliUnits),
-        Hardware::Mb5 | Hardware::Vb4 => Some(drv_sht4x::Conversion::WholePercent),
+    use purifier_profiles::sensors::Climate;
+    match model.hardware().climate() {
+        Climate::Periodic => None,
+        Climate::MilliUnits => Some(drv_sht4x::Conversion::MilliUnits),
+        Climate::WholePercent => Some(drv_sht4x::Conversion::WholePercent),
     }
 }
 
@@ -81,7 +82,7 @@ pub enum Reader {
 /// reset high then low, reading 0x7f. No writes are made by this selector.
 #[must_use]
 pub const fn reader(model: Model, reg37: Option<u8>, reg7f: Option<u8>) -> Reader {
-    if matches!(model.hardware(), Hardware::Meb1) && matches!(reg37, Some(0xa1)) {
+    if model.hardware().alternate_reader() && matches!(reg37, Some(0xa1)) {
         Reader::Alternate
     } else if matches!(reg7f, Some(0x18 | 0x1a)) {
         Reader::Clrc663

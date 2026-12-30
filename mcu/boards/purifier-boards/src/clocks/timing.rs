@@ -1,7 +1,6 @@
 //! Effective clock rates for all five pin maps. See clocks/mod.rs for setup.
 //! The F103 HAL has no clock source
 //! for the GD32 PLL extension, so drivers use these rates at the boundary.
-use purifier_profiles::motor;
 
 /// Kernel frequencies in Hz and the panel SPI divider.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,15 +47,15 @@ impl Timing {
 }
 
 /// 3H HSE16 / 8 * 56 / 2.
-pub const MB3: Timing = Timing::new(motor::MB3.timer_hz, 4);
+pub const MB3: Timing = Timing::new(super::crystal::SYSCLK_HZ, 4);
 /// Elite HSI16 / 16 * 144 / 2.
-pub const MEB1: Timing = Timing::new(motor::MEB1.timer_hz, 16);
+pub const MEB1: Timing = Timing::new(16_000_000 / 16 * 144 / 2, 16);
 /// 4 HSE16 / 2 * 9.
-pub const MB5: Timing = Timing::new(motor::MB5.timer_hz, 32);
+pub const MB5: Timing = Timing::new(16_000_000 / 2 * 9, 32);
 /// 4 Pro IRC8 / 2 * 18.
-pub const VB4: Timing = Timing::new(motor::VB4.timer_hz, 32);
+pub const VB4: Timing = Timing::new(8_000_000 / 2 * 18, 32);
 /// Smartmi IRC8 / 2 * 30.
-pub const ZA1: Timing = Timing::new(motor::ZA1.timer_hz, 64);
+pub const ZA1: Timing = Timing::new(8_000_000 / 2 * 30, 64);
 
 /// GD32 RCU_CFG0 PLLMF[4:0] is split across bit 27 and bits 21:18.
 /// Both internal-source variants use the high range (multiply by code + 1).
@@ -71,7 +70,14 @@ mod tests {
     use super::*;
     #[test]
     fn the_clocks_have_their_documented_rates() {
-        for clock in [MB3, MEB1, MB5, VB4, ZA1] {
+        for (clock, sys) in [
+            (MB3, 56_000_000),
+            (MEB1, 72_000_000),
+            (MB5, 72_000_000),
+            (VB4, 72_000_000),
+            (ZA1, 120_000_000),
+        ] {
+            assert_eq!((clock.sys, clock.apb1, clock.timer), (sys, sys / 2, sys));
             assert_eq!(clock.timer / (u32::from(clock.tim5_psc()) + 1), 1_000_000);
         }
         assert_eq!(MB3.apb1 / MB3.spi_div, 7_000_000);
@@ -83,6 +89,17 @@ mod tests {
         assert_eq!(ZA1.standard_i2c(), (60, 300, 60));
         assert_eq!(irc_pll_config(VB4), 0x0804_0400);
         assert_eq!(irc_pll_config(ZA1), 0x0834_0400);
+    }
+
+    #[test]
+    fn whole_hz_drive_uses_the_timer_clock_of_its_board() {
+        use purifier_core::fan::RpmTimer;
+        assert_eq!(
+            purifier_profiles::wire::MB3.motor.codec,
+            RpmTimer::WholeHz32 {
+                timer_hz: MB3.timer
+            }
+        );
     }
 
     #[test]

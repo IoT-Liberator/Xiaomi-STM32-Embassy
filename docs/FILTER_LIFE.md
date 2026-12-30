@@ -119,7 +119,10 @@ bytes untouched and rejects the remote filter reset. On 4 Lite, `4:3`
 reports whole days up to 1000 and `4:4` returns `max(291 - days, 0)`.
 An erased counter reads as exhausted (0%, 1000 days used, 0 left).
 The 4 Lite action `4:1` resets usage and queues a verified write when
-the prior record had two matching reads. The [packed scenarios](../sim/cortexsim/tests/segmented/storage.rs)
+the prior record had two matching reads. A reset during startup takes
+precedence over the incoming counter. Only that explicit request can
+lower a saved value, and it applies to a single checkpoint. The
+[packed scenarios](../sim/cortexsim/tests/segmented/storage.rs)
 check the units, reset, rounding and inconsistent reads.
 
 ## Elite, 4, 4 Pro and Smartmi

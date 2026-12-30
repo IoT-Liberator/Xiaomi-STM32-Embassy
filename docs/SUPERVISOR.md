@@ -13,7 +13,8 @@ that produces the same timer output updates the nominal value immediately.
 It leaves the timer running and preserves the 500 ms interval from the
 last physical change. Stops bypass that interval and restart it. The
 [timer comparison](../mcu/crates/purifier-core/src/fan.rs) uses the final
-registers on OLED drives. On 4 Pro and Smartmi, for example, requests of
+registers on OLED drives. The supervisor takes its `TimerResolution`
+implementation at compile time. On 4 Pro and Smartmi, for example, requests of
 1484 and 1488 RPM map to 371 and 372 Hz, yet both yield a period of 336
 ticks. The [driver tests](../mcu/crates/profiles/tests/motor.rs) sweep
 every nominal RPM in each registered drive range.
@@ -29,6 +30,8 @@ The 4 Lite uses 420–1,896 RPM (105–474 Hz). At 1 MHz each whole Hz
 in these ranges gives a distinct rounded period. The polled adapter
 can therefore compare whole-Hz commands and leave the register calculation
 to the [timer writer](../mcu/apps/purifier/src/runtime/segments/registers.rs).
+The zero-sized `WholeHzClock` uses that equivalence directly, keeping the
+OLED divider code out of the STM32F030 build.
 The [Favorite tests](../mcu/apps/purifier/tests/segmented/controls.rs)
 check 1200 → 1203 → 1204 RPM and the next 500 ms boundary.
 Monitoring starts with drive. At 6,001 ms

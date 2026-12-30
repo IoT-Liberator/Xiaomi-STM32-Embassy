@@ -14,7 +14,7 @@
 
 mod curve_state;
 mod curve_write;
-pub use curve_write::apply_curve_write;
+pub use curve_write::{StartInterlock, apply_curve_write};
 pub mod eeprom_values;
 mod host_link;
 mod identify;

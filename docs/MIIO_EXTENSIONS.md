@@ -113,7 +113,7 @@ ok
 | -4003 | Unknown SET or unsupported operation |
 | -4004 | Missing reading, unavailable state or GET of a write-only property |
 | -4005 | Invalid type, format, range or QR capacity |
-| -4006 | Stale generation, revision or starting state. On segment boards this includes a conditional start during a contact or motor inhibit |
+| -4006 | Stale generation, revision or starting state. This includes a conditional start during a contact or motor inhibit |
 
 The [line parser](../mcu/crates/miio-device/src/line.rs) retains only the
 first quoted SET value in a batch. Send text writes separately. The retained
@@ -267,6 +267,11 @@ when they have the same limits. The [OLED resolver](../mcu/crates/miio-device/sr
 and [segment resolver](../mcu/apps/purifier/src/miio/numeric/range.rs) list the
 supported fields. PM2.5 is read-only on every profile.
 
+In the V17 dialect a partial RFID scan can supply the UID at `14:1`.
+Changing wear at `9:2` requires a readable counter for that same tag
+since the last door opening. Until then its SET domain returns `-4004`
+and the actual write returns `-4002`.
+
 Both adapters use [the same service 91 domains](../mcu/crates/miio-device/src/profile/ranges.rs).
 GET domains are 0…65535 for the particle words at `91:10–12` and 1…100 for
 the unitless index at `91:15`. An H43 can report PM2.5 while all four
@@ -398,9 +403,8 @@ blinks a Matter mark, 500 ms Bright and 500 ms Off, over the main, boot and
 feedback screens, including when power or brightness is off. Update, fault, door and
 pairing pages retain their own brightness. Fan demand and mode stay unchanged.
 
-3H requests one [chirp](DRIVER_BUZZER.md) at the start even with key sounds
-disabled, except during MCU update hold. The other OLED models play their key
-[tone](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi) in the same way. The host
+Every OLED profile requests one [key tone](DRIVER_BUZZER.md) at the start
+even with key sounds disabled, except during MCU update hold. The host
 tracks remaining time locally. GET returns `-4004`.
 
 The [segment renderer](../mcu/apps/purifier/src/segment_display.rs) alternates
@@ -460,9 +464,8 @@ absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,
   A start (`start=1`) requires power off and increments the generation.
 - `91:33` applies power and/or mode when the generation matches. At least
   one of those fields must be present. This handler is independent of the
-  curve capability. Smartmi, 3C and 4 Lite reject Manual with `-4003`. On the segment
-  profiles, `91:32` and `91:33` reject a start with `-4006` while a contact
-  is open or the motor is latched.
+  curve capability. Smartmi, 3C and 4 Lite reject Manual with `-4003`. On all profiles, `91:32` and `91:33` reject a start with `-4006` while a contact
+  is open or the motor is latched. Refusal leaves the generation unchanged.
 
 The [controller](../mcu/crates/purifier-core/src/controller.rs) increments its
 16-bit wrapping generation on every accepted ordinary power or mode request,
@@ -485,8 +488,9 @@ The 3H factory-reset gesture uses the ordinary `restore` line.
 `down MIIO_net_change updating <percent>` adds an optional 0–100 value to
 the existing network notification. The [display](UI_OLED.md#update-progress)
 shows the highest step in the session. Zero starts a new session and 100
-finishes it. On 3H a regression after a step in 51–99 lights the red AQI
-LED until the session ends or restarts. This reports a host update. The separate
+finishes it. A regression after a step in 51–99 requests the
+[air lamp warning](UI_OLED.md#update-progress) on every OLED profile.
+This reports a host update. The separate
 `down update_fw` command requests an MCU update hold.
 
 ## Tests

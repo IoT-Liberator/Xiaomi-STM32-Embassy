@@ -1,6 +1,7 @@
 //! Xiaomi 3C (mb4) routing observed with stock MCU application 0006.
 
 use purifier_profiles::segmented;
+use purifier_profiles::storage::{FilterRecord, PreferenceMap, SparseLayout};
 
 use super::profile::{
     BoardProfile, I2cBus, KeyLayout, PanelBus,
@@ -25,6 +26,10 @@ pub const MB4: BoardProfile = BoardProfile {
         baud: 115_200,
     },
     pms_uart: USART2_PA2_PA3,
+    storage: SparseLayout {
+        preferences: PreferenceMap::CrcRecords,
+        filter: FilterRecord::MinutesWithCrc,
+    },
     eeprom: I2cBus {
         scl: Pb(10),
         sda: Pb(11),

@@ -10,28 +10,25 @@ use purifier_sensors::climate::{Climate, Sample, Step};
 /// Latest valid reading and its reception time in milliseconds since boot.
 pub static TH_READING: Signal<CriticalSectionRawMutex, Sample> = Signal::new();
 
-#[cfg(any(hardware = "mb3", hardware = "za1"))]
+#[cfg(climate_sensor = "sht3x")]
 const SENSOR: drv_sht3x::Sht3x = drv_sht3x::Sht3x::new();
-#[cfg(any(hardware = "meb1", hardware = "mb5", hardware = "vb4"))]
+#[cfg(climate_sensor = "sht4x")]
 const SENSOR: drv_sht4x::Conversion = product_inputs::on_request_climate(crate::MODEL).unwrap();
 
 /// Periodic SHT3x sampling and SGP30 baseline estimation both run at 1 Hz.
 const PERIOD: Duration = Duration::from_secs(1);
 
 #[embassy_executor::task]
-pub async fn climate_task(
-    bus: &'static SharedBus,
-    #[cfg(any(hardware = "za1", hardware = "meb1"))] mut gas: super::gas::GasSensor,
-) {
+pub async fn climate_task(bus: &'static SharedBus, #[cfg(sgp30)] mut gas: super::gas::GasSensor) {
     let mut sensor = Climate::new(SENSOR);
     let mut errors = 0u32;
     let mut first = true;
     loop {
         note_step(step::CLIMATE);
         let now = || Instant::now().as_millis();
-        #[cfg(any(hardware = "za1", hardware = "meb1"))]
+        #[cfg(sgp30)]
         let next = Instant::now() + PERIOD;
-        #[cfg(any(hardware = "za1", hardware = "meb1"))]
+        #[cfg(sgp30)]
         let mut fresh = None;
         match sensor.step(bus, &mut Delay, now).await {
             Step::Sample((at_ms, reading)) => {
@@ -44,7 +41,7 @@ pub async fn climate_task(
                     first = false;
                 }
                 TH_READING.signal((at_ms, reading));
-                #[cfg(any(hardware = "za1", hardware = "meb1"))]
+                #[cfg(sgp30)]
                 {
                     fresh = Some(reading);
                 }
@@ -64,7 +61,7 @@ pub async fn climate_task(
             }
         }
         let climate_deadline = Instant::now() + PERIOD;
-        #[cfg(any(hardware = "za1", hardware = "meb1"))]
+        #[cfg(sgp30)]
         {
             gas.step(bus, fresh).await;
             if gas.active() {

@@ -117,9 +117,8 @@ pub fn a_conditional_command_cannot_arm_a_start_through_an_open_contact() {
                 format!("\"{g},1,0\"")
             };
             let status = u.set(91, field, &request);
-            // The controller may accept the conditional write before the
-            // interlock cancels it, or reject a stale precondition directly.
-            assert!(matches!(status, 0 | -4006), "91:{field}: {status}");
+            assert_eq!(status, -4006, "91:{field}");
+            assert_eq!(generation(&mut u), g, "refusal consumed a generation");
             u.run(800);
             assert_eq!(u.get(2, 1), "false");
             assert_eq!(u.transfer().fan.borrow().run_episodes, 0);

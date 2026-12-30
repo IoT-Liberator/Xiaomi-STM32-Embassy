@@ -3,8 +3,20 @@
 
 use crate::harness::{
     golden,
-    unit::{MiioLink, Unit},
+    unit::{Board, MiioLink, Unit},
 };
+
+/// Read the simulated PWM pins, including the key lamps. The two-colour
+/// fixtures each monitor three pins with the warning channel in position 2.
+fn lamp_duties(u: &Unit) -> Vec<u8> {
+    let pins = match &u.board {
+        Board::Slot(s) => s.b.leds.as_slice(),
+        Board::Transfer(s) => s.b.indicators.as_slice(),
+    };
+    pins.iter()
+        .map(|pin| (pin.borrow().duty() * 100.0).round() as u8)
+        .collect()
+}
 
 fn notify(u: &mut Unit, state: &str) -> Vec<u8> {
     u.host().network = state.split_ascii_whitespace().next().unwrap().into();
@@ -37,6 +49,7 @@ fn progress_reaches_one_hundred_only_on_radio_confirmation() {
     matches(&notify(&mut u, "updating"), &unknown, "unknown progress");
     matches(&notify(&mut u, "updating 42"), &writing, "42 percent");
     let diagnostics = notify(&mut u, "updating 99");
+    let before = lamp_duties(&u);
     assert!(
         diagnostics != writing,
         "diagnostics never reached 99 percent"
@@ -49,8 +62,19 @@ fn progress_reaches_one_hundred_only_on_radio_confirmation() {
             &diagnostics,
             "highest diagnostic step",
         );
+        let lamps = lamp_duties(&u);
+        let warning = match u.id {
+            "mb3" => [0, 0, 10],
+            "meb1" => [0, 100, 0],
+            "mb5" | "vb4" => [0, 0, 7],
+            "za1" => [0, 0, 30],
+            other => panic!("missing indicator expectations for {other}"),
+        };
+        assert_eq!(&lamps[..3], &warning, "{} {state}", u.id);
+        assert_eq!(&lamps[3..], &before[3..], "key lamps changed");
     }
     let confirmed = notify(&mut u, "updating 100");
+    assert_eq!(lamp_duties(&u), before, "warning survived confirmation");
     let end_of_bar = 51 * 128 + 112;
     assert!(
         diagnostics[end_of_bar] < confirmed[end_of_bar],

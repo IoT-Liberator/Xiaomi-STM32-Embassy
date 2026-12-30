@@ -66,6 +66,45 @@ fn requested(model: Model) -> Stored {
         },
     }
 }
+
+#[test]
+fn brightness_words_follow_the_eeprom_map_in_both_directions() {
+    for (model, slot, words) in [
+        (Model::Mb3, 3, [2, 1, 0]),
+        (Model::Meb1, 4, [0, 1, 2]),
+        (Model::Mb5, 34, [0, 1, 2]),
+        (Model::Vb4, 34, [0, 1, 2]),
+        (Model::Za1, 0x1c, [2, 1, 0]),
+    ] {
+        let map = Layout::new(model);
+        let mut image = [0xff; mb3::SIZE];
+        match model {
+            Model::Mb3 => image[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0"),
+            Model::Mb5 | Model::Vb4 => image[0x20..0x30].copy_from_slice(&FOUR_MARKER),
+            _ => {}
+        }
+        let mut before = DEFAULT;
+        for (level, word) in (0..=2).zip(words) {
+            let mut next = before;
+            next.settings.brightness = level;
+            assert!(next.update(model, &mut image, &before));
+            assert_eq!(map.read(&image, slot), Some(word), "{model:?}");
+            let decoded = Stored::decode(model, &image, before).unwrap();
+            assert_eq!(decoded.settings.brightness, level, "{model:?}");
+            before = next;
+        }
+        assert!(map.write(&mut image, slot, 3));
+        assert_eq!(
+            Stored::decode(model, &image, DEFAULT)
+                .unwrap()
+                .settings
+                .brightness,
+            DEFAULT.settings.brightness
+        );
+        assert_eq!(map.read(&image, slot), Some(3));
+    }
+}
+
 #[test]
 fn first_favorite_initializes_only_a_verified_erased_slot() {
     for model in small_images() {

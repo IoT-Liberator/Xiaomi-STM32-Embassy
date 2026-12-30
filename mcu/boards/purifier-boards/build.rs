@@ -1,10 +1,7 @@
 //! Bind Cargo's pin map to the boot and peripheral contracts.
 #[path = "build/boot.rs"]
 mod boot;
-use purifier_models::{
-    Hardware, Model,
-    boot::{Entry, Retention},
-};
+use purifier_models::{Hardware, Model, boot::Entry};
 use std::{env, fs, path::PathBuf};
 fn main() {
     // Products can share a board feature, named by its reference design.
@@ -13,12 +10,8 @@ fn main() {
         env::var_os(format!("CARGO_FEATURE_{id}")).is_some()
     });
     boot::select(hardware.map(Hardware::boot));
-    println!("cargo:rustc-check-cfg=cfg(backup_registers)");
     println!("cargo:rustc-check-cfg=cfg(stm32f4)");
     let Some(hardware) = hardware else { return };
-    if hardware.boot().retention == Retention::Backup {
-        println!("cargo:rustc-cfg=backup_registers");
-    }
     if matches!(hardware, Hardware::Mb3 | Hardware::Meb1) {
         println!("cargo:rustc-cfg=stm32f4");
     }

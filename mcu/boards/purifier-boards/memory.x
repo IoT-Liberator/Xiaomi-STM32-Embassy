@@ -10,8 +10,8 @@ MEMORY
 {
   EARLY : ORIGIN = 0x0800C200, LENGTH = 512
   FLASH : ORIGIN = 0x0800C400, LENGTH = 208K - 1024
-  /* Last 16 bytes: boot-attempt record, never initialised or included in any section.
-   * See src/boot/retained_state/ram.rs. */
+  /* Last 16 bytes: call entry word (src/boot/call_record.rs) and motor
+   * history (src/boot/retained_state/ram.rs). No section may touch them. */
   RAM : ORIGIN = 0x20000000, LENGTH = 256K - 16
 }
 

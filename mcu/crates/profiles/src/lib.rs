@@ -1,5 +1,6 @@
 //! Product data: speed tables below, electrical parameters in `motor.rs`,
-//! buzzer patterns in `tone.rs` and MIIO bindings in `wire.rs`. For the steps
+//! buzzer patterns in `tone.rs`, sparse EEPROM formats in `storage.rs` and
+//! MIIO bindings in `wire.rs` and `segmented.rs`. For the steps
 //! to add a model see Model in `purifier-models/src/lib.rs`.
 //! These are factory speeds. See `purifier_core::profile::SpeedProfile::speeds`
 //! for the shared Auto response and the separate factory Sleep curve.
@@ -8,8 +9,9 @@
 mod calibration;
 pub mod motor;
 pub mod segmented;
+pub mod storage;
 pub mod tone;
-pub use purifier_models::{Hardware, Model};
+pub use purifier_models::{Hardware, Model, sensors};
 
 use purifier_core::profile::SpeedProfile;
 

@@ -1,4 +1,4 @@
-//! Shared filter wear and the EEPROM-backed remaining life counter.
+//! Shared filter wear and remaining life for a product's rated capacity.
 //! Both adapters charge only applied drive through `WearClock`. The application
 //! in apps/purifier/src/filter/ reconciles RFID in account.rs or translates
 //! wear to the radio and EEPROM units for boards without a reader in `numeric_usage.rs`.
@@ -96,6 +96,56 @@ pub struct FilterLife {
     /// Weighted hours of use.
     pub used_hours: u16,
 }
+
+/// Rated lifetime at the lightest wear rate and the part of the percentage
+/// that the product rounds down. Both conventions count whole weighted hours.
+#[derive(Clone, Copy)]
+pub struct Lifetime {
+    hours: u16,
+    round_down: Share,
+}
+
+#[derive(Clone, Copy)]
+enum Share {
+    Remaining,
+    Used,
+}
+
+impl Lifetime {
+    /// Round down the remaining fraction. The first used hour costs a point.
+    #[must_use]
+    pub const fn floor_remaining(hours: u16) -> Self {
+        Self {
+            hours,
+            round_down: Share::Remaining,
+        }
+    }
+
+    /// Round down the consumed fraction before subtracting it from 100.
+    #[must_use]
+    pub const fn floor_used(hours: u16) -> Self {
+        Self {
+            hours,
+            round_down: Share::Used,
+        }
+    }
+
+    #[allow(clippy::arithmetic_side_effects, clippy::cast_possible_truncation)]
+    const fn remaining_percent(self, used: u16) -> u8 {
+        if used >= self.hours {
+            return 0;
+        }
+        // The divisor is positive. Both shares fit in u16 before scaling
+        // and the quotient is bounded by 100.
+        let hours = self.hours as u32;
+        let used = used as u32;
+        match self.round_down {
+            Share::Remaining => ((hours - used) * 100 / hours) as u8,
+            Share::Used => (100 - used * 100 / hours) as u8,
+        }
+    }
+}
+
 /// Whole seconds shared by the EEPROM and tag accounts. Preserve every
 /// valid page value, reserving the all-ones word for erased storage.
 #[must_use]
@@ -112,33 +162,51 @@ pub const fn stored_seconds(half_seconds: u64) -> u32 {
 /// Saturating weighted usage counter.
 pub struct FilterAccount {
     half_seconds: u64,
-    max_hours: u16,
+    lifetime: Lifetime,
 }
 impl FilterAccount {
-    /// Minimum accepted lifetime.
+    /// Minimum lifetime accepted by the v17 settings record.
     pub const LIFE_MIN_HOURS: u16 = 2000;
-    /// Maximum accepted lifetime.
+    /// Maximum lifetime accepted by the v17 settings record.
     pub const LIFE_MAX_HOURS: u16 = 6000;
-    /// Default lifetime when the stored value is invalid.
+    /// Default lifetime for an invalid v17 record.
     pub const LIFE_DEFAULT_HOURS: u16 = 3500;
-    /// Restores weighted seconds and validates the lifetime.
+
+    /// Start with the profile's capacity and rounding, independent of storage.
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)] // Validated against the u16 bounds.
-    pub const fn from_stored(use_weighted_s: u32, max_hours: u32) -> Self {
-        let max_hours =
-            if max_hours < Self::LIFE_MIN_HOURS as u32 || max_hours > Self::LIFE_MAX_HOURS as u32 {
-                Self::LIFE_DEFAULT_HOURS
-            } else {
-                max_hours as u16
-            };
+    pub const fn new(used_s: u32, lifetime: Lifetime) -> Self {
         Self {
-            half_seconds: (use_weighted_s as u64) * 2,
-            max_hours,
+            half_seconds: (used_s as u64) * 2,
+            lifetime,
         }
     }
-    /// Replace the lifetime independently of the fractional usage counter.
+
+    /// Restore the v17 counter and its configurable lifetime.
+    #[must_use]
+    pub const fn from_stored(used_s: u32, max_hours: u32) -> Self {
+        Self::new(
+            used_s,
+            Lifetime::floor_remaining(Self::stored_hours(max_hours)),
+        )
+    }
+
+    #[allow(clippy::cast_possible_truncation)] // Validated against the u16 bounds.
+    const fn stored_hours(hours: u32) -> u16 {
+        if hours < Self::LIFE_MIN_HOURS as u32 || hours > Self::LIFE_MAX_HOURS as u32 {
+            Self::LIFE_DEFAULT_HOURS
+        } else {
+            hours as u16
+        }
+    }
+
+    /// Set whole weighted seconds without changing the product's lifetime.
+    pub fn set_use(&mut self, used_s: u32) {
+        *self = Self::new(used_s, self.lifetime);
+    }
+
+    /// Apply a v17 lifetime value, keeping the rounding and fractional wear.
     pub fn set_max_hours(&mut self, hours: u32) {
-        self.max_hours = Self::from_stored(0, hours).max_hours;
+        self.lifetime.hours = Self::stored_hours(hours);
     }
 
     /// Account for one running second with the common wear weights.
@@ -154,31 +222,34 @@ impl FilterAccount {
     pub const fn stored_use(&self) -> u32 {
         stored_seconds(self.half_seconds)
     }
-    /// Returns the validated lifetime in hours.
+    /// Returns the active lifetime in hours.
     #[must_use]
     pub const fn max_hours(&self) -> u16 {
-        self.max_hours
+        self.lifetime.hours
     }
-    /// Calculates remaining life and weighted hours.
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation, clippy::arithmetic_side_effects)] // Lifetime is validated nonzero; conversions are bounded.
-    pub const fn life(&self) -> FilterLife {
+
+    #[allow(clippy::cast_possible_truncation)] // The comparison excludes values above u16.
+    const fn used_hours(&self) -> u16 {
         let hours = self.stored_use() / 3600;
-        let used_hours = if hours > u16::MAX as u32 {
+        if hours > u16::MAX as u32 {
             u16::MAX
         } else {
             hours as u16
-        };
-        let life_pct = if hours >= self.max_hours as u32 {
-            0
-        } else {
-            ((self.max_hours as u32)
-                .saturating_sub(hours)
-                .saturating_mul(100)
-                / self.max_hours as u32) as u8
-        };
+        }
+    }
+
+    /// Whole days calculated from remaining hours before percentage rounding.
+    #[must_use]
+    pub const fn days_left(&self) -> u16 {
+        self.max_hours().saturating_sub(self.used_hours()) / 24
+    }
+
+    /// Calculates remaining life and weighted hours.
+    #[must_use]
+    pub const fn life(&self) -> FilterLife {
+        let used_hours = self.used_hours();
         FilterLife {
-            life_pct,
+            life_pct: self.lifetime.remaining_percent(used_hours),
             used_hours,
         }
     }

@@ -8,9 +8,10 @@
 
 mod filter;
 use core::task::Poll;
-use filter::Format;
-use purifier_core::{Setting, xmodem::crc};
-use purifier_profiles::segmented::{DIRECT_FAVORITE_RPM, PropertyLayout};
+use purifier_core::xmodem::crc;
+use purifier_profiles::segmented::DIRECT_FAVORITE_RPM;
+pub use purifier_profiles::storage::Preference;
+use purifier_profiles::storage::{FilterRecord, PreferenceMap, SparseLayout};
 
 /// EEPROM and controller operations performed by the same polled owner.
 /// A pending transfer resumes on the next pass, without waiting on the bus.
@@ -22,58 +23,34 @@ pub trait Port {
     /// Restore the independently verified counter, unless already reset.
     fn restore_filter(&mut self, seconds: u32);
     /// Return a checkpoint in weighted seconds, or None for unknown usage.
-    fn filter_checkpoint(&self, saved: u32) -> Option<u32>;
+    fn filter_checkpoint(&mut self, saved: u32) -> Option<u32>;
     /// False only for a preference already owned by an accepted request.
-    fn can_restore(&self, preference: &Preference) -> bool;
-    /// Restore one validated setting through the controller's numeric API.
-    fn restore(&mut self, property: (u16, u16), value: u16) -> bool;
+    fn can_restore(&self, preference: Preference) -> bool;
+    /// Restore one validated setting without consulting the radio map.
+    fn restore(&mut self, preference: Preference, value: u16) -> bool;
     /// Read the latest accepted request, including changes made by the keys.
-    fn requested(&self, property: (u16, u16)) -> Option<u16>;
-}
-
-/// Who remembers an accepted request while the EEPROM is being read.
-#[derive(Clone, Copy)]
-pub enum SettingOwner {
-    /// A shared controller preference, including either Favorite encoding.
-    Controller(Setting),
-    /// The panel owns its temperature scale.
-    TemperatureUnit,
+    fn requested(&self, preference: Preference) -> Option<u16>;
 }
 
 /// One validated preference in the board's sparse record map.
 #[derive(Clone, Copy)]
-pub struct Preference {
-    /// Owner of the corresponding live setting.
-    pub owner: SettingOwner,
+struct Field {
     address: u16,
-    property: (u8, u8),
+    preference: Preference,
     width: u8,
     min: u16,
     max: u16,
 }
 
-impl Preference {
-    const fn new(
-        address: u16,
-        property: (u8, u8),
-        owner: SettingOwner,
-        width: u8,
-        min: u16,
-        max: u16,
-    ) -> Self {
+impl Field {
+    const fn new(address: u16, preference: Preference, width: u8, min: u16, max: u16) -> Self {
         Self {
-            owner,
             address,
-            property,
+            preference,
             width,
             min,
             max,
         }
-    }
-
-    /// Numeric MIoT address of the stored preference.
-    pub fn property(self) -> (u16, u16) {
-        (u16::from(self.property.0), u16::from(self.property.1))
     }
 
     fn accepts(self, value: u16) -> bool {
@@ -108,30 +85,27 @@ impl Preference {
     }
 }
 
-use SettingOwner::{Controller, TemperatureUnit};
-
-// Offset, numeric property, owner, total record size, minimum and maximum.
+// Offset, decoded setting, total record size, minimum and maximum.
 // The sparse maps exclude the filter counters and all unidentified fields.
-const DIRECT_RPM: &[Preference] = &[
-    Preference::new(0x20, (6, 1), Controller(Setting::Buzzer), 3, 0, 1),
-    Preference::new(0x60, (7, 2), Controller(Setting::Brightness), 3, 0, 8),
-    Preference::new(0xa0, (2, 4), Controller(Setting::Mode), 3, 0, 2),
-    Preference::new(
+const CRC_RECORDS: &[Field] = &[
+    Field::new(0x20, Preference::Buzzer, 3, 0, 1),
+    Field::new(0x60, Preference::Brightness, 3, 0, 8),
+    Field::new(0xa0, Preference::Mode, 3, 0, 2),
+    Field::new(
         0x100,
-        (9, 3),
-        Controller(Setting::Favorite),
+        Preference::FavoriteRpm,
         4,
         *DIRECT_FAVORITE_RPM.start() as u16,
         *DIRECT_FAVORITE_RPM.end() as u16,
     ),
 ];
-const INDEXED: &[Preference] = &[
-    Preference::new(0x0b, (2, 4), Controller(Setting::Mode), 1, 0, 2),
-    Preference::new(0x0c, (6, 1), Controller(Setting::Buzzer), 1, 0, 1),
-    Preference::new(0x11, (13, 2), Controller(Setting::Brightness), 1, 0, 2),
-    Preference::new(0x12, (9, 11), Controller(Setting::Favorite), 1, 0, 14),
-    Preference::new(0x15, (8, 1), Controller(Setting::ChildLock), 1, 0, 1),
-    Preference::new(0x18, (14, 1), TemperatureUnit, 1, 1, 2),
+const BYTE_CELLS: &[Field] = &[
+    Field::new(0x0b, Preference::Mode, 1, 0, 2),
+    Field::new(0x0c, Preference::Buzzer, 1, 0, 1),
+    Field::new(0x11, Preference::Brightness, 1, 0, 2),
+    Field::new(0x12, Preference::FavoriteLevel, 1, 0, 14),
+    Field::new(0x15, Preference::ChildLock, 1, 0, 1),
+    Field::new(0x18, Preference::TemperatureUnit, 1, 1, 2),
 ];
 
 #[derive(Clone, Copy)]
@@ -153,10 +127,10 @@ enum Phase {
 /// A failed transfer or verification keeps the controller volatile until
 /// the next boot. Never rewrite a value whose programming outcome is unknown.
 pub struct Records {
-    fields: &'static [Preference],
-    confirmed: [u16; INDEXED.len()],
+    fields: &'static [Field],
+    confirmed: [u16; BYTE_CELLS.len()],
     bytes: [u8; 6],
-    filter: Format,
+    filter: FilterRecord,
     filter_seconds: Option<u32>,
     preferences: bool,
     invalid: bool,
@@ -165,16 +139,16 @@ pub struct Records {
 }
 
 impl Records {
-    /// Select the format explicitly from the board's property layout.
-    pub fn new(layout: PropertyLayout) -> Self {
+    /// The board selects settings and counter formats independently.
+    pub fn new(layout: SparseLayout) -> Self {
         Self {
-            fields: match layout {
-                PropertyLayout::DirectRpm => DIRECT_RPM,
-                PropertyLayout::Indexed => INDEXED,
+            fields: match layout.preferences {
+                PreferenceMap::CrcRecords => CRC_RECORDS,
+                PreferenceMap::ByteCells => BYTE_CELLS,
             },
-            confirmed: [0; INDEXED.len()],
+            confirmed: [0; BYTE_CELLS.len()],
             bytes: [0; 6],
-            filter: layout.into(),
+            filter: layout.filter,
             filter_seconds: None,
             preferences: true,
             invalid: false,
@@ -212,7 +186,7 @@ impl Records {
     }
 
     fn filter_step(&mut self, port: &mut impl Port) {
-        let (address, bytes) = self.filter.record(&mut self.bytes);
+        let (address, bytes) = filter::record(self.filter, &mut self.bytes);
         if matches!(self.phase, Phase::WriteFilter) {
             self.phase = match port.program(address, bytes) {
                 Poll::Pending => return,
@@ -224,7 +198,7 @@ impl Records {
         let Poll::Ready(ok) = port.read(address, bytes) else {
             return;
         };
-        let seconds = self.filter.decode(bytes);
+        let seconds = filter::decode(self.filter, bytes);
         if !ok {
             self.phase = Phase::Held;
         } else if matches!(self.phase, Phase::ReadFilter) {
@@ -257,9 +231,9 @@ impl Records {
                 && let Some(next) = port.filter_checkpoint(saved)
                 && next != saved
             {
-                let (_, bytes) = self.filter.record(&mut self.bytes);
-                self.filter.encode(next, bytes);
-                self.filter_seconds = self.filter.decode(bytes);
+                let (_, bytes) = filter::record(self.filter, &mut self.bytes);
+                filter::encode(self.filter, next, bytes);
+                self.filter_seconds = filter::decode(self.filter, bytes);
                 self.phase = Phase::WriteFilter;
                 return false;
             }
@@ -306,7 +280,8 @@ impl Records {
                 // the key scanner or radio. A live command must never land
                 // between the mode and its Favorite value.
                 for (field, value) in self.fields.iter().zip(self.confirmed) {
-                    if port.can_restore(field) && !port.restore(field.property(), value) {
+                    if port.can_restore(field.preference) && !port.restore(field.preference, value)
+                    {
                         self.phase = Phase::Held;
                         return false;
                     }
@@ -315,7 +290,7 @@ impl Records {
                 return true;
             }
             Phase::Track => {
-                if let Some(value) = port.requested(field.property())
+                if let Some(value) = port.requested(field.preference)
                     && value != *saved
                     && field.accepts(value)
                 {

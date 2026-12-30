@@ -368,7 +368,11 @@ fn an_open_door_stops_the_motor_in_the_same_pass_and_the_deadline_is_fed_last() 
         healthy_reset_ms: 10000,
         min_change_interval_ms: 500,
     };
-    let mut runner = MotorLoop::new(RpmSupervisor::new(Some(limits)).unwrap(), 15, 500);
+    let mut runner = MotorLoop::new(
+        RpmSupervisor::for_timer(Some(limits), motor::MEB1.codec),
+        15,
+        500,
+    );
     let timer = Timer::default();
     let mut port = Port {
         fan: FanDrive::new(&timer, motor::MEB1.codec),
@@ -412,7 +416,7 @@ fn an_open_door_stops_the_motor_in_the_same_pass_and_the_deadline_is_fed_last() 
     port.pulses = 225;
     runner.pass(Instant::from_millis(1000), &mut port);
     assert_eq!(port.rpm, Some(900));
-    let mut unknown = MotorLoop::new(RpmSupervisor::new(None).unwrap(), 15, 500);
+    let mut unknown = MotorLoop::new(RpmSupervisor::for_timer(None, motor::MEB1.codec), 15, 500);
     port.door = Door::Closed;
     unknown.pass(Instant::from_millis(0), &mut port);
     assert!(

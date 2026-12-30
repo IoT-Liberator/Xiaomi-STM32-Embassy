@@ -2,7 +2,7 @@
 //!
 //! retained_state/ stores latched faults, cancelled power and restart counts.
 //! Hardware::boot() in crates/purifier-models/src/boot.rs describes the
-//! entry ABI, installed bytes, update receiver and retention independently.
+//! entry ABI, installed bytes, update receiver and lifetime of motor history.
 //! All OLED boards follow the same policy in purifier_core::boot.
 //!
 //! - 3H uses reserved RAM and a flash slot. Host tools also read its layout.
@@ -14,6 +14,9 @@
 //! Elite receives in `receive.rs` (`sim/cortexsim/tests/update/receiver.rs`). `loader.rs` writes
 //! the page mark on the other three boards. `handoff.rs` handles startup on 3H.
 
+#[cfg(any(not(feature = "hal"), loader_entry = "call"))]
+#[allow(unsafe_code)]
+pub mod call_record;
 #[cfg(feature = "hal")]
 mod flash;
 #[cfg(feature = "hal")]

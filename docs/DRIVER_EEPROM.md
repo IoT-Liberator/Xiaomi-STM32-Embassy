@@ -114,6 +114,12 @@ visit moves at most one data byte. A transaction has a 10 ms deadline.
 A program operation waits until the tick 6 ms after STOP before read-back.
 This covers the simulated 5 ms write cycle and a partial millisecond.
 
+[`BoardProfile::storage`](../mcu/boards/purifier-boards/src/board/profile.rs)
+selects the [preference map and filter format](../mcu/crates/profiles/src/storage.rs)
+independently. The EEPROM and radio adapters apply the same
+[decoded preferences](../mcu/apps/purifier/src/numeric/preferences.rs).
+Changing the radio map leaves storage addresses, units and checksums intact.
+
 The [record manager](../mcu/crates/purifier-storage/src/segmented.rs) reads
 the filter record twice, then the preferences in two passes. Matching
 filter readings establish a separate [wear account](FILTER_LIFE.md#3c-and-4-lite).

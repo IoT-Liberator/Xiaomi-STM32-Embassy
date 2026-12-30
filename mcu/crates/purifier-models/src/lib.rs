@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 use slot_image::{Error, crc, word};
 pub mod boot;
+pub mod sensors;
 use boot::Transfer;
 
 /// An OLED product selector names one firmware image. Multiple products can

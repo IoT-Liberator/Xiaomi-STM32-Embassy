@@ -3,7 +3,7 @@
 //! use the same request and feedback path in apps/purifier/src/motor/mod.rs.
 mod supply;
 use purifier_core::{
-    fan::{RpmTimer, TimerResolution},
+    fan::RpmTimer,
     motor::{RpmLimits, RpmSupervisor},
     profile::{Rpm, SpeedProfile},
 };
@@ -60,8 +60,6 @@ pub struct MotorProfile {
     pub open: OpeningPolicy,
     /// Accepted local acknowledgement of a fault.
     pub restart: RestartPolicy,
-    /// Timer kernel frequency, after the APB timer multiplier.
-    pub timer_hz: u32,
     /// Nominal RPM to register conversion.
     pub codec: RpmTimer,
     /// True for inverted PWM1.
@@ -90,10 +88,7 @@ impl MotorProfile {
     /// Missing or invalid limits inhibit drive.
     #[must_use]
     pub fn supervisor(self, speeds: &SpeedProfile) -> RpmSupervisor {
-        RpmSupervisor::for_timer(
-            self.limits_for(speeds),
-            TimerResolution::Registers(self.codec),
-        )
+        RpmSupervisor::for_timer(self.limits_for(speeds), self.codec)
     }
 }
 
@@ -121,16 +116,13 @@ pub const RMB1_LIMITS: RpmLimits = segment_limits(crate::RMB1.sleep_rpm, crate::
 pub const MB3_LIMITS: RpmLimits =
     RpmLimits::for_range(Rpm::new(388).unwrap(), Rpm::new(2200).unwrap());
 
-const MB3_TIMER_HZ: u32 = 56_000_000;
-
 /// 3H TIM5_CH2. The tachometer input is PA0.
 pub const MB3: MotorProfile = MotorProfile {
     limits: Some(MB3_LIMITS),
     open: OpeningPolicy::ConfirmRunning { after_ms: 250 },
     restart: RestartPolicy::Confirmation,
-    timer_hz: MB3_TIMER_HZ,
     codec: RpmTimer::WholeHz32 {
-        timer_hz: MB3_TIMER_HZ,
+        timer_hz: 56_000_000,
     },
     active_low: false,
     tach: Edge::Rising,
@@ -142,7 +134,6 @@ pub const MEB1: MotorProfile = MotorProfile {
     limits: None,
     open: OpeningPolicy::StopOnEdge,
     restart: RestartPolicy::ConfirmationOrPower,
-    timer_hz: 72_000_000,
     codec: RpmTimer::Direct16 {
         psc: 71,
         counter_hz: 1_000_000,
@@ -156,7 +147,6 @@ pub const MB5: MotorProfile = MotorProfile {
     limits: None,
     open: OpeningPolicy::StopOnEdge,
     restart: RestartPolicy::ConfirmationOrPower,
-    timer_hz: 72_000_000,
     codec: RpmTimer::Truncated16 {
         psc: 71,
         numerator: 1_000_000,
@@ -175,7 +165,6 @@ pub const VB4: MotorProfile = MotorProfile {
 };
 /// Smartmi writes PSC 960 at 120 MHz and uses the same numerator as 4 Pro.
 pub const ZA1: MotorProfile = MotorProfile {
-    timer_hz: 120_000_000,
     codec: RpmTimer::Truncated16 {
         psc: 960,
         numerator: 125_000,

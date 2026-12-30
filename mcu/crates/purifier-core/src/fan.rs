@@ -34,9 +34,7 @@ impl<H: FanHw> FanDrive<H> {
     pub fn apply(&mut self, drive: Drive<Rpm>) -> Drive<Rpm> {
         match (self.current, drive) {
             (Some(Drive::Stop), Drive::Stop) => return drive,
-            (Some(Drive::Run(old)), Drive::Run(new))
-                if TimerResolution::Registers(self.codec).equivalent(old, new) =>
-            {
+            (Some(Drive::Run(old)), Drive::Run(new)) if self.codec.equivalent(old, new) => {
                 return drive;
             }
             _ => {}
@@ -84,28 +82,24 @@ impl Divider {
     }
 }
 
-/// Smallest distinguishable command for a timer within its operating range.
-/// Both the supervisor and the register writer use this comparison.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TimerResolution {
-    /// Each commanded RPM produces a distinct period.
-    NominalRpm,
-    /// The output clock accepts whole Hz with a distinct period at each step.
-    WholeHz,
-    /// Divider rounding may collapse adjacent commands into one period.
-    Registers(RpmTimer),
+/// Compare two nominal requests at the resolution of the physical output.
+pub trait TimerResolution {
+    /// True if no new period or duty register is needed.
+    fn equivalent(&self, a: Rpm, b: Rpm) -> bool;
 }
 
-impl TimerResolution {
-    pub(crate) fn equivalent(self, a: Rpm, b: Rpm) -> bool {
-        if a == b {
-            return true;
-        }
-        match self {
-            Self::NominalRpm => false,
-            Self::WholeHz => a.whole_hz() == b.whole_hz(),
-            Self::Registers(timer) => timer.divider(a) == timer.divider(b),
-        }
+/// Output accepting integer Hz with a distinct period at each supported step.
+pub struct WholeHzClock;
+
+impl TimerResolution for WholeHzClock {
+    fn equivalent(&self, a: Rpm, b: Rpm) -> bool {
+        a.whole_hz() == b.whole_hz()
+    }
+}
+
+impl TimerResolution for RpmTimer {
+    fn equivalent(&self, a: Rpm, b: Rpm) -> bool {
+        a == b || self.divider(a) == self.divider(b)
     }
 }
 

@@ -6,11 +6,12 @@
 mod air;
 mod range;
 pub(crate) mod telemetry;
-use crate::{Appliance, Mode, Numeric, Request};
+use crate::{Appliance, Numeric};
 use Value::{Bool, Int};
 use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity};
 use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
 use purifier_profiles::segmented::PropertyLayout;
+use purifier_profiles::storage::Preference;
 
 impl Appliance<Numeric> {
     fn particle_words(&self) -> miio_device::ParticleWords {
@@ -48,21 +49,10 @@ impl Appliance<Numeric> {
         })
     }
 
-    fn request(&mut self, request: Request) -> Result<(), i32> {
-        self.ctl
-            .apply(request)
-            .map(|_| ())
-            .map_err(|_| code::BAD_VALUE)
-    }
-
-    /// Reuse the same per-field ownership as Controller::restore_untouched.
-    pub fn can_restore_setting(&self, setting: purifier_core::Setting) -> bool {
-        self.ctl.untouched(setting)
-    }
-
-    /// The display unit lives outside the motor controller.
-    pub fn can_restore_unit(&self) -> bool {
-        !self.io.panel.temperature_unit_requested
+    fn set_preference(&mut self, preference: Preference, value: u16) -> Result<(), i32> {
+        self.apply_preference(preference, value)
+            .then_some(())
+            .ok_or(code::BAD_VALUE)
     }
 
     /// Startup supplies the length and CRC-32 of the application for GET 91:4.
@@ -188,11 +178,10 @@ impl Properties for Appliance<Numeric> {
             (2, 1) => Bool(settings.power),
             (2, 2) if indexed => Int(if self.io.motor.stalled { 2 } else { 0 }),
             (2, 2) => Value::Text("null"),
-            (2, 4) => Int(match settings.mode {
-                Mode::Sleep => 1,
-                Mode::Favorite => 2,
-                _ => 0,
-            }),
+            (2, 4) => Int(self
+                .preference(Preference::Mode)
+                .ok_or(code::FAILED)?
+                .into()),
             (3, 4) => Int(self.io.sensors.pm.ok_or(code::FAILED)?.1.into()),
             (3, 1) if indexed => Int(self.io.sensors.climate.ok_or(code::FAILED)?.1.into()),
             (3, 7) if indexed => Int(self.io.sensors.climate.ok_or(code::FAILED)?.0.into()),
@@ -207,7 +196,10 @@ impl Properties for Appliance<Numeric> {
             (9, 4) if !indexed => Int(self.io.telemetry.countdown as i32),
             (9, 10) if indexed => Int(self.io.telemetry.country),
             (11, 4) if indexed => Int(self.io.telemetry.countdown as i32),
-            (9, 3) if !indexed => Int(self.ctl.favorite_rpm().ok_or(code::FAILED)?.0.into()),
+            (9, 3) if !indexed => Int(self
+                .preference(Preference::FavoriteRpm)
+                .ok_or(code::FAILED)?
+                .into()),
             (9, 11) if indexed => Int(settings.favorite_level.into()),
             (13, 2) if indexed => Int(settings.brightness.into()),
             (14, 1) if indexed => Int(self.io.panel.temperature_unit.into()),
@@ -231,7 +223,10 @@ impl Properties for Appliance<Numeric> {
             p,
             text,
             ready,
-            !self.io.motor.open && !self.io.motor.stalled,
+            link_service::StartInterlock {
+                contact_open: self.io.motor.open,
+                latched: self.io.motor.stalled,
+            },
         );
         if status != code::OK {
             return Err(status);
@@ -266,28 +261,25 @@ impl Properties for Appliance<Numeric> {
                 return Err(code::NOT_WRITABLE);
             }
             (2, 1, Bool(on)) => self.power(on),
-            (2, 4, Int(0)) => self.request(Request::SetMode(Mode::Auto))?,
-            (2, 4, Int(1)) => self.request(Request::SetMode(Mode::Sleep))?,
-            (2, 4, Int(2)) => self.request(Request::SetMode(Mode::Favorite))?,
-            (6, 1, Bool(b)) => self.request(Request::SetBuzzer(b))?,
+            (2, 4, Int(v @ 0..=2)) => self.set_preference(Preference::Mode, v as u16)?,
+            (6, 1, Bool(b)) => self.set_preference(Preference::Buzzer, b.into())?,
             (7, 1, Bool(b)) if !indexed => self.io.panel.display_enabled = b,
             (7, 2, Int(v)) if !indexed && (0..=self.brightness_max()).contains(&v) => {
-                self.request(Request::SetBrightness(v as u8))?
+                self.set_preference(Preference::Brightness, v as u16)?
             }
-            (8, 1, Bool(b)) => self.request(Request::SetChildLock(b))?,
+            (8, 1, Bool(b)) => self.set_preference(Preference::ChildLock, b.into())?,
             (9, 3, Int(v)) if !indexed && crate::DIRECT_FAVORITE_RPM.contains(&v) => {
-                self.request(Request::SetFavoriteRpm(v as u16))?
+                self.set_preference(Preference::FavoriteRpm, v as u16)?
             }
             (9, 11, Int(v)) if indexed && (0..=self.favorite_level_max()).contains(&v) => {
-                self.request(Request::SetFavoriteLevel(v as u8))?
+                self.set_preference(Preference::FavoriteLevel, v as u16)?
             }
             (13, 2, Int(v)) if indexed && (0..=self.brightness_max()).contains(&v) => {
-                self.request(Request::SetBrightness(v as u8))?;
+                self.set_preference(Preference::Brightness, v as u16)?;
                 self.io.panel.wake_display = false;
             }
             (14, 1, Int(v @ 1..=2)) if indexed => {
-                self.io.panel.temperature_unit = v as u8;
-                self.io.panel.temperature_unit_requested = true;
+                self.set_preference(Preference::TemperatureUnit, v as u16)?
             }
             (9, 4, Int(value @ 0..)) if !indexed => self.set_countdown(value as u32),
             (11, 4, Int(value @ 0..=65535)) if indexed => {

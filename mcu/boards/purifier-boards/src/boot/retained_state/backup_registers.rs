@@ -1,6 +1,6 @@
 //! Keep latched faults, startup attempts and the last stop in the backup domain.
 //! The reset entry in ../reset_entry.rs owns startup and loader handover.
-use crate::boot::identity::{POWER, WATCHDOG_RESET};
+use crate::boot::identity::{BOOT, WATCHDOG_RESET};
 use embassy_stm32::pac::{self, RCC};
 use purifier_core::boot::{decode, encode, on_late_stop, stopped, why};
 
@@ -169,11 +169,17 @@ pub(in crate::boot) fn begin_start() -> u32 {
     // The flags stay until they are cleared, also over later resets.
     let flags = RCC.csr().read();
     keep(FLAGS, (flags.0 >> 16) as u16);
-    let stop = kept(STOP) as u8;
-    keep(LAST, u16::from_be_bytes([kept(STEP) as u8, stop]));
+    let recovery = BOOT.recovery(flags.0);
+    let (step, stop) = if recovery.keep_history {
+        (kept(STEP) as u8, kept(STOP) as u8)
+    } else {
+        keep(CONTACT_STOP, 0);
+        (0, 0)
+    };
+    keep(LAST, u16::from_be_bytes([step, stop]));
     keep(STEP, 0);
     keep(STOP, 0);
-    if flags.0 & POWER != 0 {
+    if recovery.cold {
         // A power cycle starts anew, also if something kept the registers alive.
         word = 0;
         note_latch(false);

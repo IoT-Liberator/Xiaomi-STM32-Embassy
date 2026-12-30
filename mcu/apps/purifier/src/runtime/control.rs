@@ -129,7 +129,9 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
         self.powered_before_input = app.settings().power;
         app.link_mut().model_state.power_refused = self.refusal || app.refuses_power(open);
         if let Some(bytes) = self.bytes {
-            let current = app.tag_known() && storage::tag_task::latest().is_some();
+            let current = storage::tag_task::observation(app).is_some_and(|tag| tag.use_readable);
+            app.link_mut()
+                .observe_interlocks(open != 0 || self.refusal, crate::status::latched());
             app.link_mut()
                 .observe_standstill(motor::STANDSTILL.load(Ordering::Relaxed));
             app.link_mut().observe_filter_tag(open != 0, current);
@@ -139,14 +141,14 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
 
     fn sensors(&mut self) {
         let app = &mut *self.app;
-        #[cfg(any(hardware = "za1", hardware = "meb1"))]
+        #[cfg(sgp30)]
         let now_ms = self.now_ms;
         note_step(step::CONTROL);
         particles::drain(app);
         if let Some((at, reading)) = self.climate.take().or_else(|| TH_READING.try_take()) {
             app.climate(at, reading);
         }
-        #[cfg(any(hardware = "za1", hardware = "meb1"))]
+        #[cfg(sgp30)]
         {
             let link = app.link_mut();
             if let Some(sample) = crate::sensors::gas::TVOC.try_take() {
@@ -154,7 +156,6 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
                     sources.local_gas(sample.index, sample.ppb, sample.at_ms);
                 }
                 // Only the mapped history record may be checkpointed.
-                #[cfg(hardware = "za1")]
                 if sample.index.is_some() {
                     self.store.note_gas(sample.history);
                 }
@@ -211,10 +212,7 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
         }
         let settings = app.settings();
         let snap = link_service::Snapshot {
-            filter_tag: storage::tag_task::observed().map(|tag| link_service::FilterTag {
-                uid: tag.uid,
-                pages: tag.pages,
-            }),
+            filter_tag: storage::tag_task::observation(app),
             ..decision.snapshot
         };
         let identify = self.panel.publish(app.link_mut(), settings, &snap, now_ms);

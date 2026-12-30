@@ -83,6 +83,8 @@ pub struct BoardProfile {
     pub pms_uart: UartPins,
     /// EEPROM with 16-bit addressing.
     pub eeprom: I2cBus,
+    /// Sparse records stored on this bus, independent of the radio map.
+    pub storage: purifier_profiles::storage::SparseLayout,
     /// Separate bus for ambient temperature and relative humidity.
     pub climate: Option<ClimateBus>,
     /// Segmented display link.

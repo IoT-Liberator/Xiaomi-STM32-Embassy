@@ -116,7 +116,7 @@ pub fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
         .expect("fan did not reach level 3");
     s.run(2000);
     let writes = s.b.ee.borrow().data_writes;
-    // A counted attempt (record word for one, retained_state/ram.rs): only a
+    // A counted attempt (record word for one, boot/call_record.rs): only a
     // verified flag clears it.
     s.write32(0x2003_FFF0, 0xB07A_01FE);
     s.b.host.poll_update = true;

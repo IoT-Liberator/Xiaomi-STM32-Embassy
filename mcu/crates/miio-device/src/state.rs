@@ -59,10 +59,8 @@ pub struct DeviceState {
 pub struct V17Values {
     /// The host link can accept writes to the v17 settings record.
     pub settings_loaded: bool,
-    /// Filter lifetime 9:1, hours (2000–6000).
+    /// Effective lifetime in hours (2000–6000), both GET 9:1 and the SET 9:2 limit.
     pub filter_max_h: Option<u32>,
-    /// Raw maximum used by the EEPROM write validator. `None` without a recognised image.
-    pub filter_write_max_h: Option<u32>,
     /// A readable tag is available for filter use writes.
     pub tag_writable: bool,
     /// Filter use 9:2, whole hours, unclamped (4:5 is the same value capped).

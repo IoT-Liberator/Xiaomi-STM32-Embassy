@@ -117,11 +117,11 @@ core::arch::global_asm!(
     "b 1b",
     ".size __early_fault, . - __early_fault",
     ".ltorg",
-    record = const purifier_boards::retained_state::RECORD_ADDR,
-    limit = const purifier_boards::retained_state::LIMIT,
-    signature = const purifier_boards::retained_state::MAGIC << 16,
-    fresh = const purifier_boards::retained_state::encode(1),
-    zero = const purifier_boards::retained_state::encode(0),
+    record = const purifier_boards::call_record::RECORD_ADDR,
+    limit = const purifier_core::boot::LIMIT,
+    signature = const purifier_core::boot::MAGIC << 16,
+    fresh = const purifier_core::boot::encode(1),
+    zero = const purifier_core::boot::encode(0),
     loader = const purifier_boards::flash_map::BOOTLOADER.start,
 );
 

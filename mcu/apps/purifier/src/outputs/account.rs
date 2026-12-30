@@ -50,8 +50,12 @@ impl Account {
             stats.running_s = stats.running_s.wrapping_add(CHECKPOINT_SECONDS);
             let volume = profile.volume_at(CHECKPOINT_SECONDS, rpm);
             stats.volume = stats.volume.wrapping_add(volume);
-            stats.pm25_sum = stats.pm25_sum.wrapping_add(pm25.unwrap_or(0).into());
-            stats.samples = stats.samples.wrapping_add(1);
+            // The radio may retain an expired value while the sensor sleeps.
+            // Only a fresh sample, including zero, belongs in the mean.
+            if let Some(value) = pm25 {
+                stats.pm25_sum = stats.pm25_sum.wrapping_add(value.into());
+                stats.samples = stats.samples.wrapping_add(1);
+            }
         }
     }
 }
@@ -59,6 +63,38 @@ impl Account {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_checkpoint_uses_current_drive_and_only_fresh_local_air() {
+        use crate::{Appliance, DEFAULTS, Feedback};
+        use drv_pms::{Kind, Reading, encode};
+        use purifier_core::{Settings, profile::Rpm};
+        let mut unit = Appliance::new(product_inputs::Model::Vb4, Default::default(), 0);
+        unit.restore(Some(Settings {
+            power: true,
+            brightness: 0,
+            ..DEFAULTS
+        }));
+        unit.restore_stats(Stats::default());
+        for second in 0..300u64 {
+            let at = second * 1000;
+            if second == 294 {
+                unit.particle_batch(at, &encode(Reading::new(Kind::H42, 73)));
+            }
+            unit.control(
+                at,
+                0,
+                Feedback {
+                    applied: Rpm::new(if second == 299 { 1650 } else { 860 }),
+                    ..Default::default()
+                },
+            );
+        }
+        let stats = unit.stats().unwrap();
+        assert_eq!(stats.running_s, 300);
+        assert_eq!(stats.volume, 41);
+        assert_eq!((stats.pm25_sum, stats.samples), (0, 0));
+    }
+
     #[test]
     fn the_account_counts_on_from_an_empty_memory() {
         let mut a = Account {

@@ -17,7 +17,7 @@ without a loader recovery window.
 
 ## The record
 
-The [attempt record](../mcu/boards/purifier-boards/src/boot/retained_state/ram.rs)
+The [attempt record](../mcu/boards/purifier-boards/src/boot/call_record.rs)
 occupies the first word of the last 16 bytes of RAM (`RECORD_ADDR = 0x2003FFF0`). The next three hold the
 count of late stops with the mark of this run, the note for [`91:7`](MIIO_EXTENSIONS.md#last-stop) and the note of the run before. Each has a tag and a complement. `memory.x` ends the linked RAM region 16 bytes early, so no section, no stack and no RAM initialisation
 touches them. The first word holds a 16-bit signature, the count and its
@@ -27,6 +27,27 @@ causes a loader window with the fan off before a normal start.
 
 The bootloader's own stack and data are in the lowest 2 KiB of RAM (its initial stack pointer
 is below `0x20000800`). The emulator test checks that both loader paths leave the record intact.
+
+## Motor history and power loss
+
+The entry ABI fixes where an attempt can be counted before startup. The
+[call entry](../mcu/apps/purifier/src/boot/slot_entry.rs) needs an aligned
+word accessible without a stack. The [reset entry](../mcu/boards/purifier-boards/src/boot/reset_entry.rs)
+uses backup registers 9 and 10 because the loader can use SRAM. Neither
+location is selected by the motor fault policy.
+
+On a warm restart both adapters keep the motor latch, the contact stop
+and the last diagnostic note. A cold reset releases the stall latch and
+clears late stops. The [recovery policy](../mcu/crates/purifier-models/src/boot.rs)
+discards [SRAM history](../mcu/boards/purifier-boards/src/boot/retained_state/ram.rs)
+on power loss or brownout. A main power reset can leave the
+[backup domain](../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs)
+powered. Its last note and contact cancellation stay valid if they survive.
+This prevents a stale EEPROM power request from restarting the fan.
+
+The [build selector test](../mcu/boards/purifier-boards/tests/boot.rs)
+varies the lifetime of those records and checks the loader, update and
+image selectors. It does not assume that another RAM layout is safe.
 
 ## The stage
 
@@ -74,7 +95,7 @@ ended in a panic, a fault, a missed deadline or a watchdog reset, it is a late s
 reset and waits for a power cycle. A power-on reset clears the late-stop count and latch. Ten minutes after the mark the count is
 cleared. A latched motor fault is kept in the note and restored, so that a restart does not clear it.
 
-[`mark_healthy`](../mcu/boards/purifier-boards/src/boot/retained_state/ram.rs) writes the healthy bit
+[`mark_healthy`](../mcu/boards/purifier-boards/src/boot/call_record.rs) writes the healthy bit
 in the late-stop word before clearing the separate attempt word. A fault
 between the two stores can therefore leave both a healthy bit and a
 nonzero attempt count. The tests below do not inject this interleaving.

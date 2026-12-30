@@ -2,6 +2,43 @@
 use super::*;
 
 #[test]
+fn a_lower_counter_needs_one_explicit_reset_even_on_the_seconds_record() {
+    let mut unit = Appliance::with_segments(&RMB1);
+    unit.restore_filter(3600);
+    assert_eq!(unit.filter_checkpoint(7200), None);
+    unit.action(4, 1).unwrap();
+    assert_eq!(unit.filter_checkpoint(7200), Some(0));
+    assert_eq!(unit.filter_checkpoint(7200), None);
+    unit.action(4, 1).unwrap();
+    assert_eq!(unit.filter_checkpoint(0), None);
+    assert_eq!(unit.filter_checkpoint(7200), None);
+}
+
+#[test]
+fn swapping_only_the_radio_cannot_reinterpret_the_counter() {
+    use purifier_profiles::segmented;
+    static MINUTES: BoardProfile = BoardProfile {
+        protocol: &segmented::RMB1,
+        ..MB4
+    };
+    static SECONDS: BoardProfile = BoardProfile {
+        protocol: &segmented::MB4,
+        ..RMB1
+    };
+    let mut minutes = Appliance::with_segments(&MINUTES);
+    // CRC-protected minutes count from zero when the record is unavailable.
+    // This radio still reports whole days and can request a filter change.
+    assert_eq!(minutes.read_numeric(4, 3), Ok(Int(0)));
+    minutes.action(4, 1).unwrap();
+    minutes.restore_filter(86_400);
+    assert_eq!(minutes.filter_checkpoint(86_400), Some(0));
+    let mut seconds = Appliance::with_segments(&SECONDS);
+    seconds.restore_filter(u32::MAX);
+    assert_eq!(seconds.filter_checkpoint(1200), None);
+    assert!(seconds.action(4, 1).is_err());
+}
+
+#[test]
 fn the_two_filter_domains_keep_their_own_rounding_and_units() {
     for profile in [&MB4, &MB4A] {
         for (minutes, life, hours) in [

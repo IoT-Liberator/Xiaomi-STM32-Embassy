@@ -1,7 +1,7 @@
 //! Running-time accounting and filter identity. The scheduler supplies a tick
 //! per second. The profile chooses the weight, tag policy and CADR conversion.
 use crate::rfid::TagRead;
-use purifier_core::{FilterAccount, FilterLife};
+use purifier_core::{FilterAccount, FilterLife, filter::Lifetime};
 
 /// A readable tag was associated with the account or advanced its counter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,11 +40,11 @@ pub struct Accounting<const EVERY: u32> {
 }
 
 impl<const EVERY: u32> Accounting<EVERY> {
-    /// Restore the persistent counters before the first tag is read.
+    /// Seed the counter with the profile lifetime before the first tag read.
     #[must_use]
-    pub const fn from_stored(used_s: u32, max_hours: u32) -> Self {
+    pub const fn new(used_s: u32, lifetime: Lifetime) -> Self {
         Self {
-            account: FilterAccount::from_stored(used_s, max_hours),
+            account: FilterAccount::new(used_s, lifetime),
             passes: 0,
             seeded_by: None,
         }
@@ -93,10 +93,10 @@ impl<const EVERY: u32> Accounting<EVERY> {
 
     /// Set whole weighted seconds while keeping the reporting cadence.
     pub fn set_use(&mut self, used_s: u32) {
-        self.account = FilterAccount::from_stored(used_s, u32::from(self.account.max_hours()));
+        self.account.set_use(used_s);
     }
 
-    /// Change lifetime, preserving the entire counter including its fraction.
+    /// Apply a v17 lifetime value, preserving fractional wear.
     pub fn set_max_hours(&mut self, max_hours: u32) {
         self.account.set_max_hours(max_hours);
     }
@@ -147,5 +147,11 @@ impl<const EVERY: u32> Accounting<EVERY> {
     #[must_use]
     pub const fn life(&self) -> FilterLife {
         self.account.life()
+    }
+
+    /// Whole remaining days, independent of percentage rounding.
+    #[must_use]
+    pub const fn days_left(&self) -> u16 {
+        self.account.days_left()
     }
 }

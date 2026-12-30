@@ -178,7 +178,7 @@ pub fn the_curve_uses_calibrated_speeds_and_common_limits() {
     let report = fields(&mut s);
     assert_eq!(
         report[13..16],
-        ["350", "335", "335"],
+        ["350", "1340", "1340"],
         "wrong calibrated curve at 35: {report:?}"
     );
     assert_eq!(s.clock(), 335);
@@ -200,7 +200,7 @@ pub fn v17_keeps_individual_speed_writes_until_the_table_is_valid() {
     s.change(10, 6, "600");
     s.run(20_000);
     assert_eq!(s.get(10, 6), "600");
-    assert_eq!(&fields(&mut s)[14..16], ["150", "150"]);
+    assert_eq!(&fields(&mut s)[14..16], ["600", "600"]);
     assert_eq!(s.clock(), 150, "valid calibration did not reach the motor");
 
     // Level one is one RPM above the next Auto step. Keep the stored values distinct.
@@ -208,7 +208,7 @@ pub fn v17_keeps_individual_speed_writes_until_the_table_is_valid() {
     s.run(2_000);
     assert_eq!(s.get(10, 5), "1301");
     assert_eq!(s.get(10, 4), "1300");
-    assert_eq!(&fields(&mut s)[14..16], ["150", "150"]);
+    assert_eq!(&fields(&mut s)[14..16], ["600", "600"]);
     assert_eq!(s.clock(), 150, "invalid ordering replaced the active table");
 
     let sys = &s.b.mcu.sys;
@@ -220,7 +220,7 @@ pub fn v17_keeps_individual_speed_writes_until_the_table_is_valid() {
     assert_eq!(s.get(10, 6), "600", "saved sleep speed was reset");
     assert_eq!(s.get(10, 5), "1301", "saved level one was reset");
     assert_eq!(s.get(10, 4), "1300", "saved Auto step was changed");
-    assert_eq!(&fields(&mut s)[14..16], ["97", "97"]);
+    assert_eq!(&fields(&mut s)[14..16], ["390", "390"]);
     assert_eq!(
         s.clock(),
         97,
@@ -232,7 +232,7 @@ pub fn v17_keeps_individual_speed_writes_until_the_table_is_valid() {
     s.run(20_000);
     assert_eq!(s.get(10, 5), "1299");
     assert_eq!(s.get(10, 4), "1300");
-    assert_eq!(&fields(&mut s)[14..16], ["150", "150"]);
+    assert_eq!(&fields(&mut s)[14..16], ["600", "600"]);
     assert_eq!(
         s.clock(),
         150,

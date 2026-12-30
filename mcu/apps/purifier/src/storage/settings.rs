@@ -190,7 +190,7 @@ impl Settings {
         }
     }
 
-    #[cfg(hardware = "za1")]
+    #[cfg(sgp30)]
     pub(crate) fn gas(&self) -> product_inputs::Gas {
         self.last_submitted
             .and_then(|_| eeprom::recognised_image())
@@ -199,9 +199,11 @@ impl Settings {
             .unwrap_or_default()
     }
 
-    #[cfg(hardware = "za1")]
+    #[cfg(sgp30)]
     pub(crate) fn note_gas(&mut self, history: [u8; 24]) {
-        self.gas = Some(history);
+        if LAYOUT.has_gas_history() {
+            self.gas = Some(history);
+        }
     }
 
     /// Compare with the decoded image on the first pass, including requests

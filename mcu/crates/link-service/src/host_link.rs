@@ -90,14 +90,15 @@ pub struct HostLink {
     aqi_heartbeat: i32,
     /// Brightness before MIIO 6:6 switched the display off, in settings units.
     saved_brightness: Option<u8>,
-    /// A filter tag was read (MIIO 9:2 needs one, as v17 reads the tag first).
-    tag_present: bool,
+    /// A current, readable wear counter is required for 9:2.
+    tag_writable: bool,
     /// Direct speed and the power/mode generation when MIIO 10:8 was accepted.
     motor_set: Option<(u32, u16)>,
     /// MIIO 15:6: why the MCU last started (0 hardware, 1 software, 3 watchdog).
     reboot_cause: u8,
     /// The board has a curve: 91:31 and 91:32 are taken (latest snapshot).
     curve_ready: bool,
+    start_interlock: crate::StartInterlock,
 }
 
 impl HostLink {
@@ -128,10 +129,14 @@ impl HostLink {
             filter_use_set: None,
             aqi_heartbeat: 0,
             saved_brightness: None,
-            tag_present: false,
+            tag_writable: false,
             motor_set: None,
             reboot_cause: 0,
             curve_ready: false,
+            start_interlock: crate::StartInterlock {
+                contact_open: false,
+                latched: false,
+            },
         }
     }
 
@@ -260,10 +265,18 @@ impl HostLink {
         self.standstill = standstill;
     }
 
+    /// The motor may assert an inhibit between get_down and the reply.
+    pub fn observe_interlocks(&mut self, contact_open: bool, latched: bool) {
+        self.start_interlock = crate::StartInterlock {
+            contact_open,
+            latched,
+        };
+    }
+
     /// Refresh the precondition of a filter-use write. The reader can lose
     /// the tag between a poll and its reply, even with the door closed.
     pub fn observe_filter_tag(&mut self, door_open: bool, current: bool) {
-        self.tag_present = !door_open && current;
+        self.tag_writable = !door_open && current;
     }
 
     // A reply to a pending get_down can probe 91:1 at the peer deadline.
@@ -306,7 +319,11 @@ impl HostLink {
         snap: Snapshot,
         out: &'a mut [u8; LINE_OUT],
     ) -> Option<&'a [u8]> {
-        self.observe_filter_tag(snap.door_open, snap.filter_tag.is_some());
+        self.observe_interlocks(snap.door_open || self.model_state.grille_open, snap.latched);
+        self.observe_filter_tag(
+            snap.door_open,
+            snap.filter_tag.is_some_and(|tag| tag.use_readable),
+        );
         self.curve_ready = snap.curve.is_some_and(|c| c.ready);
         let view = self.build_property_state(settings, snap, now_ms);
         self.miio_events(settings, &view, snap.latched);

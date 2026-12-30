@@ -15,6 +15,8 @@ pub struct MotorSpeeds {
 /// What was read from the filter tag.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FilterTag {
+    /// True only when the wear counter is readable and the account matches this UID.
+    pub use_readable: bool,
     /// UID, as read.
     pub uid: [u8; 7],
     /// Pages 4–7; `None` when they could not be read.

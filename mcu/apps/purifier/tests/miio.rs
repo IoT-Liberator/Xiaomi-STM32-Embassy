@@ -4,6 +4,8 @@
 mod numeric_radio;
 #[path = "support/radio.rs"]
 mod radio;
+#[path = "miio/radio_update.rs"]
+mod radio_update;
 #[path = "miio/service91.rs"]
 mod service91;
 
@@ -119,5 +121,20 @@ fn registered_settings_have_a_matching_layout_and_motor_adapter() {
                     .map(|_| [771, 1600, 1900].map(clamp))
             );
         }
+    }
+}
+
+#[test]
+fn the_factory_fault_mapping_selects_whether_a_missing_tag_is_reported() {
+    use product_inputs::Model::{Mb5, Meb1, Vb4};
+    for (model, expected) in [(Meb1, 0), (Mb5, 4), (Vb4, 4)] {
+        let mut host = radio::Radio::new(model);
+        host.app.tag_missing();
+        host.snap = host.app.control(1, 0, Default::default()).snapshot;
+        assert_eq!(
+            host.request("get_properties 2 2"),
+            format!("result 2 2 0 {expected}\r"),
+            "{model:?}"
+        );
     }
 }

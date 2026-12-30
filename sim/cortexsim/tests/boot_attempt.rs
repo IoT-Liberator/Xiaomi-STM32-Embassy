@@ -11,7 +11,7 @@ use harness::{
 };
 
 const DEMAND_HZ: u32 = hz::LOWEST;
-// RECORD_ADDR from mcu/boards/purifier-boards/src/boot/retained_state/ram.rs, MAGIC and LIMIT
+// RECORD_ADDR from mcu/boards/purifier-boards/src/boot/call_record.rs, MAGIC and LIMIT
 // from mcu/crates/purifier-core/src/boot.rs.
 const RECORD: u32 = 0x2003_FFF0;
 const ZERO: u32 = 0xB07A_00FF;

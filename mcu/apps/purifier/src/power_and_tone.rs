@@ -116,14 +116,24 @@ impl Appliance {
         if update {
             return (offered && now.buzzer && policy.update).then_some(Tone::Update);
         }
-        match before {
+        let tone = match before {
             Some(before) => policy.transition(before, now, opened, closed, key),
             None => (policy.startup && now.buzzer).then_some(if now.power {
                 Tone::Up
             } else {
                 Tone::Down
             }),
+        };
+        // Open also acknowledges the scheduled shutdown. Count that OFF
+        // once in the feedback snapshot so Down cannot interrupt the chime.
+        // The next contact edge still generates its own Closed event.
+        if self.io.shut && tone == Some(Tone::Open) {
+            self.io.before = Some(Settings {
+                power: false,
+                ..now
+            });
         }
+        tone
     }
 }
 

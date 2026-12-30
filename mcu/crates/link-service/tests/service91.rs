@@ -7,6 +7,8 @@
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects
 )]
+mod common;
+
 use link_service::{
     CurveOutput, FwVersion, HostLink, Identity, LINE_OUT, Particles, QrRequest, Snapshot,
     curve_state,
@@ -444,6 +446,91 @@ fn auto_policy_is_versioned_independently_of_the_air_transport() {
 }
 
 #[test]
+fn v17_filter_hours_share_one_lifetime_for_get_domain_and_set() {
+    let mut rig = Rig::new(false);
+    rig.snap.filter_tag = Some(link_service::FilterTag {
+        uid: [1; 7],
+        use_readable: true,
+        pages: None,
+    });
+    let query = "down range_get 91 62 9 2 1";
+    assert_eq!(rig.ask(query), "result 91 62 -4004\r");
+    for (raw, hours) in [
+        (u32::MAX, 3500),
+        (0, 3500),
+        (1999, 3500),
+        (2000, 2000),
+        (4271, 4271),
+        (6000, 6000),
+        (6001, 3500),
+    ] {
+        let saved = link_service::EepromValues {
+            filter_max_h: raw,
+            ..common::eeprom_values()
+        };
+        rig.link.set_eeprom_values(Some(saved));
+        assert_eq!(
+            rig.ask("down get_properties 9 1"),
+            format!("result 9 1 0 {hours}\r")
+        );
+        assert_eq!(
+            rig.ask(query),
+            format!("result 91 62 0 \"1,9,2,1,0,{hours},1,0\"\r"),
+            "stored lifetime {raw}"
+        );
+        assert_eq!(
+            rig.ask(&format!("down set_properties 9 2 {hours}")),
+            "result 9 2 0\r"
+        );
+        assert_eq!(rig.link.take_filter_use(), Some(hours * 3600));
+        assert_eq!(
+            rig.ask(&format!(
+                "down set_properties 9 2 {} 9 2 2147483647",
+                hours + 1
+            )),
+            "result 9 2 -4005 9 2 -4005\r"
+        );
+        assert_eq!(rig.link.take_filter_use(), None);
+        assert_eq!(rig.link.eeprom_values(), Some(&saved));
+        assert!(!rig.link.take_eeprom_values_changed());
+    }
+}
+
+#[test]
+fn v17_erased_filter_lifetime_does_not_authorize_unbounded_hours() {
+    let mut rig = Rig::new(false);
+    rig.snap.filter_tag = Some(link_service::FilterTag {
+        uid: [1; 7],
+        use_readable: true,
+        pages: None,
+    });
+    rig.link.set_eeprom_values(Some(link_service::EepromValues {
+        filter_max_h: u32::MAX,
+        ..common::eeprom_values()
+    }));
+    assert_eq!(
+        rig.ask("down set_properties 9 2 3501"),
+        "result 9 2 -4005\r"
+    );
+    assert_eq!(rig.link.take_filter_use(), None);
+    // An explicit lifetime change takes effect in the same batch. A refused
+    // edit cannot replace the last accepted lifetime or pending adjustment.
+    assert_eq!(
+        rig.ask("down set_properties 9 1 4000 9 2 4000 9 1 1999 9 2 4001"),
+        "result 9 1 0 9 2 0 9 1 -4005 9 2 -4005\r"
+    );
+    assert_eq!(rig.link.take_filter_use(), Some(4000 * 3600));
+    assert!(rig.link.take_eeprom_values_changed());
+    assert_eq!(rig.ask("down get_properties 9 1"), "result 9 1 0 4000\r");
+    let query = "down range_get 91 62 9 2 1";
+    assert_eq!(rig.ask(query), "result 91 62 0 \"1,9,2,1,0,4000,1,0\"\r");
+    rig.snap.door_open = true;
+    assert_eq!(rig.ask(query), "result 91 62 -4004\r");
+    assert_eq!(rig.ask("down set_properties 9 2 0"), "result 9 2 -4002\r");
+    assert_eq!(rig.link.take_filter_use(), None);
+}
+
+#[test]
 fn companion_range_queries_track_the_active_sensor_without_writing() {
     let mut rig = Rig::new(true);
     let query = "down range_get 91 62 3 6 0";
@@ -465,4 +552,54 @@ fn companion_range_queries_track_the_active_sensor_without_writing() {
         assert_eq!(rig.ask(query), reply);
     }
     assert_eq!(rig.ctl.settings(), settings);
+}
+
+#[test]
+fn a_conditional_start_requires_closed_contacts_and_no_motor_latch() {
+    for (door, grille, latch) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mut rig = Rig::new(true);
+        rig.snap.door_open = door;
+        rig.link.model_state.grille_open = grille;
+        rig.snap.latched = latch;
+        let g = rig.ctl.mode_gen();
+        assert_eq!(rig.set(33, &format!("{g},0,-")), "result 91 33 0\r");
+        assert_eq!(rig.set(31, "0,3,120,5,4"), "result 91 31 0\r");
+        let g = rig.ctl.mode_gen();
+        assert_eq!(rig.set(32, &format!("0,{g},0,3,1")), "result 91 32 -4006\r");
+        assert_eq!(rig.set(33, &format!("{g},1,-")), "result 91 33 -4006\r");
+        assert_eq!(rig.ctl.mode_gen(), g);
+        assert!(!rig.ctl.settings().power);
+        rig.snap.door_open = false;
+        rig.link.model_state.grille_open = false;
+        rig.snap.latched = false;
+        assert_eq!(rig.set(32, &format!("0,{g},0,3,1")), "result 91 32 0\r");
+        assert!(rig.ctl.settings().power);
+    }
+}
+
+#[test]
+fn a_uid_alone_cannot_authorize_a_filter_adjustment() {
+    let mut rig = Rig::new(false);
+    rig.link.set_eeprom_values(Some(common::eeprom_values()));
+    rig.snap.filter_tag = Some(link_service::FilterTag {
+        uid: [1; 7],
+        ..Default::default()
+    });
+    assert_eq!(
+        rig.ask("down get_properties 14 1"),
+        "result 14 1 0 \"1:1:1:1:1:1:1\"\r"
+    );
+    assert_eq!(
+        rig.ask("down range_get 91 62 9 2 1"),
+        "result 91 62 -4004\r"
+    );
+    assert_eq!(rig.ask("down set_properties 9 2 10"), "result 9 2 -4002\r");
+    assert_eq!(rig.link.take_filter_use(), None);
+    rig.snap.filter_tag.as_mut().unwrap().use_readable = true;
+    assert_eq!(rig.ask("down set_properties 9 2 10"), "result 9 2 0\r");
+    assert_eq!(rig.link.take_filter_use(), Some(36000));
 }

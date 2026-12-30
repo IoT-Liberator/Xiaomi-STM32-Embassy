@@ -83,10 +83,10 @@ impl HostLink {
             temp_deci: snap.temp,
             fault: match profile.fault_encoding {
                 FaultEncoding::Priority => priority_fault(&snap),
-                FaultEncoding::Sensor if snap.pm_fault => 1,
-                FaultEncoding::Sensor if snap.th_fault => 2,
-                FaultEncoding::Sensor if self.model_state.filter_missing => 4,
-                FaultEncoding::Sensor => 0,
+                _ if snap.pm_fault => 1,
+                _ if snap.th_fault => 2,
+                FaultEncoding::SensorAndFilter if self.model_state.filter_missing => 4,
+                FaultEncoding::Sensor | FaultEncoding::SensorAndFilter => 0,
             },
             filter_life: snap.filter.map(|life| life.life_pct),
             filter_hours: snap
@@ -125,8 +125,7 @@ impl HostLink {
         V17Values {
             settings_loaded: self.eeprom_values.is_some(),
             filter_max_h: radio_settings.map(|s| s.filter_max_h),
-            filter_write_max_h: self.eeprom_values.map(|s| s.filter_max_h),
-            tag_writable: self.tag_present,
+            tag_writable: self.tag_writable,
             filter_use_h: snap.filter.map(|life| u32::from(life.used_hours)),
             speeds: radio_settings.map(|s| s.speeds),
             favorite_index: radio_settings

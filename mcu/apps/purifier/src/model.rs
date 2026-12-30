@@ -37,11 +37,25 @@ fn each_product_feature_selects_its_own_identity() {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Indicators {
-    ThreeColour,
-    TwoColour,
-    ThreeColourWithKeys,
-    BandWithKeys,
+pub(crate) struct Indicators {
+    pub air: AirLamps,
+    pub keys: Option<KeyLamps>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum AirLamps {
+    OneOfThree { dim: u8, bright: u8 },
+    TwoChannelMix,
+    ThreeChannelMix,
+}
+
+/// Key PWM percentages in pin order, independent of the air lamps.
+#[derive(Clone, Copy)]
+pub(crate) struct KeyLamps {
+    pub standby: [u8; 2],
+    pub dark: [u8; 2],
+    pub dim: [u8; 2],
+    pub bright: [u8; 2],
 }
 
 #[derive(Clone, Copy)]
@@ -70,15 +84,12 @@ pub(crate) struct OutputProfile {
     pub refuse_open: bool,
     /// Preserve power when accepting factory settings.
     pub preserve_power: bool,
-    /// Report the target as one of the three preset levels.
-    pub report_speed_level: bool,
     pub indicators: Indicators,
     pub sensor: SensorSchedule,
     pub treatment: Treatment,
 }
 
 pub(crate) const fn outputs(model: Model) -> OutputProfile {
-    use Indicators::*;
     use SensorSchedule::*;
     use Treatment::*;
     match model.hardware() {
@@ -91,16 +102,15 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 muted_lock: false,
                 update: false,
             },
-            filter: Lifetime {
-                hours: 3500,
-                floor: true,
-            },
+            filter: Lifetime::floor_remaining(3500),
             switched_rail: false,
             minimum_start_ms: 0,
             refuse_open: false,
             preserve_power: false,
-            report_speed_level: false,
-            indicators: ThreeColour,
+            indicators: Indicators {
+                air: AirLamps::OneOfThree { dim: 3, bright: 10 },
+                keys: Option::None,
+            },
             sensor: Continuous,
             treatment: None,
         },
@@ -113,16 +123,20 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 muted_lock: false,
                 update: true,
             },
-            filter: Lifetime {
-                hours: 8200,
-                floor: false,
-            },
+            filter: Lifetime::floor_used(8200),
             switched_rail: false,
             minimum_start_ms: 0,
             refuse_open: false,
             preserve_power: true,
-            report_speed_level: false,
-            indicators: ThreeColourWithKeys,
+            indicators: Indicators {
+                air: AirLamps::ThreeChannelMix,
+                keys: Some(KeyLamps {
+                    standby: [0, 10],
+                    dark: [10, 10],
+                    dim: [10, 10],
+                    bright: [100, 100],
+                }),
+            },
             sensor: WithPower { lag_ms: 0 },
             treatment: PlasmaAndUv,
         },
@@ -137,16 +151,23 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 muted_lock: false,
                 update: false,
             },
-            filter: Lifetime {
-                hours: 3500,
-                floor: true,
-            },
+            filter: Lifetime::floor_remaining(3500),
             switched_rail: false,
             minimum_start_ms: 0,
             refuse_open: false,
             preserve_power: false,
-            report_speed_level: false,
-            indicators: BandWithKeys,
+            indicators: Indicators {
+                air: AirLamps::OneOfThree {
+                    dim: 15,
+                    bright: 30,
+                },
+                keys: Some(KeyLamps {
+                    standby: [10, 0],
+                    dark: [10, 0],
+                    dim: [50, 0],
+                    bright: [70, 0],
+                }),
+            },
             sensor: WithPower { lag_ms: 2000 },
             treatment: None,
         },
@@ -163,16 +184,15 @@ const fn switched_rail(sounds: SoundSet) -> OutputProfile {
             muted_lock: true,
             update: true,
         },
-        filter: Lifetime {
-            hours: purifier_profiles::FILTER_HOURS_MB5_VB4 as u32,
-            floor: false,
-        },
+        filter: Lifetime::floor_used(purifier_profiles::FILTER_HOURS_MB5_VB4),
         switched_rail: true,
         minimum_start_ms: 500,
         refuse_open: true,
         preserve_power: false,
-        report_speed_level: true,
-        indicators: Indicators::TwoColour,
+        indicators: Indicators {
+            air: AirLamps::TwoChannelMix,
+            keys: None,
+        },
         sensor: SensorSchedule::Periodic { initial_ms: 4500 },
         treatment: Treatment::Ionizer,
     }

@@ -50,6 +50,17 @@ pub enum Auxiliary {
 }
 
 impl Layout {
+    // All OLED layouts store three levels. Conversion is symmetric and the
+    // EEPROM polarity belongs to the field, independently of UART numbering.
+    const BRIGHTNESS_MAX: u8 = 2;
+
+    const fn brightness(self, level: u8) -> u8 {
+        match self.model.hardware() {
+            Hardware::Mb3 | Hardware::Za1 => Self::BRIGHTNESS_MAX.saturating_sub(level),
+            Hardware::Meb1 | Hardware::Mb5 | Hardware::Vb4 => level,
+        }
+    }
+
     /// Storage representation, independent of Manual mode encoding.
     #[must_use]
     pub const fn favorite(self) -> Favorite {
@@ -113,7 +124,6 @@ impl Stored {
             return None;
         }
         let slots = layout.slots();
-        let product = product(model);
         let mut out = defaults;
         let settings = &mut out.settings;
         let read = |slot| layout.read(image, slot);
@@ -127,10 +137,12 @@ impl Stored {
         if let Some(slot) = slots.lock {
             settings.child_lock = flag(slot, settings.child_lock);
         }
-        if let Some(value) = read(slots.brightness).filter(|level| *level <= 2) {
-            settings.brightness = product.wire.brightness(value as u8);
+        if let Some(value) =
+            read(slots.brightness).filter(|level| *level <= u32::from(Layout::BRIGHTNESS_MAX))
+        {
+            settings.brightness = layout.brightness(value as u8);
         }
-        let speeds = product.speeds;
+        let speeds = product(model).speeds;
         let compound = compound_mode(model);
         let favorite = read(slots.favorite)?;
         if layout.favorite() != Favorite::Level {
@@ -173,7 +185,7 @@ impl Stored {
                 settings.fan_level = level;
             }
         }
-        match Layout::new(model).auxiliary() {
+        match layout.auxiliary() {
             Auxiliary::None => {}
             Auxiliary::PlasmaAndUv => {
                 if let Some(level @ 1..=3) = read(meb1::MANUAL_LEVEL) {
@@ -239,11 +251,11 @@ impl Stored {
 
     /// Emit mapped changes without requiring a second copy of the EEPROM.
     pub fn changes(&self, model: Model, before: &Self, mut set: impl FnMut(usize, u32)) {
-        let slots = Layout::new(model).slots();
-        let product = product(model);
+        let layout = Layout::new(model);
+        let slots = layout.slots();
         let next = self.settings;
         let old = before.settings;
-        if !product.speeds.accepts(next) {
+        if !product(model).speeds.accepts(next) {
             return;
         }
         if next.power != old.power {
@@ -260,7 +272,7 @@ impl Stored {
         if next.brightness != old.brightness {
             set(
                 slots.brightness,
-                u32::from(product.wire.brightness(next.brightness)),
+                u32::from(layout.brightness(next.brightness)),
             );
         }
         let compound = compound_mode(model);
@@ -288,7 +300,7 @@ impl Stored {
                 set(slots.mode, u32::from(code));
             }
         }
-        match Layout::new(model).auxiliary() {
+        match layout.auxiliary() {
             Auxiliary::None => {}
             Auxiliary::PlasmaAndUv => {
                 if next.fan_level != old.fan_level {

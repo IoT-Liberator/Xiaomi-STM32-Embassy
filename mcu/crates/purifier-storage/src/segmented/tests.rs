@@ -2,14 +2,26 @@
 //! with CRC-16/XMODEM, initial register zero.
 extern crate std;
 use super::*;
-use PropertyLayout::{DirectRpm, Indexed};
+use Preference::{
+    Brightness, Buzzer, ChildLock, FavoriteLevel, FavoriteRpm, Mode, TemperatureUnit,
+};
+use PreferenceMap::{ByteCells, CrcRecords};
+
+const CHECKSUMMED: SparseLayout = SparseLayout {
+    preferences: CrcRecords,
+    filter: FilterRecord::MinutesWithCrc,
+};
+const PLAIN: SparseLayout = SparseLayout {
+    preferences: ByteCells,
+    filter: FilterRecord::Seconds,
+};
 use std::collections::BTreeMap;
 use std::vec::Vec;
 
 struct Machine {
     image: [u8; 320],
     usage: Option<u32>,
-    live: BTreeMap<(u16, u16), u16>,
+    live: BTreeMap<Preference, u16>,
     reads: usize,
     writes: Vec<(u16, Vec<u8>)>,
     pending: bool,
@@ -18,16 +30,16 @@ struct Machine {
 }
 
 impl Machine {
-    fn new(layout: PropertyLayout) -> Self {
+    fn new(layout: SparseLayout) -> Self {
         let mut image = [0x93; 320];
-        match layout {
-            DirectRpm => {
+        match layout.preferences {
+            CrcRecords => {
                 image[32..35].copy_from_slice(&[0, 0, 0]);
                 image[96..99].copy_from_slice(&[6, 198, 96]);
                 image[160..163].copy_from_slice(&[1, 33, 16]);
                 image[256..260].copy_from_slice(&[105, 6, 116, 209]); // 1641 RPM
             }
-            Indexed => {
+            ByteCells => {
                 for (offset, value) in [(11, 1), (12, 0), (17, 1), (18, 7), (21, 1), (24, 2)] {
                     image[offset] = value;
                 }
@@ -72,45 +84,48 @@ impl Port for Machine {
     fn restore_filter(&mut self, seconds: u32) {
         self.usage.get_or_insert(seconds);
     }
-    fn filter_checkpoint(&self, _: u32) -> Option<u32> {
+    fn filter_checkpoint(&mut self, _: u32) -> Option<u32> {
         self.usage
     }
-    fn can_restore(&self, preference: &Preference) -> bool {
-        !self.live.contains_key(&preference.property())
+    fn can_restore(&self, preference: Preference) -> bool {
+        !self.live.contains_key(&preference)
     }
-    fn restore(&mut self, property: (u16, u16), value: u16) -> bool {
+    fn restore(&mut self, property: Preference, value: u16) -> bool {
         self.live.insert(property, value);
         true
     }
-    fn requested(&self, property: (u16, u16)) -> Option<u16> {
+    fn requested(&self, property: Preference) -> Option<u16> {
         self.live.get(&property).copied()
     }
 }
 
 #[test]
 fn only_complete_valid_requests_are_restored_and_only_changes_are_written() {
-    for layout in [DirectRpm, Indexed] {
+    for layout in [CHECKSUMMED, PLAIN] {
         let mut machine = Machine::new(layout);
         let mut records = Records::new(layout);
         let mut expected = machine.image;
         machine.run(&mut records);
-        let mut live = BTreeMap::from([((6, 1), 0), ((2, 4), 1)]);
-        let (property, value, address, bytes): (_, _, _, &[u8]) = match layout {
-            DirectRpm => {
-                live.extend([((7, 2), 6), ((9, 3), 1641)]);
-                ((9, 3), 1557, 256, &[21, 6, 64, 156])
+        let mut live = BTreeMap::from([(Buzzer, 0), (Mode, 1)]);
+        let (property, value, address, bytes): (_, _, _, &[u8]) = match layout.preferences {
+            CrcRecords => {
+                live.extend([(Brightness, 6), (FavoriteRpm, 1641)]);
+                (FavoriteRpm, 1557, 256, &[21, 6, 64, 156])
             }
-            Indexed => {
-                live.extend([((13, 2), 1), ((9, 11), 7), ((8, 1), 1), ((14, 1), 2)]);
-                ((9, 11), 0, 18, &[0])
+            ByteCells => {
+                live.extend([
+                    (Brightness, 1),
+                    (FavoriteLevel, 7),
+                    (ChildLock, 1),
+                    (TemperatureUnit, 2),
+                ]);
+                (FavoriteLevel, 0, 18, &[0])
             }
         };
         assert_eq!(machine.live, live);
         assert!(machine.writes.is_empty());
         assert_eq!(machine.reads, 2 + 2 * live.len());
-        machine
-            .live
-            .extend([(property, value), ((2, 1), 1), ((8, 1), 1)]);
+        machine.live.extend([(property, value), (ChildLock, 1)]);
         machine.run(&mut records);
         expected[usize::from(address)..][..bytes.len()].copy_from_slice(bytes);
         assert_eq!(machine.image, expected);
@@ -122,17 +137,17 @@ fn only_complete_valid_requests_are_restored_and_only_changes_are_written() {
 #[test]
 fn invalid_checksums_erased_fields_and_out_of_range_values_are_never_repaired() {
     for (layout, offset, bad) in [
-        (DirectRpm, 98, &[97][..]),           // invalid CRC
-        (DirectRpm, 96, &[9, 41, 145]),       // valid CRC, invalid brightness
-        (DirectRpm, 256, &[43, 1, 61, 202]),  // 299 RPM
-        (DirectRpm, 256, &[153, 8, 123, 35]), // 2201 RPM
-        (Indexed, 11, &[3]),
-        (Indexed, 12, &[2]),
-        (Indexed, 17, &[3]),
-        (Indexed, 18, &[15]),
-        (Indexed, 21, &[2]),
-        (Indexed, 24, &[0]),
-        (Indexed, 24, &[255]),
+        (CHECKSUMMED, 98, &[97][..]),           // invalid CRC
+        (CHECKSUMMED, 96, &[9, 41, 145]),       // valid CRC, invalid brightness
+        (CHECKSUMMED, 256, &[43, 1, 61, 202]),  // 299 RPM
+        (CHECKSUMMED, 256, &[153, 8, 123, 35]), // 2201 RPM
+        (PLAIN, 11, &[3]),
+        (PLAIN, 12, &[2]),
+        (PLAIN, 17, &[3]),
+        (PLAIN, 18, &[15]),
+        (PLAIN, 21, &[2]),
+        (PLAIN, 24, &[0]),
+        (PLAIN, 24, &[255]),
     ] {
         let mut machine = Machine::new(layout);
         machine.image[offset..][..bad.len()].copy_from_slice(bad);
@@ -144,8 +159,8 @@ fn invalid_checksums_erased_fields_and_out_of_range_values_are_never_repaired() 
 
 #[test]
 fn two_good_but_different_passes_never_enable_restore_or_sync() {
-    let mut machine = Machine::new(Indexed);
-    let mut records = Records::new(Indexed);
+    let mut machine = Machine::new(PLAIN);
+    let mut records = Records::new(PLAIN);
     for _ in 0..8 {
         records.step(&mut machine);
     }
@@ -159,10 +174,10 @@ fn two_good_but_different_passes_never_enable_restore_or_sync() {
 #[test]
 fn an_unverified_program_never_causes_another_write() {
     for failure in ["write", "read", "mismatch"] {
-        let mut machine = Machine::new(Indexed);
-        let mut records = Records::new(Indexed);
+        let mut machine = Machine::new(PLAIN);
+        let mut records = Records::new(PLAIN);
         machine.run(&mut records);
-        machine.live.insert((9, 11), 8);
+        machine.live.insert(FavoriteLevel, 8);
         machine.fail_program = failure == "write";
         machine.fail_read = failure == "read";
         for _ in 0..6 {
@@ -175,7 +190,7 @@ fn an_unverified_program_never_causes_another_write() {
             machine.image[18] = 6;
         }
         machine.run(&mut records);
-        machine.live.insert((6, 1), 1);
+        machine.live.insert(Buzzer, 1);
         machine.run(&mut records);
         assert_eq!(machine.writes.len(), 1);
         assert_eq!(machine.reads, if failure == "write" { 14 } else { 15 });
@@ -185,14 +200,14 @@ fn an_unverified_program_never_causes_another_write() {
 
 #[test]
 fn pending_transfer_keeps_its_value_and_a_later_request_is_not_lost() {
-    let mut machine = Machine::new(Indexed);
-    let mut records = Records::new(Indexed);
+    let mut machine = Machine::new(PLAIN);
+    let mut records = Records::new(PLAIN);
     machine.run(&mut records);
-    machine.live.insert((9, 11), 12);
+    machine.live.insert(FavoriteLevel, 12);
     machine.pending = true;
     machine.run(&mut records);
     assert!(machine.writes.is_empty());
-    machine.live.insert((9, 11), 7);
+    machine.live.insert(FavoriteLevel, 7);
     machine.pending = false;
     machine.run(&mut records);
     assert_eq!(machine.writes, [(18, [12].to_vec()), (18, [7].to_vec())]);
@@ -201,11 +216,11 @@ fn pending_transfer_keeps_its_value_and_a_later_request_is_not_lost() {
 
 #[test]
 fn direct_favorite_includes_both_endpoints_and_rejects_the_neighbours() {
-    let mut machine = Machine::new(DirectRpm);
-    let mut records = Records::new(DirectRpm);
+    let mut machine = Machine::new(CHECKSUMMED);
+    let mut records = Records::new(CHECKSUMMED);
     machine.run(&mut records);
     for rpm in [299, 300, 2201, 2200] {
-        machine.live.insert((9, 3), rpm);
+        machine.live.insert(FavoriteRpm, rpm);
         machine.run(&mut records);
     }
     assert_eq!(
@@ -219,15 +234,15 @@ fn direct_favorite_includes_both_endpoints_and_rejects_the_neighbours() {
 
 #[test]
 fn report_baseline_is_set_only_on_the_last_restore() {
-    for layout in [DirectRpm, Indexed] {
+    for layout in [CHECKSUMMED, PLAIN] {
         let mut machine = Machine::new(layout);
         let mut records = Records::new(layout);
-        let fields = if layout == DirectRpm { 4 } else { 6 };
+        let fields = if layout == CHECKSUMMED { 4 } else { 6 };
         for step in 1..=2 * fields + 3 {
             assert_eq!(records.step(&mut machine), step == 2 * fields + 3);
         }
         assert_eq!(machine.live.len(), fields);
-        machine.live.insert((6, 1), 1);
+        machine.live.insert(Buzzer, 1);
         for _ in 0..20 {
             assert!(!records.step(&mut machine));
         }
@@ -237,27 +252,27 @@ fn report_baseline_is_set_only_on_the_last_restore() {
 
 #[test]
 fn command_on_the_last_startup_read_owns_only_the_requested_setting() {
-    for layout in [DirectRpm, Indexed] {
+    for layout in [CHECKSUMMED, PLAIN] {
         let mut machine = Machine::new(layout);
         let mut records = Records::new(layout);
-        let count = if layout == DirectRpm { 10 } else { 14 };
+        let count = if layout == CHECKSUMMED { 10 } else { 14 };
         for _ in 0..count {
             assert!(!records.step(&mut machine));
         }
-        machine.live.insert((2, 4), 0);
+        machine.live.insert(Mode, 0);
         machine.run(&mut records);
-        assert_eq!(machine.live[&(2, 4)], 0);
-        assert_eq!(machine.live.get(&(6, 1)), Some(&0));
-        match layout {
-            DirectRpm => {
-                assert_eq!(machine.live[&(7, 2)], 6);
-                assert_eq!(machine.live[&(9, 3)], 1641);
+        assert_eq!(machine.live[&Mode], 0);
+        assert_eq!(machine.live.get(&Buzzer), Some(&0));
+        match layout.preferences {
+            CrcRecords => {
+                assert_eq!(machine.live[&Brightness], 6);
+                assert_eq!(machine.live[&FavoriteRpm], 1641);
                 assert_eq!(machine.writes, [(160, [0, 0, 0].to_vec())]);
             }
-            Indexed => {
-                assert_eq!(machine.live[&(9, 11)], 7);
-                assert_eq!(machine.live[&(8, 1)], 1);
-                assert_eq!(machine.live[&(14, 1)], 2);
+            ByteCells => {
+                assert_eq!(machine.live[&FavoriteLevel], 7);
+                assert_eq!(machine.live[&ChildLock], 1);
+                assert_eq!(machine.live[&TemperatureUnit], 2);
                 assert_eq!(machine.writes, [(11, [0].to_vec())]);
             }
         }
@@ -268,38 +283,51 @@ fn command_on_the_last_startup_read_owns_only_the_requested_setting() {
 
 #[test]
 fn filter_counter_converts_units_and_checks_readback_before_another_write() {
-    for (layout, address, width) in [(DirectRpm, 224, 6), (Indexed, 13, 4)] {
-        let mut machine = Machine::new(layout);
-        machine.image[address..address + width].fill(0);
-        let mut records = Records::new(layout);
-        machine.run(&mut records);
-        assert_eq!(machine.usage, Some(0));
-        machine.usage = Some(3600);
-        for _ in 0..10 {
-            records.step(&mut machine);
-            if !machine.writes.is_empty() {
-                break;
+    for preferences in [ByteCells, CrcRecords] {
+        for (filter, address, width) in [
+            (FilterRecord::MinutesWithCrc, 224, 6),
+            (FilterRecord::Seconds, 13, 4),
+        ] {
+            let layout = SparseLayout {
+                preferences,
+                filter,
+            };
+            let mut machine = Machine::new(layout);
+            machine.image[address..address + width].fill(0);
+            let mut records = Records::new(layout);
+            machine.run(&mut records);
+            assert_eq!(machine.usage, Some(0));
+            machine.usage = Some(3600);
+            for _ in 0..10 {
+                records.step(&mut machine);
+                if !machine.writes.is_empty() {
+                    break;
+                }
             }
+            let bytes = &machine.writes[0].1;
+            assert_eq!(bytes.len(), width);
+            let raw: u32 = if filter == FilterRecord::Seconds {
+                3600
+            } else {
+                60
+            };
+            assert_eq!(&bytes[..4], &raw.to_le_bytes());
+            if filter == FilterRecord::MinutesWithCrc {
+                assert_eq!(crc(&bytes[..4]).to_le_bytes(), bytes[4..]);
+            }
+            machine.image[address] ^= 1;
+            machine.usage = Some(7200);
+            machine.run(&mut records);
+            assert_eq!(machine.writes.len(), 1);
+            assert!(!records.tracking());
         }
-        let bytes = &machine.writes[0].1;
-        assert_eq!(bytes.len(), width);
-        let raw: u32 = if layout == Indexed { 3600 } else { 60 };
-        assert_eq!(&bytes[..4], &raw.to_le_bytes());
-        if layout == DirectRpm {
-            assert_eq!(crc(&bytes[..4]).to_le_bytes(), bytes[4..]);
-        }
-        machine.image[address] ^= 1;
-        machine.usage = Some(7200);
-        machine.run(&mut records);
-        assert_eq!(machine.writes.len(), 1);
-        assert!(!records.tracking());
     }
 }
 
 #[test]
 fn unrecognized_crc_does_not_replace_preferences_or_authorize_repairs() {
-    let mut machine = Machine::new(DirectRpm);
-    let mut records = Records::new(DirectRpm);
+    let mut machine = Machine::new(CHECKSUMMED);
+    let mut records = Records::new(CHECKSUMMED);
     machine.run(&mut records);
     assert_eq!(machine.live.len(), 4);
     assert_eq!(machine.usage, None);
@@ -309,11 +337,11 @@ fn unrecognized_crc_does_not_replace_preferences_or_authorize_repairs() {
 }
 
 #[test]
-fn blank_indexed_record_is_replaced_only_on_reset_even_during_boot() {
+fn blank_seconds_record_is_replaced_only_on_reset_even_during_boot() {
     for early in [true, false] {
-        let mut machine = Machine::new(Indexed);
+        let mut machine = Machine::new(PLAIN);
         machine.image[13..17].fill(255);
-        let mut records = Records::new(Indexed);
+        let mut records = Records::new(PLAIN);
         records.step(&mut machine);
         if !early {
             machine.run(&mut records);

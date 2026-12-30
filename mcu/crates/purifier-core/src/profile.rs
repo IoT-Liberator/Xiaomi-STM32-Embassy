@@ -155,7 +155,7 @@ impl SpeedProfile {
         // On startup the controller shares a stack with board initialization.
         let active = u8::try_from(self.favorite_rpm.len()).ok()?;
         let valid = |speeds: &[u16]| speeds.is_sorted() && !speeds.contains(&0);
-        if !matches!(active, 1 | 12 | 15)
+        if !(1..=FAVORITE_LEVELS).contains(&self.favorite_rpm.len())
             || self
                 .cadr
                 .is_some_and(|c| c.len() != self.favorite_rpm.len())

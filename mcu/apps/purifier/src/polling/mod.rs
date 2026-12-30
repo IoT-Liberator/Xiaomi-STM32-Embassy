@@ -8,6 +8,7 @@ mod motor;
 mod particles;
 use crate::{Appliance, Numeric};
 use drv_pms::Driver;
+use purifier_core::fan::WholeHzClock;
 use purifier_core::profile::Rpm;
 use purifier_core::{
     Fresh,
@@ -30,7 +31,7 @@ pub struct Polling {
     tx: Option<&'static [u8]>,
     tx_since: u64,
     particles: Fresh<product_inputs::Sample>,
-    motor: Option<MotorLoop<RpmSupervisor>>,
+    motor: Option<MotorLoop<RpmSupervisor<WholeHzClock>>>,
     feedback_high: bool,
     wear: purifier_core::filter::WearClock,
 }

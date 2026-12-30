@@ -26,7 +26,7 @@ pub const RAM: Region = Region {
     len: 256 * 1024,
 };
 /// RAM available to linker sections.
-pub const LINKED_RAM_LEN: u32 = RAM.len - super::retained_state::RECORD_RESERVED;
+pub const LINKED_RAM_LEN: u32 = RAM.len - super::call_record::RECORD_RESERVED;
 /// Stock bootloader.
 pub const BOOTLOADER: Region = Region {
     start: 0x0800_0000,

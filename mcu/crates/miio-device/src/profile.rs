@@ -43,8 +43,10 @@ pub enum Dialect {
 pub enum FaultEncoding {
     /// One prioritized code for motor, particle and climate faults.
     Priority,
-    /// Particle, climate and missing-filter codes. Motor faults are separate.
+    /// Particle and climate codes. Motor faults are separate.
     Sensor,
+    /// A missing tag also contributes code 4 after the two sensor faults.
+    SensorAndFilter,
 }
 
 /// Additional information requested alongside network status.

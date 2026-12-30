@@ -4,7 +4,7 @@ Fails: storage::{board}: missing read-back
 
 --- a/mcu/crates/purifier-storage/src/segmented.rs
 +++ b/mcu/crates/purifier-storage/src/segmented.rs
-@@ -214,3 +214,3 @@
+@@ -305,3 +305,3 @@
                      Poll::Pending => return false,
 -                    Poll::Ready(true) => Phase::Confirm(value),
 +                    Poll::Ready(true) => { *saved = value; Phase::Track },

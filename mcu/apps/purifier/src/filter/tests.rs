@@ -94,19 +94,68 @@ fn life_is_a_share_of_7000_hours() {
 
 #[test]
 fn each_model_rounds_the_rest_of_its_filter_as_its_original() {
-    for (model, used, percent) in [
-        (Model::Meb1, 1000, 88),
-        (Model::Meb1, 8000, 3),
-        (Model::Vb4, 1000, 86),
-        (Model::Mb5, 10, 100),
-        (Model::Za1, 10, 99),
-        (Model::Za1, 4000, 0),
+    for (model, used, percent, days) in [
+        (Model::Mb3, 1000, 71, 104),
+        (Model::Meb1, 1000, 88, 300),
+        (Model::Meb1, 8000, 3, 8),
+        (Model::Vb4, 1000, 86, 250),
+        (Model::Mb5, 10, 100, 291),
+        (Model::Za1, 10, 99, 145),
+        (Model::Za1, 4000, 0, 0),
     ] {
+        for mirrored in [true, false] {
+            let mut app = Appliance::new(model, Default::default(), 0);
+            app.restore(None);
+            if mirrored {
+                app.restore_filter_mirror(Some([1; 7]), used * 3600, false);
+            }
+            app.tag_read([1; 7], used * 3600);
+            let life = app
+                .control(0, 0, Feedback::default())
+                .snapshot
+                .filter
+                .unwrap();
+            assert_eq!(
+                (
+                    life.life_pct,
+                    u32::from(life.used_hours),
+                    app.link().model_state.filter_days
+                ),
+                (percent, used, Some(days)),
+                "{model:?}, mirrored={mirrored}"
+            );
+        }
+    }
+}
+
+#[test]
+fn v17_lifetime_updates_change_the_snapshot_and_days_without_resetting_wear() {
+    let mut app = appliance_with_current_tag(Model::Mb3);
+    app.set_filter_use(1000 * 3600 + 3599);
+    for (hours, percent, days) in [
+        (2000, 50, 41),
+        (6000, 83, 208),
+        (1999, 71, 104),
+        (6001, 71, 104),
+        (8200, 71, 104),
+        (u32::MAX, 71, 104),
+    ] {
+        app.set_filter_max(hours);
+        let life = app
+            .control(1, 0, Feedback::default())
+            .snapshot
+            .filter
+            .unwrap();
         assert_eq!(
-            crate::model::outputs(model).filter.percent(used),
-            percent,
-            "{model:?}"
+            (
+                life.life_pct,
+                life.used_hours,
+                app.link().model_state.filter_days
+            ),
+            (percent, 1000, Some(days)),
+            "stored lifetime {hours}"
         );
+        assert_eq!(app.filter_use(), 1000 * 3600 + 3599);
     }
 }
 
@@ -276,4 +325,51 @@ fn the_timer_cannot_merge_adjacent_delivery_points() {
     assert_eq!(one_window(Model::Mb3, true, 1000).0, 12);
     assert_eq!(one_window(Model::Mb3, true, 1632).0, 24);
     assert_eq!(one_window(Model::Mb3, true, 0).0, 0);
+}
+
+#[test]
+fn an_unavailable_tag_does_not_suspend_machine_statistics() {
+    use purifier_core::profile::{AirSample, Rpm};
+    for interrupted in [true, false] {
+        let mut unit = Appliance::new(Model::Mb3, Default::default(), 0);
+        unit.restore(None);
+        if interrupted {
+            unit.restore_filter_mirror(None, 1800, true);
+        }
+        unit.tag_missing();
+        for s in 0..=300 {
+            unit.account_filter(
+                s * 1000,
+                0,
+                Rpm::new(390),
+                AirSample {
+                    pm25: Some(50),
+                    coarse: None,
+                },
+                Rpm::new(2150),
+            );
+        }
+        let stats = unit.take_filter_statistics().unwrap();
+        assert_eq!((stats.running_s, stats.aqi, stats.volume), (300, 50, 33));
+        assert!(unit.take_scan());
+        assert_eq!(unit.filter_use(), 0);
+        assert!(unit.take_filter_record().is_none());
+        assert!(unit.pending_tag_write().is_none());
+        assert!(unit.io.filter.life().is_none());
+        unit.tag_read([7; 7], 100);
+        assert_eq!(unit.filter_use(), 100);
+    }
+}
+
+#[test]
+fn missing_filter_and_favorite_are_observable_without_a_switched_supply() {
+    for model in Model::ALL {
+        let mut unit = Appliance::new(model, Default::default(), 0);
+        unit.restore(None);
+        unit.tag_missing();
+        unit.control(1, 0, Default::default());
+        let state = &unit.link().model_state;
+        assert!(state.filter_missing, "{model:?}");
+        assert_eq!(state.favorite_rpm, unit.controller().favorite_rpm());
+    }
 }

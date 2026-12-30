@@ -4,7 +4,7 @@
 //! Entry ABI, transfer format and update receiver use independent selections.
 #[path = "../../boards/purifier-boards/build/boot.rs"]
 mod boot;
-use purifier_models::{Model, Target};
+use purifier_models::{Target, sensors::Climate};
 use std::{env, fs, path::PathBuf};
 fn main() {
     let selected_targets: Vec<_> = Target::all()
@@ -16,12 +16,8 @@ fn main() {
             .and_then(|t| t.oled_hardware())
             .map(|hw| hw.boot()),
     );
-    for model in Model::ALL {
-        println!(
-            "cargo:rustc-check-cfg=cfg(hardware, values(\"{}\"))",
-            model.hardware().reference().id()
-        );
-    }
+    println!("cargo:rustc-check-cfg=cfg(climate_sensor, values(\"sht3x\", \"sht4x\"))");
+    println!("cargo:rustc-check-cfg=cfg(sgp30)");
     if env::var_os("CARGO_FEATURE_FIRMWARE").is_none() {
         return;
     }
@@ -47,7 +43,14 @@ fn main() {
         return;
     };
     println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
-    println!("cargo:rustc-cfg=hardware=\"{}\"", hardware.reference().id());
+    let sensor = match hardware.climate() {
+        Climate::Periodic => "sht3x",
+        Climate::MilliUnits | Climate::WholePercent => "sht4x",
+    };
+    println!("cargo:rustc-cfg=climate_sensor=\"{sensor}\"");
+    if hardware.gas_port().is_some() {
+        println!("cargo:rustc-cfg=sgp30");
+    }
     if hardware.boot().transfer != purifier_models::boot::Transfer::Slot {
         // Transfer ELFs require the exact selector even when their envelopes overlap.
         println!("cargo:rustc-link-arg-bins=--undefined=PURIFIER_MODEL");

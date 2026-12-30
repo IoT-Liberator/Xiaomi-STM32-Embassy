@@ -16,7 +16,6 @@ pub struct Measurements {
     pub at_ms: u64,
     pub index: Option<u16>,
     pub ppb: Option<u16>,
-    #[cfg(hardware = "za1")]
     pub history: [u8; 24],
 }
 
@@ -30,7 +29,10 @@ enum State {
 
 // An expected gas sensor can return after a silent start. On an optional
 // port we probe once and require an unambiguous product code before startup.
-const OPTIONAL: bool = cfg!(hardware = "meb1");
+const OPTIONAL: bool = matches!(
+    crate::MODEL.hardware().gas_port(),
+    Some(purifier_profiles::sensors::GasPort::Optional)
+);
 
 pub struct GasSensor {
     history: Gas,
@@ -93,7 +95,6 @@ impl GasSensor {
             at_ms,
             index: raw.map(|sample| sample.voc_index),
             ppb: native.flatten(),
-            #[cfg(hardware = "za1")]
             history: self.history.state(),
         });
     }

@@ -7,10 +7,10 @@
 //! sleeps in the control loop. A bus fault leaves the settings volatile.
 use super::registers::{RCC, alternate_function, open_drain, read, update, write};
 use core::task::Poll;
-use miot_session::{Properties, Reports, Value};
+use miot_session::Reports;
 use purifier::{Appliance, Numeric};
 use purifier_boards::{BoardProfile, I2cBus};
-use purifier_storage::segmented::{Port, Preference, Records, SettingOwner};
+use purifier_storage::segmented::{Port, Preference, Records};
 
 pub struct Memory {
     records: Records,
@@ -21,7 +21,7 @@ pub struct Memory {
 impl Memory {
     pub fn new(board: &BoardProfile) -> Self {
         Self {
-            records: Records::new(board.protocol.properties),
+            records: Records::new(board.storage),
             bus: Bus::new(board.eeprom),
             last_sample: u32::MAX,
         }
@@ -75,42 +75,28 @@ impl Port for Owner<'_> {
         self.unit.restore_filter(seconds);
     }
 
-    fn filter_checkpoint(&self, saved: u32) -> Option<u32> {
+    fn filter_checkpoint(&mut self, saved: u32) -> Option<u32> {
         self.unit.filter_checkpoint(saved)
     }
 
-    fn can_restore(&self, preference: &Preference) -> bool {
-        match preference.owner {
-            SettingOwner::Controller(setting) => self.unit.can_restore_setting(setting),
-            SettingOwner::TemperatureUnit => self.unit.can_restore_unit(),
-        }
+    fn can_restore(&self, preference: Preference) -> bool {
+        self.unit.can_restore_preference(preference)
     }
 
-    // Records validates the complete group before this in-place replay.
-    // Every verified field must be accepted by the same numeric writer on
-    // the live state and report snapshots. See the exhaustive preference
-    // test in apps/purifier/tests/segmented.
-    fn restore(&mut self, (s, p): (u16, u16), value: u16) -> bool {
-        let value = if matches!((s, p), (6 | 8, 1)) {
-            Value::Bool(value != 0)
-        } else {
-            Value::Int(i32::from(value))
-        };
-        if self.unit.write_numeric(s, p, value).is_err() {
+    // Replay the same decoded setting into the live state and its report
+    // baseline. No mapping through SIIDs or synthetic radio command.
+    fn restore(&mut self, preference: Preference, value: u16) -> bool {
+        if !self.unit.apply_preference(preference, value) {
             return false;
         }
         self.reports.restore_baseline(|snapshot| {
-            let _ = snapshot.write_numeric(s, p, value);
+            let _ = snapshot.apply_preference(preference, value);
         });
         true
     }
 
-    fn requested(&self, (s, p): (u16, u16)) -> Option<u16> {
-        match self.unit.read_numeric(s, p).ok()? {
-            Value::Bool(v) => Some(u16::from(v)),
-            Value::Int(v) => u16::try_from(v).ok(),
-            _ => None,
-        }
+    fn requested(&self, preference: Preference) -> Option<u16> {
+        self.unit.preference(preference)
     }
 }
 

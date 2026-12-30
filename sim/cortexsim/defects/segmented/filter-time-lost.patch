@@ -4,7 +4,7 @@ Fails: storage::filter_restore::{board}: incorrect filter units
 
 --- a/mcu/crates/purifier-storage/src/segmented.rs
 +++ b/mcu/crates/purifier-storage/src/segmented.rs
-@@ -197,3 +197,3 @@
+@@ -210,3 +210,3 @@
              } else if let Some(value) = seconds {
 -                port.restore_filter(value);
 +                port.restore_filter(value.min(0));

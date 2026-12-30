@@ -4,6 +4,15 @@ use crate::mode_from_code;
 use miio_device::code;
 use purifier_core::{Controller, CurveReject, CurveSet};
 
+/// Current qualified motor inhibits, sampled before processing a host write.
+#[derive(Clone, Copy, Default)]
+pub struct StartInterlock {
+    /// A qualified guard contact is open.
+    pub contact_open: bool,
+    /// A motor fault requires acknowledgement.
+    pub latched: bool,
+}
+
 /// Apply 91:31–33, returning the MIoT status. A board that inhibits
 /// remote starts can still turn off and tune a curve.
 pub fn apply_curve_write(
@@ -11,8 +20,9 @@ pub fn apply_curve_write(
     piid: u16,
     text: &[u8],
     ready: bool,
-    allow_start: bool,
+    interlock: StartInterlock,
 ) -> i32 {
+    let allow_start = !interlock.contact_open && !interlock.latched;
     let mut fields = [None::<i32>; 5];
     let Some(n) = csv(text, &mut fields) else {
         return code::BAD_VALUE;

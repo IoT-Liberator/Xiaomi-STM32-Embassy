@@ -288,7 +288,7 @@ fn v17_stored_set_range(address: Address, values: &V17Values) -> Result<Domain, 
     Ok(match address {
         (9, 1) => integers(FILTER_MAX_H),
         (9, 2) if values.tag_writable => {
-            let lifetime = values.filter_write_max_h.ok_or(code::FAILED)?;
+            let lifetime = values.filter_max_h.ok_or(code::FAILED)?;
             integral(0, i32::try_from(lifetime).map_err(|_| code::UNKNOWN)?)
         }
         (10, _) => integers(SPEED_RPM),

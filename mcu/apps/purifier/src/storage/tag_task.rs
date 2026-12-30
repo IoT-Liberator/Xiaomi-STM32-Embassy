@@ -34,14 +34,21 @@ static SCAN: Mutex<CriticalSectionRawMutex, Cell<Scan>> = Mutex::new(Cell::new(S
     known: false,
 }));
 
-/// A tag with a readable use counter from the current closed-door period.
-pub fn latest() -> Option<TagRead> {
-    observed().filter(|tag| tag.use_s.is_some())
-}
-
-/// Tag telemetry may include an identity whose use page could not be read.
-pub fn observed() -> Option<TagRead> {
-    SCAN.lock(|scan| scan.get().latest)
+/// UID telemetry remains available if a wear page failed. Only a
+/// usable reading paired with the current account permits an adjustment.
+pub fn observation(app: &purifier::Appliance) -> Option<link_service::FilterTag> {
+    let tag = SCAN.lock(|scan| scan.get().latest)?;
+    Some(link_service::FilterTag {
+        uid: tag.uid,
+        pages: tag.pages,
+        use_readable: tag.use_s.is_some_and(|seconds| seconds != u32::MAX)
+            && app.tag_known()
+            && app
+                .link()
+                .model_state
+                .tag
+                .is_some_and(|current| current.uid == tag.uid),
+    })
 }
 
 /// Discard the tag and any in-flight observation when the door opens.
@@ -135,15 +142,13 @@ pub(crate) fn submit(app: &mut purifier::Appliance, open: bool) {
 /// The alternate Elite reader has inverse reset polarity and another
 /// register map. Leave it in reset without issuing CLRC663 writes.
 async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
-    #[cfg(hardware = "meb1")]
-    {
+    if crate::MODEL.hardware().alternate_reader() {
         reset.set_low();
         Timer::after_millis(10).await;
     }
     reset.set_high();
     Timer::after_millis(10).await;
-    #[cfg(hardware = "meb1")]
-    {
+    if crate::MODEL.hardware().alternate_reader() {
         let version = drv_clrc663::Clrc663::new(Delay).read(bus, 0x37).await.ok();
         if product_inputs::reader(crate::MODEL, version, None) == product_inputs::Reader::Alternate
         {

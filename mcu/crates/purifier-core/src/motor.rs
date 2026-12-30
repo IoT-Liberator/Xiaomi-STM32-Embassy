@@ -7,8 +7,8 @@
 pub use crate::motor_params::SpeedLimits;
 pub use crate::supervisor::RpmSupervisor;
 use crate::{
-    Door, Drive, Inputs, Instant, Output, ParamsError, RpmMeter, Standstill, motor_params::timing,
-    profile::Rpm,
+    Door, Drive, Inputs, Instant, Output, ParamsError, RpmMeter, Standstill, fan::TimerResolution,
+    motor_params::timing, profile::Rpm,
 };
 use core::future::Future;
 
@@ -18,11 +18,11 @@ pub struct MotorLoop<A> {
     rpm: RpmMeter,
     standstill: Standstill,
 }
-impl MotorLoop<RpmSupervisor> {
+impl<T: TimerResolution> MotorLoop<RpmSupervisor<T>> {
     /// Restore the retained inhibit before the first sample. All purifier
     /// drives require 500 ms without pulses to establish standstill.
     #[must_use]
-    pub fn start(mut safety: RpmSupervisor, pulses_per_rev: u32, latched: bool) -> Self {
+    pub fn start(mut safety: RpmSupervisor<T>, pulses_per_rev: u32, latched: bool) -> Self {
         if latched {
             safety.latch();
         }
@@ -165,7 +165,7 @@ pub trait Safety {
     /// Step the safety state machine.
     fn decide(&mut self, now: Instant, inputs: Inputs) -> Output<Self::Speed>;
 }
-impl Safety for RpmSupervisor {
+impl<T: TimerResolution> Safety for RpmSupervisor<T> {
     type Speed = Rpm;
     fn drive_withheld(&mut self) {
         RpmSupervisor::drive_withheld(self);

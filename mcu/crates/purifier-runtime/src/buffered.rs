@@ -57,10 +57,9 @@ pub struct Effects {
     pub th_fault: bool,
     /// Local air quality band 0..=5 for board-specific light outputs.
     pub air_band: Option<u8>,
-    /// Air quality indicator colour and PWM duty.
-    pub led: Option<u8>,
-    /// Duty in percent.
-    pub duty: u8,
+    /// ESP32 boot progress moved backwards during an update. This affects
+    /// only the lamp signal, leaving measured air quality unchanged.
+    pub update_warning: bool,
     /// Curve telemetry.
     pub curve_out: CurveOutput,
 }
@@ -151,7 +150,6 @@ impl BufferedInputs {
         let air_band = self.air_band(input.now_ms, pm, ctl).max(
             purifier_core::profile::coarse_band(air.coarse).and_then(|b| u8::try_from(b).ok()),
         );
-        let (led, duty) = Self::indicator(air_band, ctl, link);
         Effects {
             rpm,
             air,
@@ -160,8 +158,7 @@ impl BufferedInputs {
             th_fault,
             curve_out,
             air_band,
-            led,
-            duty,
+            update_warning: link.update_progress().red(),
         }
     }
 
@@ -198,22 +195,6 @@ impl BufferedInputs {
                 .map(|band| band * 2)
         } else {
             pm.map(|value| indicator::band(value, indicator::AIR_QUALITY_PM25_LIMITS))
-        }
-    }
-
-    fn indicator(air_band: Option<u8>, ctl: &Controller, link: &HostLink) -> (Option<u8>, u8) {
-        let settings = ctl.settings();
-        let duty = if settings.power {
-            indicator::duty_percent(settings.brightness)
-        } else {
-            0
-        };
-        // A boot step of an update went backwards: red for the rest of that session,
-        // whatever the power and brightness (MIIO `updating <percent>`).
-        if link.update_progress().red() {
-            (Some(indicator::RED), indicator::duty_percent(2))
-        } else {
-            (air_band.map(indicator::led), duty)
         }
     }
 }

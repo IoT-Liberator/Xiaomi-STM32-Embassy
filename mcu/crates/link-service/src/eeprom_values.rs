@@ -5,6 +5,13 @@
 //! the changes back and applies the speeds.
 
 pub use miio_device::profile::ranges::{FILTER_MAX_H, SPEED_RPM};
+
+// Keep the independent wire and storage codecs in agreement at the adapter.
+const _: () = {
+    use purifier_core::FilterAccount;
+    assert!(*FILTER_MAX_H.start() == FilterAccount::LIFE_MIN_HOURS as i32);
+    assert!(*FILTER_MAX_H.end() == FilterAccount::LIFE_MAX_HOURS as i32);
+};
 use purifier_core::profile::SpeedProfile;
 use purifier_profiles::wire::Product;
 /// Position of [`EepromValues::speeds`] entries: 10:1 … 10:7.
@@ -51,6 +58,12 @@ pub fn accepted_speed_rpm(raw: u32) -> Option<u16> {
 }
 
 impl EepromValues {
+    /// Apply the wear counter's lifetime rule to the raw EEPROM cell. Both
+    /// the advertised maximum and writes in the current batch use this view.
+    pub(crate) fn filter_lifetime_hours(&self) -> u32 {
+        u32::from(purifier_core::FilterAccount::from_stored(0, self.filter_max_h).max_hours())
+    }
+
     /// Factory GET defaults for erased words in a recognized image. Apply to a
     /// copy only. Neither the speed controller nor persistence consumes it.
     pub(crate) fn for_radio(mut self, profile: &SpeedProfile) -> Self {
@@ -63,9 +76,7 @@ impl EepromValues {
                 *speed = default;
             }
         }
-        if self.filter_max_h == u32::MAX {
-            self.filter_max_h = u32::from(purifier_core::filter::FilterAccount::LIFE_DEFAULT_HOURS);
-        }
+        self.filter_max_h = self.filter_lifetime_hours();
         if self.temp_unit == -1 {
             self.temp_unit = 0;
         }

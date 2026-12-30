@@ -1,5 +1,5 @@
 //! Host tests for the running-time and UID policies for all readers.
-use purifier_core::{Wear, profile::AirSample};
+use purifier_core::{Wear, filter::Lifetime, profile::AirSample};
 use purifier_sensors::{
     filter::{Accounting, Decision, Statistics, accept_replacement_or_newer},
     rfid::TagRead,
@@ -15,7 +15,7 @@ fn tag(id: u8, use_s: Option<u32>) -> TagRead {
 
 #[test]
 fn running_seconds_wear_the_filter_and_the_requested_speed_gives_the_volume() {
-    let mut counter = Accounting::<300>::from_stored(60, 3500);
+    let mut counter = Accounting::<300>::new(60, Lifetime::floor_remaining(3500));
     let weight = |applied_hz: u32, pm25| {
         Wear::from_band(applied_hz > 0, AirSample { pm25, coarse: None }.band())
             .map(Wear::half_seconds)
@@ -58,7 +58,7 @@ fn running_seconds_wear_the_filter_and_the_requested_speed_gives_the_volume() {
 #[test]
 fn an_old_tag_never_rewinds_its_own_filter_but_a_new_filter_brings_its_use() {
     for uid in [None, Some([1; 7])] {
-        let mut counter = Accounting::<2>::from_stored(120, 4000);
+        let mut counter = Accounting::<2>::new(120, Lifetime::floor_remaining(4000));
         let same = counter.reconcile(tag(1, Some(30)), uid, accept_replacement_or_newer);
         assert_eq!(
             same,
@@ -100,7 +100,7 @@ fn an_old_tag_never_rewinds_its_own_filter_but_a_new_filter_brings_its_use() {
 
 #[test]
 fn a_reset_restarts_the_saving_period_and_a_new_use_or_lifetime_does_not() {
-    let mut counter = Accounting::<2>::from_stored(0, 3500);
+    let mut counter = Accounting::<2>::new(0, Lifetime::floor_remaining(3500));
     assert!(
         counter
             .reconcile(tag(1, Some(60)), None, accept_replacement_or_newer)
@@ -128,7 +128,7 @@ fn a_reset_restarts_the_saving_period_and_a_new_use_or_lifetime_does_not() {
 
 #[test]
 fn an_incomplete_read_does_not_consume_the_replacement() {
-    let mut counter = Accounting::<2>::from_stored(120, 4000);
+    let mut counter = Accounting::<2>::new(120, Lifetime::floor_remaining(4000));
     let known = Some([1; 7]);
     counter.reconcile(tag(1, Some(120)), known, accept_replacement_or_newer);
     for incomplete_use in [None, Some(u32::MAX), None] {
@@ -156,7 +156,7 @@ fn an_incomplete_read_does_not_consume_the_replacement() {
 #[test]
 fn equal_lower_erased_and_incomplete_reads_preserve_same_tag_wear() {
     let uid = Some([1; 7]);
-    let mut counter = Accounting::<4>::from_stored(120, 4000);
+    let mut counter = Accounting::<4>::new(120, Lifetime::floor_remaining(4000));
     assert_eq!(counter.tick(Some(1), None, 0, |_, _| panic!()), None);
     // The first equal read establishes the binding. The persisted word can
     // be initialised without erasing the half second in RAM.
@@ -183,7 +183,7 @@ fn equal_lower_erased_and_incomplete_reads_preserve_same_tag_wear() {
 
 #[test]
 fn a_replacement_does_not_inherit_the_previous_tags_fractional_wear() {
-    let mut counter = Accounting::<4>::from_stored(120, 4000);
+    let mut counter = Accounting::<4>::new(120, Lifetime::floor_remaining(4000));
     counter.reconcile(tag(1, Some(120)), None, accept_replacement_or_newer);
     assert_eq!(counter.tick(Some(1), None, 0, |_, _| panic!()), None);
     // The current binding identifies the replacement even before EEPROM has
@@ -206,8 +206,25 @@ fn a_replacement_does_not_inherit_the_previous_tags_fractional_wear() {
 }
 
 #[test]
+fn profile_capacity_survives_tag_reconciliation_reset_and_manual_adjustment() {
+    for (capacity, remaining) in [(7000, 86), (8200, 88)] {
+        let mut account = Accounting::<300>::new(0, Lifetime::floor_used(capacity));
+        account.reconcile(tag(1, Some(1000 * 3600)), None, accept_replacement_or_newer);
+        assert_eq!(account.life().life_pct, remaining, "{capacity} h");
+        account.reset();
+        assert_eq!(account.write_back(), Some(([1; 7], 0)));
+        assert_eq!(account.life().life_pct, 100);
+        account.set_use(1000 * 3600);
+        assert_eq!(account.life().life_pct, remaining);
+        account.reconcile(tag(2, Some(3600)), None, accept_replacement_or_newer);
+        assert_eq!(account.write_back(), Some(([2; 7], 3600)));
+        assert_eq!(account.life().life_pct, 100);
+    }
+}
+
+#[test]
 fn changing_lifetime_keeps_fractional_wear() {
-    let mut counter = Accounting::<300>::from_stored(60, 3500);
+    let mut counter = Accounting::<300>::new(60, Lifetime::floor_remaining(3500));
     assert!(!counter.charge(3));
     counter.set_max_hours(4000);
     assert!(!counter.charge(3));

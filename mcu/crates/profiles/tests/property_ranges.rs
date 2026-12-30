@@ -133,7 +133,7 @@ fn v17_writable_settings_do_not_depend_on_the_filter_lifetime() {
     view.v17.tag_writable = true;
     for (loaded, lifetime) in [(false, Some(3600)), (true, None), (true, Some(u32::MAX))] {
         view.v17.settings_loaded = loaded;
-        view.v17.filter_write_max_h = lifetime;
+        view.v17.filter_max_h = lifetime;
         for (address, min, max) in [
             ((9, 1), 2000, 6000),
             ((10, 5), 300, 2200),
@@ -166,7 +166,7 @@ fn eeprom_and_tag_writes_require_current_state() {
     assert_eq!(range(&MB3.wire, &view, (10, 1), 1), Err(-4003));
     view.v17 = V17Values {
         settings_loaded: true,
-        filter_write_max_h: Some(4271),
+        filter_max_h: Some(4271),
         country: Some(44),
         aqi_bands: Some([35, 75, 115, 150, 250]),
         ..V17Values::default()
@@ -181,7 +181,9 @@ fn eeprom_and_tag_writes_require_current_state() {
     view.v17.tag_writable = true;
     assert_eq!(range(&MB3.wire, &view, (9, 2), 1), domain(0, 4271, 0));
     assert_eq!(range(&MB3.wire, &view, (15, 12), 1), domain(0, 1, 0));
-    view.v17.filter_write_max_h = Some(u32::MAX);
+    // A malformed wire view cannot supply an i32 domain. HostLink validates
+    // the stored cell before constructing this view, including erased cells.
+    view.v17.filter_max_h = Some(u32::MAX);
     assert_eq!(range(&MB3.wire, &view, (9, 2), 1), Err(-4003));
     assert_eq!(range(&VB4.wire, &view, (10, 1), 1), Err(-4004));
     view.model_state.tag = Some(Tag {
