@@ -145,7 +145,8 @@ probe. The [private air session](EXTERNAL_AIR.md) requires a successful probe.
 Unsolicited extension reports and commissioning requests go only to an
 extended host.
 
-The terminating CR of a `down` reply sets the time of receipt. After 3 s
+The terminating CR of a `down` reply sets the time of receipt. A stray ACK or
+empty line leaves the pending poll and its deadlines unchanged. After 3 s
 without a reply to `get_down`, the MCU disarms extension reports and cancels
 Identify and any pairing display, even for direct requests before the probe.
 A reply completed exactly at the deadline starts a new interval. A fresh

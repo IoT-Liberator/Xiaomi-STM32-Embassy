@@ -50,7 +50,15 @@ impl Device {
     }
 
     fn finish_line(&mut self, now_ms: u64) {
-        let parsed = line::parse(self.rx.get(..self.rx_len).unwrap_or_default());
+        let bytes = self.rx.get(..self.rx_len).unwrap_or_default();
+        // A delayed ACK belongs to a previous exchange. Leave the poll
+        // open for its downlink without refreshing the host's deadline.
+        if matches!(self.phase, Phase::Await(Wait::Down { .. }))
+            && !bytes.trim_ascii_start().starts_with(b"down ")
+        {
+            return;
+        }
+        let parsed = line::parse(bytes);
         self.on_line(now_ms, &parsed);
     }
 

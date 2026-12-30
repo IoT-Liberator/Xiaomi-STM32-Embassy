@@ -105,3 +105,31 @@ fn a_command_completed_at_expiry_starts_fresh_panel_feedback() {
         }
     }
 }
+
+#[test]
+fn only_a_downlink_can_answer_a_poll_and_renew_the_peer() {
+    for model in Model::ALL {
+        for probe in [false, true] {
+            for stray in [b"ok\r".as_slice(), b"\r", b"error\r", b"unrelated\r"] {
+                for timely_down in [false, true] {
+                    let (mut link, mut ctl, deadline) = active_panel(model, probe);
+                    assert_eq!(pull(&mut link, &ctl, deadline - 100), b"get_down\r");
+                    link.on_bytes(deadline - 1, stray, &mut ctl);
+                    if timely_down {
+                        link.on_bytes(deadline - 1, b"down none\r", &mut ctl);
+                    }
+                    let _ = pull(&mut link, &ctl, deadline);
+                    assert_eq!(link.extended(), probe && timely_down);
+                    assert_eq!(
+                        (link.take_identify(), link.take_qr()),
+                        (
+                            (!timely_down).then_some(0),
+                            (!timely_down).then_some(QrRequest::Hide)
+                        ),
+                        "{model:?} probe={probe} stray={stray:?} timely_down={timely_down}"
+                    );
+                }
+            }
+        }
+    }
+}
