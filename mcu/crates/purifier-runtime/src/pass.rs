@@ -1,0 +1,35 @@
+//! Arbitration for one awake pass, independent of the UART or executor.
+//! Board adapters supply operations. Only this module orders them.
+
+/// A visit must not block on a peripheral. Waiting for the next event,
+/// draining buffered replies and servicing the watchdog belong to the adapter.
+pub trait Adapter {
+    /// Effects to hand back to the transport after the drive decision.
+    type Output;
+    /// Merge a completed read, retaining any previously accepted commands.
+    fn restore(&mut self);
+    /// Return a mask of open contacts and latched edges.
+    fn contacts(&mut self) -> u8;
+    /// Apply completed host commands with current interlocks.
+    fn host(&mut self, open: u8);
+    /// Consume acquired observations once, preserving acquisition times.
+    fn sensors(&mut self);
+    /// Apply local input after host commands, subject to interlocks and update hold.
+    fn operator(&mut self, open: u8);
+    /// Advance the shared demand and publish through the motor supervisor.
+    fn apply(&mut self, open: u8) -> Self::Output;
+}
+
+/// The local operator sees the effect of this pass's host command. A brief
+/// contact opening invalidates this entire pass even if the second sample
+/// is closed. The final physical interlock remains with the motor owner.
+#[inline(always)]
+pub fn run<A: Adapter>(port: &mut A) -> A::Output {
+    port.restore();
+    let mut open = port.contacts();
+    port.host(open);
+    port.sensors();
+    open |= port.contacts();
+    port.operator(open);
+    port.apply(open)
+}

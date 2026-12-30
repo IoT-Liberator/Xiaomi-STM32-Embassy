@@ -65,6 +65,9 @@ za1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/z
 # What a board needs beside the logic that the host tests.
 board = ["firmware", "dep:purifier-storage", "dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663"]
 
+[dev-dependencies]
+purifier-storage.workspace = true
+
 [build-dependencies]
 purifier-models.workspace = true
 

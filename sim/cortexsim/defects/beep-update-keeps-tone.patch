@@ -4,7 +4,7 @@ Fails: mb3::update_hold_silences_the_panel: tone during update hold
 
 --- a/mcu/apps/purifier/src/runtime/control.rs
 +++ b/mcu/apps/purifier/src/runtime/control.rs
-@@ -123,3 +123,3 @@
+@@ -181,3 +181,3 @@
          }
 -        if app.link_mut().take_update_silence() {
 +        if app.link_mut().take_update_silence() && false {

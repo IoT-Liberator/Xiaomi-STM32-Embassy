@@ -4,7 +4,7 @@ Fails: lit_keys::{board}::shows_the_air_and_lights_its_keys: assertion `left == 
 
 --- a/mcu/apps/purifier/src/lib.rs
 +++ b/mcu/apps/purifier/src/lib.rs
-@@ -564,3 +564,3 @@
+@@ -544,3 +544,3 @@
          if self.io.settled && !self.io.link.update_hold() {
 -            let on = settings.power && !self.io.latched;
 +            let on = settings.power;

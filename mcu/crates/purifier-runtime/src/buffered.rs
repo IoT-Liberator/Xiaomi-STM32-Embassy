@@ -10,6 +10,28 @@ use link_service::{CurveOutput, HostLink};
 use purifier_core::profile::{AirSample, Rpm};
 use purifier_core::{Controller, CurveSet, Fresh, Instant, indicator};
 
+/// Publish a validated frame using its acquisition clock and calibrated PM2.5.
+/// Missing channels replace the previous sensor's channels; zero remains valid.
+#[inline(always)]
+pub fn publish_particle_sample<const N: usize>(
+    sources: &mut external_air::SourceSet<N>,
+    sample: drv_pms::Sample,
+) {
+    for (channel, value) in [
+        (Channel::Pm25, Some(sample.pm25)),
+        (Channel::Pm1, sample.raw.physical_pm1()),
+        (Channel::Pm10, sample.raw.physical_pm10()),
+        (Channel::Coarse, sample.coarse.map(|v| u16::from(v.get()))),
+    ] {
+        sources.local(
+            channel,
+            value.map(i32::from),
+            sample.at_ms,
+            purifier_core::freshness::PM_STALE_MS.get(),
+        );
+    }
+}
+
 /// Thread-mode state. Only the board converts the final request to a timer value.
 pub struct BufferedInputs {
     sensors: Sensors,
@@ -74,6 +96,30 @@ impl BufferedInputs {
         ctl: &mut Controller,
         link: &mut HostLink,
     ) -> Effects {
+        if !input.pm_held
+            && let Some((at_ms, pm25)) = input.pm
+            && let Some(sources) = link.air.as_mut()
+        {
+            let ttl = purifier_core::freshness::PM_STALE_MS.get();
+            sources.local(Channel::Pm25, Some(i32::from(pm25)), at_ms, ttl);
+            sources.local(
+                Channel::Coarse,
+                coarse.map(|(_, index)| i32::from(index.get())),
+                coarse.map_or(at_ms, |(at, _)| at),
+                ttl,
+            );
+        }
+        self.step_with_published_particles(input, coarse, ctl, link)
+    }
+
+    /// Consume both mailboxes after the receiver has published any new frames.
+    pub fn step_with_published_particles(
+        &mut self,
+        input: Inputs,
+        coarse: Option<(u64, CoarseIndex)>,
+        ctl: &mut Controller,
+        link: &mut HostLink,
+    ) -> Effects {
         let Readings {
             pm,
             th,
@@ -94,21 +140,6 @@ impl BufferedInputs {
                 .current(Instant::from_millis(input.now_ms))
                 .map(|v| u16::from(v.get())),
         };
-        // Preserve the timestamp of the last real measurement. A retained
-        // radio value has no effect on the sources or their lifetimes.
-        if !input.pm_held
-            && let Some((at_ms, value)) = input.pm
-            && let Some(sources) = link.air.as_mut()
-        {
-            let ttl = purifier_core::freshness::PM_STALE_MS.get();
-            sources.local(Channel::Pm25, Some(i32::from(value)), at_ms, ttl);
-            sources.local(
-                Channel::Coarse,
-                coarse.map(|(_, index)| i32::from(index.get())),
-                coarse.map_or(at_ms, |(at, _)| at),
-                ttl,
-            );
-        }
         let mut demand = Demand::default();
         let rpm = self
             .cycle

@@ -268,9 +268,23 @@ impl Ui {
 
     /// Draw the top layer into `fb` and decide the panel brightness.
     pub fn render(&mut self, now: u64, st: &Status, fb: &mut Framebuffer) -> Frame {
+        self.render_for_display(now, st, fb, false).0
+    }
+
+    /// The transport can keep the previous logo until the next animation
+    /// tick. Resolve every higher-priority layer first. Return true alongside
+    /// the frame only while the boot logo itself is visible.
+    pub(crate) fn render_for_display(
+        &mut self,
+        now: u64,
+        st: &Status,
+        fb: &mut Framebuffer,
+        defer_logo: bool,
+    ) -> (Frame, bool) {
         self.maintain(now, Some(st));
         let band = self.update_band(st.pm25);
         let updating = st.update.is_some() || st.net == NetUi::Updating;
+        let identify = self.identify.phase(now);
         let booting = self
             .boot
             .map(|from| now.saturating_sub(from))
@@ -297,6 +311,14 @@ impl Ui {
             }
             Layer::Qr
         } else if let Some(ms) = booting {
+            if defer_logo && identify.is_none() {
+                return (
+                    Frame {
+                        brightness: Brightness::Bright,
+                    },
+                    true,
+                );
+            }
             screens::boot(fb, u32::try_from(ms).unwrap_or(0));
             Layer::Boot
         } else if let Some(page) = &st.air.page
@@ -339,7 +361,7 @@ impl Ui {
         let mut brightness = self.brightness(now, st, layer);
         // Identify has a screen of its own, blinking, over all but the ones that ask for
         // attention; it lights the panel even where the setting or Sleep keep it dark.
-        if let Some(on) = self.identify.phase(now)
+        if let Some(on) = identify
             && matches!(layer, Layer::Main | Layer::Overlay | Layer::Boot)
         {
             screens::identify(fb);
@@ -354,7 +376,10 @@ impl Ui {
             let (dx, dy) = SHIFTS.get(i).copied().unwrap_or((0, 0));
             gfx::shift(fb, dx, dy);
         }
-        Frame { brightness }
+        (
+            Frame { brightness },
+            layer == Layer::Boot && identify.is_none(),
+        )
     }
 }
 

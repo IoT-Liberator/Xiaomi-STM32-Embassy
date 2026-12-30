@@ -5,7 +5,7 @@
 use super::deadline_timer::Deadline;
 use super::{
     image::slot_without_host,
-    profile::{hz, FIRST_START_MS},
+    profile::{FIRST_START_MS, hz},
     sim::{MiioLink, SlotSim},
 };
 
@@ -84,10 +84,16 @@ fn run_to(s: &mut SlotSim, level: u32) {
     panic!("the processor never ran at level {level}");
 }
 
-/// Go on at `address`, as after a call from where the program is.
+/// Redirect execution at the injection instant. The replacement code starts
+/// outside the abandoned Thumb IT block and must run unconditionally.
 fn go_to(s: &mut SlotSim, address: u32) {
-    s.b.mcu.cpu.regs.r[15] = address | 1;
-    s.b.mcu.cpu.sleeping = false;
+    let cpu = &mut s.b.mcu.cpu;
+    cpu.it_cond = 0;
+    cpu.it_mask = 0;
+    cpu.it_n = 0;
+    cpu.it_idx = 0;
+    cpu.regs.r[15] = address | 1;
+    cpu.sleeping = false;
     s.b.mcu.sys.cpu_sleeping.set(false);
 }
 

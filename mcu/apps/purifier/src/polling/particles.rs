@@ -1,28 +1,18 @@
 //! Nonblocking byte I/O and acquisition timestamps for the shared particle driver.
-use super::{Appliance, Numeric, PM_STALE_MS, Polling};
+use super::{Appliance, Numeric, Polling};
 use purifier_core::Instant;
+use purifier_runtime::publish_particle_sample;
 
 impl Polling {
     /// Only a complete, validated reading renews the common particle lifetime.
     pub fn particles(&mut self, now_ms: u64, byte: Option<u8>) -> Option<(u64, u16)> {
         let now = Instant::from_millis(now_ms);
         if let Some(sample) = byte.and_then(|b| self.driver.push(now_ms, b)) {
-            use external_air::Channel;
-            for (channel, value) in [
-                (Channel::Pm25, Some(sample.pm25)),
-                (Channel::Pm1, sample.raw.physical_pm1()),
-                (Channel::Pm10, sample.raw.physical_pm10()),
-                (Channel::Coarse, sample.coarse.map(|v| u16::from(v.get()))),
-            ] {
-                self.air.local(
-                    channel,
-                    value.map(i32::from),
-                    sample.at_ms,
-                    PM_STALE_MS.get(),
-                );
-            }
-            self.particles
-                .update(now, product_inputs::Sample::from_measurement(sample));
+            publish_particle_sample(&mut self.air, sample);
+            self.particles.update(
+                Instant::from_millis(sample.at_ms),
+                product_inputs::Sample::from_measurement(sample),
+            );
         }
         self.particles
             .current_sample(now)
@@ -38,13 +28,14 @@ impl Polling {
             {
                 unit.invalidate_particle_reports();
             }
-            if unit.io.sensors.pm != fine {
+            let sample = self.particles.current(Instant::from_millis(now));
+            let coarse = sample.and_then(|s| s.coarse);
+            if unit.io.sensors.pm != fine || unit.io.sensors.coarse != coarse {
                 unit.io.demand.invalidate();
             }
             unit.io.sensors.pm = fine;
-            let sample = self.particles.current(Instant::from_millis(now));
             unit.io.sensors.particles = crate::particle_fields(sample, Some(&self.driver));
-            unit.io.sensors.coarse = sample.and_then(|s| s.coarse);
+            unit.io.sensors.coarse = coarse;
         }
     }
 

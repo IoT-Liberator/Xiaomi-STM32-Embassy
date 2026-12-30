@@ -5,14 +5,24 @@ use display_core::{BLACK, Brightness, Framebuffer, HEIGHT, Panel, ROW_BYTES, WID
 const BAND_ROWS: u16 = 8;
 const BANDS: usize = (HEIGHT / BAND_ROWS) as usize;
 
+// Boot rendering shares thread mode with the verified EEPROM read. Leave
+// 100 ms after each completed logo transfer for the other tasks. Only the
+// logo is paced here. Status, gestures and alerts keep their usual cadence.
+const LOGO_INTERVAL_MS: u64 = 100;
+
+enum Schedule {
+    InitializeAt(u64),
+    Ready,
+    NextLogoAt(u64),
+}
+
 /// An independent display consumer. Only one frame is kept even when the
 /// transport uses DMA. Failed transfers invalidate the entire displayed image.
 pub struct Screen {
     frame: Framebuffer,
     /// One hash per band of the picture on the panel. None: unknown, send it whole.
     sent: Option<[u32; BANDS]>,
-    // Some(t) requires initialization no earlier than t. None means online.
-    init_at: Option<u64>,
+    schedule: Schedule,
 }
 
 impl Default for Screen {
@@ -28,7 +38,7 @@ impl Screen {
         Self {
             frame: Framebuffer::new(),
             sent: None,
-            init_at: Some(0),
+            schedule: Schedule::InitializeAt(0),
         }
     }
 
@@ -47,24 +57,33 @@ impl Screen {
     ) -> Result<(), P::Error> {
         const RETRY_MS: u64 = 1_000;
         let now = clock_ms();
-        if let Some(at) = self.init_at {
+        if let Schedule::InitializeAt(at) = self.schedule {
             if now < at {
                 return Ok(());
             }
-            self.init_at = Some(now.saturating_add(RETRY_MS));
+            self.schedule = Schedule::InitializeAt(now.saturating_add(RETRY_MS));
             panel.initialize(&mut self.frame).await?;
-            self.init_at = None;
+            self.schedule = Schedule::Ready;
         }
-        let level = update
-            .ui
-            .render(now, &update.status, &mut self.frame)
-            .brightness;
-        if let Err(e) = self.show(panel, level).await {
+        let defer_logo = matches!(self.schedule, Schedule::NextLogoAt(at) if now < at);
+        let (frame, logo) =
+            update
+                .ui
+                .render_for_display(now, &update.status, &mut self.frame, defer_logo);
+        if logo && defer_logo {
+            return Ok(());
+        }
+        if let Err(e) = self.show(panel, frame.brightness).await {
             self.sent = None;
             self.frame.clear(BLACK);
-            self.init_at = Some(clock_ms().saturating_add(RETRY_MS));
+            self.schedule = Schedule::InitializeAt(clock_ms().saturating_add(RETRY_MS));
             return Err(e);
         }
+        self.schedule = if logo {
+            Schedule::NextLogoAt(clock_ms().saturating_add(LOGO_INTERVAL_MS))
+        } else {
+            Schedule::Ready
+        };
         Ok(())
     }
 

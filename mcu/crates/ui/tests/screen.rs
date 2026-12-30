@@ -200,3 +200,63 @@ fn the_latest_snapshot_replaces_a_pending_picture_without_replaying_requests() {
     assert_eq!(state.ui().overlay(201), None);
     assert!(!state.ui().identifying(3100));
 }
+
+#[test]
+fn the_logo_waits_from_transfer_completion_without_delaying_other_layers() {
+    use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
+    use purifier_ui::{Note, Overlay};
+
+    for profile in [&MB3, &MEB1, &MB5, &VB4, &ZA1] {
+        let mut screen = Screen::new();
+        let mut panel = Spy::default();
+        let mut state = product::panel(profile);
+        state.ui().boot(0);
+        let st = status();
+        let time = core::cell::Cell::new(100);
+        block_on(screen.tick(&mut panel, &mut state.snapshot(st), || time.replace(142))).unwrap();
+        panel.operations.clear();
+        for now in [150, 200, 241] {
+            block_on(screen.tick(&mut panel, &mut state.snapshot(st), || now)).unwrap();
+            assert!(panel.operations.is_empty(), "redrew the animation at {now}");
+        }
+        block_on(screen.tick(&mut panel, &mut state.snapshot(st), || 242)).unwrap();
+        assert_eq!(panel.operations, [Frame, Level(Brightness::Bright)]);
+
+        // A delayed animation cannot delay an alert, pairing, an update, a
+        // key acknowledgement, or Identify. Returning to the logo is immediate.
+        for change in 0..6 {
+            let at = 250 + change * 10;
+            let mut active = st;
+            match change {
+                0 => active.door_open = true,
+                1 => active.fault = Some(1),
+                2 => active.update = Some(Some(25)),
+                3 => state.ui().show_qr("TEST", "00000000000", 60, at).unwrap(),
+                4 => state.ui().show(Overlay::Note(Note::ChildLock), at),
+                _ => state.ui().identify(2, at),
+            }
+            panel.operations.clear();
+            block_on(screen.tick(&mut panel, &mut state.snapshot(active), || at)).unwrap();
+            assert!(
+                panel.operations.contains(&Frame),
+                "deferred change {change}"
+            );
+            state.ui().clear();
+            state.ui().hide_qr();
+            state.ui().identify(0, at + 1);
+            panel.operations.clear();
+            block_on(screen.tick(&mut panel, &mut state.snapshot(st), || at + 1)).unwrap();
+            assert!(
+                panel.operations.contains(&Frame),
+                "deferred return {change}"
+            );
+        }
+        block_on(screen.tick(&mut panel, &mut state.snapshot(st), || 3399)).unwrap();
+        panel.operations.clear();
+        block_on(screen.tick(&mut panel, &mut state.snapshot(st), || 3400)).unwrap();
+        assert!(
+            panel.operations.contains(&Frame),
+            "boot extended past its end"
+        );
+    }
+}

@@ -1,5 +1,5 @@
-//! Polling adapter for the independent MotorLoop. Sample contact and
-//! feedback before accepting a key release or applying a UART request.
+//! Polling adapter for the independent MotorLoop. Read feedback after the
+//! pass has arbitrated host requests, contacts and local key releases.
 use super::{Appliance, Numeric, Polling, Rpm};
 use purifier_core::{
     Door, Drive, Instant, Output, StallState,
@@ -7,8 +7,8 @@ use purifier_core::{
 };
 
 impl Polling {
-    /// Sample before accepting key releases. A press spanning a fault cannot
-    /// restart the rotor. Coasting edges still reach the radio RPM meter.
+    /// The application latch guards restarts. Coasting edges still reach
+    /// the radio RPM meter.
     #[inline(never)]
     pub fn drive_hz(&mut self, app: &mut Appliance<Numeric>, now_ms: u64, high: bool) -> u16 {
         let tach_pulses = u32::from(!self.feedback_high && high);
@@ -24,14 +24,17 @@ impl Polling {
             tach_pulses,
         };
         let applied = motor.drive(Instant::from_millis(now_ms), &mut port);
-        if self.wear.due(now_ms, matches!(applied, Drive::Run(_))) {
-            let local = purifier_core::profile::AirSample {
-                pm25: app.io.sensors.pm.map(|(_, value)| value),
-                coarse: self.coarse(now_ms),
-            };
-            if let Some(wear) = purifier_core::filter::Wear::from_band(true, local.band()) {
-                app.io.usage.second(wear);
-            }
+        if let Some(wear) = self
+            .wear
+            .charge(now_ms, matches!(applied, Drive::Run(_)), || {
+                purifier_core::profile::AirSample {
+                    pm25: app.io.sensors.pm.map(|(_, value)| value),
+                    coarse: app.io.sensors.coarse.map(|value| u16::from(value.get())),
+                }
+                .band()
+            })
+        {
+            app.io.usage.second(wear);
         }
         match applied {
             Drive::Run(rpm) => rpm.whole_hz(),

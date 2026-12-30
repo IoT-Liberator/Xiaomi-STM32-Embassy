@@ -72,19 +72,18 @@ fn run() -> ! {
         if let Some((length, crc)) = image.advance() {
             state.set_running_image(length, crc);
         }
-        inputs.particle_tx(
+        let (demand, chirp) = purifier_runtime::pass::run(&mut PolledPass {
             now,
-            |byte| particle_uart.try_send(byte),
-            || particle_uart.transmit_complete(),
-        );
-        let byte = particle_uart.receive_checked().unwrap_or_else(|_| {
-            inputs.particle_error();
-            None
+            state: &mut state,
+            inputs: &mut inputs,
+            radio: &mut radio_uart,
+            reports: &mut reports,
+            link: &mut link,
+            settings: &mut settings,
+            particles: &particle_uart,
+            climate: sensor.as_mut(),
+            chirp: false,
         });
-        state.contact(high(BOARD.door));
-        inputs.sample_particles(&mut state, now, byte);
-        let demand = inputs.drive_hz(&mut state, now, high(BOARD.fg));
-        let chirp = state.sample_keys(now, BOARD.keys.map(|pin| !high(pin)));
         if latched != state.motor_latched() {
             latched = state.motor_latched();
             boot::save_motor_latch(latched);
@@ -100,26 +99,84 @@ fn run() -> ! {
             waveform(BOARD.buzzer, 0);
             chirp_end = None;
         }
-        if let Some(sensor) = sensor.as_mut() {
-            sensor.step(now, &mut state);
-        }
-        settings.step(now, &mut state, &mut reports);
         if now >= refresh {
             panel.refresh(state.display());
             refresh = now + 50;
         }
         panel.step(BOARD.panel);
-        radio::service(
-            &mut radio_uart,
-            &mut link,
-            &mut reports,
-            now,
-            &mut state,
-            &mut inputs,
-        );
         boot::feed();
     }
 }
+
+/// Complete one nonblocking visit to each peripheral. Large state stays
+/// borrowed so a radio transaction cannot copy the filter or motor history.
+struct PolledPass<'a> {
+    now: u64,
+    state: &'a mut Appliance<purifier::Numeric>,
+    inputs: &'a mut Polling,
+    radio: &'a mut crate::stm32f030::uart::dma::Buffered,
+    reports: &'a mut Reports<Appliance<purifier::Numeric>>,
+    link: &'a mut miot_session::Link,
+    settings: &'a mut settings::Memory,
+    particles: &'a Uart,
+    climate: Option<&'a mut climate::Sensor>,
+    chirp: bool,
+}
+
+impl purifier_runtime::pass::Adapter for PolledPass<'_> {
+    type Output = (u16, bool);
+
+    fn restore(&mut self) {
+        self.settings.step(self.now, self.state, self.reports);
+    }
+
+    fn contacts(&mut self) -> u8 {
+        u8::from(high(BOARD.door))
+    }
+
+    fn host(&mut self, open: u8) {
+        self.state.contact(open != 0);
+        radio::service(
+            self.radio,
+            self.link,
+            self.reports,
+            self.now,
+            self.state,
+            self.inputs,
+        );
+    }
+
+    fn sensors(&mut self) {
+        self.inputs.particle_tx(
+            self.now,
+            |byte| self.particles.try_send(byte),
+            || self.particles.transmit_complete(),
+        );
+        let byte = self.particles.receive_checked().unwrap_or_else(|_| {
+            self.inputs.particle_error();
+            None
+        });
+        self.inputs.sample_particles(self.state, self.now, byte);
+        if let Some(sensor) = self.climate.as_mut() {
+            sensor.step(self.now, self.state);
+        }
+    }
+
+    fn operator(&mut self, open: u8) {
+        self.state.contact(open != 0);
+        self.chirp = self
+            .state
+            .sample_keys(self.now, BOARD.keys.map(|pin| !high(pin)));
+    }
+
+    fn apply(&mut self, _: u8) -> Self::Output {
+        (
+            self.inputs.drive_hz(self.state, self.now, high(BOARD.fg)),
+            self.chirp,
+        )
+    }
+}
+
 pub(super) fn stop() -> ! {
     waveform(BOARD.fan_clock, 0);
     loop {

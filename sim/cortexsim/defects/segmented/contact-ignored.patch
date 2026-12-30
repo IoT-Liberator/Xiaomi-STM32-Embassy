@@ -4,8 +4,8 @@ Fails: {board}: contact did not stop drive
 
 --- a/mcu/apps/purifier/src/runtime/segments/mod.rs
 +++ b/mcu/apps/purifier/src/runtime/segments/mod.rs
-@@ -61,3 +61,3 @@
-         });
--        state.contact(high(BOARD.door));
-+        state.contact(false);
-         inputs.sample_particles(&mut state, now, byte);
+@@ -133,3 +133,3 @@
+     fn contacts(&mut self) -> u8 {
+-        u8::from(high(BOARD.door))
++        0
+     }

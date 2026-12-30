@@ -472,8 +472,8 @@ impl Appliance {
         self.io.link.on_bytes(now, bytes, &mut self.ctl);
     }
 
-    /// Apply the timing of the switched drive, its directly wired outputs and tag counter.
-    fn panel_outputs(
+    /// Apply start timing, account for the drive and publish peripheral outputs.
+    fn drive_outputs(
         &mut self,
         now_ms: u64,
         contacts: u8,
@@ -536,27 +536,7 @@ impl Appliance {
             uv: charged && extra.uv,
             ..Outputs::default()
         };
-        // The reader can report a replacement between a UART command
-        // and this control pass. Only the addressed tag may be reset.
-        if let Some(hours) = self.io.link.model_state.filter_set.take()
-            && contacts == 0
-            && let Some(addressed) = self.io.link.model_state.tag
-            && self.io.filter.current_uid() == Some(addressed.uid)
-        {
-            self.io.filter.set_hours(hours);
-        }
-        self.io.filter.step(
-            now_ms,
-            speed.is_some(),
-            local_air.band().unwrap_or_default(),
-            local_air.pm25,
-            requested.map_or(0, Rpm::get),
-        );
-        if self.io.filter.retry_scan() {
-            self.io.rescan = true;
-        }
-        self.io.link.model_state.filter_days = self.io.filter.days_left();
-        self.io.link.model_state.tag = self.io.filter.tag();
+        self.account_filter(now_ms, contacts, speed, local_air, requested);
         self.io.link.model_state.running_s = self.io.account.running_s();
         self.io.link.model_state.cleaned = self.io.account.stats.map(|s| (s.volume, s.mean()));
         outputs.tone = self.tone(contacts);

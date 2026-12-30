@@ -9,7 +9,7 @@ use super::{Appliance, Decision, Feedback, ParticleFrame, ParticleSnapshot, part
 use link_service::{MotorSpeeds, Snapshot};
 use product_inputs::{Reading, Sample};
 use purifier_core::profile::Rpm;
-use purifier_runtime::Inputs;
+use purifier_runtime::{Inputs, publish_particle_sample};
 
 impl Appliance {
     /// One batch from the particle UART, stamped before the receiver queues it.
@@ -18,21 +18,8 @@ impl Appliance {
             return;
         };
         if let Some(frame) = sensor.receive(at_ms, bytes) {
-            // Compatibility words may carry a quantity other than physical mass.
             if let Some(air) = self.io.link.air.as_mut() {
-                let ttl = purifier_core::freshness::PM_STALE_MS.get();
-                air.local(
-                    external_air::Channel::Pm1,
-                    frame.raw.physical_pm1().map(i32::from),
-                    frame.at_ms,
-                    ttl,
-                );
-                air.local(
-                    external_air::Channel::Pm10,
-                    frame.raw.physical_pm10().map(i32::from),
-                    frame.at_ms,
-                    ttl,
-                );
+                publish_particle_sample(air, frame);
             }
             let sample = Sample::from_measurement(frame);
             self.io.latest = Some(ParticleFrame {
@@ -162,7 +149,7 @@ impl Appliance {
         self.io.link.observe_standstill(feedback.stopped);
         self.io.latched = supervisor.now.latched;
         let (requested, mut outputs) =
-            self.panel_outputs(now_ms, contacts, speed, local_air, &effect);
+            self.drive_outputs(now_ms, contacts, speed, local_air, &effect);
         outputs.sensor = sensor;
         outputs.ask = line.write;
         let snapshot = Snapshot {
@@ -225,10 +212,12 @@ impl Appliance {
             );
         }
         let coarse = inputs.pm.zip(coarse).map(|((at, _), index)| (at, index));
-        let effect = self
-            .io
-            .buffered
-            .step(inputs, coarse, &mut self.ctl, &mut self.io.link);
+        let effect = self.io.buffered.step_with_published_particles(
+            inputs,
+            coarse,
+            &mut self.ctl,
+            &mut self.io.link,
+        );
         self.io.link.model_state.coarse = effect.air.coarse;
         effect
     }

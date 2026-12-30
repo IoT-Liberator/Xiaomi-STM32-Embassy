@@ -7,7 +7,7 @@ use miot_session::{
 };
 use purifier_profiles::segmented::{direct, indexed};
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(crate) struct Telemetry {
     pub cloud: bool,
     pub country: i32,

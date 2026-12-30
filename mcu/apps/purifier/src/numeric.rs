@@ -6,7 +6,7 @@ use crate::{
 };
 use purifier_core::panel::Press;
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(super) struct PanelState {
     pub(super) keys: [Press; 2],
     pub(super) display_enabled: bool,
@@ -17,14 +17,14 @@ pub(super) struct PanelState {
     pub(super) identify_chirp: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(super) struct MotorState {
     pub(super) open: bool,
     pub(super) stalled: bool,
     pub(super) backoff: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(super) struct Measurements {
     pub(super) pm: Option<(u64, u16)>,
     pub(super) particles: link_service::Particles,
@@ -178,6 +178,7 @@ impl Appliance<Numeric> {
 
     /// Frame completion time and valid PM2.5 in µg/m³. Polls do not renew the timestamp.
     pub fn particles(&mut self, pm: Option<(u64, u16)>) {
+        self.io.demand.invalidate();
         self.io.sensors.pm = pm;
         self.io.sensors.particles = link_service::Particles::default();
         self.io.sensors.coarse = None;

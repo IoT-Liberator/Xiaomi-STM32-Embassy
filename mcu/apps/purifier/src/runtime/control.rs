@@ -47,32 +47,9 @@ pub(super) async fn run(
         )
         .await;
         note_step(step::INPUT);
-        let now_ms = ms();
-        if !restored && store.restore_ready(app) {
-            storage::filter::restore(app);
-            restored = true;
-        }
-
-        let input_contacts = motor::contacts();
-        if input_contacts != 0 {
-            app.invalidate_filter_tag();
-            storage::tag_task::invalidate();
-        } else if restored {
-            storage::tag_task::read(app);
-        }
-        let refusal = motor::door_confirmed_open();
-        let powered_before_input = app.settings().power;
-        app.link_mut().model_state.power_refused = refusal || app.refuses_power(input_contacts);
         let mut climate = None;
-        match event {
-            Either4::First(Ok(n)) => {
-                let current = app.tag_known() && storage::tag_task::latest().is_some();
-                app.link_mut()
-                    .observe_standstill(motor::STANDSTILL.load(Ordering::Relaxed));
-                app.link_mut()
-                    .observe_filter_tag(input_contacts != 0, current);
-                app.receive(now_ms, &input[..n]);
-            }
+        let bytes = match event {
+            Either4::First(Ok(n)) => Some(&input[..n]),
             Either4::First(Err(_)) => {
                 app.link_mut().receive_error();
                 read_errors = read_errors.saturating_add(1);
@@ -80,13 +57,91 @@ pub(super) async fn run(
                     defmt::warn!("host UART read errors: {}", read_errors);
                 }
                 Timer::after(Duration::from_millis(10)).await;
+                None
             }
-            Either4::Second(Either3::Second(reading)) => climate = Some(reading),
-            _ => {}
+            Either4::Second(Either3::Second(reading)) => {
+                climate = Some(reading);
+                None
+            }
+            _ => None,
+        };
+        let snap = purifier_runtime::pass::run(&mut BufferedPass {
+            now_ms: ms(),
+            app,
+            ports: &mut ports,
+            store,
+            panel,
+            bytes,
+            climate,
+            restored: &mut restored,
+            previous_contacts: &mut previous_contacts,
+            refusal: false,
+            powered_before_input: false,
+        });
+        let settings = app.settings();
+        send_replies(&mut uart, app.link_mut(), settings, snap, &mut output).await;
+        super::update::handover(app.link_mut(), &mut uart).await;
+        note_step(step::IDLE);
+    }
+}
+
+/// Borrows the task's resources for one synchronous pass. No queues or
+/// peripheral buffers are copied into a per-event snapshot.
+struct BufferedPass<'a> {
+    now_ms: u64,
+    app: &'a mut purifier::Appliance,
+    ports: &'a mut purifier_boards::Ports,
+    store: &'a mut storage::Settings,
+    panel: &'a mut Panel,
+    bytes: Option<&'a [u8]>,
+    climate: Option<purifier_sensors::climate::Sample>,
+    restored: &'a mut bool,
+    previous_contacts: &'a mut u8,
+    refusal: bool,
+    powered_before_input: bool,
+}
+
+impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
+    type Output = link_service::Snapshot;
+
+    fn restore(&mut self) {
+        if !*self.restored && self.store.restore_ready(self.app) {
+            storage::filter::restore(self.app);
+            *self.restored = true;
         }
+    }
+
+    fn contacts(&mut self) -> u8 {
+        motor::contacts()
+    }
+
+    fn host(&mut self, open: u8) {
+        let app = &mut *self.app;
+        if open != 0 {
+            app.invalidate_filter_tag();
+            storage::tag_task::invalidate();
+        } else if *self.restored {
+            storage::tag_task::read(app);
+        }
+        self.refusal = motor::door_confirmed_open();
+        self.powered_before_input = app.settings().power;
+        app.link_mut().model_state.power_refused = self.refusal || app.refuses_power(open);
+        if let Some(bytes) = self.bytes {
+            let current = app.tag_known() && storage::tag_task::latest().is_some();
+            app.link_mut()
+                .observe_standstill(motor::STANDSTILL.load(Ordering::Relaxed));
+            app.link_mut().observe_filter_tag(open != 0, current);
+            app.receive(self.now_ms, bytes);
+        }
+    }
+
+    fn sensors(&mut self) {
+        let app = &mut *self.app;
+        #[cfg(any(hardware = "za1", hardware = "meb1"))]
+        let now_ms = self.now_ms;
         note_step(step::CONTROL);
         particles::drain(app);
-        if let Some((at, reading)) = climate.or_else(|| TH_READING.try_take()) {
+        if let Some((at, reading)) = self.climate.take().or_else(|| TH_READING.try_take()) {
             app.climate(at, reading);
         }
         #[cfg(any(hardware = "za1", hardware = "meb1"))]
@@ -99,22 +154,25 @@ pub(super) async fn run(
                 // Only the mapped history record may be checkpointed.
                 #[cfg(hardware = "za1")]
                 if sample.index.is_some() {
-                    store.note_gas(sample.history);
+                    self.store.note_gas(sample.history);
                 }
             }
             // A missing or expired sensor has no secondary reading,
             // even when an external source still contributes to Auto.
             link.model_state.gas = link.air.as_ref().and_then(|air| air.index(now_ms));
         }
+    }
 
-        let contacts = input_contacts | motor::contacts();
+    fn operator(&mut self, contacts: u8) {
+        let app = &mut *self.app;
+        let now_ms = self.now_ms;
         if contacts != 0 {
             app.invalidate_filter_tag();
             storage::tag_task::invalidate();
         }
-        if contacts != previous_contacts {
-            panel.local_input(now_ms);
-            previous_contacts = contacts;
+        if contacts != *self.previous_contacts {
+            self.panel.local_input(now_ms);
+            *self.previous_contacts = contacts;
         }
         if let Some(seconds) = app.link_mut().take_filter_use()
             && contacts == 0
@@ -124,23 +182,28 @@ pub(super) async fn run(
         if app.link_mut().take_update_silence() {
             buzzer::silence();
         }
-        panel.consume(app, now_ms, contacts & 1 != 0);
-        if motor::take_contact_stop() || (refusal && !powered_before_input && app.settings().power)
+        self.panel.consume(app, now_ms, contacts & 1 != 0);
+        if motor::take_contact_stop()
+            || (self.refusal && !self.powered_before_input && app.settings().power)
         {
             let _ = app
                 .controller_mut()
                 .apply(purifier_core::Request::SetPower(false));
         }
+    }
 
-        if restored {
-            store.observe(app);
+    fn apply(&mut self, contacts: u8) -> Self::Output {
+        let app = &mut *self.app;
+        let now_ms = self.now_ms;
+        if *self.restored {
+            self.store.observe(app);
         }
         let decision = app.control(now_ms, contacts, motor::feedback());
         motor::request(&decision);
-        ports.sensor(decision.outputs.sensor);
-        ports.lights(decision.outputs.lights);
+        self.ports.sensor(decision.outputs.sensor);
+        self.ports.lights(decision.outputs.lights);
         particles::send(app, now_ms, decision.outputs.ask);
-        if restored {
+        if *self.restored {
             storage::tag_task::submit(app, contacts != 0);
             storage::filter::observe(app);
         }
@@ -152,15 +215,13 @@ pub(super) async fn run(
             }),
             ..decision.snapshot
         };
-        let identify = panel.publish(app.link_mut(), settings, &snap, now_ms);
+        let identify = self.panel.publish(app.link_mut(), settings, &snap, now_ms);
         if identify && !app.link().update_hold() {
             buzzer::tone(Tone::Key);
         } else if let Some(tone) = decision.outputs.tone {
             buzzer::tone(tone);
         }
-        send_replies(&mut uart, app.link_mut(), settings, snap, &mut output).await;
-        super::update::handover(app.link_mut(), &mut uart).await;
-        note_step(step::IDLE);
+        snap
     }
 }
 

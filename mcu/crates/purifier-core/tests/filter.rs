@@ -141,3 +141,24 @@ proptest! {
         prop_assert_eq!((life.life_pct, life.used_hours), reference_life(stored, max));
     }
 }
+
+#[test]
+fn charge_uses_the_local_band_only_at_a_full_second_of_applied_drive() {
+    let mut clock = purifier_core::filter::WearClock::new();
+    let start = u64::from(u32::MAX) - 500;
+    let early = || panic!("sampled the filter before a full running second");
+    assert_eq!(clock.charge(start, true, early), None);
+    assert_eq!(clock.charge(start + 999, true, early), None);
+    assert_eq!(
+        clock.charge(start + 1000, true, || Some(4)),
+        Some(Wear::Medium)
+    );
+    assert_eq!(clock.charge(start + 1999, false, early), None);
+    assert_eq!(clock.charge(start + 2000, true, early), None);
+    assert_eq!(clock.charge(start + 2999, true, early), None);
+    assert_eq!(clock.charge(start + 3000, true, || None), Some(Wear::Light));
+    assert_eq!(
+        clock.charge(start + 4000, true, || Some(5)),
+        Some(Wear::Heavy)
+    );
+}

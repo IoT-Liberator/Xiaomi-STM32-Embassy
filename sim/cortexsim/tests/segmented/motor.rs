@@ -391,6 +391,7 @@ fn contact_during_uart_flood(id: &str) {
         .last_stop_us
         .checked_sub(opened)
         .expect("no new stop");
+    eprintln!("UART flood {id} contact_stop_us={stop}");
     assert!(stop <= 20_000, "late contact stop under UART load");
     assert_eq!(b.fan.borrow().clock_hz(), 0);
     run(&mut b, 850);

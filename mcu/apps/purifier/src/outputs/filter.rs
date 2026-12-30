@@ -194,9 +194,9 @@ impl Filter {
         pm25: Option<u16>,
         requested_rpm: u16,
     ) {
-        if !self.clock.due(now, on) {
+        let Some(wear) = self.clock.charge(now, on, || Some(band)) else {
             return;
-        }
+        };
         if self
             .mirror
             .as_ref()
@@ -204,9 +204,8 @@ impl Filter {
         {
             return;
         }
-        let wear = purifier_core::Wear::from_band(on, Some(band));
         if let Some(stats) = self.account.tick(
-            wear.map(purifier_core::Wear::half_seconds),
+            Some(wear.half_seconds()),
             pm25,
             u32::from(requested_rpm),
             volume,
@@ -310,4 +309,39 @@ fn volume(seconds: u32, requested_rpm: u32) -> u32 {
         .find(|rpm| rpm / u32::from(purifier_core::profile::Rpm::RPM_PER_HZ) == hz)
         .unwrap_or_else(|| hz.saturating_mul(u32::from(purifier_core::profile::Rpm::RPM_PER_HZ)));
     EepromValues::volume_for(seconds, rpm)
+}
+
+impl crate::Appliance {
+    /// Apply a targeted adjustment, charge actual drive and publish the
+    /// resulting account before presenting or reporting the filter.
+    pub(crate) fn account_filter(
+        &mut self,
+        now_ms: u64,
+        contacts: u8,
+        speed: Option<purifier_core::profile::Rpm>,
+        local_air: purifier_core::profile::AirSample,
+        requested: Option<purifier_core::profile::Rpm>,
+    ) {
+        // The reader can report a replacement between a UART command
+        // and this control pass. Only the addressed tag may be reset.
+        if let Some(hours) = self.io.link.model_state.filter_set.take()
+            && contacts == 0
+            && let Some(addressed) = self.io.link.model_state.tag
+            && self.io.filter.current_uid() == Some(addressed.uid)
+        {
+            self.io.filter.set_hours(hours);
+        }
+        self.io.filter.step(
+            now_ms,
+            speed.is_some(),
+            local_air.band().unwrap_or_default(),
+            local_air.pm25,
+            requested.map_or(0, purifier_core::profile::Rpm::get),
+        );
+        if self.io.filter.retry_scan() {
+            self.io.rescan = true;
+        }
+        self.io.link.model_state.filter_days = self.io.filter.days_left();
+        self.io.link.model_state.tag = self.io.filter.tag();
+    }
 }

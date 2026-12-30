@@ -51,10 +51,26 @@ impl WearClock {
         Self { since: None }
     }
 
+    /// Charge only complete seconds of applied drive. Resolve the local
+    /// pollution band once per second even when polling between UART bytes.
+    #[inline]
+    pub fn charge(
+        &mut self,
+        now_ms: u64,
+        applied: bool,
+        local_band: impl FnOnce() -> Option<u8>,
+    ) -> Option<Wear> {
+        if self.due(now_ms, applied) {
+            Wear::from_band(true, local_band())
+        } else {
+            None
+        }
+    }
+
     /// The low word of the millisecond clock suffices for a one-second
     /// interval. The supervisor stops a stalled control loop within 20 ms.
     #[allow(clippy::cast_possible_truncation)]
-    pub fn due(&mut self, now_ms: u64, applied: bool) -> bool {
+    fn due(&mut self, now_ms: u64, applied: bool) -> bool {
         if !applied {
             self.since = None;
             return false;

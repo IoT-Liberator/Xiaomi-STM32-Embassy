@@ -34,3 +34,5 @@ mod reports;
 mod curves;
 #[path = "segmented/filter_usage.rs"]
 mod filter_usage;
+#[path = "segmented/restore.rs"]
+mod restore;

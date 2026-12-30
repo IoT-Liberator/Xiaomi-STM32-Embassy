@@ -12,7 +12,8 @@ mod cycle;
 mod fresh_readings;
 #[cfg(target_has_atomic = "32")]
 pub mod motor;
-pub use buffered::{BufferedInputs, Effects};
+pub mod pass;
+pub use buffered::{BufferedInputs, Effects, publish_particle_sample};
 pub use curve_run::CurveRun;
 pub use cycle::{Cycle, Demand};
 

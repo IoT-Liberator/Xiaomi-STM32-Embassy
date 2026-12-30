@@ -4,7 +4,7 @@ Fails: supply::meb1::powers_its_sensor_and_motor: the sensor sleeps with the uni
 
 --- a/mcu/apps/purifier/src/runtime/control.rs
 +++ b/mcu/apps/purifier/src/runtime/control.rs
-@@ -139,3 +139,2 @@
+@@ -202,3 +202,2 @@
          motor::request(&decision);
--        ports.sensor(decision.outputs.sensor);
-         ports.lights(decision.outputs.lights);
+-        self.ports.sensor(decision.outputs.sensor);
+         self.ports.lights(decision.outputs.lights);

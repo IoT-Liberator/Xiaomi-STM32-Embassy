@@ -4,7 +4,8 @@ Fails: mb3::a_stopped_fan_does_not_wear_the_filter: the filter wore while the un
 
 --- a/mcu/apps/purifier/src/outputs/filter.rs
 +++ b/mcu/apps/purifier/src/outputs/filter.rs
-@@ -196,2 +196,3 @@
+@@ -196,3 +196,3 @@
      ) {
-+        let on = true;
-         if !self.clock.due(now, on) {
+-        let Some(wear) = self.clock.charge(now, on, || Some(band)) else {
++        let Some(wear) = self.clock.charge(now, true, || Some(band)) else {
+             return;
