@@ -1,11 +1,13 @@
 # Cooperative Auto over the purifier UART · version 1
 
-This is the implementation contract for the STM32 and its future ESP32
-companion. [Executable exchange vectors](EXTERNAL_AIR_V1.tsv) pair one
+This contract connects the STM32 to a compatible ESP32 companion.
+The [OLED exchange vectors](EXTERNAL_AIR_V1.tsv) pair one
 request and its exact response per row, separated by a tab. Each field is
 one complete printable line. Add CR on the wire. Use a fresh boot, an
 armed link, Auto with the panel lit, local PM2.5 = 12 and no local
-secondary channel. Run the trace within 30 seconds.
+secondary channel. Run the trace within 30 seconds. The [3C and 4 Lite
+scenarios](../sim/cortexsim/tests/segmented/air.rs) supply their own capacity
+and display expectations.
 
 ## Ownership and negotiation
 
@@ -20,9 +22,9 @@ generic RPC forwarding, logs and shared caches. Remove the source on
 revocation, before accepting another update. Purge queued observations
 on removal, reboot and session replacement.
 
-The current ESP32 selects one eligible PM2.5 binding and can use Favorite
-to emulate external Auto. Keep that behavior on older pairings. When
-negotiating this protocol, stop that loop before enabling participation.
+A legacy radio may use one PM2.5 binding and Favorite to emulate external
+Auto. Keep that behavior on older pairings. When negotiating this protocol,
+stop that loop before enabling participation.
 The STM32 alone computes motor demand. Do not write mode, power, speed
 or persistent settings to convey observations. Do not treat these writes
 as a manual override. No observation authorizes particle UART diagnostics.
@@ -38,7 +40,7 @@ as a manual override. No observation authorizes particle UART diagnostics.
    version 1, eight external slots, 24 name bytes, 48 request bytes,
    60 response bytes, input channel mask 0x3f and transport revision 1.
    Read capacity from `91:50`. OLED boards offer eight slots. The 8 KiB
-   segment boards offer one (`010118303c3f01`) through the numeric link.
+   segment boards offer three (`010318303c3f01`) through the numeric link.
    Their display remains local and rejects `91:59`. Never assume eight slots.
    Probe `down get_properties 91 60` separately before enabling participation.
    The reply `result 91 60 0 2` identifies Auto policy revision 2. It pairs
@@ -87,7 +89,7 @@ the status, property, session and last committed transaction on each read.
 | 52 | `id:u16 sequence:u16 age_ms:u32 remaining_ms:u32 valid null invalid values...`. Three disjoint masks select one or more advertised channels. Follow with one 16-bit value per valid bit in increasing channel order. Null and invalid bits have no payload. Omitted channels keep their own clocks. |
 | 53 | `00` opens a strictly newer session at transaction 1. `01 id:u16` removes one source. `02` clears all external sources. `03 slot channel` selects one read position. `04` closes the session and clears external state. |
 | 57 | `00` returns to local Auto. `01` enables external participation in Auto only. Separately, `02 00` disables the gas response for a particle-only replacement filter and `02 01` restores it. This RAM setting survives radio reconnects until controller reset. It does not enable cooperation or change Manual, Favorite, Off or Sleep. |
-| 59 | `00` cancels. `01` compares sources. `02` cycles through details. `03 id:u16` selects one source for 5 s. A request never wakes a panel or supersedes a protected screen. |
+| 59 | OLED only. `00` cancels. `01` compares sources. `02` cycles through details. `03 id:u16` selects one source for 5 s. A request never wakes a panel or supersedes a protected screen. |
 
 Read 91:58 with `down air_get 91 58` after probing to recover the last
 session number. The MCU forgets all state on reboot. After a link loss
@@ -145,9 +147,13 @@ Only a native ppb reading enters the local slot for channel 3. See
 ## Reads and errors
 
 Private GET replies start with `session:u32 last_transaction:u32`.
-Selection defaults to slot 0, channel 0. Slot 0 is local, 1–8 are external.
+Selection defaults to slot 0, channel 0. Slot 0 is local. External slots run
+from 1 through the capacity in `91:50` (8 on OLED, 3 on segment profiles).
 Select with 53 before reading a page. An ID is independent of its slot.
-Reject a cached page after any transaction or session change.
+Reject a cached page after any transaction or session change. On 4 Lite
+[local climate](DRIVER_TH.md#polling-and-recovery) uses whole degrees and
+whole percent, scaled to tenths for this page. A failed sample withdraws
+both fields, even if an earlier GET succeeded.
 
 | PIID | Private GET body after the prefix |
 | --- | --- |
@@ -158,10 +164,11 @@ Reject a cached page after any transaction or session change.
 
 States are 0 absent, 1 valid, 2 explicit null, 3 invalid and 4 expired.
 Only state 1 carries a usable value. Ignore unavailable numeric fields.
-Codes are 0 accepted, -4001 unknown GET, -4002 read-only property,
--4003 unknown SET, -4004 unavailable, unarmed, unauthorized or no free
-slot, -4005 malformed value or unsupported channel, -4006 stale session,
-transaction or sequence. Bad framing can yield no reply. An unsupported
+A private SET returns 0 on acceptance, -4002 for a read-only property,
+-4004 for unavailable, unarmed, unauthorized or full, -4005 for a malformed
+value or unsupported channel, and -4006 for a stale session, transaction
+or sequence. See the [ordinary GET and SET errors](MIIO_PARITY.md#result-codes)
+for each link. Bad framing can yield no reply. An unsupported
 verb on older firmware can yield the normal MIIO command error. On any
 failed negotiation leave local operation unchanged.
 
@@ -214,14 +221,21 @@ the TSV exchange. They cover peer loss, channel expiry, two-way sharing,
 sensor replacement, protected screens and the eight-slot limit. No Matter
 fabric, subscription, ACL or ESP32 radio task runs in those tests.
 
-The [packed source tests](../sim/cortexsim/tests/segmented/air.rs) exercise
-one slot on the segment controllers. A local run of the build below left
-272, 272 and 280 bytes untouched on mb4, mb4a and rmb1 respectively.
-The bottom 228 bytes are excluded from that measurement. They hold 48
-remapped vector words, the 32-byte radio DMA buffer and the motor latch.
-Recheck stack writes after relinking.
+On mb4, mb4a and rmb1 the [packed source tests](../sim/cortexsim/tests/segmented/air.rs)
+register three sources, reject a fourth with `-4004` and reuse a vacated
+slot without inheriting the old observation. The load test fills all six
+channels and 24 name bytes per slot, writes a curve, sends a 32-property
+batch and checks the motor stop on contact opening. The segment panel
+continues to show local PM2.5 even when an external source controls Auto.
 
-The [0.9.5 development build](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/tree/605707d2d318ce8c4b71d20454ad30efc5388ad6)
+[PolledInputs](../mcu/apps/purifier/src/polled_inputs.rs) keeps the three
+sources and local history outside the state copied for each SET. The
+[linker](../mcu/apps/purifier/segments.x) reserves 228 of the 8192 SRAM
+bytes for 48 remapped vector words, the 32-byte radio DMA buffer and the
+motor latch. The remaining 7964 bytes include all stack state. Recheck
+stack writes on each linked image using `capacity_under_load`.
+
+For an OLED size reference, the [0.9.5 development build](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/tree/605707d2d318ce8c4b71d20454ad30efc5388ad6)
 produced the following [CI artifacts](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/actions/runs/52585407785).
 Use `llvm-size -A` on each ELF. Flash counts sections in application flash
 and the initializer for `.data`. Static RAM counts all sections in SRAM,
@@ -235,11 +249,8 @@ are separate. The exact byte counts can vary with the build identifier.
 | 4 mb5 | 206120 | 29680 | 8 |
 | 4 Pro vb4 | 206332 | 29680 | 8 |
 | Smartmi za1 | 208556 | 31168 | 8 |
-| 3C mb4 | 55916 | 228 | 1 |
-| 3C mb4a | 55908 | 228 | 1 |
-| 4 Lite rmb1 | 56168 | 228 | 1 |
 
-For a new build, compare `llvm-size` with the stack write markers,
+For a new OLED build, compare `llvm-size` with the stack write markers,
 executed and sleeping cycle counts and motor supervisor intervals from
 `full_registry_under_capture_and_contact_load`. The timing window includes
 registration of eight sources, passive capture, page selection and a

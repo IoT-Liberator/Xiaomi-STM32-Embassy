@@ -2,7 +2,9 @@
 
 These tests join the ESP32 firmware to the controller firmware over the serial line.
 The [companion repository](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/cortexsim/README.md)
-has them, and runs these with each controller:
+owns the paired tests for the five OLED profiles. The [3C and 4 Lite
+scenarios](../sim/cortexsim/tests/segmented.rs) in this repository use a
+synthetic UART peer. They cannot establish ESP32 or Matter interoperability.
 
 | What | 3H | Elite, 4, 4 Pro, Smartmi |
 | --- | --- | --- |

@@ -4,8 +4,8 @@
 
 ## 1. Scope and evidence
 
-**All 29 GPIO assignments of firmware 0017 for `zhimi.airpurifier.mb3`
-are confirmed.** The board uses an STM32F412RET6 in LQFP64.
+Firmware 0017 for `zhimi.airpurifier.mb3` configures 29 GPIOs.
+The inspected board uses an STM32F412RET6 in LQFP64.
 The [3H hardware reference](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/docs/HARDWARE_EVIDENCE_3H.md)
 identifies the device and connector labels. Bench observations also establish
 the three LED colors, the RFID reset behavior, particle sensor traffic and the
@@ -139,8 +139,9 @@ All I²C addresses are seven-bit values.
 - The [touch task](../mcu/apps/purifier/src/ui/touch.rs) uses the dedicated bus.
 - The [OLED](DRIVER_OLED.md) uses PB14 **low for commands**
   and **high for data**. Stock asserts PB12 and pulses PC6. The
-  [3H panel task](../mcu/apps/purifier/src/ui/panel.rs) selects the panel for
-  each blocking transfer. Each 128 × 96 frame carries 6144 pixel bytes.
+  [3H panel task](../mcu/apps/purifier/src/ui/panel.rs) sends each command
+  and data block through the [SPI2 DMA driver](../mcu/boards/purifier-boards/src/drivers/oled.rs)
+  on DMA1 stream 4. A full 128 × 96 frame carries 6,144 pixel bytes.
 
 ### 4.4 DMA
 
@@ -181,8 +182,9 @@ PC12. Its active-low polarity is inferred. Rust polls it every 10 ms with
 - **PB4 contact.** In v17 high = open, for the door handling and
   for the diagnostic output alike. The connector suggests a switch
   to ground. There is no internal pull. The external bias and unplugged
-  level are electrical properties. Rust monitors both edges and samples
-  the level in the [supervisor](SUPERVISOR.md).
+  level are electrical properties. Rust [enables the rising edge](../mcu/boards/purifier-boards/src/init.rs)
+  to stop the fan on opening. The [supervisor](SUPERVISOR.md) checks
+  the live level to detect closure.
 - **Timer gate.** Rust routes TIM4 TRGO to TIM5 ITR2. A 5 ms compare wakes
   the supervisor. Expiry of the 20 ms one-pulse [deadline](SUPERVISOR_DEADLINE.md)
   stops TIM4 and gates TIM5 even when software cannot service the interrupt.

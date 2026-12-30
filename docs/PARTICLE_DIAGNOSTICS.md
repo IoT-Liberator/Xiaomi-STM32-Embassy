@@ -7,13 +7,13 @@ accepted frame or record the particle UART before the production decoder
 sees it. The sensor task remains the only UART owner. The 3C and 4 Lite
 boards have 8 KiB SRAM and omit the capture buffer and diagnostic properties.
 
-**The current ESP32 supports passive diagnostics only.** Its UART carries
+**The [examined ESP32 revision](#companion-evidence-and-dependencies) supports passive diagnostics only.** Its UART carries
 no evidence of the RPC origin. The MCU rejects raw writes, identification,
 Wake, resynchronization, recovery pulses and resume requests from that link.
 Ordinary automatic sensor operation continues. A service probe, a capability
 bit and an authenticated LAN datagram do not authorize a raw transmission.
 
-**Every admitted SET has a side effect on the current companion.** This
+**Every admitted SET has a side effect on that companion revision.** This
 includes starting a passive capture, selecting each page, aborting, and
 even requests subsequently rejected by the MCU. The companion cancels its
 external Auto override and starts or refreshes 30 minutes of manual priority.
@@ -79,7 +79,7 @@ that were still unacknowledged. The earliest available offset can advance
 even with a zero loss counter. Use one reader per unit. Two readers share
 the same selection cursor. The client detects stale positions and IDs.
 
-The companion has 64 replay entries shared by all peers. A unique request
+The examined companion has 64 replay entries shared by all peers. A unique request
 occupies an entry for up to 121 one-second clock ticks. A full table returns
 RPC error `-32000`. The [client](../tools/sensor/src/lan.rs) spaces its own
 traffic across these windows. Other clients and earlier invocations share
@@ -124,7 +124,7 @@ read returns `-4004`. No diagnostic property generates a change report.
 
 - Capability bits 0, 1 and 2 mean passive recording available, trusted
   temporary local grant available, and board recovery pulse available.
-  The current radio always lacks bit 1.
+  The examined radio always lacks bit 1.
 - Phases 0 through 7 are idle, pending, receiving, complete, timeout,
   overflow, failed and recovering. A SET acknowledges acceptance only.
   Poll `91:41` for progress. Result bits 0, 1 and 2 track TX completion,
@@ -255,14 +255,40 @@ cloud service, Matter, physical timing or device qualification.
 
 ## Controller footprint and timing
 
-These measurements use [release builds of the measured source](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/tree/55e472fe20daf0ba736d0600dc48d654d3336064)
+### Segment display controllers
+
+The [STM32F0 memory map](../mcu/apps/purifier/segments.x) reserves 228 B
+of 8 KiB SRAM for the vector table (192 B), radio DMA buffer (32 B)
+and motor latch (4 B). The [stack probe](../sim/cortexsim/tests/segmented.rs)
+starts above those reservations. It measures writes in the paths exercised.
+It cannot establish worst-case stack use.
+
+An intermediate 4 Lite transfer (SHA-256
+`b28b5551da89bf86bff8aff48aa42b2f89bbe29e43af78767d9c075e788380c7`)
+used 54,300 B of flash before padding. In the [combined workload](../sim/cortexsim/tests/segmented/air.rs)
+three external sources each supplied a 24-byte name and six channels.
+A contact opening overlapped a 32-property request. The deepest observed
+stack write reached 7,496 B below the top of SRAM, leaving 468 B untouched.
+Repeat the probe for each build. This measurement applies only to that
+transfer and workload.
+
+The 4,096-byte capture ring alone exceeds that space. Both 3C revisions
+and 4 Lite omit `91:40–46`. They retain the common particle driver,
+[local readings, three external sources, Identify and curve tuning](PURIFIER_PROFILES.md#segment-display-controllers).
+The [20 ms deadline](SUPERVISOR_DEADLINE.md) on these boards needs a
+working interrupt path. They remain restricted to simulation.
+
+### Earlier diagnostic measurements
+
+The following measurements use [release builds of the measured source](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/tree/55e472fe20daf0ba736d0600dc48d654d3336064)
 with rustc 1.99.1. The embedded build identifier can affect code size.
 Use `llvm-size` on each ELF. Flash here means text plus initialized data,
 excluding any package padding. Static RAM is initialized data plus BSS.
 The [stack probe](../sim/cortexsim/tests/harness/particle_uart.rs)
 fills the region between the paired ELF's stack markers before starting
-the packed OLED application. For segment panels it fills SRAM above the
-four-byte execution marker. No diagnostic ring is linked on those boards.
+the packed OLED application. At that revision the segment probe filled
+SRAM above a four-byte execution marker. The segment memory map has since
+changed.
 
 | Profile | Flash B | Static RAM B | Deepest stack write B | Untouched B |
 | --- | ---: | ---: | ---: | ---: |
@@ -276,19 +302,12 @@ four-byte execution marker. No diagnostic ring is linked on those boards.
 | 4 Lite rmb1 | 42724 | 0 | 7484 | 704 |
 
 The [passive recording test](../sim/cortexsim/tests/particles/diagnostics.rs)
-measures stack writes on OLED. The [Cubic scenarios](../sim/cortexsim/tests/segmented.rs)
-measure stack writes on the polled controllers. A marked region shows
-only what the tested path overwrote. Unwritten allocations, matching
-data and untested paths can hide additional usage. On the 8 KiB targets
-the 4096-byte ring alone is larger than the untouched region. Their
-sensor driver and radio remain operational without the diagnostic ring.
-Their [particle readings](MIIO_EXTENSIONS.md#segment-panel-profiles) use the
-read-only subset of service 91.
+measures stack writes on OLED. Unwritten allocations, matching data and
+untested paths can hide additional usage.
 
 The five simulated OLED hosts observed 45 of 45 capture SET replies
 by their first 20 ms sample after dispatch. The wait for a radio poll
 is measured separately. In the scripted contact tests during sensor
 traffic, all eight profiles stopped drive by the first 1 ms observation.
 The physical motor cutoff, UART wiring and timing on real controllers
-require separate qualification. The polled images lack an independent
-hardware stop and remain restricted to simulation.
+require separate qualification.

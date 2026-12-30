@@ -1,7 +1,8 @@
 # Runs on real units
 
 These tables record historical runs and release artifacts. Each result
-applies to the tested build and unit.
+applies to the tested build and unit. The 0.9.4 runs predate the
+[fixed-point interpolation](AUTO_CURVE.md) in 0.9.5.
 
 | Model | On a real unit | In the simulator |
 |---|---|---|
@@ -110,11 +111,12 @@ the signed copies installed during the run.
 
 ## Files for a release
 
-A release carries a file only if that very file ran on a real unit of its model.
-The table lists the files as the packer writes them. An updater takes only their signed
-copies, so `cargo xtask release` takes those. It checks the signature with the public key
-of the releases, looks the content up in this table, and compares version and commit. It
-refuses every other file. All models are built and simulated in [CI](CI.md) all the same.
+The table identifies unsigned packer output for builds tested on a unit.
+[`cargo xtask release`](../mcu/xtask/src/release.rs) accepts signed copies
+for 3H and 4 Pro only. It checks the signature against the release key,
+reconstructs the unsigned file, rejects embedded source paths and compares
+its SHA-256, version and build ID with this table. The [CI builds](CI.md)
+cover all eight profiles independently of release eligibility.
 
 | Model | Selector | Version | Commit | Bytes | SHA-256 |
 |---|---|---|---|---:|---|

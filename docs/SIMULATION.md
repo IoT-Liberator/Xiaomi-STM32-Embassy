@@ -8,13 +8,13 @@ Use [local validation](LOCAL_VALIDATION.md) for prerequisites and the
 
 | Question | Environment | Coverage |
 | --- | --- | --- |
-| Do a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
+| Does a sensor frame, setting or MIIO request produce the expected result? | [Rust host tests](../mcu/xtask/src/main.rs) | Shared code and [product policies](PURIFIER_PROFILES.md) with synthetic inputs |
 | Does the linked application start and react to peripheral events? | [CortexSim](../sim/cortexsim/README.md) | Five OLED boards with a simulated MIIO peer and board-specific peripherals |
 | Can 3C and 4 Lite start, sample sensors and refuse updates? | [Arm scenarios](../sim/cortexsim/tests/segmented.rs) | Three packed STM32F0 Cortex-M0 applications |
 | What do the Smartmi fan and humidifier applications request and report? | [Smartmi CortexSim probe](../sim/cortexsim/firmware/fan_humidifier/README.md) | CA4, ZA3, ZA4 and ZA5 protocol, inputs, fault decisions and restart behaviour |
 | How do Smartmi responses compare to the originals? | [Smartmi reference comparison](../sim/comparison/smartmi/README.md) | Shared UART oracles across six pinned reference versions on a trusted runner |
 | How do readings and contact stops compare to the originals? | [Private comparison](../sim/comparison/README.md) | Identical stimuli on eight pairs of images |
-| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | All five boards, using CortexSim |
+| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../mcu/boards/purifier-boards/PORTS.md) | All five OLED boards, using CortexSim |
 | Does the original application announce its model and poll the host? | [Original firmware startup](../sim/stock-bootloader/README.md#original-firmware-startup) | Eight profiles with private images. Only the 3H input includes its loader. |
 | Does a 3H image satisfy the loader's boot and handoff rules? | [Bootloader harness](../sim/stock-bootloader/README.md) | 3H slots, startup, reset, interrupted transfers and optional comparisons with a private capture |
 | Does an ESP32 sender complete a transfer through a simulated restart? | [End-to-end simulation](END_TO_END_SIMULATION.md) | Companion ESP32 project with the 3H [stand-ins](../sim/standin/README.md) |
@@ -94,21 +94,50 @@ switches tables. The others keep their entry addresses, `0x08002000` on
 Smartmi and `0x08008000` on Elite, 4 and 4 Pro. The test injects an
 inconsistent EEPROM read, checks the minimum number of reads for a retry
 and queries `91:1` and the EEPROM fault bit of `91:3`. It expects a working
-link, no EEPROM fault and zero resets.
+link, no EEPROM fault and zero resets. A separate case makes the EEPROM
+refuse its address for 50 ms after the first failed access, then checks
+that the storage fault clears. With a silent radio, the local Auto test
+waits 61 s, checks that the start qualified, presses the power key and
+checks the motor clock at 74 µg/m³ and after opening the contact.
 
 For 3C and 4 Lite, the [segment display startup scenarios](../sim/cortexsim/tests/segmented.rs)
 boot the packed Cortex-M0 application, check its radio and sensors and reject
 update requests. [Interruption scenarios](../sim/cortexsim/tests/segmented/protection.rs)
 cover HardFault, a hung loop and masked interrupts. [Storage tests](../sim/cortexsim/tests/segmented/storage.rs)
 use synthetic EEPROM records and exercise readback, concurrent commands and a busy bus.
+[Filter accounting](FILTER_LIFE.md) is checked with valid counters on both
+sides of a rounding boundary. A fault after programming must prevent further
+writes. [Panel tests](../sim/cortexsim/tests/segmented/panel.rs) distinguish
+the 3C mb4a lock toggle on release after 5 s from the 4 Lite unlock while
+holding Mode alone for 7 s. [Identify](MIIO_EXTENSIONS.md#4a-identify)
+leaves the motor request unchanged. [Curve tests](../sim/cortexsim/tests/segmented/curve.rs)
+exercise conditional writes through the radio parser. The [combined load
+test](../sim/cortexsim/tests/segmented/air.rs) fills all three external source
+slots and opens the contact during a 32-item command. It checks the motor
+stop, the reply, the latch and all 48 remapped vectors. The [stack
+measurement](../sim/cortexsim/firmware/segmented/README.md#stack-use-during-a-radio-request)
+applies only to the tested image and inputs.
 
-The [transfer startup cases](../sim/cortexsim/tests/startup.rs)
+The [OLED transfer startup cases](../sim/cortexsim/tests/startup.rs)
 model a preceding program that leaves a PLL selected, SysTick counting
 and an enabled timer IRQ pending. They check these preconditions before
 handing over with interrupts masked. On the 4 they exercise both the
 internal oscillator and the external crystal as the inherited PLL input.
 The application must mark the start healthy, accept power on and produce
 a fan clock without a reset. The real loaders' register state is unknown.
+
+On Elite, 4, 4 Pro and Smartmi, the [reset stub](../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs)
+`__wrap_Reset` executes `cpsid i` as its first instruction. The [linker](../mcu/apps/purifier/build.rs)
+routes the reset vector and ELF entry through that stub. Only then does the runtime
+select the application stack and vector table. The [interrupt tests](../sim/cortexsim/tests/startup/interrupts.rs)
+pend an enabled, unused interrupt at offsets 0 through 8 instructions.
+At offset zero the simulated loader must already mask interrupts. The
+application cannot prevent an interrupt taken before it executes. At later
+offsets the stub must have set the mask. Startup must disable the line,
+clear the pending request and leave a new request unserviced. A separate
+case inherits a priority mask and priority grouping, checks the restored
+grouping and starts the motor. CortexSim models the grouping register but
+does not arbitrate subpriorities.
 
 The [3H smoke scenarios](../sim/cortexsim/tests/smoke.rs) start at the primary
 slot's vector table (`0x0800C200`) and check that the application selects
@@ -123,7 +152,7 @@ attaches the RTT reader only to the 3H. The
 [Cargo configuration](../mcu/.cargo/config.toml) defaults `DEFMT_LOG` to `info`.
 
 `cargo xtask sim` uses the unsigned [packed file](IMAGE_FORMAT.md#signed-files)
-for the program and the matching ELF for symbols and log metadata. The
+for the program. The OLED harness also reads the matching ELF for symbols and log metadata. The
 [deliberate defects](../sim/cortexsim/README.md#deliberate-defects) run directly from ELFs.
 
 ## Motor and timing observations
@@ -159,9 +188,12 @@ capture from a board.
 ## Sensors, storage and display
 
 The [H44 scenario](../sim/cortexsim/tests/particles.rs) reads the PM2.5
-property on each board. Frames with a bad checksum and a value of 200
+property on each OLED board. Frames with a bad checksum and a value of 200
 must leave the previous 60 µg/m³ unchanged. After noise and a truncated
 frame, a valid 120 µg/m³ reading must reach the host without a reset.
+The [segment cases](../sim/cortexsim/tests/segmented/particles.rs) keep
+PM10 at 80 for both H44 layouts and check the separate unitless index
+at 8 or 39. A corrupt frame cannot renew the previous reading.
 
 For the [Cubic scenarios](../sim/cortexsim/tests/particles/dialogue.rs)
 the test harness replaces the default sensor with a scripted UART peer.
@@ -186,7 +218,10 @@ The [display suite](../sim/cortexsim/tests/display.rs) compares the full
 128 × 96 pairing image with a reference on all five boards. It checks the
 QR region after cancellation and expiry. The [window test](../sim/cortexsim/tests/display/oled_frames.rs)
 compares the timer and Matter mark separately on the main screen. These
-are pixel comparisons in simulated panel memory.
+are pixel comparisons in simulated panel memory. The [touch scenarios](../sim/cortexsim/tests/display/touch.rs)
+on 3H and Elite check that a touch interrupt leaves pending fan and contact
+edges intact. On Elite they also exercise a missed release interrupt and
+a bus outage while a pad is held.
 
 The [buzzer scenarios](../sim/cortexsim/tests/buzzer.rs) observe TIM8
 on 3H, 4, 4 Pro and Smartmi, and TIM14 with the chime strike on Elite.
@@ -198,7 +233,7 @@ differences.
 
 ## Faults and reset
 
-The [restart scenarios](../sim/cortexsim/tests/restart.rs) end the run of each model by
+The [restart scenarios](../sim/cortexsim/tests/restart.rs) end the run of each OLED model by
 a fault, a panic, a hang and a missed motor deadline, up to the third time and a power cycle.
 The [fault scenarios](../sim/cortexsim/tests/fault_stop.rs) pend an
 unhandled interrupt before and after the healthy mark. The 3H cases use

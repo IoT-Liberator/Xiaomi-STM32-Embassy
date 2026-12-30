@@ -2,12 +2,19 @@
 
 [Documentation](../../../docs/README.md) · [Board comparison](../../../docs/PURIFIER_PROFILES.md) · [Build targets](../../../docs/BUILD_TARGETS.md)
 
-All five boards share [the purifier application](../../apps/purifier/src/main.rs).
+All eight boards share [the purifier application](../../apps/purifier/src/main.rs).
+The [3C](src/board/mb4.rs), [second 3C revision](src/board/mb4a.rs) and
+[4 Lite](src/board/rmb1.rs) use a [polling loop](../../apps/purifier/src/runtime/segments/mod.rs).
+See [route assertions](tests/routes.rs) and the [segment profile comparison](../../../docs/PURIFIER_PROFILES.md#segment-display-controllers)
+for their separate pin, timing and simulation checks.
+
+## OLED resources
+
 The [Cargo selector](Cargo.toml) picks one map. Each map supplies the pins,
 peripherals and interrupt lines to [initialization](src/init.rs).
 
 [Initialization](src/init.rs) returns the same [Ports](src/resources/mod.rs)
-type on every board. [Startup](../../apps/purifier/src/runtime/ports.rs)
+type on every OLED board. [Startup](../../apps/purifier/src/runtime/ports.rs)
 calls `Ports::take_motor` once. The [motor](src/resources/motor.rs) owns
 the fan output, interlocks, feedback and deadline. Each display and particle
 receiver also has a single owner. The I²C buses are [shared](../../apps/purifier/src/runtime/shared_bus.rs)
@@ -24,7 +31,7 @@ The [boot modules](src/boot/mod.rs) handle reset state and updates. After
 
 ## Reproduce the register checks
 
-The probe covers all five boards. For loader behaviour see the separate
+The probe covers all five OLED boards. For loader behaviour see the separate
 [bootloader tests](../../../sim/stock-bootloader/README.md). Register checks
 cannot establish electrical loads or motor dynamics. See the separate
 [record of runs on real units](../../../docs/UNITS.md).

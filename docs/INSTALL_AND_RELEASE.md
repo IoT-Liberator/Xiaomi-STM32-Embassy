@@ -1,6 +1,8 @@
 # Installation, restoration and release
 
-This procedure covers the five OLED profiles only. The 3C and 4 Lite
+The [release tool](../mcu/xtask/src/release.rs) accepts only 3H and 4 Pro
+with a matching [unit run](UNITS.md). The other three OLED profiles have
+simulated update paths only. The 3C and 4 Lite
 [development transfers](BUILD_TARGETS.md#outputs) are unsigned CI artifacts.
 Their bootloaders and recovery paths remain unqualified. They are excluded
 from installer catalogs and releases.
@@ -24,9 +26,8 @@ From `mcu/`, for the board of the unit:
 cargo xtask pack --board vb4
 ```
 
-It prints where the file is and its SHA-256. The format is
-[different for each model](IMAGE_FORMAT.md). Files of 4 and 4 Pro fit each other's
-envelope, so keep the name of the board with the file.
+The command prints the path and SHA-256. Keep the board selector with
+the file. The 4 and 4 Pro share the same [unsigned envelope](IMAGE_FORMAT.md).
 
 ## 2. Sign
 
@@ -38,7 +39,7 @@ on that file with `--public-key` set to the key trusted by the companion.
 Compute the transfer digest over the signed file.
 
 `--product` is `meb1`, `mb5`, `vb4` or `za1`. For the 3H leave it out. The build behind the
-version, as in `0.9.4+BUILD`, is the first eight hexadecimal digits of the commit as a decimal
+version, as in `0.9.5+BUILD`, is the first eight hexadecimal digits of the commit as a decimal
 number. A release needs it, see below. The result has a [signed header](IMAGE_FORMAT.md#signed-files).
 
 A companion that you build yourself can trust a key of your own. One from a release
@@ -50,8 +51,10 @@ The companion cannot read the original firmware out of the controller. If you wa
 to go back, store a file of the original firmware for exactly this model in the companion before the first
 installation. Asked over the network it refuses to install without one, unless told otherwise.
 
-**A companion from a release also replaces the controller firmware by itself**, about a minute after
-it starts, and does not ask for a backup. Store the original file before that, or do without the way back.
+**An automatic MCU update can proceed without a backup.** On supported
+models a release companion can request an available signed update about a
+minute after startup. Preserve the matching original file before enabling
+that path. The companion cannot recover a missing original from the MCU.
 
 ## 4. Install over the local network
 
@@ -80,9 +83,10 @@ transfer restores the application only. It does not restore an EEPROM backup.
 The original firmware does not identify a build. Check `boot` 3 and normal
 MIIO operation. This cannot prove a byte-for-byte match in flash.
 
-If the application does not start, the controller hands over to the loader after
-three failed starts, and the companion can send a file again. On 4 and Smartmi the loader's part in
-this has not been seen on a unit. The Elite has no such way: there only a debug probe helps.
+After three counted starts without a healthy mark, 3H, 4, 4 Pro and Smartmi
+[request loader recovery](FAULT_STOP.md). This requires reaching the startup
+code. Loader recovery on 4 and Smartmi remains unverified on hardware.
+Elite lacks this path and can require a debug probe.
 
 ## Make a release
 
@@ -107,5 +111,5 @@ A release carries only files that ran on a real unit of their model.
 6. Publish exactly these files under the tag `v<version>`. The companion looks for
    `<board>.signed.bin` of the version it belongs with.
 
-Publish the file that ran, not a new build of the same commit: a build on another machine or in another
-directory can give a different file.
+Publish the exact file that ran. A new build of the same commit on a
+different machine or in another directory can produce different bytes.

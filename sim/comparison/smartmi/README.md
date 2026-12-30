@@ -148,7 +148,7 @@ publish executables with embedded inputs.
 | Outcome | Meaning |
 | --- | --- |
 | PASS | The peer matched the fixed assertions before any strict fault or frame interruption. |
-| CANDIDATE_REGRESSION | The candidate radio reply failed the independent assertion in the public suite. |
+| CANDIDATE_FAIL | The [runner](../smartmi.sh) could not confirm one passing candidate test against the shared radio expectations. |
 | OEM_EXPECTED_FAIL | A confirmed exception matched the exact pinned reference, scenario and response signature. |
 | OEM_UNEXPECTED_FAIL | A new mismatch requires investigation. |
 | EMULATOR_UNCERTAIN | A strict fault or interrupted frame limits the inference. The summary distinguishes matching bytes from mismatches. |

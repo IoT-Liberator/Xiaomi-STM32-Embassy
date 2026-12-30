@@ -20,7 +20,7 @@ outputs. The key order and gestures differ.
 | Function | Pin | Observed behaviour |
 | --- | --- | --- |
 | Power | PB13 | Active-low input for a separate power key |
-| Mode and lock | PB14 | Active-low input, long press toggles the lock |
+| Mode and lock | PB14 | Active-low input. Hold for at least 5 s and release to toggle the lock. |
 
 The [independent routing assertions](../mcu/boards/purifier-boards/tests/routes.rs)
 check both key orders and the shared assignments. The
@@ -28,10 +28,17 @@ check both key orders and the shared assignments. The
 separately. The [mb4a radio profile](../mcu/crates/profiles/src/segmented.rs)
 records the revision's own identity, timing and country query.
 
+The [key scanner](PANEL_INPUT.md#3c-and-4-lite) treats Power and Mode
+separately. As on [mb4](PINMAP_MB4.md#eeprom-and-keys), child lock is
+volatile and the controller starts off. Both revisions use the checked
+minute counter at `0xe0` and the same 3,500 h filter scale. The
+[storage scenarios](../sim/cortexsim/tests/segmented/storage.rs) run
+against each packed application.
+
 Physical qualification on mb4a still needs the same board, connector and
 peripheral observations as mb4, plus confirmation of the key layout and
 gestures. The stock application image supplies no loader, installation or
-restore evidence. The board profile is passive.
+restore evidence. The candidate runs in simulation only.
 
 ## Particle UART evidence
 

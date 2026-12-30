@@ -32,7 +32,7 @@ are seven-bit values.
 | Fan feedback | PA6 | Rising edges |
 | Filter compartment contact | PB4 | High when open |
 | Panel clock, data and strobe | PB7 clock, PB11 data, PB10 strobe | Three-wire link, LSB first, active-low strobe |
-| Local controls | PB14 power, PB15 mode | Active-low inputs, mode tap wakes a dark display |
+| Local controls | PB14 power, PB15 mode | Active-low inputs. A Mode tap wakes a dark display. A 7 s hold unlocks the keys. |
 | Buzzer | PB1 | TIM3 CH4, AF1 |
 | EEPROM | PB8 SCL, PB9 SDA | I²C1 AF1, address `0x50`, 16-bit memory address |
 | Climate sensor | PF6 SCL, PF7 SDA | I²C2 fixed-function route, address `0x44` |
@@ -49,9 +49,31 @@ panel, contact, fan and climate frame validation. The
 report timing separately from the pin map.
 
 Physical qualification also needs connector tracing, signal levels, fan
-command and feedback scaling, and stop timing. The passive profile provides
-simulation routing. Loader entry, installation, backup and stock restore
+command and feedback scaling, and stop timing. This profile runs in simulation
+only. Loader entry, installation, backup and stock restore
 require separate evidence.
+
+## Child lock and filter records
+
+With synthetic settings in CortexSim, application 0058 wrote the lock
+to `0x15` and started unlocked on the next boot. It also cleared `8:1`
+while Mode was still held at 7.3 s, leaving power off and Auto selected.
+The [Xiaomi FAQ, Product Usage Q4 and Q12](https://www.mi.com/global/support/faq/details/KA-691592/)
+describes the 7 s unlock and clearing the lock on a power cycle.
+The candidate [restores the lock](../mcu/crates/purifier-storage/src/segmented.rs)
+with valid preferences. Only the radio can enable it. A [7 s Mode hold](PANEL_INPUT.md#3c-and-4-lite)
+unlocks without starting the fan or changing mode. Release has no further
+effect. The rear display button remains unmapped. Local reset combinations
+remain unimplemented.
+
+The [filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs)
+holds little-endian seconds at `0x0d–0x10`. With synthetic counters the
+reference computes the remaining percentage from whole hours over
+291 × 24 hours. `4:3` and `4:4` report whole days used and remaining.
+The filter reset action `4:1` produced one contiguous four-byte write in
+simulation. The physical EEPROM page size and behavior across `0x10`
+still require qualification. The [candidate](../sim/cortexsim/tests/segmented/storage.rs)
+reads the record back after writing.
 
 ## Particle UART evidence
 

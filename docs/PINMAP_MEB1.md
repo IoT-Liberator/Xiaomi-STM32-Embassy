@@ -3,7 +3,7 @@
 [Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_MB3.md) · [4](PINMAP_MB5.md) · [4 Pro](PINMAP_VB4.md) · [Smartmi](PINMAP_ZA1.md)
 
 **`zhimi.airp.meb1` · stock MCU 0057 · application vectors `0x08008000`.**
-The original configures 36 GPIOs (confirmed). All 19 alternate functions match the
+The original configures 36 GPIOs. All 19 alternate functions match the
 STM32F412RE HAL. The package marking remains unverified.
 
 PB3 and PC11 drive the UV lamp and the plasma stage. They are high only
@@ -102,7 +102,8 @@ belongs to the backlight pin pair.
   has only been simulated on this bus. No fitted gas sensor has been identified.
   All addresses here are seven-bit values.
 - The [SSD1327-compatible OLED](DRIVER_OLED.md) uses SPI2 mode 0 at
-  2.25 MHz, blocking TX in Rust. The reset pulse is on PB14.
+  2.25 MHz. The [Rust driver](../mcu/boards/purifier-boards/src/drivers/oled.rs)
+  sends via DMA1 stream 4. The reset pulse is on PB14.
   PC6 selects commands or data. These two pins exchange roles relative to the 3H.
 - The stock air-quality light uses three channels at 100 Hz, the
   light behind the keys two more at 200 Hz. The buzzer also switches PA1. The color of each channel has no physical confirmation.

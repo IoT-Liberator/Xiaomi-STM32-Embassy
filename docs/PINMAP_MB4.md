@@ -40,9 +40,25 @@ records the identity and startup/reporting intervals separately from the pin map
 
 Physical qualification still needs the fitted MCU and package, board and
 connector tracing, signal levels, sensor and panel parts, fan command and
-feedback scaling, and stop timing. The passive profile describes an emulator
-target. Loader entry, installation, backup and stock restore require separate
+feedback scaling, and stop timing. The packed application runs in simulation.
+Loader entry, installation, backup and stock restore require separate
 evidence.
+
+## EEPROM and keys
+
+The [3C records](../mcu/crates/purifier-storage/src/segmented.rs) store
+buzzer, brightness, mode and Favorite RPM with a CRC per field. Child lock
+is volatile. The application starts off and leaves the original power
+record alone. It does not initialize an erased EEPROM. The original
+application may start powered on if its saved request remains set.
+
+The [filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs)
+at `0xe0` contains four little-endian bytes of minutes followed by the
+little-endian CRC-16/XMODEM of those bytes. With synthetic records in
+simulation, `4:3` reports whole hours and `4:1` rounds the percentage
+remaining over 3,500 h to the nearest integer. The [candidate](../mcu/apps/purifier/src/filter_usage.rs)
+keeps wear in RAM when the CRC fails. The combined [Power/Mode key](PANEL_INPUT.md#3c-and-4-lite)
+differs from the separate keys on mb4a.
 
 ## Particle UART evidence
 

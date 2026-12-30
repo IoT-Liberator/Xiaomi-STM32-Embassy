@@ -5,7 +5,7 @@
 The [shared renderer](../mcu/crates/ui/src/ui.rs) draws into one 128 × 96
 frame with 16 gray levels. `Ui::render` returns the brightness for the
 visible layer. The [panel service](../mcu/crates/ui/PANEL.md)
-sends changed frames and handles display recovery. All five profiles use
+sends the changed region over SPI2 DMA and handles display recovery. All five OLED profiles use
 the same drawing code.
 
 ## Product differences
@@ -84,30 +84,32 @@ The [main screen](UI_GALLERY.md#readings) has PM2.5 in large digits, a bar of
 four segments, and below the line temperature, relative humidity, Wi-Fi and the
 symbol of the mode. The icons beside the PM2.5 label show the ionizer, plasma or
 UV while they are on, and the child lock. Dashes replace the PM2.5 digits when
-PM2.5 is unavailable. The bar uses the first available reading among COARSE,
-TVOC, PM10 and PM2.5, in that order. When gas controls Auto,
-the [gas demand bar](UI_GALLERY.md#cooperative-auto-and-source-inspection) takes priority. A fresh H44 index takes precedence
-because it can raise Auto demand. TVOC can still appear after the index
-expires or when another sensor is installed. The [numeric PM10 field](MIIO_EXTENSIONS.md#particle-readings)
-remains independent of the bar. The bar disappears when all four are unavailable. Only H42 currently
-supplies qualified PM10 mass. A valid particle frame clears the previous
-COARSE or PM10 value when it lacks that channel.
+PM2.5 is unavailable. The [local bar](../mcu/crates/ui/src/panel/product.rs)
+uses the first available reading among the H44 coarse index, the local gas
+index, H42 PM10 and PM2.5. It disappears when none is available. The
+[numeric PM10 field](MIIO_EXTENSIONS.md#particle-readings) stays separate.
+A valid particle frame clears the previous COARSE or PM10 value when it
+lacks that channel.
 
 An opted-in [cooperative Auto session](EXTERNAL_AIR.md#selection-resources-and-verification)
-can show effective PM2.5 and the source that determines Auto demand. The
-source presentation uses the shared OLED renderer. The ordinary local
-sensor properties continue to report measurements from the purifier itself.
+can show effective PM2.5 and the source that determines Auto demand.
+When an external sensor sets the request, the [Auto view](../mcu/crates/ui/src/panel/sources.rs)
+selects the winning pollutant for the bar. When gas wins, local or external,
+the [gas demand bar](UI_GALLERY.md#cooperative-auto-and-source-inspection)
+shows the requested speed as a fraction of the allowed maximum. The
+ordinary sensor properties continue to report local measurements.
 
 | Bar | Segments 1–4 |
 |---|---|
 | PM2.5 | Up to 35, 75, 150 µg/m³ and above, with 3 µg/m³ hysteresis |
 | PM10 | Up to 35, 75, 150 µg/m³ and above |
 | COARSE | [Coarse index](DRIVER_PMS.md#h44-secondary-channel) up to 8, 24, 41 and above |
-| TVOC | [Gas reading](../mcu/crates/product-inputs/src/gas.rs) up to 60, 300, 400 and above |
+| TVOC, local index | [Gas index](../mcu/crates/product-inputs/src/gas.rs) up to 60, 300, 400 and above |
+| TVOC, gas driving Auto | Up to 25%, 50%, 75% and 100% of the speed ceiling, before ramping |
 
-These four-segment boundaries are specific to the OLED. The AQI lamps,
-filter wear and default Auto use the shared six-band
-[air-quality boundaries](MIIO_PARITY.md#additional-product-properties).
+These four-segment boundaries are specific to the OLED. Lamps and filter
+wear use [local air quality](MIIO_PARITY.md#additional-product-properties).
+[Auto](AUTO_CURVE.md) interpolates between six speed targets.
 Temperature is converted from tenths of a degree Celsius and rounded once to whole
 degrees in the chosen unit. Humidity is rounded to a whole percent.
 

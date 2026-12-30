@@ -1,8 +1,10 @@
 # 3H startup after the stock bootloader
 
 The [application scenarios](SIMULATION.md#where-does-the-bootloader-run) start
-at application vectors on all five boards. This page follows the 3H from a
-loader call. For the other boards see [backup-register startup](FAULT_STOP.md#elite-4-4-pro-and-smartmi).
+at the application vectors on all eight purifier profiles. This page follows
+the 3H from a loader call. See [backup-register startup](FAULT_STOP.md#elite-4-4-pro-and-smartmi)
+for the other OLED profiles and [SRAM remapping](FAULT_STOP.md#3c-and-4-lite)
+for the segment panels.
 The 3H hand-off state is described in [STOCK_BOOTLOADER.md §4.3](STOCK_BOOTLOADER.md#43-hand-off-to-the-application).
 The bootloader selects the vector table at the head of the slot image (`VTOR = 0x0800C200`) and calls its reset
 entry with interrupts enabled, four interrupt lines enabled, SysTick running, the system clock on PLL, several
@@ -19,11 +21,12 @@ therefore a start-up-only table ([slot entry](../mcu/apps/purifier/src/boot/slot
 | SVCall, DebugMonitor, PendSV, SysTick, all 97 external lines | `__early_mask` | `cpsid i`, return |
 | NMI and the four faults | `__early_fault` | `cpsid i`, request system reset, then park if not honoured |
 
-The fault stub reads two flash literals and writes AIRCR to request reset; the mask stub touches no memory. A left-over request therefore does what the reset entry is about to do
-anyway: it masks interrupts and resumes (PRIMASK is not part of the exception frame, so it stays set after the
-return), and the request stays pending until the clean-up disables and clears every line. This holds wherever the
-request arrives: while the bootloader executes its last instructions after selecting our table, or at our first
-instruction.
+The fault stub reads two flash literals and writes AIRCR to request reset.
+The mask stub touches no memory. It masks interrupts and resumes execution.
+PRIMASK stays set after return because it is outside the exception frame.
+A pending request stays pending until cleanup disables and clears every
+line. This applies both during the loader's final instructions after table
+selection and at the application's first instruction.
 
 The run-time vector table (`.vector_table` of `cortex-m-rt`) follows 512 bytes later, at `0x0800C400`. [Runtime startup](../mcu/apps/purifier/src/runtime/ports.rs)
 selects it after RAM initialisation. It unmasks interrupts after driver
@@ -44,8 +47,8 @@ oscillators and flash latency remain in place, the peripherals are still reset, 
 start: `__pre_init` requests a system reset with interrupts masked. The boot attempt counted before it is kept, so
 repeated failures end in the loader window after the [attempt limit](BOOT_ATTEMPT.md). The core clock would be unknown, every timer
 period derived from it wrong, and with all peripherals in reset nothing is driven. An HSE or PLL that
-fails to stop within the bound keeps its bypass or PLL configuration; the core is on HSI then and the
-firmware starts. Clock interrupts are disabled and cleared.
+fails to stop within the bound keeps its bypass or PLL configuration.
+The firmware starts with the core on HSI. Clock interrupts are disabled and cleared.
 
 The five peripheral reset registers are pulsed, then the peripheral clock enables
 are restored to their RM0402 reset values. NVIC pending bits are cleared a second
@@ -81,7 +84,7 @@ See [unit observations](UNITS.md) for handoff on a physical 3H.
 - Board host tests pin interrupt coverage, peripheral reset masks and clock interrupt masks.
 - `cargo xtask faults` and `cargo xtask pack` check the linked 3H image. The slot's table holds exactly the stubs above, the
   reset entry's first instruction is `cpsid i` and it branches to the runtime's reset code, whose first instruction is
-  the call to `__pre_init`; the run-time table starts at `RUNTIME_BASE`. Unit tests refuse a run-time handler in any
+  the call to `__pre_init`. The run-time table starts at `RUNTIME_BASE`. Unit tests refuse a run-time handler in any
   of the 113 positions, a missing mask, a different branch target and reset code that does something first.
 - The [packed slot test](../sim/stock-bootloader/application/slot.rs)
   `slot_vectors_reach_only_the_three_early_stubs` needs only the packed image.

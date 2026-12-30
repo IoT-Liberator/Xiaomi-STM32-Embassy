@@ -1,6 +1,6 @@
 # I2C buses
 
-All five boards use [one blocking master](../mcu/crates/drivers/i2c-v1/src/master.rs) for
+All five OLED boards use [one blocking master](../mcu/crates/drivers/i2c-v1/src/master.rs) for
 their controllers. The [bus driver](../mcu/boards/purifier-boards/src/drivers/i2c.rs)
 connects that master to the selected peripheral and switches the pins to GPIO
 during recovery. See the pin maps for
@@ -50,12 +50,24 @@ If the line stays low for good, the unit runs on without what is on that bus.
 [`91:3`](MIIO_EXTENSIONS.md#faults-and-identity) names the sensor and the settings
 memory. Settings that could not be read are not written over.
 
+## 3C and 4 Lite
+
+The [polling loop](../mcu/apps/purifier/src/runtime/segments/mod.rs) advances
+each STM32F0 transfer in steps. Both 3C revisions use I2C2 for the
+[settings EEPROM](DRIVER_EEPROM.md#3c-and-4-lite). 4 Lite uses I2C1 for
+storage and I2C2 for [climate](DRIVER_TH.md#polling-and-recovery).
+A failed EEPROM transfer disables writes until reboot. A climate timeout
+or NACK resets that peripheral and schedules another sample one second
+later. The OLED clock-pulse recovery sequence above does not run here.
+[Storage](../sim/cortexsim/tests/segmented/storage.rs) and [climate](../sim/cortexsim/tests/segmented/climate.rs)
+scenarios exercise these paths with simulated devices.
+
 ## Tests
 
 - [Host tests](../mcu/crates/drivers/i2c-v1/tests/master.rs) run reads of one to nine
   bytes with random delays of up to 3 ms before any register access.
 - The simulation [blocks each bus](../sim/cortexsim/tests/functions/update_and_recovery.rs)
-  of each model while it runs. The startup case holds the first bus in the
+  of each OLED model while it runs. The startup case holds the first bus in the
   model's list before loading settings. The simulation also
   [holds a line for good](../sim/cortexsim/tests/sensor_bus.rs), and stops the core in the
   middle of transfers.

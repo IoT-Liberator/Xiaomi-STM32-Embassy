@@ -1,7 +1,7 @@
 # Buzzer and identify feedback
 
 The [buzzer driver](../mcu/boards/purifier-boards/src/drivers/buzzer/mod.rs)
-configures a PWM channel and sets the period and duty on all five boards.
+configures a PWM channel and sets the period and duty on all five OLED boards.
 The [3H task](../mcu/apps/purifier/src/ui/buzzer.rs) switches a fixed pitch on
 and off under the [panel scheduler](../mcu/crates/ui/src/panel/outputs.rs).
 The other four play [sequences of notes](#elite-4-4-pro-and-smartmi).
@@ -59,15 +59,25 @@ The buzzer preference mutes all of them. On 4 and 4 Pro the child lock's tone
 sounds nevertheless. A new tone replaces the one that sounds. Faults silence it.
 The identify chirp sounds on every OLED model whatever the preference.
 
+## 3C and 4 Lite
+
+The [polled runtime](../mcu/apps/purifier/src/runtime/segments/mod.rs) uses
+TIM14 CH1 on PA7 for both 3C revisions and TIM3 CH4 on PB1 for 4 Lite.
+Accepted keys request the [shared 2445 Hz tone](../mcu/crates/profiles/src/tone.rs)
+for 100 ms when sounds are enabled. A positive `91:21` identify request
+also plays it when muted. Only the [dashes](MIIO_EXTENSIONS.md#4a-identify)
+repeat. [Panel tests](../sim/cortexsim/tests/segmented/panel.rs) observe
+simulated timer activity. Acoustic output remains unmeasured.
+
 ## Electrical output and limits
 
-The [fixed-tone output](../mcu/boards/purifier-boards/src/drivers/buzzer/fixed.rs) configures PC8 as AF3
+The 3H [fixed-tone output](../mcu/boards/purifier-boards/src/drivers/buzzer/fixed.rs) configures PC8 as AF3
 push-pull and TIM8 channel 3 in PWM mode 1. The acknowledgement targets 2445 Hz
 and the duty cycle is 50%. The timer runs at the APB2 timer clock with a
 period of `floor(clock / 2445)` ticks. Compare preload is disabled. Writing
 zero to CCR3 drives the pin low while the timer keeps running.
 
-[Fault handlers](FAULT_STOP.md) stop the fan before silencing the buzzer. A
+[OLED fault handlers](FAULT_STOP.md) stop the fan before silencing the buzzer. A
 CPU stall without a handler can leave a tone active. The [fan deadline](SUPERVISOR_DEADLINE.md)
 does not gate TIM8 or TIM14. The [simulation suite](../sim/cortexsim/tests/buzzer.rs)
 observes timer registers and pin waveforms. It cannot establish the output stage's current,

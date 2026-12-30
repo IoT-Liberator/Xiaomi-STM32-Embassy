@@ -12,6 +12,18 @@ and selected events. It has no raw key stream.
 | 4 (mb5) | PB10, PB11, PC12 active low | Power, mode, rear |
 | 4 Pro (vb4) | PB7, PB6, PB0 active low | Power, mode, rear |
 | Smartmi (za1) | PC7 active high, PC15 active low. Separate gesture receiver on USART1 PA10 | Front, rear |
+| [3C mb4](PINMAP_MB4.md) | PB14, PB13 active low | Combined power and mode, brightness |
+| [3C mb4a](PINMAP_MB4A.md) | PB13, PB14 active low | Power, mode with lock toggle |
+| [4 Lite](PINMAP_RMB1.md) | PB14, PB15 active low | Power, mode with display wake |
+
+## 3C and 4 Lite
+
+The [key scanner](../mcu/apps/purifier/src/segment_keys.rs) checks the two
+inputs each pass after contact and motor supervision. It ignores releases
+under 30 ms. Opening the contact cancels held keys. A press interrupted
+by a motor stop cannot serve as a new restart request. On 4 Lite a
+seven-second Mode hold can unlock while still pressed. See the
+[gesture table](PANEL_INPUT.md#3c-and-4-lite) and the [panel scenarios](../sim/cortexsim/tests/segmented/panel.rs).
 
 ## 3H sampling and debounce
 
@@ -66,5 +78,5 @@ qualifier. Disabling gestures clears the decoder and the pending repeat count.
 
 The [button and touch scenarios](../sim/cortexsim/tests/key_sampling.rs)
 exercise the 3H path. [Product tests](../mcu/crates/ui/tests/product_keys.rs)
-cover timing and actions for the other boards. Electrical polarity and timing
+cover timing and actions for the other OLED boards. Electrical polarity and timing
 on those boards still require physical verification.

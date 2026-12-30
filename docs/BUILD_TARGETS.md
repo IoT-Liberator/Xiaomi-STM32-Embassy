@@ -71,4 +71,5 @@ for the host and probe builds.
 The [ESP32 repository](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
 owns the Matter and Wi-Fi targets. Its model catalog does not select the
 MCU firmware here. The [two-processor setup](END_TO_END_SIMULATION.md)
-pairs the builds of all five boards with the companion, at the MCU revision it pins.
+pairs the five OLED profiles with the companion at its pinned MCU revision.
+The [segment scenarios](../sim/cortexsim/tests/segmented.rs) here use a synthetic radio.

@@ -18,10 +18,11 @@ climate data and CRC recovery separately from the OLED MIIO paths below.
 | [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | SHT4x single shot | 10 ms | `3:7` / `3:1` |
 | [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | SHT4x single shot | 10 ms | `3:7` / `3:1` |
 | [Smartmi](PINMAP_ZA1.md) | I2C2 PB10/PB11 | SHT3x periodic | Fetch after startup | `3:8` / `3:7` |
+| [4 Lite](PINMAP_RMB1.md) | I2C2 PF6/PF7 | SHT4x single shot | 10 ms | `3:7` / `3:1` |
 
 These buses run at 100 kHz. The protocols identify compatible command sets.
-Exact part markings of the last four are unverified. The 4 Pro's has given readings
-on a unit.
+The 4 Pro has given readings on a unit. Exact component markings outside
+the 3H remain unverified.
 
 ## Conversion rules
 
@@ -32,7 +33,7 @@ zero. SHT4x humidity is clamped to 0…1000 after conversion.
 | --- | --- | --- |
 | [SHT3x](../mcu/crates/drivers/sht3x/src/lib.rs) | `t * 1750 / 65535 - 450` | `h * 1000 / 65535` |
 | [SHT4x](../mcu/crates/drivers/sht4x/src/lib.rs) Elite | `(((t * 21875) >> 13) - 45000) / 100` | `(((h * 15625) >> 13) - 6000) / 100` |
-| SHT4x 4 and 4 Pro | `(t * 1750 - 450 * 65535) / 65535` | `(h * 125 / 65535 - 6) * 10` |
+| SHT4x 4, 4 Pro and 4 Lite | `(t * 1750 - 450 * 65535) / 65535` | `(h * 125 / 65535 - 6) * 10` |
 
 The SHT3x and the 4 family SHT4x decoders reject either raw word equal to
 `0xFFFF`. Elite keeps CRC-valid full-scale readings. The [MIIO adapter](../mcu/crates/link-service/src/host_link/property_state.rs)
@@ -59,10 +60,19 @@ The bus is [shared](../mcu/apps/purifier/src/runtime/shared_bus.rs) with the EEP
 The original v17 uses the same commands,
 omits CRC validation and computes humidity in whole percent.
 
-All five profiles retain the last valid pair for less than five seconds.
+All five OLED profiles retain the last valid pair for less than five seconds.
 At expiry both values become unavailable and bit 3 of [`91:3`](MIIO_EXTENSIONS.md)
 is set, including when no valid pair has arrived since boot. A fresh pair
 clears the bit. Climate readings do not set fan demand.
+
+The [4 Lite polling adapter](../mcu/apps/purifier/src/runtime/segments/climate.rs)
+sends `FD`, waits 10 ms and reads six bytes. Its `3:7` and `3:1` fields
+carry whole degrees Celsius and whole percent RH. A bad CRC, NACK or
+transfer timeout clears both fields immediately, including the pair on
+the [local source page](EXTERNAL_AIR.md#reads-and-errors). The next measurement starts one second
+later. Bit 3 of `91:3` uses five seconds since the last valid sample or
+boot. The [climate scenarios](../sim/cortexsim/tests/segmented/climate.rs)
+exercise loss, recovery and display range. Both 3C profiles omit this fault.
 
 ## Optional gas measurements
 

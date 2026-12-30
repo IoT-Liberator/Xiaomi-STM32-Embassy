@@ -74,8 +74,9 @@ sequenceDiagram
 | `0x1E` | Software version | `11 01 1E D0` | — | 13 ASCII bytes, for example `PM V1.26.5.28` |
 | `0x1F` | Serial number | `11 01 1F CF` | — | 10 bytes = five big-endian 16-bit numbers |
 
-The command table describes the sensor protocol. Automatic operation uses only the three Cubic identity reads. A calibration write
-would change the sensor’s reported PM1.0, PM2.5 and PM10. Even a read can interrupt the H43 stream.
+The table describes the PM2008M-M protocol. The driver uses three Cubic
+reads for version, serial number and calibration, then [requests H43 Wake](DRIVER_PMS.md#recovery-and-sleep).
+It never writes calibration. Even a read can interrupt the H43 stream.
 
 The manual’s serial example `00 00 00 7E 09 07 07 0E 0D 72` decodes to 0, 126, 2311, 1806, 3442, printed as
 "126 2311 1806 3442".
@@ -137,7 +138,7 @@ stateDiagram-v2
 | Observation | Result on the bench sensor |
 | --- | --- |
 | Stream | Spontaneous 32-byte frames beginning `43 4D 00 1C` |
-| Measurements | Equal CF=1 and atmospheric PM2.5, maximum 2300 µg/m³. PM1.0, PM10 and particle counts were unconfirmed. |
+| Measurements | Bytes 6–7 and 12–13 repeated the same PM2.5 reading. The largest observed value was 2300 µg/m³. PM1.0, PM10 and particle counts remain unconfirmed. |
 | Version, serial and coefficient | Answers to `0x1E`, `0x1F` and `0x07`. The observed version was `PM V3.01.1.01` and the coefficient was 115. |
 | Full measurement `0x0B` | `11 02 0B 07 DB` repeatedly returned `16 02 0B 07 D6`. The checksum is valid but there is only one byte of data. The 52-byte PM2008M-M payload is absent. |
 | Stream recovery | A one-second low pulse on 3H PA15 restored streaming after the first request. The exact electrical function of that line remains uncertain. |

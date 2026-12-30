@@ -2,8 +2,9 @@
 
 The MCU and a compatible host use ordinary MIIO lines for pairing, identify,
 diagnostics, additional sensor readings and conditional controls. **Service 91**
-is shared by the five OLED [profiles](PURIFIER_PROFILES.md). The three
-segment panel profiles offer a [smaller set of properties](#segment-panel-profiles).
+is available on [all eight profiles](PURIFIER_PROFILES.md). The five OLED
+profiles use the table below. The three segment panel profiles offer a
+[smaller set of properties](#segment-panel-profiles).
 Which values are available depends on the application, the installed
 sensor and the current readings. Read the capabilities after [probing](#2-probe-and-reconnect).
 
@@ -13,7 +14,7 @@ See [the UART session](LINK_SERVICE.md) for line framing and timing,
 
 ## Applicability
 
-The table lists the [application](../mcu/apps/purifier/) features by board. **R** means GET, **W** means SET and **N** means change notification
+The table lists the [application](../mcu/apps/purifier/) features by OLED board. **R** means GET, **W** means SET and **N** means change notification
 to an extended host. A dash means the application supplies no value or action.
 Properties and events have separate namespaces.
 
@@ -54,36 +55,40 @@ extension even when the application supplies no matching data.
 ### Segment panel profiles
 
 The 3C mb4, 3C mb4a and 4 Lite rmb1 applications implement this subset.
-All table entries support direct GET. Column **N** identifies fields eligible for
-change reports while the probe is active. Like the OLED targets, these
-profiles reannounce available PM1.0 and PM10 on a new session or after
-a measurement gap, even if the numeric values are unchanged. Poll the
-capability mask and GET the individual fields to detect loss.
+They use the [numeric link](../mcu/apps/purifier/src/miot/mod.rs). A probe
+enables change reports even when the 4 Lite suppresses factory traffic
+offline. The [report plan](../mcu/apps/purifier/src/miot/telemetry.rs)
+reannounces available PM1.0 and PM10 on a new session or after a measurement
+gap, even for equal values. Poll the mask and individual fields to detect loss.
 
-| Property | N | Value |
+| Property | Access | Value or effect |
 |---|---|---|
-| `91:1` | — | Version 1. GET enables the extension reports. |
-| `91:2` | — | Dynamic mask. Value 4 indicates available PM1.0 or PM10. Value 8 indicates available sensor fan data. Bit 256 advertises cooperative Auto. |
-| `91:3` | — | Application faults |
-| `91:4` | — | Length and CRC of the padded application after the background scan |
-| `91:5` | — | Firmware version and build identifier |
-| `91:10` | Yes | PM1.0 compatibility field when available |
-| `91:11` | Yes | PM10 compatibility field when available |
-| `91:12` | — | Particle sensor fan word when available |
-| `91:13` | — | Cubic serial when identification succeeds |
-| `91:14` | — | Detected UART frame kind, `"H42"`, `"H43"` or `"H44"` |
-| `91:15` | — | H44 coarse index when available, unitless |
+| `91:1` | R | Version 1. GET enables extension reports |
+| `91:2` | R | Base mask 322 (2 + 64 + 256). [Sensor flags](#capability-bits) add 4, 8 or 16 |
+| `91:3` | R N | [Fault mask](#faults-and-identity). Only 4 Lite has a climate sensor |
+| `91:4` | R | Length and CRC-32 of the padded application after the background scan |
+| `91:5` | R | Firmware version and build identifier |
+| `91:7` | R | Reset cause only, e.g. `"3,-,-"` for watchdog |
+| `91:10`, `91:11` | R N | Local PM1.0 and PM10 compatibility fields |
+| `91:12` | R | Particle sensor fan word when available |
+| `91:13` | R | Cubic serial when identification succeeds |
+| `91:14` | R | Detected frame kind, `"H42"`, `"H43"` or `"H44"` |
+| `91:15` | R | H44 coarse index when available, unitless |
+| `91:21` | W | [Identify](#4a-identify) with three blinking dashes and one key tone |
+| `91:30` | R N | Auto and Sleep curves, generation and current demand |
+| `91:31–33` | W | [Curve and conditional writes](#5-curves-and-conditional-settings) without Manual mode |
+| `91:50` | R | Three external slots, `"010318303c3f01"` after probing. Request this field alone |
+| `91:51–58` | R or W | [Private air verbs](EXTERNAL_AIR.md) |
+| `91:60` | R | Auto policy revision 2 |
 
-[Cooperative Auto](EXTERNAL_AIR.md) has one external slot on these boards.
-Use the private air verbs for source operations. Source pages on the display
-(`91:59`) and the diagnostic ring are unavailable. GET `91:60` reports the policy.
+The MCU ID (`91:6`) is unavailable. The pinned STM32F0 simulation models
+flash size without a validated unique ID. These boards have no local gas fields
+(`91:16–17`), pairing page or window (`91:20`), particle diagnostic buffer
+(`91:40–46`) or source pages (`91:59`). The panel shows local readings.
 
-Poll replies renew
-the probe for 3 s. Once it expires, the host must read `91:1` again to
-receive new extension notifications. The app supplies these fields through
-its [numeric properties](../mcu/apps/purifier/src/miot/mod.rs) and adds them
-to its [report plan](../mcu/apps/purifier/src/miot/telemetry.rs) only after
-the probe.
+Each timely `down` reply renews the probe for 3 s. Expiry closes the air
+session. Read `91:1` again to resume reports and open a fresh session before
+registering sources. See the [segment exchange](LINK_SERVICE.md#segment-panel-exchange).
 
 ## 1. Wire format
 
@@ -91,7 +96,7 @@ Use the usual CR-terminated MIIO lines. On the wire, `91:2` becomes
 `91 2`. A GET result contains service, property, status and a value on
 success. A SET result omits the value. The following two independent
 exchanges read the base capability mask and a clear fault mask, then
-request three seconds of identify feedback.
+request three seconds of identify feedback on an OLED profile.
 
 ```text
 get_down
@@ -110,12 +115,12 @@ ok
 | Code | Meaning |
 |---:|---|
 | 0 | Accepted or value follows |
-| -4001 | Unknown property on GET |
+| -4001 | Unknown GET on OLED. [Segment profiles](MIIO_PARITY.md#3c-and-4-lite) use different unknown-property codes |
 | -4002 | Read-only property on SET |
 | -4003 | Unknown SET or unsupported operation |
 | -4004 | Missing reading, unavailable state or GET of a write-only property |
 | -4005 | Invalid type, format, range or QR capacity |
-| -4006 | Stale generation, revision or starting state |
+| -4006 | Stale generation, revision or starting state. On segment boards this includes a conditional start during a contact or motor inhibit |
 
 The [line parser](../mcu/crates/miio-device/src/line.rs) retains only the
 first quoted SET value in a batch. Send text writes separately. The retained
@@ -138,7 +143,9 @@ An accepted GET containing `91:1` arms the MCU. A host receiving an unsupported
 version, a negative result, `error` or no reply should continue with the
 [ordinary MIIO profile](MIIO_PARITY.md). The stock 3H v17 MCU returns
 `result 91 1 -4001`. Direct GET and SET requests are parsed even before the
-probe. Unsolicited reports and commissioning requests go only to an extended host.
+probe. The [private air session](EXTERNAL_AIR.md) requires a successful probe.
+Unsolicited extension reports and commissioning requests go only to an
+extended host.
 
 On OLED profiles, after 3 s without a reply to `get_down`, the MCU no longer counts the host as extended, restarts the
 profile's identity sequence and cancels pending pairing display and identify
@@ -156,30 +163,32 @@ Check `91:3` and refresh `91:2` if a sensor becomes stale.
 
 ### Capability bits
 
-[HostLink::build_property_state](../mcu/crates/link-service/src/host_link/property_state.rs) builds the mask from
-the current snapshot. With a ready curve and no sensor fields the OLED value is **483** (1 + 2 + 32 + 64 + 128 + 256).
+The [OLED link](../mcu/crates/link-service/src/host_link/property_state.rs)
+and [segment link](../mcu/apps/purifier/src/miot/mod.rs) build the mask from
+the current snapshot. With a ready curve and no sensor fields the OLED
+value is **483** (1 + 2 + 32 + 64 + 128 + 256) and the segment value is **322**.
 
 | Mask value | Meaning | Availability |
 |---:|---|---|
-| 1 | Pairing display | All five, subject to the available pages |
-| 2 | Curve commands `91:31` and `91:32` supported | All five once the speed table is ready. Earlier writes return `-4003`. |
+| 1 | Pairing display | OLED only, subject to the available pages |
+| 2 | Curve commands `91:31` and `91:32` supported | All eight profiles once the speed table is ready. Earlier writes return `-4003`. |
 | 4 | PM1.0 or PM10 available | Fresh H42 or H44 frame |
 | 8 | Particle sensor fan reading | Fresh H42 frame |
 | 16 | Particle sensor serial | Identified H43 sensor |
-| 32 | Timer-only pairing window | All five |
-| 64 | Identify | All five |
+| 32 | Timer-only pairing window | OLED only |
+| 64 | Identify | All eight profiles |
 | 128 | [Particle diagnostics](PARTICLE_DIAGNOSTICS.md) | All five OLED profiles, independent of sensor presence and TX permission |
-| 256 | [External measurements](EXTERNAL_AIR.md) | Five OLED profiles. The bit alone never enables participation. |
+| 256 | [External measurements](EXTERNAL_AIR.md) | All eight profiles. Read `91:50` for capacity. The bit alone never enables participation. |
 
-Typical values are 495 for H42, 499 for H43 after
-identification and 487 for H44. A stale sample removes the reading-dependent
+Typical masks on OLED and segment panels respectively are 495 and 334 for
+H42, 499 and 338 for an identified H43, and 487 and 326 for H44. A stale sample removes the reading-dependent
 flags. A cached serial is hidden as soon as the frame header or version byte differs from the
 identified sensor. A confirmed replacement or MCU restart clears the old identity.
 
 ### Particle readings
 
 H42, H43 and H44 refer to the first UART header byte (`42`, `43` or `44` hex).
-All five boards export [sensor words 0 and 2](../mcu/crates/drivers/pms/src/lib.rs)
+All eight profiles export [sensor words 0 and 2](../mcu/crates/drivers/pms/src/lib.rs)
 as `91:10` and `91:11`. H42 supplies CF=1 PM1.0 and PM10 in µg/m³. H44
 retains the mapping for compatibility, with a provisional mass interpretation.
 H42 also supplies word 3 as the sensor fan
@@ -192,12 +201,12 @@ then survives silence and changes on the first valid frame of another kind.
 Three consecutive frames with a new header or version confirm a replacement for H43 identification.
 A different header immediately hides the H43 serial. The measurement
 fields `91:10`, `91:11`, `91:12` and `91:15` expire five seconds after
-the last valid frame, including during sensor sleep and warm-up. A valid
+the last valid frame, including during scheduled sleep and warm-up. A valid
 frame without a measurement also makes that field unavailable. Some factory
 PM2.5 properties keep their last reading through the
 [scheduled hold](DRIVER_PMS.md#frame-and-freshness).
 
-All five return the [H44 index](DRIVER_PMS.md#h44-secondary-channel) on
+All eight profiles return the [H44 index](DRIVER_PMS.md#h44-secondary-channel) on
 `91:15`. A different header or five seconds without a valid frame makes
 the value unavailable (`-4004`), even during a radio hold. This read-only
 extension adds no notifications and leaves the `91:2` bit mask unchanged.
@@ -226,17 +235,19 @@ radio values. Local PM2.5 comes from the same
 [The fault mask](../mcu/crates/link-service/src/modes_and_faults.rs) combines independent
 conditions. Bit 0 indicates stall backoff, bit 1 a latched motor stop, bit 2
 stale PM data and bit 3 stale [temperature or humidity](DRIVER_TH.md).
-Climate and particle samples have a 5 s freshness limit. The polling
-boards [retain particle readings](DRIVER_PMS.md#frame-and-freshness)
-through scheduled sleep and warm-up. Bit 5 is an unreadable or
-unrecognized settings EEPROM. Door and grille states are
-separate. No other bits are currently populated.
+Climate and particle samples have a 5 s freshness limit. Some OLED profiles
+[retain radio readings](DRIVER_PMS.md#frame-and-freshness) during scheduled
+sleep and warm-up. Bit 5 indicates a settings EEPROM fault. Door and grille
+states are separate. On segment boards the supervisor uses zero retries,
+so a stall latches directly without backoff. Both 3C profiles omit bit 3.
+Invalid preferences or failed EEPROM transfers can set bit 5 independently
+of the [filter record](DRIVER_EEPROM.md#3c-and-4-lite).
 
 | Property | Quoted result | Source |
 |---|---|---|
 | `91:4` | `"<decimal length>,<8 hex digits>"` | 3H: from the running [slot](IMAGE_FORMAT.md). Others: the program in the [transfer file](IMAGE_FORMAT.md) with its padding, without the checksums of the file |
 | `91:5` | `"<major>.<minor>.<patch>+<8 hex digits>"` | Version of the running image on 3H if it is signed, otherwise the package version with the first eight digits of the commit. Zero when tracked files have changed or Git cannot supply the commit |
-| `91:6` | 24 lower-case hex digits | 96-bit MCU ID |
+| `91:6` | 24 lower-case hex digits | 96-bit MCU ID on OLED profiles only |
 
 The [3H slot reader](../mcu/boards/purifier-boards/src/boot/slot_identity.rs) checks that
 the stored length fits the slot and the CRC is nonzero. It returns these
@@ -246,8 +257,10 @@ uses a recognized `MSIG` block with a matching length. A host can compare
 
 ### Last stop
 
-`91:7` is read-only. All five models return `"<cause>,<step>,<stop>"`.
+`91:7` is read-only. OLED profiles return `"<cause>,<step>,<stop>"`.
 The cause describes the current start. Step and stop describe the previous run.
+3C and 4 Lite report `"<cause>,-,-"` from [reset flags](../mcu/apps/purifier/src/runtime/segments/boot.rs).
+They retain a motor latch separately.
 
 | Field | Values |
 |---|---|
@@ -320,16 +333,24 @@ feedback screens, including when power or brightness is off. Update, fault, door
 pairing pages retain their own brightness. Fan demand and mode stay unchanged.
 
 3H requests one [chirp](DRIVER_BUZZER.md) at the start even with key sounds
-disabled, except during MCU update hold. The other models play their key [tone](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi) in the same way. The host tracks remaining time locally. GET returns `-4004`.
+disabled, except during MCU update hold. The other OLED models play their key
+[tone](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi) in the same way. The host
+tracks remaining time locally. GET returns `-4004`.
+
+The [segment renderer](../mcu/apps/purifier/src/segment_display.rs) alternates
+three dashes with a blank frame every 500 ms, even in standby. An open contact
+or latched stall takes priority over the pattern. A positive SET requests one
+[key tone](DRIVER_BUZZER.md#3c-and-4-lite) regardless of the buzzer setting.
+After 3 s without a poll reply identify ends.
 
 ## 5. Curves and conditional settings
 
-The [curve](AUTO_CURVE.md) runs locally on all five OLED models once
+The [curve](AUTO_CURVE.md) runs locally on all eight profiles once
 the speed table is ready. Field 5 of `91:30` then reads 1. The controller
 forgets custom parameters at restart. Check the Auto and Sleep revision
 fields independently. Zero means the local default, even with field 5 set.
 `curve_target` and `ramp_cmd` use whole fan-clock Hz on 3H and nominal RPM
-on the other OLED models.
+on the other profiles.
 
 All four records use quoted comma-separated decimal fields. `-` denotes an
 absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,
@@ -354,7 +375,9 @@ absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,
   A start (`start=1`) requires power off and increments the generation.
 - `91:33` applies power and/or mode when the generation matches. At least
   one of those fields must be present. This handler is independent of the
-  curve capability. Smartmi rejects Manual with `-4003`.
+  curve capability. Smartmi, 3C and 4 Lite reject Manual with `-4003`. On the segment
+  profiles, `91:32` and `91:33` reject a start with `-4006` while a contact
+  is open or the motor is latched.
 
 The [controller](../mcu/crates/purifier-core/src/controller.rs) increments its
 16-bit wrapping generation on every accepted ordinary power or mode request,
@@ -364,7 +387,7 @@ request and 1 for a context switch.
 
 ## 6. Panel requests
 
-[Local gestures](PANEL_INPUT.md) can issue `event_occured 91 1` to an extended host.
+On OLED boards, [local gestures](PANEL_INPUT.md) can issue `event_occured 91 1` to an extended host.
 One request can be pending. The MCU sends it up to three times, at least
 1 s apart, until `ok` (accepted) or `error` (refused). Refusal shows the
 controller-slot notice. The protocol does not distinguish reasons. On
@@ -385,4 +408,7 @@ LED until the session ends or restarts. This reports a host update. The separate
 
 The [wire tests](../mcu/crates/miio-device/tests/service91.rs) and
 [application-facing tests](../mcu/crates/link-service/tests/service91.rs) cover
-the probe, reports, replies, controls and reconnect behavior.
+the probe, reports, replies, controls and reconnect behavior. Packed
+segment scenarios check [reset cause](../sim/cortexsim/tests/segmented/protection.rs),
+[identify](../sim/cortexsim/tests/segmented/panel.rs), [curves](../sim/cortexsim/tests/segmented/curve.rs)
+and [external sources](../sim/cortexsim/tests/segmented/air.rs) against a synthetic host.

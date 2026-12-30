@@ -9,7 +9,13 @@ tests in virtual time, with synthetic peripherals and a MIIO peer. The
 [simulation guide](../../docs/SIMULATION.md) explains what they can
 establish, and [CI coverage](../../docs/CI.md) what runs automatically.
 
-[Segment panel tests](tests/segmented.rs) exercise 3C and 4 Lite. The
+[Segment panel tests](tests/segmented.rs) exercise both 3C revisions and 4 Lite.
+The [panel guide](firmware/segmented/README.md) covers the different key
+layouts, service 91, memory measurements and limits of these simulations.
+Start with [the radio](tests/segmented/radio.rs), [feedback](tests/segmented/motor.rs),
+[power and lock](tests/segmented/panel.rs) or [persistent records](tests/segmented/storage.rs).
+[AutoCurve](tests/segmented/curve.rs) checks conditional control and
+[cooperative Auto](tests/segmented/air.rs) checks source arbitration and memory use. The
 [fan and humidifier suite](tests/fan_humidifier/main.rs) exercises the other
 appliance families. Their simulation firmware shares [clock and GPIO setup](../../mcu/boards/stm32f0-wiring/peripherals/mod.rs)
 and a [polled UART](../../mcu/boards/stm32f0-wiring/peripherals/uart.rs). The reset vectors and pin
@@ -33,18 +39,21 @@ cargo xtask sim-defects               # OLED, or --only NAME, --shard 1/8
 cargo xtask sim-defects --segmented   # segment panels, or --only NAME, --shard 1/4
 ```
 
-`xtask` packs the image of the board, prints its SHA-256 and runs the scenarios on
-the unsigned [packer output](../../docs/IMAGE_FORMAT.md#signed-files). The ELF beside it gives the names of
-symbols and log messages ([`image.rs`](tests/harness/image.rs)). Options of the test program go after
+`cargo xtask sim` packs the selected image, prints its SHA-256 and runs the scenarios on
+the unsigned [packer output](../../docs/IMAGE_FORMAT.md#signed-files). The [OLED harness](tests/harness/image.rs)
+uses the ELF for symbols and log messages. The [segment harness](tests/segmented.rs)
+checks the transfer and boots its payload. Options of the test program go after
 `--`, for example `-- --nocapture`. A scenario also fails when the firmware uses a register or an address that
 the simulator does not model.
 
 ## Where to start
 
-The [suite list](../../mcu/xtask/src/sim.rs) shows which boards each test file covers.
+The [suite list](../../mcu/xtask/src/sim.rs) maps each OLED test file to
+its boards. The three segment profiles use the `segmented` suite, where
+test names must contain the selected profile as a path component.
 In [tests/](tests/) open [link.rs](tests/link.rs)
 for the first MIIO exchange, [safety.rs](tests/safety.rs) for motor interlocks
-or [curve.rs](tests/curve.rs) for the Auto speed tables. A plain test runs
+or [curve.rs](tests/curve.rs) for the Auto speed tables. A plain OLED test runs
 on every board in that suite. The `scenarios!` lists in those files map
 additional measurements to the hardware that supports them. The generated
 name carries the hardware selector, for example `mb5::auto_uses_fresh_samples_then_the_minute_mean`.
@@ -56,7 +65,7 @@ MIIO identity, property IDs, buses and motor response. A product reusing
 an existing board keeps its own identity and function table column.
 
 The [runner](tests/harness/sim.rs) advances virtual time and checks register
-accesses for all products. [Unit](tests/harness/unit.rs) exposes the common
+accesses on the OLED profiles. [Unit](tests/harness/unit.rs) exposes the common
 operations. The pinned [CortexSim](Cargo.toml) provides two board types with
 different image loaders. [Image setup](tests/harness/image.rs) loads a slot
 through `Board::from_image` or a transfer through `ProductBoard::from_transfer`.
@@ -68,8 +77,10 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 
 | Topic | What the scenarios observe |
 | --- | --- |
-| [Function coverage](tests/functions/main.rs) | Each row of the [function table](tests/functions/model_expectations.md), including absence checks and a documented reason for each gap |
-| [Startup on OLED boards](tests/startup.rs) | Vector tables, retry after a mismatched EEPROM read, fault bit and reset count. The local Auto scenario keeps the radio silent for more than a minute and verifies boot qualification without resets. Transfer images also inherit a running PLL, SysTick and a pending IRQ. |
+| [Function coverage](tests/functions/main.rs) | Each row of the [OLED function table](tests/functions/model_expectations.md), including absence checks and a documented reason for each gap |
+| [Segment panels](tests/segmented.rs) | [Local controls](firmware/segmented/README.md#local-controls), [service 91](firmware/segmented/README.md#service-91), sensors, settings, motor timing, [watchdog and restart latch](tests/segmented/protection.rs) and [update refusal](tests/segmented/operation.rs) |
+| [Startup on OLED boards](tests/startup.rs) | Vector tables, recovery from late or mismatched EEPROM reads and boot qualification after a minute with no radio replies. The four OLED transfer profiles also inherit a running PLL, SysTick and a pending timer interrupt. |
+| [OLED transfer handoff](tests/startup/interrupts.rs) | Interrupts pending at entry or during the first eight instructions, inherited priority masks and grouping. The simulated loader must cover the interval before the first instruction. |
 | [3H startup](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Slot vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
 | [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss and extension renegotiation, [service 91](../../docs/MIIO_EXTENSIONS.md), door events and stall mask |
 | [Auto and Favorite](tests/curve.rs) | PM2.5 samples, settling time and measured clock in [one comparator](tests/curve/speeds.rs), [custom curves](../../docs/AUTO_CURVE.md), restored speeds |
@@ -82,7 +93,7 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 | [Particle exchange](tests/particles/dialogue.rs) and [diagnostic access](tests/particles/diagnostics.rs) | Shared UART peer, H43 response timing, calibration and fallback on eight profiles, service 91 capture and TX refusal on five OLED profiles |
 | [Active diagnostics](firmware/particle-diagnostics/README.md) | Explicit temporary authorization in an isolated SRAM probe with simulated time and UART inputs |
 | [Settings](tests/settings_memory.rs), [saved power](tests/link/start_and_link.rs), [filter](tests/filter.rs) | Two-pass reads, foreign images, EEPROM retention, [filter](../../docs/FILTER_LIFE.md) use and tag changes on all five boards |
-| [Panel](tests/display.rs), [keys](tests/key_sampling.rs), [gestures](tests/gestures.rs), [buzzer](tests/buzzer.rs) | [Pixel comparisons](../golden/ui/), brightness, panel startup, local fault recovery, lock, buzzer at fault and update entry, network reset |
+| [Panel](tests/display.rs), [keys](tests/key_sampling.rs), [gestures](tests/gestures.rs), [buzzer](tests/buzzer.rs) | [Pixel comparisons](../golden/ui/), brightness, panel startup, [touch interrupts](tests/display/touch.rs), local fault recovery, lock, buzzer at fault and update entry, network reset |
 | [Loader flag](tests/update/slot_flag.rs), [flash mark](tests/update/page_mark.rs), [update handoff](tests/update/handover.rs) | Stop before update, marker or flag, reset and recovery when the handoff stalls |
 | [Elite file receiver](tests/update/receiver.rs) | Whole, damaged, interrupted and repeated transfers, with the marker only after a complete valid image |
 | [Transfer boot](tests/transfer_boot.rs) | Watchdog, inherited RAM, failed-start records and loader handover on transfer boards, plus the 4 Pro Wi-Fi supply |

@@ -43,8 +43,11 @@ shows where the original firmware starts in the private startup test.
 | 3C · `mb4a` | [3C mb4a](PINMAP_MB4A.md) | [mb4a.rs](../mcu/boards/purifier-boards/src/board/mb4a.rs) | Application at `0x08002000` |
 | 4 Lite · `rmb1` | [4 Lite](PINMAP_RMB1.md) | [rmb1.rs](../mcu/boards/purifier-boards/src/board/rmb1.rs) | Application at `0x08002000` |
 
-The two 3C profiles and 4 Lite use passive pin maps and boot at application
-vectors in the [Cortex-M0 scenarios](../sim/cortexsim/tests/segmented.rs).
+Both 3C revisions and 4 Lite boot from the packed application vectors in
+the [Cortex-M0 scenarios](../sim/cortexsim/tests/segmented.rs). The
+[segment panel guide](../sim/cortexsim/firmware/segmented/README.md)
+describes their key layouts, sensor inputs and simulated radio. These tests
+use a synthetic host and do not establish ESP32 or Matter interoperability.
 The [comparison matrix](../sim/comparison/README.md) covers all seven models.
 
 All seven purifiers run [purifier](../mcu/apps/purifier/src/main.rs).
@@ -77,11 +80,13 @@ the ownership boundaries for changes.
 | Climate and gas | [Temperature and humidity](DRIVER_TH.md) · [Smartmi gas processing](../mcu/crates/product-inputs/src/gas.rs) |
 | Settings and filter | [I2C buses](DRIVER_I2C.md) · [EEPROM driver](DRIVER_EEPROM.md) · [Field layouts](EEPROM_LAYOUT.md) · [RFID](DRIVER_RFID.md) · [Filter life](FILTER_LIFE.md) |
 | Panel | [Input behavior](PANEL_INPUT.md) · [Buttons](DRIVER_BUTTON.md) · [OLED transport](DRIVER_OLED.md) · [UI and fonts](UI_OLED.md) · [Segment display firmware](../sim/cortexsim/firmware/segmented/README.md) · [Buzzer](DRIVER_BUZZER.md) |
-| Serial interface | [Link service](LINK_SERVICE.md) · [MIIO properties](MIIO_PARITY.md) · [Service 91](MIIO_EXTENSIONS.md) |
+| Serial interface | [Link service](LINK_SERVICE.md) · [MIIO properties](MIIO_PARITY.md) · [Service 91](MIIO_EXTENSIONS.md) · [Cooperative Auto and external sources](EXTERNAL_AIR.md) |
 
 ## Boot and update
 
-The installation and update procedures apply only to OLED purifiers.
+Only 3H and 4 Pro are eligible for release with a matching [unit run](UNITS.md).
+Elite, 4 and Smartmi have simulated update paths. Both 3C revisions and
+4 Lite reject MCU updates and remain outside the installer.
 
 [Installation, restoration and release](INSTALL_AND_RELEASE.md) follows a file from the
 build to a unit and back to the original firmware.
@@ -92,7 +97,9 @@ mark. Elite receives and checks the file itself before writing its mark.
 The [image formats](IMAGE_FORMAT.md) show why the 3H flag address would
 overlap code or vectors on the others.
 
-- [Reset and fault policy](FAULT_STOP.md) covers all five boards.
+- [Reset and fault policy](FAULT_STOP.md) covers all eight profiles.
+  [Segment safety scenarios](../sim/cortexsim/tests/segmented/protection.rs)
+  check the watchdog and warm-reset motor inhibit on the three other profiles.
 - [3H handoff](HANDOFF.md) and [boot attempts](BOOT_ATTEMPT.md) explain
   entry through the slot vectors and the return to the loader.
 - The [3H loader suite](../sim/stock-bootloader/README.md#public-tests)
@@ -116,10 +123,10 @@ overlap code or vectors on the others.
 | Segment display | Panel that lights fixed digits and indicators. The 3C and 4 Lite applications drive it through the board's serial wiring |
 | Loader | The original program that runs first after a reset and starts the application. We never replace it |
 | Slot | On the 3H, the area of the flash that holds an application with its header |
-| Flag, mark | What the application leaves in the flash to tell the loader about an update: a [flag](UPDATE_ENTRY.md#3h-handoff) on the 3H, a [mark](UPDATE_ENTRY.md#4-4-pro-and-smartmi) on the others |
-| Healthy mark | Sustained motor supervision qualifies the start even with a silent radio. [Three failed starts](BOOT_ATTEMPT.md) trigger the board's recovery path |
+| Flag, mark | An update request stored in flash. The 3H writes a [flag](UPDATE_ENTRY.md#3h-handoff). [Elite](UPDATE_ENTRY.md#elite) and the [other OLED transfer boards](UPDATE_ENTRY.md#4-4-pro-and-smartmi) write a mark |
+| Healthy mark | On OLED boards, sustained motor supervision qualifies the start even with a silent radio. [Three failed starts](BOOT_ATTEMPT.md) trigger the board's recovery path |
 | Latch | A motor fault that stays until somebody clears it at the unit |
-| Gate, deadline | The [timer that stops the fan's clock](SUPERVISOR_DEADLINE.md) when the motor task does not come round in time |
+| Gate, deadline | On OLED boards a [timer gate](SUPERVISOR_DEADLINE.md) stops the fan clock if motor supervision is late. [3C and 4 Lite](FAULT_STOP.md#3c-and-4-lite) use a SysTick interrupt and a separate watchdog |
 | Curve | [AutoCurve](AUTO_CURVE.md): fan speed as a continuous function of PM2.5, instead of steps |
 | Coarse index | A number of some particle sensors for larger particles. It has no unit and is not PM10 |
 | Stand-in | A small program of ours that behaves like an original one, so that [tests](../sim/standin/README.md) need no original file |

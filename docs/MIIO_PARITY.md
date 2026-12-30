@@ -8,8 +8,7 @@ share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables say what th
 firmware of each model answers. [Where the original does otherwise](#differences-from-the-original-firmware)
 is a table of its own.
 
-For the numeric 3C and 4 Lite profiles, see the
-[segment radio exchange](LINK_SERVICE.md#line-exchange) and the
+See [3C and 4 Lite](#3c-and-4-lite) for their numeric property map and
 [segment subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles).
 
 Power writes change the requested state. A latched motor fault survives power writes
@@ -20,7 +19,7 @@ Opening the door long enough to cancel a run leaves `2:2` false after closure.
 
 ## Common property lookup
 
-**R** denotes GET and **W** denotes SET. A dash means the profile has no
+The next two tables cover OLED profiles. **R** denotes GET and **W** denotes SET. A dash means the profile has no
 binding. A listed value can still be unavailable.
 
 | Field | Access | 3H (mb3) | Elite (meb1) | 4 (mb5) | 4 Pro (vb4) | Smartmi (za1) |
@@ -152,6 +151,42 @@ A bare `EU` gives 17749 and a prefixed `country_code EU` gives 0.
 Smartmi returns 1 on `13:5` and `13:7`, and 0 on `15:8` and `15:9` in
 this fixture. The meaning of `15:10–12` remains unresolved.
 
+## 3C and 4 Lite
+
+The [numeric properties](../mcu/apps/purifier/src/miot/mod.rs) below use
+the [segment radio exchange](LINK_SERVICE.md#segment-panel-exchange).
+Both 3C revisions use direct Favorite RPM. 4 Lite uses a level index.
+
+| Field | Access | 3C mb4 and mb4a | 4 Lite rmb1 |
+| --- | --- | --- | --- |
+| Power | R W | `2:1` boolean | `2:1` boolean |
+| Motor fault | R | `2:2` text `"null"` | `2:2` 2 if latched, else 0 |
+| Mode | R W | `2:4` 0 Auto, 1 Sleep, 2 Favorite | Same |
+| Favorite | R W | `9:3` 300…2200 RPM | `9:11` level 0…14 |
+| Measured RPM | R | `9:1` | `9:1` |
+| Local PM2.5 | R | `3:4` | `3:4` |
+| Humidity and temperature | R | — | `3:1` whole %RH and `3:7` whole °C |
+| Temperature display unit | R W | — | `14:1` 1 Celsius, 2 Fahrenheit |
+| [Filter life and use](FILTER_LIFE.md#3c-and-4-lite) | R | `4:1` %, `4:3` hours | `4:1` %, `4:3` days used, `4:4` days left |
+| Buzzer and child lock | R W | `6:1` and `8:1` booleans | Same |
+| Display | R W | `7:1` enable, `7:2` brightness 0…8 | `13:2` brightness 0…2 |
+| Countdown in seconds | R W | `9:4` nonnegative, ticks of 2 s | `11:4` 0…65535, ticks of 10 s |
+| Country | R W | — | `9:10` radio region. A valid SET leaves the radio's value in effect |
+
+3C reports a PM2.5 placeholder of 20 for the first 22,120 ms on mb4 and
+12,220 ms on mb4a. GET, display and control use real readings throughout.
+A 4 Lite countdown report carries the last value set. GET returns the
+remaining interval. Expiry leaves the motor request unchanged.
+
+4 Lite actions `2:1`, `9:1` and `4:1` toggle power, cycle the mode and
+reset filter use. An unknown action returns bare `result`. 3C has no
+action handler and answers `result -4006`. Unknown GETs return `-4005`
+on 3C and `-4003` on 4 Lite. When reports are enabled, both families
+use events `9:1` for a latched stall and `9:3` for an opening during a run.
+[UART tests](../sim/cortexsim/tests/segmented/radio.rs) check the reply
+forms and sequencing. The [settings map](EEPROM_LAYOUT.md#3c-and-4-lite)
+lists the persisted fields.
+
 ## Actions and events
 
 | Operation | 3H | Elite | 4 | 4 Pro | Smartmi |
@@ -166,7 +201,7 @@ this fixture. The meaning of `15:10–12` remains unresolved.
 | Event, grille opening | — | — | 9:4 | 9:4 | — |
 | Event, filter spent | 9:1 | 9:5 | 9:5 | 9:5 | 9:1 |
 
-The next-mode action follows the [local cycle](PANEL_INPUT.md). The level
+On OLED boards the next-mode action follows the [local cycle](PANEL_INPUT.md). The level
 action wraps 3 to 1. Opening events require power on and a transition while
 the link is ready. A door already open at identification does not emit an
 opening event. A motor event uses the rising edge of the latch. A spent-filter
@@ -221,6 +256,8 @@ Elite and Smartmi have a light of their own:
 | 4 Pro | Direct H44 word even for selector 1 | Uses the shared [H44 selector](DRIVER_PMS.md#h44-secondary-channel) from the first valid frame, so the index, band and Auto target can differ |
 | 3H, 4, 4 Pro | PM2.5 of an [H43 sensor](DRIVER_PMS.md#h43-identity-and-calibration) as sent | On all seven purifiers, a validated coefficient of 115 changes a raw 60 to 52. With no valid coefficient the reading stays raw. |
 | 3H, 4, 4 Pro | After a power cut the controller alone comes back switched off, with the child lock off. What the original ESP32 then does has not been seen | Comes back in its mode, with the lock as it was |
+| 4 Lite | Stores child lock but starts unlocked in simulation | Restores lock with a valid [preference group](EEPROM_LAYOUT.md#3c-and-4-lite) |
+| 3C and 4 Lite | Original application and transfer observed without a qualified loader | Rejects `update_fw` with `-5001` and never issues `set_mcu_auto_ota on` |
 | 3H | `3:6` ends at 600 | Wire limit 1000 for an [extended host](MIIO_EXTENSIONS.md), otherwise 600 |
 | Elite, 4, 4 Pro, Smartmi | An action it does not know gets an empty `result` | `-4003` |
 | Elite | Additional tag reads on `12:2`, `12:4` and `12:5` | Unmapped |
@@ -294,6 +331,8 @@ are unavailable. Action `4:1` is absent from the v17 action table and returns
 The exact repetition threshold of the stock firmware is unconfirmed.
 
 ## Result codes
+
+The table describes OLED replies. [Segment replies](#3c-and-4-lite) differ.
 
 | Result | Meaning |
 |---:|---|

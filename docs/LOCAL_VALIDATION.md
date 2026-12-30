@@ -123,7 +123,8 @@ CortexSim at the pinned revision on the first run.
 (cd mcu && XTASK_LOCKED=1 cargo xtask sim --board meb1)
 ```
 
-Substitute `mb5`, `vb4` or `za1` for `meb1` to run each other model.
+Substitute `mb5`, `vb4` or `za1` for the other OLED profiles. Use
+`mb4`, `mb4a` or `rmb1` for [segment profiles](FUNCTIONS.md#3c-and-4-lite).
 The [deliberate defects](../sim/cortexsim/README.md#deliberate-defects) run with
 `cargo xtask sim-defects` from `mcu/`.
 To reproduce a single OLED CI shard, pass `--shard 1/8` through `--shard 8/8`.

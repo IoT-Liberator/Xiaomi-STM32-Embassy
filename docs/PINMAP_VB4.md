@@ -3,7 +3,7 @@
 [Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_MB3.md) · [Elite](PINMAP_MEB1.md) · [4](PINMAP_MB5.md) · [Smartmi](PINMAP_ZA1.md)
 
 **`zhimi.airp.vb4` · stock MCU 0027 · application vectors `0x08008000`.**
-The original configures **32 GPIOs** (confirmed). U2 on the
+The original configures **32 GPIOs**. U2 on the
 [photographed AC-M15-SC_B01 rev 1.5 board](https://github.com/dhewg/esphome-miot/wiki/Xiaomi-Smart-Air-Purifier-4-Pro)
 is marked GD32F303RCT6. The marking identifies that example. The
 simulator uses STM32F103RC peripheral descriptions and a Cortex-M4F target.
@@ -24,7 +24,7 @@ the pad driver, independently of the bus bit rate.
 
 | Pin | Direction | GPIO mode | Signal | Role |
 | --- | --- | --- | --- | --- |
-| PA1 | Out | GPIO PP | `GPIO` | Particle sensor control, low = asleep |
+| PA1 | Out | GPIO PP | `GPIO` | Particle sensor control, driven low during scheduled sleep |
 | PA2 | Out | AF PP | `USART2_TX` | Particle sensor TX, 9600 baud |
 | PA3 | In | Floating | `USART2_RX` | Particle sensor frames |
 | PA5 | In | Pull-up | `EXTI5` | Upper lid, high = open |
@@ -91,7 +91,8 @@ Embassy tick. Peripheral divisors use the final clock rates.
   [RFID](DRIVER_RFID.md) and `0x44` for the [SHT4x-compatible sensor](DRIVER_TH.md).
   Stock resets the reader with PB2.
 - The [SSD1327-compatible panel](DRIVER_OLED.md) uses SPI2 mode 0 at
-  1.125 MHz. Stock uses DMA1 channel 5. Rust uses blocking TX. D/C is
+  1.125 MHz. Stock and the [Rust driver](../mcu/boards/purifier-boards/src/drivers/oled.rs)
+  use DMA1 channel 5 for TX. D/C is
   PC6, reset is PC7 and PB14 belongs to the tone sequence. TIM1 indicator
   channel colors remain uncertain.
 - The [key handler](PANEL_INPUT.md) maps PB7, PB6 and PB0 to IDs 0, 1

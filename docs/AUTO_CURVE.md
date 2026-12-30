@@ -2,7 +2,7 @@
 
 All seven purifiers compute Auto demand locally. The first valid observation
 can move the fan without a Wi-Fi processor, cloud connection or parameter write.
-The 3C and 4 Lite use the same local Auto policy. The five OLED models also expose
+All eight board profiles expose
 [service 91](MIIO_EXTENSIONS.md#5-curves-and-conditional-settings) for tuning.
 
 The [OLED startup scenarios](../sim/cortexsim/tests/startup.rs) and
@@ -71,12 +71,13 @@ filters. They do not establish exposure limits or gas removal performance.
 The [service 91 host](EXTERNAL_AIR.md) can disable or enable this contribution
 with the two-byte body `[2, 0]` or `[2, 1]` on `91:57` until reset.
 Filter tag availability has no effect on speed. The external sensor transport
-accepts one source on segment boards and eight on OLED boards. [Local gas sensing](DRIVER_TH.md#optional-gas-measurements)
+accepts three sources on segment boards and eight on OLED boards. [Local gas sensing](DRIVER_TH.md#optional-gas-measurements)
 is available on Smartmi and on Elite if a compatible sensor answers at
 startup. The presence of a gas sensor on Elite remains unconfirmed.
 
-The largest eligible request wins before the common speed cap, dead band,
-ramp and motor interlocks. A 0% request means the minimum running speed.
+The controller compares eligible requests after applying the common speed cap.
+At equal demand it retains the previous eligible winner. The dead band,
+ramp and motor interlocks follow. A 0% request means the minimum running speed.
 No observation can switch the purifier on. Manual, Favorite and Sleep
 retain their original speed tables.
 
@@ -99,7 +100,13 @@ interpolates in whole clock Hz on 3H and nominal RPM elsewhere.
 For a reading or mean between adjacent anchors, the position `t` is the fraction of
 the segment already covered. The target before capping is
 `y[i] + (y[i+1] - y[i]) * t^gamma`. At and beyond the last point the target
-is `y[5]`. The cap applies before rounding half up to whole units.
+is `y[5]`. The controller rounds half up to whole speed units and applies
+the integer cap. Rising linear segments use integer division. For other
+segments the [fixed-point calculation](../mcu/crates/purifier-core/src/curve/gamma.rs)
+represents 1 as 2³¹ (Q31) and uses 26 fractional bits of the exponent.
+It needs no `libm`. The host test sweeps gamma × 100 from 60 through 200
+at nine widths and checks monotonicity and a difference of at most 1 RPM
+from a rounded floating-point reference on a 300–3000 RPM test span.
 
 | Parameter | Range | Effect |
 | --- | --- | --- |
@@ -113,7 +120,7 @@ Sleep at its minimum.
 
 ## 3. Activation
 
-On OLED models, mask `0x02` of `91:2` signals support. Field 5 of `91:30`
+On every profile, mask `0x02` of `91:2` signals support. Field 5 of `91:30`
 signals readiness once speeds are loaded. Each revision starts at zero.
 An accepted `91:31` replaces one set until restart. A host restoring custom
 parameters must compare revisions even while the default curve is active.
@@ -149,12 +156,14 @@ unit, at least one.
 
 The ramp stores 1/256 of a unit. Nominal full-span times are 17.6 s upward
 and 35.2 s downward, subject to a minimum movement of one unit per tick. The
-layer processes up to 64 overdue ticks in one pass. A pending storage load
-keeps demand at zero. A 3H direct speed request at `10:8` overrides a
+layer processes up to 64 overdue ticks in one pass. A pending OLED storage
+load keeps demand at zero. The segment profiles start off and accept a
+[live command during restore](DRIVER_EEPROM.md#3c-and-4-lite).
+A 3H direct speed request at `10:8` overrides a
 positive demand until the mode generation changes. The motor supervisor
 still decides whether to apply the request. On 4 and 4 Pro the first 500 ms use the minimum speed. Filter identity affects diagnostics and accounting only.
 
-## 5. MIIO extensions on OLED models
+## 5. MIIO extensions
 
 The [service 91 reference](MIIO_EXTENSIONS.md) describes negotiation and
 field encoding. Read `91:1` to enable extension reports. In `91:2` the mask
@@ -171,19 +180,23 @@ For `91:32`, a context change (`start=0`) requires power on and a current
 mode of Auto or Sleep. It preserves the generation and records cause 1.
 Starting (`start=1`) requires power off and increments the generation.
 An accepted `91:33` applies power then mode and increments the generation
-once. Both fields cannot be omitted. Smartmi has no Manual mode.
+once. Both fields cannot be omitted. Smartmi, 3C and 4 Lite reject Manual.
 Ordinary accepted power and mode requests also advance the 16-bit wrapping
 generation, even when the value stays the same.
 
-The [link adapter](../mcu/crates/link-service/src/host_link/write_service91.rs) returns `-4003`
-for unsupported operations. A bad value returns `-4005` and a stale generation, revision or
-starting state returns `-4006`. During `down update_fw` the device is silent.
+Both links use the [same validator](../mcu/crates/link-service/src/curve_write.rs).
+Unsupported operations return `-4003`, a bad value `-4005` and a stale
+generation, revision or starting state `-4006`. On 3C and 4 Lite the
+[segment adapter](../mcu/apps/purifier/src/miot/mod.rs) also returns `-4006`
+for a conditional start while the contact is open or a motor fault is latched.
+Only OLED boards enter [update hold](LINK_SERVICE.md#mcu-update-hold).
 
 After negotiation, [`91:30` reports](../mcu/crates/miio-device/src/device/send.rs)
 are triggered by changes in the first 13 fields and by each accepted
 `91:31`. The last three fields travel with the report or can be read by GET.
 A dash marks an unavailable mean. The target and ramp fields are zero
-outside continuous operation. Extension reports are at least 200 ms apart.
+outside continuous operation. OLED extension reports are at least 200 ms
+apart. Segment panels use the [numeric report schedule](LINK_SERVICE.md#segment-panel-exchange).
 
 ## 6. Feedback and verification
 
@@ -201,3 +214,7 @@ rotation for faults and leaves the clock command open-loop, like v17.
   with the formula on every OLED model. The [3H scenarios](../sim/cortexsim/tests/curve/curve_settings.rs)
   add reports, a restart and the speeds of the unit. [Nominal control tests](../mcu/apps/purifier/tests/replay.rs)
   exercise Elite and 4 Pro band selection separately.
+- [Segment scenarios](../sim/cortexsim/tests/segmented/curve.rs) exercise
+  both 3C revisions and 4 Lite, including revision checks, refusal to start
+  with an open contact and a cap applied at the timer. These measurements
+  describe the simulated motor command. Physical timing remains unverified.

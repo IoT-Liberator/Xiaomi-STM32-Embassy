@@ -5,7 +5,7 @@ request and the motor timer. The [fan driver](../mcu/boards/purifier-boards/src/
 programs the PWM channel and its deadline gate. A stop disables the output
 channel and the counter. A repeated command leaves an unchanged waveform running.
 The [motor handle](../mcu/boards/purifier-boards/src/resources/motor.rs)
-takes RPM on every board and checks the contact levels and latched edges
+takes RPM on every OLED board and checks the contact levels and latched edges
 in the same critical section as the final timer write.
 The mapping from demand to timer registers is [board-specific](../mcu/crates/profiles/src/motor.rs).
 
@@ -23,10 +23,25 @@ synthetic 3H fan model is a separate test parameter. Counting edges
 cannot distinguish useful rotation from noise, and software can miss
 edges at high rates.
 
-On the segment panels, [3C](PINMAP_MB4.md) and [its second revision](PINMAP_MB4A.md)
-use TIM3 CH3 on PB0 with feedback on PA5. [4 Lite](PINMAP_RMB1.md) uses TIM14
-CH1 on PA4 with feedback on PA6. The [measurement comparison](../sim/comparison/README.md#fan-speed-feedback-on-3c-and-4-lite)
-traces differences in MIoT `9:1` to the counting windows and command periods.
+## 3C and 4 Lite
+
+[3C](PINMAP_MB4.md) and [its second revision](PINMAP_MB4A.md) use TIM3 CH3
+on PB0 with feedback on PA5 and a contact on PB12. [4 Lite](PINMAP_RMB1.md)
+uses TIM14 CH1 on PA4 with feedback on PA6 and a contact on PB4.
+The [polling loop](../mcu/apps/purifier/src/polled_inputs.rs) counts rising
+edges and samples the contact on every pass. A high level cancels power.
+Without feedback the supervisor latches a stop after six seconds with
+zero retries. A new local power press can clear the latch. A request
+received over UART cannot.
+
+The [timer adapter](../mcu/apps/purifier/src/runtime/segments/registers.rs)
+rounds the period to the nearest microsecond and buffers running changes
+to period and duty together. A stop disables the timer and drives the pin
+low. See the [fault stop](FAULT_STOP.md#3c-and-4-lite) for interrupted
+polling. The [motor tests](../sim/cortexsim/tests/segmented/motor.rs)
+exercise the timer and feedback. The [measurement comparison](../sim/comparison/README.md#fan-speed-feedback-on-3c-and-4-lite)
+traces differences in MIoT `9:1` to counting windows and command periods.
+These are simulated signals. A pulse between polls may escape detection.
 
 ## 3H
 

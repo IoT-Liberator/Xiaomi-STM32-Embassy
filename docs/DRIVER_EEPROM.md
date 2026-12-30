@@ -1,22 +1,26 @@
 # Settings EEPROM
 
-All five [purifier profiles](PURIFIER_PROFILES.md) use the same I²C transport.
-The build selects the [field layout](EEPROM_LAYOUT.md) and the application decides
-which changes to persist. The read lengths of Elite, 4, 4 Pro and Smartmi describe the mapped settings area, without implying a physical
-chip capacity.
+Each [board](PURIFIER_PROFILES.md) selects an I²C bus and a [field layout](EEPROM_LAYOUT.md).
+The five OLED profiles share a driver. The [3C and 4 Lite](#3c-and-4-lite)
+read individual records in the polling loop. The number of bytes read
+per pass describes the mapping. Physical capacity requires separate evidence.
 
-| Profile | Storage bus, SCL/SDA | Rate | Bytes read per pass | Recognition at `0x0020` |
+| Profile | Storage bus, SCL/SDA | Rate | Bytes read per pass | Layout selection |
 | --- | --- | ---: | ---: | --- |
-| [3H](PINMAP_MB3.md) | I2C1 PB6/PB7 | 100 kHz | 8192 | `smartmi_air_ma4` + NUL |
+| [3H](PINMAP_MB3.md) | I2C1 PB6/PB7 | 100 kHz | 8192 | `smartmi_air_ma4` + NUL at `0x0020` |
 | [Elite](PINMAP_MEB1.md) | I2C1 PB8/PB9 | 400 kHz | 368 | Selected by board |
-| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | 100 kHz | 256 | `smartmi_air_va2` + NUL |
-| [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | 100 kHz | 256 | `smartmi_air_va2` + NUL |
+| [4](PINMAP_MB5.md) | I2C1 PB6/PB7 | 100 kHz | 256 | `smartmi_air_va2` + NUL at `0x0020` |
+| [4 Pro](PINMAP_VB4.md) | I2C2 PB10/PB11 | 100 kHz | 256 | `smartmi_air_va2` + NUL at `0x0020` |
 | [Smartmi](PINMAP_ZA1.md) | I2C1 PB6/PB7 | 100 kHz | 768 | Selected by board |
+| [3C](PINMAP_MB4.md), [revision A](PINMAP_MB4A.md) | I2C2 PB10/PB11 | 100 kHz | 19 across five records | Selected by board |
+| [4 Lite](PINMAP_RMB1.md) | I2C1 PB8/PB9 | 100 kHz | 10 across seven records | Selected by board |
 
-The [RFID reader](DRIVER_RFID.md) shares this bus on each board. On 3H, 4 and
+On OLED boards the [RFID reader](DRIVER_RFID.md) shares this bus. On 3H, 4 and
 4 Pro the [climate sensor](DRIVER_TH.md) shares it too.
 
 ## Shared transfers
+
+The OLED profiles use the following page and retry policy.
 
 [`drv-ee24`](../mcu/crates/drivers/ee24/src/lib.rs) uses 7-bit address `0x50`
 and two address bytes, high first. A random read writes the starting address
@@ -27,7 +31,7 @@ repeatability. The application still has to recognise the layout.
 
 `write_page` sends the address followed by up to 32 data bytes. A write crossing
 a 32-byte page or the configured end returns `Range` without bus traffic.
-An empty write sends nothing. All five models keep requested and confirmed
+An empty write sends nothing. All five OLED models keep requested and confirmed
 values separately, so a change arriving during read-back can still be saved.
 A successful MIIO write acknowledges a change in RAM before EEPROM confirmation.
 
@@ -88,8 +92,36 @@ its 24-byte gas record as one page-local write on a power-off transition.
 The [settings codec](../mcu/crates/purifier-storage/src/layout/settings.rs) leaves
 unknown values and neighbouring bytes intact when a setting is unchanged.
 
+## 3C and 4 Lite
+
+The [I²C adapter](../mcu/apps/purifier/src/runtime/segments/settings.rs)
+uses address `0x50` and sends a two-byte offset, high byte first. Each
+visit moves at most one data byte. A transaction has a 10 ms deadline.
+A program operation waits until the tick 6 ms after STOP before read-back.
+This covers the simulated 5 ms write cycle and a partial millisecond.
+
+The [record manager](../mcu/crates/purifier-storage/src/segmented.rs) reads
+the filter record twice, then the preferences in two passes. Matching
+filter readings establish a separate [wear account](FILTER_LIFE.md#3c-and-4-lite).
+Invalid or conflicting filter records disable counter writes. They do
+not prevent preference restore. All mapped preferences must agree and
+be in range before the controller restores them as a group. A live
+settings request during startup takes priority and leaves preferences
+in RAM for this boot. Power always starts off.
+
+A bad preference leaves the group unchanged and sets bit 5 of `91:3`.
+An independently verified filter can still advance. A transfer failure
+or failed write verification halts all EEPROM writes until reboot and
+sets the same fault. The firmware never initializes an erased image.
+The [layout](EEPROM_LAYOUT.md#3c-and-4-lite) describes which values survive
+restart. Page size and write timing on the physical chips remain unverified.
+
 ## Simulation coverage
 
+- [Segment host tests](../mcu/crates/purifier-storage/src/segmented/tests.rs)
+  and [packed scenarios](../sim/cortexsim/tests/segmented/storage.rs) cover
+  startup races, read disagreement, delayed programming, read-back failure
+  and byte preservation on synthetic images.
 - [Driver tests](../mcu/crates/drivers/ee24/tests/driver.rs) cover addressing,
   range checks, bus errors and page boundaries.
 - [Synchronisation tests](../mcu/crates/purifier-storage/tests/sync.rs) cover

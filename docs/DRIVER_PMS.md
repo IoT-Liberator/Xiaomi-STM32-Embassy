@@ -108,7 +108,7 @@ floating-point results 40 → 24, 496 → 399 and 800 → 799, and gives 999 fro
 
 The conversion exceeds 999 just below a raw reading of 1000. The shared
 driver caps the result at 999 and preserves a raw 0 or 1 on every profile.
-The other OLED boards retain the factory H42 encoding on the radio wire,
+Elite, 4, 4 Pro and Smartmi retain the factory H42 encoding on the radio wire,
 including the conversion of 1 to 0 and the model-specific ceiling.
 
 ## H43 identity and calibration
@@ -228,8 +228,9 @@ is provisional. Only H42 supplies a qualified PM10 reading to the display.
 On the 3H bench sensor, bytes 10–11 rose through 0, 26, 398 and 645 after
 power-up, then fell to zero when its fan stopped. Each profile offers fresh PM1.0, PM10 and sensor fan speed at `91:10`,
 `91:11` and `91:12` when the format supplies those fields, and the sensor
-kind at `91:14`. On OLED profiles the H43 serial at `91:13` survives PM
-expiry while the signature still matches.
+kind at `91:14`. On all eight profiles the H43 serial at `91:13` survives PM
+expiry while the signature still matches. The [segment UART tests](../sim/cortexsim/tests/segmented/air.rs)
+check the serial alongside the stale PM fault.
 
 On one real H44 sensor in a 3H, PM1.0 ≤ PM2.5 ≤ PM10 held in every sample, in
 clean air and in a dense aerosol. The absolute accuracy was not measured. PM10
@@ -249,7 +250,7 @@ does not reproduce that duty cycle.
   [product vectors](../mcu/crates/product-inputs/tests/profiles.rs) cover
   the H42 conversion, H44 layouts and invalid frames.
 - [The H44 scenario](../sim/cortexsim/tests/particles.rs) checks the MIIO
-  reading on all five boards after a bad checksum and after the parser
+  reading on all five OLED boards after a bad checksum and after the parser
   recovers from noise and a partial frame.
 - [Cubic tests](../mcu/crates/drivers/pms/tests/cubic.rs) exercise reply
   parsing. [Session tests](../mcu/crates/drivers/pms/tests/session.rs)
@@ -289,5 +290,6 @@ The [register probe](../sim/cortexsim/examples/check_elf/checks.rs) checks
 both UART directions after initialization on the five OLED profiles.
 The [polled UART](../mcu/boards/stm32f0-wiring/peripherals/uart.rs) sets TE and RE
 on the three segment profiles. Commands use a retained buffer and each
-pass tests the transmit register once. Segment sensor power stays enabled.
+pass tests the transmit register once. Both 3C profiles hold PA8 high.
+The 4 Lite profile leaves unassigned power controls untouched.
 No installation, update or restore path follows from this evidence.

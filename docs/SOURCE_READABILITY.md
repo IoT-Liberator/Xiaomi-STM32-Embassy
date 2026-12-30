@@ -1,6 +1,6 @@
 # Reading a controller from request to physical output
 
-**Can an accepted command start a motor?** A request alone cannot answer the question. Follow the input that produced it, the component that can refuse it and the observable output. The [contributor guide](../AGENTS.md) defines the ownership boundaries. Three examples show how to read across them.
+**Can an accepted command start a motor?** A request alone cannot answer the question. Follow the input that produced it, the component that can refuse it and the observable output. The [contributor guide](../AGENTS.md) defines the ownership boundaries. These examples show how to read across them.
 
 ## When does a restart request take effect?
 
@@ -9,6 +9,17 @@ On the 3H, a stalled fan can remain inhibited across a warm reset. [Boot state](
 With the fault displayed and door closed, holding Touch for three seconds and [releasing it](../mcu/crates/ui/src/keys/panel/release.rs) offers a restart. The [press handler](../mcu/crates/ui/src/keys/panel.rs) consumes the pending action. Only Touch before the deadline emits the effect. The [gesture test](../mcu/crates/ui/tests/gestures.rs) compares 4,999 ms with 5,000 ms without a timer tick between edges. A test that advanced the timer throughout the wait could miss an error in the edge handler.
 
 [Panel effects](../mcu/apps/purifier/src/ui/effects.rs) reach the [supervisor pass](../mcu/crates/purifier-core/src/motor.rs) through a one-shot request. [The motor resource](../mcu/boards/purifier-boards/src/resources/motor.rs) still checks contacts before applying drive. A gesture test proves the timing of the request. Evidence of motor motion requires an observation beyond that test.
+
+## Which reading drives Auto?
+
+Start with [the curve pass](../mcu/crates/purifier-runtime/src/curve_run.rs).
+The local mean and a fresh coarse index enter separately. [Cooperative Auto](../mcu/crates/external-air/src/control.rs)
+compares demands before [the ramp](../mcu/crates/purifier-core/src/demand_ramp.rs)
+limits the rate of change. For example, a remote PM2.5 maximum can come from
+one source while another provides the winning coarse floor. Trace the cap
+and the conversion back to RPM before following the timer. The [hardware
+registry](../mcu/crates/purifier-models/src/lib.rs) identifies which
+peripherals need a separate route on a different board.
 
 ## Can restoration overwrite a live command?
 
@@ -24,6 +35,12 @@ Follow both paths into [the same writer](../mcu/crates/purifier-storage/src/sync
 A [layout](../mcu/crates/purifier-storage/src/layout.rs) defines which fields
 can change. A successful bus transaction alone cannot confirm the bytes
 stored on the device. Inspect the readback and the [failure cases](../mcu/crates/purifier-storage/tests/sync.rs).
+
+On [segment panels](../mcu/apps/purifier/src/runtime/segments/settings.rs),
+one nonblocking owner restores the preference group only before the first
+local or radio change. Follow the [independent filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs)
+and [readback failures](../mcu/crates/purifier-storage/src/segmented/tests.rs)
+separately. A valid usage counter cannot authorize restoring stale preferences.
 
 ## Who receives a firmware update?
 

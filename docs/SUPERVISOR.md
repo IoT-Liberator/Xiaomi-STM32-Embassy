@@ -1,21 +1,29 @@
 # Motor supervision
 
-All eight boards use the same motor supervisor. The five OLED targets use
-the interrupt executor described below. The 3C and 4 Lite runtime samples
-[feedback](../mcu/apps/purifier/src/polled_inputs.rs) on every pass and latches
-loss of feedback after six seconds. Its [deadline](../mcu/apps/purifier/src/runtime/segments/boot.rs)
-uses SysTick at 20 ms. With masked interrupts only the independent watchdog
+All eight boards use the same [supervisor](../mcu/crates/purifier-core/src/supervisor.rs).
+It accepts a request, a monotonic time, the door state and tachometer pulses since
+the last step. It returns the permitted drive and fault state. Door
+and stall stops take precedence over a requested speed. A host or panel
+command cannot write the motor timer directly.
+
+## 3C and 4 Lite
+
+The [polling loop](../mcu/apps/purifier/src/polled_inputs.rs) samples
+rising tachometer edges on every pass. The supervisor uses whole Hz.
+Both 3C revisions allow 75–550 Hz for direct Favorite requests. The
+4 Lite uses 105–474 Hz. All three profiles retain the 500 ms interval
+between running speed changes. Monitoring starts with drive. At 6,001 ms
+without feedback the first stall latches with no automatic retry.
+
+The [deadline](../mcu/apps/purifier/src/runtime/segments/boot.rs) uses
+SysTick at 20 ms. With interrupts masked only the independent watchdog
 can reset a stalled CPU. A watchdog reset, a retained stall or an invalid
-warm-start record blocks remote restart until a fresh local press.
+warm-start record blocks remote restart until a fresh local Power tap.
 A cold start ignores retained RAM and starts with power off.
 [Reset scenarios](../sim/cortexsim/tests/segmented/protection.rs) emulate retained
 SRAM and reset flags. Whether the original loader preserves them is unknown.
 
-The [supervisor](../mcu/crates/purifier-core/src/supervisor.rs) accepts
-a request, a monotonic time, the door state and tachometer pulses since
-the last step. It returns the permitted drive and fault state. Door
-and stall stops take precedence over a requested speed. A host or panel
-command cannot write the motor timer directly.
+## OLED controllers
 
 [MotorLoop](../mcu/crates/purifier-core/src/motor.rs) runs on the interrupt
 executor. A timer requests the next pass about 5 ms after each completed
@@ -103,7 +111,7 @@ speed requests and fault acknowledgements.
 
 ## Fault clearing and timing
 
-A latched stall survives a processor reset. A user can confirm a
+On OLED boards a latched stall survives a processor reset. A user can confirm a
 [fan restart](PANEL_INPUT.md) at the panel. On Elite, 4, 4 Pro and Smartmi,
 switching back on with the local power key also requests a clear.
 Host power commands preserve the latch. A clear still requires a qualified

@@ -1,9 +1,9 @@
 # OLED drivers and transport
 
-All five [purifier profiles](PURIFIER_PROFILES.md) use the same 128 × 96 grayscale
+All five [OLED profiles](PURIFIER_PROFILES.md) use the same 128 × 96 grayscale
 frame. The [renderer](UI_OLED.md) sees logical pixels. The board owns reset and
 SPI2, and the controller driver translates a visible rectangle to RAM addresses.
-The table describes the implemented profiles. All five run in simulation.
+The table describes the OLED profiles. All five run in simulation.
 The [3H and 4 Pro](UNITS.md) have also run on hardware. Compatible command
 sets alone cannot identify the controller on every panel revision.
 

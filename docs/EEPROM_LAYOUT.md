@@ -1,13 +1,13 @@
 # EEPROM layouts by purifier
 
-All five products use the [same EEPROM transport](DRIVER_EEPROM.md) with
-32-byte pages. A byte offset can mean very different things on different
+The [EEPROM driver](DRIVER_EEPROM.md) uses 32-byte pages on OLED boards.
+The [3C and 4 Lite layouts](#3c-and-4-lite) use sparse records. A byte offset can mean very different things on different
 boards. For example, `0x0020` holds a marker on 3H, 4 and 4 Pro but the
 buzzer setting on Elite. At `0x02E0` the 3H stores a temperature display
 unit and Smartmi stores gas history. Select the [board profile](PURIFIER_PROFILES.md)
 before interpreting a buffer.
 
-| Profile | Codec and fields | Verified read region |
+| OLED profile | Codec and fields | Verified read region |
 | --- | --- | --- |
 | [3H](#1-3h-device-and-addressing) | [v17 word map](../mcu/crates/purifier-storage/src/layout/mb3.rs) | `0x0000…0x1FFF` |
 | [Elite](#elite) | [Startup slots](../mcu/crates/purifier-storage/src/layout/meb1.rs) | `0x0000…0x016F` |
@@ -224,9 +224,45 @@ The application checkpoints it on a power-off transition after a valid
 unit are volatile. The adjacent handoff bytes at `0x0047` and `0x0060`
 remain untouched.
 
+## 3C and 4 Lite
+
+[Board data](../mcu/boards/purifier-boards/src/board/) selects the
+[record map](../mcu/crates/purifier-storage/src/segmented.rs). The controller
+starts off, even if an original power record requests a start. It never
+rewrites that record, so a return to the original firmware can restore
+its own power request. See the [startup rules](DRIVER_EEPROM.md#3c-and-4-lite).
+
+| Setting | 3C mb4 and mb4a | 4 Lite rmb1 |
+| --- | --- | --- |
+| Mode (0 Auto, 1 Sleep, 2 Favorite) | `0xA0` | `0x0B` |
+| Buzzer (0 or 1) | `0x20` | `0x0C` |
+| Brightness | `0x60`, 0…8 | `0x11`, 0…2 |
+| Favorite | `0x100`, 300…2200 RPM, two bytes | `0x12`, index 0…14 |
+| Child lock (0 or 1) | Volatile | `0x15` |
+| Temperature unit | Unavailable | `0x18`, 1 Celsius or 2 Fahrenheit |
+| [Filter use](FILTER_LIFE.md#3c-and-4-lite) | `0xE0`, four bytes of minutes | `0x0D`, four bytes of seconds |
+
+Payloads are one byte unless specified. Each 3C record ends with the
+little-endian CRC-16/XMODEM of the payload, including the filter counter.
+The candidate leaves the factory initialization pattern untouched.
+4 Lite has no trailing checksum on these records. In simulation the
+original firmware reset its counter with one four-byte write from
+`0x0D` through `0x10`. The [candidate](../mcu/crates/purifier-storage/src/segmented/filter.rs)
+uses the same range. The physical page boundary still needs confirmation.
+
+In simulation the original 4 Lite wrote the lock byte but restarted
+unlocked. This agrees with the power-cycle behavior in [Xiaomi’s 4 Lite
+FAQ](https://www.mi.com/global/support/faq/details/KA-691592/). This firmware
+restores the lock with valid preferences. For local unlock, see
+[panel input](PANEL_INPUT.md#3c-and-4-lite) and the FAQ’s child lock
+instructions. Holding Mode for seven seconds unlocks the 4 Lite. It
+leaves the power request and mode unchanged.
+
 ## Verification
 
-[Layout tests](../mcu/crates/purifier-storage/tests/layout.rs) and
+[Segment scenarios](../sim/cortexsim/tests/segmented/storage.rs) exercise
+the sparse maps, including retained lock and filter units on synthetic
+EEPROM images. [Layout tests](../mcu/crates/purifier-storage/tests/layout.rs) and
 [settings tests](../mcu/crates/purifier-storage/tests/settings.rs) use synthetic
 images to check exact byte changes and preservation of adjacent fields.
 The [3H address test](../mcu/crates/purifier-storage/tests/mb3.rs) checks the

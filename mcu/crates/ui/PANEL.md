@@ -24,16 +24,16 @@ reset before initializing the controller.
 [Screen::tick](src/panel/screen.rs) owns one 6144-byte frame and twelve hashes of the
 last visible one, one for every eight rows. It processes input before attempting panel I/O when a
 status is available. It retries initialization after the caller's delay,
-keeps pairing expiry active, sends the full frame on wake or recovery and only
-the changed rows otherwise.
+keeps pairing expiry active and sends a full frame on wake or recovery.
+Otherwise it sends one window from the first changed band to the last.
 
 ## 3H tasks
 
 [3H panel task](../../apps/purifier/src/ui/panel.rs) supplies the [SSD1327](../drivers/ssd1327/)
-driver and `Ui::new()`, the 3H profile. Pass normalized samples to
+driver and `Ui::with_profile(Profile::THREE_H)`. Pass normalized samples to
 [KeyInput](src/panel/input.rs) and dispatch its timestamped edges to the
-[3H gesture engine](src/keys/mod.rs). The application logs the
-separate press result. The control task applies each resulting effect.
+[3H gesture engine](src/keys/mod.rs). The control task consumes the
+[queued effects](../../apps/purifier/src/ui/effects.rs).
 
 [Mailbox](src/panel/mailbox.rs) coalesces status, pairing, identify, local input
 and notices. `apply` retains the last status and takes pending notifications
@@ -42,14 +42,15 @@ take board callbacks for tones and indicator brightness.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[control task](../../apps/purifier/src/runtime/control.rs) uses the same
+The [control task](../../apps/purifier/src/runtime/control.rs) uses the same
 [product](../profiles/src/wire.rs) for the controller, link, `Controls`
 and `ProductPanel`. The panel profile supplies the availability of Manual
 mode and the [pictures](src/art.rs) of the unit. The live status selects
-the right-hand bar for every OLED panel. A fresh H44 index takes priority so
-the bar reflects the Auto floor. Next come TVOC and H42 PM10. The numeric
-PM10 compatibility field remains separate. Without a secondary reading, the bar follows PM2.5 and
-has no separate label. If neither reading is available, the bar disappears.
+the right-hand bar for every OLED panel. The [local selection](src/panel/product.rs)
+uses a fresh H44 index first, then the gas index, H42 PM10 or PM2.5.
+The [Auto view](src/panel/sources.rs) follows the winning external demand
+or shows a gas demand bar when gas wins. The numeric PM10 compatibility
+field remains separate. Without any reading the bar disappears.
 
 1. Supply the actual initial active-high key mask to [Controls::sample](src/panel/controls.rs).
    The service waits until it sees all keys released.
@@ -69,7 +70,8 @@ has no separate label. If neither reading is available, the bar disappears.
    keeps the framebuffer and transfer history. Call `output.tick(now_ms,
    update, &mut oled)` there. Smartmi uses [SSD1320](../drivers/ssd1320/) with DMA.
    Elite and the 4 family use timed SSD1327 variants with DMA.
-   A full frame takes about 22–52 ms on the wire depending on the clock.
+   At the [configured SPI clocks](../../boards/purifier-boards/src/clocks/timing.rs)
+   a full frame takes about 22–52 ms on these four boards and 7 ms on 3H.
 
 ## Host tests
 

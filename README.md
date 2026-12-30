@@ -38,7 +38,7 @@ All eight board profiles build one [purifier application](mcu/apps/purifier/src/
 From `mcu/`, run `cargo xtask build --board mb3` for the 3H or use any selector below.
 The five OLED profiles launch Embassy tasks in
 [`runtime/ports.rs`](mcu/apps/purifier/src/runtime/ports.rs).
-The 8 KiB STM32F0 controllers use [polled peripherals](mcu/apps/purifier/src/runtime/segments/mod.rs)
+The STM32F0 profiles have 8 KiB of SRAM. They use a [polling loop](mcu/apps/purifier/src/runtime/segments/mod.rs)
 with the same [controller](mcu/crates/purifier-core/src/controller.rs), motor supervisor,
 particle decoder and [speed profiles](mcu/crates/profiles/src/).
 [Reference comparisons](sim/comparison/README.md) cover eight board profiles across seven purifiers.
@@ -92,11 +92,16 @@ Run `cargo xtask sim --board mb4` from `mcu/` to build the complete unsigned
 The [packer](mcu/xtask/src/product.rs) checks the board identity, vectors and limits.
 The [reset entry](mcu/apps/purifier/src/runtime/segments/boot.rs) routes exceptions through
 SRAM on the 48 MHz Cortex-M0. The [linker map](mcu/apps/purifier/segments.x)
-leaves the first 8 KiB outside the application. The original loader is unknown,
+leaves the first 8 KiB of flash outside the application. The original loader is unknown,
 so these boards refuse MCU update commands. The [scenarios](sim/cortexsim/tests/segmented.rs)
 exercise normal operation and settings recovery. [Deadline and restart tests](sim/cortexsim/tests/segmented/protection.rs)
 exercise motor protection. The [shared defect runner](mcu/xtask/src/defects.rs)
 checks that deliberately broken builds fail for the expected reason.
+
+The [profile comparison](docs/PURIFIER_PROFILES.md#segment-display-controllers)
+lists the keys, filter records and service 91 features for each revision.
+All three accept up to three external sensors for Auto. The digits continue
+to show local readings. These images are for simulation only.
 
 The [fan and humidifier firmware](sim/cortexsim/firmware/fan_humidifier/README.md)
 shares the [STM32F030 clock, GPIO and UART](mcu/boards/stm32f0-wiring/peripherals/)
@@ -130,7 +135,7 @@ sensor sleep cannot extend the Auto index or its display lifetime.
 | --- | --- |
 | [Particle reception](mcu/apps/purifier/src/sensors/particles.rs) | [Buffered UART](mcu/apps/purifier/src/sensors/particles.rs) and [polling](mcu/apps/purifier/src/polled_inputs.rs) feed the [same driver](mcu/crates/drivers/pms/src/driver.rs). It owns [validation and resynchronization](mcu/crates/drivers/pms/src/lib.rs), [Cubic requests and recovery](mcu/crates/drivers/pms/src/control.rs) and the original frame timestamp. [Channel projection](mcu/crates/product-inputs/src/particles.rs) shares calibrated readings across boards. The [radio view](mcu/crates/link-service/src/host_link/property_state.rs) applies model-specific PM2.5 encodings. |
 | [Local gas measurements](mcu/apps/purifier/src/sensors/gas.rs) | [IAQ validation and adaptive VOC index](mcu/crates/product-inputs/src/gas.rs) feed the [gas response and fallback estimate](mcu/crates/external-air/src/gas.rs). [Auto](mcu/crates/external-air/src/control.rs) compares local gas and particle demand even without a radio. Service 91 exposes fresh native ppb at 91:16 or a clearly separate estimate at 91:17. |
-| [Cooperative Auto](docs/EXTERNAL_AIR.md) | Follow the [companion exchange](mcu/apps/purifier/tests/external_air.rs) through the [private session](mcu/crates/link-service/src/host_link/external_air_session.rs), [source lifetimes](mcu/crates/external-air/src/lib.rs), [demand](mcu/crates/external-air/src/control.rs) and [OLED presentation](mcu/crates/ui/src/panel/sources.rs). Physical sensor properties remain local. |
+| [Cooperative Auto](docs/EXTERNAL_AIR.md) | The [OLED session](mcu/crates/link-service/src/host_link/external_air_session.rs) and [segment session](mcu/apps/purifier/src/miot/air.rs) share [source lifetimes](mcu/crates/external-air/src/lib.rs) and [demand](mcu/crates/external-air/src/control.rs). The [OLED](mcu/crates/ui/src/panel/sources.rs) can show the contributors. Physical sensor properties remain local. |
 | [Particle diagnostics](docs/PARTICLE_DIAGNOSTICS.md) | The [Rust LAN client](tools/sensor/src/main.rs) reads the [monitor](mcu/crates/particle-diagnostics/src/lib.rs) over service 91. [Capture](mcu/crates/particle-diagnostics/src/capture.rs) precedes parsing. [Radio write admission](mcu/crates/link-service/src/host_link/write_service91.rs) supplies the origin for the monitor's [active-operation grant check](mcu/crates/particle-diagnostics/src/wire.rs). |
 | [Sample lifetime](mcu/crates/purifier-core/src/freshness.rs) | `PM_STALE_MS` applies from the final byte. [Fresh readings](mcu/crates/purifier-runtime/src/fresh_readings.rs) and the [control cycle](mcu/crates/purifier-runtime/src/cycle.rs) handle expiry. [UART scenarios](sim/cortexsim/tests/particles.rs) exercise corruption, silence and recovery. |
 | [H44 index](mcu/crates/drivers/pms/src/channels.rs) | [3H panel updates](mcu/apps/purifier/src/ui/effects.rs) and the other OLED boards share [channel selection](mcu/crates/ui/src/panel/product.rs) and the [four-segment bar](mcu/crates/ui/src/ui.rs). [Service 91](mcu/crates/miio-device/src/service91.rs) separates the numeric PM10 compatibility field (91:11) from the unitless index (91:15). |
@@ -145,7 +150,8 @@ sensor sleep cannot extend the Auto index or its display lifetime.
 | [3C and 4 Lite contacts and tachometer](mcu/apps/purifier/src/runtime/segments/mod.rs) | The loop samples the filter contact and [tachometer edges](mcu/apps/purifier/src/polled_inputs.rs). [`Appliance<SegmentPanel>`](mcu/apps/purifier/src/lib.rs) cancels power on opening and computes zero demand in the same pass, bypassing the Auto tick. [`waveform`](mcu/apps/purifier/src/runtime/segments/registers.rs) stops the timer. A [SysTick deadline and watchdog](mcu/apps/purifier/src/runtime/segments/boot.rs) protect against a blocked loop. The [settings adapter](mcu/apps/purifier/src/runtime/segments/settings.rs) reads back each write. |
 | [Supervisor deadline](mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
 | [Motor fault recovery](mcu/apps/purifier/src/motor.rs) | [3H retained RAM](mcu/boards/purifier-boards/src/boot/retained_state/ram.rs) and [backup registers](mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs) preserve the latch. A 3H [release](mcu/crates/ui/src/keys/panel/release.rs) arms the next [press](mcu/crates/ui/src/keys/panel.rs). [3H effects](mcu/apps/purifier/src/ui/effects.rs) and [other OLED keys](mcu/apps/purifier/src/ui/keys.rs) ask the supervisor to clear the fault. |
-| [Settings and filter](mcu/apps/purifier/src/storage/mod.rs) | During the [3H full read](mcu/apps/purifier/src/storage/settings/full_image.rs), [Controller](mcu/crates/purifier-core/src/controller.rs) preserves fields set by startup commands. Other OLED boards [restore first](mcu/apps/purifier/src/storage/settings/prefix.rs). The [EEPROM worker](mcu/apps/purifier/src/storage/eeprom.rs) uses [Storage::write_verified](mcu/crates/purifier-storage/src/sync.rs) for readback |
+| [OLED settings and filter](mcu/apps/purifier/src/storage/mod.rs) | During the [3H full read](mcu/apps/purifier/src/storage/settings/full_image.rs), [Controller](mcu/crates/purifier-core/src/controller.rs) preserves fields set by startup commands. Other OLED boards [restore first](mcu/apps/purifier/src/storage/settings/prefix.rs). The [EEPROM worker](mcu/apps/purifier/src/storage/eeprom.rs) uses [Storage::write_verified](mcu/crates/purifier-storage/src/sync.rs) for readback. |
+| [3C and 4 Lite settings](mcu/crates/purifier-storage/src/segmented.rs) | The [filter record](mcu/crates/purifier-storage/src/segmented/filter.rs) has its own readback. [Filter accounting](mcu/apps/purifier/src/filter_usage.rs) converts wear to the units used by each radio. |
 
 ### Installed firmware and updates
 
@@ -180,24 +186,26 @@ requires the exact selector `mb5r` in the pinned simulator.
   coarse index can raise it. [TVOC](docs/DRIVER_TH.md) can also raise
   demand from a fitted local sensor or a negotiated [external source](docs/EXTERNAL_AIR.md) in ppb.
   Each motor retains its calibrated speeds.
-  Sleep starts at minimum. OLED hosts can tune the two curves independently.
+  Sleep starts at minimum. A compatible host can tune the two curves
+  independently on all eight profiles.
 - **[One display](docs/UI_GALLERY.md)** for all five OLED models. Icons follow what the
   unit can do, and the alerts for the fan, door and cover show the unit itself.
 - **[Update progress](docs/UI_GALLERY.md#update-progress)** adds a bar and
   the highest percentage reported by the ESP32. Without a percentage the
-  bar stays empty. The MCU's own firmware transfer has no percentage.
+  bar stays hidden. The MCU's own firmware transfer has no percentage.
 - **[MIIO extensions by board and sensor](docs/MIIO_EXTENSIONS.md#applicability)**
   cover pairing, diagnostics, extra particle readings and conditional controls.
   A compatible host probes `91:1` and reads `91:2` to discover capabilities.
   The table lists prerequisites and effects for each property. The 3C and
-  4 Lite expose firmware identity, particle readings and negotiated external air. The [segmented protocol guide](sim/cortexsim/firmware/segmented/README.md#radio-behaviour)
+  4 Lite expose firmware identity, reset cause, faults, particle readings,
+  Identify, curve settings and negotiated external air. The [segment protocol guide](sim/cortexsim/firmware/segmented/README.md#radio-behaviour)
   lists the supported addresses.
 
 ## Run the host tests
 
 Install Rust through rustup and make `openssl` available on `PATH` for
 the host tests and packer. The [toolchain file](mcu/rust-toolchain.toml)
-selects the compiler and Arm target. From the repository root, run
+selects the compiler and both Arm targets. From the repository root, run
 
 ```sh
 cd mcu

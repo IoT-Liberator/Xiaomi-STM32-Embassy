@@ -1,6 +1,6 @@
 # How model functions are tested
 
-[OLED purifiers](#oled-purifiers) · [3C and 4 Lite](../sim/cortexsim/firmware/segmented/README.md) · [Smartmi fans and humidifier](#smartmi-fans-and-humidifier)
+[OLED purifiers](#oled-purifiers) · [3C and 4 Lite](#3c-and-4-lite) · [Smartmi fans and humidifier](#smartmi-fans-and-humidifier)
 
 ## OLED purifiers
 
@@ -21,6 +21,25 @@ a reset. Separate [Elite transfers](../sim/cortexsim/tests/update/receiver.rs) a
 [slot tests](../sim/stock-bootloader/README.md) exercise reception and
 recovery. [Restart tests](../sim/cortexsim/tests/restart.rs) examine what
 runs after a reset.
+
+## 3C and 4 Lite
+
+Run `cargo xtask sim --board mb4` from `mcu/` and repeat for `mb4a` and
+`rmb1`. The [segment suite](../sim/cortexsim/tests/segmented.rs) runs
+each packed image against its own wiring and a synthetic UART peer.
+
+| Function | What the scenarios observe |
+| --- | --- |
+| [Motor](../sim/cortexsim/tests/segmented/motor.rs) and [fault stop](../sim/cortexsim/tests/segmented/protection.rs) | Clock, feedback, contact, stall, interrupt masking, watchdog and retained latch |
+| [Keys and display](../sim/cortexsim/tests/segmented/panel.rs) | Key layout, lock, brightness, digit RAM and identify tone |
+| [Particles](../sim/cortexsim/tests/segmented/particles.rs) and [climate](../sim/cortexsim/tests/segmented/climate.rs) | Frame validation and expiry, H43 dialogue, both H44 layouts and 4 Lite climate recovery |
+| [Radio](../sim/cortexsim/tests/segmented/radio.rs) and [operation](../sim/cortexsim/tests/segmented/operation.rs) | Identity, replies, report grouping, silent host and refusal of MCU updates |
+| [AutoCurve](../sim/cortexsim/tests/segmented/curve.rs) and [cooperative Auto](../sim/cortexsim/tests/segmented/air.rs) | Generation checks, motor cap, three external slots, fourth refused, local digits and expiry |
+| [Storage](../sim/cortexsim/tests/segmented/storage.rs) | Preference restore, filter units, rejected reads, interrupted startup and verified writes |
+
+See the [simulation limits](../sim/cortexsim/firmware/segmented/README.md#limits)
+before interpreting a result. The original loader, installation and physical
+recovery remain unqualified.
 
 ## Smartmi fans and humidifier
 

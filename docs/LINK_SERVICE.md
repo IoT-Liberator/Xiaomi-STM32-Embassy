@@ -2,6 +2,7 @@
 
 [Property and event lookup](MIIO_PARITY.md) · [Extensions by board and sensor](MIIO_EXTENSIONS.md#applicability) · [Purifier profiles](PURIFIER_PROFILES.md)
 
+The 3C and 4 Lite have a [numeric exchange](#segment-panel-exchange).
 The five OLED models use the same [MIIO line engine](../mcu/crates/miio-device/src/device.rs).
 [HostLink](../mcu/crates/link-service/src/host_link.rs) applies incoming settings and
 actions to the controller, converts application snapshots into wire values
@@ -10,8 +11,8 @@ sensor data, storage and motor supervision.
 
 ## Startup
 
-The link runs at 115200 baud, 8N1. Pins are listed from the MCU's perspective.
-The model selects the startup sequence and [wire bindings](../mcu/crates/profiles/src/wire.rs).
+All eight links run at 115200 baud, 8N1. Pins are listed from the MCU's perspective.
+On OLED profiles the model selects the startup sequence and [wire bindings](../mcu/crates/profiles/src/wire.rs).
 A version announcement is `mcu_version <ver>`. A BLE announcement is
 `ble_config set <product> <ver>`.
 
@@ -39,7 +40,7 @@ Lines contain up to 511 printable ASCII bytes followed by CR. An invalid
 byte or overflow discards the line through the next CR. One reply can be
 outstanding at a time. The reply timeout is 1 s. The MCU schedules `get_down`
 when ready and free to send. The host can answer `down none` or supply one
-command. Once the host probes service 91, the interval is 200 ms.
+command. On OLED boards a service 91 probe sets the interval to 200 ms.
 
 For a factory host, the interval follows the quiet stock UART exchanges measured
 in CortexSim with offline and cloud replies.
@@ -64,18 +65,8 @@ retaining it. Elite and Smartmi ask for `country_code`. Only the 3H asks
 for `time posix`, while connected to the cloud. A zero time is retried
 after one second. A valid time defers the next request for an hour.
 A failed metadata request does not stall the command poll.
-The [segment panel applications](../sim/cortexsim/firmware/segmented/README.md)
-bind [numeric MIoT properties](../mcu/apps/purifier/src/miot/mod.rs) to the
-same purifier controller. Their [radio profiles](../mcu/crates/profiles/src/segmented.rs)
-define the identity and quiet poll intervals of 140 ms on mb4, 180 ms on mb4a
-and 200 ms on rmb1. The [telemetry policy](../mcu/apps/purifier/src/miot/telemetry.rs)
-sets the order of startup queries and reports. The polled applications refuse
-MCU update requests.
 
-The segment panel profiles accept the [segment subset of service 91](MIIO_EXTENSIONS.md#segment-panel-profiles)
-through the same numeric exchange. A version probe enables its change
-reports while the radio sends poll replies. With a quiet or unprobed radio,
-the ordinary profile keeps its factory report schedule.
+The OLED link handles the commands below.
 
 | Command after `down` | Behavior |
 |---|---|
@@ -92,7 +83,41 @@ The SET parser retains only the first quoted value in a batch. Send text
 writes separately. A successful setting request can change a target while
 the [motor supervisor](SUPERVISOR.md) still inhibits output.
 
+## Segment panel exchange
+
+The [numeric link](../mcu/crates/miot-session/src/identity.rs) announces
+`model`, `mcu_version` and `ble_config set` in that order. The four-digit
+version reproduces the factory exchange. Read `91:5` for the running
+firmware. Each [profile](../mcu/crates/profiles/src/segmented.rs) schedules
+its own delay from a normal reply to the next quiet poll. This delay
+excludes wire time and the simulated radio's sampling interval.
+
+| Profile | Model | MCU TX / RX | Version | BLE product | Poll delay |
+| --- | --- | --- | --- | ---: | ---: |
+| [3C](PINMAP_MB4.md) | `zhimi.airpurifier.mb4` | USART1 PB6 / PB7 | 0006 | 2819 | 140 ms |
+| [3C revision A](PINMAP_MB4A.md) | `zhimi.airp.mb4a` | USART1 PB6 / PB7 | 0012 | 4692 | 180 ms |
+| [4 Lite](PINMAP_RMB1.md) | `zhimi.airp.rmb1` | USART2 PA2 / PA3 | 0058 | 5251 | 200 ms |
+
+The [telemetry policy](../mcu/apps/purifier/src/miot/telemetry.rs) preserves
+the factory report order. Both 3C profiles ask for a MAC, request `time`
+every 30 seconds, send changes offline and repeat the initial cloud snapshot.
+Only mb4a asks for the country. A contact opening reports OFF before
+event `9:3`. 4 Lite polls before announcing its model and requests the
+country without the MAC. It suppresses factory changes and events offline.
+Online it sends one snapshot, reports filter use separately after start
+and sends `9:3` before OFF. The contact stops the motor independently.
+
+The [numeric parser](../mcu/crates/miot-session/src/numeric.rs) stages
+up to 32 writes in order. A valid batch applies accepted items even if
+another item is refused. If the full reply would overflow, the batch has
+no effect. For either a malformed request or an oversized result it sends
+`error "command error" -5001`. The same error rejects `down update_fw`.
+The [segment scenarios](../sim/cortexsim/tests/segmented/radio.rs) check
+these exchanges with a synthetic peer.
+
 ## Reports and events
+
+The following rules apply to the five OLED profiles.
 
 - A factory radio receives [product-specific packets](../mcu/crates/miio-device/src/device/factory/packets.rs).
   Boot, cloud synchronization, power transitions and sensor warm-up have
@@ -126,12 +151,16 @@ the [motor supervisor](SUPERVISOR.md) still inhibits output.
 ## Service 91
 
 A GET of `91:1` arms extension notifications and, on OLED profiles, panel commissioning.
-The MCU sends extension changes in their own `properties_changed` lines,
+The [segment profiles](MIIO_EXTENSIONS.md#segment-panel-profiles) append
+available extension fields to their numeric report plan. The probe leaves
+their ordinary polling delays unchanged. On OLED the MCU sends extension
+changes in their own `properties_changed` lines,
 spaced by at least 200 ms. After 3 s without a poll reply it disarms,
 restarts identification and dismisses pairing and identify feedback.
 The application consumes `HostLink::take_qr` before `HostLink::take_identify`
 so disarming can cancel both. Direct reads and writes are handled even
-when unsolicited extension traffic is disabled.
+when unsolicited extension traffic is disabled. [Cooperative Auto](EXTERNAL_AIR.md)
+requires a probe and a separate private session on both links.
 
 See [the applicability table](MIIO_EXTENSIONS.md#applicability) for the
 fault mask, particle sensor fields, pairing, identify, [Auto curves](AUTO_CURVE.md)
@@ -154,7 +183,7 @@ the build number provided by the packaging tool.
 
 ## MCU update hold
 
-`down update_fw` suppresses further application traffic and requests zero
+On OLED boards `down update_fw` suppresses further application traffic and requests zero
 motor demand. The [application](../mcu/apps/purifier/src/runtime/update.rs)
 selects the receiver. On **3H**, the application
 silences the buzzer and waits for standstill or the 1 s stop deadline.
@@ -173,5 +202,5 @@ restart the host can read `91:4` and `91:5` to compare length, CRC and version.
 and acknowledgment handling. [HostLink tests](../mcu/crates/link-service/tests/)
 exercise controller effects and service 91. The [link suite](../sim/cortexsim/tests/link.rs) shares startup,
 [host loss and noisy-link scenarios](../sim/cortexsim/tests/link/host_commands.rs)
-across all five boards. The [transfer image scenarios](../sim/cortexsim/tests/link/start_and_link.rs)
+across all five OLED boards. The [transfer image scenarios](../sim/cortexsim/tests/link/start_and_link.rs)
 add profile-specific settings and transfer checks.

@@ -14,8 +14,9 @@ manual dispatch. For developer commands and dependencies, see
 
 ## Simulation coverage
 
-The [CortexSim workflow](../.github/workflows/cortexsim.yml) runs nineteen jobs on
-every pull request and every push to `main`.
+The [CortexSim workflow](../.github/workflows/cortexsim.yml) runs 22 jobs on every
+pull request and every push to `main`. The matrix covers eight board
+profiles, twelve groups of deliberate defects and two separate simulations.
 
 One job per purifier profile runs `cargo xtask sim --board <board>`. It packs the image,
 prints its SHA-256 and runs the [scenarios](../sim/cortexsim/README.md) on that

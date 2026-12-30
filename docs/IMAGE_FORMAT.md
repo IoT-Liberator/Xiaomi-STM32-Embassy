@@ -17,14 +17,14 @@ vector within the file are separate quantities.
 | [rmb1](PINMAP_RMB1.md) | 0 | `0x08002000` | Same envelope as mb4, different timer and UART wiring |
 
 **The 3H update flag at `0x08008000` overlaps the first vector of Elite,
-4 and 4 Pro.** Each model has an
-[update entry](UPDATE_ENTRY.md) of its own. Transfer lengths describe observed
+4 and 4 Pro.** Only the OLED boards implement [update entry](UPDATE_ENTRY.md).
+Both 3C profiles and 4 Lite refuse updates. Transfer lengths describe observed
 files. They do not establish usable hardware flash boundaries.
 
 The [packer](../mcu/xtask/src/product.rs) checks the selected product
 against the `PURIFIER_MODEL` symbol in the ELF before extracting the 4
 or 4 Pro payload. A standalone `cargo xtask verify` checks the format
-of the resulting file. It accepts both files with either selector because
+of the resulting file. It accepts both 4 and 4 Pro files with either selector because
 [their envelopes do not identify the model](UPDATE_ENTRY.md).
 Keep the target identity with the file throughout distribution.
 
@@ -61,7 +61,7 @@ boots the verified payload directly, bypassing any vendor loader.
 ## Signed files
 
 An updater on the host takes files of this project only [signed](INSTALL_AND_RELEASE.md#2-sign). An original
-file that the owner stores for the way back has no signature. All five models have the
+file retained for restoration lacks this signature. The five OLED models have the
 same header of 512 bytes. On the 3H it is the slot header, which has room for the signature. The other
 four get it in front of the whole transfer file, and the updater takes it off again before it
 sends the file. All numbers are little-endian unless noted.
@@ -118,9 +118,12 @@ lies in the image after those two vectors. These checks prevent unsafe lengths,
 unchecked data and invalid hand-off targets (sections 2, 4.2 and 8).
 
 From `mcu`, run `cargo xtask pack` to build the application and write
-`target/pack/mb3.bin`. Default packing also writes identical bytes to `target/pack/app-3h.slot.bin` for existing consumers. Use `--out PATH` to select the output. Load segments use physical addresses; gaps
-are filled with `0xff`. The length is padded to at least `0x1001` bytes, then rounded up to a
-multiple of four; the shortest output is therefore `0x1004` bytes. The packer verifies the bytes read back from disk.
+`target/pack/mb3.bin`. Default packing also writes identical bytes to
+`target/pack/app-3h.slot.bin` for existing consumers. Use `--out PATH` to
+select the output. The packer uses physical load addresses, fills gaps with
+`0xff` and pads to at least `0x1001` bytes. Rounding up to a multiple of
+four gives a minimum file of `0x1004` bytes. The packer reads back and
+verifies the file.
 
 Run host checks with `cargo test -p purifier-models -p slot-image -p xtask -p purifier-boards` from
 `mcu`. The [loader tests](../sim/stock-bootloader/README.md) explain the private capture and the simulations that run without it.

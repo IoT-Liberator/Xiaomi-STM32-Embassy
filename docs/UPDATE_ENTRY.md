@@ -1,9 +1,9 @@
 # Firmware update requests
 
-The MCU polls the host with `get_down`. An exact `down update_fw`
-reply stops normal MIIO traffic and removes fan demand. The application
-ignores an unsolicited command or a command with extra words. Elite, 4,
-4 Pro and Smartmi also take `down update_fw auto` and `down update_fw force`.
+On OLED boards the MCU polls the host with `get_down`. An exact `down update_fw`
+reply stops normal MIIO traffic and removes fan demand. Elite, 4,
+4 Pro and Smartmi also accept `down update_fw auto` and `down update_fw force`.
+The application ignores unsolicited commands and other suffixes.
 The 3C and 4 Lite applications refuse MCU updates. In CortexSim a plain
 `update_fw` was followed by an independent watchdog reset on the two original
 3C references and a system reset request on 4 Lite. No reference includes
@@ -11,17 +11,17 @@ the receiving loader for these profiles. A reset cannot demonstrate handoff,
 transfer, power-loss recovery or restoration. See
 [the link service](LINK_SERVICE.md) for normal polling. The
 [update dispatcher](../mcu/apps/purifier/src/runtime/update.rs) selects
-the receiver. [Startup from the loader](HANDOFF.md) runs in the opposite direction.
+the OLED receiver. [Startup from the loader](HANDOFF.md) runs in the opposite direction.
 
 | Controller | After the request |
 | --- | --- |
 | 3H | The MCU waits for standstill or the one-second limit, writes the boot flag and resets. The stock loader polls the sender. |
 | 4, 4 Pro and Smartmi | The MCU waits for standstill or the one-second limit, writes a mark below or behind the application and resets into the [original loader](#4-4-pro-and-smartmi). |
 | Elite | The MCU erases the upper half of its flash, takes the file by XMODEM, checks it, writes a mark and [resets](#elite). |
+| 3C and 4 Lite | All three [request forms](../sim/cortexsim/tests/segmented/operation.rs) return `error "command error" -5001`. The current fan command stays in effect. The MCU writes no loader mark and accepts no file. |
 
-This request updates the MCU. The [percentage screen](UI_GALLERY.md#update-progress)
-shows progress for a separate ESP32 update. A transfer of the MCU firmware
-itself has no percentage.
+The [percentage screen](UI_GALLERY.md#update-progress) shows progress for
+a separate ESP32 update. The OLED shows no percentage during an MCU transfer.
 
 ## 3H handoff
 
@@ -125,18 +125,20 @@ polynomial `0xEDB88320`, start value 0 and no final inversion.
 | Behind the code | 1 byte sum, 1 byte XOR of the code | 1 byte sum, 1 byte XOR of the code | 1 byte sum, 1 byte XOR of the code | — |
 | Last 4 bytes | CRC of all before | CRC of all before | CRC of all before | CRC of all before |
 | Load address | `0x08008000` | `0x08008000` | `0x08002000` | `0x08008000` |
-| First word, stack | `0x20000000` to `0x2000C000` | `0x20000000` to `0x2000C000` | `0x20000000` to `0x20010000` | `0x20000000` to `0x20040000` |
-| Second word, reset | Odd, inside the code | Odd, inside the code | Odd, inside the code | Odd, inside the code |
+| Highest initial stack pointer | `0x2000C000` | `0x2000C000` | `0x20010000` | `0x20040000` |
 | Who takes it | The loader, not seen | The loader (Unit) | The loader, not seen | The application, the original's and ours (Sim). Installing is the loader's part, not seen |
-| A transfer that breaks off | Not known. Expect no application | Not known here. Expect no application | Not known. Expect no application | The old application starts again (Sim) |
+| Interrupted transfer | Unknown | Unknown | Unknown | The old application starts again (Sim) |
 
-The limits of the first two words are those of [our packer](../mcu/crates/purifier-models/src/lib.rs).
-Whether the loaders check them is not known. 4 and 4 Pro have the same envelope and
-address: **the file does not say for which of the two it is.** Text inside the code
-does, in our images the name of the board in front of `stock-loader`.
+The [packer](../mcu/crates/purifier-models/src/lib.rs) requires the first
+word to be an 8-byte-aligned stack pointer above `0x20000000`, up to and
+including the limit shown. The second word must be odd. Its address after
+clearing bit 0 must lie in the program region at least eight bytes past
+the load address. Which checks the loaders perform remains unknown.
 
-These files have no number for the model. A [signed file](IMAGE_FORMAT.md#signed-files) has: the
-kind in its header.
+The 4 and 4 Pro share an envelope and load address. The envelope alone
+cannot identify the board. Our applications embed the selector before
+`stock-loader`. A [signed file](IMAGE_FORMAT.md#signed-files) also
+identifies the image kind in its header.
 
 ## Interruption and coverage
 

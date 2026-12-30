@@ -137,7 +137,7 @@ The table gives complete command frames in hexadecimal.
 | Field | Purifier behaviour |
 | --- | --- |
 | First byte | H42, H43 or H44 on every [purifier](DRIVER_PMS.md). The 3H v17 tells the variants apart. |
-| PM2.5 | H42 readings are [converted](DRIVER_PMS.md#h42-calibration). The 3H H43 bench sensor repeated PM2.5 in both fields and stopped at 2300 µg/m³. |
+| PM2.5 | H42 readings are [converted](DRIVER_PMS.md#h42-calibration). The [3H H43 bench sensor](PM2008M_UART.md#pm2008mz-on-the-3h) repeated PM2.5 in both fields. The largest observed value was 2300 µg/m³. |
 | Bytes 10–11 | The original 3H H42 sensor sends its fan speed here. On all seven purifiers, H44 uses these bytes as a [unitless coarse index](DRIVER_PMS.md#h44-secondary-channel) unless the selector is 1. |
 | Bytes 28–29 | The 3H bench sensors sent `9A 00` (H42) and `80 00` (H43). All H44 receivers apply the Elite layout selector in the low nibble of byte 29. |
 | Host commands | The shared driver sends [Cubic identity requests](PM2008M_UART.md) on an initial H43 frame or a [confirmed switch](DRIVER_PMS.md#h43-identity-and-calibration) to H43 on all eight profiles. H43 [Sleep and Wake](DRIVER_PMS.md#recovery-and-sleep) use the `43 4D` header and a different checksum. |

@@ -5,9 +5,18 @@
 - Both 3C revisions and 4 Lite build in the [purifier workspace](docs/BUILD_TARGETS.md).
   All eight selectors produce complete unsigned application transfers and raw
   vector images in [development artifacts](docs/CI.md).
-- Segment displays use the common motor supervisor and key chirp, a separate
-  deadline and watchdog, and [checked EEPROM records](mcu/crates/purifier-storage/src/segmented.rs).
-  Service 91 exposes image and sensor identity and one external air source.
+- The three segment profiles use the common [motor supervisor](docs/SUPERVISOR.md)
+  with a 20 ms SysTick deadline, an independent watchdog and no automatic
+  stall retries. [Local keys](docs/PANEL_INPUT.md#3c-and-4-lite) use the
+  shared acknowledgement tone.
+- [Service 91](docs/PURIFIER_PROFILES.md#segment-display-controllers) adds
+  three external air sources, Identify, fault and reset reporting, image
+  identity and Auto and Sleep tuning on 3C and 4 Lite. All profiles use
+  [fixed-point interpolation](mcu/crates/purifier-core/src/curve/gamma.rs)
+  for nonlinear curves.
+- 3C and 4 Lite [store filter wear separately from preferences](mcu/crates/purifier-storage/src/segmented.rs).
+  Both start with power off. The 4 Lite restores child lock with valid
+  settings and unlocks when Mode is held for 7 s. On 3C the lock is volatile.
 - [Simulation](docs/SIMULATION.md) exercises the packed applications.
   Physical qualification, loader entry and recovery remain open on these boards.
   The release and installer eligibility rules are unchanged.
@@ -77,10 +86,11 @@ In detail:
 - **Elite, 4, 4 Pro and Smartmi**: PM1.0, PM10, the sensor's fan and serial number,
   the running program and the controller ID on [service 91](docs/MIIO_EXTENSIONS.md#3-service-91-properties),
   as on the 3H. `91:3` reports a settings memory fault.
-- **All models**: [AutoCurve](docs/AUTO_CURVE.md) in use, from the first parameters the
-  host writes. Until then Auto and Sleep keep the original steps.
+- **All models**: [AutoCurve](docs/AUTO_CURVE.md) starts with local parameters.
+  An OLED companion can change Auto and Sleep independently.
 - **All models**: `91:14` names the kind of particle sensor and `91:5` the commit.
-- **4 and 4 Pro**: a Cubic particle sensor is identified and its calibration taken out.
+- All eight profiles [identify H43 sensors](docs/DRIVER_PMS.md#h43-identity-and-calibration)
+  and correct PM2.5 only when the calibration reply is valid.
 - **Elite, 4 and 4 Pro**: the [ionizer, the plasma stage and the UV lamp](docs/MIIO_PARITY.md#ionizer-plasma-and-uv)
   run with the fan and go off at once at an open door.
 - **Elite and Smartmi**: the particle sensor is switched on, and the filter life comes
@@ -90,12 +100,10 @@ In detail:
 - **Elite and Smartmi**: the [air-quality light and the light behind the keys](docs/MIIO_PARITY.md#lights).
 - **Elite**: the motor has its supply before the clock. The plasma stage stays off
   in Sleep until it is switched on there.
-- **3H and 4**: Auto [ends a change one step early](docs/AUTO_CURVE.md)
-  near a limit and looks at the air every ten seconds, as the originals.
 - **3H**: PM2.5 of an H42 sensor is [converted](docs/DRIVER_PMS.md#h42-calibration) as on the
   original. A raw 300 reads 215 µg/m³.
-- **3H**: Auto runs at 165 Hz from 21 to 35 µg/m³, as the original.
-- **4 and 4 Pro**: Auto runs its highest speed from 150 µg/m³, not from 151.
+- All seven purifiers interpolate between [six Auto speeds](docs/AUTO_CURVE.md).
+  At 150 µg/m³ the default curve requests its highest speed before ramping.
 - **All models**: a [blocked sensor bus](docs/DRIVER_I2C.md) is freed, also at the start, and
   a read ends safely however late the software is. On one 4 Pro with 0.9.3 temperature and
   humidity stopped reporting during normal operation. A simulated bus blockage

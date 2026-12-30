@@ -3,7 +3,7 @@
 [Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_MB3.md) · [Elite](PINMAP_MEB1.md) · [4 Pro](PINMAP_VB4.md) · [Smartmi](PINMAP_ZA1.md)
 
 **`zhimi.airp.mb5` · stock MCU 0023 · application vectors `0x08008000`.**
-The original configures **31 GPIOs** (confirmed). The simulated GD32F30x
+The original configures **31 GPIOs**. The simulated GD32F30x
 board uses the STM32F103RC peripheral descriptions with a Cortex-M4F
 target. The precise MCU marking on this board remains unverified.
 
@@ -33,7 +33,7 @@ the pad driver, independently of the bus bit rate.
 | PA9 | Out | AF PP | `USART1_TX` | MIIO to Wi-Fi module, 115200 baud |
 | PA10 | In | Floating | `USART1_RX` | MIIO from Wi-Fi module |
 | PA11 | Out | GPIO PP | `GPIO` | Held high, load unknown |
-| PA15 | Out | GPIO PP | `GPIO` | Particle sensor control, low = asleep |
+| PA15 | Out | GPIO PP | `GPIO` | Particle sensor control, driven low during scheduled sleep |
 | PB0 | Out | AF PP | `TIM3_CH3` | Air-quality indicator, probably red |
 | PB4 | In | Pull-up | `EXTI4` | Filter door, high = open |
 | PB6 | I/O | AF OD | `I2C1_SCL` | Climate sensor, EEPROM and RFID clock |
@@ -84,8 +84,9 @@ APB1 at 36 MHz. TIM5 supplies the 1 MHz Embassy tick.
   [RFID](DRIVER_RFID.md) and `0x44` for the [SHT4x-compatible sensor](DRIVER_TH.md).
   Stock resets the reader with PB8.
 - The [SSD1327-compatible panel](DRIVER_OLED.md) uses SPI2 mode 0 at
-  1.125 MHz with the same five OLED pins as the 3H. Stock uses DMA1
-  channel 5. Rust uses blocking TX. TIM3 indicator channel colors remain
+  1.125 MHz with the same five OLED pins as the 3H. Stock and the
+  [Rust driver](../mcu/boards/purifier-boards/src/drivers/oled.rs) use
+  DMA1 channel 5 for TX. TIM3 indicator channel colors remain
   uncertain.
 - The [key handler](PANEL_INPUT.md) maps PB10, PB11 and PC12 to IDs
   0, 1 and 2. Rust latches the falling edge of PB10 and polls the other

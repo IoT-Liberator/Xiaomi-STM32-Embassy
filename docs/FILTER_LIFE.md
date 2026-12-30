@@ -1,20 +1,23 @@
 # Filter life
 
-All five OLED controllers [classify wear](../mcu/crates/purifier-core/src/filter.rs)
+All seven purifiers [classify wear](../mcu/crates/purifier-core/src/filter.rs)
 from the same fresh, local measurements and the actual fan drive. The
-[EEPROM-backed counter](../mcu/apps/purifier/src/storage/filter.rs)
-reconciles filter identity and usage with a tag. The other four boards
-[store usage on the tag](../mcu/apps/purifier/src/outputs/filter.rs).
+[3H counter](../mcu/apps/purifier/src/storage/filter.rs) reconciles
+EEPROM usage with a tag. Four OLED profiles [store usage on the tag](../mcu/apps/purifier/src/outputs/filter.rs).
+The [segment panels](#3c-and-4-lite) use independent EEPROM records.
 
-| Profile | Life / used hours on MIIO | Source |
+| Profile | Life / usage on MIIO | Source |
 | --- | --- | --- |
-| 3H | `4:3` / `4:5` | Recognised EEPROM, with tag reconciliation |
-| 4 and 4 Pro | `4:1` / `4:3` | [Filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi), days left on `4:4` |
-| Elite | `4:1` / `4:3` | Filter tag |
-| Smartmi | `4:3` / `4:5` | Filter tag |
+| 3H | `4:3` / `4:5` hours | Recognised EEPROM, with tag reconciliation |
+| 4 and 4 Pro | `4:1` / `4:3` hours | [Filter tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi), days left on `4:4` |
+| Elite | `4:1` / `4:3` hours | Filter tag |
+| Smartmi | `4:3` / `4:5` hours | Filter tag |
+| 3C, both revisions | `4:1` / `4:3` hours | EEPROM minutes with CRC |
+| 4 Lite | `4:1` / `4:3` days | EEPROM seconds, days left on `4:4` |
 
-An unavailable value returns `-4004` on GET and is omitted from reports. An
-Elite with the [other reader](DRIVER_RFID.md#start-of-the-reader) has none.
+On OLED profiles the MCU omits unavailable values from reports and returns
+`-4004` on GET. An Elite with the [alternate reader](DRIVER_RFID.md#start-of-the-reader)
+cannot report filter life.
 Tag identity affects accounting and diagnostics. The
 [4 and 4 Pro scenarios](../sim/cortexsim/tests/filter/filter_tag.rs) check
 that Auto and Favorite reach the same speed with a valid, absent or unreadable tag.
@@ -37,6 +40,33 @@ For PM2.5 alone, the transitions are above 55 and above 150 µg/m³.
 For a valid coarse index they are above 24 and above 41. The 3H
 keeps the writable threshold at `13:6` for the original radio properties.
 That setting does not change Auto, the lamp bands or filter wear.
+
+## 3C and 4 Lite
+
+The [segment counter](../mcu/apps/purifier/src/filter_usage.rs) accumulates
+weighted half-seconds during motor drive. The [storage codec](EEPROM_LAYOUT.md#3c-and-4-lite)
+converts the counter to whole minutes on 3C and whole seconds on 4 Lite.
+With a verified starting record the controller saves use after an hour
+of wear or on power-off if the completed minute changed. The [startup checks](DRIVER_EEPROM.md#3c-and-4-lite)
+keep filter use independent of preference validity.
+
+| Profile | Remaining percent, integer division | Reporting boundary |
+| --- | --- | --- |
+| 3C | `(max(210000 - minutes, 0) + 1050) / 2100` | 1050 and 1051 minutes both report 17 hours. Life rounds to 100% and 99% respectively |
+| 4 Lite | `max(6984 - hours, 0) * 100 / 6984` | 698 and 699 hours give 90% and 89%. 3492 and 3493 hours give 50% and 49% |
+
+These boundaries come from running the original applications in CortexSim
+with synthetic records. They describe the reporting rules. The candidate
+uses the shared wear bands above. Equivalence of the wear rate over a
+filter's lifetime remains unverified.
+
+3C starts from zero use if its record fails validation. It leaves those
+bytes untouched and rejects the remote filter reset. On 4 Lite, `4:3`
+reports whole days up to 1000 and `4:4` returns `max(291 - days, 0)`.
+An erased counter reads as exhausted (0%, 1000 days used, 0 left).
+The 4 Lite action `4:1` resets usage and queues a verified write when
+the prior record had two matching reads. The [packed scenarios](../sim/cortexsim/tests/segmented/storage.rs)
+check the units, reset, rounding and inconsistent reads.
 
 ## Elite, 4, 4 Pro and Smartmi
 
@@ -114,7 +144,7 @@ how a physical cell behaves during loss of power.
 
 ## Persistence and reset
 
-Every 300 running seconds the task queues [EEPROM writes](DRIVER_EEPROM.md)
+On 3H every 300 running seconds the task queues [EEPROM writes](DRIVER_EEPROM.md)
 for use, elapsed running time, purified volume, the AQI sum and sample count.
 It asks for a fresh tag scan at the same time. The AQI increment is the
 current PM2.5 reading or zero when absent. The volume increment is
@@ -137,7 +167,7 @@ write-back when an associated UID is available. The link's success reply
 does not confirm either physical write.
 
 The [filter scenarios](../sim/cortexsim/tests/filter.rs) cover all five
-boards. The [3H reader](DRIVER_RFID.md#3h-tag-contents-and-schedule)
+OLED boards. The [3H reader](DRIVER_RFID.md#3h-tag-contents-and-schedule)
 can report the UID after a partial read. MIIO `9:2` also requires a
 successful read of the use page.
 

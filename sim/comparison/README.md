@@ -35,8 +35,8 @@ does not determine which messages the real ESP32 forwards to a server.
 | meb1 | MAC, country | No | OFF then 9:4 | 9:10–11, Favorite |
 | mb5, vb4 | MAC | Yes | 9:3 then OFF | 9:2, 9:5, 9:11, 14:1 |
 | za1 | Country | No | 9:2 then OFF | Favorite, 13:5, 13:7, 15:8–9 |
-| mb4, mb4a | MAC, bare `time`, country on mb4a | Yes | OFF then 9:3 | Filter life and hours, RPM, countdown |
-| rmb1 | Country | No | 9:3 then OFF | Filter life, hours and days, RPM, country, countdown |
+| mb4, mb4a | MAC, bare `time`, country on mb4a | Yes | OFF then 9:3 | Filter life and hours, countdown, coasting RPM |
+| rmb1 | Country | No | 9:3 then OFF | Filter life, days used and days left, country, countdown, coasting RPM |
 
 The oracle checks identity order and BLE product, polling, successful SET
 and GET responses, PM notification, power transitions, contact events and
@@ -57,17 +57,18 @@ split snapshot or reordered field fails even when every final GET is correct.
 | Product | Profile | Offline reports | Cloud reports | Quiet poll interval (ms) |
 | --- | --- | ---: | ---: | --- |
 | 3H | mb3 | 13 | 14 | 180 |
-| Elite | meb1 | 0 | 6 | 200 off, about 216 on |
+| Elite | meb1 | 0 | 6 | 200 off, 200–240 on with median 220 |
 | 4 | mb5 | 17 | 18 | 140 |
 | 4 Pro | vb4 | 27 | 31 | 140 |
 | Smartmi | za1 | 0 | 9 | 400 |
 | 3C | mb4 | 5 | 7 | 160 |
 | 3C | mb4a | 5 | 7 | 200 |
-| 4 Lite | rmb1 | 0 | 8 | 200–220 typical |
+| 4 Lite | rmb1 | 0 | 8 | 200–220 off, 200–280 on, both with median 220 |
 
 The [timing check](purifiers/uart/reports.rs) measures
-from boot for initialization and from the command response or contact edge
-for the other reports. The radio samples every 20 ms. A measured interval
+from boot for initialization and other boot-timed packets. For the other
+reports it measures from the command response or contact edge. The radio
+samples every 20 ms. A measured interval
 can shift by one sample when its endpoints round in opposite directions.
 The safety stop may publish earlier than the original. It must still meet
 the deadline and preserve packet order. Within a burst the check also
@@ -76,7 +77,9 @@ cannot collapse into one transmission. The motor interlock has its own
 stricter check.
 
 The [poll check](purifiers/uart/polls.rs) compares consecutive
-uninterrupted polls before and during operation. The total number of polls
+uninterrupted polls from 5 to 7.5 s after boot and from 5 to 17.5 s after
+the first ON. It also checks gaps at the window boundaries and accounts
+for intervening serial messages. The total number of polls
 also depends on initialization, command latency, competing UART traffic and
 the duration of the final readback. It is recorded separately.
 
@@ -147,6 +150,11 @@ as `AutoClockHz`. A mismatch on either side fails comparison. The input,
 readback, observation time, UART schedule and interlock checks still apply.
 
 ### Fan speed feedback on 3C and 4 Lite
+
+The [motor comparison](purifiers/scenario/motor.rs) checks Sleep on both
+network settings. The offline run continues through Favorite, loss of
+feedback and a restart request. The original accepts a remote restart after
+the stall. The candidate requires a fresh local press.
 
 MIoT GET `9:1` returns the last completed speed measurement. Three quantities
 matter when interpreting the [Favorite sweep](purifiers/scenario/motor.rs).

@@ -69,7 +69,9 @@ Details advance every 3 s or show one selected source for 5 s. The age in
 the header belongs to the oldest valid reading shown. A normal button
 action immediately ends the presentation and still performs its usual
 function. Pairing, countdowns, prompts, faults, alerts and updates take
-priority. The segmented panels keep their local display.
+priority. The [3C and 4 Lite](PURIFIER_PROFILES.md#segment-display-controllers)
+can use three external sources for Auto. Their digits keep showing local
+readings and they reject source pages at `91:59`.
 
 | ALPSTUGA | 4 Pro | Six-channel example |
 | :---: | :---: | :---: |
@@ -268,8 +270,8 @@ These examples only render the UI. The generator discards all actions.
 | :---: | :---: | :---: |
 | <img src="../sim/golden/ui/brightness_bright.png" alt="Brightness bright" width="192"> | <img src="../sim/golden/ui/brightness_dim.png" alt="Brightness dim" width="192"> | <img src="../sim/golden/ui/brightness_off.png" alt="Brightness off" width="192"> |
 
-Under them are the two steps of brightness. The screens are temporary: choosing
-Off lets the display go dark after two seconds.
+The brightness preview lasts two seconds. Selecting Off then lets the
+display go dark.
 
 ## How the frames were produced
 

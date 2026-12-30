@@ -37,33 +37,70 @@ GD32 clock programming, UART division, SPI rate and I²C timing. In particular
 the HAL's internal clock table retains the bootstrap rate on 4 Pro and Smartmi.
 A peripheral added to either port must use the effective frequencies.
 
-### Segment display controllers
+## Segment display controllers
 
 `Appliance::with_segments` binds the [segment key policy](../mcu/apps/purifier/src/segment_keys.rs),
 [display](../mcu/apps/purifier/src/segment_display.rs) and
 [MIoT telemetry](../mcu/apps/purifier/src/miot/telemetry.rs) for the 3C and 4 Lite.
-The [polling adapter](../mcu/apps/purifier/src/runtime/segments/mod.rs) attaches
-the passive board profile to the STM32F0 Cortex-M0 peripheral model. These
-boards run [packed applications](IMAGE_FORMAT.md) with [verified settings records](../mcu/crates/purifier-storage/src/segmented.rs).
+The [polling loop](../mcu/apps/purifier/src/runtime/segments/mod.rs) runs
+the [packed application](IMAGE_FORMAT.md) on a simulated STM32F030C8.
+All three profiles start off. The display shows local values even when
+an [external sensor](EXTERNAL_AIR.md) determines the fan request.
 
-| Product | Board | Favorite | Manual | Auto input |
+| Product | Board | Favorite | Keys | Child lock |
 | --- | --- | --- | --- | --- |
-| [3C](PINMAP_MB4.md) | `mb4` | Direct RPM | Absent | PM2.5 and optional coarse index |
-| [3C](PINMAP_MB4A.md) | `mb4a` | Direct RPM | Absent | PM2.5 and optional coarse index |
-| [4 Lite](PINMAP_RMB1.md) | `rmb1` | Fifteen levels | Absent | PM2.5 and optional coarse index |
+| [3C](PINMAP_MB4.md) | `mb4` | 300–2,200 RPM at `9:3` | Power/Mode and Brightness | Volatile |
+| [3C](PINMAP_MB4A.md) | `mb4a` | 300–2,200 RPM at `9:3` | Power and Mode/Lock | Volatile |
+| [4 Lite](PINMAP_RMB1.md) | `rmb1` | Levels 0–14 at `9:11` | Power and Mode/Wake | Restored with valid preferences |
+
+### Service 91 on the segment panels
+
+Read `91:1` to negotiate reports. [Capabilities](../mcu/apps/purifier/src/miot/mod.rs)
+at `91:2` start at 322 (curves 2, Identify 64, external air 256). Additional
+bits depend on the particle data available. The [radio tests](../mcu/apps/purifier/tests/segmented/properties.rs)
+check the initial mask. The [CortexSim exchange](../sim/cortexsim/tests/segmented/air.rs)
+checks 338 after the sensor supplies its serial number.
+
+See the [segment property table](MIIO_EXTENSIONS.md#segment-panel-profiles)
+for the full exchange.
+
+- [Faults](../mcu/crates/link-service/src/modes_and_faults.rs) at `91:3`
+  include latched stall (bit 1), stale particles (2), stale climate on
+  4 Lite (3) and settings memory (5). With no retries, bit 0 stays clear.
+  Last stop (`91:7`) reports only the [reset cause](../mcu/apps/purifier/src/runtime/segments/boot.rs).
+- [Identify](PANEL_INPUT.md#3c-and-4-lite) at `91:21` flashes three dashes
+  and plays one tone. The [curve controls](AUTO_CURVE.md) at `91:30–33`
+  tune Auto and Sleep. None of these boards has the three Manual levels.
+- Request `91:50` on its own. Each [private session](../mcu/apps/purifier/src/miot/air.rs)
+  accepts three external sources. The control policy is version 2.
+
+The simulator models flash size without establishing a unique controller
+ID, so `91:6` is unavailable. These panels also omit the pairing display
+(`91:20`), [diagnostic capture](PARTICLE_DIAGNOSTICS.md) (`91:40–46`) and
+source pages (`91:59`).
+
+### Startup and filter accounting
+
+The [settings reader](../mcu/crates/purifier-storage/src/segmented.rs)
+checks two reads before applying preferences. An accepted operator input
+during startup takes precedence. The [filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs)
+is checked separately. Both families count wear from applied drive and
+local air quality. [Reporting](../mcu/apps/purifier/src/filter_usage.rs)
+uses whole hours on 3C and whole days on 4 Lite. See the [storage scenarios](../sim/cortexsim/tests/segmented/storage.rs)
+for invalid records, reset and readback.
 
 ## Shared control and board differences
 
 | Component | Shared behavior | Board-specific decisions |
 | --- | --- | --- |
-| [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | The cycle requests RPM. The 3H clock uses whole Hz. |
+| [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | 3H interpolates in whole Hz. Other profiles interpolate in RPM. The segment runtime converts RPM to whole Hz for supervision. |
 | [Speed profiles](../mcu/crates/profiles/src/lib.rs) | Auto bands, Favorite levels, optional Manual speeds and [AutoCurve](AUTO_CURVE.md) active at boot. Every board uses a fresh coarse index when available. | 3H can restore calibrated tables. Only Elite and 4 Pro have the original coarse property at 3:8. |
-| [Motor supervision](SUPERVISOR.md) | Limits, minimum change interval, stall detection and retries | [Pin routing, timer encoding, contacts and deadlines](DRIVERS_DOOR_FAN.md) |
+| [Motor supervision](SUPERVISOR.md) | Limits, minimum change interval and stall detection | [Pin routing, timers and contacts](DRIVERS_DOOR_FAN.md) vary by board. OLED profiles retry twice. Segment profiles latch on the first stall. |
 | [Sensor services](DRIVER_PMS.md) | The shared particle driver validates frames, identifies H43 and manages recovery. The [sensor primitives](../mcu/crates/purifier-sensors/src/) include Sensirion checksums and filter accounting. | [Product adapters](../mcu/crates/product-inputs/src/) and board wiring determine I/O and how a sample reaches each consumer. |
-| [EEPROM storage](../mcu/crates/purifier-storage/src/) | Verified reads, field updates and write verification | [Layout maps](../mcu/crates/purifier-storage/src/layout/) define slot addresses, widths and write permissions for the five boards. |
-| [Panel](../mcu/crates/ui/PANEL.md) | Rendering, one 6,144-byte framebuffer, brightness and overlays | OLED commands, key roles, gestures, buzzer and indicator wiring vary. See the [display gallery](UI_GALLERY.md). |
+| [EEPROM storage](../mcu/crates/purifier-storage/src/) | Checked reads, field updates and write verification | [OLED maps](../mcu/crates/purifier-storage/src/layout/) and [segment records](../mcu/crates/purifier-storage/src/segmented.rs) define addresses, widths and write permissions. |
+| [Panel](PANEL_INPUT.md) | Keys and host commands submit requests to the controller. | The [OLED renderer](../mcu/crates/ui/PANEL.md) uses a 6,144-byte framebuffer. The [segment renderer](../mcu/apps/purifier/src/segment_display.rs) builds a 14-byte digit image. |
 | [MIIO](LINK_SERVICE.md) | Session handling, a controller paired with the right wire profile and [negotiated extensions](MIIO_EXTENSIONS.md#applicability) | Identity, property addresses, units and optional sensors differ. |
-| [Build and image tools](BUILD_TARGETS.md) | One board and one memory map per Cargo invocation | [Update entry](UPDATE_ENTRY.md) uses the 3H flag, a page mark on 4, 4 Pro and Smartmi, or Elite's in-application receiver. |
+| [Build and image tools](BUILD_TARGETS.md) | One board and one memory map per Cargo invocation | [Update entry](UPDATE_ENTRY.md) uses the 3H flag, a page mark on 4, 4 Pro and Smartmi, or Elite's in-application receiver. The 3C and 4 Lite refuse updates. |
 
 ## Model behavior
 
@@ -84,8 +121,10 @@ boards run [packed applications](IMAGE_FORMAT.md) with [verified settings record
   also takes the second motor output low until the next power-on. Switching on
   with an open contact answers `2 1 1`.
 * The particle sensor of the 4 and 4 Pro runs while the unit is on and its
-  display lit. With a dark display it wakes for 8 s after every 120 s, switched
-  off for 8 s after every 600 s. The last reading stands in between. Two wakes
+  display lit. With a dark display it wakes for 8 s after 120 s asleep.
+  With the unit off it wakes for 8 s after 600 s asleep. The factory radio
+  can retain the previous PM2.5 value between wakes. [Auto inputs](DRIVER_PMS.md#frame-and-freshness)
+  still expire after 5 s. Two wakes
   in a row without a frame drop it and report fault 1. The original firmware of
   the 4 Pro reports it at the third, that of the 4 never does.
 * The particle sensor of Elite and Smartmi runs with the unit, on Smartmi 2 s
@@ -99,7 +138,7 @@ boards run [packed applications](IMAGE_FORMAT.md) with [verified settings record
   On Elite the physical role of the single PA5 contact remains provisional.
 * [PrefixSettings](../mcu/apps/purifier/src/storage/settings/prefix.rs) reads the mapped
   prefix twice and writes changed fields with separate read-back. The 4
-  family expects `smartmi_air_va2`. Elite and Smartmi have no confirmed
+  and 4 Pro expect `smartmi_air_va2`. Elite and Smartmi have no confirmed
   identity marker. Board selection determines the layout. The [write cursor](DRIVER_EEPROM.md#elite-4-4-pro-and-smartmi)
   advances even when verification fails. Smartmi stores gesture
   enable at `0x45` and checkpoints its 24-byte TVOC state at `0x2e0` on
@@ -133,11 +172,12 @@ also ran the Rust firmware and returned to the original firmware.
 These observations do not establish that every
 combination of board, firmware and bootloader works.
 
-All five boards have [register-level tests](../mcu/boards/purifier-boards/PORTS.md)
-and [simulation tests](../sim/cortexsim/README.md). The latter run the [packed file](IMAGE_FORMAT.md).
+The five OLED boards have [register-level tests](../mcu/boards/purifier-boards/PORTS.md).
+All eight profiles have [simulation tests](../sim/cortexsim/README.md)
+that run the [packed file](IMAGE_FORMAT.md).
 The scenarios use a scripted MIIO host. The [paired tests](END_TO_END_SIMULATION.md)
 of the [ESP32 companion](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
-run all five controllers, and an update on the 3H.
+run all five OLED controllers and an update on the 3H.
 
 For current build sizes use `cargo xtask size --board <selector>` from
 `mcu/`. See [local validation](LOCAL_VALIDATION.md) for the commands

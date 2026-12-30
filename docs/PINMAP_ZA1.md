@@ -3,7 +3,7 @@
 [Documentation](README.md) · [Board comparison](PURIFIER_PROFILES.md) · [3H](PINMAP_MB3.md) · [Elite](PINMAP_MEB1.md) · [4](PINMAP_MB5.md) · [4 Pro](PINMAP_VB4.md)
 
 **`zhimi.airpurifier.za1` · stock MCU 0021 · application vectors `0x08002000`.**
-The original configures **29 GPIOs** (confirmed). The simulated GD32F30x board uses STM32F103RE
+The original configures **29 GPIOs**. The simulated GD32F30x board uses STM32F103RE
 peripheral descriptions with a Cortex-M4F target. The precise MCU marking
 and physical SRAM capacity remain unverified.
 
@@ -81,6 +81,8 @@ TRISE values of 60 / 300 / 60 after the clock switch.
 - The [panel service](PANEL_INPUT.md) handles five-byte gestures from
   USART1 separately from the PC7 and PC15 buttons. PC7 powers on, advances
   the mode or powers off on a hold. PC15 selects display brightness.
+  The child lock is volatile. The [EEPROM map](../mcu/crates/purifier-storage/src/layout/za1.rs)
+  keeps the gesture preference independently.
 - I2C1 (GD32 I2C0) serves [EEPROM](DRIVER_EEPROM.md) at `0x50` and
   [RFID](DRIVER_RFID.md) at `0x28`. PB8 resets the reader. I2C2 (GD32
   I2C1) serves a [periodic SHT3x-compatible sensor](DRIVER_TH.md) at
@@ -90,7 +92,7 @@ TRISE values of 60 / 300 / 60 after the clock switch.
   set remain unconfirmed. Both buses run at 100 kHz. Addresses are seven-bit.
 - The [SSD1320-compatible panel](DRIVER_OLED.md) uses SPI2 mode 3 at
   937.5 kHz. Byte columns 16–79 and rows 0–95 cover the 128 × 96 frame.
-  The [application](../mcu/apps/purifier/Cargo.toml) selects DMA1
+  The [board binding](../mcu/boards/purifier-boards/src/board/za1.rs) selects DMA1
   channel 5 for display TX. USART1 gesture RX uses interrupts so the
   DMA channel is free. TIM3 drives the four lights at 1 kHz. The loads on
   PC2 and PC12 lack physical confirmation.

@@ -1,10 +1,11 @@
 # Filter RFID reader
 
-The [five profiles](PURIFIER_PROFILES.md) share a CLRC663-compatible reader
+The [five OLED profiles](PURIFIER_PROFILES.md) share a CLRC663-compatible reader
 driver at I²C address `0x28` on the [EEPROM bus](DRIVER_EEPROM.md).
 All five use page 8 for [wear accounting](FILTER_LIFE.md). The 3H
 also keeps a copy in EEPROM. On the other four a readable tag supplies
-the initial use count.
+the initial use count. The [3C and 4 Lite counters](FILTER_LIFE.md#3c-and-4-lite)
+use EEPROM without an RFID reader.
 
 | Profile | Bus | Reader reset | Application behaviour |
 | --- | --- | --- | --- |
@@ -88,7 +89,7 @@ establish that a filter is present.
 
 ### Elite, 4, 4 Pro and Smartmi
 
-The tag counts when it takes the password and page 8 can be read. Tag availability affects
+The application accepts a tag after authentication and a successful page 8 read. Tag availability affects
 filter diagnostics and wear accounting only. Motor speed is independent of it. The
 [tag rules](../mcu/apps/purifier/src/outputs/filter.rs) are the same on the four boards:
 

@@ -4,7 +4,7 @@
 [Hardware and drivers](../docs/README.md) · [Local validation](../docs/LOCAL_VALIDATION.md)
 
 Run these commands from `mcu/`. The [toolchain file](rust-toolchain.toml)
-selects the compiler and Arm target. Install [flip-link](../README.md#build-a-controller)
+selects the compiler and both Arm targets. Install [flip-link](../README.md#build-a-controller)
 once for linked builds. Use `XTASK_LOCKED=1` or `--locked` to use the
 existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo operations.
 
@@ -20,7 +20,8 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
 
 `cargo xtask test` runs the host workspace tests. `cargo xtask fmt --check`
-checks formatting. `cargo xtask lint` covers the host workspace and all five OLED boards.
+checks formatting. [`cargo xtask lint`](xtask/src/main.rs) covers the host
+workspace and [all eight purifier profiles](xtask/src/board.rs).
 
 The [Smartmi fan and humidifier profiles](../docs/SMARTMI_BOARDS.md) run
 in [simulation](../sim/cortexsim/firmware/fan_humidifier/README.md) only.
@@ -73,8 +74,22 @@ The [purifier application](apps/purifier/src/lib.rs) shares the same controller,
 requests and [speed profiles](crates/profiles/src/lib.rs) across seven products.
 `Appliance::with_segments` attaches the [keys](apps/purifier/src/segment_keys.rs),
 [display](apps/purifier/src/segment_display.rs) and [radio session](apps/purifier/src/miot/mod.rs)
-for the 3C and 4 Lite profiles. The [polled runtime](../mcu/apps/purifier/src/runtime/segments/mod.rs)
-binds the STM32F0 pin maps. CortexSim runs the same packed applications.
+for the 3C and 4 Lite profiles.
+
+## Segment scheduling
+
+The [STM32F0 loop](apps/purifier/src/runtime/segments/mod.rs) samples the
+contact, particles and rising tachometer edges before handling key releases.
+It feeds the [deadline and watchdog](apps/purifier/src/runtime/segments/boot.rs)
+only after completing a pass. [PolledInputs](apps/purifier/src/polled_inputs.rs)
+owns the particle UART, curve history and three external source slots.
+The [radio](apps/purifier/src/runtime/segments/radio.rs) receives into a
+32-byte DMA ring. The [settings adapter](apps/purifier/src/runtime/segments/settings.rs)
+advances one transfer step at a time and verifies each write.
+
+Run `cargo xtask sim --board mb4` to exercise the [packed application](../sim/cortexsim/firmware/segmented/README.md).
+Repeat with `mb4a` and `rmb1`.
+These three profiles are simulation targets. They cannot accept MCU updates.
 
 ## OLED scheduling
 

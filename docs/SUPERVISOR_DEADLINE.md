@@ -1,7 +1,15 @@
 # Motor supervision deadlines
 
+On the three [segment profiles](SUPERVISOR.md#3c-and-4-lite), a completed
+pass feeds SysTick and the independent watchdog. The 20 ms stop needs a
+working interrupt path. With interrupts masked the watchdog resets the
+controller after a nominal 200 ms at 40 kHz. The [interruption tests](../sim/cortexsim/tests/segmented/protection.rs)
+exercise both paths. These profiles have no hardware gate on the fan clock.
+
+## OLED timer gate
+
 The [supervisor timer](../mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs)
-feeds a hardware gate on the fan clock. Each board uses the same 10 µs tick,
+feeds a hardware gate on the fan clock. Each OLED board uses the same 10 µs tick,
 compare value 499 (5 ms), reload value 1999 (20 ms) and one-pulse mode.
 The gate closes when the deadline counter stops, including when every interrupt
 is masked. An opening contact also stops the fan through its own interrupt.
@@ -73,17 +81,17 @@ It is not a claim that the motor has stopped, nor that drive is removed in the e
 the gated output freezes at whichever level it had (see "Known limits"). The design constant is
 below the 50 ms target used in the simulated door tests. Physical stopping time remains unmeasured.
 
-Timing tolerances: a write to CNT does not reset the prescaler phase, so the compare falls
-4.98–4.99 ms and the update 19.99–20.00 ms after the feed's CNT write; the trigger path from TIM4 to
+A write to CNT does not reset the prescaler phase, so the compare falls
+4.98–4.99 ms and the update 19.99–20.00 ms after the feed's CNT write. The trigger path from TIM4 to
 TIM5 adds a few timer-clock cycles that are not measured here.
 
 | Failure | Response |
 |---|---|
-| Lost tick interrupt | Gate closes; deadline interrupt stops and enters fault handling. |
+| Lost tick interrupt | Gate closes. The deadline interrupt stops the output and enters fault handling. |
 | Both timer interrupts lost | Gate closes. The watchdog is no longer fed and resets. |
 | Supervisor stalled at priority 6 | Priority 0 deadline interrupt preempts, stops and enters fault handling. |
 | A critical section that does not end (blocked logging) | Priority 0 deadline interrupt preempts, stops and enters fault handling. |
-| Interrupts masked with PRIMASK (start-up, fault handlers) | Gate closes; the interrupt stop cannot run. The watchdog resets. |
+| Interrupts masked with PRIMASK (start-up, fault handlers) | Gate closes. The interrupt stop cannot run. The watchdog resets. |
 | CPU lock-up | Gate closes without CPU assistance. The watchdog resets. |
 | Stray write stops TIM4 | Gate closes immediately. |
 

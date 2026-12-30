@@ -6,14 +6,14 @@ supplies two shared cycles.
 
 - Brightness cycles Bright → Dim → Off → Bright.
 - Mode cycles Sleep → level 1 → level 2 → level 3 → Favorite → Auto → Sleep.
-  Smartmi omits the three manual levels.
+  Smartmi, 3C and 4 Lite omit the three manual levels.
 
 Settings changes reach the host through [MIIO properties](MIIO_PARITY.md).
-Commissioning uses [service 91](MIIO_EXTENSIONS.md#6-panel-requests). The host
+On OLED boards commissioning uses [service 91](MIIO_EXTENSIONS.md#6-panel-requests). The host
 does not receive every key press. [UI layers](UI_OLED.md) determine what
 appears on the display.
 
-All five models use the same [press tracker](../mcu/crates/ui/src/keys/tracker.rs).
+All five OLED models use the same [press tracker](../mcu/crates/ui/src/keys/tracker.rs).
 The [key layouts](../mcu/crates/ui/src/keys/layout.rs) assign the roles and
 timing for each panel. The tracker times each key and the selected pair. The second press starts
 the pair timer. Releasing either member ends the pair and suppresses further
@@ -23,6 +23,39 @@ The [shared control task](../mcu/apps/purifier/src/runtime/control.rs) applies
 panel requests alongside other inputs to the controller. An ordinary local
 action cancels [external source inspection](EXTERNAL_AIR.md) while still
 performing its usual action.
+
+## 3C and 4 Lite
+
+The [segment key scanner](../mcu/apps/purifier/src/segment_keys.rs) accepts
+taps on release at 30–1,999 ms. A contact opening cancels a
+held key. A latched motor fault requires a new local Power tap with the
+contact closed and the keys unlocked. The modes cycle Auto → Sleep →
+Favorite → Auto. The [digits](../mcu/apps/purifier/src/segment_display.rs)
+show local PM2.5 and, on 4 Lite, local temperature and humidity.
+
+| Board | Power | Second key | Lock |
+| --- | --- | --- | --- |
+| [3C mb4](PINMAP_MB4.md) | Tap to start or advance mode. Hold at least 2 s and release to stop. | Brightness cycles 8 → 3 → 0 → 8. | Radio `8:1`, cleared on restart |
+| [3C mb4a](PINMAP_MB4A.md) | Tap to toggle power. | Tap Mode while on to advance. | Hold Mode at least 5 s and release to toggle. Cleared on restart. |
+| [4 Lite](PINMAP_RMB1.md) | Tap to toggle power. | With the unit on and brightness zero, the first Mode tap wakes the digits without changing the saved brightness. The next tap advances the mode. | Enable via radio `8:1`. Hold Mode for 7 s to unlock. |
+
+On 4 Lite, [unlocking](../sim/cortexsim/tests/segmented/panel.rs) takes
+effect while Mode is still down. Release has no further effect. Power,
+mode and any motor fault latch stay unchanged. Opening the contact or
+pressing Power during the hold [cancels the gesture](../mcu/apps/purifier/tests/segmented/controls.rs).
+Start a new hold with Mode alone. The
+[Xiaomi FAQ, Product Usage Q4](https://www.mi.com/global/support/faq/details/KA-691592/)
+describes the gesture. The rear display button used by the original
+filter and Wi-Fi reset gestures has no confirmed pin. The candidate also
+omits the original Power and Mode factory reset combination.
+
+An accepted key plays the [100 ms tone](../mcu/crates/profiles/src/tone.rs)
+if sounds are enabled. [Identify](../sim/cortexsim/tests/segmented/panel.rs)
+at `91:21` plays that tone once regardless of key sound preference. Three
+dashes alternate with a blank display every 500 ms for 1–600 seconds.
+An open contact or latched stall suppresses the pattern. Zero cancels
+Identify, as does 3 s of host silence. Identify can light the digits
+with power off and leaves the motor stopped.
 
 ## 3H
 
