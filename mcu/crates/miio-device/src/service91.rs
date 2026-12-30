@@ -4,7 +4,9 @@
 //! For a GET, `line.rs` parses `DownGet`, then `device/downlink.rs` queues
 //! `DueReply::Get` and writes the result. The lookup here chooses the
 //! spelling in `wire_value.rs`. For 91:5, `link-service/src/version.rs` selects
-//! the installed version and `host_link/property_state.rs` supplies the tuple.
+//! the installed version. `HostLink::poll_tx` in `link-service/src/host_link.rs`
+//! calls `build_property_state` in `host_link/property_state.rs` to supply
+//! that version before `write_value` formats the reply.
 //! For an executable request and reply with and without a slot header,
 //! see `mcu/crates/link-service/tests/service91.rs`.
 

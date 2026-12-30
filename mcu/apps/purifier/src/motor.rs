@@ -3,8 +3,9 @@
 //! **3H Auto, from a particle frame to TIM5** (paths relative to mcu/).
 //!
 //! 1. Sample. In this application, `sensors/particles.rs` publishes
-//!    timestamped batches to Appliance::particle_batch. In `runtime/control.rs`, all OLED boards call `Appliance::control`
-//!    in `lib.rs`. `crates/purifier-runtime/src/cycle.rs` holds startup until
+//!    timestamped batches to `Appliance::particle_batch` in `air_control.rs`.
+//!    The same file implements `Appliance::control`, called after the drain
+//!    in `runtime/control.rs`. `crates/purifier-runtime/src/cycle.rs` holds startup until
 //!    settings arrive. Its sibling `curve_run.rs` uses fresh PM2.5 until the
 //!    minute mean is ready.
 //! 2. Request. In `crates/purifier-core/src`, `demand_ramp.rs` calls
@@ -18,8 +19,14 @@
 //!    rechecks the contacts before passing the decision to the fan.
 //! 4. Encode. In `crates/purifier-core/src/fan.rs`, `FanDrive::apply` calls
 //!    `RpmTimer::divider` for a changed speed. The MB3 profile in
-//!    `crates/profiles/src/motor.rs` selects whole Hz. At 1,600 RPM the
-//!    command is 400 Hz, or 140,000 ticks of the 56 MHz timer.
+//!    `crates/profiles/src/motor.rs` selects whole Hz. The conversion
+//!    `Rpm::whole_hz` lives in `crates/purifier-core/src/profile.rs`.
+//!
+//!    Example with the reference calibration, default linear curve and
+//!    no additional demand. At 75 µg/m³, interpolate between 376 Hz at
+//!    55 and 430 Hz at 100. The target is 376 + 54 × 20 / 45 = 400 Hz.
+//!    After the ramp settles, 1,600 RPM / 4 gives a command of 400 Hz,
+//!    or 140,000 ticks of the 56 MHz timer.
 //! 5. Drive. In `boards/purifier-boards/src`, `board/mb3.rs` selects TIM5 CH2.
 //!    In `drivers/fan/gated_timer.rs`, `clock_start` writes PSC, ARR and CCR
 //!    (0, 139,999 and 70,000 in this example). Feedback via `Motor::pulse_delta`

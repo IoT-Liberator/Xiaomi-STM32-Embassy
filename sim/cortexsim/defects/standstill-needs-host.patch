@@ -3,9 +3,9 @@ Suite: update
 Fails: mb3::the_stopped_fan_wakes_the_update_without_more_host_traffic: standstill ignored until the host timeout
 Fails: {board}::quiet_feedback_allows_handover_without_the_host: standstill ignored until the host timeout
 
---- a/mcu/apps/purifier/src/lib.rs
-+++ b/mcu/apps/purifier/src/lib.rs
-@@ -588,5 +588,4 @@
+--- a/mcu/apps/purifier/src/air_control.rs
++++ b/mcu/apps/purifier/src/air_control.rs
+@@ -162,5 +162,4 @@
              coarse: effect.air.coarse,
          };
 -        self.io.link.observe_standstill(feedback.stopped);

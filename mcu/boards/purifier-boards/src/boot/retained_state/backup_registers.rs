@@ -1,6 +1,9 @@
 //! Pre-init and fault recovery on the backup-register boards (Elite, 4,
 //! 4 Pro and Smartmi). The 3H keeps the same policy with retained RAM
 //! in ram.rs and resets inherited peripherals in ../handoff.rs.
+//! For motor stalls, see `note_latch` and `was_latched` beside the
+//! contact-stop record. The latch survives a warm reset independently
+//! of the boot-attempt count.
 //!
 //! A start is counted in the backup registers until the application marks it
 //! healthy. A fault before that mark stops the fan and resets, and the watchdog

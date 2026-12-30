@@ -8,7 +8,7 @@ Fails: {board}::does_not_wear_while_powered_off: {board} 4:5
 
 --- a/mcu/apps/purifier/src/lib.rs
 +++ b/mcu/apps/purifier/src/lib.rs
-@@ -732,3 +732,3 @@
+@@ -504,3 +504,3 @@
              now_ms,
 -            speed.is_some(),
 +            true,

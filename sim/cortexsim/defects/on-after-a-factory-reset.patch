@@ -4,7 +4,7 @@ Fails: both_keys_fifteen_seconds_restore_the_defaults: the unit is on after a fa
 
 --- a/mcu/apps/purifier/src/lib.rs
 +++ b/mcu/apps/purifier/src/lib.rs
-@@ -328,5 +328,5 @@
+@@ -327,5 +327,5 @@
              self.ctl.settings().power
          } else {
 -            d.power

@@ -1,5 +1,9 @@
 //! Segment panel radio dispatch and MIoT properties. The numeric protocol
-//! shares a session with the private air commands in `air`.
+//! shares a session with the private air commands in `air`. For an ordinary
+//! SET, follow `receive_radio` to `Identity::respond` in the miot-session
+//! crate's `src/identity.rs`. Its sibling `numeric.rs` calls `write_numeric`
+//! here. See `contact_in_each_mode` in sim/cortexsim/tests/segmented/motor.rs
+//! for the interlock after an accepted power request.
 mod air;
 pub(crate) mod telemetry;
 use super::{Appliance, Mode, PolledInputs, Request, SegmentPanel};

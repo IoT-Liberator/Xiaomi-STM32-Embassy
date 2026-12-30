@@ -3,6 +3,20 @@
 //! subject of these checks and must not supply the expected values.
 use super::uart::{polls::Cadence, reports::Plan, timing::*};
 
+pub(super) fn for_selector(id: &str) -> &'static Expectations {
+    match id {
+        "mb3" => &MB3,
+        "meb1" => &MEB1,
+        "mb5" => &MB5,
+        "vb4" => &VB4,
+        "za1" => &ZA1,
+        "mb4" => &MB4,
+        "mb4a" => &MB4A,
+        "rmb1" => &RMB1,
+        _ => panic!("missing UART expectations for {id}"),
+    }
+}
+
 pub(super) type Address = (u32, u32);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -200,20 +214,6 @@ impl Expectations {
 
 // Read after normal OFF. Both regional 3C images return these same values.
 const THREE_C_QUERIES: &[(Address, i32)] = &[((4, 1), 100), ((4, 3), 0), ((9, 4), 0)];
-
-pub(super) fn for_selector(id: &str) -> &'static Expectations {
-    match id {
-        "mb3" => &MB3,
-        "meb1" => &MEB1,
-        "mb5" => &MB5,
-        "vb4" => &VB4,
-        "za1" => &ZA1,
-        "mb4" => &MB4,
-        "mb4a" => &MB4A,
-        "rmb1" => &RMB1,
-        _ => panic!("missing UART expectations for {id}"),
-    }
-}
 
 static MB3: Expectations = Expectations {
     power: (2, 2),
