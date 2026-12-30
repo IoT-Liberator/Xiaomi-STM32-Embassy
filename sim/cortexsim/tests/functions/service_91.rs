@@ -80,8 +80,8 @@ pub fn model_line() -> bool {
 pub fn capabilities() -> bool {
     let mut u = Unit::new(Setup::default());
     u.on();
-    // OLED includes diagnostics (128) and cooperative Auto (256). H44
-    // adds the PM1.0/PM10 compatibility fields, with no fan or serial.
+    // OLED includes diagnostics (128), cooperative Auto (256) and numeric
+    // domains (512). H44 adds PM1.0/PM10 compatibility, with no fan or serial.
     // An unavailable value is distinct from
     // an unknown property, or a request to change a read-only property.
     assert_eq!(u.get(91, 14), r#""H44""#);

@@ -485,6 +485,11 @@ fn capacity_under_load(id: &str) {
         page.ends_with(&format!("{name}\"")),
         "truncated source name"
     );
+    ask(
+        &mut b,
+        "range_get 91 62 91 21 1",
+        r#"result 91 62 0 "1,91,21,1,0,600,1,0""#,
+    );
     let full = format!("down set_properties{}", " 6 1 false".repeat(32));
     let before = b.host.lines.len();
     b.host.queue.push_back(full.clone());

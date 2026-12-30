@@ -35,20 +35,23 @@ pub struct Domain {
 /// Returns `None` for unrelated commands, or `BAD_VALUE` for malformed arguments.
 #[must_use]
 pub fn parse(command: &str) -> Option<Result<Query, i32>> {
-    let mut tokens = command.split(' ').filter(|token| !token.is_empty());
-    if tokens.next()? != "range_get" {
+    let mut tokens = command
+        .as_bytes()
+        .split(|&b| b == b' ')
+        .filter(|token| !token.is_empty());
+    if tokens.next()? != b"range_get" {
         return None;
     }
     let query = (|| {
-        if tokens.next()? != "91" || tokens.next()? != "62" {
+        if tokens.next()? != b"91" || tokens.next()? != b"62" {
             return None;
         }
-        let id = |token: &str| u16::try_from(line::decimal(token.as_bytes())?).ok();
+        let id = |token| u16::try_from(line::decimal(token)?).ok();
         let siid = id(tokens.next()?)?;
         let piid = id(tokens.next()?)?;
         let op = match tokens.next()? {
-            "0" => 0,
-            "1" => 1,
+            b"0" => 0,
+            b"1" => 1,
             _ => return None,
         };
         (siid != 0 && piid != 0 && tokens.next().is_none()).then_some(Query { siid, piid, op })

@@ -36,7 +36,9 @@ pub fn service(
             None
         }
     };
-    if let Some(frame) = next {
-        link.queue_reply(&frame);
+    // Borrow the reply in place. Moving the frame can allocate a second
+    // 520-byte slot that overlaps the retained motor latch on 8 KiB boards.
+    if let Some(ref frame) = next {
+        link.queue_reply(frame);
     }
 }

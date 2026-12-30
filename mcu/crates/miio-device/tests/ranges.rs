@@ -39,6 +39,8 @@ fn parses_exactly_one_property_and_operation() {
         "range_get 91 62 3 7 0 1",
         "range_get 91 62 3 7 \"0",
         "range_get 91 62 3 7 0\r",
+        "range_get 91 62 3 7 ０",
+        "range_get 91 62 3\t7 0",
     ] {
         assert_eq!(
             range::parse(malformed),

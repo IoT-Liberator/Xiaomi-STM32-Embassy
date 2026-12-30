@@ -96,12 +96,14 @@ write and formats every status into the caller's line before committing.
 These functions stay out of line to limit overlapping stack allocations.
 The [session](../../../../mcu/crates/miot-session/src/session.rs) borrows
 the decoded batch and reuses the consumed input line for the pending reply.
+The UART adapter borrows the outgoing frame in place. Moving the frame
+can reserve a second 520-byte slot and overwrite the retained motor latch.
 A busy transmitter retries the same byte. The DMA ring keeps receiving
 until the reply is complete. A detected overrun discards the damaged line.
 
 The [combined load test](../../tests/segmented/air.rs) registers three
 external sources with full-length names and all six channels, changes a
-curve, opens the contact during a 32-item write and checks the vector table
+curve, queries a SET domain, opens the contact during a 32-item write and checks the vector table
 and retained latch. A separate case rejects a fourth registration without
 evicting a source. Recheck the painted stack on each compiled image after
 changing the buffer layout or the source capacity.
