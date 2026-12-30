@@ -16,6 +16,14 @@ and selected events. It has no raw key stream.
 | [3C mb4a](PINMAP_MB4A.md) | PB13, PB14 active low | Power, mode with lock toggle |
 | [4 Lite](PINMAP_RMB1.md) | PB14, PB15 active low | Power, mode with display wake |
 
+All eight profiles feed [Press::sample](../mcu/crates/purifier-core/src/panel/tracker.rs)
+the time of acquisition. On OLED boards a [32-entry FIFO](../mcu/apps/purifier/src/ui/keys.rs)
+holds debounced edges, elapsed-time observations, masks or serial bytes. A
+producer waits for space if it fills. A long control stall can therefore
+delay the next physical sample. The [display task](../mcu/apps/purifier/src/ui/display.rs)
+uses a separate signal for replaceable snapshots. It never drains or blocks
+the FIFO.
+
 ## 3C and 4 Lite
 
 The [key scanner](../mcu/apps/purifier/src/segment_keys.rs) checks the two
@@ -27,10 +35,10 @@ seven-second Mode hold can unlock while still pressed. See the
 
 ## 3H sampling and debounce
 
-The [back button task](../mcu/apps/purifier/src/ui/button.rs) treats PC12 as active
+The [back button task](../mcu/apps/purifier/src/ui/keys/button.rs) treats PC12 as active
 low, an inferred [3H polarity](PINMAP_MB3.md). It samples PC12 with a
 10 ms delay after each sample. A change must remain stable for 30 ms. Returning
-to the old level cancels a pending change. The [touch task](../mcu/apps/purifier/src/ui/touch.rs)
+to the old level cancels a pending change. The [touch task](../mcu/apps/purifier/src/ui/keys/touch.rs)
 reads an initial state, then waits for a rising edge. While held, another edge
 or a 50 ms timer triggers a read. Touch has no additional debounce. The bus
 timeout is 5 ms. A failed read counts as released. The task waits 1 s after a
@@ -46,8 +54,8 @@ and EXTI4 must both stay pending and enabled until their own handlers run.
 level silently. A key held at startup produces no action on release. There are
 two outputs from each sample.
 
-- Timestamped transitions drive the gesture engine through `KEY_EDGES`. The
-  queue holds eight edges and drops an incoming edge if full.
+- Timestamped transitions drive the gesture engine. Between edges the
+  back button also advances the hold clock at its regular sample interval.
 - [Button](../mcu/crates/purifier-core/src/button.rs) classifies a press as
   long once while held, or short on release. Long thresholds are 1500 ms for
   back and 2000 ms for touch, measured from the qualified down edge. The
@@ -56,7 +64,7 @@ two outputs from each sample.
 
 ## Elite, 4, 4 Pro and Smartmi sampling
 
-[Ports::buttons](../mcu/boards/purifier-boards/src/resources/control.rs) combines the level
+[KeyInputs::buttons](../mcu/boards/purifier-boards/src/resources/control.rs) combines the level
 of the first input with a latched EXTI event and samples the remaining GPIOs.
 On Elite the first bit signals a pending touch read: the controller's line falls
 when a key is touched and again when it is released, and rises once the status is
@@ -64,9 +72,9 @@ read. [EliteTouch](../mcu/crates/product-inputs/src/lib.rs) keeps the four statu
 bits in between, reads them at every sample while a key is down and repeats a
 failed read. Bit 0 in the resulting active-high mask is the first key in the table.
 
-[Controls::sample](../mcu/crates/ui/src/panel/controls.rs) measures elapsed
+[Controls::sample](../mcu/crates/ui/src/keys/panel.rs) measures elapsed
 time between observations. It waits for all keys to be up initially and after
-an ambiguous overlap. The [key task](../mcu/apps/purifier/src/ui/keys.rs)
+an ambiguous overlap. The [key task](../mcu/apps/purifier/src/ui/keys/scan.rs)
 queues timestamped samples with a 5 ms delay between reads. It shares the
 Elite climate bus for touch transactions.
 The display and motor each run in a separate task.
@@ -78,5 +86,6 @@ qualifier. Disabling gestures clears the decoder and the pending repeat count.
 
 The [button and touch scenarios](../sim/cortexsim/tests/key_sampling.rs)
 exercise the 3H path. [Product tests](../mcu/crates/ui/tests/product_keys.rs)
-cover timing and actions for the other OLED boards. Electrical polarity and timing
-on those boards still require physical verification.
+cover timing and actions on all five OLED boards. The [physical runs](UNITS.md)
+include 3H operation. Controlled electrical measurements of polarity and
+timing remain open for the five boards.

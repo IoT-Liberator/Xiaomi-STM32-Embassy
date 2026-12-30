@@ -16,7 +16,7 @@ existing Cargo lockfile, and `XTASK_OFFLINE=1` or `--offline` for offline Cargo 
 | --- | --- |
 | [crates/](crates/) | Host-testable control, serial protocol, sensors, display, settings and image codecs |
 | [boards/](boards/) | Clocks, pins, peripheral initialization, interrupt routing and memory maps |
-| [apps/purifier/](apps/purifier/) | One application for five OLED controllers and [three segment display controllers](../sim/cortexsim/firmware/segmented/README.md) |
+| [apps/purifier/](apps/purifier/) | Seven purifier models across eight board profiles |
 | [apps/humidifier/](apps/humidifier/) | [Humidifier guide](../docs/HUMIDIFIER.md) · CA4 automatic and manual control |
 | [apps/fan/](apps/fan/) | [Fan guide](../docs/FAN.md) · ZA3, ZA4 and ZA5 wind, panel and restart behavior |
 | [xtask/](xtask/) | Board selection, build, size, packaging and local simulation |
@@ -35,7 +35,7 @@ OLED product that shares a board. Each new comparison needs a reference pin
 and [independent expectations](../sim/comparison/purifiers/profiles.rs).
 The application feature selects the product and enables its physical board.
 [build.rs](apps/purifier/build.rs) derives the hardware configuration for tasks,
-while [model.rs](apps/purifier/src/model.rs) keeps the product identity.
+while [model.rs](apps/purifier/src/model.rs) supplies the product capabilities.
 [Initialization](boards/purifier-boards/src/init.rs) binds those pins to
 [drivers](boards/purifier-boards/src/drivers/) and hands the
 [resources](boards/purifier-boards/src/resources/mod.rs) to the application.
@@ -50,7 +50,7 @@ belongs in `apps/purifier`. All current targets use a panel. A first headless
 target will need to omit panel resources, input handling and display tasks at
 build time while retaining the control loop and motor supervision.
 The [product definition](crates/purifier-models/src/lib.rs) lists the integration
-points and the [output profile](apps/purifier/src/model.rs) selects policies.
+points. The [output profile](apps/purifier/src/model.rs) describes the product outputs.
 
 The humidifier and standalone fan libraries have their own settings and
 [board observations](boards/stm32f0-wiring/src/lib.rs). The
@@ -72,19 +72,23 @@ cargo check --locked --target thumbv6m-none-eabi \
     -p humidifier -p humidifier-boards -p fan -p fan-boards -p smartmi-link -p miot-session
 ```
 
-The [purifier application](apps/purifier/src/lib.rs) shares the same controller,
-requests and [speed profiles](crates/profiles/src/lib.rs) across seven products.
-`Appliance::with_segments` attaches the [keys](apps/purifier/src/segment_keys.rs),
-[display](apps/purifier/src/segment_display.rs) and [radio session](apps/purifier/src/miot/mod.rs)
-for the 3C and 4 Lite profiles.
+The [purifier application](apps/purifier/src/lib.rs) uses a common
+[control cycle](crates/purifier-runtime/src/cycle.rs) and
+[motor supervisor](crates/purifier-core/src/motor.rs) across seven models.
+The [3C and 4 Lite application state](apps/purifier/src/numeric.rs) supports
+the [segment keys](apps/purifier/src/segment_keys.rs),
+[digit rendering](apps/purifier/src/segment_display.rs) and
+[numeric radio properties](apps/purifier/src/miot/mod.rs).
 
 ## Segment scheduling
 
 The [STM32F0 loop](apps/purifier/src/runtime/segments/mod.rs) samples the
 contact, particles and rising tachometer edges before handling key releases.
 It feeds the [deadline and watchdog](apps/purifier/src/runtime/segments/boot.rs)
-only after completing a pass. [PolledInputs](apps/purifier/src/polled_inputs.rs)
-owns the particle UART, curve history and three external source slots.
+only after completing a pass. The [polling adapter](apps/purifier/src/polling/mod.rs)
+keeps the [particle driver](apps/purifier/src/polling/particles.rs), control
+cycle and three external source slots outside the state copied for numeric
+radio transactions.
 The [radio](apps/purifier/src/runtime/segments/radio.rs) receives into a
 32-byte DMA ring. The [settings adapter](apps/purifier/src/runtime/segments/settings.rs)
 advances one transfer step at a time and verifies each write.
@@ -106,10 +110,11 @@ silent throughout startup and local operation. See [deadlines](../docs/SUPERVISO
 and the [startup scenarios](../sim/cortexsim/tests/startup.rs).
 
 The controller consumes timestamped particle readings and publishes display
-updates. The display task owns the SPI DMA transfer. The [climate task](apps/purifier/src/sensors/climate.rs)
+updates. A [panel service](crates/ui/PANEL.md) handles timestamped key input and
+presentation in the control task on every OLED board. The display task owns
+the SPI DMA transfer. The [climate task](apps/purifier/src/sensors/climate.rs)
 shares its [bus](apps/purifier/src/runtime/shared_bus.rs) with the other devices on it, one transfer
-at a time. The 3H binding
-handles its loader handoff, calibrated speeds and separate touch bus.
+at a time. The 3H binding supplies its loader handoff and calibrated speeds.
 
 ## Selecting an OLED build
 

@@ -1,7 +1,7 @@
 # Contacts, fan output and speed feedback
 
-All five OLED boards put the [supervisor](SUPERVISOR.md) between a speed
-request and the motor timer. The [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs)
+All eight board profiles put [the same supervisor](SUPERVISOR.md) between a
+speed request and the motor timer. The OLED [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs)
 programs the PWM channel and its deadline gate. A stop disables the output
 channel and the counter. A repeated command leaves an unchanged waveform running.
 The [motor handle](../mcu/boards/purifier-boards/src/resources/motor.rs)
@@ -23,12 +23,24 @@ synthetic 3H fan model is a separate test parameter. Counting edges
 cannot distinguish useful rotation from noise, and software can miss
 edges at high rates.
 
+### Worked example with the 3H reference calibration
+
+For a steady 75 µg/m³ reading, a linear curve and no additional demand,
+the two bracketing anchors are 376 Hz at 55 and 430 Hz at 100. Whole-Hz
+interpolation yields `376 + 54 × 20 / 45 = 400 Hz`. After the ramp settles,
+the [motor request](../mcu/apps/purifier/src/motor/outputs.rs) is 1,600 RPM.
+The [divider](../mcu/crates/purifier-core/src/fan.rs) uses 140,000 ticks
+of the 56 MHz timer per period. The [3H route](../mcu/boards/purifier-boards/src/board/mb3.rs)
+uses TIM5 CH2. The [gated timer](../mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs)
+writes PSC 0, ARR 139,999 and CCR 70,000. Feedback has its own edge and
+pulses-per-turn calibration.
+
 ## 3C and 4 Lite
 
 [3C](PINMAP_MB4.md) and [its second revision](PINMAP_MB4A.md) use TIM3 CH3
 on PB0 with feedback on PA5 and a contact on PB12. [4 Lite](PINMAP_RMB1.md)
 uses TIM14 CH1 on PA4 with feedback on PA6 and a contact on PB4.
-The [polling loop](../mcu/apps/purifier/src/polled_inputs.rs) counts rising
+The [polling adapter](../mcu/apps/purifier/src/polling/motor.rs) counts rising
 edges and samples the contact on every pass. A high level cancels power.
 Without feedback the supervisor latches a stop after six seconds with
 zero retries. A new local power press can clear the latch. A request
@@ -61,7 +73,7 @@ The [simulated door tests](../sim/cortexsim/tests/safety/fan_interlock.rs) also 
 poll path with the edge interrupt disabled. The 50 ms limit applies to
 the simulation. Physical stopping time remains unmeasured.
 
-The [door policy](../mcu/apps/purifier/src/motor/door.rs) separates
+The [door policy](../mcu/crates/purifier-runtime/src/motor.rs) separates
 immediate motor inhibition from cancelling the power request. If an
 opening interrupts a run and open samples span 250 ms, the controller
 switches off, writes OFF to the EEPROM and waits for a new command.
@@ -88,8 +100,12 @@ See [fault stops](FAULT_STOP.md) and [the TIM4 gate](SUPERVISOR_DEADLINE.md).
 
 The [board IRQ handlers](../mcu/boards/purifier-boards/src/drivers/contacts/interrupts.rs)
 stop the fan timer on an opening edge and latch each contact separately.
-The software consumes the latch and samples the actual levels in the next
-control pass. On the 4 and 4 Pro, either contact stops the motor and
+The motor task consumes these latches and samples the actual levels. It
+blocks running requests until the controller withdraws demand. A speed
+published while the contact interrupts the control task cannot cancel
+this block. The [message tests](../mcu/crates/purifier-runtime/tests/motor.rs)
+exercise the interleaving and verify the closure and restart rules.
+On the 4 and 4 Pro, either contact stops the motor and
 [switches the unit off](PURIFIER_PROFILES.md). The
 [MIIO reports](MIIO_PARITY.md) distinguish the lower filter door from
 the top grille. The 4 Pro reads the shared EXTI group for PA5, PB7 and PB9
@@ -97,7 +113,7 @@ in a single snapshot. TIM3 gates the fan clock independently of the interrupt ha
 
 An opening also [cancels saved power](../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs)
 in backup register 15. Either the interrupt or the motor task can record it.
-After a reset, [settings restore](../mcu/apps/purifier/src/storage/settings/prefix.rs)
+After a reset, [settings restore](../mcu/apps/purifier/src/storage/settings.rs)
 keeps the mode and speed but ignores a stale ON and schedules OFF for writeback.
 Only a fresh drive accepted with the contacts closed clears the cancellation.
 The [restart scenarios](../sim/cortexsim/tests/restart/contact_stop.rs)

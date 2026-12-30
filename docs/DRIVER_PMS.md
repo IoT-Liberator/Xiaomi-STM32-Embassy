@@ -45,7 +45,7 @@ can record bytes before parsing. The [service 91 diagnostic contract](PARTICLE_D
 distinguishes a raw capture from the last usable frame. Only passive
 diagnostics are available over the current companion UART.
 On the segment controllers the
-[polling adapter](../mcu/apps/purifier/src/polled_inputs.rs) timestamps
+[polling adapter](../mcu/apps/purifier/src/polling/particles.rs) timestamps
 each byte at the UART read and offers one byte per TX register opportunity.
 Both paths use the same frame and command state.
 
@@ -72,7 +72,7 @@ The [shared lifetime](../mcu/crates/purifier-core/src/freshness.rs) is five
 seconds. On OLED units the [tracker](../mcu/crates/purifier-runtime/src/fresh_readings.rs)
 marks a missing or expired PM2.5 reading. Where the sensor is expected to
 be awake, the controller reports bit 2 of `91:3`. A valid frame clears it.
-The [coarse index](../mcu/crates/purifier-runtime/src/cycle.rs) has a
+The [coarse index](../mcu/crates/purifier-runtime/src/buffered.rs) has a
 separate tracker with the same interval. A valid frame without an index
 clears it immediately. Stored radio values cannot refresh the control mean,
 the coarse minimum or the physical PM10 bar.

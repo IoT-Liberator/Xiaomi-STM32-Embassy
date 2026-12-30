@@ -44,7 +44,7 @@ nominal Auto targets when it loads calibration.
 | 3C, both revisions | 388, 952, 1279, 1410, 1607, 2000 | 388 |
 | 4 Lite | 420, 936, 1236, 1356, 1536, 1896 | 420 |
 
-On 3H, the [unit calibration](../mcu/apps/purifier/src/storage/settings/full_image.rs)
+On 3H, the [unit calibration](../mcu/apps/purifier/src/storage/settings/calibration.rs)
 supplies the first and last RPM levels before clock conversion. The
 timer and service 91 retain whole Hz. For the reference unit these
 are 97, 251, 340, 376, 430 and 537 Hz. The board fallback supplies the

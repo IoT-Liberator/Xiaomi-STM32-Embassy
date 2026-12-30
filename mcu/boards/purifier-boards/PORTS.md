@@ -2,7 +2,7 @@
 
 [Documentation](../../../docs/README.md) · [Board comparison](../../../docs/PURIFIER_PROFILES.md) · [Build targets](../../../docs/BUILD_TARGETS.md)
 
-All eight boards share [the purifier application](../../apps/purifier/src/main.rs).
+All eight profiles share [the purifier application](../../apps/purifier/src/lib.rs).
 The [3C](src/board/mb4.rs), [second 3C revision](src/board/mb4a.rs) and
 [4 Lite](src/board/rmb1.rs) use a [polling loop](../../apps/purifier/src/runtime/segments/mod.rs).
 See [route assertions](tests/routes.rs) and the [segment profile comparison](../../../docs/PURIFIER_PROFILES.md#segment-display-controllers)
@@ -18,10 +18,11 @@ type on every OLED board. [Startup](../../apps/purifier/src/runtime/ports.rs)
 calls `Ports::take_motor` once. The [motor](src/resources/motor.rs) owns
 the fan output, interlocks, feedback and deadline. Each display and particle
 receiver also has a single owner. The I²C buses are [shared](../../apps/purifier/src/runtime/shared_bus.rs)
-between the climate task and the users of the EEPROM, the tag reader and the touch keys, one
-transfer at a time. All five boards use the [same control task](../../apps/purifier/src/runtime/control.rs).
-On Elite, 4, 4 Pro and Smartmi it also applies the product panel state and
-board output requests. The 3H uses its own key and panel adapters.
+among the EEPROM, tag reader, climate sensor and touch keys according to the
+board wiring. A shared bus allows one transfer at a time. The
+[control task](../../apps/purifier/src/runtime/control.rs) consumes key input
+and applies product panel state and output requests on all five boards.
+The input adapters handle physical touch, GPIO or the Smartmi serial panel.
 The [drivers](src/drivers/) receive the selected board's pin map.
 
 The [boot modules](src/boot/mod.rs) handle reset state and updates. After

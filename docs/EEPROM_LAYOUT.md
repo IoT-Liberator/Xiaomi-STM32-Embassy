@@ -7,17 +7,19 @@ buzzer setting on Elite. At `0x02E0` the 3H stores a temperature display
 unit and Smartmi stores gas history. Select the [board profile](PURIFIER_PROFILES.md)
 before interpreting a buffer.
 
-| OLED profile | Codec and fields | Verified read region |
-| --- | --- | --- |
-| [3H](#1-3h-device-and-addressing) | [v17 word map](../mcu/crates/purifier-storage/src/layout/mb3.rs) | `0x0000…0x1FFF` |
-| [Elite](#elite) | [Startup slots](../mcu/crates/purifier-storage/src/layout/meb1.rs) | `0x0000…0x016F` |
-| [4 and 4 Pro](#4-and-4-pro) | [Shared 42-slot map](../mcu/crates/purifier-storage/src/layout/mb5_vb4.rs), separate RPM tables | `0x0000…0x00FF` |
-| [Smartmi](#smartmi) | [Single-byte settings and six gas words](../mcu/crates/purifier-storage/src/layout/za1.rs) | `0x0000…0x02FF` |
+| OLED profile | Codec and fields | Verified read region | Bytes per pass | Logical slots |
+| --- | --- | --- | ---: | ---: |
+| [3H](#1-3h-device-and-addressing) | [v17 word map](../mcu/crates/purifier-storage/src/layout/mb3.rs) | `0x0000…0x1FFF` | 8192 | 34 |
+| [Elite](#elite) | [Startup slots](../mcu/crates/purifier-storage/src/layout/meb1.rs) | `0x0000…0x016F` | 368 | 15 |
+| [4 and 4 Pro](#4-and-4-pro) | [Shared map](../mcu/crates/purifier-storage/src/layout/mb5_vb4.rs), separate RPM tables | `0x0000…0x00FF` | 256 | 42 |
+| [Smartmi](#smartmi) | [Single-byte settings and six gas words](../mcu/crates/purifier-storage/src/layout/za1.rs) | `0x0000…0x02FF` | 768 | 64 |
 
-Offsets are byte addresses. Multi-byte scalars are little-endian. [`purifier`](../mcu/apps/purifier/src/storage/settings/prefix.rs)
-rounds each mapped prefix up to the next 16-byte boundary.
-The prefix size does not establish physical capacity. Device-specific
-values are excluded from this reference.
+Offsets are byte addresses. Multi-byte scalars are little-endian.
+[Layout](../mcu/crates/purifier-storage/src/layout.rs) rounds the read
+length to a 16-byte boundary. The logical slot count includes gaps
+through the last index. Smartmi power occupies slot `0x3F`. The table
+describes the buffers used by the firmware. Physical capacity requires
+separate evidence. Device-specific values are excluded from this reference.
 
 ## 1. 3H device and addressing
 
@@ -63,7 +65,7 @@ application's interpretation.
 | `0x02C0` | 16 | `0x55` | `COLA1` | M | "Cola1", opaque |
 | `0x1FE0` | 4 | `0x1D` | `BEEP_STATE` | H | Read at boot, shared with all parked slots |
 
-The [3H adapter](../mcu/apps/purifier/src/storage/settings/full_image.rs) divides level RPM
+The [3H adapter](../mcu/apps/purifier/src/storage/settings/calibration.rs) divides level RPM
 by four to obtain whole fan-clock Hz. Level 0 supplies Sleep, levels 1, 3
 and 4 supply the three Manual settings. All six levels supply the custom
 Sleep curve. Auto scales the common response between levels 0 and 5 in
@@ -140,7 +142,7 @@ is read-only. The first word at `0x02E0` holds the display unit. The
 3H MIIO property `15:12` accepts 0 or 1 and changes this field only when
 the country value is 1.
 
-The [3H writer](../mcu/apps/purifier/src/storage/eeprom.rs) saves changed settings, speed
+The [shared OLED writer](../mcu/apps/purifier/src/storage/eeprom.rs) saves changed settings, speed
 values, filter statistics and other mapped values as individual verified
 words. A panel factory reset uses the same path for changed settings.
 
@@ -149,7 +151,7 @@ words. A panel factory reset uses the same path for changed settings.
 The [layout codec](../mcu/crates/purifier-storage/src/layout.rs) checks the
 marker where available and selects the field map. [`Stored`](../mcu/crates/purifier-storage/src/layout/settings.rs)
 decodes recognised fields independently and encodes changes relative to
-the preceding settings. [Application storage](../mcu/apps/purifier/src/storage/settings/prefix.rs)
+the preceding settings. [Application storage](../mcu/apps/purifier/src/storage/settings.rs)
 requests counters, display units and country codes by property. It stages
 gas checkpoints and delegates [write verification](../mcu/crates/purifier-storage/src/sync.rs)
 to the shared storage service.

@@ -172,3 +172,96 @@ fn thread_mode_timers_survive_a_compare_value_of_zero() {
         "timers did not resume"
     );
 }
+
+/// Exercise the independent contact cutoff while a slow MIIO reply consumes
+/// the control task's transmit window and the key and particle receivers run.
+#[test]
+fn the_contact_cuts_the_motor_during_a_slow_host_reply() {
+    // MB3 USART1 is the radio link. A larger divider slows the model's
+    // shifter while the other UART and peripherals keep their normal clocks.
+    const HOST_SR: u32 = 0x4001_1000;
+    const HOST_BRR: u32 = HOST_SR + 8;
+    const TXE: u32 = 1 << 7;
+    const BURST: &str = "down get_properties 2 1 2 2 3 6 3 7 3 8 4 1 4 3 6 1 91 1 91 2 91 3 91 5";
+    let mut s = harness::image::running_slot();
+    let divider = s.read32(HOST_BRR);
+    let completed = s.host().results.len();
+    s.write32(HOST_BRR, 0xFFFF);
+    s.host().queue.push_back(BURST.into());
+
+    // Confirm the long query was sent and the transmitter has filled its data register.
+    for _ in 0..2000 {
+        if s.host()
+            .sent
+            .iter()
+            .any(|(_, sent)| sent.trim_end() == BURST)
+            && s.read32(HOST_SR) & TXE == 0
+        {
+            break;
+        }
+        s.run(1);
+    }
+    assert!(
+        s.host()
+            .sent
+            .iter()
+            .any(|(_, sent)| sent.trim_end() == BURST)
+    );
+    assert_eq!(s.read32(HOST_SR) & TXE, 0, "MIIO TX was never occupied");
+    assert!(s.clock() > 0, "motor was stopped before the contact opened");
+
+    let keys = s.key_counts();
+    s.button(true);
+    {
+        let now = s.b.now_ps();
+        let mut particles = s.b.pms.borrow_mut();
+        // Only this frame can carry the distinguishing measurement.
+        particles.period_ms = 0;
+        particles.pm25 = 74;
+        let frame = particles.frame();
+        particles.send(now, &frame);
+    }
+    s.b.set_door(true);
+    let at = s.now_us();
+    while s.clock() > 0 && s.now_us().saturating_sub(at) < 20_000 {
+        s.run(1);
+    }
+    let cutoff_us = s.now_us() - at;
+    assert_eq!(s.clock(), 0, "the contact cutoff exceeded 20 ms");
+    assert!(cutoff_us <= 20_000, "clock stop was observed too late");
+    assert_eq!(
+        s.host().results.len(),
+        completed,
+        "the host reply completed before the cutoff was observed"
+    );
+    s.run(80);
+    s.button(false);
+    let at = s.now_us();
+    while s.key_counts() == keys && s.now_us().saturating_sub(at) < 200_000 {
+        s.run(1);
+    }
+    let key_us = s.now_us() - at;
+    assert!(key_us <= 200_000, "rear press was acknowledged too late");
+    s.run(200);
+    assert_eq!(
+        harness::peripherals::key_events_between(keys, s.key_counts()),
+        [(1, false)],
+        "the short rear press was lost or repeated during host congestion"
+    );
+    assert_eq!(
+        s.clock(),
+        0,
+        "traffic re-enabled drive with the contact open"
+    );
+    assert!(
+        s.b.reset_log.is_empty(),
+        "independent cutoff required a reset"
+    );
+
+    s.write32(HOST_BRR, divider);
+    // Drain any truncated reply before asking for the newly processed sample.
+    s.run(1000);
+    assert_eq!(s.get(15, 5), "true", "the host missed the open contact");
+    assert_eq!(s.get(3, 6), "47", "the H42 sample (raw 74) was lost");
+    eprintln!("contact cutoff {cutoff_us} µs, rear release recognition {key_us} µs");
+}

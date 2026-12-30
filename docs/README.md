@@ -19,7 +19,7 @@ guides below. The Smartmi air purifier (`zhimi.airpurifier.za1`) is an
 
 ## Air purifiers
 
-[Build the firmware](../README.md#build-a-controller) · [Run local tests](LOCAL_VALIDATION.md) · [Compare boards](PURIFIER_PROFILES.md)
+[Architecture](ARCHITECTURE.md) · [Build the firmware](../README.md#build-a-controller) · [Run local tests](LOCAL_VALIDATION.md) · [Compare boards](PURIFIER_PROFILES.md)
 
 [Display walkthrough](UI_GALLERY.md) · [Xiaomi UI comparison](UI_COMPARISON.md) · [Source map](SOURCE_MAP.md) · [MIIO extensions](MIIO_EXTENSIONS.md#applicability)
 

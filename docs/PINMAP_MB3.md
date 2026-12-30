@@ -136,10 +136,10 @@ All I²C addresses are seven-bit values.
   and [RFID reader](DRIVER_RFID.md). The bench reader acknowledged `0x28` with
   PB8 low and returned Version `0x18`, consistent with the CLRC663 family.
   The stock reset sequence holds PB8 high for 10 ms and then low for 10 ms.
-- The [touch task](../mcu/apps/purifier/src/ui/touch.rs) uses the dedicated bus.
+- The [touch task](../mcu/apps/purifier/src/ui/keys/touch.rs) uses the dedicated bus.
 - The [OLED](DRIVER_OLED.md) uses PB14 **low for commands**
   and **high for data**. Stock asserts PB12 and pulses PC6. The
-  [3H panel task](../mcu/apps/purifier/src/ui/panel.rs) sends each command
+  [display task](../mcu/apps/purifier/src/ui/display.rs) sends each command
   and data block through the [SPI2 DMA driver](../mcu/boards/purifier-boards/src/drivers/oled.rs)
   on DMA1 stream 4. A full 128 × 96 frame carries 6,144 pixel bytes.
 

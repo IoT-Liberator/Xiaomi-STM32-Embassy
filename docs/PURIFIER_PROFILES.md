@@ -4,7 +4,9 @@
 [controller](../mcu/crates/purifier-core/src/controller.rs),
 [requests](../mcu/crates/purifier-core/src/settings.rs) and
 [speed profile type](../mcu/crates/purifier-core/src/profile.rs) for all
-seven purifiers. The five OLED builds select a board, its wire profile and
+seven purifiers. All eight profiles follow the same [order of operations](../mcu/crates/purifier-runtime/src/pass.rs)
+and [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs).
+The five OLED builds select a board, its wire profile and
 image layout at build time. [Startup](../mcu/apps/purifier/src/runtime/ports.rs)
 takes the same [ports](../mcu/boards/purifier-boards/src/resources/mod.rs)
 on the five OLED controllers. Separate tasks own the motor, display,
@@ -14,8 +16,7 @@ inputs. The 3H accepts commands during its full EEPROM read. Elite, 4,
 4 Pro and Smartmi finish reading a prefix before the
 [control task](../mcu/apps/purifier/src/runtime/control.rs) accepts commands.
 The five OLED builds use the same [fan driver](../mcu/boards/purifier-boards/src/drivers/fan/),
-motor loop, watchdog policy, settings writer and
-[control cycle](../mcu/crates/purifier-runtime/src/cycle.rs).
+motor loop, watchdog policy and settings writer.
 Each has one image, and the [simulation](../sim/cortexsim/README.md) runs its file.
 
 | Product | Model suffix | Embassy peripheral definitions and time driver | Favorite levels | Manual | Local gas hardware |
@@ -56,10 +57,11 @@ an [external sensor](EXTERNAL_AIR.md) determines the fan request.
 ### Service 91 on the segment panels
 
 Read `91:1` to negotiate reports. [Capabilities](../mcu/apps/purifier/src/miot/mod.rs)
-at `91:2` start at 322 (curves 2, Identify 64, external air 256). Additional
+at `91:2` start at 834 (curves 2, Identify 64, external air 256 and
+[numeric domains](MIIO_EXTENSIONS.md#numeric-domains) 512). Additional
 bits depend on the particle data available. The [radio tests](../mcu/apps/purifier/tests/segmented/properties.rs)
 check the initial mask. The [CortexSim exchange](../sim/cortexsim/tests/segmented/air.rs)
-checks 338 after the sensor supplies its serial number.
+checks 850 after the sensor supplies its serial number.
 
 See the [segment property table](MIIO_EXTENSIONS.md#segment-panel-profiles)
 for the full exchange.
@@ -83,7 +85,8 @@ source pages (`91:59`).
 
 The [settings reader](../mcu/crates/purifier-storage/src/segmented.rs)
 checks two reads before applying preferences. An accepted operator input
-during startup takes precedence. The [filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs)
+during startup takes precedence for that field. Other verified preferences
+are restored in the same pass. The [filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs)
 is checked separately. Both families count wear from applied drive and
 local air quality. [Reporting](../mcu/apps/purifier/src/filter_usage.rs)
 uses whole hours on 3C and whole days on 4 Lite. See the [storage scenarios](../sim/cortexsim/tests/segmented/storage.rs)
@@ -93,7 +96,7 @@ for invalid records, reset and readback.
 
 | Component | Shared behavior | Board-specific decisions |
 | --- | --- | --- |
-| [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | 3H interpolates in whole Hz. Other profiles interpolate in RPM. The segment runtime converts RPM to whole Hz for supervision. |
+| [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | 3H interpolates in whole Hz. Other profiles interpolate in RPM. The polling adapter rounds requests to whole-Hz timer steps in RPM. All supervisors use RPM. |
 | [Speed profiles](../mcu/crates/profiles/src/lib.rs) | Auto bands, Favorite levels, optional Manual speeds and [AutoCurve](AUTO_CURVE.md) active at boot. Every board uses a fresh coarse index when available. | 3H can restore calibrated tables. Only Elite and 4 Pro have the original coarse property at 3:8. |
 | [Motor supervision](SUPERVISOR.md) | Limits, minimum change interval and stall detection | [Pin routing, timers and contacts](DRIVERS_DOOR_FAN.md) vary by board. OLED profiles retry twice. Segment profiles latch on the first stall. |
 | [Sensor services](DRIVER_PMS.md) | The shared particle driver validates frames, identifies H43 and manages recovery. The [sensor primitives](../mcu/crates/purifier-sensors/src/) include Sensirion checksums and filter accounting. | [Product adapters](../mcu/crates/product-inputs/src/) and board wiring determine I/O and how a sample reaches each consumer. |
@@ -136,7 +139,7 @@ for invalid records, reset and readback.
 * The 4 and 4 Pro show the air quality in two lights. All four have
   [tones](DRIVER_BUZZER.md#elite-4-4-pro-and-smartmi).
   On Elite the physical role of the single PA5 contact remains provisional.
-* [PrefixSettings](../mcu/apps/purifier/src/storage/settings/prefix.rs) reads the mapped
+* [The shared settings owner](../mcu/apps/purifier/src/storage/settings.rs) reads the mapped
   prefix twice and writes changed fields with separate read-back. The 4
   and 4 Pro expect `smartmi_air_va2`. Elite and Smartmi have no confirmed
   identity marker. Board selection determines the layout. The [write cursor](DRIVER_EEPROM.md#elite-4-4-pro-and-smartmi)

@@ -1,5 +1,6 @@
-//! Appliance owns settings and control requests. Both UART adapters submit
-//! timed observations to purifier_runtime::Cycle in crates/purifier-runtime.
+//! Appliance owns settings and control requests. Both adapters implement
+//! purifier_runtime::pass::Adapter. See pass.rs for ordering and cycle.rs
+//! for the shared RPM decision in crates/purifier-runtime/src.
 //! Buffered ports start at runtime/ports.rs. Numeric MIoT starts at
 //! runtime/segments/mod.rs with the compact transactional state in numeric.rs.
 //! The motor supervisor has exclusive authority over the applied drive.

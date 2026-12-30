@@ -22,9 +22,10 @@ bytes** at the configured clock, excluding commands, setup and scheduling.
 | 4 Pro (vb4) | SSD1327 Fourth | PC6 | PC7 | 0 | 1.125 MHz | 43.69 ms | DMA1 channel 5 |
 | Smartmi (za1) | SSD1320 | PB14 | PC6 | 3 | 937.5 kHz | 52.43 ms | DMA1 channel 5 |
 
-The [3H panel task](../mcu/apps/purifier/src/ui/panel.rs) holds reset low for 1 ms and
-waits 10 ms after release. The [startup sequence on other boards](../mcu/apps/purifier/src/runtime/ports.rs)
-uses 10 ms low and 20 ms after release. All five boards use the
+The board's [DisplayWiring](../mcu/boards/purifier-boards/src/drivers/display.rs)
+selects one controller type and its reset timing. The 3H holds reset low for
+1 ms and waits 10 ms after release. The other four use 10 ms low and 20 ms
+after release. A new board needs an explicit binding. All five use the
 [OLED transport](../mcu/boards/purifier-boards/src/drivers/oled.rs).
 [Peripheral setup](../mcu/boards/purifier-boards/src/drivers/io.rs) selects
 the bus configuration. DMA frees the CPU
@@ -99,12 +100,15 @@ rendered rows with 32-bit FNV-1a and sends the rows from the first to the last
 band that changed. The display task waits for DMA completion. An unchanged frame can still need a contrast change. Switching off
 invalidates the hashes, so waking sends a whole fresh frame before the brightness
 commands. On a transfer error the
-service schedules reinitialization after 1 s. Input and pairing expiry continue
+service schedules reinitialization after 1 s. The SPI transport releases
+chip select even on cancellation. At the 100 ms timeout it also clears the
+transmit DMA request and disables SPI2. Input and pairing expiry continue
 during the pause. A disconnected panel can stay dark without reporting any error
 on this transmit-only bus.
 
-[Panel tests](../mcu/crates/ui/tests) cover command order, frame
-contents and recovery. The [display suite](../sim/cortexsim/tests/display.rs)
+[Panel tests](../mcu/crates/ui/tests/product_screen.rs) check the command
+order, frame contents, contrast transitions, key handling during a suspended
+transfer and the first retry at 1000 ms. The [display suite](../sim/cortexsim/tests/display.rs)
 compares a pairing page on all five boards and checks that cancellation
 and expiry dismiss the QR code. The [window overlay](../sim/cortexsim/tests/display/oled_frames.rs)
 and [model-specific images](../sim/cortexsim/tests/display/panel_and_lights.rs)

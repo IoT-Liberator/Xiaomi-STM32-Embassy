@@ -1,0 +1,161 @@
+# How a purifier decides what to do
+
+A radio command can ask for more air. A contact opening during the same
+pass can still stop the motor. To trace that decision, start at
+[`pass::run`](../mcu/crates/purifier-runtime/src/pass.rs). All seven purifiers
+use it, including both revisions of the 3C.
+
+```mermaid
+flowchart TB
+    profile(["Profile and inputs<br/>Hardware · calibration<br/>Host · keys · sensors"])
+    subgraph ports["Execution adapters"]
+        buffered["BufferedPass<br/>Embassy tasks"]
+        polled["PolledPass<br/>Polling loop"]
+    end
+    subgraph policy["One control pass"]
+        order["pass::run<br/>Restore · contacts · host<br/>Sensors · contacts · keys"]
+        demand["Cycle::step<br/>Mode · Auto · ramp"]
+        order --> demand
+    end
+    subgraph protection["Drive authority"]
+        drive["MotorLoop::drive<br/>Interlocks · feedback"]
+        timer["Board driver<br/>Timer &amp; motor supply"]
+        drive --> timer
+        stop["Independent cutoff<br/>Deadline · watchdog"]
+        stop -.-> timer
+    end
+    publish["Effects<br/>Panel · reports · storage"]
+    profile --> buffered
+    profile --> polled
+    buffered --> order
+    polled --> order
+    demand -->|Requested RPM| drive
+    demand --> publish
+    classDef source fill:#e7f2fe,stroke:#5483bf,color:#12365e
+    classDef adapter fill:#f4f1ff,stroke:#8d76c6,color:#35226a
+    classDef control fill:#ddf6f1,stroke:#23877a,color:#0b453e
+    classDef guard fill:#fff1df,stroke:#c9873a,color:#66360a
+    class profile,publish source
+    class buffered,polled adapter
+    class order,demand control
+    class drive,timer,stop guard
+    style ports fill:#f9f8ff,stroke:#ac9dd2,color:#433475
+    style policy fill:#f3fcfa,stroke:#65aea4,color:#0c5248
+    style protection fill:#fffbf6,stroke:#d9a361,color:#77481a
+```
+
+## One pass, in order
+
+1. **Restore.** Merge verified preferences with the commands already accepted
+   since boot. A repeated default counts as an explicit choice. An early
+   brightness change leaves the other preferences eligible for restoration.
+   The [EEPROM layout](EEPROM_LAYOUT.md) determines the read extent and the
+   fields that must stay together.
+2. **Listen.** Sample open contacts before accepting host input. Consume
+   available sensor observations with their acquisition timestamps.
+   [Particle publication](../mcu/crates/purifier-runtime/src/buffered.rs)
+   replaces unavailable channels and preserves a measured zero.
+3. **Resolve input.** Sample contacts again and combine both masks. A brief
+   opening wins for the entire pass. The local operator sees the effect of
+   any host command accepted in this pass. [Panel actions](PANEL_INPUT.md)
+   respect the current lock, door and update state.
+4. **Decide.** [`Cycle::step`](../mcu/crates/purifier-runtime/src/cycle.rs)
+   resolves source expiry and inhibits. In Auto,
+   [`CurveRun`](../mcu/crates/purifier-runtime/src/curve_run.rs) compares
+   eligible demands in RPM before applying the ramp. A held report cannot
+   renew the reading for Auto. The [local sensor and effective air](EXTERNAL_AIR.md)
+   remain separate, so two cooperating purifiers cannot sustain a maximum
+   by reporting it back to each other.
+5. **Apply.** [`MotorLoop::drive`](../mcu/crates/purifier-core/src/motor.rs)
+   checks the request against feedback and interlocks. Only applied drive
+   contributes to [`WearClock::charge`](../mcu/crates/purifier-core/src/filter.rs).
+   The [filter account](FILTER_LIFE.md) uses local pollution to weight each
+   completed second. Each transport publishes its own units and report groups.
+
+The [ordering tests](../mcu/crates/purifier-runtime/tests/pass.rs) exercise
+a contact transition between samples. The [motor deadline](SUPERVISOR.md)
+also works when the application cannot finish the pass.
+
+## Who owns the state?
+
+| State | Owner | Boundary |
+| --- | --- | --- |
+| Requests and preferences | [`Appliance`](../mcu/apps/purifier/src/lib.rs) and its [`Controller`](../mcu/crates/purifier-core/src/controller.rs) | Drivers return observations. The controller accepts or refuses changes. |
+| Particle stream | [Sensor driver](../mcu/crates/drivers/pms/src/driver.rs) | One UART owner supplies bytes. The installed sensor determines which measurements are available. |
+| Auto history | [`Cycle`](../mcu/crates/purifier-runtime/src/cycle.rs) | The radio can stage a settings transaction without cloning the curve history or external sources. |
+| Drive and latch | [Motor supervisor](../mcu/crates/purifier-core/src/motor.rs) | The [board driver](DRIVERS_DOOR_FAN.md) converts the permitted RPM to timer ticks. Contact and deadline protection can revoke drive. |
+| Filter identity and wear | [Filter accounting](../mcu/apps/purifier/src/outputs/filter.rs) and [shared counter](../mcu/crates/purifier-core/src/filter.rs) | A matching tag keeps the higher count unless an explicit adjustment targets the current tag. The [record codec](../mcu/crates/purifier-storage/src/segmented/filter.rs) stores wear independently on boards without a reader. |
+| Presentation | [Panel coordinator](../mcu/apps/purifier/src/ui/panel.rs) or [segment state](../mcu/apps/purifier/src/numeric.rs) | Transfers consume the latest picture. Slow displays cannot own gesture timing. |
+
+## Two ways to visit the hardware
+
+**Buffered I/O.** [Startup](../mcu/apps/purifier/src/runtime/ports.rs)
+distributes the five OLED boards' peripherals once.
+[`BufferedPass`](../mcu/apps/purifier/src/runtime/control.rs) consumes
+timestamped input from Embassy workers. The [keys](../mcu/apps/purifier/src/ui/keys.rs)
+feed [gesture recognition](../mcu/crates/ui/src/keys/panel.rs) and
+[effects](../mcu/apps/purifier/src/ui/effects.rs). A separate
+[display task](../mcu/apps/purifier/src/ui/display.rs) owns the framebuffer
+and can retry a failed transfer. [Screen](../mcu/crates/ui/src/panel/screen.rs)
+paces repeated boot frames to leave time for verified storage reads.
+The [motor interrupt](../mcu/apps/purifier/src/motor.rs) reads an atomic
+[request](../mcu/crates/purifier-runtime/src/motor.rs) every 5 ms.
+
+**Polled I/O.** [`PolledPass`](../mcu/apps/purifier/src/runtime/segments/mod.rs)
+visits each peripheral without waiting for a full transfer.
+[Numeric](../mcu/apps/purifier/src/numeric.rs) holds the state that can change
+in a transactional SET. [Polling](../mcu/apps/purifier/src/polling/mod.rs)
+keeps the motor supervisor, particle driver and control history outside those
+copies. The [radio](../mcu/apps/purifier/src/runtime/segments/radio.rs)
+borrows a pending frame. A [SysTick deadline](../mcu/apps/purifier/src/runtime/segments/boot.rs)
+stops the motor if the foreground pass stalls.
+
+## What fits in 8 KiB?
+
+On the STM32F030 target, `size_of::<HostLink>()` is 9,544 bytes before a
+stack or display. It cannot fit in 8,192 bytes of SRAM. The [linker](../mcu/apps/purifier/segments.x)
+reserves 192 bytes for vectors, 32 for radio DMA and four for the motor
+latch. The numeric appliance, reports and link occupy 1,928 bytes.
+`Polling` adds 1,576 bytes including three source slots. These live objects
+already contribute to the stack measurements below. A 128 × 96 framebuffer
+at four bits per pixel alone would take another 6,144 bytes.
+
+A controlled comparison used Rust 1.99.1, the release profile, identical
+firmware sources and an empty build identifier in both copies. The only
+change in the second copy was a call to `self.io.demand.invalidate()`
+immediately before [`Cycle::step`](../mcu/apps/purifier/src/polling/mod.rs).
+It forces a fresh calculation between individual UART bytes. Normal operation
+reuses Auto demand until a relevant change, source expiry or curve deadline.
+A stop or inhibit always takes precedence.
+
+| Board | Auto demand | Flash of 56,316 B | Static RAM | Stack written / untouched | Drive cutoff | GET values |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 3C mb4 | Reuse | 55,584 B | 228 B | 7,560 / 404 B | 1,432 µs | 32/32 |
+| 3C mb4 | Recompute | 55,496 B | 228 B | 7,560 / 404 B¹ | 83 µs | 0/32 |
+| 3C mb4a | Reuse | 55,576 B | 228 B | 7,560 / 404 B | 1,378 µs | 32/32 |
+| 3C mb4a | Recompute | 55,488 B | 228 B | 7,560 / 404 B¹ | 65 µs | 0/32 |
+| 4 Lite rmb1 | Reuse | 55,672 B | 228 B | 7,488 / 476 B | 1,382 µs | 32/32 |
+| 4 Lite rmb1 | Recompute | 55,584 B | 228 B | 7,488 / 476 B¹ | 103 µs | 0/32 |
+
+¹ [Capacity under load](../sim/cortexsim/tests/segmented/air.rs) fills all
+three source slots and exercises curve writes, range discovery, a 32-property
+SET and an open contact. Recomputing lost the reply to `91:31` on all
+three boards. The instrumented run measured the stack only up to that timeout.
+The successful runs checked all 48 vector words and the motor latch.
+
+The separate [UART flood test](../sim/cortexsim/tests/segmented/motor.rs)
+injects particles every 40 ms, queues a 32-property GET and opens the guard
+for 2 ms. Recomputing saved 88 flash bytes but the receiver restarted and
+lost the GET. The shorter cutoff times therefore reflect different completed
+work. Each time measures one simulated opening to drive cutoff. Rotor coast,
+worst-case interrupt nesting and physical timing require separate evidence.
+Stack paint shows the deepest observed write. Recheck it on each linked image.
+
+## Adding a board
+
+Start with the [hardware registry](../mcu/crates/purifier-models/src/lib.rs),
+[board wiring](../mcu/boards/purifier-boards/src/board/) and [profiles](PURIFIER_PROFILES.md).
+Specify the actual pins, motor calibration, contact policy, storage layout,
+display controller and wire contract. Reuse an existing adapter when the I/O
+fits. A new peripheral needs a driver and independent [simulation evidence](SIMULATION.md).
+Follow the [source map](SOURCE_MAP.md) to trace an individual path.

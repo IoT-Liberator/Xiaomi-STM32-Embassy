@@ -2,6 +2,14 @@
 
 ## 0.9.5 (unreleased)
 
+- All eight purifier profiles share the [control pass](docs/ARCHITECTURE.md).
+  The five OLED controllers also share input, display and storage tasks.
+- [Filter synchronization](docs/FILTER_LIFE.md#synchronizing-the-same-tag)
+  preserves the higher wear count for a matching tag. Only an explicit
+  adjustment or reset can reduce it.
+- [Service 91:62](docs/MIIO_EXTENSIONS.md#numeric-domains) describes read
+  and write limits separately, including the installed particle sensor.
+
 - Both 3C revisions and 4 Lite build in the [purifier workspace](docs/BUILD_TARGETS.md).
   All eight selectors produce complete unsigned application transfers and raw
   vector images in [development artifacts](docs/CI.md).

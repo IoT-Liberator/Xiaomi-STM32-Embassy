@@ -20,7 +20,20 @@ On OLED boards the [RFID reader](DRIVER_RFID.md) shares this bus. On 3H, 4 and
 
 ## Shared transfers
 
-The OLED profiles use the following page and retry policy.
+Every board uses [the controller's preference ownership](../mcu/crates/purifier-core/src/controller.rs).
+Accepted requests claim just the setting they address, even when they
+repeat the boot default. A read or a rejected command claims nothing.
+Favorite level and Favorite RPM refer to the same choice. A verified
+group is restored in one control pass, so a mode cannot take effect
+halfway through loading its speed.
+
+On all five OLED profiles, [Settings](../mcu/apps/purifier/src/storage/settings.rs)
+starts one [EEPROM worker](../mcu/apps/purifier/src/storage/eeprom.rs).
+It publishes an immutable boot image, then programs only requested
+changes. The first comparison uses the decoded image, so requests
+accepted during startup reach storage. The codec keeps foreign images,
+unmapped bytes and read-only fields out of writes. A tag reader waits
+for the initial read to finish, including on failure.
 
 [`drv-ee24`](../mcu/crates/drivers/ee24/src/lib.rs) uses 7-bit address `0x50`
 and two address bytes, high first. A random read writes the starting address
@@ -37,8 +50,8 @@ A successful MIIO write acknowledges a change in RAM before EEPROM confirmation.
 
 ## 3H
 
-The [shared bus](../mcu/apps/purifier/src/runtime/shared_bus.rs) of the 3H interleaves EEPROM chunks,
-climate steps and reader accesses. A clean boot read takes 1024 transactions,
+The [shared bus](../mcu/apps/purifier/src/runtime/shared_bus.rs) of the 3H
+allows climate sampling between EEPROM transfers. A clean boot read takes 1024 transactions,
 about two seconds at 100 kHz. A blocking transfer has a 5 ms timeout and yields
 afterwards. The motor supervisor runs on a separate interrupt executor.
 
@@ -48,7 +61,7 @@ requests zero speed until this finishes. A host or panel command accepted
 during the read takes precedence over the corresponding stored field.
 The first persistence pass compares the resulting settings with the boot
 image. A recognised image supplies the
-[stored settings and RPM values](../mcu/apps/purifier/src/storage/settings/full_image.rs).
+[stored settings and RPM values](../mcu/apps/purifier/src/storage/settings/calibration.rs).
 An unreadable image or a verified image with a missing marker leaves the
 boot defaults in effect (off, Auto), disables EEPROM writes and sets
 bit 5 of the [service 91 fault mask](MIIO_EXTENSIONS.md) at `91:3`.
@@ -63,14 +76,15 @@ The task scans pending changes on request and every five seconds. It keeps
 the original startup snapshot separate from the live cells.
 
 Settings, speeds and MIIO-backed fields change on demand. The
-[filter task](FILTER_LIFE.md) queues running statistics and filter use every
-300 running seconds. It also queues use on a tag change that supplies a new
+[control loop](../mcu/apps/purifier/src/runtime/control.rs) checkpoints the
+[filter account](FILTER_LIFE.md) and running statistics every 300 running seconds.
+The EEPROM worker and [tag reader](DRIVER_RFID.md) service their own buses. Control also queues use on a tag change that supplies a new
 value, a reset or an accepted use override. No host backup acknowledgement
 participates in the write path.
 
 ## Elite, 4, 4 Pro and Smartmi
 
-[The settings adapter](../mcu/apps/purifier/src/storage/settings/prefix.rs) verifies a prefix
+[The settings adapter](../mcu/apps/purifier/src/storage/settings.rs) verifies a prefix
 rounded up to a 16-byte boundary before processing operator inputs. It rejects
 the 3H marker on all four targets. Elite and Smartmi also reject the 4 family
 marker. Neither has a verified positive identity marker here, so an erased
@@ -81,12 +95,9 @@ A failed load or rejected image leaves the application stopped by default.
 It accepts subsequent operator commands in RAM with writes disabled.
 All profiles report a storage fault at bit 5 of `91:3`.
 
-The shared EEPROM task processes one dirty field per prefix pass. The RFID
-task waits for the initial load to finish on every OLED board and can use
-the bus between later transfers. The page write and read-back policy
-is common to the five OLED profiles.
-The cursor advances after each attempt so an unreadable cell cannot starve
-the following ones. After an unverified write, the field stays dirty even
+The EEPROM worker leaves a 5 ms turn between dirty fields on prefix
+boards. The cursor advances after each attempt so an unreadable cell
+cannot starve the following ones. After an unverified write, the field stays dirty even
 if the requested value returns to its last verified value. Smartmi checkpoints
 its 24-byte gas record as one page-local write on a power-off transition.
 The [settings codec](../mcu/crates/purifier-storage/src/layout/settings.rs) leaves
@@ -105,9 +116,24 @@ the filter record twice, then the preferences in two passes. Matching
 filter readings establish a separate [wear account](FILTER_LIFE.md#3c-and-4-lite).
 Invalid or conflicting filter records disable counter writes. They do
 not prevent preference restore. All mapped preferences must agree and
-be in range before the controller restores them as a group. A live
-settings request during startup takes priority and leaves preferences
-in RAM for this boot. Power always starts off.
+be in range before the controller restores untouched preferences as a group.
+A live change during startup stays in force and is written back against
+the confirmed bytes. For example, a short press that selects Sleep keeps
+that mode and restores the saved Favorite speed and buzzer preference.
+The [radio baseline](../mcu/crates/miot-session/src/session/reports.rs)
+absorbs only restored fields. Pending changes and events retain their
+acknowledgement state. Power always starts off and remains under live
+control. An early power key press cannot cancel preference restore.
+
+The [preference contract test](../mcu/apps/purifier/tests/segmented/restore.rs)
+varies one stored field at a time through all its byte or word values on
+each board. It compares the record manager with the numeric writer and
+checks the resulting GET. This matters because the controller applies
+the verified fields in sequence without rollback. All three profiles
+accept the same three modes. Both 3Cs accept brightness 0–8 and Favorite
+300–2200 RPM. The 4 Lite accepts brightness 0–2, Favorite levels 0–14
+and temperature units 1–2. Buzzer and lock records encode booleans.
+A new layout must keep its decoded values within the receiving profile.
 
 A bad preference leaves the group unchanged and sets bit 5 of `91:3`.
 An independently verified filter can still advance. A transfer failure
@@ -120,7 +146,8 @@ restart. Page size and write timing on the physical chips remain unverified.
 
 - [Segment host tests](../mcu/crates/purifier-storage/src/segmented/tests.rs)
   and [packed scenarios](../sim/cortexsim/tests/segmented/storage.rs) cover
-  startup races, read disagreement, delayed programming, read-back failure
+  startup races with power alone or power followed by a mode change,
+  read disagreement, delayed programming, read-back failure
   and byte preservation on synthetic images.
 - [Driver tests](../mcu/crates/drivers/ee24/tests/driver.rs) cover addressing,
   range checks, bus errors and page boundaries.

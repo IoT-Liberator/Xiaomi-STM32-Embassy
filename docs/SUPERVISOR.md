@@ -1,17 +1,22 @@
 # Motor supervision
 
-All eight boards use the same [supervisor](../mcu/crates/purifier-core/src/supervisor.rs).
-It accepts a request, a monotonic time, the door state and tachometer pulses since
-the last step. It returns the permitted drive and fault state. Door
+All eight boards run [`MotorLoop::drive`](../mcu/crates/purifier-core/src/motor.rs).
+The [supervisor](../mcu/crates/purifier-core/src/supervisor.rs) accepts a request
+in RPM, a monotonic time, the door state and tachometer pulses since the last
+step. One pulse stream also feeds the one-second RPM meter. The loop applies
+an eligible local acknowledgement, decides drive and reports the result. Door
 and stall stops take precedence over a requested speed. A host or panel
 command cannot write the motor timer directly.
 
 ## 3C and 4 Lite
 
-The [polling loop](../mcu/apps/purifier/src/polled_inputs.rs) samples
-rising tachometer edges on every pass. The supervisor uses whole Hz.
-Both 3C revisions allow 75–550 Hz for direct Favorite requests. The
-4 Lite uses 105–474 Hz. All three profiles retain the 500 ms interval
+The [polling adapter](../mcu/apps/purifier/src/polling/motor.rs) samples
+rising tachometer edges on every pass. The
+[board profile](../mcu/boards/purifier-boards/src/board/profile.rs) supplies
+the pulse count and [motor limits](../mcu/crates/profiles/src/motor.rs).
+Both 3C revisions allow 300–2,200 RPM (75–550 Hz) for direct Favorite requests.
+The 4 Lite uses 420–1,896 RPM (105–474 Hz). A change within one timer step
+keeps the previous clock and does not restart the 500 ms interval
 between running speed changes. Monitoring starts with drive. At 6,001 ms
 without feedback the first stall latches with no automatic retry.
 
@@ -25,9 +30,12 @@ SRAM and reset flags. Whether the original loader preserves them is unknown.
 
 ## OLED controllers
 
-[MotorLoop](../mcu/crates/purifier-core/src/motor.rs) runs on the interrupt
-executor. A timer requests the next pass about 5 ms after each completed
-pass. All five OLED targets use `RpmSupervisor`, which passes
+[The interrupt adapter](../mcu/apps/purifier/src/motor.rs) calls the shared
+decision through `MotorLoop::pass`. Only a completed pass feeds the deadline
+timer, which requests the next pass about 5 ms later. The
+[control task](../mcu/apps/purifier/src/runtime/control.rs) publishes speed
+and auxiliary outputs together through [one atomic request](../mcu/crates/purifier-runtime/src/motor.rs).
+All eight targets use `RpmSupervisor`, which passes
 [`SpeedLimits<Rpm>`](../mcu/crates/purifier-core/src/motor_params.rs)
 to `Supervisor<Rpm>`. Requests, stall thresholds and decisions use the
 same unit. The 3H adapter converts the validated clock limits from Hz to
@@ -43,7 +51,7 @@ determine the waveform at the board boundary.
 | 4 Pro | 490–1,650 | TIM4 CH3 | 500 ms at minimum on start |
 | Smartmi | 420–2,150 | TIM2 CH2 | — |
 
-On the [four boards with switched outputs](../mcu/apps/purifier/src/lib.rs) the limits come
+On Elite, 4, 4 Pro and Smartmi the limits come
 from the [Sleep and highest Auto speeds](../mcu/crates/profiles/src/lib.rs).
 All five use a 500 ms minimum interval between running speed changes, 5 s
 of spin-up grace, a 2 s stall window, 10 s of backoff and two retries.
@@ -81,7 +89,7 @@ the current monitoring period and preserves both the retry history and
 the accumulated running time without a pulse. A gap in supervision
 still counts from the decision to run.
 
-On Elite the [300 ms supply lead](../mcu/apps/purifier/src/outputs/supply.rs)
+On Elite the [300 ms supply lead](../mcu/crates/profiles/src/motor/supply.rs)
 precedes the fan clock. With uninterrupted drive, regular passes and
 no feedback, the first stall is due 7 s after drive begins on every OLED board.
 The [Elite scenario](../sim/cortexsim/tests/particles/particle_sensor.rs)
@@ -111,7 +119,10 @@ speed requests and fault acknowledgements.
 
 ## Fault clearing and timing
 
-On OLED boards a latched stall survives a processor reset. A user can confirm a
+On OLED boards a latched stall survives a processor reset. The
+[motor task](../mcu/apps/purifier/src/motor.rs) records the latch on change
+before applying drive. All eight profiles restore it in `MotorLoop::start`
+before the first motor sample. A user can confirm a
 [fan restart](PANEL_INPUT.md) at the panel. On Elite, 4, 4 Pro and Smartmi,
 switching back on with the local power key also requests a clear.
 Host power commands preserve the latch. A clear still requires a qualified

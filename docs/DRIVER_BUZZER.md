@@ -2,9 +2,13 @@
 
 The [buzzer driver](../mcu/boards/purifier-boards/src/drivers/buzzer/mod.rs)
 configures a PWM channel and sets the period and duty on all five OLED boards.
-The [3H task](../mcu/apps/purifier/src/ui/buzzer.rs) switches a fixed pitch on
-and off under the [panel scheduler](../mcu/crates/ui/src/panel/outputs.rs).
-The other four play [sequences of notes](#elite-4-4-pro-and-smartmi).
+The [tone task](../mcu/apps/purifier/src/ui/buzzer.rs) owns the speaker on
+each OLED board. The [scheduler](../mcu/crates/ui/src/panel/outputs.rs)
+holds four requests and drops additional requests when full. A separate
+`Silence` signal stops the active note and discards requests that preceded
+it. A later update acknowledgement can still sound.
+On 3H it times the fixed PWM gate. The other four speakers use a hardware
+[sequence of notes](#elite-4-4-pro-and-smartmi).
 
 ## 3H behavior
 
@@ -12,9 +16,7 @@ The other four play [sequences of notes](#elite-4-4-pro-and-smartmi).
   chirp if key sounds are enabled. See [panel input](PANEL_INPUT.md).
 - A positive [identify request](MIIO_EXTENSIONS.md#4a-identify) requests one
   chirp even with key sounds disabled. The 500 ms on/off cycle is visual.
-- The queue holds four chirp requests and drops additional requests when full.
-  A new chirp during a tone resets its end time. `Silence` has a separate signal
-  and clears the active tone and queued chirps. [Update hold](LINK_SERVICE.md)
+- Starting a chirp during a tone resets its end time. [Update hold](LINK_SERVICE.md)
   requests silence and suppresses further chirps.
 
 ## Elite, 4, 4 Pro and Smartmi
@@ -56,7 +58,7 @@ appears in that run. On 4 and 4 Pro the update offer produces a tone.
 Smartmi does not request one.
 
 The buzzer preference mutes all of them. On 4 and 4 Pro the child lock's tone
-sounds nevertheless. A new tone replaces the one that sounds. Faults silence it.
+sounds nevertheless. Starting a queued tone replaces the one that sounds. Faults silence it.
 The identify chirp sounds on every OLED model whatever the preference.
 
 ## 3C and 4 Lite

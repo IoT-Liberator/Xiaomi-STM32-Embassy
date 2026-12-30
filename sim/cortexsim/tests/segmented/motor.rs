@@ -370,6 +370,7 @@ fn contact_during_uart_flood(id: &str) {
         b.pms.borrow().frames_sent >= frames + 4,
         "missing particle traffic"
     );
+    let before_burst = b.host.lines.len();
     let burst = format!("down get_properties{}", " 3 4".repeat(32));
     b.host.queue.push_back(burst.clone());
     for _ in 0..50 {
@@ -395,10 +396,19 @@ fn contact_during_uart_flood(id: &str) {
     assert!(stop <= 20_000, "late contact stop under UART load");
     assert_eq!(b.fan.borrow().clock_hz(), 0);
     run(&mut b, 850);
+    let before_power_query = b.host.lines.len();
     ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
     assert_eq!(
         b.fan.borrow().run_episodes,
         1,
         "short contact did not cancel power"
+    );
+    // A dropped request also leaves time to stop. Require the complete
+    // reply for the 74 µg/m³ fixture before the separate power query.
+    let expected = format!("result{}", " 3 4 0 74".repeat(32));
+    assert_eq!(
+        firmware_scenarios::command_reply(&b.host.lines[before_burst..before_power_query]),
+        Some(expected.as_str()),
+        "missing or incomplete 32-property reply under UART load"
     );
 }

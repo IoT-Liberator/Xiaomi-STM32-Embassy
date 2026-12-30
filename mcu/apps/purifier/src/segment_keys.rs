@@ -1,7 +1,7 @@
 //! Debounced releases on the two-key segment panels, including the combined
 //! 3C power/mode key. The mode sequence itself belongs to purifier_core::panel.
-//! In lib.rs, `Appliance<Numeric>::power` checks the contact and stall latch
-//! before submitting SetPower. Its clock_hz reads the shared controller demand.
+//! In numeric.rs, `Appliance<Numeric>::power` checks the contact and stall latch
+//! before submitting SetPower. polling/mod.rs supplies the shared RPM demand.
 use super::{Appliance, Numeric, Request};
 use purifier_boards::KeyLayout;
 use purifier_core::panel::{Effect, Event, Press};
@@ -11,7 +11,7 @@ impl Appliance<Numeric> {
         let _ = Effect::NextMode.apply(&mut self.ctl);
     }
 
-    /// Sample after checking the contact and feedback. A press spanning
+    /// Sample after checking the contact and the retained stall latch. A press spanning
     /// a stop cannot count as a fresh acknowledgement, even after closure.
     pub fn sample_keys(&mut self, now_ms: u64, down: [bool; 2]) -> bool {
         // A two-key gesture must not become an unlock when Power is

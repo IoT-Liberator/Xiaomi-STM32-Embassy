@@ -1,60 +1,21 @@
-//! One motor supervisor for every OLED purifier, started by `runtime/ports.rs`.
+//! Interrupt adapter for MotorLoop::drive on boards with a hardware gate.
 //!
-//! **3H Auto, from a particle frame to TIM5** (paths relative to mcu/).
+//! Follow a request from purifier-runtime/src/cycle.rs through
+//! runtime/control.rs and motor/outputs.rs into Requests. MotorPort::door
+//! samples the interlocks before MotorPort::requested supplies the RPM.
+//! MotorPort::apply records a latch change before the board can drive.
+//! boards/purifier-boards/src/resources/motor.rs checks contacts again,
+//! then the fan driver converts RPM to the timer divider.
 //!
-//! 1. Sample. In this application, `sensors/particles.rs` publishes
-//!    timestamped batches to `Appliance::particle_batch` in `air_control.rs`.
-//!    The same file implements `Appliance::control`, called after the drain
-//!    in `runtime/control.rs`. `crates/purifier-runtime/src/cycle.rs` holds startup until
-//!    settings arrive. Its sibling `curve_run.rs` uses fresh PM2.5 until the
-//!    minute mean is ready.
-//! 2. Request. In `crates/purifier-core/src`, `demand_ramp.rs` calls
-//!    `curve.rs` to interpolate six speeds and advances the command every
-//!    100 ms. `CurveRun::step_with_sources` returns RPM. In `runtime/control.rs`,
-//!    `control::run` publishes it with `motor::request` in `motor/outputs.rs`.
-//! 3. Supervise. The interrupt task calls `MotorLoop::drive` through `pass` in
-//!    `crates/purifier-core/src/motor.rs`. It reads `MotorPort::requested`
-//!    here, checks contacts and feedback, then calls `MotorPort::apply`.
-//!    In `boards/purifier-boards/src/resources/motor.rs`, `Motor::drive`
-//!    rechecks the contacts before passing the decision to the fan.
-//! 4. Encode. In `crates/purifier-core/src/fan.rs`, `FanDrive::apply` calls
-//!    `RpmTimer::divider` for a changed speed. The MB3 profile in
-//!    `crates/profiles/src/motor.rs` selects whole Hz. The conversion
-//!    `Rpm::whole_hz` lives in `crates/purifier-core/src/profile.rs`.
+//! Opening a contact gates the clock immediately. MotorProfile.open decides
+//! whether a brief opening also cancels the run. The higher-priority
+//! drivers/deadline.rs timer guards a stalled supervisor. The hardware
+//! gate can expire even if interrupts are masked.
 //!
-//!    Example with the reference calibration, default linear curve and
-//!    no additional demand. At 75 µg/m³, interpolate between 376 Hz at
-//!    55 and 430 Hz at 100. The target is 376 + 54 × 20 / 45 = 400 Hz.
-//!    After the ramp settles, 1,600 RPM / 4 gives a command of 400 Hz,
-//!    or 140,000 ticks of the 56 MHz timer.
-//! 5. Drive. In `boards/purifier-boards/src`, `board/mb3.rs` selects TIM5 CH2.
-//!    In `drivers/fan/gated_timer.rs`, `clock_start` writes PSC, ARR and CCR
-//!    (0, 139,999 and 70,000 in this example). Feedback via `Motor::pulse_delta`
-//!    uses the motor profile's independent tachometer edge and pulses per turn.
-//!
-//! **Open contacts.** The contact IRQ stops the clock on every opening.
-//! `Contacts::sample` in `crates/purifier-runtime/src/motor.rs` then applies
-//! `MotorProfile.open`. The 3H can resume after a short pulse, but cancels
-//! an interrupted run after a sustained opening. The other four boards
-//! withdraw demand immediately, including while waiting for a stall retry.
-//!
-//! **Deadline.** `drivers/deadline.rs` in the board crate preempts a stalled
-//! supervisor. Its sibling `drivers/supervisor_timer.rs` sets up the timer. The
-//! hardware gate can stop the clock even with interrupts masked.
-//!
-//! **Stall recovery.** `MotorPort::apply` records latch changes before drive.
-//! In boards/purifier-boards/src/boot/retained_state, ram.rs stores the 3H
-//! latch and backup_registers.rs stores it for Elite, 4, 4 Pro and Smartmi.
-//! `supervisor_task` restores it before the first motor pass.
-//!
-//! In crates/ui/src/keys, `panel/release.rs` arms the 3H restart on release.
-//! `RESTART_MS` and `CONFIRM_MS` in `mod.rs` set the hold and confirmation times.
-//! Only the next Touch press within the window emits `Effect::RestartFan`
-//! (`Controls::press_key` in `panel.rs`). The application's `ui/effects.rs`
-//! forwards this gesture to `request_fault_clear`.
-//! A local off-to-on transition can also acknowledge a stall on the other
-//! panels. `Requests::take_clear` checks authorization in the interrupt and
-//! MotorLoop enforces the interlocks before permitting a start.
+//! Boot restores the latch from retained_state before the first pass.
+//! ui/effects.rs forwards a confirmed restart or an eligible local power
+//! action. Requests::take_clear consumes it once. The motor still has
+//! to pass its contact and feedback checks.
 use crate::status;
 use core::sync::atomic::Ordering::Relaxed;
 use purifier_boards::{Motor, retained_state};

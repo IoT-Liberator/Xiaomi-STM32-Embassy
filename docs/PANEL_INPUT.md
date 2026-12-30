@@ -13,16 +13,23 @@ On OLED boards commissioning uses [service 91](MIIO_EXTENSIONS.md#6-panel-reques
 does not receive every key press. [UI layers](UI_OLED.md) determine what
 appears on the display.
 
-All five OLED models use the same [press tracker](../mcu/crates/ui/src/keys/tracker.rs).
-The [key layouts](../mcu/crates/ui/src/keys/layout.rs) assign the roles and
-timing for each panel. The tracker times each key and the selected pair. The second press starts
-the pair timer. Releasing either member ends the pair and suppresses further
-taps until all keys are up.
+All eight board profiles use the same [press clock](../mcu/crates/purifier-core/src/panel/tracker.rs)
+and [setting actions](../mcu/crates/purifier-core/src/panel/effect.rs). The
+segment boards track two independent keys. The OLED
+[key layouts](../mcu/crates/ui/src/keys/layout.rs) also designate a pair.
+The second press starts its timer. Releasing either member ends the pair
+and suppresses further taps until all keys are up.
 
-The [shared control task](../mcu/apps/purifier/src/runtime/control.rs) applies
-panel requests alongside other inputs to the controller. An ordinary local
-action cancels [external source inspection](EXTERNAL_AIR.md) while still
-performing its usual action.
+On every OLED, [input tasks](../mcu/apps/purifier/src/ui/keys.rs) timestamp
+samples before queuing them. The [control task](../mcu/apps/purifier/src/runtime/control.rs)
+passes them in order to [ProductPanel::input](../mcu/crates/ui/src/panel/controls.rs).
+[Controls::sample](../mcu/crates/ui/src/keys/panel.rs) resolves a gesture
+against the current lock, contacts, fault and host. Settings, host requests
+and [device effects](../mcu/apps/purifier/src/ui/effects.rs) take effect
+before the next sample. An ordinary local action cancels
+[external source inspection](EXTERNAL_AIR.md) while still performing its
+usual action. The [display task](../mcu/apps/purifier/src/ui/display.rs)
+can skip a picture during a slow transfer or recovery. It never consumes keys.
 
 ## 3C and 4 Lite
 
@@ -59,12 +66,9 @@ with power off and leaves the motor stopped.
 
 ## 3H
 
-[Panel::dispatch](../mcu/crates/ui/src/keys/panel.rs) consumes timestamped
-touch and back-button edges, then advances the hold and confirmation timers.
-The [panel task](../mcu/apps/purifier/src/ui/panel.rs) sends effects to
-[apply_panel](../mcu/apps/purifier/src/ui/effects.rs) through the eight-entry
-`PANEL_EFFECTS` queue. An incoming effect is dropped if the queue is full.
-The gesture engine works during display recovery.
+The [touch controller](../mcu/apps/purifier/src/ui/keys/touch.rs) reports
+edges. The [back button](../mcu/apps/purifier/src/ui/keys/button.rs) also
+advances the hold and confirmation timers between edges.
 
 | Gesture | Result |
 |---|---|
@@ -109,7 +113,7 @@ does not schedule an MCU reboot.
 
 ## Elite, 4 and 4 Pro
 
-The [Controls](../mcu/crates/ui/src/panel/controls.rs) state machine
+The [Controls](../mcu/crates/ui/src/keys/panel.rs) state machine
 waits for all keys to be released after startup or an overlap. It accepts a
 single key at a time. A hold fires once when sampled at or beyond its threshold,
 including on release.
@@ -193,9 +197,10 @@ available and the [two keys](#two-keys). A blocked action requests the profile's
 notice with a padlock. On Elite, 4 and 4 Pro hold Mode as specified above to
 unlock. On Smartmi clear `7:1` from the host.
 
-With power off, power, lock and pairing actions remain available where mapped. The application skips key samples during MCU update hold.
-[ProductPanel::feedback](../mcu/crates/ui/src/panel/product.rs) shows
-the result of an action that `Controls` has already applied.
+With power off, power, lock and pairing actions remain available where mapped.
+An update hold cancels a pending gesture. The
+[panel](../mcu/crates/ui/src/panel/product.rs) shows feedback for accepted
+actions.
 
 See the [3H gesture tests](../mcu/crates/ui/tests/gestures.rs), [3H input
 simulation](../sim/cortexsim/tests/gestures.rs) and [product panel tests](../mcu/crates/ui/tests/product_keys.rs).

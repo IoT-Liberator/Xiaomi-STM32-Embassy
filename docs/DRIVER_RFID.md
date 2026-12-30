@@ -41,7 +41,7 @@ the page back before confirming a write.
 
 The [shared reader task](../mcu/apps/purifier/src/storage/tag_task.rs) holds reset high for
 10 ms, drives it low and waits 20 ms. It scans at boot, after the filter
-door closes and on request from the filter task, normally every 300 running
+door closes and on request from the filter account, normally every 300 running
 seconds. It asks the reader to turn the field off after each scan.
 
 | Tag data | Use on 3H |

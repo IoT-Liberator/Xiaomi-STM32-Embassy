@@ -171,10 +171,13 @@ guarantee a sensor reading or a board output.
 
 The application passes the board's model to `HostLink::new`. It selects the
 [profile](../mcu/crates/profiles/src/wire.rs) that determines startup, bindings,
-report order and quiet properties. The same [control cycle](../mcu/crates/purifier-runtime/src/cycle.rs)
-processes the sensor mailboxes, controller settings, [panel](PANEL_INPUT.md)
-and supervisor observations for the five OLED models. It holds demand at zero until
-[settings](DRIVER_EEPROM.md) are settled. The motor supervisor receives RPM.
+report order and quiet properties. Both [execution adapters](ARCHITECTURE.md) use
+[Cycle::step](../mcu/crates/purifier-runtime/src/cycle.rs). On the five OLED models the [control task](../mcu/apps/purifier/src/runtime/control.rs)
+combines the [buffered control inputs](../mcu/crates/purifier-runtime/src/buffered.rs),
+[panel](PANEL_INPUT.md) requests and supervisor observations.
+It holds demand at zero until [settings](DRIVER_EEPROM.md) are settled.
+The [polling adapter](../mcu/apps/purifier/src/polling/mod.rs) delivers readings as they arrive.
+The motor supervisor receives RPM.
 The 3H retains its whole-Hz curve resolution on the wire and in the ramp.
 
 `FwVersion::running` reports the version retained in a signed header on the 3H

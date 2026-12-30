@@ -1,9 +1,10 @@
 # Segment display controllers in CortexSim
 
-Both 3C revisions and 4 Lite share the [purifier controller](../../../../mcu/apps/purifier/src/lib.rs),
-settings requests and mode logic with the OLED runtime. Each board uses
-its own speed profile. [Polled inputs](../../../../mcu/apps/purifier/src/polled_inputs.rs)
-feed the common particle decoder and freshness tracker. The [runtime](../../../../mcu/apps/purifier/src/runtime/segments/mod.rs)
+Both 3C revisions and 4 Lite use the same [control cycle](../../../../mcu/crates/purifier-runtime/src/cycle.rs)
+and [motor supervisor](../../../../mcu/crates/purifier-core/src/motor.rs) as the
+OLED profiles. The [polling adapter](../../../../mcu/apps/purifier/src/polling/mod.rs)
+supplies timestamped samples. Each profile binds its own speed table and
+peripherals. The [runtime](../../../../mcu/apps/purifier/src/runtime/segments/mod.rs)
 uses the board's fan timer and a separate timer for the shared key chirp.
 The [board maps](../../../../mcu/boards/purifier-boards/src/board/) select the wires.
 The [entry](../../../../mcu/apps/purifier/src/runtime/segments/boot.rs) starts
@@ -87,10 +88,11 @@ safety policies tested in simulation.
 The [linker map](../../../../mcu/apps/purifier/segments.x) allows 8 KiB SRAM.
 The 192-byte vector table, 32-byte radio receiver and four-byte motor latch
 leave 7,964 bytes for the stack. The minute of particle history stays in
-[PolledInputs](../../../../mcu/apps/purifier/src/polled_inputs.rs) so that an
-atomic MIoT write can stage a copy of the appliance without copying the history.
-The [control pass](../../../../mcu/apps/purifier/src/lib.rs) returns from
-`clock_hz` before [the UART adapter](../../../../mcu/apps/purifier/src/runtime/segments/radio.rs) needs the line buffer.
+[Polling](../../../../mcu/apps/purifier/src/polling/mod.rs). An atomic MIoT
+write stages the [numeric appliance state](../../../../mcu/apps/purifier/src/numeric.rs)
+with the history held separately. The [motor pass](../../../../mcu/apps/purifier/src/polling/motor.rs)
+returns before [the UART adapter](../../../../mcu/apps/purifier/src/runtime/segments/radio.rs)
+needs the line buffer.
 [write_result](../../../../mcu/crates/miot-session/src/numeric.rs) stages the
 write and formats every status into the caller's line before committing.
 These functions stay out of line to limit overlapping stack allocations.
@@ -168,7 +170,9 @@ The [EEPROM owner](../../../../mcu/apps/purifier/src/runtime/segments/settings.r
 advances one bus transaction in small steps. [Records](../../../../mcu/crates/purifier-storage/src/segmented.rs)
 restore mode, buzzer, brightness and Favorite. The 4 Lite layout adds
 temperature units and child lock. Power always starts off. A live command
-supersedes the preference snapshot. Each group needs two consistent reads.
+supersedes only its own preference. The other preferences are restored
+together after two consistent reads. The radio absorbs just those restored
+fields into its baseline, preserving pending reports and events.
 Readback confirms every write, including the independent filter checkpoint.
 A failed transfer stops further writes. An invalid counter cannot replace
 a valid preference. An erased 3C counter stays volatile.

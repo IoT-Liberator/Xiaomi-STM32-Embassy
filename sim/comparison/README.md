@@ -162,7 +162,7 @@ The timer commands a frequency, the simulated rotor returns feedback (FG)
 pulses, and the controller counts those pulses in its own time window.
 The test's last second of FG counts can overlap two controller windows.
 
-The [candidate](../../mcu/apps/purifier/src/polled_inputs.rs) counts rising
+The [polling motor adapter](../../mcu/apps/purifier/src/polling/motor.rs) counts rising
 edges. Its [speed meter](../../mcu/crates/purifier-core/src/rpm.rs) uses
 `floor(pulses × 60000 / (15 × elapsed_ms))` once at least 1,000 ms have
 elapsed. All three profiles use 15 pulses per revolution. Keep this common

@@ -31,15 +31,25 @@ the bar reading. An image links only the pictures for its enclosure.
 | Smartmi (za1) | None | 0–14 | `16:1`, 1 °C or 2 °F | Two GPIO keys and serial gestures |
 
 The [3H settings](MIIO_PARITY.md#3h-v17-compatibility) apply unit changes
-only when the country setting is 1. On the other four, [storage](../mcu/apps/purifier/src/storage/settings/prefix.rs)
+only when the country setting is 1. On the other four, [storage](../mcu/apps/purifier/src/storage/settings.rs)
 persists the display unit on 4 and 4 Pro. Elite and Smartmi keep it in RAM.
 
 The [shared control task](../mcu/apps/purifier/src/runtime/control.rs) orders
 panel requests, link commands and sensor updates on all five OLED profiles.
-On 3H, the independent [panel task](../mcu/apps/purifier/src/ui/panel.rs)
-handles timed gestures and wakes after 100 ms or sooner on a key edge or
-mailbox change. The other four use the [product display task](../mcu/apps/purifier/src/ui/display.rs).
-Both task paths own their framebuffer and the record of the last transfer.
+Its [panel](../mcu/apps/purifier/src/ui/panel.rs) applies timestamped inputs,
+then publishes a full snapshot every 50 ms and sooner on local actions,
+contact transitions or an MCU update hold change. This gives a 20 Hz target
+for animations. The slowest [SPI clock](DRIVER_OLED.md#board-connections)
+needs at least 52.43 ms for a full frame. In that case the
+[display task](../mcu/apps/purifier/src/ui/display.rs) takes the latest
+snapshot when DMA finishes. It owns the only framebuffer and transfer
+history. Gesture timing follows sample timestamps on every board.
+
+During boot only, [Screen](../mcu/crates/ui/src/panel/screen.rs) leaves
+100 ms after a completed logo transfer before drawing the next logo frame.
+This gives the verified EEPROM read time to run. Status changes and alerts
+bypass that delay. The [screen tests](../mcu/crates/ui/tests/screen.rs)
+exercise both cases.
 On 4 and 4 Pro the upper grille contact selects the picture of the open cover.
 
 ## Layer order and brightness
@@ -68,8 +78,8 @@ filter follows it: a power-on at the unit shows the remaining life for 3 s when
 it is known. A power-on over the network does not.
 
 Mode and brightness feedback last 2 s. See the [animated hold examples](UI_GALLERY.md#animated-gestures).
-The [3H gesture engine](../mcu/crates/ui/src/keys/mod.rs)
-updates hold rings with elapsed time. The two-key factory reset countdown
+The [gesture engine](../mcu/crates/ui/src/keys/panel/held.rs)
+updates hold rings with elapsed time. On 3H the two-key factory reset countdown
 runs from the 5 s commissioning threshold to the 15 s reset threshold.
 Filter reset and fan restart each wait 5 s for a confirming touch, with the
 same picture as the hold and a ring that empties.
@@ -165,7 +175,7 @@ and highest step across intervening network states and a host restart. When
 the update screen returns, it draws the highest step. Without a percentage in
 the session it shows an empty outline with no number. A lower value after a step in 51–99
 sets the regression flag. Only the 3H
-[runtime](../mcu/crates/purifier-runtime/src/cycle.rs)
+[indicator output](../mcu/crates/purifier-runtime/src/buffered.rs)
 uses that flag to hold the AQI LED red. Duplicates do not set it. Zero, 100
 or MCU reset clears it. The next value after 100 starts a new session.
 

@@ -2,8 +2,9 @@
 
 [Display wiring and commands](../../../docs/DRIVER_OLED.md) · [UI and fonts](../../../docs/UI_OLED.md) · [Panel actions](../../../docs/PANEL_INPUT.md)
 
-[Panel](../../apps/purifier/src/ui/panel.rs) connects the control task to
-the input and display tasks. The same [product](../profiles/src/wire.rs)
+The control task owns [Panel](../../apps/purifier/src/ui/panel.rs).
+The input tasks supply timestamped samples and the display task receives
+replaceable pictures. The same [product](../profiles/src/wire.rs)
 selects the controller's speeds, key roles, pictures and link protocol for all
 five OLED boards.
 
@@ -13,14 +14,14 @@ five OLED boards.
    masks or serial bytes. Each sample has an acquisition time. The FIFO
    preserves order. [KeyInput](src/panel/input.rs) qualifies independent
    lines. The [serial decoder](../product-inputs/src/lib.rs) supplies
-   validated IDs. Disabling gestures clears pending repeats.
+   validated IDs. Disabling gestures clears the gesture state.
 2. The [control task](../../apps/purifier/src/runtime/control.rs) calls
    [ProductPanel::input](src/panel/controls.rs) for each queued input.
    [Controls::sample](src/keys/panel.rs) uses the [key map](src/keys/layout.rs)
    for the allowed pair and the action of each key. The
    [press clock](../purifier-core/src/panel/tracker.rs) measures holds
-   from sample times. The segment panels also use this clock, once per
-   independent key.
+   from sample times. The [segment key adapter](../../apps/purifier/src/segment_keys.rs)
+   uses the same press clock once per independent key.
 3. [Effect::apply](../purifier-core/src/panel/effect.rs) updates local
    settings. [ProductPanel::feedback](src/panel/product.rs) handles host
    requests and notices. The application handles
@@ -34,11 +35,11 @@ five OLED boards.
    The [Auto view](src/panel/sources.rs) follows the winning external demand
    or shows a gas demand bar when gas wins. Numeric PM10 remains separate.
    Without a reading the bar disappears. `take_chirp` delivers each Identify
-   tone once to the [buzzer service](src/panel/outputs.rs).
+   tone once to the [buzzer task](../../apps/purifier/src/ui/buzzer.rs).
 5. `snapshot` copies the complete logical display to a signal. Only the
    latest pending picture matters. The [display task](../../apps/purifier/src/ui/display.rs)
-   owns the framebuffer and transfer history. Neither keys nor sound
-   requests travel through that signal.
+   owns the framebuffer and transfer history. Key input and sound requests
+   use their own paths.
 
 ## Display contract
 

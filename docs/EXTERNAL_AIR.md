@@ -228,14 +228,14 @@ channels and 24 name bytes per slot, writes a curve, sends a 32-property
 batch and checks the motor stop on contact opening. The segment panel
 continues to show local PM2.5 even when an external source controls Auto.
 
-[PolledInputs](../mcu/apps/purifier/src/polled_inputs.rs) keeps the three
+[Polling](../mcu/apps/purifier/src/polling/mod.rs) keeps the three
 sources and local history outside the state copied for each SET. The
 [linker](../mcu/apps/purifier/segments.x) reserves 228 of the 8192 SRAM
 bytes for 48 remapped vector words, the 32-byte radio DMA buffer and the
 motor latch. The remaining 7964 bytes include all stack state. Recheck
 stack writes on each linked image using `capacity_under_load`.
 
-For an OLED size reference, the [0.9.5 development build](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/tree/605707d2d318ce8c4b71d20454ad30efc5388ad6)
+For a historical OLED size reference, the [0.9.5 development build](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/tree/605707d2d318ce8c4b71d20454ad30efc5388ad6)
 produced the following [CI artifacts](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/actions/runs/52585407785).
 Use `llvm-size -A` on each ELF. Flash counts sections in application flash
 and the initializer for `.data`. Static RAM counts all sections in SRAM,

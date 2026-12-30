@@ -1,9 +1,11 @@
 # Filter life
 
 All seven purifiers [classify wear](../mcu/crates/purifier-core/src/filter.rs)
-from the same fresh, local measurements and the actual fan drive. The
-[3H counter](../mcu/apps/purifier/src/storage/filter.rs) reconciles
-EEPROM usage with a tag. Four OLED profiles [store usage on the tag](../mcu/apps/purifier/src/outputs/filter.rs).
+from fresh local measurements. `WearClock` counts whole seconds of applied
+drive. A stop cancels the unfinished second. All five OLED boards use
+[one account](../mcu/apps/purifier/src/outputs/filter.rs) for the tag.
+On 3H the [EEPROM adapter](../mcu/apps/purifier/src/storage/filter.rs)
+also restores and persists a UID and its counter.
 The [segment panels](#3c-and-4-lite) use independent EEPROM records.
 
 | Profile | Life / usage on MIIO | Source |
@@ -93,8 +95,9 @@ That setting does not change Auto, the lamp bands or filter wear.
 
 ## 3C and 4 Lite
 
-The [segment counter](../mcu/apps/purifier/src/filter_usage.rs) accumulates
-weighted half-seconds during motor drive. The [storage codec](EEPROM_LAYOUT.md#3c-and-4-lite)
+The [shared wear counter](../mcu/crates/purifier-core/src/filter.rs) accumulates
+weighted half-seconds during motor drive. The [radio projection](../mcu/apps/purifier/src/filter_usage.rs)
+reports whole hours or days. The [storage codec](EEPROM_LAYOUT.md#3c-and-4-lite)
 converts the counter to whole minutes on 3C and whole seconds on 4 Lite.
 With a verified starting record the controller saves use after an hour
 of wear or on power-off if the completed minute changed. The [startup checks](DRIVER_EEPROM.md#3c-and-4-lite)
@@ -181,8 +184,9 @@ can be read.
 After a readable selection the task records the UID and associates future
 write-back with that filter. If page 8 is unreadable on a new selection,
 the account retains its use and does not associate a write target. A later
-complete scan of that UID can still seed the account. A recognised EEPROM
-is required even if a readable tag is available.
+complete scan of that UID can still seed the account. The mirror requires a recognised EEPROM. With no valid mirror a readable
+tag supplies its own counter, as on a board without a mirror. A blank
+image alone supplies no filter reading.
 
 When the association changes, the [writer](../mcu/crates/purifier-storage/src/sync/filter_binding.rs)
 marks the UID invalid, stores the new UID and use, then marks the UID valid.
@@ -194,7 +198,7 @@ how a physical cell behaves during loss of power.
 
 ## Persistence and reset
 
-On 3H every 300 running seconds the task queues [EEPROM writes](DRIVER_EEPROM.md)
+On 3H every 300 running seconds the control task queues [EEPROM writes](DRIVER_EEPROM.md)
 for use, elapsed running time, purified volume, the AQI sum and sample count.
 It asks for a fresh tag scan at the same time. The AQI increment is the
 current PM2.5 reading or zero when absent. The volume increment is
@@ -209,7 +213,7 @@ This is a volume estimate.
 These statistics have a separate cadence from the weighted counter.
 
 The [panel reset](PANEL_INPUT.md) clears use and restarts the 300-second
-interval on the next filter tick. MIIO `9:1` sets the lifetime in hours.
+interval. MIIO `9:1` sets the lifetime in hours.
 A write to `9:2` sets used hours from zero through that lifetime, requires
 a closed door and a current readable tag, and keeps the existing interval. Both a panel reset
 and a use override queue the EEPROM value and request immediate tag

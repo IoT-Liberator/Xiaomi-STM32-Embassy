@@ -2,10 +2,9 @@
 //!
 //! The caller supplies the poll time and acquisition times. Before the ramp,
 //! Sources::apply in crates/external-air/src/control.rs compares local gas,
-//! particle and optional external demands in motor units. On 3H, `cycle.rs`
-//! passes the requested RPM back to `apps/purifier/src/runtime/control.rs`.
-//! Follow motor::request into `apps/purifier/src/motor.rs` for the interlocks and
-//! `boards/purifier-boards/src/drivers/fan/gated_timer.rs` for the pulse output.
+//! particle and optional external demands in motor units. Follow the RPM request
+//! through apps/purifier/src/runtime/control.rs for the interrupt executor
+//! or apps/purifier/src/polling/motor.rs for the foreground executor.
 //! Cycle::step resolves source expiry and interlocks before entering this layer.
 use crate::Inputs;
 use link_service::CurveOutput;
