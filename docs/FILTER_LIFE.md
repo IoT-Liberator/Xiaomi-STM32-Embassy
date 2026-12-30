@@ -22,6 +22,28 @@ Tag identity affects accounting and diagnostics. The
 [4 and 4 Pro scenarios](../sim/cortexsim/tests/filter/filter_tag.rs) check
 that Auto and Favorite reach the same speed with a valid, absent or unreadable tag.
 
+## Checking a filter across an MCU update
+
+Record the percentage, **used time in the model's units**, remaining days if
+supported and the fault code on both sides of the reset. Compare the filter
+identity privately when a reader is fitted. The identity and product fields
+in [services 12 and 14](DRIVER_RFID.md) do not include the usage word on
+page 8. A matching identity alone cannot prove that the counter survived.
+
+For example, a 4 Pro with 1,650 weighted hours reports 77% and 222 days
+left. Any counter below one hour reports 100%, zero whole hours and 291
+days. An absent tag gives unavailable values instead. A successful GET of
+property `4:1` reads the percentage. Invoking **action** `4:1` on a 4 or
+4 Pro resets usage. Never send the action as a diagnostic read.
+
+The [OLED update scenarios](../sim/cortexsim/tests/update/filter.rs)
+start with a partially used tag, check fresh MIIO replies and verify that
+the tag retains even fractional hours. The [Elite receiver](../sim/cortexsim/tests/update/receiver.rs)
+also receives a complete file. CortexSim runs the application on both sides
+of the reset without executing a vendor loader. On the [segment panels](../sim/cortexsim/tests/segmented/storage.rs),
+the firmware rejects the update request. A separate pin reset exercises
+reloading the original usage record from EEPROM.
+
 ## Shared wear calculation
 
 Zero drive adds no wear, including during a door stop, stall backoff, latched

@@ -1,6 +1,8 @@
 //! Real candidate I²C transfers against the simulated EEPROM, using only
 //! synthetic records. The untouched bytes include unknown records and stored power.
 use super::{ask, indexed, particle_uart::Stack, power_on, press, reply, run, start, ProductBoard};
+use cortexsim_purifier::board::AfterReset;
+use firmware_scenarios::FlashSnapshot;
 
 #[test]
 fn mb4() {
@@ -235,6 +237,41 @@ fn filter_restore(id: &str) {
     });
     assert_eq!(b.ee.borrow().reads, read_count(id));
     assert_eq!(b.ee.borrow().image(), data);
+}
+
+profile_tests!(filter_survives_rejected_update);
+fn filter_survives_rejected_update(id: &str) {
+    let mut image = fixture(indexed(id));
+    let expected = if indexed(id) {
+        // 4 Lite: 65 days in a little-endian seconds counter.
+        image[13..17].copy_from_slice(&5_616_000_u32.to_le_bytes());
+        "result 4 1 0 77 4 3 0 65 4 4 0 226"
+    } else {
+        // 3C: 48,300 minutes plus independently calculated XMODEM CRC.
+        image[224..230].copy_from_slice(&[0xac, 0xbc, 0, 0, 0xda, 0x2e]);
+        "result 4 1 0 77 4 3 0 805 4 4 -4005"
+    };
+    let mut b = with_image(id, &image);
+    ask(&mut b, FILTER, expected);
+
+    // These profiles refuse MCU updates. Exercise the request and a later
+    // pin reset with the same EEPROM still connected.
+    let flash = FlashSnapshot::capture(&b.mcu);
+    ask(&mut b, "update_fw force", r#"error "command error" -5001"#);
+    ask(&mut b, FILTER, expected);
+    flash.check(&b.mcu, &[]);
+    assert_eq!(b.ee.borrow().write_cycles, 0);
+    assert_eq!(b.ee.borrow().image(), image);
+
+    let reads = b.ee.borrow().reads;
+    b.opts.after_reset = AfterReset::Boot;
+    b.pin_reset();
+    assert_eq!(b.reset_log.pop().unwrap().1, "NRST");
+    run(&mut b, 3600);
+    assert_eq!(b.ee.borrow().reads, reads + read_count(id));
+    ask(&mut b, FILTER, expected);
+    assert_eq!(b.ee.borrow().write_cycles, 0);
+    assert_eq!(b.ee.borrow().image(), image);
 }
 
 profile_tests!(filter_reset);

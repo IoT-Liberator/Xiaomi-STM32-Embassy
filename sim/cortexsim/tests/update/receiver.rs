@@ -54,7 +54,13 @@ fn block(number: usize, data: &[u8]) -> Vec<u8> {
 impl Unit {
     /// Running, with the fan on.
     fn new() -> Self {
-        let mut u = Unit { sim: transfer_with_tag("meb1", |o| o.after_reset = AfterReset::Boot), seen: 0 };
+        Self::start(Self::board())
+    }
+    fn board() -> TransferSim {
+        transfer_with_tag("meb1", |o| o.after_reset = AfterReset::Boot)
+    }
+    fn start(sim: TransferSim) -> Self {
+        let mut u = Unit { sim, seen: 0 };
         // Left there by an earlier update.
         for (i, word) in [0xAAAA_AAAAu32, 1, 2].into_iter().enumerate() {
             u.sim.b.mcu.load(&word.to_le_bytes(), MARK + 4 * i as u32);
@@ -145,7 +151,10 @@ impl Unit {
 
 /// The whole of our own packed file, or a small one for a build that is not packed.
 pub fn takes_a_whole_file_and_marks_it() {
-    let mut u = Unit::new();
+    let sim = Unit::board();
+    let mut filter = super::filter::UsedFilter::fit(sim.id, sim.b.rfid.clone().unwrap());
+    let mut u = Unit::start(sim);
+    filter.check(&mut u.sim);
     let flash = firmware_scenarios::FlashSnapshot::capture(&u.sim.b.mcu);
     let writes = u.sim.b.ee.borrow().data_writes;
     let (f, own) = (image::file().unwrap_or_else(|| file(5000)), u.own());
@@ -161,6 +170,7 @@ pub fn takes_a_whole_file_and_marks_it() {
     flash.check(&u.sim.b.mcu, &[MARK..OWN, AREA..0x0808_0000]);
     assert_eq!(u.sim.b.ee.borrow().data_writes, writes, "EEPROM writes during update");
     u.runs_again(&own, "a whole file");
+    filter.check(&mut u.sim);
 }
 
 /// Each of these leaves no mark, and the unit runs on.

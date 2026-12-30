@@ -94,6 +94,7 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 | [Active diagnostics](firmware/particle-diagnostics/README.md) | Explicit temporary authorization in an isolated SRAM probe with simulated time and UART inputs |
 | [Settings](tests/settings_memory.rs), [saved power](tests/link/start_and_link.rs), [filter](tests/filter.rs) | Two-pass reads, foreign images, EEPROM retention, [filter](../../docs/FILTER_LIFE.md) use and tag changes on all five boards |
 | [Panel](tests/display.rs), [keys](tests/key_sampling.rs), [gestures](tests/gestures.rs), [buzzer](tests/buzzer.rs) | [Pixel comparisons](../golden/ui/), brightness, panel startup, [touch interrupts](tests/display/touch.rs), local fault recovery, lock, buzzer at fault and update entry, network reset |
+| [Filter retention](tests/update/filter.rs) | [77% fixtures](../../docs/FILTER_LIFE.md#checking-a-filter-across-an-mcu-update) across OLED update handover, Elite file reception and [segment update refusal followed by reset](tests/segmented/storage.rs) |
 | [Loader flag](tests/update/slot_flag.rs), [flash mark](tests/update/page_mark.rs), [update handoff](tests/update/handover.rs) | Stop before update, marker or flag, reset and recovery when the handoff stalls |
 | [Elite file receiver](tests/update/receiver.rs) | Whole, damaged, interrupted and repeated transfers, with the marker only after a complete valid image |
 | [Transfer boot](tests/transfer_boot.rs) | Watchdog, inherited RAM, failed-start records and loader handover on transfer boards, plus the 4 Pro Wi-Fi supply |
