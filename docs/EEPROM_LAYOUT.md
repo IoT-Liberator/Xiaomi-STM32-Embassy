@@ -75,6 +75,18 @@ response between levels 0 and 5 in RPM. The wire order `10:1…10:6`
 reverses the EEPROM level order. Favorite uses `10:7`. TIM5 converts a
 390 RPM command to 97 Hz.
 
+The v17 SET reply confirms one writable word in the allowed range. Hosts
+can write several levels in sequence. The motor adopts the six levels
+together only when they are ordered after clamping. An incomplete update
+leaves the last usable table active for this boot. On the next boot the
+factory table applies if the stored levels are still out of order. GET
+returns the stored RPM, so use `91:30` to check the active curve.
+
+The [simulator case](../sim/cortexsim/tests/curve/curve_settings.rs) sets
+Sleep to 600 RPM, then writes 1301 RPM ahead of a fixed 1300 RPM level.
+At zero PM2.5 it checks 150 Hz before reset, 97 Hz after reset and 150 Hz
+after correcting the first level to 1299 RPM.
+
 ## 3. 3H aliases
 
 | Alias | Address | Slot | Overlaps |

@@ -1,8 +1,13 @@
 //! Curve reporting and lifetime on all models, and the adjustable 3H speed table.
 
-use crate::harness::{image::slot_with_host, profile::FIRST_START_MS, sim::MiioLink};
+use cortexsim_purifier::board::AfterReset;
 
-use crate::harness::unit::{both, Unit};
+use crate::harness::{
+    image::{slot_with, slot_with_clean_air, slot_with_host},
+    profile::FIRST_START_MS,
+    sim::{MiioLink, SlotSim},
+    unit::{Unit, both},
+};
 
 fn fields(s: &mut impl MiioLink) -> Vec<String> {
     s.get(91, 30)
@@ -115,10 +120,7 @@ pub fn host_parameters_expire_at_restart() {
     }
 }
 
-/// A new sleep speed of the unit moves the first anchor of a running curve.
-pub fn the_curve_follows_the_speeds_of_the_unit() {
-    let mut s = slot_with_host();
-    s.b.pms.borrow_mut().pm25 = 0;
+fn seed_factory_speed_table(s: &SlotSim) {
     // The six level speeds, slots 0x45 to 0x4A.
     for (i, rpm) in [390u32, 770, 1300, 1600, 1900, 2150]
         .into_iter()
@@ -128,6 +130,12 @@ pub fn the_curve_follows_the_speeds_of_the_unit() {
             s.b.ee.borrow_mut().poke(0x0200 + 4 * i + j, b);
         }
     }
+}
+
+/// A new sleep speed of the unit moves the first anchor of a running curve.
+pub fn the_curve_follows_the_speeds_of_the_unit() {
+    let mut s = slot_with_clean_air();
+    seed_factory_speed_table(&s);
     s.establish();
     s.run(FIRST_START_MS);
     assert_eq!(s.set(91, 31, "\"0,1,100,0,5\""), 0);
@@ -174,4 +182,60 @@ pub fn the_curve_uses_calibrated_speeds_and_common_limits() {
         "wrong calibrated curve at 35: {report:?}"
     );
     assert_eq!(s.clock(), 335);
+}
+
+/// v17 stores individually valid levels even when they cannot drive the motor as a table.
+pub fn v17_keeps_individual_speed_writes_until_the_table_is_valid() {
+    let mut s = slot_with(|options| options.after_reset = AfterReset::Boot);
+    s.b.pms.borrow_mut().pm25 = 0;
+    seed_factory_speed_table(&s);
+    s.establish();
+    s.run(FIRST_START_MS);
+    assert_eq!(s.get(10, 4), "1300");
+    assert_eq!(
+        s.set(10, 4, "1299"),
+        -4003,
+        "the intermediate Auto step is read-only"
+    );
+    s.change(10, 6, "600");
+    s.run(20_000);
+    assert_eq!(s.get(10, 6), "600");
+    assert_eq!(&fields(&mut s)[14..16], ["150", "150"]);
+    assert_eq!(s.clock(), 150, "valid calibration did not reach the motor");
+
+    // Level one is one RPM above the next Auto step. Keep the stored values distinct.
+    s.change(10, 5, "1301");
+    s.run(2_000);
+    assert_eq!(s.get(10, 5), "1301");
+    assert_eq!(s.get(10, 4), "1300");
+    assert_eq!(&fields(&mut s)[14..16], ["150", "150"]);
+    assert_eq!(s.clock(), 150, "invalid ordering replaced the active table");
+
+    let sys = &s.b.mcu.sys;
+    sys.p.probe_write(sys, 0xE000_ED0C, 4, 0x05FA_0004);
+    s.run(FIRST_START_MS);
+    assert_eq!(s.b.reset_log.len(), 1);
+    s.establish();
+    s.run(20_000);
+    assert_eq!(s.get(10, 6), "600", "saved sleep speed was reset");
+    assert_eq!(s.get(10, 5), "1301", "saved level one was reset");
+    assert_eq!(s.get(10, 4), "1300", "saved Auto step was changed");
+    assert_eq!(&fields(&mut s)[14..16], ["97", "97"]);
+    assert_eq!(
+        s.clock(),
+        97,
+        "invalid stored table did not use factory speeds"
+    );
+
+    // One RPM below the next Auto step restores the calibrated sleep anchor.
+    s.change(10, 5, "1299");
+    s.run(20_000);
+    assert_eq!(s.get(10, 5), "1299");
+    assert_eq!(s.get(10, 4), "1300");
+    assert_eq!(&fields(&mut s)[14..16], ["150", "150"]);
+    assert_eq!(
+        s.clock(),
+        150,
+        "repair did not enable the stored calibration"
+    );
 }

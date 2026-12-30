@@ -97,6 +97,24 @@ fn the_unit_forgets_its_stops_after_ten_good_minutes() {
     }
 }
 
+/// A preempted critical section may own the diagnostic encoder. The first
+/// fault still has to reach the next boot and the host on both record formats.
+#[test]
+fn a_hard_fault_in_a_critical_section_is_still_reported_as_a_fault() {
+    let mut unit = Unit::running();
+    let before = unit.resets();
+    both!(unit, board => board.mcu.cpu.regs.basepri = 0x10);
+    unit.end(End::Fault);
+    unit.run(1);
+    assert_eq!(unit.clock(), 0, "{}: drive still active", unit.id);
+    unit.run(14_000);
+    assert_eq!(unit.resets(), before + 1, "{}: missing or repeated reset", unit.id);
+    let note = unit.get(91, 7);
+    let fields = note.trim_matches('"').split(',').collect::<Vec<_>>();
+    assert_eq!(fields.len(), 3, "{}: {note}", unit.id);
+    assert_eq!((fields[0], fields[2]), ("1", "2"), "{}: {note}", unit.id);
+}
+
 /// `91:7` names the cause, the part that ran and the reason, on every model.
 #[test]
 fn service_91_tells_how_the_last_run_ended() {
