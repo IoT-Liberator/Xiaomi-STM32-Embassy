@@ -64,6 +64,8 @@ struct Reference {
     announcement_ms: u64,
     country_query: bool,
     sleep_hz: u32,
+    // Nominal targets at 0, 20, 35, 55, 100 and 150 µg/m³ (docs/AUTO_CURVE.md).
+    auto_rpm: [i32; 6],
     settled_hz: u32,
 }
 
@@ -76,6 +78,7 @@ fn reference(id: &str) -> Reference {
         announcement_ms: 2270,
         country_query: false,
         sleep_hz: 97,
+        auto_rpm: [388, 952, 1279, 1410, 1607, 2000],
         settled_hz: 373,
     };
     match id {
@@ -96,6 +99,7 @@ fn reference(id: &str) -> Reference {
             announcement_ms: 2290,
             country_query: true,
             sleep_hz: 105,
+            auto_rpm: [420, 936, 1236, 1356, 1536, 1896],
             settled_hz: 358,
         },
         _ => panic!("missing board fixture for {id}"),

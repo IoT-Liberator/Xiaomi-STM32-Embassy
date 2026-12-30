@@ -184,7 +184,13 @@ From `mcu/`, run `cargo xtask sim-defects --segmented` for the three polled prof
 The [common runner](../../../../mcu/xtask/src/defects.rs) tests each selected assertion
 on the unmodified ELF before injecting one change at a time into an isolated copy.
 CI divides this work into four shards. The [panel patches](../../defects/segmented/)
-exercise the SysTick stop, contact, tachometer, restart latch, key scanning and EEPROM.
+exercise the SysTick stop, unexpected external interrupts, contact,
+tachometer, restart latch, key scanning and EEPROM. The [protection
+scenarios](../../tests/segmented/protection.rs) distinguish a masked
+interrupt inherited before startup from an unexpected interrupt during drive.
+The [Auto scenarios](../../tests/segmented/curve.rs) follow a fresh reading
+through the minute mean, a change in pollution and expiry during sensor loss.
+They check the motor clock alongside the target and ramp reported at `91:30`.
 The [particle](../../defects/cubic-wrong-wake.patch) and
 [cooperative Auto](../../defects/external-expiry-ignored.patch) patches are shared with OLED.
 Each defect must trigger its own assertion. A build error cannot satisfy the test.

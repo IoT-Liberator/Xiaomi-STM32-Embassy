@@ -1,8 +1,8 @@
 //! Exercise the negotiated AutoCurve service on the controller, including
 //! its conditional updates. No host-side curve calculator is linked here.
 use super::{
-    ask, boot, indexed, particle_uart::Stack, power_on, reply, run, sleep_hz, start, ProductBoard,
-    STACK_BASE,
+    ask, boot, particle_uart::Stack, power_on, reference, reply, run, sleep_hz, start,
+    ProductBoard, STACK_BASE,
 };
 
 fn probe(b: &mut ProductBoard) {
@@ -147,6 +147,73 @@ fn switch(id: &str) {
     assert_eq!(b.fan.borrow().run_episodes, 1);
 }
 
+profile_tests!(minute_mean);
+fn minute_mean(id: &str) {
+    let [minimum, at_20, _, at_55, at_100, maximum] = reference(id).auto_rpm;
+    let mut b = start(id);
+    {
+        let mut sensor = b.pms.borrow_mut();
+        sensor.pm25 = 20;
+        sensor.words[0] = 0;
+        sensor.words[9] = 0;
+    }
+    run(&mut b, 3500);
+    probe(&mut b);
+    power_on(&mut b);
+    let fresh = curve(&mut b);
+    assert_eq!(
+        (fresh[4], fresh[5], fresh[9], fresh[13], fresh[14]),
+        (Some(1), Some(0), Some(0), None, Some(at_20)),
+        "Auto ignored fresh particles before the mean"
+    );
+
+    run(&mut b, 30_000);
+    assert_eq!(&curve(&mut b)[13..], &[Some(200), Some(at_20), Some(at_20)]);
+    assert_eq!(b.fan.borrow().clock_hz() * 4, at_20 as u32);
+    b.pms.borrow_mut().pm25 = 60;
+    run(&mut b, 3000);
+    ask(&mut b, "get_properties 3 4", "result 3 4 0 60");
+    let rising = curve(&mut b);
+    assert!((201..600).contains(&rising[13].unwrap()), "{rising:?}");
+    assert!(
+        (at_20 + 1..at_55).contains(&rising[14].unwrap()),
+        "{rising:?}"
+    );
+
+    // At 60 the target is one ninth of the way from 55 to 100. The
+    // 1% dead band can hold the last accepted target below this value.
+    run(&mut b, 80_000);
+    let settled = curve(&mut b);
+    assert_eq!(settled[13], Some(600));
+    let target = at_55 + (at_100 - at_55 + 4) / 9;
+    let deadband = (maximum - minimum + 50) / 100;
+    let accepted = settled[14].unwrap();
+    assert!(
+        (target - deadband..=target).contains(&accepted),
+        "{settled:?}"
+    );
+    assert_eq!(settled[15], Some(accepted), "unfinished ramp");
+    assert!((b.fan.borrow().clock_hz() * 4).abs_diff(accepted as u32) <= 4);
+
+    // A full ring must still expire five seconds after the last good frame.
+    b.pms.borrow_mut().enabled = false;
+    run(&mut b, 3000);
+    assert_eq!(curve(&mut b)[13], Some(600), "mean expired too early");
+    run(&mut b, 3000);
+    ask(&mut b, "get_properties 3 4", "result 3 4 -4004");
+    let silent = curve(&mut b);
+    assert_eq!(silent[13], None, "silent sensor left the mean valid");
+    assert_eq!(silent[14], Some(minimum));
+    assert!(
+        (minimum + 1..accepted).contains(&silent[15].unwrap()),
+        "{silent:?}"
+    );
+    run(&mut b, 37_000);
+    assert_eq!(&curve(&mut b)[13..], &[None, Some(minimum), Some(minimum)]);
+    assert_eq!(b.fan.borrow().clock_hz(), sleep_hz(id));
+    assert_eq!(b.fan.borrow().run_episodes, 1);
+}
+
 profile_tests!(coarse_floor);
 fn coarse_floor(id: &str) {
     let mut b = start(id);
@@ -155,7 +222,7 @@ fn coarse_floor(id: &str) {
     probe(&mut b);
     power_on(&mut b);
     ask(&mut b, "get_properties 91 15", "result 91 15 0 100");
-    let maximum = if indexed(id) { 1896 } else { 2000 };
+    let maximum = reference(id).auto_rpm[5];
     let fields = curve(&mut b);
     assert_eq!(fields[14], Some(maximum), "coarse floor missed maximum");
     assert!(fields[15].unwrap() < maximum, "ramp bypassed");
@@ -195,7 +262,7 @@ fn cap_reaches_motor(id: &str) {
     power_on(&mut b);
     run(&mut b, 1500);
     let fields = curve(&mut b);
-    let minimum = Some(i32::try_from(sleep_hz(id) * 4).unwrap());
+    let minimum = Some(reference(id).auto_rpm[0]);
     assert_eq!(
         (fields[14], fields[15]),
         (minimum, minimum),

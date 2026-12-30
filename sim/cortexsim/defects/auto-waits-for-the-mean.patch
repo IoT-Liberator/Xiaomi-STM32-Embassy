@@ -2,6 +2,10 @@ Board: mb3 meb1 mb5 vb4 za1
 Suite: curve
 Fails: {board}::auto_uses_fresh_samples_then_the_minute_mean: {board}: the default curve did not use fresh particles before the mean
 
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: curve::minute_mean::{board}: Auto ignored fresh particles before the mean
+
 --- a/mcu/crates/purifier-runtime/src/curve_run.rs
 +++ b/mcu/crates/purifier-runtime/src/curve_run.rs
 @@ -50,9 +50,7 @@

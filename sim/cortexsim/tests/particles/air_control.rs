@@ -76,6 +76,18 @@ pub fn corrupt_frames_expire_and_valid_frames_restore_the_motor() {
     u.run(4000);
     assert!(sensor.borrow().frames_sent > before + 2);
     assert_eq!(u.get(s, p), "-4004", "bad frames refreshed data");
+    // A missing radio value alone cannot prove that Auto released the
+    // old PM sample. Check demand before the independent ramp settles.
+    let curve = u.get(91, 30);
+    assert_eq!(
+        curve
+            .trim_matches('"')
+            .split(',')
+            .nth(14)
+            .and_then(|v| v.parse::<i32>().ok()),
+        Some(speeds[0]),
+        "expired particles still drive Auto"
+    );
     clock_reaches(&mut u, speeds[0], 37_000);
     sensor.borrow_mut().corrupt_checksum = false;
     u.run(2500);
@@ -174,6 +186,18 @@ pub fn a_dark_panel_keeps_the_sensor_live_and_detects_a_lost_stream() {
     u.run(14_000);
     assert_eq!(u.get(s, p), "-4004");
     assert_eq!(fault(&mut u), 4, "dark UI hid a missing sensor");
+    // A missing radio value alone cannot prove that Auto released the
+    // old PM sample. Check demand before the independent ramp settles.
+    let curve = u.get(91, 30);
+    assert_eq!(
+        curve
+            .trim_matches('"')
+            .split(',')
+            .nth(14)
+            .and_then(|v| v.parse::<i32>().ok()),
+        Some(speeds[0]),
+        "expired particles still drive Auto"
+    );
     clock_reaches(&mut u, speeds[0], 37_000);
     sensor.borrow_mut().enabled = true;
     u.run(3500);
