@@ -1,7 +1,9 @@
-//! Test the exact packed transfer with the polling loop suspended. Timing
-//! comes from the simulated MCU clock, independently of UART polling.
-use super::{ask, reply, run, start};
+//! Exercise the packed application's stop paths. Timing comes from the
+//! simulated MCU clock, independently of UART polling.
+use super::{ask, power_on, reply, run, start};
 use cortexsim_core::cpu::Memory;
+use cortexsim_core::mcu::Stop;
+use cortexsim_purifier::board::AfterReset;
 use cortexsim_purifier::product::ProductBoard;
 
 enum Failure {
@@ -90,16 +92,77 @@ fn rmb1() {
     exercise("rmb1")
 }
 
+profile_tests!(unexpected_external_irq);
+fn unexpected_external_irq(id: &str) {
+    // Software-pend the last slot of the modeled NVIC. This checks the
+    // end of the SRAM table without assuming a physical peripheral on IRQ31.
+    const ISER: u32 = 0xe000_e100;
+    const ISPR: u32 = 0xe000_e200;
+    const IRQ: u32 = 31;
+    const BIT: u32 = 1 << IRQ;
+
+    let mut b = start(id);
+    let sys = b.mcu.sys.clone();
+    let requested = |reg| sys.p.probe_read(&sys, reg, 4) & BIT;
+    let inject = || {
+        sys.p.probe_write(&sys, ISER, 4, BIT);
+        sys.p.probe_write(&sys, ISPR, 4, BIT);
+        assert_eq!(requested(ISER), BIT);
+        assert_eq!(requested(ISPR), BIT);
+    };
+
+    // Synthetic handoff. The loader masks exceptions before the first
+    // instruction. The application owns disabling and clearing old requests.
+    b.mcu.cpu.regs.primask = 1;
+    inject();
+    run(&mut b, 3600);
+    assert_eq!(requested(ISER), 0, "inherited IRQ still enabled");
+    assert_eq!(requested(ISPR), 0, "inherited IRQ still pending");
+    assert_eq!(b.fan.borrow().run_episodes, 0);
+    power_on(&mut b);
+    assert_eq!(b.mcu.cpu.regs.primask, 0);
+    assert_eq!(b.mcu.cpu.ipsr, 0);
+    assert_eq!(b.mcu.sys.p.f4.f0.mem_mode.get(), 3);
+
+    // Leave the foreground PC and masks alone. Observe the actual exception
+    // before the shared stop handler can cut drive or the watchdog can reset.
+    let starts = b.fan.borrow().run_episodes;
+    let began = b.mcu.ns();
+    inject();
+    assert_eq!(b.run_until_ns(began + 1), Stop::Reached);
+    assert_eq!(b.mcu.cpu.ipsr, 16 + IRQ, "external IRQ not taken");
+    assert!(b.fan.borrow().clock_hz() > 0);
+    run(&mut b, 1);
+    assert_eq!(
+        b.fan.borrow().clock_hz(),
+        0,
+        "external IRQ did not stop drive"
+    );
+    let elapsed = b
+        .fan
+        .borrow()
+        .last_stop_us
+        .checked_sub(began / 1000)
+        .expect("no new stop edge");
+    eprintln!("{id} IRQ{IRQ} stopped drive after {elapsed} us");
+    assert!(elapsed <= 1000);
+
+    b.opts.after_reset = AfterReset::Boot;
+    b.set_key(0, true);
+    assert_eq!(b.run_ms(350), Stop::Reached);
+    assert_eq!(b.fan.borrow().run_episodes, starts, "restart during reset");
+    retention::expect_local_restart(&mut b, "IWDG");
+}
+
 /// Enter the application after reset just as at initial startup. CortexSim
 /// preserves SRAM and does not model this board's original loader.
 mod retention {
     use super::*;
-    use cortexsim_purifier::board::AfterReset;
 
     // First word after the 48 remapped vectors and the 32-byte UART ring.
     const MOTOR_LATCH: u32 = 0x2000_00e0;
 
-    fn expect_local_restart(b: &mut ProductBoard, cause: &str) {
+    pub(super) fn expect_local_restart(b: &mut ProductBoard, cause: &str) {
         assert_eq!(b.reset_log.len(), 1);
         assert_eq!(b.reset_log.pop().unwrap().1, cause);
         let starts = b.fan.borrow().run_episodes;

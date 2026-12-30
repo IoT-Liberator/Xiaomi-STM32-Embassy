@@ -2,6 +2,7 @@
 use crate::{Task, size};
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection, ObjectSymbol};
+use purifier_boards::flash_map::Region;
 use purifier_models::{Hardware, Target};
 use std::{fs, path::Path};
 
@@ -23,7 +24,7 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
     // mb5 and vb4 have identical transport formats. Check the linked product
     // marker before extracting segments, where that distinction would be lost.
     check_marker(&file, "PURIFIER_MODEL", t.id().as_bytes())?;
-    let region = purifier_boards::flash_map::Region {
+    let region = Region {
         start: t.base(),
         len: t.payload_limit() as u32,
     };
@@ -45,13 +46,7 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
         }
     }
     let raw = table.data()?;
-    for (idx, word) in raw.as_chunks::<4>().0.iter().enumerate().skip(1) {
-        let addr = u32::from_le_bytes(*word);
-        ensure!(
-            addr == 0 || addr & 1 == 1 && region.contains(addr & !1, 2),
-            "invalid handler in vector {idx}"
-        );
-    }
+    audit_handlers(t, region, raw)?;
     let reset = u32::from_le_bytes(raw[4..8].try_into()?);
     ensure!(
         reset & 1 == 1 && (reset & !1) as u64 == file.entry() & !1,
@@ -65,6 +60,28 @@ fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
         report.total,
         static_ram
     );
+    Ok(())
+}
+
+fn audit_handlers(t: Target, region: Region, raw: &[u8]) -> Result<()> {
+    let vectors = raw.as_chunks::<4>().0;
+    let hard_fault = vectors.get(3).context("missing HardFault vector")?;
+    for (idx, word) in vectors.iter().enumerate().skip(1) {
+        let addr = u32::from_le_bytes(*word);
+        ensure!(
+            addr == 0 || addr & 1 == 1 && region.contains(addr & !1, 2),
+            "invalid handler in vector {idx}"
+        );
+        // The polled application has no peripheral handlers. Every external
+        // IRQ must enter the same motor stop path, including the final slot.
+        if matches!(t, Target::Segments(_)) && idx >= 16 {
+            ensure!(
+                addr != 0 && word == hard_fault,
+                "external IRQ {} must use HardFault",
+                idx - 16
+            );
+        }
+    }
     Ok(())
 }
 
@@ -172,6 +189,33 @@ pub fn run(t: Target, elf: &Path, command: &Task) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_external_irq_on_the_polled_runtime_must_stop_drive() {
+        for t in Target::SEGMENTS {
+            let region = Region {
+                start: t.base(),
+                len: t.payload_limit() as u32,
+            };
+            let stop = (t.base() + 0x101).to_le_bytes();
+            let mut table = [[0u8; 4]; 48];
+            table[3] = stop;
+            table[16..].fill(stop);
+            audit_handlers(t, region, table.as_flattened()).unwrap();
+            for idx in 16..48 {
+                for bad in [0, t.base() + 0x201] {
+                    table[idx] = bad.to_le_bytes();
+                    assert!(
+                        audit_handlers(t, region, table.as_flattened()).is_err(),
+                        "{} accepted handler {bad:#x} in vector {idx}",
+                        t.id()
+                    );
+                }
+                table[idx] = stop;
+            }
+        }
+    }
+
     #[test]
     fn only_execution_bytes_go_inside_the_envelope() {
         for t in Target::all().filter(|t| t.oled_hardware() != Some(Hardware::Mb3)) {
