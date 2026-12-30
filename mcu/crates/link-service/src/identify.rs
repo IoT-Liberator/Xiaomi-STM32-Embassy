@@ -1,7 +1,7 @@
 //! Identify uses one whole-second timer for both display technologies.
 
 /// Maximum duration of a Service 91 identify request.
-pub const IDENTIFY_MAX_S: u16 = 600;
+pub use miio_device::profile::ranges::IDENTIFY_MAX_S;
 /// Equal bright and dark phases.
 pub const IDENTIFY_BLINK_MS: u64 = 500;
 

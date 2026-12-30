@@ -21,6 +21,7 @@ mod line;
 pub mod profile;
 mod progress;
 mod properties_3h;
+pub mod range;
 mod request;
 mod result_code;
 mod service91;

@@ -350,7 +350,7 @@ fn without_an_active_curve_the_curve_writes_are_unknown() {
     assert_eq!(rig.set(31, "0,3,120,5,4"), "result 91 31 -4003\r");
     assert_eq!(rig.set(32, "1,0,1,0,0"), "result 91 32 -4003\r");
     let line = rig.ask("down get_properties 91 2");
-    assert_eq!(line, "result 91 2 0 97\r");
+    assert_eq!(line, "result 91 2 0 609\r");
 }
 
 #[test]
@@ -379,7 +379,7 @@ fn faults_and_particles_reach_service_91() {
     };
     assert_eq!(
         rig.ask("down get_properties 91 2 91 3 91 10 91 11 91 12 91 13 91 14"),
-        "result 91 2 0 111 91 3 0 10 91 10 0 4 91 11 0 20 91 12 0 620 91 13 -4004 91 14 0 \"H42\"\r"
+        "result 91 2 0 623 91 3 0 10 91 10 0 4 91 11 0 20 91 12 0 620 91 13 -4004 91 14 0 \"H42\"\r"
     );
 }
 
@@ -435,4 +435,28 @@ fn auto_policy_is_versioned_independently_of_the_air_transport() {
     assert_eq!(r.ask(get), "result 91 60 -4004\r");
     r.link.air = Some(external_air::Sources::new());
     assert_eq!(r.ask(get), "result 91 60 0 2\r");
+}
+
+#[test]
+fn companion_range_queries_track_the_active_sensor_without_writing() {
+    let mut rig = Rig::new(true);
+    let query = "down range_get 91 62 3 6 0";
+    let settings = rig.ctl.settings();
+    assert_eq!(rig.ask(query), "result 91 62 -4004\r");
+    for (header, maximum) in [(0x42, 999), (0x43, 1000), (0x44, 600)] {
+        rig.snap.particles.kind = Some(header);
+        rig.snap.pm25 = Some(maximum);
+        let reply = format!("result 91 62 0 \"1,3,6,0,0,{maximum},1,0\"\r");
+        assert_eq!(rig.ask(query), reply);
+        assert_eq!(
+            rig.ask("down range_get 91 62 3 6 1"),
+            "result 91 62 -4003\r"
+        );
+        assert_eq!(
+            rig.ask("down get_properties 3 6"),
+            format!("result 3 6 0 {maximum}\r")
+        );
+        assert_eq!(rig.ask(query), reply);
+    }
+    assert_eq!(rig.ctl.settings(), settings);
 }

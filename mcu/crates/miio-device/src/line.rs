@@ -26,6 +26,7 @@ pub(crate) enum Parsed {
     /// Reserved for the companion's local queue, never a generic property RPC.
     AirGet(u16),
     AirSet(PropertyWrite, (u16, u16, u8)),
+    RangeGet(Result<crate::range::Query, i32>),
     DownGet {
         n: u8,
         id: [(u16, u16); BATCH_MAX],
@@ -62,6 +63,16 @@ pub(crate) fn parse(line: &[u8]) -> Parsed {
 // so the 8 KiB controllers never reserve a second batch on the stack.
 #[inline(never)]
 fn parse_line<const COMPANION: bool>(line: &[u8]) -> Parsed {
+    if COMPANION
+        && let Some(command) = line.trim_ascii_start().strip_prefix(b"down ")
+        && command.trim_ascii_start().starts_with(b"range_get")
+        && let Ok(command) = core::str::from_utf8(command)
+        && let Some(query) = crate::range::parse(command)
+    {
+        // The reserved envelope has its own argument status, even for an
+        // incomplete command that the quoted property scanner would drop.
+        return Parsed::RangeGet(query);
+    }
     let mut spans = [Span { start: 0, end: 0 }; TOKENS];
     let Ok(count) = tokens(line, &mut spans) else {
         return Parsed::Other;

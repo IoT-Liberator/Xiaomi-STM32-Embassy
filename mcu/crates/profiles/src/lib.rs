@@ -46,6 +46,9 @@ pub static MEB1: SpeedProfile = SpeedProfile {
     calibrated_clock: false,
 };
 
+/// Rated filter life at the lowest wear on Xiaomi 4 and 4 Pro.
+pub const FILTER_HOURS_MB5_VB4: u16 = 7000;
+
 /// Xiaomi 4 (mb5), original firmware 0023.
 pub static MB5: SpeedProfile = SpeedProfile {
     brightness_max: purifier_core::BRIGHTNESS_MAX,

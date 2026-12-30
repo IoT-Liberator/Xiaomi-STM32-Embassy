@@ -142,7 +142,7 @@ fn the_particle_extension_tracks_the_installed_sensor_and_expires_with_the_link(
         assert!(unit.report_fields().iter().all(|&(s, _)| s != 91));
         inputs.sample_particles(&mut unit, 5015, None);
         assert_eq!(unit.read_numeric(91, 11), Err(code::FAILED));
-        assert_eq!(unit.read_numeric(91, 2), Ok(Int(322)));
+        assert_eq!(unit.read_numeric(91, 2), Ok(Int(834)));
     }
 }
 
@@ -159,7 +159,7 @@ fn candidate_identity_and_diagnostics_are_read_only_before_negotiation() {
         .unwrap();
         assert_eq!(
             reply.as_bytes(),
-            b"result 91 2 0 322 91 3 0 0 91 4 -4004 91 13 -4004 91 40 -4004 91 50 -4004\r"
+            b"result 91 2 0 834 91 3 0 0 91 4 -4004 91 13 -4004 91 40 -4004 91 50 -4004\r"
         );
         let reply = miot_session::numeric::reply(
             "down set_properties 91 4 1 91 5 1 91 13 1 91 43 \"11011ed0\"",

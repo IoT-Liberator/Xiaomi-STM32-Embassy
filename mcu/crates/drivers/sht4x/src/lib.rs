@@ -8,6 +8,23 @@ pub use drv_sensirion::{FRAME_LEN, FrameError, Reading, crc8};
 /// High precision temperature and relative humidity.
 pub const MEASURE: u8 = 0xfd;
 
+const MAX_RAW: i32 = u16::MAX as i32;
+const MAX_RH_PERMILLE: i32 = 1000;
+
+const fn whole_percent_temperature_decic(raw: i32) -> i32 {
+    (raw * 1750 - 450 * MAX_RAW) / MAX_RAW
+}
+
+/// Inclusive temperature bounds after converting `WholePercent` to whole °C.
+/// An all-ones sensor word is rejected before conversion.
+pub const TEMPERATURE_C: (i32, i32) = (
+    whole_percent_temperature_decic(0) / 10,
+    whole_percent_temperature_decic(MAX_RAW - 1) / 10,
+);
+
+/// Inclusive relative-humidity bounds after converting permille to whole percent.
+pub const HUMIDITY_PERCENT: (i32, i32) = (0, MAX_RH_PERMILLE / 10);
+
 /// Rounding and timing of the observed controllers. Both outputs use the same units.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Conversion {
@@ -42,15 +59,18 @@ impl Conversion {
                 (((h * 15625) >> 13) - 6000) / 100,
             ),
             Self::WholePercent => {
-                if t == 65535 || h == 65535 {
+                if t == MAX_RAW || h == MAX_RAW {
                     return Err(FrameError::Invalid);
                 }
-                ((t * 1750 - 450 * 65535) / 65535, (h * 125 / 65535 - 6) * 10)
+                (
+                    whole_percent_temperature_decic(t),
+                    (h * 125 / MAX_RAW - 6) * 10,
+                )
             }
         };
         Ok(Reading {
             temp_decic: temp as i16,
-            rh_permille: rh.clamp(0, 1000) as u16,
+            rh_permille: rh.clamp(0, MAX_RH_PERMILLE) as u16,
         })
     }
 }

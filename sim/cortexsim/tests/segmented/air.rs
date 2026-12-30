@@ -89,7 +89,7 @@ fn exercise(id: &str) {
     ask(
         sensor.board,
         "get_properties 91 2 91 60",
-        "result 91 2 0 338 91 60 0 2",
+        "result 91 2 0 850 91 60 0 2",
     );
     ask(
         sensor.board,

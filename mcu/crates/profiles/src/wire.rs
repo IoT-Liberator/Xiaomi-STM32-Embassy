@@ -8,6 +8,7 @@ use miio_device::profile::{
     },
     Notifications, Profile, RadioInfo, ReportStyle,
     Startup::VersionFirst,
+    ranges::Controls,
 };
 use miio_device::profile::{Field::ModelSpecific, ModelProperty};
 use purifier_core::profile::SpeedProfile;
@@ -55,7 +56,10 @@ impl Product {
 /// Wire and factory settings of the 3H.
 pub static MB3: Product = Product {
     model: crate::Model::Mb3,
-    wire: miio_device::profile::MB3,
+    wire: Profile {
+        controls: controls(&crate::MB3, false),
+        ..miio_device::profile::MB3
+    },
     speeds: &crate::MB3,
 };
 
@@ -167,11 +171,31 @@ const PRO_QUIET: Bindings = &[
     ((9, 12), ModelSpecific(ModelProperty::Areas)),
 ];
 
+const fn controls(speeds: &SpeedProfile, direct_rpm: bool) -> Controls {
+    use purifier_core::{FAN_LEVEL_MAX, FAN_LEVEL_MIN, FAVORITE_RPM};
+    Controls {
+        manual_levels: if speeds.manual_rpm.is_some() {
+            Some((FAN_LEVEL_MIN, FAN_LEVEL_MAX))
+        } else {
+            None
+        },
+        // The controller validates at most fifteen levels from this static table.
+        favorite_level_max: speeds.favorite_rpm.len().saturating_sub(1) as u8,
+        favorite_rpm: if direct_rpm {
+            Some((*FAVORITE_RPM.start(), *FAVORITE_RPM.end()))
+        } else {
+            None
+        },
+        brightness_max: speeds.brightness_max,
+    }
+}
+
 // Protocol with power at 2:1, mode at 2:4 and particles at 3:4.
 const fn mapped(
     model: &'static str,
     startup: miio_device::profile::Startup,
     extra: Bindings,
+    controls: Controls,
 ) -> Profile {
     Profile {
         model,
@@ -183,10 +207,12 @@ const fn mapped(
         active_poll_ms: None,
         properties: (PM25_AT_3_4, extra),
         unreported: &[],
+        controls,
         rpm_limit: u16::MAX,
         inverted_brightness: false,
         pm_limit: 1000,
         hours_limit: 65000,
+        filter_days_limit: None,
         h44_min: 0,
         h44_max: 1000,
         radio_info: RadioInfo::Mac,
@@ -224,6 +250,7 @@ pub static MEB1: Product = Product {
                 ble: Some(7979),
             },
             ELITE,
+            controls(&super::MEB1, false),
         )
     },
     speeds: &super::MEB1,
@@ -233,6 +260,7 @@ pub static MB5: Product = Product {
     model: crate::Model::Mb5,
     wire: Profile {
         unreported: FOUR_QUIET,
+        filter_days_limit: Some(crate::FILTER_HOURS_MB5_VB4 / 24),
         command_slot_ms: 0,
         ..mapped(
             "zhimi.airp.mb5",
@@ -241,6 +269,7 @@ pub static MB5: Product = Product {
                 ble: Some(5318),
             },
             FOUR,
+            controls(&super::MB5, true),
         )
     },
     speeds: &super::MB5,
@@ -250,6 +279,7 @@ pub static VB4: Product = Product {
     model: crate::Model::Vb4,
     wire: Profile {
         unreported: PRO_QUIET,
+        filter_days_limit: Some(crate::FILTER_HOURS_MB5_VB4 / 24),
         reporting: ReportStyle::FilterDetails,
         ..mapped(
             "zhimi.airp.vb4",
@@ -258,6 +288,7 @@ pub static VB4: Product = Product {
                 ble: Some(4589),
             },
             PRO,
+            controls(&super::VB4, true),
         )
     },
     speeds: &super::VB4,
@@ -279,6 +310,7 @@ pub static ZA1: Product = Product {
         active_poll_ms: None,
         reporting: ReportStyle::Gas,
         notifications: Notifications::Cloud,
+        controls: controls(&super::ZA1, false),
         properties: (
             &[
                 ((2, 1), Power),
@@ -328,6 +360,7 @@ pub static ZA1: Product = Product {
         h44_min: 1,
         h44_max: 600,
         hours_limit: 15000,
+        filter_days_limit: None,
         door_opened_event: Some((9, 2)),
         grille_opened_event: None,
         filter_spent_event: (9, 1),

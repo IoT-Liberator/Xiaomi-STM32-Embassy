@@ -93,6 +93,7 @@ enum DueReply {
         n: u8,
         id: [(u16, u16); BATCH_MAX],
     },
+    Range(Result<crate::range::Query, i32>),
     /// One binary property, populated only for this GET.
     Hex {
         piid: u16,

@@ -141,7 +141,7 @@ const fn switched_rail(motor: motor::MotorProfile, voice: Voice) -> OutputProfil
         motor,
         voice,
         filter: Lifetime {
-            hours: 7000,
+            hours: purifier_profiles::FILTER_HOURS_MB5_VB4 as u32,
             floor: false,
         },
         contact_debounced_by_motor: false,

@@ -23,6 +23,8 @@ pub struct DeviceState {
     /// 3:6 goes out up to 1000 instead of the stock 600: set while the host has probed service 91
     /// (`MIIO_EXTENSIONS.md`), so a stock host keeps the stock range.
     pub pm25_wide: bool,
+    /// Limit of the capped H42 conversion when this profile uses it.
+    pub pm25_h42_limit: Option<u16>,
     /// Relative humidity 3:7, integer percent.
     pub humidity: Option<u8>,
     /// Temperature 3:8, in 0.1 °C.
@@ -57,6 +59,10 @@ pub struct DeviceState {
 pub struct Values3h {
     /// Filter lifetime 9:1, hours (2000–6000).
     pub filter_max_h: Option<u32>,
+    /// Raw maximum used by the EEPROM write validator. `None` without a recognised image.
+    pub filter_write_max_h: Option<u32>,
+    /// A readable tag is available for filter use writes.
+    pub tag_writable: bool,
     /// Filter use 9:2, whole hours, unclamped (4:5 is the same value capped).
     pub filter_use_h: Option<u32>,
     /// Motor speeds 10:1–10:7, rpm, in property order.

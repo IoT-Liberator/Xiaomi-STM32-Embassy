@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 stm32f0-wiring = { workspace = true, optional = true }
 slot-image = { workspace = true, optional = true }
-drv-sht4x = { workspace = true, optional = true }
+drv-sht4x.workspace = true
 purifier-storage = { workspace = true, optional = true }
 external-air.workspace = true
 particle-diagnostics.workspace = true
@@ -54,7 +54,7 @@ workspace = true
 # runtime selects its pin map and radio identity in src/runtime/segments/mod.rs.
 [features]
 firmware = []
-segments = ["firmware", "dep:drv-sht4x", "dep:stm32f0-wiring", "dep:slot-image", "dep:purifier-storage"]
+segments = ["firmware", "dep:stm32f0-wiring", "dep:slot-image", "dep:purifier-storage"]
 mb4 = ["segments"]
 mb4a = ["segments"]
 rmb1 = ["segments"]
@@ -64,7 +64,7 @@ mb5 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/m
 vb4 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/vb4"]
 za1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/za1"]
 # What a board needs beside the logic that the host tests.
-board = ["firmware", "dep:drv-sht4x", "dep:purifier-storage", "dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663"]
+board = ["firmware", "dep:purifier-storage", "dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663"]
 
 [build-dependencies]
 purifier-models.workspace = true

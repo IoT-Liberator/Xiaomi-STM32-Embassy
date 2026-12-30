@@ -20,6 +20,7 @@ pub fn view() -> DeviceState {
         favorite: 0,
         pm25: Some(12),
         pm25_wide: false,
+        pm25_h42_limit: None,
         humidity: Some(40),
         temp_deci: Some(215),
         fault: 0,

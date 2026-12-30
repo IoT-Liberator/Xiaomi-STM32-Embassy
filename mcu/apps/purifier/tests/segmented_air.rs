@@ -1,4 +1,4 @@
-//! Exercise the reserved companion commands over CR-terminated downlinks.
+//! Exercise the private companion commands over CR-terminated downlinks.
 //! Use the common poll schedule so each source age is deterministic. The
 //! per-board startup and report schedules have their own tests in segmented.rs.
 use drv_pms::{Kind, Reading, encode};
@@ -12,6 +12,7 @@ struct Peer {
     link: Link,
     reports: Reports<Appliance<SegmentPanel>>,
     now: u64,
+    particle: Option<Reading>,
 }
 
 impl Peer {
@@ -23,6 +24,7 @@ impl Peer {
             reports: Reports::new(&unit),
             unit,
             now: 0,
+            particle: Some(Reading::new(Kind::H43, 12)),
         };
         assert!(peer.link.poll(0).unwrap().as_bytes().starts_with(b"model "));
         for _ in 0..3 {
@@ -43,9 +45,13 @@ impl Peer {
         })
     }
     fn local(&mut self) {
-        for b in encode(Reading::new(Kind::H43, 12)) {
-            self.inputs
-                .sample_particles(&mut self.unit, self.now, Some(b));
+        if let Some(reading) = self.particle {
+            for byte in encode(reading) {
+                self.inputs
+                    .sample_particles(&mut self.unit, self.now, Some(byte));
+            }
+        } else {
+            self.inputs.sample_particles(&mut self.unit, self.now, None);
         }
     }
     fn advance(&mut self, ms: u64) -> u16 {
@@ -73,8 +79,88 @@ impl Peer {
     }
     fn negotiate(&mut self) {
         self.ask("get_properties 91 1", "91 1 0 1");
-        self.ask("get_properties 91 2 91 60", "91 2 0 322 91 60 0 2");
+        self.ask("get_properties 91 2 91 60", "91 2 0 834 91 60 0 2");
         self.ask("get_properties 91 50", r#"91 50 0 "010318303c3f01""#);
+    }
+}
+
+#[test]
+fn property_ranges_follow_the_fresh_sensor_and_keep_get_and_set_distinct() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        let mut peer = Peer::new(profile);
+        peer.particle = None;
+        peer.ask("range_get 91 62 3 4 0", "91 62 -4004");
+        peer.ask("range_get 91 62 3 4 2", "91 62 -4005");
+        peer.negotiate();
+        peer.ask("range_get 91 62 3 4 0", "91 62 -4004");
+        peer.ask("range_get 91 62 3 4 1", "91 62 -4003");
+        peer.ask("range_get 91 62 3 6 0", "91 62 -4003");
+        peer.ask("set_properties 91 62 1", "91 62 -4003");
+
+        for (kind, ceiling) in [(Kind::H42, 999), (Kind::H43, 65535), (Kind::H44, 65535)] {
+            peer.particle = Some(Reading::new(kind, u16::MAX));
+            peer.ask("get_properties 3 4", &format!("3 4 0 {ceiling}"));
+            peer.ask(
+                "range_get 91 62 3 4 0",
+                &format!(r#"91 62 0 "1,3,4,0,0,{ceiling},1,0""#),
+            );
+            peer.ask(
+                "range_get 91 62 91 11 0",
+                if kind == Kind::H43 {
+                    "91 62 -4003"
+                } else {
+                    r#"91 62 0 "1,91,11,0,0,65535,1,0""#
+                },
+            );
+        }
+        peer.ask(
+            "range_get 91 62 91 15 0",
+            r#"91 62 0 "1,91,15,0,1,100,1,0""#,
+        );
+
+        peer.particle = None;
+        peer.advance(5100);
+        peer.ask("range_get 91 62 3 4 0", "91 62 -4004");
+        peer.ask("get_properties 91 1", "91 1 0 1");
+        peer.ask("range_get 91 62 3 4 0", "91 62 -4004");
+        peer.ask("range_get 91 62 91 11 0", "91 62 -4004");
+        peer.ask("get_properties 2 1", "2 1 0 false");
+    }
+}
+
+#[test]
+fn property_ranges_describe_the_board_settings_and_climate() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        let mut peer = Peer::new(profile);
+        peer.negotiate();
+        if profile.climate.is_some() {
+            peer.ask("range_get 91 62 3 7 0", "91 62 -4004");
+            peer.unit.environment(Some((-15, 47)));
+            peer.ask("range_get 91 62 3 7 0", r#"91 62 0 "1,3,7,0,-45,129,1,0""#);
+            peer.ask("range_get 91 62 3 1 0", r#"91 62 0 "1,3,1,0,0,100,1,0""#);
+            peer.ask("range_get 91 62 3 7 1", "91 62 -4003");
+            peer.ask("range_get 91 62 9 11 1", r#"91 62 0 "1,9,11,1,0,14,1,0""#);
+            peer.ask("range_get 91 62 13 2 0", r#"91 62 0 "1,13,2,0,0,2,1,0""#);
+            peer.ask(
+                "range_get 91 62 11 4 1",
+                r#"91 62 0 "1,11,4,1,0,65535,1,0""#,
+            );
+            peer.ask("range_get 91 62 9 3 1", "91 62 -4003");
+        } else {
+            peer.ask("range_get 91 62 3 7 0", "91 62 -4003");
+            peer.ask("range_get 91 62 9 3 1", r#"91 62 0 "1,9,3,1,300,2200,1,0""#);
+            peer.ask("range_get 91 62 7 2 0", r#"91 62 0 "1,7,2,0,0,8,1,0""#);
+            peer.ask(
+                "range_get 91 62 9 4 1",
+                r#"91 62 0 "1,9,4,1,0,2147483647,1,0""#,
+            );
+            peer.ask("range_get 91 62 9 11 1", "91 62 -4003");
+        }
+        peer.ask("range_get 91 62 91 21 0", "91 62 -4003");
+        peer.ask(
+            "range_get 91 62 91 21 1",
+            r#"91 62 0 "1,91,21,1,0,600,1,0""#,
+        );
     }
 }
 

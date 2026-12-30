@@ -8,6 +8,7 @@
 use super::{Device, DueReply, IdentityLine, IdentityScope, SentLine, UpdateFw};
 use crate::line::Parsed;
 use crate::profile::Profile;
+use crate::range;
 use crate::service91::service91_value;
 use crate::text::Writer;
 use crate::wire_value::{WireValue, write_value};
@@ -52,6 +53,7 @@ impl Device {
                 }
                 self.owe = DueReply::Get { n, id };
             }
+            Parsed::RangeGet(query) => self.owe = DueReply::Range(query),
             Parsed::DownSet { n, ref prop, text } => {
                 self.queue_set(n, prop, text);
             }
@@ -94,17 +96,25 @@ impl Device {
         view: &DeviceState,
         out: &mut [u8],
     ) -> Option<usize> {
-        if matches!(self.owe, DueReply::None) {
-            return None;
-        }
         let mut writer = Writer::new(out);
-        if matches!(self.owe, DueReply::Unknown) {
-            writer.str("error \"command error\" -5001").ok()?;
-        } else {
-            writer.str("result").ok()?;
+        match self.owe {
+            DueReply::None => return None,
+            DueReply::Range(_) => {}
+            DueReply::Unknown => writer.str("error \"command error\" -5001").ok()?,
+            _ => writer.str("result").ok()?,
         }
         match self.owe {
             DueReply::Get { n, id } => write_get(&mut writer, n, &id, view, self.profile).ok()?,
+            DueReply::Range(query) => range::write(&mut writer, query, |query| {
+                if !self.extended {
+                    return Err(code::FAILED);
+                }
+                if view.service91.capabilities & range::CAPABILITY == 0 {
+                    return Err(code::UNKNOWN);
+                }
+                self.profile.range(query, view)
+            })
+            .ok()?,
             DueReply::Hex {
                 piid,
                 ref bytes,
@@ -128,8 +138,7 @@ impl Device {
                 writer.sp().ok()?;
                 writer.i32(code).ok()?;
             }
-            DueReply::Unknown => {}
-            DueReply::None => return None,
+            DueReply::Unknown | DueReply::None => {}
         }
         writer.cr().ok()?;
         let n = writer.len();

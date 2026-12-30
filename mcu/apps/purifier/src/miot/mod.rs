@@ -5,6 +5,7 @@
 //! here. See `contact_in_each_mode` in sim/cortexsim/tests/segmented/motor.rs
 //! for the interlock after an accepted power request.
 mod air;
+mod range;
 pub(crate) mod telemetry;
 use super::{Appliance, Mode, PolledInputs, Request, SegmentPanel};
 use Value::{Bool, Int};
@@ -15,8 +16,7 @@ use miot_session::{
 use purifier_profiles::segmented::PropertyLayout;
 
 impl PolledInputs {
-    /// Dispatch complete radio lines through the same session. Only private air
-    /// messages and the capacity probe need the external source state.
+    /// Dispatch numeric and companion requests through the same radio session.
     #[inline(never)]
     pub fn receive_radio(
         &mut self,
@@ -30,6 +30,9 @@ impl PolledInputs {
             if command.starts_with("air_") || command == "get_properties 91 50" {
                 return self.air_reply(unit, command, now);
             }
+            if let Some(query) = miio_device::range::parse(command) {
+                return unit.range_reply(query);
+            }
             id.respond(unit, line, command)
         })
     }
@@ -38,6 +41,14 @@ impl PolledInputs {
 impl Appliance<SegmentPanel> {
     pub(super) fn indexed(&self) -> bool {
         self.io.board.protocol.properties == PropertyLayout::Indexed
+    }
+
+    fn brightness_max(&self) -> i32 {
+        self.io.board.speeds.brightness_max.into()
+    }
+
+    fn favorite_level_max(&self) -> i32 {
+        self.io.board.speeds.favorite_rpm.len() as i32 - 1
     }
 
     fn faults(&self) -> u16 {
@@ -148,6 +159,7 @@ impl Properties for Appliance<SegmentPanel> {
                 miio_device::capabilities::EXTERNAL_AIR
                     | miio_device::capabilities::CURVES
                     | miio_device::capabilities::IDENTIFY
+                    | miio_device::range::CAPABILITY
                     | self.io.particles.capabilities(),
             )),
             (EXTENSION_SERVICE, 30) => Value::Curve(
@@ -275,15 +287,17 @@ impl Properties for Appliance<SegmentPanel> {
             (2, 4, Int(2)) => self.request(Request::SetMode(Mode::Favorite))?,
             (6, 1, Bool(b)) => self.request(Request::SetBuzzer(b))?,
             (7, 1, Bool(b)) if !indexed => self.io.display_enabled = b,
-            (7, 2, Int(v @ 0..=8)) if !indexed => self.request(Request::SetBrightness(v as u8))?,
+            (7, 2, Int(v)) if !indexed && (0..=self.brightness_max()).contains(&v) => {
+                self.request(Request::SetBrightness(v as u8))?
+            }
             (8, 1, Bool(b)) => self.request(Request::SetChildLock(b))?,
             (9, 3, Int(v)) if !indexed && crate::DIRECT_FAVORITE_RPM.contains(&v) => {
                 self.request(Request::SetFavoriteRpm(v as u16))?
             }
-            (9, 11, Int(v @ 0..=14)) if indexed => {
+            (9, 11, Int(v)) if indexed && (0..=self.favorite_level_max()).contains(&v) => {
                 self.request(Request::SetFavoriteLevel(v as u8))?
             }
-            (13, 2, Int(v @ 0..=2)) if indexed => {
+            (13, 2, Int(v)) if indexed && (0..=self.brightness_max()).contains(&v) => {
                 self.request(Request::SetBrightness(v as u8))?;
                 self.io.wake_display = false;
             }

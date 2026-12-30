@@ -46,6 +46,7 @@ Properties and events have separate namespaces.
 | `91:50–59` cooperative Auto | R or W | Yes | Yes | Yes | Yes | Yes | [Private companion queue](EXTERNAL_AIR.md), explicit session and opt-in |
 | `91:60` Auto policy revision | R | Yes | Yes | Yes | Yes | Yes | [Revision 2](EXTERNAL_AIR.md#ownership-and-negotiation), independent of the wire version |
 | `event_occured 91 1` | Event | Both keys or back | Two keys or rear | Two keys or rear | Two keys or rear | Two keys | Ask the extended host to open commissioning |
+| `91:62` via `range_get` | R | Yes | Yes | Yes | Yes | Yes | [Numeric domains](#numeric-domains) |
 | Wider PM2.5 after probe | R N | `3:6` to 1000 | — | — | — | — | Only 3H changes its existing wire limit |
 | `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |
 
@@ -64,7 +65,7 @@ gap, even for equal values. Poll the mask and individual fields to detect loss.
 | Property | Access | Value or effect |
 |---|---|---|
 | `91:1` | R | Version 1. GET enables extension reports |
-| `91:2` | R | Base mask 322 (2 + 64 + 256). [Sensor flags](#capability-bits) add 4, 8 or 16 |
+| `91:2` | R | Base mask 834 (2 + 64 + 256 + 512). [Sensor flags](#capability-bits) add 4, 8 or 16 |
 | `91:3` | R N | [Fault mask](#faults-and-identity). Only 4 Lite has a climate sensor |
 | `91:4` | R | Length and CRC-32 of the padded application after the background scan |
 | `91:5` | R | Firmware version and build identifier |
@@ -80,6 +81,7 @@ gap, even for equal values. Poll the mask and individual fields to detect loss.
 | `91:50` | R | Three external slots, `"010318303c3f01"` after probing. Request this field alone |
 | `91:51–58` | R or W | [Private air verbs](EXTERNAL_AIR.md) |
 | `91:60` | R | Auto policy revision 2 |
+| `91:62` via `range_get` | R | [Numeric domains](#numeric-domains) |
 
 The MCU ID (`91:6`) is unavailable. The pinned STM32F0 simulation models
 flash size without a validated unique ID. These boards have no local gas fields
@@ -101,7 +103,7 @@ request three seconds of identify feedback on an OLED profile.
 ```text
 get_down
 down get_properties 91 2 91 3
-result 91 2 0 483 91 3 0 0
+result 91 2 0 995 91 3 0 0
 ok
 
 get_down
@@ -166,7 +168,7 @@ Check `91:3` and refresh `91:2` if a sensor becomes stale.
 The [OLED link](../mcu/crates/link-service/src/host_link/property_state.rs)
 and [segment link](../mcu/apps/purifier/src/miot/mod.rs) build the mask from
 the current snapshot. With a ready curve and no sensor fields the OLED
-value is **483** (1 + 2 + 32 + 64 + 128 + 256) and the segment value is **322**.
+value is **995** (1 + 2 + 32 + 64 + 128 + 256 + 512) and the segment value is **834**.
 
 | Mask value | Meaning | Availability |
 |---:|---|---|
@@ -179,9 +181,10 @@ value is **483** (1 + 2 + 32 + 64 + 128 + 256) and the segment value is **322**.
 | 64 | Identify | All eight profiles |
 | 128 | [Particle diagnostics](PARTICLE_DIAGNOSTICS.md) | All five OLED profiles, independent of sensor presence and TX permission |
 | 256 | [External measurements](EXTERNAL_AIR.md) | All eight profiles. Read `91:50` for capacity. The bit alone never enables participation. |
+| 512 | [Numeric domains](#numeric-domains) | One GET or SET domain per negotiated request. All eight profiles. |
 
-Typical masks on OLED and segment panels respectively are 495 and 334 for
-H42, 499 and 338 for an identified H43, and 487 and 326 for H44. A stale sample removes the reading-dependent
+Typical masks on OLED and segment panels respectively are 1007 and 846 for
+H42, 1011 and 850 for an identified H43, and 999 and 838 for H44. A stale sample removes the reading-dependent
 flags. A cached serial is hidden as soon as the frame header or version byte differs from the
 identified sensor. A confirmed replacement or MCU restart clears the old identity.
 
@@ -229,6 +232,61 @@ also preserves the factory H42 encoding outside 3H, the H44 range of 1–600
 on Elite and the H44 minimum of 1 on Smartmi. These encodings affect only
 radio values. Local PM2.5 comes from the same
 [decoder and calibration](DRIVER_PMS.md) on every board.
+
+### Numeric domains
+
+After a successful `91:1` probe, check bit 512 in `91:2`. Answer one MCU
+`get_down` poll with `down range_get 91 62 <siid> <piid> <op>`. Use 0 for
+the GET domain or 1 for the SET domain. The MCU reads the current property
+view without applying a SET, selecting a cursor or adding periodic traffic.
+Use the private verb even for a GET. An ordinary property read of `91:62`
+does not select a domain.
+
+Each line ends in CR. This example queries 4 Pro with a fresh H44 reading.
+
+```text
+get_down
+down range_get 91 62 3 4 0
+result 91 62 0 "1,3,4,0,0,1000,1,0"
+ok
+get_down
+down range_get 91 62 3 4 1
+result 91 62 -4003
+ok
+```
+
+The quoted fields are version, SIID, PIID, operation, inclusive minimum,
+inclusive maximum, step and decimals. Match the first four fields before
+using a result. Divide the three scaled integers by 10 raised to the
+decimal count (0 through 6). Bounds are signed 32-bit numbers. The step
+is positive. The property retains its original type and units. For
+example, `-300,1000,1,1` represents −30 to 100 °C in tenths. A domain
+describes encoding and resolution. It does not guarantee that a sensor can
+produce every value or that a motor can run at every accepted setpoint.
+
+| Reply code | Meaning |
+|---|---|
+| `-4003` | No numeric domain for that operation, including an unsupported field or a nonuniform set |
+| `-4004` | No active negotiation or a required reading or prerequisite is unavailable |
+| `-4005` | Invalid arguments, address syntax or operation |
+
+Discard the cached domain on reconnection or a relevant change to the sensor,
+settings or tag. Reprobe after session loss. Keep GET and SET separate even
+when they have the same limits. The [OLED resolver](../mcu/crates/miio-device/src/profile/ranges.rs)
+and [segment resolver](../mcu/apps/purifier/src/miot/range.rs) list the
+supported fields. PM2.5 is read-only on every profile.
+
+| Profile | PM2.5 | H42 | H43 | H44 |
+|---|---|---:|---:|---:|
+| 3H | `3:6` | 0–999 | 0–1000 | 0–600 |
+| Elite | `3:4` | 0–1000 | 0–1000 | 1–600 |
+| 4 and 4 Pro | `3:4` | 0–1000 | 0–1000 | 0–1000 |
+| Smartmi | `3:6` | 0–600 | 0–600 | 1–600 |
+| 3C, both revisions, and 4 Lite | `3:4` | 0–999 | 0–65535 | 0–65535 |
+
+The last row reflects unsigned 16-bit words on the wire. H42 on the
+mapped OLED profiles uses the original nonlinear conversion before the
+wire limit. On 3H the stock ceiling of 600 still applies before the probe.
 
 ### Faults and identity
 

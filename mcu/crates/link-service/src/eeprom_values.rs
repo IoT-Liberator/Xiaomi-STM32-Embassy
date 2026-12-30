@@ -4,12 +4,9 @@
 //! image, [`crate::HostLink`] changes them on a MIIO `set_properties`, and the application writes
 //! the changes back and applies the speeds.
 
+pub use miio_device::profile::ranges::{FILTER_MAX_H, SPEED_RPM};
 use purifier_profiles::whole_hz::STOCK_PM25_BANDS;
 pub use purifier_profiles::{MB3_CADR as CADR, MB3_FAVORITE_RPM as FAVORITE_RPM};
-/// Range a MIIO 10:x speed write accepts, as in v17, rpm.
-pub const SPEED_RPM: core::ops::RangeInclusive<i32> = 300..=2200;
-/// Range of MIIO 9:1, the filter lifetime in hours, as in v17.
-pub const FILTER_MAX_H: core::ops::RangeInclusive<i32> = 2000..=6000;
 /// Position of [`EepromValues::speeds`] entries: 10:1 … 10:7.
 pub const SPEED_FAVORITE: usize = 6;
 
@@ -106,8 +103,7 @@ impl EepromValues {
     /// third band limit.
     #[must_use]
     pub fn aqi_good_ok(value: i32) -> bool {
-        let [low, _, high, ..] = STOCK_PM25_BANDS;
-        value > i32::from(low) && value < i32::from(high)
+        miio_device::profile::ranges::aqi_good_range(STOCK_PM25_BANDS).contains(&value)
     }
 
     /// Estimate whole cubic metres, including speeds between favorite levels.

@@ -22,8 +22,10 @@ impl HostLink {
         now_ms: u64,
     ) -> DeviceState {
         let particles = snap.particles;
-        let mut ext_caps =
-            capabilities::PAIRING_CODE | capabilities::WINDOW_INDICATOR | capabilities::IDENTIFY;
+        let mut ext_caps = capabilities::PAIRING_CODE
+            | capabilities::WINDOW_INDICATOR
+            | capabilities::IDENTIFY
+            | capabilities::PROPERTY_RANGES;
         if self.air.is_some() {
             ext_caps |= capabilities::EXTERNAL_AIR;
         }
@@ -77,6 +79,11 @@ impl HostLink {
             },
             pm25: self.wire_pm25(snap),
             pm25_wide: self.miio.extended(),
+            pm25_h42_limit: matches!(
+                (profile.dialect, particles.kind),
+                (Dialect::V17, Some(0x42))
+            )
+            .then_some(drv_pms::REPORTED_MAX),
             humidity: humidity_percent(snap.rh),
             temp_deci: snap.temp,
             fault: match profile.fault_encoding {
@@ -107,7 +114,7 @@ impl HostLink {
         let profile = self.miio.profile();
         let pm25 = match (snap.particles.kind, profile.dialect, snap.raw_pm25) {
             (Some(0x42), Dialect::Mapped, Some(raw)) => drv_pms::stock_h42(raw),
-            (Some(0x44), _, _) => pm25.max(profile.h44_min).min(profile.h44_max),
+            (Some(0x44), _, _) => profile.h44_pm25(pm25),
             _ => pm25,
         };
         Some(pm25)
@@ -123,6 +130,8 @@ impl HostLink {
             .map(eeprom_values::EepromValues::for_radio);
         Values3h {
             filter_max_h: radio_settings.map(|s| s.filter_max_h),
+            filter_write_max_h: self.eeprom_values.map(|s| s.filter_max_h),
+            tag_writable: self.tag_present,
             filter_use_h: snap.filter.map(|life| u32::from(life.used_hours)),
             speeds: radio_settings.map(|s| s.speeds),
             favorite_index: radio_settings.map(|s| s.favorite_index()),

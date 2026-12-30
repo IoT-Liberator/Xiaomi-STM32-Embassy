@@ -9,8 +9,7 @@ use super::write_models::mapped_code;
 use super::write_property::apply_code;
 use crate::eeprom_values::{self, EepromValues};
 
-/// Largest value of MIIO 13:9 (AQI update heartbeat) the schema allows.
-const AQI_HEARTBEAT_MAX: i32 = 65_534;
+use miio_device::profile::ranges::AQI_HEARTBEAT_MAX;
 
 impl HostLink {
     pub(super) fn write_3h_property(

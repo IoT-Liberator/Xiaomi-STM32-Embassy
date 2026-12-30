@@ -3,6 +3,7 @@
 use super::{
     ask,
     dialogue::{self, Session},
+    indexed,
     particle_uart::{self, checksum, measurement},
     power_on, reply, run, sensor_peer, start, ProductBoard, STACK_BASE,
 };
@@ -33,6 +34,47 @@ const DERIVED: &str = "result 3 4 0 20 91 11 0 80 91 15 0 39";
 const DIRECT: &str = "result 3 4 0 20 91 11 0 80 91 15 0 8";
 const EMPTY: &str = "result 3 4 -4004 91 11 -4004 91 15 -4004";
 const SERIAL: &str = r#"result 91 13 0 "00000001000200030004""#;
+
+profile_tests!(property_ranges);
+fn property_ranges(id: &str) {
+    let mut b = start(id);
+    let stack = particle_uart::Stack::mark(&mut b.mcu, STACK_BASE, 0x2000_2000);
+    let mut s = session(&mut b, id);
+    let fine = "range_get 91 62 3 4 0";
+    ask(s.board, fine, "result 91 62 -4004");
+    for (header, max) in [(0x42, 999), (0x43, 65535), (0x44, 65535)] {
+        s.send(&measurement(header, 0x80, u16::MAX));
+        ask(
+            s.board,
+            "get_properties 3 4",
+            &format!("result 3 4 0 {max}"),
+        );
+        ask(
+            s.board,
+            fine,
+            &format!(r#"result 91 62 0 "1,3,4,0,0,{max},1,0""#),
+        );
+    }
+    ask(s.board, "range_get 91 62 3 4 1", "result 91 62 -4003");
+    ask(s.board, "range_get 91 62 3 4 2", "result 91 62 -4005");
+    let temperature = "range_get 91 62 3 7 0";
+    if indexed(id) {
+        ask(
+            s.board,
+            temperature,
+            r#"result 91 62 0 "1,3,7,0,-45,129,1,0""#,
+        );
+        s.board.sht4x.as_ref().unwrap().borrow_mut().corrupt_crc = true;
+        run(s.board, 1200);
+        ask(s.board, temperature, "result 91 62 -4004");
+    } else {
+        ask(s.board, temperature, "result 91 62 -4003");
+    }
+    run(s.board, 5100);
+    ask(s.board, "get_properties 91 1", "result 91 1 0 1");
+    ask(s.board, fine, "result 91 62 -4004");
+    stack.report(id, &s.board.mcu);
+}
 
 profile_tests!(expiry);
 fn expiry(id: &str) {

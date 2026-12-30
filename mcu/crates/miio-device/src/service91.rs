@@ -141,6 +141,8 @@ pub mod capabilities {
     pub const PARTICLE_DIAGNOSTICS: u16 = 128;
     /// 91:50–59, private observations for cooperative Auto.
     pub const EXTERNAL_AIR: u16 = 256;
+    /// `range_get 91 62`, separate read and write domains for a property.
+    pub const PROPERTY_RANGES: u16 = 512;
 }
 
 /// The service 91 values a `properties_changed` carries, each `None` when it is not sent.

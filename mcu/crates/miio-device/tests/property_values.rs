@@ -160,6 +160,8 @@ fn the_further_properties_of_the_3h_have_the_original_formats() {
     let mut view = view();
     view.values_3h = miio_device::Values3h {
         filter_max_h: Some(3500),
+        filter_write_max_h: Some(3500),
+        tag_writable: true,
         filter_use_h: Some(12),
         speeds: Some([2150, 1900, 1600, 1300, 770, 390, 2150]),
         favorite_index: Some(15),

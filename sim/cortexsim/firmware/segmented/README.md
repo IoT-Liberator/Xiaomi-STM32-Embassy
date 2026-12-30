@@ -149,7 +149,7 @@ report fields and cadence apply.
 
 | Property | What to check on all three profiles |
 | --- | --- |
-| `91:2` | Base mask 322 for curves, identify and external air, plus available particle flags. The [identified H43 fixture](../../tests/segmented/air.rs) gives 338. |
+| `91:2` | Base mask 834 for curves, identify, external air and numeric domains, plus available particle flags. The [identified H43 fixture](../../tests/segmented/air.rs) gives 850. |
 | `91:3`, `91:7` | The fault mask includes the motor latch, stale particles, storage faults and, on 4 Lite, stale climate. [Reset cause](../../tests/segmented/protection.rs) has no step or stop notes. A watchdog reset gives `"3,-,-"`. |
 | `91:4–5`, `91:10–15` | Running image length and CRC, version and build, and the available local particle fields. The radio handshake still uses the original revision. |
 | `91:21` | [Identify](../../tests/segmented/panel.rs) requests a chirp and alternates three dashes with a blank frame every 500 ms, even in standby. A 1–600 s request leaves power unchanged. Zero or peer loss cancels it. An open contact or latched stall takes priority. |

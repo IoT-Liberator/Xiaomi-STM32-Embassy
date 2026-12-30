@@ -1,6 +1,6 @@
 //! Stock 3H v17 property cache, encodings and report order.
 use super::Values3h;
-use crate::profile::{Address, Bindings, Field};
+use crate::profile::{Address, Bindings, Field, ranges};
 use crate::wire_value::{WireValue, big};
 use Field::{
     Brightness, Buzzer, ChildLock, DisplayOn, Door, Fault, Favorite, FilterHours, FilterLife,
@@ -96,8 +96,11 @@ pub(super) fn value_3h(siid: u16, piid: u16, ext: &Values3h) -> Option<WireValue
         })),
         (13, 6) => ext
             .aqi_bands
-            .map(|[_, good, ..]| good)
-            .filter(|good| (36..=114).contains(good))
+            .and_then(|bands @ [_, good, ..]| {
+                ranges::aqi_good_range(bands)
+                    .contains(&i32::from(good))
+                    .then_some(good)
+            })
             .map(WireValue::Num),
         (13, 7) => Some(WireValue::Num(u16::from(ext.aqi_level.is_none()))),
         (13, 8) => Some(WireValue::Num(u16::from(ext.aqi_level.unwrap_or(0)))),

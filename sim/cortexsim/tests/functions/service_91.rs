@@ -92,7 +92,7 @@ pub fn capabilities() -> bool {
     assert_eq!(u.set(91, 2, "0"), -4002);
     assert_eq!(u.get(91, 60), "2");
     assert_eq!(u.set(91, 60, "1"), -4002);
-    u.get(91, 2) == "487"
+    u.get(91, 2) == "999"
 }
 
 #[test]

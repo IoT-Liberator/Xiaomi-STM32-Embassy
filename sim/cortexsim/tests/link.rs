@@ -11,6 +11,8 @@ mod host_commands;
 mod operator_commands;
 #[path = "link/panel_events.rs"]
 mod panel_events;
+#[path = "link/property_ranges.rs"]
+mod property_ranges;
 #[path = "link/start_and_link.rs"]
 mod start_and_link;
 
@@ -23,6 +25,7 @@ fn the_firmware_names_its_model_and_leaves_service_91_out_before_the_probe() {
 
 crate::scenarios! { [mb3] {
     host_commands::the_probe_arms_service_91,
+    property_ranges::range_queries_follow_the_sensor_without_changing_settings,
     host_commands::a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door,
     host_commands::host_loss_keeps_the_fan_running_and_the_interlock_alive,
     host_commands::an_open_door_stops_the_fan_under_garbage_on_the_link,
@@ -31,6 +34,7 @@ crate::scenarios! { [mb3] {
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     host_commands::the_probe_arms_service_91,
+    property_ranges::range_queries_follow_the_sensor_without_changing_settings,
     host_commands::host_loss_keeps_the_fan_running_and_the_interlock_alive,
     host_commands::an_open_door_stops_the_fan_under_garbage_on_the_link,
     host_commands::a_short_door_pulse_under_link_noise_preserves_the_contact_policy,
