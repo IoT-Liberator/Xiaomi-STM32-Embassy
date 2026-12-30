@@ -110,6 +110,10 @@ impl Settings {
         saved: Stored,
         favorite_requested: bool,
     ) {
+        // layout/settings.rs decodes these auxiliary fields only for prefix
+        // layouts, which finish before the first command. A full-image read
+        // can overlap input and has no such fields. Its controller settings
+        // were merged through restore_untouched above.
         let extra = &mut app.link_mut().model_state;
         extra.gestures = saved.gestures;
         (extra.plasma.on, extra.plasma.in_sleep) = (saved.plasma, saved.plasma_in_sleep);

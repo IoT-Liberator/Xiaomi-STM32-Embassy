@@ -2,11 +2,14 @@
 //! Board adapters supply operations. Only this module orders them.
 
 /// A visit must not block on a peripheral. Waiting for the next event,
-/// draining buffered replies and servicing the watchdog belong to the adapter.
+/// writing the host reply and servicing the watchdog belong to the adapter.
 pub trait Adapter {
     /// Effects to hand back to the transport after the drive decision.
     type Output;
-    /// Merge a completed read, retaining any previously accepted commands.
+    /// Controller::untouched in purifier-core/src/controller.rs owns the
+    /// precedence rule. Under apps/purifier/src, storage/settings.rs merges an
+    /// image and runtime/segments/settings.rs admits one record at a time.
+    /// Both update the writeback baseline after reading verified values.
     fn restore(&mut self);
     /// Return a mask of open contacts and latched edges.
     fn contacts(&mut self) -> u8;

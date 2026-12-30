@@ -429,22 +429,57 @@ pub fn coarse_precedes_tvoc_and_loss_of_coarse_restores_tvoc() {
     assert_eq!(u.get(91, 15), "-4004");
 }
 
-fn dark_panel() -> Unit {
+fn lit_panel() -> Unit {
     let mut s = Unit::new(Default::default());
     s.on();
     assert!(s.panel_lit());
-    let (service, field) = s.ids().light;
-    s.change(service, field, s.brightness_levels()[2]);
-    wait_for_contrast(&mut s, None, "brightness off left the panel on");
     s
 }
 
+fn turn_display_off(s: &mut Unit) {
+    let (service, field) = s.ids().light;
+    s.change(service, field, s.brightness_levels()[2]);
+    wait_for_contrast(s, None, "brightness off left the panel on");
+}
+
 pub fn identify_beeps_once_and_blinks_the_dark_panel() {
-    let mut s = dark_panel();
+    let mut s = lit_panel();
+    let buzzer = both!(s, b => b.buzzer.clone());
+    assert!(!buzzer.borrow().toggling(), "power-on tone still active");
+    let before_dim = both!(s, b => b.now_ps());
+    turn_display_off(&mut s);
     let caps: u32 = s.get(91, 2).parse().unwrap();
     assert_ne!(caps & 64, 0, "capability bit 64 (identify) missing");
     let (service, field) = s.ids().sound;
     s.change(service, field, "false");
+
+    // Muting prevents new key tones. It does not silence a chime already
+    // struck for brightness, whose carrier can still be active on the Elite.
+    let expected_us = match s.id {
+        "meb1" => 997_000..=1_003_000,
+        "mb5" | "vb4" => 98_000..=102_000,
+        "mb3" | "za1" => 0..=0,
+        _ => unreachable!(),
+    };
+    for _ in (0..*expected_us.end()).step_by(20_000) {
+        if !buzzer.borrow().toggling() {
+            break;
+        }
+        s.run(20);
+    }
+    let start = both!(s, b => b.now_ps());
+    let duration_us = buzzer.borrow().toggling_ps(before_dim, start) / 1_000_000;
+    assert!(
+        expected_us.contains(&duration_us),
+        "brightness acknowledgement lasted {duration_us} µs"
+    );
+    assert!(
+        !buzzer.borrow().toggling(),
+        "tone already active before Identify"
+    );
+    assert!(!s.panel_lit(), "panel relit before Identify");
+
+    let first = buzzer.borrow().history.len();
     let chime = match &s.board {
         harness::unit::Slot(_) => None,
         harness::unit::Transfer(sim) => sim.b.chime.clone(),
@@ -477,6 +512,14 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
     assert!(panel.contains(&true), "identify left the panel dark");
     s.run(2000);
     wait_for_contrast(&mut s, None, "identify did not end");
+    // Count complete PWM intervals too, including any between 20 ms samples
+    // or after the sampled window but before Identify ends.
+    let bursts = buzzer.borrow().history[first..]
+        .split(|(_, wave)| !(0.01..0.99).contains(&wave.duty()))
+        .filter(|interval| !interval.is_empty())
+        .count();
+    assert_eq!(bursts, 1, "expected one uninterrupted Identify tone");
+    assert!(!buzzer.borrow().toggling(), "Identify left a tone running");
     s.change(91, 21, "60");
     s.run(300);
     s.change(91, 21, "0");
@@ -487,7 +530,8 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
 }
 
 pub fn a_malformed_pairing_code_is_refused() {
-    let mut s = dark_panel();
+    let mut s = lit_panel();
+    turn_display_off(&mut s);
     for bad in [
         "\"300,34970112332\"",
         "\"x,34970112332,MT:Y.K9042C00KA0648G00\"",
