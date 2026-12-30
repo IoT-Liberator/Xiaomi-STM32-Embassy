@@ -1,14 +1,15 @@
 //! Key acknowledgement waveforms and buzzer behavior at fault and update entry.
 
-mod harness;
 #[path = "buzzer/chimes.rs"]
 mod chimes;
+mod harness;
 #[path = "buzzer/fixed_pitch.rs"]
 mod mb3;
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     chimes::plays_its_chimes_and_the_shared_acknowledgement,
     transfer::a_mode_key_uses_one_shared_acknowledgement_when_enabled,
+    transfer::an_offline_key_tone_leaves_the_fan_clock_and_feedback_running,
     transfer::a_fault_silences_a_running_tone_without_a_reset,
     transfer::an_update_uses_the_board_tone_then_falls_silent,
 } }
@@ -25,20 +26,8 @@ mod transfer {
         u.run(1300);
     }
 
-    pub fn a_mode_key_uses_one_shared_acknowledgement_when_enabled() {
-        let mut u = Unit::running();
-        let ids = u.ids();
-        u.change(ids.sound.0, ids.sound.1, "true");
-        let mode = u.get(ids.mode.0, ids.mode.1);
-        let start = u.transfer().now_ps();
+    fn verify_key_tone(u: &mut Unit, start: u64) {
         let buzzer = u.transfer().buzzer.clone();
-        let sys = u.transfer().mcu.sys.clone();
-        if u.id == "meb1" {
-            sys.watch_writes(Some((0x4002_0018, 0x4002_001c)));
-        }
-        assert!(!buzzer.borrow().toggling());
-        tap_mode(&mut u);
-        assert_ne!(u.get(ids.mode.0, ids.mode.1), mode, "mode key missed");
         let end = u.transfer().now_ps();
         {
             let out = buzzer.borrow();
@@ -57,7 +46,7 @@ mod transfer {
                 );
             }
             let duration_us = out.toggling_ps(start, end) / 1_000_000;
-            let expected = if u.id == "meb1" {
+            let expected = if u.transfer().chime.is_some() {
                 997_000..=1_003_000
             } else {
                 98_000..=102_000
@@ -68,7 +57,61 @@ mod transfer {
             );
             assert!(!out.toggling(), "key acknowledgement did not end");
         }
-        if u.id == "meb1" {
+    }
+
+    /// The rear key changes brightness without changing the speed request.
+    /// Restore a known Favorite from EEPROM, with no companion from reset.
+    pub fn an_offline_key_tone_leaves_the_fan_clock_and_feedback_running() {
+        let mut saved = Unit::running();
+        let (s, p) = saved.ids().sound;
+        saved.change(s, p, "true");
+        saved.run(1500);
+        let mut u = Unit::with_host(0);
+        u.transfer().ee.borrow_mut().memory = saved.transfer().ee.borrow().memory.clone();
+        u.run(8000);
+        let clock = u.clock();
+        assert_eq!(clock, saved.clock(), "did not restore Favorite offline");
+        assert!(clock > 0);
+        let fan = u.transfer().fan.clone();
+        let starts = fan.borrow().run_episodes;
+        let pulses = fan.borrow().fg_pulses;
+        let start = u.transfer().now_ps();
+        assert!(!u.transfer().buzzer.borrow().toggling());
+        u.press_mask(u.panel().rear);
+        for ms in (0..1500).step_by(5) {
+            if ms == 150 {
+                u.press_mask(0);
+            }
+            u.run(5);
+            assert_eq!(u.clock(), clock, "fan clock changed at {ms} ms");
+        }
+        verify_key_tone(&mut u, start);
+        assert_eq!(
+            fan.borrow().run_episodes,
+            starts,
+            "clock stopped between samples"
+        );
+        assert!(fan.borrow().fg_pulses > pulses, "missing feedback");
+        assert!(u.host().sent.is_empty(), "unexpected radio response");
+        assert_eq!(u.resets(), 0);
+    }
+
+    pub fn a_mode_key_uses_one_shared_acknowledgement_when_enabled() {
+        let mut u = Unit::running();
+        let ids = u.ids();
+        u.change(ids.sound.0, ids.sound.1, "true");
+        let mode = u.get(ids.mode.0, ids.mode.1);
+        let start = u.transfer().now_ps();
+        let buzzer = u.transfer().buzzer.clone();
+        let sys = u.transfer().mcu.sys.clone();
+        if u.transfer().chime.is_some() {
+            sys.watch_writes(Some((0x4002_0018, 0x4002_001c)));
+        }
+        assert!(!buzzer.borrow().toggling());
+        tap_mode(&mut u);
+        assert_ne!(u.get(ids.mode.0, ids.mode.1), mode, "mode key missed");
+        verify_key_tone(&mut u, start);
+        if u.transfer().chime.is_some() {
             let writes = sys.take_watched_writes();
             let start = writes
                 .iter()
@@ -122,7 +165,7 @@ mod transfer {
             !u.transfer().buzzer.borrow().toggling(),
             "buzzer not silenced"
         );
-        if u.id == "meb1" {
+        if u.transfer().chime.is_some() {
             assert!(!sys.p.f4.level(0, 1), "chime strike active");
         }
         u.run(2000);
@@ -144,7 +187,7 @@ mod transfer {
         let buzzer = u.transfer().buzzer.clone();
         assert!(!buzzer.borrow().toggling());
         let sys = u.transfer().mcu.sys.clone();
-        if u.id == "meb1" {
+        if u.transfer().chime.is_some() {
             sys.watch_writes(Some((0x4002_0018, 0x4002_001c)));
         }
         let start = buzzer.borrow().history.len();
@@ -164,7 +207,7 @@ mod transfer {
             .iter()
             .find(|(_, wave)| (0.01..0.99).contains(&wave.duty()))
             .map(|(_, wave)| wave.freq_hz().round() as u32);
-        if u.id == "meb1" {
+        if u.transfer().chime.is_some() {
             // The receiver stops PA1 before the six-millisecond strike
             // has elapsed. The first pitched note has not started yet.
             let writes = sys.take_watched_writes();

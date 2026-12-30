@@ -4,7 +4,7 @@ Fails: measurement_is_restarted_after_the_sensor_loses_its_mode: readings did no
 
 Board: za1
 Suite: sensor_bus
-Fails: periodic::{board}::periodic_measurement_resumes_after_the_sensor_loses_its_mode: periodic mode was not restarted
+Fails: periodic::{board}::periodic_measurement_resumes_after_the_sensor_loses_its_mode: no periodic restart after rejected frames
 
 --- a/mcu/crates/drivers/sht3x/src/lib.rs
 +++ b/mcu/crates/drivers/sht3x/src/lib.rs

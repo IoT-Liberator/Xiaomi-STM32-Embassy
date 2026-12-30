@@ -191,10 +191,17 @@ fn boot_race(id: &str) {
 }
 
 fn with_image(id: &str, image: &[u8]) -> ProductBoard {
+    check_restore(id, image, |_| {})
+}
+
+// A wrongly restored value may also trigger a corrective EEPROM write.
+// Check the restored state first so that the original error is visible.
+fn check_restore(id: &str, image: &[u8], check: impl FnOnce(&mut ProductBoard)) -> ProductBoard {
     let mut b = start(id);
     b.ee.borrow_mut().load(image);
     run(&mut b, 3000);
     assert_eq!(b.fan.borrow().run_episodes, 0);
+    check(&mut b);
     assert_eq!(b.ee.borrow().write_cycles, 0);
     b
 }
@@ -223,12 +230,9 @@ fn used_report(id: &str) -> &'static str {
 profile_tests!(filter_restore);
 fn filter_restore(id: &str) {
     let data = used_filter(id);
-    let mut b = with_image(id, &data);
-    assert_eq!(
-        reply(&mut b, FILTER),
-        used_report(id),
-        "incorrect filter units"
-    );
+    let b = check_restore(id, &data, |b| {
+        assert_eq!(reply(b, FILTER), used_report(id), "incorrect filter units");
+    });
     assert_eq!(b.ee.borrow().reads, read_count(id));
     assert_eq!(b.ee.borrow().image(), data);
 }
@@ -338,16 +342,17 @@ fn lock_storage(id: &str) {
     assert_eq!(b.ee.borrow().write_cycles, u64::from(indexed(id)));
     let saved = b.ee.borrow().image();
     assert_eq!(saved, data, "lock changed an unrelated field");
-    let mut reboot = with_image(id, &saved);
-    assert_eq!(
-        reply(&mut reboot, "get_properties 8 1"),
-        if indexed(id) {
-            "result 8 1 0 true"
-        } else {
-            "result 8 1 0 false"
-        },
-        "incorrect lock restoration"
-    );
+    let mut reboot = check_restore(id, &saved, |reboot| {
+        assert_eq!(
+            reply(reboot, "get_properties 8 1"),
+            if indexed(id) {
+                "result 8 1 0 true"
+            } else {
+                "result 8 1 0 false"
+            },
+            "incorrect lock restoration"
+        );
+    });
     press(&mut reboot, 0, 120);
     assert_eq!(reboot.fan.borrow().run_episodes, u64::from(!indexed(id)));
 }

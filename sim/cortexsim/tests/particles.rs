@@ -65,6 +65,14 @@ mod sensor_line {
     } }
 }
 
+mod continuous_while_on {
+    // These boards run the sensor with the motor even if the display is dark.
+    // The 4 and 4 Pro have the periodic wake test above.
+    crate::scenarios! { [mb3, meb1, za1] {
+        air_control::a_dark_panel_keeps_the_sensor_live_and_detects_a_lost_stream,
+    } }
+}
+
 mod supply {
     crate::scenarios! { [meb1] {
         particle_sensor::powers_its_sensor_and_motor,

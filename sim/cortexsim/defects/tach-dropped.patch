@@ -4,7 +4,7 @@ Fails: mb3::healthy_fan_runs_for_30_s_without_a_stop: unexpected run episodes
 
 Board: meb1 mb5 vb4 za1
 Suite: safety
-Fails: transfer::{board}::a_transient_stall_recovers_after_the_backoff: stopped after the rotor recovered
+Fails: transfer::{board}::a_transient_stall_recovers_after_the_backoff: healthy feedback did not sustain the motor
 
 --- a/mcu/apps/purifier/src/motor.rs
 +++ b/mcu/apps/purifier/src/motor.rs

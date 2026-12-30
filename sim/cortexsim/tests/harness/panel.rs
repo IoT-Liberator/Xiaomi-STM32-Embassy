@@ -1,5 +1,5 @@
-//! Wiring and host expectations for the transfer panels. The Elite reads
-//! a touch mask. The two other layouts expose separate switches.
+//! Brightness encodings for OLEDs and the key layouts on transfer panels.
+//! Elite reads a touch mask. The two other layouts expose switches.
 
 use super::{
     sim::TransferSim,
@@ -14,9 +14,37 @@ pub struct Panel {
     pub pair_ms: u64,
     pub manual: Option<(u32, u32)>,
     pub brightness: [&'static str; 3],
+    /// Controller contrast at bright and dim, independent of MIIO encoding.
+    pub contrast: [u8; 2],
 }
 
 impl Unit {
+    pub fn brightness_levels(&self) -> [&'static str; 3] {
+        match &self.board {
+            super::unit::Slot(_) => ["0", "1", "2"],
+            super::unit::Transfer(s) => s.panel().brightness,
+        }
+    }
+
+    pub fn contrasts(&self) -> [u8; 2] {
+        match &self.board {
+            super::unit::Slot(_) => [0x80, 0x10],
+            super::unit::Transfer(s) => s.panel().contrast,
+        }
+    }
+
+    pub fn lit_contrast(&self) -> Option<u8> {
+        use cortexsim_purifier::product::Display;
+        self.panel_lit().then(|| match &self.board {
+            super::unit::Slot(s) => s.b.oled.borrow().contrast,
+            super::unit::Transfer(s) => match &s.b.display {
+                Display::Ssd1327(o) => o.borrow().contrast,
+                Display::Ssd1320(o) => o.borrow().contrast,
+                Display::Digits(_) => panic!("expected an OLED"),
+            },
+        })
+    }
+
     pub fn panel(&self) -> Panel {
         Panel::for_id(self.id)
     }
@@ -38,6 +66,7 @@ impl Panel {
                 rear: 8,
                 pair: 6,
                 pair_ms: 9900,
+                contrast: [0xff, 0x40],
                 manual: Some((2, 5)),
                 brightness: ["2", "1", "0"],
             },
@@ -46,6 +75,7 @@ impl Panel {
                 rear: 4,
                 pair: 3,
                 pair_ms: 6600,
+                contrast: [0x80, 0x10],
                 manual: Some((9, 9)),
                 brightness: ["2", "1", "0"],
             },
@@ -54,6 +84,7 @@ impl Panel {
                 rear: 2,
                 pair: 3,
                 pair_ms: 6100,
+                contrast: [0xff, 0x50],
                 manual: None,
                 brightness: ["0", "1", "2"],
             },

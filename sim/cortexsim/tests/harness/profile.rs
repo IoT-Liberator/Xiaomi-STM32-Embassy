@@ -178,6 +178,17 @@ impl Unit {
         expected(self.id)
     }
 
+    /// Shortest qualified low pulse to resume a silent particle sensor.
+    /// A supply-enable line alone must not trigger recovery.
+    pub fn particle_recovery_ms(&self) -> Option<u64> {
+        match self.id {
+            "mb3" => Some(1000),
+            "mb5" | "vb4" => Some(1100),
+            "meb1" | "za1" => None,
+            _ => unreachable!(),
+        }
+    }
+
     /// The bus of the settings memory comes first.
     pub fn buses(&self) -> &'static [usize] {
         self.expected().buses

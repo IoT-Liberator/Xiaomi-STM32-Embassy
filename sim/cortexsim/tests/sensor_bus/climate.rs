@@ -1,6 +1,6 @@
 //! A bad climate reading must never refresh the age of the last good one.
 //! The SHT3x measures periodically. The SHT4x takes one sample on request.
-use crate::harness::unit::{MiioLink, Setup, Slot, Unit, both};
+use crate::harness::unit::{both, MiioLink, Setup, Slot, Unit};
 
 fn faults(u: &mut Unit) -> u32 {
     u.get(91, 3).parse().unwrap()
@@ -39,7 +39,10 @@ fn rejected(silent: bool) {
     for _ in 0..14 {
         u.run(500);
         for (sample, valid) in readings(&mut u).iter().zip(&before) {
-            assert!(sample == valid || sample == "-4004", "corrupt reading reported: {sample}");
+            assert!(
+                sample == valid || sample == "-4004",
+                "corrupt reading reported: {sample}"
+            );
         }
     }
     assert_eq!(readings(&mut u), ["-4004", "-4004"], "stale climate values");
@@ -52,7 +55,9 @@ fn rejected(silent: bool) {
     assert_eq!(faults(&mut u) & 8, 0);
     let after = readings(&mut u);
     assert_ne!(before, after);
-    assert!(after.iter().all(|v| v.parse::<f32>().is_ok_and(|n| n > 0.0)));
+    assert!(after
+        .iter()
+        .all(|v| v.parse::<f32>().is_ok_and(|n| n > 0.0)));
     assert_eq!(u.resets(), 0);
 }
 
@@ -73,9 +78,38 @@ pub fn periodic_measurement_resumes_after_the_sensor_loses_its_mode() {
     sensor.borrow_mut().lose_mode();
     sensor.borrow_mut().temp_deci_c = 300;
     u.run(8000);
-    assert!(sensor.borrow().start_commands > starts, "periodic mode was not restarted");
+    assert!(
+        sensor.borrow().start_commands > starts,
+        "periodic mode was not restarted"
+    );
     assert_eq!(faults(&mut u) & 8, 0);
-    assert_ne!(readings(&mut u)[0], before[0]);
+    let recovered = readings(&mut u);
+    assert_ne!(recovered[0], before[0]);
+
+    // Losing the mode causes a bus refusal. Bad checksums keep the bus
+    // responsive and exercise the separate three-frame restart policy.
+    let starts = sensor.borrow().start_commands;
+    let frames = sensor.borrow().frames_read;
+    sensor.borrow_mut().corrupt_crc = true;
+    sensor.borrow_mut().temp_deci_c = 250;
+    for _ in 0..60 {
+        u.run(100);
+        if sensor.borrow().start_commands > starts {
+            break;
+        }
+    }
+    assert_eq!(
+        sensor.borrow().start_commands,
+        starts + 1,
+        "no periodic restart after rejected frames"
+    );
+    assert_eq!(sensor.borrow().frames_read - frames, 3);
+    sensor.borrow_mut().corrupt_crc = false;
+    u.run(3000);
+    assert_eq!(faults(&mut u) & 8, 0);
+    let restored = readings(&mut u);
+    assert_ne!(restored[0], recovered[0]);
+    assert_eq!(restored[1], recovered[1]);
     assert_eq!(u.resets(), 0);
 }
 

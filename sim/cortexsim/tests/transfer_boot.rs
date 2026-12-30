@@ -97,6 +97,28 @@ mod health {
         assert!(s.resets().is_empty());
     }
 
+    /// NRST preserves the backup domain. A bad complement or signature
+    /// must not be mistaken for three failed boots and lock out the image.
+    pub fn a_damaged_attempt_record_is_a_fresh_start() {
+        let mut s = plain();
+        s.run(6500);
+        let sys = s.b.mcu.sys.clone();
+        let [high, low] = profile::attempt_registers(s.id);
+        for damaged in [count(3) ^ 1, count(3) ^ (1 << 16)] {
+            assert_eq!(s.record(), count(0));
+            sys.p.probe_write(&sys, high, 4, damaged >> 16);
+            sys.p.probe_write(&sys, low, 4, damaged & 0xffff);
+            assert_eq!(s.record(), damaged);
+            s.b.pin_reset();
+            s.run(1500);
+            assert_eq!(s.record(), count(1));
+            s.run(5000);
+            assert_eq!(s.record(), count(0));
+        }
+        s.fan_on();
+        assert_eq!(s.resets(), ["NRST", "NRST"]);
+    }
+
     pub fn resets_after_a_fault_before_the_mark() {
         let mut s = plain();
         s.run(1500);
@@ -260,6 +282,7 @@ mod wifi_supply {
 mod attempts {
     crate::scenarios! { [meb1, mb5, vb4, za1] {
         health::marks_a_good_start,
+        health::a_damaged_attempt_record_is_a_fresh_start,
         health::resets_after_a_fault_before_the_mark,
         health::starts_again_after_late_stops_but_not_for_ever,
         health::ends_a_hang_before_and_after_its_healthy_mark,

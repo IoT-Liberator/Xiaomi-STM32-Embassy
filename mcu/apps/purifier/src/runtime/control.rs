@@ -192,18 +192,20 @@ pub(super) async fn run(
         #[cfg(not(hardware = "mb3"))]
         let (contacts, feedback) = {
             #[cfg(any(hardware = "za1", hardware = "meb1"))]
-            if let Some(sample) = crate::sensors::gas::TVOC.try_take() {
-                if let Some(sources) = app.link_mut().air.as_mut() {
-                    sources.local_gas(sample.index, sample.ppb, sample.at_ms);
-                }
-                #[cfg(hardware = "za1")]
-                if sample.index.is_some() {
-                    store.note_gas(sample.history);
-                }
-            }
-            #[cfg(hardware = "za1")]
             {
                 let link = app.link_mut();
+                if let Some(sample) = crate::sensors::gas::TVOC.try_take() {
+                    if let Some(sources) = link.air.as_mut() {
+                        sources.local_gas(sample.index, sample.ppb, sample.at_ms);
+                    }
+                    // Only the mapped history record may be checkpointed.
+                    #[cfg(hardware = "za1")]
+                    if sample.index.is_some() {
+                        store.note_gas(sample.history);
+                    }
+                }
+                // A missing or expired sensor has no secondary reading,
+                // even when an external source still contributes to Auto.
                 link.model_state.gas = link.air.as_ref().and_then(|air| air.index(now_ms));
             }
             read_panel(app, panel, &mut keys, &mut gestures, now_ms);

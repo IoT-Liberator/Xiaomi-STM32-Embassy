@@ -1,9 +1,9 @@
-//! Exercise the motor clock as well as the radio reading. These transfer
-//! targets expose RPM in 91:30 and drive the fan with a divided clock.
+//! Exercise the motor clock as well as the radio reading. Transfer targets
+//! expose RPM in 91:30. The calibrated slot uses whole hertz on that wire.
 
 use crate::harness::{
     gas::Gas,
-    unit::{MiioLink, Setup, Unit},
+    unit::{both, MiioLink, Setup, Unit},
 };
 
 fn powered(header: u8, raw: u16) -> Unit {
@@ -12,12 +12,12 @@ fn powered(header: u8, raw: u16) -> Unit {
         ..Default::default()
     });
     Gas::steady_if_fitted(&mut u);
-    {
-        let mut p = u.transfer().pms.borrow_mut();
+    both!(u, b => {
+        let mut p = b.pms.borrow_mut();
         p.pm25 = raw;
         p.words[0] = 0;
         p.words[9] = 0;
-    }
+    });
     u.run(3500);
     assert_eq!(u.get(91, 1), "1");
     u.on();
@@ -33,7 +33,7 @@ fn clock_reaches(u: &mut Unit, rpm: i32, within_ms: u64) {
         u.run(50);
     }
     panic!(
-        "expected {rpm} RPM within {within_ms} ms, got {} Hz",
+        "expected 91:30 target {rpm} within {within_ms} ms, got {} Hz",
         u.clock()
     );
 }
@@ -145,4 +145,40 @@ pub fn manual_mode_ignores_pm25() {
     assert_eq!(u.get(s, p), "3");
     assert_eq!(u.get(2, 5), "1");
     air_does_not_change_requested_speed(&mut u);
+}
+
+/// Match the same H44 reading before and after the brightness command.
+/// A stream fault still expires PM and drops Auto to minimum while dark.
+pub fn a_dark_panel_keeps_the_sensor_live_and_detects_a_lost_stream() {
+    let mut u = powered(0x44, 180);
+    let (_, speeds) = u.anchors();
+    let ids = u.ids();
+    let (s, p) = ids.pm25;
+    let fault = |u: &mut Unit| u.get(91, 3).parse::<u32>().unwrap() & 4;
+    clock_reaches(&mut u, speeds[5], 20_000);
+    u.change(ids.light.0, ids.light.1, u.brightness_levels()[2]);
+    u.run(5000);
+    assert!(!u.panel_lit());
+    let sensor = both!(u, b => b.pms.clone());
+    let before = sensor.borrow().frames_sent;
+    u.run(10_000);
+    assert!(
+        sensor.borrow().frames_sent >= before + 8,
+        "sensor stopped with the display"
+    );
+    assert_eq!(u.get(s, p), "180");
+    assert_eq!(fault(&mut u), 0);
+    sensor.borrow_mut().enabled = false;
+    u.run(2500);
+    assert_eq!(u.get(s, p), "180");
+    u.run(14_000);
+    assert_eq!(u.get(s, p), "-4004");
+    assert_eq!(fault(&mut u), 4, "dark UI hid a missing sensor");
+    clock_reaches(&mut u, speeds[0], 37_000);
+    sensor.borrow_mut().enabled = true;
+    u.run(3500);
+    assert_eq!(u.get(s, p), "180");
+    assert_eq!(fault(&mut u), 0);
+    clock_reaches(&mut u, speeds[5], 20_000);
+    assert_eq!(u.resets(), 0);
 }

@@ -36,11 +36,7 @@ impl Appliance for Unit {
 
 pub fn attach(u: &mut Unit) -> Session<'_, Unit> {
     let peer = both!(u, b => Peer::replace(&mut b.devices, &b.pms, &[]));
-    let pulse_ms = match u.id {
-        "mb3" => Some(1000),
-        "mb5" | "vb4" => Some(1100),
-        _ => None,
-    };
+    let pulse_ms = u.particle_recovery_ms();
     Session {
         board: u,
         peer,

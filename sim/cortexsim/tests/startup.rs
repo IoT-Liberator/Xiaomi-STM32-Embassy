@@ -1,6 +1,8 @@
 //! Startup invariants common to every packed application. The slot-specific
 //! reset instructions and inherited peripheral state are in smoke.rs and handoff.rs.
 mod harness;
+#[path = "startup/interrupts.rs"]
+mod interrupts;
 use cortexsim_core::cpu::Memory;
 use harness::{
     image, profile,
@@ -172,6 +174,8 @@ fn local_auto_without_radio_replies() {
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     transfer::starts_from_an_inherited_state,
+    interrupts::drops_loader_interrupts_before_unmasking,
+    interrupts::restores_preemption_after_an_inherited_priority_mask,
 } }
 
 mod transfer {

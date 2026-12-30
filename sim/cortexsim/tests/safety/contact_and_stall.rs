@@ -77,8 +77,13 @@ fn stall(u: &mut Unit, stalled: bool) {
 /// A running fan past its 5 s spin-up grace, then a 2 s stall window.
 /// Sample every 10 ms to distinguish the stop and the 10 s retry delay.
 fn stop_on_stall(mut u: Unit) -> Unit {
+    let before = u.transfer().fan.borrow().fg_pulses;
     u.run(6000);
-    assert!(u.clock() > 0);
+    assert!(
+        u.transfer().fan.borrow().fg_pulses > before,
+        "simulated rotor provided no feedback before the stall"
+    );
+    assert!(u.clock() > 0, "healthy feedback did not sustain the motor");
     stall(&mut u, true);
     for _ in 0..210 {
         u.run(10);

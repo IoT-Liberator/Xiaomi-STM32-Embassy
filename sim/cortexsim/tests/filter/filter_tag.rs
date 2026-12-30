@@ -145,37 +145,59 @@ pub fn describes_its_filter() {
             .as_ref()
             .unwrap()
             .uid();
-    let hex =
-        |b: &mut dyn Iterator<Item = u8>| b.map(|b| format!("{b:x}")).collect::<Vec<_>>().join(":");
-    let uid = hex(&mut uid.into_iter().rev());
-    // 4 Pro reads page 5 as a number, 4 gives its bytes.
-    let product = if id == "vb4" { "11" } else { "30:30:31:31" };
-    for (piid, value) in [
-        (1, uid.as_str()),
-        (2, "a1:2:c:ff"),
-        (3, product),
-        (4, "17:b:5:0"),
-        (5, "0:1:fe:20"),
-    ] {
-        s.property(12, piid, &format!("\"{value}\""));
+    let service = tag_service(id);
+    identity(&mut s, uid);
+    // Elite exposes a decimal product only. Smartmi reads each page
+    // backwards. The 4 Pro substitutes the decimal product for page 5.
+    let fields = match id {
+        "meb1" => [None, Some("11"), None, None],
+        "za1" => [
+            Some("ff:c:2:a1"),
+            Some("31:31:30:30"),
+            Some("0:5:b:17"),
+            Some("20:fe:1:0"),
+        ],
+        "mb5" => [
+            Some("a1:2:c:ff"),
+            Some("30:30:31:31"),
+            Some("17:b:5:0"),
+            Some("0:1:fe:20"),
+        ],
+        "vb4" => [
+            Some("a1:2:c:ff"),
+            Some("11"),
+            Some("17:b:5:0"),
+            Some("0:1:fe:20"),
+        ],
+        _ => unreachable!(),
+    };
+    for (piid, field) in (2..=5).zip(fields) {
+        let expected = field.map_or_else(|| "-4001".to_string(), |v| format!("\"{v}\""));
+        s.property(service, piid, &expected);
     }
-    assert!(s.ask("down set_properties 12 3 5").ends_with("12 3 -4003"));
+    assert_eq!(s.set(service, 3, "5"), -4003);
     let sent = crate::harness::miio::reported_properties(&s.b.host.lines);
-    let announced = |piid| sent.iter().any(|(key, _)| *key == (12, piid));
-    assert!(sent.contains(&((12, 1), format!("\"{uid}\""))));
+    let announced = |piid| sent.iter().any(|(key, _)| *key == (service, piid));
+    assert_eq!(announced(1), s.is_4_or_4_pro());
+    if s.is_4_or_4_pro() {
+        assert!(sent.contains(&((service, 1), quoted_uid(id, uid))));
+    }
     assert_eq!(announced(3), id == "vb4");
     if id == "vb4" {
-        assert!(sent.contains(&((12, 3), format!("\"{product}\""))));
+        assert!(sent.contains(&((service, 3), "\"11\"".to_string())));
     }
     for quiet in [2, 4, 5] {
-        assert!(!announced(quiet), "unexpected notification for 12:{quiet}");
+        assert!(
+            !announced(quiet),
+            "unexpected notification for {service}:{quiet}"
+        );
     }
     // Other filters, then none. Each byte is a decimal place, 0 if no digit.
-    for (page, number, bytes) in [
-        (*b"0050", "50", "30:30:35:30"),
-        (*b"\0\x0073", "73", "0:0:37:33"),
-        (*b"73\0\0", "7300", "37:33:0:0"),
-        ([1, 2, 3, 4], "0", "1:2:3:4"),
+    for (page, number, bytes, reversed) in [
+        (*b"0050", "50", "30:30:35:30", "30:35:30:30"),
+        (*b"\0\x0073", "73", "0:0:37:33", "33:37:0:0"),
+        (*b"73\0\0", "7300", "37:33:0:0", "0:0:33:37"),
+        ([1, 2, 3, 4], "0", "1:2:3:4", "4:3:2:1"),
     ] {
         s.b.set_guard(true);
         s.run(500);
@@ -189,17 +211,25 @@ pub fn describes_its_filter() {
             .pages[5] = page;
         s.b.set_guard(false);
         s.run(3000);
-        let value = if id == "vb4" { number } else { bytes };
-        s.property(12, 3, &format!("\"{value}\""));
+        let value = match id {
+            "mb5" => bytes,
+            "za1" => reversed,
+            _ => number,
+        };
+        s.property(service, 3, &format!("\"{value}\""));
     }
     s.b.set_guard(true);
     s.run(500);
     s.b.rfid.as_ref().unwrap().borrow_mut().tag = None;
     s.b.set_guard(false);
     s.run(3000);
-    s.property(12, 1, "\"0:0:0:0:0:0:0\"");
-    s.property(12, 2, "\"0:0:0:0\"");
-    s.property(12, 3, if id == "vb4" { "\"0\"" } else { "\"0:0:0:0\"" });
+    identity(&mut s, [0; 7]);
+    for (piid, field) in (2..=5).zip(fields) {
+        if field.is_some() {
+            let decimal = piid == 3 && matches!(id, "meb1" | "vb4");
+            s.property(service, piid, if decimal { "\"0\"" } else { "\"0:0:0:0\"" });
+        }
+    }
 }
 
 /// Start close to the next whole hour so the MIIO reading observes the
@@ -409,6 +439,7 @@ fn interrupt_reader(sys: &System, reader: Rc<RefCell<Clrc663>>) -> (Rc<Cell<bool
 
 pub fn resets_a_hanging_reader() {
     let id = crate::harness::image::reference_board_id();
+    let (life_service, life_field) = expected(id).ids().life;
     // A hang that a reset ends, one that it does not, and one with a door.
     for (cured, door) in [(true, false), (false, false), (true, true)] {
         let mut s = transfer_with_tag(id, |_| {});
@@ -435,7 +466,7 @@ pub fn resets_a_hanging_reader() {
             s.b.set_guard(false);
             watch(&mut s, 1500);
             assert!(!hangs.get());
-            s.property(4, 1, "100");
+            s.property(life_service, life_field, "100");
             s.property(2, 2, "0");
             continue;
         }
@@ -446,7 +477,7 @@ pub fn resets_a_hanging_reader() {
         assert_eq!(used() > 400, cured, "{}", used());
         assert_eq!(hangs.get(), !cured);
         s.property(2, 2, "0");
-        s.property(4, 1, "100");
+        s.property(life_service, life_field, "100");
         let before = refused.get();
         s.run(20_000);
         assert!(
@@ -455,6 +486,18 @@ pub fn resets_a_hanging_reader() {
             refused.get() - before
         );
         assert!(!reader.borrow().field_on());
+        if !cured {
+            // The first write crossed a bus outage. A known filter keeps
+            // accruing wear and must receive the full charge at the next
+            // five-minute boundary without another door edge.
+            assert!(before > 0, "the reader never refused a transfer");
+            hangs.set(false);
+            s.run(290_000);
+            assert!((890..=920).contains(&used()), "delayed wear: {}", used());
+            assert_eq!(reader.borrow().tag.as_ref().unwrap().writes.len(), 1);
+            assert!(!reader.borrow().field_on());
+            assert!(s.clock() > 0);
+        }
     }
 }
 
@@ -463,8 +506,16 @@ fn hours(s: &mut TransferSim, expected: &str) {
     s.property(service, field, expected);
 }
 
-fn identity(s: &mut TransferSim, uid: [u8; 7]) {
-    let text = if s.id == "meb1" {
+fn tag_service(id: &str) -> u32 {
+    if id == "za1" {
+        14
+    } else {
+        12
+    }
+}
+
+fn quoted_uid(id: &str, uid: [u8; 7]) -> String {
+    let text = if id == "meb1" {
         uid.into_iter()
             .map(|b| format!("{b:02X}"))
             .collect::<Vec<_>>()
@@ -476,11 +527,11 @@ fn identity(s: &mut TransferSim, uid: [u8; 7]) {
             .collect::<Vec<_>>()
             .join(":")
     };
-    s.property(
-        if s.id == "za1" { 14 } else { 12 },
-        1,
-        &format!("\"{text}\""),
-    );
+    format!("\"{text}\"")
+}
+
+fn identity(s: &mut TransferSim, uid: [u8; 7]) {
+    s.property(tag_service(s.id), 1, &quoted_uid(s.id, uid));
 }
 
 pub fn does_not_wear_while_powered_off() {

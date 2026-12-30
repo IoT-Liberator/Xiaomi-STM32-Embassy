@@ -5,6 +5,7 @@ use crate::harness;
 use crate::harness::{
     image::slot_with_host,
     sim::{MiioLink, SlotSim},
+    unit::{both, Unit},
 };
 
 /// A golden screen of the 3H.
@@ -132,30 +133,55 @@ fn main_screen() -> SlotSim {
     s
 }
 
+fn wait_for_contrast(s: &mut Unit, expected: Option<u8>, failure: &str) {
+    for _ in 0..50 {
+        s.run(20);
+        if s.lit_contrast() == expected {
+            return;
+        }
+    }
+    assert_eq!(s.lit_contrast(), expected, "{failure}");
+}
+
 pub fn the_boot_logo_stays_bright_and_then_applies_the_requested_dark_setting() {
-    let mut s = slot_with_host();
+    let mut s = Unit::startup();
     s.establish();
-    s.run(2000);
-    s.change(6, 1, "2");
-    assert!(s.now_ms() < 3400);
+    // The host poll interval varies. Request power and dark together so
+    // both settings arrive while the logo is still active.
+    s.run(2000_u64.saturating_sub(s.now_ms()));
+    let (a, b) = s.ids().power;
+    let (c, d) = s.ids().light;
+    let dark = s.brightness_levels()[2];
+    let request = format!("down set_properties {a} {b} true {c} {d} {dark}");
+    assert_eq!(s.ask(&request), format!("result {a} {b} 0 {c} {d} 0"));
+    assert!(s.now_ms() < 3400, "late command at {} ms", s.now_ms());
     s.run(3400 - s.now_ms());
-    assert!(s.b.oled.borrow().on, "the logo went dark");
-    assert_eq!(s.b.oled.borrow().contrast, 0x80);
-    wait_for_oled(&mut s, false, 0, "the main screen ignored the dark setting");
+    assert_eq!(
+        s.lit_contrast(),
+        Some(s.contrasts()[0]),
+        "the logo went dark"
+    );
+    wait_for_contrast(&mut s, None, "the main screen ignored the dark setting");
 }
 
 pub fn panel_follows_brightness_and_power() {
-    let mut s = main_screen();
-    s.change(6, 1, "1");
-    wait_for_oled(&mut s, true, 0x10, "dim not applied");
-    s.change(6, 1, "2");
-    wait_for_oled(&mut s, false, 0, "brightness off left the panel on");
-    s.change(6, 1, "0");
-    wait_for_oled(&mut s, true, 0x80, "bright not restored");
-    s.change(2, 2, "false");
-    wait_for_oled(&mut s, false, 0, "panel stayed on with the purifier off");
-    s.change(2, 2, "true");
-    wait_for_oled(&mut s, true, 0x80, "panel not back on with power");
+    let mut s = Unit::new(Default::default());
+    s.on();
+    let [bright, dim, off] = s.brightness_levels();
+    let [high, low] = s.contrasts();
+    let ids = s.ids();
+    let (light, level) = ids.light;
+    wait_for_contrast(&mut s, Some(high), "main screen did not light");
+    s.change(light, level, dim);
+    wait_for_contrast(&mut s, Some(low), "dim not applied");
+    s.change(light, level, off);
+    wait_for_contrast(&mut s, None, "brightness off left the panel on");
+    s.change(light, level, bright);
+    wait_for_contrast(&mut s, Some(high), "bright not restored");
+    s.change(ids.power.0, ids.power.1, "false");
+    wait_for_contrast(&mut s, None, "panel stayed on with the purifier off");
+    s.change(ids.power.0, ids.power.1, "true");
+    wait_for_contrast(&mut s, Some(high), "panel not back on with power");
 }
 
 pub fn a_touch_leaves_the_panel_dark_while_powered_off() {
@@ -193,9 +219,7 @@ pub fn pairing_code_is_drawn_and_hidden() {
 
 pub fn a_window_without_a_code_marks_the_main_screen() {
     check_window(0x44);
-    if harness::image::reference_board_id() == "mb3" {
-        check_window(0x43);
-    }
+    check_window(0x43);
 }
 
 fn check_window(header: u8) {
@@ -218,7 +242,8 @@ fn check_window(header: u8) {
     let (r, mark) = ((90, 0, 127, 15), (84, 73, 103, 95));
     let before = picture(&u, "plain");
     let ordinary = region(&before, r.0, r.1, r.2, r.3);
-    if header == 0x43 {
+    let gas_present = matches!(&u.board, Transfer(s) if s.b.gas.is_some());
+    if header == 0x43 && !gas_present {
         assert!(ordinary.iter().all(|&p| p == 0), "a timer without a window");
     } else {
         assert!(ordinary.iter().any(|&p| p != 0), "secondary label missing");
@@ -236,15 +261,25 @@ fn check_window(header: u8) {
     assert_eq!(region(&after, r.0, r.1, r.2, r.3), ordinary, "timer stayed");
 }
 
+/// A valid TVOC reading owns the secondary bar ahead of PM10. Exercise
+/// the particle-only fallback with this optional device silent from boot.
+fn particles_only(header: u8) -> Unit {
+    let u = Unit::silent(harness::unit::Setup {
+        sensor: Some(header),
+        ..Default::default()
+    });
+    if let harness::unit::Transfer(s) = &u.board {
+        if let Some(gas) = &s.b.gas {
+            gas.borrow_mut().silent = true;
+        }
+    }
+    u
+}
+
 /// With unchanged PM2.5 the bar follows H42 PM10. H43 drops the secondary
 /// label, and silence clears the fine-particle bar too.
 pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
-    use harness::unit::{both, Setup, Unit};
-
-    let mut unit = Unit::silent(Setup {
-        sensor: Some(0x42),
-        ..Setup::default()
-    });
+    let mut unit = particles_only(0x42);
     both!(unit, board => {
         let mut particles = board.pms.borrow_mut();
         particles.pm25 = 30;
@@ -281,8 +316,8 @@ pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
     // Wait beyond both the wake grace and the last pre-request sample.
     unit.run(9500);
     let after_dialogue = unit.frame();
-    if unit.id == "meb1" {
-        // Elite has no qualified pulse. Silence must not leave a cached bar.
+    if unit.particle_recovery_ms().is_none() {
+        // A supply enable alone cannot recover the sensor. No cached bar.
         assert!(bar(&after_dialogue).iter().all(|&pixel| pixel == 0));
     } else {
         assert_eq!(bar(&after_dialogue), bar(&low), "GPIO recovery failed");
@@ -316,9 +351,7 @@ pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
 /// A new valid frame replaces the secondary display value. The H44 index
 /// has its own label and scale. H43 returns the display to the fine reading.
 pub fn the_bar_distinguishes_the_coarse_index_from_pm10() {
-    use harness::unit::{both, Setup, Unit};
-
-    let mut u = Unit::silent(Setup::default());
+    let mut u = particles_only(0x44);
     both!(u, b => b.pms.borrow_mut().period_ms = 0);
     u.run(3500);
     u.on();
@@ -359,45 +392,102 @@ pub fn the_bar_distinguishes_the_coarse_index_from_pm10() {
     assert!(bottom > top);
 }
 
+/// Read the same PM2.5 with a working gas sensor. A coarse index takes
+/// the label from TVOC while PM10 alone does not. Restoring H43 hands it
+/// back to the same gas channel, with no fabricated PM10 or coarse value.
+pub fn coarse_precedes_tvoc_and_loss_of_coarse_restores_tvoc() {
+    let mut u = Unit::silent(Default::default());
+    let gas = harness::gas::Gas::attach(&mut u, 0x0010);
+    u.transfer().pms.borrow_mut().period_ms = 0;
+    u.run(3500);
+    u.on();
+    assert!(gas.borrow().device.measurements > 0);
+    let label = |u: &mut Unit, header| {
+        {
+            let mut sensor = u.transfer().pms.borrow_mut();
+            (
+                sensor.header,
+                sensor.pm25,
+                sensor.pm10,
+                sensor.words[0],
+                sensor.words[9],
+            ) = (header, 12, 80, 60, 0);
+        }
+        u.send_particle_frame();
+        u.run(300);
+        region(&u.frame(), 90, 0, 127, 15)
+    };
+    let tvoc = label(&mut u, 0x42);
+    assert!(tvoc.iter().any(|&p| p != 0));
+    assert_eq!(u.get(91, 11), "80");
+    let coarse = label(&mut u, 0x44);
+    assert!(coarse.iter().any(|&p| p != 0));
+    assert_ne!(coarse, tvoc);
+    assert_eq!(u.get(91, 15), "60");
+    assert_eq!(label(&mut u, 0x43), tvoc);
+    assert_eq!(u.get(91, 11), "-4004");
+    assert_eq!(u.get(91, 15), "-4004");
+}
+
+fn dark_panel() -> Unit {
+    let mut s = Unit::new(Default::default());
+    s.on();
+    assert!(s.panel_lit());
+    let (service, field) = s.ids().light;
+    s.change(service, field, s.brightness_levels()[2]);
+    wait_for_contrast(&mut s, None, "brightness off left the panel on");
+    s
+}
+
 pub fn identify_beeps_once_and_blinks_the_dark_panel() {
-    let mut s = slot_with_host();
-    s.establish();
-    s.run(2000);
+    let mut s = dark_panel();
     let caps: u32 = s.get(91, 2).parse().unwrap();
     assert_ne!(caps & 64, 0, "capability bit 64 (identify) missing");
-    s.change(5, 1, "false");
-    s.change(6, 1, "2");
-    wait_for_oled(&mut s, false, 0, "brightness off left the panel on");
+    let (service, field) = s.ids().sound;
+    s.change(service, field, "false");
+    let chime = match &s.board {
+        harness::unit::Slot(_) => None,
+        harness::unit::Transfer(sim) => sim.b.chime.clone(),
+    };
+    let strikes = chime.as_ref().map_or(0, |c| c.borrow().notes.len());
     s.change(91, 21, "3");
     let (mut beep, mut panel) = (vec![], vec![]);
     for _ in 0..60 {
         s.run(20);
-        beep.push(s.buzzer_sounding());
-        panel.push(s.b.oled.borrow().on);
+        beep.push(both!(s, b => b.buzzer.borrow().toggling()));
+        panel.push(s.panel_lit());
     }
     let beeped = beep.iter().filter(|&&b| b).count();
+    // A struck chime leaves the carrier on for one second while its
+    // envelope decays. A piezo receives a single 100 ms pulse.
+    let samples = if let Some(chime) = chime {
+        assert_eq!(chime.borrow().notes.len(), strikes + 1);
+        48..=51
+    } else {
+        2..=12
+    };
     assert!(
-        (2..=12).contains(&beeped),
-        "identify chirp missing or too long ({beeped} samples)"
+        samples.contains(&beeped),
+        "identify chirp lasted {beeped} samples"
     );
+    assert_eq!(beep.split(|&on| !on).filter(|p| !p.is_empty()).count(), 1);
+
     let changes = panel.windows(2).filter(|w| w[0] != w[1]).count();
     assert!(changes >= 2, "panel did not blink ({panel:?})");
     assert!(panel.contains(&true), "identify left the panel dark");
     s.run(2000);
-    wait_for_oled(&mut s, false, 0, "identify did not end");
+    wait_for_contrast(&mut s, None, "identify did not end");
     s.change(91, 21, "60");
     s.run(300);
     s.change(91, 21, "0");
-    wait_for_oled(&mut s, false, 0, "identify 0 did not stop");
+    wait_for_contrast(&mut s, None, "identify 0 did not stop");
     s.run(1200);
-    assert!(!s.b.oled.borrow().on, "panel lit after identify 0");
+    assert!(!s.panel_lit(), "panel lit after identify 0");
     assert_eq!(s.set(91, 21, "601"), -4005, "601 s accepted");
 }
 
 pub fn a_malformed_pairing_code_is_refused() {
-    let mut s = main_screen();
-    s.change(6, 1, "2");
-    wait_for_oled(&mut s, false, 0, "brightness off left the panel on");
+    let mut s = dark_panel();
     for bad in [
         "\"300,34970112332\"",
         "\"x,34970112332,MT:Y.K9042C00KA0648G00\"",
@@ -410,5 +500,5 @@ pub fn a_malformed_pairing_code_is_refused() {
         );
     }
     s.run(300);
-    assert!(!s.b.oled.borrow().on, "a refused code lit the panel");
+    assert!(!s.panel_lit(), "a refused code lit the panel");
 }
