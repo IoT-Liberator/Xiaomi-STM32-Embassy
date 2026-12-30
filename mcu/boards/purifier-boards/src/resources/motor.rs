@@ -122,13 +122,6 @@ impl Motor {
         });
     }
 
-    /// Board API for the ionizer and UV outputs. [Self::air_treatment]
-    /// also covers a plasma stage wired to the ionizer output.
-    #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
-    pub fn charge(&mut self, ionizer: bool, uv: bool) {
-        self.air_treatment(ionizer, uv);
-    }
-
     fn inhibited(&self) -> bool {
         Self::opening_pending()
             || self.contact.is_high()

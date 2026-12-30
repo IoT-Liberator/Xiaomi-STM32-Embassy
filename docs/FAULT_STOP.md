@@ -74,8 +74,8 @@ On 3H, TIM5 channel 2 supplies the clock. PC2 stays untouched.
 The PA1 level with CC2E cleared remains a bench question.
 
 HardFault enters an assembly stub that restores MSP from `_stack_start` before
-using the stack. Diagnostics guard against recursive panics. A busy logger
-can lose the message.
+using the stack. The handler records the first cause before logging. A nested exception or
+an interrupted critical section skips diagnostics to avoid re-entering the logger.
 
 ## 3C and 4 Lite
 

@@ -112,7 +112,7 @@ impl core::str::FromStr for Model {
         Self::ALL
             .into_iter()
             .find(|board| board.id() == id)
-            .ok_or("expected mb3, meb1, mb5, vb4 or za1")
+            .ok_or("unknown OLED product selector")
     }
 }
 

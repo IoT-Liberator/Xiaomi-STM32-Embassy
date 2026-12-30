@@ -30,3 +30,20 @@ fn installed_version_is_readable_before_and_after_the_service_91_probe() {
         host.ask(get, &version);
     }
 }
+
+/// The wire advertises the 10:x settings, the layout owns their words,
+/// and the motor profile supplies the calibrated drive envelope.
+#[test]
+fn registered_settings_have_a_matching_layout_and_motor_adapter() {
+    use miio_device::profile::Dialect;
+    use purifier_storage::layout::Layout;
+
+    for model in product_inputs::Model::ALL {
+        let product = purifier::product(model);
+        let settings = Layout::new(model).has_v17_settings();
+        assert_eq!(product.wire.dialect == Dialect::V17, settings, "{model:?}");
+        if settings {
+            assert!(product.speeds.per_unit_calibration, "{model:?}");
+        }
+    }
+}

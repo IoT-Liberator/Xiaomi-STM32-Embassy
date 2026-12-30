@@ -59,9 +59,9 @@ unwritten and actual resets still count toward recovery.
 ## Faults
 
 The [shared fault path](../mcu/boards/purifier-boards/src/boot/retained_state/mod.rs)
-masks interrupts and stops the fan clock and buzzer. The [exception diagnostics](../mcu/apps/purifier/src/boot/fault.rs)
-run between two stop writes. The shared path records the reason and reads
-the attempt word once. [`after_fault`](../mcu/crates/purifier-core/src/boot.rs)
+masks interrupts and stops the fan clock and buzzer. It records the first reason before [diagnostics](../mcu/apps/purifier/src/boot/fault.rs).
+A nested fault or an interrupted critical section skips the logger.
+The shared path then reads the attempt word once. [`after_fault`](../mcu/crates/purifier-core/src/boot.rs)
 decides whether to reset.
 
 | Record when the handler reads it | Handler does |

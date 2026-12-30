@@ -32,35 +32,36 @@ pub(in crate::boot) fn stop_fan() {
     crate::drivers::buzzer::silence();
 }
 
-/// Stop immediately, then apply the retained boot record's fault policy.
-#[cfg(feature = "hal")]
-pub fn fault(why: u8) -> ! {
+/// Stop first and preserve the original cause even if diagnostics panic.
+/// BASEPRI is unchanged by exception entry and by masking interrupts. If a
+/// critical section was interrupted, its RTT frame may still be open.
+#[cfg(feature = "ports")]
+pub fn fault(why: u8, diagnose: impl FnOnce()) -> ! {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    static STOPPING: AtomicBool = AtomicBool::new(false);
+
     cortex_m::interrupt::disable();
     stop_fan();
-    note_stop(why);
+    if !STOPPING.swap(true, Ordering::Relaxed) {
+        note_stop(why);
+        if !crate::drivers::critical::interrupted_a_critical_section() {
+            diagnose();
+            // The workspace configures nonblocking RTT.
+            defmt::flush();
+            stop_fan();
+        }
+    }
+    reset_or_halt()
+}
+
+#[cfg(feature = "ports")]
+fn reset_or_halt() -> ! {
     let record = read_record();
     use purifier_core::boot::{AfterFault, after_fault};
     if after_fault(record) == AfterFault::Reset {
         cortex_m::peripheral::SCB::sys_reset()
     }
     halt()
-}
-
-/// Run diagnostics only after stopping outputs and masking interrupts.
-#[cfg(feature = "ports")]
-pub fn fault_with_diagnostics(why: u8, diagnose: impl FnOnce()) -> ! {
-    cortex_m::interrupt::disable();
-    stop_fan();
-    use core::sync::atomic::{AtomicBool, Ordering};
-    static LOGGING: AtomicBool = AtomicBool::new(false);
-    // RTT is configured without blocking. A nested panic must never
-    // enter the logger a second time, even from a different exception.
-    if !LOGGING.swap(true, Ordering::Relaxed) {
-        diagnose();
-        defmt::flush();
-    }
-    // Reassert the stop before recording the reason and requesting a reset.
-    fault(why)
 }
 
 #[cfg(feature = "hal")]

@@ -65,16 +65,9 @@ pub fn start_motor_executor() -> SendSpawner {
     EXECUTOR.start(line)
 }
 
-/// A late feed and the timer interrupt share one stop path. The deadline
-/// can preempt the RTT logger, which holds a critical section for a whole
-/// frame. In that case do not reenter it.
+/// A late feed and the timer interrupt share one stop path.
 fn stop() -> ! {
-    use crate::retained_state::{fault, fault_with_diagnostics};
-    use purifier_core::boot::why;
-    if critical::interrupted_a_critical_section() {
-        fault(why::DEADLINE);
-    }
-    fault_with_diagnostics(why::DEADLINE, || {
+    crate::retained_state::fault(purifier_core::boot::why::DEADLINE, || {
         defmt::error!("fault: supervisor deadline missed")
     })
 }

@@ -41,6 +41,24 @@ fn fault_before_mark_requests_reset(fault: Fault) {
     assert_eq!(record(&s), 0xB07A_01FE, "wrong record");
 }
 
+/// A critical section can already own an RTT frame. BASEPRI models that
+/// boundary without depending on the logger's private memory layout.
+#[test]
+fn a_fault_inside_a_critical_section_preserves_the_reason_without_logging() {
+    let (mut s, mut d) = prepare_fault();
+    start_healthy_fan(&mut s, "fan did not start");
+    wait_for_fault_healthy_mark(&mut s);
+    inject_fault(&mut s, Fault::UndefinedInstruction);
+    s.b.mcu.cpu.regs.basepri = 0x10;
+    wait_for_stop(&mut s, "clock did not stop within 50 ms");
+    s.reset_should_have_been_requested("no reset in critical section");
+    handler_stopped_the_timer(&s, &mut d);
+    let note = s.read32(0x2003_fff8);
+    assert_eq!(note >> 16, 0x4e07, "missing retained note");
+    assert_eq!((note >> 12) & 7, 2, "wrong retained fault cause");
+    assert!(!s.log_contains("fault: HardFault"), "re-entered diagnostics in critical section");
+}
+
 /// The firmware starts again, and the next start judges the stop (`restart.rs`).
 fn fault_after_mark_requests_reset(fault: Fault, expected: &[&str]) {
     let (mut s, mut d) = prepare_fault();

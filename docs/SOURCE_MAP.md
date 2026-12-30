@@ -79,7 +79,7 @@ independently. The [contract](MIIO_EXTENSIONS.md#numeric-domains) shows the wire
 | --- | --- |
 | [MIIO GET 91:5](../mcu/apps/purifier/src/miio/mod.rs) | [Both UART adapters](../mcu/apps/purifier/tests/miio.rs) expose the [installed version](../mcu/crates/link-service/src/firmware_version.rs). [Startup identity](../mcu/apps/purifier/src/runtime/mod.rs) uses the version and build from matching slot metadata on 3H. The compiled fallback combines the workspace version and the [build ID injected by xtask](../mcu/xtask/src/cargo.rs). The [wire exchange test](../mcu/crates/link-service/tests/service91.rs) drives the parser, property lookup and formatter with both sources. |
 | [Radio exchange](../mcu/crates/link-service/src/host_link.rs) | [Request parsing](../mcu/crates/miio-device/src/line.rs), [poll response](../mcu/crates/miio-device/src/device/receive.rs), [pending reply](../mcu/crates/miio-device/src/device/downlink.rs), [HostLink::poll_tx](../mcu/crates/link-service/src/host_link.rs) and its [identity projection](../mcu/crates/link-service/src/host_link/property_state.rs), [property lookup in `service91_value`](../mcu/crates/miio-device/src/service91.rs) and [formatting in `write_value`](../mcu/crates/miio-device/src/wire_value.rs) |
-| [Firmware update](../mcu/apps/purifier/src/runtime/update.rs) | [Slot entry](../mcu/boards/purifier-boards/src/boot/update_entry.rs) and [in-application receiver](../mcu/boards/purifier-boards/src/boot/receive.rs). [Update scenarios](../sim/cortexsim/tests/update/) for the [3H slot flag](../sim/cortexsim/tests/update/slot_flag.rs), [Elite file receiver](../sim/cortexsim/tests/update/receiver.rs) and the [loader page mark](../sim/cortexsim/tests/update/page_mark.rs) on 4, 4 Pro and Smartmi |
+| [Firmware update](../mcu/apps/purifier/src/runtime/update.rs) | [Slot entry](../mcu/boards/purifier-boards/src/boot/update_entry.rs) and [in-application receiver](../mcu/boards/purifier-boards/src/boot/receive.rs). [Update scenarios by receiver](../sim/cortexsim/tests/update/main.rs) for the [3H slot flag](../sim/cortexsim/tests/update/slot_flag.rs), [Elite file receiver](../sim/cortexsim/tests/update/receiver.rs) and the [loader page mark](../sim/cortexsim/tests/update/page_mark.rs) on 4, 4 Pro and Smartmi |
 
 ## Adding a purifier
 
@@ -89,6 +89,12 @@ It distinguishes two lookups. The [scenario
 harness](../sim/cortexsim/tests/harness/image.rs) uses the expected board
 `mb5`. The [transfer comparison](../sim/comparison/purifiers/main.rs)
 requires the exact selector `mb5r` in the pinned simulator.
+
+Check the [settings contract](../mcu/apps/purifier/tests/miio.rs) when
+registering a profile. Its wire dialect determines the properties the host
+can request. The EEPROM layout maps those properties to stored words.
+The motor profile independently determines whether the drive accepts
+per-unit speed levels. A motor calibration never grants access to a counter.
 
 | Responsibility | Edit points |
 | --- | --- |

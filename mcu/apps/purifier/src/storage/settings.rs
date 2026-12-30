@@ -53,8 +53,8 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// A full double read takes about two seconds. Accept commands during
-    /// that transfer, keeping motor demand inhibited. Short prefixes supply
+    /// Accept commands during both full-image reads. Motor demand stays
+    /// inhibited until the writer resolves the boot image. Short prefixes supply
     /// the first input poll and, where fitted, the gas sensor's boot state.
     pub(crate) async fn start(
         spawner: Spawner,
