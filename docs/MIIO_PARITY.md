@@ -302,7 +302,7 @@ validates them before application and schedules writes on change.
 | 10:2, 10:3, 10:5–10:7 | W | Speed, 300–2200 RPM. Updates the speed table |
 | 10:8 | R W | Measured RPM on GET. SET requests 300–2200 RPM until the mode generation changes, subject to supervision |
 | 10:9 | R | Applied clock converted to target RPM |
-| 10:10 | R W | Favorite index stored as speed in `0x4B`. For an unlisted speed the controller supplies a valid index in place of v17's sentinel 15 |
+| 10:10 | R W | Favorite index stored as speed in `0x4B`. For an unlisted speed the controller reports the last valid preset, or the default at boot, in place of the internal sentinel 15 |
 | 12:1 | R | Running seconds, `0x0C` |
 | 13:1 | R | Purified volume from running time and the speed's CADR, `0x5A` |
 | 13:2, 13:3 | R | Mean PM2.5 and sample count from `0x5B` and `0x5C` |

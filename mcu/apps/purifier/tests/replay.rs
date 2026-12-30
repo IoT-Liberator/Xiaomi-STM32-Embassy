@@ -15,6 +15,7 @@ struct ReplayUnit {
     inner: purifier::Appliance,
     safety: RpmSupervisor,
     supply: Supply,
+    release: bool,
     model: Model,
     feedback: Feedback,
     previous: u32,
@@ -38,6 +39,7 @@ impl ReplayUnit {
             inner: purifier::Appliance::new(model, identity, now),
             safety: purifier::supervisor(model),
             supply: Supply::default(),
+            release: false,
             model,
             feedback: Feedback::default(),
             previous: 0,
@@ -71,7 +73,7 @@ impl ReplayUnit {
         };
         if self.model == Meb1 {
             let ready;
-            (d.outputs.rail, d.outputs.release, ready) =
+            (d.outputs.rail, self.release, ready) =
                 self.supply.step(ms, d.speed.is_some(), contacts != 0);
             d.speed = d.speed.filter(|_| ready);
         }
@@ -131,7 +133,7 @@ fn elite_layout_flag_changes_air_band_then_demand() {
     let first = a.step(0, 0, 0);
     assert_eq!(first.snapshot.pm25, Some(20));
     // The motor has its supply first.
-    assert!(first.speed.is_none() && first.outputs.rail && first.outputs.release);
+    assert!(first.speed.is_none() && first.outputs.rail && a.release);
     assert_eq!(
         (a.link().model_state.coarse, a.link().model_state.band),
         (Some(8), Some(0))

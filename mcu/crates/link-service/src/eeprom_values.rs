@@ -91,10 +91,12 @@ impl EepromValues {
         self.speeds[SPEED_FAVORITE]
     }
 
-    /// Nominal Favorite RPM accepted by the v17 wire contract.
+    /// The active Favorite request is bounded by the drive envelope. The
+    /// v17 record retains the exact nominal RPM for GET and persistence.
     #[must_use]
-    pub fn calibration_favorite_rpm(&self) -> Option<u16> {
+    pub fn favorite_demand(&self) -> Option<purifier_core::profile::Rpm> {
         accepted_speed_rpm(self.favorite_rpm())
+            .and_then(purifier_profiles::calibration::calibrated_favorite)
     }
 
     /// The complete nominal RPM table, only when every entry is accepted.
@@ -184,11 +186,11 @@ mod tests {
             values.calibration_level_rpm(),
             Some([300, 771, 1301, 1600, 1900, 2200])
         );
-        assert_eq!(values.calibration_favorite_rpm(), Some(2151));
+        assert_eq!(values.favorite_demand().map(|rpm| rpm.get()), Some(2151));
         assert_eq!(values.favorite_rpm(), 2151);
         values.speeds = EepromValues::speeds_from([299, 771, 1301, 1600, 1900, 2200], u32::MAX);
         assert_eq!(values.calibration_level_rpm(), None);
-        assert_eq!(values.calibration_favorite_rpm(), None);
+        assert_eq!(values.favorite_demand(), None);
         assert_eq!(values.favorite_rpm(), u32::MAX);
     }
 

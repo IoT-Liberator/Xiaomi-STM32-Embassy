@@ -42,8 +42,18 @@ fn registered_settings_have_a_matching_layout_and_motor_adapter() {
         let product = purifier::product(model);
         let settings = Layout::new(model).has_v17_settings();
         assert_eq!(product.wire.dialect == Dialect::V17, settings, "{model:?}");
+        assert_eq!(product.speeds.per_unit_calibration, settings, "{model:?}");
         if settings {
-            assert!(product.speeds.per_unit_calibration, "{model:?}");
+            let limits = purifier::motor(model)
+                .limits
+                .expect("calibrated drive envelope");
+            let speeds = purifier_profiles::calibration::calibrated_speeds([
+                300, 771, 1300, 1600, 1900, 2200,
+            ])
+            .unwrap();
+            assert_eq!(speeds.sleep_rpm, limits.minimum.get());
+            assert_eq!(speeds.auto_rpm[5], limits.maximum.get());
+            assert_eq!(speeds.manual_rpm, Some([771, 1600, 1900]));
         }
     }
 }

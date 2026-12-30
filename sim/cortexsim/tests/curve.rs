@@ -13,6 +13,7 @@ crate::scenarios! { [mb3] {
     curve_settings::host_parameters_expire_at_restart,
     curve_settings::the_curve_follows_the_speeds_of_the_unit,
     curve_settings::v17_keeps_individual_speed_writes_until_the_table_is_valid,
+    curve_settings::v17_favorite_batch_applies_writes_in_wire_order,
     curve_settings::the_curve_uses_calibrated_speeds_and_common_limits,
 } }
 

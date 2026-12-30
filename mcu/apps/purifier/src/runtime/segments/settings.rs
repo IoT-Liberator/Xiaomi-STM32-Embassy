@@ -86,6 +86,10 @@ impl Port for Owner<'_> {
         }
     }
 
+    // Records validates the complete group before this in-place replay.
+    // Every verified field must be accepted by the same numeric writer on
+    // the live state and report snapshots. See the exhaustive preference
+    // test in apps/purifier/tests/segmented.
     fn restore(&mut self, (s, p): (u16, u16), value: u16) -> bool {
         let value = if matches!((s, p), (6 | 8, 1)) {
             Value::Bool(value != 0)

@@ -44,7 +44,7 @@ pub(crate) struct Settings {
     defaults: Option<Stored>,
     // Starts at the decoded boot image, then advances on submission.
     last_submitted: Option<Stored>,
-    favorite_level: u8,
+    favorite_level: Option<u8>,
     favorite_unset: bool,
     fahrenheit: Option<bool>,
     country: Option<i32>,
@@ -124,15 +124,14 @@ impl Settings {
 
         if LAYOUT.has_v17_settings() {
             if let Some(values) = v17::load(image) {
-                calibration::apply_favorite(app.controller_mut(), &values);
+                // An early command owns the preference even if it selected
+                // the default level over a previously stored custom RPM.
+                if !favorite_requested {
+                    app.controller_mut()
+                        .set_calibrated_favorite(values.favorite_demand());
+                    self.favorite_level = Some(saved.settings.favorite_level);
+                }
                 calibration::apply_levels(app.controller_mut(), &values);
-                // Even a command selecting the boot default can replace
-                // a custom RPM that has no favorite index.
-                self.favorite_level = if favorite_requested {
-                    u8::MAX
-                } else {
-                    saved.settings.favorite_level
-                };
                 app.link_mut().set_eeprom_values(Some(values));
             }
         } else {
@@ -200,13 +199,13 @@ impl Settings {
             self.last_submitted = Some(next);
         }
         if LAYOUT.has_v17_settings() {
-            let favorite_level = app.settings().favorite_level;
+            let favorite_level = app
+                .controller()
+                .favorite_rpm()
+                .and_then(|(_, from_level)| from_level.then_some(app.settings().favorite_level));
             if let Some(changes) =
                 v17::observe(app.link_mut(), favorite_level, &mut self.favorite_level)
             {
-                if changes.favorite {
-                    calibration::apply_favorite(app.controller_mut(), &changes.values);
-                }
                 if changes.levels {
                     calibration::apply_levels(app.controller_mut(), &changes.values);
                 }

@@ -22,8 +22,6 @@ pub struct Outputs {
     pub ask: Option<particle_diagnostics::Packet>,
     /// The ionizer, on Elite its plasma stage.
     pub ionizer: bool,
-    /// The Elite's motor may turn. Low from an open contact on.
-    pub release: bool,
     /// UV lamp of the Elite.
     pub uv: bool,
     /// A tone that starts now.

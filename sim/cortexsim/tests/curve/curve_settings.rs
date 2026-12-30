@@ -6,7 +6,7 @@ use crate::harness::{
     image::{slot_with, slot_with_clean_air, slot_with_host},
     profile::FIRST_START_MS,
     sim::{MiioLink, SlotSim},
-    unit::{Unit, both},
+    unit::{both, Unit},
 };
 
 fn fields(s: &mut impl MiioLink) -> Vec<String> {
@@ -237,5 +237,50 @@ pub fn v17_keeps_individual_speed_writes_until_the_table_is_valid() {
         s.clock(),
         150,
         "repair did not enable the stored calibration"
+    );
+}
+
+pub fn v17_favorite_batch_applies_writes_in_wire_order() {
+    let mut s = slot_with(|options| options.after_reset = AfterReset::Boot);
+    s.establish();
+    s.run(FIRST_START_MS);
+    s.change(10, 10, "4");
+    assert_eq!(s.get(10, 10), "4");
+
+    assert_eq!(
+        s.ask("down set_properties 10 10 3 10 7 1001"),
+        "result 10 10 0 10 7 0"
+    );
+    let custom = (s.get(10, 7), s.get(10, 10));
+
+    s.change(10, 10, "3");
+    let explicit_level = (s.get(10, 7), s.get(10, 10));
+
+    s.change(10, 10, "4");
+    assert_eq!(
+        s.ask("down set_properties 10 7 1001 10 10 3"),
+        "result 10 7 0 10 10 0"
+    );
+    let reversed = (s.get(10, 7), s.get(10, 10));
+
+    s.change(10, 10, "4");
+    assert_eq!(
+        s.ask("down set_properties 10 10 3 10 7 1001"),
+        "result 10 10 0 10 7 0"
+    );
+    s.run(2_000);
+    let sys = &s.b.mcu.sys;
+    sys.p.probe_write(sys, 0xE000_ED0C, 4, 0x05FA_0004);
+    s.run(FIRST_START_MS);
+    assert_eq!(s.b.reset_log.len(), 1);
+    s.establish();
+    let restored = (s.get(10, 7), s.get(10, 10));
+
+    assert_eq!(
+        [custom, explicit_level, reversed, restored].map(|(rpm, index)| format!("{rpm}:{index}")),
+        // The wire exposes a valid preset instead of the internal sentinel
+        // for an unlisted speed. Only the RPM survives reset, not that preset.
+        ["1001:3", "1200:3", "1200:3", "1001:0"],
+        "Favorite RPM:index after forward batch, explicit level, reverse batch, and reboot"
     );
 }

@@ -87,6 +87,11 @@ Sleep to 600 RPM, then writes 1301 RPM ahead of a fixed 1300 RPM level.
 At zero PM2.5 it checks 150 Hz before reset, 97 Hz after reset and 150 Hz
 after correcting the first level to 1299 RPM.
 
+The last accepted edit of Favorite in a single SET batch wins. A preset
+(`10:10`) selects its listed RPM. A subsequent custom speed (`10:7`) replaces
+it, including after restart. The stored word is the nominal RPM. Read
+`10:7` for the exact value because `10:10` always returns a valid preset.
+
 ## 3. 3H aliases
 
 | Alias | Address | Slot | Overlaps |

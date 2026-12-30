@@ -158,11 +158,14 @@ impl HostLink {
                     return code::UNKNOWN;
                 };
                 *slot = value.unsigned_abs();
-                if usize::from(piid) == eeprom_values::SPEED_FAVORITE + 1
-                    && let Some(level) = eeprom_values::favorite_index(value.unsigned_abs())
-                {
-                    // A listed speed is also that favorite level.
-                    let _ = ctl.apply(Request::SetFavoriteLevel(level));
+                if usize::from(piid) == eeprom_values::SPEED_FAVORITE + 1 {
+                    // Both properties edit the same preference. A custom RPM
+                    // supersedes any preset earlier in this very batch.
+                    if let Some(level) = eeprom_values::favorite_index(*slot) {
+                        let _ = ctl.apply(Request::SetFavoriteLevel(level));
+                    } else {
+                        ctl.set_calibrated_favorite(values.favorite_demand());
+                    }
                 }
             }
             (13, 6) if EepromValues::aqi_good_ok(value) => values.aqi_good = value.unsigned_abs(),

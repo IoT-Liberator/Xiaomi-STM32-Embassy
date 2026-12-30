@@ -39,7 +39,6 @@ pub(super) fn load(image: &[u8]) -> Option<EepromValues> {
 pub(super) struct Changes {
     pub values: EepromValues,
     pub levels: bool,
-    pub favorite: bool,
     pub filter_max: bool,
 }
 
@@ -47,15 +46,17 @@ pub(super) struct Changes {
 /// The filter account maintains the running statistics independently.
 pub(super) fn observe(
     link: &mut HostLink,
-    favorite_level: u8,
-    favorite_seen: &mut u8,
+    favorite_level: Option<u8>,
+    favorite_seen: &mut Option<u8>,
 ) -> Option<Changes> {
     let mut changed = link.take_eeprom_values_changed();
     let values = link.eeprom_values_mut()?;
     if favorite_level != *favorite_seen {
         *favorite_seen = favorite_level;
-        if let Some(&rpm) =
-            link_service::eeprom_values::FAVORITE_RPM.get(usize::from(*favorite_seen))
+        // An explicit RPM belongs to the v17 record. Only a selected
+        // preset can replace it with a level from the local controller.
+        if let Some(level) = favorite_level
+            && let Some(&rpm) = link_service::eeprom_values::FAVORITE_RPM.get(usize::from(level))
         {
             changed |= values.speeds[link_service::eeprom_values::SPEED_FAVORITE] != rpm;
             values.speeds[link_service::eeprom_values::SPEED_FAVORITE] = rpm;
@@ -82,7 +83,7 @@ pub(super) fn observe(
     for (i, rpm) in values.level_speeds().into_iter().enumerate() {
         levels |= want_v17(Cell::level_speed(i), rpm);
     }
-    let favorite = want_v17(Cell::FAVORITE_SPEED, values.favorite_rpm());
+    want_v17(Cell::FAVORITE_SPEED, values.favorite_rpm());
     let filter_max = want_v17(Cell::FILTER_MAX, values.filter_max_h);
     want_v17(Cell::AQI_GOOD, values.aqi_good);
     want_v17(Cell::APP_EXTRA, word(values.app_extra));
@@ -94,7 +95,6 @@ pub(super) fn observe(
     Some(Changes {
         values,
         levels,
-        favorite,
         filter_max,
     })
 }
