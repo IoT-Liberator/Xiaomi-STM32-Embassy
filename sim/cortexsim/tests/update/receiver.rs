@@ -22,12 +22,15 @@ struct Unit {
 }
 
 fn crc16(data: &[u8]) -> u16 {
-    data.iter().fold(0, |crc, byte| (0..8).fold(crc ^ u16::from(*byte) << 8, |c, _| c << 1 ^ (c >> 15) * 0x1021))
+    data.iter().fold(0, |crc, byte| {
+        let word = crc ^ (u16::from(*byte) << 8);
+        (0..8).fold(word, |c, _| (c << 1) ^ ((c >> 15) * 0x1021))
+    })
 }
 
 /// A file with that much made-up code.
 fn file(code: usize) -> Vec<u8> {
-    let mut app: Vec<u8> = (0..code).map(|i| (i * 31 >> 3) as u8).collect();
+    let mut app: Vec<u8> = (0..code).map(|i| ((i * 31) >> 3) as u8).collect();
     app[..4].copy_from_slice(&0x2000_1000u32.to_le_bytes());
     app[4..8].copy_from_slice(&(OWN + 0x101).to_le_bytes());
     let mut f = [crc32(&app), code as u32].iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();

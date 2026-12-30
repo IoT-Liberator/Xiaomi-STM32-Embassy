@@ -20,6 +20,8 @@ crate::scenarios! { [mb3] {
     slot_flag::miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets,
     slot_flag::an_update_works_for_a_host_that_never_probed_service_91,
     slot_flag::the_stopped_fan_wakes_the_update_without_more_host_traffic,
+    handover::quiet_feedback_allows_handover_without_the_host,
+    handover::continuing_feedback_delays_handover_until_the_deadline,
     handover::a_stop_during_the_hand_over_does_not_count,
 } }
 
@@ -37,5 +39,7 @@ crate::scenarios! { [meb1] {
 crate::scenarios! { [mb5, vb4, za1] {
     page_mark::the_unit_gives_way_to_its_loader_on_request_or_after_failed_starts,
     page_mark::radio_silence_never_marks_a_page_for_the_loader,
+    handover::quiet_feedback_allows_handover_without_the_host,
+    handover::continuing_feedback_delays_handover_until_the_deadline,
     handover::a_stop_during_the_hand_over_does_not_count,
 } }

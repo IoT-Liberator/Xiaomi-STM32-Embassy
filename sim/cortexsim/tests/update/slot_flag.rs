@@ -101,7 +101,8 @@ pub fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     for a in OUTSIDE {
         assert_eq!(s.read8(a), 0x5A, "flash outside the flag sector changed");
     }
-    flash.check(&s.b.mcu, &[FLAG..SECTOR2_END + 1]);
+    let flag_sector = FLAG..SECTOR2_END + 1;
+    flash.check(&s.b.mcu, std::slice::from_ref(&flag_sector));
     assert_eq!(
         s.b.ee.borrow().data_writes,
         writes,

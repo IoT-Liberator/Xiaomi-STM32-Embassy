@@ -1,6 +1,7 @@
-Board: mb3
+Board: mb3 mb5 vb4 za1
 Suite: update
-Fails: {board}::the_stopped_fan_wakes_the_update_without_more_host_traffic: standstill ignored until the host timeout
+Fails: mb3::the_stopped_fan_wakes_the_update_without_more_host_traffic: standstill ignored until the host timeout
+Fails: {board}::quiet_feedback_allows_handover_without_the_host: standstill ignored until the host timeout
 
 --- a/mcu/apps/purifier/src/lib.rs
 +++ b/mcu/apps/purifier/src/lib.rs

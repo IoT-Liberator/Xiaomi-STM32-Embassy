@@ -68,7 +68,8 @@ pub fn the_unit_gives_way_to_its_loader_on_request_or_after_failed_starts() {
             (0xA500_0000 | (page - 4), first),
             "{id}: nothing else"
         );
-        flash.check(&u.transfer().mcu, &[page..page + 0x800]);
+        let mark_page = page..page + 0x800;
+        flash.check(&u.transfer().mcu, std::slice::from_ref(&mark_page));
         if let Some(before) = writes {
             let b = u.transfer();
             assert_eq!(
