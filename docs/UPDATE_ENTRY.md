@@ -20,12 +20,13 @@ the OLED receiver. [Startup from the loader](HANDOFF.md) runs in the opposite di
 | Elite | The MCU erases the upper half of its flash, takes the file by XMODEM, checks it, writes a mark and [resets](#elite). |
 | 3C and 4 Lite | All three [request forms](../sim/cortexsim/tests/segmented/operation.rs) return `error "command error" -5001`. The current fan command stays in effect. The MCU writes no loader mark and accepts no file. |
 
-The [handoff scenarios](../sim/cortexsim/tests/update/handover.rs) observe
-the transfer of control on 3H, 4, 4 Pro and Smartmi before any flash erase.
-They check both quiet feedback with no further radio replies and a rotor
-that continues to report movement up to the deadline. The application
-records the transfer before resetting, so reset time alone would include
-flash latency.
+The [handoff scenarios](../sim/cortexsim/tests/update/handover.rs) sample
+the `HAND_OVER` marker every millisecond on 3H, 4, 4 Pro and Smartmi.
+The application records it with interrupts masked before starting the
+flash erase. The tests cover quiet feedback with no further radio replies
+and a rotor that keeps reporting movement up to the deadline. They time
+entry into the handoff routine. Reset time would include flash latency.
+Running the actual loader requires a separate test.
 
 The [percentage screen](UI_GALLERY.md#update-progress) shows progress for
 a separate ESP32 update. The OLED shows no percentage during an MCU transfer.
