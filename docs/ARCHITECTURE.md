@@ -175,16 +175,23 @@ for board in mb4 mb4a rmb1; do
     cargo xtask pack --board "$board"
     cargo xtask size --board "$board"
 done
+```
+
+In the same shell, select the three transfers and use the test harness
+at `e3f7013bae4fe865555aa4302dc05dc6b281b4c4` for both runs. Set
+`HARNESS_ROOT` to that checkout's absolute path. Its [flood test](../sim/cortexsim/tests/segmented/motor.rs)
+requires all 32 GET values in addition to the contact cutoff.
+
+```sh
 export PEMU_MB4_PACK="$PWD/target/pack/mb4.bin"
 export PEMU_MB4A_PACK="$PWD/target/pack/mb4a.bin"
 export PEMU_RMB1_PACK="$PWD/target/pack/rmb1.bin"
-cargo test --locked --release --manifest-path ../sim/cortexsim/Cargo.toml \
-    --test segmented -- --nocapture air::mb4 air::rmb1 motor::contact_during_uart_flood
+cargo test --locked --release --manifest-path "$HARNESS_ROOT/sim/cortexsim/Cargo.toml" \
+    --test segmented -- --nocapture air::capacity_under_load:: motor::contact_during_uart_flood::
 ```
 
-The [GET assertion](../sim/cortexsim/tests/segmented/motor.rs) now checks
-the full reply in the flood test. Use that test with both sets of transfers
-to observe the missing reply. A failed capacity run exits before the normal
+The forced-recalculation run should fail on all three profiles.
+A failed capacity run exits before the normal
 stack report. The partial observations above required reading the same
 painted words at the failed request.
 
