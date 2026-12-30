@@ -11,6 +11,7 @@ mod harness;
 
 mod handover;
 mod page_mark;
+mod radio_progress;
 mod receiver;
 mod slot_flag;
 

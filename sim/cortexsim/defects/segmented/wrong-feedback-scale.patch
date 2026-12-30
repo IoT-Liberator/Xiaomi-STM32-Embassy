@@ -1,0 +1,11 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: motor::feedback_window::{board}: incorrect tachometer scale
+
+--- a/mcu/apps/purifier/src/miot/telemetry.rs
++++ b/mcu/apps/purifier/src/miot/telemetry.rs
+@@ -36,3 +36,3 @@
+             country: 0,
+-            meter: RpmMeter::new(15),
++            meter: RpmMeter::new(14),
+             rpm: 0,

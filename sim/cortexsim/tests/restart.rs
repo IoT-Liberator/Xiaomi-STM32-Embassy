@@ -3,7 +3,7 @@
 //! or a stall latched. The third stop lasts until a power cycle. There is
 //! no loader here. A reset enters the application directly.
 //!
-//! `fault_stop.rs` has the 3H's stop itself, `four_pro.rs` the failed starts of the 4 Pro,
+//! `fault_stop.rs` covers the stop itself, `transfer_boot.rs` the backup registers,
 //! `update/handover.rs` and `update/page_mark.rs` the way into a loader, and
 //! `main_loop_timing.rs` the effect of a stalled task on motor timing.
 
@@ -14,6 +14,8 @@ mod contact_stop;
 mod saved_settings;
 #[path = "restart/factory_reset.rs"]
 mod factory_reset;
+#[path = "restart/prefix_settings.rs"]
+mod prefix_settings;
 #[path = "restart/erased_settings.rs"]
 mod erased_settings;
 
@@ -21,6 +23,9 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     contact_stop::a_contact_edge_before_the_motor_tick_survives_reset,
     contact_stop::an_unwritable_eeprom_cannot_revive_a_cancelled_request,
     erased_settings::a_first_explicit_setting_survives_a_cold_boot,
+    prefix_settings::unstable_reads_cannot_restore_an_unverified_power_request,
+    prefix_settings::local_controls_and_contact_protection_survive_unreadable_storage,
+    prefix_settings::repeated_confirmed_settings_do_not_rewrite_the_eeprom,
 } }
 
 use harness::unit::{MiioLink, Transfer, Slot, Unit, both};

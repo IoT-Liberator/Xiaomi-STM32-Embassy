@@ -1,0 +1,15 @@
+Board: mb3 meb1 mb5 vb4 za1
+Suite: particles
+Fails: cooperative_auto::{board}::split_masses_share_only_their_overlapping_lifetimes: wrong effective reading
+
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: air::coarse::{board}: wrong coarse source
+
+--- a/mcu/crates/external-air/src/source.rs
++++ b/mcu/crates/external-air/src/source.rs
+@@ -67,3 +67,3 @@
+         Reading {
+-            value: i32::from(CoarseIndex::from_pair(fine.value as u16, total.value as u16).get()),
++            value: i32::from(CoarseIndex::from_pair(0, total.value as u16).get()),
+             age_ms: fine.age_ms.max(total.age_ms),

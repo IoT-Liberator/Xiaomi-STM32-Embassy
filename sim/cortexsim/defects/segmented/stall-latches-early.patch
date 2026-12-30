@@ -1,0 +1,11 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: motor::stall_at_startup::{board}: premature stall latch
+
+--- a/mcu/apps/purifier/src/polled_inputs.rs
++++ b/mcu/apps/purifier/src/polled_inputs.rs
+@@ -186,3 +186,3 @@
+         spinup_grace_ms: 0,
+-        stall_window_ms: 6001,
++        stall_window_ms: 5001,
+         max_retries: 0,

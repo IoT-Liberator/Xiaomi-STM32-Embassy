@@ -1,6 +1,6 @@
-Board: mb5
+Board: mb3 meb1 mb5 vb4 za1
 Suite: curve
-Fails: mb5::auto_uses_fresh_samples_then_the_minute_mean: mb5: the default curve did not use fresh particles before the mean
+Fails: {board}::auto_uses_fresh_samples_then_the_minute_mean: {board}: the default curve did not use fresh particles before the mean
 
 --- a/mcu/crates/purifier-runtime/src/curve_run.rs
 +++ b/mcu/crates/purifier-runtime/src/curve_run.rs

@@ -122,14 +122,14 @@ are preserved. An original controller can restore its own saved power request.
 
 ## Deliberate defects
 
-From `mcu/`, run `cargo xtask sim-defects --segmented` to reproduce
-the segment panel CI job. The [runner](../../../../mcu/xtask/src/defects/segmented.rs)
-first requires a passing scenario on every unmodified profile. It then
-builds the ELF from an isolated copy with one defect at a time. The
-[panel patches](../../defects/segmented/) disable the SysTick interrupt, the contact stop or
-the reaction to lost feedback. The [checksum patch](../../defects/pm-checksum-ignored.patch)
-also runs on the five OLED controllers. All three profiles must fail at
-the named assertion for each defect. A build error cannot satisfy the test.
+From `mcu/`, run `cargo xtask sim-defects --segmented` for the three polled profiles.
+The [common runner](../../../../mcu/xtask/src/defects.rs) tests each selected assertion
+on the unmodified ELF before injecting one change at a time into an isolated copy.
+CI divides this work into four shards. The [panel patches](../../defects/segmented/)
+exercise the SysTick stop, contact, tachometer, restart latch, key scanning and EEPROM.
+The [particle](../../defects/cubic-wrong-wake.patch) and
+[cooperative Auto](../../defects/external-expiry-ignored.patch) patches are shared with OLED.
+Each defect must trigger its own assertion. A build error cannot satisfy the test.
 Only the unmodified workspace can pack transfers. The fault runner uses ELFs.
 
 ## Limits

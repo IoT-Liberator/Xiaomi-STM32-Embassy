@@ -1,0 +1,11 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: panel::debounce::{board}: short press started motor
+
+--- a/mcu/apps/purifier/src/segment_keys.rs
++++ b/mcu/apps/purifier/src/segment_keys.rs
+@@ -36,3 +36,3 @@
+                 let elapsed = now_ms.saturating_sub(start);
+-                if elapsed >= 30 {
++                if elapsed >= 1 {
+                     accepted |= self.release(index, elapsed);

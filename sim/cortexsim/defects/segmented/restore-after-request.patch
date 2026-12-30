@@ -1,0 +1,11 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: storage::boot_race::{board}: live setting overwritten on boot
+
+--- a/mcu/crates/purifier-storage/src/segmented.rs
++++ b/mcu/crates/purifier-storage/src/segmented.rs
+@@ -261,3 +261,3 @@
+             Phase::Restore => {
+-                if !port.can_restore() {
++                if false && !port.can_restore() {
+                     self.skip_preferences(false);

@@ -29,7 +29,8 @@ cargo xtask sim --board meb1          # or mb5, vb4, za1
 cargo xtask sim --board mb4           # or mb4a, rmb1
 cargo xtask sim --board vb4 door      # only the scenarios with this word in their name
 cargo xtask sim --suite restart       # only this test file
-cargo xtask sim-defects               # or --only NAME, --shard 1/8
+cargo xtask sim-defects               # OLED, or --only NAME, --shard 1/8
+cargo xtask sim-defects --segmented   # segment panels, or --only NAME, --shard 1/4
 ```
 
 `xtask` packs the image of the board, prints its SHA-256 and runs the scenarios on
@@ -84,7 +85,7 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 | [Panel](tests/display.rs), [keys](tests/key_sampling.rs), [gestures](tests/gestures.rs), [buzzer](tests/buzzer.rs) | [Pixel comparisons](../golden/ui/), brightness, panel startup, local fault recovery, lock, buzzer at fault and update entry, network reset |
 | [Loader flag](tests/update/slot_flag.rs), [flash mark](tests/update/page_mark.rs), [update handoff](tests/update/handover.rs) | Stop before update, marker or flag, reset and recovery when the handoff stalls |
 | [Elite file receiver](tests/update/receiver.rs) | Whole, damaged, interrupted and repeated transfers, with the marker only after a complete valid image |
-| [4 Pro peripherals](tests/four_pro.rs) | Wi-Fi supply, tone sequence, watchdog and inherited RAM state |
+| [Transfer boot](tests/transfer_boot.rs) | Watchdog, inherited RAM, failed-start records and loader handover on transfer boards, plus the 4 Pro Wi-Fi supply |
 
 Faults enter from outside the firmware. The [slot handoff](tests/harness/handoff.rs)
 uses a synthetic jump and known register state. These application scenarios run
@@ -94,14 +95,20 @@ the ESP32](../../docs/END_TO_END_SIMULATION.md) runs in the companion repository
 
 ## Deliberate defects
 
-Each file in [`defects/`](defects/) is a patch with one defect. Its header names
-one or more boards, the suite (a file in `tests/`), and the scenarios that must fail, by their
-function names, each with the message it must fail with. A shared patch runs once per listed board.
-`{board}` in a scenario or message expands to its board id. Shards use separate working directories.
-`sim-defects` uses Git and `patch` to copy tracked MCU sources into
-`target/defects`, apply the patch and build a separate ELF. The selected
-scenarios run from the ELF without packing a transfer. They
-must pass without the defect first. A name that no scenario has, another failure or a setup
-error does not count. A patch that does not apply stops the run. The copy is
-marked, and `pack` refuses it.
+Each file in [`defects/`](defects/) or its [panel subdirectory](defects/segmented/)
+introduces one regression. A `Board:` line lists the affected profiles. `Suite:` identifies
+the test file. Each `Fails:` line identifies a scenario and a distinctive part of its
+assertion message. In either field `{board}` expands to the profile ID. A common
+defect can name [different suites](defects/cubic-wrong-wake.patch) for OLED and segment
+panels in separate blocks. It runs once per profile, independently of how many
+scenarios witness the failure.
+
+The [runner](../../mcu/xtask/src/defects.rs) uses Git and GNU `patch` to copy tracked
+MCU sources into isolated directories below `target/`. Each shard builds an unmodified
+ELF per selected profile and checks the named scenarios before applying any patch.
+It then rebuilds with one defect at a time. Every named assertion must fail for the
+specified reason. A stale patch, a compile error or a different failure fails the job.
+The copy is marked and `pack` refuses it. Regular profile jobs run the complete
+scenarios against packed files.
+
 `--only` accepts comma-separated names and cannot be combined with `--shard`.

@@ -76,8 +76,12 @@ jobs:
           BATCH: ${{ matrix.batch }}
 
   segmented:
-    name: CortexSim segment panel defects
+    name: CortexSim segment panel defects ${{ matrix.shard }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: mcu
@@ -87,4 +91,4 @@ jobs:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
       - run: rustup target add thumbv6m-none-eabi
-      - run: cargo xtask sim-defects --segmented
+      - run: cargo xtask sim-defects --segmented --shard "${{ matrix.shard }}/4"

@@ -21,7 +21,6 @@ const SUITES: &[(&str, &[Board])] = &[
     ("events", &[Mb3]),
     ("fault_stop", &Board::ALL),
     ("filter", &Board::ALL),
-    ("four_pro", &[Vb4]),
     ("functions", &Board::ALL),
     ("gestures", &[Mb3]),
     ("handoff", &[Mb3]),
@@ -36,6 +35,7 @@ const SUITES: &[(&str, &[Board])] = &[
     ("smoke", &[Mb3]),
     ("startup", &Board::ALL),
     ("supervisor_deadline", &Board::ALL),
+    ("transfer_boot", &[Meb1, Mb5, Vb4, Za1]),
     ("update", &Board::ALL),
 ];
 

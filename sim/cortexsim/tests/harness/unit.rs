@@ -137,9 +137,14 @@ impl Unit {
     /// GPIO and flash fixtures supplied by the transfer model.
     #[track_caller]
     pub fn transfer(&mut self) -> &mut ProductBoard {
+        &mut self.transfer_sim().b
+    }
+
+    #[track_caller]
+    pub(super) fn transfer_sim(&mut self) -> &mut TransferSim {
         match &mut self.board {
             Slot(_) => panic!("this scenario needs a transfer image"),
-            Transfer(s) => &mut s.b,
+            Transfer(s) => s,
         }
     }
 
@@ -190,11 +195,7 @@ impl Unit {
                     s.b.set_touch(down);
                     s.b.set_button(down);
                 }
-                Transfer(s) if s.b.touch.is_some() => s.b.set_touch(if down { 6 } else { 0 }),
-                Transfer(s) => {
-                    s.b.set_key(0, down);
-                    s.b.set_key(1, down);
-                }
+                Transfer(s) => s.press_mask(if down { s.panel().pair } else { 0 }),
             }
             self.run(if down { ms } else { 1500 });
         }
@@ -227,9 +228,10 @@ impl Unit {
             let read = |at| b.mcu.sys.p.probe_read(&b.mcu.sys, at, 4);
             match id {
                 "mb3" => b.mcu.mem.read32(0x2003_FFF0),
-                // Backup registers 8 and 9 of the F4 count from 0, 9 and 10 of the GD32 from 1.
-                "meb1" => read(0x4000_2870) << 16 | read(0x4000_2874),
-                _ => read(0x4000_6C24) << 16 | read(0x4000_6C28),
+                _ => {
+                    let [high, low] = super::profile::attempt_registers(id).map(read);
+                    high << 16 | low
+                }
             }
         });
         let count = word >> 8 & 0xFF;

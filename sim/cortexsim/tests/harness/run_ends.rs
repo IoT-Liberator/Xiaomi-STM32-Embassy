@@ -12,6 +12,14 @@ pub enum End {
     Fault,
     /// The panic handler.
     Panic,
+    /// The same panic, while the interrupted motor task owns the fan.
+    SupervisorPanic,
+    /// The window watchdog line has no handler on any transfer board.
+    UnhandledIrq,
+    /// The motor executor hangs while the independent deadline remains armed.
+    SupervisorStall,
+    /// Thread mode hangs with only the deadline interrupt unmasked.
+    SectionStall,
     /// The main loop stops, interrupts go on.
     Hang,
     /// It stops with all interrupts masked: only the watchdog is left.
@@ -23,6 +31,15 @@ pub enum End {
 }
 
 impl Unit {
+    /// Leave a deliberately damaged backup record for the next stop.
+    pub fn damage_attempt_record(&mut self) {
+        assert_eq!(self.failed_starts(), Some(0));
+        let high = super::profile::attempt_registers(self.id)[0];
+        let sys = self.transfer().mcu.sys.clone();
+        sys.p.probe_write(&sys, high, 4, 0);
+        assert_eq!(self.failed_starts(), None);
+    }
+
     /// Whether the fan stood meanwhile.
     pub fn end(&mut self, how: End) -> bool {
         let mut stopped = false;
@@ -30,7 +47,13 @@ impl Unit {
             End::Fault => {
                 both!(self, b => b.mcu.cpu.raise_sync(&b.mcu.sys, &mut b.mcu.mem, HARD_FAULT));
             }
-            End::Panic => {
+            End::UnhandledIrq => {
+                let sys = self.transfer().mcu.sys.clone();
+                assert_eq!(sys.p.probe_read(&sys, 0xe000_e100, 4) & 1, 0);
+                sys.p.probe_write(&sys, 0xe000_e200, 4, 1);
+                sys.p.probe_write(&sys, 0xe000_e100, 4, 1);
+            }
+            End::Panic | End::SupervisorPanic => {
                 // `None.expect("test")`, with the words it wants in unused RAM.
                 let at = SPARE_RAM;
                 let panic = both!(self, b => {
@@ -40,11 +63,20 @@ impl Unit {
                     let find = |t: &str| b.elf.symbols.iter().find(|s| s.2.contains(t)).map(|s| s.0);
                     find("option13expect_failed").or_else(|| find("option::expect_failed")).or_else(|| find("rust_begin_unwind")).expect("the panic")
                 });
-                self.go_to(panic);
+                let level = match how {
+                    End::SupervisorPanic => 16 + self.expected().motor_irq,
+                    _ => 0,
+                };
+                self.go_to_from(level, panic);
+                assert_eq!(both!(self, b => b.mcu.cpu.ipsr & 0x1ff), level);
                 both!(self, b => (b.mcu.cpu.regs.r[0], b.mcu.cpu.regs.r[1], b.mcu.cpu.regs.r[2]) = (at, 4, at + 8));
             }
             End::Hang => self.hang(),
-            End::Late => {
+            End::SectionStall => {
+                self.hang();
+                both!(self, b => b.mcu.cpu.regs.basepri = 0x10);
+            }
+            End::Late | End::SupervisorStall => {
                 let level = 16 + self.expected().motor_irq;
                 let at = self.endless_loop();
                 let back = self.go_to_from(level, at);
@@ -53,6 +85,9 @@ impl Unit {
                     level,
                     "motor task did not run"
                 );
+                if how == End::SupervisorStall {
+                    return stopped;
+                }
                 let resets = self.resets();
                 for _ in 0..40 {
                     self.run(10);

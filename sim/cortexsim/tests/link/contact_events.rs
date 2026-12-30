@@ -84,3 +84,37 @@ pub fn an_unanswered_contact_event_gets_three_attempts() {
         assert_eq!(u.clock(), 0);
     }
 }
+
+/// A sustained opening is one event, even when it outlasts many polls.
+/// A subsequent edge must get a fresh delivery, including on the upper lid.
+pub fn a_sustained_contact_is_reported_once_and_rearms_after_closing() {
+    for &contact in Contact::fitted() {
+        let mut u = Unit::new(Default::default());
+        let event = opening(contact);
+        u.on();
+        let since = u.now_ms();
+        // The OEM contract reports openings while powered. The first
+        // contact cancels power. Verify silence on the next edge, then
+        // request power again and require a second notification.
+        for (start, n) in [(false, 1), (false, 1), (true, 2)] {
+            if start {
+                u.on();
+            }
+            contact.set(&mut u, true);
+            u.run(1500);
+            assert_eq!(u.clock(), 0);
+            count(&mut u, since, event, n);
+            if matches!(u.id, "mb5" | "vb4") {
+                assert_eq!(u.get(9, 6), (contact == Contact::Door).to_string());
+            }
+            contact.set(&mut u, false);
+            u.run(1500);
+            count(&mut u, since, event, n);
+            assert_eq!(u.get(2, 1), "false");
+            if matches!(u.id, "mb5" | "vb4") {
+                assert_eq!(u.get(9, 6), "false");
+            }
+        }
+        assert_eq!(u.resets(), 0);
+    }
+}

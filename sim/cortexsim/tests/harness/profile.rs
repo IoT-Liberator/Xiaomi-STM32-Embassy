@@ -81,6 +81,7 @@ pub struct Expected {
     pub cleaned_air: [Property; 2],
     pub speed_per_hz: u32,
     pub sleep_cap_one: i32,
+    pub top_favorite: u8,
     auto: [i32; 6],
 }
 
@@ -98,6 +99,7 @@ pub fn expected(id: &str) -> Expected {
             cleaned_air: [(13, 1), (13, 2)],
             speed_per_hz: 1,
             sleep_cap_one: 192,
+            top_favorite: 14,
             auto: [97, 251, 340, 376, 430, 537],
         },
         Hardware::Meb1 => Expected {
@@ -110,6 +112,7 @@ pub fn expected(id: &str) -> Expected {
             cleaned_air: [(11, 1), (11, 2)],
             speed_per_hz: 4,
             sleep_cap_one: 900,
+            top_favorite: 14,
             auto: [470, 900, 1150, 1250, 1400, 1700],
         },
         Hardware::Mb5 => Expected {
@@ -122,6 +125,7 @@ pub fn expected(id: &str) -> Expected {
             cleaned_air: [(11, 1), (11, 2)],
             speed_per_hz: 4,
             sleep_cap_one: 900,
+            top_favorite: 11,
             auto: [450, 992, 1307, 1433, 1622, 2000],
         },
         Hardware::Vb4 => Expected {
@@ -134,6 +138,7 @@ pub fn expected(id: &str) -> Expected {
             cleaned_air: [(11, 1), (11, 2)],
             speed_per_hz: 4,
             sleep_cap_one: 860,
+            top_favorite: 11,
             auto: [490, 896, 1131, 1226, 1367, 1650],
         },
         Hardware::Za1 => Expected {
@@ -146,6 +151,7 @@ pub fn expected(id: &str) -> Expected {
             cleaned_air: [(13, 1), (13, 2)],
             speed_per_hz: 4,
             sleep_cap_one: 640,
+            top_favorite: 14,
             auto: [420, 1025, 1376, 1517, 1728, 2150],
         },
     }
@@ -185,7 +191,22 @@ impl Unit {
     }
 
     pub fn ids(&self) -> Ids {
-        match self.expected().ids {
+        self.expected().ids()
+    }
+}
+
+impl Expected {
+    /// Transfer motors share the endpoints of Auto and Favorite.
+    pub fn favorite_limits(&self) -> (u32, u32) {
+        assert!(
+            !matches!(self.ids, Properties::Slot),
+            "calibrated slot clock"
+        );
+        (self.auto[0] as u32 / self.speed_per_hz, self.auto[5] as u32)
+    }
+
+    pub fn ids(&self) -> Ids {
+        match self.ids {
             Properties::Slot => Ids {
                 power: (2, 2),
                 mode: (2, 5),
@@ -245,4 +266,30 @@ pub mod hz {
     pub const LOWEST: u32 = 97;
     /// Manual levels 1 to 3.
     pub const MANUAL: [u32; 3] = [192, 400, 475];
+}
+
+/// The page with the loader's mark and the first word of the application.
+pub fn page_mark(id: &str) -> (u32, u32) {
+    match id {
+        "mb5" | "vb4" => (0x0800_7800, 0x0800_8000),
+        "za1" => (0x0807_F800, 0x0800_2000),
+        _ => panic!("{id} has no such mark"),
+    }
+}
+
+/// The transfer targets retain the count in backup registers, independent of SRAM.
+/// STM32F4 counts from register 0, GD32 from register 1.
+pub fn attempt_registers(id: &str) -> [u32; 2] {
+    match id {
+        "meb1" => [0x4000_2870, 0x4000_2874],
+        "mb5" | "vb4" | "za1" => [0x4000_6C24, 0x4000_6C28],
+        _ => panic!("{id} has no backup-register attempt record"),
+    }
+}
+
+pub fn watchdog(id: &str) -> &'static str {
+    match id {
+        "meb1" | "mb3" => "IWDG",
+        _ => "FWDGT",
+    }
 }

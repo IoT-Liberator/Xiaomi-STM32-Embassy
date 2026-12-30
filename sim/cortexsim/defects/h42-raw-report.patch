@@ -1,0 +1,15 @@
+Board: mb3 meb1 mb5 vb4 za1
+Suite: particles
+Fails: h42_range_and_length_follow_the_wire_contract: H42 raw 300
+
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: h42_range_and_length_follow_the_wire_contract::{board}: H42 raw 300
+
+--- a/mcu/crates/drivers/pms/src/lib.rs
++++ b/mcu/crates/drivers/pms/src/lib.rs
+@@ -141,3 +141,3 @@
+         match self.kind {
+-            Kind::H42 if self.pm25() >= 2 => stock_h42(self.pm25()).min(REPORTED_MAX),
++            Kind::H42 if self.pm25() >= 2 => self.pm25().min(REPORTED_MAX),
+             _ => self.pm25(),

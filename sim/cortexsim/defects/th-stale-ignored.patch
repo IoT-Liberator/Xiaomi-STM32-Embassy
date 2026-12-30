@@ -2,6 +2,10 @@ Board: mb3
 Suite: climate
 Fails: a_silent_sensor_is_reported_as_no_reading_and_as_a_fault: reading kept after the sensor went silent
 
+Board: meb1 mb5 vb4 za1
+Suite: sensor_bus
+Fails: {board}::a_silent_climate_sensor_raises_and_clears_the_fault: stale climate values
+
 --- a/mcu/crates/purifier-runtime/src/fresh_readings.rs
 +++ b/mcu/crates/purifier-runtime/src/fresh_readings.rs
 @@ -55,7 +55,7 @@

@@ -1,10 +1,13 @@
 //! Key acknowledgement waveforms and buzzer behavior at fault and update entry.
 
 mod harness;
+#[path = "buzzer/chimes.rs"]
+mod chimes;
 #[path = "buzzer/fixed_pitch.rs"]
 mod mb3;
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
+    chimes::plays_its_chimes_and_the_shared_acknowledgement,
     transfer::a_mode_key_uses_one_shared_acknowledgement_when_enabled,
     transfer::a_fault_silences_a_running_tone_without_a_reset,
     transfer::an_update_uses_the_board_tone_then_falls_silent,
@@ -18,17 +21,7 @@ mod transfer {
     };
 
     fn tap_mode(u: &mut Unit) {
-        match u.id {
-            "meb1" => u.transfer().set_touch(2),
-            "za1" => u.transfer().set_key(0, true),
-            _ => u.transfer().set_key(1, true),
-        }
-        u.run(100);
-        match u.id {
-            "meb1" => u.transfer().set_touch(0),
-            "za1" => u.transfer().set_key(0, false),
-            _ => u.transfer().set_key(1, false),
-        }
+        u.press_and_release(u.panel().mode, 100);
         u.run(1300);
     }
 
@@ -97,7 +90,11 @@ mod transfer {
         let start = u.transfer().now_ps();
         tap_mode(&mut u);
         assert_ne!(u.get(ids.mode.0, ids.mode.1), mode, "muted mode key missed");
-        assert_eq!(buzzer.borrow().toggling_ps(start, u.transfer().now_ps()), 0);
+        assert_eq!(
+            buzzer.borrow().toggling_ps(start, u.transfer().now_ps()),
+            0,
+            "chirp despite disabled setting"
+        );
     }
 
     /// With a damaged record the fault path must halt. Otherwise resetting
@@ -105,15 +102,8 @@ mod transfer {
     pub fn a_fault_silences_a_running_tone_without_a_reset() {
         let mut u = Unit::running();
         assert_eq!(u.get(91, 1), "1");
-        assert_eq!(u.failed_starts(), Some(0));
-        let high = if u.id == "meb1" {
-            0x4000_2870
-        } else {
-            0x4000_6c24
-        };
+        u.damage_attempt_record();
         let sys = u.transfer().mcu.sys.clone();
-        sys.p.probe_write(&sys, high, 4, 0);
-        assert_eq!(u.failed_starts(), None);
         u.change(91, 21, "3");
         for _ in 0..100 {
             if u.transfer().buzzer.borrow().toggling() {

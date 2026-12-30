@@ -20,10 +20,11 @@ every pull request and every push to `main`.
 One job per purifier profile runs `cargo xtask sim --board <board>`. It packs the image,
 prints its SHA-256 and runs the [scenarios](../sim/cortexsim/README.md) on that
 file. OLED jobs also run the [register probe](../mcu/boards/purifier-boards/PORTS.md)
-on that board's release ELF. The eight `defects` jobs share the [deliberate defects](../sim/cortexsim/README.md#deliberate-defects).
-A defect that no longer applies to the sources fails the job. The panel defect job
-runs the [three polled profiles](../sim/cortexsim/firmware/segmented/README.md)
-before injecting [deliberate defects](../sim/cortexsim/defects/segmented/). Both the OLED
+on that board's release ELF. Eight OLED jobs and four segment panel jobs split the
+[deliberate defects](../sim/cortexsim/README.md#deliberate-defects) by profile and scenario suite.
+Both families use the same runner. Each named scenario must pass on the unmodified ELF
+and fail at its specified assertion after the patch. A patch that no longer applies or
+a build error fails the job. Both the OLED
 and segment jobs run [candidate UART checks](../sim/comparison/candidate.sh)
 with offline and cloud replies. The [fan and humidifier job](../sim/cortexsim/tests/fan_humidifier/main.rs)
 exercises the other simulated application families. Its synthetic rule tests use the

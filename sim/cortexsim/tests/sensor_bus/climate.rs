@@ -43,7 +43,7 @@ fn rejected(silent: bool) {
         }
     }
     assert_eq!(readings(&mut u), ["-4004", "-4004"], "stale climate values");
-    assert_eq!(faults(&mut u) & 8, 8);
+    assert_eq!(faults(&mut u) & 8, 8, "climate fault missing");
     let end = set_fault(&mut u, false, false);
     if !silent {
         assert!(end > count, "no corrupt frame reached the controller");
@@ -112,5 +112,25 @@ pub fn a_blocked_second_bus_leaves_storage_working_and_recovers() {
     assert_eq!(faults(&mut u) & (8 | 32), 0);
     assert!(u.number(temperature).is_some());
     assert_eq!(u.get(sound.0, sound.1), wanted);
+    assert_eq!(u.resets(), 0);
+}
+
+/// A missing part at startup must not produce a plausible temperature,
+/// inhibit the safety loop or require a second boot when it answers.
+pub fn a_climate_sensor_silent_from_boot_joins_without_a_reset() {
+    let mut u = Unit::silent(Setup::default());
+    set_fault(&mut u, true, false);
+    u.run(8000);
+    assert_eq!(u.get(91, 1), "1");
+    assert_eq!(readings(&mut u), ["-4004", "-4004"]);
+    assert_eq!(faults(&mut u) & 8, 8);
+    u.on();
+    assert!(u.clock() > 0);
+    set_fault(&mut u, false, false);
+    u.run(5000);
+    let [t, rh] = readings(&mut u);
+    assert_eq!(t, "30.0");
+    assert_eq!(rh, "70");
+    assert_eq!(faults(&mut u) & 8, 0);
     assert_eq!(u.resets(), 0);
 }

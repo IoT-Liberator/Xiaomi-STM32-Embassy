@@ -1,0 +1,11 @@
+Board: rmb1
+Suite: segmented
+Fails: storage::filter_reset::{board}: unverified filter reset
+
+--- a/mcu/crates/purifier-storage/src/segmented.rs
++++ b/mcu/crates/purifier-storage/src/segmented.rs
+@@ -181,3 +181,3 @@
+                 Poll::Pending => return,
+-                Poll::Ready(true) => Phase::ConfirmFilter,
++                Poll::Ready(true) => Phase::Track,
+                 Poll::Ready(false) => Phase::Held,

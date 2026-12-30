@@ -14,6 +14,7 @@ pub mod handoff;
 pub mod image;
 pub mod log;
 pub mod miio;
+pub mod panel;
 pub mod peripherals;
 pub mod profile;
 pub mod run_ends;

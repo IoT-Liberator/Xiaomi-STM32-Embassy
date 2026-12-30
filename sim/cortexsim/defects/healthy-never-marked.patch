@@ -4,6 +4,10 @@ Fails: a_fresh_start_counts_one_attempt_and_marks_it_healthy: healthy mark missi
 Fails: an_earlier_unhealthy_attempt_is_counted: healthy mark missing
 Fails: the_healthy_slot_keeps_running_with_no_host: healthy mark missing
 
+Board: meb1 mb5 vb4 za1
+Suite: fault_stop
+Fails: {board}::a_hard_fault_stops_the_running_motor_before_and_after_the_mark: wrong injection phase
+
 --- a/mcu/apps/purifier/src/health.rs
 +++ b/mcu/apps/purifier/src/health.rs
 @@ -46,7 +46,6 @@

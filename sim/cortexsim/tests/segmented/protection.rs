@@ -1,6 +1,6 @@
 //! Test the exact packed transfer with the polling loop suspended. Timing
 //! comes from the simulated MCU clock, independently of UART polling.
-use super::{ask, run, start};
+use super::{ask, reply, run, start};
 use cortexsim_core::cpu::Memory;
 use cortexsim_purifier::product::ProductBoard;
 
@@ -107,9 +107,19 @@ mod retention {
         b.set_key(0, false);
         run(b, 3500);
         assert_eq!(b.fan.borrow().run_episodes, starts, "key held across reset");
+        let reason = if cause == "IWDG" { 3 } else { 0 };
+        ask(
+            b,
+            "get_properties 91 7",
+            &format!(r#"result 91 7 0 "{reason},-,-""#),
+        );
         ask(b, "set_properties 2 1 true", "result 2 1 0");
         run(b, 500);
-        ask(b, "get_properties 2 1", "result 2 1 0 false");
+        assert_eq!(
+            reply(b, "get_properties 2 1"),
+            "result 2 1 0 false",
+            "remote restart after reset"
+        );
         assert_eq!(
             b.fan.borrow().run_episodes,
             starts,
@@ -126,6 +136,7 @@ mod retention {
     fn exercise(id: &str) {
         let mut b = running(id);
         b.opts.after_reset = AfterReset::Boot;
+        ask(&mut b, "get_properties 91 7", r#"result 91 7 0 "0,-,-""#);
         let healthy = b.mcu.mem.read32(MOTOR_LATCH);
         b.fan.borrow_mut().set_stalled(b.now_ps(), true);
         run(&mut b, 6500);

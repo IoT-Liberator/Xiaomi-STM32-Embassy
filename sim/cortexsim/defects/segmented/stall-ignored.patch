@@ -1,7 +1,11 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: {board}: lost feedback did not stop drive
+
 --- a/mcu/apps/purifier/src/polled_inputs.rs
 +++ b/mcu/apps/purifier/src/polled_inputs.rs
 @@ -123,3 +123,3 @@
          };
 -        let decision = motor.step(Instant::from_millis(now_ms), Inputs { door, tach_pulses });
 +        let decision = motor.step(Instant::from_millis(now_ms), Inputs { door, tach_pulses: 1 });
-         if decision.stall == StallState::Latched && !app.io.stalled {
+         app.io.backoff = matches!(decision.stall, StallState::Backoff { .. });

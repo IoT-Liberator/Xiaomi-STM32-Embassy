@@ -1,0 +1,11 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: panel::locked_keys::{board}: locked key changed power
+
+--- a/mcu/apps/purifier/src/segment_keys.rs
++++ b/mcu/apps/purifier/src/segment_keys.rs
+@@ -54,3 +54,3 @@
+         }
+-        if self.settings().child_lock || key > 1 || self.io.open {
++        if key > 1 || self.io.open {
+             return false;

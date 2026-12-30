@@ -2,6 +2,10 @@ Board: mb3
 Suite: safety
 Fails: mb3::an_open_door_stops_the_fan_clock_within_50_ms: supervisor missed the open door
 
+Board: meb1 mb5 vb4 za1
+Suite: safety
+Fails: transfer::{board}::polling_stops_the_fan_even_without_the_contact_irq: poll did not stop the fan
+
 --- a/mcu/apps/purifier/src/motor.rs
 +++ b/mcu/apps/purifier/src/motor.rs
 @@ -143,3 +143,4 @@

@@ -1,6 +1,6 @@
 //! Real candidate I²C transfers against the simulated EEPROM, using only
-//! synthetic records. The untouched bytes include power, lock and counters.
-use super::{ask, particle_uart::Stack, run, start};
+//! synthetic records. The untouched bytes include unknown records and stored power.
+use super::{ask, indexed, particle_uart::Stack, power_on, press, reply, run, start, ProductBoard};
 
 #[test]
 fn mb4() {
@@ -15,6 +15,14 @@ fn mb4a() {
 #[test]
 fn rmb1() {
     exercise("rmb1");
+}
+
+fn read_count(id: &str) -> u64 {
+    if indexed(id) {
+        14
+    } else {
+        10
+    }
 }
 
 fn fixture(indexed: bool) -> Vec<u8> {
@@ -36,13 +44,13 @@ fn fixture(indexed: bool) -> Vec<u8> {
 }
 
 fn exercise(id: &str) {
-    let indexed = id == "rmb1";
+    let indexed = indexed(id);
     let mut b = start(id);
     let stack = Stack::mark(&mut b.mcu, super::STACK_BASE, 0x2000_2000);
     let mut expected = fixture(indexed);
     b.ee.borrow_mut().load(&expected);
     run(&mut b, 3000);
-    let reads = if indexed { 10 } else { 8 };
+    let reads = read_count(id);
     assert_eq!(b.ee.borrow().reads, reads);
     assert_eq!(b.ee.borrow().write_cycles, 0);
     assert_eq!(b.fan.borrow().run_episodes, 0);
@@ -57,7 +65,11 @@ fn exercise(id: &str) {
     ask(
         &mut b,
         common,
-        "result 2 1 0 false 2 4 0 1 6 1 0 false 8 1 0 false",
+        if indexed {
+            "result 2 1 0 false 2 4 0 1 6 1 0 false 8 1 0 true"
+        } else {
+            "result 2 1 0 false 2 4 0 1 6 1 0 false 8 1 0 false"
+        },
     );
     let (get, initial, changed, set, ack) = if indexed {
         expected[18] = 4;
@@ -142,4 +154,306 @@ fn exercise(id: &str) {
     ask(&mut noisy, "set_properties 2 4 2", "result 2 4 0");
     run(&mut noisy, 100);
     assert_eq!(noisy.ee.borrow().write_cycles, 0);
+}
+
+// Delay one visit to each I²C read inside its 10 ms deadline. The EEPROM
+// supplies correct values every time, but the power key is released while
+// the restore is still in progress. This distinguishes the user's live
+// request from the saved Sleep mode, locked keys and muted buzzer.
+profile_tests!(boot_race);
+fn boot_race(id: &str) {
+    let mut b = start(id);
+    b.ee.borrow_mut().load(&fixture(indexed(id)));
+    b.set_key(0, true);
+    for expected in 1..=6 {
+        let deadline = b.mcu.ns() + 10_000_000;
+        while b.ee.borrow().reads < expected || b.mcu.cpu.it_n != 0 || b.mcu.cpu.ipsr != 0 {
+            let at = b.mcu.ns() + 5_000;
+            assert!(at < deadline, "no EEPROM read {expected}");
+            assert_eq!(b.run_until_ns(at), super::Stop::Reached);
+        }
+        assert_eq!(b.ee.borrow().reads, expected);
+        let saved = b.mcu.cpu.regs;
+        b.mcu.cpu.regs.r[15] = 0x0800_0101;
+        run(&mut b, 6);
+        b.mcu.cpu.regs = saved;
+    }
+    b.set_key(0, false);
+    run(&mut b, 3000);
+    assert_eq!(b.ee.borrow().reads, read_count(id));
+    assert_eq!(
+        reply(&mut b, "get_properties 2 4 6 1 8 1"),
+        "result 2 4 0 0 6 1 0 true 8 1 0 false",
+        "live setting overwritten on boot"
+    );
+    assert_eq!(b.fan.borrow().run_episodes, 1);
+    assert_eq!(b.ee.borrow().data_writes, 0);
+}
+
+fn with_image(id: &str, image: &[u8]) -> ProductBoard {
+    let mut b = start(id);
+    b.ee.borrow_mut().load(image);
+    run(&mut b, 3000);
+    assert_eq!(b.fan.borrow().run_episodes, 0);
+    assert_eq!(b.ee.borrow().write_cycles, 0);
+    b
+}
+
+// Counter bytes from an independent CRC-16/XMODEM calculation for the
+// direct protocol, or a plain four-byte count for the indexed one.
+fn used_filter(id: &str) -> Vec<u8> {
+    let mut data = fixture(indexed(id));
+    if indexed(id) {
+        data[13..17].copy_from_slice(&3600u32.to_le_bytes());
+    } else {
+        data[224..230].copy_from_slice(&[16, 14, 0, 0, 166, 0]);
+    }
+    data
+}
+
+const FILTER: &str = "get_properties 4 1 4 3 4 4";
+fn used_report(id: &str) -> &'static str {
+    if indexed(id) {
+        "result 4 1 0 99 4 3 0 0 4 4 0 291"
+    } else {
+        "result 4 1 0 98 4 3 0 60 4 4 -4005"
+    }
+}
+
+profile_tests!(filter_restore);
+fn filter_restore(id: &str) {
+    let data = used_filter(id);
+    let mut b = with_image(id, &data);
+    assert_eq!(
+        reply(&mut b, FILTER),
+        used_report(id),
+        "incorrect filter units"
+    );
+    assert_eq!(b.ee.borrow().reads, read_count(id));
+    assert_eq!(b.ee.borrow().image(), data);
+}
+
+profile_tests!(filter_reset);
+fn filter_reset(id: &str) {
+    let mut data = used_filter(id);
+    let mut b = with_image(id, &data);
+    ask(&mut b, FILTER, used_report(id));
+    let expected = if indexed(id) {
+        ask(&mut b, "action 4 1", "result 4 1 0");
+        run(&mut b, 100);
+        assert_eq!(
+            b.ee.borrow().reads,
+            read_count(id) + 1,
+            "unverified filter reset"
+        );
+        assert_eq!(b.ee.borrow().write_log, [(13, vec![0; 4])]);
+        data[13..17].fill(0);
+        "result 4 1 0 100 4 3 0 0 4 4 0 291"
+    } else {
+        ask(&mut b, "action 4 1", "result -4006");
+        run(&mut b, 100);
+        assert_eq!(b.ee.borrow().write_cycles, 0);
+        used_report(id)
+    };
+    ask(&mut b, FILTER, expected);
+    let saved = b.ee.borrow().image();
+    assert_eq!(saved, data);
+    let mut reboot = with_image(id, &saved);
+    ask(&mut reboot, FILTER, expected);
+}
+
+profile_tests!(filter_read_disagreement);
+fn filter_read_disagreement(id: &str) {
+    let data = used_filter(id);
+    let mut b = start(id);
+    {
+        let mut e = b.ee.borrow_mut();
+        e.load(&data);
+        e.glitch_on_read = 2;
+    }
+    run(&mut b, 3000);
+    assert_eq!(b.ee.borrow().glitch_on_read, 0);
+    ask(
+        &mut b,
+        FILTER,
+        if indexed(id) {
+            "result 4 1 0 0 4 3 0 1000 4 4 0 0"
+        } else {
+            "result 4 1 0 100 4 3 0 0 4 4 -4005"
+        },
+    );
+    ask(
+        &mut b,
+        "get_properties 2 4 6 1",
+        "result 2 4 0 1 6 1 0 false",
+    );
+    assert_eq!(b.ee.borrow().data_writes, 0);
+    assert_eq!(b.ee.borrow().image(), data);
+}
+
+profile_tests!(invalid_preferences);
+fn invalid_preferences(id: &str) {
+    let mut data = used_filter(id);
+    if indexed(id) {
+        data[24] = 3;
+    } else {
+        data[259] ^= 1;
+    }
+    let mut b = with_image(id, &data);
+    ask(
+        &mut b,
+        "get_properties 2 4 6 1 8 1",
+        "result 2 4 0 0 6 1 0 true 8 1 0 false",
+    );
+    ask(&mut b, FILTER, used_report(id));
+    ask(
+        &mut b,
+        "set_properties 6 1 false 2 4 2",
+        "result 6 1 0 2 4 0",
+    );
+    run(&mut b, 100);
+    ask(
+        &mut b,
+        "get_properties 2 4 6 1",
+        "result 2 4 0 2 6 1 0 false",
+    );
+    assert_eq!(b.ee.borrow().data_writes, 0);
+    assert_eq!(b.ee.borrow().image(), data);
+}
+
+profile_tests!(lock_storage);
+fn lock_storage(id: &str) {
+    let mut data = used_filter(id);
+    if indexed(id) {
+        data[21] = 0;
+    }
+    let mut b = with_image(id, &data);
+    ask(&mut b, "get_properties 8 1", "result 8 1 0 false");
+    ask(&mut b, "set_properties 8 1 true", "result 8 1 0");
+    press(&mut b, 0, 120);
+    assert_eq!(b.fan.borrow().run_episodes, 0);
+    if indexed(id) {
+        data[21] = 1;
+    }
+    assert_eq!(b.ee.borrow().write_cycles, u64::from(indexed(id)));
+    let saved = b.ee.borrow().image();
+    assert_eq!(saved, data, "lock changed an unrelated field");
+    let mut reboot = with_image(id, &saved);
+    assert_eq!(
+        reply(&mut reboot, "get_properties 8 1"),
+        if indexed(id) {
+            "result 8 1 0 true"
+        } else {
+            "result 8 1 0 false"
+        },
+        "incorrect lock restoration"
+    );
+    press(&mut reboot, 0, 120);
+    assert_eq!(reboot.fan.borrow().run_episodes, u64::from(!indexed(id)));
+}
+
+profile_tests!(undocumented_bytes);
+fn undocumented_bytes(id: &str) {
+    let mut expected = used_filter(id);
+    let mut b = with_image(id, &expected);
+    let cmd = if indexed(id) {
+        expected[11] = 2;
+        expected[12] = 1;
+        expected[17] = 2;
+        expected[24] = 1;
+        "set_properties 2 4 2 6 1 true 13 2 2 14 1 1"
+    } else {
+        expected[32..35].copy_from_slice(&[1, 33, 16]);
+        expected[96..99].fill(0);
+        expected[160..163].copy_from_slice(&[2, 66, 32]);
+        "set_properties 2 4 2 6 1 true 7 2 0"
+    };
+    let ack = if indexed(id) {
+        "result 2 4 0 6 1 0 13 2 0 14 1 0"
+    } else {
+        "result 2 4 0 6 1 0 7 2 0"
+    };
+    ask(&mut b, cmd, ack);
+    run(&mut b, 180);
+    let writes = if indexed(id) { 4 } else { 3 };
+    assert_eq!(b.ee.borrow().write_cycles, writes);
+    assert_eq!(b.ee.borrow().reads, read_count(id) + writes);
+    assert_eq!(b.ee.borrow().image(), expected);
+    ask(&mut b, cmd, ack);
+    run(&mut b, 180);
+    assert_eq!(
+        b.ee.borrow().write_cycles,
+        writes,
+        "duplicate write after batch"
+    );
+}
+
+profile_tests!(power_is_volatile);
+fn power_is_volatile(id: &str) {
+    let data = used_filter(id);
+    let mut b = with_image(id, &data);
+    power_on(&mut b);
+    run(&mut b, 1200);
+    ask(&mut b, "set_properties 2 1 false", "result 2 1 0");
+    run(&mut b, 120);
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    assert_eq!(b.ee.borrow().write_cycles, 0);
+    assert_eq!(b.ee.borrow().image(), data);
+}
+
+profile_tests!(minute_rounding, mb4, mb4a);
+fn minute_rounding(id: &str) {
+    // At 17 h 30 min used, life rounds up to 100%. The next minute
+    // changes the percentage without changing the displayed hour count.
+    let mut image = fixture(false);
+    for (record, percent) in [
+        ([26, 4, 0, 0, 204, 175], 100),
+        ([27, 4, 0, 0, 120, 217], 99),
+    ] {
+        image[224..230].copy_from_slice(&record);
+        let mut b = with_image(id, &image);
+        ask(
+            &mut b,
+            FILTER,
+            &format!("result 4 1 0 {percent} 4 3 0 17 4 4 -4005"),
+        );
+    }
+}
+
+profile_tests!(day_boundary, rmb1);
+fn day_boundary(id: &str) {
+    let mut image = fixture(true);
+    for (seconds, days, remaining) in [(86399_u32, 0, 291), (86400, 1, 290)] {
+        image[13..17].copy_from_slice(&seconds.to_le_bytes());
+        let mut b = with_image(id, &image);
+        ask(
+            &mut b,
+            FILTER,
+            &format!("result 4 1 0 99 4 3 0 {days} 4 4 0 {remaining}"),
+        );
+    }
+}
+
+profile_tests!(readback_fault);
+fn readback_fault(id: &str) {
+    let mut b = with_image(id, &used_filter(id));
+    ask(&mut b, "get_properties 91 1", "result 91 1 0 1");
+    ask(&mut b, "get_properties 91 3", "result 91 3 0 0");
+    let start = b.host.lines.len();
+    b.ee.borrow_mut().glitch_on_read = 1;
+    ask(&mut b, "set_properties 6 1 true", "result 6 1 0");
+    run(&mut b, 800);
+    assert_eq!(
+        reply(&mut b, "get_properties 91 3"),
+        "result 91 3 0 32",
+        "unconfirmed write missed NVM fault"
+    );
+    let notices = b.host.lines[start..]
+        .iter()
+        .filter(|(_, l)| l.starts_with("properties_changed") && l.contains(" 91 3 32"))
+        .count();
+    assert_eq!(notices, 1, "NVM fault notification");
+    ask(&mut b, "set_properties 6 1 false", "result 6 1 0");
+    run(&mut b, 100);
+    assert_eq!(b.ee.borrow().write_cycles, 1);
 }

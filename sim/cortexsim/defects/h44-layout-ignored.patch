@@ -1,0 +1,15 @@
+Board: mb3 meb1 mb5 vb4 za1
+Suite: particles
+Fails: interchangeable_sensor::{board}::auto_uses_only_the_current_h44_index: Auto did not use the flagged index
+
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: particles::selector_layout::{board}: wrong H44 layout
+
+--- a/mcu/crates/drivers/pms/src/channels.rs
++++ b/mcu/crates/drivers/pms/src/channels.rs
+@@ -83,3 +83,3 @@
+         }
+-        Some(if frame.error() & 0x0f == 1 {
++        Some(if false && frame.error() & 0x0f == 1 {
+             Self::from_pair(frame.pm25(), frame.word(2))

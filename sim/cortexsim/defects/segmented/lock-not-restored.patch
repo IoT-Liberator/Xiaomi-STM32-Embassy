@@ -1,0 +1,11 @@
+Board: rmb1
+Suite: segmented
+Fails: storage::lock_storage::{board}: incorrect lock restoration
+
+--- a/mcu/apps/purifier/src/runtime/segments/settings.rs
++++ b/mcu/apps/purifier/src/runtime/segments/settings.rs
+@@ -73,3 +73,3 @@
+         let value = if matches!((s, p), (6 | 8, 1)) {
+-            Value::Bool(value != 0)
++            Value::Bool(s != 8 && value != 0)
+         } else {

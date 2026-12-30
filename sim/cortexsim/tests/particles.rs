@@ -14,6 +14,8 @@ mod particle_uart;
 #[path = "particles/diagnostics.rs"]
 mod bridge;
 
+#[path = "particles/air_control.rs"]
+mod air_control;
 #[path = "particles/frames.rs"]
 mod frames;
 #[path = "particles/particle_sensor.rs"]
@@ -36,7 +38,18 @@ crate::scenarios! { [mb3] {
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     particle_sensor::contact_stop_during_a_particle_flood,
+    air_control::auto_uses_the_corrected_pm25_on_startup,
+    air_control::corrupt_frames_expire_and_valid_frames_restore_the_motor,
+    air_control::sensor_silence_raises_and_clears_the_pm_sensor_fault,
+    air_control::favorite_keeps_its_speed_while_air_reports_change,
 } }
+
+mod manual {
+    // Smartmi has no Manual preset.
+    crate::scenarios! { [meb1, mb5, vb4] {
+        air_control::manual_mode_ignores_pm25,
+    } }
+}
 
 mod interchangeable_sensor {
     crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {

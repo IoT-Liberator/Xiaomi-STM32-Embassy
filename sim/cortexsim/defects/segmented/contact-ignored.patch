@@ -1,3 +1,7 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: {board}: contact did not stop drive
+
 --- a/mcu/apps/purifier/src/runtime/segments/mod.rs
 +++ b/mcu/apps/purifier/src/runtime/segments/mod.rs
 @@ -61,3 +61,3 @@

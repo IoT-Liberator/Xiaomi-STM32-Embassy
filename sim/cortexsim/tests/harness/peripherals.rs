@@ -5,8 +5,16 @@ use super::{
     sim::{MiioLink, SlotSim, TransferSim},
 };
 use cortexsim_core::cpu::Memory;
+use cortexsim_core::peripherals::nvic::irq::HARD_FAULT;
 
 impl TransferSim {
+    /// Enter the HardFault exception at the fault point. Replacing only the PC
+    /// would leave the interrupted instruction's IT state and stack selection active.
+    pub fn fault(&mut self) {
+        let mcu = &mut self.b.mcu;
+        mcu.cpu.raise_sync(&mcu.sys, &mut mcu.mem, HARD_FAULT);
+    }
+
     /// One of the 4 and 4 Pro, which have most in common.
     pub fn is_4_or_4_pro(&self) -> bool {
         matches!(self.id, "mb5" | "vb4")

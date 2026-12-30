@@ -2,6 +2,10 @@ Board: mb3
 Suite: safety
 Fails: mb3::a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches: stalled clock did not stop
 
+Board: meb1 mb5 vb4 za1
+Suite: safety
+Fails: transfer::{board}::a_transient_stall_recovers_after_the_backoff: stalled clock did not stop
+
 --- a/mcu/apps/purifier/src/motor.rs
 +++ b/mcu/apps/purifier/src/motor.rs
 @@ -119,3 +119,3 @@

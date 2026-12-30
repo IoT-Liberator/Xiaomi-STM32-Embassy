@@ -23,6 +23,13 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     oled_frames::a_window_without_a_code_marks_the_main_screen,
     keys::a_power_key_held_at_boot_and_a_bounce_have_no_effect,
     keys::a_hold_fires_once_and_never_taps_on_release,
+    keys::mode_taps_visit_every_supported_preset_once,
+    keys::rear_taps_cycle_brightness_and_save_the_last_choice,
+    keys::child_lock_rejects_taps_until_it_is_cleared,
+    keys::the_pair_timer_starts_at_the_second_press,
+    keys::a_locked_pair_respects_the_panel_unlock_policy,
+    keys::an_off_panel_skips_the_rear_tap,
+    keys::the_pair_is_cancelled_when_a_member_is_released_early,
     panel_and_lights::sends_our_companion_no_restore_when_two_keys_are_held,
     panel_and_lights::shows_the_pictures_of_the_model,
     panel_and_lights::a_local_power_cycle_clears_the_motor_latch,
@@ -70,9 +77,14 @@ mod lit_keys {
     } }
 }
 
+mod pairing_button {
+    crate::scenarios! { [meb1, mb5, vb4] {
+        panel_and_lights::resets_the_network_of_an_original_host,
+    } }
+}
+
 mod two_lights {
     crate::scenarios! { [mb5, vb4] {
-        panel_and_lights::resets_the_network_of_an_original_host,
         panel_and_lights::shows_the_air_in_two_lights,
         panel_and_lights::restarts_a_stalled_fan_only_from_the_panel,
     } }
@@ -110,4 +122,15 @@ fn the_pairing_picture_is_exact_and_disappears_on_cancel_or_expiry() {
     assert!(matches_qr(&u.frame()), "one-second request was ignored");
     u.run(1000);
     assert!(!matches_qr(&u.frame()), "expired code remained on screen");
+}
+
+#[path = "display/serial_gestures.rs"]
+mod serial_gestures;
+
+mod gesture_receiver {
+    crate::scenarios! { [za1] {
+        serial_gestures::serial_gestures_need_complete_frames_and_resynchronize,
+        serial_gestures::disabled_or_locked_gestures_do_not_change_settings,
+        serial_gestures::stopping_by_gesture_needs_eight_consecutive_valid_ids,
+    } }
 }

@@ -129,6 +129,9 @@ The [deliberate defects](../sim/cortexsim/README.md#deliberate-defects) run with
 To reproduce a single OLED CI shard, pass `--shard 1/8` through `--shard 8/8`.
 Run `cargo xtask sim-defects --segmented` separately for the [3C and 4 Lite
 polled profiles](../sim/cortexsim/firmware/segmented/README.md#deliberate-defects).
+The four panel shards use `--shard 1/4` through `--shard 4/4`. For one shared driver
+fault, use `--only cubic-wrong-wake` once with each panel family. For a panel-only
+fault, use its relative path, e.g. `--segmented --only segmented/keys-ignore-lock`.
 
 ## ESP32 sender and esp-emu
 

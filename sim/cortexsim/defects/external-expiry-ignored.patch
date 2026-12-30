@@ -1,0 +1,15 @@
+Board: mb3 meb1 mb5 vb4 za1
+Suite: particles
+Fails: cooperative_auto::{board}::independent_expiry_and_radio_reconnection: expired pair survived
+
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: air::expiry::{board}: expired source retained
+
+--- a/mcu/crates/external-air/src/reading.rs
++++ b/mcu/crates/external-air/src/reading.rs
+@@ -199,3 +199,3 @@
+         reading.age_ms = reading.age_ms.saturating_add(elapsed);
+-        if reading.remaining_ms == 0 {
++        if false && reading.remaining_ms == 0 {
+             reading.state = State::Expired;

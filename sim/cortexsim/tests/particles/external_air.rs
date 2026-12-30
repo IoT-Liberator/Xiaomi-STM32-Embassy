@@ -142,7 +142,8 @@ impl Companion {
         let [lo, hi] = source.to_le_bytes();
         assert_eq!(
             self.read(55),
-            [&[channel, 1, lo, hi][..], &value.to_le_bytes()].concat()
+            [&[channel, 1, lo, hi][..], &value.to_le_bytes()].concat(),
+            "wrong effective reading"
         );
     }
 

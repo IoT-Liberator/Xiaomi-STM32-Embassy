@@ -158,6 +158,7 @@ mod climate;
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     climate::corrupt_climate_frames_expire_and_valid_measurements_resume,
     climate::a_silent_climate_sensor_raises_and_clears_the_fault,
+    climate::a_climate_sensor_silent_from_boot_joins_without_a_reset,
 } }
 
 mod periodic {

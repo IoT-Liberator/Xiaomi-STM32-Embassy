@@ -3,13 +3,20 @@ Suite: filter
 Fails: mb3::heavy_air_wears_at_twice_the_rate: next hour missing
 Fails: mb3::medium_air_wears_at_one_and_a_half_times_the_rate: next hour missing
 
---- a/mcu/apps/purifier/src/storage/filter.rs
-+++ b/mcu/apps/purifier/src/storage/filter.rs
-@@ -166,6 +166,6 @@
-         let running = crate::motor::APPLIED_HZ.load(Ordering::Relaxed) > 0;
-         let (pm25, band) = latest_air();
--        let wear = Wear::from_band(running, band);
-+        let wear = Wear::from_band(running, band).and(Some(Wear::Light));
-         let demand = u32::from(
-             crate::motor::DEMAND_RPM.load(Ordering::Relaxed) / purifier_boards::RPM_PER_HZ,
-         );
+Board: meb1 mb5 vb4
+Suite: filter
+Fails: {board}::heavy_air_wears_at_twice_the_rate: {board} 4:3
+
+Board: za1
+Suite: filter
+Fails: {board}::heavy_air_wears_at_twice_the_rate: {board} 4:5
+
+--- a/mcu/crates/purifier-core/src/filter.rs
++++ b/mcu/crates/purifier-core/src/filter.rs
+@@ -33,4 +33,4 @@
+             None | Some(0..=2) => Self::Light,
+-            Some(3..=4) => Self::Medium,
+-            _ => Self::Heavy,
++            Some(3..=4) => Self::Light,
++            _ => Self::Light,
+         })

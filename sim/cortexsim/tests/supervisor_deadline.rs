@@ -62,7 +62,7 @@ mod transfer {
             assert_eq!(read(fan) & 1, 1, "software stopped the timer");
             u.run(3500);
             assert_eq!(u.resets(), 1, "watchdog did not end the hang");
-            let watchdog = if u.id == "meb1" { "IWDG" } else { "FWDGT" };
+            let watchdog = crate::harness::profile::watchdog(u.id);
             assert_eq!(u.transfer().reset_log[0].1, watchdog);
         }
     }

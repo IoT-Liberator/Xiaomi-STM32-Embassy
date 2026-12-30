@@ -1,0 +1,10 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: protection::{board}: watchdog did not reset
+
+--- a/mcu/apps/purifier/src/runtime/segments/boot.rs
++++ b/mcu/apps/purifier/src/runtime/segments/boot.rs
+@@ -82,3 +82,2 @@
+ pub fn arm() {
+-    write(WATCHDOG, 0xcccc);
+     write(WATCHDOG, 0x5555);

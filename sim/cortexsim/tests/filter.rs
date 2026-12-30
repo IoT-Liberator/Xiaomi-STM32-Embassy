@@ -29,6 +29,13 @@ crate::scenarios! { [mb3] {
 macro_rules! transfer_filter_scenarios {
     ([$($board:ident),+] { $(filter_tag::$case:ident,)+ }) => {
         crate::scenarios! { [$($board),+] {
+            filter_tag::favorite_speed_does_not_depend_on_the_reader,
+            filter_tag::tag_authentication_changes_accounting_not_motor_speed,
+            filter_tag::clean_air_wears_at_the_base_rate,
+            filter_tag::heavy_air_wears_at_twice_the_rate,
+            filter_tag::a_coarse_index_can_drive_wear_without_high_fine_particles,
+            filter_tag::an_exhausted_filter_reports_zero,
+            filter_tag::hours_can_only_be_written_to_the_current_tag,
             filter_tag::counts_the_filter_on_its_tag,
             filter_tag::does_not_wear_while_powered_off,
             filter_tag::finds_a_new_tag_after_failed_scans,
@@ -39,8 +46,6 @@ macro_rules! transfer_filter_scenarios {
 }
 
 transfer_filter_scenarios! { [mb5, vb4] {
-    filter_tag::favorite_speed_does_not_depend_on_the_reader,
-    filter_tag::tag_authentication_changes_accounting_not_motor_speed,
     filter_tag::describes_its_filter,
     filter_tag::leaves_a_silent_tag_alone,
     filter_tag::resets_a_hanging_reader,

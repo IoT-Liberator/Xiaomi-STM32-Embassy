@@ -10,17 +10,7 @@ pub fn sends_our_companion_no_restore_when_two_keys_are_held() {
     let mut s = transfer_with_manual_particles(id);
     s.establish();
     assert_eq!(s.get(91, 1), "1");
-    let press = |s: &mut TransferSim, down: bool| {
-        if s.b.touch.is_some() {
-            s.b.set_touch(if down { 6 } else { 0 });
-        } else {
-            s.b.set_key(0, down);
-            s.b.set_key(1, down);
-        }
-    };
-    press(&mut s, true);
-    s.run(8000);
-    press(&mut s, false);
+    s.press_and_release(s.panel().pair, 8000);
     s.run(2000);
     assert!(s.b.host.lines_since("restore", 0).is_empty(), "restore to our companion");
 }
@@ -30,9 +20,8 @@ pub fn sends_our_companion_no_restore_when_two_keys_are_held() {
 pub fn resets_the_network_of_an_original_host() {
     let id = crate::harness::image::reference_board_id();
     let hold = |s: &mut TransferSim, ms: u64| {
-        let t = s.b.now_ps();
-        s.b.keys[2].borrow_mut().press_for(t, ms);
-        s.run(ms + 1500);
+        s.press_and_release(s.panel().rear, ms);
+        s.run(1500);
     };
     let restores = |s: &TransferSim| s.b.host.lines_since("restore", 0).len();
     let mut s = transfer_with_tag(id, |_| {});
@@ -180,7 +169,7 @@ pub fn shows_the_air_and_lights_its_keys() {
     s.run(3000);
     let line = if elite { (0, 0) } else { (0, 15) };
     assert!(!s.level(line), "the sensor runs on after the motor fault");
-    confirm_restart(id, &mut s);
+    confirm_restart(&mut s);
 }
 
 pub fn restarts_a_stalled_fan_only_from_the_panel() {
@@ -194,26 +183,34 @@ pub fn restarts_a_stalled_fan_only_from_the_panel() {
     s.b.fan.borrow_mut().set_stalled(now, true);
     s.run(60_000);
     assert_ne!(s.get(91, 3).parse::<u32>().unwrap() & 2, 0, "missing motor fault");
-    confirm_restart(id, &mut s);
+    confirm_restart(&mut s);
 }
 
-fn confirm_restart(id: &str, s: &mut TransferSim) {
-    let elite = id == "meb1";
+fn confirm_restart(s: &mut TransferSim) {
     s.b.fan.borrow_mut().stalled = false;
     s.set(2, 1, "false");
     s.set(2, 1, "true");
     s.run(1500);
     assert_eq!(s.clock(), 0, "a host power cycle cleared the motor fault");
-    let press = |s: &mut TransferSim, duration| {
-        let key = if id == "za1" { 0 } else { 1 };
-        if elite { s.b.set_touch(2); } else { s.b.set_key(key, true); }
-        s.run(duration);
-        if elite { s.b.set_touch(0); } else { s.b.set_key(key, false); }
+    let panel = s.panel();
+    let press = |s: &mut TransferSim, key, duration| {
+        s.press_and_release(key, duration);
         s.run(500);
     };
-    press(s, 3400);
+    let runs = s.b.fan.borrow().run_episodes;
+    press(s, panel.mode, 3400);
+    s.run(5100);
+    press(s, panel.mode, 200);
+    assert_eq!(s.b.fan.borrow().run_episodes, runs, "expired restart prompt");
+
+    press(s, panel.mode, 3400);
+    press(s, panel.rear, 200);
+    press(s, panel.mode, 200);
+    assert_eq!(s.b.fan.borrow().run_episodes, runs, "cancelled restart prompt");
+
+    press(s, panel.mode, 3400);
     assert_eq!(s.clock(), 0, "hold without confirmation restarted the fan");
-    press(s, 200);
+    press(s, panel.mode, 200);
     s.run(2500);
     assert!(s.clock() > 0, "panel confirmation did not restart the fan");
 }
@@ -231,16 +228,15 @@ pub fn a_local_power_cycle_clears_the_motor_latch() {
     s.run(60_000);
     assert_ne!(s.get(91, 3).parse::<u32>().unwrap() & 2, 0, "missing motor fault");
     s.b.fan.borrow_mut().stalled = false;
-    let press = |s: &mut TransferSim, duration| {
-        if id == "meb1" { s.b.set_touch(1); } else { s.b.set_key(0, true); }
-        s.run(duration);
-        if id == "meb1" { s.b.set_touch(0); } else { s.b.set_key(0, false); }
+    let power = |s: &mut TransferSim, duration| {
+        s.press_and_release(1, duration);
         s.run(500);
     };
-    press(&mut s, if id == "za1" { 2300 } else { 200 });
+    let off_ms = if s.panel().mode == 1 { 2300 } else { 200 };
+    power(&mut s, off_ms);
     assert_eq!(s.get(2, 1), "false");
     assert_eq!(s.clock(), 0);
-    press(&mut s, 200);
+    power(&mut s, 200);
     s.run(2500);
     assert_eq!(s.get(2, 1), "true");
     assert_eq!(s.get(91, 3).parse::<u32>().unwrap() & 2, 0, "local power cycle did not clear the fault");

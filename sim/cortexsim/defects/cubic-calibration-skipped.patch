@@ -1,0 +1,15 @@
+Board: mb3 meb1 mb5 vb4 za1
+Suite: particles
+Fails: cubic::{board}::calibration_and_replacement: incorrect calibration after Wake
+
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: particles::cubic_calibration::{board}: incorrect calibration after Wake
+
+--- a/mcu/crates/drivers/pms/src/driver.rs
++++ b/mcu/crates/drivers/pms/src/driver.rs
+@@ -159,3 +159,3 @@
+         let pm25 = match self.identity().calibration {
+-            Some(coefficient) => cubic::uncalibrate(raw.pm25(), coefficient),
++            Some(_) => raw.pm25(),
+             None => raw.reported_pm25(),

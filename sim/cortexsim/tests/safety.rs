@@ -76,5 +76,7 @@ mod transfer {
         contact_and_stall::a_transient_stall_recovers_after_the_backoff,
         contact_and_stall::a_persistent_stall_retries_twice_and_ignores_noise_when_latched,
         contact_and_stall::a_contact_opened_in_backoff_cancels_the_retry,
+        contact_and_stall::a_healthy_motor_reports_the_measured_speed_for_thirty_seconds,
+        contact_and_stall::a_stall_in_backoff_cannot_be_cancelled_by_a_new_speed,
     } }
 }

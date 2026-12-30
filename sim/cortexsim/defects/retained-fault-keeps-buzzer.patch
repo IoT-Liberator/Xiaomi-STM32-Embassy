@@ -1,0 +1,10 @@
+Board: meb1 mb5 vb4 za1
+Suite: buzzer
+Fails: {board}::a_fault_silences_a_running_tone_without_a_reset: buzzer not silenced
+
+--- a/mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs
++++ b/mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs
+@@ -355,3 +355,2 @@
+     }
+-    buzzer::silence();
+ }

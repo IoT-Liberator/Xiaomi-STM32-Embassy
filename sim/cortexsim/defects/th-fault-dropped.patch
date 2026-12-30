@@ -3,6 +3,10 @@ Suite: climate
 Fails: a_silent_sensor_is_reported_as_no_reading_and_as_a_fault: 91:3 bit 3 is
 Fails: a_sensor_that_never_answers_is_a_fault_from_boot: 91:3 bit 3 is
 
+Board: meb1 mb5 vb4 za1
+Suite: sensor_bus
+Fails: {board}::a_silent_climate_sensor_raises_and_clears_the_fault: climate fault missing
+
 --- a/mcu/crates/link-service/src/host_link/property_state.rs
 +++ b/mcu/crates/link-service/src/host_link/property_state.rs
 @@ -36,7 +36,7 @@

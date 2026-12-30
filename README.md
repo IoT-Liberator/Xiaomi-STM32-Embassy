@@ -95,7 +95,7 @@ SRAM on the 48 MHz Cortex-M0. The [linker map](mcu/apps/purifier/segments.x)
 leaves the first 8 KiB outside the application. The original loader is unknown,
 so these boards refuse MCU update commands. The [scenarios](sim/cortexsim/tests/segmented.rs)
 exercise normal operation and settings recovery. [Deadline and restart tests](sim/cortexsim/tests/segmented/protection.rs)
-exercise motor protection. The [defect runner](mcu/xtask/src/defects/segmented.rs)
+exercise motor protection. The [shared defect runner](mcu/xtask/src/defects.rs)
 checks that deliberately broken builds fail for the expected reason.
 
 The [fan and humidifier firmware](sim/cortexsim/firmware/fan_humidifier/README.md)

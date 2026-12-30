@@ -9,24 +9,24 @@ use cortexsim_purifier::devices::{Clrc663, Ntag, Password};
 
 use crate::harness::{
     image::{transfer_with, transfer_with_tag},
+    profile::expected,
     sim::{MiioLink, TransferSim},
 };
 
-/// With or without a reader, the first half-second protects startup and then
-/// the motor reaches the requested Favorite speed.
+/// With or without a reader, reach the requested Favorite speed. The 4
+/// and 4 Pro drives alone require a half second at minimum on startup.
 pub fn favorite_speed_does_not_depend_on_the_reader() {
     let id = crate::harness::image::reference_board_id();
-    let (minimum_hz, maximum_rpm) = if id == "vb4" {
-        (122, 1650)
-    } else {
-        (112, 2000)
-    };
+    let motor = expected(id);
+    let ids = motor.ids();
+    let level = motor.top_favorite.to_string();
+    let (minimum_hz, maximum_rpm) = motor.favorite_limits();
     for (reader, tag) in [(false, false), (true, true)] {
         let mut s = transfer_with(id, |o| (o.reader, o.filter_tag) = (reader, tag));
         s.establish();
         assert_eq!(s.set(2, 1, "false"), 0);
-        assert_eq!(s.set(9, 5, "11"), 0);
-        assert_eq!(s.set(2, 4, "2"), 0);
+        assert_eq!(s.set(ids.favorite.0, ids.favorite.1, &level), 0);
+        assert_eq!(s.set(ids.mode.0, ids.mode.1, "2"), 0);
         s.run(700);
         assert_eq!(s.clock(), 0);
 
@@ -39,21 +39,26 @@ pub fn favorite_speed_does_not_depend_on_the_reader() {
                 break;
             }
         }
-        assert!(
-            s.clock().abs_diff(minimum_hz) <= 1,
-            "{id} did not start at minimum"
-        );
-        for _ in 0..94 {
-            s.run(5);
+        assert!(s.clock() > 0, "missing fan clock after power-on");
+        if s.is_4_or_4_pro() {
             assert!(
                 s.clock().abs_diff(minimum_hz) <= 1,
-                "{id} accelerated early"
+                "{id} did not start at minimum"
             );
+            for _ in 0..94 {
+                s.run(5);
+                assert!(
+                    s.clock().abs_diff(minimum_hz) <= 1,
+                    "{id} accelerated early"
+                );
+            }
         }
         s.run(700);
-        s.property(9, 4, &maximum_rpm.to_string());
+        if s.is_4_or_4_pro() {
+            s.property(9, 4, &maximum_rpm.to_string());
+        }
         assert!(
-            s.clock().abs_diff(maximum_rpm / 4) <= 1,
+            s.clock().abs_diff(maximum_rpm / motor.speed_per_hz) <= 1,
             "{id} did not reach Favorite"
         );
     }
@@ -63,7 +68,10 @@ pub fn favorite_speed_does_not_depend_on_the_reader() {
 /// the motor in either Auto or Favorite.
 pub fn tag_authentication_changes_accounting_not_motor_speed() {
     let id = crate::harness::image::reference_board_id();
-    let maximum_rpm: u32 = if id == "vb4" { 1650 } else { 2000 };
+    let motor = expected(id);
+    let ids = motor.ids();
+    let level = motor.top_favorite.to_string();
+    let (_, maximum_rpm) = motor.favorite_limits();
     for (tag, wrong) in [(true, false), (false, false), (true, true)] {
         let mut s = transfer_with_tag(id, |o| o.filter_tag = tag);
         {
@@ -85,19 +93,25 @@ pub fn tag_authentication_changes_accounting_not_motor_speed() {
         s.establish();
         s.set(2, 1, "true");
         s.run(25_000);
-        s.property(2, 2, if fits { "0" } else { "4" });
+        if s.is_4_or_4_pro() {
+            s.property(2, 2, if fits { "0" } else { "4" });
+        }
         for mode in ["0", "2"] {
-            s.set(9, 5, "11");
-            s.set(2, 4, mode);
+            assert_eq!(s.set(ids.favorite.0, ids.favorite.1, &level), 0);
+            assert_eq!(s.set(ids.mode.0, ids.mode.1, mode), 0);
             s.run(1500);
-            s.property(9, 4, &maximum_rpm.to_string());
+            if s.is_4_or_4_pro() {
+                s.property(9, 4, &maximum_rpm.to_string());
+            }
             assert!(
-                s.clock().abs_diff(maximum_rpm / 4) <= 1,
+                s.clock().abs_diff(maximum_rpm / motor.speed_per_hz) <= 1,
                 "{id} mode {mode}: wrong motor clock"
             );
         }
-        s.property(4, 1, if fits { "100" } else { "-4004" });
-        s.property(4, 4, if fits { "291" } else { "-4004" });
+        s.property(ids.life.0, ids.life.1, if fits { "100" } else { "-4004" });
+        if s.is_4_or_4_pro() {
+            s.property(4, 4, if fits { "291" } else { "-4004" });
+        }
     }
 }
 
@@ -188,19 +202,105 @@ pub fn describes_its_filter() {
     s.property(12, 3, if id == "vb4" { "\"0\"" } else { "\"0:0:0:0\"" });
 }
 
-pub fn counts_the_filter_on_its_tag() {
+/// Start close to the next whole hour so the MIIO reading observes the
+/// weighted charge independently of the five-minute write-back timer.
+fn seeded_filter(pm25: u16, coarse: u16, used: u32) -> TransferSim {
     let id = crate::harness::image::reference_board_id();
-    let mut s = transfer_with_tag(id, |_| {});
-    // The same H44 frame puts every product in the 1.5× wear band.
+    let s = transfer_with_tag(id, |_| {});
     {
         let mut sensor = s.b.pms.borrow_mut();
         sensor.header = 0x44;
-        sensor.pm25 = 86;
-        sensor.words[0] = 8;
+        sensor.pm25 = pm25;
+        sensor.words[0] = coarse;
         sensor.words[9] = 0;
     }
+    s.b.rfid
+        .as_ref()
+        .unwrap()
+        .borrow_mut()
+        .tag
+        .as_mut()
+        .unwrap()
+        .set_word(8, used);
+    s
+}
+
+fn next_hour(pm25: u16, coarse: u16, after_s: u64) {
+    let mut s = seeded_filter(pm25, coarse, 3600 - 48);
+    s.establish();
+    assert_eq!(s.set(2, 1, "true"), 0);
+    s.run((after_s - 4) * 1000);
+    assert!(s.clock() > 0);
+    hours(&mut s, "0");
+    s.run(8000);
+    hours(&mut s, "1");
+    assert!(s
+        .b
+        .rfid
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .tag
+        .as_ref()
+        .unwrap()
+        .writes
+        .is_empty());
+}
+
+pub fn clean_air_wears_at_the_base_rate() {
+    next_hour(10, 8, 48);
+}
+
+pub fn heavy_air_wears_at_twice_the_rate() {
+    next_hour(180, 8, 24);
+}
+
+pub fn a_coarse_index_can_drive_wear_without_high_fine_particles() {
+    next_hour(10, 60, 24);
+}
+
+pub fn an_exhausted_filter_reports_zero() {
+    let mut s = seeded_filter(10, 8, 10_000 * 3600);
+    s.establish();
+    s.run(2000);
+    let (siid, piid) = expected(s.id).ids().life;
+    s.property(siid, piid, "0");
+    hours(&mut s, "10000");
+}
+
+pub fn hours_can_only_be_written_to_the_current_tag() {
+    let mut s = seeded_filter(10, 8, 3 * 3600);
     let reader = s.b.rfid.clone().unwrap();
-    reader.borrow_mut().tag.as_mut().unwrap().set_word(8, 7200);
+    let (siid, piid) = expected(s.id).set_filter_hours;
+    s.establish();
+    s.run(2000);
+    hours(&mut s, "3");
+    s.b.set_guard(true);
+    s.run(250);
+    let old = reader.borrow_mut().tag.take().unwrap();
+    s.b.set_guard(false);
+    s.run(3500);
+    hours(&mut s, "-4004");
+    assert_eq!(s.set(siid, piid, "70"), -4004);
+
+    let mut tag = Ntag::new([4, 17, 18, 19, 20, 21, 22], Password::Any);
+    tag.set_word(8, 5 * 3600);
+    reader.borrow_mut().tag = Some(tag);
+    s.run(7000);
+    hours(&mut s, "5");
+    assert!(reader.borrow().tag.as_ref().unwrap().writes.is_empty());
+    assert_eq!(s.set(siid, piid, "11"), 0);
+    s.run(2000);
+    hours(&mut s, "11");
+    assert_eq!(reader.borrow().tag.as_ref().unwrap().word(8), 11 * 3600);
+    assert_eq!(old.word(8), 3 * 3600);
+}
+
+pub fn counts_the_filter_on_its_tag() {
+    // The same H44 frame puts every product in the 1.5× wear band.
+    let mut s = seeded_filter(86, 8, 7200);
+    let id = s.id;
+    let reader = s.b.rfid.clone().unwrap();
     let used = || reader.borrow().tag.as_ref().unwrap().word(8);
     s.establish();
     s.set(2, 1, "true");
@@ -359,7 +459,8 @@ pub fn resets_a_hanging_reader() {
 }
 
 fn hours(s: &mut TransferSim, expected: &str) {
-    s.property(4, if s.id == "za1" { 5 } else { 3 }, expected);
+    let (service, field) = crate::harness::profile::expected(s.id).ids().hours;
+    s.property(service, field, expected);
 }
 
 fn identity(s: &mut TransferSim, uid: [u8; 7]) {
