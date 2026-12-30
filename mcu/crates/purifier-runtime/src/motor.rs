@@ -5,6 +5,7 @@
 //! The physical stop precedes these messages. The EXTI handler gates the timer,
 //! MotorLoop checks every door sample and Motor::drive checks once more before
 //! the register write. See apps/purifier/src/motor.rs for the full pass.
+//! The supervisor shared with polling/motor.rs lives in purifier-core/src/motor.rs.
 
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering::Relaxed};
 use purifier_core::{Door, Instant, door::DoorFilter, profile::Rpm};
@@ -105,6 +106,13 @@ impl Requests {
             },
             update: word & UPDATE != 0,
         }
+    }
+
+    /// A contact is open or has opened since the control task last took
+    /// its events. A reader must leave the opening pending for control.
+    #[must_use]
+    pub fn contact_interrupted(&self) -> bool {
+        self.contacts.load(Relaxed) != 0
     }
 
     /// Take even brief openings once, retaining contacts still open.

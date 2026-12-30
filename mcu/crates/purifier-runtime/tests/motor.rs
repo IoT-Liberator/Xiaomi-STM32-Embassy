@@ -18,6 +18,30 @@ fn at(ms: u64) -> Instant {
 }
 
 #[test]
+fn a_reader_can_observe_a_brief_opening_without_consuming_the_control_event() {
+    for profile in EDGE_STOP.into_iter().chain([motor::MB3]) {
+        let control = Requests::new(profile);
+        let mut inputs = contacts();
+        assert!(!control.contact_interrupted());
+        let _ = inputs.sample(&control, at(5), 1, false);
+        assert!(control.contact_interrupted());
+
+        // The cover has closed again while the control task is sending a reply.
+        let _ = inputs.sample(&control, at(10), 0, false);
+        assert!(control.contact_interrupted());
+        assert_eq!(control.contacts(), 1);
+        assert!(!control.contact_interrupted());
+
+        // Consuming a transition cannot make a still-open contact look closed.
+        let _ = inputs.sample(&control, at(15), 2, false);
+        assert_eq!(control.contacts(), 2);
+        assert!(control.contact_interrupted());
+        let _ = inputs.sample(&control, at(20), 0, false);
+        assert!(!control.contact_interrupted());
+    }
+}
+
+#[test]
 fn a_new_speed_cannot_overwrite_a_contact_stop_from_the_interrupt() {
     for profile in EDGE_STOP {
         let control = Requests::new(profile);

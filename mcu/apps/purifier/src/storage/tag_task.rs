@@ -326,7 +326,9 @@ fn retain_unattempted(scan: &Scan) {
 }
 
 fn same_scan(generation: u32) -> bool {
-    SCAN.lock(|scan| scan.get().generation == generation)
+    // The supervisor can see a brief opening while control is sending a
+    // reply. Reject the old scan even before control advances the generation.
+    SCAN.lock(|scan| scan.get().generation == generation && !crate::motor::contact_interrupted())
 }
 
 fn publish(tag: TagRead) {
@@ -363,8 +365,7 @@ async fn protected<B: I2c>(
     }
     let pages = drv_clrc663::ntag::read(reader, bus, INFO_PAGE).await.ok();
     let use_s = match drv_clrc663::ntag::read(reader, bus, USE_PAGE).await {
-        // v17 copies the page into its counter as stored, so the order is the core's
-        // little-endian.
+        // The use page stores weighted seconds as a little-endian word.
         Ok(block) => rfid::use_seconds(&block),
         Err(_) => None,
     };

@@ -58,6 +58,14 @@ any available product data. To authorise a `9:2` write, `latest()` also
 requires the use counter from page 8. Opening the door invalidates both
 views and any pending scan, even if the contact closes before the next
 host message. Losing the selection also clears both views.
+
+After reading the use page, the reader checks the scan generation and
+the motor supervisor's pending contact events before handing a page update
+to the driver. This also covers a brief opening sampled while the control
+task was sending a radio reply. Control still receives that event. A
+transfer already submitted to the reader can finish after the cover opens.
+The next closed interval requires a fresh selection and use reading.
+
 The MCU passes product codes to the host without assigning filter names.
 Code `11` was observed on a grey filter. Other colour and product mappings
 are unconfirmed.

@@ -1,4 +1,7 @@
 //! Interrupt adapter for MotorLoop::drive on boards with a hardware gate.
+//! See polling/motor.rs for the sampled-pin adapter. Both call the supervisor
+//! in crates/purifier-core/src/motor.rs. The interrupt mailbox and contact
+//! history live in crates/purifier-runtime/src/motor.rs.
 //!
 //! Follow a request from purifier-runtime/src/cycle.rs through
 //! runtime/control.rs and motor/outputs.rs into Requests. MotorPort::door
@@ -15,7 +18,8 @@
 //! gate can expire even if interrupts are masked. See the timer setup in
 //! boards/purifier-boards/src/drivers/supervisor_timer.rs.
 //!
-//! Boot restores the latch from retained_state before the first pass.
+//! Boot restores the latch from boards/purifier-boards/src/boot/retained_state/
+//! before the first pass.
 //! ui/effects.rs forwards a confirmed restart or an eligible local power
 //! action. Requests::take_clear consumes it once. The motor still has
 //! to pass its contact and feedback checks.
@@ -41,6 +45,10 @@ static REQUESTS: Requests = Requests::new(PROFILE);
 
 pub(crate) fn contacts() -> u8 {
     REQUESTS.contacts()
+}
+
+pub(crate) fn contact_interrupted() -> bool {
+    REQUESTS.contact_interrupted()
 }
 
 pub(crate) fn door_confirmed_open() -> bool {
