@@ -1,11 +1,35 @@
-//! MIoT properties observed on the two segment display families.
+//! Segment panel radio dispatch and MIoT properties. The numeric protocol
+//! shares a session with the private air commands in `air`.
 mod air;
 pub(crate) mod telemetry;
-use super::{Appliance, Mode, Request, SegmentPanel};
+use super::{Appliance, Mode, PolledInputs, Request, SegmentPanel};
 use Value::{Bool, Int};
 use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity};
-use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
+use miot_session::{
+    Fields, Frame, Identity, Link, Properties, ReportPlan, Reports, Value, code, session::Endpoint,
+};
 use purifier_profiles::segmented::PropertyLayout;
+
+impl PolledInputs {
+    /// Dispatch complete radio lines through the same session. Only private air
+    /// messages and the capacity probe need the external source state.
+    #[inline(never)]
+    pub fn receive_radio(
+        &mut self,
+        link: &mut Link,
+        reports: &mut Reports<Appliance<SegmentPanel>>,
+        byte: u8,
+        now: u64,
+        unit: &mut Appliance<SegmentPanel>,
+    ) -> Option<Frame> {
+        reports.receive_with(link, byte, now, unit, |id, unit, line, command| {
+            if command.starts_with("air_") || command == "get_properties 91 50" {
+                return self.air_reply(unit, command, now);
+            }
+            id.respond(unit, line, command)
+        })
+    }
+}
 
 impl Appliance<SegmentPanel> {
     pub(super) fn indexed(&self) -> bool {

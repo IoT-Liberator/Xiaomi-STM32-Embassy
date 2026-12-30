@@ -2,29 +2,11 @@
 //! still belong to the numeric link. No source state enters a SET clone.
 use crate::{Appliance, PolledInputs, SegmentPanel};
 use core::fmt::Write;
-use miot_session::{Frame, Link, Reports, session::Endpoint, wire::Line};
+use miot_session::{Frame, wire::Line};
 
 impl PolledInputs {
-    /// Feed a radio byte to the session that owns these sources.
     #[inline(never)]
-    pub fn receive_radio(
-        &mut self,
-        link: &mut Link,
-        reports: &mut Reports<Appliance<SegmentPanel>>,
-        byte: u8,
-        now: u64,
-        unit: &mut Appliance<SegmentPanel>,
-    ) -> Option<Frame> {
-        reports.receive_with(link, byte, now, unit, |id, unit, line, command| {
-            if command.starts_with("air_") || command == "get_properties 91 50" {
-                return self.air_reply(unit, command, now);
-            }
-            id.respond(unit, line, command)
-        })
-    }
-
-    #[inline(never)]
-    fn air_reply(
+    pub(super) fn air_reply(
         &mut self,
         unit: &mut Appliance<SegmentPanel>,
         command: &str,
