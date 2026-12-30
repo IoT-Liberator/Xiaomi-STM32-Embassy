@@ -19,7 +19,8 @@ pub enum KeyLayout {
     Combined,
     /// Separate power and mode keys with a long press to toggle lock.
     ModeWithLock,
-    /// Separate power and mode keys. A mode tap wakes a dark display.
+    /// Separate power and mode keys. Mode wakes a dark display on tap
+    /// and clears the child lock during a seven-second hold.
     ModeWithWake,
 }
 

@@ -1,5 +1,5 @@
-//! Exercise the MCU with the radio's reserved queue and one external
-//! source. Keep a second UART peer active for the Cubic serial exchange.
+//! Exercise the MCU with the radio's reserved queue and three external
+//! sources. Keep a second UART peer active for the Cubic serial exchange.
 use super::{ask, dialogue, particle_uart, reply, run, sensor_peer, start, ProductBoard};
 
 #[test]

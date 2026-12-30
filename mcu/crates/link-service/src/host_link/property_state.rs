@@ -9,7 +9,6 @@
 use miio_device::profile::{Dialect, FaultEncoding};
 use miio_device::{DeviceState, LastStop, Service91, Values3h, capabilities};
 use purifier_core::Settings;
-use purifier_profiles::Hardware;
 
 use super::HostLink;
 use crate::eeprom_values;
@@ -105,15 +104,10 @@ impl HostLink {
     /// Apply the factory PM2.5 encodings only when building the radio view.
     fn wire_pm25(&self, snap: Snapshot) -> Option<u16> {
         let pm25 = snap.pm25?;
-        if snap.particles.kind == Some(0x42)
-            && self.hardware != Hardware::Mb3
-            && let Some(raw) = snap.raw_pm25
-        {
-            return Some(drv_pms::stock_h42(raw));
-        }
-        let pm25 = match (self.hardware, snap.particles.kind) {
-            (Hardware::Meb1, Some(0x44)) => pm25.clamp(1, 600),
-            (Hardware::Za1, Some(0x44)) => pm25.max(1),
+        let profile = self.miio.profile();
+        let pm25 = match (snap.particles.kind, profile.dialect, snap.raw_pm25) {
+            (Some(0x42), Dialect::Mapped, Some(raw)) => drv_pms::stock_h42(raw),
+            (Some(0x44), _, _) => pm25.max(profile.h44_min).min(profile.h44_max),
             _ => pm25,
         };
         Some(pm25)

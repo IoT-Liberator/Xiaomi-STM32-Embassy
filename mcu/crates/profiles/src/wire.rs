@@ -72,7 +72,7 @@ pub const fn product(model: crate::Model) -> &'static Product {
     }
 }
 
-const MODERN: Bindings = &[
+const PM25_AT_3_4: Bindings = &[
     ((2, 1), Power),
     ((2, 2), Fault),
     ((2, 4), Mode),
@@ -167,50 +167,37 @@ const PRO_QUIET: Bindings = &[
     ((9, 12), ModelSpecific(ModelProperty::Areas)),
 ];
 
-const fn modern(model: &'static str, ble: u16, extra: Bindings, elite: bool) -> Profile {
+// Protocol with power at 2:1, mode at 2:4 and particles at 3:4.
+const fn mapped(
+    model: &'static str,
+    startup: miio_device::profile::Startup,
+    extra: Bindings,
+) -> Profile {
     Profile {
         model,
-        startup: VersionFirst {
-            echo_off: elite,
-            ble: Some(ble),
-        },
+        startup,
         dialect: Dialect::Mapped,
         fault_encoding: FaultEncoding::Sensor,
         factory_poll_ms: 140,
         command_slot_ms: 100,
         active_poll_ms: None,
-        properties: (MODERN, extra),
+        properties: (PM25_AT_3_4, extra),
         unreported: &[],
         rpm_limit: u16::MAX,
         inverted_brightness: false,
         pm_limit: 1000,
         hours_limit: 65000,
-        radio_info: if elite {
-            RadioInfo::MacAndCountry
-        } else {
-            RadioInfo::Mac
-        },
-        reporting: if elite {
-            ReportStyle::ParticleBand
-        } else {
-            ReportStyle::Filter
-        },
-        notifications: if elite {
-            Notifications::CloudOffFirst
-        } else {
-            Notifications::Always
-        },
-        door_opened_event: Some((9, if elite { 4 } else { 3 })),
-        grille_opened_event: if elite { None } else { Some((9, 4)) },
+        h44_min: 0,
+        h44_max: 1000,
+        radio_info: RadioInfo::Mac,
+        reporting: ReportStyle::Filter,
+        notifications: Notifications::Always,
+        door_opened_event: Some((9, 3)),
+        grille_opened_event: Some((9, 4)),
         locked_key_event: (9, 2),
         filter_spent_event: (9, 5),
         motor_stalled_event: Some((9, 1)),
-        actions: [
-            Some((2, 1)),
-            Some((9, 1)),
-            Some((9, 2)),
-            if elite { None } else { Some((4, 1)) },
-        ],
+        actions: [Some((2, 1)), Some((9, 1)), Some((9, 2)), Some((4, 1))],
         takes_update_words: true,
     }
 }
@@ -219,10 +206,25 @@ pub static MEB1: Product = Product {
     model: crate::Model::Meb1,
     wire: Profile {
         unreported: ELITE_QUIET,
+        h44_min: 1,
+        h44_max: 600,
+        radio_info: RadioInfo::MacAndCountry,
+        reporting: ReportStyle::ParticleBand,
+        notifications: Notifications::CloudOffFirst,
+        door_opened_event: Some((9, 4)),
+        grille_opened_event: None,
+        actions: [Some((2, 1)), Some((9, 1)), Some((9, 2)), None],
         factory_poll_ms: 200,
         // After power-on, nominal interval from quiet stock simulator runs.
         active_poll_ms: Some(216),
-        ..modern("zhimi.airp.meb1", 7979, ELITE, true)
+        ..mapped(
+            "zhimi.airp.meb1",
+            VersionFirst {
+                echo_off: true,
+                ble: Some(7979),
+            },
+            ELITE,
+        )
     },
     speeds: &super::MEB1,
 };
@@ -232,7 +234,14 @@ pub static MB5: Product = Product {
     wire: Profile {
         unreported: FOUR_QUIET,
         command_slot_ms: 0,
-        ..modern("zhimi.airp.mb5", 5318, FOUR, false)
+        ..mapped(
+            "zhimi.airp.mb5",
+            VersionFirst {
+                echo_off: false,
+                ble: Some(5318),
+            },
+            FOUR,
+        )
     },
     speeds: &super::MB5,
 };
@@ -242,7 +251,14 @@ pub static VB4: Product = Product {
     wire: Profile {
         unreported: PRO_QUIET,
         reporting: ReportStyle::FilterDetails,
-        ..modern("zhimi.airp.vb4", 4589, PRO, false)
+        ..mapped(
+            "zhimi.airp.vb4",
+            VersionFirst {
+                echo_off: false,
+                ble: Some(4589),
+            },
+            PRO,
+        )
     },
     speeds: &super::VB4,
 };
@@ -309,6 +325,8 @@ pub static ZA1: Product = Product {
         rpm_limit: 3000,
         inverted_brightness: true,
         pm_limit: 600,
+        h44_min: 1,
+        h44_max: 600,
         hours_limit: 15000,
         door_opened_event: Some((9, 2)),
         grille_opened_event: None,

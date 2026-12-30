@@ -181,15 +181,23 @@ pub(in crate::boot) fn reset_flags() -> u32 {
 #[cfg(not(feature = "meb1"))]
 const CLOCK_WAIT: usize = 100_000;
 
-// Runs before RAM is initialised, on the stack `set-sp` has just selected.
-// Interrupts are masked first: what the loader leaves enabled is unknown.
+// A loader must not deliver an interrupt before the first instruction.
+// Mask immediately, without touching either stack. Then let cortex-m-rt
+// select our stack and vector table before calling the preparation hook.
 core::arch::global_asm!(
+    ".section .text.__wrap_Reset,\"ax\",%progbits",
+    ".global __wrap_Reset",
+    ".type __wrap_Reset,%function",
+    ".thumb_func",
+    "__wrap_Reset:",
+    "cpsid i",
+    "b __real_Reset",
+    ".size __wrap_Reset, . - __wrap_Reset",
     ".section .text.__pre_init,\"ax\",%progbits",
     ".global __pre_init",
     ".type __pre_init,%function",
     ".thumb_func",
     "__pre_init:",
-    "cpsid i",
     "b {prepare}",
     ".size __pre_init, . - __pre_init",
     prepare = sym prepare,

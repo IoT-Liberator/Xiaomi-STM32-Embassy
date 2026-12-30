@@ -265,6 +265,31 @@ fn lock_hold(id: &str) {
     assert_eq!(b.fan.borrow().run_episodes, 0);
 }
 
+profile_tests!(local_unlock, rmb1);
+fn local_unlock(id: &str) {
+    let mut b = boot(id);
+    ask(&mut b, "set_properties 8 1 true", "result 8 1 0");
+    // A short hold cannot unlock. A complete hold takes effect even
+    // before release, leaving power and mode untouched.
+    press(&mut b, 1, 6900);
+    ask(&mut b, "get_properties 8 1", "result 8 1 0 true");
+    b.set_key(1, true);
+    run(&mut b, 7100);
+    ask(
+        &mut b,
+        "get_properties 8 1 2 1 2 4",
+        "result 8 1 0 false 2 1 0 false 2 4 0 0",
+    );
+    b.set_key(1, false);
+    run(&mut b, 150);
+    ask(
+        &mut b,
+        "get_properties 8 1 2 1 2 4",
+        "result 8 1 0 false 2 1 0 false 2 4 0 0",
+    );
+    assert_eq!(b.fan.borrow().run_episodes, 0, "unlock started the motor");
+}
+
 profile_tests!(wake_before_mode, rmb1);
 fn wake_before_mode(id: &str) {
     let mut b = boot(id);

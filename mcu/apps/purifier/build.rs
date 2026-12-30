@@ -43,6 +43,10 @@ fn main() {
         return;
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    // Redirect both the packed vector and ELF entry through the first
+    // instruction in backup_registers.rs, before set-sp and set-vtor.
+    println!("cargo:rustc-link-arg-bins=--wrap=Reset");
+    println!("cargo:rustc-link-arg-bins=--entry=__wrap_Reset");
     // Align the end down for the linker. The transfer may have an odd byte of padding.
     let mem = format!(
         "MEMORY {{\n FLASH : ORIGIN = {:#x}, LENGTH = {:#x}\n RAM : ORIGIN = 0x20000000, LENGTH = {:#x}\n}}\n",

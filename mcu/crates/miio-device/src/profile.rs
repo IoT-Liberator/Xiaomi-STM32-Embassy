@@ -124,6 +124,10 @@ pub struct Profile {
     pub inverted_brightness: bool,
     /// Maximum reported PM2.5.
     pub pm_limit: u16,
+    /// Lower bound specific to the factory H44 radio field.
+    pub h44_min: u16,
+    /// Upper bound before applying the general display-independent wire limit.
+    pub h44_max: u16,
     /// Maximum used filter hours.
     pub hours_limit: u16,
     /// Door open event where supported.
@@ -257,6 +261,8 @@ pub const MB3: Profile = Profile {
     rpm_limit: 3000,
     inverted_brightness: true,
     pm_limit: 600,
+    h44_min: 0,
+    h44_max: 600,
     hours_limit: 10000,
     door_opened_event: Some((9, 2)),
     grille_opened_event: None,

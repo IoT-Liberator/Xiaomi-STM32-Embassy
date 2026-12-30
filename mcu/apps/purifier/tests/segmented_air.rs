@@ -223,3 +223,45 @@ fn a_uart_gap_cannot_expose_an_apparently_valid_power_command() {
         }
     }
 }
+
+fn read_local(peer: &mut Peer) -> (u8, u8, i32) {
+    peer.advance(200);
+    assert_eq!(peer.link.poll(peer.now).unwrap().as_bytes(), b"get_down\r");
+    let frame = peer.line("down air_get 91 54").unwrap();
+    let reply = std::str::from_utf8(frame.as_bytes()).unwrap();
+    let hex = reply
+        .strip_prefix("result 91 54 0 \"")
+        .unwrap()
+        .strip_suffix("\"\r")
+        .unwrap();
+    let byte = |i: usize| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap();
+    assert_eq!(byte(8), 0);
+    peer.line("ok");
+    (
+        byte(12),
+        byte(13),
+        i32::from_le_bytes([byte(16), byte(17), byte(18), byte(19)]),
+    )
+}
+
+#[test]
+fn climate_loss_clears_the_detail_page_even_after_a_recent_get() {
+    for channel in [4, 5] {
+        let mut peer = Peer::new(&RMB1);
+        peer.negotiate();
+        peer.ask(OPEN, "91 53 0");
+        peer.ask(
+            &format!(r#"air_set 91 53 "01000000020000000300{channel:02x}""#),
+            "91 53 0",
+        );
+        peer.unit.environment(Some((21, 41)));
+        let (mask, state, value) = read_local(&mut peer);
+        assert_eq!(
+            (mask & 0x30, state, value),
+            (0x30, 1, if channel == 4 { 210 } else { 410 })
+        );
+        peer.unit.environment(None);
+        let (mask, state, value) = read_local(&mut peer);
+        assert_eq!((mask & 0x30, state, value), (0, 0, 0));
+    }
+}

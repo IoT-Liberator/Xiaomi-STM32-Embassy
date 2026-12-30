@@ -75,3 +75,43 @@ fn fahrenheit_overflow(id: &str) {
     run(&mut b, 1500);
     assert_eq!(temperature(&b), [7, 6]);
 }
+
+profile_tests!(detail_withdrawal, rmb1);
+fn detail_withdrawal(id: &str) {
+    let mut b = boot(id);
+    power_on(&mut b);
+    ask(&mut b, GET, BOTH);
+    ask(&mut b, "get_properties 91 1", "result 91 1 0 1");
+    ask(
+        &mut b,
+        r#"air_set 91 53 "010000000100000000""#,
+        "result 91 53 0",
+    );
+    ask(
+        &mut b,
+        r#"air_set 91 53 "0100000002000000030004""#,
+        "result 91 53 0",
+    );
+    let temperature = |b: &mut super::ProductBoard| {
+        let line = reply(b, "air_get 91 54");
+        let page = line
+            .strip_prefix("result 91 54 0 \"")
+            .unwrap()
+            .strip_suffix('"')
+            .unwrap();
+        assert!(page.starts_with("010000000200000000040000"));
+        (
+            u8::from_str_radix(&page[24..26], 16).unwrap() & 0x30,
+            page[26..40].to_owned(),
+        )
+    };
+    assert_eq!(temperature(&mut b), (0x30, "010000dc000000".to_owned()));
+    b.sht4x.clone().unwrap().borrow_mut().corrupt_crc = true;
+    run(&mut b, 1200);
+    ask(&mut b, GET, MISSING);
+    assert_eq!(
+        temperature(&mut b),
+        (0, "00000000000000".to_owned()),
+        "stale details after bad CRC"
+    );
+}

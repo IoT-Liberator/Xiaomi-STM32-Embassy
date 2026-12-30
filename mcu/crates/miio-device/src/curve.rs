@@ -27,6 +27,14 @@ pub struct CurveRecord {
 }
 
 impl CurveRecord {
+    /// Ignore only the rolling mean, target and ramp command when
+    /// deciding whether 91:30 needs a new context report.
+    #[must_use]
+    pub fn same_context(mut self, previous: Self) -> bool {
+        self.running = previous.running;
+        self == previous
+    }
+
     /// Ordered values for the original OLED encoder and the polled UART.
     #[must_use]
     pub fn fields(self) -> [Option<i32>; CURVE_FIELDS] {

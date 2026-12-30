@@ -55,7 +55,6 @@ pub struct HostLink {
     /// Model-specific telemetry and requested settings of the Elite, 4, 4 Pro and Smartmi.
     pub model_state: miio_device::profile::ModelState,
     miio: Device,
-    hardware: purifier_profiles::Hardware,
     /// The OLED application binds a single sensor session at startup.
     pub particles: Option<particle_diagnostics::Monitor>,
     /// Independent of the physical sensor properties published to the radio.
@@ -111,7 +110,6 @@ impl HostLink {
             air_session: external_air_session::Session::default(),
             received_ms: now_ms,
             miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
-            hardware: model.hardware(),
             identity,
             qr: None,
             identify: None,

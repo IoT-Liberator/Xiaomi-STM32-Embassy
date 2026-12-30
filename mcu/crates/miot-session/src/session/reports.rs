@@ -401,15 +401,7 @@ impl<A: Clone, E: Copy> Delivery<A, E> {
         // Current lists fit. For longer lists, conservatively retransmit
         // entries beyond the bitmap whenever a report is still outstanding.
         let pending = self.unconfirmed & bit != 0 || (bit == 0 && self.sent.is_some());
-        // The last three curve fields change continuously and are sent with
-        // a context change, never as independent notifications.
-        let same = match (value, read(&self.confirmed)) {
-            (Value::Curve(mut a, i), Ok(Value::Curve(b, j))) => {
-                a.running = b.running;
-                i == j && a == b
-            }
-            (a, b) => Ok(a) == b,
-        };
+        let same = read(&self.confirmed).is_ok_and(|prior| value.same_report(prior));
         (pending || !same).then_some(value)
     }
 

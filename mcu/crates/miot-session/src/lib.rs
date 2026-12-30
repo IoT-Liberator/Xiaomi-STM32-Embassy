@@ -45,6 +45,19 @@ pub enum Value {
     Unsupported,
 }
 
+impl Value {
+    // A report acknowledges a state, including the write epoch for a
+    // repeated curve request. Rolling readings have no independent trigger.
+    fn same_report(self, previous: Self) -> bool {
+        match (self, previous) {
+            (Self::Curve(current, epoch), Self::Curve(confirmed, prior)) => {
+                epoch == prior && current.same_context(confirmed)
+            }
+            _ => self == previous,
+        }
+    }
+}
+
 /// Typed property access. A successful write changes the application model only.
 /// Cloning must produce independent state. A SET batch is staged until its
 /// complete reply fits the radio line. Property writes must have no I/O effects.

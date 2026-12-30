@@ -65,17 +65,21 @@ impl PolledInputs {
         } else if tail.is_empty() {
             // The numeric climate driver reports only whole degrees and
             // percent. Convert to tenths without changing acquisition time.
-            if piid == 54
-                && let Some((temp, rh)) = unit.io.climate
-            {
+            if piid == 54 {
                 use external_air::Channel;
+                let climate = unit.io.climate;
                 for (ch, value) in [
-                    (Channel::Temperature, i32::from(temp)),
-                    (Channel::Humidity, i32::from(rh)),
+                    (
+                        Channel::Temperature,
+                        climate.map(|(temp, _)| i32::from(temp)),
+                    ),
+                    (Channel::Humidity, climate.map(|(_, rh)| i32::from(rh))),
                 ] {
+                    // A CRC or bus failure withdraws both words immediately,
+                    // including any value cached by an earlier detail query.
                     self.air.local(
                         ch,
-                        Some(value * 10),
+                        value.map(|n| n * 10),
                         unit.io.last_climate_ms,
                         purifier_core::freshness::TH_STALE_MS.get(),
                     );

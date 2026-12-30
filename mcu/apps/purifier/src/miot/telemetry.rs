@@ -260,7 +260,15 @@ use miio_device::PARTICLE_REPORT_IDS;
 const PARTICLE_FIELDS: usize = PARTICLE_REPORT_IDS.len();
 const EXTENSION_FIELDS: usize = PARTICLE_FIELDS + 2;
 macro_rules! reports {
-    ($($field:expr,)*) => {&[$($field,)* (miio_device::EXTENSION_SERVICE,3), (miio_device::EXTENSION_SERVICE,30),PARTICLE_REPORT_IDS[0], PARTICLE_REPORT_IDS[1]]};
+    ($($field:expr,)*) => {
+        &[
+            $($field,)*
+            (miio_device::EXTENSION_SERVICE, 3),
+            (miio_device::EXTENSION_SERVICE, 30),
+            PARTICLE_REPORT_IDS[0],
+            PARTICLE_REPORT_IDS[1],
+        ]
+    };
 }
 const DIRECT_RPM_FIELDS: Fields = reports![
     (2, 1),

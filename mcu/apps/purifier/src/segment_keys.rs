@@ -22,6 +22,15 @@ impl Appliance<SegmentPanel> {
     /// Sample after checking the contact and feedback. A press spanning
     /// a stop cannot count as a fresh acknowledgement, even after closure.
     pub fn sample_keys(&mut self, now_ms: u64, down: [bool; 2]) -> bool {
+        // A two-key gesture must not become an unlock when Power is
+        // released first. Require a new Mode edge after any such overlap.
+        if down == [true, true]
+            && self.io.board.key_layout == KeyLayout::ModeWithWake
+            && self.settings().child_lock
+        {
+            self.io.keys = [Press::Cancelled; 2];
+            return false;
+        }
         let mut accepted = false;
         for (index, pressed) in down.into_iter().enumerate() {
             if pressed {
@@ -29,6 +38,21 @@ impl Appliance<SegmentPanel> {
                     self.io.keys[index] = Press::Cancelled;
                 } else if matches!(self.io.keys[index], Press::Released) {
                     self.io.keys[index] = Press::Held(now_ms);
+                }
+                // On the wake-first panel Mode alone unlocks while held.
+                // Consume this press before scanning another edge. It cannot
+                // count as a mode change or acknowledge a motor inhibit.
+                if index == 1
+                    && !down[0]
+                    && self.io.board.key_layout == KeyLayout::ModeWithWake
+                    && self.settings().child_lock
+                    && let Press::Held(start) = self.io.keys[index]
+                    && now_ms.saturating_sub(start) >= 7000
+                {
+                    self.io.keys[index] = Press::Cancelled;
+                    self.io.input_started = true;
+                    let _ = self.ctl.apply(Request::SetChildLock(false));
+                    accepted = true;
                 }
             } else if let Press::Held(start) =
                 core::mem::replace(&mut self.io.keys[index], Press::Released)

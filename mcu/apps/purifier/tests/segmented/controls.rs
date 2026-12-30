@@ -274,9 +274,9 @@ fn reported_particle_warmup_never_enters_control_or_hides_expiry() {
         unit.sample_feedback(ms - 1, 0);
         assert_eq!(unit.report_value(3, 4), Ok(Int(20)));
         assert_eq!(unit.read_numeric(3, 4), Ok(Int(74)));
-        // 20 µg/m³ would hold a 3C at 212 Hz. Both revisions are already
+        // 20 µg/m³ would hold a 3C at 238 Hz. Both revisions are already
         // above that speed, even when the radio is still reporting 20.
-        assert!(unit.clock_hz(ms - 1, &mut inputs) > 212);
+        assert!(unit.clock_hz(ms - 1, &mut inputs) > 238);
 
         unit.particles(None);
         assert_eq!(unit.read_numeric(3, 4), Err(-4004));
@@ -336,4 +336,59 @@ fn temperature_preference_changes_only_the_panel_digits() {
     assert_eq!(digits(unit.display()), [0, 0]);
     unit.environment(None);
     assert_eq!(digits(unit.display()), [0, 0]);
+}
+
+#[test]
+fn mode_unlock_is_available_without_a_radio_and_cannot_restart_a_latched_fan() {
+    let mut unit = Appliance::with_segments(&RMB1);
+    unit.write_numeric(8, 1, Bool(true)).unwrap();
+    unit.stall();
+    assert!(!unit.sample_keys(0, [false, true]));
+    assert!(!unit.sample_keys(6999, [false, true]));
+    assert!(unit.settings().child_lock);
+    assert!(unit.sample_keys(7000, [false, true]));
+    assert!(!unit.settings().child_lock);
+    assert!(!unit.sample_keys(7500, [false, true]));
+    assert!(!unit.sample_keys(7501, [false, false]));
+    assert!(unit.motor_latched());
+    assert!(!unit.settings().power);
+    assert_eq!(unit.settings().mode, Mode::Auto);
+    // The local key can only unlock. The radio owns enabling the lock.
+    assert!(!unit.sample_keys(8000, [false, true]));
+    assert!(!unit.sample_keys(15000, [false, true]));
+    assert!(!unit.sample_keys(15001, [false, false]));
+    assert!(!unit.settings().child_lock);
+}
+
+#[test]
+fn cancelled_unlock_needs_a_new_press() {
+    let mut unit = running(&RMB1);
+    unit.write_numeric(8, 1, Bool(true)).unwrap();
+    unit.sample_keys(0, [false, true]);
+    unit.contact(true);
+    unit.sample_keys(6500, [false, true]);
+    unit.contact(false);
+    unit.sample_keys(7100, [false, true]);
+    unit.sample_keys(7200, [false, false]);
+    assert!(unit.settings().child_lock);
+    unit.sample_keys(8000, [true, true]);
+    unit.sample_keys(15500, [true, true]);
+    unit.sample_keys(15600, [false, false]);
+    assert!(unit.settings().child_lock);
+    assert!(!unit.settings().power);
+}
+
+#[test]
+fn a_chord_does_not_count_as_holding_mode_alone() {
+    let mut unit = Appliance::with_segments(&RMB1);
+    unit.write_numeric(8, 1, Bool(true)).unwrap();
+    for (time, keys) in [
+        (0, [true, true]),
+        (6999, [true, true]),
+        (7000, [false, true]),
+        (7100, [false, false]),
+    ] {
+        unit.sample_keys(time, keys);
+    }
+    assert!(unit.settings().child_lock);
 }
