@@ -220,15 +220,20 @@ resolution.
 
 #### Reproducing the measurement
 
-These are supplementary CortexSim observations with the pinned references
-and 0.9.5 development transfers. The automated offline sweep reads speed
-after about three seconds. To repeat the longer observation, complete its
-stall and restart sequence, turn on if needed, select Favorite, wait three
-seconds and repeat the [ordered levels](purifiers/profiles.rs). After each
-write, wait three seconds, read `9:1`, wait six seconds, count FG for one
-second and read `9:1` again. Allow for UART transaction time. Record the
-command period and the start and end of each controller measurement
-independently of the GET. The simulated inertia and instruction timing
+The [offline run](purifiers/scenario/motor.rs) checks the initial three-second
+sweep, stall and restart. It then selects Favorite, waits three seconds
+and repeats the [ordered levels](purifiers/profiles.rs). After each write
+it waits three seconds, reads `9:1`, waits six seconds, counts FG for one
+second and reads `9:1` again. The GET transactions also take time.
+
+The first step must show deceleration with residual inertia. At the other
+steps the final second allows one pulse of phase difference from the
+rounded command. Each original must reproduce its pinned ten-second
+readings. The candidate must settle within four RPM of the command, even
+on a reference with a stretched counting window. The separate timing
+investigation above recorded the command periods and controller window
+boundaries independently of GET. The automated comparison observes the
+timer, pulses and radio values. Simulated inertia and instruction timing
 limit what these results predict about a physical fan.
 
 ### Contact timing

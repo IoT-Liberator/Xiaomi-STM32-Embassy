@@ -394,6 +394,8 @@ pub(super) struct MotorSweep {
     pub(super) favorite_default: u32,
     pub(super) levels: &'static [(u32, u32)],
     pub(super) original_rpm: u32,
+    /// Pinned 9:1 readings ten seconds into each step of the post-stall sweep.
+    pub(super) original_rpm_at_10s: &'static [u32],
     pub(super) original_stall_stop_ms: u32,
     pub(super) original_three_hz_ms: u32,
     pub(super) combined_key: bool,
@@ -437,6 +439,7 @@ const DIRECT_MOTOR: MotorSweep = MotorSweep {
     favorite_default: 2000,
     levels: DIRECT,
     original_rpm: 2192,
+    original_rpm_at_10s: &[340, 388, 400, 848, 1220, 1276, 1600, 2000, 2200],
     original_stall_stop_ms: 6336,
     original_three_hz_ms: 0,
     combined_key: true,
@@ -493,6 +496,7 @@ static MB4A: Expectations = Expectations {
     cloud_reports: MB4A_CLOUD,
     motor_sweep: Some(MotorSweep {
         original_rpm: 2196,
+        original_rpm_at_10s: &[344, 388, 400, 848, 1220, 1272, 1600, 1996, 2200],
         original_stall_stop_ms: 6567,
         combined_key: false,
         ..DIRECT_MOTOR
@@ -538,6 +542,9 @@ static RMB1: Expectations = Expectations {
         favorite_default: 14,
         levels: INDEXED,
         original_rpm: 1932,
+        original_rpm_at_10s: &[
+            456, 524, 628, 728, 852, 932, 1080, 1160, 1268, 1368, 1444, 1596, 1640, 1832, 1996,
+        ],
         original_stall_stop_ms: 13265,
         original_three_hz_ms: 345,
         combined_key: false,

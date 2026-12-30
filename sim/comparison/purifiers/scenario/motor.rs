@@ -87,11 +87,58 @@ impl Experiment<'_, ProductBoard> {
             previous_hz = hz;
         }
         self.check_stall(expected, previous_hz)?;
+        self.check_feedback_windows(expected)?;
         eprintln!(
             "{id} {side} Motor PASS network=offline levels={} sleep_hz={}",
             expected.levels.len(),
             expected.sleep_hz
         );
+        Ok(())
+    }
+
+    /// Repeat Favorite after the stall sequence, preserving the original
+    /// three-second sweep. The first step is still coasting at ten seconds.
+    fn check_feedback_windows(&mut self, expected: &MotorSweep) -> Result<(), &'static str> {
+        if expected.levels.len() != expected.original_rpm_at_10s.len() {
+            return Err("missing ten-second feedback expectation");
+        }
+        if !self.power()? {
+            self.set(2, 1, "true")?;
+            self.run_for(2000)?;
+        }
+        self.set(2, 4, "2")?;
+        self.run_for(3000)?;
+        let id = self.profile.selector;
+        let side = if self.original { "OEM" } else { "CANDIDATE" };
+        let mut previous = self.board.clock();
+        for (&(level, hz), &reference) in expected.levels.iter().zip(expected.original_rpm_at_10s) {
+            self.set(9, expected.favorite_property, &level.to_string())?;
+            self.run_for(3000)?;
+            let early = self.rpm()?;
+            self.run_for(6000)?;
+            let fg = self.board.fan.borrow().fg_pulses;
+            self.run_for(1000)?;
+            let pulses = self.board.fan.borrow().fg_pulses - fg;
+            let rpm = self.rpm()?;
+            eprintln!(
+                "{id} {side} Feedback level={level} hz={hz} pulses={pulses} at3={early} at10={rpm}"
+            );
+            if self.board.clock() != hz || early == 0 {
+                return Err("lost Favorite clock or feedback after restart");
+            }
+            check_feedback(previous, hz, pulses, rpm)?;
+            if self.original && rpm != reference {
+                return Err("changed OEM ten-second tachometer reading");
+            }
+            if hz < previous {
+                if rpm >= early {
+                    return Err("rotor did not slow after restart");
+                }
+            } else {
+                check_steady_feedback(hz, pulses, rpm, self.original)?;
+            }
+            previous = hz;
+        }
         Ok(())
     }
 
@@ -187,6 +234,34 @@ fn check_feedback(previous_hz: u32, hz: u32, pulses: u64, rpm: u32) -> Result<()
         return Err("missing rotor inertia on descending step");
     }
     Ok(())
+}
+
+// The two one-second windows have independent phase. Each can differ
+// from the rounded command by one pulse (four RPM). The original has its
+// own pinned readings because some counters run beyond one second.
+fn check_steady_feedback(
+    hz: u32,
+    pulses: u64,
+    rpm: u32,
+    original: bool,
+) -> Result<(), &'static str> {
+    if pulses.abs_diff(u64::from(hz)) > 1 {
+        return Err("feedback did not settle at Favorite speed");
+    }
+    if !original && rpm.abs_diff(hz * 4) > 4 {
+        return Err("candidate did not normalize feedback by elapsed time");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_original_counter_window_is_not_a_candidate_speed_target() {
+    assert!(check_steady_feedback(474, 474, 1996, true).is_ok());
+    assert!(check_steady_feedback(474, 474, 1996, false).is_err());
+    assert!(check_steady_feedback(474, 473, 1896, false).is_ok());
+    assert!(check_steady_feedback(474, 476, 1896, false).is_err());
+    assert!(check_steady_feedback(474, 474, 1900, false).is_ok());
+    assert!(check_steady_feedback(474, 474, 1901, false).is_err());
 }
 
 #[test]
